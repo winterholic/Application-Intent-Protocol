@@ -1651,6 +1651,7 @@ impl Host {
             let _ = db.release().await;
             return Ok(output);
         }
+        let mut prior_webhook_uncertain = false;
         if let Some(row) = tx
             .query_opt(
                 &format!("SELECT request_digest,state,result FROM {s}.aip_effects WHERE run_id=$1 AND effect_key=$2"),
@@ -1691,9 +1692,13 @@ impl Host {
                     return Err(if matches!(op, "apply" | "jobs") { data_error(code) } else { step_error(code) });
                 }
             }
-            // A webhook subscriber dedupes on webhook-id, so a delivery whose outcome was lost is sent again.
-            if op == "http" && !reopened_safe_failure && !self.rt.broker.as_ref().is_some_and(|broker| broker.is_webhook(name)) {
-                return Err("WIRE.EFFECT_UNKNOWN");
+            // Only a webhook subscriber's stable deduplication permits replay of an
+            // unresolved intent. A failure of that replay cannot prove the first send failed.
+            if op == "http" && !reopened_safe_failure {
+                if !self.rt.broker.as_ref().is_some_and(|broker| broker.is_webhook(name)) {
+                    return Err("WIRE.EFFECT_UNKNOWN");
+                }
+                prior_webhook_uncertain = true;
             }
         }
         tx.execute(
@@ -1812,6 +1817,11 @@ impl Host {
                 locked_lease(&tx, &self.rt, &self.lease).await?;
                 let result = match response {
                     Ok(result) => result,
+                    Err(Some(_)) if prior_webhook_uncertain => {
+                        // A later not-sent/delivery error cannot settle an earlier uncertain send.
+                        // Retain the unresolved intent, so parent settlement cannot claim success.
+                        return Err("WIRE.EFFECT_UNKNOWN");
+                    }
                     Err(Some(code)) => {
                         // Keep the digest while allowing a known-safe repeat under the same key.
                         let marked = tx.execute(
