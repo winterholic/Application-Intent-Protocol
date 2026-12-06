@@ -861,6 +861,33 @@ pub(crate) fn grant_token(kind: char, invoke_id: u64) -> String {
     format!("{kind}{invoke_id}-{hex}")
 }
 
+// Enforce the declared grant at the dispatch boundary even for a custom WorkerHost.
+fn require_external_read_grant(principal: &CapabilityPrincipal, kind: &str, name: &str) -> Result<(), Reject> {
+    if !principal.permits(kind, name) {
+        return rej("WIRE.ACCESS_NOT_DECLARED", "확장 계약에 선언되지 않은 external capability");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod external_read_grant_tests {
+    use super::*;
+
+    #[test]
+    fn custom_hosts_do_not_receive_undeclared_external_reads() {
+        let principal = CapabilityPrincipal {
+            grants: ["mongo.allowed", "redis.public:*", "redis.exact"].into_iter().map(str::to_owned).collect(),
+            ..Default::default()
+        };
+        for (kind, name) in [("mongo", "allowed"), ("redis", "public:one"), ("redis", "exact")] {
+            assert!(require_external_read_grant(&principal, kind, name).is_ok());
+        }
+        for (kind, name) in [("mongo", "other"), ("mongo", "public:one"), ("redis", "public"), ("redis", "exact:other")] {
+            assert_eq!(require_external_read_grant(&principal, kind, name).unwrap_err().code, "WIRE.ACCESS_NOT_DECLARED");
+        }
+    }
+}
+
 /// worker의 ctx 요청 하나를 처리한다. actor는 토큰에서만 온다.
 async fn serve_call(host: &mut dyn WorkerHost, w: &mut Worker, facts: &Value, m: &Value) -> Result<Value, Reject> {
     let o = m.as_object().unwrap();
@@ -922,10 +949,12 @@ async fn serve_call(host: &mut dyn WorkerHost, w: &mut Worker, facts: &Value, m:
         "mongo" => {
             let actor_uuid = capability::resolve_actor_uuid(g.actor_id, g.actor_public_id.as_deref())?;
             let context = CapabilityPrincipal { actor_id: g.actor_id, actor_uuid, grants: g.capability_grants.clone() };
+            require_external_read_grant(&context, "mongo", name)?;
             host.mongo(&context, name, &m["input"]).await
         }
         "redis" => {
             let context = CapabilityPrincipal { actor_id: g.actor_id, actor_uuid: None, grants: g.capability_grants.clone() };
+            require_external_read_grant(&context, "redis", name)?;
             host.redis(&context, name, &m["input"]).await
         }
         "apply" => rej("WIRE.ACCESS_DENIED", "읽기 확장에서 쓰기(apply) 호출 거부"),
