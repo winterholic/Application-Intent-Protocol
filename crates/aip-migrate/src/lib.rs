@@ -48,7 +48,8 @@ fn valid_ident(name: &str) -> bool {
 }
 
 fn valid_field_type(ty: &str) -> bool {
-    let base = ty.trim_end_matches('?');
+    // The compiler emits at most one nullable suffix.
+    let base = ty.strip_suffix('?').unwrap_or(ty);
     if matches!(base, "Text" | "Email" | "Url" | "Time" | "Date" | "Int" | "Bool" | "Json") {
         return true;
     }
@@ -168,12 +169,23 @@ fn validate_inner(facts: &Value, fenced: bool) -> Result<(), Value> {
             if !valid_ident(field) || !valid_ident(&col) || !columns.insert(col) || !valid_field_type(ty) {
                 return Err(err("BAD_FACTS", "필드 이름/타입 오류"));
             }
+            if field == "id" {
+                let own = ty == format!("Id<{name}>");
+                let shared = !ty.ends_with('?')
+                    && ty.strip_prefix("Ref<").and_then(|s| s.strip_suffix('>')).is_some_and(|target| target != name);
+                if !own && !shared {
+                    return Err(err("BAD_FACTS", "id는 non-null 자기 Id 또는 다른 resource의 공유 기본키 참조여야 함"));
+                }
+            }
             if !desc["range"].is_null() {
-                let Some(range) = desc["range"].as_array() else {
+                let Some(range) = desc["range"].as_array().filter(|range| range.len() == 2) else {
                     return Err(err("BAD_FACTS", "range 형식 오류"));
                 };
-                if range.len() != 2 || range[0].as_i64().is_none() || range[1].as_i64().is_none() || range[0].as_i64() > range[1].as_i64() {
+                let (Some(lo), Some(hi)) = (range[0].as_i64(), range[1].as_i64()) else {
                     return Err(err("BAD_FACTS", "range 정수 오류"));
+                };
+                if !matches!(base, "Text" | "Int") || lo > hi || (base == "Text" && lo < 0) {
+                    return Err(err("BAD_FACTS", "range는 Text/Int의 유효 범위여야 함"));
                 }
             }
         }
@@ -1725,6 +1737,30 @@ mod generated_column_lookup_tests {
             "ALTER TABLE aip_test.item ADD CONSTRAINT item_unique_0 FOREIGN KEY (id) REFERENCES aip_test.member(id)".to_owned(),
         ];
         assert!(validate_generated_relation_names(schema, &facts, &valid).is_ok());
+    }
+
+    #[test]
+    fn managed_facts_cannot_bypass_compiler_field_and_identity_rules() {
+        let valid = json!({"enums":{},"resources":{
+            "Root":{"fields":{"id":{"ty":"Id<Root>"}, "label":{"ty":"Text?","range":[0,20]}},"unique":[],"invariants":{}},
+            "Child":{"fields":{"id":{"ty":"Ref<Root>"},"count":{"ty":"Int","range":[-5,5]}},"unique":[],"invariants":{}}
+        }});
+        assert!(validate_structure(&valid).is_ok());
+        for (resource, field, descriptor) in [
+            ("Root", "label", json!({"ty":"Text??"})),
+            ("Root", "label", json!({"ty":"Text","range":[-1,5]})),
+            ("Root", "label", json!({"ty":"Bool","range":[0,1]})),
+            ("Root", "label", json!({"ty":"Decimal<5,2>","range":[0,1]})),
+            ("Root", "id", json!({"ty":"Id<Root>?"})),
+            ("Root", "id", json!({"ty":"Id<Child>"})),
+            ("Root", "id", json!({"ty":"Text"})),
+            ("Child", "id", json!({"ty":"Ref<Root>?"})),
+            ("Child", "id", json!({"ty":"Ref<Child>"})),
+        ] {
+            let mut invalid = valid.clone();
+            invalid["resources"][resource]["fields"][field] = descriptor;
+            assert_eq!(validate_structure(&invalid).unwrap_err()["code"], "BAD_FACTS", "{resource}.{field}");
+        }
     }
 
     #[test]
