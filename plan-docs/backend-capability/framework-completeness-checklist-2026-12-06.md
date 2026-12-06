@@ -1,0 +1,221 @@
+# AIP 범용 백엔드 기능 포괄성 고도화 — 실행 체크리스트
+
+> 작성: 2026-12-06. 감사 기준 main `e42d41dad738e87656d966314610d097a28c9bc8`.
+> 상태: [추천] 실행 백로그. 창시자 요청에 따라 누락/제약을 추적하는 문서이며 신규 DSL·wire·보안 의미·출시 승인은 아니다.
+> 목표: 일반 백엔드 프레임워크로 가능한 업무를 AIP 제품 경로에서 안전하고 자연스럽게 수행하도록 확장한다. 단순 기능 수 증가보다 앱별 반복 코드와 별도 서버 필요성을 줄이는 것이 목적이다.
+
+## 1. 기준과 범위
+
+- 원칙: [창시자 기능 포괄성 지침](../sources/founder-backend-capability-directive-2026-10-09.md), [문서 규칙](../00-rules.md), [설계 원칙](../../docs/PRINCIPLES.md).
+- 기존 감사: [105개 matrix 및 근거](README.md), [10월 재감사](capability-gap-2026-10-13.md), [추가 수명 기능](additional-capabilities.md), [공식 비교 자료](sources.md), [시나리오](scenarios.md).
+- 기존 안정화 정본: [12월 6일 후속 고도화](../enhancement-20261206.md). CORE/SEC/RUN/SDK/DX의 코드 개선은 그 문서에서 추적하며 아래 항목은 기존 작업을 참조한다. 중복 구현하지 않는다.
+- 제품 기준: [SUPPORT](../../product/SUPPORT.md), [LIMITS](../../product/LIMITS.md), [제품 문법](../../spec/definition-syntax.md), [MANAGED-EXECUTION](../../product/MANAGED-EXECUTION.md), [EXECUTION](../../product/EXECUTION.md), [INFRASTRUCTURE](../../product/INFRASTRUCTURE.md), [SDK](../../product/SDK.md), [RELEASE-GATE](../../product/RELEASE-GATE.md).
+- `aip service`와 `.aip`/다섯 작성 형식이 기준이다. `.aipoc` PoC, feature-only, adapter-specific, 실 provider 미검증은 별도 분류한다. 공식 지원표의 19개 후보(지원 11/조건부 7/제외 1)는 11월 감사 시점의 판정이며 이 체크리스트의 분모가 아니다.
+- 12월 6일 기준 코드에서 물리 삭제와 연관 행 삭제가 존재하고, bundle/compose, durable job, 외부 HTTP·webhook, SSE/WS, 파일, RAG, MySQL 등의 경로도 존재한다. 오래된 갭 판정을 그대로 믿고 재개발하지 않는다. 최신 CI semantic conformance는 fmt 단계 실패가 확인되었고 다른 workflow는 아직 완료되지 않았다. 최신 개선의 전체 실행은 미확인이다.
+
+## 2. 실행 규칙 (다음 작업자 필독)
+
+1. 최신 main, 관련 AGENTS.md가 존재하면 해당 지침, 위 정본 및 관련 코드/테스트를 먼저 확인한다. 아래 미체크는 **작업 필요 또는 재검증 필요**이지 전부 미구현이라는 뜻이 아니다. 이미 구현되었으면 최소 증거로 확인하고 누락만 개선한다.
+2. P0=안전성·기준선·실행 차단, P1=범용성 핵심, P2=활용성/운영 확장, P3=수요 확인 후 결정. 우선순위는 제안이다. 선행 조건 없는 작업을 묶어 진행하되, P0 결함에 의존하는 새 기능을 완료 처리하지 않는다.
+3. 기존 계약 유지 범위의 구현은 관련 작업을 묶어 진행한다. 공개 의미·DSL·wire·fingerprint·권한 모델·DB schema·ABI에 중대한 변경이 필요하면 최소 2개 대안과 실제 사례, 보안/호환/비용 비교를 기록한다. 기존 결정 문서에 연결하고 창시자 결정이 필요한 것만 별도 표시한다. 승인 전 가능한 실험/반례/독립 작업은 계속한다. 일괄적인 설계 승인으로 해석하지 않는다.
+4. L1(내장), L2(선언 조합), L3(재사용 서버 명세), L4(JS/TS·Python 확장)를 구분한다. 표준화가 불필요한 특수 알고리즘은 L4가 올바른 종결이다. 정책 우회 raw SQL, unrestricted worker/network, 임의 endpoint 실행은 해결책이 아니다.
+5. parser/정규 의미 모델/facts, 다섯 작성 형식, compiler, planner/SQL, runtime, 권한·budget, SDK, migration, 문서에 영향을 주는 경로를 확인하고 하나의 의미 계약을 재사용한다. DB adapter/feature 별로 범위를 명시한다.
+6. 각 작업은 정상/실패/권한/경계/동시성 중 해당되는 회귀를 작성한다. 실행 가능한 소규모 테스트와 fmt를 수행하고, 실제 PG/SDK/provider/부하 시험은 필요한 환경에서 실행한다. 작성만 한 테스트와 실행 통과를 구분한다. CI 대기나 설계 대기 때문에 독립 작업을 멈추지 않는다.
+7. 최신 main 기준 작업 단위별 커밋과 push, 체크리스트 기록 갱신. 동시 편집 시 최신 변경을 보존하고 같은 항목/핵심 파일을 중복 작업하지 않는다. 브랜치 분산을 기본으로 삼지 않는다. 기존 사용자 작업을 되돌리거나 강제 push하지 않는다.
+8. 출시/태그/패키지 게시/운영 DB 변경은 별도 승인 전 금지. 테스트는 전용 DB/fixture로 수행. 외부 provider 계정·장비가 없으면 검증 대기로 남긴다.
+9. 미완 항목을 전부 처리할 때까지 가능한 작업 묶음을 계속 진행하되 실제 환경 차단/설계 승인 필요/사용자 요청 중지와 구별한다. 모든 완료 주장에는 evidence가 필요하다. 체크리스트 완료 후에도 기록을 삭제하지 않고 최종 결과·기존 105개 ID 대응을 남긴다.
+
+### 상태 및 체크 규칙
+
+- `[ ]` OPEN / IN_PROGRESS / IMPLEMENTED_UNVERIFIED / BLOCKED_DECISION / BLOCKED_ENV / VERIFIED_PENDING_REVIEW. 상태 변경은 ID 옆에 명시하고 아래 증거 장부에 기록한다.
+- `[x]` DONE: 정의된 수용 조건에 해당하는 구현·실행 증거와 main SHA가 있고 필요한 문서가 반영되었다. 이미 지원되던 기능도 증거 확인 후 DONE 처리한다.
+- `[x]` RESOLVED_BY_DESIGN: 실제 수요/비용/원칙 검토로 L4 또는 외부 도구가 올바른 답임을 확인하거나, 필요 없는 기능으로 판정한 경우. 의도적 제외·공개 계약 변경 등 창시자 결정 대상은 승인 링크가 있어야 한다. 구현 지원 수에 합산하지 않는다.
+- BLOCKED_DECISION/BLOCKED_ENV를 완료로 처리하지 않는다. 작업을 추가할 때 기존 ID를 바꾸지 않고 하위 ID를 추가한다. 체크리스트 항목 삭제 대신 사유와 대체 ID를 기록한다.
+
+### 의존관계 및 권장 작업 묶음
+
+G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 반례를 준비한다. DATA-01~07(집계), DATA-08~12(관계/페이지), DATA-16~19(표현식/타입), SEC-01~05(정책), EXEC-01~08(확장/조합), JOB-01/07(복구), HTTP-01~05(통신), OPS-01~06(호환성) 단위로 수직 구현한다. RT-03은 SEC-02, HTTP-06은 SEC-09/10, EXEC-02는 DATA-17/18, JOB-04/06은 JOB-01/07, RT-11은 HTTP-04/05에 의존하거나 연계된다. DX 및 APP 시나리오는 각 구현과 함께 증분 갱신한다. 동일 파일 변경이 겹치면 순차 작업한다.
+
+## 3. 작업 체크리스트
+
+각 항목은 우선순위, 실제 작업, 수용 조건을 포함한다. 최초 상태는 모두 OPEN(재검증 포함)이며 검증 완료 수치가 아니다.
+
+### G. 기준선·통합 검증 (P0) (7개)
+
+- [ ] **G-01 [P0] 기준선 고정 및 기존 105개 갭 재판정** — 10월 matrix 105개+additional-capabilities 전체를 최신 제품 호출 경로에 매핑하고 중복·누락·지원 증거를 기록; 물리 삭제처럼 이미 구현된 것은 재구현 금지. **수용:** 각 기존 ID의 새 ID 또는 유지 사유와 제품 소스·테스트 SHA가 존재.
+- [ ] **G-02 [P0] 오늘 안정화 10묶음 검증** — enhancement-20261206.md의 CORE/SEC/RUN/SDK/DX 잔여를 해당 정본에서 해결; formatting, build, lint, 회귀 실패부터 복구. **수용:** 고정 SHA의 fmt/build/clippy 및 해당 Rust/TS/Python/PG 회귀 결과; 실패·미실행 분리.
+- [ ] **G-03 [P0] 제품 경로와 PoC 분리** — aip service에서 CLI→compiler→runtime→SDK→DB까지 연결된 기능과 .aipoc/feature 전용을 분류. **수용:** PoC 성공을 제품 지원으로 합산하지 않는 실행 가능한 지원표.
+- [ ] **G-04 [P0] 기능 지원 문서 최신화** — SUPPORT/LIMITS/README/COMPATIBILITY/SDK/INFRASTRUCTURE 사이의 오래된 판정 및 상충 문구 확인. **수용:** 실제 실행 증거와 지원 정책이 일치; 정식 지원 확대는 별도 승인.
+- [ ] **G-05 [P0] 제품 CI 검증 기준** — rolling main과 고정 후보의 증거 분리, 필요한 workflow와 feature matrix 확인. **수용:** 동일 SHA에 결과를 연결하고 실패·취소·대기·미실행을 통과로 세지 않음.
+- [ ] **G-06 [P1] 비교 기준선 구축** — Spring Boot+JPA/QueryDSL, Django ORM, FastAPI, NestJS 등 공식 문서와 실제 앱의 동일 업무를 비교; 공식 모듈과 서드파티 구분. **수용:** 시나리오마다 입력·기대 출력·권한·DB 효과·실패 조건 및 출처 고정.
+- [ ] **G-07 [P1] 지원 매트릭스와 측정 자동화** — 기존 matrix 재사용, ID별 구현 위치/Level/adapter/SDK/증거/상태와 시나리오 연결. **수용:** 누락·중복 ID를 검출하고 native/declarative/extension/unsupported 분모 공개.
+
+### DATA. 데이터 표현력·영속성 (24개)
+
+- [ ] **DATA-01 [P1] AVG** — 빈 집합, null, 정밀도 및 결과 타입을 명시한 집계. **수용:** 실제 PG와 SQL oracle 결과 일치; 비인가 행 미집계.
+- [ ] **DATA-02 [P1] COUNT DISTINCT** — 중복·null 의미와 비용 제한을 정한 집계. **수용:** 중복 포함 데이터, 빈 집합, 권한 경계 회귀.
+- [ ] **DATA-03 [P1] 계산 집계** — 수량×단가 등 typed expression을 DB에서 계산; overflow/rounding 규칙. **수용:** 대량 데이터를 worker로 전송하지 않고 SUM 결과 SQL oracle 일치.
+- [ ] **DATA-04 [P1] 다중 GROUP BY** — 범주+월 등 제한된 그룹 키 조합과 결과 계약. **수용:** 다중 그룹, null 그룹, 결과 순서·상한 검증.
+- [ ] **DATA-05 [P1] 날짜·시간 그룹화** — day/week/month 및 timezone 경계; Date/Time 혼동 방지. **수용:** 월말·DST·UTC 및 타임존 회귀.
+- [ ] **DATA-06 [P1] HAVING 및 집계 결과 정렬** — 집계 후 조건·정렬·페이지를 허용 목록으로 표현. **수용:** 순위/상위 N 결과, tie-break, 비용 검증.
+- [ ] **DATA-07 [P1] 집계 타입 확장** — Decimal min/max 및 필요한 standalone/row aggregate 타입 지원 범위 대조. **수용:** 빈 집합, precision, null, overflow 일관성.
+- [ ] **DATA-08 [P1] 관계 필드 필터** — 허용된 to-one/to-many 경로의 필터 및 exists/any/all 의미 검토. **수용:** 숨겨진 관계·필드가 필터 오라클이 되지 않고 결과 일치.
+- [ ] **DATA-09 [P1] 관계 필드 정렬** — 권한이 있는 관계의 정렬과 tie-break. **수용:** null 관계·중복·권한 거절·cursor 테스트.
+- [ ] **DATA-10 [P1] 다단계 관계 탐색** — 중첩 traverse와 fan-out/depth 비용 계산. **수용:** 2~3단계 조회의 정책 상속 및 상한 검증.
+- [ ] **DATA-11 [P1] NULL cursor 페이지** — 정렬 방향 및 null first/last, 복합 keyset. **수용:** 중복·누락 없이 전체 페이지 순회.
+- [ ] **DATA-12 [P1] 복합 검색 조건** — 안전한 AND/OR/NOT 및 관련 predicate, 필터 조합 한도. **수용:** 중첩·빈 조건·SQL injection·비용 우회 반례.
+- [ ] **DATA-13 [P1] Full-text search** — PoC와 제품 격차 조사, 언어·랭킹·색인·검색 권한을 제한 선언으로 제공. **수용:** PG tsvector 등 실제 검색 및 비인가 결과 제외.
+- [ ] **DATA-14 [P2] Window function** — 순위/이동 평균/누적 합 등 반복 수요 우선; 무제한 SQL 노출 금지. **수용:** partition/order/frame 결과 및 비용 oracle.
+- [ ] **DATA-15 [P2] 복잡한 서브쿼리·CTE** — 대표 업무에서 필요한 상관 조회와 중간 집합을 안전한 조합으로 제공할지 검토. **수용:** 최소 2개 실제 사례, 정책·budget 적용; 임의 SQL 허용을 전제하지 않음.
+- [ ] **DATA-16 [P1] 산술·표현식** — 곱셈·나눗셈·복합 산식·시간 계산의 typed 표현력 검토. **수용:** 0 나누기·overflow·반올림·null·기존 산술 회귀.
+- [ ] **DATA-17 [P1] 배열 타입** — typed list, 길이·원소 null·중첩 비용 계약; Json 우회 감소. **수용:** 5개 작성 형식, TS/Python, worker 왕복 및 악성 입력.
+- [ ] **DATA-18 [P1] 구조화된 객체 타입** — nested record/optional·nullable 구별과 정형 검증. **수용:** 생성 SDK·서버·worker의 동일 검증, 추가/누락 필드 사례.
+- [ ] **DATA-19 [P2] Float 및 큰 정수** — Float/NaN/Infinity와 int64 wire 필요성·Decimal 대안 비교. **수용:** 정밀도 손실·직렬화 테스트; 기존 Id/Int 계약 무단 변경 금지.
+- [ ] **DATA-20 [P1] Bulk 작업** — bulk create/update/delete와 성공·원자성·부분 실패 모델 비교. **수용:** 한도, rollback, 중복 key, 항목별 결과 계약.
+- [ ] **DATA-21 [P1] 복합 upsert 및 uniqueness** — 기존 create/transition으로 처리 가능한지 먼저 검증; conflict target·인가 계약. **수용:** 동시 요청, 타 테넌트 충돌, 중복 생성 방지.
+- [ ] **DATA-22 [P2] 조회 캐시** — SDK 캐시와 별개로 서버 캐시 필요성, invalidation·권한 scope·TTL. **수용:** 쓰기/권한 변경/배포 이후 stale 및 다른 actor 유출 방지.
+- [ ] **DATA-23 [P2] 검증·정규화** — 자주 쓰는 문자열·날짜·입력 변환/교차 필드 제약을 공통화. **수용:** 경계값과 정규화 결과의 compiler/runtime/SDK 정합.
+- [ ] **DATA-24 [P2] 인덱스·쿼리 진단** — 기존 migration/index 지원 확인, explain 및 index 제안/관리. **수용:** 실행 계획·마이그레이션·식별자 충돌; 실제 DB 측정.
+
+### SEC. 인증·인가·정책 (12개)
+
+- [ ] **SEC-01 [P0] 공개 count 가시성** — 현재 의도적 public count 계약과 row policy의 차이 검토; 명시 공개/호환 정책 대안. **수용:** 숨은 행 추론 및 caller filter 반례; 기존 공개 의미 변경 승인 필요.
+- [ ] **SEC-02 [P0] 테넌트 자동 격리** — 현재 명시적 predicate와 PoC를 대조; actor/tenant membership 및 활성 테넌트 모델 설계. **수용:** read/create/apply/bundle/compose/aggregate/job/extension/events 전 경로의 교차 tenant 공격 테스트.
+- [ ] **SEC-03 [P1] 재사용 RBAC/ABAC** — 역할/권한/조직 membership의 반복 정책을 단일 정의로 재사용. **수용:** 역할 폐기·권한 변경·동일 정책 다중 경로 검증.
+- [ ] **SEC-04 [P0] 참조·위임 권한** — SEC-11/13 정본과 연결; literal/delegated ref, internal 전이 grant. **수용:** 권한 없는 FK 주입, 복사된 값, 관계 경로 및 race 회귀.
+- [ ] **SEC-05 [P0] 재인가 원자성** — SEC-12/14/15 정본과 연결; snapshot/lease/결과 반환 경계 대안. **수용:** 권한 변경·token revoke·deploy 변경 중 조회/효과 실DB 동시 시험.
+- [ ] **SEC-06 [P1] API Key 및 기계 인증** — 기존 credential_auth와 IdP client credentials 지원 확인; key scope·rotation·revocation 필요성. **수용:** 키 유출 범위·만료·폐기·rate limit 및 기존 JWT 회귀.
+- [ ] **SEC-07 [P2] 관리자 대리·위임 접근** — PoC와 제품 차이, 제한된 delegation과 audit 모델. **수용:** actor/subject 구분·권한 상승 방지·만료 및 추적.
+- [ ] **SEC-08 [P1] 외부 IdP 호환** — 실계정 OIDC/JWT·issuer/JWKS rotation·audience 및 세션 복구. **수용:** 실 provider 또는 명시 fixture 증거, 실패 닫힘; 자체 로그인 서버는 목표 아님.
+- [ ] **SEC-09 [P1] 저장 암호화** — 기존 aip-crypto/encryption 구현 재사용, 활성화 게이트와 key rotation 검증. **수용:** 암호화 필드 CRUD/검색/백업/재키/권한 및 실제 DB; 미지원 조합 명시.
+- [ ] **SEC-10 [P2] 비밀 관리** — env 외 secret provider/Vault/KMS 어댑터 검토. **수용:** worker 및 로그 비밀 노출 차단, rotation·provider 장애.
+- [ ] **SEC-11 [P1] 감사 범위** — 전이·확장·job·보상·관리자·외부 효과의 audit 연결. **수용:** 민감 값 redaction, actor/trace/key, rollback 후 허위 기록 방지.
+- [ ] **SEC-12 [P2] Rate limit·quota 확장** — 기존 fixed window 기준, tenant/route/action·분산 정책. **수용:** 다중 instance·race·revoke, 비용 상한; DDoS는 proxy 책임.
+
+### EXEC. 관리형 확장·업무 표현력 (12개)
+
+- [ ] **EXEC-01 [P1] 확장 ABI 안정화** — Node/TS/Python 공식 ABI, 입력·출력·capability·오류·version 및 호환 계약. **수용:** 동일 fixture 양 언어 실행, 구버전 호환 및 부정 호출 검증.
+- [ ] **EXEC-02 [P1] 확장 타입 계약** — DATA-17/18과 연결; 배열/객체/union 필요성 및 SDK 생성. **수용:** Json 임의 검증 반복 감소, 서버와 worker 오류 경계 동일.
+- [ ] **EXEC-03 [P1] 확장 접근 능력** — ctx.data.read/aggregate/create/apply 및 각 adapter 차이, pagination/stream 필요성. **수용:** 공개와 internal grant 및 actor 정책 보존, 트랜잭션 중 실패 rollback.
+- [ ] **EXEC-04 [P1] 중간 결과 조합** — bundle/compose의 typed refs와 조건부 단계 결과 전달 확대. **수용:** 선행 결과 타입/소유권·미실행/rollback·멱등성 검사.
+- [ ] **EXEC-05 [P1] 조건 분기·반복** — 자주 반복되는 조건/ bounded iteration을 L2/L3로 처리할지 비교. **수용:** 정원/승인/재고 사례에서 코드 감소, 비용 상한 및 무한 실행 방지.
+- [ ] **EXEC-06 [P1] 업무 규칙 재사용** — predicate/check/invariant/state machine의 재사용성과 cross-resource rule 검토. **수용:** 같은 규칙을 읽기/쓰기/job 경로에 복붙하지 않고 검증.
+- [ ] **EXEC-07 [P2] 트랜잭션 세부 제어** — savepoint/전파/격리 수준 필요성과 단일 원자성 원칙 비교. **수용:** 동시성 및 부분 실패 oracle; 위험한 임의 tx 접근 금지.
+- [ ] **EXEC-08 [P1] 업무 오류 계약** — ctx.reject가 read/write/job에서 일관되게 동작하는 범위 확인 및 개선. **수용:** 업무 거절/worker 오류/인프라 오류 구분, 내부 정보 비노출.
+- [ ] **EXEC-09 [P2] 재사용 확장 모듈** — 버전 고정·의존성·허용 capability·패키지 무결성. **수용:** 두 앱에서 같은 모듈 재사용, 권한 확대·dependency 오류 검출.
+- [ ] **EXEC-10 [P2] Middleware/Interceptor 대안** — 인증·로깅·변환·검증 등 반복 요구를 제한된 lifecycle hook으로 해결할지 검토. **수용:** hook이 정책/멱등/감사를 우회하지 않으며 실패 경계 명확.
+- [ ] **EXEC-11 [P1] 확장 실행 리소스** — RUN-09/12/13과 연결; deadline/cancel/IPC/cgroup/Seatbelt/pool 회수. **수용:** 장애 주입 시 orphan/connection/slot leak 및 committed outcome 손실 없음.
+- [ ] **EXEC-12 [P2] 특수 알고리즘 escape hatch** — 이미지/추천/ML/수치 계산용 라이브러리와 sandbox 자원 요구 검토. **수용:** 대표 패키지 실행 및 비용/파일/네트워크 권한 검증; 무제한 호스트 접근 금지.
+
+### JOB. 비동기·Workflow·이벤트 (12개)
+
+- [ ] **JOB-01 [P0] 중첩 Job 복구** — RUN-10/11 최신 journal/retryable marker 및 lease 작업 재사용. **수용:** fresh launch 실패, pending 재개, key mismatch, COMMIT ACK 유실 실DB 회귀.
+- [ ] **JOB-02 [P1] Job DAG 의존성** — 순차/분기/조인 및 cycle 검출, typed 결과 전달. **수용:** 의존 실패/취소/재시작/중복 enqueue 테스트.
+- [ ] **JOB-03 [P1] Fan-out/Fan-in** — bounded parallel execution 및 부분 실패 정책. **수용:** 동시성 한도·결과 순서/취소·중복 실행 방지.
+- [ ] **JOB-04 [P1] 장기 지속 Workflow** — worker를 유지하지 않는 단계별 durable 상태, sleep/wait/signal. **수용:** 수일 승인/결제 모사, 재배포/재시작 후 재개; 기존 1h job 경계 보존.
+- [ ] **JOB-05 [P1] 승인·반려 패턴** — 다단계 승인, quorum, 기한, 사람 입력의 표준화 검토. **수용:** 권한 없는 승인, 중복 승인, 반려/만료/재개 회귀.
+- [ ] **JOB-06 [P1] Saga·보상** — 확장 직접 구현을 비교하여 재사용 가능한 보상 계약 도출. **수용:** 결제 실패/재고 복구/중복 보상/보상 실패를 안전하게 복구.
+- [ ] **JOB-07 [P0] 외부 효과 대사** — RUN-10/11 연결; provider idempotency key/status/reconciliation 및 unknown 분리. **수용:** 전송 전후 disconnect/ACK 유실; 불명 mutation 자동 재전송 금지.
+- [ ] **JOB-08 [P1] Retry·DLQ 운영** — 현재 retry/backoff/jobs list/retry 및 outbox poison 경계 검증. **수용:** 독립 topic 진행, 실패 재처리/격리, unknown 효과 보호.
+- [ ] **JOB-09 [P2] 스케줄 고도화** — cron/timezone/DST/misfire/긴 지연·중복 방지 정책. **수용:** 다중 instance 및 재시작·시계 변화.
+- [ ] **JOB-10 [P1] 이벤트 전달 계약** — outbox/event/message handler의 순서·at-least-once·consumer dedupe·retention. **수용:** 중복/순서 역전/poison/재연결 시험; exactly-once 과장 금지.
+- [ ] **JOB-11 [P2] Kafka/RabbitMQ 정식 경로** — 기존 external-brokers feature 재사용·패키징·인증·운영 검증. **수용:** 실 broker 및 restart/redelivery/DLQ, 지원 범위 승인 전 표기 구분.
+- [ ] **JOB-12 [P2] 분산 Job 운영** — priority/queue routing/worker pool/tenant fairness 및 수평 확장. **수용:** 다중 worker lease 경쟁/고장/자원 고갈 및 지표.
+
+### HTTP. HTTP·외부 연동 (12개)
+
+- [ ] **HTTP-01 [P1] Ingress adapter** — 기존 고정 AIP protocol 유지, 외부 REST route/method/path/query/header 매핑 대안. **수용:** 기존 클라이언트 계약을 보존하며 정책·validation·budget·journal 통과.
+- [ ] **HTTP-02 [P1] 응답 adapter** — status/header/content-type/typed JSON 및 오류 mapping. **수용:** FastAPI/NestJS식 호환 응답 사례, 민감 header·오류 누출 금지.
+- [ ] **HTTP-03 [P1] Multipart·binary 처리** — 관리형 파일 API 재사용, form metadata/streaming binary 안전한 매핑. **수용:** 크기·MIME·중단·quota·임시 파일 회수.
+- [ ] **HTTP-04 [P1] Outbound streaming** — 관리형 HTTP의 JSON 1MiB 제한과 별도 stream capability 검토. **수용:** chunk backpressure, timeout/cancel, SSRF/allowlist 및 quota.
+- [ ] **HTTP-05 [P1] Streaming operation** — LLM token/점진 응답의 입력·출력·종료·오류 계약. **수용:** 중간 취소·권한 폐기·연결 종료·buffer 제한 및 TS/Python SDK.
+- [ ] **HTTP-06 [P1] 사용자 OAuth authorization code** — client credentials와 구별; callback/state/PKCE/token refresh/revoke 및 비밀 저장. **수용:** 사용자별 동시 연동·CSRF·만료·provider 장애.
+- [ ] **HTTP-07 [P2] OpenAPI 호환** — AIP 정본에서 외부 adapter의 스키마·오류 명세 생성. **수용:** 생성 문서와 실제 호출 일치; 별도 계약 중복 금지.
+- [ ] **HTTP-08 [P2] gRPC/외부 protocol** — 실제 필요 사례를 먼저 확인; protocol adapter/기존 gateway 대안. **수용:** 필요시 typed request/stream/auth/budget parity; 불필요하면 근거로 종료.
+- [ ] **HTTP-09 [P1] 결제 연동 모듈** — provider별 결제 요청·서명 webhook·대사·환불 경계 표준화. **수용:** 중복 결제 방지 및 timeout/unknown/환불 장애 시나리오.
+- [ ] **HTTP-10 [P2] 메일·SMS·Push 모듈** — named integration 기반 template/provider adapter와 retry. **수용:** 수신자 권한·중복 발송·provider 장애·비밀 보호.
+- [ ] **HTTP-11 [P1] 외부 HTTP 안전성** — 기존 circuit breaker/timeout/SSRF/redirect/response limit 검증 및 필요한 개선. **수용:** DNS 변경·redirect·악성 응답·rate limit·장애 시 journal 일관성.
+- [ ] **HTTP-12 [P2] Webhook 호환·운영** — 기존 서명 검증/발송/구독 관리 기능의 provider 차이와 관측. **수용:** replay·rotation·signature mismatch·중복 전달 및 subscription 폐기.
+
+### RT. 실시간·파일·AI·인프라 (14개)
+
+- [ ] **RT-01 [P1] 실시간 조회 SDK** — 기존 snapshot/changed SSE/WS를 TS/Python 계약에 연결. **수용:** 필터/정렬/권한/취소/재연결 및 배포 변경 테스트.
+- [ ] **RT-02 [P1] 재연결·resume** — event cursor와 조회 snapshot을 구분, backoff·만료 cursor 복구. **수용:** disconnect/중복/보존 만료/권한 폐기 후 상태 일치.
+- [ ] **RT-03 [P1] 그룹·테넌트 채널** — owner stream에서 조직/채팅방 broadcast·구독 ACL로 확장 검토. **수용:** 교차 조직 유출 금지, membership revoke 및 다중 인스턴스 전달.
+- [ ] **RT-04 [P2] 양방향 실시간 동작** — 메시지 send/receive·presence/typing 등 공통 계약. **수용:** 인증·backpressure·slow consumer·재연결·rate limit.
+- [ ] **RT-05 [P2] 파일 검증** — MIME sniffing·크기·metadata·검역/스캔 adapter. **수용:** 위조 확장자·경로 순회·압축 폭탄 제한 및 권한.
+- [ ] **RT-06 [P2] 이미지·문서 변환** — 반복적인 thumbnail/문서 변환을 관리형 job/모듈로 제공할지 검토. **수용:** 실제 fixture 변환 및 sandbox·CPU/메모리·파일 제한.
+- [ ] **RT-07 [P2] CSV/Excel import/export** — streaming parsing, typed validation, bulk 처리·오류 보고. **수용:** 대량 파일, 잘못된 행, formula injection 및 원자성/부분 실패 계약.
+- [ ] **RT-08 [P1] S3/GCS 운영 지원** — MinIO 검증과 실제 AWS/GCS IAM/CORS/multipart/권한 차이 분리. **수용:** 실 provider 증거, 만료/실패/중단 처리; 계정 없으면 검증 대기.
+- [ ] **RT-09 [P1] 객체 quota·대사** — 기존 reservation ledger와 미계상 객체/늦은 PUT 경계 보완. **수용:** 동시 업로드·만료·직접 쓰기·slow transfer; hard quota 주장 금지.
+- [ ] **RT-10 [P1] RAG 정식 사용 경계** — 기존 RAG 엔진/pg store/provider/SDK 재사용; 권한·tenant·문서 갱신. **수용:** 검색 결과 oracle, 삭제 후 stale 방지, provider 실패 및 비용.
+- [ ] **RT-11 [P2] AI 모델 호출 공통화** — named model provider, typed output, usage budget, HTTP-04/05 연계. **수용:** 취소·token 사용량·오류 및 비밀/데이터 범위.
+- [ ] **RT-12 [P2] MongoDB/Redis 활용** — 기존 managed grant와 adapter, 정식 지원 및 사용 패턴 확인. **수용:** 실 서비스 read/write/권한/key prefix/장애·멱등, DB 간 원자성 과장 금지.
+- [ ] **RT-13 [P1] MySQL 제품 범위** — feature 구현의 read/write/adopt/jobs와 PG 차이, MariaDB 별도 확인. **수용:** 실DB parity matrix, unsupported 기능 fail-closed, release 정책 분리.
+- [ ] **RT-14 [P3] 기타 DB adapter** — SQLite/Oracle/MSSQL의 실제 수요 및 dialect 비용 조사. **수용:** 지원 필요성·최소 adapter 계약·실DB 증거; 무조건 구현하지 않음.
+
+### OPS. 배포·운영·호환성 (12개)
+
+- [ ] **OPS-01 [P0] 계약 버전 공존** — fingerprint 정확성 유지하며 additive compatibility/multi-contract routing 대안. **수용:** 구 SDK+신 서버, 신 SDK+구 서버, breaking 변경 거부; policy downgrade 방지.
+- [ ] **OPS-02 [P1] 문법·IR·ABI 호환** — 기존 5 작성 형식·normalized facts/digest/version 정책. **수용:** 이전 fixture 재컴파일, 동일 의미 fingerprint, breaking 진단.
+- [ ] **OPS-03 [P1] 무중단 migration** — expand/backfill/contract, lock budget, chunk progress와 concurrent writes. **수용:** 실DB 대량 fixture, 중단/재시작/호환 기간 및 무손실.
+- [ ] **OPS-04 [P1] Rollback 및 복구** — 자동 역방향이 안전한 변경과 불가 변경, backup/restore 전략 구분. **수용:** 실DB 업그레이드·복원 drill, 데이터 손실·irreversible 경고.
+- [ ] **OPS-05 [P1] 기존 DB 채택** — 공유 PK/UUID/외부 schema/제약/권한/인덱스 및 MySQL 기존 경로 재사용. **수용:** 원본 데이터 보존·drift/fence·충돌 탐지, 승인 없는 DDL 금지.
+- [ ] **OPS-06 [P1] TS/Python SDK 기능 동등성** — SDK-01/03과 연결; read/aggregate/create/bundle/compose/jobs/files/events/stream 지원표. **수용:** 동일 fixture·오류·응답·pending recovery 양 언어 parity.
+- [ ] **OPS-07 [P1] 관측·진단** — 기존 metrics/OTLP/audit/trace 확장, 외부 효과/worker/job correlation. **수용:** 실 trace 연결, cardinality/PII 제한, 장애 원인 추적.
+- [ ] **OPS-08 [P2] 운영 대시보드 및 SLO** — 기존 지표 활용, 표준 대시보드/알림 샘플·runbook. **수용:** latency/error/queue/pool 등 재현 가능한 측정, 외부 도구 재사용.
+- [ ] **OPS-09 [P1] 장시간 부하·회복력** — 대표 혼합 workload와 동시성, 메모리·pool·worker·DB 부하, soak/fault injection. **수용:** 기준 대비 p50/p95/p99·throughput·자원·누수 결과; 목표는 측정 후 결정.
+- [ ] **OPS-10 [P2] 배포·플랫폼** — Linux/macOS 아키텍처/패키지/컨테이너 설치 검증, Windows 수요 검토. **수용:** fresh install, upgrade, sandbox·dependency matrix; 지원 정책 분리.
+- [ ] **OPS-11 [P2] 설정·Feature Flag** — 환경별 설정 검증·안전한 변경·feature rollout 요구. **수용:** 비밀 분리, 잘못된 설정 fail-closed, 정책 우회 없음.
+- [ ] **OPS-12 [P1] 운영 문서 및 지원 게이트** — 공식 support matrix와 실제 artifact/CI SHA 일치, release blocked 유지. **수용:** 기능별 제품 실행 증거, 지원/조건부/제외 구분; 출시 실행 금지.
+
+### DX. AI Native 개발 경험 (8개)
+
+- [ ] **DX-01 [P1] 전체 기능 카탈로그** — 오늘 추가된 service catalog와 /capabilities를 재사용; read/apply/create/aggregate/compose/operation 공개 범위. **수용:** internal/권한 민감 metadata 누출 없이 SDK·계약과 일치.
+- [ ] **DX-02 [P1] 머신 판독 가능한 계약** — 타입/제약/효과/실행 수명/budget/권한 실패/호환성의 정본 생성. **수용:** CLI/HTTP/TS/Python 간 semantic parity.
+- [ ] **DX-03 [P1] 실행 설명** — 기존 explain-read에 aggregate/write/compose/job 설명을 단계적으로 확장. **수용:** 정적 설명과 실제 실행 분리, 비밀/SQL parameter 미노출.
+- [ ] **DX-04 [P1] 변경 영향 분석** — 기존 diff resourceDetails에 SDK/DDL/호환·정책 영향 평가 연계. **수용:** additive/breaking/unknown 구분, 실제 migration 계획과 비교.
+- [ ] **DX-05 [P1] 실행 전 검증** — 필수 validation과 선택적 dev advice를 유지하며 예상 비용·실패 원인 설명. **수용:** 필수 보안 검사를 끌 수 없고, 실행 여부·실제 비용과 추정치 구분.
+- [ ] **DX-06 [P2] 반복 확장 탐지** — 실제 앱의 JS/Python 확장 중 L1~3으로 대체 가능한 패턴 식별. **수용:** 최소 2개 앱의 실제 코드 비교, 오탐 및 중복 감소 측정.
+- [ ] **DX-07 [P2] AI 작성·수정 루프** — 정의→check/gen→호출→diagnostics→수정의 작은 피드백 사이클. **수용:** 동일 과제를 여러 에이전트로 실행하고 성공/수정 횟수/토큰 측정.
+- [ ] **DX-08 [P2] 시작 템플릿·문서** — 실행 가능한 소형 예제와 기능별 cookbook/공식 SDK 계약 연결. **수용:** fresh checkout에서 사람이 및 AI가 예제 실행, stale 예제 탐지.
+
+### APP. 실서비스 동등성·생산성 검증 (11개)
+
+- [ ] **APP-01 [P1] 커뮤니티/Merrivoo 유형** — CRUD·댓글·좋아요·북마크·랭킹·공개 권한·삭제·검색. **수용:** 기존 동작과 DB/권한/오류 비교; 앱별 L4 코드와 우회 수 기록.
+- [ ] **APP-02 [P1] FaceReview 유형** — 가입/프로필/평가/추천/랭킹/관리자 및 기존 데이터 이관. **수용:** 기존 FaceReview 검증 자산 재사용, 실제 범위·미도달 흐름 분리.
+- [ ] **APP-03 [P1] 전자상거래** — 주문/재고/결제/webhook/환불/정산/통계. **수용:** 동시 구매·중복 결제·보상 실패·결과 불명 비교.
+- [ ] **APP-04 [P1] 업무 승인·멀티테넌트 SaaS** — 초대/역할/조직/승인/사용량/요금제. **수용:** 타 tenant 공격, 장기 승인·재개·권한 변경.
+- [ ] **APP-05 [P1] Stock-gosu 유형** — 주기 수집/시계열·계산 집계/검색/대량 조회. **수용:** 실제 DB 집계 oracle, Job 재시도·중복 수집·비용.
+- [ ] **APP-06 [P1] 따까리 유형** — AI streaming/지속 job/RAG/세션/파일/외부 API. **수용:** 장애·취소·재개·장기 상태·비밀 접근 검증.
+- [ ] **APP-07 [P1] 실시간 채팅** — 방 권한/메시지/broadcast/presence/reconnect. **수용:** 다중 인스턴스·순서·중복·느린 소비자·권한 폐기.
+- [ ] **APP-08 [P2] SQL 없는 업무** — 이미지/CSV/문서 처리·외부 호출 및 결과 전달. **수용:** 업무 resource가 없어도 관리형 계약 및 비용·권한 유지.
+- [ ] **APP-09 [P1] 생산성 측정** — 동일 시나리오의 일반 프레임워크 대비 L1/L2/L3/L4/불가 분류 및 코드량 비교. **수용:** 업무 단위 분모 고정, backend glue/정의/확장/중복 DTO 및 별도 서버 요구를 각각 집계.
+- [ ] **APP-10 [P1] 통합 회귀·독립 리뷰** — 기존 6 시나리오와 신규 사례를 고정 fixture로 유지, 다른 에이전트 교차 검토. **수용:** 실행 SHA/명령/결과/환경/한계, 부정 테스트 및 기존 지원 기능 회귀.
+- [ ] **APP-11 [P1] 최종 포괄성 판정** — 모든 체크 항목의 구현/검증/설계 제외와 기존 105개 ID 연결. **수용:** 미검증·미지원·별도 서버 필요 항목 공개, 정식 출시 승인과 분리.
+
+## 4. 측정 방법 및 종료 기준
+
+시나리오의 기능 단위를 명시적으로 정의하고 같은 분모에서 각 동작을 L1/L2/L3/L4/UNSUPPORTED/UNVERIFIED 중 하나로 분류한다. L1~3은 선언·공통 런타임 비율로, L4는 공식 확장으로 가능한 비율로 따로 집계한다. Native Coverage=L1/N, Declarative Coverage=(L2+L3)/N, Extension Dependency=L4/N, Unsupported Capability=UNSUPPORTED 개수, Unverified 별도 개수. 동일 동작을 두 번 집계하지 않으며 N에는 미검증도 포함한다. 이 분류는 사용자 업무 단위이지 아래 체크박스 수가 아니다.
+
+Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP 정의/확장/앱별 서버 glue의 비생성 코드량을 비교한다. 생성 SDK와 공통 프레임워크 코드는 별도 계상한다. Contract Duplication은 수동 DTO·스키마·API 계약 중복 수, Semantic Parity는 기대 업무 결과(데이터·권한·오류 포함)의 통과/전체 시나리오 수, Operational Parity는 장애/동시성/배포/복구 시나리오의 통과/전체로 기록한다. 단순 LOC/통과율만으로 생산성을 단정하지 않는다. 실제 테스트 없이 목표 점수나 성공률을 만들지 않는다.
+
+종료 시 기존 105개+추가 기능의 모든 ID 매핑, 위 항목별 상태와 증거, 남은 별도 서버 필요 업무, 의도적 제외, 실패/미실행, 제품 지원 범위를 명시한다. 구현 완료와 출시 가능성은 별도 판단이다.
+
+## 5. 진행·증거 장부
+
+최초 상태: 아래 124개 작업 항목 모두 미체크. 기존 구현 여부와 진행 중인 안정화 작업의 상태는 별도 정본에서 확인한다.
+
+| 작업 ID | 상태 | 기준/반영 SHA | 변경 경로·결정 링크 | 테스트 명령·결과·환경 | 남은 작업/한계 |
+| --- | --- | --- | --- | --- | --- |
+| — | OPEN | e42d41da | 신규 체크리스트 | 소스·지원 문서·CI 상태 대조만 수행; 실행 미실시 | G-01부터 재검증 |
+
+작업자가 실제로 상태를 변경할 때 행을 추가/갱신한다. 여러 작업을 한 커밋으로 묶었더라도 각각 ID와 증거를 연결한다. 실패 결과도 보존한다. 기존 안정화 문서의 진행 기록을 여기로 복제하지 않고 해당 항목/커밋을 참조한다.
+
+## 6. 작업 재개 지시
+
+> 최신 main에서 이 문서와 연결된 기존 계획을 읽고, 미체크 항목 중 현재 진행 가능한 가장 가치 있는 작업 묶음을 선정해 실제 소스를 수정하고 테스트·기록·main 반영을 수행하라. 구현된 기능을 다시 만들지 말고 제품 경로의 실행 증거를 확보하라. 설계 승인이나 실제 환경이 필요한 경우 해당 ID와 근거만 남기고 독립 작업을 계속하라. 단순 감사 문서 추가나 회귀 소스 작성만으로 완료 체크하지 말고, 실제로 사용 가능한 AIP 기능을 늘려라. 기존 안전 계약·창시자 원칙을 보존하고 출시를 수행하지 마라.
+
+## 변경 이력
+
+- 2026-12-06: 최초 실행 체크리스트 작성. 최근 main과 기존 105개 감사·12월 안정화 계획의 관계, 작업 수용 조건 및 실서비스 비교 기준 명시.
