@@ -39,7 +39,13 @@ class AipProtocolWarning(UserWarning):
 
 def _protocol_major(value: Any) -> Optional[int]:
     match = _PROTOCOL.match(value) if isinstance(value, str) else None
-    return int(match.group(1)) if match else None
+    if not match:
+        return None
+    # Version metadata is untrusted and must not raise on oversized integers.
+    try:
+        return int(match.group(1))
+    except ValueError:
+        return None
 
 
 _FINGERPRINT = re.compile(r"^[a-f0-9]{64}$")
@@ -126,6 +132,8 @@ def _check_token(token: Optional[str]) -> None:
 
 
 def _operation_scalar(value: object, descriptor: dict, wire: str) -> bool:
+    if not isinstance(descriptor, dict):
+        return False
     if value is None:
         return descriptor.get("nullable") is True
     kind = descriptor.get("type")
@@ -153,7 +161,8 @@ def _operation_scalar(value: object, descriptor: dict, wire: str) -> bool:
     if kind == "Uuid":
         return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", value) is not None
     if kind == "Enum":
-        return isinstance(value, str) and value in descriptor.get("values", [])
+        values = descriptor.get("values")
+        return isinstance(value, str) and isinstance(values, list) and value in values
     if kind in ("Text", "Url"):
         return isinstance(value, str) and "\0" not in value
     if kind == "Email":
@@ -184,7 +193,7 @@ def _operation_scalar(value: object, descriptor: dict, wire: str) -> bool:
         offset_hour, offset_minute = match.groups()[6:8]
         return hour <= 23 and minute <= 59 and second <= 60 and (offset_hour is None or (int(offset_hour) <= 23 and int(offset_minute) <= 59))
     if kind.startswith("Decimal<"):
-        shape = re.fullmatch(r"Decimal<([0-9]+),([0-9]+)>", kind)
+        shape = re.fullmatch(r"Decimal<([1-9][0-9]?),([0-9]|[1-9][0-9])>", kind)
         if shape is None or not isinstance(value, str) or len(value) > 41:
             return False
         precision, scale = map(int, shape.groups())
@@ -202,7 +211,7 @@ def validate_operation_output(value: object, fields: dict, wire: str) -> dict[st
     Nullable output fields are present with None; missing or extra keys are protocol errors.
     Never include response values in this error, since operation outputs may contain private data.
     """
-    if not isinstance(value, dict) or value.keys() != fields.keys() or any(
+    if not isinstance(fields, dict) or not isinstance(value, dict) or value.keys() != fields.keys() or any(
         not _operation_scalar(value[name], descriptor, wire) for name, descriptor in fields.items()
     ):
         raise AipError("CLIENT.PROTOCOL_ERROR", "Operation output does not match the generated contract")
@@ -521,6 +530,8 @@ class Client:
             last_request_id = _request_id(response) or last_request_id
             code = response.get("code") if isinstance(response, dict) else None
             if not isinstance(response, dict) or (response.get("ok") is not True and (response.get("ok") is not False or not isinstance(code, str))):
+                continue
+            if "code" in response and not isinstance(code, str):
                 continue
             # A pending key may have committed in an earlier apply() invocation, not just this retry loop.
             if code in _UNSETTLED or ((previous is not None or attempt > 0) and code in _NOT_EXECUTED):
