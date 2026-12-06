@@ -7,13 +7,13 @@
 | ID | 범위 | 구현 목표 / 경계 | 상태 |
 |---|---|---|---|
 | CORE-01/02 | sema, identity, SQL/SDK facts | 공유 PK chain 해석 및 cycle/invalid target 처리, 소비 경로 대조. 기존 digest/외부 채택 영향 분리 | 부분 반영 |
-| CORE-03/04 | SQL generation, migrate/adopt | identifier namespace와 기존 schema 비교/upgrade 경로의 잔여 결함을 좁게 수정; 자동 데이터 삭제 금지 | 대기 |
+| CORE-03/04 | SQL generation, migrate/adopt | identifier namespace와 기존 schema 비교/upgrade 경로의 잔여 결함을 좁게 수정; 자동 데이터 삭제 금지 | 부분 반영 |
 | CORE-05/07 | scalar, arithmetic, time | compiler/runtime/SDK 범위 불일치 수정; 새로운 int64 wire 의미는 별도 결정 | 대기 |
-| CORE-08 | CLI/service compiler | check/gen/init/migrate/serve의 공유 검증 경계 대조; target-specific 검증을 무조건 강제하지 않음 | 대기 |
+| CORE-08 | CLI/service compiler | check/gen/init/migrate/serve의 공유 검증 경계 대조; target-specific 검증을 무조건 강제하지 않음 | 부분 반영 |
 | SEC-11/13 | reference, worker grants | caller-supplied refs와 delegated refs 구분, 기존 access 경계의 누락 수정; 의미 변경 별도 결정 | 대기 |
 | SEC-12/14/15 | policy, auth, diagnostics | tenant 관계 경로 및 재인가/오류 노출 검사; actor/tenant 의미 무단 변경 금지 | 대기 |
-| RUN-09/12/13 | transport, job, pool | committed outcome 보존, deadline 및 취소/정리 경계 일치; 동기/비동기 tx 경계 유지 | 대기 |
-| RUN-10/11 | durable effect/job | pending/unknown 복구 가능성 개선; 외부 mutation 자동 재실행 금지 | 대기 |
+| RUN-09/12/13 | transport, job, pool | committed outcome 보존, deadline 및 취소/정리 경계 일치; 동기/비동기 tx 경계 유지 | 부분 반영 |
+| RUN-10/11 | durable effect/job | pending/unknown 복구 가능성 개선; 외부 mutation 자동 재실행 금지 | 부분 반영 |
 | SDK-01/03 | TS/Python clients | 응답 검증 및 상태 분류 차이를 대조, 기존 유효 호출 유지 | 부분 반영 |
 | DX-07/09/11 | capabilities, diagnostics, explain | 기존 카탈로그와 분석 기능 재사용, 정보 공개 범위 변경은 분리 | 대기 |
 
@@ -31,3 +31,19 @@
 - `3bf2caff`, `fe13925d` SDK-01/03: Python bundle/compose 응답이 요청 연산의 수/순서/생성 resource 및 ops span과 일치하는지 검사. 잘못된 성공 및 boolean ok가 없는 오류를 미확정으로 유지. 기존 no-compose legacy 응답 허용. 회귀 추가. identity 값 종류 전체 검증은 별도.
 - `973ec169`, `65f38613` SDK-01/03/RUN-09: 이전 apply 호출에서 남은 pending key의 첫 재시도도 실행 전 거절을 확정 실패로 처리하지 않도록 TS와 정합화. 명시 key 없이 동일 요청을 복구하는 회귀 추가. 메타데이터 recovered도 이전 호출 복구를 표시.
 - 확인: 원격 ref 반영 성공. Rust/Python 전체 빌드와 DB/SDK 테스트 미실행. 새 회귀는 작성만 했음.
+
+### 2차 코드 반영 및 다음 작업 경계
+- `4d0a9781` RUN-09/12: 쓰기 확장 COMMIT 전 SQLSTATE 57014를 WIRE.DEADLINE_EXCEEDED로 분류. 직접 쓰기와 일치하도록 기존 분류 보완. 순수 분류 회귀 작성, 미실행.
+- `ede238ff` CORE-03/04/08: 컴파일러가 요구하는 Ref 대상의 명시적 id 조건을 migration의 facts 구조 검증에서도 강제. 기존 정당한 id 없는 관계 테이블 자체는 허용. 잘못된 facts의 DDL 생성 전 거부 회귀 작성. 자동 생성 인덱스/sequence/외부 매핑 전수 검토는 남음.
+- `34c8b9dd`, `7bdd0d2e` SDK-01/03: Python 직접 apply, extension, bundle/compose 성공 응답의 필수 결과 구조와 tags/boolean 메타데이터 검사 통합. malformed success는 키를 유지. TS/Python의 모든 ID 값·wire 검증을 일치시킨 것은 아님. mock 회귀 작성.
+- `0e98e8ab` RUN-09: 직접 쓰기의 멱등 advisory lock 도중 연결을 잃으면 기존 공통 COMMIT 전 DB_UNAVAILABLE 분류 사용. PG fault-injection 추가 검증 필요.
+- `347f986c` RUN-10/11: 외부 HTTP 결과 UNKNOWN 기록에도 공통 commit_effect 적용. journal COMMIT 응답 유실을 일반 DB 오류로 덮지 않음. 기존 외부 mutation 재실행 정책은 변경하지 않음. 해당 장애 주입 회귀는 후속.
+
+### 분리해 둔 후속 조사/결정
+- CORE-01/02: 공유 PK rootless cycle을 계속 허용할지, 과거 잘못 생성된 UUID chain의 facts/DB marker 및 adoption 이관을 어떻게 처리할지. CORE-05/07: 기존 arith의 transition/effect 범위 계약과 scalar Time UTC/leap second 경계는 비교 자료를 확보하고 의미 변경 없이 확인할 반례부터 찾는다. 이번 묶음에서 추가 구현하지 않았다.
+- SEC-11/13: `ensure_refs_readable`은 literal 참조를 검사하고 compose의 Item은 서버 정의 경로에서 값 복사. 기존 위임 참조 의미, read extension 무선언 접근 및 write extension grant object의 형태를 바꾸는 결정은 분리. SEC-12/14/15: durable dispatch가 root/child 인가 후 read에서 tx를 종료하고 data_read를 수행하는 경계를 확인. 단순 선검사 추가를 권한 원자성 보장으로 기록하지 않음; 정책 변경과 read snapshot/lease 경계를 함께 설계할 필요. 보안 트랙 코드 변경 없음.
+- RUN-09/12/13: worker와 SQL의 남은 deadline 및 pool/취소 경계, RUN-10/11: nested job pending 재개 및 provider 확인/대사. 외부 재실행은 provider의 안전성 근거 없이 확대 금지.
+- DX-07/09/11: 현재 /capabilities는 operation_descriptors 및 infrastructure catalog를 사용. resource/read/apply 카탈로그 추가는 호출자 공개 범위, 내부 transition 제외, metadata 가시성, fingerprint와 함께 결정. CLI의 기존 생성 계약·진단과 중복하지 않도록 검토. 이번 묶음에서 DX 코드 변경 없음.
+- SDK-01/03: Python의 결과 ID 검증은 현행 wire와 생성 binding 경계를 정리한 뒤 보완. 이번 범위는 응답 구조 및 pending 수명.
+
+검증 상태: 코드와 회귀 소스 main 반영; 전체 Rust/Python/TS 빌드, fmt/clippy, PostgreSQL 실측 및 신규 회귀 실행 미실시. 운영 DB/출시/태그/패키지 게시 없음. 나머지 항목을 완료로 표시하지 않는다.
