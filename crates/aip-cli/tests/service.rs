@@ -39,6 +39,26 @@ fn postgres_init_check_reports_default_database_incompatibility_without_connecti
     assert_eq!(compatible.status.code(), Some(0), "a managed-init-compatible definition passes the same check");
 }
 
+#[test]
+fn postgres_init_check_detects_generated_relation_collisions_before_database_access() {
+    let dir = tempfile::tempdir().unwrap();
+    let definition = dir.path().join("collision.aip");
+    let path = definition.to_str().unwrap();
+    for resource in ["AipOutbox", "AipActors"] {
+        std::fs::write(&definition, format!("actor principal\nresource {resource} {{ fields {{ id: Id }} rows read when false }}")).unwrap();
+        let generic = aip(&["service", "check", path]);
+        assert!(generic.status.success(), "logical definition should be valid: {}", String::from_utf8_lossy(&generic.stderr));
+        let managed = aip(&["service", "check", path, "--for-postgres-init"]);
+        assert_eq!(managed.status.code(), Some(1));
+        let error: Value = serde_json::from_slice(&managed.stderr).unwrap();
+        assert_eq!(error["code"], "BAD_FACTS", "{error}");
+    }
+    // AipJobs is not occupied in a definition that declares no durable operations.
+    std::fs::write(&definition, "actor principal\nresource AipJobs { fields { id: Id } rows read when false }").unwrap();
+    let managed = aip(&["service", "check", path, "--for-postgres-init"]);
+    assert!(managed.status.success(), "{}", String::from_utf8_lossy(&managed.stderr));
+}
+
 /// The part of the `service check` JSON a tool may rely on, checked as a minimum: the keys below must exist with these types, and
 /// any other key is ignored. Adding an optional field must not break this (G3 of `plan-docs/hardening-1.0/diagnostics-contract.md`);
 /// removing or retyping one of these must.
