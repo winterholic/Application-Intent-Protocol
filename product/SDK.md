@@ -257,6 +257,12 @@ The official TypeScript SDK exposes the same `client.session()` check and return
 
 `id: Uuid` resource와 그 Ref/X.Id는 safe/decimal 모두 정규 UUID 문자열이다. TypeScript는 리소스별 Id 조건부 타입, Python `gen --lang python`은 NewType(str)와 선택형 Row 타입을 생성한다. read/filter/after/create/apply/수정 입력·pending 복구에 같은 값을 전달한다. 숫자 Id의 V13 규칙은 그대로다. 잘못된 종류의 성공응답은 pending으로 보존한다. [UUID·실 DB 채택 검증](../plan-docs/uuid-adoption/DESIGN.md)을 참고한다.
 
+## Standalone Decimal sums
+
+For a standalone `expose aggregate` whose result is a Decimal, use the generated binding and TypeScript `client.aggregateDecimal({ aggregate: "Ledger.total" })`. It returns an exact decimal string (for example `"9007199254740993.30"`), checked against the declared precision and scale. The existing integer `client.aggregate(...)` API stays `number | null` and rejects a declared Decimal aggregate; it does not convert it to a floating-point number. The Python `client.read({"aggregate": "Ledger.total"})` returns a one-element list containing the exact string.
+
+Regenerate bindings for definitions exposing standalone Decimal sums: their fingerprint changes to include the result descriptor. Integer-only definitions do not change.
+
 ## Aggregate authorization contract
 
 An aggregate is a separately exposed capability. `sourceAccess` determines which source rows the aggregate may read; the source resource's ordinary `rows read` policy is not uniformly inherited by every measure. The current service contract is intentionally asymmetric:

@@ -198,3 +198,28 @@ test("a transition term from a field whose range allows zero or negative values 
   const definition = PRE + `resource T { fields { id: Id; n: Int(0..99); m: Int(-5..9) } rows read when true expose read { select id, n; sort id; budget { rows 5; depth 1; deadline 1s; cost 100 } } transition inc { allow true; from true; to n = n + this.m } expose apply inc { target id; bulk maxRows 1 } }`;
   assert.notEqual(checkOutcome(definition), "pass", "input terms need a positive range (DEF.BAD_RANGE); a this.field term whose range includes <= 0 is refused only at runtime (WIRE.BAD_VALUE)");
 });
+
+test("a standalone Decimal sum uses exact strings through generated TypeScript and Python reads", { timeout: 60_000 }, async () => {
+  const definition = PRE + `access everyone(a: Member) = true
+resource Ledger {
+  fields { id: Id; amount: Decimal(20,2) }
+  rows read when true
+  aggregate total: Decimal(22,2) { source Ledger; sourceAccess everyone(actor); callerFilter none; rowOutput none; release sum(amount) }
+  expose aggregate total
+}`;
+  assert.equal(checkOutcome(definition), "pass");
+  const f = await startFixture({ definition, actors: { user: 1 }, seed: SEED_M + "INSERT INTO ${S}.ledger(id,amount) VALUES (1,'9007199254740993.10'),(2,'0.20');" });
+  try {
+    const { connect } = await import(join(root, "product/sdk/index.ts"));
+    const { contract } = await import(join(f.dir, "binding.ts"));
+    assert.equal(contract.decimalAggregateDescriptors["Ledger.total"].type, "Decimal<22,2>");
+    const client = connect(f.base, f.tokens.user, contract);
+    const query = { aggregate: "Ledger.total" };
+    assert.equal(await client.aggregateDecimal(query), "9007199254740993.30");
+    await assert.rejects(client.aggregate(query), { code: "WIRE.BAD_VALUE" });
+    const py = run("python3", ["-c", `import sys,json; sys.path.insert(0, ${JSON.stringify(join(root, "product/python"))}); from aip_sdk import connect; c = connect(${JSON.stringify(f.base)}, ${JSON.stringify(f.tokens.user)}, ${JSON.stringify(f.fingerprint)}); print(json.dumps(c.read({"aggregate":"Ledger.total"})))`]);
+    assert.deepEqual(JSON.parse(py), ["9007199254740993.30"]);
+  } finally {
+    await f.stop();
+  }
+});

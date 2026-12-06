@@ -4,10 +4,11 @@ import { connect } from "../../../product/sdk/index.ts";
 
 const fingerprint = "b".repeat(64);
 
-function clientFor(rows: unknown[], seen: unknown[] = []) {
+function clientFor(rows: unknown[], seen: unknown[] = [], decimals = {}) {
   const binding = {
     fingerprint,
     idWire: "legacy",
+    decimalAggregateDescriptors: decimals,
     readDescriptors: {
       User: { root: true, maxRows: 10, fields: { id: { type: "Id", nullable: false } }, traverse: {} },
     },
@@ -54,4 +55,18 @@ test("aggregate names must be Resource.name before anything is sent", async () =
     await assert.rejects(client.aggregate({ aggregate: name }), { code: "WIRE.BAD_VALUE" });
   }
   assert.equal(seen.length, 0);
+});
+
+test("Decimal aggregate retains exact precision without widening the integer API", async () => {
+  const decimal = { "User.totalAmount": { type: "Decimal<20,2>", nullable: false } };
+  const query = { aggregate: "User.totalAmount" };
+  const seen: unknown[] = [];
+  const client = clientFor(["9007199254740993.10"], seen, decimal);
+  await assert.rejects(client.aggregate(query), { code: "WIRE.BAD_VALUE" });
+  assert.equal(seen.length, 0);
+  assert.equal(await client.aggregateDecimal(query), "9007199254740993.10");
+  for (const rows of [[null], [1], ["1.001"], ["1000000000000000000.00"], ["1e2"], ["NaN"], []]) {
+    await assert.rejects(clientFor(rows, [], decimal).aggregateDecimal(query), { code: "CLIENT.PROTOCOL_ERROR" });
+  }
+  await assert.rejects(clientFor(["1.00"]).aggregateDecimal(query), { code: "WIRE.NOT_EXPOSED" });
 });

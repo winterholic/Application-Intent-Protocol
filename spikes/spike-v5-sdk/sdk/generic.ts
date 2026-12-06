@@ -20,6 +20,7 @@ export type ContractBinding<C extends ContractShape<C>> = {
   readonly fingerprint: string;
   readonly __contract?: C;
   readonly readDescriptors?: ReadDescriptors<C>;
+  readonly decimalAggregateDescriptors?: Readonly<Record<string, ScalarDescriptor>>;
 };
 export type RetryGuidance = "never" | "later" | "check-first" | "reauthenticate";
 export type IdWireKind = "legacy" | "safe-number-v13" | "decimal-string-v13";

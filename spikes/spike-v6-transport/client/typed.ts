@@ -95,9 +95,10 @@ function typedClient<C extends ContractShape<C>>(base: string, token: string | n
     throw Object.assign(new Error("생성 계약 식별값 형식 오류"), { code: "CLIENT.PROTOCOL_ERROR" });
   }
   const descriptors = binding.readDescriptors === undefined ? undefined : structuredClone(binding.readDescriptors);
+  const decimalAggregates = structuredClone(binding.decimalAggregateDescriptors ?? {});
   const client = connect(base, token, fetchImpl, {
     contractFingerprint: fingerprint, idWire, validateWrite, identityKinds: binding.identityKinds,
-    validateRead: descriptors === undefined ? undefined : (query, rows) => validateReadRows(query, rows, descriptors, idWire ?? "legacy"),
+    validateRead: descriptors === undefined ? undefined : (query, rows) => validateReadRows(query, rows, descriptors, idWire ?? "legacy", decimalAggregates),
   });
   return {
     ...client,
@@ -107,9 +108,31 @@ function typedClient<C extends ContractShape<C>>(base: string, token: string | n
       if (!request || typeof request.aggregate !== "string" || !/^[A-Z][A-Za-z0-9]*\.[a-z][A-Za-z0-9]*$/.test(request.aggregate)) {
         throw Object.assign(new Error("aggregate 이름은 Resource.name 형식이어야 함"), { code: "WIRE.BAD_VALUE" });
       }
+      if (Object.hasOwn(decimalAggregates, request.aggregate)) {
+        throw Object.assign(new Error("Decimal aggregate requires aggregateDecimal"), { code: "WIRE.BAD_VALUE" });
+      }
       // An aggregate that takes no caller filter refuses the key itself, even an empty list, so it is sent only when the caller gives one.
       const reply = await client.read({ aggregate: request.aggregate, input: request.input ?? {}, ...(request.filter === undefined ? {} : { filter: request.filter }) }) as { rows: unknown[] };
+      if (reply.rows.length !== 1 || (reply.rows[0] !== null && (typeof reply.rows[0] !== "number" || !Number.isSafeInteger(reply.rows[0])))) {
+        throw Object.assign(new Error("Invalid integer aggregate response"), { code: "CLIENT.PROTOCOL_ERROR" });
+      }
       return reply.rows[0] as number | null;
+    },
+    /** A declared standalone Decimal sum, kept as an exact fixed-point string rather than a JS number. */
+    async aggregateDecimal(request: { readonly aggregate: string; readonly input?: Readonly<Record<string, unknown>>; readonly filter?: readonly unknown[] }): Promise<string> {
+      if (!request || typeof request.aggregate !== "string" || !Object.hasOwn(decimalAggregates, request.aggregate)) {
+        throw Object.assign(new Error("No declared Decimal aggregate; regenerate the binding if needed"), { code: "WIRE.NOT_EXPOSED" });
+      }
+      const descriptor = decimalAggregates[request.aggregate];
+      if (typeof descriptor?.type !== "string" || !descriptor.type.startsWith("Decimal<")) {
+        throw Object.assign(new Error("Invalid Decimal aggregate descriptor"), { code: "CLIENT.PROTOCOL_ERROR" });
+      }
+      const reply = await client.read({ aggregate: request.aggregate, input: request.input ?? {}, ...(request.filter === undefined ? {} : { filter: request.filter }) }) as { rows: unknown[] };
+      const value = reply.rows[0];
+      if (reply.rows.length !== 1 || typeof value !== "string" || !validDecimal(value, descriptor.type)) {
+        throw Object.assign(new Error("Invalid Decimal aggregate response"), { code: "CLIENT.PROTOCOL_ERROR" });
+      }
+      return value;
     },
     read<R extends Root<C>, const S extends readonly SelectItem<C, R>[]>(query: {
       readonly read: R;
@@ -225,12 +248,18 @@ type ReadDescription = {
   readonly traverseMany?: Readonly<Record<string, {readonly target: string; readonly select: readonly string[]; readonly maxLimit: number}>>;
 };
 
-function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly<Record<string, ReadDescription>>, wire: IdWireKind) {
+function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly<Record<string, ReadDescription>>, wire: IdWireKind, decimalAggregates: Readonly<Record<string, ScalarDescriptor>>) {
   function reject(): never { throw Object.assign(new Error("읽기 값이 생성 계약과 다름"), {code: "CLIENT.PROTOCOL_ERROR"}); }
   if (!query || typeof query !== "object" || Array.isArray(query)) reject();
   // A standalone aggregate (`expose aggregate`) answers one scalar row; the server decides who may ask and for which input.
-  if (typeof (query as {aggregate?: unknown}).aggregate === "string") {
-    if (rows.length !== 1 || (rows[0] !== null && (typeof rows[0] !== "number" || !Number.isSafeInteger(rows[0])))) reject();
+  const aggregate = (query as {aggregate?: unknown}).aggregate;
+  if (typeof aggregate === "string") {
+    if (rows.length !== 1) reject();
+    const value = rows[0];
+    if (Object.hasOwn(decimalAggregates, aggregate)) {
+      const descriptor = decimalAggregates[aggregate];
+      if (typeof descriptor?.type !== "string" || typeof value !== "string" || !validDecimal(value, descriptor.type)) reject();
+    } else if (value !== null && (typeof value !== "number" || !Number.isSafeInteger(value))) reject();
     return;
   }
   const request = query as {read: string; select: unknown[]; limit?: number};
@@ -302,7 +331,7 @@ export function connectTypedExtensions<C extends ContractShape<C>, A extends App
   const writes = structuredClone(binding.writeExtensions ?? {}) as WriteExtensionDescriptors<W>;
   const operations = structuredClone(binding.operations ?? {}) as ExtensionDescriptors<O> & Partial<Record<keyof O, { readonly lifetime?: "sync" | "durable" }>>;
   const hasDurableOperations = Object.values(operations as Record<string, { readonly lifetime?: string }>).some((descriptor) => descriptor?.lifetime === "durable");
-  const stable = {fingerprint, idWire:wire, identityKinds:binding.identityKinds, readDescriptors:structuredClone(binding.readDescriptors)};
+  const stable = {fingerprint, idWire:wire, identityKinds:binding.identityKinds, readDescriptors:structuredClone(binding.readDescriptors), decimalAggregateDescriptors:structuredClone(binding.decimalAggregateDescriptors ?? {})};
   const raw = typedClient<C>(base, token, stable, fetchImpl, wire, (request, response) => {
     const req = request as Record<string, unknown>;
     const res = response as Record<string, unknown>;

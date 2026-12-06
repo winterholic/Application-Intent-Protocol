@@ -560,18 +560,19 @@ struct HistoricalDdl {
 /// Match exact historical DDL fingerprints, not a guessed generator version or a catalog heuristic.
 /// The two historical changes may coexist in a deployment.
 fn historical_ddl_kind(schema: &str, facts: &Value, stored: &str) -> Option<HistoricalDdl> {
-    let shared = sqlgen::create_ddl_before_shared_primary_key(schema, facts).ok()?;
     let (current, _) = creation(schema, facts).ok()?;
+    let shared = sqlgen::create_ddl_before_shared_primary_key(schema, facts).ok()?;
     if shared != current && digest(&json!(shared)) == stored {
         return Some(HistoricalDdl { missing_trace: false, missing_shared_pk: true });
     }
     if parent_job_ddl_digest(schema, facts).is_ok_and(|parent| parent == stored) {
         return Some(HistoricalDdl { missing_trace: true, missing_shared_pk: false });
     }
-    if shared != current && let Ok(before_both) = without_job_trace(schema, shared) {
-        if digest(&json!(before_both)) == stored {
-            return Some(HistoricalDdl { missing_trace: true, missing_shared_pk: true });
-        }
+    if shared != current
+        && let Ok(before_both) = without_job_trace(schema, shared)
+        && digest(&json!(before_both)) == stored
+    {
+        return Some(HistoricalDdl { missing_trace: true, missing_shared_pk: true });
     }
     None
 }

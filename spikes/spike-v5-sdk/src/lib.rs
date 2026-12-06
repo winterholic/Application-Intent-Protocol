@@ -552,10 +552,33 @@ fn extension_descriptors(facts: &Value) -> Value {
     Value::Object(items)
 }
 
+// Emit this additive descriptor only when a standalone Decimal aggregate is exposed.
+// Existing integer-only bindings keep their generated text and fingerprint unchanged.
+fn decimal_aggregate_descriptors(facts: &Value) -> serde_json::Map<String, Value> {
+    let mut items = serde_json::Map::new();
+    for (resource, rf) in facts["resources"].as_object().into_iter().flatten() {
+        for name in rf["exposeAggregates"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            let aggregate = &rf["aggregates"][name];
+            if let Some(ty) = aggregate["ty"].as_str().filter(|ty| ty.starts_with("Decimal<")) {
+                items.insert(format!("{resource}.{name}"), scalar_descriptor(facts, ty, false));
+            }
+        }
+    }
+    items
+}
+
+fn decimal_aggregate_binding_field(facts: &Value) -> &'static str {
+    if decimal_aggregate_descriptors(facts).is_empty() { "" } else { ", decimalAggregateDescriptors: decimalAggregateDescriptors" }
+}
+
 pub fn contract_ts_with_extensions(facts: &Value, wire: IdWire) -> String {
     let mut s = contract_ts_with_apply(facts, wire);
     let extensions = read_extensions(facts);
     writeln!(s, "\nexport const readDescriptors = {} as const;", read_descriptors(facts)).unwrap();
+    let decimals = decimal_aggregate_descriptors(facts);
+    if !decimals.is_empty() {
+        writeln!(s, "export const decimalAggregateDescriptors = {} as const;", Value::Object(decimals)).unwrap();
+    }
     push_extension_types(&mut s, facts, wire, "ExtensionContract", &extensions);
     writeln!(s, "export const extensionDescriptors = {} as const;", extension_descriptors(facts)).unwrap();
     if let Some(operations) = facts["operations"].as_object().filter(|operations| !operations.is_empty()) {
@@ -640,7 +663,7 @@ fn raw_contract_module_with_all_extensions(facts: &Value, binding_import: &str, 
     let (import_more, suffix) = write_binding(facts);
     writeln!(module, "\nimport type {{ PrototypeBinding{import_more} }} from {import};").unwrap();
     writeln!(module, "export const contractFingerprint = \"{fingerprint}\";").unwrap();
-    writeln!(module, "export const contract: PrototypeBinding<Contract, ApplyContract, ExtensionContract, WriteExtensionContract>{suffix} = {{ fingerprint: \"{fingerprint}\", idWire: \"{}\", extensions: extensionDescriptors, readDescriptors: readDescriptors, writeExtensions: writeExtensionDescriptors }};", wire.label()).unwrap();
+    writeln!(module, "export const contract: PrototypeBinding<Contract, ApplyContract, ExtensionContract, WriteExtensionContract>{suffix} = {{ fingerprint: \"{fingerprint}\", idWire: \"{}\", extensions: extensionDescriptors, readDescriptors: readDescriptors, writeExtensions: writeExtensionDescriptors{} }};", wire.label(), decimal_aggregate_binding_field(facts)).unwrap();
     module
 }
 
@@ -654,7 +677,7 @@ pub fn contract_module_with_extensions(facts: &Value, binding_import: &str, wire
     let (import_more, suffix) = write_binding(facts);
     writeln!(module, "\nimport type {{ ExtensionBinding{import_more} }} from {import};").unwrap();
     writeln!(module, "export const contractFingerprint = \"{fingerprint}\";").unwrap();
-    writeln!(module, "export const contract: ExtensionBinding<Contract, ApplyContract, ExtensionContract>{suffix} = {{ fingerprint: \"{fingerprint}\", idWire: \"{}\", extensions: extensionDescriptors, readDescriptors: readDescriptors }};", wire.label()).unwrap();
+    writeln!(module, "export const contract: ExtensionBinding<Contract, ApplyContract, ExtensionContract>{suffix} = {{ fingerprint: \"{fingerprint}\", idWire: \"{}\", extensions: extensionDescriptors, readDescriptors: readDescriptors{} }};", wire.label(), decimal_aggregate_binding_field(facts)).unwrap();
     module
 }
 
@@ -668,7 +691,7 @@ fn operation_binding_module(facts: &Value, binding_import: &str, wire: IdWire, a
     let (import_more, suffix) = write_binding(facts);
     writeln!(module, "\nimport type {{ OperationBinding{import_more} }} from {import};").unwrap();
     writeln!(module, "export const contractFingerprint = \"{fingerprint}\";").unwrap();
-    writeln!(module, "export const contract: OperationBinding<Contract, ApplyContract, ExtensionContract, {writes_type}, OperationContract>{suffix} = {{ fingerprint: \"{fingerprint}\", idWire: \"{}\", extensions: extensionDescriptors, readDescriptors: readDescriptors, operations: operationDescriptors{writes} }};", wire.label()).unwrap();
+    writeln!(module, "export const contract: OperationBinding<Contract, ApplyContract, ExtensionContract, {writes_type}, OperationContract>{suffix} = {{ fingerprint: \"{fingerprint}\", idWire: \"{}\", extensions: extensionDescriptors, readDescriptors: readDescriptors, operations: operationDescriptors{writes}{} }};", wire.label(), decimal_aggregate_binding_field(facts)).unwrap();
     module
 }
 
