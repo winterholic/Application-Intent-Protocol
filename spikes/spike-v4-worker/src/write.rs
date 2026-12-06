@@ -1030,6 +1030,11 @@ mod rejection_on_the_action_path_tests {
     }
 
     impl WriteActionHost for Host {
+        fn external<'a>(&'a mut self, kind: &'a str, resource: &'a str, input: &'a Value) -> HostFuture<'a, Result<Value, Reject>> {
+            self.seen.push(json!({"op":kind,"name":resource,"input":input}));
+            Box::pin(async { Ok(json!({})) })
+        }
+
         fn apply<'a>(&'a mut self, _: &'a str, request: &'a Value, _: &'a Caller, _: IdWire) -> HostFuture<'a, Result<Value, Reject>> {
             self.seen.push(request.clone());
             let refuse = self.refuse;
@@ -1073,13 +1078,7 @@ mod rejection_on_the_action_path_tests {
             ("redis", "private:key", json!({"redis.public:*":{}})),
             ("redis", "public:other", json!({"redis.public:one":{}})),
         ] {
-            let (result, seen) = run_with_access(
-                json!({"op":op,"name":name,"input":{"command":"get"}}),
-                json!({"output":{}}),
-                None,
-                access,
-            )
-            .await;
+            let (result, seen) = run_with_access(json!({"op":op,"name":name,"input":{"command":"get"}}), json!({"output":{}}), None, access).await;
             assert!(seen.is_empty());
             let error = result.unwrap_err();
             assert_eq!(error.code, "WIRE.EXTENSION_ERROR");

@@ -233,7 +233,11 @@ async fn a_bundle_with_a_compose_reports_its_boundaries_tags_and_replays_whole()
 
     // Audit-only comparison: direct client input is visibility-checked, whereas a declared
     // compose item path is server-selected. Pin the difference pending the reference-policy decision.
-    db.batch_execute(&format!("INSERT INTO {schema}.folder(id,owner_id) VALUES (1,1),(2,2); INSERT INTO {schema}.ticket(id,folder_id) VALUES (1,1),(2,2)")).await.unwrap();
+    db.batch_execute(&format!(
+        "INSERT INTO {schema}.folder(id,owner_id) VALUES (1,1),(2,2); INSERT INTO {schema}.ticket(id,folder_id) VALUES (1,1),(2,2)"
+    ))
+    .await
+    .unwrap();
     for (id, expected) in [("1", "ok"), ("2", "WIRE.MISSING_TARGET")] {
         let direct = post(json!({"key":format!("direct-ref-{id}"),"request":{"atomic":[{"create":"Copy","values":{"folder":id}}]}})).await;
         let actual = if direct["ok"] == true { "ok" } else { direct["code"].as_str().unwrap_or("") };

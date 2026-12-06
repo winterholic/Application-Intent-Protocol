@@ -439,10 +439,13 @@ async fn apply_attempt(
         Ok(request) => request,
         Err(e) => return err(Reject { code: e.code, msg: e.msg }),
     };
-    if let Err(error) = tx.execute(
-        &format!("INSERT INTO {s}.aip_idem (principal, key, request, result) VALUES ($1, $2, $3, '{{}}'::jsonb)"),
-        &[&principal, &key, &req_to_store],
-    ).await {
+    if let Err(error) = tx
+        .execute(
+            &format!("INSERT INTO {s}.aip_idem (principal, key, request, result) VALUES ($1, $2, $3, '{{}}'::jsonb)"),
+            &[&principal, &key, &req_to_store],
+        )
+        .await
+    {
         return match error.code().map(|c| c.code()) {
             Some("23505") => err(spike_v3_write::serialization_conflict("멱등 선점")),
             _ if spike_v3_write::connection_failed(&error) => lost_before_commit(),
@@ -468,11 +471,14 @@ async fn apply_attempt(
     if let Err(e) = checks_in(&tx, facts, caller, &knobs).await {
         return err(spike_v3_write::before_commit_rejection(&tx, e));
     }
-    match tx.execute(
-        &format!("UPDATE {s}.aip_idem SET result=$3::text::jsonb WHERE principal=$1 AND key=$2"),
-        &[&principal, &key, &result.to_string()],
-    ).await {
-        Ok(1) => {},
+    match tx
+        .execute(
+            &format!("UPDATE {s}.aip_idem SET result=$3::text::jsonb WHERE principal=$1 AND key=$2"),
+            &[&principal, &key, &result.to_string()],
+        )
+        .await
+    {
+        Ok(1) => {}
         Ok(_) => return json!({"ok":false,"code":"WIRE.INTERNAL"}),
         Err(error) if spike_v3_write::connection_failed(&error) => return lost_before_commit(),
         Err(error) => return err(classify_write_error("멱등 기록", error)),

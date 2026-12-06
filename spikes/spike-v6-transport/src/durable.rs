@@ -1185,7 +1185,12 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
         depth: 0,
         budget: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         capabilities: facts["operations"][&lease.operation]["access"]
-            .as_object().unwrap().iter().filter(|(_, grant)| **grant == true).map(|(name, _)| name.clone()).collect(),
+            .as_object()
+            .unwrap()
+            .iter()
+            .filter(|(_, grant)| **grant == true)
+            .map(|(name, _)| name.clone())
+            .collect(),
         nested_authorizations: Vec::new(),
     };
     // The wait `ctx.retryLater(reason, {afterMs})` asked for; the store bounds it.
@@ -1712,7 +1717,12 @@ impl Host {
                     return Err("WIRE.COST_EXCEEDED");
                 }
                 let child_caps = self.facts["operations"][name]["access"]
-                    .as_object().ok_or("WIRE.NOT_EXPOSED")?.iter().filter(|(_, grant)| **grant == true).map(|(name, _)| name.clone()).collect::<Vec<_>>();
+                    .as_object()
+                    .ok_or("WIRE.NOT_EXPOSED")?
+                    .iter()
+                    .filter(|(_, grant)| **grant == true)
+                    .map(|(name, _)| name.clone())
+                    .collect::<Vec<_>>();
                 if child_caps.iter().any(|cap| !self.capabilities.contains(cap)) {
                     return Err("WIRE.ACCESS_NOT_DECLARED");
                 }
@@ -1910,14 +1920,14 @@ mod safety_tests {
             "leaf":{"input":[],"allow":{"lit":true}}
         }});
         let nested = vec![("child".to_owned(), json!({"n":1})), ("leaf".to_owned(), json!({}))];
-        assert!(authorize_chain(&db, &facts, "root", &json!({}), &nested, 1, IdWire::SafeNumber).await.is_ok());
+        assert!(authorize_chain(&*db, &facts, "root", &json!({}), &nested, 1, IdWire::SafeNumber).await.is_ok());
         for name in ["root", "child", "leaf"] {
             facts["operations"][name]["allow"] = json!({"lit":false});
-            assert!(matches!(authorize_chain(&db, &facts, "root", &json!({}), &nested, 1, IdWire::SafeNumber).await, Err("WIRE.ACCESS_DENIED")));
+            assert!(matches!(authorize_chain(&*db, &facts, "root", &json!({}), &nested, 1, IdWire::SafeNumber).await, Err("WIRE.ACCESS_DENIED")));
             facts["operations"][name]["allow"] = json!({"lit":true});
         }
         let wrong_input = vec![("child".to_owned(), json!({"n":10}))];
-        assert!(matches!(authorize_chain(&db, &facts, "root", &json!({}), &wrong_input, 1, IdWire::SafeNumber).await, Err("WIRE.BAD_VALUE")));
+        assert!(matches!(authorize_chain(&*db, &facts, "root", &json!({}), &wrong_input, 1, IdWire::SafeNumber).await, Err("WIRE.BAD_VALUE")));
     }
 
     #[test]

@@ -91,7 +91,12 @@ async fn twelve_concurrent_requests_with_one_key_execute_once_and_replay_eleven_
     let principal: String = db.query_one(&format!("SELECT principal FROM {schema}.aip_idem LIMIT 1"), &[]).await.unwrap().get(0);
     // Copy a known different request's persisted representation.
     let existing: String = db.query_one(&format!("SELECT request FROM {schema}.aip_idem WHERE key='booking-key'"), &[]).await.unwrap().get(0);
-    tx.execute(&format!("INSERT INTO {schema}.aip_idem(principal,key,request,result) VALUES($1,'cross-path',$2,'{{\"ok\":true}}'::jsonb)"), &[&principal,&existing]).await.unwrap();
+    tx.execute(
+        &format!("INSERT INTO {schema}.aip_idem(principal,key,request,result) VALUES($1,'cross-path',$2,'{{\"ok\":true}}'::jsonb)"),
+        &[&principal, &existing],
+    )
+    .await
+    .unwrap();
     let (pid_tx, pid_rx) = tokio::sync::oneshot::channel();
     let racing = {
         let facts = facts.clone();
@@ -108,10 +113,14 @@ async fn twelve_concurrent_requests_with_one_key_execute_once_and_replay_eleven_
     tokio::time::timeout(Duration::from_secs(1), async {
         loop {
             let waiting: bool = db.query_one("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid=$1 AND wait_event_type='Lock' AND query LIKE '%aip_idem%' AND query LIKE '%INSERT INTO%')", &[&pid]).await.unwrap().get(0);
-            if waiting { break; }
+            if waiting {
+                break;
+            }
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
-    }).await.expect("direct apply waits for the claim");
+    })
+    .await
+    .expect("direct apply waits for the claim");
     // An independent row lock would block if direct apply had already executed its update.
     let mut observer = connect_with_url(DB).await.unwrap();
     let probe = observer.transaction().await.unwrap();
@@ -120,7 +129,7 @@ async fn twelve_concurrent_requests_with_one_key_execute_once_and_replay_eleven_
     tx.commit().await.unwrap();
     let mismatch = racing.await.unwrap();
     assert_eq!(mismatch["code"], "WIRE.IDEMPOTENCY_MISMATCH", "{mismatch}");
-    assert_eq!(db.query_one(&format!("SELECT hits FROM {schema}.counter WHERE id=7"), &[]).await.unwrap().get::<_,i64>(0), 1);
+    assert_eq!(db.query_one(&format!("SELECT hits FROM {schema}.counter WHERE id=7"), &[]).await.unwrap().get::<_, i64>(0), 1);
 
     let stored: i64 = db.query_one(&format!("SELECT count(*) FROM {schema}.aip_idem"), &[]).await.unwrap().get(0);
     assert_eq!(stored, 3, "one stored result per claimed key");
