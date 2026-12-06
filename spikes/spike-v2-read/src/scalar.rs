@@ -11,7 +11,8 @@ pub fn supported(ty: &str) -> bool {
         || ty.strip_prefix("Enum<").is_some_and(|s| s.ends_with('>'))
 }
 
-fn decimal_type(ty: &str) -> Option<(u8, u8)> {
+/// Canonical normalized-facts Decimal descriptor; shared by DDL and migration.
+pub fn decimal_type(ty: &str) -> Option<(u8, u8)> {
     let inner = ty.strip_prefix("Decimal<")?.strip_suffix('>')?;
     let (precision, scale) = inner.split_once(',')?;
     let canonical_uint = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) && (s == "0" || !s.starts_with('0'));
@@ -123,6 +124,26 @@ pub fn parse(facts: &Value, ty: &str, value: &Value) -> Result<(String, &'static
 mod scalar_domain_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn normalized_decimal_descriptor_has_one_canonical_domain() {
+        for (ty, expected) in [
+            ("Decimal<1,0>", Some((1,0))),
+            ("Decimal<38,38>", Some((38,38))),
+            ("Decimal<5,2>", Some((5,2))),
+            ("Decimal<0,0>", None),
+            ("Decimal<39,0>", None),
+            ("Decimal<5,6>", None),
+            ("Decimal<05,2>", None),
+            ("Decimal<5,02>", None),
+            ("Decimal<+5,2>", None),
+            ("Decimal<5,2,1>", None),
+            ("Decimal<5,2>?", None),
+            ("Decimal<5, 2>", None),
+        ] {
+            assert_eq!(decimal_type(ty), expected, "{ty}");
+        }
+    }
 
     #[test]
     fn compiler_and_runtime_share_scalar_literal_domains() {
