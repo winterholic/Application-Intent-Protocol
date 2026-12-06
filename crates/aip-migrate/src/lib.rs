@@ -269,6 +269,14 @@ fn creation_inner(schema: &str, facts: &Value, fenced: bool) -> Result<(Vec<Stri
     {
         return Err(err("EXTERNAL_DEFAULT_REQUIRED", "default database는 외부 채택에만 사용한다"));
     }
+    // These names are always occupied by the managed product's own tables.
+    // Detect the collision before executing CREATE TABLE or applying a migration.
+    for resource in facts["resources"].as_object().into_iter().flatten().map(|(name, _)| name) {
+        let table = sqlgen::snake(resource);
+        if [META, JOURNAL, "aip_outbox", "aip_principals", "aip_idem"].contains(&table.as_str()) {
+            return Err(err("BAD_FACTS", "resource 식별자가 AIP 내부 테이블 이름과 충돌함"));
+        }
+    }
     let ddl = sqlgen::create_ddl_in(schema, facts).map_err(|_| err("UNSUPPORTED_SCHEMA", "정의의 SQL 구조를 생성할 수 없음"))?;
     let hash = digest(&json!(ddl));
     Ok((ddl, hash))
@@ -1567,7 +1575,9 @@ mod generated_column_lookup_tests {
                 "Member": {
                     "fields": {
                         "id": {"ty": "Id<Member>"},
-                        "nickname": {"ty": "Text?"}
+                        "nickname": {"ty": "Text?"},
+                        "grant": {"ty": "Text?"},
+                        "order": {"ty": "Text?"}
                     },
                     "invariants": {}
                 }
@@ -1575,9 +1585,31 @@ mod generated_column_lookup_tests {
         });
         let ddl = sqlgen::create_ddl_in("aip_test", &facts).unwrap();
         let tables = table_defs(&ddl, "aip_test");
-        let col = sqlgen::column(&facts, "Member", "nickname").unwrap();
+        for field in ["nickname", "grant", "order"] {
+            let col = sqlgen::column(&facts, "Member", field).unwrap();
+            assert!(tables["member"].contains_key(&col), "migration lookup for {col:?} must find its generated CREATE TABLE column");
+            let sql = &tables["member"][&col];
+            assert!(sql.starts_with(&format!("{} ", pg_ident(&col))), "{sql}");
+        }
+        assert!(tables["member"]["grant"].starts_with("\"grant\" "));
+        assert!(tables["member"]["order"].starts_with("\"order\" "));
+    }
 
-        assert!(tables["member"].contains_key(&col), "migration lookup for {col:?} must find its generated CREATE TABLE column");
+    #[test]
+    fn managed_schema_rejects_resource_collision_with_outbox_before_ddl() {
+        let facts = json!({
+            "enums": {},
+            "resources": {
+                "AipOutbox": {
+                    "fields": {"id": {"ty": "Id<AipOutbox>"}},
+                    "unique": [],
+                    "invariants": {}
+                }
+            }
+        });
+        let result = creation("aip_test", &facts).unwrap_err();
+        assert_eq!(result["code"], "BAD_FACTS");
+        assert!(result["message"].as_str().unwrap().contains("내부 테이블"));
     }
 }
 
