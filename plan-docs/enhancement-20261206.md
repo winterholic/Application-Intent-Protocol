@@ -80,3 +80,10 @@
 - SEC-11: ensure_refs_readable의 literal Ref 검사 및 UUID actor 매핑 경로 확인. 서버가 복사하는 compose Src::Item에 동일 정책을 적용하면 기존 위임 계약 변경이므로 이번에는 건드리지 않음.
 - 남은 범위: 직접 apply/다른 adapter 및 durable job의 절대 deadline, pool/query cancel fault injection, worker stop 취소/프로세스 재사용 시험, shared identity migration 및 SDK Time. 이번 작업은 전체 RUN 완료가 아님.
 - 검증: 원격 소스 대조 및 main 반영 확인; Rust build/fmt/clippy, PostgreSQL timeout 및 worker process fault injection, 회귀 실행 미실시. 출시/태그/패키지 게시/운영 DB 변경 없음.
+
+### 8차 직접 쓰기 및 durable lease 실행 예산 (기준 ddbf0973)
+- `33796ac1` RUN-09/12/13: V3 owned apply/bundle/compose의 전체 시작 시각 기준 remaining_write_ms 및 refresh_write_timeout 공통화. 각 재시도와 최종 검사/COMMIT에 남은 SQL 예산 적용, 1ms 미만 거절, absolute timeout 사용. 서버가 COMMIT을 명시적으로 거절한 경우 commit_sent를 내리므로 후속 재시도 중 pre-COMMIT timeout을 결과 불명으로 오분류하지 않음. 미확정 COMMIT은 기존 정책 유지. 순수 budget 회귀 추가.
+- `cd3f7f6d` RUN-09/12: 직접 HTTP /apply(atomic 및 compose 포함)의 멱등 잠금/조회/선점, 업무 SQL, 최종 검사, 결과 기록, COMMIT 단계에 동일한 시작 시각의 남은 statement_timeout 적용. 기존 2초 총 기한 및 재시도 정책 유지. 각 단계의 추가 SET LOCAL 왕복 비용과 실DB 취소/rollback은 측정하지 않음.
+- `f52badd9` RUN-09/12: durable locked_lease에서 실제 행 잠금 획득 후 DB clock 기준 lease/attempt/run deadline 중 최소 잔여시간으로 statement_timeout과 lock_timeout 제한. relational effect COMMIT 및 HTTP/nested job PENDING intent COMMIT 직전 재확인. 기존 5초 SQL/2초 lock 상한을 확대하지 않으며 0ms 무제한 방지. 순수 budget 회귀 추가. worker invoke 및 외부 전송 자체의 절대기한 통합, 긴 SQL 중 취소/heartbeat, 이미 보낸 외부 효과의 결과 기록 복구는 후속 작업. COMMIT ACK 불명 처리 변경 없음.
+- CORE-01/02: 기존 migration은 idKind 변경 시 별도 identity/FK 재매핑이 필요하다는 Unsupported 판정을 이미 내림. 과거 UUID chain metadata/실DB 구조에 대한 증거 없는 자동 변경은 하지 않음. 실제 역사적 배포 확인 및 안전한 metadata-only repair 판정은 별도.
+- 검증: 원격 소스 및 main 반영 확인; Rust build/fmt/clippy, PostgreSQL 실행·경쟁·timeout 및 회귀 테스트 미실시. 출시/태그/패키지 게시/운영 DB 변경 없음. 기존 10묶음 전체 완료로 표시하지 않는다.
