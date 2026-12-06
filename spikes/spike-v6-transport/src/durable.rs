@@ -1801,20 +1801,20 @@ impl Host {
                     Ok(mut worker) => {
                         let out = aip_execution::trace_context::scope(async {
                             aip_execution::trace_context::set(child_trace);
-                                let out = if self.facts["operations"][name]["kind"] == "read" {
-                                    spike_v4_worker::invoke_operation(&mut worker, &self.facts, name, &input["input"], &caller, self.wire).await
-                                } else {
-                                    spike_v4_worker::invoke_job(&mut worker, &self.facts, name, &input["input"], &caller, self.wire, &mut child).await
-                                };
-                                let (state, code) = match &out {
-                                    Ok(_) => ("SUCCEEDED", None),
-                                    Err(error) => ("FAILED", Some(error.code)),
-                                };
-                                // Nested steps share the durable lease/id but have their own span and active parent context.
-                                export_job_execution_span(&self.rt, &self.lease, name, self.depth + 1, state, code, started);
-                                out
-                            })
-                            .await;
+                            let out = if self.facts["operations"][name]["kind"] == "read" {
+                                spike_v4_worker::invoke_operation(&mut worker, &self.facts, name, &input["input"], &caller, self.wire).await
+                            } else {
+                                spike_v4_worker::invoke_job(&mut worker, &self.facts, name, &input["input"], &caller, self.wire, &mut child).await
+                            };
+                            let (state, code) = match &out {
+                                Ok(_) => ("SUCCEEDED", None),
+                                Err(error) => ("FAILED", Some(error.code)),
+                            };
+                            // Nested steps share the durable lease/id but have their own span and active parent context.
+                            export_job_execution_span(&self.rt, &self.lease, name, self.depth + 1, state, code, started);
+                            out
+                        })
+                        .await;
                         worker.stop().await;
                         out
                     }
@@ -1830,12 +1830,15 @@ impl Host {
                 // cannot have left an external or relational mutation, so the pending intent
                 // may be removed and the parent may retry. Managed children keep their journal.
                 if nested_worker_failure_is_retryable(&self.facts["operations"][name], &out) {
-                    tx.execute(
+                    let deleted = tx.execute(
                         &format!("DELETE FROM {s}.aip_effects WHERE run_id=$1 AND effect_key=$2 AND state='PENDING'"),
                         &[&self.lease.run_id, &effect_key],
                     )
                     .await
                     .map_err(db_error)?;
+                    if deleted != 1 {
+                        return Err("WIRE.EFFECT_UNKNOWN");
+                    }
                     commit_effect(tx).await?;
                     let _ = db.release().await;
                     return Err("WIRE.WORKER_FAILED");
