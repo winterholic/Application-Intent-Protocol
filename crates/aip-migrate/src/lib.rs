@@ -269,17 +269,53 @@ fn creation_inner(schema: &str, facts: &Value, fenced: bool) -> Result<(Vec<Stri
     {
         return Err(err("EXTERNAL_DEFAULT_REQUIRED", "default database는 외부 채택에만 사용한다"));
     }
-    // These names are always occupied by the managed product's own tables.
-    // Detect the collision before executing CREATE TABLE or applying a migration.
-    for resource in facts["resources"].as_object().into_iter().flatten().map(|(name, _)| name) {
-        let table = sqlgen::snake(resource);
-        if [META, JOURNAL, "aip_outbox", "aip_principals", "aip_idem"].contains(&table.as_str()) {
-            return Err(err("BAD_FACTS", "resource 식별자가 AIP 내부 테이블 이름과 충돌함"));
-        }
-    }
     let ddl = sqlgen::create_ddl_in(schema, facts).map_err(|_| err("UNSUPPORTED_SCHEMA", "정의의 SQL 구조를 생성할 수 없음"))?;
+    validate_generated_relation_names(schema, facts, &ddl)?;
     let hash = digest(&json!(ddl));
     Ok((ddl, hash))
+}
+
+/// PostgreSQL tables and indexes share one namespace. Compare the actual generated names,
+/// including conditional runtime tables and the server's 63-byte truncation of explicit names.
+/// Foreign-key constraints are table-local and do not create indexes; exclusion constraints do.
+fn validate_generated_relation_names(schema: &str, facts: &Value, ddl: &[String]) -> Result<(), Value> {
+    let mut seen = BTreeSet::new();
+    let mut reserve = |name: &str| -> Result<(), Value> {
+        // The managed generator emits ASCII identifiers, but reject unexpected names rather than slicing UTF-8.
+        if !name.is_ascii() {
+            return Err(err("BAD_FACTS", "생성 SQL 식별자가 ASCII가 아님"));
+        }
+        let physical = &name[..name.len().min(63)];
+        if !seen.insert(physical.to_owned()) {
+            return Err(err("BAD_FACTS", &format!("생성 SQL relation 이름이 AIP 내부 테이블 또는 인덱스와 충돌함: {physical}")));
+        }
+        Ok(())
+    };
+    for name in [META, JOURNAL, "aip_principals", "aip_idem"] {
+        reserve(name)?;
+    }
+    let actor = facts["actor"].as_str().unwrap_or("");
+    if spike_v2_read::id_wire::id_kind(facts, actor) == "uuid" {
+        reserve("aip_actor_identities")?;
+    } else if facts["actorMode"] == "principal" || !facts["externalStorage"].is_null() {
+        reserve("aip_actors")?;
+    }
+    let table_prefix = format!("CREATE TABLE {schema}.");
+    for sql in ddl {
+        if let Some(rest) = sql.strip_prefix(&table_prefix) {
+            let name = rest.split_once(" (").map(|(name, _)| name).ok_or_else(|| err("BAD_FACTS", "생성 CREATE TABLE 형식 오류"))?;
+            reserve(name)?;
+        } else if let Some(rest) = sql.strip_prefix("CREATE UNIQUE INDEX ").or_else(|| sql.strip_prefix("CREATE INDEX ")) {
+            let name = rest.split_whitespace().next().ok_or_else(|| err("BAD_FACTS", "생성 INDEX 이름 누락"))?;
+            reserve(name)?;
+        } else if let Some((_, rest)) = sql.split_once(" ADD CONSTRAINT ")
+            && sql.starts_with("ALTER TABLE ")
+            && let Some((name, _)) = rest.split_once(" EXCLUDE USING ")
+        {
+            reserve(name)?;
+        }
+    }
+    Ok(())
 }
 
 fn valid_message_queue(value: &str) -> bool {
@@ -1657,6 +1693,33 @@ mod generated_column_lookup_tests {
         }
         assert!(tables["member"]["grant"].starts_with("\"grant\" "));
         assert!(tables["member"]["order"].starts_with("\"order\" "));
+    }
+
+    #[test]
+    fn generated_relation_namespace_detects_conditional_tables_and_explicit_indexes() {
+        let schema = "aip_test";
+        let facts = json!({"actor":"principal","actorMode":"principal","resources":{}});
+        for ddl in [
+            vec!["CREATE TABLE aip_test.aip_actors (id bigint)".to_owned()],
+            vec!["CREATE TABLE aip_test.aip_jobs (id bigint)".to_owned(), "CREATE TABLE aip_test.aip_jobs (id uuid)".to_owned()],
+            vec!["CREATE TABLE aip_test.item_unique_0 (id bigint)".to_owned(), "CREATE UNIQUE INDEX item_unique_0 ON aip_test.item (name)".to_owned()],
+            vec![
+                format!("CREATE UNIQUE INDEX {}a ON aip_test.item (name)", "x".repeat(63)),
+                format!("CREATE UNIQUE INDEX {}b ON aip_test.item (name)", "x".repeat(63)),
+            ],
+            vec![
+                "CREATE UNIQUE INDEX item_one ON aip_test.item (name)".to_owned(),
+                "ALTER TABLE aip_test.other ADD CONSTRAINT item_one EXCLUDE USING btree (name WITH =)".to_owned(),
+            ],
+        ] {
+            assert_eq!(validate_generated_relation_names(schema, &facts, &ddl).unwrap_err()["code"], "BAD_FACTS", "{ddl:?}");
+        }
+        let valid = vec![
+            "CREATE TABLE aip_test.item (id bigint)".to_owned(),
+            "CREATE UNIQUE INDEX item_unique_0 ON aip_test.item (name)".to_owned(),
+            "ALTER TABLE aip_test.item ADD CONSTRAINT item_unique_0 FOREIGN KEY (id) REFERENCES aip_test.member(id)".to_owned(),
+        ];
+        assert!(validate_generated_relation_names(schema, &facts, &valid).is_ok());
     }
 
     #[test]
