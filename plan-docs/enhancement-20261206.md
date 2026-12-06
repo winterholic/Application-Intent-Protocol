@@ -15,7 +15,7 @@
 | RUN-09/12/13 | transport, job, pool | committed outcome 보존, deadline 및 취소/정리 경계 일치; 동기/비동기 tx 경계 유지 | 부분 반영 |
 | RUN-10/11 | durable effect/job | pending/unknown 복구 가능성 개선; 외부 mutation 자동 재실행 금지 | 부분 반영 |
 | SDK-01/03 | TS/Python clients | 응답 검증 및 상태 분류 차이를 대조, 기존 유효 호출 유지 | 부분 반영 |
-| DX-07/09/11 | capabilities, diagnostics, explain | 기존 카탈로그와 분석 기능 재사용, 정보 공개 범위 변경은 분리 | 대기 |
+| DX-07/09/11 | capabilities, diagnostics, explain | 기존 카탈로그와 분석 기능 재사용, 정보 공개 범위 변경은 분리 | 부분 반영 |
 
 ## 작업 방식
 - 각 묶음 착수 시 최신 main 및 관련 실제 코드 확인, 중복 변경 제외. 작은 의미 보존 변경과 회귀 소스를 우선한다. 같은 핵심 파일의 충돌을 피한다.
@@ -60,3 +60,9 @@
 - `d663536e`, `1c18c9bb` RUN-10/11: effect none + 빈 access의 중첩 작업에서 worker 기동/실행 실패 시 lease·인가 확인 후 PENDING intent 제거를 정확히 1행 및 COMMIT 확인한 경우에만 허용. 일반 managed child의 기동 실패는 기존 pending 유지, 실행 결과 journal 정책 변경 없음. 이미 확정된 결과/unknown 외부 mutation 재실행 금지. 삭제 후 같은 key의 입력을 다시 묶을 수 있는 기존 known-not-sent 패턴 사용(순수 작업에 한정). helper 회귀 작성; 실제 PG crash/retry 경로 미검증.
 - `7e1c06e3`, `c0e73b3e` SEC-14/15, RUN-09/10: trusted job host의 인증 상실/배포 및 구현 변경/worker 실패를 invocation 종료 조건에 포함하여 worker catch로 성공 전환하지 못하게 함. 일반 업무 거절은 기존처럼 catch 가능. 분류 회귀 추가.
 - 남은 작업: literal/delegated Ref 정책, typed write grant 및 read extension 무선언 접근 계약, managed nested retry/unknown journal 및 deadline/cancel/pool 경계, DX-07/09/11. 이번에 DX 코드 작업하지 않음. 전체 Rust/PG/SDK 검증 및 fmt/clippy 미실행. 출시/태그/패키지 게시/운영 DB 변경 없음.
+
+### 5차 코드 반영 (기준 77e71b0f)
+- `92552093` DX-07/09/11: 제품 `aip service catalog/diff/explain-read`를 로컬 작성자 도구로 추가. 다섯 정의 형식의 기존 load 경로, SDK full-binding fingerprint, operation_descriptors 및 PostgreSQL read/aggregate planner를 재사용. catalog는 internal 전이/extension 제외, 노출 read/aggregate/apply/create/compose 및 operation 목록 제공. diff는 실행 digest와 SDK fingerprint 변경 구분 및 이름별 추가/삭제/변경 출력. explain-read는 고정 now 및 선택적 가상 actor, 비용 추정·기한·dependency·결과 타입·parameterCount 출력, SQL은 명시적으로 요청할 때만 출력하고 바인딩 값은 제외. DB 연결·실행·인가·배포 검증 없음. 단위 회귀 소스 3개 추가. HTTP /capabilities나 wire/DSL/fingerprint 산출 방식은 변경하지 않음.
+- `a5862d35` 시작 가이드에 사용 예시 및 검증 범위/한계 명시. 기존 출시 가이드 실행 검증과 구분.
+- 10개 묶음 모두 부분 반영 단계에 도달했으나 완료로 표시하지 않는다. 남은 DX: public catalog 범위 결정, resource 상세 변경 원인 및 호환성/DDL 위험 평가, write/compose 실행 설명. 다음 구현은 기존 CORE/SEC/RUN 잔여 항목과 함께 우선순위를 다시 확인한다.
+- 검증: source 대조 및 원격 main 반영 확인; CLI 실제 실행, Rust 빌드/fmt/clippy, PostgreSQL 및 회귀 테스트 미실행. 출시/태그/패키지 게시/운영 DB 변경 없음.
