@@ -200,6 +200,21 @@ class PythonSdkTest(unittest.TestCase):
         self.assertTrue(all(body == bodies[0] and body["key"] == "k1" for body in bodies))
         self.assertEqual(client.pending(), [])
 
+    def test_pending_write_survives_a_later_preexecution_rejection(self):
+        request = {"apply": "Event.mark", "target": {"ids": ["11"]}}
+        server = FakeServer()
+        server.script("/apply", TimeoutError(), {"ok": False, "code": "WIRE.DB_UNAVAILABLE"},
+                      {"ok": True, "changed": ["11"], "unchanged": [], "tags": ["Event"], "replayed": True})
+        client = connect("http://aip", "t1", FP, transport=server)
+        with self.assertRaises(WriteUnsettled):
+            client.apply(request, key="pending", retries=0)
+        self.assertEqual(client.retry_pending(), [])
+        self.assertEqual(client.pending(), ["pending"])
+        result = client.apply(request, retries=0)
+        self.assertTrue(result["recovered"] and result["replayed"])
+        self.assertEqual(client.pending(), [])
+        self.assertEqual({c[2]["key"] for c in server.calls if c[0] == "/apply"}, {"pending"})
+
     def test_retry_rejected_before_execution_stays_unsettled(self):
         server = FakeServer()
         server.script("/apply", TimeoutError(), {"ok": False, "code": "WIRE.DB_UNAVAILABLE"}, {"ok": False, "code": "WIRE.DB_UNAVAILABLE"})
