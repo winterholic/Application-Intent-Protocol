@@ -178,7 +178,8 @@ test("a small read budget permits a smaller explicit limit, but rejects the defa
 });
 
 test("a shared primary key is sortable, while ordinary references remain disallowed", { timeout: 60_000 }, async () => {
-  const definition = PRE + `resource Profile { fields { id: Member; bio: Text(1..20)? } rows read when true expose read { select id, bio; sort id; budget { rows 20; depth 2; deadline 2s; cost 1000 } } }`;
+  // All three parent Member rows must be visible; otherwise a Ref id is intentionally redacted.
+  const definition = PRE.replace("rows read when id = actor", "rows read when true") + `resource Profile { fields { id: Member; bio: Text(1..20)? } rows read when true expose read { select id, bio; sort id; budget { rows 20; depth 2; deadline 2s; cost 1000 } } }`;
   assert.equal(checkOutcome(definition), "pass");
   const ordinary = cases.find(({ id }) => id === "sort-on-reference-field");
   assert.equal(checkOutcome(ordinary.definition), "fail DEF.OP_TYPE_MISMATCH");
@@ -222,4 +223,20 @@ resource Ledger {
   } finally {
     await f.stop();
   }
+});
+
+test("an update-effect term cannot have an entirely nonpositive Int range", () => {
+  const definition = (range) => PRE + `
+resource Counter { fields { id: Id; n: Int(0..99) } rows read when true }
+resource T {
+  fields { id: Id; counter: Counter; m: Int(${range}); done: Bool }
+  rows read when true
+  transition inc { allow true; from done = false; to done = true
+    update Counter where id = this.counter { n = n + this.m }
+  }
+  expose apply inc { target id; bulk maxRows 1 }
+}`;
+  assert.equal(checkOutcome(definition("-5..0")), "fail DEF.BAD_RANGE");
+  assert.equal(checkOutcome(definition("-5..9")), "pass");
+  assert.equal(checkOutcome(definition("1..9")), "pass");
 });

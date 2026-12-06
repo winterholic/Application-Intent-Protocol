@@ -911,8 +911,13 @@ impl AuthenticatorImpl {
         }
         lookup.finish().await;
 
-        let _enabled: bool = final_row.try_get(1).map_err(|_| AuthError::Unavailable)?;
+        let final_actor_id: i64 = final_row.try_get(0).map_err(|_| AuthError::Unavailable)?;
+        let enabled: bool = final_row.try_get(1).map_err(|_| AuthError::Unavailable)?;
         let min_iat: i64 = final_row.try_get(2).map_err(|_| AuthError::Unavailable)?;
+        // The stored principal is authoritative even for a newly provisioned account.
+        if !enabled || claims.issued_at < min_iat || final_actor_id != actor_id {
+            return Err(AuthError::Invalid);
+        }
         let public_id = if self.actor_resource_sql.is_some() {
             Some(final_row.try_get::<_, Option<String>>(3).map_err(|_| AuthError::Unavailable)?.ok_or(AuthError::Invalid)?)
         } else {
