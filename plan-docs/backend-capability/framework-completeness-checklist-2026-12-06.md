@@ -52,13 +52,13 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 
 ### DATA. 데이터 표현력·영속성 (24개)
 
-- [ ] **DATA-01 [P1] AVG** — 빈 집합, null, 정밀도 및 결과 타입을 명시한 집계. **수용:** 실제 PG와 SQL oracle 결과 일치; 비인가 행 미집계.
-- [ ] **DATA-02 [P1] COUNT DISTINCT** — 중복·null 의미와 비용 제한을 정한 집계. **수용:** 중복 포함 데이터, 빈 집합, 권한 경계 회귀.
+- [ ] **DATA-01 [P1] AVG [IMPLEMENTED_UNVERIFIED]** — 빈 집합, null, 정밀도 및 결과 타입을 명시한 집계. **수용:** 실제 PG와 SQL oracle 결과 일치; 비인가 행 미집계.
+- [ ] **DATA-02 [P1] COUNT DISTINCT [IMPLEMENTED_UNVERIFIED]** — 중복·null 의미와 비용 제한을 정한 집계. **수용:** 중복 포함 데이터, 빈 집합, 권한 경계 회귀.
 - [ ] **DATA-03 [P1] 계산 집계** — 수량×단가 등 typed expression을 DB에서 계산; overflow/rounding 규칙. **수용:** 대량 데이터를 worker로 전송하지 않고 SUM 결과 SQL oracle 일치.
 - [ ] **DATA-04 [P1] 다중 GROUP BY** — 범주+월 등 제한된 그룹 키 조합과 결과 계약. **수용:** 다중 그룹, null 그룹, 결과 순서·상한 검증.
 - [ ] **DATA-05 [P1] 날짜·시간 그룹화** — day/week/month 및 timezone 경계; Date/Time 혼동 방지. **수용:** 월말·DST·UTC 및 타임존 회귀.
 - [ ] **DATA-06 [P1] HAVING 및 집계 결과 정렬** — 집계 후 조건·정렬·페이지를 허용 목록으로 표현. **수용:** 순위/상위 N 결과, tie-break, 비용 검증.
-- [ ] **DATA-07 [P1] 집계 타입 확장** — Decimal min/max 및 필요한 standalone/row aggregate 타입 지원 범위 대조. **수용:** 빈 집합, precision, null, overflow 일관성.
+- [ ] **DATA-07 [P1] 집계 타입 확장 [IMPLEMENTED_UNVERIFIED]** — Decimal min/max 및 필요한 standalone/row aggregate 타입 지원 범위 대조. **수용:** 빈 집합, precision, null, overflow 일관성.
 - [ ] **DATA-08 [P1] 관계 필드 필터** — 허용된 to-one/to-many 경로의 필터 및 exists/any/all 의미 검토. **수용:** 숨겨진 관계·필드가 필터 오라클이 되지 않고 결과 일치.
 - [ ] **DATA-09 [P1] 관계 필드 정렬** — 권한이 있는 관계의 정렬과 tie-break. **수용:** null 관계·중복·권한 거절·cursor 테스트.
 - [ ] **DATA-10 [P1] 다단계 관계 탐색** — 중첩 traverse와 fan-out/depth 비용 계산. **수용:** 2~3단계 조회의 정책 상속 및 상한 검증.
@@ -321,13 +321,15 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 
 ## 5. 진행·증거 장부
 
-현재 상태: 총 126개 작업 항목 모두 미체크. G-01/G-02/G-05 진행 중. 기존 구현 여부와 진행 중인 안정화 작업의 상태는 별도 정본에서 확인한다.
+현재 상태: 총 126개 작업 항목 모두 미체크. G-01/G-02/G-05 진행 중; DATA-01/02/07 부분 구현·미검증. 기존 구현 여부와 진행 중인 안정화 작업의 상태는 별도 정본에서 확인한다.
 
 | 작업 ID | 상태 | 기준/반영 SHA | 변경 경로·결정 링크 | 테스트 명령·결과·환경 | 남은 작업/한계 |
 | --- | --- | --- | --- | --- | --- |
 | — | OPEN | e42d41da | 신규 체크리스트 | 소스·지원 문서·CI 상태 대조만 수행; 실행 미실시 | G-01부터 재검증 |
 | G-01 | IN_PROGRESS | 70272458 | §4-A 기존 105개 ID 전수 대응 및 K01/K02 추가 | ID 중복/누락 검사 105/105, 추가 2개 대응; 최신 실행 재검증 미실시 | 최신 제품 소스·회귀 증거 및 판정 추가 |
 | G-02/G-05 | IN_PROGRESS | [70272458](https://github.com/winterholic/Application-Intent-Protocol/commit/70272458615be5f571ac93530723b49f796e068f) | Rust 9개 파일 포맷 수정 (CI 출력 28개 고유 diff 적용) | fd4c4556의 [service-flow](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/47635632313) 및 [SDK](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/47635632041) fmt 실패; 원본 hunk 유일 일치 확인, 변경은 rustfmt가 출력한 내용만 적용. 70272458의 [service](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/47636039117), [SDK](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/47636039067) 기동 확인, 결과 미확정 | fmt 재확인, build/clippy/PG/TS/Python 및 나머지 안정화 검증; rolling main 취소와 실패 구분 |
+
+| DATA-01/02/07 | IMPLEMENTED_UNVERIFIED (부분 범위) | [02749f07](https://github.com/winterholic/Application-Intent-Protocol/commit/02749f079f422ecafac7ff34e7c4b4364aaa470c), [87fb5125](https://github.com/winterholic/Application-Intent-Protocol/commit/87fb5125d5309651e130483f70b87935719099bd) | 제품 sema/parser, read planner, 오류 매핑, 문법 카드·제품 한계, PG 회귀 및 TS 생성 descriptor 시험 | 기존 소스 및 typed facts 대조; 02749f07 service CI fmt 실패의 3개 diff 반영; 실제 Rust/PG/TS/Python 검증 미확정 | avg는 PostgreSQL 행별 Int/Decimal→nullable Decimal(p,s), PG numeric 평균 후 선언 scale round 및 overflow OUTPUT_INVALID; 단독 nullable 집계는 guard 거부와 NULL을 구분할 새 계약 필요. countDistinct는 Int/Decimal/Bool/Date/Time/Id/Ref 단일 필드, NULL 제외, 빈 집합 0, row policy 및 Ref 대상 가시성 검사; Text/enum collation, 다중 필드, MySQL 실측 후속. Decimal min/max는 행별 동일 nullable 타입, 단독 미지원. DATA-03~06 미착수; 신규 DSL/출시 지원 확정 아님. |
 
 작업자가 실제로 상태를 변경할 때 행을 추가/갱신한다. 여러 작업을 한 커밋으로 묶었더라도 각각 ID와 증거를 연결한다. 실패 결과도 보존한다. 기존 안정화 문서의 진행 기록을 여기로 복제하지 않고 해당 항목/커밋을 참조한다.
 
@@ -339,3 +341,5 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 
 - 2026-12-06: 최초 실행 체크리스트 작성. 최근 main과 기존 105개 감사·12월 안정화 계획의 관계, 작업 수용 조건 및 실서비스 비교 기준 명시.
 - 2026-12-06: G-01 105개 기존 ID 1차 매핑, 추가 K01/K02를 SEC-13/14로 명시하여 126개로 확대. G-02/G-05 CI fmt 차단 수정 및 검증 대기 기록.
+
+- 2026-12-06: DATA-01/02/07 집계 기능 1차 부분 구현, PG/SDK 회귀 작성 및 CI fmt diff 반영. 실행 검증 전 완료 체크 금지. DATA-03~06 및 단독 nullable 계약은 후속.
