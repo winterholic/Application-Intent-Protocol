@@ -1206,7 +1206,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
                         return Err::<(), _>("WIRE.LEASE_LOST");
                     }
                     tx.commit().await.map_err(db_error)?;
-                    db.release().await.map_err(db_error)?;
+                    let _ = db.release().await;
                     Ok(())
                 }
                 .await;
@@ -1304,6 +1304,16 @@ impl OutcomeExpectation {
     }
 }
 
+// An unresolved journal prevents reporting success or retrying blindly. Preserve
+// an explicitly observed lost COMMIT acknowledgement rather than hiding it behind
+// a less specific effect error.
+fn settlement_result(result: &Result<Value>, pending: bool) -> Result<Value> {
+    if pending && !matches!(result, Err("WIRE.COMMIT_UNKNOWN")) {
+        return Err("WIRE.EFFECT_UNKNOWN");
+    }
+    result.clone()
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn settle_attempt(
     rt: &Arc<Runtime>,
@@ -1395,10 +1405,7 @@ async fn settle_attempt(
             .await
             .map_err(db_error)?
             .get(0);
-        if pending {
-            return Err("WIRE.EFFECT_UNKNOWN");
-        }
-        result.clone()
+        settlement_result(result, pending)
     }
     .await;
     let (job_state, job_code) = match &settled {
@@ -1636,8 +1643,9 @@ impl Host {
             "http" => {
                 let broker = self.rt.broker.as_ref().ok_or("WIRE.NOT_EXPOSED")?;
                 let webhook = broker.is_webhook(name).then(|| text(input, "url")).transpose()?;
-                tx.commit().await.map_err(db_error)?;
-                db.release().await.map_err(db_error)?;
+                // Do not start the external request until the intent is durably acknowledged.
+                commit_effect(tx).await?;
+                let _ = db.release().await;
                 // Err(Some(code)) is a certain not-sent (or safely resendable) outcome; Err(None) is unknown.
                 let response: std::result::Result<Value, Option<&'static str>> = if let Some(url) = webhook {
                     use aip_execution::integrations::Error as E;
@@ -1712,8 +1720,8 @@ impl Host {
                     return Err("WIRE.BAD_VALUE");
                 }
                 let caller = authorize(&tx, &self.facts, name, &input["input"], self.lease.actor, self.wire).await?;
-                tx.commit().await.map_err(db_error)?;
-                db.release().await.map_err(db_error)?;
+                commit_effect(tx).await?;
+                let _ = db.release().await;
                 let config = self.rt.extensions.as_ref().unwrap();
                 let mut worker = spike_v4_worker::Worker::try_start_configured(
                     config.lang,
@@ -1910,6 +1918,15 @@ mod safety_tests {
         }
         let wrong_input = vec![("child".to_owned(), json!({"n":10}))];
         assert!(matches!(authorize_chain(&db, &facts, "root", &json!({}), &wrong_input, 1, IdWire::SafeNumber).await, Err("WIRE.BAD_VALUE")));
+    }
+
+    #[test]
+    fn pending_effect_prevents_success_and_retry_without_hiding_commit_uncertainty() {
+        assert_eq!(settlement_result(&Ok(json!({"done":true})), false), Ok(json!({"done":true})));
+        assert_eq!(settlement_result(&Ok(json!({"done":true})), true), Err("WIRE.EFFECT_UNKNOWN"));
+        assert_eq!(settlement_result(&Err("WIRE.DB_UNAVAILABLE"), true), Err("WIRE.EFFECT_UNKNOWN"));
+        assert_eq!(settlement_result(&Err("WIRE.DB_UNAVAILABLE"), false), Err("WIRE.DB_UNAVAILABLE"));
+        assert_eq!(settlement_result(&Err("WIRE.COMMIT_UNKNOWN"), true), Err("WIRE.COMMIT_UNKNOWN"));
     }
 
     #[test]
