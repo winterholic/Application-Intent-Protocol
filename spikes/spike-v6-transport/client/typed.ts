@@ -157,6 +157,21 @@ function validTime(value: string): boolean {
     (!m[7] || Number(m[8]) <= 23 && Number(m[9]) <= 59);
 }
 
+// PostgreSQL normalizes a legal RFC3339 input to UTC. Crossing the year boundary
+// can produce year 10000 or 1 BC even when the input used a four-digit AD year.
+// Read outputs must accept that exact representation without widening input validation.
+function validReadTime(value: string): boolean {
+  if (validTime(value)) return true;
+  const m = /^(10000|0001)-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?\+00:00( BC)?$/.exec(value);
+  if (!m || (m[1] === "0001") !== (m[7] === " BC")) return false;
+  const [, year, monthText, dayText, hourText, minuteText, secondText] = m;
+  const month = Number(monthText), day = Number(dayText);
+  // 1 BC corresponds to astronomical year 0; both boundary years are leap years.
+  const days = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return (year === "10000" || year === "0001") && month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1] &&
+    Number(hourText) <= 23 && Number(minuteText) <= 59 && Number(secondText) <= 60;
+}
+
 function validEmail(value: string): boolean {
   if (value.includes("\0") || /\p{White_Space}/u.test(value)) return false;
   const at = value.indexOf("@");
@@ -273,14 +288,14 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
     const selected = new Set<string>();
     for (const item of selection) {
       const key = typeof item === "string" ? item : item && typeof item === "object" && !Array.isArray(item) && Object.keys(item).length === 1 ? Object.keys(item)[0] : reject();
-      if (selected.has(key)) { if (allowed) continue; reject(); }
+      if (selected.has(key)) reject();
       if (!Object.hasOwn(row, key)) reject();
       selected.add(key);
       if (typeof item === "string") {
         if ((allowed && !allowed.includes(key)) || !Object.hasOwn(description.fields, key)) reject();
         const d = description.fields[key];
         const scalarValid = d.type === "Id" || d.type === "Ref" ? row[key] === null ? d.nullable : validResultId(row[key], wire)
-          : d.type === "Time" ? row[key] === null ? d.nullable : typeof row[key] === "string" && validTime(row[key])
+          : d.type === "Time" ? row[key] === null ? d.nullable : typeof row[key] === "string" && validReadTime(row[key])
           : validScalar(row[key], d, wire);
         if (!scalarValid) reject();
       } else {
@@ -288,7 +303,7 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
         const sub = (item as Record<string, unknown>)[key];
         if (!sub || typeof sub !== "object" || Array.isArray(sub) || !Object.hasOwn(sub, "select")) reject();
         const fields = (sub as {select: unknown[]}).select;
-        if (!Array.isArray(fields)) reject();
+        if (!Array.isArray(fields) || new Set(fields).size !== fields.length) reject();
         if (Object.hasOwn(description.traverse, key)) {
           const relation = description.traverse[key];
           const target = Object.hasOwn(descriptors, relation.target) ? descriptors[relation.target] : undefined;
@@ -300,7 +315,7 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
           const relation = relations[key];
           const target = Object.hasOwn(descriptors, relation.target) ? descriptors[relation.target] : undefined;
           const keys = Object.keys(sub);
-          if (!target || !Number.isSafeInteger(relation.maxLimit) || relation.maxLimit < 1 || keys.some(k => k !== "select" && k !== "limit")) reject();
+          if (!target || fields.length === 0 || !Number.isSafeInteger(relation.maxLimit) || relation.maxLimit < 1 || keys.some(k => k !== "select" && k !== "limit")) reject();
           const limit = (sub as {limit?: unknown}).limit ?? relation.maxLimit;
           if (!Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > relation.maxLimit ||
             !fields.every(field => typeof field === "string" && relation.select.includes(field)) ||

@@ -115,3 +115,12 @@ test("typed extension output uses the same exact Decimal(p,s) decoder as read ro
   assert.deepEqual(await (clientForAmount("12.30") as any).extension("Billing.quote", {}), { amount: "12.30" });
   await assert.rejects((clientForAmount("1.234") as any).extension("Billing.quote", {}), (error: any) => error.code === "CLIENT.PROTOCOL_ERROR");
 });
+
+test("typed reads accept PostgreSQL UTC normalization across the RFC3339 year boundaries", async () => {
+  for (const time of ["10000-01-01T13:59:59+00:00", "0001-12-31T10:00:00+00:00 BC"]) {
+    assert.deepEqual((await clientFor({ time }).read({ read: "Person", select: ["time"] } as any)).rows, [{ time }]);
+  }
+  for (const time of ["0000-12-31T10:00:00+00:00", "10000-02-30T00:00:00+00:00", "10000-01-01T00:00:00+00:00 BC", "0001-12-31T25:00:00+00:00 BC", "0001-12-31T10:00:00+01:00 BC"]) {
+    await assert.rejects(clientFor({ time }).read({ read: "Person", select: ["time"] } as any), { code: "CLIENT.PROTOCOL_ERROR" });
+  }
+});

@@ -187,7 +187,7 @@ transition setStock { allow actor != null; from true; patch stock; expect stock 
 
 ## E11. `Int`의 정확한 범위는 JavaScript 안전 정수까지다
 
-범위를 쓰지 않은 `Int`는 int64 값을 저장하고 서버는 정확히 돌려주지만, TypeScript SDK는 안전 정수(±(2^53-1))를 넘는 값을 `CLIENT.PROTOCOL_ERROR`로 거부하고 쓰기로도 정확히 보낼 수 없다. Python SDK는 정확하다. 앱 전체에서 큰 정수를 쓰려면 `Int(lo..hi)`로 범위를 안전 정수 안에 두거나 `Text`로 저장한다. 결정 대기: D-DEC-1.
+범위를 쓰지 않은 `Int`는 int64 값을 저장하고 서버는 정확히 돌려주지만, TypeScript SDK는 안전 정수(±(2^53-1))를 넘는 값을 `CLIENT.PROTOCOL_ERROR`로 거부하고 쓰기로도 정확히 보낼 수 없다. Python SDK의 일반 `read`는 정확한 정수를 보존하지만 생성 계약을 검증하는 operation/extension의 Int는 JavaScript 안전 정수 범위로 제한된다. `aip service check --dev-checks`는 명시한 Int 범위가 안전 정수를 벗어나면 `DEF.ADVISORY_INT_JS_PRECISION`을 안내한다(정의와 wire는 변경하지 않는다). 앱 전체에서 큰 정수를 쓰려면 안전 정수 범위를 선언하거나 정확한 문자열 타입을 검토한다. int64 전용 wire/SDK 타입은 결정 대기: D-DEC-1.
 
 ## 구분자 규칙(자주 틀리는 점)
 

@@ -180,6 +180,29 @@ fn absence_policy_advice(execution: &Value) -> Vec<Advisory> {
     out
 }
 
+/// Explicit Int ranges exceeding JS safe integers are valid PostgreSQL definitions,
+/// but typed JavaScript clients cannot represent the whole declared domain.
+fn wide_int_range_advice(execution: &Value) -> Vec<Advisory> {
+    const MAX_SAFE: i64 = 9_007_199_254_740_991;
+    let mut out = Vec::new();
+    for (res, rf) in execution["resources"].as_object().into_iter().flatten() {
+        for (field, fd) in rf["fields"].as_object().into_iter().flatten() {
+            if fd["ty"].as_str().is_some_and(|ty| ty.trim_end_matches('?') == "Int")
+                && let (Some(lo), Some(hi)) = (fd["range"][0].as_i64(), fd["range"][1].as_i64())
+                && (lo < -MAX_SAFE || hi > MAX_SAFE)
+            {
+                out.push(Advisory {
+                    code: "DEF.ADVISORY_INT_JS_PRECISION",
+                    anchor: format!("resource:{res}"),
+                    msg: format!("{res}.{field}: Int({lo}..{hi})는 JavaScript 안전 정수 범위를 벗어남. TypeScript SDK는 큰 읽기 값을 거절하며 쓰기 값도 정확히 표현할 수 없음. 안전 정수 범위 또는 정확한 문자열 타입을 검토"),
+                    span: None,
+                });
+            }
+        }
+    }
+    out
+}
+
 pub fn load_checked(src: &str, form: Form, options: &Value) -> Result<Checked, Vec<Diag>> {
     let enabled = dev_checks_enabled(options)?;
     // 개발 조언을 꺼도 실행 계약의 구조·타입 검사는 생략할 수 없다.
@@ -197,6 +220,25 @@ pub fn load_checked(src: &str, form: Form, options: &Value) -> Result<Checked, V
         advisories.extend(direct_reference_advice(&output.execution));
         advisories.extend(unreachable_read_advice(&output.execution));
         advisories.extend(absence_policy_advice(&output.execution));
+        advisories.extend(wide_int_range_advice(&output.execution));
     }
     Ok(Checked { output, advisories })
+}
+
+#[cfg(test)]
+mod precision_advice_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn wide_explicit_int_range_is_advisory_only() {
+        let source = "actor principal\nresource Item { fields { id: Id; large: Int(0..9223372036854775807); safe: Int(-9007199254740991..9007199254740991); unbounded: Int } rows read when true }";
+        let off = load_checked(source, Form::A, &json!({"devChecks":false})).unwrap();
+        let on = load_checked(source, Form::A, &json!({"devChecks":true})).unwrap();
+        assert_eq!(off.output.execution, on.output.execution);
+        assert!(!off.advisories.iter().any(|a| a.code == "DEF.ADVISORY_INT_JS_PRECISION"));
+        let warnings: Vec<_> = on.advisories.iter().filter(|a| a.code == "DEF.ADVISORY_INT_JS_PRECISION").collect();
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].msg.contains("Item.large"));
+    }
 }

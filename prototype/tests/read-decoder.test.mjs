@@ -50,10 +50,15 @@ test('selected relations accept null or exact target records and reject private 
     assert.equal(client.cache.size(),0);
   }
 });
-test('existing empty and duplicate relation selections retain their server meaning',async()=>{
-  for(const [select, member] of [[[],{}],[[],null],[['id','id'],{id:'1'}]]){
+test('empty singular relation selections stay valid; duplicate selections cannot be accepted',async()=>{
+  for(const member of [{},null]){
     const {client}=fixture([{member}]);
-    assert.deepEqual((await client.read({read:'Event',select:[{member:{select}}]})).rows,[{member}]);
+    assert.deepEqual((await client.read({read:'Event',select:[{member:{select:[]}}]})).rows,[{member}]);
+  }
+  for(const member of [{id:'1'},null]){
+    const {client}=fixture([{member}]);
+    await assert.rejects(client.read({read:'Event',select:[{member:{select:['id','id']}}]}),protocol);
+    assert.equal(client.cache.size(),0);
   }
 });
 test('prototype bindings must carry public read descriptors',()=>{
