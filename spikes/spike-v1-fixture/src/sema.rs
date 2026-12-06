@@ -2241,6 +2241,7 @@ impl<'a> Ctx<'a> {
             self.d("DEF.UNKNOWN_SYMBOL", format!("집계 source `{source}` 없음"), a.span);
             return None;
         }
+        let mut product_fields = None;
         let (release, release_field) = match a.release.as_deref() {
             None => {
                 self.d("DEF.MISSING_ITEM", format!("aggregate `{}`에 `release` 필요", a.name), a.span);
@@ -2248,11 +2249,19 @@ impl<'a> Ctx<'a> {
             }
             Some("count") => ("count", None),
             Some(x) => match x.strip_suffix(')').and_then(|x| x.split_once('(')) {
+                Some(("sumProduct", fields)) => {
+                    let Some((left, right)) = fields.split_once(',') else {
+                        self.d("DEF.UNSUPPORTED", "sumProduct는 두 필드가 필요함", a.span);
+                        return None;
+                    };
+                    product_fields = Some([left.trim().to_string(), right.trim().to_string()]);
+                    ("sumProduct", None)
+                }
                 Some((f @ ("sum" | "min" | "max" | "avg" | "countDistinct"), field)) => (f, Some(field.trim().to_string())),
                 _ => {
                     self.d(
                         "DEF.UNSUPPORTED",
-                        format!("`release {x}`는 지원하지 않음(허용: count, sum(f), min(f), max(f), avg(f), countDistinct(f))"),
+                        format!("`release {x}`는 지원하지 않음(허용: count, sum(f), min(f), max(f), avg(f), countDistinct(f), sumProduct(a,b))"),
                         a.span,
                     );
                     return None;
@@ -2260,6 +2269,27 @@ impl<'a> Ctx<'a> {
             },
         };
         match &release_field {
+            None if release == "sumProduct" => {
+                let fields = product_fields.as_ref().expect("sumProduct fields");
+                let mut scale = 0u16;
+                for field in fields {
+                    match self.field_tt(&source, field) {
+                        Some(TT { ty: Ty::Int, .. }) => {}
+                        Some(TT { ty: Ty::Decimal(_, s), .. }) => scale += u16::from(s),
+                        Some(t) => self.d("DEF.TYPE_MISMATCH", format!("sumProduct({field})는 Int 또는 Decimal 필드만, `{}`", t.show()), a.span),
+                        None => self.d("DEF.UNKNOWN_FIELD", format!("집계 대상 `{source}.{field}` 없음"), a.span),
+                    }
+                    if self.res.get(source.as_str()).is_some_and(|r| r.field_read.iter().any(|x| &x.0 == field)) {
+                        self.d("DEF.POLICY_FIELD_NOT_AGGREGATABLE", format!("`{source}.{field}`에는 field read 정책이 있어 sumProduct로 집계할 수 없음"), a.span);
+                    }
+                    if self.res.get(source.as_str()).is_some_and(|r| r.fields.iter().any(|x| &x.name == field && x.ty.encrypted.is_some())) {
+                        self.d("DEF.UNSUPPORTED", format!("암호화 필드 `{source}.{field}`는 sumProduct로 집계할 수 없음"), a.span);
+                    }
+                }
+                if !matches!(tt.ty, Ty::Decimal(_, s) if u16::from(s) == scale) || tt.nullable {
+                    self.d("DEF.TYPE_MISMATCH", format!("sumProduct 결과는 두 필드의 scale 합({scale})과 같은 non-null Decimal이어야 함"), a.span);
+                }
+            }
             None if tt.ty != Ty::Int => self.d("DEF.TYPE_MISMATCH", "count 집계 타입은 Int", a.span),
             None => {}
             Some(field) => {
@@ -2488,6 +2518,9 @@ impl<'a> Ctx<'a> {
         // count 집계의 facts는 그대로 둔다. 키를 늘리면 기존 배포의 실행 digest가 바뀐다.
         if let Some(f) = release_field {
             out["releaseField"] = json!(f);
+        }
+        if let Some(fields) = product_fields {
+            out["releaseFields"] = json!(fields);
         }
         Some(out)
     }

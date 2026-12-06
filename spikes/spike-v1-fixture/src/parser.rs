@@ -846,12 +846,18 @@ impl Parser {
                 "callerFilter" => a.caller_filter = Some(self.ident()?),
                 "rowOutput" => a.row_output = Some(self.ident()?),
                 "release" => {
-                    // 집계 함수 이름과 단일 필드를 호스트 형식과 같은 문자열로 남긴다.
+                    // 호스트 형식과 동일한 문자열로 남긴다. sumProduct만 두 필드를 받는다.
                     let f = self.ident()?;
                     a.release = Some(if self.eat_sym("(") {
                         let field = self.ident()?;
+                        let fields = if f == "sumProduct" {
+                            self.expect_sym(",")?;
+                            format!("{field},{}", self.ident()?)
+                        } else {
+                            field
+                        };
                         self.expect_sym(")")?;
-                        format!("{f}({field})")
+                        format!("{f}({fields})")
                     } else {
                         f
                     });

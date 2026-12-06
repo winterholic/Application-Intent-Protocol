@@ -8,7 +8,7 @@ AIP 1.0의 선언(`.aip`)은 읽기, 필터·정렬·페이지, 관계, 행·필
 | --- | --- | --- | --- |
 | E1 | 부모·자식 원자 생성 | 한 `bundle`에서 앞 create의 ID를 `refs`로 전달 | HTTP·PostgreSQL |
 | E2 | 가변량 증감 | 전이 `input`의 양수 항을 잠근 행 값에 더하거나 뺀다 | HTTP·PostgreSQL |
-| E3 | 계산 집계(`Σ 수량×단가`) 불가 | 확장이 계산해 비정규화 필드에 저장 | 실행 |
+| E3 | `sumProduct(수량,단가)` 코드 추가; 일반 산식은 미지원 | 기존 확장 우회 유지 | 신규 PG 회귀 미실행; 기존 우회 실행 |
 | E4 | 참조 생성은 대상 행을 읽을 수 있어야 한다 | 디렉터리는 공개하고 민감 필드만 필드 정책으로 가린다 | check |
 | E5 | cursor 페이지는 nullable 정렬과 함께 못 쓴다 | offset 페이지 | 실행(오류), check(우회) |
 | E6 | 전이의 `from`은 필수다 | `from true` | check |
@@ -114,9 +114,9 @@ export async function place(input, ctx) {
 
 실행 결과: 재고 10과 5에서 주문(3개, 2개) 뒤 7과 3이 됐다. 둘째 줄의 재고가 모자라는 주문(줄 1은 2개, 줄 2는 100개)은 호출자에게 `WIRE.EXTENSION_ERROR`(`공식 WRITE 확장 호출 거부`)를 돌려주고, 첫 줄의 차감도 되돌아가 재고는 7과 3 그대로, 주문은 `placed: false`로 남았다. `ctx.data.read`의 필터는 호출 대상 resource의 `expose read … filter`에 있는 항목만 쓸 수 있다(위 정의의 `order.eq`, `id.eq`). 목록에 없으면 호출이 거부되고 그 호출 전체가 실패 처리된다. 확장이 예외를 잡아도 되돌릴 수 없다. 이 초기 예제에서 재고 부족을 일반 예외로 던졌을 때 호출자는 `WIRE.EXTENSION_ERROR`를 받았다. 업무 거절 코드를 반환하는 예제는 [확장 예제](tests/fixtures/expr-apps/orders/extensions/shopb.mjs)를 본다.
 
-## E3. 계산 집계 불가
+## E3. 계산 집계의 제한
 
-기존 지원 기준의 `release`는 `count`와 단일 필드의 `sum`, `min`, `max`다. 2026-12-06 main에 `countDistinct`, 행별 `avg`, Decimal `min`/`max` 코드 및 회귀를 추가했다(검증 대기; 정식 지원 판정은 아직 변경하지 않음). `Σ 수량×단가` 같은 식 집계는 여전히 없다.
+기존 지원 기준의 `release`는 `count`와 단일 필드의 `sum`, `min`, `max`다. 2026-12-06 main에 `countDistinct`, 행별 `avg`, Decimal `min`/`max` 코드 및 회귀를 추가했다(검증 대기; 정식 지원 판정은 아직 변경하지 않음). `release sumProduct(qty,unitPrice)`로 두 숫자 필드의 곱 합산을 제품 경로에 추가했다(실행 검증 대기). 결과는 두 scale의 합과 같은 non-null Decimal이고 NULL 피연산자는 제외된다. 일반 산식·다중 항·MySQL은 미지원이다.
 
 우회: 확장이 계산해서 값을 비정규화 필드에 저장한다. 위 `place`가 `total`을 합산해 `Order.finish`의 `patch total`로 쓴다. 실행 결과는 줄 `3×200 + 2×50`에서 `total: 700`이다. 저장된 합계는 줄을 바꾸는 다른 경로가 생기면 어긋날 수 있으므로, 줄을 바꾸는 경로를 이 확장 하나로 제한한다.
 

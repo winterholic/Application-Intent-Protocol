@@ -133,7 +133,7 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
         "호출자의 aggregate filter 허용 여부. 반드시 쓴다(생략하면 `DEF.MISSING_ITEM` 오류). none은 거부하고 read는 요청 필터를 허용한다. count는 source의 rows read 정책을 물려받지 않으므로, rows read 정책이 있는 source에서 callerFilter read를 쓰면 aggregate where가 그 정책을 함의해야 한다(정책 전체 또는 정책의 OR 가지 하나를 where의 AND 항으로 쓴다). 아니면 `DEF.CALLER_FILTER_POLICY_REQUIRED` 오류다(호출자가 읽을 수 없는 행의 필드 값을 필터로 확인할 수 있기 때문)",
     ),
     ("aggregate", "rowOutput", "rowOutput none", "집계가 행을 내보내는지"),
-    ("aggregate", "release", "release count  |  sum(f)  |  min(f)  |  max(f)  |  avg(f)  |  countDistinct(f)", "내보내는 값. sum은 Int 또는 Decimal(동일 scale, 결과 precision >= 원본, 넘으면 `WIRE.OUTPUT_INVALID`). min·max는 groupKey가 있고 입력 Int 또는 Decimal과 같은 nullable 결과 타입(빈 집합 null). avg는 Int/Decimal의 PostgreSQL numeric 평균을 선언한 `Decimal(p,s)?` scale로 반올림(groupKey 필요, 빈 집합 null, 정밀도 초과 `WIRE.OUTPUT_INVALID`, MySQL 미지원). countDistinct는 Int/Decimal/Bool/Date/Time/Id/Ref 필드의 서로 다른 non-null 값 수(Int, 빈 집합 0); Ref는 대상 행 정책도 적용"),
+    ("aggregate", "release", "release count  |  sum(f)  |  min(f)  |  max(f)  |  avg(f)  |  countDistinct(f)  |  sumProduct(a,b)", "내보내는 값. sum은 Int 또는 Decimal(동일 scale, 결과 precision >= 원본, 넘으면 `WIRE.OUTPUT_INVALID`). min·max는 groupKey가 있고 입력 Int 또는 Decimal과 같은 nullable 결과 타입(빈 집합 null). avg는 Int/Decimal의 PostgreSQL numeric 평균을 선언한 `Decimal(p,s)?` scale로 반올림(groupKey 필요, 빈 집합 null, 정밀도 초과 `WIRE.OUTPUT_INVALID`, MySQL 미지원). countDistinct는 Int/Decimal/Bool/Date/Time/Id/Ref 필드의 서로 다른 non-null 값 수(Int, 빈 집합 0); Ref는 대상 행 정책도 적용. sumProduct(a,b)는 PostgreSQL Int/Decimal 두 필드의 곱을 정확한 numeric으로 합산한다. 결과는 두 scale의 합과 같은 non-null Decimal, NULL 피연산자 제외, 빈 집합 0, 정밀도 초과 OUTPUT_INVALID; MySQL 미지원."),
     ("extension", "input", "input { x: Type }", "확장이 받는 값"),
     ("extension", "output", "output { y: Type }", "확장이 돌려주는 값"),
     ("extension", "access", "access R.transition  |  R.aggregate  |  mongo.collection  |  redis \"key:prefix:*\"", "확장이 쓸 수 있는 전이·집계·Mongo 컬렉션·Redis 키"),
@@ -218,7 +218,7 @@ pub fn render_markdown() -> String {
     }
     out.push_str(
         "\n## 공개 count 계약\n\n\
-         `release count`는 `sourceAccess`와 `where`가 고른 모집단을 센다. 원본의 `rows read`는 적용하지 않는다. `sum`·`min`·`max`·`avg`·`countDistinct`는 값이 드러나므로 `rows read`를 다시 건다. 이 차이는 의도한 계약이며 응답 값은 1.0에서 바뀌지 않는다.\n\n\
+         `release count`는 `sourceAccess`와 `where`가 고른 모집단을 센다. 원본의 `rows read`는 적용하지 않는다. `sum`·`min`·`max`·`avg`·`countDistinct`·`sumProduct`는 값이 드러나므로 `rows read`를 다시 건다. 이 차이는 의도한 계약이며 응답 값은 1.0에서 바뀌지 않는다.\n\n\
          - 위험: `where`가 없는 count는 호출자가 읽을 수 없는 행도 센다. 숨은 행이 늘면 값이 바뀐다. 정의 검사가 `DEF.ADVISORY_PUBLIC_COUNT` 경고를 낸다(`--dev-checks` 없이도, 오류 아님).\n\
          - 필터 오라클: 원본에 `rows read`가 있고 `callerFilter read`이면 호출자 filter로 숨은 행의 필드 값을 한 값씩 셀 수 있다. 그래서 `where`가 원본의 `rows read` 정책을 함의해야 하고, 아니면 `DEF.CALLER_FILTER_POLICY_REQUIRED` 오류다. 함의는 정규화된 식의 구조로만 본다. `where`의 AND 항에 정책 전체가 있거나(`where owner = actor and amount > 0`), 정책이 `A or B`일 때 한 가지(`B`)가 있으면 통과한다(`where isAdmin(actor)`는 `... or isAdmin(actor)` 정책을 충족한다). 같은 뜻의 다른 식은 거부한다.\n\
          - 소유자 결정으로 남긴 대안: C) 공개 count를 `release count public` 같은 명시 키로만 허용하고 기본을 `rows read` 상속으로 바꾼다. D) count에도 `rows read`를 건다. 둘 다 응답 값이 바뀌므로 1.0에 넣지 않았다.\n\

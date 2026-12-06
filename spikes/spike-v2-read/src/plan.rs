@@ -135,6 +135,31 @@ fn measure(facts: &Value, cx: &mut Ctx<'_>, aggregate: &Value, alias: &str) -> R
     }
     let env = Env { this: Some((alias.to_string(), source.to_string())), ..Default::default() };
     let visible = cx.cond(&facts["resources"][source]["rowRead"], &env).map_err(internal)?;
+    if release == Some("sumProduct") {
+        if cx.dialect.is_mysql() {
+            return rej("WIRE.UNSUPPORTED", "MySQL에서는 sumProduct를 아직 지원하지 않음");
+        }
+        let fields = aggregate["releaseFields"].as_array().filter(|v| v.len() == 2)
+            .ok_or_else(|| internal("sumProduct 집계 필드 없음".into()))?;
+        let mut terms = Vec::with_capacity(2);
+        for field in fields {
+            let f = field.as_str().ok_or_else(|| internal("sumProduct 집계 필드 타입 오류".into()))?;
+            let info = &facts["resources"][source]["fields"][f];
+            if info.get("encrypted").is_some() {
+                return rej("WIRE.ENCRYPTED_FIELD_NOT_QUERYABLE", format!("암호화 필드 `{source}.{f}`는 집계에 쓸 수 없음"));
+            }
+            let ty = info["ty"].as_str().ok_or_else(|| internal("sumProduct 집계 필드 타입 없음".into()))?.trim_end_matches('?');
+            if ty != "Int" && crate::scalar::decimal_type(ty).is_none() {
+                return Err(internal("sumProduct 집계 숫자 필드 필요".into()));
+            }
+            terms.push(format!("{}::numeric", cx.qualified(alias, &col(f)?)));
+        }
+        if decimal_sum_type(facts, aggregate).is_none() {
+            return Err(internal("sumProduct 집계 Decimal 타입 없음".into()));
+        }
+        // Cast operands before multiplication, so a bigint intermediate cannot overflow.
+        return Ok(format!("coalesce(sum({} * {}) FILTER (WHERE {visible}), 0)", terms[0], terms[1]));
+    }
     match (release, field) {
         (Some("countDistinct"), Some(f)) => {
             let value = cx.qualified(alias, &col(f)?);
@@ -192,6 +217,9 @@ fn measured_subquery(facts: &Value, cx: &mut Ctx<'_>, aggregate: &Value, alias: 
 
 /// 합이 Decimal인 집계의 선언 타입 `(p', s)`.
 fn decimal_sum_type(facts: &Value, aggregate: &Value) -> Option<(u8, u8)> {
+    if aggregate["release"] == "sumProduct" {
+        return crate::scalar::decimal_type(aggregate["ty"].as_str()?);
+    }
     if aggregate["release"] != "sum" {
         return None;
     }
