@@ -81,3 +81,19 @@ fn unique_hidden_field_is_reported_without_changing_execution() {
     let public = src.replace("field body read when false", "field body read when true");
     assert!(!codes(&public, &json!({})).contains(&"DEF.ADVISORY_HIDDEN_UNIQUE"));
 }
+
+#[test]
+fn create_policy_using_a_database_default_warns_even_without_development_checks() {
+    let src = "actor Member
+        resource Member { fields { id: Id } rows read when id = actor }
+        resource Item {
+            fields { id: Id; owner: Member; open: Bool default database }
+            rows read when owner = actor
+            expose create { fields owner; allow owner = actor and open = true }
+        }";
+    for options in OPTIONS {
+        assert!(codes(src, &options()).contains(&"DEF.ADVISORY_CREATE_DB_DEFAULT_POLICY"));
+    }
+    let safe = src.replace("owner = actor and open = true", "owner = actor");
+    assert!(!codes(&safe, &json!({})).contains(&"DEF.ADVISORY_CREATE_DB_DEFAULT_POLICY"));
+}

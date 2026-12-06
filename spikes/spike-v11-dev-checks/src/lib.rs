@@ -19,10 +19,11 @@ pub struct Advisory {
 /// Compiler advisories reported even when the development checks are off. The policy advisories are here because AIP
 /// has no automatic tenant isolation: a forgotten tenant condition is exposure, and `service check` without
 /// `--dev-checks` is what most definitions are checked with.
-const ALWAYS_ON: [&str; 7] = [
+const ALWAYS_ON: [&str; 8] = [
     "DEF.ADVISORY_PUBLIC_COUNT",
     "DEF.ADVISORY_PUBLIC_COUNT_INPUT",
     "DEF.ADVISORY_HIDDEN_UNIQUE",
+    "DEF.ADVISORY_CREATE_DB_DEFAULT_POLICY",
     "DEF.ADVISORY_TENANT_UNSCOPED_READ",
     "DEF.ADVISORY_TENANT_UNSCOPED_COUNT",
     "DEF.ADVISORY_WRITE_WIDER_THAN_READ",

@@ -184,6 +184,19 @@ fn constraint_advice(spec: &Spec, facts: &Value) -> Vec<Advice> {
     let mut out = Vec::new();
     for r in &spec.resources {
         let rf = &facts["resources"][&r.name];
+        if let Some(create) = &r.expose_create {
+            let defaults: Vec<_> = rf["fields"].as_object().into_iter().flatten()
+                .filter(|(_, fd)| fd["databaseDefault"] == true)
+                .map(|(name, _)| name.as_str())
+                .collect();
+            if !defaults.is_empty() && candidate_reads_fields(&rf["exposeCreate"]["allow"], &defaults) {
+                out.push((
+                    "DEF.ADVISORY_CREATE_DB_DEFAULT_POLICY",
+                    format!("resource `{}`: create allow가 DB 기본값 필드를 읽음. 값이 생략되면 INSERT 이후에 전체 인가를 판단하므로 DB 제약 오류가 권한 거절보다 먼저 나올 수 있음", r.name),
+                    create.span,
+                ));
+            }
+        }
         for unique in rf["unique"].as_array().into_iter().flatten() {
             let hidden: Vec<_> = unique.as_array().into_iter().flatten().filter_map(Value::as_str)
                 .filter(|field| !rf["fieldRead"][*field].is_null() && rf["fieldRead"][*field] != json!({"lit":true}))
@@ -198,6 +211,25 @@ fn constraint_advice(spec: &Spec, facts: &Value) -> Vec<Advice> {
         }
     }
     out
+}
+
+/// Match candidate-row reads, including arguments passed to a predicate. Within an
+/// exists the this binding belongs to the inner row, not the candidate.
+fn candidate_reads_fields(v: &Value, fields: &[&str]) -> bool {
+    match v {
+        Value::Object(m) => {
+            if m.contains_key("exists") {
+                return false;
+            }
+            if let Some(path) = m.get("path") {
+                return path["root"] == "this"
+                    && path["segs"].as_array().and_then(|s| s.first()).and_then(Value::as_str).is_none_or(|f| fields.contains(&f));
+            }
+            m.values().any(|x| candidate_reads_fields(x, fields))
+        }
+        Value::Array(a) => a.iter().any(|x| candidate_reads_fields(x, fields)),
+        _ => false,
+    }
 }
 
 fn mentions_input(v: &Value) -> bool {

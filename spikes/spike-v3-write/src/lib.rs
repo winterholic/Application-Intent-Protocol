@@ -2309,15 +2309,21 @@ fn compose_plan<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Result<Co
         let m = st.as_object().ok_or(bad("단계는 객체"))?;
         if let Some(t) = m.get("transition").and_then(Value::as_str) {
             keys(m, &["transition", "on"], "transition 단계")?;
-            let on_self = match m.get("on").and_then(Value::as_str) {
-                None | Some("targets") => false,
-                Some("self") if !cp["selfRow"].is_null() => true,
+            let on_self = match m.get("on") {
+                None => false,
+                Some(Value::String(on)) if on == "targets" => false,
+                Some(Value::String(on)) if on == "self" && !cp["selfRow"].is_null() => true,
                 _ => return rej("WIRE.STEP_NOT_ALLOWED", "on은 targets 또는 계약에 selfRow가 있을 때 self"),
             };
             let allowed = cp["transitions"].as_array().unwrap();
             let Some(t) = allowed.iter().filter_map(Value::as_str).find(|x| *x == t) else {
                 return rej("WIRE.STEP_NOT_ALLOWED", format!("전이 `{t}`는 조합 계약에 없음"));
             };
+            // Defense in depth: sema already rejects an internal transition in a public compose.
+            // Never let a stale or hand-built facts document turn that into public access.
+            if facts["resources"][res]["exposeApply"][t]["internal"] == true {
+                return rej("WIRE.NOT_EXPOSED", format!("`{res}.{t}`는 공개된 쓰기 동작이 아님"));
+            }
             plan.push(Step::Tr(t, on_self));
         } else {
             keys(m, &["create", "values"], "create 단계")?;
@@ -2334,6 +2340,9 @@ fn compose_plan<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Result<Co
                     return rej("WIRE.FIELD_NOT_EXPOSED", format!("`{target}.{f}`는 생성 계약에 없음"));
                 }
                 let vo = v.as_object().ok_or(bad("값은 {item} 또는 {const}"))?;
+                if vo.len() != 1 || !(vo.contains_key("item") || vo.contains_key("const")) {
+                    return Err(bad("값은 {item} 또는 {const} 하나만 허용"));
+                }
                 let fty = facts["resources"][target]["fields"][f]["ty"].as_str().unwrap();
                 if let Some(p) = vo.get("item").and_then(Value::as_str) {
                     // 값은 서버가 선언한 출처 경로에서만 온다. 호출자가 임의 경로로 숨은 값을 옮기지 못하게 한다.
@@ -2570,5 +2579,45 @@ mod reserved_column_tests {
         assert_eq!(column(&facts, "Item", "owner").as_deref(), Some("owner_id"));
         assert_eq!(column(&facts, "Item", "from").as_deref(), Some("\"from\""));
         assert_eq!(column(&facts, "Item", "where").as_deref(), Some("\"where\""));
+    }
+}
+
+#[cfg(test)]
+mod compose_policy_boundary_tests {
+    use super::*;
+
+    fn facts() -> Value {
+        json!({"resources":{
+            "Item":{
+                "fields":{"id":{"ty":"Id<Item>"},"name":{"ty":"Text"}},
+                "exposeApply":{"touch":{"internal":false},"secret":{"internal":true}},
+                "exposeCompose":{"bulkMaxRows":2,"transitions":["touch","secret"],"creates":{"Note":{"sources":[]}}}
+            },
+            "Note":{"fields":{"name":{"ty":"Text"}},"exposeCreate":{"fields":["name"]}}
+        }})
+    }
+
+    fn request(step: Value) -> Value {
+        json!({"compose":"Item","targets":{"ids":["1"]},"steps":[step]})
+    }
+
+    #[test]
+    fn compose_does_not_default_a_malformed_on_or_accept_an_internal_transition() {
+        let facts = facts();
+        for step in [json!({"transition":"touch","on":null}), json!({"transition":"touch","on":1}), json!({"transition":"touch","on":false})] {
+            assert!(matches!(compose_plan(&facts, &request(step), IdWire::DecimalString), Err(e) if e.code == "WIRE.STEP_NOT_ALLOWED"));
+        }
+        assert!(matches!(compose_plan(&facts, &request(json!({"transition":"secret"})), IdWire::DecimalString), Err(e) if e.code == "WIRE.NOT_EXPOSED"));
+        assert!(compose_plan(&facts, &request(json!({"transition":"touch","on":"targets"})), IdWire::DecimalString).is_ok());
+        assert!(compose_plan(&facts, &request(json!({"transition":"touch"})), IdWire::DecimalString).is_ok());
+    }
+
+    #[test]
+    fn compose_value_has_exactly_one_source() {
+        let facts = facts();
+        for value in [json!({"const":"hello","item":"this.name"}), json!({"const":"hello","extra":true}), json!({})] {
+            assert!(matches!(compose_plan(&facts, &request(json!({"create":"Note","values":{"name":value}})), IdWire::DecimalString), Err(e) if e.code == "WIRE.BAD_VALUE"));
+        }
+        assert!(compose_plan(&facts, &request(json!({"create":"Note","values":{"name":{"const":"hello"}}})), IdWire::DecimalString).is_ok());
     }
 }

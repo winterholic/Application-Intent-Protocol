@@ -693,6 +693,13 @@ pub static REGISTRY: &[Info] = &[
         ),
     ),
     i(
+        "DEF.ADVISORY_CREATE_DB_DEFAULT_POLICY",
+        "create authorization depends on a database default (advisory)",
+        "When a database-default field is omitted, its actual value may be available only after INSERT. The authorization terms independent of omitted fields are evaluated first, but the full policy can still fail after a database constraint has already been checked. This may disclose constraint conflicts before full authorization.",
+        "Move authorization to caller-supplied values and existing authorized rows, or explicitly supply the required field under an appropriate create contract. Review the remaining disclosure risk for externally managed schemas.",
+        "",
+    ),
+    i(
         "DEF.ADVISORY_HIDDEN_UNIQUE",
         "a uniqueness constraint includes a policy-hidden field (advisory)",
         "Not an error: the definition and error contract are unchanged. An authorized write can encounter a uniqueness conflict even when the existing row or field is hidden. A uniqueness conflict can disclose existence.",
