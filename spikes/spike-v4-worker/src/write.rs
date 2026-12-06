@@ -493,6 +493,60 @@ pub async fn prepare_write_in_with_wire_configured_isolation(
     run_write_in(tx, w, facts, input, caller, invocation).await
 }
 
+/// The transport has already spent part of the declared budget on idempotency and worker startup.
+#[allow(clippy::too_many_arguments)]
+pub async fn prepare_write_in_until(
+    tx: &Transaction<'_>,
+    w: &mut Worker,
+    facts: &Value,
+    name: &str,
+    input: &Value,
+    caller: &Caller,
+    wire: IdWire,
+    expires: Instant,
+) -> Result<PreparedWrite, Reject> {
+    let mut invocation = write_invocation(facts, name, input, wire)?;
+    invocation.expires = invocation.expires.min(expires);
+    set_remaining_statement_timeout(tx, invocation.expires, None).await?;
+    require_transaction_isolation(tx, write_needs_serializable(facts, name)).await?;
+    run_write_in(tx, w, facts, input, caller, invocation).await
+}
+
+fn remaining_statement_ms(left: Duration, cap: Option<u64>) -> Result<u64, Reject> {
+    let ms = u64::try_from(left.as_millis()).unwrap_or(u64::MAX).min(cap.unwrap_or(u64::MAX));
+    if ms == 0 {
+        return rej("WIRE.DEADLINE_EXCEEDED", "SQL 실행 기한 부족");
+    }
+    Ok(ms)
+}
+
+/// Do not emit statement_timeout=0 (PostgreSQL interprets that as unlimited).
+/// The owner must still enforce an absolute timeout around the complete transaction.
+async fn set_remaining_statement_timeout(tx: &Transaction<'_>, expires: Instant, cap: Option<u64>) -> Result<(), Reject> {
+    let left = expires.saturating_duration_since(Instant::now());
+    let ms = remaining_statement_ms(left, cap)?;
+    match tokio::time::timeout(left, tx.batch_execute(&format!("SET LOCAL statement_timeout = '{ms}ms'"))).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(error)) if connection_failed(&error) => Err(lost_before_commit()),
+        Ok(Err(error)) => Err(classify_write_error("SQL 기한 설정", error)),
+        Err(_) => rej("WIRE.DEADLINE_EXCEEDED", "SQL 기한 설정 시간 초과"),
+    }
+}
+
+#[cfg(test)]
+mod statement_budget_tests {
+    use super::*;
+
+    #[test]
+    fn remaining_budget_never_resets_or_disables_statement_timeout() {
+        assert_eq!(remaining_statement_ms(Duration::from_millis(700), None).unwrap(), 700);
+        assert_eq!(remaining_statement_ms(Duration::from_millis(700), Some(100)).unwrap(), 100);
+        assert_eq!(remaining_statement_ms(Duration::from_millis(100), Some(700)).unwrap(), 100);
+        assert_eq!(remaining_statement_ms(Duration::from_micros(999), None).unwrap_err().code, "WIRE.DEADLINE_EXCEEDED");
+        assert_eq!(remaining_statement_ms(Duration::from_secs(1), Some(0)).unwrap_err().code, "WIRE.DEADLINE_EXCEEDED");
+    }
+}
+
 pub async fn invoke_write(db: &mut Client, w: &mut Worker, facts: &Value, name: &str, input: &Value, caller: &Caller) -> Result<Value, Reject> {
     let invocation = write_invocation(facts, name, input, IdWire::Legacy)?;
     let tx = db.transaction().await.map_err(|error| {
@@ -536,9 +590,10 @@ async fn run_write_in(
     w.next_invoke += 1;
     let invoke_id = w.next_invoke;
     let token = crate::grant_token('w', invoke_id);
-    tx.batch_execute(&format!("SET LOCAL statement_timeout = '{}ms'; SET LOCAL TimeZone = 'UTC'", deadline.as_millis()))
-        .await
-        .map_err(|_| Reject { code: "WIRE.INTERNAL", msg: "세션 설정 실패".into() })?;
+    set_remaining_statement_timeout(tx, expires, None).await?;
+    tx.batch_execute("SET LOCAL TimeZone = 'UTC'").await.map_err(|error| {
+        if connection_failed(&error) { lost_before_commit() } else { classify_write_error("세션 설정", error) }
+    })?;
     w.send_before(&json!({ "type": "invoke", "invoke": invoke_id, "impl": x["implementation"], "input": input, "token": token }), expires).await?;
     // ctx 쓰기가 한 번이라도 실패하면 확장이 오류를 잡고 성공을 돌려줘도 커밋하지 않는다(트랜잭션 오염 방지).
     let mut poisoned: Option<&'static str> = None;
@@ -570,11 +625,12 @@ async fn run_write_in(
                     rej("WIRE.UNKNOWN_KEY", format!("ctx 요청에 알 수 없는 키 `{k}`"))
                 } else if m["op"] == "read" {
                     let left = expires.saturating_duration_since(Instant::now());
-                    match tokio::time::timeout(left, ctx_read_in(tx, facts, &allowed, &m, caller, wire)).await {
+                    match tokio::time::timeout(left, ctx_read_in(tx, facts, &allowed, &m, caller, wire, expires)).await {
                         Ok(result) => result,
                         Err(_) => break rej("WIRE.DEADLINE_EXCEEDED", "ctx 읽기가 기한 안에 끝나지 않음"),
                     }
                 } else if m["op"] == "create" {
+                    set_remaining_statement_timeout(tx, expires, None).await?;
                     let left = expires.saturating_duration_since(Instant::now());
                     match tokio::time::timeout(left, ctx_create_in(tx, facts, &allowed, &m, caller, &knobs, wire)).await {
                         Ok(result) => result,
@@ -588,6 +644,7 @@ async fn run_write_in(
                     match ctx_request(&m, wire) {
                         Err(error) => Err(error),
                         Ok(req) => {
+                            set_remaining_statement_timeout(tx, expires, None).await?;
                             let left = expires.saturating_duration_since(Instant::now());
                             match tokio::time::timeout(left, apply_in_with_wire(tx, facts, &req, caller, &knobs, wire)).await {
                                 Ok(result) => result.and_then(|applied| {
@@ -653,6 +710,8 @@ async fn run_write_in(
     if left < Duration::from_millis(COMMIT_MARGIN_MS) {
         return rej("WIRE.DEADLINE_EXCEEDED", "커밋 전 남은 기한 부족");
     }
+    set_remaining_statement_timeout(tx, expires, None).await?;
+    let left = expires.saturating_duration_since(Instant::now());
     match tokio::time::timeout(left, checks_in(tx, facts, caller, &knobs)).await {
         Ok(result) => result?,
         Err(_) => return rej("WIRE.DEADLINE_EXCEEDED", "커밋 검사가 기한 안에 끝나지 않음"),
@@ -663,6 +722,7 @@ async fn run_write_in(
 /// `ctx.data.read` of a PostgreSQL write extension (access `read.<Resource>`): the caller's public read, planned with the same
 /// facts, wire and row/field policies as `/read`, but executed in the extension's own transaction so it sees that transaction's
 /// uncommitted writes. `caller` is the verified principal the server captured; nothing in the worker message can replace it.
+#[allow(clippy::too_many_arguments)]
 async fn ctx_read_in(
     tx: &Transaction<'_>,
     facts: &Value,
@@ -670,6 +730,7 @@ async fn ctx_read_in(
     message: &Value,
     caller: &Caller,
     wire: IdWire,
+    expires: Instant,
 ) -> Result<Value, Reject> {
     let resource = message["name"].as_str().unwrap_or("");
     if !allowed.iter().any(|grant| grant.strip_prefix("read.") == Some(resource)) {
@@ -683,6 +744,7 @@ async fn ctx_read_in(
     if declares_encrypted(&plan.output_type) {
         return rej("WIRE.UNSUPPORTED", "암호화 필드는 PostgreSQL 쓰기 확장 ctx.data.read에서 지원하지 않음");
     }
+    set_remaining_statement_timeout(tx, expires, Some(plan.deadline_ms)).await?;
     let rows = match tokio::time::timeout(Duration::from_millis(plan.deadline_ms), spike_v2_read::execute_in(tx, &plan)).await {
         Ok(rows) => rows?,
         Err(_) => return rej("WIRE.DEADLINE_EXCEEDED", format!("읽기가 {}ms 안에 끝나지 않음", plan.deadline_ms)),
