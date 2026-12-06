@@ -711,6 +711,15 @@ pub fn create_ddl(facts: &Value) -> R<Vec<String>> {
 
 /// Generate deployment DDL without changing the request engine's namespace.
 pub fn create_ddl_in(namespace: &str, facts: &Value) -> R<Vec<String>> {
+    create_ddl_in_mode(namespace, facts, false)
+}
+
+/// Exact historical managed DDL, used only to recognize and explicitly migrate older deployments.
+pub fn create_ddl_before_shared_primary_key(namespace: &str, facts: &Value) -> R<Vec<String>> {
+    create_ddl_in_mode(namespace, facts, true)
+}
+
+fn create_ddl_in_mode(namespace: &str, facts: &Value, legacy_shared_id: bool) -> R<Vec<String>> {
     let mut bytes = namespace.bytes();
     if namespace.len() > 63
         || !bytes.next().is_some_and(|b| b.is_ascii_lowercase() || b == b'_')
@@ -789,6 +798,13 @@ pub fn create_ddl_in(namespace: &str, facts: &Value) -> R<Vec<String>> {
                         "Json" => "jsonb".into(),
                         b => return Err(format!("DDL 미지원 타입 {b}")),
                     }
+                };
+                // A shared identity is both a foreign key and the identity of this row.
+                // External mappings retain their historical marker: their physical schema is not ours to alter.
+                let sql_ty = if !legacy_shared_id && facts["externalStorage"].is_null() && f == "id" && base.starts_with("Ref<") {
+                    format!("{sql_ty} PRIMARY KEY")
+                } else {
+                    sql_ty
                 };
                 let nn = if nullable || sql_ty.contains("PRIMARY KEY") { "" } else { " NOT NULL" };
                 cols.push(format!("{col} {sql_ty}{nn}"));

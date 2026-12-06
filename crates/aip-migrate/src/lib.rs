@@ -535,7 +535,7 @@ async fn verified_marker_with_gate(db: &impl GenericClient, schema: &str, fenced
     }
     if m.ddl_digest != creation_inner(schema, &m.facts, fenced)?.1 {
         // The operator has to act in both cases, but differently: an earlier release's schema is upgraded, anything else is drift.
-        let known_earlier_release = parent_job_ddl_digest(schema, &m.facts).is_ok_and(|parent| parent == m.ddl_digest);
+        let known_earlier_release = historical_ddl_kind(schema, &m.facts, &m.ddl_digest).is_some();
         return Err(err(
             "WIRE.SCHEMA_MISMATCH",
             if known_earlier_release {
@@ -551,23 +551,48 @@ async fn verified_marker_with_gate(db: &impl GenericClient, schema: &str, fenced
     Ok(m)
 }
 
-/// Recognizes only the durable-job DDL generated immediately before `aip_jobs.trace_id` was added.
-/// The stored catalog digest still has to match exactly, so any other database drift remains fatal.
-async fn verified_marker_for_migration(db: &impl GenericClient, schema: &str) -> Result<(Marker, bool), Value> {
+#[derive(Clone, Copy, Default)]
+struct HistoricalDdl {
+    missing_trace: bool,
+    missing_shared_pk: bool,
+}
+
+/// Match exact historical DDL fingerprints, not a guessed generator version or a catalog heuristic.
+/// The two historical changes may coexist in a deployment.
+fn historical_ddl_kind(schema: &str, facts: &Value, stored: &str) -> Option<HistoricalDdl> {
+    let shared = sqlgen::create_ddl_before_shared_primary_key(schema, facts).ok()?;
+    let (current, _) = creation(schema, facts).ok()?;
+    if shared != current && digest(&json!(shared)) == stored {
+        return Some(HistoricalDdl { missing_trace: false, missing_shared_pk: true });
+    }
+    if parent_job_ddl_digest(schema, facts).is_ok_and(|parent| parent == stored) {
+        return Some(HistoricalDdl { missing_trace: true, missing_shared_pk: false });
+    }
+    if shared != current && let Ok(before_both) = without_job_trace(schema, shared) {
+        if digest(&json!(before_both)) == stored {
+            return Some(HistoricalDdl { missing_trace: true, missing_shared_pk: true });
+        }
+    }
+    None
+}
+
+/// The stored catalog digest still has to match exactly, so other database drift remains fatal.
+async fn verified_marker_for_migration(db: &impl GenericClient, schema: &str) -> Result<(Marker, HistoricalDdl), Value> {
     let m = marker(db, schema).await?;
     if m.generator_version != VERSION || m.facts_digest != digest(&m.facts) {
         return Err(err("WIRE.SCHEMA_MISMATCH", "metadata의 facts 또는 생성기 버전 불일치"));
     }
     let current_ddl_digest = creation(schema, &m.facts)?.1;
-    let legacy_trace_digest = if m.ddl_digest != current_ddl_digest { Some(parent_job_ddl_digest(schema, &m.facts)?) } else { None };
-    let legacy_trace_upgrade = legacy_trace_digest.as_deref() == Some(m.ddl_digest.as_str());
-    if m.ddl_digest != current_ddl_digest && !legacy_trace_upgrade {
-        return Err(err("WIRE.SCHEMA_MISMATCH", "metadata의 facts 또는 생성기 버전 불일치"));
-    }
+    let historical = if m.ddl_digest == current_ddl_digest {
+        HistoricalDdl::default()
+    } else {
+        historical_ddl_kind(schema, &m.facts, &m.ddl_digest)
+            .ok_or_else(|| err("WIRE.SCHEMA_MISMATCH", "metadata의 facts 또는 생성기 버전 불일치"))?
+    };
     if m.structure_digest != structure(db, schema).await? {
         return Err(err("WIRE.SCHEMA_MISMATCH", "실제 DB 구조가 journal 구조와 다름"));
     }
-    if legacy_trace_upgrade {
+    if historical.missing_trace {
         let trace_column_exists: bool = db
             .query_one(
                 "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=$1 AND table_name='aip_jobs' AND column_name='trace_id')",
@@ -580,7 +605,7 @@ async fn verified_marker_for_migration(db: &impl GenericClient, schema: &str) ->
             return Err(err("WIRE.SCHEMA_MISMATCH", "이전 durable job DDL marker와 실제 trace_id 구조가 다름"));
         }
     }
-    Ok((m, legacy_trace_upgrade))
+    Ok((m, historical))
 }
 
 fn parent_job_ddl_digest(schema: &str, facts: &Value) -> Result<String, Value> {
@@ -594,7 +619,11 @@ fn parent_job_ddl(schema: &str, facts: &Value) -> Result<Vec<String>, Value> {
     if !facts["operations"].as_object().is_some_and(|operations| operations.values().any(|operation| operation["kind"] == "job")) {
         return Err(err("WIRE.SCHEMA_MISMATCH", "알 수 없는 migration DDL marker"));
     }
-    let (mut ddl, _) = creation(schema, facts)?;
+    let (ddl, _) = creation(schema, facts)?;
+    without_job_trace(schema, ddl)
+}
+
+fn without_job_trace(schema: &str, mut ddl: Vec<String>) -> Result<Vec<String>, Value> {
     let jobs = ddl
         .iter_mut()
         .find(|statement| statement.starts_with(&format!("CREATE TABLE {schema}.aip_jobs ")))
@@ -1019,7 +1048,7 @@ async fn classify_capacity_changes(
 
 async fn derive(db: &impl GenericClient, schema: &str, new_facts: &Value, migration: &Option<Value>) -> Result<(Value, Vec<Step>), Value> {
     let mut directives = parse_directives(migration)?;
-    let (old, legacy_trace_upgrade) = verified_marker_for_migration(db, schema).await?;
+    let (old, historical) = verified_marker_for_migration(db, schema).await?;
     if !old.facts["externalStorage"].is_null() {
         return Err(err("EXTERNAL_DDL_FORBIDDEN", "외부 배포에는 일반 DDL migration을 실행하지 않음"));
     }
@@ -1030,7 +1059,7 @@ async fn derive(db: &impl GenericClient, schema: &str, new_facts: &Value, migrat
     let mut steps = Vec::new();
     let mut changes = Vec::new();
     let mut blocked = false;
-    if legacy_trace_upgrade {
+    if historical.missing_trace {
         changes.push(json!({"class":"SecurityReview","reason":"기존 durable job 행을 유지하며 trace_id 컬럼을 nullable로 추가"}));
         steps.push(Step {
             sql: format!("ALTER TABLE {schema}.aip_jobs ADD COLUMN IF NOT EXISTS trace_id text"),
@@ -1041,6 +1070,38 @@ async fn derive(db: &impl GenericClient, schema: &str, new_facts: &Value, migrat
     }
     let old_resources = old.facts["resources"].as_object().ok_or_else(|| err("BAD_FACTS", "기존 resources 오류"))?;
     let new_resources = new_facts["resources"].as_object().ok_or_else(|| err("BAD_FACTS", "새 resources 오류"))?;
+    let mut identity_upgrades = Vec::new();
+    for (res, old_res) in old_resources {
+        let Some(new_res) = new_resources.get(res) else { continue };
+        let old_id = &old_res["fields"]["id"]["ty"];
+        let new_id = &new_res["fields"]["id"]["ty"];
+        let shared = |ty: &Value| ty.as_str().is_some_and(|s| s.starts_with("Ref<"));
+        if (shared(old_id) || shared(new_id)) && old_id != new_id {
+            blocked = true;
+            changes.push(json!({"class":"Unsupported","reason":format!("{res} 공유 기본키 변경은 별도 identity/FK 이관 필요")}));
+        }
+        if !historical.missing_shared_pk || !shared(old_id) || old_id != new_id {
+            continue;
+        }
+        let table = sqlgen::snake(res);
+        let duplicate: bool = db
+            .query_one(&format!("SELECT EXISTS (SELECT 1 FROM {schema}.{table} GROUP BY id HAVING count(*) > 1)"), &[])
+            .await
+            .map_err(|_| err("DB_CHECK", "공유 기본키 중복 검사 실패"))?
+            .get(0);
+        if duplicate {
+            blocked = true;
+            changes.push(json!({"class":"Blocked","reason":format!("{res} 공유 기본키 중복; 데이터를 직접 정리해야 함")}));
+        } else {
+            changes.push(json!({"class":"SecurityReview","reason":format!("{res} 공유 기본키 제약 추가; 기존 행 유지")}));
+            identity_upgrades.push(Step {
+                sql: format!("ALTER TABLE {schema}.{table} ADD PRIMARY KEY (id)"),
+                class: "SecurityReview",
+                value: None,
+                reason: format!("{res} 공유 기본키 제약 복구"),
+            });
+        }
+    }
     let old_uuid = old_resources.values().any(|r| r["idKind"] == "uuid");
     let new_uuid = new_resources.values().any(|r| r["idKind"] == "uuid");
     if !old_uuid && new_uuid {
@@ -1425,6 +1486,8 @@ async fn derive(db: &impl GenericClient, schema: &str, new_facts: &Value, migrat
             early.push(Step { sql: drop_sql.clone(), class: "SecurityReview", value: None, reason: format!("{key} 제거 또는 변경") });
         }
     }
+    // A new table may reference an existing shared id, so repair that key before creating the new table.
+    early.extend(identity_upgrades);
     early.extend(new_table_steps);
     early.extend(steps.iter().filter(|s| !s.sql.starts_with("DROP TABLE ")).cloned());
     let mut table_drops: Vec<_> = steps.iter().filter(|s| s.sql.starts_with("DROP TABLE ")).cloned().collect();
@@ -1889,5 +1952,77 @@ mod trace_id_upgrade_tests {
             .await
             .unwrap();
         fs::remove_dir_all(temp).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod shared_primary_key_upgrade_tests {
+    use super::*;
+
+    fn facts() -> Value {
+        spike_v1_fixture::load_str(
+            "resource Member { fields { id: Id } rows read when id = actor }\nactor Member\nresource Profile { fields { id: Member; bio: Text? } rows read when id = actor }",
+            spike_v1_fixture::Form::A,
+        )
+        .unwrap()
+        .execution
+    }
+
+    #[test]
+    fn shared_identity_ddl_matches_old_fingerprint_only_in_legacy_mode() {
+        let facts = facts();
+        let schema = "aip_pk_test";
+        let (current, current_hash) = creation(schema, &facts).unwrap();
+        let old = sqlgen::create_ddl_before_shared_primary_key(schema, &facts).unwrap();
+        let old_hash = digest(&json!(old));
+        assert_ne!(current_hash, old_hash);
+        let profile = current.iter().find(|s| s.starts_with("CREATE TABLE aip_pk_test.profile ")).unwrap();
+        assert!(profile.contains("id bigint REFERENCES aip_pk_test.member(id) PRIMARY KEY"), "{profile}");
+        let legacy_profile = old.iter().find(|s| s.starts_with("CREATE TABLE aip_pk_test.profile ")).unwrap();
+        assert!(legacy_profile.contains("id bigint REFERENCES aip_pk_test.member(id) NOT NULL"), "{legacy_profile}");
+        assert_eq!(current.iter().zip(&old).filter(|(a, b)| a != b).count(), 1);
+        assert!(historical_ddl_kind(schema, &facts, &old_hash).unwrap().missing_shared_pk);
+        assert!(historical_ddl_kind(schema, &facts, &current_hash).is_none());
+        assert!(historical_ddl_kind(schema, &facts, "unknown").is_none());
+    }
+
+    #[tokio::test]
+    async fn old_shared_identity_migrates_without_losing_rows_and_blocks_duplicates() {
+        let url = aip_test_support::test_database_url!();
+        let facts = facts();
+        let schema = format!("aip_pk_upgrade_{}", std::process::id());
+        init(url, &schema, &facts).await.unwrap();
+        let db = connect(url).await.unwrap();
+        db.batch_execute(&format!(
+            "INSERT INTO {schema}.member(id) VALUES (1); INSERT INTO {schema}.profile(id,bio) VALUES (1,'keep'); ALTER TABLE {schema}.profile DROP CONSTRAINT profile_pkey"
+        ))
+        .await
+        .unwrap();
+        let old = sqlgen::create_ddl_before_shared_primary_key(&schema, &facts).unwrap();
+        let ddl_digest = digest(&json!(old));
+        let structure_digest = structure(&*db, &schema).await.unwrap();
+        db.execute(&format!("UPDATE {schema}.{META} SET ddl_digest=$1,structure_digest=$2"), &[&ddl_digest, &structure_digest])
+            .await
+            .unwrap();
+        let hint = preflight(url, &schema, &facts).await.unwrap_err();
+        assert!(hint["message"].as_str().unwrap().contains("aip service migrate"));
+        db.batch_execute(&format!("INSERT INTO {schema}.profile(id,bio) VALUES (1,'duplicate')")).await.unwrap();
+        let blocked = plan(url, &schema, &facts, &None).await.unwrap();
+        assert_eq!(blocked["blocked"], true, "{blocked}");
+        assert_eq!(
+            apply(url, &schema, &facts, &None, blocked["digest"].as_str().unwrap()).await.unwrap_err()["code"],
+            "MIGRATION_BLOCKED"
+        );
+        db.batch_execute(&format!("DELETE FROM {schema}.profile WHERE bio='duplicate'")).await.unwrap();
+        let approved = plan(url, &schema, &facts, &None).await.unwrap();
+        assert_eq!(approved["blocked"], false, "{approved}");
+        assert_eq!(approved["requiresReview"], true);
+        apply(url, &schema, &facts, &None, approved["digest"].as_str().unwrap()).await.unwrap();
+        preflight(url, &schema, &facts).await.unwrap();
+        let bio: String = db.query_one(&format!("SELECT bio FROM {schema}.profile WHERE id=1"), &[]).await.unwrap().get(0);
+        assert_eq!(bio, "keep");
+        let duplicate = db.batch_execute(&format!("INSERT INTO {schema}.profile(id,bio) VALUES (1,'duplicate')")).await.unwrap_err();
+        assert_eq!(duplicate.code().unwrap().code(), "23505");
+        db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
     }
 }
