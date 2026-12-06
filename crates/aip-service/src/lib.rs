@@ -1083,6 +1083,34 @@ fn named_changes(before: &Value, after: &Value) -> Value {
     json!({"added":added,"removed":removed,"changed":changed})
 }
 
+// Report names and changed sections without embedding policy expressions, default
+// values, or implementation details. A local diff is not a migration decision.
+fn resource_change_details(before: &Value, after: &Value) -> Value {
+    let mut details = serde_json::Map::new();
+    for (name, old) in before.as_object().into_iter().flatten() {
+        let Some(new) = after.get(name) else { continue };
+        if old == new {
+            continue;
+        }
+        let sections = ["fields", "aggregates", "transitions", "extensions", "invariants", "exposeApply"];
+        let mut members = serde_json::Map::new();
+        for section in sections {
+            if old[section] != new[section] {
+                members.insert(section.to_string(), named_changes(&old[section], &new[section]));
+            }
+        }
+        details.insert(name.clone(), json!({
+            "sections":named_changes(old, new),
+            "members":members,
+            "identityChanged":old["idKind"] != new["idKind"]
+                || old["fields"]["id"] != new["fields"]["id"]
+                || old["sharedPrimaryKey"] != new["sharedPrimaryKey"],
+            "rowPolicyChanged":old["rowRead"] != new["rowRead"],
+        }));
+    }
+    Value::Object(details)
+}
+
 fn definition_diff(before: &Value, after: &Value, wire: Wire) -> Value {
     let before_digest = spike_v1_fixture::digest(before);
     let after_digest = spike_v1_fixture::digest(after);
@@ -1103,6 +1131,7 @@ fn definition_diff(before: &Value, after: &Value, wire: Wire) -> Value {
         "before":{"executionDigest":before_digest,"contractFingerprint":before_fingerprint},
         "after":{"executionDigest":after_digest,"contractFingerprint":after_fingerprint},
         "resources":named_changes(&before["resources"], &after["resources"]),
+        "resourceDetails":resource_change_details(&before["resources"], &after["resources"]),
         "operations":named_changes(&before["operations"], &after["operations"]),
         "otherSections":named_changes(&other(before), &other(after)),
         "compatibilityAssessed":false,"migrationAssessed":false,
@@ -2866,6 +2895,23 @@ mod binding_generation_tests {
         assert_eq!(diff["contractChanged"], false);
         assert_eq!(diff["otherSections"]["added"], json!(["offline_diff_test"]));
         assert_eq!(diff["compatibilityAssessed"], false);
+    }
+
+    #[test]
+    fn local_diff_lists_changed_members_without_dumping_policy_values() {
+        let before = json!({"Item":{"fields":{"id":{"ty":"Id<Item>"},"name":{"ty":"Text"}},"rowRead":{"lit":false},"transitions":{"mark":{"allow":{"lit":false}}}}});
+        let mut after = before.clone();
+        after["Item"]["fields"]["name"]["range"] = json!([1,20]);
+        after["Item"]["fields"]["active"] = json!({"ty":"Bool"});
+        after["Item"]["rowRead"] = json!({"privateMarker":"not-for-the-report"});
+        let report = resource_change_details(&before, &after);
+        assert_eq!(report["Item"]["members"]["fields"]["changed"], json!(["name"]));
+        assert_eq!(report["Item"]["members"]["fields"]["added"], json!(["active"]));
+        assert_eq!(report["Item"]["rowPolicyChanged"], true);
+        assert_eq!(report["Item"]["identityChanged"], false);
+        assert!(!report.to_string().contains("not-for-the-report"));
+        after["Item"]["idKind"] = json!("uuid");
+        assert_eq!(resource_change_details(&before, &after)["Item"]["identityChanged"], true);
     }
 
     #[test]
