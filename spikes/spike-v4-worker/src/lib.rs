@@ -799,24 +799,7 @@ async fn invoke_contract(
                 if reply.as_ref().is_err_and(|e| matches!(e.code, "WIRE.CALL_LIMIT" | "WIRE.DEADLINE_EXCEEDED")) {
                     break reply;
                 }
-                if job_host.is_some()
-                    && reply.as_ref().is_err_and(|e| {
-                        [
-                            "WIRE.ACCESS_NOT_DECLARED",
-                            "WIRE.COST_EXCEEDED",
-                            "WIRE.LEASE_LOST",
-                            "WIRE.UNAUTHENTICATED",
-                            "WIRE.DEPLOYMENT_CHANGED",
-                            "WIRE.IMPLEMENTATION_CHANGED",
-                            "WIRE.WORKER_FAILED",
-                            "WIRE.EFFECT_UNKNOWN",
-                            "WIRE.COMMIT_UNKNOWN",
-                            "WIRE.DB_UNAVAILABLE",
-                            "WIRE.BAD_VALUE",
-                        ]
-                        .contains(&e.code)
-                    })
-                {
+                if job_host.is_some() && reply.as_ref().is_err_and(|e| fatal_job_host_error(e.code)) {
                     break reply;
                 }
                 let msg = match reply {
@@ -863,6 +846,46 @@ pub(crate) fn grant_token(kind: char, invoke_id: u64) -> String {
     assert!(rc == 0, "OS 난수를 얻지 못함");
     let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
     format!("{kind}{invoke_id}-{hex}")
+}
+
+// These codes are from the trusted host, not worker-supplied done.error messages.
+fn fatal_job_host_error(code: &str) -> bool {
+    matches!(
+        code,
+        "WIRE.ACCESS_NOT_DECLARED"
+            | "WIRE.COST_EXCEEDED"
+            | "WIRE.LEASE_LOST"
+            | "WIRE.UNAUTHENTICATED"
+            | "WIRE.DEPLOYMENT_CHANGED"
+            | "WIRE.IMPLEMENTATION_CHANGED"
+            | "WIRE.WORKER_FAILED"
+            | "WIRE.EFFECT_UNKNOWN"
+            | "WIRE.COMMIT_UNKNOWN"
+            | "WIRE.DB_UNAVAILABLE"
+            | "WIRE.BAD_VALUE"
+    )
+}
+
+#[cfg(test)]
+mod job_host_failure_tests {
+    use super::fatal_job_host_error;
+
+    #[test]
+    fn trusted_lifecycle_failures_cannot_be_swallowed_as_success() {
+        for code in [
+            "WIRE.UNAUTHENTICATED",
+            "WIRE.DEPLOYMENT_CHANGED",
+            "WIRE.IMPLEMENTATION_CHANGED",
+            "WIRE.WORKER_FAILED",
+            "WIRE.LEASE_LOST",
+            "WIRE.COMMIT_UNKNOWN",
+        ] {
+            assert!(fatal_job_host_error(code), "{code}");
+        }
+        for code in ["WIRE.ACCESS_DENIED", "WIRE.INVALID_STATE", "WIRE.ALREADY_EXISTS", "WIRE.DELIVERY_FAILED"] {
+            assert!(!fatal_job_host_error(code), "{code}");
+        }
+    }
 }
 
 // Enforce the declared grant at the dispatch boundary even for a custom WorkerHost.
