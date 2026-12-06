@@ -1468,6 +1468,38 @@ impl spike_v4_worker::JobHost for Host {
         json!({"id": self.lease.run_id.to_string(), "attempt": self.lease.attempt})
     }
 }
+fn nested_job_capabilities(
+    facts: &Value,
+    name: &str,
+    input: &Value,
+    wire: IdWire,
+    parent_caps: &[String],
+    depth: usize,
+) -> Result<Vec<String>> {
+    if depth >= 8 {
+        return Err("WIRE.COST_EXCEEDED");
+    }
+    if !exact(input, &["key", "input"]) || !crate::valid_key(text(input, "key")?) {
+        return Err("WIRE.BAD_VALUE");
+    }
+    let operation = &facts["operations"][name];
+    match operation["kind"].as_str() {
+        Some("read") => spike_v4_worker::validate_operation(facts, name, &input["input"], wire),
+        Some("job") => spike_v4_worker::validate_job(facts, name, &input["input"], wire),
+        _ => return Err("WIRE.NOT_EXPOSED"),
+    }
+    .map_err(|error| error.code)?;
+    let access = operation["access"].as_object().ok_or("WIRE.NOT_EXPOSED")?;
+    if access.values().any(|grant| *grant != Value::Bool(true)) || (operation["effect"] == "none" && !access.is_empty()) {
+        return Err("WIRE.ACCESS_NOT_DECLARED");
+    }
+    let child_caps: Vec<String> = access.keys().cloned().collect();
+    if child_caps.iter().any(|cap| !parent_caps.contains(cap)) {
+        return Err("WIRE.ACCESS_NOT_DECLARED");
+    }
+    Ok(child_caps)
+}
+
 impl Host {
     async fn authorize_active(&self, tx: &tokio_postgres::Transaction<'_>) -> Result<Caller> {
         authorize_chain(tx, &self.facts, &self.lease.operation, &self.lease.input, &self.nested_authorizations, self.lease.actor, self.wire).await
@@ -1531,9 +1563,15 @@ impl Host {
             let _ = db.release().await;
             return Ok(output);
         }
-        if op == "jobs" {
-            authorize(&tx, &self.facts, name, &input["input"], self.lease.actor, self.wire).await?;
-        }
+        // Validate the actual nested worker contract before claiming an effect key, including
+        // on replay. The authorization planner alone does not enforce the worker's scalar domain.
+        let child = if op == "jobs" {
+            let child_caps = nested_job_capabilities(&self.facts, name, input, self.wire, &self.capabilities, self.depth)?;
+            let caller = authorize(&tx, &self.facts, name, &input["input"], self.lease.actor, self.wire).await?;
+            Some((child_caps, caller))
+        } else {
+            None
+        };
         if op == "files" && text(input, "action")? == "get" {
             let id = text(input, "id")?.parse().map_err(|_| "WIRE.BAD_VALUE")?;
             let f = aip_execution::files::Store::new(&s)
@@ -1726,23 +1764,7 @@ impl Host {
                 return Ok(result);
             }
             "jobs" => {
-                if self.depth >= 8 {
-                    return Err("WIRE.COST_EXCEEDED");
-                }
-                let child_caps = self.facts["operations"][name]["access"]
-                    .as_object()
-                    .ok_or("WIRE.NOT_EXPOSED")?
-                    .iter()
-                    .filter(|(_, grant)| **grant == true)
-                    .map(|(name, _)| name.clone())
-                    .collect::<Vec<_>>();
-                if child_caps.iter().any(|cap| !self.capabilities.contains(cap)) {
-                    return Err("WIRE.ACCESS_NOT_DECLARED");
-                }
-                if !crate::valid_key(text(input, "key")?) {
-                    return Err("WIRE.BAD_VALUE");
-                }
-                let caller = authorize(&tx, &self.facts, name, &input["input"], self.lease.actor, self.wire).await?;
+                let (child_caps, caller) = child.ok_or("WIRE.INTERNAL")?;
                 commit_effect(tx).await?;
                 let _ = db.release().await;
                 let config = self.rt.extensions.as_ref().unwrap();
@@ -1950,6 +1972,32 @@ mod safety_tests {
         assert_eq!(settlement_result(&Err("WIRE.DB_UNAVAILABLE"), true), Err("WIRE.EFFECT_UNKNOWN"));
         assert_eq!(settlement_result(&Err("WIRE.DB_UNAVAILABLE"), false), Err("WIRE.DB_UNAVAILABLE"));
         assert_eq!(settlement_result(&Err("WIRE.COMMIT_UNKNOWN"), true), Err("WIRE.COMMIT_UNKNOWN"));
+    }
+
+    #[test]
+    fn nested_contract_is_checked_before_an_effect_key_is_claimed() {
+        let facts = json!({"operations":{
+            "lookup":{"kind":"read","effect":"none","access":{},"input":[["count","Int"]]},
+            "child":{"kind":"job","effect":"managed","access":{"read.Item":true},"input":[]}
+        }});
+        let parent = vec!["read.Item".to_owned()];
+        assert!(nested_job_capabilities(&facts, "lookup", &json!({"key":"k","input":{"count":1}}), IdWire::SafeNumber, &parent, 0).is_ok());
+        assert_eq!(
+            nested_job_capabilities(&facts, "lookup", &json!({"key":"k","input":{"count":9007199254740992_i64}}), IdWire::SafeNumber, &parent, 0),
+            Err("WIRE.BAD_VALUE")
+        );
+        assert_eq!(
+            nested_job_capabilities(&facts, "child", &json!({"key":"k","input":{}}), IdWire::SafeNumber, &[], 0),
+            Err("WIRE.ACCESS_NOT_DECLARED")
+        );
+        assert_eq!(
+            nested_job_capabilities(&facts, "child", &json!({"key":"k","input":{}}), IdWire::SafeNumber, &parent, 8),
+            Err("WIRE.COST_EXCEEDED")
+        );
+        assert_eq!(
+            nested_job_capabilities(&facts, "child", &json!({"key":"k","input":{},"extra":true}), IdWire::SafeNumber, &parent, 0),
+            Err("WIRE.BAD_VALUE")
+        );
     }
 
     #[test]
