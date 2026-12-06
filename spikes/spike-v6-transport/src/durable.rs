@@ -1520,7 +1520,8 @@ fn nested_worker_failure_is_retryable(operation: &Value, result: &std::result::R
 // Only our explicit, safe-to-retry marker may reopen a failed effect. Ordinary
 // FAILED results (including historical worker errors) remain terminal.
 fn retryable_nested_journal_result(operation: &Value, result: &Value) -> bool {
-    pure_nested_operation(operation) && *result == json!({"code":"WIRE.WORKER_FAILED","retryablePure":true})
+    (pure_nested_operation(operation) && *result == json!({"code":"WIRE.WORKER_FAILED","retryablePure":true}))
+        || (operation["kind"] == "job" && *result == json!({"code":"WIRE.WORKER_FAILED","retryableBeforeInvoke":true}))
 }
 
 // An acknowledged not-sent HTTP attempt (or a webhook with stable receiver
@@ -1664,6 +1665,7 @@ impl Host {
             return Ok(output);
         }
         let mut prior_webhook_uncertain = false;
+        let mut prior_nested_uncertain = false;
         if let Some(row) = tx
             .query_opt(
                 &format!("SELECT request_digest,state,result FROM {s}.aip_effects WHERE run_id=$1 AND effect_key=$2"),
@@ -1711,6 +1713,9 @@ impl Host {
                     return Err("WIRE.EFFECT_UNKNOWN");
                 }
                 prior_webhook_uncertain = true;
+            }
+            if op == "jobs" && !reopened_safe_failure {
+                prior_nested_uncertain = true;
             }
         }
         tx.execute(
@@ -1907,6 +1912,7 @@ impl Host {
                 let parent = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
                 let child_trace = parent.child(crate::otlp::random_span_id());
                 let started = std::time::Instant::now();
+                let failed_before_invoke = worker.is_err();
                 let out = match worker {
                     Ok(mut worker) => {
                         let out = aip_execution::trace_context::scope(async {
@@ -1928,7 +1934,9 @@ impl Host {
                         worker.stop().await;
                         out
                     }
-                    Err(_) if self.facts["operations"][name]["effect"] != "none" => return Err("WIRE.WORKER_FAILED"),
+                    // An earlier managed invocation may already have performed effects.
+                    // A later spawn failure does not resolve that uncertainty.
+                    Err(_) if prior_nested_uncertain && !pure_nested_operation(&self.facts["operations"][name]) => return Err("WIRE.WORKER_FAILED"),
                     Err(_) => Err(Reject { code: "WIRE.WORKER_FAILED", msg: "nested worker 실행 실패".into() }),
                 };
                 let mut db = connect(&self.rt).await?;
@@ -1939,12 +1947,19 @@ impl Host {
                 if bundle(&self.rt)? != self.lease.implementation {
                     return Err("WIRE.IMPLEMENTATION_CHANGED");
                 }
-                // A validated pure child has no managed effects. Record a retryable
-                // failure while preserving its original request digest and key binding.
-                if nested_worker_failure_is_retryable(&self.facts["operations"][name], &out) {
+                // A pure child cannot perform managed effects. A fresh managed
+                // intent whose worker never started is also safe to retry.
+                let retry_marker = if nested_worker_failure_is_retryable(&self.facts["operations"][name], &out) {
+                    Some(json!({"code":"WIRE.WORKER_FAILED","retryablePure":true}))
+                } else if failed_before_invoke && !prior_nested_uncertain {
+                    Some(json!({"code":"WIRE.WORKER_FAILED","retryableBeforeInvoke":true}))
+                } else {
+                    None
+                };
+                if let Some(marker) = retry_marker {
                     let marked = tx.execute(
                         &format!("UPDATE {s}.aip_effects SET state='FAILED',result=$3 WHERE run_id=$1 AND effect_key=$2 AND state='PENDING'"),
-                        &[&self.lease.run_id, &effect_key, &json!({"code":"WIRE.WORKER_FAILED","retryablePure":true})],
+                        &[&self.lease.run_id, &effect_key, &marker],
                     )
                     .await
                     .map_err(db_error)?;
@@ -2168,6 +2183,10 @@ mod safety_tests {
         assert!(!retryable_nested_journal_result(&managed, &marker));
         assert!(!retryable_nested_journal_result(&pure, &json!({"code":"WIRE.WORKER_FAILED"})));
         assert!(!retryable_nested_journal_result(&pure, &json!({"code":"WIRE.COMMIT_UNKNOWN","retryablePure":true})));
+        let managed_job = json!({"kind":"job","effect":"managed","access":{"read.Item":true}});
+        assert!(retryable_nested_journal_result(&managed_job, &json!({"code":"WIRE.WORKER_FAILED","retryableBeforeInvoke":true})));
+        assert!(!retryable_nested_journal_result(&managed_job, &json!({"code":"WIRE.WORKER_FAILED"})));
+        assert!(!retryable_nested_journal_result(&managed_job, &json!({"code":"WIRE.COMMIT_UNKNOWN","retryableBeforeInvoke":true})));
     }
 
     #[test]
