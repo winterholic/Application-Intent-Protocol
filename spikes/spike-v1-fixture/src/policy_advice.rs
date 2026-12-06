@@ -32,11 +32,12 @@ struct Tenant {
 }
 
 pub fn advise(spec: &Spec, facts: &Value) -> Vec<Advice> {
-    let Some(actor) = facts["actor"].as_str() else { return vec![] };
-    let Some(resources) = facts["resources"].as_object() else { return vec![] };
+    let mut out = constraint_advice(spec, facts);
+    let Some(actor) = facts["actor"].as_str() else { return out };
+    let Some(resources) = facts["resources"].as_object() else { return out };
     let preds = facts["predicates"].as_object().cloned().unwrap_or_default();
     // actor가 resource가 아닌 정의(operation 전용 principal)는 견줄 필드가 없다.
-    let Some(actor_resource) = resources.get(actor) else { return vec![] };
+    let Some(actor_resource) = resources.get(actor) else { return out };
     let actor_refs = ref_fields(&actor_resource["fields"]);
     // 같은 이름·대상의 참조 쌍이 이 정의의 어느 정책에서 실제로 actor와 묶여 있을 때만 테넌트 필드로 본다.
     // `primary_group: Group`처럼 actor와 이름·대상이 같아도 아무 정책도 묶지 않는 필드는 역할이나 속성이지 테넌트가 아니다.
@@ -57,9 +58,43 @@ pub fn advise(spec: &Spec, facts: &Value) -> Vec<Advice> {
             conventions.push((g.clone(), name.clone()));
         }
     }
-    let mut out = vec![];
     for r in &spec.resources {
         let Some(rf) = resources.get(&r.name) else { continue };
+        // 4. 단독 집계로 부를 수 있는 count가 다른 테넌트의 행까지 센다. count는 원본의 `rows read`를 적용하지 않는다(공개 count 계약).
+        // 원본 정책 자체가 테넌트를 안 묶으면 원인은 그쪽에서 이미 알린다. `input`을 쓰는 where는 DEF.ADVISORY_PUBLIC_COUNT_INPUT이 다룬다.
+        for a in &r.aggregates {
+            let Some(af) = rf["aggregates"].get(&a.name) else { continue };
+            let exposed = rf["exposeAggregates"].as_array().is_some_and(|v| v.iter().any(|x| *x == a.name.as_str()));
+            let Some(source) = af["source"].as_str().and_then(|n| resources.get(n).map(|sf| (n, sf))) else { continue };
+            let Some(where_) = policy(&af["where"], &preds) else { continue };
+            if !exposed || af["release"] != "count" || mentions_input(&where_) {
+                continue;
+            }
+            let Some(source_read) = policy(&source.1["rowRead"], &preds) else { continue };
+            if has_exists(&source_read) || source_read == json!({"lit": true}) {
+                continue;
+            }
+            let source_tenants: Vec<Tenant> = pairs(&source.1["fields"], &actor_refs, actor)
+                .into_iter()
+                .filter(|pair| conventions.contains(pair))
+                .map(|(field, target)| Tenant { actor_field: field.clone(), field, target })
+                .collect();
+            let Some(t) = source_tenants.first() else { continue };
+            if !source_tenants.iter().any(|t| ensures_tenant(&source_read, t, false))
+                || source_tenants.iter().any(|t| ensures_tenant(&where_, t, false))
+            {
+                continue;
+            }
+            out.push((
+                TENANT_UNSCOPED_COUNT,
+                format!(
+                    "aggregate `{}`의 count는 where가 `{}.{}`를 `actor.{}`와 묶지 않아 단독 집계로 호출하면 다른 `{}`의 `{}` 행도 센다: count는 `rows read`를 적용하지 않는 공개 count다. 자동 테넌트 격리는 없으므로 전역 통계가 의도가 아니면 where에 `{} = actor.{}`를 AND 항으로 쓴다",
+                    a.name, source.0, t.field, t.actor_field, t.target, source.0, t.field, t.actor_field
+                ),
+                a.span,
+            ));
+        }
+
         let Some(read) = policy(&rf["rowRead"], &preds) else { continue };
         let tenants: Vec<Tenant> = pairs(&rf["fields"], &actor_refs, actor)
             .into_iter()
@@ -139,39 +174,27 @@ pub fn advise(spec: &Spec, facts: &Value) -> Vec<Advice> {
             }
         }
 
-        // 4. 단독 집계로 부를 수 있는 count가 다른 테넌트의 행까지 센다. count는 원본의 `rows read`를 적용하지 않는다(공개 count 계약).
-        // 원본 정책 자체가 테넌트를 안 묶으면 원인은 그쪽에서 이미 알린다. `input`을 쓰는 where는 DEF.ADVISORY_PUBLIC_COUNT_INPUT이 다룬다.
-        for a in &r.aggregates {
-            let Some(af) = rf["aggregates"].get(&a.name) else { continue };
-            let exposed = rf["exposeAggregates"].as_array().is_some_and(|v| v.iter().any(|x| *x == a.name.as_str()));
-            let Some(source) = af["source"].as_str().and_then(|n| resources.get(n).map(|sf| (n, sf))) else { continue };
-            let Some(where_) = policy(&af["where"], &preds) else { continue };
-            if !exposed || af["release"] != "count" || mentions_input(&where_) {
-                continue;
-            }
-            let Some(source_read) = policy(&source.1["rowRead"], &preds) else { continue };
-            if has_exists(&source_read) || source_read == json!({"lit": true}) {
-                continue;
-            }
-            let source_tenants: Vec<Tenant> = pairs(&source.1["fields"], &actor_refs, actor)
-                .into_iter()
-                .filter(|pair| conventions.contains(pair))
-                .map(|(field, target)| Tenant { actor_field: field.clone(), field, target })
+
+    }
+    out
+}
+
+/// K1: hidden values can still participate in database uniqueness checks.
+fn constraint_advice(spec: &Spec, facts: &Value) -> Vec<Advice> {
+    let mut out = Vec::new();
+    for r in &spec.resources {
+        let rf = &facts["resources"][&r.name];
+        for unique in rf["unique"].as_array().into_iter().flatten() {
+            let hidden: Vec<_> = unique.as_array().into_iter().flatten().filter_map(Value::as_str)
+                .filter(|field| !rf["fieldRead"][*field].is_null() && rf["fieldRead"][*field] != json!({"lit":true}))
                 .collect();
-            let Some(t) = source_tenants.first() else { continue };
-            if !source_tenants.iter().any(|t| ensures_tenant(&source_read, t, false))
-                || source_tenants.iter().any(|t| ensures_tenant(&where_, t, false))
-            {
-                continue;
+            if !hidden.is_empty() {
+                out.push((
+                    "DEF.ADVISORY_HIDDEN_UNIQUE",
+                    format!("resource `{}`: unique 제약에 field read로 가려지는 `{}`가 포함됨. 권한 있는 쓰기 호출자는 충돌 응답으로 숨은 값의 존재를 알 수 있음. 공개 범위와 제약 키를 검토", r.name, hidden.join(" , ")),
+                    r.span,
+                ));
             }
-            out.push((
-                TENANT_UNSCOPED_COUNT,
-                format!(
-                    "aggregate `{}`의 count는 where가 `{}.{}`를 `actor.{}`와 묶지 않아 단독 집계로 호출하면 다른 `{}`의 `{}` 행도 센다: count는 `rows read`를 적용하지 않는 공개 count다. 자동 테넌트 격리는 없으므로 전역 통계가 의도가 아니면 where에 `{} = actor.{}`를 AND 항으로 쓴다",
-                    a.name, source.0, t.field, t.actor_field, t.target, source.0, t.field, t.actor_field
-                ),
-                a.span,
-            ));
         }
     }
     out

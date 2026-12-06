@@ -57,3 +57,27 @@ fn each_policy_advisory_is_reported_without_dev_checks() {
         assert!(digests.windows(2).all(|w| w[0] == w[1]), "the advice does not change the execution digest");
     }
 }
+
+#[test]
+fn standalone_count_advice_depends_on_source_not_the_declaring_resource_read_policy() {
+    for owner_policy in ["", "rows read when true", "rows read when false"] {
+        let src = format!("{APP}\naccess anyone(a: Member) = true\nresource Stats {{ fields {{ id: Id }} {owner_policy}
+            aggregate openNotes: Int {{ source Note; sourceAccess anyone(actor); where published = true; callerFilter none; rowOutput none; release count }}
+            expose aggregate openNotes
+        }}");
+        assert!(codes(&src, &json!({})).contains(&"DEF.ADVISORY_TENANT_UNSCOPED_COUNT"), "{owner_policy}");
+    }
+}
+
+#[test]
+fn unique_hidden_field_is_reported_without_changing_execution() {
+    let src = APP.replace(
+        "rows read when org = actor.org\n}",
+        "rows read when org = actor.org\n  field body read when false\n  unique org, body\n}",
+    );
+    for options in OPTIONS {
+        assert!(codes(&src, &options()).contains(&"DEF.ADVISORY_HIDDEN_UNIQUE"));
+    }
+    let public = src.replace("field body read when false", "field body read when true");
+    assert!(!codes(&public, &json!({})).contains(&"DEF.ADVISORY_HIDDEN_UNIQUE"));
+}

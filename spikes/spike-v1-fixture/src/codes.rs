@@ -693,6 +693,13 @@ pub static REGISTRY: &[Info] = &[
         ),
     ),
     i(
+        "DEF.ADVISORY_HIDDEN_UNIQUE",
+        "a uniqueness constraint includes a policy-hidden field (advisory)",
+        "Not an error: the definition and error contract are unchanged. An authorized write can encounter a uniqueness conflict even when the existing row or field is hidden. A uniqueness conflict can disclose existence.",
+        "Review which callers may write the constrained values and whether the unique key should be scoped to the tenant. Do not treat a uniqueness-protected value as secret merely because its field read policy hides it.",
+        "",
+    ),
+    i(
         "DEF.ADVISORY_INT_JS_PRECISION",
         "an Int range exceeds the JavaScript safe integer domain (advisory)",
         "Not an error: PostgreSQL stores signed int64 and Python ordinary reads retain it, but TypeScript numbers cannot exactly represent every value outside ±(2^53-1). The typed decoder refuses such values rather than returning rounded integers.",
