@@ -568,7 +568,11 @@ fn decimal_aggregate_descriptors(facts: &Value) -> serde_json::Map<String, Value
 }
 
 fn decimal_aggregate_binding_field(facts: &Value) -> &'static str {
-    if decimal_aggregate_descriptors(facts).is_empty() { "" } else { ", decimalAggregateDescriptors: decimalAggregateDescriptors" }
+    if decimal_aggregate_descriptors(facts).is_empty() {
+        ""
+    } else {
+        ", decimalAggregateDescriptors: decimalAggregateDescriptors"
+    }
 }
 
 pub fn contract_ts_with_extensions(facts: &Value, wire: IdWire) -> String {

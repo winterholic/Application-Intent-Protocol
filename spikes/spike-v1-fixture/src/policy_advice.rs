@@ -173,8 +173,6 @@ pub fn advise(spec: &Spec, facts: &Value) -> Vec<Advice> {
                 }
             }
         }
-
-
     }
     out
 }
@@ -185,7 +183,10 @@ fn constraint_advice(spec: &Spec, facts: &Value) -> Vec<Advice> {
     for r in &spec.resources {
         let rf = &facts["resources"][&r.name];
         if let Some(create) = &r.expose_create {
-            let defaults: Vec<_> = rf["fields"].as_object().into_iter().flatten()
+            let defaults: Vec<_> = rf["fields"]
+                .as_object()
+                .into_iter()
+                .flatten()
                 .filter(|(_, fd)| fd["databaseDefault"] == true)
                 .map(|(name, _)| name.as_str())
                 .collect();
@@ -198,7 +199,11 @@ fn constraint_advice(spec: &Spec, facts: &Value) -> Vec<Advice> {
             }
         }
         for unique in rf["unique"].as_array().into_iter().flatten() {
-            let hidden: Vec<_> = unique.as_array().into_iter().flatten().filter_map(Value::as_str)
+            let hidden: Vec<_> = unique
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
                 .filter(|field| !rf["fieldRead"][*field].is_null() && rf["fieldRead"][*field] != json!({"lit":true}))
                 .collect();
             if !hidden.is_empty() {

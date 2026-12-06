@@ -189,10 +189,11 @@ fn wide_int_range_advice(execution: &Value) -> Vec<Advisory> {
     let mut out = Vec::new();
     for (res, rf) in execution["resources"].as_object().into_iter().flatten() {
         for (field, fd) in rf["fields"].as_object().into_iter().flatten() {
-            if fd["ty"].as_str().is_some_and(|ty| ty.trim_end_matches('?') == "Int")
-                && let (Some(lo), Some(hi)) = (fd["range"][0].as_i64(), fd["range"][1].as_i64())
-                && (lo < -MAX_SAFE || hi > MAX_SAFE)
-            {
+            if !fd["ty"].as_str().is_some_and(|ty| ty.trim_end_matches('?') == "Int") {
+                continue;
+            }
+            let (Some(lo), Some(hi)) = (fd["range"][0].as_i64(), fd["range"][1].as_i64()) else { continue };
+            if lo < -MAX_SAFE || hi > MAX_SAFE {
                 out.push(Advisory {
                     code: "DEF.ADVISORY_INT_JS_PRECISION",
                     anchor: format!("resource:{res}"),

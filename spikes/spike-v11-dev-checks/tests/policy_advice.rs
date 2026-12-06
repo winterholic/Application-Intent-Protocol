@@ -71,10 +71,7 @@ fn standalone_count_advice_depends_on_source_not_the_declaring_resource_read_pol
 
 #[test]
 fn unique_hidden_field_is_reported_without_changing_execution() {
-    let src = APP.replace(
-        "rows read when org = actor.org\n}",
-        "rows read when org = actor.org\n  field body read when false\n  unique org, body\n}",
-    );
+    let src = APP.replace("rows read when org = actor.org\n}", "rows read when org = actor.org\n  field body read when false\n  unique org, body\n}");
     for options in OPTIONS {
         assert!(codes(&src, &options()).contains(&"DEF.ADVISORY_HIDDEN_UNIQUE"));
     }

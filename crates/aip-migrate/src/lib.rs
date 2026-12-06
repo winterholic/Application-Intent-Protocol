@@ -623,8 +623,7 @@ async fn verified_marker_for_migration(db: &impl GenericClient, schema: &str) ->
     let historical = if m.ddl_digest == current_ddl_digest {
         HistoricalDdl::default()
     } else {
-        historical_ddl_kind(schema, &m.facts, &m.ddl_digest)
-            .ok_or_else(|| err("WIRE.SCHEMA_MISMATCH", "metadata의 facts 또는 생성기 버전 불일치"))?
+        historical_ddl_kind(schema, &m.facts, &m.ddl_digest).ok_or_else(|| err("WIRE.SCHEMA_MISMATCH", "metadata의 facts 또는 생성기 버전 불일치"))?
     };
     if m.structure_digest != structure(db, schema).await? {
         return Err(err("WIRE.SCHEMA_MISMATCH", "실제 DB 구조가 journal 구조와 다름"));
@@ -1702,7 +1701,10 @@ mod generated_column_lookup_tests {
         for ddl in [
             vec!["CREATE TABLE aip_test.aip_actors (id bigint)".to_owned()],
             vec!["CREATE TABLE aip_test.aip_jobs (id bigint)".to_owned(), "CREATE TABLE aip_test.aip_jobs (id uuid)".to_owned()],
-            vec!["CREATE TABLE aip_test.item_unique_0 (id bigint)".to_owned(), "CREATE UNIQUE INDEX item_unique_0 ON aip_test.item (name)".to_owned()],
+            vec![
+                "CREATE TABLE aip_test.item_unique_0 (id bigint)".to_owned(),
+                "CREATE UNIQUE INDEX item_unique_0 ON aip_test.item (name)".to_owned(),
+            ],
             vec![
                 format!("CREATE UNIQUE INDEX {}a ON aip_test.item (name)", "x".repeat(63)),
                 format!("CREATE UNIQUE INDEX {}b ON aip_test.item (name)", "x".repeat(63)),
@@ -2065,18 +2067,13 @@ mod shared_primary_key_upgrade_tests {
         let old = sqlgen::create_ddl_before_shared_primary_key(&schema, &facts).unwrap();
         let ddl_digest = digest(&json!(old));
         let structure_digest = structure(&*db, &schema).await.unwrap();
-        db.execute(&format!("UPDATE {schema}.{META} SET ddl_digest=$1,structure_digest=$2"), &[&ddl_digest, &structure_digest])
-            .await
-            .unwrap();
+        db.execute(&format!("UPDATE {schema}.{META} SET ddl_digest=$1,structure_digest=$2"), &[&ddl_digest, &structure_digest]).await.unwrap();
         let hint = preflight(url, &schema, &facts).await.unwrap_err();
         assert!(hint["message"].as_str().unwrap().contains("aip service migrate"));
         db.batch_execute(&format!("INSERT INTO {schema}.profile(id,bio) VALUES (1,'duplicate')")).await.unwrap();
         let blocked = plan(url, &schema, &facts, &None).await.unwrap();
         assert_eq!(blocked["blocked"], true, "{blocked}");
-        assert_eq!(
-            apply(url, &schema, &facts, &None, blocked["digest"].as_str().unwrap()).await.unwrap_err()["code"],
-            "MIGRATION_BLOCKED"
-        );
+        assert_eq!(apply(url, &schema, &facts, &None, blocked["digest"].as_str().unwrap()).await.unwrap_err()["code"], "MIGRATION_BLOCKED");
         db.batch_execute(&format!("DELETE FROM {schema}.profile WHERE bio='duplicate'")).await.unwrap();
         let approved = plan(url, &schema, &facts, &None).await.unwrap();
         assert_eq!(approved["blocked"], false, "{approved}");

@@ -2607,7 +2607,9 @@ mod compose_policy_boundary_tests {
         for step in [json!({"transition":"touch","on":null}), json!({"transition":"touch","on":1}), json!({"transition":"touch","on":false})] {
             assert!(matches!(compose_plan(&facts, &request(step), IdWire::DecimalString), Err(e) if e.code == "WIRE.STEP_NOT_ALLOWED"));
         }
-        assert!(matches!(compose_plan(&facts, &request(json!({"transition":"secret"})), IdWire::DecimalString), Err(e) if e.code == "WIRE.NOT_EXPOSED"));
+        assert!(
+            matches!(compose_plan(&facts, &request(json!({"transition":"secret"})), IdWire::DecimalString), Err(e) if e.code == "WIRE.NOT_EXPOSED")
+        );
         assert!(compose_plan(&facts, &request(json!({"transition":"touch","on":"targets"})), IdWire::DecimalString).is_ok());
         assert!(compose_plan(&facts, &request(json!({"transition":"touch"})), IdWire::DecimalString).is_ok());
     }
@@ -2616,7 +2618,9 @@ mod compose_policy_boundary_tests {
     fn compose_value_has_exactly_one_source() {
         let facts = facts();
         for value in [json!({"const":"hello","item":"this.name"}), json!({"const":"hello","extra":true}), json!({})] {
-            assert!(matches!(compose_plan(&facts, &request(json!({"create":"Note","values":{"name":value}})), IdWire::DecimalString), Err(e) if e.code == "WIRE.BAD_REQUEST"));
+            assert!(
+                matches!(compose_plan(&facts, &request(json!({"create":"Note","values":{"name":value}})), IdWire::DecimalString), Err(e) if e.code == "WIRE.BAD_REQUEST")
+            );
         }
         assert!(compose_plan(&facts, &request(json!({"create":"Note","values":{"name":{"const":"hello"}}})), IdWire::DecimalString).is_ok());
     }
