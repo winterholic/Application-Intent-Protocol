@@ -507,7 +507,8 @@ class Client:
             code = response.get("code") if isinstance(response, dict) else None
             if not isinstance(response, dict) or (response.get("ok") is not True and (response.get("ok") is not False or not isinstance(code, str))):
                 continue
-            if code in _UNSETTLED or (attempt > 0 and code in _NOT_EXECUTED):
+            # A pending key may have committed in an earlier apply() invocation, not just this retry loop.
+            if code in _UNSETTLED or ((previous is not None or attempt > 0) and code in _NOT_EXECUTED):
                 continue
             # A bundle or compose that reports success must say what it changed and created; otherwise the commit is
             # unconfirmed and the same key is sent again to read the stored result.
@@ -515,7 +516,7 @@ class Client:
                 continue
             del self._pending[key]
             request_id = _request_id(response)
-            if attempt > 0:
+            if previous is not None or attempt > 0:
                 response = {**response, "recovered": True}
             # A failed outcome names its request so that the rejection can be reported; a success carries nothing extra.
             if request_id and response.get("ok") is False and "requestId" not in response:
