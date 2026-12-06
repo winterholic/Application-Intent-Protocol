@@ -49,6 +49,9 @@ fn step_error(code: &str) -> &'static str {
         "WIRE.COST_EXCEEDED" => "WIRE.COST_EXCEEDED",
         "WIRE.LEASE_LOST" => "WIRE.LEASE_LOST",
         "WIRE.EFFECT_UNKNOWN" => "WIRE.EFFECT_UNKNOWN",
+        "WIRE.COMMIT_UNKNOWN" => "WIRE.COMMIT_UNKNOWN",
+        "WIRE.DB_UNAVAILABLE" => "WIRE.DB_UNAVAILABLE",
+        "WIRE.IDEMPOTENCY_MISMATCH" => "WIRE.IDEMPOTENCY_MISMATCH",
         "WIRE.BAD_VALUE" => "WIRE.BAD_VALUE",
         _ => "WIRE.STEP_FAILED",
     }
@@ -482,7 +485,8 @@ async fn submit_as_service_marked(
         .map_err(db_error)?;
     }
     commit_request(tx).await?;
-    db.release().await.map_err(db_error)?;
+    // A failed reset discards the connection; it cannot undo an acknowledged commit.
+    let _ = db.release().await;
     Ok(run)
 }
 
@@ -1535,12 +1539,12 @@ impl Host {
             if row.get::<_, String>(1) == "SUCCEEDED" {
                 let output = row.get(2);
                 tx.commit().await.map_err(db_error)?;
-                db.release().await.map_err(db_error)?;
+                let _ = db.release().await;
                 return Ok(output);
             }
             if row.get::<_, String>(1) == "FAILED" {
                 let code = row.get::<_, Value>(2)["code"].as_str().unwrap_or("").to_string();
-                return Err(if op == "apply" { data_error(&code) } else { step_error(&code) });
+                return Err(if matches!(op, "apply" | "jobs") { data_error(&code) } else { step_error(&code) });
             }
             // A webhook subscriber dedupes on webhook-id, so a delivery whose outcome was lost is sent again.
             if op == "http" && !self.rt.broker.as_ref().is_some_and(|broker| broker.is_webhook(name)) {
@@ -1670,8 +1674,8 @@ impl Host {
                         )
                         .await
                         .map_err(db_error)?;
-                        tx.commit().await.map_err(db_error)?;
-                        db.release().await.map_err(db_error)?;
+                        commit_effect(tx).await?;
+                        let _ = db.release().await;
                         return Err(code);
                     }
                     Err(None) => {
@@ -1691,8 +1695,8 @@ impl Host {
                 )
                 .await
                 .map_err(db_error)?;
-                tx.commit().await.map_err(db_error)?;
-                db.release().await.map_err(db_error)?;
+                commit_effect(tx).await?;
+                let _ = db.release().await;
                 return Ok(result);
             }
             "jobs" => {
@@ -1767,8 +1771,8 @@ impl Host {
                 )
                 .await
                 .map_err(db_error)?;
-                tx.commit().await.map_err(db_error)?;
-                db.release().await.map_err(db_error)?;
+                commit_effect(tx).await?;
+                let _ = db.release().await;
                 return out.map_err(|e| data_error(e.code));
             }
             _ => return Err("WIRE.ACCESS_NOT_DECLARED"),
@@ -1780,7 +1784,9 @@ impl Host {
         .await
         .map_err(db_error)?;
         commit_effect(tx).await?;
-        db.release().await.map_err(db_error)?;
+        // The effect and its journal are already committed. Pool maintenance
+        // must not change the business result or suppress cache invalidation.
+        let _ = db.release().await;
         if op == "apply" {
             self.rt.infrastructure.data_changes.notify();
         }
@@ -1801,6 +1807,10 @@ impl Host {
         let tx = db.transaction().await.map_err(db_error)?;
         guard(&tx, &self.rt, &self.grant).await?;
         locked_lease(&tx, &self.rt, &self.lease).await?;
+        self.authorize_active(&tx).await?;
+        if bundle(&self.rt)? != self.lease.implementation {
+            return Err("WIRE.IMPLEMENTATION_CHANGED");
+        }
         tx.execute(
             &format!(
                 "INSERT INTO {s}.aip_effects(run_id,effect_key,request_digest,state,result) VALUES($1,$2,$3,'FAILED',$4) ON CONFLICT DO NOTHING"
@@ -1809,8 +1819,8 @@ impl Host {
         )
         .await
         .map_err(db_error)?;
-        tx.commit().await.map_err(db_error)?;
-        db.release().await.map_err(db_error)?;
+        commit_effect(tx).await?;
+        let _ = db.release().await;
         Err(data_error(code))
     }
 }
@@ -1900,6 +1910,17 @@ mod safety_tests {
         }
         let wrong_input = vec![("child".to_owned(), json!({"n":10}))];
         assert!(matches!(authorize_chain(&db, &facts, "root", &json!({}), &wrong_input, 1, IdWire::SafeNumber).await, Err("WIRE.BAD_VALUE")));
+    }
+
+    #[test]
+    fn nested_effect_errors_preserve_uncertainty_and_infrastructure_codes() {
+        for code in ["WIRE.COMMIT_UNKNOWN", "WIRE.EFFECT_UNKNOWN", "WIRE.DB_UNAVAILABLE", "WIRE.IDEMPOTENCY_MISMATCH"] {
+            assert_eq!(step_error(code), code);
+            assert_eq!(data_error(code), code);
+        }
+        assert_eq!(data_error("WIRE.ACCESS_DENIED"), "WIRE.ACCESS_DENIED");
+        assert_eq!(data_error("WIRE.MISSING_TARGET"), "WIRE.MISSING_TARGET");
+        assert_eq!(data_error("untrusted"), "WIRE.STEP_FAILED");
     }
 
     #[test]
