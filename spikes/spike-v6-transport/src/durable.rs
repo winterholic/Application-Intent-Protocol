@@ -1698,7 +1698,9 @@ impl Host {
                         )
                         .await
                         .map_err(db_error)?;
-                        tx.commit().await.map_err(db_error)?;
+                        // A lost acknowledgement of this journal update is itself commit uncertainty.
+                        commit_effect(tx).await?;
+                        let _ = db.release().await;
                         return Err("WIRE.EFFECT_UNKNOWN");
                     }
                 };
