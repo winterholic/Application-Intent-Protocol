@@ -8,10 +8,10 @@
 |---|---|---|---|
 | CORE-01/02 | sema, identity, SQL/SDK facts | 공유 PK chain 해석 및 cycle/invalid target 처리, 소비 경로 대조. 기존 digest/외부 채택 영향 분리 | 부분 반영 |
 | CORE-03/04 | SQL generation, migrate/adopt | identifier namespace와 기존 schema 비교/upgrade 경로의 잔여 결함을 좁게 수정; 자동 데이터 삭제 금지 | 부분 반영 |
-| CORE-05/07 | scalar, arithmetic, time | compiler/runtime/SDK 범위 불일치 수정; 새로운 int64 wire 의미는 별도 결정 | 대기 |
+| CORE-05/07 | scalar, arithmetic, time | compiler/runtime/SDK 범위 불일치 수정; 새로운 int64 wire 의미는 별도 결정 | 부분 반영 |
 | CORE-08 | CLI/service compiler | check/gen/init/migrate/serve의 공유 검증 경계 대조; target-specific 검증을 무조건 강제하지 않음 | 부분 반영 |
 | SEC-11/13 | reference, worker grants | caller-supplied refs와 delegated refs 구분, 기존 access 경계의 누락 수정; 의미 변경 별도 결정 | 대기 |
-| SEC-12/14/15 | policy, auth, diagnostics | tenant 관계 경로 및 재인가/오류 노출 검사; actor/tenant 의미 무단 변경 금지 | 대기 |
+| SEC-12/14/15 | policy, auth, diagnostics | tenant 관계 경로 및 재인가/오류 노출 검사; actor/tenant 의미 무단 변경 금지 | 부분 반영 |
 | RUN-09/12/13 | transport, job, pool | committed outcome 보존, deadline 및 취소/정리 경계 일치; 동기/비동기 tx 경계 유지 | 부분 반영 |
 | RUN-10/11 | durable effect/job | pending/unknown 복구 가능성 개선; 외부 mutation 자동 재실행 금지 | 부분 반영 |
 | SDK-01/03 | TS/Python clients | 응답 검증 및 상태 분류 차이를 대조, 기존 유효 호출 유지 | 부분 반영 |
@@ -47,3 +47,9 @@
 - SDK-01/03: Python의 결과 ID 검증은 현행 wire와 생성 binding 경계를 정리한 뒤 보완. 이번 범위는 응답 구조 및 pending 수명.
 
 검증 상태: 코드와 회귀 소스 main 반영; 전체 Rust/Python/TS 빌드, fmt/clippy, PostgreSQL 실측 및 신규 회귀 실행 미실시. 운영 DB/출시/태그/패키지 게시 없음. 나머지 항목을 완료로 표시하지 않는다.
+
+### 3차 코드 반영 (기준 8f6ce204)
+- `7ad5b923`, `2b523e82` CORE-05/07: compiler sema의 Date/Email/Decimal 검증 구현을 V2 runtime scalar binding에서도 재사용. 기존 양쪽 구현이 동일함을 소스 대조. runtime의 public valid_email 경로 유지. 잘못된 Decimal precision/scale의 underflow 방지. 윤년, 날짜 경계, 소수 정밀도, 이메일 회귀 소스 추가. Time의 RFC3339 처리나 산술 연산 계약 자체는 변경하지 않음.
+- `cbd4a8b8` SEC-12/14/15: durable job read/aggregate 결과 반환 전 배포 fence, 인증 grant, lease, nested authorization chain, implementation digest를 재확인. 장시간 read 중 heartbeat를 막지 않도록 별도 read transaction 유지. 조회와 정책 평가가 단일 snapshot이라는 보장은 아니며, 동일 snapshot/lock 의미와 동시성 비용은 별도 설계. 성공 조회 후 pool release 실패로 결과를 덮지 않음. 권한 변경/lease 상실/배포 변경을 read 중 유도하는 PG 회귀는 후속.
+- 남은 부분: transition/effect arithmetic 경계, Time/SDK 정합성, 참조·확장 access 정책, durable snapshot/취소/복구 및 DX. 이번 변경은 해당 묶음 전체 완료가 아님.
+- 검증: 소스 비교 및 main 반영 확인. Rust 빌드, fmt/clippy, PostgreSQL 및 추가 회귀 실행 미실시. 공개 wire/DSL 변경, 출시/태그/패키지 게시/운영 DB 작업 없음.
