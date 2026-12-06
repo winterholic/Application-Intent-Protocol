@@ -1532,6 +1532,14 @@ fn retryable_http_journal_result(result: &Value, webhook: bool) -> bool {
     allowed && *result == json!({"code":code,"retryableHttp":true})
 }
 
+fn validate_http_effect_input(input: &Value, webhook: bool) -> Result<()> {
+    let keys: &[&str] = if webhook { &["key", "input", "url"] } else { &["key", "input"] };
+    if !exact(input, keys) || !crate::valid_key(text(input, "key")?) || webhook && input["url"].as_str().is_none() {
+        return Err("WIRE.BAD_VALUE");
+    }
+    Ok(())
+}
+
 fn nested_job_capabilities(
     facts: &Value,
     name: &str,
@@ -1575,6 +1583,10 @@ impl Host {
         }
         if !self.capabilities.contains(&spike_v4_worker::job_capability(op, name)) {
             return Err("WIRE.ACCESS_NOT_DECLARED");
+        }
+        if op == "http" {
+            let broker = self.rt.broker.as_ref().ok_or("WIRE.NOT_EXPOSED")?;
+            validate_http_effect_input(input, broker.is_webhook(name))?;
         }
         let read_only = op == "read" || op == "aggregate" || op == "files" && input["action"] == "get";
         // Resolve the write and its isolation marker before this owner starts SQL in the transaction.
@@ -1999,7 +2011,7 @@ impl Host {
         if bundle(&self.rt)? != self.lease.implementation {
             return Err("WIRE.IMPLEMENTATION_CHANGED");
         }
-        tx.execute(
+        let inserted = tx.execute(
             &format!(
                 "INSERT INTO {s}.aip_effects(run_id,effect_key,request_digest,state,result) VALUES($1,$2,$3,'FAILED',$4) ON CONFLICT DO NOTHING"
             ),
@@ -2007,6 +2019,11 @@ impl Host {
         )
         .await
         .map_err(db_error)?;
+        // The original relational transaction rolled back. An unexpected
+        // existing journal entry is not evidence that this failure was recorded.
+        if inserted != 1 {
+            return Err("WIRE.EFFECT_UNKNOWN");
+        }
         commit_effect(tx).await?;
         let _ = db.release().await;
         Err(data_error(code))
@@ -2107,6 +2124,18 @@ mod safety_tests {
         assert_eq!(settlement_result(&Err("WIRE.DB_UNAVAILABLE"), true), Err("WIRE.EFFECT_UNKNOWN"));
         assert_eq!(settlement_result(&Err("WIRE.DB_UNAVAILABLE"), false), Err("WIRE.DB_UNAVAILABLE"));
         assert_eq!(settlement_result(&Err("WIRE.COMMIT_UNKNOWN"), true), Err("WIRE.COMMIT_UNKNOWN"));
+    }
+
+    #[test]
+    fn http_effect_input_is_validated_before_claiming_the_key() {
+        assert!(validate_http_effect_input(&json!({"key":"k","input":null}), false).is_ok());
+        assert!(validate_http_effect_input(&json!({"key":"k","input":{},"url":"https://example.test"}), true).is_ok());
+        for invalid in [json!({"key":"k"}), json!({"key":"k","input":{},"url":"https://example.test"}), json!({"key":"k","input":{},"extra":1})] {
+            assert_eq!(validate_http_effect_input(&invalid, false), Err("WIRE.BAD_VALUE"));
+        }
+        for invalid in [json!({"key":"k","input":{}}), json!({"key":"k","input":{},"url":null}), json!({"key":"","input":{},"url":"https://example.test"})] {
+            assert_eq!(validate_http_effect_input(&invalid, true), Err("WIRE.BAD_VALUE"));
+        }
     }
 
     #[test]
