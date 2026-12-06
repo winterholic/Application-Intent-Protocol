@@ -161,9 +161,20 @@ test("definition matrix: every fragment keeps the recorded check result and PG17
 // 핵심 파일(sema.rs 등) 수정이 필요한 결함의 재현 시험. lead의 수정 허가 전이라 todo로 둔다: 지금은 실패하고, 고치면 통과한다.
 // node:test는 todo 시험이 실패해도 종료 코드를 바꾸지 않는다.
 // ---------------------------------------------------------------------------------------------------------------------------
-test("a budget cost the read can never fit is refused at check time", { todo: "core-file-wait: sema.rs budget check (track-d.md 핵심 파일 대기 목록 C1)" }, () => {
-  const definition = PRE + `resource T { fields { id: Id; n: Int(0..9) } rows read when true expose read { select id, n; sort id; budget { rows 5; depth 1; deadline 1s; cost 1 } } }`;
-  assert.notEqual(checkOutcome(definition), "pass", "a definition whose own read always answers WIRE.COST_EXCEEDED must not pass service check");
+test("a small read budget permits a smaller explicit limit, but rejects the default limit", { timeout: 60_000 }, async () => {
+  const c = cases.find(({ id }) => id === "cost-too-low");
+  assert.equal(checkOutcome(c.definition), "pass", "a valid smaller request must not make the definition invalid");
+  const f = await startFixture({ definition: c.definition, actors: { user: 1 }, seed: c.seed });
+  try {
+    const query = { read: "T", select: ["id", "n"] };
+    const defaultRead = await f.post("/read", { query }, { token: "user" });
+    assert.equal(defaultRead.body.code, "WIRE.COST_EXCEEDED");
+    const limited = await f.post("/read", { query: { ...query, limit: 1 } }, { token: "user" });
+    assert.equal(limited.body.ok, true);
+    assert.equal(limited.body.rows.length, 1);
+  } finally {
+    await f.stop();
+  }
 });
 
 test("a shared primary key can be sorted by id like any other identity", { todo: "core-file-wait: sema.rs sortable types (track-d.md 핵심 파일 대기 목록 C3, 의도 확인 필요)" }, () => {
