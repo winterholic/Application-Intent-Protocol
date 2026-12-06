@@ -79,6 +79,25 @@ aip service init app.aip --config service.json
 
 `schema`는 `aip_`로 시작하는 소문자 ASCII 식별자(63바이트 이하)여야 한다. 다르면 `BAD_SCHEMA`로 거부한다. `check`는 정의를 검사하고, `init`은 새 schema에 테이블과 배포 저널을 만든다. 이미 있는 schema에는 `init`을 쓰지 않는다. 정의를 바꿀 때는 `service migrate`를 쓴다.
 
+### 선택: 로컬 정의와 실행 계획 분석 (후속 고도화, 소스 기준)
+
+다음 명령은 DB에 연결하지 않으며 정의 파일만 읽는다. 2026-12-06 후속 고도화에서 추가한 소스 기능으로, 기존 11월 21일 실행 검증 범위에는 포함되지 않는다. 새 빌드에서 확인할 수 있으며 현재 배포/릴리스의 지원을 뜻하지 않는다.
+
+```sh
+aip service catalog app.aip --wire decimal
+# 비교할 이전 정의 파일이 있을 때
+aip service diff app.aip --against old.aip --wire decimal
+printf '%s\n' '{"read":"Event","select":["id","title"],"limit":1}' > read.json
+aip service explain-read app.aip --request read.json --wire decimal --actor 1 --now 2026-12-06T00:00:00Z
+# 생성된 SQL 텍스트까지 필요한 경우에만 --sql 추가
+```
+
+- `catalog`: 선언된 공개 읽기/전이/create/compose/aggregate/extension/operation을 JSON으로 보여 준다. 배포에서 사용할 수 있는지, 호출자 권한이 있는지는 검사하지 않는다. 지문은 기본 full binding 생성과 동일한 wire 기준이다.
+- `diff`: 정규화한 실행 facts와 SDK 지문의 차이, resource/operation 및 다른 최상위 section의 이름별 추가·삭제·변경을 보여 준다. 호환성, 정책 안전성, 실제 DB migration 가능성까지 판정하지는 않는다. 실제 배포 계획은 기존 `service migrate` 경로에서 확인한다.
+- `explain-read`: PostgreSQL 읽기/집계 planner의 추정 비용, 기한, dependency, 출력 구조를 보여 준다. `--actor`는 가상 내부 actor id이며 토큰이나 인증을 대신하지 않는다. `--now`는 명시적으로 고정한 시각이다. SQL은 선택 출력이고 바인딩 값은 출력하지 않는다. 실제 DB의 EXPLAIN/ANALYZE 또는 권한 검사 결과가 아니다.
+
+세 명령은 로컬 작성자 도구다. HTTP `/capabilities` 응답이나 기존 binding 지문, 권한 계약을 변경하지 않는다.
+
 ## 3. 데이터와 사용자 연결
 
 토큰의 사용자(`sub`)를 앱의 actor 행에 연결해야 요청이 그 사용자로 실행된다. actor 행(여기서는 `member`)은 앱의 데이터이므로 먼저 있어야 한다.
