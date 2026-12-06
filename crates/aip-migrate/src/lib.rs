@@ -151,10 +151,13 @@ fn validate_inner(facts: &Value, fenced: bool) -> Result<(), Value> {
             if desc.get("encrypted").is_some() && !matches!(base, "Text" | "Email" | "Url") && decimal_type(base).is_none() {
                 return Err(err("BAD_FACTS", "암호화는 Text, Email, Url, Decimal 타입만 지원함"));
             }
-            if let Some(target) = base.strip_prefix("Ref<").and_then(|s| s.strip_suffix('>'))
-                && !resources.contains_key(target)
-            {
-                return Err(err("BAD_FACTS", "Ref 대상 resource 누락"));
+            if let Some(target) = base.strip_prefix("Ref<").and_then(|s| s.strip_suffix('>')) {
+                let target_resource = resources.get(target).ok_or_else(|| err("BAD_FACTS", "Ref 대상 resource 누락"))?;
+                // The compiler already requires an explicit id for a reference. Imported/stale facts
+                // must not reach DDL generation with a foreign key to a nonexistent column.
+                if !target_resource["fields"].as_object().is_some_and(|target_fields| target_fields.contains_key("id")) {
+                    return Err(err("BAD_FACTS", "Ref 대상 resource에는 명시적 id가 필요함"));
+                }
             }
             if let Some(target) = base.strip_prefix("Enum<").and_then(|s| s.strip_suffix('>'))
                 && !enums.contains_key(target)
@@ -1722,6 +1725,20 @@ mod generated_column_lookup_tests {
             "ALTER TABLE aip_test.item ADD CONSTRAINT item_unique_0 FOREIGN KEY (id) REFERENCES aip_test.member(id)".to_owned(),
         ];
         assert!(validate_generated_relation_names(schema, &facts, &valid).is_ok());
+    }
+
+    #[test]
+    fn managed_schema_rejects_reference_to_resource_without_id() {
+        let facts = json!({
+            "enums": {},
+            "resources": {
+                "Link": {"fields":{"id":{"ty":"Id<Link>"},"target":{"ty":"Ref<JoinRow>"}},"unique":[],"invariants":{}},
+                "JoinRow": {"fields":{"label":{"ty":"Text"}},"unique":[],"invariants":{}}
+            }
+        });
+        let result = creation("aip_test", &facts).unwrap_err();
+        assert_eq!(result["code"], "BAD_FACTS");
+        assert!(result["message"].as_str().unwrap().contains("명시적 id"));
     }
 
     #[test]
