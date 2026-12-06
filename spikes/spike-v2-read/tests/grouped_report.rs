@@ -1,4 +1,4 @@
-//! Internal report planner regression; no new public wire contract.
+//! Internal and opt-in grouped report planner regression.
 use serde_json::{json, Value};
 use spike_v1_fixture::{load_str, Form};
 use spike_v2_read::plan::grouped_report::{plan, Bucket, Dimension, Order, Report, Sum};
@@ -99,6 +99,11 @@ async fn grouped_monthly_sales_apply_policy_nulls_having_and_numeric_sort() {
     assert_eq!(execute(&mut db, &plan(&f, &r, &caller()).unwrap()).await.unwrap(), vec![rows[0].clone()]);
     let anonymous = Caller { actor_id: None, now: "2026-12-06T00:00:00Z".into() };
     assert!(execute(&mut db, &plan(&f, &r, &anonymous).unwrap()).await.unwrap().is_empty());
+    let definition = DEF.replace("sort id;", "sort id; report category.value, occurred.month; reportSum amount;");
+    let declared = load_str(&definition, Form::A).unwrap().execution;
+    let q = json!({"read":"Sale","report":true,"order":"sumDesc"});
+    let wire_plan = spike_v2_read::plan::plan_read(&declared, &q, &caller()).unwrap();
+    assert_eq!(execute(&mut db, &wire_plan).await.unwrap(), rows);
     db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
 }
 

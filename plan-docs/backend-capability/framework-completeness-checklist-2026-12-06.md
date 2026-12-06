@@ -55,8 +55,8 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [ ] **DATA-01 [P1] AVG [IMPLEMENTED_UNVERIFIED]** — 빈 집합, null, 정밀도 및 결과 타입을 명시한 집계. **수용:** 실제 PG와 SQL oracle 결과 일치; 비인가 행 미집계.
 - [ ] **DATA-02 [P1] COUNT DISTINCT [IMPLEMENTED_UNVERIFIED]** — 중복·null 의미와 비용 제한을 정한 집계. **수용:** 중복 포함 데이터, 빈 집합, 권한 경계 회귀.
 - [ ] **DATA-03 [P1] 계산 집계 [IMPLEMENTED_UNVERIFIED]** — 수량×단가 등 typed expression을 DB에서 계산; overflow/rounding 규칙. **수용:** 대량 데이터를 worker로 전송하지 않고 SUM 결과 SQL oracle 일치.
-- [ ] **DATA-04 [P1] 다중 GROUP BY [IN_PROGRESS]** — 범주+월 등 제한된 그룹 키 조합과 결과 계약. **수용:** 다중 그룹, null 그룹, 결과 순서·상한 검증.
-- [ ] **DATA-05 [P1] 날짜·시간 그룹화 [IN_PROGRESS]** — day/week/month 및 timezone 경계; Date/Time 혼동 방지. **수용:** 월말·DST·UTC 및 타임존 회귀.
+- [ ] **DATA-04 [P1] 다중 GROUP BY [IMPLEMENTED_UNVERIFIED]** — 범주+월 등 제한된 그룹 키 조합과 결과 계약. **수용:** 다중 그룹, null 그룹, 결과 순서·상한 검증.
+- [ ] **DATA-05 [P1] 날짜·시간 그룹화 [IMPLEMENTED_UNVERIFIED]** — day/week/month 및 timezone 경계; Date/Time 혼동 방지. **수용:** 월말·DST·UTC 및 타임존 회귀.
 - [ ] **DATA-06 [P1] HAVING 및 집계 결과 정렬 [IMPLEMENTED_UNVERIFIED]** — 집계 후 조건·정렬·페이지를 허용 목록으로 표현. **수용:** 순위/상위 N 결과, tie-break, 비용 검증.
 - [ ] **DATA-07 [P1] 집계 타입 확장 [IMPLEMENTED_UNVERIFIED]** — Decimal min/max 및 필요한 standalone/row aggregate 타입 지원 범위 대조. **수용:** 빈 집합, precision, null, overflow 일관성.
 - [ ] **DATA-08 [P1] 관계 필드 필터** — 허용된 to-one/to-many 경로의 필터 및 exists/any/all 의미 검토. **수용:** 숨겨진 관계·필드가 필터 오라클이 되지 않고 결과 일치.
@@ -334,6 +334,7 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 | DATA-06 | IMPLEMENTED_UNVERIFIED (부분 범위) | 본 변경 커밋 | sema, read planner, TS filter types, 문법 카드, aggregate_order_filter | 2a4b4d96의 service/SDK fmt 실패 2곳 수정; 새 회귀 작성, 실행 미확인 | PostgreSQL 기존 행별 집계에 명시된 numeric range filter/sort, id 동률 정렬 및 offset. guard/rowRead 적용, cursor·MySQL·단독 집계 filter 미지원. 실제 scan 제한 및 다중 그룹 HAVING 후속 |
 | DATA-04/05/06 | IN_PROGRESS (내부 플래너) | 본 변경 커밋 | PostgreSQL grouped_report 내부 Rust 계획기 및 회귀; 3ba0b584 CI fmt 1곳 수정 | SQL·권한·타입 계약 소스 대조, DB 실행 미확인 | 1~3개 그룹, Date/Time UTC day/week/month, count/sum, min-count HAVING, numeric sort 및 결정적 tie-break. 공개 DSL/HTTP/SDK 미연결, 실제 실행·일반 timezone/다중 measure·scan 비용 후속. 기존 scalar aggregate wire 유지 |
 | DATA-04/05/06 | IN_PROGRESS (opt-in wire path) | 본 변경 커밋 | A/H parser + sema/facts + existing /read planner dispatch; report request regression | 15b06f41 Database contracts success, Service/SDK/Verify fmt failure 3 hunks corrected; Verify isolation timeout failure remains separate | Explicit report field.bucket list, optional reportSum; server fixes group/measure/precision; limit/minCount/order only, no caller SQL. Existing scalar wire unchanged. TS/Python generated descriptor validation, other writing forms, PG end-to-end and release decision pending. |
+| DATA-04/05/06 | IMPLEMENTED_UNVERIFIED (opt-in report SDK) | 본 변경 커밋 | Existing 42922f19 report facts + TS typed report shape, descriptor/fingerprint, response validation + Python generated TypedDict helper + PG request-path test | Code and regression authored; actual TS/Python/PG execution pending | report is server-owned one per resource; public /read reuses current auth/policy/budget. Existing scalar aggregate unchanged. UTC-only buckets, count/one sum, no arbitrary caller fields or source filters, actual scan cost and release review remain |
 
 작업자가 실제로 상태를 변경할 때 행을 추가/갱신한다. 여러 작업을 한 커밋으로 묶었더라도 각각 ID와 증거를 연결한다. 실패 결과도 보존한다. 기존 안정화 문서의 진행 기록을 여기로 복제하지 않고 해당 항목/커밋을 참조한다.
 
@@ -355,3 +356,5 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 - 2026-12-06: DATA-04/05/06 내부 PostgreSQL 보고서 계획기 추가. 기존 scalar 응답 계약 유지, 공개 선언/transport/SDK 별도 설계. 3ba0b584 CI fmt 오류 1곳 수정. 실행 결과 미확인.
 
 - 2026-12-06: grouped report opt-in A/H declaration and existing read wire planning added; SDK/other authoring forms and execution verification pending. No release approval or support promotion.
+
+- 2026-12-06: 42922f19의 기존 opt-in report 계약을 재사용해 TS/Python 생성 및 응답 검증 연결. 실행 검증과 공식 지원 승격은 미확정.

@@ -330,6 +330,31 @@ fn field_types(facts: &Value, res: &str) -> Vec<(String, String)> {
     out
 }
 
+/// Grouped report output names and scalar types follow the read planner's server-owned dimensions.
+fn report_fields(rf: &Value) -> Option<Vec<(String, String)>> {
+    let report = &rf["exposeRead"]["report"];
+    let mut fields = Vec::new();
+    for (i, dim) in report["dimensions"].as_array()?.iter().enumerate() {
+        let ty = rf["fields"][dim["field"].as_str()?]["ty"].as_str()?;
+        let output = if dim["bucket"] == "value" {
+            ty.to_string()
+        } else if ty.ends_with('?') {
+            "Date?".to_string()
+        } else {
+            "Date".to_string()
+        };
+        fields.push((format!("group{i}"), output));
+    }
+    fields.push(("count".into(), "Int".into()));
+    if !report["sum"].is_null() {
+        let ty = rf["fields"][report["sum"]["field"].as_str()?]["ty"].as_str()?.trim_end_matches('?');
+        let scale = if ty == "Int" { 0 } else { spike_v2_read::scalar::decimal_type(ty)?.1 };
+        let precision = report["sum"]["precision"].as_u64()?;
+        fields.push(("sum".into(), format!("Decimal<{precision},{scale}>")));
+    }
+    Some(fields)
+}
+
 pub fn contract_ts(facts: &Value) -> String {
     generate_contract(facts, IdWire::Legacy)
 }
@@ -410,6 +435,13 @@ fn generate_contract(facts: &Value, wire: IdWire) -> String {
             ex["budget"]["rows"].as_i64().map(|x| x.to_string()).unwrap_or("0".into())
         )
         .unwrap();
+        if let Some(fields) = report_fields(rf) {
+            s.push_str("    report: {\n");
+            for (name, ty) in fields {
+                writeln!(s, "      {name}: {};", ts_type(facts, &ty)).unwrap();
+            }
+            s.push_str("    };\n");
+        }
         // offset은 opt-in이다. 선언한 resource에만 계약에 나타나 Query 타입이 offset 키를 연다.
         if let Some(max) = ex["budget"]["maxOffset"].as_i64() {
             writeln!(s, "    maxOffset: {max};").unwrap();
@@ -530,6 +562,15 @@ fn read_descriptors(facts: &Value) -> Value {
                 .map(|(name, tm)| (name.clone(), serde_json::json!({"target":tm["target"],"select":tm["select"],"maxLimit":tm["limit"]})))
                 .collect();
             descriptor["traverseMany"] = Value::Object(many);
+        }
+        if let Some(report_fields) = report_fields(rf) {
+            let fields: serde_json::Map<String, Value> =
+                report_fields.iter().map(|(name, ty)| (name.clone(), scalar_descriptor(facts, ty, false))).collect();
+            descriptor["report"] = serde_json::json!({
+                "maxRows":ex["budget"]["rows"].as_i64().unwrap_or(0).min(100),
+                "fields":fields,
+                "definition":ex["report"]
+            });
         }
         resources.insert(resource.clone(), descriptor);
     }

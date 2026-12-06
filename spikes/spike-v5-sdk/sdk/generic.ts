@@ -9,12 +9,24 @@ export type ResourceShape = {
   readonly filter: string;
   readonly sort: string;
   readonly maxRows: number;
+  /** Only resources with a declared grouped report have this result shape. */
+  readonly report?: Record<string, unknown>;
   /** 정의 budget이 offset을 opt-in했을 때만 있다. */
   readonly maxOffset?: number;
   /** 정의 budget이 cursor를 opt-in했을 때만 있다. */
   readonly cursor?: true;
 };
 export type ContractShape<C> = { [R in keyof C]: ResourceShape };
+export type ReportRoot<C extends ContractShape<C>> = {
+  [R in keyof C & string]: C[R] extends { readonly root: true; readonly report: Record<string, unknown> } ? R : never
+}[keyof C & string];
+export type ReportRow<C extends ContractShape<C>, R extends keyof C> =
+  C[R] extends { readonly report: infer Row } ? Row : never;
+export type ReportOptions<C extends ContractShape<C>, R extends keyof C> = {
+  readonly limit?: number;
+  readonly minCount?: number;
+  readonly order?: "dimensions" | "countDesc" | ("sum" extends keyof ReportRow<C, R> ? "sumDesc" : never);
+};
 export type ContractBinding<C extends ContractShape<C>> = {
   readonly identityKinds?: Readonly<Record<string,"uuid"|"bigint">>;
   readonly fingerprint: string;
@@ -297,5 +309,6 @@ export type ReadDescriptors<C extends ContractShape<C>> = {
     readonly fields: Readonly<{ [F in keyof C[R]["fields"]]: ScalarDescriptor }>;
     readonly traverse: Readonly<{ [T in keyof C[R]["traverse"]]: { readonly target: string; readonly select: readonly string[] } }>;
     readonly traverseMany?: Readonly<{ [T in keyof TravMany<C, R>]: { readonly target: string; readonly select: readonly string[]; readonly maxLimit: number } }>;
+    readonly report?: { readonly maxRows: number; readonly fields: Readonly<Record<string, ScalarDescriptor>> };
   };
 };

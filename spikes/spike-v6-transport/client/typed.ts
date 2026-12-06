@@ -2,7 +2,7 @@ import { connect, isIdWire, validResultId, type ApplyOptions } from "./transport
 import { createJobsClient } from "./jobs.ts";
 import { createInfrastructureClient } from "./infrastructure.ts";
 import { createRagClient } from "./rag.ts";
-import type { ContractBinding, ContractShape, Root, SelectItem, CheckSel, FilterItem, SortItem, Row, DeepReadonly, ApplyBinding, ApplyContractShape, ApplyRequest, ApplyResult, PendingResult, IdWireKind, WriteBinding, CreateContractShape, ComposeContractShape, BundleRequest, BundleBuilder, Created, BundleResult, ComposeRequest, ComposeResult, PendingWrite, ExtensionContractShape, ExtensionDescriptors, OperationDescriptors, ScalarDescriptor, ReadDescriptors, WriteExtensionDescriptors, WriteExtensionResult, OffsetOpt, CursorOpt } from "../../spike-v5-sdk/sdk/generic.ts";
+import type { ContractBinding, ContractShape, Root, SelectItem, CheckSel, FilterItem, SortItem, Row, DeepReadonly, ApplyBinding, ApplyContractShape, ApplyRequest, ApplyResult, PendingResult, IdWireKind, WriteBinding, CreateContractShape, ComposeContractShape, BundleRequest, BundleBuilder, Created, BundleResult, ComposeRequest, ComposeResult, PendingWrite, ExtensionContractShape, ExtensionDescriptors, OperationDescriptors, ScalarDescriptor, ReadDescriptors, WriteExtensionDescriptors, WriteExtensionResult, OffsetOpt, CursorOpt, ReportRoot, ReportRow, ReportOptions } from "../../spike-v5-sdk/sdk/generic.ts";
 
 export function connectTypedApply<C extends ContractShape<C>, A extends ApplyContractShape<A>, Cr extends CreateContractShape<Cr> = {}, Cp extends ComposeContractShape<Cp> = {}>(base: string, token: string | null, binding: ApplyBinding<C, A> & WriteBinding<Cr, Cp>, fetchImpl: typeof fetch = fetch) {
   const idWire = binding?.idWire;
@@ -103,6 +103,19 @@ function typedClient<C extends ContractShape<C>>(base: string, token: string | n
   return {
     ...client,
     cache: { size: client.cache.size },
+    /** Grouped report over server-declared dimensions and measures. */
+    async report<R extends ReportRoot<C>>(resource: R, options: ReportOptions<C, R> = {}): Promise<ReadEnvelope<ReportRow<C, R>>> {
+      const descriptor = descriptors && Object.hasOwn(descriptors, resource) ? descriptors[resource].report : undefined;
+      if (!descriptor) throw Object.assign(new Error("Report is not declared; regenerate the binding"), {code:"WIRE.NOT_EXPOSED"});
+      if (!options || typeof options !== "object" || Array.isArray(options) || Object.keys(options).some(key => !["limit", "minCount", "order"].includes(key))) {
+        throw Object.assign(new Error("Invalid report options"), {code:"WIRE.BAD_VALUE"});
+      }
+      if (!validReportOptions(options, descriptor)) {
+        throw Object.assign(new Error("Invalid report bounds or order"), {code:"WIRE.BAD_VALUE"});
+      }
+      const query = {read:resource, report:true, ...options};
+      return client.read(query) as Promise<ReadEnvelope<ReportRow<C, R>>>;
+    },
     /** One administrator-style aggregate the contract exposes (`expose aggregate`): a total or a count with its own input and filter. */
     async aggregate(request: { readonly aggregate: string; readonly input?: Readonly<Record<string, unknown>>; readonly filter?: readonly unknown[] }): Promise<number | null> {
       if (!request || typeof request.aggregate !== "string" || !/^[A-Z][A-Za-z0-9]*\.[a-z][A-Za-z0-9]*$/.test(request.aggregate)) {
@@ -262,11 +275,32 @@ type ReadDescription = {
   readonly fields: Readonly<Record<string, ScalarDescriptor>>;
   readonly traverse: Readonly<Record<string, {readonly target: string; readonly select: readonly string[]}>>;
   readonly traverseMany?: Readonly<Record<string, {readonly target: string; readonly select: readonly string[]; readonly maxLimit: number}>>;
+  readonly report?: ReportDescription;
 };
+
+type ReportDescription = { readonly maxRows: number; readonly fields: Readonly<Record<string, ScalarDescriptor>> };
+function validReportOptions(request: {limit?: unknown; minCount?: unknown; order?: unknown}, descriptor: ReportDescription): boolean {
+  return Number.isSafeInteger(descriptor.maxRows) && descriptor.maxRows >= 1 && descriptor.maxRows <= 100 &&
+    (request.limit === undefined || (typeof request.limit === "number" && Number.isSafeInteger(request.limit) && request.limit >= 1 && request.limit <= descriptor.maxRows)) &&
+    (request.minCount === undefined || (typeof request.minCount === "number" && Number.isSafeInteger(request.minCount) && request.minCount >= 1)) &&
+    (request.order === undefined || request.order === "dimensions" || request.order === "countDesc" ||
+      (request.order === "sumDesc" && Object.hasOwn(descriptor.fields, "sum")));
+}
 
 function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly<Record<string, ReadDescription>>, wire: IdWireKind, decimalAggregates: Readonly<Record<string, ScalarDescriptor>>) {
   function reject(): never { throw Object.assign(new Error("읽기 값이 생성 계약과 다름"), {code: "CLIENT.PROTOCOL_ERROR"}); }
   if (!query || typeof query !== "object" || Array.isArray(query)) reject();
+  if (Object.hasOwn(query, "report")) {
+    const request = query as {read?: unknown; report?: unknown; limit?: number; minCount?: number; order?: unknown};
+    if (request.report !== true || typeof request.read !== "string" || !Object.hasOwn(descriptors, request.read)) reject();
+    const descriptor = descriptors[request.read].report;
+    if (!descriptor || !validReportOptions(request, descriptor) || rows.length > Math.min(request.limit ?? descriptor.maxRows, descriptor.maxRows)) reject();
+    for (const row of rows) {
+      validateRecord(row, descriptor.fields, wire, "CLIENT.PROTOCOL_ERROR");
+      if (typeof row.count !== "number" || row.count < (request.minCount ?? 1)) reject();
+    }
+    return;
+  }
   // A standalone aggregate (`expose aggregate`) answers one scalar row; the server decides who may ask and for which input.
   const aggregate = (query as {aggregate?: unknown}).aggregate;
   if (typeof aggregate === "string") {
