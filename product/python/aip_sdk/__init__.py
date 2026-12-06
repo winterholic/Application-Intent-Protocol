@@ -216,15 +216,81 @@ _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 _RETRY_GUIDANCE = {"never", "later", "check-first", "reauthenticate"}
 
 
-def _well_formed_bundle_result(response: dict) -> bool:
-    """A committed bundle or compose answers `applied` (changed/unchanged ids per operation) and `created`
-    (resource and id, `null` for a table without an id column). Anything else is not a result to trust."""
+def _well_formed_bundle_result(response: dict, request: dict) -> bool:
+    """Match the result to the requested operations before settling the pending write."""
     applied, created = response.get("applied"), response.get("created")
     if not isinstance(applied, list) or not isinstance(created, list):
         return False
-    ids_ok = lambda ids: isinstance(ids, list)  # noqa: E731
-    return all(isinstance(row, dict) and ids_ok(row.get("changed")) and ids_ok(row.get("unchanged")) for row in applied) and all(
-        isinstance(row, dict) and isinstance(row.get("resource"), str) and "id" in row for row in created)
+    atomic = "atomic" in request
+    operations = request.get("atomic") if atomic else [request]
+    if not isinstance(operations, list) or not operations or not all(isinstance(op, dict) for op in operations):
+        return False
+    spans = response.get("ops")
+    if "ops" in response and (not atomic or not isinstance(spans, list) or len(spans) != len(operations)):
+        return False
+    if atomic and spans is None and any("compose" in op for op in operations):
+        return False
+    a = c = 0
+
+    def applied_row() -> bool:
+        nonlocal a
+        if a >= len(applied):
+            return False
+        row = applied[a]
+        a += 1
+        return isinstance(row, dict) and isinstance(row.get("changed"), list) and isinstance(row.get("unchanged"), list)
+
+    def created_rows(resource: str, count: int) -> bool:
+        nonlocal c
+        if count > len(created) - c:
+            return False
+        for _ in range(count):
+            row = created[c]
+            c += 1
+            if not isinstance(row, dict) or row.get("resource") != resource or "id" not in row:
+                return False
+        return True
+
+    def exact_span(value: Any, start: int, end: int) -> bool:
+        return isinstance(value, list) and len(value) == 2 and all(type(n) is int for n in value) and value == [start, end]
+
+    for index, op in enumerate(operations):
+        start_a, start_c = a, c
+        if isinstance(op.get("apply"), str):
+            kind = "apply"
+            if not applied_row():
+                return False
+        elif isinstance(op.get("compose"), str):
+            kind = "compose"
+            targets = op.get("targets")
+            ids = targets.get("ids") if isinstance(targets, dict) else None
+            steps = op.get("steps")
+            if not isinstance(ids, list) or not ids or not isinstance(steps, list) or not steps:
+                return False
+            for step in steps:
+                if not isinstance(step, dict):
+                    return False
+                if isinstance(step.get("transition"), str):
+                    if not applied_row():
+                        return False
+                elif isinstance(step.get("create"), str):
+                    if not created_rows(step["create"], len(ids)):
+                        return False
+                else:
+                    return False
+        elif isinstance(op.get("create"), str):
+            kind = "create"
+            if not created_rows(op["create"], 1):
+                return False
+        else:
+            return False
+        if spans is not None:
+            span = spans[index]
+            if (not isinstance(span, dict) or span.get("kind") != kind
+                    or not exact_span(span.get("applied"), start_a, a)
+                    or not exact_span(span.get("created"), start_c, c)):
+                return False
+    return a == len(applied) and c == len(created)
 
 
 class _Body(dict):
@@ -439,13 +505,13 @@ class Client:
             last_retry = _retry(response) or last_retry
             last_request_id = _request_id(response) or last_request_id
             code = response.get("code") if isinstance(response, dict) else None
-            if not isinstance(response, dict) or (response.get("ok") is not True and not isinstance(code, str)):
+            if not isinstance(response, dict) or (response.get("ok") is not True and (response.get("ok") is not False or not isinstance(code, str))):
                 continue
             if code in _UNSETTLED or (attempt > 0 and code in _NOT_EXECUTED):
                 continue
             # A bundle or compose that reports success must say what it changed and created; otherwise the commit is
             # unconfirmed and the same key is sent again to read the stored result.
-            if response.get("ok") is True and ("atomic" in snapshot or "compose" in snapshot) and not _well_formed_bundle_result(response):
+            if response.get("ok") is True and ("atomic" in snapshot or "compose" in snapshot) and not _well_formed_bundle_result(response, snapshot):
                 continue
             del self._pending[key]
             request_id = _request_id(response)
