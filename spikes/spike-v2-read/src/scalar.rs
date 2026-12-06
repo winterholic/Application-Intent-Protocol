@@ -1,6 +1,8 @@
 use crate::plan::Reject;
 use chrono::{DateTime, Datelike, Timelike, Utc};
 use serde_json::Value;
+pub use spike_v1_fixture::sema::valid_email;
+use spike_v1_fixture::sema::{valid_date, valid_decimal};
 
 pub fn supported(ty: &str) -> bool {
     let ty = ty.trim_end_matches('?');
@@ -20,29 +22,6 @@ fn decimal_type(ty: &str) -> Option<(u8, u8)> {
     ((1..=38).contains(&precision) && scale <= precision).then_some((precision, scale))
 }
 
-fn decimal_binding(s: &str, precision: u8, scale: u8) -> bool {
-    if s.len() > 41 || !s.is_ascii() {
-        return false;
-    }
-    let unsigned = s.strip_prefix('-').unwrap_or(s);
-    if unsigned.is_empty() || unsigned.starts_with('+') {
-        return false;
-    }
-    let mut parts = unsigned.split('.');
-    let integer = parts.next().unwrap_or_default();
-    let fraction = parts.next();
-    if parts.next().is_some() || integer.is_empty() || !integer.bytes().all(|b| b.is_ascii_digit()) || !(integer == "0" || !integer.starts_with('0'))
-    {
-        return false;
-    }
-    if let Some(fraction) = fraction {
-        if scale == 0 || fraction.is_empty() || fraction.len() > usize::from(scale) || !fraction.bytes().all(|b| b.is_ascii_digit()) {
-            return false;
-        }
-    }
-    let integer_digits = if integer == "0" { 0 } else { integer.len() };
-    integer_digits <= usize::from(precision - scale)
-}
 
 fn bad(ty: &str) -> Reject {
     Reject { code: "WIRE.BAD_VALUE", msg: format!("`{ty}` 타입에 맞지 않는 값") }
@@ -114,7 +93,7 @@ pub fn parse(facts: &Value, ty: &str, value: &Value) -> Result<(String, &'static
     let base = ty.trim_end_matches('?');
     if let Some((precision, scale)) = decimal_type(base) {
         return match value {
-            Value::String(s) if decimal_binding(s, precision, scale) => Ok((s.clone(), "numeric")),
+            Value::String(s) if valid_decimal(s, precision, scale) => Ok((s.clone(), "numeric")),
             _ => Err(bad(base)),
         };
     }
@@ -138,41 +117,30 @@ pub fn parse(facts: &Value, ty: &str, value: &Value) -> Result<(String, &'static
     }
 }
 
-pub fn valid_email(s: &str) -> bool {
-    if s.contains('\0') || s.chars().any(char::is_whitespace) {
-        return false;
-    }
-    let Some((local, domain)) = s.split_once('@') else {
-        return false;
-    };
-    !local.is_empty() && !domain.is_empty() && !domain.starts_with('.') && !domain.ends_with('.') && domain.contains('.') && !domain.contains('@')
-}
 
-fn valid_date(s: &str) -> bool {
-    let b = s.as_bytes();
-    if b.len() != 10
-        || !b.is_ascii()
-        || b[4] != b'-'
-        || b[7] != b'-'
-        || ![&b[..4], &b[5..7], &b[8..]].iter().all(|part| part.iter().all(u8::is_ascii_digit))
-    {
-        return false;
+
+#[cfg(test)]
+mod scalar_domain_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn compiler_and_runtime_share_scalar_literal_domains() {
+        let facts = json!({"enums":{}});
+        for (value, valid) in [("2000-02-29", true), ("1900-02-29", false), ("0000-01-01", false), ("9999-12-31", true)] {
+            assert_eq!(valid_date(value), valid);
+            assert_eq!(parse(&facts, "Date", &json!(value)).is_ok(), valid);
+        }
+        for (value, valid) in [("0.01", true), ("-999.99", true), ("1000.00", false), ("0.001", false), ("01.00", false)] {
+            assert_eq!(valid_decimal(value, 5, 2), valid);
+            assert_eq!(parse(&facts, "Decimal<5,2>", &json!(value)).is_ok(), valid);
+        }
+        for (value, valid) in [("a@b.test", true), ("a@b@@test", false), ("a@b.test ", false)] {
+            assert_eq!(valid_email(value), valid);
+            assert_eq!(parse(&facts, "Email", &json!(value)).is_ok(), valid);
+        }
+        assert!(!valid_decimal("0", 1, 2));
     }
-    let number = |part: &[u8]| std::str::from_utf8(part).ok().and_then(|s| s.parse::<u32>().ok());
-    let (Some(year), Some(month), Some(day)) = (number(&b[..4]), number(&b[5..7]), number(&b[8..])) else {
-        return false;
-    };
-    if year == 0 || !(1..=12).contains(&month) {
-        return false;
-    }
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let days = match month {
-        2 if leap => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    };
-    (1..=days).contains(&day)
 }
 
 #[cfg(test)]
