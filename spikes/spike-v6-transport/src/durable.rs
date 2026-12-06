@@ -1164,7 +1164,9 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
         prefix: String::new(),
         depth: 0,
         budget: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-        capabilities: facts["operations"][&lease.operation]["access"].as_object().unwrap().keys().cloned().collect(),
+        capabilities: facts["operations"][&lease.operation]["access"]
+            .as_object().unwrap().iter().filter(|(_, grant)| **grant == true).map(|(name, _)| name.clone()).collect(),
+        nested_authorizations: Vec::new(),
     };
     // The wait `ctx.retryLater(reason, {afterMs})` asked for; the store bounds it.
     let mut retry_after_ms: Option<i64> = None;
@@ -1417,6 +1419,9 @@ struct Host {
     depth: usize,
     budget: Arc<std::sync::atomic::AtomicUsize>,
     capabilities: Vec<String>,
+    // The lease belongs to the root, not the current nested invocation. Keep the
+    // actual child inputs so every subsequent effect rechecks all active policies.
+    nested_authorizations: Vec<(String, Value)>,
 }
 impl spike_v4_worker::JobHost for Host {
     fn call<'a>(
@@ -1432,6 +1437,14 @@ impl spike_v4_worker::JobHost for Host {
     }
 }
 impl Host {
+    async fn authorize_active(&self, tx: &tokio_postgres::Transaction<'_>) -> Result<Caller> {
+        let mut caller = authorize(tx, &self.facts, &self.lease.operation, &self.lease.input, self.lease.actor, self.wire).await?;
+        for (operation, input) in &self.nested_authorizations {
+            caller = authorize(tx, &self.facts, operation, input, self.lease.actor, self.wire).await?;
+        }
+        Ok(caller)
+    }
+
     async fn dispatch(&mut self, op: &str, name: &str, input: &Value) -> Result<Value> {
         if self.depth > 8 || self.budget.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 64 {
             return Err("WIRE.COST_EXCEEDED");
@@ -1468,7 +1481,7 @@ impl Host {
         tx.batch_execute(&format!("{}; SET LOCAL TimeZone='UTC'", spike_v3_write::isolation_sql(serializable))).await.map_err(db_error)?;
         guard(&tx, &self.rt, &self.grant).await?;
         locked_lease(&tx, &self.rt, &self.lease).await?;
-        let caller = authorize(&tx, &self.facts, &self.lease.operation, &self.lease.input, self.lease.actor, self.wire).await?;
+        let caller = self.authorize_active(&tx).await?;
         if bundle(&self.rt)? != self.lease.implementation {
             return Err("WIRE.IMPLEMENTATION_CHANGED");
         }
@@ -1674,7 +1687,8 @@ impl Host {
                 if self.depth >= 8 {
                     return Err("WIRE.COST_EXCEEDED");
                 }
-                let child_caps = self.facts["operations"][name]["access"].as_object().ok_or("WIRE.NOT_EXPOSED")?.keys().cloned().collect::<Vec<_>>();
+                let child_caps = self.facts["operations"][name]["access"]
+                    .as_object().ok_or("WIRE.NOT_EXPOSED")?.iter().filter(|(_, grant)| **grant == true).map(|(name, _)| name.clone()).collect::<Vec<_>>();
                 if child_caps.iter().any(|cap| !self.capabilities.contains(cap)) {
                     return Err("WIRE.ACCESS_NOT_DECLARED");
                 }
@@ -1692,6 +1706,8 @@ impl Host {
                 )
                 .await
                 .map_err(|_| "WIRE.WORKER_FAILED")?;
+                let mut nested_authorizations = self.nested_authorizations.clone();
+                nested_authorizations.push((name.to_owned(), input["input"].clone()));
                 let mut child = Host {
                     rt: self.rt.clone(),
                     facts: self.facts.clone(),
@@ -1702,6 +1718,7 @@ impl Host {
                     depth: self.depth + 1,
                     budget: self.budget.clone(),
                     capabilities: child_caps,
+                    nested_authorizations,
                 };
                 let parent = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
                 let child_trace = parent.child(crate::otlp::random_span_id());
@@ -1727,7 +1744,7 @@ impl Host {
                 let tx = db.transaction().await.map_err(db_error)?;
                 guard(&tx, &self.rt, &self.grant).await?;
                 locked_lease(&tx, &self.rt, &self.lease).await?;
-                authorize(&tx, &self.facts, name, &input["input"], self.lease.actor, self.wire).await?;
+                child.authorize_active(&tx).await?;
                 let (state, value) = match &out {
                     Ok(value) => ("SUCCEEDED", value.clone()),
                     Err(e) => ("FAILED", json!({"code":e.code})),

@@ -313,8 +313,8 @@ pub async fn invoke_write_action(
                     let kind = message["op"].as_str().unwrap_or("");
                     match message["name"].as_str() {
                         None => rej("WIRE.BAD_VALUE", "external 쓰기의 대상 이름은 문자열이어야 함"),
-                        Some(_) if !allowed.iter().any(|grant| grant.strip_prefix(kind).is_some_and(|rest| rest.starts_with('.'))) => {
-                            rej("WIRE.ACCESS_NOT_DECLARED", format!("확장 계약에 `{kind}` 쓰기 access가 없음"))
+                        Some(resource) if !crate::job_capability_granted(allowed.iter().copied(), kind, resource) => {
+                            rej("WIRE.ACCESS_NOT_DECLARED", format!("확장 계약에 `{kind}` 대상 쓰기 access가 없음"))
                         }
                         Some(resource) => {
                             match tokio::time::timeout(
@@ -1043,9 +1043,13 @@ mod rejection_on_the_action_path_tests {
     }
 
     async fn run(first: Value, done: Value, refuse: Option<&'static str>) -> (Result<(), Reject>, Vec<Value>) {
+        run_with_access(first, done, refuse, json!({"Order.pay":{}})).await
+    }
+
+    async fn run_with_access(first: Value, done: Value, refuse: Option<&'static str>, access: Value) -> (Result<(), Reject>, Vec<Value>) {
         let facts = json!({"resources":{"Order":{"extensions":{"place":{
             "kind":"write", "input":[], "deadlineMs":5000, "implementation":"test", "output":[],
-            "access":{"Order.pay":{}}
+            "access":access
         }}}}});
         let caller = Caller { actor_id: Some(1), now: "2026-10-22T00:00:00Z".into() };
         let mut host = Host { refuse, seen: vec![] };
@@ -1060,6 +1064,27 @@ mod rejection_on_the_action_path_tests {
         )
         .await;
         (result.map(|_| ()), host.seen)
+    }
+
+    #[tokio::test]
+    async fn an_external_write_requires_the_specific_collection_or_key_grant_before_host_dispatch() {
+        for (op, name, access) in [
+            ("mongo", "other", json!({"mongo.allowed":{}})),
+            ("redis", "private:key", json!({"redis.public:*":{}})),
+            ("redis", "public:other", json!({"redis.public:one":{}})),
+        ] {
+            let (result, seen) = run_with_access(
+                json!({"op":op,"name":name,"input":{"command":"get"}}),
+                json!({"output":{}}),
+                None,
+                access,
+            )
+            .await;
+            assert!(seen.is_empty());
+            let error = result.unwrap_err();
+            assert_eq!(error.code, "WIRE.EXTENSION_ERROR");
+            assert!(error.msg.contains("access_not_declared"), "{}", error.msg);
+        }
     }
 
     fn pay_with_key() -> Value {
