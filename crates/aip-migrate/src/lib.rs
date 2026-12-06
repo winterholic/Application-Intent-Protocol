@@ -76,9 +76,9 @@ fn validate_facts(facts: &Value) -> Result<(), Value> {
 // readable so migration can report the mismatch without silently rewriting data.
 fn validate_shared_identity_kinds(facts: &Value) -> Result<(), Value> {
     for (name, resource) in facts["resources"].as_object().into_iter().flatten() {
-        let Some(target) = resource["fields"]["id"]["ty"].as_str()
-            .and_then(|ty| ty.strip_prefix("Ref<"))
-            .and_then(|ty| ty.strip_suffix('>')) else { continue };
+        let Some(target) = resource["fields"]["id"]["ty"].as_str().and_then(|ty| ty.strip_prefix("Ref<")).and_then(|ty| ty.strip_suffix('>')) else {
+            continue;
+        };
         let actual = spike_v2_read::id_wire::id_kind(facts, name);
         let expected = spike_v2_read::id_wire::id_kind(facts, target);
         if actual != expected {
@@ -180,8 +180,7 @@ fn validate_inner(facts: &Value, fenced: bool) -> Result<(), Value> {
             }
             if field == "id" {
                 let own = ty == format!("Id<{name}>");
-                let shared = !ty.ends_with('?')
-                    && ty.strip_prefix("Ref<").and_then(|s| s.strip_suffix('>')).is_some_and(|target| target != name);
+                let shared = !ty.ends_with('?') && ty.strip_prefix("Ref<").and_then(|s| s.strip_suffix('>')).is_some_and(|target| target != name);
                 if !own && !shared {
                     return Err(err("BAD_FACTS", "id는 non-null 자기 Id 또는 다른 resource의 공유 기본키 참조여야 함"));
                 }

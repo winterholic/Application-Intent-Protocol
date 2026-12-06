@@ -23,7 +23,6 @@ pub fn decimal_type(ty: &str) -> Option<(u8, u8)> {
     ((1..=38).contains(&precision) && scale <= precision).then_some((precision, scale))
 }
 
-
 fn bad(ty: &str) -> Reject {
     Reject { code: "WIRE.BAD_VALUE", msg: format!("`{ty}` 타입에 맞지 않는 값") }
 }
@@ -118,8 +117,6 @@ pub fn parse(facts: &Value, ty: &str, value: &Value) -> Result<(String, &'static
     }
 }
 
-
-
 #[cfg(test)]
 mod scalar_domain_tests {
     use super::*;
@@ -128,9 +125,9 @@ mod scalar_domain_tests {
     #[test]
     fn normalized_decimal_descriptor_has_one_canonical_domain() {
         for (ty, expected) in [
-            ("Decimal<1,0>", Some((1,0))),
-            ("Decimal<38,38>", Some((38,38))),
-            ("Decimal<5,2>", Some((5,2))),
+            ("Decimal<1,0>", Some((1, 0))),
+            ("Decimal<38,38>", Some((38, 38))),
+            ("Decimal<5,2>", Some((5, 2))),
             ("Decimal<0,0>", None),
             ("Decimal<39,0>", None),
             ("Decimal<5,6>", None),

@@ -104,7 +104,11 @@ pub fn remaining_write_ms(started: std::time::Instant) -> Result<u64, Reject> {
 pub async fn refresh_write_timeout(tx: &Transaction<'_>, started: std::time::Instant) -> Result<(), Reject> {
     let ms = remaining_write_ms(started)?;
     tx.batch_execute(&format!("SET LOCAL statement_timeout = '{ms}ms'")).await.map_err(|error| {
-        if connection_failed(&error) { lost_before_commit() } else { classify_write_error("쓰기 기한 설정", error) }
+        if connection_failed(&error) {
+            lost_before_commit()
+        } else {
+            classify_write_error("쓰기 기한 설정", error)
+        }
     })
 }
 
@@ -1160,7 +1164,11 @@ async fn effects(
                 check_created_ranges = true;
                 format!(
                     "INSERT INTO {} AS u ({}) SELECT {} FROM {} t WHERE t.id = ANY({ip}) RETURNING COALESCE(({}), TRUE)",
-                    table(target), cols.join(", "), vals.join(", "), table(res), ranged.join(" OR ")
+                    table(target),
+                    cols.join(", "),
+                    vals.join(", "),
+                    table(res),
+                    ranged.join(" OR ")
                 )
             }
         } else {
@@ -1698,10 +1706,16 @@ mod integer_assignment_range_tests {
             "unbounded":{"ty":"Int","range":null},
             "label":{"ty":"Text","range":[1,10]}
         }}}});
-        assert_eq!(integer_range_violation(&facts,"Item","amount","t").unwrap().as_deref(), Some("COALESCE(t.amount NOT BETWEEN -10 AND 20, TRUE)"));
-        assert_eq!(integer_range_violation(&facts,"Item","optional","u").unwrap().as_deref(), Some("COALESCE(u.optional NOT BETWEEN 0 AND 5, FALSE)"));
-        assert_eq!(integer_range_violation(&facts,"Item","unbounded","t").unwrap(), None);
-        assert_eq!(integer_range_violation(&facts,"Item","label","t").unwrap(), None);
+        assert_eq!(
+            integer_range_violation(&facts, "Item", "amount", "t").unwrap().as_deref(),
+            Some("COALESCE(t.amount NOT BETWEEN -10 AND 20, TRUE)")
+        );
+        assert_eq!(
+            integer_range_violation(&facts, "Item", "optional", "u").unwrap().as_deref(),
+            Some("COALESCE(u.optional NOT BETWEEN 0 AND 5, FALSE)")
+        );
+        assert_eq!(integer_range_violation(&facts, "Item", "unbounded", "t").unwrap(), None);
+        assert_eq!(integer_range_violation(&facts, "Item", "label", "t").unwrap(), None);
     }
 }
 

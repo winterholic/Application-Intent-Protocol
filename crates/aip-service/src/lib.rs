@@ -1046,8 +1046,7 @@ fn definition_catalog(facts: &Value, wire: Wire) -> Value {
         }
         for (name, extension) in body["extensions"].as_object().into_iter().flatten() {
             if extension["internal"] != true
-                && ((extension["kind"] == "read" && extension["effect"] == "none")
-                    || (extension["kind"] == "write" && extension["effect"] == "db"))
+                && ((extension["kind"] == "read" && extension["effect"] == "none") || (extension["kind"] == "write" && extension["effect"] == "db"))
             {
                 extensions.push(json!({"name":format!("{resource}.{name}"),"kind":extension["kind"],"deadlineMs":extension["deadlineMs"]}));
             }
@@ -1099,14 +1098,17 @@ fn resource_change_details(before: &Value, after: &Value) -> Value {
                 members.insert(section.to_string(), named_changes(&old[section], &new[section]));
             }
         }
-        details.insert(name.clone(), json!({
-            "sections":named_changes(old, new),
-            "members":members,
-            "identityChanged":old["idKind"] != new["idKind"]
-                || old["fields"]["id"] != new["fields"]["id"]
-                || old["sharedPrimaryKey"] != new["sharedPrimaryKey"],
-            "rowPolicyChanged":old["rowRead"] != new["rowRead"],
-        }));
+        details.insert(
+            name.clone(),
+            json!({
+                "sections":named_changes(old, new),
+                "members":members,
+                "identityChanged":old["idKind"] != new["idKind"]
+                    || old["fields"]["id"] != new["fields"]["id"]
+                    || old["sharedPrimaryKey"] != new["sharedPrimaryKey"],
+                "rowPolicyChanged":old["rowRead"] != new["rowRead"],
+            }),
+        );
     }
     Value::Object(details)
 }
@@ -1140,8 +1142,7 @@ fn definition_diff(before: &Value, after: &Value, wire: Wire) -> Value {
 }
 
 fn explain_read(facts: &Value, request: &Value, wire: Wire, actor: Option<i64>, now: &str, sql: bool) -> Result<Value, Value> {
-    let (now, _) = spike_v2_read::scalar::parse(facts, "Time", &json!(now))
-        .map_err(|_| error("WIRE.BAD_VALUE", "--now must be an RFC3339 Time"))?;
+    let (now, _) = spike_v2_read::scalar::parse(facts, "Time", &json!(now)).map_err(|_| error("WIRE.BAD_VALUE", "--now must be an RFC3339 Time"))?;
     let caller = spike_v2_read::plan::Caller { actor_id: actor, now };
     let plan = spike_v2_read::plan::plan_read_with_wire(facts, request, &caller, wire.id_wire())
         .map_err(|reject| error(reject.code, "Read planning rejected the request"))?;
@@ -2901,7 +2902,7 @@ mod binding_generation_tests {
     fn local_diff_lists_changed_members_without_dumping_policy_values() {
         let before = json!({"Item":{"fields":{"id":{"ty":"Id<Item>"},"name":{"ty":"Text"}},"rowRead":{"lit":false},"transitions":{"mark":{"allow":{"lit":false}}}}});
         let mut after = before.clone();
-        after["Item"]["fields"]["name"]["range"] = json!([1,20]);
+        after["Item"]["fields"]["name"]["range"] = json!([1, 20]);
         after["Item"]["fields"]["active"] = json!({"ty":"Bool"});
         after["Item"]["rowRead"] = json!({"privateMarker":"not-for-the-report"});
         let report = resource_change_details(&before, &after);

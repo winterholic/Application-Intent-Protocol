@@ -13,11 +13,11 @@ fn caller(actor_id: i64) -> Caller {
 async fn bounded_update_uses_child_identity_type_for_both_mixed_id_directions() {
     let schema = format!("aip_mixed_effect_{}", std::process::id());
     sqlgen::set_schema(&schema);
-    for (parent, child, parent_id, child_id) in [
-        ("Id", "Uuid", "100", "aaaaaaaa-0000-4000-8000-000000000001"),
-        ("Uuid", "Id", "bbbbbbbb-0000-4000-8000-000000000001", "200"),
-    ] {
-        let source = format!(r#"
+    for (parent, child, parent_id, child_id) in
+        [("Id", "Uuid", "100", "aaaaaaaa-0000-4000-8000-000000000001"), ("Uuid", "Id", "bbbbbbbb-0000-4000-8000-000000000001", "200")]
+    {
+        let source = format!(
+            r#"
 resource Member {{ fields {{ id: Id }} }}
 actor Member
 resource Parent {{
@@ -35,7 +35,8 @@ resource Child {{
   fields {{ id: {child}; parent: Parent; done: Bool }}
   rows read when false
 }}
-"#);
+"#
+        );
         let facts = load_str(&source, Form::A).unwrap_or_else(|errors| panic!("{errors:?}")).execution;
         let mut db = connect_with_url(DB).await.unwrap();
         for statement in sqlgen::create_ddl_in(&schema, &facts).unwrap() {
@@ -45,12 +46,20 @@ resource Child {{
             "INSERT INTO {schema}.member(id) VALUES (1);
              INSERT INTO {schema}.parent(id,owner_id,done) VALUES ('{parent_id}',1,false);
              INSERT INTO {schema}.child(id,parent_id,done) VALUES ('{child_id}','{parent_id}',false)"
-        )).await.unwrap();
+        ))
+        .await
+        .unwrap();
         let tx = db.transaction().await.unwrap();
         let result = spike_v3_write::apply_in_with_wire(
-            &tx, &facts, &json!({"apply":"Parent.finish","target":{"ids":[parent_id]}}),
-            &caller(1), &Knobs::default(), spike_v2_read::id_wire::IdWire::DecimalString,
-        ).await.unwrap();
+            &tx,
+            &facts,
+            &json!({"apply":"Parent.finish","target":{"ids":[parent_id]}}),
+            &caller(1),
+            &Knobs::default(),
+            spike_v2_read::id_wire::IdWire::DecimalString,
+        )
+        .await
+        .unwrap();
         assert_eq!(result.changed.len(), 1);
         tx.commit().await.unwrap();
         assert!(db.query_one(&format!("SELECT done FROM {schema}.child"), &[]).await.unwrap().get::<_, bool>(0));

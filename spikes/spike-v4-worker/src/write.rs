@@ -592,7 +592,11 @@ async fn run_write_in(
     let token = crate::grant_token('w', invoke_id);
     set_remaining_statement_timeout(tx, expires, None).await?;
     tx.batch_execute("SET LOCAL TimeZone = 'UTC'").await.map_err(|error| {
-        if connection_failed(&error) { lost_before_commit() } else { classify_write_error("세션 설정", error) }
+        if connection_failed(&error) {
+            lost_before_commit()
+        } else {
+            classify_write_error("세션 설정", error)
+        }
     })?;
     w.send_before(&json!({ "type": "invoke", "invoke": invoke_id, "impl": x["implementation"], "input": input, "token": token }), expires).await?;
     // ctx 쓰기가 한 번이라도 실패하면 확장이 오류를 잡고 성공을 돌려줘도 커밋하지 않는다(트랜잭션 오염 방지).

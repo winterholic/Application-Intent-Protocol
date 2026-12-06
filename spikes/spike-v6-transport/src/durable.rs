@@ -1509,8 +1509,7 @@ impl spike_v4_worker::JobHost for Host {
     }
 }
 fn pure_nested_operation(operation: &Value) -> bool {
-    operation["effect"] == "none"
-        && operation["access"].as_object().is_some_and(|access| access.is_empty())
+    operation["effect"] == "none" && operation["access"].as_object().is_some_and(|access| access.is_empty())
 }
 
 fn nested_worker_failure_is_retryable(operation: &Value, result: &std::result::Result<Value, Reject>) -> bool {
@@ -1541,14 +1540,7 @@ fn validate_http_effect_input(input: &Value, webhook: bool) -> Result<()> {
     Ok(())
 }
 
-fn nested_job_capabilities(
-    facts: &Value,
-    name: &str,
-    input: &Value,
-    wire: IdWire,
-    parent_caps: &[String],
-    depth: usize,
-) -> Result<Vec<String>> {
+fn nested_job_capabilities(facts: &Value, name: &str, input: &Value, wire: IdWire, parent_caps: &[String], depth: usize) -> Result<Vec<String>> {
     if depth >= 8 {
         return Err("WIRE.COST_EXCEEDED");
     }
@@ -1693,10 +1685,13 @@ impl Host {
                 {
                     // The request digest was verified above. Reopen the same journal
                     // entry instead of deleting it and permitting a different input.
-                    let reopened = tx.execute(
-                        &format!("UPDATE {s}.aip_effects SET state='PENDING',result=NULL WHERE run_id=$1 AND effect_key=$2 AND state='FAILED'"),
-                        &[&self.lease.run_id, &effect_key],
-                    ).await.map_err(db_error)?;
+                    let reopened = tx
+                        .execute(
+                            &format!("UPDATE {s}.aip_effects SET state='PENDING',result=NULL WHERE run_id=$1 AND effect_key=$2 AND state='FAILED'"),
+                            &[&self.lease.run_id, &effect_key],
+                        )
+                        .await
+                        .map_err(db_error)?;
                     if reopened != 1 {
                         return Err("WIRE.EFFECT_UNKNOWN");
                     }
@@ -1855,12 +1850,13 @@ impl Host {
                         return Err(code);
                     }
                     Err(None) => {
-                        let marked = tx.execute(
-                            &format!("UPDATE {s}.aip_effects SET state='UNKNOWN' WHERE run_id=$1 AND effect_key=$2 AND state='PENDING'"),
-                            &[&self.lease.run_id, &effect_key],
-                        )
-                        .await
-                        .map_err(db_error)?;
+                        let marked = tx
+                            .execute(
+                                &format!("UPDATE {s}.aip_effects SET state='UNKNOWN' WHERE run_id=$1 AND effect_key=$2 AND state='PENDING'"),
+                                &[&self.lease.run_id, &effect_key],
+                            )
+                            .await
+                            .map_err(db_error)?;
                         if marked != 1 {
                             return Err("WIRE.EFFECT_UNKNOWN");
                         }
@@ -1957,12 +1953,13 @@ impl Host {
                     None
                 };
                 if let Some(marker) = retry_marker {
-                    let marked = tx.execute(
-                        &format!("UPDATE {s}.aip_effects SET state='FAILED',result=$3 WHERE run_id=$1 AND effect_key=$2 AND state='PENDING'"),
-                        &[&self.lease.run_id, &effect_key, &marker],
-                    )
-                    .await
-                    .map_err(db_error)?;
+                    let marked = tx
+                        .execute(
+                            &format!("UPDATE {s}.aip_effects SET state='FAILED',result=$3 WHERE run_id=$1 AND effect_key=$2 AND state='PENDING'"),
+                            &[&self.lease.run_id, &effect_key, &marker],
+                        )
+                        .await
+                        .map_err(db_error)?;
                     if marked != 1 {
                         return Err("WIRE.EFFECT_UNKNOWN");
                     }
@@ -1974,12 +1971,13 @@ impl Host {
                     Ok(value) => ("SUCCEEDED", value.clone()),
                     Err(e) => ("FAILED", json!({"code":e.code})),
                 };
-                let updated = tx.execute(
-                    &format!("UPDATE {s}.aip_effects SET state=$3,result=$4 WHERE run_id=$1 AND effect_key=$2 AND state='PENDING'"),
-                    &[&self.lease.run_id, &effect_key, &state, &value],
-                )
-                .await
-                .map_err(db_error)?;
+                let updated = tx
+                    .execute(
+                        &format!("UPDATE {s}.aip_effects SET state=$3,result=$4 WHERE run_id=$1 AND effect_key=$2 AND state='PENDING'"),
+                        &[&self.lease.run_id, &effect_key, &state, &value],
+                    )
+                    .await
+                    .map_err(db_error)?;
                 if updated != 1 {
                     return Err("WIRE.EFFECT_UNKNOWN");
                 }
@@ -2026,14 +2024,15 @@ impl Host {
         if bundle(&self.rt)? != self.lease.implementation {
             return Err("WIRE.IMPLEMENTATION_CHANGED");
         }
-        let inserted = tx.execute(
-            &format!(
-                "INSERT INTO {s}.aip_effects(run_id,effect_key,request_digest,state,result) VALUES($1,$2,$3,'FAILED',$4) ON CONFLICT DO NOTHING"
-            ),
-            &[&self.lease.run_id, &effect_key, &digest, &json!({"code":code})],
-        )
-        .await
-        .map_err(db_error)?;
+        let inserted = tx
+            .execute(
+                &format!(
+                    "INSERT INTO {s}.aip_effects(run_id,effect_key,request_digest,state,result) VALUES($1,$2,$3,'FAILED',$4) ON CONFLICT DO NOTHING"
+                ),
+                &[&self.lease.run_id, &effect_key, &digest, &json!({"code":code})],
+            )
+            .await
+            .map_err(db_error)?;
         // The original relational transaction rolled back. An unexpected
         // existing journal entry is not evidence that this failure was recorded.
         if inserted != 1 {
@@ -2148,7 +2147,9 @@ mod safety_tests {
         for invalid in [json!({"key":"k"}), json!({"key":"k","input":{},"url":"https://example.test"}), json!({"key":"k","input":{},"extra":1})] {
             assert_eq!(validate_http_effect_input(&invalid, false), Err("WIRE.BAD_VALUE"));
         }
-        for invalid in [json!({"key":"k","input":{}}), json!({"key":"k","input":{},"url":null}), json!({"key":"","input":{},"url":"https://example.test"})] {
+        for invalid in
+            [json!({"key":"k","input":{}}), json!({"key":"k","input":{},"url":null}), json!({"key":"","input":{},"url":"https://example.test"})]
+        {
             assert_eq!(validate_http_effect_input(&invalid, true), Err("WIRE.BAD_VALUE"));
         }
     }
@@ -2217,8 +2218,16 @@ mod safety_tests {
 
     #[test]
     fn nested_effect_errors_preserve_uncertainty_and_infrastructure_codes() {
-        for code in ["WIRE.COMMIT_UNKNOWN", "WIRE.EFFECT_UNKNOWN", "WIRE.DB_UNAVAILABLE", "WIRE.IDEMPOTENCY_MISMATCH",
-                     "WIRE.UNAUTHENTICATED", "WIRE.DEPLOYMENT_CHANGED", "WIRE.IMPLEMENTATION_CHANGED", "WIRE.WORKER_FAILED"] {
+        for code in [
+            "WIRE.COMMIT_UNKNOWN",
+            "WIRE.EFFECT_UNKNOWN",
+            "WIRE.DB_UNAVAILABLE",
+            "WIRE.IDEMPOTENCY_MISMATCH",
+            "WIRE.UNAUTHENTICATED",
+            "WIRE.DEPLOYMENT_CHANGED",
+            "WIRE.IMPLEMENTATION_CHANGED",
+            "WIRE.WORKER_FAILED",
+        ] {
             assert_eq!(step_error(code), code);
             assert_eq!(data_error(code), code);
         }

@@ -492,10 +492,7 @@ async fn apply_attempt(
         return err(error);
     }
     match tx
-        .execute(
-            &format!("UPDATE {s}.aip_idem SET result=$3::text::jsonb WHERE principal=$1 AND key=$2"),
-            &[&principal, &key, &result.to_string()],
-        )
+        .execute(&format!("UPDATE {s}.aip_idem SET result=$3::text::jsonb WHERE principal=$1 AND key=$2"), &[&principal, &key, &result.to_string()])
         .await
     {
         Ok(1) => {}

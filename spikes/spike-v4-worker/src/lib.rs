@@ -856,9 +856,10 @@ pub(crate) fn grant_token(kind: char, invoke_id: u64) -> String {
 // it before dispatching any managed effect; a malformed call is not a business
 // rejection that a worker can catch and turn into success.
 fn managed_call_frame(message: &Value) -> Result<(&str, &str), Reject> {
-    let valid = message.as_object().is_some_and(|object| {
-        object.len() == 6 && ["type", "call", "token", "op", "name", "input"].iter().all(|key| object.contains_key(*key))
-    }) && message["type"] == "call"
+    let valid = message
+        .as_object()
+        .is_some_and(|object| object.len() == 6 && ["type", "call", "token", "op", "name", "input"].iter().all(|key| object.contains_key(*key)))
+        && message["type"] == "call"
         && message["call"].as_u64().is_some_and(|id| id > 0 && id <= 9_007_199_254_740_991)
         && message["token"].as_str().is_some_and(|token| !token.is_empty());
     let op = message["op"].as_str().filter(|name| !name.is_empty());
@@ -877,8 +878,14 @@ mod managed_call_frame_tests {
     fn only_complete_worker_call_frames_reach_the_managed_host() {
         let valid = json!({"type":"call","call":1,"token":"grant","op":"http","name":"provider","input":{"key":"k","input":{}}});
         assert_eq!(managed_call_frame(&valid).unwrap(), ("http", "provider"));
-        for (key, value) in [("call", json!(0)), ("call", json!("1")), ("call", json!(9007199254740992u64)),
-                             ("token", json!(null)), ("op", json!("")), ("name", json!([]))] {
+        for (key, value) in [
+            ("call", json!(0)),
+            ("call", json!("1")),
+            ("call", json!(9007199254740992u64)),
+            ("token", json!(null)),
+            ("op", json!("")),
+            ("name", json!([])),
+        ] {
             let mut invalid = valid.clone();
             invalid[key] = value;
             assert_eq!(managed_call_frame(&invalid).unwrap_err().code, "WIRE.BAD_VALUE");
