@@ -293,6 +293,21 @@ def _well_formed_bundle_result(response: dict, request: dict) -> bool:
     return a == len(applied) and c == len(created)
 
 
+def _well_formed_write_success(response: dict, request: dict) -> bool:
+    tags = response.get("tags")
+    if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+        return False
+    if any(key in response and type(response[key]) is not bool for key in ("replayed", "recovered")):
+        return False
+    if "atomic" in request or "compose" in request:
+        return _well_formed_bundle_result(response, request)
+    if isinstance(request.get("extension"), str):
+        return isinstance(response.get("output"), dict)
+    if isinstance(request.get("apply"), str):
+        return isinstance(response.get("changed"), list) and isinstance(response.get("unchanged"), list)
+    return False
+
+
 class _Body(dict):
     """A parsed JSON object that remembers the request id of its reply. The body itself is the server's, unchanged."""
 
@@ -510,9 +525,8 @@ class Client:
             # A pending key may have committed in an earlier apply() invocation, not just this retry loop.
             if code in _UNSETTLED or ((previous is not None or attempt > 0) and code in _NOT_EXECUTED):
                 continue
-            # A bundle or compose that reports success must say what it changed and created; otherwise the commit is
-            # unconfirmed and the same key is sent again to read the stored result.
-            if response.get("ok") is True and ("atomic" in snapshot or "compose" in snapshot) and not _well_formed_bundle_result(response, snapshot):
+            # A malformed success never settles a write. Keep the key for recovery in every request shape.
+            if response.get("ok") is True and not _well_formed_write_success(response, snapshot):
                 continue
             del self._pending[key]
             request_id = _request_id(response)
