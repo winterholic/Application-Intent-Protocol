@@ -804,7 +804,11 @@ impl AuthenticatorImpl {
         };
 
         if let Some(row) = row_opt {
-            let _ = db.batch_execute("COMMIT").await;
+            if !commit_succeeded(tokio::time::timeout(DB_TIMEOUT, db.batch_execute("COMMIT")).await) {
+                let _ = db.batch_execute("ROLLBACK").await;
+                lookup.finish().await;
+                return Err(AuthError::Unavailable);
+            }
             lookup.finish().await;
             let actor_id: i64 = row.try_get(0).map_err(|_| AuthError::Unavailable)?;
             let enabled: bool = row.try_get(1).map_err(|_| AuthError::Unavailable)?;
