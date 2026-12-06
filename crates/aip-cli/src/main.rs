@@ -139,6 +139,12 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<ExitCode> {
+    // Keep the existing clap --version output byte-compatible for package tools.
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.len() == 2 && ((args[0] == "--version" && args[1] == "--verbose") || (args[0] == "--verbose" && args[1] == "--version")) {
+        println!("aip {}\ncommit: {}", env!("CARGO_PKG_VERSION"), env!("AIP_BUILD_GIT_SHA"));
+        return Ok(ExitCode::SUCCESS);
+    }
     let cli = Cli::parse();
     match cli.cmd {
         Cmd::Service { command } => Ok(aip_service::execute(command)),
