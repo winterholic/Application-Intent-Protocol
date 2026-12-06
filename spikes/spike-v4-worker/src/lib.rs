@@ -762,8 +762,7 @@ async fn invoke_contract(
                         if managed_calls > jh.call_limit() {
                             return rej("WIRE.COST_EXCEEDED", "job capability 호출 상한");
                         }
-                        let op = m["op"].as_str().unwrap_or("");
-                        let name = m["name"].as_str().unwrap_or("");
+                        let (op, name) = managed_call_frame(&m)?;
                         let declared = x["access"]
                             .as_object()
                             .into_iter()
@@ -853,6 +852,46 @@ pub(crate) fn grant_token(kind: char, invoke_id: u64) -> String {
     format!("{kind}{invoke_id}-{hex}")
 }
 
+// Both official worker runtimes send the same six-field call frame. Validate
+// it before dispatching any managed effect; a malformed call is not a business
+// rejection that a worker can catch and turn into success.
+fn managed_call_frame(message: &Value) -> Result<(&str, &str), Reject> {
+    let valid = message.as_object().is_some_and(|object| {
+        object.len() == 6 && ["type", "call", "token", "op", "name", "input"].iter().all(|key| object.contains_key(*key))
+    }) && message["type"] == "call"
+        && message["call"].as_u64().is_some_and(|id| id > 0 && id <= 9_007_199_254_740_991)
+        && message["token"].as_str().is_some_and(|token| !token.is_empty());
+    let op = message["op"].as_str().filter(|name| !name.is_empty());
+    let name = message["name"].as_str().filter(|name| !name.is_empty());
+    match (valid, op, name) {
+        (true, Some(op), Some(name)) => Ok((op, name)),
+        _ => rej("WIRE.BAD_VALUE", "managed ctx 요청 형식 오류"),
+    }
+}
+
+#[cfg(test)]
+mod managed_call_frame_tests {
+    use super::*;
+
+    #[test]
+    fn only_complete_worker_call_frames_reach_the_managed_host() {
+        let valid = json!({"type":"call","call":1,"token":"grant","op":"http","name":"provider","input":{"key":"k","input":{}}});
+        assert_eq!(managed_call_frame(&valid).unwrap(), ("http", "provider"));
+        for (key, value) in [("call", json!(0)), ("call", json!("1")), ("call", json!(9007199254740992u64)),
+                             ("token", json!(null)), ("op", json!("")), ("name", json!([]))] {
+            let mut invalid = valid.clone();
+            invalid[key] = value;
+            assert_eq!(managed_call_frame(&invalid).unwrap_err().code, "WIRE.BAD_VALUE");
+        }
+        let mut missing = valid.clone();
+        missing.as_object_mut().unwrap().remove("input");
+        assert!(managed_call_frame(&missing).is_err());
+        let mut extra = valid;
+        extra["actor"] = json!("injected");
+        assert!(managed_call_frame(&extra).is_err());
+    }
+}
+
 // These codes are from the trusted host, not worker-supplied done.error messages.
 fn fatal_job_host_error(code: &str) -> bool {
     matches!(
@@ -867,6 +906,7 @@ fn fatal_job_host_error(code: &str) -> bool {
             | "WIRE.EFFECT_UNKNOWN"
             | "WIRE.COMMIT_UNKNOWN"
             | "WIRE.DB_UNAVAILABLE"
+            | "WIRE.IDEMPOTENCY_MISMATCH"
             | "WIRE.BAD_VALUE"
     )
 }
@@ -884,6 +924,7 @@ mod job_host_failure_tests {
             "WIRE.WORKER_FAILED",
             "WIRE.LEASE_LOST",
             "WIRE.COMMIT_UNKNOWN",
+            "WIRE.IDEMPOTENCY_MISMATCH",
         ] {
             assert!(fatal_job_host_error(code), "{code}");
         }
