@@ -363,7 +363,8 @@ async fn handle_apply(db: &mut Client, facts: &Value, body: &Value, caller: &Cal
             spike_v3_write::retry_backoff(attempt).await;
         }
     };
-    match tokio::time::timeout(std::time::Duration::from_millis(spike_v3_write::WRITE_DEADLINE_MS), operation).await {
+    let expires = tokio::time::Instant::from_std(started + std::time::Duration::from_millis(spike_v3_write::WRITE_DEADLINE_MS));
+    match tokio::time::timeout_at(expires, operation).await {
         Ok(result) => result,
         Err(_) if commit_sent.load(std::sync::atomic::Ordering::SeqCst) => json!({"ok":false,"code":"WIRE.COMMIT_UNKNOWN"}),
         Err(_) => json!({"ok":false,"code":"WIRE.DEADLINE_EXCEEDED"}),
@@ -390,9 +391,13 @@ async fn apply_attempt(
         Err(e) if spike_v3_write::connection_failed(&e) => return lost_before_commit(),
         Err(_) => return json!({ "ok": false, "code": "WIRE.INTERNAL" }),
     };
+    let ms = match spike_v3_write::remaining_write_ms(started) {
+        Ok(ms) => ms,
+        Err(error) => return err(error),
+    };
     if let Err(error) = tx
         .batch_execute(&format!(
-            "{}; SET LOCAL statement_timeout = '2000ms'; SET LOCAL TimeZone = 'UTC'",
+            "{}; SET LOCAL statement_timeout = '{ms}ms'; SET LOCAL TimeZone = 'UTC'",
             spike_v3_write::isolation_sql(serializable)
         ))
         .await
@@ -405,6 +410,9 @@ async fn apply_attempt(
         return if spike_v3_write::connection_failed(&error) { lost_before_commit() } else { err(classify_write_error("멱등 잠금", error)) };
     }
     // 조회 오류를 버리면 이미 중단된 트랜잭션에서 다음 문장이 25P02로 실패해 재시도 가능한 충돌이 WIRE.INTERNAL로 바뀐다.
+    if let Err(error) = spike_v3_write::refresh_write_timeout(&tx, started).await {
+        return err(error);
+    }
     let stored = match tx
         .query_opt(format!("SELECT request, result::text FROM {s}.aip_idem WHERE principal = $1 AND key = $2").as_str(), &[&principal, &key])
         .await
@@ -439,6 +447,9 @@ async fn apply_attempt(
         Ok(request) => request,
         Err(e) => return err(Reject { code: e.code, msg: e.msg }),
     };
+    if let Err(error) = spike_v3_write::refresh_write_timeout(&tx, started).await {
+        return err(error);
+    }
     if let Err(error) = tx
         .execute(
             &format!("INSERT INTO {s}.aip_idem (principal, key, request, result) VALUES ($1, $2, $3, '{{}}'::jsonb)"),
@@ -464,12 +475,21 @@ async fn apply_attempt(
         };
     }
     // 전이 하나, 묶음(atomic), 조합(compose)은 같은 트랜잭션·같은 멱등 키·같은 커밋 시점 검사를 쓴다.
+    if let Err(error) = spike_v3_write::refresh_write_timeout(&tx, started).await {
+        return err(error);
+    }
     let result = match run_write(&tx, facts, &write_req, caller, &knobs, wire).await {
         Ok(result) => result,
         Err(e) => return err(spike_v3_write::before_commit_rejection(&tx, e)),
     };
+    if let Err(error) = spike_v3_write::refresh_write_timeout(&tx, started).await {
+        return err(error);
+    }
     if let Err(e) = checks_in(&tx, facts, caller, &knobs).await {
         return err(spike_v3_write::before_commit_rejection(&tx, e));
+    }
+    if let Err(error) = spike_v3_write::refresh_write_timeout(&tx, started).await {
+        return err(error);
     }
     match tx
         .execute(
@@ -483,7 +503,10 @@ async fn apply_attempt(
         Err(error) if spike_v3_write::connection_failed(&error) => return lost_before_commit(),
         Err(error) => return err(classify_write_error("멱등 기록", error)),
     }
-    if started.elapsed().as_millis() + u128::from(spike_v3_write::COMMIT_MARGIN_MS) >= u128::from(spike_v3_write::WRITE_DEADLINE_MS) {
+    if let Err(error) = spike_v3_write::refresh_write_timeout(&tx, started).await {
+        return err(error);
+    }
+    if !spike_v3_write::remaining_write_ms(started).is_ok_and(|ms| ms >= spike_v3_write::COMMIT_MARGIN_MS) {
         return json!({"ok":false,"code":"WIRE.DEADLINE_EXCEEDED"});
     }
     commit_attempt(tx, commit_sent, result).await
