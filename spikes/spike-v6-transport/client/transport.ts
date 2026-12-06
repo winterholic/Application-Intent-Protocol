@@ -29,48 +29,58 @@ function validWriteResponse(res: any, wire?: IdWireKind, extensionWrite = false,
   if (res?.ok === false) return typeof res.code === "string" && (wire === undefined || res.msg === undefined || typeof res.msg === "string");
   if (res?.ok !== true || !Array.isArray(res.tags) || !res.tags.every((tag: unknown) => typeof tag === "string")) return false;
   if (extensionWrite) return res.output !== null && typeof res.output === "object" && !Array.isArray(res.output);
-  // 묶음·조합 결과: 연산마다 바뀐 id와 만든 행. 만든 행의 id는 `id` 열이 없는 resource면 null이다.
-  if (res.applied !== undefined || res.created !== undefined) {
-    // Verify the actual JSON arrays before using their lengths to allocate storage.
-    if (!Array.isArray(res.applied) || !Array.isArray(res.created)) return false;
-    // 각 `applied` 행이 어느 resource의 것인지로 id 종류(Uuid·정수)를 고른다. compose는 단계마다 행을 더해 연산 번호와 행 번호가 어긋나므로,
-    // 묶음 안에 compose가 있으면 서버가 주는 `ops[i].applied = [시작, 끝)`으로 행을 연산에 맞춘다.
-    let appliedResources: (string | undefined)[];
-    if (!Array.isArray(request?.atomic)) {
-      appliedResources = Array(res.applied.length).fill(request?.compose);
-    } else if (res.ops !== undefined) {
-      appliedResources = [];
-      const spans = res.ops;
-      if (!Array.isArray(spans) || spans.length !== request.atomic.length) return false;
-      // Check a contiguous, bounded partition before allocating or iterating the response ranges.
-      // A tiny response with an enormous span must not consume unbounded CPU or produce sparse arrays.
-      let appliedEnd = 0, createdEnd = 0;
-      for (const [index, op] of request.atomic.entries()) {
-        const span = spans[index]?.applied;
-        const created = spans[index]?.created;
-        const bounded = (range: unknown, start: number, length: number): range is [number, number] =>
-          Array.isArray(range) && range.length === 2 && range.every(Number.isSafeInteger) &&
-          range[0] === start && range[1] >= start && range[1] <= length;
-        if (!bounded(span, appliedEnd, res.applied.length) || !bounded(created, createdEnd, res.created.length)) return false;
-        const kind = typeof op?.apply === "string" ? "apply" : typeof op?.compose === "string" ? "compose" : typeof op?.create === "string" ? "create" : undefined;
-        if (!kind || spans[index]?.kind !== kind) return false;
-        if (kind === "create" && span[0] !== span[1]) return false;
-        const resource = kind === "apply" ? op.apply.split(".")[0] : kind === "compose" ? op.compose : undefined;
-        for (let row = span[0]; row < span[1]; row++) appliedResources.push(resource);
-        appliedEnd = span[1];
-        createdEnd = created[1];
+  const atomic = Array.isArray(request?.atomic);
+  const composed = typeof request?.compose === "string";
+  // A successful bundle/compose has a different result shape from an apply.
+  // Validate the operation order and cardinalities against the request, not merely
+  // a partition of whatever rows happened to arrive in the response.
+  if (atomic || composed || res.applied !== undefined || res.created !== undefined) {
+    if ((!atomic && !composed) || !Array.isArray(res.applied) || !Array.isArray(res.created)) return false;
+    const operations = atomic ? request.atomic : [request];
+    const spans = res.ops;
+    if (spans !== undefined && (!atomic || !Array.isArray(spans) || spans.length !== operations.length)) return false;
+    if (atomic && spans === undefined && operations.some((op: any) => typeof op?.compose === "string")) return false;
+    let appliedEnd = 0, createdEnd = 0;
+    const idsOk = (ids: unknown, resource: string) => Array.isArray(ids) && ids.every(id => valid(id, resource));
+    const appliedRow = (resource: string): boolean => {
+      const row = res.applied[appliedEnd++];
+      return row !== null && typeof row === "object" && idsOk(row.changed, resource) && idsOk(row.unchanged, resource);
+    };
+    const createdRows = (resource: string, count: number): boolean => {
+      if (count > res.created.length - createdEnd) return false;
+      for (let i = 0; i < count; i++) {
+        const row = res.created[createdEnd++];
+        if (row === null || typeof row !== "object" || row.resource !== resource ||
+            (row.id !== null && !valid(row.id, resource))) return false;
       }
-      if (appliedEnd !== res.applied.length || createdEnd !== res.created.length) return false;
-    } else {
-      // Historical responses without ops are unambiguous only when no compose is present.
-      if (request.atomic.some((op:any)=>typeof op?.compose==="string")) return false;
-      appliedResources = request.atomic.filter((op:any)=>typeof op?.apply==="string").map((op:any)=>op.apply.split(".")[0]);
-      if (appliedResources.length !== res.applied.length) return false;
+      return true;
+    };
+    const exactSpan = (range: unknown, start: number, end: number): boolean =>
+      Array.isArray(range) && range.length === 2 && range[0] === start && range[1] === end;
+    for (const [index, op] of operations.entries()) {
+      const a = appliedEnd, c = createdEnd;
+      let kind: string;
+      if (typeof op?.apply === "string") {
+        kind = "apply";
+        if (!appliedRow(op.apply.split(".")[0])) return false;
+      } else if (typeof op?.compose === "string") {
+        kind = "compose";
+        if (!Array.isArray(op.steps) || !Array.isArray(op.targets?.ids) || op.targets.ids.length === 0) return false;
+        for (const step of op.steps) {
+          if (typeof step?.transition === "string") {
+            if (!appliedRow(op.compose)) return false;
+          } else if (typeof step?.create === "string") {
+            if (!createdRows(step.create, op.targets.ids.length)) return false;
+          } else return false;
+        }
+      } else if (typeof op?.create === "string") {
+        kind = "create";
+        if (!createdRows(op.create, 1)) return false;
+      } else return false;
+      if (spans !== undefined && (spans[index]?.kind !== kind ||
+          !exactSpan(spans[index]?.applied, a, appliedEnd) || !exactSpan(spans[index]?.created, c, createdEnd))) return false;
     }
-    const idsOk = (ids: unknown,resource:string|undefined) => Array.isArray(ids) && ids.every(id => valid(id,resource));
-    return res.applied.every((row: any,index:number) => row !== null && typeof row === "object" && idsOk(row.changed,appliedResources[index]) && idsOk(row.unchanged,appliedResources[index])) &&
-      res.created.every((row: any) => row !== null && typeof row === "object" && typeof row.resource === "string" &&
-        (row.id === null || valid(row.id,row.resource)));
+    return appliedEnd === res.applied.length && createdEnd === res.created.length;
   }
   return wire === undefined || [res.changed, res.unchanged].every(ids => Array.isArray(ids) && ids.every(id => valid(id,request?.apply?.split(".")[0])));
 }

@@ -88,3 +88,32 @@ test("standalone compose rejects fake array lengths before allocating result map
     await assert.rejects(connect(malformed).apply(compose, {key:"bad-array", retries:0}), WriteUnsettled);
   }
 });
+
+test("successful bundle and compose results must match the requested operation counts and created resources", async () => {
+  const compose = { compose: "Account", targets: { ids: [UUID] }, steps: [
+    { transition: "touch" }, { create: "Product", values: {} },
+  ] };
+  const request = { atomic: [{ create: "Account", values: {} }, compose] };
+  const committed = {
+    ok: true, tags: ["Account", "Product"],
+    applied: [{ changed: [UUID], unchanged: [] }],
+    created: [{ resource: "Account", id: UUID }, { resource: "Product", id: "7" }],
+    ops: [{ kind: "create", applied: [0, 0], created: [0, 1] }, { kind: "compose", applied: [0, 1], created: [1, 2] }],
+  };
+  assert.equal((await connect(committed).apply(request, {key:"valid", retries:0})).ok, true);
+  for (const response of [
+    { ok: true, tags: [], changed: [], unchanged: [] },
+    { ...committed, applied: [], ops: [{ ...committed.ops[0] }, { ...committed.ops[1], applied: [0, 0] }] },
+    { ...committed, created: [{ resource: "Account", id: UUID }, { resource: "Account", id: UUID }] },
+    { ...committed, created: [committed.created[0]], ops: [{ ...committed.ops[0] }, { ...committed.ops[1], created: [1, 1] }] },
+    { ...committed, ops: [{ ...committed.ops[0], created: [0, 2] }, { ...committed.ops[1], created: [2, 2] }] },
+  ]) {
+    await assert.rejects(connect(response).apply(request, {key:"wrong-shape", retries:0}), WriteUnsettled);
+  }
+  const standalone = { ...committed, created: [committed.created[1]], ops: undefined };
+  assert.equal((await connect(standalone).apply(compose, {key:"standalone", retries:0})).ok, true);
+  await assert.rejects(connect({ ...standalone, created: [] }).apply(compose, {key:"missing-create", retries:0}), WriteUnsettled);
+  const plain = { atomic: [{ create: "Product", values: {} }] };
+  assert.equal((await connect({ ok:true, tags:["Product"], applied:[], created:[{resource:"Product",id:"7"}] }).apply(plain, {key:"plain",retries:0})).ok,true);
+  await assert.rejects(connect({ ok:true,tags:["Product"],applied:[],created:[{resource:"Account",id:UUID}] }).apply(plain,{key:"wrong-create",retries:0}),WriteUnsettled);
+});
