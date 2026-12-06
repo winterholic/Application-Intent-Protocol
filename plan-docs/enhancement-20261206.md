@@ -72,3 +72,11 @@
 - `bcec0cd4`, `b8f80497` SDK-01/03: Python apply success의 비문자 code가 set membership TypeError로 복구를 중단하지 않도록 미확정 key 유지. operation descriptor가 객체가 아니거나 Enum values가 배열이 아닐 때 typed protocol error, Decimal precision/scale의 canonical bounded 표기 검사, 과도한 protocol version 정수 변환 예외 처리. 비정상 응답 후 같은 key 복구 및 descriptor 회귀 작성. 유효 공개 wire 변경 없음.
 - `597885a1` CORE-05: 기존 PostgreSQL Int 범위의 runtime enforcement가 arithmetic assignment만 검사하던 누락을 수정. transition의 일반 대입, update effect의 일반 대입, create effect의 명시 대입도 동일 transaction의 RETURNING 결과로 검사. nullable Int에는 NULL 허용, non-null에는 NULL 거절. 기존 DDL/fingerprint 유지, 범위 위반 BAD_VALUE 및 전체 rollback 정책 유지. SQL predicate 단위 회귀 추가. PostgreSQL 실제 rollback/효과 조합/외부 schema 회귀는 후속. DB default나 명시되지 않은 필드 및 다른 adapter의 범위 검증은 이번 범위 아님.
 - 검증: 원격 소스와 compiler/runtime 분기 대조 및 커밋 확인. Rust/Python 실제 실행, PG 회귀, fmt/clippy 미실시. 신규 SQL/권한 oracle 가능성 포함 후속 통합 검증 필요. 출시/태그/패키지 게시/운영 DB 작업 없음. 기존 10묶음 상태는 부분 반영 유지.
+
+### 7차 실행 기한·자원 회수 개선 (기준 c547c8bc)
+- `255ffe14` RUN-09/12/13: transport의 절대 expires를 PostgreSQL write worker 준비 경로에 전달할 수 있는 prepare_write_in_until 추가. 기존 호출 API 유지. worker 기동 이후 새 전체 deadline을 부여하지 않고 더 짧은 기한 사용. ctx apply/create/read 및 최종 checks 전 남은 예산 기준 statement_timeout 갱신, read 자체 budget도 상한으로 적용. 1ms 미만은 timeout=0(무제한)이 되지 않도록 거절. DB 연결 실패 분류 유지. 순수 budget 회귀 소스 추가.
+- `e95c6318` RUN-09/12: HTTP write extension의 idempotency claim transaction 재시도마다 남은 statement_timeout을 계산하고 동일 expires를 worker와 journal update 및 COMMIT까지 전달. COMMIT 전 timeout과 COMMIT 결과 불명 경계 유지. SQL별 timeout은 단계 시작 시점에 산정하며 전체 요청 absolute timeout이 별도로 적용된다. 서버 측 query cancellation 즉시 보장 또는 모든 내부 SQL에 개별 재산정을 적용한 것은 아니다.
+- `06f85607` RUN-13: worker stdin 전송 오류에도 부분 frame 가능성이 있으므로 protocol 폐기·token 제거·process tree 및 cgroup 종료. Worker Drop에서 명시적으로 kill_all 재사용하여 비동기 stop 취소 경계 보강. 기존 cgroup guard cleanup 유지.
+- SEC-11: ensure_refs_readable의 literal Ref 검사 및 UUID actor 매핑 경로 확인. 서버가 복사하는 compose Src::Item에 동일 정책을 적용하면 기존 위임 계약 변경이므로 이번에는 건드리지 않음.
+- 남은 범위: 직접 apply/다른 adapter 및 durable job의 절대 deadline, pool/query cancel fault injection, worker stop 취소/프로세스 재사용 시험, shared identity migration 및 SDK Time. 이번 작업은 전체 RUN 완료가 아님.
+- 검증: 원격 소스 대조 및 main 반영 확인; Rust build/fmt/clippy, PostgreSQL timeout 및 worker process fault injection, 회귀 실행 미실시. 출시/태그/패키지 게시/운영 DB 변경 없음.
