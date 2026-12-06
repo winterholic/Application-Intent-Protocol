@@ -360,3 +360,5 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 - 2026-12-06: 42922f19의 기존 opt-in report 계약을 재사용해 TS/Python 생성 및 응답 검증 연결. 실행 검증과 공식 지원 승격은 미확정.
 
 - 2026-12-06: dae15a17 CI fmt 오류 2곳을 로그 기준 수정. Python 생성 함수 실행 회귀, TS report type cases, 기존 /read handler 양 wire 검증 추가. 아직 실행 검증 미확정.
+
+- 2026-12-06: 보고서 opt-in을 문법 카드와 로컬 CLI catalog에 연결. SDK 커밋 dae15a17, 회귀 및 fmt 수정 e864c1fc. 15b06f41 Database contracts 성공은 내부 플래너 시점 증거이며 이후 고정 SHA의 전체 실행 통과를 의미하지 않는다.

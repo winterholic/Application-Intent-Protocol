@@ -1017,18 +1017,19 @@ fn definition_catalog(facts: &Value, wire: Wire) -> Value {
     for (resource, body) in facts["resources"].as_object().into_iter().flatten() {
         let read = &body["exposeRead"];
         if read.is_object() {
-            reads.insert(
-                resource.clone(),
-                json!({
-                    "root": read["rootQueryable"],
-                    "select": read["select"].as_object().into_iter().flatten().map(|(name, _)| name).collect::<Vec<_>>(),
-                    "filter": read["filter"],
-                    "sort": read["sort"],
-                    "budget": read["budget"],
-                    "traverse": read["traverse"].as_object().into_iter().flatten().map(|(name, _)| name).collect::<Vec<_>>(),
-                    "traverseMany": read["traverseMany"].as_object().into_iter().flatten().map(|(name, _)| name).collect::<Vec<_>>(),
-                }),
-            );
+            let mut entry = json!({
+                "root": read["rootQueryable"],
+                "select": read["select"].as_object().into_iter().flatten().map(|(name, _)| name).collect::<Vec<_>>(),
+                "filter": read["filter"],
+                "sort": read["sort"],
+                "budget": read["budget"],
+                "traverse": read["traverse"].as_object().into_iter().flatten().map(|(name, _)| name).collect::<Vec<_>>(),
+                "traverseMany": read["traverseMany"].as_object().into_iter().flatten().map(|(name, _)| name).collect::<Vec<_>>(),
+            });
+            if read["report"].is_object() {
+                entry["report"] = read["report"].clone();
+            }
+            reads.insert(resource.clone(), entry);
         }
         for (name, exposure) in body["exposeApply"].as_object().into_iter().flatten() {
             if exposure["internal"] != true {
