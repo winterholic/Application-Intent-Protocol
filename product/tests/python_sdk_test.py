@@ -319,6 +319,25 @@ class PythonSdkTest(unittest.TestCase):
                 self.assertEqual(client.bundle(operations, key="shape", retries=0)["created"], created_rows)
                 self.assertEqual(client.pending(), [])
 
+    def test_direct_and_extension_success_shapes_are_required_before_settlement(self):
+        cases = [
+            ({"apply": "Event.mark", "target": {"ids": ["11"]}},
+             {"ok": True, "changed": ["11"], "unchanged": [], "tags": ["Event"]}),
+            ({"extension": "Order.place", "input": {"id": "7"}},
+             {"ok": True, "output": {"total": "30.00"}, "tags": ["Order"]}),
+        ]
+        for request, good in cases:
+            for bad in [{"ok": True, "tags": []}, {**good, "tags": [1]}, {**good, "replayed": "yes"}]:
+                with self.subTest(request=request, bad=bad):
+                    server = FakeServer()
+                    server.script("/apply", bad, good)
+                    client = connect("http://aip", "t1", FP, transport=server)
+                    with self.assertRaises(WriteUnsettled):
+                        client.apply(request, key="shape", retries=0)
+                    self.assertEqual(client.pending(), ["shape"])
+                    self.assertTrue(client.apply(request, key="shape", retries=0)["recovered"])
+                    self.assertEqual(client.pending(), [])
+
     def test_bundle_business_rejection_is_final_and_compose_builds_its_request(self):
         server = FakeServer()
         server.script("/apply", {"ok": False, "code": "WIRE.INVALID_STATE"}, {"ok": True, "applied": [{"changed": ["11"], "unchanged": []}],
