@@ -10,7 +10,7 @@
 | CORE-03/04 | SQL generation, migrate/adopt | identifier namespace와 기존 schema 비교/upgrade 경로의 잔여 결함을 좁게 수정; 자동 데이터 삭제 금지 | 부분 반영 |
 | CORE-05/07 | scalar, arithmetic, time | compiler/runtime/SDK 범위 불일치 수정; 새로운 int64 wire 의미는 별도 결정 | 부분 반영 |
 | CORE-08 | CLI/service compiler | check/gen/init/migrate/serve의 공유 검증 경계 대조; target-specific 검증을 무조건 강제하지 않음 | 부분 반영 |
-| SEC-11/13 | reference, worker grants | caller-supplied refs와 delegated refs 구분, 기존 access 경계의 누락 수정; 의미 변경 별도 결정 | 대기 |
+| SEC-11/13 | reference, worker grants | caller-supplied refs와 delegated refs 구분, 기존 access 경계의 누락 수정; 의미 변경 별도 결정 | 부분 반영 |
 | SEC-12/14/15 | policy, auth, diagnostics | tenant 관계 경로 및 재인가/오류 노출 검사; actor/tenant 의미 무단 변경 금지 | 부분 반영 |
 | RUN-09/12/13 | transport, job, pool | committed outcome 보존, deadline 및 취소/정리 경계 일치; 동기/비동기 tx 경계 유지 | 부분 반영 |
 | RUN-10/11 | durable effect/job | pending/unknown 복구 가능성 개선; 외부 mutation 자동 재실행 금지 | 부분 반영 |
@@ -53,3 +53,10 @@
 - `cbd4a8b8` SEC-12/14/15: durable job read/aggregate 결과 반환 전 배포 fence, 인증 grant, lease, nested authorization chain, implementation digest를 재확인. 장시간 read 중 heartbeat를 막지 않도록 별도 read transaction 유지. 조회와 정책 평가가 단일 snapshot이라는 보장은 아니며, 동일 snapshot/lock 의미와 동시성 비용은 별도 설계. 성공 조회 후 pool release 실패로 결과를 덮지 않음. 권한 변경/lease 상실/배포 변경을 read 중 유도하는 PG 회귀는 후속.
 - 남은 부분: transition/effect arithmetic 경계, Time/SDK 정합성, 참조·확장 access 정책, durable snapshot/취소/복구 및 DX. 이번 변경은 해당 묶음 전체 완료가 아님.
 - 검증: 소스 비교 및 main 반영 확인. Rust 빌드, fmt/clippy, PostgreSQL 및 추가 회귀 실행 미실시. 공개 wire/DSL 변경, 출시/태그/패키지 게시/운영 DB 작업 없음.
+
+### 4차 코드 반영 (기준 c1a73f46)
+- `3fac2215` SEC-11/13: read extension의 Mongo/Redis grant를 WorkerHost dispatch 전에 검사. 정확한 collection 및 Redis exact/prefix 규칙 재사용. adapter 자체 검사 유지. 순수 grant 판정 회귀 추가; 실제 custom host 호출 회귀는 미실행/후속.
+- `82b1d37a` SEC-13/14, RUN-10: 중첩 Job의 worker 입력 타입·범위, 정확한 {input,key}, 깊이, child grant subset을 journal claim 및 replay 전 검사. 기존 authorization planner만으로 부족한 JS-safe Int 등 worker 검사를 앞당김. Node/Python worker의 jobs.run payload 대조. 순수 회귀 작성.
+- `d663536e`, `1c18c9bb` RUN-10/11: effect none + 빈 access의 중첩 작업에서 worker 기동/실행 실패 시 lease·인가 확인 후 PENDING intent 제거를 정확히 1행 및 COMMIT 확인한 경우에만 허용. 일반 managed child의 기동 실패는 기존 pending 유지, 실행 결과 journal 정책 변경 없음. 이미 확정된 결과/unknown 외부 mutation 재실행 금지. 삭제 후 같은 key의 입력을 다시 묶을 수 있는 기존 known-not-sent 패턴 사용(순수 작업에 한정). helper 회귀 작성; 실제 PG crash/retry 경로 미검증.
+- `7e1c06e3`, `c0e73b3e` SEC-14/15, RUN-09/10: trusted job host의 인증 상실/배포 및 구현 변경/worker 실패를 invocation 종료 조건에 포함하여 worker catch로 성공 전환하지 못하게 함. 일반 업무 거절은 기존처럼 catch 가능. 분류 회귀 추가.
+- 남은 작업: literal/delegated Ref 정책, typed write grant 및 read extension 무선언 접근 계약, managed nested retry/unknown journal 및 deadline/cancel/pool 경계, DX-07/09/11. 이번에 DX 코드 작업하지 않음. 전체 Rust/PG/SDK 검증 및 fmt/clippy 미실행. 출시/태그/패키지 게시/운영 DB 변경 없음.
