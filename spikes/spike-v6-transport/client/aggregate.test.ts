@@ -42,7 +42,7 @@ test("aggregate sends no filter key unless the caller gives one: a no-caller-fil
 
 test("aggregate keeps a null result (an empty sum) and refuses anything but one number or null", async () => {
   assert.equal(await clientFor([null]).aggregate({ aggregate: "Video.categoryViews", input: { category: "vlog" } }), null);
-  for (const rows of [[], [1, 2], ["7"], [{ value: 1 }]]) {
+  for (const rows of [[], [1, 2], ["7"], [{ value: 1 }], [9007199254740992], [1.5]]) {
     await assert.rejects(clientFor(rows).aggregate({ aggregate: "User.totalCount" }), { code: "CLIENT.PROTOCOL_ERROR" });
   }
 });

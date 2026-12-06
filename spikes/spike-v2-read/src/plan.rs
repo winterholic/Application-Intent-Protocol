@@ -97,20 +97,6 @@ fn estimate(limit: i64, offset: i64, traverse: usize, aggs: usize, field_policie
     limit.checked_mul(weight)?.checked_add(offset)
 }
 
-#[cfg(test)]
-mod cost_tests {
-    use super::estimate;
-
-    #[test]
-    fn cost_overflow_cannot_wrap_or_saturate_into_an_allowed_budget() {
-        assert_eq!(estimate(5, 2, 1, 1, 1, 3), Some(37));
-        assert_eq!(estimate(i64::MAX, 0, 0, 0, 0, 0), Some(i64::MAX));
-        assert_eq!(estimate(i64::MAX, 1, 0, 0, 0, 0), None);
-        assert_eq!(estimate(i64::MAX, 0, 1, 0, 0, 0), None);
-        assert_eq!(estimate(i64::MAX, 0, 0, 0, 0, 1), None);
-    }
-}
-
 /// select 종류가 대상 행 정책으로 가려지는 참조인지(sema의 `refVisible*`). `refIds`로 선언한 참조는 해당하지 않는다.
 fn ref_guarded(kind: Option<&str>) -> bool {
     matches!(kind, Some("refVisible" | "refVisibleWithPolicy"))
@@ -1120,4 +1106,18 @@ fn plan_aggregate(dialect: Dialect, facts: &Value, o: &Map<String, Value>, calle
         null_is_denied: true,
         deps: vec![],
     })
+}
+
+#[cfg(test)]
+mod cost_tests {
+    use super::estimate;
+
+    #[test]
+    fn cost_overflow_cannot_wrap_or_saturate_into_an_allowed_budget() {
+        assert_eq!(estimate(5, 2, 1, 1, 1, 3), Some(37));
+        assert_eq!(estimate(i64::MAX, 0, 0, 0, 0, 0), Some(i64::MAX));
+        assert_eq!(estimate(i64::MAX, 1, 0, 0, 0, 0), None);
+        assert_eq!(estimate(i64::MAX, 0, 1, 0, 0, 0), None);
+        assert_eq!(estimate(i64::MAX, 0, 0, 0, 0, 1), None);
+    }
 }

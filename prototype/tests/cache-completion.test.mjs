@@ -5,6 +5,14 @@ import {createCache,ScopeChanged} from '../../spikes/spike-v5-sdk/sdk/cache.ts';
 
 const fp='a'.repeat(64);
 const turn=()=>new Promise(resolve=>setImmediate(resolve));
+const response=value=>new Response(JSON.stringify(value),{headers:{'content-type':'application/json'}});
+async function waitFor(ready){
+  const until=Date.now()+5000;
+  while(!ready()){
+    assert.ok(Date.now()<until,'transport did not reach the expected request');
+    await turn();
+  }
+}
 for(const wire of ['safe-number-v13','decimal-string-v13']){
   for(const extension of [false,true]){
     test(`${wire}: ${extension?'extension':'standard'} WRITE completion cannot re-cache an earlier read`,async()=>{
@@ -13,21 +21,21 @@ for(const wire of ['safe-number-v13','decimal-string-v13']){
       const binding={fingerprint:fp,idWire:wire,readDescriptors:{Item:{root:true,maxRows:10,fields:{value:{type:'Text',nullable:false}},traverse:{}}},extensions:{},writeExtensions:{'Item.update':{input:{id:scalar},output:{id:scalar},access:['Item.update']}}};
       let resolveRead,resolveApply,reads=0;
       const client=connect('http://cache.invalid','token',binding,async url=>{
-        if(url.endsWith('/session'))return {json:async()=>({ok:true,principal:{actorId:'1'},remainingMs:60000})};
-        if(url.endsWith('/apply'))return {json:()=>new Promise(resolve=>{resolveApply=resolve})};
+        if(url.endsWith('/session'))return response({ok:true,principal:{actorId:'1'},remainingMs:60000});
+        if(url.endsWith('/apply'))return response(await new Promise(resolve=>{resolveApply=resolve}));
         if(url.endsWith('/read')){
           reads++;
           const fresh={ok:true,rows:[{value:'new'}],deps:['Item'],maxAgeMs:10000,contractFingerprint:fp};
-          return reads>1?{json:async()=>fresh}:{json:()=>new Promise(resolve=>{resolveRead=resolve})};
+          return response(reads>1?fresh:await new Promise(resolve=>{resolveRead=resolve}));
         }
         throw new Error(url);
       });
       const opts={key:'write-completion',retries:0};
       const write=extension?client.writeExtension('Item.update',{id},opts):client.apply({apply:'Item.update',target:{ids:[id]}},opts);
-      while(!resolveApply)await turn();
+      await waitFor(()=>resolveApply);
       const query={read:'Item',select:['value']};
       const read=client.read(query);
-      while(!resolveRead)await turn();
+      await waitFor(()=>resolveRead);
       resolveRead({ok:true,rows:[{value:'old'}],deps:['Item'],maxAgeMs:10000,contractFingerprint:fp});
       resolveApply(extension?{ok:true,output:{id},tags:['Item'],contractFingerprint:fp}:{ok:true,changed:[id],unchanged:[],tags:['Item']});
       const [result,first]=await Promise.all([write,read]);

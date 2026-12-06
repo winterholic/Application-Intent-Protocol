@@ -230,7 +230,7 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
   if (!query || typeof query !== "object" || Array.isArray(query)) reject();
   // A standalone aggregate (`expose aggregate`) answers one scalar row; the server decides who may ask and for which input.
   if (typeof (query as {aggregate?: unknown}).aggregate === "string") {
-    if (rows.length !== 1 || (rows[0] !== null && (typeof rows[0] !== "number" || !Number.isFinite(rows[0])))) reject();
+    if (rows.length !== 1 || (rows[0] !== null && (typeof rows[0] !== "number" || !Number.isSafeInteger(rows[0])))) reject();
     return;
   }
   const request = query as {read: string; select: unknown[]; limit?: number};
