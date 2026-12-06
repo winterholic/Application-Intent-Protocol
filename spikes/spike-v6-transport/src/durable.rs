@@ -219,6 +219,22 @@ async fn authorize(db: &impl GenericClient, facts: &Value, name: &str, input: &V
     }
     Ok(caller)
 }
+async fn authorize_chain(
+    db: &impl GenericClient,
+    facts: &Value,
+    root: &str,
+    root_input: &Value,
+    nested: &[(String, Value)],
+    actor: i64,
+    wire: IdWire,
+) -> Result<Caller> {
+    let mut caller = authorize(db, facts, root, root_input, actor, wire).await?;
+    for (operation, input) in nested {
+        caller = authorize(db, facts, operation, input, actor, wire).await?;
+    }
+    Ok(caller)
+}
+
 async fn locked_lease(db: &impl GenericClient, rt: &Runtime, lease: &Lease) -> Result<()> {
     let s = schema(rt)?;
     db.query_opt(&format!("SELECT id FROM {s}.aip_jobs WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND state='RUNNING' AND lease_until>clock_timestamp() AND attempt_deadline>clock_timestamp() FOR UPDATE"),&[&lease.run_id,&lease.epoch,&lease.worker]).await.map_err(db_error)?.ok_or("WIRE.LEASE_LOST")?;
@@ -1438,11 +1454,7 @@ impl spike_v4_worker::JobHost for Host {
 }
 impl Host {
     async fn authorize_active(&self, tx: &tokio_postgres::Transaction<'_>) -> Result<Caller> {
-        let mut caller = authorize(tx, &self.facts, &self.lease.operation, &self.lease.input, self.lease.actor, self.wire).await?;
-        for (operation, input) in &self.nested_authorizations {
-            caller = authorize(tx, &self.facts, operation, input, self.lease.actor, self.wire).await?;
-        }
-        Ok(caller)
+        authorize_chain(tx, &self.facts, &self.lease.operation, &self.lease.input, &self.nested_authorizations, self.lease.actor, self.wire).await
     }
 
     async fn dispatch(&mut self, op: &str, name: &str, input: &Value) -> Result<Value> {
@@ -1868,6 +1880,26 @@ mod safety_tests {
         let tx = db.transaction().await.unwrap();
         tx.batch_execute("SELECT 1").await.unwrap();
         assert_eq!(commit_request(tx).await, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn nested_authorization_rechecks_each_policy_and_actual_input() {
+        let db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+        // The planner needs only these normalized authorization facts for constant and input checks.
+        let mut facts = json!({"resources":{},"operations":{
+            "root":{"input":[],"allow":{"lit":true}},
+            "child":{"input":[["n","Int",[1,9]]],"allow":{"lit":true}},
+            "leaf":{"input":[],"allow":{"lit":true}}
+        }});
+        let nested = vec![("child".to_owned(), json!({"n":1})), ("leaf".to_owned(), json!({}))];
+        assert!(authorize_chain(&db, &facts, "root", &json!({}), &nested, 1, IdWire::SafeNumber).await.is_ok());
+        for name in ["root", "child", "leaf"] {
+            facts["operations"][name]["allow"] = json!({"lit":false});
+            assert!(matches!(authorize_chain(&db, &facts, "root", &json!({}), &nested, 1, IdWire::SafeNumber).await, Err("WIRE.ACCESS_DENIED")));
+            facts["operations"][name]["allow"] = json!({"lit":true});
+        }
+        let wrong_input = vec![("child".to_owned(), json!({"n":10}))];
+        assert!(matches!(authorize_chain(&db, &facts, "root", &json!({}), &wrong_input, 1, IdWire::SafeNumber).await, Err("WIRE.BAD_VALUE")));
     }
 
     #[test]

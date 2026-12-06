@@ -52,6 +52,20 @@ resource Room {
   transition touch { from true; allow owner = actor; to name = "touched" }
   expose compose { bulk maxRows 3; transitions touch; create Slot from owner }
 }
+resource Folder {
+  fields { id: Id; owner: Member }
+  rows read when owner = actor
+}
+resource Ticket {
+  fields { id: Id; folder: Folder }
+  rows read when true
+  expose compose { bulk maxRows 1; create Copy from folder }
+}
+resource Copy {
+  fields { id: Id; folder: Folder }
+  rows read when true
+  expose create { allow true; fields folder }
+}
 "#;
 
 async fn post_with(address: SocketAddr, token: &str, fingerprint: &str, body: &Value) -> Value {
@@ -216,6 +230,18 @@ async fn a_bundle_with_a_compose_reports_its_boundaries_tags_and_replays_whole()
         .collect();
     assert!(seen.contains(&("slot".to_string(), "serializable".to_string())), "{seen:?}");
     assert!(!seen.iter().any(|(tbl, level)| tbl == "slot" && level != "serializable"), "{seen:?}");
+
+    // Audit-only comparison: direct client input is visibility-checked, whereas a declared
+    // compose item path is server-selected. Pin the difference pending the reference-policy decision.
+    db.batch_execute(&format!("INSERT INTO {schema}.folder(id,owner_id) VALUES (1,1),(2,2); INSERT INTO {schema}.ticket(id,folder_id) VALUES (1,1),(2,2)")).await.unwrap();
+    for (id, expected) in [("1", "ok"), ("2", "WIRE.MISSING_TARGET")] {
+        let direct = post(json!({"key":format!("direct-ref-{id}"),"request":{"atomic":[{"create":"Copy","values":{"folder":id}}]}})).await;
+        let actual = if direct["ok"] == true { "ok" } else { direct["code"].as_str().unwrap_or("") };
+        assert_eq!(actual, expected, "{direct}");
+        let composed = post(json!({"key":format!("composed-ref-{id}"),"request":{"compose":"Ticket","targets":{"ids":[id]},"steps":[{"create":"Copy","values":{"folder":{"item":"folder"}}}]}})).await;
+        assert_eq!(composed["ok"], true, "{composed}");
+    }
+    assert_eq!(number(&db, format!("SELECT count(*) FROM {schema}.copy WHERE folder_id=2")).await, 1);
 
     // The generated TypeScript client builds the same kind of bundle with `b.compose` and reads the boundaries (typed `ops`).
     let client_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/client");
