@@ -177,9 +177,21 @@ test("a small read budget permits a smaller explicit limit, but rejects the defa
   }
 });
 
-test("a shared primary key can be sorted by id like any other identity", { todo: "core-file-wait: sema.rs sortable types (track-d.md 핵심 파일 대기 목록 C3, 의도 확인 필요)" }, () => {
-  const definition = PRE + `resource Profile { fields { id: Member; bio: Text(1..20)? } rows read when id = actor expose read { select id, bio; sort id; budget { rows 20; depth 2; deadline 2s; cost 1000 } } }`;
-  assert.equal(checkOutcome(definition), "pass", "DEF.OP_TYPE_MISMATCH `id`는 정렬 불가 타입: the column is a bigint and orders like any id, and the read without a sort list serves it");
+test("a shared primary key is sortable, while ordinary references remain disallowed", { timeout: 60_000 }, async () => {
+  const definition = PRE + `resource Profile { fields { id: Member; bio: Text(1..20)? } rows read when true expose read { select id, bio; sort id; budget { rows 20; depth 2; deadline 2s; cost 1000 } } }`;
+  assert.equal(checkOutcome(definition), "pass");
+  const ordinary = cases.find(({ id }) => id === "sort-on-reference-field");
+  assert.equal(checkOutcome(ordinary.definition), "fail DEF.OP_TYPE_MISMATCH");
+  const f = await startFixture({ definition, actors: { user: 1 }, seed: SEED_M + "INSERT INTO ${S}.member(id) VALUES (2),(3); INSERT INTO ${S}.profile(id,bio) VALUES (1,'a'),(2,'b'),(3,'c');" });
+  try {
+    for (const [dir, ids] of [["asc", ["1", "2", "3"]], ["desc", ["3", "2", "1"]]]) {
+      const result = await f.post("/read", { query: { read: "Profile", select: ["id"], sort: [{ field: "id", dir }] } }, { token: "user" });
+      assert.equal(result.body.ok, true);
+      assert.deepEqual(result.body.rows.map((row) => String(row.id)), ids);
+    }
+  } finally {
+    await f.stop();
+  }
 });
 
 test("a transition term from a field whose range allows zero or negative values is refused at check time", () => {

@@ -166,8 +166,8 @@
   },
   "shared-primary-key-sort-id": {
     "title": "id: Member (1:1 shared primary key) with `sort id`",
-    "check": "fail DEF.OP_TYPE_MISMATCH",
-    "runtime": "-"
+    "check": "pass",
+    "runtime": "check-only"
   },
   "shared-primary-key-no-sort": {
     "title": "the same resource without a sort list: read and patch work",

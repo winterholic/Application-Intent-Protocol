@@ -2521,6 +2521,7 @@ impl<'a> Ctx<'a> {
                 );
             }
             match self.field_tt(&r.name, s) {
+                Some(TT { ty: Ty::Ref(_), .. }) if s == "id" => {}
                 Some(TT { ty: Ty::Ref(_) | Ty::Json, .. }) => self.d("DEF.OP_TYPE_MISMATCH", format!("`{s}`는 정렬 불가 타입"), *sp),
                 Some(_) => {}
                 None => self.d("DEF.UNKNOWN_FIELD", format!("sort 대상 `{s}` 없음"), *sp),
