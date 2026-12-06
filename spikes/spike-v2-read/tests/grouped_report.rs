@@ -1,0 +1,96 @@
+//! Internal report planner regression; no new public wire contract.
+use serde_json::{json, Value};
+use spike_v1_fixture::{load_str, Form};
+use spike_v2_read::plan::grouped_report::{plan, Bucket, Dimension, Order, Report, Sum};
+use spike_v2_read::plan::Caller;
+use spike_v2_read::{connect, execute, sqlgen};
+
+const DEF: &str = "
+resource Member { fields { id: Id } }
+actor Member
+resource Sale {
+  fields { id: Id; owner: Member; category: Text?; occurred: Time; amount: Decimal(8,2); secret: Text }
+  rows read when owner = actor
+  field secret read when actor != null
+  expose read { select id, category, occurred, amount, secret; sort id; budget { rows 20; depth 1; deadline 2s; cost 200 } }
+}
+";
+
+fn facts() -> Value {
+    load_str(DEF, Form::A).unwrap().execution
+}
+
+fn caller() -> Caller {
+    Caller { actor_id: Some(1), now: "2026-12-06T00:00:00Z".into() }
+}
+
+fn report<'a>(dimensions: &'a [Dimension<'a>]) -> Report<'a> {
+    Report { resource: "Sale", dimensions, sum: Some(Sum { field: "amount", precision: 12 }), min_count: None, order: Order::SumDescending, limit: 10 }
+}
+
+#[test]
+fn report_planning_validates_fields_and_bounds() {
+    let f = facts();
+    let dims = [Dimension { field: "category", bucket: Bucket::Value }, Dimension { field: "occurred", bucket: Bucket::Month }];
+    let p = plan(&f, &report(&dims), &caller()).unwrap();
+    assert!(p.sql.contains("GROUP BY 1, 2"));
+    assert!(p.sql.contains("AT TIME ZONE 'UTC'"));
+    assert!(p.sql.contains("ORDER BY total DESC, group0 ASC NULLS LAST, group1 ASC NULLS LAST"));
+    assert_eq!(p.output_type["rows"]["group1"]["ty"], "Date");
+    assert_eq!(p.output_type["rows"]["sum"]["ty"], "Decimal<12,2>");
+    for field in ["secret", "owner", "missing"] {
+        let bad = [Dimension { field, bucket: Bucket::Value }];
+        assert!(plan(&f, &report(&bad), &caller()).is_err());
+    }
+    let bad = [Dimension { field: "category", bucket: Bucket::Day }];
+    assert!(plan(&f, &report(&bad), &caller()).is_err());
+    let duplicated = [dims[0], dims[0]];
+    assert!(plan(&f, &report(&duplicated), &caller()).is_err());
+    let mut r = report(&dims);
+    r.limit = 21;
+    assert_eq!(plan(&f, &r, &caller()).err().unwrap().code, "WIRE.ROWS_EXCEEDED");
+    r.limit = 10;
+    r.min_count = Some(0);
+    assert!(plan(&f, &r, &caller()).is_err());
+}
+
+#[tokio::test]
+async fn grouped_monthly_sales_apply_policy_nulls_having_and_numeric_sort() {
+    sqlgen::set_schema(&format!("aip_v2_group_report_{}", std::process::id()));
+    let f = facts();
+    let mut db = connect().await;
+    for stmt in sqlgen::ddl(&f).unwrap() {
+        db.batch_execute(&stmt).await.unwrap_or_else(|e| panic!("DDL {stmt}: {e}"));
+    }
+    let s = sqlgen::schema();
+    db.batch_execute(&format!(
+        "INSERT INTO {s}.member(id) VALUES (1),(2);
+         INSERT INTO {s}.sale(id,owner_id,category,occurred,amount,secret) VALUES
+         (1,1,'books','2026-11-30 23:59:59+00',2.00,'a'),
+         (2,1,'books','2026-12-01 09:00:00+09',10.00,'a'),
+         (3,1,'books','2026-12-03 00:00:00+00',1.00,'a'),
+         (4,1,NULL,'2026-12-04 00:00:00+00',3.00,'a'),
+         (5,2,'hidden','2026-12-04 00:00:00+00',999.00,'a')"
+    ))
+    .await
+    .unwrap();
+    let dims = [Dimension { field: "category", bucket: Bucket::Value }, Dimension { field: "occurred", bucket: Bucket::Month }];
+    let mut r = report(&dims);
+    let rows = execute(&mut db, &plan(&f, &r, &caller()).unwrap()).await.unwrap();
+    assert_eq!(
+        rows,
+        vec![
+            json!({"group0":"books","group1":"2026-12-01","count":2,"sum":"11.00"}),
+            json!({"group0":null,"group1":"2026-12-01","count":1,"sum":"3.00"}),
+            json!({"group0":"books","group1":"2026-11-01","count":1,"sum":"2.00"}),
+        ]
+    );
+    r.min_count = Some(2);
+    assert_eq!(execute(&mut db, &plan(&f, &r, &caller()).unwrap()).await.unwrap(), vec![rows[0].clone()]);
+    r.min_count = None;
+    r.limit = 1;
+    assert_eq!(execute(&mut db, &plan(&f, &r, &caller()).unwrap()).await.unwrap(), vec![rows[0].clone()]);
+    let anonymous = Caller { actor_id: None, now: "2026-12-06T00:00:00Z".into() };
+    assert!(execute(&mut db, &plan(&f, &r, &anonymous).unwrap()).await.unwrap().is_empty());
+    db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
+}

@@ -3,6 +3,8 @@ use crate::sqlgen::{self, column, Ctx, Dialect, Env, Handle};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
+pub mod grouped_report;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reject {
     pub code: &'static str,
@@ -1194,8 +1196,18 @@ fn plan_aggregate(dialect: Dialect, facts: &Value, o: &Map<String, Value>, calle
         if ex.is_null() {
             return rej("WIRE.FILTER_NOT_ALLOWED", format!("`{src}`에 exposeRead가 없어 filter를 적용할 수 없음"));
         }
-        let mut filter_context =
-            FilterContext { dialect, facts, res: src, rf: rf_src, ex, cx: &mut cx, alias: &al, wire, allow_aggregate_filters: false, aggregate_filters: 0 };
+        let mut filter_context = FilterContext {
+            dialect,
+            facts,
+            res: src,
+            rf: rf_src,
+            ex,
+            cx: &mut cx,
+            alias: &al,
+            wire,
+            allow_aggregate_filters: false,
+            aggregate_filters: 0,
+        };
         let filter_wh = compile_filters(&mut filter_context, fl)?;
         wh_parts.extend(filter_wh);
     }
