@@ -1516,9 +1516,20 @@ impl Host {
         if op == "read" || op == "aggregate" {
             // Reads have no effect journal. They run as the job principal with the same planner and budgets as /read.
             tx.commit().await.map_err(db_error)?;
-            let output = data_read(&mut db, &self.facts, op, name, input, &caller, self.wire).await;
-            db.release().await.map_err(db_error)?;
-            return output;
+            let output = data_read(&mut db, &self.facts, op, name, input, &caller, self.wire).await?;
+            // The read runs outside the lease-row transaction so long reads do not block heartbeats.
+            // Recheck the deployment, lease and complete nested authorization chain before returning
+            // data to the worker. This does not make policy evaluation and the read one snapshot.
+            let tx = db.transaction().await.map_err(db_error)?;
+            guard(&tx, &self.rt, &self.grant).await?;
+            locked_lease(&tx, &self.rt, &self.lease).await?;
+            self.authorize_active(&tx).await?;
+            if bundle(&self.rt)? != self.lease.implementation {
+                return Err("WIRE.IMPLEMENTATION_CHANGED");
+            }
+            tx.commit().await.map_err(db_error)?;
+            let _ = db.release().await;
+            return Ok(output);
         }
         if op == "jobs" {
             authorize(&tx, &self.facts, name, &input["input"], self.lease.actor, self.wire).await?;
