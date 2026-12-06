@@ -80,7 +80,8 @@ async fn extended_measures_match_postgres_and_preserve_visibility() {
     ))
     .await
     .unwrap();
-    let request = json!({"read":"Order","select":["id","uniquePrice","uniqueBuyer","mean","cheapest","highest","publicCount"],"sort":[{"field":"id"}]});
+    let request =
+        json!({"read":"Order","select":["id","uniquePrice","uniqueBuyer","mean","cheapest","highest","publicCount"],"sort":[{"field":"id"}]});
     let plan = plan_read(&f, &request, &caller(Some(1))).unwrap();
     let rows = execute(&mut db, &plan).await.unwrap();
     assert_eq!(rows[0]["uniquePrice"], json!(2));
@@ -100,5 +101,8 @@ async fn extended_measures_match_postgres_and_preserve_visibility() {
     assert_eq!(anonymous[0]["publicCount"], json!(5));
     let standalone = plan_read(&f, &json!({"aggregate":"Order.allDistinct","input":{}}), &caller(Some(1))).unwrap();
     assert_eq!(execute(&mut db, &standalone).await.unwrap()[0], json!(2));
+    let tight = load(&DEF.replace("mean: Decimal(6,2)?", "mean: Decimal(2,2)?")).unwrap();
+    let tight_plan = plan_read(&tight, &json!({"read":"Order","select":["id","mean"]}), &caller(Some(1))).unwrap();
+    assert_eq!(execute(&mut db, &tight_plan).await.unwrap_err().code, "WIRE.OUTPUT_INVALID");
     db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
 }

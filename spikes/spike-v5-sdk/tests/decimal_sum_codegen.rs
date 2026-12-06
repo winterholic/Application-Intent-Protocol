@@ -36,3 +36,25 @@ fn the_contract_differs_when_the_sum_precision_differs() {
     let fp = |f: &serde_json::Value| contract_fingerprint_with_all_extensions(f, IdWire::DecimalString);
     assert_ne!(fp(&wide), fp(&tight), "the declared p' is part of the contract fingerprint");
 }
+
+#[test]
+fn grouped_avg_and_decimal_extrema_reuse_nullable_decimal_descriptors() {
+    for op in ["avg", "min", "max"] {
+        let source = SOURCE.replace("total: Decimal(14,2)", "total: Decimal(12,2)?").replace("sum(amount)", &format!("{op}(amount)"));
+        let facts = load_str(&source, Form::A).unwrap().execution;
+        for wire in [IdWire::SafeNumber, IdWire::DecimalString] {
+            let module = contract_module_with_all_extensions(&facts, "@aip/sdk", wire);
+            assert!(module.contains(r#""total":{"nullable":true,"type":"Decimal<12,2>"}"#), "{op}: {module}");
+        }
+    }
+}
+
+#[test]
+fn count_distinct_reuses_the_integer_descriptor() {
+    let source = SOURCE.replace("total: Decimal(14,2)", "total: Int").replace("sum(amount)", "countDistinct(amount)");
+    let facts = load_str(&source, Form::A).unwrap().execution;
+    for wire in [IdWire::SafeNumber, IdWire::DecimalString] {
+        let module = contract_module_with_all_extensions(&facts, "@aip/sdk", wire);
+        assert!(module.contains(r#""total":{"nullable":false,"type":"Int"}"#), "{module}");
+    }
+}

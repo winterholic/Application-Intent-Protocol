@@ -116,7 +116,7 @@ export async function place(input, ctx) {
 
 ## E3. 계산 집계 불가
 
-`release`는 `count`와 단일 필드의 `sum`, `min`, `max`뿐이다. `Σ 수량×단가` 같은 식 집계는 없다.
+기존 지원 기준의 `release`는 `count`와 단일 필드의 `sum`, `min`, `max`다. 2026-12-06 main에 `countDistinct`, 행별 `avg`, Decimal `min`/`max` 코드 및 회귀를 추가했다(검증 대기; 정식 지원 판정은 아직 변경하지 않음). `Σ 수량×단가` 같은 식 집계는 여전히 없다.
 
 우회: 확장이 계산해서 값을 비정규화 필드에 저장한다. 위 `place`가 `total`을 합산해 `Order.finish`의 `patch total`로 쓴다. 실행 결과는 줄 `3×200 + 2×50`에서 `total: 700`이다. 저장된 합계는 줄을 바꾸는 다른 경로가 생기면 어긋날 수 있으므로, 줄을 바꾸는 경로를 이 확장 하나로 제한한다.
 
@@ -197,4 +197,4 @@ transition setStock { allow actor != null; from true; patch stock; expect stock 
 - 효과 블록(`create`, `update`의 중괄호) 안은 **세미콜론**이다: `update Member where id = author { score = 5; level = 2 }`.
 - Decimal 리터럴은 따옴표 문자열이다(`"0.00"`). `0`, `0.00`은 `DEF.BAD_VALUE`로 거부되고 올바른 형식을 안내한다.
 
-그 밖의 알려진 제한(`avg` 없음, 관련 필드의 정렬·필터 없음, 다중 `groupKey` 없음)은 [지원 범위](SUPPORT.md) 4번과 [정의 문법](../spec/definition-syntax.md)을 본다.
+그 밖의 알려진 제한(단독 nullable `avg` 미지원, 관련 필드의 정렬·필터 제한, 다중 `groupKey` 없음)은 [지원 범위](SUPPORT.md) 4번과 [정의 문법](../spec/definition-syntax.md)을 본다.

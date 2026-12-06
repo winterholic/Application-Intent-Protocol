@@ -2250,7 +2250,11 @@ impl<'a> Ctx<'a> {
             Some(x) => match x.strip_suffix(')').and_then(|x| x.split_once('(')) {
                 Some((f @ ("sum" | "min" | "max" | "avg" | "countDistinct"), field)) => (f, Some(field.trim().to_string())),
                 _ => {
-                    self.d("DEF.UNSUPPORTED", format!("`release {x}`는 지원하지 않음(허용: count, sum(f), min(f), max(f), avg(f), countDistinct(f))"), a.span);
+                    self.d(
+                        "DEF.UNSUPPORTED",
+                        format!("`release {x}`는 지원하지 않음(허용: count, sum(f), min(f), max(f), avg(f), countDistinct(f))"),
+                        a.span,
+                    );
                     return None;
                 }
             },
@@ -2268,9 +2272,11 @@ impl<'a> Ctx<'a> {
                     Some(TT { ty: Ty::Decimal(p, sc), .. }) if matches!(release, "min" | "max") => decimal_extreme = Some((p, sc)),
                     Some(TT { ty: Ty::Decimal(..), .. }) if release == "avg" => {}
                     Some(TT { ty: Ty::Decimal(..) | Ty::Bool | Ty::Date | Ty::Time | Ty::Id(_) | Ty::Ref(_), .. }) if release == "countDistinct" => {}
-                    Some(t) if release == "countDistinct" => {
-                        self.d("DEF.TYPE_MISMATCH", format!("`countDistinct({field})`는 Int, Decimal, Bool, Date, Time, Id 또는 Ref 필드만, `{}`", t.show()), a.span)
-                    }
+                    Some(t) if release == "countDistinct" => self.d(
+                        "DEF.TYPE_MISMATCH",
+                        format!("`countDistinct({field})`는 Int, Decimal, Bool, Date, Time, Id 또는 Ref 필드만, `{}`", t.show()),
+                        a.span,
+                    ),
                     Some(t) if release == "sum" => {
                         self.d("DEF.TYPE_MISMATCH", format!("`sum({field})`는 Int 또는 Decimal 필드만, `{}`", t.show()), a.span)
                     }
