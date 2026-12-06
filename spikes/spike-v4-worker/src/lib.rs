@@ -390,6 +390,12 @@ impl Worker {
     pub(crate) async fn send_before(&mut self, m: &Value, expires: Instant) -> Result<(), Reject> {
         if Instant::now() < expires {
             if let Ok(result) = tokio::time::timeout(expires.saturating_duration_since(Instant::now()), self.send(m)).await {
+                // A failed write_all can also leave a partial frame. Never reuse this worker.
+                if result.is_err() {
+                    self.lines.discard();
+                    self.tokens.clear();
+                    self.kill_all();
+                }
                 return result;
             }
         }
@@ -434,10 +440,9 @@ impl Worker {
 
 impl Drop for Worker {
     fn drop(&mut self) {
-        // `kill_on_drop` only signals the direct child; grandchildren need the tree kill.
-        if let Some(pid) = self.child.id() {
-            reap::kill_tree(pid);
-        }
+        // Cancellation may happen during a call or stop(). Terminate the process tree
+        // and cgroup even when the normal async teardown cannot run.
+        self.kill_all();
         self.stderr_task.abort();
     }
 }
