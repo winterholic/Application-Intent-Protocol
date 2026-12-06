@@ -402,7 +402,7 @@ async fn apply_attempt(
     // 같은 키가 이미 커밋됐으면 다시 실행하지 않고 저장된 결과를 준다. 같은 키에 다른 요청이면 거부.
     // 동시에 같은 키가 오면 키 행 잠금으로 하나씩 처리한다.
     if let Err(error) = tx.execute("SELECT pg_advisory_xact_lock(hashtext($1))", &[&format!("{principal}:{key}")]).await {
-        return err(classify_write_error("멱등 잠금", error));
+        return if spike_v3_write::connection_failed(&error) { lost_before_commit() } else { err(classify_write_error("멱등 잠금", error)) };
     }
     // 조회 오류를 버리면 이미 중단된 트랜잭션에서 다음 문장이 25P02로 실패해 재시도 가능한 충돌이 WIRE.INTERNAL로 바뀐다.
     let stored = match tx
