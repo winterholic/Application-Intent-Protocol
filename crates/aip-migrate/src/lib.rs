@@ -64,16 +64,7 @@ fn valid_field_type(ty: &str) -> bool {
     false
 }
 
-fn decimal_type(ty: &str) -> Option<(u8, u8)> {
-    let inner = ty.strip_prefix("Decimal<")?.strip_suffix('>')?;
-    let (precision, scale) = inner.split_once(',')?;
-    let canonical_uint = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) && (s == "0" || !s.starts_with('0'));
-    if !canonical_uint(precision) || !canonical_uint(scale) {
-        return None;
-    }
-    let (precision, scale) = (precision.parse::<u8>().ok()?, scale.parse::<u8>().ok()?);
-    ((1..=38).contains(&precision) && scale <= precision).then_some((precision, scale))
-}
+use spike_v2_read::scalar::decimal_type;
 
 fn validate_facts(facts: &Value) -> Result<(), Value> {
     validate_inner(facts, true)?;
