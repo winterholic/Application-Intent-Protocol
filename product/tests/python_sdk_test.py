@@ -319,6 +319,24 @@ class PythonSdkTest(unittest.TestCase):
                 self.assertEqual(client.bundle(operations, key="shape", retries=0)["created"], created_rows)
                 self.assertEqual(client.pending(), [])
 
+    def test_invalid_operation_descriptors_raise_protocol_error_not_python_exceptions(self):
+        from aip_sdk import validate_operation_output, _protocol_major
+
+        for fields in [None, [], {"x": None}, {"x": []},
+                       {"x": {"type": "Enum", "values": None}},
+                       {"x": {"type": "Enum", "values": "ABC"}},
+                       {"x": {"type": "Decimal<05,2>"}},
+                       {"x": {"type": "Decimal<" + "9" * 5000 + ",2>"}}]:
+            with self.subTest(fields=str(fields)[:100]):
+                with self.assertRaises(AipError) as failure:
+                    validate_operation_output({"x": "1"}, fields, "decimal-string-v13")
+                self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+        self.assertEqual(validate_operation_output({"x": "1.00"}, {"x": {"type": "Decimal<5,2>"}}, "decimal-string-v13"), {"x": "1.00"})
+        self.assertEqual(_protocol_major("aip-protocol/1.0"), 1)
+        # Python versions with an integer conversion limit reject this input.
+        # Either way, malformed version metadata must not escape as ValueError.
+        _protocol_major("aip-protocol/" + "9" * 5000 + ".0")
+
     def test_direct_and_extension_success_shapes_are_required_before_settlement(self):
         cases = [
             ({"apply": "Event.mark", "target": {"ids": ["11"]}},
@@ -327,7 +345,8 @@ class PythonSdkTest(unittest.TestCase):
              {"ok": True, "output": {"total": "30.00"}, "tags": ["Order"]}),
         ]
         for request, good in cases:
-            for bad in [{"ok": True, "tags": []}, {**good, "tags": [1]}, {**good, "replayed": "yes"}]:
+            for bad in [{"ok": True, "tags": []}, {**good, "tags": [1]}, {**good, "replayed": "yes"},
+                        {**good, "code": []}, {**good, "code": {}}, {**good, "code": None}]:
                 with self.subTest(request=request, bad=bad):
                     server = FakeServer()
                     server.script("/apply", bad, good)
