@@ -2616,7 +2616,7 @@ mod compose_policy_boundary_tests {
     fn compose_value_has_exactly_one_source() {
         let facts = facts();
         for value in [json!({"const":"hello","item":"this.name"}), json!({"const":"hello","extra":true}), json!({})] {
-            assert!(matches!(compose_plan(&facts, &request(json!({"create":"Note","values":{"name":value}})), IdWire::DecimalString), Err(e) if e.code == "WIRE.BAD_VALUE"));
+            assert!(matches!(compose_plan(&facts, &request(json!({"create":"Note","values":{"name":value}})), IdWire::DecimalString), Err(e) if e.code == "WIRE.BAD_REQUEST"));
         }
         assert!(compose_plan(&facts, &request(json!({"create":"Note","values":{"name":{"const":"hello"}}})), IdWire::DecimalString).is_ok());
     }

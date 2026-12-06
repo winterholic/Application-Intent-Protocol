@@ -80,3 +80,11 @@ test("malformed applied/created spans never expand work beyond the response or b
     await assert.rejects(connect({ ...base, ops }).apply(request, { key: "bad-span", retries: 0 }), WriteUnsettled);
   }
 });
+
+test("standalone compose rejects fake array lengths before allocating result mappings", async () => {
+  const compose = request.atomic[0];
+  for (const applied of [{length: 0xffffffff}, {length: Number.MAX_SAFE_INTEGER}, {length: -1}, null, "not an array"]) {
+    const malformed = {ok:true, tags:["Account"], applied, created:[]};
+    await assert.rejects(connect(malformed).apply(compose, {key:"bad-array", retries:0}), WriteUnsettled);
+  }
+});

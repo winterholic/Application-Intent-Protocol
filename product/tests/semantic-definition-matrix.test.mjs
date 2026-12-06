@@ -209,7 +209,7 @@ resource Ledger {
   expose aggregate total
 }`;
   assert.equal(checkOutcome(definition), "pass");
-  const f = await startFixture({ definition, actors: { user: 1 }, seed: SEED_M + "INSERT INTO ${S}.ledger(id,amount) VALUES (1,'9007199254740993.10'),(2,'0.20');" });
+  const f = await startFixture({ definition, actors: { user: 1 }, seed: SEED_M + "INSERT INTO ${S}.ledger(id,amount) VALUES (1,'9007199254740993.10'),(2,'0.20');", sdkImport: join(root, "product/sdk/index.ts"), python: true });
   try {
     const { connect } = await import(join(root, "product/sdk/index.ts"));
     const { contract } = await import(join(f.dir, "binding.ts"));
