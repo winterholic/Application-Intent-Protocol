@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use spike_v2_read::{id_wire::IdWire, plan::Caller};
 use spike_v3_write::{before_commit_rejection, classify_write_error, connection_failed, send_commit, CommitFailure};
 use spike_v4_worker::{
-    write::{prepare_write_in_with_wire_configured_isolation, validate_write, write_needs_serializable},
+    write::{prepare_write_in_until, validate_write, write_needs_serializable},
     Worker,
 };
 use std::time::{Duration, Instant};
@@ -111,7 +111,6 @@ pub async fn apply_with_launch(
         Ok(deadline) => deadline,
         Err(error) => return super::err(error),
     };
-    let setup = transaction_setup(facts, name, deadline);
     let expires = Instant::now() + deadline;
     let principal = super::principal_key(caller.actor_id, wire);
     let schema = spike_v2_read::sqlgen::schema();
@@ -127,6 +126,11 @@ pub async fn apply_with_launch(
                 Ok(tx) => tx,
                 Err(error) => return before_commit_failure(&error),
             };
+            let remaining = expires.saturating_duration_since(Instant::now());
+            if remaining.as_millis() == 0 {
+                return failure("WIRE.DEADLINE_EXCEEDED");
+            }
+            let setup = transaction_setup(facts, name, remaining);
             if let Err(error) = tx.batch_execute(&setup).await {
                 return before_commit_failure(&error);
             }
@@ -209,7 +213,7 @@ pub async fn apply_with_launch(
         // lock 대기·spawn 시간을 남은 실행 budget에서 빼고 commit을 보내기 전에만 취소한다.
         let prepared = tokio::time::timeout(
             expires.saturating_duration_since(Instant::now()),
-            prepare_write_in_with_wire_configured_isolation(&tx, &mut worker, facts, name, &request["input"], caller, wire),
+            prepare_write_in_until(&tx, &mut worker, facts, name, &request["input"], caller, wire, expires),
         )
         .await;
         worker.stop().await;
@@ -233,6 +237,15 @@ pub async fn apply_with_launch(
         if left < Duration::from_millis(300) {
             return failure("WIRE.DEADLINE_EXCEEDED");
         }
+        // The final checks may have used a tighter statement timeout; budget the journal
+        // update from the same absolute deadline, not the original declaration.
+        if let Err(error) = tx.batch_execute(&format!("SET LOCAL statement_timeout='{}ms'", left.as_millis())).await {
+            return before_commit_failure(&error);
+        }
+        let left = expires.saturating_duration_since(Instant::now());
+        if left.as_millis() == 0 {
+            return failure("WIRE.DEADLINE_EXCEEDED");
+        }
         let insert = tokio::time::timeout(
             left,
             tx.execute(
@@ -246,6 +259,14 @@ pub async fn apply_with_launch(
             Ok(Ok(_)) => return failure("WIRE.INTERNAL"),
             Ok(Err(error)) => return before_commit_failure(&error),
             Err(_) => return failure("WIRE.DEADLINE_EXCEEDED"),
+        }
+        let left = expires.saturating_duration_since(Instant::now());
+        if left.as_millis() == 0 {
+            return failure("WIRE.DEADLINE_EXCEEDED");
+        }
+        // Bound deferred constraints as well; failure here is still before COMMIT.
+        if let Err(error) = tx.batch_execute(&format!("SET LOCAL statement_timeout='{}ms'", left.as_millis())).await {
+            return before_commit_failure(&error);
         }
         let left = expires.saturating_duration_since(Instant::now());
         if left.is_zero() {
