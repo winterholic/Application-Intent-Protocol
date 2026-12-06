@@ -66,3 +66,9 @@
 - `a5862d35` 시작 가이드에 사용 예시 및 검증 범위/한계 명시. 기존 출시 가이드 실행 검증과 구분.
 - 10개 묶음 모두 부분 반영 단계에 도달했으나 완료로 표시하지 않는다. 남은 DX: public catalog 범위 결정, resource 상세 변경 원인 및 호환성/DDL 위험 평가, write/compose 실행 설명. 다음 구현은 기존 CORE/SEC/RUN 잔여 항목과 함께 우선순위를 다시 확인한다.
 - 검증: source 대조 및 원격 main 반영 확인; CLI 실제 실행, Rust 빌드/fmt/clippy, PostgreSQL 및 회귀 테스트 미실행. 출시/태그/패키지 게시/운영 DB 변경 없음.
+
+### 6차 잔여 결함 개선 (기준 4f1a261c)
+- `c5571c58` CORE-03/04/08: migrate 구조 검증을 compiler field 규칙과 일치시킴. 다중 nullable suffix, nullable/잘못된 대상의 id, 자기 참조 공유 PK, Text/Int 이외 range, 음수 Text 길이 거절. 명시 id가 없는 관계 테이블 허용 유지. 이전 shared UUID chain의 DDL/metadata 이행은 별도이며 자동 변경 없음. 구조 검사 회귀 추가.
+- `bcec0cd4`, `b8f80497` SDK-01/03: Python apply success의 비문자 code가 set membership TypeError로 복구를 중단하지 않도록 미확정 key 유지. operation descriptor가 객체가 아니거나 Enum values가 배열이 아닐 때 typed protocol error, Decimal precision/scale의 canonical bounded 표기 검사, 과도한 protocol version 정수 변환 예외 처리. 비정상 응답 후 같은 key 복구 및 descriptor 회귀 작성. 유효 공개 wire 변경 없음.
+- `597885a1` CORE-05: 기존 PostgreSQL Int 범위의 runtime enforcement가 arithmetic assignment만 검사하던 누락을 수정. transition의 일반 대입, update effect의 일반 대입, create effect의 명시 대입도 동일 transaction의 RETURNING 결과로 검사. nullable Int에는 NULL 허용, non-null에는 NULL 거절. 기존 DDL/fingerprint 유지, 범위 위반 BAD_VALUE 및 전체 rollback 정책 유지. SQL predicate 단위 회귀 추가. PostgreSQL 실제 rollback/효과 조합/외부 schema 회귀는 후속. DB default나 명시되지 않은 필드 및 다른 adapter의 범위 검증은 이번 범위 아님.
+- 검증: 원격 소스와 compiler/runtime 분기 대조 및 커밋 확인. Rust/Python 실제 실행, PG 회귀, fmt/clippy 미실시. 신규 SQL/권한 oracle 가능성 포함 후속 통합 검증 필요. 출시/태그/패키지 게시/운영 DB 작업 없음. 기존 10묶음 상태는 부분 반영 유지.
