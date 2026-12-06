@@ -1523,6 +1523,15 @@ fn retryable_nested_journal_result(operation: &Value, result: &Value) -> bool {
     pure_nested_operation(operation) && *result == json!({"code":"WIRE.WORKER_FAILED","retryablePure":true})
 }
 
+// An acknowledged not-sent HTTP attempt (or a webhook with stable receiver
+// deduplication) may be reopened, but the original digest must remain bound.
+fn retryable_http_journal_result(result: &Value, webhook: bool) -> bool {
+    let Some(code) = result["code"].as_str() else { return false };
+    let allowed = matches!(code, "WIRE.CIRCUIT_OPEN" | "WIRE.DELIVERY_FAILED" | "WIRE.INTEGRATION_AUTH_FAILED")
+        || webhook && matches!(code, "WIRE.DESTINATION_REJECTED" | "WIRE.BAD_VALUE");
+    allowed && *result == json!({"code":code,"retryableHttp":true})
+}
+
 fn nested_job_capabilities(
     facts: &Value,
     name: &str,
@@ -1659,9 +1668,14 @@ impl Host {
                 let _ = db.release().await;
                 return Ok(output);
             }
-            if row.get::<_, String>(1) == "FAILED" {
+            let state: String = row.get(1);
+            let mut reopened_safe_failure = false;
+            if state == "FAILED" {
                 let result: Value = row.get(2);
-                if op == "jobs" && retryable_nested_journal_result(&self.facts["operations"][name], &result) {
+                let webhook = self.rt.broker.as_ref().is_some_and(|broker| broker.is_webhook(name));
+                if (op == "jobs" && retryable_nested_journal_result(&self.facts["operations"][name], &result))
+                    || (op == "http" && retryable_http_journal_result(&result, webhook))
+                {
                     // The request digest was verified above. Reopen the same journal
                     // entry instead of deleting it and permitting a different input.
                     let reopened = tx.execute(
@@ -1671,13 +1685,14 @@ impl Host {
                     if reopened != 1 {
                         return Err("WIRE.EFFECT_UNKNOWN");
                     }
+                    reopened_safe_failure = true;
                 } else {
                     let code = result["code"].as_str().unwrap_or("");
                     return Err(if matches!(op, "apply" | "jobs") { data_error(code) } else { step_error(code) });
                 }
             }
             // A webhook subscriber dedupes on webhook-id, so a delivery whose outcome was lost is sent again.
-            if op == "http" && !self.rt.broker.as_ref().is_some_and(|broker| broker.is_webhook(name)) {
+            if op == "http" && !reopened_safe_failure && !self.rt.broker.as_ref().is_some_and(|broker| broker.is_webhook(name)) {
                 return Err("WIRE.EFFECT_UNKNOWN");
             }
         }
@@ -1798,37 +1813,45 @@ impl Host {
                 let result = match response {
                     Ok(result) => result,
                     Err(Some(code)) => {
-                        // Drop the intent instead of leaving an unknown effect; the extension can catch the code or
-                        // throw ctx.retryLater() and send the same key again.
-                        tx.execute(
-                            &format!("DELETE FROM {s}.aip_effects WHERE run_id=$1 AND effect_key=$2 AND state='PENDING'"),
-                            &[&self.lease.run_id, &effect_key],
+                        // Keep the digest while allowing a known-safe repeat under the same key.
+                        let marked = tx.execute(
+                            &format!("UPDATE {s}.aip_effects SET state='FAILED',result=$3 WHERE run_id=$1 AND effect_key=$2 AND state IN ('PENDING','UNKNOWN')"),
+                            &[&self.lease.run_id, &effect_key, &json!({"code":code,"retryableHttp":true})],
                         )
                         .await
                         .map_err(db_error)?;
+                        if marked != 1 {
+                            return Err("WIRE.EFFECT_UNKNOWN");
+                        }
                         commit_effect(tx).await?;
                         let _ = db.release().await;
                         return Err(code);
                     }
                     Err(None) => {
-                        tx.execute(
-                            &format!("UPDATE {s}.aip_effects SET state='UNKNOWN' WHERE run_id=$1 AND effect_key=$2"),
+                        let marked = tx.execute(
+                            &format!("UPDATE {s}.aip_effects SET state='UNKNOWN' WHERE run_id=$1 AND effect_key=$2 AND state='PENDING'"),
                             &[&self.lease.run_id, &effect_key],
                         )
                         .await
                         .map_err(db_error)?;
+                        if marked != 1 {
+                            return Err("WIRE.EFFECT_UNKNOWN");
+                        }
                         // A lost acknowledgement of this journal update is itself commit uncertainty.
                         commit_effect(tx).await?;
                         let _ = db.release().await;
                         return Err("WIRE.EFFECT_UNKNOWN");
                     }
                 };
-                tx.execute(
-                    &format!("UPDATE {s}.aip_effects SET state='SUCCEEDED',result=$3 WHERE run_id=$1 AND effect_key=$2"),
+                let marked = tx.execute(
+                    &format!("UPDATE {s}.aip_effects SET state='SUCCEEDED',result=$3 WHERE run_id=$1 AND effect_key=$2 AND state IN ('PENDING','UNKNOWN')"),
                     &[&self.lease.run_id, &effect_key, &result],
                 )
                 .await
                 .map_err(db_error)?;
+                if marked != 1 {
+                    return Err("WIRE.EFFECT_UNKNOWN");
+                }
                 commit_effect(tx).await?;
                 let _ = db.release().await;
                 return Ok(result);
@@ -2077,7 +2100,23 @@ mod safety_tests {
     }
 
     #[test]
-    fn only_effect_none_nested_worker_failures_can_discard_pending_intent() {
+    fn http_retry_marker_only_allows_acknowledged_safe_failures() {
+        for code in ["WIRE.CIRCUIT_OPEN", "WIRE.DELIVERY_FAILED", "WIRE.INTEGRATION_AUTH_FAILED"] {
+            assert!(retryable_http_journal_result(&json!({"code":code,"retryableHttp":true}), false));
+        }
+        for code in ["WIRE.BAD_VALUE", "WIRE.DESTINATION_REJECTED"] {
+            let marker = json!({"code":code,"retryableHttp":true});
+            assert!(retryable_http_journal_result(&marker, true));
+            assert!(!retryable_http_journal_result(&marker, false));
+        }
+        for code in ["WIRE.EFFECT_UNKNOWN", "WIRE.COMMIT_UNKNOWN", "WIRE.WORKER_FAILED"] {
+            assert!(!retryable_http_journal_result(&json!({"code":code,"retryableHttp":true}), true));
+        }
+        assert!(!retryable_http_journal_result(&json!({"code":"WIRE.DELIVERY_FAILED"}), true));
+    }
+
+    #[test]
+    fn only_effect_none_nested_worker_failures_can_reopen_pending_intent() {
         let pure = json!({"effect":"none","access":{}});
         let managed = json!({"effect":"managed","access":{"read.Item":true}});
         let fail = |code| Err(Reject { code, msg: String::new() });
