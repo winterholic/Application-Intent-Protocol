@@ -88,8 +88,27 @@ fn allowed_names<'a>(names: impl Iterator<Item = &'a str>) -> String {
 
 /// 비용 추정은 자리표시 휴리스틱이다: 행 상한 × (1 + 관계 + 집계 + 필드 정책 수). 실제 DB 비용과 같지 않다.
 /// offset은 건너뛰는 행을 읽는 비용이라 행 수만큼 더한다(관계·집계 가중은 반환 행에만 곱한다).
-fn estimate(limit: i64, offset: i64, traverse: usize, aggs: usize, field_policies: usize) -> i64 {
-    limit * (1 + traverse as i64 + aggs as i64 + field_policies as i64) + offset
+fn estimate(limit: i64, offset: i64, traverse: usize, aggs: usize, field_policies: usize, many_cost: i64) -> Option<i64> {
+    let weight = 1i64
+        .checked_add(i64::try_from(traverse).ok()?)?
+        .checked_add(i64::try_from(aggs).ok()?)?
+        .checked_add(i64::try_from(field_policies).ok()?)?
+        .checked_add(many_cost)?;
+    limit.checked_mul(weight)?.checked_add(offset)
+}
+
+#[cfg(test)]
+mod cost_tests {
+    use super::estimate;
+
+    #[test]
+    fn cost_overflow_cannot_wrap_or_saturate_into_an_allowed_budget() {
+        assert_eq!(estimate(5, 2, 1, 1, 1, 3), Some(37));
+        assert_eq!(estimate(i64::MAX, 0, 0, 0, 0, 0), Some(i64::MAX));
+        assert_eq!(estimate(i64::MAX, 1, 0, 0, 0, 0), None);
+        assert_eq!(estimate(i64::MAX, 0, 1, 0, 0, 0), None);
+        assert_eq!(estimate(i64::MAX, 0, 0, 0, 0, 1), None);
+    }
 }
 
 /// select 종류가 대상 행 정책으로 가려지는 참조인지(sema의 `refVisible*`). `refIds`로 선언한 참조는 해당하지 않는다.
@@ -850,7 +869,8 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
         }
         (Some(v), _) => return rej("WIRE.BAD_VALUE", format!("offset {v}")),
     };
-    let cost = estimate(limit, offset.unwrap_or(0), n_trav, n_agg, n_fp).saturating_add(limit.saturating_mul(many_cost));
+    let cost = estimate(limit, offset.unwrap_or(0), n_trav, n_agg, n_fp, many_cost)
+        .ok_or_else(|| Reject { code: "WIRE.COST_EXCEEDED", msg: "추정 비용이 정수 범위를 초과함".into() })?;
     let max_cost = budget["cost"].as_i64().unwrap();
     if cost > max_cost {
         return rej("WIRE.COST_EXCEEDED", format!("추정 비용 {cost} > budget cost {max_cost}"));
