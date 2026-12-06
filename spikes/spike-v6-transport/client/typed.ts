@@ -220,6 +220,7 @@ function validJson(value: unknown, seen = new Set<object>()): boolean {
 }
 
 function validScalar(value: unknown, d: ScalarDescriptor, wire: IdWireKind): boolean {
+  if (!d || typeof d !== "object" || Array.isArray(d) || typeof d.type !== "string") return false;
   if (value === null) return d.type === "Json" || d.nullable === true;
   if (d.range !== undefined) {
     if (!Array.isArray(d.range) || d.range.length !== 2 || !d.range.every(Number.isSafeInteger)) return false;
@@ -245,7 +246,7 @@ function validScalar(value: unknown, d: ScalarDescriptor, wire: IdWireKind): boo
 }
 
 function validateRecord(value: unknown, fields: Readonly<Record<string, ScalarDescriptor>>, wire: IdWireKind, code: string): asserts value is Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value) || !fields || typeof fields !== "object") {
+  if (!value || typeof value !== "object" || Array.isArray(value) || !fields || typeof fields !== "object" || Array.isArray(fields)) {
     throw Object.assign(new Error("확장 값은 계약에 맞는 객체여야 함"), { code });
   }
   const record = value as Record<string, unknown>;
