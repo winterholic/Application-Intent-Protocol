@@ -61,3 +61,22 @@ test("compose 없는 묶음은 ops 없이 apply 연산 순서대로 검사", asy
   const two = { atomic: [{ apply: "Account.touch", target: { ids: [UUID] } }, { apply: "Product.take", target: { ids: ["1"] }, input: { qty: 1 } }] };
   assert.equal((await connect(plain).apply(two, { key: "one", retries: 0 })).ok, true);
 });
+
+test("malformed applied/created spans never expand work beyond the response or bypass identity validation", async () => {
+  const base = {
+    ok: true, tags: ["Account", "Product"],
+    applied: [{ changed: [UUID], unchanged: [] }, { changed: [UUID], unchanged: [] }, { changed: ["1"], unchanged: [] }],
+    created: [],
+    ops: [{ kind: "compose", applied: [0, 2], created: [0, 0] }, { kind: "apply", applied: [2, 3], created: [0, 0] }],
+  };
+  for (const ops of [
+    [{ kind: "compose", applied: [0, Number.MAX_SAFE_INTEGER], created: [0, 0] }, base.ops[1]],
+    [{ kind: "compose", applied: [1, 2], created: [0, 0] }, base.ops[1]],
+    [base.ops[0], { kind: "apply", applied: [1, 3], created: [0, 0] }],
+    [base.ops[0], { kind: "apply", applied: [2, 3], created: [0, 1] }],
+    [base.ops[0], { kind: "compose", applied: [2, 3], created: [0, 0] }],
+    undefined,
+  ]) {
+    await assert.rejects(connect({ ...base, ops }).apply(request, { key: "bad-span", retries: 0 }), WriteUnsettled);
+  }
+});

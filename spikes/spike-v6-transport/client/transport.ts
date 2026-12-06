@@ -39,16 +39,31 @@ function validWriteResponse(res: any, wire?: IdWireKind, extensionWrite = false,
     } else if (res.ops !== undefined) {
       appliedResources = [];
       const spans = res.ops;
-      if (!Array.isArray(spans) || spans.length !== request.atomic.length) return false;
+      if (!Array.isArray(spans) || spans.length !== request.atomic.length || !Array.isArray(res.applied) || !Array.isArray(res.created)) return false;
+      // Check a contiguous, bounded partition before allocating or iterating the response ranges.
+      // A tiny response with an enormous span must not consume unbounded CPU or produce sparse arrays.
+      let appliedEnd = 0, createdEnd = 0;
       for (const [index, op] of request.atomic.entries()) {
         const span = spans[index]?.applied;
-        if (!Array.isArray(span) || span.length !== 2 || !span.every(Number.isSafeInteger) || span[0] < 0 || span[0] > span[1]) return false;
-        const resource = typeof op?.apply === "string" ? op.apply.split(".")[0] : typeof op?.compose === "string" ? op.compose : undefined;
-        for (let row = span[0]; row < span[1]; row++) appliedResources[row] = resource;
+        const created = spans[index]?.created;
+        const bounded = (range: unknown, start: number, length: number): range is [number, number] =>
+          Array.isArray(range) && range.length === 2 && range.every(Number.isSafeInteger) &&
+          range[0] === start && range[1] >= start && range[1] <= length;
+        if (!bounded(span, appliedEnd, res.applied.length) || !bounded(created, createdEnd, res.created.length)) return false;
+        const kind = typeof op?.apply === "string" ? "apply" : typeof op?.compose === "string" ? "compose" : typeof op?.create === "string" ? "create" : undefined;
+        if (!kind || spans[index]?.kind !== kind) return false;
+        if (kind === "create" && span[0] !== span[1]) return false;
+        const resource = kind === "apply" ? op.apply.split(".")[0] : kind === "compose" ? op.compose : undefined;
+        for (let row = span[0]; row < span[1]; row++) appliedResources.push(resource);
+        appliedEnd = span[1];
+        createdEnd = created[1];
       }
-      if (!Array.isArray(res.applied) || appliedResources.length !== res.applied.length) return false;
+      if (appliedEnd !== res.applied.length || createdEnd !== res.created.length) return false;
     } else {
+      // Historical responses without ops are unambiguous only when no compose is present.
+      if (request.atomic.some((op:any)=>typeof op?.compose==="string")) return false;
       appliedResources = request.atomic.filter((op:any)=>typeof op?.apply==="string").map((op:any)=>op.apply.split(".")[0]);
+      if (!Array.isArray(res.applied) || appliedResources.length !== res.applied.length) return false;
     }
     const idsOk = (ids: unknown,resource:string|undefined) => Array.isArray(ids) && ids.every(id => valid(id,resource));
     return Array.isArray(res.applied) && Array.isArray(res.created) &&

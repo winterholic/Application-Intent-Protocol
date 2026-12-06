@@ -693,6 +693,13 @@ pub static REGISTRY: &[Info] = &[
         ),
     ),
     i(
+        "DEF.ADVISORY_INT_JS_PRECISION",
+        "an Int range exceeds the JavaScript safe integer domain (advisory)",
+        "Not an error: PostgreSQL stores signed int64 and Python ordinary reads retain it, but TypeScript numbers cannot exactly represent every value outside ±(2^53-1). The typed decoder refuses such values rather than returning rounded integers.",
+        "For number-based clients declare a safe Int range. Use an exact string representation if the full domain is required; a dedicated int64 wire type is not yet defined.",
+        "",
+    ),
+    i(
         "DEF.ADVISORY_ABSENCE_POLICY",
         "a write whose condition needs another row to be absent (advisory)",
         "Not an error: the definition is accepted. A transition or create whose `allow`/`from` says `not exists ...` is decided on a snapshot, so two requests that change different rows could both pass it. The server therefore runs it in a SERIALIZABLE transaction and retries a collision, which costs more than the plain path.",
