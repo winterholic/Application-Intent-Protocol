@@ -319,6 +319,39 @@ class PythonSdkTest(unittest.TestCase):
                 self.assertEqual(client.bundle(operations, key="shape", retries=0)["created"], created_rows)
                 self.assertEqual(client.pending(), [])
 
+    def test_operation_json_matches_the_worker_and_ts_domain(self):
+        from aip_sdk import validate_operation_output
+        fields = {"x": {"type": "Json", "nullable": False}}
+        for value in [None, True, 7, "text", [], {}, {"a": [1, 2.5, None]}]:
+            self.assertEqual(validate_operation_output({"x": value}, fields, "safe-number-v13"), {"x": value})
+        cycle = []
+        cycle.append(cycle)
+        for value in [float("nan"), {"a": [float("inf")]}, {1: "nonstring"}, (1, 2), cycle]:
+            with self.assertRaises(AipError) as caught:
+                validate_operation_output({"x": value}, fields, "safe-number-v13")
+            self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR")
+
+    def test_worker_time_domain_does_not_widen_to_postgres_read_output(self):
+        from aip_sdk import validate_operation_output
+        fields = {"x": {"type": "Time", "nullable": False}}
+        for value in ["2000-02-29T23:59:60Z", "0001-01-01T00:00:00+14:00",
+                      "9999-12-31T23:59:59-14:00", "2026-12-06t12:30:00.123456789z"]:
+            self.assertEqual(validate_operation_output({"x": value}, fields, "safe-number-v13"), {"x": value})
+        for value in ["1900-02-29T00:00:00Z", "0000-01-01T00:00:00Z", "10000-01-01T00:00:00+00:00",
+                      "0001-12-31T10:00:00+00:00 BC", "2026-12-06T24:00:00Z", "2026-12-06T00:00:00+24:00",
+                      "2026-12-06T00:00:00Z\n"]:
+            with self.assertRaises(AipError) as caught:
+                validate_operation_output({"x": value}, fields, "safe-number-v13")
+            self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR")
+
+    def test_malformed_session_metadata_raises_protocol_error(self):
+        for reply in [[], {"ok": True, "principal": []}, {"ok": True, "principal": {}},
+                      {"ok": True, "principal": {"actorId": "42\n"}}]:
+            client = connect("http://aip", "t1", transport=lambda *_: json.dumps(reply).encode())
+            with self.assertRaises(AipError) as caught:
+                client.session()
+            self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR")
+
     def test_invalid_operation_descriptors_raise_protocol_error_not_python_exceptions(self):
         from aip_sdk import validate_operation_output, _protocol_major
 
