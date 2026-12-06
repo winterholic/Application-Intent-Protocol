@@ -76,7 +76,25 @@ fn decimal_type(ty: &str) -> Option<(u8, u8)> {
 }
 
 fn validate_facts(facts: &Value) -> Result<(), Value> {
-    validate_inner(facts, true)
+    validate_inner(facts, true)?;
+    validate_shared_identity_kinds(facts)
+}
+
+// Use this for incoming deployment definitions, not historical DDL reproduction.
+// Old journal facts may contain the pre-fix shared UUID metadata and must remain
+// readable so migration can report the mismatch without silently rewriting data.
+fn validate_shared_identity_kinds(facts: &Value) -> Result<(), Value> {
+    for (name, resource) in facts["resources"].as_object().into_iter().flatten() {
+        let Some(target) = resource["fields"]["id"]["ty"].as_str()
+            .and_then(|ty| ty.strip_prefix("Ref<"))
+            .and_then(|ty| ty.strip_suffix('>')) else { continue };
+        let actual = spike_v2_read::id_wire::id_kind(facts, name);
+        let expected = spike_v2_read::id_wire::id_kind(facts, target);
+        if actual != expected {
+            return Err(err("BAD_FACTS", &format!("{name}.id 공유 기본키 종류가 {target}.id와 다름 ({actual} / {expected})")));
+        }
+    }
+    Ok(())
 }
 
 /// Structural checks without the encryption runtime gate. Only the verified-adopt path may
@@ -510,6 +528,7 @@ async fn init_inner(db_url: &str, schema: &str, facts: &Value, wire: Option<&str
     if let Some(wire) = wire {
         wire_label(wire)?;
     }
+    validate_facts(facts)?;
     let (ddl, ddl_digest) = creation(schema, facts)?;
     if facts["resources"]
         .as_object()
@@ -703,6 +722,7 @@ async fn preflight_inner(db_url: &str, schema: &str, facts: &Value) -> Result<Va
     if !spike_v2_read::external::matches(&tx, facts).await.map_err(|_| err("DB_CATALOG", "외부 catalog 조회 실패"))? {
         return Err(err("WIRE.SCHEMA_MISMATCH", "외부 업무 schema에 drift가 있음"));
     }
+    validate_facts(facts)?;
     let (_, ddl_digest) = creation(schema, facts)?;
     if m.facts_digest != digest(facts) || m.ddl_digest != ddl_digest {
         return Err(err("WIRE.SCHEMA_MISMATCH", "정의와 배포된 facts/DDL이 다름"));
@@ -1737,6 +1757,26 @@ mod generated_column_lookup_tests {
             "ALTER TABLE aip_test.item ADD CONSTRAINT item_unique_0 FOREIGN KEY (id) REFERENCES aip_test.member(id)".to_owned(),
         ];
         assert!(validate_generated_relation_names(schema, &facts, &valid).is_ok());
+    }
+
+    #[test]
+    fn incoming_shared_identity_kind_matches_immediate_target_and_root() {
+        let facts = json!({"resources":{
+            "Root":{"idKind":"uuid","fields":{"id":{"ty":"Id<Root>"}}},
+            "Middle":{"idKind":"uuid","fields":{"id":{"ty":"Ref<Root>"}}},
+            "Leaf":{"idKind":"uuid","fields":{"id":{"ty":"Ref<Middle>"}}},
+            "Numeric":{"fields":{"id":{"ty":"Id<Numeric>"}}},
+            "NumericChild":{"fields":{"id":{"ty":"Ref<Numeric>"}}}
+        }});
+        assert!(validate_shared_identity_kinds(&facts).is_ok());
+        for resource in ["Middle", "Leaf"] {
+            let mut invalid = facts.clone();
+            invalid["resources"][resource].as_object_mut().unwrap().remove("idKind");
+            assert_eq!(validate_shared_identity_kinds(&invalid).unwrap_err()["code"], "BAD_FACTS");
+        }
+        let mut invalid = facts;
+        invalid["resources"]["NumericChild"]["idKind"] = json!("uuid");
+        assert_eq!(validate_shared_identity_kinds(&invalid).unwrap_err()["code"], "BAD_FACTS");
     }
 
     #[test]
