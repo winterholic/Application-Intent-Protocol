@@ -2784,6 +2784,45 @@ impl<'a> Ctx<'a> {
         };
         let root = !budget.is_null();
         let mut out = json!({ "select": kinds, "filter": filters, "sort": sorts, "traverse": trav, "budget": budget, "rootQueryable": root });
+        if !e.report.is_empty() || e.report_sum.is_some() {
+            if !root || !(1..=3).contains(&e.report.len()) {
+                self.d("DEF.BAD_BUDGET", "report requires a root read budget and one to three dimensions", e.span);
+            }
+            let mut dims = Vec::new();
+            let mut seen = BTreeSet::new();
+            for (entry, sp) in &e.report {
+                let Some((field, bucket)) = entry.split_once('.') else {
+                    self.d("DEF.UNSUPPORTED", "report dimension is field.value/day/week/month", *sp);
+                    continue;
+                };
+                if !seen.insert(field) {
+                    self.d("DEF.DUPLICATE", format!("report dimension {field} repeated"), *sp);
+                }
+                let ty = self.field_tt(&r.name, field);
+                let valid = match (bucket, ty.as_ref().map(|t| &t.ty)) {
+                    ("value", Some(Ty::Int | Ty::Bool | Ty::Text | Ty::Date)) => true,
+                    ("day" | "week" | "month", Some(Ty::Date | Ty::Time)) => true,
+                    _ => false,
+                };
+                let encrypted = r.fields.iter().any(|f| f.name == field && f.ty.encrypted.is_some());
+                if !valid || out["select"][field] != "field" || encrypted {
+                    self.d("DEF.UNSUPPORTED", format!("report dimension {entry} must be an exposed unguarded supported field"), *sp);
+                }
+                dims.push(json!({"field":field,"bucket":bucket}));
+            }
+            let sum = if let Some((field, sp)) = &e.report_sum {
+                let ty = self.field_tt(&r.name, field);
+                let encrypted = r.fields.iter().any(|f| &f.name == field && f.ty.encrypted.is_some());
+                if !matches!(ty.map(|t| t.ty), Some(Ty::Int | Ty::Decimal(..))) || out["select"][field] != "field" || encrypted {
+                    self.d("DEF.UNSUPPORTED", format!("reportSum {field} requires an exposed unguarded numeric field"), *sp);
+                }
+                json!({"field":field,"precision":38})
+            } else {
+                Value::Null
+            };
+            // Additive facts only for opt-in definitions; old execution digests stay unchanged.
+            out["report"] = json!({"dimensions":dims,"sum":sum});
+        }
         // 1:N traverse는 opt-in이라 선언이 있을 때만 키를 넣는다(기존 facts 호환).
         if !many.is_empty() {
             out["traverseMany"] = Value::Object(many);

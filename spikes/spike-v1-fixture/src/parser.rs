@@ -716,6 +716,17 @@ impl Parser {
                 },
                 "sort" => e.sort.extend(self.ident_list()?),
                 "refIds" => e.ref_ids.extend(self.ident_list()?),
+                "report" => loop {
+                    let fsp = self.span();
+                    let field = self.ident()?;
+                    self.expect_sym(".")?;
+                    let bucket = self.ident()?;
+                    e.report.push((format!("{field}.{bucket}"), fsp));
+                    if !self.eat_sym(",") {
+                        break;
+                    }
+                },
+                "reportSum" => e.report_sum = Some((self.ident()?, sp)),
                 "traverse" => {
                     let rel = self.ident()?;
                     if self.is_kw("via") {

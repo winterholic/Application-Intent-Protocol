@@ -641,6 +641,12 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
     if o.contains_key("aggregate") {
         return plan_aggregate(dialect, facts, o, caller, wire);
     }
+    if o.contains_key("report") {
+        if dialect.is_mysql() {
+            return rej("WIRE.UNSUPPORTED", "grouped reports require PostgreSQL");
+        }
+        return grouped_report::plan_request(facts, o, caller);
+    }
     // offset 키는 정의 budget이 opt-in(maxOffset)했을 때만 허용한다. 선언이 없으면 알 수 없는 키다.
     let max_offset = facts["resources"][o.get("read").and_then(Value::as_str).unwrap_or("")]["exposeRead"]["budget"]["maxOffset"].as_i64();
     // after(keyset cursor)도 같은 방식으로 budget `cursor` 선언이 있을 때만 키를 연다.

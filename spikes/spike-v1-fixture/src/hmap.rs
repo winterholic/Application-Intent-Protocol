@@ -175,13 +175,22 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
     }
     if let Some((rd, rds)) = get(o, "read") {
         let ro = obj(rd, rds, "read")?;
-        keys(ro, &["select", "refIds", "filter", "sort", "traverse", "budget"], "read")?;
+        keys(ro, &["select", "refIds", "filter", "sort", "traverse", "budget", "report", "reportSum"], "read")?;
         let mut e = ExposeRead { span: rds, ..Default::default() };
         if let Some((x, xs)) = get(ro, "select") {
             e.select = strs(x, xs, "select")?;
         }
         if let Some((x, xs)) = get(ro, "refIds") {
             e.ref_ids = strs(x, xs, "refIds")?;
+        }
+        if let Some((x, xs)) = get(ro, "report") {
+            e.report = strs(x, xs, "report")?;
+            if e.report.is_empty() {
+                return Err(Diag::new("DEF.H_SHAPE", "report requires dimensions", xs));
+            }
+        }
+        if let Some((x, xs)) = get(ro, "reportSum") {
+            e.report_sum = Some((s(x, xs, "reportSum")?.to_string(), xs));
         }
         if let Some((x, xs)) = get(ro, "filter") {
             for (f, fsp) in strs(x, xs, "filter")? {

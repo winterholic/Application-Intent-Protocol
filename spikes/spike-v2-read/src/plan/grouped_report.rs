@@ -1,6 +1,6 @@
-//! Server-owned reporting planner. Not a wire request or generated SDK contract yet.
+//! Server-owned reporting planner and opt-in request adapter.
 //! Counts only readable rows, unlike the existing explicitly public scalar count.
-use super::{deps_of, estimate, internal, out_ty, rej, Caller, Plan, Reject};
+use super::{deps_of, estimate, internal, keys, out_ty, rej, Caller, Plan, Reject};
 use crate::sqlgen::{column, Ctx, Env};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
@@ -151,16 +151,11 @@ pub fn plan(facts: &Value, report: &Report<'_>, caller: &Caller) -> Result<Plan,
         ));
         output.insert("sum".into(), out_ty(&format!("Decimal<{precision},{scale}>"), false));
     }
-    let cost = estimate(report.limit, 0, 0, report.dimensions.len() + measures.len(), 0, 0)
-        .ok_or_else(|| internal("report cost overflow".into()))?;
+    let cost = estimate(report.limit, 0, 0, report.dimensions.len() + measures.len(), 0, 0).ok_or_else(|| internal("report cost overflow".into()))?;
     if cost > max_cost {
         return rej("WIRE.COST_EXCEEDED", "report estimated cost exceeds budget");
     }
-    let having = if let Some(n) = report.min_count {
-        format!(" HAVING count(*) >= {}", cx.params.bind_count(n, "bigint"))
-    } else {
-        String::new()
-    };
+    let having = if let Some(n) = report.min_count { format!(" HAVING count(*) >= {}", cx.params.bind_count(n, "bigint")) } else { String::new() };
     let mut order = match report.order {
         Order::Dimensions => vec![],
         Order::CountDescending => vec!["row_count DESC".to_string()],
@@ -180,4 +175,50 @@ pub fn plan(facts: &Value, report: &Report<'_>, caller: &Caller) -> Result<Plan,
     let (sql, params) = cx.params.finish(sql);
     let deps = deps_of(facts, &sql);
     Ok(Plan { sql, params, deadline_ms, output_type: json!({"rows":output,"maxRows":report.limit}), cost, null_is_denied: false, deps })
+}
+
+/// Request fields cannot replace server-owned dimensions, measure or precision.
+pub(super) fn plan_request(facts: &Value, query: &Map<String, Value>, caller: &Caller) -> Result<Plan, Reject> {
+    keys(query, &["read", "report", "limit", "minCount", "order"], "grouped report")?;
+    if query.get("report") != Some(&Value::Bool(true)) {
+        return rej("WIRE.BAD_VALUE", "report must be true");
+    }
+    let resource = query.get("read").and_then(Value::as_str).ok_or_else(|| Reject { code: "WIRE.BAD_REQUEST", msg: "read required".into() })?;
+    let ex = &facts["resources"][resource]["exposeRead"];
+    let definition = &ex["report"];
+    let Some(declared) = definition["dimensions"].as_array() else {
+        return rej("WIRE.NOT_EXPOSED", "grouped report not declared");
+    };
+    let mut dimensions = Vec::new();
+    for dim in declared {
+        let field = dim["field"].as_str().ok_or_else(|| internal("report field missing".into()))?;
+        let bucket = match dim["bucket"].as_str() {
+            Some("value") => Bucket::Value,
+            Some("day") => Bucket::Day,
+            Some("week") => Bucket::Week,
+            Some("month") => Bucket::Month,
+            _ => return Err(internal("report bucket invalid".into())),
+        };
+        dimensions.push(Dimension { field, bucket });
+    }
+    let sum = if definition["sum"].is_null() {
+        None
+    } else {
+        let field = definition["sum"]["field"].as_str().ok_or_else(|| internal("report sum field missing".into()))?;
+        let precision = definition["sum"]["precision"].as_u64().and_then(|n| u8::try_from(n).ok()).ok_or_else(|| internal("report precision invalid".into()))?;
+        Some(Sum { field, precision })
+    };
+    let integer = |key: &str| -> Result<Option<i64>, Reject> {
+        query.get(key).map(|v| v.as_i64().ok_or_else(|| Reject { code: "WIRE.BAD_VALUE", msg: format!("{key} must be an integer") })).transpose()
+    };
+    let limit = integer("limit")?.unwrap_or_else(|| ex["budget"]["rows"].as_i64().unwrap_or(0).min(MAX_GROUPS));
+    let min_count = integer("minCount")?;
+    let order = match query.get("order") {
+        None => Order::Dimensions,
+        Some(v) if v == "dimensions" => Order::Dimensions,
+        Some(v) if v == "countDesc" => Order::CountDescending,
+        Some(v) if v == "sumDesc" => Order::SumDescending,
+        _ => return rej("WIRE.BAD_VALUE", "invalid report order"),
+    };
+    plan(facts, &Report { resource, dimensions: &dimensions, sum, min_count, order, limit }, caller)
 }

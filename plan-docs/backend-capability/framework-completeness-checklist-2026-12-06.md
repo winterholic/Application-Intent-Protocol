@@ -333,6 +333,7 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 | DATA-03 | IMPLEMENTED_UNVERIFIED (부분 범위) | 본 변경 커밋 | parser/sema, PG planner, 문법 및 제품 한계, aggregate_sum_product 회귀 | 소스 대조 및 회귀 작성; Rust/PG/SDK 실행 미확인 | sumProduct 두 숫자 필드 한정, 정확한 Decimal scale 합 및 overflow, NULL 제외·빈 집합 0·원본 행 정책 적용; 일반 표현식, MySQL, 다섯 작성 형식/SDK 실측 후속 |
 | DATA-06 | IMPLEMENTED_UNVERIFIED (부분 범위) | 본 변경 커밋 | sema, read planner, TS filter types, 문법 카드, aggregate_order_filter | 2a4b4d96의 service/SDK fmt 실패 2곳 수정; 새 회귀 작성, 실행 미확인 | PostgreSQL 기존 행별 집계에 명시된 numeric range filter/sort, id 동률 정렬 및 offset. guard/rowRead 적용, cursor·MySQL·단독 집계 filter 미지원. 실제 scan 제한 및 다중 그룹 HAVING 후속 |
 | DATA-04/05/06 | IN_PROGRESS (내부 플래너) | 본 변경 커밋 | PostgreSQL grouped_report 내부 Rust 계획기 및 회귀; 3ba0b584 CI fmt 1곳 수정 | SQL·권한·타입 계약 소스 대조, DB 실행 미확인 | 1~3개 그룹, Date/Time UTC day/week/month, count/sum, min-count HAVING, numeric sort 및 결정적 tie-break. 공개 DSL/HTTP/SDK 미연결, 실제 실행·일반 timezone/다중 measure·scan 비용 후속. 기존 scalar aggregate wire 유지 |
+| DATA-04/05/06 | IN_PROGRESS (opt-in wire path) | 본 변경 커밋 | A/H parser + sema/facts + existing /read planner dispatch; report request regression | 15b06f41 Database contracts success, Service/SDK/Verify fmt failure 3 hunks corrected; Verify isolation timeout failure remains separate | Explicit report field.bucket list, optional reportSum; server fixes group/measure/precision; limit/minCount/order only, no caller SQL. Existing scalar wire unchanged. TS/Python generated descriptor validation, other writing forms, PG end-to-end and release decision pending. |
 
 작업자가 실제로 상태를 변경할 때 행을 추가/갱신한다. 여러 작업을 한 커밋으로 묶었더라도 각각 ID와 증거를 연결한다. 실패 결과도 보존한다. 기존 안정화 문서의 진행 기록을 여기로 복제하지 않고 해당 항목/커밋을 참조한다.
 
@@ -352,3 +353,5 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 - 2026-12-06: DATA-06 기존 행별 집계의 범위 filter 및 숫자 정렬 경로 부분 구현. DATA-04/05의 다중 차원 보고서 계약 및 해당 HAVING은 미착수. 2a4b4d96 Database contracts 성공, Service/SDK fmt 실패 및 Verify의 isolation 시험 실패 확인; 전체 검증은 미완료.
 
 - 2026-12-06: DATA-04/05/06 내부 PostgreSQL 보고서 계획기 추가. 기존 scalar 응답 계약 유지, 공개 선언/transport/SDK 별도 설계. 3ba0b584 CI fmt 오류 1곳 수정. 실행 결과 미확인.
+
+- 2026-12-06: grouped report opt-in A/H declaration and existing read wire planning added; SDK/other authoring forms and execution verification pending. No release approval or support promotion.

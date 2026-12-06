@@ -25,7 +25,14 @@ fn caller() -> Caller {
 }
 
 fn report<'a>(dimensions: &'a [Dimension<'a>]) -> Report<'a> {
-    Report { resource: "Sale", dimensions, sum: Some(Sum { field: "amount", precision: 12 }), min_count: None, order: Order::SumDescending, limit: 10 }
+    Report {
+        resource: "Sale",
+        dimensions,
+        sum: Some(Sum { field: "amount", precision: 12 }),
+        min_count: None,
+        order: Order::SumDescending,
+        limit: 10,
+    }
 }
 
 #[test]
@@ -93,4 +100,25 @@ async fn grouped_monthly_sales_apply_policy_nulls_having_and_numeric_sort() {
     let anonymous = Caller { actor_id: None, now: "2026-12-06T00:00:00Z".into() };
     assert!(execute(&mut db, &plan(&f, &r, &anonymous).unwrap()).await.unwrap().is_empty());
     db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
+}
+
+#[test]
+fn wire_report_requires_explicit_server_owned_dimensions() {
+    let req = json!({"read":"Sale","report":true,"limit":3,"minCount":2,"order":"sumDesc"});
+    let base = facts();
+    assert_eq!(spike_v2_read::plan::plan_read(&base, &req, &caller()).err().unwrap().code, "WIRE.NOT_EXPOSED");
+    let definition = DEF.replace("sort id;", "sort id; report category.value, occurred.month; reportSum amount;");
+    let f = load_str(&definition, Form::A).unwrap().execution;
+    let p = spike_v2_read::plan::plan_read(&f, &req, &caller()).unwrap();
+    assert_eq!(p.output_type["rows"]["sum"]["ty"], "Decimal<38,2>");
+    assert!(p.sql.contains("GROUP BY 1, 2"));
+    for extra in [json!({"dimensions":["secret"]}), json!({"select":["secret"]}), json!({"filter":[]})] {
+        let mut bad = req.clone();
+        bad.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        assert_eq!(spike_v2_read::plan::plan_read(&f, &bad, &caller()).err().unwrap().code, "WIRE.UNKNOWN_KEY");
+    }
+    let hidden = definition.replace("category.value", "secret.value");
+    assert!(load_str(&hidden, Form::A).is_err());
+    let duplicate = definition.replace("occurred.month", "category.value");
+    assert!(load_str(&duplicate, Form::A).is_err());
 }
