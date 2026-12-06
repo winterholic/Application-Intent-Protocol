@@ -53,16 +53,7 @@ pub fn ref_target(ty: &str) -> Option<&str> {
     t.strip_prefix("Ref<").or_else(|| t.strip_prefix("Id<")).and_then(|x| x.strip_suffix('>'))
 }
 
-fn decimal_type(ty: &str) -> Option<(u8, u8)> {
-    let inner = ty.strip_prefix("Decimal<")?.strip_suffix('>')?;
-    let (precision, scale) = inner.split_once(',')?;
-    let canonical_uint = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) && (s == "0" || !s.starts_with('0'));
-    if !canonical_uint(precision) || !canonical_uint(scale) {
-        return None;
-    }
-    let (precision, scale) = (precision.parse::<u8>().ok()?, scale.parse::<u8>().ok()?);
-    ((1..=38).contains(&precision) && scale <= precision).then_some((precision, scale))
-}
+use crate::scalar::decimal_type;
 
 fn ddl_string_literal(value: &str) -> R<String> {
     if value.contains('\0') {
