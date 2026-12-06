@@ -646,7 +646,8 @@ async fn update(
             }
         }
     }
-    // 증감한 Int 필드의 선언 범위. DDL CHECK가 없으므로 같은 트랜잭션에서 UPDATE 결과로 확인한다.
+    // Int ranges are enforced by the write engine, not a managed DDL CHECK. Check every
+    // declarative assignment, including copied values, not just arithmetic.
     let mut ranged = vec![];
     for (f, v) in t["to"].as_object().unwrap() {
         // 정의는 대상·항을 non-null로 고정하지만 물리 컬럼이 사후에 nullable이 되면(외부 DB 채택, 스키마 드리프트) `NULL ± n`이 NULL로
@@ -654,9 +655,8 @@ async fn update(
         if v.get("increment").is_some() || v.get("arith").is_some() {
             ranged.push(format!("t.{} IS NULL", column(facts, res, f).unwrap()));
         }
-        let range = &facts["resources"][res]["fields"][f]["range"];
-        if let (true, Some(lo), Some(hi)) = (v.get("increment").is_some() || v.get("arith").is_some(), range[0].as_i64(), range[1].as_i64()) {
-            ranged.push(format!("t.{} NOT BETWEEN {lo} AND {hi}", column(facts, res, f).unwrap()));
+        if let Some(check) = integer_range_violation(facts, res, f, "t")? {
+            ranged.push(check);
         }
     }
     let ip = cx.params.bind(Some(id_array(change)), id_array_cast(facts, res));
@@ -721,7 +721,7 @@ async fn update(
     let rows = typed_query(tx, up.as_str(), &params).await.map_err(|e| write_err("변경", e))?;
     // RETURNING은 갱신 뒤 값을 본다. 하나라도 범위를 벗어나면 전체 트랜잭션이 롤백된다.
     if rows.iter().any(|r| r.get::<_, bool>(1)) {
-        return rej("WIRE.BAD_VALUE", "증감 결과가 필드 범위를 벗어나거나 NULL임");
+        return rej("WIRE.BAD_VALUE", "변경 결과가 필드 범위를 벗어나거나 NULL임");
     }
     let n = rows.len();
     if n != change.len() {
@@ -921,10 +921,13 @@ async fn effects(
                 env.clone()
             };
             let mut sets = vec![];
-            // 증감 효과가 바꾼 Int 필드의 선언 범위. 효과 대상 resource에도 DDL CHECK가 없으므로 같은 문장의 RETURNING에서 확인한다.
+            // Check the declared Int ranges of all changed fields in the same statement.
             let mut ranged = vec![];
             for (f, v) in e["values"].as_object().unwrap() {
                 let col = column(facts, target, f).unwrap();
+                if let Some(check) = integer_range_violation(facts, target, f, "u")? {
+                    ranged.push(check);
+                }
                 if let Some(arith) = v.get("arith") {
                     // 앞의 열은 효과 대상 행(`u`)의 현재 값이고 항의 `this`는 전이 대상 행이다.
                     // 대상이나 항이 실행 시 NULL이면(사후 nullable 컬럼) 결과가 NULL이라 전이와 같이 BAD_VALUE로 거절한다.
@@ -934,10 +937,6 @@ async fn effects(
                     // `this.g` 항은 양수여야 한다. FROM의 전이 행(`t` 또는 `pre_t`)은 이 문장이 바꾸지 않으므로 RETURNING에서 같은 식으로 본다.
                     if arith["term"].get("path").is_some() {
                         ranged.push(format!("({term}) <= 0"));
-                    }
-                    let range = &facts["resources"][target]["fields"][f]["range"];
-                    if let (Some(lo), Some(hi)) = (range[0].as_i64(), range[1].as_i64()) {
-                        ranged.push(format!("u.{col} NOT BETWEEN {lo} AND {hi}"));
                     }
                     continue;
                 }
@@ -986,7 +985,7 @@ async fn effects(
             let updated = typed_query(tx, sql.as_str(), &params).await.map_err(|e| write_err("전이 효과", e))?;
             // 하나라도 범위를 벗어나면 전체 트랜잭션이 롤백된다.
             if updated.iter().any(|r| r.get::<_, bool>(1)) {
-                return rej("WIRE.BAD_VALUE", "증감 효과 결과가 필드 범위를 벗어나거나 NULL임");
+                return rej("WIRE.BAD_VALUE", "갱신 효과 결과가 필드 범위를 벗어나거나 NULL임");
             }
             let mut got: Vec<EntityId> = updated.iter().map(|r| r.get(0)).collect();
             got.sort();
@@ -1096,17 +1095,30 @@ async fn effects(
             }
             continue;
         }
+        let mut check_created_ranges = false;
         let sql = if let Some(target) = e["create"].as_str() {
             if knobs.seal.is_some() {
                 sealed::reject_sealed_effect(facts, target, e["values"].as_object().unwrap())?;
             }
             let (mut cols, mut vals) = (vec![], vec![]);
+            let mut ranged = vec![];
             for (f, v) in e["values"].as_object().unwrap() {
                 cols.push(column(facts, target, f).unwrap());
                 vals.push(cx.value(v, &env).map_err(internal)?);
+                if let Some(check) = integer_range_violation(facts, target, f, "u")? {
+                    ranged.push(check);
+                }
             }
             let ip = cx.params.bind(Some(id_array(change)), id_array_cast(facts, res));
-            format!("INSERT INTO {} ({}) SELECT {} FROM {} t WHERE t.id = ANY({ip})", table(target), cols.join(", "), vals.join(", "), table(res))
+            if ranged.is_empty() {
+                format!("INSERT INTO {} ({}) SELECT {} FROM {} t WHERE t.id = ANY({ip})", table(target), cols.join(", "), vals.join(", "), table(res))
+            } else {
+                check_created_ranges = true;
+                format!(
+                    "INSERT INTO {} AS u ({}) SELECT {} FROM {} t WHERE t.id = ANY({ip}) RETURNING COALESCE(({}), TRUE)",
+                    table(target), cols.join(", "), vals.join(", "), table(res), ranged.join(" OR ")
+                )
+            }
         } else {
             let n = &e["notify"];
             let to = cx.value(&n["to"], &env).map_err(internal)?;
@@ -1124,7 +1136,10 @@ async fn effects(
             )
         };
         let params = cx.params.values.clone();
-        typed_query(tx, sql.as_str(), &params).await.map_err(|e| write_err("전이 효과", e))?;
+        let rows = typed_query(tx, sql.as_str(), &params).await.map_err(|e| write_err("전이 효과", e))?;
+        if check_created_ranges && rows.iter().any(|row| row.get::<_, bool>(0)) {
+            return rej("WIRE.BAD_VALUE", "생성 효과 결과가 필드 범위를 벗어남");
+        }
     }
     Ok(())
 }
@@ -1601,6 +1616,47 @@ fn input_handles(cx: &mut Ctx<'_>, input: Option<&ApplyInput>) -> HashMap<String
         .flat_map(|i| i.args.iter())
         .map(|(name, value, cast)| (name.clone(), Handle::Scalar(cx.params.bind(Some(value.clone()), cast))))
         .collect()
+}
+
+// Returns a total boolean expression for an assigned bounded Int. NULL is legal only
+// for nullable fields; never treat a nullable value as an out-of-range assignment.
+fn integer_range_violation(facts: &Value, resource: &str, field: &str, alias: &str) -> Result<Option<String>, Reject> {
+    let descriptor = &facts["resources"][resource]["fields"][field];
+    let ty = descriptor["ty"].as_str().unwrap_or("");
+    if !matches!(ty, "Int" | "Int?") {
+        return Ok(None);
+    }
+    let range = &descriptor["range"];
+    if range.is_null() {
+        return Ok(None);
+    }
+    let (Some(lo), Some(hi)) = (range[0].as_i64(), range[1].as_i64()) else {
+        return Err(internal("정수 범위 형식 오류"));
+    };
+    let column = column(facts, resource, field).ok_or_else(|| internal("정수 범위 대상 열 누락"))?;
+    let value = format!("{alias}.{column}");
+    let null_is_invalid = ty == "Int";
+    Ok(Some(format!("COALESCE({value} NOT BETWEEN {lo} AND {hi}, {})", if null_is_invalid { "TRUE" } else { "FALSE" })))
+}
+
+#[cfg(test)]
+mod integer_assignment_range_tests {
+    use super::integer_range_violation;
+    use serde_json::json;
+
+    #[test]
+    fn every_bounded_integer_assignment_has_a_null_aware_result_guard() {
+        let facts = json!({"resources":{"Item":{"fields":{
+            "amount":{"ty":"Int","range":[-10,20]},
+            "optional":{"ty":"Int?","range":[0,5]},
+            "unbounded":{"ty":"Int","range":null},
+            "label":{"ty":"Text","range":[1,10]}
+        }}}});
+        assert_eq!(integer_range_violation(&facts,"Item","amount","t").unwrap().as_deref(), Some("COALESCE(t.amount NOT BETWEEN -10 AND 20, TRUE)"));
+        assert_eq!(integer_range_violation(&facts,"Item","optional","u").unwrap().as_deref(), Some("COALESCE(u.optional NOT BETWEEN 0 AND 5, FALSE)"));
+        assert_eq!(integer_range_violation(&facts,"Item","unbounded","t").unwrap(), None);
+        assert_eq!(integer_range_violation(&facts,"Item","label","t").unwrap(), None);
+    }
 }
 
 /// 증감 대입 `f = f ± 항`의 항을 SQL 식으로 만든다. 항은 정수·Decimal 리터럴, 검증한 `input`, 같은 행 필드 중 하나다.
