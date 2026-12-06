@@ -1503,10 +1503,19 @@ impl spike_v4_worker::JobHost for Host {
         json!({"id": self.lease.run_id.to_string(), "attempt": self.lease.attempt})
     }
 }
-fn nested_worker_failure_is_retryable(operation: &Value, result: &std::result::Result<Value, Reject>) -> bool {
+fn pure_nested_operation(operation: &Value) -> bool {
     operation["effect"] == "none"
         && operation["access"].as_object().is_some_and(|access| access.is_empty())
-        && result.as_ref().is_err_and(|error| error.code == "WIRE.WORKER_FAILED")
+}
+
+fn nested_worker_failure_is_retryable(operation: &Value, result: &std::result::Result<Value, Reject>) -> bool {
+    pure_nested_operation(operation) && result.as_ref().is_err_and(|error| error.code == "WIRE.WORKER_FAILED")
+}
+
+// Only our explicit, safe-to-retry marker may reopen a failed effect. Ordinary
+// FAILED results (including historical worker errors) remain terminal.
+fn retryable_nested_journal_result(operation: &Value, result: &Value) -> bool {
+    pure_nested_operation(operation) && *result == json!({"code":"WIRE.WORKER_FAILED","retryablePure":true})
 }
 
 fn nested_job_capabilities(
@@ -1624,7 +1633,8 @@ impl Host {
                 .ok_or("WIRE.NOT_FOUND")?;
             let output = json!({"file":file_json(&f),"base64":B64.encode(&f.bytes)});
             tx.commit().await.map_err(db_error)?;
-            db.release().await.map_err(db_error)?;
+            // A completed read must not become a failure due to pool maintenance.
+            let _ = db.release().await;
             return Ok(output);
         }
         if let Some(row) = tx
@@ -1645,8 +1655,21 @@ impl Host {
                 return Ok(output);
             }
             if row.get::<_, String>(1) == "FAILED" {
-                let code = row.get::<_, Value>(2)["code"].as_str().unwrap_or("").to_string();
-                return Err(if matches!(op, "apply" | "jobs") { data_error(&code) } else { step_error(&code) });
+                let result: Value = row.get(2);
+                if op == "jobs" && retryable_nested_journal_result(&self.facts["operations"][name], &result) {
+                    // The request digest was verified above. Reopen the same journal
+                    // entry instead of deleting it and permitting a different input.
+                    let reopened = tx.execute(
+                        &format!("UPDATE {s}.aip_effects SET state='PENDING',result=NULL WHERE run_id=$1 AND effect_key=$2 AND state='FAILED'"),
+                        &[&self.lease.run_id, &effect_key],
+                    ).await.map_err(db_error)?;
+                    if reopened != 1 {
+                        return Err("WIRE.EFFECT_UNKNOWN");
+                    }
+                } else {
+                    let code = result["code"].as_str().unwrap_or("");
+                    return Err(if matches!(op, "apply" | "jobs") { data_error(code) } else { step_error(code) });
+                }
             }
             // A webhook subscriber dedupes on webhook-id, so a delivery whose outcome was lost is sent again.
             if op == "http" && !self.rt.broker.as_ref().is_some_and(|broker| broker.is_webhook(name)) {
@@ -1863,17 +1886,16 @@ impl Host {
                 guard(&tx, &self.rt, &self.grant).await?;
                 locked_lease(&tx, &self.rt, &self.lease).await?;
                 child.authorize_active(&tx).await?;
-                // A validated effect-none child has no managed capabilities. Its worker failure
-                // cannot have left an external or relational mutation, so the pending intent
-                // may be removed and the parent may retry. Managed children keep their journal.
+                // A validated pure child has no managed effects. Record a retryable
+                // failure while preserving its original request digest and key binding.
                 if nested_worker_failure_is_retryable(&self.facts["operations"][name], &out) {
-                    let deleted = tx.execute(
-                        &format!("DELETE FROM {s}.aip_effects WHERE run_id=$1 AND effect_key=$2 AND state='PENDING'"),
-                        &[&self.lease.run_id, &effect_key],
+                    let marked = tx.execute(
+                        &format!("UPDATE {s}.aip_effects SET state='FAILED',result=$3 WHERE run_id=$1 AND effect_key=$2 AND state='PENDING'"),
+                        &[&self.lease.run_id, &effect_key, &json!({"code":"WIRE.WORKER_FAILED","retryablePure":true})],
                     )
                     .await
                     .map_err(db_error)?;
-                    if deleted != 1 {
+                    if marked != 1 {
                         return Err("WIRE.EFFECT_UNKNOWN");
                     }
                     commit_effect(tx).await?;
@@ -2052,6 +2074,11 @@ mod safety_tests {
         assert!(!nested_worker_failure_is_retryable(&managed, &fail("WIRE.WORKER_FAILED")));
         assert!(!nested_worker_failure_is_retryable(&pure, &fail("WIRE.COMMIT_UNKNOWN")));
         assert!(!nested_worker_failure_is_retryable(&pure, &Ok(json!({}))));
+        let marker = json!({"code":"WIRE.WORKER_FAILED","retryablePure":true});
+        assert!(retryable_nested_journal_result(&pure, &marker));
+        assert!(!retryable_nested_journal_result(&managed, &marker));
+        assert!(!retryable_nested_journal_result(&pure, &json!({"code":"WIRE.WORKER_FAILED"})));
+        assert!(!retryable_nested_journal_result(&pure, &json!({"code":"WIRE.COMMIT_UNKNOWN","retryablePure":true})));
     }
 
     #[test]
