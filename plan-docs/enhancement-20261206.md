@@ -105,3 +105,8 @@
 - `94141af7` RUN-10/11, SEC-13: HTTP/Webhook managed effect의 정확한 input envelope 및 key/url 타입을 journal claim 전에 확인. 공식 worker frame과 일치하며 payload Json 도메인은 유지. relational failure 기록 INSERT 충돌의 affected rows=0을 확정 거절로 반환하지 않고 EFFECT_UNKNOWN으로 보수적으로 처리. HTTP input 회귀 추가.
 - 교차 감사: explain-read scalar::parse 및 planner signature, Plan/Caller 구조, fixture 경로/read request 형태, CapabilityPrincipal permits/Default, nested exact helper 및 실제 aip_effects DDL 확인. 공유 PK 및 bounded Int 검사 회귀 소스 대조. 직접 참조는 기존 rowRead 검사를 하고, compose server-copied Src::Item 및 참조 대상 lock 전략 변경은 위임/동시성 계약 결정이 필요해 보류. 전체 저장소 감사 완료는 아님.
 - 검증: 위 소스 대조 및 커밋 확인. Rust/TS/Python 컴파일·테스트·PG 실행 미실시. custom IPC 실패 및 새로운 journal race 실측 필요. 출시/태그/패키지 게시/운영 DB 변경 없음. 기존 10묶음 부분 반영 유지.
+
+### 12차 Decimal 타입 공통화 및 nested launch 복구 (기준 2ba6458f)
+- `4a615795`, `c021d835`, `b9cc2690` CORE-03/05/07: runtime scalar, SQL 생성, migration에 각각 존재하던 동일 normalized Decimal descriptor parser를 spike-v2-read::scalar::decimal_type으로 공통화. 기존 precision 1..38, scale 0..precision, 정규화된 ASCII 십진 표기 규칙 및 nullable 처리 위치 유지. 정상 DDL 및 wire 계약 변경 의도 없음. 경계/비정규 descriptor 회귀 소스 추가. DSL 원문 parser와 compiler literal validation 자체는 변경하지 않음.
+- `351f964f` RUN-10/11: 신규 또는 안전하게 재개한 managed nested job에서 worker launch가 실패하여 invocation이 시작되지 않은 경우 기존 request_digest 보존한 FAILED retryableBeforeInvoke marker로 전환. 동일 입력의 재시도 허용. 이전 unresolved intent가 있는 managed child는 후속 launch 실패만으로 기존 실행 불확실성을 해소하지 않음. 기존 pure marker 유지, 일반 managed 실행 도중 실패와 불확실한 효과의 자동 재시도 범위 확대 없음. marker 회귀 보완. DB DDL 변경 없음.
+- 검증: 원격 소스/동일 parser 규칙 및 worker launch/invoke 분리 경로 대조, main 반영 확인. Rust build/fmt/clippy, 회귀 실행, PostgreSQL journal recovery 및 worker startup fault injection 미실시. 기존 10묶음 부분 반영 유지. 출시/태그/패키지 게시/운영 DB 변경 없음.
