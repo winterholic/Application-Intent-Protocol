@@ -11,9 +11,10 @@ on:
 permissions:
   contents: read
 
+# Only automatic main pushes supersede earlier main runs. Keep PR policy and exact-SHA/manual runs separate.
 concurrency:
-  group: flaskbb-contracts-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: false
+  group: flaskbb-contracts-${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'push-main' || github.event_name == 'pull_request' && format('pr-{0}', github.ref) || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
 jobs:
   contracts:

@@ -243,14 +243,35 @@ class WorkflowStructureTest(unittest.TestCase):
                 self.assertRegex(push, r"branches:.*\bmain\b")
                 self.assertNotRegex(push, r"(?m)^\s+paths(-ignore)?:", f"{file} filters main pushes by path")
 
-    def test_push_and_dispatch_concurrency_never_cancels_another_sha(self):
-        # A newer push must not cancel or replace the run of an older SHA, or that SHA is left without a verdict.
-        for file in sorted(set(called_workflows()) | {"release-candidate.yml"}):
+    def test_only_main_pushes_supersede_older_main_runs_and_pr_policy_is_preserved(self):
+        # Main is a rolling integration gate; a superseded SHA is NOT proven.
+        # All other events must be isolated from that lane, including reusable RC calls.
+        main = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        group = ("${{ " + main + " && 'push-main' || github.event_name == 'pull_request' "
+                 "&& format('pr-{0}', github.ref) || format('run-{0}-{1}', github.run_id, github.run_attempt) }}")
+        keep_running_pr = {"verify.yml", "flaskbb-parity.yml", "flaskbb-post-order.yml"}
+        prefixes = set()
+        for file in sorted(set(called_workflows()) - MAIN_PUSH_EXEMPT):
             block = top_block(read(file), "concurrency")
             with self.subTest(file=file):
-                if block:  # no concurrency block means nothing is ever cancelled
-                    self.assertIn("github.sha", block)
-                    self.assertNotRegex(block, r"(?m)cancel-in-progress:\s*true\s*$")
+                match = re.search(r"(?m)^  group: ([a-z0-9-]+)-\$\{\{ github\.workflow \}\}-(.+)$", block)
+                self.assertIsNotNone(match, block)
+                self.assertNotIn(match.group(1), prefixes, "each workflow needs its own lane")
+                prefixes.add(match.group(1))
+                self.assertEqual(match.group(2), group)
+                cancel = main if file in keep_running_pr else main + " || github.event_name == 'pull_request'"
+                self.assertIn("  cancel-in-progress: ${{ " + cancel + " }}", block)
+
+    def test_release_candidate_stays_sha_pinned_and_outside_the_rolling_main_lane(self):
+        candidate = read("release-candidate.yml")
+        push = trigger_block(candidate, "push")
+        self.assertNotRegex(push, r"branches:.*\bmain\b")
+        self.assertIn("branches: ['release/**']", push)
+        self.assertIn("tags: ['v*']", push)
+        block = top_block(candidate, "concurrency")
+        self.assertIn("group: release-candidate-${{ github.sha }}", block)
+        self.assertIn("cancel-in-progress: false", block)
+        self.assertNotIn("concurrency:", read("independent-consumer-rc.yml"))
 
     def test_every_continue_on_error_step_is_aggregated_into_a_failing_final_step(self):
         for path in sorted(WORKFLOWS.glob("*.yml")):
