@@ -92,18 +92,22 @@ async fn twelve_concurrent_requests_with_one_key_execute_once_and_replay_eleven_
     // Copy a known different request's persisted representation.
     let existing: String = db.query_one(&format!("SELECT request FROM {schema}.aip_idem WHERE key='booking-key'"), &[]).await.unwrap().get(0);
     tx.execute(&format!("INSERT INTO {schema}.aip_idem(principal,key,request,result) VALUES($1,'cross-path',$2,'{{\"ok\":true}}'::jsonb)"), &[&principal,&existing]).await.unwrap();
+    let (pid_tx, pid_rx) = tokio::sync::oneshot::channel();
     let racing = {
         let facts = facts.clone();
         tokio::spawn(async move {
             let mut connection = connect_with_url(DB).await.unwrap();
+            let pid: i32 = connection.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
+            pid_tx.send(pid).unwrap();
             let body = json!({"key":"cross-path","request":{"apply":"Counter.bump","target":{"ids":["7"]}}});
             let caller = Caller { actor_id: Some(1), now: "2026-11-16T00:00:00Z".into() };
             spike_v6_transport::handle(&mut connection, &facts, "/apply", &body, &caller, IdWire::Legacy).await
         })
     };
+    let pid = pid_rx.await.unwrap();
     tokio::time::timeout(Duration::from_secs(1), async {
         loop {
-            let waiting: bool = db.query_one("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%aip_idem%' AND query LIKE '%INSERT INTO%')", &[]).await.unwrap().get(0);
+            let waiting: bool = db.query_one("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid=$1 AND wait_event_type='Lock' AND query LIKE '%aip_idem%' AND query LIKE '%INSERT INTO%')", &[&pid]).await.unwrap().get(0);
             if waiting { break; }
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
