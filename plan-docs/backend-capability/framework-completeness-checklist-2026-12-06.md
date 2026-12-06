@@ -57,7 +57,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [ ] **DATA-03 [P1] 계산 집계 [IMPLEMENTED_UNVERIFIED]** — 수량×단가 등 typed expression을 DB에서 계산; overflow/rounding 규칙. **수용:** 대량 데이터를 worker로 전송하지 않고 SUM 결과 SQL oracle 일치.
 - [ ] **DATA-04 [P1] 다중 GROUP BY** — 범주+월 등 제한된 그룹 키 조합과 결과 계약. **수용:** 다중 그룹, null 그룹, 결과 순서·상한 검증.
 - [ ] **DATA-05 [P1] 날짜·시간 그룹화** — day/week/month 및 timezone 경계; Date/Time 혼동 방지. **수용:** 월말·DST·UTC 및 타임존 회귀.
-- [ ] **DATA-06 [P1] HAVING 및 집계 결과 정렬** — 집계 후 조건·정렬·페이지를 허용 목록으로 표현. **수용:** 순위/상위 N 결과, tie-break, 비용 검증.
+- [ ] **DATA-06 [P1] HAVING 및 집계 결과 정렬 [IMPLEMENTED_UNVERIFIED]** — 집계 후 조건·정렬·페이지를 허용 목록으로 표현. **수용:** 순위/상위 N 결과, tie-break, 비용 검증.
 - [ ] **DATA-07 [P1] 집계 타입 확장 [IMPLEMENTED_UNVERIFIED]** — Decimal min/max 및 필요한 standalone/row aggregate 타입 지원 범위 대조. **수용:** 빈 집합, precision, null, overflow 일관성.
 - [ ] **DATA-08 [P1] 관계 필드 필터** — 허용된 to-one/to-many 경로의 필터 및 exists/any/all 의미 검토. **수용:** 숨겨진 관계·필드가 필터 오라클이 되지 않고 결과 일치.
 - [ ] **DATA-09 [P1] 관계 필드 정렬** — 권한이 있는 관계의 정렬과 tie-break. **수용:** null 관계·중복·권한 거절·cursor 테스트.
@@ -321,7 +321,7 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 
 ## 5. 진행·증거 장부
 
-현재 상태: 총 126개 작업 항목 모두 미체크. G-01/G-02/G-05 진행 중; DATA-01/02/03/07 부분 구현·미검증. 기존 구현 여부와 진행 중인 안정화 작업의 상태는 별도 정본에서 확인한다.
+현재 상태: 총 126개 작업 항목 모두 미체크. G-01/G-02/G-05 진행 중; DATA-01/02/03/06/07 부분 구현·미검증. 기존 구현 여부와 진행 중인 안정화 작업의 상태는 별도 정본에서 확인한다.
 
 | 작업 ID | 상태 | 기준/반영 SHA | 변경 경로·결정 링크 | 테스트 명령·결과·환경 | 남은 작업/한계 |
 | --- | --- | --- | --- | --- | --- |
@@ -331,6 +331,7 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 
 | DATA-01/02/07 | IMPLEMENTED_UNVERIFIED (부분 범위) | [02749f07](https://github.com/winterholic/Application-Intent-Protocol/commit/02749f079f422ecafac7ff34e7c4b4364aaa470c), [87fb5125](https://github.com/winterholic/Application-Intent-Protocol/commit/87fb5125d5309651e130483f70b87935719099bd) | 제품 sema/parser, read planner, 오류 매핑, 문법 카드·제품 한계, PG 회귀 및 TS 생성 descriptor 시험 | 기존 소스 및 typed facts 대조; 02749f07 service CI fmt 실패의 3개 diff 반영; 실제 Rust/PG/TS/Python 검증 미확정 | avg는 PostgreSQL 행별 Int/Decimal→nullable Decimal(p,s), PG numeric 평균 후 선언 scale round 및 overflow OUTPUT_INVALID; 단독 nullable 집계는 guard 거부와 NULL을 구분할 새 계약 필요. countDistinct는 Int/Decimal/Bool/Date/Time/Id/Ref 단일 필드, NULL 제외, 빈 집합 0, row policy 및 Ref 대상 가시성 검사; Text/enum collation, 다중 필드, MySQL 실측 후속. Decimal min/max는 행별 동일 nullable 타입, 단독 미지원. DATA-03~06 미착수; 신규 DSL/출시 지원 확정 아님. |
 | DATA-03 | IMPLEMENTED_UNVERIFIED (부분 범위) | 본 변경 커밋 | parser/sema, PG planner, 문법 및 제품 한계, aggregate_sum_product 회귀 | 소스 대조 및 회귀 작성; Rust/PG/SDK 실행 미확인 | sumProduct 두 숫자 필드 한정, 정확한 Decimal scale 합 및 overflow, NULL 제외·빈 집합 0·원본 행 정책 적용; 일반 표현식, MySQL, 다섯 작성 형식/SDK 실측 후속 |
+| DATA-06 | IMPLEMENTED_UNVERIFIED (부분 범위) | 본 변경 커밋 | sema, read planner, TS filter types, 문법 카드, aggregate_order_filter | 2a4b4d96의 service/SDK fmt 실패 2곳 수정; 새 회귀 작성, 실행 미확인 | PostgreSQL 기존 행별 집계에 명시된 numeric range filter/sort, id 동률 정렬 및 offset. guard/rowRead 적용, cursor·MySQL·단독 집계 filter 미지원. 실제 scan 제한 및 다중 그룹 HAVING 후속 |
 
 작업자가 실제로 상태를 변경할 때 행을 추가/갱신한다. 여러 작업을 한 커밋으로 묶었더라도 각각 ID와 증거를 연결한다. 실패 결과도 보존한다. 기존 안정화 문서의 진행 기록을 여기로 복제하지 않고 해당 항목/커밋을 참조한다.
 
@@ -346,3 +347,5 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 
 - 2026-12-06: DATA-01/02/07 집계 기능 1차 부분 구현, PG/SDK 회귀 작성 및 CI fmt diff 반영. 실행 검증 전 완료 체크 금지. DATA-03~06 및 단독 nullable 계약은 후속.
 - 2026-12-06: DATA-03 sumProduct 부분 구현. 원본 행 정책, 필드 정책 및 암호화 제한, 정확한 numeric 곱/합과 정밀도 검사. 실행 전 완료 체크하지 않음.
+
+- 2026-12-06: DATA-06 기존 행별 집계의 범위 filter 및 숫자 정렬 경로 부분 구현. DATA-04/05의 다중 차원 보고서 계약 및 해당 HAVING은 미착수. 2a4b4d96 Database contracts 성공, Service/SDK fmt 실패 및 Verify의 isolation 시험 실패 확인; 전체 검증은 미완료.

@@ -139,8 +139,7 @@ fn measure(facts: &Value, cx: &mut Ctx<'_>, aggregate: &Value, alias: &str) -> R
         if cx.dialect.is_mysql() {
             return rej("WIRE.UNSUPPORTED", "MySQL에서는 sumProduct를 아직 지원하지 않음");
         }
-        let fields = aggregate["releaseFields"].as_array().filter(|v| v.len() == 2)
-            .ok_or_else(|| internal("sumProduct 집계 필드 없음".into()))?;
+        let fields = aggregate["releaseFields"].as_array().filter(|v| v.len() == 2).ok_or_else(|| internal("sumProduct 집계 필드 없음".into()))?;
         let mut terms = Vec::with_capacity(2);
         for field in fields {
             let f = field.as_str().ok_or_else(|| internal("sumProduct 집계 필드 타입 오류".into()))?;
@@ -240,7 +239,7 @@ fn decimal_avg_type(aggregate: &Value) -> Option<(u8, u8)> {
     crate::scalar::decimal_type(aggregate["ty"].as_str()?.strip_suffix('?')?)
 }
 
-fn aggregate_select_expr(
+fn aggregate_value_expr(
     facts: &Value,
     cx: &mut Ctx<'_>,
     aggregate: &Value,
@@ -278,8 +277,43 @@ fn aggregate_select_expr(
     };
     let ty = aggregate["ty"].as_str().unwrap();
     let output_type = out_ty(ty, guarded);
-    // Decimal 합계는 JSON 숫자가 아니라 문자열이다(필드 투영과 같은 규칙).
+    Ok((expression, output_type))
+}
+
+fn aggregate_select_expr(
+    facts: &Value,
+    cx: &mut Ctx<'_>,
+    aggregate: &Value,
+    owner: &str,
+    owner_alias: &str,
+    owner_env: &Env,
+) -> Result<(String, Value), Reject> {
+    let (expression, output_type) = aggregate_value_expr(facts, cx, aggregate, owner, owner_alias, owner_env)?;
+    let ty = aggregate["ty"].as_str().unwrap();
+    // Decimal wire values remain strings, but numeric sort/filter uses the original SQL value.
     Ok((cx.json_scalar(ty, &expression), output_type))
+}
+
+fn aggregate_query_expr(facts: &Value, cx: &mut Ctx<'_>, res: &str, alias: &str, field: &str) -> Result<String, Reject> {
+    if cx.dialect.is_mysql() {
+        return rej("WIRE.UNSUPPORTED", "MySQL에서는 집계 filter/sort를 아직 지원하지 않음");
+    }
+    let rf = &facts["resources"][res];
+    let a = &rf["aggregates"][field];
+    let ty = a["ty"].as_str().unwrap_or("").trim_end_matches('?');
+    if rf["exposeRead"]["select"][field] != "aggregate"
+        || a["groupKey"].as_str().is_none()
+        || !a["input"].as_array().is_some_and(|i| i.is_empty())
+        || (ty != "Int" && crate::scalar::decimal_type(ty).is_none())
+    {
+        return rej("WIRE.FIELD_NOT_EXPOSED", format!("집계 `{field}`는 select된 행별 숫자 집계가 아님"));
+    }
+    let env = Env { this: Some((alias.to_string(), res.to_string())), ..Default::default() };
+    let row = cx.cond(&rf["rowRead"], &env).map_err(internal)?;
+    let (value, _) = aggregate_value_expr(facts, cx, a, res, alias, &env)?;
+    // The optimizer may evaluate a filter before another WHERE condition. Do not
+    // evaluate the aggregate for a hidden owner (including its overflow errors).
+    Ok(format!("(CASE WHEN {row} THEN {value} END)"))
 }
 
 fn check_value(facts: &Value, ty: &str, v: &Value, wire: crate::id_wire::IdWire) -> Result<(String, &'static str), Reject> {
@@ -398,10 +432,12 @@ struct FilterContext<'a, 'b> {
     cx: &'b mut Ctx<'a>,
     alias: &'b str,
     wire: crate::id_wire::IdWire,
+    allow_aggregate_filters: bool,
+    aggregate_filters: usize,
 }
 
 fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Value>) -> Result<(String, String), Reject> {
-    let FilterContext { dialect, facts, res, rf, ex, cx, alias: t, wire } = context;
+    let FilterContext { dialect, facts, res, rf, ex, cx, alias: t, wire, allow_aggregate_filters, aggregate_filters } = context;
     keys(fo, &["field", "op", "value"], "filter")?;
     let (field, op) = (fo.get("field").and_then(Value::as_str).unwrap_or(""), fo.get("op").and_then(Value::as_str).unwrap_or(""));
     let key = format!("{field}.{op}");
@@ -418,6 +454,24 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
     // facts가 sema를 거치지 않고 들어와도, 정책으로 가려지는 값이 filter 결과 유무로 새지 않게 막는다.
     if !rf["fieldRead"][field].is_null() {
         return rej("WIRE.POLICY_FIELD_NOT_FILTERABLE", format!("`{field}`에는 field read 정책이 있어 filter에 쓸 수 없음"));
+    }
+    if rf["fields"][field].is_null() && !rf["aggregates"][field].is_null() {
+        if !*allow_aggregate_filters {
+            return rej("WIRE.FILTER_NOT_ALLOWED", "집계 filter는 루트 read에서만 지원");
+        }
+        let sop = match op {
+            "gte" => ">=",
+            "lte" => "<=",
+            "gt" => ">",
+            "lt" => "<",
+            _ => return rej("WIRE.FILTER_NOT_ALLOWED", "집계 filter는 gte/lte/gt/lt만 허용"),
+        };
+        let expr = aggregate_query_expr(facts, cx, res, t, field)?;
+        let ty = rf["aggregates"][field]["ty"].as_str().unwrap_or("");
+        let (value, cast) = check_value(facts, ty, fo.get("value").unwrap_or(&Value::Null), *wire)?;
+        let param = cx.params.bind(Some(value), cast);
+        *aggregate_filters += 1;
+        return Ok((key, format!("({expr} {sop} {param})")));
     }
     let fty = rf["fields"][field]["ty"].as_str().unwrap();
     let base_col = column(facts, res, field).unwrap();
@@ -803,8 +857,10 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
     }
     let mut wh = vec![cx.cond(&rf["rowRead"], &env).map_err(internal)?];
     if let Some(fl) = o.get("filter") {
-        let mut filter_context = FilterContext { dialect, facts, res, rf, ex, cx: &mut cx, alias: &t, wire };
+        let mut filter_context =
+            FilterContext { dialect, facts, res, rf, ex, cx: &mut cx, alias: &t, wire, allow_aggregate_filters: true, aggregate_filters: 0 };
         let f_wh = compile_filters(&mut filter_context, fl)?;
+        n_agg += filter_context.aggregate_filters;
         wh.extend(f_wh);
     }
 
@@ -835,7 +891,16 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
                 "desc" => "DESC",
                 d => return rej("WIRE.BAD_REQUEST", format!("정렬 방향 `{d}`")),
             };
-            order.push(order_term(dialect, &cx.qualified(&t, &column(facts, res, f).unwrap()), dir == "DESC"));
+            let sort_value = if rf["fields"][f].is_null() && !rf["aggregates"][f].is_null() {
+                if cursor_on {
+                    return rej("WIRE.CURSOR_FIELD_NOT_ALLOWED", "집계 sort는 cursor와 함께 쓸 수 없음");
+                }
+                n_agg += 1;
+                aggregate_query_expr(facts, &mut cx, res, &t, f)?
+            } else {
+                cx.qualified(&t, &column(facts, res, f).ok_or_else(|| internal("sort 필드 없음".into()))?)
+            };
+            order.push(order_term(dialect, &sort_value, dir == "DESC"));
             sort_keys.push((f.to_string(), dir == "DESC"));
         }
     }
@@ -1129,7 +1194,8 @@ fn plan_aggregate(dialect: Dialect, facts: &Value, o: &Map<String, Value>, calle
         if ex.is_null() {
             return rej("WIRE.FILTER_NOT_ALLOWED", format!("`{src}`에 exposeRead가 없어 filter를 적용할 수 없음"));
         }
-        let mut filter_context = FilterContext { dialect, facts, res: src, rf: rf_src, ex, cx: &mut cx, alias: &al, wire };
+        let mut filter_context =
+            FilterContext { dialect, facts, res: src, rf: rf_src, ex, cx: &mut cx, alias: &al, wire, allow_aggregate_filters: false, aggregate_filters: 0 };
         let filter_wh = compile_filters(&mut filter_context, fl)?;
         wh_parts.extend(filter_wh);
     }

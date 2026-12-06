@@ -98,7 +98,7 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
         "expose read",
         "sort",
         "sort a, b",
-        "정렬 허용 목록. Bool도 false < true로 정렬한다. ASC는 NULL 마지막, DESC는 NULL 처음이며 id로 동률을 정한다. nullable sort는 cursor와 함께 쓸 수 없다",
+        "정렬 허용 목록. Bool도 false < true로 정렬한다. ASC는 NULL 마지막, DESC는 NULL 처음이며 id로 동률을 정한다. nullable sort는 cursor와 함께 쓸 수 없다. PostgreSQL에서 select에 명시된 행별 숫자 집계도 filter gte/lte/gt/lt 및 sort에 별도 선언할 수 있다. 원본 SQL 숫자 값으로 비교하고 NULL은 범위 비교에서 제외된다. 집계 sort는 cursor와 함께 쓸 수 없으며 MySQL 미지원. 집계 filter는 루트 read만 지원한다. 비용은 기존 추정치와 deadline으로 제한하며 실제 scan 상한은 아니다.",
     ),
     (
         "expose read",

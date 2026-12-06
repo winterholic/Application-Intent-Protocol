@@ -396,7 +396,7 @@ fn generate_contract(facts: &Value, wire: IdWire) -> String {
             ex["filter"].as_array().into_iter().flatten().filter_map(|k| k.as_str()?.split('.').next().map(str::to_string)).collect();
         ff.dedup();
         for f in ff {
-            let ty = rf["fields"][f.as_str()]["ty"].as_str().unwrap();
+            let ty = rf["fields"][f.as_str()]["ty"].as_str().or_else(|| rf["aggregates"][f.as_str()]["ty"].as_str()).unwrap();
             let t = ts_type(facts, ty.trim_end_matches('?'));
             let t = if wire == IdWire::Legacy && t.starts_with("Id<") { format!("{t} | `${{number}}`") } else { t };
             writeln!(s, "      {f}: {t};").unwrap();

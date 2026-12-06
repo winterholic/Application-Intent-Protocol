@@ -2280,7 +2280,11 @@ impl<'a> Ctx<'a> {
                         None => self.d("DEF.UNKNOWN_FIELD", format!("집계 대상 `{source}.{field}` 없음"), a.span),
                     }
                     if self.res.get(source.as_str()).is_some_and(|r| r.field_read.iter().any(|x| &x.0 == field)) {
-                        self.d("DEF.POLICY_FIELD_NOT_AGGREGATABLE", format!("`{source}.{field}`에는 field read 정책이 있어 sumProduct로 집계할 수 없음"), a.span);
+                        self.d(
+                            "DEF.POLICY_FIELD_NOT_AGGREGATABLE",
+                            format!("`{source}.{field}`에는 field read 정책이 있어 sumProduct로 집계할 수 없음"),
+                            a.span,
+                        );
                     }
                     if self.res.get(source.as_str()).is_some_and(|r| r.fields.iter().any(|x| &x.name == field && x.ty.encrypted.is_some())) {
                         self.d("DEF.UNSUPPORTED", format!("암호화 필드 `{source}.{field}`는 sumProduct로 집계할 수 없음"), a.span);
@@ -2562,6 +2566,20 @@ impl<'a> Ctx<'a> {
         let mut filters = BTreeSet::new();
         for (f, op, sp) in &e.filter {
             let Some(tt) = self.field_tt(&r.name, f) else {
+                if let Some(a) = r.aggregates.iter().find(|a| &a.name == f) {
+                    // Range-only predicates do not become write-target eq filters.
+                    let allowed = kinds.get(f).is_some_and(|k| k == "aggregate")
+                        && a.group_key.is_some()
+                        && a.input.is_empty()
+                        && matches!(op.as_str(), "gte" | "lte" | "gt" | "lt")
+                        && self.type_of(Some(&r.name), &a.ty).is_some_and(|t| matches!(t.ty, Ty::Int | Ty::Decimal(..)));
+                    if allowed {
+                        filters.insert(format!("{f}.{op}"));
+                    } else {
+                        self.d("DEF.OP_TYPE_MISMATCH", format!("집계 `{f}` filter는 select된 행별 숫자 집계의 gte/lte/gt/lt만 허용"), *sp);
+                    }
+                    continue;
+                }
                 self.d("DEF.UNKNOWN_FIELD", format!("filter 대상 `{f}` 없음"), *sp);
                 continue;
             };
@@ -2608,7 +2626,19 @@ impl<'a> Ctx<'a> {
                 Some(TT { ty: Ty::Ref(_), .. }) if s == "id" => {}
                 Some(TT { ty: Ty::Ref(_) | Ty::Json, .. }) => self.d("DEF.OP_TYPE_MISMATCH", format!("`{s}`는 정렬 불가 타입"), *sp),
                 Some(_) => {}
-                None => self.d("DEF.UNKNOWN_FIELD", format!("sort 대상 `{s}` 없음"), *sp),
+                None => {
+                    if let Some(a) = r.aggregates.iter().find(|a| &a.name == s) {
+                        if kinds.get(s).is_none_or(|k| k != "aggregate")
+                            || a.group_key.is_none()
+                            || !a.input.is_empty()
+                            || !self.type_of(Some(&r.name), &a.ty).is_some_and(|t| matches!(t.ty, Ty::Int | Ty::Decimal(..)))
+                        {
+                            self.d("DEF.OP_TYPE_MISMATCH", format!("집계 `{s}` sort는 select된 행별 숫자 집계만 허용"), *sp);
+                        }
+                    } else {
+                        self.d("DEF.UNKNOWN_FIELD", format!("sort 대상 `{s}` 없음"), *sp);
+                    }
+                }
             }
             sorts.insert(s.clone());
         }
