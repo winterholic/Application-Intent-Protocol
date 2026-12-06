@@ -48,6 +48,11 @@ fn step_error(code: &str) -> &'static str {
         "WIRE.ACCESS_NOT_DECLARED" => "WIRE.ACCESS_NOT_DECLARED",
         "WIRE.COST_EXCEEDED" => "WIRE.COST_EXCEEDED",
         "WIRE.LEASE_LOST" => "WIRE.LEASE_LOST",
+        // These trusted-host lifecycle failures must survive nested job replay.
+        "WIRE.UNAUTHENTICATED" => "WIRE.UNAUTHENTICATED",
+        "WIRE.DEPLOYMENT_CHANGED" => "WIRE.DEPLOYMENT_CHANGED",
+        "WIRE.IMPLEMENTATION_CHANGED" => "WIRE.IMPLEMENTATION_CHANGED",
+        "WIRE.WORKER_FAILED" => "WIRE.WORKER_FAILED",
         "WIRE.EFFECT_UNKNOWN" => "WIRE.EFFECT_UNKNOWN",
         "WIRE.COMMIT_UNKNOWN" => "WIRE.COMMIT_UNKNOWN",
         "WIRE.DB_UNAVAILABLE" => "WIRE.DB_UNAVAILABLE",
@@ -1886,6 +1891,9 @@ impl Host {
                 guard(&tx, &self.rt, &self.grant).await?;
                 locked_lease(&tx, &self.rt, &self.lease).await?;
                 child.authorize_active(&tx).await?;
+                if bundle(&self.rt)? != self.lease.implementation {
+                    return Err("WIRE.IMPLEMENTATION_CHANGED");
+                }
                 // A validated pure child has no managed effects. Record a retryable
                 // failure while preserving its original request digest and key binding.
                 if nested_worker_failure_is_retryable(&self.facts["operations"][name], &out) {
@@ -1906,12 +1914,15 @@ impl Host {
                     Ok(value) => ("SUCCEEDED", value.clone()),
                     Err(e) => ("FAILED", json!({"code":e.code})),
                 };
-                tx.execute(
-                    &format!("UPDATE {s}.aip_effects SET state=$3,result=$4 WHERE run_id=$1 AND effect_key=$2"),
+                let updated = tx.execute(
+                    &format!("UPDATE {s}.aip_effects SET state=$3,result=$4 WHERE run_id=$1 AND effect_key=$2 AND state='PENDING'"),
                     &[&self.lease.run_id, &effect_key, &state, &value],
                 )
                 .await
                 .map_err(db_error)?;
+                if updated != 1 {
+                    return Err("WIRE.EFFECT_UNKNOWN");
+                }
                 commit_effect(tx).await?;
                 let _ = db.release().await;
                 return out.map_err(|e| data_error(e.code));
@@ -2109,7 +2120,8 @@ mod safety_tests {
 
     #[test]
     fn nested_effect_errors_preserve_uncertainty_and_infrastructure_codes() {
-        for code in ["WIRE.COMMIT_UNKNOWN", "WIRE.EFFECT_UNKNOWN", "WIRE.DB_UNAVAILABLE", "WIRE.IDEMPOTENCY_MISMATCH"] {
+        for code in ["WIRE.COMMIT_UNKNOWN", "WIRE.EFFECT_UNKNOWN", "WIRE.DB_UNAVAILABLE", "WIRE.IDEMPOTENCY_MISMATCH",
+                     "WIRE.UNAUTHENTICATED", "WIRE.DEPLOYMENT_CHANGED", "WIRE.IMPLEMENTATION_CHANGED", "WIRE.WORKER_FAILED"] {
             assert_eq!(step_error(code), code);
             assert_eq!(data_error(code), code);
         }
