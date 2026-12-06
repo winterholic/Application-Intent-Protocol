@@ -1468,6 +1468,12 @@ impl spike_v4_worker::JobHost for Host {
         json!({"id": self.lease.run_id.to_string(), "attempt": self.lease.attempt})
     }
 }
+fn nested_worker_failure_is_retryable(operation: &Value, result: &std::result::Result<Value, Reject>) -> bool {
+    operation["effect"] == "none"
+        && operation["access"].as_object().is_some_and(|access| access.is_empty())
+        && result.as_ref().is_err_and(|error| error.code == "WIRE.WORKER_FAILED")
+}
+
 fn nested_job_capabilities(
     facts: &Value,
     name: &str,
@@ -1768,13 +1774,12 @@ impl Host {
                 commit_effect(tx).await?;
                 let _ = db.release().await;
                 let config = self.rt.extensions.as_ref().unwrap();
-                let mut worker = spike_v4_worker::Worker::try_start_configured(
+                let worker = spike_v4_worker::Worker::try_start_configured(
                     config.lang,
                     config.dir.to_str().unwrap(),
                     self.rt.infrastructure.worker_launch.clone(),
                 )
-                .await
-                .map_err(|_| "WIRE.WORKER_FAILED")?;
+                .await;
                 let mut nested_authorizations = self.nested_authorizations.clone();
                 nested_authorizations.push((name.to_owned(), input["input"].clone()));
                 let mut child = Host {
@@ -1792,28 +1797,49 @@ impl Host {
                 let parent = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
                 let child_trace = parent.child(crate::otlp::random_span_id());
                 let started = std::time::Instant::now();
-                let out = aip_execution::trace_context::scope(async {
-                    aip_execution::trace_context::set(child_trace);
-                    let out = if self.facts["operations"][name]["kind"] == "read" {
-                        spike_v4_worker::invoke_operation(&mut worker, &self.facts, name, &input["input"], &caller, self.wire).await
-                    } else {
-                        spike_v4_worker::invoke_job(&mut worker, &self.facts, name, &input["input"], &caller, self.wire, &mut child).await
-                    };
-                    let (state, code) = match &out {
-                        Ok(_) => ("SUCCEEDED", None),
-                        Err(error) => ("FAILED", Some(error.code)),
-                    };
-                    // Nested steps share the durable lease/id but have their own span and active parent context.
-                    export_job_execution_span(&self.rt, &self.lease, name, self.depth + 1, state, code, started);
-                    out
-                })
-                .await;
-                worker.stop().await;
+                let out = match worker {
+                    Ok(mut worker) => {
+                        let out = aip_execution::trace_context::scope(async {
+                            aip_execution::trace_context::set(child_trace);
+                                let out = if self.facts["operations"][name]["kind"] == "read" {
+                                    spike_v4_worker::invoke_operation(&mut worker, &self.facts, name, &input["input"], &caller, self.wire).await
+                                } else {
+                                    spike_v4_worker::invoke_job(&mut worker, &self.facts, name, &input["input"], &caller, self.wire, &mut child).await
+                                };
+                                let (state, code) = match &out {
+                                    Ok(_) => ("SUCCEEDED", None),
+                                    Err(error) => ("FAILED", Some(error.code)),
+                                };
+                                // Nested steps share the durable lease/id but have their own span and active parent context.
+                                export_job_execution_span(&self.rt, &self.lease, name, self.depth + 1, state, code, started);
+                                out
+                            })
+                            .await;
+                        worker.stop().await;
+                        out
+                    }
+                    Err(_) if self.facts["operations"][name]["effect"] != "none" => return Err("WIRE.WORKER_FAILED"),
+                    Err(_) => Err(Reject { code: "WIRE.WORKER_FAILED", msg: "nested worker 실행 실패".into() }),
+                };
                 let mut db = connect(&self.rt).await?;
                 let tx = db.transaction().await.map_err(db_error)?;
                 guard(&tx, &self.rt, &self.grant).await?;
                 locked_lease(&tx, &self.rt, &self.lease).await?;
                 child.authorize_active(&tx).await?;
+                // A validated effect-none child has no managed capabilities. Its worker failure
+                // cannot have left an external or relational mutation, so the pending intent
+                // may be removed and the parent may retry. Managed children keep their journal.
+                if nested_worker_failure_is_retryable(&self.facts["operations"][name], &out) {
+                    tx.execute(
+                        &format!("DELETE FROM {s}.aip_effects WHERE run_id=$1 AND effect_key=$2 AND state='PENDING'"),
+                        &[&self.lease.run_id, &effect_key],
+                    )
+                    .await
+                    .map_err(db_error)?;
+                    commit_effect(tx).await?;
+                    let _ = db.release().await;
+                    return Err("WIRE.WORKER_FAILED");
+                }
                 let (state, value) = match &out {
                     Ok(value) => ("SUCCEEDED", value.clone()),
                     Err(e) => ("FAILED", json!({"code":e.code})),
@@ -1972,6 +1998,17 @@ mod safety_tests {
         assert_eq!(settlement_result(&Err("WIRE.DB_UNAVAILABLE"), true), Err("WIRE.EFFECT_UNKNOWN"));
         assert_eq!(settlement_result(&Err("WIRE.DB_UNAVAILABLE"), false), Err("WIRE.DB_UNAVAILABLE"));
         assert_eq!(settlement_result(&Err("WIRE.COMMIT_UNKNOWN"), true), Err("WIRE.COMMIT_UNKNOWN"));
+    }
+
+    #[test]
+    fn only_effect_none_nested_worker_failures_can_discard_pending_intent() {
+        let pure = json!({"effect":"none","access":{}});
+        let managed = json!({"effect":"managed","access":{"read.Item":true}});
+        let fail = |code| Err(Reject { code, msg: String::new() });
+        assert!(nested_worker_failure_is_retryable(&pure, &fail("WIRE.WORKER_FAILED")));
+        assert!(!nested_worker_failure_is_retryable(&managed, &fail("WIRE.WORKER_FAILED")));
+        assert!(!nested_worker_failure_is_retryable(&pure, &fail("WIRE.COMMIT_UNKNOWN")));
+        assert!(!nested_worker_failure_is_retryable(&pure, &Ok(json!({}))));
     }
 
     #[test]
