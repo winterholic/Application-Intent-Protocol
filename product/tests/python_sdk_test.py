@@ -274,6 +274,36 @@ class PythonSdkTest(unittest.TestCase):
         self.assertEqual(caught.exception.key, "b2")
         self.assertEqual(client.pending(), ["b2"])
 
+    def test_bundle_compose_result_must_match_requested_operations(self):
+        operations = [
+            {"create": "Task", "values": {"title": "t"}},
+            {"compose": "Project", "targets": {"ids": ["10", "11"]},
+             "steps": [{"transition": "archive"}, {"create": "Log", "values": {}}]},
+        ]
+        applied = [{"changed": ["10", "11"], "unchanged": []}]
+        created_rows = [{"resource": "Task", "id": "5"}, {"resource": "Log", "id": "6"}, {"resource": "Log", "id": "7"}]
+        spans = [{"kind": "create", "applied": [0, 0], "created": [0, 1]},
+                 {"kind": "compose", "applied": [0, 1], "created": [1, 3]}]
+        good = {"ok": True, "tags": ["Task", "Project", "Log"], "applied": applied, "created": created_rows, "ops": spans}
+        for bad in [
+            {**good, "applied": []},
+            {**good, "created": created_rows[:-1]},
+            {**good, "created": [{**created_rows[0], "resource": "Log"}, *created_rows[1:]]},
+            {**good, "ops": [spans[0], {**spans[1], "created": [1, 10**100]}]},
+            {**good, "ops": [spans[0], {**spans[1], "applied": [False, True]}]},
+            {k: v for k, v in good.items() if k != "ops"},
+            {"code": "WIRE.INVALID_STATE"},
+        ]:
+            with self.subTest(bad=bad):
+                server = FakeServer()
+                server.script("/apply", bad, good)
+                client = connect("http://aip", "t1", FP, transport=server)
+                with self.assertRaises(WriteUnsettled):
+                    client.bundle(operations, key="shape", retries=0)
+                self.assertEqual(client.pending(), ["shape"])
+                self.assertEqual(client.bundle(operations, key="shape", retries=0)["created"], created_rows)
+                self.assertEqual(client.pending(), [])
+
     def test_bundle_business_rejection_is_final_and_compose_builds_its_request(self):
         server = FakeServer()
         server.script("/apply", {"ok": False, "code": "WIRE.INVALID_STATE"}, {"ok": True, "applied": [{"changed": ["11"], "unchanged": []}],
