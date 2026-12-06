@@ -846,7 +846,7 @@ impl Parser {
                 "callerFilter" => a.caller_filter = Some(self.ident()?),
                 "rowOutput" => a.row_output = Some(self.ident()?),
                 "release" => {
-                    // `count` 또는 `sum(field)`/`min(field)`/`max(field)`. 호스트 형식과 같은 문자열로 남긴다.
+                    // 집계 함수 이름과 단일 필드를 호스트 형식과 같은 문자열로 남긴다.
                     let f = self.ident()?;
                     a.release = Some(if self.eat_sym("(") {
                         let field = self.ident()?;

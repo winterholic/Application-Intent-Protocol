@@ -118,9 +118,8 @@ fn out_ty(ty: &str, redactable: bool) -> Value {
     json!({ "ty": t, "nullable": nullable, "redactable": redactable })
 }
 
-/// count는 행 수, sum은 빈 집합이 0, min/max는 빈 집합이 NULL이다(sema가 min/max를 nullable 행별 집계로 제한).
-/// count는 sourceAccess 선언대로 원본 행 정책 없이 센다. sum/min/max는 값을 내보내므로 원본 행 정책을
-/// FILTER로 다시 건다. 아니면 호출자에게 안 보이는 행의 값이 합계·최솟값으로 그대로 나온다.
+/// count는 행 수, sum/countDistinct는 빈 집합이 0, avg/min/max는 빈 집합이 NULL이다.
+/// count만 sourceAccess 선언대로 원본 행 정책 없이 센다. 다른 집계에는 원본 행 정책을 다시 건다.
 fn measure(facts: &Value, cx: &mut Ctx<'_>, aggregate: &Value, alias: &str) -> Result<String, Reject> {
     let source = aggregate["source"].as_str().unwrap();
     let field = aggregate["releaseField"].as_str();
@@ -137,6 +136,22 @@ fn measure(facts: &Value, cx: &mut Ctx<'_>, aggregate: &Value, alias: &str) -> R
     let env = Env { this: Some((alias.to_string(), source.to_string())), ..Default::default() };
     let visible = cx.cond(&facts["resources"][source]["rowRead"], &env).map_err(internal)?;
     match (release, field) {
+        (Some("countDistinct"), Some(f)) => {
+            let value = cx.qualified(alias, &col(f)?);
+            let ty = facts["resources"][source]["fields"][f]["ty"].as_str().ok_or_else(|| internal("집계 필드 타입 없음".into()))?;
+            // FK 값이 보이는 원본 행에 있어도 대상 행이 비공개라면 distinct 개수로 존재를 누출하지 않는다.
+            let value = if ty.starts_with("Ref<") { guard_ref(facts, cx, ty, &value, &value)? } else { value };
+            if cx.dialect.is_mysql() {
+                Ok(format!("COUNT(DISTINCT CASE WHEN {visible} THEN {value} END)"))
+            } else {
+                Ok(format!("count(DISTINCT {value}) FILTER (WHERE {visible})"))
+            }
+        }
+        (Some("avg"), Some(_)) if cx.dialect.is_mysql() => rej("WIRE.UNSUPPORTED", "MySQL에서는 avg를 아직 지원하지 않음"),
+        (Some("avg"), Some(f)) => {
+            let (_, scale) = decimal_avg_type(aggregate).ok_or_else(|| internal("avg 집계 결과 Decimal 타입 없음".into()))?;
+            Ok(format!("round(avg({alias}.{}) FILTER (WHERE {visible}), {scale})", col(f)?))
+        }
         // bigint 합은 numeric이 된다. 범위를 넘으면 캐스트가 실패해 잘린 값 대신 오류가 난다.
         (Some("sum"), Some(_)) if cx.dialect.is_mysql() && decimal_sum_type(facts, aggregate).is_some() => {
             rej("WIRE.UNSUPPORTED", "MySQL에서는 Decimal sum을 아직 지원하지 않음")
@@ -158,12 +173,12 @@ fn measure(facts: &Value, cx: &mut Ctx<'_>, aggregate: &Value, alias: &str) -> R
 }
 
 /// 집계 하나를 값으로 계산하는 부질의 `(SELECT … FROM table alias WHERE …)`.
-/// Decimal sum은 합이 선언한 `Decimal(p', s)`의 정수부에 들어가는지 먼저 본다. 안 들어가면 `1/(v-v)`로 SQLSTATE 22012를 내고
-/// `rows_of`가 `WIRE.OUTPUT_INVALID`로 바꾼다. 22003 캐스트 오류는 Int sum의 bigint 초과와 구분이 안 되고 메시지는 번역될 수 있어서,
-/// 이 읽기 계획의 어디에서도 나오지 않는 나눗셈 오류를 표지로 쓴다. 소수 자릿수는 원본과 같아 반올림은 없다.
+/// Decimal sum 및 avg는 결과가 선언한 Decimal 정밀도에 들어가는지 먼저 본다.
+/// 안 들어가면 22012를 내고 rows_of가 WIRE.OUTPUT_INVALID로 변환한다.
+/// avg의 반올림은 measure에서 먼저 수행하며 NULL은 그대로 보존한다.
 fn measured_subquery(facts: &Value, cx: &mut Ctx<'_>, aggregate: &Value, alias: &str, table: &str, filter: &str) -> Result<String, Reject> {
     let measured = measure(facts, cx, aggregate, alias)?;
-    let Some((p, s)) = decimal_sum_type(facts, aggregate) else {
+    let Some((p, s)) = decimal_sum_type(facts, aggregate).or_else(|| decimal_avg_type(aggregate)) else {
         return Ok(format!("(SELECT {measured} FROM {table} {alias} WHERE {filter})"));
     };
     let v = cx.alias("v");
@@ -188,6 +203,13 @@ fn decimal_sum_type(facts: &Value, aggregate: &Value) -> Option<(u8, u8)> {
     let inner = aggregate["ty"].as_str()?.strip_prefix("Decimal<")?.strip_suffix('>')?;
     let (p, s) = inner.split_once(',')?;
     Some((p.parse().ok()?, s.parse().ok()?))
+}
+
+fn decimal_avg_type(aggregate: &Value) -> Option<(u8, u8)> {
+    if aggregate["release"] != "avg" {
+        return None;
+    }
+    crate::scalar::decimal_type(aggregate["ty"].as_str()?.strip_suffix('?')?)
 }
 
 fn aggregate_select_expr(

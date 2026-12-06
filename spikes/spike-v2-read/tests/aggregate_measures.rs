@@ -31,7 +31,7 @@ fn value_revealing_aggregates_are_checked_at_definition_time() {
     let cases = [
         ("release sum(price) }", "release sum(cost) }", "DEF.POLICY_FIELD_NOT_AGGREGATABLE"),
         ("release sum(price) }", "release sum(title) }", "DEF.UNKNOWN_FIELD"),
-        ("release sum(price) }", "release avg(price) }", "DEF.UNSUPPORTED"),
+        ("release sum(price) }", "release avg(price) }", "DEF.TYPE_MISMATCH"),
         ("cheapest: Int?", "cheapest: Int", "DEF.UNSUPPORTED"),
     ];
     for (old, new, code) in cases {

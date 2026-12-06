@@ -1,0 +1,104 @@
+//! Additive aggregate contracts: value visibility, nullable grouped results, and exact decimal wire values.
+use serde_json::{json, Value};
+use spike_v1_fixture::{load_str, Form};
+use spike_v2_read::plan::{plan_read, Caller};
+use spike_v2_read::{connect, execute, sqlgen};
+
+const DEF: &str = "
+resource Member { fields { id: Id } }
+actor Member
+access byOrder = totalOfVisible(Order)
+access allowed(a: Member) = a != null
+resource Buyer {
+  fields { id: Id; owner: Member }
+  rows read when owner = actor
+}
+resource Order {
+  fields { id: Id }
+  rows read when true
+  expose read { select id, uniquePrice, uniqueBuyer, mean, cheapest, highest, publicCount; sort id; budget { rows 10; depth 1; deadline 2s; cost 1000 } }
+  aggregate uniquePrice: Int { source Item; sourceAccess byOrder; groupKey order; callerFilter none; rowOutput none; release countDistinct(price) }
+  aggregate uniqueBuyer: Int { source Item; sourceAccess byOrder; groupKey order; callerFilter none; rowOutput none; release countDistinct(buyer) }
+  aggregate mean: Decimal(6,2)? { source Item; sourceAccess byOrder; groupKey order; callerFilter none; rowOutput none; release avg(price) }
+  aggregate cheapest: Decimal(5,2)? { source Item; sourceAccess byOrder; groupKey order; callerFilter none; rowOutput none; release min(price) }
+  aggregate highest: Decimal(5,2)? { source Item; sourceAccess byOrder; groupKey order; callerFilter none; rowOutput none; release max(price) }
+  aggregate publicCount: Int { source Item; sourceAccess byOrder; groupKey order; callerFilter none; rowOutput none; release count }
+  aggregate allDistinct: Int { source Item; sourceAccess allowed(actor); callerFilter none; rowOutput none; release countDistinct(price) }
+  expose aggregate allDistinct
+}
+resource Item {
+  fields { id: Id; order: Order; seller: Member; buyer: Buyer?; price: Decimal(5,2)?; secret: Int }
+  rows read when seller = actor
+  field secret read when actor != null
+}
+";
+
+fn load(src: &str) -> Result<Value, String> {
+    load_str(src, Form::A).map(|l| l.execution).map_err(|e| format!("{e:?}"))
+}
+
+fn caller(actor_id: Option<i64>) -> Caller {
+    Caller { actor_id, now: "2026-12-06T00:00:00Z".into() }
+}
+
+#[test]
+fn new_measures_validate_output_and_hidden_fields() {
+    let cases = [
+        ("countDistinct(price)", "countDistinct(secret)", "DEF.POLICY_FIELD_NOT_AGGREGATABLE"),
+        ("uniquePrice: Int", "uniquePrice: Int?", "DEF.TYPE_MISMATCH"),
+        ("mean: Decimal(6,2)?", "mean: Decimal(6,2)", "DEF.TYPE_MISMATCH"),
+        ("mean: Decimal(6,2)?", "mean: Int?", "DEF.TYPE_MISMATCH"),
+        ("cheapest: Decimal(5,2)?", "cheapest: Decimal(5,1)?", "DEF.TYPE_MISMATCH"),
+        ("allDistinct: Int", "allDistinct: Decimal(6,2)?", "DEF.TYPE_MISMATCH"),
+    ];
+    for (old, new, code) in cases {
+        assert!(load(&DEF.replacen(old, new, 1)).unwrap_err().contains(code), "{new}");
+    }
+    let f = load(DEF).unwrap();
+    let request = json!({"read":"Order","select":["id","mean","uniqueBuyer","uniquePrice"],"sort":[{"field":"id"}]});
+    let plan = plan_read(&f, &request, &caller(Some(1))).unwrap();
+    assert!(plan.sql.contains("count(DISTINCT"));
+    assert!(plan.sql.contains("round(avg("));
+    assert!(plan.deps.iter().any(|d| d == "Buyer"));
+}
+
+#[tokio::test]
+async fn extended_measures_match_postgres_and_preserve_visibility() {
+    sqlgen::set_schema(&format!("aip_v2_extended_{}", std::process::id()));
+    let f = load(DEF).unwrap();
+    let mut db = connect().await;
+    for stmt in sqlgen::ddl(&f).unwrap() {
+        db.batch_execute(&stmt).await.unwrap_or_else(|e| panic!("DDL {stmt}: {e}"));
+    }
+    let s = sqlgen::schema();
+    db.batch_execute(&format!(
+        "INSERT INTO {s}.member(id) VALUES (1),(2);
+         INSERT INTO {s}.buyer(id,owner_id) VALUES (1,1),(2,2);
+         INSERT INTO {s}.order(id) VALUES (1),(2);
+         INSERT INTO {s}.item(id,order_id,seller_id,buyer_id,price,secret) VALUES
+         (1,1,1,1,1.00,0),(2,1,1,1,1.00,0),(3,1,1,2,2.00,0),(4,1,1,NULL,NULL,0),(5,1,2,2,99.00,0)"
+    ))
+    .await
+    .unwrap();
+    let request = json!({"read":"Order","select":["id","uniquePrice","uniqueBuyer","mean","cheapest","highest","publicCount"],"sort":[{"field":"id"}]});
+    let plan = plan_read(&f, &request, &caller(Some(1))).unwrap();
+    let rows = execute(&mut db, &plan).await.unwrap();
+    assert_eq!(rows[0]["uniquePrice"], json!(2));
+    assert_eq!(rows[0]["uniqueBuyer"], json!(1));
+    assert_eq!(rows[0]["mean"], json!("1.33"));
+    assert_eq!(rows[0]["cheapest"], json!("1.00"));
+    assert_eq!(rows[0]["highest"], json!("2.00"));
+    assert_eq!(rows[0]["publicCount"], json!(5));
+    assert_eq!(rows[1]["uniquePrice"], json!(0));
+    assert_eq!(rows[1]["mean"], Value::Null);
+    assert_eq!(rows[1]["cheapest"], Value::Null);
+    assert_eq!(rows[1]["highest"], Value::Null);
+    let anonymous = execute(&mut db, &plan_read(&f, &request, &caller(None)).unwrap()).await.unwrap();
+    assert_eq!(anonymous[0]["uniquePrice"], json!(0));
+    assert_eq!(anonymous[0]["uniqueBuyer"], json!(0));
+    assert_eq!(anonymous[0]["mean"], Value::Null);
+    assert_eq!(anonymous[0]["publicCount"], json!(5));
+    let standalone = plan_read(&f, &json!({"aggregate":"Order.allDistinct","input":{}}), &caller(Some(1))).unwrap();
+    assert_eq!(execute(&mut db, &standalone).await.unwrap()[0], json!(2));
+    db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
+}

@@ -2248,9 +2248,9 @@ impl<'a> Ctx<'a> {
             }
             Some("count") => ("count", None),
             Some(x) => match x.strip_suffix(')').and_then(|x| x.split_once('(')) {
-                Some((f @ ("sum" | "min" | "max"), field)) => (f, Some(field.trim().to_string())),
+                Some((f @ ("sum" | "min" | "max" | "avg" | "countDistinct"), field)) => (f, Some(field.trim().to_string())),
                 _ => {
-                    self.d("DEF.UNSUPPORTED", format!("`release {x}`는 지원하지 않음(허용: count, sum(f), min(f), max(f))"), a.span);
+                    self.d("DEF.UNSUPPORTED", format!("`release {x}`는 지원하지 않음(허용: count, sum(f), min(f), max(f), avg(f), countDistinct(f))"), a.span);
                     return None;
                 }
             },
@@ -2259,15 +2259,22 @@ impl<'a> Ctx<'a> {
             None if tt.ty != Ty::Int => self.d("DEF.TYPE_MISMATCH", "count 집계 타입은 Int", a.span),
             None => {}
             Some(field) => {
-                // sum만 Decimal 필드를 받는다. 결과는 정확한 합이라 소수 자릿수는 같고 정수부만 넓힐 수 있다(반올림 없음).
+                // countDistinct는 값 집계로 취급한다. 문자열/enum은 DB collation 계약을 정하기 전에는 제외한다.
                 let mut decimal_sum = None;
+                let mut decimal_extreme = None;
                 match self.field_tt(&source, field) {
                     Some(TT { ty: Ty::Int, .. }) => {}
                     Some(TT { ty: Ty::Decimal(p, sc), .. }) if release == "sum" => decimal_sum = Some((p, sc)),
+                    Some(TT { ty: Ty::Decimal(p, sc), .. }) if matches!(release, "min" | "max") => decimal_extreme = Some((p, sc)),
+                    Some(TT { ty: Ty::Decimal(..), .. }) if release == "avg" => {}
+                    Some(TT { ty: Ty::Decimal(..) | Ty::Bool | Ty::Date | Ty::Time | Ty::Id(_) | Ty::Ref(_), .. }) if release == "countDistinct" => {}
+                    Some(t) if release == "countDistinct" => {
+                        self.d("DEF.TYPE_MISMATCH", format!("`countDistinct({field})`는 Int, Decimal, Bool, Date, Time, Id 또는 Ref 필드만, `{}`", t.show()), a.span)
+                    }
                     Some(t) if release == "sum" => {
                         self.d("DEF.TYPE_MISMATCH", format!("`sum({field})`는 Int 또는 Decimal 필드만, `{}`", t.show()), a.span)
                     }
-                    Some(t) => self.d("DEF.TYPE_MISMATCH", format!("`{release}({field})`는 Int 필드만, `{}`", t.show()), a.span),
+                    Some(t) => self.d("DEF.TYPE_MISMATCH", format!("`{release}({field})`는 Int 또는 Decimal 필드만, `{}`", t.show()), a.span),
                     None => self.d("DEF.UNKNOWN_FIELD", format!("집계 대상 `{source}.{field}` 없음"), a.span),
                 }
                 // count는 행 수만 내보내지만 sum/min/max는 값을 드러낸다. 가려진 필드의 합계로 값이 새지 않게 한다.
@@ -2282,24 +2289,44 @@ impl<'a> Ctx<'a> {
                 if self.res.get(source.as_str()).is_some_and(|s| s.fields.iter().any(|x| &x.name == field && x.ty.encrypted.is_some())) {
                     self.d("DEF.UNSUPPORTED", format!("암호화 필드 `{source}.{field}`는 {release}로 집계할 수 없음"), a.span);
                 }
-                match decimal_sum {
-                    Some((p, sc)) => match tt.ty {
-                        Ty::Decimal(rp, rs) if rs == sc && rp >= p && !tt.nullable => {}
-                        _ => self.d(
-                            "DEF.TYPE_MISMATCH",
-                            format!(
-                                "`sum({field})`는 Decimal 필드(`Decimal({p},{sc})`)의 합이라 집계 타입은 null이 아닌 `Decimal(p',{sc})`(p' >= {p})여야 함, `{}`. 합이 p'의 정수부를 넘으면 `WIRE.OUTPUT_INVALID`이고 반올림은 하지 않는다",
-                                tt.show()
+                if release == "countDistinct" {
+                    if tt.ty != Ty::Int || tt.nullable {
+                        self.d("DEF.TYPE_MISMATCH", "countDistinct 집계 타입은 null이 아닌 Int", a.span);
+                    }
+                } else if release == "avg" {
+                    if !matches!(tt.ty, Ty::Decimal(..)) || !tt.nullable {
+                        self.d("DEF.TYPE_MISMATCH", "avg 집계 타입은 nullable Decimal(p,s)이어야 함", a.span);
+                    }
+                    if a.group_key.is_none() {
+                        self.d("DEF.UNSUPPORTED", "avg 집계는 groupKey가 필요함(단독 집계 NULL은 접근 거부와 구분되지 않음)", a.span);
+                    }
+                } else if let Some((p, sc)) = decimal_extreme {
+                    if tt.ty != Ty::Decimal(p, sc) || !tt.nullable {
+                        self.d("DEF.TYPE_MISMATCH", format!("`{release}({field})`는 `Decimal({p},{sc})?` 결과 타입이 필요함"), a.span);
+                    }
+                    if a.group_key.is_none() {
+                        self.d("DEF.UNSUPPORTED", format!("{release} 집계는 groupKey가 필요함(빈 집합은 null)"), a.span);
+                    }
+                } else {
+                    match decimal_sum {
+                        Some((p, sc)) => match tt.ty {
+                            Ty::Decimal(rp, rs) if rs == sc && rp >= p && !tt.nullable => {}
+                            _ => self.d(
+                                "DEF.TYPE_MISMATCH",
+                                format!(
+                                    "`sum({field})`는 Decimal 필드(`Decimal({p},{sc})`)의 합이라 집계 타입은 null이 아닌 `Decimal(p',{sc})`(p' >= {p})여야 함, `{}`. 합이 p'의 정수부를 넘으면 `WIRE.OUTPUT_INVALID`이고 반올림은 하지 않는다",
+                                    tt.show()
+                                ),
+                                a.span,
                             ),
-                            a.span,
-                        ),
-                    },
-                    None if tt.ty != Ty::Int => self.d("DEF.TYPE_MISMATCH", format!("{release} 집계 타입은 Int"), a.span),
-                    None => {}
-                }
-                // 빈 집합의 min/max는 NULL이다. 단독 집계는 NULL을 접근 거부로 읽으므로 행별(groupKey) 집계에서만 연다.
-                if release != "sum" && (a.group_key.is_none() || !tt.nullable) {
-                    self.d("DEF.UNSUPPORTED", format!("{release} 집계는 groupKey가 있고 타입이 `Int?`여야 함(빈 집합은 null)"), a.span);
+                        },
+                        None if tt.ty != Ty::Int => self.d("DEF.TYPE_MISMATCH", format!("{release} 집계 타입은 Int"), a.span),
+                        None => {}
+                    }
+                    // 빈 집합의 min/max는 NULL이다. 단독 집계는 NULL을 접근 거부로 읽으므로 행별에서만 연다.
+                    if release != "sum" && (a.group_key.is_none() || !tt.nullable) {
+                        self.d("DEF.UNSUPPORTED", format!("{release} 집계는 groupKey가 있고 타입이 `Int?`여야 함(빈 집합은 null)"), a.span);
+                    }
                 }
             }
         }
