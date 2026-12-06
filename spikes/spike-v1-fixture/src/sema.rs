@@ -1447,18 +1447,35 @@ impl<'a> Ctx<'a> {
         facts
     }
 
+    /// Resolve the physical kind through shared identities, without depending on declaration order.
+    /// A rootless cycle retains the historical numeric fallback; changing its validity is a separate contract decision.
+    fn identity_is_uuid(&self, resource: &str) -> bool {
+        let mut current = resource;
+        let mut visited = BTreeSet::new();
+        while visited.insert(current) {
+            let Some(id) = self.res.get(current).and_then(|r| r.fields.iter().find(|f| f.name == "id")) else {
+                return false;
+            };
+            if id.ty.id_of {
+                return false;
+            }
+            match id.ty.name.as_str() {
+                "Uuid" => return true,
+                "Id" => return false,
+                target => current = target,
+            }
+        }
+        false
+    }
+
     fn resource(&mut self, r: &Resource, limits: &Map<String, Value>) -> Value {
         let mut o = Map::new();
         if let Some(id) = r.fields.iter().find(|f| f.name == "id") {
-            if id.ty.name == "Uuid" {
+            if self.identity_is_uuid(&r.name) {
                 o.insert("idKind".into(), json!("uuid"));
-            } else if !id.ty.id_of && self.res.contains_key(id.ty.name.as_str()) {
-                // `id: User` explicitly opts this resource into User's identity space (a shared PK/FK).
-                let target = self.res.get(id.ty.name.as_str()).expect("checked above");
-                let target_uuid = target.fields.iter().any(|field| field.name == "id" && field.ty.name == "Uuid");
-                if target_uuid {
-                    o.insert("idKind".into(), json!("uuid"));
-                }
+            }
+            if !id.ty.id_of && self.res.contains_key(id.ty.name.as_str()) {
+                // Preserve the immediate FK target; only the physical identity kind is inherited.
                 o.insert("sharedPrimaryKey".into(), json!(id.ty.name));
             }
         }
@@ -3318,5 +3335,32 @@ fn span_of(e: &Expr) -> Span {
         Expr::Not(x) => span_of(x),
         Expr::Cmp(_, l, _) | Expr::In(l, _) => span_of(l),
         Expr::Null(s) | Expr::Now(s) | Expr::Int(_, s) | Expr::Bool(_, s) | Expr::Str(_, s) => *s,
+    }
+}
+
+#[cfg(test)]
+mod shared_identity_kind_tests {
+    use crate::{load_str, Form};
+
+    #[test]
+    fn shared_identity_kind_follows_the_root_independent_of_declaration_order() {
+        let source = "actor principal\n\
+            resource Leaf { fields { id: Middle } rows read when false }\n\
+            resource Middle { fields { id: Root } rows read when false }\n\
+            resource Root { fields { id: Uuid } rows read when false }\n\
+            resource NumericLeaf { fields { id: NumericMiddle } rows read when false }\n\
+            resource NumericMiddle { fields { id: NumericRoot } rows read when false }\n\
+            resource NumericRoot { fields { id: Id } rows read when false }";
+        let output = load_str(source, Form::A).expect("valid identity chains");
+        let resources = &output.execution["resources"];
+        for name in ["Leaf", "Middle", "Root"] {
+            assert_eq!(resources[name]["idKind"], "uuid", "{name}");
+        }
+        for name in ["NumericLeaf", "NumericMiddle", "NumericRoot"] {
+            assert!(resources[name].get("idKind").is_none(), "{name}");
+        }
+        assert_eq!(resources["Leaf"]["sharedPrimaryKey"], "Middle");
+        assert_eq!(resources["Middle"]["sharedPrimaryKey"], "Root");
+        assert_eq!(resources["NumericLeaf"]["sharedPrimaryKey"], "NumericMiddle");
     }
 }
