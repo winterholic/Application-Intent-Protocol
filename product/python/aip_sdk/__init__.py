@@ -131,14 +131,34 @@ def _check_token(token: Optional[str]) -> None:
         raise AipError("CLIENT.INVALID_TOKEN", "토큰이 비어 있습니다. 로그인하지 않은 호출은 빈 문자열이 아니라 None을 주세요")
 
 
+def _valid_json(value: object) -> bool:
+    # Wire JSON can contain null, arrays, objects and finite scalar values.
+    # Python's JSON decoder also accepts NaN/Infinity by default; reject those.
+    import math
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if item is None or type(item) in (bool, int, str):
+            continue
+        if type(item) is float and math.isfinite(item):
+            continue
+        if isinstance(item, list):
+            pending.extend(item)
+        elif isinstance(item, dict) and all(isinstance(key, str) for key in item):
+            pending.extend(item.values())
+        else:
+            return False
+    return True
+
+
 def _operation_scalar(value: object, descriptor: dict, wire: str) -> bool:
     if not isinstance(descriptor, dict):
         return False
-    if value is None:
-        return descriptor.get("nullable") is True
     kind = descriptor.get("type")
     if not isinstance(kind, str):
         return False
+    if value is None:
+        return kind == "Json" or descriptor.get("nullable") is True
     bounds = descriptor.get("range")
     if bounds is not None:
         if not isinstance(bounds, list) or len(bounds) != 2 or any(type(n) is not int for n in bounds):
@@ -146,6 +166,14 @@ def _operation_scalar(value: object, descriptor: dict, wire: str) -> bool:
         measured = len(value) if isinstance(value, str) else value if type(value) is int else None
         if measured is None or not bounds[0] <= measured <= bounds[1]:
             return False
+    if kind == "Json":
+        # json.dumps also rejects cyclic values that could be supplied directly
+        # to the public validator rather than decoded from a response.
+        try:
+            json.dumps(value, allow_nan=False)
+        except (TypeError, ValueError, RecursionError, OverflowError):
+            return False
+        return _valid_json(value)
     if kind == "Bool":
         return type(value) is bool
     if kind == "Int":
@@ -435,8 +463,12 @@ class Client:
         response = self._post("/session", {}, token=token, contract=False)
         if isinstance(response, dict) and response.get("ok") is False and isinstance(response.get("code"), str):
             raise AipError(response["code"], None, _request_id(response), _retry(response))
-        actor = (response.get("principal") or {}).get("actorId") if isinstance(response, dict) else None
-        if response.get("ok") is not True or (token and not (isinstance(actor, str) and _ACTOR_ID.match(actor))):
+        principal = response.get("principal") if isinstance(response, dict) else None
+        actor = principal.get("actorId") if isinstance(principal, dict) else None
+        if (not isinstance(response, dict) or response.get("ok") is not True
+                or not isinstance(principal, dict) or "actorId" not in principal
+                or (actor is not None and not (isinstance(actor, str) and _ACTOR_ID.fullmatch(actor)))
+                or (token and actor is None)):
             raise AipError("CLIENT.PROTOCOL_ERROR", "세션 응답 계약 오류", _request_id(response))
         return actor
 
@@ -483,7 +515,7 @@ class Client:
                 stacklevel=2,
             )
         id_wire = response.get("idWire")
-        if id_wire in {"legacy", "safe-number-v13", "decimal-string-v13"}:
+        if isinstance(id_wire, str) and id_wire in {"legacy", "safe-number-v13", "decimal-string-v13"}:
             self._id_wire = id_wire
         operations = response.get("operations")
         if isinstance(operations, dict):
