@@ -83,7 +83,42 @@ async fn twelve_concurrent_requests_with_one_key_execute_once_and_replay_eleven_
     let outcomes = race(&facts, json!({"apply":"Booking.confirm","target":{"ids":["7"]}}), "booking-key").await;
     assert_one_execution_and_eleven_replays("serializable", &outcomes);
 
+    // An extension-style claim holds the unique journal key without taking the direct
+    // handler's advisory lock. Direct apply must never reach a business update before
+    // the competing claim commits, even when the two requests differ.
+    let mut owner = connect_with_url(DB).await.unwrap();
+    let tx = owner.transaction().await.unwrap();
+    let principal: String = db.query_one(&format!("SELECT principal FROM {schema}.aip_idem LIMIT 1"), &[]).await.unwrap().get(0);
+    // Copy a known different request's persisted representation.
+    let existing: String = db.query_one(&format!("SELECT request FROM {schema}.aip_idem WHERE key='booking-key'"), &[]).await.unwrap().get(0);
+    tx.execute(&format!("INSERT INTO {schema}.aip_idem(principal,key,request,result) VALUES($1,'cross-path',$2,'{{\"ok\":true}}'::jsonb)"), &[&principal,&existing]).await.unwrap();
+    let racing = {
+        let facts = facts.clone();
+        tokio::spawn(async move {
+            let mut connection = connect_with_url(DB).await.unwrap();
+            let body = json!({"key":"cross-path","request":{"apply":"Counter.bump","target":{"ids":["7"]}}});
+            let caller = Caller { actor_id: Some(1), now: "2026-11-16T00:00:00Z".into() };
+            spike_v6_transport::handle(&mut connection, &facts, "/apply", &body, &caller, IdWire::Legacy).await
+        })
+    };
+    tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            let waiting: bool = db.query_one("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%aip_idem%' AND query LIKE '%INSERT INTO%')", &[]).await.unwrap().get(0);
+            if waiting { break; }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }).await.expect("direct apply waits for the claim");
+    // An independent row lock would block if direct apply had already executed its update.
+    let mut observer = connect_with_url(DB).await.unwrap();
+    let probe = observer.transaction().await.unwrap();
+    probe.query_one(&format!("SELECT hits FROM {schema}.counter WHERE id=7 FOR UPDATE NOWAIT"), &[]).await.unwrap();
+    probe.rollback().await.unwrap();
+    tx.commit().await.unwrap();
+    let mismatch = racing.await.unwrap();
+    assert_eq!(mismatch["code"], "WIRE.IDEMPOTENCY_MISMATCH", "{mismatch}");
+    assert_eq!(db.query_one(&format!("SELECT hits FROM {schema}.counter WHERE id=7"), &[]).await.unwrap().get::<_,i64>(0), 1);
+
     let stored: i64 = db.query_one(&format!("SELECT count(*) FROM {schema}.aip_idem"), &[]).await.unwrap().get(0);
-    assert_eq!(stored, 2, "one stored result per distinct request under the one key space");
+    assert_eq!(stored, 3, "one stored result per claimed key");
     db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
 }

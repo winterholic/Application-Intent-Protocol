@@ -963,7 +963,7 @@ async fn effects(
                 if ids.is_empty() {
                     continue;
                 }
-                let bounded = cx.params.bind(Some(id_array(&ids)), id_array_cast(facts, res));
+                let bounded = cx.params.bind(Some(id_array(&ids)), id_array_cast(facts, target));
                 conds.push(format!("u.id = ANY({bounded})"));
                 Some(ids.len())
             } else {
