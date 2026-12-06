@@ -205,7 +205,8 @@ pub(super) fn plan_request(facts: &Value, query: &Map<String, Value>, caller: &C
         None
     } else {
         let field = definition["sum"]["field"].as_str().ok_or_else(|| internal("report sum field missing".into()))?;
-        let precision = definition["sum"]["precision"].as_u64().and_then(|n| u8::try_from(n).ok()).ok_or_else(|| internal("report precision invalid".into()))?;
+        let precision =
+            definition["sum"]["precision"].as_u64().and_then(|n| u8::try_from(n).ok()).ok_or_else(|| internal("report precision invalid".into()))?;
         Some(Sum { field, precision })
     };
     let integer = |key: &str| -> Result<Option<i64>, Reject> {

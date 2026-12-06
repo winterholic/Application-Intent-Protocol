@@ -27,7 +27,7 @@ Core의 자동 tenant 격리, search, publishable, consent, subscribe 같은 기
 | 1 | 정의 검사(`aip service check`) | 지원 | 다섯 작성 형식(`.aip`, `.e.ts`, `.e.py`, `.h.ts`, `.h.py`). 기본 검사는 정의를 검증하고 대상 초기화는 선택하지 않는다. PostgreSQL 관리형 init 호환성은 `--for-postgres-init`으로 DB 연결 없이 검사한다. 외부 PostgreSQL 채택과 MySQL은 각 대상 경로에서 별도 확인한다. 선택적 개발 조언 `--dev-checks`는 조건부 |
 | 2 | 스키마·타입 | 지원 | Int, Text, Bool, Id/Uuid, Decimal(p,s), Time, Date, Email, Url, enum, Json. **Float 없음.** |
 | 3 | resource·relation·constraint | 조건부 | 관계 읽기만 제품 HTTP 시험이 있다. FK 거부, unique, limit, invariant의 실DB 근거는 엔진 단위 시험이다 |
-| 4 | 선언형 읽기·표준 쓰기 | 지원 | 필터 허용 목록, 정렬, cursor·offset 페이지, to-one·to-many 관계, `count`/`sum`/`min`/`max`. PostgreSQL의 `sum`은 단일 Decimal 필드를 지원한다. 결과의 scale은 원본과 같고 precision은 원본 이상이어야 한다. 2026-12-06 main에 행별 `avg`, `countDistinct`, Decimal `min`/`max`, 두 필드 계산 집계 `sumProduct` 구현을 추가했으나 새 지원 판정은 실행 검증 후 갱신한다. 단독 nullable 평균, 관련 필드 정렬·필터, 다중 `groupKey` 같은 표현은 제한된다([표현력 한계](LIMITS.md)) |
+| 4 | 선언형 읽기·표준 쓰기 | 지원 | 필터 허용 목록, 정렬, cursor·offset 페이지, to-one·to-many 관계, `count`/`sum`/`min`/`max`. PostgreSQL의 `sum`은 단일 Decimal 필드를 지원한다. 결과의 scale은 원본과 같고 precision은 원본 이상이어야 한다. 2026-12-06 main에 행별 `avg`, `countDistinct`, Decimal `min`/`max`, 두 필드 계산 집계 `sumProduct` 구현을 추가했으나 새 지원 판정은 실행 검증 후 갱신한다. 별도 opt-in `report`/`reportSum`의 다중 차원 보고서 및 TS/Python 연결도 main에 있으나 실행 검증 대기다. 단독 nullable 평균, 관련 필드 정렬·필터, 다중 `groupKey` 같은 표현은 제한된다([표현력 한계](LIMITS.md)) |
 | 5 | partial update(null과 누락 구분) | 지원 | `patch`와 `expect`. 선언한 필드만 고칠 수 있다 |
 | 6 | 계약 HTTP | 지원 | `/read`, `/apply`, `/status`, `/capabilities`, 오류 코드 [`spec/wire-errors.md`](../spec/wire-errors.md). 헤더 오류 코드는 아래 "계약 헤더 오류 코드" |
 | 7 | 생성 binding(TypeScript, Python) | 지원 | `aip service gen`. Python 생성 타입은 공개 apply 입력과 helper가 중심이다 |

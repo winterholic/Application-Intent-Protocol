@@ -43,6 +43,6 @@ export type { EnqueueOptions, EventPage, FileMetadata, JobReceipt, JobResult, Jo
 export type {
   RetryGuidance, ExtensionBinding, ExtensionContractShape, ScalarDescriptor, ApplyBinding, ApplyRequest, ApplyResult, ContractBinding, PendingResult,
   PrototypeBinding, WriteExtensionDescriptors, WriteExtensionResult,
-  OperationBinding, OperationDescriptors,
+  OperationBinding, OperationDescriptors, ReportRoot, ReportRow, ReportOptions,
   WriteBinding, CreateContractShape, ComposeContractShape, BundleRequest, BundleResult, ComposeRequest, ComposeResult, CreatedRow, PendingWrite,
 } from "../../spikes/spike-v5-sdk/sdk/generic.ts";

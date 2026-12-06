@@ -1,6 +1,8 @@
 use spike_v1_fixture::{load_str, Form};
 use spike_v2_read::id_wire::IdWire;
 use spike_v5_sdk::{contract_fingerprint_with_all_extensions, contract_module_python, contract_ts_with_all_extensions};
+use std::io::Write;
+use std::process::{Command, Stdio};
 
 const SOURCE: &str = "
 resource Member { fields { id: Id } }
@@ -30,4 +32,59 @@ fn report_codegen_is_opt_in_and_fingerprint_tracks_dimensions() {
     assert!(!contract_module_python(&old, wire).contains("def report_sale("));
     let day = load_str(&source.replace("occurred.month", "occurred.day"), Form::A).unwrap().execution;
     assert_ne!(contract_fingerprint_with_all_extensions(&facts, wire), contract_fingerprint_with_all_extensions(&day, wire));
+}
+
+#[test]
+fn generated_python_report_rejects_invalid_rows_and_options() {
+    let source = SOURCE.replace("sort id;", "sort id; report category.value, occurred.month; reportSum amount;");
+    let facts = load_str(&source, Form::A).unwrap().execution;
+    let generated = contract_module_python(&facts, IdWire::DecimalString);
+    let script = r#"
+import sys
+sys.path.insert(0, sys.argv[1])
+from aip_sdk import AipError
+scope = {}
+exec(sys.stdin.read(), scope)
+report = scope['report_sale']
+class Stub:
+    def __init__(self, rows):
+        self.rows = rows
+        self.calls = []
+    def read(self, query):
+        self.calls.append(query)
+        return self.rows
+valid = dict(group0=None, group1='2026-12-01', count=2, sum='9007199254740993.10')
+stub = Stub([valid])
+assert report(stub, limit=1, min_count=2, order='sumDesc') == [valid]
+assert stub.calls == [dict(read='Sale', report=True, limit=1, minCount=2, order='sumDesc')]
+assert report(Stub([])) == []
+for bad in [[dict(valid, sum=1)], [dict(valid, count=True)], [dict(valid, count=1)],
+            [dict(valid, group1='2026-02-30')], [dict(valid, extra=0)], [valid, valid],
+            [{k:v for k,v in valid.items() if k != 'sum'}]]:
+    try:
+        report(Stub(bad), limit=1, min_count=2)
+    except AipError as error:
+        assert error.code == 'CLIENT.PROTOCOL_ERROR', error.code
+    else:
+        raise AssertionError('invalid report row accepted')
+for options in [dict(limit=True), dict(limit=11), dict(min_count=0), dict(order='rawSql')]:
+    stub = Stub([])
+    try:
+        report(stub, **options)
+    except AipError as error:
+        assert error.code == 'WIRE.BAD_VALUE', error.code
+        assert stub.calls == []
+    else:
+        raise AssertionError('invalid report options accepted')
+"#;
+    let mut child = Command::new("python3")
+        .args(["-c", script, concat!(env!("CARGO_MANIFEST_DIR"), "/../../product/python")])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(generated.as_bytes()).unwrap();
+    let result = child.wait_with_output().unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
 }

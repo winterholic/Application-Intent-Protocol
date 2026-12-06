@@ -321,7 +321,7 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 
 ## 5. 진행·증거 장부
 
-현재 상태: 총 126개 작업 항목 모두 미체크. G-01/G-02/G-05 진행 중; DATA-01/02/03/06/07 부분 구현·미검증. 기존 구현 여부와 진행 중인 안정화 작업의 상태는 별도 정본에서 확인한다.
+현재 상태: 총 126개 작업 항목 모두 미체크. G-01/G-02/G-05 진행 중; DATA-01~07 부분 구현·미검증. 기존 구현 여부와 진행 중인 안정화 작업의 상태는 별도 정본에서 확인한다.
 
 | 작업 ID | 상태 | 기준/반영 SHA | 변경 경로·결정 링크 | 테스트 명령·결과·환경 | 남은 작업/한계 |
 | --- | --- | --- | --- | --- | --- |
@@ -358,3 +358,5 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 - 2026-12-06: grouped report opt-in A/H declaration and existing read wire planning added; SDK/other authoring forms and execution verification pending. No release approval or support promotion.
 
 - 2026-12-06: 42922f19의 기존 opt-in report 계약을 재사용해 TS/Python 생성 및 응답 검증 연결. 실행 검증과 공식 지원 승격은 미확정.
+
+- 2026-12-06: dae15a17 CI fmt 오류 2곳을 로그 기준 수정. Python 생성 함수 실행 회귀, TS report type cases, 기존 /read handler 양 wire 검증 추가. 아직 실행 검증 미확정.
