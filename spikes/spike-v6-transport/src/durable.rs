@@ -241,8 +241,43 @@ async fn authorize_chain(
 async fn locked_lease(db: &impl GenericClient, rt: &Runtime, lease: &Lease) -> Result<()> {
     let s = schema(rt)?;
     db.query_opt(&format!("SELECT id FROM {s}.aip_jobs WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND state='RUNNING' AND lease_until>clock_timestamp() AND attempt_deadline>clock_timestamp() FOR UPDATE"),&[&lease.run_id,&lease.epoch,&lease.worker]).await.map_err(db_error)?.ok_or("WIRE.LEASE_LOST")?;
+    refresh_locked_lease_budget(db, rt, lease).await
+}
+
+// Read the DB clock after acquiring the row lock. A timestamp evaluated before
+// lock acquisition could otherwise grant the time spent waiting for the lock.
+fn lease_statement_limits(remaining_ms: i64) -> Result<(i64, i64)> {
+    if remaining_ms <= 0 {
+        return Err("WIRE.LEASE_LOST");
+    }
+    Ok((remaining_ms.min(5000), remaining_ms.min(2000)))
+}
+
+async fn refresh_locked_lease_budget(db: &impl GenericClient, rt: &Runtime, lease: &Lease) -> Result<()> {
+    let s = schema(rt)?;
+    let remaining: i64 = db.query_opt(
+        &format!("SELECT floor(extract(epoch FROM (LEAST(lease_until,attempt_deadline,run_deadline)-clock_timestamp()))*1000)::bigint FROM {s}.aip_jobs WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND state='RUNNING'"),
+        &[&lease.run_id, &lease.epoch, &lease.worker],
+    ).await.map_err(db_error)?.ok_or("WIRE.LEASE_LOST")?.get(0);
+    let (statement, lock) = lease_statement_limits(remaining)?;
+    db.batch_execute(&format!("SET LOCAL statement_timeout='{statement}ms'; SET LOCAL lock_timeout='{lock}ms'")).await.map_err(db_error)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod lease_budget_tests {
+    use super::lease_statement_limits;
+
+    #[test]
+    fn lease_budget_never_extends_the_guard_limits_or_disables_timeout() {
+        assert_eq!(lease_statement_limits(6000), Ok((5000, 2000)));
+        assert_eq!(lease_statement_limits(3200), Ok((3200, 2000)));
+        assert_eq!(lease_statement_limits(1), Ok((1, 1)));
+        assert_eq!(lease_statement_limits(0), Err("WIRE.LEASE_LOST"));
+        assert_eq!(lease_statement_limits(-1), Err("WIRE.LEASE_LOST"));
+    }
+}
+
 fn allowed(facts: &Value, domain: &str, name: &str) -> bool {
     facts["operations"].as_object().into_iter().flatten().any(|(_, op)| op["kind"] == "job" && op["access"][format!("{domain}.{name}")] == true)
 }
@@ -1704,6 +1739,7 @@ impl Host {
                 let broker = self.rt.broker.as_ref().ok_or("WIRE.NOT_EXPOSED")?;
                 let webhook = broker.is_webhook(name).then(|| text(input, "url")).transpose()?;
                 // Do not start the external request until the intent is durably acknowledged.
+                refresh_locked_lease_budget(&tx, &self.rt, &self.lease).await?;
                 commit_effect(tx).await?;
                 let _ = db.release().await;
                 // Err(Some(code)) is a certain not-sent (or safely resendable) outcome; Err(None) is unknown.
@@ -1771,6 +1807,7 @@ impl Host {
             }
             "jobs" => {
                 let (child_caps, caller) = child.ok_or("WIRE.INTERNAL")?;
+                refresh_locked_lease_budget(&tx, &self.rt, &self.lease).await?;
                 commit_effect(tx).await?;
                 let _ = db.release().await;
                 let config = self.rt.extensions.as_ref().unwrap();
@@ -1865,6 +1902,9 @@ impl Host {
         )
         .await
         .map_err(db_error)?;
+        // For relational effects the mutation and journal are still in this
+        // transaction. Refuse an expired attempt before sending COMMIT.
+        refresh_locked_lease_budget(&tx, &self.rt, &self.lease).await?;
         commit_effect(tx).await?;
         // The effect and its journal are already committed. Pool maintenance
         // must not change the business result or suppress cache invalidation.
