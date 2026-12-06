@@ -35,7 +35,7 @@ pub async fn replay_completed(db: &mut Client, facts: &Value, body: &Value, acto
     let request = &body["request"];
     let exact_request =
         request.as_object().is_some_and(|object| object.len() == 2 && object.contains_key("extension") && object.contains_key("input"));
-    let Some(key) = body["key"].as_str().filter(|key| exact_body && !key.is_empty() && key.len() <= 100) else {
+    let Some(key) = body["key"].as_str().filter(|key| exact_body && super::valid_key(key)) else {
         return Ok(None);
     };
     let Some(name) = request["extension"].as_str().filter(|_| exact_request) else {
@@ -95,7 +95,7 @@ pub async fn apply_with_launch(
     let request = &body["request"];
     let exact_request =
         request.as_object().is_some_and(|object| object.len() == 2 && object.contains_key("extension") && object.contains_key("input"));
-    let Some(key) = body["key"].as_str().filter(|key| exact_body && !key.is_empty() && key.len() <= 100) else {
+    let Some(key) = body["key"].as_str().filter(|key| exact_body && super::valid_key(key)) else {
         return failure("WIRE.BAD_REQUEST");
     };
     let Some(name) = request["extension"].as_str().filter(|_| exact_request) else {
@@ -153,6 +153,9 @@ pub async fn apply_with_launch(
                                 Ok(result) => result,
                                 Err(_) => return failure("WIRE.INTERNAL"),
                             };
+                            if result["ok"] != true {
+                                return failure("WIRE.INTERNAL");
+                            }
                             result["replayed"] = json!(true);
                             return result;
                         }
@@ -163,7 +166,7 @@ pub async fn apply_with_launch(
                             continue;
                         }
                         Ok(None) => return failure("WIRE.CONFLICT"),
-                        Err(error) if error.code().is_some_and(|code| code.code() == "40001") => {
+                        Err(error) if error.code().is_some_and(|code| matches!(code.code(), "40001" | "40P01")) => {
                             drop(tx);
                             if Instant::now() >= expires || claim_retries >= spike_v3_write::SERIALIZATION_RETRIES {
                                 return failure("WIRE.CONFLICT");
@@ -175,7 +178,7 @@ pub async fn apply_with_launch(
                         Err(error) => return before_commit_failure(&error),
                     }
                 }
-                Err(error) if error.code().is_some_and(|code| code.code() == "40001") => {
+                Err(error) if error.code().is_some_and(|code| matches!(code.code(), "40001" | "40P01")) => {
                     drop(tx);
                     if Instant::now() >= expires || claim_retries >= spike_v3_write::SERIALIZATION_RETRIES {
                         return failure("WIRE.CONFLICT");

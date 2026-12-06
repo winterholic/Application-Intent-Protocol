@@ -425,8 +425,29 @@ async fn apply_attempt(
         let Ok(mut v) = serde_json::from_str::<Value>(&result) else {
             return json!({ "ok": false, "code": "WIRE.INTERNAL", "msg": "저장된 멱등 결과를 읽을 수 없음" });
         };
+        if v["ok"] != true {
+            return json!({"ok":false,"code":"WIRE.INTERNAL","msg":"완료된 멱등 결과 없음"});
+        }
         v["replayed"] = json!(true);
         return v;
+    }
+    // Claim the same unique journal key that write extensions claim, before any
+    // business statement. A concurrent extension may not use our advisory lock.
+    // A stale SERIALIZABLE snapshot can also miss a committed claim. In either
+    // case the failed INSERT aborts this transaction; retry with a fresh snapshot.
+    let req_to_store = match encryption::journal_request(facts, req, s, principal, key) {
+        Ok(request) => request,
+        Err(e) => return err(Reject { code: e.code, msg: e.msg }),
+    };
+    if let Err(error) = tx.execute(
+        &format!("INSERT INTO {s}.aip_idem (principal, key, request, result) VALUES ($1, $2, $3, '{{}}'::jsonb)"),
+        &[&principal, &key, &req_to_store],
+    ).await {
+        return match error.code().map(|c| c.code()) {
+            Some("23505") => err(spike_v3_write::serialization_conflict("멱등 선점")),
+            _ if spike_v3_write::connection_failed(&error) => lost_before_commit(),
+            _ => err(classify_write_error("멱등 선점", error)),
+        };
     }
     let knobs = Knobs { audit_via: Some("apply"), audit_key: Some(key.to_string()), fresh_now_after_lock: true, ..Knobs::default() };
     let mut write_req = req.clone();
@@ -447,25 +468,14 @@ async fn apply_attempt(
     if let Err(e) = checks_in(&tx, facts, caller, &knobs).await {
         return err(spike_v3_write::before_commit_rejection(&tx, e));
     }
-    let req_to_store = match encryption::journal_request(facts, req, s, principal, key) {
-        Ok(request) => request,
-        Err(e) => return err(Reject { code: e.code, msg: e.msg }),
-    };
-    if let Err(error) = tx
-        .execute(
-            format!("INSERT INTO {s}.aip_idem (principal, key, request, result) VALUES ($1, $2, $3, $4::text::jsonb)").as_str(),
-            &[&principal, &key, &req_to_store, &result.to_string()],
-        )
-        .await
-    {
-        // SERIALIZABLE에서는 락을 기다린 뒤에도 옛 스냅샷으로 키를 조회하므로, 같은 키의 먼저 끝난 요청과 여기서 부딪친다.
-        // 재시도하면 저장된 결과를 재생한다.
-        return match error.code().map(|c| c.code()) {
-            Some("23505") if serializable => err(spike_v3_write::serialization_conflict("멱등 기록")),
-            Some("40001") | Some("40P01") => err(classify_write_error("멱등 기록", error)),
-            _ if spike_v3_write::connection_failed(&error) => lost_before_commit(),
-            _ => json!({ "ok": false, "code": "WIRE.INTERNAL" }),
-        };
+    match tx.execute(
+        &format!("UPDATE {s}.aip_idem SET result=$3::text::jsonb WHERE principal=$1 AND key=$2"),
+        &[&principal, &key, &result.to_string()],
+    ).await {
+        Ok(1) => {},
+        Ok(_) => return json!({"ok":false,"code":"WIRE.INTERNAL"}),
+        Err(error) if spike_v3_write::connection_failed(&error) => return lost_before_commit(),
+        Err(error) => return err(classify_write_error("멱등 기록", error)),
     }
     if started.elapsed().as_millis() + u128::from(spike_v3_write::COMMIT_MARGIN_MS) >= u128::from(spike_v3_write::WRITE_DEADLINE_MS) {
         return json!({"ok":false,"code":"WIRE.DEADLINE_EXCEEDED"});

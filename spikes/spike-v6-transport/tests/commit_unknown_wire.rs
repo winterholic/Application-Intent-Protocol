@@ -53,7 +53,7 @@ enum Fault {
     /// 전이의 UPDATE가 서버에서 끝난 직후 응답을 막고 닫는다. COMMIT은 아직 보내지지 않았다.
     CutAfterUpdate,
     /// 멱등 기록 INSERT가 서버에서 끝난 직후 응답을 막고 닫는다. COMMIT 바로 앞이며 COMMIT은 보내지지 않았다.
-    CutAfterIdemInsert,
+    CutAfterIdemFinalize,
     /// 클라이언트가 COMMIT을 보내면 서버에 전달하지 않고 닫는다.
     CutOnCommitSent,
     /// 클라이언트가 COMMIT을 보내면 서버에 전달하지 않고 서버 backend를 pg_terminate_backend로 끝낸다(FATAL 57P01).
@@ -65,7 +65,7 @@ enum Fault {
 #[derive(PartialEq)]
 enum Frontend {
     Commit,
-    IdemInsert,
+    IdemFinalize,
 }
 
 fn scan_frontend(pending: &mut Vec<u8>, startup: &mut bool) -> Vec<Frontend> {
@@ -90,7 +90,7 @@ fn scan_frontend(pending: &mut Vec<u8>, startup: &mut bool) -> Vec<Frontend> {
             b'Q' if body.iter().copied().take_while(|byte| *byte != 0).collect::<Vec<_>>().eq_ignore_ascii_case(b"COMMIT") => {
                 events.push(Frontend::Commit)
             }
-            b'P' if contains(body, b"INSERT INTO") && contains(body, b"aip_idem") => events.push(Frontend::IdemInsert),
+            b'P' if contains(body, b"UPDATE") && contains(body, b"aip_idem SET result") => events.push(Frontend::IdemFinalize),
             _ => {}
         }
         offset += len + 1;
@@ -135,10 +135,10 @@ async fn proxy_connection(caller: TcpStream, backend_address: SocketAddr, state:
     let (mut caller_read, mut caller_write) = caller.into_split();
     let (mut backend_read, mut backend_write) = backend.into_split();
     let pid = Arc::new(AtomicI32::new(0));
-    let idem_insert_sent = Arc::new(AtomicBool::new(false));
+    let idem_finalize_sent = Arc::new(AtomicBool::new(false));
     let cut = Arc::new(Notify::new());
     let front = tokio::spawn({
-        let (state, pid, idem_insert_sent, cut) = (state.clone(), pid.clone(), idem_insert_sent.clone(), cut.clone());
+        let (state, pid, idem_finalize_sent, cut) = (state.clone(), pid.clone(), idem_finalize_sent.clone(), cut.clone());
         async move {
             let (mut pending, mut startup) = (Vec::new(), false);
             let mut buf = [0u8; 8192];
@@ -151,8 +151,8 @@ async fn proxy_connection(caller: TcpStream, backend_address: SocketAddr, state:
                 }
                 pending.extend_from_slice(&buf[..n]);
                 let events = scan_frontend(&mut pending, &mut startup);
-                if events.contains(&Frontend::IdemInsert) {
-                    idem_insert_sent.store(true, Ordering::SeqCst);
+                if events.contains(&Frontend::IdemFinalize) {
+                    idem_finalize_sent.store(true, Ordering::SeqCst);
                 }
                 // COMMIT은 따로 한 번의 쓰기로 온다(batch_execute). 가로챈 COMMIT은 서버에 전달하지 않는다.
                 if events.contains(&Frontend::Commit) {
@@ -226,10 +226,10 @@ async fn proxy_connection(caller: TcpStream, backend_address: SocketAddr, state:
                 let _ = caller_write.shutdown().await;
                 return;
             }
-            Fault::CutAfterIdemInsert
-                if command_complete && body.starts_with(b"INSERT") && idem_insert_sent.load(Ordering::SeqCst) && state.take() =>
+            Fault::CutAfterIdemFinalize
+                if command_complete && body.starts_with(b"UPDATE") && idem_finalize_sent.load(Ordering::SeqCst) && state.take() =>
             {
-                state.fire("CommandComplete(INSERT aip_idem) observed from owned PostgreSQL; response withheld before COMMIT").await;
+                state.fire("CommandComplete(UPDATE aip_idem result) observed from owned PostgreSQL; response withheld before COMMIT").await;
                 front.abort();
                 let _ = caller_write.shutdown().await;
                 return;
@@ -433,7 +433,7 @@ async fn disconnect_after_update_before_commit_is_a_safe_retry() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn disconnect_after_idempotency_insert_before_commit_is_a_safe_retry() {
-    assert_cut_before_commit_is_safe_to_retry(Fault::CutAfterIdemInsert).await;
+    assert_cut_before_commit_is_safe_to_retry(Fault::CutAfterIdemFinalize).await;
 }
 
 /// 이미 닫힌 연결에는 COMMIT이 나가지 못한다. 서버는 끊긴 연결의 열린 트랜잭션을 rollback하므로 결과가 불확실하지 않다.
