@@ -54,7 +54,7 @@ impl TT {
     }
 }
 
-fn valid_email(s: &str) -> bool {
+pub fn valid_email(s: &str) -> bool {
     if s.contains('\0') || s.chars().any(char::is_whitespace) {
         return false;
     }
@@ -64,7 +64,7 @@ fn valid_email(s: &str) -> bool {
     !local.is_empty() && !domain.is_empty() && !domain.starts_with('.') && !domain.ends_with('.') && domain.contains('.') && !domain.contains('@')
 }
 
-fn valid_date(s: &str) -> bool {
+pub fn valid_date(s: &str) -> bool {
     let b = s.as_bytes();
     if b.len() != 10
         || !b.is_ascii()
@@ -96,8 +96,8 @@ fn decimal_is_positive(s: &str) -> bool {
     !s.starts_with('-') && s.bytes().any(|b| (b'1'..=b'9').contains(&b))
 }
 
-fn valid_decimal(s: &str, precision: u8, scale: u8) -> bool {
-    if s.len() > 41 || !s.is_ascii() {
+pub fn valid_decimal(s: &str, precision: u8, scale: u8) -> bool {
+    if !(1..=38).contains(&precision) || scale > precision || s.len() > 41 || !s.is_ascii() {
         return false;
     }
     let unsigned = s.strip_prefix('-').unwrap_or(s);
