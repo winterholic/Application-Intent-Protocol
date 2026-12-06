@@ -49,6 +49,37 @@ pub enum Command {
         #[arg(long)]
         for_postgres_init: bool,
     },
+    /// List caller-facing capabilities declared in a local definition (no database or deployment checks)
+    Catalog {
+        file: PathBuf,
+        #[arg(long, value_enum, default_value = "decimal")]
+        wire: Wire,
+    },
+    /// Compare two local definitions using normalized execution facts and SDK fingerprints
+    Diff {
+        file: PathBuf,
+        #[arg(long)]
+        against: PathBuf,
+        #[arg(long, value_enum, default_value = "decimal")]
+        wire: Wire,
+    },
+    /// Plan a PostgreSQL read or aggregate from a JSON request file without executing it
+    ExplainRead {
+        file: PathBuf,
+        #[arg(long)]
+        request: PathBuf,
+        #[arg(long, value_enum, default_value = "decimal")]
+        wire: Wire,
+        /// Hypothetical internal actor id (not an authenticated session)
+        #[arg(long)]
+        actor: Option<i64>,
+        /// Explicit hypothetical RFC3339 clock value
+        #[arg(long)]
+        now: String,
+        /// Include generated SQL for local debugging; bound parameter values are never printed
+        #[arg(long)]
+        sql: bool,
+    },
     /// Generate a caller read/apply binding for the shared product SDK
     Gen {
         file: PathBuf,
@@ -975,6 +1006,128 @@ fn generate_binding(facts: &Value, sdk_import: &str, wire: Wire, lang: BindingLa
     }
 }
 
+// Local author tools only. These reports neither expand /capabilities nor change the SDK fingerprint.
+fn definition_catalog(facts: &Value, wire: Wire) -> Value {
+    let mut reads = serde_json::Map::new();
+    let mut applies = Vec::new();
+    let mut creates = Vec::new();
+    let mut composes = Vec::new();
+    let mut aggregates = Vec::new();
+    let mut extensions = Vec::new();
+    for (resource, body) in facts["resources"].as_object().into_iter().flatten() {
+        let read = &body["exposeRead"];
+        if read.is_object() {
+            reads.insert(
+                resource.clone(),
+                json!({
+                    "root": read["rootQueryable"],
+                    "select": read["select"].as_object().into_iter().flatten().map(|(name, _)| name).collect::<Vec<_>>(),
+                    "filter": read["filter"],
+                    "sort": read["sort"],
+                    "budget": read["budget"],
+                    "traverse": read["traverse"].as_object().into_iter().flatten().map(|(name, _)| name).collect::<Vec<_>>(),
+                    "traverseMany": read["traverseMany"].as_object().into_iter().flatten().map(|(name, _)| name).collect::<Vec<_>>(),
+                }),
+            );
+        }
+        for (name, exposure) in body["exposeApply"].as_object().into_iter().flatten() {
+            if exposure["internal"] != true {
+                applies.push(format!("{resource}.{name}"));
+            }
+        }
+        if body["exposeCreate"].is_object() {
+            creates.push(resource);
+        }
+        if body["exposeCompose"].is_object() {
+            composes.push(resource);
+        }
+        for name in body["exposeAggregates"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            aggregates.push(format!("{resource}.{name}"));
+        }
+        for (name, extension) in body["extensions"].as_object().into_iter().flatten() {
+            if extension["internal"] != true
+                && ((extension["kind"] == "read" && extension["effect"] == "none")
+                    || (extension["kind"] == "write" && extension["effect"] == "db"))
+            {
+                extensions.push(json!({"name":format!("{resource}.{name}"),"kind":extension["kind"],"deadlineMs":extension["deadlineMs"]}));
+            }
+        }
+    }
+    json!({
+        "ok":true, "catalogVersion":"aip-definition-catalog/1", "scope":"local-definition",
+        "authorization":"checked-at-runtime", "deploymentChecked":false,
+        "idWire":wire.id_wire().label(),
+        "executionDigest":spike_v1_fixture::digest(facts),
+        "contractFingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
+        "read":reads,"apply":applies,"create":creates,"compose":composes,"aggregate":aggregates,"extensions":extensions,
+        "operations":spike_v5_sdk::operation_descriptors(facts)
+    })
+}
+
+fn named_changes(before: &Value, after: &Value) -> Value {
+    let mut added = Vec::new();
+    let mut removed = Vec::new();
+    let mut changed = Vec::new();
+    for (name, value) in before.as_object().into_iter().flatten() {
+        match after.get(name) {
+            None => removed.push(name),
+            Some(other) if value != other => changed.push(name),
+            _ => {}
+        }
+    }
+    for (name, _) in after.as_object().into_iter().flatten() {
+        if before.get(name).is_none() {
+            added.push(name);
+        }
+    }
+    json!({"added":added,"removed":removed,"changed":changed})
+}
+
+fn definition_diff(before: &Value, after: &Value, wire: Wire) -> Value {
+    let before_digest = spike_v1_fixture::digest(before);
+    let after_digest = spike_v1_fixture::digest(after);
+    let before_fingerprint = spike_v5_sdk::contract_fingerprint_with_all_extensions(before, wire.id_wire());
+    let after_fingerprint = spike_v5_sdk::contract_fingerprint_with_all_extensions(after, wire.id_wire());
+    let other = |value: &Value| {
+        let mut value = value.clone();
+        if let Some(map) = value.as_object_mut() {
+            map.remove("resources");
+            map.remove("operations");
+        }
+        value
+    };
+    json!({
+        "ok":true,"reportVersion":"aip-definition-diff/1","idWire":wire.id_wire().label(),
+        "executionChanged":before_digest != after_digest,
+        "contractChanged":before_fingerprint != after_fingerprint,
+        "before":{"executionDigest":before_digest,"contractFingerprint":before_fingerprint},
+        "after":{"executionDigest":after_digest,"contractFingerprint":after_fingerprint},
+        "resources":named_changes(&before["resources"], &after["resources"]),
+        "operations":named_changes(&before["operations"], &after["operations"]),
+        "otherSections":named_changes(&other(before), &other(after)),
+        "compatibilityAssessed":false,"migrationAssessed":false,
+        "deploymentChecked":false
+    })
+}
+
+fn explain_read(facts: &Value, request: &Value, wire: Wire, actor: Option<i64>, now: &str, sql: bool) -> Result<Value, Value> {
+    let (now, _) = spike_v2_read::scalar::parse(facts, "Time", &json!(now))
+        .map_err(|_| error("WIRE.BAD_VALUE", "--now must be an RFC3339 Time"))?;
+    let caller = spike_v2_read::plan::Caller { actor_id: actor, now };
+    let plan = spike_v2_read::plan::plan_read_with_wire(facts, request, &caller, wire.id_wire())
+        .map_err(|reject| error(reject.code, "Read planning rejected the request"))?;
+    let mut report = json!({
+        "ok":true,"reportVersion":"aip-read-plan/1","dialect":"postgres",
+        "idWire":wire.id_wire().label(),"executed":false,"authorizationChecked":false,
+        "costEstimate":plan.cost,"deadlineMs":plan.deadline_ms,"dependencies":plan.deps,
+        "parameterCount":plan.params.len(),"outputType":plan.output_type,"nullIsDenied":plan.null_is_denied,
+    });
+    if sql {
+        report["sql"] = json!(plan.sql);
+    }
+    Ok(report)
+}
+
 pub async fn run(command: Command) -> Result<Value, Value> {
     // `/capabilities` reports the protocol this engine speaks, so a caller can warn when its SDK speaks another major.
     spike_v6_transport::set_protocol_version(aip_contract::PROTOCOL_VERSION);
@@ -1003,6 +1156,21 @@ pub async fn run(command: Command) -> Result<Value, Value> {
             }
             let worker_extensions = worker_extensions(&checked.output.execution);
             Ok(check_report(&checked, worker_extensions))
+        }
+        Command::Catalog { file, wire } => {
+            let facts = load(&file, false)?.output.execution;
+            Ok(definition_catalog(&facts, wire))
+        }
+        Command::Diff { file, against, wire } => {
+            let before = load(&against, false)?.output.execution;
+            let after = load(&file, false)?.output.execution;
+            Ok(definition_diff(&before, &after, wire))
+        }
+        Command::ExplainRead { file, request, wire, actor, now, sql } => {
+            let facts = load(&file, false)?.output.execution;
+            let source = read_bounded(&request, SOURCE_BYTES, "REQUEST_IO")?;
+            let request = serde_json::from_str(&source).map_err(|e| json_error("BAD_REQUEST", "요청 JSON 형식 오류", &e))?;
+            explain_read(&facts, &request, wire, actor, &now, sql)
         }
         Command::Gen { file, wire, out, sdk_import, lang, read_only } => {
             let facts = load(&file, false)?.output.execution;
@@ -2670,6 +2838,49 @@ mod binding_generation_tests {
     fn fixture_facts() -> Value {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../product/tests/fixtures/facereview-mysql/facereview.aip");
         load(&path, false).expect("FaceReview fixture loads").output.execution
+    }
+
+    #[test]
+    fn local_catalog_excludes_internal_actions_and_uses_sdk_fingerprint() {
+        let mut facts = fixture_facts();
+        let catalog = definition_catalog(&facts, Wire::Decimal);
+        assert_eq!(catalog["contractFingerprint"], spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, IdWire::DecimalString));
+        let resource = facts["resources"].as_object().unwrap().keys().next().unwrap().clone();
+        facts["resources"][&resource]["exposeApply"]["private_test"] = json!({"internal":true});
+        facts["resources"][&resource]["extensions"]["private_test"] = json!({"kind":"write","effect":"db","internal":true});
+        let catalog = definition_catalog(&facts, Wire::Decimal);
+        assert!(!catalog.to_string().contains("private_test"));
+        assert_eq!(catalog["deploymentChecked"], false);
+    }
+
+    #[test]
+    fn local_diff_distinguishes_execution_changes_from_sdk_changes() {
+        let facts = fixture_facts();
+        let same = definition_diff(&facts, &facts, Wire::Decimal);
+        assert_eq!(same["executionChanged"], false);
+        assert_eq!(same["contractChanged"], false);
+        let mut changed = facts.clone();
+        changed["offline_diff_test"] = json!(true);
+        let diff = definition_diff(&facts, &changed, Wire::Decimal);
+        assert_eq!(diff["executionChanged"], true);
+        assert_eq!(diff["contractChanged"], false);
+        assert_eq!(diff["otherSections"]["added"], json!(["offline_diff_test"]));
+        assert_eq!(diff["compatibilityAssessed"], false);
+    }
+
+    #[test]
+    fn local_read_explanation_is_not_an_execution_or_authorization_result() {
+        let source = include_str!("../../../spikes/spike-v1-fixture/fixture/recruitment.aip");
+        let facts = spike_v1_fixture::load_str(source, spike_v1_fixture::Form::A).unwrap().execution;
+        let request = json!({"read":"Recruitment","select":["id"],"limit":1});
+        let report = explain_read(&facts, &request, Wire::Decimal, None, "2026-12-06T00:00:00Z", false).unwrap();
+        assert_eq!(report["executed"], false);
+        assert_eq!(report["authorizationChecked"], false);
+        assert!(report.get("sql").is_none());
+        assert!(report.get("params").is_none());
+        let with_sql = explain_read(&facts, &request, Wire::Decimal, None, "2026-12-06T00:00:00Z", true).unwrap();
+        assert!(with_sql["sql"].as_str().is_some_and(|sql| sql.starts_with("SELECT")));
+        assert!(explain_read(&facts, &request, Wire::Decimal, None, "now", false).is_err());
     }
 
     #[test]
