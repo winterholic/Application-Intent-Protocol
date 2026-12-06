@@ -90,6 +90,37 @@ pub struct Ctl {
 /// 쓰기 요청 전체 기한. 계획·잠금 대기·변경·커밋을 모두 포함한다(R2B-07).
 pub const WRITE_DEADLINE_MS: u64 = 2000;
 
+/// Remaining whole milliseconds, never zero: PostgreSQL interprets a zero
+/// statement_timeout as unlimited. The caller still owns the absolute timeout.
+pub fn remaining_write_ms(started: std::time::Instant) -> Result<u64, Reject> {
+    let left = Duration::from_millis(WRITE_DEADLINE_MS).saturating_sub(started.elapsed());
+    let ms = left.as_millis() as u64;
+    if ms == 0 {
+        return rej("WIRE.DEADLINE_EXCEEDED", "쓰기 실행 기한 부족");
+    }
+    Ok(ms)
+}
+
+pub async fn refresh_write_timeout(tx: &Transaction<'_>, started: std::time::Instant) -> Result<(), Reject> {
+    let ms = remaining_write_ms(started)?;
+    tx.batch_execute(&format!("SET LOCAL statement_timeout = '{ms}ms'")).await.map_err(|error| {
+        if connection_failed(&error) { lost_before_commit() } else { classify_write_error("쓰기 기한 설정", error) }
+    })
+}
+
+#[cfg(test)]
+mod owned_write_budget_tests {
+    use super::*;
+
+    #[test]
+    fn expired_budget_cannot_disable_postgres_timeout() {
+        let now = std::time::Instant::now();
+        assert!(remaining_write_ms(now).unwrap() <= WRITE_DEADLINE_MS);
+        let expired = now - Duration::from_millis(WRITE_DEADLINE_MS + 1);
+        assert_eq!(remaining_write_ms(expired).unwrap_err().code, "WIRE.DEADLINE_EXCEEDED");
+    }
+}
+
 /// 직렬화 실패(40001)·교착(40P01)으로 전체 rollback된 요청의 메시지 꼬리말. 서버가 같은 요청을 다시 실행해도 되는지의 표지다.
 const RETRY_MARK: &str = "다시 시도 가능";
 
@@ -316,7 +347,8 @@ where
 {
     let ctl = Ctl { started: std::time::Instant::now(), commit_sent: Default::default() };
     let sent = ctl.commit_sent.clone();
-    match tokio::time::timeout(Duration::from_millis(WRITE_DEADLINE_MS), f(ctl)).await {
+    let expires = tokio::time::Instant::from_std(ctl.started + Duration::from_millis(WRITE_DEADLINE_MS));
+    match tokio::time::timeout_at(expires, f(ctl)).await {
         Ok(r) => r,
         // 커밋을 보낸 뒤라면 커밋됐을 수도 있다. 실패로 단정하지 않고 결과 미확정으로 알린다(R3-05).
         Err(_) if sent.load(std::sync::atomic::Ordering::SeqCst) => rej("WIRE.COMMIT_UNKNOWN", "커밋 결과를 기한 안에 확인하지 못함. 상태 조회 필요"),
@@ -329,13 +361,25 @@ async fn commit(tx: Transaction<'_>, ctl: &Ctl, knobs: &Knobs) -> Result<(), Rej
     if knobs.pause_before_commit_ms > 0 {
         tokio::time::sleep(Duration::from_millis(knobs.pause_before_commit_ms)).await;
     }
-    let left = WRITE_DEADLINE_MS.saturating_sub(ctl.started.elapsed().as_millis() as u64);
+    let left = remaining_write_ms(ctl.started)?;
     if left < COMMIT_MARGIN_MS {
         tx.rollback().await.ok();
         return rej("WIRE.DEADLINE_EXCEEDED", format!("커밋 전 남은 기한 {left}ms. rollback함"));
     }
-    // 지연 제약(커밋 시점 불변식) 위반은 커밋에서 드러난다.
-    send_commit(tx, || ctl.commit_sent.store(true, std::sync::atomic::Ordering::SeqCst)).await.map_err(CommitFailure::into_reject)
+    refresh_write_timeout(&tx, ctl.started).await?;
+    if remaining_write_ms(ctl.started)? < COMMIT_MARGIN_MS {
+        return rej("WIRE.DEADLINE_EXCEEDED", "커밋 전 남은 기한 부족");
+    }
+    // A rejected COMMIT is known not to have committed. Clear the flag before
+    // any serialization retry/backoff; an unacknowledged COMMIT stays unknown.
+    match send_commit(tx, || ctl.commit_sent.store(true, std::sync::atomic::Ordering::SeqCst)).await {
+        Ok(()) => Ok(()),
+        Err(CommitFailure::Rejected(error)) => {
+            ctl.commit_sent.store(false, std::sync::atomic::Ordering::SeqCst);
+            Err(CommitFailure::Rejected(error).into_reject())
+        }
+        Err(error) => Err(error.into_reject()),
+    }
 }
 
 fn bad(msg: impl Into<String>) -> Reject {
@@ -1573,11 +1617,13 @@ fn begin_failure(e: tokio_postgres::Error) -> Reject {
     }
 }
 
-async fn begin<'a>(db: &'a mut Client, serializable: bool) -> Result<Transaction<'a>, Reject> {
+async fn begin<'a>(db: &'a mut Client, serializable: bool, started: std::time::Instant) -> Result<Transaction<'a>, Reject> {
+    remaining_write_ms(started)?;
     let tx = db.transaction().await.map_err(begin_failure)?;
-    tx.batch_execute(&format!("{}; SET LOCAL statement_timeout = '{WRITE_DEADLINE_MS}ms'; SET LOCAL TimeZone = 'UTC'", isolation_sql(serializable)))
+    let ms = remaining_write_ms(started)?;
+    tx.batch_execute(&format!("{}; SET LOCAL statement_timeout = '{ms}ms'; SET LOCAL TimeZone = 'UTC'", isolation_sql(serializable)))
         .await
-        .map_err(begin_failure)?;
+        .map_err(|error| if connection_failed(&error) { lost_before_commit() } else { classify_write_error("쓰기 세션 설정", error) })?;
     Ok(tx)
 }
 
@@ -1800,8 +1846,9 @@ async fn apply_inner(
     serializable: bool,
 ) -> Result<Applied, Reject> {
     let o = req.as_object().ok_or(bad("요청은 객체"))?;
-    let tx = begin(db, serializable).await?;
+    let tx = begin(db, serializable, ctl.started).await?;
     let a = apply_op(&tx, facts, o, caller, knobs, IdWire::Legacy, None).await.map_err(|e| before_commit_rejection(&tx, e))?;
+    refresh_write_timeout(&tx, ctl.started).await?;
     run_checks(&tx, facts, caller, knobs).await.map_err(|e| before_commit_rejection(&tx, e))?;
     commit(tx, &ctl, knobs).await?;
     Ok(a)
@@ -1892,8 +1939,9 @@ async fn bundle_once(
 ) -> Result<BundleResult, Reject> {
     let ops = bundle_ops(req)?;
     let plan = bundle_plan(facts, ops, knobs, IdWire::Legacy)?;
-    let tx = begin(db, serializable).await?;
+    let tx = begin(db, serializable, ctl.started).await?;
     let out = bundle_run(&tx, facts, ops, &plan, caller, knobs, IdWire::Legacy).await.map_err(|e| before_commit_rejection(&tx, e))?;
+    refresh_write_timeout(&tx, ctl.started).await?;
     run_checks(&tx, facts, caller, knobs).await.map_err(|e| before_commit_rejection(&tx, e))?;
     commit(tx, &ctl, knobs).await?;
     Ok(out)
@@ -2450,8 +2498,9 @@ async fn compose_once(
     serializable: bool,
 ) -> Result<BundleResult, Reject> {
     let plan = compose_plan(facts, req, IdWire::Legacy)?;
-    let tx = begin(&mut *db, serializable).await?;
+    let tx = begin(&mut *db, serializable, ctl.started).await?;
     let out = compose_exec(&tx, facts, &plan, caller, knobs, IdWire::Legacy).await.map_err(|e| before_commit_rejection(&tx, e))?;
+    refresh_write_timeout(&tx, ctl.started).await?;
     run_checks(&tx, facts, caller, knobs).await.map_err(|e| before_commit_rejection(&tx, e))?;
     commit(tx, &ctl, knobs).await?;
     Ok(out)
