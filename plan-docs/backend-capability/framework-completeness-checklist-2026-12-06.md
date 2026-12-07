@@ -71,7 +71,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [ ] **DATA-17 [P1] 배열 타입 [IMPLEMENTED_UNVERIFIED]** — typed list, 길이·원소 null·중첩 비용 계약; Json 우회 감소. **수용:** 5개 작성 형식, TS/Python, worker 왕복 및 악성 입력.
 - [ ] **DATA-18 [P1] 구조화된 객체 타입 [IMPLEMENTED_UNVERIFIED]** — nested record/optional·nullable 구별과 정형 검증. **수용:** 생성 SDK·서버·worker의 동일 검증, 추가/누락 필드 사례.
 - [ ] **DATA-19 [P2] Float 및 큰 정수 [IMPLEMENTED_UNVERIFIED]** — Float/NaN/Infinity와 int64 wire 필요성·Decimal 대안 비교. **수용:** 정밀도 손실·직렬화 테스트; 기존 Id/Int 계약 무단 변경 금지.
-- [ ] **DATA-20 [P1] Bulk 작업** — bulk create/update/delete와 성공·원자성·부분 실패 모델 비교. **수용:** 한도, rollback, 중복 key, 항목별 결과 계약.
+- [ ] **DATA-20 [P1] Bulk 작업 [IN_PROGRESS]** — bulk create/update/delete와 성공·원자성·부분 실패 모델 비교. **수용:** 한도, rollback, 중복 key, 항목별 결과 계약.
 - [ ] **DATA-21 [P1] 복합 upsert 및 uniqueness** — 기존 create/transition으로 처리 가능한지 먼저 검증; conflict target·인가 계약. **수용:** 동시 요청, 타 테넌트 충돌, 중복 생성 방지.
 - [ ] **DATA-22 [P2] 조회 캐시** — SDK 캐시와 별개로 서버 캐시 필요성, invalidation·권한 scope·TTL. **수용:** 쓰기/권한 변경/배포 이후 stale 및 다른 actor 유출 방지.
 - [ ] **DATA-23 [P2] 검증·정규화** — 자주 쓰는 문자열·날짜·입력 변환/교차 필드 제약을 공통화. **수용:** 경계값과 정규화 결과의 compiler/runtime/SDK 정합.
@@ -403,3 +403,5 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 - 2026-12-07: SDK semantic-definition-matrix failure at d9e0e184 (run 47793328832) traced to a secondary missing-item diagnostic after rejecting the sole provided update-effect assignment. Check source presence instead of the empty lowered map; preserve DEF.BAD_RANGE and truly absent syntax rejection. Rust regression source added; rerun pending. DATA-18 follow-up already present at 117e4b3a; no duplicate changes.
 
 - 2026-12-07 DATA-19: additive worker-only Int64 (canonical signed decimal string, exact i64 bounds) and Float (finite approximate binary64 JSON number) candidates, shared Rust validation and TS/Python codegen and response checks. Existing Int/Id/Decimal wire unchanged, existing resource/enum name resolution preserved. Extension I/O and operation output only; no DB storage, policy inputs, nested types, arithmetic or migration. Regression source added; execution and full acceptance pending. Decimal remains the exact fixed-point alternative. No support or release promotion.
+
+- 2026-12-07 DATA-20: reviewed existing atomic create/apply(delete/update)/compose, result spans and idempotent journal; no new duplicate API. PostgreSQL bundle planner now enforces operation-count cap even when called directly, preflights exposed apply targets, duplicate IDs, typed input and create shape for every item before executing bundle rows. Transaction-time authorization, locking, sealed assignment checks and rollback retained. No partial-success mode, no bulk create batching or MySQL parity claim. Malformed later items can now be rejected before earlier runtime/business errors. Regression source added; actual CI pending.

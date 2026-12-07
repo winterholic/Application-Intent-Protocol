@@ -2031,6 +2031,13 @@ fn resolve_created<'a>(facts: &Value, ops: &'a [Value], at: usize, v: &Value, wh
 /// 묶음의 `refs`와 `target.created`를 DB에 닿기 전에 모두 판정한다(P0-A 규칙 ①~⑥, 검토 A-1).
 /// 결과는 연산마다 하나이고 실행(`bundle_run`)은 이것을 그대로 따른다.
 pub fn bundle_plan<'a>(facts: &'a Value, ops: &'a [Value], knobs: &Knobs, wire: IdWire) -> Result<Vec<OpPlan<'a>>, Reject> {
+    // The planner is also public and can be called without bundle_ops.
+    if ops.is_empty() {
+        return Err(bad("atomic에 연산이 하나는 있어야 함"));
+    }
+    if ops.len() > BUNDLE_MAX_OPS {
+        return rej("WIRE.BULK_LIMIT", format!("묶음의 연산 {}개 > 상한 {BUNDLE_MAX_OPS}", ops.len()));
+    }
     let mut plan: Vec<OpPlan<'a>> = Vec::with_capacity(ops.len());
     // 대상 행 수 상한과 compose 계획은 DB에 닿기 전에 모두 본다(검토 D-3). where 대상은 실제 수를 모르므로 선언한 상한으로 센다.
     let mut rows = 0usize;
@@ -2067,15 +2074,16 @@ pub fn bundle_plan<'a>(facts: &'a Value, ops: &'a [Value], knobs: &Knobs, wire: 
         let m = op.as_object().ok_or(bad("연산은 객체"))?;
         let mut this = OpPlan { refs: vec![], target_created: None, compose: composes.next().flatten() };
         if m.contains_key("apply") {
+            keys(m, &["apply", "target", "values", "expect", "input"], "apply 요청")?;
+            let name = m.get("apply").and_then(Value::as_str).unwrap_or("");
+            let (res, tr, ex) = exposed(facts, name)?;
+            refuse_internal(ex, knobs, m)?;
             let created = m.get("target").and_then(|t| t.as_object()).filter(|t| t.contains_key("created"));
             if let Some(tg) = created {
                 // 대상 형식은 하나만 쓴다. `created`는 `ids`·`where`와 섞지 않는다.
                 if tg.len() != 1 {
                     return rej("WIRE.BAD_VALUE", "target.created는 ids·where와 함께 쓸 수 없음");
                 }
-                let name = m.get("apply").and_then(Value::as_str).unwrap_or("");
-                let (res, _tr, ex) = exposed(facts, name)?;
-                refuse_internal(ex, knobs, m)?;
                 // 서버가 열지 않은 `id` 대상 형식이 created 참조로 열리면 안 된다.
                 if !ex["target"].as_array().is_some_and(|forms| forms.iter().any(|f| f == "id")) {
                     return rej("WIRE.TARGET_NOT_ALLOWED", format!("`{name}`는 id 대상을 열지 않았으므로 target.created를 쓸 수 없음"));
@@ -2085,14 +2093,21 @@ pub fn bundle_plan<'a>(facts: &'a Value, ops: &'a [Value], knobs: &Knobs, wire: 
                     return rej("WIRE.TYPE_MISMATCH", format!("target.created는 `{made}` 행인데 `{name}`의 대상은 `{res}`"));
                 }
                 this.target_created = Some(i);
+            } else {
+                parse_target(facts, res, ex, m.get("target").unwrap_or(&Value::Null), wire)?;
             }
+            // This is only structural/type validation. All row authorization,
+            // locking and execution-time checks still run inside the transaction.
+            apply_input(facts, res, tr, m, wire)?;
         } else if this.compose.is_none() {
+            keys(m, &["create", "values", "refs"], "create 연산")?;
+            let res = m.get("create").and_then(Value::as_str).unwrap_or("");
+            let ec = &facts["resources"][res]["exposeCreate"];
+            if ec.is_null() {
+                return rej("WIRE.NOT_EXPOSED", format!("`{res}` 생성은 공개되지 않음"));
+            }
+            m.get("values").and_then(Value::as_object).ok_or(bad("values 객체 필요"))?;
             if let Some(refs) = m.get("refs") {
-                let res = m.get("create").and_then(Value::as_str).unwrap_or("");
-                let ec = &facts["resources"][res]["exposeCreate"];
-                if ec.is_null() {
-                    return rej("WIRE.NOT_EXPOSED", format!("`{res}` 생성은 공개되지 않음"));
-                }
                 let refs = refs.as_object().ok_or(bad("refs 객체 필요"))?;
                 let allowed: Vec<&str> = ec["fields"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
                 let values = m.get("values").and_then(Value::as_object);
@@ -2116,6 +2131,39 @@ pub fn bundle_plan<'a>(facts: &'a Value, ops: &'a [Value], knobs: &Knobs, wire: 
         plan.push(this);
     }
     Ok(plan)
+}
+
+#[cfg(test)]
+mod bundle_preflight_tests {
+    use super::*;
+
+    #[test]
+    fn all_bundle_items_have_structural_and_target_validation_before_execution() {
+        let source = "actor principal resource Item { fields { id: Id; n: Int(0..99) } rows read when true \
+            expose create { fields n; allow actor != null } \
+            transition inc { input { qty: Int(1..9) }; from true; allow actor != null; to n = n + input.qty } \
+            expose apply inc { target id; bulk maxRows 3 } }";
+        let facts = spike_v1_fixture::load_str(source, spike_v1_fixture::Form::A).unwrap().execution;
+        let knobs = Knobs::default();
+        let create = json!({"create":"Item","values":{"n":1}});
+        let good = json!({"apply":"Item.inc","target":{"created":0},"input":{"qty":1}});
+        assert!(bundle_plan(&facts, &[create.clone(), good], &knobs, IdWire::DecimalString).is_ok());
+        for (bad_op, code) in [
+            (json!({"apply":"Item.inc","target":{"ids":["1","1"]},"input":{"qty":1}}), "WIRE.DUPLICATE_TARGET"),
+            (json!({"apply":"Item.inc","target":{"ids":["1"]},"input":{"qty":0}}), "WIRE.BAD_VALUE"),
+            (json!({"apply":"Item.inc","target":{"ids":["1"]}}), "WIRE.BAD_VALUE"),
+            (json!({"apply":"Item.unknown","target":{"ids":["1"]}}), "WIRE.NOT_EXPOSED"),
+            (json!({"create":"Item","values":[]}), "WIRE.BAD_VALUE"),
+            (json!({"create":"Unknown","values":{}}), "WIRE.NOT_EXPOSED"),
+            (json!({"apply":"Item.inc","create":"Item","target":{"ids":["1"]},"input":{"qty":1}}), "WIRE.UNKNOWN_KEY"),
+        ] {
+            let ops = [create.clone(), bad_op];
+            assert_eq!(bundle_plan(&facts, &ops, &knobs, IdWire::DecimalString).err().unwrap().code, code);
+        }
+        assert!(bundle_plan(&facts, &[], &knobs, IdWire::DecimalString).is_err());
+        let oversized = vec![create; BUNDLE_MAX_OPS + 1];
+        assert_eq!(bundle_plan(&facts, &oversized, &knobs, IdWire::DecimalString).err().unwrap().code, "WIRE.BULK_LIMIT");
+    }
 }
 
 /// Write locks a later operation will need on rows an earlier create references, keyed by the operation that needs them.
