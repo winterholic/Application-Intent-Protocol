@@ -368,9 +368,12 @@ fn nested_traverse_depth(facts: &Value, ex: &Value) -> Option<i64> {
     }
     let has_nested = ex["traverse"].as_object()?.values().any(|relation| {
         let Some(target) = relation["target"].as_str() else { return false };
-        relation["select"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|field| {
-            !facts["resources"][target]["exposeRead"]["traverse"][field].is_null()
-        })
+        relation["select"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .any(|field| !facts["resources"][target]["exposeRead"]["traverse"][field].is_null())
     });
     has_nested.then_some(depth)
 }
