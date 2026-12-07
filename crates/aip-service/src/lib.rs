@@ -1170,7 +1170,8 @@ fn read_index_diagnostics(facts: &Value, request: &Value) -> Value {
                 }
                 let declared_prefix = rf["unique"].as_array().into_iter().flatten().any(|cols| cols[0].as_str() == Some(field));
                 if !declared_prefix && !candidates.iter().any(|candidate: &Value| candidate["field"] == field) {
-                    candidates.push(json!({"resource":resource,"field":field,"kind":"btree","reason":"root scalar predicate","requiresMeasurement":true}));
+                    candidates
+                        .push(json!({"resource":resource,"field":field,"kind":"btree","reason":"root scalar predicate","requiresMeasurement":true}));
                 }
             }
         }
