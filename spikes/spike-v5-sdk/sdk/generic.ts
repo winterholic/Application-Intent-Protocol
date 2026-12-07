@@ -3,6 +3,8 @@ export type ResourceShape = {
   readonly root: boolean;
   readonly fields: Record<string, unknown>;
   readonly traverse: Record<string, { readonly target: string; readonly select: string }>;
+  /** Root budget permits nested declared to-one paths, at most three hops. */
+  readonly traverseDepth?: 3 | 4;
   /** 1:N traverse. 정의가 선언한 resource에만 있다. 결과는 배열이고 maxLimit는 정의 상한이다. */
   readonly traverseMany?: Record<string, { readonly target: string; readonly select: string; readonly maxLimit: number }>;
   readonly filterFields: Record<string, unknown>;
@@ -191,10 +193,22 @@ type TravManyTarget<C extends ContractShape<C>, M, K extends keyof M> = M[K] ext
 type TravSel<C extends ContractShape<C>, R extends keyof C, K extends keyof Trav<C, R>> = Trav<C, R>[K] extends { select: infer S } ? S : never;
 type TravTarget<C extends ContractShape<C>, R extends keyof C, K extends keyof Trav<C, R>> = Trav<C, R>[K] extends { target: infer T extends keyof C } ? T : never;
 
-/** select 항목: 공개 필드 이름, 또는 공개 관계 하나와 그 대상의 공개 필드 목록. */
+type MoreDepth = 0 | 1 | 2;
+type PreviousDepth<D extends MoreDepth> = D extends 2 ? 1 : 0;
+type RootNestedDepth<C extends ContractShape<C>, R extends keyof C> =
+  C[R] extends { readonly traverseDepth: 4 } ? 2 : C[R] extends { readonly traverseDepth: 3 } ? 1 : 0;
+type NestedSelection<C extends ContractShape<C>, T extends keyof C, A, D extends MoreDepth> =
+  | A
+  | (D extends 0 ? never : {
+      [K in keyof Trav<C, T> & A & string]: {
+        readonly [P in K]: { readonly select: readonly NestedSelection<C, TravTarget<C, T, K>, TravSel<C, T, K>, PreviousDepth<D>>[] }
+      }
+    }[keyof Trav<C, T> & A & string]);
+
+/** select 항목: 공개 필드 이름, 또는 공개 관계와 그 대상의 허용된 선택 목록. */
 export type SelectItem<C extends ContractShape<C>, R extends keyof C> =
   | (keyof Fields<C, R> & string)
-  | { [K in keyof Trav<C, R> & string]: { readonly [P in K]: { readonly select: readonly TravSel<C, R, K>[] } } }[keyof Trav<C, R> & string]
+  | { [K in keyof Trav<C, R> & string]: { readonly [P in K]: { readonly select: readonly NestedSelection<C, TravTarget<C, R, K>, TravSel<C, R, K>, RootNestedDepth<C, R>>[] } } }[keyof Trav<C, R> & string]
   // 1:N 관계는 select와 (정의 상한 이하의) limit만 받는다. 자식 안의 관계는 타입에서도 열지 않는다.
   | { [K in keyof TravMany<C, R> & string]: { readonly [P in K]: { readonly select: readonly TravManySel<TravMany<C, R>, K>[]; readonly limit?: number } } }[keyof TravMany<C, R> & string];
 
@@ -259,7 +273,13 @@ type One<C extends ContractShape<C>, R extends keyof C, I> = I extends keyof Fie
       }
     : never;
 // 관계 안 select도 루트와 같은 규칙: tuple은 항목별, 조건부 항목은 union, 길이 미정 배열은 선택적(r5 R5-04).
-type OneF<C extends ContractShape<C>, T extends keyof C, F> = F extends keyof Fields<C, T> & string ? { [P in F]: Fields<C, T>[P] } : never;
+type OneF<C extends ContractShape<C>, T extends keyof C, F> = F extends keyof Fields<C, T> & string
+  ? { [P in F]: Fields<C, T>[P] }
+  : F extends object ? {
+      [K in keyof F & keyof Trav<C, T> & string]: F[K] extends { readonly select: infer A extends readonly unknown[] }
+        ? Simplify<RelRow<C, TravTarget<C, T, K>, A>> | null
+        : never
+    } : never;
 type AllOfF<C extends ContractShape<C>, T extends keyof C, A extends readonly unknown[]> = A extends readonly [infer H, ...infer Rest] ? OneF<C, T, H> & AllOfF<C, T, Rest> : unknown;
 type RelRow<C extends ContractShape<C>, T extends keyof C, A extends readonly unknown[]> = number extends A["length"] ? Partial<U2I<OneF<C, T, A[number]>>> : AllOfF<C, T, A>;
 // 고정 tuple은 항목별 교집합을 만든다. 한 항목이 union(조건부 선택)이면 결과도 union으로 남긴다(F01).
@@ -320,6 +340,7 @@ export type ReadDescriptors<C extends ContractShape<C>> = {
   readonly [R in keyof C]: {
     readonly root: boolean;
     readonly maxRows: number;
+    readonly traverseDepth?: 3 | 4;
     readonly fields: Readonly<{ [F in keyof C[R]["fields"]]: ScalarDescriptor }>;
     readonly traverse: Readonly<{ [T in keyof C[R]["traverse"]]: { readonly target: string; readonly select: readonly string[] } }>;
     readonly traverseMany?: Readonly<{ [T in keyof TravMany<C, R>]: { readonly target: string; readonly select: readonly string[]; readonly maxLimit: number } }>;
