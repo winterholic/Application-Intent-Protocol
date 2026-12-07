@@ -491,6 +491,7 @@ pub(crate) fn check_record(facts: &Value, decl: &Value, v: &Value, what: &str) -
         if !check_typed(facts, ty, val) {
             return rej(code, format!("{what} `{n}`은 {ty}"));
         }
+        spike_v2_read::scalar::validate_range(p, val, code)?;
     }
     Ok(())
 }
@@ -535,6 +536,9 @@ fn check_read_value(facts: &Value, ty: &str, value: &Value, wire: IdWire, output
 
 fn check_read_record(facts: &Value, decl: &Value, value: &Value, what: &str, wire: IdWire) -> Result<(), Reject> {
     check_read_record_types(facts, decl, value, what, wire)?;
+    if wire == IdWire::Legacy {
+        return Ok(());
+    }
     let code = if what == "출력" { "WIRE.OUTPUT_INVALID" } else { "WIRE.BAD_VALUE" };
     for field in decl.as_array().unwrap() {
         spike_v2_read::scalar::validate_range(field, &value[field[0].as_str().unwrap()], code)?;
@@ -881,6 +885,22 @@ fn managed_call_frame(message: &Value) -> Result<(&str, &str), Reject> {
     match (valid, op, name) {
         (true, Some(op), Some(name)) => Ok((op, name)),
         _ => rej("WIRE.BAD_VALUE", "managed ctx 요청 형식 오류"),
+    }
+}
+
+#[cfg(test)]
+mod legacy_range_tests {
+    use super::*;
+
+    #[test]
+    fn direct_legacy_worker_record_validation_enforces_declared_ranges() {
+        let facts = json!({});
+        let decl = json!([["text", "Text", [1, 2]], ["score", "Int?", [-2, 2]]]);
+        assert!(check_record(&facts, &decl, &json!({"text":"가😀","score":null}), "입력").is_ok());
+        for bad in [json!({"text":"가😀나","score":0}), json!({"text":"a","score":3})] {
+            assert_eq!(check_record(&facts, &decl, &bad, "입력").unwrap_err().code, "WIRE.BAD_VALUE");
+            assert_eq!(check_record(&facts, &decl, &bad, "출력").unwrap_err().code, "WIRE.OUTPUT_INVALID");
+        }
     }
 }
 

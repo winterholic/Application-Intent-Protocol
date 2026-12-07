@@ -108,3 +108,38 @@ test("화면이 받은 행을 고쳐도 캐시는 바뀌지 않음(r5 R5-03)", a
   const again = await c.read(list, async () => ({ rows: [], deps: [], maxAgeMs: 60_000 }));
   assert.deepEqual(again.rows, [{ id: 1, title: "server" }]);
 });
+
+test("cache capacity is bounded and recently used entries survive eviction", async () => {
+  const c = createCache({maxEntries: 2});
+  const s = server();
+  const fetch = s.fetch(["Recruitment"]);
+  await c.read({q: 1}, fetch);
+  await c.read({q: 2}, fetch);
+  assert.equal((await c.read({q: 1}, fetch)).cached, true);
+  await c.read({q: 3}, fetch);
+  assert.equal(c.size(), 2);
+  assert.equal((await c.read({q: 1}, fetch)).cached, true);
+  assert.equal((await c.read({q: 2}, fetch)).cached, false);
+  const disabled = createCache({maxEntries: 0});
+  assert.equal((await disabled.read(list, fetch)).stored, false);
+  assert.equal(disabled.size(), 0);
+});
+
+test("returning to the same actor cannot revive an earlier pending read", async () => {
+  const c = createCache();
+  c.setActor("A");
+  let release!: () => void;
+  const gate = new Promise<void>(r => { release = r; });
+  let calls = 0;
+  const pending = c.read(list, async () => {
+    calls++;
+    await gate;
+    return {rows: ["old scope"], deps: ["Recruitment"], maxAgeMs: 60_000};
+  });
+  c.setActor("B");
+  c.setActor("A");
+  release();
+  await assert.rejects(pending, ScopeChanged);
+  assert.equal(calls, 1);
+  assert.equal(c.size(), 0);
+});

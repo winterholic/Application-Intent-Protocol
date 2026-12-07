@@ -254,6 +254,7 @@ function validScalar(value: unknown, d: ScalarDescriptor, wire: IdWireKind, dept
     if (!match || match[0] !== d.type || Number(match[2]) > (depth > 0 ? 8 : 64)) return false;
     if (value === null) return d.nullable === true;
     if (!Array.isArray(value) || value.length > Number(match[2]) || Object.keys(value).length !== value.length) return false;
+    for (let i = 0; i < value.length; i++) if (!Object.hasOwn(value, i)) return false;
     return value.every(item => {
       switch (match[1]) {
         case "Text": return typeof item === "string" && !item.includes("\0") && !/[\uD800-\uDFFF]/u.test(item) && new TextEncoder().encode(item).length <= 4096;

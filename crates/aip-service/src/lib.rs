@@ -1160,6 +1160,14 @@ fn read_index_diagnostics(facts: &Value, request: &Value) -> Value {
                 {
                     continue;
                 }
+                let ty = rf["fields"][field]["ty"].as_str().unwrap_or("").trim_end_matches('?');
+                // Do not suggest indexes on unknown, aggregate or generic JSON values.
+                if !matches!(ty, "Text" | "Email" | "Url" | "Int" | "Bool" | "Date" | "Time")
+                    && spike_v2_read::scalar::decimal_type(ty).is_none()
+                    && !ty.starts_with("Enum<")
+                {
+                    continue;
+                }
                 let declared_prefix = rf["unique"].as_array().into_iter().flatten().any(|cols| cols[0].as_str() == Some(field));
                 if !declared_prefix && !candidates.iter().any(|candidate: &Value| candidate["field"] == field) {
                     candidates.push(json!({"resource":resource,"field":field,"kind":"btree","reason":"root scalar predicate","requiresMeasurement":true}));

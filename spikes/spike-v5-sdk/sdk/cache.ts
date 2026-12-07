@@ -16,8 +16,10 @@ const deepFreeze = <T>(v: T): T => {
 };
 const own = <T>(v: T): T => deepFreeze(structuredClone(v));
 
-export function createCache({ now = () => performance.now() }: { now?: () => number } = {}) {
+export function createCache({ now = () => performance.now(), maxEntries = 128 }: { now?: () => number; maxEntries?: number } = {}) {
+  if (!Number.isSafeInteger(maxEntries) || maxEntries < 0 || maxEntries > 1024) throw new RangeError("Invalid cache capacity");
   let actor: string | null = null;
+  let actorEpoch = 0;
   const entries = new Map<string, Entry>();
   // resource별 무효화 번호. 읽기 시작 뒤 바뀌었으면 그 응답은 최신이 아니다.
   const epoch = new Map<string, number>();
@@ -50,22 +52,38 @@ export function createCache({ now = () => performance.now() }: { now?: () => num
     },
     setActor(next: string | null) {
       if (next !== actor) {
+        actorEpoch++;
         entries.clear();
         globalEpoch++;
       }
       actor = next;
     },
     async read(query: unknown, fetch: () => Promise<ReadResult>) {
-      const key = `${actor}|${JSON.stringify(query)}`;
+      const scope = actorEpoch;
+      const key = JSON.stringify(query);
       const hit = entries.get(key);
-      if (hit && now() < hit.expiresAt) return { rows: own(hit.rows), cached: true, stale: false };
+      if (hit && now() < hit.expiresAt) {
+        entries.delete(key);
+        entries.set(key, hit);
+        return { rows: own(hit.rows), cached: true, stale: false };
+      }
       if (hit) entries.delete(key);
       // 읽는 도중 관련 쓰기가 있었으면 그 응답을 돌려주지 않고 다시 읽는다(최대 2번 더).
       for (let i = 0; i < 3; i++) {
         const { res, isCurrent, expiresAt } = await fetchOnce(fetch);
+        if (scope !== actorEpoch) throw new ScopeChanged("읽는 동안 사용자가 바뀜");
         if (isCurrent()) {
-          const stored = unresolved === 0 && now() < expiresAt;
-          if (stored) entries.set(key, { rows: own(res.rows), deps: [...res.deps], expiresAt });
+          const stored = maxEntries > 0 && unresolved === 0 && now() < expiresAt;
+          if (stored) {
+            for (const [k, entry] of entries) if (now() >= entry.expiresAt) entries.delete(k);
+            entries.delete(key);
+            while (entries.size >= maxEntries) {
+              const oldest = entries.keys().next();
+              if (oldest.done) break;
+              entries.delete(oldest.value);
+            }
+            entries.set(key, { rows: own(res.rows), deps: [...res.deps], expiresAt });
+          }
           return { rows: own(res.rows), cached: false, stale: false, stored };
         }
       }
