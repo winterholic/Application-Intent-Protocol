@@ -660,7 +660,7 @@ async fn multiplicative_assignments_keep_precision_and_roll_back_on_invalid_resu
     assert_eq!(code(run(&multiply(&["9101"], 3)).await), "OK");
     assert_eq!(stock(&db, 9101).await, "27");
     assert_eq!(code(run(&multiply(&["9101","9102"], 2)).await), "WIRE.BAD_VALUE");
-    assert_eq!((stock(&db, 9101).await, stock(&db, 9102).await), ("27".into(), "900".into()));
+    assert_eq!((stock(&db, 9101).await.as_str(), stock(&db, 9102).await.as_str()), ("27", "900"));
     assert_eq!(code(run(&multiply(&["9101"], 0)).await), "WIRE.BAD_VALUE");
     db.batch_execute(&format!("UPDATE {s}.product SET big=-9, reserved=2, tight=1.25 WHERE id=9101")).await.unwrap();
     let operation = |name: &str| json!({"apply":format!("Product.{name}"),"target":{"ids":["9101"]}});
