@@ -271,7 +271,9 @@ pub fn contract_module_with_wire(facts: &Value, binding_import: &str, wire: IdWi
 fn ts_type(facts: &Value, ty: &str) -> String {
     let nullable = ty.ends_with('?');
     let base = ty.trim_end_matches('?');
-    let t = if let Some(r) = base.strip_prefix("Id<").and_then(|x| x.strip_suffix('>')) {
+    let t = if let Some((element, _)) = spike_v1_fixture::sema::list_type(base) {
+        format!("readonly ({})[]", ts_type(facts, element))
+    } else if let Some(r) = base.strip_prefix("Id<").and_then(|x| x.strip_suffix('>')) {
         format!("Id<\"{r}\">")
     } else if let Some(r) = base.strip_prefix("Ref<").and_then(|x| x.strip_suffix('>')) {
         format!("Id<\"{r}\">")
