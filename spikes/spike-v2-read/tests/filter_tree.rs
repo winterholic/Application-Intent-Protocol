@@ -35,7 +35,13 @@ fn tree_validates_shape_boundaries_and_declarations() {
     assert!(!p.sql.contains("DROP TABLE"));
     assert!(p.params.contains(&Some("x'; DROP TABLE entry; --".into())));
     let deep = json!({"not":{"not":{"not":{"not":leaf.clone()}}}});
-    for tree in [deep, json!({"and":[]}), json!({"or":vec![leaf.clone();11]}), json!({"not":leaf.clone(),"or":[]}), json!({"field":"hidden","op":"eq","value":"x"})] {
+    for tree in [
+        deep,
+        json!({"and":[]}),
+        json!({"or":vec![leaf.clone();11]}),
+        json!({"not":leaf.clone(),"or":[]}),
+        json!({"field":"hidden","op":"eq","value":"x"}),
+    ] {
         assert!(plan_read(&f, &query(tree), &caller()).is_err());
     }
     let old = load_str(&DEF.replace("; booleanFilter", ""), Form::A).unwrap().execution;
