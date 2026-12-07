@@ -286,7 +286,16 @@ impl Parser {
             t.id_of = true;
         }
         if self.eat_sym("(") {
-            if t.name == "Decimal" {
+            if t.name == "List" && !t.id_of {
+                let element = self.ident()?;
+                self.expect_sym(",")?;
+                let max = self.int()?;
+                self.expect_sym(")")?;
+                if !matches!(element.as_str(), "Text" | "Int" | "Bool") || !(1..=64).contains(&max) {
+                    return Err(Diag::new("DEF.TYPE_MISMATCH", "List(element,max) requires Text, Int or Bool and 1..64 items", span));
+                }
+                t.name = format!("List<{element},{max}>");
+            } else if t.name == "Decimal" {
                 let precision = self.int()?;
                 self.expect_sym(",")?;
                 let scale = self.int()?;
