@@ -461,6 +461,7 @@ fn check_typed(facts: &Value, ty: &str, v: &Value) -> bool {
                 !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())
             }
         }
+        (t, v) if t.starts_with("List<") => spike_v2_read::scalar::valid_list(t, v),
         // Worker payloads keep their spelling; scalar parsing only validates the shared domain.
         _ => spike_v2_read::scalar::parse(facts, base, v).is_ok(),
     }
@@ -512,6 +513,9 @@ fn check_read_value(facts: &Value, ty: &str, value: &Value, wire: IdWire, output
         return spike_v2_read::id_wire::parse_id(value, wire)
             .map(|_| ())
             .map_err(|error| if output { Reject { code, msg: error.msg } } else { error });
+    }
+    if base.starts_with("List<") {
+        return if spike_v2_read::scalar::valid_list(base, value) { Ok(()) } else { rej(code, format!("값이 {ty} 형식과 다름")) };
     }
     if base == "Int" && !value.as_i64().is_some_and(|n| (-spike_v2_read::id_wire::MAX_SAFE_ID..=spike_v2_read::id_wire::MAX_SAFE_ID).contains(&n)) {
         return rej(code, "Int는 JavaScript 안전 정수 범위여야 함");
