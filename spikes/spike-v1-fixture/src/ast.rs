@@ -87,6 +87,7 @@ pub struct Budget {
     pub offset: Option<i64>,
     /// opt-in keyset cursor. 없으면 호출자의 after 키는 거부된다.
     pub cursor: bool,
+    pub nullable_cursor: bool,
     pub span: Span,
 }
 

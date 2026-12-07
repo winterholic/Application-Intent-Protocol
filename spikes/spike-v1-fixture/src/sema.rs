@@ -2775,6 +2775,9 @@ impl<'a> Ctx<'a> {
                         self.d("DEF.BAD_BUDGET", format!("budget {k}는 1 이상"), b.span);
                     }
                 }
+                if b.nullable_cursor && !b.cursor {
+                    self.d("DEF.BAD_BUDGET", "nullableCursor requires cursor", b.span);
+                }
                 if b.cursor {
                     // cursor 경계로 쓰는 값은 호출자가 이미 select로 볼 수 있어야 한다. 아니면 after 비교로 숨은 값을 추론할 수 있다.
                     let selected = |n: &str| e.select.iter().any(|(s, _)| s == n) && kinds.get(n).is_some_and(|k| k == "field");
@@ -2783,7 +2786,7 @@ impl<'a> Ctx<'a> {
                             self.d("DEF.CURSOR_SORT_NOT_SELECTED", format!("cursor를 켜면 sort `{s}`도 정책 없는 select 필드여야 함"), *sp);
                         }
                         // NULL은 비교가 unknown이라 keyset 경계가 행을 빠뜨린다.
-                        if self.field_tt(&r.name, s).is_some_and(|t| t.nullable) {
+                        if !b.nullable_cursor && self.field_tt(&r.name, s).is_some_and(|t| t.nullable) {
                             self.d("DEF.CURSOR_NULLABLE_SORT", format!("cursor를 켜면 nullable 필드 `{s}`는 sort에 쓸 수 없음"), *sp);
                         }
                     }
@@ -2801,6 +2804,9 @@ impl<'a> Ctx<'a> {
                 }
                 if b.cursor {
                     bj["cursor"] = json!(true);
+                }
+                if b.nullable_cursor {
+                    bj["nullableCursor"] = json!(true);
                 }
                 bj
             }

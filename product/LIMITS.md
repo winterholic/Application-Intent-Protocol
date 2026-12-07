@@ -10,7 +10,7 @@ AIP 1.0의 선언(`.aip`)은 읽기, 필터·정렬·페이지, 관계, 행·필
 | E2 | 가변량 증감 | 전이 `input`의 양수 항을 잠근 행 값에 더하거나 뺀다 | HTTP·PostgreSQL |
 | E3 | `sumProduct(수량,단가)` 코드 추가; 일반 산식은 미지원 | 기존 확장 우회 유지 | 신규 PG 회귀 미실행; 기존 우회 실행 |
 | E4 | 참조 생성은 대상 행을 읽을 수 있어야 한다 | 디렉터리는 공개하고 민감 필드만 필드 정책으로 가린다 | check |
-| E5 | cursor 페이지는 nullable 정렬과 함께 못 쓴다 | offset 페이지 | 실행(오류), check(우회) |
+| E5 | 기존 cursor는 nullable 정렬을 거부; main 후보 `cursor; nullableCursor` 추가 | offset 또는 신규 opt-in | 기존 실행 확인; 신규 회귀 작성·실행 대기 |
 | E6 | 전이의 `from`은 필수다 | `from true` | check |
 | E7 | PostgreSQL 쓰기 확장의 원자 생성 | `access create.<Resource>`와 `ctx.data.create` | HTTP·PostgreSQL |
 | E8 | 확장 입력에 배열 타입이 없다 | `Json`으로 받고 확장이 모양을 검증한다 | 실행(오류), 소비자 앱 변형 B |

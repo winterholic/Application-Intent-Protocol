@@ -464,6 +464,9 @@ fn generate_contract(facts: &Value, wire: IdWire) -> String {
         if ex["budget"]["cursor"] == true {
             writeln!(s, "    cursor: true;").unwrap();
         }
+        if ex["budget"]["nullableCursor"] == true {
+            writeln!(s, "    nullableCursor: true;").unwrap();
+        }
         writeln!(s, "  }};").unwrap();
     }
     s.push_str("}\n");

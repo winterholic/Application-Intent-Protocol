@@ -1000,11 +1000,14 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
         if want != have {
             return rej("WIRE.BAD_CURSOR", format!("after 키는 sort 필드와 id여야 함: 기대 {want:?}, 받음 {have:?}"));
         }
-        // 경계로 쓰는 필드는 호출자가 select로 이미 볼 수 있는 정책 없는 non-null 필드뿐이다(정의 검사를 건너뛴 facts 방어).
-        let mut bounds: Vec<(String, bool, String)> = vec![];
+        // Preserve the legacy non-null cursor contract. NULL boundaries require explicit opt-in.
+        // Each key contributes its equality and strict-after predicate in the actual ORDER BY semantics.
+        let nullable_cursor = budget["nullableCursor"] == true;
+        let mut bounds: Vec<(String, String)> = vec![];
         for (f, desc) in &sort_keys {
             let fty = rf["fields"][f.as_str()]["ty"].as_str().unwrap_or("");
-            if ex["select"][f.as_str()] != "field" || fty.ends_with('?') {
+            let nullable = fty.ends_with('?');
+            if ex["select"][f.as_str()] != "field" || (nullable && !nullable_cursor) {
                 return rej("WIRE.CURSOR_FIELD_NOT_ALLOWED", format!("`{f}`는 cursor 경계로 쓸 수 없음(select에 없거나 nullable)"));
             }
             if !rf["fieldRead"][f.as_str()].is_null() {
@@ -1013,17 +1016,26 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
             if rf["fields"][f.as_str()].get("encrypted").is_some() {
                 return rej("WIRE.ENCRYPTED_FIELD_NOT_QUERYABLE", format!("암호화 필드 `{f}`는 cursor 경계로 쓸 수 없음"));
             }
-            let (v, cast) = check_value(facts, fty, &am[f.as_str()], wire)?;
-            let p = cx.params.bind(Some(v), cast);
-            bounds.push((cx.qualified(&t, &column(facts, res, f).unwrap()), *desc, p));
+            let col = cx.qualified(&t, &column(facts, res, f).ok_or_else(|| internal("cursor column missing".into()))?);
+            let raw = &am[f.as_str()];
+            let (equal, later) = if raw.is_null() && nullable {
+                // ASC NULLS LAST: nothing strictly follows NULL on this key.
+                // DESC NULLS FIRST: every non-null value follows NULL.
+                (format!("{col} IS NULL"), if *desc { format!("{col} IS NOT NULL") } else { "FALSE".into() })
+            } else {
+                let (v, cast) = check_value(facts, fty, raw, wire)?;
+                let p = cx.params.bind(Some(v), cast);
+                let cmp = format!("{col} {} {p}", if *desc { "<" } else { ">" });
+                let later = if nullable && !*desc { format!("({cmp} OR {col} IS NULL)") } else { cmp };
+                (format!("{col} = {p}"), later)
+            };
+            bounds.push((equal, later));
         }
-        // (k1,k2,..) > (v1,v2,..)를 방향별로 전개한다: k1 op v1 OR (k1 = v1 AND k2 op v2) OR ...
-        // 모든 키가 non-null이라 NULL 비교로 행이 빠지지 않는다. 마지막 키는 id라 전체가 유일하다.
+        // Lexicographic strict-after with NULL-aware prefix equality; id uniquely breaks ties.
         let mut ors = vec![];
         for i in 0..bounds.len() {
-            let mut terms: Vec<String> = bounds[..i].iter().map(|(c, _, p)| format!("{c} = {p}")).collect();
-            let (c, desc, p) = &bounds[i];
-            terms.push(format!("{c} {} {p}", if *desc { "<" } else { ">" }));
+            let mut terms: Vec<String> = bounds[..i].iter().map(|(equal, _)| equal.clone()).collect();
+            terms.push(bounds[i].1.clone());
             ors.push(format!("({})", terms.join(" AND ")));
         }
         wh.push(format!("({})", ors.join(" OR ")));

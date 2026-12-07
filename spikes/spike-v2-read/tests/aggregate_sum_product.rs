@@ -8,7 +8,7 @@ const DEF: &str = "
 resource Member { fields { id: Id } }
 actor Member
 access byOrder = totalOfVisible(Order)
-access allowed(a: Member) = a != null
+access allowed(a: Member) = true
 resource Order {
   fields { id: Id }
   rows read when true

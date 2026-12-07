@@ -65,7 +65,7 @@
 | `relationFilter` | `relationFilter category.title.eq, category.rank.gte` | main 후보. 선언된 to-one traverse의 비보호 scalar 필드 비교. PostgreSQL 루트 read 전용, eq 및 숫자/Date/Time 범위 비교 |
 | `relationSort` | `relationSort category.rank` | main 후보. 동일 관계의 비보호 scalar 필드 정렬. 숨겨진 관계는 NULL로 취급, id 동률 정렬. cursor 및 MySQL 미지원 |
 | `filter` | `filter f.op, g.op` | 필터 허용 목록. contains는 리터럴 부분일치이며 MySQL은 column collation, PostgreSQL은 대소문자 구분 비교를 쓴다. like는 SQL LIKE 와일드카드(%·_)를 쓰며 MySQL은 column collation, PostgreSQL은 DB locale에 따른 ILIKE(대소문자 무시, 악센트·문자 폭은 구분)로 비교한다. 연산 eq in isNull gte lte gt lt prefix contains like 중 필드 타입이 지원하는 것. 타입별로 쓸 수 있는 연산은 Int·Decimal·Time·Date가 eq gte lte gt lt, Text가 eq in prefix contains like, Email이 eq in, Url·Bool·Json이 eq, enum이 eq in, 참조가 eq in, Id·Uuid가 eq in gte lte gt lt이다. isNull은 위에 더해 nullable 필드에만 쓸 수 있다(Id·Uuid 제외). 지원하지 않는 조합은 `DEF.OP_TYPE_MISMATCH`다 |
-| `sort` | `sort a, b` | 정렬 허용 목록. Bool도 false < true로 정렬한다. ASC는 NULL 마지막, DESC는 NULL 처음이며 id로 동률을 정한다. nullable sort는 cursor와 함께 쓸 수 없다. PostgreSQL에서 select에 명시된 행별 숫자 집계도 filter gte/lte/gt/lt 및 sort에 별도 선언할 수 있다. 원본 SQL 숫자 값으로 비교하고 NULL은 범위 비교에서 제외된다. 집계 sort는 cursor와 함께 쓸 수 없으며 MySQL 미지원. 집계 filter는 루트 read만 지원한다. 비용은 기존 추정치와 deadline으로 제한하며 실제 scan 상한은 아니다. |
+| `sort` | `sort a, b` | 정렬 허용 목록. Bool도 false < true로 정렬한다. ASC는 NULL 마지막, DESC는 NULL 처음이며 id로 동률을 정한다. nullable sort는 cursor와 nullableCursor를 함께 선언한 후보 경로에서만 사용할 수 있다. PostgreSQL에서 select에 명시된 행별 숫자 집계도 filter gte/lte/gt/lt 및 sort에 별도 선언할 수 있다. 원본 SQL 숫자 값으로 비교하고 NULL은 범위 비교에서 제외된다. 집계 sort는 cursor와 함께 쓸 수 없으며 MySQL 미지원. 집계 filter는 루트 read만 지원한다. 비용은 기존 추정치와 deadline으로 제한하며 실제 scan 상한은 아니다. |
 | `traverse` | `traverse rel { select a }  \|  traverse name via Child.field { select a; limit N }` | 참조를 따라 포함한다. 대상 resource의 expose select 안에서만. 1:N은 `via Child.field`로 자식 resource와 그 안의 참조 필드를 함께 쓴다(`via field`만 쓰면 `DEF.TRAVERSE_VIA_FORM`) |
 | `budget` | `budget { rows N; depth N; deadline 2s; cost N }` | 이 읽기를 루트로 부를 수 있게 하는 한도. 네 값이 모두 필요하다 |
 
@@ -79,6 +79,7 @@
 | `cost` | `cost N` | 추정 비용 한도 |
 | `offset` | `offset N` | offset 페이징을 허용하고 그 상한을 둔다(선택) |
 | `cursor` | `cursor` | cursor 페이징을 허용한다(선택). id와 sort 필드가 select에 있어야 한다 |
+| `nullableCursor` | `nullableCursor` | main 후보. cursor와 함께 선언하면 공개 nullable 정렬 필드의 null 경계를 허용한다. ASC NULL 마지막, DESC NULL 처음 |
 
 ### traverse
 

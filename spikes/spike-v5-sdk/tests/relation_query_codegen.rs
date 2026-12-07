@@ -3,6 +3,7 @@ use spike_v2_read::id_wire::IdWire;
 use spike_v5_sdk::{contract_fingerprint_with_all_extensions, contract_ts_with_all_extensions};
 
 const SOURCE: &str = "
+actor principal
 resource Category {
   fields { id: Id; title: Text; rank: Int }
   rows read when true

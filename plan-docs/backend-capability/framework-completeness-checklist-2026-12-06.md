@@ -62,7 +62,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [ ] **DATA-08 [P1] 관계 필드 필터 [IMPLEMENTED_UNVERIFIED]** — 허용된 to-one/to-many 경로의 필터 및 exists/any/all 의미 검토. **수용:** 숨겨진 관계·필드가 필터 오라클이 되지 않고 결과 일치.
 - [ ] **DATA-09 [P1] 관계 필드 정렬 [IMPLEMENTED_UNVERIFIED]** — 권한이 있는 관계의 정렬과 tie-break. **수용:** null 관계·중복·권한 거절·cursor 테스트.
 - [ ] **DATA-10 [P1] 다단계 관계 탐색** — 중첩 traverse와 fan-out/depth 비용 계산. **수용:** 2~3단계 조회의 정책 상속 및 상한 검증.
-- [ ] **DATA-11 [P1] NULL cursor 페이지** — 정렬 방향 및 null first/last, 복합 keyset. **수용:** 중복·누락 없이 전체 페이지 순회.
+- [ ] **DATA-11 [P1] NULL cursor 페이지 [IMPLEMENTED_UNVERIFIED]** — 정렬 방향 및 null first/last, 복합 keyset. **수용:** 중복·누락 없이 전체 페이지 순회.
 - [ ] **DATA-12 [P1] 복합 검색 조건** — 안전한 AND/OR/NOT 및 관련 predicate, 필터 조합 한도. **수용:** 중첩·빈 조건·SQL injection·비용 우회 반례.
 - [ ] **DATA-13 [P1] Full-text search** — PoC와 제품 격차 조사, 언어·랭킹·색인·검색 권한을 제한 선언으로 제공. **수용:** PG tsvector 등 실제 검색 및 비인가 결과 제외.
 - [ ] **DATA-14 [P2] Window function** — 순위/이동 평균/누적 합 등 반복 수요 우선; 무제한 SQL 노출 금지. **수용:** partition/order/frame 결과 및 비용 oracle.
@@ -336,6 +336,7 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 | DATA-04/05/06 | IN_PROGRESS (opt-in wire path) | 본 변경 커밋 | A/H parser + sema/facts + existing /read planner dispatch; report request regression | 15b06f41 Database contracts success, Service/SDK/Verify fmt failure 3 hunks corrected; Verify isolation timeout failure remains separate | Explicit report field.bucket list, optional reportSum; server fixes group/measure/precision; limit/minCount/order only, no caller SQL. Existing scalar wire unchanged. TS/Python generated descriptor validation, other writing forms, PG end-to-end and release decision pending. |
 | DATA-04/05/06 | IMPLEMENTED_UNVERIFIED (opt-in report SDK) | 본 변경 커밋 | Existing 42922f19 report facts + TS typed report shape, descriptor/fingerprint, response validation + Python generated TypedDict helper + PG request-path test | Code and regression authored; actual TS/Python/PG execution pending | report is server-owned one per resource; public /read reuses current auth/policy/budget. Existing scalar aggregate unchanged. UTC-only buckets, count/one sum, no arbitrary caller fields or source filters, actual scan cost and release review remain |
 | DATA-08/09 | IMPLEMENTED_UNVERIFIED (to-one) | 본 변경 커밋 | read-only relationFilter/relationSort A/E/H parser, sema, PG correlated scalar planner, TS contract + regression | 6255b1e4 Service/DB success, SDK matrix Decimal-min-max expected updated only to observed check-only; Clippy report match repaired; isolation and update-effect diagnostic test remain | one-hop explicit traverse, target row policy, guarded/encrypted fields refused, NULL-safe hidden target, eq/range and deterministic sort; to-many/multi-hop/cursor/MySQL follow-up |
+| DATA-11 | IMPLEMENTED_UNVERIFIED (opt-in) | 본 변경 커밋 | nullableCursor budget, keyset NULL-aware comparison, TS fingerprint and PG walk regression | ccca7349 Service/Database passed, full Verify failed; fixture diagnostics repaired for aggregate_extended, aggregate_sum_product, relation_query_codegen | preserve old cursor rejection and exact non-null SQL; ASC NULLS LAST / DESC NULLS FIRST, tie-break id, mixed keys, policy/encoding checks remain. PG/MySQL execution evidence pending |
 
 작업자가 실제로 상태를 변경할 때 행을 추가/갱신한다. 여러 작업을 한 커밋으로 묶었더라도 각각 ID와 증거를 연결한다. 실패 결과도 보존한다. 기존 안정화 문서의 진행 기록을 여기로 복제하지 않고 해당 항목/커밋을 참조한다.
 
@@ -367,3 +368,5 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 - 2026-12-07: DATA-08/09 read-only 관계 필터·정렬 후보 구현. 쓰기 필터 목록과 분리, 실행 검증 대기. 6255b1e4 SDK 골든의 확인된 Decimal-min-max 변화만 갱신.
 
 - 2026-12-07: 46d73a62 CI formatting 실패 네 곳의 로그 기준 수정, 관계 필터/정렬 문법 카드 및 SDK 생성 회귀 추가. 6255b1e4 전체 검증 실패의 다른 원인(격리 시험·update-effect 진단)은 별도 추적. DATA-08/09 실행 검증 대기.
+
+- 2026-12-07: DATA-11 opt-in nullableCursor added; existing cursor contract unchanged. Previous full Verify revealed invalid test declarations (nonnullable access argument null comparison, missing actor); corrected fixtures rather than relaxing compiler policy. Durable/commit/webhook regressions remain separate.
