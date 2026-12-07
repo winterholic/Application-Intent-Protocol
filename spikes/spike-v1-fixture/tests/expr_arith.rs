@@ -132,14 +132,14 @@ resource Item { fields { id: Id; stock: Int(0..9); cash: Decimal(12,2) } rows re
   transition pay { from true; allow actor != null; update Wallet where owner = this.owner { cash = cash - this.cash } }
   expose apply take { target id; bulk maxRows 1 } }
 resource Wallet { fields { id: Id; owner: Member; cash: Decimal(12,2) } rows read when true }";
-    let text = text.replace("update Wallet where owner = this.owner { cash = cash - this.cash }", "to stock = stock + 1");
+    let text = text.replace("update Wallet where owner = this.owner { cash = cash - this.cash }", "to stock = stock * 2");
     let expected = load_str(&text, Form::A).expect("native");
     let obj = json!({"actor":"Member","resources":{
       "Member":{"fields":{"id":"Id"}},
       "Item":{"fields":{"id":"Id","stock":"Int(0..9)","cash":"Decimal(12,2)"},"rows":"true",
         "transitions":{
           "take":{"input":{"qty":"Int(1..5)"},"from":"stock >= input.qty","allow":"actor != null","to":"stock = stock - input.qty"},
-          "pay":{"from":"true","allow":"actor != null","to":"stock = stock + 1"}},
+          "pay":{"from":"true","allow":"actor != null","to":"stock = stock * 2"}},
         "exposeApply":{"take":{"target":["id"],"bulkMaxRows":1}}},
       "Wallet":{"fields":{"id":"Id","owner":"Member","cash":"Decimal(12,2)"},"rows":"true"}
     }});
@@ -154,6 +154,7 @@ resource Wallet { fields { id: Id; owner: Member; cash: Decimal(12,2) } rows rea
         assert_eq!(spike_v1_fixture::digest(&actual.execution), spike_v1_fixture::digest(&expected.execution));
     }
     assert_eq!(tr(&expected.execution, "Item", "take")["input"], json!([["qty", "Int", [1, 5]]]));
+    assert_eq!(tr(&expected.execution, "Item", "pay")["to"]["stock"], json!({"arith":{"op":"*","term":{"lit":2}}}));
 }
 
 #[test]
