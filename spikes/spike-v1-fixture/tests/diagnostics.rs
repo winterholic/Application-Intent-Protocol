@@ -51,7 +51,7 @@ fn an_unknown_key_lists_what_the_block_accepts() {
     assert_eq!(text(d, "scope"), "resource Recruitment > expose read");
     let help = text(d, "help");
     assert!(help.contains("did you mean `sort`?"), "{help}");
-    assert!(help.contains("`expose read` accepts: select, refIds, filter, sort, traverse, budget."), "{help}");
+    assert!(help.contains("`expose read` accepts: select, refIds, report, reportSum, relationFilter, relationSort, filter, sort, traverse, budget."), "{help}");
 }
 
 #[test]
@@ -61,7 +61,7 @@ fn a_syntax_error_shows_the_token_as_written() {
     assert_eq!(text(d, "code"), "DEF.PARSE_EXPECTED");
     assert_eq!(text(d, "message"), "정수 필요, `fifty` 발견", "no compiler internals such as Ident(..) in the message");
     assert_eq!(text(d, "scope"), "resource Recruitment > expose read > budget");
-    assert!(text(d, "help").contains("`budget` accepts: rows, depth, deadline, cost, offset, cursor."), "{d}");
+    assert!(text(d, "help").contains("`budget` accepts: rows, depth, deadline, cost, offset, cursor, nullableCursor, booleanFilter."), "{d}");
 }
 
 #[test]
