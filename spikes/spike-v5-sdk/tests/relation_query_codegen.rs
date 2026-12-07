@@ -77,7 +77,8 @@ resource Sale {
 
 #[test]
 fn full_text_is_an_explicit_generated_read_filter() {
-    let source = SOURCE.replace("fields { id: Id; category: Category? }", "fields { id: Id; category: Category?; body: Text }")
+    let source = SOURCE
+        .replace("fields { id: Id; category: Category? }", "fields { id: Id; category: Category?; body: Text }")
         .replace("select id\n    traverse", "select id, body\n    filter body.fullText\n    traverse");
     let facts = load_str(&source, Form::A).unwrap().execution;
     let wire = IdWire::DecimalString;
