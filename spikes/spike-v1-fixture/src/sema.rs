@@ -2626,6 +2626,12 @@ impl<'a> Ctx<'a> {
                 "contains" => tt.ty == Ty::Text,
                 // like: SQL LIKE pattern semantics; % and _ are wildcards (Text only).
                 "like" => tt.ty == Ty::Text,
+                "fullText" => {
+                    tt.ty == Ty::Text
+                        && kinds.get(f).is_some_and(|k| k == "field")
+                        && e.budget.is_some()
+                        && !r.fields.iter().any(|field| &field.name == f && field.ty.encrypted.is_some())
+                }
                 _ => {
                     self.d("DEF.UNKNOWN_OPERATOR", format!("filter 연산 `{op}` 없음"), *sp);
                     continue;
@@ -2822,7 +2828,11 @@ impl<'a> Ctx<'a> {
                 let supported = self.field_tt(&r.name, field).is_some_and(|t| {
                     matches!(t.ty, Ty::Int | Ty::Decimal(..) | Ty::Text | Ty::Email | Ty::Url | Ty::Bool | Ty::Date | Ty::Time | Ty::Enum(_))
                 });
-                if supported && out["select"][field] == "field" && !r.fields.iter().any(|f| &f.name == field && f.ty.encrypted.is_some()) {
+                if supported
+                    && op != "fullText"
+                    && out["select"][field] == "field"
+                    && !r.fields.iter().any(|f| &f.name == field && f.ty.encrypted.is_some())
+                {
                     tree.insert(format!("{field}.{op}"));
                 }
             }
