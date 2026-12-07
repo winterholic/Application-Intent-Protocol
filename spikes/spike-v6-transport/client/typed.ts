@@ -251,7 +251,7 @@ function validScalar(value: unknown, d: ScalarDescriptor, wire: IdWireKind, dept
   }
   if (d.type.startsWith("List<")) {
     const match = /^List<(Text|Int|Bool),([1-9][0-9]?)>$/.exec(d.type);
-    if (!match || Number(match[2]) > (depth > 0 ? 8 : 64)) return false;
+    if (!match || match[0] !== d.type || Number(match[2]) > (depth > 0 ? 8 : 64)) return false;
     if (value === null) return d.nullable === true;
     if (!Array.isArray(value) || value.length > Number(match[2]) || Object.keys(value).length !== value.length) return false;
     return value.every(item => {

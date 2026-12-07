@@ -286,7 +286,10 @@ fn a_decimal_sum_over_a_policy_field_is_rejected_like_an_int_sum() {
 fn unique_declarations_reject_repeated_fields_and_identical_indexes() {
     let source = "actor principal resource Item { fields { id: Id; tenant: Text; sku: Text } unique tenant, sku }";
     assert!(load_str(source, Form::A).is_ok());
-    for invalid in [source.replace("unique tenant, sku", "unique tenant, tenant"), source.replace("unique tenant, sku", "unique tenant, sku; unique tenant, sku")] {
+    for invalid in [
+        source.replace("unique tenant, sku", "unique tenant, tenant"),
+        source.replace("unique tenant, sku", "unique tenant, sku; unique tenant, sku"),
+    ] {
         assert_eq!(first_code(&invalid).as_deref(), Some("DEF.DUPLICATE"), "{invalid}");
     }
     let reversed = source.replace("unique tenant, sku", "unique tenant, sku; unique sku, tenant");

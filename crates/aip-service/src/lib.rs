@@ -1151,9 +1151,13 @@ fn read_index_diagnostics(facts: &Value, request: &Value) -> Value {
             for filter in request["filter"].as_array().into_iter().flatten() {
                 let Some(field) = filter["field"].as_str() else { continue };
                 let Some(op) = filter["op"].as_str() else { continue };
-                if !matches!(op, "eq" | "gte" | "lte" | "gt" | "lt") || field.contains('.') || field == "id"
-                    || rf["exposeRead"]["select"][field] != "field" || rf["fields"][field].get("encrypted").is_some()
-                    || !rf["fieldRead"][field].is_null() {
+                if !matches!(op, "eq" | "gte" | "lte" | "gt" | "lt")
+                    || field.contains('.')
+                    || field == "id"
+                    || rf["exposeRead"]["select"][field] != "field"
+                    || rf["fields"][field].get("encrypted").is_some()
+                    || !rf["fieldRead"][field].is_null()
+                {
                     continue;
                 }
                 let declared_prefix = rf["unique"].as_array().into_iter().flatten().any(|cols| cols[0].as_str() == Some(field));

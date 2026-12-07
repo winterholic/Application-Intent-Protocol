@@ -942,3 +942,21 @@ fn create_ddl_in_mode(namespace: &str, facts: &Value, legacy_shared_id: bool) ->
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod managed_index_name_tests {
+    use super::create_ddl_in;
+    use serde_json::json;
+
+    #[test]
+    fn explicit_index_names_fail_before_sql_generation_on_collision_or_truncation() {
+        let collision = json!({"resources":{"Item":{"unique":[["sku"]]},"ItemUnique_0":{}}});
+        assert!(create_ddl_in("aip_check", &collision).unwrap_err().contains("colliding index name"));
+        let resource = "A".to_string() + &"b".repeat(54);
+        let mut long = json!({"resources":{}});
+        long["resources"][&resource] = json!({"unique":[["sku"]]});
+        assert!(create_ddl_in("aip_check", &long).unwrap_err().contains("colliding index name"));
+        let collision = json!({"resources":{"Item":{"unique":[["sku"]],"invariants":{"unique_0":{"enforcement":{"kind":"partialUniqueIndex"}}}}}});
+        assert!(create_ddl_in("aip_check", &collision).unwrap_err().contains("colliding index name"));
+    }
+}
