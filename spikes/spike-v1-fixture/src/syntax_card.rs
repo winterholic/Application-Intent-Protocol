@@ -102,6 +102,18 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "expose read",
+        "relationFilter",
+        "relationFilter category.title.eq, category.rank.gte",
+        "main 검증 대기 후보. 명시된 to-one traverse의 비보호 scalar 필드만 eq 및 숫자/날짜/시간 범위 비교. PostgreSQL 루트 read 전용",
+    ),
+    (
+        "expose read",
+        "relationSort",
+        "relationSort category.rank",
+        "main 검증 대기 후보. to-one traverse의 비보호 scalar 필드 정렬. 비가시 관계는 NULL, id 동률 정렬, PostgreSQL 전용. cursor 미지원",
+    ),
+    (
+        "expose read",
         "filter",
         "filter f.op, g.op",
         "필터 허용 목록. contains는 리터럴 부분일치이며 MySQL은 column collation, PostgreSQL은 대소문자 구분 비교를 쓴다. like는 SQL LIKE 와일드카드(%·_)를 쓰며 MySQL은 column collation, PostgreSQL은 DB locale에 따른 ILIKE(대소문자 무시, 악센트·문자 폭은 구분)로 비교한다. 연산 eq in isNull gte lte gt lt prefix contains like 중 필드 타입이 지원하는 것. 타입별로 쓸 수 있는 연산은 Int·Decimal·Time·Date가 eq gte lte gt lt, Text가 eq in prefix contains like, Email이 eq in, Url·Bool·Json이 eq, enum이 eq in, 참조가 eq in, Id·Uuid가 eq in gte lte gt lt이다. isNull은 위에 더해 nullable 필드에만 쓸 수 있다(Id·Uuid 제외). 지원하지 않는 조합은 `DEF.OP_TYPE_MISMATCH`다",

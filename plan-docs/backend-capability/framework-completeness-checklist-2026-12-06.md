@@ -365,3 +365,5 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 - 2026-12-06: 보고서 opt-in을 문법 카드와 로컬 CLI catalog에 연결. SDK 커밋 dae15a17, 회귀 및 fmt 수정 e864c1fc. 15b06f41 Database contracts 성공은 내부 플래너 시점 증거이며 이후 고정 SHA의 전체 실행 통과를 의미하지 않는다.
 
 - 2026-12-07: DATA-08/09 read-only 관계 필터·정렬 후보 구현. 쓰기 필터 목록과 분리, 실행 검증 대기. 6255b1e4 SDK 골든의 확인된 Decimal-min-max 변화만 갱신.
+
+- 2026-12-07: 46d73a62 CI formatting 실패 네 곳의 로그 기준 수정, 관계 필터/정렬 문법 카드 및 SDK 생성 회귀 추가. 6255b1e4 전체 검증 실패의 다른 원인(격리 시험·update-effect 진단)은 별도 추적. DATA-08/09 실행 검증 대기.

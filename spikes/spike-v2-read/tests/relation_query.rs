@@ -71,7 +71,7 @@ async fn relation_filter_sort_respect_target_row_policy_and_nulls() {
     let rows = execute(&mut db, &plan_read(&f, &req, &caller()).unwrap()).await.unwrap();
     assert_eq!(rows, json!([{"id":4},{"id":1},{"id":5},{"id":2},{"id":3}]).as_array().unwrap().clone());
     let q = json!({"read":"Sale","select":["id"],"filter":[{"field":"category.rank","op":"gte","value":2}],"sort":[{"field":"category.rank"}]});
-    assert_eq!(execute(&mut db, &plan_read(&f, &q, &caller()).unwrap()).await.unwrap(), vec![json!({"id":1}),json!({"id":5})]);
+    assert_eq!(execute(&mut db, &plan_read(&f, &q, &caller()).unwrap()).await.unwrap(), vec![json!({"id":1}), json!({"id":5})]);
     let q = json!({"read":"Sale","select":["id"],"filter":[{"field":"category.title","op":"eq","value":"private"}]});
     assert!(execute(&mut db, &plan_read(&f, &q, &caller()).unwrap()).await.unwrap().is_empty());
     db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();

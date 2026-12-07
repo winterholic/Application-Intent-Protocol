@@ -427,7 +427,10 @@ fn generate_contract(facts: &Value, wire: IdWire) -> String {
             writeln!(s, "      {f}: {t};").unwrap();
         }
         for (path, ty) in ex["relationFields"].as_object().into_iter().flatten() {
-            if ex["relationFilter"].as_array().is_some_and(|v| v.iter().any(|f| f.as_str().and_then(|s| s.rsplit_once('.')).is_some_and(|(p, _)| p == path))) {
+            if ex["relationFilter"]
+                .as_array()
+                .is_some_and(|v| v.iter().any(|f| f.as_str().and_then(|s| s.rsplit_once('.')).is_some_and(|(p, _)| p == path)))
+            {
                 let t = ts_type(facts, ty.as_str().unwrap().trim_end_matches('?'));
                 writeln!(s, "      {path:?}: {t};").unwrap();
             }

@@ -494,14 +494,12 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
         let base = ty.trim_end_matches('?');
         let sop = match op {
             "eq" => "=",
-            "gte" | "lte" | "gt" | "lt" if matches!(base, "Int" | "Date" | "Time") || crate::scalar::decimal_type(base).is_some() => {
-                match op {
-                    "gte" => ">=",
-                    "lte" => "<=",
-                    "gt" => ">",
-                    _ => "<",
-                }
-            }
+            "gte" | "lte" | "gt" | "lt" if matches!(base, "Int" | "Date" | "Time") || crate::scalar::decimal_type(base).is_some() => match op {
+                "gte" => ">=",
+                "lte" => "<=",
+                "gt" => ">",
+                _ => "<",
+            },
             _ => return rej("WIRE.FILTER_NOT_ALLOWED", "unsupported relation filter operator"),
         };
         let (value, cast) = check_value(facts, &ty, fo.get("value").unwrap_or(&Value::Null), *wire)?;
