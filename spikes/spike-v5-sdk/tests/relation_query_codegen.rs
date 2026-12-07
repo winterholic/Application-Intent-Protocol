@@ -35,3 +35,42 @@ fn relation_filters_and_sorts_are_read_only_generated_contracts() {
     assert_eq!(facts["resources"]["Sale"]["exposeRead"]["filter"], serde_json::json!([]));
     assert_ne!(contract_fingerprint_with_all_extensions(&old, wire), contract_fingerprint_with_all_extensions(&facts, wire));
 }
+
+#[test]
+fn nested_depth_is_advertised_only_for_eligible_roots() {
+    let definition = "
+actor principal
+resource Region {
+  fields { id: Id; name: Text }
+  rows read when true
+  expose read { select id, name }
+}
+resource Category {
+  fields { id: Id; region: Region }
+  rows read when true
+  expose read { select id, region; traverse region { select id, name } }
+}
+resource Sale {
+  fields { id: Id; category: Category }
+  rows read when true
+  expose read {
+    select id
+    traverse category { select id, region }
+    sort id
+    budget { rows 10; depth 4; deadline 2s; cost 200 }
+  }
+}
+";
+    let facts = load_str(definition, Form::A).unwrap().execution;
+    let wire = IdWire::DecimalString;
+    let ts = contract_ts_with_all_extensions(&facts, wire);
+    assert!(ts.contains("traverseDepth: 4;"), "{ts}");
+    assert!(ts.contains(r#""traverseDepth":4"#), "{ts}");
+
+    let shallow = load_str(&definition.replace("depth 4", "depth 2"), Form::A).unwrap().execution;
+    assert!(!contract_ts_with_all_extensions(&shallow, wire).contains("traverseDepth"));
+    let excluded = definition.replace("traverse category { select id, region }", "traverse category { select id }");
+    let excluded = load_str(&excluded, Form::A).unwrap().execution;
+    assert!(!contract_ts_with_all_extensions(&excluded, wire).contains("traverseDepth"));
+    assert_ne!(contract_fingerprint_with_all_extensions(&facts, wire), contract_fingerprint_with_all_extensions(&shallow, wire));
+}
