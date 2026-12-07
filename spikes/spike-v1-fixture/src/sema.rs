@@ -528,7 +528,7 @@ impl<'a> Ctx<'a> {
 
     /// `f = f + 항`/`f = f - 항`. 잠근 행(전이 `to`) 또는 update 효과 대상 행 자신의 Int·Decimal 필드에 항 하나만 더하거나 뺀다.
     /// 항은 정수 리터럴(0 제외), Decimal 문자열 리터럴, `input.p`, 전이 대상 행의 같은 resource non-null 숫자 필드(`this.g`)뿐이다.
-    /// 곱셈·나눗셈·두 항 이상·COALESCE는 받지 않는다. 계산은 서버가 잠근 행에서 하고 호출자는 증감량만 정한다.
+    /// 곱셈은 양의 Int 항, 나눗셈은 Int 대상과 양의 Int 항만 허용한다. 두 항 이상·COALESCE는 받지 않는다.
     /// 정수 리터럴을 Int 필드에 쓰는 기존 형태는 계속 `{"increment": n}`으로 낸다(기존 정의의 facts 불변).
     #[allow(clippy::too_many_arguments)]
     fn arith(
@@ -553,8 +553,7 @@ impl<'a> Ctx<'a> {
             Expr::Path(segs, _) => (segs.len() == 1 && segs[0] == f) || (segs.len() == 2 && segs[0] == "this" && segs[1] == f),
             _ => false,
         };
-        let shape =
-            "증감 대입은 `f = f + 항` 또는 `f = f - 항`(항은 하나: 0이 아닌 정수 리터럴, \"Decimal 리터럴\", `input.이름`, 같은 행의 `this.필드`)만";
+        let shape = "산술 대입은 `f = f + 항`, `f = f - 항`, `f = f * 항`, `f = f / 항`처럼 양의 항 하나만 허용";
         // 효과의 앞 `f`는 효과 대상 행의 필드다. 전이 행에도 같은 이름이 있으면 읽는 사람이 전이 행으로 오해하므로 받지 않는다.
         if effect && same && self.res.get(this_res).is_some_and(|t| t.fields.iter().any(|x| x.name == f)) {
             return Err(Diag::new(
@@ -567,7 +566,7 @@ impl<'a> Ctx<'a> {
             let hint = if effect { "update 효과의 왼쪽 항은 갱신하는 필드 자신의 맨 이름이어야 함. " } else { "" };
             return Err(Diag::new("DEF.ARITH_NOT_ALLOWED", format!("{hint}{shape}"), sp));
         }
-        if let (Expr::Int(n, _), Ty::Int, false) = (r, &ft.ty, effect) {
+        if let (true, Expr::Int(n, _), Ty::Int, false) = (matches!(op, "+" | "-"), r, &ft.ty, effect) {
             if *n == 0 {
                 return Err(Diag::new("DEF.ARITH_NOT_ALLOWED", shape, sp));
             }
@@ -639,6 +638,11 @@ impl<'a> Ctx<'a> {
             }
             _ => return Err(Diag::new("DEF.ARITH_NOT_ALLOWED", shape, sp)),
         };
+        // A positive integer multiplier preserves Decimal scale exactly; division is integer-only.
+        // Do not let the database choose a Decimal rounding policy implicitly.
+        if (op == "*" && tt.ty != Ty::Int) || (op == "/" && (ft.ty != Ty::Int || tt.ty != Ty::Int)) {
+            return Err(Diag::new("DEF.TYPE_MISMATCH", "multiplication requires an Int term; division requires an Int target and term", sp));
+        }
         let fits = match (&ft.ty, &tt.ty) {
             (Ty::Int, Ty::Int) => true,
             (Ty::Decimal(..), Ty::Int) => true,
