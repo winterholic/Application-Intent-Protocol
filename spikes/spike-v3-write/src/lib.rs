@@ -920,6 +920,7 @@ fn write_err(stage: &str, e: tokio_postgres::Error) -> Reject {
         Some("23514") => Reject { code: "WIRE.BAD_VALUE", msg: format!("{stage}: 값 제약 위반") },
         Some("23502") => Reject { code: "WIRE.BAD_VALUE", msg: format!("{stage}: 필수 값 누락") },
         Some("22003") => Reject { code: "WIRE.BAD_VALUE", msg: format!("{stage}: 숫자 범위 초과") },
+        Some("22012") => Reject { code: "WIRE.BAD_VALUE", msg: format!("{stage}: 0으로 나눌 수 없음") },
         _ => db_err(stage, e),
     }
 }
@@ -1742,6 +1743,8 @@ fn arith_op(arith: &Value) -> Result<&'static str, Reject> {
     match arith["op"].as_str() {
         Some("+") => Ok("+"),
         Some("-") => Ok("-"),
+        Some("*") => Ok("*"),
+        Some("/") => Ok("/"),
         _ => Err(internal("증감 연산자".to_string())),
     }
 }
