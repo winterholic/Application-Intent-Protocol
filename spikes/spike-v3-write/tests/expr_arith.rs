@@ -56,6 +56,14 @@ resource Product {
     allow actor != null
     to tight = tight + input.amount
   }
+  transition multiply { input { factor: Int(1..100) }; from true; allow actor != null; to stock = stock * input.factor }
+  transition divide { from true; allow actor != null; to big = big / this.reserved }
+  transition scaleCash { from true; allow actor != null; to tight = tight * 2 }
+  transition multiplyBig { from true; allow actor != null; to big = big * 2 }
+  expose apply multiply { target id; bulk maxRows 5 }
+  expose apply divide { target id; bulk maxRows 5 }
+  expose apply scaleCash { target id; bulk maxRows 5 }
+  expose apply multiplyBig { target id; bulk maxRows 5 }
   transition reserve {
     from true
     allow actor != null
@@ -641,4 +649,29 @@ async fn a_null_target_or_term_at_run_time_is_bad_value_and_rolls_back() {
     assert_eq!(score(9103).await, "8");
     assert_eq!(go(json!({"apply": "Drift.credit", "target": row(9103)})).await, "OK");
     assert_eq!(text(&db, format!("SELECT cash::text FROM {s}.vault WHERE id = 9101")).await, "4.00");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn multiplicative_assignments_keep_precision_and_roll_back_on_invalid_results() {
+    let (db, s) = (db().await, sqlgen::schema());
+    insert_product(&db, 9101, 9).await;
+    insert_product(&db, 9102, 900).await;
+    let multiply = |ids: &[&str], factor: i64| json!({"apply":"Product.multiply","target":{"ids":ids},"input":{"factor":factor}});
+    assert_eq!(code(run(&multiply(&["9101"], 3)).await), "OK");
+    assert_eq!(stock(&db, 9101).await, "27");
+    assert_eq!(code(run(&multiply(&["9101","9102"], 2)).await), "WIRE.BAD_VALUE");
+    assert_eq!((stock(&db, 9101).await, stock(&db, 9102).await), ("27".into(), "900".into()));
+    assert_eq!(code(run(&multiply(&["9101"], 0)).await), "WIRE.BAD_VALUE");
+    db.batch_execute(&format!("UPDATE {s}.product SET big=-9, reserved=2, tight=1.25 WHERE id=9101")).await.unwrap();
+    let operation = |name: &str| json!({"apply":format!("Product.{name}"),"target":{"ids":["9101"]}});
+    assert_eq!(code(run(&operation("divide")).await), "OK");
+    assert_eq!(text(&db, format!("SELECT big::text FROM {s}.product WHERE id=9101")).await, "-4");
+    assert_eq!(code(run(&operation("scaleCash")).await), "OK");
+    assert_eq!(text(&db, format!("SELECT tight::text FROM {s}.product WHERE id=9101")).await, "2.50");
+    db.batch_execute(&format!("UPDATE {s}.product SET reserved=0, tight=999.99, big=9223372036854775807 WHERE id=9101")).await.unwrap();
+    for name in ["divide", "scaleCash", "multiplyBig"] {
+        assert_eq!(code(run(&operation(name)).await), "WIRE.BAD_VALUE", "{name}");
+    }
+    assert_eq!(text(&db, format!("SELECT big::text FROM {s}.product WHERE id=9101")).await, "9223372036854775807");
+    assert_eq!(text(&db, format!("SELECT tight::text FROM {s}.product WHERE id=9101")).await, "999.99");
 }
