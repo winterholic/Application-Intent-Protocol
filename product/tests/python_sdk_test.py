@@ -41,6 +41,30 @@ class FakeServer:
 
 
 class PythonSdkTest(unittest.TestCase):
+    def test_nested_record_optional_and_nullable_are_independent(self):
+        from aip_sdk import validate_operation_output
+
+        fields = {"result": {"type": "Record", "nullable": False, "fields": {
+            "name": {"type": "Text", "nullable": True},
+            "note": {"type": "Text", "nullable": False, "optional": True},
+            "detail": {"type": "Record", "nullable": False, "fields": {
+                "active": {"type": "Bool", "nullable": False},
+                "scores": {"type": "List<Int,2>", "nullable": False},
+            }},
+        }}}
+        good = {"result": {"name": None, "detail": {"active": True, "scores": [1, 2]}}}
+        self.assertEqual(validate_operation_output(good, fields, "safe-number-v13"), good)
+        for bad in [
+            {"result": {"detail": {"active": True, "scores": []}}},
+            {"result": {"name": None, "note": None, "detail": {"active": True, "scores": []}}},
+            {"result": {"name": None, "detail": {"active": True, "scores": [1, 2, 3]}}},
+            {"result": {"name": None, "detail": {"active": 1, "scores": []}}},
+            {"result": {"name": None, "detail": {"active": True, "scores": [], "extra": True}}},
+            {"result": {"name": "x" * 4097, "detail": {"active": True, "scores": []}}},
+        ]:
+            with self.assertRaises(AipError):
+                validate_operation_output(bad, fields, "safe-number-v13")
+
     def test_session_returns_the_verified_actor_id_from_aip(self):
         server = FakeServer()
         client = connect("http://aip", "t1", transport=server)

@@ -96,3 +96,33 @@ operation read collect { input { text: Text } output { values: List(Text,4); fla
     assert!(load_str(&source.replace("text: Text", "text: List(Text,4)"), Form::A).is_err());
     assert!(load_str(&source.replace("id: Id", "id: Id; items: List(Text,4)"), Form::A).is_err());
 }
+
+#[test]
+fn record_types_generate_exact_nested_contracts_and_preserve_canonical_field_order() {
+    let source = r#"actor Member resource Member { fields { id: Id } }
+operation read collect { input { text: Text }
+  output { result: Record(name:Text, note?:Text?, detail:Record(active:Bool, scores:List(Int,4))) }
+  allow actor != null effect none deadline 2s implementation "collect" }"#;
+    let facts = load_str(source, Form::A).unwrap().execution;
+    let reordered = source.replace("name:Text, note?:Text?", "note?:Text?, name:Text");
+    let other = load_str(&reordered, Form::A).unwrap().execution;
+    assert_eq!(facts, other);
+    let ts = spike_v5_sdk::contract_ts_with_all_extensions(&facts, IdWire::DecimalString);
+    let py = spike_v5_sdk::contract_module_python(&facts, IdWire::DecimalString);
+    assert!(ts.contains("readonly note?: string | null"), "{ts}");
+    assert!(ts.contains("readonly scores: readonly (number)[]"), "{ts}");
+    assert!(ts.contains(r#""type":"Record""#), "{ts}");
+    assert!(py.contains("NotRequired[Optional[str]]"), "{py}");
+    assert!(py.contains(r#""scores": list[int]"#), "{py}");
+    for bad in [
+        source.replace("note?:Text?", "name:Text"),
+        source.replace("name:Text", "__proto__:Text"),
+        source.replace("scores:List(Int,4)", "scores:List(Int,9)"),
+        source.replace("active:Bool", "active:Record(x:Bool)"),
+        source.replace("name:Text", "name:Json"),
+        source.replace("text: Text", "text: Record(name:Text)"),
+        source.replace("id: Id", "id: Id; data: Record(name:Text)"),
+    ] {
+        assert!(load_str(&bad, Form::A).is_err(), "{bad}");
+    }
+}

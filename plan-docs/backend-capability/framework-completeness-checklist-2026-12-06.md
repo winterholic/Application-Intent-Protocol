@@ -69,7 +69,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [ ] **DATA-15 [P2] 복잡한 서브쿼리·CTE** — 대표 업무에서 필요한 상관 조회와 중간 집합을 안전한 조합으로 제공할지 검토. **수용:** 최소 2개 실제 사례, 정책·budget 적용; 임의 SQL 허용을 전제하지 않음.
 - [ ] **DATA-16 [P1] 산술·표현식 [IMPLEMENTED_UNVERIFIED]** — 곱셈·나눗셈·복합 산식·시간 계산의 typed 표현력 검토. **수용:** 0 나누기·overflow·반올림·null·기존 산술 회귀.
 - [ ] **DATA-17 [P1] 배열 타입 [IMPLEMENTED_UNVERIFIED]** — typed list, 길이·원소 null·중첩 비용 계약; Json 우회 감소. **수용:** 5개 작성 형식, TS/Python, worker 왕복 및 악성 입력.
-- [ ] **DATA-18 [P1] 구조화된 객체 타입** — nested record/optional·nullable 구별과 정형 검증. **수용:** 생성 SDK·서버·worker의 동일 검증, 추가/누락 필드 사례.
+- [ ] **DATA-18 [P1] 구조화된 객체 타입 [IMPLEMENTED_UNVERIFIED]** — nested record/optional·nullable 구별과 정형 검증. **수용:** 생성 SDK·서버·worker의 동일 검증, 추가/누락 필드 사례.
 - [ ] **DATA-19 [P2] Float 및 큰 정수** — Float/NaN/Infinity와 int64 wire 필요성·Decimal 대안 비교. **수용:** 정밀도 손실·직렬화 테스트; 기존 Id/Int 계약 무단 변경 금지.
 - [ ] **DATA-20 [P1] Bulk 작업** — bulk create/update/delete와 성공·원자성·부분 실패 모델 비교. **수용:** 한도, rollback, 중복 key, 항목별 결과 계약.
 - [ ] **DATA-21 [P1] 복합 upsert 및 uniqueness** — 기존 create/transition으로 처리 가능한지 먼저 검증; conflict target·인가 계약. **수용:** 동시 요청, 타 테넌트 충돌, 중복 생성 방지.
@@ -397,3 +397,5 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 - 2026-12-07: DATA-16 one-term positive Int multiplication and Int division candidates added, PostgreSQL execution path and regression source updated. DATA-13 CI fmt and diagnostic help assertions fixed based on actual logs. No execution evidence or release promotion; compound/Decimal division/time expressions remain open.
 
 - 2026-12-07: DATA-17 first bounded primitive List slice for extension wire values and operation outputs; DATA-18 record types not started. SDK generators and validation, Rust worker and codegen regression source added; real compilation/worker/HTTP results unverified. Prior DATA-16 formatting hunks fixed from CI.
+
+- 2026-12-07 DATA-18: [8977f708](https://github.com/winterholic/Application-Intent-Protocol/commit/8977f7082e915bb3ebeea38bc3da6c2f621ef79f) adds canonical bounded nested Record wire descriptors, compiler/worker/TS/Python validation; follow-up adds named Python TypedDict aliases, generated contracts, worker/Python regression source and syntax notes. Optional keys and nullable values independent, undeclared keys refused. First slice only extension input/output and operation output; depth 2, 1..8 fields, primitive/List(1..8), no DB column, references, arbitrary nested arrays or policy input. Actual Rust/SDK/HTTP execution and five-form parity pending. Prior CI d9e0e184: 12 pass / 4 fail, Service semantic conformance passed; Verify's exact nested traversal needless borrow fixed in 8977f708; worker process ownership diagnostic, SDK semantic-definition-matrix extra DEF.MISSING_ITEM, dependencies and release gate remain open. No release or support promotion.

@@ -879,6 +879,34 @@ fn managed_call_frame(message: &Value) -> Result<(&str, &str), Reject> {
 }
 
 #[cfg(test)]
+mod typed_record_tests {
+    use super::*;
+
+    #[test]
+    fn nested_records_reject_missing_required_and_extra_fields_on_both_wires() {
+        let nested = format!("Record<{}>", json!([["active", false, "Bool"], ["scores", false, "List<Int,2>"]]));
+        let ty = format!("Record<{}>", json!([["detail", false, nested], ["name", false, "Text?"], ["note", true, "Text"]]));
+        let decl = json!([["record", ty, null]]);
+        let facts = json!({});
+        let good = json!({"record":{"name":null,"detail":{"active":true,"scores":[1,2]}}});
+        for wire in [IdWire::Legacy, IdWire::DecimalString] {
+            assert!(check_read_record(&facts, &decl, &good, "입력", wire).is_ok());
+            for bad in [
+                json!({"record":{"detail":{"active":true,"scores":[]}}}),
+                json!({"record":{"name":null,"note":null,"detail":{"active":true,"scores":[]}}}),
+                json!({"record":{"name":null,"detail":{"active":true,"scores":[1,2,3]}}}),
+                json!({"record":{"name":null,"detail":{"active":1,"scores":[]}}}),
+                json!({"record":{"name":null,"detail":{"active":true,"scores":[],"extra":true}}}),
+                json!({"record":{"name":"x".repeat(4097),"detail":{"active":true,"scores":[]}}}),
+            ] {
+                assert_eq!(check_read_record(&facts, &decl, &bad, "입력", wire).unwrap_err().code, "WIRE.BAD_VALUE");
+                assert_eq!(check_read_record(&facts, &decl, &bad, "출력", wire).unwrap_err().code, "WIRE.OUTPUT_INVALID");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
 mod typed_list_tests {
     use super::*;
 

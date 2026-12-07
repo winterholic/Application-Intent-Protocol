@@ -62,7 +62,9 @@ fn value_type(facts: &Value, ty: &str) -> String {
 fn try_value_type(facts: &Value, ty: &str) -> Option<String> {
     let base = ty.trim_end_matches('?');
     let clean = if let Some((name, _)) = base.split_once('(') { name } else { base };
-    let t = if let Some((element, _)) = spike_v1_fixture::sema::list_type(clean) {
+    let t = if spike_v1_fixture::sema::record_type(clean).is_some() {
+        record_alias(clean)
+    } else if let Some((element, _)) = spike_v1_fixture::sema::list_type(clean) {
         format!("list[{}]", try_value_type(facts, element)?)
     } else if let Some(resource) = clean.strip_prefix("Ref<").or_else(|| clean.strip_prefix("Id<")).and_then(|s| s.strip_suffix('>')) {
         if resource == "principal" {
@@ -92,6 +94,52 @@ fn try_value_type(facts: &Value, ty: &str) -> Option<String> {
     Some(if ty.ends_with('?') { format!("Optional[{t}]") } else { t })
 }
 
+fn record_alias(ty: &str) -> String {
+    format!("__AipRecord_{}", super::fingerprint_of(ty))
+}
+
+fn push_record_alias(s: &mut String, facts: &Value, ty: &str, seen: &mut std::collections::BTreeSet<String>) {
+    let base = ty.trim_end_matches('?');
+    let Some(fields) = spike_v1_fixture::sema::record_type(base) else { return };
+    if !seen.insert(base.to_string()) {
+        return;
+    }
+    // Emit nested types first so functional TypedDicts evaluate on Python 3.9.
+    for (_, _, field_ty) in &fields {
+        push_record_alias(s, facts, field_ty, seen);
+    }
+    let name = record_alias(base);
+    let fields = fields
+        .iter()
+        .map(|(key, optional, ty)| {
+            let ty = value_type(facts, ty);
+            let ty = if *optional { format!("NotRequired[{ty}]") } else { ty };
+            format!("{key:?}: {ty}")
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    writeln!(s, "{name} = TypedDict({name:?}, {{{fields}}})").unwrap();
+}
+
+fn push_record_aliases(s: &mut String, facts: &Value) {
+    let mut seen = std::collections::BTreeSet::new();
+    let operations = facts["operations"].as_object().into_iter().flat_map(|ops| ops.values());
+    let extensions = facts["resources"]
+        .as_object()
+        .into_iter()
+        .flat_map(|resources| resources.values())
+        .flat_map(|rf| rf["extensions"].as_object().into_iter().flat_map(|extensions| extensions.values()));
+    for contract in operations.chain(extensions) {
+        for side in ["input", "output"] {
+            for field in contract[side].as_array().into_iter().flatten() {
+                if let Some(ty) = field[1].as_str() {
+                    push_record_alias(s, facts, ty, &mut seen);
+                }
+            }
+        }
+    }
+}
+
 /// Apply input TypedDicts and checked-name helpers. Input optionality is independent of nullability.
 /// Helpers delegate to the installed Python SDK, preserving key/recovery and server validation.
 pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
@@ -115,6 +163,7 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
         let scalar = if spike_v2_read::id_wire::id_kind(facts, res) == "uuid" { "str" } else { scalar };
         writeln!(s, "{res}Id = NewType(\"{res}Id\", {scalar})").unwrap();
     }
+    push_record_aliases(&mut s, facts);
     let mut all_read_results = Vec::new();
     let mut all_apply_inputs = Vec::new();
     for (res, rf) in facts["resources"].as_object().unwrap() {
