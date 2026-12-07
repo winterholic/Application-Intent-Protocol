@@ -74,3 +74,16 @@ resource Sale {
     assert!(!contract_ts_with_all_extensions(&excluded, wire).contains("traverseDepth"));
     assert_ne!(contract_fingerprint_with_all_extensions(&facts, wire), contract_fingerprint_with_all_extensions(&shallow, wire));
 }
+
+#[test]
+fn full_text_is_an_explicit_generated_read_filter() {
+    let source = SOURCE.replace("fields { id: Id; category: Category? }", "fields { id: Id; category: Category?; body: Text }")
+        .replace("select id\n    traverse", "select id, body\n    filter body.fullText\n    traverse");
+    let facts = load_str(&source, Form::A).unwrap().execution;
+    let wire = IdWire::DecimalString;
+    let ts = contract_ts_with_all_extensions(&facts, wire);
+    assert!(ts.contains(r#"filter: "body.fullText";"#), "{ts}");
+    assert!(ts.contains("body: string;"), "{ts}");
+    let old = load_str(&source.replace("body.fullText", "body.eq"), Form::A).unwrap().execution;
+    assert_ne!(contract_fingerprint_with_all_extensions(&facts, wire), contract_fingerprint_with_all_extensions(&old, wire));
+}
