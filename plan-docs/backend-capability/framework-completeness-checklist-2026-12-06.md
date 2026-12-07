@@ -61,7 +61,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [ ] **DATA-07 [P1] 집계 타입 확장 [IMPLEMENTED_UNVERIFIED]** — Decimal min/max 및 필요한 standalone/row aggregate 타입 지원 범위 대조. **수용:** 빈 집합, precision, null, overflow 일관성.
 - [ ] **DATA-08 [P1] 관계 필드 필터 [IMPLEMENTED_UNVERIFIED]** — 허용된 to-one/to-many 경로의 필터 및 exists/any/all 의미 검토. **수용:** 숨겨진 관계·필드가 필터 오라클이 되지 않고 결과 일치.
 - [ ] **DATA-09 [P1] 관계 필드 정렬 [IMPLEMENTED_UNVERIFIED]** — 권한이 있는 관계의 정렬과 tie-break. **수용:** null 관계·중복·권한 거절·cursor 테스트.
-- [ ] **DATA-10 [P1] 다단계 관계 탐색** — 중첩 traverse와 fan-out/depth 비용 계산. **수용:** 2~3단계 조회의 정책 상속 및 상한 검증.
+- [ ] **DATA-10 [P1] 다단계 관계 탐색 [IMPLEMENTED_UNVERIFIED]** — 중첩 traverse와 fan-out/depth 비용 계산. **수용:** 2~3단계 조회의 정책 상속 및 상한 검증.
 - [ ] **DATA-11 [P1] NULL cursor 페이지 [IMPLEMENTED_UNVERIFIED]** — 정렬 방향 및 null first/last, 복합 keyset. **수용:** 중복·누락 없이 전체 페이지 순회.
 - [ ] **DATA-12 [P1] 복합 검색 조건 [IMPLEMENTED_UNVERIFIED]** — 안전한 AND/OR/NOT 및 관련 predicate, 필터 조합 한도. **수용:** 중첩·빈 조건·SQL injection·비용 우회 반례.
 - [ ] **DATA-13 [P1] Full-text search** — PoC와 제품 격차 조사, 언어·랭킹·색인·검색 권한을 제한 선언으로 제공. **수용:** PG tsvector 등 실제 검색 및 비인가 결과 제외.
@@ -342,6 +342,8 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 | G-02/G-04/G-05 | IN_PROGRESS | [d0cab0ec](https://github.com/winterholic/Application-Intent-Protocol/commit/d0cab0ec), [e0771776](https://github.com/winterholic/Application-Intent-Protocol/commit/e0771776), [f1c8c84e](https://github.com/winterholic/Application-Intent-Protocol/commit/f1c8c84e) | parser의 report/reportSum/relationFilter/relationSort/nullableCursor/booleanFilter와 진단 키 registry 동기화; syntax card 두 행 및 누락 advisory 세 항목 동기화 | 2b268f10 Linux worker jobs 및 PostOrder diagnostics 실패 로그; registry/card 원문과 문서 대조; generator 실제 실행 미실시 | diagnostics golden 및 전체 문서 정합성 CI 확인 |
 | G-02/G-05, 기존 RUN-10/11 | IN_PROGRESS | [274f24fe](https://github.com/winterholic/Application-Intent-Protocol/commit/274f24fe), [40442092](https://github.com/winterholic/Application-Intent-Protocol/commit/40442092) | job_breaker 회귀를 기존 안전한 HTTP FAILED retryableHttp journal 계약에 맞춤; circuit-open/connection refused/OAuth marker 정확 확인, redrive 시 digest 유지 및 SUCCEEDED 확인 | 2b268f10 Linux worker jobs의 job_breaker 두 실패를 실제 로그에서 확인; durable.rs marker/재개 코드와 대조; runtime 변경 없음, 새 회귀 실행 미확인 | 동일 입력 redrive, UNKNOWN 재전송 금지 및 Node/Python 실DB 검증. 별도 Verify isolation /proc 관측 실패, Dependencies yanked pin-project-lite 및 npm 취약점, release gate 실패는 미해결 |
 
+| DATA-10 | IMPLEMENTED_UNVERIFIED (bounded PostgreSQL to-one) | [8b25729e](https://github.com/winterholic/Application-Intent-Protocol/commit/8b25729e), [bf324c83](https://github.com/winterholic/Application-Intent-Protocol/commit/bf324c83), [38395b83](https://github.com/winterholic/Application-Intent-Protocol/commit/38395b83), [7848d67c](https://github.com/winterholic/Application-Intent-Protocol/commit/7848d67c), [a93b71dc](https://github.com/winterholic/Application-Intent-Protocol/commit/a93b71dc), [8d2b3f3f](https://github.com/winterholic/Application-Intent-Protocol/commit/8d2b3f3f) | 기존 traverse 재사용, enclosing select allowlist와 target traverse 이중 확인; root depth 3/4 (루트=1), 최대 3 hops; 각 hop의 source field/target row 정책, nullable output, 관계 비용 누적; TS 생성 및 응답 validation | Rust planner/PG/SDK codegen 회귀 작성, 실행 미확인. 별도 로컬 TypeScript 축약 타입 probe strict/noEmit 통과(3-hop 타입·nullable·depth2/미허용 필드 거절); 저장소 전체 TS 검증은 아님 | nested 1:N/fan-out, MySQL, Python SDK, HTTP/service 실행·암호화/UUID 및 전체 fmt/clippy 검증, 공식 지원 검토. 기존 depth>=3 및 사용 가능한 nested edge가 있는 생성 계약은 depth descriptor/fingerprint가 변경됨; 나머지 생성 계약 변경 의도 없음. |
+
 작업자가 실제로 상태를 변경할 때 행을 추가/갱신한다. 여러 작업을 한 커밋으로 묶었더라도 각각 ID와 증거를 연결한다. 실패 결과도 보존한다. 기존 안정화 문서의 진행 기록을 여기로 복제하지 않고 해당 항목/커밋을 참조한다.
 
 
@@ -378,3 +380,5 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 - 2026-12-07: DATA-12 booleanFilter opt-in budget, separate filterTree read contract, recursive AND/OR/NOT, depth 4/64 nodes/32 leaves/10 siblings, reuse existing bound scalar predicates, reject references/aggregates/encrypted/guarded fields and concurrent flat filter. SQL three-valued semantics; cost weighted by leaves. TS generated conditional type and PG regression authored, execution verification pending. DATA-10 nested traversal remains open.
 
 - 2026-12-07: 고정 2b268f10 CI 실패 로그 기반 DATA-12 fmt 및 추가 leaf/cost 회귀, compiler 진단 registry/문서, 기존 HTTP journal 회귀 정합성 개선을 main 반영. 실행 결과는 미확정. Dependency audit, 격리 및 release gate 잔여 실패 별도 추적. 공식 지원 승격/출시 없음.
+
+- 2026-12-07: DATA-10의 PostgreSQL to-one 2~3 hop 후보를 기존 선언/루트 budget으로 연결, TS 계약 및 응답 검증 추가. 다단계 1:N·Python·실DB 실행 증거 및 공식 지원 판정은 미완. 체크 완료하지 않음.
