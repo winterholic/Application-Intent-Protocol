@@ -2,7 +2,7 @@ import { connect, isIdWire, validResultId, type ApplyOptions } from "./transport
 import { createJobsClient } from "./jobs.ts";
 import { createInfrastructureClient } from "./infrastructure.ts";
 import { createRagClient } from "./rag.ts";
-import type { ContractBinding, ContractShape, Root, SelectItem, CheckSel, FilterItem, SortItem, Row, DeepReadonly, ApplyBinding, ApplyContractShape, ApplyRequest, ApplyResult, PendingResult, IdWireKind, WriteBinding, CreateContractShape, ComposeContractShape, BundleRequest, BundleBuilder, Created, BundleResult, ComposeRequest, ComposeResult, PendingWrite, ExtensionContractShape, ExtensionDescriptors, OperationDescriptors, ScalarDescriptor, ReadDescriptors, WriteExtensionDescriptors, WriteExtensionResult, OffsetOpt, CursorOpt, ReportRoot, ReportRow, ReportOptions } from "../../spike-v5-sdk/sdk/generic.ts";
+import type { ContractBinding, ContractShape, Root, SelectItem, CheckSel, FilterItem, SortItem, Row, DeepReadonly, ApplyBinding, ApplyContractShape, ApplyRequest, ApplyResult, PendingResult, IdWireKind, WriteBinding, CreateContractShape, ComposeContractShape, BundleRequest, BundleBuilder, Created, BundleResult, ComposeRequest, ComposeResult, PendingWrite, ExtensionContractShape, ExtensionDescriptors, OperationDescriptors, ScalarDescriptor, ReadDescriptors, WriteExtensionDescriptors, WriteExtensionResult, OffsetOpt, CursorOpt, ReportRoot, ReportRow, ReportOptions, FilterOpt } from "../../spike-v5-sdk/sdk/generic.ts";
 
 export function connectTypedApply<C extends ContractShape<C>, A extends ApplyContractShape<A>, Cr extends CreateContractShape<Cr> = {}, Cp extends ComposeContractShape<Cp> = {}>(base: string, token: string | null, binding: ApplyBinding<C, A> & WriteBinding<Cr, Cp>, fetchImpl: typeof fetch = fetch) {
   const idWire = binding?.idWire;
@@ -150,10 +150,9 @@ function typedClient<C extends ContractShape<C>>(base: string, token: string | n
     read<R extends Root<C>, const S extends readonly SelectItem<C, R>[]>(query: {
       readonly read: R;
       readonly select: S & CheckSel<S>;
-      readonly filter?: readonly FilterItem<C, R>[];
       readonly sort?: readonly SortItem<C, R>[];
       readonly limit?: number;
-    } & OffsetOpt<C, R> & CursorOpt<C, R>): Promise<ReadEnvelope<Row<C, R, S>>> {
+    } & OffsetOpt<C, R> & CursorOpt<C, R> & FilterOpt<C, R>): Promise<ReadEnvelope<Row<C, R, S>>> {
       return client.read(query) as Promise<ReadEnvelope<Row<C, R, S>>>;
     },
   };

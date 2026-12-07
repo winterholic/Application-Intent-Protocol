@@ -230,7 +230,7 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
         }
         if let Some((x, xs)) = get(ro, "budget") {
             let bo = obj(x, xs, "budget")?;
-            keys(bo, &["rows", "depth", "deadline", "cost", "offset", "cursor", "nullableCursor"], "budget")?;
+            keys(bo, &["rows", "depth", "deadline", "cost", "offset", "cursor", "nullableCursor", "booleanFilter"], "budget")?;
             let mut b = Budget { span: xs, ..Default::default() };
             if let Some((v, vs)) = get(bo, "rows") {
                 b.rows = Some(int(v, vs, "rows")?);
@@ -252,6 +252,9 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
             }
             if let Some((v, vs)) = get(bo, "nullableCursor") {
                 b.nullable_cursor = boolean(v, vs, "nullableCursor")?;
+            }
+            if let Some((v, vs)) = get(bo, "booleanFilter") {
+                b.boolean_filter = boolean(v, vs, "booleanFilter")?;
             }
             e.budget = Some(b);
         }

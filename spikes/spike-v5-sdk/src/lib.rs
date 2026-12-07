@@ -467,6 +467,9 @@ fn generate_contract(facts: &Value, wire: IdWire) -> String {
         if ex["budget"]["nullableCursor"] == true {
             writeln!(s, "    nullableCursor: true;").unwrap();
         }
+        if ex["budget"]["booleanFilter"] == true {
+            writeln!(s, "    treeFilter: {};", union(&ex["treeFilter"])).unwrap();
+        }
         writeln!(s, "  }};").unwrap();
     }
     s.push_str("}\n");

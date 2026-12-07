@@ -17,10 +17,9 @@ export function client(send: Transport) {
     read<R extends Root, const S extends readonly SelectItem<R>[]>(q: {
       readonly read: R;
       readonly select: S & CheckSel<S>;
-      readonly filter?: readonly FilterItem<R>[];
       readonly sort?: readonly SortItem<R>[];
       readonly limit?: number;
-    } & G.OffsetOpt<Contract, R> & G.CursorOpt<Contract, R>): Promise<Row<R, S>[]> {
+    } & G.OffsetOpt<Contract, R> & G.CursorOpt<Contract, R> & G.FilterOpt<Contract, R>): Promise<Row<R, S>[]> {
       return send(q) as Promise<Row<R, S>[]>;
     },
   };

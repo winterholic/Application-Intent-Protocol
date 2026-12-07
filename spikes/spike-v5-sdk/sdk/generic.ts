@@ -212,6 +212,14 @@ type FilterForKey<C extends ContractShape<C>, R extends keyof C, K extends strin
 export type FilterItem<C extends ContractShape<C>, R extends keyof C> = {
   [K in C[R]["filter"] & string]: FilterForKey<C, R, K>;
 }[C[R]["filter"] & string];
+export type FilterTree<C extends ContractShape<C>, R extends keyof C> =
+  | (C[R] extends {readonly treeFilter: infer K extends string} ? FilterForKey<C, R, K> : never)
+  | {readonly and: readonly FilterTree<C, R>[]; readonly or?: never; readonly not?: never; readonly field?: never}
+  | {readonly or: readonly FilterTree<C, R>[]; readonly and?: never; readonly not?: never; readonly field?: never}
+  | {readonly not: FilterTree<C, R>; readonly and?: never; readonly or?: never; readonly field?: never};
+export type FilterOpt<C extends ContractShape<C>, R extends keyof C> =
+  | {readonly filter?: readonly FilterItem<C, R>[]; readonly filterTree?: never}
+  | (C[R] extends {readonly treeFilter: string} ? {readonly filter?: never; readonly filterTree: FilterTree<C, R>} : never);
 export type SortItem<C extends ContractShape<C>, R extends keyof C> = { readonly field: C[R]["sort"] & string; readonly dir?: "asc" | "desc" };
 
 /** offset은 budget이 opt-in한 resource에만 연다. 값 범위(0..=maxOffset)는 타입이 아니라 서버가 검사한다. */
@@ -230,10 +238,9 @@ export type CursorOpt<C extends ContractShape<C>, R extends keyof C> = C[R] exte
 export type Query<C extends ContractShape<C>, R extends Root<C>> = {
   readonly read: R;
   readonly select: readonly SelectItem<C, R>[];
-  readonly filter?: readonly FilterItem<C, R>[];
   readonly sort?: readonly SortItem<C, R>[];
   readonly limit?: number;
-} & OffsetOpt<C, R> & CursorOpt<C, R>;
+} & OffsetOpt<C, R> & CursorOpt<C, R> & FilterOpt<C, R>;
 
 type U2I<U> = (U extends unknown ? (x: U) => void : never) extends (x: infer I) => void ? I : never;
 type Simplify<T> = { [K in keyof T]: T[K] } & {};

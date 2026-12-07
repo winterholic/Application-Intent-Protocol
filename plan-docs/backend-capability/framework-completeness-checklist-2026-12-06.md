@@ -63,7 +63,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [ ] **DATA-09 [P1] 관계 필드 정렬 [IMPLEMENTED_UNVERIFIED]** — 권한이 있는 관계의 정렬과 tie-break. **수용:** null 관계·중복·권한 거절·cursor 테스트.
 - [ ] **DATA-10 [P1] 다단계 관계 탐색** — 중첩 traverse와 fan-out/depth 비용 계산. **수용:** 2~3단계 조회의 정책 상속 및 상한 검증.
 - [ ] **DATA-11 [P1] NULL cursor 페이지 [IMPLEMENTED_UNVERIFIED]** — 정렬 방향 및 null first/last, 복합 keyset. **수용:** 중복·누락 없이 전체 페이지 순회.
-- [ ] **DATA-12 [P1] 복합 검색 조건** — 안전한 AND/OR/NOT 및 관련 predicate, 필터 조합 한도. **수용:** 중첩·빈 조건·SQL injection·비용 우회 반례.
+- [ ] **DATA-12 [P1] 복합 검색 조건 [IMPLEMENTED_UNVERIFIED]** — 안전한 AND/OR/NOT 및 관련 predicate, 필터 조합 한도. **수용:** 중첩·빈 조건·SQL injection·비용 우회 반례.
 - [ ] **DATA-13 [P1] Full-text search** — PoC와 제품 격차 조사, 언어·랭킹·색인·검색 권한을 제한 선언으로 제공. **수용:** PG tsvector 등 실제 검색 및 비인가 결과 제외.
 - [ ] **DATA-14 [P2] Window function** — 순위/이동 평균/누적 합 등 반복 수요 우선; 무제한 SQL 노출 금지. **수용:** partition/order/frame 결과 및 비용 oracle.
 - [ ] **DATA-15 [P2] 복잡한 서브쿼리·CTE** — 대표 업무에서 필요한 상관 조회와 중간 집합을 안전한 조합으로 제공할지 검토. **수용:** 최소 2개 실제 사례, 정책·budget 적용; 임의 SQL 허용을 전제하지 않음.
@@ -370,3 +370,5 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 - 2026-12-07: 46d73a62 CI formatting 실패 네 곳의 로그 기준 수정, 관계 필터/정렬 문법 카드 및 SDK 생성 회귀 추가. 6255b1e4 전체 검증 실패의 다른 원인(격리 시험·update-effect 진단)은 별도 추적. DATA-08/09 실행 검증 대기.
 
 - 2026-12-07: DATA-11 opt-in nullableCursor added; existing cursor contract unchanged. Previous full Verify revealed invalid test declarations (nonnullable access argument null comparison, missing actor); corrected fixtures rather than relaxing compiler policy. Durable/commit/webhook regressions remain separate.
+
+- 2026-12-07: DATA-12 booleanFilter opt-in budget, separate filterTree read contract, recursive AND/OR/NOT, depth 4/64 nodes/32 leaves/10 siblings, reuse existing bound scalar predicates, reject references/aggregates/encrypted/guarded fields and concurrent flat filter. SQL three-valued semantics; cost weighted by leaves. TS generated conditional type and PG regression authored, execution verification pending. DATA-10 nested traversal remains open.

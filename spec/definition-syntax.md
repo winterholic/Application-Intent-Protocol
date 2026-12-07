@@ -80,6 +80,7 @@
 | `offset` | `offset N` | offset 페이징을 허용하고 그 상한을 둔다(선택) |
 | `cursor` | `cursor` | cursor 페이징을 허용한다(선택). id와 sort 필드가 select에 있어야 한다 |
 | `nullableCursor` | `nullableCursor` | main 후보. cursor와 함께 선언하면 공개 nullable 정렬 필드의 null 경계를 허용한다. ASC NULL 마지막, DESC NULL 처음 |
+| `booleanFilter` | `booleanFilter` | main 후보. 공개 scalar filter의 AND/OR/NOT 트리 opt-in. 기존 filter와 동시 사용 불가, depth 4, leaf 32, node 64 |
 
 ### traverse
 

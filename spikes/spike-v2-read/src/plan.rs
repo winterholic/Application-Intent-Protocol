@@ -700,6 +700,52 @@ fn compile_filters(context: &mut FilterContext<'_, '_>, fl: &Value) -> Result<Ve
     Ok(wh)
 }
 
+/// Bounded AND/OR/NOT tree. SQL three-valued logic is intentional; NOT NULL is unknown, not true.
+fn compile_filter_tree(context: &mut FilterContext<'_, '_>, node: &Value, depth: usize, counts: &mut (usize, usize)) -> Result<String, Reject> {
+    counts.0 += 1;
+    if depth > 4 || counts.0 > 64 {
+        return rej("WIRE.OR_LIST_EXCEEDED", "filterTree depth or node limit exceeded");
+    }
+    let o = node.as_object().ok_or_else(|| Reject { code: "WIRE.BAD_REQUEST", msg: "filterTree node must be an object".into() })?;
+    for key in ["and", "or", "not"] {
+        if let Some(children) = o.get(key) {
+            keys(o, &[key], "filterTree group")?;
+            if key == "not" {
+                let sql = compile_filter_tree(context, children, depth + 1, counts)?;
+                return Ok(format!("(NOT {sql})"));
+            }
+            let items = children.as_array().ok_or_else(|| Reject { code: "WIRE.BAD_REQUEST", msg: "filterTree group must be an array".into() })?;
+            if items.is_empty() || items.len() > MAX_OR_CONDITIONS {
+                return rej("WIRE.OR_LIST_EXCEEDED", "filterTree group must contain 1 to 10 children");
+            }
+            let mut parts = Vec::new();
+            for child in items {
+                parts.push(compile_filter_tree(context, child, depth + 1, counts)?);
+            }
+            return Ok(format!("({})", parts.join(if key == "and" { " AND " } else { " OR " })));
+        }
+    }
+    counts.1 += 1;
+    if counts.1 > MAX_FILTER_CONDITIONS {
+        return rej("WIRE.OR_LIST_EXCEEDED", "filterTree leaf limit exceeded");
+    }
+    let field = o.get("field").and_then(Value::as_str).unwrap_or("");
+    let op = o.get("op").and_then(Value::as_str).unwrap_or("");
+    let key = format!("{field}.{op}");
+    let ty = context.rf["fields"][field]["ty"].as_str().unwrap_or("").trim_end_matches('?');
+    // NOT must not invert visibility checks on references or expose blind indexes.
+    if !context.ex["treeFilter"].as_array().is_some_and(|v| v.iter().any(|x| x == &key))
+        || context.ex["select"][field] != "field"
+        || !context.rf["fieldRead"][field].is_null()
+        || context.rf["fields"][field].get("encrypted").is_some()
+        || !(matches!(ty, "Int" | "Text" | "Email" | "Url" | "Bool" | "Date" | "Time")
+            || crate::scalar::decimal_type(ty).is_some() || ty.starts_with("Enum<"))
+    {
+        return rej("WIRE.FILTER_NOT_ALLOWED", "filterTree requires a declared exposed unguarded scalar filter");
+    }
+    compile_filter_item(context, o).map(|(_, sql)| sql)
+}
+
 fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller, wire: crate::id_wire::IdWire) -> Result<Plan, Reject> {
     let o = req.as_object().ok_or_else(|| Reject { code: "WIRE.BAD_REQUEST", msg: "요청은 객체".into() })?;
     if o.contains_key("aggregate") {
@@ -716,6 +762,13 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
     // after(keyset cursor)도 같은 방식으로 budget `cursor` 선언이 있을 때만 키를 연다.
     let cursor_on = facts["resources"][o.get("read").and_then(Value::as_str).unwrap_or("")]["exposeRead"]["budget"]["cursor"] == true;
     let mut allowed: Vec<&str> = vec!["read", "select", "filter", "sort", "limit"];
+    let tree_on = facts["resources"][o.get("read").and_then(Value::as_str).unwrap_or("")]["exposeRead"]["budget"]["booleanFilter"] == true;
+    if tree_on {
+        allowed.push("filterTree");
+    }
+    if o.contains_key("filterTree") && o.contains_key("filter") {
+        return rej("WIRE.BAD_REQUEST", "filter and filterTree are mutually exclusive");
+    }
     if max_offset.is_some() {
         allowed.push("offset");
     }
@@ -934,6 +987,15 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
         let f_wh = compile_filters(&mut filter_context, fl)?;
         n_agg += filter_context.aggregate_filters;
         wh.extend(f_wh);
+    }
+
+    if let Some(tree) = o.get("filterTree") {
+        let mut context =
+            FilterContext { dialect, facts, res, rf, ex, cx: &mut cx, alias: &t, wire, allow_aggregate_filters: false, aggregate_filters: 0 };
+        let mut counts = (0, 0);
+        wh.push(compile_filter_tree(&mut context, tree, 1, &mut counts)?);
+        // Count each tree leaf in the existing per-row estimated cost; never claim this bounds actual scans.
+        n_fp += counts.1;
     }
 
     let mut order = vec![];

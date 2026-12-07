@@ -2808,11 +2808,29 @@ impl<'a> Ctx<'a> {
                 if b.nullable_cursor {
                     bj["nullableCursor"] = json!(true);
                 }
+                if b.boolean_filter {
+                    bj["booleanFilter"] = json!(true);
+                }
                 bj
             }
         };
         let root = !budget.is_null();
         let mut out = json!({ "select": kinds, "filter": filters, "sort": sorts, "traverse": trav, "budget": budget, "rootQueryable": root });
+        if out["budget"]["booleanFilter"] == true {
+            let mut tree = BTreeSet::new();
+            for (field, op, _) in &e.filter {
+                let supported = self.field_tt(&r.name, field).is_some_and(|t| {
+                    matches!(t.ty, Ty::Int | Ty::Decimal(..) | Ty::Text | Ty::Email | Ty::Url | Ty::Bool | Ty::Date | Ty::Time | Ty::Enum(_))
+                });
+                if supported && out["select"][field] == "field" && !r.fields.iter().any(|f| &f.name == field && f.ty.encrypted.is_some()) {
+                    tree.insert(format!("{field}.{op}"));
+                }
+            }
+            if tree.is_empty() {
+                self.d("DEF.BAD_BUDGET", "booleanFilter requires at least one exposed unguarded scalar filter", e.span);
+            }
+            out["treeFilter"] = json!(tree);
+        }
         if !e.relation_filter.is_empty() || !e.relation_sort.is_empty() {
             if !root || out["budget"]["depth"].as_i64().unwrap_or(0) < 2 {
                 self.d("DEF.BAD_BUDGET", "relation query requires a root budget with depth >= 2", e.span);
