@@ -51,6 +51,31 @@ fn tree_validates_shape_boundaries_and_declarations() {
     assert!(plan_read(&f, &both, &caller()).is_err());
 }
 
+#[test]
+fn tree_leaf_budget_counts_nested_predicates() {
+    let f = load_str(DEF, Form::A).unwrap().execution;
+    let leaf = json!({"field":"n","op":"gte","value":2});
+    let group = json!({"or":vec![leaf.clone();8]});
+    let mut request = query(json!({"and":vec![group.clone();4]}));
+    request["limit"] = json!(1);
+    let plan = plan_read(&f, &request, &caller()).unwrap();
+    let mut single = query(leaf.clone());
+    single["limit"] = json!(1);
+    let single_cost = plan_read(&f, &single, &caller()).unwrap().cost;
+    assert!(plan.cost > single_cost, "nested leaves must contribute to the estimated cost");
+
+    request["filterTree"] = json!({"and":[group.clone(),group.clone(),group.clone(),group,leaf]});
+    let err = plan_read(&f, &request, &caller()).err().expect("33 leaves must be rejected");
+    assert_eq!(err.code, "WIRE.OR_LIST_EXCEEDED");
+
+    let mut constrained = f.clone();
+    constrained["resources"]["Entry"]["exposeRead"]["budget"]["cost"] = json!(single_cost);
+    let mut multiple = query(json!({"and":[{"field":"n","op":"gte","value":2},{"field":"title","op":"eq","value":"a"}]}));
+    multiple["limit"] = json!(1);
+    let err = plan_read(&constrained, &multiple, &caller()).err().expect("nested filters must respect the cost budget");
+    assert_eq!(err.code, "WIRE.COST_EXCEEDED");
+}
+
 #[tokio::test]
 async fn nested_boolean_logic_matches_sql_null_and_row_policy() {
     sqlgen::set_schema(&format!("aip_filter_tree_{}", std::process::id()));
