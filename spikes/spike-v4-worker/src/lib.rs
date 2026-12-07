@@ -875,6 +875,34 @@ fn managed_call_frame(message: &Value) -> Result<(&str, &str), Reject> {
 }
 
 #[cfg(test)]
+mod typed_list_tests {
+    use super::*;
+
+    #[test]
+    fn list_domains_match_at_legacy_and_typed_worker_boundaries() {
+        let facts = json!({});
+        let decl = json!([["items", "List<Int,2>", null], ["labels", "List<Text,2>?", null]]);
+        for wire in [IdWire::Legacy, IdWire::DecimalString] {
+            let good = json!({"items":[-9007199254740991i64, 9007199254740991i64],"labels":null});
+            assert!(check_read_record(&facts, &decl, &good, "입력", wire).is_ok());
+            for bad in [
+                json!({"items":[1,2,3],"labels":null}),
+                json!({"items":[true],"labels":null}),
+                json!({"items":[null],"labels":null}),
+                json!({"items":[9007199254740992u64],"labels":null}),
+                json!({"items":[]}),
+                json!({"items":[],"labels":["가".repeat(1366)]}),
+                json!({"items":[],"labels":[["nested"]]}),
+                json!({"items":[],"labels":null,"extra":true}),
+            ] {
+                assert_eq!(check_read_record(&facts, &decl, &bad, "입력", wire).unwrap_err().code, "WIRE.BAD_VALUE");
+                assert_eq!(check_read_record(&facts, &decl, &bad, "출력", wire).unwrap_err().code, "WIRE.OUTPUT_INVALID");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
 mod managed_call_frame_tests {
     use super::*;
 
