@@ -157,6 +157,29 @@ def _operation_scalar(value: object, descriptor: dict, wire: str) -> bool:
     kind = descriptor.get("type")
     if not isinstance(kind, str):
         return False
+    if kind.startswith("List<"):
+        match = re.fullmatch(r"List<(Text|Int|Bool),([1-9][0-9]?)>", kind)
+        if match is None or int(match[2]) > 64:
+            return False
+        if value is None:
+            return descriptor.get("nullable") is True
+        if type(value) is not list or len(value) > int(match[2]):
+            return False
+        for item in value:
+            if match[1] == "Text":
+                if type(item) is not str or "\0" in item:
+                    return False
+                try:
+                    if len(item.encode("utf-8")) > 4096:
+                        return False
+                except UnicodeEncodeError:
+                    return False
+            elif match[1] == "Int":
+                if type(item) is not int or not -9007199254740991 <= item <= 9007199254740991:
+                    return False
+            elif type(item) is not bool:
+                return False
+        return True
     if value is None:
         return kind == "Json" or descriptor.get("nullable") is True
     bounds = descriptor.get("range")
