@@ -41,6 +41,20 @@ class FakeServer:
 
 
 class PythonSdkTest(unittest.TestCase):
+    def test_worker_numeric_contract_preserves_int64_and_rejects_nonfinite(self):
+        from aip_sdk import validate_operation_output
+
+        fields = {"exact": {"type": "Int64"}, "approx": {"type": "Float", "nullable": True}}
+        for exact in ("-9223372036854775808", "9223372036854775807", "9007199254740993", "0"):
+            good = {"exact": exact, "approx": 0.125}
+            self.assertEqual(validate_operation_output(good, fields, "safe-number-v13"), good)
+        for exact in ("9223372036854775808", "-9223372036854775809", "-0", "01", "+1", 1):
+            with self.assertRaises(AipError):
+                validate_operation_output({"exact": exact, "approx": None}, fields, "safe-number-v13")
+        for approx in (float("nan"), float("inf"), float("-inf"), "NaN", True, 10**1000):
+            with self.assertRaises(AipError):
+                validate_operation_output({"exact": "1", "approx": approx}, fields, "safe-number-v13")
+
     def test_nested_record_optional_and_nullable_are_independent(self):
         from aip_sdk import validate_operation_output
 

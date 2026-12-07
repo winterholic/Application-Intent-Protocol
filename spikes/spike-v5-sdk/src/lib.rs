@@ -289,7 +289,8 @@ fn ts_type(facts: &Value, ty: &str) -> String {
     } else {
         match base {
             "Text" | "Email" | "Url" | "Time" | "Date" => "string".into(),
-            "Int" => "number".into(),
+            "Int" | "Float" => "number".into(),
+            "Int64" => "string".into(),
             "Bool" => "boolean".into(),
             decimal if decimal.starts_with("Decimal<") && decimal.ends_with('>') => "string".into(),
             other => format!("unknown /* {other} */"),

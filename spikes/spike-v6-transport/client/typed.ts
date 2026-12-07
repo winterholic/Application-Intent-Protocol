@@ -277,6 +277,12 @@ function validScalar(value: unknown, d: ScalarDescriptor, wire: IdWireKind, dept
     case "Bool": return typeof value === "boolean";
     // The JS decoder rejects an Int that cannot retain its exact integer value.
     case "Int": return typeof value === "number" && Number.isSafeInteger(value);
+    case "Int64": {
+      if (typeof value !== "string" || value.length > 20 || !/^(0|-?[1-9][0-9]*)$/.test(value)) return false;
+      const n = BigInt(value);
+      return n >= -9223372036854775808n && n <= 9223372036854775807n && n.toString() === value;
+    }
+    case "Float": return typeof value === "number" && Number.isFinite(value);
     case "Text": case "Url": return typeof value === "string" && !value.includes("\0");
     case "Email": return typeof value === "string" && validEmail(value);
     case "Date": return typeof value === "string" && validDate(value);

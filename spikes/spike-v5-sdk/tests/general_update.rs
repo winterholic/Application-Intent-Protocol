@@ -126,3 +126,26 @@ operation read collect { input { text: Text }
         assert!(load_str(&bad, Form::A).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn worker_numeric_types_keep_int64_strings_and_approximate_float_separate() {
+    let source = r#"actor Member resource Member { fields { id: Id } }
+operation read measure { input { label: Text } output { exact: Int64; approx: Float? }
+  allow actor != null effect none deadline 2s implementation "measure" }"#;
+    let facts = load_str(source, Form::A).unwrap().execution;
+    let ts = spike_v5_sdk::contract_ts_with_all_extensions(&facts, IdWire::DecimalString);
+    let py = spike_v5_sdk::contract_module_python(&facts, IdWire::DecimalString);
+    assert!(ts.contains("exact: string;"), "{ts}");
+    assert!(ts.contains("approx: number | null;"), "{ts}");
+    assert!(ts.contains(r#""type":"Int64""#), "{ts}");
+    assert!(ts.contains(r#""type":"Float""#), "{ts}");
+    assert!(py.contains(r#""exact": str"#), "{py}");
+    assert!(py.contains("Optional[float]"), "{py}");
+    for invalid in [
+        source.replace("label: Text", "label: Float"),
+        source.replace("id: Id", "id: Id; value: Int64"),
+        source.replace("exact: Int64", "exact: Int64(0..9)"),
+    ] {
+        assert!(load_str(&invalid, Form::A).is_err(), "{invalid}");
+    }
+}

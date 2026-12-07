@@ -224,6 +224,16 @@ def _operation_scalar(value: object, descriptor: dict, wire: str, depth: int = 0
         return type(value) is bool
     if kind == "Int":
         return type(value) is int and -9007199254740991 <= value <= 9007199254740991
+    if kind == "Int64":
+        return (type(value) is str and len(value) <= 20
+                and re.fullmatch(r"0|-?[1-9][0-9]*", value) is not None
+                and -9223372036854775808 <= int(value) <= 9223372036854775807)
+    if kind == "Float":
+        import math
+        try:
+            return type(value) in (int, float) and math.isfinite(value)
+        except OverflowError:
+            return False
     if kind in ("Id", "Ref"):
         if wire == "safe-number-v13":
             return type(value) is int and 0 <= value <= 9007199254740991

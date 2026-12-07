@@ -86,6 +86,8 @@ fn try_value_type(facts: &Value, ty: &str) -> Option<String> {
         match clean {
             "Text" | "Email" | "Url" | "Time" | "Date" => "str".to_string(),
             "Int" => "int".to_string(),
+            "Int64" => "str".to_string(),
+            "Float" => "float".to_string(),
             "Bool" => "bool".to_string(),
             d if d.starts_with("Decimal<") && d.ends_with('>') => "str".to_string(),
             _ => return None,

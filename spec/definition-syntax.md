@@ -36,7 +36,7 @@
 | `access` | `access name = totalOfVisible(R)  \|  access name(a: Actor, c: X.Id) = condition` | 집계·확장 결과를 누구에게 줄지 정하는 guard |
 | `limit` | `limit name on R = atMost N where condition` | 조건에 맞는 행 수의 상한. resource가 invariant로 per 필드마다 건다 |
 | `resource` | `resource Name { ... }` | 테이블 하나와 그 테이블을 여는 방식 |
-| `operation` | `operation read\|job name { input; output; allow; effect; deadline; implementation }` | resource 없는 연산. 확장 구현을 부른다. main 후보 List·Record 타입은 operation output에서만 허용(정책 입력은 미지원) |
+| `operation` | `operation read\|job name { input; output; allow; effect; deadline; implementation }` | resource 없는 연산. 확장 구현을 부른다. main 후보 List·Record·Int64·Float 타입은 operation output에서만 허용(정책 입력은 미지원) |
 
 ### resource
 
@@ -108,7 +108,7 @@
 | 키 | 형태 | 뜻 |
 |---|---|---|
 | `input` | `input { x: Type }` | 확장이 받는 값. main 후보 `List(Text,32)`처럼 Text·Int·Bool의 최대 1~64개 배열을 선언할 수 있다. 빈 배열 가능, 원소 null 불가, 배열 자체는 ?로 nullable 선언 가능. Text 원소는 UTF-8 4096바이트 이하·NUL 금지, Int는 JS 안전 정수 범위 |
-| `output` | `output { y: Type }` | 확장이 돌려주는 값. main 후보 List도 같은 원소·길이·null 계약을 적용한다. Record(name:Text,note?:Text?,detail:Record(active:Bool))도 main 후보로 지원한다. 이름 뒤 ?는 키 생략, 타입 뒤 ?는 null 허용, 미선언 키 거절. Record는 수준 2, 각 1~8개 필드, Text·Int·Bool 및 최대 8개 원소의 List, UTF-8 Text 4096바이트 이하. DB 열, 중첩 배열 및 참조 원소는 미지원 |
+| `output` | `output { y: Type }` | 확장이 돌려주는 값. main 후보 List도 같은 원소·길이·null 계약을 적용한다. Record(name:Text,note?:Text?,detail:Record(active:Bool))도 main 후보로 지원한다. 이름 뒤 ?는 키 생략, 타입 뒤 ?는 null 허용, 미선언 키 거절. Record는 수준 2, 각 1~8개 필드, Text·Int·Bool 및 최대 8개 원소의 List, UTF-8 Text 4096바이트 이하. Int64는 부호 있는 64비트 정수의 정규 십진 문자열, Float는 유한 binary64 근사 JSON number(정밀한 금액은 Decimal). DB 열, 중첩 배열 및 참조 원소는 미지원 |
 | `access` | `access R.transition  \|  R.aggregate  \|  mongo.collection  \|  redis "key:prefix:*"` | 확장이 쓸 수 있는 전이·집계·Mongo 컬렉션·Redis 키 |
 | `effect` | `effect none \| db \| managed` | read는 none, write는 db |
 | `deadline` | `deadline 2s` | 실행 시간 한도 |

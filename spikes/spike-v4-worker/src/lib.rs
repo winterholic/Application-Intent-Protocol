@@ -461,6 +461,8 @@ fn check_typed(facts: &Value, ty: &str, v: &Value) -> bool {
                 !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())
             }
         }
+        ("Int64", v) => spike_v2_read::scalar::valid_int64(v),
+        ("Float", v) => spike_v2_read::scalar::valid_float(v),
         (t, v) if t.starts_with("List<") => spike_v2_read::scalar::valid_list(t, v),
         (t, v) if t.starts_with("Record<") => spike_v2_read::scalar::valid_record(t, v),
         // Worker payloads keep their spelling; scalar parsing only validates the shared domain.
@@ -514,6 +516,10 @@ fn check_read_value(facts: &Value, ty: &str, value: &Value, wire: IdWire, output
         return spike_v2_read::id_wire::parse_id(value, wire)
             .map(|_| ())
             .map_err(|error| if output { Reject { code, msg: error.msg } } else { error });
+    }
+    if matches!(base, "Int64" | "Float") {
+        let valid = if base == "Int64" { spike_v2_read::scalar::valid_int64(value) } else { spike_v2_read::scalar::valid_float(value) };
+        return if valid { Ok(()) } else { rej(code, format!("값이 {ty} 형식과 다름")) };
     }
     if base.starts_with("Record<") {
         return if spike_v2_read::scalar::valid_record(base, value) { Ok(()) } else { rej(code, format!("값이 {ty} 형식과 다름")) };
@@ -875,6 +881,31 @@ fn managed_call_frame(message: &Value) -> Result<(&str, &str), Reject> {
     match (valid, op, name) {
         (true, Some(op), Some(name)) => Ok((op, name)),
         _ => rej("WIRE.BAD_VALUE", "managed ctx 요청 형식 오류"),
+    }
+}
+
+#[cfg(test)]
+mod typed_numeric_tests {
+    use super::*;
+
+    #[test]
+    fn int64_and_float_are_distinct_on_legacy_and_typed_wires() {
+        let facts = json!({});
+        let decl = json!([["exact", "Int64", null], ["approx", "Float?", null]]);
+        for wire in [IdWire::Legacy, IdWire::DecimalString, IdWire::SafeNumber] {
+            for exact in ["-9223372036854775808", "9223372036854775807", "0", "9007199254740993"] {
+                let good = json!({"exact":exact,"approx":0.125});
+                assert!(check_read_record(&facts, &decl, &good, "출력", wire).is_ok());
+            }
+            for exact in [json!("9223372036854775808"), json!("-9223372036854775809"), json!("-0"), json!("01"), json!("+1"), json!(1)] {
+                let bad = json!({"exact":exact,"approx":null});
+                assert_eq!(check_read_record(&facts, &decl, &bad, "입력", wire).unwrap_err().code, "WIRE.BAD_VALUE");
+            }
+            for approx in [json!("NaN"), json!("Infinity"), json!(true), json!([])] {
+                let bad = json!({"exact":"1","approx":approx});
+                assert_eq!(check_read_record(&facts, &decl, &bad, "출력", wire).unwrap_err().code, "WIRE.OUTPUT_INVALID");
+            }
+        }
     }
 }
 

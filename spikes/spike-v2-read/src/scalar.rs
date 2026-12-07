@@ -89,6 +89,16 @@ pub fn validate_range(field: &Value, value: &Value, code: &'static str) -> Resul
     Ok(())
 }
 
+/// Exact signed i64 values are canonical decimal strings on every wire.
+pub fn valid_int64(value: &Value) -> bool {
+    value.as_str().is_some_and(|s| s.len() <= 20 && s.parse::<i64>().is_ok_and(|n| n.to_string() == s))
+}
+
+/// Approximate binary64 values are JSON numbers, never strings or nonfinite values.
+pub fn valid_float(value: &Value) -> bool {
+    value.as_f64().is_some_and(f64::is_finite)
+}
+
 /// Extension lists have an identical wire domain across Rust, JavaScript and Python.
 /// They are not SQL values or database column types.
 pub fn valid_list(ty: &str, value: &Value) -> bool {

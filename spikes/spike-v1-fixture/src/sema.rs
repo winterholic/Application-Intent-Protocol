@@ -17,6 +17,8 @@ pub enum Ty {
     Json,
     List(String, u8),
     Record(String),
+    Int64,
+    Float,
     Enum(String),
     Ref(String),
     Null,
@@ -46,6 +48,8 @@ impl TT {
             Ty::Json => "Json".into(),
             Ty::List(element, max) => format!("List<{element},{max}>"),
             Ty::Record(descriptor) => descriptor.clone(),
+            Ty::Int64 => "Int64".into(),
+            Ty::Float => "Float".into(),
             Ty::Enum(e) => format!("Enum<{e}>"),
             Ty::Ref(r) => format!("Ref<{r}>"),
             Ty::Null => "Null".into(),
@@ -449,6 +453,18 @@ impl<'a> Ctx<'a> {
                 list_type(&t.name)
                     .map(|(element, max)| TT { ty: Ty::List(element.into(), max), nullable: t.nullable })
                     .or_else(|| record_type(&t.name).map(|_| TT { ty: Ty::Record(t.name.clone()), nullable: t.nullable }))
+                    .or_else(|| {
+                        // Do not reinterpret an existing resource or enum named Int64 or Float.
+                        if self.res.contains_key(t.name.as_str()) || self.enums.contains_key(t.name.as_str()) {
+                            return None;
+                        }
+                        let ty = match t.name.as_str() {
+                            "Int64" => Ty::Int64,
+                            "Float" => Ty::Float,
+                            _ => return None,
+                        };
+                        Some(TT { ty, nullable: t.nullable })
+                    })
             } else {
                 None
             };
