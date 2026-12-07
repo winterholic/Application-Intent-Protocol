@@ -89,6 +89,20 @@ pub fn validate_range(field: &Value, value: &Value, code: &'static str) -> Resul
     Ok(())
 }
 
+/// Extension lists have an identical wire domain across Rust, JavaScript and Python.
+/// They are not SQL values or database column types.
+pub fn valid_list(ty: &str, value: &Value) -> bool {
+    let Some((element, max)) = spike_v1_fixture::sema::list_type(ty) else { return false };
+    let Some(items) = value.as_array() else { return false };
+    items.len() <= usize::from(max)
+        && items.iter().all(|item| match element {
+            "Text" => item.as_str().is_some_and(|s| s.len() <= 4096 && !s.contains('\0')),
+            "Int" => item.as_i64().is_some_and(|n| (-9_007_199_254_740_991..=9_007_199_254_740_991).contains(&n)),
+            "Bool" => item.is_boolean(),
+            _ => false,
+        })
+}
+
 pub fn parse(facts: &Value, ty: &str, value: &Value) -> Result<(String, &'static str), Reject> {
     let base = ty.trim_end_matches('?');
     if let Some((precision, scale)) = decimal_type(base) {
