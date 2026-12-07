@@ -1142,6 +1142,30 @@ fn definition_diff(before: &Value, after: &Value, wire: Wire) -> Value {
     })
 }
 
+// Definition-only evidence, not catalog inspection or a database execution plan.
+fn read_index_diagnostics(facts: &Value, request: &Value) -> Value {
+    let mut candidates = Vec::new();
+    if let Some(resource) = request["read"].as_str() {
+        let rf = &facts["resources"][resource];
+        if request.get("report").is_none() && request.get("filterTree").is_none() {
+            for filter in request["filter"].as_array().into_iter().flatten() {
+                let Some(field) = filter["field"].as_str() else { continue };
+                let Some(op) = filter["op"].as_str() else { continue };
+                if !matches!(op, "eq" | "gte" | "lte" | "gt" | "lt") || field.contains('.') || field == "id"
+                    || rf["exposeRead"]["select"][field] != "field" || rf["fields"][field].get("encrypted").is_some()
+                    || !rf["fieldRead"][field].is_null() {
+                    continue;
+                }
+                let declared_prefix = rf["unique"].as_array().into_iter().flatten().any(|cols| cols[0].as_str() == Some(field));
+                if !declared_prefix && !candidates.iter().any(|candidate: &Value| candidate["field"] == field) {
+                    candidates.push(json!({"resource":resource,"field":field,"kind":"btree","reason":"root scalar predicate","requiresMeasurement":true}));
+                }
+            }
+        }
+    }
+    json!({"source":"definition-only","catalogChecked":false,"measured":false,"candidates":candidates})
+}
+
 fn explain_read(facts: &Value, request: &Value, wire: Wire, actor: Option<i64>, now: &str, sql: bool) -> Result<Value, Value> {
     let (now, _) = spike_v2_read::scalar::parse(facts, "Time", &json!(now)).map_err(|_| error("WIRE.BAD_VALUE", "--now must be an RFC3339 Time"))?;
     let caller = spike_v2_read::plan::Caller { actor_id: actor, now };
@@ -1152,6 +1176,7 @@ fn explain_read(facts: &Value, request: &Value, wire: Wire, actor: Option<i64>, 
         "idWire":wire.id_wire().label(),"executed":false,"authorizationChecked":false,
         "costEstimate":plan.cost,"deadlineMs":plan.deadline_ms,"dependencies":plan.deps,
         "parameterCount":plan.params.len(),"outputType":plan.output_type,"nullIsDenied":plan.null_is_denied,
+        "indexDiagnostics":read_index_diagnostics(facts, request),
     });
     if sql {
         report["sql"] = json!(plan.sql);
@@ -2914,6 +2939,20 @@ mod binding_generation_tests {
         assert!(!report.to_string().contains("not-for-the-report"));
         after["Item"]["idKind"] = json!("uuid");
         assert_eq!(resource_change_details(&before, &after)["Item"]["identityChanged"], true);
+    }
+
+    #[test]
+    fn index_diagnostics_only_suggest_uncovered_public_root_scalar_fields() {
+        let facts = json!({"resources":{"Item":{"fields":{"id":{"ty":"Id<Item>"},"sku":{"ty":"Text"},"price":{"ty":"Int"},"secret":{"ty":"Text","encrypted":{}}},
+            "unique":[["sku","price"]],"exposeRead":{"select":{"id":"field","sku":"field","price":"field","secret":"field"}}}}});
+        let request = json!({"read":"Item","filter":[{"field":"sku","op":"eq","value":"x"},{"field":"price","op":"gte","value":10},
+            {"field":"price","op":"lte","value":20},{"field":"secret","op":"eq","value":"hidden"}]});
+        let report = read_index_diagnostics(&facts, &request);
+        assert_eq!(report["catalogChecked"], false);
+        assert_eq!(report["measured"], false);
+        assert_eq!(report["candidates"].as_array().unwrap().len(), 1);
+        assert_eq!(report["candidates"][0]["field"], "price");
+        assert!(!report.to_string().contains("hidden"));
     }
 
     #[test]

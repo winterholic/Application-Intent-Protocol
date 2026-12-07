@@ -41,6 +41,17 @@ class FakeServer:
 
 
 class PythonSdkTest(unittest.TestCase):
+    def test_email_whitespace_matches_unicode_white_space_contract(self):
+        from aip_sdk import validate_operation_output
+
+        fields = {"email": {"type": "Email"}}
+        # Python str.isspace additionally includes U+001C..U+001F; Rust/JS use Unicode White_Space.
+        good = {"email": "a\x1cb@example.test"}
+        self.assertEqual(validate_operation_output(good, fields, "legacy"), good)
+        for separator in ("\t", "\u0085", "\u00a0", "\u2003", "\u202f", "\u3000"):
+            with self.assertRaises(AipError):
+                validate_operation_output({"email": f"a{separator}b@example.test"}, fields, "legacy")
+
     def test_worker_numeric_contract_preserves_int64_and_rejects_nonfinite(self):
         from aip_sdk import validate_operation_output
 

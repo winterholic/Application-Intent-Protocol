@@ -2024,8 +2024,17 @@ impl<'a> Ctx<'a> {
         o.insert("exposeCompose".into(), cp);
 
         let mut uq = vec![];
+        let mut unique_declarations = BTreeSet::new();
         for (cols, sp) in &r.uniques {
+            let ordered: Vec<_> = cols.iter().map(|(name, _)| name.as_str()).collect();
+            if !unique_declarations.insert(ordered) {
+                self.d("DEF.DUPLICATE", "duplicate unique declaration", *sp);
+            }
+            let mut members = BTreeSet::new();
             for (c, csp) in cols {
+                if !members.insert(c.as_str()) {
+                    self.d("DEF.DUPLICATE", format!("unique field `{c}` occurs twice"), *csp);
+                }
                 if !r.fields.iter().any(|x| &x.name == c) {
                     self.d("DEF.UNKNOWN_FIELD", format!("unique 필드 `{c}` 없음"), *csp);
                 }

@@ -161,7 +161,7 @@ function typedClient<C extends ContractShape<C>>(base: string, token: string | n
 function validTime(value: string): boolean {
   if (value.length < 20 || value.length > 35) return false;
   const m = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:[Zz]|([+-])(\d{2}):(\d{2}))$/.exec(value);
-  if (!m) return false;
+  if (!m || m[0] !== value) return false;
   const [year, month, day, hour, minute, second] = m.slice(1, 7).map(Number);
   const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
   const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
@@ -175,7 +175,7 @@ function validTime(value: string): boolean {
 function validReadTime(value: string): boolean {
   if (validTime(value)) return true;
   const m = /^(10000|0001)-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?\+00:00( BC)?$/.exec(value);
-  if (!m || (m[1] === "0001") !== (m[7] === " BC")) return false;
+  if (!m || m[0] !== value || (m[1] === "0001") !== (m[7] === " BC")) return false;
   const [, year, monthText, dayText, hourText, minuteText, secondText] = m;
   const month = Number(monthText), day = Number(dayText);
   // 1 BC corresponds to astronomical year 0; both boundary years are leap years.
@@ -194,7 +194,7 @@ function validEmail(value: string): boolean {
 
 function validDate(value: string): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!m) return false;
+  if (!m || m[0] !== value) return false;
   const [year, month, day] = m.slice(1).map(Number);
   if (year === 0 || month < 1 || month > 12) return false;
   const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
@@ -204,12 +204,12 @@ function validDate(value: string): boolean {
 
 function validDecimal(value: string, type: string): boolean {
   const match = /^Decimal<(0|[1-9][0-9]*),(0|[1-9][0-9]*)>$/.exec(type);
-  if (!match) return false;
+  if (!match || match[0] !== type) return false;
   const precision = Number(match[1]);
   const scale = Number(match[2]);
   if (!Number.isInteger(precision) || precision < 1 || precision > 38 || !Number.isInteger(scale) || scale < 0 || scale > precision || value.length > 41) return false;
   const valueMatch = /^(-?)(0|[1-9][0-9]*)(?:\.([0-9]+))?$/.exec(value);
-  if (!valueMatch) return false;
+  if (!valueMatch || valueMatch[0] !== value) return false;
   const [, , integer, fraction] = valueMatch;
   if ((fraction?.length ?? 0) > scale || (scale === 0 && fraction !== undefined)) return false;
   const integerDigits = integer === "0" ? 0 : integer.length;

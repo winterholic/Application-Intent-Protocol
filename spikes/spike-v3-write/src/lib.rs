@@ -2153,7 +2153,7 @@ mod bundle_preflight_tests {
             (json!({"apply":"Item.inc","target":{"ids":["1"]},"input":{"qty":0}}), "WIRE.BAD_VALUE"),
             (json!({"apply":"Item.inc","target":{"ids":["1"]}}), "WIRE.BAD_VALUE"),
             (json!({"apply":"Item.unknown","target":{"ids":["1"]}}), "WIRE.NOT_EXPOSED"),
-            (json!({"create":"Item","values":[]}), "WIRE.BAD_VALUE"),
+            (json!({"create":"Item","values":[]}), "WIRE.BAD_REQUEST"),
             (json!({"create":"Unknown","values":{}}), "WIRE.NOT_EXPOSED"),
             (json!({"apply":"Item.inc","create":"Item","target":{"ids":["1"]},"input":{"qty":1}}), "WIRE.UNKNOWN_KEY"),
         ] {

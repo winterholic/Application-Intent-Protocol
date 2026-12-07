@@ -250,7 +250,7 @@ def _operation_scalar(value: object, descriptor: dict, wire: str, depth: int = 0
     if kind in ("Text", "Url"):
         return isinstance(value, str) and "\0" not in value
     if kind == "Email":
-        if not isinstance(value, str) or "\0" in value or any(c.isspace() for c in value) or value.count("@") != 1:
+        if not isinstance(value, str) or "\0" in value or re.search(r"[\x09-\x0d\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]", value) is not None or value.count("@") != 1:
             return False
         local, domain = value.split("@")
         return bool(local and domain and "." in domain and not domain.startswith(".") and not domain.endswith("."))

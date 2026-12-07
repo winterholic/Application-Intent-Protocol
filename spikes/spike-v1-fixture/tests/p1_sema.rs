@@ -261,9 +261,9 @@ fn a_decimal_sum_with_a_result_type_that_cannot_hold_the_exact_sum_is_rejected()
 }
 
 #[test]
-fn only_sum_opens_for_decimal_and_the_other_releases_stay_closed() {
-    // avg and min/max on Decimal are not opened; sum over a non-number is not either.
-    assert_eq!(first_code(&sum_def("release sum(amount)", "release avg(amount)")).as_deref(), Some("DEF.UNSUPPORTED"));
+fn decimal_releases_require_their_declared_result_contracts() {
+    // avg/min/max are nullable; the old non-null sum declaration is not interchangeable.
+    assert_eq!(first_code(&sum_def("release sum(amount)", "release avg(amount)")).as_deref(), Some("DEF.TYPE_MISMATCH"));
     assert_eq!(first_code(&sum_def("release sum(amount)", "release min(amount)")).as_deref(), Some("DEF.TYPE_MISMATCH"));
     assert_eq!(first_code(&sum_def("release sum(amount)", "release max(amount)")).as_deref(), Some("DEF.TYPE_MISMATCH"));
     assert_eq!(first_code(&sum_def("release sum(amount)", "release sum(note)")).as_deref(), Some("DEF.TYPE_MISMATCH"));
@@ -280,4 +280,15 @@ fn a_decimal_sum_over_a_policy_field_is_rejected_like_an_int_sum() {
     let src =
         sum_def("note: Text(1..10)? } rows read when true }", "note: Text(1..10)? } rows read when true field amount read when actor != null }");
     assert_eq!(first_code(&src).as_deref(), Some("DEF.POLICY_FIELD_NOT_AGGREGATABLE"));
+}
+
+#[test]
+fn unique_declarations_reject_repeated_fields_and_identical_indexes() {
+    let source = "actor principal resource Item { fields { id: Id; tenant: Text; sku: Text } unique tenant, sku }";
+    assert!(load_str(source, Form::A).is_ok());
+    for invalid in [source.replace("unique tenant, sku", "unique tenant, tenant"), source.replace("unique tenant, sku", "unique tenant, sku; unique tenant, sku")] {
+        assert_eq!(first_code(&invalid).as_deref(), Some("DEF.DUPLICATE"), "{invalid}");
+    }
+    let reversed = source.replace("unique tenant, sku", "unique tenant, sku; unique sku, tenant");
+    assert!(load_str(&reversed, Form::A).is_ok(), "distinct index prefix orders are legal");
 }

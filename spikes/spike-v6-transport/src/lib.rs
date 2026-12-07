@@ -662,6 +662,16 @@ async fn reply_metrics(w: &mut Response<impl AsyncWriteExt + Unpin>, body: Strin
     let _ = tokio::time::timeout_at(w.deadline, write).await;
 }
 
+// JSON responses may depend on the principal, deployment and current row policies.
+// Never let intermediaries store them by default.
+fn json_cache_header(extra: &str) -> &'static str {
+    if extra.lines().any(|line| line.split_once(':').is_some_and(|(name, _)| name.eq_ignore_ascii_case("cache-control"))) {
+        ""
+    } else {
+        "cache-control: private, no-store\r\n"
+    }
+}
+
 async fn reply_with_status(w: &mut Response<impl AsyncWriteExt + Unpin>, status: &str, out: &str, extra: &str) {
     let out = match serde_json::from_str::<serde_json::Value>(out) {
         Ok(serde_json::Value::Object(mut body)) if body.get("ok").and_then(serde_json::Value::as_bool) == Some(false) => {
@@ -680,8 +690,9 @@ async fn reply_with_status(w: &mut Response<impl AsyncWriteExt + Unpin>, status:
         .map(|origin| format!("access-control-allow-origin: {origin}\r\naccess-control-expose-headers: x-request-id\r\n"))
         .unwrap_or_default();
     let request_id = w.trace.id();
+    let cache = json_cache_header(extra);
     let headers = format!(
-        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\nx-request-id: {request_id}\r\n{origin}{extra}\r\n",
+        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\nx-request-id: {request_id}\r\n{origin}{cache}{extra}\r\n",
         out.len()
     );
     let deadline = w.deadline;
@@ -2267,6 +2278,13 @@ async fn start_with_fingerprint(facts: Value, wire: IdWire, contract_fingerprint
 #[cfg(test)]
 mod capability_tests {
     use super::*;
+
+    #[test]
+    fn json_responses_default_to_private_no_store_without_duplicate_headers() {
+        assert_eq!(json_cache_header("vary: Origin\r\n"), "cache-control: private, no-store\r\n");
+        assert_eq!(json_cache_header("Cache-Control: no-store\r\n"), "");
+        assert_eq!(json_cache_header("retry-after: 5\r\n"), "cache-control: private, no-store\r\n");
+    }
 
     #[test]
     fn durable_operation_capabilities_require_worker_authenticator_and_deployment() {

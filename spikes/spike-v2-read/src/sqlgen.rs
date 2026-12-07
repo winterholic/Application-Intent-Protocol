@@ -720,6 +720,32 @@ fn create_ddl_in_mode(namespace: &str, facts: &Value, legacy_shared_id: bool) ->
     }
     let table = |resource: &str| format!("{namespace}.{}", snake(resource));
     let res = facts["resources"].as_object().ok_or("resources")?;
+    // Explicit managed index names share the PostgreSQL schema relation namespace.
+    // Refuse truncation/collision instead of silently choosing a new migration name.
+    let mut names = std::collections::BTreeSet::new();
+    for name in res.keys() {
+        let name = snake(name);
+        if name.len() > 63 || !names.insert(name.clone()) {
+            return Err(format!("invalid or colliding relation name: {name}"));
+        }
+    }
+    for (name, resource) in res {
+        let prefix = snake(name);
+        let mut indexes = Vec::new();
+        for (i, _) in resource["unique"].as_array().into_iter().flatten().enumerate() {
+            indexes.push(format!("{prefix}_unique_{i}"));
+        }
+        for (inv, declaration) in resource["invariants"].as_object().into_iter().flatten() {
+            if declaration["enforcement"]["kind"] == "partialUniqueIndex" {
+                indexes.push(format!("{prefix}_{}", snake(inv)));
+            }
+        }
+        for index in indexes {
+            if index.len() > 63 || !names.insert(index.clone()) {
+                return Err(format!("invalid or colliding index name: {index}"));
+            }
+        }
+    }
     let mut done: Vec<String> = vec![];
     let mut out = vec![format!("CREATE SCHEMA {namespace}")];
     let mut force_next: Option<String> = None;
