@@ -556,7 +556,7 @@ resource Note {
 
 arithmetic outside the one place it is allowed
 
-- 원인: Only a transition `to` (or an `update` effect value) may change a number, written `field = field + term` or `field = field - term` with exactly one term: a positive integer literal, a positive decimal string literal, `input.name`, or a non-null numeric field of the same row (`this.g`). The term is always positive and the direction is the `+` or `-`: a negative or zero literal is refused here, and a negative or zero Decimal `input` or `this.g` value is refused at run time with `WIRE.BAD_VALUE`. Conditions never compute, and there is no `*`, `/`, second term or COALESCE.
+- 원인: Only a transition `to` (or an `update` effect value) may change a number, written `field = field + term` or `field = field - term` with exactly one term: a positive integer literal, a positive decimal string literal, `input.name`, or a non-null numeric field of the same row (`this.g`). The term is always positive and the direction is the `+` or `-`: a negative or zero literal is refused here, and a negative or zero Decimal `input` or `this.g` value is refused at run time with `WIRE.BAD_VALUE`. Conditions never compute. PostgreSQL candidates additionally allow `field = field * term` with a positive Int term (Int or Decimal target), and `field = field / term` with a non-null Int target and positive Int term (truncation toward zero). Decimal division, second terms and COALESCE remain unsupported.
 - 수정: Move the arithmetic into a transition assignment with one term, or compare with a literal.
 
 ### `DEF.ARITY_MISMATCH`
