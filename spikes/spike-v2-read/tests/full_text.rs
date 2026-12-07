@@ -1,0 +1,78 @@
+//! PostgreSQL full-text filters are declared, parameterized and subject to row visibility.
+use serde_json::{json, Value};
+use spike_v1_fixture::{load_str, Form};
+use spike_v2_read::id_wire::IdWire;
+use spike_v2_read::plan::{plan_read, plan_read_in, Caller};
+use spike_v2_read::{connect, execute, sqlgen};
+
+const DEF: &str = "
+actor principal
+resource Article {
+  fields { id: Id; body: Text?; visible: Bool; secret: Text }
+  rows read when visible = true
+  field secret read when false
+  expose read {
+    select id, body, secret
+    filter body.fullText
+    sort id
+    budget { rows 10; depth 1; deadline 2s; cost 100 }
+  }
+}
+";
+
+fn caller() -> Caller {
+    Caller { actor_id: None, now: "2026-12-07T00:00:00Z".into() }
+}
+
+fn request(value: Value) -> Value {
+    json!({"read":"Article","select":["id"],"filter":[{"field":"body","op":"fullText","value":value}],"limit":10})
+}
+
+#[test]
+fn search_contract_bounds_input_and_rejects_unsupported_paths() {
+    let facts = load_str(DEF, Form::A).unwrap().execution;
+    let injection = "rust'; DROP TABLE article; --";
+    let req = request(json!(injection));
+    let plan = plan_read(&facts, &req, &caller()).unwrap();
+    assert!(plan.sql.contains("plainto_tsquery('pg_catalog.simple'"));
+    assert!(!plan.sql.contains("DROP TABLE"));
+    assert!(plan.params.contains(&Some(injection.into())));
+    assert!(plan_read_in(sqlgen::Dialect::MySql, &facts, &req, &caller(), IdWire::Legacy).is_err());
+    for bad in [json!(""), json!("   "), json!("x".repeat(201)), json!(42), json!(null)] {
+        assert!(plan_read(&facts, &request(bad), &caller()).is_err());
+    }
+    for invalid in [
+        DEF.replace("body.fullText", "secret.fullText"),
+        DEF.replace("body.fullText", "visible.fullText"),
+        DEF.replace("select id, body, secret", "select id, secret"),
+    ] {
+        assert!(load_str(&invalid, Form::A).is_err());
+    }
+    let old = load_str(&DEF.replace("body.fullText", "body.eq"), Form::A).unwrap().execution;
+    assert!(plan_read(&old, &req, &caller()).is_err());
+    let mut constrained = facts.clone();
+    constrained["resources"]["Article"]["exposeRead"]["budget"]["cost"] = json!(plan.cost - 1);
+    assert_eq!(plan_read(&constrained, &req, &caller()).err().unwrap().code, "WIRE.COST_EXCEEDED");
+}
+
+#[tokio::test]
+async fn plain_token_search_respects_null_and_row_visibility() {
+    sqlgen::set_schema(&format!("aip_fulltext_{}", std::process::id()));
+    let facts = load_str(DEF, Form::A).unwrap().execution;
+    let mut db = connect().await;
+    for stmt in sqlgen::ddl(&facts).unwrap() {
+        db.batch_execute(&stmt).await.unwrap_or_else(|e| panic!("DDL {stmt}: {e}"));
+    }
+    let s = sqlgen::schema();
+    db.batch_execute(&format!(
+        "INSERT INTO {s}.article(id,body,visible,secret) VALUES
+         (1,'Rust database',true,'x'),(2,'database RUST',true,'x'),(3,'rustacean database',true,'x'),
+         (4,'Rust database',false,'x'),(5,NULL,true,'x'),(6,'Rust only',true,'x')"
+    ))
+    .await
+    .unwrap();
+    let q = request(json!("rust database"));
+    let rows = execute(&mut db, &plan_read(&facts, &q, &caller()).unwrap()).await.unwrap();
+    assert_eq!(rows, vec![json!({"id":1}), json!({"id":2})]);
+    db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
+}
