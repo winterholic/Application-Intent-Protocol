@@ -15,6 +15,7 @@ pub enum Ty {
     Decimal(u8, u8),
     Bool,
     Json,
+    List(String, u8),
     Enum(String),
     Ref(String),
     Null,
@@ -42,6 +43,7 @@ impl TT {
             Ty::Decimal(precision, scale) => format!("Decimal<{precision},{scale}>"),
             Ty::Bool => "Bool".into(),
             Ty::Json => "Json".into(),
+            Ty::List(element, max) => format!("List<{element},{max}>"),
             Ty::Enum(e) => format!("Enum<{e}>"),
             Ty::Ref(r) => format!("Ref<{r}>"),
             Ty::Null => "Null".into(),
@@ -52,6 +54,16 @@ impl TT {
             s
         }
     }
+}
+
+/// Canonical descriptor shared by the compiler and downstream validators.
+pub fn list_type(ty: &str) -> Option<(&str, u8)> {
+    let (element, max) = ty.strip_prefix("List<")?.strip_suffix('>')?.split_once(',')?;
+    if !matches!(element, "Text" | "Int" | "Bool") || max.starts_with('0') || !max.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let max = max.parse::<u8>().ok()?;
+    (1..=64).contains(&max).then_some((element, max))
 }
 
 pub fn valid_email(s: &str) -> bool {
@@ -379,6 +391,10 @@ impl<'a> Ctx<'a> {
     }
 
     fn params(&mut self, ps: &Params) -> (Vec<(String, TT)>, Value) {
+        self.params_with_lists(ps, false)
+    }
+
+    fn params_with_lists(&mut self, ps: &Params, lists: bool) -> (Vec<(String, TT)>, Value) {
         let mut v = vec![];
         let mut j = vec![];
         let mut seen = BTreeSet::new();
@@ -388,7 +404,12 @@ impl<'a> Ctx<'a> {
                 self.d("DEF.DUPLICATE", format!("매개변수·입출력 이름 `{n}` 중복"), t.span);
             }
             self.reserved_name(n, t.span);
-            if let Some(tt) = self.type_of(None, t) {
+            let typed = if lists && !t.id_of && t.range.is_none() && t.decimal.is_none() && t.encrypted.is_none() && !t.database_default {
+                list_type(&t.name).map(|(element, max)| TT { ty: Ty::List(element.into(), max), nullable: t.nullable })
+            } else {
+                None
+            };
+            if let Some(tt) = typed.or_else(|| self.type_of(None, t)) {
                 // 범위 제약을 facts에 남긴다. 빠지면 다른 입출력 계약이 같은 digest가 된다(F04).
                 j.push(json!([n, tt.show(), t.range.map(|(a, b)| json!([a, b]))]));
                 v.push((n.clone(), tt));
@@ -3101,8 +3122,8 @@ impl<'a> Ctx<'a> {
             if x.deadline_ms.is_none() || x.implementation.is_empty() {
                 self.d("DEF.MISSING_ITEM", "extension에 deadline·implementation 필요", x.span);
             }
-            let (_, ij) = self.params(&x.input);
-            let (_, oj) = self.params(&x.output);
+            let (_, ij) = self.params_with_lists(&x.input, true);
+            let (_, oj) = self.params_with_lists(&x.output, true);
             let mut acc = Map::new();
             for (rn, tn) in &x.access {
                 if rn == "mongo" || rn == "redis" {
@@ -3160,8 +3181,8 @@ impl<'a> Ctx<'a> {
         if x.implementation.is_empty() {
             self.d("DEF.MISSING_ITEM", "extension에 implementation 필요", x.span);
         }
-        let (input, ij) = self.params(&x.input);
-        let (_, oj) = self.params(&x.output);
+        let (input, ij) = self.params_with_lists(&x.input, true);
+        let (_, oj) = self.params_with_lists(&x.output, true);
         let mut binding = Map::new();
         // Opt-in: `access read.<Resource>` lists the resources the extension reads with `ctx.data.read`. An extension that lists none keeps
         // reading any resource with `expose read` (the caller's policies apply either way); one that lists some reads only those.
