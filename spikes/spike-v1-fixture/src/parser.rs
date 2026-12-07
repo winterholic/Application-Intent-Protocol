@@ -277,6 +277,55 @@ impl Parser {
         }
     }
 
+    // The opening parenthesis has already been consumed. This bounded grammar
+    // deliberately cannot recurse into general TypeRef modifiers or SQL types.
+    fn record_type_body(&mut self, depth: u8) -> R<String> {
+        let sp = self.span();
+        if depth > 2 {
+            return Err(Diag::new("DEF.TYPE_MISMATCH", "Record nesting is limited to two levels", sp));
+        }
+        let mut fields = Vec::new();
+        let mut seen = BTreeSet::new();
+        loop {
+            let name = self.ident()?;
+            if !crate::sema::record_key(&name) || !seen.insert(name.clone()) || fields.len() == 8 {
+                return Err(Diag::new("DEF.TYPE_MISMATCH", "Record requires 1..8 distinct safe ASCII field names", sp));
+            }
+            let optional = self.eat_sym("?");
+            self.expect_sym(":")?;
+            let mut ty = self.ident()?;
+            match ty.as_str() {
+                "Text" | "Int" | "Bool" => {}
+                "List" => {
+                    self.expect_sym("(")?;
+                    let element = self.ident()?;
+                    self.expect_sym(",")?;
+                    let max = self.int()?;
+                    self.expect_sym(")")?;
+                    if !matches!(element.as_str(), "Text" | "Int" | "Bool") || !(1..=8).contains(&max) {
+                        return Err(Diag::new("DEF.TYPE_MISMATCH", "Record List requires primitive elements and 1..8 items", sp));
+                    }
+                    ty = format!("List<{element},{max}>");
+                }
+                "Record" => {
+                    self.expect_sym("(")?;
+                    ty = self.record_type_body(depth + 1)?;
+                }
+                _ => return Err(Diag::new("DEF.TYPE_MISMATCH", "Unsupported Record field type", sp)),
+            }
+            if self.eat_sym("?") {
+                ty.push('?');
+            }
+            fields.push((name, optional, ty));
+            if self.eat_sym(")") {
+                break;
+            }
+            self.expect_sym(",")?;
+        }
+        fields.sort_by(|a, b| a.0.cmp(&b.0));
+        Ok(format!("Record<{}>", serde_json::to_string(&fields).expect("record descriptor serialization")))
+    }
+
     pub fn type_ref(&mut self) -> R<TypeRef> {
         let span = self.span();
         let name = self.ident()?;
@@ -286,7 +335,9 @@ impl Parser {
             t.id_of = true;
         }
         if self.eat_sym("(") {
-            if t.name == "List" && !t.id_of {
+            if t.name == "Record" && !t.id_of {
+                t.name = self.record_type_body(1)?;
+            } else if t.name == "List" && !t.id_of {
                 let element = self.ident()?;
                 self.expect_sym(",")?;
                 let max = self.int()?;

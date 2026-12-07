@@ -462,6 +462,7 @@ fn check_typed(facts: &Value, ty: &str, v: &Value) -> bool {
             }
         }
         (t, v) if t.starts_with("List<") => spike_v2_read::scalar::valid_list(t, v),
+        (t, v) if t.starts_with("Record<") => spike_v2_read::scalar::valid_record(t, v),
         // Worker payloads keep their spelling; scalar parsing only validates the shared domain.
         _ => spike_v2_read::scalar::parse(facts, base, v).is_ok(),
     }
@@ -513,6 +514,9 @@ fn check_read_value(facts: &Value, ty: &str, value: &Value, wire: IdWire, output
         return spike_v2_read::id_wire::parse_id(value, wire)
             .map(|_| ())
             .map_err(|error| if output { Reject { code, msg: error.msg } } else { error });
+    }
+    if base.starts_with("Record<") {
+        return if spike_v2_read::scalar::valid_record(base, value) { Ok(()) } else { rej(code, format!("값이 {ty} 형식과 다름")) };
     }
     if base.starts_with("List<") {
         return if spike_v2_read::scalar::valid_list(base, value) { Ok(()) } else { rej(code, format!("값이 {ty} 형식과 다름")) };

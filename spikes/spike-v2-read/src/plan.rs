@@ -1228,7 +1228,7 @@ fn plan_traverse_one(
         json_object(dialect, &pairs),
         cx.table(target),
         cx.qualified(&ta, "id"),
-        cx.qualified(&t, &fk)
+        cx.qualified(t, &fk)
     );
     Ok((join, format!("{jv}.v"), json!({ "object": tout, "nullable": true, "reason": "대상 행 정책" })))
 }

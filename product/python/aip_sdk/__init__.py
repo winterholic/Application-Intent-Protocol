@@ -151,15 +151,38 @@ def _valid_json(value: object) -> bool:
     return True
 
 
-def _operation_scalar(value: object, descriptor: dict, wire: str) -> bool:
+def _operation_scalar(value: object, descriptor: dict, wire: str, depth: int = 0) -> bool:
     if not isinstance(descriptor, dict):
         return False
     kind = descriptor.get("type")
     if not isinstance(kind, str):
         return False
+    if kind == "Record":
+        fields = descriptor.get("fields")
+        if depth >= 2 or type(fields) is not dict or not 1 <= len(fields) <= 8:
+            return False
+        if any(type(key) is not str or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", key)
+               or key in ("__proto__", "constructor", "prototype") or type(field) is not dict
+               for key, field in fields.items()):
+            return False
+        if value is None:
+            return descriptor.get("nullable") is True
+        if type(value) is not dict or any(key not in fields for key in value):
+            return False
+        return all(_operation_scalar(value[key], field, wire, depth + 1) if key in value
+                   else field.get("optional") is True for key, field in fields.items())
+    if depth > 0 and kind not in ("Text", "Int", "Bool") and not kind.startswith("List<"):
+        return False
+    if depth > 0 and kind == "Text" and value is not None:
+        if type(value) is not str or "\0" in value:
+            return False
+        try:
+            return len(value.encode("utf-8")) <= 4096
+        except UnicodeEncodeError:
+            return False
     if kind.startswith("List<"):
         match = re.fullmatch(r"List<(Text|Int|Bool),([1-9][0-9]?)>", kind)
-        if match is None or int(match[2]) > 64:
+        if match is None or int(match[2]) > (8 if depth > 0 else 64):
             return False
         if value is None:
             return descriptor.get("nullable") is True

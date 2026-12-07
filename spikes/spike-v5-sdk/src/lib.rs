@@ -271,7 +271,14 @@ pub fn contract_module_with_wire(facts: &Value, binding_import: &str, wire: IdWi
 fn ts_type(facts: &Value, ty: &str) -> String {
     let nullable = ty.ends_with('?');
     let base = ty.trim_end_matches('?');
-    let t = if let Some((element, _)) = spike_v1_fixture::sema::list_type(base) {
+    let t = if let Some(fields) = spike_v1_fixture::sema::record_type(base) {
+        let fields = fields
+            .iter()
+            .map(|(name, optional, ty)| format!("readonly {name}{}: {}", if *optional { "?" } else { "" }, ts_type(facts, ty)))
+            .collect::<Vec<_>>()
+            .join("; ");
+        format!("{{ {fields} }}")
+    } else if let Some((element, _)) = spike_v1_fixture::sema::list_type(base) {
         format!("readonly ({})[]", ts_type(facts, element))
     } else if let Some(r) = base.strip_prefix("Id<").and_then(|x| x.strip_suffix('>')) {
         format!("Id<\"{r}\">")
@@ -556,6 +563,19 @@ fn extensions_of_kind<'a>(facts: &'a Value, kind: &str, effect: &str) -> Vec<(St
 
 fn scalar_descriptor(facts: &Value, ty: &str, redacted: bool) -> Value {
     let base = ty.trim_end_matches('?');
+    if let Some(fields) = spike_v1_fixture::sema::record_type(base) {
+        let fields: serde_json::Map<String, Value> = fields
+            .iter()
+            .map(|(name, optional, ty)| {
+                let mut descriptor = scalar_descriptor(facts, ty, false);
+                if *optional {
+                    descriptor["optional"] = serde_json::json!(true);
+                }
+                (name.clone(), descriptor)
+            })
+            .collect();
+        return serde_json::json!({"type":"Record","nullable":ty.ends_with('?') || redacted,"fields":fields});
+    }
     let kind = if base.starts_with("Id<") {
         "Id"
     } else if base.starts_with("Ref<") {

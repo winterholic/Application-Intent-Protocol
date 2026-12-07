@@ -103,6 +103,28 @@ pub fn valid_list(ty: &str, value: &Value) -> bool {
         })
 }
 
+/// Records are worker values only, with optional keys distinct from nullable values.
+pub fn valid_record(ty: &str, value: &Value) -> bool {
+    let Some(fields) = spike_v1_fixture::sema::record_type(ty) else { return false };
+    let Some(object) = value.as_object() else { return false };
+    object.keys().all(|key| fields.iter().any(|(name, _, _)| name == key))
+        && fields.iter().all(|(name, optional, ty)| {
+            let Some(item) = object.get(name) else { return *optional };
+            let base = ty.strip_suffix('?').unwrap_or(ty);
+            if item.is_null() {
+                return ty.ends_with('?');
+            }
+            match base {
+                "Text" => item.as_str().is_some_and(|s| s.len() <= 4096 && !s.contains('\0')),
+                "Int" => item.as_i64().is_some_and(|n| (-9_007_199_254_740_991..=9_007_199_254_740_991).contains(&n)),
+                "Bool" => item.is_boolean(),
+                _ if base.starts_with("List<") => valid_list(base, item),
+                _ if base.starts_with("Record<") => valid_record(base, item),
+                _ => false,
+            }
+        })
+}
+
 pub fn parse(facts: &Value, ty: &str, value: &Value) -> Result<(String, &'static str), Reject> {
     let base = ty.trim_end_matches('?');
     if let Some((precision, scale)) = decimal_type(base) {

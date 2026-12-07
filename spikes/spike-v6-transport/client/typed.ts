@@ -231,11 +231,27 @@ function validJson(value: unknown, seen = new Set<object>()): boolean {
   return valid;
 }
 
-function validScalar(value: unknown, d: ScalarDescriptor, wire: IdWireKind): boolean {
+function validScalar(value: unknown, d: ScalarDescriptor, wire: IdWireKind, depth = 0): boolean {
   if (!d || typeof d !== "object" || Array.isArray(d) || typeof d.type !== "string") return false;
+  if (d.type === "Record") {
+    if (depth >= 2 || !d.fields || typeof d.fields !== "object" || Array.isArray(d.fields)) return false;
+    const keys = Object.keys(d.fields);
+    if (keys.length < 1 || keys.length > 8 || keys.some(key => !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(key) || ["__proto__", "constructor", "prototype"].includes(key))) return false;
+    if (value === null) return d.nullable === true;
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) return false;
+    if (Object.getOwnPropertySymbols(value).length !== 0 || Object.keys(value).some(key => !Object.hasOwn(d.fields!, key))) return false;
+    const record = value as Record<string, unknown>;
+    return keys.every(key => Object.hasOwn(record, key) ? validScalar(record[key], d.fields![key], wire, depth + 1) : d.fields![key]?.optional === true);
+  }
+  if (depth > 0 && !["Text", "Int", "Bool"].includes(d.type) && !d.type.startsWith("List<")) return false;
+  if (depth > 0 && d.type === "Text" && value !== null) {
+    return typeof value === "string" && !value.includes("\0") && !/[\uD800-\uDFFF]/u.test(value) && new TextEncoder().encode(value).length <= 4096;
+  }
   if (d.type.startsWith("List<")) {
     const match = /^List<(Text|Int|Bool),([1-9][0-9]?)>$/.exec(d.type);
-    if (!match || Number(match[2]) > 64) return false;
+    if (!match || Number(match[2]) > (depth > 0 ? 8 : 64)) return false;
     if (value === null) return d.nullable === true;
     if (!Array.isArray(value) || value.length > Number(match[2]) || Object.keys(value).length !== value.length) return false;
     return value.every(item => {

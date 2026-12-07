@@ -302,7 +302,7 @@ export type CheckSel<S extends readonly unknown[]> = S extends readonly [] ? nev
 
 export type ExtensionShape = { readonly input: Record<string, unknown>; readonly output: Record<string, unknown> };
 export type ExtensionContractShape<E> = { [K in keyof E]: ExtensionShape };
-export type ScalarDescriptor = { readonly type: string; readonly nullable: boolean; readonly values?: readonly string[]; readonly range?: readonly [number, number] };
+export type ScalarDescriptor = { readonly type: string; readonly nullable: boolean; readonly values?: readonly string[]; readonly range?: readonly [number, number]; readonly optional?: boolean; readonly fields?: Readonly<Record<string, ScalarDescriptor>> };
 export type ExtensionDescriptors<E> = { readonly [K in keyof E]: { readonly input: Readonly<Record<string, ScalarDescriptor>>; readonly output: Readonly<Record<string, ScalarDescriptor>> } };
 export type ExtensionBinding<C extends ContractShape<C>, A extends ApplyContractShape<A>, E extends ExtensionContractShape<E>> = ApplyBinding<C, A> & {
   readonly __extensions?: E;

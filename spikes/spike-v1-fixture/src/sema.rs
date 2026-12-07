@@ -16,6 +16,7 @@ pub enum Ty {
     Bool,
     Json,
     List(String, u8),
+    Record(String),
     Enum(String),
     Ref(String),
     Null,
@@ -44,6 +45,7 @@ impl TT {
             Ty::Bool => "Bool".into(),
             Ty::Json => "Json".into(),
             Ty::List(element, max) => format!("List<{element},{max}>"),
+            Ty::Record(descriptor) => descriptor.clone(),
             Ty::Enum(e) => format!("Enum<{e}>"),
             Ty::Ref(r) => format!("Ref<{r}>"),
             Ty::Null => "Null".into(),
@@ -64,6 +66,45 @@ pub fn list_type(ty: &str) -> Option<(&str, u8)> {
     }
     let max = max.parse::<u8>().ok()?;
     (1..=64).contains(&max).then_some((element, max))
+}
+
+pub type RecordField = (String, bool, String);
+
+pub fn record_key(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    name.len() <= 64
+        && bytes.next().is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        && !matches!(name, "__proto__" | "constructor" | "prototype")
+}
+
+/// Parse the canonical, bounded normalized descriptor, not arbitrary JSON schema.
+pub fn record_type(ty: &str) -> Option<Vec<RecordField>> {
+    fn parse(ty: &str, depth: u8) -> Option<Vec<RecordField>> {
+        if depth > 2 || ty.len() > 16_384 {
+            return None;
+        }
+        let body = ty.strip_prefix("Record<")?.strip_suffix('>')?;
+        let fields: Vec<RecordField> = serde_json::from_str(body).ok()?;
+        if fields.is_empty() || fields.len() > 8 || serde_json::to_string(&fields).ok()?.as_str() != body {
+            return None;
+        }
+        if fields.windows(2).any(|pair| pair[0].0 >= pair[1].0) {
+            return None;
+        }
+        for (name, _, field_ty) in &fields {
+            let base = field_ty.strip_suffix('?').unwrap_or(field_ty);
+            if !record_key(name) {
+                return None;
+            }
+            if matches!(base, "Text" | "Int" | "Bool") || list_type(base).is_some_and(|(_, max)| max <= 8) {
+                continue;
+            }
+            parse(base, depth + 1)?;
+        }
+        Some(fields)
+    }
+    parse(ty, 1)
 }
 
 pub fn valid_email(s: &str) -> bool {
@@ -405,7 +446,9 @@ impl<'a> Ctx<'a> {
             }
             self.reserved_name(n, t.span);
             let typed = if lists && !t.id_of && t.range.is_none() && t.decimal.is_none() && t.encrypted.is_none() && !t.database_default {
-                list_type(&t.name).map(|(element, max)| TT { ty: Ty::List(element.into(), max), nullable: t.nullable })
+                list_type(&t.name)
+                    .map(|(element, max)| TT { ty: Ty::List(element.into(), max), nullable: t.nullable })
+                    .or_else(|| record_type(&t.name).map(|_| TT { ty: Ty::Record(t.name.clone()), nullable: t.nullable }))
             } else {
                 None
             };
