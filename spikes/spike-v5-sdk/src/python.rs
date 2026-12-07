@@ -62,7 +62,9 @@ fn value_type(facts: &Value, ty: &str) -> String {
 fn try_value_type(facts: &Value, ty: &str) -> Option<String> {
     let base = ty.trim_end_matches('?');
     let clean = if let Some((name, _)) = base.split_once('(') { name } else { base };
-    let t = if let Some(resource) = clean.strip_prefix("Ref<").or_else(|| clean.strip_prefix("Id<")).and_then(|s| s.strip_suffix('>')) {
+    let t = if let Some((element, _)) = spike_v1_fixture::sema::list_type(clean) {
+        format!("list[{}]", try_value_type(facts, element)?)
+    } else if let Some(resource) = clean.strip_prefix("Ref<").or_else(|| clean.strip_prefix("Id<")).and_then(|s| s.strip_suffix('>')) {
         if resource == "principal" {
             if facts.get("actorMode").and_then(Value::as_str) == Some("principal") || facts.get("actor").and_then(Value::as_str) == Some("principal")
             {
