@@ -860,105 +860,14 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
                     many_cost += per_parent;
                     continue;
                 }
-                if tr.is_null() {
-                    return rej("WIRE.TRAVERSE_NOT_ALLOWED", format!("`{res}.{rel}` 관계 탐색이 계약에 없음"));
-                }
-                let so = sub.as_object().ok_or(Reject { code: "WIRE.BAD_REQUEST", msg: "traverse 값은 객체".into() })?;
-                keys(so, &["select"], "traverse")?;
-                let tsel =
-                    so.get("select").and_then(Value::as_array).ok_or(Reject { code: "WIRE.BAD_REQUEST", msg: "traverse select 필요".into() })?;
-                let depth = budget["depth"].as_i64().unwrap_or(1);
-                if tsel.iter().any(|x| x.is_object()) {
-                    return rej("WIRE.DEPTH_EXCEEDED", format!("관계 깊이가 budget depth {depth}를 넘음"));
-                }
-                if depth < 2 {
-                    return rej("WIRE.DEPTH_EXCEEDED", format!("budget depth {depth}에서는 관계 탐색 불가"));
-                }
-                let target = tr["target"].as_str().unwrap();
-                let tf = &facts["resources"][target];
-                let ta = cx.alias("r");
-                let tenv = Env { this: Some((ta.clone(), target.to_string())), ..Default::default() };
-                let mut pairs = vec![];
-                let mut tout = Map::new();
-                let mut seen_target = std::collections::HashSet::new();
-                for x in tsel {
-                    let f = x.as_str().ok_or(Reject { code: "WIRE.BAD_REQUEST", msg: "traverse select는 문자열".into() })?;
-                    // 같은 필드를 반복하면 정책 없는 필드는 비용에 안 잡힌 채 SQL만 부풀고 json_build_object 인수 한도에 걸린다.
-                    if !seen_target.insert(f) {
-                        return rej("WIRE.DUPLICATE", format!("select `{f}` 중복"));
-                    }
-                    if !tr["select"].as_array().unwrap().iter().any(|y| y == f) {
-                        return rej("WIRE.FIELD_NOT_EXPOSED", format!("`{target}.{f}`는 `{res}.{rel}` 경로에 열려 있지 않음. 서버 정의 변경 필요"));
-                    }
-                    if tf["exposeRead"]["select"][f] == "aggregate" {
-                        let aggregate = &tf["aggregates"][f];
-                        let (expression, output_type) = aggregate_select_expr(facts, &mut cx, aggregate, target, &ta, &tenv)?;
-                        pairs.push(format!("'{f}', {expression}"));
-                        tout.insert(f.to_string(), output_type);
-                        n_agg += 1;
-                        continue;
-                    }
-                    let col = cx.qualified(&ta, &column(facts, target, f).unwrap());
-                    let fty = tf["fields"][f]["ty"].as_str().unwrap();
-                    let redact = !tf["fieldRead"][f].is_null();
-                    let guarded = ref_guarded(tf["exposeRead"]["select"][f].as_str());
-                    let mut e = col.clone();
-                    if guarded {
-                        n_fp += 1;
-                        e = guard_ref(facts, &mut cx, fty, &col, &e)?;
-                    }
-                    if redact {
-                        n_fp += 1;
-                        e = format!("CASE WHEN {} THEN {e} END", cx.cond(&tf["fieldRead"][f], &tenv).map_err(internal)?);
-                    }
-                    pairs.push(format!("'{f}', {}", cx.json_scalar(fty, &e)));
-                    let mut meta = out_ty(fty, redact || guarded);
-                    if let Some(enc) = tf["fields"][f].get("encrypted") {
-                        meta["encrypted"] = enc.clone();
-                        meta["resource"] = json!(target);
-                    }
-                    tout.insert(f.to_string(), meta);
-                }
-                if tout.values().any(|v| v.get("encrypted").is_some()) {
-                    let id_col = cx.qualified(&ta, &column(facts, target, "id").unwrap_or_else(|| "id".to_string()));
-                    pairs.push(format!("'__aip_id', {}", cx.json_scalar("String", &id_col)));
-                    tout.insert("__aip_id".to_string(), json!({ "ty": "String", "nullable": true, "hidden": true }));
-                    for (_, m) in tout.clone().iter() {
-                        if let Some(enc) = m.get("encrypted") {
-                            if enc["scope"]["kind"] == "ref" {
-                                if let Some(ref_f) = enc["scope"]["field"].as_str() {
-                                    if !tout.contains_key("__aip_scope") {
-                                        let ref_c = cx.qualified(&ta, &column(facts, target, ref_f).unwrap_or_else(|| ref_f.to_string()));
-                                        pairs.push(format!("'__aip_scope', {}", cx.json_scalar("String", &ref_c)));
-                                        tout.insert("__aip_scope".to_string(), json!({ "ty": "String", "nullable": true, "hidden": true }));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                // 대상 resource의 행 정책을 다시 적용한다. 안 보이는 관계는 null이 된다.
-                let row = cx.cond(&tf["rowRead"], &tenv).map_err(internal)?;
-                // Traversal must not reveal a relation whose source reference
-                // field is redacted, even when the target row itself is public.
-                let origin = if rf["fieldRead"][rel].is_null() {
-                    "TRUE".to_string()
-                } else {
-                    n_fp += 1;
-                    cx.cond(&rf["fieldRead"][rel], &env).map_err(internal)?
-                };
-                let fk = column(facts, res, rel).unwrap();
-                let jv = cx.alias("j");
-                joins.push(format!(
-                    "LEFT JOIN LATERAL (SELECT {} AS v FROM {} {ta} WHERE {} = {} AND ({origin}) AND ({row})) {jv} ON TRUE",
-                    json_object(dialect, &pairs),
-                    cx.table(target),
-                    cx.qualified(&ta, "id"),
-                    cx.qualified(&t, &fk)
-                ));
-                cols.push((rel.clone(), format!("{jv}.v")));
-                out.insert(rel.clone(), json!({ "object": tout, "nullable": true, "reason": "대상 행 정책" }));
-                n_trav += 1;
+                let mut counts = TraverseCounts { max_depth: budget["depth"].as_i64().unwrap_or(1), traversals: n_trav, aggregates: n_agg, policies: n_fp };
+                let (join, expr, ty) = plan_traverse_one(&mut cx, res, rel, sub, &t, 2, &mut counts)?;
+                joins.push(join);
+                cols.push((rel.clone(), expr));
+                out.insert(rel.clone(), ty);
+                n_trav = counts.traversals;
+                n_agg = counts.aggregates;
+                n_fp = counts.policies;
             }
             _ => return rej("WIRE.BAD_REQUEST", format!("select 항목 형식 오류 {s}")),
         }
@@ -1157,6 +1066,152 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
         null_is_denied: false,
         deps: vec![],
     })
+}
+
+struct TraverseCounts {
+    max_depth: i64,
+    traversals: usize,
+    aggregates: usize,
+    policies: usize,
+}
+
+/// A to-one path reuses the same projection and visibility rules at every hop.
+/// Nested edges require both the enclosing select allowlist and the target's own traverse declaration.
+fn plan_traverse_one(
+    cx: &mut Ctx<'_>,
+    res: &str,
+    rel: &str,
+    sub: &Value,
+    t: &str,
+    depth: i64,
+    counts: &mut TraverseCounts,
+) -> Result<(String, String, Value), Reject> {
+    let facts = cx.facts;
+    let dialect = cx.dialect;
+    let rf = &facts["resources"][res];
+    let tr = &rf["exposeRead"]["traverse"][rel];
+    if tr.is_null() {
+        return rej("WIRE.TRAVERSE_NOT_ALLOWED", format!("`{res}.{rel}` 관계 탐색이 계약에 없음"));
+    }
+    let so = sub.as_object().ok_or(Reject { code: "WIRE.BAD_REQUEST", msg: "traverse 값은 객체".into() })?;
+    keys(so, &["select"], "traverse")?;
+    let tsel = so.get("select").and_then(Value::as_array).ok_or(Reject { code: "WIRE.BAD_REQUEST", msg: "traverse select 필요".into() })?;
+    if depth > counts.max_depth || depth > 4 {
+        return rej("WIRE.DEPTH_EXCEEDED", format!("관계 깊이 {depth} exceeds declared or hard limit"));
+    }
+    if depth > 2 && dialect.is_mysql() {
+        return rej("WIRE.UNSUPPORTED", "nested to-one traversal requires PostgreSQL");
+    }
+    if depth > 2 && counts.traversals >= 64 {
+        return rej("WIRE.COST_EXCEEDED", "nested traversal count exceeds 64");
+    }
+    counts.traversals += 1;
+    let target = tr["target"].as_str().unwrap();
+    let tf = &facts["resources"][target];
+    let ta = cx.alias("r");
+    let tenv = Env { this: Some((ta.clone(), target.to_string())), ..Default::default() };
+    let mut pairs = vec![];
+    let mut nested_joins = vec![];
+    let mut tout = Map::new();
+    let mut seen_target = std::collections::HashSet::new();
+    for x in tsel {
+        if let Some(nested) = x.as_object() {
+            if depth >= counts.max_depth || depth >= 4 {
+                return rej("WIRE.DEPTH_EXCEEDED", "nested traversal exceeds the root depth budget");
+            }
+            if nested.len() != 1 {
+                return rej("WIRE.BAD_REQUEST", "nested traverse requires exactly one relation");
+            }
+            let (name, selection) = nested.iter().next().unwrap();
+            if !seen_target.insert(name.as_str()) {
+                return rej("WIRE.DUPLICATE", format!("select `{name}` 중복"));
+            }
+            if !tr["select"].as_array().unwrap().iter().any(|f| f.as_str() == Some(name.as_str())) || tf["exposeRead"]["traverse"][name].is_null() {
+                return rej("WIRE.TRAVERSE_NOT_ALLOWED", "nested relation must be allowed by both declared traversals");
+            }
+            let (join, expr, ty) = plan_traverse_one(cx, target, name, selection, &ta, depth + 1, counts)?;
+            nested_joins.push(join);
+            pairs.push(format!("'{name}', {expr}"));
+            tout.insert(name.clone(), ty);
+            continue;
+        }
+        let f = x.as_str().ok_or(Reject { code: "WIRE.BAD_REQUEST", msg: "traverse select는 문자열".into() })?;
+        // 같은 필드를 반복하면 정책 없는 필드는 비용에 안 잡힌 채 SQL만 부풀고 json_build_object 인수 한도에 걸린다.
+        if !seen_target.insert(f) {
+            return rej("WIRE.DUPLICATE", format!("select `{f}` 중복"));
+        }
+        if !tr["select"].as_array().unwrap().iter().any(|y| y == f) {
+            return rej("WIRE.FIELD_NOT_EXPOSED", format!("`{target}.{f}`는 `{res}.{rel}` 경로에 열려 있지 않음. 서버 정의 변경 필요"));
+        }
+        if tf["exposeRead"]["select"][f] == "aggregate" {
+            let aggregate = &tf["aggregates"][f];
+            let (expression, output_type) = aggregate_select_expr(facts, cx, aggregate, target, &ta, &tenv)?;
+            pairs.push(format!("'{f}', {expression}"));
+            tout.insert(f.to_string(), output_type);
+            counts.aggregates += 1;
+            continue;
+        }
+        let col = cx.qualified(&ta, &column(facts, target, f).unwrap());
+        let fty = tf["fields"][f]["ty"].as_str().unwrap();
+        let redact = !tf["fieldRead"][f].is_null();
+        let guarded = ref_guarded(tf["exposeRead"]["select"][f].as_str());
+        let mut e = col.clone();
+        if guarded {
+            counts.policies += 1;
+            e = guard_ref(facts, cx, fty, &col, &e)?;
+        }
+        if redact {
+            counts.policies += 1;
+            e = format!("CASE WHEN {} THEN {e} END", cx.cond(&tf["fieldRead"][f], &tenv).map_err(internal)?);
+        }
+        pairs.push(format!("'{f}', {}", cx.json_scalar(fty, &e)));
+        let mut meta = out_ty(fty, redact || guarded);
+        if let Some(enc) = tf["fields"][f].get("encrypted") {
+            meta["encrypted"] = enc.clone();
+            meta["resource"] = json!(target);
+        }
+        tout.insert(f.to_string(), meta);
+    }
+    if tout.values().any(|v| v.get("encrypted").is_some()) {
+        let id_col = cx.qualified(&ta, &column(facts, target, "id").unwrap_or_else(|| "id".to_string()));
+        pairs.push(format!("'__aip_id', {}", cx.json_scalar("String", &id_col)));
+        tout.insert("__aip_id".to_string(), json!({ "ty": "String", "nullable": true, "hidden": true }));
+        for (_, m) in tout.clone().iter() {
+            if let Some(enc) = m.get("encrypted") {
+                if enc["scope"]["kind"] == "ref" {
+                    if let Some(ref_f) = enc["scope"]["field"].as_str() {
+                        if !tout.contains_key("__aip_scope") {
+                            let ref_c = cx.qualified(&ta, &column(facts, target, ref_f).unwrap_or_else(|| ref_f.to_string()));
+                            pairs.push(format!("'__aip_scope', {}", cx.json_scalar("String", &ref_c)));
+                            tout.insert("__aip_scope".to_string(), json!({ "ty": "String", "nullable": true, "hidden": true }));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // 대상 resource의 행 정책을 다시 적용한다. 안 보이는 관계는 null이 된다.
+    let row = cx.cond(&tf["rowRead"], &tenv).map_err(internal)?;
+    // Traversal must not reveal a relation whose source reference
+    // field is redacted, even when the target row itself is public.
+    let origin = if rf["fieldRead"][rel].is_null() {
+        "TRUE".to_string()
+    } else {
+        counts.policies += 1;
+        let env = Env { this: Some((t.to_string(), res.to_string())), ..Default::default() };
+        cx.cond(&rf["fieldRead"][rel], &env).map_err(internal)?
+    };
+    let fk = column(facts, res, rel).unwrap();
+    let jv = cx.alias("j");
+    let nested_from = if nested_joins.is_empty() { String::new() } else { format!(" {}", nested_joins.join(" ")) };
+    let join = format!(
+        "LEFT JOIN LATERAL (SELECT {} AS v FROM {} {ta}{nested_from} WHERE {} = {} AND ({origin}) AND ({row})) {jv} ON TRUE",
+        json_object(dialect, &pairs),
+        cx.table(target),
+        cx.qualified(&ta, "id"),
+        cx.qualified(&t, &fk)
+    );
+    Ok((join, format!("{jv}.v"), json!({ "object": tout, "nullable": true, "reason": "대상 행 정책" })))
 }
 
 /// 1:N traverse 하나를 LEFT JOIN LATERAL로 만든다. (join SQL, select 열 식, 출력 타입, 부모 행당 비용)을 돌려준다.
