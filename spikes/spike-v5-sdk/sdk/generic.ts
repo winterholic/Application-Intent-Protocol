@@ -218,7 +218,7 @@ type ValueOf<C extends ContractShape<C>, R extends keyof C, F extends string> = 
 type OpValue<O extends string, V> = O extends "in" ? readonly V[] : O extends "isNull" ? boolean : V;
 type FilterForKey<C extends ContractShape<C>, R extends keyof C, K extends string> = {
   [F in keyof C[R]["filterFields"] & string]: K extends `${F}.${infer O}`
-    ? O extends "eq" | "in" | "isNull" | "gte" | "lte" | "gt" | "lt" | "prefix" | "contains" | "like"
+    ? O extends "eq" | "in" | "isNull" | "gte" | "lte" | "gt" | "lt" | "prefix" | "contains" | "like" | "fullText"
       ? { readonly field: F; readonly op: O; readonly value: OpValue<O, ValueOf<C, R, F>> }
       : never
     : never;
