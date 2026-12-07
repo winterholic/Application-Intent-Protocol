@@ -739,7 +739,8 @@ fn compile_filter_tree(context: &mut FilterContext<'_, '_>, node: &Value, depth:
         || !context.rf["fieldRead"][field].is_null()
         || context.rf["fields"][field].get("encrypted").is_some()
         || !(matches!(ty, "Int" | "Text" | "Email" | "Url" | "Bool" | "Date" | "Time")
-            || crate::scalar::decimal_type(ty).is_some() || ty.starts_with("Enum<"))
+            || crate::scalar::decimal_type(ty).is_some()
+            || ty.starts_with("Enum<"))
     {
         return rej("WIRE.FILTER_NOT_ALLOWED", "filterTree requires a declared exposed unguarded scalar filter");
     }
