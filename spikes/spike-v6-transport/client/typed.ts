@@ -271,6 +271,7 @@ function validateRecord(value: unknown, fields: Readonly<Record<string, ScalarDe
 type ReadDescription = {
   readonly root: boolean;
   readonly maxRows: number;
+  readonly traverseDepth?: 3 | 4;
   readonly fields: Readonly<Record<string, ScalarDescriptor>>;
   readonly traverse: Readonly<Record<string, {readonly target: string; readonly select: readonly string[]}>>;
   readonly traverseMany?: Readonly<Record<string, {readonly target: string; readonly select: readonly string[]; readonly maxLimit: number}>>;
@@ -316,7 +317,30 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
   if (!resource?.root || !Array.isArray(request.select) || request.select.length === 0 ||
     (request.limit !== undefined && (!Number.isSafeInteger(request.limit) || request.limit < 1 || request.limit > resource.maxRows)) ||
     rows.length > Math.min(request.limit ?? resource.maxRows, resource.maxRows)) reject();
-  function record(value: unknown, description: ReadDescription, selection: unknown[], allowed?: readonly string[]) {
+  const maxDepth = resource.traverseDepth ?? 2;
+  if (maxDepth !== 2 && maxDepth !== 3 && maxDepth !== 4) reject();
+  // Validate the entire declared selection even when a relation is null in the response.
+  function checkToOneSelection(description: ReadDescription, selection: unknown[], allowed: readonly string[], remaining: number) {
+    const seen = new Set<string>();
+    for (const item of selection) {
+      const key = typeof item === "string" ? item : item && typeof item === "object" && !Array.isArray(item) && Object.keys(item).length === 1 ? Object.keys(item)[0] : reject();
+      if (!allowed.includes(key) || seen.has(key)) reject();
+      seen.add(key);
+      if (typeof item === "string") {
+        if (!Object.hasOwn(description.fields, key)) reject();
+        continue;
+      }
+      if (remaining < 1 || !Object.hasOwn(description.traverse, key)) reject();
+      const relation = description.traverse[key];
+      const target = Object.hasOwn(descriptors, relation.target) ? descriptors[relation.target] : undefined;
+      const sub = (item as Record<string, unknown>)[key];
+      if (!target || !sub || typeof sub !== "object" || Array.isArray(sub) || Object.keys(sub).length !== 1 || !Object.hasOwn(sub, "select")) reject();
+      const fields = (sub as {select: unknown}).select;
+      if (!Array.isArray(fields)) reject();
+      checkToOneSelection(target, fields, relation.select, remaining - 1);
+    }
+  }
+  function record(value: unknown, description: ReadDescription, selection: unknown[], allowed?: readonly string[], remaining = maxDepth - 1) {
     if (!value || typeof value !== "object" || Array.isArray(value)) reject();
     const row = value as Record<string, unknown>;
     const selected = new Set<string>();
@@ -333,7 +357,7 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
           : validScalar(row[key], d, wire);
         if (!scalarValid) reject();
       } else {
-        if (allowed) reject();
+        if (remaining < 1 || (allowed && (!allowed.includes(key) || !Object.hasOwn(description.traverse, key)))) reject();
         const sub = (item as Record<string, unknown>)[key];
         if (!sub || typeof sub !== "object" || Array.isArray(sub) || !Object.hasOwn(sub, "select")) reject();
         const fields = (sub as {select: unknown[]}).select;
@@ -341,8 +365,9 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
         if (Object.hasOwn(description.traverse, key)) {
           const relation = description.traverse[key];
           const target = Object.hasOwn(descriptors, relation.target) ? descriptors[relation.target] : undefined;
-          if (Object.keys(sub).length !== 1 || !target || !fields.every(field => typeof field === "string" && relation.select.includes(field))) reject();
-          if (row[key] !== null) record(row[key], target, fields, relation.select);
+          if (Object.keys(sub).length !== 1 || !target) reject();
+          checkToOneSelection(target, fields, relation.select, remaining - 1);
+          if (row[key] !== null) record(row[key], target, fields, relation.select, remaining - 1);
         } else {
           const relations = description.traverseMany;
           if (!relations || !Object.hasOwn(relations, key)) reject();
@@ -354,7 +379,7 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
           if (!Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > relation.maxLimit ||
             !fields.every(field => typeof field === "string" && relation.select.includes(field)) ||
             !Array.isArray(row[key]) || (row[key] as unknown[]).length > (limit as number)) reject();
-          for (const child of row[key] as unknown[]) record(child, target, fields, relation.select);
+          for (const child of row[key] as unknown[]) record(child, target, fields, relation.select, 0);
         }
       }
     }
