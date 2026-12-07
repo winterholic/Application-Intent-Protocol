@@ -179,9 +179,20 @@ resource Order { fields { id: Id; owner: Member; total: Decimal(12,2) } rows rea
 // ---- 실패 fixture ----
 
 #[test]
-fn b_f1_multiplication_is_not_a_token() {
-    expect_code(&DEF.replace("to stock = stock - input.qty", "to stock = stock * 2"), "DEF.LEX_UNEXPECTED_CHAR");
-    expect_code(&DEF.replace("funds = funds - this.total }", "funds = funds * this.total }"), "DEF.LEX_UNEXPECTED_CHAR");
+fn multiplication_and_division_preserve_typed_assignment_boundaries() {
+    let source = DEF.replace("to stock = stock - input.qty", "to stock = stock * 2");
+    let f = facts(&source);
+    assert_eq!(tr(&f, "Product", "take")["to"]["stock"], json!({"arith":{"op":"*","term":{"lit":2}}}));
+    let source = DEF.replace("to stock = stock - input.qty", "to stock = stock / input.qty");
+    let f = facts(&source);
+    assert_eq!(tr(&f, "Product", "take")["to"]["stock"], json!({"arith":{"op":"/","term":{"input":"qty"}}}));
+    let f = facts(&DEF.replace("to balance = balance + input.points", "to balance = balance * input.points"));
+    assert_eq!(tr(&f, "Product", "topup")["to"]["balance"]["arith"]["op"], "*");
+    expect_code(&DEF.replace("funds = funds - this.total }", "funds = funds * this.total }"), "DEF.TYPE_MISMATCH");
+    expect_code(&DEF.replace("to balance = balance + input.points", "to balance = balance / input.points"), "DEF.TYPE_MISMATCH");
+    expect_code(&DEF.replace("to stock = stock - input.qty", "to stock = stock / 0"), "DEF.ARITH_NOT_ALLOWED");
+    expect_code(&DEF.replace("to stock = stock - input.qty", "to stock = stock * 2 + 1"), "DEF.ARITH_NOT_ALLOWED");
+    expect_code(&DEF.replace("from stock >= input.qty", "from stock * 2 >= input.qty"), "DEF.ARITH_NOT_ALLOWED");
 }
 
 #[test]
