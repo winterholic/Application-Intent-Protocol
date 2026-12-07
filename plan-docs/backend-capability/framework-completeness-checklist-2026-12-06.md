@@ -64,7 +64,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [ ] **DATA-10 [P1] 다단계 관계 탐색 [IMPLEMENTED_UNVERIFIED]** — 중첩 traverse와 fan-out/depth 비용 계산. **수용:** 2~3단계 조회의 정책 상속 및 상한 검증.
 - [ ] **DATA-11 [P1] NULL cursor 페이지 [IMPLEMENTED_UNVERIFIED]** — 정렬 방향 및 null first/last, 복합 keyset. **수용:** 중복·누락 없이 전체 페이지 순회.
 - [ ] **DATA-12 [P1] 복합 검색 조건 [IMPLEMENTED_UNVERIFIED]** — 안전한 AND/OR/NOT 및 관련 predicate, 필터 조합 한도. **수용:** 중첩·빈 조건·SQL injection·비용 우회 반례.
-- [ ] **DATA-13 [P1] Full-text search** — PoC와 제품 격차 조사, 언어·랭킹·색인·검색 권한을 제한 선언으로 제공. **수용:** PG tsvector 등 실제 검색 및 비인가 결과 제외.
+- [ ] **DATA-13 [P1] Full-text search [IMPLEMENTED_UNVERIFIED]** — PoC와 제품 격차 조사, 언어·랭킹·색인·검색 권한을 제한 선언으로 제공. **수용:** PG tsvector 등 실제 검색 및 비인가 결과 제외.
 - [ ] **DATA-14 [P2] Window function** — 순위/이동 평균/누적 합 등 반복 수요 우선; 무제한 SQL 노출 금지. **수용:** partition/order/frame 결과 및 비용 oracle.
 - [ ] **DATA-15 [P2] 복잡한 서브쿼리·CTE** — 대표 업무에서 필요한 상관 조회와 중간 집합을 안전한 조합으로 제공할지 검토. **수용:** 최소 2개 실제 사례, 정책·budget 적용; 임의 SQL 허용을 전제하지 않음.
 - [ ] **DATA-16 [P1] 산술·표현식** — 곱셈·나눗셈·복합 산식·시간 계산의 typed 표현력 검토. **수용:** 0 나누기·overflow·반올림·null·기존 산술 회귀.
@@ -344,6 +344,9 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 
 | DATA-10 | IMPLEMENTED_UNVERIFIED (bounded PostgreSQL to-one) | [8b25729e](https://github.com/winterholic/Application-Intent-Protocol/commit/8b25729e), [bf324c83](https://github.com/winterholic/Application-Intent-Protocol/commit/bf324c83), [38395b83](https://github.com/winterholic/Application-Intent-Protocol/commit/38395b83), [7848d67c](https://github.com/winterholic/Application-Intent-Protocol/commit/7848d67c), [a93b71dc](https://github.com/winterholic/Application-Intent-Protocol/commit/a93b71dc), [8d2b3f3f](https://github.com/winterholic/Application-Intent-Protocol/commit/8d2b3f3f) | 기존 traverse 재사용, enclosing select allowlist와 target traverse 이중 확인; root depth 3/4 (루트=1), 최대 3 hops; 각 hop의 source field/target row 정책, nullable output, 관계 비용 누적; TS 생성 및 응답 validation | Rust planner/PG/SDK codegen 회귀 작성, 실행 미확인. 별도 로컬 TypeScript 축약 타입 probe strict/noEmit 통과(3-hop 타입·nullable·depth2/미허용 필드 거절); 저장소 전체 TS 검증은 아님 | nested 1:N/fan-out, MySQL, Python SDK, HTTP/service 실행·암호화/UUID 및 전체 fmt/clippy 검증, 공식 지원 검토. 기존 depth>=3 및 사용 가능한 nested edge가 있는 생성 계약은 depth descriptor/fingerprint가 변경됨; 나머지 생성 계약 변경 의도 없음. |
 
+| DATA-13 | IMPLEMENTED_UNVERIFIED (PostgreSQL plain token matching) | [acbb78b1](https://github.com/winterholic/Application-Intent-Protocol/commit/acbb78b1), [3a59f7c8](https://github.com/winterholic/Application-Intent-Protocol/commit/3a59f7c8), [63a52220](https://github.com/winterholic/Application-Intent-Protocol/commit/63a52220), [cd049783](https://github.com/winterholic/Application-Intent-Protocol/commit/cd049783), [150e9390](https://github.com/winterholic/Application-Intent-Protocol/commit/150e9390) | Explicit filter field.fullText; existing root read planner, PostgreSQL pg_catalog.simple to_tsvector/plainto_tsquery, bound input, visible unguarded nonencrypted Text only; 200-character limit, estimate weight, generated TS filter type and fingerprint; syntax card and spec sync | Source review and regression code added for token matching, visibility, NULL, injection, malformed/oversized input, declaration and budget; compilation and actual PG/SDK execution pending | No ranking, language choice, automatic GIN index/migration, nested filterTree, standalone aggregate, MySQL, Python SDK or full service E2E verification; no claim of scan bound or production support. |
+| G-02/G-05, DATA-10 | IN_PROGRESS | [acbb78b1](https://github.com/winterholic/Application-Intent-Protocol/commit/acbb78b1), [72724678](https://github.com/winterholic/Application-Intent-Protocol/commit/72724678) | Exact two rustfmt hunks from [service conformance run 47785542764](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/47785542764) at 0f98bea0 applied | CI failure verified, rerun result pending | Check Rust compilation, PG nested traversal, SDK validation and remaining failures. |
+
 작업자가 실제로 상태를 변경할 때 행을 추가/갱신한다. 여러 작업을 한 커밋으로 묶었더라도 각각 ID와 증거를 연결한다. 실패 결과도 보존한다. 기존 안정화 문서의 진행 기록을 여기로 복제하지 않고 해당 항목/커밋을 참조한다.
 
 
@@ -382,3 +385,5 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 - 2026-12-07: 고정 2b268f10 CI 실패 로그 기반 DATA-12 fmt 및 추가 leaf/cost 회귀, compiler 진단 registry/문서, 기존 HTTP journal 회귀 정합성 개선을 main 반영. 실행 결과는 미확정. Dependency audit, 격리 및 release gate 잔여 실패 별도 추적. 공식 지원 승격/출시 없음.
 
 - 2026-12-07: DATA-10의 PostgreSQL to-one 2~3 hop 후보를 기존 선언/루트 budget으로 연결, TS 계약 및 응답 검증 추가. 다단계 1:N·Python·실DB 실행 증거 및 공식 지원 판정은 미완. 체크 완료하지 않음.
+
+- 2026-12-07: DATA-13 explicit PostgreSQL fullText root filter candidate added with declaration, planner, TypeScript and regression source. DATA-10 CI formatting hunks applied; DATA-16 not started. No actual execution evidence or support/release promotion.
