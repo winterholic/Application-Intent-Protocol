@@ -426,12 +426,23 @@ fn generate_contract(facts: &Value, wire: IdWire) -> String {
             let t = if wire == IdWire::Legacy && t.starts_with("Id<") { format!("{t} | `${{number}}`") } else { t };
             writeln!(s, "      {f}: {t};").unwrap();
         }
+        for (path, ty) in ex["relationFields"].as_object().into_iter().flatten() {
+            if ex["relationFilter"].as_array().is_some_and(|v| v.iter().any(|f| f.as_str().and_then(|s| s.rsplit_once('.')).is_some_and(|(p, _)| p == path))) {
+                let t = ts_type(facts, ty.as_str().unwrap().trim_end_matches('?'));
+                writeln!(s, "      {path:?}: {t};").unwrap();
+            }
+        }
         writeln!(s, "    }};").unwrap();
+        let read_names = |base: &str, relation: &str| {
+            let mut names = ex[base].as_array().cloned().unwrap_or_default();
+            names.extend(ex[relation].as_array().into_iter().flatten().cloned());
+            union(&Value::Array(names))
+        };
         writeln!(
             s,
             "    filter: {};\n    sort: {};\n    maxRows: {};",
-            union(&ex["filter"]),
-            union(&ex["sort"]),
+            read_names("filter", "relationFilter"),
+            read_names("sort", "relationSort"),
             ex["budget"]["rows"].as_i64().map(|x| x.to_string()).unwrap_or("0".into())
         )
         .unwrap();

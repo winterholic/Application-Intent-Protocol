@@ -11,8 +11,8 @@
   },
   "Decimal-min-max": {
     "title": "Decimal aggregate min/max with groupKey",
-    "check": "fail DEF.TYPE_MISMATCH",
-    "runtime": "-"
+    "check": "pass",
+    "runtime": "check-only"
   },
   "Decimal-sum": {
     "title": "Decimal sum per group",

@@ -2529,6 +2529,29 @@ impl<'a> Ctx<'a> {
         Some(out)
     }
 
+    /// One-hop read-only path. Both the relationship and terminal scalar must be explicitly visible.
+    fn relation_read_type(&self, r: &Resource, e: &ExposeRead, path: &str) -> Option<TT> {
+        let (rel, field) = path.split_once('.')?;
+        if field.contains('.') || r.field_read.iter().any(|x| x.0 == rel) {
+            return None;
+        }
+        let TT { ty: Ty::Ref(target), .. } = self.field_tt(&r.name, rel)? else { return None };
+        if r.fields.iter().any(|f| f.name == rel && f.ty.encrypted.is_some()) {
+            return None;
+        }
+        let related = self.res.get(target.as_str())?;
+        let exposed = related.expose_read.as_ref()?;
+        if !e.traverse.iter().any(|(name, select, _)| name == rel && select.iter().any(|(f, _)| f == field))
+            || !exposed.select.iter().any(|(f, _)| f == field)
+            || related.field_read.iter().any(|x| x.0 == field)
+            || related.fields.iter().any(|f| f.name == field && f.ty.encrypted.is_some())
+        {
+            return None;
+        }
+        let tt = self.field_tt(&target, field)?;
+        matches!(tt.ty, Ty::Text | Ty::Bool | Ty::Int | Ty::Decimal(..) | Ty::Date | Ty::Time).then_some(tt)
+    }
+
     fn expose(&mut self, r: &Resource, e: &ExposeRead) -> Value {
         let mut kinds = Map::new();
         let mut open_ids = BTreeSet::new();
@@ -2784,6 +2807,50 @@ impl<'a> Ctx<'a> {
         };
         let root = !budget.is_null();
         let mut out = json!({ "select": kinds, "filter": filters, "sort": sorts, "traverse": trav, "budget": budget, "rootQueryable": root });
+        if !e.relation_filter.is_empty() || !e.relation_sort.is_empty() {
+            if !root || out["budget"]["depth"].as_i64().unwrap_or(0) < 2 {
+                self.d("DEF.BAD_BUDGET", "relation query requires a root budget with depth >= 2", e.span);
+            }
+            if out["budget"]["cursor"] == true && !e.relation_sort.is_empty() {
+                self.d("DEF.CURSOR_SORT_NOT_SELECTED", "relation sort does not support cursor", e.span);
+            }
+            let mut fields = Map::new();
+            let mut filters = BTreeSet::new();
+            let mut sorts = BTreeSet::new();
+            for (entry, sp) in &e.relation_filter {
+                let Some((path, op)) = entry.rsplit_once('.') else {
+                    self.d("DEF.UNSUPPORTED", "relationFilter requires relation.field.op", *sp);
+                    continue;
+                };
+                let Some(tt) = self.relation_read_type(r, e, path) else {
+                    self.d("DEF.POLICY_FIELD_NOT_FILTERABLE", format!("relation path {path} must be an exposed unguarded scalar"), *sp);
+                    continue;
+                };
+                let allowed = op == "eq"
+                    || (matches!(op, "gte" | "lte" | "gt" | "lt") && matches!(tt.ty, Ty::Int | Ty::Decimal(..) | Ty::Date | Ty::Time));
+                if !allowed {
+                    self.d("DEF.OP_TYPE_MISMATCH", format!("relation filter {entry} unsupported"), *sp);
+                    continue;
+                }
+                fields.insert(path.to_string(), json!(tt.show()));
+                if !filters.insert(entry.clone()) {
+                    self.d("DEF.DUPLICATE", format!("relation filter {entry} duplicated"), *sp);
+                }
+            }
+            for (path, sp) in &e.relation_sort {
+                let Some(tt) = self.relation_read_type(r, e, path) else {
+                    self.d("DEF.POLICY_FIELD_NOT_FILTERABLE", format!("relation path {path} must be an exposed unguarded scalar"), *sp);
+                    continue;
+                };
+                fields.insert(path.clone(), json!(tt.show()));
+                if !sorts.insert(path.clone()) {
+                    self.d("DEF.DUPLICATE", format!("relation sort {path} duplicated"), *sp);
+                }
+            }
+            out["relationFields"] = Value::Object(fields);
+            out["relationFilter"] = json!(filters);
+            out["relationSort"] = json!(sorts);
+        }
         if !e.report.is_empty() || e.report_sum.is_some() {
             if !root || !(1..=3).contains(&e.report.len()) {
                 self.d("DEF.BAD_BUDGET", "report requires a root read budget and one to three dimensions", e.span);
@@ -2799,11 +2866,10 @@ impl<'a> Ctx<'a> {
                     self.d("DEF.DUPLICATE", format!("report dimension {field} repeated"), *sp);
                 }
                 let ty = self.field_tt(&r.name, field);
-                let valid = match (bucket, ty.as_ref().map(|t| &t.ty)) {
-                    ("value", Some(Ty::Int | Ty::Bool | Ty::Text | Ty::Date)) => true,
-                    ("day" | "week" | "month", Some(Ty::Date | Ty::Time)) => true,
-                    _ => false,
-                };
+                let valid = matches!(
+                    (bucket, ty.as_ref().map(|t| &t.ty)),
+                    ("value", Some(Ty::Int | Ty::Bool | Ty::Text | Ty::Date)) | ("day" | "week" | "month", Some(Ty::Date | Ty::Time))
+                );
                 let encrypted = r.fields.iter().any(|f| f.name == field && f.ty.encrypted.is_some());
                 if !valid || out["select"][field] != "field" || encrypted {
                     self.d("DEF.UNSUPPORTED", format!("report dimension {entry} must be an exposed unguarded supported field"), *sp);

@@ -727,6 +727,22 @@ impl Parser {
                     }
                 },
                 "reportSum" => e.report_sum = Some((self.ident()?, sp)),
+                "relationFilter" | "relationSort" => loop {
+                    let fsp = self.span();
+                    let rel = self.ident()?;
+                    self.expect_sym(".")?;
+                    let field = self.ident()?;
+                    let path = format!("{rel}.{field}");
+                    if key == "relationFilter" {
+                        self.expect_sym(".")?;
+                        e.relation_filter.push((format!("{path}.{}", self.ident()?), fsp));
+                    } else {
+                        e.relation_sort.push((path, fsp));
+                    }
+                    if !self.eat_sym(",") {
+                        break;
+                    }
+                },
                 "traverse" => {
                     let rel = self.ident()?;
                     if self.is_kw("via") {

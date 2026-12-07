@@ -438,11 +438,77 @@ struct FilterContext<'a, 'b> {
     aggregate_filters: usize,
 }
 
+/// Scalar relationship expression. A missing or unreadable target is indistinguishable from NULL.
+fn relation_query_expr(facts: &Value, cx: &mut Ctx<'_>, res: &str, alias: &str, path: &str) -> Result<(String, String), Reject> {
+    let rf = &facts["resources"][res];
+    let ex = &rf["exposeRead"];
+    let (rel, field) = path.split_once('.').ok_or_else(|| internal("relation path missing".into()))?;
+    let tr = &ex["traverse"][rel];
+    let target = tr["target"].as_str().ok_or_else(|| internal("relation target missing".into()))?;
+    let tf = &facts["resources"][target];
+    let fty = tf["fields"][field]["ty"].as_str().ok_or_else(|| internal("relation field type missing".into()))?;
+    let ref_ty = rf["fields"][rel]["ty"].as_str().unwrap_or("").trim_end_matches('?');
+    if ref_ty != format!("Ref<{target}>")
+        || !tr["select"].as_array().is_some_and(|v| v.iter().any(|f| f == field))
+        || tf["exposeRead"]["select"][field] != "field"
+        || !rf["fieldRead"][rel].is_null()
+        || !tf["fieldRead"][field].is_null()
+        || rf["fields"][rel].get("encrypted").is_some()
+        || tf["fields"][field].get("encrypted").is_some()
+        || ex["relationFields"][path] != fty
+    {
+        return rej("WIRE.POLICY_FIELD_NOT_FILTERABLE", "relation field is not an exposed unguarded scalar");
+    }
+    let base = fty.trim_end_matches('?');
+    if !matches!(base, "Int" | "Bool" | "Text" | "Date" | "Time") && crate::scalar::decimal_type(base).is_none() {
+        return rej("WIRE.UNSUPPORTED", "unsupported relation field type");
+    }
+    let fk = column(facts, res, rel).ok_or_else(|| internal("relation column missing".into()))?;
+    let col = column(facts, target, field).ok_or_else(|| internal("relation target column missing".into()))?;
+    let ta = cx.alias("rel");
+    let env = Env { this: Some((ta.clone(), target.to_string())), ..Default::default() };
+    let visible = cx.cond(&tf["rowRead"], &env).map_err(internal)?;
+    let sql = format!(
+        "(SELECT {} FROM {} {ta} WHERE {} = {} AND {visible})",
+        cx.qualified(&ta, &col),
+        cx.table(target),
+        cx.qualified(&ta, "id"),
+        cx.qualified(alias, &fk)
+    );
+    Ok((sql, fty.to_string()))
+}
+
 fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Value>) -> Result<(String, String), Reject> {
     let FilterContext { dialect, facts, res, rf, ex, cx, alias: t, wire, allow_aggregate_filters, aggregate_filters } = context;
     keys(fo, &["field", "op", "value"], "filter")?;
     let (field, op) = (fo.get("field").and_then(Value::as_str).unwrap_or(""), fo.get("op").and_then(Value::as_str).unwrap_or(""));
     let key = format!("{field}.{op}");
+    if field.contains('.') {
+        if !*allow_aggregate_filters || dialect.is_mysql() {
+            return rej("WIRE.FILTER_NOT_ALLOWED", "relation filter is supported only on PostgreSQL root reads");
+        }
+        if !ex["relationFilter"].as_array().is_some_and(|v| v.iter().any(|x| x == &key)) {
+            return rej("WIRE.FILTER_NOT_ALLOWED", "relation filter is not declared");
+        }
+        let (expr, ty) = relation_query_expr(facts, cx, res, t, field)?;
+        let base = ty.trim_end_matches('?');
+        let sop = match op {
+            "eq" => "=",
+            "gte" | "lte" | "gt" | "lt" if matches!(base, "Int" | "Date" | "Time") || crate::scalar::decimal_type(base).is_some() => {
+                match op {
+                    "gte" => ">=",
+                    "lte" => "<=",
+                    "gt" => ">",
+                    _ => "<",
+                }
+            }
+            _ => return rej("WIRE.FILTER_NOT_ALLOWED", "unsupported relation filter operator"),
+        };
+        let (value, cast) = check_value(facts, &ty, fo.get("value").unwrap_or(&Value::Null), *wire)?;
+        let param = cx.params.bind(Some(value), cast);
+        *aggregate_filters += 1;
+        return Ok((key, format!("({expr} {sop} {param})")));
+    }
     if let Some(enc) = rf["fields"][field].get("encrypted") {
         if enc["lookup"] != "eq" || op != "eq" {
             return rej("WIRE.ENCRYPTED_FIELD_NOT_QUERYABLE", format!("암호화 필드 `{field}`는 lookup: eq 선언과 eq 검색 외에는 질의할 수 없음"));
@@ -887,7 +953,8 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
             if rf["fields"][f].get("encrypted").is_some() {
                 return rej("WIRE.ENCRYPTED_FIELD_NOT_QUERYABLE", format!("암호화 필드 `{f}`는 sort에 쓸 수 없음"));
             }
-            if !ex["sort"].as_array().unwrap().iter().any(|x| x == f) {
+            let relation_sort = ex["relationSort"].as_array().is_some_and(|v| v.iter().any(|x| x == f));
+            if !relation_sort && !ex["sort"].as_array().unwrap().iter().any(|x| x == f) {
                 let allowed = allowed_names(ex["sort"].as_array().unwrap().iter().filter_map(Value::as_str));
                 return rej("WIRE.SORT_NOT_ALLOWED", format!("`{f}` 정렬은 계약에 없음(선택 가능 여부와 별개). 허용: {allowed}"));
             }
@@ -899,7 +966,13 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
                 "desc" => "DESC",
                 d => return rej("WIRE.BAD_REQUEST", format!("정렬 방향 `{d}`")),
             };
-            let sort_value = if rf["fields"][f].is_null() && !rf["aggregates"][f].is_null() {
+            let sort_value = if relation_sort {
+                if cursor_on || dialect.is_mysql() {
+                    return rej("WIRE.CURSOR_FIELD_NOT_ALLOWED", "relation sort requires PostgreSQL without cursor");
+                }
+                n_trav += 1;
+                relation_query_expr(facts, &mut cx, res, &t, f)?.0
+            } else if rf["fields"][f].is_null() && !rf["aggregates"][f].is_null() {
                 if cursor_on {
                     return rej("WIRE.CURSOR_FIELD_NOT_ALLOWED", "집계 sort는 cursor와 함께 쓸 수 없음");
                 }

@@ -175,7 +175,7 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
     }
     if let Some((rd, rds)) = get(o, "read") {
         let ro = obj(rd, rds, "read")?;
-        keys(ro, &["select", "refIds", "filter", "sort", "traverse", "budget", "report", "reportSum"], "read")?;
+        keys(ro, &["select", "refIds", "filter", "sort", "traverse", "budget", "report", "reportSum", "relationFilter", "relationSort"], "read")?;
         let mut e = ExposeRead { span: rds, ..Default::default() };
         if let Some((x, xs)) = get(ro, "select") {
             e.select = strs(x, xs, "select")?;
@@ -191,6 +191,12 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
         }
         if let Some((x, xs)) = get(ro, "reportSum") {
             e.report_sum = Some((s(x, xs, "reportSum")?.to_string(), xs));
+        }
+        if let Some((x, xs)) = get(ro, "relationFilter") {
+            e.relation_filter = strs(x, xs, "relationFilter")?;
+        }
+        if let Some((x, xs)) = get(ro, "relationSort") {
+            e.relation_sort = strs(x, xs, "relationSort")?;
         }
         if let Some((x, xs)) = get(ro, "filter") {
             for (f, fsp) in strs(x, xs, "filter")? {
