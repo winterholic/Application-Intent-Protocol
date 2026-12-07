@@ -2202,7 +2202,9 @@ impl<'a> Ctx<'a> {
                     self.reject_hidden_input_compare(when, &r.name, &format!("update `{resource}` 효과의 when"), *span, false);
                 }
                 let v = typed(values, "값", &value_scope, false, self);
-                if m.is_empty() || v.is_empty() {
+                // Report absent syntax, not a second misleading missing-item error when
+                // an explicitly supplied assignment was already rejected by type checking.
+                if matches.is_empty() || values.is_empty() {
                     self.d("DEF.MISSING_ITEM", "update 효과에는 찾을 조건과 바꿀 값이 필요", *span);
                 }
                 let mut effect = json!({ "update": resource, "match": m, "values": v });

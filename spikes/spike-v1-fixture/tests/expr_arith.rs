@@ -467,3 +467,14 @@ fn b4_effect_decrease_without_a_lower_bound_check_is_advised() {
     );
     assert!(advisories(&int_effect.replace("count: Int }", "count: Int(0..1000) }")).is_empty());
 }
+
+#[test]
+fn rejected_update_arithmetic_term_is_not_also_reported_as_missing() {
+    let source = DEF
+        .replace("reserved: Int;", "reserved: Int(-5..0);")
+        .replace("stock = stock - this.reserved", "stock = stock - 1")
+        .replace("funds = funds - this.total", "count = count + this.reserved");
+    let diagnostics = code_of(&source);
+    assert!(diagnostics.contains("DEF.BAD_RANGE"), "{diagnostics}");
+    assert!(!diagnostics.contains("DEF.MISSING_ITEM"), "{diagnostics}");
+}
