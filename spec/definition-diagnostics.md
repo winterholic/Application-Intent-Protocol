@@ -823,6 +823,27 @@ resource Note {
 }
 ```
 
+### `DEF.ADVISORY_CREATE_DB_DEFAULT_POLICY`
+
+create authorization depends on a database default (advisory)
+
+- 원인: When a database-default field is omitted, its actual value may be available only after INSERT. The authorization terms independent of omitted fields are evaluated first, but the full policy can still fail after a database constraint has already been checked. This may disclose constraint conflicts before full authorization.
+- 수정: Move authorization to caller-supplied values and existing authorized rows, or explicitly supply the required field under an appropriate create contract. Review the remaining disclosure risk for externally managed schemas.
+
+### `DEF.ADVISORY_HIDDEN_UNIQUE`
+
+a uniqueness constraint includes a policy-hidden field (advisory)
+
+- 원인: Not an error: the definition and error contract are unchanged. An authorized write can encounter a uniqueness conflict even when the existing row or field is hidden. A uniqueness conflict can disclose existence.
+- 수정: Review which callers may write the constrained values and whether the unique key should be scoped to the tenant. Do not treat a uniqueness-protected value as secret merely because its field read policy hides it.
+
+### `DEF.ADVISORY_INT_JS_PRECISION`
+
+an Int range exceeds the JavaScript safe integer domain (advisory)
+
+- 원인: Not an error: PostgreSQL stores signed int64 and Python ordinary reads retain it, but TypeScript numbers cannot exactly represent every value outside ±(2^53-1). The typed decoder refuses such values rather than returning rounded integers.
+- 수정: For number-based clients declare a safe Int range. Use an exact string representation if the full domain is required; a dedicated int64 wire type is not yet defined.
+
 ### `DEF.ADVISORY_ABSENCE_POLICY`
 
 a write whose condition needs another row to be absent (advisory)
