@@ -375,7 +375,10 @@ async fn refused_connection_can_redrive_the_same_run_but_a_lost_reply_keeps_an_u
                 assert_eq!(result["output"], json!({"first":200,"second":"sent","replayed":200}));
                 assert_eq!(received.load(Ordering::SeqCst), 2, "each effect sends once; repeating the first key replays its journal");
                 let row = db
-                    .query_one(&format!("SELECT request_digest,state FROM {schema}.aip_effects WHERE run_id=$1::text::uuid AND effect_key=$2"), &[&id, &effect_key])
+                    .query_one(
+                        &format!("SELECT request_digest,state FROM {schema}.aip_effects WHERE run_id=$1::text::uuid AND effect_key=$2"),
+                        &[&id, &effect_key],
+                    )
                     .await
                     .unwrap();
                 assert_eq!(row.get::<_, String>(0), request_digest, "redrive must preserve the original request digest");
