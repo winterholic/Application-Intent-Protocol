@@ -589,6 +589,24 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
         return Ok((key, and_visible(format!("({tcol} IN ({}))", marks.join(", ")))));
     }
     let (v, cast) = check_value(facts, fty, raw, *wire)?;
+    if op == "fullText" {
+        if !*allow_aggregate_filters || dialect.is_mysql() {
+            return rej("WIRE.UNSUPPORTED", "fullText is supported only on PostgreSQL root reads");
+        }
+        if fty.trim_end_matches('?') != "Text" || ex["select"][field] != "field" {
+            return rej("WIRE.FILTER_NOT_ALLOWED", "fullText requires an exposed unguarded Text field");
+        }
+        if v.trim().is_empty() {
+            return rej("WIRE.BAD_VALUE", "fullText query cannot be blank");
+        }
+        if v.chars().count() > MAX_CONTAINS_CHARS {
+            return rej("WIRE.VALUE_TOO_LONG", "fullText query exceeds 200 characters");
+        }
+        let p = cx.params.bind(Some(v), cast);
+        // Server-fixed configuration and plain query parser; caller cannot supply tsquery syntax.
+        *aggregate_filters += 1;
+        return Ok((key, format!("(to_tsvector('pg_catalog.simple', {tcol}) @@ plainto_tsquery('pg_catalog.simple', {p}))")));
+    }
     if op == "contains" {
         let Value::String(text) = raw else { return rej("WIRE.BAD_VALUE", "contains 값은 문자열") };
         if text.is_empty() {
@@ -860,7 +878,8 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
                     many_cost += per_parent;
                     continue;
                 }
-                let mut counts = TraverseCounts { max_depth: budget["depth"].as_i64().unwrap_or(1), traversals: n_trav, aggregates: n_agg, policies: n_fp };
+                let mut counts =
+                    TraverseCounts { max_depth: budget["depth"].as_i64().unwrap_or(1), traversals: n_trav, aggregates: n_agg, policies: n_fp };
                 let (join, expr, ty) = plan_traverse_one(&mut cx, res, rel, sub, &t, 2, &mut counts)?;
                 joins.push(join);
                 cols.push((rel.clone(), expr));
