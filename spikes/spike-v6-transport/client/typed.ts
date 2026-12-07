@@ -233,6 +233,20 @@ function validJson(value: unknown, seen = new Set<object>()): boolean {
 
 function validScalar(value: unknown, d: ScalarDescriptor, wire: IdWireKind): boolean {
   if (!d || typeof d !== "object" || Array.isArray(d) || typeof d.type !== "string") return false;
+  if (d.type.startsWith("List<")) {
+    const match = /^List<(Text|Int|Bool),([1-9][0-9]?)>$/.exec(d.type);
+    if (!match || Number(match[2]) > 64) return false;
+    if (value === null) return d.nullable === true;
+    if (!Array.isArray(value) || value.length > Number(match[2]) || Object.keys(value).length !== value.length) return false;
+    return value.every(item => {
+      switch (match[1]) {
+        case "Text": return typeof item === "string" && !item.includes("\0") && !/[\uD800-\uDFFF]/u.test(item) && new TextEncoder().encode(item).length <= 4096;
+        case "Int": return typeof item === "number" && Number.isSafeInteger(item);
+        case "Bool": return typeof item === "boolean";
+        default: return false;
+      }
+    });
+  }
   if (value === null) return d.type === "Json" || d.nullable === true;
   if (d.range !== undefined) {
     if (!Array.isArray(d.range) || d.range.length !== 2 || !d.range.every(Number.isSafeInteger)) return false;
