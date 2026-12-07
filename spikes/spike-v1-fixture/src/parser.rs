@@ -1076,13 +1076,30 @@ impl Parser {
     }
 
     fn additive(&mut self) -> R<Expr> {
-        let mut l = self.unary()?;
+        let mut l = self.multiplicative()?;
         loop {
             let sp = self.span();
             let op = if self.eat_sym("+") {
                 "+"
             } else if self.eat_sym("-") {
                 "-"
+            } else {
+                return Ok(l);
+            };
+            let r = self.multiplicative()?;
+            self.note_expression_node()?;
+            l = Expr::Arith(op, Box::new(l), Box::new(r), sp);
+        }
+    }
+
+    fn multiplicative(&mut self) -> R<Expr> {
+        let mut l = self.unary()?;
+        loop {
+            let sp = self.span();
+            let op = if self.eat_sym("*") {
+                "*"
+            } else if self.eat_sym("/") {
+                "/"
             } else {
                 return Ok(l);
             };
