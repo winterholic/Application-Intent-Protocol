@@ -245,12 +245,12 @@ impl WorkerLaunchConfig {
                 let pid = leader_pid;
                 // `child.wait()` is reached only after both pipes close, so the leader is still
                 // owned and unreaped when this deadline fires. Never signal a saved PID/PGID later.
-                crate::reap::kill_tree(leader_pid);
-                let _kill_result = child.start_kill();
-                // Sample /proc before try_wait: try_wait reaps an exited leader and would erase
-                // the OS evidence that this Child still owns its zombie at cleanup entry.
+                // Capture cleanup-entry evidence before any termination operation can change
+                // the process state or reap an exited child. This is diagnostic-only.
                 #[cfg(target_os = "linux")]
                 let process_sample = diagnostic.then(|| linux_probe_process_sample(pid));
+                crate::reap::kill_tree(leader_pid);
+                let _kill_result = child.start_kill();
                 let child_status = match child.try_wait() {
                     Ok(Some(status)) => format!("exited({status})"),
                     Ok(None) => "running".to_owned(),
