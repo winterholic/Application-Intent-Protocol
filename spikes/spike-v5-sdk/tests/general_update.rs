@@ -78,3 +78,21 @@ fn python_codegen_generates_read_apply_and_operation_types() {
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
+
+#[test]
+fn bounded_list_operation_output_has_matching_generated_sdk_contracts() {
+    let source = r#"actor Member resource Member { fields { id: Id } }
+operation read collect { input { text: Text } output { values: List(Text,4); flags: List(Bool,2)? }
+  allow actor != null effect none deadline 2s implementation "collect" }"#;
+    let facts = load_str(source, Form::A).unwrap().execution;
+    let ts = spike_v5_sdk::contract_ts_with_all_extensions(&facts, IdWire::DecimalString);
+    let py = spike_v5_sdk::contract_module_python(&facts, IdWire::DecimalString);
+    assert!(ts.contains("values: readonly (string)[];"), "{ts}");
+    assert!(ts.contains("List<Text,4>"), "{ts}");
+    assert!(py.contains("list[str]"), "{py}");
+    assert!(py.contains("Optional[list[bool]]"), "{py}");
+    assert!(load_str(&source.replace("List(Text,4)", "List(Text,65)"), Form::A).is_err());
+    assert!(load_str(&source.replace("List(Text,4)", "List(Json,4)"), Form::A).is_err());
+    assert!(load_str(&source.replace("text: Text", "text: List(Text,4)"), Form::A).is_err());
+    assert!(load_str(&source.replace("id: Id", "id: Id; items: List(Text,4)"), Form::A).is_err());
+}
