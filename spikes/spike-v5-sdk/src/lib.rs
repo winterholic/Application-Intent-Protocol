@@ -359,6 +359,22 @@ pub fn contract_ts(facts: &Value) -> String {
     generate_contract(facts, IdWire::Legacy)
 }
 
+// Only advertise nested paths where the root budget and both declared edges permit them.
+// Existing shallow bindings and resources without a usable nested edge retain their text and fingerprint.
+fn nested_traverse_depth(facts: &Value, ex: &Value) -> Option<i64> {
+    let depth = ex["budget"]["depth"].as_i64()?.min(4);
+    if depth < 3 {
+        return None;
+    }
+    let has_nested = ex["traverse"].as_object()?.values().any(|relation| {
+        let Some(target) = relation["target"].as_str() else { return false };
+        relation["select"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|field| {
+            !facts["resources"][target]["exposeRead"]["traverse"][field].is_null()
+        })
+    });
+    has_nested.then_some(depth)
+}
+
 fn generate_contract(facts: &Value, wire: IdWire) -> String {
     let mut s = String::new();
     s.push_str("// 생성 파일. V1 typed facts의 호출자 읽기 계약. 손으로 고치지 않는다.\n");
@@ -382,6 +398,9 @@ fn generate_contract(facts: &Value, wire: IdWire) -> String {
         }
         writeln!(s, "  {res}: {{").unwrap();
         writeln!(s, "    root: {};", ex["rootQueryable"]).unwrap();
+        if let Some(depth) = nested_traverse_depth(facts, ex) {
+            writeln!(s, "    traverseDepth: {depth};").unwrap();
+        }
         s.push_str("    fields: {\n");
         for (n, t) in field_types(facts, res) {
             writeln!(s, "      {n}: {t};").unwrap();
@@ -576,6 +595,9 @@ fn read_descriptors(facts: &Value) -> Value {
             .map(|(name, relation)| (name.clone(), serde_json::json!({"target":relation["target"],"select":relation["select"]})))
             .collect();
         let mut descriptor = serde_json::json!({"root":ex["rootQueryable"].as_bool().unwrap_or(false),"fields":fields,"traverse":traverse,"maxRows":ex["budget"]["rows"].as_i64().unwrap_or(0)});
+        if let Some(depth) = nested_traverse_depth(facts, ex) {
+            descriptor["traverseDepth"] = serde_json::json!(depth);
+        }
         if let Some(many) = ex["traverseMany"].as_object().filter(|m| !m.is_empty()) {
             let many: serde_json::Map<String, Value> = many
                 .iter()
