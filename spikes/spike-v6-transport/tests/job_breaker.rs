@@ -173,19 +173,20 @@ async fn an_open_circuit_rejects_without_sending_and_leaves_no_unknown_effect() 
         let result = post(addr, "/jobs/result", &fp, json!({"id":id})).await;
         assert_eq!(result["output"], json!({"first":503,"second":"WIRE.CIRCUIT_OPEN","replayed":503}), "{lang:?}: {result}");
         assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst) - before, 1, "{lang:?}: the open circuit must not reach the provider");
-        let effects: Vec<(String, String)> = db
-            .query(&format!("SELECT effect_key,state FROM {schema}.aip_effects WHERE run_id=$1::text::uuid"), &[&id])
+        let effects: Vec<(String, Value)> = db
+            .query(&format!("SELECT state,result FROM {schema}.aip_effects WHERE run_id=$1::text::uuid"), &[&id])
             .await
             .unwrap()
             .iter()
             .map(|row| (row.get(0), row.get(1)))
             .collect();
-        assert_eq!(effects.len(), 1, "{lang:?}: a rejected call must not leave a PENDING or UNKNOWN effect: {effects:?}");
-        assert_eq!(effects[0].1, "SUCCEEDED", "{lang:?}: {effects:?}");
+        assert_eq!(effects.len(), 2, "{lang:?}: both effect keys must remain bound: {effects:?}");
+        assert_eq!(effects.iter().filter(|(state, _)| state == "SUCCEEDED").count(), 1, "{lang:?}: {effects:?}");
+        assert!(effects.contains(&("FAILED".into(), json!({"code":"WIRE.CIRCUIT_OPEN","retryableHttp":true}))), "{lang:?}: {effects:?}");
         server.shutdown().await.unwrap();
     }
 
-    // An OAuth token endpoint that refuses to issue a token: the API call is never sent and no effect remains.
+    // An OAuth token endpoint that refuses to issue a token: the API call is never sent and its digest stays bound.
     let broker = Broker::new(vec![EndpointConfig {
         name: "crm".into(),
         url: format!("http://127.0.0.1:{}/crm", address.port()),
@@ -232,8 +233,10 @@ async fn an_open_circuit_rejects_without_sending_and_leaves_no_unknown_effect() 
     assert_eq!(status["run"]["state"], "FAILED", "{status}");
     // Only the token endpoint was contacted.
     assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst) - before, 1);
-    let effects: i64 = db.query_one(&format!("SELECT count(*) FROM {schema}.aip_effects WHERE run_id=$1::text::uuid"), &[&id]).await.unwrap().get(0);
-    assert_eq!(effects, 0, "a call refused for want of a token must not leave an effect");
+    let effects = db.query(&format!("SELECT state,result FROM {schema}.aip_effects WHERE run_id=$1::text::uuid"), &[&id]).await.unwrap();
+    assert_eq!(effects.len(), 1, "the unsent effect key must stay bound");
+    assert_eq!(effects[0].get::<_, String>(0), "FAILED");
+    assert_eq!(effects[0].get::<_, Value>(1), json!({"code":"WIRE.INTEGRATION_AUTH_FAILED","retryableHttp":true}));
     server.shutdown().await.unwrap();
 }
 
@@ -355,7 +358,14 @@ async fn refused_connection_can_redrive_the_same_run_but_a_lost_reply_keeps_an_u
                 assert_eq!(effects, vec!["UNKNOWN"], "{lang:?}: a received request with a lost reply stays uncertain");
                 assert_eq!(received.load(Ordering::SeqCst), 1, "an uncertain effect must not be sent again by automatic job retries");
             } else {
-                assert!(effects.is_empty(), "{lang:?}: a refused connection must leave no unsettled intent: {effects:?}");
+                assert_eq!(effects, vec!["FAILED"], "{lang:?}: a refused connection must retain a settled retry marker");
+                let row = db
+                    .query_one(&format!("SELECT effect_key,request_digest,result FROM {schema}.aip_effects WHERE run_id=$1::text::uuid"), &[&id])
+                    .await
+                    .unwrap();
+                let effect_key: String = row.get(0);
+                let request_digest: String = row.get(1);
+                assert_eq!(row.get::<_, Value>(2), json!({"code":"WIRE.DELIVERY_FAILED","retryableHttp":true}));
                 task = Some(start_provider(tokio::net::TcpListener::bind(endpoint).await.unwrap()));
                 let tx = db.transaction().await.unwrap();
                 assert_eq!(store.redrive(&tx, &id, &digest).await.unwrap(), aip_execution::Redrive::Queued);
@@ -364,6 +374,12 @@ async fn refused_connection_can_redrive_the_same_run_but_a_lost_reply_keeps_an_u
                 let result = post(server.address, "/jobs/result", &fp, json!({"id":id})).await;
                 assert_eq!(result["output"], json!({"first":200,"second":"sent","replayed":200}));
                 assert_eq!(received.load(Ordering::SeqCst), 2, "each effect sends once; repeating the first key replays its journal");
+                let row = db
+                    .query_one(&format!("SELECT request_digest,state FROM {schema}.aip_effects WHERE run_id=$1::text::uuid AND effect_key=$2"), &[&id, &effect_key])
+                    .await
+                    .unwrap();
+                assert_eq!(row.get::<_, String>(0), request_digest, "redrive must preserve the original request digest");
+                assert_eq!(row.get::<_, String>(1), "SUCCEEDED");
             }
             server.shutdown().await.unwrap();
             if let Some(task) = task {
