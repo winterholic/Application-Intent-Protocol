@@ -1035,10 +1035,11 @@ pub(crate) async fn supervisor(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire
             let Ok(mut db) = connect(&rt).await else { break };
             let Ok(tx) = db.transaction().await else { break };
             let Ok(store) = schema(&rt).and_then(|s| Store::new(s).map_err(store_error)) else { return };
-            if tx.query_one("SELECT pg_advisory_xact_lock_shared(1095323725,hashtext($1))", &[&schema(&rt).unwrap()]).await.is_err() {
+            // Bound the deployment lock acquisition itself, not only subsequent SQL.
+            if tx.batch_execute("SET LOCAL lock_timeout='2s'; SET LOCAL statement_timeout='5s'").await.is_err() {
                 break;
             }
-            if tx.batch_execute("SET LOCAL lock_timeout='2s'; SET LOCAL statement_timeout='5s'").await.is_err() {
+            if tx.query_one("SELECT pg_advisory_xact_lock_shared(1095323725,hashtext($1))", &[&schema(&rt).unwrap()]).await.is_err() {
                 break;
             }
             let lease = match store.claim(&tx, &worker).await {
@@ -1162,7 +1163,9 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
         }
         let caller = authorize(&tx, &facts, &lease.operation, &lease.input, lease.actor, wire).await?;
         tx.commit().await.map_err(db_error)?;
-        db.release().await.map_err(db_error)?;
+        // Admission already completed; a failed pool reset discards the connection
+        // but must not consume another business attempt.
+        let _ = db.release().await;
         Ok(caller)
     }
     .await;
