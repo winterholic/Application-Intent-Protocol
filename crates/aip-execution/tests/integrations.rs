@@ -346,9 +346,12 @@ async fn oauth_client_credentials_token_is_fetched_cached_refreshed_on_401_and_n
         endpoint
     };
     let broker = Broker::new(vec![endpoint(true)]).unwrap();
-    assert_eq!(broker.call("crm.createTicket", &json!({})).await.unwrap().status, 200);
-    assert_eq!(broker.call("crm.createTicket", &json!({})).await.unwrap().status, 200);
-    assert_eq!(fetches.load(Ordering::SeqCst), 1, "a valid token is cached");
+    let input = json!({});
+    let (one, two) = tokio::join!(broker.call("crm.createTicket", &input), broker.call("crm.createTicket", &input));
+    assert_eq!(one.unwrap().status, 200);
+    assert_eq!(two.unwrap().status, 200);
+    assert_eq!(broker.call("crm.createTicket", &input).await.unwrap().status, 200);
+    assert_eq!(fetches.load(Ordering::SeqCst), 1, "concurrent misses share one refresh and subsequent calls reuse it");
     let first = token_requests.lock().unwrap()[0].clone();
     assert!(first.contains("grant_type=client_credentials") && first.contains("scope=tickets.write"), "{first}");
     // client_secret_basic: base64("client-a:secret-a"), and the secret is not in the form body.
