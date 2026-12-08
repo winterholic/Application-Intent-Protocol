@@ -94,3 +94,34 @@ test("browser websocket refuses credential-bearing query strings", () => {
   assert.throws(() => connectEventWebSocket({ ...options, url: `${options.url}?token=${options.token}` }), (error: any) => error.code === "WIRE.BAD_VALUE");
   assert.equal(FakeWebSocket.instances.length, 0);
 });
+
+test("browser websocket rejects cursor regression or duplicate without advancing resume state", () => {
+  for (const invalid of ["41", "42"]) {
+    const errors: string[] = [];
+    const events: string[] = [];
+    const connection = connectEventWebSocket({ ...options, onEvent: event => events.push(event.cursor), onError: error => errors.push(error.code) });
+    const socket = FakeWebSocket.instances.at(-1)!;
+    socket.open();
+    socket.message(JSON.stringify({ type: "authenticated" }));
+    socket.message(JSON.stringify({ type: "event", cursor: "42", payload: {} }));
+    socket.message(JSON.stringify({ type: "event", cursor: invalid, payload: {} }));
+    assert.deepEqual(events, ["42"]);
+    assert.deepEqual(errors, ["CLIENT.PROTOCOL_ERROR"]);
+    assert.equal(connection.lastCursor, "42");
+    assert.equal(socket.readyState, 3);
+  }
+});
+
+test("browser websocket fails closed on non-object JSON and multibyte oversized frames", () => {
+  for (const frame of ["null", "[]", JSON.stringify({ type: "event", cursor: "42", payload: "한".repeat(90_000) })]) {
+    const errors: string[] = [];
+    const connection = connectEventWebSocket({ ...options, onError: error => errors.push(error.code) });
+    const socket = FakeWebSocket.instances.at(-1)!;
+    socket.open();
+    socket.message(JSON.stringify({ type: "authenticated" }));
+    socket.message(frame);
+    assert.deepEqual(errors, ["CLIENT.PROTOCOL_ERROR"]);
+    assert.equal(connection.lastCursor, "41");
+    assert.equal(socket.readyState, 3);
+  }
+});
