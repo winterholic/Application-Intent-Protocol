@@ -243,14 +243,24 @@ impl WorkerLaunchConfig {
             Err(_) => {
                 #[cfg(target_os = "linux")]
                 let pid = leader_pid;
-                // `child.wait()` is reached only after both pipes close, so the leader is still
-                // owned and unreaped when this deadline fires. Never signal a saved PID/PGID later.
-                // Capture cleanup-entry evidence before any termination operation can change
-                // the process state or reap an exited child. This is diagnostic-only.
+                // Pipes are drained before wait. Independently check the handle and, on Linux,
+                // ask the kernel without reaping before using a saved process-group identity.
+                #[cfg(target_os = "linux")]
+                let ownership = if child.id() == Some(leader_pid) { linux_probe_ownership(pid) } else { ProbeOwnership::NotChild };
+                #[cfg(target_os = "linux")]
+                let owns_leader = matches!(ownership, ProbeOwnership::Running | ProbeOwnership::Exited);
+                #[cfg(not(target_os = "linux"))]
+                let owns_leader = leader_pid > 1 && child.id() == Some(leader_pid);
+                let cleanup_status = if owns_leader { "not_reaped_before_cleanup" } else { "ownership_unconfirmed" };
+                // A /proc sample is supplemental evidence, not an ownership oracle.
                 #[cfg(target_os = "linux")]
                 let process_sample = diagnostic.then(|| linux_probe_process_sample(pid));
-                crate::reap::kill_tree(leader_pid);
-                let _kill_result = child.start_kill();
+                let _kill_result = if owns_leader {
+                    crate::reap::kill_tree(leader_pid);
+                    Some(child.start_kill())
+                } else {
+                    None
+                };
                 let child_status = match child.try_wait() {
                     Ok(Some(status)) => format!("exited({status})"),
                     Ok(None) => "running".to_owned(),
@@ -259,7 +269,7 @@ impl WorkerLaunchConfig {
                 #[cfg(target_os = "linux")]
                 if diagnostic {
                     eprintln!(
-                        "AIP_PROBE_DIAG event=timeout sequence={probe_sequence} probe_kind={probe_kind} elapsed_ms={} pid={pid} child_status_at_cleanup=not_reaped_before_cleanup child_status_after_cleanup={child_status} proc_sample={} stdout_bytes_read={} stderr_bytes_read={} action=start_kill_requested kill_result={_kill_result:?}",
+                        "AIP_PROBE_DIAG event=timeout sequence={probe_sequence} probe_kind={probe_kind} elapsed_ms={} pid={pid} child_status_at_cleanup={cleanup_status} waitid={ownership:?} child_status_after_cleanup={child_status} proc_sample={} stdout_bytes_read={} stderr_bytes_read={} kill_result={_kill_result:?}",
                         probe_started.expect("diagnostic start time").elapsed().as_millis(),
                         process_sample.as_deref().unwrap_or("<not-collected>"),
                         stdout_bytes.load(std::sync::atomic::Ordering::Relaxed),
@@ -278,13 +288,13 @@ impl WorkerLaunchConfig {
                 #[cfg(target_os = "linux")]
                 let timeout_message = match (process_sample.as_deref(), residual_pid_present) {
                     (Some(process_sample), Some(residual_pid_present)) => format!(
-                        "worker runtime probe exceeded {} seconds; pid={pid}; child_status_at_cleanup=not_reaped_before_cleanup; child_status_after_cleanup={child_status}; proc_sample={process_sample:?}; residual_pid_present={residual_pid_present}; stdout_bytes_read={}; stderr_bytes_read={}",
+                        "worker runtime probe exceeded {} seconds; pid={pid}; child_status_at_cleanup={cleanup_status}; waitid={ownership:?}; child_status_after_cleanup={child_status}; proc_sample={process_sample:?}; residual_pid_present={residual_pid_present}; stdout_bytes_read={}; stderr_bytes_read={}",
                         RUNTIME_PROBE_DEADLINE.as_secs(),
                         stdout_bytes.load(std::sync::atomic::Ordering::Relaxed),
                         stderr_bytes.load(std::sync::atomic::Ordering::Relaxed)
                     ),
                     _ => format!(
-                        "worker runtime probe exceeded {} seconds; child_status_at_cleanup=not_reaped_before_cleanup; child_status_after_cleanup={child_status}; stdout_bytes_read={}; stderr_bytes_read={}",
+                        "worker runtime probe exceeded {} seconds; child_status_at_cleanup={cleanup_status}; child_status_after_cleanup={child_status}; stdout_bytes_read={}; stderr_bytes_read={}",
                         RUNTIME_PROBE_DEADLINE.as_secs(),
                         stdout_bytes.load(std::sync::atomic::Ordering::Relaxed),
                         stderr_bytes.load(std::sync::atomic::Ordering::Relaxed)
@@ -292,7 +302,7 @@ impl WorkerLaunchConfig {
                 };
                 #[cfg(not(target_os = "linux"))]
                 let timeout_message = format!(
-                    "worker runtime probe exceeded {} seconds; child_status_at_cleanup=not_reaped_before_cleanup; child_status_after_cleanup={child_status}; stdout_bytes_read={}; stderr_bytes_read={}",
+                    "worker runtime probe exceeded {} seconds; child_status_at_cleanup={cleanup_status}; child_status_after_cleanup={child_status}; stdout_bytes_read={}; stderr_bytes_read={}",
                     RUNTIME_PROBE_DEADLINE.as_secs(),
                     stdout_bytes.load(std::sync::atomic::Ordering::Relaxed),
                     stderr_bytes.load(std::sync::atomic::Ordering::Relaxed)
@@ -307,6 +317,47 @@ impl WorkerLaunchConfig {
         }
         result
     }
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ProbeOwnership {
+    Running,
+    Exited,
+    NotChild,
+    Unknown,
+}
+
+/// Observe our direct child without consuming its exit status or releasing its PID.
+/// /proc may be unavailable (mount/namespace/permission) even when waitid can observe it.
+#[cfg(target_os = "linux")]
+fn linux_probe_ownership(pid: u32) -> ProbeOwnership {
+    if pid <= 1 || i32::try_from(pid).is_err() {
+        return ProbeOwnership::Unknown;
+    }
+    for _ in 0..3 {
+        // SAFETY: siginfo_t is zero-initialized writable storage for waitid; WNOWAIT
+        // preserves the exit status and WNOHANG prevents blocking on a running child.
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        let result = unsafe { libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) };
+        if result == 0 {
+            // SAFETY: on successful waitid, si_pid is valid; zero means no waitable exit.
+            let observed = unsafe { info.si_pid() };
+            return if observed == 0 {
+                ProbeOwnership::Running
+            } else if observed == pid as i32 {
+                ProbeOwnership::Exited
+            } else {
+                ProbeOwnership::Unknown
+            };
+        }
+        match std::io::Error::last_os_error().raw_os_error() {
+            Some(libc::ECHILD) => return ProbeOwnership::NotChild,
+            Some(libc::EINTR) => continue,
+            _ => return ProbeOwnership::Unknown,
+        }
+    }
+    ProbeOwnership::Unknown
 }
 
 /// Read only a few capped `/proc` fields for timeout diagnostics; this never waits for the child.
@@ -1262,6 +1313,7 @@ mod tests {
         let message = error.to_string();
 
         assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+        assert!(!message.contains("waitid="), "diagnostics-off error included an unrequested ownership sample: {message}");
         assert!(!message.contains("proc_sample="), "diagnostics-off error included an unrequested /proc sample: {message}");
         assert!(!message.contains("residual_pid_present="), "diagnostics-off error reported an unobserved residual state: {message}");
         assert!(detached_survived, "Isolation::None must retain its documented detached-child limitation");
@@ -1287,13 +1339,14 @@ mod tests {
         let (error, (_pid, detached_survived)) = run_setsid_probe_with_diagnostics(true).await;
         let message = error.to_string();
         let leader_pid = message.split("; pid=").nth(1).and_then(|rest| rest.split(';').next()).expect("diagnostic timeout includes leader PID");
-        let owned_zombie = format!("root_pid={leader_pid} max_depth=");
-        let leader_status = format!("pid={leader_pid} state=Z ppid={}", std::process::id());
+        let root_sample = format!("root_pid={leader_pid} max_depth=");
 
         assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
-        assert!(message.contains("child_status_at_cleanup=not_reaped_before_cleanup"), "{message}");
-        assert!(message.contains("proc_sample="), "diagnostic-on error omitted the OS process sample: {message}");
-        assert!(message.contains(&owned_zombie) && message.contains(&leader_status), "leader ownership observation missing: {message}");
+        assert!(
+            message.contains("child_status_at_cleanup=not_reaped_before_cleanup") && message.contains("waitid=Exited;"),
+            "leader ownership observation missing: {message}"
+        );
+        assert!(message.contains("proc_sample=") && message.contains(&root_sample), "diagnostic-on error omitted the OS process sample: {message}");
         assert!(detached_survived, "the setsid fixture should outlive its exited parent under Isolation::None");
     }
 
