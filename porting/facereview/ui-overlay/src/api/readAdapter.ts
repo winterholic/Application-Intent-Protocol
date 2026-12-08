@@ -70,7 +70,7 @@ const fail = (message: string, code: string, detail?: unknown): never => {
 
 /** The JSON a text field carries. A missing or malformed text is an error, never an empty answer. */
 export function parseText<T>(value: unknown, what: string): T {
-  if (typeof value !== 'string') return fail(`${what}: expected JSON text`, 'CLIENT.PROTOCOL_ERROR', value);
+  if (typeof value !== 'string') return fail(`${what}: expected JSON text`, 'CLIENT.PROTOCOL_ERROR');
   try {
     return JSON.parse(value) as T;
   } catch {
@@ -78,10 +78,27 @@ export function parseText<T>(value: unknown, what: string): T {
   }
 }
 
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function objectList<T>(value: unknown, what: string): T[] {
+  if (!Array.isArray(value) || !value.every(record)) return fail(`${what}: expected an object list`, 'CLIENT.PROTOCOL_ERROR');
+  return value as T[];
+}
+
+function objectText<T>(value: unknown, what: string): T {
+  const parsed = parseText<unknown>(value, what);
+  if (!record(parsed)) return fail(`${what}: expected an object`, 'CLIENT.PROTOCOL_ERROR');
+  return parsed as T;
+}
+
 type Page<T> = { videos: T[]; total: number; page: number; size: number; has_next: boolean };
 
 function unwrapPage<T>(output: Record<string, unknown>, what: string): Page<T> {
-  return { ...(output as Omit<Page<T>, 'videos'>), videos: parseText<T[]>(output.videos, `${what}.videos`) };
+  if (![output.total, output.page, output.size].every(n => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0)
+      || typeof output.has_next !== 'boolean') return fail(`${what}: invalid pagination metadata`, 'CLIENT.PROTOCOL_ERROR');
+  return { ...(output as Omit<Page<T>, 'videos'>), videos: objectList<T>(parseText<unknown>(output.videos, `${what}.videos`), `${what}.videos`) };
 }
 
 export function createReadApi(client: AipClient, options: AdapterOptions = {}) {
@@ -92,7 +109,12 @@ export function createReadApi(client: AipClient, options: AdapterOptions = {}) {
     /** GET home/category. The original ignores `category_name` (it answers with the member's own category lists), and so does this. */
     async getVideoList(_category?: string): Promise<{ category_name: string; videos: VideoDataType[] }[]> {
       const output = await client.extension('Video.homeCategory', {});
-      const categories = parseText<{ category_name: string; videos: VideoDataType[] }[]>(output.categories, 'homeCategory.categories') || [];
+      const parsed = parseText<unknown>(output.categories, 'homeCategory.categories');
+      const categories = objectList<{ category_name: string; videos: VideoDataType[] }>(parsed ?? [], 'homeCategory.categories');
+      for (const category of categories) {
+        if (typeof category.category_name !== 'string') return fail('homeCategory.category_name: expected text', 'CLIENT.PROTOCOL_ERROR');
+        objectList<VideoDataType>(category.videos, 'homeCategory.videos');
+      }
       reportSafeListEvidence('Video.homeCategory', categories.flatMap((category) => category.videos));
       return categories;
     },
@@ -120,7 +142,7 @@ export function createReadApi(client: AipClient, options: AdapterOptions = {}) {
     /** GET home/personalized. */
     async getPersonalRecommendedVideo(): Promise<VideoDataType[]> {
       const output = await client.extension('Video.homePersonalized', {});
-      const videos = parseText<VideoDataType[]>(output.videos, 'homePersonalized.videos');
+      const videos = objectList<VideoDataType>(parseText<unknown>(output.videos, 'homePersonalized.videos'), 'homePersonalized.videos');
       reportSafeListEvidence('Video.homePersonalized', videos);
       return videos;
     },
@@ -134,7 +156,7 @@ export function createReadApi(client: AipClient, options: AdapterOptions = {}) {
       const output = await client.extension('Video.watchDetail', { video_id: props.video_id });
       const detail = {
         ...output,
-        timeline_data: parseText<VideoDistributionDataType>(output.timeline_data, 'watchDetail.timeline_data'),
+        timeline_data: objectText<VideoDistributionDataType>(output.timeline_data, 'watchDetail.timeline_data'),
       } as VideoDetailType;
       try {
         const counted = await client.apply({ apply: 'Video.view', target: { ids: [props.video_id] } }, { key: newKey() });
@@ -152,8 +174,8 @@ export function createReadApi(client: AipClient, options: AdapterOptions = {}) {
         page: props?.page ?? 1,
         size: props?.size ?? 10,
       });
-      const body = parseText<{ videos?: VideoWatchedType[] }>(output.body, 'myRecentVideos.body');
-      return body.videos ?? [];
+      const body = objectText<{ videos?: VideoWatchedType[] }>(output.body, 'myRecentVideos.body');
+      return objectList<VideoWatchedType>(body.videos ?? [], 'myRecentVideos.videos');
     },
 
     /**
@@ -163,7 +185,7 @@ export function createReadApi(client: AipClient, options: AdapterOptions = {}) {
     async getEmotionSummary(): Promise<EmotionSummaryResponse> {
       const result = await client.writeExtension('User.myEmotionSummary', {}, { key: newKey() });
       if (!result.ok) return fail(`emotion summary failed: ${result.code}`, result.code, result);
-      return parseText<EmotionSummaryResponse>(result.output.body, 'myEmotionSummary.body');
+      return objectText<EmotionSummaryResponse>(result.output.body, 'myEmotionSummary.body');
     },
 
     /** GET watch/recommended. The UI sends only the video; the original's defaults are page 1 and size 10. */
