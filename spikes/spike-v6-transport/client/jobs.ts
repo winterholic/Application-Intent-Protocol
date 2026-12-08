@@ -1,5 +1,6 @@
 import { isIdWire, validResultId } from "./transport.ts";
 import { failure } from "./request-id.ts";
+import { validContentType } from "./infrastructure.ts";
 import type { DeepReadonly, ExtensionContractShape, IdWireKind, OperationDescriptors, ScalarDescriptor } from "../../spike-v5-sdk/sdk/generic.ts";
 
 export type JobsTransport = (route: string, body: unknown) => Promise<unknown>;
@@ -156,6 +157,10 @@ function validText(value: unknown, max = 512): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= max && !value.includes("\0");
 }
 
+function validFileComponent(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 128 && value !== "." && value !== ".." && /^[A-Za-z0-9_.-]+$/.exec(value)?.[0] === value;
+}
+
 function encodeBase64(bytes: Uint8Array): string {
   let binary = "";
   for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
@@ -286,7 +291,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     events: { read: readEvents, watch: watchEvents },
     files: {
       async put(bucket: string, name: string, bytes: Uint8Array, mediaType: string): Promise<FileMetadata> {
-        if (!validText(bucket) || !validText(name) || !validText(mediaType, 255) || !(bytes instanceof Uint8Array) || bytes.byteLength > MAX_FILE_BYTES) {
+        if (!validFileComponent(bucket) || !validFileComponent(name) || !validContentType(mediaType) || !(bytes instanceof Uint8Array) || bytes.byteLength > MAX_FILE_BYTES) {
           throw error("WIRE.BAD_VALUE", "파일 정보가 유효하지 않거나 업로드 크기가 허용 범위를 초과했습니다");
         }
         const response = await send<Record<string, unknown>>("/files/put", { bucket, name, mediaType, base64: encodeBase64(bytes) });
@@ -298,7 +303,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
         if (!validText(id)) throw error("WIRE.BAD_VALUE", "파일 id 형식이 잘못되었습니다");
         const response = await send<Record<string, unknown>>("/files/get", { id });
         const file = response.file as Record<string, unknown> | undefined;
-        if (!file || file.id !== id || !validText(file.bucket) || !validText(file.name) || !validText(file.mediaType)) throw error("CLIENT.PROTOCOL_ERROR", "파일 메타데이터 응답이 잘못되었습니다");
+        if (!file || file.id !== id || !validFileComponent(file.bucket) || !validFileComponent(file.name) || !validContentType(file.mediaType)) throw error("CLIENT.PROTOCOL_ERROR", "파일 메타데이터 응답이 잘못되었습니다");
         const bytes = decodeBase64(response.base64);
         if (file.size !== bytes.byteLength) throw error("CLIENT.PROTOCOL_ERROR", "파일 크기 metadata와 본문 길이가 다릅니다");
         return deepFreeze({ id, bucket: file.bucket, name: file.name, mediaType: file.mediaType, size: bytes.byteLength, bytes });
