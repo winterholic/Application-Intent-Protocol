@@ -34,8 +34,8 @@ pub struct OtlpConfig {
 
 impl OtlpConfig {
     pub fn validate(&self) -> std::io::Result<()> {
-        let endpoint = reqwest::Url::parse(&self.endpoint)
-            .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid otlp.endpoint URL"))?;
+        let endpoint =
+            reqwest::Url::parse(&self.endpoint).map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid otlp.endpoint URL"))?;
         if !matches!(endpoint.scheme(), "http" | "https")
             || endpoint.host_str().is_none()
             || !endpoint.username().is_empty()
@@ -559,7 +559,10 @@ mod tests {
             let (mut stream, _) = listener.accept().await.expect("collector fixture connection");
             let mut buffer = [0u8; 4096];
             let _ = stream.read(&mut buffer).await.expect("collector fixture request");
-            stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.expect("collector fixture response");
+            stream
+                .write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await
+                .expect("collector fixture response");
         });
         let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(2)).build().expect("collector test client");
         let before = crate::metrics::snapshot().otlp_export_failures;
