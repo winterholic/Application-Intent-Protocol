@@ -1485,14 +1485,21 @@ async fn settle_attempt(
             settlement_result(result, pending)
         }
     };
-    let (mut job_state, job_code) = match &settled {
+    let (mut job_state, mut job_code) = match &settled {
         Ok(_) => ("SUCCEEDED", None),
         Err(code) if retryable(rt, &lease.operation, code) => ("RETRY", Some(*code)),
         Err(code) => ("FAILED", Some(*code)),
     };
-    let expected_output = settled.as_ref().ok().cloned();
+    let mut expected_output = settled.as_ref().ok().cloned();
     let updated = match settled {
-        Ok(out) => store.finish(&tx, lease, out).await,
+        Ok(out) => store.finish_or_fail_oversized(&tx, lease, out).await.map(|state| {
+            if state == Some("FAILED") {
+                job_state = "FAILED";
+                job_code = Some("WIRE.OUTPUT_TOO_LARGE");
+                expected_output = None;
+            }
+            state.is_some()
+        }),
         Err(code) if retryable(rt, &lease.operation, code) => store.retry_after_state(&tx, lease, code, retry_after_ms).await.map(|state| {
             if state == Some("FAILED") {
                 job_state = "FAILED";

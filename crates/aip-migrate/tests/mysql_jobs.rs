@@ -81,6 +81,24 @@ impl Harness {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
+async fn mysql_job_store_oversized_completed_invocation_is_terminal() {
+    let h = Harness::new().await;
+    let mut c = h.conn().await;
+    let run = h.store.enqueue(&mut c, run("large-completed")).await.unwrap();
+    let lease = h.store.claim(&mut c, "worker-a").await.unwrap().unwrap();
+    let output = json!({"data":"x".repeat(1 << 20)});
+    assert_eq!(h.store.finish_or_fail_oversized(&mut c, &lease, output.clone()).await.unwrap(), Some("FAILED"));
+    let status = h.store.status(&mut c, &run.id, "owner-1").await.unwrap().unwrap();
+    assert_eq!(status.state, "FAILED");
+    assert_eq!(status.error.as_deref(), Some("WIRE.OUTPUT_TOO_LARGE"));
+    assert_eq!(status.attempt, 1);
+    assert!(status.output.is_none());
+    assert_eq!(h.store.finish_or_fail_oversized(&mut c, &lease, output).await.unwrap(), None);
+    assert!(h.store.claim(&mut c, "worker-b").await.unwrap().is_none());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 #[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
 async fn mysql_job_store_enqueue_claim_lease_fencing_and_lifecycle() {

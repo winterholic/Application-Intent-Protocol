@@ -177,6 +177,16 @@ impl Store {
         Ok(changed == 1)
     }
 
+    /// Settle a completed invocation. A deterministic storage limit violation is
+    /// terminal, not a database outage that should consume another attempt.
+    pub async fn finish_or_fail_oversized(&self, client: &impl GenericClient, lease: &Lease, output: Value) -> Result<Option<&'static str>, Error> {
+        match self.finish(client, lease, output).await {
+            Ok(changed) => Ok(changed.then_some("SUCCEEDED")),
+            Err(Error::PayloadTooLarge) => self.fail(client, lease, "WIRE.OUTPUT_TOO_LARGE").await.map(|changed| changed.then_some("FAILED")),
+            Err(error) => Err(error),
+        }
+    }
+
     pub async fn retry(&self, client: &impl GenericClient, lease: &Lease, error: &str) -> Result<bool, Error> {
         self.retry_after(client, lease, error, None).await
     }

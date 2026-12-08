@@ -439,6 +439,27 @@ async fn oversized_result_is_rejected_without_finishing_lease() {
 }
 
 #[tokio::test]
+async fn oversized_completed_invocation_is_terminal_without_another_attempt() {
+    let db = Db::new().await;
+    let store = db.store();
+    let run = store.enqueue(&db.client, new_run("large-completed", json!({}))).await.unwrap();
+    let lease = store.claim(&db.client, "worker-a").await.unwrap().unwrap();
+    let output = json!({"data":"x".repeat(1 << 20)});
+    assert_eq!(store.finish_or_fail_oversized(&db.client, &lease, output.clone()).await.unwrap(), Some("FAILED"));
+    let status = store.status(&db.client, &run.id, OWNER).await.unwrap().unwrap();
+    assert_eq!(status.state, "FAILED");
+    assert_eq!(status.error.as_deref(), Some("WIRE.OUTPUT_TOO_LARGE"));
+    assert_eq!(status.attempt, 1);
+    assert!(status.output.is_none());
+    assert_eq!(store.finish_or_fail_oversized(&db.client, &lease, output).await.unwrap(), None);
+    assert!(store.claim(&db.client, "worker-b").await.unwrap().is_none());
+    let run = store.enqueue(&db.client, new_run("small-completed", json!({}))).await.unwrap();
+    let lease = store.claim(&db.client, "worker-b").await.unwrap().unwrap();
+    assert_eq!(store.finish_or_fail_oversized(&db.client, &lease, json!({"ok":true})).await.unwrap(), Some("SUCCEEDED"));
+    assert_eq!(store.status(&db.client, &run.id, OWNER).await.unwrap().unwrap().output, Some(json!({"ok":true})));
+}
+
+#[tokio::test]
 async fn operator_lists_without_payloads_and_redrives_a_failed_run_as_the_same_fenced_run() {
     let db = Db::new().await;
     let store = db.store();

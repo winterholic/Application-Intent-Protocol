@@ -1168,7 +1168,7 @@ impl MysqlJobs {
                 }
             }
             match output {
-                Ok(value) => store.finish(tx, lease, value).await,
+                Ok(value) => store.finish_or_fail_oversized(tx, lease, value).await.map(|state| state.is_some()),
                 Err(code) if retry && !pending => store.retry_after(tx, lease, code, after).await,
                 Err(code) => store.fail(tx, lease, code).await,
             }

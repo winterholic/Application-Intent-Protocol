@@ -123,3 +123,8 @@
 - exact SHA CI 14/16 success; Verify head-fast success, core failure, Release Gate failure. Core의 durable_job_commit_loss 2/3: ACK 유실/COMMIT 미도달 통과, COMMIT 전 단절은 SUCCEEDED이나 attempt=3(기대 2). epoch=2의 attempt/lease 만료 로그 확인. 장애 원인 중 test TCP proxy의 작은 분할 write와 Nagle/delayed ACK 지연 가능성을 발견하여 양쪽 socket TCP_NODELAY 적용. 원인 확정은 동일 fault test 재실행 후 판단; fixture 10초 deadline, 기대 attempt=2, journal 검증, 실제 제품 재시도 정책은 변경하지 않음.
 - RUN-09/12: settlement의 최초 잠금에 owner fence 추가. lease 소유권이 없어졌으면 기존 exact ACK reconciliation 먼저 수행하고 불일치 시 종료. 명시적인 LEASE_LOST도 후속 settlement 반복/실패 기록 없이 종료. 소유권 상실을 성공/실패로 확정하지 않음. 기존 claim recovery/lease 만료/COMMIT uncertainty 정책 유지.
 - 검증: 83884821 이전 fmt 및 Service/SDK/Storage 복구 확인. 이번 변경의 컴파일, fmt, fault proxy 실측 및 PG 회귀는 미실행. 운영 DB/출시/태그/패키지 게시 없음.
+
+### 16차 Job 출력 저장 한도 분류 (기준 11fd4c83)
+- RUN-09/10, CORE-08: PG 및 MySQL durable store에 finish_or_fail_oversized 추가. 기존 finish의 1MiB serialized JSON 검사와 bool API는 유지하며 PayloadTooLarge만 동일 lease CAS의 FAILED/WIRE.OUTPUT_TOO_LARGE로 정착시킴. DB 오류는 그대로 전달. PG settlement는 실제 terminal state/code 및 ACK reconciliation expected output을 일치시킴. MySQL 제품 경로도 새 메서드 사용. 자동 재실행을 피하되 수동 redrive 정책 및 journal/DDL 변경 없음.
+- 양 DB 저장소에 큰 출력의 실패/attempt=1/출력 미저장/stale lease/다음 claim 없음 회귀 추가. PG 정상 완료 대조 포함. 기본 worker frame cap이 1MiB이므로 이 테스트는 저장 경계 직접 검증이며 IPC frame 초과 분류 자체는 변경하지 않음. MySQL 기존 attempt 진단 로그는 worker의 원래 결과 코드 기준이라 저장 실패 분류와 완전 일치하지 않을 수 있음.
+- 직전 11fd4c83 CI는 관측 시점 4 success/12 in progress. 신규 컴파일, fmt/clippy 및 PG/MySQL 실제 회귀 미실행. 출시/태그/패키지 게시/운영 DB 변경 없음.

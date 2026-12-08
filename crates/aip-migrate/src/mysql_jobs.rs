@@ -299,6 +299,15 @@ impl MysqlJobStore {
         self.changed(conn, sql, params).await
     }
 
+    /// Keep deterministic output-limit rejection terminal, like the PostgreSQL job store.
+    pub async fn finish_or_fail_oversized<Q: Queryable>(&self, conn: &mut Q, lease: &Lease, output: Value) -> Result<Option<&'static str>, Error> {
+        match self.finish(conn, lease, output).await {
+            Ok(changed) => Ok(changed.then_some("SUCCEEDED")),
+            Err(Error::PayloadTooLarge) => self.fail(conn, lease, "WIRE.OUTPUT_TOO_LARGE").await.map(|changed| changed.then_some("FAILED")),
+            Err(error) => Err(error),
+        }
+    }
+
     pub async fn retry<Q: Queryable>(&self, conn: &mut Q, lease: &Lease, error: &str) -> Result<bool, Error> {
         self.retry_after(conn, lease, error, None).await
     }
