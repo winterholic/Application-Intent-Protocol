@@ -384,7 +384,8 @@ impl Store {
         let Some(row) = client
             .query_opt(
                 &format!(
-                    "SELECT state,deployment_digest,result_expires_at>clock_timestamp() AND grant_data<>'{{}}'::jsonb,timeout_ms,max_attempts \
+                    "SELECT state,deployment_digest,COALESCE(result_expires_at>clock_timestamp(),false) AND grant_data<>'{{}}'::jsonb, \
+                       timeout_ms,max_attempts,lease_epoch,result_expires_at::text \
                      FROM {table} WHERE id=$1 FOR UPDATE"
                 ),
                 &[&id],
@@ -403,18 +404,42 @@ impl Store {
             return Ok(Redrive::DeploymentChanged);
         }
         let budget = run_budget_ms(row.get(3), row.get(4), 0);
-        client
+        let epoch: i64 = row.get(5);
+        let expiry: String = row.get(6);
+        // A GenericClient may be a plain Client, so the SELECT lock alone
+        // does not protect the next statement. Fence the observed failure.
+        let changed = client
             .execute(
                 &format!(
                     "UPDATE {table} SET state='QUEUED',attempt=0,error=NULL,output=NULL,lease_owner=NULL,lease_until=NULL,attempt_deadline=NULL, \
                        cancel_requested_at=NULL,result_expires_at=NULL,next_run_at=clock_timestamp(), \
                        run_deadline=clock_timestamp()+($2::bigint*interval '1 millisecond') \
-                     WHERE id=$1 AND state='FAILED'"
+                     WHERE id=$1 AND state='FAILED' AND deployment_digest=$3 AND lease_epoch=$4 \
+                       AND result_expires_at=$5::text::timestamptz AND result_expires_at>clock_timestamp() AND grant_data<>'{{}}'::jsonb"
                 ),
-                &[&id, &budget],
+                &[&id, &budget, &deployment, &epoch, &expiry],
             )
             .await?;
-        Ok(Redrive::Queued)
+        if changed == 1 {
+            return Ok(Redrive::Queued);
+        }
+        // Report the latest rejection without claiming a successful update.
+        let current = client
+            .query_opt(
+                &format!(
+                    "SELECT state,deployment_digest,COALESCE(result_expires_at>clock_timestamp(),false) AND grant_data<>'{{}}'::jsonb \
+                     FROM {table} WHERE id=$1"
+                ),
+                &[&id],
+            )
+            .await?;
+        match current {
+            None => Ok(Redrive::NotFound),
+            Some(row) if row.get::<_, String>(0) != "FAILED" => Ok(Redrive::NotFailed),
+            Some(row) if !row.get::<_, bool>(2) => Ok(Redrive::Expired),
+            Some(row) if row.get::<_, String>(1) != deployment => Ok(Redrive::DeploymentChanged),
+            Some(_) => Err(Error::Database("job failure changed during redrive".into())),
+        }
     }
 }
 
