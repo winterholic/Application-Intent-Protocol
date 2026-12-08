@@ -18,6 +18,10 @@ const MESSAGE_LEASE_MS: i64 = 30_000;
 /// How long consecutive heartbeats may fail before a running job is stopped. Well inside the 30s lease.
 const HEARTBEAT_OUTAGE_TOLERANCE: Duration = Duration::from_secs(12);
 
+async fn bounded_heartbeat(deadline: tokio::time::Instant, beat: impl std::future::Future<Output = Result<()>>) -> Result<()> {
+    tokio::time::timeout_at(deadline, beat).await.unwrap_or(Err("WIRE.DB_UNAVAILABLE"))
+}
+
 fn db_error<T>(_: T) -> &'static str {
     "WIRE.DB_UNAVAILABLE"
 }
@@ -1251,8 +1255,9 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
             let mut timer = tokio::time::interval(Duration::from_millis(250));
             let mut last_beat = tokio::time::Instant::now();
             loop {
-                timer.tick().await;
-                let beat = async {
+                let deadline = last_beat + HEARTBEAT_OUTAGE_TOLERANCE;
+                let beat = bounded_heartbeat(deadline, async {
+                    timer.tick().await;
                     let mut db = connect(&rt).await?;
                     let tx = db.transaction().await.map_err(db_error)?;
                     guard(&tx, &rt, &grant).await?;
@@ -1262,7 +1267,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
                     tx.commit().await.map_err(db_error)?;
                     let _ = db.release().await;
                     Ok(())
-                }
+                })
                 .await;
                 match beat {
                     Ok(()) => last_beat = tokio::time::Instant::now(),
@@ -1480,14 +1485,12 @@ async fn settle_attempt(
     let expected_output = settled.as_ref().ok().cloned();
     let updated = match settled {
         Ok(out) => store.finish(&tx, lease, out).await,
-        Err(code) if retryable(rt, &lease.operation, code) => {
-            store.retry_after_state(&tx, lease, code, retry_after_ms).await.map(|state| {
-                if state == Some("FAILED") {
-                    job_state = "FAILED";
-                }
-                state.is_some()
-            })
-        }
+        Err(code) if retryable(rt, &lease.operation, code) => store.retry_after_state(&tx, lease, code, retry_after_ms).await.map(|state| {
+            if state == Some("FAILED") {
+                job_state = "FAILED";
+            }
+            state.is_some()
+        }),
         Err(code) => store.fail(&tx, lease, code).await,
     };
     match updated {
@@ -2177,6 +2180,15 @@ mod safety_tests {
         }
         let wrong_input = vec![("child".to_owned(), json!({"n":10}))];
         assert!(matches!(authorize_chain(&*db, &facts, "root", &json!({}), &wrong_input, 1, IdWire::SafeNumber).await, Err("WIRE.BAD_VALUE")));
+    }
+
+    #[tokio::test]
+    async fn heartbeat_budget_bounds_a_stalled_database_round_trip() {
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(20);
+        assert_eq!(bounded_heartbeat(deadline, std::future::pending()).await, Err("WIRE.DB_UNAVAILABLE"));
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+        assert_eq!(bounded_heartbeat(deadline, async { Ok(()) }).await, Ok(()));
+        assert_eq!(bounded_heartbeat(deadline, async { Err("WIRE.LEASE_LOST") }).await, Err("WIRE.LEASE_LOST"));
     }
 
     #[test]

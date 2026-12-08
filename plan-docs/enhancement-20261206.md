@@ -114,3 +114,7 @@
 ### 13차 durable retry 관측 정합성 (기준 821850f7)
 - RUN-09/10, DX-11: PostgreSQL job retry UPDATE가 실제 상태를 RETURNING하도록 별도 retry_after_state를 추가하고 기존 bool API는 유지. 최종 시도에서 FAILED가 저장되면 메트릭/OTLP도 FAILED로 분류. settlement COMMIT ACK 복구 역시 실제 예상 상태를 대조하며, 기동/재인가 실패는 기록 성공 이후에만 관측한다. lease CAS, 재시도 횟수/기한, 외부 effect 재전송 정책 및 wire/DDL은 변경하지 않음.
 - 회귀 소스: 마지막 attempt FAILED, stale lease None, 다음 claim 불가, 재시도 가능 QUEUED 검증. 실행·fmt/clippy는 CI 전 미검증. 출시/태그/패키지 게시/운영 DB 변경 없음.
+
+### 14차 heartbeat 장애 기한 및 CI 복구 (기준 52f44283)
+- RUN-09/12/13: heartbeat의 interval wait, pool acquire, DB guard/heartbeat/COMMIT 및 pool reset을 마지막 성공 heartbeat 기준 12초의 절대 기한으로 제한. 응답 없는 DB future가 허용 시간을 무한히 늘리지 않도록 함. timeout은 기존 DB_UNAVAILABLE 경로 사용; 기존 짧은 장애 허용, lease CAS, journal 불확실성/자동 재실행 정책은 유지. timeout 시 pool의 미반납 연결은 기존 Drop 경로로 폐기. 실제 네트워크 단절 및 짧은 장애 PG 시험 미실행. 순수 async regression 추가.
+- CI: 52f44283의 service/SDK/storage/Verify 로그가 지적한 동일 durable.rs rustfmt diff 교정. 새 코드의 전체 fmt/clippy/compile 및 DB 검증은 아직 미실행. 출시/태그/패키지 게시/운영 DB 변경 없음.
