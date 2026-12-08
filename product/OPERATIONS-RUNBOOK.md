@@ -23,7 +23,7 @@
 | OTLP 큐 손실 | `sum(increase(aip_otlp_spans_dropped_total[5m]))` |
 | OTLP 배치 실패 | `sum(increase(aip_otlp_export_failures_total[5m]))` |
 
-히스토그램은 bucket 추정값이며 job attempt duration은 queue wait 또는 사용자 완료 지연과 다르다. HTTP 200에 AIP 오류가 포함될 수 있어 HTTP 상태와 wire code를 함께 본다. `overflow` 또는 `UNKNOWN` label은 지표 세분화 손실의 신호다. queue depth, oldest job age, pool occupancy/wait, RSS, cgroup pressure, DB lock wait 및 실제 provider usage는 현재 위 지표만으로 추정할 수 없다. 별도 인프라 exporter를 사용하거나 검증된 gauge를 추가해야 한다.
+히스토그램은 bucket 추정값이며 job attempt duration은 queue wait 또는 사용자 완료 지연과 다르다. HTTP 200에 AIP 오류가 포함될 수 있어 HTTP 상태와 wire code를 함께 본다. `overflow` 또는 `unknown` label은 지표 세분화 손실의 신호다. queue depth, oldest job age, pool occupancy/wait, RSS, cgroup pressure, DB lock wait 및 실제 provider usage는 현재 위 지표만으로 추정할 수 없다. 별도 인프라 exporter를 사용하거나 검증된 gauge를 추가해야 한다.
 
 알림 예시(초기 조사 신호이며 SLO가 아님): 5분 동안 export failure 증가, span drop 증가, 배포 후 반복되는 CONTRACT_MISMATCH/SCHEMA_MISMATCH/COMMIT_UNKNOWN, scrape 자체의 실패. 실제 latency/error alert threshold는 기준 부하 결과와 운영 요구를 확보한 후 결정한다.
 
