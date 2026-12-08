@@ -141,7 +141,6 @@ test("readSse parses split UTF-8 frames, multiline data, ids, event names, and r
   for await (const event of readSse(response)) events.push(event);
   assert.deepEqual(events, [
     { event: "update", data: "첫째\n둘째", id: "evt-1", retryMs: 2500 },
-    { event: "message", data: "tail", id: "evt-1" },
   ]);
   assert.ok(Object.isFrozen(events[0]));
 });
@@ -245,4 +244,22 @@ test("confirmation is a managed transport route carrying the generated contract"
   const transport = connect("http://objects.invalid","token",fetcher,{contractFingerprint:fingerprint,idWire:"safe-number-v13"});
   const client = createInfrastructureClient(transport.callManaged,fingerprint);
   assert.deepEqual(await client.objects.confirm({id}),{id,size:12});
+});
+
+test("readSse drops incomplete frames at disconnect, including a partial cursor", async () => {
+  for (const tail of ["id: 2\ndata: incomplete", "id: 2\ndata: incomplete\n", "id: 2\rdata: incomplete\r"]) {
+    const response = new Response("id: 1\ndata: complete\n\n" + tail, { headers: { "content-type": "text/event-stream" } });
+    const events = [];
+    for await (const event of readSse(response)) events.push(event);
+    assert.deepEqual(events, [{ event: "message", data: "complete", id: "1" }]);
+  }
+});
+
+test("readSse does not deliver another buffered event after cancellation", async () => {
+  const response = new Response("id: 1\ndata: one\n\nid: 2\ndata: two\n\n", { headers: { "content-type": "text/event-stream" } });
+  const controller = new AbortController();
+  const iterator = readSse(response, controller.signal);
+  assert.equal((await iterator.next()).value?.id, "1");
+  controller.abort();
+  await assert.rejects(iterator.next(), (error: any) => error.name === "AbortError");
 });
