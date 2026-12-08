@@ -134,3 +134,8 @@
 - MySQL settlement 최초 row lock에 owner 및 유효 상태 확인 추가. 기존 lease의 확정 불가 상태에서 journal 조회/인가를 진행하지 않음. PENDING/UNKNOWN journal이 있어도 이미 관측한 COMMIT_UNKNOWN은 EFFECT_UNKNOWN으로 덮지 않도록 PG 경로와 일치시킴. stale settlement 및 실제 journal PENDING + COMMIT_UNKNOWN의 terminal state 회귀 소스 추가.
 - CORE 검토: V4 Legacy extension의 18자리 초과 digit string 허용은 read_wire.rs에서 명시적으로 유지하는 기존 계약이므로 변경하지 않음. typed wire의 ID 제한을 Legacy에 소급하지 않음.
 - 직전 a61933cc CI 관측 시점 2 success/14 in progress; 11fd4c83은 12 success/4 cancelled. 새 코드 fmt/clippy/컴파일, MySQL 실DB 및 조회 중 권한 변경 fault injection 미실행. 출시/태그/패키지 게시/운영 DB 변경 없음.
+
+### 18차 MySQL nested authorization chain (기준 027b350d)
+- SEC-13/14/15: MySQL JobHost에 root-to-leaf 실제 operation/input chain 보존. managed callback 전, 분리 read 반환 전, HTTP/native external 결과 기록 전, nested 결과 기록 전 모든 active operation 재인가. 조회 재인가에서 actor public ID 확인 유지. 이전의 root-only check 및 nested 완료 시 leaf-only check 제거. PG의 nested envelope/depth/typed input/grant subset 검사를 adapter용 wrapper로 공유해 journal claim/replay 이전에 동일 검증 적용. journal digest/DDL, 외부 효과 재실행 정책은 변경하지 않음. 동일 snapshot 보장이나 외부 효과 취소 보장은 아님.
+- 기존 live MySQL regression에 잘못된 ancestor input으로 인한 leaf write 거절 및 부작용 없음, 올바른 ancestor chain의 정상 실행 확인 추가. PG shared helper의 기존 단위 회귀 유지. 실제 중간 권한 철회 경쟁 및 MariaDB 실행 미검증.
+- 027b350d CI 12 success/4 failure; Service/SDK/Verify의 mysql_jobs.rs test formatting diff 교정. 별도 Linux runtime probe ownership diagnostic 실패도 확인했으나 이번 범위에서 수정하지 않음. 새 commit fmt/build/clippy/live DB 검증 미실행. RELEASE_BLOCKED 유지, 출시/태그/패키지 게시/운영 DB 변경 없음.

@@ -1082,6 +1082,7 @@ impl MysqlJobs {
                 prefix: String::new(),
                 depth: 0,
                 budget: Arc::new(AtomicUsize::new(0)),
+                nested_authorizations: Vec::new(),
                 capabilities: self.facts["operations"][&lease.operation]["access"]
                     .as_object()
                     .into_iter()
@@ -1285,6 +1286,7 @@ struct JobHost {
     depth: usize,
     budget: Arc<AtomicUsize>,
     capabilities: Vec<String>,
+    nested_authorizations: Vec<(String, Value)>,
 }
 impl spike_v4_worker::JobHost for JobHost {
     fn call<'a>(&'a mut self, op: &'a str, name: &'a str, input: &'a Value) -> BackendFuture<'a, std::result::Result<Value, Reject>> {
@@ -1302,6 +1304,27 @@ fn replay_error(code: &str) -> &'static str {
     spike_v6_transport::relational_jobs::data_error(code)
 }
 impl JobHost {
+    async fn authorize_active(&self, tx: &mut Transaction<'static>) -> Result<Caller> {
+        let rt = &self.runtime;
+        let mut caller = rt.authorize(tx, &self.lease.operation, &self.lease.input, self.lease.actor).await?;
+        for (operation, input) in &self.nested_authorizations {
+            caller = rt.authorize(tx, operation, input, self.lease.actor).await?;
+        }
+        Ok(caller)
+    }
+
+    async fn reauthorize_active(&self) -> Result<()> {
+        let rt = &self.runtime;
+        let mut fenced = rt.begin(&self.grant).await?;
+        let tx = fenced.as_mut().map_err(db)?;
+        rt.locked_lease(tx, &self.lease).await?;
+        self.authorize_active(tx).await?;
+        if rt.actor_public_id(tx, self.lease.actor).await? != self.public_id {
+            return Err("WIRE.UNAUTHENTICATED");
+        }
+        MysqlJobs::commit(fenced).await
+    }
+
     /// The identity and exact Mongo and Redis grants the job declared; the capability checks them again on every call.
     fn external_principal(&self, caller: &Caller) -> Result<spike_v4_worker::CapabilityPrincipal> {
         let actor_uuid = spike_v4_worker::capability::resolve_actor_uuid(caller.actor_id, self.public_id.as_deref()).map_err(|error| error.code)?;
@@ -1342,7 +1365,7 @@ impl JobHost {
         let mut fenced = rt.begin(&self.grant).await?;
         let tx = fenced.as_mut().map_err(db)?;
         rt.locked_lease(tx, &self.lease).await?;
-        let caller = rt.authorize(tx, &self.lease.operation, &self.lease.input, self.lease.actor).await?;
+        let caller = self.authorize_active(tx).await?;
         if matches!(op, "read" | "aggregate") {
             let request = if op == "aggregate" {
                 json!({"aggregate":name,"input":input})
@@ -1359,9 +1382,9 @@ impl JobHost {
                 .map_err(|_| "WIRE.DEADLINE_EXCEEDED")?
                 .map_err(|e| e.code)?;
             // The backend read ran outside the lease transaction. Recheck the
-            // principal, deployment, implementation, lease and root policy before
-            // releasing its data to the worker; this is not a shared read snapshot.
-            rt.admission(&self.lease, &self.grant).await?;
+            // principal, deployment, implementation, lease and active policy chain
+            // before releasing data; this is not a shared read snapshot.
+            self.reauthorize_active().await?;
             return if op == "aggregate" {
                 Ok(json!({"value":rows.first().cloned().unwrap_or(Value::Null)}))
             } else {
@@ -1382,10 +1405,7 @@ impl JobHost {
             let principal = self.external_principal(&caller)?;
             MysqlJobs::commit(fenced).await?;
             let output = self.external_call(op, name, &principal, input, false).await?;
-            let (_, public_id) = rt.admission(&self.lease, &self.grant).await?;
-            if public_id != self.public_id {
-                return Err("WIRE.UNAUTHENTICATED");
-            }
+            self.reauthorize_active().await?;
             return Ok(output);
         }
         if external && input.get("compensate").is_some_and(|flag| flag != &Value::Bool(false)) {
@@ -1399,9 +1419,13 @@ impl JobHost {
         let path = format!("{}{op}.{name}:{}", self.prefix, spike_v1_fixture::digest(&json!(key)));
         let effect = spike_v1_fixture::digest(&json!(path));
         let digest = spike_v1_fixture::digest(&json!([op, name, input, self.lease.implementation]));
-        if op == "jobs" {
-            rt.authorize(tx, name, &input["input"], self.lease.actor).await?;
-        }
+        let child = if op == "jobs" {
+            let caps = spike_v6_transport::relational_jobs::nested_job_capabilities(&rt.facts, name, input, rt.wire, &self.capabilities, self.depth)?;
+            let caller = rt.authorize(tx, name, &input["input"], self.lease.actor).await?;
+            Some((caps, caller))
+        } else {
+            None
+        };
         let prior: Option<(String, String, Option<String>)> = tx
             .exec_first(
                 format!("SELECT request_digest,state,CAST(result AS CHAR) FROM {} WHERE run_id=? AND effect_key=?", rt.table("aip_effects")),
@@ -1541,6 +1565,7 @@ impl JobHost {
             let mut fenced = rt.begin(&self.grant).await?;
             let tx = fenced.as_mut().map_err(db)?;
             rt.locked_lease(tx, &self.lease).await?;
+            self.authorize_active(tx).await?;
             let table = rt.table("aip_effects");
             let run = self.lease.run_id.to_string();
             return match response {
@@ -1600,6 +1625,7 @@ impl JobHost {
             let mut fenced = rt.begin(&self.grant).await?;
             let tx = fenced.as_mut().map_err(db)?;
             rt.locked_lease(tx, &self.lease).await?;
+            self.authorize_active(tx).await?;
             let table = rt.table("aip_effects");
             let run = self.lease.run_id.to_string();
             return match response {
@@ -1629,15 +1655,7 @@ impl JobHost {
                 }
             };
         }
-        if op == "jobs" {
-            if self.depth >= 8 {
-                return Err("WIRE.COST_EXCEEDED");
-            }
-            let caps = rt.facts["operations"][name]["access"].as_object().ok_or("WIRE.NOT_EXPOSED")?.keys().cloned().collect::<Vec<_>>();
-            if caps.iter().any(|cap| !self.capabilities.contains(cap)) {
-                return Err("WIRE.ACCESS_NOT_DECLARED");
-            }
-            let caller = rt.authorize(tx, name, &input["input"], self.lease.actor).await?;
+        if let Some((caps, caller)) = child {
             MysqlJobs::commit(fenced).await?;
             let mut worker = spike_v4_worker::Worker::try_start_configured(
                 rt.workers.lang,
@@ -1646,6 +1664,8 @@ impl JobHost {
             )
             .await
             .map_err(|_| "WIRE.WORKER_FAILED")?;
+            let mut nested_authorizations = self.nested_authorizations.clone();
+            nested_authorizations.push((name.to_owned(), input["input"].clone()));
             let mut child = JobHost {
                 runtime: rt.clone(),
                 lease: self.lease.clone(),
@@ -1655,6 +1675,7 @@ impl JobHost {
                 depth: self.depth + 1,
                 budget: self.budget.clone(),
                 capabilities: caps,
+                nested_authorizations,
             };
             let output = if rt.facts["operations"][name]["kind"] == "read" {
                 spike_v4_worker::invoke_operation(&mut worker, &rt.facts, name, &input["input"], &caller, rt.wire).await
@@ -1665,7 +1686,7 @@ impl JobHost {
             let mut fenced = rt.begin(&self.grant).await?;
             let tx = fenced.as_mut().map_err(db)?;
             rt.locked_lease(tx, &self.lease).await?;
-            rt.authorize(tx, name, &input["input"], self.lease.actor).await?;
+            child.authorize_active(tx).await?;
             let (state, value) = match &output {
                 Ok(value) => ("SUCCEEDED", value.clone()),
                 Err(error) => ("FAILED", json!({"code":error.code})),
@@ -1853,10 +1874,18 @@ operation job incrementJob {
             prefix: String::new(),
             depth: 0,
             budget: Arc::new(AtomicUsize::new(0)),
+            nested_authorizations: Vec::new(),
             capabilities: vec!["apply.Video.increment".into(), "read.Video".into()],
         };
         let effect = json!({"ids":["10"],"key":"increment"});
+        // An invalid ancestor input must prevent an otherwise permitted leaf effect.
+        host.nested_authorizations = vec![("incrementJob".into(), json!({})), ("incrementJob".into(), json!({"id":"10"}))];
+        assert_eq!(host.dispatch("apply", "Video.increment", &effect).await.unwrap_err(), "WIRE.BAD_VALUE");
+        let unchanged: Option<i64> = setup.query_first(format!("SELECT views FROM `{SOURCE}`.video WHERE id=10")).await.unwrap();
+        assert_eq!(unchanged, Some(0));
+        host.nested_authorizations[0].1 = json!({"id":"10"});
         let first = host.dispatch("apply", "Video.increment", &effect).await.unwrap();
+        host.nested_authorizations.clear();
         assert_eq!(first["changed"], json!(["10"]));
         let read = host.dispatch("read", "Video", &json!({"read":"Video","select":["id","views"]})).await.unwrap();
         assert_eq!(read["rows"][0], json!({"id":"10","views":1}));
@@ -1895,13 +1924,14 @@ operation job incrementJob {
         let uncertain_id = accepted["run"]["id"].as_str().unwrap();
         let uncertain_lease = store.claim(&mut conn, "test-dispatcher-3").await.unwrap().unwrap();
         assert_eq!(uncertain_lease.run_id.to_string(), uncertain_id);
-        setup.query_drop(format!(
-            "INSERT INTO `{META}`.aip_effects(run_id,effect_key,request_digest,state) VALUES('{uncertain_id}','{}','{}','PENDING')",
-            "e".repeat(64),
-            "d".repeat(64)
-        ))
-        .await
-        .unwrap();
+        setup
+            .query_drop(format!(
+                "INSERT INTO `{META}`.aip_effects(run_id,effect_key,request_digest,state) VALUES('{uncertain_id}','{}','{}','PENDING')",
+                "e".repeat(64),
+                "d".repeat(64)
+            ))
+            .await
+            .unwrap();
         runtime.settle(&uncertain_lease, Err("WIRE.COMMIT_UNKNOWN"), false, None).await.unwrap();
         let uncertain_status = store.status(&mut conn, uncertain_id, &uncertain_lease.owner).await.unwrap().unwrap();
         assert_eq!(uncertain_status.state, "FAILED");
@@ -2378,6 +2408,7 @@ operation job notifyJob {
             prefix: String::new(),
             depth: 0,
             budget: Arc::new(AtomicUsize::new(0)),
+            nested_authorizations: Vec::new(),
             capabilities: vec!["http.mail".into(), "http.dead".into(), "http.videos".into()],
         };
         let effects = |state: &str| format!("SELECT COUNT(*) FROM `{meta}`.`aip_effects` WHERE state='{state}'");
@@ -2622,6 +2653,7 @@ operation job cacheJob {
             prefix: String::new(),
             depth: 0,
             budget: Arc::new(AtomicUsize::new(0)),
+            nested_authorizations: Vec::new(),
             capabilities: vec!["redis.ext:cache:*".into(), "mongo.docs".into()],
         };
         let mut bare_host = JobHost {
@@ -2632,6 +2664,7 @@ operation job cacheJob {
             prefix: String::new(),
             depth: 0,
             budget: Arc::new(AtomicUsize::new(0)),
+            nested_authorizations: Vec::new(),
             capabilities: vec!["redis.ext:cache:*".into(), "mongo.docs".into()],
         };
         assert_eq!(bare_host.dispatch("redis", "ext:cache:pool", &json!({"command":"get"})).await.unwrap_err(), "WIRE.NOT_EXPOSED");

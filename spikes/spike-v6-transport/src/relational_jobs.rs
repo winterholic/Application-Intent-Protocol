@@ -16,6 +16,19 @@ pub fn data_error(code: &str) -> &'static str {
     crate::durable::data_error(code)
 }
 
+/// Validate the nested call envelope, typed input, depth and non-amplifying grants
+/// before claiming an effect key or replaying a stored result.
+pub fn nested_job_capabilities(
+    facts: &Value,
+    name: &str,
+    input: &Value,
+    wire: spike_v2_read::id_wire::IdWire,
+    parent_caps: &[String],
+    depth: usize,
+) -> Result<Vec<String>, &'static str> {
+    crate::durable::nested_job_capabilities(facts, name, input, wire, parent_caps, depth)
+}
+
 pub trait RelationalJobs: Send + Sync {
     fn handle<'a>(&'a self, path: &'a str, body: &'a Value, grant: &'a DurablePrincipal) -> BackendFuture<'a, Value>;
     /// Dropping this future must also stop its workers. The server owns and cancels it on shutdown.

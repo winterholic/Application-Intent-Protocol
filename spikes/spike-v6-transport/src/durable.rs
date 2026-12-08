@@ -1608,7 +1608,7 @@ fn validate_http_effect_input(input: &Value, webhook: bool) -> Result<()> {
     Ok(())
 }
 
-fn nested_job_capabilities(facts: &Value, name: &str, input: &Value, wire: IdWire, parent_caps: &[String], depth: usize) -> Result<Vec<String>> {
+pub(crate) fn nested_job_capabilities(facts: &Value, name: &str, input: &Value, wire: IdWire, parent_caps: &[String], depth: usize) -> Result<Vec<String>> {
     if depth >= 8 {
         return Err("WIRE.COST_EXCEEDED");
     }

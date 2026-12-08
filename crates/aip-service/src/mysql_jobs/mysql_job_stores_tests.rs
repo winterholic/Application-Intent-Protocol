@@ -127,6 +127,7 @@ impl Fixture {
             prefix: String::new(),
             depth: 0,
             budget: Arc::new(AtomicUsize::new(0)),
+            nested_authorizations: Vec::new(),
             capabilities: capabilities.iter().map(|capability| capability.to_string()).collect(),
         }
     }
