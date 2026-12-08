@@ -45,6 +45,7 @@ fn request(selection: Value) -> Value {
 
 #[test]
 fn nested_paths_require_each_allowlist_and_count_toward_budget() {
+    sqlgen::set_schema(&format!("aip_nested_traverse_{}", std::process::id()));
     let f = load_str(DEF, Form::A).unwrap().execution;
     let shallow = plan_read(&f, &request(json!(["id"])), &caller()).unwrap();
     let two = request(json!(["id",{"region":{"select":["id","name"]}}]));
