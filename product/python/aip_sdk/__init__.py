@@ -450,7 +450,7 @@ def _check_url(url: str) -> None:
 
 
 def _read_bounded_response(response: Any) -> bytes:
-    request_id = response.headers.get("x-request-id")
+    request_id = _reply_request_id(response.headers)
     media = (response.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
     if media not in ("", "application/json", "text/plain") and not media.endswith("+json"):
         raise AipError("CLIENT.PROTOCOL_ERROR", "Response is not JSON", request_id)
@@ -592,7 +592,8 @@ class Client:
                 stacklevel=2,
             )
         id_wire = response.get("idWire")
-        self._id_wire = id_wire if isinstance(id_wire, str) and id_wire in {"legacy", "safe-number-v13", "decimal-string-v13"} else "legacy"
+        if isinstance(id_wire, str) and id_wire in {"legacy", "safe-number-v13", "decimal-string-v13"}:
+            self._id_wire = id_wire
         operations = response.get("operations")
         if isinstance(operations, dict):
             self._operations = {
