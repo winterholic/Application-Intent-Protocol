@@ -32,6 +32,6 @@ Cases: payment capture succeeds but fulfillment fails; stock reservation succeed
 
 ## EXEC linkage
 
-EXEC-04/05: keep atomic bundle/compose separate from long-lived workflows. Atomic relational transactions must not wait on remote jobs or people. Typed result references for persisted graphs require schema validation and authorization at dispatch, not only graph shape. EXEC-06/07: reuse state transitions and predicates; do not expose arbitrary transaction controls. EXEC-09: versioned extension bundle and immutable deployment identity are prerequisites for a reusable module but not a new module registry. 
+EXEC-04/05: keep atomic bundle/compose separate from long-lived workflows. Atomic relational transactions must not wait on remote jobs or people. Typed result references for persisted graphs require schema validation and authorization at dispatch, not only graph shape. EXEC-06/07: reuse state transitions and predicates; do not expose arbitrary transaction controls. EXEC-09: versioned extension bundle and immutable deployment identity are prerequisites for a reusable module but not a new module registry.
 
 Acceptance: planner unit tests, then database race/fault tests, then cross-language SDK and real product cases. No public workflow API, persistence migration, provider action or release performed in this batch.
