@@ -32,6 +32,7 @@ fn caller() -> Caller {
 
 #[test]
 fn relationship_contract_rejects_unexposed_and_guarded_paths() {
+    sqlgen::set_schema(&format!("aip_relation_query_{}", std::process::id()));
     let f = load_str(DEF, Form::A).unwrap().execution;
     assert_eq!(f["resources"]["Sale"]["exposeRead"]["filter"], json!([]));
     assert_eq!(f["resources"]["Sale"]["exposeRead"]["relationFields"]["category.rank"], "Int");
