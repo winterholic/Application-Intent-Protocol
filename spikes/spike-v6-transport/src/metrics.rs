@@ -71,7 +71,7 @@ fn sanitize_label(name: &str) -> String {
 fn code_label(code: Option<&str>) -> String {
     match code {
         None | Some("") => String::new(),
-        Some(code) if code.len() <= 64 && code.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_')) => code.to_owned(),
+        Some(code) if crate::wire_codes::lookup(code).is_some() => code.to_owned(),
         _ => "UNKNOWN".to_owned(),
     }
 }
@@ -287,6 +287,7 @@ mod tests {
     #[test]
     fn unsafe_labels_and_unbounded_series_are_not_exposed() {
         assert_eq!(code_label(Some("WIRE.BAD_VALUE")), "WIRE.BAD_VALUE");
+        assert_eq!(code_label(Some("PRIVATE_SECRET")), "UNKNOWN");
         assert_eq!(code_label(Some("secret\"\n")), "UNKNOWN");
         let mut map = BTreeMap::new();
         for index in 0..MAX_COUNTER_SERIES + 100 {
