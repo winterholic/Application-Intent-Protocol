@@ -434,10 +434,13 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 _OPENER = urllib.request.build_opener(_NoRedirect)
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+_MAX_RESPONSE_BYTES = 32 * 1024 * 1024  # Same default as the TypeScript transport.
 
 
 def _check_url(url: str) -> None:
     parts = urllib.parse.urlsplit(url)
+    if not parts.hostname or parts.username is not None or parts.password is not None or parts.fragment:
+        raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid service URL")
     if parts.scheme == "https":
         return
     # The service listens on loopback behind a TLS proxy; a bearer token must not cross a network in clear text.
@@ -446,23 +449,40 @@ def _check_url(url: str) -> None:
     raise AipError("CLIENT.PROTOCOL_ERROR", "https 또는 loopback http 주소만 사용할 수 있음")
 
 
+def _read_bounded_response(response: Any) -> bytes:
+    request_id = response.headers.get("x-request-id")
+    media = (response.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+    if media not in ("", "application/json", "text/plain") and not media.endswith("+json"):
+        raise AipError("CLIENT.PROTOCOL_ERROR", "Response is not JSON", request_id)
+    declared = response.headers.get("content-length")
+    if declared is not None and declared.isascii() and declared.isdigit():
+        # Avoid converting attacker-controlled arbitrarily long integers.
+        digits = declared.lstrip("0") or "0"
+        if len(digits) > len(str(_MAX_RESPONSE_BYTES)) or int(digits) > _MAX_RESPONSE_BYTES:
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Response exceeded byte limit", request_id)
+    data = response.read(_MAX_RESPONSE_BYTES + 1)
+    if len(data) > _MAX_RESPONSE_BYTES:
+        raise AipError("CLIENT.PROTOCOL_ERROR", "Response exceeded byte limit", request_id)
+    return data
+
+
 def _urllib_transport(url: str, headers: dict, body: bytes, timeout: float) -> Any:
     _check_url(url)
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
         with _OPENER.open(request, timeout=timeout) as response:
-            return response.read(), {"x-request-id": response.headers.get("x-request-id")}
+            return _read_bounded_response(response), {"x-request-id": response.headers.get("x-request-id")}
     except urllib.error.HTTPError as error:
         # Webhook-style status codes still carry the JSON envelope. A refused redirect has no JSON and ends as PROTOCOL_ERROR.
         with error:
-            return error.read(), {"x-request-id": error.headers.get("x-request-id")}
+            return _read_bounded_response(error), {"x-request-id": error.headers.get("x-request-id")}
 
 
 class Client:
     def __init__(self, base_url: str, token: Optional[str], contract_fingerprint: Optional[str] = None,
                  timeout: float = 30.0, transport: Optional[Transport] = None):
         _check_token(token)
-        if contract_fingerprint is not None and not _FINGERPRINT.match(contract_fingerprint):
+        if contract_fingerprint is not None and (not isinstance(contract_fingerprint, str) or not _FINGERPRINT.fullmatch(contract_fingerprint)):
             raise AipError("CLIENT.PROTOCOL_ERROR", "계약 식별값 형식 오류")
         self._base = base_url.rstrip("/")
         self._token = token
@@ -557,10 +577,11 @@ class Client:
         self._ensure_principal()
         response = self._checked(self._post("/capabilities", {}, contract=False), expect_contract=False)
         served = response.get("contractFingerprint")
-        if not isinstance(served, str) or not _FINGERPRINT.match(served):
+        if not isinstance(served, str) or not _FINGERPRINT.fullmatch(served):
             raise AipError("CLIENT.PROTOCOL_ERROR", "계약 식별값이 없음", _request_id(response))
-        if self._pinned and served != self.contract_fingerprint:
-            raise AipError("WIRE.CONTRACT_MISMATCH", "고정한 계약과 서버 계약이 다름", _request_id(response))
+        if (self._pinned or self._pending) and served != self.contract_fingerprint:
+            # An unsettled write belongs to its original deployment contract. Discovery must not retarget its retry.
+            raise AipError("WIRE.CONTRACT_MISMATCH", "고정한 계약 또는 미확정 쓰기의 계약과 서버 계약이 다름", _request_id(response))
         self.contract_fingerprint = served
         # Optional field: engines before it was added omit it, and that is not a mismatch.
         served_protocol = response.get("protocol")
@@ -571,8 +592,7 @@ class Client:
                 stacklevel=2,
             )
         id_wire = response.get("idWire")
-        if isinstance(id_wire, str) and id_wire in {"legacy", "safe-number-v13", "decimal-string-v13"}:
-            self._id_wire = id_wire
+        self._id_wire = id_wire if isinstance(id_wire, str) and id_wire in {"legacy", "safe-number-v13", "decimal-string-v13"} else "legacy"
         operations = response.get("operations")
         if isinstance(operations, dict):
             self._operations = {
