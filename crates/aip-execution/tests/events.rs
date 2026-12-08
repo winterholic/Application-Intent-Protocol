@@ -276,3 +276,27 @@ async fn age_sweep_never_discards_a_fresh_event_before_an_older_timestamp() {
     age(&db, "owner", "orders", 3, 40).await;
     assert_eq!(store.expire_older_than(&db.client, 30, 100).await.unwrap(), 2);
 }
+
+#[tokio::test]
+async fn age_sweep_skips_locked_stream_before_applying_batch_limit() {
+    let mut db = Db::new().await;
+    let store = db.store();
+    for stream in ["s1", "s2"] {
+        store.publish(&mut db.client, "owner", stream, "k", json!({"n":1})).await.unwrap();
+        age(&db, "owner", stream, 1, 60).await;
+    }
+    let mut other = Db::second_client().await;
+    let tx = other.transaction().await.unwrap();
+    tx.query_one(&format!("SELECT head FROM {}.aip_event_streams WHERE owner='owner' AND stream='s1' FOR UPDATE", db.schema), &[])
+        .await
+        .unwrap();
+    let deleted = tokio::time::timeout(std::time::Duration::from_secs(2), store.expire_older_than(&db.client, 30, 1))
+        .await
+        .expect("locked stream must not stall retention")
+        .unwrap();
+    assert_eq!(deleted, 1);
+    assert_eq!(store.scan(&db.client, "owner", "s1", "0", 10).await.unwrap().events.len(), 1);
+    assert!(matches!(store.scan(&db.client, "owner", "s2", "0", 10).await, Err(aip_execution::events::Error::CursorExpired)));
+    tx.rollback().await.unwrap();
+    assert_eq!(store.expire_older_than(&db.client, 30, 1).await.unwrap(), 1);
+}
