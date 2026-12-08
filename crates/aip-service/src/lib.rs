@@ -1572,8 +1572,17 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
                 json!({"ok":true,"jobs":out})
             }
             Jobs::Retry { id } => {
+                // Lock the job before reading its journal. A concurrent worker must
+                // not create an uncertain effect between this check and redrive.
+                let locked = tx
+                    .query_opt(&format!("SELECT id FROM {schema}.aip_jobs WHERE id=$1::text::uuid FOR UPDATE"), &[&id])
+                    .await
+                    .map_err(|_| error("BAD_JOB_ID", "job id는 UUID여야 함"))?;
+                if locked.is_none() {
+                    return Err(error("JOB_NOT_FOUND", "job이 없음"));
+                }
                 // A redrive would hit the same uncertain provider call; the operator reconciles it first.
-                let pending: i64 = tx.query_one(&unsettled, &[&id]).await.map_err(|_| error("BAD_JOB_ID", "job id는 UUID여야 함"))?.get(0);
+                let pending: i64 = tx.query_one(&unsettled, &[&id]).await.map_err(|_| error("JOBS_FAILED", "effect 조회 실패"))?.get(0);
                 if pending > 0 {
                     return Err(error("WIRE.EFFECT_UNKNOWN", "결과를 모르는 외부 효과가 있어 재처리하지 않음; provider에서 결과를 확인해야 함"));
                 }
