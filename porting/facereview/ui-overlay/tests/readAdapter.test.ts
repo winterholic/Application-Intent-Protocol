@@ -168,6 +168,29 @@ test('a text field that is missing or not JSON is a protocol error, never an emp
   assert.throws(() => parseText(undefined, 'x'), (error: { code?: string }) => error.code === 'CLIENT.PROTOCOL_ERROR');
 });
 
+test('valid JSON with the wrong container shape is rejected at the bridge', async () => {
+  const protocolError = (error: { code?: string }) => error.code === 'CLIENT.PROTOCOL_ERROR';
+  for (const videos of ['null', '{}', '[null]', '[1]']) {
+    const { client } = fakeClient({ 'Video.homePersonalized': { videos } });
+    await assert.rejects(createReadApi(client).getPersonalRecommendedVideo(), protocolError);
+  }
+  for (const categories of ['{}', '[null]', '[{"category_name":"x","videos":{}}]']) {
+    const { client } = fakeClient({ 'Video.homeCategory': { categories } });
+    await assert.rejects(createReadApi(client).getVideoList(), protocolError);
+  }
+  for (const body of ['null', '[]', '{"videos":{}}']) {
+    const { client } = fakeClient({ 'User.myRecentVideos': { body } });
+    await assert.rejects(createReadApi(client).getRecentVideo(), protocolError);
+  }
+  for (const metadata of [{ total: "1" }, { page: -1 }, { size: 1.5 }, { has_next: 0 }]) {
+    const { client } = fakeClient({ 'Video.homeSearch': { videos: '[]', total: 0, page: 1, size: 20, has_next: false, ...metadata } });
+    await assert.rejects(createReadApi(client).searchVideos({ page: 1, size: 20, keyword_type: 'title', keyword: 'x' }), protocolError);
+  }
+  const { client, calls } = fakeClient({ 'Video.watchDetail': { video_id: 'v', timeline_data: '[]' } });
+  await assert.rejects(createReadApi(client).getVideoDetail({ video_id: 'v' }), protocolError);
+  assert.deepEqual(calls.map(call => call.kind), ['extension'], 'malformed detail must not trigger a view increment');
+});
+
 test('errors of the client reach the screen unchanged', async () => {
   const client: AipClient = {
     async read() { throw new Error('unused'); },
