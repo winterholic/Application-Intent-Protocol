@@ -108,6 +108,11 @@ node --test \
   porting/facereview/ui-overlay/tests/sessionClient.test.ts \
   porting/facereview/ui-overlay/tests/writeAdapter.test.ts \
   spikes/spike-v6-transport/client/aggregate.test.ts \
+  spikes/spike-v6-transport/client/grouped-report.test.ts \
+  product/tests/fixtures/expr-apps/lib/results.test.mjs \
+  product/tests/fixtures/expr-apps/lib/service-process.test.mjs \
+  plan-docs/backend-capability/check-crosswalk.test.mjs \
+  plan-docs/backend-capability/status-report.test.mjs \
   spikes/spike-v6-transport/client/job-cache.test.ts \
   spikes/spike-v5-sdk/sdk/cache.test.ts \
   spikes/spike-v5-sdk/sdk/lifetime.test.ts \
