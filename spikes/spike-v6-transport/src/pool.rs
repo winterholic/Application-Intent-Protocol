@@ -103,7 +103,7 @@ impl ConnectionPool {
                 idle.pop_front()
             };
             let Some(idle) = idle else { break };
-            if Instant::now().duration_since(idle.since) < self.0.options.idle_timeout {
+            if !idle.connection.is_closed() && Instant::now().duration_since(idle.since) < self.0.options.idle_timeout {
                 return Ok(PooledConnection { connection: Some(idle.connection), pool: self.0.clone(), permit: Some(permit) });
             }
             drop(idle);
@@ -275,6 +275,34 @@ mod tests {
         let second = pool.acquire().await.unwrap();
         let second_pid: i32 = second.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
         assert_ne!(second_pid, first_pid, "unreleased lease must be discarded");
+        second.release().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn checkout_discards_an_idle_connection_known_to_be_closed() {
+        let pool = ConnectionPool::new(aip_test_support::test_database_url!(), PoolOptions { max_size: 1, ..PoolOptions::default() }).unwrap();
+        let first = pool.acquire().await.unwrap();
+        let first_pid: i32 = first.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
+        first.release().await.unwrap();
+
+        let control = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+        let killed: bool = control.query_one("SELECT pg_terminate_backend($1)", &[&first_pid]).await.unwrap().get(0);
+        assert!(killed);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let closed = pool.0.idle.lock().unwrap().front().unwrap().connection.is_closed();
+                if closed {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the idle connection driver must observe backend termination");
+
+        let second = pool.acquire().await.unwrap();
+        let second_pid: i32 = second.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
+        assert_ne!(second_pid, first_pid);
         second.release().await.unwrap();
     }
 
