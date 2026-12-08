@@ -597,7 +597,8 @@ fn scalar_descriptor(facts: &Value, ty: &str, redacted: bool) -> Value {
     descriptor
 }
 
-fn read_descriptors(facts: &Value) -> Value {
+/// Shared generated read descriptors for local author tooling. Not a runtime authorization catalog.
+pub fn read_descriptors(facts: &Value) -> Value {
     let mut resources = serde_json::Map::new();
     for (resource, rf) in facts["resources"].as_object().unwrap() {
         let ex = &rf["exposeRead"];
