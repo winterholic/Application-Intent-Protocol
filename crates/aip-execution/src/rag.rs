@@ -698,10 +698,7 @@ impl RagEngine {
         if owner != owner_id {
             return Err(RagError::Forbidden);
         }
-        let texts = chunk_text(text, corpus.chunk_chars, corpus.overlap_chars)?;
-        if texts.len() > corpus.max_document_chunks {
-            return Err(RagError::LimitExceeded);
-        }
+        let texts = chunk_text(text, corpus.chunk_chars, corpus.overlap_chars, corpus.max_document_chunks)?;
         let provider = self.embeddings.get(&corpus.embedding_provider).ok_or(RagError::NotFound)?;
         let embedding_profile = provider.profile_id();
         let deadline = tokio::time::Instant::now() + Duration::from_millis(corpus.timeout_ms);
@@ -761,9 +758,9 @@ impl RagEngine {
         validate_search(request.question, request.top_k, request.min_score, corpus)?;
         let owner = self.authorizer.authorize(request.principal, request.corpus, RagOperation::Answer, None)?;
         let deadline = tokio::time::Instant::now() + Duration::from_millis(corpus.timeout_ms);
-        let hits = self.search_for_owner(corpus, &owner, request.question, request.top_k, request.min_score, deadline).await?;
         let provider_name = corpus.answer_provider.as_ref().ok_or(RagError::NotFound)?;
         let provider = self.answers.get(provider_name).ok_or(RagError::NotFound)?;
+        let hits = self.search_for_owner(corpus, &owner, request.question, request.top_k, request.min_score, deadline).await?;
         let sources: Vec<_> = hits
             .iter()
             .enumerate()
@@ -826,7 +823,7 @@ impl RagEngine {
                 tokio::task::yield_now().await;
                 remaining(deadline)?;
             }
-            if chunk.embedding_profile != embedding_profile {
+            if chunk.owner_id != owner || chunk.corpus != corpus.name || chunk.embedding_profile != embedding_profile {
                 return Err(RagError::Storage);
             }
             if chunk.vector.len() != corpus.dimensions || chunk.vector.iter().any(|v| !v.is_finite()) {
@@ -876,6 +873,9 @@ async fn embed_batches(provider: &dyn EmbeddingProvider, inputs: &[String], dead
     let batch_size = provider.max_batch_items().clamp(1, MAX_PROVIDER_BATCH_ITEMS);
     for batch in inputs.chunks(batch_size) {
         let result = tokio::time::timeout(remaining(deadline)?, provider.embed(batch)).await.map_err(|_| RagError::Timeout)??;
+        if result.len() != batch.len() {
+            return Err(RagError::Provider);
+        }
         vectors.extend(result);
     }
     Ok(vectors)
@@ -914,13 +914,18 @@ fn validate_search(query: &str, top_k: usize, min_score: Option<f32>, corpus: &C
     Ok(())
 }
 
-fn chunk_text(text: &str, chunk_chars: usize, overlap_chars: usize) -> Result<Vec<String>, RagError> {
+fn chunk_text(text: &str, chunk_chars: usize, overlap_chars: usize, max_chunks: usize) -> Result<Vec<String>, RagError> {
     if text.is_empty() || chunk_chars == 0 || overlap_chars >= chunk_chars {
         return Err(RagError::InvalidInput);
     }
+    // Reject pathological overlap before allocating per-character boundaries or repeated chunk text.
+    let char_count = text.chars().count();
+    let chunk_count = 1 + char_count.saturating_sub(chunk_chars).div_ceil(chunk_chars - overlap_chars);
+    if chunk_count > max_chunks {
+        return Err(RagError::LimitExceeded);
+    }
     let boundaries: Vec<usize> = text.char_indices().map(|(i, _)| i).chain(std::iter::once(text.len())).collect();
-    let char_count = boundaries.len() - 1;
-    let mut chunks = Vec::new();
+    let mut chunks = Vec::with_capacity(chunk_count);
     let mut start = 0;
     while start < char_count {
         let end = start.saturating_add(chunk_chars).min(char_count);
