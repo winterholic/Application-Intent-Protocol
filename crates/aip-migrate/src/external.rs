@@ -363,9 +363,7 @@ async fn derive_external(db: &impl GenericClient, schema: &str, facts: &Value, m
     )
 }
 fn source_lock_order(mapping: &Mapping) -> Result<Vec<&str>, Value> {
-    if !spike_v2_read::external::valid_name(&mapping.schema)
-        || mapping.tables.values().any(|t| !spike_v2_read::external::valid_name(&t.table))
-    {
+    if !spike_v2_read::external::valid_name(&mapping.schema) || mapping.tables.values().any(|t| !spike_v2_read::external::valid_name(&t.table)) {
         return Err(failure("매핑 식별자 오류"));
     }
     let mut names: Vec<_> = mapping.tables.values().map(|t| t.table.as_str()).collect();
