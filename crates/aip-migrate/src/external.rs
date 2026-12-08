@@ -286,6 +286,12 @@ async fn validate(db: &impl GenericClient, target: &str, facts: &Value, mapping:
 }
 
 pub async fn plan_external(url: &str, schema: &str, facts: &Value, mapping: &Mapping, wire: &str) -> Result<Value, Value> {
+    tokio::time::timeout(std::time::Duration::from_secs(12), plan_external_inner(url, schema, facts, mapping, wire))
+        .await
+        .map_err(|_| err("DB_PLAN_TIMEOUT", "외부 채택 계획 조회 기한 초과"))?
+}
+
+async fn plan_external_inner(url: &str, schema: &str, facts: &Value, mapping: &Mapping, wire: &str) -> Result<Value, Value> {
     configure_schema(schema)?;
     wire_label(wire)?;
     validate_facts(facts)?;
@@ -356,8 +362,26 @@ async fn derive_external(db: &impl GenericClient, schema: &str, facts: &Value, m
         json!({"ok":true,"mode":"external","schema":schema,"sourceSchema":mapping.schema,"facts":deployed,"wire":wire,"digest":digest,"businessDDL":[],"structureDigest":structure,"oldFactsDigest":old_digest,"factsDigest":super::digest(&deployed)}),
     )
 }
+fn source_lock_order(mapping: &Mapping) -> Result<Vec<&str>, Value> {
+    if !spike_v2_read::external::valid_name(&mapping.schema)
+        || mapping.tables.values().any(|t| !spike_v2_read::external::valid_name(&t.table))
+    {
+        return Err(failure("매핑 식별자 오류"));
+    }
+    let mut names: Vec<_> = mapping.tables.values().map(|t| t.table.as_str()).collect();
+    names.sort_unstable();
+    names.dedup();
+    Ok(names)
+}
+
 /// Applies to a fresh AIP schema or a metadata-only policy update; no external table ALTER/CREATE/DROP exists here.
 pub async fn adopt_external(url: &str, schema: &str, facts: &Value, mapping: &Mapping, wire: &str, ack: &str) -> Result<Value, Value> {
+    tokio::time::timeout(std::time::Duration::from_secs(25), adopt_external_inner(url, schema, facts, mapping, wire, ack))
+        .await
+        .map_err(|_| err("MIGRATION_UNSETTLED", "외부 채택 기한 초과; marker와 journal로 커밋 여부 확인 필요"))?
+}
+
+async fn adopt_external_inner(url: &str, schema: &str, facts: &Value, mapping: &Mapping, wire: &str, ack: &str) -> Result<Value, Value> {
     configure_schema(schema)?;
     wire_label(wire)?;
     validate_facts(facts)?;
@@ -368,11 +392,9 @@ pub async fn adopt_external(url: &str, schema: &str, facts: &Value, mapping: &Ma
         .map_err(|_| failure("채택 기한 설정 실패"))?;
     tx.execute("SELECT pg_advisory_xact_lock(1095323725,hashtext($1))", &[&schema]).await.map_err(|_| failure("채택 잠금 실패"))?;
     // ACCESS SHARE keeps source DDL from changing between validation and the view snapshot.
-    for t in mapping.tables.values() {
-        if !spike_v2_read::external::valid_name(&t.table) || !spike_v2_read::external::valid_name(&mapping.schema) {
-            return Err(failure("매핑 식별자 오류"));
-        }
-        tx.batch_execute(&format!("LOCK TABLE {}.{} IN ACCESS SHARE MODE", quote(&mapping.schema), quote(&t.table)))
+    // Lock physical names once in stable order, not logical resource declaration order.
+    for table in source_lock_order(mapping)? {
+        tx.batch_execute(&format!("LOCK TABLE {}.{} IN ACCESS SHARE MODE", quote(&mapping.schema), quote(table)))
             .await
             .map_err(|_| failure("기존 테이블 snapshot 잠금 실패"))?;
     }
