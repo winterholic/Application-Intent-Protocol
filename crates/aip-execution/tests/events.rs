@@ -257,3 +257,25 @@ async fn age_based_sweep_rejects_an_unusable_retention() {
     assert!(store.expire_older_than(&db.client, 0, 10).await.is_err());
     assert!(store.expire_older_than(&db.client, 30, 0).await.is_err());
 }
+
+#[tokio::test]
+async fn age_sweep_never_discards_a_fresh_event_before_an_older_timestamp() {
+    let mut db = Db::new().await;
+    let store = db.store();
+    for n in 1..=3 {
+        store.publish(&mut db.client, "owner", "orders", &format!("k{n}"), json!({"n":n})).await.unwrap();
+    }
+    db.client
+        .batch_execute(&format!(
+            "UPDATE {}.aip_events SET created_at=clock_timestamp()-interval '40 days' WHERE cursor IN (1,3)",
+            db.schema
+        ))
+        .await
+        .unwrap();
+    assert_eq!(store.expire_older_than(&db.client, 30, 100).await.unwrap(), 1);
+    let page = store.scan(&db.client, "owner", "orders", "1", 10).await.unwrap();
+    assert_eq!(page.events.iter().map(|e| e.cursor.as_str()).collect::<Vec<_>>(), ["2", "3"]);
+    assert_eq!(store.expire_older_than(&db.client, 30, 100).await.unwrap(), 0);
+    age(&db, "owner", "orders", 3, 40).await;
+    assert_eq!(store.expire_older_than(&db.client, 30, 100).await.unwrap(), 2);
+}
