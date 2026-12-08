@@ -1069,6 +1069,7 @@ fn definition_catalog(facts: &Value, wire: Wire) -> Value {
         "contractFingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
         "readOnlyContractFingerprint":spike_v5_sdk::contract_fingerprint_with_extensions(facts, wire.id_wire()),
         "read":reads,"apply":applies,"create":creates,"compose":composes,"aggregate":aggregates,"extensions":extensions,
+        "readDescriptors":spike_v5_sdk::read_descriptors(facts),
         "operations":spike_v5_sdk::operation_descriptors(facts)
     })
 }
@@ -2963,6 +2964,7 @@ mod binding_generation_tests {
         assert!(!catalog.to_string().contains("private_test"));
         assert_eq!(catalog["deploymentChecked"], false);
         assert_eq!(catalog["readOnlyContractFingerprint"], spike_v5_sdk::contract_fingerprint_with_extensions(&facts, IdWire::DecimalString));
+        assert_eq!(catalog["readDescriptors"], spike_v5_sdk::read_descriptors(&facts));
     }
 
     #[test]
