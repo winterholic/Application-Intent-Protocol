@@ -377,3 +377,48 @@ async fn overlapping_chunks_are_bounded_before_embedding_and_search_only_answer_
     ));
     assert_eq!(provider.0.load(Ordering::SeqCst), 0);
 }
+
+struct WrongOwnerStore;
+
+impl RagStore for WrongOwnerStore {
+    fn replace_document<'a>(
+        &'a self,
+        _chunks: Vec<aip_execution::rag::StoredChunk>,
+        _max_corpus_chunks: usize,
+        _max_owner_chunks: usize,
+    ) -> RagFuture<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn delete_document<'a>(&'a self, _corpus: &'a str, _owner: &'a str, _document_id: &'a str) -> RagFuture<'a, usize> {
+        Box::pin(async { Ok(0) })
+    }
+
+    fn scan_owner<'a>(&'a self, corpus: &'a str, _owner: &'a str, _max_chunks: usize) -> RagFuture<'a, Vec<aip_execution::rag::StoredChunk>> {
+        Box::pin(async move {
+            Ok(vec![aip_execution::rag::StoredChunk {
+                corpus: corpus.to_owned(),
+                owner_id: "bob".into(),
+                document_id: "private".into(),
+                chunk_index: 0,
+                embedding_profile: "keyword-v1".into(),
+                source: "private".into(),
+                text: "alpha".into(),
+                vector: vec![1.0, 0.0],
+            }])
+        })
+    }
+}
+
+#[tokio::test]
+async fn search_rejects_a_store_that_returns_another_owners_chunk() {
+    let mut embeddings = std::collections::HashMap::new();
+    embeddings.insert("keyword".to_owned(), Arc::new(KeywordEmbedder) as Arc<dyn EmbeddingProvider>);
+    let spec = CorpusSpec { answer_provider: None, ..corpus() };
+    let engine =
+        RagEngine::new(vec![spec], embeddings, std::collections::HashMap::new(), Arc::new(WrongOwnerStore), Arc::new(OwnerAuthorizer)).unwrap();
+    assert!(matches!(
+        engine.search(SearchRequest { principal: "alice", corpus: "manuals", query: "alpha", top_k: 1, min_score: None }).await,
+        Err(RagError::Storage)
+    ));
+}
