@@ -214,8 +214,8 @@ impl Store {
     }
 
     /// Drops events older than `days` from up to `max_streams` streams, raising each stream's replay floor past them so an
-    /// older cursor reads `CursorExpired` instead of a silent gap. Events of a stream are appended in cursor order under
-    /// the stream's row lock, so "older than" is always a prefix of the stream. The idempotency ledger and stream heads
+    /// older cursor reads `CursorExpired` instead of a silent gap. Database wall time can move backwards:
+    /// expire only the contiguous old prefix before the first fresh event. The idempotency ledger and stream heads
     /// stay, as with `prune`. Returns the number of events deleted. `created_at` has no index, so each pass reads the
     /// events table once; run it infrequently.
     pub async fn expire_older_than<C: GenericClient>(&self, client: &C, days: i64, max_streams: i64) -> Result<u64, Error> {
@@ -229,8 +229,11 @@ impl Store {
             .execute(
                 &format!(
                     "WITH old AS ( \
-                       SELECT owner,stream,max(cursor) AS through FROM {events} \
-                       WHERE created_at < clock_timestamp() - make_interval(days => $1) GROUP BY owner,stream LIMIT $2), \
+                       SELECT owner,stream,LEAST(max(cursor) FILTER (WHERE created_at < statement_timestamp() - make_interval(days => $1)), \
+                         COALESCE(min(cursor) FILTER (WHERE created_at >= statement_timestamp() - make_interval(days => $1))-1,max(cursor))) AS through \
+                       FROM {events} GROUP BY owner,stream \
+                       HAVING min(cursor) FILTER (WHERE created_at < statement_timestamp() - make_interval(days => $1))=min(cursor) \
+                       ORDER BY owner,stream LIMIT $2), \
                      locked AS ( \
                        SELECT s.owner,s.stream,old.through FROM {streams} s JOIN old ON old.owner=s.owner AND old.stream=s.stream \
                        FOR UPDATE OF s SKIP LOCKED), \
