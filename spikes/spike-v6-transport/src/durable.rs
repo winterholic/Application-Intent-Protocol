@@ -1454,7 +1454,10 @@ async fn settle_attempt(
         Err(code) => Err(code),
         Ok(()) => {
             let pending = match tx
-                .query_one(&format!("SELECT EXISTS(SELECT 1 FROM {s}.aip_effects WHERE run_id=$1 AND state IN ('PENDING','UNKNOWN'))"), &[&lease.run_id])
+                .query_one(
+                    &format!("SELECT EXISTS(SELECT 1 FROM {s}.aip_effects WHERE run_id=$1 AND state IN ('PENDING','UNKNOWN'))"),
+                    &[&lease.run_id],
+                )
                 .await
             {
                 Ok(row) => row.get::<_, bool>(0),
