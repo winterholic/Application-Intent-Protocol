@@ -487,3 +487,24 @@ pub async fn deployment_facts(url: &str, schema: &str, facts: &Value, mapping: &
     }
     Ok(deployed)
 }
+
+#[cfg(test)]
+mod lock_order_tests {
+    use super::*;
+
+    #[test]
+    fn source_locks_are_sorted_by_physical_name_and_deduplicated() {
+        let mut mapping: Mapping = serde_json::from_value(json!({
+            "schema": "business",
+            "tables": {
+                "A": {"table": "z_table", "columns": {}},
+                "B": {"table": "a_table", "columns": {}},
+                "C": {"table": "z_table", "columns": {}}
+            }
+        }))
+        .unwrap();
+        assert_eq!(source_lock_order(&mapping).unwrap(), ["a_table", "z_table"]);
+        mapping.tables.get_mut("B").unwrap().table = String::new();
+        assert!(source_lock_order(&mapping).is_err());
+    }
+}
