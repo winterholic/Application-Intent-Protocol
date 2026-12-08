@@ -121,10 +121,17 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
     if (!closed) socket.send(JSON.stringify({ type: "auth", token: options.token }));
   }, { once: true });
   socket.addEventListener("message", event => {
-    if (closed || typeof event.data !== "string" || event.data.length > 256 * 1024) return;
+    if (closed) return;
+    if (typeof event.data !== "string" || event.data.length > 256 * 1024 || new TextEncoder().encode(event.data).byteLength > 256 * 1024) {
+      try { report("CLIENT.PROTOCOL_ERROR", "WebSocket 프레임 형식 또는 크기가 잘못되었습니다"); } finally { close(); }
+      return;
+    }
     let message: unknown;
     try { message = JSON.parse(event.data); } catch { report("CLIENT.PROTOCOL_ERROR", "WebSocket JSON 응답이 잘못되었습니다"); close(); return; }
-    if (!message || typeof message !== "object" || Array.isArray(message)) return;
+    if (!message || typeof message !== "object" || Array.isArray(message)) {
+      try { report("CLIENT.PROTOCOL_ERROR", "WebSocket 응답 객체가 필요합니다"); } finally { close(); }
+      return;
+    }
     const value = message as Record<string, unknown>;
     if (value.type === "error" && typeof value.code === "string") {
       if (["WIRE.TOKEN_EXPIRED", "WIRE.UNAUTHENTICATED", "WIRE.DEPLOYMENT_CHANGED"].includes(value.code)) stale(value.code);
@@ -142,6 +149,10 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
     if (value.type !== "event" || typeof value.cursor !== "string" || !CURSOR.test(value.cursor) || !Object.hasOwn(value, "payload")) {
       report("CLIENT.PROTOCOL_ERROR", "WebSocket 이벤트 응답이 잘못되었습니다");
       close();
+      return;
+    }
+    if (BigInt(value.cursor) <= BigInt(cursor)) {
+      try { report("CLIENT.PROTOCOL_ERROR", "WebSocket 이벤트 cursor가 증가하지 않음"); } finally { close(); }
       return;
     }
     cursor = value.cursor;
