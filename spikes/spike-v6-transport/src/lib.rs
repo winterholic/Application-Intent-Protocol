@@ -242,11 +242,7 @@ fn managed_file_id<'a>(mount: &hosting::ManagedFileMount, target: &'a str) -> Re
 }
 
 fn valid_managed_media_type(value: &str) -> bool {
-    let Some((kind, subtype)) = value.split_once('/') else { return false };
-    !kind.is_empty()
-        && !subtype.is_empty()
-        && value.len() <= 127
-        && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'+' | b'.' | b'-'))
+    aip_execution::files::valid_media_type(value)
 }
 
 // 화면에 안 보이거나 표시 방향을 바꾸는 서식 문자. 같아 보이는 다른 key를 만들 수 있다.
