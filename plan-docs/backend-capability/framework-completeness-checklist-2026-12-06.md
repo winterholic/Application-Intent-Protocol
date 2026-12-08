@@ -44,11 +44,11 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 
 - [ ] **G-01 [P0] 기준선 고정 및 기존 105개 갭 재판정 [IN_PROGRESS]** — 10월 matrix 105개+additional-capabilities 전체를 최신 제품 호출 경로에 매핑하고 중복·누락·지원 증거를 기록; 물리 삭제처럼 이미 구현된 것은 재구현 금지. **수용:** 각 기존 ID의 새 ID 또는 유지 사유와 제품 소스·테스트 SHA가 존재.
 - [ ] **G-02 [P0] 오늘 안정화 10묶음 검증 [IN_PROGRESS]** — enhancement-20261206.md의 CORE/SEC/RUN/SDK/DX 잔여를 해당 정본에서 해결; formatting, build, lint, 회귀 실패부터 복구. **수용:** 고정 SHA의 fmt/build/clippy 및 해당 Rust/TS/Python/PG 회귀 결과; 실패·미실행 분리.
-- [ ] **G-03 [P0] 제품 경로와 PoC 분리** — aip service에서 CLI→compiler→runtime→SDK→DB까지 연결된 기능과 .aipoc/feature 전용을 분류. **수용:** PoC 성공을 제품 지원으로 합산하지 않는 실행 가능한 지원표.
-- [ ] **G-04 [P0] 기능 지원 문서 최신화** — SUPPORT/LIMITS/README/COMPATIBILITY/SDK/INFRASTRUCTURE 사이의 오래된 판정 및 상충 문구 확인. **수용:** 실제 실행 증거와 지원 정책이 일치; 정식 지원 확대는 별도 승인.
+- [ ] **G-03 [P0] 제품 경로와 PoC 분리 [IN_PROGRESS]** — aip service에서 CLI→compiler→runtime→SDK→DB까지 연결된 기능과 .aipoc/feature 전용을 분류. **수용:** PoC 성공을 제품 지원으로 합산하지 않는 실행 가능한 지원표.
+- [ ] **G-04 [P0] 기능 지원 문서 최신화 [IN_PROGRESS]** — SUPPORT/LIMITS/README/COMPATIBILITY/SDK/INFRASTRUCTURE 사이의 오래된 판정 및 상충 문구 확인. **수용:** 실제 실행 증거와 지원 정책이 일치; 정식 지원 확대는 별도 승인.
 - [ ] **G-05 [P0] 제품 CI 검증 기준 [IN_PROGRESS]** — rolling main과 고정 후보의 증거 분리, 필요한 workflow와 feature matrix 확인. **수용:** 동일 SHA에 결과를 연결하고 실패·취소·대기·미실행을 통과로 세지 않음.
-- [ ] **G-06 [P1] 비교 기준선 구축** — Spring Boot+JPA/QueryDSL, Django ORM, FastAPI, NestJS 등 공식 문서와 실제 앱의 동일 업무를 비교; 공식 모듈과 서드파티 구분. **수용:** 시나리오마다 입력·기대 출력·권한·DB 효과·실패 조건 및 출처 고정.
-- [ ] **G-07 [P1] 지원 매트릭스와 측정 자동화** — 기존 matrix 재사용, ID별 구현 위치/Level/adapter/SDK/증거/상태와 시나리오 연결. **수용:** 누락·중복 ID를 검출하고 native/declarative/extension/unsupported 분모 공개.
+- [ ] **G-06 [P1] 비교 기준선 구축 [IN_PROGRESS]** — Spring Boot+JPA/QueryDSL, Django ORM, FastAPI, NestJS 등 공식 문서와 실제 앱의 동일 업무를 비교; 공식 모듈과 서드파티 구분. **수용:** 시나리오마다 입력·기대 출력·권한·DB 효과·실패 조건 및 출처 고정.
+- [ ] **G-07 [P1] 지원 매트릭스와 측정 자동화 [IN_PROGRESS]** — 기존 matrix 재사용, ID별 구현 위치/Level/adapter/SDK/증거/상태와 시나리오 연결. **수용:** 누락·중복 ID를 검출하고 native/declarative/extension/unsupported 분모 공개.
 
 ### DATA. 데이터 표현력·영속성 (24개)
 
@@ -85,14 +85,14 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [ ] **SEC-04 [P0] 참조·위임 권한 [IN_PROGRESS]** — SEC-11/13 정본과 연결; literal/delegated ref, internal 전이 grant. **수용:** 권한 없는 FK 주입, 복사된 값, 관계 경로 및 race 회귀.
 - [ ] **SEC-05 [P0] 재인가 원자성 [IN_PROGRESS]** — SEC-12/14/15 정본과 연결; snapshot/lease/결과 반환 경계 대안. **수용:** 권한 변경·token revoke·deploy 변경 중 조회/효과 실DB 동시 시험.
 - [ ] **SEC-06 [P1] API Key 및 기계 인증 [IN_PROGRESS]** — 기존 credential_auth와 IdP client credentials 지원 확인; key scope·rotation·revocation 필요성. **수용:** 키 유출 범위·만료·폐기·rate limit 및 기존 JWT 회귀.
-- [ ] **SEC-07 [P2] 관리자 대리·위임 접근** — PoC와 제품 차이, 제한된 delegation과 audit 모델. **수용:** actor/subject 구분·권한 상승 방지·만료 및 추적.
+- [ ] **SEC-07 [P2] 관리자 대리·위임 접근 [IN_PROGRESS]** — PoC와 제품 차이, 제한된 delegation과 audit 모델. **수용:** actor/subject 구분·권한 상승 방지·만료 및 추적.
 - [ ] **SEC-08 [P1] 외부 IdP 호환 [IN_PROGRESS]** — 실계정 OIDC/JWT·issuer/JWKS rotation·audience 및 세션 복구. **수용:** 실 provider 또는 명시 fixture 증거, 실패 닫힘; 자체 로그인 서버는 목표 아님.
-- [ ] **SEC-09 [P1] 저장 암호화** — 기존 aip-crypto/encryption 구현 재사용, 활성화 게이트와 key rotation 검증. **수용:** 암호화 필드 CRUD/검색/백업/재키/권한 및 실제 DB; 미지원 조합 명시.
+- [ ] **SEC-09 [P1] 저장 암호화 [IN_PROGRESS]** — 기존 aip-crypto/encryption 구현 재사용, 활성화 게이트와 key rotation 검증. **수용:** 암호화 필드 CRUD/검색/백업/재키/권한 및 실제 DB; 미지원 조합 명시.
 - [ ] **SEC-10 [P2] 비밀 관리 [IN_PROGRESS]** — env 외 secret provider/Vault/KMS 어댑터 검토. **수용:** worker 및 로그 비밀 노출 차단, rotation·provider 장애.
 - [ ] **SEC-11 [P1] 감사 범위 [IN_PROGRESS]** — 전이·확장·job·보상·관리자·외부 효과의 audit 연결. **수용:** 민감 값 redaction, actor/trace/key, rollback 후 허위 기록 방지.
 - [ ] **SEC-12 [P2] Rate limit·quota 확장 [IN_PROGRESS]** — 기존 fixed window 기준, tenant/route/action·분산 정책. **수용:** 다중 instance·race·revoke, 비용 상한; DDoS는 proxy 책임.
 
-- [ ] **SEC-13 [P1] 본인 확인 및 계정 수명 (K01)** — 기존 JWT/IdP, ariari PoC와 제품 경로를 대조하고 일회용 확인 코드·초대/계정 연결의 반복 구현을 검토한다. **수용:** 목적/주체/대상 바인딩, 만료·단일 소진·재전송·실패 시도 보존·계정 열거 방지 및 외부 발송의 효과 경계 검증; 자체 IdP 구현을 전제하지 않음.
+- [ ] **SEC-13 [P1] 본인 확인 및 계정 수명 (K01) [IN_PROGRESS]** — 기존 JWT/IdP, ariari PoC와 제품 경로를 대조하고 일회용 확인 코드·초대/계정 연결의 반복 구현을 검토한다. **수용:** 목적/주체/대상 바인딩, 만료·단일 소진·재전송·실패 시도 보존·계정 열거 방지 및 외부 발송의 효과 경계 검증; 자체 IdP 구현을 전제하지 않음.
 - [ ] **SEC-14 [P1] 동의 및 개인 데이터 수명 (K02) [IN_PROGRESS]** — 기존 CMS/ariari PoC와 제품 권한·Job·파일 경계를 대조해 동의 버전/철회, 본인 export/erase 및 retention을 검토한다. **수용:** 대리·tenant 접근 차단, export 파일 만료·erase 참조/감사 충돌·외부 저장소 부분 실패와 복구 검증; 법률 적합성 보장 주장 금지.
 
 ### EXEC. 관리형 확장·업무 표현력 (12개)
@@ -106,9 +106,9 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [ ] **EXEC-07 [P2] 트랜잭션 세부 제어 [IN_PROGRESS]** — savepoint/전파/격리 수준 필요성과 단일 원자성 원칙 비교. **수용:** 동시성 및 부분 실패 oracle; 위험한 임의 tx 접근 금지.
 - [ ] **EXEC-08 [P1] 업무 오류 계약 [IN_PROGRESS]** — ctx.reject가 read/write/job에서 일관되게 동작하는 범위 확인 및 개선. **수용:** 업무 거절/worker 오류/인프라 오류 구분, 내부 정보 비노출.
 - [ ] **EXEC-09 [P2] 재사용 확장 모듈 [IN_PROGRESS]** — 버전 고정·의존성·허용 capability·패키지 무결성. **수용:** 두 앱에서 같은 모듈 재사용, 권한 확대·dependency 오류 검출.
-- [ ] **EXEC-10 [P2] Middleware/Interceptor 대안** — 인증·로깅·변환·검증 등 반복 요구를 제한된 lifecycle hook으로 해결할지 검토. **수용:** hook이 정책/멱등/감사를 우회하지 않으며 실패 경계 명확.
+- [ ] **EXEC-10 [P2] Middleware/Interceptor 대안 [IN_PROGRESS]** — 인증·로깅·변환·검증 등 반복 요구를 제한된 lifecycle hook으로 해결할지 검토. **수용:** hook이 정책/멱등/감사를 우회하지 않으며 실패 경계 명확.
 - [ ] **EXEC-11 [P1] 확장 실행 리소스 [IN_PROGRESS]** — RUN-09/12/13과 연결; deadline/cancel/IPC/cgroup/Seatbelt/pool 회수. **수용:** 장애 주입 시 orphan/connection/slot leak 및 committed outcome 손실 없음.
-- [ ] **EXEC-12 [P2] 특수 알고리즘 escape hatch** — 이미지/추천/ML/수치 계산용 라이브러리와 sandbox 자원 요구 검토. **수용:** 대표 패키지 실행 및 비용/파일/네트워크 권한 검증; 무제한 호스트 접근 금지.
+- [ ] **EXEC-12 [P2] 특수 알고리즘 escape hatch [IN_PROGRESS]** — 이미지/추천/ML/수치 계산용 라이브러리와 sandbox 자원 요구 검토. **수용:** 대표 패키지 실행 및 비용/파일/네트워크 권한 검증; 무제한 호스트 접근 금지.
 
 ### JOB. 비동기·Workflow·이벤트 (12개)
 
@@ -449,3 +449,5 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 - 2026-12-08 APP-03..08 continuation: 2993957c/fc083414/4fd88429 fix bare UNKNOWN/PRIVATE_SECRET wire registry audit failure (FlaskBB remaining contracts job 147263376647) by using lowercase metric-only unknown labels, retaining registry enforcement. At 5b1f433a ten CI workflows passed including service, DB, SDK, concurrency and storage; Dependencies and FlaskBB remaining contracts failed; three were running. 479215fb/b226bc07 add scenario evidence/duplicate/process checks, selected-unit preflight, full source SHA/dirty state and tested binary SHA-256/version; stop printing configured DSN in summary. 32936ff1 fixes storefront exact decimal ID lock ordering using BigInt; 4cc0f63b adds PG-free mock regressions. Node v22.16.0: 3/3 passed on local files whose Git blob IDs exactly match main; full runner/PG/provider tests not executed. 48ee3c8a [cross-domain review](app-cross-domain-review-2026-12-08.md) compares existing storefront/saas/teamdocs fixtures, actual Stock-gosu checkpoint/store and Ttakkari work/evidence code, owner event ACL and managed execution limits. Identifies payment test-double public primitive and unbacked restock gaps, approval/revocation, bulk/time-series, agent lifecycle, group ACL and resource-free definition proof. APP-03 partial fixture code, APP-04..08 source/design review only. No app deployment, provider action, DB-free runtime claim, release or DONE promotion. Current head CI not verified.
 
 - 2026-12-08 APP-09..11 continuation: 85fabd3e/a5c6876b bound expression app runner startup output and direct child lifetime, reclaim failed readiness processes, escalate SIGTERM to SIGKILL, clean runner-owned PostgreSQL startup failure and attempt schema cleanup even after stop failure. 532fc91d adds actual Node subprocess regression tests; 4/4 pass on local Node v22.16.0 with exact main blob hashes. cd8efbfe [105-ID crosswalk](capability-crosswalk-2026-12-08.md) maps historical capabilities to related current tasks; b087e572/a6a6755b add structural validator and four tests (4/4 local pass with exact main blobs). Connector-side checks against actual current documents confirm 105/105 unique legacy IDs, 126 unique tasks, 105 linked tasks, 21 additional/cross-cutting tasks, no dangling links. e645e679 [productivity and provisional evidence review](app-productivity-and-final-review-2026-12-08.md) measures selected source lines for SaaS/community/teamdocs/storefront (312 definition, 806 TS scenario, 181 Python scenario, 64 selected extension; 58 named scenario call sites, not executed passes). No matched framework LOC or time comparison. CI 845ec6f9 completed 2/16 success and 14 cancelled. No independent reviewer, full Rust/PG run, support verdict or release. APP-09 source inventory, APP-10 partial harness code, APP-11 crosswalk only. Remaining nine untouched G-03/04/06/07, SEC-07/09/13, EXEC-10/12; no DONE promotion.
+
+- 2026-12-08 final untouched-group continuation G-03/04/06/07, SEC-07/09/13, EXEC-10/12: 05453f86/4c73d651 constrain MySQL mailbox delivery-failure cleanup by subject/purpose/secret digest instead of deleting all challenges; 5be570da adds actual-DB regression source for a different newer secret, reset purpose and another subject. Same-code collision and provider-outcome uncertainty remain; no schema or public contract change, test not run here. ab854b48/d383eba5 correct historical support vs current feature candidates and stale README job claim. e3e05e55/77e356d7 add machine-readable task report and regression sources with separate 105/126 denominators and no inferred product support. Connector-side validation on current document text: 105 unique mapped legacy IDs, 126 unique task IDs, no dangling links or checkbox mismatch; Node test suite not executed in this turn. 909e64eb [product path review](product-path-review-2026-12-08.md) covers actual product/PoC/feature routes, matched comparison protocol, delegation and middleware alternatives, encryption gates and bounded special algorithm execution; no new live framework or provider run, no delegation, middleware or crypto activation. At 4234e233 13/16 CI succeeded, Dependencies failed, Verify/release gate cancelled. Current combined CI pending verification. All 126 tasks now assigned a non-OPEN status; this is only initial traversal, not completion. G-03/04/07 partial documentation/tooling; G-06/SEC-07/SEC-09/EXEC-10/12 source/design only; SEC-13 partial fix. No DONE promotion.
