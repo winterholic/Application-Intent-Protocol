@@ -523,3 +523,27 @@ async fn concurrent_redrives_only_one_reports_success() {
     assert_eq!(store.status(&db.client, &run.id, OWNER).await.unwrap().unwrap().state, "QUEUED");
     task.abort();
 }
+
+#[tokio::test]
+async fn locked_expired_run_does_not_block_claiming_independent_work() {
+    let db = Db::new().await;
+    let store = db.store();
+    let expired = store.enqueue(&db.client, new_run("expired", json!({}))).await.unwrap();
+    let ready = store.enqueue(&db.client, new_run("ready", json!({}))).await.unwrap();
+    let expired_id = uuid::Uuid::parse_str(&expired.id).unwrap();
+    db.client
+        .execute(&format!("UPDATE {}.aip_jobs SET run_deadline=clock_timestamp()-interval '1 second' WHERE id=$1", db.schema), &[&expired_id])
+        .await
+        .unwrap();
+    let (mut blocker, driver) = tokio_postgres::connect(DB, NoTls).await.unwrap();
+    let task = tokio::spawn(driver);
+    let tx = blocker.transaction().await.unwrap();
+    tx.query_one(&format!("SELECT id FROM {}.aip_jobs WHERE id=$1 FOR UPDATE", db.schema), &[&expired_id]).await.unwrap();
+    let claimed = tokio::time::timeout(std::time::Duration::from_secs(2), store.claim(&db.client, "worker-a")).await;
+    tx.rollback().await.unwrap();
+    task.abort();
+    let lease = claimed.expect("locked expired row must not block claim").unwrap().unwrap();
+    assert_eq!(lease.run_id.to_string(), ready.id);
+    assert!(store.claim(&db.client, "worker-b").await.unwrap().is_none());
+    assert_eq!(store.status(&db.client, &expired.id, OWNER).await.unwrap().unwrap().state, "FAILED");
+}
