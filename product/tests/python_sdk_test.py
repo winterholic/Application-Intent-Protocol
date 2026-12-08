@@ -297,8 +297,8 @@ class PythonSdkTest(unittest.TestCase):
     def test_jobs_files_and_events_use_managed_routes(self):
         server = FakeServer()
         server.script("/jobs/enqueue", {"ok": True, "run": {"id": "j1", "state": "QUEUED"}, "contractFingerprint": FP})
-        server.script("/files/put", {"ok": True, "file": {"id": "f1"}, "contractFingerprint": FP})
-        server.script("/files/get", {"ok": True, "file": {"id": "f1"}, "base64": "aGk=", "contractFingerprint": FP})
+        server.script("/files/put", {"ok": True, "file": {"id": "f1", "bucket": "reports", "name": "a.txt", "mediaType": "text/plain", "size": 2}, "contractFingerprint": FP})
+        server.script("/files/get", {"ok": True, "file": {"id": "f1", "bucket": "reports", "name": "a.txt", "mediaType": "text/plain", "size": 2}, "base64": "aGk=", "contractFingerprint": FP})
         server.script("/events/read", {"ok": True, "events": [{"cursor": "1", "payload": {}}], "cursor": "1", "contractFingerprint": FP})
         client = connect("http://aip", "t1", FP, transport=server)
         self.assertEqual(client.jobs.enqueue("report", {"text": "x"}, key="r1")["id"], "j1")
@@ -308,6 +308,24 @@ class PythonSdkTest(unittest.TestCase):
         enqueue = next(c for c in server.calls if c[0] == "/jobs/enqueue")
         self.assertEqual(enqueue[2], {"operation": "report", "input": {"text": "x"}, "key": "r1", "delayMs": 0})
         self.assertEqual(enqueue[1]["x-aip-contract"], FP)
+
+    def test_managed_files_reject_bad_metadata_and_noncanonical_base64(self):
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        for bucket, name, media_type in (("..", "a.txt", "text/plain"), ("reports", "a/b", "text/plain"),
+                                         ("reports", "a.txt", "text/plain\n"), ("reports", "a.txt", "text/plain/extra")):
+            with self.assertRaises(AipError) as error:
+                client.files.put(bucket, name, b"hi", media_type)
+            self.assertEqual(error.exception.code, "WIRE.BAD_VALUE")
+        self.assertFalse(any(call[0] == "/files/put" for call in server.calls))
+        metadata = {"id": "f1", "bucket": "reports", "name": "a.txt", "mediaType": "text/plain", "size": 2}
+        for file, encoded in ((metadata, "aGl="), (metadata, "aGk=\n"), (metadata, "YQ=="),
+                              ({**metadata, "mediaType": "text/plain/extra"}, "aGk="),
+                              ({**metadata, "size": True}, "aGk=")):
+            server.script("/files/get", {"ok": True, "file": file, "base64": encoded, "contractFingerprint": FP})
+            with self.assertRaises(AipError) as error:
+                client.files.get("f1")
+            self.assertEqual(error.exception.code, "CLIENT.PROTOCOL_ERROR")
 
     def test_bundle_sends_one_atomic_request_and_a_lost_response_replays_the_stored_result(self):
         server = FakeServer()
