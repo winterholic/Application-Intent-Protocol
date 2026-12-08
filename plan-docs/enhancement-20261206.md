@@ -150,3 +150,9 @@
 - 기존 MySQL + recording stand-in 회귀에 refusal 이후 digest mismatch, 동일 요청 재거절, Redis/Mongo unavailable 이후 digest mismatch, 후속 거절에도 UNKNOWN 보존 및 정상 재시도 추가. 실제 Redis/Mongo 장애주입 및 신규 fmt/build/clippy/live MySQL은 미검증. 제품 수정 커밋 beacd7f1.
 - 9355107c CI 14 success/2 in progress (Linux worker jobs 및 Linux cgroup v2 success, Verify head-fast success). Verify core 및 release gate 미완료이므로 기존 probe ownership diagnostic 종결로 판정하지 않음.
 - 다음: Verify/release gate 실패 여부 및 probe ownership 원인 확인, PG/native journal 계약 교차검토, nested job 실패 복구. RELEASE_BLOCKED 유지. 출시/태그/패키지 게시/운영 DB 변경 없음.
+
+### 21차 PostgreSQL/MySQL durable journal 교차 감사 및 중첩 복구 (기준 7e30d9ca)
+- db68c138 RUN-10/11: MySQL nested worker의 pure(effect none/빈 access) WORKER_FAILED와 새 managed job의 worker 시작 전 실패에 각각 retryablePure/retryableBeforeInvoke marker를 저장. digest 일치 후 동일 FAILED row만 PENDING 재개. 이전 실행이 불확실한 managed child의 후속 spawn 실패는 기존 intent 유지. 일반 managed 실행 중 실패나 COMMIT_UNKNOWN을 안전 재시도로 확대하지 않음. 최종 UPDATE PENDING 조건 및 affected rows 검사, marker 단위 회귀 추가. 7e30d9ca Service semantic conformance의 rustfmt diff 4곳 교정.
+- 183b16f7 SEC-13/14, RUN-10/11: PG HTTP settlement 전에 lease뿐 아니라 active authorization chain과 implementation 재검증. query-only integration은 MySQL과 같이 동일 digest로 재실행 가능하게 하고 InvalidQuery를 BAD_VALUE로 분류. 일반 mutation의 unresolved intent 차단 및 webhook stable ID 유지. query marker 허용 범위 회귀 추가.
+- 9355107c CI 최종 14 success/2 cancelled(Verify, Release Gate). beacd7f1 CI는 문서 후속 push로 취소. 7e30d9ca CI에서 포맷 실패 확인, 새 두 코드 커밋의 fmt/build/clippy/실DB/실worker fault injection은 미검증. PG native Redis/Mongo durable dispatch는 이번 비교의 공통 경로가 아니며 신규 기능을 추가하지 않음.
+- 다음: 최신 head CI 결과 기준 실제 실패 우선 처리. nested worker spawn/실행 중단 및 HTTP auth revocation fault-injection을 실DB에서 검증. RELEASE_BLOCKED 유지, 출시/태그/패키지 게시/운영 DB 변경 없음.
