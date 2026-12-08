@@ -1695,11 +1695,7 @@ impl JobHost {
                     .map_err(db)?;
                     // An identical UNKNOWN update may legitimately affect zero rows in MySQL.
                     MysqlJobs::commit(fenced).await?;
-                    if repeatable {
-                        Err("WIRE.ADAPTER_UNAVAILABLE")
-                    } else {
-                        Err("WIRE.EFFECT_UNKNOWN")
-                    }
+                    if repeatable { Err("WIRE.ADAPTER_UNAVAILABLE") } else { Err("WIRE.EFFECT_UNKNOWN") }
                 }
             };
         }
@@ -2984,6 +2980,10 @@ operation job cacheJob {
         let increment = json!({"key":"inc","command":"update_one","filter":{"video_id":"1"},"update":{"$inc":{"n":1}},"upsert":false});
         assert_eq!(host.dispatch("mongo", "docs", &increment).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");
         assert_eq!(count("UNKNOWN").await, 2);
+        // A retryable row must not make other, non-repeatable unknown effects safe to retry.
+        let mixed = json!({"key":"mixed","command":"set_ex","value":"[4]","ttl_seconds":60});
+        assert_eq!(host.dispatch("redis", "ext:cache:pool", &mixed).await.unwrap_err(), "WIRE.ADAPTER_UNAVAILABLE");
+        assert_eq!(count("UNKNOWN").await, 3);
         let before = written();
         store.down.store(false, Ordering::SeqCst);
         assert_eq!(
