@@ -1308,6 +1308,25 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[tokio::test]
+    async fn kernel_ownership_probe_preserves_exit_status_until_reaped() {
+        let mut child = std::process::Command::new("sh").args(["-c", "exit 7"]).spawn().expect("spawn controlled child");
+        let pid = child.id();
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+        let observed = loop {
+            let observation = super::linux_probe_ownership(pid);
+            if observation != super::ProbeOwnership::Running || tokio::time::Instant::now() >= deadline {
+                break observation;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        };
+        let status = child.wait().expect("reap controlled child");
+        assert_eq!(observed, super::ProbeOwnership::Exited);
+        assert_eq!(status.code(), Some(7));
+        assert_eq!(super::linux_probe_ownership(pid), super::ProbeOwnership::NotChild);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
     async fn runtime_probe_timeout_does_not_report_unobserved_os_state_without_diagnostics() {
         let (error, (_pid, detached_survived)) = run_setsid_probe_with_diagnostics(false).await;
         let message = error.to_string();
