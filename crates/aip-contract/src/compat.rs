@@ -511,9 +511,11 @@ mod cardinality_tests {
     #[test]
     fn query_cardinality_change_is_breaking_even_with_the_same_row_shape() {
         for (before, after) in [("object", "list"), ("list", "object")] {
-            let contract = |returns: &str| json!({
-                "queries": {"Orders": {"returns": returns, "input": [], "output": {"kind": "object", "fields": {"id": {"kind": "int"}}}}}
-            });
+            let contract = |returns: &str| {
+                json!({
+                    "queries": {"Orders": {"returns": returns, "input": [], "output": {"kind": "object", "fields": {"id": {"kind": "int"}}}}}
+                })
+            };
             let mut cmp = Cmp { out: Vec::new(), input_enums: BTreeSet::new(), output_enums: BTreeSet::new(), input_records: BTreeSet::new() };
             cmp.intents("queries", &contract(before), &contract(after));
             assert!(cmp.out.iter().any(|f| f.level == Level::Breaking && f.rule == "query.cardinality_changed"));
