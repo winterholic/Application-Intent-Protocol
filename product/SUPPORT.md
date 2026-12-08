@@ -12,11 +12,11 @@ AIP 1.0이 무엇을 지원하고 무엇을 조건부로, 무엇을 지원하지
 | 1.0 출시 묶음 | 포함. `bin/aip`가 이 경로다 | **포함되지 않는다.** `run`, `migrate`, `rekey`, `token`은 `--features poc-runtime` 빌드에서만 동작하고, 출시 묶음은 이 feature 없이 빌드된다 |
 | 지원 | 아래 표 | 지원하지 않는다. `aip --help` 루트에는 PoC 명령(`parse`, `check`, `ddl`, `run`, `migrate`, `token`, `gen-ts` 등)도 나열되지만 1.0 명령은 `aip service`, `explain-code`, `diagnostics`다 |
 
-Core의 자동 tenant 격리, search, publishable, consent, subscribe 같은 기능은 PoC에서만 동작하며 제품 `.aip`에는 없다. 1.0 사용자 문서의 기능은 모두 제품 경로 기준이다.
+Core의 자동 tenant 격리, consent 및 Core 전용 publishable/search/subscribe 선언은 제품 `.aip`의 지원 근거가 아니다. 제품에는 별도 full-text 검색 후보와 조회·이벤트 구독 경로가 존재하며, Core의 동일 이름 기능과 같은 계약으로 보지 않는다. 1.0 사용자 문서의 기능은 모두 제품 경로 기준이다.
 
 ## 지원 범위 표
 
-19개 후보 기능을 **지원 11, 조건부 7, 제외 1**로 판정했다. 모든 데이터베이스 근거는 PostgreSQL 17이다.
+11월 21일 감사의 19개 후보 기능을 **지원 11, 조건부 7, 제외 1**로 판정했다. 이 판정은 126개 고도화 작업의 완료율이나 최신 main의 전체 기능 통과율이 아니다. 소스 후보와 검증 경계는 [제품 경로 검토](../plan-docs/backend-capability/product-path-review-2026-12-08.md)를 참조한다. 모든 데이터베이스 근거는 PostgreSQL 17이다.
 
 - **지원**: 제품 경로(`aip service`와 실제 PostgreSQL, HTTP 또는 설치 SDK)에서 확인했고, 알려진 한계가 [표현력 한계](LIMITS.md)처럼 문서화돼 있다.
 - **조건부**: 지원하되 표의 조건 안에서만 그렇다. 조건 밖의 사용은 1.0이 보장하지 않는다.
@@ -40,7 +40,7 @@ Core의 자동 tenant 격리, search, publishable, consent, subscribe 같은 기
 | 14 | fingerprint(계약 지문) | 지원 | 지문이 다르면 `WIRE.CONTRACT_MISMATCH`. 구버전 클라이언트 동시 지원은 없다 |
 | 15 | 초기화·migration | 조건부 | **PostgreSQL 한정.** 롤백은 백업 복원뿐이며 역방향 migration은 없다. 대형 테이블 무중단 변경은 범위 밖 |
 | 16 | Node/Python 확장 | 조건부 | 확장 ABI는 확정 전이다(결정 OI-X2). Linux Bubblewrap과 macOS Seatbelt 격리는 각각 전용 GitHub Actions workflow가 있다. macOS workflow는 Seatbelt profile, Node/Python 네트워크 차단, operation-only service, v6 worker lifetime/sandbox 시험을 실행한다. Run `44985825145`의 `macos-sandbox` job은 main SHA `c86d69021284d19ebf769d8f53ad41e2d2f89bb3`에서 성공했다. 2026-11-21 감사는 당시 기록대로 CI 미실행을 남겼으며, 이 run은 후보 `c781dbf7`이나 최종 Core SHA를 검증하지 않았다. PostgreSQL 쓰기 확장은 허용 목록 안에서 `ctx.data.read`, `ctx.data.apply`, `ctx.data.create`를 지원한다. 암호화 리소스의 확장 create는 제외다 |
-| 17 | durable job | 조건부 | **PostgreSQL job store만.** MySQL job store는 출시 묶음에 없다 |
+| 17 | durable job | 조건부 | **정식 지원 판정은 PostgreSQL job store만.** MySQL 8.4 feature 빌드에는 별도 job store 및 관리형 실행 경로가 있으나 기본 출시 묶음과 정식 지원 범위에는 없다 |
 | 18 | 진단·관측 | 조건부 | OTLP, 감사 기록, trace는 엔진 시험까지 확인했다. 대시보드와 SLO는 제공하지 않는다 |
 | 19 | 설치 SDK·패키지 | 조건부 | 버전은 Cargo workspace 한 곳에서 파생해 CLI·TypeScript SDK·Python SDK가 같다(`1.0.0`). 이름은 `product/release.config.json`을 따른다. Windows는 지원하지 않는다([플랫폼](INSTALL.md#지원-플랫폼과-최소-요구)) |
 
@@ -53,7 +53,7 @@ Core의 자동 tenant 격리, search, publishable, consent, subscribe 같은 기
 - MySQL과 MariaDB는 1.0 지원 범위 밖이다. 출시 묶음(`bin/aip`)은 `--features mysql` 없이 빌드된다. MySQL 연결 문자열이나 어댑터 설정으로 기동하면 `aip service init`과 `serve`가 `DB_ADAPTER_FEATURE_DISABLED`로 거부한다(`MySQL/MariaDB adapter를 사용하려면 mysql feature로 빌드해야 함`). 이 문구는 소스 빌드 안내이며 출시 묶음에서 해결할 수 없다. MariaDB는 job store만 별도 시험이 있고 읽기·쓰기는 제품 경로에서 거부된다.
 - 외부 broker(Kafka, RabbitMQ)는 `external-brokers` feature가 필요해 출시 묶음에 없다.
 - 객체 저장소(S3·GCS)와 quota는 MinIO에서만 확인했다. 1.0이 보장하는 기능으로 쓰지 않는다.
-- 암호화 필드는 활성 정의가 runtime 검사에서 거부된다는 기록이 있을 뿐 1.0이 지원하지 않는다.
+- 암호화 필드의 선언·sealer/opener·인벤토리 및 rekey 엔진 후보가 존재하지만 제품 활성화와 운영 rekey gate는 닫혀 있다. 엔진 테스트 성공을 실제 제품 활성화로 합산하지 않는다.
 - FaceReview, FlaskBB, Infisical 전체 포팅의 동등성은 1.0 조건이 아니다. 일부 시나리오만 CI 근거가 있다.
 
 ## 공개 count
