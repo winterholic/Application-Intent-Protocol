@@ -1089,6 +1089,9 @@ async fn serve_call(host: &mut dyn WorkerHost, w: &mut Worker, facts: &Value, m:
     if let Some(k) = o.keys().find(|k| !["type", "call", "token", "op", "name", "input"].contains(&k.as_str())) {
         return rej("WIRE.UNKNOWN_KEY", format!("ctx 요청에 알 수 없는 키 `{k}`"));
     }
+    // Read extensions use the same official frame as managed jobs.
+    // A malformed call must not reach even a custom host.
+    let (op, name) = managed_call_frame(m)?;
     let token = m["token"].as_str().unwrap_or("");
     let Some(g) = w.tokens.get(token) else {
         if w.retired_tokens.iter().any(|retired| retired == token) {
@@ -1100,9 +1103,10 @@ async fn serve_call(host: &mut dyn WorkerHost, w: &mut Worker, facts: &Value, m:
         return rej("WIRE.TOKEN_EXPIRED", "끝났거나 기한이 지난 호출의 ctx");
     }
 
-    let op = m["op"].as_str().unwrap_or("");
-    let name = m["name"].as_str().unwrap_or("");
     let left = g.expires.saturating_duration_since(Instant::now()).as_millis() as u64;
+    if left == 0 {
+        return rej("WIRE.DEADLINE_EXCEEDED", "ctx 호출의 남은 기한 없음");
+    }
 
     match op {
         "aggregate" => {
@@ -1116,7 +1120,7 @@ async fn serve_call(host: &mut dyn WorkerHost, w: &mut Worker, facts: &Value, m:
             let mut plan =
                 spike_v2_read::plan::plan_read_in(host.dialect(), facts, &json!({ "aggregate": name, "input": fixed }), &caller, g.id_wire)?;
             // DB 문장 기한도 확장 호출의 남은 시간 이하로 줄인다.
-            plan.deadline_ms = plan.deadline_ms.min(left.max(1));
+            plan.deadline_ms = plan.deadline_ms.min(left);
             let v = host.execute(&plan, g.id_wire).await?;
             Ok(json!({ "value": v[0] }))
         }
@@ -1136,7 +1140,7 @@ async fn serve_call(host: &mut dyn WorkerHost, w: &mut Worker, facts: &Value, m:
             }
             let caller = Caller { actor_id: g.actor_id, now: g.now.clone() };
             let mut plan = spike_v2_read::plan::plan_read_in(host.dialect(), facts, query, &caller, g.id_wire)?;
-            plan.deadline_ms = plan.deadline_ms.min(left.max(1));
+            plan.deadline_ms = plan.deadline_ms.min(left);
             let rows = host.execute(&plan, g.id_wire).await?;
             let encoded = spike_v2_read::id_wire::encode_rows(rows, &plan.output_type, g.id_wire)?;
             Ok(json!({ "rows": encoded }))
