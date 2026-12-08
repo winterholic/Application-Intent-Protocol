@@ -144,3 +144,9 @@
 - RUN-10/11: MySQL HTTP의 known-not-sent/안전 재전송 실패를 삭제 대신 기존 digest에 FAILED retryableHttp marker로 저장. 동일 요청만 FAILED -> PENDING 재개하며 ROW_COUNT=1 확인. webhook의 기존 불확실한 전송 후 후속 실패는 기존 unresolved intent 유지. query-only adapter의 기존 재시도 계약 유지. 일반 HTTP의 불확실한 전송은 계속 차단. native Mongo/Redis 삭제 경로와 nested 복구 및 과거 삭제된 digest 복원은 이번 범위 아님. DDL 변경 없음.
 - 기존 live HTTP test에 실패 이후 동일 key의 변경 payload 거절 및 같은 query 재실행/결과 replay 검증 추가. 277c1fc4 CI 14 success/2 failure, Verify head-fast success. durable_job_commit_loss의 COMMIT 전 연결 단절 테스트 통과 확인. durable_cancel_settlement의 fault injector가 15차 owner fence 추가 전 SQL에 매칭되어 장애가 발동하지 않은 원인 확인, 실제 새 SQL에 맞게 needle 갱신. 별도 Linux runtime probe ownership 실패는 남음.
 - 신규 fmt/build/clippy/실DB 및 webhook fault injection 미실행. RELEASE_BLOCKED 유지, 출시/태그/패키지 게시/운영 DB 변경 없음.
+
+### 20차 MySQL native effect journal digest 및 불확실성 보존 (기준 9355107c)
+- RUN-10/11: MySQL Redis/Mongo write의 known refusal은 기존 digest에 FAILED retryableNative marker로 저장하고 동일 요청만 FAILED -> PENDING 재개. ADAPTER_UNAVAILABLE은 실행 여부 미확정으로 UNKNOWN 보존. 기존 repeatable 판정에서 허용하는 동일 명령만 재시도하며 비반복 명령은 EFFECT_UNKNOWN으로 계속 차단. 이전 미확정 실행 뒤의 확정 거절도 기존 불확실성을 지우지 않음. DDL 및 PostgreSQL adapter 변경 없음.
+- 기존 MySQL + recording stand-in 회귀에 refusal 이후 digest mismatch, 동일 요청 재거절, Redis/Mongo unavailable 이후 digest mismatch, 후속 거절에도 UNKNOWN 보존 및 정상 재시도 추가. 실제 Redis/Mongo 장애주입 및 신규 fmt/build/clippy/live MySQL은 미검증. 제품 수정 커밋 beacd7f1.
+- 9355107c CI 14 success/2 in progress (Linux worker jobs 및 Linux cgroup v2 success, Verify head-fast success). Verify core 및 release gate 미완료이므로 기존 probe ownership diagnostic 종결로 판정하지 않음.
+- 다음: Verify/release gate 실패 여부 및 probe ownership 원인 확인, PG/native journal 계약 교차검토, nested job 실패 복구. RELEASE_BLOCKED 유지. 출시/태그/패키지 게시/운영 DB 변경 없음.
