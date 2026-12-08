@@ -1,6 +1,12 @@
 // 여러 상품 주문(줄 최대 3개): 합계를 서버가 상품 단가에서 계산하고, 재고 차감·주문·줄 생성·합계 확정이 한 트랜잭션이다.
 // checkout 입력은 기존 업무 상한에 따라 줄을 product1..3·qty1..3 고정 슬롯으로 받는다.
 // 상품 행은 id 순서로 잠근다: 같은 상품을 반대 순서로 담은 두 주문이 서로를 기다리지 않게 한다.
+// The fixture uses decimal Id wire: comparing with Number would collapse distinct int64 IDs.
+function compareId(a, b) {
+  const left = BigInt(a), right = BigInt(b);
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 export async function checkout(input, ctx) {
   const items = [];
   for (const slot of [1, 2, 3]) {
@@ -15,7 +21,7 @@ export async function checkout(input, ctx) {
     if (seen.has(item.product)) throw ctx.reject("DUPLICATE_PRODUCT", "같은 상품은 한 줄로");
     seen.add(item.product);
   }
-  const sorted = [...items].sort((a, b) => Number(a.product) - Number(b.product));
+  const sorted = [...items].sort((a, b) => compareId(a.product, b.product));
   const page = await ctx.data.read({ read: "Product", select: ["id", "price", "stock"], filter: [{ field: "id", op: "in", value: sorted.map((i) => i.product) }] });
   const byId = new Map(page.rows.map((row) => [row.id, row]));
   for (const item of sorted) {
@@ -45,7 +51,7 @@ export async function cancelAndRestock(input, ctx) {
   const perProduct = new Map();
   for (const row of lines.rows) perProduct.set(row.product, (perProduct.get(row.product) ?? 0) + row.qty);
   let restored = 0;
-  for (const [product, qty] of [...perProduct].sort((a, b) => Number(a[0]) - Number(b[0]))) {
+  for (const [product, qty] of [...perProduct].sort((a, b) => compareId(a[0], b[0]))) {
     await ctx.data.apply("Product", "giveBack", [product], undefined, undefined, undefined, { qty });
     restored += qty;
   }
