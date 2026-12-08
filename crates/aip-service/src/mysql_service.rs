@@ -40,9 +40,9 @@ fn reject_unsupported_infrastructure(config: &Config) -> Result<(), Value> {
     let checks: [(&str, bool, &str); 6] = [
         ("objects", config.objects.is_some(), "객체 저장소 metadata가 PostgreSQL에 있음"),
         ("broker", config.broker.is_some(), "broker offset·outbox가 PostgreSQL에 있음"),
-        ("rag", config.rag.is_some(), "RAG 색인이 PostgreSQL(pgvector)에 있음"),
+        ("rag", config.rag.is_some(), "RAG 색인이 PostgreSQL JSONB vector 저장소에 있음"),
         ("static_mounts", !config.static_mounts.is_empty(), "정적 mount는 아직 연결하지 않음"),
-        ("file_mounts", !config.file_mounts.is_empty(), "관리 파일 저장소가 PostgreSQL에 있음"),
+        ("file_mounts", !config.file_mounts.is_empty(), "MySQL 관리 파일 mount 경로는 아직 연결하지 않음"),
         (
             "rate_limit",
             config.rate_limit.is_some(),
@@ -465,8 +465,8 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
         infrastructure.credential_auth = Some(service.clone());
     }
     infrastructure.rate_limit = None;
-    // Subscriptions wake on commits of this process; the read-only adapter has none, so the transport answers
-    // WIRE.NOT_AVAILABLE for event streams instead of serving a stream that never fires.
+    // MySQL supports managed event polling, but its realtime subscription transport is not wired.
+    // Refuse push subscriptions instead of serving a stream that never fires.
     infrastructure.realtime.enabled = false;
     configure_optional_read_adapters(&mut infrastructure, config.workers.as_ref(), |name| std::env::var(name).ok()).await?;
     infrastructure.job_policies = triggers::build_job_policies(&config.job_policies).map_err(|message| error("JOB_POLICY_CONFIG", message))?;
