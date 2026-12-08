@@ -149,6 +149,50 @@ class PythonSdkTest(unittest.TestCase):
         self.assertEqual(read[1]["x-aip-contract"], FP)
         self.assertEqual(read[1]["authorization"], "Bearer t1")
 
+    def test_unsettled_write_cannot_be_retargeted_by_discovery(self):
+        server = FakeServer()
+        server.script("/capabilities", {"ok": True, "contractFingerprint": FP},
+                      {"ok": True, "contractFingerprint": OTHER})
+        server.script("/apply", ConnectionResetError(),
+                      {"ok": True, "changed": ["11"], "unchanged": [], "tags": ["Event"], "replayed": True})
+        client = connect("http://aip", "t1", transport=server)
+        request = {"apply": "Event.mark", "target": {"ids": ["11"]}}
+        with self.assertRaises(WriteUnsettled):
+            client.apply(request, key="pending-contract", retries=0)
+        with self.assertRaises(AipError) as caught:
+            client.discover()
+        self.assertEqual(caught.exception.code, "WIRE.CONTRACT_MISMATCH")
+        self.assertEqual(client.contract_fingerprint, FP)
+        self.assertEqual(client.pending(), ["pending-contract"])
+        self.assertEqual(client.retry_pending()[0]["key"], "pending-contract")
+        self.assertTrue(all(call[1]["x-aip-contract"] == FP for call in server.calls if call[0] == "/apply"))
+
+    def test_bounded_http_response_checks_header_and_actual_bytes(self):
+        from io import BytesIO
+        from unittest.mock import patch
+        from aip_sdk import _read_bounded_response
+
+        class Reply(BytesIO):
+            def __init__(self, body, headers):
+                super().__init__(body)
+                self.headers = headers
+
+        with patch("aip_sdk._MAX_RESPONSE_BYTES", 8):
+            self.assertEqual(_read_bounded_response(Reply(b'{}', {"content-type": "application/json"})), b'{}')
+            for body, headers in ((b'{}', {"content-type": "text/html"}),
+                                  (b'{}', {"content-length": "9"}),
+                                  (b'{}', {"content-length": "9" * 5000}),
+                                  (b'123456789', {})):
+                with self.assertRaises(AipError) as caught:
+                    _read_bounded_response(Reply(body, headers))
+                self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR")
+
+    def test_fingerprint_requires_exact_string_without_trailing_newline(self):
+        for malformed in (FP + "\n", 123, True):
+            with self.assertRaises(AipError) as caught:
+                connect("http://aip", "t1", malformed)
+            self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR")
+
     def test_pinned_fingerprint_detects_a_different_deployment(self):
         server = FakeServer()
         server.script("/capabilities", {"ok": True, "contractFingerprint": OTHER})
