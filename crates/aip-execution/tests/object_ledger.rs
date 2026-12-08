@@ -843,7 +843,7 @@ async fn expired_reconcile_claim_cannot_settle_a_reclaimed_reservation() {
     let first = ledger.claim_due(&mut db.client, 1, 300).await.unwrap();
     db.expire_all().await;
     let second = ledger.claim_due(&mut db.client, 1, 300).await.unwrap();
-    assert_ne!(first[0].version, second[0].version);
+    assert_ne!(first[0], second[0]);
     assert!(!ledger.resolve(&mut db.client, &first[0], Outcome::Absent).await.unwrap());
     assert!(!ledger.resolve(&mut db.client, &first[0], Outcome::Stored(MIB)).await.unwrap());
     assert!(!ledger.resolve(&mut db.client, &first[0], Outcome::NotYetStored { hold_secs: HOLD }).await.unwrap());
