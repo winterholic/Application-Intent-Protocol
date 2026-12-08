@@ -237,8 +237,9 @@ function isBoundedText(value: unknown, max: number, allowEmpty = false): value i
   return typeof value === "string" && new TextEncoder().encode(value).byteLength <= max && (allowEmpty || value.length > 0) && !/[\u0000-\u001f\u007f-\u009f]/u.test(value);
 }
 
-function validContentType(value: unknown): value is string {
-  return typeof value === "string" && value.length <= 127 && /^[A-Za-z0-9.+-]+\/[A-Za-z0-9.+-]+$/.test(value);
+/** The same bare type/subtype contract as the server; no MIME sniffing. */
+export function validContentType(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 127 && /^[A-Za-z0-9.+-]+\/[A-Za-z0-9.+-]+$/.exec(value)?.[0] === value;
 }
 
 function validateObjectUrl(value: unknown): asserts value is string {
