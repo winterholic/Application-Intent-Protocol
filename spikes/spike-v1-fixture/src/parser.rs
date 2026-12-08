@@ -1191,14 +1191,20 @@ impl Parser {
     }
 
     fn unary(&mut self) -> R<Expr> {
+        // Parentheses are the common recursive path. Keep the much larger
+        // atom match's temporaries off the stack while descending into it.
+        if self.eat_sym("(") {
+            let e = self.expr()?;
+            self.expect_sym(")")?;
+            return Ok(e);
+        }
+        self.atom()
+    }
+
+    #[inline(never)]
+    fn atom(&mut self) -> R<Expr> {
         let sp = self.span();
         match self.peek().clone() {
-            Tok::Sym("(") => {
-                self.next();
-                let e = self.expr()?;
-                self.expect_sym(")")?;
-                Ok(e)
-            }
             Tok::Int(_) if matches!(self.toks.get(self.pos + 1), Some(Token { tok: Tok::Sym("."), .. })) => Err(Diag::new(
                 "DEF.BAD_VALUE",
                 "소수점이 있는 숫자 리터럴은 없음. Decimal 값은 따옴표 문자열로 씀(예: `total = \"0.00\"`, `price >= \"1.50\"`)",
