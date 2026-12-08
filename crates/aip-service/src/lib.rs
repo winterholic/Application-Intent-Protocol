@@ -80,6 +80,14 @@ pub enum Command {
         #[arg(long)]
         sql: bool,
     },
+    /// Explain a declared operation's contract without running a worker or accessing a database
+    ExplainOperation {
+        file: PathBuf,
+        #[arg(long)]
+        name: String,
+        #[arg(long, value_enum, default_value = "decimal")]
+        wire: Wire,
+    },
     /// Generate a caller read/apply binding for the shared product SDK
     Gen {
         file: PathBuf,
@@ -1059,6 +1067,7 @@ fn definition_catalog(facts: &Value, wire: Wire) -> Value {
         "idWire":wire.id_wire().label(),
         "executionDigest":spike_v1_fixture::digest(facts),
         "contractFingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
+        "readOnlyContractFingerprint":spike_v5_sdk::contract_fingerprint_with_extensions(facts, wire.id_wire()),
         "read":reads,"apply":applies,"create":creates,"compose":composes,"aggregate":aggregates,"extensions":extensions,
         "operations":spike_v5_sdk::operation_descriptors(facts)
     })
@@ -1108,6 +1117,8 @@ fn resource_change_details(before: &Value, after: &Value) -> Value {
                     || old["fields"]["id"] != new["fields"]["id"]
                     || old["sharedPrimaryKey"] != new["sharedPrimaryKey"],
                 "rowPolicyChanged":old["rowRead"] != new["rowRead"],
+                "fieldPolicyChanged":old["fieldRead"] != new["fieldRead"],
+                "exposureChanged":["exposeRead","exposeApply","exposeCreate","exposeCompose","exposeAggregates"].iter().any(|section| old[*section] != new[*section]),
             }),
         );
     }
@@ -1119,6 +1130,8 @@ fn definition_diff(before: &Value, after: &Value, wire: Wire) -> Value {
     let after_digest = spike_v1_fixture::digest(after);
     let before_fingerprint = spike_v5_sdk::contract_fingerprint_with_all_extensions(before, wire.id_wire());
     let after_fingerprint = spike_v5_sdk::contract_fingerprint_with_all_extensions(after, wire.id_wire());
+    let before_read_only = spike_v5_sdk::contract_fingerprint_with_extensions(before, wire.id_wire());
+    let after_read_only = spike_v5_sdk::contract_fingerprint_with_extensions(after, wire.id_wire());
     let other = |value: &Value| {
         let mut value = value.clone();
         if let Some(map) = value.as_object_mut() {
@@ -1131,8 +1144,10 @@ fn definition_diff(before: &Value, after: &Value, wire: Wire) -> Value {
         "ok":true,"reportVersion":"aip-definition-diff/1","idWire":wire.id_wire().label(),
         "executionChanged":before_digest != after_digest,
         "contractChanged":before_fingerprint != after_fingerprint,
-        "before":{"executionDigest":before_digest,"contractFingerprint":before_fingerprint},
-        "after":{"executionDigest":after_digest,"contractFingerprint":after_fingerprint},
+        "before":{"executionDigest":before_digest,"contractFingerprint":before_fingerprint,"readOnlyContractFingerprint":before_read_only},
+        "after":{"executionDigest":after_digest,"contractFingerprint":after_fingerprint,"readOnlyContractFingerprint":after_read_only},
+        "readOnlyContractChanged":before_read_only != after_read_only,
+        "impact":if before_digest == after_digest && before_fingerprint == after_fingerprint && before_read_only == after_read_only { "identical-definition" } else { "requires-review" },
         "resources":named_changes(&before["resources"], &after["resources"]),
         "resourceDetails":resource_change_details(&before["resources"], &after["resources"]),
         "operations":named_changes(&before["operations"], &after["operations"]),
@@ -1197,6 +1212,20 @@ fn explain_read(facts: &Value, request: &Value, wire: Wire, actor: Option<i64>, 
     Ok(report)
 }
 
+fn explain_operation(facts: &Value, name: &str, wire: Wire) -> Result<Value, Value> {
+    let descriptors = spike_v5_sdk::operation_descriptors(facts);
+    let descriptor = descriptors.get(name).ok_or_else(|| error("WIRE.NOT_EXPOSED", "Operation is not declared in this definition"))?;
+    Ok(json!({
+        "ok":true,"reportVersion":"aip-operation-plan/1","scope":"local-definition",
+        "name":name,"idWire":wire.id_wire().label(),
+        "contractFingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
+        "contract":descriptor,
+        "executed":false,"authorizationChecked":false,"deploymentChecked":false,
+        "inputValidated":false,"costMeasured":false,
+        "idempotencyKeyRequired":descriptor["lifetime"] == "durable"
+    }))
+}
+
 pub async fn run(command: Command) -> Result<Value, Value> {
     // `/capabilities` reports the protocol this engine speaks, so a caller can warn when its SDK speaks another major.
     spike_v6_transport::set_protocol_version(aip_contract::PROTOCOL_VERSION);
@@ -1240,6 +1269,10 @@ pub async fn run(command: Command) -> Result<Value, Value> {
             let source = read_bounded(&request, SOURCE_BYTES, "REQUEST_IO")?;
             let request = serde_json::from_str(&source).map_err(|e| json_error("BAD_REQUEST", "요청 JSON 형식 오류", &e))?;
             explain_read(&facts, &request, wire, actor, &now, sql)
+        }
+        Command::ExplainOperation { file, name, wire } => {
+            let facts = load(&file, false)?.output.execution;
+            explain_operation(&facts, &name, wire)
         }
         Command::Gen { file, wire, out, sdk_import, lang, read_only } => {
             let facts = load(&file, false)?.output.execution;
