@@ -833,3 +833,21 @@ async fn a_scan_tick_shares_its_budget_between_owners_and_isolates_a_failing_one
     assert!(second.pages > 0 && store.call_count() > before);
     assert!(tick.owners_failed + second.owners_failed <= 1);
 }
+
+#[tokio::test]
+async fn expired_reconcile_claim_cannot_settle_a_reclaimed_reservation() {
+    let mut db = Db::new().await;
+    let ledger = db.ledger(10 * MIB, 100);
+    ledger.reserve_put(&mut db.client, "alice", "slow", 7 * MIB, 600).await.unwrap();
+    db.expire_all().await;
+    let first = ledger.claim_due(&mut db.client, 1, 300).await.unwrap();
+    db.expire_all().await;
+    let second = ledger.claim_due(&mut db.client, 1, 300).await.unwrap();
+    assert_ne!(first[0].version, second[0].version);
+    assert!(!ledger.resolve(&mut db.client, &first[0], Outcome::Absent).await.unwrap());
+    assert!(!ledger.resolve(&mut db.client, &first[0], Outcome::Stored(MIB)).await.unwrap());
+    assert!(!ledger.resolve(&mut db.client, &first[0], Outcome::NotYetStored { hold_secs: HOLD }).await.unwrap());
+    assert_eq!(ledger.usage(&db.client, "alice").await.unwrap(), Usage { bytes: 7 * MIB, objects: 1 });
+    assert!(ledger.resolve(&mut db.client, &second[0], Outcome::Stored(7 * MIB)).await.unwrap());
+    assert_eq!(db.row("alice", "slow").await.unwrap().0, "COMPLETE");
+}
