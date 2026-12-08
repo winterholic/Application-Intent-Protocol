@@ -2032,6 +2032,26 @@ fn resolve_created<'a>(facts: &Value, ops: &'a [Value], at: usize, v: &Value, wh
     Ok((i, res))
 }
 
+fn create_literals(facts: &Value, res: &str, vals: &Map<String, Value>, wire: IdWire) -> Result<Vec<(String, Src)>, Reject> {
+    let ec = &facts["resources"][res]["exposeCreate"];
+    let allowed: Vec<&str> = ec["fields"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    // Preserve the existing fenced encryption prototype's internal payload convention.
+    let encrypted_prototype =
+        facts["resources"][res]["fields"].as_object().is_some_and(|fields| fields.values().any(|field| field.get("encrypted").is_some()));
+    let mut row = vec![];
+    for (f, v) in vals {
+        let is_allowed = allowed.contains(&f.as_str())
+            || (encrypted_prototype && f == "id" && facts["resources"][res]["fields"].get("id").is_some())
+            || (f.ends_with("__bidx")
+                && facts["resources"][res]["fields"].get(f.strip_suffix("__bidx").unwrap()).and_then(|fd| fd.get("encrypted")).is_some());
+        if !is_allowed {
+            return rej("WIRE.FIELD_NOT_EXPOSED", format!("`{res}.{f}`는 생성 계약에 없음"));
+        }
+        row.push((f.clone(), literal(facts, res, f, v, wire)?));
+    }
+    Ok(row)
+}
+
 /// 묶음의 `refs`와 `target.created`를 DB에 닿기 전에 모두 판정한다(P0-A 규칙 ①~⑥, 검토 A-1).
 /// 결과는 연산마다 하나이고 실행(`bundle_run`)은 이것을 그대로 따른다.
 pub fn bundle_plan<'a>(facts: &'a Value, ops: &'a [Value], knobs: &Knobs, wire: IdWire) -> Result<Vec<OpPlan<'a>>, Reject> {
@@ -2110,7 +2130,8 @@ pub fn bundle_plan<'a>(facts: &'a Value, ops: &'a [Value], knobs: &Knobs, wire: 
             if ec.is_null() {
                 return rej("WIRE.NOT_EXPOSED", format!("`{res}` 생성은 공개되지 않음"));
             }
-            m.get("values").and_then(Value::as_object).ok_or(bad("values 객체 필요"))?;
+            let vals = m.get("values").and_then(Value::as_object).ok_or(bad("values 객체 필요"))?;
+            create_literals(facts, res, vals, wire)?;
             if let Some(refs) = m.get("refs") {
                 let refs = refs.as_object().ok_or(bad("refs 객체 필요"))?;
                 let allowed: Vec<&str> = ec["fields"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
@@ -2158,6 +2179,8 @@ mod bundle_preflight_tests {
             (json!({"apply":"Item.inc","target":{"ids":["1"]}}), "WIRE.BAD_VALUE"),
             (json!({"apply":"Item.unknown","target":{"ids":["1"]}}), "WIRE.NOT_EXPOSED"),
             (json!({"create":"Item","values":[]}), "WIRE.BAD_REQUEST"),
+            (json!({"create":"Item","values":{"n":100}}), "WIRE.BAD_VALUE"),
+            (json!({"create":"Item","values":{"hidden":1}}), "WIRE.FIELD_NOT_EXPOSED"),
             (json!({"create":"Unknown","values":{}}), "WIRE.NOT_EXPOSED"),
             (json!({"apply":"Item.inc","create":"Item","target":{"ids":["1"]},"input":{"qty":1}}), "WIRE.UNKNOWN_KEY"),
         ] {
@@ -2392,24 +2415,7 @@ async fn bundle_run(
             }
             let res = facts["resources"].as_object().unwrap().keys().find(|k| *k == res).unwrap().as_str();
             let vals = m.get("values").and_then(Value::as_object).ok_or(bad("values 객체 필요"))?;
-            let allowed: Vec<&str> = ec["fields"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
-            // The internal encryption prototype reserves an id before sealing a cell. It must
-            // never relax the public create allowlist for ordinary resources. Encrypted resources
-            // remain fenced at the product listener until a trusted internal write plan replaces
-            // this temporary payload convention.
-            let encrypted_prototype =
-                facts["resources"][res]["fields"].as_object().is_some_and(|fields| fields.values().any(|field| field.get("encrypted").is_some()));
-            let mut row = vec![];
-            for (f, v) in vals {
-                let is_allowed = allowed.contains(&f.as_str())
-                    || (encrypted_prototype && f == "id" && facts["resources"][res]["fields"].get("id").is_some())
-                    || (f.ends_with("__bidx")
-                        && facts["resources"][res]["fields"].get(f.strip_suffix("__bidx").unwrap()).and_then(|fd| fd.get("encrypted")).is_some());
-                if !is_allowed {
-                    return rej("WIRE.FIELD_NOT_EXPOSED", format!("`{res}.{f}`는 생성 계약에 없음"));
-                }
-                row.push((f.clone(), literal(facts, res, f, v, wire)?));
-            }
+            let mut row = create_literals(facts, res, vals, wire)?;
             // `refs`(P0-A): 앞 연산이 만든 행의 id를 호출자 리터럴과 같은 `Src::Lit`로 바꿔 아래의 같은 경로에 넣는다.
             // 그래서 만든 행이 호출자에게 안 보이면 `ensure_refs_readable`이 `MISSING_TARGET`으로 막고 create allow도 그대로 평가된다.
             for (field, i) in &plan[at].refs {
@@ -2532,6 +2538,8 @@ fn compose_plan<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Result<Co
                     if fty.starts_with("Ref<") || fty.starts_with("Id<") {
                         return rej("WIRE.VALUE_SOURCE_NOT_ALLOWED", format!("참조 필드 `{f}`는 상수로 줄 수 없음"));
                     }
+                    // Validate every constant before any target is locked or modified.
+                    literal(facts, target, f, c, wire)?;
                     vals.push((f.clone(), c.clone(), None));
                 } else {
                     return Err(bad("값은 {item} 또는 {const}"));
