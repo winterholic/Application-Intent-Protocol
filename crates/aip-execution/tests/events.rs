@@ -287,9 +287,7 @@ async fn age_sweep_skips_locked_stream_before_applying_batch_limit() {
     }
     let mut other = Db::second_client().await;
     let tx = other.transaction().await.unwrap();
-    tx.query_one(&format!("SELECT head FROM {}.aip_event_streams WHERE owner='owner' AND stream='s1' FOR UPDATE", db.schema), &[])
-        .await
-        .unwrap();
+    tx.query_one(&format!("SELECT head FROM {}.aip_event_streams WHERE owner='owner' AND stream='s1' FOR UPDATE", db.schema), &[]).await.unwrap();
     let deleted = tokio::time::timeout(std::time::Duration::from_secs(2), store.expire_older_than(&db.client, 30, 1))
         .await
         .expect("locked stream must not stall retention")

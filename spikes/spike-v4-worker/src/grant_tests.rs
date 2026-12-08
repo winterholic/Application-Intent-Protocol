@@ -83,7 +83,13 @@ async fn completed_grants_are_released_and_retired_tokens_are_bounded() {
             ("latest retired", last_token.as_deref().unwrap_or(""), "WIRE.TOKEN_EXPIRED"),
             ("unknown", "made-up-token", "WIRE.TOKEN_INVALID"),
         ] {
-            let result = serve_call(&mut db, &mut worker, &facts, &json!({"type":"call","call":1,"token":token,"op":"aggregate","name":"Apply.approvedCount","input":{"clubId":"10"}})).await;
+            let result = serve_call(
+                &mut db,
+                &mut worker,
+                &facts,
+                &json!({"type":"call","call":1,"token":token,"op":"aggregate","name":"Apply.approvedCount","input":{"clubId":"10"}}),
+            )
+            .await;
             let actual = token_error(result);
             if actual != Some(expected) {
                 failures.push(format!("{lang:?} {label} token: expected {expected}, got {actual:?}"));
@@ -167,7 +173,13 @@ async fn externally_cancelled_grant_is_retired_before_the_next_valid_call() {
         if !matches!(resumed, Ok(ref output) if output == &json!({"value": "after"})) || !worker.tokens.is_empty() {
             failures.push(format!("{lang:?} follow-up did not release both grants: {resumed:?}"));
         }
-        let old = serve_call(&mut db, &mut worker, &facts, &json!({"type":"call","call":1,"token":old_token,"op":"aggregate","name":"Apply.approvedCount","input":{"clubId":"10"}})).await;
+        let old = serve_call(
+            &mut db,
+            &mut worker,
+            &facts,
+            &json!({"type":"call","call":1,"token":old_token,"op":"aggregate","name":"Apply.approvedCount","input":{"clubId":"10"}}),
+        )
+        .await;
         if token_error(old) != Some("WIRE.TOKEN_EXPIRED") {
             failures.push(format!("{lang:?} cancelled grant was not retired"));
         }
