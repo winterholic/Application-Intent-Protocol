@@ -143,3 +143,25 @@ test("returning to the same actor cannot revive an earlier pending read", async 
   assert.equal(calls, 1);
   assert.equal(c.size(), 0);
 });
+
+test("resource epoch overflow invalidates cached and in-flight results", async () => {
+  const c = createCache();
+  let value = "before";
+  let calls = 0;
+  let release!: () => void;
+  const gate = new Promise<void>(r => { release = r; });
+  await c.read({q: "cached"}, async () => ({rows: [value], deps: ["Item"], maxAgeMs: 60_000}));
+  const pending = c.read({q: "pending"}, async () => {
+    const snapshot = value;
+    if (++calls === 1) await gate;
+    return {rows: [snapshot], deps: ["Item"], maxAgeMs: 60_000};
+  });
+  value = "after";
+  c.onWrite({status: "ok", changed: Array.from({length: 1025}, (_, i) => "Resource" + i)});
+  assert.equal(c.size(), 0);
+  release();
+  assert.deepEqual((await pending).rows, ["after"]);
+  assert.equal(calls, 2);
+  c.onWrite({status: "ok", changed: ["Item"]});
+  assert.equal(c.size(), 0);
+});
