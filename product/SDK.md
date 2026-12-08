@@ -212,6 +212,21 @@ for await (const event of client.events.watch("notifications", { after: "0", sig
 
 SDK surface에는 `jobs.enqueue/status/cancel/result`, `files.put/get/delete`, `events.read/watch`가 있다. `watch`는 polling async iterator이며 SSE가 아니다. 앱 SDK는 outbound HTTP broker를 직접 노출하지 않는다. 등록 endpoint 호출은 서버 worker의 `ctx.http.call(name,input,key)`만 가능하다.
 
+### 실시간 읽기 구독 (TypeScript)
+
+```ts
+const controller = new AbortController();
+try {
+  for await (const update of client.subscribeRead({ read: "Order", select: ["id", "paid"] }, controller.signal)) {
+    render(update.rows); // snapshot과 changed 모두 전체 결과로 교체
+  }
+} finally {
+  controller.abort();
+}
+```
+
+생성 binding에서 `read`와 같은 선택 필드·정렬·필터·페이지 타입 및 row descriptor를 재사용한다. 예시는 `Order`가 선언된 앱을 가정한다. 구독 결과는 일반 read cache에 넣지 않는다. 종료 후 재호출은 새 snapshot이며 event cursor를 이어받지 않는다. 호출자가 화면 해제 시 signal을 취소하고 재연결 여부를 결정한다. 세션 교체는 이전 연결을 취소한다. 권한·배포 오류는 예외로 전달하고 SSE의 기존 line 64 KiB/event 256 KiB 파서 상한은 유지한다(큰 단일 JSON 행 결과는 제한에 걸릴 수 있다). 자동 retry, Python 및 query WebSocket helper는 아직 제공하지 않는다.
+
 `JobReceipt.error`는 선택 필드다. 실행 중 cancel은 우선 `CANCEL_REQUESTED`이며, unresolved HTTP effect가 남으면 `FAILED`와 `WIRE.CANCELLATION_UNCONFIRMED`로 표시한다. status 응답에 `WIRE.EFFECT_UNKNOWN`이 있으면 외부 provider 처리 여부가 불확실한 상태다. 현재 owner ACL과 권한 변경의 효과는 [managed execution 경계](MANAGED-EXECUTION.md)에 설명했다.
 
 ## Python 호출 SDK
