@@ -6,6 +6,7 @@ const TERMINAL_JOB_STATES = new Set(["SUCCEEDED", "FAILED", "CANCELLED"]);
 // 확정 응답을 받기 전까지 그 키는 미확정으로 남고 캐시 저장도 보류된다(r7 R7-02·R7-03).
 import { createCache, ScopeChanged } from "../../spike-v5-sdk/sdk/cache.ts";
 import type { IdWireKind } from "../../spike-v5-sdk/sdk/generic.ts";
+import { readSse } from "./infrastructure.ts";
 import { failure, rememberRequestId, requestIdOf, retryOf, type RetryGuidance } from "./request-id.ts";
 
 export type ApplyOptions = { key?: string; dropResponse?: boolean; retries?: number };
@@ -188,6 +189,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
   }
   let token = initialToken;
   let generation = 0;
+  let streamScope = new AbortController();
   let principal: string | null | undefined;
   let checking: Promise<string | null> | undefined;
   let renewalQueue: Promise<unknown> = Promise.resolve();
@@ -337,6 +339,9 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
       if (current === null || next !== current) throw new ScopeConflict("다른 사용자 세션으로 미확정 쓰기를 이관할 수 없음");
       token = nextToken;
       generation++;
+      const previousScope = streamScope;
+      streamScope = new AbortController();
+      previousScope.abort(new ScopeChanged("구독 중 세션이 바뀜"));
       cache.setActor(`${generation}:${token}`);
       return retryPending();
     });
@@ -426,6 +431,59 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
         validateRead?.(snapshot, r.rows);
         return { rows: r.rows, deps: r.deps, maxAgeMs: r.maxAgeMs };
       });
+    },
+    /** One read subscription. Reopening starts with a new snapshot, never an event cursor. */
+    async *subscribeRead(query: unknown, signal?: AbortSignal): AsyncGenerator<{ readonly type: "snapshot" | "changed"; readonly rows: readonly unknown[] }, void, unknown> {
+      if (!expectedFingerprint || !validateRead) throw failure("CLIENT.PROTOCOL_ERROR", "읽기 구독에는 생성 계약이 필요함");
+      const snapshot = structuredClone(query);
+      const scope = streamScope.signal;
+      const controller = new AbortController();
+      const cancelScope = () => controller.abort(scope.reason);
+      const cancelCaller = () => controller.abort(signal?.reason);
+      scope.addEventListener("abort", cancelScope, { once: true });
+      signal?.addEventListener("abort", cancelCaller, { once: true });
+      if (scope.aborted) cancelScope();
+      if (signal?.aborted) cancelCaller();
+      try {
+        controller.signal.throwIfAborted();
+        await ensurePrincipal();
+        controller.signal.throwIfAborted();
+        const headers: Record<string, string> = { "content-type": "application/json", accept: "text/event-stream", "x-aip-contract": expectedFingerprint };
+        if (token) headers.authorization = `Bearer ${token}`;
+        const response = await fetchImpl(base + "/events/subscribe", {
+          method: "POST", headers, body: JSON.stringify({ query: snapshot, contractFingerprint: expectedFingerprint }),
+          redirect: "error", credentials: "omit", signal: controller.signal,
+        });
+        controller.signal.throwIfAborted();
+        if (!response.ok) {
+          const rejected = await readJsonBounded(response, maxResponseBytes);
+          rememberRequestId(rejected, response);
+          controller.signal.throwIfAborted();
+          if (rejected?.ok === false && typeof rejected.code === "string") throw failure(rejected.code, rejected.code, rejected);
+          throw failure("CLIENT.PROTOCOL_ERROR", "읽기 구독 응답 오류", rejected);
+        }
+        let received = false;
+        for await (const event of readSse(response, controller.signal)) {
+          controller.signal.throwIfAborted();
+          let value: any;
+          try { value = JSON.parse(event.data); }
+          catch { throw failure("CLIENT.PROTOCOL_ERROR", "읽기 구독 JSON 오류"); }
+          if (event.event === "error" && typeof value?.code === "string") throw failure(value.code, value.code);
+          const expectedType = received ? "changed" : "snapshot";
+          if (event.event !== "message" || typeof event.id !== "string" || !/^[a-f0-9]{64}$/.test(event.id) ||
+              value?.type !== expectedType || !Array.isArray(value.rows)) {
+            throw failure("CLIENT.PROTOCOL_ERROR", "읽기 구독 응답 계약 오류");
+          }
+          validateRead(snapshot, value.rows);
+          received = true;
+          yield Object.freeze({ type: expectedType, rows: Object.freeze(value.rows as unknown[]) });
+        }
+        controller.signal.throwIfAborted();
+      } finally {
+        scope.removeEventListener("abort", cancelScope);
+        signal?.removeEventListener("abort", cancelCaller);
+        controller.abort();
+      }
     },
     callExtension: (name: string, input: unknown) => callPure("/extension", "extension", name, input),
     callOperation: (name: string, input: unknown) => callPure("/operation", "operation", name, input),
