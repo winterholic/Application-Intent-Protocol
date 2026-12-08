@@ -128,3 +128,9 @@
 - RUN-09/10, CORE-08: PG 및 MySQL durable store에 finish_or_fail_oversized 추가. 기존 finish의 1MiB serialized JSON 검사와 bool API는 유지하며 PayloadTooLarge만 동일 lease CAS의 FAILED/WIRE.OUTPUT_TOO_LARGE로 정착시킴. DB 오류는 그대로 전달. PG settlement는 실제 terminal state/code 및 ACK reconciliation expected output을 일치시킴. MySQL 제품 경로도 새 메서드 사용. 자동 재실행을 피하되 수동 redrive 정책 및 journal/DDL 변경 없음.
 - 양 DB 저장소에 큰 출력의 실패/attempt=1/출력 미저장/stale lease/다음 claim 없음 회귀 추가. PG 정상 완료 대조 포함. 기본 worker frame cap이 1MiB이므로 이 테스트는 저장 경계 직접 검증이며 IPC frame 초과 분류 자체는 변경하지 않음. MySQL 기존 attempt 진단 로그는 worker의 원래 결과 코드 기준이라 저장 실패 분류와 완전 일치하지 않을 수 있음.
 - 직전 11fd4c83 CI는 관측 시점 4 success/12 in progress. 신규 컴파일, fmt/clippy 및 PG/MySQL 실제 회귀 미실행. 출시/태그/패키지 게시/운영 DB 변경 없음.
+
+### 17차 MySQL read 재인가 및 settlement 오류 보존 (기준 a61933cc)
+- SEC-12/14/15, RUN-09: MySQL durable read/aggregate 및 Mongo/Redis read가 별도 DB/adapter에서 완료된 후 admission을 재수행해 principal, root authorization, deployment/implementation, lease를 확인한 뒤 worker에 결과 전달. 외부 read는 최초 actor public ID도 대조. 같은 snapshot 보장이나 nested authorization chain 전체 구현은 아님. write/외부 재전송 정책 변경 없음.
+- MySQL settlement 최초 row lock에 owner 및 유효 상태 확인 추가. 기존 lease의 확정 불가 상태에서 journal 조회/인가를 진행하지 않음. PENDING/UNKNOWN journal이 있어도 이미 관측한 COMMIT_UNKNOWN은 EFFECT_UNKNOWN으로 덮지 않도록 PG 경로와 일치시킴. stale settlement 및 실제 journal PENDING + COMMIT_UNKNOWN의 terminal state 회귀 소스 추가.
+- CORE 검토: V4 Legacy extension의 18자리 초과 digit string 허용은 read_wire.rs에서 명시적으로 유지하는 기존 계약이므로 변경하지 않음. typed wire의 ID 제한을 Legacy에 소급하지 않음.
+- 직전 a61933cc CI 관측 시점 2 success/14 in progress; 11fd4c83은 12 success/4 cancelled. 새 코드 fmt/clippy/컴파일, MySQL 실DB 및 조회 중 권한 변경 fault injection 미실행. 출시/태그/패키지 게시/운영 DB 변경 없음.

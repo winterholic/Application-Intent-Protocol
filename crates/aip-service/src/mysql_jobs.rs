@@ -1136,17 +1136,20 @@ impl MysqlJobs {
         let tx = fenced.as_mut().map_err(db)?;
         let state: Option<String> = tx
             .exec_first(
-                format!("SELECT state FROM {} WHERE id=? AND lease_epoch=? AND lease_owner=? FOR UPDATE", self.table("aip_jobs")),
-                (lease.run_id.to_string(), lease.epoch, &lease.worker),
+                format!("SELECT state FROM {} WHERE id=? AND lease_epoch=? AND lease_owner=? AND owner=? FOR UPDATE", self.table("aip_jobs")),
+                (lease.run_id.to_string(), lease.epoch, &lease.worker, &lease.owner),
             )
             .await
             .map_err(db)?;
+        if !matches!(state.as_deref(), Some("RUNNING" | "CANCEL_REQUESTED")) {
+            return Err("WIRE.LEASE_LOST");
+        }
         let pending = self.pending(tx, &lease.run_id.to_string()).await?;
         let store = self.store()?;
         let updated = if state.as_deref() == Some("CANCEL_REQUESTED") {
             if pending { store.reject_cancel(tx, lease, "WIRE.CANCELLATION_UNCONFIRMED").await } else { store.acknowledge_cancel(tx, lease).await }
         } else {
-            if pending {
+            if pending && !matches!(output, Err("WIRE.COMMIT_UNKNOWN")) {
                 output = Err("WIRE.EFFECT_UNKNOWN");
             }
             // A principal can be revoked or an implementation changed between the last callback and this COMMIT.
@@ -1355,6 +1358,10 @@ impl JobHost {
                 .await
                 .map_err(|_| "WIRE.DEADLINE_EXCEEDED")?
                 .map_err(|e| e.code)?;
+            // The backend read ran outside the lease transaction. Recheck the
+            // principal, deployment, implementation, lease and root policy before
+            // releasing its data to the worker; this is not a shared read snapshot.
+            rt.admission(&self.lease, &self.grant).await?;
             return if op == "aggregate" {
                 Ok(json!({"value":rows.first().cloned().unwrap_or(Value::Null)}))
             } else {
@@ -1374,7 +1381,12 @@ impl JobHost {
             // A read has no effect journal: the capability checks the grant and its own namespace on every call.
             let principal = self.external_principal(&caller)?;
             MysqlJobs::commit(fenced).await?;
-            return self.external_call(op, name, &principal, input, false).await;
+            let output = self.external_call(op, name, &principal, input, false).await?;
+            let (_, public_id) = rt.admission(&self.lease, &self.grant).await?;
+            if public_id != self.public_id {
+                return Err("WIRE.UNAUTHENTICATED");
+            }
+            return Ok(output);
         }
         if external && input.get("compensate").is_some_and(|flag| flag != &Value::Bool(false)) {
             // A job has no saga: a retry converges on the journaled result, so there is nothing to undo.
@@ -1859,6 +1871,8 @@ operation job incrementJob {
         let next = store.claim(&mut conn, "test-dispatcher-2").await.unwrap().unwrap();
         assert_eq!(next.epoch, lease.epoch + 1);
         assert_eq!(host.dispatch("apply", "Video.increment", &effect).await.unwrap_err(), "WIRE.LEASE_LOST");
+        assert_eq!(runtime.settle(&lease, Ok(json!({"count":99})), false, None).await, Err("WIRE.LEASE_LOST"));
+        assert_eq!(store.status(&mut conn, &id, &next.owner).await.unwrap().unwrap().state, "RUNNING");
         host.lease = next.clone();
         assert_eq!(host.dispatch("apply", "Video.increment", &effect).await.unwrap(), first, "a recovered attempt replays the committed effect");
         assert_eq!(
@@ -1875,6 +1889,24 @@ operation job incrementJob {
         assert_eq!(status["run"]["state"], "SUCCEEDED");
         assert!(status["run"]["output"].is_null());
         assert_eq!(post(address, "/jobs/result", &contract, Some(1), json!({"id":id})).await["output"], json!({"count":1}));
+        let mut uncertain = request.clone();
+        uncertain["key"] = json!("uncertain-settlement");
+        let accepted = post(address, "/jobs/enqueue", &contract, Some(1), uncertain).await;
+        let uncertain_id = accepted["run"]["id"].as_str().unwrap();
+        let uncertain_lease = store.claim(&mut conn, "test-dispatcher-3").await.unwrap().unwrap();
+        assert_eq!(uncertain_lease.run_id.to_string(), uncertain_id);
+        setup.query_drop(format!(
+            "INSERT INTO `{META}`.aip_effects(run_id,effect_key,request_digest,state) VALUES('{uncertain_id}','{}','{}','PENDING')",
+            "e".repeat(64),
+            "d".repeat(64)
+        ))
+        .await
+        .unwrap();
+        runtime.settle(&uncertain_lease, Err("WIRE.COMMIT_UNKNOWN"), false, None).await.unwrap();
+        let uncertain_status = store.status(&mut conn, uncertain_id, &uncertain_lease.owner).await.unwrap().unwrap();
+        assert_eq!(uncertain_status.state, "FAILED");
+        assert_eq!(uncertain_status.error.as_deref(), Some("WIRE.COMMIT_UNKNOWN"));
+        assert_eq!(uncertain_status.attempt, 1);
         let mut delayed = request;
         delayed["key"] = json!("cancel");
         delayed["delayMs"] = json!(60000);
