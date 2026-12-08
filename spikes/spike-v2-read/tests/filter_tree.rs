@@ -29,6 +29,7 @@ fn query(tree: Value) -> Value {
 
 #[test]
 fn tree_validates_shape_boundaries_and_declarations() {
+    sqlgen::set_schema(&format!("aip_filter_tree_{}", std::process::id()));
     let f = load_str(DEF, Form::A).unwrap().execution;
     let leaf = json!({"field":"title","op":"eq","value":"x'; DROP TABLE entry; --"});
     let p = plan_read(&f, &query(leaf.clone()), &caller()).unwrap();
@@ -53,6 +54,7 @@ fn tree_validates_shape_boundaries_and_declarations() {
 
 #[test]
 fn tree_leaf_budget_counts_nested_predicates() {
+    sqlgen::set_schema(&format!("aip_filter_tree_{}", std::process::id()));
     let f = load_str(DEF, Form::A).unwrap().execution;
     let leaf = json!({"field":"n","op":"gte","value":2});
     let group = json!({"or":vec![leaf.clone();8]});
