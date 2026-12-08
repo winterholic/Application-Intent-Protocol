@@ -118,3 +118,8 @@
 ### 14차 heartbeat 장애 기한 및 CI 복구 (기준 52f44283)
 - RUN-09/12/13: heartbeat의 interval wait, pool acquire, DB guard/heartbeat/COMMIT 및 pool reset을 마지막 성공 heartbeat 기준 12초의 절대 기한으로 제한. 응답 없는 DB future가 허용 시간을 무한히 늘리지 않도록 함. timeout은 기존 DB_UNAVAILABLE 경로 사용; 기존 짧은 장애 허용, lease CAS, journal 불확실성/자동 재실행 정책은 유지. timeout 시 pool의 미반납 연결은 기존 Drop 경로로 폐기. 실제 네트워크 단절 및 짧은 장애 PG 시험 미실행. 순수 async regression 추가.
 - CI: 52f44283의 service/SDK/storage/Verify 로그가 지적한 동일 durable.rs rustfmt diff 교정. 새 코드의 전체 fmt/clippy/compile 및 DB 검증은 아직 미실행. 출시/태그/패키지 게시/운영 DB 변경 없음.
+
+### 15차 PostgreSQL 장애 주입 및 settlement 소유권 경계 (기준 83884821)
+- exact SHA CI 14/16 success; Verify head-fast success, core failure, Release Gate failure. Core의 durable_job_commit_loss 2/3: ACK 유실/COMMIT 미도달 통과, COMMIT 전 단절은 SUCCEEDED이나 attempt=3(기대 2). epoch=2의 attempt/lease 만료 로그 확인. 장애 원인 중 test TCP proxy의 작은 분할 write와 Nagle/delayed ACK 지연 가능성을 발견하여 양쪽 socket TCP_NODELAY 적용. 원인 확정은 동일 fault test 재실행 후 판단; fixture 10초 deadline, 기대 attempt=2, journal 검증, 실제 제품 재시도 정책은 변경하지 않음.
+- RUN-09/12: settlement의 최초 잠금에 owner fence 추가. lease 소유권이 없어졌으면 기존 exact ACK reconciliation 먼저 수행하고 불일치 시 종료. 명시적인 LEASE_LOST도 후속 settlement 반복/실패 기록 없이 종료. 소유권 상실을 성공/실패로 확정하지 않음. 기존 claim recovery/lease 만료/COMMIT uncertainty 정책 유지.
+- 검증: 83884821 이전 fmt 및 Service/SDK/Storage 복구 확인. 이번 변경의 컴파일, fmt, fault proxy 실측 및 PG 회귀는 미실행. 운영 DB/출시/태그/패키지 게시 없음.

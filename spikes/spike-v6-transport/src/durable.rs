@@ -1302,6 +1302,10 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
                 decided = Some((state, code));
                 break;
             }
+            Settlement::OwnershipLost => {
+                last_failure = "lease ownership lost";
+                break;
+            }
             Settlement::Transient(step) => last_failure = step,
             Settlement::AckUnknown(expected) => {
                 outcome_unknown = Some(expected);
@@ -1328,6 +1332,8 @@ const SETTLE_BACKOFF: Duration = Duration::from_millis(100);
 enum Settlement {
     /// The run's end was decided and recorded (or there was nothing left to record). `state` and `code` are what metrics and spans report.
     Decided { state: &'static str, code: Option<&'static str> },
+    /// The lease no longer owns this run; another settlement attempt cannot change that.
+    OwnershipLost,
     /// A step before the decision failed. Nothing was changed, so another attempt may succeed.
     Transient(&'static str),
     /// The outcome COMMIT did not answer: the next bounded attempt checks the exact current attempt before it reports a result.
@@ -1398,8 +1404,8 @@ async fn settle_attempt(
     // so it is not treated as "no cancellation requested".
     let observed = match tx
         .query_opt(
-            &format!("SELECT state FROM {s}.aip_jobs WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 FOR UPDATE"),
-            &[&lease.run_id, &lease.epoch, &lease.worker],
+            &format!("SELECT state FROM {s}.aip_jobs WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND owner=$4 FOR UPDATE"),
+            &[&lease.run_id, &lease.epoch, &lease.worker, &lease.owner],
         )
         .await
     {
@@ -1421,6 +1427,7 @@ async fn settle_attempt(
                 Err(_) => return Settlement::Transient("outcome verification"),
             }
         }
+        return Settlement::OwnershipLost;
     }
     if observed.as_deref() == Some("CANCEL_REQUESTED") {
         let pending = tx
@@ -1462,6 +1469,7 @@ async fn settle_attempt(
     // and schedule the business operation again.
     let settled = match checked {
         Err("WIRE.DB_UNAVAILABLE") => return Settlement::Transient("settlement guard"),
+        Err("WIRE.LEASE_LOST") => return Settlement::OwnershipLost,
         Err(code) => Err(code),
         Ok(()) => {
             let pending = match tx

@@ -95,6 +95,11 @@ async fn proxy_connection(caller: TcpStream, backend_address: SocketAddr, state:
     let Ok(backend) = TcpStream::connect(backend_address).await else {
         return;
     };
+    // This proxy injects protocol faults, not network latency. Forwarding each
+    // PostgreSQL message in small writes must not introduce Nagle/delayed-ACK stalls.
+    if caller.set_nodelay(true).is_err() || backend.set_nodelay(true).is_err() {
+        return;
+    }
     let (mut caller_read, mut caller_write) = caller.into_split();
     let (mut backend_read, mut backend_write) = backend.into_split();
     let statement_sent = Arc::new(AtomicBool::new(false));
