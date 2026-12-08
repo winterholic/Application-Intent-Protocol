@@ -159,6 +159,16 @@ impl Cmp {
                 self.idempotency(name, ov, nv);
             }
             if area == "queries" {
+                // The row descriptor can stay identical while the response envelope switches
+                // between one object and a list. Generated callers cannot treat those as equivalent.
+                if ov["returns"] != nv["returns"] {
+                    self.add(
+                        Level::Breaking,
+                        "query.cardinality_changed",
+                        format!("query {name}"),
+                        format!("result cardinality changed from {} to {}", ov["returns"], nv["returns"]),
+                    );
+                }
                 let mode = |v: &Value| v.pointer("/page/mode").and_then(Value::as_str).map(String::from);
                 if mode(ov) != mode(nv) && mode(ov).is_some() && mode(nv).is_some() {
                     self.add(
@@ -490,5 +500,23 @@ fn relation(old: Option<&Value>, new: Option<&Value>) -> Rel {
             }
         }
         _ => Rel::Different,
+    }
+}
+
+#[cfg(test)]
+mod cardinality_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn query_cardinality_change_is_breaking_even_with_the_same_row_shape() {
+        for (before, after) in [("object", "list"), ("list", "object")] {
+            let contract = |returns: &str| json!({
+                "queries": {"Orders": {"returns": returns, "input": [], "output": {"kind": "object", "fields": {"id": {"kind": "int"}}}}}
+            });
+            let mut cmp = Cmp { out: Vec::new(), input_enums: BTreeSet::new(), output_enums: BTreeSet::new(), input_records: BTreeSet::new() };
+            cmp.intents("queries", &contract(before), &contract(after));
+            assert!(cmp.out.iter().any(|f| f.level == Level::Breaking && f.rule == "query.cardinality_changed"));
+        }
     }
 }
