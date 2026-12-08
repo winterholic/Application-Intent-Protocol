@@ -35,6 +35,7 @@ fn caller(actor_id: Option<i64>) -> Caller {
 
 #[test]
 fn product_contract_rejects_invalid_operands_and_result_types() {
+    sqlgen::set_schema(&format!("aip_v2_sum_product_{}", std::process::id()));
     let cases = [
         ("sumProduct(qty,price)", "sumProduct(qty,secret)", "DEF.POLICY_FIELD_NOT_AGGREGATABLE"),
         ("sumProduct(qty,price)", "sumProduct(qty,missing)", "DEF.UNKNOWN_FIELD"),
