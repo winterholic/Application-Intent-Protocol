@@ -24,6 +24,14 @@ export function createCache({ now = () => performance.now(), maxEntries = 128 }:
   // resource별 무효화 번호. 읽기 시작 뒤 바뀌었으면 그 응답은 최신이 아니다.
   const epoch = new Map<string, number>();
   let globalEpoch = 0;
+  const maxTrackedResources = 1024;
+  // Epoch snapshots must remain bounded too. A global reset invalidates every
+  // in-flight snapshot before dropping resource counters.
+  const clearAll = () => {
+    entries.clear();
+    epoch.clear();
+    globalEpoch++;
+  };
   // 결과를 모르는 쓰기가 끝나기 전에는 캐시에 저장하지 않는다(r5 R5-02).
   let unresolved = 0;
   const ep = (r: string) => epoch.get(r) ?? 0;
@@ -47,14 +55,12 @@ export function createCache({ now = () => performance.now(), maxEntries = 128 }:
   return {
     size: () => entries.size,
     invalidate() {
-      entries.clear();
-      globalEpoch++;
+      clearAll();
     },
     setActor(next: string | null) {
       if (next !== actor) {
         actorEpoch++;
-        entries.clear();
-        globalEpoch++;
+        clearAll();
       }
       actor = next;
     },
@@ -93,18 +99,25 @@ export function createCache({ now = () => performance.now(), maxEntries = 128 }:
       if (outcome.status === "unknown") {
         // 커밋됐는지 모른다. 전부 버리고, 확인될 때까지 새 결과도 저장하지 않는다.
         unresolved++;
-        entries.clear();
-        globalEpoch++;
+        clearAll();
         return;
       }
-      for (const r of outcome.changed) epoch.set(r, ep(r) + 1);
-      for (const [k, e] of entries) if (e.deps.some((d) => outcome.changed.includes(d))) entries.delete(k);
+      const changed = new Set(outcome.changed);
+      let newResources = 0;
+      for (const r of changed) {
+        if (!epoch.has(r)) newResources++;
+        if (epoch.size + newResources > maxTrackedResources) {
+          clearAll();
+          return;
+        }
+      }
+      for (const r of changed) epoch.set(r, ep(r) + 1);
+      for (const [k, e] of entries) if (e.deps.some((d) => changed.has(d))) entries.delete(k);
     },
     /** 상태 조회 등으로 미확정 쓰기의 결과를 확인했을 때. 그 사이 저장 안 한 결과는 다시 읽게 비운다. */
     resolveUnknown() {
       if (unresolved > 0) unresolved--;
-      entries.clear();
-      globalEpoch++;
+      clearAll();
     },
   };
 }
