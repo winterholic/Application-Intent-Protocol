@@ -826,4 +826,27 @@ mod breaker_tests {
         breaker.record(trial, false);
         assert!(breaker.admit().is_some());
     }
+
+    #[test]
+    fn old_unauthorized_response_cannot_evict_a_new_token() {
+        let oauth = OAuthClient {
+            config: OAuthConfig {
+                token_url: "https://auth.example/token".into(),
+                resolved: vec!["1.1.1.1:443".parse().unwrap()],
+                client_id: "client".into(),
+                client_secret: "secret".into(),
+                scope: None,
+                basic_auth: true,
+            },
+            token_url: Url::parse("https://auth.example/token").unwrap(),
+            client: Client::new(),
+            cached: Mutex::new(Some((HeaderValue::from_static("Bearer new"), Instant::now() + Duration::from_secs(60)))),
+            refresh: tokio::sync::Mutex::new(()),
+            timeout: Duration::from_secs(1),
+        };
+        oauth.invalidate(&HeaderValue::from_static("Bearer old"));
+        assert!(oauth.cached.lock().unwrap().is_some());
+        oauth.invalidate(&HeaderValue::from_static("Bearer new"));
+        assert!(oauth.cached.lock().unwrap().is_none());
+    }
 }
