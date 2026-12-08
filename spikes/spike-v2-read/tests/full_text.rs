@@ -30,6 +30,7 @@ fn request(value: Value) -> Value {
 
 #[test]
 fn search_contract_bounds_input_and_rejects_unsupported_paths() {
+    sqlgen::set_schema(&format!("aip_fulltext_{}", std::process::id()));
     let facts = load_str(DEF, Form::A).unwrap().execution;
     let injection = "rust'; DROP TABLE article; --";
     let req = request(json!(injection));
