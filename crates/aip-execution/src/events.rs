@@ -233,10 +233,10 @@ impl Store {
                          COALESCE(min(cursor) FILTER (WHERE created_at >= statement_timestamp() - make_interval(days => $1))-1,max(cursor))) AS through \
                        FROM {events} GROUP BY owner,stream \
                        HAVING min(cursor) FILTER (WHERE created_at < statement_timestamp() - make_interval(days => $1))=min(cursor) \
-                       ORDER BY owner,stream LIMIT $2), \
+                       ), \
                      locked AS ( \
                        SELECT s.owner,s.stream,old.through FROM {streams} s JOIN old ON old.owner=s.owner AND old.stream=s.stream \
-                       FOR UPDATE OF s SKIP LOCKED), \
+                       ORDER BY s.owner,s.stream LIMIT $2 FOR UPDATE OF s SKIP LOCKED), \
                      raised AS ( \
                        UPDATE {streams} s SET retained_from=GREATEST(s.retained_from, locked.through+1) FROM locked \
                        WHERE s.owner=locked.owner AND s.stream=locked.stream RETURNING s.owner,s.stream,locked.through) \
