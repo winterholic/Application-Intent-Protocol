@@ -155,6 +155,20 @@ function typedClient<C extends ContractShape<C>>(base: string, token: string | n
     } & OffsetOpt<C, R> & CursorOpt<C, R> & FilterOpt<C, R>): Promise<ReadEnvelope<Row<C, R, S>>> {
       return client.read(query) as Promise<ReadEnvelope<Row<C, R, S>>>;
     },
+    subscribeRead<R extends Root<C>, const S extends readonly SelectItem<C, R>[]>(query: {
+      readonly read: R;
+      readonly select: S & CheckSel<S>;
+      readonly sort?: readonly SortItem<C, R>[];
+      readonly limit?: number;
+    } & OffsetOpt<C, R> & CursorOpt<C, R> & FilterOpt<C, R>, signal?: AbortSignal): AsyncGenerator<{
+      readonly type: "snapshot" | "changed";
+      readonly rows: readonly DeepReadonly<Row<C, R, S>>[];
+    }, void, unknown> {
+      return client.subscribeRead(structuredClone(query), signal) as AsyncGenerator<{
+        readonly type: "snapshot" | "changed";
+        readonly rows: readonly DeepReadonly<Row<C, R, S>>[];
+      }, void, unknown>;
+    },
   };
 }
 
