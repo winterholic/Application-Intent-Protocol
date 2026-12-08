@@ -309,6 +309,8 @@ pub async fn invoke_write_action(
                     .is_some_and(|object| object.keys().any(|key| !["type", "call", "token", "op", "name", "input"].contains(&key.as_str())))
                 {
                     rej("WIRE.UNKNOWN_KEY", "ctx 요청에 알 수 없는 키")
+                } else if crate::managed_call_frame(&message).is_err() {
+                    rej("WIRE.BAD_VALUE", "ctx 요청 형식 오류")
                 } else if message["op"] == "mongo" || message["op"] == "redis" {
                     let kind = message["op"].as_str().unwrap_or("");
                     match message["name"].as_str() {
@@ -627,6 +629,8 @@ async fn run_write_in(
                     m.as_object().unwrap().keys().find(|k| !["type", "call", "token", "op", "name", "input"].contains(&k.as_str()))
                 {
                     rej("WIRE.UNKNOWN_KEY", format!("ctx 요청에 알 수 없는 키 `{k}`"))
+                } else if crate::managed_call_frame(&m).is_err() {
+                    rej("WIRE.BAD_VALUE", "ctx 요청 형식 오류")
                 } else if m["op"] == "read" {
                     let left = expires.saturating_duration_since(Instant::now());
                     match tokio::time::timeout(left, ctx_read_in(tx, facts, &allowed, &m, caller, wire, expires)).await {
@@ -1150,6 +1154,14 @@ mod rejection_on_the_action_path_tests {
             assert_eq!(error.code, "WIRE.EXTENSION_ERROR");
             assert!(error.msg.contains("access_not_declared"), "{}", error.msg);
         }
+    }
+
+    #[tokio::test]
+    async fn malformed_write_call_is_rejected_before_host_dispatch() {
+        let first = json!({"op":"apply","name":"Order.pay"});
+        let (result, seen) = run(first, json!({"output":{}}), None).await;
+        assert!(seen.is_empty());
+        assert_eq!(result.unwrap_err().code, "WIRE.EXTENSION_ERROR");
     }
 
     fn pay_with_key() -> Value {
