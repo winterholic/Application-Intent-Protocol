@@ -1,0 +1,39 @@
+# APP-09..11 — productivity baseline and integration evidence review
+
+This is a provisional review, not the final product coverage verdict or release authorization. Source baseline 845ec6f973a42dd5067d24a5f3bc28810bd3d4de.
+
+## APP-09: freeze comparison units
+
+Reuse the existing independent consumer test harness (verification/1.0-consumers/run.py, historical provenance and 30 checks in plan-docs/stabilization-20261122/track-c.md) and the expression app scenarios, not a new toy that omits authorization, errors or DB effects.
+
+For each matched business unit, record an identical request, actor/tenant, initial DB state, expected output and resulting DB state, error and retry semantics, concurrency or provider oracle where relevant. Freeze the framework versions and app scope before measuring. Count nonblank source lines including comments consistently; record definition, backend routing/auth/validation/transaction glue, app algorithms, extension, DTO duplication, generated code, client integration, configuration/migration and tests separately. Shared framework/library code is not counted as handwritten app code. Include separately deployed adapter/server requirements. For mixed L1-L4 classify by the highest necessary level; mark unsupported independently, and do not count fixture/source inspection as a validated unit.
+
+### Current measured source inventory
+
+At the pinned baseline, counted nonblank lines (including comments) from exact GitHub file contents under product/tests/fixtures/expr-apps. Scenario count is literal named scenario(...) call sites, not passed cases or unique business requirements across languages.
+
+| App | Definition | TS scenario source | Python scenario source | Selected extension source | Named TS/Python scenarios |
+|---|---:|---:|---:|---:|---:|
+| SaaS | 88 | 188 | 109 | not counted | 16/7 |
+| Community | 63 | 168 | 72 | not counted | 11/3 |
+| Teamdocs | 77 | 178 | not counted | not counted | 8/— |
+| Storefront | 84 | 272 | not counted | 64 | 13/— |
+| Total of selected files | 312 | 806 | 181 | 64 | 48/10 |
+
+Files: saas/workspace.aip, community/community.aip, teamdocs/teamdocs.aip, storefront/storefront.aip; each selected scenario.ts/scenario.py; storefront/extensions/storefront.mjs. This deliberately excludes generated bindings, runner, seed.sql and shared fixtures. Not total backend LOC. Existing framework-specific source apps (Merrivoo, FaceReview, Stock-gosu, Ttakkari) have different scopes, so their raw LOC cannot be the denominator for an AIP savings claim. No matched Spring/Django/FastAPI/Nest implementation or author timing was executed here. Next benchmark must compare the same acceptance fixtures, including failures; no percentage reduction or productivity claim.
+
+## APP-10: regression evidence integrity
+
+Prior expression runner left spawned server alive when readiness failed and waited indefinitely on SIGTERM; output could accumulate. 85fabd3e/a5c6876b separate lifecycle helper, bound startup output/stderr tail, drain remaining stdout, reject spawn/readiness failures, terminate and escalate to SIGKILL with a bounded wait, clean runner-owned PostgreSQL container on failed readiness and attempt schema cleanup even after a service cleanup error. This is direct child lifecycle, not a proof of complete worker process-tree isolation. Remaining harness gaps: cleanup result verification, full stderr/SQL error redaction, exact expected scenario enumeration, binary-source correspondence and independent reviewer. Existing test DSN guard stays enabled.
+
+Local Node v22.16.0, node --test service-process.test.mjs: 4/4 passed on Linux, including actual process cleanup after malformed/oversized readiness and timeout, SIGTERM ignored and missing executable. Source blobs verified against main: service-process.mjs 46129599073e64f2333d60f33633c2a2049d1394; service-process.test.mjs 871d8a4c7e68071bea11b3c02794a9ad85607b8b (532fc91d).
+
+CI 845ec6f9 completed 2 successful (Concurrency contracts, Linux cgroup v2) and 14 cancelled after later pushes. This is not a successful product baseline. Latest combined Rust/PG/SDK workflows not executed locally. No new independent agent review completed. Prior dependency and worker ownership blockers remain until actual passing evidence.
+
+## APP-11: map the two denominators
+
+[Crosswalk](capability-crosswalk-2026-12-08.md) cd8efbfe maps all original 105 matrix IDs to current backlog tasks. 105 distinct current task IDs are referenced, leaving 21 additional or cross-cutting tasks visible, not discarded. This does not claim 105 supported capabilities. b087e572 adds check-crosswalk.mjs, a6a6755b adds the four negative/positive tests; local Node v22.16.0 4/4 pass (validator blob 7f1ef083a76615d95fdc60b4f5538e5ae2649b59; test b0fa4a328f539c69835530f8072adb54eaf5d15e). Independently applied the same ID/uniqueness/referential checks to current GitHub document contents: 105/105 historical IDs, 126 unique current IDs, 105 linked current IDs, no missing or dangling references. Semantic mapping remains reviewable and does not establish implementation coverage.
+
+Current major unresolved boundaries remain: real payment/provider outcome reconciliation, automatic tenant scoping and durable approval, online migrations and restore, cross-version contract routing, room ACL/realtime fanout, streaming and conversion, resource-free definition proof, encryption activation, security dependency remediation and actual CI. Historical support statement and feature-only/PoC support are distinct from current main product guarantees. No final classification or release approval yet.
+
+APP-09 source inventory and comparison protocol only; APP-10 partial harness code and focused tests; APP-11 crosswalk and structural validation only. No DONE promotion. Remaining G-03/04/06/07, SEC-07/09/13, EXEC-10/12 require separate work and then actual acceptance verification for the partially implemented tasks.
