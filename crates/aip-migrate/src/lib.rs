@@ -292,7 +292,13 @@ fn creation_inner(schema: &str, facts: &Value, fenced: bool) -> Result<(Vec<Stri
     {
         return Err(err("EXTERNAL_DEFAULT_REQUIRED", "default database는 외부 채택에만 사용한다"));
     }
-    let ddl = sqlgen::create_ddl_in(schema, facts).map_err(|_| err("UNSUPPORTED_SCHEMA", "정의의 SQL 구조를 생성할 수 없음"))?;
+    let ddl = sqlgen::create_ddl_in(schema, facts).map_err(|reason| {
+        if reason.starts_with("invalid or colliding relation name:") || reason.starts_with("invalid or colliding index name:") {
+            err("BAD_FACTS", "생성 SQL relation 이름이 AIP 내부 테이블 또는 인덱스와 충돌하거나 길이 제한을 초과함")
+        } else {
+            err("UNSUPPORTED_SCHEMA", "정의의 SQL 구조를 생성할 수 없음")
+        }
+    })?;
     validate_generated_relation_names(schema, facts, &ddl)?;
     let hash = digest(&json!(ddl));
     Ok((ddl, hash))
