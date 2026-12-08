@@ -9,7 +9,7 @@
 //   AIP_TEST_DATABASE_URL    이미 있는 1회용 PG 17 DSN(keyword 형식). 없으면 docker로 전용 컨테이너를 띄운다
 //   AIP_PG_IMAGE             기본 postgres:17
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { createServer } from "node:net";
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
@@ -18,6 +18,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { validateTestDsn } from "../../../test-support/postgres-guard.mjs";
 import { scenarioResults } from "./lib/results.mjs";
+import { startServiceProcess, stopService } from "./lib/service-process.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../../../..");
@@ -80,15 +81,20 @@ async function startPostgres() {
   run("docker", ["run", "-d", "--name", name, "-p", `127.0.0.1:${port}:5432`, "-e", "POSTGRES_HOST_AUTH_METHOD=trust",
     "-e", "POSTGRES_DB=aip_test_expr_apps", process.env.AIP_PG_IMAGE ?? "postgres:17"]);
   const dsn = `host=127.0.0.1 port=${port} user=postgres dbname=aip_test_expr_apps`;
-  validateTestDsn(dsn);
-  for (let i = 0; i < 60; i++) {
-    // 이미지의 초기화 단계가 임시 서버를 먼저 띄우므로 같은 질의가 연속 두 번 성공해야 준비된 것으로 본다.
-    const a = run("psql", [dsn, "-X", "-Atc", "select 1"], { allowFail: true });
-    await new Promise((r) => setTimeout(r, 700));
-    const b = run("psql", [dsn, "-X", "-Atc", "select 1"], { allowFail: true });
-    if (a.status === 0 && b.status === 0) return { dsn, container: name };
+  try {
+    validateTestDsn(dsn);
+    for (let i = 0; i < 60; i++) {
+      // 이미지의 초기화 단계가 임시 서버를 먼저 띄우므로 같은 질의가 연속 두 번 성공해야 준비된 것으로 본다.
+      const a = run("psql", [dsn, "-X", "-Atc", "select 1"], { allowFail: true });
+      await new Promise((r) => setTimeout(r, 700));
+      const b = run("psql", [dsn, "-X", "-Atc", "select 1"], { allowFail: true });
+      if (a.status === 0 && b.status === 0) return { dsn, container: name };
+    }
+    throw new Error("PG 컨테이너가 준비되지 않음");
+  } catch (error) {
+    run("docker", ["rm", "-f", name], { allowFail: true });
+    throw error;
   }
-  throw new Error("PG 컨테이너가 준비되지 않음");
 }
 
 const psql = (dsn, sql) => run("psql", [dsn, "-X", "-v", "ON_ERROR_STOP=1", "-At", "-c", sql]);
@@ -126,34 +132,8 @@ function prepareSdk(temp) {
 }
 
 function startService(binary, appPath, configPath, env) {
-  const child = spawn(binary, ["service", "serve", appPath, "--config", configPath], { cwd: root, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
-  let stdout = "";
-  let stderr = "";
-  child.stdout.setEncoding("utf8");
-  child.stderr.setEncoding("utf8");
-  child.stderr.on("data", (c) => { stderr += c; });
-  return new Promise((ok, fail) => {
-    const timer = setTimeout(() => fail(new Error(`serve 시작 시간 초과: ${stderr}`)), 20_000);
-    child.stdout.on("data", (c) => {
-      stdout += c;
-      const line = stdout.split(/\r?\n/u)[0];
-      if (!line || !stdout.includes("\n")) return;
-      clearTimeout(timer);
-      try {
-        const message = JSON.parse(line);
-        if (message.ok && message.event === "listening") ok({ child, message, log: () => stderr });
-        else fail(new Error(`serve 거부: ${line}\n${stderr}`));
-      } catch (error) { fail(error); }
-    });
-    child.once("exit", (code) => { clearTimeout(timer); fail(new Error(`serve 종료 ${code}: ${stdout}\n${stderr}`)); });
-  });
+  return startServiceProcess(binary, ["service", "serve", appPath, "--config", configPath], { cwd: root, env: { ...process.env, ...env } });
 }
-
-const stopService = (child) => new Promise((done) => {
-  if (child.exitCode !== null || child.signalCode !== null) return done();
-  child.once("exit", done);
-  child.kill("SIGTERM");
-});
 
 async function runUnit(unit, ctx) {
   const label = unit.label ?? `${unit.app}/${unit.lang}`;
@@ -227,11 +207,14 @@ async function runUnit(unit, ctx) {
     out.push({ unit: label, status: "FAIL", name: "harness", detail: String(error.message).split("\n").slice(0, 6).join(" | ") });
     return out;
   } finally {
-    if (service) {
-      await stopService(service.child);
-      if (process.env.AIP_EXPR_VERBOSE) console.error(service.log());
+    try {
+      if (service) {
+        await stopService(service.child);
+        if (process.env.AIP_EXPR_VERBOSE) console.error(service.log());
+      }
+    } finally {
+      run("psql", [ctx.dsn, "-X", "-q", "-c", `DROP SCHEMA IF EXISTS ${schema} CASCADE`], { allowFail: true });
     }
-    run("psql", [ctx.dsn, "-X", "-q", "-c", `DROP SCHEMA IF EXISTS ${schema} CASCADE`], { allowFail: true });
   }
 }
 
