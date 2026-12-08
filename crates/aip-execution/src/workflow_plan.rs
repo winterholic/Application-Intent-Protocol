@@ -53,9 +53,7 @@ impl Plan {
         if steps.is_empty() || steps.len() > MAX_STEPS || !(1..=MAX_PARALLEL).contains(&parallel) {
             return Err(Error::InvalidLimit);
         }
-        let valid_id = |id: &str| {
-            !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-        };
+        let valid_id = |id: &str| !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
         let mut graph = BTreeMap::new();
         let mut edges = 0;
         for step in steps {
@@ -112,7 +110,8 @@ impl Plan {
             let state = states[id];
             let deps = &self.steps[id];
             let failed_parent = deps.iter().any(|dep| failed.contains(dep));
-            if state != State::Pending && !matches!(state, State::Failed | State::Cancelled) && deps.iter().any(|dep| states[dep] != State::Succeeded) {
+            if state != State::Pending && !matches!(state, State::Failed | State::Cancelled) && deps.iter().any(|dep| states[dep] != State::Succeeded)
+            {
                 return Err(Error::InvalidState);
             }
             if matches!(state, State::Failed | State::Cancelled) || failed_parent {
