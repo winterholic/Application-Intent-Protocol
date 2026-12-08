@@ -1446,6 +1446,15 @@ impl JobHost {
         if !valid_key(key) {
             return Err("WIRE.BAD_VALUE");
         }
+        // Match the PostgreSQL HTTP envelope before binding an effect key.
+        if op == "http" {
+            let broker = rt.broker.as_ref().ok_or("WIRE.NOT_EXPOSED")?;
+            let webhook = broker.is_webhook(name);
+            let keys: &[&str] = if webhook { &["key", "input", "url"] } else { &["key", "input"] };
+            if !exact(input, keys) || webhook && input["url"].as_str().is_none() {
+                return Err("WIRE.BAD_VALUE");
+            }
+        }
         let path = format!("{}{op}.{name}:{}", self.prefix, spike_v1_fixture::digest(&json!(key)));
         let effect = spike_v1_fixture::digest(&json!(path));
         let digest = spike_v1_fixture::digest(&json!([op, name, input, self.lease.implementation]));
@@ -2354,19 +2363,25 @@ operation job notifyJob {
  allow actor != null
  access http.mail, http.dead, http.videos
  effect managed
- deadline 5s
+ deadline 15s
  implementation "worker.jobView"
 }
 "#;
 
     /// A loopback HTTP peer that counts requests and either answers or hangs up after reading the request.
-    async fn peer(answer: Arc<std::sync::atomic::AtomicBool>, requests: Arc<AtomicUsize>) -> u16 {
+    async fn peer(
+        answer: Arc<std::sync::atomic::AtomicBool>,
+        requests: Arc<AtomicUsize>,
+        arrived: Arc<tokio::sync::Notify>,
+        resume: Arc<tokio::sync::Notify>,
+    ) -> u16 {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         tokio::spawn(async move {
             loop {
                 let Ok((mut socket, _)) = listener.accept().await else { return };
                 let (answer, requests) = (answer.clone(), requests.clone());
+                let (arrived, resume) = (arrived.clone(), resume.clone());
                 tokio::spawn(async move {
                     let mut received = Vec::new();
                     let mut chunk = [0u8; 4096];
@@ -2390,6 +2405,12 @@ operation job notifyJob {
                         }
                     }
                     requests.fetch_add(1, Ordering::SeqCst);
+                    if String::from_utf8_lossy(&received).contains("pause-for-revocation") {
+                        arrived.notify_one();
+                        if tokio::time::timeout(Duration::from_secs(5), resume.notified()).await.is_err() {
+                            return;
+                        }
+                    }
                     if answer.load(Ordering::SeqCst) {
                         let body = r#"{"queued":true}"#;
                         let _ = socket
@@ -2453,10 +2474,12 @@ operation job notifyJob {
         let workers = ReadExtensions { lang: spike_v6_transport::server::WorkerLang::Python, dir: dir.0.clone() };
 
         let (answer, requests) = (Arc::new(std::sync::atomic::AtomicBool::new(true)), Arc::new(AtomicUsize::new(0)));
-        let port = peer(answer.clone(), requests.clone()).await;
+        let arrived = Arc::new(tokio::sync::Notify::new());
+        let resume = Arc::new(tokio::sync::Notify::new());
+        let port = peer(answer.clone(), requests.clone(), arrived.clone(), resume.clone()).await;
         let integration = |name: &str, port: u16| {
             serde_json::from_value::<crate::IntegrationConfig>(json!({"name":name,"url":format!("http://127.0.0.1:{port}/send"),"method":"POST",
-                "timeout_ms":2000,"max_request_bytes":1024,"max_response_bytes":1024,"allow_loopback":true}))
+                "timeout_ms":5000,"max_request_bytes":1024,"max_response_bytes":1024,"allow_loopback":true}))
             .unwrap()
         };
         let videos: crate::IntegrationConfig = serde_json::from_value(json!({"name":"videos","url":format!("http://127.0.0.1:{port}/v3/videos"),
@@ -2537,6 +2560,12 @@ operation job notifyJob {
         // Declared capabilities only, and a key is required.
         assert_eq!(host.dispatch("http", "billing", &call).await.unwrap_err(), "WIRE.ACCESS_NOT_DECLARED");
         assert_eq!(host.dispatch("http", "mail", &json!({"input":{}})).await.unwrap_err(), "WIRE.BAD_REQUEST");
+        let invalid = json!({"key":"envelope","input":{},"extra":true});
+        assert_eq!(host.dispatch("http", "mail", &invalid).await.unwrap_err(), "WIRE.BAD_VALUE");
+        assert_eq!(host.dispatch("http", "mail", &json!({"key":"envelope"})).await.unwrap_err(), "WIRE.BAD_VALUE");
+        assert_eq!(count(effects("SUCCEEDED")).await, 1);
+        assert_eq!(count(effects("PENDING")).await, 0, "invalid envelopes must not claim a key");
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
 
         // A known not-sent failure retains the digest and allows only an identical retry.
         assert_eq!(host.dispatch("http", "dead", &call).await.unwrap_err(), "WIRE.DELIVERY_FAILED");
@@ -2580,10 +2609,34 @@ operation job notifyJob {
         assert_eq!(host.dispatch("http", "videos", &json!({"key":"page-2","input":{"regionCode":"KR"}})).await.unwrap_err(), "WIRE.BAD_VALUE");
         assert_eq!(requests.load(Ordering::SeqCst), before + 2, "a parameter the endpoint does not allow never leaves");
 
+        // Revoke the durable principal after the external request arrives but before its response.
+        // No sleeps: the peer holds its response until the committed revocation is visible.
+        let paused = json!({"key":"revoked","input":{"to":"pause-for-revocation"}});
+        let (response, ()) = tokio::join!(host.dispatch("http", "mail", &paused), async {
+            tokio::time::timeout(Duration::from_secs(2), arrived.notified()).await.expect("HTTP request did not arrive");
+            tokio::time::timeout(
+                Duration::from_secs(2),
+                setup.query_drop(format!("UPDATE `{meta}`.aip_principals SET enabled=0 WHERE issuer='https://test.example' AND subject='user-1'")),
+            )
+            .await
+            .expect("external HTTP must not hold the principal row lock")
+            .unwrap();
+            resume.notify_one();
+        });
+        assert_eq!(response.unwrap_err(), "WIRE.UNAUTHENTICATED");
+        assert_eq!(count(effects("PENDING")).await, 1, "a revoked caller cannot settle the external effect");
+        assert_eq!(count(effects("SUCCEEDED")).await, 2);
+        setup
+            .query_drop(format!("UPDATE `{meta}`.aip_principals SET enabled=1 WHERE issuer='https://test.example' AND subject='user-1'"))
+            .await
+            .unwrap();
+        assert_eq!(host.dispatch("http", "mail", &paused).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");
+        assert_eq!(requests.load(Ordering::SeqCst), before + 3, "the unresolved mutation must not be sent again");
+
         // The lease is checked when the answer is recorded: a recovered attempt cannot be written by the old one.
         setup.query_drop(format!("UPDATE `{meta}`.aip_jobs SET lease_epoch = lease_epoch + 1")).await.unwrap();
         assert_eq!(host.dispatch("http", "mail", &json!({"key":"after","input":{}})).await.unwrap_err(), "WIRE.LEASE_LOST");
-        assert_eq!(requests.load(Ordering::SeqCst), before + 2, "a lost lease is detected before anything is sent");
+        assert_eq!(requests.load(Ordering::SeqCst), before + 3, "a lost lease is detected before anything is sent");
 
         drop(conn);
         setup.query_drop("DROP USER 'aip_t_ext_rt'@'%'").await.unwrap();
