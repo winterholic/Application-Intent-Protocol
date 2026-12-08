@@ -502,9 +502,9 @@ mod lock_order_tests {
                 "C": {"table": "z_table", "columns": {}}
             }
         }))
-        .unwrap();
-        assert_eq!(source_lock_order(&mapping).unwrap(), ["a_table", "z_table"]);
-        mapping.tables.get_mut("B").unwrap().table = String::new();
+        .expect("valid mapping fixture");
+        assert_eq!(source_lock_order(&mapping).expect("valid lock order"), ["a_table", "z_table"]);
+        mapping.tables.get_mut("B").expect("fixture table B").table = String::new();
         assert!(source_lock_order(&mapping).is_err());
     }
 }
