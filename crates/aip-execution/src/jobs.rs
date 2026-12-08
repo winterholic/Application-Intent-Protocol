@@ -114,10 +114,13 @@ impl Store {
         client
             .execute(
                 &format!(
-                    "UPDATE {table} SET state='FAILED',error=CASE WHEN state='CANCEL_REQUESTED' THEN 'WIRE.CANCELLATION_UNCONFIRMED' WHEN run_deadline<=clock_timestamp() THEN 'deadline_exceeded' ELSE 'attempts_exhausted' END,lease_owner=NULL,lease_until=NULL,result_expires_at=clock_timestamp()+(result_ttl_ms::text||' milliseconds')::interval \
-                     WHERE (state IN ('QUEUED','RUNNING') AND run_deadline<=clock_timestamp()) \
-                        OR (state='RUNNING' AND lease_until<=clock_timestamp() AND attempt>=max_attempts) \
-                        OR (state='CANCEL_REQUESTED' AND lease_until<=clock_timestamp())"
+                    "WITH expired AS (SELECT id FROM {table} \
+                       WHERE (state IN ('QUEUED','RUNNING') AND run_deadline<=clock_timestamp()) \
+                          OR (state='RUNNING' AND lease_until<=clock_timestamp() AND attempt>=max_attempts) \
+                          OR (state='CANCEL_REQUESTED' AND lease_until<=clock_timestamp()) \
+                       ORDER BY run_deadline,id LIMIT 128 FOR UPDATE SKIP LOCKED) \
+                     UPDATE {table} j SET state='FAILED',error=CASE WHEN j.state='CANCEL_REQUESTED' THEN 'WIRE.CANCELLATION_UNCONFIRMED' WHEN j.run_deadline<=clock_timestamp() THEN 'deadline_exceeded' ELSE 'attempts_exhausted' END,lease_owner=NULL,lease_until=NULL,result_expires_at=clock_timestamp()+(j.result_ttl_ms::text||' milliseconds')::interval \
+                     FROM expired e WHERE j.id=e.id"
                 ),
                 &[],
             )
