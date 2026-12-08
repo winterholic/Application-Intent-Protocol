@@ -301,13 +301,15 @@ fn parse_jwks(bytes: &[u8]) -> Result<HashMap<String, Arc<DecodingKey>>, AuthErr
         if kid.is_empty() || kid.len() > 128 || kid.bytes().any(|b| b.is_ascii_control()) || !seen.insert(kid) {
             return Err(AuthError::Unavailable);
         }
-        if item.get("kty").and_then(Value::as_str) != Some("RSA") {
-            continue;
+        // A public JWKS must not contain private material, including keys we
+        // would otherwise skip. Malformed optional metadata is not omission.
+        if ["d", "p", "q", "dp", "dq", "qi", "oth", "k"].iter().any(|name| item.get(*name).is_some()) {
+            return Err(AuthError::Unavailable);
         }
-        if item.get("alg").and_then(Value::as_str).is_some_and(|alg| alg != "RS256") {
-            continue;
-        }
-        if item.get("use").and_then(Value::as_str).is_some_and(|use_| use_ != "sig") {
+        let kty = item.get("kty").and_then(Value::as_str).ok_or(AuthError::Unavailable)?;
+        let alg = item.get("alg").map(|value| value.as_str().ok_or(AuthError::Unavailable)).transpose()?;
+        let usage = item.get("use").map(|value| value.as_str().ok_or(AuthError::Unavailable)).transpose()?;
+        if kty != "RSA" || alg.is_some_and(|alg| alg != "RS256") || usage.is_some_and(|usage| usage != "sig") {
             continue;
         }
         if let Some(operations) = item.get("key_ops") {
@@ -315,9 +317,6 @@ fn parse_jwks(bytes: &[u8]) -> Result<HashMap<String, Arc<DecodingKey>>, AuthErr
             if operations.len() != 1 || operations[0].as_str() != Some("verify") {
                 return Err(AuthError::Unavailable);
             }
-        }
-        if ["d", "p", "q", "dp", "dq", "qi", "oth"].iter().any(|name| item.get(*name).is_some()) {
-            return Err(AuthError::Unavailable);
         }
         let n = item.get("n").and_then(Value::as_str).ok_or(AuthError::Unavailable)?;
         let e = item.get("e").and_then(Value::as_str).ok_or(AuthError::Unavailable)?;
@@ -1093,6 +1092,24 @@ mod tests {
         let n = URL_SAFE_NO_PAD.encode(public.n().to_bytes_be());
         let e = URL_SAFE_NO_PAD.encode(public.e().to_bytes_be());
         serde_json::json!({"keys":[{"kty":"RSA","kid":"test-key","alg":"RS256","use":"sig","n":n,"e":e}]}).to_string().into_bytes()
+    }
+
+    #[test]
+    fn jwks_rejects_malformed_optional_metadata_and_private_material_even_in_skipped_keys() {
+        let valid: Value = serde_json::from_slice(&valid_jwks()).unwrap();
+        assert!(parse_jwks(&serde_json::to_vec(&valid).unwrap()).is_ok());
+        for field in ["alg", "use", "kty"] {
+            let mut malformed = valid.clone();
+            malformed["keys"][0][field] = Value::Null;
+            assert!(matches!(parse_jwks(&serde_json::to_vec(&malformed).unwrap()), Err(AuthError::Unavailable)));
+        }
+        let mut mixed = valid.clone();
+        mixed["keys"].as_array_mut().unwrap().push(serde_json::json!({"kid":"other","kty":"EC","d":"private"}));
+        assert!(matches!(parse_jwks(&serde_json::to_vec(&mixed).unwrap()), Err(AuthError::Unavailable)));
+        mixed["keys"][1] = serde_json::json!({"kid":"other","kty":"oct","k":"private"});
+        assert!(matches!(parse_jwks(&serde_json::to_vec(&mixed).unwrap()), Err(AuthError::Unavailable)));
+        mixed["keys"][1] = serde_json::json!({"kid":"other","kty":"EC","alg":"ES256","use":"sig"});
+        assert!(parse_jwks(&serde_json::to_vec(&mixed).unwrap()).is_ok());
     }
 
     fn tls_client(ca: &[u8], port: u16) -> reqwest::Client {
