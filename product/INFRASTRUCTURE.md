@@ -115,7 +115,7 @@ Google Cloud Storage XML API의 HMAC 호환 backend도 같은 객체 API를 사�
 - SSE: `POST /events/subscribe`, Bearer, `Accept: text/event-stream`, JSON `{stream,after,contractFingerprint}`.
 - WebSocket: `GET /events/socket`, 허용 Origin으로 upgrade. Bearer header가 있으면 첫 text frame은 구독 JSON이다. 브라우저는 첫 frame에 `{type:"auth",token}`, `{type:"authenticated"}` ACK 뒤 `{type:"subscribe",stream,after,contractFingerprint}`를 보낸다. 인증·구독 제한 시간은 합계 5초이고 frame 크기는 제한된다.
 
-SDK의 `readSse(response,signal)`는 streaming UTF-8·multiline·cursor·취소를 처리하며 line/event 버퍼 상한을 적용한다. 소비자 코드가 연결 종료 뒤 마지막 event ID/cursor로 다시 구독해야 한다. `readSse`는 자동 재연결하지 않는다. 서버가 보존 범위를 벗어난 cursor에 대해 `WIRE.CURSOR_EXPIRED`를 error event로 보내면 소비자가 최신 상태를 다시 조회해야 한다. 서버는 poll마다 인증·배포·generation을 재검증하고 세션 만료나 폐기 시 연결을 끝낸다. 이벤트 조회용 DB 연결이나 배포 lock을 연결 수명 동안 잡고 있지 않는다.
+SDK의 `readSse(response,signal)`는 streaming UTF-8·multiline·cursor·취소를 처리하며 line/event 버퍼 상한을 적용한다. 소비자 코드가 연결 종료 뒤 마지막 event ID/cursor로 다시 구독해야 한다. `readSse`는 자동 재연결하지 않는다. 연결 종료 시 빈 줄로 끝나지 않은 프레임은 버리고, 취소 이후 버퍼에 남은 이벤트도 전달하지 않는다. WebSocket event helper는 이전 cursor 이하의 이벤트와 잘못된 프레임을 오류로 종료한다. 서버가 보존 범위를 벗어난 cursor에 대해 `WIRE.CURSOR_EXPIRED`를 error event로 보내면 소비자가 최신 상태를 다시 조회해야 한다. 서버는 poll마다 인증·배포·generation을 재검증하고 세션 만료나 폐기 시 연결을 끝낸다. 이벤트 조회용 DB 연결이나 배포 lock을 연결 수명 동안 잡고 있지 않는다.
 
 ### 읽기 결과 구독
 
@@ -129,7 +129,7 @@ SDK의 `readSse(response,signal)`는 streaming UTF-8·multiline·cursor·취소�
 - 이벤트 payload는 `{"type":"snapshot","rows":[...]}`가 한 번, 이후 `{"type":"changed","rows":[...]}`다. 항상 결과 전체이고 직전에 보낸 것과 같으면 보내지 않는다. 클라이언트는 diff를 적용하지 않고 결과를 통째로 바꾼다. 재연결하면 새 snapshot부터 받는다. SSE `id`와 WebSocket `cursor`는 결과의 digest이며 재개용이 아니다.
 - 재조회는 구독자의 세션으로 서버가 한다. 주체 재검증과 배포 fence를 먼저 통과해야 하고, 행·필드 정책은 읽기와 같다. 그래서 다른 구성원의 행은 snapshot에 없고, 접근을 잃은 구독자는 `WIRE.UNAUTHENTICATED` 같은 오류 이벤트를 받고 연결이 끝난다.
 - 이 프로세스에서 커밋된 쓰기(`/apply`, 쓰기 확장, durable job의 `ctx.data.apply`)는 100ms 안의 것을 모아 한 번 재조회한다. 다른 인스턴스나 스크립트의 쓰기는 설정 `realtime.query_poll_ms`(기본 5000, 1~3600000)마다의 재조회가 찾는다. 연결 수·수명·heartbeat는 위 이벤트 구독과 같은 상한을 쓴다.
-- SDK helper(`connectEventWebSocket`, `readSse`)는 아직 stream cursor 구독만 안다. 읽기 구독은 SSE/WebSocket을 직접 쓴다.
+- TypeScript 생성 SDK의 `client.subscribeRead(query, signal?)`은 기존 SSE 읽기 구독을 사용하고 일반 `read`와 같은 생성 row descriptor로 전체 결과를 검증한다. 세션 교체 시 이전 구독을 취소하며 자동 재연결·캐시 저장·event cursor 재사용은 하지 않는다. 다시 호출하면 새 snapshot부터 받는다. 기존 `readSse`는 저수준 파서, `connectEventWebSocket`은 stream cursor 전용이다. Python SDK와 읽기 WebSocket helper는 아직 미지원이다.
 
 브라우저는 제품 SDK의 `connectEventWebSocket`으로 직접 인증할 수 있다. 토큰을 URL query나 subprotocol에 넣지 않으며 별도 인증 gateway는 필수가 아니다. 외부 연결의 WSS 종료는 기존 TLS reverse proxy가 담당한다. SDK helper는 취소·세션 만료·마지막 cursor를 제공하며 재연결은 호출자가 결정한다. 조직 전체 broadcast나 record별 subscription ACL은 아직 별도 기능이다.
 
