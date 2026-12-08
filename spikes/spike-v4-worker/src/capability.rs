@@ -1597,8 +1597,12 @@ impl RedisCapability for RedisDriverCapability {
                     }
                     "lrange" => {
                         // Window of at most 1000 elements starting within the first 10000, as the original's metrics list (`lrange 0 -1`).
-                        let start = input.get("start").and_then(Value::as_i64).unwrap_or(0);
-                        let stop = input.get("stop").and_then(Value::as_i64).unwrap_or(-1);
+                        let index = |field: &str, default: i64| match input.get(field) {
+                            None => Ok(default),
+                            Some(value) => value.as_i64().ok_or_else(|| reject("WIRE.BAD_VALUE", "Redis lrange index는 정수여야 함")),
+                        };
+                        let start = index("start", 0)?;
+                        let stop = index("stop", -1)?;
                         if !(0..=10_000).contains(&start) || !(-1..=10_000).contains(&stop) || (stop >= 0 && stop < start) {
                             return Err(reject("WIRE.BAD_VALUE", "Redis lrange 범위 오류"));
                         }
