@@ -60,11 +60,20 @@ impl RateLimiter {
         // A window that already ended carries no state (the next hit starts a new one), so reclaim a bounded batch of
         // them on every check; never accumulate one row per time window.
         tx.execute(&format!("DELETE FROM {table} WHERE scope IN (SELECT scope FROM {table} WHERE reset_at<clock_timestamp() ORDER BY reset_at LIMIT 128 FOR UPDATE SKIP LOCKED)"), &[]).await.map_err(|_| "rate storage unavailable")?;
-        if tx.query_opt(&format!("SELECT 1 FROM {table} WHERE scope=$1"), &[&scope]).await.map_err(|_| "rate storage unavailable")?.is_none() {
+        // Protect an existing scope from concurrent eviction until the quota
+        // update finishes; otherwise an existing hit can become an uncounted insert.
+        let lock_scope = format!("SELECT 1 FROM {table} WHERE scope=$1 FOR UPDATE");
+        if tx.query_opt(&lock_scope, &[&scope]).await.map_err(|_| "rate storage unavailable")?.is_none() {
             // Serialize only new keys, so authenticated users cannot grow the table without bound.
             tx.query_one("SELECT pg_advisory_xact_lock(1095323726,hashtext($1))", &[&self.schema]).await.map_err(|_| "rate storage unavailable")?;
-            let count: i64 = tx.query_one(&format!("SELECT count(*) FROM {table}"), &[]).await.map_err(|_| "rate storage unavailable")?.get(0);
-            if count >= MAX_SCOPES {
+            // Another instance may have created the same scope while we waited.
+            let exists = tx.query_opt(&lock_scope, &[&scope]).await.map_err(|_| "rate storage unavailable")?.is_some();
+            let count: i64 = if exists {
+                0
+            } else {
+                tx.query_one(&format!("SELECT count(*) FROM {table}"), &[]).await.map_err(|_| "rate storage unavailable")?.get(0)
+            };
+            if !exists && count >= MAX_SCOPES {
                 // Every scope still has a live window. Make room by evicting the ones that reset soonest: they hold the least
                 // quota history, and refusing a new principal outright would lock out real users behind a flood of others.
                 let evicted = tx
