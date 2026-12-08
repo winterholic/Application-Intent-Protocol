@@ -174,7 +174,13 @@ impl Triggers {
         }
         let mut scopes = std::collections::HashSet::new();
         for handler in &self.messages {
-            if !scopes.insert((handler.queue.clone(), handler.owner.clone(), handler.principal.subject.clone())) {
+            // An explicit owner identifies the consumed queue regardless of the
+            // principal performing the job. Implicit owners use the full identity.
+            let scope = match &handler.owner {
+                Some(owner) => (handler.queue.as_str(), Some(owner.as_str()), None),
+                None => (handler.queue.as_str(), None, Some((handler.principal.issuer.as_str(), handler.principal.subject.as_str()))),
+            };
+            if !scopes.insert(scope) {
                 return Err("message handler must consume each queue and owner scope once");
             }
             if !declares_message_queue(facts, &handler.queue) {
@@ -244,7 +250,7 @@ pub fn message_key(id: &str) -> String {
 fn declares_message_queue(facts: &Value, queue: &str) -> bool {
     facts["operations"]
         .as_object()
-        .is_some_and(|operations| operations.values().any(|operation| operation["access"][format!("messages.{queue}")] == true))
+        .is_some_and(|operations| operations.values().any(|operation| operation["kind"] == "job" && operation["access"][format!("messages.{queue}")] == true))
 }
 
 /// The job key for one committed outbox row; every instance derives the same key.
@@ -384,6 +390,30 @@ mod tests {
     }
     fn headers(pairs: &[(&str, String)]) -> Vec<(String, String)> {
         pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()
+    }
+
+    #[test]
+    fn explicit_message_scope_cannot_have_multiple_consumers() {
+        let facts = json!({"operations":{
+            "consume":{"kind":"job","effect":"managed","input":[["message","Text"]],"access":{"messages.orders":true}}
+        }});
+        let handler = |issuer: &str, subject: &str, owner: Option<&str>| MessageHandler {
+            queue: "orders".into(),
+            operation: "consume".into(),
+            principal: ServicePrincipal { issuer: issuer.into(), subject: subject.into() },
+            owner: owner.map(str::to_owned),
+        };
+        let mut triggers = Triggers::default();
+        triggers.messages.push(handler("i", "a", Some("shared")));
+        triggers.messages.push(handler("i", "b", Some("shared")));
+        assert!(triggers.validate(&facts, IdWire::Legacy, &[]).is_err());
+        triggers.messages[1].owner = Some("other".into());
+        assert!(triggers.validate(&facts, IdWire::Legacy, &[]).is_ok());
+        triggers.messages = vec![handler("i", "a", None), handler("j", "a", None)];
+        assert!(triggers.validate(&facts, IdWire::Legacy, &[]).is_ok());
+        triggers.messages[1].principal.issuer = "i".into();
+        assert!(triggers.validate(&facts, IdWire::Legacy, &[]).is_err());
+        assert!(!declares_message_queue(&json!({"operations":{"read":{"kind":"read","access":{"messages.orders":true}}}}), "orders"));
     }
 
     #[test]
