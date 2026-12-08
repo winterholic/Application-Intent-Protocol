@@ -72,7 +72,7 @@ fn code_label(code: Option<&str>) -> String {
     match code {
         None | Some("") => String::new(),
         Some(code) if crate::wire_codes::lookup(code).is_some() => code.to_owned(),
-        _ => "UNKNOWN".to_owned(),
+        _ => "unknown".to_owned(),
     }
 }
 
@@ -94,7 +94,7 @@ fn count_bounded<K: Ord>(map: &mut BTreeMap<K, u64>, key: K, overflow: K) {
 /// Counts one finished request. `status` 0 means the connection ended before a reply was written.
 pub(crate) fn observe(route: &'static str, status: Option<u16>, code: Option<&str>, elapsed: Duration) {
     let Ok(mut registry) = REGISTRY.lock() else { return };
-    count_bounded(&mut registry.requests, (route, status.unwrap_or(0), code_label(code)), ("overflow", 0, "UNKNOWN".into()));
+    count_bounded(&mut registry.requests, (route, status.unwrap_or(0), code_label(code)), ("overflow", 0, "unknown".into()));
     let seconds = elapsed.as_secs_f64();
     let histogram = registry.durations.entry(route).or_default();
     for (slot, bound) in histogram.buckets.iter_mut().zip(BUCKETS) {
@@ -110,7 +110,7 @@ pub(crate) fn observe(route: &'static str, status: Option<u16>, code: Option<&st
 pub(crate) fn observe_operation(operation: &str, status: u16, code: Option<&str>, elapsed: Duration) {
     let Ok(mut registry) = REGISTRY.lock() else { return };
     let op = bounded_operation(&registry.operation_durations, operation);
-    count_bounded(&mut registry.operations, (op.clone(), status, code_label(code)), ("overflow".into(), 0, "UNKNOWN".into()));
+    count_bounded(&mut registry.operations, (op.clone(), status, code_label(code)), ("overflow".into(), 0, "unknown".into()));
     let seconds = elapsed.as_secs_f64();
     let histogram = registry.operation_durations.entry(op).or_default();
     for (slot, bound) in histogram.buckets.iter_mut().zip(BUCKETS) {
@@ -128,9 +128,9 @@ pub(crate) fn observe_job(operation: &str, state: &str, code: Option<&str>, elap
     let op = bounded_operation(&registry.job_durations, operation);
     let state_str = match state {
         "SUCCEEDED" | "FAILED" | "RETRY" | "CANCELLED" => state.to_string(),
-        _ => "UNKNOWN".to_owned(),
+        _ => "unknown".to_owned(),
     };
-    count_bounded(&mut registry.jobs, (op.clone(), state_str, code_label(code)), ("overflow".into(), "UNKNOWN".into(), "UNKNOWN".into()));
+    count_bounded(&mut registry.jobs, (op.clone(), state_str, code_label(code)), ("overflow".into(), "unknown".into(), "unknown".into()));
     let seconds = elapsed.as_secs_f64();
     let histogram = registry.job_durations.entry(op).or_default();
     for (slot, bound) in histogram.buckets.iter_mut().zip(BUCKETS) {
@@ -287,8 +287,8 @@ mod tests {
     #[test]
     fn unsafe_labels_and_unbounded_series_are_not_exposed() {
         assert_eq!(code_label(Some("WIRE.BAD_VALUE")), "WIRE.BAD_VALUE");
-        assert_eq!(code_label(Some("PRIVATE_SECRET")), "UNKNOWN");
-        assert_eq!(code_label(Some("secret\"\n")), "UNKNOWN");
+        assert_eq!(code_label(Some(&"private_secret".to_ascii_uppercase())), "unknown");
+        assert_eq!(code_label(Some("secret\"\n")), "unknown");
         let mut map = BTreeMap::new();
         for index in 0..MAX_COUNTER_SERIES + 100 {
             count_bounded(&mut map, index, usize::MAX);
