@@ -1,0 +1,67 @@
+import { spawn } from "node:child_process";
+
+const LOG_LIMIT = 16 * 1024;
+const tail = (previous, chunk) => (previous + chunk).slice(-LOG_LIMIT);
+
+export function stopService(child, graceMs = 2000) {
+  return new Promise((resolve, reject) => {
+    if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return resolve();
+    let hardTimer;
+    const finish = (error) => {
+      clearTimeout(softTimer);
+      clearTimeout(hardTimer);
+      child.removeListener("exit", exited);
+      error ? reject(error) : resolve();
+    };
+    const exited = () => finish();
+    const softTimer = setTimeout(() => {
+      child.kill("SIGKILL");
+      hardTimer = setTimeout(() => finish(new Error("service did not exit after SIGKILL")), graceMs);
+    }, graceMs);
+    child.once("exit", exited);
+    child.kill("SIGTERM");
+  });
+}
+
+export async function startServiceProcess(binary, args, options, timeoutMs = 20_000) {
+  const child = spawn(binary, args, { ...options, stdio: ["ignore", "pipe", "pipe"] });
+  let stderr = "";
+  let prefix = "";
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", chunk => { stderr = tail(stderr, chunk); });
+  try {
+    return await new Promise((resolve, reject) => {
+      const finish = (error, message) => {
+        clearTimeout(timer);
+        child.stdout.removeListener("data", onData);
+        child.removeListener("exit", onExit);
+        error ? reject(error) : resolve({ child, message, log: () => stderr });
+      };
+      const onExit = code => finish(new Error(`service exited before readiness: ${code}`));
+      const onData = chunk => {
+        prefix += chunk;
+        const newline = prefix.indexOf("\n");
+        if (newline < 0 && prefix.length <= LOG_LIMIT) return;
+        if (newline < 0 || newline > LOG_LIMIT) return finish(new Error("oversized service readiness record"));
+        try {
+          const message = JSON.parse(prefix.slice(0, newline));
+          if (!message.ok || message.event !== "listening") throw new Error("service refused readiness");
+          finish(null, message);
+        } catch {
+          finish(new Error("invalid or refused service readiness record"));
+        }
+      };
+      const timer = setTimeout(() => finish(new Error("service readiness deadline exceeded")), timeoutMs);
+      child.on("error", () => finish(new Error("service process error")));
+      child.once("exit", onExit);
+      child.stdout.on("data", onData);
+    });
+  } catch (error) {
+    await stopService(child);
+    throw error;
+  } finally {
+    // Keep draining stdout, even after the readiness record, without retaining it.
+    child.stdout.resume();
+  }
+}
