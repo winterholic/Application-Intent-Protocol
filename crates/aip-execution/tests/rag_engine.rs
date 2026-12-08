@@ -326,3 +326,54 @@ fn an_owner_chunk_limit_must_fit_between_the_document_and_corpus_limits() {
         assert!(matches!(engine_with(spec), Err(RagError::InvalidInput)), "max_owner_chunks {owner} must be rejected");
     }
 }
+
+struct WrongBatchEmbedder(std::sync::atomic::AtomicUsize);
+
+impl EmbeddingProvider for WrongBatchEmbedder {
+    fn profile_id(&self) -> String {
+        "wrong-batch".into()
+    }
+
+    fn max_batch_items(&self) -> usize {
+        1
+    }
+
+    fn embed<'a>(&'a self, _texts: &'a [String]) -> RagFuture<'a, Vec<Vec<f32>>> {
+        Box::pin(async move {
+            let n = self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(if n == 0 { vec![] } else { vec![vec![1.0, 0.0], vec![0.0, 1.0]] })
+        })
+    }
+}
+
+#[tokio::test]
+async fn mismatched_batch_counts_are_rejected_before_another_provider_call() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let provider = Arc::new(WrongBatchEmbedder(AtomicUsize::new(0)));
+    let mut embeddings = std::collections::HashMap::new();
+    embeddings.insert("keyword".to_owned(), provider.clone() as Arc<dyn EmbeddingProvider>);
+    let spec = CorpusSpec { chunk_chars: 4, overlap_chars: 0, answer_provider: None, ..corpus() };
+    let store = Arc::new(MemoryVectorStore::default());
+    let engine = RagEngine::new(vec![spec], embeddings, std::collections::HashMap::new(), store.clone(), Arc::new(OwnerAuthorizer)).unwrap();
+    assert!(matches!(engine.index_document("alice", "manuals", "alice", "doc", "source", "abcdefgh").await, Err(RagError::Provider)));
+    assert_eq!(provider.0.load(Ordering::SeqCst), 1);
+    assert!(store.scan_owner("manuals", "alice", 100).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn overlapping_chunks_are_bounded_before_embedding_and_search_only_answer_is_rejected() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let provider = Arc::new(WrongBatchEmbedder(AtomicUsize::new(0)));
+    let mut embeddings = std::collections::HashMap::new();
+    embeddings.insert("keyword".to_owned(), provider.clone() as Arc<dyn EmbeddingProvider>);
+    let spec = CorpusSpec { chunk_chars: 8, overlap_chars: 7, max_document_chunks: 2, answer_provider: None, ..corpus() };
+    let engine =
+        RagEngine::new(vec![spec], embeddings, std::collections::HashMap::new(), Arc::new(MemoryVectorStore::default()), Arc::new(OwnerAuthorizer))
+            .unwrap();
+    assert!(matches!(engine.index_document("alice", "manuals", "alice", "doc", "source", "abcdefghij").await, Err(RagError::LimitExceeded)));
+    assert!(matches!(
+        engine.answer(AnswerRequest { principal: "alice", corpus: "manuals", question: "alpha", top_k: 1, min_score: None }).await,
+        Err(RagError::NotFound)
+    ));
+    assert_eq!(provider.0.load(Ordering::SeqCst), 0);
+}
