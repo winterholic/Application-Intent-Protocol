@@ -1,0 +1,178 @@
+//! Internal candidate planner for bounded durable workflow graphs.
+//! No public DSL, persistence, authorization, or execution is provided here.
+//! A dispatcher must independently fence claims and validate typed inputs.
+use std::collections::{BTreeMap, BTreeSet};
+
+const MAX_STEPS: usize = 64;
+const MAX_EDGES: usize = 256;
+const MAX_PARALLEL: usize = 16;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    pub id: String,
+    pub after: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    InvalidLimit,
+    InvalidStep,
+    DuplicateStep,
+    InvalidDependency,
+    Cycle,
+    InvalidState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    Pending,
+    Running,
+    Succeeded,
+    Failed,
+    Cancelled,
+    Unknown,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Decision<'a> {
+    /// Deterministic ready batch; does not claim or enqueue any work.
+    pub ready: Vec<&'a str>,
+    /// Pending nodes with a failed/cancelled ancestor; never execute them.
+    pub blocked: Vec<&'a str>,
+}
+
+#[derive(Debug)]
+pub struct Plan {
+    steps: BTreeMap<String, BTreeSet<String>>,
+    order: Vec<String>,
+    parallel: usize,
+}
+
+impl Plan {
+    pub fn new(steps: &[Step], parallel: usize) -> Result<Self, Error> {
+        if steps.is_empty() || steps.len() > MAX_STEPS || !(1..=MAX_PARALLEL).contains(&parallel) {
+            return Err(Error::InvalidLimit);
+        }
+        let valid_id = |id: &str| {
+            !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        };
+        let mut graph = BTreeMap::new();
+        let mut edges = 0;
+        for step in steps {
+            if !valid_id(&step.id) {
+                return Err(Error::InvalidStep);
+            }
+            edges += step.after.len().min(MAX_EDGES + 1);
+            if edges > MAX_EDGES {
+                return Err(Error::InvalidLimit);
+            }
+            let dependencies: BTreeSet<_> = step.after.iter().cloned().collect();
+            if dependencies.len() != step.after.len() || dependencies.contains(&step.id) {
+                return Err(Error::InvalidDependency);
+            }
+            if graph.insert(step.id.clone(), dependencies).is_some() {
+                return Err(Error::DuplicateStep);
+            }
+        }
+        if graph.values().flatten().any(|id| !graph.contains_key(id)) {
+            return Err(Error::InvalidDependency);
+        }
+        // Bounded Kahn traversal; lexical ordering breaks ties consistently.
+        let mut remaining = graph.clone();
+        let mut order = Vec::with_capacity(steps.len());
+        while !remaining.is_empty() {
+            let next = remaining.iter().find(|(_, deps)| deps.is_empty()).map(|(id, _)| id.clone()).ok_or(Error::Cycle)?;
+            remaining.remove(&next);
+            for deps in remaining.values_mut() {
+                deps.remove(&next);
+            }
+            order.push(next);
+        }
+        Ok(Self { steps: graph, order, parallel })
+    }
+
+    /// Pure decision from a complete durable snapshot. Unknown outcomes cannot
+    /// unlock descendants or be treated as confirmed failures.
+    pub fn decide(&self, states: &BTreeMap<String, State>) -> Result<Decision<'_>, Error> {
+        if states.len() != self.steps.len() || self.steps.keys().any(|id| !states.contains_key(id)) {
+            return Err(Error::InvalidState);
+        }
+        let active = states.values().filter(|state| **state == State::Running).count();
+        if active > self.parallel {
+            return Err(Error::InvalidState);
+        }
+        let mut remaining = self.parallel - active;
+        let mut failed = BTreeSet::new();
+        let mut ready = Vec::new();
+        let mut blocked = Vec::new();
+        for id in &self.order {
+            let state = states[id];
+            let deps = &self.steps[id];
+            let failed_parent = deps.iter().any(|dep| failed.contains(dep));
+            if state != State::Pending && !matches!(state, State::Failed | State::Cancelled)
+                && deps.iter().any(|dep| states[dep] != State::Succeeded)
+            {
+                return Err(Error::InvalidState);
+            }
+            if matches!(state, State::Failed | State::Cancelled) || failed_parent {
+                failed.insert(id.clone());
+                if state == State::Pending {
+                    blocked.push(id.as_str());
+                }
+            } else if state == State::Pending && remaining > 0 && deps.iter().all(|dep| states[dep] == State::Succeeded) {
+                ready.push(id.as_str());
+                remaining -= 1;
+            }
+        }
+        Ok(Decision { ready, blocked })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn step(id: &str, after: &[&str]) -> Step {
+        Step { id: id.into(), after: after.iter().map(|id| (*id).to_owned()).collect() }
+    }
+
+    fn states(items: &[(&str, State)]) -> BTreeMap<String, State> {
+        items.iter().map(|(id, state)| ((*id).to_owned(), *state)).collect()
+    }
+
+    #[test]
+    fn validates_graph_before_execution() {
+        assert_eq!(Plan::new(&[step("a", &["b"]), step("b", &["a"])], 1).unwrap_err(), Error::Cycle);
+        assert_eq!(Plan::new(&[step("a", &["missing"])], 1).unwrap_err(), Error::InvalidDependency);
+        assert_eq!(Plan::new(&[step("a", &[]), step("a", &[])], 1).unwrap_err(), Error::DuplicateStep);
+        assert_eq!(Plan::new(&[step("a", &["a"])], 1).unwrap_err(), Error::InvalidDependency);
+        assert_eq!(Plan::new(&[step("a", &[])], 17).unwrap_err(), Error::InvalidLimit);
+    }
+
+    #[test]
+    fn fan_out_then_join_respects_capacity_and_success_dependencies() {
+        use State::*;
+        let plan = Plan::new(&[step("join", &["b", "a"]), step("b", &[]), step("a", &[])], 2).unwrap();
+        let mut snapshot = states(&[("a", Pending), ("b", Pending), ("join", Pending)]);
+        assert_eq!(plan.decide(&snapshot).unwrap().ready, ["a", "b"]);
+        snapshot.insert("a".into(), Running);
+        assert_eq!(plan.decide(&snapshot).unwrap().ready, ["b"]);
+        snapshot.insert("a".into(), Succeeded);
+        snapshot.insert("b".into(), Succeeded);
+        assert_eq!(plan.decide(&snapshot).unwrap().ready, ["join"]);
+    }
+
+    #[test]
+    fn failure_blocks_descendants_but_unknown_does_not_become_failure() {
+        use State::*;
+        let plan = Plan::new(&[step("a", &[]), step("b", &["a"]), step("c", &["b"]), step("independent", &[])], 2).unwrap();
+        let mut snapshot = states(&[("a", Unknown), ("b", Pending), ("c", Pending), ("independent", Pending)]);
+        assert_eq!(plan.decide(&snapshot).unwrap(), Decision { ready: vec!["independent"], blocked: vec![] });
+        snapshot.insert("a".into(), Failed);
+        assert_eq!(plan.decide(&snapshot).unwrap(), Decision { ready: vec!["independent"], blocked: vec!["b", "c"] });
+        snapshot.insert("b".into(), Running);
+        assert_eq!(plan.decide(&snapshot), Err(Error::InvalidState));
+        snapshot.remove("b");
+        assert_eq!(plan.decide(&snapshot), Err(Error::InvalidState));
+    }
+}
