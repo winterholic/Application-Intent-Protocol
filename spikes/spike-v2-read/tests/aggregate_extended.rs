@@ -43,6 +43,7 @@ fn caller(actor_id: Option<i64>) -> Caller {
 
 #[test]
 fn new_measures_validate_output_and_hidden_fields() {
+    sqlgen::set_schema(&format!("aip_v2_extended_{}", std::process::id()));
     let cases = [
         ("countDistinct(price)", "countDistinct(secret)", "DEF.POLICY_FIELD_NOT_AGGREGATABLE"),
         ("uniquePrice: Int", "uniquePrice: Int?", "DEF.TYPE_MISMATCH"),
