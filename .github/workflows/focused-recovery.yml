@@ -98,6 +98,9 @@ jobs:
           rustc --version
           node --version
           python3 --version
+          python3 -m venv "$RUNNER_TEMP/aip-focused-python"
+          "$RUNNER_TEMP/aip-focused-python/bin/pip" install --no-cache-dir mypy==2.4.0 setuptools wheel
+          echo "$RUNNER_TEMP/aip-focused-python/bin" >> "$GITHUB_PATH"
       - name: DATA-01 through DATA-13 focused PostgreSQL tests
         run: >-
           cargo test --manifest-path spikes/spike-v2-read/Cargo.toml --locked --target-dir target
@@ -107,6 +110,9 @@ jobs:
       - name: DATA-16 compiler arithmetic
         if: success() || failure()
         run: cargo test --manifest-path spikes/spike-v1-fixture/Cargo.toml --locked --target-dir target --test expr_arith
+      - name: DATA-16 PostgreSQL write arithmetic and rollback
+        if: success() || failure()
+        run: cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --test expr_arith -- --test-threads=1
       - name: DATA-17 through DATA-19 worker value boundaries
         if: success() || failure()
         run: |
