@@ -4,7 +4,7 @@
 //! Firing is idempotent: each slot maps to one job key, so several instances and restarts
 //! enqueue a slot at most once through the existing job idempotency ledger.
 
-use chrono::{DateTime, Datelike, Duration, LocalResult, NaiveDate, TimeZone, Timelike, Utc};
+use chrono::{DateTime, Datelike, Duration, LocalResult, NaiveDate, TimeZone, Utc};
 use chrono_tz::Tz;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,16 +122,17 @@ impl Cron {
     pub fn latest_at_or_before(&self, now: DateTime<Utc>) -> Result<DateTime<Utc>, Error> {
         let local = now.with_timezone(&self.zone).naive_local();
         for back in 0..MAX_LOOKBACK_DAYS {
-            let date = local.date() - Duration::days(back);
+            let Some(date) = local.date().checked_sub_signed(Duration::days(back)) else { break };
             if !self.date_matches(date) {
                 continue;
             }
+            // During a DST fold, local clock order is not chronological order:
+            // 01:50 in the first hour precedes 01:05 in the second hour.
+            // Compare UTC instants across the matching day (at most 1440 slots).
+            let mut latest = None;
             for hour in (0..24u32).rev().filter(|h| self.hours[*h as usize]) {
                 for minute in (0..60u32).rev().filter(|m| self.minutes[*m as usize]) {
                     let Some(candidate) = date.and_hms_opt(hour, minute, 0) else { continue };
-                    if back == 0 && (candidate.hour(), candidate.minute()) > (local.hour(), local.minute()) {
-                        continue;
-                    }
                     let instant = match self.zone.from_local_datetime(&candidate) {
                         LocalResult::Single(instant) => instant,
                         LocalResult::Ambiguous(_, second) if !self.hour_restricted && second.with_timezone(&Utc) <= now => second,
@@ -139,10 +140,13 @@ impl Cron {
                         LocalResult::None => continue,
                     };
                     let instant = instant.with_timezone(&Utc);
-                    if instant <= now {
-                        return Ok(instant);
+                    if instant <= now && latest.is_none_or(|previous| instant > previous) {
+                        latest = Some(instant);
                     }
                 }
+            }
+            if let Some(instant) = latest {
+                return Ok(instant);
             }
         }
         Err(Error::NoSlot)
@@ -208,6 +212,17 @@ mod tests {
         // During the second 01:xx (EST), a wildcard-hour schedule keeps its cadence.
         let every = Cron::parse("*/5 * * * *", "America/New_York").expect("cron");
         assert_eq!(every.latest_at_or_before(at("2026-11-01T06:12:00Z")), Ok(at("2026-11-01T06:10:00Z")));
+    }
+
+    #[test]
+    fn repeated_hour_selects_the_latest_utc_slot_not_the_latest_wall_clock() {
+        let fixed = Cron::parse("50 1 * * *", "America/New_York").unwrap();
+        assert_eq!(fixed.latest_at_or_before(at("2026-11-01T06:05:00Z")), Ok(at("2026-11-01T05:50:00Z")));
+        let wildcard = Cron::parse("50 * * * *", "America/New_York").unwrap();
+        assert_eq!(wildcard.latest_at_or_before(at("2026-11-01T06:05:00Z")), Ok(at("2026-11-01T05:50:00Z")));
+        assert_eq!(wildcard.latest_at_or_before(at("2026-11-01T06:55:00Z")), Ok(at("2026-11-01T06:50:00Z")));
+        let mixed = Cron::parse("5,50 * * * *", "America/New_York").unwrap();
+        assert_eq!(mixed.latest_at_or_before(at("2026-11-01T06:06:00Z")), Ok(at("2026-11-01T06:05:00Z")));
     }
 
     #[test]
