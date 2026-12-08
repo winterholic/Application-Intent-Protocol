@@ -73,3 +73,20 @@ async fn the_oldest_scopes_are_evicted_when_every_scope_is_active() {
     db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
     task.abort();
 }
+
+#[tokio::test]
+async fn concurrent_first_hits_for_one_scope_share_the_same_quota_at_capacity() {
+    let (mut db, task, limiter, schema) = full_limiter("same", "clock_timestamp() + interval '2 minutes'").await;
+    let (mut other, driver) = tokio_postgres::connect(aip_test_support::test_database_url!(), tokio_postgres::NoTls).await.unwrap();
+    let other_task = tokio::spawn(driver);
+    let policy = Policy { limit: 1, window: Duration::from_secs(60) };
+    let (first, second) = tokio::join!(limiter.check(&mut db, "new", "read", policy), limiter.check(&mut other, "new", "read", policy));
+    let results = [first.unwrap(), second.unwrap()];
+    assert_eq!(results.iter().filter(|decision| matches!(decision, Decision::Allowed)).count(), 1);
+    assert_eq!(results.iter().filter(|decision| matches!(decision, Decision::Limited { .. })).count(), 1);
+    let rows: i64 = db.query_one(&format!("SELECT count(*) FROM {schema}.aip_rate_limits"), &[]).await.unwrap().get(0);
+    assert!(rows <= 100_000);
+    db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
+    task.abort();
+    other_task.abort();
+}
