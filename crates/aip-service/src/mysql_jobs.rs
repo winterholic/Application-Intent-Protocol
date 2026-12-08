@@ -1311,6 +1311,28 @@ fn retryable_http_result(result: &Value, webhook: bool, query: bool) -> bool {
         || query && code == "WIRE.BAD_VALUE";
     allowed && *result == json!({"code":code,"retryableHttp":true})
 }
+fn pure_nested_operation(operation: &Value) -> bool {
+    operation["effect"] == "none" && operation["access"].as_object().is_some_and(|access| access.is_empty())
+}
+
+fn retryable_nested_result(operation: &Value, result: &Value) -> bool {
+    (pure_nested_operation(operation) && *result == json!({"code":"WIRE.WORKER_FAILED","retryablePure":true}))
+        || (operation["kind"] == "job" && *result == json!({"code":"WIRE.WORKER_FAILED","retryableBeforeInvoke":true}))
+}
+
+fn nested_retry_marker(operation: &Value, code: &str, failed_before_invoke: bool, prior_uncertain: bool) -> Option<Value> {
+    if code != "WIRE.WORKER_FAILED" {
+        return None;
+    }
+    if pure_nested_operation(operation) {
+        Some(json!({"code":"WIRE.WORKER_FAILED","retryablePure":true}))
+    } else if operation["kind"] == "job" && failed_before_invoke && !prior_uncertain {
+        Some(json!({"code":"WIRE.WORKER_FAILED","retryableBeforeInvoke":true}))
+    } else {
+        None
+    }
+}
+
 impl JobHost {
     async fn authorize_active(&self, tx: &mut Transaction<'static>) -> Result<Caller> {
         let rt = &self.runtime;
@@ -1438,6 +1460,7 @@ impl JobHost {
         let query = op == "http" && rt.broker.as_ref().is_some_and(|broker| broker.is_query(name));
         let mut prior_webhook_uncertain = false;
         let mut prior_external_uncertain = false;
+        let mut prior_nested_uncertain = false;
         let prior: Option<(String, String, Option<String>)> = tx
             .exec_first(
                 format!("SELECT request_digest,state,CAST(result AS CHAR) FROM {} WHERE run_id=? AND effect_key=?", rt.table("aip_effects")),
@@ -1457,9 +1480,10 @@ impl JobHost {
             if state == "FAILED" {
                 let result: Value = serde_json::from_str(&result.ok_or("WIRE.DB_UNAVAILABLE")?).map_err(db)?;
                 let retryable_http = op == "http" && retryable_http_result(&result, webhook, query);
-                let retryable_external = external
-                    && result["code"].as_str().is_some_and(|code| result == json!({"code":code,"retryableNative":true}));
-                if !retryable_http && !retryable_external {
+                let retryable_external =
+                    external && result["code"].as_str().is_some_and(|code| result == json!({"code":code,"retryableNative":true}));
+                let retryable_nested = op == "jobs" && retryable_nested_result(&rt.facts["operations"][name], &result);
+                if !retryable_http && !retryable_external && !retryable_nested {
                     return Err(replay_error(result["code"].as_str().unwrap_or("")));
                 }
                 // A safe retry reopens the same digest-bound row, not a new key.
@@ -1481,6 +1505,7 @@ impl JobHost {
                 }
                 prior_webhook_uncertain = webhook;
                 prior_external_uncertain = external;
+                prior_nested_uncertain = op == "jobs";
             }
         }
         tx.exec_drop(
@@ -1705,13 +1730,14 @@ impl JobHost {
         }
         if let Some((caps, caller)) = child {
             MysqlJobs::commit(fenced).await?;
-            let mut worker = spike_v4_worker::Worker::try_start_configured(
+            let worker = spike_v4_worker::Worker::try_start_configured(
                 rt.workers.lang,
                 rt.workers.dir.to_str().ok_or("WIRE.BAD_CONFIGURATION")?,
                 rt.launch.clone(),
             )
-            .await
-            .map_err(|_| "WIRE.WORKER_FAILED")?;
+            .await;
+            let operation = &rt.facts["operations"][name];
+            let failed_before_invoke = worker.is_err();
             let mut nested_authorizations = self.nested_authorizations.clone();
             nested_authorizations.push((name.to_owned(), input["input"].clone()));
             let mut child = JobHost {
@@ -1725,26 +1751,40 @@ impl JobHost {
                 capabilities: caps,
                 nested_authorizations,
             };
-            let output = if rt.facts["operations"][name]["kind"] == "read" {
-                spike_v4_worker::invoke_operation(&mut worker, &rt.facts, name, &input["input"], &caller, rt.wire).await
-            } else {
-                spike_v4_worker::invoke_job(&mut worker, &rt.facts, name, &input["input"], &caller, rt.wire, &mut child).await
+            let output = match worker {
+                Ok(mut worker) => {
+                    let output = if operation["kind"] == "read" {
+                        spike_v4_worker::invoke_operation(&mut worker, &rt.facts, name, &input["input"], &caller, rt.wire).await
+                    } else {
+                        spike_v4_worker::invoke_job(&mut worker, &rt.facts, name, &input["input"], &caller, rt.wire, &mut child).await
+                    };
+                    worker.stop().await;
+                    output
+                }
+                Err(_) if prior_nested_uncertain && !pure_nested_operation(operation) => return Err("WIRE.WORKER_FAILED"),
+                Err(_) => Err(Reject { code: "WIRE.WORKER_FAILED", msg: "nested worker execution failed".into() }),
             };
-            worker.stop().await;
             let mut fenced = rt.begin(&self.grant).await?;
             let tx = fenced.as_mut().map_err(db)?;
             rt.locked_lease(tx, &self.lease).await?;
             child.authorize_active(tx).await?;
             let (state, value) = match &output {
                 Ok(value) => ("SUCCEEDED", value.clone()),
-                Err(error) => ("FAILED", json!({"code":error.code})),
+                Err(error) => (
+                    "FAILED",
+                    nested_retry_marker(operation, error.code, failed_before_invoke, prior_nested_uncertain)
+                        .unwrap_or_else(|| json!({"code":error.code})),
+                ),
             };
             tx.exec_drop(
-                format!("UPDATE {} SET state=?,result=CAST(? AS JSON) WHERE run_id=? AND effect_key=?", rt.table("aip_effects")),
+                format!("UPDATE {} SET state=?,result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND state='PENDING'", rt.table("aip_effects")),
                 (state, value.to_string(), self.lease.run_id.to_string(), effect),
             )
             .await
             .map_err(db)?;
+            if tx.query_first::<i64, _>("SELECT ROW_COUNT()").await.map_err(db)? != Some(1) {
+                return Err("WIRE.EFFECT_UNKNOWN");
+            }
             MysqlJobs::commit(fenced).await?;
             return output.map_err(|error| replay_error(error.code));
         }
@@ -1756,6 +1796,22 @@ impl JobHost {
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[test]
+    fn nested_retry_markers_do_not_reopen_ambiguous_managed_failures() {
+        let pure = json!({"kind":"read","effect":"none","access":{}});
+        let managed = json!({"kind":"job","effect":"managed","access":{"read.Video":true}});
+        let pure_marker = nested_retry_marker(&pure, "WIRE.WORKER_FAILED", false, true).unwrap();
+        assert!(retryable_nested_result(&pure, &pure_marker));
+        assert!(!retryable_nested_result(&managed, &pure_marker));
+        let before_invoke = nested_retry_marker(&managed, "WIRE.WORKER_FAILED", true, false).unwrap();
+        assert!(retryable_nested_result(&managed, &before_invoke));
+        assert!(nested_retry_marker(&managed, "WIRE.WORKER_FAILED", true, true).is_none());
+        assert!(nested_retry_marker(&managed, "WIRE.WORKER_FAILED", false, false).is_none());
+        assert!(nested_retry_marker(&pure, "WIRE.COMMIT_UNKNOWN", false, false).is_none());
+        assert!(!retryable_nested_result(&managed, &json!({"code":"WIRE.WORKER_FAILED"})));
+    }
+
     const META: &str = "aip_t_job_http";
     const SOURCE: &str = "aip_t_job_http_src";
     const DEFINITION: &str = r#"
@@ -2783,7 +2839,9 @@ operation job cacheJob {
         assert_eq!(count("FAILED").await, 2, "the absent adapter and the refused command both retain their digest");
         let before = written();
         assert_eq!(
-            host.dispatch("redis", "ext:cache:pool", &json!({"key":"refused","command":"set_ex","value":"changed","ttl_seconds":60})).await.unwrap_err(),
+            host.dispatch("redis", "ext:cache:pool", &json!({"key":"refused","command":"set_ex","value":"changed","ttl_seconds":60}))
+                .await
+                .unwrap_err(),
             "WIRE.IDEMPOTENCY_MISMATCH"
         );
         assert_eq!(host.dispatch("redis", "ext:cache:pool", &refused).await.unwrap_err(), "WIRE.BAD_VALUE");
@@ -2799,11 +2857,19 @@ operation job cacheJob {
         assert_eq!(count("UNKNOWN").await, 2, "repeatable unavailable writes retain unresolved outcomes");
         let before = written();
         assert_eq!(
-            host.dispatch("redis", "ext:cache:pool", &json!({"key":"again","command":"set_ex","value":"changed","ttl_seconds":60})).await.unwrap_err(),
+            host.dispatch("redis", "ext:cache:pool", &json!({"key":"again","command":"set_ex","value":"changed","ttl_seconds":60}))
+                .await
+                .unwrap_err(),
             "WIRE.IDEMPOTENCY_MISMATCH"
         );
         assert_eq!(
-            host.dispatch("mongo", "docs", &json!({"key":"doc","command":"update_one","filter":{"video_id":"2"},"update":{"$setOnInsert":{"video_id":"2"}},"upsert":true})).await.unwrap_err(),
+            host.dispatch(
+                "mongo",
+                "docs",
+                &json!({"key":"doc","command":"update_one","filter":{"video_id":"2"},"update":{"$setOnInsert":{"video_id":"2"}},"upsert":true})
+            )
+            .await
+            .unwrap_err(),
             "WIRE.IDEMPOTENCY_MISMATCH"
         );
         store.down.store(false, Ordering::SeqCst);
