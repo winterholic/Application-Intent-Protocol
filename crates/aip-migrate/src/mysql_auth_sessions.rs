@@ -412,6 +412,17 @@ impl MysqlAuthChallenges {
         Ok(Verdict::Wrong)
     }
 
+    /// Removes only the matching challenge after a failed delivery. A later
+    /// resend (with a different secret) and other purposes must remain valid.
+    pub async fn clear_matching<Q: Queryable>(&self, conn: &mut Q, subject: &str, purpose: Purpose, secret: &str) -> Result<(), Error> {
+        conn.exec_drop(
+            format!("DELETE FROM {} WHERE subject = ? AND purpose = ? AND secret_hash = ?", self.table()),
+            (subject, purpose.name(), Self::secret_hash(purpose, secret)),
+        )
+        .await
+        .map_err(db)
+    }
+
     /// Ends every challenge of a subject (a password change or a suspension).
     pub async fn clear<Q: Queryable>(&self, conn: &mut Q, subject: &str) -> Result<(), Error> {
         conn.exec_drop(format!("DELETE FROM {} WHERE subject = ?", self.table()), (subject,)).await.map_err(db)
