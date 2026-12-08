@@ -66,6 +66,9 @@ impl Plan {
             if edges > MAX_EDGES {
                 return Err(Error::InvalidLimit);
             }
+            if step.after.iter().any(|id| !valid_id(id)) {
+                return Err(Error::InvalidDependency);
+            }
             let dependencies: BTreeSet<_> = step.after.iter().cloned().collect();
             if dependencies.len() != step.after.len() || dependencies.contains(&step.id) {
                 return Err(Error::InvalidDependency);
@@ -109,9 +112,7 @@ impl Plan {
             let state = states[id];
             let deps = &self.steps[id];
             let failed_parent = deps.iter().any(|dep| failed.contains(dep));
-            if state != State::Pending && !matches!(state, State::Failed | State::Cancelled)
-                && deps.iter().any(|dep| states[dep] != State::Succeeded)
-            {
+            if state != State::Pending && !matches!(state, State::Failed | State::Cancelled) && deps.iter().any(|dep| states[dep] != State::Succeeded) {
                 return Err(Error::InvalidState);
             }
             if matches!(state, State::Failed | State::Cancelled) || failed_parent {
@@ -147,6 +148,16 @@ mod tests {
         assert_eq!(Plan::new(&[step("a", &[]), step("a", &[])], 1).unwrap_err(), Error::DuplicateStep);
         assert_eq!(Plan::new(&[step("a", &["a"])], 1).unwrap_err(), Error::InvalidDependency);
         assert_eq!(Plan::new(&[step("a", &[])], 17).unwrap_err(), Error::InvalidLimit);
+    }
+
+    #[test]
+    fn rejects_excess_graph_size_and_dependency_payloads() {
+        let oversized: Vec<_> = (0..65).map(|n| step(&format!("s{n}"), &[])).collect();
+        assert_eq!(Plan::new(&oversized, 1).unwrap_err(), Error::InvalidLimit);
+        let long = "x".repeat(65);
+        assert_eq!(Plan::new(&[step("a", &[&long])], 1).unwrap_err(), Error::InvalidDependency);
+        let graph = vec![step("a", &[]), step("b", &["a", "a"])];
+        assert_eq!(Plan::new(&graph, 1).unwrap_err(), Error::InvalidDependency);
     }
 
     #[test]
