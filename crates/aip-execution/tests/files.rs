@@ -50,6 +50,9 @@ async fn managed_file_round_trip_uses_opaque_handle_and_owner_scope() {
 
     assert_eq!(retry.handle, file.handle);
     assert_eq!(store.get(&db.client, owner, &file.handle).await.unwrap(), Some(file.clone()));
+    assert_eq!(store.get_in_bucket(&db.client, owner, &file.handle, "reports").await.unwrap(), Some(file.clone()));
+    assert_eq!(store.get_in_bucket(&db.client, owner, &file.handle, "other").await.unwrap(), None);
+    assert_eq!(store.get_in_bucket(&db.client, "issuer-a|subject-2", &file.handle, "reports").await.unwrap(), None);
     assert!(store.put(&db.client, owner, "reports", "monthly.csv", "text/csv", b"different", None).await.is_err());
     assert_eq!(store.get(&db.client, "issuer-a|subject-2", &file.handle).await.unwrap(), None);
     assert!(!store.delete(&db.client, "issuer-a|subject-2", &file.handle).await.unwrap());
@@ -66,6 +69,7 @@ async fn managed_file_rejects_oversize_and_invalid_metadata() {
     assert!(store.put(&db.client, "owner", "reports", "large.bin", "application/octet-stream", &vec![0; 1_048_577], None).await.is_err());
     assert!(store.put(&db.client, "owner", "../outside", "x.csv", "text/csv", b"x", None).await.is_err());
     assert!(store.put(&db.client, "owner", "reports", "x.csv", "text/csv\r\nX-Evil: yes", b"x", None).await.is_err());
+    assert!(store.put(&db.client, "owner", "reports", "x.csv", "text/csv/extra", b"x", None).await.is_err());
 }
 
 #[tokio::test]
