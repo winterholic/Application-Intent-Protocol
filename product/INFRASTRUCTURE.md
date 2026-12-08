@@ -222,7 +222,7 @@ Spring처럼 PostgreSQL과 MySQL 모두 선택한 라이브러리 의존성으�
 - 설정: `{"otlp":{"endpoint":"http://collector:4318","headers":{},"timeout_ms":5000}}`.
 - 전송: 요청 처리 루프를 차단하지 않도록 bounded mpsc queue(4096)와 백그라운드 tokio worker를 통해 비동기 배치 전송한다. 큐가 가득 차면 span을 버리고 카운트를 집계하여 응답 지연을 방지한다.
 - 큐가 닫혔거나 가득 차면 `aip_otlp_spans_dropped_total`, 전송 오류 또는 HTTP non-2xx 응답은 `aip_otlp_export_failures_total`로 집계한다. 실패한 배치를 자동 재시도하지 않으며 2xx partial-success 본문은 아직 분석하지 않는다. 수집기 URL의 userinfo·query·fragment, 잘못된/중복 헤더 및 transport framing 헤더는 거부하고 redirect를 따라가지 않는다. HTTP collector는 신뢰한 내부망에서만 쓰고 외부 collector에는 HTTPS를 사용한다.
-- metric counter family별 distinct label tuple은 4096개와 overflow 집계 한 개로, operation/job histogram 이름은 각각 256개와 overflow 집계 한 개로 제한한다. 미등록 wire code는 `UNKNOWN`이다. overflow가 나타나면 개별 route/status/code별 분석이 불완전할 수 있다. [운영 지표 및 장애 대응](OPERATIONS-RUNBOOK.md)을 참조한다.
+- metric counter family별 distinct label tuple은 4096개와 overflow 집계 한 개로, operation/job histogram 이름은 각각 256개와 overflow 집계 한 개로 제한한다. 미등록 wire code는 `unknown`이다. overflow가 나타나면 개별 route/status/code별 분석이 불완전할 수 있다. [운영 지표 및 장애 대응](OPERATIONS-RUNBOOK.md)을 참조한다.
 - span 원천: `Trace::drop`에서 끝난 HTTP 요청 span(`HTTP <route>`, SERVER)과 durable job 완료/취소 시의 job span(`JOB <operation>`, INTERNAL)을 생성한다.
 - durable job trace 연결: HTTP 요청 시 수신된 W3C `traceparent`의 trace_id가 durable job enqueue 시 `aip_jobs.trace_id`에 저장되어 실행 attempt·retry 전반에 보존되며, HTTP 요청과 durable job run이 동일한 trace로 연결된다.
 - 민감값 배제: span 속성에는 `http.method`, `http.route`, `http.status_code`, `job.operation`, `job.id`, `job.epoch`, `job.state`, `aip.code`만 들어가며 토큰·쿼리·payload는 제외된다.
