@@ -1303,6 +1303,14 @@ impl spike_v4_worker::JobHost for JobHost {
 fn replay_error(code: &str) -> &'static str {
     spike_v6_transport::relational_jobs::data_error(code)
 }
+
+fn retryable_http_result(result: &Value, webhook: bool, query: bool) -> bool {
+    let Some(code) = result["code"].as_str() else { return false };
+    let allowed = matches!(code, "WIRE.CIRCUIT_OPEN" | "WIRE.DELIVERY_FAILED" | "WIRE.INTEGRATION_AUTH_FAILED")
+        || webhook && matches!(code, "WIRE.DESTINATION_REJECTED" | "WIRE.BAD_VALUE")
+        || query && code == "WIRE.BAD_VALUE";
+    allowed && *result == json!({"code":code,"retryableHttp":true})
+}
 impl JobHost {
     async fn authorize_active(&self, tx: &mut Transaction<'static>) -> Result<Caller> {
         let rt = &self.runtime;
@@ -1426,6 +1434,9 @@ impl JobHost {
         } else {
             None
         };
+        let webhook = op == "http" && rt.broker.as_ref().is_some_and(|broker| broker.is_webhook(name));
+        let query = op == "http" && rt.broker.as_ref().is_some_and(|broker| broker.is_query(name));
+        let mut prior_webhook_uncertain = false;
         let prior: Option<(String, String, Option<String>)> = tx
             .exec_first(
                 format!("SELECT request_digest,state,CAST(result AS CHAR) FROM {} WHERE run_id=? AND effect_key=?", rt.table("aip_effects")),
@@ -1444,15 +1455,27 @@ impl JobHost {
             }
             if state == "FAILED" {
                 let result: Value = serde_json::from_str(&result.ok_or("WIRE.DB_UNAVAILABLE")?).map_err(db)?;
-                return Err(replay_error(result["code"].as_str().unwrap_or("")));
-            }
-            // A nested job reruns its steps, a webhook subscriber dedupes on webhook-id and a query endpoint only reads, so a call whose
-            // outcome was lost is sent again. Any other call whose outcome is unknown may have happened and is never repeated.
-            let resendable = op == "jobs"
-                || op == "http" && rt.broker.as_ref().is_some_and(|broker| broker.is_webhook(name) || broker.is_query(name))
-                || spike_v4_worker::external_write_is_repeatable(op, input);
-            if !resendable {
-                return Err("WIRE.EFFECT_UNKNOWN");
+                if op != "http" || !retryable_http_result(&result, webhook, query) {
+                    return Err(replay_error(result["code"].as_str().unwrap_or("")));
+                }
+                // A safe retry reopens the same digest-bound row, not a new key.
+                tx.exec_drop(
+                    format!("UPDATE {} SET state='PENDING',result=NULL WHERE run_id=? AND effect_key=? AND state='FAILED'", rt.table("aip_effects")),
+                    (self.lease.run_id.to_string(), &effect),
+                )
+                .await
+                .map_err(db)?;
+                if tx.query_first::<i64, _>("SELECT ROW_COUNT()").await.map_err(db)? != Some(1) {
+                    return Err("WIRE.EFFECT_UNKNOWN");
+                }
+            } else {
+                // A nested job reruns its steps; a webhook dedupes and a query only reads.
+                // Other uncertain writes cannot be repeated under this contract.
+                let resendable = op == "jobs" || webhook || query || spike_v4_worker::external_write_is_repeatable(op, input);
+                if !resendable {
+                    return Err("WIRE.EFFECT_UNKNOWN");
+                }
+                prior_webhook_uncertain = webhook;
             }
         }
         tx.exec_drop(
@@ -1639,12 +1662,19 @@ impl JobHost {
                     MysqlJobs::commit(fenced).await?;
                     Ok(result)
                 }
+                Err(Some(_)) if prior_webhook_uncertain => Err("WIRE.EFFECT_UNKNOWN"),
                 Err(Some(code)) => {
-                    // Drop the intent instead of leaving an unknown effect; the extension can catch the code or
-                    // throw ctx.retryLater() and send the same key again.
-                    tx.exec_drop(format!("DELETE FROM {table} WHERE run_id=? AND effect_key=? AND state='PENDING'"), (&run, &effect))
-                        .await
-                        .map_err(db)?;
+                    // Preserve the original request digest even when a repeat is safe.
+                    // A later not-sent failure must not erase an earlier uncertain webhook.
+                    tx.exec_drop(
+                        format!("UPDATE {table} SET state='FAILED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND state IN ('PENDING','UNKNOWN')"),
+                        (json!({"code":code,"retryableHttp":true}).to_string(), &run, &effect),
+                    )
+                    .await
+                    .map_err(db)?;
+                    if tx.query_first::<i64, _>("SELECT ROW_COUNT()").await.map_err(db)? != Some(1) {
+                        return Err("WIRE.EFFECT_UNKNOWN");
+                    }
                     MysqlJobs::commit(fenced).await?;
                     Err(code)
                 }
@@ -2434,12 +2464,17 @@ operation job notifyJob {
         assert_eq!(host.dispatch("http", "billing", &call).await.unwrap_err(), "WIRE.ACCESS_NOT_DECLARED");
         assert_eq!(host.dispatch("http", "mail", &json!({"input":{}})).await.unwrap_err(), "WIRE.BAD_REQUEST");
 
-        // The request certainly never left: the intent is dropped so the same key may be sent again.
+        // A known not-sent failure retains the digest and allows only an identical retry.
         assert_eq!(host.dispatch("http", "dead", &call).await.unwrap_err(), "WIRE.DELIVERY_FAILED");
         assert_eq!(
             count(format!("SELECT COUNT(*) FROM `{meta}`.`aip_effects` WHERE state='PENDING'")).await,
             0,
-            "a certain not-sent leaves no intent behind"
+            "a certain not-sent leaves no unresolved intent"
+        );
+        assert_eq!(count(effects("FAILED")).await, 1);
+        assert_eq!(
+            host.dispatch("http", "dead", &json!({"key":"welcome","input":{"to":"changed@example.test"}})).await.unwrap_err(),
+            "WIRE.IDEMPOTENCY_MISMATCH"
         );
 
         // The request left and the answer was lost: the outcome is unknown, recorded as such, and never sent a second time.
@@ -2452,7 +2487,7 @@ operation job notifyJob {
         assert_eq!(host.dispatch("http", "mail", &lost).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN", "an unknown effect is never repeated");
         assert_eq!(requests.load(Ordering::SeqCst), 2, "the unknown effect must not be sent again");
 
-        // A query endpoint only reads: a lost answer is not unknown, the intent is dropped and the same key asks again.
+        // A query endpoint only reads: a lost answer is retryable under the same digest.
         let before = requests.load(Ordering::SeqCst);
         answer.store(false, Ordering::SeqCst);
         let ask = json!({"key":"page-1","input":{"part":"snippet"}});
@@ -2460,6 +2495,10 @@ operation job notifyJob {
         assert_eq!(requests.load(Ordering::SeqCst), before + 1);
         assert_eq!(count(effects("UNKNOWN")).await, 1, "only the earlier mail call is unknown");
         answer.store(true, Ordering::SeqCst);
+        assert_eq!(
+            host.dispatch("http", "videos", &json!({"key":"page-1","input":{"part":"changed"}})).await.unwrap_err(),
+            "WIRE.IDEMPOTENCY_MISMATCH"
+        );
         let page = host.dispatch("http", "videos", &ask).await.unwrap();
         assert_eq!(page["status"], 200);
         assert_eq!(host.dispatch("http", "videos", &ask).await.unwrap(), page, "a finished query is replayed");

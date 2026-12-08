@@ -20,8 +20,8 @@ use tokio::{
 };
 
 const DATABASE: &str = aip_test_support::test_database_url!();
-/// 취소 확인의 첫 문장(`SELECT state FROM aip_jobs WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 FOR UPDATE`)에만 있는 조각이다.
-const CANCEL_LOOKUP: &str = "lease_owner=$3 FOR UPDATE";
+/// 취소 확인의 첫 문장(`SELECT state FROM aip_jobs WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND owner=$4 FOR UPDATE`)에만 있는 조각이다.
+const CANCEL_LOOKUP: &str = "lease_owner=$3 AND owner=$4 FOR UPDATE";
 /// `Store::acknowledge_cancel`의 UPDATE에만 있는 조각이다. 이 문장을 보낸 연결에서만 COMMIT 단계 장애를 일으킨다.
 const CANCEL_ACK: &str = "state='CANCELLED'";
 /// `Store::finish`의 UPDATE에만 있는 조각이다. 이 문장을 보낸 연결에서만 COMMIT 단계 장애를 일으킨다.

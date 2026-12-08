@@ -139,3 +139,8 @@
 - SEC-13/14/15: MySQL JobHost에 root-to-leaf 실제 operation/input chain 보존. managed callback 전, 분리 read 반환 전, HTTP/native external 결과 기록 전, nested 결과 기록 전 모든 active operation 재인가. 조회 재인가에서 actor public ID 확인 유지. 이전의 root-only check 및 nested 완료 시 leaf-only check 제거. PG의 nested envelope/depth/typed input/grant subset 검사를 adapter용 wrapper로 공유해 journal claim/replay 이전에 동일 검증 적용. journal digest/DDL, 외부 효과 재실행 정책은 변경하지 않음. 동일 snapshot 보장이나 외부 효과 취소 보장은 아님.
 - 기존 live MySQL regression에 잘못된 ancestor input으로 인한 leaf write 거절 및 부작용 없음, 올바른 ancestor chain의 정상 실행 확인 추가. PG shared helper의 기존 단위 회귀 유지. 실제 중간 권한 철회 경쟁 및 MariaDB 실행 미검증.
 - 027b350d CI 12 success/4 failure; Service/SDK/Verify의 mysql_jobs.rs test formatting diff 교정. 별도 Linux runtime probe ownership diagnostic 실패도 확인했으나 이번 범위에서 수정하지 않음. 새 commit fmt/build/clippy/live DB 검증 미실행. RELEASE_BLOCKED 유지, 출시/태그/패키지 게시/운영 DB 변경 없음.
+
+### 19차 MySQL HTTP journal digest 보존 및 취소 fault fixture 복구 (기준 277c1fc4)
+- RUN-10/11: MySQL HTTP의 known-not-sent/안전 재전송 실패를 삭제 대신 기존 digest에 FAILED retryableHttp marker로 저장. 동일 요청만 FAILED -> PENDING 재개하며 ROW_COUNT=1 확인. webhook의 기존 불확실한 전송 후 후속 실패는 기존 unresolved intent 유지. query-only adapter의 기존 재시도 계약 유지. 일반 HTTP의 불확실한 전송은 계속 차단. native Mongo/Redis 삭제 경로와 nested 복구 및 과거 삭제된 digest 복원은 이번 범위 아님. DDL 변경 없음.
+- 기존 live HTTP test에 실패 이후 동일 key의 변경 payload 거절 및 같은 query 재실행/결과 replay 검증 추가. 277c1fc4 CI 14 success/2 failure, Verify head-fast success. durable_job_commit_loss의 COMMIT 전 연결 단절 테스트 통과 확인. durable_cancel_settlement의 fault injector가 15차 owner fence 추가 전 SQL에 매칭되어 장애가 발동하지 않은 원인 확인, 실제 새 SQL에 맞게 needle 갱신. 별도 Linux runtime probe ownership 실패는 남음.
+- 신규 fmt/build/clippy/실DB 및 webhook fault injection 미실행. RELEASE_BLOCKED 유지, 출시/태그/패키지 게시/운영 DB 변경 없음.
