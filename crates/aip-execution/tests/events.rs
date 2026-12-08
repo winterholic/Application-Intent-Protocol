@@ -266,10 +266,7 @@ async fn age_sweep_never_discards_a_fresh_event_before_an_older_timestamp() {
         store.publish(&mut db.client, "owner", "orders", &format!("k{n}"), json!({"n":n})).await.unwrap();
     }
     db.client
-        .batch_execute(&format!(
-            "UPDATE {}.aip_events SET created_at=clock_timestamp()-interval '40 days' WHERE cursor IN (1,3)",
-            db.schema
-        ))
+        .batch_execute(&format!("UPDATE {}.aip_events SET created_at=clock_timestamp()-interval '40 days' WHERE cursor IN (1,3)", db.schema))
         .await
         .unwrap();
     assert_eq!(store.expire_older_than(&db.client, 30, 100).await.unwrap(), 1);
