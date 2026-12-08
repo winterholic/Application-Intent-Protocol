@@ -15,6 +15,13 @@ use std::time::Duration;
 pub const BUCKETS: [f64; 12] = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0];
 
 static OTLP_SPANS_DROPPED: AtomicU64 = AtomicU64::new(0);
+static OTLP_EXPORT_FAILURES: AtomicU64 = AtomicU64::new(0);
+const MAX_OPERATION_LABELS: usize = 256;
+const MAX_COUNTER_SERIES: usize = 4096;
+
+pub(crate) fn observe_otlp_export_failure() {
+    OTLP_EXPORT_FAILURES.fetch_add(1, Ordering::Relaxed);
+}
 
 /// Queue overflow must remain nonblocking and independent of the resettable log batch.
 pub(crate) fn observe_otlp_span_drop() {
@@ -60,10 +67,34 @@ fn sanitize_label(name: &str) -> String {
     }
 }
 
+// Reject unsafe metric labels rather than logging caller-supplied error text.
+fn code_label(code: Option<&str>) -> String {
+    match code {
+        None | Some("") => String::new(),
+        Some(code) if code.len() <= 64 && code.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_')) => code.to_owned(),
+        _ => "UNKNOWN".to_owned(),
+    }
+}
+
+fn bounded_operation(histograms: &BTreeMap<String, Histogram>, operation: &str) -> String {
+    let op = sanitize_label(operation);
+    if histograms.contains_key(&op) || histograms.len() < MAX_OPERATION_LABELS {
+        op
+    } else {
+        "overflow".to_owned()
+    }
+}
+
+fn count_bounded<K: Ord>(map: &mut BTreeMap<K, u64>, key: K, overflow: K) {
+    let key = if map.contains_key(&key) || map.len() < MAX_COUNTER_SERIES { key } else { overflow };
+    let count = map.entry(key).or_default();
+    *count = count.saturating_add(1);
+}
+
 /// Counts one finished request. `status` 0 means the connection ended before a reply was written.
 pub(crate) fn observe(route: &'static str, status: Option<u16>, code: Option<&str>, elapsed: Duration) {
     let Ok(mut registry) = REGISTRY.lock() else { return };
-    *registry.requests.entry((route, status.unwrap_or(0), code.unwrap_or("").to_string())).or_default() += 1;
+    count_bounded(&mut registry.requests, (route, status.unwrap_or(0), code_label(code)), ("overflow", 0, "UNKNOWN".into()));
     let seconds = elapsed.as_secs_f64();
     let histogram = registry.durations.entry(route).or_default();
     for (slot, bound) in histogram.buckets.iter_mut().zip(BUCKETS) {
@@ -78,8 +109,8 @@ pub(crate) fn observe(route: &'static str, status: Option<u16>, code: Option<&st
 /// Counts one finished operation execution.
 pub(crate) fn observe_operation(operation: &str, status: u16, code: Option<&str>, elapsed: Duration) {
     let Ok(mut registry) = REGISTRY.lock() else { return };
-    let op = sanitize_label(operation);
-    *registry.operations.entry((op.clone(), status, code.unwrap_or("").to_string())).or_default() += 1;
+    let op = bounded_operation(&registry.operation_durations, operation);
+    count_bounded(&mut registry.operations, (op.clone(), status, code_label(code)), ("overflow".into(), 0, "UNKNOWN".into()));
     let seconds = elapsed.as_secs_f64();
     let histogram = registry.operation_durations.entry(op).or_default();
     for (slot, bound) in histogram.buckets.iter_mut().zip(BUCKETS) {
@@ -94,12 +125,12 @@ pub(crate) fn observe_operation(operation: &str, status: u16, code: Option<&str>
 /// Counts one finished durable job attempt or outcome.
 pub(crate) fn observe_job(operation: &str, state: &str, code: Option<&str>, elapsed: Duration) {
     let Ok(mut registry) = REGISTRY.lock() else { return };
-    let op = sanitize_label(operation);
+    let op = bounded_operation(&registry.job_durations, operation);
     let state_str = match state {
         "SUCCEEDED" | "FAILED" | "RETRY" | "CANCELLED" => state.to_string(),
-        _ => sanitize_label(state),
+        _ => "UNKNOWN".to_owned(),
     };
-    *registry.jobs.entry((op.clone(), state_str, code.unwrap_or("").to_string())).or_default() += 1;
+    count_bounded(&mut registry.jobs, (op.clone(), state_str, code_label(code)), ("overflow".into(), "UNKNOWN".into(), "UNKNOWN".into()));
     let seconds = elapsed.as_secs_f64();
     let histogram = registry.job_durations.entry(op).or_default();
     for (slot, bound) in histogram.buckets.iter_mut().zip(BUCKETS) {
@@ -116,6 +147,7 @@ pub type DurationHistogramData = (String, Vec<(f64, u64)>, u64, f64);
 #[derive(Clone, Debug, Default)]
 pub struct MetricsSnapshot {
     pub otlp_spans_dropped: u64,
+    pub otlp_export_failures: u64,
     pub requests: Vec<((String, u16, String), u64)>,
     pub request_durations: Vec<DurationHistogramData>,
     pub operations: Vec<((String, u16, String), u64)>,
@@ -129,6 +161,7 @@ pub fn snapshot() -> MetricsSnapshot {
     let Ok(registry) = REGISTRY.lock() else { return MetricsSnapshot::default() };
     MetricsSnapshot {
         otlp_spans_dropped: dropped_span_count(),
+        otlp_export_failures: OTLP_EXPORT_FAILURES.load(Ordering::Relaxed),
         requests: registry.requests.iter().map(|((r, s, c), n)| ((r.to_string(), *s, c.clone()), *n)).collect(),
         request_durations: registry
             .durations
@@ -157,6 +190,9 @@ pub(crate) fn render() -> String {
     out.push_str("# HELP aip_otlp_spans_dropped_total Spans dropped because the OTLP export queue was full.\n");
     out.push_str("# TYPE aip_otlp_spans_dropped_total counter\n");
     out.push_str(&format!("aip_otlp_spans_dropped_total {}\n", dropped_span_count()));
+    out.push_str("# HELP aip_otlp_export_failures_total Failed OTLP HTTP export batches.\n");
+    out.push_str("# TYPE aip_otlp_export_failures_total counter\n");
+    out.push_str(&format!("aip_otlp_export_failures_total {}\n", OTLP_EXPORT_FAILURES.load(Ordering::Relaxed)));
     out.push_str("# HELP aip_requests_total Finished HTTP requests by route, status and AIP error code.\n");
     out.push_str("# TYPE aip_requests_total counter\n");
     for ((route, status, code), n) in &registry.requests {
@@ -246,6 +282,22 @@ mod tests {
         let snap = snapshot();
         assert!(snap.operations.iter().any(|((op, s, c), n)| op == "compute_summary" && *s == 200 && c.is_empty() && *n == 1));
         assert!(snap.jobs.iter().any(|((op, state, c), n)| op == "backup" && state == "SUCCEEDED" && c.is_empty() && *n == 1));
+    }
+
+    #[test]
+    fn unsafe_labels_and_unbounded_series_are_not_exposed() {
+        assert_eq!(code_label(Some("WIRE.BAD_VALUE")), "WIRE.BAD_VALUE");
+        assert_eq!(code_label(Some("secret\"\n")), "UNKNOWN");
+        let mut map = BTreeMap::new();
+        for index in 0..MAX_COUNTER_SERIES + 100 {
+            count_bounded(&mut map, index, usize::MAX);
+        }
+        assert_eq!(map.len(), MAX_COUNTER_SERIES + 1);
+        assert_eq!(map.get(&usize::MAX), Some(&100));
+        assert_eq!(map.values().sum::<u64>(), (MAX_COUNTER_SERIES + 100) as u64);
+        let histograms = (0..MAX_OPERATION_LABELS).map(|n| (format!("op{n}"), Histogram::default())).collect();
+        assert_eq!(bounded_operation(&histograms, "op1"), "op1");
+        assert_eq!(bounded_operation(&histograms, "new"), "overflow");
     }
 
     #[test]
