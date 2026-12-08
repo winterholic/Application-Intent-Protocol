@@ -211,10 +211,26 @@ fn valid_component(value: &str) -> bool {
         && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
-fn valid_media_type(value: &str) -> bool {
+/// The existing bare type/subtype contract, shared by file and object storage
+/// and response writers. This validates metadata, not the actual file bytes.
+pub fn valid_media_type(value: &str) -> bool {
     let Some((kind, subtype)) = value.split_once('/') else { return false };
-    !kind.is_empty()
-        && !subtype.is_empty()
-        && value.len() <= 127
-        && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'+' | b'.' | b'-'))
+    let valid_part = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'.' | b'-'));
+    value.len() <= 127 && valid_part(kind) && valid_part(subtype)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_media_type;
+
+    #[test]
+    fn media_type_requires_exactly_two_nonempty_tokens() {
+        for valid in ["text/plain", "application/vnd.example+json", "image/svg+xml", "APPLICATION/PDF"] {
+            assert!(valid_media_type(valid), "{valid}");
+        }
+        for invalid in ["", "/", "text/", "/plain", "text/plain/extra", "text//plain", "text/plain; charset=utf-8", "text/plain\r\nX: y"] {
+            assert!(!valid_media_type(invalid), "{invalid}");
+        }
+        assert!(!valid_media_type(&format!("text/{}", "x".repeat(123))));
+    }
 }
