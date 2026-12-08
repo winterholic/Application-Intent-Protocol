@@ -1063,7 +1063,7 @@ pub(crate) async fn supervisor(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire
             .await;
             if let Err(code) = admission {
                 let update = if code == "WIRE.DB_UNAVAILABLE" { store.retry(&tx, &lease, code).await } else { store.fail(&tx, &lease, code).await };
-                if update.is_err() || tx.commit().await.is_err() {
+                if !matches!(update, Ok(true)) || tx.commit().await.is_err() {
                     eprintln!("{{\"event\":\"job_admission_failed\"}}");
                     break;
                 }
@@ -1176,7 +1176,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
                 Ok(db) => {
                     let result =
                         if code == "WIRE.DB_UNAVAILABLE" { store.retry(&*db, &lease, code).await } else { store.fail(&*db, &lease, code).await };
-                    let recorded = result.is_ok();
+                    let recorded = matches!(result, Ok(true));
                     if recorded {
                         let _ = db.release().await;
                     }
@@ -1201,7 +1201,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
                 export_job_span(&rt, &lease, "RETRY", Some("WIRE.WORKER_FAILED"), started);
                 let recorded = match connect(&rt).await {
                     Ok(db) => {
-                        let recorded = store.retry(&*db, &lease, "WIRE.WORKER_FAILED").await.is_ok();
+                        let recorded = matches!(store.retry(&*db, &lease, "WIRE.WORKER_FAILED").await, Ok(true));
                         if recorded {
                             let _ = db.release().await;
                         }
@@ -1443,16 +1443,23 @@ async fn settle_attempt(
         Ok(())
     }
     .await;
-    let settled = async {
-        checked?;
-        let pending: bool = tx
-            .query_one(&format!("SELECT EXISTS(SELECT 1 FROM {s}.aip_effects WHERE run_id=$1 AND state IN ('PENDING','UNKNOWN'))"), &[&lease.run_id])
-            .await
-            .map_err(db_error)?
-            .get(0);
-        settlement_result(result, pending)
-    }
-    .await;
+    // A transient failure of settlement itself is not the worker's outcome.
+    // In particular it must not replace a known COMMIT_UNKNOWN with DB_UNAVAILABLE
+    // and schedule the business operation again.
+    let settled = match checked {
+        Err("WIRE.DB_UNAVAILABLE") => return Settlement::Transient("settlement guard"),
+        Err(code) => Err(code),
+        Ok(()) => {
+            let pending = match tx
+                .query_one(&format!("SELECT EXISTS(SELECT 1 FROM {s}.aip_effects WHERE run_id=$1 AND state IN ('PENDING','UNKNOWN'))"), &[&lease.run_id])
+                .await
+            {
+                Ok(row) => row.get::<_, bool>(0),
+                Err(_) => return Settlement::Transient("settlement effects lookup"),
+            };
+            settlement_result(result, pending)
+        }
+    };
     let (job_state, job_code) = match &settled {
         Ok(_) => ("SUCCEEDED", None),
         Err(code) if retryable(rt, &lease.operation, code) => ("RETRY", Some(*code)),
@@ -1467,7 +1474,31 @@ async fn settle_attempt(
     match updated {
         Ok(true) => {}
         Ok(false) => {
-            eprintln!("{{\"event\":\"job_outcome_update_rejected\",\"id\":\"{}\",\"epoch\":{}}}", lease.run_id, lease.epoch);
+            // Observe only lifecycle metadata, not job inputs or outputs. Distinguish
+            // lease expiry from an epoch/owner mismatch before changing retry policy.
+            let eligibility = tx
+                .query_opt(
+                    &format!("SELECT state,lease_epoch=$2,COALESCE(lease_owner=$3,false),owner=$4,COALESCE(lease_until>clock_timestamp(),false),COALESCE(attempt_deadline>clock_timestamp(),false),run_deadline>clock_timestamp() FROM {s}.aip_jobs WHERE id=$1"),
+                    &[&lease.run_id, &lease.epoch, &lease.worker, &lease.owner],
+                )
+                .await;
+            let lifecycle = match eligibility {
+                Ok(Some(row)) => json!({
+                    "state":row.get::<_, String>(0),
+                    "epochMatches":row.get::<_, bool>(1),
+                    "workerMatches":row.get::<_, bool>(2),
+                    "ownerMatches":row.get::<_, bool>(3),
+                    "leaseLive":row.get::<_, bool>(4),
+                    "attemptLive":row.get::<_, bool>(5),
+                    "runLive":row.get::<_, bool>(6)
+                }),
+                Ok(None) => json!({"missing":true}),
+                Err(_) => json!({"unavailable":true}),
+            };
+            eprintln!(
+                "{}",
+                json!({"event":"job_outcome_update_rejected","id":lease.run_id.to_string(),"epoch":lease.epoch,"desiredState":job_state,"code":job_code,"lifecycle":lifecycle})
+            );
             return Settlement::Transient("outcome update rejected");
         }
         // A failed statement aborted the transaction: committing it would record nothing.
