@@ -34,14 +34,26 @@ pub struct OtlpConfig {
 
 impl OtlpConfig {
     pub fn validate(&self) -> std::io::Result<()> {
-        if !self.endpoint.starts_with("http://") && !self.endpoint.starts_with("https://") {
-            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "otlp.endpoint must begin with http:// or https://"));
+        let endpoint = reqwest::Url::parse(&self.endpoint)
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid otlp.endpoint URL"))?;
+        if !matches!(endpoint.scheme(), "http" | "https")
+            || endpoint.host_str().is_none()
+            || !endpoint.username().is_empty()
+            || endpoint.password().is_some()
+            || endpoint.query().is_some()
+            || endpoint.fragment().is_some()
+        {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid otlp.endpoint authority or URL fields"));
         }
         if !(100..=60_000).contains(&self.timeout_ms) {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "otlp.timeout_ms must be between 100 and 60000"));
         }
         for (k, v) in &self.headers {
-            if k.is_empty() || k.len() > 128 || v.len() > 512 {
+            if k.is_empty() || k.len() > 128 || v.len() > 512
+                || reqwest::header::HeaderName::from_bytes(k.as_bytes()).is_err()
+                || reqwest::header::HeaderValue::from_str(v).is_err()
+                || ["host", "content-length", "transfer-encoding", "content-type", "connection"].iter().any(|name| k.eq_ignore_ascii_case(name))
+            {
                 return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid otlp header name or value"));
             }
         }
@@ -124,7 +136,11 @@ impl OtlpExporter {
         let dropped_bg = dropped.clone();
 
         let client =
-            reqwest::Client::builder().timeout(Duration::from_millis(config.timeout_ms)).build().map_err(|e| std::io::Error::other(e.to_string()))?;
+            reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_millis(config.timeout_ms))
+                .build()
+                .map_err(|_| std::io::Error::other("OTLP HTTP client configuration failed"))?;
 
         let traces_url = format!("{}/v1/traces", config.endpoint.trim_end_matches('/'));
         let metrics_url = format!("{}/v1/metrics", config.endpoint.trim_end_matches('/'));
@@ -134,6 +150,8 @@ impl OtlpExporter {
             let mut span_batch: Vec<SpanData> = Vec::with_capacity(64);
             let mut trace_flush_interval = tokio::time::interval(Duration::from_millis(500));
             let mut metric_flush_interval = tokio::time::interval(Duration::from_secs(2));
+            trace_flush_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            metric_flush_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
             loop {
                 tokio::select! {
@@ -176,7 +194,7 @@ impl OtlpExporter {
 
     /// Enqueues one finished span. Never blocks the caller task.
     pub fn export_span(&self, span: SpanData) {
-        if let Err(mpsc::error::TrySendError::Full(_)) = self.tx.try_send(span) {
+        if self.tx.try_send(span).is_err() {
             self.dropped.fetch_add(1, Ordering::Relaxed);
             crate::metrics::observe_otlp_span_drop();
         }
@@ -277,7 +295,9 @@ async fn send_traces(client: &reqwest::Client, url: &str, headers: &HashMap<Stri
     for (k, v) in headers {
         req = req.header(k, v);
     }
-    let _ = req.send().await;
+    if !req.send().await.is_ok_and(|response| response.status().is_success()) {
+        crate::metrics::observe_otlp_export_failure();
+    }
 }
 
 fn to_otlp_histogram_points(durations: &[crate::metrics::DurationHistogramData], attr_key: &str, now: &str) -> Vec<Value> {
@@ -317,7 +337,7 @@ async fn send_metrics(client: &reqwest::Client, url: &str, headers: &HashMap<Str
     if snap.otlp_spans_dropped > 0 {
         metrics.push(json!({
             "name": "aip_otlp_spans_dropped_total",
-            "description": "Spans dropped because the OTLP export queue was full",
+            "description": "Spans dropped because the OTLP export queue was full or closed",
             "unit": "1",
             "sum": {
                 "dataPoints": [{"timeUnixNano": now, "asInt": snap.otlp_spans_dropped.to_string(), "attributes": []}],
@@ -326,6 +346,17 @@ async fn send_metrics(client: &reqwest::Client, url: &str, headers: &HashMap<Str
             }
         }));
     }
+
+    metrics.push(json!({
+        "name": "aip_otlp_export_failures_total",
+        "description": "Failed OTLP HTTP export batches",
+        "unit": "1",
+        "sum": {
+            "dataPoints": [{"timeUnixNano": now, "asInt": snap.otlp_export_failures.to_string(), "attributes": []}],
+            "aggregationTemporality": 2,
+            "isMonotonic": true
+        }
+    }));
 
     // Requests counter
     if !snap.requests.is_empty() {
@@ -484,7 +515,9 @@ async fn send_metrics(client: &reqwest::Client, url: &str, headers: &HashMap<Str
     for (k, v) in headers {
         req = req.header(k, v);
     }
-    let _ = req.send().await;
+    if !req.send().await.is_ok_and(|response| response.status().is_success()) {
+        crate::metrics::observe_otlp_export_failure();
+    }
 }
 
 #[cfg(test)]
@@ -516,6 +549,17 @@ mod tests {
         }
         let after = count().expect("scrape must expose the dropped-span counter");
         assert_eq!(after - before, 5000 - 4096);
+    }
+
+    #[test]
+    fn configuration_rejects_unsafe_urls_and_headers_before_start() {
+        for endpoint in ["http://", "https://user:secret@collector", "https://collector?key=x", "https://collector#fragment", "file:///tmp/trace"] {
+            assert!(OtlpConfig { endpoint: endpoint.into(), headers: HashMap::new(), timeout_ms: 100 }.validate().is_err());
+        }
+        for (name, value) in [("Host", "other"), ("bad header", "x"), ("authorization", "bad\nvalue"), ("Content-Length", "999")] {
+            let headers = [(name.to_owned(), value.to_owned())].into_iter().collect();
+            assert!(OtlpConfig { endpoint: "https://collector".into(), headers, timeout_ms: 100 }.validate().is_err());
+        }
     }
 
     #[test]
