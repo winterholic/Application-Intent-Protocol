@@ -263,3 +263,61 @@ test("readSse does not deliver another buffered event after cancellation", async
   controller.abort();
   await assert.rejects(iterator.next(), (error: any) => error.name === "AbortError");
 });
+
+const readBinding = {
+  fingerprint, idWire: "safe-number-v13",
+  readDescriptors: { Order: { root: true, maxRows: 10, fields: { id: { type: "Id", nullable: false } }, traverse: {} } },
+  extensions: {}, operations: {},
+} as any;
+const readQuery = { read: "Order", select: ["id"], limit: 2 };
+const readFrame = (type: string, rows: unknown[], digest = "b") =>
+  `id: ${digest.repeat(64)}\nevent: message\ndata: ${JSON.stringify({ type, rows })}\n\n`;
+const sessionReply = () => new Response(JSON.stringify({ ok: true, principal: { actorId: "1" }, remainingMs: 60000 }));
+const sseReply = (body: string) => new Response(body, { headers: { "content-type": "text/event-stream" } });
+
+test("product subscribeRead sends a query and fingerprint and validates whole snapshots", async () => {
+  const { connect } = await import("../../../product/sdk/index.ts");
+  const fetcher: typeof fetch = async (url, init) => {
+    if (new URL(String(url)).pathname === "/session") return sessionReply();
+    assert.equal(new URL(String(url)).pathname, "/events/subscribe");
+    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer old");
+    assert.equal(new Headers(init?.headers).get("x-aip-contract"), fingerprint);
+    assert.equal(new Headers(init?.headers).get("accept"), "text/event-stream");
+    assert.equal(init?.redirect, "error");
+    assert.equal(init?.credentials, "omit");
+    assert.deepEqual(JSON.parse(String(init?.body)), { query: readQuery, contractFingerprint: fingerprint });
+    return sseReply(readFrame("snapshot", [{ id: 1 }]) + readFrame("changed", [{ id: 2 }], "c"));
+  };
+  const client = connect("https://aip.invalid", "old", readBinding, fetcher);
+  const frames = [];
+  for await (const frame of client.subscribeRead(readQuery as any)) frames.push(frame);
+  assert.deepEqual(frames, [{ type: "snapshot", rows: [{ id: 1 }] }, { type: "changed", rows: [{ id: 2 }] }]);
+});
+
+test("product subscribeRead refuses malformed rows, out-of-order snapshots and wire errors", async () => {
+  const { connect } = await import("../../../product/sdk/index.ts");
+  for (const [body, code] of [
+    [readFrame("snapshot", [{ id: "1" }]), "CLIENT.PROTOCOL_ERROR"],
+    [readFrame("changed", [{ id: 1 }]), "CLIENT.PROTOCOL_ERROR"],
+    ["event: error\ndata: {\"code\":\"WIRE.UNAUTHENTICATED\"}\n\n", "WIRE.UNAUTHENTICATED"],
+  ]) {
+    const client = connect("https://aip.invalid", "old", readBinding, async url =>
+      new URL(String(url)).pathname === "/session" ? sessionReply() : sseReply(body));
+    await assert.rejects(client.subscribeRead(readQuery as any).next(), (error: any) => error.code === code);
+  }
+});
+
+test("product subscribeRead discards buffered snapshots after session replacement", async () => {
+  const { connect } = await import("../../../product/sdk/index.ts");
+  let subscriptionSignal: AbortSignal | null | undefined;
+  const client = connect("https://aip.invalid", "old", readBinding, async (url, init) => {
+    if (new URL(String(url)).pathname === "/session") return sessionReply();
+    subscriptionSignal = init?.signal;
+    return sseReply(readFrame("snapshot", [{ id: 1 }]) + readFrame("changed", [{ id: 2 }], "c"));
+  });
+  const subscription = client.subscribeRead(readQuery as any);
+  assert.deepEqual((await subscription.next()).value, { type: "snapshot", rows: [{ id: 1 }] });
+  await client.replaceSession("new");
+  assert.equal(subscriptionSignal?.aborted, true);
+  await assert.rejects(subscription.next(), (error: any) => error.name === "ScopeChanged");
+});
