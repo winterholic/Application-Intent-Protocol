@@ -94,6 +94,8 @@ struct OAuthClient {
     token_url: Url,
     client: Client,
     cached: Mutex<Option<(HeaderValue, Instant)>>,
+    refresh: tokio::sync::Mutex<()>,
+    timeout: Duration,
 }
 
 /// Per-endpoint circuit breaker, like Resilience4j or opossum, kept per server process.
@@ -409,15 +411,21 @@ impl Broker {
             Some(breaker) => Some(breaker.admit().ok_or(Error::CircuitOpen)?),
             None => None,
         };
-        if let Some(oauth) = &endpoint.oauth {
-            request = request.header(AUTHORIZATION, oauth.bearer().await?);
-        }
+        let bearer = if let Some(oauth) = &endpoint.oauth {
+            let token = oauth.bearer().await?;
+            request = request.header(AUTHORIZATION, token.clone());
+            Some(token)
+        } else {
+            None
+        };
+        let mut response_status = None;
         let outcome = async {
             // pinned_client disables redirects, proxies and automatic retries. A connect-stage failure therefore
             // precedes the only outbound HTTP attempt; failures after connection stay uncertain.
             let response =
                 request.send().await.map_err(|error| if error.is_connect() { Error::NotSent } else { Error::Transport(error.to_string()) })?;
             let status = response.status();
+            response_status = Some(status.as_u16());
             let retry_after_seconds = response.headers().get(RETRY_AFTER).and_then(parse_retry_after);
             let body = read_bounded(response, endpoint.max_response_bytes).await?;
             let value = if body.is_empty() { Value::Null } else { serde_json::from_slice(&body).map_err(|_| Error::InvalidJsonResponse)? };
@@ -428,14 +436,14 @@ impl Broker {
             // A delayed response from a previous circuit generation cannot close a newer open circuit.
             breaker.record(
                 generation,
-                matches!(&outcome, Err(Error::Transport(_) | Error::NotSent)) || outcome.as_ref().is_ok_and(|response| response.status >= 500),
+                matches!(&outcome, Err(Error::Transport(_) | Error::NotSent)) || response_status.is_some_and(|status| status >= 500),
             );
         }
         // A rejected token (revoked or rotated early) is dropped so the next call fetches a new one.
-        if let Some(oauth) = &endpoint.oauth
-            && outcome.as_ref().is_ok_and(|response| response.status == 401)
+        if let (Some(oauth), Some(token)) = (&endpoint.oauth, &bearer)
+            && response_status == Some(401)
         {
-            oauth.invalidate();
+            oauth.invalidate(token);
         }
         outcome
     }
@@ -562,6 +570,8 @@ fn build_endpoint(config: EndpointConfig) -> Result<(String, Endpoint), Error> {
                 token_url,
                 config: oauth,
                 cached: Mutex::new(None),
+                refresh: tokio::sync::Mutex::new(()),
+                timeout: config.timeout,
             })
         })
         .transpose()?;
@@ -657,9 +667,18 @@ const DEFAULT_TOKEN_LIFETIME: Duration = Duration::from_secs(300);
 const MAX_TOKEN_LIFETIME: Duration = Duration::from_secs(24 * 3600);
 
 impl OAuthClient {
-    /// A cached token is reused until shortly before it expires. Fetching happens without holding the
-    /// lock, so two concurrent misses may fetch twice; both tokens are valid and the later one is kept.
+    /// Coalesce concurrent refreshes. The short cache lock is never held across network I/O.
     async fn bearer(&self) -> Result<HeaderValue, Error> {
+        tokio::time::timeout(self.timeout, self.bearer_inner()).await.map_err(|_| Error::TokenUnavailable)?
+    }
+
+    async fn bearer_inner(&self) -> Result<HeaderValue, Error> {
+        if let Some((token, expires)) = self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref()
+            && Instant::now() < *expires
+        {
+            return Ok(token.clone());
+        }
+        let _refresh = self.refresh.lock().await;
         if let Some((token, expires)) = self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref()
             && Instant::now() < *expires
         {
@@ -695,8 +714,11 @@ impl OAuthClient {
         Ok(value)
     }
 
-    fn invalidate(&self) {
-        *self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    fn invalidate(&self, rejected: &HeaderValue) {
+        let mut cache = self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if cache.as_ref().is_some_and(|(token, _)| token == rejected) {
+            *cache = None;
+        }
     }
 }
 
