@@ -379,13 +379,14 @@ impl ObjectLedger {
     }
 
     /// Takes up to `limit` rows whose time ran out and leases them for `lease_secs`, so concurrent instances and
-    /// retries after a failed store call do not work on the same rows at once.
+    /// retries after a failed store call do not work on the same rows at once. Each new lease advances the
+    /// version so an expired claimant cannot settle a row reclaimed by another reconciler.
     pub async fn claim_due(&self, client: &mut Client, limit: i64, lease_secs: u64) -> Result<Vec<Due>, Error> {
         let lease = checked_secs(lease_secs)?;
         let rows = client
             .query(
                 &format!(
-                    "UPDATE {0} l SET expires_at=clock_timestamp()+make_interval(secs=>$2) \
+                    "UPDATE {0} l SET expires_at=clock_timestamp()+make_interval(secs=>$2),version=l.version+1 \
                      FROM (SELECT owner,object_id FROM {0} WHERE expires_at<=clock_timestamp() ORDER BY expires_at LIMIT $1 FOR UPDATE SKIP LOCKED) due \
                      WHERE l.owner=due.owner AND l.object_id=due.object_id \
                      RETURNING l.owner,l.object_id,l.kind,l.upload_id,l.state,l.bytes,l.version,l.settling",
