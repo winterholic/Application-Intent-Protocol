@@ -255,6 +255,19 @@ async fn mailbox_challenges_are_digests_spent_once_bounded_and_replaced_by_a_new
     );
     assert_eq!(c.redeem(&mut conn, "user-1", Purpose::EmailCode, "333333").await.unwrap(), Verdict::Accepted);
 
+    // A stale delivery failure cannot clear a newer code, another purpose or another subject.
+    c.issue(&mut conn, "user-1", Purpose::EmailCode, "111111", 300).await.unwrap();
+    c.issue(&mut conn, "user-1", Purpose::EmailCode, "222222", 300).await.unwrap();
+    c.issue(&mut conn, "user-1", Purpose::ResetToken, "reset", 300).await.unwrap();
+    c.issue(&mut conn, "user-2", Purpose::EmailCode, "222222", 300).await.unwrap();
+    c.clear_matching(&mut conn, "user-1", Purpose::EmailCode, "111111").await.unwrap();
+    assert_eq!(c.redeem(&mut conn, "user-1", Purpose::EmailCode, "222222").await.unwrap(), Verdict::Accepted);
+    c.issue(&mut conn, "user-1", Purpose::EmailCode, "333333", 300).await.unwrap();
+    c.clear_matching(&mut conn, "user-1", Purpose::EmailCode, "333333").await.unwrap();
+    assert_eq!(c.redeem(&mut conn, "user-1", Purpose::EmailCode, "333333").await.unwrap(), Verdict::Absent);
+    assert_eq!(c.redeem(&mut conn, "user-1", Purpose::ResetToken, "reset").await.unwrap(), Verdict::Accepted);
+    assert_eq!(c.redeem(&mut conn, "user-2", Purpose::EmailCode, "222222").await.unwrap(), Verdict::Accepted);
+
     // Expiry follows the database clock, and clear ends everything of a subject.
     c.issue(&mut conn, "user-1", Purpose::EmailCode, "444444", 300).await.unwrap();
     c.issue(&mut conn, "user-1", Purpose::ResetToken, "token", 300).await.unwrap();
