@@ -127,16 +127,16 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 
 ### HTTP. HTTP·외부 연동 (12개)
 
-- [ ] **HTTP-01 [P1] Ingress adapter** — 기존 고정 AIP protocol 유지, 외부 REST route/method/path/query/header 매핑 대안. **수용:** 기존 클라이언트 계약을 보존하며 정책·validation·budget·journal 통과.
-- [ ] **HTTP-02 [P1] 응답 adapter** — status/header/content-type/typed JSON 및 오류 mapping. **수용:** FastAPI/NestJS식 호환 응답 사례, 민감 header·오류 누출 금지.
-- [ ] **HTTP-03 [P1] Multipart·binary 처리** — 관리형 파일 API 재사용, form metadata/streaming binary 안전한 매핑. **수용:** 크기·MIME·중단·quota·임시 파일 회수.
-- [ ] **HTTP-04 [P1] Outbound streaming** — 관리형 HTTP의 JSON 1MiB 제한과 별도 stream capability 검토. **수용:** chunk backpressure, timeout/cancel, SSRF/allowlist 및 quota.
-- [ ] **HTTP-05 [P1] Streaming operation** — LLM token/점진 응답의 입력·출력·종료·오류 계약. **수용:** 중간 취소·권한 폐기·연결 종료·buffer 제한 및 TS/Python SDK.
+- [ ] **HTTP-01 [P1] Ingress adapter [IN_PROGRESS]** — 기존 고정 AIP protocol 유지, 외부 REST route/method/path/query/header 매핑 대안. **수용:** 기존 클라이언트 계약을 보존하며 정책·validation·budget·journal 통과.
+- [ ] **HTTP-02 [P1] 응답 adapter [IN_PROGRESS]** — status/header/content-type/typed JSON 및 오류 mapping. **수용:** FastAPI/NestJS식 호환 응답 사례, 민감 header·오류 누출 금지.
+- [ ] **HTTP-03 [P1] Multipart·binary 처리 [IN_PROGRESS]** — 관리형 파일 API 재사용, form metadata/streaming binary 안전한 매핑. **수용:** 크기·MIME·중단·quota·임시 파일 회수.
+- [ ] **HTTP-04 [P1] Outbound streaming [IN_PROGRESS]** — 관리형 HTTP의 JSON 1MiB 제한과 별도 stream capability 검토. **수용:** chunk backpressure, timeout/cancel, SSRF/allowlist 및 quota.
+- [ ] **HTTP-05 [P1] Streaming operation [IN_PROGRESS]** — LLM token/점진 응답의 입력·출력·종료·오류 계약. **수용:** 중간 취소·권한 폐기·연결 종료·buffer 제한 및 TS/Python SDK.
 - [ ] **HTTP-06 [P1] 사용자 OAuth authorization code [IN_PROGRESS]** — client credentials와 구별; callback/state/PKCE/token refresh/revoke 및 비밀 저장. **수용:** 사용자별 동시 연동·CSRF·만료·provider 장애.
-- [ ] **HTTP-07 [P2] OpenAPI 호환** — AIP 정본에서 외부 adapter의 스키마·오류 명세 생성. **수용:** 생성 문서와 실제 호출 일치; 별도 계약 중복 금지.
-- [ ] **HTTP-08 [P2] gRPC/외부 protocol** — 실제 필요 사례를 먼저 확인; protocol adapter/기존 gateway 대안. **수용:** 필요시 typed request/stream/auth/budget parity; 불필요하면 근거로 종료.
-- [ ] **HTTP-09 [P1] 결제 연동 모듈** — provider별 결제 요청·서명 webhook·대사·환불 경계 표준화. **수용:** 중복 결제 방지 및 timeout/unknown/환불 장애 시나리오.
-- [ ] **HTTP-10 [P2] 메일·SMS·Push 모듈** — named integration 기반 template/provider adapter와 retry. **수용:** 수신자 권한·중복 발송·provider 장애·비밀 보호.
+- [ ] **HTTP-07 [P2] OpenAPI 호환 [IN_PROGRESS]** — AIP 정본에서 외부 adapter의 스키마·오류 명세 생성. **수용:** 생성 문서와 실제 호출 일치; 별도 계약 중복 금지.
+- [ ] **HTTP-08 [P2] gRPC/외부 protocol [IN_PROGRESS]** — 실제 필요 사례를 먼저 확인; protocol adapter/기존 gateway 대안. **수용:** 필요시 typed request/stream/auth/budget parity; 불필요하면 근거로 종료.
+- [ ] **HTTP-09 [P1] 결제 연동 모듈 [IN_PROGRESS]** — provider별 결제 요청·서명 webhook·대사·환불 경계 표준화. **수용:** 중복 결제 방지 및 timeout/unknown/환불 장애 시나리오.
+- [ ] **HTTP-10 [P2] 메일·SMS·Push 모듈 [IN_PROGRESS]** — named integration 기반 template/provider adapter와 retry. **수용:** 수신자 권한·중복 발송·provider 장애·비밀 보호.
 - [ ] **HTTP-11 [P1] 외부 HTTP 안전성 [IN_PROGRESS]** — 기존 circuit breaker/timeout/SSRF/redirect/response limit 검증 및 필요한 개선. **수용:** DNS 변경·redirect·악성 응답·rate limit·장애 시 journal 일관성.
 - [ ] **HTTP-12 [P2] Webhook 호환·운영 [IN_PROGRESS]** — 기존 서명 검증/발송/구독 관리 기능의 provider 차이와 관측. **수용:** replay·rotation·signature mismatch·중복 전달 및 subscription 폐기.
 
@@ -146,10 +146,10 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [ ] **RT-02 [P1] 재연결·resume [IN_PROGRESS]** — event cursor와 조회 snapshot을 구분, backoff·만료 cursor 복구. **수용:** disconnect/중복/보존 만료/권한 폐기 후 상태 일치.
 - [ ] **RT-03 [P1] 그룹·테넌트 채널** — owner stream에서 조직/채팅방 broadcast·구독 ACL로 확장 검토. **수용:** 교차 조직 유출 금지, membership revoke 및 다중 인스턴스 전달.
 - [ ] **RT-04 [P2] 양방향 실시간 동작** — 메시지 send/receive·presence/typing 등 공통 계약. **수용:** 인증·backpressure·slow consumer·재연결·rate limit.
-- [ ] **RT-05 [P2] 파일 검증** — MIME sniffing·크기·metadata·검역/스캔 adapter. **수용:** 위조 확장자·경로 순회·압축 폭탄 제한 및 권한.
+- [ ] **RT-05 [P2] 파일 검증 [IN_PROGRESS]** — MIME sniffing·크기·metadata·검역/스캔 adapter. **수용:** 위조 확장자·경로 순회·압축 폭탄 제한 및 권한.
 - [ ] **RT-06 [P2] 이미지·문서 변환** — 반복적인 thumbnail/문서 변환을 관리형 job/모듈로 제공할지 검토. **수용:** 실제 fixture 변환 및 sandbox·CPU/메모리·파일 제한.
 - [ ] **RT-07 [P2] CSV/Excel import/export** — streaming parsing, typed validation, bulk 처리·오류 보고. **수용:** 대량 파일, 잘못된 행, formula injection 및 원자성/부분 실패 계약.
-- [ ] **RT-08 [P1] S3/GCS 운영 지원** — MinIO 검증과 실제 AWS/GCS IAM/CORS/multipart/권한 차이 분리. **수용:** 실 provider 증거, 만료/실패/중단 처리; 계정 없으면 검증 대기.
+- [ ] **RT-08 [P1] S3/GCS 운영 지원 [IN_PROGRESS]** — MinIO 검증과 실제 AWS/GCS IAM/CORS/multipart/권한 차이 분리. **수용:** 실 provider 증거, 만료/실패/중단 처리; 계정 없으면 검증 대기.
 - [ ] **RT-09 [P1] 객체 quota·대사** — 기존 reservation ledger와 미계상 객체/늦은 PUT 경계 보완. **수용:** 동시 업로드·만료·직접 쓰기·slow transfer; hard quota 주장 금지.
 - [ ] **RT-10 [P1] RAG 정식 사용 경계** — 기존 RAG 엔진/pg store/provider/SDK 재사용; 권한·tenant·문서 갱신. **수용:** 검색 결과 oracle, 삭제 후 stale 방지, provider 실패 및 비용.
 - [ ] **RT-11 [P2] AI 모델 호출 공통화** — named model provider, typed output, usage budget, HTTP-04/05 연계. **수용:** 취소·token 사용량·오류 및 비밀/데이터 범위.
@@ -429,3 +429,5 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 - 2026-12-08 workflow continuation: 75a46730 Service conformance run 47964349282 stopped on the triggers.rs rustfmt hunk, corrected exactly in 35c1716d. c7726481 introduces a pure internal graph validator/ready batch planner, 83c77011 compiles it in aip-execution, 95687712 bounds dependency identifier allocation and expands invalid graph tests. Candidate bounds 64 steps/256 edges/16 concurrent running steps; deterministic dependency ordering, cycle/duplicate/unknown dependency rejection, independent branches proceed, failed/cancelled ancestors block descendants, uncertain outcomes do not unlock children. Unit regression source covers fan-out/join, limits and invalid snapshots; no Rust toolchain locally, no execution evidence yet. 5217d24c [workflow contract review](workflow-contract-review-2026-12-08.md) compares existing nested jobs/app transitions versus opt-in persisted graph, wait/signal, and compensation alternatives with representative cases and security/cost boundaries. JOB-02/03 implementation partial; JOB-04/05/06 and EXEC-04/05/06/07/09 design/source review started, not implementation completion. No public DSL, wire, fingerprint, storage schema, or worker state change; no actual DAG dispatch or durable workflow migration. Existing release blockers remain. No item promoted to DONE.
 
 - 2026-12-08 outbound HTTP/OAuth continuation: 0ea7a385 fences circuit breaker admission/outcome by generation so an old success or failure cannot alter a newer open/half-open circuit. eee96043 adds bounded single-flight OAuth client-credentials token refresh, compares rejected token before invalidating the cache, records HTTP status before body parsing so non-JSON 5xx and 401 still affect breaker/token management without changing returned parse errors. 26d9b67b exercises concurrent token misses in the existing loopback integration fixture; f51991f9 adds stale 401 cache regression alongside the circuit breaker unit regression. fc9ccef2 applies the exact workflow_plan.rs formatting hunks from Service conformance 47964905929 (previous f0c78ab0 push had 1 pass, 2 failures, 13 cancelled; no complete fresh CI evidence). SEC-06/10 and HTTP-06 track machine-token and secret handling improvements, NOT an authorization-code/PKCE implementation or secret provider. HTTP-11/12 track existing named broker, pinned destination, response bounds and signed webhook infrastructure plus the broker corrections; no new streaming or payment contract. Rust toolchain unavailable locally; tests not executed here. New CI pending; no item promoted to DONE.
+
+- 2026-12-08 HTTP/files continuation: ae4fc6fd CI completed 12/16 workflows successfully, including Service semantic conformance, SDK E2E, DB, concurrency, external brokers and Linux worker jobs. Verify core 147138573427 still fails runtime probe leader ownership observation; Object storage 147138474525, Dependencies and Release Gate failed. Object failure root cause not yet isolated. 1899991f makes the existing bare MIME type/subtype validation reject multiple slashes and adds unit test source; ea11126d and 5551596e share it across object storage and HTTP file response. 96123b92 moves worker file bucket checking into the existing owner/bucket SQL predicate before content retrieval; 418729e8 adds DB regressions. This is metadata validation, not content sniffing/quarantine. Existing malformed stored types may fail validation; no data rewritten. c3f79749 [HTTP adapter review](http-adapter-contract-review-2026-12-08.md) compares external gateway, opt-in typed adapter and unrestricted alternatives for REST/OpenAPI, streaming, multipart and provider modules. HTTP-01/02/03/04/05/07/08/09/10 and RT-05/08 started (mostly source/design review, not feature implementation). No public adapter API, streaming, provider certification or real AWS/GCS testing; no new schema or wire contract. New Rust/PG regression tests not executed locally. No item promoted to DONE.
