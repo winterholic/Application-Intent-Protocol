@@ -187,7 +187,7 @@ pub fn snapshot() -> MetricsSnapshot {
 pub(crate) fn render() -> String {
     let Ok(registry) = REGISTRY.lock() else { return String::new() };
     let mut out = String::new();
-    out.push_str("# HELP aip_otlp_spans_dropped_total Spans dropped because the OTLP export queue was full.\n");
+    out.push_str("# HELP aip_otlp_spans_dropped_total Spans dropped because the OTLP export queue was full or closed.\n");
     out.push_str("# TYPE aip_otlp_spans_dropped_total counter\n");
     out.push_str(&format!("aip_otlp_spans_dropped_total {}\n", dropped_span_count()));
     out.push_str("# HELP aip_otlp_export_failures_total Failed OTLP HTTP export batches.\n");
