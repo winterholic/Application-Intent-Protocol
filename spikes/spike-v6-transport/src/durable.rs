@@ -1682,10 +1682,9 @@ impl Host {
             let id = text(input, "id")?.parse().map_err(|_| "WIRE.BAD_VALUE")?;
             let f = aip_execution::files::Store::new(&s)
                 .map_err(db_error)?
-                .get(&tx, &self.lease.owner, &id)
+                .get_in_bucket(&tx, &self.lease.owner, &id, name)
                 .await
                 .map_err(db_error)?
-                .filter(|f| f.bucket == name)
                 .ok_or("WIRE.NOT_FOUND")?;
             let output = json!({"file":file_json(&f),"base64":B64.encode(&f.bytes)});
             tx.commit().await.map_err(db_error)?;
@@ -1806,8 +1805,7 @@ impl Host {
                     }
                     "get" => {
                         let id = text(input, "id")?.parse().map_err(|_| "WIRE.BAD_VALUE")?;
-                        let f =
-                            files.get(&tx, &self.lease.owner, &id).await.map_err(db_error)?.filter(|f| f.bucket == name).ok_or("WIRE.NOT_FOUND")?;
+                        let f = files.get_in_bucket(&tx, &self.lease.owner, &id, name).await.map_err(db_error)?.ok_or("WIRE.NOT_FOUND")?;
                         json!({"file":file_json(&f),"base64":B64.encode(&f.bytes)})
                     }
                     _ => return Err("WIRE.BAD_REQUEST"),
