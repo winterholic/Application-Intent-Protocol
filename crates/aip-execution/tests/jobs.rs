@@ -506,3 +506,20 @@ async fn trace_id_is_preserved_across_enqueue_and_claim() {
     assert_eq!(lease.run_id.to_string(), enqueued.id);
     assert_eq!(lease.trace_id.as_deref(), Some("4bf92f3577b34da6a3ce929d0e0e4736"));
 }
+
+#[tokio::test]
+async fn concurrent_redrives_only_one_reports_success() {
+    let db = Db::new().await;
+    let store = db.store();
+    let run = store.enqueue(&db.client, new_run("redrive-race", json!({"x":1}))).await.unwrap();
+    let lease = store.claim(&db.client, "worker-a").await.unwrap().unwrap();
+    assert!(store.fail(&db.client, &lease, "WIRE.EXTENSION_ERROR").await.unwrap());
+    let (other, driver) = tokio_postgres::connect(DB, NoTls).await.unwrap();
+    let task = tokio::spawn(driver);
+    let (a, b) = tokio::join!(store.redrive(&db.client, &run.id, "deployment-a"), store.redrive(&other, &run.id, "deployment-a"));
+    let results = [a.unwrap(), b.unwrap()];
+    assert_eq!(results.iter().filter(|result| **result == Redrive::Queued).count(), 1);
+    assert_eq!(results.iter().filter(|result| **result == Redrive::NotFailed).count(), 1);
+    assert_eq!(store.status(&db.client, &run.id, OWNER).await.unwrap().unwrap().state, "QUEUED");
+    task.abort();
+}
