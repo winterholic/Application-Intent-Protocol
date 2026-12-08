@@ -257,7 +257,8 @@ The official TypeScript SDK exposes the same `client.session()` check and return
 
 | 기능 | TypeScript SDK와의 관계 |
 |---|---|
-| 계약 지문 | 고정한 지문을 `x-aip-contract`로 보내고 응답 지문과 비교한다. 지문을 주지 않으면 `/capabilities`가 알려 준 값을 쓴다. 이 경우 배포 변경 감지는 고정했을 때만 의미가 있다 |
+| 계약 지문 | 고정한 지문을 `x-aip-contract`로 보내고 응답 지문과 비교한다. 지문을 주지 않으면 `/capabilities`가 알려 준 값을 쓴다. 미확정 쓰기가 남아 있으면 명시적 재탐색도 다른 지문을 채택하지 못한다. 쓰기가 없을 때 새 지문을 채택할 수 있으므로 생성 binding은 고정 지문을 권장한다 |
+| HTTP 응답 상한 | 기본 Python HTTP transport는 TypeScript와 같은 32MiB 응답 상한과 JSON media type 검사를 적용한다. 호출자가 주입한 transport는 자체 전송 제한을 책임진다. |
 | 쓰기 복구 | 통신 실패·`WIRE.COMMIT_UNKNOWN`·`WIRE.INTERNAL`이면 같은 key·같은 본문으로 다시 보낸다. 재시도에서 실행 전 거부를 받으면 확정으로 보지 않고 `WriteUnsettled`를 던진다. 같은 key에 다른 본문은 `WIRE.IDEMPOTENCY_MISMATCH` |
 | 세션 교체 | `replace_session(token)`은 같은 principal일 때만 바꾸고 미확정 쓰기를 다시 확정한다. 다른 사용자면 `ScopeConflict` |
 | 쓰기 확장·create | `client.write_extension(name, input, key=...)`, `client.create(resource, values, key=...)`. TypeScript의 `writeExtension`·`bundle`과 같은 키 복구를 쓴다. 업무 거절은 `extension_rejection(result)`로 읽는다. 위 "쓰기 확장과 create 호출, 업무 거절" 절 |
