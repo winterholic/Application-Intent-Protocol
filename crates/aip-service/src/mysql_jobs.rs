@@ -1002,6 +1002,23 @@ impl MysqlJobs {
             .map_err(db)?;
         Ok(pending == Some(1))
     }
+
+    // UNKNOWN still blocks success and confirmed cancellation. Only a retry decision
+    // may proceed, and only when every unresolved row is a trusted repeatable native write.
+    async fn pending_only_retryable_native(&self, tx: &mut Transaction<'static>, id: &str) -> Result<bool> {
+        let rows: Vec<(String, Option<String>)> = tx
+            .exec(
+                format!("SELECT state,CAST(result AS CHAR) FROM {} WHERE run_id=? AND state IN ('PENDING','UNKNOWN')", self.table("aip_effects")),
+                (id,),
+            )
+            .await
+            .map_err(db)?;
+        Ok(!rows.is_empty()
+            && rows.iter().all(|(state, result)| {
+                let marker = result.as_deref().and_then(|value| serde_json::from_str::<Value>(value).ok());
+                state == "UNKNOWN" && marker.is_some_and(|value| value == retryable_native_unknown())
+            }))
+    }
 }
 
 impl RelationalJobs for MysqlJobs {
@@ -1150,7 +1167,11 @@ impl MysqlJobs {
         let updated = if state.as_deref() == Some("CANCEL_REQUESTED") {
             if pending { store.reject_cancel(tx, lease, "WIRE.CANCELLATION_UNCONFIRMED").await } else { store.acknowledge_cancel(tx, lease).await }
         } else {
-            if pending && !matches!(output, Err("WIRE.COMMIT_UNKNOWN")) {
+            let retry_unresolved = pending
+                && retry
+                && output.as_ref().is_err_and(|code| *code != "WIRE.COMMIT_UNKNOWN")
+                && self.pending_only_retryable_native(tx, &lease.run_id.to_string()).await?;
+            if pending && !retry_unresolved && !matches!(output, Err("WIRE.COMMIT_UNKNOWN")) {
                 output = Err("WIRE.EFFECT_UNKNOWN");
             }
             // A principal can be revoked or an implementation changed between the last callback and this COMMIT.
@@ -1173,6 +1194,7 @@ impl MysqlJobs {
             }
             match output {
                 Ok(value) => store.finish_or_fail_oversized(tx, lease, value).await.map(|state| state.is_some()),
+                Err(_) if retry_unresolved => store.retry_after(tx, lease, "WIRE.EFFECT_UNKNOWN", after).await,
                 Err(code) if retry && !pending => store.retry_after(tx, lease, code, after).await,
                 Err(code) => store.fail(tx, lease, code).await,
             }
@@ -1311,6 +1333,10 @@ fn retryable_http_result(result: &Value, webhook: bool, query: bool) -> bool {
         || query && code == "WIRE.BAD_VALUE";
     allowed && *result == json!({"code":code,"retryableHttp":true})
 }
+fn retryable_native_unknown() -> Value {
+    json!({"code":"WIRE.ADAPTER_UNAVAILABLE","retryableNativeUnknown":true})
+}
+
 fn pure_nested_operation(operation: &Value) -> bool {
     operation["effect"] == "none" && operation["access"].as_object().is_some_and(|access| access.is_empty())
 }
@@ -1657,10 +1683,19 @@ impl JobHost {
                     Err(code)
                 }
                 Err(None) => {
-                    tx.exec_drop(format!("UPDATE {table} SET state='UNKNOWN' WHERE run_id=? AND effect_key=?"), (&run, &effect)).await.map_err(db)?;
+                    // Keep uncertainty visible even when repeating the same command is permitted.
+                    // The marker is host-generated; it authorizes scheduling a retry, not success.
+                    let repeatable = spike_v4_worker::external_write_is_repeatable(op, &command);
+                    let marker = repeatable.then(|| retryable_native_unknown().to_string());
+                    tx.exec_drop(
+                        format!("UPDATE {table} SET state='UNKNOWN',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND state IN ('PENDING','UNKNOWN')"),
+                        (marker, &run, &effect),
+                    )
+                    .await
+                    .map_err(db)?;
+                    // An identical UNKNOWN update may legitimately affect zero rows in MySQL.
                     MysqlJobs::commit(fenced).await?;
-                    // Only a repeatable command may be sent again; an unavailable adapter does not establish non-delivery.
-                    if spike_v4_worker::external_write_is_repeatable(op, &command) {
+                    if repeatable {
                         Err("WIRE.ADAPTER_UNAVAILABLE")
                     } else {
                         Err("WIRE.EFFECT_UNKNOWN")
@@ -2908,6 +2943,14 @@ operation job cacheJob {
         let upsert = json!({"key":"doc","command":"update_one","filter":{"video_id":"1"},"update":{"$setOnInsert":{"video_id":"1"}},"upsert":true});
         assert_eq!(host.dispatch("mongo", "docs", &upsert).await.unwrap_err(), "WIRE.ADAPTER_UNAVAILABLE");
         assert_eq!(count("UNKNOWN").await, 2, "repeatable unavailable writes retain unresolved outcomes");
+        // Exercise the actual run-level retry decision, not just dispatch twice under one lease.
+        runtime.settle(&lease, Err("WIRE.RETRY_LATER"), true, None).await.unwrap();
+        let status = jobs.status(&mut conn, &lease.run_id.to_string(), &lease.owner).await.unwrap().unwrap();
+        assert_eq!(status.state, "QUEUED", "repeatable unresolved writes must not prevent retry");
+        setup.query_drop(format!("UPDATE `{meta}`.aip_jobs SET next_run_at=UTC_TIMESTAMP(6)")).await.unwrap();
+        let next = jobs.claim(&mut conn, "test-retry-dispatcher").await.unwrap().unwrap();
+        assert_eq!(next.epoch, lease.epoch + 1);
+        host.lease = next.clone();
         let before = written();
         assert_eq!(
             host.dispatch("redis", "ext:cache:pool", &json!({"key":"again","command":"set_ex","value":"changed","ttl_seconds":60}))
@@ -2950,6 +2993,11 @@ operation job cacheJob {
         );
         assert_eq!(host.dispatch("mongo", "docs", &increment).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");
         assert_eq!(written(), before, "the unknown writes must not be sent again");
+        let mut fenced = runtime.begin(&grant(1)).await.unwrap();
+        let tx = fenced.as_mut().unwrap();
+        assert!(runtime.pending(tx, &next.run_id.to_string()).await.unwrap());
+        assert!(!runtime.pending_only_retryable_native(tx, &next.run_id.to_string()).await.unwrap());
+        MysqlJobs::commit(fenced).await.unwrap();
 
         // One run makes at most the operator's number of ctx calls (64 unless limits.job_calls raises it).
         let get = json!({"command":"get"});
