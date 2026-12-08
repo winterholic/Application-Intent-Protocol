@@ -1593,10 +1593,11 @@ fn retryable_nested_journal_result(operation: &Value, result: &Value) -> bool {
 
 // An acknowledged not-sent HTTP attempt (or a webhook with stable receiver
 // deduplication) may be reopened, but the original digest must remain bound.
-fn retryable_http_journal_result(result: &Value, webhook: bool) -> bool {
+fn retryable_http_journal_result(result: &Value, webhook: bool, query: bool) -> bool {
     let Some(code) = result["code"].as_str() else { return false };
     let allowed = matches!(code, "WIRE.CIRCUIT_OPEN" | "WIRE.DELIVERY_FAILED" | "WIRE.INTEGRATION_AUTH_FAILED")
-        || webhook && matches!(code, "WIRE.DESTINATION_REJECTED" | "WIRE.BAD_VALUE");
+        || webhook && matches!(code, "WIRE.DESTINATION_REJECTED" | "WIRE.BAD_VALUE")
+        || query && code == "WIRE.BAD_VALUE";
     allowed && *result == json!({"code":code,"retryableHttp":true})
 }
 
@@ -1730,6 +1731,8 @@ impl Host {
             let _ = db.release().await;
             return Ok(output);
         }
+        let webhook = op == "http" && self.rt.broker.as_ref().is_some_and(|broker| broker.is_webhook(name));
+        let query = op == "http" && self.rt.broker.as_ref().is_some_and(|broker| broker.is_query(name));
         let mut prior_webhook_uncertain = false;
         let mut prior_nested_uncertain = false;
         if let Some(row) = tx
@@ -1753,9 +1756,8 @@ impl Host {
             let mut reopened_safe_failure = false;
             if state == "FAILED" {
                 let result: Value = row.get(2);
-                let webhook = self.rt.broker.as_ref().is_some_and(|broker| broker.is_webhook(name));
                 if (op == "jobs" && retryable_nested_journal_result(&self.facts["operations"][name], &result))
-                    || (op == "http" && retryable_http_journal_result(&result, webhook))
+                    || (op == "http" && retryable_http_journal_result(&result, webhook, query))
                 {
                     // The request digest was verified above. Reopen the same journal
                     // entry instead of deleting it and permitting a different input.
@@ -1775,13 +1777,13 @@ impl Host {
                     return Err(if matches!(op, "apply" | "jobs") { data_error(code) } else { step_error(code) });
                 }
             }
-            // Only a webhook subscriber's stable deduplication permits replay of an
-            // unresolved intent. A failure of that replay cannot prove the first send failed.
+            // A webhook subscriber deduplicates and query endpoints only read.
+            // A failed webhook resend cannot prove the first send failed.
             if op == "http" && !reopened_safe_failure {
-                if !self.rt.broker.as_ref().is_some_and(|broker| broker.is_webhook(name)) {
+                if !webhook && !query {
                     return Err("WIRE.EFFECT_UNKNOWN");
                 }
-                prior_webhook_uncertain = true;
+                prior_webhook_uncertain = webhook;
             }
             if op == "jobs" && !reopened_safe_failure {
                 prior_nested_uncertain = true;
@@ -1893,6 +1895,8 @@ impl Host {
                         Err(aip_execution::integrations::Error::CircuitOpen) => Err(Some("WIRE.CIRCUIT_OPEN")),
                         Err(aip_execution::integrations::Error::NotSent) => Err(Some("WIRE.DELIVERY_FAILED")),
                         Err(aip_execution::integrations::Error::TokenUnavailable) => Err(Some("WIRE.INTEGRATION_AUTH_FAILED")),
+                        Err(aip_execution::integrations::Error::InvalidQuery) => Err(Some("WIRE.BAD_VALUE")),
+                        Err(_) if query => Err(Some("WIRE.DELIVERY_FAILED")),
                         Err(_) => Err(None),
                     }
                 };
@@ -1900,6 +1904,10 @@ impl Host {
                 let tx = db.transaction().await.map_err(db_error)?;
                 guard(&tx, &self.rt, &self.grant).await?;
                 locked_lease(&tx, &self.rt, &self.lease).await?;
+                self.authorize_active(&tx).await?;
+                if bundle(&self.rt)? != self.lease.implementation {
+                    return Err("WIRE.IMPLEMENTATION_CHANGED");
+                }
                 let result = match response {
                     Ok(result) => result,
                     Err(Some(_)) if prior_webhook_uncertain => {
@@ -2239,17 +2247,19 @@ mod safety_tests {
     #[test]
     fn http_retry_marker_only_allows_acknowledged_safe_failures() {
         for code in ["WIRE.CIRCUIT_OPEN", "WIRE.DELIVERY_FAILED", "WIRE.INTEGRATION_AUTH_FAILED"] {
-            assert!(retryable_http_journal_result(&json!({"code":code,"retryableHttp":true}), false));
+            assert!(retryable_http_journal_result(&json!({"code":code,"retryableHttp":true}), false, false));
         }
         for code in ["WIRE.BAD_VALUE", "WIRE.DESTINATION_REJECTED"] {
             let marker = json!({"code":code,"retryableHttp":true});
-            assert!(retryable_http_journal_result(&marker, true));
-            assert!(!retryable_http_journal_result(&marker, false));
+            assert!(retryable_http_journal_result(&marker, true, false));
+            assert!(!retryable_http_journal_result(&marker, false, false));
         }
         for code in ["WIRE.EFFECT_UNKNOWN", "WIRE.COMMIT_UNKNOWN", "WIRE.WORKER_FAILED"] {
-            assert!(!retryable_http_journal_result(&json!({"code":code,"retryableHttp":true}), true));
+            assert!(!retryable_http_journal_result(&json!({"code":code,"retryableHttp":true}), true, false));
         }
-        assert!(!retryable_http_journal_result(&json!({"code":"WIRE.DELIVERY_FAILED"}), true));
+        assert!(!retryable_http_journal_result(&json!({"code":"WIRE.DELIVERY_FAILED"}), true, false));
+        assert!(retryable_http_journal_result(&json!({"code":"WIRE.BAD_VALUE","retryableHttp":true}), false, true));
+        assert!(!retryable_http_journal_result(&json!({"code":"WIRE.DESTINATION_REJECTED","retryableHttp":true}), false, true));
     }
 
     #[test]
