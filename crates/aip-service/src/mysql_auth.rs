@@ -740,8 +740,8 @@ impl CredentialService {
         let request = json!({"to": email, "template": "email-verification", "code": code, "expires_in_secs": mail.code_ttl});
         let sent = mail.broker.call(&mail.integration, &request).await;
         if !sent.as_ref().is_ok_and(|answer| (200..300).contains(&answer.status)) {
-            // A code nobody received must not stay redeemable.
-            self.challenges.clear(&mut conn, &subject).await.map_err(db)?;
+            // Do not erase a different challenge issued while this delivery was in flight.
+            self.challenges.clear_matching(&mut conn, &subject, Purpose::EmailCode, &code).await.map_err(db)?;
             return Err(Fail::Status(503, "WIRE.ADAPTER_UNAVAILABLE", "mail_failed"));
         }
         Ok(AuthReply { status: 200, body: json!({"ok": true, "message": "인증번호가 발송되었습니다."}), set_cookie: None })
