@@ -40,3 +40,6 @@ pub mod encryption;
 pub mod read_opener;
 pub mod rekey;
 pub mod write_sealer;
+
+#[doc(hidden)]
+pub mod workflow_plan;
