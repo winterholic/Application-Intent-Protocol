@@ -42,7 +42,7 @@ console.log(result.answer, result.citations);
 
 HTTP 경로는 POST /rag/search, /rag/answer, /rag/index, /rag/delete다. Bearer와 x-aip-contract가 필요하다. 활성화와 client 색인 허용 여부는 인증된 capability catalog에서 탐색한다. 고정 입력 필드만 허용하고 응답의 계약 지문도 검사한다.
 
-색인·삭제의 client 접근은 기본 false다. client_index:true를 설정하면 인증된 사용자가 자신의 corpus 문서를 수정할 수 있다. 이때 모든 corpus에 `max_owner_chunks`(principal 하나가 쓸 수 있는 chunk 수, `max_document_chunks` 이상 `max_corpus_chunks` 이하)를 지정해야 시작한다. 한 사용자가 corpus를 채워 다른 사용자의 색인을 막는 일을 막고 검색이 메모리에 올리는 chunk 수도 이 값으로 묶인다. `max_corpus_chunks`는 전체 상한으로 남으므로 `예상 사용자 수 × max_owner_chunks` 이하로 두어야 한 사용자의 몫이 보장된다. 업무 승인 정책이 필요하면 이 옵션을 열지 않고 신뢰한 서버에서 RagEngine::index_document와 delete_document를 호출한다. 허용한 배포에서만 다음 API를 쓴다.
+색인·삭제의 client 접근은 기본 false다. client_index:true를 설정하면 인증된 사용자가 자신의 corpus 문서를 수정할 수 있다. 이때 모든 corpus에 `max_owner_chunks`(principal 하나가 쓸 수 있는 chunk 수, `max_document_chunks` 이상 `max_corpus_chunks` 이하)를 지정해야 시작한다. 한 사용자가 corpus를 채워 다른 사용자의 색인을 막는 일을 막고 검색이 메모리에 올리는 chunk 수도 이 값으로 묶인다. `max_corpus_chunks`는 전체 상한으로 남으므로 `예상 사용자 수 × max_owner_chunks` 이상으로 두어야 예상 사용자 모두가 각 상한까지 사용할 수 있다(엔진 전체 용량 상한도 적용). 업무 승인 정책이 필요하면 이 옵션을 열지 않고 신뢰한 서버에서 RagEngine::index_document와 delete_document를 호출한다. 허용한 배포에서만 다음 API를 쓴다.
 
 ```ts
 await client.rag.index("manuals", "return-policy-v1", "사내 반품 정책", plainText);
@@ -51,7 +51,7 @@ await client.rag.delete("manuals", "return-policy-v1");
 
 ## 영속성과 실행 경계
 
-기본 저장소는 PostgreSQL JSONB vector와 실행 엔진의 exact cosine 검색이다. pgvector 설치가 필요 없으며 owner·corpus 조건을 저장소 조회에 적용한다. 문서 재색인은 기존 chunk와 transaction으로 교체한다. corpus 용량 확인과 교체는 advisory transaction lock으로 직렬화한다. embedding profile이 달라진 문서는 재색인 전 검색에서 거부한다.
+기본 저장소는 PostgreSQL JSONB vector와 실행 엔진의 exact cosine 검색이다. pgvector 설치가 필요 없으며 owner·corpus 조건을 저장소 조회에 적용한다. 문서 재색인은 기존 chunk와 transaction으로 교체한다. corpus 용량 확인과 교체는 advisory transaction lock으로 직렬화한다. embedding profile이 달라진 문서는 재색인 전 검색에서 거부한다. 교체형 저장소에서도 반환된 owner·corpus를 엔진이 다시 검사한다. 문서 청크 상한은 반복 청크를 할당하기 전에 검사하고, 각 embedding batch의 결과 개수가 입력과 다르면 색인을 중단한다. 검색 전용 corpus의 답변 요청은 embedding 호출 전에 거부한다.
 
 서비스는 앱 schema 이름에서 파생한 aip_infra_<digest> schema에 저장하여 앱 migration 구조 지문에 인프라 테이블을 섞지 않는다. 별도 schema의 백업·삭제와 전용 RAG pool의 연결 예산은 [인프라 운영 경계](INFRASTRUCTURE.md)를 따른다.
 
