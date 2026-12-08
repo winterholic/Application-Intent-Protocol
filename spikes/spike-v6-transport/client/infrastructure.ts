@@ -196,7 +196,10 @@ export async function* readSse(response: Response, signal?: AbortSignal): AsyncG
           protocolError();
         }
         pending += decoded!;
-        for (const event of drainLines()) yield event;
+        for (const event of drainLines()) {
+          if (signal?.aborted) throw signal.reason ?? new DOMException("SSE 읽기가 취소되었습니다", "AbortError");
+          yield event;
+        }
         if (new TextEncoder().encode(pending).byteLength > MAX_SSE_LINE_BYTES) protocolError();
       }
     }
@@ -207,9 +210,12 @@ export async function* readSse(response: Response, signal?: AbortSignal): AsyncG
       protocolError();
     }
     pending += tail!;
-    for (const event of drainLines(true)) yield event;
-    const finalEvent = dispatch();
-    if (finalEvent) yield finalEvent;
+    for (const event of drainLines(true)) {
+      if (signal?.aborted) throw signal.reason ?? new DOMException("SSE 읽기가 취소되었습니다", "AbortError");
+      yield event;
+    }
+    // EOF is not a frame delimiter. A disconnect may have truncated a payload;
+    // never publish an unterminated event or advance its resume cursor.
   } finally {
     signal?.removeEventListener("abort", onAbort);
     await reader.cancel().catch(() => {});
