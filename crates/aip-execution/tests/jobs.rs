@@ -116,8 +116,15 @@ async fn retry_limit_and_run_deadline_make_run_terminal() {
     input.max_attempts = 1;
     let run = store.enqueue(&db.client, input).await.unwrap();
     let lease = store.claim(&db.client, "worker-a").await.unwrap().unwrap();
-    store.retry(&db.client, &lease, "worker crashed").await.unwrap();
-    assert_eq!(store.status(&db.client, &run.id, "https://issuer.example|subject-1").await.unwrap().unwrap().state, "FAILED");
+    assert_eq!(store.retry_after_state(&db.client, &lease, "worker crashed", None).await.unwrap(), Some("FAILED"));
+    assert_eq!(store.status(&db.client, &run.id, OWNER).await.unwrap().unwrap().state, "FAILED");
+    assert_eq!(store.retry_after_state(&db.client, &lease, "worker crashed", None).await.unwrap(), None);
+    assert!(store.claim(&db.client, "worker-b").await.unwrap().is_none());
+
+    let queued = store.enqueue(&db.client, new_run("k2", json!({"x":2}))).await.unwrap();
+    let lease = store.claim(&db.client, "worker-b").await.unwrap().unwrap();
+    assert_eq!(store.retry_after_state(&db.client, &lease, "temporary failure", None).await.unwrap(), Some("QUEUED"));
+    assert_eq!(store.status(&db.client, &queued.id, OWNER).await.unwrap().unwrap().state, "QUEUED");
 }
 
 /// Milliseconds from now until the next attempt and the extra run budget, read from the row.

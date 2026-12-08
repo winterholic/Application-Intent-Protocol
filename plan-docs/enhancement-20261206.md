@@ -110,3 +110,7 @@
 - `4a615795`, `c021d835`, `b9cc2690` CORE-03/05/07: runtime scalar, SQL 생성, migration에 각각 존재하던 동일 normalized Decimal descriptor parser를 spike-v2-read::scalar::decimal_type으로 공통화. 기존 precision 1..38, scale 0..precision, 정규화된 ASCII 십진 표기 규칙 및 nullable 처리 위치 유지. 정상 DDL 및 wire 계약 변경 의도 없음. 경계/비정규 descriptor 회귀 소스 추가. DSL 원문 parser와 compiler literal validation 자체는 변경하지 않음.
 - `351f964f` RUN-10/11: 신규 또는 안전하게 재개한 managed nested job에서 worker launch가 실패하여 invocation이 시작되지 않은 경우 기존 request_digest 보존한 FAILED retryableBeforeInvoke marker로 전환. 동일 입력의 재시도 허용. 이전 unresolved intent가 있는 managed child는 후속 launch 실패만으로 기존 실행 불확실성을 해소하지 않음. 기존 pure marker 유지, 일반 managed 실행 도중 실패와 불확실한 효과의 자동 재시도 범위 확대 없음. marker 회귀 보완. DB DDL 변경 없음.
 - 검증: 원격 소스/동일 parser 규칙 및 worker launch/invoke 분리 경로 대조, main 반영 확인. Rust build/fmt/clippy, 회귀 실행, PostgreSQL journal recovery 및 worker startup fault injection 미실시. 기존 10묶음 부분 반영 유지. 출시/태그/패키지 게시/운영 DB 변경 없음.
+
+### 13차 durable retry 관측 정합성 (기준 821850f7)
+- RUN-09/10, DX-11: PostgreSQL job retry UPDATE가 실제 상태를 RETURNING하도록 별도 retry_after_state를 추가하고 기존 bool API는 유지. 최종 시도에서 FAILED가 저장되면 메트릭/OTLP도 FAILED로 분류. settlement COMMIT ACK 복구 역시 실제 예상 상태를 대조하며, 기동/재인가 실패는 기록 성공 이후에만 관측한다. lease CAS, 재시도 횟수/기한, 외부 effect 재전송 정책 및 wire/DDL은 변경하지 않음.
+- 회귀 소스: 마지막 attempt FAILED, stale lease None, 다음 claim 불가, 재시도 가능 QUEUED 검증. 실행·fmt/clippy는 CI 전 미검증. 출시/태그/패키지 게시/운영 DB 변경 없음.

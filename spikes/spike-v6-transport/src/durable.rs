@@ -1172,22 +1172,26 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
     let caller = match admitted {
         Ok(c) => c,
         Err(code) => {
-            let state = if code == "WIRE.DB_UNAVAILABLE" { "RETRY" } else { "FAILED" };
-            crate::metrics::observe_job(&lease.operation, state, Some(code), started.elapsed());
-            export_job_span(&rt, &lease, state, Some(code), started);
             let recorded = match connect(&rt).await {
                 Ok(db) => {
-                    let result =
-                        if code == "WIRE.DB_UNAVAILABLE" { store.retry(&*db, &lease, code).await } else { store.fail(&*db, &lease, code).await };
-                    let recorded = matches!(result, Ok(true));
-                    if recorded {
+                    let result = if code == "WIRE.DB_UNAVAILABLE" {
+                        store.retry_after_state(&*db, &lease, code, None).await
+                    } else {
+                        store.fail(&*db, &lease, code).await.map(|changed| changed.then_some("FAILED"))
+                    };
+                    let state = result.ok().flatten();
+                    if state.is_some() {
                         let _ = db.release().await;
                     }
-                    recorded
+                    state
                 }
-                Err(_) => false,
+                Err(_) => None,
             };
-            if !recorded {
+            if let Some(state) = recorded {
+                let state = if state == aip_execution::JOB_STATE_QUEUED { "RETRY" } else { state };
+                crate::metrics::observe_job(&lease.operation, state, Some(code), started.elapsed());
+                export_job_span(&rt, &lease, state, Some(code), started);
+            } else {
                 // The lease expires and the usual recovery claims the run again.
                 eprintln!("{{\"event\":\"job_outcome_not_recorded\",\"id\":\"{}\",\"code\":\"{code}\"}}", lease.run_id);
             }
@@ -1200,19 +1204,21 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
         {
             Ok(w) => w,
             Err(_) => {
-                crate::metrics::observe_job(&lease.operation, "RETRY", Some("WIRE.WORKER_FAILED"), started.elapsed());
-                export_job_span(&rt, &lease, "RETRY", Some("WIRE.WORKER_FAILED"), started);
                 let recorded = match connect(&rt).await {
                     Ok(db) => {
-                        let recorded = matches!(store.retry(&*db, &lease, "WIRE.WORKER_FAILED").await, Ok(true));
-                        if recorded {
+                        let state = store.retry_after_state(&*db, &lease, "WIRE.WORKER_FAILED", None).await.ok().flatten();
+                        if state.is_some() {
                             let _ = db.release().await;
                         }
-                        recorded
+                        state
                     }
-                    Err(_) => false,
+                    Err(_) => None,
                 };
-                if !recorded {
+                if let Some(state) = recorded {
+                    let state = if state == aip_execution::JOB_STATE_QUEUED { "RETRY" } else { state };
+                    crate::metrics::observe_job(&lease.operation, state, Some("WIRE.WORKER_FAILED"), started.elapsed());
+                    export_job_span(&rt, &lease, state, Some("WIRE.WORKER_FAILED"), started);
+                } else {
                     eprintln!("{{\"event\":\"job_outcome_not_recorded\",\"id\":\"{}\",\"code\":\"WIRE.WORKER_FAILED\"}}", lease.run_id);
                 }
                 return;
@@ -1325,7 +1331,7 @@ enum Settlement {
 
 #[derive(Clone)]
 struct OutcomeExpectation {
-    /// The state reported in metrics and spans; `RETRY` is persisted as `QUEUED` or `FAILED`.
+    /// The state reported in metrics and spans; `RETRY` is persisted as `QUEUED`.
     state: &'static str,
     code: Option<&'static str>,
     output: Option<Value>,
@@ -1335,7 +1341,7 @@ impl OutcomeExpectation {
     fn matches(&self, row: &tokio_postgres::Row, lease: &Lease) -> bool {
         let stored_state: String = row.get(0);
         let state_matches = match self.state {
-            "RETRY" => stored_state == aip_execution::JOB_STATE_QUEUED || stored_state == "FAILED",
+            "RETRY" => stored_state == aip_execution::JOB_STATE_QUEUED,
             expected => stored_state == expected,
         };
         let epoch: i64 = row.get(1);
@@ -1466,7 +1472,7 @@ async fn settle_attempt(
             settlement_result(result, pending)
         }
     };
-    let (job_state, job_code) = match &settled {
+    let (mut job_state, job_code) = match &settled {
         Ok(_) => ("SUCCEEDED", None),
         Err(code) if retryable(rt, &lease.operation, code) => ("RETRY", Some(*code)),
         Err(code) => ("FAILED", Some(*code)),
@@ -1474,7 +1480,14 @@ async fn settle_attempt(
     let expected_output = settled.as_ref().ok().cloned();
     let updated = match settled {
         Ok(out) => store.finish(&tx, lease, out).await,
-        Err(code) if retryable(rt, &lease.operation, code) => store.retry_after(&tx, lease, code, retry_after_ms).await,
+        Err(code) if retryable(rt, &lease.operation, code) => {
+            store.retry_after_state(&tx, lease, code, retry_after_ms).await.map(|state| {
+                if state == Some("FAILED") {
+                    job_state = "FAILED";
+                }
+                state.is_some()
+            })
+        }
         Err(code) => store.fail(&tx, lease, code).await,
     };
     match updated {

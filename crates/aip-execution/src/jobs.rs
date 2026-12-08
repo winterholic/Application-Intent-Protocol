@@ -186,12 +186,24 @@ impl Store {
     /// extends the run's deadline by what it adds over the default so that the retry is not born expired. The attempt
     /// limit still ends the run.
     pub async fn retry_after(&self, client: &impl GenericClient, lease: &Lease, error: &str, after_ms: Option<i64>) -> Result<bool, Error> {
+        Ok(self.retry_after_state(client, lease, error, after_ms).await?.is_some())
+    }
+
+    /// The actual persisted state of an accepted retry decision, or None for a stale lease.
+    /// A retry request on the last attempt is a terminal failure, not a queued retry.
+    pub async fn retry_after_state(
+        &self,
+        client: &impl GenericClient,
+        lease: &Lease,
+        error: &str,
+        after_ms: Option<i64>,
+    ) -> Result<Option<&'static str>, Error> {
         let table = self.table();
         let default_wait = "LEAST(30000,1000*power(2,LEAST(attempt-1,15)))::bigint";
         let wait = format!("(CASE WHEN $6::bigint IS NULL THEN {default_wait} ELSE LEAST(3600000,GREATEST(1000,$6::bigint)) END)");
         let exhausted = "attempt>=max_attempts OR run_deadline<=clock_timestamp()";
-        let changed = client
-            .execute(
+        let row = client
+            .query_opt(
                 &format!(
                     "UPDATE {table} SET \
                        state=CASE WHEN {exhausted} THEN 'FAILED' ELSE 'QUEUED' END, \
@@ -199,12 +211,19 @@ impl Store {
                        run_deadline=CASE WHEN {exhausted} OR $6::bigint IS NULL THEN run_deadline ELSE run_deadline+(GREATEST(0,{wait}-{default_wait})*interval '1 millisecond') END, \
                        error=$5,lease_owner=NULL,lease_until=NULL, \
                        result_expires_at=CASE WHEN {exhausted} THEN clock_timestamp()+(result_ttl_ms::text||' milliseconds')::interval ELSE NULL END \
-                     WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND owner=$4 AND state='RUNNING' AND lease_until>clock_timestamp() AND attempt_deadline>clock_timestamp() AND run_deadline>clock_timestamp()"
+                     WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND owner=$4 AND state='RUNNING' AND lease_until>clock_timestamp() AND attempt_deadline>clock_timestamp() AND run_deadline>clock_timestamp() RETURNING state"
                 ),
                 &[&lease.run_id, &lease.epoch, &lease.worker, &lease.owner, &error, &after_ms],
             )
             .await?;
-        Ok(changed == 1)
+        match row {
+            None => Ok(None),
+            Some(row) => match row.get::<_, String>(0).as_str() {
+                JOB_STATE_QUEUED => Ok(Some(JOB_STATE_QUEUED)),
+                "FAILED" => Ok(Some("FAILED")),
+                _ => Err(Error::Database("unexpected retry state".into())),
+            },
+        }
     }
 
     pub async fn fail(&self, client: &impl GenericClient, lease: &Lease, code: &str) -> Result<bool, Error> {
