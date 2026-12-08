@@ -1096,20 +1096,20 @@ mod tests {
 
     #[test]
     fn jwks_rejects_malformed_optional_metadata_and_private_material_even_in_skipped_keys() {
-        let valid: Value = serde_json::from_slice(&valid_jwks()).unwrap();
-        assert!(parse_jwks(&serde_json::to_vec(&valid).unwrap()).is_ok());
+        let valid: Value = serde_json::from_slice(&valid_jwks()).expect("valid JWKS fixture");
+        assert!(parse_jwks(&serde_json::to_vec(&valid).expect("serialize JWKS fixture")).is_ok());
         for field in ["alg", "use", "kty"] {
             let mut malformed = valid.clone();
             malformed["keys"][0][field] = Value::Null;
-            assert!(matches!(parse_jwks(&serde_json::to_vec(&malformed).unwrap()), Err(AuthError::Unavailable)));
+            assert!(matches!(parse_jwks(&serde_json::to_vec(&malformed).expect("serialize malformed JWKS fixture")), Err(AuthError::Unavailable)));
         }
         let mut mixed = valid.clone();
-        mixed["keys"].as_array_mut().unwrap().push(serde_json::json!({"kid":"other","kty":"EC","d":"private"}));
-        assert!(matches!(parse_jwks(&serde_json::to_vec(&mixed).unwrap()), Err(AuthError::Unavailable)));
+        mixed["keys"].as_array_mut().expect("fixture keys array").push(serde_json::json!({"kid":"other","kty":"EC","d":"private"}));
+        assert!(matches!(parse_jwks(&serde_json::to_vec(&mixed).expect("serialize mixed JWKS fixture")), Err(AuthError::Unavailable)));
         mixed["keys"][1] = serde_json::json!({"kid":"other","kty":"oct","k":"private"});
-        assert!(matches!(parse_jwks(&serde_json::to_vec(&mixed).unwrap()), Err(AuthError::Unavailable)));
+        assert!(matches!(parse_jwks(&serde_json::to_vec(&mixed).expect("serialize mixed JWKS fixture")), Err(AuthError::Unavailable)));
         mixed["keys"][1] = serde_json::json!({"kid":"other","kty":"EC","alg":"ES256","use":"sig"});
-        assert!(parse_jwks(&serde_json::to_vec(&mixed).unwrap()).is_ok());
+        assert!(parse_jwks(&serde_json::to_vec(&mixed).expect("serialize mixed JWKS fixture")).is_ok());
     }
 
     fn tls_client(ca: &[u8], port: u16) -> reqwest::Client {
