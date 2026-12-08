@@ -883,7 +883,7 @@ pub enum CommitFailure {
     NotSent,
     /// COMMIT을 보낸 뒤 연결이 끊기거나 응답을 해석할 수 없다. 서버가 커밋했는지 이 연결로는 알 수 없다.
     Unknown,
-    /// 서버가 SQLSTATE와 함께 거절했다(제약 위반·직렬화 실패·교착). rollback이 확정이라 호출 경로의 기존 분류를 따른다.
+    /// 서버가 확정적으로 거절했다(제약 위반·직렬화 실패·교착 등). 호출 경로의 기존 분류를 따른다.
     Rejected(tokio_postgres::Error),
 }
 
@@ -906,7 +906,11 @@ pub async fn send_commit(tx: Transaction<'_>, on_send: impl FnOnce()) -> Result<
     on_send();
     match tx.commit().await {
         Ok(()) => Ok(()),
-        Err(e) if connection_failed(&e) => Err(CommitFailure::Unknown),
+        // A server can send an asynchronous termination error while COMMIT is in flight.
+        // Such SQLSTATEs do not prove that the COMMIT was rejected (unlike constraint violations).
+        Err(e) if connection_failed(&e) || e.code().is_some_and(|code| matches!(code.code(), "57P01" | "57P02" | "08007" | "40003")) => {
+            Err(CommitFailure::Unknown)
+        }
         Err(e) => Err(CommitFailure::Rejected(e)),
     }
 }
