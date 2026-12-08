@@ -563,6 +563,9 @@ async fn redis_writes_expire_dedupe_and_restore() {
     assert_eq!(driver.call(&times, list, &json!({"command":"lrange","start":0,"stop":-1})).await.unwrap()["values"], json!(["4", "3", "2"]));
     assert_eq!(driver.call(&times, list, &json!({"command":"lrange","start":1,"stop":1})).await.unwrap()["values"], json!(["3"]));
     assert_eq!(driver.call(&times, list, &json!({"command":"lrange","start":-1})).await.err().map(|e| e.code), Some("WIRE.BAD_VALUE"));
+    for malformed in [json!({"command":"lrange","start":"1"}), json!({"command":"lrange","stop":null}), json!({"command":"lrange","stop":1.5})] {
+        assert_eq!(driver.call(&times, list, &malformed).await.err().map(|e| e.code), Some("WIRE.BAD_VALUE"));
+    }
     assert_eq!(driver.call(&times, list, &json!({"command":"get","start":0})).await.err().map(|e| e.code), Some("WIRE.BAD_VALUE"));
 
     // Bounds and scope.
