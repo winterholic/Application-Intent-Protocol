@@ -204,15 +204,35 @@ async fn jobs_deliver_signed_webhooks_to_public_subscribers_and_can_resend_failu
         assert_eq!(delivered.len(), 1, "{lang:?}: {delivered:?}");
         assert_eq!(delivered[0].0, output["id"].as_str().unwrap(), "{lang:?}");
         assert_eq!(delivered[0].1, json!({"type":"order.paid","order":11}), "{lang:?}");
-        // Rejected and failed deliveries leave no journal entry, so the same key can be sent again later.
-        let keys: Vec<String> = db
-            .query(&format!("SELECT effect_key FROM {schema}.aip_effects WHERE run_id=$1::text::uuid"), &[&id])
+        // Keep the failed intents bound to their original digest; only acknowledged
+        // safe failures may reopen with the same key. A successful delivery is recorded once.
+        let journal = db
+            .query(&format!("SELECT effect_key,state,result,request_digest FROM {schema}.aip_effects WHERE run_id=$1::text::uuid"), &[&id])
             .await
-            .unwrap()
-            .iter()
-            .map(|row| row.get(0))
-            .collect();
-        assert_eq!(keys.len(), 1, "{lang:?}: {keys:?}");
+            .unwrap();
+        assert_eq!(journal.len(), 3, "{lang:?}: expected one success and two retained failures");
+        let mut failed_codes = Vec::new();
+        let mut succeeded = 0;
+        let mut keys = std::collections::HashSet::new();
+        for row in journal {
+            let key: String = row.get(0);
+            let state: String = row.get(1);
+            let result: Value = row.get(2);
+            let digest: String = row.get(3);
+            assert!(keys.insert(key), "{lang:?}: duplicate journal key");
+            assert!(!digest.is_empty(), "{lang:?}: missing request digest");
+            match state.as_str() {
+                "SUCCEEDED" => succeeded += 1,
+                "FAILED" => {
+                    assert_eq!(result["retryableHttp"], true, "{lang:?}: {result}");
+                    failed_codes.push(result["code"].as_str().unwrap().to_owned());
+                }
+                _ => panic!("{lang:?}: unexpected journal state {state}"),
+            }
+        }
+        failed_codes.sort();
+        assert_eq!(succeeded, 1, "{lang:?}");
+        assert_eq!(failed_codes, ["WIRE.DELIVERY_FAILED", "WIRE.DESTINATION_REJECTED"], "{lang:?}");
         server.shutdown().await.unwrap();
     }
 }
