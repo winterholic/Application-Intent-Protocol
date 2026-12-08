@@ -248,9 +248,9 @@ pub fn message_key(id: &str) -> String {
 }
 
 fn declares_message_queue(facts: &Value, queue: &str) -> bool {
-    facts["operations"]
-        .as_object()
-        .is_some_and(|operations| operations.values().any(|operation| operation["kind"] == "job" && operation["access"][format!("messages.{queue}")] == true))
+    facts["operations"].as_object().is_some_and(|operations| {
+        operations.values().any(|operation| operation["kind"] == "job" && operation["access"][format!("messages.{queue}")] == true)
+    })
 }
 
 /// The job key for one committed outbox row; every instance derives the same key.
