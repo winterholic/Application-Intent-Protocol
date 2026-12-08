@@ -1109,6 +1109,8 @@ fn resource_change_details(before: &Value, after: &Value) -> Value {
                 members.insert(section.to_string(), named_changes(&old[section], &new[section]));
             }
         }
+        let exposure_changed =
+            ["exposeRead", "exposeApply", "exposeCreate", "exposeCompose", "exposeAggregates"].iter().any(|section| old[*section] != new[*section]);
         details.insert(
             name.clone(),
             json!({
@@ -1119,7 +1121,7 @@ fn resource_change_details(before: &Value, after: &Value) -> Value {
                     || old["sharedPrimaryKey"] != new["sharedPrimaryKey"],
                 "rowPolicyChanged":old["rowRead"] != new["rowRead"],
                 "fieldPolicyChanged":old["fieldRead"] != new["fieldRead"],
-                "exposureChanged":["exposeRead","exposeApply","exposeCreate","exposeCompose","exposeAggregates"].iter().any(|section| old[*section] != new[*section]),
+                "exposureChanged":exposure_changed,
             }),
         );
     }
