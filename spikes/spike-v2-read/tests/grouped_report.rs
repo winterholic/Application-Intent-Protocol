@@ -37,6 +37,7 @@ fn report<'a>(dimensions: &'a [Dimension<'a>]) -> Report<'a> {
 
 #[test]
 fn report_planning_validates_fields_and_bounds() {
+    sqlgen::set_schema(&format!("aip_v2_group_report_{}", std::process::id()));
     let f = facts();
     let dims = [Dimension { field: "category", bucket: Bucket::Value }, Dimension { field: "occurred", bucket: Bucket::Month }];
     let p = plan(&f, &report(&dims), &caller()).unwrap();
@@ -109,6 +110,7 @@ async fn grouped_monthly_sales_apply_policy_nulls_having_and_numeric_sort() {
 
 #[test]
 fn wire_report_requires_explicit_server_owned_dimensions() {
+    sqlgen::set_schema(&format!("aip_v2_group_report_{}", std::process::id()));
     let req = json!({"read":"Sale","report":true,"limit":3,"minCount":2,"order":"sumDesc"});
     let base = facts();
     assert_eq!(spike_v2_read::plan::plan_read(&base, &req, &caller()).err().unwrap().code, "WIRE.NOT_EXPOSED");
