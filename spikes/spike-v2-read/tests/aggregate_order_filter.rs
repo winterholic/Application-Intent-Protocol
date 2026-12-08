@@ -30,6 +30,7 @@ fn caller() -> Caller {
 
 #[test]
 fn aggregate_order_and_filter_require_explicit_selection_and_reject_cursor_sort() {
+    sqlgen::set_schema(&format!("aip_v2_agg_sort_{}", std::process::id()));
     assert!(load(&DEF.replace("select id, total", "select id")).is_err());
     assert!(load(&DEF.replace("total.gte", "total.eq")).is_err());
     assert!(load(&DEF.replace("offset 10", "cursor")).is_err());
