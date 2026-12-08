@@ -48,8 +48,12 @@ impl OtlpConfig {
         if !(100..=60_000).contains(&self.timeout_ms) {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "otlp.timeout_ms must be between 100 and 60000"));
         }
+        let mut names = std::collections::HashSet::new();
         for (k, v) in &self.headers {
-            if k.is_empty() || k.len() > 128 || v.len() > 512
+            if k.is_empty()
+                || k.len() > 128
+                || v.len() > 512
+                || !names.insert(k.to_ascii_lowercase())
                 || reqwest::header::HeaderName::from_bytes(k.as_bytes()).is_err()
                 || reqwest::header::HeaderValue::from_str(v).is_err()
                 || ["host", "content-length", "transfer-encoding", "content-type", "connection"].iter().any(|name| k.eq_ignore_ascii_case(name))
@@ -135,12 +139,11 @@ impl OtlpExporter {
         let dropped = Arc::new(AtomicU64::new(0));
         let dropped_bg = dropped.clone();
 
-        let client =
-            reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .timeout(Duration::from_millis(config.timeout_ms))
-                .build()
-                .map_err(|_| std::io::Error::other("OTLP HTTP client configuration failed"))?;
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_millis(config.timeout_ms))
+            .build()
+            .map_err(|_| std::io::Error::other("OTLP HTTP client configuration failed"))?;
 
         let traces_url = format!("{}/v1/traces", config.endpoint.trim_end_matches('/'));
         let metrics_url = format!("{}/v1/metrics", config.endpoint.trim_end_matches('/'));
@@ -490,10 +493,6 @@ async fn send_metrics(client: &reqwest::Client, url: &str, headers: &HashMap<Str
         }));
     }
 
-    if metrics.is_empty() {
-        return;
-    }
-
     let payload = json!({
         "resourceMetrics": [{
             "resource": {
@@ -549,6 +548,24 @@ mod tests {
         }
         let after = count().expect("scrape must expose the dropped-span counter");
         assert_eq!(after - before, 5000 - 4096);
+    }
+
+    #[tokio::test]
+    async fn collector_rejection_is_counted_as_an_export_failure() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("collector fixture listener");
+        let address = listener.local_addr().expect("collector fixture address");
+        let task = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("collector fixture connection");
+            let mut buffer = [0u8; 4096];
+            let _ = stream.read(&mut buffer).await.expect("collector fixture request");
+            stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.expect("collector fixture response");
+        });
+        let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(2)).build().expect("collector test client");
+        let before = crate::metrics::snapshot().otlp_export_failures;
+        send_metrics(&client, &format!("http://{address}/v1/metrics"), &HashMap::new()).await;
+        tokio::time::timeout(Duration::from_secs(3), task).await.expect("collector fixture deadline").expect("collector fixture task");
+        assert!(crate::metrics::snapshot().otlp_export_failures > before);
     }
 
     #[test]
