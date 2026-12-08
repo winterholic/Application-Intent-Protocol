@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// 소비자 앱 3유형 표현력 검증 실행기. 한 명령으로 PG 17 컨테이너를 띄우고, 앱마다 새 schema를 init하고,
+// 소비자 앱 표현력 검증 실행기. 한 명령으로 PG 17 컨테이너를 띄우고, 앱마다 새 schema를 init하고,
 // `aip service serve`를 띄운 뒤 TypeScript·Python SDK 시나리오를 실행하고 PASS/FAIL 표를 낸다.
 //
-//   node product/tests/fixtures/expr-apps/run.mjs [--app saas|community|orders] [--lang ts|py] [--keep-pg] [--json out.json]
+//   node product/tests/fixtures/expr-apps/run.mjs [--app saas|community|orders|teamdocs|storefront] [--lang ts|py] [--keep-pg] [--json out.json]
 //
 // 환경 변수
 //   AIP_BIN                  aip 바이너리(기본: $CARGO_TARGET_DIR/debug/aip 또는 <repo>/target/debug/aip, 없으면 cargo build)
@@ -10,13 +10,14 @@
 //   AIP_PG_IMAGE             기본 postgres:17
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { createServer } from "node:net";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { validateTestDsn } from "../../../test-support/postgres-guard.mjs";
+import { scenarioResults } from "./lib/results.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../../../..");
@@ -154,17 +155,6 @@ const stopService = (child) => new Promise((done) => {
   child.kill("SIGTERM");
 });
 
-function parseResults(unit, output) {
-  const rows = [];
-  for (const line of output.split(/\r?\n/u)) {
-    const m = line.match(/^RESULT (PASS|FAIL|SKIP) (\S+)(?: :: (.*))?$/u);
-    if (m) rows.push({ unit, status: m[1], name: m[2], detail: m[3] ?? "" });
-    const info = line.match(/^INFO (\S+): (.*)$/u);
-    if (info) rows.push({ unit, status: "INFO", name: info[1], detail: info[2] });
-  }
-  return rows;
-}
-
 async function runUnit(unit, ctx) {
   const label = unit.label ?? `${unit.app}/${unit.lang}`;
   const appDir = join(here, unit.app);
@@ -230,10 +220,7 @@ async function runUnit(unit, ctx) {
       copyFileSync(join(appDir, unit.scenario), join(work, unit.scenario));
       result = run("python3", [join(work, unit.scenario)], { cwd: work, env: { ...scenarioEnv, PYTHONPATH: `${join(root, "product/python")}:${work}` }, timeout: 240_000, allowFail: true });
     }
-    out.push(...parseResults(label, result.stdout));
-    if (result.status !== 0 && !out.some((r) => r.status === "FAIL")) {
-      out.push({ unit: label, status: "FAIL", name: "scenario-process", detail: `exit ${result.status}: ${(result.stderr || "").trim().split("\n").slice(-4).join(" | ")}` });
-    }
+    out.push(...scenarioResults(label, result.stdout, result.status));
     if (process.env.AIP_EXPR_VERBOSE) console.error(result.stderr);
     return out;
   } catch (error) {
@@ -250,6 +237,11 @@ async function runUnit(unit, ctx) {
 
 const only = option("--app");
 const onlyLang = option("--lang");
+const selected = units.filter((u) => (!only || u.app === only) && (!onlyLang || u.lang === onlyLang));
+if ((flag("--app") && !only) || (flag("--lang") && !onlyLang) || selected.length === 0) {
+  console.error("No matching app/language unit; check --app and --lang");
+  process.exit(2);
+}
 const temp = mkdtempSync(join(tmpdir(), "aip-expr-apps-"));
 let pg;
 let exitCode = 0;
@@ -260,10 +252,14 @@ try {
   assert.ok(existsSync(tsc), `${tsc} 없음: npm ci --prefix spikes/spike-0-ts --ignore-scripts 필요`);
   pg = await startPostgres();
   const version = psql(pg.dsn, "select version()");
-  const revision = run("git", ["rev-parse", "--short=12", "HEAD"]);
-  const dirty = run("git", ["status", "--porcelain", "--untracked-files=no"]) ? " (+dirty)" : "";
+  const revision = run("git", ["rev-parse", "HEAD"]);
+  const dirty = Boolean(run("git", ["status", "--porcelain"]));
+  const binaryHash = createHash("sha256");
+  for await (const chunk of createReadStream(binary)) binaryHash.update(chunk);
+  const binarySha256 = binaryHash.digest("hex");
+  const binaryVersion = run(binary, ["--version"]);
   const results = [];
-  for (const unit of units.filter((u) => (!only || u.app === only) && (!onlyLang || u.lang === onlyLang))) {
+  for (const unit of selected) {
     const rows = await runUnit(unit, { binary, dsn: pg.dsn, temp });
     for (const row of rows) console.log(`${row.status.padEnd(4)} ${row.unit.padEnd(14)} ${row.name}${row.detail ? `  -- ${row.detail}` : ""}`);
     results.push(...rows);
@@ -271,11 +267,11 @@ try {
   const count = (s) => results.filter((r) => r.status === s).length;
   console.log("");
   console.log(`실제 PostgreSQL: ${version}`);
-  console.log(`DSN 대상: ${pg.container ? `전용 컨테이너 ${pg.container}` : "AIP_TEST_DATABASE_URL"} (${pg.dsn.replace(/user=\S+/u, "user=…")})`);
-  console.log(`revision: ${revision}${dirty}, ${run(binary, ["--version"])}, HTTP=aip service serve, SDK=@aip/sdk(tarball 설치)+python aip_sdk`);
+  console.log(`DSN 대상: ${pg.container ? "전용 테스트 컨테이너" : "AIP_TEST_DATABASE_URL"}`);
+  console.log(`revision: ${revision}${dirty ? " (+dirty)" : ""}, ${binaryVersion}, binary sha256=${binarySha256}, HTTP=aip service serve, SDK=@aip/sdk(tarball 설치)+python aip_sdk`);
   console.log(`합계: PASS ${count("PASS")} / FAIL ${count("FAIL")} / SKIP ${count("SKIP")}`);
-  if (option("--json")) writeFileSync(option("--json"), JSON.stringify({ revision, version, results }, null, 2));
-  if (count("FAIL") > 0 || results.length === 0) exitCode = 1;
+  if (option("--json")) writeFileSync(option("--json"), JSON.stringify({ revision, dirty, binarySha256, binaryVersion, version, units: selected.map(u => u.label ?? `${u.app}/${u.lang}`), results }, null, 2));
+  if (count("FAIL") > 0 || count("PASS") === 0) exitCode = 1;
 } catch (error) {
   console.error(error.stack ?? error);
   exitCode = 2;
