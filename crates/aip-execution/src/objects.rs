@@ -1310,11 +1310,7 @@ fn set_private_dir_handle(directory: &File) -> Result<(), Error> {
     Ok(())
 }
 fn valid_content_type(value: &str) -> bool {
-    let Some((kind, subtype)) = value.split_once('/') else { return false };
-    !kind.is_empty()
-        && !subtype.is_empty()
-        && value.len() <= 127
-        && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'+' | b'.' | b'-'))
+    crate::files::valid_media_type(value)
 }
 fn valid_bucket(value: &str) -> bool {
     !value.is_empty() && value.len() <= 255 && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_'))
