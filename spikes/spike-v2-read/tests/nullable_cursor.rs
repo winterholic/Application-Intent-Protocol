@@ -23,6 +23,7 @@ fn caller() -> Caller {
 
 #[test]
 fn nullable_cursor_is_explicit_and_rejects_bad_boundaries() {
+    sqlgen::set_schema(&format!("aip_nullable_cursor_{}", std::process::id()));
     let f = load_str(DEF, Form::A).unwrap().execution;
     assert!(load_str(&DEF.replace("; nullableCursor", ""), Form::A).is_err());
     assert!(load_str(&DEF.replace("; cursor;", ";"), Form::A).is_err());
