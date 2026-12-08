@@ -269,3 +269,22 @@ test("an operation whose input and output hold Uuid ids (a durable job keyed by 
   await assert.rejects(client.enqueue("approve", { request: "FFFFFFFF-0000-4000-8000-000000000001" }, { key: "uuid-3" }), (error: any) => error.code === "WIRE.BAD_VALUE");
   assert.equal(calls.length, 2, "the two invalid inputs never reached the transport");
 });
+
+test("managed file helpers reject path components and malformed MIME metadata", async () => {
+  let requests = 0;
+  const client = createJobsClient(async () => {
+    requests++;
+    return ok({ file: { id: "f1", bucket: "reports", name: "a.txt", mediaType: "text/plain/extra", size: 2 }, base64: "aGk=" });
+  }, binding);
+  for (const [bucket, name, type] of [
+    ["..", "a.txt", "text/plain"],
+    ["reports", "a/b", "text/plain"],
+    ["reports", "a.txt", "text/plain\n"],
+    ["reports", "a.txt", "text/plain/extra"],
+    ["reports", "a.txt\n", "text/plain"],
+  ]) {
+    await assert.rejects(client.files.put(bucket, name, new Uint8Array([104, 105]), type), (error: any) => error.code === "WIRE.BAD_VALUE");
+  }
+  assert.equal(requests, 0);
+  await assert.rejects(client.files.get("f1"), (error: any) => error.code === "CLIENT.PROTOCOL_ERROR");
+});
