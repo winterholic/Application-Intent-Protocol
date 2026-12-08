@@ -2962,6 +2962,7 @@ mod binding_generation_tests {
         let catalog = definition_catalog(&facts, Wire::Decimal);
         assert!(!catalog.to_string().contains("private_test"));
         assert_eq!(catalog["deploymentChecked"], false);
+        assert_eq!(catalog["readOnlyContractFingerprint"], spike_v5_sdk::contract_fingerprint_with_extensions(&facts, IdWire::DecimalString));
     }
 
     #[test]
@@ -2970,6 +2971,8 @@ mod binding_generation_tests {
         let same = definition_diff(&facts, &facts, Wire::Decimal);
         assert_eq!(same["executionChanged"], false);
         assert_eq!(same["contractChanged"], false);
+        assert_eq!(same["readOnlyContractChanged"], false);
+        assert_eq!(same["impact"], "identical-definition");
         let mut changed = facts.clone();
         changed["offline_diff_test"] = json!(true);
         let diff = definition_diff(&facts, &changed, Wire::Decimal);
@@ -2977,6 +2980,7 @@ mod binding_generation_tests {
         assert_eq!(diff["contractChanged"], false);
         assert_eq!(diff["otherSections"]["added"], json!(["offline_diff_test"]));
         assert_eq!(diff["compatibilityAssessed"], false);
+        assert_eq!(diff["impact"], "requires-review");
     }
 
     #[test]
@@ -2986,10 +2990,14 @@ mod binding_generation_tests {
         after["Item"]["fields"]["name"]["range"] = json!([1, 20]);
         after["Item"]["fields"]["active"] = json!({"ty":"Bool"});
         after["Item"]["rowRead"] = json!({"privateMarker":"not-for-the-report"});
+        after["Item"]["fieldRead"] = json!({"name":{"privateMarker":"not-for-the-report"}});
+        after["Item"]["exposeRead"] = json!({"rootQueryable":true});
         let report = resource_change_details(&before, &after);
         assert_eq!(report["Item"]["members"]["fields"]["changed"], json!(["name"]));
         assert_eq!(report["Item"]["members"]["fields"]["added"], json!(["active"]));
         assert_eq!(report["Item"]["rowPolicyChanged"], true);
+        assert_eq!(report["Item"]["fieldPolicyChanged"], true);
+        assert_eq!(report["Item"]["exposureChanged"], true);
         assert_eq!(report["Item"]["identityChanged"], false);
         assert!(!report.to_string().contains("not-for-the-report"));
         after["Item"]["idKind"] = json!("uuid");
@@ -3023,6 +3031,31 @@ mod binding_generation_tests {
         let with_sql = explain_read(&facts, &request, Wire::Decimal, None, "2026-12-06T00:00:00Z", true).unwrap();
         assert!(with_sql["sql"].as_str().is_some_and(|sql| sql.starts_with("SELECT")));
         assert!(explain_read(&facts, &request, Wire::Decimal, None, "now", false).is_err());
+    }
+
+    #[test]
+    fn operation_explanation_reuses_public_descriptor_without_claiming_execution() {
+        let source = r#"
+actor principal
+operation read textLength {
+  input { text: Text(1..1000) }
+  output { length: Int(1..1000) }
+  allow actor != null
+  effect none
+  deadline 2s
+  implementation "compute.textLength"
+}
+"#;
+        let facts = spike_v1_fixture::load_str(source, spike_v1_fixture::Form::A).expect("operation fixture").execution;
+        let report = explain_operation(&facts, "textLength", Wire::Decimal).expect("declared operation");
+        let catalog = definition_catalog(&facts, Wire::Decimal);
+        assert_eq!(report["contract"], catalog["operations"]["textLength"]);
+        assert_eq!(report["contractFingerprint"], catalog["contractFingerprint"]);
+        for key in ["executed", "authorizationChecked", "deploymentChecked", "inputValidated", "costMeasured", "idempotencyKeyRequired"] {
+            assert_eq!(report[key], false);
+        }
+        assert!(!report.to_string().contains("compute.textLength"));
+        assert_eq!(explain_operation(&facts, "missing", Wire::Decimal).expect_err("unknown operation")["code"], "WIRE.NOT_EXPOSED");
     }
 
     #[test]
