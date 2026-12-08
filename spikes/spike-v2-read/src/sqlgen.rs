@@ -722,7 +722,7 @@ fn create_ddl_in_mode(namespace: &str, facts: &Value, legacy_shared_id: bool) ->
     let res = facts["resources"].as_object().ok_or("resources")?;
     // Explicit managed index names share the PostgreSQL schema relation namespace.
     // Refuse truncation/collision instead of silently choosing a new migration name.
-    let mut names = std::collections::BTreeSet::new();
+    let mut names = std::collections::BTreeSet::from(["aip_outbox".to_string()]);
     for name in res.keys() {
         let name = snake(name);
         if name.len() > 63 || !names.insert(name.clone()) {
@@ -743,6 +743,25 @@ fn create_ddl_in_mode(namespace: &str, facts: &Value, legacy_shared_id: bool) ->
         for index in indexes {
             if index.len() > 63 || !names.insert(index.clone()) {
                 return Err(format!("invalid or colliding index name: {index}"));
+            }
+        }
+    }
+    // Column names share a table namespace, including physical reference and
+    // encryption lookup columns. Reject ambiguous/truncated names before DDL.
+    for (name, resource) in res {
+        let mut columns = std::collections::BTreeSet::new();
+        let fields = resource["fields"].as_object().ok_or("fields")?;
+        for (field, definition) in fields {
+            let physical = column(facts, name, field).ok_or("column type")?;
+            let mut generated = vec![physical.clone()];
+            if definition["encrypted"]["lookup"] == "eq" {
+                generated.push(format!("{physical}__bidx"));
+                generated.push(format!("{physical}__bidx_next"));
+            }
+            for col in generated {
+                if col.len() > 63 || !columns.insert(col.clone()) {
+                    return Err(format!("invalid or colliding column name: {name}.{col}"));
+                }
             }
         }
     }
@@ -947,6 +966,23 @@ fn create_ddl_in_mode(namespace: &str, facts: &Value, legacy_shared_id: bool) ->
 mod managed_index_name_tests {
     use super::create_ddl_in;
     use serde_json::json;
+
+    #[test]
+    fn reserved_outbox_and_generated_column_collisions_fail_before_ddl() {
+        let reserved = json!({"resources":{"AipOutbox":{}}});
+        assert!(create_ddl_in("aip_check", &reserved).unwrap_err().contains("colliding relation name"));
+        let duplicate = json!({"resources":{"Item":{"fields":{
+            "owner":{"ty":"Ref<Member>"},"ownerId":{"ty":"Int"}
+        }}}});
+        assert!(create_ddl_in("aip_check", &duplicate).unwrap_err().contains("colliding column name"));
+        let long = "a".repeat(64);
+        let mut facts = json!({"resources":{"Item":{"fields":{}}}});
+        facts["resources"]["Item"]["fields"][&long] = json!({"ty":"Text"});
+        assert!(create_ddl_in("aip_check", &facts).unwrap_err().contains("colliding column name"));
+        let mut encrypted = json!({"resources":{"Item":{"fields":{}}}});
+        encrypted["resources"]["Item"]["fields"][&"a".repeat(59)] = json!({"ty":"Text","encrypted":{"lookup":"eq"}});
+        assert!(create_ddl_in("aip_check", &encrypted).unwrap_err().contains("colliding column name"));
+    }
 
     #[test]
     fn explicit_index_names_fail_before_sql_generation_on_collision_or_truncation() {
