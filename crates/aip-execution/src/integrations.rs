@@ -124,32 +124,40 @@ enum BreakerState {
 
 struct Breaker {
     config: CircuitBreaker,
-    state: Mutex<BreakerState>,
+    state: Mutex<(u64, BreakerState)>,
 }
 
 impl Breaker {
-    fn admit(&self) -> bool {
+    fn admit(&self) -> Option<u64> {
         let now = Instant::now();
         let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        match *state {
-            BreakerState::Closed { .. } => true,
-            BreakerState::Open { until } | BreakerState::HalfOpen { trial_expires: until } if now < until => false,
+        match state.1 {
+            BreakerState::Closed { .. } => Some(state.0),
+            BreakerState::Open { until } | BreakerState::HalfOpen { trial_expires: until } if now < until => None,
             _ => {
-                *state = BreakerState::HalfOpen { trial_expires: now + self.config.open_for };
-                true
+                state.0 = state.0.wrapping_add(1);
+                state.1 = BreakerState::HalfOpen { trial_expires: now + self.config.open_for };
+                Some(state.0)
             }
         }
     }
 
-    fn record(&self, failed: bool) {
+    fn record(&self, generation: u64, failed: bool) {
         let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        *state = match (&*state, failed) {
+        if generation != state.0 {
+            return;
+        }
+        let next = match (&state.1, failed) {
             (_, false) => BreakerState::Closed { failures: 0 },
             (BreakerState::Closed { failures }, true) if failures + 1 < self.config.failure_threshold => {
                 BreakerState::Closed { failures: failures + 1 }
             }
             (_, true) => BreakerState::Open { until: Instant::now() + self.config.open_for },
         };
+        if !matches!((&state.1, &next), (BreakerState::Closed { .. }, BreakerState::Closed { .. })) {
+            state.0 = state.0.wrapping_add(1);
+        }
+        state.1 = next;
     }
 }
 
@@ -397,9 +405,10 @@ impl Broker {
         if let Some(key) = key {
             request = request.header("Idempotency-Key", effect_key(name, key));
         }
-        if endpoint.breaker.as_ref().is_some_and(|breaker| !breaker.admit()) {
-            return Err(Error::CircuitOpen);
-        }
+        let admission = match &endpoint.breaker {
+            Some(breaker) => Some(breaker.admit().ok_or(Error::CircuitOpen)?),
+            None => None,
+        };
         if let Some(oauth) = &endpoint.oauth {
             request = request.header(AUTHORIZATION, oauth.bearer().await?);
         }
@@ -415,9 +424,10 @@ impl Broker {
             Ok(IntegrationResponse { status: status.as_u16(), body: value, retry_after_seconds })
         }
         .await;
-        if let Some(breaker) = &endpoint.breaker {
-            // Body-shape errors mean the provider answered, so only an unreachable or failing provider counts.
+        if let (Some(breaker), Some(generation)) = (&endpoint.breaker, admission) {
+            // A delayed response from a previous circuit generation cannot close a newer open circuit.
             breaker.record(
+                generation,
                 matches!(&outcome, Err(Error::Transport(_) | Error::NotSent)) || outcome.as_ref().is_ok_and(|response| response.status >= 500),
             );
         }
@@ -564,7 +574,7 @@ fn build_endpoint(config: EndpointConfig) -> Result<(String, Endpoint), Error> {
         {
             return Err(Error::InvalidConfiguration);
         }
-        Some(breaker) => Some(Breaker { config: breaker, state: Mutex::new(BreakerState::Closed { failures: 0 }) }),
+        Some(breaker) => Some(Breaker { config: breaker, state: Mutex::new((0, BreakerState::Closed { failures: 0 })) }),
         None => None,
     };
     Ok((
@@ -767,5 +777,31 @@ fn is_private_network_address(ip: IpAddr) -> bool {
             }
             ip.is_loopback() || (ip.segments()[0] & 0xfe00) == 0xfc00
         }
+    }
+}
+
+#[cfg(test)]
+mod breaker_tests {
+    use super::*;
+
+    #[test]
+    fn stale_success_cannot_close_a_newer_open_circuit() {
+        let breaker = Breaker {
+            config: CircuitBreaker { failure_threshold: 1, open_for: Duration::from_secs(60) },
+            state: Mutex::new((0, BreakerState::Closed { failures: 0 })),
+        };
+        let first = breaker.admit().unwrap();
+        let second = breaker.admit().unwrap();
+        breaker.record(first, true);
+        breaker.record(second, false);
+        assert!(breaker.admit().is_none());
+
+        breaker.state.lock().unwrap().1 = BreakerState::Open { until: Instant::now() };
+        let trial = breaker.admit().unwrap();
+        assert!(breaker.admit().is_none());
+        breaker.record(first, false);
+        assert!(breaker.admit().is_none());
+        breaker.record(trial, false);
+        assert!(breaker.admit().is_some());
     }
 }
