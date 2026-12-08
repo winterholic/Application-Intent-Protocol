@@ -749,19 +749,66 @@ class _Jobs:
             time.sleep(interval)
 
 
+_MAX_MANAGED_FILE_BYTES = 768 * 1024 - 1024
+
+
+def _file_component(value: Any) -> bool:
+    return isinstance(value, str) and len(value) <= 128 and value not in (".", "..") and re.fullmatch(r"[A-Za-z0-9_.-]+", value) is not None
+
+
+def _file_media_type(value: Any) -> bool:
+    return isinstance(value, str) and len(value) <= 127 and re.fullmatch(r"[A-Za-z0-9.+-]+/[A-Za-z0-9.+-]+", value) is not None
+
+
+def _file_id(value: Any) -> bool:
+    return isinstance(value, str) and 0 < len(value) <= 512 and "\x00" not in value
+
+
+def _file_metadata(value: Any) -> dict:
+    if (not isinstance(value, dict) or not _file_id(value.get("id"))
+            or not _file_component(value.get("bucket")) or not _file_component(value.get("name"))
+            or not _file_media_type(value.get("mediaType")) or type(value.get("size")) is not int
+            or not 0 <= value["size"] <= _MAX_MANAGED_FILE_BYTES):
+        raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid managed file metadata")
+    return value
+
+
 class _Files:
     def __init__(self, client: Client):
         self._client = client
 
     def put(self, bucket: str, name: str, data: bytes, media_type: str) -> dict:
+        if (not _file_component(bucket) or not _file_component(name) or not _file_media_type(media_type)
+                or not isinstance(data, bytes) or len(data) > _MAX_MANAGED_FILE_BYTES):
+            raise AipError("WIRE.BAD_VALUE", "Invalid managed file input")
         body = {"bucket": bucket, "name": name, "mediaType": media_type, "base64": base64.b64encode(data).decode("ascii")}
-        return self._client._managed("/files/put", body)["file"]
+        file = _file_metadata(self._client._managed("/files/put", body).get("file"))
+        if (file["bucket"], file["name"], file["mediaType"], file["size"]) != (bucket, name, media_type, len(data)):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Managed file response does not match upload")
+        return file
 
     def get(self, id: str) -> bytes:
-        return base64.b64decode(self._client._managed("/files/get", {"id": id})["base64"])
+        if not _file_id(id):
+            raise AipError("WIRE.BAD_VALUE", "Invalid managed file id")
+        reply = self._client._managed("/files/get", {"id": id})
+        file = _file_metadata(reply.get("file"))
+        encoded = reply.get("base64")
+        if file["id"] != id or not isinstance(encoded, str) or len(encoded) > ((_MAX_MANAGED_FILE_BYTES + 2) // 3) * 4:
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid managed file response")
+        try:
+            data = base64.b64decode(encoded, validate=True)
+        except (ValueError, TypeError):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid managed file base64") from None
+        if len(data) != file["size"] or base64.b64encode(data).decode("ascii") != encoded:
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Managed file body does not match metadata")
+        return data
 
     def delete(self, id: str) -> bool:
-        return bool(self._client._managed("/files/delete", {"id": id}).get("deleted"))
+        if not _file_id(id):
+            raise AipError("WIRE.BAD_VALUE", "Invalid managed file id")
+        if self._client._managed("/files/delete", {"id": id}).get("deleted") is not True:
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid managed file delete response")
+        return True
 
 
 class _Events:
