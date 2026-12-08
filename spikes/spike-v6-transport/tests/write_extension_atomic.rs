@@ -1,7 +1,8 @@
+use aip_test_fault_proxy::{start, Fault};
 use serde_json::{json, Value};
 use spike_v1_fixture::{load_str, Form};
 use spike_v2_read::{
-    connect_with_url,
+    connect_owned_with_url, connect_with_url,
     id_wire::{emit_id, IdWire},
     plan::Caller,
     sqlgen,
@@ -280,16 +281,26 @@ async fn write_effects_and_idempotent_result_commit_together_without_worker_repl
                 if row.get::<_,i64>(0)!=0 || row.get::<_,i64>(1)!=0 { failures.push(format!("{lang:?} {wire:?} rejected claim leaked effect")); }
                 db.batch_execute(&format!("ALTER TABLE {schema}.aip_idem DROP CONSTRAINT reject_claim")).await?;
 
-                db.batch_execute(&format!("CREATE FUNCTION {schema}.slow_idem() RETURNS trigger AS $$ BEGIN PERFORM pg_sleep(1.5); RETURN NULL; END $$ LANGUAGE plpgsql; CREATE CONSTRAINT TRIGGER slow_idem AFTER INSERT ON {schema}.aip_idem DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION {schema}.slow_idem()")).await?;
+                // A server-side sleep is not an ACK-loss fixture: the remaining statement
+                // timeout can abort COMMIT before the sleep ends. Instead lose the reply
+                // only after PostgreSQL has actually acknowledged COMMIT to the proxy.
                 fs::write(owned.0.join("counter"), "").unwrap();
-                let mut delayed_facts = facts.clone();delayed_facts["resources"]["Event"]["extensions"]["run"]["implementation"]=json!("write.delayed");
-                let delayed_body = json!({"key":"commit-unknown","request":request});
-                let unknown = apply_observed_fixture(&mut db,&delayed_facts,&delayed_body,&caller,wire,&config).await;
-                if unknown["code"]!="WIRE.COMMIT_UNKNOWN" { failures.push(format!("{lang:?} {wire:?} slow commit: {unknown}")); }
-                let recovered = apply_observed_fixture(&mut db,&delayed_facts,&delayed_body,&caller,wire,&config).await;
-                if recovered["ok"]!=true || recovered["replayed"]!=true { failures.push(format!("{lang:?} {wire:?} unknown commit replay: {recovered}")); }
+                let (address, fired) = start(Fault::AckDropFin).await;
+                let proxy_url = aip_test_support::database_url_via_proxy(address.port());
+                let mut victim = connect_owned_with_url(&proxy_url).await.expect("connect through the fault proxy");
+                let unknown_body = json!({"key":"commit-unknown","request":request});
+                let unknown = apply_observed_fixture(&mut victim,&facts,&unknown_body,&caller,wire,&config).await;
+                drop(victim);
+                let phase = tokio::time::timeout(Duration::from_secs(2), fired).await;
+                if !matches!(phase, Ok(Ok(ref observation)) if observation.contains("CommandComplete(COMMIT)")) {
+                    failures.push(format!("{lang:?} {wire:?} commit ACK fault not observed: {phase:?}"));
+                }
+                if unknown["code"]!="WIRE.COMMIT_UNKNOWN" { failures.push(format!("{lang:?} {wire:?} lost commit ACK: {unknown}")); }
+                let row = db.query_one(&format!("SELECT (SELECT count(*) FROM {schema}.event WHERE checked),(SELECT count(*) FROM {schema}.aip_idem WHERE key='commit-unknown')"),&[]).await?;
+                if row.get::<_,i64>(0)!=1 || row.get::<_,i64>(1)!=1 { failures.push(format!("{lang:?} {wire:?} committed effect/result absent after ACK loss")); }
+                let recovered = apply_observed_fixture(&mut db,&facts,&unknown_body,&caller,wire,&config).await;
+                if recovered["ok"]!=true || recovered["replayed"]!=true || recovered["output"]!=json!({"id":id,"count":1}) { failures.push(format!("{lang:?} {wire:?} unknown commit replay: {recovered}")); }
                 if fs::read_to_string(owned.0.join("counter")).unwrap().lines().count()!=1 { failures.push(format!("{lang:?} {wire:?} unknown commit reran worker")); }
-                db.batch_execute(&format!("DROP TRIGGER slow_idem ON {schema}.aip_idem; DROP FUNCTION {schema}.slow_idem()")).await?;
 
                 for (implementation, code) in [("write.unsafe", "WIRE.OUTPUT_INVALID"), ("write.denied", "WIRE.EXTENSION_ERROR")] {
                     db.batch_execute(&format!("UPDATE {schema}.event SET checked=false; TRUNCATE {schema}.aip_idem")).await?;
