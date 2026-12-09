@@ -50,10 +50,21 @@ fn new_measures_validate_output_and_hidden_fields() {
         ("mean: Decimal(6,2)?", "mean: Decimal(6,2)", "DEF.TYPE_MISMATCH"),
         ("mean: Decimal(6,2)?", "mean: Int?", "DEF.TYPE_MISMATCH"),
         ("cheapest: Decimal(5,2)?", "cheapest: Decimal(5,1)?", "DEF.TYPE_MISMATCH"),
+        ("highest: Decimal(5,2)?", "highest: Decimal(4,2)?", "DEF.TYPE_MISMATCH"),
+        ("highest: Decimal(5,2)?", "highest: Decimal(5,2)", "DEF.TYPE_MISMATCH"),
         ("allDistinct: Int", "allDistinct: Decimal(6,2)?", "DEF.TYPE_MISMATCH"),
     ];
     for (old, new, code) in cases {
         assert!(load(&DEF.replacen(old, new, 1)).unwrap_err().contains(code), "{new}");
+    }
+    // Standalone nullable extrema would conflate an empty population and a denied guard.
+    // The existing groupKey-only contract must reject them rather than silently expose either.
+    for measure in ["min", "max"] {
+        let standalone = DEF.replace("allDistinct: Int", "allDistinct: Decimal(5,2)?").replace(
+            "rowOutput none; release countDistinct(price) }\n  expose aggregate allDistinct",
+            &format!("rowOutput none; release {measure}(price) }}\n  expose aggregate allDistinct"),
+        );
+        assert!(load(&standalone).is_err(), "standalone {measure} must remain unsupported");
     }
     let f = load(DEF).unwrap();
     let request = json!({"read":"Order","select":["id","mean","uniqueBuyer","uniquePrice"],"sort":[{"field":"id"}]});
@@ -133,6 +144,19 @@ async fn extended_measures_match_postgres_and_preserve_visibility() {
         assert_eq!(row["cheapest"], json!(expected.get::<_, Option<String>>(2)));
         assert_eq!(row["highest"], json!(expected.get::<_, Option<String>>(3)));
     }
+    // Decimal extrema at the declared precision boundary retain both signs and scale.
+    db.batch_execute(&format!(
+        "INSERT INTO {s}.item(id,order_id,seller_id,buyer_id,price,secret) VALUES
+         (11,3,1,NULL,-999.99,0),(12,3,1,NULL,999.99,0)"
+    ))
+    .await
+    .unwrap();
+    let extrema = json!({"read":"Order","select":["id","cheapest","highest"],"sort":[{"field":"id"}]});
+    let rows = execute(&mut db, &plan_read(&f, &extrema, &caller(Some(1))).unwrap()).await.unwrap();
+    assert_eq!(rows[2]["cheapest"], json!("-999.99"));
+    assert_eq!(rows[2]["highest"], json!("999.99"));
+    assert_eq!(rows[3]["cheapest"], Value::Null);
+    assert_eq!(rows[3]["highest"], Value::Null);
     let tight = load(&DEF.replace("mean: Decimal(6,2)?", "mean: Decimal(2,2)?")).unwrap();
     let tight_plan = plan_read(&tight, &json!({"read":"Order","select":["id","mean"]}), &caller(Some(1))).unwrap();
     assert_eq!(execute(&mut db, &tight_plan).await.unwrap_err().code, "WIRE.OUTPUT_INVALID");
