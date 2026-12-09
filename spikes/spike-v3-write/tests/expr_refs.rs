@@ -543,10 +543,8 @@ async fn composite_unique_index_is_available_to_postgres_lookup_planner() {
     let db = db().await;
     let schema = sqlgen::schema();
     let name = format!("{schema}.reservation_unique_0");
-    let row = db
-        .query_one("SELECT indisunique, indisvalid, pg_get_indexdef(indexrelid) FROM pg_index WHERE indexrelid = to_regclass($1)", &[&name])
-        .await
-        .unwrap();
+    let catalog = "SELECT indisunique, indisvalid, pg_get_indexdef(indexrelid) FROM pg_index WHERE indexrelid = to_regclass($1)";
+    let row = db.query_one(catalog, &[&name]).await.unwrap();
     assert!(row.get::<_, bool>(0));
     assert!(row.get::<_, bool>(1));
     let definition: String = row.get(2);
