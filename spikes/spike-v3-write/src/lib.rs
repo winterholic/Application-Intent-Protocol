@@ -419,10 +419,11 @@ fn parse_ids(facts: &Value, res: &str, raw: &Value, bulk: i64, wire: IdWire) -> 
     if raw.len() as i64 > bulk {
         return rej("WIRE.BULK_LIMIT", format!("대상 {}개 > 상한 {bulk}", raw.len()));
     }
-    let mut v = vec![];
+    let mut v = Vec::with_capacity(raw.len());
+    let mut seen = std::collections::BTreeSet::new();
     for x in raw {
         let n = parse_entity_id(facts, res, x, wire)?;
-        if v.contains(&n) {
+        if !seen.insert(n) {
             return rej("WIRE.DUPLICATE_TARGET", format!("id {n} 중복"));
         }
         v.push(n);
