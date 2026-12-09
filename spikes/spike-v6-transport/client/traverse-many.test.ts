@@ -100,11 +100,12 @@ test("typed read retains single traverse object and null semantics", async () =>
   assert.deepEqual((await client.read({ read: "Post", select: ["id", { author: { select: ["body"] } }] } as any)).rows, [{ id: 1, author: null }]);
 });
 
-test("typed read rejects an empty to-one projection even when its result is null", async () => {
+test("typed read preserves empty to-one projection for visibility-only reads", async () => {
   for (const author of [null, {}]) {
-    await assert.rejects(
-      clientFor([{ id: 1, author }]).read({ read: "Post", select: ["id", { author: { select: [] } }] } as any),
-      (error: any) => error.code === "CLIENT.PROTOCOL_ERROR",
+    const rows = [{ id: 1, author }];
+    assert.deepEqual(
+      (await clientFor(rows).read({ read: "Post", select: ["id", { author: { select: [] } }] } as any)).rows,
+      rows,
     );
   }
 });
