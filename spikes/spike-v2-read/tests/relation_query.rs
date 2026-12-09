@@ -75,5 +75,41 @@ async fn relation_filter_sort_respect_target_row_policy_and_nulls() {
     assert_eq!(execute(&mut db, &plan_read(&f, &q, &caller()).unwrap()).await.unwrap(), vec![json!({"id":1}), json!({"id":5})]);
     let q = json!({"read":"Sale","select":["id"],"filter":[{"field":"category.title","op":"eq","value":"private"}]});
     assert!(execute(&mut db, &plan_read(&f, &q, &caller()).unwrap()).await.unwrap().is_empty());
+    // The independent join must treat a forbidden target exactly like a missing one.
+    // Compare both directions, including ties, against a PostgreSQL oracle.
+    for (dir, sql_dir) in [("asc", "ASC"), ("desc", "DESC")] {
+        let q = json!({"read":"Sale","select":["id"],"sort":[{"field":"category.rank","dir":dir}]});
+        let plan = plan_read(&f, &q, &caller()).unwrap();
+        let expected: Vec<_> = db
+            .query(
+                &format!(
+                    "SELECT s.id FROM {s}.sale s LEFT JOIN {s}.category c ON c.id=s.category_id AND c.owner_id=1
+                     ORDER BY c.rank {sql_dir}, s.id ASC"
+                ),
+                &[],
+            )
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| json!({"id":r.get::<_, i64>(0)}))
+            .collect();
+        assert_eq!(execute(&mut db, &plan).await.unwrap(), expected);
+        for limit in [1usize, 2, 4] {
+            let mut limited = q.clone();
+            limited["limit"] = json!(limit);
+            let actual = execute(&mut db, &plan_read(&f, &limited, &caller()).unwrap()).await.unwrap();
+            assert_eq!(actual, expected[..limit]);
+        }
+        db.batch_execute(&format!("UPDATE {s}.category SET rank=-999 WHERE id=2")).await.unwrap();
+        assert_eq!(execute(&mut db, &plan).await.unwrap(), expected);
+        db.batch_execute(&format!("UPDATE {s}.category SET rank=999 WHERE id=2")).await.unwrap();
+    }
+
+    // The current contract deliberately rejects relation sorts on cursor-enabled reads.
+    // Do not silently fall back to sorting the root field or accept a forged boundary.
+    let mut cursor_facts = f.clone();
+    cursor_facts["resources"]["Sale"]["exposeRead"]["budget"]["cursor"] = json!(true);
+    let cursor_query = json!({"read":"Sale","select":["id"],"sort":[{"field":"category.rank"}],"after":{"category.rank":2,"id":1}});
+    assert_eq!(plan_read(&cursor_facts, &cursor_query, &caller()).err().unwrap().code, "WIRE.CURSOR_FIELD_NOT_ALLOWED");
     db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
 }
