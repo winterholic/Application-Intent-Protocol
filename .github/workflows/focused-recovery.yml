@@ -115,7 +115,8 @@ jobs:
         run: cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --test expr_arith -- --test-threads=1
       - name: DATA-20 atomic bundle preflight
         if: success() || failure()
-        run: cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --lib bundle_preflight_tests::
+        run: >-
+          cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --lib bundle_preflight_tests::
       - name: DATA-17 through DATA-19 worker value boundaries
         if: success() || failure()
         run: |
