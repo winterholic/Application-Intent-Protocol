@@ -149,3 +149,54 @@ operation read measure { input { label: Text } output { exact: Int64; approx: Fl
         assert!(load_str(&invalid, Form::A).is_err(), "{invalid}");
     }
 }
+
+#[test]
+fn structured_worker_outputs_have_identical_five_form_facts_and_bindings() {
+    use serde_json::json;
+    let source = r#"actor Member
+resource Member { fields { id: Id } }
+operation read measure {
+  input { label: Text }
+  output { approx: Float?; exact: Int64; items: List(Text,4); result: Record(detail:Record(active:Bool,scores:List(Int,4)),name:Text,note?:Text?) }
+  allow actor != null effect none deadline 2s implementation "measure"
+}"#;
+    let object = json!({
+        "actor":"Member",
+        "resources":{"Member":{"fields":{"id":"Id"}}},
+        "operations":{"measure":{
+            "kind":"read","input":{"label":"Text"},
+            "output":{"approx":"Float?","exact":"Int64","items":"List(Text,4)",
+                      "result":"Record(detail:Record(active:Bool,scores:List(Int,4)),name:Text,note?:Text?)"},
+            "allow":"actor != null","effect":"none","deadline":"2s","implementation":"measure"
+        }}
+    });
+    let baseline = load_str(source, Form::A).unwrap().execution;
+    let forms = [
+        (Form::ETs, format!("import {{ aip }} from \"@aip/define\"; export default aip`{source}`;")),
+        (Form::EPy, format!("from aip.define import aip\nSPEC = aip('''{source}''')")),
+        (Form::HTs, format!("import {{ define }} from \"@aip/define\"; export const spec = define({object});")),
+        (Form::HPy, format!("from aip.define import define\nSPEC = define({object})")),
+    ];
+    for (form, text) in forms {
+        let actual = load_str(&text, form).unwrap_or_else(|e| panic!("{form:?}: {e:?}")).execution;
+        assert_eq!(actual, baseline, "{form:?}");
+        assert_eq!(spike_v1_fixture::digest(&actual), spike_v1_fixture::digest(&baseline));
+        for wire in [IdWire::Legacy, IdWire::DecimalString, IdWire::SafeNumber] {
+            assert_eq!(
+                spike_v5_sdk::contract_ts_with_all_extensions(&actual, wire),
+                spike_v5_sdk::contract_ts_with_all_extensions(&baseline, wire),
+                "{form:?} {wire:?}"
+            );
+            assert_eq!(
+                spike_v5_sdk::contract_module_python(&actual, wire),
+                spike_v5_sdk::contract_module_python(&baseline, wire),
+                "{form:?} {wire:?}"
+            );
+        }
+        for (valid, invalid) in [("List(Text,4)", "List(Text,65)"), ("note?:Text?", "name:Text")] {
+            let malformed = text.replace(valid, invalid);
+            assert_ne!(malformed, text);
+            assert!(load_str(&malformed, form).is_err(), "{form:?}: {malformed}");
+        }
+    }
+}
