@@ -1744,12 +1744,12 @@ mod generated_column_lookup_tests {
             "unique":[["owner","code"]],"invariants":{}
         }}});
         assert!(validate_structure(&facts).is_ok());
-        for keys in [json!([[]]), json!([["owner","owner"]]), json!([["owner"],["owner"]]), json!([["missing"]]), json!([[1]])] {
+        for keys in [json!([[]]), json!([["owner", "owner"]]), json!([["owner"], ["owner"]]), json!([["missing"]]), json!([[1]])] {
             facts["resources"]["Item"]["unique"] = keys;
             assert_eq!(validate_structure(&facts).unwrap_err()["code"], "BAD_FACTS");
         }
         // Preserve ordered index declarations; reversing columns changes the access path.
-        facts["resources"]["Item"]["unique"] = json!([["owner","code"],["code","owner"]]);
+        facts["resources"]["Item"]["unique"] = json!([["owner", "code"], ["code", "owner"]]);
         assert!(validate_structure(&facts).is_ok());
     }
 
