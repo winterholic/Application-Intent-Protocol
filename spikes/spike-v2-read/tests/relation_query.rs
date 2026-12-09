@@ -75,8 +75,7 @@ async fn relation_filter_sort_respect_target_row_policy_and_nulls() {
     assert_eq!(execute(&mut db, &plan_read(&f, &q, &caller()).unwrap()).await.unwrap(), vec![json!({"id":1}), json!({"id":5})]);
     let q = json!({"read":"Sale","select":["id"],"filter":[{"field":"category.title","op":"eq","value":"private"}]});
     assert!(execute(&mut db, &plan_read(&f, &q, &caller()).unwrap()).await.unwrap().is_empty());
-    // Re-evaluate the same relation predicate after changing only a hidden row.
-    // The visible set must remain unchanged, and the target policy is part of the SQL oracle.
+    // Compare the relation predicate under two actor scopes against a policy-aware SQL oracle.
     for actor in [1i64, 2] {
         let who = Caller { actor_id: Some(actor), ..caller() };
         let q = json!({"read":"Sale","select":["id"],"filter":[{"field":"category.rank","op":"gte","value":2}],"sort":[{"field":"id"}]});
@@ -124,6 +123,8 @@ async fn relation_filter_sort_respect_target_row_policy_and_nulls() {
         }
         db.batch_execute(&format!("UPDATE {s}.category SET rank=-999 WHERE id=2")).await.unwrap();
         assert_eq!(execute(&mut db, &plan).await.unwrap(), expected);
+        let filtered = json!({"read":"Sale","select":["id"],"filter":[{"field":"category.rank","op":"gte","value":2}],"sort":[{"field":"id"}]});
+        assert_eq!(execute(&mut db, &plan_read(&f, &filtered, &caller()).unwrap()).await.unwrap(), vec![json!({"id":1}), json!({"id":5})]);
         db.batch_execute(&format!("UPDATE {s}.category SET rank=999 WHERE id=2")).await.unwrap();
     }
 
