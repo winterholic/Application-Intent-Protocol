@@ -126,6 +126,10 @@ jobs:
           done
           # Scalar literal and nullable-key parity also matter for structured worker outputs.
           cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --lib value_tests::
+      - name: DATA-23 shared scalar literal domains
+        if: success() || failure()
+        run: >-
+          cargo test --manifest-path spikes/spike-v2-read/Cargo.toml --locked --target-dir target --lib scalar_domain_tests
       - name: Generated TS and Python contract regressions
         if: success() || failure()
         run: >-
