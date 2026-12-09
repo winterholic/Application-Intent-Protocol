@@ -1126,9 +1126,6 @@ fn plan_traverse_one(
     if counts.traversals >= 64 {
         return rej("WIRE.COST_EXCEEDED", "to-one traversal count exceeds 64");
     }
-    if tsel.is_empty() {
-        return rej("WIRE.BAD_REQUEST", "traverse select is empty");
-    }
     counts.traversals += 1;
     let target = tr["target"].as_str().unwrap();
     let tf = &facts["resources"][target];
