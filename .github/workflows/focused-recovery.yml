@@ -120,6 +120,8 @@ jobs:
           for test in list_domains_match_at_legacy_and_typed_worker_boundaries nested_records_reject_missing_required_and_extra_fields_on_both_wires int64_and_float_are_distinct_on_legacy_and_typed_wires; do
             cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --lib "$test"
           done
+          # Scalar literal and nullable-key parity also matter for structured worker outputs.
+          cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --lib value_tests::
       - name: Generated TS and Python contract regressions
         if: success() || failure()
         run: >-
