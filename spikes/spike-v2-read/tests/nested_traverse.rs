@@ -103,6 +103,19 @@ async fn nested_to_one_reapplies_row_and_source_field_policy_at_every_hop() {
             json!({"id":6,"category":null}),
         ]
     );
+    // Empty to-one selection is a visibility-only projection, not an invalid request.
+    let rows = execute(&mut db, &plan_read(&f, &request(json!([])), &caller()).unwrap()).await.unwrap();
+    assert_eq!(
+        rows,
+        vec![
+            json!({"id":1,"category":{}}),
+            json!({"id":2,"category":{}}),
+            json!({"id":3,"category":{}}),
+            json!({"id":4,"category":null}),
+            json!({"id":5,"category":{}}),
+            json!({"id":6,"category":null}),
+        ]
+    );
     db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
 }
 
