@@ -75,5 +75,33 @@ async fn plain_token_search_respects_null_and_row_visibility() {
     let q = request(json!("rust database"));
     let rows = execute(&mut db, &plan_read(&facts, &q, &caller()).unwrap()).await.unwrap();
     assert_eq!(rows, vec![json!({"id":1}), json!({"id":2})]);
+    // Compare actual execution with an independent PostgreSQL full-text expression.
+    // Hidden documents must not affect membership, even when they contain all terms.
+    db.batch_execute(&format!(
+        "INSERT INTO {s}.article(id,body,visible,secret) VALUES
+         (7,'Rust, DATABASE!',true,'x'),(8,'rust database rust',false,'x'),
+         (9,'',true,'x'),(10,'rust OR database',true,'x')"
+    ))
+    .await
+    .unwrap();
+    for terms in ["rust database", "RUST", "rust OR database", "rustacean", "notpresent", "rust' --"] {
+        let q = request(json!(terms));
+        let plan = plan_read(&facts, &q, &caller()).unwrap();
+        let expected: Vec<_> = db
+            .query(
+                &format!(
+                    "SELECT id FROM {s}.article WHERE visible AND
+                     to_tsvector('pg_catalog.simple',body) @@ plainto_tsquery('pg_catalog.simple',$1)
+                     ORDER BY id"
+                ),
+                &[&terms],
+            )
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| json!({"id":r.get::<_, i64>(0)}))
+            .collect();
+        assert_eq!(execute(&mut db, &plan).await.unwrap(), expected, "terms={terms}");
+    }
     db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
 }
