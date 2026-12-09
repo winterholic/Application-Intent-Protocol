@@ -107,11 +107,11 @@ async fn nested_to_one_reapplies_row_and_source_field_policy_at_every_hop() {
 }
 
 #[test]
-fn fanout_ceiling_includes_root_siblings_and_rejects_empty_projection() {
+fn fanout_ceiling_includes_root_siblings_and_preserves_empty_projection() {
     sqlgen::set_schema(&format!("aip_nested_traverse_{}", std::process::id()));
     let base = load_str(DEF, Form::A).unwrap().execution;
     let empty = request(json!([]));
-    assert_eq!(plan_read(&base, &empty, &caller()).err().unwrap().code, "WIRE.BAD_REQUEST");
+    assert!(plan_read(&base, &empty, &caller()).is_ok());
 
     // 32 root branches with two edges each exactly reach the hard limit.
     // The final shallow sibling previously bypassed it because its depth is two.
