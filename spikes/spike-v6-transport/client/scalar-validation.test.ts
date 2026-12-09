@@ -124,3 +124,46 @@ test("typed reads accept PostgreSQL UTC normalization across the RFC3339 year bo
     await assert.rejects(clientFor({ time }).read({ read: "Person", select: ["time"] } as any), { code: "CLIENT.PROTOCOL_ERROR" });
   }
 });
+
+test("typed extension validates list, nested record, and numeric output together", async () => {
+  const output = {
+    exact: { type: "Int64" },
+    approx: { type: "Float", nullable: true },
+    items: { type: "List<Int,2>" },
+    detail: { type: "Record", fields: {
+      name: { type: "Text", nullable: true },
+      note: { type: "Text", optional: true },
+      labels: { type: "List<Text,2>" },
+    } },
+  };
+  const good = { exact: "9223372036854775807", approx: null, items: [-9007199254740991, 9007199254740991],
+    detail: { name: null, labels: ["가".repeat(1365) + "a", "😀"] } };
+  for (const idWire of ["legacy", "safe-number-v13", "decimal-string-v13"]) {
+    const client = (value: unknown) => connectTypedExtensions("https://api.example.test", null, {
+      fingerprint, idWire, readDescriptors: binding.readDescriptors,
+      extensions: { "Data.inspect": { input: {}, output } },
+    } as any, async (input) => {
+      const body = String(input).endsWith("/session")
+        ? { ok: true, principal: { actorId: null }, remainingMs: null }
+        : { ok: true, contractFingerprint: fingerprint, output: value };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    assert.deepEqual(await (client(good) as any).extension("Data.inspect", {}), good);
+    for (const value of [
+      { ...good, exact: "9223372036854775808" },
+      { ...good, exact: 1 },
+      { ...good, approx: "Infinity" },
+      { ...good, items: [9007199254740992] },
+      { ...good, items: [null] },
+      { ...good, items: [1, 2, 3] },
+      { ...good, detail: { labels: [] } },
+      { ...good, detail: { ...good.detail, note: null } },
+      { ...good, detail: { ...good.detail, extra: true } },
+      { ...good, detail: { name: null, labels: ["가".repeat(1366)] } },
+      { ...good, detail: { name: null, labels: ["\u0000"] } },
+      { ...good, detail: { name: null, labels: ["\uD800"] } },
+    ]) {
+      await assert.rejects((client(value) as any).extension("Data.inspect", {}), { code: "CLIENT.PROTOCOL_ERROR" });
+    }
+  }
+});
