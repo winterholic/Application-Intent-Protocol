@@ -1,7 +1,7 @@
 // SDK 캐시 런타임(실험). 서버가 준 읽기 deps와 쓰기 태그로 무효화한다.
 export type WriteOutcome = { status: "ok"; changed: string[] } | { status: "unknown" };
 type ReadResult = { rows: unknown[]; deps: string[]; maxAgeMs?: number };
-type Entry = { rows: readonly unknown[]; deps: string[]; expiresAt: number };
+type Entry = { rows: readonly unknown[]; deps: string[]; expiresAt: number; readOrder: number };
 export class ScopeChanged extends Error {
   name = "ScopeChanged";
 }
@@ -24,6 +24,7 @@ export function createCache({ now = () => performance.now(), maxEntries = 128 }:
   // resource별 무효화 번호. 읽기 시작 뒤 바뀌었으면 그 응답은 최신이 아니다.
   const epoch = new Map<string, number>();
   let globalEpoch = 0;
+  let nextReadOrder = 0;
   const maxTrackedResources = 1024;
   // Epoch snapshots must remain bounded too. A global reset invalidates every
   // in-flight snapshot before dropping resource counters.
@@ -38,6 +39,7 @@ export function createCache({ now = () => performance.now(), maxEntries = 128 }:
 
   async function fetchOnce(fetch: () => Promise<ReadResult>) {
     const startedAt = now();
+    const readOrder = ++nextReadOrder;
     const startGlobal = globalEpoch;
     const startActor = actor;
     const snapshot = new Map(epoch);
@@ -49,7 +51,7 @@ export function createCache({ now = () => performance.now(), maxEntries = 128 }:
     };
     const age = res.maxAgeMs;
     const expiresAt = startedAt + (typeof age === "number" && Number.isFinite(age) && age > 0 ? age : 0);
-    return { res, isCurrent, expiresAt };
+    return { res, isCurrent, expiresAt, readOrder };
   }
 
   return {
@@ -76,10 +78,13 @@ export function createCache({ now = () => performance.now(), maxEntries = 128 }:
       if (hit) entries.delete(key);
       // 읽는 도중 관련 쓰기가 있었으면 그 응답을 돌려주지 않고 다시 읽는다(최대 2번 더).
       for (let i = 0; i < 3; i++) {
-        const { res, isCurrent, expiresAt } = await fetchOnce(fetch);
+        const { res, isCurrent, expiresAt, readOrder } = await fetchOnce(fetch);
         if (scope !== actorEpoch) throw new ScopeChanged("읽는 동안 사용자가 바뀜");
         if (isCurrent()) {
-          const stored = maxEntries > 0 && unresolved === 0 && now() < expiresAt;
+          // An older overlapping read must not replace a newer cached response.
+          const existing = entries.get(key);
+          const stored = maxEntries > 0 && unresolved === 0 && now() < expiresAt &&
+            (existing === undefined || existing.readOrder < readOrder);
           if (stored) {
             for (const [k, entry] of entries) if (now() >= entry.expiresAt) entries.delete(k);
             entries.delete(key);
@@ -88,7 +93,7 @@ export function createCache({ now = () => performance.now(), maxEntries = 128 }:
               if (oldest.done) break;
               entries.delete(oldest.value);
             }
-            entries.set(key, { rows: own(res.rows), deps: [...res.deps], expiresAt });
+            entries.set(key, { rows: own(res.rows), deps: [...res.deps], expiresAt, readOrder });
           }
           return { rows: own(res.rows), cached: false, stale: false, stored };
         }
