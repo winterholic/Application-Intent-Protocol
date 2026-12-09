@@ -537,3 +537,26 @@ async fn composite_uniqueness_is_atomic_and_isolated_by_owner() {
         })
         .await;
 }
+
+#[tokio::test]
+async fn composite_unique_index_is_available_to_postgres_lookup_planner() {
+    let db = db().await;
+    let schema = sqlgen::schema();
+    let name = format!("{schema}.reservation_unique_0");
+    let row = db
+        .query_one("SELECT indisunique, indisvalid, pg_get_indexdef(indexrelid) FROM pg_index WHERE indexrelid = to_regclass($1)", &[&name])
+        .await
+        .unwrap();
+    assert!(row.get::<_, bool>(0));
+    assert!(row.get::<_, bool>(1));
+    let definition: String = row.get(2);
+    assert!(definition.ends_with("USING btree (owner_id, code)"), "{definition}");
+    // A tiny fixture often prefers a sequential scan. Prove index eligibility,
+    // not a production latency improvement or a default planner choice.
+    db.batch_execute("SET enable_seqscan = off").await.unwrap();
+    let query = format!("EXPLAIN (COSTS OFF) SELECT id FROM {schema}.reservation WHERE owner_id = 39 AND code = 'same'");
+    let rows = db.query(&query, &[]).await.unwrap();
+    let lines: Vec<String> = rows.iter().map(|row| row.get(0)).collect();
+    assert!(lines.iter().any(|line| line.contains("reservation_unique_0")), "{lines:?}");
+    assert!(lines.iter().any(|line| line.contains("Index Cond:") && line.contains("owner_id") && line.contains("code")), "{lines:?}");
+}
