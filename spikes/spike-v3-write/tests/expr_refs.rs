@@ -67,6 +67,12 @@ resource DossierNote {
   rows read when true
   expose create { allow actor != null; fields owner, dossier, body }
 }
+resource Reservation {
+  fields { id: Id; owner: Member; code: Text(1..20) }
+  rows read when owner = actor
+  unique owner, code
+  expose create { allow owner = actor; fields owner, code }
+}
 resource Secret {
   fields { id: Id; owner: Member; label: Text(1..20) }
   rows read when owner = actor
@@ -490,4 +496,40 @@ async fn k3_child_bundles_and_a_parent_transition_on_one_parent_settle_without_l
             }
         })
         .await
+}
+
+fn reservation(owner: i64, code: &str) -> Value {
+    json!({"create":"Reservation","values":{"owner":owner.to_string(),"code":code}})
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn composite_uniqueness_is_atomic_and_isolated_by_owner() {
+    ACTOR
+        .scope(39, async {
+            let db = db().await;
+            let before = count(&db, "reservation").await;
+            let orders = count(&db, "order").await;
+            let duplicate = bundle_of(vec![order(), reservation(me(), "same"), reservation(me(), "same")]);
+            assert_eq!(code(run(&duplicate).await), "WIRE.ALREADY_EXISTS");
+            assert_eq!(count(&db, "reservation").await, before);
+            assert_eq!(count(&db, "order").await, orders);
+            let outcomes = race((0..4).map(|_| bundle_of(vec![order(), reservation(me(), "same")])).collect()).await;
+            assert_eq!(outcomes.iter().filter(|o| *o == "OK").count(), 1, "{outcomes:?}");
+            assert_eq!(outcomes.iter().filter(|o| *o == "WIRE.ALREADY_EXISTS").count(), 3, "{outcomes:?}");
+            assert_eq!(count(&db, "reservation").await, before + 1);
+            assert_eq!(count(&db, "order").await, orders + 1);
+        })
+        .await;
+    ACTOR
+        .scope(38, async {
+            let db = db().await;
+            let before = count(&db, "reservation").await;
+            assert_eq!(code(run(&bundle_of(vec![reservation(me(), "same")])).await), "OK");
+            assert_eq!(count(&db, "reservation").await, before + 1);
+            for value in ["same", "absent"] {
+                assert_eq!(code(run(&bundle_of(vec![reservation(39, value)])).await), "WIRE.FORBIDDEN");
+            }
+            assert_eq!(count(&db, "reservation").await, before + 1);
+        })
+        .await;
 }
