@@ -9,10 +9,10 @@ const DEF: &str = "
 resource Member { fields { id: Id } }
 actor Member
 resource Sale {
-  fields { id: Id; owner: Member; category: Text?; occurred: Time; amount: Decimal(8,2); secret: Text }
+  fields { id: Id; owner: Member; category: Text?; occurred: Time; calendar: Date?; amount: Decimal(8,2); secret: Text }
   rows read when owner = actor
   field secret read when actor != null
-  expose read { select id, category, occurred, amount, secret; sort id; budget { rows 20; depth 1; deadline 2s; cost 200 } }
+  expose read { select id, category, occurred, calendar, amount, secret; sort id; budget { rows 20; depth 1; deadline 2s; cost 200 } }
 }
 ";
 
@@ -105,6 +105,49 @@ async fn grouped_monthly_sales_apply_policy_nulls_having_and_numeric_sort() {
     let q = json!({"read":"Sale","report":true,"order":"sumDesc"});
     let wire_plan = spike_v2_read::plan::plan_read(&declared, &q, &caller()).unwrap();
     assert_eq!(execute(&mut db, &wire_plan).await.unwrap(), rows);
+    // Test UTC day/week/month bucketing under different session timezones, including
+    // both occurrences of the repeated local DST hour, and a nullable calendar Date.
+    db.batch_execute(&format!(
+        "INSERT INTO {s}.sale(id,owner_id,category,occurred,calendar,amount,secret) VALUES
+         (6,1,'a','2026-11-01 01:30:00-04','2026-11-01',1000.00,'a'),
+         (7,1,'b','2026-11-01 01:30:00-05','2026-11-01',1000.00,'a'),
+         (8,1,'c','2026-11-01 23:30:00-05','2026-11-01',1.00,'a'),
+         (9,2,'hidden','2026-11-01 01:30:00-04','2026-11-01',99999.00,'a')"
+    ))
+    .await
+    .unwrap();
+    for (field, expression) in [("occurred", "occurred AT TIME ZONE 'UTC'"), ("calendar", "calendar::timestamp")] {
+        for (bucket, unit) in [(Bucket::Day, "day"), (Bucket::Week, "week"), (Bucket::Month, "month")] {
+            let dims = [Dimension { field, bucket }];
+            let mut r = report(&dims);
+            r.sum = None;
+            r.order = Order::Dimensions;
+            let p = plan(&f, &r, &caller()).unwrap();
+            for zone in ["UTC", "America/New_York", "Asia/Seoul"] {
+                db.batch_execute(&format!("SET TIME ZONE '{zone}'")).await.unwrap();
+                let oracle = db
+                    .query(
+                        &format!(
+                            "SELECT date_trunc('{unit}', {expression})::date::text AS bucket, count(*)
+                             FROM {s}.sale WHERE owner_id=1 GROUP BY 1 ORDER BY 1 ASC NULLS LAST"
+                        ),
+                        &[],
+                    )
+                    .await
+                    .unwrap()
+                    .iter()
+                    .map(|row| json!({"group0":row.get::<_, Option<String>>(0),"count":row.get::<_, i64>(1)}))
+                    .collect::<Vec<_>>();
+                assert_eq!(execute(&mut db, &p).await.unwrap(), oracle, "{field}/{unit}/{zone}");
+            }
+        }
+    }
+    let dims = [Dimension { field: "category", bucket: Bucket::Value }];
+    let mut r = report(&dims);
+    r.limit = 2;
+    let rows = execute(&mut db, &plan(&f, &r, &caller()).unwrap()).await.unwrap();
+    assert_eq!(rows, vec![json!({"group0":"a","count":1,"sum":"1000.00"}), json!({"group0":"b","count":1,"sum":"1000.00"})]);
+    db.batch_execute("SET TIME ZONE 'UTC'").await.unwrap();
     db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
 }
 

@@ -106,7 +106,7 @@ jobs:
           cargo test --manifest-path spikes/spike-v2-read/Cargo.toml --locked --target-dir target
           --test aggregate_extended --test aggregate_sum_product --test grouped_report
           --test relation_query --test nested_traverse --test nullable_cursor
-          --test filter_tree --test full_text --no-fail-fast -- --test-threads=1
+          --test filter_tree --test full_text --test aggregate_order_filter --no-fail-fast -- --test-threads=1
       - name: DATA-16 compiler arithmetic
         if: success() || failure()
         run: cargo test --manifest-path spikes/spike-v1-fixture/Cargo.toml --locked --target-dir target --test expr_arith

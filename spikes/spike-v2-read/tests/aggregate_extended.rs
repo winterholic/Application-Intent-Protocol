@@ -102,6 +102,37 @@ async fn extended_measures_match_postgres_and_preserve_visibility() {
     assert_eq!(anonymous[0]["publicCount"], json!(5));
     let standalone = plan_read(&f, &json!({"aggregate":"Order.allDistinct","input":{}}), &caller(Some(1))).unwrap();
     assert_eq!(execute(&mut db, &standalone).await.unwrap()[0], json!(2));
+    // Compare the wire result with independent PostgreSQL numeric aggregates, including
+    // negative half rounding, an all-NULL population, and an empty population.
+    db.batch_execute(&format!(
+        "INSERT INTO {s}.order(id) VALUES (3),(4);
+         INSERT INTO {s}.item(id,order_id,seller_id,buyer_id,price,secret) VALUES
+         (6,3,1,NULL,-1.00,0),(7,3,1,NULL,-1.01,0),(8,3,2,NULL,99.00,0),
+         (9,4,1,NULL,NULL,0),(10,4,2,NULL,99.00,0)"
+    ))
+    .await
+    .unwrap();
+    let rows = execute(&mut db, &plan).await.unwrap();
+    assert_eq!(rows[2]["mean"], json!("-1.01"));
+    assert_eq!(rows[3]["mean"], Value::Null);
+    let oracle = db
+        .query(
+            &format!(
+                "SELECT o.id, round(avg(i.price),2)::text, min(i.price)::text, max(i.price)::text
+                 FROM {s}.order o LEFT JOIN {s}.item i ON i.order_id=o.id AND i.seller_id=1
+                 GROUP BY o.id ORDER BY o.id"
+            ),
+            &[],
+        )
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), oracle.len());
+    for (row, expected) in rows.iter().zip(oracle) {
+        assert_eq!(row["id"], json!(expected.get::<_, i64>(0)));
+        assert_eq!(row["mean"], json!(expected.get::<_, Option<String>>(1)));
+        assert_eq!(row["cheapest"], json!(expected.get::<_, Option<String>>(2)));
+        assert_eq!(row["highest"], json!(expected.get::<_, Option<String>>(3)));
+    }
     let tight = load(&DEF.replace("mean: Decimal(6,2)?", "mean: Decimal(2,2)?")).unwrap();
     let tight_plan = plan_read(&tight, &json!({"read":"Order","select":["id","mean"]}), &caller(Some(1))).unwrap();
     assert_eq!(execute(&mut db, &tight_plan).await.unwrap_err().code, "WIRE.OUTPUT_INVALID");
