@@ -490,3 +490,103 @@ test("both SDKs agree step by step except where the languages differ by design",
   assert.deepEqual(different.map((step) => [step, tsRun.results[step], pyRun.results[step]]), []);
   assert.equal(Object.keys(tsRun.results).filter((step) => !BY_DESIGN.has(step) && !(step in pyRun.results)).length, 0);
 });
+
+// DATA-17–19: real generated SDK -> authenticated HTTP -> Node worker -> SDK.
+// The structured types here are output-only product operation types, not persisted fields.
+test("generated TS and Python SDKs preserve structured operation outputs over real HTTP", { timeout: 180_000 }, async () => {
+  const definition = `
+resource Member { fields { id: Id } rows read when id = actor }
+actor Member
+operation read measure {
+  input { label: Text }
+  output { approx: Float?; exact: Int64; items: List(Text,4); result: Record(detail:Record(active:Bool,scores:List(Int,4)),name:Text,note?:Text?) }
+  allow actor != null effect none deadline 2s implementation "sdk.measure"
+}
+`;
+  const extension = `
+export async function measure(input) {
+  const output = { approx: 0.125, exact: "9223372036854775807", items: ["한글", "😀"],
+    result: { detail: { active: true, scores: [-9007199254740991, 9007199254740991] }, name: "sample" } };
+  switch (input.label) {
+    case "null": output.approx = null; output.exact = "-9223372036854775808"; output.items = []; output.result.note = null; break;
+    case "present": output.result.note = "memo"; break;
+    case "list-overflow": output.items = ["a", "b", "c", "d", "e"]; break;
+    case "extra-field": output.result.detail.extra = true; break;
+    case "missing-field": delete output.result.name; break;
+    case "int64-overflow": output.exact = "9223372036854775808"; break;
+    case "int64-noncanonical": output.exact = "01"; break;
+    case "invalid-float": output.approx = "NaN"; break;
+  }
+  return output;
+}
+`;
+  const normal = { approx: 0.125, exact: "9223372036854775807", items: ["한글", "😀"],
+    result: { detail: { active: true, scores: [-9007199254740991, 9007199254740991] }, name: "sample" } };
+  const expected = {
+    normal,
+    null: { ...normal, approx: null, exact: "-9223372036854775808", items: [], result: { ...normal.result, note: null } },
+    present: { ...normal, result: { ...normal.result, note: "memo" } },
+  };
+  const invalid = ["list-overflow", "extra-field", "missing-field", "int64-overflow", "int64-noncanonical", "invalid-float"];
+  for (const wire of ["decimal", "safe"]) {
+    const f = await startFixture({ definition, wire, actors: { user: 1 },
+      extensions: { "sdk.mjs": extension }, sdkImport: sdkEntry, seed: "INSERT INTO ${S}.member(id) VALUES (1);" });
+    try {
+      assert.equal(f.serviceFingerprint, f.fingerprint);
+      const oracle = {};
+      for (const [label, value] of Object.entries(expected)) {
+        const reply = await f.post("/operation", { operation: "measure", input: { label } });
+        assert.equal(reply.body.ok, true, `${wire}/${label}: ${JSON.stringify(reply.body)}`);
+        assert.deepEqual(reply.body.output, value, `${wire}/${label}`);
+        oracle[label] = value;
+      }
+      for (const label of invalid) {
+        const reply = await f.post("/operation", { operation: "measure", input: { label } });
+        assert.equal(reply.body.ok, false, `${wire}/${label}: malformed output must not escape`);
+        assert.equal(reply.body.code, "WIRE.OUTPUT_INVALID", `${wire}/${label}: ${JSON.stringify(reply.body)}`);
+        oracle[label] = { code: reply.body.code };
+      }
+      const labels = JSON.stringify([...Object.keys(expected), ...invalid]);
+      writeFileSync(join(f.dir, "package.json"), '{"private":true,"type":"module"}\n');
+      writeFileSync(join(f.dir, "structured.ts"), `
+import { connect } from ${JSON.stringify(sdkEntry)};
+import { contract } from "./binding.ts";
+const client = connect(${JSON.stringify(f.base)}, ${JSON.stringify(f.tokens.user)}, contract);
+const results: Record<string, unknown> = {};
+for (const label of ${labels}) {
+  try {
+    const result = await client.operation("measure", { label });
+    const exact: string = result.exact;
+    const approx: number | null = result.approx;
+    const scores: readonly number[] = result.result.detail.scores;
+    void [exact, approx, scores];
+    results[label] = result;
+  } catch (error) { results[label] = { code: (error as { code?: string }).code }; }
+}
+console.log(JSON.stringify(results));
+`);
+      run(tsc, ["--noEmit", "--strict", "--target", "esnext", "--module", "nodenext", "--moduleResolution", "nodenext", "--allowImportingTsExtensions", "--skipLibCheck", join(f.dir, "structured.ts")], { cwd: f.dir });
+      const tsResults = JSON.parse(run(process.execPath, [join(f.dir, "structured.ts")], { cwd: f.dir }).split("\n").at(-1));
+      assert.deepEqual(tsResults, oracle, `${wire}: TypeScript generated binding must match HTTP and the value oracle`);
+      writeFileSync(join(f.dir, "structured.py"), `
+import sys, json
+sys.path.insert(0, ${JSON.stringify(pythonPath)})
+from aip_sdk import connect, AipError
+from binding import CONTRACT_FINGERPRINT, call_measure
+client = connect(${JSON.stringify(f.base)}, ${JSON.stringify(f.tokens.user)}, CONTRACT_FINGERPRINT)
+results = {}
+for label in json.loads(${JSON.stringify(labels)}):
+    try:
+        results[label] = call_measure(client, {"label": label})
+    except AipError as error:
+        results[label] = {"code": error.code}
+print(json.dumps(results))
+`);
+      const pyResults = JSON.parse(run("python3", [join(f.dir, "structured.py")], { cwd: f.dir }).split("\n").at(-1));
+      assert.deepEqual(pyResults, oracle, `${wire}: Python generated binding must match HTTP and the value oracle`);
+      assert.deepEqual(tsResults, pyResults, `${wire}: both SDKs agree`);
+    } finally {
+      await f.stop();
+    }
+  }
+});
