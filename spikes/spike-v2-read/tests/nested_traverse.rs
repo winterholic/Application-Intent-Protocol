@@ -116,14 +116,9 @@ fn fanout_ceiling_includes_root_siblings_and_rejects_empty_projection() {
     // 32 root branches with two edges each exactly reach the hard limit.
     // The final shallow sibling previously bypassed it because its depth is two.
     let fields = (0..33).map(|i| format!("category{i}: Category?")).collect::<Vec<_>>().join("; ");
-    let traversals = (0..33)
-        .map(|i| format!("traverse category{i} {{ select id, region }}"))
-        .collect::<Vec<_>>()
-        .join("\n    ");
-    let source = DEF
-        .replace("category: Category?", &fields)
-        .replace("traverse category { select id, region }", &traversals)
-        .replace("cost 200", "cost 10000");
+    let traversals = (0..33).map(|i| format!("traverse category{i} {{ select id, region }}")).collect::<Vec<_>>().join("\n    ");
+    let source =
+        DEF.replace("category: Category?", &fields).replace("traverse category { select id, region }", &traversals).replace("cost 200", "cost 10000");
     let facts = load_str(&source, Form::A).unwrap().execution;
     let mut selection = vec![json!("id")];
     for i in 0..32 {
