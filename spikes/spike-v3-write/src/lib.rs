@@ -2164,6 +2164,29 @@ mod bundle_preflight_tests {
     use super::*;
 
     #[test]
+    fn bulk_ids_preserve_request_order_and_detect_normalized_duplicates() {
+        let facts = spike_v1_fixture::load_str("actor principal resource Item { fields { id: Id } }", spike_v1_fixture::Form::A)
+            .unwrap()
+            .execution;
+        let expected = vec![EntityId::Number(9), EntityId::Number(2), EntityId::Number(5)];
+        for (wire, values) in [
+            (IdWire::Legacy, json!(["09", "2", "5"])),
+            (IdWire::DecimalString, json!(["9", "2", "5"])),
+            (IdWire::SafeNumber, json!([9, 2, 5])),
+        ] {
+            assert_eq!(parse_ids(&facts, "Item", &values, 3, wire).unwrap(), expected);
+            assert_eq!(parse_ids(&facts, "Item", &values, 2, wire).unwrap_err().code, "WIRE.BULK_LIMIT");
+        }
+        for (wire, values) in [
+            (IdWire::Legacy, json!(["9", "09"])),
+            (IdWire::DecimalString, json!(["9", "9"])),
+            (IdWire::SafeNumber, json!([9, 9])),
+        ] {
+            assert_eq!(parse_ids(&facts, "Item", &values, 2, wire).unwrap_err().code, "WIRE.DUPLICATE_TARGET");
+        }
+    }
+
+    #[test]
     fn all_bundle_items_have_structural_and_target_validation_before_execution() {
         let source = "actor principal resource Item { fields { id: Id; n: Int(0..99) } rows read when true \
             expose create { fields n; allow actor != null } \
