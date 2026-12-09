@@ -25,6 +25,9 @@ export function createCache({ now = () => performance.now(), maxEntries = 128 }:
   const epoch = new Map<string, number>();
   let globalEpoch = 0;
   let nextReadOrder = 0;
+  // Track completed read order only while at least one read of this key is pending.
+  // Unlike resident entries, this survives eviction/expiry and does not retain idle keys.
+  const active = new Map<string, { pending: number; newest: number }>();
   const maxTrackedResources = 1024;
   // Epoch snapshots must remain bounded too. A global reset invalidates every
   // in-flight snapshot before dropping resource counters.
@@ -76,29 +79,39 @@ export function createCache({ now = () => performance.now(), maxEntries = 128 }:
         return { rows: own(hit.rows), cached: true, stale: false };
       }
       if (hit) entries.delete(key);
-      // 읽는 도중 관련 쓰기가 있었으면 그 응답을 돌려주지 않고 다시 읽는다(최대 2번 더).
-      for (let i = 0; i < 3; i++) {
-        const { res, isCurrent, expiresAt, readOrder } = await fetchOnce(fetch);
-        if (scope !== actorEpoch) throw new ScopeChanged("읽는 동안 사용자가 바뀜");
-        if (isCurrent()) {
-          // An older overlapping read must not replace a newer cached response.
-          const existing = entries.get(key);
-          const stored = maxEntries > 0 && unresolved === 0 && now() < expiresAt &&
-            (existing === undefined || existing.readOrder < readOrder);
-          if (stored) {
-            for (const [k, entry] of entries) if (now() >= entry.expiresAt) entries.delete(k);
-            entries.delete(key);
-            while (entries.size >= maxEntries) {
-              const oldest = entries.keys().next();
-              if (oldest.done) break;
-              entries.delete(oldest.value);
+      const flight = active.get(key) ?? { pending: 0, newest: 0 };
+      active.set(key, flight);
+      flight.pending++;
+      try {
+        // 읽는 도중 관련 쓰기가 있었으면 그 응답을 돌려주지 않고 다시 읽는다(최대 2번 더).
+        for (let i = 0; i < 3; i++) {
+          const { res, isCurrent, expiresAt, readOrder } = await fetchOnce(fetch);
+          if (scope !== actorEpoch) throw new ScopeChanged("읽는 동안 사용자가 바뀜");
+          if (isCurrent()) {
+            // Even an expired, evicted or uncacheable newer response supersedes this read.
+            const existing = entries.get(key);
+            const newest = Math.max(flight.newest, existing?.readOrder ?? 0);
+            const freshOrder = readOrder > newest;
+            flight.newest = Math.max(flight.newest, readOrder);
+            const stored = freshOrder && maxEntries > 0 && unresolved === 0 && now() < expiresAt;
+            if (freshOrder && !stored && existing) entries.delete(key);
+            if (stored) {
+              for (const [k, entry] of entries) if (now() >= entry.expiresAt) entries.delete(k);
+              entries.delete(key);
+              while (entries.size >= maxEntries) {
+                const oldest = entries.keys().next();
+                if (oldest.done) break;
+                entries.delete(oldest.value);
+              }
+              entries.set(key, { rows: own(res.rows), deps: [...res.deps], expiresAt, readOrder });
             }
-            entries.set(key, { rows: own(res.rows), deps: [...res.deps], expiresAt, readOrder });
+            return { rows: own(res.rows), cached: false, stale: false, stored };
           }
-          return { rows: own(res.rows), cached: false, stale: false, stored };
         }
+        throw new Error("관련 쓰기가 계속 일어나 최신 결과를 얻지 못함");
+      } finally {
+        if (--flight.pending === 0) active.delete(key);
       }
-      throw new Error("관련 쓰기가 계속 일어나 최신 결과를 얻지 못함");
     },
     onWrite(outcome: WriteOutcome) {
       if (outcome.status === "unknown") {
