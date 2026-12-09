@@ -184,3 +184,41 @@ test("slower earlier read cannot overwrite a newer cached response", async () =>
   c.onWrite({status: "ok", changed: ["Recruitment"]});
   assert.equal(c.size(), 0);
 });
+
+test("eviction cannot revive a superseded pending response", async () => {
+  const c = createCache({maxEntries: 1, now: () => 100});
+  let release!: () => void;
+  const gate = new Promise<void>(r => { release = r; });
+  const result = (value: string) => ({rows: [value], deps: ["Recruitment"], maxAgeMs: 60_000});
+  const older = c.read(list, async () => { await gate; return result("old"); });
+  assert.equal((await c.read(list, async () => result("new"))).stored, true);
+  await c.read(alarms, async () => result("other"));
+  release();
+  assert.equal((await older).stored, false);
+  assert.equal((await c.read(alarms, async () => { throw new Error("unnecessary fetch"); })).cached, true);
+  assert.deepEqual((await c.read(list, async () => result("latest"))).rows, ["latest"]);
+});
+
+test("newer zero-TTL response prevents older reads from populating the cache", async () => {
+  const c = createCache({now: () => 100});
+  let release!: () => void;
+  const gate = new Promise<void>(r => { release = r; });
+  const older = c.read(list, async () => { await gate; return {rows: ["old"], deps: ["Recruitment"], maxAgeMs: 60_000}; });
+  assert.equal((await c.read(list, async () => ({rows: ["new"], deps: ["Recruitment"], maxAgeMs: 0}))).stored, false);
+  release();
+  assert.equal((await older).stored, false);
+  assert.equal(c.size(), 0);
+  assert.deepEqual((await c.read(list, async () => ({rows: ["latest"], deps: ["Recruitment"], maxAgeMs: 60_000}))).rows, ["latest"]);
+});
+
+test("newer zero-TTL completion discards an older resident entry", async () => {
+  const c = createCache({now: () => 100});
+  let release!: () => void;
+  const gate = new Promise<void>(r => { release = r; });
+  const older = c.read(list, async () => ({rows: ["old"], deps: ["Recruitment"], maxAgeMs: 60_000}));
+  const newer = c.read(list, async () => { await gate; return {rows: ["new"], deps: ["Recruitment"], maxAgeMs: 0}; });
+  assert.equal((await older).stored, true);
+  release();
+  assert.equal((await newer).stored, false);
+  assert.equal(c.size(), 0);
+});
