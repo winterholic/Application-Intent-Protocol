@@ -115,8 +115,8 @@ async fn official_invoke_round_trips_structured_values_on_every_id_wire() {
     let cases = [
         case("list boundary", "List(Text,2)", "List(Text,2)", "values.echo", list.clone(), Expected::Value(json!({"value":list}))),
         case("nullable list", "List(Text,2)?", "List(Text,2)?", "values.echo", Value::Null, Expected::Value(json!({"value":null}))),
-        case("oversize list input", "List(Int,2)", "List(Int,2)", "values.echo", json!([1,2,3]), Expected::Code("WIRE.BAD_VALUE")),
-        case("oversize list output", "List(Int,3)", "List(Int,2)", "values.echo", json!([1,2,3]), Expected::Code("WIRE.OUTPUT_INVALID")),
+        case("oversize list input", "List(Int,2)", "List(Int,2)", "values.echo", json!([1, 2, 3]), Expected::Code("WIRE.BAD_VALUE")),
+        case("oversize list output", "List(Int,3)", "List(Int,2)", "values.echo", json!([1, 2, 3]), Expected::Code("WIRE.OUTPUT_INVALID")),
         case("record boundary", RECORD, RECORD, "values.echo", record.clone(), Expected::Value(json!({"value":record}))),
         case("missing nullable key", RECORD, RECORD, "values.echo", json!({"detail":{"active":true,"scores":[]}}), Expected::Code("WIRE.BAD_VALUE")),
         case(
@@ -128,7 +128,14 @@ async fn official_invoke_round_trips_structured_values_on_every_id_wire() {
             Expected::Code("WIRE.OUTPUT_INVALID"),
         ),
         case("exact i64 max", "Int64", "Int64", "values.echo", json!("9223372036854775807"), Expected::Value(json!({"value":"9223372036854775807"}))),
-        case("exact i64 min", "Int64", "Int64", "values.echo", json!("-9223372036854775808"), Expected::Value(json!({"value":"-9223372036854775808"}))),
+        case(
+            "exact i64 min",
+            "Int64",
+            "Int64",
+            "values.echo",
+            json!("-9223372036854775808"),
+            Expected::Value(json!({"value":"-9223372036854775808"})),
+        ),
         case("i64 overflow", "Int64", "Int64", "values.echo", json!("9223372036854775808"), Expected::Code("WIRE.BAD_VALUE")),
         case("noncanonical output", "Text", "Int64", "values.echo", json!("01"), Expected::Code("WIRE.OUTPUT_INVALID")),
         case("float round trip", "Float", "Float", "values.echo", json!(0.125), Expected::Value(json!({"value":0.125}))),
