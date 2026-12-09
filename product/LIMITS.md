@@ -8,9 +8,9 @@ AIP 1.0의 선언(`.aip`)은 읽기, 필터·정렬·페이지, 관계, 행·필
 | --- | --- | --- | --- |
 | E1 | 부모·자식 원자 생성 | 한 `bundle`에서 앞 create의 ID를 `refs`로 전달 | HTTP·PostgreSQL |
 | E2 | 가변량 증감 | 전이 `input`의 양수 항을 잠근 행 값에 더하거나 뺀다 | HTTP·PostgreSQL |
-| E3 | `sumProduct(수량,단가)` 코드 추가; 일반 산식은 미지원 | 기존 확장 우회 유지 | 신규 PG 회귀 미실행; 기존 우회 실행 |
+| E3 | `sumProduct(수량,단가)` 코드 추가; 일반 산식은 미지원 | 기존 확장 우회 유지 | 집중 PG SQL oracle 회귀 통과(12/8); 기존 우회 실행 |
 | E4 | 참조 생성은 대상 행을 읽을 수 있어야 한다 | 디렉터리는 공개하고 민감 필드만 필드 정책으로 가린다 | check |
-| E5 | 기존 cursor는 nullable 정렬을 거부; main 후보 `cursor; nullableCursor` 추가 | offset 또는 신규 opt-in | 기존 실행 확인; 신규 회귀 작성·실행 대기 |
+| E5 | 기존 cursor는 nullable 정렬을 거부; main 후보 `cursor; nullableCursor` 추가 | offset 또는 신규 opt-in | 기존 실행 확인; opt-in PG 전체 페이지 순회 회귀 통과(12/8) |
 | E6 | 전이의 `from`은 필수다 | `from true` | check |
 | E7 | PostgreSQL 쓰기 확장의 원자 생성 | `access create.<Resource>`와 `ctx.data.create` | HTTP·PostgreSQL |
 | E8 | 확장 입력에 배열 타입이 없다 | `Json`으로 받고 확장이 모양을 검증한다 | 실행(오류), 소비자 앱 변형 B |
@@ -116,7 +116,7 @@ export async function place(input, ctx) {
 
 ## E3. 계산 집계의 제한
 
-기존 지원 기준의 `release`는 `count`와 단일 필드의 `sum`, `min`, `max`다. 2026-12-06 main에 `countDistinct`, 행별 `avg`, Decimal `min`/`max` 코드 및 회귀를 추가했다(검증 대기; 정식 지원 판정은 아직 변경하지 않음). `release sumProduct(qty,unitPrice)`로 두 숫자 필드의 곱 합산을 제품 경로에 추가했다(실행 검증 대기). 결과는 두 scale의 합과 같은 non-null Decimal이고 NULL 피연산자는 제외된다. 일반 산식·다중 항·MySQL은 미지원이다.
+기존 지원 기준의 `release`는 `count`와 단일 필드의 `sum`, `min`, `max`다. 2026-12-06 main에 `countDistinct`, 행별 `avg`, Decimal `min`/`max` 코드 및 회귀를 추가했다(12/8 집중 PG 회귀 통과; 정식 지원 판정은 아직 변경하지 않음). `release sumProduct(qty,unitPrice)`로 두 숫자 필드의 곱 합산을 제품 경로에 추가했다(집중 PG SQL oracle 회귀 통과). 결과는 두 scale의 합과 같은 non-null Decimal이고 NULL 피연산자는 제외된다. 일반 산식·다중 항·MySQL은 미지원이다.
 
 우회: 확장이 계산해서 값을 비정규화 필드에 저장한다. 위 `place`가 `total`을 합산해 `Order.finish`의 `patch total`로 쓴다. 실행 결과는 줄 `3×200 + 2×50`에서 `total: 700`이다. 저장된 합계는 줄을 바꾸는 다른 경로가 생기면 어긋날 수 있으므로, 줄을 바꾸는 경로를 이 확장 하나로 제한한다.
 
