@@ -197,17 +197,29 @@ fn validate_inner(facts: &Value, fenced: bool) -> Result<(), Value> {
                 }
             }
         }
+        let mut unique_declarations = BTreeSet::new();
         for item in resource["unique"].as_array().into_iter().flatten() {
-            if !item.as_array().is_some_and(|a| a.iter().all(|v| v.as_str().is_some_and(|s| fields.contains_key(s)))) {
+            let Some(cols) = item.as_array().filter(|a| !a.is_empty()) else {
                 return Err(err("BAD_FACTS", "unique 필드 오류"));
-            }
-            for col_val in item.as_array().unwrap() {
-                let field_name = col_val.as_str().unwrap();
+            };
+            let mut members = BTreeSet::new();
+            let mut ordered = Vec::new();
+            for col_val in cols {
+                let Some(field_name) = col_val.as_str().filter(|s| fields.contains_key(*s)) else {
+                    return Err(err("BAD_FACTS", "unique 필드 오류"));
+                };
+                if !members.insert(field_name) {
+                    return Err(err("BAD_FACTS", "unique 필드 중복"));
+                }
+                ordered.push(field_name);
                 if let Some(enc) = fields[field_name].get("encrypted")
                     && enc.get("lookup").and_then(Value::as_str) != Some("eq")
                 {
                     return Err(err("BAD_FACTS", "unique에 포함된 암호화 필드는 lookup: eq 선언이 필요함"));
                 }
+            }
+            if !unique_declarations.insert(ordered) {
+                return Err(err("BAD_FACTS", "unique 선언 중복"));
             }
         }
         for key in resource["invariants"].as_object().into_iter().flat_map(|m| m.keys()) {
@@ -1723,6 +1735,22 @@ mod generated_column_lookup_tests {
         }
         assert!(tables["member"]["grant"].starts_with("\"grant\" "));
         assert!(tables["member"]["order"].starts_with("\"order\" "));
+    }
+
+    #[test]
+    fn imported_unique_keys_follow_compiler_member_and_declaration_rules() {
+        let mut facts = json!({"enums":{},"resources":{"Item":{
+            "fields":{"id":{"ty":"Id<Item>"},"code":{"ty":"Text"},"owner":{"ty":"Int"}},
+            "unique":[["owner","code"]],"invariants":{}
+        }}});
+        assert!(validate_structure(&facts).is_ok());
+        for keys in [json!([[]]), json!([["owner","owner"]]), json!([["owner"],["owner"]]), json!([["missing"]]), json!([[1]])] {
+            facts["resources"]["Item"]["unique"] = keys;
+            assert_eq!(validate_structure(&facts).unwrap_err()["code"], "BAD_FACTS");
+        }
+        // Preserve ordered index declarations; reversing columns changes the access path.
+        facts["resources"]["Item"]["unique"] = json!([["owner","code"],["code","owner"]]);
+        assert!(validate_structure(&facts).is_ok());
     }
 
     #[test]
