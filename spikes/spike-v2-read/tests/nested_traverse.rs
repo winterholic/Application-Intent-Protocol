@@ -105,3 +105,38 @@ async fn nested_to_one_reapplies_row_and_source_field_policy_at_every_hop() {
     );
     db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
 }
+
+#[test]
+fn fanout_ceiling_includes_root_siblings_and_rejects_empty_projection() {
+    sqlgen::set_schema(&format!("aip_nested_traverse_{}", std::process::id()));
+    let base = load_str(DEF, Form::A).unwrap().execution;
+    let empty = request(json!([]));
+    assert_eq!(plan_read(&base, &empty, &caller()).err().unwrap().code, "WIRE.BAD_REQUEST");
+
+    // 32 root branches with two edges each exactly reach the hard limit.
+    // The final shallow sibling previously bypassed it because its depth is two.
+    let fields = (0..33).map(|i| format!("category{i}: Category?")).collect::<Vec<_>>().join("; ");
+    let traversals = (0..33)
+        .map(|i| format!("traverse category{i} {{ select id, region }}"))
+        .collect::<Vec<_>>()
+        .join("\n    ");
+    let source = DEF
+        .replace("category: Category?", &fields)
+        .replace("traverse category { select id, region }", &traversals)
+        .replace("cost 200", "cost 10000");
+    let facts = load_str(&source, Form::A).unwrap().execution;
+    let mut selection = vec![json!("id")];
+    for i in 0..32 {
+        let name = format!("category{i}");
+        selection.push(json!({(name): {"select":["id",{"region":{"select":["id"]}}]}}));
+    }
+    let q = json!({"read":"Sale","select":selection,"limit":1});
+    assert!(plan_read(&facts, &q, &caller()).is_ok());
+    selection.push(json!({"category32":{"select":["id"]}}));
+    let q = json!({"read":"Sale","select":selection,"limit":1});
+    assert_eq!(plan_read(&facts, &q, &caller()).err().unwrap().code, "WIRE.COST_EXCEEDED");
+    // Reordering cannot make the same fan-out valid.
+    selection.reverse();
+    let q = json!({"read":"Sale","select":selection,"limit":1});
+    assert_eq!(plan_read(&facts, &q, &caller()).err().unwrap().code, "WIRE.COST_EXCEEDED");
+}
