@@ -372,7 +372,6 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
   if (maxDepth !== 2 && maxDepth !== 3 && maxDepth !== 4) reject();
   // Validate the entire declared selection even when a relation is null in the response.
   function checkToOneSelection(description: ReadDescription, selection: unknown[], allowed: readonly string[], remaining: number) {
-    if (selection.length === 0) reject();
     const seen = new Set<string>();
     for (const item of selection) {
       const key = typeof item === "string" ? item : item && typeof item === "object" && !Array.isArray(item) && Object.keys(item).length === 1 ? Object.keys(item)[0] : reject();
