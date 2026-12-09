@@ -940,8 +940,9 @@ mod typed_record_tests {
         let decl = json!([["record", ty, null]]);
         let facts = json!({});
         let good = json!({"record":{"name":null,"detail":{"active":true,"scores":[1,2]}}});
-        for wire in [IdWire::Legacy, IdWire::DecimalString] {
+        for wire in [IdWire::Legacy, IdWire::DecimalString, IdWire::SafeNumber] {
             assert!(check_read_record(&facts, &decl, &good, "입력", wire).is_ok());
+            assert!(check_read_record(&facts, &decl, &good, "출력", wire).is_ok());
             for bad in [
                 json!({"record":{"detail":{"active":true,"scores":[]}}}),
                 json!({"record":{"name":null,"note":null,"detail":{"active":true,"scores":[]}}}),
@@ -965,9 +966,13 @@ mod typed_list_tests {
     fn list_domains_match_at_legacy_and_typed_worker_boundaries() {
         let facts = json!({});
         let decl = json!([["items", "List<Int,2>", null], ["labels", "List<Text,2>?", null]]);
-        for wire in [IdWire::Legacy, IdWire::DecimalString] {
+        for wire in [IdWire::Legacy, IdWire::DecimalString, IdWire::SafeNumber] {
             let good = json!({"items":[-9007199254740991i64, 9007199254740991i64],"labels":null});
             assert!(check_read_record(&facts, &decl, &good, "입력", wire).is_ok());
+            assert!(check_read_record(&facts, &decl, &good, "출력", wire).is_ok());
+            let boundary = json!({"items":[],"labels":[format!("{}a", "가".repeat(1365)), "😀"]});
+            assert!(check_read_record(&facts, &decl, &boundary, "입력", wire).is_ok());
+            assert!(check_read_record(&facts, &decl, &boundary, "출력", wire).is_ok());
             for bad in [
                 json!({"items":[1,2,3],"labels":null}),
                 json!({"items":[true],"labels":null}),
@@ -976,6 +981,7 @@ mod typed_list_tests {
                 json!({"items":[]}),
                 json!({"items":[],"labels":["가".repeat(1366)]}),
                 json!({"items":[],"labels":[["nested"]]}),
+                json!({"items":[],"labels":["\u{0000}"]}),
                 json!({"items":[],"labels":null,"extra":true}),
             ] {
                 assert_eq!(check_read_record(&facts, &decl, &bad, "입력", wire).unwrap_err().code, "WIRE.BAD_VALUE");
