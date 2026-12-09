@@ -253,7 +253,7 @@ def main() -> int:
     bookmark_listing_failures: list[dict[str, str]] = []
     recent_checks: list[dict[str, object]] = []
     recent_filter_checks: list[dict[str, object]] = []
-    recent_failures: list[dict[str, str]] = []
+    recent_failures: list[dict[str, object]] = []
     bookmark_api_row_count: int | None = None
     thumbnail_server = None
     thumbnail_thread = None
@@ -489,6 +489,15 @@ def main() -> int:
         life["failure"] = reason
         entry = pending_bodies.pop(request, None)
         if entry is not None:
+            # Keep the allowlisted terminal reason and timing even when headers arrived.
+            # A request aborted by browser teardown must not look like a server error.
+            entry["row"]["terminal_failure"] = {
+                "reason": reason,
+                "t_request_ms": life["t_request_ms"],
+                "t_response_ms": life.get("t_response_ms"),
+                "t_failed_ms": life["t_failed_ms"],
+                "phase": timeline_phase(life["t_failed_ms"], marks),
+            }
             apply_body_evidence(
                 entry, body_capture_evidence(None, None, "request_failed_after_response"), None
             )
@@ -784,6 +793,9 @@ def main() -> int:
                         recent_cards = page.locator(".my-page-video-wrapper .recent-video-item")
                         for stage in ("open", "filter", "reload"):
                             journey_stage = f"member_recent_{stage}"
+                            baseline = len(api_paths)
+                            checkpoint = "settle_previous_requests"
+                            render_verified = False
                             try:
                                 deadline = time.monotonic() + 15
                                 while unfinished_requests() or pending_bodies:
@@ -791,22 +803,27 @@ def main() -> int:
                                         raise AssertionError("API requests did not settle before my page navigation")
                                     page.wait_for_timeout(50)
                                 baseline = len(api_paths)
+                                checkpoint = "navigate"
                                 if stage == "open":
                                     page.goto(f"http://localhost:{ui_port}/my", wait_until="domcontentloaded")
                                 elif stage == "reload":
                                     page.reload(wait_until="domcontentloaded")
                                 if stage != "filter":
+                                    checkpoint = "render_cards"
                                     expect(page).to_have_url(re.compile(r"/my$"))
                                     expect(recent_cards).to_have_count(len(RECENT_EXPECTED), timeout=30000)
                                     expect(recent_cards.locator(".video-title")).to_have_text([item["title"] for item in RECENT_EXPECTED])
                                     expect(recent_cards.locator(".video-emotion-data")).to_have_text([
                                         re.compile(rf"{item['label']}\s*{item['percentage']:g}%") for item in RECENT_EXPECTED])
                                     expect(page.locator(".my-page-video-empty")).to_have_count(0)
-                                    graph_cards = page.evaluate(
-                                        "() => [...document.querySelectorAll('.my-page-video-wrapper .recent-video-item')]"
-                                        ".filter((card) => card.querySelector('.video-graph-container svg')).length")
-                                    assert graph_cards == len(RECENT_EXPECTED), "every recent card must draw its emotion timeline graph"
+                                    checkpoint = "render_graphs"
+                                    expect(recent_cards.filter(has=page.locator(".video-graph-container svg"))).to_have_count(
+                                        len(RECENT_EXPECTED)
+                                    )
+                                    render_verified = True
+                                    checkpoint = "network_idle"
                                     page.wait_for_load_state("networkidle", timeout=10000)
+                                    checkpoint = "verify_response_body"
                                     deadline = time.monotonic() + 15
                                     while True:
                                         check = member_recent_evidence(api_paths[baseline:], RECENT_EXPECTED, True)
@@ -817,6 +834,7 @@ def main() -> int:
                                         page.wait_for_timeout(50)
                                     recent_checks.append({"stage": stage, **check})
                                 else:
+                                    checkpoint = "filter_cards"
                                     # The pinned UI filters the fetched list in the browser: one emotion shows its sessions,
                                     # an emotion whose only session is on a deleted video shows the empty state.
                                     for emotion, shown in (("sad", ["요리 영상 고양이"]), ("angry", []), ("happy", [VIDEO_TITLE]), ("all", None)):
@@ -833,11 +851,25 @@ def main() -> int:
                                                 if (row.get("extension_request") or {}).get("extension") == "User.myRecentVideos"], \
                                         "the emotion filter must not refetch the list"
                                     recent_filter_checks.append({"stage": stage, "emotions": ["sad", "angry", "happy", "all"], "refetched": False})
+                                checkpoint = "screenshot"
                                 screenshot = output / f"recent-{stage}.png"
                                 page.screenshot(path=str(screenshot), full_page=True)
                                 screenshot_names.append(screenshot.name)
                             except Exception as error:
-                                recent_failures.append({"stage": stage, "failure_type": safe_browser_failure_type(error)})
+                                # Snapshot before browser.close(), which may itself abort an outstanding
+                                # body. No raw error text, request payload or response body is recorded.
+                                recent_failures.append({
+                                    "stage": stage,
+                                    "checkpoint": checkpoint,
+                                    "failure_type": safe_browser_failure_type(error),
+                                    "t_failure_ms": now_ms(),
+                                    "evidence": member_recent_evidence(api_paths[baseline:], RECENT_EXPECTED, render_verified),
+                                    "pending_response_corr": sorted(
+                                        entry["row"]["corr"] for entry in pending_bodies.values()
+                                        if type(entry["row"].get("corr")) is int
+                                    )[:20],
+                                    "unfinished_request_corr": [item["corr"] for item in unfinished_requests()][:20],
+                                })
                     elif args.phase == "search":
                         for kind, keyword in (("found", VIDEO_TITLE), ("empty", SEARCH_ABSENT)):
                             for reloaded in (False, True):
