@@ -165,3 +165,22 @@ test("resource epoch overflow invalidates cached and in-flight results", async (
   c.onWrite({status: "ok", changed: ["Item"]});
   assert.equal(c.size(), 0);
 });
+
+test("slower earlier read cannot overwrite a newer cached response", async () => {
+  const c = createCache({now: () => 100});
+  let release!: () => void;
+  const gate = new Promise<void>(r => { release = r; });
+  const older = c.read(list, async () => {
+    await gate;
+    return {rows: ["older"], deps: ["Recruitment"], maxAgeMs: 60_000};
+  });
+  const newer = await c.read(list, async () => ({rows: ["newer"], deps: ["Recruitment"], maxAgeMs: 60_000}));
+  assert.equal(newer.stored, true);
+  release();
+  assert.equal((await older).stored, false);
+  const hit = await c.read(list, async () => { throw new Error("expected cached result"); });
+  assert.equal(hit.cached, true);
+  assert.deepEqual(hit.rows, ["newer"]);
+  c.onWrite({status: "ok", changed: ["Recruitment"]});
+  assert.equal(c.size(), 0);
+});
