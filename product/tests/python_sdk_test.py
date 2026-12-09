@@ -90,6 +90,41 @@ class PythonSdkTest(unittest.TestCase):
             with self.assertRaises(AipError):
                 validate_operation_output(bad, fields, "safe-number-v13")
 
+    def test_combined_typed_output_boundaries_on_every_id_wire(self):
+        from aip_sdk import validate_operation_output
+
+        fields = {
+            "exact": {"type": "Int64"},
+            "approx": {"type": "Float", "nullable": True},
+            "items": {"type": "List<Int,2>"},
+            "detail": {"type": "Record", "fields": {
+                "name": {"type": "Text", "nullable": True},
+                "note": {"type": "Text", "optional": True},
+                "labels": {"type": "List<Text,2>"},
+            }},
+        }
+        good = {"exact": "9223372036854775807", "approx": None,
+                "items": [-9007199254740991, 9007199254740991],
+                "detail": {"name": None, "labels": ["가" * 1365 + "a", "😀"]}}
+        for wire in ("legacy", "safe-number-v13", "decimal-string-v13"):
+            self.assertEqual(validate_operation_output(good, fields, wire), good)
+            for bad in [
+                {**good, "exact": "9223372036854775808"},
+                {**good, "exact": 1},
+                {**good, "approx": float("inf")},
+                {**good, "items": [9007199254740992]},
+                {**good, "items": [None]},
+                {**good, "items": [1, 2, 3]},
+                {**good, "detail": {"labels": []}},
+                {**good, "detail": {**good["detail"], "note": None}},
+                {**good, "detail": {**good["detail"], "extra": True}},
+                {**good, "detail": {"name": None, "labels": ["가" * 1366]}},
+                {**good, "detail": {"name": None, "labels": ["\x00"]}},
+                {**good, "detail": {"name": None, "labels": ["\ud800"]}},
+            ]:
+                with self.subTest(wire=wire, bad=bad), self.assertRaises(AipError):
+                    validate_operation_output(bad, fields, wire)
+
     def test_session_returns_the_verified_actor_id_from_aip(self):
         server = FakeServer()
         client = connect("http://aip", "t1", transport=server)
