@@ -526,8 +526,12 @@ async fn composite_uniqueness_is_atomic_and_isolated_by_owner() {
             let before = count(&db, "reservation").await;
             assert_eq!(code(run(&bundle_of(vec![reservation(me(), "same")])).await), "OK");
             assert_eq!(count(&db, "reservation").await, before + 1);
-            for value in ["same", "absent"] {
-                assert_eq!(code(run(&bundle_of(vec![reservation(39, value)])).await), "WIRE.FORBIDDEN");
+            // Literal owner references are subject to visibility before create authorization.
+            // Neither a hidden owner nor a nonexistent owner may reveal a key conflict.
+            for owner in [39, 41] {
+                for value in ["same", "absent"] {
+                    assert_eq!(code(run(&bundle_of(vec![reservation(owner, value)])).await), "WIRE.MISSING_TARGET");
+                }
             }
             assert_eq!(count(&db, "reservation").await, before + 1);
         })
