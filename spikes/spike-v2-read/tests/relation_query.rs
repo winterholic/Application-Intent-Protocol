@@ -75,6 +75,28 @@ async fn relation_filter_sort_respect_target_row_policy_and_nulls() {
     assert_eq!(execute(&mut db, &plan_read(&f, &q, &caller()).unwrap()).await.unwrap(), vec![json!({"id":1}), json!({"id":5})]);
     let q = json!({"read":"Sale","select":["id"],"filter":[{"field":"category.title","op":"eq","value":"private"}]});
     assert!(execute(&mut db, &plan_read(&f, &q, &caller()).unwrap()).await.unwrap().is_empty());
+    // Re-evaluate the same relation predicate after changing only a hidden row.
+    // The visible set must remain unchanged, and the target policy is part of the SQL oracle.
+    for actor in [1i64, 2] {
+        let who = Caller { actor_id: Some(actor), ..caller() };
+        let q = json!({"read":"Sale","select":["id"],"filter":[{"field":"category.rank","op":"gte","value":2}],"sort":[{"field":"id"}]});
+        let plan = plan_read(&f, &q, &who).unwrap();
+        let expected: Vec<_> = db
+            .query(
+                &format!(
+                    "SELECT s.id FROM {s}.sale s JOIN {s}.category c ON c.id=s.category_id
+                     WHERE c.owner_id=$1 AND c.rank>=2 ORDER BY s.id"
+                ),
+                &[&actor],
+            )
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| json!({"id":r.get::<_, i64>(0)}))
+            .collect();
+        assert_eq!(execute(&mut db, &plan).await.unwrap(), expected);
+    }
+
     // The independent join must treat a forbidden target exactly like a missing one.
     // Compare both directions, including ties, against a PostgreSQL oracle.
     for (dir, sql_dir) in [("asc", "ASC"), ("desc", "DESC")] {
