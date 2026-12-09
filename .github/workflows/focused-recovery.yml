@@ -131,6 +131,14 @@ jobs:
           done
           # Scalar literal and nullable-key parity also matter for structured worker outputs.
           cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --lib value_tests::
+      - name: Focused Rust formatting
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          rustup component add rustfmt
+          cargo fmt --manifest-path spikes/spike-v3-write/Cargo.toml -- --check
+          cargo fmt --manifest-path spikes/spike-v2-read/Cargo.toml -- --check
+          cargo fmt -p aip-migrate -- --check
       - name: DATA-23 shared scalar literal domains
         if: success() || failure()
         run: >-
