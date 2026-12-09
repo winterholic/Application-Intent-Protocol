@@ -1,8 +1,9 @@
 use serde_json::{json, Value};
 use spike_v1_fixture::{load_str, Form};
 use spike_v2_read::connect_with_url;
+use spike_v2_read::id_wire::IdWire;
 use spike_v2_read::plan::Caller;
-use spike_v4_worker::{invoke, Isolation, Lang, Worker};
+use spike_v4_worker::{invoke, invoke_with_wire, Isolation, Lang, Worker};
 
 const A: &str = include_str!("../../spike-v1-fixture/fixture/recruitment.aip");
 const NOW: &str = "2026-10-04T00:00:00Z";
@@ -103,4 +104,57 @@ async fn official_invoke_enforces_scalar_value_boundaries_for_node_and_python() 
 
     eprintln!("{}", table.join("\n"));
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn official_invoke_round_trips_structured_values_on_every_id_wire() {
+    const RECORD: &str = "Record(detail:Record(active:Bool,scores:List(Int,2)),name:Text?,note?:Text)";
+    const RECORD_EXTRA: &str = "Record(detail:Record(active:Bool,scores:List(Int,2)),name:Text?,note?:Text,extra:Bool)";
+    let record = json!({"detail":{"active":true,"scores":[-9007199254740991i64,9007199254740991i64]},"name":null});
+    let list = json!([format!("{}a", "가".repeat(1365)), "😀"]);
+    let cases = [
+        case("list boundary", "List(Text,2)", "List(Text,2)", "values.echo", list.clone(), Expected::Value(json!({"value":list}))),
+        case("nullable list", "List(Text,2)?", "List(Text,2)?", "values.echo", Value::Null, Expected::Value(json!({"value":null}))),
+        case("oversize list input", "List(Int,2)", "List(Int,2)", "values.echo", json!([1,2,3]), Expected::Code("WIRE.BAD_VALUE")),
+        case("oversize list output", "List(Int,3)", "List(Int,2)", "values.echo", json!([1,2,3]), Expected::Code("WIRE.OUTPUT_INVALID")),
+        case("record boundary", RECORD, RECORD, "values.echo", record.clone(), Expected::Value(json!({"value":record}))),
+        case("missing nullable key", RECORD, RECORD, "values.echo", json!({"detail":{"active":true,"scores":[]}}), Expected::Code("WIRE.BAD_VALUE")),
+        case(
+            "unexpected output key",
+            RECORD_EXTRA,
+            RECORD,
+            "values.echo",
+            json!({"detail":{"active":true,"scores":[]},"name":null,"extra":true}),
+            Expected::Code("WIRE.OUTPUT_INVALID"),
+        ),
+        case("exact i64 max", "Int64", "Int64", "values.echo", json!("9223372036854775807"), Expected::Value(json!({"value":"9223372036854775807"}))),
+        case("exact i64 min", "Int64", "Int64", "values.echo", json!("-9223372036854775808"), Expected::Value(json!({"value":"-9223372036854775808"}))),
+        case("i64 overflow", "Int64", "Int64", "values.echo", json!("9223372036854775808"), Expected::Code("WIRE.BAD_VALUE")),
+        case("noncanonical output", "Text", "Int64", "values.echo", json!("01"), Expected::Code("WIRE.OUTPUT_INVALID")),
+        case("float round trip", "Float", "Float", "values.echo", json!(0.125), Expected::Value(json!({"value":0.125}))),
+        case("invalid float output", "Text", "Float", "values.echo", json!("NaN"), Expected::Code("WIRE.OUTPUT_INVALID")),
+    ];
+    let mut db = connect_with_url(aip_test_support::test_database_url!()).await.expect("local PostgreSQL connection");
+    let ext_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/extensions");
+    let caller = Caller { actor_id: None, now: NOW.into() };
+    let mut failures = Vec::new();
+    for lang in [Lang::Node, Lang::Python] {
+        let mut worker = Worker::start_with(lang, ext_dir, isolation()).await;
+        for (wire, club_id) in [(IdWire::Legacy, json!("10")), (IdWire::DecimalString, json!("10")), (IdWire::SafeNumber, json!(10))] {
+            for c in &cases {
+                let input = json!({"clubId":club_id,"value":c.value});
+                let result = invoke_with_wire(&mut db, &mut worker, &c.facts, "Recruitment.stats", &input, &caller, wire).await;
+                let passed = match (&c.expected, &result) {
+                    (Expected::Value(want), Ok(got)) => want == got,
+                    (Expected::Code(want), Err(got)) => *want == got.code,
+                    _ => false,
+                };
+                if !passed {
+                    failures.push(format!("{lang:?} {wire:?} {}: {result:?}", c.name));
+                }
+            }
+        }
+        worker.stop().await;
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
