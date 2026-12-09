@@ -135,6 +135,13 @@ jobs:
         if: success() || failure()
         run: >-
           cargo test --manifest-path spikes/spike-v2-read/Cargo.toml --locked --target-dir target --lib scalar_domain_tests
+      - name: DATA-21 and DATA-24 migration unique key and relation names
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          cargo test --locked -p aip-migrate --lib imported_unique_keys_follow_compiler_member_and_declaration_rules
+          cargo test --locked -p aip-migrate --lib generated_relation_namespace_detects_conditional_tables_and_explicit_indexes
+          cargo test --manifest-path spikes/spike-v2-read/Cargo.toml --locked --target-dir target --lib explicit_index_names_fail_before_sql_generation_on_collision_or_truncation
       - name: Generated TS and Python contract regressions
         if: success() || failure()
         run: >-
