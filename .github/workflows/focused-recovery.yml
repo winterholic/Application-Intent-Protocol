@@ -117,6 +117,11 @@ jobs:
         if: success() || failure()
         run: >-
           cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --lib bundle_preflight_tests::
+      - name: DATA-20 and DATA-21 PostgreSQL bundle and uniqueness contracts
+        if: success() || failure()
+        run: >-
+          cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target
+          --test expr_refs --test expr_compose_bundle --no-fail-fast -- --test-threads=1
       - name: DATA-17 through DATA-19 worker value boundaries
         if: success() || failure()
         run: |
