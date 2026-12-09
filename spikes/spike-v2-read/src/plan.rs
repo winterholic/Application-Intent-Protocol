@@ -1121,8 +1121,13 @@ fn plan_traverse_one(
     if depth > 2 && dialect.is_mysql() {
         return rej("WIRE.UNSUPPORTED", "nested to-one traversal requires PostgreSQL");
     }
-    if depth > 2 && counts.traversals >= 64 {
-        return rej("WIRE.COST_EXCEEDED", "nested traversal count exceeds 64");
+    // Count every to-one edge, not only recursive calls: otherwise a root sibling
+    // appended after 64 nested edges bypasses the hard request fan-out ceiling.
+    if counts.traversals >= 64 {
+        return rej("WIRE.COST_EXCEEDED", "to-one traversal count exceeds 64");
+    }
+    if tsel.is_empty() {
+        return rej("WIRE.BAD_REQUEST", "traverse select is empty");
     }
     counts.traversals += 1;
     let target = tr["target"].as_str().unwrap();
