@@ -765,10 +765,7 @@ fn compile_same_child(context: &mut FilterContext<'_, '_>, fo: &Map<String, Valu
         keys(o, &["field", "op", "value"], "sameChild item")?;
         let path = o.get("field").and_then(Value::as_str).unwrap_or("");
         let rel = path.split_once('.').map(|(r, _)| r).unwrap_or("");
-        if o.get("op").and_then(Value::as_str) != Some("eq")
-            || context.ex["traverseMany"][rel].is_null()
-            || relation.is_some_and(|r| r != rel)
-        {
+        if o.get("op").and_then(Value::as_str) != Some("eq") || context.ex["traverseMany"][rel].is_null() || relation.is_some_and(|r| r != rel) {
             return rej("WIRE.FILTER_NOT_ALLOWED", "sameChild requires equality on one declared to-many relation");
         }
         if !seen.insert(path) {
