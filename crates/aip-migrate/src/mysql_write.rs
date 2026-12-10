@@ -1096,19 +1096,15 @@ fn create_actor_preconditions(allow: &Value) -> Vec<&Value> {
     terms
 }
 
-// A supplied numeric actor reference must satisfy a declared direct owner = actor
-// conjunct before INSERT. Omitted/defaulted fields, UUID actors, other comparisons,
-// and OR/NOT expressions continue through the stored-row policy.
-fn supplied_actor_ref_denied(facts: &Value, target: &str, allow: &Value, values: &[(String, Src)], actor_id: Option<i64>) -> bool {
-    let Some(actor) = facts["actor"].as_str() else { return false };
-    if id_kind(facts, actor) != "bigint" {
-        return false;
-    }
+// Extract only direct equality conjuncts over supplied actor references.
+// Omitted/defaulted fields and OR/NOT expressions stay with the stored-row policy.
+fn supplied_actor_refs<'a>(facts: &Value, target: &str, allow: &Value, values: &'a [(String, Src)]) -> Vec<&'a Src> {
+    let Some(actor) = facts["actor"].as_str() else { return vec![] };
     if let Some(terms) = allow.get("and").and_then(Value::as_array) {
-        return terms.iter().any(|term| supplied_actor_ref_denied(facts, target, term, values, actor_id));
+        return terms.iter().flat_map(|term| supplied_actor_refs(facts, target, term, values)).collect();
     }
     if allow["cmp"] != "=" {
-        return false;
+        return vec![];
     }
     for (candidate, principal) in [(&allow["l"]["path"], &allow["r"]["path"]), (&allow["r"]["path"], &allow["l"]["path"])] {
         if candidate["root"] != "this" || principal["root"] != "actor" {
@@ -1127,14 +1123,20 @@ fn supplied_actor_ref_denied(facts: &Value, target: &str, allow: &Value, values:
             continue;
         }
         if let Some((_, src)) = values.iter().find(|(name, _)| name == field) {
-            return match src {
-                Src::Lit(id, cast) if *cast == "bigint" => id.parse::<i64>().is_ok_and(|id| Some(id) != actor_id),
-                Src::Null => true,
-                _ => false,
-            };
+            return vec![src];
         }
     }
-    false
+    vec![]
+}
+
+fn supplied_actor_ref_denied(facts: &Value, target: &str, allow: &Value, values: &[(String, Src)], actor_id: Option<i64>) -> bool {
+    let Some(actor) = facts["actor"].as_str() else { return false };
+    id_kind(facts, actor) == "bigint"
+        && supplied_actor_refs(facts, target, allow, values).into_iter().any(|src| match src {
+            Src::Lit(id, cast) if *cast == "bigint" => id.parse::<i64>().is_ok_and(|id| Some(id) != actor_id),
+            Src::Null => true,
+            _ => false,
+        })
 }
 
 impl Session<'_> {
@@ -1188,6 +1190,28 @@ impl Session<'_> {
         // Keep the complete stored-row policy below, including database defaults.
         if supplied_actor_ref_denied(facts, target, &ec["allow"], values, caller.actor_id) {
             return rej("WIRE.FORBIDDEN", format!("`{target}` 생성 권한 없음"));
+        }
+        // UUID actor tokens carry an internal numeric handle, not a caller UUID.
+        // Resolve equality using the same live mapping and lock as reference authorization.
+        if let Some(actor) = facts["actor"].as_str().filter(|actor| id_kind(facts, actor) == "uuid") {
+            for src in supplied_actor_refs(facts, target, &ec["allow"], values) {
+                let Src::Lit(id, "uuid") = src else {
+                    if matches!(src, Src::Null) {
+                        return rej("WIRE.FORBIDDEN", format!("`{target}` 생성 권한 없음"));
+                    }
+                    continue;
+                };
+                let Some(handle) = caller.actor_id else { return rej("WIRE.FORBIDDEN", format!("`{target}` 생성 권한 없음")) };
+                let lock = if self.knobs.skip_policy_lock { "" } else { " FOR SHARE OF i, t" };
+                let sql = format!(
+                    "SELECT 1 FROM {} i JOIN {} t ON t.`id` = i.resource_id WHERE i.id = ? AND i.resource_id = ?{lock}",
+                    meta_table("aip_actor_identities"),
+                    Dialect::MySql.table(actor),
+                );
+                if self.rows("UUID 생성 전 인가", &sql, &[Some(handle.to_string()), Some(id.clone())]).await?.is_empty() {
+                    return rej("WIRE.FORBIDDEN", format!("`{target}` 생성 권한 없음"));
+                }
+            }
         }
         let preconditions = create_actor_preconditions(&ec["allow"]);
         if !preconditions.is_empty() {

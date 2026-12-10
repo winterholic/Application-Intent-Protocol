@@ -1047,6 +1047,7 @@ resource Post {
   transition like { from true; allow actor != null; to likes = likes + 1 }
   expose apply pin { target id; bulk maxRows 5 }
   expose apply like { target id; bulk maxRows 5 }
+  unique author, title
   expose create { allow author = actor; fields team, author, title }
   expose read { select id, title, pinned, likes; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
 }
@@ -1074,6 +1075,7 @@ async fn mysql_uuid_resources_cross_row_policies_effects_and_absence_races() {
     let _turn = SERIAL.lock().await;
     let (u1, u2, team, post1, post2) = (uuid(1), uuid(2), uuid(10), uuid(20), uuid(21));
     let mut seed = vec![
+        "ALTER TABLE `{SOURCE}`.`post` ADD UNIQUE KEY `post_author_title` (author_id, title)".to_string(),
         format!("INSERT INTO `{{SOURCE}}`.`user` (id, name) VALUES ('{u1}', 'owner'), ('{u2}', 'member')"),
         format!("INSERT INTO `{{SOURCE}}`.`team` (id, name) VALUES ('{team}', 'team')"),
         format!(
@@ -1126,6 +1128,11 @@ async fn mysql_uuid_resources_cross_row_policies_effects_and_absence_races() {
     let forged = h.apply(&member, "create-forged", create(&u1)).await;
     assert_eq!(forged["code"], "WIRE.FORBIDDEN", "{forged}");
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.`post` WHERE title = 'fresh'")).await, 1, "the refused create left no row");
+    // Both references are readable; a forged UUID owner must not disclose a natural-key conflict.
+    let duplicate = h.apply(&member, "create-duplicate", create(&u2)).await;
+    assert_eq!(duplicate["code"], "WIRE.ALREADY_EXISTS", "{duplicate}");
+    let hidden_conflict = h.apply(&owner, "create-forged-conflict", create(&u2)).await;
+    assert_eq!(hidden_conflict["code"], "WIRE.FORBIDDEN", "{hidden_conflict}");
 
     // Increments by UUID target.
     let like = h.apply(&member, "like-1", json!({"apply": "Post.like", "target": {"ids": [post2.clone()]}})).await;
