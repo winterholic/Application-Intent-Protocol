@@ -7,6 +7,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import re
+import signal
+import socket
 from pathlib import Path
 import subprocess
 import ssl
@@ -193,6 +195,12 @@ def main() -> int:
     output = args.out.resolve()
     output.mkdir(parents=True, exist_ok=True)
 
+    # Do not mistake a previous journey's leaked Vite for this fixture.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(1)
+        if probe.connect_ex(("127.0.0.1", int(ui_port))) == 0:
+            raise SystemExit(f"UI port {ui_port} is already in use; pick a free AIP_FACEREVIEW_UI_PORT")
+
     server_env = os.environ.copy()
     server_env["VITE_AIP_URL"] = args.api
     server_env.pop("AIP_FACEREVIEW_JOURNEY_EMAIL", None)
@@ -201,6 +209,7 @@ def main() -> int:
         ["node", ".yarn/releases/yarn-4.12.0.cjs", "dev", "--host", "0.0.0.0", "--port", ui_port, "--strictPort"],
         cwd=args.ui,
         env=server_env,
+        start_new_session=True,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -1342,11 +1351,18 @@ def main() -> int:
             thumbnail_thread.join(timeout=2)
         if thumbnail_cert_dir is not None:
             thumbnail_cert_dir.cleanup()
-        server.terminate()
+        # Yarn launches Vite as a descendant. Stop our process group, not just Yarn.
+        try:
+            os.killpg(server.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
         try:
             server.wait(timeout=10)
         except subprocess.TimeoutExpired:
-            server.kill()
+            try:
+                os.killpg(server.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
             server.wait(timeout=10)
 
 
