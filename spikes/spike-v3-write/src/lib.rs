@@ -1750,14 +1750,10 @@ fn arith_term(cx: &mut Ctx<'_>, arith: &Value, env: &Env) -> Result<String, Reje
     cx.value(term, env).map_err(internal)
 }
 
+type BoundArithmetic<'a> = (String, Vec<(&'a Value, String)>);
+
 // Preserve the legacy single-step SQL and enforce physical numeric bounds at each compound step.
-fn arith_chain<'a>(
-    cx: &mut Ctx<'_>,
-    arith: &'a Value,
-    env: &Env,
-    column: &str,
-    ty: &str,
-) -> Result<(String, Vec<(&'a Value, String)>), Reject> {
+fn arith_chain<'a>(cx: &mut Ctx<'_>, arith: &'a Value, env: &Env, column: &str, ty: &str) -> Result<BoundArithmetic<'a>, Reject> {
     if let Some(steps) = arith.get("steps") {
         let steps = steps.as_array().ok_or_else(|| internal("arithmetic steps must be an array".into()))?;
         if !(2..=4).contains(&steps.len()) {

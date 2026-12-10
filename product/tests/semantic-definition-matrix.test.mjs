@@ -474,3 +474,71 @@ assert replay["ok"] and replay["replayed"], replay
     await f.stop();
   }
 });
+
+
+test("compound arithmetic effects preserve intermediate bounds and rollback across HTTP and generated SDKs", { timeout: 120_000 }, async () => {
+  const definition = PRE + `
+resource Wallet {
+  fields { id: Id; owner: Member; credits: Int(0..100); balance: Decimal(5,2) }
+  rows read when true
+}
+resource Purchase {
+  fields { id: Id; owner: Member; units: Int(0..9); paid: Bool }
+  rows read when true
+  transition settle {
+    allow actor != null; from paid = false; to paid = true
+    update Wallet where owner = this.owner { credits = credits + this.units - 1; balance = balance + "1.50" - "1.50" }
+  }
+  expose apply settle { target id; bulk maxRows 3 }
+}
+`;
+  assert.equal(checkOutcome(definition), "pass");
+  const sdkImport = join(root, "product/sdk/index.ts");
+  const f = await startFixture({ definition, sdkImport, python: true, seed: SEED_M +
+    "INSERT INTO ${S}.member(id) VALUES (2),(3),(4),(5);" +
+    "INSERT INTO ${S}.wallet(id,owner_id,credits,balance) VALUES (1,1,9,1.25),(2,2,9,2.50),(3,3,9,999.99),(4,4,9,1.00),(5,5,100,1.00);" +
+    "INSERT INTO ${S}.purchase(id,owner_id,units,paid) VALUES (1,1,2,false),(2,2,3,false),(3,3,2,false),(4,4,0,false),(5,5,2,false);" });
+  try {
+    const { connect } = await import(sdkImport);
+    const { contract } = await import(join(f.dir, "binding.ts"));
+    const client = connect(f.base, f.tokens.user, contract);
+    const request = (ids) => ({ apply: "Purchase.settle", target: { ids } });
+    const snapshot = () => f.sql("SELECT p.id || '|' || p.paid::text || '|' || w.credits || '|' || w.balance::text FROM ${S}.purchase p JOIN ${S}.wallet w ON w.owner_id=p.owner_id ORDER BY p.id");
+    const initial = snapshot();
+    // 3 would return to the original Decimal after an out-of-precision intermediate;
+    // 4 has a nonpositive field operand; 5 violates the declared final Int range.
+    for (const id of ["3", "4", "5"]) {
+      const rejected = await f.post("/apply", { request: request(["2", id]), key: "compound-http-reject-" + id });
+      assert.equal(rejected.body.ok, false, JSON.stringify(rejected.body));
+      assert.equal(rejected.body.code, "WIRE.BAD_VALUE");
+      assert.equal(snapshot(), initial);
+    }
+    const bad = await client.apply(request(["2", "3"]), { key: "compound-ts-reject-0001" });
+    assert.equal(bad.ok, false);
+    assert.equal(bad.code, "WIRE.BAD_VALUE");
+    assert.equal(snapshot(), initial);
+    const good = await client.apply(request(["1"]), { key: "compound-ts-success-0001" });
+    assert.equal(good.ok, true);
+    const replay = await client.apply(request(["1"]), { key: "compound-ts-success-0001" });
+    assert.equal(replay.replayed, true);
+    const expected = initial.replace("1|false|9|1.25", "1|true|10|1.25");
+    assert.equal(snapshot(), expected);
+    writeFileSync(join(f.dir, "compound-effect.py"), `
+import sys
+sys.path.insert(0, ${JSON.stringify(join(root, "product/python"))})
+from aip_sdk import connect
+from binding import CONTRACT_FINGERPRINT, apply_purchase_settle
+c = connect(${JSON.stringify(f.base)}, ${JSON.stringify(f.tokens.user)}, CONTRACT_FINGERPRINT)
+bad = apply_purchase_settle(c, {"ids": ["2", "3"]}, key="compound-py-reject-0001")
+assert not bad["ok"] and bad["code"] == "WIRE.BAD_VALUE", bad
+good = apply_purchase_settle(c, {"ids": ["2"]}, key="compound-py-success-0001")
+assert good["ok"], good
+replay = apply_purchase_settle(c, {"ids": ["2"]}, key="compound-py-success-0001")
+assert replay["ok"] and replay["replayed"], replay
+`);
+    run("python3", [join(f.dir, "compound-effect.py")], { cwd: f.dir });
+    assert.equal(snapshot(), expected.replace("2|false|9|2.50", "2|true|11|2.50"));
+  } finally {
+    await f.stop();
+  }
+});
