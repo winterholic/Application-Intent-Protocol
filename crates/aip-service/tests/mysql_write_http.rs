@@ -1390,3 +1390,50 @@ async fn worker_action_external_writes_reach_the_host_only_through_a_declared_gr
     let mut peer = play_ops(vec![set], done);
     assert!(invoke_write_action(&mut Plain, &mut peer, &facts, "Video.track", &input, &caller, wire).await.is_err());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
+async fn mysql_composite_unique_create_respects_actor_gate_before_insert() {
+    let _turn = SERIAL.lock().await;
+    let definition = r#"
+resource Member { fields { id: Id; enabled: Bool } rows read when true }
+actor Member
+resource Reservation {
+  fields { id: Id; owner: Member; code: Text(1..20) }
+  rows read when owner = actor
+  unique owner, code
+  expose create { allow actor.enabled = true and owner = actor; fields owner, code }
+}
+"#;
+    let seed = [
+        "ALTER TABLE `{SOURCE}`.`reservation` ADD UNIQUE KEY `reservation_owner_code` (owner_id, code)".to_string(),
+        "INSERT INTO `{SOURCE}`.`member` (id, enabled) VALUES (1,1),(2,0)".to_string(),
+    ];
+    let h = Arc::new(harness_with(definition, &seed, "SELECT, INSERT, UPDATE, DELETE", None).await);
+    let create = |owner: &str, code: &str| json!({"create":"Reservation","values":{"owner":owner,"code":code}});
+    let duplicate = json!({"atomic":[create("1","same"),create("1","same")]});
+    assert_eq!(h.apply(&h.owner, "unique-rollback", duplicate).await["code"], "WIRE.ALREADY_EXISTS");
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.`reservation`")).await, 0);
+
+    let mut joins = vec![];
+    for n in 0..4 {
+        let h = h.clone();
+        let req = json!({"atomic":[create("1","same")]});
+        joins.push(tokio::spawn(async move { h.apply(&h.owner, &format!("unique-race-{n}"), req).await }));
+    }
+    let mut answers = vec![];
+    for join in joins {
+        answers.push(join.await.unwrap());
+    }
+    assert_eq!(answers.iter().filter(|answer| answer["ok"] == true).count(), 1, "{answers:?}");
+    assert_eq!(answers.iter().filter(|answer| answer["code"] == "WIRE.ALREADY_EXISTS").count(), 3, "{answers:?}");
+
+    // Member rows are readable, so reference validation alone cannot hide the key.
+    for code in ["same", "absent"] {
+        let req = json!({"atomic":[create("1",code)]});
+        assert_eq!(h.apply(&h.other, &format!("denied-{code}"), req).await["code"], "WIRE.FORBIDDEN");
+    }
+    h.sql(&format!("UPDATE `{SOURCE}`.`member` SET enabled = 1 WHERE id = 2")).await;
+    assert_eq!(h.apply(&h.other, "other-owner", json!({"atomic":[create("2","same")]})).await["ok"], true);
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.`reservation` WHERE code = 'same'")).await, 2);
+}

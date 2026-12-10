@@ -1064,6 +1064,38 @@ fn new_uuid() -> uuid::Uuid {
     uuid::Uuid::new_v4()
 }
 
+// Only reject on necessary, candidate-independent conjuncts. Do not split OR/NOT,
+// inspect predicate bodies, or guess values that an adopted table supplies on INSERT.
+fn create_actor_preconditions(allow: &Value) -> Vec<&Value> {
+    fn independent(value: &Value) -> bool {
+        match value {
+            Value::Object(object) => {
+                if object.contains_key("exists") || object.contains_key("call") {
+                    return false;
+                }
+                if let Some(path) = object.get("path") {
+                    return path["root"] == "actor";
+                }
+                object.values().all(independent)
+            }
+            Value::Array(items) => items.iter().all(independent),
+            _ => true,
+        }
+    }
+    fn collect<'a>(value: &'a Value, terms: &mut Vec<&'a Value>) {
+        if let Some(items) = value.get("and").and_then(Value::as_array) {
+            for item in items {
+                collect(item, terms);
+            }
+        } else if value.get("lit") != Some(&Value::Bool(true)) && independent(value) {
+            terms.push(value);
+        }
+    }
+    let mut terms = vec![];
+    collect(allow, &mut terms);
+    terms
+}
+
 impl Session<'_> {
     /// A Ref value the caller supplies must be a row the caller can read, except the actor's own row.
     async fn ensure_refs_readable(&mut self, target: &str, values: &[(String, Src)], caller: &Caller) -> Result<(), Reject> {
@@ -1111,6 +1143,21 @@ impl Session<'_> {
             return rej("WIRE.ADAPTER_UNSUPPORTED", "MySQL 어댑터는 기존 업무 DB 채택 배포의 create만 지원함");
         }
         let ec = &facts["resources"][target]["exposeCreate"];
+        // A known denial must not be replaced by a unique-key error from INSERT.
+        // Keep the complete stored-row policy below, including database defaults.
+        let preconditions = create_actor_preconditions(&ec["allow"]);
+        if !preconditions.is_empty() {
+            let mut policy = self.ctx(caller.actor_id, &caller.now, !self.knobs.skip_policy_lock);
+            let terms = preconditions
+                .iter()
+                .map(|term| policy.cond(term, &Env::default()).map_err(internal))
+                .collect::<Result<Vec<_>, _>>()?;
+            let sql = format!("SELECT 1 WHERE {}", terms.join(" AND "));
+            let (sql, params) = policy.params.finish(sql);
+            if self.rows("생성 전 인가", &sql, &params).await?.is_empty() {
+                return rej("WIRE.FORBIDDEN", format!("`{target}` 생성 권한 없음"));
+            }
+        }
         let has_id = facts["resources"][target]["fields"].get("id").is_some();
         let mut cx = self.ctx(caller.actor_id, &caller.now, false);
         let (mut cols, mut exprs) = (vec![], vec![]);
@@ -1675,8 +1722,20 @@ pub async fn handle_status(driver: &MysqlDriver, body: &Value, caller: &Caller, 
 
 #[cfg(test)]
 mod conditional_effect_tests {
-    use super::{has_conditional_update_effect, refuse_limited_arithmetic};
+    use super::{create_actor_preconditions, has_conditional_update_effect, refuse_limited_arithmetic};
     use serde_json::json;
+
+    #[test]
+    fn create_preconditions_keep_only_necessary_candidate_independent_terms() {
+        let actor = json!({"cmp":"=","l":{"path":{"root":"actor","segs":["enabled"]}},"r":{"lit":true}});
+        let candidate = json!({"cmp":"=","l":{"path":{"root":"this","segs":["owner"]}},"r":{"path":{"root":"actor","segs":[]}}});
+        let mixed = json!({"or":[actor.clone(),candidate.clone()]});
+        let allow = json!({"and":[actor.clone(),{"and":[candidate.clone(),mixed.clone(),{"lit":true}]}]});
+        assert_eq!(create_actor_preconditions(&allow), vec![&actor]);
+        assert!(create_actor_preconditions(&mixed).is_empty());
+        assert!(create_actor_preconditions(&json!({"not":candidate})).is_empty());
+        assert_eq!(create_actor_preconditions(&json!({"lit":false})).len(), 1);
+    }
 
     /// X-F1: the PostgreSQL-only P0-B facts are refused before any SQL is built; existing increments still pass.
     #[test]
