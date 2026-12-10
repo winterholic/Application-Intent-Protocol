@@ -18,19 +18,19 @@ async fn conditional_update_effect_uses_prestate_and_skips_false_rows_in_bulk() 
 resource Member { fields { id: Id; level: Int } }
 actor Member
 resource SalesOrder {
-  fields { id: Id; owner: Member; refreshed: Bool; enabled: Bool }
+  fields { id: Id; owner: Member; refreshed: Bool; enabled: Bool; units: Int }
   rows read when true
   transition refresh {
     allow true
     from refreshed = false
-    to refreshed = true, enabled = false
-    update Summary when this.enabled = true and this.owner.level > 3 where order = this.id { refreshed = true }
+    to refreshed = true, enabled = false, units = 1
+    update Summary when this.enabled = true and this.owner.level > 3 where order = this.id { refreshed = true, points = points + this.units - 1 }
   }
   expose apply refresh { target id; bulk maxRows 3 }
   expose compose { bulk maxRows 3; transitions refresh }
 }
 resource Summary {
-  fields { id: Id; order: SalesOrder; refreshed: Bool }
+  fields { id: Id; order: SalesOrder; refreshed: Bool; points: Int(0..100) }
   rows read when order.owner = actor
 }
 "#;
@@ -41,9 +41,9 @@ resource Summary {
     }
     db.batch_execute(&format!(
         "INSERT INTO {schema}.member(id,level) VALUES (1,4); \
-         INSERT INTO {schema}.sales_order(id,owner_id,refreshed,enabled) VALUES \
-         (100,1,false,true),(101,1,false,false),(102,1,false,true),(103,1,false,true),(104,1,false,false),(105,1,false,true),(106,1,false,false); \
-         INSERT INTO {schema}.summary(id,order_id,refreshed) VALUES (300,100,false),(303,103,false),(305,105,false)"
+         INSERT INTO {schema}.sales_order(id,owner_id,refreshed,enabled,units) VALUES \
+         (100,1,false,true,5),(101,1,false,false,5),(102,1,false,true,5),(103,1,false,true,5),(104,1,false,false,5),(105,1,false,true,5),(106,1,false,false,5),(107,1,false,true,5); \
+         INSERT INTO {schema}.summary(id,order_id,refreshed,points) VALUES (300,100,false,10),(303,103,false,20),(305,105,false,30),(307,107,false,99)"
     ))
     .await
     .unwrap();
@@ -62,7 +62,8 @@ resource Summary {
             (103, false, true),
             (104, false, false),
             (105, false, true),
-            (106, false, false)
+            (106, false, false),
+            (107, false, true)
         ]
     );
     let child = db.query_one(&format!("SELECT refreshed FROM {schema}.summary WHERE id=300"), &[]).await.unwrap();
@@ -84,6 +85,17 @@ resource Summary {
     let rolled_back = db.query_one(&format!("SELECT refreshed, enabled FROM {schema}.sales_order WHERE id=102"), &[]).await.unwrap();
     assert!(!rolled_back.get::<_, bool>(0));
     assert!(rolled_back.get::<_, bool>(1));
+
+    // The arithmetic reads the parent's pre-transition units (5), not the assigned value (1).
+    // All three entry points must preserve the same conditional effect contract.
+    let points = db.query(&format!("SELECT points FROM {schema}.summary ORDER BY id"), &[]).await.unwrap();
+    assert_eq!(points.iter().map(|row| row.get::<_, i64>(0)).collect::<Vec<_>>(), [14, 24, 34, 99]);
+    let overflow = json!({"apply":"SalesOrder.refresh","target":{"ids":["107"]}});
+    assert_eq!(apply(&mut db, &facts, &overflow, &caller, &Knobs::default()).await.unwrap_err().code, "WIRE.BAD_VALUE");
+    let parent = db.query_one(&format!("SELECT refreshed, enabled, units FROM {schema}.sales_order WHERE id=107"), &[]).await.unwrap();
+    assert_eq!((parent.get::<_, bool>(0), parent.get::<_, bool>(1), parent.get::<_, i64>(2)), (false, true, 5));
+    let child = db.query_one(&format!("SELECT refreshed, points FROM {schema}.summary WHERE id=307"), &[]).await.unwrap();
+    assert_eq!((child.get::<_, bool>(0), child.get::<_, i64>(1)), (false, 99));
 
     db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
 }
