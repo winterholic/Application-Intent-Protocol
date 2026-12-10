@@ -208,12 +208,20 @@ impl WorkerLaunchConfig {
         let stderr = child.stderr.take().ok_or_else(|| std::io::Error::other("worker runtime probe stderr pipe was not created"))?;
         let stdout_bytes = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let stderr_bytes = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        // Distinguish a pipe-drain timeout from a timeout inside Child::wait.
+        // This is local control-flow evidence, not an OS ownership claim.
+        #[cfg(target_os = "linux")]
+        let mut probe_phase = "draining_pipes";
         let probe = async {
             // Drain both pipes before waiting for the leader. Descendants can keep a pipe open
             // after the leader exits; delaying wait keeps its PID reserved as our group identity
             // until deadline cleanup has signalled the owned tree.
             let (stdout, stderr) =
                 tokio::join!(capture_bounded(stdout, 4096, stdout_bytes.clone()), capture_bounded(stderr, 4096, stderr_bytes.clone()));
+            #[cfg(target_os = "linux")]
+            {
+                probe_phase = "waiting_for_leader";
+            }
             let status = child.wait().await?;
             let stdout = stdout?;
             let stderr = stderr?;
@@ -269,7 +277,7 @@ impl WorkerLaunchConfig {
                 #[cfg(target_os = "linux")]
                 if diagnostic {
                     eprintln!(
-                        "AIP_PROBE_DIAG event=timeout sequence={probe_sequence} probe_kind={probe_kind} elapsed_ms={} pid={pid} child_status_at_cleanup={cleanup_status} waitid={ownership:?} child_status_after_cleanup={child_status} proc_sample={} stdout_bytes_read={} stderr_bytes_read={} kill_result={_kill_result:?}",
+                        "AIP_PROBE_DIAG event=timeout sequence={probe_sequence} probe_kind={probe_kind} elapsed_ms={} pid={pid} probe_phase={probe_phase} child_status_at_cleanup={cleanup_status} waitid={ownership:?} child_status_after_cleanup={child_status} proc_sample={} stdout_bytes_read={} stderr_bytes_read={} kill_result={_kill_result:?}",
                         probe_started.expect("diagnostic start time").elapsed().as_millis(),
                         process_sample.as_deref().unwrap_or("<not-collected>"),
                         stdout_bytes.load(std::sync::atomic::Ordering::Relaxed),
@@ -288,7 +296,7 @@ impl WorkerLaunchConfig {
                 #[cfg(target_os = "linux")]
                 let timeout_message = match (process_sample.as_deref(), residual_pid_present) {
                     (Some(process_sample), Some(residual_pid_present)) => format!(
-                        "worker runtime probe exceeded {} seconds; pid={pid}; child_status_at_cleanup={cleanup_status}; waitid={ownership:?}; child_status_after_cleanup={child_status}; proc_sample={process_sample:?}; residual_pid_present={residual_pid_present}; stdout_bytes_read={}; stderr_bytes_read={}",
+                        "worker runtime probe exceeded {} seconds; pid={pid}; child_status_at_cleanup={cleanup_status}; waitid={ownership:?}; probe_phase={probe_phase}; child_status_after_cleanup={child_status}; proc_sample={process_sample:?}; residual_pid_present={residual_pid_present}; stdout_bytes_read={}; stderr_bytes_read={}",
                         RUNTIME_PROBE_DEADLINE.as_secs(),
                         stdout_bytes.load(std::sync::atomic::Ordering::Relaxed),
                         stderr_bytes.load(std::sync::atomic::Ordering::Relaxed)
@@ -1333,6 +1341,7 @@ mod tests {
 
         assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
         assert!(!message.contains("waitid="), "diagnostics-off error included an unrequested ownership sample: {message}");
+        assert!(!message.contains("probe_phase="), "diagnostics-off error included an unrequested probe phase: {message}");
         assert!(!message.contains("proc_sample="), "diagnostics-off error included an unrequested /proc sample: {message}");
         assert!(!message.contains("residual_pid_present="), "diagnostics-off error reported an unobserved residual state: {message}");
         assert!(detached_survived, "Isolation::None must retain its documented detached-child limitation");
@@ -1366,6 +1375,7 @@ mod tests {
             "leader ownership observation missing: {message}"
         );
         assert!(message.contains("proc_sample=") && message.contains(&root_sample), "diagnostic-on error omitted the OS process sample: {message}");
+        assert!(message.contains("probe_phase=draining_pipes;"), "detached pipe should delay waiting for the leader: {message}");
         assert!(detached_survived, "the setsid fixture should outlive its exited parent under Isolation::None");
     }
 
