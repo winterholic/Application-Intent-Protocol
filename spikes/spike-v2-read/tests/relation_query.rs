@@ -21,7 +21,7 @@ resource Sale {
     relationFilter category.title.eq, category.rank.gte, category.rank.isNull, category.note.isNull
     relationSort category.rank
     sort id
-    budget { rows 20; depth 2; deadline 2s; cost 200 }
+    budget { rows 20; depth 2; deadline 2s; cost 200; offset 10 }
   }
 }
 ";
@@ -167,6 +167,46 @@ async fn relation_filter_sort_respect_target_row_policy_and_nulls() {
     assert_eq!(plan_read(&f, &missing, &caller()).err().unwrap().code, "WIRE.BAD_VALUE");
     let undeclared = json!({"read":"Sale","select":["id"],"filter":[{"field":"category.title","op":"isNull","value":true}]});
     assert_eq!(plan_read(&f, &undeclared, &caller()).err().unwrap().code, "WIRE.FILTER_NOT_ALLOWED");
+
+    // A caller's NULL partition and page boundaries must depend on its own visible targets.
+    // Test both actor scopes, both boolean directions, and both sort directions.
+    for actor in [1i64, 2] {
+        let who = Caller { actor_id: Some(actor), ..caller() };
+        for (field, column) in [("category.rank", "rank"), ("category.note", "note")] {
+            for is_null in [true, false] {
+                for (dir, sql_dir) in [("asc", "ASC"), ("desc", "DESC")] {
+                    let q = json!({
+                        "read":"Sale","select":["id"],
+                        "filter":[{"field":field,"op":"isNull","value":is_null}],
+                        "sort":[{"field":"category.rank","dir":dir}]
+                    });
+                    let expected: Vec<_> = db
+                        .query(
+                            &format!(
+                                "SELECT s.id FROM {s}.sale s
+                                 LEFT JOIN {s}.category c ON c.id=s.category_id AND c.owner_id=$1
+                                 WHERE (c.{column} IS NULL)=$2 ORDER BY c.rank {sql_dir}, s.id ASC"
+                            ),
+                            &[&actor, &is_null],
+                        )
+                        .await
+                        .unwrap()
+                        .iter()
+                        .map(|r| json!({"id":r.get::<_, i64>(0)}))
+                        .collect();
+                    assert_eq!(execute(&mut db, &plan_read(&f, &q, &who).unwrap()).await.unwrap(), expected);
+                    // Page through the entire result and one empty page without losing or duplicating IDs.
+                    for offset in 0..=expected.len() {
+                        let mut page = q.clone();
+                        page["limit"] = json!(2);
+                        page["offset"] = json!(offset);
+                        let actual = execute(&mut db, &plan_read(&f, &page, &who).unwrap()).await.unwrap();
+                        assert_eq!(actual, expected[offset..(offset + 2).min(expected.len())]);
+                    }
+                }
+            }
+        }
+    }
 
     // The current contract deliberately rejects relation sorts on cursor-enabled reads.
     // Do not silently fall back to sorting the root field or accept a forged boundary.
