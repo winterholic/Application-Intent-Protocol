@@ -478,6 +478,55 @@ fn relation_query_expr(facts: &Value, cx: &mut Ctx<'_>, res: &str, alias: &str, 
     Ok((sql, fty.to_string()))
 }
 
+/// A to-many equality matches any visible child, independent of projection order or limit.
+fn relation_many_eq(
+    facts: &Value,
+    cx: &mut Ctx<'_>,
+    res: &str,
+    alias: &str,
+    path: &str,
+    value: &Value,
+    wire: crate::id_wire::IdWire,
+) -> Result<String, Reject> {
+    let ex = &facts["resources"][res]["exposeRead"];
+    let (rel, field) = path.split_once('.').ok_or_else(|| internal("relation path missing".into()))?;
+    let tm = &ex["traverseMany"][rel];
+    let target = tm["target"].as_str().ok_or_else(|| internal("relation target missing".into()))?;
+    let via = tm["via"].as_str().ok_or_else(|| internal("relation via missing".into()))?;
+    let tf = &facts["resources"][target];
+    let ty = tf["fields"][field]["ty"].as_str().ok_or_else(|| internal("relation field type missing".into()))?;
+    let via_ty = tf["fields"][via]["ty"].as_str().unwrap_or("").trim_end_matches('?');
+    if via_ty != format!("Ref<{res}>")
+        || !tm["select"].as_array().is_some_and(|v| v.iter().any(|f| f == field))
+        || tf["exposeRead"]["select"][field] != "field"
+        || !tf["fieldRead"][field].is_null()
+        || !tf["fieldRead"][via].is_null()
+        || tf["fields"][field].get("encrypted").is_some()
+        || tf["fields"][via].get("encrypted").is_some()
+        || ex["relationFields"][path] != ty
+    {
+        return rej("WIRE.POLICY_FIELD_NOT_FILTERABLE", "relation field is not an exposed unguarded scalar");
+    }
+    let base = ty.trim_end_matches('?');
+    if !matches!(base, "Int" | "Bool" | "Text" | "Date" | "Time") && crate::scalar::decimal_type(base).is_none() {
+        return rej("WIRE.UNSUPPORTED", "unsupported relation field type");
+    }
+    let fk = column(facts, target, via).ok_or_else(|| internal("relation via column missing".into()))?;
+    let col = column(facts, target, field).ok_or_else(|| internal("relation target column missing".into()))?;
+    let ta = cx.alias("rel");
+    let env = Env { this: Some((ta.clone(), target.to_string())), ..Default::default() };
+    let visible = cx.cond(&tf["rowRead"], &env).map_err(internal)?;
+    let (value, cast) = check_value(facts, ty, value, wire)?;
+    let param = cx.params.bind(Some(value), cast);
+    Ok(format!(
+        "EXISTS (SELECT 1 FROM {} {ta} WHERE {} = {} AND {visible} AND {} = {param})",
+        cx.table(target),
+        cx.qualified(&ta, &fk),
+        cx.qualified(alias, "id"),
+        cx.qualified(&ta, &col)
+    ))
+}
+
 fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Value>) -> Result<(String, String), Reject> {
     let FilterContext { dialect, facts, res, rf, ex, cx, alias: t, wire, allow_aggregate_filters, aggregate_filters } = context;
     keys(fo, &["field", "op", "value"], "filter")?;
@@ -489,6 +538,14 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
         }
         if !ex["relationFilter"].as_array().is_some_and(|v| v.iter().any(|x| x == &key)) {
             return rej("WIRE.FILTER_NOT_ALLOWED", "relation filter is not declared");
+        }
+        if field.split_once('.').is_some_and(|(rel, _)| !ex["traverseMany"][rel].is_null()) {
+            if op != "eq" {
+                return rej("WIRE.FILTER_NOT_ALLOWED", "to-many relation filter supports eq only");
+            }
+            let pred = relation_many_eq(facts, cx, res, t, field, fo.get("value").unwrap_or(&Value::Null), *wire)?;
+            *aggregate_filters += 1;
+            return Ok((key, pred));
         }
         let (expr, ty) = relation_query_expr(facts, cx, res, t, field)?;
         // The scalar subquery collapses missing, unreadable and visible NULL targets.

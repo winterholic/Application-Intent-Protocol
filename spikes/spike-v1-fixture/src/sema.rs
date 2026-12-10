@@ -2951,14 +2951,37 @@ impl<'a> Ctx<'a> {
                     self.d("DEF.UNSUPPORTED", "relationFilter requires relation.field.op", *sp);
                     continue;
                 };
-                let Some(tt) = self.relation_read_type(r, e, path) else {
+                // A declared to-many equality is an existential predicate over visible child rows.
+                let (rel, field) = path.split_once('.').unwrap_or(("", ""));
+                let many_path = many.contains_key(rel);
+                let ty = if many_path {
+                    let tm = &many[rel];
+                    let target = tm["target"].as_str().unwrap_or("");
+                    let via = tm["via"].as_str().unwrap_or("");
+                    self.res.get(target).and_then(|child| {
+                        let exposed = child.expose_read.as_ref()?;
+                        if field.contains('.')
+                            || !tm["select"].as_array().is_some_and(|v| v.iter().any(|f| f == field))
+                            || !exposed.select.iter().any(|(f, _)| f == field)
+                            || child.field_read.iter().any(|x| x.0 == field || x.0 == via)
+                            || child.fields.iter().any(|f| (f.name == field || f.name == via) && f.ty.encrypted.is_some())
+                        {
+                            return None;
+                        }
+                        self.field_tt(target, field)
+                            .filter(|tt| matches!(tt.ty, Ty::Text | Ty::Bool | Ty::Int | Ty::Decimal(..) | Ty::Date | Ty::Time))
+                    })
+                } else {
+                    self.relation_read_type(r, e, path)
+                };
+                let Some(tt) = ty else {
                     self.d("DEF.POLICY_FIELD_NOT_FILTERABLE", format!("relation path {path} must be an exposed unguarded scalar"), *sp);
                     continue;
                 };
                 let allowed = matches!(op, "eq" | "isNull")
                     || (matches!(op, "contains" | "prefix") && matches!(tt.ty, Ty::Text))
                     || (matches!(op, "gte" | "lte" | "gt" | "lt") && matches!(tt.ty, Ty::Int | Ty::Decimal(..) | Ty::Date | Ty::Time));
-                if !allowed {
+                if !allowed || (many_path && op != "eq") {
                     self.d("DEF.OP_TYPE_MISMATCH", format!("relation filter {entry} unsupported"), *sp);
                     continue;
                 }

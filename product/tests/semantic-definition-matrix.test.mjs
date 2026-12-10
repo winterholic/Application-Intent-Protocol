@@ -306,17 +306,24 @@ resource Sale {
   rows read when true
   expose read {
     select id; traverse category { select rank, note }
-    relationFilter category.rank.isNull, category.note.isNull, category.note.contains, category.note.prefix
+    traverse entries via SaleEntry.sale { select label; limit 1 }
+    relationFilter category.rank.isNull, category.note.isNull, category.note.contains, category.note.prefix, entries.label.eq
     relationSort category.rank; sort id
     budget { rows 20; depth 2; deadline 2s; cost 1000; offset 10 }
   }
+}
+resource SaleEntry {
+  fields { id: Id; sale: Sale; owner: Member; label: Text? }
+  rows read when owner = actor
+  expose read { select label }
 }
 `;
   const sdkImport = join(root, "product/sdk/index.ts");
   const f = await startFixture({ definition, sdkImport, python: true, seed: SEED_M +
     "INSERT INTO ${S}.member(id) VALUES (2);" +
     "INSERT INTO ${S}.category(id,owner_id,rank,note) VALUES (1,1,2,'known%_'),(2,2,999,'known%_'),(3,1,1,NULL);" +
-    "INSERT INTO ${S}.sale(id,category_id) VALUES (1,1),(2,2),(3,NULL),(4,3),(5,1);" });
+    "INSERT INTO ${S}.sale(id,category_id) VALUES (1,1),(2,2),(3,NULL),(4,3),(5,1);" +
+    "INSERT INTO ${S}.sale_entry(id,sale_id,owner_id,label) VALUES (1,1,1,'first'),(2,1,1,'match'),(3,2,2,'match'),(4,3,1,NULL);" });
   try {
     const queries = [
       { read: "Sale", select: ["id"], filter: [{ field: "category.rank", op: "isNull", value: true }] },
@@ -329,7 +336,8 @@ resource Sale {
       { read: "Sale", select: ["id"], filter: [{ field: "category.note", op: "prefix", value: "known%_" }], sort: [{ field: "id" }] },
       { read: "Sale", select: ["id"], filter: [{ field: "category.note", op: "prefix", value: "%_" }] },
     );
-    const expected = [["2", "3"], ["1", "5"], ["1", "5"], ["3", "1"], ["1", "5"], ["1", "5"], []];
+    queries.push({ read: "Sale", select: ["id"], filter: [{ field: "entries.label", op: "eq", value: "match" }] });
+    const expected = [["2", "3"], ["1", "5"], ["1", "5"], ["3", "1"], ["1", "5"], ["1", "5"], [], ["1"]];
     const { connect } = await import(sdkImport);
     const { contract } = await import(join(f.dir, "binding.ts"));
     const client = connect(f.base, f.tokens.user, contract);
@@ -345,6 +353,9 @@ import { contract } from "./binding.ts";
 const c = connect(${JSON.stringify(f.base)}, ${JSON.stringify(f.tokens.user)}, contract);
 void c.read({ read: "Sale", select: ["id"], filter: [{ field: "category.rank", op: "isNull", value: true }], sort: [{ field: "category.rank" }], offset: 1 });
 void c.read({ read: "Sale", select: ["id"], filter: [{ field: "category.note", op: "contains", value: "%_" }] });
+void c.read({ read: "Sale", select: ["id"], filter: [{ field: "entries.label", op: "eq", value: "match" }] });
+// @ts-expect-error to-many isNull is not declared
+void c.read({ read: "Sale", select: ["id"], filter: [{ field: "entries.label", op: "isNull", value: true }] });
 // @ts-expect-error undeclared relation text predicate
 void c.read({ read: "Sale", select: ["id"], filter: [{ field: "category.rank", op: "prefix", value: "1" }] });
 // @ts-expect-error relation isNull takes a boolean, not an integer

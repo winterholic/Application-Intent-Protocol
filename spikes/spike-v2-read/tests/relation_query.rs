@@ -18,11 +18,18 @@ resource Sale {
   expose read {
     select id
     traverse category { select title, rank, hidden, note }
-    relationFilter category.title.eq, category.title.contains, category.title.prefix, category.rank.gte, category.rank.isNull, category.note.isNull
+    relationFilter category.title.eq, category.title.contains, category.title.prefix, category.rank.gte, category.rank.isNull, category.note.isNull, entries.label.eq
     relationSort category.rank
+    traverse entries via SaleEntry.sale { select label, hidden; limit 1 }
     sort id
     budget { rows 20; depth 2; deadline 2s; cost 200; offset 10 }
   }
+}
+resource SaleEntry {
+  fields { id: Id; sale: Sale; owner: Member; label: Text?; hidden: Text }
+  rows read when owner = actor
+  field hidden read when actor != null
+  expose read { select label, hidden }
 }
 ";
 
@@ -49,6 +56,9 @@ fn relationship_contract_rejects_unexposed_and_guarded_paths() {
         DEF.replace("category.note.isNull", "category.hidden.isNull"),
         DEF.replace("category.rank.gte", "category.missing.eq"),
         DEF.replace("relationSort category.rank", "relationSort category.hidden"),
+        DEF.replace("entries.label.eq", "entries.hidden.eq"),
+        DEF.replace("entries.label.eq", "entries.label.isNull"),
+        DEF.replace("relationSort category.rank", "relationSort entries.label"),
         DEF.replace("depth 2", "depth 1"),
     ] {
         assert!(load_str(&bad, Form::A).is_err());
@@ -227,6 +237,33 @@ async fn relation_filter_sort_respect_target_row_policy_and_nulls() {
     for (value, code) in [(json!(""), "WIRE.BAD_VALUE"), (json!(1), "WIRE.BAD_VALUE"), (json!("x".repeat(201)), "WIRE.VALUE_TOO_LONG")] {
         let q = json!({"read":"Sale","select":["id"],"filter":[{"field":"category.title","op":"contains","value":value}]});
         assert_eq!(plan_read(&f, &q, &caller()).err().unwrap().code, code);
+    }
+
+    // To-many equality is an EXISTS over all visible children, not the limited projection.
+    db.batch_execute(&format!(
+        "INSERT INTO {s}.sale_entry(id,sale_id,owner_id,label,hidden) VALUES
+         (1,1,1,'first','x'),(2,1,1,'match','x'),(3,2,2,'match','x'),(4,3,1,NULL,'x'),(5,1,1,'match','x')"
+    ))
+    .await
+    .unwrap();
+    for actor in [1i64, 2] {
+        let who = Caller { actor_id: Some(actor), ..caller() };
+        let q = json!({"read":"Sale","select":["id"],"filter":[{"field":"entries.label","op":"eq","value":"match"}],"sort":[{"field":"id"}]});
+        let oracle: Vec<_> = db
+            .query(
+                &format!(
+                    "SELECT s.id FROM {s}.sale s WHERE EXISTS
+                     (SELECT 1 FROM {s}.sale_entry e WHERE e.sale_id=s.id AND e.owner_id=$1 AND e.label='match') ORDER BY s.id"
+                ),
+                &[&actor],
+            )
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| json!({"id":r.get::<_, i64>(0)}))
+            .collect();
+        assert_eq!(oracle, vec![json!({"id":actor})]);
+        assert_eq!(execute(&mut db, &plan_read(&f, &q, &who).unwrap()).await.unwrap(), oracle);
     }
 
     // The current contract deliberately rejects relation sorts on cursor-enabled reads.
