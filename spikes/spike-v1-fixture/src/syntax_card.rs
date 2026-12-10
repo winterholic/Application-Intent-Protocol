@@ -110,7 +110,7 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
         "expose read",
         "relationSort",
         "relationSort category.rank",
-        "main 검증 대기 후보. to-one traverse의 비보호 scalar 필드 정렬. 비가시 관계는 NULL, id 동률 정렬, PostgreSQL 전용. cursor 미지원",
+        "main 검증 대기 후보. to-one traverse의 비보호 scalar 필드 정렬. 비가시 관계는 NULL, id 동률 정렬, PostgreSQL 전용. cursor와 nullableCursor를 함께 선언하면 after의 관계 경로 키에 가시 scalar 값 또는 null을 사용한다",
     ),
     (
         "expose read",

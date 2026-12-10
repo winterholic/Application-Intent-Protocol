@@ -498,6 +498,15 @@ fn generate_contract(facts: &Value, wire: IdWire) -> String {
         }
         if ex["budget"]["nullableCursor"] == true {
             writeln!(s, "    nullableCursor: true;").unwrap();
+            if let Some(sorts) = ex["relationSort"].as_array().filter(|v| !v.is_empty()) {
+                s.push_str("    relationCursorFields: {\n");
+                for path in sorts.iter().filter_map(Value::as_str) {
+                    let ty = ex["relationFields"][path].as_str().unwrap();
+                    let t = ts_type(facts, ty.trim_end_matches('?'));
+                    writeln!(s, "      {path:?}: {t} | null;").unwrap();
+                }
+                s.push_str("    };\n");
+            }
         }
         if ex["budget"]["booleanFilter"] == true {
             writeln!(s, "    treeFilter: {};", union(&ex["treeFilter"])).unwrap();

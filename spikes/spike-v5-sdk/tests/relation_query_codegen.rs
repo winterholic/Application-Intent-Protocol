@@ -88,3 +88,15 @@ fn full_text_is_an_explicit_generated_read_filter() {
     let old = load_str(&source.replace("body.fullText", "body.eq"), Form::A).unwrap().execution;
     assert_ne!(contract_fingerprint_with_all_extensions(&facts, wire), contract_fingerprint_with_all_extensions(&old, wire));
 }
+
+#[test]
+fn relation_cursor_fields_are_separate_nullable_input_contracts() {
+    let source = SOURCE
+        .replace("sort id", "relationSort category.rank; sort id")
+        .replace("cost 200", "cost 200; cursor; nullableCursor");
+    let facts = load_str(&source, Form::A).unwrap().execution;
+    let ts = contract_ts_with_all_extensions(&facts, IdWire::DecimalString);
+    assert!(ts.contains("relationCursorFields: {"), "{ts}");
+    assert!(ts.contains(r#""category.rank": number | null;"#), "{ts}");
+    assert!(load_str(&source.replace("; nullableCursor", ""), Form::A).is_err());
+}

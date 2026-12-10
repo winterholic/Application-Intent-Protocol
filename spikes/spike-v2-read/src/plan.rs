@@ -1016,6 +1016,7 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
     let mut order = vec![];
     // keyset 경계 계산용: (필드, 내림차순 여부). 마지막에 id 타이브레이커가 없으면 붙인다.
     let mut sort_keys: Vec<(String, bool)> = vec![];
+    let mut relation_boundaries = std::collections::HashMap::new();
     let mut seen_sort = std::collections::HashSet::new();
     if let Some(sl) = o.get("sort") {
         for s in sl.as_array().ok_or(Reject { code: "WIRE.BAD_REQUEST", msg: "sort 배열".into() })? {
@@ -1042,11 +1043,15 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
                 d => return rej("WIRE.BAD_REQUEST", format!("정렬 방향 `{d}`")),
             };
             let sort_value = if relation_sort {
-                if cursor_on || dialect.is_mysql() {
-                    return rej("WIRE.CURSOR_FIELD_NOT_ALLOWED", "relation sort requires PostgreSQL without cursor");
+                if dialect.is_mysql() || (cursor_on && budget["nullableCursor"] != true) {
+                    return rej("WIRE.CURSOR_FIELD_NOT_ALLOWED", "relation cursor requires PostgreSQL and nullableCursor");
                 }
                 n_trav += 1;
-                relation_query_expr(facts, &mut cx, res, &t, f)?.0
+                let (expr, ty) = relation_query_expr(facts, &mut cx, res, &t, f)?;
+                if cursor_on {
+                    relation_boundaries.insert(f.to_string(), (expr.clone(), ty));
+                }
+                expr
             } else if rf["fields"][f].is_null() && !rf["aggregates"][f].is_null() {
                 if cursor_on {
                     return rej("WIRE.CURSOR_FIELD_NOT_ALLOWED", "집계 sort는 cursor와 함께 쓸 수 없음");
@@ -1082,18 +1087,26 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
         let nullable_cursor = budget["nullableCursor"] == true;
         let mut bounds: Vec<(String, String)> = vec![];
         for (f, desc) in &sort_keys {
-            let fty = rf["fields"][f.as_str()]["ty"].as_str().unwrap_or("");
-            let nullable = fty.ends_with('?');
-            if ex["select"][f.as_str()] != "field" || (nullable && !nullable_cursor) {
-                return rej("WIRE.CURSOR_FIELD_NOT_ALLOWED", format!("`{f}`는 cursor 경계로 쓸 수 없음(select에 없거나 nullable)"));
-            }
-            if !rf["fieldRead"][f.as_str()].is_null() {
-                return rej("WIRE.POLICY_FIELD_NOT_FILTERABLE", format!("`{f}`에는 field read 정책이 있어 cursor에 쓸 수 없음"));
-            }
-            if rf["fields"][f.as_str()].get("encrypted").is_some() {
-                return rej("WIRE.ENCRYPTED_FIELD_NOT_QUERYABLE", format!("암호화 필드 `{f}`는 cursor 경계로 쓸 수 없음"));
-            }
-            let col = cx.qualified(&t, &column(facts, res, f).ok_or_else(|| internal("cursor column missing".into()))?);
+            let (col, fty, nullable) = if let Some((expr, ty)) = relation_boundaries.get(f) {
+                // A non-null target scalar still becomes NULL when the relation is absent or hidden.
+                // Reuse the exact ORDER BY expression and its PostgreSQL parameter bindings.
+                n_trav += 1;
+                (expr.clone(), ty.as_str(), true)
+            } else {
+                let fty = rf["fields"][f.as_str()]["ty"].as_str().unwrap_or("");
+                let nullable = fty.ends_with('?');
+                if ex["select"][f.as_str()] != "field" || (nullable && !nullable_cursor) {
+                    return rej("WIRE.CURSOR_FIELD_NOT_ALLOWED", format!("`{f}`는 cursor 경계로 쓸 수 없음(select에 없거나 nullable)"));
+                }
+                if !rf["fieldRead"][f.as_str()].is_null() {
+                    return rej("WIRE.POLICY_FIELD_NOT_FILTERABLE", format!("`{f}`에는 field read 정책이 있어 cursor에 쓸 수 없음"));
+                }
+                if rf["fields"][f.as_str()].get("encrypted").is_some() {
+                    return rej("WIRE.ENCRYPTED_FIELD_NOT_QUERYABLE", format!("암호화 필드 `{f}`는 cursor 경계로 쓸 수 없음"));
+                }
+                let col = cx.qualified(&t, &column(facts, res, f).ok_or_else(|| internal("cursor column missing".into()))?);
+                (col, fty, nullable)
+            };
             let raw = &am[f.as_str()];
             let (equal, later) = if raw.is_null() && nullable {
                 // ASC NULLS LAST: nothing strictly follows NULL on this key.

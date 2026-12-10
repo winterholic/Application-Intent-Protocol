@@ -17,6 +17,8 @@ export type ResourceShape = {
   readonly maxOffset?: number;
   /** 정의 budget이 cursor를 opt-in했을 때만 있다. */
   readonly cursor?: true;
+  /** Nullable boundaries for explicitly declared policy-aware to-one sorts. */
+  readonly relationCursorFields?: Record<string, unknown>;
 };
 export type ContractShape<C> = { [R in keyof C]: ResourceShape };
 export type ReportRoot<C extends ContractShape<C>> = {
@@ -244,7 +246,7 @@ type CursorFields<C extends ContractShape<C>, R extends keyof C> = {
   readonly id: C[R]["fields"]["id"];
 } & {
   readonly [K in Exclude<((C[R]["sort"] & string) | "id") & keyof C[R]["fields"], "id">]?: C[R]["fields"][K];
-};
+} & (C[R] extends { readonly relationCursorFields: infer F } ? Readonly<Partial<F>> : {});
 export type CursorOpt<C extends ContractShape<C>, R extends keyof C> = C[R] extends { readonly cursor: true }
   ? { readonly after?: CursorFields<C, R> }
   : {};

@@ -266,11 +266,40 @@ async fn relation_filter_sort_respect_target_row_policy_and_nulls() {
         assert_eq!(execute(&mut db, &plan_read(&f, &q, &who).unwrap()).await.unwrap(), oracle);
     }
 
-    // The current contract deliberately rejects relation sorts on cursor-enabled reads.
-    // Do not silently fall back to sorting the root field or accept a forged boundary.
+    // Relation cursors require explicit nullable opt-in even for non-null target scalars.
     let mut cursor_facts = f.clone();
     cursor_facts["resources"]["Sale"]["exposeRead"]["budget"]["cursor"] = json!(true);
     let cursor_query = json!({"read":"Sale","select":["id"],"sort":[{"field":"category.rank"}],"after":{"category.rank":2,"id":1}});
     assert_eq!(plan_read(&cursor_facts, &cursor_query, &caller()).err().unwrap().code, "WIRE.CURSOR_FIELD_NOT_ALLOWED");
+    let cursor_definition = DEF.replace("offset 10", "offset 10; cursor; nullableCursor");
+    let cursor_facts = load_str(&cursor_definition, Form::A).unwrap().execution;
+    assert!(load_str(&cursor_definition.replace("; nullableCursor", ""), Form::A).is_err());
+    for actor in [1i64, 2] {
+        let who = Caller { actor_id: Some(actor), ..caller() };
+        for (dir, sql_dir) in [("asc", "ASC"), ("desc", "DESC")] {
+            let oracle = db
+                .query(
+                    &format!(
+                        "SELECT s.id,c.rank FROM {s}.sale s LEFT JOIN {s}.category c ON c.id=s.category_id AND c.owner_id=$1
+                         ORDER BY c.rank {sql_dir}, s.id ASC"
+                    ),
+                    &[&actor],
+                )
+                .await
+                .unwrap();
+            for (i, row) in oracle.iter().enumerate() {
+                let id: i64 = row.get(0);
+                let rank: Option<i64> = row.get(1);
+                let q = json!({
+                    "read":"Sale","select":["id"],"sort":[{"field":"category.rank","dir":dir}],
+                    "after":{"category.rank":rank,"id":id},"limit":2
+                });
+                let expected: Vec<_> = oracle.iter().skip(i + 1).take(2).map(|r| json!({"id":r.get::<_, i64>(0)})).collect();
+                assert_eq!(execute(&mut db, &plan_read(&cursor_facts, &q, &who).unwrap()).await.unwrap(), expected);
+            }
+        }
+    }
+    let wrong = json!({"read":"Sale","select":["id"],"sort":[{"field":"category.rank"}],"after":{"id":1}});
+    assert_eq!(plan_read(&cursor_facts, &wrong, &caller()).err().unwrap().code, "WIRE.BAD_CURSOR");
     db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
 }

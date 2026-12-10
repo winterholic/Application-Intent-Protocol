@@ -2940,8 +2940,8 @@ impl<'a> Ctx<'a> {
             if !root || out["budget"]["depth"].as_i64().unwrap_or(0) < 2 {
                 self.d("DEF.BAD_BUDGET", "relation query requires a root budget with depth >= 2", e.span);
             }
-            if out["budget"]["cursor"] == true && !e.relation_sort.is_empty() {
-                self.d("DEF.CURSOR_SORT_NOT_SELECTED", "relation sort does not support cursor", e.span);
+            if out["budget"]["cursor"] == true && out["budget"]["nullableCursor"] != true && !e.relation_sort.is_empty() {
+                self.d("DEF.CURSOR_NULLABLE_SORT", "relation sort requires nullableCursor", e.span);
             }
             let mut fields = Map::new();
             let mut filters = BTreeSet::new();
