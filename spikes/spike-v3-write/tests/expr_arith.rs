@@ -60,6 +60,8 @@ resource Product {
   transition divide { from true; allow actor != null; to big = big / this.reserved }
   transition scaleCash { from true; allow actor != null; to tight = tight * 2 }
   transition divideCash { from true; allow actor != null; to tight = tight / this.reserved }
+  transition compound { from true; allow actor != null; to big = big + this.reserved - 1, tight = tight + "1.50" - "0.25" }
+  expose apply compound { target id; bulk maxRows 5 }
   expose apply divideCash { target id; bulk maxRows 5 }
   transition multiplyBig { from true; allow actor != null; to big = big * 2 }
   expose apply multiply { target id; bulk maxRows 5 }
@@ -683,4 +685,12 @@ async fn multiplicative_assignments_keep_precision_and_roll_back_on_invalid_resu
     }
     assert_eq!(text(&db, format!("SELECT big::text FROM {s}.product WHERE id=9101")).await, "9223372036854775807");
     assert_eq!(text(&db, format!("SELECT tight::text FROM {s}.product WHERE id=9101")).await, "999.99");
+    db.batch_execute(&format!("UPDATE {s}.product SET big=8, reserved=2, tight=1.25 WHERE id=9101")).await.unwrap();
+    assert_eq!(code(run(&operation("compound")).await), "OK");
+    assert_eq!(text(&db, format!("SELECT big::text FROM {s}.product WHERE id=9101")).await, "9");
+    assert_eq!(text(&db, format!("SELECT tight::text FROM {s}.product WHERE id=9101")).await, "2.50");
+    db.batch_execute(&format!("UPDATE {s}.product SET big=9223372036854775806 WHERE id=9101")).await.unwrap();
+    assert_eq!(code(run(&operation("compound")).await), "WIRE.BAD_VALUE");
+    assert_eq!(text(&db, format!("SELECT big::text FROM {s}.product WHERE id=9101")).await, "9223372036854775806");
+    assert_eq!(text(&db, format!("SELECT tight::text FROM {s}.product WHERE id=9101")).await, "2.50");
 }

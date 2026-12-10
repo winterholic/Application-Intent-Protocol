@@ -51,7 +51,7 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
         "resource",
         "transition",
         "transition name { from cond; to f = v, g = w; allow cond }  |  transition name { from cond; delete; allow cond }",
-        "상태 전이. from·allow는 항상 필수이고 to, patch, delete 중 하나가 필요하다. 숫자는 `f = f + 1`, `f = f - input.qty`, `f = f + this.g`처럼 자기 필드에 양의 항 하나를 적용한다. main 후보로 PostgreSQL에서 Int·Decimal에 양의 Int 곱셈, Int끼리 나눗셈(0 방향 절삭), Decimal을 양의 Int로 정확히 나누는 연산(선언 scale에서 나머지가 있으면 WIRE.BAD_VALUE 및 전체 롤백, 반올림 없음)을 허용한다. Decimal 나눗셈의 Decimal 항·두 항 이상은 미지원",
+        "상태 전이. from·allow는 항상 필수이고 to, patch, delete 중 하나가 필요하다. 숫자는 `f = f + 1`, `f = f - input.qty`, `f = f + this.g`처럼 자기 필드에 양의 항 하나를 적용한다. main 후보로 PostgreSQL에서 Int·Decimal에 양의 Int 곱셈, Int끼리 나눗셈(0 방향 절삭), Decimal을 양의 Int로 정확히 나누는 연산(선언 scale에서 나머지가 있으면 WIRE.BAD_VALUE 및 전체 롤백, 반올림 없음)을 허용한다. 자기 필드에서 시작하는 덧셈·뺄셈은 양의 항 2~4개까지 왼쪽부터 계산하며 각 중간 결과의 물리 숫자 범위를 검증한다. Decimal 나눗셈의 Decimal 항, 복합 곱셈·나눗셈, 오른쪽 중첩 산식은 미지원",
     ),
     (
         "transition",

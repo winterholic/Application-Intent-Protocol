@@ -195,6 +195,13 @@ fn multiplication_and_division_preserve_typed_assignment_boundaries() {
     expect_code(&DEF.replace("funds = funds - this.total }", "funds = funds / this.total }"), "DEF.TYPE_MISMATCH");
     expect_code(&DEF.replace("to stock = stock - input.qty", "to stock = stock / 0"), "DEF.ARITH_NOT_ALLOWED");
     expect_code(&DEF.replace("to stock = stock - input.qty", "to stock = stock * 2 + 1"), "DEF.ARITH_NOT_ALLOWED");
+    let f = facts(&DEF.replace("to stock = stock - input.qty", "to stock = stock - input.qty + 1"));
+    assert_eq!(
+        tr(&f, "Product", "take")["to"]["stock"],
+        json!({"arith":{"steps":[{"op":"-","term":{"input":"qty"}},{"op":"+","term":{"lit":1}}]}})
+    );
+    expect_code(&DEF.replace("to stock = stock - input.qty", "to stock = stock + 1 + 1 + 1 + 1 + 1"), "DEF.ARITH_NOT_ALLOWED");
+    expect_code(&DEF.replace("to stock = stock - input.qty", "to stock = stock + (1 + 2)"), "DEF.ARITH_NOT_ALLOWED");
     expect_code(&DEF.replace("from stock >= input.qty", "from stock * 2 >= input.qty"), "DEF.ARITH_NOT_ALLOWED");
 }
 

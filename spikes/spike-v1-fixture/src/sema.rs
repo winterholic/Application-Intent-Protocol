@@ -628,6 +628,39 @@ impl<'a> Ctx<'a> {
         if !target_ok {
             return Err(Diag::new("DEF.TYPE_MISMATCH", format!("증감 대입은 null이 아닌 Int·Decimal 필드만, `{f}`는 `{}`", ft.show()), sp));
         }
+        // Keep existing single-term facts unchanged. Only bounded left-associated +/- chains are added.
+        if matches!(l, Expr::Arith(..)) {
+            if self.res.get(target).is_some_and(|t| t.field_read.iter().any(|x| x.0 == f)) {
+                return Err(Diag::new("DEF.POLICY_FIELD_NOT_USABLE_IN_TRANSITION", "compound arithmetic target is guarded", sp));
+            }
+            self.reject_encrypted_path(target, f, sp)?;
+            let mut terms = vec![(op, r, sp)];
+            let mut base = l;
+            while let Expr::Arith(inner_op, left, right, inner_span) = base {
+                terms.push((inner_op.as_str(), right.as_ref(), *inner_span));
+                base = left.as_ref();
+                if terms.len() > 4 {
+                    return Err(Diag::new("DEF.ARITH_NOT_ALLOWED", "compound arithmetic permits at most four terms", sp));
+                }
+            }
+            let mut steps = Vec::new();
+            for (operator, term, term_span) in terms.into_iter().rev() {
+                if !matches!(operator, "+" | "-") || matches!(term, Expr::Arith(..)) {
+                    return Err(Diag::new("DEF.ARITH_NOT_ALLOWED", "compound arithmetic permits only flat addition and subtraction", term_span));
+                }
+                let step = self.arith(target, this_res, f, ft, operator, base, term, term_span, sc, effect)?;
+                if let Some(delta) = step["increment"].as_i64() {
+                    let magnitude = delta.checked_abs().ok_or_else(|| Diag::new("DEF.BAD_RANGE", "compound increment magnitude", term_span))?;
+                    if magnitude == 0 || !matches!(term, Expr::Int(n, _) if *n > 0) {
+                        return Err(Diag::new("DEF.ARITH_NOT_ALLOWED", "compound terms must be positive", term_span));
+                    }
+                    steps.push(json!({"op": operator, "term": {"lit": magnitude}}));
+                } else {
+                    steps.push(step["arith"].clone());
+                }
+            }
+            return Ok(json!({"arith": {"steps": steps}}));
+        }
         let same = match l {
             Expr::Path(segs, _) if effect => segs.len() == 1 && segs[0] == f,
             Expr::Path(segs, _) => (segs.len() == 1 && segs[0] == f) || (segs.len() == 2 && segs[0] == "this" && segs[1] == f),
@@ -1742,8 +1775,8 @@ impl<'a> Ctx<'a> {
                 };
                 if let Expr::Arith(op, l, rhs, sp) = val {
                     if let Some(v) = self.run(self.arith(&r.name, &r.name, f, &ft, op, l, rhs, *sp, &tsc, false)) {
-                        if let Some(term) = v["arith"].get("term") {
-                            self.reject_hidden_reads(term, &r.name, &format!("transition `{}`의 to `{f}` 항", t.name), t.span);
+                        if let Some(arith) = v.get("arith") {
+                            self.reject_hidden_reads(arith, &r.name, &format!("transition `{}`의 to `{f}` 항", t.name), t.span);
                         }
                         counters = true;
                         to.insert(f.clone(), v);
@@ -2193,10 +2226,11 @@ impl<'a> Ctx<'a> {
                             if let Some(val) =
                                 cx.run(cx.arith(resource, &r.name, f, &ft, op, l, rhs, *sp, &Scope { allow_latest: false, ..tsc.clone() }, true))
                             {
-                                if let Some(term) = val["arith"].get("term") {
-                                    cx.reject_hidden_reads(term, &r.name, &format!("update `{resource}.{f}`의 항"), *span);
+                                if let Some(arith) = val.get("arith") {
+                                    cx.reject_hidden_reads(arith, &r.name, &format!("update `{resource}.{f}`의 항"), *span);
                                 }
-                                cx.advise_effect_lower_bound(resource, f, op, *span);
+                                let reduces = val["arith"]["steps"].as_array().is_some_and(|steps| steps.iter().any(|s| s["op"] == "-"));
+                                cx.advise_effect_lower_bound(resource, f, if reduces { "-" } else { op }, *span);
                                 out.insert(f.clone(), val);
                             }
                             continue;

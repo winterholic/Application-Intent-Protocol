@@ -673,15 +673,16 @@ async fn update(
         }
         if let Some(arith) = v.get("arith") {
             // 항도 잠근 행(`t`)의 값이거나 검증한 input이다. 계산은 같은 UPDATE 문에서 한다(덮어쓰기 없음).
-            let term = arith_term(&mut cx, arith, &env)?;
             let ty = facts["resources"][res]["fields"][f]["ty"].as_str().unwrap_or("");
-            let expr = arith_assignment(arith, &format!("t.{col}"), &term, ty)?;
+            let (expr, steps) = arith_chain(&mut cx, arith, &env, &format!("t.{col}"), ty)?;
             sets.push(format!("{col} = {expr}"));
             // `this.g` 항은 다른 쓰기 경로가 음수·0을 넣었을 수 있다. 항은 항상 양수여야 하므로 어기면 BAD_VALUE로 전체 롤백한다.
             // RETURNING의 `t.g`는 갱신 뒤 값이라 문장 시작 스냅숏을 읽는 하위 질의로 갱신 전 값을 본다.
-            if let Some(seg) = arith["term"]["path"]["segs"][0].as_str() {
-                let g = column(facts, res, seg).unwrap();
-                term_guards.push(format!("(SELECT o.{g} FROM {} o WHERE o.id = t.id) <= 0", table(res)));
+            for (step, _) in steps {
+                if let Some(seg) = step["term"]["path"]["segs"][0].as_str() {
+                    let g = column(facts, res, seg).unwrap();
+                    term_guards.push(format!("(SELECT o.{g} FROM {} o WHERE o.id = t.id) <= 0", table(res)));
+                }
             }
             continue;
         }
@@ -988,13 +989,14 @@ async fn effects(
                     // 앞의 열은 효과 대상 행(`u`)의 현재 값이고 항의 `this`는 전이 대상 행이다.
                     // 대상이나 항이 실행 시 NULL이면(사후 nullable 컬럼) 결과가 NULL이라 전이와 같이 BAD_VALUE로 거절한다.
                     ranged.push(format!("u.{col} IS NULL"));
-                    let term = arith_term(&mut cx, arith, &value_env)?;
                     let ty = facts["resources"][target]["fields"][f]["ty"].as_str().unwrap_or("");
-                    let expr = arith_assignment(arith, &format!("u.{col}"), &term, ty)?;
+                    let (expr, steps) = arith_chain(&mut cx, arith, &value_env, &format!("u.{col}"), ty)?;
                     sets.push(format!("{col} = {expr}"));
                     // `this.g` 항은 양수여야 한다. FROM의 전이 행(`t` 또는 `pre_t`)은 이 문장이 바꾸지 않으므로 RETURNING에서 같은 식으로 본다.
-                    if arith["term"].get("path").is_some() {
-                        ranged.push(format!("({term}) <= 0"));
+                    for (step, term) in steps {
+                        if step["term"].get("path").is_some() {
+                            ranged.push(format!("({term}) <= 0"));
+                        }
                     }
                     continue;
                 }
@@ -1746,6 +1748,43 @@ fn arith_term(cx: &mut Ctx<'_>, arith: &Value, env: &Env) -> Result<String, Reje
         };
     }
     cx.value(term, env).map_err(internal)
+}
+
+// Preserve the legacy single-step SQL and enforce physical numeric bounds at each compound step.
+fn arith_chain<'a>(
+    cx: &mut Ctx<'_>,
+    arith: &'a Value,
+    env: &Env,
+    column: &str,
+    ty: &str,
+) -> Result<(String, Vec<(&'a Value, String)>), Reject> {
+    if let Some(steps) = arith.get("steps") {
+        let steps = steps.as_array().ok_or_else(|| internal("arithmetic steps must be an array".into()))?;
+        if !(2..=4).contains(&steps.len()) {
+            return rej("WIRE.BAD_VALUE", "compound arithmetic requires 2 to 4 steps");
+        }
+        let cast = if ty == "Int" {
+            "bigint".to_owned()
+        } else if let Some((precision, scale)) = spike_v2_read::scalar::decimal_type(ty) {
+            format!("numeric({precision},{scale})")
+        } else {
+            return rej("WIRE.BAD_VALUE", "unsupported compound arithmetic target");
+        };
+        let mut expr = column.to_owned();
+        let mut bound = Vec::new();
+        for step in steps {
+            let op = arith_op(step)?;
+            if !matches!(op, "+" | "-") {
+                return rej("WIRE.BAD_VALUE", "unsupported compound arithmetic operator");
+            }
+            let term = arith_term(cx, step, env)?;
+            expr = format!("(({expr}) {op} ({term}))::{cast}");
+            bound.push((step, term));
+        }
+        return Ok((expr, bound));
+    }
+    let term = arith_term(cx, arith, env)?;
+    Ok((arith_assignment(arith, column, &term, ty)?, vec![(arith, term)]))
 }
 
 // Divide in scaled integer units, never using numeric division's implicit rounding.
