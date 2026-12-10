@@ -90,6 +90,25 @@ class PythonSdkTest(unittest.TestCase):
             with self.assertRaises(AipError):
                 validate_operation_output(bad, fields, "safe-number-v13")
 
+    def test_absent_record_values_cannot_hide_invalid_descriptors(self):
+        from aip_sdk import validate_operation_output
+        leaf = {"type": "Text", "optional": True}
+        valid = {"type": "Record", "nullable": True, "fields": {"note": leaf}}
+        invalid = [
+            {**valid, "fields": {"note": {"type": "List<Text,9>", "optional": True}}},
+            {**valid, "fields": {"note": {"type": "Float", "optional": True}}},
+            {**valid, "fields": {"note\n": leaf}},
+            {**valid, "fields": {"note": {"type": "Record", "optional": True, "fields": {
+                "deeper": {"type": "Record", "optional": True, "fields": {"leaf": leaf}}}}}},
+            {**valid, "fields": {f"k{i}": leaf for i in range(9)}},
+        ]
+        for wire in ("legacy", "safe-number-v13", "decimal-string-v13"):
+            for value in (None, {}):
+                self.assertEqual(validate_operation_output({"data": value}, {"data": valid}, wire), {"data": value})
+                for descriptor in invalid:
+                    with self.subTest(wire=wire, descriptor=descriptor), self.assertRaises(AipError):
+                        validate_operation_output({"data": value}, {"data": descriptor}, wire)
+
     def test_combined_typed_output_boundaries_on_every_id_wire(self):
         from aip_sdk import validate_operation_output
 

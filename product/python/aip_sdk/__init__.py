@@ -151,6 +151,25 @@ def _valid_json(value: object) -> bool:
     return True
 
 
+def _valid_record_descriptor(descriptor: dict, depth: int) -> bool:
+    """Validate the full bounded declaration, independent of value presence."""
+    if not isinstance(descriptor, dict) or not isinstance(descriptor.get("type"), str):
+        return False
+    kind = descriptor["type"]
+    if kind == "Record":
+        fields = descriptor.get("fields")
+        if depth >= 2 or type(fields) is not dict or not 1 <= len(fields) <= 8:
+            return False
+        return all(type(key) is str and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", key) is not None
+                   and key not in ("__proto__", "constructor", "prototype")
+                   and _valid_record_descriptor(field, depth + 1)
+                   for key, field in fields.items())
+    if kind in ("Text", "Int", "Bool"):
+        return True
+    match = re.fullmatch(r"List<(Text|Int|Bool),([1-9][0-9]?)>", kind)
+    return match is not None and int(match[2]) <= 8
+
+
 def _operation_scalar(value: object, descriptor: dict, wire: str, depth: int = 0) -> bool:
     if not isinstance(descriptor, dict):
         return False
@@ -159,11 +178,9 @@ def _operation_scalar(value: object, descriptor: dict, wire: str, depth: int = 0
         return False
     if kind == "Record":
         fields = descriptor.get("fields")
-        if depth >= 2 or type(fields) is not dict or not 1 <= len(fields) <= 8:
+        if depth == 0 and not _valid_record_descriptor(descriptor, depth):
             return False
-        if any(type(key) is not str or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", key)
-               or key in ("__proto__", "constructor", "prototype") or type(field) is not dict
-               for key, field in fields.items()):
+        if depth >= 2 or type(fields) is not dict:
             return False
         if value is None:
             return descriptor.get("nullable") is True

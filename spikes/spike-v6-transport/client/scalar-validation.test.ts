@@ -167,3 +167,30 @@ test("typed extension validates list, nested record, and numeric output together
     }
   }
 });
+
+
+test("nullable and omitted record values cannot bypass bounded descriptor validation", async () => {
+  const leaf = { type: "Text", optional: true };
+  const valid = { type: "Record", nullable: true, fields: { note: leaf } };
+  const invalid = [
+    { ...valid, fields: { note: { type: "List<Text,9>", optional: true } } },
+    { ...valid, fields: { note: { type: "Float", optional: true } } },
+    { ...valid, fields: { "note\n": leaf } },
+    { ...valid, fields: { note: { type: "Record", optional: true, fields: { deeper: { type: "Record", optional: true, fields: { leaf } } } } } },
+    { ...valid, fields: Object.fromEntries(Array.from({length: 9}, (_, i) => [`k${i}`, leaf])) },
+  ];
+  for (const idWire of ["legacy", "safe-number-v13", "decimal-string-v13"]) {
+    for (const value of [null, {}]) {
+      const client = (descriptor: unknown) => connectTypedExtensions("https://api.example.test", null, {
+        fingerprint, idWire, readDescriptors: binding.readDescriptors,
+        extensions: { "Data.inspect": { input: {}, output: { data: descriptor } } },
+      } as any, async (input) => new Response(JSON.stringify(String(input).endsWith("/session")
+        ? { ok: true, principal: { actorId: null }, remainingMs: null }
+        : { ok: true, contractFingerprint: fingerprint, output: { data: value } })));
+      assert.deepEqual(await (client(valid) as any).extension("Data.inspect", {}), { data: value });
+      for (const descriptor of invalid) {
+        await assert.rejects((client(descriptor) as any).extension("Data.inspect", {}), { code: "CLIENT.PROTOCOL_ERROR" });
+      }
+    }
+  }
+});

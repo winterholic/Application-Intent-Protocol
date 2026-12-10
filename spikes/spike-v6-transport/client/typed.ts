@@ -245,12 +245,29 @@ function validJson(value: unknown, seen = new Set<object>()): boolean {
   return valid;
 }
 
-function validScalar(value: unknown, d: ScalarDescriptor, wire: IdWireKind, depth = 0): boolean {
+// Validate the whole bounded descriptor even when a nullable or optional value is absent.
+// This mirrors the compiler's two Record levels, eight fields and nested List cap.
+function validRecordDescriptor(d: ScalarDescriptor, depth: number): boolean {
   if (!d || typeof d !== "object" || Array.isArray(d) || typeof d.type !== "string") return false;
   if (d.type === "Record") {
     if (depth >= 2 || !d.fields || typeof d.fields !== "object" || Array.isArray(d.fields)) return false;
     const keys = Object.keys(d.fields);
-    if (keys.length < 1 || keys.length > 8 || keys.some(key => !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(key) || ["__proto__", "constructor", "prototype"].includes(key))) return false;
+    return keys.length >= 1 && keys.length <= 8 && keys.every(key =>
+      /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.exec(key)?.[0] === key &&
+      !["__proto__", "constructor", "prototype"].includes(key) &&
+      validRecordDescriptor(d.fields![key], depth + 1));
+  }
+  if (["Text", "Int", "Bool"].includes(d.type)) return true;
+  const list = /^List<(Text|Int|Bool),([1-9][0-9]?)>$/.exec(d.type);
+  return !!list && list[0] === d.type && Number(list[2]) <= 8;
+}
+
+function validScalar(value: unknown, d: ScalarDescriptor, wire: IdWireKind, depth = 0): boolean {
+  if (!d || typeof d !== "object" || Array.isArray(d) || typeof d.type !== "string") return false;
+  if (d.type === "Record") {
+    if (depth === 0 && !validRecordDescriptor(d, depth)) return false;
+    if (depth >= 2 || !d.fields) return false;
+    const keys = Object.keys(d.fields);
     if (value === null) return d.nullable === true;
     if (!value || typeof value !== "object" || Array.isArray(value)) return false;
     const prototype = Object.getPrototypeOf(value);
