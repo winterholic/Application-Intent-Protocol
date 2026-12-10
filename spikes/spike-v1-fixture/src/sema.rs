@@ -637,7 +637,7 @@ impl<'a> Ctx<'a> {
             let mut terms = vec![(op, r, sp)];
             let mut base = l;
             while let Expr::Arith(inner_op, left, right, inner_span) = base {
-                terms.push((inner_op.as_str(), right.as_ref(), *inner_span));
+                terms.push((inner_op, right.as_ref(), *inner_span));
                 base = left.as_ref();
                 if terms.len() > 4 {
                     return Err(Diag::new("DEF.ARITH_NOT_ALLOWED", "compound arithmetic permits at most four terms", sp));
