@@ -47,7 +47,7 @@
 | `field` | `field name read when condition` | 필드별 읽기 조건. 조건이 거짓인 행에서 select하면 null이고 출력 타입은 nullable이다(열이 필수여도). 이 필드는 filter·sort·집계에 쓸 수 없다 |
 | `expose` | `expose read {..} \| expose apply T {..} \| expose create {..} \| expose compose {..} \| expose aggregate name` | 호출자에게 여는 것. 쓰지 않은 것은 열리지 않는다 |
 | `aggregate` | `aggregate name: Int { source R; sourceAccess a; groupKey ref; release count }` | 행별 또는 단독 집계 |
-| `transition` | `transition name { from cond; to f = v, g = w; allow cond }  \|  transition name { from cond; delete; allow cond }` | 상태 전이. from·allow는 항상 필수이고 to, patch, delete 중 하나가 필요하다. 숫자는 `f = f + 1`, `f = f - input.qty`, `f = f + this.g`처럼 자기 필드에 양의 항 하나를 적용한다. main 후보로 PostgreSQL에서 Int·Decimal에 양의 Int 곱셈, Int끼리 나눗셈(0 방향 절삭)을 허용한다. Decimal 나눗셈·두 항 이상은 미지원 |
+| `transition` | `transition name { from cond; to f = v, g = w; allow cond }  \|  transition name { from cond; delete; allow cond }` | 상태 전이. from·allow는 항상 필수이고 to, patch, delete 중 하나가 필요하다. 숫자는 `f = f + 1`, `f = f - input.qty`, `f = f + this.g`처럼 자기 필드에 양의 항 하나를 적용한다. main 후보로 PostgreSQL에서 Int·Decimal에 양의 Int 곱셈, Int끼리 나눗셈(0 방향 절삭), Decimal을 양의 Int로 정확히 나누는 연산(선언 scale에서 나머지가 있으면 WIRE.BAD_VALUE 및 전체 롤백, 반올림 없음)을 허용한다. Decimal 나눗셈의 Decimal 항·두 항 이상은 미지원 |
 | `unique` | `unique a, b` | 유일 제약 |
 | `check` | `check name when condition` | 쓰기 뒤 행이 만족해야 하는 조건 |
 | `invariant` | `invariant limitName per refField [deferred]` | limit을 참조 필드별로 적용한다(유일 인덱스로 집행) |

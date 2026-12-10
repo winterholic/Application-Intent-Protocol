@@ -674,7 +674,9 @@ async fn update(
         if let Some(arith) = v.get("arith") {
             // 항도 잠근 행(`t`)의 값이거나 검증한 input이다. 계산은 같은 UPDATE 문에서 한다(덮어쓰기 없음).
             let term = arith_term(&mut cx, arith, &env)?;
-            sets.push(format!("{col} = t.{col} {} {term}", arith_op(arith)?));
+            let ty = facts["resources"][res]["fields"][f]["ty"].as_str().unwrap_or("");
+            let expr = arith_assignment(arith, &format!("t.{col}"), &term, ty)?;
+            sets.push(format!("{col} = {expr}"));
             // `this.g` 항은 다른 쓰기 경로가 음수·0을 넣었을 수 있다. 항은 항상 양수여야 하므로 어기면 BAD_VALUE로 전체 롤백한다.
             // RETURNING의 `t.g`는 갱신 뒤 값이라 문장 시작 스냅숏을 읽는 하위 질의로 갱신 전 값을 본다.
             if let Some(seg) = arith["term"]["path"]["segs"][0].as_str() {
@@ -987,7 +989,9 @@ async fn effects(
                     // 대상이나 항이 실행 시 NULL이면(사후 nullable 컬럼) 결과가 NULL이라 전이와 같이 BAD_VALUE로 거절한다.
                     ranged.push(format!("u.{col} IS NULL"));
                     let term = arith_term(&mut cx, arith, &value_env)?;
-                    sets.push(format!("{col} = u.{col} {} {term}", arith_op(arith)?));
+                    let ty = facts["resources"][target]["fields"][f]["ty"].as_str().unwrap_or("");
+                    let expr = arith_assignment(arith, &format!("u.{col}"), &term, ty)?;
+                    sets.push(format!("{col} = {expr}"));
                     // `this.g` 항은 양수여야 한다. FROM의 전이 행(`t` 또는 `pre_t`)은 이 문장이 바꾸지 않으므로 RETURNING에서 같은 식으로 본다.
                     if arith["term"].get("path").is_some() {
                         ranged.push(format!("({term}) <= 0"));
@@ -1742,6 +1746,22 @@ fn arith_term(cx: &mut Ctx<'_>, arith: &Value, env: &Env) -> Result<String, Reje
         };
     }
     cx.value(term, env).map_err(internal)
+}
+
+// Divide in scaled integer units, never using numeric division's implicit rounding.
+// NULL is rejected by the existing NOT NULL or post-update range guard, rolling back the whole transaction.
+fn arith_assignment(arith: &Value, column: &str, term: &str, ty: &str) -> Result<String, Reject> {
+    let op = arith_op(arith)?;
+    if op == "/" {
+        if let Some((_, scale)) = spike_v2_read::scalar::decimal_type(ty) {
+            let units = format!("(({column})::numeric * 1e{scale}::numeric)");
+            let divisor = format!("({term})::numeric");
+            return Ok(format!(
+                "CASE WHEN {divisor} > 0 THEN CASE WHEN mod({units}, {divisor}) = 0 THEN div({units}, {divisor}) * 1e-{scale}::numeric ELSE NULL END ELSE NULL END"
+            ));
+        }
+    }
+    Ok(format!("{column} {op} {term}"))
 }
 
 fn arith_op(arith: &Value) -> Result<&'static str, Reject> {

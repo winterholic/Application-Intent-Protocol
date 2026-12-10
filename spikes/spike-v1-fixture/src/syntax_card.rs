@@ -51,7 +51,7 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
         "resource",
         "transition",
         "transition name { from cond; to f = v, g = w; allow cond }  |  transition name { from cond; delete; allow cond }",
-        "상태 전이. from·allow는 항상 필수이고 to, patch, delete 중 하나가 필요하다. 숫자는 `f = f + 1`, `f = f - input.qty`, `f = f + this.g`처럼 자기 필드에 양의 항 하나를 적용한다. main 후보로 PostgreSQL에서 Int·Decimal에 양의 Int 곱셈, Int끼리 나눗셈(0 방향 절삭)을 허용한다. Decimal 나눗셈·두 항 이상은 미지원",
+        "상태 전이. from·allow는 항상 필수이고 to, patch, delete 중 하나가 필요하다. 숫자는 `f = f + 1`, `f = f - input.qty`, `f = f + this.g`처럼 자기 필드에 양의 항 하나를 적용한다. main 후보로 PostgreSQL에서 Int·Decimal에 양의 Int 곱셈, Int끼리 나눗셈(0 방향 절삭), Decimal을 양의 Int로 정확히 나누는 연산(선언 scale에서 나머지가 있으면 WIRE.BAD_VALUE 및 전체 롤백, 반올림 없음)을 허용한다. Decimal 나눗셈의 Decimal 항·두 항 이상은 미지원",
     ),
     (
         "transition",

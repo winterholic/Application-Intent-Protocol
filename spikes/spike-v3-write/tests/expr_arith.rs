@@ -59,6 +59,8 @@ resource Product {
   transition multiply { input { factor: Int(1..100) }; from true; allow actor != null; to stock = stock * input.factor }
   transition divide { from true; allow actor != null; to big = big / this.reserved }
   transition scaleCash { from true; allow actor != null; to tight = tight * 2 }
+  transition divideCash { from true; allow actor != null; to tight = tight / this.reserved }
+  expose apply divideCash { target id; bulk maxRows 5 }
   transition multiplyBig { from true; allow actor != null; to big = big * 2 }
   expose apply multiply { target id; bulk maxRows 5 }
   expose apply divide { target id; bulk maxRows 5 }
@@ -668,8 +670,15 @@ async fn multiplicative_assignments_keep_precision_and_roll_back_on_invalid_resu
     assert_eq!(text(&db, format!("SELECT big::text FROM {s}.product WHERE id=9101")).await, "-4");
     assert_eq!(code(run(&operation("scaleCash")).await), "OK");
     assert_eq!(text(&db, format!("SELECT tight::text FROM {s}.product WHERE id=9101")).await, "2.50");
+    assert_eq!(code(run(&operation("divideCash")).await), "OK");
+    assert_eq!(text(&db, format!("SELECT tight::text FROM {s}.product WHERE id=9101")).await, "1.25");
+    assert_eq!(code(run(&operation("divideCash")).await), "WIRE.BAD_VALUE");
+    assert_eq!(text(&db, format!("SELECT tight::text FROM {s}.product WHERE id=9101")).await, "1.25");
+    db.batch_execute(&format!("UPDATE {s}.product SET tight=-2.50 WHERE id=9101")).await.unwrap();
+    assert_eq!(code(run(&operation("divideCash")).await), "OK");
+    assert_eq!(text(&db, format!("SELECT tight::text FROM {s}.product WHERE id=9101")).await, "-1.25");
     db.batch_execute(&format!("UPDATE {s}.product SET reserved=0, tight=999.99, big=9223372036854775807 WHERE id=9101")).await.unwrap();
-    for name in ["divide", "scaleCash", "multiplyBig"] {
+    for name in ["divide", "divideCash", "scaleCash", "multiplyBig"] {
         assert_eq!(code(run(&operation(name)).await), "WIRE.BAD_VALUE", "{name}");
     }
     assert_eq!(text(&db, format!("SELECT big::text FROM {s}.product WHERE id=9101")).await, "9223372036854775807");

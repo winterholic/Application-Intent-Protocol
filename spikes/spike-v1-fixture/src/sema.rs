@@ -608,7 +608,7 @@ impl<'a> Ctx<'a> {
 
     /// `f = f + 항`/`f = f - 항`. 잠근 행(전이 `to`) 또는 update 효과 대상 행 자신의 Int·Decimal 필드에 항 하나만 더하거나 뺀다.
     /// 항은 정수 리터럴(0 제외), Decimal 문자열 리터럴, `input.p`, 전이 대상 행의 같은 resource non-null 숫자 필드(`this.g`)뿐이다.
-    /// 곱셈은 양의 Int 항, 나눗셈은 Int 대상과 양의 Int 항만 허용한다. 두 항 이상·COALESCE는 받지 않는다.
+    /// 곱셈·나눗셈은 양의 Int 항만 허용한다. Decimal 나눗셈은 정확한 결과만 허용한다. 두 항 이상·COALESCE는 받지 않는다.
     /// 정수 리터럴을 Int 필드에 쓰는 기존 형태는 계속 `{"increment": n}`으로 낸다(기존 정의의 facts 불변).
     #[allow(clippy::too_many_arguments)]
     fn arith(
@@ -718,10 +718,9 @@ impl<'a> Ctx<'a> {
             }
             _ => return Err(Diag::new("DEF.ARITH_NOT_ALLOWED", shape, sp)),
         };
-        // A positive integer multiplier preserves Decimal scale exactly; division is integer-only.
-        // Do not let the database choose a Decimal rounding policy implicitly.
-        if (op == "*" && tt.ty != Ty::Int) || (op == "/" && (ft.ty != Ty::Int || tt.ty != Ty::Int)) {
-            return Err(Diag::new("DEF.TYPE_MISMATCH", "multiplication requires an Int term; division requires an Int target and term", sp));
+        // Decimal division must be exact at the declared scale; the writer rejects a remainder.
+        if matches!(op, "*" | "/") && tt.ty != Ty::Int {
+            return Err(Diag::new("DEF.TYPE_MISMATCH", "multiplication and division require an Int term", sp));
         }
         let fits = match (&ft.ty, &tt.ty) {
             (Ty::Int, Ty::Int) => true,
