@@ -1175,18 +1175,90 @@ fn parse_entity(facts: &Value, res: &str, text: &str) -> Result<EntityId, Reject
     spike_v2_read::id_wire::parse_entity_id(facts, res, &json!(text), IdWire::DecimalString)
 }
 
+struct ApplyPlan<'a> {
+    res: &'a str,
+    tr: &'a str,
+    ex: &'a Value,
+    input: ApplyInput,
+    target: TargetSpec,
+}
+
+enum BundleOp<'a> {
+    Apply(ApplyPlan<'a>),
+    Create { res: &'a str, row: Vec<(String, Src)> },
+}
+
+fn plan_apply<'a>(facts: &'a Value, o: &Map<String, Value>, knobs: &Knobs, wire: IdWire) -> Result<ApplyPlan<'a>, Reject> {
+    spike_v3_write::keys(o, &["apply", "target", "values", "expect"], "apply 요청")?;
+    let (res, tr, ex) = spike_v3_write::exposed(facts, o.get("apply").and_then(Value::as_str).unwrap_or(""))?;
+    if has_conditional_update_effect(facts, res, tr) {
+        return rej("WIRE.ADAPTER_UNSUPPORTED", "MySQL 어댑터는 conditional update effect when을 아직 지원하지 않음");
+    }
+    refuse_limited_arithmetic(facts, res, tr)?;
+    spike_v3_write::refuse_internal(ex, knobs, o)?;
+    let input = spike_v3_write::apply_input(facts, res, tr, o, wire)?;
+    let target = spike_v3_write::parse_target(facts, res, ex, o.get("target").unwrap_or(&Value::Null), wire)?;
+    Ok(ApplyPlan { res, tr, ex, input, target })
+}
+
+fn plan_bundle<'a>(facts: &'a Value, req: &Value, knobs: &Knobs, wire: IdWire) -> Result<Vec<BundleOp<'a>>, Reject> {
+    let ops = spike_v3_write::bundle_ops(req)?;
+    // The row cap is checked before the database is touched; a where target counts by its declared cap.
+    let mut rows = 0usize;
+    for op in ops {
+        let m = op.as_object().ok_or_else(|| bad("연산은 객체"))?;
+        rows += if m.contains_key("apply") {
+            let name = m.get("apply").and_then(Value::as_str).unwrap_or("");
+            let (res, tr) = name.split_once('.').unwrap_or(("", ""));
+            match m.get("target").and_then(|t| t.get("ids")).and_then(Value::as_array) {
+                Some(ids) => ids.len(),
+                None => facts["resources"][res]["exposeApply"][tr]["bulkMaxRows"].as_u64().unwrap_or(1) as usize,
+            }
+        } else {
+            1
+        };
+    }
+    if rows > spike_v3_write::BUNDLE_MAX_ROWS {
+        return rej("WIRE.BULK_LIMIT", format!("묶음의 대상 행 {rows}개 > 상한 {}", spike_v3_write::BUNDLE_MAX_ROWS));
+    }
+    let mut plans = Vec::with_capacity(ops.len());
+    for op in ops {
+        let m = op.as_object().ok_or_else(|| bad("연산은 객체"))?;
+        if m.contains_key("apply") {
+            plans.push(BundleOp::Apply(plan_apply(facts, m, knobs, wire)?));
+            continue;
+        }
+        spike_v3_write::keys(m, &["create", "values"], "create 연산")?;
+        let res = m.get("create").and_then(Value::as_str).unwrap_or("");
+        let ec = &facts["resources"][res]["exposeCreate"];
+        if ec.is_null() {
+            return rej("WIRE.NOT_EXPOSED", format!("`{res}` 생성은 공개되지 않음"));
+        }
+        let res =
+            facts["resources"].as_object().and_then(|all| all.keys().find(|k| *k == res)).ok_or_else(|| internal("resource 누락"))?.as_str();
+        let vals = m.get("values").and_then(Value::as_object).ok_or_else(|| bad("values 객체 필요"))?;
+        let allowed: Vec<&str> = ec["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        let mut row = vec![];
+        for (f, v) in vals {
+            if !allowed.contains(&f.as_str()) {
+                return rej("WIRE.FIELD_NOT_EXPOSED", format!("`{res}.{f}`는 생성 계약에 없음"));
+            }
+            row.push((f.clone(), spike_v3_write::literal(facts, res, f, v, wire)?));
+        }
+        plans.push(BundleOp::Create { res, row });
+    }
+    Ok(plans)
+}
+
 impl Session<'_> {
     async fn apply_op(&mut self, o: &Map<String, Value>, caller: &Caller, wire: IdWire) -> Result<Applied, Reject> {
+        let plan = plan_apply(self.facts, o, &self.knobs, wire)?;
+        self.execute_apply(plan, caller).await
+    }
+
+    async fn execute_apply(&mut self, plan: ApplyPlan<'_>, caller: &Caller) -> Result<Applied, Reject> {
         let facts = self.facts;
-        spike_v3_write::keys(o, &["apply", "target", "values", "expect"], "apply 요청")?;
-        let (res, tr, ex) = spike_v3_write::exposed(facts, o.get("apply").and_then(Value::as_str).unwrap_or(""))?;
-        if has_conditional_update_effect(facts, res, tr) {
-            return rej("WIRE.ADAPTER_UNSUPPORTED", "MySQL 어댑터는 conditional update effect when을 아직 지원하지 않음");
-        }
-        refuse_limited_arithmetic(facts, res, tr)?;
-        spike_v3_write::refuse_internal(ex, &self.knobs, o)?;
-        let input = spike_v3_write::apply_input(facts, res, tr, o, wire)?;
-        let target = spike_v3_write::parse_target(facts, res, ex, o.get("target").unwrap_or(&Value::Null), wire)?;
+        let ApplyPlan { res, tr, ex, input, target } = plan;
         let judged = self.judge(res, tr, &target, ex["bulkMaxRows"].as_i64().unwrap_or(1), &ex["sameScope"], caller).await?;
         let decided = Caller { actor_id: caller.actor_id, now: judged.now.clone() };
         self.ensure_refs_readable(res, &input.values, &decided).await?;
@@ -1201,54 +1273,19 @@ impl Session<'_> {
     }
 
     async fn bundle(&mut self, req: &Value, caller: &Caller, wire: IdWire) -> Result<BundleResult, Reject> {
-        let facts = self.facts;
-        let ops = spike_v3_write::bundle_ops(req)?;
-        // The row cap is checked before the database is touched; a where target counts by its declared cap.
-        let mut rows = 0usize;
-        for op in ops {
-            let m = op.as_object().ok_or_else(|| bad("연산은 객체"))?;
-            rows += if m.contains_key("apply") {
-                let name = m.get("apply").and_then(Value::as_str).unwrap_or("");
-                let (res, tr) = name.split_once('.').unwrap_or(("", ""));
-                match m.get("target").and_then(|t| t.get("ids")).and_then(Value::as_array) {
-                    Some(ids) => ids.len(),
-                    None => facts["resources"][res]["exposeApply"][tr]["bulkMaxRows"].as_u64().unwrap_or(1) as usize,
-                }
-            } else {
-                1
-            };
-        }
-        if rows > spike_v3_write::BUNDLE_MAX_ROWS {
-            return rej("WIRE.BULK_LIMIT", format!("묶음의 대상 행 {rows}개 > 상한 {}", spike_v3_write::BUNDLE_MAX_ROWS));
-        }
+        // Plan every item before executing business SQL; authorization remains transactional.
+        let plans = plan_bundle(self.facts, req, &self.knobs, wire)?;
         let mut out = BundleResult { applied: vec![], created: 0, created_rows: vec![], ops: vec![] };
-        for op in ops {
-            let m = op.as_object().ok_or_else(|| bad("연산은 객체"))?;
-            if m.contains_key("apply") {
-                out.applied.push(self.apply_op(m, caller, wire).await?);
-                continue;
-            }
-            spike_v3_write::keys(m, &["create", "values"], "create 연산")?;
-            let res = m.get("create").and_then(Value::as_str).unwrap_or("");
-            let ec = &facts["resources"][res]["exposeCreate"];
-            if ec.is_null() {
-                return rej("WIRE.NOT_EXPOSED", format!("`{res}` 생성은 공개되지 않음"));
-            }
-            let res =
-                facts["resources"].as_object().and_then(|all| all.keys().find(|k| *k == res)).ok_or_else(|| internal("resource 누락"))?.as_str();
-            let vals = m.get("values").and_then(Value::as_object).ok_or_else(|| bad("values 객체 필요"))?;
-            let allowed: Vec<&str> = ec["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-            let mut row = vec![];
-            for (f, v) in vals {
-                if !allowed.contains(&f.as_str()) {
-                    return rej("WIRE.FIELD_NOT_EXPOSED", format!("`{res}.{f}`는 생성 계약에 없음"));
+        for plan in plans {
+            match plan {
+                BundleOp::Apply(plan) => out.applied.push(self.execute_apply(plan, caller).await?),
+                BundleOp::Create { res, row } => {
+                    self.ensure_refs_readable(res, &row, caller).await?;
+                    let id = self.create_row(res, &row, caller).await?;
+                    out.created += 1;
+                    out.created_rows.push((res.to_string(), id));
                 }
-                row.push((f.clone(), spike_v3_write::literal(facts, res, f, v, wire)?));
             }
-            self.ensure_refs_readable(res, &row, caller).await?;
-            let id = self.create_row(res, &row, caller).await?;
-            out.created += 1;
-            out.created_rows.push((res.to_string(), id));
         }
         Ok(out)
     }

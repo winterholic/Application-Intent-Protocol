@@ -858,6 +858,15 @@ async fn mysql_apply_is_atomic_idempotent_audited_and_fenced() {
     assert_eq!(h.apply(&h.owner, "bundle-half", half).await["code"], "WIRE.MISSING_TARGET");
     assert_eq!(h.count(&format!("SELECT hits FROM `{SOURCE}`.`note` WHERE id = 10")).await, hits_before, "the first operation was undone too");
 
+    // Malformed later items are refused before an earlier business operation is judged.
+    // The first target is missing, so sequential execution would return MISSING_TARGET instead.
+    let malformed = json!({"atomic": [
+        {"apply": "Note.hit", "target": {"ids": ["999999"]}},
+        {"apply": "Note.hit", "target": {"ids": ["10", "10"]}},
+    ]});
+    assert_eq!(h.apply(&h.owner, "bundle-preflight", malformed).await["code"], "WIRE.DUPLICATE_TARGET");
+    assert_eq!(h.count(&format!("SELECT hits FROM `{SOURCE}`.`note` WHERE id = 10")).await, hits_before);
+
     // Anything not implemented is refused by name.
     let compose = h.apply(&h.owner, "compose-1", json!({"compose": "Note", "steps": []})).await;
     assert_eq!(compose["code"], "WIRE.ADAPTER_UNSUPPORTED", "{compose}");
