@@ -1234,8 +1234,7 @@ fn plan_bundle<'a>(facts: &'a Value, req: &Value, knobs: &Knobs, wire: IdWire) -
         if ec.is_null() {
             return rej("WIRE.NOT_EXPOSED", format!("`{res}` 생성은 공개되지 않음"));
         }
-        let res =
-            facts["resources"].as_object().and_then(|all| all.keys().find(|k| *k == res)).ok_or_else(|| internal("resource 누락"))?.as_str();
+        let res = facts["resources"].as_object().and_then(|all| all.keys().find(|k| *k == res)).ok_or_else(|| internal("resource 누락"))?.as_str();
         let vals = m.get("values").and_then(Value::as_object).ok_or_else(|| bad("values 객체 필요"))?;
         let allowed: Vec<&str> = ec["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         let mut row = vec![];
