@@ -517,7 +517,8 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
             let param = cx.params.bind(Some(value), cast);
             *aggregate_filters += 1;
             // Literal comparisons on the policy-aware scalar, never on the hidden row.
-            let pred = if op == "contains" { format!("strpos({expr}, {param}) > 0") } else { format!("left({expr}, char_length({param})) = {param}") };
+            let pred =
+                if op == "contains" { format!("strpos({expr}, {param}) > 0") } else { format!("left({expr}, char_length({param})) = {param}") };
             return Ok((key, format!("({pred})")));
         }
         let sop = match op {
