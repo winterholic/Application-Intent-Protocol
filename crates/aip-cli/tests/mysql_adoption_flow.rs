@@ -553,3 +553,50 @@ async fn external_mysql_adoption_binding_serving_and_drift() {
         setup.query_drop(format!("DROP DATABASE IF EXISTS `{schema}`")).await.unwrap();
     }
 }
+
+#[tokio::test]
+#[ignore = "live: needs a dedicated MySQL 8.4 container; run with -- --ignored"]
+async fn mysql_adoption_requires_complete_unique_key_members() {
+    const SOURCE: &str = "aip_t_mysql_unique_src";
+    const META: &str = "aip_t_mysql_unique_meta";
+    let url = std::env::var("AIP_TEST_MYSQL_URL").expect("dedicated MySQL fixture URL");
+    aip_test_support::validate_mysql_admin_url(&url).unwrap();
+    let admin = MysqlDriver::connect(&url).await.unwrap();
+    let mut db = admin.pool().get_conn().await.unwrap();
+    for schema in [META, SOURCE] {
+        db.query_drop(format!("DROP DATABASE IF EXISTS `{schema}`")).await.unwrap();
+    }
+    db.query_drop(format!("CREATE DATABASE `{SOURCE}`")).await.unwrap();
+    db.query_drop(format!(
+        "CREATE TABLE `{SOURCE}`.item (id BIGINT PRIMARY KEY, tenant BIGINT NOT NULL, code VARCHAR(20) NOT NULL, extra BIGINT NOT NULL) ENGINE=InnoDB"
+    ))
+    .await
+    .unwrap();
+    let facts = spike_v1_fixture::load_str(
+        "actor principal resource Item { fields { id: Id; tenant: Int; code: Text(1..20); extra: Int } unique tenant, code rows read when true }",
+        spike_v1_fixture::Form::A,
+    )
+    .unwrap()
+    .execution;
+    let mapping: spike_v2_read::external::Mapping = serde_json::from_value(json!({
+        "schema":SOURCE,"tables":{"Item":{"table":"item","columns":{"id":"id","tenant":"tenant","code":"code","extra":"extra"}}}
+    }))
+    .unwrap();
+
+    for key in ["(tenant, code(4))", "(tenant, code, ((extra + 1)))", "(tenant, code, extra)"] {
+        db.query_drop(format!("ALTER TABLE `{SOURCE}`.item ADD UNIQUE KEY candidate {key}")).await.unwrap();
+        let result = aip_migrate::mysql_adopt::plan_external(&url, META, &facts, &mapping, "decimal").await;
+        let error = result.expect_err("an incomplete or different key must not prove the declared unique constraint");
+        assert_eq!(error["code"], "EXTERNAL_SCHEMA", "{key}: {error}");
+        assert!(error["msg"].as_str().is_some_and(|msg| msg.contains("unique")), "{key}: {error}");
+        db.query_drop(format!("ALTER TABLE `{SOURCE}`.item DROP INDEX candidate")).await.unwrap();
+    }
+
+    // The uniqueness population is the same with reversed physical index order.
+    db.query_drop(format!("ALTER TABLE `{SOURCE}`.item ADD UNIQUE KEY candidate (code, tenant)")).await.unwrap();
+    let plan = aip_migrate::mysql_adopt::plan_external(&url, META, &facts, &mapping, "decimal").await.unwrap();
+    assert_eq!(plan["businessDDL"], json!([]));
+    for schema in [META, SOURCE] {
+        db.query_drop(format!("DROP DATABASE IF EXISTS `{schema}`")).await.unwrap();
+    }
+}

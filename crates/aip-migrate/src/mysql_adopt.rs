@@ -86,6 +86,21 @@ async fn engine(conn: &mut Conn, schema: &str, table: &str) -> Result<Option<Str
     Ok(row.and_then(|(engine,)| engine))
 }
 
+// The normalized catalog intentionally omits expression members. Its column list alone
+// cannot prove a complete unique key, and prefix indexes compare only part of a value.
+async fn full_unique_indexes(conn: &mut Conn, schema: &str, table: &str) -> Result<BTreeSet<String>, Value> {
+    let names: Vec<String> = conn
+        .exec(
+            "SELECT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? \
+             GROUP BY INDEX_NAME HAVING MAX(NON_UNIQUE) = 0 \
+             AND SUM(CASE WHEN COLUMN_NAME IS NULL OR SUB_PART IS NOT NULL THEN 1 ELSE 0 END) = 0",
+            (schema, table),
+        )
+        .await
+        .map_err(|_| failure("유일 제약 catalog 조회 실패"))?;
+    Ok(names.into_iter().collect())
+}
+
 const INTEGER_TYPES: [&str; 5] = ["smallint", "mediumint", "int", "integer", "bigint"];
 const TEXT_TYPES: [&str; 6] = ["char", "varchar", "tinytext", "text", "mediumtext", "longtext"];
 
@@ -242,6 +257,11 @@ async fn validate(
                 }
             }
         }
+        let full_keys = if rf["unique"].as_array().is_some_and(|keys| !keys.is_empty()) {
+            full_unique_indexes(conn, &mapping.schema, &table.table).await?
+        } else {
+            BTreeSet::new()
+        };
         for unique in rf["unique"].as_array().into_iter().flatten() {
             let mut wanted: Vec<String> = unique
                 .as_array()
@@ -253,10 +273,10 @@ async fn validate(
             let existing = manifest.indexes.iter().any(|index| {
                 let mut columns = index.columns.clone();
                 columns.sort();
-                (index.unique || index.primary) && columns == wanted
+                (index.unique || index.primary) && full_keys.contains(&index.name) && columns == wanted
             });
             if !existing {
-                return Err(failure("AIP unique 선언에 대응하는 기존 PK/UNIQUE 제약이 없음; 원본 DBA가 관리해야 함"));
+                return Err(failure("AIP unique 선언에 대응하는 기존 전체 컬럼 PK/UNIQUE 제약이 없음; 원본 DBA가 관리해야 함"));
             }
         }
         if rf["invariants"].as_object().is_some_and(|xs| xs.values().any(|x| x["enforcement"]["kind"] == "partialUniqueIndex")) {
