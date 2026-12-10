@@ -1755,7 +1755,7 @@ type BoundArithmetic<'a> = (String, Vec<(&'a Value, String)>);
 // Preserve the legacy single-step SQL and enforce physical numeric bounds at each compound step.
 fn arith_chain<'a>(cx: &mut Ctx<'_>, arith: &'a Value, env: &Env, column: &str, ty: &str) -> Result<BoundArithmetic<'a>, Reject> {
     if let Some(steps) = arith.get("steps") {
-        let steps = steps.as_array().ok_or_else(|| internal("arithmetic steps must be an array".into()))?;
+        let steps = steps.as_array().ok_or_else(|| internal("arithmetic steps must be an array"))?;
         if !(2..=4).contains(&steps.len()) {
             return rej("WIRE.BAD_VALUE", "compound arithmetic requires 2 to 4 steps");
         }
