@@ -24,7 +24,7 @@ resource SalesOrder {
     allow true
     from refreshed = false
     to refreshed = true, enabled = false, units = 1
-    update Summary when this.enabled = true and this.owner.level > 3 where order = this.id { refreshed = true, points = points + this.units - 1 }
+    update Summary when this.enabled = true and this.owner.level > 3 where order = this.id { refreshed = true; points = points + this.units - 1 }
   }
   expose apply refresh { target id; bulk maxRows 3 }
   expose compose { bulk maxRows 3; transitions refresh }
