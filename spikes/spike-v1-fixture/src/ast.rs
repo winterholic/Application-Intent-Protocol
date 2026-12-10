@@ -295,6 +295,6 @@ pub enum Expr {
         otherwise: Option<Box<Expr>>,
         span: Span,
     },
-    /// `+`/`-`. 의미 검사는 전이 `to`와 update 효과 값의 `필드 = 같은 필드 ± 항 하나`만 받는다.
+    /// 산술식. 의미 검사는 전이 `to`와 update 효과의 자기 필드 대입만 받는다(덧셈·뺄셈 최대 4항, 곱셈·나눗셈 1항).
     Arith(&'static str, Box<Expr>, Box<Expr>, Span),
 }

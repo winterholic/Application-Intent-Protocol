@@ -177,6 +177,57 @@ resource Order { fields { id: Id; owner: Member; total: Decimal(12,2) } rows rea
     assert_eq!(actual.execution, expected);
 }
 
+#[test]
+fn additive_chains_preserve_order_and_validate_every_term() {
+    for expression in ["stock - input.qty - input.qty", "stock - this.reserved - this.likes", "stock + 1 - 2 + 3 - 4"] {
+        let f = facts(&DEF.replace("stock - input.qty", expression));
+        let steps = tr(&f, "Product", "take")["to"]["stock"]["arith"]["steps"].as_array().unwrap();
+        assert!((2..=4).contains(&steps.len()));
+    }
+    let f = facts(&DEF.replace("funds - this.total", "funds - this.total - this.total"));
+    let steps = &tr(&f, "Product", "settle")["effects"][0]["values"]["funds"]["arith"]["steps"];
+    assert_eq!(steps[0], steps[1]);
+    assert_eq!(steps.as_array().unwrap().len(), 2);
+    for expression in ["stock + 1 + 0", "stock + 1 - stock", "reserved + 1 + 2", "stock + 1 + 1 + 1 + 1 + 1"] {
+        expect_code(&DEF.replace("stock - input.qty", expression), "DEF.ARITH_NOT_ALLOWED");
+    }
+    expect_code(&DEF.replace("stock - input.qty", "stock + 1 + this.maybe"), "DEF.TYPE_MISMATCH");
+    expect_code(&DEF.replace("stock - input.qty", "stock + 1 + input.missing"), "DEF.UNKNOWN_FIELD");
+}
+
+#[test]
+fn additive_transition_and_effect_match_all_five_definition_forms() {
+    let native = r#"
+resource Member { fields { id: Id } } actor Member
+resource Wallet { fields { id: Id; owner: Member; cash: Decimal(12,2) } rows read when true }
+resource Order { fields { id: Id; owner: Member; total: Decimal(12,2); fee: Int } rows read when true
+  transition pay { from true; allow actor != null; update Wallet where owner = this.owner { cash = cash - this.total + "0.01" }; to total = total + this.fee - "0.25" }
+  expose apply pay { target id; bulk maxRows 1 } }
+"#;
+    let expected = facts(native);
+    let obj = json!({"actor":"Member","resources":{
+      "Member":{"fields":{"id":"Id"}},
+      "Wallet":{"fields":{"id":"Id","owner":"Member","cash":"Decimal(12,2)"},"rows":"true"},
+      "Order":{"fields":{"id":"Id","owner":"Member","total":"Decimal(12,2)","fee":"Int"},"rows":"true",
+        "transitions":{"pay":{"from":"true","allow":"actor != null","to":"total = total + this.fee - \"0.25\"",
+          "effects":[{"update":"Wallet","where":{"owner":"this.owner"},"values":{"cash":"cash - this.total + \"0.01\""}}]}},
+        "exposeApply":{"pay":{"target":["id"],"bulkMaxRows":1}}}
+    }});
+    for (form, source) in [
+        (Form::ETs, format!("import {{ aip }} from \"@aip/define\"; export default aip`{native}`;")),
+        (Form::EPy, format!("from aip.define import aip\nSPEC = aip('''{native}''')")),
+        (Form::HTs, format!("import {{ define }} from \"@aip/define\"; export const spec = define({obj});")),
+        (Form::HPy, format!("from aip.define import define\nSPEC = define({obj})")),
+    ] {
+        let actual = load_str(&source, form).unwrap_or_else(|e| panic!("{form:?}: {e:?}"));
+        assert_eq!(actual.execution, expected, "{form:?}");
+        assert_eq!(spike_v1_fixture::digest(&actual.execution), spike_v1_fixture::digest(&expected));
+    }
+    let pay = tr(&expected, "Order", "pay");
+    assert_eq!(pay["to"]["total"]["arith"]["steps"][1], json!({"op":"-","term":{"lit":"0.25"}}));
+    assert_eq!(pay["effects"][0]["values"]["cash"]["arith"]["steps"][1], json!({"op":"+","term":{"lit":"0.01"}}));
+}
+
 // ---- 실패 fixture ----
 
 #[test]
@@ -210,17 +261,14 @@ fn b_f2_unknown_input_name() {
 }
 
 #[test]
-fn b_f3_one_term_of_the_same_field_only() {
+fn b_f3_arithmetic_requires_the_same_field_and_bounded_terms() {
     for (old, new) in [
-        ("to stock = stock - input.qty", "to stock = stock - input.qty - input.qty"),
-        ("to stock = stock - input.qty", "to stock = stock - this.reserved - this.likes"),
         ("to stock = stock - input.qty", "to stock = reserved - 1"),
         ("to stock = stock - input.qty", "to stock = reserved - input.qty"),
         ("to stock = stock - input.qty", "to stock = input.qty - stock"),
         ("to stock = stock - input.qty", "to stock = stock - 0"),
         ("to stock = stock - input.qty", "to stock = stock + stock"),
         ("to stock = stock - input.qty", "to stock = stock + actor"),
-        ("funds = funds - this.total }", "funds = funds - this.total - this.total }"),
         ("funds = funds - this.total }", "funds = this.funds - this.total }"),
         ("funds = funds - this.total }", "funds = total - this.total }"),
     ] {

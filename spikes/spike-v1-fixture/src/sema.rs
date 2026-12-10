@@ -608,7 +608,7 @@ impl<'a> Ctx<'a> {
 
     /// `f = f + 항`/`f = f - 항`. 잠근 행(전이 `to`) 또는 update 효과 대상 행 자신의 Int·Decimal 필드에 항 하나만 더하거나 뺀다.
     /// 항은 정수 리터럴(0 제외), Decimal 문자열 리터럴, `input.p`, 전이 대상 행의 같은 resource non-null 숫자 필드(`this.g`)뿐이다.
-    /// 곱셈·나눗셈은 양의 Int 항만 허용한다. Decimal 나눗셈은 정확한 결과만 허용한다. 두 항 이상·COALESCE는 받지 않는다.
+    /// 곱셈·나눗셈은 양의 Int 항 하나만 허용한다. Decimal 나눗셈은 정확한 결과만 허용한다. 덧셈·뺄셈은 2~4항까지, COALESCE는 허용하지 않는다.
     /// 정수 리터럴을 Int 필드에 쓰는 기존 형태는 계속 `{"increment": n}`으로 낸다(기존 정의의 facts 불변).
     #[allow(clippy::too_many_arguments)]
     fn arith(
@@ -666,7 +666,7 @@ impl<'a> Ctx<'a> {
             Expr::Path(segs, _) => (segs.len() == 1 && segs[0] == f) || (segs.len() == 2 && segs[0] == "this" && segs[1] == f),
             _ => false,
         };
-        let shape = "산술 대입은 `f = f + 항`, `f = f - 항`, `f = f * 항`, `f = f / 항`처럼 양의 항 하나만 허용";
+        let shape = "산술 대입은 자기 필드에서 시작하며 양의 항을 사용한다(덧셈·뺄셈 최대 4항, 곱셈·나눗셈 1항)";
         // 효과의 앞 `f`는 효과 대상 행의 필드다. 전이 행에도 같은 이름이 있으면 읽는 사람이 전이 행으로 오해하므로 받지 않는다.
         if effect && same && self.res.get(this_res).is_some_and(|t| t.fields.iter().any(|x| x.name == f)) {
             return Err(Diag::new(
@@ -791,7 +791,7 @@ impl<'a> Ctx<'a> {
             Expr::Not(x) => Ok((json!({ "not": self.bool_of(x, sc)? }), b)),
             Expr::Arith(_, _, _, sp) => Err(Diag::new(
                 "DEF.ARITH_NOT_ALLOWED",
-                "산술식은 transition `to`와 update 효과 값의 `필드 = 필드 ± 항`(항 하나)에서만 쓸 수 있음",
+                "산술식은 transition `to`와 update 효과 값의 자기 필드 대입에서만 쓸 수 있음(덧셈·뺄셈 최대 4항, 곱셈·나눗셈 1항)",
                 *sp,
             )),
             Expr::Cmp(op, l, r) => {
