@@ -7,18 +7,18 @@ const DEF: &str = "
 resource Member { fields { id: Id } }
 actor Member
 resource Category {
-  fields { id: Id; owner: Member; title: Text; rank: Int; hidden: Int }
+  fields { id: Id; owner: Member; title: Text; rank: Int; hidden: Int; note: Text? }
   rows read when owner = actor
   field hidden read when actor != null
-  expose read { select id, title, rank, hidden }
+  expose read { select id, title, rank, hidden, note }
 }
 resource Sale {
   fields { id: Id; category: Category? }
   rows read when true
   expose read {
     select id
-    traverse category { select title, rank, hidden }
-    relationFilter category.title.eq, category.rank.gte
+    traverse category { select title, rank, hidden, note }
+    relationFilter category.title.eq, category.rank.gte, category.rank.isNull, category.note.isNull
     relationSort category.rank
     sort id
     budget { rows 20; depth 2; deadline 2s; cost 200 }
@@ -43,7 +43,8 @@ fn relationship_contract_rejects_unexposed_and_guarded_paths() {
     assert!(plan_read(&f, &json!({"read":"Sale","select":["id"],"filter":[{"field":"category.hidden","op":"eq","value":1}]}), &caller()).is_err());
     for bad in [
         DEF.replace("category.rank.gte", "category.hidden.eq"),
-        DEF.replace("category.rank.gte", "category.rank.isNull"),
+        DEF.replace("category.rank.gte", "category.rank.in"),
+        DEF.replace("category.note.isNull", "category.hidden.isNull"),
         DEF.replace("category.rank.gte", "category.missing.eq"),
         DEF.replace("relationSort category.rank", "relationSort category.hidden"),
         DEF.replace("depth 2", "depth 1"),
@@ -63,7 +64,7 @@ async fn relation_filter_sort_respect_target_row_policy_and_nulls() {
     let s = sqlgen::schema();
     db.batch_execute(&format!(
         "INSERT INTO {s}.member(id) VALUES (1),(2);
-         INSERT INTO {s}.category(id,owner_id,title,rank,hidden) VALUES (1,1,'visible',2,9),(2,2,'private',999,9),(3,1,'other',1,9);
+         INSERT INTO {s}.category(id,owner_id,title,rank,hidden,note) VALUES (1,1,'visible',2,9,'known'),(2,2,'private',999,9,'private'),(3,1,'other',1,9,NULL);
          INSERT INTO {s}.sale(id,category_id) VALUES (1,1),(2,2),(3,NULL),(4,3),(5,1)"
     ))
     .await
@@ -127,6 +128,45 @@ async fn relation_filter_sort_respect_target_row_policy_and_nulls() {
         assert_eq!(execute(&mut db, &plan_read(&f, &filtered, &caller()).unwrap()).await.unwrap(), vec![json!({"id":1}), json!({"id":5})]);
         db.batch_execute(&format!("UPDATE {s}.category SET rank=999 WHERE id=2")).await.unwrap();
     }
+
+    // Explicit relation null predicates operate on the visible scalar, not the raw FK.
+    for (field, is_null, expected) in [
+        ("category.rank", true, vec![2, 3]),
+        ("category.rank", false, vec![1, 4, 5]),
+        ("category.note", true, vec![2, 3, 4]),
+        ("category.note", false, vec![1, 5]),
+    ] {
+        let q = json!({"read":"Sale","select":["id"],"filter":[{"field":field,"op":"isNull","value":is_null}],"sort":[{"field":"id"}]});
+        let plan = plan_read(&f, &q, &caller()).unwrap();
+        let column = if field == "category.rank" { "rank" } else { "note" };
+        let expected_rows: Vec<_> = expected.into_iter().map(|id| json!({"id":id})).collect();
+        let oracle: Vec<_> = db
+            .query(
+                &format!(
+                    "SELECT s.id FROM {s}.sale s LEFT JOIN {s}.category c ON c.id=s.category_id AND c.owner_id=1
+                     WHERE (c.{column} IS NULL)=$1 ORDER BY s.id"
+                ),
+                &[&is_null],
+            )
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| json!({"id":r.get::<_, i64>(0)}))
+            .collect();
+        assert_eq!(oracle, expected_rows);
+        assert_eq!(execute(&mut db, &plan).await.unwrap(), oracle);
+        db.batch_execute(&format!("UPDATE {s}.category SET note=NULL WHERE id=2")).await.unwrap();
+        assert_eq!(execute(&mut db, &plan).await.unwrap(), oracle);
+        db.batch_execute(&format!("UPDATE {s}.category SET note='private' WHERE id=2")).await.unwrap();
+    }
+    for value in [json!(null), json!("true"), json!(1)] {
+        let q = json!({"read":"Sale","select":["id"],"filter":[{"field":"category.rank","op":"isNull","value":value}]});
+        assert_eq!(plan_read(&f, &q, &caller()).err().unwrap().code, "WIRE.BAD_VALUE");
+    }
+    let missing = json!({"read":"Sale","select":["id"],"filter":[{"field":"category.rank","op":"isNull"}]});
+    assert_eq!(plan_read(&f, &missing, &caller()).err().unwrap().code, "WIRE.BAD_VALUE");
+    let undeclared = json!({"read":"Sale","select":["id"],"filter":[{"field":"category.title","op":"isNull","value":true}]});
+    assert_eq!(plan_read(&f, &undeclared, &caller()).err().unwrap().code, "WIRE.FILTER_NOT_ALLOWED");
 
     // The current contract deliberately rejects relation sorts on cursor-enabled reads.
     // Do not silently fall back to sorting the root field or accept a forged boundary.
