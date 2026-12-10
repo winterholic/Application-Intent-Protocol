@@ -240,3 +240,56 @@ resource T {
   assert.equal(checkOutcome(definition("-5..9")), "pass");
   assert.equal(checkOutcome(definition("1..9")), "pass");
 });
+
+test("multiplicative update effects preserve exact Decimal and atomic rollback over HTTP", { timeout: 60_000 }, async () => {
+  const definition = PRE + `
+resource Wallet {
+  fields { id: Id; owner: Member; credits: Int(0..100); balance: Decimal(5,2) }
+  rows read when true
+}
+resource Purchase {
+  fields { id: Id; owner: Member; units: Int(0..9); paid: Bool }
+  rows read when true
+  transition settle {
+    allow actor != null; from paid = false; to paid = true
+    update Wallet where owner = this.owner { credits = credits / this.units; balance = balance * this.units }
+  }
+  expose apply settle { target id; bulk maxRows 3 }
+}
+`;
+  assert.equal(checkOutcome(definition), "pass");
+  const f = await startFixture({ definition, python: false, seed: SEED_M +
+    "INSERT INTO ${S}.member(id) VALUES (2),(3),(4);" +
+    "INSERT INTO ${S}.wallet(id,owner_id,credits,balance) VALUES (1,1,9,1.25),(2,2,9,1.25),(3,3,9,1.25),(4,4,9,999.99);" +
+    "INSERT INTO ${S}.purchase(id,owner_id,units,paid) VALUES (1,1,2,false),(2,2,2,false),(3,3,0,false),(4,4,2,false);" });
+  try {
+    const settle = (ids, key) => f.post("/apply", { request: { apply: "Purchase.settle", target: { ids } }, key });
+    const snapshot = () => f.sql("SELECT p.id || '|' || p.paid::text || '|' || w.credits || '|' || w.balance::text FROM ${S}.purchase p JOIN ${S}.wallet w ON w.owner_id=p.owner_id ORDER BY p.id");
+    const success = await settle(["1"], "effect-multiply-valid-0001");
+    assert.equal(success.body.ok, true, JSON.stringify(success.body));
+    const expected = ["1|true|4|2.50", "2|false|9|1.25", "3|false|9|1.25", "4|false|9|999.99"].join("\n");
+    assert.equal(snapshot(), expected);
+    for (const [bad, key] of [["3", "effect-divide-zero-0001"], ["4", "effect-decimal-overflow-0001"]]) {
+      const rejected = await settle(["2", bad], key);
+      assert.equal(rejected.body.ok, false, JSON.stringify(rejected.body));
+      assert.equal(rejected.body.code, "WIRE.BAD_VALUE", JSON.stringify(rejected.body));
+      assert.equal(snapshot(), expected, "neither the preceding valid effect nor the parent transition may commit");
+    }
+    const recovered = await settle(["2"], "effect-multiply-recovered-0001");
+    assert.equal(recovered.body.ok, true, JSON.stringify(recovered.body));
+    assert.equal(snapshot(), expected.replace("2|false|9|1.25", "2|true|4|2.50"));
+  } finally {
+    await f.stop();
+  }
+});
+
+test("Time and Date assignment boundaries do not silently become numeric arithmetic", () => {
+  const definition = (ty, expression) => PRE + `resource T { fields { id: Id; stamp: ${ty} } rows read when true transition shift { allow true; from true; to stamp = ${expression} } expose apply shift { target id; bulk maxRows 1 } }`;
+  assert.equal(checkOutcome(definition("Time", "now")), "pass");
+  assert.equal(checkOutcome(definition("Date", '"2024-02-29"')), "pass");
+  for (const ty of ["Time", "Date"]) {
+    for (const operator of ["+", "-", "*", "/"]) {
+      assert.notEqual(checkOutcome(definition(ty, `stamp ${operator} 1`)), "pass", `${ty} ${operator} Int must remain unsupported until a duration contract exists`);
+    }
+  }
+});
