@@ -195,9 +195,9 @@ async fn structured_worker_output_uses_the_same_exact_frame_budget_in_both_langu
         assert!(result == structured_output(last_length), "{lang:?}: exact boundary output differs");
         let over = json!({"lastLength":last_length + 1});
         let rejected = invoke_operation(&mut worker, &facts, "measure", &over, &caller, IdWire::DecimalString).await;
-        assert_eq!(rejected.err().expect("oversized frame must fail").code, "WIRE.WORKER_FAILED");
+        assert_eq!(rejected.expect_err("oversized frame must fail").code, "WIRE.WORKER_FAILED");
         let followup = invoke_operation(&mut worker, &facts, "measure", &json!({"lastLength":1}), &caller, IdWire::DecimalString).await;
-        assert_eq!(followup.err().expect("discarded stream cannot be reused").code, "WIRE.WORKER_FAILED");
+        assert_eq!(followup.expect_err("discarded stream cannot be reused").code, "WIRE.WORKER_FAILED");
         worker.stop().await;
     }
 }

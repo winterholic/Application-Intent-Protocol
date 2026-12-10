@@ -1148,10 +1148,7 @@ impl Session<'_> {
         let preconditions = create_actor_preconditions(&ec["allow"]);
         if !preconditions.is_empty() {
             let mut policy = self.ctx(caller.actor_id, &caller.now, !self.knobs.skip_policy_lock);
-            let terms = preconditions
-                .iter()
-                .map(|term| policy.cond(term, &Env::default()).map_err(internal))
-                .collect::<Result<Vec<_>, _>>()?;
+            let terms = preconditions.iter().map(|term| policy.cond(term, &Env::default()).map_err(internal)).collect::<Result<Vec<_>, _>>()?;
             let sql = format!("SELECT 1 WHERE {}", terms.join(" AND "));
             let (sql, params) = policy.params.finish(sql);
             if self.rows("생성 전 인가", &sql, &params).await?.is_empty() {
