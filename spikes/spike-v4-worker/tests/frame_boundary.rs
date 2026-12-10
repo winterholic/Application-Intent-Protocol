@@ -162,7 +162,6 @@ async fn worker_bounds_stdout_frames_and_drains_large_stderr_lines() {
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
 }
 
-
 fn structured_output(last_length: usize) -> Value {
     let mut value = json!({});
     for group in ["a", "b", "c", "d"] {
