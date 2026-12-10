@@ -491,6 +491,16 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
             return rej("WIRE.FILTER_NOT_ALLOWED", "relation filter is not declared");
         }
         let (expr, ty) = relation_query_expr(facts, cx, res, t, field)?;
+        // The scalar subquery collapses missing, unreadable and visible NULL targets.
+        // Never inspect the raw foreign key for this predicate.
+        if op == "isNull" {
+            let Some(value) = fo.get("value").and_then(Value::as_bool) else {
+                return rej("WIRE.BAD_VALUE", "relation isNull requires a boolean");
+            };
+            let param = cx.params.bind(Some(value.to_string()), "boolean");
+            *aggregate_filters += 1;
+            return Ok((key, format!("(({expr} IS NULL) = {param})")));
+        }
         let base = ty.trim_end_matches('?');
         let sop = match op {
             "eq" => "=",
