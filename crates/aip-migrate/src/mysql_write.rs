@@ -1096,6 +1096,47 @@ fn create_actor_preconditions(allow: &Value) -> Vec<&Value> {
     terms
 }
 
+// A supplied numeric actor reference must satisfy a declared direct owner = actor
+// conjunct before INSERT. Omitted/defaulted fields, UUID actors, other comparisons,
+// and OR/NOT expressions continue through the stored-row policy.
+fn supplied_actor_ref_denied(facts: &Value, target: &str, allow: &Value, values: &[(String, Src)], actor_id: Option<i64>) -> bool {
+    let Some(actor) = facts["actor"].as_str() else { return false };
+    if id_kind(facts, actor) != "bigint" {
+        return false;
+    }
+    if let Some(terms) = allow.get("and").and_then(Value::as_array) {
+        return terms.iter().any(|term| supplied_actor_ref_denied(facts, target, term, values, actor_id));
+    }
+    if allow["cmp"] != "=" {
+        return false;
+    }
+    for (candidate, principal) in [(&allow["l"]["path"], &allow["r"]["path"]), (&allow["r"]["path"], &allow["l"]["path"])] {
+        if candidate["root"] != "this" || principal["root"] != "actor" {
+            continue;
+        }
+        if !principal["segs"].as_array().is_some_and(|segs| segs.is_empty() || segs.as_slice() == [json!("id")]) {
+            continue;
+        }
+        let Some(segments) = candidate["segs"].as_array() else { continue };
+        if segments.len() != 1 {
+            continue;
+        }
+        let Some(field) = segments[0].as_str() else { continue };
+        let ty = facts["resources"][target]["fields"][field]["ty"].as_str().unwrap_or("");
+        if ty.trim_end_matches('?') != format!("Ref<{actor}>") {
+            continue;
+        }
+        if let Some((_, src)) = values.iter().find(|(name, _)| name == field) {
+            return match src {
+                Src::Lit(id, cast) if *cast == "bigint" => id.parse::<i64>().is_ok_and(|id| Some(id) != actor_id),
+                Src::Null => true,
+                _ => false,
+            };
+        }
+    }
+    false
+}
+
 impl Session<'_> {
     /// A Ref value the caller supplies must be a row the caller can read, except the actor's own row.
     async fn ensure_refs_readable(&mut self, target: &str, values: &[(String, Src)], caller: &Caller) -> Result<(), Reject> {
@@ -1145,6 +1186,9 @@ impl Session<'_> {
         let ec = &facts["resources"][target]["exposeCreate"];
         // A known denial must not be replaced by a unique-key error from INSERT.
         // Keep the complete stored-row policy below, including database defaults.
+        if supplied_actor_ref_denied(facts, target, &ec["allow"], values, caller.actor_id) {
+            return rej("WIRE.FORBIDDEN", format!("`{target}` 생성 권한 없음"));
+        }
         let preconditions = create_actor_preconditions(&ec["allow"]);
         if !preconditions.is_empty() {
             let mut policy = self.ctx(caller.actor_id, &caller.now, !self.knobs.skip_policy_lock);
@@ -1719,7 +1763,7 @@ pub async fn handle_status(driver: &MysqlDriver, body: &Value, caller: &Caller, 
 
 #[cfg(test)]
 mod conditional_effect_tests {
-    use super::{create_actor_preconditions, has_conditional_update_effect, refuse_limited_arithmetic};
+    use super::{Src, create_actor_preconditions, has_conditional_update_effect, refuse_limited_arithmetic, supplied_actor_ref_denied};
     use serde_json::json;
 
     #[test]
@@ -1732,6 +1776,27 @@ mod conditional_effect_tests {
         assert!(create_actor_preconditions(&mixed).is_empty());
         assert!(create_actor_preconditions(&json!({"not":candidate})).is_empty());
         assert_eq!(create_actor_preconditions(&json!({"lit":false})).len(), 1);
+    }
+
+    #[test]
+    fn supplied_actor_reference_checks_direct_conjuncts_without_guessing_defaults() {
+        let facts = json!({"actor":"Member","resources":{"Member":{"idKind":"bigint"},"Note":{"fields":{"owner":{"ty":"Ref<Member>?"}}}}});
+        let owner = json!({"path":{"root":"this","segs":["owner"]}});
+        let actor = json!({"path":{"root":"actor","segs":[]}});
+        let eq = json!({"cmp":"=","l":owner,"r":actor});
+        let reverse = json!({"cmp":"=","l":actor,"r":owner});
+        let supplied = vec![("owner".into(), Src::Lit("2".into(), "bigint"))];
+        let missing = vec![];
+        let null = vec![("owner".into(), Src::Null)];
+        for allow in [&eq, &reverse, &json!({"and":[{"lit":true},eq]})] {
+            assert!(supplied_actor_ref_denied(&facts, "Note", allow, &supplied, Some(1)));
+            assert!(!supplied_actor_ref_denied(&facts, "Note", allow, &supplied, Some(2)));
+            assert!(supplied_actor_ref_denied(&facts, "Note", allow, &supplied, None));
+            assert!(supplied_actor_ref_denied(&facts, "Note", allow, &null, Some(1)));
+            assert!(!supplied_actor_ref_denied(&facts, "Note", allow, &missing, Some(1)));
+        }
+        assert!(!supplied_actor_ref_denied(&facts, "Note", &json!({"or":[eq,{"lit":true}]}), &supplied, Some(1)));
+        assert!(!supplied_actor_ref_denied(&facts, "Note", &json!({"not":eq}), &supplied, Some(1)));
     }
 
     /// X-F1: the PostgreSQL-only P0-B facts are refused before any SQL is built; existing increments still pass.

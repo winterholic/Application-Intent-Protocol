@@ -1434,6 +1434,11 @@ resource Reservation {
         assert_eq!(h.apply(&h.other, &format!("denied-{code}"), req).await["code"], "WIRE.FORBIDDEN");
     }
     h.sql(&format!("UPDATE `{SOURCE}`.`member` SET enabled = 1 WHERE id = 2")).await;
+    // Now the actor-only gate passes, but the supplied owner still differs.
+    for code in ["same", "absent"] {
+        let req = json!({"atomic":[create("1",code)]});
+        assert_eq!(h.apply(&h.other, &format!("wrong-owner-{code}"), req).await["code"], "WIRE.FORBIDDEN");
+    }
     assert_eq!(h.apply(&h.other, "other-owner", json!({"atomic":[create("2","same")]})).await["ok"], true);
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.`reservation` WHERE code = 'same'")).await, 2);
 }
