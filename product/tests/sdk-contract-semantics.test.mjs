@@ -491,9 +491,9 @@ test("both SDKs agree step by step except where the languages differ by design",
   assert.equal(Object.keys(tsRun.results).filter((step) => !BY_DESIGN.has(step) && !(step in pyRun.results)).length, 0);
 });
 
-// DATA-17–19: real generated SDK -> authenticated HTTP -> Node worker -> SDK.
+// DATA-17–19: real generated SDK -> authenticated HTTP -> Node/Python worker -> SDK.
 // The structured types here are output-only product operation types, not persisted fields.
-test("generated TS and Python SDKs preserve structured operation outputs over real HTTP", { timeout: 180_000 }, async () => {
+for (const workerLanguage of ["node", "python"]) test(`generated TS and Python SDKs preserve structured operation outputs over real HTTP (${workerLanguage} worker)`, { timeout: 180_000 }, async () => {
   const definition = `
 resource Member { fields { id: Id } rows read when id = actor }
 actor Member
@@ -520,6 +520,30 @@ export async function measure(input) {
   return output;
 }
 `;
+  const pythonExtension = `
+async def measure(input, ctx):
+    output = {"approx": 0.125, "exact": "9223372036854775807", "items": ["한글", "😀"],
+              "result": {"detail": {"active": True, "scores": [-9007199254740991, 9007199254740991]}, "name": "sample"}}
+    label = input["label"]
+    if label == "null":
+        output.update(approx=None, exact="-9223372036854775808", items=[])
+        output["result"]["note"] = None
+    elif label == "present":
+        output["result"]["note"] = "memo"
+    elif label == "list-overflow":
+        output["items"] = ["a", "b", "c", "d", "e"]
+    elif label == "extra-field":
+        output["result"]["detail"]["extra"] = True
+    elif label == "missing-field":
+        del output["result"]["name"]
+    elif label == "int64-overflow":
+        output["exact"] = "9223372036854775808"
+    elif label == "int64-noncanonical":
+        output["exact"] = "01"
+    elif label == "invalid-float":
+        output["approx"] = "NaN"
+    return output
+`;
   const normal = { approx: 0.125, exact: "9223372036854775807", items: ["한글", "😀"],
     result: { detail: { active: true, scores: [-9007199254740991, 9007199254740991] }, name: "sample" } };
   const expected = {
@@ -530,7 +554,8 @@ export async function measure(input) {
   const invalid = ["list-overflow", "extra-field", "missing-field", "int64-overflow", "int64-noncanonical", "invalid-float"];
   for (const wire of ["decimal", "safe"]) {
     const f = await startFixture({ definition, wire, actors: { user: 1 },
-      extensions: { "sdk.mjs": extension }, sdkImport: sdkEntry, seed: "INSERT INTO ${S}.member(id) VALUES (1);" });
+      workerLanguage, extensions: workerLanguage === "python" ? { "sdk.py": pythonExtension } : { "sdk.mjs": extension },
+      sdkImport: sdkEntry, seed: "INSERT INTO ${S}.member(id) VALUES (1);" });
     try {
       assert.equal(f.serviceFingerprint, f.fingerprint);
       const oracle = {};

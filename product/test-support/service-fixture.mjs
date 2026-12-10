@@ -62,7 +62,8 @@ function mintToken(dir, subjects) {
  * @param {string} spec.definition   .aip 텍스트
  * @param {string} [spec.seed]       `${S}`를 schema 이름으로 치환하는 SQL
  * @param {Record<string, number>} [spec.actors]  JWT subject → actor id (기본 {user: 1})
- * @param {Record<string, string>} [spec.extensions]  확장 파일 이름 → 소스. 있으면 node worker와 쓰기 확장을 켠다
+ * @param {Record<string, string>} [spec.extensions]  확장 파일 이름 → 소스. 있으면 worker와 쓰기 확장을 켠다
+ * @param {"node" | "python"} [spec.workerLanguage]  worker 언어, 기본 node
  * @param {string} [spec.wire]       "decimal"(기본) | "safe"
  * @param {boolean} [spec.serve]     false면 check·gen·init까지만 한다
  */
@@ -86,7 +87,7 @@ export async function startFixture(spec) {
       const extDir = join(dir, "extensions");
       mkdirSync(extDir);
       for (const [name, source] of Object.entries(spec.extensions)) writeFileSync(join(extDir, name), source);
-      config.workers = { directory: extDir, language: "node", enable_writes: true };
+      config.workers = { directory: extDir, language: spec.workerLanguage ?? "node", enable_writes: true };
     }
     writeFileSync(configPath, JSON.stringify(config));
     const check = run(binary, ["service", "check", appPath, ...(spec.checkArgs ?? [])], { allowFail: spec.allowCheckFailure });
