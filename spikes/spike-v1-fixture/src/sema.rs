@@ -2956,6 +2956,7 @@ impl<'a> Ctx<'a> {
                     continue;
                 };
                 let allowed = matches!(op, "eq" | "isNull")
+                    || (matches!(op, "contains" | "prefix") && matches!(tt.ty, Ty::Text))
                     || (matches!(op, "gte" | "lte" | "gt" | "lt") && matches!(tt.ty, Ty::Int | Ty::Decimal(..) | Ty::Date | Ty::Time));
                 if !allowed {
                     self.d("DEF.OP_TYPE_MISMATCH", format!("relation filter {entry} unsupported"), *sp);

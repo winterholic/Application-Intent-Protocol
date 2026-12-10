@@ -103,8 +103,8 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
     (
         "expose read",
         "relationFilter",
-        "relationFilter category.title.eq, category.rank.gte, category.rank.isNull",
-        "main 검증 대기 후보. 명시된 to-one traverse의 비보호 scalar 필드만 eq, 숫자/날짜/시간 범위 비교, 명시적 isNull(bool). 관계가 없거나 대상 행이 비가시이거나 공개 scalar가 NULL이면 동일하게 NULL로 취급한다(원시 FK 검사 아님). 대상 scalar가 non-null이어도 관계의 비가시성 때문에 isNull 선언 가능. PostgreSQL 루트 read 전용",
+        "relationFilter category.title.eq, category.title.contains, category.rank.gte, category.rank.isNull",
+        "main 검증 대기 후보. 명시된 to-one traverse의 비보호 scalar 필드만 eq, 숫자/날짜/시간 범위 비교, 명시적 isNull(bool), Text의 리터럴 contains/prefix(대소문자 구분, 최대 200자). 관계가 없거나 대상 행이 비가시이거나 공개 scalar가 NULL이면 동일하게 NULL로 취급한다(원시 FK 검사 아님). 대상 scalar가 non-null이어도 관계의 비가시성 때문에 isNull 선언 가능. PostgreSQL 루트 read 전용",
     ),
     (
         "expose read",

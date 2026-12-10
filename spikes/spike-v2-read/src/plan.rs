@@ -502,6 +502,24 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
             return Ok((key, format!("(({expr} IS NULL) = {param})")));
         }
         let base = ty.trim_end_matches('?');
+        if matches!(op, "contains" | "prefix") {
+            if base != "Text" {
+                return rej("WIRE.FILTER_NOT_ALLOWED", "relation text search requires Text");
+            }
+            let raw = fo.get("value").unwrap_or(&Value::Null);
+            let (value, cast) = check_value(facts, &ty, raw, *wire)?;
+            if op == "contains" && value.is_empty() {
+                return rej("WIRE.BAD_VALUE", "contains 값은 비울 수 없음");
+            }
+            if value.chars().count() > MAX_CONTAINS_CHARS {
+                return rej("WIRE.VALUE_TOO_LONG", "relation text search exceeds 200 characters");
+            }
+            let param = cx.params.bind(Some(value), cast);
+            *aggregate_filters += 1;
+            // Literal comparisons on the policy-aware scalar, never on the hidden row.
+            let pred = if op == "contains" { format!("strpos({expr}, {param}) > 0") } else { format!("left({expr}, char_length({param})) = {param}") };
+            return Ok((key, format!("({pred})")));
+        }
         let sop = match op {
             "eq" => "=",
             "gte" | "lte" | "gt" | "lt" if matches!(base, "Int" | "Date" | "Time") || crate::scalar::decimal_type(base).is_some() => match op {

@@ -18,7 +18,7 @@ resource Sale {
   expose read {
     select id
     traverse category { select title, rank, hidden, note }
-    relationFilter category.title.eq, category.rank.gte, category.rank.isNull, category.note.isNull
+    relationFilter category.title.eq, category.title.contains, category.title.prefix, category.rank.gte, category.rank.isNull, category.note.isNull
     relationSort category.rank
     sort id
     budget { rows 20; depth 2; deadline 2s; cost 200; offset 10 }
@@ -44,6 +44,8 @@ fn relationship_contract_rejects_unexposed_and_guarded_paths() {
     for bad in [
         DEF.replace("category.rank.gte", "category.hidden.eq"),
         DEF.replace("category.rank.gte", "category.rank.in"),
+        DEF.replace("category.rank.gte", "category.rank.contains"),
+        DEF.replace("category.rank.gte", "category.hidden.prefix"),
         DEF.replace("category.note.isNull", "category.hidden.isNull"),
         DEF.replace("category.rank.gte", "category.missing.eq"),
         DEF.replace("relationSort category.rank", "relationSort category.hidden"),
@@ -206,6 +208,25 @@ async fn relation_filter_sort_respect_target_row_policy_and_nulls() {
                 }
             }
         }
+    }
+
+    // Search literals, including SQL wildcard characters, only over visible target values.
+    db.batch_execute(&format!("UPDATE {s}.category SET title='a%_b' WHERE id IN (1,2)")).await.unwrap();
+    for (actor, expected) in [(1i64, vec![1, 5]), (2, vec![2])] {
+        let who = Caller { actor_id: Some(actor), ..caller() };
+        for (op, value) in [("contains", "%_"), ("prefix", "a%_")] {
+            let q = json!({"read":"Sale","select":["id"],"filter":[{"field":"category.title","op":op,"value":value}],"sort":[{"field":"id"}]});
+            let plan = plan_read(&f, &q, &who).unwrap();
+            assert_eq!(execute(&mut db, &plan).await.unwrap(), expected.iter().map(|id| json!({"id":id})).collect::<Vec<_>>());
+        }
+        for (op, value) in [("contains", "A%_"), ("prefix", "%_"), ("contains", "missing")] {
+            let q = json!({"read":"Sale","select":["id"],"filter":[{"field":"category.title","op":op,"value":value}]});
+            assert!(execute(&mut db, &plan_read(&f, &q, &who).unwrap()).await.unwrap().is_empty());
+        }
+    }
+    for (value, code) in [(json!(""), "WIRE.BAD_VALUE"), (json!(1), "WIRE.BAD_VALUE"), (json!("x".repeat(201)), "WIRE.VALUE_TOO_LONG")] {
+        let q = json!({"read":"Sale","select":["id"],"filter":[{"field":"category.title","op":"contains","value":value}]});
+        assert_eq!(plan_read(&f, &q, &caller()).err().unwrap().code, code);
     }
 
     // The current contract deliberately rejects relation sorts on cursor-enabled reads.
