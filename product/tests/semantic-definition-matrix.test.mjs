@@ -403,3 +403,74 @@ print(json.dumps([[row["id"] for row in read_sale(c, query)] for query in querie
     await f.stop();
   }
 });
+
+
+test("exact Decimal division effects reject nonrepresentable quotients atomically through HTTP and generated SDKs", { timeout: 120_000 }, async () => {
+  const definition = PRE + `
+resource Wallet {
+  fields { id: Id; owner: Member; balance: Decimal(20,2) }
+  rows read when true
+  expose read { select id, balance; sort id; budget { rows 20; depth 1; deadline 2s; cost 100 } }
+}
+resource Purchase {
+  fields { id: Id; owner: Member; units: Int(0..9); paid: Bool }
+  rows read when true
+  transition settle {
+    allow actor != null; from paid = false; to paid = true
+    update Wallet where owner = this.owner { balance = balance / this.units }
+  }
+  expose apply settle { target id; bulk maxRows 3 }
+}
+`;
+  assert.equal(checkOutcome(definition), "pass");
+  const sdkImport = join(root, "product/sdk/index.ts");
+  const f = await startFixture({ definition, sdkImport, python: true, seed: SEED_M +
+    "INSERT INTO ${S}.member(id) VALUES (2),(3),(4),(5),(6);" +
+    "INSERT INTO ${S}.wallet(id,owner_id,balance) VALUES (1,1,9007199254740993.10),(2,2,2.50),(3,3,1.25),(4,4,10.00),(5,5,-2.50),(6,6,0.00);" +
+    "INSERT INTO ${S}.purchase(id,owner_id,units,paid) VALUES (1,1,2,false),(2,2,2,false),(3,3,2,false),(4,4,0,false),(5,5,2,false),(6,6,3,false);" });
+  try {
+    const { connect } = await import(sdkImport);
+    const { contract } = await import(join(f.dir, "binding.ts"));
+    const client = connect(f.base, f.tokens.user, contract);
+    const request = (ids) => ({ apply: "Purchase.settle", target: { ids } });
+    const snapshot = () => f.sql("SELECT p.id || '|' || p.paid::text || '|' || w.balance::text FROM ${S}.purchase p JOIN ${S}.wallet w ON w.owner_id=p.owner_id ORDER BY p.id");
+    const initial = snapshot();
+    for (const id of ["3", "4"]) {
+      const raw = await f.post("/apply", { request: request(["2", id]), key: "decimal-divide-http-" + id });
+      assert.equal(raw.body.ok, false, JSON.stringify(raw.body));
+      assert.equal(raw.body.code, "WIRE.BAD_VALUE");
+      assert.equal(snapshot(), initial);
+    }
+    const rejected = await client.apply(request(["2", "3"]), { key: "decimal-divide-ts-reject" });
+    assert.equal(rejected.ok, false);
+    assert.equal(rejected.code, "WIRE.BAD_VALUE");
+    assert.equal(snapshot(), initial);
+    const success = await client.apply(request(["1", "5"]), { key: "decimal-divide-ts-success" });
+    assert.equal(success.ok, true);
+    const replay = await client.apply(request(["1", "5"]), { key: "decimal-divide-ts-success" });
+    assert.equal(replay.ok, true);
+    assert.equal(replay.replayed, true);
+    const expected = [
+      "1|true|4503599627370496.55", "2|false|2.50", "3|false|1.25",
+      "4|false|10.00", "5|true|-1.25", "6|false|0.00",
+    ].join("\n");
+    assert.equal(snapshot(), expected);
+    writeFileSync(join(f.dir, "decimal-divide.py"), `
+import sys, json
+sys.path.insert(0, ${JSON.stringify(join(root, "product/python"))})
+from aip_sdk import connect
+from binding import CONTRACT_FINGERPRINT, apply_purchase_settle
+c = connect(${JSON.stringify(f.base)}, ${JSON.stringify(f.tokens.user)}, CONTRACT_FINGERPRINT)
+bad = apply_purchase_settle(c, {"ids": ["2", "3"]}, key="decimal-divide-py-reject")
+assert not bad["ok"] and bad["code"] == "WIRE.BAD_VALUE", bad
+good = apply_purchase_settle(c, {"ids": ["2", "6"]}, key="decimal-divide-py-success")
+assert good["ok"], good
+replay = apply_purchase_settle(c, {"ids": ["2", "6"]}, key="decimal-divide-py-success")
+assert replay["ok"] and replay["replayed"], replay
+`);
+    run("python3", [join(f.dir, "decimal-divide.py")], { cwd: f.dir });
+    assert.equal(snapshot(), expected.replace("2|false|2.50", "2|true|1.25").replace("6|false|0.00", "6|true|0.00"));
+  } finally {
+    await f.stop();
+  }
+});
