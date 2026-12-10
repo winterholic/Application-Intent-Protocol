@@ -91,9 +91,7 @@ fn full_text_is_an_explicit_generated_read_filter() {
 
 #[test]
 fn relation_cursor_fields_are_separate_nullable_input_contracts() {
-    let source = SOURCE
-        .replace("sort id", "relationSort category.rank; sort id")
-        .replace("cost 200", "cost 200; cursor; nullableCursor");
+    let source = SOURCE.replace("sort id", "relationSort category.rank; sort id").replace("cost 200", "cost 200; cursor; nullableCursor");
     let facts = load_str(&source, Form::A).unwrap().execution;
     let ts = contract_ts_with_all_extensions(&facts, IdWire::DecimalString);
     assert!(ts.contains("relationCursorFields: {"), "{ts}");

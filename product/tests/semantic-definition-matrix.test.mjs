@@ -309,7 +309,7 @@ resource Sale {
     traverse entries via SaleEntry.sale { select label; limit 1 }
     relationFilter category.rank.isNull, category.note.isNull, category.note.contains, category.note.prefix, entries.label.eq
     relationSort category.rank; sort id
-    budget { rows 20; depth 2; deadline 2s; cost 1000; offset 10 }
+    budget { rows 20; depth 2; deadline 2s; cost 1000; offset 10; cursor; nullableCursor }
   }
 }
 resource SaleEntry {
@@ -337,7 +337,13 @@ resource SaleEntry {
       { read: "Sale", select: ["id"], filter: [{ field: "category.note", op: "prefix", value: "%_" }] },
     );
     queries.push({ read: "Sale", select: ["id"], filter: [{ field: "entries.label", op: "eq", value: "match" }] });
-    const expected = [["2", "3"], ["1", "5"], ["1", "5"], ["3", "1"], ["1", "5"], ["1", "5"], [], ["1"]];
+    queries.push(
+      { read: "Sale", select: ["id"], sort: [{ field: "category.rank", dir: "asc" }], after: { "category.rank": 2, id: "1" }, limit: 2 },
+      { read: "Sale", select: ["id"], sort: [{ field: "category.rank", dir: "asc" }], after: { "category.rank": null, id: "2" }, limit: 2 },
+      { read: "Sale", select: ["id"], sort: [{ field: "category.rank", dir: "desc" }], after: { "category.rank": null, id: "3" }, limit: 2 },
+      { read: "Sale", select: ["id"], sort: [{ field: "category.rank", dir: "desc" }], after: { "category.rank": 2, id: "5" }, limit: 2 },
+    );
+    const expected = [["2", "3"], ["1", "5"], ["1", "5"], ["3", "1"], ["1", "5"], ["1", "5"], [], ["1"], ["5", "2"], ["3"], ["1", "5"], ["4"]];
     const { connect } = await import(sdkImport);
     const { contract } = await import(join(f.dir, "binding.ts"));
     const client = connect(f.base, f.tokens.user, contract);
@@ -354,6 +360,12 @@ const c = connect(${JSON.stringify(f.base)}, ${JSON.stringify(f.tokens.user)}, c
 void c.read({ read: "Sale", select: ["id"], filter: [{ field: "category.rank", op: "isNull", value: true }], sort: [{ field: "category.rank" }], offset: 1 });
 void c.read({ read: "Sale", select: ["id"], filter: [{ field: "category.note", op: "contains", value: "%_" }] });
 void c.read({ read: "Sale", select: ["id"], filter: [{ field: "entries.label", op: "eq", value: "match" }] });
+void c.read({ read: "Sale", select: ["id"], sort: [{ field: "category.rank" }], after: { "category.rank": null, id: "2" } });
+void c.read({ read: "Sale", select: ["id"], sort: [{ field: "category.rank" }], after: { "category.rank": 2, id: "1" } });
+// @ts-expect-error relation boundary must be numeric or null
+void c.read({ read: "Sale", select: ["id"], sort: [{ field: "category.rank" }], after: { "category.rank": "2", id: "1" } });
+// @ts-expect-error relation boundary must be a declared sort path
+void c.read({ read: "Sale", select: ["id"], after: { "category.note": null, id: "1" } });
 // @ts-expect-error to-many isNull is not declared
 void c.read({ read: "Sale", select: ["id"], filter: [{ field: "entries.label", op: "isNull", value: true }] });
 // @ts-expect-error undeclared relation text predicate

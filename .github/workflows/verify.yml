@@ -194,8 +194,20 @@ jobs:
           text = source.read_text()
           anchor = """            let (stdout, stderr) =
                           tokio::join!(capture_bounded(stdout, 4096, stdout_bytes.clone()), capture_bounded(stderr, 4096, stderr_bytes.clone()));
+                      #[cfg(target_os = "linux")]
+                      {
+                          probe_phase = "waiting_for_leader";
+                      }
                       let status = child.wait().await?;"""
-          mutation = """            let status = child.wait().await?;
+          mutation = """            #[cfg(target_os = "linux")]
+                      {
+                          probe_phase = "waiting_for_leader";
+                      }
+                      let status = child.wait().await?;
+                      #[cfg(target_os = "linux")]
+                      {
+                          probe_phase = "draining_pipes";
+                      }
                       let (stdout, stderr) =
                           tokio::join!(capture_bounded(stdout, 4096, stdout_bytes.clone()), capture_bounded(stderr, 4096, stderr_bytes.clone()));"""
           if text.count(anchor) != 1:
