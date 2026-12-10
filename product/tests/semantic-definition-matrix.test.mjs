@@ -306,16 +306,16 @@ resource Sale {
   rows read when true
   expose read {
     select id; traverse category { select rank, note }
-    traverse entries via SaleEntry.sale { select label; limit 1 }
-    relationFilter category.rank.isNull, category.note.isNull, category.note.contains, category.note.prefix, entries.label.eq
+    traverse entries via SaleEntry.sale { select label, score; limit 1 }
+    relationFilter category.rank.isNull, category.note.isNull, category.note.contains, category.note.prefix, entries.label.eq, entries.score.eq
     relationSort category.rank; sort id
     budget { rows 20; depth 2; deadline 2s; cost 1000; offset 10; cursor; nullableCursor }
   }
 }
 resource SaleEntry {
-  fields { id: Id; sale: Sale; owner: Member; label: Text? }
+  fields { id: Id; sale: Sale; owner: Member; label: Text?; score: Int }
   rows read when owner = actor
-  expose read { select label }
+  expose read { select label, score }
 }
 `;
   const sdkImport = join(root, "product/sdk/index.ts");
@@ -323,7 +323,7 @@ resource SaleEntry {
     "INSERT INTO ${S}.member(id) VALUES (2);" +
     "INSERT INTO ${S}.category(id,owner_id,rank,note) VALUES (1,1,2,'known%_'),(2,2,999,'known%_'),(3,1,1,NULL);" +
     "INSERT INTO ${S}.sale(id,category_id) VALUES (1,1),(2,2),(3,NULL),(4,3),(5,1);" +
-    "INSERT INTO ${S}.sale_entry(id,sale_id,owner_id,label) VALUES (1,1,1,'first'),(2,1,1,'match'),(3,2,2,'match'),(4,3,1,NULL);" });
+    "INSERT INTO ${S}.sale_entry(id,sale_id,owner_id,label,score) VALUES (1,1,1,'first',7),(2,1,1,'match',0),(3,2,2,'match',7),(4,3,1,NULL,7);" });
   try {
     const queries = [
       { read: "Sale", select: ["id"], filter: [{ field: "category.rank", op: "isNull", value: true }] },
@@ -343,7 +343,13 @@ resource SaleEntry {
       { read: "Sale", select: ["id"], sort: [{ field: "category.rank", dir: "desc" }], after: { "category.rank": null, id: "3" }, limit: 2 },
       { read: "Sale", select: ["id"], sort: [{ field: "category.rank", dir: "desc" }], after: { "category.rank": 2, id: "5" }, limit: 2 },
     );
-    const expected = [["2", "3"], ["1", "5"], ["1", "5"], ["3", "1"], ["1", "5"], ["1", "5"], [], ["1"], ["5", "2"], ["3"], ["1", "5"], ["4"]];
+    const separate = [{ field: "entries.label", op: "eq", value: "match" }, { field: "entries.score", op: "eq", value: 7 }];
+    queries.push(
+      { read: "Sale", select: ["id"], filter: separate },
+      { read: "Sale", select: ["id"], filter: [{ sameChild: separate }] },
+      { read: "Sale", select: ["id"], filter: [{ sameChild: [separate[0], { field: "entries.score", op: "eq", value: 0 }] }] },
+    );
+    const expected = [["2", "3"], ["1", "5"], ["1", "5"], ["3", "1"], ["1", "5"], ["1", "5"], [], ["1"], ["5", "2"], ["3"], ["1", "5"], ["4"], ["1"], [], ["1"]];
     const { connect } = await import(sdkImport);
     const { contract } = await import(join(f.dir, "binding.ts"));
     const client = connect(f.base, f.tokens.user, contract);
@@ -366,6 +372,11 @@ void c.read({ read: "Sale", select: ["id"], sort: [{ field: "category.rank" }], 
 void c.read({ read: "Sale", select: ["id"], sort: [{ field: "category.rank" }], after: { "category.rank": "2", id: "1" } });
 // @ts-expect-error relation boundary must be a declared sort path
 void c.read({ read: "Sale", select: ["id"], after: { "category.note": null, id: "1" } });
+void c.read({ read: "Sale", select: ["id"], filter: [{ sameChild: [{ field: "entries.label", op: "eq", value: "match" }, { field: "entries.score", op: "eq", value: 0 }] }] });
+// @ts-expect-error sameChild cannot include a to-one path
+void c.read({ read: "Sale", select: ["id"], filter: [{ sameChild: [{ field: "entries.label", op: "eq", value: "match" }, { field: "category.note", op: "contains", value: "known" }] }] });
+// @ts-expect-error sameChild requires at least two predicates
+void c.read({ read: "Sale", select: ["id"], filter: [{ sameChild: [{ field: "entries.label", op: "eq", value: "match" }] }] });
 // @ts-expect-error to-many isNull is not declared
 void c.read({ read: "Sale", select: ["id"], filter: [{ field: "entries.label", op: "isNull", value: true }] });
 // @ts-expect-error undeclared relation text predicate

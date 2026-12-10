@@ -478,53 +478,54 @@ fn relation_query_expr(facts: &Value, cx: &mut Ctx<'_>, res: &str, alias: &str, 
     Ok((sql, fty.to_string()))
 }
 
-/// A to-many equality matches any visible child, independent of projection order or limit.
+/// All equality predicates must match the same visible child, independent of projection order or limit.
 fn relation_many_eq(
     facts: &Value,
     cx: &mut Ctx<'_>,
     res: &str,
     alias: &str,
-    path: &str,
-    value: &Value,
+    rel: &str,
+    predicates: &[(&str, &Value)],
     wire: crate::id_wire::IdWire,
 ) -> Result<String, Reject> {
     let ex = &facts["resources"][res]["exposeRead"];
-    let (rel, field) = path.split_once('.').ok_or_else(|| internal("relation path missing".into()))?;
     let tm = &ex["traverseMany"][rel];
     let target = tm["target"].as_str().ok_or_else(|| internal("relation target missing".into()))?;
     let via = tm["via"].as_str().ok_or_else(|| internal("relation via missing".into()))?;
     let tf = &facts["resources"][target];
-    let ty = tf["fields"][field]["ty"].as_str().ok_or_else(|| internal("relation field type missing".into()))?;
     let via_ty = tf["fields"][via]["ty"].as_str().unwrap_or("").trim_end_matches('?');
-    if via_ty != format!("Ref<{res}>")
-        || !tm["select"].as_array().is_some_and(|v| v.iter().any(|f| f == field))
-        || tf["exposeRead"]["select"][field] != "field"
-        || !tf["fieldRead"][field].is_null()
-        || !tf["fieldRead"][via].is_null()
-        || tf["fields"][field].get("encrypted").is_some()
-        || tf["fields"][via].get("encrypted").is_some()
-        || ex["relationFields"][path] != ty
-    {
-        return rej("WIRE.POLICY_FIELD_NOT_FILTERABLE", "relation field is not an exposed unguarded scalar");
-    }
-    let base = ty.trim_end_matches('?');
-    if !matches!(base, "Int" | "Bool" | "Text" | "Date" | "Time") && crate::scalar::decimal_type(base).is_none() {
-        return rej("WIRE.UNSUPPORTED", "unsupported relation field type");
+    if via_ty != format!("Ref<{res}>") || !tf["fieldRead"][via].is_null() || tf["fields"][via].get("encrypted").is_some() {
+        return rej("WIRE.POLICY_FIELD_NOT_FILTERABLE", "relation via is not an unguarded reference");
     }
     let fk = column(facts, target, via).ok_or_else(|| internal("relation via column missing".into()))?;
-    let col = column(facts, target, field).ok_or_else(|| internal("relation target column missing".into()))?;
     let ta = cx.alias("rel");
     let env = Env { this: Some((ta.clone(), target.to_string())), ..Default::default() };
     let visible = cx.cond(&tf["rowRead"], &env).map_err(internal)?;
-    let (value, cast) = check_value(facts, ty, value, wire)?;
-    let param = cx.params.bind(Some(value), cast);
-    Ok(format!(
-        "EXISTS (SELECT 1 FROM {} {ta} WHERE {} = {} AND {visible} AND {} = {param})",
-        cx.table(target),
-        cx.qualified(&ta, &fk),
-        cx.qualified(alias, "id"),
-        cx.qualified(&ta, &col)
-    ))
+    let mut terms = vec![format!("{} = {}", cx.qualified(&ta, &fk), cx.qualified(alias, "id")), visible];
+    for (path, value) in predicates {
+        let (relation, field) = path.split_once('.').ok_or_else(|| internal("relation path missing".into()))?;
+        if relation != rel || !ex["relationFilter"].as_array().is_some_and(|v| v.iter().any(|x| x == &format!("{path}.eq"))) {
+            return rej("WIRE.FILTER_NOT_ALLOWED", "sameChild requires declared equality paths of one to-many relation");
+        }
+        let ty = tf["fields"][field]["ty"].as_str().ok_or_else(|| internal("relation field type missing".into()))?;
+        if !tm["select"].as_array().is_some_and(|v| v.iter().any(|f| f == field))
+            || tf["exposeRead"]["select"][field] != "field"
+            || !tf["fieldRead"][field].is_null()
+            || tf["fields"][field].get("encrypted").is_some()
+            || ex["relationFields"][*path] != ty
+        {
+            return rej("WIRE.POLICY_FIELD_NOT_FILTERABLE", "relation field is not an exposed unguarded scalar");
+        }
+        let base = ty.trim_end_matches('?');
+        if !matches!(base, "Int" | "Bool" | "Text" | "Date" | "Time") && crate::scalar::decimal_type(base).is_none() {
+            return rej("WIRE.UNSUPPORTED", "unsupported relation field type");
+        }
+        let col = column(facts, target, field).ok_or_else(|| internal("relation target column missing".into()))?;
+        let (value, cast) = check_value(facts, ty, value, wire)?;
+        let param = cx.params.bind(Some(value), cast);
+        terms.push(format!("{} = {param}", cx.qualified(&ta, &col)));
+    }
+    Ok(format!("EXISTS (SELECT 1 FROM {} {ta} WHERE {})", cx.table(target), terms.join(" AND ")))
 }
 
 fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Value>) -> Result<(String, String), Reject> {
@@ -543,7 +544,9 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
             if op != "eq" {
                 return rej("WIRE.FILTER_NOT_ALLOWED", "to-many relation filter supports eq only");
             }
-            let pred = relation_many_eq(facts, cx, res, t, field, fo.get("value").unwrap_or(&Value::Null), *wire)?;
+            let rel = field.split_once('.').unwrap().0;
+            let predicates = [(field, fo.get("value").unwrap_or(&Value::Null))];
+            let pred = relation_many_eq(facts, cx, res, t, rel, &predicates, *wire)?;
             *aggregate_filters += 1;
             return Ok((key, pred));
         }
@@ -745,6 +748,39 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
     Ok((key, and_visible(format!("({tcol} {sop} {p})"))))
 }
 
+fn compile_same_child(context: &mut FilterContext<'_, '_>, fo: &Map<String, Value>) -> Result<String, Reject> {
+    keys(fo, &["sameChild"], "sameChild group")?;
+    if !context.allow_aggregate_filters || context.dialect.is_mysql() {
+        return rej("WIRE.FILTER_NOT_ALLOWED", "sameChild requires PostgreSQL root read");
+    }
+    let items = fo["sameChild"].as_array().ok_or_else(|| Reject { code: "WIRE.BAD_REQUEST", msg: "sameChild must be an array".into() })?;
+    if !(2..=MAX_OR_CONDITIONS).contains(&items.len()) {
+        return rej("WIRE.OR_LIST_EXCEEDED", "sameChild requires 2 to 10 predicates");
+    }
+    let mut predicates = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut relation = None;
+    for item in items {
+        let o = item.as_object().ok_or_else(|| Reject { code: "WIRE.BAD_REQUEST", msg: "sameChild item must be an object".into() })?;
+        keys(o, &["field", "op", "value"], "sameChild item")?;
+        let path = o.get("field").and_then(Value::as_str).unwrap_or("");
+        let rel = path.split_once('.').map(|(r, _)| r).unwrap_or("");
+        if o.get("op").and_then(Value::as_str) != Some("eq")
+            || context.ex["traverseMany"][rel].is_null()
+            || relation.is_some_and(|r| r != rel)
+        {
+            return rej("WIRE.FILTER_NOT_ALLOWED", "sameChild requires equality on one declared to-many relation");
+        }
+        if !seen.insert(path) {
+            return rej("WIRE.DUPLICATE", "sameChild field repeated");
+        }
+        relation = Some(rel);
+        predicates.push((path, o.get("value").unwrap_or(&Value::Null)));
+    }
+    context.aggregate_filters += predicates.len();
+    relation_many_eq(context.facts, context.cx, context.res, context.alias, relation.unwrap_or(""), &predicates, context.wire)
+}
+
 fn compile_filters(context: &mut FilterContext<'_, '_>, fl: &Value) -> Result<Vec<String>, Reject> {
     let mut wh = vec![];
     let mut seen_filter = std::collections::HashSet::new();
@@ -756,6 +792,9 @@ fn compile_filters(context: &mut FilterContext<'_, '_>, fl: &Value) -> Result<Ve
         if fo.contains_key("or") {
             or_groups += 1;
             let items = fo["or"].as_array().ok_or(Reject { code: "WIRE.BAD_REQUEST", msg: "or 값은 배열".into() })?;
+            conditions = conditions.saturating_add(items.len());
+        } else if let Some(group) = fo.get("sameChild") {
+            let items = group.as_array().ok_or_else(|| Reject { code: "WIRE.BAD_REQUEST", msg: "sameChild must be an array".into() })?;
             conditions = conditions.saturating_add(items.len());
         } else {
             conditions = conditions.saturating_add(1);
@@ -793,6 +832,8 @@ fn compile_filters(context: &mut FilterContext<'_, '_>, fl: &Value) -> Result<Ve
                 or_parts.push(cond);
             }
             wh.push(format!("({})", or_parts.join(" OR ")));
+        } else if fo.contains_key("sameChild") {
+            wh.push(compile_same_child(context, fo)?);
         } else {
             let (key, cond) = compile_filter_item(context, fo)?;
             if !seen_filter.insert(key.clone()) {

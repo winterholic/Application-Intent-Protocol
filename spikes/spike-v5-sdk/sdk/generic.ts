@@ -233,8 +233,20 @@ export type FilterTree<C extends ContractShape<C>, R extends keyof C> =
   | {readonly and: readonly FilterTree<C, R>[]; readonly or?: never; readonly not?: never; readonly field?: never}
   | {readonly or: readonly FilterTree<C, R>[]; readonly and?: never; readonly not?: never; readonly field?: never}
   | {readonly not: FilterTree<C, R>; readonly and?: never; readonly or?: never; readonly field?: never};
+type SameChildGroup<C extends ContractShape<C>, R extends keyof C> = {
+  [Rel in keyof TravMany<C, R> & string]: {
+    readonly sameChild: readonly [
+      FilterForKey<C, R, Extract<C[R]["filter"], `${Rel}.${string}.eq`>>,
+      FilterForKey<C, R, Extract<C[R]["filter"], `${Rel}.${string}.eq`>>,
+      ...FilterForKey<C, R, Extract<C[R]["filter"], `${Rel}.${string}.eq`>>[]
+    ];
+    readonly field?: never;
+    readonly op?: never;
+    readonly value?: never;
+  }
+}[keyof TravMany<C, R> & string];
 export type FilterOpt<C extends ContractShape<C>, R extends keyof C> =
-  | {readonly filter?: readonly FilterItem<C, R>[]; readonly filterTree?: never}
+  | {readonly filter?: readonly (FilterItem<C, R> | SameChildGroup<C, R>)[]; readonly filterTree?: never}
   | (C[R] extends {readonly treeFilter: string} ? {readonly filter?: never; readonly filterTree: FilterTree<C, R>} : never);
 export type SortItem<C extends ContractShape<C>, R extends keyof C> = { readonly field: C[R]["sort"] & string; readonly dir?: "asc" | "desc" };
 

@@ -18,18 +18,18 @@ resource Sale {
   expose read {
     select id
     traverse category { select title, rank, hidden, note }
-    relationFilter category.title.eq, category.title.contains, category.title.prefix, category.rank.gte, category.rank.isNull, category.note.isNull, entries.label.eq
+    relationFilter category.title.eq, category.title.contains, category.title.prefix, category.rank.gte, category.rank.isNull, category.note.isNull, entries.label.eq, entries.score.eq
     relationSort category.rank
-    traverse entries via SaleEntry.sale { select label, hidden; limit 1 }
+    traverse entries via SaleEntry.sale { select label, score, hidden; limit 1 }
     sort id
     budget { rows 20; depth 2; deadline 2s; cost 200; offset 10 }
   }
 }
 resource SaleEntry {
-  fields { id: Id; sale: Sale; owner: Member; label: Text?; hidden: Text }
+  fields { id: Id; sale: Sale; owner: Member; label: Text?; score: Int; hidden: Text }
   rows read when owner = actor
   field hidden read when actor != null
-  expose read { select label, hidden }
+  expose read { select label, score, hidden }
 }
 ";
 
@@ -241,8 +241,8 @@ async fn relation_filter_sort_respect_target_row_policy_and_nulls() {
 
     // To-many equality is an EXISTS over all visible children, not the limited projection.
     db.batch_execute(&format!(
-        "INSERT INTO {s}.sale_entry(id,sale_id,owner_id,label,hidden) VALUES
-         (1,1,1,'first','x'),(2,1,1,'match','x'),(3,2,2,'match','x'),(4,3,1,NULL,'x'),(5,1,1,'match','x')"
+        "INSERT INTO {s}.sale_entry(id,sale_id,owner_id,label,score,hidden) VALUES
+         (1,1,1,'first',7,'x'),(2,1,1,'match',0,'x'),(3,2,2,'match',7,'x'),(4,3,1,NULL,7,'x'),(5,1,1,'match',0,'x')"
     ))
     .await
     .unwrap();
@@ -264,6 +264,23 @@ async fn relation_filter_sort_respect_target_row_policy_and_nulls() {
             .collect();
         assert_eq!(oracle, vec![json!({"id":actor})]);
         assert_eq!(execute(&mut db, &plan_read(&f, &q, &who).unwrap()).await.unwrap(), oracle);
+    }
+
+    let filters = json!([{"field":"entries.label","op":"eq","value":"match"},{"field":"entries.score","op":"eq","value":7}]);
+    let separate = json!({"read":"Sale","select":["id"],"filter":filters});
+    let grouped = json!({"read":"Sale","select":["id"],"filter":[{"sameChild":filters}]});
+    assert_eq!(execute(&mut db, &plan_read(&f, &separate, &caller()).unwrap()).await.unwrap(), vec![json!({"id":1})]);
+    assert!(execute(&mut db, &plan_read(&f, &grouped, &caller()).unwrap()).await.unwrap().is_empty());
+    let who = Caller { actor_id: Some(2), ..caller() };
+    assert_eq!(execute(&mut db, &plan_read(&f, &grouped, &who).unwrap()).await.unwrap(), vec![json!({"id":2})]);
+    for bad in [
+        json!([{"field":"entries.label","op":"eq","value":"match"}]),
+        json!([{"field":"entries.label","op":"eq","value":"match"},{"field":"category.title","op":"eq","value":"first"}]),
+        json!([{"field":"entries.label","op":"eq","value":"match"},{"field":"entries.hidden","op":"eq","value":"x"}]),
+        json!([{"field":"entries.label","op":"eq","value":"match"},{"field":"entries.label","op":"eq","value":"first"}]),
+    ] {
+        let q = json!({"read":"Sale","select":["id"],"filter":[{"sameChild":bad}]});
+        assert!(plan_read(&f, &q, &caller()).is_err());
     }
 
     // Relation cursors require explicit nullable opt-in even for non-null target scalars.
