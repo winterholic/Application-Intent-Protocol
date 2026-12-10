@@ -293,3 +293,71 @@ test("Time and Date assignment boundaries do not silently become numeric arithme
     }
   }
 });
+
+test("declared relation null predicates and relation sort paging agree across HTTP and generated SDKs", { timeout: 120_000 }, async () => {
+  const definition = PRE + `
+resource Category {
+  fields { id: Id; owner: Member; rank: Int; note: Text? }
+  rows read when owner = actor
+  expose read { select id, rank, note }
+}
+resource Sale {
+  fields { id: Id; category: Category? }
+  rows read when true
+  expose read {
+    select id; traverse category { select rank, note }
+    relationFilter category.rank.isNull, category.note.isNull
+    relationSort category.rank; sort id
+    budget { rows 20; depth 2; deadline 2s; cost 1000; offset 10 }
+  }
+}
+`;
+  const sdkImport = join(root, "product/sdk/index.ts");
+  const f = await startFixture({ definition, sdkImport, python: true, seed: SEED_M +
+    "INSERT INTO ${S}.member(id) VALUES (2);" +
+    "INSERT INTO ${S}.category(id,owner_id,rank,note) VALUES (1,1,2,'known'),(2,2,999,'private'),(3,1,1,NULL);" +
+    "INSERT INTO ${S}.sale(id,category_id) VALUES (1,1),(2,2),(3,NULL),(4,3),(5,1);" });
+  try {
+    const queries = [
+      { read: "Sale", select: ["id"], filter: [{ field: "category.rank", op: "isNull", value: true }] },
+      { read: "Sale", select: ["id"], filter: [{ field: "category.note", op: "isNull", value: false }] },
+      { read: "Sale", select: ["id"], sort: [{ field: "category.rank", dir: "asc" }], limit: 2, offset: 1 },
+      { read: "Sale", select: ["id"], sort: [{ field: "category.rank", dir: "desc" }], limit: 2, offset: 1 },
+    ];
+    const expected = [["2", "3"], ["1", "5"], ["1", "5"], ["3", "1"]];
+    const { connect } = await import(sdkImport);
+    const { contract } = await import(join(f.dir, "binding.ts"));
+    const client = connect(f.base, f.tokens.user, contract);
+    for (const [i, query] of queries.entries()) {
+      const raw = await f.post("/read", { query });
+      assert.equal(raw.body.ok, true, JSON.stringify(raw.body));
+      assert.deepEqual(raw.body.rows.map((row) => row.id), expected[i]);
+      assert.deepEqual((await client.read(query)).rows, raw.body.rows);
+    }
+    writeFileSync(join(f.dir, "relation.ts"), `
+import { connect } from ${JSON.stringify(sdkImport)};
+import { contract } from "./binding.ts";
+const c = connect(${JSON.stringify(f.base)}, ${JSON.stringify(f.tokens.user)}, contract);
+void c.read({ read: "Sale", select: ["id"], filter: [{ field: "category.rank", op: "isNull", value: true }], sort: [{ field: "category.rank" }], offset: 1 });
+// @ts-expect-error relation isNull takes a boolean, not an integer
+void c.read({ read: "Sale", select: ["id"], filter: [{ field: "category.rank", op: "isNull", value: 1 }] });
+// @ts-expect-error undeclared relation null predicate
+void c.read({ read: "Sale", select: ["id"], filter: [{ field: "category.title", op: "isNull", value: true }] });
+`);
+    writeFileSync(join(f.dir, "package.json"), '{"private":true,"type":"module"}\n');
+    run(join(root, "spikes/spike-0-ts/node_modules/.bin/tsc"), ["--noEmit", "--strict", "--target", "esnext", "--module", "nodenext", "--moduleResolution", "nodenext", "--allowImportingTsExtensions", "--skipLibCheck", join(f.dir, "relation.ts")], { cwd: f.dir });
+    writeFileSync(join(f.dir, "relation.py"), `
+import sys, json
+sys.path.insert(0, ${JSON.stringify(join(root, "product/python"))})
+from aip_sdk import connect
+from binding import CONTRACT_FINGERPRINT, read_sale
+c = connect(${JSON.stringify(f.base)}, ${JSON.stringify(f.tokens.user)}, CONTRACT_FINGERPRINT)
+queries = json.loads(${JSON.stringify(JSON.stringify(queries))})
+print(json.dumps([[row["id"] for row in read_sale(c, query)] for query in queries]))
+`);
+    const py = run("python3", [join(f.dir, "relation.py")], { cwd: f.dir });
+    assert.deepEqual(JSON.parse(py), expected);
+  } finally {
+    await f.stop();
+  }
+});
