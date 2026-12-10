@@ -2955,8 +2955,8 @@ impl<'a> Ctx<'a> {
                     self.d("DEF.POLICY_FIELD_NOT_FILTERABLE", format!("relation path {path} must be an exposed unguarded scalar"), *sp);
                     continue;
                 };
-                let allowed =
-                    op == "eq" || (matches!(op, "gte" | "lte" | "gt" | "lt") && matches!(tt.ty, Ty::Int | Ty::Decimal(..) | Ty::Date | Ty::Time));
+                let allowed = matches!(op, "eq" | "isNull")
+                    || (matches!(op, "gte" | "lte" | "gt" | "lt") && matches!(tt.ty, Ty::Int | Ty::Decimal(..) | Ty::Date | Ty::Time));
                 if !allowed {
                     self.d("DEF.OP_TYPE_MISMATCH", format!("relation filter {entry} unsupported"), *sp);
                     continue;
