@@ -1,8 +1,9 @@
 use serde_json::{json, Value};
 use spike_v1_fixture::{load_str, Form};
 use spike_v2_read::connect_with_url;
+use spike_v2_read::id_wire::IdWire;
 use spike_v2_read::plan::Caller;
-use spike_v4_worker::{invoke, Isolation, Lang, Worker, WorkerLimits};
+use spike_v4_worker::{invoke, invoke_operation, Isolation, Lang, Worker, WorkerLimits};
 use std::fs;
 use std::io;
 use std::path::PathBuf;
@@ -159,4 +160,45 @@ async fn worker_bounds_stdout_frames_and_drains_large_stderr_lines() {
 
     eprintln!("{}", table.join("\n"));
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}
+
+
+fn structured_output(last_length: usize) -> Value {
+    let mut value = json!({});
+    for group in ["a", "b", "c", "d"] {
+        for field in ["a", "b", "c", "d", "e", "f", "g", "h"] {
+            value[group][field] = json!(vec!["x".repeat(4096); 8]);
+        }
+    }
+    value["d"]["h"][7] = json!("x".repeat(last_length));
+    json!({"value": value})
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn structured_worker_output_uses_the_same_exact_frame_budget_in_both_languages() {
+    let nested = "Record(a:List(Text,8),b:List(Text,8),c:List(Text,8),d:List(Text,8),e:List(Text,8),f:List(Text,8),g:List(Text,8),h:List(Text,8))";
+    let source = format!(
+        "resource Member {{ fields {{ id: Id }} }} actor Member\noperation read measure {{ input {{ lastLength: Int(1..4096) }} output {{ value: Record(a:{nested},b:{nested},c:{nested},d:{nested}) }} allow true effect none deadline 2s implementation \"values.large\" }}"
+    );
+    let facts = load_str(&source, Form::A).unwrap_or_else(|errors| panic!("{errors:?}")).execution;
+    let frame_len = |length| json!({"type":"done","invoke":1,"output":structured_output(length)}).to_string().len() + 1;
+    let limit = WorkerLimits::default().stdout_frame_bytes;
+    let last_length = 4096 - (frame_len(4096) - limit);
+    assert_eq!(frame_len(last_length), limit);
+    assert_eq!(frame_len(last_length + 1), limit + 1);
+    let ext_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/extensions");
+    let caller = Caller { actor_id: None, now: NOW.into() };
+
+    for lang in [Lang::Node, Lang::Python] {
+        let mut worker = Worker::start_with(lang, ext_dir, isolation()).await;
+        let exact = json!({"lastLength":last_length});
+        let result = invoke_operation(&mut worker, &facts, "measure", &exact, &caller, IdWire::DecimalString).await.unwrap();
+        assert!(result == structured_output(last_length), "{lang:?}: exact boundary output differs");
+        let over = json!({"lastLength":last_length + 1});
+        let rejected = invoke_operation(&mut worker, &facts, "measure", &over, &caller, IdWire::DecimalString).await;
+        assert_eq!(rejected.err().expect("oversized frame must fail").code, "WIRE.WORKER_FAILED");
+        let followup = invoke_operation(&mut worker, &facts, "measure", &json!({"lastLength":1}), &caller, IdWire::DecimalString).await;
+        assert_eq!(followup.err().expect("discarded stream cannot be reused").code, "WIRE.WORKER_FAILED");
+        worker.stop().await;
+    }
 }

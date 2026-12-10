@@ -9,7 +9,8 @@ seq = 0
 
 
 def send(m):
-    sys.stdout.write(json.dumps(m, ensure_ascii=False) + "\n")
+    # Match the compact Node JSON envelope so whitespace does not consume the frame budget.
+    sys.stdout.write(json.dumps(m, ensure_ascii=False, separators=(",", ":")) + "\n")
     sys.stdout.flush()
 
 
