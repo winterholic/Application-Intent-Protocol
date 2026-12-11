@@ -385,3 +385,17 @@ test("event pages cannot exceed the requested count or cursor length", async () 
   events = [{ cursor: "x".repeat(1025), payload: {} }];
   await assert.rejects(client.events.read("notifications"), { code: "CLIENT.PROTOCOL_ERROR" });
 });
+
+test("event and job identifiers reject trailing newline and invalid Unicode before sending", async () => {
+  let calls = 0;
+  const client = createJobsClient(async () => { calls++; return ok({ events: [], cursor: "ok" }); }, binding);
+  await assert.rejects(client.status(jobId + "\n"), { code: "WIRE.BAD_VALUE" });
+  for (const [stream, after] of [["notifications\n", "0"], ["notifications", "\ud800"], ["notifications", "😀".repeat(513)]]) {
+    await assert.rejects(client.events.read(stream, { after }), { code: "WIRE.BAD_VALUE" });
+    await assert.rejects(client.events.watch(stream, { after }).next(), { code: "WIRE.BAD_VALUE" });
+  }
+  assert.equal(calls, 0);
+  assert.deepEqual(await client.events.read("notifications", { after: "😀".repeat(512) }), { events: [], cursor: "ok" });
+  const malformed = createJobsClient(async () => ok({ events: [{ cursor: "\ud800", payload: null }], cursor: "ok" }), binding);
+  await assert.rejects(malformed.events.read("notifications"), { code: "CLIENT.PROTOCOL_ERROR" });
+});

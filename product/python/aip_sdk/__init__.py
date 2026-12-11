@@ -924,16 +924,32 @@ class _Files:
         return True
 
 
+def _event_cursor(value: Any) -> bool:
+    # Cursors are opaque strings. Measure UTF-16 units to match the TS SDK bound.
+    return (isinstance(value, str) and _unicode_scalar_text(value)
+            and len(value.encode("utf-16-le")) <= 2048)
+
+
 class _Events:
     def __init__(self, client: Client):
         self._client = client
 
     def read(self, stream: str, after: str = "0", limit: int = 100) -> dict:
+        if (not isinstance(stream, str) or re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,127}", stream) is None
+                or not _event_cursor(after) or type(limit) is not int or not 1 <= limit <= 100):
+            raise AipError("WIRE.BAD_VALUE", "Invalid event stream, cursor or limit")
         response = self._client._managed("/events/read", {"stream": stream, "after": after, "limit": limit})
-        return {"events": response["events"], "cursor": response["cursor"]}
+        events, cursor = response.get("events"), response.get("cursor")
+        if (not isinstance(events, list) or len(events) > limit or not _event_cursor(cursor)
+                or any(not isinstance(event, dict) or not _event_cursor(event.get("cursor"))
+                       or "payload" not in event for event in events)):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid event page", _request_id(response))
+        return {"events": events, "cursor": cursor}
 
     def watch(self, stream: str, after: str = "0", interval: float = 1.0) -> Iterator[dict]:
         import time
+        if type(interval) not in (int, float) or not 0.05 <= interval <= 30:
+            raise AipError("WIRE.BAD_VALUE", "Invalid event polling interval")
         cursor = after
         while True:
             page = self.read(stream, after=cursor)

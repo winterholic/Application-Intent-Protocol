@@ -82,7 +82,20 @@ function contractResponse<T extends Record<string, unknown>>(value: unknown, fin
 }
 
 function validJobId(value: unknown): value is string {
-  return typeof value === "string" && JOB_ID.test(value);
+  return typeof value === "string" && JOB_ID.exec(value)?.[0] === value;
+}
+
+function validEventStream(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z][A-Za-z0-9_.-]{0,127}$/.exec(value)?.[0] === value;
+}
+
+function validEventCursor(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > 1024) return false;
+  for (const ch of value) {
+    const cp = ch.codePointAt(0)!;
+    if (cp >= 0xd800 && cp <= 0xdfff) return false;
+  }
+  return true;
 }
 
 function validateStatus(value: unknown): asserts value is JobRun {
@@ -159,13 +172,13 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
   async function readEvents(stream: string, options: { readonly after?: string; readonly limit?: number } = {}): Promise<EventPage> {
     const after = options.after ?? "0";
     const limit = options.limit ?? 100;
-    if (typeof stream !== "string" || !/^[A-Za-z][A-Za-z0-9_.-]{0,127}$/.test(stream) || typeof after !== "string" || after.length > 1024 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+    if (!validEventStream(stream) || !validEventCursor(after) || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
       throw error("WIRE.BAD_VALUE", "event cursor 또는 limit 형식이 잘못되었습니다");
     }
     const response = await send<Record<string, unknown>>("/events/read", { stream, after, limit });
-    if (!Array.isArray(response.events) || response.events.length > limit || typeof response.cursor !== "string" || response.cursor.length > 1024 ||
+    if (!Array.isArray(response.events) || response.events.length > limit || !validEventCursor(response.cursor) ||
         !response.events.every(event => !!event && typeof event === "object" && !Array.isArray(event) &&
-          typeof (event as any).cursor === "string" && (event as any).cursor.length <= 1024 && Object.hasOwn(event, "payload"))) {
+          validEventCursor((event as any).cursor) && Object.hasOwn(event, "payload"))) {
       throw error("CLIENT.PROTOCOL_ERROR", "event 응답 형식이 잘못되었습니다");
     }
     return deepFreeze({ events: structuredClone(response.events), cursor: response.cursor }) as EventPage;
@@ -175,7 +188,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     let after = options.after ?? "0";
     const intervalMs = options.intervalMs ?? 1000;
     const signal = options.signal;
-    if (typeof stream !== "string" || !/^[A-Za-z][A-Za-z0-9_.-]{0,127}$/.test(stream) || typeof after !== "string" || after.length > 1024 ||
+    if (!validEventStream(stream) || !validEventCursor(after) ||
         !Number.isSafeInteger(intervalMs) || intervalMs < 50 || intervalMs > 30_000 ||
         (signal !== undefined && (!signal || typeof signal.aborted !== "boolean" || typeof signal.addEventListener !== "function"))) {
       throw error("WIRE.BAD_VALUE", "event watch 인수가 잘못되었습니다");

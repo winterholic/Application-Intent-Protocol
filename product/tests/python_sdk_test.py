@@ -500,6 +500,35 @@ class PythonSdkTest(unittest.TestCase):
             self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
         self.assertEqual(len(server.calls), before)
 
+    def test_event_pages_enforce_opaque_cursor_and_polling_bounds(self):
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        for stream, after, limit in [
+            ("notifications\n", "0", 1), ("", "0", 1), ("notifications", "😀" * 513, 1),
+            ("notifications", "\ud800", 1), ("notifications", "0", True), ("notifications", "0", 101),
+        ]:
+            with self.assertRaises(AipError) as failure:
+                client.events.read(stream, after, limit)
+            self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+        for interval in (0, 0.049, 30.001, float("nan"), float("inf"), True):
+            with self.assertRaises(AipError) as failure:
+                next(client.events.watch("notifications", interval=interval))
+            self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+        self.assertEqual(server.calls, [])
+        envelope = {"ok": True, "contractFingerprint": FP, "cursor": "opaque:next"}
+        valid = {"cursor": "😀" * 512, "payload": None}
+        server.script("/events/read", {**envelope, "events": [valid]},
+                      {**envelope, "events": [valid, valid]},
+                      {**envelope, "events": [{"cursor": "1"}]},
+                      {**envelope, "events": [{"cursor": "😀" * 513, "payload": {}}]},
+                      {**envelope, "events": [], "cursor": 3})
+        self.assertEqual(client.events.read("notifications", "opaque:start", 1),
+                         {"events": [valid], "cursor": "opaque:next"})
+        for _ in range(4):
+            with self.assertRaises(AipError) as failure:
+                client.events.read("notifications", limit=1)
+            self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+
     def test_managed_files_reject_bad_metadata_and_noncanonical_base64(self):
         server = FakeServer()
         client = connect("http://aip", "t1", FP, transport=server)
