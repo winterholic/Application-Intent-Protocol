@@ -1166,30 +1166,49 @@ fn read_index_diagnostics(facts: &Value, request: &Value) -> Value {
     if let Some(resource) = request["read"].as_str() {
         let rf = &facts["resources"][resource];
         if request.get("report").is_none() && request.get("filterTree").is_none() {
-            for filter in request["filter"].as_array().into_iter().flatten() {
-                let Some(field) = filter["field"].as_str() else { continue };
-                let Some(op) = filter["op"].as_str() else { continue };
-                if !matches!(op, "eq" | "gte" | "lte" | "gt" | "lt")
-                    || field.contains('.')
+            let eligible_type = |field: &str| {
+                if field.contains('.')
                     || field == "id"
                     || rf["exposeRead"]["select"][field] != "field"
                     || rf["fields"][field].get("encrypted").is_some()
                     || !rf["fieldRead"][field].is_null()
                 {
-                    continue;
+                    return None;
                 }
-                let ty = rf["fields"][field]["ty"].as_str().unwrap_or("").trim_end_matches('?');
-                // Do not suggest indexes on unknown, aggregate or generic JSON values.
-                if !matches!(ty, "Text" | "Email" | "Url" | "Int" | "Bool" | "Date" | "Time")
-                    && spike_v2_read::scalar::decimal_type(ty).is_none()
-                    && !ty.starts_with("Enum<")
+                let ty = rf["fields"][field]["ty"].as_str()?.trim_end_matches('?');
+                if matches!(ty, "Text" | "Email" | "Url" | "Int" | "Bool" | "Date" | "Time")
+                    || spike_v2_read::scalar::decimal_type(ty).is_some()
+                    || ty.starts_with("Enum<")
                 {
-                    continue;
+                    Some(ty)
+                } else {
+                    None
                 }
-                let declared_prefix = rf["unique"].as_array().into_iter().flatten().any(|cols| cols[0].as_str() == Some(field));
-                if !declared_prefix && !candidates.iter().any(|candidate: &Value| candidate["field"] == field) {
-                    candidates
-                        .push(json!({"resource":resource,"field":field,"kind":"btree","reason":"root scalar predicate","requiresMeasurement":true}));
+            };
+            let mut suggest = |field: &str, kind: &str, reason: &str| {
+                // A unique btree prefix does not cover a full-text GIN expression.
+                let declared_prefix =
+                    rf["unique"].as_array().into_iter().flatten().any(|cols| cols[0].as_str() == Some(field));
+                if (kind != "btree" || !declared_prefix)
+                    && !candidates.iter().any(|candidate: &Value| candidate["field"] == field && candidate["kind"] == kind)
+                {
+                    candidates.push(json!({"resource":resource,"field":field,"kind":kind,"reason":reason,"requiresMeasurement":true}));
+                }
+            };
+            for filter in request["filter"].as_array().into_iter().flatten() {
+                let Some(field) = filter["field"].as_str() else { continue };
+                let Some(op) = filter["op"].as_str() else { continue };
+                let Some(ty) = eligible_type(field) else { continue };
+                if matches!(op, "eq" | "gte" | "lte" | "gt" | "lt") {
+                    suggest(field, "btree", "root scalar predicate");
+                } else if op == "fullText" && ty == "Text" {
+                    suggest(field, "gin", "root full-text expression (pg_catalog.simple)");
+                }
+            }
+            for sort in request["sort"].as_array().into_iter().flatten() {
+                let Some(field) = sort["field"].as_str() else { continue };
+                if eligible_type(field).is_some() {
+                    suggest(field, "btree", "root scalar sort");
                 }
             }
         }
@@ -3020,6 +3039,35 @@ mod binding_generation_tests {
         assert_eq!(report["candidates"].as_array().unwrap().len(), 1);
         assert_eq!(report["candidates"][0]["field"], "price");
         assert!(!report.to_string().contains("hidden"));
+    }
+
+    #[test]
+    fn index_diagnostics_distinguish_full_text_from_btree_and_sort_candidates() {
+        let facts = json!({"resources":{"Item":{
+            "fields":{"id":{"ty":"Id<Item>"},"body":{"ty":"Text?"},"price":{"ty":"Int"},
+                "name":{"ty":"Text"},"secret":{"ty":"Text"},"metadata":{"ty":"Json"}},
+            "unique":[["body"]],"fieldRead":{"secret":{}},
+            "exposeRead":{"select":{"id":"field","body":"field","price":"field","name":"field","secret":"field","metadata":"field"}}
+        }}});
+        let request = json!({"read":"Item","filter":[
+            {"field":"body","op":"eq","value":"private literal"},
+            {"field":"body","op":"fullText","value":"private literal"},
+            {"field":"body","op":"fullText","value":"another literal"},
+            {"field":"price","op":"gte","value":10},
+            {"field":"secret","op":"fullText","value":"hidden"},
+            {"field":"metadata","op":"eq","value":{}}
+        ],"sort":[{"field":"price"},{"field":"name"},{"field":"body"},{"field":"secret"},{"field":"id"}]});
+        let report = read_index_diagnostics(&facts, &request);
+        let candidates = report["candidates"].as_array().unwrap();
+        assert_eq!(candidates.len(), 3);
+        assert_eq!(candidates[0]["kind"], "gin");
+        assert_eq!(candidates[0]["field"], "body");
+        assert_eq!(candidates[1]["field"], "price");
+        assert_eq!(candidates[2]["field"], "name");
+        assert_eq!(candidates[2]["reason"], "root scalar sort");
+        assert!(!report.to_string().contains("private literal"));
+        assert_eq!(report["catalogChecked"], false);
+        assert_eq!(report["measured"], false);
     }
 
     #[test]
