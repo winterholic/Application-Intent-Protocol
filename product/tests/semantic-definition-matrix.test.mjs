@@ -611,7 +611,7 @@ resource Wallet {
   transition adjust {
     input { qty: Int(1..9) }
     allow owner = actor; from true
-    to credits = credits + input.qty - this.fee; fee = 1; balance = balance + "1.50" - "1.50"
+    to credits = credits + input.qty - this.fee, fee = 1, balance = balance + "1.50" - "1.50"
   }
   expose apply adjust { target id; bulk maxRows 3 }
 }
