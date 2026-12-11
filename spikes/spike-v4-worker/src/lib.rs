@@ -849,7 +849,9 @@ async fn invoke_contract(
                             None => rej("WIRE.RETRY_LATER", RETRY_LATER_MESSAGE),
                         };
                     }
-                    break rej("WIRE.EXTENSION_ERROR", "확장 실행 실패");
+                    // Preserve the internal diagnostic code for existing Rust callers.
+                    // HTTP response shaping never exposes this worker-supplied text.
+                    break rej("WIRE.EXTENSION_ERROR", format!("확장 실패: {}", e["code"].as_str().unwrap_or("?")));
                 }
                 let out = m["output"].clone();
                 break check_read_record(facts, &x["output"], &out, "출력", wire).map(|_| out);

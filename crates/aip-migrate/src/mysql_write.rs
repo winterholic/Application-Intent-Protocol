@@ -1327,7 +1327,7 @@ fn plan_apply<'a>(
     Ok(ApplyPlan { res, tr, ex, input, target })
 }
 
-fn plan_bundle<'a>(facts: &'a Value, req: &Value, knobs: &Knobs, wire: IdWire) -> Result<Vec<BundleOp<'a>>, Reject> {
+fn plan_bundle<'a>(facts: &'a Value, req: &'a Value, knobs: &Knobs, wire: IdWire) -> Result<Vec<BundleOp<'a>>, Reject> {
     let ops = spike_v3_write::bundle_ops(req)?;
     // The row cap is checked before the database is touched; a where target counts by its declared cap.
     let mut rows = 0usize;
