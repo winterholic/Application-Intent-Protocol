@@ -10,7 +10,7 @@ seq = 0
 
 def send(m):
     # Match the compact Node JSON envelope so whitespace does not consume the frame budget.
-    sys.stdout.write(json.dumps(m, ensure_ascii=False, separators=(",", ":")) + "\n")
+    sys.stdout.write(json.dumps(m, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n")
     sys.stdout.flush()
 
 
@@ -189,9 +189,13 @@ class Ctx:
         global seq
         seq += 1
         fut = asyncio.get_running_loop().create_future()
-        pending[seq] = fut
-        send({"type": "call", "call": seq, "token": self.token, "op": op, "name": name, "input": inp, **extra})
-        return await fut
+        call_id = seq
+        pending[call_id] = fut
+        try:
+            send({"type": "call", "call": call_id, "token": self.token, "op": op, "name": name, "input": inp, **extra})
+            return await fut
+        finally:
+            pending.pop(call_id, None)
 
 
 modules = {}
@@ -219,11 +223,15 @@ async def run_invoke(m):
         if e.code == "WIRE.EXTENSION_REJECTED":
             error["appCode"] = e.app_code
             error["message"] = e.message
-        if e.code == "WIRE.RETRY_LATER" and isinstance(e.after_ms, int) and not isinstance(e.after_ms, bool) and e.after_ms >= 0:
+        if e.code == "WIRE.RETRY_LATER" and isinstance(e.after_ms, int) and not isinstance(e.after_ms, bool) and 0 <= e.after_ms <= 9007199254740991:
             error["afterMs"] = e.after_ms
         send({"type": "done", "invoke": m["invoke"], "error": error})
     except Exception as e:  # noqa: BLE001 확장 코드의 모든 실패를 서버에 보고한다
-        send({"type": "done", "invoke": m["invoke"], "error": {"code": "WIRE.EXTENSION_ERROR", "message": str(e)}})
+        try:
+            message = str(e)
+        except Exception:
+            message = "extension exception"
+        send({"type": "done", "invoke": m["invoke"], "error": {"code": "WIRE.EXTENSION_ERROR", "message": message}})
 
 
 async def main():
@@ -234,9 +242,9 @@ async def main():
     while line := await reader.readline():
         m = json.loads(line)
         if m["type"] == "reply":
-            fut = pending.pop(m["call"])
+            fut = pending.pop(m["call"], None)
             # 확장이 기다리던 ctx 작업을 취소했으면 응답을 버린다(r6 F04). 서버 쪽 작업은 이미 끝났다.
-            if fut.done():
+            if fut is None or fut.done():
                 continue
             if m.get("error"):
                 fut.set_exception(AipError(m["error"]["code"]))

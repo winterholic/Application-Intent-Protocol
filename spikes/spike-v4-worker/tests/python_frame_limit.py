@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import subprocess
+import select
 import sys
 import tempfile
 import unittest
@@ -101,6 +102,80 @@ class PythonWorkerFrameLimitTest(unittest.TestCase):
         self.assertNotEqual(status, 0)
         self.assertEqual(output, b"")
         self.assertIn(b"ValueError", error)
+
+
+class WorkerJsonParityTest(unittest.TestCase):
+    def test_invalid_values_and_exceptions_do_not_poison_next_invocation(self):
+        fixtures = {
+            "mjs": """
+export function nonfinite() { return { value: [NaN, Infinity] }; }
+export function valid() { return { value: null }; }
+export function failure() { throw null; }
+export function unusual() { throw { get code() { throw new Error("getter"); } }; }
+export function retry(input, ctx) { throw ctx.retryLater("again", {afterMs: 2 ** 53}); }
+export async function recover(input, ctx) {
+  try { await ctx.data.aggregate("A", "count", {value: NaN}); } catch {}
+  return await ctx.data.aggregate("A", "count", {});
+}
+""",
+            "py": """
+def nonfinite(input, ctx): return {"value": [float("nan"), float("inf")]}
+def valid(input, ctx): return {"value": None}
+def failure(input, ctx): raise RuntimeError("failure")
+class Unusual(Exception):
+    def __str__(self): raise RuntimeError("string conversion")
+def unusual(input, ctx): raise Unusual()
+def retry(input, ctx): raise ctx.retry_later("again", after_ms=2 ** 53)
+async def recover(input, ctx):
+    try: await ctx.data.aggregate("A", "count", {"value": float("nan")})
+    except ValueError: pass
+    return await ctx.data.aggregate("A", "count", {})
+""",
+        }
+        for lang, source in fixtures.items():
+            with self.subTest(lang=lang), tempfile.TemporaryDirectory(prefix="aip-worker-json-") as directory:
+                Path(directory, f"probe.{lang}").write_text(source, encoding="utf-8")
+                bootstrap = (ROOT / "workers" / f"worker.{lang}").read_text(encoding="utf-8")
+                argv = (["node", "--input-type=module", "-e", bootstrap, "--", directory] if lang == "mjs"
+                        else [sys.executable, "-P", "-c", bootstrap, directory])
+                with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0) as worker:
+                    def send(message):
+                        worker.stdin.write((json.dumps(message) + "\n").encode())
+                        worker.stdin.flush()
+
+                    def receive():
+                        self.assertTrue(select.select([worker.stdout], [], [], 5)[0], "worker reply timed out")
+                        line = worker.stdout.readline()
+                        self.assertTrue(line, "worker stopped before replying")
+                        return json.loads(line, parse_constant=lambda value: self.fail(f"invalid JSON: {value}"))
+
+                    def invoke(seq, name):
+                        send({"type": "invoke", "invoke": seq, "impl": f"probe.{name}", "input": {}, "token": "test"})
+
+                    try:
+                        for seq, name in enumerate(("nonfinite", "failure", "unusual"), start=1):
+                            invoke(seq, name)
+                            result = receive()
+                            self.assertEqual((result["type"], result["invoke"], result["error"]["code"]),
+                                             ("done", seq, "WIRE.EXTENSION_ERROR"))
+                        invoke(4, "valid")
+                        self.assertEqual(receive(), {"type": "done", "invoke": 4, "output": {"value": None}})
+                        invoke(5, "retry")
+                        result = receive()
+                        self.assertEqual(result["error"]["code"], "WIRE.RETRY_LATER")
+                        self.assertNotIn("afterMs", result["error"])
+                        invoke(6, "recover")
+                        call = receive()
+                        self.assertEqual((call["type"], call["op"], call["input"]), ("call", "aggregate", {}))
+                        reply = {"type": "reply", "call": call["call"], "value": {"value": 7}}
+                        send(reply)
+                        self.assertEqual(receive(), {"type": "done", "invoke": 6, "output": {"value": 7}})
+                        send(reply)  # duplicate reply must not terminate either runtime
+                        invoke(7, "valid")
+                        self.assertEqual(receive(), {"type": "done", "invoke": 7, "output": {"value": None}})
+                    finally:
+                        worker.kill()
+                        worker.wait(timeout=5)
 
 
 if __name__ == "__main__":

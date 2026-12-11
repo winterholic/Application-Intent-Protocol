@@ -6,7 +6,38 @@ import path from "node:path";
 const extDir = process.argv[1];
 const pending = new Map();
 let seq = 0;
-const send = (m) => process.stdout.write(JSON.stringify(m) + "\n");
+// JSON.stringify silently converts NaN and Infinity into null. They are not
+// nullable AIP values, and Python's JSON encoder must reject them as well.
+const send = (m) => process.stdout.write(JSON.stringify(m, (_key, value) => {
+  if (typeof value === "number" && !Number.isFinite(value)) throw new TypeError("non-finite JSON number");
+  return value;
+}) + "\n");
+
+function errorFrame(error) {
+  try {
+    const code = typeof error?.code === "string" ? error.code : "WIRE.EXTENSION_ERROR";
+    const afterMs = code === "WIRE.RETRY_LATER" && Number.isSafeInteger(error?.afterMs) && error.afterMs >= 0 ? error.afterMs : undefined;
+    const appCode = code === "WIRE.EXTENSION_REJECTED" && typeof error?.appCode === "string" ? error.appCode : undefined;
+    return { code, message: String(error?.message ?? error), afterMs, appCode };
+  } catch {
+    // Even a thrown null, primitive or object with throwing getters must
+    // finish this invocation without taking down the persistent worker.
+    return { code: "WIRE.EXTENSION_ERROR", message: "extension exception" };
+  }
+}
+
+function request(frame) {
+  return new Promise((resolve, reject) => {
+    const id = ++seq;
+    pending.set(id, { resolve, reject });
+    try {
+      send({ ...frame, type: "call", call: id });
+    } catch (error) {
+      pending.delete(id);
+      reject(error);
+    }
+  });
+}
 
 // `opts` is `true` (compensate) or `{compensate, key}`. A durable job names every write with a stable `key`, which the server journals.
 const flag = (input, opts) => {
@@ -19,12 +50,7 @@ const flag = (input, opts) => {
 };
 
 function makeCtx(token, job) {
-  const call = (op, name, input) =>
-    new Promise((resolve, reject) => {
-      const id = ++seq;
-      pending.set(id, { resolve, reject });
-      send({ type: "call", call: id, token, op, name, input });
-    });
+  const call = (op, name, input) => request({ token, op, name, input });
   return {
     data: {
       aggregate: (res, name, input) => call("aggregate", `${res}.${name}`, input),
@@ -112,7 +138,7 @@ function makeCtx(token, job) {
     // 코드 버그로 던진 예외는 이 경로가 아니고 WIRE.EXTENSION_ERROR로 남는다.
     reject: (appCode, message) => Object.assign(new Error(String(message ?? appCode)), { code: "WIRE.EXTENSION_REJECTED", appCode: String(appCode) }),
     // 시험용: 서버가 허용하지 않은 원시 요청을 보내 본다.
-    _raw: (m) => new Promise((resolve, reject) => { const id = ++seq; pending.set(id, { resolve, reject }); send({ ...m, type: "call", call: id, token }); }),
+    _raw: (m) => request({ ...m, token }),
   };
 }
 
@@ -122,6 +148,7 @@ rl.on("line", async (line) => {
   if (m.type === "reply") {
     const p = pending.get(m.call);
     pending.delete(m.call);
+    if (!p) return;
     if (m.error) p.reject(Object.assign(new Error(m.error.code), { code: m.error.code }));
     else p.resolve(m.value);
     return;
@@ -133,9 +160,7 @@ rl.on("line", async (line) => {
       const out = await ext[fn](m.input, makeCtx(m.token, m.job));
       send({ type: "done", invoke: m.invoke, output: out });
     } catch (e) {
-      const afterMs = e.code === "WIRE.RETRY_LATER" && Number.isSafeInteger(e.afterMs) && e.afterMs >= 0 ? e.afterMs : undefined;
-      const appCode = e.code === "WIRE.EXTENSION_REJECTED" ? e.appCode : undefined;
-      send({ type: "done", invoke: m.invoke, error: { code: e.code ?? "WIRE.EXTENSION_ERROR", message: String(e.message ?? e), afterMs, appCode } });
+      send({ type: "done", invoke: m.invoke, error: errorFrame(e) });
     }
   }
 });
