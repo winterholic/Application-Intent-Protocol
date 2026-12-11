@@ -10,13 +10,13 @@ export function rememberRequestId(body: unknown, response: unknown): void {
   if (body === null || typeof body !== "object") return;
   const headers = (response as { headers?: { get?: (name: string) => string | null } } | null)?.headers;
   const id = headers?.get?.("x-request-id");
-  if (typeof id === "string" && SAFE_ID.test(id)) ids.set(body, id);
+  if (typeof id === "string" && SAFE_ID.exec(id)?.[0] === id) ids.set(body, id);
 }
 
 export function requestIdOf(body: unknown): string | undefined {
   if (body === null || typeof body !== "object") return undefined;
   const inBody = (body as { requestId?: unknown }).requestId;
-  if (typeof inBody === "string" && SAFE_ID.test(inBody)) return inBody;
+  if (typeof inBody === "string" && SAFE_ID.exec(inBody)?.[0] === inBody) return inBody;
   return ids.get(body);
 }
 

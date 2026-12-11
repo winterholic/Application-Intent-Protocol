@@ -284,15 +284,18 @@ export const DEFAULT_MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 // a protocol error before the body is parsed, not as a SyntaxError or by exhausting memory. A missing or text/plain type is
 // accepted (some stacks omit or default it); anything else that is not JSON is not an AIP response.
 async function readJsonBounded(response: Response, limit: number): Promise<any> {
+  // Even an undecodable response has a usable request-id header for diagnosis.
+  const context = {};
+  rememberRequestId(context, response);
   const media = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
   if (media !== "" && media !== "application/json" && media !== "text/plain" && !media.endsWith("+json")) {
     await response.body?.cancel().catch(() => {});
-    throw failure("CLIENT.PROTOCOL_ERROR", "응답이 JSON이 아님");
+    throw failure("CLIENT.PROTOCOL_ERROR", "응답이 JSON이 아님", context);
   }
   const declared = Number(response.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > limit) {
     await response.body?.cancel().catch(() => {});
-    throw failure("CLIENT.PROTOCOL_ERROR", "응답이 크기 상한을 넘음");
+    throw failure("CLIENT.PROTOCOL_ERROR", "응답이 크기 상한을 넘음", context);
   }
   const reader = response.body?.getReader();
   const chunks: Uint8Array[] = [];
@@ -303,7 +306,7 @@ async function readJsonBounded(response: Response, limit: number): Promise<any> 
     total += value.byteLength;
     if (total > limit) {
       await reader.cancel().catch(() => {});
-      throw failure("CLIENT.PROTOCOL_ERROR", "응답이 크기 상한을 넘음");
+      throw failure("CLIENT.PROTOCOL_ERROR", "응답이 크기 상한을 넘음", context);
     }
     chunks.push(value);
   }
@@ -314,9 +317,9 @@ async function readJsonBounded(response: Response, limit: number): Promise<any> 
     offset += chunk.byteLength;
   }
   try {
-    return JSON.parse(new TextDecoder().decode(bytes));
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {
-    throw failure("CLIENT.PROTOCOL_ERROR", "응답 본문이 JSON이 아님");
+    throw failure("CLIENT.PROTOCOL_ERROR", "응답 본문이 JSON이 아님", context);
   }
 }
 
@@ -413,14 +416,21 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
         validateWrite(record.request, res);
       }
       return UNSETTLED.has(res.code) || (record.attempts > 1 && NOT_EXECUTED.has(res.code)) ? null : res;
-    } catch {
+    } catch (cause) {
+      if (auth.generation === generation) {
+        record.lastRequestId = requestIdOf(cause) ?? record.lastRequestId;
+      }
       return null;
     }
   }
   function settle(key: string, record: Pending, res: any) {
     // A failed outcome names its request so that the rejection can be reported; a success carries nothing extra.
     const requestId = requestIdOf(res);
-    if (res?.ok === false && requestId !== undefined && res.requestId === undefined) res = { ...res, requestId };
+    if (res?.ok === false && res.requestId !== requestId) {
+      res = { ...res };
+      if (requestId === undefined) delete res.requestId;
+      else res.requestId = requestId;
+    }
     if (res?.ok === false && Object.hasOwn(res, "retry") && retryOf(res) === undefined) {
       res = { ...res };
       delete res.retry;

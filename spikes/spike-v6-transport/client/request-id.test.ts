@@ -81,3 +81,22 @@ test("쓰기 실패 결과도 알 수 없는 retry를 노출하지 않는다", a
   const outcome = await client.apply({ apply: "A.b" }, { key: "k-invalid-retry" });
   assert.equal(Object.hasOwn(outcome, "retry"), false);
 });
+
+test("invalid request ids in failure bodies never reach errors or settled writes", async () => {
+  for (const invalid of [ID + "\n", ID + "\r", {}, 123, "short"]) {
+    for (const header of [null, ID]) {
+      const client = connect(() => reply({ ok: false, code: "WIRE.BAD_VALUE", requestId: invalid }, header));
+      await assert.rejects(client.read({ read: "A", select: ["id"] }), (e: any) => e.code === "WIRE.BAD_VALUE" && e.requestId === (header ?? undefined));
+      const result: any = await client.apply({ apply: "A.b" }, { key: "invalid-id" });
+      assert.equal(result.requestId, header ?? undefined);
+    }
+  }
+});
+
+test("invalid UTF-8 response fails with the safe header id and retains an unsettled write", async () => {
+  const body = Uint8Array.from([123, 34, 120, 34, 58, 34, 255, 34, 125]);
+  const client = connect(() => new Response(body, { headers: { "content-type": "application/json", "x-request-id": ID } }));
+  await assert.rejects(client.read({ read: "A", select: ["id"] }), (e: any) => e.code === "CLIENT.PROTOCOL_ERROR" && e.requestId === ID);
+  await assert.rejects(client.apply({ apply: "A.b" }, { key: "bad-utf8", retries: 0 }), (e: any) => e instanceof WriteUnsettled && e.requestId === ID);
+  assert.deepEqual(client.pending(), ["bad-utf8"]);
+});

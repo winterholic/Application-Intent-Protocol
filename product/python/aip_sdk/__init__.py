@@ -465,7 +465,7 @@ def _reply_request_id(headers: Any) -> Optional[str]:
     if not headers:
         return None
     value = next((v for k, v in dict(headers).items() if str(k).lower() == "x-request-id"), None)
-    return value if isinstance(value, str) and _SAFE_REQUEST_ID.match(value) else None
+    return value if isinstance(value, str) and _SAFE_REQUEST_ID.fullmatch(value) else None
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -557,14 +557,16 @@ class Client:
             raw, headers_in = raw
             request_id = _reply_request_id(headers_in)
         try:
+            if isinstance(raw, (bytes, bytearray)):
+                raw = raw.decode("utf-8-sig")
             parsed = json.loads(raw)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             raise AipError("CLIENT.PROTOCOL_ERROR", "JSON 응답이 아님", request_id) from None
         if isinstance(parsed, dict):
             parsed = _Body(parsed)
             # The failure body names its request (same value as the header) and says whether to send it again.
             body_id = parsed.get("requestId")
-            parsed.request_id = body_id if isinstance(body_id, str) and _SAFE_REQUEST_ID.match(body_id) else request_id
+            parsed.request_id = body_id if isinstance(body_id, str) and _SAFE_REQUEST_ID.fullmatch(body_id) else request_id
             if parsed.get("ok") is False and isinstance(parsed.get("retry"), str) and parsed["retry"] in _RETRY_GUIDANCE:
                 parsed.retry = parsed["retry"]
         return parsed
@@ -697,8 +699,12 @@ class Client:
             if previous is not None or attempt > 0:
                 response = {**response, "recovered": True}
             # A failed outcome names its request so that the rejection can be reported; a success carries nothing extra.
-            if request_id and response.get("ok") is False and "requestId" not in response:
-                response = {**response, "requestId": request_id}
+            if response.get("ok") is False and response.get("requestId") != request_id:
+                response = dict(response)
+                if request_id is None:
+                    response.pop("requestId", None)
+                else:
+                    response["requestId"] = request_id
             if response.get("ok") is False and "retry" in response and _retry(response) is None:
                 response = {k: v for k, v in response.items() if k != "retry"}
             return response

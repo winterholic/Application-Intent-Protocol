@@ -775,6 +775,33 @@ class RequestIdTest(unittest.TestCase):
                 self.serve({"ok": False, "code": "WIRE.NOT_FOUND"}, header=header).read({"read": "Event", "select": ["id"]})
             self.assertIsNone(caught.exception.request_id, header)
 
+    def test_invalid_request_id_body_is_discarded_or_replaced_by_safe_header(self):
+        for bad in (self.ID + "\n", self.ID + "\r", {}, 123, "short"):
+            for header in (None, self.ID):
+                response = {"ok": False, "code": "WIRE.BAD_VALUE", "requestId": bad}
+                with self.assertRaises(AipError) as caught:
+                    self.serve(response, header=header).read({"read": "Event"})
+                self.assertEqual(caught.exception.request_id, header)
+                result = self.serve(response, header=header).apply({"apply": "A.b"}, key="bad-id")
+                self.assertEqual(result.get("requestId"), header)
+                if header is None:
+                    self.assertNotIn("requestId", result)
+
+    def test_invalid_json_encoding_and_depth_preserve_request_id(self):
+        for raw in (b'{"x":"\xff"}', '{"ok":true}'.encode("utf-16"), b"[" * 2000 + b"]" * 2000):
+            def transport(url, *_):
+                if url.endswith("/session"):
+                    return json.dumps({"ok": True, "principal": {"actorId": "42"}, "remainingMs": 1000}).encode()
+                return raw, {"x-request-id": self.ID}
+            client = connect("http://aip", "t1", FP, transport=transport)
+            with self.assertRaises(AipError) as caught:
+                client.read({"read": "Event"})
+            self.assertEqual((caught.exception.code, caught.exception.request_id), ("CLIENT.PROTOCOL_ERROR", self.ID))
+            with self.assertRaises(WriteUnsettled) as caught:
+                client.apply({"apply": "A.b"}, key="bad-json", retries=0)
+            self.assertEqual(caught.exception.request_id, self.ID)
+            self.assertEqual(client.pending(), ["bad-json"])
+
     def test_the_body_requestId_and_retry_win_over_the_header_and_reach_the_error(self):
         body_id = "req_aaaaaaaaaaaaaaaaaaaaaaaa"
         # CD-2: the failure body names its request and says whether to send it again; the body value is preferred
