@@ -1933,6 +1933,118 @@ mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+    // Loopback-only, unencrypted test protocol. Frame complete MySQL packets rather
+    // than guessing at TCP write boundaries. Arm once, after the fixture's setup.
+    const DROP_COMMIT_ACK: usize = 1;
+    const WITHHOLD_COMMIT: usize = 2;
+
+    struct MysqlCommitFault {
+        address: std::net::SocketAddr,
+        armed: Arc<AtomicUsize>,
+        observed: tokio::sync::mpsc::UnboundedReceiver<usize>,
+        task: tokio::task::JoinHandle<()>,
+    }
+
+    impl Drop for MysqlCommitFault {
+        fn drop(&mut self) {
+            self.task.abort();
+        }
+    }
+
+    async fn mysql_packet(reader: &mut (impl tokio::io::AsyncRead + Unpin)) -> std::io::Result<Vec<u8>> {
+        let mut header = [0u8; 4];
+        reader.read_exact(&mut header).await?;
+        let len = usize::from(header[0]) | (usize::from(header[1]) << 8) | (usize::from(header[2]) << 16);
+        let mut packet = vec![0u8; len + 4];
+        packet[..4].copy_from_slice(&header);
+        reader.read_exact(&mut packet[4..]).await?;
+        Ok(packet)
+    }
+
+    async fn relay_mysql_commit_fault(
+        client: tokio::net::TcpStream,
+        upstream: &str,
+        armed: Arc<AtomicUsize>,
+        observed: tokio::sync::mpsc::UnboundedSender<usize>,
+    ) -> std::io::Result<()> {
+        let server = tokio::net::TcpStream::connect(upstream).await?;
+        client.set_nodelay(true)?;
+        server.set_nodelay(true)?;
+        let (mut cr, mut cw) = client.into_split();
+        let (mut sr, mut sw) = server.into_split();
+        let awaiting_commit_ack = std::sync::atomic::AtomicBool::new(false);
+        let front = async {
+            loop {
+                let packet = mysql_packet(&mut cr).await?;
+                // COM_QUERY, sequence zero, exact COMMIT command (not a substring
+                // in a SQL statement, prepared parameter, or authentication packet).
+                if packet.get(3..5) == Some(&[0, 3]) && packet[5..].eq_ignore_ascii_case(b"COMMIT") {
+                    match armed.swap(0, Ordering::SeqCst) {
+                        WITHHOLD_COMMIT => {
+                            let _ = observed.send(WITHHOLD_COMMIT);
+                            return Ok(());
+                        }
+                        DROP_COMMIT_ACK => awaiting_commit_ack.store(true, Ordering::SeqCst),
+                        _ => {}
+                    }
+                }
+                sw.write_all(&packet).await?;
+            }
+        };
+        let back = async {
+            loop {
+                let packet = mysql_packet(&mut sr).await?;
+                if awaiting_commit_ack.swap(false, Ordering::SeqCst) {
+                    // A successful COM_QUERY COMMIT returns an OK packet, sequence 1.
+                    // Do not report an error packet as proof of a committed outcome.
+                    if packet.get(3..5) == Some(&[1, 0]) {
+                        let _ = observed.send(DROP_COMMIT_ACK);
+                        return Ok(());
+                    }
+                }
+                cw.write_all(&packet).await?;
+            }
+        };
+        tokio::select! {
+            result = front => result,
+            result = back => result,
+        }
+    }
+
+    impl MysqlCommitFault {
+        async fn start(upstream: String) -> Self {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let armed = Arc::new(AtomicUsize::new(0));
+            let (sender, observed) = tokio::sync::mpsc::unbounded_channel();
+            let state = armed.clone();
+            let task = tokio::spawn(async move {
+                let mut connections = tokio::task::JoinSet::new();
+                loop {
+                    tokio::select! {
+                        accepted = listener.accept() => {
+                            let Ok((client, _)) = accepted else { break };
+                            let (upstream, state, sender) = (upstream.clone(), state.clone(), sender.clone());
+                            connections.spawn(async move {
+                                let _ = relay_mysql_commit_fault(client, &upstream, state, sender).await;
+                            });
+                        }
+                        _ = connections.join_next(), if !connections.is_empty() => {}
+                    }
+                }
+            });
+            Self { address, armed, observed, task }
+        }
+
+        fn arm(&self, fault: usize) {
+            assert_eq!(self.armed.swap(fault, Ordering::SeqCst), 0);
+        }
+
+        async fn confirm(&mut self, fault: usize) {
+            assert_eq!(tokio::time::timeout(Duration::from_secs(5), self.observed.recv()).await.unwrap(), Some(fault));
+        }
+    }
+
     #[tokio::test]
     async fn stalled_heartbeat_cannot_outlive_the_outage_budget() {
         let deadline = tokio::time::Instant::now() + Duration::from_millis(20);
@@ -2059,7 +2171,12 @@ operation job incrementJob {
                 .unwrap();
         }
         let endpoint = url.split_once('@').unwrap().1.split('/').next().unwrap();
-        let driver = MysqlDriver::from_url(&format!("mysql://aip_t_jobs_rt:jobs_test_only@{endpoint}/{SOURCE}")).unwrap();
+        let mut commit_fault = MysqlCommitFault::start(endpoint.to_owned()).await;
+        let driver = MysqlDriver::from_url_with_ca(
+            &format!("mysql://aip_t_jobs_rt:jobs_test_only@{}/{SOURCE}?sslmode=disable", commit_fault.address),
+            None,
+        )
+        .unwrap();
         let fence = MysqlDeploymentFence::from_fingerprint(META, SOURCE, &digest, &fingerprint).unwrap();
         let backend = Arc::new(MysqlBackend::new(driver.clone(), fence.clone()));
         let dir = Dir(std::env::temp_dir().join(format!("aip-jobs-unit-{}", std::process::id())));
@@ -2179,12 +2296,17 @@ operation job incrementJob {
         let denied: Option<i64> = setup.query_first(format!("SELECT views FROM `{SOURCE}`.video WHERE id=11")).await.unwrap();
         assert_eq!(denied, Some(0));
         let mut receipt = None;
-        runtime.settle_attempt(&next, Ok(json!({"count":1})), false, None, None, &mut receipt).await.unwrap();
+        commit_fault.arm(DROP_COMMIT_ACK);
+        assert_eq!(
+            runtime.settle_attempt(&next, Ok(json!({"count":1})), false, None, None, &mut receipt).await,
+            Err("WIRE.COMMIT_UNKNOWN")
+        );
+        commit_fault.confirm(DROP_COMMIT_ACK).await;
         let expected = receipt.unwrap();
         assert_eq!(expected.0, "SUCCEEDED");
         assert!(expected.3.is_none());
-        // Simulate losing the acknowledgement of a committed settlement. Only
-        // the exact stored receipt for this attempt can be reconciled.
+        // The real server acknowledged COMMIT, but the client never saw it.
+        // Only the exact stored receipt for this attempt can be reconciled.
         runtime.settle_attempt(&next, Ok(json!({"count":99})), false, None, Some(&expected), &mut None).await.unwrap();
         let mut wrong = expected.clone();
         wrong.2 += 1;
@@ -2196,6 +2318,23 @@ operation job incrementJob {
         assert_eq!(status["run"]["state"], "SUCCEEDED");
         assert!(status["run"]["output"].is_null());
         assert_eq!(post(address, "/jobs/result", &contract, Some(1), json!({"id":id})).await["output"], json!({"count":1}));
+        // In the opposite fault, the server never sees COMMIT. The production
+        // settlement loop must retry the outcome on the same lease, not run the worker again.
+        let mut withheld = request.clone();
+        withheld["key"] = json!("withheld-settlement");
+        let accepted = post(address, "/jobs/enqueue", &contract, Some(1), withheld).await;
+        let withheld_id = accepted["run"]["id"].as_str().unwrap();
+        let withheld_lease = store.claim(&mut conn, "test-dispatcher-withheld").await.unwrap().unwrap();
+        assert_eq!(withheld_lease.run_id.to_string(), withheld_id);
+        commit_fault.arm(WITHHOLD_COMMIT);
+        runtime.settle(&withheld_lease, Ok(json!({"count":2})), false, None).await.unwrap();
+        commit_fault.confirm(WITHHOLD_COMMIT).await;
+        let withheld_status = store.status(&mut conn, withheld_id, &withheld_lease.owner).await.unwrap().unwrap();
+        assert_eq!(withheld_status.state, "SUCCEEDED");
+        assert_eq!(withheld_status.attempt, 1);
+        assert_eq!(post(address, "/jobs/result", &contract, Some(1), json!({"id":withheld_id})).await["output"], json!({"count":2}));
+        assert_eq!(setup.query_first::<i64, _>(format!("SELECT views FROM `{SOURCE}`.video WHERE id=10")).await.unwrap(), Some(1));
+
         let mut uncertain = request.clone();
         uncertain["key"] = json!("uncertain-settlement");
         let accepted = post(address, "/jobs/enqueue", &contract, Some(1), uncertain).await;
