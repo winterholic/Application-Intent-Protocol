@@ -73,6 +73,12 @@ resource Reservation {
   unique owner, code
   expose create { allow owner = actor; fields owner, code }
 }
+resource ConflictRecord {
+  fields { id: Id; owner: Member; code: Text(1..20); visible: Bool }
+  rows read when owner = actor and visible = true
+  unique owner, code
+  expose create { allow owner = actor; fields owner, code, visible }
+}
 resource Secret {
   fields { id: Id; owner: Member; label: Text(1..20) }
   rows read when owner = actor
@@ -557,4 +563,42 @@ async fn composite_unique_index_is_available_to_postgres_lookup_planner() {
     let lines: Vec<String> = rows.iter().map(|row| row.get(0)).collect();
     assert!(lines.iter().any(|line| line.contains("reservation_unique_0")), "{lines:?}");
     assert!(lines.iter().any(|line| line.contains("Index Cond:") && line.contains("owner_id") && line.contains("code")), "{lines:?}");
+}
+
+#[tokio::test]
+async fn conflict_lookup_locks_only_visible_rows_and_masks_absence() {
+    let facts = facts().await;
+    let mut conn = db().await;
+    let schema = sqlgen::schema();
+    conn.batch_execute(&format!(
+        "INSERT INTO {schema}.conflict_record (owner_id, code, visible) VALUES (37, 'visible', true), (37, 'hidden', false)"
+    ))
+    .await
+    .unwrap();
+    let caller = Caller { actor_id: Some(37), now: "2026-11-21T00:00:00Z".into() };
+    let tx = conn.transaction().await.unwrap();
+    let lookup = |code: &str| json!({"owner":"37","code":code});
+    let visible = lookup("visible");
+    let id = spike_v3_write::conflict::lock_visible_conflict(
+        &tx, &facts, "ConflictRecord", &["owner", "code"], visible.as_object().unwrap(), &caller, IdWire::DecimalString,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    for code in ["hidden", "absent"] {
+        let values = lookup(code);
+        assert!(
+            spike_v3_write::conflict::lock_visible_conflict(
+                &tx, &facts, "ConflictRecord", &["owner", "code"], values.as_object().unwrap(), &caller, IdWire::DecimalString,
+            )
+            .await
+            .unwrap()
+            .is_none()
+        );
+    }
+    let other = db().await;
+    let locked = other.query_one(&format!("SELECT id FROM {schema}.conflict_record WHERE id = {id} FOR UPDATE NOWAIT"), &[]).await;
+    assert_eq!(locked.unwrap_err().code().unwrap().code(), "55P03");
+    tx.rollback().await.unwrap();
+    assert!(other.query_one(&format!("SELECT id FROM {schema}.conflict_record WHERE id = {id} FOR UPDATE NOWAIT"), &[]).await.is_ok());
 }

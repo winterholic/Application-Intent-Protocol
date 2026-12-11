@@ -1,7 +1,12 @@
 //! Internal preflight for a future opt-in natural-key write. Not a public wire operation.
-use super::{literal, rej, Src};
+use super::{column, ensure_refs_readable, internal, literal, rej, typed_query, write_err, Knobs, Src};
 use serde_json::{Map, Value};
-use spike_v2_read::{id_wire::IdWire, plan::Reject};
+use spike_v2_read::{
+    id_wire::{EntityId, IdWire},
+    plan::{Caller, Reject},
+    sqlgen::{Ctx, Env},
+};
+use tokio_postgres::Transaction;
 use std::collections::BTreeSet;
 
 /// Resolve a server-declared ordered unique key against a fully supplied create candidate.
@@ -47,6 +52,50 @@ pub fn conflict_values(
         parsed.push((field.to_string(), literal(facts, resource, field, value, wire)?));
     }
     Ok(parsed)
+}
+
+/// Internal PostgreSQL lookup for a server-selected key. The caller must still authorize
+/// create and the declared update transition; a missing visible row is not proof of
+/// absence. The unique constraint must arbitrate concurrent inserts. Never expose this
+/// intermediate result to a client or reuse the ID outside this transaction.
+pub async fn lock_visible_conflict(
+    tx: &Transaction<'_>,
+    facts: &Value,
+    resource: &str,
+    declared_key: &[&str],
+    values: &Map<String, Value>,
+    caller: &Caller,
+    wire: IdWire,
+) -> Result<Option<EntityId>, Reject> {
+    if !facts["externalStorage"].is_null() {
+        return rej("WIRE.ADAPTER_UNSUPPORTED", "conflict lookup requires managed PostgreSQL storage");
+    }
+    let key = conflict_values(facts, resource, declared_key, values, wire)?;
+    let rf = &facts["resources"][resource];
+    if rf["fields"].get("id").is_none() || !rf["fieldRead"]["id"].is_null() || declared_key.iter().any(|field| !rf["fieldRead"][*field].is_null()) {
+        return rej("WIRE.POLICY_FIELD_NOT_FILTERABLE", "conflict lookup requires unguarded identity and key fields");
+    }
+    let knobs = Knobs::default();
+    ensure_refs_readable(tx, facts, resource, &key, caller, &knobs, |_, _| " FOR SHARE OF t").await?;
+    let mut cx = Ctx::new(facts, caller.actor_id, &caller.now);
+    cx.lock_reads = true;
+    let env = Env { this: Some(("t".into(), resource.to_string())), ..Default::default() };
+    let mut conditions = vec![cx.cond(&rf["rowRead"], &env).map_err(internal)?];
+    for (field, src) in key {
+        let Src::Lit(value, cast) = src else {
+            return rej("WIRE.BAD_VALUE", "conflict key requires literal values");
+        };
+        let col = column(facts, resource, &field).ok_or_else(|| internal("conflict key column missing"))?;
+        let param = cx.params.bind(Some(value), cast);
+        conditions.push(format!("t.{col} = {param}"));
+    }
+    let sql = format!("SELECT t.id FROM {} t WHERE {} LIMIT 2 FOR UPDATE OF t", cx.table(resource), conditions.join(" AND "));
+    let rows = typed_query(tx, &sql, &cx.params.values).await.map_err(|e| write_err("conflict lookup", e))?;
+    match rows.as_slice() {
+        [] => Ok(None),
+        [row] => Ok(Some(row.get(0))),
+        _ => rej("WIRE.INTERNAL", "declared conflict key is not unique"),
+    }
 }
 
 #[cfg(test)]
