@@ -1320,6 +1320,11 @@ async fn ensure_refs_readable(
 }
 
 /// expose create의 allow를 새 행에 대해 평가하며 한 행씩 넣는다. allow 거짓이면 FORBIDDEN.
+enum CreateAttempt {
+    Created(Option<EntityId>),
+    Conflict,
+}
+
 async fn create_row(
     tx: &Transaction<'_>,
     facts: &Value,
@@ -1328,6 +1333,21 @@ async fn create_row(
     caller: &Caller,
     knobs: &Knobs,
 ) -> Result<Option<EntityId>, Reject> {
+    match create_row_with_conflict(tx, facts, target, values, caller, knobs, None).await? {
+        CreateAttempt::Created(id) => Ok(id),
+        CreateAttempt::Conflict => Err(internal("unexpected create conflict")),
+    }
+}
+
+async fn create_row_with_conflict(
+    tx: &Transaction<'_>,
+    facts: &Value,
+    target: &str,
+    values: &[(String, Src)],
+    caller: &Caller,
+    knobs: &Knobs,
+    conflict_key: Option<&[&str]>,
+) -> Result<CreateAttempt, Reject> {
     let ec = &facts["resources"][target]["exposeCreate"];
     let mut cx = Ctx::new(facts, caller.actor_id, &caller.now);
     cx.lock_reads = !knobs.skip_policy_lock;
@@ -1390,6 +1410,36 @@ async fn create_row(
     let has_id = facts["resources"][target]["fields"].get("id").is_some();
     let returning = if has_id { "id" } else { "1" };
     let overriding = if cols.contains(&"id".to_string()) { " OVERRIDING SYSTEM VALUE" } else { "" };
+    if let Some(key) = conflict_key {
+        if external || !has_id || key.is_empty() {
+            return rej("WIRE.ADAPTER_UNSUPPORTED", "conflict insertion requires a managed resource with id");
+        }
+        let conflict_cols = key
+            .iter()
+            .map(|field| column(facts, target, field).ok_or_else(|| internal("conflict column missing")))
+            .collect::<Result<Vec<_>, _>>()?
+            .join(", ");
+        let projection = cols.iter().map(|c| format!("v.{c}")).collect::<Vec<_>>().join(", ");
+        // Preserve candidate authorization before unique-key arbitration. A missing
+        // inserted row is a conflict only when the authorized candidate existed.
+        let sql = format!(
+            "WITH candidate AS MATERIALIZED (SELECT {projection} FROM (SELECT {}{from}) v WHERE {allow}), \
+             inserted AS (INSERT INTO {}{insert_cols}{overriding} SELECT {projection} FROM candidate v WHERE TRUE \
+             ON CONFLICT ({conflict_cols}) DO NOTHING RETURNING id) \
+             SELECT (SELECT id FROM inserted), EXISTS (SELECT 1 FROM candidate)",
+            exprs.join(", "),
+            table(target)
+        );
+        let rows = typed_query(tx, &sql, &cx.params.values).await.map_err(|e| write_err("conflict create", e))?;
+        let row = rows.first().ok_or_else(|| internal("conflict create result missing"))?;
+        if !row.get::<_, bool>(1) {
+            return rej("WIRE.FORBIDDEN", format!("`{target}` 생성 권한 없음"));
+        }
+        return Ok(match row.get::<_, Option<EntityId>>(0) {
+            Some(id) => CreateAttempt::Created(Some(id)),
+            None => CreateAttempt::Conflict,
+        });
+    }
     let sql = format!(
         "INSERT INTO {}{insert_cols}{overriding} SELECT {} FROM (SELECT {}{from}) v WHERE {allow} RETURNING {returning}",
         table(target),
@@ -1414,7 +1464,7 @@ async fn create_row(
             return rej("WIRE.FORBIDDEN", "DB 기본값 적용 후 생성 권한 없음");
         }
     }
-    Ok(id)
+    Ok(CreateAttempt::Created(id))
 }
 
 /// allow의 최상위 AND 항 가운데 `omitted` 필드를 읽지 않는 것만 모은 조건. 그런 항이 없으면 항상 참이다.

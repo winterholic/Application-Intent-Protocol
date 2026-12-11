@@ -1,8 +1,11 @@
 //! Internal preflight for a future opt-in natural-key write. Not a public wire operation.
-use super::{column, ensure_refs_readable, internal, literal, rej, typed_query, write_err, Knobs, Src};
-use serde_json::{Map, Value};
+use super::{
+    apply_in_with_wire, apply_input, column, create_literals, create_row_with_conflict, ensure_refs_readable, exposed, internal, keys, literal, rej,
+    typed_query, write_err, Applied, CreateAttempt, Knobs, Src,
+};
+use serde_json::{json, Map, Value};
 use spike_v2_read::{
-    id_wire::{EntityId, IdWire},
+    id_wire::{emit_entity_id, EntityId, IdWire},
     plan::{Caller, Reject},
     sqlgen::{Ctx, Env},
 };
@@ -98,10 +101,88 @@ pub async fn lock_visible_conflict(
     }
 }
 
+/// A server-owned definition binding; never construct it from caller-provided
+/// resource, key or transition names.
+pub struct UpsertSpec<'a> {
+    pub resource: &'a str,
+    pub key: &'a [&'a str],
+    pub transition: &'a str,
+}
+
+#[derive(Debug)]
+pub enum UpsertOutcome {
+    Created(EntityId),
+    Updated(Applied),
+}
+
+/// Internal first execution slice. Requires a managed PostgreSQL SERIALIZABLE
+/// transaction. The caller owns deadline, retry, journal, checks_in and commit;
+/// roll back the entire transaction on any rejection. Not a public wire route.
+pub async fn upsert_in(
+    tx: &Transaction<'_>,
+    facts: &Value,
+    spec: &UpsertSpec<'_>,
+    candidate: &Map<String, Value>,
+    update: &Map<String, Value>,
+    caller: &Caller,
+    wire: IdWire,
+) -> Result<UpsertOutcome, Reject> {
+    let resource = spec.resource;
+    let rf = &facts["resources"][resource];
+    if !facts["externalStorage"].is_null()
+        || rf["fields"].as_object().is_some_and(|fields| fields.values().any(|field| field.get("encrypted").is_some()))
+    {
+        return rej("WIRE.ADAPTER_UNSUPPORTED", "upsert requires managed unencrypted storage");
+    }
+    conflict_values(facts, resource, spec.key, candidate, wire)?;
+    if rf["fields"].get("id").is_none() || !rf["fieldRead"]["id"].is_null() || spec.key.iter().any(|field| !rf["fieldRead"][*field].is_null()) {
+        return rej("WIRE.POLICY_FIELD_NOT_FILTERABLE", "upsert requires unguarded identity and key fields");
+    }
+    let name = format!("{resource}.{}", spec.transition);
+    let (res, tr, ex) = exposed(facts, &name)?;
+    let transition = &rf["transitions"][tr];
+    if res != resource
+        || ex["internal"] == true
+        || !ex["target"].as_array().is_some_and(|forms| forms.iter().any(|form| form == "id"))
+        || transition["delete"] == true
+        || transition["effects"].as_array().is_some_and(|effects| !effects.is_empty())
+        || spec.key.iter().any(|field| {
+            transition["to"].get(*field).is_some()
+                || transition["patch"].as_array().is_some_and(|fields| fields.iter().any(|name| name.as_str() == Some(*field)))
+        })
+    {
+        return rej("WIRE.UNSUPPORTED", "upsert transition must preserve the key and have no effects");
+    }
+    keys(update, &["values", "expect", "input"], "upsert update")?;
+    apply_input(facts, res, tr, update, wire)?;
+    let row = create_literals(facts, resource, candidate, wire)?;
+    let isolation: String = tx.query_one("SHOW transaction_isolation", &[]).await.map_err(|e| write_err("upsert isolation", e))?.get(0);
+    if isolation != "serializable" {
+        return rej("WIRE.UNSUPPORTED", "upsert requires serializable transaction");
+    }
+    let knobs = Knobs::default();
+    ensure_refs_readable(tx, facts, resource, &row, caller, &knobs, |_, _| " FOR SHARE OF t").await?;
+    match create_row_with_conflict(tx, facts, resource, &row, caller, &knobs, Some(spec.key)).await? {
+        CreateAttempt::Created(Some(id)) => Ok(UpsertOutcome::Created(id)),
+        CreateAttempt::Created(None) => Err(internal("upsert created row without id")),
+        CreateAttempt::Conflict => {
+            let Some(id) = lock_visible_conflict(tx, facts, resource, spec.key, candidate, caller, wire).await? else {
+                // Same generic unique-conflict result as normal create. Never return
+                // an invisible ID or treat a missing visible match as permission.
+                return rej("WIRE.ALREADY_EXISTS", "unique constraint conflict");
+            };
+            let mut request = update.clone();
+            request.insert("apply".into(), json!(name));
+            request.insert("target".into(), json!({"ids":[emit_entity_id(id, wire)?]}));
+            let result = apply_in_with_wire(tx, facts, &Value::Object(request), caller, &knobs, wire).await?;
+            Ok(UpsertOutcome::Updated(result))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn facts() -> Value {
         spike_v1_fixture::load_str(

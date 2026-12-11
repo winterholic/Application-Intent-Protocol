@@ -79,6 +79,15 @@ resource ConflictRecord {
   unique owner, code
   expose create { allow owner = actor; fields owner, code, visible }
 }
+resource UpsertRecord {
+  fields { id: Id; owner: Member; code: Text(1..20); label: Text(1..20) }
+  rows read when owner = actor and label != "hidden"
+  unique owner, code
+  unique label
+  expose create { allow owner = actor and label != "denied"; fields owner, code, label }
+  transition revise { from true; allow owner = actor and label != "locked"; to label = "updated" }
+  expose apply revise { target id; bulk maxRows 1 }
+}
 resource Secret {
   fields { id: Id; owner: Member; label: Text(1..20) }
   rows read when owner = actor
@@ -611,4 +620,60 @@ async fn conflict_lookup_locks_only_visible_rows_and_masks_absence() {
     assert_eq!(locked.unwrap_err().code().unwrap().code(), "55P03");
     tx.rollback().await.unwrap();
     assert!(other.query_one(&format!("SELECT id FROM {schema}.conflict_record WHERE id = {id} FOR UPDATE NOWAIT"), &[]).await.is_ok());
+}
+
+#[tokio::test]
+async fn internal_upsert_preserves_both_authorization_gates_and_conflict_target() {
+    use spike_v3_write::conflict::{upsert_in, UpsertOutcome, UpsertSpec};
+    let facts = facts().await;
+    let mut conn = db().await;
+    let schema = sqlgen::schema();
+    conn.batch_execute(&format!(
+        "INSERT INTO {schema}.upsert_record (owner_id, code, label) VALUES (36, 'hidden-key', 'hidden'), (36, 'locked-key', 'locked')"
+    ))
+    .await
+    .unwrap();
+    let caller = Caller { actor_id: Some(36), now: "2026-11-21T00:00:00Z".into() };
+    let spec = UpsertSpec { resource: "UpsertRecord", key: &["owner", "code"], transition: "revise" };
+    let update = serde_json::Map::new();
+    let create = |code: &str, label: &str| json!({"owner":"36","code":code,"label":label});
+    for (key, label, expected) in [
+        ("new-key", "new-label", "created"),
+        ("new-key", "denied", "WIRE.FORBIDDEN"),
+        ("absent-key", "denied", "WIRE.FORBIDDEN"),
+        ("new-key", "candidate", "updated"),
+        ("hidden-key", "candidate", "WIRE.ALREADY_EXISTS"),
+        ("locked-key", "candidate", "WIRE.FORBIDDEN"),
+        ("other-key", "updated", "WIRE.ALREADY_EXISTS"),
+    ] {
+        let tx = conn.build_transaction().isolation_level(tokio_postgres::IsolationLevel::Serializable).start().await.unwrap();
+        let candidate = create(key, label);
+        let result = upsert_in(&tx, &facts, &spec, candidate.as_object().unwrap(), &update, &caller, IdWire::DecimalString).await;
+        match result {
+            Ok(UpsertOutcome::Created(_)) => {
+                assert_eq!(expected, "created");
+                spike_v3_write::checks_in(&tx, &facts, &caller, &Knobs::default()).await.unwrap();
+                tx.commit().await.unwrap();
+            }
+            Ok(UpsertOutcome::Updated(applied)) => {
+                assert_eq!(expected, "updated");
+                assert_eq!(applied.changed.len(), 1);
+                spike_v3_write::checks_in(&tx, &facts, &caller, &Knobs::default()).await.unwrap();
+                tx.commit().await.unwrap();
+            }
+            Err(error) => {
+                assert_eq!(error.code, expected, "{key}: {}", error.msg);
+                tx.rollback().await.unwrap();
+            }
+        }
+    }
+    let rows = conn
+        .query(&format!("SELECT code, label FROM {schema}.upsert_record WHERE owner_id = 36 ORDER BY code"), &[])
+        .await
+        .unwrap();
+    let actual: Vec<(String, String)> = rows.iter().map(|row| (row.get(0), row.get(1))).collect();
+    assert_eq!(
+        actual,
+        vec![("hidden-key".into(), "hidden".into()), ("locked-key".into(), "locked".into()), ("new-key".into(), "updated".into())]
+    );
 }
