@@ -1994,13 +1994,11 @@ mod tests {
         let back = async {
             loop {
                 let packet = mysql_packet(&mut sr).await?;
-                if awaiting_commit_ack.swap(false, Ordering::SeqCst) {
-                    // A successful COM_QUERY COMMIT returns an OK packet, sequence 1.
-                    // Do not report an error packet as proof of a committed outcome.
-                    if packet.get(3..5) == Some(&[1, 0]) {
-                        let _ = observed.send(DROP_COMMIT_ACK);
-                        return Ok(());
-                    }
+                // A successful COM_QUERY COMMIT returns an OK packet, sequence 1.
+                // Do not report an error packet as proof of a committed outcome.
+                if awaiting_commit_ack.swap(false, Ordering::SeqCst) && packet.get(3..5) == Some(&[1, 0]) {
+                    let _ = observed.send(DROP_COMMIT_ACK);
+                    return Ok(());
                 }
                 cw.write_all(&packet).await?;
             }
