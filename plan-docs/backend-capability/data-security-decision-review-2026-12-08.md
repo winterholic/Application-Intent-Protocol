@@ -52,3 +52,7 @@ SEC-03: reuse existing named predicates and access declarations before adding a 
 | SEC-14 | Explicit authorization, managed jobs/files and expiry primitives can support an app-owned lifecycle; no automatic export/erase or legal compliance guarantee. |
 
 All SEC entries need concrete product tests; this audit does not mark them DONE. Follow [stabilization record](../enhancement-20261206.md) instead of duplicating previous SEC/RUN work. No new production DDL, release or external provider mutation.
+
+### DATA-21 implementation boundary (2026-12-11)
+
+The V3 `conflict::conflict_values` helper preflights a server-selected declared ordered unique key against supplied create values. Initial slice excludes nullable/encrypted keys and limits types to Text, Int and Ref; no missing/defaulted key inference. This helper is not a route and grants no permission. The next execution slice must bind the same key to an explicitly exposed transition; resolve only within a transaction under existing row/field/reference and create/update authorization, with the physical constraint as a concurrency oracle. A different unique-constraint violation must not trigger the update branch. Preserve normal error/rollback/idempotency behavior and document adapter limitations. Do not wire historical command-language Upsert directly into the service.
