@@ -248,9 +248,13 @@ async fn authorize_chain(
 }
 
 async fn locked_lease(db: &impl GenericClient, rt: &Runtime, lease: &Lease) -> Result<()> {
-    let s = schema(rt)?;
-    db.query_opt(&format!("SELECT id FROM {s}.aip_jobs WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND state='RUNNING' AND lease_until>clock_timestamp() AND attempt_deadline>clock_timestamp() FOR UPDATE"),&[&lease.run_id,&lease.epoch,&lease.worker]).await.map_err(db_error)?.ok_or("WIRE.LEASE_LOST")?;
-    refresh_locked_lease_budget(db, rt, lease).await
+    lock_running_lease(db, schema(rt)?, lease).await
+}
+
+async fn lock_running_lease(db: &impl GenericClient, s: &str, lease: &Lease) -> Result<()> {
+    // The effect fence must bind the same owner as heartbeat and settlement.
+    db.query_opt(&format!("SELECT id FROM {s}.aip_jobs WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND owner=$4 AND state='RUNNING' AND lease_until>clock_timestamp() AND attempt_deadline>clock_timestamp() AND run_deadline>clock_timestamp() FOR UPDATE"),&[&lease.run_id,&lease.epoch,&lease.worker,&lease.owner]).await.map_err(db_error)?.ok_or("WIRE.LEASE_LOST")?;
+    refresh_lease_budget_in_schema(db, s, lease).await
 }
 
 // Read the DB clock after acquiring the row lock. A timestamp evaluated before
@@ -263,10 +267,13 @@ fn lease_statement_limits(remaining_ms: i64) -> Result<(i64, i64)> {
 }
 
 async fn refresh_locked_lease_budget(db: &impl GenericClient, rt: &Runtime, lease: &Lease) -> Result<()> {
-    let s = schema(rt)?;
+    refresh_lease_budget_in_schema(db, schema(rt)?, lease).await
+}
+
+async fn refresh_lease_budget_in_schema(db: &impl GenericClient, s: &str, lease: &Lease) -> Result<()> {
     let remaining: i64 = db.query_opt(
-        &format!("SELECT floor(extract(epoch FROM (LEAST(lease_until,attempt_deadline,run_deadline)-clock_timestamp()))*1000)::bigint FROM {s}.aip_jobs WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND state='RUNNING'"),
-        &[&lease.run_id, &lease.epoch, &lease.worker],
+        &format!("SELECT floor(extract(epoch FROM (LEAST(lease_until,attempt_deadline,run_deadline)-clock_timestamp()))*1000)::bigint FROM {s}.aip_jobs WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND owner=$4 AND state='RUNNING'"),
+        &[&lease.run_id, &lease.epoch, &lease.worker, &lease.owner],
     ).await.map_err(db_error)?.ok_or("WIRE.LEASE_LOST")?.get(0);
     let (statement, lock) = lease_statement_limits(remaining)?;
     db.batch_execute(&format!("SET LOCAL statement_timeout='{statement}ms'; SET LOCAL lock_timeout='{lock}ms'")).await.map_err(db_error)?;
@@ -275,7 +282,58 @@ async fn refresh_locked_lease_budget(db: &impl GenericClient, rt: &Runtime, leas
 
 #[cfg(test)]
 mod lease_budget_tests {
-    use super::lease_statement_limits;
+    use super::{lease_statement_limits, lock_running_lease, refresh_lease_budget_in_schema, Lease};
+
+    #[tokio::test]
+    async fn effect_lease_fence_checks_owner_epoch_and_all_deadlines() {
+        let mut db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+        let tx = db.transaction().await.unwrap();
+        // Temporary table: no global schema changes and no interaction with live job runners.
+        tx.batch_execute(
+            "CREATE TEMP TABLE aip_jobs(id uuid PRIMARY KEY, lease_epoch bigint, lease_owner text, owner text, state text, \
+             lease_until timestamptz, attempt_deadline timestamptz, run_deadline timestamptz)",
+        )
+        .await
+        .unwrap();
+        let mut lease = Lease {
+            run_id: uuid::Uuid::new_v4(),
+            epoch: 7,
+            worker: "worker".into(),
+            owner: "owner".into(),
+            actor: 1,
+            grant: serde_json::json!({}),
+            operation: "job".into(),
+            contract: String::new(),
+            deployment: String::new(),
+            implementation: String::new(),
+            input: serde_json::json!({}),
+            attempt: 1,
+            run_deadline: String::new(),
+            trace_id: None,
+        };
+        tx.execute(
+            "INSERT INTO pg_temp.aip_jobs VALUES ($1,$2,$3,$4,'RUNNING',clock_timestamp()+interval '60 seconds', \
+             clock_timestamp()+interval '60 seconds',clock_timestamp()+interval '60 seconds')",
+            &[&lease.run_id, &lease.epoch, &lease.worker, &lease.owner],
+        )
+        .await
+        .unwrap();
+        assert_eq!(lock_running_lease(&tx, "pg_temp", &lease).await, Ok(()));
+        lease.owner = "other".into();
+        assert_eq!(lock_running_lease(&tx, "pg_temp", &lease).await, Err("WIRE.LEASE_LOST"));
+        assert_eq!(refresh_lease_budget_in_schema(&tx, "pg_temp", &lease).await, Err("WIRE.LEASE_LOST"));
+        lease.owner = "owner".into();
+        lease.epoch += 1;
+        assert_eq!(lock_running_lease(&tx, "pg_temp", &lease).await, Err("WIRE.LEASE_LOST"));
+        lease.epoch -= 1;
+        for column in ["lease_until", "attempt_deadline", "run_deadline"] {
+            tx.batch_execute(&format!("UPDATE pg_temp.aip_jobs SET {column}=clock_timestamp()-interval '1 second'")).await.unwrap();
+            assert_eq!(lock_running_lease(&tx, "pg_temp", &lease).await, Err("WIRE.LEASE_LOST"));
+            assert_eq!(refresh_lease_budget_in_schema(&tx, "pg_temp", &lease).await, Err("WIRE.LEASE_LOST"));
+            tx.batch_execute(&format!("UPDATE pg_temp.aip_jobs SET {column}=clock_timestamp()+interval '60 seconds'")).await.unwrap();
+        }
+        tx.rollback().await.unwrap();
+    }
 
     #[test]
     fn lease_budget_never_extends_the_guard_limits_or_disables_timeout() {

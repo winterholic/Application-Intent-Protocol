@@ -156,3 +156,5 @@
 - 183b16f7 SEC-13/14, RUN-10/11: PG HTTP settlement 전에 lease뿐 아니라 active authorization chain과 implementation 재검증. query-only integration은 MySQL과 같이 동일 digest로 재실행 가능하게 하고 InvalidQuery를 BAD_VALUE로 분류. 일반 mutation의 unresolved intent 차단 및 webhook stable ID 유지. query marker 허용 범위 회귀 추가.
 - 9355107c CI 최종 14 success/2 cancelled(Verify, Release Gate). beacd7f1 CI는 문서 후속 push로 취소. 7e30d9ca CI에서 포맷 실패 확인, 새 두 코드 커밋의 fmt/build/clippy/실DB/실worker fault injection은 미검증. PG native Redis/Mongo durable dispatch는 이번 비교의 공통 경로가 아니며 신규 기능을 추가하지 않음.
 - 다음: 최신 head CI 결과 기준 실제 실패 우선 처리. nested worker spawn/실행 중단 및 HTTP auth revocation fault-injection을 실DB에서 검증. RELEASE_BLOCKED 유지, 출시/태그/패키지 게시/운영 DB 변경 없음.
+
+- SEC-12/14/15, RUN-09/12: PostgreSQL durable effect lease lock/budget now includes owner fence consistently with Store heartbeat and settlement; run deadline checked before row lock and again in post-lock remaining time. Isolated temp-table DB regression checks wrong owner, epoch and lease/attempt/run deadline expiry. No retry policy expansion; new CI pending.
