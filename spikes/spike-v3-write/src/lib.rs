@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 use tokio_postgres::{types::ToSql, Client, Transaction};
 
-mod sealed;
 pub mod conflict;
+mod sealed;
 
 /// Return a PostgreSQL-safe identifier for a mapped field. V2 read plans quote
 /// identifiers at their SQL boundary; V3 builds write SQL directly, so it must
