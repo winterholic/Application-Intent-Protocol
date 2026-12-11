@@ -123,12 +123,12 @@ fn shape_extension_failure(result: &mut Value, developer: bool) -> Option<String
 fn read_extension_failure(error: Reject, generic: &str) -> Value {
     let mut result = json!({"ok":false,"code":error.code,"msg":generic});
     if error.code == "WIRE.EXTENSION_REJECTED" {
-        if let Some((code, text)) = spike_v4_worker::write::untag(&error.msg) {
-            if spike_v4_worker::write::valid_app_code(code) && spike_v4_worker::write::valid_reject_message(text) {
-                result["appCode"] = json!(code);
-                result["msg"] = json!(text);
-                return result;
-            }
+        let business = spike_v4_worker::write::untag(&error.msg)
+            .filter(|(code, text)| spike_v4_worker::write::valid_app_code(code) && spike_v4_worker::write::valid_reject_message(text));
+        if let Some((code, text)) = business {
+            result["appCode"] = json!(code);
+            result["msg"] = json!(text);
+            return result;
         }
         result["code"] = json!("WIRE.EXTENSION_ERROR");
     }
@@ -2273,7 +2273,7 @@ async fn serve_request(
             result["contractFingerprint"] = json!(&*fingerprint);
         }
         // 커밋된 결과를 인증 거부로 바꾸면 클라이언트가 실제 쓰기 효과를 놓친다.
-        if let Some(session) = session.filter(|_| ["/read", "/extension", "/operation", "/capabilities"].contains(&path.as_str())) {
+        if let Some(session) = session.as_ref().filter(|_| ["/read", "/extension", "/operation", "/capabilities"].contains(&path.as_str())) {
             let remaining = session.remaining_ms();
             if remaining == 0 {
                 std::mem::drop(db);
@@ -2284,11 +2284,13 @@ async fn serve_request(
             }
         }
     }
-    if path == "/extension" && !write_extension && result["code"] == "WIRE.EXTENSION_REJECTED" {
-        if session.as_ref().is_some_and(|session| session.remaining_ms() == 0) {
-            std::mem::drop(db);
-            return reply(&mut w, &err("WIRE.TOKEN_EXPIRED", "읽는 동안 세션 만료")).await;
-        }
+    if path == "/extension"
+        && !write_extension
+        && result["code"] == "WIRE.EXTENSION_REJECTED"
+        && session.as_ref().is_some_and(|session| session.remaining_ms() == 0)
+    {
+        std::mem::drop(db);
+        return reply(&mut w, &err("WIRE.TOKEN_EXPIRED", "읽는 동안 세션 만료")).await;
     }
     let out = result.to_string();
     if result["ok"] != true {
