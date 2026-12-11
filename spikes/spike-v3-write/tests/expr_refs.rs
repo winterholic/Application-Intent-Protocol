@@ -580,21 +580,31 @@ async fn conflict_lookup_locks_only_visible_rows_and_masks_absence() {
     let lookup = |code: &str| json!({"owner":"37","code":code});
     let visible = lookup("visible");
     let id = spike_v3_write::conflict::lock_visible_conflict(
-        &tx, &facts, "ConflictRecord", &["owner", "code"], visible.as_object().unwrap(), &caller, IdWire::DecimalString,
+        &tx,
+        &facts,
+        "ConflictRecord",
+        &["owner", "code"],
+        visible.as_object().unwrap(),
+        &caller,
+        IdWire::DecimalString,
     )
     .await
     .unwrap()
     .unwrap();
     for code in ["hidden", "absent"] {
         let values = lookup(code);
-        assert!(
-            spike_v3_write::conflict::lock_visible_conflict(
-                &tx, &facts, "ConflictRecord", &["owner", "code"], values.as_object().unwrap(), &caller, IdWire::DecimalString,
-            )
-            .await
-            .unwrap()
-            .is_none()
-        );
+        assert!(spike_v3_write::conflict::lock_visible_conflict(
+            &tx,
+            &facts,
+            "ConflictRecord",
+            &["owner", "code"],
+            values.as_object().unwrap(),
+            &caller,
+            IdWire::DecimalString,
+        )
+        .await
+        .unwrap()
+        .is_none());
     }
     let other = db().await;
     let locked = other.query_one(&format!("SELECT id FROM {schema}.conflict_record WHERE id = {id} FOR UPDATE NOWAIT"), &[]).await;

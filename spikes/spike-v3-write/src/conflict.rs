@@ -6,8 +6,8 @@ use spike_v2_read::{
     plan::{Caller, Reject},
     sqlgen::{Ctx, Env},
 };
-use tokio_postgres::Transaction;
 use std::collections::BTreeSet;
+use tokio_postgres::Transaction;
 
 /// Resolve a server-declared ordered unique key against a fully supplied create candidate.
 /// The first slice deliberately excludes nullable, encrypted and non-Text/Int/Ref keys.
