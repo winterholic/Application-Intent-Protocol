@@ -45,11 +45,34 @@ export function createAuthTransport(options: {
   onUnauthorized?: () => void;
 }) {
   const fetchImpl = options.fetchImpl ?? fetch;
-  let refreshInFlight: Promise<string> | null = null;
+  let currentToken = options.state.getAccessToken();
+  let generation = 0;
+  let authChanging = false;
+  const priorTokens = new Set<string>();
+  let refreshInFlight: { generation: number; promise: Promise<string> } | null = null;
 
-  async function refresh(): Promise<string> {
-    if (refreshInFlight) return refreshInFlight;
-    refreshInFlight = (async () => {
+  const scopeError = () => Object.assign(new Error('authentication scope changed'), { code: 'CLIENT.SCOPE_CONFLICT' });
+  function observeState(): void {
+    const token = options.state.getAccessToken();
+    if (token !== currentToken) {
+      currentToken = token;
+      generation++;
+      priorTokens.clear();
+    }
+  }
+
+  function requireScope(expected: number): void {
+    observeState();
+    if (expected !== generation || authChanging) throw scopeError();
+  }
+
+  function refresh(): Promise<string> {
+    observeState();
+    if (authChanging) return Promise.reject(scopeError());
+    const expected = generation;
+    const original = currentToken;
+    if (refreshInFlight?.generation === expected) return refreshInFlight.promise;
+    const promise = (async () => {
       const base = options.baseUrl.replace(/\/$/, '');
       const response = await fetchImpl(`${base}/auth/reissue`, {
         method: 'POST',
@@ -61,51 +84,100 @@ export function createAuthTransport(options: {
       const body: unknown = await response.json();
       const token = body && typeof body === 'object' ? (body as Record<string, unknown>).access_token : undefined;
       if (typeof token !== 'string' || token.length === 0) {
-        // A refused reissue is also an HTTP 200 envelope; keep its wire code instead of calling it a protocol error.
         const record = body && typeof body === 'object' ? body as Record<string, unknown> : {};
         throw Object.assign(new Error(typeof record.msg === 'string' ? record.msg : 'AIP reissue response has no access token'), {
           code: typeof record.code === 'string' ? record.code : 'CLIENT.PROTOCOL_ERROR', status: response.status,
         });
       }
+      requireScope(expected);
+      // Only credentials rotated by this transport can be substituted for an SDK credential.
+      // External state changes and login/logout invalidate this bounded lineage.
+      if (original && original !== token) priorTokens.add(original);
+      if (priorTokens.size > 16) priorTokens.delete(priorTokens.values().next().value!);
+      currentToken = token;
       options.state.setAccessToken(token);
       return token;
-    })().finally(() => { refreshInFlight = null; });
-    return refreshInFlight;
+    })().finally(() => {
+      if (refreshInFlight?.promise === promise) refreshInFlight = null;
+    });
+    refreshInFlight = { generation: expected, promise };
+    return promise;
   }
 
   async function fetchWithRefresh(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-    const token = options.state.getAccessToken();
+    observeState();
+    const expected = generation;
+    requireScope(expected);
+    const token = currentToken;
+    const requestHeaders = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    const supplied = requestHeaders.get('Authorization');
+    if (supplied !== null && supplied !== `Bearer ${token}` &&
+        ![...priorTokens].some(previous => supplied === `Bearer ${previous}`)) throw scopeError();
     const send = (accessToken: string) => {
-      const headers = new Headers(init?.headers);
+      requireScope(expected);
+      const headers = new Headers(requestHeaders);
       if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
+      else headers.delete('Authorization');
       return fetchImpl(input, { ...init, headers, credentials: init?.credentials ?? 'include' });
     };
     const response = await send(token);
+    requireScope(expected);
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (!token || url.includes('/auth/reissue') || !(await accessTokenRefused(response))) return response;
+    if (!token || url.includes('/auth/reissue')) return response;
+    const refused = await accessTokenRefused(response);
+    requireScope(expected);
+    if (!refused) return response;
 
     try {
-      const nextToken = await refresh();
-      return await send(nextToken);
+      // A delayed refusal from the old credential must reuse the completed
+      // rotation, not spend the newly issued refresh cookie a second time.
+      const nextToken = currentToken !== token ? currentToken : await refresh();
+      requireScope(expected);
+      const retry = await send(nextToken);
+      requireScope(expected);
+      return retry;
     } catch (error) {
-      options.onUnauthorized?.();
+      observeState();
+      if (generation === expected && !authChanging) options.onUnauthorized?.();
       throw error;
     }
   }
 
   async function authPost<T>(path: string, payload: Record<string, unknown>): Promise<{ status: number; data: T }> {
-    const base = options.baseUrl.replace(/\/$/, '');
-    const response = await fetchImpl(`${base}${path}`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!response.ok) throw await responseError(response);
-    const data = await response.json() as T;
-    const token = data && typeof data === 'object' ? (data as Record<string, unknown>).access_token : undefined;
-    if (typeof token === 'string' && token.length > 0) options.state.setAccessToken(token);
-    return { status: response.status, data };
+    observeState();
+    const changesScope = ['/auth/login', '/auth/signup', '/auth/logout'].includes(path);
+    if (changesScope) {
+      if (authChanging) throw scopeError();
+      generation++;
+      priorTokens.clear();
+      authChanging = true;
+    }
+    const expected = generation;
+    try {
+      const base = options.baseUrl.replace(/\/$/, '');
+      const response = await fetchImpl(`${base}${path}`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) throw await responseError(response);
+      const data = await response.json() as T;
+      observeState();
+      if (generation !== expected) throw scopeError();
+      const token = data && typeof data === 'object' ? (data as Record<string, unknown>).access_token : undefined;
+      if (typeof token === 'string' && token.length > 0) {
+        if (token !== currentToken) {
+          generation++;
+          priorTokens.clear();
+        }
+        currentToken = token;
+        options.state.setAccessToken(token);
+      }
+      return { status: response.status, data };
+    } finally {
+      if (changesScope) authChanging = false;
+    }
   }
 
   return {
