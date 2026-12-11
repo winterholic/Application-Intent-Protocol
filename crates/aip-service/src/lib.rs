@@ -1160,12 +1160,35 @@ fn definition_diff(before: &Value, after: &Value, wire: Wire) -> Value {
     })
 }
 
+// The planner validates the request before diagnostics run. Collect positive
+// root predicate leaves only; NOT and sameChild need different index analysis.
+fn positive_index_filters(request: &Value) -> Vec<&Value> {
+    let mut pending = Vec::new();
+    if let Some(tree) = request.get("filterTree") {
+        pending.push(tree);
+    } else if let Some(filters) = request["filter"].as_array() {
+        pending.extend(filters.iter().rev());
+    }
+    let mut leaves = Vec::new();
+    while let Some(node) = pending.pop() {
+        if node.get("not").is_some() || node.get("sameChild").is_some() {
+            continue;
+        }
+        if let Some(children) = node.get("and").or_else(|| node.get("or")).and_then(Value::as_array) {
+            pending.extend(children.iter().rev());
+        } else {
+            leaves.push(node);
+        }
+    }
+    leaves
+}
+
 // Definition-only evidence, not catalog inspection or a database execution plan.
 fn read_index_diagnostics(facts: &Value, request: &Value) -> Value {
     let mut candidates = Vec::new();
     if let Some(resource) = request["read"].as_str() {
         let rf = &facts["resources"][resource];
-        if request.get("report").is_none() && request.get("filterTree").is_none() {
+        if request.get("report").is_none() {
             let eligible_type = |field: &str| {
                 if field.contains('.')
                     || field == "id"
@@ -1194,13 +1217,13 @@ fn read_index_diagnostics(facts: &Value, request: &Value) -> Value {
                     candidates.push(json!({"resource":resource,"field":field,"kind":kind,"reason":reason,"requiresMeasurement":true}));
                 }
             };
-            for filter in request["filter"].as_array().into_iter().flatten() {
+            for filter in positive_index_filters(request) {
                 let Some(field) = filter["field"].as_str() else { continue };
                 let Some(op) = filter["op"].as_str() else { continue };
                 let Some(ty) = eligible_type(field) else { continue };
-                if matches!(op, "eq" | "gte" | "lte" | "gt" | "lt") {
+                if matches!(op, "eq" | "in" | "isNull" | "gte" | "lte" | "gt" | "lt") {
                     suggest(field, "btree", "root scalar predicate");
-                } else if op == "fullText" && ty == "Text" {
+                } else if op == "fullText" && ty == "Text" && request.get("filterTree").is_none() {
                     suggest(field, "gin", "root full-text expression (pg_catalog.simple)");
                 }
             }
@@ -3067,6 +3090,34 @@ mod binding_generation_tests {
         assert!(!report.to_string().contains("private literal"));
         assert_eq!(report["catalogChecked"], false);
         assert_eq!(report["measured"], false);
+    }
+
+    #[test]
+    fn index_diagnostics_cover_positive_boolean_leaves_without_suggesting_negated_or_child_fields() {
+        let facts = json!({"resources":{"Item":{
+            "fields":{"price":{"ty":"Int"},"name":{"ty":"Text"},"state":{"ty":"Text?"},"hidden":{"ty":"Text"},"score":{"ty":"Int"}},
+            "fieldRead":{"hidden":{}},
+            "exposeRead":{"select":{"price":"field","name":"field","state":"field","hidden":"field","score":"field"}}
+        }}});
+        let request = json!({"read":"Item","filterTree":{"and":[
+            {"field":"price","op":"gte","value":10},
+            {"or":[{"field":"name","op":"in","value":["secret literal"]},{"field":"state","op":"isNull","value":true}]},
+            {"not":{"field":"score","op":"eq","value":1}},
+            {"field":"hidden","op":"eq","value":"hidden literal"}
+        ]},"sort":[{"field":"price"}]});
+        let report = read_index_diagnostics(&facts, &request);
+        let fields: Vec<_> = report["candidates"].as_array().unwrap().iter().map(|item| item["field"].as_str().unwrap()).collect();
+        assert_eq!(fields, ["price", "name", "state"]);
+        assert!(!report.to_string().contains("secret literal"));
+        assert!(!report.to_string().contains("hidden literal"));
+
+        let flat = json!({"read":"Item","filter":[
+            {"or":[{"field":"name","op":"eq","value":"a"},{"field":"price","op":"eq","value":2}]},
+            {"sameChild":[{"field":"score","op":"eq","value":1}]}
+        ],"sort":[{"field":"state"}]});
+        let report = read_index_diagnostics(&facts, &flat);
+        let fields: Vec<_> = report["candidates"].as_array().unwrap().iter().map(|item| item["field"].as_str().unwrap()).collect();
+        assert_eq!(fields, ["name", "price", "state"]);
     }
 
     #[test]
