@@ -637,8 +637,36 @@ async fn internal_upsert_preserves_both_authorization_gates_and_conflict_target(
     let spec = UpsertSpec { resource: "UpsertRecord", key: &["owner", "code"], transition: "revise" };
     let update = serde_json::Map::new();
     let create = |code: &str, label: &str| json!({"owner":"36","code":code,"label":label});
+    // A stale SERIALIZABLE snapshot must not silently turn a concurrent insert
+    // into a successful create or leak a conflicting row identity.
+    let mut competitor = db().await;
+    let stale = conn.build_transaction().isolation_level(tokio_postgres::IsolationLevel::Serializable).start().await.unwrap();
+    stale.query_one(&format!("SELECT count(*) FROM {schema}.upsert_record WHERE owner_id = 36 AND code = 'new-key'"), &[]).await.unwrap();
+    let winner = competitor.build_transaction().isolation_level(tokio_postgres::IsolationLevel::Serializable).start().await.unwrap();
+    let candidate = create("new-key", "new-label");
+    let result = upsert_in(&winner, &facts, &spec, candidate.as_object().unwrap(), &update, &caller, IdWire::DecimalString).await.unwrap();
+    assert!(matches!(result, UpsertOutcome::Created(_)));
+    spike_v3_write::checks_in(&winner, &facts, &caller, &Knobs::default()).await.unwrap();
+    winner.commit().await.unwrap();
+    let candidate = create("new-key", "race-candidate");
+    let error = upsert_in(&stale, &facts, &spec, candidate.as_object().unwrap(), &update, &caller, IdWire::DecimalString).await.unwrap_err();
+    assert!(spike_v3_write::is_retryable(&error), "{error:?}");
+    stale.rollback().await.unwrap();
+
+    // Reject a caller-owned transaction at an unsupported isolation level.
+    let tx = conn.build_transaction().isolation_level(tokio_postgres::IsolationLevel::ReadCommitted).start().await.unwrap();
+    let candidate = create("rollback-key", "rollback-label");
+    let error = upsert_in(&tx, &facts, &spec, candidate.as_object().unwrap(), &update, &caller, IdWire::DecimalString).await.unwrap_err();
+    assert_eq!(error.code, "WIRE.UNSUPPORTED");
+    tx.rollback().await.unwrap();
+
+    // A successful inner operation does not commit on behalf of its caller.
+    let tx = conn.build_transaction().isolation_level(tokio_postgres::IsolationLevel::Serializable).start().await.unwrap();
+    let result = upsert_in(&tx, &facts, &spec, candidate.as_object().unwrap(), &update, &caller, IdWire::DecimalString).await.unwrap();
+    assert!(matches!(result, UpsertOutcome::Created(_)));
+    tx.rollback().await.unwrap();
+
     for (key, label, expected) in [
-        ("new-key", "new-label", "created"),
         ("new-key", "denied", "WIRE.FORBIDDEN"),
         ("absent-key", "denied", "WIRE.FORBIDDEN"),
         ("new-key", "candidate", "updated"),
