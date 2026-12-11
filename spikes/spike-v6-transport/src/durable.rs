@@ -1116,25 +1116,8 @@ pub(crate) async fn supervisor(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire
                 }
                 Err(_) => break,
             };
-            let admission = async {
-                let grant: DurablePrincipal = serde_json::from_value(lease.grant.clone()).map_err(|_| "WIRE.UNAUTHENTICATED")?;
-                guard(&tx, &rt, &grant).await?;
-                if lease.deployment != rt.deployment.as_ref().unwrap().expected_digest || lease.implementation != bundle(&rt)? {
-                    return Err("WIRE.IMPLEMENTATION_CHANGED");
-                }
-                authorize(&tx, &facts, &lease.operation, &lease.input, lease.actor, wire).await?;
-                Ok(())
-            }
-            .await;
-            if let Err(code) = admission {
-                let update = if code == "WIRE.DB_UNAVAILABLE" { store.retry(&tx, &lease, code).await } else { store.fail(&tx, &lease, code).await };
-                if !matches!(update, Ok(true)) || tx.commit().await.is_err() {
-                    eprintln!("{{\"event\":\"job_admission_failed\"}}");
-                    break;
-                }
-                let _ = db.release().await;
-                continue;
-            }
+            // Commit the claim before admission. All admission failures must pass
+            // through the same journal-aware settlement path as worker failures.
             if tx.commit().await.is_err() {
                 break;
             }
@@ -1215,7 +1198,10 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
     let Ok(store) = schema(&rt).and_then(|s| Store::new(s).map_err(store_error)) else { return };
     let grant: DurablePrincipal = match serde_json::from_value(lease.grant.clone()) {
         Ok(g) => g,
-        Err(_) => return,
+        Err(_) => {
+            settle_stopped_run(&rt, &facts, wire, &store, &lease, None, &Err("WIRE.UNAUTHENTICATED"), None, started).await;
+            return;
+        }
     };
     let admitted = tokio::time::timeout(HEARTBEAT_OUTAGE_TOLERANCE, async {
         let mut db = connect(&rt).await?;
@@ -1226,6 +1212,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
             return Err("WIRE.IMPLEMENTATION_CHANGED");
         }
         let caller = authorize(&tx, &facts, &lease.operation, &lease.input, lease.actor, wire).await?;
+        locked_lease(&tx, &rt, &lease).await?;
         tx.commit().await.map_err(db_error)?;
         // Admission already completed; a failed pool reset discards the connection
         // but must not consume another business attempt.
@@ -1237,7 +1224,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
     let caller = match admitted {
         Ok(c) => c,
         Err(code) => {
-            settle_stopped_run(&rt, &facts, wire, &store, &lease, &grant, &Err(code), None, started).await;
+            settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &Err(code), None, started).await;
             return;
         }
     };
@@ -1247,7 +1234,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
         {
             Ok(w) => w,
             Err(_) => {
-                settle_stopped_run(&rt, &facts, wire, &store, &lease, &grant, &Err("WIRE.WORKER_FAILED"), None, started).await;
+                settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &Err("WIRE.WORKER_FAILED"), None, started).await;
                 return;
             }
         };
@@ -1284,6 +1271,11 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
                     let mut db = connect(&rt).await?;
                     let tx = db.transaction().await.map_err(db_error)?;
                     guard(&tx, &rt, &grant).await?;
+                    locked_lease(&tx, &rt, &lease).await?;
+                    if bundle(&rt)? != lease.implementation {
+                        return Err("WIRE.IMPLEMENTATION_CHANGED");
+                    }
+                    authorize(&tx, &facts, &lease.operation, &lease.input, lease.actor, wire).await?;
                     if !store.heartbeat(&tx, &lease).await.map_err(store_error)? {
                         return Err::<(), _>("WIRE.LEASE_LOST");
                     }
@@ -1310,7 +1302,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
         }
     };
     worker.stop().await;
-    settle_stopped_run(&rt, &facts, wire, &store, &lease, &grant, &result, retry_after_ms, started).await;
+    settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &result, retry_after_ms, started).await;
 }
 
 // Admission and spawn failures have no running worker, but a recovered run
@@ -1323,7 +1315,7 @@ async fn settle_stopped_run(
     wire: IdWire,
     store: &Store,
     lease: &Lease,
-    grant: &DurablePrincipal,
+    grant: Option<&DurablePrincipal>,
     result: &Result<Value>,
     retry_after_ms: Option<i64>,
     started: std::time::Instant,
@@ -1455,6 +1447,13 @@ fn settlement_result(result: &Result<Value>, pending: bool) -> Result<Value> {
     result.clone()
 }
 
+fn settlement_result_after_guard(result: &Result<Value>, checked: Result<()>, pending: bool) -> Result<Value> {
+    if matches!(result, Err("WIRE.COMMIT_UNKNOWN")) {
+        return Err("WIRE.COMMIT_UNKNOWN");
+    }
+    settlement_result(&checked.and_then(|()| result.clone()), pending)
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn settle_attempt(
     rt: &Arc<Runtime>,
@@ -1462,7 +1461,7 @@ async fn settle_attempt(
     wire: IdWire,
     store: &Store,
     lease: &Lease,
-    grant: &DurablePrincipal,
+    grant: Option<&DurablePrincipal>,
     result: &Result<Value>,
     retry_after_ms: Option<i64>,
     outcome_unknown: Option<&OutcomeExpectation>,
@@ -1534,8 +1533,8 @@ async fn settle_attempt(
         return Settlement::AckUnknown(expected);
     }
     let checked = async {
-        guard(&tx, rt, grant).await?;
         locked_lease(&tx, rt, lease).await?;
+        guard(&tx, rt, grant.ok_or("WIRE.UNAUTHENTICATED")?).await?;
         if bundle(rt)? != lease.implementation {
             return Err("WIRE.IMPLEMENTATION_CHANGED");
         }
@@ -1546,24 +1545,21 @@ async fn settle_attempt(
     // A transient failure of settlement itself is not the worker's outcome.
     // In particular it must not replace a known COMMIT_UNKNOWN with DB_UNAVAILABLE
     // and schedule the business operation again.
-    let settled = match checked {
+    match checked {
         Err("WIRE.DB_UNAVAILABLE") => return Settlement::Transient("settlement guard"),
         Err("WIRE.LEASE_LOST") => return Settlement::OwnershipLost,
-        Err(code) => Err(code),
-        Ok(()) => {
-            let pending = match tx
-                .query_one(
-                    &format!("SELECT EXISTS(SELECT 1 FROM {s}.aip_effects WHERE run_id=$1 AND state IN ('PENDING','UNKNOWN'))"),
-                    &[&lease.run_id],
-                )
-                .await
-            {
-                Ok(row) => row.get::<_, bool>(0),
-                Err(_) => return Settlement::Transient("settlement effects lookup"),
-            };
-            settlement_result(result, pending)
-        }
+        _ => {}
+    }
+    // Authorization refusal must not erase the evidence of a previously sent
+    // effect. This also covers recovered attempts refused before worker spawn.
+    let pending = match tx
+        .query_one(&format!("SELECT EXISTS(SELECT 1 FROM {s}.aip_effects WHERE run_id=$1 AND state IN ('PENDING','UNKNOWN'))"), &[&lease.run_id])
+        .await
+    {
+        Ok(row) => row.get::<_, bool>(0),
+        Err(_) => return Settlement::Transient("settlement effects lookup"),
     };
+    let settled = settlement_result_after_guard(result, checked, pending);
     let (mut job_state, mut job_code) = match &settled {
         Ok(_) => ("SUCCEEDED", None),
         Err(code) if retryable(rt, &lease.operation, code) => ("RETRY", Some(*code)),
@@ -2458,6 +2454,15 @@ mod safety_tests {
         assert_eq!(settlement_result(&Err("WIRE.DB_UNAVAILABLE"), true), Err("WIRE.EFFECT_UNKNOWN"));
         assert_eq!(settlement_result(&Err("WIRE.DB_UNAVAILABLE"), false), Err("WIRE.DB_UNAVAILABLE"));
         assert_eq!(settlement_result(&Err("WIRE.COMMIT_UNKNOWN"), true), Err("WIRE.COMMIT_UNKNOWN"));
+    }
+
+    #[test]
+    fn admission_refusal_cannot_erase_prior_effect_or_commit_uncertainty() {
+        for code in ["WIRE.UNAUTHENTICATED", "WIRE.ACCESS_DENIED", "WIRE.IMPLEMENTATION_CHANGED", "WIRE.DEPLOYMENT_CHANGED"] {
+            assert_eq!(settlement_result_after_guard(&Ok(json!({})), Err(code), false), Err(code));
+            assert_eq!(settlement_result_after_guard(&Err("WIRE.WORKER_FAILED"), Err(code), true), Err("WIRE.EFFECT_UNKNOWN"));
+            assert_eq!(settlement_result_after_guard(&Err("WIRE.COMMIT_UNKNOWN"), Err(code), false), Err("WIRE.COMMIT_UNKNOWN"));
+        }
     }
 
     #[test]
