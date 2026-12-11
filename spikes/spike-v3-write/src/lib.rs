@@ -1950,16 +1950,39 @@ async fn apply_op(
         Some(id) => TargetSpec::Ids(vec![id]),
         None => parse_target(facts, res, ex, o.get("target").unwrap_or(&Value::Null), wire)?,
     };
-    let j = judge(tx, facts, res, tr, &target, ex["bulkMaxRows"].as_i64().unwrap_or(1), &ex["sameScope"], caller, knobs, Some(&input)).await?;
+    let prepared = PreparedApply { res, tr, ex, input };
+    execute_prepared_apply(tx, facts, &prepared, &target, caller, knobs).await
+}
+
+struct PreparedApply<'a> {
+    res: &'a str,
+    tr: &'a str,
+    ex: &'a Value,
+    input: ApplyInput,
+}
+
+/// Reuse structurally validated inputs. Authorization, visibility, effects and
+/// mutation are still evaluated inside the transaction at execution time.
+async fn execute_prepared_apply(
+    tx: &Transaction<'_>,
+    facts: &Value,
+    prepared: &PreparedApply<'_>,
+    target: &TargetSpec,
+    caller: &Caller,
+    knobs: &Knobs,
+) -> Result<Applied, Reject> {
+    let PreparedApply { res, tr, ex, input } = prepared;
+    let (res, tr) = (*res, *tr);
+    let j = judge(tx, facts, res, tr, target, ex["bulkMaxRows"].as_i64().unwrap_or(1), &ex["sameScope"], caller, knobs, Some(input)).await?;
     let decided = Caller { actor_id: caller.actor_id, now: j.now.clone() };
     ensure_refs_readable(tx, facts, res, &input.values, &decided, knobs, |_, _| "").await?;
     let effect_targets = effect_targets_at_transition_start(tx, facts, res, tr, &j.change, &decided, knobs).await?;
     if facts["resources"][res]["transitions"][tr]["delete"] == true {
-        effects(tx, facts, res, tr, &j.change, &effect_targets, &decided, knobs, Some(&input)).await?;
-        delete_rows(tx, facts, res, tr, &j.change, &decided, knobs, Some(&input)).await?;
+        effects(tx, facts, res, tr, &j.change, &effect_targets, &decided, knobs, Some(input)).await?;
+        delete_rows(tx, facts, res, tr, &j.change, &decided, knobs, Some(input)).await?;
     } else {
-        update(tx, facts, res, tr, &j.change, &decided, knobs, Some(&input)).await?;
-        effects(tx, facts, res, tr, &j.change, &effect_targets, &decided, knobs, Some(&input)).await?;
+        update(tx, facts, res, tr, &j.change, &decided, knobs, Some(input)).await?;
+        effects(tx, facts, res, tr, &j.change, &effect_targets, &decided, knobs, Some(input)).await?;
     }
     Ok(Applied { changed: j.change, unchanged: j.unchanged })
 }
@@ -2068,7 +2091,7 @@ async fn bundle_once(
     let ops = bundle_ops(req)?;
     let plan = bundle_plan(facts, ops, knobs, IdWire::Legacy)?;
     let tx = begin(db, serializable, ctl.started).await?;
-    let out = bundle_run(&tx, facts, ops, &plan, caller, knobs, IdWire::Legacy).await.map_err(|e| before_commit_rejection(&tx, e))?;
+    let out = bundle_run(&tx, facts, plan, caller, knobs, IdWire::Legacy).await.map_err(|e| before_commit_rejection(&tx, e))?;
     refresh_write_timeout(&tx, ctl.started).await?;
     run_checks(&tx, facts, caller, knobs).await.map_err(|e| before_commit_rejection(&tx, e))?;
     commit(tx, &ctl, knobs).await?;
@@ -2100,17 +2123,24 @@ pub async fn bundle_in(
 ) -> Result<BundleResult, Reject> {
     let ops = bundle_ops(req)?;
     let plan = bundle_plan(facts, ops, knobs, wire)?;
-    bundle_run(tx, facts, ops, &plan, caller, knobs, wire).await
+    bundle_run(tx, facts, plan, caller, knobs, wire).await
 }
 
 /// 묶음 연산 하나가 앞 연산의 결과를 어떻게 가리키는지(P0-A). 트랜잭션 전에 `bundle_plan`이 판정해 둔다.
 pub struct OpPlan<'a> {
-    /// create 연산: (필드, 그 값을 만든 앞 연산 번호). `refs`가 없으면 비어 있다.
-    refs: Vec<(String, usize)>,
-    /// apply 연산: `target.created`가 가리키는 앞 연산 번호.
+    apply: Option<PreparedApply<'a>>,
+    /// The parsed explicit target, or the index of an earlier create.
+    target: Option<TargetSpec>,
     target_created: Option<usize>,
-    /// compose 연산: 트랜잭션 전에 해석한 조합 계획(`compose_plan`). 실행은 `compose_exec`가 그대로 쓴다.
+    create: Option<PreparedCreate<'a>>,
     compose: Option<ComposePlan<'a>>,
+}
+
+struct PreparedCreate<'a> {
+    res: &'a str,
+    literals: Vec<(String, Src)>,
+    /// Field, earlier operation index, and its verified resource.
+    refs: Vec<(String, usize, &'a str)>,
 }
 
 /// `{"created": i}` 하나를 풀어 (연산 번호, 만든 resource)를 돌려준다. 앞 연산의 create여야 하고 `id` 열이 있어야 한다.
@@ -2203,7 +2233,7 @@ pub fn bundle_plan<'a>(facts: &'a Value, ops: &'a [Value], knobs: &Knobs, wire: 
     let mut composes = composes.into_iter();
     for (at, op) in ops.iter().enumerate() {
         let m = op.as_object().ok_or(bad("연산은 객체"))?;
-        let mut this = OpPlan { refs: vec![], target_created: None, compose: composes.next().flatten() };
+        let mut this = OpPlan { apply: None, target: None, target_created: None, create: None, compose: composes.next().flatten() };
         if m.contains_key("apply") {
             keys(m, &["apply", "target", "values", "expect", "input"], "apply 요청")?;
             let name = m.get("apply").and_then(Value::as_str).unwrap_or("");
@@ -2225,11 +2255,12 @@ pub fn bundle_plan<'a>(facts: &'a Value, ops: &'a [Value], knobs: &Knobs, wire: 
                 }
                 this.target_created = Some(i);
             } else {
-                parse_target(facts, res, ex, m.get("target").unwrap_or(&Value::Null), wire)?;
+                this.target = Some(parse_target(facts, res, ex, m.get("target").unwrap_or(&Value::Null), wire)?);
             }
             // This is only structural/type validation. All row authorization,
             // locking and execution-time checks still run inside the transaction.
-            apply_input(facts, res, tr, m, wire)?;
+            let input = apply_input(facts, res, tr, m, wire)?;
+            this.apply = Some(PreparedApply { res, tr, ex, input });
         } else if this.compose.is_none() {
             keys(m, &["create", "values", "refs"], "create 연산")?;
             let res = m.get("create").and_then(Value::as_str).unwrap_or("");
@@ -2238,7 +2269,8 @@ pub fn bundle_plan<'a>(facts: &'a Value, ops: &'a [Value], knobs: &Knobs, wire: 
                 return rej("WIRE.NOT_EXPOSED", format!("`{res}` 생성은 공개되지 않음"));
             }
             let vals = m.get("values").and_then(Value::as_object).ok_or(bad("values 객체 필요"))?;
-            create_literals(facts, res, vals, wire)?;
+            let literals = create_literals(facts, res, vals, wire)?;
+            let mut create = PreparedCreate { res, literals, refs: vec![] };
             if let Some(refs) = m.get("refs") {
                 let refs = refs.as_object().ok_or(bad("refs 객체 필요"))?;
                 let allowed: Vec<&str> = ec["fields"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
@@ -2256,9 +2288,10 @@ pub fn bundle_plan<'a>(facts: &'a Value, ops: &'a [Value], knobs: &Knobs, wire: 
                     if wants != Some(made) {
                         return rej("WIRE.TYPE_MISMATCH", format!("`{res}.{field}`({ty})에 `{made}`를 만든 연산의 id를 넣을 수 없음"));
                     }
-                    this.refs.push((field.clone(), i));
+                    create.refs.push((field.clone(), i, made));
                 }
             }
+            this.create = Some(create);
         }
         plan.push(this);
     }
@@ -2295,7 +2328,21 @@ mod bundle_preflight_tests {
         let knobs = Knobs::default();
         let create = json!({"create":"Item","values":{"n":1}});
         let good = json!({"apply":"Item.inc","target":{"created":0},"input":{"qty":1}});
-        assert!(bundle_plan(&facts, &[create.clone(), good], &knobs, IdWire::DecimalString).is_ok());
+        let ops = [
+            create.clone(),
+            good,
+            json!({"apply":"Item.inc","target":{"ids":["3","2"]},"input":{"qty":2}}),
+        ];
+        let plan = bundle_plan(&facts, &ops, &knobs, IdWire::DecimalString).unwrap();
+        assert!(plan[0].create.is_some());
+        assert_eq!(plan[1].target_created, Some(0));
+        assert!(plan[1].target.is_none());
+        assert!(matches!(&plan[2].target, Some(TargetSpec::Ids(ids)) if ids == &vec![EntityId::Number(3), EntityId::Number(2)]));
+        let rows = bundle_target_rows(&facts, &plan);
+        assert_eq!(rows.keys().copied().collect::<Vec<_>>(), vec![("Item", EntityId::Number(2)), ("Item", EntityId::Number(3))]);
+        let locks = bundle_reference_locks(&facts, &plan, &knobs);
+        assert!(!locks.for_create(0, "Item", EntityId::Number(2)).is_empty());
+        assert!(locks.for_create(0, "Item", EntityId::Number(1)).is_empty());
         for (bad_op, code) in [
             (json!({"apply":"Item.inc","target":{"ids":["1","1"]},"input":{"qty":1}}), "WIRE.DUPLICATE_TARGET"),
             (json!({"apply":"Item.inc","target":{"ids":["1"]},"input":{"qty":0}}), "WIRE.BAD_VALUE"),
@@ -2358,16 +2405,14 @@ impl ReferenceLocks<'_> {
 /// A create policy can take FOR SHARE on a referenced row that a later apply or compose will update.
 /// Reserve the write lock in the existing visibility query, before evaluating that create policy.
 /// Keep each operation's checks and writes in the requested order.
-fn bundle_reference_locks<'a>(facts: &'a Value, ops: &[Value], plan: &[OpPlan<'a>], knobs: &Knobs, wire: IdWire) -> ReferenceLocks<'a> {
+fn bundle_reference_locks<'a>(facts: &Value, plan: &[OpPlan<'a>], knobs: &Knobs) -> ReferenceLocks<'a> {
     let mut locks = ReferenceLocks { rows: BTreeMap::new(), resources: BTreeMap::new() };
     if knobs.skip_row_lock || knobs.skip_policy_lock {
         return locks;
     }
-    let Some(first_create) = ops.iter().position(|op| op.get("create").is_some()) else { return locks };
-    for (index, op) in ops.iter().enumerate().skip(first_create + 1) {
-        let Some(request) = op.as_object() else { continue };
-        if let Some(composed) = plan.get(index).and_then(|planned| planned.compose.as_ref()) {
-            // `compose_exec` locks every target with the strongest mode any of its transition steps needs.
+    let Some(first_create) = plan.iter().position(|op| op.create.is_some()) else { return locks };
+    for (index, op) in plan.iter().enumerate().skip(first_create + 1) {
+        if let Some(composed) = &op.compose {
             let transitions: Vec<&str> =
                 composed.steps.iter().filter_map(|step| if let Step::Tr(transition, _) = step { Some(*transition) } else { None }).collect();
             let lock = row_lock(facts, composed.res, &transitions);
@@ -2376,37 +2421,24 @@ fn bundle_reference_locks<'a>(facts: &'a Value, ops: &[Value], plan: &[OpPlan<'a
             }
             continue;
         }
-        let Some(name) = request.get("apply").and_then(Value::as_str) else { continue };
-        let Ok((res, tr, expose)) = exposed(facts, name) else { continue };
-        if refuse_internal(expose, knobs, request).is_err()
-            || keys(request, &["apply", "target", "values", "expect", "input"], "apply 요청").is_err()
-            || apply_input(facts, res, tr, request, wire).is_err()
-        {
-            continue;
-        }
-        let lock = row_lock(facts, res, &[tr]);
-        match parse_target(facts, res, expose, &op["target"], wire) {
-            Ok(TargetSpec::Ids(ids)) => {
+        let Some(apply) = &op.apply else { continue };
+        let lock = row_lock(facts, apply.res, &[apply.tr]);
+        match &op.target {
+            Some(TargetSpec::Ids(ids)) => {
                 for id in ids {
-                    reserve(&mut locks.rows, (res, id), index, lock);
+                    reserve(&mut locks.rows, (apply.res, *id), index, lock);
                 }
             }
-            Ok(TargetSpec::Where(_)) => reserve(&mut locks.resources, res, index, lock),
-            Err(_) => {}
+            Some(TargetSpec::Where(_)) => reserve(&mut locks.resources, apply.res, index, lock),
+            None => {}
         }
     }
     locks
 }
 
-/// 묶음이 `target.ids`나 compose로 이름 붙인 행: (resource, id) → 그 행에 필요한 가장 강한 잠금. 앞 연산이 만든 행(`target.created`)과
-/// `target.where`가 고르는 행은 계획 단계에 알 수 없어 들어가지 않는다.
-fn bundle_target_rows<'a>(
-    facts: &'a Value,
-    ops: &[Value],
-    plan: &[OpPlan<'a>],
-    knobs: &Knobs,
-    wire: IdWire,
-) -> BTreeMap<(&'a str, EntityId), &'static str> {
+/// Explicit rows named by the validated bundle plan, with their strongest
+/// required lock. Dynamic where and created targets are resolved during execution.
+fn bundle_target_rows<'a>(facts: &Value, plan: &[OpPlan<'a>]) -> BTreeMap<(&'a str, EntityId), &'static str> {
     let mut rows: BTreeMap<(&str, EntityId), &'static str> = BTreeMap::new();
     let mut add = |key: (&'a str, EntityId), lock: &'static str| {
         let strongest = rows.entry(key).or_insert(lock);
@@ -2414,33 +2446,18 @@ fn bundle_target_rows<'a>(
             *strongest = lock;
         }
     };
-    for (index, op) in ops.iter().enumerate() {
-        let Some(request) = op.as_object() else { continue };
-        if let Some(composed) = plan.get(index).and_then(|planned| planned.compose.as_ref()) {
+    for op in plan {
+        if let Some(composed) = &op.compose {
             let transitions: Vec<&str> =
                 composed.steps.iter().filter_map(|step| if let Step::Tr(transition, _) = step { Some(*transition) } else { None }).collect();
             let lock = row_lock(facts, composed.res, &transitions);
             for id in &composed.ids {
                 add((composed.res, *id), lock);
             }
-            continue;
-        }
-        let Some(name) = request.get("apply").and_then(Value::as_str) else { continue };
-        if plan.get(index).is_some_and(|planned| planned.target_created.is_some()) {
-            continue;
-        }
-        let Ok((res, tr, expose)) = exposed(facts, name) else { continue };
-        // 요청이 잘못됐으면 그 연산이 자기 차례에 거절한다. 여기서는 잠그지 않고 넘어가 거절 순서를 바꾸지 않는다.
-        if refuse_internal(expose, knobs, request).is_err()
-            || keys(request, &["apply", "target", "values", "expect", "input"], "apply 요청").is_err()
-            || apply_input(facts, res, tr, request, wire).is_err()
-        {
-            continue;
-        }
-        if let Ok(TargetSpec::Ids(ids)) = parse_target(facts, res, expose, &op["target"], wire) {
-            let lock = row_lock(facts, res, &[tr]);
+        } else if let (Some(apply), Some(TargetSpec::Ids(ids))) = (&op.apply, &op.target) {
+            let lock = row_lock(facts, apply.res, &[apply.tr]);
             for id in ids {
-                add((res, id), lock);
+                add((apply.res, *id), lock);
             }
         }
     }
@@ -2455,16 +2472,14 @@ fn bundle_target_rows<'a>(
 async fn lock_bundle_targets(
     tx: &Transaction<'_>,
     facts: &Value,
-    ops: &[Value],
     plan: &[OpPlan<'_>],
     caller: &Caller,
     knobs: &Knobs,
-    wire: IdWire,
 ) -> Result<(), Reject> {
     if knobs.skip_row_lock {
         return Ok(());
     }
-    let rows = bundle_target_rows(facts, ops, plan, knobs, wire);
+    let rows = bundle_target_rows(facts, plan);
     // 행이 하나뿐이면 순서가 없으니 기존 동작을 그대로 둔다(잠금 시점도 바꾸지 않는다).
     if rows.len() < 2 {
         return Ok(());
@@ -2493,65 +2508,51 @@ async fn lock_bundle_targets(
 async fn bundle_run(
     tx: &Transaction<'_>,
     facts: &Value,
-    ops: &[Value],
-    plan: &[OpPlan<'_>],
+    plan: Vec<OpPlan<'_>>,
     caller: &Caller,
     knobs: &Knobs,
     wire: IdWire,
 ) -> Result<BundleResult, Reject> {
     let mut out = BundleResult { applied: vec![], created: 0, created_rows: vec![], ops: vec![] };
-    let reference_locks = bundle_reference_locks(facts, ops, plan, knobs, wire);
-    lock_bundle_targets(tx, facts, ops, plan, caller, knobs, wire).await?;
-    // 연산 번호 → 그 연산이 만든 행의 id. create가 아니거나 id를 못 돌려준 연산은 None이다(계획 단계가 가리키지 못하게 막았다).
-    let mut made: Vec<Option<EntityId>> = Vec::with_capacity(ops.len());
-    for (at, op) in ops.iter().enumerate() {
-        let m = op.as_object().ok_or(bad("연산은 객체"))?;
+    let reference_locks = bundle_reference_locks(facts, &plan, knobs);
+    lock_bundle_targets(tx, facts, &plan, caller, knobs).await?;
+    let mut made: Vec<Option<EntityId>> = Vec::with_capacity(plan.len());
+    for (at, op) in plan.into_iter().enumerate() {
         let (applied_at, created_at) = (out.applied.len(), out.created_rows.len());
-        let kind = if m.contains_key("apply") {
-            "apply"
-        } else if plan[at].compose.is_some() {
-            "compose"
-        } else {
-            "create"
-        };
-        if m.contains_key("apply") {
-            let created_target = match plan[at].target_created {
-                Some(i) => Some(made[i].ok_or_else(|| internal("created 참조가 가리키는 연산에 id가 없음"))?),
-                None => None,
+        let kind = if let Some(apply) = op.apply {
+            if knobs.seal.is_some() {
+                sealed::reject_sealed_assignments(facts, apply.res, apply.tr, Some(&apply.input))?;
+            }
+            let target = match (op.target, op.target_created) {
+                (Some(target), None) => target,
+                (None, Some(i)) => TargetSpec::Ids(vec![made[i].ok_or_else(|| internal("created 참조가 가리키는 연산에 id가 없음"))?]),
+                _ => return Err(internal("invalid prepared apply target")),
             };
-            out.applied.push(apply_op(tx, facts, m, caller, knobs, wire, created_target).await?);
+            out.applied.push(execute_prepared_apply(tx, facts, &apply, &target, caller, knobs).await?);
             made.push(None);
-        } else if let Some(composed) = &plan[at].compose {
-            // 같은 `compose_exec`를 그대로 쓴다. 대상은 그 안에서 `ORDER BY id`로 잠그고 결과는 연산 순서대로 이어 붙인다.
-            // 만든 행이 여럿이라 뒤 연산이 번호로 가리킬 수 없다(`refs`·`target.created`는 계획 단계에서 VALUE_SOURCE_NOT_ALLOWED).
-            let result = compose_exec(tx, facts, composed, caller, knobs, wire).await?;
+            "apply"
+        } else if let Some(composed) = op.compose {
+            let result = compose_exec(tx, facts, &composed, caller, knobs, wire).await?;
             out.applied.extend(result.applied);
             out.created += result.created;
             out.created_rows.extend(result.created_rows);
             made.push(None);
-        } else {
-            keys(m, &["create", "values", "refs"], "create 연산")?;
-            let res = m.get("create").and_then(Value::as_str).unwrap_or("");
-            let ec = &facts["resources"][res]["exposeCreate"];
-            if ec.is_null() {
-                return rej("WIRE.NOT_EXPOSED", format!("`{res}` 생성은 공개되지 않음"));
-            }
-            let res = facts["resources"].as_object().unwrap().keys().find(|k| *k == res).unwrap().as_str();
-            let vals = m.get("values").and_then(Value::as_object).ok_or(bad("values 객체 필요"))?;
-            let mut row = create_literals(facts, res, vals, wire)?;
-            // `refs`(P0-A): 앞 연산이 만든 행의 id를 호출자 리터럴과 같은 `Src::Lit`로 바꿔 아래의 같은 경로에 넣는다.
-            // 그래서 만든 행이 호출자에게 안 보이면 `ensure_refs_readable`이 `MISSING_TARGET`으로 막고 create allow도 그대로 평가된다.
-            for (field, i) in &plan[at].refs {
-                let id = made[*i].ok_or_else(|| internal("created 참조가 가리키는 연산에 id가 없음"))?;
-                let referenced = ops[*i]["create"].as_str().unwrap_or("");
-                row.push((field.clone(), Src::Lit(id.to_string(), id_kind(facts, referenced))));
+            "compose"
+        } else if let Some(create) = op.create {
+            let PreparedCreate { res, literals: mut row, refs } = create;
+            for (field, i, referenced) in refs {
+                let id = made[i].ok_or_else(|| internal("created 참조가 가리키는 연산에 id가 없음"))?;
+                row.push((field, Src::Lit(id.to_string(), id_kind(facts, referenced))));
             }
             ensure_refs_readable(tx, facts, res, &row, caller, knobs, |referenced, id| reference_locks.for_create(at, referenced, id)).await?;
             let id = create_row(tx, facts, res, &row, caller, knobs).await?;
             out.created += 1;
             out.created_rows.push((res.to_string(), id));
             made.push(id);
-        }
+            "create"
+        } else {
+            return Err(internal("invalid prepared bundle operation"));
+        };
         out.ops.push(OpSpan { kind, applied: applied_at..out.applied.len(), created: created_at..out.created_rows.len() });
     }
     Ok(out)
