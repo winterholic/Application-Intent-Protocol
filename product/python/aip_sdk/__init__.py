@@ -306,6 +306,19 @@ def _operation_scalar(value: object, descriptor: dict, wire: str, depth: int = 0
     return False
 
 
+def _validate_structured_input(snapshot: object, descriptor: Optional[dict], wire: str) -> None:
+    # Older catalogs can omit input descriptors. Preserve legacy scalar coercion
+    # and share structured preflight across sync operations and durable jobs.
+    declared = descriptor.get("input") if descriptor is not None else None
+    if not isinstance(declared, dict):
+        return
+    for field, spec in declared.items():
+        kind = spec.get("type") if isinstance(spec, dict) else None
+        if isinstance(kind, str) and (kind in ("Record", "Int64", "Float") or kind.startswith("List<")):
+            if not isinstance(snapshot, dict) or field not in snapshot or not _operation_scalar(snapshot[field], spec, wire):
+                raise AipError("WIRE.BAD_VALUE", "Operation input does not match the declared structured value contract")
+
+
 def validate_operation_output(value: object, fields: dict, wire: str) -> dict[str, object]:
     """Check the shared public scalar descriptors before a generated TypedDict cast.
 
@@ -750,16 +763,7 @@ class Client:
         self._ensure_operations()
         snapshot = copy.deepcopy(input)
         descriptor = self._operations.get(name)
-        # Older servers can omit input descriptors. Preserve that compatibility and
-        # leave legacy scalar coercion to the server; enforce declared structured
-        # value bounds before serializing a potentially large operation payload.
-        declared = descriptor.get("input") if descriptor is not None else None
-        if isinstance(declared, dict):
-            for field, spec in declared.items():
-                kind = spec.get("type") if isinstance(spec, dict) else None
-                if isinstance(kind, str) and (kind in ("Record", "Int64", "Float") or kind.startswith("List<")):
-                    if not isinstance(snapshot, dict) or field not in snapshot or not _operation_scalar(snapshot[field], spec, self._id_wire):
-                        raise AipError("WIRE.BAD_VALUE", "Operation input does not match the declared structured value contract")
+        _validate_structured_input(snapshot, descriptor, self._id_wire)
         response = self._checked(self._post("/operation", {"operation": name, "input": snapshot}), True)
         output = response.get("output")
         if descriptor is not None:
@@ -777,7 +781,19 @@ class _Jobs:
         self._client = client
 
     def enqueue(self, operation: str, input: dict, key: str, delay_ms: int = 0) -> dict:
-        return self._client._managed("/jobs/enqueue", {"operation": operation, "input": input, "key": key, "delayMs": delay_ms})["run"]
+        snapshot = copy.deepcopy(input)
+        self._client._ensure_principal()
+        self._client._ensure_contract()
+        self._client._ensure_operations()
+        descriptor = self._client._operations.get(operation)
+        if descriptor is not None and descriptor.get("lifetime") == "sync":
+            raise AipError("CLIENT.NOT_DURABLE", "Operation is not declared durable")
+        _validate_structured_input(snapshot, descriptor, self._client._id_wire)
+        reply = self._client._managed("/jobs/enqueue", {"operation": operation, "input": snapshot, "key": key, "delayMs": delay_ms})
+        run = reply.get("run")
+        if not isinstance(run, dict) or not isinstance(run.get("id"), str) or ("operation" in run and run["operation"] != operation):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job enqueue response", _request_id(reply))
+        return run
 
     def status(self, id: str) -> dict:
         return self._client._managed("/jobs/status", {"id": id})["run"]
@@ -786,7 +802,21 @@ class _Jobs:
         return self._client._managed("/jobs/cancel", {"id": id})["run"]
 
     def result(self, id: str) -> Any:
-        return self._client._managed("/jobs/result", {"id": id})["output"]
+        self._client._ensure_principal()
+        self._client._ensure_contract()
+        self._client._ensure_operations()
+        reply = self._client._managed("/jobs/result", {"id": id})
+        operation = reply.get("operation")
+        if "output" not in reply or ("id" in reply and reply["id"] != id) or ("operation" in reply and not isinstance(operation, str)):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job result response", _request_id(reply))
+        descriptor = self._client._operations.get(operation) if isinstance(operation, str) else None
+        if descriptor is not None:
+            if descriptor.get("lifetime") == "sync":
+                raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job operation", _request_id(reply))
+            validate_operation_output(reply["output"], descriptor["output"], self._client._id_wire)
+        elif self._client._operations and "operation" in reply:
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Job result operation is not in the discovered contract", _request_id(reply))
+        return reply["output"]
 
     def wait(self, id: str, timeout: float = 30.0, interval: float = 0.2) -> dict:
         import time

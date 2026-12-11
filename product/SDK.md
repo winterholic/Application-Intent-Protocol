@@ -262,7 +262,7 @@ The official TypeScript SDK exposes the same `client.session()` check and return
 | 쓰기 복구 | 통신 실패·`WIRE.COMMIT_UNKNOWN`·`WIRE.INTERNAL`이면 같은 key·같은 본문으로 다시 보낸다. 재시도에서 실행 전 거부를 받으면 확정으로 보지 않고 `WriteUnsettled`를 던진다. 같은 key에 다른 본문은 `WIRE.IDEMPOTENCY_MISMATCH` |
 | 세션 교체 | `replace_session(token)`은 같은 principal일 때만 바꾸고 미확정 쓰기를 다시 확정한다. 다른 사용자면 `ScopeConflict` |
 | 쓰기 확장·create | `client.write_extension(name, input, key=...)`, `client.create(resource, values, key=...)`. TypeScript의 `writeExtension`·`bundle`과 같은 키 복구를 쓴다. 업무 거절은 `extension_rejection(result)`로 읽는다. 위 "쓰기 확장과 create 호출, 업무 거절" 절 |
-| 관리 API | `jobs.enqueue/status/result/cancel/wait`, `files.put/get/delete`, `events.read/watch`. SSE·WebSocket helper는 없다 |
+| 관리 API | `jobs.enqueue/status/result/cancel/wait`, `files.put/get/delete`, `events.read/watch`. enqueue/result는 operation capability를 발견하여 구조화 입력과 알려진 결과 descriptor를 검사한다. 구형 catalog의 descriptor 생략은 기존 서버 판정에 맡긴다. SSE·WebSocket helper는 없다 |
 | 타입 | `service gen --lang python`은 read Row/ReadResult, apply 입력·helper, create 값·helper, 쓰기 확장 입력·출력·helper, operation 입력·출력·helper 및 JobState/JobRun 타입을 생성한다. read query와 일반 `Client.operation()`은 동적 API다. 생성된 `call_*`와 capability를 발견한 동적 `Client.operation()`은 공통 scalar descriptor로 반환 객체의 키·타입·범위를 검사한 뒤 TypedDict 또는 dict로 돌려준다. nullable 출력도 키가 있고 값이 None이다. 계약 불일치는 `CLIENT.PROTOCOL_ERROR`이며 값 자체는 오류에 싣지 않는다 |
 | 캐시 | read 캐시가 없다 |
 

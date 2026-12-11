@@ -427,6 +427,7 @@ class PythonSdkTest(unittest.TestCase):
 
     def test_jobs_files_and_events_use_managed_routes(self):
         server = FakeServer()
+        server.script("/capabilities", {"ok": True, "contractFingerprint": FP, "operations": {}})
         server.script("/jobs/enqueue", {"ok": True, "run": {"id": "j1", "state": "QUEUED"}, "contractFingerprint": FP})
         server.script("/files/put", {"ok": True, "file": {"id": "f1", "bucket": "reports", "name": "a.txt", "mediaType": "text/plain", "size": 2}, "contractFingerprint": FP})
         server.script("/files/get", {"ok": True, "file": {"id": "f1", "bucket": "reports", "name": "a.txt", "mediaType": "text/plain", "size": 2}, "base64": "aGk=", "contractFingerprint": FP})
@@ -439,6 +440,45 @@ class PythonSdkTest(unittest.TestCase):
         enqueue = next(c for c in server.calls if c[0] == "/jobs/enqueue")
         self.assertEqual(enqueue[2], {"operation": "report", "input": {"text": "x"}, "key": "r1", "delayMs": 0})
         self.assertEqual(enqueue[1]["x-aip-contract"], FP)
+
+    def test_durable_structured_input_and_result_share_operation_validator(self):
+        server = FakeServer()
+        fields = {
+            "detail": {"type": "Record", "fields": {"labels": {"type": "List<Text,2>"}}},
+            "exact": {"type": "Int64"},
+            "approx": {"type": "Float", "nullable": True},
+        }
+        server.script("/capabilities", {"ok": True, "contractFingerprint": FP, "operations": {
+            "report": {"input": fields, "output": fields, "lifetime": "durable"},
+            "sync": {"input": fields, "output": fields, "lifetime": "sync"},
+        }})
+        client = connect("http://aip", "t1", FP, transport=server)
+        valid = {"detail": {"labels": ["가" * 1365 + "x"]}, "exact": "-9223372036854775808", "approx": None}
+        invalid = [
+            {**valid, "detail": {"labels": ["가" * 1366]}},
+            {**valid, "detail": {"labels": ["a", "b", "c"]}},
+            {**valid, "exact": "9223372036854775808"},
+            {**valid, "approx": float("inf")},
+        ]
+        for value in invalid:
+            with self.assertRaises(AipError) as failure:
+                client.jobs.enqueue("report", value, key="bad")
+            self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+        with self.assertRaises(AipError) as failure:
+            client.jobs.enqueue("sync", valid, key="sync")
+        self.assertEqual(failure.exception.code, "CLIENT.NOT_DURABLE")
+        self.assertEqual([call[0] for call in server.calls], ["/session", "/capabilities"])
+        server.script("/jobs/enqueue", {"ok": True, "contractFingerprint": FP, "run": {"id": "j1", "operation": "report"}})
+        self.assertEqual(client.jobs.enqueue("report", valid, key="good")["id"], "j1")
+        envelope = {"ok": True, "contractFingerprint": FP, "id": "j1", "operation": "report", "output": valid}
+        server.script("/jobs/result", envelope, *[
+            {**envelope, "output": v} for v in invalid
+        ], {**envelope, "id": "other"}, {**envelope, "operation": "sync"}, {**envelope, "operation": "unknown"})
+        self.assertEqual(client.jobs.result("j1"), valid)
+        for _ in range(len(invalid) + 3):
+            with self.assertRaises(AipError) as failure:
+                client.jobs.result("j1")
+            self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
 
     def test_managed_files_reject_bad_metadata_and_noncanonical_base64(self):
         server = FakeServer()
