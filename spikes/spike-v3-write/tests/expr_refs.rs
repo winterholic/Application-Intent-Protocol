@@ -667,13 +667,7 @@ async fn internal_upsert_preserves_both_authorization_gates_and_conflict_target(
             }
         }
     }
-    let rows = conn
-        .query(&format!("SELECT code, label FROM {schema}.upsert_record WHERE owner_id = 36 ORDER BY code"), &[])
-        .await
-        .unwrap();
+    let rows = conn.query(&format!("SELECT code, label FROM {schema}.upsert_record WHERE owner_id = 36 ORDER BY code"), &[]).await.unwrap();
     let actual: Vec<(String, String)> = rows.iter().map(|row| (row.get(0), row.get(1))).collect();
-    assert_eq!(
-        actual,
-        vec![("hidden-key".into(), "hidden".into()), ("locked-key".into(), "locked".into()), ("new-key".into(), "updated".into())]
-    );
+    assert_eq!(actual, vec![("hidden-key".into(), "hidden".into()), ("locked-key".into(), "locked".into()), ("new-key".into(), "updated".into())]);
 }
