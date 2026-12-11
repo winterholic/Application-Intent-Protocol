@@ -1542,11 +1542,7 @@ async fn settle_attempt(
             }
             Err(_) => return Settlement::Transient("cancel update"),
         }
-        let expected = if state == "CANCELLED" {
-            OutcomeExpectation::cancelled(prior_error)
-        } else {
-            OutcomeExpectation::new(state, code, None)
-        };
+        let expected = if state == "CANCELLED" { OutcomeExpectation::cancelled(prior_error) } else { OutcomeExpectation::new(state, code, None) };
         *attempted_outcome = Some(expected.clone());
         if settlement_acknowledged(tx.commit(), SETTLE_COMMIT_ACK_TIMEOUT).await {
             let _ = db.release().await;
