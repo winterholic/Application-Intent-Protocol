@@ -273,3 +273,31 @@ test('refresh completion after logout or login does not overwrite current storag
     assert.equal(unauthorized, 0);
   }
 });
+
+test('a refresh cookie for another JWT principal or issuer cannot retarget the current request', async () => {
+  const jwt = (sub: string, iss: string, n: number) =>
+    'h.' + Buffer.from(JSON.stringify({ sub, iss, n })).toString('base64url') + '.s';
+  const initial = jwt('member-1', 'aip', 1);
+  for (const rotated of [jwt('member-2', 'aip', 2), jwt('member-1', 'other-issuer', 2), 'malformed-token']) {
+    const session = state(initial);
+    const seen: string[] = [];
+    let unauthorized = 0;
+    const transport = createAuthTransport({ baseUrl: 'https://aip.test', state: session, onUnauthorized: () => { unauthorized++; },
+      fetchImpl: async input => {
+        const url = String(input);
+        seen.push(url);
+        return url.endsWith('/auth/reissue') ? response(200, { access_token: rotated }) : wireRefusal('WIRE.TOKEN_EXPIRED');
+      },
+    });
+    await assert.rejects(transport.fetch('https://aip.test/apply'), { code: 'CLIENT.SCOPE_CONFLICT' });
+    assert.equal(session.token, initial);
+    assert.deepEqual(session.writes, []);
+    assert.equal(unauthorized, 0);
+    assert.deepEqual(seen, ['https://aip.test/apply', 'https://aip.test/auth/reissue']);
+  }
+  const session = state(initial);
+  const rotated = jwt('member-1', 'aip', 2);
+  const transport = createAuthTransport({ baseUrl: 'https://aip.test', state: session, fetchImpl: async () => response(200, { access_token: rotated }) });
+  assert.equal(await transport.refresh(), rotated);
+  assert.equal(session.token, rotated);
+});
