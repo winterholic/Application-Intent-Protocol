@@ -2152,7 +2152,7 @@ fn resolve_created<'a>(facts: &Value, ops: &'a [Value], at: usize, v: &Value, wh
         .and_then(Value::as_u64)
         .ok_or_else(|| Reject { code: "WIRE.BAD_VALUE", msg: format!("{what}의 created는 0 이상의 정수 연산 번호") })?;
     // 자기 자신과 뒤 연산은 아직 실행되지 않았다. 앞 연산만 가리킬 수 있다.
-    if i >= at as u64 {
+    if i >= at as u64 || i >= ops.len() as u64 {
         return rej("WIRE.BAD_VALUE", format!("{what}의 created {i}는 현재 연산 {at}보다 앞 연산이어야 함"));
     }
     let i = i as usize;
