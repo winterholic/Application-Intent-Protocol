@@ -62,7 +62,7 @@ test("applying the same request again after WriteUnsettled reuses the unsettled 
   const client = connect(async (_url, init) => {
     keys.push(JSON.parse(String(init?.body)).key);
     if (offline) throw new TypeError("offline");
-    return json({ ok: true, tags: ["MemberAlarm"], replayed: keys.length > 1 });
+    return json({ ok: true, changed: [1], unchanged: [], tags: ["MemberAlarm"], replayed: keys.length > 1 });
   });
   await assert.rejects(client.apply(request, { retries: 0 }), WriteUnsettled);
   offline = false;
@@ -80,10 +80,11 @@ test("a different request after WriteUnsettled still gets its own key", async ()
   const client = connect(async (_url, init) => {
     keys.push(JSON.parse(String(init?.body)).key);
     if (offline) throw new TypeError("offline");
-    return json({ ok: true, tags: ["MemberAlarm"] });
+    return json({ ok: true, changed: [2], unchanged: [], tags: ["MemberAlarm"] });
   });
   await assert.rejects(client.apply(request, { retries: 0 }), WriteUnsettled);
   offline = false;
   await client.apply({ apply: "MemberAlarm.read", target: { ids: ["2"] } }, { retries: 0 });
   assert.notEqual(keys[1], keys[0]);
+  assert.deepEqual(client.pending(), [keys[0]], "the first unsettled write remains pending");
 });
