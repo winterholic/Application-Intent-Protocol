@@ -25,3 +25,6 @@ export async function later(input, ctx) {
   if (ctx.job.attempt < 2) throw ctx.retryLater("rate limited", { afterMs: 3000 });
   return { attempt: ctx.job.attempt };
 }
+
+export function refused(input, ctx) { throw ctx.reject("NOT_READY", "private-detail"); }
+export function invalidRefusal(input, ctx) { throw ctx.reject("WIRE.FORBIDDEN", "private-detail"); }

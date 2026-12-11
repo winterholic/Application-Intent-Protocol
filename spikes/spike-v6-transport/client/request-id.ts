@@ -37,10 +37,20 @@ export function requestIdField(body: unknown): { requestId?: string } {
   return requestId === undefined ? {} : { requestId };
 }
 
-export type RequestFailure = Error & { code: string; requestId?: string; retry?: RetryGuidance };
+export type RequestFailure = Error & { code: string; requestId?: string; retry?: RetryGuidance; appCode?: string };
 
 /** 서버 응답(`response`)에서 비롯된 실패. 응답이 요청 ID와 재시도 지침을 가졌으면 `requestId`와 `retry`를 싣는다. */
 export function failure(code: string, message: string, response?: unknown): RequestFailure {
   const retry = retryOf(response);
-  return Object.assign(new Error(message), { code }, requestIdField(response), retry === undefined ? {} : { retry });
+  const body = response as { ok?: unknown; code?: unknown; appCode?: unknown; msg?: unknown } | null | undefined;
+  // Only intentional, validated business refusals carry user-facing text.
+  // Never turn arbitrary worker diagnostics or unrelated error messages into appCode.
+  const appCode = body?.appCode;
+  const text = body?.msg;
+  const business = code === "WIRE.EXTENSION_REJECTED" && body?.ok === false && body.code === code &&
+    typeof appCode === "string" && /^[A-Z][A-Z0-9_]{0,47}$/.exec(appCode)?.[0] === appCode &&
+    typeof text === "string" && text.trim().length > 0 && [...text].length <= 200 &&
+    !/[\p{Cc}\uD800-\uDFFF\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF\u{E0000}-\u{E007F}]/u.test(text);
+  return Object.assign(new Error(business ? text : message), { code }, requestIdField(response),
+    retry === undefined ? {} : { retry }, business ? { appCode } : {});
 }

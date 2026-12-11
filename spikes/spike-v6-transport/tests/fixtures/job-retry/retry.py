@@ -29,3 +29,11 @@ async def later(input, ctx):
     if ctx.job["attempt"] < 2:
         raise ctx.retry_later("rate limited", after_ms=3000)
     return {"attempt": ctx.job["attempt"]}
+
+
+async def refused(input, ctx):
+    raise ctx.reject("NOT_READY", "private-detail")
+
+
+async def invalidRefusal(input, ctx):
+    raise ctx.reject("WIRE.FORBIDDEN", "private-detail")

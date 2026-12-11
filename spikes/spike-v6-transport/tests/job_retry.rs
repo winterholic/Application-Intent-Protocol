@@ -114,6 +114,8 @@ async fn jobs_retry_on_request_within_the_configured_attempts_and_uncaught_error
     let policies: std::collections::HashMap<String, JobPolicy> = [
         ("flaky".to_string(), JobPolicy { max_attempts: 4, retry_uncaught: false }),
         ("boomRetry".to_string(), JobPolicy { max_attempts: 2, retry_uncaught: true }),
+        ("refused".to_string(), JobPolicy { max_attempts: 3, retry_uncaught: true }),
+        ("invalidRefusal".to_string(), JobPolicy { max_attempts: 1, retry_uncaught: false }),
     ]
     .into();
     for lang in [WorkerLang::Node, WorkerLang::Python] {
@@ -146,6 +148,16 @@ async fn jobs_retry_on_request_within_the_configured_attempts_and_uncaught_error
         };
         let ((flaky_id, flaky), (_, exhausted), (_, boom), (retry_id, boom_retry)) =
             tokio::join!(run("flaky"), run("exhausted"), run("boom"), run("boomRetry"));
+        let ((refused_id, refused), (_, invalid_refusal)) = tokio::join!(run("refused"), run("invalidRefusal"));
+        assert_eq!(refused["run"]["state"], "FAILED", "{lang:?}: {refused}");
+        assert_eq!(refused["run"]["attempt"], 1, "{lang:?}: {refused}");
+        assert_eq!(refused["run"]["error"], "WIRE.EXTENSION_REJECTED", "{lang:?}: {refused}");
+        assert!(!refused.to_string().contains("private-detail"), "{refused}");
+        let failed_result = post(addr, "/jobs/result", &fp, json!({"id":refused_id})).await;
+        assert_eq!(failed_result["code"], "WIRE.JOB_FAILED", "{failed_result}");
+        assert!(!failed_result.to_string().contains("private-detail"), "{failed_result}");
+        assert_eq!(invalid_refusal["run"]["state"], "FAILED", "{lang:?}: {invalid_refusal}");
+        assert_eq!(invalid_refusal["run"]["error"], "WIRE.EXTENSION_ERROR", "{lang:?}: {invalid_refusal}");
 
         // `ctx.retryLater(reason, {afterMs})`: the extension chooses the wait, so the second attempt is not due after the
         // default one second of backoff but after the three seconds it asked for.

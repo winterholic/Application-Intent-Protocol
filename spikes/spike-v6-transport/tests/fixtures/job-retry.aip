@@ -40,3 +40,19 @@ operation job boomRetry {
   deadline 10s
   implementation "retry.boom"
 }
+operation job refused {
+  input {}
+  output { attempt: Int }
+  allow actor != null
+  effect none
+  deadline 10s
+  implementation "retry.refused"
+}
+operation job invalidRefusal {
+  input {}
+  output { attempt: Int }
+  allow actor != null
+  effect none
+  deadline 10s
+  implementation "retry.invalidRefusal"
+}

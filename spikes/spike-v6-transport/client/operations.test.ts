@@ -119,3 +119,35 @@ test("operation descriptor ranges reject invalid Unicode length and numeric outp
   await assert.rejects(client.operation("length",{text:"가😀AB"}),(error:any)=>error.code==="WIRE.BAD_VALUE");
   await assert.rejects(client.operation("length",{text:"가😀A"}),(error:any)=>error.code==="CLIENT.PROTOCOL_ERROR");
 });
+
+test("read operations and extensions preserve only validated business refusals", async () => {
+  const readBinding = {
+    ...binding,
+    extensions: { "Item.probe": { input: {}, output: { length: {type:"Int",nullable:false} } } },
+  } as OperationBinding<{}, {}, {}, WriteExtensions, Operations> & { extensions: any };
+  let rejected: Record<string, unknown> = {ok:false, code:"WIRE.EXTENSION_REJECTED", appCode:"NOT_READY", msg:"Not ready", retry:"never"};
+  const client = connectTypedExtensions("http://operation.invalid", "token", readBinding, async (url) => {
+    if (new URL(String(url)).pathname === "/session") return response({ok:true,principal:{actorId:"1"},remainingMs:60000});
+    return new Response(JSON.stringify(rejected), {headers: {"x-request-id":"req_0123456789abcdef"}});
+  });
+  await assert.rejects(client.operation("length", {text:"a"}), {
+    code:"WIRE.EXTENSION_REJECTED", appCode:"NOT_READY", message:"Not ready", retry:"never", requestId:"req_0123456789abcdef",
+  });
+  // Untyped extension name here exercises the same runtime failure path.
+  await assert.rejects((client.extension as any)("Item.probe", {}), {
+    code:"WIRE.EXTENSION_REJECTED", appCode:"NOT_READY", message:"Not ready",
+  });
+  for (const malformed of [
+    {appCode:"WIRE.FORBIDDEN",msg:"private-detail"},
+    {appCode:"NOT_READY",msg:"a\nb"},
+    {appCode:"NOT_READY",msg:"x".repeat(201)},
+    {code:"WIRE.EXTENSION_ERROR",appCode:"NOT_READY",msg:"private-detail"},
+  ]) {
+    rejected = {ok:false,code:"WIRE.EXTENSION_REJECTED", ...malformed};
+    await assert.rejects(client.operation("length", {text:"a"}), (error:any) => {
+      assert.equal(error.appCode, undefined);
+      assert.equal(error.message, rejected.code);
+      return true;
+    });
+  }
+});
