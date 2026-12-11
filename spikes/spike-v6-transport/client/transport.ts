@@ -14,10 +14,21 @@ export function isIdWire(value: unknown): value is IdWireKind {
   return value === "legacy" || value === "safe-number-v13" || value === "decimal-string-v13";
 }
 
+function canonicalUuid(value: unknown): value is string {
+  return typeof value === "string" && value.length === 36 && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
+}
+
+function canonicalActor(value: unknown): value is string {
+  if (canonicalUuid(value)) return true;
+  if (typeof value !== "string" || value.length > 20 || /^(0|-?[1-9][0-9]*)$/.exec(value)?.[0] !== value) return false;
+  const n = BigInt(value);
+  return n >= -(1n << 63n) && n < (1n << 63n);
+}
+
 export function validResultId(value: unknown, wire: IdWireKind, kind: "uuid" | "bigint" = "bigint"): boolean {
-  if (kind === "uuid") return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
+  if (kind === "uuid") return canonicalUuid(value);
   if (wire === "decimal-string-v13") {
-    return typeof value === "string" && value.length <= 19 && /^(0|[1-9][0-9]*)$/.test(value) && BigInt(value) <= (1n << 63n) - 1n;
+    return typeof value === "string" && value.length <= 19 && /^(0|[1-9][0-9]*)$/.exec(value)?.[0] === value && BigInt(value) <= (1n << 63n) - 1n;
   }
   if (wire === "safe-number-v13") return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
   return typeof value === "number" && Number.isInteger(value) && value >= -(2 ** 63) && value <= 2 ** 63;
@@ -150,8 +161,8 @@ export function validScalar(value: unknown, d: ScalarDescriptor, wire: IdWireKin
   if (d.type.startsWith("Decimal<")) return typeof value === "string" && validDecimal(value, d.type);
   switch (d.type) {
     case "Id": case "Ref":
-      return wire === "legacy" ? typeof value === "string" && /^[0-9]+$/.test(value) : validResultId(value, wire);
-    case "Uuid": return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
+      return wire === "legacy" ? typeof value === "string" && /^[0-9]+$/.exec(value)?.[0] === value : validResultId(value, wire);
+    case "Uuid": return canonicalUuid(value);
     case "Bool": return typeof value === "boolean";
     // The JS decoder rejects an Int that cannot retain its exact integer value.
     case "Int": return typeof value === "number" && Number.isSafeInteger(value);
@@ -347,7 +358,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
   if (resultWire !== undefined && !isIdWire(resultWire)) {
     throw Object.assign(new Error("Id wire 형식 오류"), { code: "CLIENT.PROTOCOL_ERROR" });
   }
-  if (expectedFingerprint !== undefined && (typeof expectedFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(expectedFingerprint))) {
+  if (expectedFingerprint !== undefined && (typeof expectedFingerprint !== "string" || /^[a-f0-9]{64}$/.exec(expectedFingerprint)?.[0] !== expectedFingerprint)) {
     throw Object.assign(new Error("계약 식별값 형식 오류"), { code: "CLIENT.PROTOCOL_ERROR" });
   }
   let token = initialToken;
@@ -389,8 +400,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     const res = await postWithToken("/session", {}, credential);
     if (res?.ok === false && typeof res.code === "string") throw failure(res.code, res.code, res);
     const id = res?.principal?.actorId;
-    const canonical = typeof id === "string" && (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id) || id.length <= 20 && /^(0|[1-9][0-9]*|-[1-9][0-9]*)$/.test(id) && BigInt(id) >= -(1n << 63n) && BigInt(id) < (1n << 63n));
-    const valid = credential === null ? id === null && res?.remainingMs === null : canonical && Number.isFinite(res?.remainingMs) && res.remainingMs > 0;
+    const valid = credential === null ? id === null && res?.remainingMs === null : canonicalActor(id) && Number.isFinite(res?.remainingMs) && res.remainingMs > 0;
     if (res?.ok !== true || !valid) throw failure("CLIENT.PROTOCOL_ERROR", "세션 응답 계약 오류", res);
     return id;
   }

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { connectTyped, connectTypedExtensions } from "./typed.ts";
-import { validScalar } from "./transport.ts";
+import { validScalar, validResultId } from "./transport.ts";
 
 const fingerprint = "a".repeat(64);
 const binding = {
@@ -235,4 +235,17 @@ test("Json cannot silently serialize sparse or decorated arrays as different val
   }
   assert.equal(validScalar([shared, shared], descriptor, "safe-number-v13"), true);
   assert.equal(validScalar([null, 1], descriptor, "safe-number-v13"), true);
+});
+
+test("identity scalar and result decoders reject trailing line endings", () => {
+  const uuid = "01234567-89ab-cdef-0123-456789abcdef";
+  for (const suffix of ["\n", "\r", "\r\n"]) {
+    assert.equal(validResultId(uuid + suffix, "legacy", "uuid"), false);
+    assert.equal(validResultId("42" + suffix, "decimal-string-v13"), false);
+    assert.equal(validScalar(uuid + suffix, { type: "Uuid" }, "legacy"), false);
+    assert.equal(validScalar("42" + suffix, { type: "Id" }, "legacy"), false);
+  }
+  assert.equal(validResultId(uuid, "legacy", "uuid"), true);
+  assert.equal(validResultId("9223372036854775807", "decimal-string-v13"), true);
+  assert.equal(validResultId("9223372036854775808", "decimal-string-v13"), false);
 });

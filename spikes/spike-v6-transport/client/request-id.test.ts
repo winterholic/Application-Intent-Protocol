@@ -100,3 +100,16 @@ test("invalid UTF-8 response fails with the safe header id and retains an unsett
   await assert.rejects(client.apply({ apply: "A.b" }, { key: "bad-utf8", retries: 0 }), (e: any) => e instanceof WriteUnsettled && e.requestId === ID);
   assert.deepEqual(client.pending(), ["bad-utf8"]);
 });
+
+test("session identity and generated fingerprint require canonical complete strings", async () => {
+  const uuid = "01234567-89ab-cdef-0123-456789abcdef";
+  for (const actorId of ["42\n", uuid + "\n", "9223372036854775808", "-9223372036854775809", "01", "-0"]) {
+    const client = rawConnect("http://spike.invalid", "session", async () => reply({ ok: true, principal: { actorId }, remainingMs: 1000 }));
+    await assert.rejects(client.session(), { code: "CLIENT.PROTOCOL_ERROR" });
+  }
+  for (const actorId of ["0", "-9223372036854775808", "9223372036854775807", uuid]) {
+    const client = rawConnect("http://spike.invalid", "session", async () => reply({ ok: true, principal: { actorId }, remainingMs: 1000 }));
+    assert.equal((await client.session()).actorId, actorId);
+  }
+  assert.throws(() => rawConnect("http://spike.invalid", null, fetch, { contractFingerprint: "a".repeat(64) + "\n" }), { code: "CLIENT.PROTOCOL_ERROR" });
+});
