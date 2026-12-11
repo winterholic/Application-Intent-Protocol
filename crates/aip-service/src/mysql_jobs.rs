@@ -1237,12 +1237,11 @@ impl MysqlJobs {
             .await
             .map_err(db)?;
         if !matches!(state.as_deref(), Some("RUNNING" | "CANCEL_REQUESTED")) {
-            if let Some(expected) = expected {
-                if let Some(observed) = self.settlement_receipt(tx, lease).await? {
-                    if settlement_receipt_matches(expected, &observed, lease) {
-                        return Ok(());
-                    }
-                }
+            if let Some(expected) = expected
+                && let Some(observed) = self.settlement_receipt(tx, lease).await?
+                && settlement_receipt_matches(expected, &observed, lease)
+            {
+                return Ok(());
             }
             return Err("WIRE.LEASE_LOST");
         }
