@@ -2417,9 +2417,7 @@ mod safety_tests {
     async fn effect_commit_rechecks_lease_after_final_statement() {
         let s = format!("aip_job_commit_fence_{}", std::process::id());
         let mut db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
-        db.batch_execute(&format!("CREATE SCHEMA {s}; {}; CREATE TABLE {s}.probe(value integer)", aip_execution::ddl(&s).unwrap()))
-            .await
-            .unwrap();
+        db.batch_execute(&format!("CREATE SCHEMA {s}; {}; CREATE TABLE {s}.probe(value integer)", aip_execution::ddl(&s).unwrap())).await.unwrap();
         let store = Store::new(&s).unwrap();
         store
             .enqueue(
