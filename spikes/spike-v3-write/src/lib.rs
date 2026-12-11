@@ -2328,11 +2328,7 @@ mod bundle_preflight_tests {
         let knobs = Knobs::default();
         let create = json!({"create":"Item","values":{"n":1}});
         let good = json!({"apply":"Item.inc","target":{"created":0},"input":{"qty":1}});
-        let ops = [
-            create.clone(),
-            good,
-            json!({"apply":"Item.inc","target":{"ids":["3","2"]},"input":{"qty":2}}),
-        ];
+        let ops = [create.clone(), good, json!({"apply":"Item.inc","target":{"ids":["3","2"]},"input":{"qty":2}})];
         let plan = bundle_plan(&facts, &ops, &knobs, IdWire::DecimalString).unwrap();
         assert!(plan[0].create.is_some());
         assert_eq!(plan[1].target_created, Some(0));
@@ -2469,13 +2465,7 @@ fn bundle_target_rows<'a>(facts: &Value, plan: &[OpPlan<'a>]) -> BTreeMap<(&'a s
 /// 바뀌는 것은 잠그는 시점뿐이다. 연산 실행·판정·거절 순서와 결과는 그대로다: 행 정책(`rows read`)을 걸어 안 보이는 행은 잠그지도
 /// 기다리지도 않고(각 연산의 `judge`와 같은 규칙), 없거나 안 보이는 행은 건너뛰어 그 연산이 자기 차례에 `MISSING_TARGET`을 낸다.
 /// 잠금 모드는 연산이 나중에 요구하는 것 중 가장 강한 것이라 더 강하게 잠그지 않는다.
-async fn lock_bundle_targets(
-    tx: &Transaction<'_>,
-    facts: &Value,
-    plan: &[OpPlan<'_>],
-    caller: &Caller,
-    knobs: &Knobs,
-) -> Result<(), Reject> {
+async fn lock_bundle_targets(tx: &Transaction<'_>, facts: &Value, plan: &[OpPlan<'_>], caller: &Caller, knobs: &Knobs) -> Result<(), Reject> {
     if knobs.skip_row_lock {
         return Ok(());
     }
