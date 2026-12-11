@@ -266,8 +266,10 @@ fn lease_statement_limits(remaining_ms: i64) -> Result<(i64, i64)> {
     Ok((remaining_ms.min(5000), remaining_ms.min(2000)))
 }
 
-async fn refresh_locked_lease_budget(db: &impl GenericClient, rt: &Runtime, lease: &Lease) -> Result<()> {
-    refresh_lease_budget_in_schema(db, schema(rt)?, lease).await
+// Every managed effect commit must still belong to a live attempt after its final SQL statement.
+async fn commit_active_effect(tx: tokio_postgres::Transaction<'_>, s: &str, lease: &Lease) -> Result<()> {
+    refresh_lease_budget_in_schema(&tx, s, lease).await?;
+    commit_effect(tx).await
 }
 
 async fn refresh_lease_budget_in_schema(db: &impl GenericClient, s: &str, lease: &Lease) -> Result<()> {
@@ -1932,8 +1934,7 @@ impl Host {
                 let broker = self.rt.broker.as_ref().ok_or("WIRE.NOT_EXPOSED")?;
                 let webhook = broker.is_webhook(name).then(|| text(input, "url")).transpose()?;
                 // Do not start the external request until the intent is durably acknowledged.
-                refresh_locked_lease_budget(&tx, &self.rt, &self.lease).await?;
-                commit_effect(tx).await?;
+                commit_active_effect(tx, &s, &self.lease).await?;
                 let _ = db.release().await;
                 // Err(Some(code)) is a certain not-sent (or safely resendable) outcome; Err(None) is unknown.
                 let response: std::result::Result<Value, Option<&'static str>> = if let Some(url) = webhook {
@@ -1984,7 +1985,7 @@ impl Host {
                         if marked != 1 {
                             return Err("WIRE.EFFECT_UNKNOWN");
                         }
-                        commit_effect(tx).await?;
+                        commit_active_effect(tx, &s, &self.lease).await?;
                         let _ = db.release().await;
                         return Err(code);
                     }
@@ -2000,7 +2001,7 @@ impl Host {
                             return Err("WIRE.EFFECT_UNKNOWN");
                         }
                         // A lost acknowledgement of this journal update is itself commit uncertainty.
-                        commit_effect(tx).await?;
+                        commit_active_effect(tx, &s, &self.lease).await?;
                         let _ = db.release().await;
                         return Err("WIRE.EFFECT_UNKNOWN");
                     }
@@ -2014,14 +2015,13 @@ impl Host {
                 if marked != 1 {
                     return Err("WIRE.EFFECT_UNKNOWN");
                 }
-                commit_effect(tx).await?;
+                commit_active_effect(tx, &s, &self.lease).await?;
                 let _ = db.release().await;
                 return Ok(result);
             }
             "jobs" => {
                 let (child_caps, caller) = child.ok_or("WIRE.INTERNAL")?;
-                refresh_locked_lease_budget(&tx, &self.rt, &self.lease).await?;
-                commit_effect(tx).await?;
+                commit_active_effect(tx, &s, &self.lease).await?;
                 let _ = db.release().await;
                 let config = self.rt.extensions.as_ref().unwrap();
                 let worker = spike_v4_worker::Worker::try_start_configured(
@@ -2102,7 +2102,7 @@ impl Host {
                     if marked != 1 {
                         return Err("WIRE.EFFECT_UNKNOWN");
                     }
-                    commit_effect(tx).await?;
+                    commit_active_effect(tx, &s, &self.lease).await?;
                     let _ = db.release().await;
                     return Err("WIRE.WORKER_FAILED");
                 }
@@ -2120,22 +2120,25 @@ impl Host {
                 if updated != 1 {
                     return Err("WIRE.EFFECT_UNKNOWN");
                 }
-                commit_effect(tx).await?;
+                commit_active_effect(tx, &s, &self.lease).await?;
                 let _ = db.release().await;
                 return out.map_err(|e| data_error(e.code));
             }
             _ => return Err("WIRE.ACCESS_NOT_DECLARED"),
         };
-        tx.execute(
-            &format!("UPDATE {s}.aip_effects SET state='SUCCEEDED',result=$3 WHERE run_id=$1 AND effect_key=$2"),
-            &[&self.lease.run_id, &effect_key, &output],
-        )
-        .await
-        .map_err(db_error)?;
+        let updated = tx
+            .execute(
+                &format!("UPDATE {s}.aip_effects SET state='SUCCEEDED',result=$3 WHERE run_id=$1 AND effect_key=$2 AND state='PENDING'"),
+                &[&self.lease.run_id, &effect_key, &output],
+            )
+            .await
+            .map_err(db_error)?;
+        if updated != 1 {
+            return Err("WIRE.EFFECT_UNKNOWN");
+        }
         // For relational effects the mutation and journal are still in this
         // transaction. Refuse an expired attempt before sending COMMIT.
-        refresh_locked_lease_budget(&tx, &self.rt, &self.lease).await?;
-        commit_effect(tx).await?;
+        commit_active_effect(tx, &s, &self.lease).await?;
         // The effect and its journal are already committed. Pool maintenance
         // must not change the business result or suppress cache invalidation.
         let _ = db.release().await;
@@ -2177,7 +2180,7 @@ impl Host {
         if inserted != 1 {
             return Err("WIRE.EFFECT_UNKNOWN");
         }
-        commit_effect(tx).await?;
+        commit_active_effect(tx, &s, &self.lease).await?;
         let _ = db.release().await;
         Err(data_error(code))
     }
@@ -2394,6 +2397,54 @@ mod safety_tests {
         assert!(!should_cleanup_messages(false, &active));
         assert!(!should_cleanup_messages(true, &inactive));
         assert!(!should_cleanup_messages(true, &json!({"operations":{}})));
+    }
+
+    #[tokio::test]
+    async fn effect_commit_rechecks_lease_after_final_statement() {
+        let s = format!("aip_job_commit_fence_{}", std::process::id());
+        let mut db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+        db.batch_execute(&format!("CREATE SCHEMA {s}; {}; CREATE TABLE {s}.probe(value integer)", aip_execution::ddl(&s).unwrap()))
+            .await
+            .unwrap();
+        let store = Store::new(&s).unwrap();
+        store
+            .enqueue(
+                &*db,
+                NewRun {
+                    owner: "owner".into(),
+                    actor: 1,
+                    grant: json!({}),
+                    operation: "probe".into(),
+                    contract: "c".into(),
+                    deployment: "d".into(),
+                    implementation: "i".into(),
+                    input: json!({}),
+                    key: "probe".into(),
+                    timeout_ms: 10000,
+                    max_attempts: 1,
+                    ttl_ms: 10000,
+                    delay_ms: 0,
+                    trace_id: None,
+                },
+            )
+            .await
+            .unwrap();
+        let lease = store.claim(&*db, "worker").await.unwrap().unwrap();
+        let tx = db.transaction().await.unwrap();
+        lock_running_lease(&tx, &s, &lease).await.unwrap();
+        tx.batch_execute(&format!("INSERT INTO {s}.probe VALUES(1)")).await.unwrap();
+        commit_active_effect(tx, &s, &lease).await.unwrap();
+
+        // A deterministic DB-clock expiry models exhaustion during the last journal statement.
+        let tx = db.transaction().await.unwrap();
+        lock_running_lease(&tx, &s, &lease).await.unwrap();
+        tx.batch_execute(&format!("INSERT INTO {s}.probe VALUES(2); UPDATE {s}.aip_jobs SET attempt_deadline=clock_timestamp()-interval '1 second'"))
+            .await
+            .unwrap();
+        assert_eq!(commit_active_effect(tx, &s, &lease).await, Err("WIRE.LEASE_LOST"));
+        let count: i64 = db.query_one(&format!("SELECT count(*) FROM {s}.probe"), &[]).await.unwrap().get(0);
+        assert_eq!(count, 1, "expired effect must roll back the entire transaction");
+        db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
     }
 
     #[tokio::test]

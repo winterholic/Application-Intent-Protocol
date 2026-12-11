@@ -158,3 +158,5 @@
 - 다음: 최신 head CI 결과 기준 실제 실패 우선 처리. nested worker spawn/실행 중단 및 HTTP auth revocation fault-injection을 실DB에서 검증. RELEASE_BLOCKED 유지, 출시/태그/패키지 게시/운영 DB 변경 없음.
 
 - SEC-12/14/15, RUN-09/12: PostgreSQL durable effect lease lock/budget now includes owner fence consistently with Store heartbeat and settlement; run deadline checked before row lock and again in post-lock remaining time. Isolated temp-table DB regression checks wrong owner, epoch and lease/attempt/run deadline expiry. No retry policy expansion; new CI pending.
+
+- RUN-09/10/12, SEC-14: extend the owner/deadline fence from 9857d1f0 to every PostgreSQL managed effect final COMMIT, including HTTP response settlement (success/safe failure/unknown), nested job results and relational rejection journals. Lease expiry during the last SQL statement leaves the transaction uncommitted; existing external uncertainty and retry policy remain intact. Add real PostgreSQL test of live commit and deterministic expired-attempt rollback. New CI pending.
