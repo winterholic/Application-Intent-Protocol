@@ -42,6 +42,36 @@ VIDEO_ID = "aaaaaaaa-0000-4000-8000-000000000001"
 
 
 class BrowserEvidenceTests(unittest.TestCase):
+    def test_profile_browser_cleanup_stops_owned_vite_even_if_playwright_closed(self):
+        import os
+        import signal
+        from unittest.mock import Mock, call, patch
+
+        # Execute the actual helper without importing the browser runner or launching Chromium.
+        source = Path(__file__).with_name("facereview-ui-profile-browser.py")
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        helper = next(node for node in tree.body
+                      if isinstance(node, ast.FunctionDef) and node.name == "stop_browser_server")
+        namespace = {"os": os, "signal": signal, "subprocess": subprocess}
+        exec(compile(ast.Module(body=[helper], type_ignores=[]), str(source), "exec"), namespace)
+        cleanup = namespace["stop_browser_server"]
+
+        for timed_out in (False, True):
+            with self.subTest(timed_out=timed_out):
+                browser = Mock()
+                browser.close.side_effect = RuntimeError("Playwright connection closed")
+                server = Mock(pid=12345)
+                if timed_out:
+                    server.wait.side_effect = [subprocess.TimeoutExpired("vite", 10), 0]
+                with patch.object(os, "killpg") as kill:
+                    cleanup(browser, server)
+                browser.close.assert_called_once_with()
+                signals = [call(12345, signal.SIGTERM)]
+                if timed_out:
+                    signals.append(call(12345, signal.SIGKILL))
+                self.assertEqual(kill.call_args_list, signals)
+                self.assertEqual(server.wait.call_args_list, [call(timeout=10)] * (2 if timed_out else 1))
+
     def test_admin_dashboard_metric_evidence_is_a_point_in_time_snapshot(self):
         from product.tests.facereview_ui_browser_evidence import admin_dashboard_metrics_snapshot
 
