@@ -134,3 +134,33 @@ test("invalid or overlapping write result identities never settle the key", asyn
   const legacy = connect(() => reply({ ...good, changed: [2 ** 53, 2 ** 53] }));
   assert.equal((await legacy.apply(request, { key: "legacy-rounded" })).ok, true);
 });
+
+test("modern write receipts bind explicit target partitions and deployment", async () => {
+  const fingerprint = "a".repeat(64);
+  const request = { apply: "A.b", target: { ids: ["10", "11"] } };
+  const good = { ok: true, tags: ["A"], changed: ["10"], unchanged: ["11"], contractFingerprint: fingerprint };
+  for (const bad of [{ ...good, changed: ["12"] }, { ...good, changed: [] }, { ...good, contractFingerprint: "b".repeat(64) }]) {
+    let writes = 0;
+    const client = rawConnect("http://spike.invalid", "session", async url =>
+      String(url).endsWith("/session") ? reply({ ok: true, principal: { actorId: "1" }, remainingMs: 1000 })
+        : reply(++writes === 1 ? bad : good), { contractFingerprint: fingerprint, idWire: "decimal-string-v13" });
+    await assert.rejects(client.apply(request, { key: "receipt", retries: 0 }), WriteUnsettled);
+    assert.deepEqual(client.pending(), ["receipt"]);
+    assert.equal((await client.apply(request, { key: "receipt", retries: 0 })).ok, true);
+    assert.deepEqual(client.pending(), []);
+  }
+});
+
+test("modern compose receipts distinguish target partitions and self steps", async () => {
+  const request = { atomic: [{ compose: "A", targets: { ids: [10, 11] }, steps: [{ transition: "b" }, { transition: "c", on: "self" }] }] };
+  const good = { ok: true, tags: ["A"], applied: [{ changed: [10], unchanged: [11] }, { changed: [42], unchanged: [] }],
+    created: [], ops: [{ kind: "compose", applied: [0, 2], created: [0, 0] }] };
+  for (const applied of [[{ changed: [10], unchanged: [12] }, good.applied[1]], [good.applied[0], { changed: [42, 43], unchanged: [] }]]) {
+    let writes = 0;
+    const client = rawConnect("http://spike.invalid", "session", async url =>
+      String(url).endsWith("/session") ? reply({ ok: true, principal: { actorId: "1" }, remainingMs: 1000 })
+        : reply(++writes === 1 ? { ...good, applied } : good), { idWire: "safe-number-v13" });
+    await assert.rejects(client.apply(request, { key: "compose", retries: 0 }), WriteUnsettled);
+    assert.equal((await client.apply(request, { key: "compose", retries: 0 })).ok, true);
+  }
+});

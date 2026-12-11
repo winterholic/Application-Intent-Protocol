@@ -755,6 +755,27 @@ class PythonSdkTest(unittest.TestCase):
         # Either way, malformed version metadata must not escape as ValueError.
         _protocol_major("aip-protocol/" + "9" * 5000 + ".0")
 
+    def test_write_receipt_matches_target_partition_and_deployment(self):
+        request = {"apply": "Event.mark", "target": {"ids": ["010", "11"]}}
+        good = {"ok": True, "changed": [10], "unchanged": [11], "tags": ["Event"], "contractFingerprint": FP}
+        for bad in ({**good, "changed": [12]}, {**good, "changed": []}, {**good, "contractFingerprint": OTHER}):
+            server = FakeServer()
+            server.script("/apply", bad, good)
+            client = connect("http://aip", "t1", FP, transport=server)
+            with self.assertRaises(WriteUnsettled):
+                client.apply(request, key="partition", retries=0)
+            self.assertEqual(client.pending(), ["partition"])
+            self.assertTrue(client.apply(request, key="partition", retries=0)["recovered"])
+            self.assertEqual(client.pending(), [])
+        from aip_sdk import _well_formed_bundle_result
+        request = {"atomic": [{"compose": "Event", "targets": {"ids": ["10", "11"]},
+                               "steps": [{"transition": "mark"}, {"transition": "mark", "on": "self"}]}]}
+        good = {"applied": [{"changed": [10], "unchanged": ["11"]}, {"changed": [42], "unchanged": []}],
+                "created": [], "ops": [{"kind": "compose", "applied": [0, 2], "created": [0, 0]}]}
+        self.assertTrue(_well_formed_bundle_result(good, request))
+        self.assertFalse(_well_formed_bundle_result({**good, "applied": [good["applied"][0], {"changed": [42, 43], "unchanged": []}]}, request))
+        self.assertFalse(_well_formed_bundle_result({**good, "applied": [{"changed": [10], "unchanged": [12]}, good["applied"][1]]}, request))
+
     def test_direct_and_extension_success_shapes_are_required_before_settlement(self):
         cases = [
             ({"apply": "Event.mark", "target": {"ids": ["11"]}},

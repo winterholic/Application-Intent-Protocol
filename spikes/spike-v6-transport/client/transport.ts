@@ -200,14 +200,14 @@ function validUntypedResultId(value: unknown): boolean {
   if (typeof value === "number") return validResultId(value, "legacy");
   if (typeof value !== "string") return false;
   if (validResultId(value, "legacy", "uuid")) return true;
-  if (value.length > 20 || !/^(0|-?[1-9][0-9]*)$/.test(value)) return false;
+  if (value.length > 20 || /^(0|-?[1-9][0-9]*)$/.exec(value)?.[0] !== value) return false;
   const n = BigInt(value);
   return n >= -(1n << 63n) && n < (1n << 63n);
 }
 
 function validWriteResponse(res: any, wire?: IdWireKind, extensionWrite = false, request?: any, kinds?: Readonly<Record<string,"uuid"|"bigint">>): boolean {
   const valid = (v:unknown,res:string|undefined) => wire === undefined ? validUntypedResultId(v) : validResultId(v,wire,(res === undefined ? undefined : kinds?.[res]) ?? "bigint");
-  const appliedIds = (row: any, resource: string | undefined): boolean => {
+  const appliedIds = (row: any, resource: string | undefined, requested?: unknown, count?: number): boolean => {
     if (!row || !Array.isArray(row.changed) || !Array.isArray(row.unchanged)) return false;
     const seen = new Set<string>();
     for (const id of [...row.changed, ...row.unchanged]) {
@@ -218,6 +218,14 @@ function validWriteResponse(res: any, wire?: IdWireKind, extensionWrite = false,
       const key = String(id);
       if (seen.has(key)) return false;
       seen.add(key);
+    }
+    // The modern ID wires preserve exact identities. Legacy JS numbers may
+    // alias distinct i64 values, so retain their existing compatibility.
+    if (wire === "safe-number-v13" || wire === "decimal-string-v13") {
+      const size = row.changed.length + row.unchanged.length;
+      if (count !== undefined && size !== count) return false;
+      if (Array.isArray(requested) && (size !== requested.length || new Set(requested.map(String)).size !== requested.length ||
+          !requested.every(id => valid(id, resource) && seen.has(String(id))))) return false;
     }
     return true;
   };
@@ -238,7 +246,7 @@ function validWriteResponse(res: any, wire?: IdWireKind, extensionWrite = false,
     if (spans !== undefined && (!atomic || !Array.isArray(spans) || spans.length !== operations.length)) return false;
     if (atomic && spans === undefined && operations.some((op: any) => typeof op?.compose === "string")) return false;
     let appliedEnd = 0, createdEnd = 0;
-    const appliedRow = (resource: string): boolean => appliedIds(res.applied[appliedEnd++], resource);
+    const appliedRow = (resource: string, requested?: unknown, count?: number): boolean => appliedIds(res.applied[appliedEnd++], resource, requested, count);
     const createdRows = (resource: string, count: number): boolean => {
       if (count > res.created.length - createdEnd) return false;
       for (let i = 0; i < count; i++) {
@@ -255,13 +263,13 @@ function validWriteResponse(res: any, wire?: IdWireKind, extensionWrite = false,
       let kind: string;
       if (typeof op?.apply === "string") {
         kind = "apply";
-        if (!appliedRow(op.apply.split(".")[0])) return false;
+        if (!appliedRow(op.apply.split(".")[0], op.target?.ids, op.target?.created !== undefined ? 1 : undefined)) return false;
       } else if (typeof op?.compose === "string") {
         kind = "compose";
         if (!Array.isArray(op.steps) || !Array.isArray(op.targets?.ids) || op.targets.ids.length === 0) return false;
         for (const step of op.steps) {
           if (typeof step?.transition === "string") {
-            if (!appliedRow(op.compose)) return false;
+            if (!appliedRow(op.compose, step.on === "self" ? undefined : op.targets.ids, step.on === "self" ? 1 : undefined)) return false;
           } else if (typeof step?.create === "string") {
             if (!createdRows(step.create, op.targets.ids.length)) return false;
           } else return false;
@@ -275,7 +283,7 @@ function validWriteResponse(res: any, wire?: IdWireKind, extensionWrite = false,
     }
     return appliedEnd === res.applied.length && createdEnd === res.created.length;
   }
-  return appliedIds(res, typeof request?.apply === "string" ? request.apply.split(".")[0] : undefined);
+  return appliedIds(res, typeof request?.apply === "string" ? request.apply.split(".")[0] : undefined, request?.target?.ids);
 }
 
 const UNSETTLED = new Set(["WIRE.COMMIT_UNKNOWN", "WIRE.INTERNAL"]);
@@ -441,6 +449,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
       const attemptId = requestIdOf(res);
       if (attemptId !== undefined) record.lastRequestId = attemptId;
       const extensionWrite = record.request !== null && typeof record.request === "object" && Object.hasOwn(record.request, "extension");
+      if (res?.ok === true && expectedFingerprint !== undefined && res.contractFingerprint !== undefined && res.contractFingerprint !== expectedFingerprint) return null;
       if (!validWriteResponse(res, resultWire, extensionWrite,record.request,identityKinds)) return null;
       if (res.ok && extensionWrite) {
         if (!validateWrite) return null;

@@ -367,7 +367,7 @@ def _valid_untyped_result_id(value: Any) -> bool:
     return len(value) <= 20 and -(1 << 63) <= int(value) < (1 << 63)
 
 
-def _well_formed_applied_ids(row: Any) -> bool:
+def _well_formed_applied_ids(row: Any, requested: Any = None, count: Optional[int] = None) -> bool:
     if not isinstance(row, dict) or not isinstance(row.get("changed"), list) or not isinstance(row.get("unchanged"), list):
         return False
     seen: set[str] = set()
@@ -376,6 +376,18 @@ def _well_formed_applied_ids(row: Any) -> bool:
             if not _valid_untyped_result_id(value) or str(value) in seen:
                 return False
             seen.add(str(value))
+    if count is not None and len(seen) != count:
+        return False
+    if isinstance(requested, list):
+        expected = set()
+        for value in requested:
+            # Legacy input accepts leading-zero decimal IDs; output is canonical.
+            if isinstance(value, str) and len(value) <= 19 and re.fullmatch(r"[0-9]+", value):
+                value = str(int(value))
+            if not _valid_untyped_result_id(value):
+                return False
+            expected.add(str(value))
+        return len(expected) == len(requested) and seen == expected
     return True
 
 
@@ -395,13 +407,13 @@ def _well_formed_bundle_result(response: dict, request: dict) -> bool:
         return False
     a = c = 0
 
-    def applied_row() -> bool:
+    def applied_row(requested: Any = None, count: Optional[int] = None) -> bool:
         nonlocal a
         if a >= len(applied):
             return False
         row = applied[a]
         a += 1
-        return _well_formed_applied_ids(row)
+        return _well_formed_applied_ids(row, requested, count)
 
     def created_rows(resource: str, count: int) -> bool:
         nonlocal c
@@ -422,7 +434,9 @@ def _well_formed_bundle_result(response: dict, request: dict) -> bool:
         start_a, start_c = a, c
         if isinstance(op.get("apply"), str):
             kind = "apply"
-            if not applied_row():
+            target = op.get("target")
+            target = target if isinstance(target, dict) else {}
+            if not applied_row(target.get("ids"), 1 if "created" in target else None):
                 return False
         elif isinstance(op.get("compose"), str):
             kind = "compose"
@@ -435,7 +449,7 @@ def _well_formed_bundle_result(response: dict, request: dict) -> bool:
                 if not isinstance(step, dict):
                     return False
                 if isinstance(step.get("transition"), str):
-                    if not applied_row():
+                    if not applied_row(None if step.get("on") == "self" else ids, 1 if step.get("on") == "self" else None):
                         return False
                 elif isinstance(step.get("create"), str):
                     if not created_rows(step["create"], len(ids)):
@@ -468,7 +482,8 @@ def _well_formed_write_success(response: dict, request: dict) -> bool:
     if isinstance(request.get("extension"), str):
         return isinstance(response.get("output"), dict)
     if isinstance(request.get("apply"), str):
-        return _well_formed_applied_ids(response)
+        target = request.get("target")
+        return _well_formed_applied_ids(response, target.get("ids") if isinstance(target, dict) else None)
     return False
 
 
@@ -729,7 +744,8 @@ class Client:
             if code in _UNSETTLED or ((previous is not None or attempt > 0) and code in _NOT_EXECUTED):
                 continue
             # A malformed success never settles a write. Keep the key for recovery in every request shape.
-            if response.get("ok") is True and not _well_formed_write_success(response, snapshot):
+            if response.get("ok") is True and (not _well_formed_write_success(response, snapshot)
+                    or ("contractFingerprint" in response and response["contractFingerprint"] != self.contract_fingerprint)):
                 continue
             del self._pending[key]
             request_id = _request_id(response)
