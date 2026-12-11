@@ -755,6 +755,31 @@ class PythonSdkTest(unittest.TestCase):
         # Either way, malformed version metadata must not escape as ValueError.
         _protocol_major("aip-protocol/" + "9" * 5000 + ".0")
 
+    def test_pending_json_identity_distinguishes_boolean_and_number(self):
+        server = FakeServer()
+        server.script("/apply", ConnectionResetError(), {"ok": True, "changed": ["11"], "unchanged": [], "tags": ["Event"]})
+        client = connect("http://aip", "t1", FP, transport=server)
+        first = {"apply": "Event.mark", "target": {"ids": ["11"]}, "input": {"value": True}}
+        second = {**first, "input": {"value": 1}}
+        with self.assertRaises(WriteUnsettled):
+            client.apply(first, key="same", retries=0)
+        self.assertEqual(client.apply(second, key="same", retries=0)["code"], "WIRE.IDEMPOTENCY_MISMATCH")
+        self.assertEqual(len([call for call in server.calls if call[0] == "/apply"]), 1)
+        self.assertTrue(client.apply(first, key="same", retries=0)["recovered"])
+
+    def test_invalid_retry_and_nonfinite_request_never_create_pending_keys(self):
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        for retries in (-1, 1.5, True, float("inf")):
+            with self.assertRaises(AipError) as caught:
+                client.apply({"apply": "Event.mark"}, retries=retries)
+            self.assertEqual(caught.exception.code, "WIRE.BAD_VALUE")
+        with self.assertRaises(AipError) as caught:
+            client.apply({"apply": "Event.mark", "input": {"value": float("nan")}})
+        self.assertEqual(caught.exception.code, "WIRE.BAD_VALUE")
+        self.assertEqual(client.pending(), [])
+        self.assertEqual(server.calls, [])
+
     def test_write_receipt_matches_target_partition_and_deployment(self):
         request = {"apply": "Event.mark", "target": {"ids": ["010", "11"]}}
         good = {"ok": True, "changed": [10], "unchanged": [11], "tags": ["Event"], "contractFingerprint": FP}

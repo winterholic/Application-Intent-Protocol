@@ -164,3 +164,38 @@ test("modern compose receipts distinguish target partitions and self steps", asy
     assert.equal((await client.apply(request, { key: "compose", retries: 0 })).ok, true);
   }
 });
+
+test("simultaneous first implicit writes share a pending key after session discovery", async () => {
+  let unblock!: () => void;
+  const gate = new Promise<void>(resolve => { unblock = resolve; });
+  let sessions = 0;
+  const keys: string[] = [];
+  const client = rawConnect("http://spike.invalid", "session", async (url, options) => {
+    if (String(url).endsWith("/session")) {
+      sessions++;
+      await gate;
+      return reply({ ok: true, principal: { actorId: "1" }, remainingMs: 1000 });
+    }
+    keys.push(JSON.parse(String(options?.body)).key);
+    return reply({ ok: true, tags: ["A"], changed: [1], unchanged: [] });
+  });
+  const request = { apply: "A.b", target: { ids: ["1"] } };
+  const first = client.apply(request);
+  const second = client.apply(request);
+  unblock();
+  const outcomes = await Promise.all([first, second]);
+  assert.equal(sessions, 1);
+  assert.equal(keys.length, 1);
+  assert.ok(outcomes.every(outcome => outcome.ok));
+  assert.deepEqual(client.pending(), []);
+});
+
+test("invalid retry counts fail before acquiring a pending key", async () => {
+  let calls = 0;
+  const client = rawConnect("http://spike.invalid", "session", async () => { calls++; throw new Error("unexpected transport"); });
+  for (const retries of [-1, 1.5, NaN, Infinity, true]) {
+    await assert.rejects(client.apply({ apply: "A.b" }, { retries } as any), { code: "WIRE.BAD_VALUE" });
+  }
+  assert.equal(calls, 0);
+  assert.deepEqual(client.pending(), []);
+});

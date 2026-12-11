@@ -713,16 +713,23 @@ class Client:
     def apply(self, request: dict, key: Optional[str] = None, retries: int = 2) -> dict:
         """Runs an exposed transition or write extension. A lost or unconfirmed response is resent with
         the same key; if it still cannot be confirmed, `WriteUnsettled` keeps the key for later retry."""
-        snapshot = json.loads(json.dumps(request))
+        if type(retries) is not int or retries < 0:
+            raise AipError("WIRE.BAD_VALUE", "Invalid write retry count")
+        try:
+            # Use JSON identity, not Python equality (True == 1).
+            encoded = json.dumps(request, sort_keys=True, allow_nan=False)
+            snapshot = json.loads(encoded)
+        except (TypeError, ValueError, RecursionError, OverflowError):
+            raise AipError("WIRE.BAD_VALUE", "Invalid write request JSON") from None
         if not key:
             # After a WriteUnsettled, calling again without a key must resend the pending write under its own key (as the TypeScript
             # transport does). A fresh key would run a write that may already have committed a second time. Sending the same body
             # twice on purpose takes two explicit, different keys.
-            key = next((pending_key for pending_key, pending in self._pending.items() if pending == snapshot), None) or str(uuid.uuid4())
+            key = next((pending_key for pending_key, pending in self._pending.items() if json.dumps(pending, sort_keys=True, allow_nan=False) == encoded), None) or str(uuid.uuid4())
         self._ensure_principal()
         self._ensure_contract()
         previous = self._pending.get(key)
-        if previous is not None and previous != snapshot:
+        if previous is not None and json.dumps(previous, sort_keys=True, allow_nan=False) != encoded:
             return {"ok": False, "code": "WIRE.IDEMPOTENCY_MISMATCH"}
         self._pending[key] = snapshot
         last_request_id: Optional[str] = None

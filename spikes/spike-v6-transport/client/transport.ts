@@ -500,9 +500,16 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     // 전송 전 직렬화 오류는 미확정 쓰기가 아니다. JSON으로 고정해 호출자 변경과 재시도를 분리한다.
     const text = JSON.stringify(request);
     const snapshot = JSON.parse(text);
+    const options = { ...opts };
+    if (options.retries !== undefined && (!Number.isSafeInteger(options.retries) || options.retries < 0)) {
+      throw failure("WIRE.BAD_VALUE", "Invalid write retry count");
+    }
+    // Choose an implicit key only after authentication resolves. Concurrent
+    // first calls must see the same pending record, not mint two write keys.
+    await ensurePrincipal();
     // WriteUnsettled 뒤에 키 없이 같은 요청을 다시 부르면 새 키는 이미 커밋된 쓰기를 한 번 더 실행한다. 같은 본문의
     // 미확정 쓰기가 있으면 그 키를 쓴다. 같은 요청을 의도적으로 두 번 쓰려면 호출자가 서로 다른 key를 준다.
-    let key = opts.key;
+    let key = options.key;
     if (key === undefined) {
       for (const [pendingKey, record] of pending) {
         if (JSON.stringify(record.request) === text) {
@@ -512,7 +519,6 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
       }
     }
     key ??= crypto.randomUUID();
-    await ensurePrincipal();
     const flightKey = `${generation}:${key}`;
     const flight = flights.get(flightKey);
     let record = pending.get(key);
@@ -525,7 +531,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
       pending.set(key, record);
       cache.onWrite({ status: "unknown" });
     }
-    const promise = runApply(record, key, { token, generation }, opts).finally(() => flights.delete(flightKey));
+    const promise = runApply(record, key, { token, generation }, options).finally(() => flights.delete(flightKey));
     flights.set(flightKey, { text, promise });
     return promise;
   }
