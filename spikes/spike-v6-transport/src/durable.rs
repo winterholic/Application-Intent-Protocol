@@ -2399,6 +2399,77 @@ mod safety_tests {
         db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
     }
 
+    // Both transport failures look like a missing acknowledgement to the
+    // worker. Only the database row distinguishes a committed outcome from a
+    // rolled-back settlement. Exercise the real PostgreSQL protocol, not a mock.
+    #[tokio::test]
+    async fn terminal_settlement_reconciles_real_commit_ack_loss() {
+        use aip_test_fault_proxy::{start, Fault};
+
+        let s = format!("aip_job_ack_loss_{}", std::process::id());
+        let db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+        db.batch_execute(&format!("CREATE SCHEMA {s}; {}", aip_execution::ddl(&s).unwrap())).await.unwrap();
+        let store = Store::new(&s).unwrap();
+        for (key, fault, committed) in [("ack-drop", Fault::AckDropFin, true), ("commit-cut", Fault::CutOnCommitSent, false)] {
+            store
+                .enqueue(
+                    &*db,
+                    NewRun {
+                        owner: "owner".into(),
+                        actor: 1,
+                        grant: json!({}),
+                        operation: "probe".into(),
+                        contract: "c".into(),
+                        deployment: "d".into(),
+                        implementation: "i".into(),
+                        input: json!({}),
+                        key: key.into(),
+                        timeout_ms: 30000,
+                        max_attempts: 1,
+                        ttl_ms: 30000,
+                        delay_ms: 0,
+                        trace_id: None,
+                    },
+                )
+                .await
+                .unwrap();
+            let lease = store.claim(&*db, "worker").await.unwrap().unwrap();
+            let (proxy, fired) = start(fault).await;
+            let url = aip_test_support::database_url_via_proxy(proxy.port());
+            let mut victim = spike_v2_read::connect_owned_with_url(&url).await.unwrap();
+            let tx = victim.transaction().await.unwrap();
+            let output = json!({"done":true});
+            assert!(store.finish(&tx, &lease, output.clone()).await.unwrap());
+            let expected = OutcomeExpectation::new("SUCCEEDED", None, Some(output.clone()));
+            assert!(!settlement_acknowledged(tx.commit(), SETTLE_COMMIT_ACK_TIMEOUT).await);
+            tokio::time::timeout(Duration::from_secs(5), fired).await.unwrap().unwrap();
+            drop(victim);
+            let row = db
+                .query_one(
+                    &format!("SELECT state,lease_epoch,attempt,lease_owner,output,error FROM {s}.aip_jobs WHERE id=$1 AND owner=$2"),
+                    &[&lease.run_id, &lease.owner],
+                )
+                .await
+                .unwrap();
+            assert_eq!(expected.matches(&row, &lease), committed);
+            if !committed {
+                assert_eq!(row.get::<_, String>(0), "RUNNING");
+                // Repeating only the outcome write is safe; the worker is not
+                // invoked again and the original lease still fences settlement.
+                assert!(tokio::time::timeout(Duration::from_secs(5), store.finish(&*db, &lease, output)).await.unwrap().unwrap());
+            }
+            let row = db
+                .query_one(
+                    &format!("SELECT state,lease_epoch,attempt,lease_owner,output,error FROM {s}.aip_jobs WHERE id=$1 AND owner=$2"),
+                    &[&lease.run_id, &lease.owner],
+                )
+                .await
+                .unwrap();
+            assert!(expected.matches(&row, &lease));
+        }
+        db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
+    }
+
     #[test]
     fn pending_effect_prevents_success_and_retry_without_hiding_commit_uncertainty() {
         assert_eq!(settlement_result(&Ok(json!({"done":true})), false), Ok(json!({"done":true})));
