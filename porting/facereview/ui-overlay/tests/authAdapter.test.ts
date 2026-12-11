@@ -184,3 +184,92 @@ test('a retry that is refused again is returned and does not reissue a second ti
   assert.equal(reissues, 1);
   assert.equal((await reply.json()).code, 'WIRE.TOKEN_EXPIRED');
 });
+
+test('delayed expiry after a completed rotation retries with the new credential without another reissue', async () => {
+  const session = state();
+  let releaseLate!: () => void;
+  const late = new Promise<void>(resolve => { releaseLate = resolve; });
+  let reissues = 0;
+  const seen: Array<[string, string | null]> = [];
+  const transport = createAuthTransport({ baseUrl: 'https://aip.test', state: session, fetchImpl: async (input, init) => {
+    const url = String(input);
+    const auth = new Headers(init?.headers).get('authorization');
+    seen.push([url, auth]);
+    if (url.endsWith('/auth/reissue')) { reissues++; return response(200, { access_token: 'new-token' }); }
+    if (auth === 'Bearer old-token') {
+      if (url.endsWith('/late')) await late;
+      return wireRefusal('WIRE.TOKEN_EXPIRED');
+    }
+    return response(200, { ok: true });
+  } });
+  const second = transport.fetch('https://aip.test/late', { headers: { Authorization: 'Bearer old-token' } });
+  await transport.fetch('https://aip.test/read');
+  releaseLate();
+  assert.equal((await (await second).json()).ok, true);
+  assert.equal(reissues, 1);
+  // The SDK can still be holding the original credential until replaceSession.
+  await transport.fetch('https://aip.test/apply', { headers: { Authorization: 'Bearer old-token' } });
+  assert.deepEqual(seen.at(-1), ['https://aip.test/apply', 'Bearer new-token']);
+});
+
+test('an old SDK credential cannot be substituted with a different signed-in account', async () => {
+  const session = state();
+  let calls = 0;
+  const transport = createAuthTransport({ baseUrl: 'https://aip.test', state: session, fetchImpl: async () => {
+    calls++;
+    return response(200, { ok: true });
+  } });
+  session.token = 'other-account';
+  await assert.rejects(transport.fetch('https://aip.test/apply', {
+    headers: { Authorization: 'Bearer old-token' }, method: 'POST', body: '{"key":"old-write"}',
+  }), { code: 'CLIENT.SCOPE_CONFLICT' });
+  assert.equal(calls, 0);
+});
+
+test('a late expired response cannot refresh or retry after another account signs in', async () => {
+  const session = state();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const seen: string[] = [];
+  let unauthorized = 0;
+  const transport = createAuthTransport({ baseUrl: 'https://aip.test', state: session, onUnauthorized: () => { unauthorized++; },
+    fetchImpl: async input => {
+      const url = String(input);
+      seen.push(url);
+      if (url.endsWith('/auth/login')) return response(200, { access_token: 'other-account' });
+      await gate;
+      return wireRefusal('WIRE.TOKEN_EXPIRED');
+    },
+  });
+  const pending = transport.fetch('https://aip.test/apply');
+  await transport.authPost('/auth/login', {});
+  release();
+  await assert.rejects(pending, { code: 'CLIENT.SCOPE_CONFLICT' });
+  assert.deepEqual(seen, ['https://aip.test/apply', 'https://aip.test/auth/login']);
+  assert.equal(session.token, 'other-account');
+  assert.equal(unauthorized, 0);
+});
+
+test('refresh completion after logout or login does not overwrite current storage', async () => {
+  for (const action of ['/auth/logout', '/auth/login']) {
+    const session = state();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let unauthorized = 0;
+    const transport = createAuthTransport({ baseUrl: 'https://aip.test', state: session, onUnauthorized: () => { unauthorized++; },
+      fetchImpl: async input => {
+        const url = String(input);
+        if (url.endsWith('/auth/reissue')) { await gate; return response(200, { access_token: 'late-rotation' }); }
+        return response(200, action === '/auth/login' ? { access_token: 'other-account' } : { ok: true });
+      },
+    });
+    const pending = transport.refresh();
+    await transport.authPost(action, {});
+    if (action === '/auth/logout') session.token = '';
+    release();
+    await assert.rejects(pending, { code: 'CLIENT.SCOPE_CONFLICT' });
+    assert.equal(session.token, action === '/auth/login' ? 'other-account' : '');
+    assert.equal(session.writes.includes('late-rotation'), false);
+    assert.equal(unauthorized, 0);
+  }
+});
