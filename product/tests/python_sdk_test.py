@@ -606,6 +606,31 @@ class PythonSdkTest(unittest.TestCase):
             client.bundle([])
         self.assertEqual(caught.exception.code, "WIRE.BAD_REQUEST")
 
+    def test_write_result_rejects_invalid_and_overlapping_ids_before_settlement(self):
+        good = {"ok": True, "tags": ["Event"], "changed": [1], "unchanged": []}
+        request = {"apply": "Event.mark", "target": {"ids": ["1"]}}
+        for invalid in (
+            {**good, "changed": [True]}, {**good, "changed": [{}]},
+            {**good, "changed": [1, "1"]}, {**good, "unchanged": ["1"]},
+            {**good, "changed": ["9223372036854775808"]}, {**good, "changed": [1.5]},
+        ):
+            server = FakeServer()
+            server.script("/apply", invalid, good)
+            client = connect("http://aip", "t1", FP, transport=server)
+            with self.assertRaises(WriteUnsettled):
+                client.apply(request, key="bad-result", retries=0)
+            self.assertEqual(client.pending(), ["bad-result"])
+            self.assertTrue(client.apply(request, key="bad-result", retries=0)["ok"])
+            self.assertEqual(client.pending(), [])
+        for invalid_id in ({}, True, "not-id", "9223372036854775808"):
+            server = FakeServer()
+            server.script("/apply", {"ok": True, "tags": ["Event"], "applied": [],
+                                    "created": [{"resource": "Event", "id": invalid_id}]})
+            client = connect("http://aip", "t1", FP, transport=server)
+            with self.assertRaises(WriteUnsettled):
+                client.create("Event", {}, key="bad-create", retries=0)
+            self.assertEqual(client.pending(), ["bad-create"])
+
     def test_a_malformed_bundle_result_is_not_trusted_and_the_key_stays_pending(self):
         server = FakeServer()
         # a success that does not say what it created is unconfirmed; every attempt is the same request

@@ -113,3 +113,24 @@ test("session identity and generated fingerprint require canonical complete stri
   }
   assert.throws(() => rawConnect("http://spike.invalid", null, fetch, { contractFingerprint: "a".repeat(64) + "\n" }), { code: "CLIENT.PROTOCOL_ERROR" });
 });
+
+test("invalid or overlapping write result identities never settle the key", async () => {
+  const request = { apply: "A.b", target: { ids: ["1"] } };
+  const good = { ok: true, tags: ["A"], changed: [1], unchanged: [] };
+  for (const invalid of [
+    { ...good, changed: undefined }, { ...good, changed: [true] }, { ...good, changed: [{}] },
+    { ...good, changed: [1, "1"] }, { ...good, unchanged: ["1"] },
+    { ...good, changed: ["9223372036854775808"] }, { ...good, changed: [1.5] },
+  ]) {
+    let body: unknown = invalid;
+    const client = connect(() => reply(body));
+    await assert.rejects(client.apply(request, { key: "bad-result", retries: 0 }), { code: "CLIENT.WRITE_UNSETTLED" });
+    assert.deepEqual(client.pending(), ["bad-result"]);
+    body = good;
+    assert.equal((await client.apply(request, { key: "bad-result", retries: 0 })).ok, true);
+    assert.deepEqual(client.pending(), []);
+  }
+  // Legacy rounded numbers are not sufficient evidence of duplicate i64 identity.
+  const legacy = connect(() => reply({ ...good, changed: [2 ** 53, 2 ** 53] }));
+  assert.equal((await legacy.apply(request, { key: "legacy-rounded" })).ok, true);
+});

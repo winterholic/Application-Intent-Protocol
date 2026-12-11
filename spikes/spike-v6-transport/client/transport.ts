@@ -194,8 +194,33 @@ export function validateRecord(value: unknown, fields: Readonly<Record<string, S
   }
 }
 
+// Untyped/legacy callers may receive either legacy numbers or decimal strings;
+// preserve that compatibility without treating arbitrary JSON as a resource ID.
+function validUntypedResultId(value: unknown): boolean {
+  if (typeof value === "number") return validResultId(value, "legacy");
+  if (typeof value !== "string") return false;
+  if (validResultId(value, "legacy", "uuid")) return true;
+  if (value.length > 20 || !/^(0|-?[1-9][0-9]*)$/.test(value)) return false;
+  const n = BigInt(value);
+  return n >= -(1n << 63n) && n < (1n << 63n);
+}
+
 function validWriteResponse(res: any, wire?: IdWireKind, extensionWrite = false, request?: any, kinds?: Readonly<Record<string,"uuid"|"bigint">>): boolean {
-  const valid = (v:unknown,res:string|undefined) => wire === undefined || validResultId(v,wire,(res === undefined ? undefined : kinds?.[res]) ?? "bigint");
+  const valid = (v:unknown,res:string|undefined) => wire === undefined ? validUntypedResultId(v) : validResultId(v,wire,(res === undefined ? undefined : kinds?.[res]) ?? "bigint");
+  const appliedIds = (row: any, resource: string | undefined): boolean => {
+    if (!row || !Array.isArray(row.changed) || !Array.isArray(row.unchanged)) return false;
+    const seen = new Set<string>();
+    for (const id of [...row.changed, ...row.unchanged]) {
+      if (!valid(id, resource)) return false;
+      // Legacy JSON numbers beyond JS's safe range can alias distinct i64s.
+      // Do not infer identity equality from an inexact representation.
+      if (typeof id === "number" && !Number.isSafeInteger(id)) continue;
+      const key = String(id);
+      if (seen.has(key)) return false;
+      seen.add(key);
+    }
+    return true;
+  };
   const metadata = wire === undefined || (res?.replayed === undefined || typeof res.replayed === "boolean") && (res?.recovered === undefined || typeof res.recovered === "boolean");
   if (!metadata) return false;
   if (res?.ok === false) return typeof res.code === "string" && (wire === undefined || res.msg === undefined || typeof res.msg === "string");
@@ -213,11 +238,7 @@ function validWriteResponse(res: any, wire?: IdWireKind, extensionWrite = false,
     if (spans !== undefined && (!atomic || !Array.isArray(spans) || spans.length !== operations.length)) return false;
     if (atomic && spans === undefined && operations.some((op: any) => typeof op?.compose === "string")) return false;
     let appliedEnd = 0, createdEnd = 0;
-    const idsOk = (ids: unknown, resource: string) => Array.isArray(ids) && ids.every(id => valid(id, resource));
-    const appliedRow = (resource: string): boolean => {
-      const row = res.applied[appliedEnd++];
-      return row !== null && typeof row === "object" && idsOk(row.changed, resource) && idsOk(row.unchanged, resource);
-    };
+    const appliedRow = (resource: string): boolean => appliedIds(res.applied[appliedEnd++], resource);
     const createdRows = (resource: string, count: number): boolean => {
       if (count > res.created.length - createdEnd) return false;
       for (let i = 0; i < count; i++) {
@@ -254,7 +275,7 @@ function validWriteResponse(res: any, wire?: IdWireKind, extensionWrite = false,
     }
     return appliedEnd === res.applied.length && createdEnd === res.created.length;
   }
-  return wire === undefined || [res.changed, res.unchanged].every(ids => Array.isArray(ids) && ids.every(id => valid(id,request?.apply?.split(".")[0])));
+  return appliedIds(res, typeof request?.apply === "string" ? request.apply.split(".")[0] : undefined);
 }
 
 const UNSETTLED = new Set(["WIRE.COMMIT_UNKNOWN", "WIRE.INTERNAL"]);

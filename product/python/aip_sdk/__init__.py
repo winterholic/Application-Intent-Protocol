@@ -355,6 +355,30 @@ _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 _RETRY_GUIDANCE = {"never", "later", "check-first", "reauthenticate"}
 
 
+def _valid_untyped_result_id(value: Any) -> bool:
+    # Python preserves legacy signed i64 exactly. Accept canonical decimal
+    # strings and UUIDs too, since the dynamic client can use any Id wire.
+    if type(value) is int:
+        return -(1 << 63) <= value < (1 << 63)
+    if not isinstance(value, str) or len(value) > 36 or _ACTOR_ID.fullmatch(value) is None:
+        return False
+    if re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", value):
+        return True
+    return len(value) <= 20 and -(1 << 63) <= int(value) < (1 << 63)
+
+
+def _well_formed_applied_ids(row: Any) -> bool:
+    if not isinstance(row, dict) or not isinstance(row.get("changed"), list) or not isinstance(row.get("unchanged"), list):
+        return False
+    seen: set[str] = set()
+    for ids in (row["changed"], row["unchanged"]):
+        for value in ids:
+            if not _valid_untyped_result_id(value) or str(value) in seen:
+                return False
+            seen.add(str(value))
+    return True
+
+
 def _well_formed_bundle_result(response: dict, request: dict) -> bool:
     """Match the result to the requested operations before settling the pending write."""
     applied, created = response.get("applied"), response.get("created")
@@ -377,7 +401,7 @@ def _well_formed_bundle_result(response: dict, request: dict) -> bool:
             return False
         row = applied[a]
         a += 1
-        return isinstance(row, dict) and isinstance(row.get("changed"), list) and isinstance(row.get("unchanged"), list)
+        return _well_formed_applied_ids(row)
 
     def created_rows(resource: str, count: int) -> bool:
         nonlocal c
@@ -386,7 +410,8 @@ def _well_formed_bundle_result(response: dict, request: dict) -> bool:
         for _ in range(count):
             row = created[c]
             c += 1
-            if not isinstance(row, dict) or row.get("resource") != resource or "id" not in row:
+            if (not isinstance(row, dict) or row.get("resource") != resource or "id" not in row
+                    or (row["id"] is not None and not _valid_untyped_result_id(row["id"]))):
                 return False
         return True
 
@@ -443,7 +468,7 @@ def _well_formed_write_success(response: dict, request: dict) -> bool:
     if isinstance(request.get("extension"), str):
         return isinstance(response.get("output"), dict)
     if isinstance(request.get("apply"), str):
-        return isinstance(response.get("changed"), list) and isinstance(response.get("unchanged"), list)
+        return _well_formed_applied_ids(response)
     return False
 
 
