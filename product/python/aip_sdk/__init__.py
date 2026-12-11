@@ -606,13 +606,12 @@ class Client:
             raise AipError("CLIENT.PROTOCOL_ERROR", "JSON 응답이 아님", request_id) from None
         if not isinstance(parsed, dict):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid response envelope", request_id)
-        if isinstance(parsed, dict):
-            parsed = _Body(parsed)
-            # The failure body names its request (same value as the header) and says whether to send it again.
-            body_id = parsed.get("requestId")
-            parsed.request_id = body_id if isinstance(body_id, str) and _SAFE_REQUEST_ID.fullmatch(body_id) else request_id
-            if parsed.get("ok") is False and isinstance(parsed.get("retry"), str) and parsed["retry"] in _RETRY_GUIDANCE:
-                parsed.retry = parsed["retry"]
+        parsed = _Body(parsed)
+        # The failure body names its request (same value as the header) and says whether to send it again.
+        body_id = parsed.get("requestId")
+        parsed.request_id = body_id if isinstance(body_id, str) and _SAFE_REQUEST_ID.fullmatch(body_id) else request_id
+        if parsed.get("ok") is False and isinstance(parsed.get("retry"), str) and parsed["retry"] in _RETRY_GUIDANCE:
+            parsed.retry = parsed["retry"]
         return parsed
 
     def _checked(self, response: Any, expect_contract: bool) -> dict:

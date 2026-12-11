@@ -19,7 +19,7 @@ test("같은 미확정 키를 여러 번 재시도해도 확정 뒤 캐시 저�
   const fetcher: typeof fetch = async (_url, options) => {
     if (offline) throw new TypeError("offline");
     const body = JSON.parse(String(options?.body));
-    return reply(body.query ? { ok: true, rows: [1], deps: ["MemberAlarm"], maxAgeMs: 1000 } : { ok: true, tags: ["MemberAlarm"] });
+    return reply(body.query ? { ok: true, rows: [1], deps: ["MemberAlarm"], maxAgeMs: 1000 } : { ok: true, changed: [1], unchanged: [], tags: ["MemberAlarm"] });
   };
   const client = connect("http://spike.invalid", "session", fetcher);
   await assert.rejects(client.apply(request, { key: "one", retries: 0 }), WriteUnsettled);
@@ -36,7 +36,7 @@ test("응답 유실 뒤 인증 만료는 이전 쓰기의 롤백 증거가 아�
   const fetcher: typeof fetch = async () => {
     if (mode === "lost") throw new TypeError("response lost after commit");
     if (mode === "expired") return reply({ ok: false, code: "WIRE.TOKEN_EXPIRED" });
-    return reply({ ok: true, tags: ["MemberAlarm"], replayed: true });
+    return reply({ ok: true, changed: [1], unchanged: [], tags: ["MemberAlarm"], replayed: true });
   };
   const client = connect("http://spike.invalid", "session", fetcher);
   await assert.rejects(client.apply(request, { key: "one", retries: 0 }), WriteUnsettled);
@@ -55,7 +55,7 @@ test("미확정 키를 다른 본문으로 재사용해도 원래 복구 요청�
     const body = JSON.parse(String(options?.body));
     seen.push(body.request);
     if (offline) throw new TypeError("offline");
-    return reply({ ok: true, tags: ["MemberAlarm"], replayed: true });
+    return reply({ ok: true, changed: [1], unchanged: [], tags: ["MemberAlarm"], replayed: true });
   };
   const client = connect("http://spike.invalid", "session", fetcher);
   await assert.rejects(client.apply(request, { key: "one", retries: 0 }), WriteUnsettled);
@@ -77,7 +77,7 @@ test("같은 키의 동시 호출은 하나의 전송과 복구 결과를 공유
       await gate;
       throw new TypeError("response lost");
     }
-    return reply({ ok: true, tags: ["MemberAlarm"], replayed: true });
+    return reply({ ok: true, changed: [1], unchanged: [], tags: ["MemberAlarm"], replayed: true });
   };
   const client = connect("http://spike.invalid", "session", fetcher);
   const a = client.apply(request, { key: "same" });
@@ -99,7 +99,7 @@ test("원본과 오류의 request를 바꿔도 복구는 최초 JSON을 사용",
   const fetcher: typeof fetch = async (_url, options) => {
     sent = JSON.parse(String(options?.body)).request;
     if (offline) throw new TypeError("offline");
-    return reply({ ok: true, tags: ["MemberAlarm"] });
+    return reply({ ok: true, changed: [1], unchanged: [], tags: ["MemberAlarm"] });
   };
   const client = connect("http://spike.invalid", "session", fetcher);
   const error = await client.apply(original, { key: "one", retries: 0 }).catch((e) => e);

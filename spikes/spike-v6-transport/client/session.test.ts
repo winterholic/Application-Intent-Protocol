@@ -26,7 +26,7 @@ test("같은 사용자 토큰 갱신은 원래 키·본문의 미확정 쓰기�
     if (path === "/read") return reply({ ok: true, rows: [1], deps: ["MemberAlarm"], maxAgeMs: 1000 });
     if (token === "old") throw new TypeError("lost after commit");
     seen = body;
-    return reply({ ok: true, tags: ["MemberAlarm"], replayed: true });
+    return reply({ ok: true, changed: [1], unchanged: [], tags: ["MemberAlarm"], replayed: true });
   }));
   await client.read(query);
   await assert.rejects(client.apply(request, { key: "one", retries: 0 }), WriteUnsettled);
@@ -99,7 +99,7 @@ test("이전 세대 쓰기가 늦게 끝나도 새 토큰 복구 결과를 지�
       return reply({ ok: false, code: "WIRE.TOKEN_EXPIRED" });
     }
     newCalls++;
-    return reply({ ok: true, tags: ["MemberAlarm"], replayed: true });
+    return reply({ ok: true, changed: [1], unchanged: [], tags: ["MemberAlarm"], replayed: true });
   }));
   const old = client.apply(request, { key: "one", retries: 0 });
   await tick();
@@ -153,7 +153,7 @@ test("세션 actor는 정밀도 손실 없는 i64 문자열로 검증", async ()
   for (const actorId of ["9223372036854775807", "-9223372036854775808"]) {
     const client = connect("http://spike.invalid", "old", async (url) => reply(String(url).endsWith("/session")
       ? { ok: true, principal: { actorId }, remainingMs: 1000 }
-      : { ok: true, tags: [] }));
+      : { ok: true, changed: [1], unchanged: [], tags: [] }));
     assert.equal((await client.apply(request, { retries: 0 })).ok, true);
     await client.replaceSession("new");
   }
