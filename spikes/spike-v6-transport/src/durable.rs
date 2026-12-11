@@ -1217,7 +1217,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
         Ok(g) => g,
         Err(_) => return,
     };
-    let admitted = async {
+    let admitted = tokio::time::timeout(HEARTBEAT_OUTAGE_TOLERANCE, async {
         let mut db = connect(&rt).await?;
         let tx = db.transaction().await.map_err(db_error)?;
         guard(&tx, &rt, &grant).await?;
@@ -1231,34 +1231,13 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
         // but must not consume another business attempt.
         let _ = db.release().await;
         Ok(caller)
-    }
-    .await;
+    })
+    .await
+    .unwrap_or(Err("WIRE.DB_UNAVAILABLE"));
     let caller = match admitted {
         Ok(c) => c,
         Err(code) => {
-            let recorded = match connect(&rt).await {
-                Ok(db) => {
-                    let result = if code == "WIRE.DB_UNAVAILABLE" {
-                        store.retry_after_state(&*db, &lease, code, None).await
-                    } else {
-                        store.fail(&*db, &lease, code).await.map(|changed| changed.then_some("FAILED"))
-                    };
-                    let state = result.ok().flatten();
-                    if state.is_some() {
-                        let _ = db.release().await;
-                    }
-                    state
-                }
-                Err(_) => None,
-            };
-            if let Some(state) = recorded {
-                let state = if state == aip_execution::JOB_STATE_QUEUED { "RETRY" } else { state };
-                crate::metrics::observe_job(&lease.operation, state, Some(code), started.elapsed());
-                export_job_span(&rt, &lease, state, Some(code), started);
-            } else {
-                // The lease expires and the usual recovery claims the run again.
-                eprintln!("{{\"event\":\"job_outcome_not_recorded\",\"id\":\"{}\",\"code\":\"{code}\"}}", lease.run_id);
-            }
+            settle_stopped_run(&rt, &facts, wire, &store, &lease, &grant, &Err(code), None, started).await;
             return;
         }
     };
@@ -1268,23 +1247,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
         {
             Ok(w) => w,
             Err(_) => {
-                let recorded = match connect(&rt).await {
-                    Ok(db) => {
-                        let state = store.retry_after_state(&*db, &lease, "WIRE.WORKER_FAILED", None).await.ok().flatten();
-                        if state.is_some() {
-                            let _ = db.release().await;
-                        }
-                        state
-                    }
-                    Err(_) => None,
-                };
-                if let Some(state) = recorded {
-                    let state = if state == aip_execution::JOB_STATE_QUEUED { "RETRY" } else { state };
-                    crate::metrics::observe_job(&lease.operation, state, Some("WIRE.WORKER_FAILED"), started.elapsed());
-                    export_job_span(&rt, &lease, state, Some("WIRE.WORKER_FAILED"), started);
-                } else {
-                    eprintln!("{{\"event\":\"job_outcome_not_recorded\",\"id\":\"{}\",\"code\":\"WIRE.WORKER_FAILED\"}}", lease.run_id);
-                }
+                settle_stopped_run(&rt, &facts, wire, &store, &lease, &grant, &Err("WIRE.WORKER_FAILED"), None, started).await;
                 return;
             }
         };
@@ -1347,6 +1310,24 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
         }
     };
     worker.stop().await;
+    settle_stopped_run(&rt, &facts, wire, &store, &lease, &grant, &result, retry_after_ms, started).await;
+}
+
+// Admission and spawn failures have no running worker, but a recovered run
+// can already have a journal or a concurrent cancellation. Use the same
+// outcome-only retry and reconciliation path as an observed worker stop.
+#[allow(clippy::too_many_arguments)]
+async fn settle_stopped_run(
+    rt: &Arc<Runtime>,
+    facts: &Arc<Value>,
+    wire: IdWire,
+    store: &Store,
+    lease: &Lease,
+    grant: &DurablePrincipal,
+    result: &Result<Value>,
+    retry_after_ms: Option<i64>,
+    started: std::time::Instant,
+) {
     // The worker is gone; what is left is recording how the run ended. A step that fails before the decision changed nothing, so it is
     // tried again a few times: giving up silently would leave a cancelled run in CANCEL_REQUESTED until its lease expires, and it would
     // then fail as CANCELLATION_UNCONFIRMED although the stop was observed.
@@ -1360,7 +1341,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
         let mut attempted_outcome = None;
         let settlement = tokio::time::timeout(
             SETTLE_ATTEMPT_TIMEOUT,
-            settle_attempt(&rt, &facts, wire, &store, &lease, &grant, &result, retry_after_ms, outcome_unknown.as_ref(), &mut attempted_outcome),
+            settle_attempt(rt, facts, wire, store, lease, grant, result, retry_after_ms, outcome_unknown.as_ref(), &mut attempted_outcome),
         )
         .await;
         match settlement_after_deadline(settlement.ok(), attempted_outcome) {
@@ -1382,7 +1363,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
     match decided {
         Some((state, code)) => {
             crate::metrics::observe_job(&lease.operation, state, code, started.elapsed());
-            export_job_span(&rt, &lease, state, code, started);
+            export_job_span(rt, lease, state, code, started);
         }
         // The lease still guards the run: it expires and the run is claimed again or failed by the usual recovery.
         None => {
