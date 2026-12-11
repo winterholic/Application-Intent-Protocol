@@ -434,10 +434,8 @@ operation job http_hold {
             .unwrap();
             let settled = tokio::time::timeout(Duration::from_secs(15), async {
                 loop {
-                    let row = db
-                        .query_one(&format!("SELECT state,error,attempt,output FROM {schema}.aip_jobs WHERE id::text=$1"), &[&id])
-                        .await
-                        .unwrap();
+                    let row =
+                        db.query_one(&format!("SELECT state,error,attempt,output FROM {schema}.aip_jobs WHERE id::text=$1"), &[&id]).await.unwrap();
                     if row.get::<_, String>(0) == "FAILED" {
                         break row;
                     }
