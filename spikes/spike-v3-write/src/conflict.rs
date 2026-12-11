@@ -134,9 +134,7 @@ pub async fn upsert_owned(
         loop {
             let result = async {
                 let tx = super::begin(&mut *db, true, ctl.started).await?;
-                let out = upsert_in(&tx, facts, spec, candidate, update, caller, wire)
-                    .await
-                    .map_err(|e| super::before_commit_rejection(&tx, e))?;
+                let out = upsert_in(&tx, facts, spec, candidate, update, caller, wire).await.map_err(|e| super::before_commit_rejection(&tx, e))?;
                 super::refresh_write_timeout(&tx, ctl.started).await?;
                 super::run_checks(&tx, facts, caller, &knobs).await.map_err(|e| super::before_commit_rejection(&tx, e))?;
                 super::commit(tx, &ctl, &knobs).await?;
