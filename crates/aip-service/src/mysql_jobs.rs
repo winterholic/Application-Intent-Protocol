@@ -81,6 +81,12 @@ fn settlement_receipt_matches(expected: &SettlementReceipt, observed: &Settlemen
         && observed.3.is_none()
 }
 
+// A later deployment/principal/lease rejection does not resolve an earlier
+// possible COMMIT. Preserve uncertainty unless an exact receipt is observed.
+fn settlement_failure_code(code: &'static str, possible_commit: bool) -> &'static str {
+    if possible_commit { "WIRE.COMMIT_UNKNOWN" } else { code }
+}
+
 async fn bounded_heartbeat(deadline: tokio::time::Instant, beat: impl std::future::Future<Output = Result<()>>) -> Result<()> {
     tokio::time::timeout_at(deadline, beat).await.unwrap_or(Err("WIRE.DB_UNAVAILABLE"))
 }
@@ -1195,9 +1201,8 @@ impl MysqlJobs {
             }
             match result {
                 Ok(Ok(())) => return Ok(()),
-                Ok(Err("WIRE.LEASE_LOST")) if expected.is_some() => return Err("WIRE.COMMIT_UNKNOWN"),
                 Ok(Err(code @ ("WIRE.DB_UNAVAILABLE" | "WIRE.COMMIT_UNKNOWN"))) => last = code,
-                Ok(Err(code)) => return Err(code),
+                Ok(Err(code)) => return Err(settlement_failure_code(code, expected.is_some())),
                 Err(_) => last = if expected.is_some() { "WIRE.COMMIT_UNKNOWN" } else { "WIRE.DB_UNAVAILABLE" },
             }
         }
@@ -1292,7 +1297,16 @@ impl MysqlJobs {
         }
         *attempted = Some(receipt);
         // Only an acknowledged COMMIT or exact reconciliation can settle a run.
-        tokio::time::timeout(SETTLE_COMMIT_ACK_TIMEOUT, Self::commit(fenced)).await.unwrap_or(Err("WIRE.COMMIT_UNKNOWN"))
+        match tokio::time::timeout(SETTLE_COMMIT_ACK_TIMEOUT, fenced.commit_classified(|| ())).await {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(CommitFailure::NotSent | CommitFailure::Rejected { .. })) => {
+                // This attempt cannot have committed. Retain an older uncertain
+                // receipt in the caller, but do not invent a new one.
+                *attempted = None;
+                Err("WIRE.DB_UNAVAILABLE")
+            }
+            Ok(Err(CommitFailure::Unknown)) | Err(_) => Err("WIRE.COMMIT_UNKNOWN"),
+        }
     }
 
     async fn run(self: Arc<Self>) {
@@ -1937,6 +1951,7 @@ mod tests {
     // than guessing at TCP write boundaries. Arm once, after the fixture's setup.
     const DROP_COMMIT_ACK: usize = 1;
     const WITHHOLD_COMMIT: usize = 2;
+    const STALL_COMMIT_ACK: usize = 3;
 
     struct MysqlCommitFault {
         address: std::net::SocketAddr,
@@ -1972,7 +1987,7 @@ mod tests {
         server.set_nodelay(true)?;
         let (mut cr, mut cw) = client.into_split();
         let (mut sr, mut sw) = server.into_split();
-        let awaiting_commit_ack = std::sync::atomic::AtomicBool::new(false);
+        let awaiting_commit_ack = AtomicUsize::new(0);
         let front = async {
             loop {
                 let packet = mysql_packet(&mut cr).await?;
@@ -1984,7 +1999,7 @@ mod tests {
                             let _ = observed.send(WITHHOLD_COMMIT);
                             return Ok(());
                         }
-                        DROP_COMMIT_ACK => awaiting_commit_ack.store(true, Ordering::SeqCst),
+                        fault @ (DROP_COMMIT_ACK | STALL_COMMIT_ACK) => awaiting_commit_ack.store(fault, Ordering::SeqCst),
                         _ => {}
                     }
                 }
@@ -1996,8 +2011,14 @@ mod tests {
                 let packet = mysql_packet(&mut sr).await?;
                 // A successful COM_QUERY COMMIT returns an OK packet, sequence 1.
                 // Do not report an error packet as proof of a committed outcome.
-                if awaiting_commit_ack.swap(false, Ordering::SeqCst) && packet.get(3..5) == Some(&[1, 0]) {
-                    let _ = observed.send(DROP_COMMIT_ACK);
+                let fault = awaiting_commit_ack.swap(0, Ordering::SeqCst);
+                if fault != 0 && packet.get(3..5) == Some(&[1, 0]) {
+                    let _ = observed.send(fault);
+                    if fault == STALL_COMMIT_ACK {
+                        // Keep TCP open well beyond the caller's five-second ACK
+                        // budget. No FIN/RST can rescue the timeout test.
+                        tokio::time::sleep(Duration::from_secs(30)).await;
+                    }
                     return Ok(());
                 }
                 cw.write_all(&packet).await?;
@@ -2040,6 +2061,14 @@ mod tests {
 
         async fn confirm(&mut self, fault: usize) {
             assert_eq!(tokio::time::timeout(Duration::from_secs(5), self.observed.recv()).await.unwrap(), Some(fault));
+        }
+    }
+
+    #[test]
+    fn subsequent_rejection_does_not_resolve_an_uncertain_commit() {
+        for code in ["WIRE.LEASE_LOST", "WIRE.DEPLOYMENT_CHANGED", "WIRE.UNAUTHENTICATED", "WIRE.DB_UNAVAILABLE"] {
+            assert_eq!(settlement_failure_code(code, false), code);
+            assert_eq!(settlement_failure_code(code, true), "WIRE.COMMIT_UNKNOWN");
         }
     }
 
@@ -2327,6 +2356,27 @@ operation job incrementJob {
         assert_eq!(withheld_status.attempt, 1);
         assert_eq!(post(address, "/jobs/result", &contract, Some(1), json!({"id":withheld_id})).await["output"], json!({"count":2}));
         assert_eq!(setup.query_first::<i64, _>(format!("SELECT views FROM `{SOURCE}`.video WHERE id=10")).await.unwrap(), Some(1));
+
+        // A live TCP connection that stops delivering the COMMIT reply must
+        // exercise the timeout, not the immediate disconnected-socket path.
+        let mut stalled = request.clone();
+        stalled["key"] = json!("stalled-settlement");
+        let accepted = post(address, "/jobs/enqueue", &contract, Some(1), stalled).await;
+        let stalled_id = accepted["run"]["id"].as_str().unwrap();
+        let stalled_lease = store.claim(&mut conn, "test-dispatcher-stalled").await.unwrap().unwrap();
+        assert_eq!(stalled_lease.run_id.to_string(), stalled_id);
+        commit_fault.arm(STALL_COMMIT_ACK);
+        let started = std::time::Instant::now();
+        tokio::time::timeout(Duration::from_secs(15), runtime.settle(&stalled_lease, Ok(json!({"count":3})), false, None))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(started.elapsed() >= SETTLE_COMMIT_ACK_TIMEOUT);
+        commit_fault.confirm(STALL_COMMIT_ACK).await;
+        let stalled_status = store.status(&mut conn, stalled_id, &stalled_lease.owner).await.unwrap().unwrap();
+        assert_eq!(stalled_status.state, "SUCCEEDED");
+        assert_eq!(stalled_status.attempt, 1);
+        assert_eq!(post(address, "/jobs/result", &contract, Some(1), json!({"id":stalled_id})).await["output"], json!({"count":3}));
 
         // A cancellation acknowledgement can also be lost after COMMIT. The
         // cancelled receipt must retain the earlier retry error and attempt.
