@@ -82,7 +82,7 @@ fn spec_client_errors_is_generated_from_the_registry() {
     assert!(on_disk == generated, "spec/client-errors.md differs from the registry (AIP_UPDATE_GOLDEN=1 regenerates it)");
 }
 
-/// The document says which SDK raises which code. The four shared codes must be in both sources (a registry entry used by
+/// The document says which SDK raises which code. Shared transport codes must be in both sources (a registry entry used by
 /// only one SDK would pass the union check above, which is how the TypeScript classes lost `code`).
 #[test]
 fn the_shared_codes_are_raised_by_both_sdks() {
@@ -95,7 +95,9 @@ fn the_shared_codes_are_raised_by_both_sdks() {
         assert!(typescript.contains(code), "{code} is not raised by the TypeScript client");
         assert!(python.contains(code), "{code} is not raised by the Python SDK");
     }
-    for code in ["CLIENT.AUTH_TIMEOUT", "CLIENT.NETWORK_ERROR", "CLIENT.NOT_DURABLE", "CLIENT.OFFLINE", "CLIENT.SERVICE_UNAVAILABLE"] {
+    assert!(literals("jobs.ts").contains("CLIENT.NOT_DURABLE"));
+    assert!(python.contains("CLIENT.NOT_DURABLE"));
+    for code in ["CLIENT.AUTH_TIMEOUT", "CLIENT.NETWORK_ERROR", "CLIENT.OFFLINE", "CLIENT.SERVICE_UNAVAILABLE"] {
         assert!(!python.contains(code), "{code} is documented as TypeScript only but the Python SDK raises it");
     }
 }

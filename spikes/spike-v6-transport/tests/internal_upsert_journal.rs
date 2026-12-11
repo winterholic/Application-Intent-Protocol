@@ -21,13 +21,15 @@ resource Counter {
 
 #[tokio::test]
 async fn internal_upsert_journal_replays_once_and_cannot_be_replayed_by_public_apply() {
-    for (wire, suffix) in [(IdWire::Legacy, "legacy"), (IdWire::DecimalString, "decimal"), (IdWire::SafeNumber, "safe")] {
-        exercise_journal(wire, suffix).await;
+    // The SQL generator binds one schema per process. Each exercise drops
+    // its schema before the next wire recreates it with fresh tables.
+    for wire in [IdWire::Legacy, IdWire::DecimalString, IdWire::SafeNumber] {
+        exercise_journal(wire).await;
     }
 }
 
-async fn exercise_journal(wire: IdWire, suffix: &str) {
-    let schema = format!("aip_internal_upsert_{}_{suffix}", std::process::id());
+async fn exercise_journal(wire: IdWire) {
+    let schema = format!("aip_internal_upsert_{}", std::process::id());
     sqlgen::set_schema(&schema);
     let facts = load_str(SPEC, Form::A).unwrap_or_else(|errors| panic!("{errors:?}")).execution;
     let mut db = connect_with_url(DB).await.unwrap();

@@ -604,6 +604,8 @@ class Client:
             parsed = json.loads(raw)
         except (ValueError, TypeError, RecursionError):
             raise AipError("CLIENT.PROTOCOL_ERROR", "JSON 응답이 아님", request_id) from None
+        if not isinstance(parsed, dict):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid response envelope", request_id)
         if isinstance(parsed, dict):
             parsed = _Body(parsed)
             # The failure body names its request (same value as the header) and says whether to send it again.

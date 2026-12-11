@@ -51,7 +51,7 @@ test("V14: 문자열 Id는 canonical 비음수 i64이며 changed와 unchanged를
     }
   }
   const aip = clientFor(() => ({ ...success, changed: ["0", "9223372036854775807"] }));
-  assert.deepEqual((await aip.apply(request)).changed, ["0", "9223372036854775807"]);
+  assert.deepEqual((await aip.apply({ ...request, target: { ids: ["0", "9223372036854775807"] } })).changed, ["0", "9223372036854775807"]);
 });
 
 test("V14: 숫자 Id는 안전 정수이며 다른 mode와 범위 밖 응답을 확정하지 않음", async () => {
@@ -60,7 +60,7 @@ test("V14: 숫자 Id는 안전 정수이며 다른 mode와 범위 밖 응답을 
     await assert.rejects(aip.apply(request, { key: "bad", retries: 0 }), WriteUnsettled);
   }
   const aip = clientFor(() => ({ ok: true, tags: [], changed: [0, 9007199254740991], unchanged: [42] }), "safe-number-v13");
-  assert.deepEqual((await aip.apply(request)).changed, [0, 9007199254740991]);
+  assert.deepEqual((await aip.apply({ ...request, target: { ids: [0, 9007199254740991, 42] } })).changed, [0, 9007199254740991]);
 });
 
 test("V14: 같은 actor 세션 교체 뒤에도 malformed 성공은 미확정으로 유지", async () => {

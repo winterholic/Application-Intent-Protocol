@@ -22,7 +22,7 @@ function fetchWith(read: (query: unknown, call: number) => unknown, writes?: () 
     if (path === "/session") return reply(session);
     const body = JSON.parse(String(init?.body));
     if (path === "/read") return reply(read(body.query, ++reads));
-    if (path === "/apply") return reply(writes?.() ?? { ok: true, tags: ["MemberAlarm"] });
+    if (path === "/apply") return reply(writes?.() ?? { ok: true, changed: [1], unchanged: [], tags: ["MemberAlarm"] });
     return reply({ ok: false, code: "WIRE.NOT_FOUND" });
   };
 }
@@ -60,7 +60,7 @@ test("계약 불일치로 비운 뒤에도 미확정 쓰기가 있으면 캐시 
     if (path === "/session") return reply(session);
     if (path === "/apply") {
       if (!writeAvailable) throw new Error("응답 유실");
-      return reply({ ok: true, tags: ["MemberAlarm"] });
+      return reply({ ok: true, changed: [1], unchanged: [], tags: ["MemberAlarm"] });
     }
     return reply(readBody({ contractFingerprint: mismatch ? "0".repeat(64) : contractFingerprint }));
   };
@@ -155,7 +155,7 @@ test("읽기 중 쓰기가 캐시 epoch을 바꾸면 이전 행을 버리고 새
   const fetcher: typeof fetch = async (input, init) => {
     const path = new URL(String(input)).pathname;
     if (path === "/session") return reply(session);
-    if (path === "/apply") return reply({ ok: true, tags: ["MemberAlarm"] });
+    if (path === "/apply") return reply({ ok: true, changed: [1], unchanged: [], tags: ["MemberAlarm"] });
     if (path === "/read") {
       reads++;
       if (reads === 1) return new Promise<Response>((resolve) => {
