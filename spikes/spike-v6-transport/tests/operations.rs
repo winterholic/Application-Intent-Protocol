@@ -141,6 +141,16 @@ async fn resource_free_operations_validate_auth_policy_input_output_and_no_ctx_i
                 let result = post(server.address, "/operation", token, fingerprint, body).await;
                 assert_eq!(result["code"], code, "{lang:?}/{wire:?}/{case}: {result}");
             }
+            let refusal = post(server.address, "/operation", Some(&token), Some(&fingerprint), json!({"operation":"refused","input":{}})).await;
+            assert_eq!(refusal["code"], "WIRE.EXTENSION_REJECTED", "{refusal}");
+            assert_eq!(refusal["appCode"], "NOT_READY");
+            assert_eq!(refusal["msg"], "Not ready");
+            for name in ["invalidRefusal", "crashed"] {
+                let result = post(server.address, "/operation", Some(&token), Some(&fingerprint), json!({"operation":name,"input":{}})).await;
+                assert_eq!(result["code"], "WIRE.EXTENSION_ERROR", "{name}: {result}");
+                assert!(result.get("appCode").is_none());
+                assert!(!result.to_string().contains("private-"));
+            }
             let other_token = server.keys.issue(2, 30);
             let denied = post(server.address, "/operation", Some(&other_token), Some(&fingerprint), body.clone()).await;
             assert_eq!(denied["code"], "WIRE.ACCESS_DENIED", "cross-principal: {denied}");

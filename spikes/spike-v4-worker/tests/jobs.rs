@@ -45,6 +45,15 @@ async fn managed_jobs_broker_only_declared_calls_in_node_and_python() {
         assert_eq!(error.code, "WIRE.BAD_VALUE");
         assert!(host.0.is_empty(), "an HTTP effect without a stable key must be rejected before host dispatch");
         worker.stop().await;
+        let refused = source.replace("job.managed", "job.refused");
+        let facts = load_str(&refused, Form::A).unwrap().execution;
+        let mut worker = Worker::start(lang, dir).await;
+        let mut host = Host(vec![]);
+        let error = invoke_job(&mut worker, &facts, "managed", &json!({"text":"a"}), &caller, IdWire::SafeNumber, &mut host).await.unwrap_err();
+        assert_eq!(error.code, "WIRE.EXTENSION_REJECTED");
+        assert_eq!(spike_v4_worker::write::untag(&error.msg), Some(("NOT_READY", "Not ready")));
+        assert_eq!(host.0, vec!["http.echo:charge"], "a managed effect is not undone by a business refusal");
+        worker.stop().await;
         let denied = source.replace("http.echo", "http.other");
         let facts = load_str(&denied, Form::A).unwrap().execution;
         let mut worker = Worker::start(lang, dir).await;

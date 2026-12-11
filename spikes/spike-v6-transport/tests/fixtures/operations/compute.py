@@ -22,3 +22,12 @@ async def ranged(input, ctx):
 
 async def unsafeInteger(input, ctx):
     return {"length": 9007199254740992}
+
+async def refused(input, ctx):
+    raise ctx.reject("NOT_READY", "Not ready")
+
+async def invalidRefusal(input, ctx):
+    raise ctx.reject("WIRE.FORBIDDEN", "private-detail")
+
+async def crashed(input, ctx):
+    raise RuntimeError("private-detail")

@@ -9,3 +9,7 @@ export async function slow() { await new Promise(resolve => setTimeout(resolve, 
 export function ranged(input) { return {length: input.count + 1}; }
 
 export function unsafeInteger() { return {length: 9007199254740992}; }
+
+export function refused(_input, ctx) { throw ctx.reject("NOT_READY", "Not ready"); }
+export function invalidRefusal(_input, ctx) { throw ctx.reject("WIRE.FORBIDDEN", "private-detail"); }
+export function crashed() { throw Object.assign(new Error("private-detail"), {code: "private-code"}); }

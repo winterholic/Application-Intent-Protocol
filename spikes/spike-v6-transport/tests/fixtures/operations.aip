@@ -57,3 +57,30 @@ operation read unsafeInteger {
   deadline 2s
   implementation "compute.unsafeInteger"
 }
+
+operation read refused {
+  input {}
+  output { length: Int }
+  allow actor != null
+  effect none
+  deadline 2s
+  implementation "compute.refused"
+}
+
+operation read invalidRefusal {
+  input {}
+  output { length: Int }
+  allow actor != null
+  effect none
+  deadline 2s
+  implementation "compute.invalidRefusal"
+}
+
+operation read crashed {
+  input {}
+  output { length: Int }
+  allow actor != null
+  effect none
+  deadline 2s
+  implementation "compute.crashed"
+}
