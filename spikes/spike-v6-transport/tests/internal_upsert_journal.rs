@@ -91,5 +91,34 @@ async fn exercise_journal(wire: IdWire, suffix: &str) {
     assert_eq!((row.get::<_, i64>(0), row.get::<_, i64>(1)), (1, 0));
     let count: i64 = db.query_one(&format!("SELECT count(*) FROM {schema}.aip_idem"), &[]).await.unwrap().get(0);
     assert_eq!(count, 4, "rejections must not settle journal claims");
+    // Different idempotency keys contend for a previously absent natural key.
+    // Exactly one request creates it; the other must update that same row.
+    let fresh = json!({"owner":owner(1),"code":"fresh","hits":0});
+    let fresh_values = fresh.as_object().unwrap();
+    let (left, right) = tokio::join!(
+        handle_internal_upsert(&mut db, &facts, &spec, fresh_values, &update, &caller, wire, "fresh-left"),
+        handle_internal_upsert(&mut peer, &facts, &spec, fresh_values, &update, &caller, wire, "fresh-right")
+    );
+    assert_eq!(left["ok"], true, "{left}");
+    assert_eq!(right["ok"], true, "{right}");
+    let (created, updated) = if left.get("created").is_some() { (&left, &right) } else { (&right, &left) };
+    assert!(!created["created"].is_null(), "{created}");
+    assert_eq!(updated["changed"], json!([created["created"]]), "{updated}");
+    let row = db.query_one(&format!("SELECT count(*),sum(hits)::bigint FROM {schema}.counter WHERE owner_id=1 AND code='fresh'"), &[]).await.unwrap();
+    assert_eq!((row.get::<_, i64>(0), row.get::<_, i64>(1)), (1, 1));
+    // A rejected transition must roll back its journal claim, permitting the
+    // same request key to be used for a corrected candidate.
+    db.batch_execute(&format!("UPDATE {schema}.counter SET hits=100 WHERE owner_id=1 AND code='fresh'")).await.unwrap();
+    let failed = handle_internal_upsert(&mut db, &facts, &spec, fresh_values, &update, &caller, wire, "recover").await;
+    assert_eq!(failed["code"], "WIRE.BAD_VALUE", "{failed}");
+    let count: i64 = db.query_one(&format!("SELECT count(*) FROM {schema}.aip_idem WHERE key='recover'"), &[]).await.unwrap().get(0);
+    assert_eq!(count, 0, "failed transition must roll back its journal claim");
+    let corrected = json!({"owner":owner(1),"code":"corrected","hits":0});
+    let recovered = handle_internal_upsert(&mut db, &facts, &spec, corrected.as_object().unwrap(), &update, &caller, wire, "recover").await;
+    assert_eq!(recovered["ok"], true, "{recovered}");
+    let row = db.query_one(&format!("SELECT hits FROM {schema}.counter WHERE owner_id=1 AND code='fresh'"), &[]).await.unwrap();
+    assert_eq!(row.get::<_, i64>(0), 100);
+    let count: i64 = db.query_one(&format!("SELECT count(*) FROM {schema}.aip_idem"), &[]).await.unwrap().get(0);
+    assert_eq!(count, 7, "one settlement per successful key");
     db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
 }
