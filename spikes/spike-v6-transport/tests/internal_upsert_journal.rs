@@ -50,7 +50,9 @@ async fn internal_upsert_journal_replays_once_and_cannot_be_replayed_by_public_a
     let mismatch = handle_internal_upsert(&mut db, &facts, &spec, changed.as_object().unwrap(), &update, &caller, wire, "update").await;
     assert_eq!(mismatch["code"], "WIRE.IDEMPOTENCY_MISMATCH", "{mismatch}");
     let refused = handle_internal_upsert(&mut db, &facts, &spec, values, &update, &other, wire, "update").await;
-    assert_eq!(refused["code"], "WIRE.FORBIDDEN", "{refused}");
+    // The referenced owner is hidden from the other principal, so the existing
+    // reference-visibility gate must reject before the create allow predicate.
+    assert_eq!(refused["code"], "WIRE.MISSING_TARGET", "{refused}");
     let stored: String = db.query_one(&format!("SELECT request FROM {schema}.aip_idem WHERE key='update'"), &[]).await.unwrap().get(0);
     let request: serde_json::Value = serde_json::from_str(&stored).unwrap();
     let public = handle(&mut db, &facts, "/apply", &json!({"key":"update","request":request}), &caller, wire).await;

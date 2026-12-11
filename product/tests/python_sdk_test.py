@@ -278,6 +278,39 @@ class PythonSdkTest(unittest.TestCase):
             client.operation("textLength", {"text": "abc"})
         self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR")
 
+    def test_declared_structured_operation_input_is_bounded_before_transport(self):
+        server = FakeServer()
+        fields = {
+            "detail": {"type": "Record", "fields": {
+                "labels": {"type": "List<Text,2>"},
+                "note": {"type": "Text", "optional": True, "nullable": True},
+            }},
+            "exact": {"type": "Int64"},
+            "approx": {"type": "Float", "nullable": True},
+        }
+        server.script("/capabilities", {
+            "ok": True, "contractFingerprint": FP,
+            "operations": {"measure": {"input": fields, "output": {"ok": {"type": "Bool"}}}},
+        })
+        server.script("/operation", {"ok": True, "output": {"ok": True}, "contractFingerprint": FP})
+        client = connect("http://aip", "t1", FP, transport=server)
+        valid = {"detail": {"labels": ["가" * 1365 + "x"]}, "exact": "-9223372036854775808", "approx": None}
+        invalid = [
+            {**valid, "detail": {"labels": ["가" * 1366]}},
+            {**valid, "detail": {"labels": ["a", "b", "c"]}},
+            {**valid, "detail": {"labels": [], "extra": True}},
+            {**valid, "exact": "9223372036854775808"},
+            {**valid, "approx": float("inf")},
+            {"exact": "1", "approx": None},
+        ]
+        for value in invalid:
+            with self.assertRaises(AipError) as failure:
+                client.operation("measure", value)
+            self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+        self.assertEqual([call[0] for call in server.calls], ["/session", "/capabilities"])
+        self.assertEqual(client.operation("measure", valid), {"ok": True})
+        self.assertEqual([call[0] for call in server.calls], ["/session", "/capabilities", "/operation"])
+
     def test_pinned_operation_discovers_before_rejecting_malformed_output(self):
         server = FakeServer()
         server.script("/capabilities", {

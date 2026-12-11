@@ -748,9 +748,20 @@ class Client:
         self._ensure_principal()
         self._ensure_contract()
         self._ensure_operations()
-        response = self._checked(self._post("/operation", {"operation": name, "input": copy.deepcopy(input)}), True)
-        output = response.get("output")
+        snapshot = copy.deepcopy(input)
         descriptor = self._operations.get(name)
+        # Older servers can omit input descriptors. Preserve that compatibility and
+        # leave legacy scalar coercion to the server; enforce declared structured
+        # value bounds before serializing a potentially large operation payload.
+        declared = descriptor.get("input") if descriptor is not None else None
+        if isinstance(declared, dict):
+            for field, spec in declared.items():
+                kind = spec.get("type") if isinstance(spec, dict) else None
+                if isinstance(kind, str) and (kind in ("Record", "Int64", "Float") or kind.startswith("List<")):
+                    if not isinstance(snapshot, dict) or field not in snapshot or not _operation_scalar(snapshot[field], spec, self._id_wire):
+                        raise AipError("WIRE.BAD_VALUE", "Operation input does not match the declared structured value contract")
+        response = self._checked(self._post("/operation", {"operation": name, "input": snapshot}), True)
+        output = response.get("output")
         if descriptor is not None:
             validate_operation_output(output, descriptor["output"], self._id_wire)
         return output
