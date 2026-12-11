@@ -1203,7 +1203,10 @@ impl MysqlJobs {
 
     async fn settlement_receipt(&self, tx: &mut Transaction<'static>, lease: &aip_execution::Lease) -> Result<Option<SettlementReceipt>> {
         tx.exec_first(
-            format!("SELECT state,lease_epoch,attempt,lease_owner,CAST(output AS CHAR),error FROM {} WHERE id=? AND owner=? FOR UPDATE", self.table("aip_jobs")),
+            format!(
+                "SELECT state,lease_epoch,attempt,lease_owner,CAST(output AS CHAR),error FROM {} WHERE id=? AND owner=? FOR UPDATE",
+                self.table("aip_jobs")
+            ),
             (lease.run_id.to_string(), &lease.owner),
         )
         .await
@@ -2160,16 +2163,10 @@ operation job incrementJob {
         runtime.settle_attempt(&next, Ok(json!({"count":99})), false, None, Some(&expected), &mut None).await.unwrap();
         let mut wrong = expected.clone();
         wrong.2 += 1;
-        assert_eq!(
-            runtime.settle_attempt(&next, Ok(json!({"count":99})), false, None, Some(&wrong), &mut None).await,
-            Err("WIRE.LEASE_LOST")
-        );
+        assert_eq!(runtime.settle_attempt(&next, Ok(json!({"count":99})), false, None, Some(&wrong), &mut None).await, Err("WIRE.LEASE_LOST"));
         let mut wrong = expected.clone();
         wrong.4 = Some(r#"{"count":99}"#.to_owned());
-        assert_eq!(
-            runtime.settle_attempt(&next, Ok(json!({"count":99})), false, None, Some(&wrong), &mut None).await,
-            Err("WIRE.LEASE_LOST")
-        );
+        assert_eq!(runtime.settle_attempt(&next, Ok(json!({"count":99})), false, None, Some(&wrong), &mut None).await, Err("WIRE.LEASE_LOST"));
         let status = post(address, "/jobs/status", &contract, Some(1), json!({"id":id})).await;
         assert_eq!(status["run"]["state"], "SUCCEEDED");
         assert!(status["run"]["output"].is_null());
