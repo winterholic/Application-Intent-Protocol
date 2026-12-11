@@ -695,7 +695,24 @@ async fn internal_upsert_preserves_both_authorization_gates_and_conflict_target(
             }
         }
     }
+    // The owning helper must use the same authorization path and commit checks.
+    let candidate = create("owned-key", "owned-label");
+    let result = spike_v3_write::conflict::upsert_owned(&mut conn, &facts, &spec, candidate.as_object().unwrap(), &update, &caller, IdWire::DecimalString)
+        .await
+        .unwrap();
+    assert!(matches!(result, UpsertOutcome::Created(_)));
+    let candidate = create("owned-key", "denied");
+    let error = spike_v3_write::conflict::upsert_owned(&mut conn, &facts, &spec, candidate.as_object().unwrap(), &update, &caller, IdWire::DecimalString)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "WIRE.FORBIDDEN");
+    let candidate = create("new-key", "owned-candidate");
+    let result = spike_v3_write::conflict::upsert_owned(&mut conn, &facts, &spec, candidate.as_object().unwrap(), &update, &caller, IdWire::DecimalString)
+        .await
+        .unwrap();
+    assert!(matches!(result, UpsertOutcome::Updated(_)));
+
     let rows = conn.query(&format!("SELECT code, label FROM {schema}.upsert_record WHERE owner_id = 36 ORDER BY code"), &[]).await.unwrap();
     let actual: Vec<(String, String)> = rows.iter().map(|row| (row.get(0), row.get(1))).collect();
-    assert_eq!(actual, vec![("hidden-key".into(), "hidden".into()), ("locked-key".into(), "locked".into()), ("new-key".into(), "updated".into())]);
+    assert_eq!(actual, vec![("hidden-key".into(), "hidden".into()), ("locked-key".into(), "locked".into()), ("new-key".into(), "updated".into()), ("owned-key".into(), "owned-label".into())]);
 }
