@@ -1462,7 +1462,6 @@ resource Reservation {
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.`reservation` WHERE code = 'same'")).await, 2);
 }
 
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
 async fn mysql_bundle_created_references_recheck_visibility_and_roll_back() {
@@ -1497,10 +1496,7 @@ resource Child {
     assert_eq!(replay["created"], result["created"]);
     assert_eq!(replay["ops"], result["ops"]);
     let counts = || async {
-        (
-            h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.`parent`")).await,
-            h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.`child`")).await,
-        )
+        (h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.`parent`")).await, h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.`child`")).await)
     };
     for (key, request, code) in [
         ("hidden", json!({"atomic":[parent(false),child(0)]}), "WIRE.MISSING_TARGET"),
