@@ -588,7 +588,7 @@ async fn mysql_adoption_requires_complete_unique_key_members() {
         let result = aip_migrate::mysql_adopt::plan_external(&url, META, &facts, &mapping, "decimal").await;
         let error = result.expect_err("an incomplete or different key must not prove the declared unique constraint");
         assert_eq!(error["code"], "EXTERNAL_SCHEMA", "{key}: {error}");
-        assert!(error["msg"].as_str().is_some_and(|msg| msg.contains("unique")), "{key}: {error}");
+        assert!(error["message"].as_str().is_some_and(|msg| msg.contains("unique")), "{key}: {error}");
         db.query_drop(format!("ALTER TABLE `{SOURCE}`.item DROP INDEX candidate")).await.unwrap();
     }
 
