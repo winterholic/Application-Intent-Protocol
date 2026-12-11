@@ -21,7 +21,13 @@ resource Counter {
 
 #[tokio::test]
 async fn internal_upsert_journal_replays_once_and_cannot_be_replayed_by_public_apply() {
-    let schema = format!("aip_internal_upsert_{}", std::process::id());
+    for (wire, suffix) in [(IdWire::Legacy, "legacy"), (IdWire::DecimalString, "decimal"), (IdWire::SafeNumber, "safe")] {
+        exercise_journal(wire, suffix).await;
+    }
+}
+
+async fn exercise_journal(wire: IdWire, suffix: &str) {
+    let schema = format!("aip_internal_upsert_{}_{suffix}", std::process::id());
     sqlgen::set_schema(&schema);
     let facts = load_str(SPEC, Form::A).unwrap_or_else(|errors| panic!("{errors:?}")).execution;
     let mut db = connect_with_url(DB).await.unwrap();
@@ -33,11 +39,11 @@ async fn internal_upsert_journal_replays_once_and_cannot_be_replayed_by_public_a
     let spec = UpsertSpec { resource: "Counter", key: &["owner", "code"], transition: "bump" };
     let caller = Caller { actor_id: Some(1), now: "2026-12-11T00:00:00Z".into() };
     let other = Caller { actor_id: Some(2), now: caller.now.clone() };
-    let candidate = json!({"owner":"1","code":"sku","hits":0});
-    let changed = json!({"owner":"1","code":"sku","hits":1});
+    let owner = |id: i64| if wire == IdWire::SafeNumber { json!(id) } else { json!(id.to_string()) };
+    let candidate = json!({"owner":owner(1),"code":"sku","hits":0});
+    let changed = json!({"owner":owner(1),"code":"sku","hits":1});
     let update = serde_json::Map::new();
     let values = candidate.as_object().unwrap();
-    let wire = IdWire::DecimalString;
     let first = handle_internal_upsert(&mut db, &facts, &spec, values, &update, &caller, wire, "create").await;
     assert_eq!(first["ok"], true, "{first}");
     let replay = handle_internal_upsert(&mut db, &facts, &spec, values, &update, &caller, wire, "create").await;
@@ -55,6 +61,8 @@ async fn internal_upsert_journal_replays_once_and_cannot_be_replayed_by_public_a
     assert_eq!(refused["code"], "WIRE.MISSING_TARGET", "{refused}");
     let stored: String = db.query_one(&format!("SELECT request FROM {schema}.aip_idem WHERE key='update'"), &[]).await.unwrap().get(0);
     let request: serde_json::Value = serde_json::from_str(&stored).unwrap();
+    let public_status = handle(&mut db, &facts, "/status", &json!({"key":"update","request":request}), &caller, wire).await;
+    assert_eq!(public_status["code"], "WIRE.NOT_FOUND", "{public_status}");
     let public = handle(&mut db, &facts, "/apply", &json!({"key":"update","request":request}), &caller, wire).await;
     assert_eq!(public["ok"], false, "{public}");
     assert!(public["replayed"].is_null(), "{public}");
@@ -68,9 +76,20 @@ async fn internal_upsert_journal_replays_once_and_cannot_be_replayed_by_public_a
     assert_eq!(right["ok"], true, "{right}");
     assert_ne!(left["replayed"] == true, right["replayed"] == true);
     assert_eq!(left["changed"], right["changed"]);
-    let row = db.query_one(&format!("SELECT count(*),sum(hits)::bigint FROM {schema}.counter"), &[]).await.unwrap();
+    // The same key is independent for another authorized actor with its own natural key.
+    let other_candidate = json!({"owner":owner(2),"code":"sku","hits":0});
+    let other_values = other_candidate.as_object().unwrap();
+    let own = handle_internal_upsert(&mut db, &facts, &spec, other_values, &update, &other, wire, "update").await;
+    assert_eq!(own["ok"], true, "{own}");
+    assert_ne!(own["created"], first["created"]);
+    let own_replay = handle_internal_upsert(&mut db, &facts, &spec, other_values, &update, &other, wire, "update").await;
+    assert_eq!(own_replay["replayed"], true, "{own_replay}");
+    assert_eq!(own_replay["created"], own["created"]);
+    let row = db.query_one(&format!("SELECT count(*),sum(hits)::bigint FROM {schema}.counter WHERE owner_id=1"), &[]).await.unwrap();
     assert_eq!((row.get::<_, i64>(0), row.get::<_, i64>(1)), (1, 2));
+    let row = db.query_one(&format!("SELECT count(*),sum(hits)::bigint FROM {schema}.counter WHERE owner_id=2"), &[]).await.unwrap();
+    assert_eq!((row.get::<_, i64>(0), row.get::<_, i64>(1)), (1, 0));
     let count: i64 = db.query_one(&format!("SELECT count(*) FROM {schema}.aip_idem"), &[]).await.unwrap().get(0);
-    assert_eq!(count, 3, "rejections must not settle journal claims");
+    assert_eq!(count, 4, "rejections must not settle journal claims");
     db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
 }

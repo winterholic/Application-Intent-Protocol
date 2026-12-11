@@ -225,7 +225,10 @@ pub async fn upsert_in_with_knobs(
             };
             let mut request = update.clone();
             request.insert("apply".into(), json!(name));
-            request.insert("target".into(), json!({"ids":[emit_entity_id(id, wire)?]}));
+            // Legacy request IDs are decimal strings even though legacy result IDs
+            // are JSON numbers. Keep the existing input parser and its bounds.
+            let target_id = if wire == IdWire::Legacy { json!(id.to_string()) } else { emit_entity_id(id, wire)? };
+            request.insert("target".into(), json!({"ids":[target_id]}));
             let result = apply_in_with_wire(tx, facts, &Value::Object(request), caller, knobs, wire).await?;
             Ok(UpsertOutcome::Updated(result))
         }
