@@ -82,8 +82,9 @@ function validJson(value: unknown, seen = new Set<object>()): boolean {
   if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) return false;
   if (Object.getOwnPropertySymbols(value).length !== 0) return false;
   seen.add(value);
+  const keys = Object.keys(value);
   const valid = Array.isArray(value)
-    ? Object.keys(value).length === value.length && value.every((item) => validJson(item, seen))
+    ? keys.length === value.length && keys.every((key, index) => key === String(index)) && value.every((item) => validJson(item, seen))
     : Object.entries(value).every(([key, item]) => unicodeScalarText(key) && validJson(item, seen));
   seen.delete(value);
   return valid;

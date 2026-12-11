@@ -223,3 +223,16 @@ test("shared scalar decoder rejects isolated surrogates in strings and JSON keys
     assert.equal(sent, 1);
   }
 });
+
+test("Json cannot silently serialize sparse or decorated arrays as different values", () => {
+  const descriptor = { type: "Json", nullable: false };
+  const disguised = Object.assign(Array(1), { extra: 1 });
+  const cycle: unknown[] = [];
+  cycle.push(cycle);
+  const shared = { x: "😀" };
+  for (const value of [disguised, Array(1), Object.assign([1], { extra: 2 }), cycle]) {
+    assert.equal(validScalar(value, descriptor, "safe-number-v13"), false);
+  }
+  assert.equal(validScalar([shared, shared], descriptor, "safe-number-v13"), true);
+  assert.equal(validScalar([null, 1], descriptor, "safe-number-v13"), true);
+});
