@@ -2170,11 +2170,9 @@ operation job incrementJob {
         }
         let endpoint = url.split_once('@').unwrap().1.split('/').next().unwrap();
         let mut commit_fault = MysqlCommitFault::start(endpoint.to_owned()).await;
-        let driver = MysqlDriver::from_url_with_ca(
-            &format!("mysql://aip_t_jobs_rt:jobs_test_only@{}/{SOURCE}?sslmode=disable", commit_fault.address),
-            None,
-        )
-        .unwrap();
+        let driver =
+            MysqlDriver::from_url_with_ca(&format!("mysql://aip_t_jobs_rt:jobs_test_only@{}/{SOURCE}?sslmode=disable", commit_fault.address), None)
+                .unwrap();
         let fence = MysqlDeploymentFence::from_fingerprint(META, SOURCE, &digest, &fingerprint).unwrap();
         let backend = Arc::new(MysqlBackend::new(driver.clone(), fence.clone()));
         let dir = Dir(std::env::temp_dir().join(format!("aip-jobs-unit-{}", std::process::id())));
@@ -2295,10 +2293,7 @@ operation job incrementJob {
         assert_eq!(denied, Some(0));
         let mut receipt = None;
         commit_fault.arm(DROP_COMMIT_ACK);
-        assert_eq!(
-            runtime.settle_attempt(&next, Ok(json!({"count":1})), false, None, None, &mut receipt).await,
-            Err("WIRE.COMMIT_UNKNOWN")
-        );
+        assert_eq!(runtime.settle_attempt(&next, Ok(json!({"count":1})), false, None, None, &mut receipt).await, Err("WIRE.COMMIT_UNKNOWN"));
         commit_fault.confirm(DROP_COMMIT_ACK).await;
         let expected = receipt.unwrap();
         assert_eq!(expected.0, "SUCCEEDED");
