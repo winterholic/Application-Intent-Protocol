@@ -1078,6 +1078,42 @@ class ExtensionAndTokenTest(unittest.TestCase):
             with self.assertRaises(AipError):
                 client.write_extension(bad, {})
 
+    def test_operation_business_refusal_uses_the_same_validated_error_as_write(self):
+        server = FakeServer()
+        server.script("/capabilities", {"ok": True, "contractFingerprint": FP, "operations": {
+            "probe": {"input": {}, "output": {"length": {"type": "Int", "nullable": False}}},
+        }})
+        good = {"ok": False, "code": "WIRE.EXTENSION_REJECTED", "appCode": "NOT_READY",
+                "msg": "준비 중😀", "retry": "never", "requestId": "req_0123456789abcdef"}
+        invalid = [
+            {**good, "appCode": "WIRE.FORBIDDEN"},
+            {**good, "appCode": "LOWER\n"},
+            {**good, "appCode": "A" * 49},
+            {**good, "msg": ""},
+            {**good, "msg": " "},
+            {**good, "msg": "a\nb"},
+            {**good, "msg": "private\u202e"},
+            {**good, "msg": "\ud800"},
+            {**good, "msg": "😀" * 201},
+        ]
+        server.script("/operation", good, *invalid, {**good, "msg": "😀" * 200})
+        client = connect("http://aip", "t1", FP, transport=server)
+        with self.assertRaises(ExtensionRejected) as raised:
+            client.operation("probe", {})
+        self.assertEqual((raised.exception.app_code, str(raised.exception), raised.exception.retry, raised.exception.request_id),
+                         ("NOT_READY", "준비 중😀", "never", "req_0123456789abcdef"))
+        for body in invalid:
+            with self.subTest(body=repr(body)):
+                self.assertIsNone(extension_rejection(body))
+                with self.assertRaises(AipError) as raised:
+                    client.operation("probe", {})
+                self.assertNotIsInstance(raised.exception, ExtensionRejected)
+                self.assertIsNone(raised.exception.app_code)
+                self.assertEqual(str(raised.exception), "WIRE.EXTENSION_REJECTED")
+        with self.assertRaises(ExtensionRejected) as raised:
+            client.operation("probe", {})
+        self.assertEqual(str(raised.exception), "😀" * 200)
+
     def test_write_extension_keeps_the_key_and_replays_after_a_lost_response(self):
         server = FakeServer()
         stored = {"ok": True, "output": {"total": "30.00"}, "tags": ["Order"], "replayed": True, "contractFingerprint": FP}

@@ -76,13 +76,14 @@ class AipError(Exception):
         self.code = code
         self.request_id = request_id
         self.retry = retry
-        # The business code a write extension chose with `ctx.reject` (`WIRE.EXTENSION_REJECTED`); None for every other failure.
+        # The validated business code a synchronous extension chose with ctx.reject; None for other failures.
         self.app_code = app_code
 
 
 class ExtensionRejected(AipError):
-    """A write extension refused the call on business grounds (`WIRE.EXTENSION_REJECTED`): everything it wrote was rolled back.
-    `app_code` is the code the extension chose (switch on it) and `str(error)` is its text for the user."""
+    """A synchronous extension or operation refused the call on business grounds (WIRE.EXTENSION_REJECTED).
+    A transactional write extension rolls back its writes; this exception is not a durable job rollback receipt.
+    `app_code` is the validated business code and `str(error)` is its user-facing text."""
 
     def __init__(self, app_code: str, message: str, request_id: Optional[str] = None, retry: Optional[str] = None):
         super().__init__("WIRE.EXTENSION_REJECTED", message, request_id, retry, app_code)
@@ -102,6 +103,16 @@ class ScopeConflict(AipError):
         super().__init__("CLIENT.SCOPE_CONFLICT", "다른 사용자 세션으로 미확정 쓰기를 이관할 수 없음")
 
 
+# Match the Rust worker's rejection contract, including Unicode scalar text and
+# its explicit invisible-format denylist. A proxy or older server is not a
+# substitute for validation of a public business refusal.
+_BUSINESS_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,47}")
+_BUSINESS_TEXT_DENIED = re.compile(
+    r"[\x00-\x1f\x7f-\x9f\ud800-\udfff\u00ad\u061c\u180e\u200b-\u200f"
+    r"\u2028-\u202e\u2060-\u206f\ufeff\U000e0000-\U000e007f]"
+)
+
+
 def extension_rejection(result: Any) -> Optional[ExtensionRejected]:
     """The business refusal in the failure result of `write_extension()` (or `apply()`), or None for any other result.
 
@@ -110,7 +121,9 @@ def extension_rejection(result: Any) -> Optional[ExtensionRejected]:
     if not isinstance(result, dict) or result.get("ok") is not False or result.get("code") != "WIRE.EXTENSION_REJECTED":
         return None
     app_code, text = result.get("appCode"), result.get("msg")
-    if not isinstance(app_code, str) or not isinstance(text, str):
+    if not isinstance(app_code, str) or not _BUSINESS_CODE.fullmatch(app_code):
+        return None
+    if not isinstance(text, str) or not text.strip() or len(text) > 200 or _BUSINESS_TEXT_DENIED.search(text):
         return None
     body_id = result.get("requestId")
     safe_id = body_id if isinstance(body_id, str) and _SAFE_REQUEST_ID.fullmatch(body_id) else None
@@ -616,8 +629,14 @@ class Client:
 
     def _checked(self, response: Any, expect_contract: bool) -> dict:
         if isinstance(response, dict) and response.get("ok") is False and isinstance(response.get("code"), str):
-            app_code = response.get("appCode") if response["code"] == "WIRE.EXTENSION_REJECTED" and isinstance(response.get("appCode"), str) else None
-            raise AipError(response["code"], response.get("msg") if isinstance(response.get("msg"), str) else None, _request_id(response), _retry(response), app_code)
+            if response["code"] == "WIRE.EXTENSION_REJECTED":
+                rejection = extension_rejection(response)
+                if rejection is not None:
+                    raise rejection
+                # Keep the platform classification but do not expose malformed
+                # business text or pretend it came from the extension contract.
+                raise AipError(response["code"], None, _request_id(response), _retry(response))
+            raise AipError(response["code"], response.get("msg") if isinstance(response.get("msg"), str) else None, _request_id(response), _retry(response))
         if not isinstance(response, dict) or response.get("ok") is not True:
             raise AipError("CLIENT.PROTOCOL_ERROR", "응답 형식 오류", _request_id(response))
         if expect_contract and response.get("contractFingerprint") != self.contract_fingerprint:
