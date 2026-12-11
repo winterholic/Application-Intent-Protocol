@@ -1187,8 +1187,7 @@ fn read_index_diagnostics(facts: &Value, request: &Value) -> Value {
             };
             let mut suggest = |field: &str, kind: &str, reason: &str| {
                 // A unique btree prefix does not cover a full-text GIN expression.
-                let declared_prefix =
-                    rf["unique"].as_array().into_iter().flatten().any(|cols| cols[0].as_str() == Some(field));
+                let declared_prefix = rf["unique"].as_array().into_iter().flatten().any(|cols| cols[0].as_str() == Some(field));
                 if (kind != "btree" || !declared_prefix)
                     && !candidates.iter().any(|candidate: &Value| candidate["field"] == field && candidate["kind"] == kind)
                 {
