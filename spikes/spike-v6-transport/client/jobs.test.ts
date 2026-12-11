@@ -288,3 +288,54 @@ test("managed file helpers reject path components and malformed MIME metadata", 
   assert.equal(requests, 0);
   await assert.rejects(client.files.get("f1"), (error: any) => error.code === "CLIENT.PROTOCOL_ERROR");
 });
+
+test("durable jobs share bounded structured and numeric scalar validation with sync operations", async () => {
+  const fields = {
+    detail: { type: "Record", nullable: false, fields: {
+      labels: { type: "List<Text,2>", nullable: false },
+      note: { type: "Text", nullable: true, optional: true },
+    } },
+    exact: { type: "Int64", nullable: false },
+    approx: { type: "Float", nullable: true },
+  };
+  const good = { detail: { labels: ["가".repeat(1365) + "a", "😀"] }, exact: "-9223372036854775808", approx: null };
+  const invalid = [
+    { ...good, detail: { labels: ["가".repeat(1366)] } },
+    { ...good, detail: { labels: ["a", "b", "c"] } },
+    { ...good, detail: { labels: [], extra: true } },
+    { ...good, exact: "9223372036854775808" },
+    { ...good, approx: Infinity },
+  ];
+  const structured = { ...binding, operations: { summarize: { ...binding.operations.summarize, input: fields, output: fields } } } as any;
+  for (const idWire of ["legacy", "safe-number-v13", "decimal-string-v13"]) {
+    let calls = 0;
+    let output: unknown = good;
+    const client = createJobsClient(async (route) => {
+      calls++;
+      return route === "/jobs/enqueue"
+        ? ok({ run: { id: jobId, operation: "summarize", state: "QUEUED", attempt: 0 } })
+        : ok({ id: jobId, operation: "summarize", output });
+    }, { ...structured, idWire }) as any;
+    for (const value of invalid) {
+      await assert.rejects(client.enqueue("summarize", value, { key: "structured" }), { code: "WIRE.BAD_VALUE" });
+    }
+    assert.equal(calls, 0);
+    assert.equal((await client.enqueue("summarize", good, { key: "structured" })).id, jobId);
+    assert.deepEqual(await client.result(jobId, "summarize"), good);
+    for (const value of invalid) {
+      output = value;
+      await assert.rejects(client.result(jobId, "summarize"), { code: "CLIENT.PROTOCOL_ERROR" });
+    }
+  }
+});
+
+test("durable job values reject trailing newline scalars and malformed descriptors without raw TypeError", async () => {
+  const fields = { date: { type: "Date", nullable: false }, amount: { type: "Decimal<5,2>", nullable: false } };
+  const structured = { ...binding, operations: { summarize: { ...binding.operations.summarize, input: fields, output: fields } } } as any;
+  const client = createJobsClient(async () => { throw new Error("invalid request reached transport"); }, structured) as any;
+  await assert.rejects(client.enqueue("summarize", { date: "2024-02-29\n", amount: "12.30" }, { key: "date" }), { code: "WIRE.BAD_VALUE" });
+  await assert.rejects(client.enqueue("summarize", { date: "2024-02-29", amount: "12.30\n" }, { key: "decimal" }), { code: "WIRE.BAD_VALUE" });
+  const malformed = { ...structured, operations: { summarize: { ...structured.operations.summarize, input: { amount: { type: "Decimal<5,2>", nullable: false, range: 4 } } } } };
+  const broken = createJobsClient(async () => { throw new Error("invalid request reached transport"); }, malformed) as any;
+  await assert.rejects(broken.enqueue("summarize", { amount: "12.30" }, { key: "malformed" }), { code: "WIRE.BAD_VALUE" });
+});

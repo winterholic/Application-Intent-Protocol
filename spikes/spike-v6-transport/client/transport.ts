@@ -5,7 +5,7 @@ const TERMINAL_JOB_STATES = new Set(["SUCCEEDED", "FAILED", "CANCELLED"]);
 // 서버는 키 단위로 직렬화하므로 커밋됐으면 저장 결과, 진행 중이면 끝난 뒤 결과, 롤백됐으면 새 실행을 돌려준다.
 // 확정 응답을 받기 전까지 그 키는 미확정으로 남고 캐시 저장도 보류된다(r7 R7-02·R7-03).
 import { createCache, ScopeChanged } from "../../spike-v5-sdk/sdk/cache.ts";
-import type { IdWireKind } from "../../spike-v5-sdk/sdk/generic.ts";
+import type { IdWireKind, ScalarDescriptor } from "../../spike-v5-sdk/sdk/generic.ts";
 import { readSse } from "./infrastructure.ts";
 import { failure, rememberRequestId, requestIdOf, retryOf, type RetryGuidance } from "./request-id.ts";
 
@@ -21,6 +21,157 @@ export function validResultId(value: unknown, wire: IdWireKind, kind: "uuid" | "
   }
   if (wire === "safe-number-v13") return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
   return typeof value === "number" && Number.isInteger(value) && value >= -(2 ** 63) && value <= 2 ** 63;
+}
+
+// Shared product SDK value contract for reads, operations, extensions and durable jobs.
+export function validTime(value: string): boolean {
+  if (value.length < 20 || value.length > 35) return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:[Zz]|([+-])(\d{2}):(\d{2}))$/.exec(value);
+  if (!m || m[0] !== value) return false;
+  const [year, month, day, hour, minute, second] = m.slice(1, 7).map(Number);
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return year > 0 && month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1] && hour <= 23 && minute <= 59 && second <= 60 &&
+    (!m[7] || Number(m[8]) <= 23 && Number(m[9]) <= 59);
+}
+
+function validEmail(value: string): boolean {
+  if (value.includes("\0") || /\p{White_Space}/u.test(value)) return false;
+  const at = value.indexOf("@");
+  if (at <= 0 || at !== value.lastIndexOf("@")) return false;
+  const domain = value.slice(at + 1);
+  return domain.length > 0 && domain.includes(".") && !domain.startsWith(".") && !domain.endsWith(".");
+}
+
+function validDate(value: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m || m[0] !== value) return false;
+  const [year, month, day] = m.slice(1).map(Number);
+  if (year === 0 || month < 1 || month > 12) return false;
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return day >= 1 && day <= days[month - 1];
+}
+
+export function validDecimal(value: string, type: string): boolean {
+  const match = /^Decimal<(0|[1-9][0-9]*),(0|[1-9][0-9]*)>$/.exec(type);
+  if (!match || match[0] !== type) return false;
+  const precision = Number(match[1]);
+  const scale = Number(match[2]);
+  if (!Number.isInteger(precision) || precision < 1 || precision > 38 || !Number.isInteger(scale) || scale < 0 || scale > precision || value.length > 41) return false;
+  const valueMatch = /^(-?)(0|[1-9][0-9]*)(?:\.([0-9]+))?$/.exec(value);
+  if (!valueMatch || valueMatch[0] !== value) return false;
+  const [, , integer, fraction] = valueMatch;
+  if ((fraction?.length ?? 0) > scale || (scale === 0 && fraction !== undefined)) return false;
+  const integerDigits = integer === "0" ? 0 : integer.length;
+  return integerDigits <= precision - scale;
+}
+
+function validJson(value: unknown, seen = new Set<object>()): boolean {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value !== "object" || seen.has(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) return false;
+  if (Object.getOwnPropertySymbols(value).length !== 0) return false;
+  seen.add(value);
+  const valid = Array.isArray(value)
+    ? Object.keys(value).length === value.length && value.every((item) => validJson(item, seen))
+    : Object.values(value).every((item) => validJson(item, seen));
+  seen.delete(value);
+  return valid;
+}
+
+// Validate the whole bounded descriptor even when a nullable or optional value is absent.
+// This mirrors the compiler's two Record levels, eight fields and nested List cap.
+function validRecordDescriptor(d: ScalarDescriptor, depth: number): boolean {
+  if (!d || typeof d !== "object" || Array.isArray(d) || typeof d.type !== "string") return false;
+  if (d.type === "Record") {
+    if (depth >= 2 || !d.fields || typeof d.fields !== "object" || Array.isArray(d.fields)) return false;
+    const keys = Object.keys(d.fields);
+    return keys.length >= 1 && keys.length <= 8 && keys.every(key =>
+      /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.exec(key)?.[0] === key &&
+      !["__proto__", "constructor", "prototype"].includes(key) &&
+      validRecordDescriptor(d.fields![key], depth + 1));
+  }
+  if (["Text", "Int", "Bool"].includes(d.type)) return true;
+  const list = /^List<(Text|Int|Bool),([1-9][0-9]?)>$/.exec(d.type);
+  return !!list && list[0] === d.type && Number(list[2]) <= 8;
+}
+
+export function validScalar(value: unknown, d: ScalarDescriptor, wire: IdWireKind, depth = 0): boolean {
+  if (!d || typeof d !== "object" || Array.isArray(d) || typeof d.type !== "string") return false;
+  if (d.type === "Record") {
+    if (depth === 0 && !validRecordDescriptor(d, depth)) return false;
+    if (depth >= 2 || !d.fields) return false;
+    const keys = Object.keys(d.fields);
+    if (value === null) return d.nullable === true;
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) return false;
+    if (Object.getOwnPropertySymbols(value).length !== 0 || Object.keys(value).some(key => !Object.hasOwn(d.fields!, key))) return false;
+    const record = value as Record<string, unknown>;
+    return keys.every(key => Object.hasOwn(record, key) ? validScalar(record[key], d.fields![key], wire, depth + 1) : d.fields![key]?.optional === true);
+  }
+  if (depth > 0 && !["Text", "Int", "Bool"].includes(d.type) && !d.type.startsWith("List<")) return false;
+  if (depth > 0 && d.type === "Text" && value !== null) {
+    return typeof value === "string" && !value.includes("\0") && !/[\uD800-\uDFFF]/u.test(value) && new TextEncoder().encode(value).length <= 4096;
+  }
+  if (d.type.startsWith("List<")) {
+    const match = /^List<(Text|Int|Bool),([1-9][0-9]?)>$/.exec(d.type);
+    if (!match || match[0] !== d.type || Number(match[2]) > (depth > 0 ? 8 : 64)) return false;
+    if (value === null) return d.nullable === true;
+    if (!Array.isArray(value) || value.length > Number(match[2]) || Object.keys(value).length !== value.length) return false;
+    for (let i = 0; i < value.length; i++) if (!Object.hasOwn(value, i)) return false;
+    return value.every(item => {
+      switch (match[1]) {
+        case "Text": return typeof item === "string" && !item.includes("\0") && !/[\uD800-\uDFFF]/u.test(item) && new TextEncoder().encode(item).length <= 4096;
+        case "Int": return typeof item === "number" && Number.isSafeInteger(item);
+        case "Bool": return typeof item === "boolean";
+        default: return false;
+      }
+    });
+  }
+  if (value === null) return d.type === "Json" || d.nullable === true;
+  if (d.range !== undefined) {
+    if (!Array.isArray(d.range) || d.range.length !== 2 || !d.range.every(Number.isSafeInteger)) return false;
+    const measured = typeof value === "string" ? [...value].length : typeof value === "number" ? value : NaN;
+    if (!Number.isSafeInteger(measured) || measured < d.range[0] || measured > d.range[1]) return false;
+  }
+  if (d.type.startsWith("Decimal<")) return typeof value === "string" && validDecimal(value, d.type);
+  switch (d.type) {
+    case "Id": case "Ref":
+      return wire === "legacy" ? typeof value === "string" && /^[0-9]+$/.test(value) : validResultId(value, wire);
+    case "Uuid": return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
+    case "Bool": return typeof value === "boolean";
+    // The JS decoder rejects an Int that cannot retain its exact integer value.
+    case "Int": return typeof value === "number" && Number.isSafeInteger(value);
+    case "Int64": {
+      if (typeof value !== "string" || value.length > 20 || !/^(0|-?[1-9][0-9]*)$/.test(value)) return false;
+      const n = BigInt(value);
+      return n >= -9223372036854775808n && n <= 9223372036854775807n && n.toString() === value;
+    }
+    case "Float": return typeof value === "number" && Number.isFinite(value);
+    case "Text": case "Url": return typeof value === "string" && !value.includes("\0");
+    case "Email": return typeof value === "string" && validEmail(value);
+    case "Date": return typeof value === "string" && validDate(value);
+    case "Time": return typeof value === "string" && validTime(value);
+    case "Json": return validJson(value);
+    case "Enum": return typeof value === "string" && Array.isArray(d.values) && d.values.includes(value);
+    default: return false;
+  }
+}
+
+export function validateRecord(value: unknown, fields: Readonly<Record<string, ScalarDescriptor>>, wire: IdWireKind, code: string): asserts value is Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value) || !fields || typeof fields !== "object" || Array.isArray(fields)) {
+    throw Object.assign(new Error("확장 값은 계약에 맞는 객체여야 함"), { code });
+  }
+  const record = value as Record<string, unknown>;
+  if ((Object.getPrototypeOf(record) !== Object.prototype && Object.getPrototypeOf(record) !== null) ||
+      Object.getOwnPropertySymbols(record).length !== 0 || Object.keys(record).length !== Object.keys(fields).length ||
+      !Object.entries(fields).every(([key, d]) => Object.hasOwn(record, key) && d && validScalar(record[key], d, wire))) {
+    throw Object.assign(new Error("확장 값이 생성 계약과 다름"), { code });
+  }
 }
 
 function validWriteResponse(res: any, wire?: IdWireKind, extensionWrite = false, request?: any, kinds?: Readonly<Record<string,"uuid"|"bigint">>): boolean {

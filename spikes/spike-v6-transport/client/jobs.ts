@@ -1,4 +1,4 @@
-import { isIdWire, validResultId } from "./transport.ts";
+import { isIdWire, validateRecord } from "./transport.ts";
 import { failure } from "./request-id.ts";
 import { validContentType } from "./infrastructure.ts";
 import type { DeepReadonly, ExtensionContractShape, IdWireKind, OperationDescriptors, ScalarDescriptor } from "../../spike-v5-sdk/sdk/generic.ts";
@@ -62,68 +62,14 @@ function deepFreeze<T>(value: T): DeepReadonly<T> {
   return value as DeepReadonly<T>;
 }
 
-function validDate(value: string): boolean {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return false;
-  const [year, month, day] = match.slice(1).map(Number);
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  return year > 0 && month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1];
-}
-
-function validTime(value: string): boolean {
-  const match = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:[Zz]|([+-])(\d{2}):(\d{2}))$/.exec(value);
-  if (!match || value.length > 35) return false;
-  const [year, month, day, hour, minute, second] = match.slice(1, 7).map(Number);
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  return year > 0 && month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1] && hour <= 23 && minute <= 59 && second <= 60 &&
-    (!match[7] || Number(match[8]) <= 23 && Number(match[9]) <= 59);
-}
-
-function validScalar(value: unknown, descriptor: ScalarDescriptor, wire: IdWireKind): boolean {
-  if (!descriptor || typeof descriptor.type !== "string" || typeof descriptor.nullable !== "boolean") return false;
-  if (value === null) return descriptor.nullable;
-  if (descriptor.range !== undefined) {
-    const [min, max] = descriptor.range;
-    const measure = typeof value === "string" ? [...value].length : typeof value === "number" ? value : NaN;
-    if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min > max || !Number.isSafeInteger(measure) || measure < min || measure > max) return false;
+function validateJobRecord(value: unknown, fields: Readonly<Record<string, ScalarDescriptor>>, wire: IdWireKind, code: string): asserts value is Record<string, unknown> {
+  // Retain the durable descriptor's mandatory nullable metadata while sharing the
+  // scalar semantics with synchronous operations and extensions.
+  if (!fields || typeof fields !== "object" || Array.isArray(fields) ||
+      !Object.values(fields).every(d => d && typeof d.nullable === "boolean")) {
+    throw error(code, "operation descriptor 형식이 잘못되었습니다");
   }
-  if (descriptor.type.startsWith("Decimal<")) {
-    const match = /^Decimal<(0|[1-9][0-9]*),(0|[1-9][0-9]*)>$/.exec(descriptor.type);
-    if (!match || typeof value !== "string") return false;
-    const precision = Number(match[1]), scale = Number(match[2]);
-    const decimal = /^(-?)(0|[1-9][0-9]*)(?:\.([0-9]+))?$/.exec(value);
-    return !!decimal && precision >= 1 && precision <= 38 && scale <= precision && (decimal[3]?.length ?? 0) <= scale &&
-      (scale !== 0 || decimal[3] === undefined) && (decimal[2] === "0" ? 0 : decimal[2].length) <= precision - scale;
-  }
-  switch (descriptor.type) {
-    case "Id": case "Ref":
-      return wire === "legacy" ? typeof value === "string" && /^[0-9]+$/.test(value) : validResultId(value, wire);
-    // The same lower-case UUID text the extension scalars accept (typed.ts); a job keyed by a UUID row needs it for input and output.
-    case "Uuid": return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
-    case "Bool": return typeof value === "boolean";
-    case "Int": return typeof value === "number" && Number.isSafeInteger(value);
-    case "Text": case "Url": return typeof value === "string" && !value.includes("\0");
-    case "Email": {
-      if (typeof value !== "string" || value.includes("\0") || /\p{White_Space}/u.test(value)) return false;
-      const at = value.indexOf("@");
-      const domain = value.slice(at + 1);
-      return at > 0 && at === value.lastIndexOf("@") && domain.length > 0 && domain.includes(".") && !domain.startsWith(".") && !domain.endsWith(".");
-    }
-    case "Date": return typeof value === "string" && validDate(value);
-    case "Time": return typeof value === "string" && validTime(value);
-    case "Enum": return typeof value === "string" && Array.isArray(descriptor.values) && descriptor.values.includes(value);
-    default: return false;
-  }
-}
-
-function validateRecord(value: unknown, fields: Readonly<Record<string, ScalarDescriptor>>, wire: IdWireKind, code: string): asserts value is Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null ||
-      Object.keys(value).length !== Object.keys(fields).length ||
-      !Object.entries(fields).every(([key, descriptor]) => Object.hasOwn(value, key) && validScalar((value as Record<string, unknown>)[key], descriptor, wire))) {
-    throw error(code, code === "WIRE.BAD_VALUE" ? "입력이 operation 계약과 다릅니다" : "응답이 operation 계약과 다릅니다");
-  }
+  validateRecord(value, fields, wire, code);
 }
 
 function contractResponse<T extends Record<string, unknown>>(value: unknown, fingerprint: string): T {
@@ -267,7 +213,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       const descriptor = operations[operation];
       if (descriptor.lifetime !== "durable") throw error("CLIENT.NOT_DURABLE", "durable로 선언되지 않은 operation입니다");
       const snapshot = structuredClone(input);
-      validateRecord(snapshot, descriptor.input, wire, "WIRE.BAD_VALUE");
+      validateJobRecord(snapshot, descriptor.input, wire, "WIRE.BAD_VALUE");
       const key = options.key;
       const delayMs = options.delayMs ?? 0;
       if (!validText(key, 200) || !Number.isSafeInteger(delayMs) || delayMs < 0) throw error("WIRE.BAD_VALUE", "job key 또는 delayMs 형식이 잘못되었습니다");
@@ -285,7 +231,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       const response = await send<Record<string, unknown>>("/jobs/result", { id });
       if (response.id !== id || response.operation !== operation || !Object.hasOwn(response, "output")) throw error("CLIENT.PROTOCOL_ERROR", "job 결과 응답이 잘못되었습니다");
       const output = structuredClone(response.output);
-      validateRecord(output, operations[operation].output, wire, "CLIENT.PROTOCOL_ERROR");
+      validateJobRecord(output, operations[operation].output, wire, "CLIENT.PROTOCOL_ERROR");
       return deepFreeze(output) as JobResult<O, K>;
     },
     events: { read: readEvents, watch: watchEvents },
