@@ -56,9 +56,19 @@ async fn internal_upsert_journal_replays_once_and_cannot_be_replayed_by_public_a
     let public = handle(&mut db, &facts, "/apply", &json!({"key":"update","request":request}), &caller, wire).await;
     assert_eq!(public["ok"], false, "{public}");
     assert!(public["replayed"].is_null(), "{public}");
+    // Competing connections must settle a single result for the same update key.
+    let mut peer = connect_with_url(DB).await.unwrap();
+    let (left, right) = tokio::join!(
+        handle_internal_upsert(&mut db, &facts, &spec, values, &update, &caller, wire, "race"),
+        handle_internal_upsert(&mut peer, &facts, &spec, values, &update, &caller, wire, "race")
+    );
+    assert_eq!(left["ok"], true, "{left}");
+    assert_eq!(right["ok"], true, "{right}");
+    assert_ne!(left["replayed"] == true, right["replayed"] == true);
+    assert_eq!(left["changed"], right["changed"]);
     let row = db.query_one(&format!("SELECT count(*),sum(hits)::bigint FROM {schema}.counter"), &[]).await.unwrap();
-    assert_eq!((row.get::<_, i64>(0), row.get::<_, i64>(1)), (1, 1));
+    assert_eq!((row.get::<_, i64>(0), row.get::<_, i64>(1)), (1, 2));
     let count: i64 = db.query_one(&format!("SELECT count(*) FROM {schema}.aip_idem"), &[]).await.unwrap().get(0);
-    assert_eq!(count, 2, "rejections must not settle journal claims");
+    assert_eq!(count, 3, "rejections must not settle journal claims");
     db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
 }

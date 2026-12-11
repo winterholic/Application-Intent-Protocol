@@ -67,6 +67,18 @@ for probe in "${probes[@]}"; do
   fi
   echo "::endgroup::"
 done
+# Run the natural-key and search fixtures in separate processes because the
+# SQL schema is process-global. Keep exploratory and exact-probe runs unchanged.
+if [[ "${1:-}" == stable ]]; then
+  echo "::group::internal natural-key journal and search index contracts"
+  if ! cargo test "${cargo_args[@]}" --test internal_upsert_journal -- --nocapture; then
+    failed+=(internal_upsert_journal)
+  fi
+  if ! cargo test --manifest-path spikes/spike-v2-read/Cargo.toml --locked --features test-db ${AIP_PROBE_TARGET_DIR:+--target-dir "$AIP_PROBE_TARGET_DIR"} --test full_text -- --nocapture --test-threads=1; then
+    failed+=(full_text)
+  fi
+  echo "::endgroup::"
+fi
 if ((${#failed[@]})); then
   printf 'failed probes: %s\n' "${failed[*]}" >&2
   exit 1

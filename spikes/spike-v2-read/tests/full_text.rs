@@ -103,5 +103,23 @@ async fn plain_token_search_respects_null_and_row_visibility() {
             .collect();
         assert_eq!(execute(&mut db, &plan).await.unwrap(), expected, "terms={terms}");
     }
+    // An explicitly provisioned expression index can serve the exact generated
+    // predicate. Force a bitmap plan only to prove eligibility, not speed.
+    db.batch_execute(&format!(
+        "CREATE INDEX article_body_fts_probe ON {s}.article USING gin (to_tsvector('pg_catalog.simple',body)); ANALYZE {s}.article"
+    ))
+    .await
+    .unwrap();
+    let plan = plan_read(&facts, &request(json!("rust database")), &caller()).unwrap();
+    let before = execute(&mut db, &plan).await.unwrap();
+    let tx = db.transaction().await.unwrap();
+    tx.batch_execute("SET LOCAL enable_seqscan=off; SET LOCAL enable_indexscan=off; SET LOCAL enable_indexonlyscan=off").await.unwrap();
+    let types = vec![tokio_postgres::types::Type::TEXT; plan.params.len()];
+    let params: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = plan.params.iter().map(|p| p as _).collect();
+    let explain = tx.prepare_typed(&format!("EXPLAIN (COSTS OFF) {}", plan.sql), &types).await.unwrap();
+    let lines: Vec<String> = tx.query(&explain, &params).await.unwrap().iter().map(|row| row.get(0)).collect();
+    assert!(lines.iter().any(|line| line.contains("article_body_fts_probe")), "{lines:?}");
+    assert_eq!(spike_v2_read::execute_in(&tx, &plan).await.unwrap(), before);
+    tx.rollback().await.unwrap();
     db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
 }
