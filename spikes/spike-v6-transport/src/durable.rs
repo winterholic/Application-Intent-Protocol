@@ -1357,7 +1357,13 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
         if attempt > 0 {
             tokio::time::sleep(SETTLE_BACKOFF * 2u32.pow(attempt as u32 - 1)).await;
         }
-        match settle_attempt(&rt, &facts, wire, &store, &lease, &grant, &result, retry_after_ms, outcome_unknown.as_ref()).await {
+        let mut attempted_outcome = None;
+        let settlement = tokio::time::timeout(
+            SETTLE_ATTEMPT_TIMEOUT,
+            settle_attempt(&rt, &facts, wire, &store, &lease, &grant, &result, retry_after_ms, outcome_unknown.as_ref(), &mut attempted_outcome),
+        )
+        .await;
+        match settlement_after_deadline(settlement.ok(), attempted_outcome) {
             Settlement::Decided { state, code } => {
                 decided = Some((state, code));
                 break;
@@ -1388,6 +1394,8 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
 /// Settlement of one run after its worker stopped. Each attempt opens its own transaction.
 const SETTLE_ATTEMPTS: usize = 3;
 const SETTLE_BACKOFF: Duration = Duration::from_millis(100);
+// Bound the whole DB attempt, including stalled BEGIN, queries and session reset.
+const SETTLE_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(20);
 // The existing settlement SQL timeout does not bound a lost network response.
 const SETTLE_COMMIT_ACK_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -1404,6 +1412,16 @@ enum Settlement {
     Transient(&'static str),
     /// The outcome COMMIT did not answer: the next bounded attempt checks the exact current attempt before it reports a result.
     AckUnknown(OutcomeExpectation),
+}
+
+// Dropping a timed-out transaction before COMMIT cannot record an outcome.
+// Once COMMIT may have been sent, however, only exact reconciliation may decide it.
+fn settlement_after_deadline(settlement: Option<Settlement>, attempted_outcome: Option<OutcomeExpectation>) -> Settlement {
+    match (settlement, attempted_outcome) {
+        (Some(settlement), _) => settlement,
+        (None, Some(expected)) => Settlement::AckUnknown(expected),
+        (None, None) => Settlement::Transient("settlement deadline"),
+    }
 }
 
 #[derive(Clone)]
@@ -1456,6 +1474,7 @@ async fn settle_attempt(
     result: &Result<Value>,
     retry_after_ms: Option<i64>,
     outcome_unknown: Option<&OutcomeExpectation>,
+    attempted_outcome: &mut Option<OutcomeExpectation>,
 ) -> Settlement {
     let Ok(mut db) = connect(rt).await else { return Settlement::Transient("connect") };
     let Ok(tx) = db.transaction().await else { return Settlement::Transient("begin") };
@@ -1512,6 +1531,7 @@ async fn settle_attempt(
             }
             Err(_) => return Settlement::Transient("cancel update"),
         }
+        *attempted_outcome = Some(OutcomeExpectation { state, code, output: None });
         if settlement_acknowledged(tx.commit(), SETTLE_COMMIT_ACK_TIMEOUT).await {
             let _ = db.release().await;
             return Settlement::Decided { state, code };
@@ -1607,6 +1627,7 @@ async fn settle_attempt(
         // A failed statement aborted the transaction: committing it would record nothing.
         Err(_) => return Settlement::Transient("outcome update"),
     }
+    *attempted_outcome = Some(OutcomeExpectation { state: job_state, code: job_code, output: expected_output.clone() });
     if !settlement_acknowledged(tx.commit(), SETTLE_COMMIT_ACK_TIMEOUT).await {
         eprintln!("{{\"event\":\"job_outcome_commit_unknown\",\"id\":\"{}\",\"epoch\":{}}}", lease.run_id, lease.epoch);
         return Settlement::AckUnknown(OutcomeExpectation { state: job_state, code: job_code, output: expected_output });
@@ -2294,6 +2315,26 @@ mod safety_tests {
         assert!(!settlement_acknowledged(std::future::pending::<std::result::Result<(), ()>>(), short).await);
         assert!(!settlement_acknowledged(async { Err(()) }, short).await);
         assert!(settlement_acknowledged(async { Ok::<(), ()>(()) }, short).await);
+    }
+
+    #[test]
+    fn settlement_attempt_deadline_preserves_commit_uncertainty() {
+        assert!(matches!(settlement_after_deadline(None, None), Settlement::Transient("settlement deadline")));
+        let expected = OutcomeExpectation { state: "SUCCEEDED", code: None, output: Some(json!({"done":true})) };
+        match settlement_after_deadline(None, Some(expected.clone())) {
+            Settlement::AckUnknown(actual) => {
+                assert_eq!(actual.state, expected.state);
+                assert_eq!(actual.code, expected.code);
+                assert_eq!(actual.output, expected.output);
+            }
+            _ => panic!("a lost acknowledgement cannot become a pre-commit failure"),
+        }
+        assert!(matches!(
+            settlement_after_deadline(Some(Settlement::Decided { state: "SUCCEEDED", code: None }), Some(expected)),
+            Settlement::Decided { state: "SUCCEEDED", code: None }
+        ));
+        let cancel = OutcomeExpectation { state: "CANCELLED", code: None, output: None };
+        assert!(matches!(settlement_after_deadline(None, Some(cancel)), Settlement::AckUnknown(_)));
     }
 
     #[test]
