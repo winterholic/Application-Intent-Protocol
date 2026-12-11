@@ -12,6 +12,7 @@ use spike_v4_worker::{host::HostFuture, invoke_with_host, Isolation, Lang, Worke
 struct BudgetHost {
     code: &'static str,
     calls: usize,
+    rows: Option<Vec<Value>>,
 }
 
 impl WorkerHost for BudgetHost {
@@ -22,7 +23,13 @@ impl WorkerHost for BudgetHost {
     fn execute<'a>(&'a mut self, _plan: &'a Plan, _wire: IdWire) -> HostFuture<'a, Result<Vec<Value>, Reject>> {
         self.calls += 1;
         let code = self.code;
-        Box::pin(async move { Err(Reject { code, msg: "deterministic host rejection".into() }) })
+        let rows = self.rows.clone();
+        Box::pin(async move {
+            match rows {
+                Some(rows) => Ok(rows),
+                None => Err(Reject { code, msg: "deterministic host rejection".into() }),
+            }
+        })
     }
 }
 
@@ -46,7 +53,7 @@ async fn trusted_ctx_deadlines_are_terminal_but_worker_codes_stay_untrusted() {
             .unwrap()
             .execution;
             let mut worker = Worker::start_with(lang, directory, Isolation::None).await;
-            let mut host = BudgetHost { code: host_code, calls: 0 };
+            let mut host = BudgetHost { code: host_code, calls: 0, rows: None };
             let result =
                 invoke_with_host(&mut host, &mut worker, &facts, "Recruitment.stats", &json!({"clubId":"10"}), &caller, IdWire::Legacy).await;
             worker.stop().await;
@@ -57,4 +64,26 @@ async fn trusted_ctx_deadlines_are_terminal_but_worker_codes_stay_untrusted() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[tokio::test]
+async fn invalid_aggregate_cardinality_is_terminal_in_both_worker_languages() {
+    let source = include_str!("../../spike-v1-fixture/fixture/recruitment.aip");
+    let facts = load_str(&source.replacen("implementation \"recruitment.stats\"", "implementation \"budget.fallback\"", 1), Form::A)
+        .unwrap()
+        .execution;
+    let caller = Caller { actor_id: Some(1), now: "2026-10-20T00:00:00Z".into() };
+    let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ctx-deadline");
+    for lang in [Lang::Node, Lang::Python] {
+        for rows in [vec![], vec![json!(1), json!(2)], vec![json!(7)]] {
+            let expected = if rows.len() == 1 { Ok(json!({"approvedApplicants": 7})) } else { Err("WIRE.OUTPUT_INVALID") };
+            let mut host = BudgetHost { code: "WIRE.INTERNAL", calls: 0, rows: Some(rows) };
+            let mut worker = Worker::start_with(lang, directory, Isolation::None).await;
+            let result =
+                invoke_with_host(&mut host, &mut worker, &facts, "Recruitment.stats", &json!({"clubId":"10"}), &caller, IdWire::Legacy).await;
+            worker.stop().await;
+            assert_eq!(result.map_err(|error| error.code), expected, "{lang:?}");
+            assert_eq!(host.calls, 1);
+        }
+    }
 }

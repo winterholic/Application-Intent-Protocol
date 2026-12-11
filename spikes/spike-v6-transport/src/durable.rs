@@ -79,6 +79,7 @@ pub(crate) fn data_error(code: &str) -> &'static str {
         "WIRE.DEADLINE_EXCEEDED" => "WIRE.DEADLINE_EXCEEDED",
         "WIRE.NOT_EXPOSED" => "WIRE.NOT_EXPOSED",
         "WIRE.OUTPUT_TOO_LARGE" => "WIRE.OUTPUT_TOO_LARGE",
+        "WIRE.OUTPUT_INVALID" => "WIRE.OUTPUT_INVALID",
         "WIRE.FORBIDDEN" => "WIRE.FORBIDDEN",
         "WIRE.MISSING_TARGET" => "WIRE.MISSING_TARGET",
         "WIRE.TARGET_NOT_ALLOWED" => "WIRE.TARGET_NOT_ALLOWED",
@@ -2220,7 +2221,7 @@ async fn data_read(db: &mut Client, facts: &Value, op: &str, name: &str, input: 
         Err(_) => return Err("WIRE.DEADLINE_EXCEEDED"),
     };
     if op == "aggregate" {
-        return Ok(json!({"value": rows.first().cloned().unwrap_or(Value::Null)}));
+        return spike_v4_worker::aggregate_reply(rows).map_err(|error| error.code);
     }
     let rows = spike_v2_read::id_wire::encode_rows(rows, &plan.output_type, wire).map_err(|e| data_error(e.code))?;
     Ok(json!({"rows": rows}))

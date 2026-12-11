@@ -818,7 +818,7 @@ async fn invoke_contract(
                 // A trusted host budget failure ends this invocation. Forwarding it to the worker
                 // lets an uncaught error change its code, or lets a catch return success instead.
                 // Worker-supplied done.error codes remain untrusted and keep their existing handling.
-                if reply.as_ref().is_err_and(|e| matches!(e.code, "WIRE.CALL_LIMIT" | "WIRE.DEADLINE_EXCEEDED")) {
+                if reply.as_ref().is_err_and(|e| matches!(e.code, "WIRE.CALL_LIMIT" | "WIRE.DEADLINE_EXCEEDED" | "WIRE.OUTPUT_INVALID")) {
                     break reply;
                 }
                 if job_host.is_some() && reply.as_ref().is_err_and(|e| fatal_job_host_error(e.code)) {
@@ -1062,6 +1062,30 @@ mod job_host_failure_tests {
     }
 }
 
+/// Standalone aggregate plans return exactly one JSON value. An absent or
+/// additional row is an adapter/plan contract failure, not a business null.
+pub fn aggregate_reply(mut rows: Vec<Value>) -> Result<Value, Reject> {
+    if rows.len() != 1 {
+        return rej("WIRE.OUTPUT_INVALID", "집계 결과는 정확히 하나의 값이어야 함");
+    }
+    Ok(json!({"value": rows.remove(0)}))
+}
+
+#[cfg(test)]
+mod aggregate_reply_tests {
+    use super::*;
+
+    #[test]
+    fn aggregate_reply_requires_one_value_without_conflating_null_and_missing() {
+        for value in [json!(0), json!(-1), json!("50.70"), Value::Null] {
+            assert_eq!(aggregate_reply(vec![value.clone()]).unwrap(), json!({"value": value}));
+        }
+        for rows in [vec![], vec![json!(1), json!(2)], vec![Value::Null, Value::Null]] {
+            assert_eq!(aggregate_reply(rows).unwrap_err().code, "WIRE.OUTPUT_INVALID");
+        }
+    }
+}
+
 // Enforce the declared grant at the dispatch boundary even for a custom WorkerHost.
 fn require_external_read_grant(principal: &CapabilityPrincipal, kind: &str, name: &str) -> Result<(), Reject> {
     if !principal.permits(kind, name) {
@@ -1128,7 +1152,7 @@ async fn serve_call(host: &mut dyn WorkerHost, w: &mut Worker, facts: &Value, m:
             // DB 문장 기한도 확장 호출의 남은 시간 이하로 줄인다.
             plan.deadline_ms = plan.deadline_ms.min(left);
             let v = host.execute(&plan, g.id_wire).await?;
-            Ok(json!({ "value": v[0] }))
+            aggregate_reply(v)
         }
         "read" => {
             let query = &m["input"];

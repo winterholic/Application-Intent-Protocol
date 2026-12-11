@@ -1554,6 +1554,9 @@ impl JobHost {
         let caller = self.authorize_active(tx).await?;
         if matches!(op, "read" | "aggregate") {
             let request = if op == "aggregate" {
+                if !input.is_object() {
+                    return Err("WIRE.BAD_VALUE");
+                }
                 json!({"aggregate":name,"input":input})
             } else {
                 if input["read"] != name {
@@ -1572,7 +1575,7 @@ impl JobHost {
             // before releasing data; this is not a shared read snapshot.
             self.reauthorize_active().await?;
             return if op == "aggregate" {
-                Ok(json!({"value":rows.first().cloned().unwrap_or(Value::Null)}))
+                spike_v4_worker::aggregate_reply(rows).map_err(|error| error.code)
             } else {
                 Ok(json!({"rows":spike_v2_read::id_wire::encode_rows(rows,&plan.output_type,rt.wire).map_err(|e|e.code)?}))
             };
