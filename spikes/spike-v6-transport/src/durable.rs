@@ -1430,9 +1430,20 @@ struct OutcomeExpectation {
     state: &'static str,
     code: Option<&'static str>,
     output: Option<Value>,
+    // Acknowledged cancellation preserves the preceding attempt's error in
+    // storage, but metrics still report CANCELLED without a new error code.
+    stored_error: Option<String>,
 }
 
 impl OutcomeExpectation {
+    fn cancelled(prior_error: Option<String>) -> Self {
+        Self { state: "CANCELLED", code: None, output: None, stored_error: prior_error }
+    }
+
+    fn new(state: &'static str, code: Option<&'static str>, output: Option<Value>) -> Self {
+        Self { state, code, output, stored_error: code.map(str::to_owned) }
+    }
+
     fn matches(&self, row: &tokio_postgres::Row, lease: &Lease) -> bool {
         let stored_state: String = row.get(0);
         let state_matches = match self.state {
@@ -1449,7 +1460,7 @@ impl OutcomeExpectation {
             && attempt == lease.attempt
             && lease_owner.is_none()
             && output == self.output
-            && error.as_deref() == self.code
+            && error == self.stored_error
     }
 }
 
@@ -1489,12 +1500,12 @@ async fn settle_attempt(
     // so it is not treated as "no cancellation requested".
     let observed = match tx
         .query_opt(
-            &format!("SELECT state FROM {s}.aip_jobs WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND owner=$4 FOR UPDATE"),
+            &format!("SELECT state,error FROM {s}.aip_jobs WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND owner=$4 FOR UPDATE"),
             &[&lease.run_id, &lease.epoch, &lease.worker, &lease.owner],
         )
         .await
     {
-        Ok(row) => row.map(|row| row.get::<_, String>(0)),
+        Ok(row) => row.map(|row| (row.get::<_, String>(0), row.get::<_, Option<String>>(1))),
         Err(_) => return Settlement::Transient("cancel lookup"),
     };
     if observed.is_none() {
@@ -1514,7 +1525,7 @@ async fn settle_attempt(
         }
         return Settlement::OwnershipLost;
     }
-    if observed.as_deref() == Some("CANCEL_REQUESTED") {
+    if let Some((_, prior_error)) = observed.filter(|(state, _)| state == "CANCEL_REQUESTED") {
         let pending = tx
             .query_one(&format!("SELECT EXISTS(SELECT 1 FROM {s}.aip_effects WHERE run_id=$1 AND state IN ('PENDING','UNKNOWN'))"), &[&lease.run_id])
             .await;
@@ -1531,14 +1542,19 @@ async fn settle_attempt(
             }
             Err(_) => return Settlement::Transient("cancel update"),
         }
-        *attempted_outcome = Some(OutcomeExpectation { state, code, output: None });
+        let expected = if state == "CANCELLED" {
+            OutcomeExpectation::cancelled(prior_error)
+        } else {
+            OutcomeExpectation::new(state, code, None)
+        };
+        *attempted_outcome = Some(expected.clone());
         if settlement_acknowledged(tx.commit(), SETTLE_COMMIT_ACK_TIMEOUT).await {
             let _ = db.release().await;
             return Settlement::Decided { state, code };
         }
         // A timed-out COMMIT may already have succeeded. The next attempt
         // checks the exact owner, epoch, attempt and stored outcome.
-        return Settlement::AckUnknown(OutcomeExpectation { state, code, output: None });
+        return Settlement::AckUnknown(expected);
     }
     let checked = async {
         guard(&tx, rt, grant).await?;
@@ -1627,10 +1643,10 @@ async fn settle_attempt(
         // A failed statement aborted the transaction: committing it would record nothing.
         Err(_) => return Settlement::Transient("outcome update"),
     }
-    *attempted_outcome = Some(OutcomeExpectation { state: job_state, code: job_code, output: expected_output.clone() });
+    *attempted_outcome = Some(OutcomeExpectation::new(job_state, job_code, expected_output.clone()));
     if !settlement_acknowledged(tx.commit(), SETTLE_COMMIT_ACK_TIMEOUT).await {
         eprintln!("{{\"event\":\"job_outcome_commit_unknown\",\"id\":\"{}\",\"epoch\":{}}}", lease.run_id, lease.epoch);
-        return Settlement::AckUnknown(OutcomeExpectation { state: job_state, code: job_code, output: expected_output });
+        return Settlement::AckUnknown(OutcomeExpectation::new(job_state, job_code, expected_output));
     }
     let _ = db.release().await;
     Settlement::Decided { state: job_state, code: job_code }
@@ -2320,7 +2336,7 @@ mod safety_tests {
     #[test]
     fn settlement_attempt_deadline_preserves_commit_uncertainty() {
         assert!(matches!(settlement_after_deadline(None, None), Settlement::Transient("settlement deadline")));
-        let expected = OutcomeExpectation { state: "SUCCEEDED", code: None, output: Some(json!({"done":true})) };
+        let expected = OutcomeExpectation::new("SUCCEEDED", None, Some(json!({"done":true})));
         match settlement_after_deadline(None, Some(expected.clone())) {
             Settlement::AckUnknown(actual) => {
                 assert_eq!(actual.state, expected.state);
@@ -2333,8 +2349,58 @@ mod safety_tests {
             settlement_after_deadline(Some(Settlement::Decided { state: "SUCCEEDED", code: None }), Some(expected)),
             Settlement::Decided { state: "SUCCEEDED", code: None }
         ));
-        let cancel = OutcomeExpectation { state: "CANCELLED", code: None, output: None };
+        let cancel = OutcomeExpectation::cancelled(Some("WIRE.RETRY_LATER".to_owned()));
         assert!(matches!(settlement_after_deadline(None, Some(cancel)), Settlement::AckUnknown(_)));
+    }
+
+    #[tokio::test]
+    async fn cancelled_retry_receipt_preserves_stored_error_without_reporting_a_new_failure() {
+        let s = format!("aip_job_cancel_receipt_{}", std::process::id());
+        let db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+        db.batch_execute(&format!("CREATE SCHEMA {s}; {}", aip_execution::ddl(&s).unwrap())).await.unwrap();
+        let store = Store::new(&s).unwrap();
+        store
+            .enqueue(
+                &*db,
+                NewRun {
+                    owner: "owner".into(),
+                    actor: 1,
+                    grant: json!({}),
+                    operation: "probe".into(),
+                    contract: "c".into(),
+                    deployment: "d".into(),
+                    implementation: "i".into(),
+                    input: json!({}),
+                    key: "probe".into(),
+                    timeout_ms: 10000,
+                    max_attempts: 2,
+                    ttl_ms: 10000,
+                    delay_ms: 0,
+                    trace_id: None,
+                },
+            )
+            .await
+            .unwrap();
+        let first = store.claim(&*db, "worker").await.unwrap().unwrap();
+        assert!(store.retry(&*db, &first, "WIRE.RETRY_LATER").await.unwrap());
+        db.batch_execute(&format!("UPDATE {s}.aip_jobs SET next_run_at=clock_timestamp()")).await.unwrap();
+        let next = store.claim(&*db, "worker").await.unwrap().unwrap();
+        assert_eq!(next.attempt, 2);
+        store.cancel(&*db, &next.run_id.to_string(), &next.owner).await.unwrap();
+        assert!(store.acknowledge_cancel(&*db, &next).await.unwrap());
+        let row = db
+            .query_one(
+                &format!("SELECT state,lease_epoch,attempt,lease_owner,output,error FROM {s}.aip_jobs WHERE id=$1 AND owner=$2"),
+                &[&next.run_id, &next.owner],
+            )
+            .await
+            .unwrap();
+        let expected = OutcomeExpectation::cancelled(Some("WIRE.RETRY_LATER".to_owned()));
+        assert!(expected.matches(&row, &next));
+        assert_eq!(expected.code, None);
+        assert!(!expected.matches(&row, &first));
+        assert!(!OutcomeExpectation::cancelled(None).matches(&row, &next));
+        db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
     }
 
     #[test]
