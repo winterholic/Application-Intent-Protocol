@@ -115,6 +115,46 @@ pub enum UpsertOutcome {
     Updated(Applied),
 }
 
+/// Internal transaction-owning entry point for a server-selected natural-key write.
+/// Reuse the established write deadline, SERIALIZABLE retry bound, commit outcome
+/// classification and invariant checks. Never retry an unknown commit; durable
+/// request-key replay belongs to the product journal, not this helper.
+pub async fn upsert_owned(
+    db: &mut tokio_postgres::Client,
+    facts: &Value,
+    spec: &UpsertSpec<'_>,
+    candidate: &Map<String, Value>,
+    update: &Map<String, Value>,
+    caller: &Caller,
+    wire: IdWire,
+) -> Result<UpsertOutcome, Reject> {
+    super::with_deadline(|ctl| async move {
+        let knobs = Knobs::default();
+        let mut attempt = 0;
+        loop {
+            let result = async {
+                let tx = super::begin(&mut *db, true, ctl.started).await?;
+                let out = upsert_in(&tx, facts, spec, candidate, update, caller, wire)
+                    .await
+                    .map_err(|e| super::before_commit_rejection(&tx, e))?;
+                super::refresh_write_timeout(&tx, ctl.started).await?;
+                super::run_checks(&tx, facts, caller, &knobs).await.map_err(|e| super::before_commit_rejection(&tx, e))?;
+                super::commit(tx, &ctl, &knobs).await?;
+                Ok(out)
+            }
+            .await;
+            match result {
+                Err(e) if super::retry_owned_transaction(&e, attempt) => {
+                    attempt += 1;
+                    super::retry_backoff(attempt).await;
+                }
+                other => return other,
+            }
+        }
+    })
+    .await
+}
+
 /// Internal first execution slice. Requires a managed PostgreSQL SERIALIZABLE
 /// transaction. The caller owns deadline, retry, journal, checks_in and commit;
 /// roll back the entire transaction on any rejection. Not a public wire route.
