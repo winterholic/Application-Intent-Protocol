@@ -131,6 +131,11 @@ def _check_token(token: Optional[str]) -> None:
         raise AipError("CLIENT.INVALID_TOKEN", "토큰이 비어 있습니다. 로그인하지 않은 호출은 빈 문자열이 아니라 None을 주세요")
 
 
+def _unicode_scalar_text(value: str) -> bool:
+    # Python may retain isolated surrogates decoded from escaped JSON strings.
+    return re.search(r"[\ud800-\udfff]", value) is None
+
+
 def _valid_json(value: object) -> bool:
     # Wire JSON can contain null, arrays, objects and finite scalar values.
     # Python's JSON decoder also accepts NaN/Infinity by default; reject those.
@@ -138,13 +143,17 @@ def _valid_json(value: object) -> bool:
     pending = [value]
     while pending:
         item = pending.pop()
-        if item is None or type(item) in (bool, int, str):
+        if type(item) is str:
+            if not _unicode_scalar_text(item):
+                return False
+            continue
+        if item is None or type(item) in (bool, int):
             continue
         if type(item) is float and math.isfinite(item):
             continue
         if isinstance(item, list):
             pending.extend(item)
-        elif isinstance(item, dict) and all(isinstance(key, str) for key in item):
+        elif isinstance(item, dict) and all(isinstance(key, str) and _unicode_scalar_text(key) for key in item):
             pending.extend(item.values())
         else:
             return False
@@ -175,6 +184,8 @@ def _operation_scalar(value: object, descriptor: dict, wire: str, depth: int = 0
         return False
     kind = descriptor.get("type")
     if not isinstance(kind, str):
+        return False
+    if isinstance(value, str) and not _unicode_scalar_text(value):
         return False
     if kind == "Record":
         fields = descriptor.get("fields")
@@ -314,9 +325,12 @@ def _validate_structured_input(snapshot: object, descriptor: Optional[dict], wir
         return
     for field, spec in declared.items():
         kind = spec.get("type") if isinstance(spec, dict) else None
-        if isinstance(kind, str) and (kind in ("Record", "Int64", "Float") or kind.startswith("List<")):
+        # Json is already a wire value, not a legacy coercible scalar.
+        if isinstance(kind, str) and (kind in ("Record", "Int64", "Float", "Json") or kind.startswith("List<")):
             if not isinstance(snapshot, dict) or field not in snapshot or not _operation_scalar(snapshot[field], spec, wire):
                 raise AipError("WIRE.BAD_VALUE", "Operation input does not match the declared structured value contract")
+        elif isinstance(snapshot, dict) and isinstance(snapshot.get(field), str) and not _unicode_scalar_text(snapshot[field]):
+            raise AipError("WIRE.BAD_VALUE", "Operation input contains invalid Unicode")
 
 
 def validate_operation_output(value: object, fields: dict, wire: str) -> dict[str, object]:

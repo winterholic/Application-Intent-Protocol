@@ -67,8 +67,15 @@ export function validDecimal(value: string, type: string): boolean {
   return integerDigits <= precision - scale;
 }
 
+// Rust strings and JSON wire keys consist of Unicode scalar values, not
+// isolated UTF-16 surrogates. The u flag preserves valid supplementary pairs.
+function unicodeScalarText(value: string): boolean {
+  return !/[\uD800-\uDFFF]/u.test(value);
+}
+
 function validJson(value: unknown, seen = new Set<object>()): boolean {
-  if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+  if (typeof value === "string") return unicodeScalarText(value);
+  if (value === null || typeof value === "boolean") return true;
   if (typeof value === "number") return Number.isFinite(value);
   if (typeof value !== "object" || seen.has(value)) return false;
   const prototype = Object.getPrototypeOf(value);
@@ -77,7 +84,7 @@ function validJson(value: unknown, seen = new Set<object>()): boolean {
   seen.add(value);
   const valid = Array.isArray(value)
     ? Object.keys(value).length === value.length && value.every((item) => validJson(item, seen))
-    : Object.values(value).every((item) => validJson(item, seen));
+    : Object.entries(value).every(([key, item]) => unicodeScalarText(key) && validJson(item, seen));
   seen.delete(value);
   return valid;
 }
@@ -101,6 +108,7 @@ function validRecordDescriptor(d: ScalarDescriptor, depth: number): boolean {
 
 export function validScalar(value: unknown, d: ScalarDescriptor, wire: IdWireKind, depth = 0): boolean {
   if (!d || typeof d !== "object" || Array.isArray(d) || typeof d.type !== "string") return false;
+  if (typeof value === "string" && !unicodeScalarText(value)) return false;
   if (d.type === "Record") {
     if (depth === 0 && !validRecordDescriptor(d, depth)) return false;
     if (depth >= 2 || !d.fields) return false;
@@ -115,7 +123,7 @@ export function validScalar(value: unknown, d: ScalarDescriptor, wire: IdWireKin
   }
   if (depth > 0 && !["Text", "Int", "Bool"].includes(d.type) && !d.type.startsWith("List<")) return false;
   if (depth > 0 && d.type === "Text" && value !== null) {
-    return typeof value === "string" && !value.includes("\0") && !/[\uD800-\uDFFF]/u.test(value) && new TextEncoder().encode(value).length <= 4096;
+    return typeof value === "string" && !value.includes("\0") && new TextEncoder().encode(value).length <= 4096;
   }
   if (d.type.startsWith("List<")) {
     const match = /^List<(Text|Int|Bool),([1-9][0-9]?)>$/.exec(d.type);
@@ -125,7 +133,7 @@ export function validScalar(value: unknown, d: ScalarDescriptor, wire: IdWireKin
     for (let i = 0; i < value.length; i++) if (!Object.hasOwn(value, i)) return false;
     return value.every(item => {
       switch (match[1]) {
-        case "Text": return typeof item === "string" && !item.includes("\0") && !/[\uD800-\uDFFF]/u.test(item) && new TextEncoder().encode(item).length <= 4096;
+        case "Text": return typeof item === "string" && !item.includes("\0") && unicodeScalarText(item) && new TextEncoder().encode(item).length <= 4096;
         case "Int": return typeof item === "number" && Number.isSafeInteger(item);
         case "Bool": return typeof item === "boolean";
         default: return false;

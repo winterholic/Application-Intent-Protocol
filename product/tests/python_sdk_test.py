@@ -589,6 +589,38 @@ class PythonSdkTest(unittest.TestCase):
                 validate_operation_output({"x": value}, fields, "safe-number-v13")
             self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR")
 
+    def test_wire_unicode_scalar_domain_and_json_preflight(self):
+        from aip_sdk import validate_operation_output
+
+        for kind, good, bad in [
+            ("Text", "가😀", "\ud800"),
+            ("Url", "https://example.test/😀", "https://example.test/\udfff"),
+            ("Email", "😀@example.test", "\ud800@example.test"),
+            ("Json", {"😀": ["가", None]}, {"\ud800": "x"}),
+            ("Json", ["😀"], {"nested": ["\udfff"]}),
+            ("List<Text,2>", ["😀"], ["\ud800"]),
+        ]:
+            fields = {"value": {"type": kind, "nullable": False}}
+            self.assertEqual(validate_operation_output({"value": good}, fields, "safe-number-v13"), {"value": good})
+            with self.assertRaises(AipError) as failure:
+                validate_operation_output({"value": bad}, fields, "safe-number-v13")
+            self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+
+            server = FakeServer()
+            server.script("/capabilities", {"ok": True, "contractFingerprint": FP, "operations": {
+                "inspect": {"input": fields, "output": fields, "lifetime": "sync"},
+                "report": {"input": fields, "output": fields, "lifetime": "durable"},
+            }})
+            client = connect("http://aip", "t1", FP, transport=server)
+            for call in (lambda: client.operation("inspect", {"value": bad}),
+                         lambda: client.jobs.enqueue("report", {"value": bad}, key="bad")):
+                with self.assertRaises(AipError) as failure:
+                    call()
+                self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+            self.assertFalse(any(c[0] in ("/operation", "/jobs/enqueue") for c in server.calls))
+            server.script("/operation", {"ok": True, "contractFingerprint": FP, "output": {"value": good}})
+            self.assertEqual(client.operation("inspect", {"value": good}), {"value": good})
+
     def test_worker_time_domain_does_not_widen_to_postgres_read_output(self):
         from aip_sdk import validate_operation_output
         fields = {"x": {"type": "Time", "nullable": False}}

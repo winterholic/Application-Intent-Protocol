@@ -593,3 +593,5 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 - CI follow-up: service-flow run 48693296826 at 9d82ec39 stopped at Rust formatting (two exact rustfmt suggestions in lib.rs); applied both suggestions. Clippy and PostgreSQL execution were skipped, so no runtime pass is inferred. New head verification pending.
 
 - CI follow-up: service-flow 48693477080 at 15e1e2d4 stopped at a single rustfmt difference in index diagnostics (aip-service/src/lib.rs). Applied exact suggestion; downstream tests were skipped. No runtime pass inferred.
+
+- 2026-12-11 DATA-23 / DATA-17/18 / SDK: reject isolated surrogate code points in caller/worker scalar strings and JSON object keys/values using the existing Rust Unicode scalar domain. Preserve valid supplementary characters and existing Text/Email/URL/Json semantics; Python preflights declared Json and rejects malformed Unicode in declared scalar inputs before transport. Add sync and durable negative controls, with TypeScript shared decoder and Python operation tests. No normalization, new type, DSL or wire version. Source changes pending full CI; no DONE promotion.

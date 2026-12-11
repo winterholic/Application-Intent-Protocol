@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { connectTyped, connectTypedExtensions } from "./typed.ts";
+import { validScalar } from "./transport.ts";
 
 const fingerprint = "a".repeat(64);
 const binding = {
@@ -192,5 +193,33 @@ test("nullable and omitted record values cannot bypass bounded descriptor valida
         await assert.rejects((client(descriptor) as any).extension("Data.inspect", {}), { code: "CLIENT.PROTOCOL_ERROR" });
       }
     }
+  }
+});
+
+test("shared scalar decoder rejects isolated surrogates in strings and JSON keys/values", async () => {
+  for (const [type, valid, invalid] of [
+    ["Text", "가😀", "\uD800"],
+    ["Url", "https://example.test/😀", "https://example.test/\uDFFF"],
+    ["Email", "😀@example.test", "\uD800@example.test"],
+    ["Json", { "😀": ["가", null] }, { "\uD800": "x" }],
+    ["Json", ["😀"], { nested: ["\uDFFF"] }],
+    ["List<Text,2>", ["😀"], ["\uD800"]],
+  ] as const) {
+    const fields = { value: { type, nullable: false } };
+    assert.equal(validScalar(valid, fields.value, "safe-number-v13"), true, type);
+    assert.equal(validScalar(invalid, fields.value, "safe-number-v13"), false, type);
+    let sent = 0;
+    const client = connectTypedExtensions("https://api.example.test", null, {
+      fingerprint, idWire: "safe-number-v13", readDescriptors: {},
+      extensions: { "Data.inspect": { input: fields, output: fields } },
+    } as any, async (input) => {
+      if (String(input).endsWith("/session")) return new Response(JSON.stringify({ ok: true, principal: { actorId: null }, remainingMs: null }));
+      sent++;
+      return new Response(JSON.stringify({ ok: true, contractFingerprint: fingerprint, output: { value: invalid } }));
+    });
+    await assert.rejects((client as any).extension("Data.inspect", { value: invalid }), { code: "WIRE.BAD_VALUE" });
+    assert.equal(sent, 0);
+    await assert.rejects((client as any).extension("Data.inspect", { value: valid }), { code: "CLIENT.PROTOCOL_ERROR" });
+    assert.equal(sent, 1);
   }
 });
