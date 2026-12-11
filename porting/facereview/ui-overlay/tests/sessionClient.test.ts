@@ -96,3 +96,46 @@ test('a token without a usable subject is refused rather than guessed', async ()
   const { provider } = harness('not-a-jwt');
   await assert.rejects(provider.client(), { code: 'WIRE.UNAUTHENTICATED' });
 });
+
+test('explicit scope change reconnects only when the old SDK has no pending writes', async () => {
+  for (const pending of [[], ['unsettled-key']]) {
+    let token = tokenFor('member', '1');
+    let scope = 1;
+    let connections = 0;
+    const replacements: string[] = [];
+    const provider = createSessionClientProvider({
+      getToken: () => token, getScope: () => scope,
+      connectWith: () => {
+        connections++;
+        return { pending: () => pending, async replaceSession(next: string) { replacements.push(next); } };
+      },
+    });
+    const first = await provider.client();
+    token = tokenFor('member', '2');
+    scope++;
+    const next = await provider.client();
+    assert.equal(next === first, pending.length !== 0);
+    assert.equal(connections, pending.length === 0 ? 2 : 1);
+    assert.deepEqual(replacements, pending.length === 0 ? [] : [token]);
+  }
+});
+
+test('a delayed same-user replacement never hands the old SDK to a later account', async () => {
+  let token = tokenFor('member-1', '1');
+  let scope = 1;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const provider = createSessionClientProvider({
+    getToken: () => token, getScope: () => scope,
+    connectWith: (credential) => ({ credential, async replaceSession() { await gate; } }),
+  });
+  await provider.client();
+  token = tokenFor('member-1', '2');
+  const stale = provider.client();
+  token = tokenFor('member-2');
+  scope++;
+  const next = await provider.client();
+  release();
+  await assert.rejects(stale, { code: 'CLIENT.SCOPE_CONFLICT' });
+  assert.equal(next.credential, token);
+});

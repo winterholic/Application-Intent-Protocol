@@ -8,17 +8,13 @@ import { contract } from '../aip/facereview';
 import { useAuthStorage } from 'store/authStore';
 import type { AipClient } from './readAdapter';
 import { createAuthTransport } from './authAdapter';
+import { createSessionClientProvider } from './sessionClient';
 import { createWriteApi, type WriteClient } from './writeAdapter';
 
 // The AIP service's address. It is the AIP server, not a path of the original REST API.
 const BASE_URL: string = import.meta.env.VITE_AIP_URL ?? '/aip';
 
-type SdkClient = AipClient & WriteClient & { replaceSession(token: string): Promise<unknown> };
-let sdk: SdkClient | null = null;
-let sdkToken: string | null = null;
-// Parallel callers share one replacement, as sessionClient.ts does for the console: each extra replaceSession bumps the SDK
-// generation and discards reads already in flight, so the original sign-in's two parallel reads failed after a re-login.
-let sdkReady: Promise<void> = Promise.resolve();
+type SdkClient = AipClient & WriteClient & { replaceSession(token: string): Promise<unknown>; pending(): readonly string[] };
 export const authTransport = createAuthTransport({
   baseUrl: BASE_URL,
   state: {
@@ -28,30 +24,13 @@ export const authTransport = createAuthTransport({
   onUnauthorized: () => window.dispatchEvent(new Event('auth:unauthorized')),
 });
 
-/** The client for the member's current access token. A new token replaces the SDK session before another operation is sent. */
-async function client(): Promise<SdkClient> {
-  const token = useAuthStorage.getState().access_token;
-  if (!token) {
-    // An extension call needs a signed session: a guest's home screen is not served (decision D-P-UI-ADAPTER).
-    throw Object.assign(new Error('a signed-in member is required'), { code: 'WIRE.UNAUTHENTICATED' });
-  }
-  if (sdk === null) {
-    sdk = connect(BASE_URL, token, contract, authTransport.fetch) as unknown as SdkClient;
-  } else if (sdkToken !== token) {
-    sdkReady = sdk.replaceSession(token).then(
-      () => {},
-      (error: unknown) => {
-        // A failed replacement is retried by the next call instead of being remembered as done.
-        if (sdkToken === token) sdkToken = null;
-        throw error;
-      },
-    );
-  }
-  sdkToken = token;
-  const current = sdk;
-  await sdkReady;
-  return current;
-}
+/** Keep same-principal recovery, but never reuse an SDK client for a different member. */
+const sessions = createSessionClientProvider<SdkClient>({
+  getToken: () => useAuthStorage.getState().access_token,
+  getScope: authTransport.sessionScope,
+  connectWith: (token) => connect(BASE_URL, token, contract, authTransport.fetch) as unknown as SdkClient,
+});
+const client = sessions.client;
 
 export const aipClient: AipClient & WriteClient = {
   read: async (query) => (await client()).read(query) as Promise<{ ok: true; rows: Record<string, unknown>[] }>,

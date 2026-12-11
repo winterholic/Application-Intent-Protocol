@@ -38,6 +38,27 @@ function responseError(response: Response): Promise<AuthError> {
   });
 }
 
+/** Unverified JWT claims are used only to refuse a mismatched credential, never to authorize a request. */
+function tokenClaims(token: string): { sub: string; iss?: string } | null {
+  try {
+    const pieces = token.split('.');
+    if (pieces.length !== 3 || !pieces[1]) return null;
+    const payload = pieces[1].replace(/-/g, '+').replace(/_/g, '/');
+    const claims = JSON.parse(atob(payload.padEnd(Math.ceil(payload.length / 4) * 4, '=')));
+    if (typeof claims?.sub !== 'string' || !claims.sub ||
+        (claims.iss !== undefined && typeof claims.iss !== 'string')) return null;
+    return { sub: claims.sub, iss: claims.iss };
+  } catch {
+    return null;
+  }
+}
+
+export function subjectOf(token: string): string {
+  const claims = tokenClaims(token);
+  if (!claims) throw Object.assign(new Error('access token has no usable subject'), { code: 'WIRE.UNAUTHENTICATED' });
+  return claims.sub;
+}
+
 export function createAuthTransport(options: {
   baseUrl: string;
   state: AuthState;
@@ -90,6 +111,12 @@ export function createAuthTransport(options: {
         });
       }
       requireScope(expected);
+      const before = tokenClaims(original);
+      const after = tokenClaims(token);
+      // A shared browser cookie can rotate to another account independently of this tab.
+      // Claim comparison is a deny-only check; server verification remains mandatory.
+      if (original && (before !== null || after !== null || original.includes('.') || token.includes('.')) &&
+          (!before || !after || before.sub !== after.sub || before.iss !== after.iss)) throw scopeError();
       // Only credentials rotated by this transport can be substituted for an SDK credential.
       // External state changes and login/logout invalidate this bounded lineage.
       if (original && original !== token) priorTokens.add(original);
@@ -138,7 +165,7 @@ export function createAuthTransport(options: {
       return retry;
     } catch (error) {
       observeState();
-      if (generation === expected && !authChanging) options.onUnauthorized?.();
+      if (generation === expected && !authChanging && (error as { code?: string } | null)?.code !== 'CLIENT.SCOPE_CONFLICT') options.onUnauthorized?.();
       throw error;
     }
   }
@@ -184,5 +211,10 @@ export function createAuthTransport(options: {
     fetch: fetchWithRefresh,
     refresh,
     authPost,
+    sessionScope(): number {
+      observeState();
+      if (authChanging) throw scopeError();
+      return generation;
+    },
   };
 }

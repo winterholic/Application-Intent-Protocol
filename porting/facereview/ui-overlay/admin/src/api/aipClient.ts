@@ -15,7 +15,7 @@ import { createSessionClientProvider } from './sessionClient';
 // The AIP service's address. It is the AIP server, not a path of the original REST API.
 const BASE_URL: string = import.meta.env.VITE_AIP_URL ?? '/aip';
 
-type SdkClient = AdminReadClient & AdminApplyClient & { jobs: AdminJobClient; replaceSession(token: string): Promise<unknown> };
+type SdkClient = AdminReadClient & AdminApplyClient & { jobs: AdminJobClient; replaceSession(token: string): Promise<unknown>; pending(): readonly string[] };
 
 export const authTransport = createAuthTransport({
   baseUrl: BASE_URL,
@@ -29,6 +29,7 @@ export const authTransport = createAuthTransport({
 /** One SDK client per signed-in administrator: a refreshed token keeps it, another administrator signing in gets a new one. */
 const sessions = createSessionClientProvider<SdkClient>({
   getToken: () => useAuthStore.getState().access_token,
+  getScope: authTransport.sessionScope,
   connectWith: (token) => connect(BASE_URL, token, contract, authTransport.fetch) as unknown as SdkClient,
 });
 const client = sessions.client;
