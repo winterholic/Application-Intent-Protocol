@@ -846,10 +846,13 @@ async fn mysql_apply_is_atomic_idempotent_audited_and_fenced() {
     let new_id = made["created"][0]["id"].as_str().unwrap().to_string();
     assert_eq!(made["created"][0]["resource"], "Note");
     assert_eq!(made["applied"][0]["changed"], json!([new_id]));
-    assert_eq!(made["ops"], json!([
-        {"kind":"create","applied":[0,0],"created":[0,1]},
-        {"kind":"apply","applied":[0,1],"created":[1,1]}
-    ]));
+    assert_eq!(
+        made["ops"],
+        json!([
+            {"kind":"create","applied":[0,0],"created":[0,1]},
+            {"kind":"apply","applied":[0,1],"created":[1,1]}
+        ])
+    );
     let replay = h.apply(&h.owner, "bundle-1", bundle).await;
     assert_eq!(replay["created"], made["created"]);
     assert_eq!(replay["applied"], made["applied"]);

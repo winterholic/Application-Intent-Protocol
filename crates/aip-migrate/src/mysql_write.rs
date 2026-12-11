@@ -1391,7 +1391,9 @@ impl Session<'_> {
         let ApplyPlan { res, tr, ex, input, target } = plan;
         let target = match target {
             ApplyTarget::Explicit(target) => target,
-            ApplyTarget::Created(index) => TargetSpec::Ids(vec![made.get(index).copied().flatten().ok_or_else(|| internal("created 참조에 id 없음"))?]),
+            ApplyTarget::Created(index) => {
+                TargetSpec::Ids(vec![made.get(index).copied().flatten().ok_or_else(|| internal("created 참조에 id 없음"))?])
+            }
         };
         let judged = self.judge(res, tr, &target, ex["bulkMaxRows"].as_i64().unwrap_or(1), &ex["sameScope"], caller).await?;
         let decided = Caller { actor_id: caller.actor_id, now: judged.now.clone() };
@@ -1632,7 +1634,11 @@ async fn run_write(session: &mut Session<'_>, req: &Value, caller: &Caller, wire
         for (resource, id) in out.created_rows {
             created.push(json!({ "resource": resource, "id": match id { Some(id) => emit_entity_id(id, wire)?, None => Value::Null } }));
         }
-        let ops: Vec<Value> = out.ops.into_iter().map(|op| json!({"kind":op.kind,"applied":[op.applied.start,op.applied.end],"created":[op.created.start,op.created.end]})).collect();
+        let ops: Vec<Value> = out
+            .ops
+            .into_iter()
+            .map(|op| json!({"kind":op.kind,"applied":[op.applied.start,op.applied.end],"created":[op.created.start,op.created.end]}))
+            .collect();
         return Ok(json!({ "ok": true, "applied": applied, "created": created, "ops":ops, "tags": bundle_tags(facts, req) }));
     }
     let o = req.as_object().ok_or_else(|| bad("요청은 객체"))?;
