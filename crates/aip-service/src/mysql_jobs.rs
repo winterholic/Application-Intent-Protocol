@@ -1476,6 +1476,12 @@ impl JobHost {
         for (operation, input) in &self.nested_authorizations {
             caller = rt.authorize(tx, operation, input, self.lease.actor).await?;
         }
+        // The host carries the public actor ID captured at admission. Check it
+        // before any callback, including an outbound native write, and again
+        // when an externally produced result is about to enter the journal.
+        if rt.actor_public_id(tx, self.lease.actor).await? != self.public_id {
+            return Err("WIRE.UNAUTHENTICATED");
+        }
         Ok(caller)
     }
 
@@ -1485,9 +1491,6 @@ impl JobHost {
         let tx = fenced.as_mut().map_err(db)?;
         rt.locked_lease(tx, &self.lease).await?;
         self.authorize_active(tx).await?;
-        if rt.actor_public_id(tx, self.lease.actor).await? != self.public_id {
-            return Err("WIRE.UNAUTHENTICATED");
-        }
         self.commit_active(fenced).await
     }
 
@@ -2285,6 +2288,20 @@ operation job incrementJob {
         assert_eq!(rolled_back, Some(0));
 
         let effect = json!({"ids":["10"],"key":"increment"});
+        // A mismatched cached actor identity must fail before the callback can
+        // create either a business mutation or an effect-journal row.
+        host.public_id = Some("00000000-0000-4000-8000-000000000001".to_owned());
+        assert_eq!(host.dispatch("apply", "Video.increment", &effect).await, Err("WIRE.UNAUTHENTICATED"));
+        assert_eq!(host.reauthorize_active().await, Err("WIRE.UNAUTHENTICATED"));
+        host.public_id = None;
+        let unchanged: Option<i64> = setup.query_first(format!("SELECT views FROM `{SOURCE}`.video WHERE id=10")).await.unwrap();
+        assert_eq!(unchanged, Some(0));
+        let journal_rows: Option<i64> = setup
+            .exec_first(format!("SELECT COUNT(*) FROM `{META}`.aip_effects WHERE run_id=?"), (lease.run_id.to_string(),))
+            .await
+            .unwrap();
+        assert_eq!(journal_rows, Some(0));
+
         // An invalid ancestor input must prevent an otherwise permitted leaf effect.
         host.nested_authorizations = vec![("incrementJob".into(), json!({})), ("incrementJob".into(), json!({"id":"10"}))];
         assert_eq!(host.dispatch("apply", "Video.increment", &effect).await.unwrap_err(), "WIRE.BAD_VALUE");
