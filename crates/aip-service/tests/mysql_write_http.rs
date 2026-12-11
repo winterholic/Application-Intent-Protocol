@@ -1458,3 +1458,56 @@ resource Reservation {
     assert_eq!(h.apply(&h.other, "other-owner", json!({"atomic":[create("2","same")]})).await["ok"], true);
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.`reservation` WHERE code = 'same'")).await, 2);
 }
+
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
+async fn mysql_bundle_created_references_recheck_visibility_and_roll_back() {
+    let _turn = SERIAL.lock().await;
+    let definition = r#"
+resource Member { fields { id: Id } }
+actor Member
+resource Parent {
+  fields { id: Uuid; owner: Member; visible: Bool }
+  rows read when owner = actor and visible = true
+  expose create { allow owner = actor; fields owner, visible }
+  transition hide { from visible = true; allow owner = actor; to visible = false }
+  expose apply hide { target id; bulk maxRows 1 }
+}
+resource Child {
+  fields { id: Id; parent: Parent; owner: Member }
+  expose create { allow owner = actor; fields parent, owner }
+}
+"#;
+    let seed = ["INSERT INTO `{SOURCE}`.`member` (id) VALUES (1),(2)".to_string()];
+    let h = harness_with(definition, &seed, "SELECT, INSERT, UPDATE, DELETE", None).await;
+    let parent = |visible| json!({"create":"Parent","values":{"owner":"1","visible":visible}});
+    let child = |index| json!({"create":"Child","values":{"owner":"1"},"refs":{"parent":{"created":index}}});
+    let hide = |index| json!({"apply":"Parent.hide","target":{"created":index}});
+    let good = json!({"atomic":[parent(true),child(0)]});
+    let result = h.apply(&h.owner, "ref-good", good.clone()).await;
+    assert_eq!(result["ok"], true, "{result}");
+    let id = result["created"][0]["id"].as_str().unwrap();
+    assert_eq!(id.len(), 36);
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.`child` WHERE parent_id = '{id}'")).await, 1);
+    let replay = h.apply(&h.owner, "ref-good", good).await;
+    assert_eq!(replay["created"], result["created"]);
+    assert_eq!(replay["ops"], result["ops"]);
+    let counts = || async {
+        (
+            h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.`parent`")).await,
+            h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.`child`")).await,
+        )
+    };
+    for (key, request, code) in [
+        ("hidden", json!({"atomic":[parent(false),child(0)]}), "WIRE.MISSING_TARGET"),
+        ("revoked", json!({"atomic":[parent(true),hide(0),child(0)]}), "WIRE.MISSING_TARGET"),
+        ("forward", json!({"atomic":[child(1),parent(true)]}), "WIRE.BAD_VALUE"),
+        ("wrong-type", json!({"atomic":[parent(true),child(0),hide(1)]}), "WIRE.TYPE_MISMATCH"),
+        ("not-create", json!({"atomic":[parent(true),hide(0),child(1)]}), "WIRE.VALUE_SOURCE_NOT_ALLOWED"),
+    ] {
+        let result = h.apply(&h.owner, key, request).await;
+        assert_eq!(result["code"], code, "{key}: {result}");
+        assert_eq!(counts().await, (1, 1), "{key}: all preceding operations must roll back");
+    }
+}
