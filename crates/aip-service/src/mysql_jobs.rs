@@ -2313,10 +2313,8 @@ operation job incrementJob {
         host.public_id = None;
         let unchanged: Option<i64> = setup.query_first(format!("SELECT views FROM `{SOURCE}`.video WHERE id=10")).await.unwrap();
         assert_eq!(unchanged, Some(0));
-        let journal_rows: Option<i64> = setup
-            .exec_first(format!("SELECT COUNT(*) FROM `{META}`.aip_effects WHERE run_id=?"), (lease.run_id.to_string(),))
-            .await
-            .unwrap();
+        let journal_rows: Option<i64> =
+            setup.exec_first(format!("SELECT COUNT(*) FROM `{META}`.aip_effects WHERE run_id=?"), (lease.run_id.to_string(),)).await.unwrap();
         assert_eq!(journal_rows, Some(0));
 
         // An invalid ancestor input must prevent an otherwise permitted leaf effect.
