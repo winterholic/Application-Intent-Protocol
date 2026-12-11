@@ -2169,6 +2169,51 @@ fn resolve_created<'a>(facts: &Value, ops: &'a [Value], at: usize, v: &Value, wh
     Ok((i, res))
 }
 
+/// Resolve a created target without allowing the reference to bypass the public id target contract.
+pub fn created_target_index(facts: &Value, ops: &[Value], at: usize, res: &str, ex: &Value, target: &Map<String, Value>) -> Result<usize, Reject> {
+    if target.len() != 1 {
+        return rej("WIRE.BAD_VALUE", "target.created는 ids·where와 함께 쓸 수 없음");
+    }
+    if !ex["target"].as_array().is_some_and(|forms| forms.iter().any(|f| f == "id")) {
+        return rej("WIRE.TARGET_NOT_ALLOWED", format!("`{res}`는 id 대상을 열지 않았으므로 target.created를 쓸 수 없음"));
+    }
+    let (i, made) = resolve_created(facts, ops, at, &Value::Object(target.clone()), "target.created")?;
+    if made != res {
+        return rej("WIRE.TYPE_MISMATCH", format!("target.created는 `{made}` 행인데 대상은 `{res}`"));
+    }
+    Ok(i)
+}
+
+/// Resolve the typed, backward-only references shared by both bundle adapters.
+pub fn created_ref_fields<'a>(
+    facts: &Value,
+    ops: &'a [Value],
+    at: usize,
+    res: &str,
+    values: &Map<String, Value>,
+    refs: &Value,
+) -> Result<Vec<(String, usize, &'a str)>, Reject> {
+    let refs = refs.as_object().ok_or(bad("refs 객체 필요"))?;
+    let allowed = facts["resources"][res]["exposeCreate"]["fields"].as_array().ok_or_else(|| internal("생성 필드 누락"))?;
+    let mut out = vec![];
+    for (field, value) in refs {
+        if !allowed.iter().any(|f| f == field) {
+            return rej("WIRE.FIELD_NOT_EXPOSED", format!("`{res}.{field}`는 생성 계약에 없음"));
+        }
+        if values.contains_key(field) {
+            return rej("WIRE.BAD_VALUE", format!("`{res}.{field}`가 values와 refs에 모두 있음"));
+        }
+        let (i, made) = resolve_created(facts, ops, at, value, &format!("refs.{field}"))?;
+        let ty = facts["resources"][res]["fields"][field.as_str()]["ty"].as_str().unwrap_or("");
+        let wants = ty.trim_end_matches('?').strip_prefix("Ref<").and_then(|t| t.strip_suffix('>'));
+        if wants != Some(made) {
+            return rej("WIRE.TYPE_MISMATCH", format!("`{res}.{field}`({ty})에 `{made}`를 만든 연산의 id를 넣을 수 없음"));
+        }
+        out.push((field.clone(), i, made));
+    }
+    Ok(out)
+}
+
 fn create_literals(facts: &Value, res: &str, vals: &Map<String, Value>, wire: IdWire) -> Result<Vec<(String, Src)>, Reject> {
     let ec = &facts["resources"][res]["exposeCreate"];
     let allowed: Vec<&str> = ec["fields"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
@@ -2241,19 +2286,7 @@ pub fn bundle_plan<'a>(facts: &'a Value, ops: &'a [Value], knobs: &Knobs, wire: 
             refuse_internal(ex, knobs, m)?;
             let created = m.get("target").and_then(|t| t.as_object()).filter(|t| t.contains_key("created"));
             if let Some(tg) = created {
-                // 대상 형식은 하나만 쓴다. `created`는 `ids`·`where`와 섞지 않는다.
-                if tg.len() != 1 {
-                    return rej("WIRE.BAD_VALUE", "target.created는 ids·where와 함께 쓸 수 없음");
-                }
-                // 서버가 열지 않은 `id` 대상 형식이 created 참조로 열리면 안 된다.
-                if !ex["target"].as_array().is_some_and(|forms| forms.iter().any(|f| f == "id")) {
-                    return rej("WIRE.TARGET_NOT_ALLOWED", format!("`{name}`는 id 대상을 열지 않았으므로 target.created를 쓸 수 없음"));
-                }
-                let (i, made) = resolve_created(facts, ops, at, &m["target"], "target.created")?;
-                if made != res {
-                    return rej("WIRE.TYPE_MISMATCH", format!("target.created는 `{made}` 행인데 `{name}`의 대상은 `{res}`"));
-                }
-                this.target_created = Some(i);
+                this.target_created = Some(created_target_index(facts, ops, at, res, ex, tg)?);
             } else {
                 this.target = Some(parse_target(facts, res, ex, m.get("target").unwrap_or(&Value::Null), wire)?);
             }
@@ -2272,24 +2305,7 @@ pub fn bundle_plan<'a>(facts: &'a Value, ops: &'a [Value], knobs: &Knobs, wire: 
             let literals = create_literals(facts, res, vals, wire)?;
             let mut create = PreparedCreate { res, literals, refs: vec![] };
             if let Some(refs) = m.get("refs") {
-                let refs = refs.as_object().ok_or(bad("refs 객체 필요"))?;
-                let allowed: Vec<&str> = ec["fields"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
-                let values = m.get("values").and_then(Value::as_object);
-                for (field, v) in refs {
-                    if !allowed.contains(&field.as_str()) {
-                        return rej("WIRE.FIELD_NOT_EXPOSED", format!("`{res}.{field}`는 생성 계약에 없음"));
-                    }
-                    if values.is_some_and(|vals| vals.contains_key(field)) {
-                        return rej("WIRE.BAD_VALUE", format!("`{res}.{field}`가 values와 refs에 모두 있음"));
-                    }
-                    let (i, made) = resolve_created(facts, ops, at, v, &format!("refs.{field}"))?;
-                    let ty = facts["resources"][res]["fields"][field.as_str()]["ty"].as_str().unwrap_or("");
-                    let wants = ty.trim_end_matches('?').strip_prefix("Ref<").and_then(|t| t.strip_suffix('>'));
-                    if wants != Some(made) {
-                        return rej("WIRE.TYPE_MISMATCH", format!("`{res}.{field}`({ty})에 `{made}`를 만든 연산의 id를 넣을 수 없음"));
-                    }
-                    create.refs.push((field.clone(), i, made));
-                }
+                create.refs = created_ref_fields(facts, ops, at, res, vals, refs)?;
             }
             this.create = Some(create);
         }

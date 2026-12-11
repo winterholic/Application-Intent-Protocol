@@ -839,12 +839,21 @@ async fn mysql_apply_is_atomic_idempotent_audited_and_fenced() {
     // Bundles: create then act, in one transaction; a refusal anywhere undoes the lot.
     let bundle = json!({"atomic": [
         {"create": "Note", "values": {"owner": "1", "title": "made", "content": "c"}},
-        {"apply": "Note.hit", "target": {"ids": ["10"]}},
+        {"apply": "Note.hit", "target": {"created": 0}},
     ]});
-    let made = h.apply(&h.owner, "bundle-1", bundle).await;
+    let made = h.apply(&h.owner, "bundle-1", bundle.clone()).await;
     assert_eq!(made["ok"], true, "{made}");
     let new_id = made["created"][0]["id"].as_str().unwrap().to_string();
     assert_eq!(made["created"][0]["resource"], "Note");
+    assert_eq!(made["applied"][0]["changed"], json!([new_id]));
+    assert_eq!(made["ops"], json!([
+        {"kind":"create","applied":[0,0],"created":[0,1]},
+        {"kind":"apply","applied":[0,1],"created":[1,1]}
+    ]));
+    let replay = h.apply(&h.owner, "bundle-1", bundle).await;
+    assert_eq!(replay["created"], made["created"]);
+    assert_eq!(replay["applied"], made["applied"]);
+    assert_eq!(h.count(&format!("SELECT hits FROM `{SOURCE}`.`note` WHERE id = {new_id}")).await, 1);
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.`note` WHERE id = {new_id} AND title = 'made' AND owner_id = 1")).await, 1);
     let forged_owner = json!({"atomic": [{"create": "Note", "values": {"owner": "2", "title": "forged"}}]});
     // Member has no row-read policy, so another member is not a row the caller may point at: same answer as a missing row.

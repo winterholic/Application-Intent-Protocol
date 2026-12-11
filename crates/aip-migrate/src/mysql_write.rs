@@ -25,7 +25,7 @@ use spike_v2_read::backend::{BackendFuture, RelationalWorkerWrite, RelationalWor
 use spike_v2_read::id_wire::{EntityId, IdWire, emit_entity_id, id_kind, parse_uuid};
 use spike_v2_read::plan::{Caller, Reject};
 use spike_v2_read::sqlgen::{self, Ctx, Dialect, Env, Params, column};
-use spike_v3_write::{Applied, ApplyInput, BundleResult, Knobs, Src, TargetSpec};
+use spike_v3_write::{Applied, ApplyInput, BundleResult, Knobs, OpSpan, Src, TargetSpec};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One fenced transaction shared by all declared `ctx.apply` calls and the validated worker result.
@@ -1287,20 +1287,31 @@ fn parse_entity(facts: &Value, res: &str, text: &str) -> Result<EntityId, Reject
     spike_v2_read::id_wire::parse_entity_id(facts, res, &json!(text), IdWire::DecimalString)
 }
 
+enum ApplyTarget {
+    Explicit(TargetSpec),
+    Created(usize),
+}
+
 struct ApplyPlan<'a> {
     res: &'a str,
     tr: &'a str,
     ex: &'a Value,
     input: ApplyInput,
-    target: TargetSpec,
+    target: ApplyTarget,
 }
 
 enum BundleOp<'a> {
     Apply(ApplyPlan<'a>),
-    Create { res: &'a str, row: Vec<(String, Src)> },
+    Create { res: &'a str, row: Vec<(String, Src)>, refs: Vec<(String, usize, &'a str)> },
 }
 
-fn plan_apply<'a>(facts: &'a Value, o: &Map<String, Value>, knobs: &Knobs, wire: IdWire) -> Result<ApplyPlan<'a>, Reject> {
+fn plan_apply<'a>(
+    facts: &'a Value,
+    o: &Map<String, Value>,
+    knobs: &Knobs,
+    wire: IdWire,
+    preceding: Option<(&[Value], usize)>,
+) -> Result<ApplyPlan<'a>, Reject> {
     spike_v3_write::keys(o, &["apply", "target", "values", "expect"], "apply 요청")?;
     let (res, tr, ex) = spike_v3_write::exposed(facts, o.get("apply").and_then(Value::as_str).unwrap_or(""))?;
     if has_conditional_update_effect(facts, res, tr) {
@@ -1309,7 +1320,10 @@ fn plan_apply<'a>(facts: &'a Value, o: &Map<String, Value>, knobs: &Knobs, wire:
     refuse_limited_arithmetic(facts, res, tr)?;
     spike_v3_write::refuse_internal(ex, knobs, o)?;
     let input = spike_v3_write::apply_input(facts, res, tr, o, wire)?;
-    let target = spike_v3_write::parse_target(facts, res, ex, o.get("target").unwrap_or(&Value::Null), wire)?;
+    let target = match (preceding, o.get("target").and_then(Value::as_object).filter(|t| t.contains_key("created"))) {
+        (Some((ops, at)), Some(target)) => ApplyTarget::Created(spike_v3_write::created_target_index(facts, ops, at, res, ex, target)?),
+        _ => ApplyTarget::Explicit(spike_v3_write::parse_target(facts, res, ex, o.get("target").unwrap_or(&Value::Null), wire)?),
+    };
     Ok(ApplyPlan { res, tr, ex, input, target })
 }
 
@@ -1324,6 +1338,7 @@ fn plan_bundle<'a>(facts: &'a Value, req: &Value, knobs: &Knobs, wire: IdWire) -
             let (res, tr) = name.split_once('.').unwrap_or(("", ""));
             match m.get("target").and_then(|t| t.get("ids")).and_then(Value::as_array) {
                 Some(ids) => ids.len(),
+                None if m.get("target").is_some_and(|t| t.get("created").is_some()) => 1,
                 None => facts["resources"][res]["exposeApply"][tr]["bulkMaxRows"].as_u64().unwrap_or(1) as usize,
             }
         } else {
@@ -1334,13 +1349,13 @@ fn plan_bundle<'a>(facts: &'a Value, req: &Value, knobs: &Knobs, wire: IdWire) -
         return rej("WIRE.BULK_LIMIT", format!("묶음의 대상 행 {rows}개 > 상한 {}", spike_v3_write::BUNDLE_MAX_ROWS));
     }
     let mut plans = Vec::with_capacity(ops.len());
-    for op in ops {
+    for (at, op) in ops.iter().enumerate() {
         let m = op.as_object().ok_or_else(|| bad("연산은 객체"))?;
         if m.contains_key("apply") {
-            plans.push(BundleOp::Apply(plan_apply(facts, m, knobs, wire)?));
+            plans.push(BundleOp::Apply(plan_apply(facts, m, knobs, wire, Some((ops, at)))?));
             continue;
         }
-        spike_v3_write::keys(m, &["create", "values"], "create 연산")?;
+        spike_v3_write::keys(m, &["create", "values", "refs"], "create 연산")?;
         let res = m.get("create").and_then(Value::as_str).unwrap_or("");
         let ec = &facts["resources"][res]["exposeCreate"];
         if ec.is_null() {
@@ -1356,20 +1371,28 @@ fn plan_bundle<'a>(facts: &'a Value, req: &Value, knobs: &Knobs, wire: IdWire) -
             }
             row.push((f.clone(), spike_v3_write::literal(facts, res, f, v, wire)?));
         }
-        plans.push(BundleOp::Create { res, row });
+        let refs = match m.get("refs") {
+            Some(refs) => spike_v3_write::created_ref_fields(facts, ops, at, res, vals, refs)?,
+            None => vec![],
+        };
+        plans.push(BundleOp::Create { res, row, refs });
     }
     Ok(plans)
 }
 
 impl Session<'_> {
     async fn apply_op(&mut self, o: &Map<String, Value>, caller: &Caller, wire: IdWire) -> Result<Applied, Reject> {
-        let plan = plan_apply(self.facts, o, &self.knobs, wire)?;
-        self.execute_apply(plan, caller).await
+        let plan = plan_apply(self.facts, o, &self.knobs, wire, None)?;
+        self.execute_apply(plan, caller, &[]).await
     }
 
-    async fn execute_apply(&mut self, plan: ApplyPlan<'_>, caller: &Caller) -> Result<Applied, Reject> {
+    async fn execute_apply(&mut self, plan: ApplyPlan<'_>, caller: &Caller, made: &[Option<EntityId>]) -> Result<Applied, Reject> {
         let facts = self.facts;
         let ApplyPlan { res, tr, ex, input, target } = plan;
+        let target = match target {
+            ApplyTarget::Explicit(target) => target,
+            ApplyTarget::Created(index) => TargetSpec::Ids(vec![made.get(index).copied().flatten().ok_or_else(|| internal("created 참조에 id 없음"))?]),
+        };
         let judged = self.judge(res, tr, &target, ex["bulkMaxRows"].as_i64().unwrap_or(1), &ex["sameScope"], caller).await?;
         let decided = Caller { actor_id: caller.actor_id, now: judged.now.clone() };
         self.ensure_refs_readable(res, &input.values, &decided).await?;
@@ -1387,16 +1410,31 @@ impl Session<'_> {
         // Plan every item before executing business SQL; authorization remains transactional.
         let plans = plan_bundle(self.facts, req, &self.knobs, wire)?;
         let mut out = BundleResult { applied: vec![], created: 0, created_rows: vec![], ops: vec![] };
+        let mut made = Vec::with_capacity(plans.len());
         for plan in plans {
-            match plan {
-                BundleOp::Apply(plan) => out.applied.push(self.execute_apply(plan, caller).await?),
-                BundleOp::Create { res, row } => {
+            let (applied_at, created_at) = (out.applied.len(), out.created_rows.len());
+            let kind = match plan {
+                BundleOp::Apply(plan) => {
+                    out.applied.push(self.execute_apply(plan, caller, &made).await?);
+                    made.push(None);
+                    "apply"
+                }
+                BundleOp::Create { res, mut row, refs } => {
+                    for (field, index, referenced) in refs {
+                        let id = made.get(index).copied().flatten().ok_or_else(|| internal("created 참조에 id 없음"))?;
+                        row.push((field, Src::Lit(id.to_string(), id_kind(self.facts, referenced))));
+                    }
+                    // A previous create is not a visibility grant. Check the resolved
+                    // reference using the same caller policy as a literal foreign key.
                     self.ensure_refs_readable(res, &row, caller).await?;
                     let id = self.create_row(res, &row, caller).await?;
                     out.created += 1;
                     out.created_rows.push((res.to_string(), id));
+                    made.push(id);
+                    "create"
                 }
-            }
+            };
+            out.ops.push(OpSpan { kind, applied: applied_at..out.applied.len(), created: created_at..out.created_rows.len() });
         }
         Ok(out)
     }
@@ -1594,7 +1632,8 @@ async fn run_write(session: &mut Session<'_>, req: &Value, caller: &Caller, wire
         for (resource, id) in out.created_rows {
             created.push(json!({ "resource": resource, "id": match id { Some(id) => emit_entity_id(id, wire)?, None => Value::Null } }));
         }
-        return Ok(json!({ "ok": true, "applied": applied, "created": created, "tags": bundle_tags(facts, req) }));
+        let ops: Vec<Value> = out.ops.into_iter().map(|op| json!({"kind":op.kind,"applied":[op.applied.start,op.applied.end],"created":[op.created.start,op.created.end]})).collect();
+        return Ok(json!({ "ok": true, "applied": applied, "created": created, "ops":ops, "tags": bundle_tags(facts, req) }));
     }
     let o = req.as_object().ok_or_else(|| bad("요청은 객체"))?;
     let applied = session.apply_op(o, caller, wire).await?;
