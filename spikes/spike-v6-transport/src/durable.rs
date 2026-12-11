@@ -273,6 +273,13 @@ async fn commit_active_effect(tx: tokio_postgres::Transaction<'_>, s: &str, leas
     commit_effect(tx).await
 }
 
+// A read or journal replay has no new business effect to classify as
+// COMMIT_UNKNOWN. It still must not return data from an expired attempt.
+async fn commit_active_read(tx: tokio_postgres::Transaction<'_>, s: &str, lease: &Lease) -> Result<()> {
+    refresh_lease_budget_in_schema(&tx, s, lease).await?;
+    tx.commit().await.map_err(db_error)
+}
+
 async fn refresh_lease_budget_in_schema(db: &impl GenericClient, s: &str, lease: &Lease) -> Result<()> {
     let remaining: i64 = db.query_opt(
         &format!("SELECT floor(extract(epoch FROM (LEAST(lease_until,attempt_deadline,run_deadline)-clock_timestamp()))*1000)::bigint FROM {s}.aip_jobs WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND owner=$4 AND state='RUNNING'"),
@@ -1769,7 +1776,7 @@ impl Host {
         }
         if op == "read" || op == "aggregate" {
             // Reads have no effect journal. They run as the job principal with the same planner and budgets as /read.
-            tx.commit().await.map_err(db_error)?;
+            commit_active_read(tx, &s, &self.lease).await?;
             let output = data_read(&mut db, &self.facts, op, name, input, &caller, self.wire).await?;
             // The read runs outside the lease-row transaction so long reads do not block heartbeats.
             // Recheck the deployment, lease and complete nested authorization chain before returning
@@ -1781,7 +1788,7 @@ impl Host {
             if bundle(&self.rt)? != self.lease.implementation {
                 return Err("WIRE.IMPLEMENTATION_CHANGED");
             }
-            tx.commit().await.map_err(db_error)?;
+            commit_active_read(tx, &s, &self.lease).await?;
             let _ = db.release().await;
             return Ok(output);
         }
@@ -1803,7 +1810,7 @@ impl Host {
                 .map_err(db_error)?
                 .ok_or("WIRE.NOT_FOUND")?;
             let output = json!({"file":file_json(&f),"base64":B64.encode(&f.bytes)});
-            tx.commit().await.map_err(db_error)?;
+            commit_active_read(tx, &s, &self.lease).await?;
             // A completed read must not become a failure due to pool maintenance.
             let _ = db.release().await;
             return Ok(output);
@@ -1825,7 +1832,7 @@ impl Host {
             }
             if row.get::<_, String>(1) == "SUCCEEDED" {
                 let output = row.get(2);
-                tx.commit().await.map_err(db_error)?;
+                commit_active_read(tx, &s, &self.lease).await?;
                 let _ = db.release().await;
                 return Ok(output);
             }
@@ -2617,6 +2624,16 @@ mod safety_tests {
         assert_eq!(commit_active_effect(tx, &s, &lease).await, Err("WIRE.LEASE_LOST"));
         let count: i64 = db.query_one(&format!("SELECT count(*) FROM {s}.probe"), &[]).await.unwrap().get(0);
         assert_eq!(count, 1, "expired effect must roll back the entire transaction");
+
+        // Read admission, final reauthorization, file reads and successful
+        // journal replays share the same final fence, without effect COMMIT semantics.
+        let tx = db.transaction().await.unwrap();
+        lock_running_lease(&tx, &s, &lease).await.unwrap();
+        commit_active_read(tx, &s, &lease).await.unwrap();
+        let tx = db.transaction().await.unwrap();
+        lock_running_lease(&tx, &s, &lease).await.unwrap();
+        tx.batch_execute(&format!("UPDATE {s}.aip_jobs SET attempt_deadline=clock_timestamp()-interval '1 second'")).await.unwrap();
+        assert_eq!(commit_active_read(tx, &s, &lease).await, Err("WIRE.LEASE_LOST"));
         db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
     }
 
