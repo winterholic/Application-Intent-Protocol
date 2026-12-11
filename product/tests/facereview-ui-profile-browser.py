@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import socket
 import ssl
 import subprocess
 import sys
@@ -39,6 +40,29 @@ SAFE_GENRES = {
 }
 
 
+def stop_browser_server(browser, server) -> None:
+    # On an assertion failure the sync_playwright context has already exited.
+    # Closing its browser again may raise; never let that skip Vite cleanup.
+    try:
+        if browser is not None:
+            browser.close()
+    except Exception:
+        pass
+    finally:
+        try:
+            os.killpg(server.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            server.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(server.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            server.wait(timeout=10)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--ui", type=Path, required=True)
@@ -54,6 +78,11 @@ def main() -> int:
     ui_port = os.environ.get("AIP_FACEREVIEW_UI_PORT", "5173")
     output = args.out.resolve()
     output.mkdir(parents=True, exist_ok=True)
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(1)
+        if probe.connect_ex(("127.0.0.1", int(ui_port))) == 0:
+            raise SystemExit(f"UI port {ui_port} is already in use; pick a free AIP_FACEREVIEW_UI_PORT")
 
     server_env = os.environ.copy()
     server_env["VITE_AIP_URL"] = args.api
@@ -604,20 +633,7 @@ def main() -> int:
         print(json.dumps({"phase": report["phase"], "journey_stage": stage, "failure_type": failure_type, "assertion": failure_assertion, "failure_line": failure_line}, ensure_ascii=False))
         return 1
     finally:
-        if browser is not None:
-            browser.close()
-        try:
-            os.killpg(server.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-        try:
-            server.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            try:
-                os.killpg(server.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            server.wait(timeout=10)
+        stop_browser_server(browser, server)
 
 
 if __name__ == "__main__":
