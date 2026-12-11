@@ -90,6 +90,7 @@ function validateStatus(value: unknown): asserts value is JobRun {
   const job = value as Record<string, unknown>;
   const status = job.status ?? job.state;
   if (!validJobId(job.id) || typeof status !== "string" || !JOB_STATUSES.has(status as JobStatus) ||
+      (job.state !== undefined && job.status !== undefined && job.state !== job.status) ||
       typeof job.operation !== "string" || job.error != null && (typeof job.error !== "string" || job.error.length > 256) || !Number.isSafeInteger(job.attempt) || (job.attempt as number) < 0) {
     throw error("CLIENT.PROTOCOL_ERROR", "job 상태 응답이 잘못되었습니다");
   }
@@ -142,7 +143,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     const response = await send<Record<string, unknown>>("/jobs/status", { id });
     const run = response.run;
     validateStatus(run);
-    if (run.id !== id || !Object.hasOwn(operations, run.operation)) throw error("CLIENT.PROTOCOL_ERROR", "응답 job id 또는 operation이 요청과 다릅니다");
+    if (run.id !== id || !Object.hasOwn(operations, run.operation) || operations[run.operation as keyof O].lifetime !== "durable") throw error("CLIENT.PROTOCOL_ERROR", "응답 job id 또는 operation이 요청과 다릅니다");
     return deepFreeze({ id, status: jobStatus(run), ...(run.error ? { error: run.error } : {}) });
   }
 
@@ -151,7 +152,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     const response = await send<Record<string, unknown>>("/jobs/cancel", { id });
     const run = response.run;
     validateStatus(run);
-    if (run.id !== id || !Object.hasOwn(operations, run.operation)) throw error("CLIENT.PROTOCOL_ERROR", "응답 job id 또는 operation이 요청과 다릅니다");
+    if (run.id !== id || !Object.hasOwn(operations, run.operation) || operations[run.operation as keyof O].lifetime !== "durable") throw error("CLIENT.PROTOCOL_ERROR", "응답 job id 또는 operation이 요청과 다릅니다");
     return deepFreeze({ id, status: jobStatus(run), ...(run.error ? { error: run.error } : {}) });
   }
 
@@ -162,8 +163,9 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       throw error("WIRE.BAD_VALUE", "event cursor 또는 limit 형식이 잘못되었습니다");
     }
     const response = await send<Record<string, unknown>>("/events/read", { stream, after, limit });
-    if (!Array.isArray(response.events) || typeof response.cursor !== "string" || response.cursor.length > 1024 ||
-        !response.events.every(event => !!event && typeof event === "object" && !Array.isArray(event) && typeof (event as any).cursor === "string" && Object.hasOwn(event, "payload"))) {
+    if (!Array.isArray(response.events) || response.events.length > limit || typeof response.cursor !== "string" || response.cursor.length > 1024 ||
+        !response.events.every(event => !!event && typeof event === "object" && !Array.isArray(event) &&
+          typeof (event as any).cursor === "string" && (event as any).cursor.length <= 1024 && Object.hasOwn(event, "payload"))) {
       throw error("CLIENT.PROTOCOL_ERROR", "event 응답 형식이 잘못되었습니다");
     }
     return deepFreeze({ events: structuredClone(response.events), cursor: response.cursor }) as EventPage;
@@ -228,6 +230,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     async result<const K extends keyof O & string>(id: string, operation: K): Promise<JobResult<O, K>> {
       if (!validJobId(id)) throw error("WIRE.BAD_VALUE", "job id 형식이 잘못되었습니다");
       if (!Object.hasOwn(operations, operation)) throw error("WIRE.NOT_EXPOSED", "생성 계약에 없는 operation입니다");
+      if (operations[operation].lifetime !== "durable") throw error("CLIENT.NOT_DURABLE", "durable로 선언되지 않은 operation입니다");
       const response = await send<Record<string, unknown>>("/jobs/result", { id });
       if (response.id !== id || response.operation !== operation || !Object.hasOwn(response, "output")) throw error("CLIENT.PROTOCOL_ERROR", "job 결과 응답이 잘못되었습니다");
       const output = structuredClone(response.output);

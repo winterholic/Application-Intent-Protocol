@@ -776,6 +776,24 @@ class Client:
         return self._checked(self._post(path, body), expect_contract=True)
 
 
+_JOB_STATES = {"QUEUED", "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED", "FAILED", "CANCELLED"}
+
+
+def _job_run(reply: dict, expected_id: Optional[str] = None, expected_operation: Optional[str] = None,
+             require_state: bool = True) -> dict:
+    run = reply.get("run")
+    if not isinstance(run, dict) or not isinstance(run.get("id"), str) or not run["id"]:
+        raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job response", _request_id(reply))
+    state = run.get("state", run.get("status"))
+    if ((expected_id is not None and run["id"] != expected_id)
+            or (expected_operation is not None and "operation" in run and run["operation"] != expected_operation)
+            or ((require_state or "state" in run or "status" in run) and (not isinstance(state, str) or state not in _JOB_STATES))
+            or ("state" in run and "status" in run and run["state"] != run["status"])
+            or ("attempt" in run and (type(run["attempt"]) is not int or run["attempt"] < 0))):
+        raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job response", _request_id(reply))
+    return run
+
+
 class _Jobs:
     def __init__(self, client: Client):
         self._client = client
@@ -790,16 +808,13 @@ class _Jobs:
             raise AipError("CLIENT.NOT_DURABLE", "Operation is not declared durable")
         _validate_structured_input(snapshot, descriptor, self._client._id_wire)
         reply = self._client._managed("/jobs/enqueue", {"operation": operation, "input": snapshot, "key": key, "delayMs": delay_ms})
-        run = reply.get("run")
-        if not isinstance(run, dict) or not isinstance(run.get("id"), str) or ("operation" in run and run["operation"] != operation):
-            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job enqueue response", _request_id(reply))
-        return run
+        return _job_run(reply, expected_operation=operation, require_state=False)
 
     def status(self, id: str) -> dict:
-        return self._client._managed("/jobs/status", {"id": id})["run"]
+        return _job_run(self._client._managed("/jobs/status", {"id": id}), expected_id=id)
 
     def cancel(self, id: str) -> dict:
-        return self._client._managed("/jobs/cancel", {"id": id})["run"]
+        return _job_run(self._client._managed("/jobs/cancel", {"id": id}), expected_id=id)
 
     def result(self, id: str) -> Any:
         self._client._ensure_principal()
@@ -819,13 +834,18 @@ class _Jobs:
         return reply["output"]
 
     def wait(self, id: str, timeout: float = 30.0, interval: float = 0.2) -> dict:
+        import math
         import time
+        if (type(timeout) not in (int, float) or type(interval) not in (int, float)
+                or not math.isfinite(timeout) or not math.isfinite(interval) or timeout < 0 or interval <= 0):
+            raise AipError("WIRE.BAD_VALUE", "Invalid job wait timing")
         deadline = time.monotonic() + timeout
         while True:
             run = self.status(id)
-            if run["state"] not in ("QUEUED", "RUNNING", "CANCEL_REQUESTED") or time.monotonic() >= deadline:
+            remaining = deadline - time.monotonic()
+            if run.get("state", run.get("status")) not in ("QUEUED", "RUNNING", "CANCEL_REQUESTED") or remaining <= 0:
                 return run
-            time.sleep(interval)
+            time.sleep(min(interval, remaining))
 
 
 _MAX_MANAGED_FILE_BYTES = 768 * 1024 - 1024

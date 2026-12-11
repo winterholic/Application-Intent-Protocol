@@ -339,3 +339,49 @@ test("durable job values reject trailing newline scalars and malformed descripto
   const broken = createJobsClient(async () => { throw new Error("invalid request reached transport"); }, malformed) as any;
   await assert.rejects(broken.enqueue("summarize", { amount: "12.30" }, { key: "malformed" }), { code: "WIRE.BAD_VALUE" });
 });
+
+test("terminal enqueue replay invalidates cached reads; queued receipts do not", async () => {
+  let reads = 0;
+  let state = "QUEUED";
+  const typedBinding = { ...binding, readDescriptors: { Item: { root: true, maxRows: 10, fields: { label: { type: "Text" } }, traverse: {} } } } as any;
+  const client = connectTypedExtensions("http://jobs.invalid", null, typedBinding, async (url) => {
+    const path = new URL(String(url)).pathname;
+    const result = path === "/session" ? { ok: true, principal: { actorId: null }, remainingMs: null }
+      : path === "/read" ? ok({ rows: [{ label: String(++reads) }], deps: ["Item"], maxAgeMs: 60000 })
+      : ok({ run: { id: jobId, operation: "summarize", state, attempt: 1 } });
+    return new Response(JSON.stringify(result));
+  }) as any;
+  const query = { read: "Item", select: ["label"] };
+  assert.deepEqual((await client.read(query)).rows, [{ label: "1" }]);
+  await client.jobs.enqueue("summarize", { text: "hello" }, { key: "same" });
+  assert.equal((await client.read(query)).cached, true);
+  for (const terminal of ["SUCCEEDED", "FAILED", "CANCELLED"]) {
+    state = terminal;
+    const previous = reads;
+    await client.jobs.enqueue("summarize", { text: "hello" }, { key: "same" });
+    assert.equal((await client.read(query)).cached, false);
+    assert.equal(reads, previous + 1);
+  }
+});
+
+test("job status and result reject sync operations and inconsistent status aliases", async () => {
+  const mixed = { ...binding, operations: { ...binding.operations,
+    sync: { ...binding.operations.summarize, lifetime: "sync" as const } } } as any;
+  let run = { id: jobId, operation: "summarize", state: "RUNNING", status: "SUCCEEDED", attempt: 1 };
+  let calls = 0;
+  const client = createJobsClient(async () => { calls++; return ok({ run }); }, mixed) as any;
+  await assert.rejects(client.status(jobId), { code: "CLIENT.PROTOCOL_ERROR" });
+  run = { ...run, status: "RUNNING", operation: "sync" };
+  await assert.rejects(client.status(jobId), { code: "CLIENT.PROTOCOL_ERROR" });
+  await assert.rejects(client.cancel(jobId), { code: "CLIENT.PROTOCOL_ERROR" });
+  await assert.rejects(client.result(jobId, "sync"), { code: "CLIENT.NOT_DURABLE" });
+  assert.equal(calls, 3);
+});
+
+test("event pages cannot exceed the requested count or cursor length", async () => {
+  let events = [{ cursor: "1", payload: {} }, { cursor: "2", payload: {} }];
+  const client = createJobsClient(async () => ok({ events, cursor: "2" }), binding);
+  await assert.rejects(client.events.read("notifications", { limit: 1 }), { code: "CLIENT.PROTOCOL_ERROR" });
+  events = [{ cursor: "x".repeat(1025), payload: {} }];
+  await assert.rejects(client.events.read("notifications"), { code: "CLIENT.PROTOCOL_ERROR" });
+});

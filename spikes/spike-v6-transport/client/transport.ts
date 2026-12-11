@@ -520,9 +520,10 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     if (!MANAGED_PATHS.has(path)) {
       throw Object.assign(new Error("지원하지 않는 관리 경로"), { code: "CLIENT.PROTOCOL_ERROR" });
     }
+    const snapshot = structuredClone(body);
     await ensurePrincipal();
     const auth = { token, generation };
-    const response = await postWithToken(path, structuredClone(body), auth.token);
+    const response = await postWithToken(path, snapshot, auth.token);
     if (auth.generation !== generation) throw new ScopeChanged("관리 요청 중 세션이 바뀜");
     if (response?.ok === false && typeof response.code === "string") {
       if (response.code === "WIRE.CONTRACT_MISMATCH") cache.invalidate();
@@ -536,7 +537,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     // A durable job writes on the server, where this client cannot know which resource tags changed, so its own writes' tag invalidation
     // does not see them. A job that reached a terminal state (or whose result is read) may have written; a failed one may have written
     // before it failed. Drop the cached reads, as an unknown write outcome would. A job still running leaves the cache alone.
-    if (path === "/jobs/result" || ((path === "/jobs/status" || path === "/jobs/cancel") && TERMINAL_JOB_STATES.has(String(response.run?.state ?? response.run?.status)))) {
+    if (path === "/jobs/result" || ((path === "/jobs/status" || path === "/jobs/cancel" || path === "/jobs/enqueue") && TERMINAL_JOB_STATES.has(String(response.run?.state ?? response.run?.status)))) {
       cache.invalidate();
     }
     return response;

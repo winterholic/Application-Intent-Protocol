@@ -480,6 +480,26 @@ class PythonSdkTest(unittest.TestCase):
                 client.jobs.result("j1")
             self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
 
+    def test_job_status_cancel_and_wait_validate_response_identity_and_state(self):
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        for bad in (None, {"id": "other", "state": "RUNNING"}, {"id": "j1", "state": "invalid"},
+                    {"id": "j1", "state": []}, {"id": "j1", "state": "RUNNING", "status": "SUCCEEDED"},
+                    {"id": "j1", "state": "RUNNING", "attempt": True}):
+            for route, method in (("/jobs/status", client.jobs.status), ("/jobs/cancel", client.jobs.cancel)):
+                server.script(route, {"ok": True, "contractFingerprint": FP, "run": bad})
+                with self.assertRaises(AipError) as failure:
+                    method("j1")
+                self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+        server.script("/jobs/status", {"ok": True, "contractFingerprint": FP, "run": {"id": "j1", "status": "SUCCEEDED"}})
+        self.assertEqual(client.jobs.wait("j1")["status"], "SUCCEEDED")
+        before = len(server.calls)
+        for timeout, interval in ((-1, 1), (1, 0), (float("inf"), 1), (1, float("nan")), (True, 1)):
+            with self.assertRaises(AipError) as failure:
+                client.jobs.wait("j1", timeout=timeout, interval=interval)
+            self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+        self.assertEqual(len(server.calls), before)
+
     def test_managed_files_reject_bad_metadata_and_noncanonical_base64(self):
         server = FakeServer()
         client = connect("http://aip", "t1", FP, transport=server)
