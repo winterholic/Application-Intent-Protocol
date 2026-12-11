@@ -37,7 +37,12 @@ async fn post(port: u16, path: &str, token: &str, contract: Option<&str>, body: 
         .unwrap();
     let mut response = String::new();
     stream.read_to_string(&mut response).await.unwrap();
-    serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap()
+    let (headers, body) = response.split_once("\r\n\r\n").unwrap();
+    assert!(
+        headers.lines().any(|line| line.eq_ignore_ascii_case("cache-control: private, no-store")),
+        "authenticated JSON must not be stored in a shared HTTP cache: {headers}"
+    );
+    serde_json::from_str(body).unwrap()
 }
 
 /// /read needs the contract header, so a raw client first learns the served fingerprint from /capabilities.
@@ -138,6 +143,18 @@ async fn v12_generated_contract_types_and_fingerprint_cross_the_http_cache_bound
     {
         failures.push(format!("HTTP read contractFingerprint는 lowercase 64자리 hex여야 함: {fingerprint_reply}"));
     }
+
+    // The server must not reuse a result after an out-of-band write or across
+    // principals. This intentionally bypasses the SDK's bounded local TTL.
+    let alarm_query = json!({"read":"MemberAlarm","select":["id","isChecked"],"sort":[{"field":"id"}]});
+    let before = read(port, &t1, alarm_query.clone()).await;
+    assert_eq!(before["rows"], json!([{"id":1,"isChecked":false},{"id":2,"isChecked":false}]));
+    db.batch_execute(&format!("UPDATE {schema}.member_alarm SET is_checked=true WHERE id=1")).await.unwrap();
+    let after = read(port, &t1, alarm_query.clone()).await;
+    assert_eq!(after["rows"], json!([{"id":1,"isChecked":true},{"id":2,"isChecked":false}]));
+    let other = read(port, &t2, alarm_query).await;
+    assert_eq!(other["rows"], json!([]));
+    db.batch_execute(&format!("UPDATE {schema}.member_alarm SET is_checked=false WHERE id=1")).await.unwrap();
 
     let node = tokio::task::spawn_blocking(move || {
         Command::new("node")
