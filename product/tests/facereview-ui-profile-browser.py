@@ -414,7 +414,16 @@ def main() -> int:
                 # after TTL expiry; it makes the reissue branch observable without changing fixture data.
                 page.get_by_role("button", name="수정", exact=True).click()
                 failure_assertion = "member_profile_returns_after_expired_save"
-                expect(page).to_have_url(re.compile(r"/my$"), timeout=15000)
+                try:
+                    expect(page).to_have_url(re.compile(r"/my$"), timeout=15000)
+                except Exception:
+                    # The outer failure handler runs after Playwright shuts down.
+                    # Preserve the allowlisted fetch/XHR evidence while the page is live.
+                    try:
+                        auth_trace = auth_trace_evidence()
+                    except Exception:
+                        pass
+                    raise
                 wait_for_api_bodies()
                 page.wait_for_load_state("networkidle", timeout=15000)
                 wait_for_api_bodies()
