@@ -553,7 +553,7 @@ impl MysqlJobs {
             .exec_first(
                 format!(
                     "SELECT 1 FROM {} WHERE id=? AND lease_epoch=? AND lease_owner=? AND owner=? AND state='RUNNING' \
-             AND lease_until>UTC_TIMESTAMP(6) AND attempt_deadline>UTC_TIMESTAMP(6) FOR UPDATE",
+             AND lease_until>UTC_TIMESTAMP(6) AND attempt_deadline>UTC_TIMESTAMP(6) AND run_deadline>UTC_TIMESTAMP(6) FOR UPDATE",
                     self.table("aip_jobs")
                 ),
                 (lease.run_id.to_string(), lease.epoch, &lease.worker, &lease.owner),
@@ -1449,6 +1449,13 @@ fn nested_retry_marker(operation: &Value, code: &str, failed_before_invoke: bool
 }
 
 impl JobHost {
+    // SQL execution can consume the remaining lease budget after admission. Check the
+    // locked run again immediately before committing a result, journal or outbound intent.
+    async fn commit_active(&self, mut fenced: FencedMysqlTransaction) -> Result<()> {
+        self.runtime.locked_lease(fenced.as_mut().map_err(db)?, &self.lease).await?;
+        MysqlJobs::commit(fenced).await
+    }
+
     async fn authorize_active(&self, tx: &mut Transaction<'static>) -> Result<Caller> {
         let rt = &self.runtime;
         let mut caller = rt.authorize(tx, &self.lease.operation, &self.lease.input, self.lease.actor).await?;
@@ -1467,7 +1474,7 @@ impl JobHost {
         if rt.actor_public_id(tx, self.lease.actor).await? != self.public_id {
             return Err("WIRE.UNAUTHENTICATED");
         }
-        MysqlJobs::commit(fenced).await
+        self.commit_active(fenced).await
     }
 
     /// The identity and exact Mongo and Redis grants the job declared; the capability checks them again on every call.
@@ -1521,7 +1528,7 @@ impl JobHost {
                 input.clone()
             };
             let plan = spike_v2_read::plan::plan_read_in(sqlgen::Dialect::MySql, &rt.facts, &request, &caller, rt.wire).map_err(|e| e.code)?;
-            MysqlJobs::commit(fenced).await?;
+            self.commit_active(fenced).await?;
             let rows = tokio::time::timeout(Duration::from_millis(plan.deadline_ms), rt.backend.read(&plan, rt.wire))
                 .await
                 .map_err(|_| "WIRE.DEADLINE_EXCEEDED")?
@@ -1541,14 +1548,14 @@ impl JobHost {
             use base64::Engine as _;
             let id = text(input, "id")?.parse().map_err(|_| "WIRE.BAD_VALUE")?;
             let file = rt.files()?.get(tx, &self.lease.owner, &id, Some(name)).await.map_err(file_error)?.ok_or("WIRE.NOT_FOUND")?;
-            MysqlJobs::commit(fenced).await?;
+            self.commit_active(fenced).await?;
             return Ok(json!({"file":file_json(&file),"base64":base64::engine::general_purpose::STANDARD.encode(&file.bytes)}));
         }
         let external = matches!(op, "redis" | "mongo");
         if external && !spike_v4_worker::is_external_write(op, input) {
             // A read has no effect journal: the capability checks the grant and its own namespace on every call.
             let principal = self.external_principal(&caller)?;
-            MysqlJobs::commit(fenced).await?;
+            self.commit_active(fenced).await?;
             let output = self.external_call(op, name, &principal, input, false).await?;
             self.reauthorize_active().await?;
             return Ok(output);
@@ -1598,7 +1605,7 @@ impl JobHost {
             }
             if state == "SUCCEEDED" {
                 let result = serde_json::from_str(&result.ok_or("WIRE.DB_UNAVAILABLE")?).map_err(db)?;
-                MysqlJobs::commit(fenced).await?;
+                self.commit_active(fenced).await?;
                 return Ok(result);
             }
             if state == "FAILED" {
@@ -1670,7 +1677,7 @@ impl JobHost {
             )
             .await
             .map_err(db)?;
-            MysqlJobs::commit(fenced).await?;
+            self.commit_active(fenced).await?;
             return output.map_err(|error| error.code);
         }
         if op == "events" {
@@ -1688,7 +1695,7 @@ impl JobHost {
             )
             .await
             .map_err(db)?;
-            MysqlJobs::commit(fenced).await?;
+            self.commit_active(fenced).await?;
             return Ok(output);
         }
         if op == "files" {
@@ -1704,7 +1711,7 @@ impl JobHost {
             )
             .await
             .map_err(db)?;
-            MysqlJobs::commit(fenced).await?;
+            self.commit_active(fenced).await?;
             return Ok(output);
         }
         if op == "messages" {
@@ -1720,7 +1727,7 @@ impl JobHost {
             )
             .await
             .map_err(db)?;
-            MysqlJobs::commit(fenced).await?;
+            self.commit_active(fenced).await?;
             return Ok(output);
         }
         if external {
@@ -1731,7 +1738,7 @@ impl JobHost {
                 object.remove("compensate");
             }
             // The intent commits before the write leaves, so a crash after sending leaves a PENDING row instead of a silent repeat.
-            MysqlJobs::commit(fenced).await?;
+            self.commit_active(fenced).await?;
             // Err(Some(code)) is a write the capability certainly refused; Err(None) may have happened.
             let response = match self.external_call(op, name, &principal, &command, true).await {
                 Ok(value) => Ok(value),
@@ -1753,7 +1760,7 @@ impl JobHost {
                     )
                     .await
                     .map_err(db)?;
-                    MysqlJobs::commit(fenced).await?;
+                    self.commit_active(fenced).await?;
                     Ok(result)
                 }
                 Err(Some(_)) if prior_external_uncertain => Err("WIRE.EFFECT_UNKNOWN"),
@@ -1768,7 +1775,7 @@ impl JobHost {
                     if tx.query_first::<i64, _>("SELECT ROW_COUNT()").await.map_err(db)? != Some(1) {
                         return Err("WIRE.EFFECT_UNKNOWN");
                     }
-                    MysqlJobs::commit(fenced).await?;
+                    self.commit_active(fenced).await?;
                     Err(code)
                 }
                 Err(None) => {
@@ -1783,7 +1790,7 @@ impl JobHost {
                     .await
                     .map_err(db)?;
                     // An identical UNKNOWN update may legitimately affect zero rows in MySQL.
-                    MysqlJobs::commit(fenced).await?;
+                    self.commit_active(fenced).await?;
                     if repeatable { Err("WIRE.ADAPTER_UNAVAILABLE") } else { Err("WIRE.EFFECT_UNKNOWN") }
                 }
             };
@@ -1792,7 +1799,7 @@ impl JobHost {
             let broker = rt.broker.clone().ok_or("WIRE.NOT_EXPOSED")?;
             let webhook = broker.is_webhook(name).then(|| text(input, "url")).transpose()?;
             // The intent commits before the call leaves, so a crash after sending leaves a PENDING row instead of a silent repeat.
-            MysqlJobs::commit(fenced).await?;
+            self.commit_active(fenced).await?;
             // Err(Some(code)) is a certain not-sent (or safely resendable) outcome; Err(None) is unknown.
             let response: std::result::Result<Value, Option<&'static str>> = if let Some(url) = webhook {
                 use aip_execution::integrations::Error as E;
@@ -1831,7 +1838,7 @@ impl JobHost {
                     )
                     .await
                     .map_err(db)?;
-                    MysqlJobs::commit(fenced).await?;
+                    self.commit_active(fenced).await?;
                     Ok(result)
                 }
                 Err(Some(_)) if prior_webhook_uncertain => Err("WIRE.EFFECT_UNKNOWN"),
@@ -1847,18 +1854,18 @@ impl JobHost {
                     if tx.query_first::<i64, _>("SELECT ROW_COUNT()").await.map_err(db)? != Some(1) {
                         return Err("WIRE.EFFECT_UNKNOWN");
                     }
-                    MysqlJobs::commit(fenced).await?;
+                    self.commit_active(fenced).await?;
                     Err(code)
                 }
                 Err(None) => {
                     tx.exec_drop(format!("UPDATE {table} SET state='UNKNOWN' WHERE run_id=? AND effect_key=?"), (&run, &effect)).await.map_err(db)?;
-                    MysqlJobs::commit(fenced).await?;
+                    self.commit_active(fenced).await?;
                     Err("WIRE.EFFECT_UNKNOWN")
                 }
             };
         }
         if let Some((caps, caller)) = child {
-            MysqlJobs::commit(fenced).await?;
+            self.commit_active(fenced).await?;
             let worker = spike_v4_worker::Worker::try_start_configured(
                 rt.workers.lang,
                 rt.workers.dir.to_str().ok_or("WIRE.BAD_CONFIGURATION")?,
@@ -1914,7 +1921,7 @@ impl JobHost {
             if tx.query_first::<i64, _>("SELECT ROW_COUNT()").await.map_err(db)? != Some(1) {
                 return Err("WIRE.EFFECT_UNKNOWN");
             }
-            MysqlJobs::commit(fenced).await?;
+            self.commit_active(fenced).await?;
             return output.map_err(|error| replay_error(error.code));
         }
         Err("WIRE.ACCESS_NOT_DECLARED")
@@ -2119,6 +2126,22 @@ operation job incrementJob {
             nested_authorizations: Vec::new(),
             capabilities: vec!["apply.Video.increment".into(), "read.Video".into()],
         };
+        // The final fence must reject a deadline crossed after admission and roll back
+        // both the mutation and the in-transaction deadline change.
+        let mut fenced = runtime.begin(&host.grant).await.unwrap();
+        let tx = fenced.as_mut().unwrap();
+        runtime.locked_lease(tx, &lease).await.unwrap();
+        tx.query_drop(format!("UPDATE `{SOURCE}`.video SET views=99 WHERE id=10")).await.unwrap();
+        tx.exec_drop(
+            format!("UPDATE `{META}`.aip_jobs SET run_deadline=UTC_TIMESTAMP(6) - INTERVAL 1 SECOND WHERE id=?"),
+            (lease.run_id.to_string(),),
+        )
+        .await
+        .unwrap();
+        assert_eq!(host.commit_active(fenced).await, Err("WIRE.LEASE_LOST"));
+        let rolled_back: Option<i64> = setup.query_first(format!("SELECT views FROM `{SOURCE}`.video WHERE id=10")).await.unwrap();
+        assert_eq!(rolled_back, Some(0));
+
         let effect = json!({"ids":["10"],"key":"increment"});
         // An invalid ancestor input must prevent an otherwise permitted leaf effect.
         host.nested_authorizations = vec![("incrementJob".into(), json!({})), ("incrementJob".into(), json!({"id":"10"}))];
