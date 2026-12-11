@@ -69,9 +69,8 @@ async fn trusted_ctx_deadlines_are_terminal_but_worker_codes_stay_untrusted() {
 #[tokio::test]
 async fn invalid_aggregate_cardinality_is_terminal_in_both_worker_languages() {
     let source = include_str!("../../spike-v1-fixture/fixture/recruitment.aip");
-    let facts = load_str(&source.replacen("implementation \"recruitment.stats\"", "implementation \"budget.fallback\"", 1), Form::A)
-        .unwrap()
-        .execution;
+    let facts =
+        load_str(&source.replacen("implementation \"recruitment.stats\"", "implementation \"budget.fallback\"", 1), Form::A).unwrap().execution;
     let caller = Caller { actor_id: Some(1), now: "2026-10-20T00:00:00Z".into() };
     let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ctx-deadline");
     for lang in [Lang::Node, Lang::Python] {
