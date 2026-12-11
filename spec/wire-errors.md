@@ -338,15 +338,15 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 
 `class` server, `retry` never
 
-- 원인: A write extension failed: its code raised an error, or a call it made to its context was refused and the extension ended anyway. Nothing was committed. The response says no more than that. The server log line of the request carries `cause`, the class of the first failure (for example `ctx.read.filter_not_exposed`, `ctx.apply.access_not_declared`, `ctx.apply.key_format`, `extension.exception`), and a server that runs in development mode (`developer_diagnostics`) also returns `cause` and `detail` to the caller.
-- 수정: Operator or extension author: read `cause` in the log line with the `x-request-id` (or in the development response) and fix the extension or the definition. A business refusal is not this code: the extension raises it with `ctx.reject` and the caller gets `WIRE.EXTENSION_REJECTED`.
+- 원인: An extension raised an error, or a call it made to its context was refused and execution ended anyway. A transactional write extension rolls back its relational transaction; durable jobs can have earlier committed effects. The public response does not expose arbitrary worker diagnostics. For write extensions, the request log carries `cause` (for example `ctx.read.filter_not_exposed`, `ctx.apply.access_not_declared`, `ctx.apply.key_format`, `extension.exception`); development mode (`developer_diagnostics`) may also return `cause` and `detail`.
+- 수정: Operator or extension author: use the `x-request-id` to inspect server diagnostics and correct the extension or definition. Check committed job effects before attempting another run. An intentional business refusal uses `ctx.reject` and is classified as `WIRE.EXTENSION_REJECTED`.
 
 ### `WIRE.EXTENSION_REJECTED`
 
 `class` request, `retry` never
 
 - 원인: An extension explicitly refused the call on business grounds with `ctx.reject(code, message)`. For a transactional write extension, everything it wrote is rolled back and no successful idempotency record is kept. Read extensions and read operations have no business writes to roll back. Synchronous callers receive `appCode` (upper-case letters, digits and `_`, starts with a letter, at most 48 bytes) and `msg` (nonempty, at most 200 characters, no control or invisible formatting characters). A durable job records only the platform error code in its failed run and nested journal; earlier committed effects are **not** rolled back. Unknown effects, cancellation and authorization failures retain their existing precedence. A job business rejection is not an uncaught-exception retry.
-- 수정: Switch on `appCode` and show or act on `msg`; do not retry blindly: the same request is refused again until the business state changes.
+- 수정: For synchronous calls, switch on `appCode` and show or act on `msg`. For a durable job, inspect its status and any committed effects before deciding whether to queue a corrected job. Do not retry blindly.
 
 ### `WIRE.FIELD_NOT_EXPOSED`
 
