@@ -65,6 +65,21 @@ const MESSAGES_PER_TICK: usize = 50;
 const MESSAGE_LEASE_MS: i64 = 30_000;
 // Match the PostgreSQL durable worker's outage budget, inside the 30-second lease.
 const HEARTBEAT_OUTAGE_TOLERANCE: Duration = Duration::from_secs(12);
+const SETTLE_ATTEMPTS: usize = 3;
+const SETTLE_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(20);
+const SETTLE_COMMIT_ACK_TIMEOUT: Duration = Duration::from_secs(5);
+
+// The exact row observed after the outcome UPDATE, while its lock is held.
+// MySQL can retain an earlier error on cancellation, so do not invent a receipt.
+type SettlementReceipt = (String, i64, i32, Option<String>, Option<String>, Option<String>);
+
+fn settlement_receipt_matches(expected: &SettlementReceipt, observed: &SettlementReceipt, lease: &aip_execution::Lease) -> bool {
+    expected == observed
+        && matches!(observed.0.as_str(), "SUCCEEDED" | "FAILED" | "CANCELLED" | "QUEUED")
+        && observed.1 == lease.epoch
+        && observed.2 == lease.attempt
+        && observed.3.is_none()
+}
 
 async fn bounded_heartbeat(deadline: tokio::time::Instant, beat: impl std::future::Future<Output = Result<()>>) -> Result<()> {
     tokio::time::timeout_at(deadline, beat).await.unwrap_or(Err("WIRE.DB_UNAVAILABLE"))
@@ -1139,9 +1154,9 @@ impl MysqlJobs {
                 }
             };
             worker.stop().await;
-            let output = result?;
-            self.admission(&lease, &grant).await?;
-            Ok(output)
+            // Settlement rechecks admission inside its outcome transaction.
+            // A transient database failure after worker stop must not replace the worker outcome.
+            result
         }
         .await;
         let code = result.as_ref().err().copied();
@@ -1159,7 +1174,52 @@ impl MysqlJobs {
         );
     }
 
-    async fn settle(&self, lease: &aip_execution::Lease, mut output: Result<Value>, retry: bool, after: Option<i64>) -> Result<()> {
+    async fn settle(&self, lease: &aip_execution::Lease, output: Result<Value>, retry: bool, after: Option<i64>) -> Result<()> {
+        let mut expected = None;
+        let mut last = "WIRE.DB_UNAVAILABLE";
+        for attempt in 0..SETTLE_ATTEMPTS {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(100 * 2u64.pow(attempt as u32 - 1))).await;
+            }
+            let mut attempted = None;
+            let result = tokio::time::timeout(
+                SETTLE_ATTEMPT_TIMEOUT,
+                self.settle_attempt(lease, output.clone(), retry, after, expected.as_ref(), &mut attempted),
+            )
+            .await;
+            if let Some(receipt) = attempted {
+                expected = Some(receipt);
+            }
+            match result {
+                Ok(Ok(())) => return Ok(()),
+                Ok(Err("WIRE.LEASE_LOST")) if expected.is_some() => return Err("WIRE.COMMIT_UNKNOWN"),
+                Ok(Err(code @ ("WIRE.DB_UNAVAILABLE" | "WIRE.COMMIT_UNKNOWN"))) => last = code,
+                Ok(Err(code)) => return Err(code),
+                Err(_) => last = if expected.is_some() { "WIRE.COMMIT_UNKNOWN" } else { "WIRE.DB_UNAVAILABLE" },
+            }
+        }
+        Err(if expected.is_some() { "WIRE.COMMIT_UNKNOWN" } else { last })
+    }
+
+    async fn settlement_receipt(&self, tx: &mut Transaction<'static>, lease: &aip_execution::Lease) -> Result<Option<SettlementReceipt>> {
+        tx.exec_first(
+            format!("SELECT state,lease_epoch,attempt,lease_owner,CAST(output AS CHAR),error FROM {} WHERE id=? AND owner=? FOR UPDATE", self.table("aip_jobs")),
+            (lease.run_id.to_string(), &lease.owner),
+        )
+        .await
+        .map_err(db)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn settle_attempt(
+        &self,
+        lease: &aip_execution::Lease,
+        mut output: Result<Value>,
+        retry: bool,
+        after: Option<i64>,
+        expected: Option<&SettlementReceipt>,
+        attempted: &mut Option<SettlementReceipt>,
+    ) -> Result<()> {
         // Recording a refusal or an observed process stop is allowed after revocation. No business capability runs here.
         let mut fenced = self.driver.begin_fenced_write_transaction(&self.fence, true).await.map_err(fence_error)?;
         let tx = fenced.as_mut().map_err(db)?;
@@ -1171,6 +1231,13 @@ impl MysqlJobs {
             .await
             .map_err(db)?;
         if !matches!(state.as_deref(), Some("RUNNING" | "CANCEL_REQUESTED")) {
+            if let Some(expected) = expected {
+                if let Some(observed) = self.settlement_receipt(tx, lease).await? {
+                    if settlement_receipt_matches(expected, &observed, lease) {
+                        return Ok(());
+                    }
+                }
+            }
             return Err("WIRE.LEASE_LOST");
         }
         let pending = self.pending(tx, &lease.run_id.to_string()).await?;
@@ -1214,7 +1281,13 @@ impl MysqlJobs {
         if !updated {
             return Err("WIRE.LEASE_LOST");
         }
-        Self::commit(fenced).await
+        let receipt = self.settlement_receipt(tx, lease).await?.ok_or("WIRE.LEASE_LOST")?;
+        if !settlement_receipt_matches(&receipt, &receipt, lease) {
+            return Err("WIRE.LEASE_LOST");
+        }
+        *attempted = Some(receipt);
+        // Only an acknowledged COMMIT or exact reconciliation can settle a run.
+        tokio::time::timeout(SETTLE_COMMIT_ACK_TIMEOUT, Self::commit(fenced)).await.unwrap_or(Err("WIRE.COMMIT_UNKNOWN"))
     }
 
     async fn run(self: Arc<Self>) {
@@ -2077,7 +2150,26 @@ operation job incrementJob {
         assert_eq!(changed, Some(1));
         let denied: Option<i64> = setup.query_first(format!("SELECT views FROM `{SOURCE}`.video WHERE id=11")).await.unwrap();
         assert_eq!(denied, Some(0));
-        runtime.settle(&next, Ok(json!({"count":1})), false, None).await.unwrap();
+        let mut receipt = None;
+        runtime.settle_attempt(&next, Ok(json!({"count":1})), false, None, None, &mut receipt).await.unwrap();
+        let expected = receipt.unwrap();
+        assert_eq!(expected.0, "SUCCEEDED");
+        assert!(expected.3.is_none());
+        // Simulate losing the acknowledgement of a committed settlement. Only
+        // the exact stored receipt for this attempt can be reconciled.
+        runtime.settle_attempt(&next, Ok(json!({"count":99})), false, None, Some(&expected), &mut None).await.unwrap();
+        let mut wrong = expected.clone();
+        wrong.2 += 1;
+        assert_eq!(
+            runtime.settle_attempt(&next, Ok(json!({"count":99})), false, None, Some(&wrong), &mut None).await,
+            Err("WIRE.LEASE_LOST")
+        );
+        let mut wrong = expected.clone();
+        wrong.4 = Some(r#"{"count":99}"#.to_owned());
+        assert_eq!(
+            runtime.settle_attempt(&next, Ok(json!({"count":99})), false, None, Some(&wrong), &mut None).await,
+            Err("WIRE.LEASE_LOST")
+        );
         let status = post(address, "/jobs/status", &contract, Some(1), json!({"id":id})).await;
         assert_eq!(status["run"]["state"], "SUCCEEDED");
         assert!(status["run"]["output"].is_null());
