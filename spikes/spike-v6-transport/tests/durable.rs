@@ -395,6 +395,72 @@ operation job http_hold {
         let state: String =
             db.query_one(&format!("SELECT state FROM {schema}.aip_effects WHERE run_id::text=$1"), &[&broken_id]).await.unwrap().get(0);
         assert_eq!(state, "UNKNOWN");
+
+        // Recreate a previously attempted job with an unresolved journal, then
+        // refuse admission before any worker can issue another provider request.
+        // Exercise both a revoked principal and an unreadable stored grant.
+        for (malformed, pending) in [(false, true), (true, true), (true, false)] {
+            let recovered = post(
+                server.address,
+                "/jobs/enqueue",
+                "owner",
+                &fp,
+                json!({"operation":"http_echo","input":{"text":"recover"},"key":format!("admission-{lang:?}-{malformed}-{pending}"),"delayMs":60000}),
+            )
+            .await;
+            assert_eq!(recovered["ok"], true, "{recovered}");
+            let id = recovered["run"]["id"].as_str().unwrap();
+            if pending {
+                assert_eq!(
+                    db.execute(
+                        &format!("INSERT INTO {schema}.aip_effects(run_id,effect_key,request_digest,state) SELECT $1::text::uuid,effect_key,request_digest,'PENDING' FROM {schema}.aip_effects WHERE run_id::text=$2"),
+                        &[&id, &broken_id],
+                    )
+                    .await
+                    .unwrap(),
+                    1
+                );
+            }
+            if malformed {
+                db.execute(&format!("UPDATE {schema}.aip_jobs SET grant_data='{{}}'::jsonb WHERE id::text=$1"), &[&id]).await.unwrap();
+            } else {
+                db.execute(&format!("UPDATE {schema}.aip_principals SET enabled=false WHERE issuer='test' AND subject='owner'"), &[]).await.unwrap();
+            }
+            db.execute(
+                &format!("UPDATE {schema}.aip_jobs SET attempt=1,max_attempts=2,lease_epoch=1,next_run_at=clock_timestamp() WHERE id::text=$1"),
+                &[&id],
+            )
+            .await
+            .unwrap();
+            let settled = tokio::time::timeout(Duration::from_secs(15), async {
+                loop {
+                    let row = db
+                        .query_one(&format!("SELECT state,error,attempt,output FROM {schema}.aip_jobs WHERE id::text=$1"), &[&id])
+                        .await
+                        .unwrap();
+                    if row.get::<_, String>(0) == "FAILED" {
+                        break row;
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            })
+            .await;
+            if !malformed {
+                db.execute(&format!("UPDATE {schema}.aip_principals SET enabled=true WHERE issuer='test' AND subject='owner'"), &[]).await.unwrap();
+            }
+            let row = settled.expect("refused recovered job must settle without waiting for lease expiry");
+            let expected = if pending { "WIRE.EFFECT_UNKNOWN" } else { "WIRE.UNAUTHENTICATED" };
+            assert_eq!(row.get::<_, Option<String>>(1).as_deref(), Some(expected));
+            assert_eq!(row.get::<_, i32>(2), 2);
+            assert!(row.get::<_, Option<Value>>(3).is_none());
+            assert_eq!(echo_count.load(Ordering::SeqCst), 2, "admission refusal must not invoke the provider");
+            if pending {
+                let state: String =
+                    db.query_one(&format!("SELECT state FROM {schema}.aip_effects WHERE run_id::text=$1"), &[&id]).await.unwrap().get(0);
+                assert_eq!(state, "PENDING");
+            }
+        }
+
         let req = broken_requests.lock().unwrap().join("\n");
         assert!(req.to_ascii_lowercase().contains("idempotency-key:"), "{req}");
         assert!(!req.contains("owner"), "provider request must not contain raw session token: {req}");
