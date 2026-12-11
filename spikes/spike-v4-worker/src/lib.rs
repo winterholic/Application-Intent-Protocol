@@ -818,7 +818,12 @@ async fn invoke_contract(
                 // A trusted host budget failure ends this invocation. Forwarding it to the worker
                 // lets an uncaught error change its code, or lets a catch return success instead.
                 // Worker-supplied done.error codes remain untrusted and keep their existing handling.
-                if reply.as_ref().is_err_and(|e| matches!(e.code, "WIRE.CALL_LIMIT" | "WIRE.DEADLINE_EXCEEDED" | "WIRE.OUTPUT_INVALID")) {
+                // A malformed aggregate result is a host invariant failure, not an
+                // ordinary child operation failure. A journaled nested job's known
+                // OUTPUT_INVALID must remain catchable by its parent.
+                if reply.as_ref().is_err_and(|e| {
+                    matches!(e.code, "WIRE.CALL_LIMIT" | "WIRE.DEADLINE_EXCEEDED") || (e.code == "WIRE.OUTPUT_INVALID" && m["op"] == "aggregate")
+                }) {
                     break reply;
                 }
                 if job_host.is_some() && reply.as_ref().is_err_and(|e| fatal_job_host_error(e.code)) {
