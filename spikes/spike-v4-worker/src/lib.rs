@@ -833,7 +833,14 @@ async fn invoke_contract(
                 }
             }
             Some("done") if m["invoke"] == json!(invoke_id) => {
+                // A late rejection is not evidence of an on-time business outcome either.
+                if Instant::now() > expires {
+                    break rej("WIRE.DEADLINE_EXCEEDED", format!("확장이 {}ms 안에 끝나지 않음", deadline.as_millis()));
+                }
                 if let Some(e) = m.get("error") {
+                    if e["code"] == "WIRE.EXTENSION_REJECTED" {
+                        break Err(write::rejection(e));
+                    }
                     // Only a durable job can be retried, so only there does the explicit request keep its code.
                     if job_host.is_some() && e["code"] == "WIRE.RETRY_LATER" {
                         // The extension may choose the wait (`afterMs`); it rides in the message because `Reject` is shared by every path.
@@ -842,11 +849,7 @@ async fn invoke_contract(
                             None => rej("WIRE.RETRY_LATER", RETRY_LATER_MESSAGE),
                         };
                     }
-                    break rej("WIRE.EXTENSION_ERROR", format!("확장 실패: {}", e["code"].as_str().unwrap_or("?")));
-                }
-                // 기한 뒤 도착한 완료는 성공으로 전달하지 않는다(F05).
-                if Instant::now() > expires {
-                    break rej("WIRE.DEADLINE_EXCEEDED", format!("확장이 {}ms 안에 끝나지 않음", deadline.as_millis()));
+                    break rej("WIRE.EXTENSION_ERROR", "확장 실행 실패");
                 }
                 let out = m["output"].clone();
                 break check_read_record(facts, &x["output"], &out, "출력", wire).map(|_| out);

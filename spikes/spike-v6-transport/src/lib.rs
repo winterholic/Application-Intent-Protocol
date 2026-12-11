@@ -119,6 +119,22 @@ fn shape_extension_failure(result: &mut Value, developer: bool) -> Option<String
     }
 }
 
+/// Read-side failures expose only a validated, intentional business refusal.
+fn read_extension_failure(error: Reject, generic: &str) -> Value {
+    let mut result = json!({"ok":false,"code":error.code,"msg":generic});
+    if error.code == "WIRE.EXTENSION_REJECTED" {
+        if let Some((code, text)) = spike_v4_worker::write::untag(&error.msg) {
+            if spike_v4_worker::write::valid_app_code(code) && spike_v4_worker::write::valid_reject_message(text) {
+                result["appCode"] = json!(code);
+                result["msg"] = json!(text);
+                return result;
+            }
+        }
+        result["code"] = json!("WIRE.EXTENSION_ERROR");
+    }
+    result
+}
+
 /// What the caller is told when external effects could not be undone after a failed write: the effects may still be in place.
 fn compensation_failed(steps: &[String]) -> Value {
     json!({"ok": false, "code": "WIRE.COMPENSATION_FAILED", "msg": format!("쓰기가 실패했고 외부 효과를 되돌리지 못한 단계가 있음: {}", steps.join(", "))})
@@ -2048,16 +2064,17 @@ async fn serve_request(
             worker.stop().await;
             let mut result = match output {
                 Ok(Ok(output)) => json!({ "ok": true, "output": output }),
-                Ok(Err(e)) => json!({ "ok": false, "code": e.code, "msg": "공식 읽기 확장 호출 거부" }),
+                Ok(Err(e)) => read_extension_failure(e, "공식 읽기 확장 호출 거부"),
                 Err(_) => json!({ "ok": false, "code": "WIRE.DEADLINE_EXCEEDED", "msg": "공식 읽기 확장 기한 초과" }),
             };
             if result["ok"] == true {
                 if let Some(fingerprint) = contract_fingerprint {
                     result["contractFingerprint"] = json!(&*fingerprint);
                 }
+            }
+            if result["ok"] == true || result["code"] == "WIRE.EXTENSION_REJECTED" {
                 if let Some(session) = session {
-                    let remaining = session.remaining_ms();
-                    if remaining == 0 {
+                    if session.remaining_ms() == 0 {
                         return reply(&mut w, &err("WIRE.TOKEN_EXPIRED", "읽는 동안 세션 만료")).await;
                     }
                 }
@@ -2178,7 +2195,7 @@ async fn serve_request(
                 &runtime.infrastructure.worker_launch,
             )
             .await;
-            if output["ok"] != true {
+            if output["ok"] != true && output["code"] != "WIRE.EXTENSION_REJECTED" {
                 return output;
             }
             let token = token.as_deref().unwrap();
@@ -2242,7 +2259,7 @@ async fn serve_request(
         worker.stop().await;
         match output {
             Ok(Ok(output)) => json!({"ok":true,"output":output}),
-            Ok(Err(e)) => json!({"ok":false,"code":e.code,"msg":"공식 읽기 확장 호출 거부"}),
+            Ok(Err(e)) => read_extension_failure(e, "공식 읽기 확장 호출 거부"),
             Err(_) => json!({"ok":false,"code":"WIRE.DEADLINE_EXCEEDED","msg":"공식 읽기 확장 기한 초과"}),
         }
     } else {
@@ -2265,6 +2282,12 @@ async fn serve_request(
             if path == "/read" {
                 result["maxAgeMs"] = json!(result["maxAgeMs"].as_u64().unwrap_or(0).min(remaining));
             }
+        }
+    }
+    if path == "/extension" && !write_extension && result["code"] == "WIRE.EXTENSION_REJECTED" {
+        if session.as_ref().is_some_and(|session| session.remaining_ms() == 0) {
+            std::mem::drop(db);
+            return reply(&mut w, &err("WIRE.TOKEN_EXPIRED", "읽는 동안 세션 만료")).await;
         }
     }
     let out = result.to_string();

@@ -69,6 +69,7 @@ fn step_error(code: &str) -> &'static str {
 pub(crate) fn data_error(code: &str) -> &'static str {
     match code {
         "WIRE.ACCESS_DENIED" => "WIRE.ACCESS_DENIED",
+        "WIRE.EXTENSION_REJECTED" => "WIRE.EXTENSION_REJECTED",
         "WIRE.NOT_FOUND" => "WIRE.NOT_FOUND",
         "WIRE.INVALID_STATE" => "WIRE.INVALID_STATE",
         "WIRE.CHECK_FAILED" => "WIRE.CHECK_FAILED",

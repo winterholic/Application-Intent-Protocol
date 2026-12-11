@@ -77,6 +77,17 @@ async fn invoke_inner(
                 Err(error) => json!({"ok":false,"code":error.code}),
             }
         }
+        Ok(Err(error)) if error.code == "WIRE.EXTENSION_REJECTED" => {
+            let now = match db.query_one("SELECT clock_timestamp()::text", &[]).await {
+                Ok(row) => row.get::<_, String>(0),
+                Err(_) => return json!({"ok":false,"code":"WIRE.DB_UNAVAILABLE"}),
+            };
+            let current = Caller { actor_id: caller.actor_id, now };
+            match authorize(db, facts, name, input, &current, wire).await {
+                Ok(()) => crate::read_extension_failure(error, "operation 실행 거부"),
+                Err(error) => json!({"ok":false,"code":error.code}),
+            }
+        }
         Ok(Err(error)) => json!({"ok":false,"code":error.code}),
         Err(_) => json!({"ok":false,"code":"WIRE.DEADLINE_EXCEEDED"}),
     }

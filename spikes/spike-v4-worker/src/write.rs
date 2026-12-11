@@ -113,7 +113,7 @@ pub fn split_detail(text: &str) -> (Option<&str>, &str) {
 }
 
 /// `ctx.reject(code, message)` of the worker: a refusal on business grounds. A code or text outside the limits is a bug of the extension.
-fn rejection(error: &Value) -> Reject {
+pub(crate) fn rejection(error: &Value) -> Reject {
     match (error["appCode"].as_str(), error["message"].as_str()) {
         (Some(code), Some(message)) if valid_app_code(code) && valid_reject_message(message) => {
             Reject { code: "WIRE.EXTENSION_REJECTED", msg: tagged(code, message) }

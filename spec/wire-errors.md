@@ -345,7 +345,7 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 
 `class` request, `retry` never
 
-- 원인: A write extension refused the call on business grounds with `ctx.reject(code, message)`. Everything the extension wrote was rolled back and no idempotency record is kept, so the same key may be sent again and the extension judges the state as it is then. The body carries `appCode`, the code the extension chose (upper-case letters, digits and `_`, at most 48 bytes), and `msg`, its text (at most 200 characters).
+- 원인: An extension explicitly refused the call on business grounds with `ctx.reject(code, message)`. For a transactional write extension, everything it wrote is rolled back and no successful idempotency record is kept. Read extensions and read operations have no business writes to roll back. Synchronous callers receive `appCode` (upper-case letters, digits and `_`, starts with a letter, at most 48 bytes) and `msg` (nonempty, at most 200 characters, no control or invisible formatting characters). A durable job records only the platform error code in its failed run and nested journal; earlier committed effects are **not** rolled back. Unknown effects, cancellation and authorization failures retain their existing precedence. A job business rejection is not an uncaught-exception retry.
 - 수정: Switch on `appCode` and show or act on `msg`; do not retry blindly: the same request is refused again until the business state changes.
 
 ### `WIRE.FIELD_NOT_EXPOSED`
