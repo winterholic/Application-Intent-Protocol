@@ -63,6 +63,12 @@ const SCHEDULE_TICK: Duration = Duration::from_secs(5);
 const OUTBOX_TICK: Duration = Duration::from_secs(1);
 const MESSAGES_PER_TICK: usize = 50;
 const MESSAGE_LEASE_MS: i64 = 30_000;
+// Match the PostgreSQL durable worker's outage budget, inside the 30-second lease.
+const HEARTBEAT_OUTAGE_TOLERANCE: Duration = Duration::from_secs(12);
+
+async fn bounded_heartbeat(deadline: tokio::time::Instant, beat: impl std::future::Future<Output = Result<()>>) -> Result<()> {
+    tokio::time::timeout_at(deadline, beat).await.unwrap_or(Err("WIRE.DB_UNAVAILABLE"))
+}
 
 fn db<T>(_: T) -> &'static str {
     "WIRE.DB_UNAVAILABLE"
@@ -1114,10 +1120,15 @@ impl MysqlJobs {
                     let mut timer = tokio::time::interval(Duration::from_millis(250));
                     let mut last = tokio::time::Instant::now();
                     loop {
-                        timer.tick().await;
-                        match self.beat(&lease, &grant).await {
+                        let deadline = last + HEARTBEAT_OUTAGE_TOLERANCE;
+                        let beat = bounded_heartbeat(deadline, async {
+                            timer.tick().await;
+                            self.beat(&lease, &grant).await
+                        })
+                        .await;
+                        match beat {
                             Ok(()) => last = tokio::time::Instant::now(),
-                            Err("WIRE.DB_UNAVAILABLE") if last.elapsed() < Duration::from_secs(12) => {}
+                            Err("WIRE.DB_UNAVAILABLE") if last.elapsed() < HEARTBEAT_OUTAGE_TOLERANCE => {}
                             Err(code) => return Err::<Value, _>(code),
                         }
                     }
@@ -1836,6 +1847,15 @@ impl JobHost {
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn stalled_heartbeat_cannot_outlive_the_outage_budget() {
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(20);
+        assert_eq!(bounded_heartbeat(deadline, std::future::pending()).await, Err("WIRE.DB_UNAVAILABLE"));
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+        assert_eq!(bounded_heartbeat(deadline, async { Ok(()) }).await, Ok(()));
+        assert_eq!(bounded_heartbeat(deadline, async { Err("WIRE.LEASE_LOST") }).await, Err("WIRE.LEASE_LOST"));
+    }
 
     #[test]
     fn nested_retry_markers_do_not_reopen_ambiguous_managed_failures() {
