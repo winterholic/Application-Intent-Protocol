@@ -1108,7 +1108,10 @@ impl MysqlJobs {
         let mut after = None;
         let result = async {
             let grant = grant.map_err(|_| "WIRE.UNAUTHENTICATED")?;
-            let (caller, public_id) = self.admission(&lease, &grant).await?;
+            // Admission has no running worker yet, so its database wait must
+            // also be bounded rather than consuming a dispatcher slot indefinitely.
+            let (caller, public_id) =
+                tokio::time::timeout(HEARTBEAT_OUTAGE_TOLERANCE, self.admission(&lease, &grant)).await.unwrap_or(Err("WIRE.DB_UNAVAILABLE"))?;
             let dir = self.workers.dir.to_str().ok_or("WIRE.BAD_CONFIGURATION")?;
             let mut worker =
                 spike_v4_worker::Worker::try_start_configured(self.workers.lang, dir, self.launch.clone()).await.map_err(|_| "WIRE.WORKER_FAILED")?;
