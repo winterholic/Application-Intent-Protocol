@@ -151,6 +151,47 @@ class PythonSdkTest(unittest.TestCase):
         self.assertEqual(client.session(), {"actorId": "42"})
         self.assertEqual([call[0] for call in server.calls], ["/session"])
 
+    def test_session_identity_and_expiry_metadata_match_authenticated_scope(self):
+        def client_for(token, actor, remaining):
+            return connect("http://aip", token, FP, transport=lambda *_: json.dumps({
+                "ok": True, "principal": {"actorId": actor}, "remainingMs": remaining
+            }).encode())
+        for actor in ("-9223372036854775808", "9223372036854775807", "00000000-0000-0000-0000-000000000001"):
+            self.assertEqual(client_for("t1", actor, 1).session(), {"actorId": actor})
+        self.assertEqual(client_for(None, None, None).session(), {"actorId": None})
+        for token, actor, remaining in [
+            (None, "42", None), (None, None, 1), ("t1", None, 1),
+            ("t1", "9223372036854775808", 1), ("t1", "-9223372036854775809", 1),
+            ("t1", "9" * 36, 1), ("t1", "42", None), ("t1", "42", 0),
+            ("t1", "42", True), ("t1", "42", float("inf")),
+        ]:
+            with self.assertRaises(AipError) as failure:
+                client_for(token, actor, remaining).session()
+            self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+
+    def test_capability_rediscovery_does_not_retain_previous_id_wire_or_token_catalog(self):
+        server = FakeServer()
+        fields = {"value": {"type": "Id"}}
+        catalog = {"ok": True, "contractFingerprint": FP, "operations": {
+            "inspect": {"input": {}, "output": fields, "lifetime": "sync"}
+        }}
+        server.script("/capabilities", {**catalog, "idWire": "safe-number-v13"},
+                      {**catalog, "idWire": "unknown"}, catalog,
+                      {**catalog, "operations": {"inspect": {"input": {}, "output": {"value": {"type": "Text"}}, "lifetime": "sync"}}})
+        server.script("/operation", {"ok": True, "contractFingerprint": FP, "output": {"value": 42}},
+                      {"ok": True, "contractFingerprint": FP, "output": {"value": "42"}},
+                      {"ok": True, "contractFingerprint": FP, "output": {"value": "renewed"}})
+        client = connect("http://aip", "t1", FP, transport=server)
+        self.assertEqual(client.operation("inspect", {}), {"value": 42})
+        with self.assertRaises(AipError) as failure:
+            client.discover()
+        self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+        self.assertEqual(client.operation("inspect", {}), {"value": "42"})
+        self.assertEqual(client.replace_session("t2"), [])
+        self.assertEqual(client.operation("inspect", {}), {"value": "renewed"})
+        discoveries = [call[1]["authorization"] for call in server.calls if call[0] == "/capabilities"]
+        self.assertEqual(discoveries, ["Bearer t1", "Bearer t1", "Bearer t1", "Bearer t2"])
+
     def test_every_request_declares_the_sdk_identity_header_and_the_version_is_exposed(self):
         import aip_sdk
 
@@ -776,7 +817,7 @@ class RequestIdTest(unittest.TestCase):
             self.assertIsNone(caught.exception.request_id, header)
 
     def test_invalid_request_id_body_is_discarded_or_replaced_by_safe_header(self):
-        for bad in (self.ID + "\n", self.ID + "\r", {}, 123, "short"):
+        for bad in (self.ID + "\n", self.ID + "\r", {}, 123, "short", None):
             for header in (None, self.ID):
                 response = {"ok": False, "code": "WIRE.BAD_VALUE", "requestId": bad}
                 with self.assertRaises(AipError) as caught:

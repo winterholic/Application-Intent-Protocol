@@ -112,7 +112,9 @@ def extension_rejection(result: Any) -> Optional[ExtensionRejected]:
     app_code, text = result.get("appCode"), result.get("msg")
     if not isinstance(app_code, str) or not isinstance(text, str):
         return None
-    return ExtensionRejected(app_code, text, _request_id(result) or (result.get("requestId") if isinstance(result.get("requestId"), str) else None), _retry(result))
+    body_id = result.get("requestId")
+    safe_id = body_id if isinstance(body_id, str) and _SAFE_REQUEST_ID.fullmatch(body_id) else None
+    return ExtensionRejected(app_code, text, _request_id(result) or safe_id, _retry(result))
 
 
 def created(index: int) -> dict:
@@ -587,10 +589,19 @@ class Client:
             raise AipError(response["code"], None, _request_id(response), _retry(response))
         principal = response.get("principal") if isinstance(response, dict) else None
         actor = principal.get("actorId") if isinstance(principal, dict) else None
-        if (not isinstance(response, dict) or response.get("ok") is not True
-                or not isinstance(principal, dict) or "actorId" not in principal
-                or (actor is not None and not (isinstance(actor, str) and _ACTOR_ID.fullmatch(actor)))
-                or (token and actor is None)):
+        remaining = response.get("remainingMs") if isinstance(response, dict) else None
+        if not isinstance(response, dict) or response.get("ok") is not True or not isinstance(principal, dict) or "actorId" not in principal:
+            raise AipError("CLIENT.PROTOCOL_ERROR", "세션 응답 계약 오류", _request_id(response))
+        if token is None:
+            valid = actor is None and "remainingMs" in response and remaining is None
+        else:
+            canonical = isinstance(actor, str) and len(actor) <= 36 and _ACTOR_ID.fullmatch(actor) is not None
+            if canonical and not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", actor):
+                canonical = len(actor) <= 20 and -(1 << 63) <= int(actor) < (1 << 63)
+            # Server milliseconds are integral; reject nonnumeric/expired metadata
+            # rather than binding a client to a malformed authenticated session.
+            valid = canonical and type(remaining) in (int, float) and 0 < remaining < float("inf")
+        if not valid:
             raise AipError("CLIENT.PROTOCOL_ERROR", "세션 응답 계약 오류", _request_id(response))
         return actor
 
@@ -628,7 +639,11 @@ class Client:
         if (self._pinned or self._pending) and served != self.contract_fingerprint:
             # An unsettled write belongs to its original deployment contract. Discovery must not retarget its retry.
             raise AipError("WIRE.CONTRACT_MISMATCH", "고정한 계약 또는 미확정 쓰기의 계약과 서버 계약이 다름", _request_id(response))
+        id_wire = response.get("idWire", "legacy")
+        if not isinstance(id_wire, str) or id_wire not in {"legacy", "safe-number-v13", "decimal-string-v13"}:
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid discovered Id wire", _request_id(response))
         self.contract_fingerprint = served
+        self._id_wire = id_wire
         # Optional field: engines before it was added omit it, and that is not a mismatch.
         served_protocol = response.get("protocol")
         if served_protocol is not None and _protocol_major(served_protocol) != _protocol_major(PROTOCOL):
@@ -637,9 +652,6 @@ class Client:
                 AipProtocolWarning(f"서버 protocol {shown!r}의 major가 이 SDK의 {PROTOCOL}과 다릅니다. 서버와 같은 릴리스의 SDK와 binding을 쓰십시오"),
                 stacklevel=2,
             )
-        id_wire = response.get("idWire")
-        if isinstance(id_wire, str) and id_wire in {"legacy", "safe-number-v13", "decimal-string-v13"}:
-            self._id_wire = id_wire
         operations = response.get("operations")
         if isinstance(operations, dict):
             self._operations = {
@@ -699,7 +711,7 @@ class Client:
             if previous is not None or attempt > 0:
                 response = {**response, "recovered": True}
             # A failed outcome names its request so that the rejection can be reported; a success carries nothing extra.
-            if response.get("ok") is False and response.get("requestId") != request_id:
+            if response.get("ok") is False and (response.get("requestId") != request_id or (request_id is None and "requestId" in response)):
                 response = dict(response)
                 if request_id is None:
                     response.pop("requestId", None)
@@ -774,6 +786,11 @@ class Client:
         if current is None or following != current:
             raise ScopeConflict()
         self._token = token
+        # A renewed credential may expose different operation capabilities.
+        # Keep the pinned/unfinished-write fingerprint; re-discover only before
+        # the next descriptor-dependent operation.
+        self._operations = {}
+        self._capabilities_loaded = False
         return self.retry_pending()
 
     # -- operations ---------------------------------------------------------------------------
