@@ -1,0 +1,64 @@
+//! Internal natural-key write reuses the same transaction and journal as direct SQL writes.
+use serde_json::json;
+use spike_v1_fixture::{load_str, Form};
+use spike_v2_read::{connect_with_url, id_wire::IdWire, plan::Caller, sqlgen};
+use spike_v3_write::conflict::UpsertSpec;
+use spike_v6_transport::{handle, handle_internal_upsert};
+
+const DB: &str = aip_test_support::test_database_url!();
+const SPEC: &str = r#"
+resource Member { fields { id: Id } }
+actor Member
+resource Counter {
+  fields { id: Id; owner: Member; code: Text(1..20); hits: Int(0..100) }
+  rows read when owner = actor
+  unique owner, code
+  expose create { allow owner = actor; fields owner, code, hits }
+  transition bump { from true; allow owner = actor; to hits = hits + 1 }
+  expose apply bump { target id; bulk maxRows 1 }
+}
+"#;
+
+#[tokio::test]
+async fn internal_upsert_journal_replays_once_and_cannot_be_replayed_by_public_apply() {
+    let schema = format!("aip_internal_upsert_{}", std::process::id());
+    sqlgen::set_schema(&schema);
+    let facts = load_str(SPEC, Form::A).unwrap_or_else(|errors| panic!("{errors:?}")).execution;
+    let mut db = connect_with_url(DB).await.unwrap();
+    for statement in sqlgen::create_ddl(&facts).unwrap() {
+        db.batch_execute(&statement).await.unwrap();
+    }
+    spike_v6_transport::prepare(&db).await;
+    db.batch_execute(&format!("INSERT INTO {schema}.member(id) VALUES (1),(2)")).await.unwrap();
+    let spec = UpsertSpec { resource: "Counter", key: &["owner", "code"], transition: "bump" };
+    let caller = Caller { actor_id: Some(1), now: "2026-12-11T00:00:00Z".into() };
+    let other = Caller { actor_id: Some(2), now: caller.now.clone() };
+    let candidate = json!({"owner":"1","code":"sku","hits":0});
+    let changed = json!({"owner":"1","code":"sku","hits":1});
+    let update = serde_json::Map::new();
+    let values = candidate.as_object().unwrap();
+    let wire = IdWire::DecimalString;
+    let first = handle_internal_upsert(&mut db, &facts, &spec, values, &update, &caller, wire, "create").await;
+    assert_eq!(first["ok"], true, "{first}");
+    let replay = handle_internal_upsert(&mut db, &facts, &spec, values, &update, &caller, wire, "create").await;
+    assert_eq!(replay["replayed"], true, "{replay}");
+    assert_eq!(first["created"], replay["created"]);
+    let second = handle_internal_upsert(&mut db, &facts, &spec, values, &update, &caller, wire, "update").await;
+    assert_eq!(second["changed"], json!([first["created"]]), "{second}");
+    let replay = handle_internal_upsert(&mut db, &facts, &spec, values, &update, &caller, wire, "update").await;
+    assert_eq!(replay["replayed"], true, "{replay}");
+    let mismatch = handle_internal_upsert(&mut db, &facts, &spec, changed.as_object().unwrap(), &update, &caller, wire, "update").await;
+    assert_eq!(mismatch["code"], "WIRE.IDEMPOTENCY_MISMATCH", "{mismatch}");
+    let refused = handle_internal_upsert(&mut db, &facts, &spec, values, &update, &other, wire, "update").await;
+    assert_eq!(refused["code"], "WIRE.FORBIDDEN", "{refused}");
+    let stored: String = db.query_one(&format!("SELECT request FROM {schema}.aip_idem WHERE key='update'"), &[]).await.unwrap().get(0);
+    let request: serde_json::Value = serde_json::from_str(&stored).unwrap();
+    let public = handle(&mut db, &facts, "/apply", &json!({"key":"update","request":request}), &caller, wire).await;
+    assert_eq!(public["ok"], false, "{public}");
+    assert!(public["replayed"].is_null(), "{public}");
+    let row = db.query_one(&format!("SELECT count(*),sum(hits)::bigint FROM {schema}.counter"), &[]).await.unwrap();
+    assert_eq!((row.get::<_, i64>(0), row.get::<_, i64>(1)), (1, 1));
+    let count: i64 = db.query_one(&format!("SELECT count(*) FROM {schema}.aip_idem"), &[]).await.unwrap().get(0);
+    assert_eq!(count, 2, "rejections must not settle journal claims");
+    db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
+}

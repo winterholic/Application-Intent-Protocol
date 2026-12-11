@@ -94,7 +94,7 @@ fn journal_error(error: aip_execution::encrypted_journal::Error) -> Reject {
     }
 }
 
-fn needs_crypto(facts: &Value) -> bool {
+pub(crate) fn needs_crypto(facts: &Value) -> bool {
     facts["resources"]
         .as_object()
         .into_iter()

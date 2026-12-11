@@ -165,6 +165,21 @@ pub async fn upsert_in(
     caller: &Caller,
     wire: IdWire,
 ) -> Result<UpsertOutcome, Reject> {
+    upsert_in_with_knobs(tx, facts, spec, candidate, update, caller, wire, &Knobs::default()).await
+}
+
+/// Server-owned write context; the journal caller supplies the ordinary audit and policy knobs.
+#[allow(clippy::too_many_arguments)]
+pub async fn upsert_in_with_knobs(
+    tx: &Transaction<'_>,
+    facts: &Value,
+    spec: &UpsertSpec<'_>,
+    candidate: &Map<String, Value>,
+    update: &Map<String, Value>,
+    caller: &Caller,
+    wire: IdWire,
+    knobs: &Knobs,
+) -> Result<UpsertOutcome, Reject> {
     let resource = spec.resource;
     let rf = &facts["resources"][resource];
     if !facts["externalStorage"].is_null()
@@ -198,9 +213,8 @@ pub async fn upsert_in(
     if isolation != "serializable" {
         return rej("WIRE.UNSUPPORTED", "upsert requires serializable transaction");
     }
-    let knobs = Knobs::default();
-    ensure_refs_readable(tx, facts, resource, &row, caller, &knobs, |_, _| " FOR SHARE OF t").await?;
-    match create_row_with_conflict(tx, facts, resource, &row, caller, &knobs, Some(spec.key)).await? {
+    ensure_refs_readable(tx, facts, resource, &row, caller, knobs, |_, _| " FOR SHARE OF t").await?;
+    match create_row_with_conflict(tx, facts, resource, &row, caller, knobs, Some(spec.key)).await? {
         CreateAttempt::Created(Some(id)) => Ok(UpsertOutcome::Created(id)),
         CreateAttempt::Created(None) => Err(internal("upsert created row without id")),
         CreateAttempt::Conflict => {
@@ -212,7 +226,7 @@ pub async fn upsert_in(
             let mut request = update.clone();
             request.insert("apply".into(), json!(name));
             request.insert("target".into(), json!({"ids":[emit_entity_id(id, wire)?]}));
-            let result = apply_in_with_wire(tx, facts, &Value::Object(request), caller, &knobs, wire).await?;
+            let result = apply_in_with_wire(tx, facts, &Value::Object(request), caller, knobs, wire).await?;
             Ok(UpsertOutcome::Updated(result))
         }
     }

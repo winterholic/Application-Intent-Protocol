@@ -298,6 +298,30 @@ async fn run_write(
     }))
 }
 
+/// Convert only the trusted internal operation result, before journal settlement and commit.
+async fn run_internal_upsert(
+    tx: &tokio_postgres::Transaction<'_>,
+    facts: &Value,
+    spec: &spike_v3_write::conflict::UpsertSpec<'_>,
+    req: &Value,
+    caller: &Caller,
+    knobs: &Knobs,
+    wire: IdWire,
+) -> Result<Value, Reject> {
+    use spike_v3_write::conflict::{upsert_in_with_knobs, UpsertOutcome};
+    let candidate = req["candidate"].as_object().ok_or_else(|| Reject { code: "WIRE.BAD_REQUEST", msg: "candidate required".into() })?;
+    let update = req["update"].as_object().ok_or_else(|| Reject { code: "WIRE.BAD_REQUEST", msg: "update required".into() })?;
+    let outcome = upsert_in_with_knobs(tx, facts, spec, candidate, update, caller, wire, knobs).await?;
+    let tags = [spec.resource];
+    let emit_all = |ids: Vec<spike_v2_read::id_wire::EntityId>| ids.into_iter().map(|id| emit_entity_id(id, wire)).collect::<Result<Vec<_>, _>>();
+    match outcome {
+        UpsertOutcome::Created(id) => Ok(json!({"ok":true,"created":emit_entity_id(id, wire)?,"tags":tags})),
+        UpsertOutcome::Updated(applied) => {
+            Ok(json!({"ok":true,"changed":emit_all(applied.changed)?,"unchanged":emit_all(applied.unchanged)?,"tags":tags}))
+        }
+    }
+}
+
 /// compose 요청(top-level이거나 묶음의 연산) 하나가 바꿀 수 있는 resource. compose가 아니면 비어 있다.
 fn compose_tags(facts: &Value, req: &Value) -> Vec<String> {
     let mut out = vec![];
@@ -333,21 +357,62 @@ fn bundle_tags(facts: &Value, req: &Value) -> Vec<String> {
     out
 }
 
+enum SqlWrite<'a> {
+    Standard,
+    InternalUpsert(&'a spike_v3_write::conflict::UpsertSpec<'a>),
+}
+
+/// Internal experiment only. No HTTP or definition-language route constructs this spec.
+/// A distinct principal namespace prevents public /apply or /status from replaying this result.
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub async fn handle_internal_upsert(
+    db: &mut Client,
+    facts: &Value,
+    spec: &spike_v3_write::conflict::UpsertSpec<'_>,
+    candidate: &serde_json::Map<String, Value>,
+    update: &serde_json::Map<String, Value>,
+    caller: &Caller,
+    wire: IdWire,
+    key: &str,
+) -> Value {
+    if !facts["externalStorage"].is_null() || encryption::needs_crypto(facts) || encryption::get_runtime_crypto().is_some() {
+        return json!({"ok":false,"code":"WIRE.ADAPTER_UNSUPPORTED"});
+    }
+    let body = json!({
+        "key":key,
+        "request":{
+            "internalUpsert": {"resource":spec.resource,"key":spec.key,"transition":spec.transition},
+            "definition":spike_v1_fixture::digest(facts),
+            "candidate":candidate,
+            "update":update
+        }
+    });
+    handle_sql_write(db, facts, &body, caller, wire, &SqlWrite::InternalUpsert(spec)).await
+}
+
 async fn handle_apply(db: &mut Client, facts: &Value, body: &Value, caller: &Caller, wire: IdWire) -> Value {
+    handle_sql_write(db, facts, body, caller, wire, &SqlWrite::Standard).await
+}
+
+async fn handle_sql_write(db: &mut Client, facts: &Value, body: &Value, caller: &Caller, wire: IdWire, action: &SqlWrite<'_>) -> Value {
     let Some(key) = body["key"].as_str().filter(|k| valid_key(k)) else {
         return json!({ "ok": false, "code": "WIRE.BAD_REQUEST", "msg": "key 필요" });
     };
     let req = &body["request"];
-    let principal = principal_key(caller.actor_id, wire);
+    let principal = match action {
+        SqlWrite::Standard => principal_key(caller.actor_id, wire),
+        SqlWrite::InternalUpsert(_) => format!("internal-upsert:{}", principal_key(caller.actor_id, wire)),
+    };
     // This handler owns a SQL-only, idempotent transaction; bounded retries cover fully rolled-back deadlocks at either isolation level.
     // Callback-backed write extensions use a separate path and never enter this loop.
-    let serializable = spike_v3_write::write_needs_serializable(facts, req);
+    let serializable = matches!(action, SqlWrite::InternalUpsert(_)) || spike_v3_write::write_needs_serializable(facts, req);
     let started = std::time::Instant::now();
     let commit_sent = std::sync::atomic::AtomicBool::new(false);
     let operation = async {
         let mut attempt = 0;
         loop {
-            let result = apply_attempt(db, facts, key, req, &principal, caller, wire, serializable, &commit_sent, started).await;
+            let result = apply_attempt(db, facts, key, req, &principal, caller, wire, serializable, &commit_sent, started, action).await;
             let retry = result["code"] == "WIRE.CONFLICT"
                 && result["msg"]
                     .as_str()
@@ -380,6 +445,7 @@ async fn apply_attempt(
     serializable: bool,
     commit_sent: &std::sync::atomic::AtomicBool,
     started: std::time::Instant,
+    action: &SqlWrite<'_>,
 ) -> Value {
     let s = sqlgen::schema();
     let tx = match db.transaction().await {
@@ -474,7 +540,11 @@ async fn apply_attempt(
     if let Err(error) = spike_v3_write::refresh_write_timeout(&tx, started).await {
         return err(error);
     }
-    let result = match run_write(&tx, facts, &write_req, caller, &knobs, wire).await {
+    let executed = match action {
+        SqlWrite::Standard => run_write(&tx, facts, &write_req, caller, &knobs, wire).await,
+        SqlWrite::InternalUpsert(spec) => run_internal_upsert(&tx, facts, spec, &write_req, caller, &knobs, wire).await,
+    };
+    let result = match executed {
         Ok(result) => result,
         Err(e) => return err(spike_v3_write::before_commit_rejection(&tx, e)),
     };
