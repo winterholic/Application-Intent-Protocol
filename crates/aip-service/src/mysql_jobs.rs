@@ -2333,6 +2333,29 @@ operation job incrementJob {
         assert_eq!(post(address, "/jobs/result", &contract, Some(1), json!({"id":withheld_id})).await["output"], json!({"count":2}));
         assert_eq!(setup.query_first::<i64, _>(format!("SELECT views FROM `{SOURCE}`.video WHERE id=10")).await.unwrap(), Some(1));
 
+        // A cancellation acknowledgement can also be lost after COMMIT. The
+        // cancelled receipt must retain the earlier retry error and attempt.
+        let mut cancelled_request = request.clone();
+        cancelled_request["key"] = json!("cancel-ack-loss");
+        let accepted = post(address, "/jobs/enqueue", &contract, Some(1), cancelled_request).await;
+        let cancelled_id = accepted["run"]["id"].as_str().unwrap();
+        let before_retry = store.claim(&mut conn, "test-dispatcher-cancel-first").await.unwrap().unwrap();
+        assert_eq!(before_retry.run_id.to_string(), cancelled_id);
+        assert!(store.retry(&mut conn, &before_retry, "WIRE.RETRY_LATER").await.unwrap());
+        setup.exec_drop(format!("UPDATE `{META}`.aip_jobs SET next_run_at=UTC_TIMESTAMP(6) WHERE id=?"), (cancelled_id,)).await.unwrap();
+        let cancel_lease = store.claim(&mut conn, "test-dispatcher-cancel-second").await.unwrap().unwrap();
+        assert_eq!(cancel_lease.run_id.to_string(), cancelled_id);
+        assert_eq!(cancel_lease.attempt, 2);
+        assert_eq!(store.cancel(&mut conn, cancelled_id, &cancel_lease.owner).await.unwrap().unwrap().state, "CANCEL_REQUESTED");
+        commit_fault.arm(DROP_COMMIT_ACK);
+        runtime.settle(&cancel_lease, Err("WIRE.WORKER_FAILED"), false, None).await.unwrap();
+        commit_fault.confirm(DROP_COMMIT_ACK).await;
+        let cancelled_status = store.status(&mut conn, cancelled_id, &cancel_lease.owner).await.unwrap().unwrap();
+        assert_eq!(cancelled_status.state, "CANCELLED");
+        assert_eq!(cancelled_status.attempt, 2);
+        assert_eq!(cancelled_status.error.as_deref(), Some("WIRE.RETRY_LATER"));
+        assert!(cancelled_status.output.is_none());
+
         let mut uncertain = request.clone();
         uncertain["key"] = json!("uncertain-settlement");
         let accepted = post(address, "/jobs/enqueue", &contract, Some(1), uncertain).await;
