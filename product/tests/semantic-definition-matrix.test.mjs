@@ -542,3 +542,112 @@ assert replay["ok"] and replay["replayed"], replay
     await f.stop();
   }
 });
+
+test("declared fullText agrees across authenticated HTTP and generated SDKs without exposing hidden rows", { timeout: 120_000 }, async () => {
+  const definition = PRE + `
+resource Article {
+  fields { id: Id; owner: Member; body: Text?; secret: Text }
+  rows read when owner = actor
+  field secret read when false
+  expose read { select id, body, secret; filter body.fullText; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+}
+`;
+  const sdkImport = join(root, "product/sdk/index.ts");
+  const f = await startFixture({ definition, sdkImport, python: true, seed: SEED_M +
+    "INSERT INTO ${S}.member(id) VALUES (2);" +
+    "INSERT INTO ${S}.article(id,owner_id,body,secret) VALUES (1,1,'Rust database','x'),(2,1,'DATABASE, rust!','x'),(3,1,'rustacean database','x'),(4,2,'Rust database','x'),(5,1,NULL,'rust database'),(6,1,'Rust only','x'),(7,1,'rust OR database','x');" });
+  try {
+    const { connect } = await import(sdkImport);
+    const { contract } = await import(join(f.dir, "binding.ts"));
+    const client = connect(f.base, f.tokens.user, contract);
+    const query = (value) => ({ read: "Article", select: ["id"], filter: [{ field: "body", op: "fullText", value }], sort: [{ field: "id" }] });
+    const queries = ["rust database", "RUST", "rust OR database", "rustacean", "missing", "!!!"].map(query);
+    const expected = [["1", "2", "7"], ["1", "2", "6", "7"], ["7"], ["3"], [], []];
+    for (const [i, q] of queries.entries()) {
+      const raw = await f.post("/read", { query: q });
+      assert.equal(raw.body.ok, true, JSON.stringify(raw.body));
+      assert.deepEqual(raw.body.rows.map((row) => row.id), expected[i]);
+      assert.deepEqual((await client.read(q)).rows, raw.body.rows);
+    }
+    for (const value of ["", "   ", "x".repeat(201), 42, null]) {
+      const raw = await f.post("/read", { query: query(value) });
+      assert.equal(raw.body.ok, false, JSON.stringify(raw.body));
+    }
+    const denied = await f.post("/read", { query: { ...query("rust database"), filter: [{ field: "secret", op: "fullText", value: "rust database" }] } });
+    assert.equal(denied.body.ok, false, JSON.stringify(denied.body));
+    writeFileSync(join(f.dir, "full-text.ts"), `
+import { connect } from ${JSON.stringify(sdkImport)};
+import { contract } from "./binding.ts";
+const c = connect(${JSON.stringify(f.base)}, ${JSON.stringify(f.tokens.user)}, contract);
+void c.read({ read: "Article", select: ["id"], filter: [{ field: "body", op: "fullText", value: "rust database" }] });
+// @ts-expect-error fullText takes text, not a number
+void c.read({ read: "Article", select: ["id"], filter: [{ field: "body", op: "fullText", value: 42 }] });
+// @ts-expect-error undeclared fullText on a guarded field
+void c.read({ read: "Article", select: ["id"], filter: [{ field: "secret", op: "fullText", value: "rust" }] });
+`);
+    writeFileSync(join(f.dir, "package.json"), '{"private":true,"type":"module"}\n');
+    run(join(root, "spikes/spike-0-ts/node_modules/.bin/tsc"), ["--noEmit", "--strict", "--target", "esnext", "--module", "nodenext", "--moduleResolution", "nodenext", "--allowImportingTsExtensions", "--skipLibCheck", join(f.dir, "full-text.ts")], { cwd: f.dir });
+    writeFileSync(join(f.dir, "full-text.py"), `
+import sys, json
+sys.path.insert(0, ${JSON.stringify(join(root, "product/python"))})
+from aip_sdk import connect
+from binding import CONTRACT_FINGERPRINT, read_article
+c = connect(${JSON.stringify(f.base)}, ${JSON.stringify(f.tokens.user)}, CONTRACT_FINGERPRINT)
+queries = json.loads(${JSON.stringify(JSON.stringify(queries))})
+print(json.dumps([[row["id"] for row in read_article(c, query)] for query in queries]))
+`);
+    const py = run("python3", [join(f.dir, "full-text.py")], { cwd: f.dir });
+    assert.deepEqual(JSON.parse(py), expected);
+  } finally {
+    await f.stop();
+  }
+});
+
+test("direct compound transition uses pre-state operands and rolls back all targets and journal claims", { timeout: 120_000 }, async () => {
+  const definition = PRE + `
+resource Wallet {
+  fields { id: Id; owner: Member; credits: Int(0..100); fee: Int(1..9); balance: Decimal(5,2) }
+  rows read when owner = actor
+  transition adjust {
+    input { qty: Int(1..9) }
+    allow owner = actor; from true
+    to credits = credits + input.qty - this.fee; fee = 1; balance = balance + "1.50" - "1.50"
+  }
+  expose apply adjust { target id; bulk maxRows 3 }
+}
+`;
+  assert.equal(checkOutcome(definition), "pass");
+  const sdkImport = join(root, "product/sdk/index.ts");
+  const f = await startFixture({ definition, sdkImport, seed: SEED_M +
+    "INSERT INTO ${S}.wallet(id,owner_id,credits,fee,balance) VALUES (1,1,10,3,1.25),(2,1,99,1,2.50),(3,1,20,2,999.99);" });
+  try {
+    const { connect } = await import(sdkImport);
+    const { contract } = await import(join(f.dir, "binding.ts"));
+    const client = connect(f.base, f.tokens.user, contract);
+    const request = (ids, qty = 5) => ({ apply: "Wallet.adjust", target: { ids }, input: { qty } });
+    const snapshot = () => f.sql("SELECT id || '|' || credits || '|' || fee || '|' || balance::text FROM ${S}.wallet ORDER BY id");
+    const initial = snapshot();
+    for (const id of ["2", "3"]) {
+      const key = "direct-compound-reject-" + id;
+      const rejected = await f.post("/apply", { request: request(["1", id]), key });
+      assert.equal(rejected.body.ok, false, JSON.stringify(rejected.body));
+      assert.equal(rejected.body.code, "WIRE.BAD_VALUE");
+      assert.equal(snapshot(), initial);
+      assert.equal(f.sql("SELECT count(*) FROM ${S}.aip_idem WHERE key='" + key + "'").trim(), "0");
+    }
+    const key = "direct-compound-success";
+    const good = await client.apply(request(["1"]), { key });
+    assert.equal(good.ok, true, JSON.stringify(good));
+    const expected = initial.replace("1|10|3|1.25", "1|12|1|1.25");
+    assert.notEqual(initial, expected);
+    assert.equal(snapshot(), expected);
+    const replay = await client.apply(request(["1"]), { key });
+    assert.equal(replay.replayed, true);
+    assert.equal(snapshot(), expected);
+    const mismatch = await client.apply(request(["1"], 6), { key });
+    assert.equal(mismatch.code, "WIRE.IDEMPOTENCY_MISMATCH");
+    assert.equal(snapshot(), expected);
+  } finally {
+    await f.stop();
+  }
+});
