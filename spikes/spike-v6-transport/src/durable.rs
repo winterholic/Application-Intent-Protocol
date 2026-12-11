@@ -1388,6 +1388,12 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
 /// Settlement of one run after its worker stopped. Each attempt opens its own transaction.
 const SETTLE_ATTEMPTS: usize = 3;
 const SETTLE_BACKOFF: Duration = Duration::from_millis(100);
+// The existing settlement SQL timeout does not bound a lost network response.
+const SETTLE_COMMIT_ACK_TIMEOUT: Duration = Duration::from_secs(5);
+
+async fn settlement_acknowledged<E>(commit: impl std::future::Future<Output = std::result::Result<(), E>>, timeout: Duration) -> bool {
+    matches!(tokio::time::timeout(timeout, commit).await, Ok(Ok(())))
+}
 
 enum Settlement {
     /// The run's end was decided and recorded (or there was nothing left to record). `state` and `code` are what metrics and spans report.
@@ -1506,13 +1512,13 @@ async fn settle_attempt(
             }
             Err(_) => return Settlement::Transient("cancel update"),
         }
-        return match tx.commit().await {
-            Ok(()) => {
-                let _ = db.release().await;
-                Settlement::Decided { state, code }
-            }
-            Err(_) => Settlement::AckUnknown(OutcomeExpectation { state, code, output: None }),
-        };
+        if settlement_acknowledged(tx.commit(), SETTLE_COMMIT_ACK_TIMEOUT).await {
+            let _ = db.release().await;
+            return Settlement::Decided { state, code };
+        }
+        // A timed-out COMMIT may already have succeeded. The next attempt
+        // checks the exact owner, epoch, attempt and stored outcome.
+        return Settlement::AckUnknown(OutcomeExpectation { state, code, output: None });
     }
     let checked = async {
         guard(&tx, rt, grant).await?;
@@ -1601,7 +1607,7 @@ async fn settle_attempt(
         // A failed statement aborted the transaction: committing it would record nothing.
         Err(_) => return Settlement::Transient("outcome update"),
     }
-    if tx.commit().await.is_err() {
+    if !settlement_acknowledged(tx.commit(), SETTLE_COMMIT_ACK_TIMEOUT).await {
         eprintln!("{{\"event\":\"job_outcome_commit_unknown\",\"id\":\"{}\",\"epoch\":{}}}", lease.run_id, lease.epoch);
         return Settlement::AckUnknown(OutcomeExpectation { state: job_state, code: job_code, output: expected_output });
     }
@@ -2280,6 +2286,14 @@ mod safety_tests {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
         assert_eq!(bounded_heartbeat(deadline, async { Ok(()) }).await, Ok(()));
         assert_eq!(bounded_heartbeat(deadline, async { Err("WIRE.LEASE_LOST") }).await, Err("WIRE.LEASE_LOST"));
+    }
+
+    #[tokio::test]
+    async fn settlement_commit_ack_wait_is_bounded_without_claiming_failure() {
+        let short = Duration::from_millis(20);
+        assert!(!settlement_acknowledged(std::future::pending::<std::result::Result<(), ()>>(), short).await);
+        assert!(!settlement_acknowledged(async { Err(()) }, short).await);
+        assert!(settlement_acknowledged(async { Ok::<(), ()>(()) }, short).await);
     }
 
     #[test]
