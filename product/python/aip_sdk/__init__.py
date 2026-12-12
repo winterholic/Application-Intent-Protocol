@@ -51,14 +51,15 @@ def _protocol_major(value: Any) -> Optional[int]:
 _FINGERPRINT = re.compile(r"^[a-f0-9]{64}$")
 _ACTOR_ID = re.compile(r"^(0|[1-9][0-9]*|-[1-9][0-9]*|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$")
 # A write whose commit could not be confirmed is resent with the same key and body.
-_UNSETTLED = {"WIRE.COMMIT_UNKNOWN", "WIRE.INTERNAL"}
+# A corrupted encrypted receipt can represent an already committed request.
+_UNSETTLED = {"WIRE.COMMIT_UNKNOWN", "WIRE.INTERNAL", "WIRE.ENCRYPTION_CORRUPTED"}
 # Rejections before execution say nothing about whether an earlier attempt with the key committed. That includes the codes the
 # server gives before it reads the idempotency record (rate limit, deployment fence, concurrency caps): a retry that gets one of
 # them must stay unsettled, or a write that did commit is reported as failed and the caller resends it under a new key.
 _NOT_EXECUTED = {
     "WIRE.TOKEN_EXPIRED", "WIRE.UNAUTHENTICATED", "WIRE.BAD_REQUEST", "WIRE.PAYLOAD_TOO_LARGE", "WIRE.NOT_FOUND", "WIRE.CONTRACT_MISMATCH", "WIRE.CONTRACT_REQUIRED",
     "WIRE.ORIGIN_NOT_ALLOWED", "WIRE.REQUEST_TIMEOUT", "WIRE.DB_UNAVAILABLE", "WIRE.WORKER_BUSY", "WIRE.DEADLINE_EXCEEDED", "WIRE.CONFLICT",
-    "WIRE.RATE_LIMITED", "WIRE.SERVER_BUSY", "WIRE.CIRCUIT_OPEN", "WIRE.DEPLOYMENT_CHANGED", "WIRE.SCHEMA_MISMATCH",
+    "WIRE.RATE_LIMITED", "WIRE.SERVER_BUSY", "WIRE.CIRCUIT_OPEN", "WIRE.DEPLOYMENT_CHANGED", "WIRE.SCHEMA_MISMATCH", "WIRE.ENCRYPTION_UNAVAILABLE",
 }
 _CONTRACT_PATHS = {"/read", "/apply", "/status", "/extension", "/operation"}
 _MANAGED_PREFIXES = ("/jobs/", "/files/", "/events/read", "/messages/", "/rag/", "/objects/")
@@ -897,6 +898,7 @@ def _job_run(reply: dict, expected_id: Optional[str] = None, expected_operation:
             or ((require_state or require_typed_receipt or "state" in run or "status" in run)
                 and (not isinstance(state, str) or state not in _JOB_STATES))
             or ("state" in run and "status" in run and run["state"] != run["status"])
+            or (run.get("error") is not None and (not isinstance(run["error"], str) or len(run["error"]) > 256))
             or ((require_typed_receipt or "attempt" in run)
                 and (type(run.get("attempt")) is not int or not 0 <= run["attempt"] <= (1 << 53) - 1))):
         raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job response", _request_id(reply))

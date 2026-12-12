@@ -286,10 +286,12 @@ function validWriteResponse(res: any, wire?: IdWireKind, extensionWrite = false,
   return appliedIds(res, typeof request?.apply === "string" ? request.apply.split(".")[0] : undefined, request?.target?.ids);
 }
 
-const UNSETTLED = new Set(["WIRE.COMMIT_UNKNOWN", "WIRE.INTERNAL"]);
+// A corrupted encrypted receipt can be a committed request whose fingerprint
+// cannot be verified. Do not release its key as a definite rejection.
+const UNSETTLED = new Set(["WIRE.COMMIT_UNKNOWN", "WIRE.INTERNAL", "WIRE.ENCRYPTION_CORRUPTED"]);
 // 실행 전 거부나 이번 시도의 rollback은 같은 키의 이전 커밋 여부를 알려 주지 않는다. 서버가 멱등 기록을 보기 전에 돌려주는 코드(요청 한도,
 // 배포 fence, 동시 실행 상한)도 여기 든다. 빠지면 응답 유실 뒤 재시도가 이 코드를 받을 때 이미 커밋된 쓰기를 실패로 보고한다.
-const NOT_EXECUTED = new Set(["WIRE.TOKEN_EXPIRED", "WIRE.UNAUTHENTICATED", "WIRE.BAD_REQUEST", "WIRE.PAYLOAD_TOO_LARGE", "WIRE.NOT_FOUND", "WIRE.CONTRACT_MISMATCH", "WIRE.CONTRACT_REQUIRED", "WIRE.ORIGIN_NOT_ALLOWED", "WIRE.REQUEST_TIMEOUT", "WIRE.DB_UNAVAILABLE", "WIRE.WORKER_BUSY", "WIRE.DEADLINE_EXCEEDED", "WIRE.CONFLICT", "WIRE.RATE_LIMITED", "WIRE.SERVER_BUSY", "WIRE.CIRCUIT_OPEN", "WIRE.DEPLOYMENT_CHANGED", "WIRE.SCHEMA_MISMATCH"]);
+const NOT_EXECUTED = new Set(["WIRE.TOKEN_EXPIRED", "WIRE.UNAUTHENTICATED", "WIRE.BAD_REQUEST", "WIRE.PAYLOAD_TOO_LARGE", "WIRE.NOT_FOUND", "WIRE.CONTRACT_MISMATCH", "WIRE.CONTRACT_REQUIRED", "WIRE.ORIGIN_NOT_ALLOWED", "WIRE.REQUEST_TIMEOUT", "WIRE.DB_UNAVAILABLE", "WIRE.WORKER_BUSY", "WIRE.DEADLINE_EXCEEDED", "WIRE.CONFLICT", "WIRE.RATE_LIMITED", "WIRE.SERVER_BUSY", "WIRE.CIRCUIT_OPEN", "WIRE.DEPLOYMENT_CHANGED", "WIRE.SCHEMA_MISMATCH", "WIRE.ENCRYPTION_UNAVAILABLE"]);
 
 export class WriteUnsettled extends Error {
   /** spec/client-errors.md의 레지스트리 코드. Python SDK의 같은 이름 예외와 같은 값이다. */

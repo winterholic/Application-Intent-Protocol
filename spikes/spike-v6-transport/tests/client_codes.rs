@@ -101,3 +101,33 @@ fn the_shared_codes_are_raised_by_both_sdks() {
         assert!(!python.contains(code), "{code} is documented as TypeScript only but the Python SDK raises it");
     }
 }
+
+/// These sets control whether a response is sufficient to discard a pending
+/// write. The registry's generic retry hints cannot substitute for this
+/// distinction: an earlier attempt may have committed.
+#[test]
+fn write_uncertainty_sets_match_between_sdks() {
+    let sources = sdk_sources();
+    let source = |file: &str| sources.iter().find(|(name, _)| name == file).expect("SDK source").1.as_str();
+    fn quoted_codes(text: &str, start: &str, end: &str) -> BTreeSet<String> {
+        let body = text.split_once(start).expect("set declaration").1.split_once(end).expect("set terminator").0;
+        body.split('"').skip(1).step_by(2).map(str::to_owned).collect()
+    }
+    let ts = source("transport.ts");
+    let py = source("aip_sdk/__init__.py");
+    let uncertain = quoted_codes(ts, "const UNSETTLED = new Set([", "]);");
+    let refused = quoted_codes(ts, "const NOT_EXECUTED = new Set([", "]);");
+    assert_eq!(uncertain, quoted_codes(py, "_UNSETTLED = {", "}"));
+    assert_eq!(refused, quoted_codes(py, "_NOT_EXECUTED = {", "}"));
+    assert!(uncertain.contains("WIRE.COMMIT_UNKNOWN"));
+    assert!(uncertain.contains("WIRE.ENCRYPTION_CORRUPTED"));
+    assert!(refused.contains("WIRE.ENCRYPTION_UNAVAILABLE"));
+    assert!(uncertain.is_disjoint(&refused));
+    // A failed compensation is a known failure with possibly remaining
+    // effects: surface it, never automatically resend the extension.
+    assert!(!uncertain.contains("WIRE.COMPENSATION_FAILED"));
+    assert!(!refused.contains("WIRE.COMPENSATION_FAILED"));
+    for code in uncertain.iter().chain(refused.iter()) {
+        assert!(spike_v6_transport::wire_codes::lookup(code).is_some(), "{code}");
+    }
+}

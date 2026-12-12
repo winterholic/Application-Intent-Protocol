@@ -114,8 +114,8 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 
 `class` outcome, `retry` check-first
 
-- 원인: A job was asked to cancel, but its worker has not confirmed that it stopped.
-- 수정: Read `/jobs/status` until the job has a final status before assuming it stopped.
+- 원인: A job's worker exit or configured resource cleanup could not be confirmed, or cancellation encountered an unresolved effect.
+- 수정: Read `/jobs/status` and inspect the worker and effect journal with the operator. Even FAILED with this code does not prove the worker or external effect stopped. Do not enqueue a replacement blindly.
 
 ### `WIRE.CAPABILITY_DENIED`
 
@@ -317,8 +317,8 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 
 `class` server, `retry` never
 
-- 원인: The encrypted cell payload or authentication tag is corrupted or tampered.
-- 수정: Operator: verify database integrity and encryption key consistency. The data cannot be decrypted.
+- 원인: An encrypted cell or retained request fingerprint has an invalid format or failed integrity verification.
+- 수정: Operator: verify database integrity and encryption key consistency. If a write receipt cannot be verified, retain the original key and request; do not submit a replacement until its outcome is reconciled.
 
 ### `WIRE.ENCRYPTION_UNAVAILABLE`
 
@@ -387,8 +387,8 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 
 `class` contract, `retry` never
 
-- 원인: An extension implementation changed after the job was queued.
-- 수정: Queue the job again.
+- 원인: An extension implementation changed after the job was queued or while an attempt was active.
+- 수정: Inspect the original job and effect journal before enqueueing a replacement under the new implementation. An earlier attempt may already have produced effects.
 
 ### `WIRE.INPUT_BINDING`
 
