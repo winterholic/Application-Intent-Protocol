@@ -145,7 +145,7 @@ fn type_problem(facts: &Value, field: &Value, column: &ColumnInfo) -> Option<Str
             _ => Some(format!("enum은 ENUM·CHAR·VARCHAR 컬럼이어야 함(실제 {})", column.column_type)),
         };
     }
-    if let Some((precision, scale)) = decimal_of(base) {
+    if let Some((precision, scale)) = spike_v2_read::scalar::decimal_type(base) {
         let expected = format!("decimal({precision},{scale})");
         return (column.column_type != expected).then(|| format!("{expected} 컬럼이어야 함(실제 {})", column.column_type));
     }
@@ -156,14 +156,19 @@ fn type_problem(facts: &Value, field: &Value, column: &ColumnInfo) -> Option<Str
                 return Some(format!("문자열 컬럼이어야 함(실제 {})", column.column_type));
             }
             // A declared maximum longer than the column would make writes fail (or truncate under a lax sql_mode).
-            let declared_max = field["range"].as_array().and_then(|range| range.get(1)).and_then(Value::as_i64);
-            match (declared_max, column.max_chars) {
-                (Some(max), Some(actual)) if max as u64 > actual => Some(format!("AIP 최대 길이 {max}가 컬럼 길이 {actual}보다 큼")),
-                _ => None,
-            }
+            column.max_chars.and_then(|max| crate::physical_domain::text_problem(field, max))
         }
-        "Int" => (!INTEGER_TYPES.contains(&column.data_type.as_str()) || column.column_type.contains("unsigned") && column.data_type == "bigint")
-            .then(|| format!("정수 컬럼이어야 함(실제 {})", column.column_type)),
+        "Int" => {
+            let unsigned = column.column_type.contains("unsigned");
+            let bits = match column.data_type.as_str() {
+                "smallint" => 16,
+                "mediumint" => 24,
+                "int" | "integer" => 32,
+                "bigint" if !unsigned => 64,
+                _ => return Some(format!("정수 컬럼이어야 함(실제 {})", column.column_type)),
+            };
+            crate::physical_domain::integer_problem(field, bits, unsigned)
+        }
         "Bool" => (!column.column_type.starts_with("tinyint(1)") || column.column_type.contains("unsigned"))
             .then(|| format!("Bool은 TINYINT(1) 컬럼이어야 함(실제 {})", column.column_type)),
         "Time" => (!matches!(column.data_type.as_str(), "datetime" | "timestamp"))
@@ -171,12 +176,6 @@ fn type_problem(facts: &Value, field: &Value, column: &ColumnInfo) -> Option<Str
         "Date" => (column.data_type != "date").then(|| format!("Date는 DATE 컬럼이어야 함(실제 {})", column.column_type)),
         other => Some(format!("타입 {other}은 MySQL 채택에서 지원하지 않음")),
     }
-}
-
-fn decimal_of(ty: &str) -> Option<(u8, u8)> {
-    let inner = ty.strip_prefix("Decimal<")?.strip_suffix('>')?;
-    let (precision, scale) = inner.split_once(',')?;
-    Some((precision.parse().ok()?, scale.parse().ok()?))
 }
 
 async fn validate(

@@ -226,6 +226,21 @@ async fn validate(db: &impl GenericClient, target: &str, facts: &Value, mapping:
             if !ok || col.nullable != ty.ends_with('?') {
                 return Err(failure(&format!("타입·nullable 불일치: {res}.{field}")));
             }
+            let capacity_problem = match base {
+                "Int" => match col.ty.as_str() {
+                    "smallint" => crate::physical_domain::integer_problem(fd, 16, false),
+                    "integer" => crate::physical_domain::integer_problem(fd, 32, false),
+                    "bigint" => crate::physical_domain::integer_problem(fd, 64, false),
+                    _ => None,
+                },
+                // Encrypted physical text holds a frame, not the declared plaintext.
+                "Text" if fd.get("encrypted").is_none() => crate::physical_domain::pg_character_capacity(&col.ty)
+                    .and_then(|max| crate::physical_domain::text_problem(fd, max)),
+                _ => None,
+            };
+            if let Some(problem) = capacity_problem {
+                return Err(failure(&format!("{res}.{field}: {problem}")));
+            }
             let writes = footprint.assigns(res, field);
             if col.generated && writes {
                 return Err(failure(&format!("generated 컬럼에 직접 또는 effect 쓰기를 선언할 수 없음: {res}.{field}")));

@@ -161,13 +161,14 @@ impl Params {
                 format!("${}::text::{cast}", self.values.len())
             }
             Dialect::MySql => {
+                let decimal_scale = if cast == "numeric" { mysql_decimal_bind_scale(v.as_deref()) } else { 30 };
                 self.values.push(v.map(|value| mysql_value(&value, cast)));
                 let n = self.values.len();
                 match cast {
                     "bigint" | "boolean" => format!("CAST({MARK_OPEN}{n}{MARK_CLOSE} AS SIGNED)"),
                     "timestamptz" => format!("CAST({MARK_OPEN}{n}{MARK_CLOSE} AS DATETIME(6))"),
                     "date" => format!("CAST({MARK_OPEN}{n}{MARK_CLOSE} AS DATE)"),
-                    "numeric" => format!("CAST({MARK_OPEN}{n}{MARK_CLOSE} AS DECIMAL(65,30))"),
+                    "numeric" => format!("CAST({MARK_OPEN}{n}{MARK_CLOSE} AS DECIMAL(65,{decimal_scale}))"),
                     // 문자열 리터럴과 같은 coercibility를 유지해 열의 collation을 따른다.
                     _ => format!("{MARK_OPEN}{n}{MARK_CLOSE}"),
                 }
@@ -203,6 +204,21 @@ impl Params {
         out.push_str(rest);
         (out, ordered)
     }
+}
+
+// A DECIMAL(65,30) has only 35 whole digits. Valid AIP decimal
+// literals can have up to 38. Keep the old scale for ordinary values,
+// reducing it only as needed for a large whole part. For the supported
+// AIP domain (precision <= 38, MySQL physical scale <= 30), the fractional
+// part still fits exactly. The SQL scale is derived from a bounded count,
+// never interpolated from literal text.
+fn mysql_decimal_bind_scale(value: Option<&str>) -> usize {
+    let Some(value) = value else { return 30 };
+    let whole = value.trim_start_matches('-').split('.').next().unwrap_or("");
+    if whole.is_empty() || !whole.bytes().all(|b| b.is_ascii_digit()) {
+        return 30;
+    }
+    65_usize.saturating_sub(whole.trim_start_matches('0').len()).min(30)
 }
 
 /// MySQL 바인딩 값. PostgreSQL 캐스트가 받아주던 문자열을 MySQL이 받는 모양으로 바꾼다.
@@ -994,5 +1010,30 @@ mod managed_index_name_tests {
         assert!(create_ddl_in("aip_check", &long).unwrap_err().contains("colliding index name"));
         let collision = json!({"resources":{"Item":{"unique":[["sku"]],"invariants":{"unique_0":{"enforcement":{"kind":"partialUniqueIndex"}}}}}});
         assert!(create_ddl_in("aip_check", &collision).unwrap_err().contains("colliding index name"));
+    }
+}
+
+#[cfg(test)]
+mod mysql_decimal_binding_tests {
+    use super::*;
+
+    #[test]
+    fn large_decimal_parameters_keep_all_supported_whole_and_fractional_digits() {
+        for (value, scale) in [
+            ("0.123456789012345678901234567890", 30),
+            ("99999999999999999999999999999999999", 30),
+            ("999999999999999999999999999999999999", 29),
+            ("-99999999999999999999999999999999999999", 27),
+            ("999999999999999999999999999999999999.99", 29),
+        ] {
+            let mut params = Params::new(Dialect::MySql);
+            let bound = params.bind(Some(value.to_string()), "numeric");
+            let (sql, args) = params.finish(format!("SELECT {bound}, {bound}"));
+            assert_eq!(sql, format!("SELECT CAST(? AS DECIMAL(65,{scale})), CAST(? AS DECIMAL(65,{scale}))"));
+            assert_eq!(args, vec![Some(value.to_string()), Some(value.to_string())]);
+        }
+        assert_eq!(mysql_decimal_bind_scale(None), 30);
+        let mut pg = Params::new(Dialect::Postgres);
+        assert_eq!(pg.bind(Some("99999999999999999999999999999999999999".into()), "numeric"), "$1::text::numeric");
     }
 }
