@@ -57,16 +57,67 @@ async function inventory(root, prefix = "") {
   return result;
 }
 
+// Cross-check the metadata emitted by packageApplication. Outer checksums
+// alone do not detect a package assembled from inconsistent build/app artifacts.
+function verifyContractMetadata(contract, build, sums) {
+  const app = contract.app;
+  if (!/^[a-f0-9]{64}$/u.test(contract.contractDigest ?? "") ||
+      !/^[a-f0-9]{64}$/u.test(build.binary_sha256 ?? "") ||
+      build.binary_sha256 !== sums.get("bin/aip") ||
+      !Array.isArray(contract.files) || contract.files.length === 0) {
+    fail("PACKAGE_METADATA", "빌드 또는 앱 입력 digest가 일치하지 않습니다");
+  }
+  const tracked = new Map();
+  for (const file of contract.files) {
+    if (!file || typeof file !== "object" || typeof file.path !== "string" ||
+        typeof file.sha256 !== "string" || !/^[a-f0-9]{64}$/u.test(file.sha256) ||
+        tracked.has(file.path) || sums.get(`app/${file.path}`) !== file.sha256) {
+      fail("PACKAGE_METADATA", "앱 계약의 파일 digest가 일치하지 않습니다");
+    }
+    safePath(".", file.path);
+    tracked.set(file.path, file);
+  }
+  for (const key of ["definition", "manifest"]) {
+    const name = contract.packageLayout[key].slice(4);
+    if (tracked.get(name)?.role !== key) fail("PACKAGE_METADATA", "앱 계약의 필수 파일 역할이 일치하지 않습니다");
+  }
+  if ([...sums.keys()].some(name => name.startsWith("app/") && !tracked.has(name.slice(4)))) {
+    fail("PACKAGE_METADATA", "앱 계약에 없는 앱 파일이 있습니다");
+  }
+  const payload = JSON.stringify({
+    name: app.name, version: app.version, definition: app.definition,
+    extensions: app.extensions, static_assets: app.static_assets,
+    dependencies: app.dependencies, targets: app.targets, features: app.features,
+    config_template: app.config_template, files: contract.files,
+  });
+  if (digest(payload) !== contract.contractDigest) fail("PACKAGE_METADATA", "앱 계약 digest가 일치하지 않습니다");
+  const expected = contract.files.map(file => `${file.sha256}  app/${file.path}`).join("\n") + "\n";
+  if (sums.get("APP_SHA256SUMS") !== digest(expected)) fail("PACKAGE_METADATA", "앱 체크섬 목록이 계약과 일치하지 않습니다");
+  for (const key of ["config", "sdk", "bindings", "deploy"]) {
+    const name = contract.packageLayout[key];
+    safePath(".", name);
+    if (!sums.has(name)) fail("PACKAGE_METADATA", "필수 산출물이 체크섬에 없습니다");
+  }
+  if (contract.packageLayout.deploy !== "tools/app-deploy.mjs" ||
+      contract.packageLayout.bindings !== "bindings.ts" ||
+      contract.packageLayout.config !== (app.config_template ? `app/${app.config_template}` : "config.example.json") ||
+      !contract.packageLayout.sdk.startsWith("sdk/") ||
+      !contract.packageLayout.sdk.endsWith(".tgz")) {
+    fail("PACKAGE_METADATA", "패키지 layout이 올바르지 않습니다");
+  }
+}
+
 export async function verifyPackage(input) {
   const root = await realpath(resolve(input));
   const files = await inventory(root);
+  const fileNames = new Set(files);
   const text = await readFile(join(root, "SHA256SUMS"), "utf8").catch(() => fail("CHECKSUM_MISSING", "SHA256SUMS가 필요합니다"));
   const sums = new Map();
   for (const line of text.trimEnd().split("\n")) {
     const match = /^([a-f0-9]{64})  (.+)$/u.exec(line);
     if (!match || match[2] === "SHA256SUMS" || sums.has(match[2])) fail("CHECKSUM_FORMAT", "체크섬 목록이 올바르지 않습니다");
     const path = safePath(root, match[2]);
-    if (!files.includes(match[2]) || digest(await readFile(path)) !== match[1]) fail("CHECKSUM_MISMATCH", "패키지 파일이 누락되거나 변경됐습니다");
+    if (!fileNames.has(match[2]) || digest(await readFile(path)) !== match[1]) fail("CHECKSUM_MISMATCH", "패키지 파일이 누락되거나 변경됐습니다");
     sums.set(match[2], match[1]);
   }
   if (files.some(name => name !== "SHA256SUMS" && !sums.has(name))) fail("UNLISTED_FILE", "체크섬에 없는 파일이 있습니다");
@@ -80,7 +131,8 @@ export async function verifyPackage(input) {
     const name = contract.packageLayout?.[key]; safePath(root, name);
     if (!sums.has(name)) fail("PACKAGE_METADATA", "필수 산출물이 체크섬에 없습니다");
   }
-  if (contract.packageLayout.bin !== "bin/aip" || contract.packageLayout.definition !== `app/${contract.app.definition}`) fail("PACKAGE_METADATA", "실행 파일 또는 정의 layout이 올바르지 않습니다");
+  if (contract.packageLayout.bin !== "bin/aip" || contract.packageLayout.definition !== `app/${contract.app.definition}` || !contract.packageLayout.manifest.startsWith("app/")) fail("PACKAGE_METADATA", "실행 파일 또는 정의 layout이 올바르지 않습니다");
+  verifyContractMetadata(contract, build, sums);
   return { root, contract, build, files, sums };
 }
 
@@ -101,12 +153,13 @@ export async function installPackage(input, output) {
   await mkdir(out);
   try {
     // Recreate empty asset directories as well as regular files; never follow links.
+    const sourceFiles = new Set(source.files);
     const copy = async (prefix = "") => {
       for (const name of await readdir(join(source.root, prefix))) {
         const rel = prefix ? `${prefix}/${name}` : name;
         const src = safePath(source.root, rel); const dst = safePath(out, rel); const info = await lstat(src);
         if (info.isDirectory()) { await mkdir(dst); await copy(rel); }
-        else if (info.isFile() && source.files.includes(rel)) { await copyFile(src, dst); await chmod(dst, rel === "bin/aip" ? 0o755 : 0o644); }
+        else if (info.isFile() && sourceFiles.has(rel)) { await copyFile(src, dst); await chmod(dst, rel === "bin/aip" ? 0o755 : 0o644); }
         else fail("PACKAGE_CHANGED", "복사 중 패키지 입력이 변경됐습니다");
       }
     };

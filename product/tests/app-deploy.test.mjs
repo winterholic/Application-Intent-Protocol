@@ -14,19 +14,34 @@ async function fixture(t) {
   const put = async (name, value) => { const path = join(root, name); await mkdir(dirname(path), { recursive: true }); await writeFile(path, typeof value === "string" ? value : JSON.stringify(value)); };
   const extension = { directory: "workers", language: "node", entrypoints: ["event.mjs"], enable_writes: true };
   const app = { name: "fixture", version: "1.0.0", definition: "app.aip", extensions: extension };
-  const contract = { app, contractDigest: "a".repeat(64), packageLayout: { bin: "bin/aip", definition: "app/app.aip", extensions: "app/workers", manifest: "app/aip.app.json" } };
+  const contract = { app, contractDigest: "", files: [], packageLayout: { bin: "bin/aip", definition: "app/app.aip", extensions: "app/workers", manifest: "app/aip.app.json", config: "config.example.json", sdk: "sdk/aip-sdk-1.0.0.tgz", bindings: "bindings.ts", deploy: "tools/app-deploy.mjs" } };
   const targets = { "darwin-arm64": "aarch64-apple-darwin", "darwin-x64": "x86_64-apple-darwin", "linux-x64": "x86_64-unknown-linux-gnu", "linux-arm64": "aarch64-unknown-linux-gnu" };
   const build = { format: 1, target: targets[`${process.platform}-${process.arch}`], app: { name: app.name, version: app.version }, contract_digest: contract.contractDigest };
-  const files = { "BUILD.json": build, "APP_CONTRACT.json": contract, "app/aip.app.json": app, "app/app.aip": "resource Item {}", "app/workers/event.mjs": "export {};", "bin/aip": '#!/bin/sh\nprintf \'{"ok":true}\\n\'\n' };
+  const files = { "BUILD.json": build, "APP_CONTRACT.json": contract, "app/aip.app.json": app, "app/app.aip": "resource Item {}", "app/workers/event.mjs": "export {};", "bin/aip": '#!/bin/sh\nprintf \'{"ok":true}\\n\'\n', "config.example.json": "{}", "sdk/aip-sdk-1.0.0.tgz": "sdk", "bindings.ts": "export {};", "tools/app-deploy.mjs": "export {};", "APP_SHA256SUMS": "" };
   const seal = async () => { const lines = []; for (const name of Object.keys(files)) lines.push(`${createHash("sha256").update(await readFile(join(root, name))).digest("hex")}  ${name}`); await put("SHA256SUMS", lines.join("\n") + "\n"); };
   for (const [name, value] of Object.entries(files)) await put(name, value);
   await chmod(join(root, "bin/aip"), 0o755);
+  const hashFile = async name => createHash("sha256").update(await readFile(join(root, name))).digest("hex");
+  contract.files = await Promise.all([["aip.app.json", "manifest"], ["app.aip", "definition"], ["workers/event.mjs", "extension"]].map(async ([path, role]) => ({ role, path, sha256: await hashFile(`app/${path}`) })));
+  contract.contractDigest = createHash("sha256").update(JSON.stringify({ name: app.name, version: app.version, definition: app.definition, extensions: app.extensions, files: contract.files })).digest("hex");
+  build.contract_digest = contract.contractDigest;
+  build.binary_sha256 = await hashFile("bin/aip");
+  await put("APP_CONTRACT.json", contract);
+  await put("BUILD.json", build);
+  await put("APP_SHA256SUMS", contract.files.map(file => `${file.sha256}  app/${file.path}`).join("\n") + "\n");
+  // Fake engine failure tests intentionally replace the executable. Refresh
+  // its build metadata only in those tests, not in integrity negative cases.
+  const resealEngine = async () => {
+    build.binary_sha256 = await hashFile("bin/aip");
+    await put("BUILD.json", build);
+    await seal();
+  };
   await seal();
   const configPath = join(base, "operator.json");
   const config = { schema: "aip_fixture", database_url_env: "FIXTURE_RUNTIME_DSN", migrate_database_url_env: "FIXTURE_MIGRATE_DSN", listen: "127.0.0.1:23199", auth: { jwks: { kind: "file", path: "jwks.json" } }, workers: { directory: join(root, "app/workers"), language: "node", enable_writes: true, isolation: "auto" } };
   await writeFile(configPath, JSON.stringify(config));
   const environment = { ...process.env, FIXTURE_RUNTIME_DSN: "host=127.0.0.1 port=25432 dbname=aip_test_fixture", FIXTURE_MIGRATE_DSN: "host=127.0.0.1 port=25432 dbname=aip_test_fixture" };
-  return { base, root, put, seal, files, config, configPath, build, contract, environment };
+  return { base, root, put, seal, resealEngine, files, config, configPath, build, contract, environment };
 }
 
 test("install verifies and copies a self-contained package to a fresh destination", async t => {
@@ -119,7 +134,7 @@ for (const [engineCode, cause] of [
     const secret = "postgres://operator:s3cr3t-pw@db.internal:5432/prod";
     const lines = JSON.stringify({ ok: false, code: engineCode, message: `connection to ${secret} failed` });
     await writeFile(join(f.root, "bin/aip"), `#!/bin/sh\necho 'leaked stdout ${secret}'\nprintf '%s\\n' '${lines}' >&2\nexit 1\n`);
-    await f.seal();
+    await f.resealEngine();
     const saved = { ...process.env };
     Object.assign(process.env, f.environment);
     try {
@@ -139,7 +154,7 @@ for (const [engineCode, cause] of [
 test("an engine failure without structured output is UNCLASSIFIED and carries no engine code", async t => {
   const f = await fixture(t);
   await writeFile(join(f.root, "bin/aip"), "#!/bin/sh\necho 'panic: password=hunter2' >&2\nexit 3\n");
-  await f.seal();
+  await f.resealEngine();
   const saved = { ...process.env };
   Object.assign(process.env, f.environment);
   try {
@@ -152,4 +167,16 @@ test("an engine failure without structured output is UNCLASSIFIED and carries no
     for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
     Object.assign(process.env, saved);
   }
+});
+
+for (const mutation of ["binary", "definition", "app-checksums", "contract", "untracked-app", "missing-binding"]) test(`package refuses inconsistent ${mutation} even after outer checksums are rebuilt`, async t => {
+  const f = await fixture(t);
+  if (mutation === "binary") await f.put("bin/aip", "other binary");
+  if (mutation === "definition") await f.put("app/app.aip", "resource Other {}");
+  if (mutation === "app-checksums") await f.put("APP_SHA256SUMS", "other");
+  if (mutation === "contract") { f.contract.app.name = "other"; f.build.app.name = "other"; await f.put("APP_CONTRACT.json", f.contract); await f.put("BUILD.json", f.build); }
+  if (mutation === "untracked-app") { f.files["app/extra.txt"] = "extra"; await f.put("app/extra.txt", "extra"); }
+  if (mutation === "missing-binding") { delete f.files["bindings.ts"]; await rm(join(f.root, "bindings.ts")); }
+  await f.seal();
+  await assert.rejects(module.verifyPackage(f.root), { code: "PACKAGE_METADATA" });
 });
