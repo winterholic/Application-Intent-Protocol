@@ -42,10 +42,23 @@ fn scan() -> (BTreeSet<String>, BTreeSet<String>) {
                 continue;
             }
             let text = std::fs::read_to_string(&path).expect("source");
-            scan_literals(&text, &mut found, &mut bare);
+            scan_source_literals(layer, name, &text, &mut found, &mut bare);
         }
     }
     (found, strays(bare))
+}
+
+/// Exempt only known non-code expressions in their actual source file, not the same literal elsewhere.
+fn scan_source_literals(layer: &str, name: &str, text: &str, found: &mut BTreeSet<String>, bare: &mut BTreeSet<String>) {
+    let text = match (layer, name) {
+        ("spike-v2-read", "mysql_rows.rs") => text.replace("malformed(\"UUID\")", "malformed(\"uuid\")").replace("json!(\"OPEN\")", "json!(\"open\")"),
+        ("spike-v6-transport", "durable.rs") => text.replace(
+            "matches!(state.as_str(), \"FAILED\" | \"PENDING\" | \"UNKNOWN\")",
+            "matches!(state.as_str(), \"FAILED\" | \"PENDING\" | \"unknown\")",
+        ),
+        _ => text.to_owned(),
+    };
+    scan_literals(&text, found, bare);
 }
 
 /// Sorts the string literals of one source text into `WIRE.` codes and uppercase literals without an area.
@@ -167,6 +180,32 @@ fn an_injected_code_or_bare_literal_is_detected() {
     assert_eq!(stray, ["GHOST_CODE", "HGETALL"].map(String::from).into_iter().collect::<BTreeSet<_>>());
     for exempt in ["EVAL_RO", "EXISTS", "PING", "JSON"] {
         assert!(NOT_CODES.contains(&exempt), "{exempt} is listed");
+    }
+}
+
+#[test]
+fn known_non_code_expressions_do_not_hide_bare_errors() {
+    let (mut found, mut bare) = (BTreeSet::new(), BTreeSet::new());
+    scan_source_literals(
+        "spike-v2-read",
+        "mysql_rows.rs",
+        r#"malformed("UUID"); json!("OPEN"); reject("WIRE.INTERNAL");"#,
+        &mut found,
+        &mut bare,
+    );
+    scan_source_literals(
+        "spike-v6-transport",
+        "durable.rs",
+        r#"matches!(state.as_str(), "FAILED" | "PENDING" | "UNKNOWN"); reject("WIRE.EFFECT_UNKNOWN");"#,
+        &mut found,
+        &mut bare,
+    );
+    assert!(strays(bare).is_empty());
+    assert_eq!(found, ["WIRE.EFFECT_UNKNOWN", "WIRE.INTERNAL"].map(String::from).into_iter().collect());
+    for (layer, name) in [("spike-v2-read", "mysql_rows.rs"), ("spike-v6-transport", "durable.rs"), ("spike-v3-write", "lib.rs")] {
+        let (mut found, mut bare) = (BTreeSet::new(), BTreeSet::new());
+        scan_source_literals(layer, name, r#"reject("UUID"); reject("OPEN"); reject("UNKNOWN");"#, &mut found, &mut bare);
+        assert_eq!(strays(bare), ["OPEN", "UNKNOWN", "UUID"].map(String::from).into_iter().collect());
     }
 }
 
