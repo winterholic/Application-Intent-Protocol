@@ -629,7 +629,9 @@ impl Session<'_> {
             let ty = self.facts["resources"][res]["fields"][field.as_str()]["ty"].as_str().ok_or_else(|| internal("필드 타입 누락"))?;
             let col = cx.qualified("t", &column(self.facts, res, field).ok_or_else(|| internal("열 누락"))?);
             pairs.push(format!("'{field}', {}", cx.json_scalar(ty, &col)));
-            out_type.insert(field.clone(), json!({"ty": ty.trim_end_matches('?'), "nullable": true}));
+            out_type.insert(field.clone(), spike_v2_read::mysql_rows::scalar_output_type(
+                self.facts, ty, json!({"ty": ty.trim_end_matches('?'), "nullable": true}),
+            ));
         }
         let list = self.ids(&mut cx, res, ids);
         let id_col = cx.qualified("t", "id");

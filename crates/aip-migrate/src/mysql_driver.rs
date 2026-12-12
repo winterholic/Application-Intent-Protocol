@@ -101,6 +101,32 @@ fn render_mysql_draft(
     }))
 }
 
+// Preserve unrelated server/session modes, but do not let a pooled business
+// transaction inherit settings that silently coerce invalid writes.
+fn exact_sql_mode(current: &str) -> String {
+    let mut modes: std::collections::BTreeSet<String> = current
+        .split(',')
+        .map(str::trim)
+        .filter(|mode| !mode.is_empty() && !mode.eq_ignore_ascii_case("ALLOW_INVALID_DATES"))
+        .map(str::to_ascii_uppercase)
+        .collect();
+    modes.extend(["STRICT_ALL_TABLES", "NO_ZERO_DATE", "NO_ZERO_IN_DATE"].map(str::to_owned));
+    modes.into_iter().collect::<Vec<_>>().join(",")
+}
+
+async fn configure_business_session<Q: Queryable>(conn: &mut Q) -> Result<(), CatalogError> {
+    let current: Option<String> = conn
+        .query_first("SELECT @@SESSION.sql_mode")
+        .await
+        .map_err(|_| CatalogError::new("MySQL session SQL mode read failed"))?;
+    let current = current.ok_or_else(|| CatalogError::new("MySQL session SQL mode missing"))?;
+    let mode = exact_sql_mode(&current);
+    conn.exec_drop("SET SESSION sql_mode = ?, SESSION time_zone = '+00:00'", (mode,))
+        .await
+        .map_err(|_| CatalogError::new("MySQL exact business session configuration failed"))?;
+    Ok(())
+}
+
 #[derive(Clone)]
 pub struct MysqlDriver {
     pool: Pool,
@@ -277,6 +303,13 @@ impl MysqlDriver {
             .await
             .map_err(|_| CatalogError::new("MySQL connection timed out"))?
             .map_err(|err| CatalogError::new(format!("failed to start transaction: {err}")))?;
+
+        // Set this on every acquired transaction, not merely on initial pool connection.
+        // Failure must not expose a transaction with ambiguous coercion or clock semantics.
+        if let Err(err) = configure_business_session(&mut tx).await {
+            let _ = tx.rollback().await;
+            return Err(err);
+        }
 
         // Disable stats caching for immediate I_S accuracy (MySQL 8.4; ignore on MariaDB)
         let _ = tx.query_drop("SET SESSION information_schema_stats_expiry = 0").await;
@@ -1145,6 +1178,36 @@ mod tests {
         let url = std::env::var("AIP_TEST_MYSQL_URL").expect("set AIP_TEST_MYSQL_URL to a run-owned MySQL/MariaDB container");
         aip_test_support::validate_mysql_admin_url(&url).unwrap_or_else(|reason| panic!("AIP_TEST_MYSQL_URL is unsafe: {reason}"));
         url
+    }
+
+    #[test]
+    fn exact_business_sql_mode_preserves_unrelated_modes_and_removes_invalid_dates() {
+        let mode = exact_sql_mode("ONLY_FULL_GROUP_BY,allow_invalid_dates, STRICT_TRANS_TABLES,NO_ZERO_DATE");
+        assert_eq!(mode, "NO_ZERO_DATE,NO_ZERO_IN_DATE,ONLY_FULL_GROUP_BY,STRICT_ALL_TABLES,STRICT_TRANS_TABLES");
+        assert_eq!(exact_sql_mode(&mode), mode);
+        assert_eq!(exact_sql_mode(""), "NO_ZERO_DATE,NO_ZERO_IN_DATE,STRICT_ALL_TABLES");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a disposable MySQL or MariaDB database URL in AIP_TEST_MYSQL_URL"]
+    async fn live_business_session_refuses_invalid_dates_and_uses_utc() {
+        let driver = MysqlDriver::from_url(&live_mysql_url()).unwrap();
+        let mut conn = driver.get_conn_with_timeout().await.unwrap();
+        conn.query_drop("SET SESSION sql_mode = 'ALLOW_INVALID_DATES', SESSION time_zone = '+09:00'").await.unwrap();
+        configure_business_session(&mut conn).await.unwrap();
+        let (mode, zone): (String, String) = conn.query_first("SELECT @@SESSION.sql_mode, @@SESSION.time_zone").await.unwrap().unwrap();
+        let modes: Vec<_> = mode.split(',').collect();
+        assert!(modes.contains(&"STRICT_ALL_TABLES"));
+        assert!(modes.contains(&"NO_ZERO_DATE"));
+        assert!(modes.contains(&"NO_ZERO_IN_DATE"));
+        assert!(!modes.contains(&"ALLOW_INVALID_DATES"));
+        assert_eq!(zone, "+00:00");
+        conn.query_drop("CREATE TEMPORARY TABLE aip_exact_session_probe (d DATE NOT NULL, t VARCHAR(2) NOT NULL)").await.unwrap();
+        assert!(conn.query_drop("INSERT INTO aip_exact_session_probe VALUES ('2026-02-31', 'ok')").await.is_err());
+        assert!(conn.query_drop("INSERT INTO aip_exact_session_probe VALUES ('0000-00-00', 'ok')").await.is_err());
+        assert!(conn.query_drop("INSERT INTO aip_exact_session_probe VALUES ('2026-12-12', 'long')").await.is_err());
+        conn.query_drop("INSERT INTO aip_exact_session_probe VALUES ('2026-12-12', 'ok')").await.unwrap();
+        conn.query_drop("DROP TEMPORARY TABLE aip_exact_session_probe").await.unwrap();
     }
 
     #[test]

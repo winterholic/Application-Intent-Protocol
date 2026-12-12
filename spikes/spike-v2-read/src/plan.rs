@@ -983,6 +983,9 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
                         }
                         cols.push((f.clone(), cx.json_scalar(fty, &expr)));
                         let mut meta = out_ty(fty, policy || guarded);
+                        if cx.dialect.is_mysql() {
+                            meta = crate::mysql_rows::scalar_output_type(facts, fty, meta);
+                        }
                         if let Some(enc) = rf["fields"][f].get("encrypted") {
                             meta["encrypted"] = enc.clone();
                             meta["resource"] = json!(res);
@@ -1324,6 +1327,9 @@ fn plan_traverse_one(
         }
         pairs.push(format!("'{f}', {}", cx.json_scalar(fty, &e)));
         let mut meta = out_ty(fty, redact || guarded);
+        if cx.dialect.is_mysql() {
+            meta = crate::mysql_rows::scalar_output_type(facts, fty, meta);
+        }
         if let Some(enc) = tf["fields"][f].get("encrypted") {
             meta["encrypted"] = enc.clone();
             meta["resource"] = json!(target);
@@ -1442,6 +1448,9 @@ fn plan_traverse_many(
         }
         pairs.push(format!("'{f}', {}", cx.json_scalar(fty, &e)));
         let mut meta = out_ty(fty, redact || guarded);
+        if cx.dialect.is_mysql() {
+            meta = crate::mysql_rows::scalar_output_type(facts, fty, meta);
+        }
         if let Some(enc) = tf["fields"][f].get("encrypted") {
             meta["encrypted"] = enc.clone();
             meta["resource"] = json!(target);

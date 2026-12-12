@@ -30,6 +30,18 @@ fn normalize_object(value: Value, fields: &Map<String, Value>) -> Result<Value, 
     Ok(Value::Object(object))
 }
 
+/// Attach adapter-internal validation metadata to a planned scalar output.
+pub fn scalar_output_type(facts: &Value, ty: &str, mut output: Value) -> Value {
+    let base = ty.trim_end_matches('?');
+    if let Some(target) = crate::sqlgen::ref_target(base) {
+        output["mysqlIdKind"] = Value::String(crate::id_wire::id_kind(facts, target).to_owned());
+    }
+    if let Some(name) = base.strip_prefix("Enum<").and_then(|s| s.strip_suffix('>')) {
+        output["mysqlEnumMembers"] = facts["enums"][name].clone();
+    }
+    output
+}
+
 fn normalize_value(value: Value, ty: &Value) -> Result<Value, Reject> {
     if value.is_null() {
         // Inside JSON_OBJECT a JSON document's literal null and SQL NULL both decode to JSON null.
@@ -76,7 +88,8 @@ fn normalize_value(value: Value, ty: &Value) -> Result<Value, Reject> {
             _ => Err(malformed("문자열")),
         },
         _ if base.starts_with("Enum<") => match value {
-            Value::String(_) => Ok(value),
+            Value::String(ref text) if ty.get("mysqlEnumMembers").is_none()
+                || ty["mysqlEnumMembers"].as_array().is_some_and(|members| members.iter().any(|member| member.as_str() == Some(text.as_str()))) => Ok(value),
             _ => Err(malformed("Enum")),
         },
         _ if crate::scalar::decimal_type(base).is_some() => {
@@ -86,9 +99,17 @@ fn normalize_value(value: Value, ty: &Value) -> Result<Value, Reject> {
                 _ => Err(malformed("Decimal 문자열 또는 정밀도")),
             }
         }
-        _ if base.starts_with("Id<") || base.starts_with("Ref<") => match value {
-            Value::String(_) => Ok(value),
-            other => int_json(other),
+        _ if base.starts_with("Id<") || base.starts_with("Ref<") => match ty["mysqlIdKind"].as_str() {
+            Some("uuid") => match value {
+                Value::String(ref text) if crate::id_wire::parse_uuid(text).is_ok() => Ok(value),
+                _ => Err(malformed("UUID")),
+            },
+            Some("bigint") => int_json(value),
+            // Legacy internal output descriptors without facts metadata retain the old shape.
+            _ => match value {
+                Value::String(_) => Ok(value),
+                other => int_json(other),
+            },
         },
         _ => Ok(value),
     }
@@ -193,5 +214,30 @@ mod scalar_result_tests {
         for value in ["9223372036854775808.000", "1.0001", "1.", "1.00.0"] {
             assert!(normalize(json!(value), &out).is_err());
         }
+    }
+}
+
+#[cfg(test)]
+mod declared_identity_result_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn typed_ids_and_enums_reject_wrong_stored_domains() {
+        let facts = json!({"resources":{"User":{"idKind":"bigint"},"Item":{"idKind":"uuid"}},"enums":{"State":["open","closed"]}});
+        let descriptor = |ty: &str| json!({"value":scalar_output_type(&facts, ty, json!({"ty":ty.trim_end_matches('?'),"nullable":ty.ends_with('?')}))});
+        let numeric = descriptor("Id<User>");
+        let uuid = descriptor("Ref<Item>?");
+        let state = descriptor("Enum<State>");
+        assert_eq!(normalize(json!(12), &numeric).unwrap(), json!(12));
+        assert_eq!(normalize(json!("12"), &numeric).unwrap(), json!(12));
+        assert!(normalize(json!("a0000000-0000-0000-0000-000000000000"), &numeric).is_err());
+        assert_eq!(normalize(json!("a0000000-0000-0000-0000-000000000000"), &uuid).unwrap(), json!("a0000000-0000-0000-0000-000000000000"));
+        assert!(normalize(json!("A0000000-0000-0000-0000-000000000000"), &uuid).is_err());
+        assert!(normalize(json!(12), &uuid).is_err());
+        assert_eq!(normalize(Value::Null, &uuid).unwrap(), Value::Null);
+        assert_eq!(normalize(json!("open"), &state).unwrap(), json!("open"));
+        assert!(normalize(json!("OPEN"), &state).is_err());
+        assert!(normalize(json!("unknown"), &state).is_err());
     }
 }
