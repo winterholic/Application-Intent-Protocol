@@ -14,8 +14,8 @@
 //! * The idempotency journal row is written in the same transaction as the business change, so a committed write always
 //!   has its key and a rolled-back one never does.
 //!
-//! What it does not do is refused by name: `compose` and extension writes answer `WIRE.ADAPTER_UNSUPPORTED`, and a policy
-//! that reads the table being updated is refused because MySQL rejects it (error 1093) instead of guessing a rewrite.
+//! Unsupported shapes are refused by name. A policy that reads the table being updated is refused because
+//! MySQL rejects it (error 1093) instead of guessing a rewrite.
 use crate::mysql_driver::{CommitFailure, FencedMysqlTransaction, MysqlDeploymentFence, MysqlDriver};
 use mysql_async::prelude::Queryable;
 use mysql_async::{Row, Transaction, Value as MyValue};
@@ -25,7 +25,7 @@ use spike_v2_read::backend::{BackendFuture, RelationalWorkerWrite, RelationalWor
 use spike_v2_read::id_wire::{EntityId, IdWire, emit_entity_id, id_kind, parse_uuid};
 use spike_v2_read::plan::{Caller, Reject};
 use spike_v2_read::sqlgen::{self, Ctx, Dialect, Env, Handle, Params, column};
-use spike_v3_write::{Applied, ApplyInput, BundleResult, Knobs, OpSpan, Src, TargetSpec};
+use spike_v3_write::{Applied, ApplyInput, BundleResult, ComposePlan, Knobs, OpSpan, Src, Step, TargetSpec};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// One fenced transaction shared by all declared `ctx.apply` calls and the validated worker result.
@@ -1390,7 +1390,7 @@ impl Session<'_> {
                 }
                 Src::Null => "NULL".to_string(),
                 Src::Item { .. } => {
-                    return rej("WIRE.ADAPTER_UNSUPPORTED", "값 출처 경로는 compose에서만 쓰며 MySQL 어댑터는 compose를 지원하지 않음");
+                    return rej("WIRE.ADAPTER_UNSUPPORTED", "MySQL compose item must be resolved to a validated literal before insertion");
                 }
             };
             cols.push(ident(&col));
@@ -1454,6 +1454,7 @@ struct ApplyPlan<'a> {
 
 enum BundleOp<'a> {
     Apply(ApplyPlan<'a>),
+    Compose(ComposePlan<'a>),
     Create { res: &'a str, row: Vec<(String, Src)>, refs: Vec<(String, usize, &'a str)> },
 }
 
@@ -1477,6 +1478,52 @@ fn plan_apply<'a>(
     Ok(ApplyPlan { res, tr, ex, input, target })
 }
 
+fn direct_compose_field(path: &Value) -> Option<&str> {
+    let segs = path["path"]["segs"].as_array()?;
+    if path["path"]["root"] != "this" || segs.len() != 1 {
+        return None;
+    }
+    segs[0].as_str()
+}
+
+fn plan_mysql_compose<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Result<ComposePlan<'a>, Reject> {
+    let plan = spike_v3_write::compose_plan(facts, req, wire)?;
+    for step in &plan.steps {
+        match step {
+            Step::Tr(tr, on_self) => {
+                if *on_self {
+                    return rej("WIRE.ADAPTER_UNSUPPORTED", "MySQL compose selfRow not supported");
+                }
+                if ["patch", "expect", "input"].iter().any(|key| facts["resources"][plan.res]["transitions"][*tr].get(*key).is_some()) {
+                    return rej("WIRE.BAD_VALUE", "parameterized transition requires bundle.apply");
+                }
+                validate_conditional_update_effects(facts, plan.res, tr)?;
+                refuse_limited_arithmetic(facts, plan.res, tr)?;
+            }
+            Step::Create(target, values) => {
+                for (field, _, source) in values {
+                    if facts["resources"][*target]["fields"][field].get("encrypted").is_some() {
+                        return rej("WIRE.ADAPTER_UNSUPPORTED", "encrypted compose create not supported");
+                    }
+                    if let Some(path) = source {
+                        let Some(source) = direct_compose_field(path) else {
+                            return rej("WIRE.ADAPTER_UNSUPPORTED", "MySQL compose source must be a direct field");
+                        };
+                        let fd = &facts["resources"][plan.res]["fields"][source];
+                        let ty = facts["resources"][*target]["fields"][field]["ty"].as_str().unwrap_or("").trim_end_matches('?');
+                        if fd.get("encrypted").is_some() || (conditional_effect_cast(facts, target, field).is_none()
+                            && !ty.starts_with("Ref<") && !ty.starts_with("Id<"))
+                        {
+                            return rej("WIRE.ADAPTER_UNSUPPORTED", "unsupported compose source type");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(plan)
+}
+
 fn plan_bundle<'a>(facts: &'a Value, req: &'a Value, knobs: &Knobs, wire: IdWire) -> Result<Vec<BundleOp<'a>>, Reject> {
     let ops = spike_v3_write::bundle_ops(req)?;
     // The row cap is checked before the database is touched; a where target counts by its declared cap.
@@ -1491,6 +1538,9 @@ fn plan_bundle<'a>(facts: &'a Value, req: &'a Value, knobs: &Knobs, wire: IdWire
                 None if m.get("target").is_some_and(|t| t.get("created").is_some()) => 1,
                 None => facts["resources"][res]["exposeApply"][tr]["bulkMaxRows"].as_u64().unwrap_or(1) as usize,
             }
+        } else if m.contains_key("compose") {
+            let plan = plan_mysql_compose(facts, op, wire)?;
+            plan.ids.len() * plan.steps.len()
         } else {
             1
         };
@@ -1503,6 +1553,10 @@ fn plan_bundle<'a>(facts: &'a Value, req: &'a Value, knobs: &Knobs, wire: IdWire
         let m = op.as_object().ok_or_else(|| bad("연산은 객체"))?;
         if m.contains_key("apply") {
             plans.push(BundleOp::Apply(plan_apply(facts, m, knobs, wire, Some((ops, at)))?));
+            continue;
+        }
+        if m.contains_key("compose") {
+            plans.push(BundleOp::Compose(plan_mysql_compose(facts, op, wire)?));
             continue;
         }
         spike_v3_write::keys(m, &["create", "values", "refs"], "create 연산")?;
@@ -1537,7 +1591,6 @@ impl Session<'_> {
     }
 
     async fn execute_apply(&mut self, plan: ApplyPlan<'_>, caller: &Caller, made: &[Option<EntityId>]) -> Result<Applied, Reject> {
-        let facts = self.facts;
         let ApplyPlan { res, tr, ex, input, target } = plan;
         let target = match target {
             ApplyTarget::Explicit(target) => target,
@@ -1545,18 +1598,109 @@ impl Session<'_> {
                 TargetSpec::Ids(vec![made.get(index).copied().flatten().ok_or_else(|| internal("created 참조에 id 없음"))?])
             }
         };
-        let judged = self.judge(res, tr, &target, ex["bulkMaxRows"].as_i64().unwrap_or(1), &ex["sameScope"], caller, &input).await?;
+        self.execute_transition(res, tr, &target, ex["bulkMaxRows"].as_i64().unwrap_or(1), &ex["sameScope"], caller, &input).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn execute_transition(
+        &mut self, res: &str, tr: &str, target: &TargetSpec, bulk: i64, scope: &Value, caller: &Caller, input: &ApplyInput,
+    ) -> Result<Applied, Reject> {
+        let facts = self.facts;
+        let judged = self.judge(res, tr, target, bulk, scope, caller, input).await?;
         let decided = Caller { actor_id: caller.actor_id, now: judged.now.clone() };
         self.ensure_refs_readable(res, &input.values, &decided).await?;
         let start = self.effect_start(res, tr, &judged.change, &decided).await?;
         if facts["resources"][res]["transitions"][tr]["delete"] == true {
-            self.effects(res, tr, &judged.change, &decided, &start, &input).await?;
+            self.effects(res, tr, &judged.change, &decided, &start, input).await?;
             self.delete_rows(res, tr, &judged.change, &decided).await?;
         } else {
-            self.update(res, tr, &judged.change, &decided, Some(&input)).await?;
-            self.effects(res, tr, &judged.change, &decided, &start, &input).await?;
+            self.update(res, tr, &judged.change, &decided, Some(input)).await?;
+            self.effects(res, tr, &judged.change, &decided, &start, input).await?;
         }
         Ok(Applied { changed: judged.change, unchanged: judged.unchanged })
+    }
+
+    /// The shared planner validates contracts, source allowlists and budgets.
+    /// This adapter executes only direct scalar/Ref copies and target steps.
+    async fn compose(&mut self, plan: ComposePlan<'_>, caller: &Caller, wire: IdWire) -> Result<BundleResult, Reject> {
+        let ComposePlan { res, cp, bulk, ids, steps } = plan;
+        let facts = self.facts;
+        let mut cx = self.ctx(caller.actor_id, &caller.now, !self.knobs.skip_policy_lock);
+        let env = Env { this: Some(("t".into(), res.to_string())), ..Default::default() };
+        let vis = cx.cond(&facts["resources"][res]["rowRead"], &env).map_err(internal)?;
+        let scope = if cp["sameScope"].is_null() {
+            "NULL".to_string()
+        } else {
+            format!("CAST(({}) AS CHAR CHARACTER SET utf8mb4)", cx.value(&cp["sameScope"], &env).map_err(internal)?)
+        };
+        let id_list = self.ids(&mut cx, res, &ids);
+        let col = cx.qualified("t", "id");
+        let lock = if self.knobs.skip_row_lock { "" } else { " FOR UPDATE OF t" };
+        let sql = format!("SELECT {col}, {scope} FROM {} t WHERE {col} IN {id_list} AND {vis} ORDER BY {col}{lock}", cx.table(res));
+        let (sql, params) = cx.params.finish(sql);
+        let rows = self.rows("compose target lock", &sql, &params).await?;
+        if rows.len() != ids.len() {
+            return rej("WIRE.MISSING_TARGET", "compose target missing or invisible");
+        }
+        let scopes: Vec<Option<String>> = rows.iter().map(|row| vtext(row.as_ref(1))).collect();
+        let mut out = BundleResult { applied: vec![], created: 0, created_rows: vec![], ops: vec![] };
+        for step in steps {
+            match step {
+                Step::Tr(tr, false) => {
+                    out.applied.push(self.execute_transition(res, tr, &TargetSpec::Ids(ids.clone()), bulk, &Value::Null, caller, &ApplyInput::default()).await?);
+                }
+                Step::Tr(_, true) => return rej("WIRE.ADAPTER_UNSUPPORTED", "MySQL compose selfRow not supported"),
+                Step::Create(target, values) => {
+                    let fields: Vec<String> = values.iter().filter_map(|(_, _, source)| {
+                        source.as_ref().and_then(|path| direct_compose_field(path)).map(str::to_owned)
+                    }).collect::<BTreeSet<_>>().into_iter().collect();
+                    // A preceding step can alter visibility or delete the source.
+                    // Resolve the copies under the current caller policy, never
+                    // via an unguarded snapshot of a formerly visible row.
+                    let mut cx = self.ctx(caller.actor_id, &caller.now, !self.knobs.skip_policy_lock);
+                    let env = Env { this: Some(("t".into(), res.to_string())), ..Default::default() };
+                    let vis = cx.cond(&facts["resources"][res]["rowRead"], &env).map_err(internal)?;
+                    let list = self.ids(&mut cx, res, &ids);
+                    let col = cx.qualified("t", "id");
+                    let sql = format!("SELECT {col} FROM {} t WHERE {col} IN {list} AND {vis} ORDER BY {col}{lock}", cx.table(res));
+                    let (sql, params) = cx.params.finish(sql);
+                    if self.rows("compose source visibility", &sql, &params).await?.len() != ids.len() {
+                        return rej("WIRE.MISSING_TARGET", "compose source missing or invisible");
+                    }
+                    let snapshots = if fields.is_empty() { BTreeMap::new() } else {
+                        self.snapshot(res, &fields, &ids, caller.actor_id, &caller.now).await?
+                    };
+                    for id in &ids {
+                        let mut row = Vec::with_capacity(values.len());
+                        for (field, constant, source) in &values {
+                            let literal = match source {
+                                None => spike_v3_write::literal(facts, target, field, constant, wire)?,
+                                Some(path) => {
+                                    let source = direct_compose_field(path).ok_or_else(|| internal("compose source not validated"))?;
+                                    let mut value = snapshots.get(id).and_then(|row| row.get(source)).ok_or_else(|| internal("compose source snapshot missing"))?.clone();
+                                    let ty = facts["resources"][target]["fields"][field]["ty"].as_str().unwrap_or("").trim_end_matches('?');
+                                    if (ty.starts_with("Ref<") || ty.starts_with("Id<")) && value.is_i64() {
+                                        value = json!(value.as_i64().unwrap().to_string());
+                                    }
+                                    spike_v3_write::literal(facts, target, field, &value, IdWire::DecimalString)?
+                                }
+                            };
+                            row.push((field.clone(), literal));
+                        }
+                        self.ensure_refs_readable(target, &row, caller).await?;
+                        let created = self.create_row(target, &row, caller).await?;
+                        out.created += 1;
+                        out.created_rows.push((target.to_string(), created));
+                    }
+                }
+            }
+        }
+        // Keep the shared compose contract's scope check after step policies,
+        // so a forbidden transition cannot leak the scope through error order.
+        if !cp["sameScope"].is_null() && (scopes[0].is_none() || scopes.iter().any(|s| *s != scopes[0])) {
+            return rej("WIRE.NOT_SAME_SCOPE", "compose targets do not share a scope");
+        }
+        Ok(out)
     }
 
     async fn bundle(&mut self, req: &Value, caller: &Caller, wire: IdWire) -> Result<BundleResult, Reject> {
@@ -1571,6 +1715,16 @@ impl Session<'_> {
                     out.applied.push(self.execute_apply(plan, caller, &made).await?);
                     made.push(None);
                     "apply"
+                }
+                BundleOp::Compose(plan) => {
+                    let composed = self.compose(plan, caller, wire).await?;
+                    out.applied.extend(composed.applied);
+                    out.created += composed.created;
+                    out.created_rows.extend(composed.created_rows);
+                    // A compose can create several rows; it is not a single
+                    // earlier create operation for target.created/refs.
+                    made.push(None);
+                    "compose"
                 }
                 BundleOp::Create { res, mut row, refs } => {
                     for (field, index, referenced) in refs {
@@ -1885,11 +2039,28 @@ fn write_tags(facts: &Value, name: &str) -> Vec<String> {
     out
 }
 
-fn bundle_tags(facts: &Value, req: &Value) -> Vec<String> {
+fn compose_tags(facts: &Value, req: &Value) -> Vec<String> {
     let mut out = vec![];
+    if let Some(res) = req["compose"].as_str() {
+        out.push(res.to_string());
+        for step in req["steps"].as_array().into_iter().flatten() {
+            if let Some(tr) = step["transition"].as_str() {
+                out.extend(write_tags(facts, &format!("{res}.{tr}")));
+            } else if let Some(target) = step["create"].as_str() {
+                out.push(target.to_string());
+            }
+        }
+    }
+    out
+}
+
+fn bundle_tags(facts: &Value, req: &Value) -> Vec<String> {
+    let mut out = compose_tags(facts, req);
     for op in req["atomic"].as_array().into_iter().flatten() {
         if let Some(name) = op["apply"].as_str() {
             out.extend(write_tags(facts, name));
+        } else if op.get("compose").is_some() {
+            out.extend(compose_tags(facts, op));
         } else if let Some(target) = op["create"].as_str() {
             out.push(target.to_string());
         }
@@ -1926,11 +2097,13 @@ fn emit_all(ids: Vec<EntityId>, wire: IdWire) -> Result<Vec<Value>, Reject> {
 /// The response of one write. Bundles report per-operation results and the created rows.
 async fn run_write(session: &mut Session<'_>, req: &Value, caller: &Caller, wire: IdWire) -> Result<Value, Reject> {
     let facts = session.facts;
-    if req.get("compose").is_some() {
-        return rej("WIRE.ADAPTER_UNSUPPORTED", "mysql adapter는 compose를 아직 지원하지 않음");
-    }
-    if req.get("atomic").is_some() {
-        let out = session.bundle(req, caller, wire).await?;
+    if req.get("atomic").is_some() || req.get("compose").is_some() {
+        let out = if req.get("atomic").is_some() {
+            session.bundle(req, caller, wire).await?
+        } else {
+            let plan = plan_mysql_compose(facts, req, wire)?;
+            session.compose(plan, caller, wire).await?
+        };
         let mut applied = vec![];
         for a in out.applied {
             applied.push(json!({ "changed": emit_all(a.changed, wire)?, "unchanged": emit_all(a.unchanged, wire)? }));
@@ -1944,7 +2117,11 @@ async fn run_write(session: &mut Session<'_>, req: &Value, caller: &Caller, wire
             .into_iter()
             .map(|op| json!({"kind":op.kind,"applied":[op.applied.start,op.applied.end],"created":[op.created.start,op.created.end]}))
             .collect();
-        return Ok(json!({ "ok": true, "applied": applied, "created": created, "ops":ops, "tags": bundle_tags(facts, req) }));
+        let mut result = json!({ "ok": true, "applied": applied, "created": created, "tags": bundle_tags(facts, req) });
+        if req.get("atomic").is_some() {
+            result["ops"] = json!(ops);
+        }
+        return Ok(result);
     }
     let o = req.as_object().ok_or_else(|| bad("요청은 객체"))?;
     let applied = session.apply_op(o, caller, wire).await?;

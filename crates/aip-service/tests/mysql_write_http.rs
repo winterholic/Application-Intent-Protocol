@@ -879,9 +879,9 @@ async fn mysql_apply_is_atomic_idempotent_audited_and_fenced() {
     assert_eq!(h.apply(&h.owner, "bundle-preflight", malformed).await["code"], "WIRE.DUPLICATE_TARGET");
     assert_eq!(h.count(&format!("SELECT hits FROM `{SOURCE}`.`note` WHERE id = 10")).await, hits_before);
 
-    // Anything not implemented is refused by name.
+    // An undeclared compose is refused by the shared request planner.
     let compose = h.apply(&h.owner, "compose-1", json!({"compose": "Note", "steps": []})).await;
-    assert_eq!(compose["code"], "WIRE.ADAPTER_UNSUPPORTED", "{compose}");
+    assert_eq!(compose["code"], "WIRE.NOT_EXPOSED", "{compose}");
 
     // The runtime role cannot rewrite the audit trail.
     let mut conn = h.admin.pool().get_conn().await.unwrap();
@@ -1721,4 +1721,57 @@ resource Summary {
     assert_eq!(h.sql(&summary(23)).await, vec![vec![Some("0".into()),Some("2".into())]]);
     assert_eq!(h.count(&format!("SELECT amount FROM `{SOURCE}`.`order` WHERE id=10")).await, 8);
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE request_key='many-ok'")).await, 3);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
+async fn mysql_compose_reuses_public_contracts_and_atomic_bundle_spans() {
+    let _turn = SERIAL.lock().await;
+    let definition = r#"
+resource Member { fields { id: Id } }
+actor Member
+resource Ticket {
+  fields { id: Id; owner: Member; state: Text(1..20) }
+  rows read when owner = actor
+  transition accept { from state = "open"; allow owner = actor; to state = "accepted" }
+  transition close { from state = "accepted"; allow owner = actor; to state = "closed" }
+  expose apply accept { target id; bulk maxRows 5 }
+  expose apply close { target id; bulk maxRows 5 }
+  expose compose { bulk maxRows 5; transitions accept, close; create Receipt from owner, state }
+}
+resource Receipt {
+  fields { id: Id; owner: Member; label: Text(1..20) }
+  rows read when owner = actor
+  expose create { allow owner = actor; fields owner, label }
+}
+"#;
+    let seed = [
+        "INSERT INTO `{SOURCE}`.`member` (id) VALUES (1),(2)".to_string(),
+        "INSERT INTO `{SOURCE}`.`ticket` (id,owner_id,state) VALUES (10,1,'open'),(11,1,'open'),(12,2,'open'),(13,1,'open')".to_string(),
+    ];
+    let h = harness_with(definition, &seed, "SELECT, INSERT, UPDATE, DELETE", None).await;
+    let create = json!({"create":"Receipt","values":{"owner":{"item":"owner"},"label":{"item":"state"}}});
+    let compose = |ids: &[&str]| json!({"compose":"Ticket","targets":{"ids":ids},"steps":[{"transition":"accept"},create.clone(),{"transition":"close"}]});
+    let request = compose(&["10"]);
+    let result = h.apply(&h.owner, "compose-ok", request.clone()).await;
+    assert_eq!(result["ok"], true, "{result}");
+    assert_eq!(result["applied"], json!([{"changed":["10"],"unchanged":[]},{"changed":["10"],"unchanged":[]}]));
+    assert_eq!(result["tags"], json!(["Receipt","Ticket"]));
+    assert_eq!(h.apply(&h.owner, "compose-ok", request).await["created"], result["created"]);
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.receipt WHERE label='accepted' AND owner_id=1")).await, 1);
+    assert_eq!(h.apply(&h.owner, "compose-hidden", compose(&["12"])).await["code"], "WIRE.MISSING_TARGET");
+    let bad = json!({"compose":"Ticket","targets":{"ids":["11"]},"steps":[{"transition":"accept"},{"create":"Receipt","values":{"owner":{"const":"1"},"label":{"const":"x"}}}]});
+    assert_eq!(h.apply(&h.owner, "compose-source", bad).await["code"], "WIRE.VALUE_SOURCE_NOT_ALLOWED");
+    let rollback = json!({"atomic":[compose(&["11"]),{"apply":"Ticket.close","target":{"ids":["13"]}}]});
+    assert_eq!(h.apply(&h.owner, "compose-rollback", rollback).await["code"], "WIRE.INVALID_STATE");
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.ticket WHERE id=11 AND state='open'")).await, 1);
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.receipt")).await, 1);
+    let bundle = json!({"atomic":[compose(&["11"]),{"apply":"Ticket.accept","target":{"ids":["13"]}}]});
+    let result = h.apply(&h.owner, "compose-bundle", bundle).await;
+    assert_eq!(result["ok"], true, "{result}");
+    assert_eq!(result["ops"], json!([
+        {"kind":"compose","applied":[0,2],"created":[0,1]},
+        {"kind":"apply","applied":[2,3],"created":[1,1]}
+    ]));
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.receipt WHERE label='accepted'")).await, 2);
 }

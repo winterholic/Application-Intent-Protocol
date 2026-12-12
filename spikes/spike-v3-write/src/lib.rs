@@ -2599,7 +2599,7 @@ pub async fn compose(db: &mut Client, facts: &Value, req: &Value, caller: &Calle
 }
 
 /// 조합 요청을 트랜잭션 전에 해석하고 허용 단계·값 출처·크기를 모두 검사한다.
-fn compose_plan<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Result<ComposePlan<'a>, Reject> {
+pub fn compose_plan<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Result<ComposePlan<'a>, Reject> {
     let o = req.as_object().ok_or(bad("요청은 객체"))?;
     keys(o, &["compose", "targets", "steps"], "조합 요청")?;
     let res = o.get("compose").and_then(Value::as_str).unwrap_or("");
@@ -2692,15 +2692,15 @@ fn compose_plan<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Result<Co
 }
 
 /// 해석한 조합 요청.
-struct ComposePlan<'a> {
-    res: &'a str,
-    cp: &'a Value,
-    bulk: i64,
-    ids: Vec<EntityId>,
-    steps: Vec<Step<'a>>,
+pub struct ComposePlan<'a> {
+    pub res: &'a str,
+    pub cp: &'a Value,
+    pub bulk: i64,
+    pub ids: Vec<EntityId>,
+    pub steps: Vec<Step<'a>>,
 }
 
-enum Step<'a> {
+pub enum Step<'a> {
     Tr(&'a str, bool),
     Create(&'a str, Vec<(String, Value, Option<Value>)>),
 }
