@@ -1817,3 +1817,42 @@ resource Counter {
     assert_eq!(h.count(&format!("SELECT amount FROM `{SOURCE}`.counter WHERE id=12")).await, 0);
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE resource='Counter'")).await, 24);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
+async fn mysql_multi_assignment_copies_original_row_values_and_rolls_back() {
+    let _turn = SERIAL.lock().await;
+    let definition = r#"
+resource Member { fields { id: Id } }
+actor Member
+resource Pair {
+  fields { id: Id; owner: Member; a: Int(0..100); b: Int(0..100) }
+  rows read when owner = actor
+  transition swap { from true; allow owner = actor; to a = this.b, b = this.a }
+  expose apply swap { target id; bulk maxRows 5 }
+  transition advance { from true; allow owner = actor; to a = a + 1, b = this.a }
+  expose apply advance { target id; bulk maxRows 5 }
+}
+"#;
+    let seed = [
+        "INSERT INTO `{SOURCE}`.`member` (id) VALUES (1),(2)".to_string(),
+        "INSERT INTO `{SOURCE}`.`pair` (id,owner_id,a,b) VALUES (10,1,2,8),(11,1,100,4),(12,2,6,7)".to_string(),
+    ];
+    let h = harness_with(definition, &seed, "SELECT, INSERT, UPDATE, DELETE", None).await;
+    let apply = |name: &str, ids: &[&str]| json!({"apply":name,"target":{"ids":ids}});
+    let swap = apply("Pair.swap", &["10","11"]);
+    let first = h.apply(&h.owner, "swap", swap.clone()).await;
+    assert_eq!(first["ok"], true, "{first}");
+    assert_eq!(h.apply(&h.owner, "swap", swap).await["changed"],first["changed"]);
+    let rows = || format!("SELECT CAST(a AS CHAR), CAST(b AS CHAR) FROM `{SOURCE}`.pair ORDER BY id");
+    let expected = vec![vec![Some("8".into()),Some("2".into())],vec![Some("4".into()),Some("100".into())],vec![Some("6".into()),Some("7".into())]];
+    assert_eq!(h.sql(&rows()).await,expected);
+    assert_eq!(h.apply(&h.owner, "advance", apply("Pair.advance", &["10"])).await["ok"],true);
+    h.sql(&format!("UPDATE `{SOURCE}`.pair SET a=100 WHERE id=11")).await;
+    let before = h.sql(&rows()).await;
+    assert_eq!(h.apply(&h.owner, "range", apply("Pair.advance", &["10","11"])).await["code"],"WIRE.BAD_VALUE");
+    assert_eq!(h.sql(&rows()).await,before);
+    assert_eq!(h.apply(&h.owner, "hidden", apply("Pair.swap", &["10","12"])).await["code"],"WIRE.MISSING_TARGET");
+    assert_eq!(h.sql(&rows()).await,before);
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE resource='Pair'")).await,3);
+}

@@ -716,9 +716,10 @@ impl Session<'_> {
         if before.len() != change.len() {
             return rej("WIRE.CONFLICT", "arithmetic/audit snapshot lost a judged row");
         }
-        let arithmetic_count = assignments.values().filter(|v| v.get("arith").is_some()).count();
-        if arithmetic_count.saturating_mul(change.len()) > 10_000 {
-            return rej("WIRE.COST_EXCEEDED", "MySQL arithmetic assignment budget exceeded");
+        let copies = prestate_copies(facts, res, tr)?;
+        let materialized_count = assignments.values().filter(|v| v.get("arith").is_some()).count() + copies.len();
+        if materialized_count.saturating_mul(change.len()) > 10_000 {
+            return rej("WIRE.COST_EXCEEDED", "MySQL materialized assignment budget exceeded");
         }
         let mut sets = vec![];
         for (f, v) in assignments {
@@ -742,6 +743,18 @@ impl Session<'_> {
                     cases.push(format!("WHEN {id_param} THEN {value_param}"));
                 }
                 sets.push(format!("{col} = CASE {id_col} {} ELSE NULL END", cases.join(" ")));
+                continue;
+            }
+            if let Some(source) = copies.get(f) {
+                let mut cases = Vec::with_capacity(change.len());
+                for id in change {
+                    let original = before.get(id).and_then(|row| row.get(source.as_str())).ok_or_else(|| internal("copy pre-state missing"))?;
+                    let literal = snapshot_literal(facts, res, f, original)?;
+                    let key = cx.params.bind(Some(id.to_string()), id_kind(facts, res));
+                    let value = Self::input_sql(&mut cx, &literal)?;
+                    cases.push(format!("WHEN {key} THEN {value}"));
+                }
+                sets.push(format!("{col} = CASE {} {} ELSE NULL END", cx.qualified("t", "id"), cases.join(" ")));
                 continue;
             }
             sets.push(format!("{col} = {}", cx.value(v, &env).map_err(internal)?));
@@ -790,6 +803,9 @@ impl Session<'_> {
             }
         }
         let after = self.snapshot(res, &audited, change, caller.actor_id, &caller.now).await?;
+        if after.len() != change.len() {
+            return rej("WIRE.CONFLICT", "transition audit snapshot lost an updated row");
+        }
         self.record_audit(res, tr, caller, &before, &after).await?;
         self.touch(res, change.iter().copied());
         Ok(())
@@ -1711,12 +1727,8 @@ impl Session<'_> {
                                 None => spike_v3_write::literal(facts, target, field, constant, wire)?,
                                 Some(path) => {
                                     let source = direct_compose_field(path).ok_or_else(|| internal("compose source not validated"))?;
-                                    let mut value = snapshots.get(id).and_then(|row| row.get(source)).ok_or_else(|| internal("compose source snapshot missing"))?.clone();
-                                    let ty = facts["resources"][target]["fields"][field]["ty"].as_str().unwrap_or("").trim_end_matches('?');
-                                    if (ty.starts_with("Ref<") || ty.starts_with("Id<")) && value.is_i64() {
-                                        value = json!(value.as_i64().unwrap().to_string());
-                                    }
-                                    spike_v3_write::literal(facts, target, field, &value, IdWire::DecimalString)?
+                                    let value = snapshots.get(id).and_then(|row| row.get(source)).ok_or_else(|| internal("compose source snapshot missing"))?;
+                                    snapshot_literal(facts, target, field, value)?
                                 }
                             };
                             row.push((field.clone(), literal));
@@ -1999,9 +2011,83 @@ fn calculate_arithmetic(ty: &str, original: &Value, arith: &Value, input: Option
     Ok(format_units(value, scale))
 }
 
+// Convert an internal normalized snapshot to the same validated literal used
+// by public writes. ID wire conversion is internal and never uses lossy floats.
+fn snapshot_literal(facts: &Value, target: &str, field: &str, value: &Value) -> Result<Src, Reject> {
+    let ty = facts["resources"][target]["fields"][field]["ty"].as_str().ok_or_else(|| internal("snapshot type missing"))?.trim_end_matches('?');
+    if (ty.starts_with("Ref<") || ty.starts_with("Id<")) && value.is_i64() {
+        let id = value.as_i64().ok_or_else(|| internal("snapshot id missing"))?;
+        return spike_v3_write::literal(facts, target, field, &json!(id.to_string()), IdWire::DecimalString);
+    }
+    spike_v3_write::literal(facts, target, field, value, IdWire::DecimalString)
+}
+
+fn references_changed_field(value: &Value, assignments: &Map<String, Value>, same_actor_resource: bool) -> bool {
+    match value {
+        Value::Object(object) => {
+            if let Some(path) = object.get("path") {
+                let local = path["root"] == "this" || same_actor_resource && path["root"] == "actor";
+                if local && path["segs"].as_array().and_then(|parts| parts.first()).and_then(Value::as_str)
+                    .is_some_and(|field| assignments.contains_key(field))
+                {
+                    return true;
+                }
+            }
+            // These may read this table through an indirect expression.
+            if ["latest", "exists", "call"].iter().any(|key| object.contains_key(*key)) {
+                return true;
+            }
+            object.values().any(|child| references_changed_field(child, assignments, same_actor_resource))
+        }
+        Value::Array(items) => items.iter().any(|child| references_changed_field(child, assignments, same_actor_resource)),
+        _ => false,
+    }
+}
+
+// MySQL's single-table UPDATE evaluates SET left to right, unlike PG.
+// Freeze direct copies of fields also assigned by this transition. Refuse
+// dependent non-direct expressions rather than silently observing new values.
+// Patch assignments occur after the declared to assignments.
+fn prestate_copies(facts: &Value, res: &str, tr: &str) -> Result<BTreeMap<String, String>, Reject> {
+    let mut copies = BTreeMap::new();
+    let Some(assignments) = facts["resources"][res]["transitions"][tr]["to"].as_object() else { return Ok(copies) };
+    if assignments.len() < 2 {
+        return Ok(copies);
+    }
+    for (field, value) in assignments {
+        if value.get("arith").is_some() || value.get("increment").is_some() {
+            continue;
+        }
+        let source = direct_compose_field(value);
+        if source == Some(field.as_str()) {
+            continue;
+        }
+        if !references_changed_field(value, assignments, facts["actor"] == res) {
+            continue;
+        }
+        let ty = facts["resources"][res]["fields"][field]["ty"].as_str().unwrap_or("").trim_end_matches('?');
+        let descriptor = &facts["resources"][res]["fields"][field];
+        // JSON document null and SQL NULL cannot be distinguished by this
+        // snapshot, and the generic MySQL DECIMAL binding has a bounded domain.
+        let supported = conditional_effect_cast(facts, res, field).is_some()
+            || matches!(ty, "Date" | "Time") || ty.starts_with("Ref<") || ty.starts_with("Id<");
+        if let Some(source) = source.filter(|source| assignments.contains_key(*source)) {
+            if supported && descriptor.get("encrypted").is_none()
+                && facts["resources"][res]["fields"][source].get("encrypted").is_none()
+            {
+                copies.insert(field.clone(), source.to_string());
+                continue;
+            }
+        }
+        return rej("WIRE.ADAPTER_UNSUPPORTED", "MySQL dependent transition assignment needs an unsupported pre-state projection");
+    }
+    Ok(copies)
+}
+
 /// Transition and update-effect arithmetic with literal/declared input terms.
 /// Row-field terms and non-update parameterized effects stay refused.
 fn refuse_limited_arithmetic(facts: &Value, res: &str, tr: &str) -> Result<(), Reject> {
+    prestate_copies(facts, res, tr)?;
     let t = &facts["resources"][res]["transitions"][tr];
     let unsupported = || rej("WIRE.UNSUPPORTED", format!("MySQL 어댑터는 `{res}.{tr}`의 산술 형태를 지원하지 않음"));
     let inputs = t["input"].as_array();
@@ -2385,6 +2471,26 @@ pub async fn handle_status(driver: &MysqlDriver, body: &Value, caller: &Caller, 
 mod conditional_effect_tests {
     use super::{Src, create_actor_preconditions, refuse_limited_arithmetic, supplied_actor_ref_denied, validate_conditional_update_effects};
     use serde_json::json;
+
+    #[test]
+    fn simultaneous_direct_copies_are_frozen_and_complex_dependencies_refused() {
+        use super::prestate_copies;
+        let path = |field: &str| json!({"path":{"root":"this","segs":[field]}});
+        let facts = json!({"resources":{"Item":{"fields":{"a":{"ty":"Int"},"b":{"ty":"Int"},"c":{"ty":"Int"},"flag":{"ty":"Bool"}},"transitions":{
+            "swap":{"to":{"a":path("b"),"b":path("a")}},
+            "copy":{"to":{"a":{"increment":1},"b":path("a"),"c":path("c")}},
+            "independent":{"to":{"a":path("c"),"b":{"lit":1}}},
+            "complex":{"to":{"a":{"lit":1},"flag":{"cmp":"=","l":path("a"),"r":{"lit":1}}}}
+        }}}});
+        let swap = prestate_copies(&facts,"Item","swap").unwrap();
+        assert_eq!(swap.get("a").map(String::as_str), Some("b"));
+        assert_eq!(swap.get("b").map(String::as_str), Some("a"));
+        let copy = prestate_copies(&facts,"Item","copy").unwrap();
+        assert_eq!(copy.len(),1);
+        assert_eq!(copy.get("b").map(String::as_str),Some("a"));
+        assert!(prestate_copies(&facts,"Item","independent").unwrap().is_empty());
+        assert_eq!(prestate_copies(&facts,"Item","complex").unwrap_err().code,"WIRE.ADAPTER_UNSUPPORTED");
+    }
 
     #[test]
     fn owned_mysql_retry_never_replays_ambiguous_commit_or_business_conflict() {
