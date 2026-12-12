@@ -1487,6 +1487,12 @@ impl JobHost {
         MysqlJobs::commit(fenced).await
     }
 
+    // A read-only callback or terminal replay creates no new business outcome.
+    // A lost COMMIT acknowledgement is a database failure, not a new uncertain effect.
+    async fn commit_active_read(&self, fenced: FencedMysqlTransaction) -> Result<()> {
+        self.commit_active(fenced).await.map_err(|code| if code == "WIRE.COMMIT_UNKNOWN" { "WIRE.DB_UNAVAILABLE" } else { code })
+    }
+
     async fn authorize_active(&self, tx: &mut Transaction<'static>) -> Result<Caller> {
         let rt = &self.runtime;
         let mut caller = rt.authorize(tx, &self.lease.operation, &self.lease.input, self.lease.actor).await?;
@@ -1508,7 +1514,7 @@ impl JobHost {
         let tx = fenced.as_mut().map_err(db)?;
         rt.locked_lease(tx, &self.lease).await?;
         self.authorize_active(tx).await?;
-        self.commit_active(fenced).await
+        self.commit_active_read(fenced).await
     }
 
     /// The identity and exact Mongo and Redis grants the job declared; the capability checks them again on every call.
@@ -1565,7 +1571,7 @@ impl JobHost {
                 input.clone()
             };
             let plan = spike_v2_read::plan::plan_read_in(sqlgen::Dialect::MySql, &rt.facts, &request, &caller, rt.wire).map_err(|e| e.code)?;
-            self.commit_active(fenced).await?;
+            self.commit_active_read(fenced).await?;
             let rows = tokio::time::timeout(Duration::from_millis(plan.deadline_ms), rt.backend.read(&plan, rt.wire))
                 .await
                 .map_err(|_| "WIRE.DEADLINE_EXCEEDED")?
@@ -1585,14 +1591,14 @@ impl JobHost {
             use base64::Engine as _;
             let id = text(input, "id")?.parse().map_err(|_| "WIRE.BAD_VALUE")?;
             let file = rt.files()?.get(tx, &self.lease.owner, &id, Some(name)).await.map_err(file_error)?.ok_or("WIRE.NOT_FOUND")?;
-            self.commit_active(fenced).await?;
+            self.commit_active_read(fenced).await?;
             return Ok(json!({"file":file_json(&file),"base64":base64::engine::general_purpose::STANDARD.encode(&file.bytes)}));
         }
         let external = matches!(op, "redis" | "mongo");
         if external && !spike_v4_worker::is_external_write(op, input) {
             // A read has no effect journal: the capability checks the grant and its own namespace on every call.
             let principal = self.external_principal(&caller)?;
-            self.commit_active(fenced).await?;
+            self.commit_active_read(fenced).await?;
             let output = self.external_call(op, name, &principal, input, false).await?;
             self.reauthorize_active().await?;
             return Ok(output);
@@ -1642,7 +1648,7 @@ impl JobHost {
             }
             if state == "SUCCEEDED" {
                 let result = serde_json::from_str(&result.ok_or("WIRE.DB_UNAVAILABLE")?).map_err(db)?;
-                self.commit_active(fenced).await?;
+                self.commit_active_read(fenced).await?;
                 return Ok(result);
             }
             if state == "FAILED" {
@@ -1653,7 +1659,9 @@ impl JobHost {
                 let retryable_nested = op == "jobs" && retryable_nested_result(&rt.facts["operations"][name], &result);
                 if !retryable_http && !retryable_external && !retryable_nested {
                     let code = result["code"].as_str().unwrap_or("");
-                    return Err(if op == "jobs" { spike_v6_transport::relational_jobs::nested_error(code) } else { replay_error(code) });
+                    let code = if op == "jobs" { spike_v6_transport::relational_jobs::nested_error(code) } else { replay_error(code) };
+                    self.commit_active_read(fenced).await?;
+                    return Err(code);
                 }
                 // A safe retry reopens the same digest-bound row, not a new key.
                 tx.exec_drop(
@@ -2352,6 +2360,13 @@ operation job incrementJob {
             "WIRE.FORBIDDEN",
             "business refusal is journaled"
         );
+        // A replay is a read, even when its stored result is a failure. Losing the
+        // read-only COMMIT acknowledgement must not invent an uncertain mutation.
+        let denied_effect = json!({"ids":["11"],"key":"denied"});
+        commit_fault.arm(DROP_COMMIT_ACK);
+        assert_eq!(host.dispatch("apply", "Video.increment", &denied_effect).await, Err("WIRE.DB_UNAVAILABLE"));
+        commit_fault.confirm(DROP_COMMIT_ACK).await;
+        assert_eq!(host.dispatch("apply", "Video.increment", &denied_effect).await, Err("WIRE.FORBIDDEN"));
         let changed: Option<i64> = setup.query_first(format!("SELECT views FROM `{SOURCE}`.video WHERE id=10")).await.unwrap();
         assert_eq!(changed, Some(1));
         let denied: Option<i64> = setup.query_first(format!("SELECT views FROM `{SOURCE}`.video WHERE id=11")).await.unwrap();

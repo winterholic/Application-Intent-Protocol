@@ -1866,11 +1866,14 @@ impl Host {
                     reopened_safe_failure = true;
                 } else {
                     let code = result["code"].as_str().unwrap_or("");
-                    return Err(match op {
+                    let code = match op {
                         "jobs" => nested_error(code),
                         "apply" => data_error(code),
                         _ => step_error(code),
-                    });
+                    };
+                    commit_active_read(tx, &s, &self.lease).await?;
+                    let _ = db.release().await;
+                    return Err(code);
                 }
             }
             // A webhook subscriber deduplicates and query endpoints only read.
