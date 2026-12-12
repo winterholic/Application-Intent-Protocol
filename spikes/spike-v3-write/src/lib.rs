@@ -570,9 +570,54 @@ pub fn ensure_rejudged_targets_locked(locked: &[EntityId], refreshed: &[EntityId
     Ok(())
 }
 
+/// A selected or returned row count does not prove identity. Reject duplicate
+/// or foreign identities before interpreting the outcome of a business action.
+pub fn require_target_subset(expected: &[EntityId], selected: &[EntityId]) -> Result<(), Reject> {
+    let wanted: BTreeSet<_> = expected.iter().copied().collect();
+    let actual: BTreeSet<_> = selected.iter().copied().collect();
+    if expected.len() != wanted.len() || selected.len() != actual.len() || !actual.is_subset(&wanted) {
+        return rej("WIRE.CONFLICT", "unexpected or duplicate target identity");
+    }
+    Ok(())
+}
+
+/// An incomplete visible selection is not distinguishable from a missing row.
+pub fn require_visible_targets(expected: &[EntityId], selected: &[EntityId]) -> Result<(), Reject> {
+    require_target_subset(expected, selected)?;
+    if expected.len() != selected.len() {
+        return rej("WIRE.MISSING_TARGET", format!("대상 {}개를 찾을 수 없음", expected.len() - selected.len()));
+    }
+    Ok(())
+}
+
+/// A mutation must return the exact judged identities, not just their count.
+pub fn require_mutated_targets(expected: &[EntityId], selected: &[EntityId]) -> Result<(), Reject> {
+    require_target_subset(expected, selected)?;
+    if expected.len() != selected.len() {
+        return rej("WIRE.CONFLICT", "mutation did not return every judged identity");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod rejudgment_lock_tests {
-    use super::{ensure_rejudged_targets_locked, EntityId, is_retryable};
+    use super::{ensure_rejudged_targets_locked, require_mutated_targets, require_visible_targets, EntityId, is_retryable};
+
+    #[test]
+    fn exact_target_identity_distinguishes_invisible_from_changed_or_duplicate() {
+        let a = EntityId::Number(10);
+        let b = EntityId::Number(11);
+        let c = EntityId::Number(12);
+        assert!(require_visible_targets(&[a, b], &[b, a]).is_ok());
+        assert!(require_mutated_targets(&[a, b], &[b, a]).is_ok());
+        assert_eq!(require_visible_targets(&[a, b], &[a]).unwrap_err().code, "WIRE.MISSING_TARGET");
+        assert_eq!(require_mutated_targets(&[a, b], &[a]).unwrap_err().code, "WIRE.CONFLICT");
+        for selected in [vec![a, a], vec![a, c], vec![a, b, c]] {
+            assert_eq!(require_visible_targets(&[a, b], &selected).unwrap_err().code, "WIRE.CONFLICT");
+            assert_eq!(require_mutated_targets(&[a, b], &selected).unwrap_err().code, "WIRE.CONFLICT");
+        }
+        assert!(require_visible_targets(&[a, a], &[a]).is_err());
+    }
 
     #[test]
     fn fresh_clock_may_only_keep_or_remove_locked_rows() {
@@ -633,6 +678,9 @@ async fn judge(
     for r in &rows {
         let (id, a, f, d, sc): (EntityId, Option<bool>, Option<bool>, Option<bool>, Option<String>) =
             (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4));
+        if seen.contains(&id) || matches!(target, TargetSpec::Ids(ids) if !ids.contains(&id)) {
+            return rej("WIRE.CONFLICT", "target judgment returned unexpected or duplicate identity");
+        }
         seen.push(id);
         if a != Some(true) {
             return rej("WIRE.FORBIDDEN", format!("{id}에 `{tr}` 권한 없음"));
@@ -818,11 +866,8 @@ async fn update(
     if rows.iter().any(|r| r.get::<_, bool>(1)) {
         return rej("WIRE.BAD_VALUE", "변경 결과가 필드 범위를 벗어나거나 NULL임");
     }
-    let n = rows.len();
-    if n != change.len() {
-        return rej("WIRE.CONFLICT", format!("판정 {}개와 실제 변경 {n}개가 다름. 전체 취소", change.len()));
-    }
-    Ok(())
+    let returned = rows.iter().map(|r| r.get::<_, EntityId>(0)).collect::<Vec<_>>();
+    require_mutated_targets(change, &returned)
 }
 
 // The delete uses the same validated input and audit context as the judge.
@@ -887,11 +932,8 @@ async fn delete_rows(
     };
     let params = cx.params.values.clone();
     let rows = typed_query(tx, del.as_str(), &params).await.map_err(|e| write_err("삭제", e))?;
-    let n = rows.len();
-    if n != change.len() {
-        return rej("WIRE.CONFLICT", format!("판정 {}개와 실제 삭제 {n}개가 다름. 전체 취소", change.len()));
-    }
-    Ok(())
+    let returned = rows.iter().map(|r| r.get::<_, EntityId>(0)).collect::<Vec<_>>();
+    require_mutated_targets(change, &returned)
 }
 
 /// 연결이 끊기거나 응답을 읽을 수 없어 서버가 문장을 끝냈는지 알 수 없는 오류인지 가른다.
@@ -2902,9 +2944,8 @@ async fn compose_exec(
         );
         let params = cx.params.values.clone();
         let rows = typed_query(tx, sql.as_str(), &params).await.map_err(|e| db_err("대상 조회", e))?;
-        if rows.len() != ids.len() {
-            return rej("WIRE.MISSING_TARGET", format!("대상 {}개를 찾을 수 없음", ids.len() - rows.len()));
-        }
+        let selected = rows.iter().map(|r| r.get::<_, EntityId>(0)).collect::<Vec<_>>();
+        require_visible_targets(ids, &selected)?;
         scopes = rows.iter().map(|r| r.get(1)).collect();
     }
     let mut out = BundleResult { applied: vec![], created: 0, created_rows: vec![], ops: vec![] };

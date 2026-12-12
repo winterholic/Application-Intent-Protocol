@@ -110,6 +110,22 @@ async fn postgres_general_partial_null_authorization_validation_conflict_and_ato
     assert_eq!(after["content"], "새 본문");
     assert_eq!(audit.get::<_, Option<String>>(2), Some("crud-test".into()));
 
+    // An adopted database trigger can change the primary key despite the
+    // definition prohibiting it. Equal RETURNING count is not a receipt for
+    // the judged row; the whole mutation, effects and audit must roll back.
+    let before_count: i64 = db.query_one(&format!("SELECT count(*) FROM {schema}.aip_audit"), &[]).await.unwrap().get(0);
+    db.batch_execute(&format!(
+        "CREATE FUNCTION {schema}.move_note_id() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN NEW.id := 99; RETURN NEW; END; $;
+         CREATE TRIGGER move_note_id BEFORE UPDATE ON {schema}.note FOR EACH ROW EXECUTE FUNCTION {schema}.move_note_id()"
+    )).await.unwrap();
+    let request = req(json!({"title":"rekey"}), 4);
+    assert_eq!(apply(&mut db, &facts, &request, &caller, &k).await.unwrap_err().code, "WIRE.CONFLICT");
+    let row = db.query_one(&format!("SELECT id,title,version FROM {schema}.note"), &[]).await.unwrap();
+    assert_eq!((row.get::<_, i64>(0), row.get::<_, String>(1), row.get::<_, i64>(2)), (10, "cmp".into(), 4));
+    let count: i64 = db.query_one(&format!("SELECT count(*) FROM {schema}.aip_audit"), &[]).await.unwrap().get(0);
+    assert_eq!(count, before_count);
+    db.batch_execute(&format!("DROP TRIGGER move_note_id ON {schema}.note; DROP FUNCTION {schema}.move_note_id()")).await.unwrap();
+
     // Synthetic stored frames on the prototype no-sealer path: exercise
     // the audit SQL and redaction, not cryptographic sealing.
     let mut sealed_facts = facts.clone();

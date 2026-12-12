@@ -859,8 +859,11 @@ impl Session<'_> {
             let id = entity(self.facts, res, row.as_ref(0))?;
             let text = vtext(row.as_ref(1)).ok_or_else(|| internal("스냅숏 JSON 없음"))?;
             let value: Value = serde_json::from_str(&text).map_err(|_| internal("스냅숏 JSON 해석 실패"))?;
-            out.insert(id, spike_v2_read::mysql_rows::normalize(value, &json!({"rows": out_type}))?);
+            if out.insert(id, spike_v2_read::mysql_rows::normalize(value, &json!({"rows": out_type}))?).is_some() {
+                return rej("WIRE.CONFLICT", "audit snapshot returned duplicate identity");
+            }
         }
+        spike_v3_write::require_mutated_targets(ids, &out.keys().copied().collect::<Vec<_>>())?;
         Ok(out)
     }
 
@@ -1748,15 +1751,7 @@ impl Session<'_> {
 }
 
 fn require_compose_identities(expected: &[EntityId], selected: &[EntityId]) -> Result<(), Reject> {
-    let actual: BTreeSet<_> = selected.iter().copied().collect();
-    let wanted: BTreeSet<_> = expected.iter().copied().collect();
-    if selected.len() != actual.len() || !actual.is_subset(&wanted) {
-        return rej("WIRE.CONFLICT", "compose returned unexpected or duplicate identity");
-    }
-    if actual != wanted {
-        return rej("WIRE.MISSING_TARGET", "compose source missing or invisible");
-    }
-    Ok(())
+    spike_v3_write::require_visible_targets(expected, selected)
 }
 
 fn parse_entity(facts: &Value, res: &str, text: &str) -> Result<EntityId, Reject> {
