@@ -701,11 +701,24 @@ impl Session<'_> {
                 from = format!("({from}) AND ({col} <=> {value})");
             }
         }
+        let assignments = t["to"].as_object().ok_or_else(|| internal("전이 to 누락"))?;
+        let mut audited: Vec<String> = assignments.keys().cloned().collect();
+        if let Some(input) = input {
+            audited.extend(input.values.iter().map(|(field, _)| field.clone()));
+        }
+        // Reuse the already required audit snapshot of the locked rows. All
+        // arithmetic reads original values, not MySQL's left-to-right SET state.
+        let before = self.snapshot(res, &audited, change, caller.actor_id, &caller.now).await?;
+        if before.len() != change.len() {
+            return rej("WIRE.CONFLICT", "arithmetic/audit snapshot lost a judged row");
+        }
+        let arithmetic_count = assignments.values().filter(|v| v.get("arith").is_some()).count();
+        if arithmetic_count.saturating_mul(change.len()) > 10_000 {
+            return rej("WIRE.COST_EXCEEDED", "MySQL arithmetic assignment budget exceeded");
+        }
         let mut sets = vec![];
-        let mut audited: Vec<String> = vec![];
-        for (f, v) in t["to"].as_object().ok_or_else(|| internal("전이 to 누락"))? {
+        for (f, v) in assignments {
             let col = cx.qualified("t", &column(facts, res, f).ok_or_else(|| internal("열 누락"))?);
-            audited.push(f.clone());
             if let Some(delta) = v.get("increment") {
                 let delta = delta.as_i64().ok_or_else(|| internal("증감 값"))?;
                 let p = cx.params.bind(Some(delta.to_string()), "bigint");
@@ -714,7 +727,17 @@ impl Session<'_> {
                 continue;
             }
             if let Some(arith) = v.get("arith") {
-                sets.push(format!("{col} = {}", int_arithmetic_sql(&mut cx, arith, &env, &col)?));
+                let ty = facts["resources"][res]["fields"][f]["ty"].as_str().ok_or_else(|| internal("arithmetic type missing"))?;
+                let mut cases = Vec::with_capacity(change.len());
+                let id_col = cx.qualified("t", "id");
+                for id in change {
+                    let original = before.get(id).and_then(|row| row.get(f)).ok_or_else(|| internal("arithmetic snapshot missing"))?;
+                    let calculated = calculate_arithmetic(ty, original, arith, input)?;
+                    let id_param = cx.params.bind(Some(id.to_string()), id_kind(facts, res));
+                    let value_param = cx.params.bind(Some(calculated), if ty == "Int" { "bigint" } else { "numeric" });
+                    cases.push(format!("WHEN {id_param} THEN {value_param}"));
+                }
+                sets.push(format!("{col} = CASE {id_col} {} ELSE NULL END", cases.join(" ")));
                 continue;
             }
             sets.push(format!("{col} = {}", cx.value(v, &env).map_err(internal)?));
@@ -723,7 +746,6 @@ impl Session<'_> {
             for (field, src) in &input.values {
                 let col = cx.qualified("t", &column(facts, res, field).ok_or_else(|| internal("열 누락"))?);
                 sets.push(format!("{col} = {}", Self::input_sql(&mut cx, src)?));
-                audited.push(field.clone());
             }
         }
         // Adopted tables need not enforce the declared Int range. Check all
@@ -747,8 +769,7 @@ impl Session<'_> {
         let id_col = cx.qualified("t", "id");
         let sql = format!("UPDATE {} t SET {} WHERE {id_col} IN {list} AND {from}", cx.table(res), sets.join(", "));
         let (sql, params) = cx.params.finish(sql);
-        // The rows are locked, so what the audit reads before and after is what this statement changed.
-        let before = self.snapshot(res, &audited, change, caller.actor_id, &caller.now).await?;
+        // The rows remain locked through the update and audit.
         let (matched, _) = self.run("변경", &sql, &params).await?;
         if matched != change.len() as u64 {
             return rej("WIRE.CONFLICT", format!("판정 {}개와 실제 변경 {matched}개가 다름. 전체 취소", change.len()));
@@ -1559,30 +1580,101 @@ fn input_handles(cx: &mut Ctx<'_>, input: Option<&ApplyInput>) -> HashMap<String
     }).collect()
 }
 
-fn int_arithmetic_sql(cx: &mut Ctx<'_>, arith: &Value, env: &Env, column: &str) -> Result<String, Reject> {
-    let op = match arith["op"].as_str() {
-        Some("+") => "+",
-        Some("-") => "-",
-        _ => return rej("WIRE.UNSUPPORTED", "unsupported MySQL arithmetic operator"),
-    };
-    let term = &arith["term"];
-    let bound = if let Some(n) = term["lit"].as_i64().filter(|n| *n > 0) {
-        cx.params.bind(Some(n.to_string()), "bigint")
-    } else if let Some(name) = term["input"].as_str() {
-        match env.input.get(name) {
-            Some(Handle::Scalar(sql)) => sql.clone(),
-            _ => return Err(internal("검증된 산술 input 누락")),
-        }
-    } else {
-        return rej("WIRE.UNSUPPORTED", "unsupported MySQL arithmetic term");
-    };
-    Ok(format!("({column} {op} {bound})"))
+// Fixed-point arithmetic deliberately stays inside both i128 and the
+// existing MySQL DECIMAL(65,30) parameter binding. No float or DB rounding.
+fn arithmetic_domain(ty: &str) -> Option<(u8, i128, i128)> {
+    if ty == "Int" {
+        return Some((0, i128::from(i64::MIN), i128::from(i64::MAX)));
+    }
+    let (precision, scale) = spike_v2_read::scalar::decimal_type(ty)?;
+    if precision > 35 || scale > 18 {
+        return None;
+    }
+    let max = 10_i128.pow(u32::from(precision)) - 1;
+    Some((scale, -max, max))
 }
 
-/// First MySQL slice: one positive Int literal or declared Int input, +/- on
-/// the target's own non-null Int. No row terms, Decimal, chains or effects
-/// using arithmetic/input. MySQL SET evaluates left-to-right; do not broaden
-/// this to cross-column arithmetic without a pre-update snapshot contract.
+fn scaled_units(text: &str, scale: u8) -> Option<i128> {
+    let negative = text.starts_with('-');
+    let unsigned = text.strip_prefix('-').unwrap_or(text);
+    let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
+    if whole.is_empty() || fraction.len() > usize::from(scale)
+        || !whole.bytes().chain(fraction.bytes()).all(|b| b.is_ascii_digit())
+        || (unsigned.contains('.') && fraction.is_empty())
+    {
+        return None;
+    }
+    let factor = 10_i128.pow(u32::from(scale));
+    let whole = whole.parse::<i128>().ok()?.checked_mul(factor)?;
+    let frac = if fraction.is_empty() {
+        0
+    } else {
+        fraction.parse::<i128>().ok()?.checked_mul(10_i128.pow(u32::from(scale) - fraction.len() as u32))?
+    };
+    let units = whole.checked_add(frac)?;
+    if negative { units.checked_neg() } else { Some(units) }
+}
+
+fn format_units(units: i128, scale: u8) -> String {
+    if scale == 0 {
+        return units.to_string();
+    }
+    let digits = format!("{:0width$}", units.unsigned_abs(), width = usize::from(scale) + 1);
+    let (whole, fraction) = digits.split_at(digits.len() - usize::from(scale));
+    format!("{}{whole}.{fraction}", if units < 0 { "-" } else { "" })
+}
+
+fn arithmetic_steps(arith: &Value) -> Option<Vec<&Value>> {
+    if let Some(steps) = arith.get("steps") {
+        let steps = steps.as_array()?;
+        if arith.as_object()?.len() != 1 || !(2..=4).contains(&steps.len())
+            || !steps.iter().all(|step| matches!(step["op"].as_str(), Some("+" | "-")))
+        {
+            return None;
+        }
+        Some(steps.iter().collect())
+    } else {
+        Some(vec![arith])
+    }
+}
+
+fn calculate_arithmetic(ty: &str, original: &Value, arith: &Value, input: Option<&ApplyInput>) -> Result<String, Reject> {
+    let bad = || Reject { code: "WIRE.BAD_VALUE", msg: "arithmetic value, precision or intermediate overflow".into() };
+    let (scale, lo, hi) = arithmetic_domain(ty).ok_or_else(bad)?;
+    let original_text = if ty == "Int" {
+        original.as_i64().ok_or_else(bad)?.to_string()
+    } else {
+        original.as_str().ok_or_else(bad)?.to_owned()
+    };
+    let mut value = scaled_units(&original_text, scale).filter(|n| (lo..=hi).contains(n)).ok_or_else(bad)?;
+    for step in arithmetic_steps(arith).ok_or_else(bad)? {
+        let op = step["op"].as_str().ok_or_else(bad)?;
+        let term = &step["term"];
+        let text = if let Some(n) = term["lit"].as_i64() {
+            n.to_string()
+        } else if let Some(s) = term["lit"].as_str() {
+            s.to_owned()
+        } else if let Some(name) = term["input"].as_str() {
+            input.and_then(|i| i.args.iter().find(|(key, _, _)| key == name))
+                .map(|(_, value, _)| value.clone()).ok_or_else(bad)?
+        } else {
+            return Err(bad());
+        };
+        let term_scale = if matches!(op, "*" | "/") { 0 } else { scale };
+        let n = scaled_units(&text, term_scale).filter(|n| *n > 0).ok_or_else(bad)?;
+        value = match op {
+            "+" => value.checked_add(n),
+            "-" => value.checked_sub(n),
+            "*" => value.checked_mul(n),
+            "/" if ty == "Int" || value % n == 0 => value.checked_div(n),
+            _ => None,
+        }.filter(|n| (lo..=hi).contains(n)).ok_or_else(bad)?;
+    }
+    Ok(format_units(value, scale))
+}
+
+/// Transition-only arithmetic with literal/declared input terms. Preserve
+/// the explicit refusal of row-field terms and parameterized/arith effects.
 fn refuse_limited_arithmetic(facts: &Value, res: &str, tr: &str) -> Result<(), Reject> {
     let resource = &facts["resources"][res];
     let t = &resource["transitions"][tr];
@@ -1590,7 +1682,7 @@ fn refuse_limited_arithmetic(facts: &Value, res: &str, tr: &str) -> Result<(), R
     let inputs = t["input"].as_array();
     let effects = t["effects"].as_array();
     if t.get("input").is_some()
-        && (inputs.is_none_or(|items| items.iter().any(|field| field[1] != "Int"))
+        && (inputs.is_none_or(|items| items.iter().any(|field| field[1].as_str().and_then(arithmetic_domain).is_none()))
             || effects.is_some_and(|items| !items.is_empty())
             || t["delete"] == true)
     {
@@ -1603,16 +1695,33 @@ fn refuse_limited_arithmetic(facts: &Value, res: &str, tr: &str) -> Result<(), R
     }
     for (field, value) in t["to"].as_object().into_iter().flatten() {
         let Some(arith) = value.get("arith") else { continue };
-        let term = &arith["term"];
-        let literal = term["lit"].as_i64().is_some_and(|n| n > 0);
-        let argument = term["input"].as_str().is_some_and(|name| {
-            inputs.is_some_and(|items| items.iter().any(|field| field[0] == name && field[1] == "Int"))
-        });
-        if resource["fields"][field]["ty"] != "Int" || arith.get("steps").is_some()
-            || !matches!(arith["op"].as_str(), Some("+" | "-")) || !(literal || argument)
-            || !term.as_object().is_some_and(|o| o.len() == 1)
-        {
-            return unsupported();
+        let Some(ty) = resource["fields"][field]["ty"].as_str() else { return unsupported() };
+        let Some((scale, _, _)) = arithmetic_domain(ty) else { return unsupported() };
+        let Some(steps) = arithmetic_steps(arith) else { return unsupported() };
+        for step in steps {
+            let Some(op) = step["op"].as_str() else { return unsupported() };
+            let term = &step["term"];
+            if !matches!(op, "+" | "-" | "*" | "/") || !term.as_object().is_some_and(|o| o.len() == 1) {
+                return unsupported();
+            }
+            let int_only = ty == "Int" || matches!(op, "*" | "/");
+            let integer = term["lit"].as_i64().is_some_and(|n| n > 0);
+            let decimal = !int_only && term["lit"].as_str().is_some_and(|s| {
+                spike_v2_read::scalar::parse(facts, ty, &json!(s)).is_ok()
+                    && scaled_units(s, scale).is_some_and(|n| n > 0)
+            });
+            let argument = term["input"].as_str().is_some_and(|name| {
+                inputs.is_some_and(|items| items.iter().any(|field| {
+                    if field[0] != name {
+                        return false;
+                    }
+                    let arg_ty = field[1].as_str().unwrap_or("");
+                    arg_ty == "Int" || !int_only && arithmetic_domain(arg_ty).is_some_and(|(arg_scale, _, _)| arg_scale <= scale)
+                }))
+            });
+            if !(integer || decimal || argument) {
+                return unsupported();
+            }
         }
     }
     Ok(())
@@ -1934,7 +2043,7 @@ mod conditional_effect_tests {
 
     /// Unsupported arithmetic shapes stay refused before SQL construction.
     #[test]
-    fn mysql_accepts_only_bounded_single_term_integer_arithmetic() {
+    fn mysql_accepts_bounded_literal_and_input_arithmetic() {
         let facts = json!({"resources":{"Item":{"fields":{"stock":{"ty":"Int"}},"transitions":{
             "take":{"input":[["qty","Int",[1,9]]],"to":{"stock":{"arith":{"op":"-","term":{"input":"qty"}}}}},
             "reserve":{"to":{"stock":{"arith":{"op":"-","term":{"path":{"root":"this","segs":["reserved"]}}}}}},
@@ -1946,11 +2055,34 @@ mod conditional_effect_tests {
             "decimal":{"input":[["qty","Decimal<8,2>"]],"to":{"stock":{"arith":{"op":"+","term":{"input":"qty"}}}}},
             "literal":{"to":{"stock":{"arith":{"op":"+","term":{"lit":2}}}}}
         }}}});
-        for name in ["reserve", "settle", "multiply", "chain", "zero", "decimal"] {
+        for name in ["reserve", "settle", "zero", "decimal"] {
             assert_eq!(refuse_limited_arithmetic(&facts, "Item", name).unwrap_err().code, "WIRE.UNSUPPORTED", "{name}");
         }
-        for name in ["take", "sell", "literal"] {
+        for name in ["take", "sell", "literal", "multiply", "chain"] {
             assert!(refuse_limited_arithmetic(&facts, "Item", name).is_ok(), "{name}");
+        }
+    }
+
+    #[test]
+    fn exact_arithmetic_checks_each_intermediate_and_never_rounds() {
+        use super::calculate_arithmetic;
+        use serde_json::Value;
+        let step = |op: &str, term: Value| json!({"op":op,"term":{"lit":term}});
+        let run = |ty: &str, original: Value, arith: Value| calculate_arithmetic(ty, &original, &arith, None);
+        assert_eq!(run("Int", json!(-7), step("/", json!(2))).unwrap(), "-3");
+        assert_eq!(run("Int", json!(7), step("*", json!(3))).unwrap(), "21");
+        assert_eq!(run("Decimal<12,2>", json!("-7.50"), step("/", json!(3))).unwrap(), "-2.50");
+        assert_eq!(run("Decimal<12,2>", json!("1.01"), step("+", json!("0.09"))).unwrap(), "1.10");
+        assert_eq!(run("Decimal<35,2>", json!("123456789012345678901234567890123.00"), step("/", json!(3))).unwrap(), "41152263004115226300411522630041.00");
+        for (ty, original, arith) in [
+            ("Int", json!(i64::MAX), step("*", json!(2))),
+            ("Int", json!(i64::MAX), json!({"steps":[step("+",json!(1)),step("-",json!(1))]})),
+            ("Decimal<8,2>", json!("999999.99"), step("+",json!("0.01"))),
+            ("Decimal<8,2>", json!("1.00"), step("/",json!(3))),
+            ("Int", json!(10), step("/",json!(0))),
+            ("Int", Value::Null, step("+",json!(1))),
+        ] {
+            assert_eq!(run(ty, original, arith).unwrap_err().code, "WIRE.BAD_VALUE");
         }
     }
 

@@ -1592,9 +1592,62 @@ resource Stock {
     assert_eq!(h.apply(&h.owner, "range", request("Stock.add", &["10","11"], json!(2))).await["code"], "WIRE.BAD_VALUE");
     let atomic = json!({"atomic":[request("Stock.add", &["10"], json!(1)),request("Stock.add", &["11"], json!(2))]});
     assert_eq!(h.apply(&h.owner, "atomic-range", atomic).await["code"], "WIRE.BAD_VALUE");
-    assert_eq!(h.apply(&h.owner, "unsupported", json!({"apply":"Stock.multiply","target":{"ids":["10"]}})).await["code"], "WIRE.UNSUPPORTED");
+    assert_eq!(h.apply(&h.owner, "multiply-range", json!({"apply":"Stock.multiply","target":{"ids":["10","11"]}})).await["code"], "WIRE.BAD_VALUE");
     for (id, amount) in [(10,7),(11,99),(12,10)] {
         assert_eq!(h.count(&format!("SELECT amount FROM `{SOURCE}`.`stock` WHERE id={id}")).await, amount);
     }
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE resource='Stock'")).await, 1);
+}
+
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
+async fn mysql_exact_decimal_and_integer_arithmetic_rejects_rounding_and_intermediate_overflow() {
+    let _turn = SERIAL.lock().await;
+    let definition = r#"
+resource Member { fields { id: Id } }
+actor Member
+resource Account {
+  fields { id: Id; owner: Member; balance: Decimal(12,2); units: Int }
+  rows read when owner = actor
+  transition credit { input { amount: Decimal(12,2) }; from true; allow owner = actor; to balance = balance + input.amount }
+  expose apply credit { target id; bulk maxRows 5 }
+  transition divide { input { qty: Int(1..10) }; from true; allow owner = actor; to balance = balance / input.qty }
+  expose apply divide { target id; bulk maxRows 5 }
+  transition multiply { from true; allow owner = actor; to balance = balance * 2 }
+  expose apply multiply { target id; bulk maxRows 5 }
+  transition intDivide { from true; allow owner = actor; to units = units / 2 }
+  expose apply intDivide { target id; bulk maxRows 5 }
+  transition chain { from true; allow owner = actor; to units = units + 1 - 1 }
+  expose apply chain { target id; bulk maxRows 5 }
+}
+"#;
+    let seed = [
+        "INSERT INTO `{SOURCE}`.`member` (id) VALUES (1),(2)".to_string(),
+        "INSERT INTO `{SOURCE}`.`account` (id,owner_id,balance,units) VALUES (10,1,7.50,-7),(11,1,1.00,9223372036854775807),(12,2,10.00,2)".to_string(),
+    ];
+    let h = harness_with(definition, &seed, "SELECT, INSERT, UPDATE, DELETE", None).await;
+    let apply = |name: &str, ids: &[&str]| json!({"apply":name,"target":{"ids":ids}});
+    let mut divide = apply("Account.divide", &["10"]);
+    divide["input"] = json!({"qty":3});
+    let first = h.apply(&h.owner, "divide", divide.clone()).await;
+    assert_eq!(first["changed"], json!(["10"]), "{first}");
+    assert_eq!(h.apply(&h.owner, "divide", divide).await["changed"], first["changed"]);
+    let mut inexact = apply("Account.divide", &["10","11"]);
+    inexact["input"] = json!({"qty":3});
+    assert_eq!(h.apply(&h.owner, "inexact", inexact).await["code"], "WIRE.BAD_VALUE");
+    let mut credit = apply("Account.credit", &["10"]);
+    credit["input"] = json!({"amount":"0.01"});
+    assert_eq!(h.apply(&h.owner, "credit", credit).await["ok"], true);
+    assert_eq!(h.apply(&h.owner, "multiply", apply("Account.multiply", &["10"])).await["ok"], true);
+    assert_eq!(h.apply(&h.owner, "int-divide", apply("Account.intDivide", &["10"])).await["ok"], true);
+    assert_eq!(h.apply(&h.owner, "overflow-chain", apply("Account.chain", &["10","11"])).await["code"], "WIRE.BAD_VALUE");
+    assert_eq!(h.apply(&h.owner, "hidden", apply("Account.multiply", &["12"])).await["code"], "WIRE.MISSING_TARGET");
+    let rows = h.sql(&format!("SELECT CAST(balance AS CHAR),CAST(units AS CHAR) FROM `{SOURCE}`.`account` ORDER BY id")).await;
+    assert_eq!(rows, vec![
+        vec![Some("5.02".into()),Some("-3".into())],
+        vec![Some("1.00".into()),Some("9223372036854775807".into())],
+        vec![Some("10.00".into()),Some("2".into())],
+    ]);
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE resource='Account'")).await, 4);
 }
