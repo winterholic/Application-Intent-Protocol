@@ -2,7 +2,6 @@ import json
 import ast
 from pathlib import Path
 import unittest
-from pathlib import Path
 import subprocess
 import tempfile
 
@@ -792,18 +791,53 @@ class BrowserEvidenceTests(unittest.TestCase):
         self.assertEqual(return_code, 0)
 
     def test_reissue_browser_is_closed_inside_playwright_lifecycle(self):
-        source = (Path(__file__).resolve().parent / "facereview-ui-profile-browser.py").read_text()
-        reissue_report = source.index('"journey_stage": "completed"', source.index('"phase": "member_reissue"'))
-        reissue_return = source.index("return 0", reissue_report)
-        close_scope = source.rfind("context.close()", 0, reissue_return)
-        close_browser = source.index("browser.close()", close_scope)
-        clear_browser = source.index("browser = None", close_browser)
-        finally_browser_close = source.index("if browser is not None:", source.index("finally:"))
-        self.assertNotEqual(close_scope, -1)
-        self.assertLess(close_scope, close_browser)
-        self.assertLess(close_browser, clear_browser)
-        self.assertLess(clear_browser, reissue_return)
-        self.assertGreater(finally_browser_close, reissue_return)
+        source = Path(__file__).with_name("facereview-ui-profile-browser.py")
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        main = next(node for node in tree.body
+                    if isinstance(node, ast.FunctionDef) and node.name == "main")
+        # Pin executable statements, not their indentation or comments in another
+        # function. The fallback is now delegated to stop_browser_server.
+        def shape(nodes):
+            return [ast.dump(node, include_attributes=False) for node in nodes]
+
+        scope = next(node for node in main.body if isinstance(node, ast.Try) and node.finalbody)
+        self.assertEqual(shape(scope.finalbody), shape(ast.parse("stop_browser_server(browser, server)").body))
+        playwright = next(node for node in scope.body if isinstance(node, ast.With)
+                          and any(isinstance(item.context_expr, ast.Call)
+                                  and isinstance(item.context_expr.func, ast.Name)
+                                  and item.context_expr.func.id == "sync_playwright"
+                                  for item in node.items))
+        branch_test = ast.parse('args.journey == "reissue"', mode="eval").body
+        reissue = next(node for node in playwright.body if isinstance(node, ast.If)
+                       and shape([node.test]) == shape([branch_test]))
+        cleanup = "context.close()\nbrowser.close()\nbrowser = None"
+        # Reissue returns early, while the regular profile path exits Playwright
+        # and then validates its collected evidence. Both must close in scope.
+        self.assertEqual(shape(reissue.body[-4:]), shape(ast.parse(cleanup + "\nreturn 0").body))
+        self.assertEqual(shape(playwright.body[-3:]), shape(ast.parse(cleanup).body))
+
+    def test_profile_browser_cleanup_handles_absent_browser_and_exited_process_group(self):
+        import os
+        import signal
+        from unittest.mock import Mock, call, patch
+
+        source = Path(__file__).with_name("facereview-ui-profile-browser.py")
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        helper = next(node for node in tree.body
+                      if isinstance(node, ast.FunctionDef) and node.name == "stop_browser_server")
+        namespace = {"os": os, "signal": signal, "subprocess": subprocess}
+        exec(compile(ast.Module(body=[helper], type_ignores=[]), str(source), "exec"), namespace)
+        for timed_out in (False, True):
+            with self.subTest(timed_out=timed_out):
+                server = Mock(pid=12345)
+                server.wait.side_effect = [subprocess.TimeoutExpired("vite", 10), 0] if timed_out else [0]
+                with patch.object(os, "killpg", side_effect=ProcessLookupError) as kill:
+                    namespace["stop_browser_server"](None, server)
+                signals = [call(12345, signal.SIGTERM)]
+                if timed_out:
+                    signals.append(call(12345, signal.SIGKILL))
+                self.assertEqual(kill.call_args_list, signals)
+                self.assertEqual(server.wait.call_args_list, [call(timeout=10)] * (2 if timed_out else 1))
 
     def test_safe_failure_locator_records_stage_literal_command_and_exit_only(self):
         repo = Path(__file__).resolve().parents[2]
