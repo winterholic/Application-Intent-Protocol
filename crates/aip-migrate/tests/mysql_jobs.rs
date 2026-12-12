@@ -555,14 +555,24 @@ async fn mysql_message_queue_leases_retries_dead_letters_and_expires() {
     for n in 0..40 {
         store.enqueue(&mut conn, message("owner-c", "load", &format!("m{n}"), json!({"n": n}))).await.unwrap();
     }
+    let mut delayed = message("owner-c", "load", "delayed", json!({}));
+    delayed.delay_ms = 60_000;
+    store.enqueue(&mut conn, delayed).await.unwrap();
+    store.enqueue(&mut conn, message("owner-c", "load", "expired", json!({}))).await.unwrap();
+    harness
+        .sql(format!("UPDATE `{META}`.aip_message_queue SET expires_at=DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 SECOND) WHERE idempotency_key='expired'"))
+        .await;
+    assert!(store.claim_autocommit(&mut conn, "owner-c ", "load", "wrong-scope", 30_000).await.unwrap().is_none());
     drop(conn);
     let mut tasks = vec![];
+    let start = std::sync::Arc::new(tokio::sync::Barrier::new(8));
     for task in 0..8 {
-        let (driver, store) = (harness.driver.clone(), store.clone());
+        let (driver, store, start) = (harness.driver.clone(), store.clone(), start.clone());
         tasks.push(tokio::spawn(async move {
             let mut conn = driver.pool().get_conn().await.unwrap();
             let mut taken = vec![];
-            while let Some(lease) = store.claim(&mut conn, "owner-c", "load", &format!("worker-{task}"), 30_000).await.unwrap() {
+            start.wait().await;
+            while let Some(lease) = store.claim_autocommit(&mut conn, "owner-c", "load", &format!("worker-{task}"), 30_000).await.unwrap() {
                 assert_eq!(lease.deliveries, 1);
                 assert!(store.ack(&mut conn, &lease).await.unwrap());
                 taken.push(lease.id);
@@ -579,6 +589,8 @@ async fn mysql_message_queue_leases_retries_dead_letters_and_expires() {
         }
     }
     assert_eq!((total, seen.len()), (40, 40));
+    let mut conn = harness.conn().await;
+    assert!(store.claim_autocommit(&mut conn, "owner-c", "load", "after-drain", 30_000).await.unwrap().is_none());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]

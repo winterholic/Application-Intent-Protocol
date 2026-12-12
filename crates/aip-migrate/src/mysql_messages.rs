@@ -5,8 +5,9 @@
 //! with a lease token and a fencing epoch, ack and nack that only the live lease can commit, a bounded retry budget that ends in
 //! a dead-letter set, operator redrive and expiry cleanup. What changes is how InnoDB gets there:
 //!
-//! * `RETURNING` does not exist, so a claim picks a candidate with `FOR UPDATE SKIP LOCKED`, takes it with a conditional update
-//!   (the row count says whether it won) and reads the lease back by its token.
+//! * `RETURNING` does not exist, so a claim discovers a candidate, takes it with a primary-key conditional update
+//!   and reads the lease back by its token. Explicit transactions use indexed locking reads; autocommit discovery does not lock
+//!   secondary indexes in a separate statement.
 //! * Every deadline comes from the database clock (`UTC_TIMESTAMP(6)`).
 //! * A duplicate insert under the idempotency key is read back with a locking read, because a plain read in a repeatable-read
 //!   transaction would not see the row another transaction just committed.
@@ -169,19 +170,48 @@ impl MysqlMessageStore {
         worker: &str,
         lease_ms: i64,
     ) -> Result<Option<MessageLease>, Error> {
+        self.claim_inner(conn, owner, queue, worker, lease_ms, true).await
+    }
+
+    /// Claim from a pooled connection outside a transaction. Discovery is an ordinary read;
+    /// the primary-key CAS is the authority. A deadlock victim is safe to retry only here.
+    pub async fn claim_autocommit(
+        &self,
+        conn: &mut mysql_async::Conn,
+        owner: &str,
+        queue: &str,
+        worker: &str,
+        lease_ms: i64,
+    ) -> Result<Option<MessageLease>, Error> {
+        self.claim_inner(conn, owner, queue, worker, lease_ms, false).await
+    }
+
+    async fn claim_inner<Q: Queryable>(
+        &self,
+        conn: &mut Q,
+        owner: &str,
+        queue: &str,
+        worker: &str,
+        lease_ms: i64,
+        transactional: bool,
+    ) -> Result<Option<MessageLease>, Error> {
         validate_scope(owner, queue)?;
         if !valid_worker(worker) || !(MIN_LEASE_MS..=MAX_LEASE_MS).contains(&lease_ms) {
             return Err(Error::InvalidLease);
         }
         let table = self.table();
+        // The indexed equality narrows the scan; binary equality preserves the exact scope
+        // even with PAD SPACE collations. In autocommit, SELECT locks would be released before CAS.
+        let lock = if transactional { " FOR UPDATE SKIP LOCKED" } else { "" };
         // Expired leases go back to READY, or to DEAD when the delivery budget is spent.
         let expired: Vec<String> = conn
             .exec(
                 format!(
-                    "SELECT id FROM {table} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) AND state = 'CLAIMED' AND lease_until <= UTC_TIMESTAMP(6) \
-                     ORDER BY lease_until, id LIMIT 1000 FOR UPDATE SKIP LOCKED"
+                    "SELECT id FROM {table} FORCE INDEX (aip_message_queue_lease) WHERE owner = ? AND queue = ? \
+                     AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) \
+                     AND state = 'CLAIMED' AND lease_until <= UTC_TIMESTAMP(6) ORDER BY lease_until, id LIMIT 1000{lock}"
                 ),
-                (owner, queue),
+                (owner, queue, owner, queue),
             )
             .await
             .map_err(db)?;
@@ -192,9 +222,10 @@ impl MysqlMessageStore {
                        last_error = CASE WHEN deliveries >= max_deliveries THEN 'LEASE_EXPIRED' ELSE last_error END, \
                        available_at = CASE WHEN deliveries >= max_deliveries THEN available_at ELSE UTC_TIMESTAMP(6) END, \
                        lease_owner = NULL, lease_token = NULL, lease_until = NULL \
-                     WHERE id = ? AND state = 'CLAIMED' AND lease_until <= UTC_TIMESTAMP(6)"
+                     WHERE id = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) \
+                       AND state = 'CLAIMED' AND lease_until <= UTC_TIMESTAMP(6)"
                 ),
-                (id,),
+                (id, owner, queue),
             )
             .await
             .map_err(db)?;
@@ -203,27 +234,44 @@ impl MysqlMessageStore {
             let candidate: Option<String> = conn
                 .exec_first(
                     format!(
-                        "SELECT id FROM {table} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) AND state = 'READY' AND available_at <= UTC_TIMESTAMP(6) \
-                         AND expires_at > UTC_TIMESTAMP(6) ORDER BY available_at, created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED"
+                        "SELECT id FROM {table} FORCE INDEX (aip_message_queue_claim) WHERE owner = ? AND queue = ? \
+                         AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) \
+                         AND state = 'READY' AND available_at <= UTC_TIMESTAMP(6) AND expires_at > UTC_TIMESTAMP(6) \
+                         AND deliveries < max_deliveries ORDER BY available_at, created_at, id LIMIT 1{lock}"
                     ),
-                    (owner, queue),
+                    (owner, queue, owner, queue),
                 )
                 .await
                 .map_err(db)?;
             let Some(id) = candidate else { return Ok(None) };
             let token = uuid::Uuid::new_v4().to_string();
-            let won = self
-                .changed(
-                    conn,
+            // A candidate can be changed, delayed, expired or reclaimed between discovery and
+            // mutation. Recheck all eligibility under the primary-key UPDATE, not the earlier snapshot.
+            let updated = conn
+                .exec_drop(
                     format!(
                         "UPDATE {table} SET state = 'CLAIMED', deliveries = deliveries + 1, lease_epoch = lease_epoch + 1, lease_owner = ?, \
-                           lease_token = ?, lease_until = LEAST(expires_at, {}) WHERE id = ? AND state = 'READY'",
+                           lease_token = ?, lease_until = LEAST(expires_at, {}) WHERE id = ? \
+                           AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) \
+                           AND state = 'READY' AND available_at <= UTC_TIMESTAMP(6) AND expires_at > UTC_TIMESTAMP(6) \
+                           AND deliveries < max_deliveries",
                         after("?")
                     ),
-                    vec![worker.into(), token.clone().into(), lease_ms.into(), id.into()],
+                    (worker, &token, lease_ms, &id, owner, queue),
                 )
-                .await?;
-            if won {
+                .await;
+            match updated {
+                Ok(()) => {}
+                // The server explicitly rolled back this autocommit statement. Never retry an
+                // ambiguous connection failure or a caller-owned transaction (which may be aborted).
+                Err(mysql_async::Error::Server(error)) if !transactional && error.code == 1213 => {
+                    tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+                    continue;
+                }
+                Err(error) => return Err(db(error)),
+            }
+            let changed: Option<u64> = conn.query_first("SELECT ROW_COUNT()").await.map_err(db)?;
+            if changed == Some(1) {
                 let row: Option<LeaseRow> = conn
                     .exec_first(
                         format!(

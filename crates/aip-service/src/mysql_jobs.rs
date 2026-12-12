@@ -941,7 +941,7 @@ impl MysqlJobs {
             for _ in 0..MESSAGES_PER_TICK {
                 let lease = {
                     let mut conn = self.driver.pool().get_conn().await.map_err(db)?;
-                    self.messages()?.claim(&mut conn, &owner, &handler.queue, worker, MESSAGE_LEASE_MS).await.map_err(message_error)?
+                    self.messages()?.claim_autocommit(&mut conn, &owner, &handler.queue, worker, MESSAGE_LEASE_MS).await.map_err(message_error)?
                 };
                 let Some(lease) = lease else { break };
                 let message = json!({"id":lease.id,"queue":lease.queue,"payload":lease.payload,"deliveries":lease.deliveries});
