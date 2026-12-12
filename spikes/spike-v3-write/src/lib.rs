@@ -601,7 +601,7 @@ pub fn require_mutated_targets(expected: &[EntityId], selected: &[EntityId]) -> 
 
 #[cfg(test)]
 mod rejudgment_lock_tests {
-    use super::{ensure_rejudged_targets_locked, require_mutated_targets, require_visible_targets, EntityId, is_retryable};
+    use super::{ensure_rejudged_targets_locked, is_retryable, require_mutated_targets, require_visible_targets, EntityId};
 
     #[test]
     fn exact_target_identity_distinguishes_invisible_from_changed_or_duplicate() {
@@ -1144,7 +1144,8 @@ async fn effects(
             }
             let out_of_range = if ranged.is_empty() { "FALSE".to_string() } else { format!("COALESCE(({}), TRUE)", ranged.join(" OR ")) };
             let ip = cx.params.bind(Some(id_array(effect_change)), id_array_cast(facts, res));
-            let max_rows = e.get("maxRows")
+            let max_rows = e
+                .get("maxRows")
                 .map(|value| value.as_i64().filter(|n| (1..=1000).contains(n)).ok_or_else(|| internal("many update 상한 오류")))
                 .transpose()?;
             let cap = max_rows.unwrap_or(effect_change.len() as i64);
@@ -1152,7 +1153,10 @@ async fn effects(
             // join before the UPDATE can choose a source row for the assignment.
             let select = format!(
                 "SELECT t.id, u.id FROM {} u JOIN {} t ON {} WHERE t.id = ANY({ip}) ORDER BY u.id, t.id LIMIT {} FOR UPDATE OF u",
-                table(target), table(res), conds.join(" AND "), cap + 1
+                table(target),
+                table(res),
+                conds.join(" AND "),
+                cap + 1
             );
             let rows = typed_query(tx, &select, &cx.params.values).await.map_err(|err| write_err("전이 효과", err))?;
             let pairs: Vec<(EntityId, EntityId)> = rows.iter().map(|row| (row.get(0), row.get(1))).collect();
@@ -1162,11 +1166,14 @@ async fn effects(
             }
             // Pin the parent as well as the child. A later snapshot must not
             // bind the same child to a different parent even if it still matches.
-            let exact: Vec<String> = children.iter().map(|(child, parent)| {
-                let p = cx.params.bind(Some(parent.to_string()), id_kind(facts, res));
-                let c = cx.params.bind(Some(child.to_string()), id_kind(facts, target));
-                format!("({p}, {c})")
-            }).collect();
+            let exact: Vec<String> = children
+                .iter()
+                .map(|(child, parent)| {
+                    let p = cx.params.bind(Some(parent.to_string()), id_kind(facts, res));
+                    let c = cx.params.bind(Some(child.to_string()), id_kind(facts, target));
+                    format!("({p}, {c})")
+                })
+                .collect();
             conds.push(format!("(t.id, u.id) IN ({})", exact.join(", ")));
             let from_source = if use_pre_row {
                 let pre_rows = start.pre_rows_json.as_deref().ok_or_else(|| internal("전이 효과 사전 스냅샷 누락"))?;
@@ -2865,8 +2872,15 @@ pub async fn compose_in(
 /// Resolve copied references as validated literals under the current policy;
 /// other declared projections keep their existing SQL expression semantics.
 async fn compose_create_row_values(
-    tx: &Transaction<'_>, facts: &Value, res: &str, target: &str, id: EntityId,
-    vals: &[(String, Value, Option<Value>)], caller: &Caller, knobs: &Knobs, wire: IdWire,
+    tx: &Transaction<'_>,
+    facts: &Value,
+    res: &str,
+    target: &str,
+    id: EntityId,
+    vals: &[(String, Value, Option<Value>)],
+    caller: &Caller,
+    knobs: &Knobs,
+    wire: IdWire,
 ) -> Result<Vec<(String, Src)>, Reject> {
     let mut cx = Ctx::new(facts, caller.actor_id, &caller.now);
     cx.lock_reads = !knobs.skip_policy_lock;
@@ -3115,9 +3129,9 @@ mod compose_reauthorization_boundary_tests {
     fn duplicate_rejudgment_identities_do_not_pass_the_lock_fence() {
         let a = EntityId::Number(1);
         let b = EntityId::Number(2);
-        assert!(ensure_rejudged_targets_locked(&[a,b], &[b]).is_ok());
-        assert!(ensure_rejudged_targets_locked(&[a,a], &[a]).is_err());
-        assert!(ensure_rejudged_targets_locked(&[a,b], &[a,a]).is_err());
+        assert!(ensure_rejudged_targets_locked(&[a, b], &[b]).is_ok());
+        assert!(ensure_rejudged_targets_locked(&[a, a], &[a]).is_err());
+        assert!(ensure_rejudged_targets_locked(&[a, b], &[a, a]).is_err());
         assert!(ensure_rejudged_targets_locked(&[a], &[b]).is_err());
     }
 }

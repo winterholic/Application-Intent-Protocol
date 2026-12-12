@@ -256,17 +256,13 @@ fn mysql_decimal_exact(value: &str, scale: usize) -> bool {
     if whole.is_empty() || !whole.bytes().all(|b| b.is_ascii_digit()) || whole.trim_start_matches('0').len() > 65 - scale {
         return false;
     }
-    fraction.is_none_or(|digits| {
-        !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
-            && digits.bytes().skip(scale).all(|b| b == b'0')
-    })
+    fraction.is_none_or(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) && digits.bytes().skip(scale).all(|b| b == b'0'))
 }
 
 /// MySQL 바인딩 값. PostgreSQL 캐스트가 받아주던 문자열을 MySQL이 받는 모양으로 바꾼다.
 fn mysql_temporal_exact(value: &str, cast: &str) -> bool {
     let date_ok = |date: &str| {
-        spike_v1_fixture::sema::valid_date(date)
-            && date.get(..4).and_then(|year| year.parse::<u32>().ok()).is_some_and(|year| year >= 1000)
+        spike_v1_fixture::sema::valid_date(date) && date.get(..4).and_then(|year| year.parse::<u32>().ok()).is_some_and(|year| year >= 1000)
     };
     if cast == "date" {
         return date_ok(value);
@@ -278,14 +274,12 @@ fn mysql_temporal_exact(value: &str, cast: &str) -> bool {
         return false;
     }
     let part = |start: usize, end: usize, max: u32| {
-        b[start..end].iter().all(u8::is_ascii_digit)
-            && text.get(start..end).and_then(|s| s.parse::<u32>().ok()).is_some_and(|n| n <= max)
+        b[start..end].iter().all(u8::is_ascii_digit) && text.get(start..end).and_then(|s| s.parse::<u32>().ok()).is_some_and(|n| n <= max)
     };
     if !part(11, 13, 23) || !part(14, 16, 59) || !part(17, 19, 59) {
         return false;
     }
-    b.len() == 19 || (b[19] == b'.' && b.len() > 20 && b[20..].iter().all(u8::is_ascii_digit)
-        && b[20..].iter().skip(6).all(|byte| *byte == b'0'))
+    b.len() == 19 || (b[19] == b'.' && b.len() > 20 && b[20..].iter().all(u8::is_ascii_digit) && b[20..].iter().skip(6).all(|byte| *byte == b'0'))
 }
 
 fn mysql_value(value: &str, cast: &str) -> String {
@@ -302,7 +296,8 @@ fn mysql_value(value: &str, cast: &str) -> String {
                 return "0000-00-00 00:00:00".into();
             }
             let trimmed = value.strip_suffix("+00:00").or_else(|| value.strip_suffix('Z')).unwrap_or(value);
-            let trimmed = if trimmed.as_bytes().get(19) == Some(&b'.') && trimmed.len() > 26
+            let trimmed = if trimmed.as_bytes().get(19) == Some(&b'.')
+                && trimmed.len() > 26
                 && trimmed.as_bytes()[26..].iter().all(|byte| *byte == b'0')
                 && trimmed.is_char_boundary(26)
             {

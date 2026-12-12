@@ -88,8 +88,14 @@ fn normalize_value(value: Value, ty: &Value) -> Result<Value, Reject> {
             _ => Err(malformed("문자열")),
         },
         _ if base.starts_with("Enum<") => match value {
-            Value::String(ref text) if ty.get("mysqlEnumMembers").is_none()
-                || ty["mysqlEnumMembers"].as_array().is_some_and(|members| members.iter().any(|member| member.as_str() == Some(text.as_str()))) => Ok(value),
+            Value::String(ref text)
+                if ty.get("mysqlEnumMembers").is_none()
+                    || ty["mysqlEnumMembers"]
+                        .as_array()
+                        .is_some_and(|members| members.iter().any(|member| member.as_str() == Some(text.as_str()))) =>
+            {
+                Ok(value)
+            }
             _ => Err(malformed("Enum")),
         },
         _ if crate::scalar::decimal_type(base).is_some() => {
@@ -225,7 +231,8 @@ mod declared_identity_result_tests {
     #[test]
     fn typed_ids_and_enums_reject_wrong_stored_domains() {
         let facts = json!({"resources":{"User":{"idKind":"bigint"},"Item":{"idKind":"uuid"}},"enums":{"State":["open","closed"]}});
-        let descriptor = |ty: &str| json!({"value":scalar_output_type(&facts, ty, json!({"ty":ty.trim_end_matches('?'),"nullable":ty.ends_with('?')}))});
+        let descriptor =
+            |ty: &str| json!({"value":scalar_output_type(&facts, ty, json!({"ty":ty.trim_end_matches('?'),"nullable":ty.ends_with('?')}))});
         let numeric = descriptor("Id<User>");
         let uuid = descriptor("Ref<Item>?");
         let state = descriptor("Enum<State>");

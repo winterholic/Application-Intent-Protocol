@@ -32,11 +32,9 @@ pub fn write_grant_enabled(name: &str, marker: &Value) -> bool {
 /// A read callback grants one resource, not the planner's aggregate/report
 /// entry points, even when the caller includes a matching read discriminator.
 pub fn worker_read_request_matches(resource: &str, request: &Value) -> bool {
-    request.as_object().is_some_and(|object| {
-        request["read"].as_str() == Some(resource)
-            && !object.contains_key("aggregate")
-            && !object.contains_key("report")
-    })
+    request
+        .as_object()
+        .is_some_and(|object| request["read"].as_str() == Some(resource) && !object.contains_key("aggregate") && !object.contains_key("report"))
 }
 
 /// A server-owned write transaction opened by a relational adapter for one explicit worker action.
@@ -108,10 +106,23 @@ mod worker_access_tests {
 
     #[test]
     fn grants_require_a_known_marker_and_matching_kind() {
-        for (name, marker) in [("read.Order", json!("read")), ("create.Order", json!("create")), ("Order.pay", json!("transition")), ("redis.public:*", json!({})), ("Order.pay", json!({}))] {
+        for (name, marker) in [
+            ("read.Order", json!("read")),
+            ("create.Order", json!("create")),
+            ("Order.pay", json!("transition")),
+            ("redis.public:*", json!({})),
+            ("Order.pay", json!({})),
+        ] {
             assert!(write_grant_enabled(name, &marker));
         }
-        for (name, marker) in [("read.Order", json!("create")), ("Order.pay", json!(false)), ("Order.pay", json!(null)), ("redis.public:*", json!(true)), ("Order.pay", json!({"enabled":false})), ("broken", json!({}))] {
+        for (name, marker) in [
+            ("read.Order", json!("create")),
+            ("Order.pay", json!(false)),
+            ("Order.pay", json!(null)),
+            ("redis.public:*", json!(true)),
+            ("Order.pay", json!({"enabled":false})),
+            ("broken", json!({})),
+        ] {
             assert!(!write_grant_enabled(name, &marker));
         }
     }
@@ -119,7 +130,9 @@ mod worker_access_tests {
     #[test]
     fn read_grant_cannot_select_another_planner_entry() {
         assert!(worker_read_request_matches("Order", &json!({"read":"Order","select":["id"]})));
-        for request in [json!({"read":"Other"}), json!({"read":"Order","aggregate":"Other.total"}), json!({"read":"Order","report":"Other"}), json!(null)] {
+        for request in
+            [json!({"read":"Other"}), json!({"read":"Order","aggregate":"Other.total"}), json!({"read":"Order","report":"Other"}), json!(null)]
+        {
             assert!(!worker_read_request_matches("Order", &request));
         }
     }
