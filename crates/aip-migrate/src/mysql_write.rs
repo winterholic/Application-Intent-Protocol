@@ -355,6 +355,21 @@ fn canonical_utc_fraction(text: &str) -> Option<String> {
     Some(if fraction.is_empty() { whole.to_owned() } else { format!("{whole}.{fraction}") })
 }
 
+fn is_temporal_field(facts: &Value, resource: &str, field: &str) -> bool {
+    facts["resources"][resource]["fields"][field]["ty"].as_str()
+        .is_some_and(|ty| matches!(ty.trim_end_matches('?'), "Date" | "Time"))
+}
+
+fn temporal_sql_value(facts: &Value, resource: &str, field: &str, value: Value) -> Result<Src, Reject> {
+    let ty = facts["resources"][resource]["fields"][field]["ty"].as_str()
+        .ok_or_else(|| internal("temporal projection type missing"))?;
+    let descriptor = json!({"value":{"ty":ty.trim_end_matches('?'),"nullable":ty.ends_with('?')}});
+    let normalized = spike_v2_read::mysql_rows::normalize(value, &descriptor)?;
+    snapshot_literal(facts, resource, field, &normalized)
+}
+
+type TemporalProjection = BTreeMap<EntityId, BTreeMap<String, Src>>;
+
 fn temporal_literal_fields(facts: &Value, resource: &str, values: &[(String, Src)]) -> Vec<String> {
     values.iter().filter_map(|(field, _)| {
         let ty = facts["resources"][resource]["fields"][field]["ty"].as_str()?.trim_end_matches('?');
@@ -668,6 +683,55 @@ impl Session<'_> {
         }
     }
 
+    /// Capture assigned temporal expressions once, before DML, then bind the
+    /// same values and compare with the persisted snapshot. Casting to text
+    /// here preserves all six DB fractional digits without driver coercion.
+    #[allow(clippy::too_many_arguments)]
+    async fn temporal_projection(
+        &mut self, source: &str, target: &str, assignments: &Map<String, Value>,
+        ids: &[EntityId], caller: &Caller, input: Option<&ApplyInput>,
+    ) -> Result<TemporalProjection, Reject> {
+        let facts = self.facts;
+        let fields: Vec<_> = assignments.iter().filter(|(field, _)| is_temporal_field(facts, target, field)).collect();
+        if fields.is_empty() || ids.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        if fields.len().saturating_mul(ids.len()) > 10_000 {
+            return rej("WIRE.COST_EXCEEDED", "MySQL temporal assignment budget exceeded");
+        }
+        let mut cx = self.ctx(caller.actor_id, &caller.now, false);
+        let env = Env { this: Some(("t".into(), source.to_string())), input: input_handles(&mut cx, input), ..Default::default() };
+        let mut cols = vec![cx.qualified("t", "id")];
+        for (_, expr) in &fields {
+            cols.push(format!("CAST(({}) AS CHAR CHARACTER SET utf8mb4)", cx.value(expr, &env).map_err(internal)?));
+        }
+        let list = self.ids(&mut cx, source, ids);
+        let sql = format!("SELECT {} FROM {} t WHERE {} IN {list}", cols.join(", "), cx.table(source), cx.qualified("t", "id"));
+        let (sql, params) = cx.params.finish_checked(sql)?;
+        let rows = self.rows("temporal assignment projection", &sql, &params).await?;
+        let expected: BTreeSet<_> = ids.iter().copied().collect();
+        let mut out = BTreeMap::new();
+        for row in rows {
+            let id = entity(facts, source, row.as_ref(0))?;
+            if !expected.contains(&id) || out.contains_key(&id) {
+                return rej("WIRE.CONFLICT", "unexpected or duplicate temporal projection identity");
+            }
+            let mut values = BTreeMap::new();
+            for (index, (field, _)) in fields.iter().enumerate() {
+                let value = match row.as_ref(index + 1) {
+                    Some(MyValue::NULL) => Value::Null,
+                    other => Value::String(vtext(other).ok_or_else(|| internal("temporal projection value missing"))?),
+                };
+                values.insert((*field).clone(), temporal_sql_value(facts, target, field, value)?);
+            }
+            out.insert(id, values);
+        }
+        if out.len() != expected.len() {
+            return rej("WIRE.CONFLICT", "temporal projection lost a selected row");
+        }
+        Ok(out)
+    }
+
     /// JSON text per id of the given fields, normalized to the shape the PostgreSQL audit stores.
     async fn snapshot(
         &mut self,
@@ -774,13 +838,26 @@ impl Session<'_> {
             return rej("WIRE.CONFLICT", "arithmetic/audit snapshot lost a judged row");
         }
         let copies = prestate_copies(facts, res, tr)?;
-        let materialized_count = assignments.values().filter(|v| v.get("arith").is_some()).count() + copies.len();
+        let temporal = self.temporal_projection(res, res, assignments, change, caller, input).await?;
+        let temporal_count = temporal.values().next().map_or(0, BTreeMap::len);
+        let materialized_count = assignments.values().filter(|v| v.get("arith").is_some()).count() + copies.len() + temporal_count;
         if materialized_count.saturating_mul(change.len()) > 10_000 {
             return rej("WIRE.COST_EXCEEDED", "MySQL materialized assignment budget exceeded");
         }
         let mut sets = vec![];
         for (f, v) in assignments {
             let col = cx.qualified("t", &column(facts, res, f).ok_or_else(|| internal("열 누락"))?);
+            if is_temporal_field(facts, res, f) {
+                let mut cases = Vec::with_capacity(change.len());
+                for id in change {
+                    let expected = temporal.get(id).and_then(|values| values.get(f)).ok_or_else(|| internal("temporal assignment missing"))?;
+                    let key = cx.params.bind(Some(id.to_string()), id_kind(facts, res));
+                    let value = Self::input_sql(&mut cx, expected)?;
+                    cases.push(format!("WHEN {key} THEN {value}"));
+                }
+                sets.push(format!("{col} = CASE {} {} ELSE NULL END", cx.qualified("t", "id"), cases.join(" ")));
+                continue;
+            }
             if let Some(delta) = v.get("increment") {
                 let delta = delta.as_i64().ok_or_else(|| internal("증감 값"))?;
                 let p = cx.params.bind(Some(delta.to_string()), "bigint");
@@ -862,6 +939,13 @@ impl Session<'_> {
         let after = self.snapshot(res, &audited, change, caller.actor_id, &caller.now).await?;
         if after.len() != change.len() {
             return rej("WIRE.CONFLICT", "transition audit snapshot lost an updated row");
+        }
+        for (id, fields) in &temporal {
+            let row = after.get(id).ok_or_else(|| internal("temporal assignment snapshot missing"))?;
+            for (field, expected) in fields {
+                let actual = row.get(field).ok_or_else(|| internal("temporal assignment field missing"))?;
+                verify_temporal_literal(facts, res, field, expected, actual)?;
+            }
         }
         // The audit snapshot is the actual persisted value. Strict SQL mode
         // alone does not reject fractional rounding in DATETIME(n).
@@ -1066,10 +1150,27 @@ impl Session<'_> {
         if before.len() != children.len() {
             return rej("WIRE.CONFLICT", "effect audit snapshot lost a locked child");
         }
+        let parents: Vec<_> = child_parent.values().copied().collect::<BTreeSet<_>>().into_iter().collect();
+        // Guarded temporal effects retain their existing unsupported contract.
+        let temporal = self.temporal_projection(res, target, assignments, &parents, caller, None).await?;
         let mut cx = self.ctx(caller.actor_id, &caller.now, false);
         let mut sets = vec![];
         for (field, value) in assignments {
             let col = cx.qualified("u", &column(facts, target, field).ok_or_else(|| internal("열 누락"))?);
+            if is_temporal_field(facts, target, field) {
+                if pre.is_some() {
+                    return rej("WIRE.ADAPTER_UNSUPPORTED", "guarded temporal effect is not supported");
+                }
+                let mut cases = Vec::with_capacity(children.len());
+                for (&child, &parent) in &child_parent {
+                    let expected = temporal.get(&parent).and_then(|values| values.get(field)).ok_or_else(|| internal("effect temporal assignment missing"))?;
+                    let key = cx.params.bind(Some(child.to_string()), id_kind(facts, target));
+                    let value = Self::input_sql(&mut cx, expected)?;
+                    cases.push(format!("WHEN {key} THEN {value}"));
+                }
+                sets.push(format!("{col} = CASE {} {} ELSE NULL END", cx.qualified("u", "id"), cases.join(" ")));
+                continue;
+            }
             if value.get("arith").is_none() && pre.is_none() {
                 sets.push(format!("{col} = {}", cx.value(value, env).map_err(internal)?));
                 continue;
@@ -1120,6 +1221,15 @@ impl Session<'_> {
         let after = self.snapshot(target, &fields, &children, caller.actor_id, &caller.now).await?;
         if after.len() != children.len() {
             return rej("WIRE.CONFLICT", "effect audit snapshot lost an updated child");
+        }
+        for (&child, &parent) in &child_parent {
+            if let Some(fields) = temporal.get(&parent) {
+                let row = after.get(&child).ok_or_else(|| internal("effect temporal snapshot missing"))?;
+                for (field, expected) in fields {
+                    let actual = row.get(field).ok_or_else(|| internal("effect temporal field missing"))?;
+                    verify_temporal_literal(facts, target, field, expected, actual)?;
+                }
+            }
         }
         for row in after.values() {
             for (field, value) in assignments {
@@ -1239,6 +1349,7 @@ impl Session<'_> {
             let mut cx = self.ctx(caller.actor_id, &caller.now, false);
             let (mut cols, mut vals) = (vec![], vec![]);
             let values = e["values"].as_object().ok_or_else(|| internal("효과 values 누락"))?;
+            let temporal = self.temporal_projection(res, target, values, &[*parent], caller, None).await?;
             // A supplied ID may be a path expression (including a shared primary key).
             // Resolve it once from the locked parent and bind that same value into INSERT,
             // so commit checks use the actual declared target instead of last_insert_id.
@@ -1262,6 +1373,9 @@ impl Session<'_> {
                 if f == "id" {
                     let id = new_id.as_ref().ok_or_else(|| internal("생성 효과 id 확인 누락"))?;
                     vals.push(cx.params.bind(Some(id.to_string()), id_kind(facts, target)));
+                } else if is_temporal_field(facts, target, f) {
+                    let expected = temporal.get(parent).and_then(|values| values.get(f)).ok_or_else(|| internal("create effect temporal assignment missing"))?;
+                    vals.push(Self::input_sql(&mut cx, expected)?);
                 } else {
                     vals.push(cx.value(v, env).map_err(internal)?);
                 }
@@ -1301,6 +1415,15 @@ impl Session<'_> {
                 let rows = self.rows("생성 효과 id 검증", &sql, &params).await?;
                 if rows.len() != 1 || entity(facts, target, rows[0].as_ref(0))? != id {
                     return rej("WIRE.EFFECT_TARGET_MISSING", "생성 효과의 저장된 id를 확인할 수 없음");
+                }
+                if let Some(expected) = temporal.get(parent) {
+                    let fields: Vec<_> = expected.keys().cloned().collect();
+                    let stored = self.snapshot(target, &fields, &[id], caller.actor_id, &caller.now).await?;
+                    let row = stored.get(&id).ok_or_else(|| internal("created effect temporal snapshot missing"))?;
+                    for (field, value) in expected {
+                        let actual = row.get(field).ok_or_else(|| internal("created effect temporal field missing"))?;
+                        verify_temporal_literal(facts, target, field, value, actual)?;
+                    }
                 }
                 self.touch(target, [id]);
             }
@@ -2759,6 +2882,18 @@ mod generated_identity_boundary_tests {
 #[cfg(test)]
 mod temporal_storage_boundary_tests {
     use super::*;
+
+    #[test]
+    fn projected_temporal_values_reuse_validated_literals() {
+        let facts = json!({"resources":{"Item":{"fields":{"at":{"ty":"Time?"},"day":{"ty":"Date"}}}}});
+        let at = temporal_sql_value(&facts, "Item", "at", json!("2026-12-13 01:02:03.123456")).unwrap();
+        assert!(verify_temporal_literal(&facts, "Item", "at", &at, &json!("2026-12-13T01:02:03.123456+00:00")).is_ok());
+        assert!(verify_temporal_literal(&facts, "Item", "at", &at, &json!("2026-12-13T01:02:03.123+00:00")).is_err());
+        assert!(matches!(temporal_sql_value(&facts, "Item", "at", Value::Null).unwrap(), Src::Null));
+        assert!(temporal_sql_value(&facts, "Item", "day", Value::Null).is_err());
+        assert!(temporal_sql_value(&facts, "Item", "day", json!("2026-02-31")).is_err());
+        assert!(temporal_sql_value(&facts, "Item", "at", json!("2026-12-13 01:02:03.1234567")).is_err());
+    }
 
     #[test]
     fn direct_temporal_storage_requires_exact_value_not_exact_format() {
