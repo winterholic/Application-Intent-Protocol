@@ -148,11 +148,12 @@ pub struct Params {
     pub values: Vec<Option<String>>,
     dialect: Dialect,
     invalid_temporal: bool,
+    invalid_decimal: bool,
 }
 
 impl Params {
     pub fn new(dialect: Dialect) -> Params {
-        Params { values: Vec::new(), dialect, invalid_temporal: false }
+        Params { values: Vec::new(), dialect, invalid_temporal: false, invalid_decimal: false }
     }
 
     pub fn bind(&mut self, v: Option<String>, cast: &str) -> String {
@@ -166,6 +167,9 @@ impl Params {
                 if let Some(value) = v.as_deref() {
                     if matches!(cast, "date" | "timestamptz") && !mysql_temporal_exact(value, cast) {
                         self.invalid_temporal = true;
+                    }
+                    if cast == "numeric" && !mysql_decimal_exact(value, decimal_scale) {
+                        self.invalid_decimal = true;
                     }
                 }
                 self.values.push(v.map(|value| mysql_value(&value, cast)));
@@ -196,6 +200,12 @@ impl Params {
             return Err(crate::plan::Reject {
                 code: "WIRE.BAD_VALUE",
                 msg: "MySQL temporal parameter is outside the exact supported date/time domain".into(),
+            });
+        }
+        if self.invalid_decimal {
+            return Err(crate::plan::Reject {
+                code: "WIRE.BAD_VALUE",
+                msg: "MySQL decimal parameter is outside the exact supported numeric domain".into(),
             });
         }
         Ok(self.finish(sql))
@@ -236,6 +246,20 @@ fn mysql_decimal_bind_scale(value: Option<&str>) -> usize {
         return 30;
     }
     65_usize.saturating_sub(whole.trim_start_matches('0').len()).min(30)
+}
+
+// MySQL DECIMAL(65, scale) casts may round or clamp instead of rejecting.
+// Check the actual selected cast capacity before any execution path uses it.
+fn mysql_decimal_exact(value: &str, scale: usize) -> bool {
+    let unsigned = value.strip_prefix('-').unwrap_or(value);
+    let (whole, fraction) = unsigned.split_once('.').map_or((unsigned, None), |(whole, fraction)| (whole, Some(fraction)));
+    if whole.is_empty() || !whole.bytes().all(|b| b.is_ascii_digit()) || whole.trim_start_matches('0').len() > 65 - scale {
+        return false;
+    }
+    fraction.is_none_or(|digits| {
+        !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+            && digits.bytes().skip(scale).all(|b| b == b'0')
+    })
 }
 
 /// MySQL 바인딩 값. PostgreSQL 캐스트가 받아주던 문자열을 MySQL이 받는 모양으로 바꾼다.
@@ -1119,6 +1143,33 @@ mod mysql_temporal_binding_tests {
         }
         let mut pg = Params::new(Dialect::Postgres);
         let mark = pg.bind(Some("0999-12-31".to_owned()), "date");
+        assert!(pg.finish_checked(format!("SELECT {mark}")).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod mysql_exact_decimal_tests {
+    use super::*;
+
+    #[test]
+    fn checked_decimal_binding_refuses_rounding_and_clamping() {
+        let over_scale = format!("0.{}1", "0".repeat(30));
+        let over_capacity = "9".repeat(66);
+        for value in [over_scale.as_str(), over_capacity.as_str(), "1e3", "1.2.3", "-", "1."] {
+            let mut params = Params::new(Dialect::MySql);
+            let mark = params.bind(Some(value.to_owned()), "numeric");
+            assert_eq!(params.finish_checked(format!("SELECT {mark}")).unwrap_err().code, "WIRE.BAD_VALUE");
+        }
+        let wide = "9".repeat(38);
+        let zero_tail = format!("0.{}", "0".repeat(31));
+        for value in [wide.as_str(), zero_tail.as_str(), "-42.25", "0"] {
+            let mut params = Params::new(Dialect::MySql);
+            let mark = params.bind(Some(value.to_owned()), "numeric");
+            let (_, bound) = params.finish_checked(format!("SELECT {mark}")).unwrap();
+            assert_eq!(bound, vec![Some(value.to_owned())]);
+        }
+        let mut pg = Params::new(Dialect::Postgres);
+        let mark = pg.bind(Some(over_scale), "numeric");
         assert!(pg.finish_checked(format!("SELECT {mark}")).is_ok());
     }
 }

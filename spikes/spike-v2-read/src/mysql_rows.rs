@@ -71,6 +71,21 @@ fn normalize_value(value: Value, ty: &Value) -> Result<Value, Reject> {
             _ => Err(malformed("Date 형식")),
         },
         "Int" => int_json(value),
+        "Text" | "Email" | "Url" => match value {
+            Value::String(_) => Ok(value),
+            _ => Err(malformed("문자열")),
+        },
+        _ if base.starts_with("Enum<") => match value {
+            Value::String(_) => Ok(value),
+            _ => Err(malformed("Enum")),
+        },
+        _ if crate::scalar::decimal_type(base).is_some() => {
+            let (precision, scale) = crate::scalar::decimal_type(base).ok_or_else(|| malformed("Decimal 타입"))?;
+            match value {
+                Value::String(ref text) if spike_v1_fixture::sema::valid_decimal(text, precision, scale) => Ok(value),
+                _ => Err(malformed("Decimal 문자열 또는 정밀도")),
+            }
+        }
         _ if base.starts_with("Id<") || base.starts_with("Ref<") => match value {
             Value::String(_) => Ok(value),
             other => int_json(other),
@@ -87,7 +102,10 @@ fn int_json(value: Value) -> Result<Value, Reject> {
         Value::String(text) => text.clone(),
         _ => return Err(malformed("정수")),
     };
-    let integral = text.strip_suffix(".0").or_else(|| text.strip_suffix(".00")).unwrap_or(&text);
+    let integral = match text.split_once('.') {
+        Some((whole, fraction)) if !fraction.is_empty() && fraction.bytes().all(|b| b == b'0') => whole,
+        _ => &text,
+    };
     integral
         .parse::<i64>()
         .map(Value::from)
@@ -142,5 +160,38 @@ mod temporal_result_tests {
             assert!(normalize(json!(value), &time).is_err());
         }
         assert_eq!(normalize(json!("2026-12-12 00:00:00.123400"), &time).unwrap(), json!("2026-12-12T00:00:00.1234+00:00"));
+    }
+}
+
+#[cfg(test)]
+mod scalar_result_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn declared_decimal_and_text_results_keep_the_wire_shape() {
+        let decimal = json!({"value":{"ty":"Decimal<5,2>","nullable":false}});
+        for value in [json!(1.25), json!("1000.00"), json!("1.001"), json!("NaN"), json!("01.25")] {
+            assert!(normalize(value, &decimal).is_err());
+        }
+        assert_eq!(normalize(json!("-999.99"), &decimal).unwrap(), json!("-999.99"));
+        assert_eq!(normalize(json!("0.00"), &decimal).unwrap(), json!("0.00"));
+        for ty in ["Text", "Email", "Url", "Enum<State>"] {
+            let out = json!({"value":{"ty":ty,"nullable":true}});
+            assert!(normalize(json!(12), &out).is_err());
+            assert!(normalize(json!({}), &out).is_err());
+            assert_eq!(normalize(json!("value"), &out).unwrap(), json!("value"));
+            assert_eq!(normalize(Value::Null, &out).unwrap(), Value::Null);
+        }
+    }
+
+    #[test]
+    fn integer_decimal_results_allow_only_an_exact_zero_fraction() {
+        let out = json!({"value":{"ty":"Int","nullable":false}});
+        assert_eq!(normalize(json!("9223372036854775807.000000"), &out).unwrap(), json!(i64::MAX));
+        assert_eq!(normalize(json!("-9223372036854775808.000"), &out).unwrap(), json!(i64::MIN));
+        for value in ["9223372036854775808.000", "1.0001", "1.", "1.00.0"] {
+            assert!(normalize(json!(value), &out).is_err());
+        }
     }
 }
