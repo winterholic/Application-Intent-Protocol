@@ -761,7 +761,9 @@ async fn update(
     let up = match audit_table {
         None => format!("UPDATE {} t SET {} WHERE t.id = ANY({ip}) AND {from} RETURNING t.id, {out_of_range}", table(res), sets.join(", ")),
         Some(audit) => {
-            // 바뀌는 필드의 이전 값은 같은 문장의 스냅숏에서, 이후 값은 RETURNING에서 읽는다. 감사 행은 전이와 함께만 commit된다.
+            // Keep both aliases in RETURNING scope. The self-join reads the
+            // old tuple; t is the updated tuple. Project only redacted JSON
+            // into the audit CTE, never a raw encrypted cell.
             let snapshot = |alias: &str| {
                 let pairs: Vec<String> = t["to"]
                     .as_object()
@@ -798,8 +800,8 @@ async fn update(
             let resource = cx.params.bind(Some(res.to_string()), "text");
             let transition = cx.params.bind(Some(tr.to_string()), "text");
             format!(
-                "WITH changed AS (UPDATE {table} t SET {sets} FROM (SELECT aip_p.id, {before} AS before FROM {table} aip_p WHERE aip_p.id = ANY({ip})) aip_prior \
-                 WHERE t.id = aip_prior.id AND t.id = ANY({ip}) AND {from} RETURNING t.id, {out_of_range} AS out_of_range, aip_prior.before, {after} AS after), \
+                "WITH changed AS (UPDATE {table} t SET {sets} FROM {table} aip_p \
+                 WHERE t.id = aip_p.id AND t.id = ANY({ip}) AND {from} RETURNING t.id, {out_of_range} AS out_of_range, {before} AS before, {after} AS after), \
                  recorded AS (INSERT INTO {audit}(actor_id, via, request_key, resource, transition, target_id, before, after) \
                  SELECT {actor}, {via}, {key}, {resource}, {transition}, id, before, after FROM changed) \
                  SELECT id, out_of_range FROM changed",

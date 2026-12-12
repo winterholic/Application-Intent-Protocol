@@ -109,6 +109,28 @@ async fn postgres_general_partial_null_authorization_validation_conflict_and_ato
     assert_eq!(after["title"], "새 제목");
     assert_eq!(after["content"], "새 본문");
     assert_eq!(audit.get::<_, Option<String>>(2), Some("crud-test".into()));
+
+    // Synthetic stored frames on the prototype no-sealer path: exercise
+    // the audit SQL and redaction, not cryptographic sealing.
+    let mut sealed_facts = facts.clone();
+    sealed_facts["resources"]["Note"]["fields"]["content"]["encrypted"] = json!({});
+    let old_frame = "v2:test:fixture:7:old-frame";
+    let new_frame = "v2:test:fixture:8:new-frame";
+    db.execute(&format!("UPDATE {schema}.note SET content=$1 WHERE id=10"), &[&old_frame]).await.unwrap();
+    for (value, expected_before, expected_after) in [
+        (json!(new_frame), json!({"$encrypted":true,"changed":true,"keyVersion":7}), json!({"$encrypted":true,"changed":true,"keyVersion":8})),
+        (json!(new_frame), json!({"$encrypted":true,"changed":false,"keyVersion":8}), json!({"$encrypted":true,"changed":false,"keyVersion":8})),
+        (Value::Null, json!({"$encrypted":true,"changed":true,"keyVersion":8}), Value::Null),
+        (json!(old_frame), Value::Null, json!({"$encrypted":true,"changed":true,"keyVersion":7})),
+    ] {
+        let request = json!({"apply":"Note.overwrite","target":{"ids":["10"]},"values":{"content":value}});
+        apply(&mut db, &sealed_facts, &request, &caller, &k).await.unwrap();
+        let audit = db.query_one(&format!("SELECT before,after FROM {schema}.aip_audit ORDER BY id DESC LIMIT 1"), &[]).await.unwrap();
+        let before: Value = audit.get(0);
+        let after: Value = audit.get(1);
+        assert_eq!(before, json!({"content":expected_before}));
+        assert_eq!(after, json!({"content":expected_after}));
+    }
     spike_v3_write::set_audit_table(None).unwrap();
     db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
 }
