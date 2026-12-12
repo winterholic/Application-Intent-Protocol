@@ -1,7 +1,7 @@
 name: Verify
 
 on:
-  # NOTE: release-candidate.yml calls this workflow on release branches and v* tags, where path filters would otherwise skip it.
+  # Development validation is dispatched explicitly; release-candidate calls this workflow on the exact candidate SHA.
   workflow_call:
     inputs:
       provenance_unit_runs_in_independent_consumers:
@@ -9,9 +9,6 @@ on:
         type: boolean
         required: false
         default: false
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
     inputs:
       member_ui_diagnostic:

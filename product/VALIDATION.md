@@ -21,7 +21,15 @@ bash tools/verify.sh
 
 `tools/verify.sh`는 누락된 도구·compiler·DB 연결 또는 검사 실패 시 즉시 실패한다. 의존성이 준비된 로컬 환경에서는 `CARGO_NET_OFFLINE=true bash tools/verify.sh`로 Cargo의 network 사용을 막을 수 있다.
 
-## 자동 검사 범위
+## 개발 중 CI 실행 정책 (2026-12-12)
+
+- 일반 main push/PR은 원격 CI를 자동 실행하지 않는다. 변경 단위의 좁은 회귀·관련 통합 검사와 독립적으로 완결된 커밋/푸시는 유지한다.
+- 개별 원격 검증은 Actions에서 필요한 workflow를 수동 실행한다. 큰 작업 묶음 완료 시 `gh workflow run release-candidate.yml --ref main`으로 17개 필수 workflow를 같은 SHA에서 실행한다. 이 workflow는 게시하지 않는다.
+- 실행 중 충돌하지 않는 다음 작업을 진행할 수 있다. 마지막 전체 통과 SHA와 현재 main SHA를 구분하고, 결과/실행 URL/미검증 범위를 진행 기록에 남긴다. 취소·누락·실패·다른 SHA의 성공은 통과로 간주하지 않는다.
+- 주간 의존성 취약점 확인과 탐색적 동시성 일정은 커밋과 독립된 기존 예외로 유지한다. 릴리스 브랜치/태그의 candidate 게이트와 태그 기반 배포 조건, release environment 승인 및 RELEASE_BLOCKED 판정은 완화하지 않는다.
+- `Release` 수동 실행은 패키징 dry-run이다. 출시 또는 게시 승인을 뜻하지 않는다.
+
+## 검사 범위
 
 | 검사 | 확인하는 것 | 별도 확인이 필요한 것 |
 |---|---|---|
@@ -35,7 +43,7 @@ bash tools/verify.sh
 | 설치 SDK 테스트 | offline pack/install, declaration closure, strict 타입 음성 대조, 출력 보호 | 실제 IdP·배포 환경 |
 | 마지막 CLI build | 테스트 feature 조합 뒤 제품 실행 파일 복원 | 실행 파일 재배치와 worker 실행 |
 
-`.github/workflows/verify.yml`은 push/PR마다 core 검증과 Linux worker 격리 경계 검사를 Ubuntu 및 폐기 가능한 PostgreSQL 17 fixture에서 실행한다. durable worker의 Node/Python job·retry·cron·서명 webhook·notify outbox와 설치 SDK smoke는 별도 [Linux worker jobs workflow](../.github/workflows/worker-jobs-linux.yml)에서 Bubblewrap을 적용해 실행한다. 이 결과가 macOS Seatbelt 동작을 대신하지는 않는다. GitHub Actions 구성의 근거는 [PostgreSQL service container 공식 문서](https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers)다.
+`.github/workflows/verify.yml`은 수동 실행 또는 release-candidate 호출에서 core 검증과 Linux worker 격리 경계 검사를 Ubuntu 및 폐기 가능한 PostgreSQL 17 fixture에서 실행한다. durable worker의 Node/Python job·retry·cron·서명 webhook·notify outbox와 설치 SDK smoke는 별도 [Linux worker jobs workflow](../.github/workflows/worker-jobs-linux.yml)에서 Bubblewrap을 적용해 실행한다. 이 결과가 macOS Seatbelt 동작을 대신하지는 않는다. GitHub Actions 구성의 근거는 [PostgreSQL service container 공식 문서](https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers)다.
 
 [Database contracts](../.github/workflows/database-contracts.yml)는 별도의 SCRAM PostgreSQL 17에서 잘못된 runtime 비밀번호의 `DB_CONNECT` 거부와 문서화된 최소 권한을 확인한다. MySQL 8.4·MariaDB 11.4의 전용 service container에서는 ignored live fence·DDL drift·capability gate를 명시적으로 실행한다. 누락된 URL을 skip으로 통과시키지 않는다. MariaDB의 제품 read/write profile 거부와 job-store profile 지원을 구분한다. CI 서비스는 runner가 소유·정리하며 로컬 DB나 기존 컨테이너는 사용하지 않는다.
 

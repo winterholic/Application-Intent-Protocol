@@ -20,9 +20,8 @@ OTHER_SHA = "b" * 40
 # Called workflows whose jobs may skip inside a release-candidate run because the job-level `if:` cannot hold there
 # (worker-jobs-linux's crypto repair job only runs for a `crypto_repair_only` dispatch of that workflow).
 ALLOW_SKIPPED = ["worker-jobs-linux / crypto-compile-repair"]
-# Called workflows without a main push trigger of their own. independent-consumer-rc.yml belongs to Track C; until it adds a
-# `push: branches: [main]` trigger the consumers are proven by the release candidate and by dispatch only (reported to the lead).
-MAIN_PUSH_EXEMPT = {"independent-consumer-rc.yml"}
+# This reusable workflow has no independent concurrency group; its caller owns the candidate lane.
+NO_CONCURRENCY_LANE = {"independent-consumer-rc.yml"}
 PUBLISH_PATTERNS = [r"npm\s+publish", r"twine\s+upload", r"gh\s+release\s+(create|upload)", r"pypi-publish",
                     r"action-gh-release", r"git\s+push", r"git\s+tag\b", r"cargo\s+publish", r"id-token:\s*write"]
 
@@ -235,23 +234,31 @@ class WorkflowStructureTest(unittest.TestCase):
                     else:
                         self.assertEqual(ref.strip(), "${{ github.sha }}", f"{file} pins a checkout ref other than the candidate")
 
-    def test_every_required_workflow_runs_on_every_main_push_without_a_path_filter(self):
-        for file in sorted(set(called_workflows()) - MAIN_PUSH_EXEMPT):
-            push = trigger_block(read(file), "push")
+    def test_development_workflows_are_manual_and_required_workflows_are_callable(self):
+        for file in sorted(set(called_workflows())):
             with self.subTest(file=file):
-                self.assertNotEqual(push, "", f"{file} has no push trigger, so main commits skip it")
-                self.assertRegex(push, r"branches:.*\bmain\b")
-                self.assertNotRegex(push, r"(?m)^\s+paths(-ignore)?:", f"{file} filters main pushes by path")
+                text = read(file)
+                self.assertTrue(trigger_block(text, "workflow_dispatch"))
+                self.assertTrue(trigger_block(text, "workflow_call"))
+        for path in sorted(WORKFLOWS.glob("*.yml")):
+            with self.subTest(file=path.name):
+                text = path.read_text()
+                self.assertFalse(trigger_block(text, "pull_request"))
+                if path.name not in {"release.yml", "release-candidate.yml"}:
+                    self.assertFalse(trigger_block(text, "push"))
+                    self.assertTrue(trigger_block(text, "workflow_dispatch"))
+                else:
+                    self.assertNotRegex(trigger_block(text, "push"), r"branches:.*\bmain\b")
 
-    def test_only_main_pushes_supersede_older_main_runs_and_pr_policy_is_preserved(self):
-        # Main is a rolling integration gate; a superseded SHA is NOT proven.
-        # All other events must be isolated from that lane, including reusable RC calls.
+    def test_reusable_and_dispatched_runs_keep_distinct_concurrency_lanes(self):
+        # Preserve existing concurrency behavior; manual and reusable RC runs must never
+        # be cancelled by the legacy rolling-main or PR lane.
         main = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
         group = ("${{ " + main + " && 'push-main' || github.event_name == 'pull_request' "
                  "&& format('pr-{0}', github.ref) || format('run-{0}-{1}', github.run_id, github.run_attempt) }}")
         keep_running_pr = {"verify.yml", "flaskbb-parity.yml", "flaskbb-post-order.yml"}
         prefixes = set()
-        for file in sorted(set(called_workflows()) - MAIN_PUSH_EXEMPT):
+        for file in sorted(set(called_workflows()) - NO_CONCURRENCY_LANE):
             block = top_block(read(file), "concurrency")
             with self.subTest(file=file):
                 match = re.search(r"(?m)^  group: ([a-z0-9-]+)-\$\{\{ github\.workflow \}\}-(.+)$", block)

@@ -1,7 +1,7 @@
 name: Release
 
 # 태그(v1.0.0, v1.0.0-rc.1)가 push되면 빌드, 검증, provenance, GitHub Release 초안, npm과 PyPI publish를 한다.
-# pull_request와 workflow_dispatch는 항상 dry-run이다: 같은 빌드와 검증을 하고 산출물을 artifact로만 남기며,
+# workflow_dispatch는 항상 dry-run이다: 같은 빌드와 검증을 하고 산출물을 artifact로만 남기며,
 # attestation, release, publish job은 태그 push가 아니면 시작하지 않는다.
 # attestation, release 생성, publish는 GitHub environment `release`의 승인을 거친다(설정은 plan-docs/reviews/2026-11-21-1.0-distribution-plan.md §7.3).
 on:
@@ -9,24 +9,6 @@ on:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
       - 'v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+'
-  pull_request:
-    paths:
-      - '.github/workflows/release.yml'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'COMPATIBILITY.md'
-      - 'LICENSE'
-      - 'crates/aip-test-support/**'
-      - 'product/INSTALL.md'
-      - 'product/release.config.json'
-      - 'product/python/**'
-      - 'product/sdk/**'
-      - 'product/tools/**'
-      - 'scripts/build-python.sh'
-      - 'scripts/check-versions.mjs'
-      - 'scripts/make-release-manifest.mjs'
-      - 'scripts/package-cli-archive.sh'
-      - 'scripts/sync-version.mjs'
   workflow_dispatch:
     inputs:
       npm_package:

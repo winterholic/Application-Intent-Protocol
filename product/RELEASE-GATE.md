@@ -15,9 +15,9 @@
 | artifact-checksums·binary·smoke | `shasum -a 256 -c SHA256SUMS`, 묶음의 `bin/aip`, `product/tools/smoke.mjs --bin … --sdk-package … --workers python` | 묶음의 실행 파일과 SDK가 실제 서버·JWT·PostgreSQL·두 wire·Python worker로 동작한다 |
 | baseline-build·upgrade-drill | `product/tools/upgrade-drill.mjs --old-bin <이전 릴리스> --new-bin <묶음의 bin/aip>` | 이전 릴리스가 만든 schema의 업그레이드와 두 가지 롤백 |
 
-## main CI 실행 연결
+## 수동 CI 실행 연결
 
-`.github/workflows/aip-release-gate.yml`의 `AIP 1.0 release gate` workflow가 main의 제품·빌드·검증 변경에서 위 게이트 스크립트를 호출한다. checkout은 `fetch-depth: 0`으로 이전 기준 commit을 포함하고, 검증 대상은 이벤트의 정확한 `$GITHUB_SHA`다.
+`.github/workflows/aip-release-gate.yml`의 `AIP 1.0 release gate` workflow가 수동 실행 또는 release-candidate 호출에서 위 게이트 스크립트를 호출한다. 일반 main push/PR은 게이트를 자동 실행하지 않는다. 전체 필수 검증은 `gh workflow run release-candidate.yml --ref main`으로 한 SHA에서 실행하며, 마지막 성공 SHA와 현재 main SHA를 구분한다. checkout은 `fetch-depth: 0`으로 이전 기준 commit을 포함하고, 검증 대상은 이벤트의 정확한 `$GITHUB_SHA`다.
 
 실행 명령은 `bash scripts/release-gate.sh --baseline 4c27040c6d4a2a2931321e1980842be79512bdb0 --ref "$GITHUB_SHA" --out "$RUNNER_TEMP/aip-release-gate"`다. 이 한 번의 명령이 새 checkout의 SDK toolchain 설치, full regression, release binary와 SDK package 생성, tarball 설치·실행 smoke, checksum 확인, 이전 binary 기준 upgrade 및 두 rollback을 순서대로 실행한다. `summary.txt`와 단계별 로그는 SHA 이름의 workflow artifact로 보존한다.
 

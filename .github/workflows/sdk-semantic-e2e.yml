@@ -1,31 +1,8 @@
 name: SDK semantic end-to-end
 
 on:
-  # NOTE: release-candidate.yml calls this workflow on release branches and v* tags, where path filters would otherwise skip it.
+  # Development validation is dispatched explicitly; release-candidate calls this workflow on the exact candidate SHA.
   workflow_call:
-  # NOTE: main pushes run unfiltered. A `paths:` filter skipped this required workflow for commits it did not list (stabilization F-03).
-  push:
-    branches: [main]
-  pull_request:
-    paths:
-      - 'product/SDK.md'
-      - 'product/sdk/**'
-      - 'product/python/**'
-      - 'product/tools/build-sdk.mjs'
-      - 'product/tests/sdk-semantic-e2e.test.mjs'
-      - 'product/tests/semantic-path-parity.test.mjs'
-      - 'product/tests/semantic-definition-matrix.test.mjs'
-      - 'product/tests/sdk-contract-semantics.test.mjs'
-      - 'product/tests/semantic-chain.test.mjs'
-      - 'product/tests/semantic-wire-measure.test.mjs'
-      - 'product/tests/SDK-SEMANTIC-E2E.md'
-      - 'spikes/spike-0-ts/package*.json'
-      - 'spikes/spike-v5-sdk/**'
-      - 'spikes/spike-v6-transport/**'
-      - 'crates/aip-cli/**'
-      - 'crates/aip-service/**'
-      - 'crates/aip-execution/**'
-      - '.github/workflows/sdk-semantic-e2e.yml'
   workflow_dispatch:
 
 permissions:

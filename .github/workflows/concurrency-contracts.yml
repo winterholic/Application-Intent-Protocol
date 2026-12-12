@@ -5,22 +5,8 @@ name: Concurrency contracts
 # process-wide, so scripts/run-concurrency-probes.sh runs each in its own process. The costly exploratory probes live in
 # concurrency-exploration.yml and are not required.
 on:
-  # NOTE: release-candidate.yml calls this workflow on release branches and v* tags.
+  # Development validation is dispatched explicitly; release-candidate calls this workflow on the exact candidate SHA.
   workflow_call:
-  # NOTE: main pushes run unfiltered so no commit skips a required check (stabilization F-03).
-  push:
-    branches: [main]
-  pull_request:
-    paths:
-      - 'spikes/spike-v1-fixture/**'
-      - 'spikes/spike-v2-read/**'
-      - 'spikes/spike-v3-write/**'
-      - 'spikes/spike-v4-worker/**'
-      - 'spikes/spike-v5-sdk/**'
-      - 'spikes/spike-v6-transport/**'
-      - 'crates/aip-test-support/**'
-      - 'scripts/run-concurrency-probes.sh'
-      - '.github/workflows/concurrency-contracts.yml'
   workflow_dispatch:
 
 permissions:

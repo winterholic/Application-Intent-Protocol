@@ -1,12 +1,9 @@
 name: FlaskBB remaining contracts
 
 on:
-  # NOTE: release-candidate.yml calls this workflow on release branches and v* tags, where path filters would otherwise skip it.
+  # Development validation is dispatched explicitly; release-candidate calls this workflow on the exact candidate SHA.
   workflow_call:
   workflow_dispatch:
-  # NOTE: main pushes run unfiltered. A `paths:` filter skipped this required workflow for commits it did not list (stabilization F-03).
-  push:
-    branches: [main, verify/flaskbb-parity-20261106]
 
 permissions:
   contents: read

@@ -4,12 +4,9 @@ name: macOS platform tests
 # out. They used to run only on a developer's Mac, which is how a regression passed Verify and the release gate (see
 # plan-docs/hardening-1.0/concurrency.md, "CI gap"). This job runs exactly the tests gated by `target_os = "macos"`.
 on:
-  # NOTE: release-candidate.yml calls this workflow on release branches and v* tags, where path filters would otherwise skip it.
+  # Development validation is dispatched explicitly; release-candidate calls this workflow on the exact candidate SHA.
   workflow_call:
   workflow_dispatch:
-  # NOTE: main pushes run unfiltered. A `paths:` filter skipped this required workflow for commits it did not list (stabilization F-03).
-  push:
-    branches: [main]
 
 permissions:
   contents: read
