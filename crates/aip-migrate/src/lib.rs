@@ -24,6 +24,7 @@ pub mod mysql_outbox;
 #[cfg(feature = "mysql")]
 pub mod mysql_write;
 pub mod verify;
+mod write_footprint;
 use serde_json::{Value, json};
 use spike_v1_fixture::digest;
 use spike_v2_read::{id_wire::IdWire, sqlgen};

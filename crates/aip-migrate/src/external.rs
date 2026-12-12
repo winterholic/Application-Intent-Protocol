@@ -189,6 +189,7 @@ async fn validate(db: &impl GenericClient, target: &str, facts: &Value, mapping:
     {
         return Err(failure("원본/인프라 schema는 서로 달라야 하며 모든 resource 매핑이 필요함"));
     }
+    let footprint = crate::write_footprint::WriteFootprint::from_facts(facts);
     let mut used = BTreeSet::new();
     for (res, rf) in facts["resources"].as_object().unwrap() {
         let t = mapping.tables.get(res).ok_or_else(|| failure("resource 테이블 매핑 누락"))?;
@@ -225,12 +226,9 @@ async fn validate(db: &impl GenericClient, target: &str, facts: &Value, mapping:
             if !ok || col.nullable != ty.ends_with('?') {
                 return Err(failure(&format!("타입·nullable 불일치: {res}.{field}")));
             }
-            let writes = rf["exposeCreate"]["fields"].as_array().is_some_and(|a| a.iter().any(|x| x == field))
-                || rf["transitions"].as_object().is_some_and(|ts| {
-                    ts.values().any(|tr| tr["to"].get(field).is_some() || tr["patch"].as_array().is_some_and(|a| a.iter().any(|x| x == field)))
-                });
+            let writes = footprint.assigns(res, field);
             if col.generated && writes {
-                return Err(failure("generated 컬럼에는 쓰기를 공개할 수 없음"));
+                return Err(failure(&format!("generated 컬럼에 직접 또는 effect 쓰기를 선언할 수 없음: {res}.{field}")));
             }
             if let Some(target_res) = base.strip_prefix("Ref<").and_then(|x| x.strip_suffix('>')) {
                 let other = mapping.tables.get(target_res).ok_or_else(|| failure("참조 resource 매핑 누락"))?;
@@ -274,7 +272,7 @@ async fn validate(db: &impl GenericClient, target: &str, facts: &Value, mapping:
         if rf["invariants"].as_object().is_some_and(|xs| xs.values().any(|x| x["enforcement"]["kind"] == "partialUniqueIndex")) {
             return Err(failure("외부 schema의 AIP 부분 unique index 매핑은 아직 지원하지 않음"));
         }
-        if !rf["exposeCreate"].is_null() {
+        if footprint.creates(res) {
             for c in &cols {
                 if !mapped.contains(&c.name) && !c.nullable && c.default.is_none() && !c.generated {
                     return Err(failure("생성에 필요한 기존 NOT NULL 컬럼이 매핑되지 않음"));

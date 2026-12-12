@@ -190,6 +190,7 @@ async fn validate(
     if !spike_v2_read::external::valid_name(&mapping.schema) || mapping.schema == meta_schema || mapping.tables.len() != resources.len() {
         return Err(failure("원본/인프라 schema는 서로 달라야 하며 모든 resource 매핑이 필요함"));
     }
+    let footprint = crate::write_footprint::WriteFootprint::from_facts(facts);
     let mut used = BTreeSet::new();
     for (res, rf) in resources {
         let table = mapping.tables.get(res).ok_or_else(|| failure("resource 테이블 매핑 누락"))?;
@@ -228,12 +229,9 @@ async fn validate(
             if fd["databaseDefault"] == true && !column.has_default && !column.auto_increment && !column.generated {
                 return Err(failure("default database 선언에 실제 DB default가 없음"));
             }
-            let writes = rf["exposeCreate"]["fields"].as_array().is_some_and(|a| a.iter().any(|x| x == field))
-                || rf["transitions"].as_object().is_some_and(|ts| {
-                    ts.values().any(|tr| tr["to"].get(field).is_some() || tr["patch"].as_array().is_some_and(|a| a.iter().any(|x| x == field)))
-                });
+            let writes = footprint.assigns(res, field);
             if column.generated && writes {
-                return Err(failure("generated 컬럼에는 쓰기를 공개할 수 없음"));
+                return Err(failure(&format!("generated 컬럼에 직접 또는 effect 쓰기를 선언할 수 없음: {res}.{field}")));
             }
             if let Some(target) = ty.trim_end_matches('?').strip_prefix("Ref<").and_then(|x| x.strip_suffix('>')) {
                 let other = mapping.tables.get(target).ok_or_else(|| failure("참조 resource 매핑 누락"))?;
@@ -282,7 +280,7 @@ async fn validate(
         if rf["invariants"].as_object().is_some_and(|xs| xs.values().any(|x| x["enforcement"]["kind"] == "partialUniqueIndex")) {
             return Err(failure("외부 schema의 AIP 부분 unique index 매핑은 아직 지원하지 않음"));
         }
-        if !rf["exposeCreate"].is_null() {
+        if footprint.creates(res) {
             for column in &manifest.columns {
                 if !mapped.contains(&column.name) && !column.nullable && !column.generated && matches!(column.default, CatalogDefault::NullOrAbsent) {
                     return Err(failure("생성에 필요한 기존 NOT NULL 컬럼이 매핑되지 않음"));
@@ -533,12 +531,9 @@ pub async fn deployment(url: &str, meta_schema: &str, facts: &Value, mapping: &M
     if live.digest != structure_digest {
         return Err(err("WIRE.DEPLOYMENT_CHANGED", "채택 뒤 원본 schema 구조가 바뀜"));
     }
-    // A marker produced before a stricter adapter boundary can still have matching digests.
-    // Recheck physical keys on startup so an old adoption cannot bypass today's support gate.
-    for table in mapping.tables.values() {
-        let (manifest, foreign_keys) = live.catalog.get(&table.table).ok_or_else(|| failure("채택된 테이블이 원본 schema에 없음"))?;
-        crate::mysql_catalog::require_single_column_keys(manifest, foreign_keys).map_err(from_catalog)?;
-    }
+    // An older marker may match the catalog but precede stricter write
+    // footprint/type validation. Never rebaseline it or skip today's gate.
+    validate(&mut conn, meta_schema, facts, mapping, &live.catalog).await?;
     Ok(Deployment { facts: deployed, facts_digest, structure_digest, source_tables: live.catalog.keys().cloned().collect() })
 }
 
