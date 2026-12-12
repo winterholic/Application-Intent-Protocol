@@ -89,13 +89,13 @@ impl MysqlEventStore {
             .await
             .map_err(db)?;
         let head: i64 = tx
-            .exec_first(format!("SELECT head FROM {streams} WHERE owner=? AND stream=? FOR UPDATE"), (owner, stream))
+            .exec_first(format!("SELECT head FROM {streams} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(stream AS BINARY) = CAST(? AS BINARY) FOR UPDATE"), (owner, stream))
             .await
             .map_err(db)?
             .ok_or(Error::InvalidEvent)?;
         let seen: Option<(i64, String)> = tx
             .exec_first(
-                format!("SELECT cursor_value,payload_digest FROM {keys} WHERE owner=? AND stream=? AND idempotency_key=? FOR UPDATE"),
+                format!("SELECT cursor_value,payload_digest FROM {keys} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(stream AS BINARY) = CAST(? AS BINARY) AND CAST(idempotency_key AS BINARY) = CAST(? AS BINARY) FOR UPDATE"),
                 (owner, stream, key),
             )
             .await
@@ -106,7 +106,7 @@ impl MysqlEventStore {
         let cursor = head.checked_add(1).ok_or(Error::InvalidEvent)?;
         let retained_from = cursor.saturating_sub(MAX_RETAINED_EVENTS - 1).max(1);
         tx.exec_drop(
-            format!("UPDATE {streams} SET head=?,retained_from=GREATEST(retained_from,?) WHERE owner=? AND stream=?"),
+            format!("UPDATE {streams} SET head=?,retained_from=GREATEST(retained_from,?) WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(stream AS BINARY) = CAST(? AS BINARY)"),
             (cursor, retained_from, owner, stream),
         )
         .await
@@ -126,12 +126,12 @@ impl MysqlEventStore {
         )
         .await
         .map_err(db)?;
-        tx.exec_drop(format!("DELETE FROM {events} WHERE owner=? AND stream=? AND cursor_value<?"), (owner, stream, retained_from))
+        tx.exec_drop(format!("DELETE FROM {events} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(stream AS BINARY) = CAST(? AS BINARY) AND cursor_value<?"), (owner, stream, retained_from))
             .await
             .map_err(db)?;
         if cursor % LEDGER_PRUNE_INTERVAL == 0 {
             let floor = retained_from.saturating_sub(self.ledger_window);
-            tx.exec_drop(format!("DELETE FROM {keys} WHERE owner=? AND stream=? AND cursor_value<?"), (owner, stream, floor)).await.map_err(db)?;
+            tx.exec_drop(format!("DELETE FROM {keys} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(stream AS BINARY) = CAST(? AS BINARY) AND cursor_value<?"), (owner, stream, floor)).await.map_err(db)?;
         }
         Ok(cursor.to_string())
     }
@@ -145,7 +145,7 @@ impl MysqlEventStore {
         let cursor = parse_cursor(after)?;
         let (streams, events) = (self.table("aip_event_streams"), self.table("aip_event_log"));
         let state: Option<(i64, i64)> =
-            tx.exec_first(format!("SELECT head,retained_from FROM {streams} WHERE owner=? AND stream=?"), (owner, stream)).await.map_err(db)?;
+            tx.exec_first(format!("SELECT head,retained_from FROM {streams} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(stream AS BINARY) = CAST(? AS BINARY)"), (owner, stream)).await.map_err(db)?;
         let Some((head, floor)) = state else {
             return if cursor == 0 { Ok(Page { events: Vec::new(), next_cursor: after.to_owned() }) } else { Err(Error::InvalidEvent) };
         };
@@ -158,7 +158,7 @@ impl MysqlEventStore {
         let rows: Vec<(i64, String, String)> = tx
             .exec(
                 format!(
-                    "SELECT cursor_value,idempotency_key,CAST(payload AS CHAR) FROM {events} WHERE owner=? AND stream=? AND cursor_value>? \
+                    "SELECT cursor_value,idempotency_key,CAST(payload AS CHAR) FROM {events} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(stream AS BINARY) = CAST(? AS BINARY) AND cursor_value>? \
                      ORDER BY cursor_value LIMIT {limit}"
                 ),
                 (owner, stream, cursor),
@@ -191,15 +191,15 @@ impl MysqlEventStore {
         let cursor = parse_cursor(through)?;
         let (streams, events) = (self.table("aip_event_streams"), self.table("aip_event_log"));
         let row: Option<(i64, i64)> = tx
-            .exec_first(format!("SELECT head,retained_from FROM {streams} WHERE owner=? AND stream=? FOR UPDATE"), (owner, stream))
+            .exec_first(format!("SELECT head,retained_from FROM {streams} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(stream AS BINARY) = CAST(? AS BINARY) FOR UPDATE"), (owner, stream))
             .await
             .map_err(db)?;
         if let Some((head, old_floor)) = row {
             let new_floor = cursor.saturating_add(1).min(head.saturating_add(1)).max(old_floor);
-            tx.exec_drop(format!("DELETE FROM {events} WHERE owner=? AND stream=? AND cursor_value<?"), (owner, stream, new_floor))
+            tx.exec_drop(format!("DELETE FROM {events} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(stream AS BINARY) = CAST(? AS BINARY) AND cursor_value<?"), (owner, stream, new_floor))
                 .await
                 .map_err(db)?;
-            tx.exec_drop(format!("UPDATE {streams} SET retained_from=? WHERE owner=? AND stream=?"), (new_floor, owner, stream)).await.map_err(db)?;
+            tx.exec_drop(format!("UPDATE {streams} SET retained_from=? WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(stream AS BINARY) = CAST(? AS BINARY)"), (new_floor, owner, stream)).await.map_err(db)?;
         }
         Ok(())
     }

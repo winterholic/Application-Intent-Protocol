@@ -262,7 +262,7 @@ impl MysqlJobStore {
 
     /// Rows that still belong to this lease: same epoch and worker, `RUNNING`, and no deadline has passed.
     fn live(&self) -> &'static str {
-        "id = ? AND lease_epoch = ? AND lease_owner = ? AND owner = ? AND state = 'RUNNING' AND lease_until > UTC_TIMESTAMP(6) \
+        "id = ? AND lease_epoch = ? AND CAST(lease_owner AS BINARY) = CAST(? AS BINARY) AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND state = 'RUNNING' AND lease_until > UTC_TIMESTAMP(6) \
          AND attempt_deadline > UTC_TIMESTAMP(6) AND run_deadline > UTC_TIMESTAMP(6)"
     }
 
@@ -360,7 +360,7 @@ impl MysqlJobStore {
         Ok(count == Some(1))
     }
 
-    const CANCEL_LIVE: &'static str = "id = ? AND lease_epoch = ? AND lease_owner = ? AND owner = ? AND state = 'CANCEL_REQUESTED' \
+    const CANCEL_LIVE: &'static str = "id = ? AND lease_epoch = ? AND CAST(lease_owner AS BINARY) = CAST(? AS BINARY) AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND state = 'CANCEL_REQUESTED' \
          AND lease_until > UTC_TIMESTAMP(6) AND attempt_deadline > UTC_TIMESTAMP(6)";
 
     pub async fn acknowledge_cancel<Q: Queryable>(&self, conn: &mut Q, lease: &Lease) -> Result<bool, Error> {
@@ -392,7 +392,7 @@ impl MysqlJobStore {
             "UPDATE {} SET cancel_requested_at = CASE WHEN state IN ('QUEUED', 'RUNNING') THEN UTC_TIMESTAMP(6) ELSE cancel_requested_at END, \
                result_expires_at = CASE WHEN state = 'QUEUED' THEN {} ELSE result_expires_at END, \
                state = CASE WHEN state = 'QUEUED' THEN 'CANCELLED' WHEN state = 'RUNNING' THEN 'CANCEL_REQUESTED' ELSE state END \
-             WHERE id = ? AND owner = ?",
+             WHERE id = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY)",
             self.table(),
             after("result_ttl_ms")
         );
@@ -406,7 +406,7 @@ impl MysqlJobStore {
             .exec_first(
                 format!(
                     "SELECT id, operation, state, attempt, CASE WHEN result_expires_at > UTC_TIMESTAMP(6) THEN CAST(output AS CHAR) ELSE NULL END, error \
-                     FROM {} WHERE id = ? AND owner = ?",
+                     FROM {} WHERE id = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY)",
                     self.table()
                 ),
                 (id.as_str(), owner),
@@ -428,7 +428,7 @@ impl MysqlJobStore {
         let row: Option<Row> = conn
             .exec_first(
                 format!(
-                    "SELECT id, operation, CAST(output AS CHAR) FROM {} WHERE id = ? AND owner = ? AND state = 'SUCCEEDED' AND output IS NOT NULL AND result_expires_at > UTC_TIMESTAMP(6)",
+                    "SELECT id, operation, CAST(output AS CHAR) FROM {} WHERE id = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND state = 'SUCCEEDED' AND output IS NOT NULL AND result_expires_at > UTC_TIMESTAMP(6)",
                     self.table()
                 ),
                 (id.as_str(), owner),

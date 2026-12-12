@@ -258,7 +258,7 @@ pub async fn begin_worker_write(
         .rows(
             "worker 멱등 조회",
             &format!(
-                "SELECT request, CAST(result AS CHAR CHARACTER SET utf8mb4) FROM {} WHERE principal = ? AND idem_key = ?",
+                "SELECT request, CAST(result AS CHAR CHARACTER SET utf8mb4) FROM {} WHERE CAST(principal AS BINARY) = CAST(? AS BINARY) AND CAST(idem_key AS BINARY) = CAST(? AS BINARY)",
                 meta_table("aip_idem")
             ),
             &[Some(principal.clone()), Some(key.to_string())],
@@ -2573,7 +2573,7 @@ async fn attempt(
             return err(e);
         }
         let sql = format!(
-            "SELECT request, CAST(result AS CHAR CHARACTER SET utf8mb4) FROM {} WHERE principal = ? AND idem_key = ?",
+            "SELECT request, CAST(result AS CHAR CHARACTER SET utf8mb4) FROM {} WHERE CAST(principal AS BINARY) = CAST(? AS BINARY) AND CAST(idem_key AS BINARY) = CAST(? AS BINARY)",
             meta_table("aip_idem")
         );
         match session.rows("멱등 조회", &sql, &[Some(principal.to_string()), Some(key.to_string())]).await {
@@ -2675,7 +2675,7 @@ pub async fn handle_status(driver: &MysqlDriver, body: &Value, caller: &Caller, 
     };
     let request_text = body["request"].to_string();
     let sql =
-        format!("SELECT request, CAST(result AS CHAR CHARACTER SET utf8mb4) FROM {} WHERE principal = ? AND idem_key = ?", meta_table("aip_idem"));
+        format!("SELECT request, CAST(result AS CHAR CHARACTER SET utf8mb4) FROM {} WHERE CAST(principal AS BINARY) = CAST(? AS BINARY) AND CAST(idem_key AS BINARY) = CAST(? AS BINARY)", meta_table("aip_idem"));
     let lookup = async {
         let mut conn = driver.pool().get_conn().await?;
         conn.exec_first::<(String, String), _, _>(sql, (principal.as_str(), key)).await

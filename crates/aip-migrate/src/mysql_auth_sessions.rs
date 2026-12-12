@@ -224,7 +224,7 @@ impl MysqlAuthSessions {
     /// Ends every session of a subject, for a suspended or withdrawn account. Returns how many sessions it ended.
     pub async fn revoke_subject<Q: Queryable>(&self, conn: &mut Q, subject: &str, reason: &str) -> Result<u64, Error> {
         conn.exec_drop(
-            format!("UPDATE {} SET revoked_at = UTC_TIMESTAMP(6), revoked_reason = ? WHERE subject = ? AND revoked_at IS NULL", self.sessions()),
+            format!("UPDATE {} SET revoked_at = UTC_TIMESTAMP(6), revoked_reason = ? WHERE CAST(subject AS BINARY) = CAST(? AS BINARY) AND revoked_at IS NULL", self.sessions()),
             (reason, subject),
         )
         .await
@@ -237,7 +237,7 @@ impl MysqlAuthSessions {
     pub async fn revoke_others<Q: Queryable>(&self, conn: &mut Q, subject: &str, keep_family: &str, reason: &str) -> Result<u64, Error> {
         conn.exec_drop(
             format!(
-                "UPDATE {} SET revoked_at = UTC_TIMESTAMP(6), revoked_reason = ? WHERE subject = ? AND family <> ? AND revoked_at IS NULL",
+                "UPDATE {} SET revoked_at = UTC_TIMESTAMP(6), revoked_reason = ? WHERE CAST(subject AS BINARY) = CAST(? AS BINARY) AND family <> ? AND revoked_at IS NULL",
                 self.sessions()
             ),
             (reason, subject, keep_family),
@@ -267,7 +267,7 @@ impl MysqlAuthSessions {
         let row: Option<u8> = conn
             .exec_first(
                 format!(
-                    "SELECT 1 FROM {} WHERE family = ? AND subject = ? AND revoked_at IS NULL AND absolute_expires_at > UTC_TIMESTAMP(6)",
+                    "SELECT 1 FROM {} WHERE family = ? AND CAST(subject AS BINARY) = CAST(? AS BINARY) AND revoked_at IS NULL AND absolute_expires_at > UTC_TIMESTAMP(6)",
                     self.sessions()
                 ),
                 (family, subject),
@@ -369,13 +369,26 @@ impl MysqlAuthChallenges {
             format!(
                 "INSERT INTO {} (subject, purpose, secret_hash, attempts, created_at, expires_at) \
                  VALUES (?, ?, ?, 0, UTC_TIMESTAMP(6), DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ? SECOND)) \
-                 ON DUPLICATE KEY UPDATE secret_hash = VALUES(secret_hash), attempts = 0, created_at = VALUES(created_at), expires_at = VALUES(expires_at)",
+                 ON DUPLICATE KEY UPDATE secret_hash = IF(CAST(subject AS BINARY) = CAST(VALUES(subject) AS BINARY), VALUES(secret_hash), secret_hash), \
+                 attempts = IF(CAST(subject AS BINARY) = CAST(VALUES(subject) AS BINARY), 0, attempts), \
+                 created_at = IF(CAST(subject AS BINARY) = CAST(VALUES(subject) AS BINARY), VALUES(created_at), created_at), \
+                 expires_at = IF(CAST(subject AS BINARY) = CAST(VALUES(subject) AS BINARY), VALUES(expires_at), expires_at)",
                 self.table()
             ),
             (subject, purpose.name(), Self::secret_hash(purpose, secret), ttl_secs),
         )
         .await
-        .map_err(db)
+        .map_err(db)?;
+        // The legacy PAD SPACE unique key can collide with a byte-distinct subject.
+        // The conditional upsert above leaves that subject untouched.
+        let found: Option<u8> = conn.exec_first(
+            format!("SELECT 1 FROM {} WHERE CAST(subject AS BINARY) = CAST(? AS BINARY) AND purpose = ?", self.table()),
+            (subject, purpose.name()),
+        ).await.map_err(db)?;
+        if found != Some(1) {
+            return Err(Error::InvalidSubject);
+        }
+        Ok(())
     }
 
     /// Judges a presented secret. The row is locked while it is judged, so concurrent guesses are counted one by one.
@@ -383,7 +396,7 @@ impl MysqlAuthChallenges {
         let row: Option<(Vec<u8>, u32, i64)> = conn
             .exec_first(
                 format!(
-                    "SELECT secret_hash, attempts, expires_at > UTC_TIMESTAMP(6) FROM {} WHERE subject = ? AND purpose = ? FOR UPDATE",
+                    "SELECT secret_hash, attempts, expires_at > UTC_TIMESTAMP(6) FROM {} WHERE CAST(subject AS BINARY) = CAST(? AS BINARY) AND purpose = ? FOR UPDATE",
                     self.table()
                 ),
                 (subject, purpose.name()),
@@ -391,7 +404,7 @@ impl MysqlAuthChallenges {
             .await
             .map_err(db)?;
         let Some((stored, attempts, live)) = row else { return Ok(Verdict::Absent) };
-        let delete = format!("DELETE FROM {} WHERE subject = ? AND purpose = ?", self.table());
+        let delete = format!("DELETE FROM {} WHERE CAST(subject AS BINARY) = CAST(? AS BINARY) AND purpose = ?", self.table());
         if live == 0 {
             conn.exec_drop(delete, (subject, purpose.name())).await.map_err(db)?;
             return Ok(Verdict::Absent);
@@ -406,7 +419,7 @@ impl MysqlAuthChallenges {
             conn.exec_drop(delete, (subject, purpose.name())).await.map_err(db)?;
             return Ok(Verdict::Accepted);
         }
-        conn.exec_drop(format!("UPDATE {} SET attempts = attempts + 1 WHERE subject = ? AND purpose = ?", self.table()), (subject, purpose.name()))
+        conn.exec_drop(format!("UPDATE {} SET attempts = attempts + 1 WHERE CAST(subject AS BINARY) = CAST(? AS BINARY) AND purpose = ?", self.table()), (subject, purpose.name()))
             .await
             .map_err(db)?;
         Ok(Verdict::Wrong)
@@ -416,7 +429,7 @@ impl MysqlAuthChallenges {
     /// resend (with a different secret) and other purposes must remain valid.
     pub async fn clear_matching<Q: Queryable>(&self, conn: &mut Q, subject: &str, purpose: Purpose, secret: &str) -> Result<(), Error> {
         conn.exec_drop(
-            format!("DELETE FROM {} WHERE subject = ? AND purpose = ? AND secret_hash = ?", self.table()),
+            format!("DELETE FROM {} WHERE CAST(subject AS BINARY) = CAST(? AS BINARY) AND purpose = ? AND secret_hash = ?", self.table()),
             (subject, purpose.name(), Self::secret_hash(purpose, secret)),
         )
         .await
@@ -425,7 +438,7 @@ impl MysqlAuthChallenges {
 
     /// Ends every challenge of a subject (a password change or a suspension).
     pub async fn clear<Q: Queryable>(&self, conn: &mut Q, subject: &str) -> Result<(), Error> {
-        conn.exec_drop(format!("DELETE FROM {} WHERE subject = ?", self.table()), (subject,)).await.map_err(db)
+        conn.exec_drop(format!("DELETE FROM {} WHERE CAST(subject AS BINARY) = CAST(? AS BINARY)", self.table()), (subject,)).await.map_err(db)
     }
 }
 

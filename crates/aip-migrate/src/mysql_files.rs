@@ -93,7 +93,7 @@ impl MysqlFileStore {
             let row: Option<(String, String, Vec<u8>, Option<i64>)> = conn
                 .exec_first(
                     format!(
-                        "SELECT handle, media_type, content, {TO_UNIX} FROM {table} WHERE owner = ? AND bucket = ? AND name = ? AND object_key = ? FOR UPDATE"
+                        "SELECT handle, media_type, content, {TO_UNIX} FROM {table} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(bucket AS BINARY) = CAST(? AS BINARY) AND CAST(name AS BINARY) = CAST(? AS BINARY) AND CAST(object_key AS BINARY) = CAST(? AS BINARY) FOR UPDATE"
                     ),
                     (owner, bucket, name, object_key),
                 )
@@ -124,8 +124,8 @@ impl MysqlFileStore {
         let row: Option<FileRow> = conn
             .exec_first(
                 format!(
-                    "SELECT handle, bucket, name, media_type, content, {TO_UNIX} FROM {} WHERE handle = ? AND owner = ? \
-                     AND (? IS NULL OR bucket = ?) AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP(6))",
+                    "SELECT handle, bucket, name, media_type, content, {TO_UNIX} FROM {} WHERE handle = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY) \
+                     AND (? IS NULL OR CAST(bucket AS BINARY) = CAST(? AS BINARY)) AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP(6))",
                     self.table()
                 ),
                 (handle.to_string(), owner, bucket, bucket),
@@ -150,14 +150,14 @@ impl MysqlFileStore {
         if !valid_owner(owner) {
             return Ok(false);
         }
-        conn.exec_drop(format!("DELETE FROM {} WHERE handle = ? AND owner = ?", self.table()), (handle.to_string(), owner)).await.map_err(db)?;
+        conn.exec_drop(format!("DELETE FROM {} WHERE handle = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY)", self.table()), (handle.to_string(), owner)).await.map_err(db)?;
         let deleted: Option<u64> = conn.query_first("SELECT ROW_COUNT()").await.map_err(db)?;
         Ok(deleted == Some(1))
     }
 
     /// Drops an owner's expired files, so they stop counting against the quota.
     pub async fn expire_owner<Q: Queryable>(&self, conn: &mut Q, owner: &str) -> Result<(), Error> {
-        conn.exec_drop(format!("DELETE FROM {} WHERE owner = ? AND expires_at <= UTC_TIMESTAMP(6)", self.table()), (owner,)).await.map_err(db)
+        conn.exec_drop(format!("DELETE FROM {} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND expires_at <= UTC_TIMESTAMP(6)", self.table()), (owner,)).await.map_err(db)
     }
 
     /// Deletes expired files of every owner in one bounded batch; repeated calls drain a large backlog. Returns how many went.
@@ -182,7 +182,7 @@ impl MysqlFileStore {
             .exec_first(
                 format!(
                     "SELECT COUNT(*), CAST(COALESCE(SUM(LENGTH(content)), 0) AS SIGNED), \
-                       CAST(COALESCE(MAX(bucket = ? AND name = ? AND object_key = ?), 0) AS SIGNED) FROM {} WHERE owner = ?",
+                       CAST(COALESCE(MAX(CAST(bucket AS BINARY) = CAST(? AS BINARY) AND CAST(name AS BINARY) = CAST(? AS BINARY) AND CAST(object_key AS BINARY) = CAST(? AS BINARY)), 0) AS SIGNED) FROM {} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY)",
                     self.table()
                 ),
                 (bucket, name, object_key, owner),
@@ -197,7 +197,7 @@ impl MysqlFileStore {
     pub async fn expiry_of<Q: Queryable>(&self, conn: &mut Q, owner: &str, bucket: &str, name: &str, object_key: &str) -> Result<Option<i64>, Error> {
         let row: Option<Option<i64>> = conn
             .exec_first(
-                format!("SELECT {TO_UNIX} FROM {} WHERE owner = ? AND bucket = ? AND name = ? AND object_key = ?", self.table()),
+                format!("SELECT {TO_UNIX} FROM {} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(bucket AS BINARY) = CAST(? AS BINARY) AND CAST(name AS BINARY) = CAST(? AS BINARY) AND CAST(object_key AS BINARY) = CAST(? AS BINARY)", self.table()),
                 (owner, bucket, name, object_key),
             )
             .await

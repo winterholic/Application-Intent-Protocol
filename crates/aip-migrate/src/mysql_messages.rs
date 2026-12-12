@@ -146,7 +146,7 @@ impl MysqlMessageStore {
         } else {
             let row: Option<(String, String)> = conn
                 .exec_first(
-                    format!("SELECT id, payload_digest FROM {table} WHERE owner = ? AND queue = ? AND idempotency_key = ? FOR UPDATE"),
+                    format!("SELECT id, payload_digest FROM {table} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) AND CAST(idempotency_key AS BINARY) = CAST(? AS BINARY) FOR UPDATE"),
                     (&new.owner, &new.queue, &new.key),
                 )
                 .await
@@ -178,7 +178,7 @@ impl MysqlMessageStore {
         let expired: Vec<String> = conn
             .exec(
                 format!(
-                    "SELECT id FROM {table} WHERE owner = ? AND queue = ? AND state = 'CLAIMED' AND lease_until <= UTC_TIMESTAMP(6) \
+                    "SELECT id FROM {table} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) AND state = 'CLAIMED' AND lease_until <= UTC_TIMESTAMP(6) \
                      ORDER BY lease_until, id LIMIT 1000 FOR UPDATE SKIP LOCKED"
                 ),
                 (owner, queue),
@@ -203,7 +203,7 @@ impl MysqlMessageStore {
             let candidate: Option<String> = conn
                 .exec_first(
                     format!(
-                        "SELECT id FROM {table} WHERE owner = ? AND queue = ? AND state = 'READY' AND available_at <= UTC_TIMESTAMP(6) \
+                        "SELECT id FROM {table} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) AND state = 'READY' AND available_at <= UTC_TIMESTAMP(6) \
                          AND expires_at > UTC_TIMESTAMP(6) ORDER BY available_at, created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED"
                     ),
                     (owner, queue),
@@ -254,7 +254,7 @@ impl MysqlMessageStore {
 
     /// Rows that still belong to this lease: same epoch, token and worker, `CLAIMED`, and the lease has not expired.
     fn live() -> &'static str {
-        "id = ? AND owner = ? AND queue = ? AND state = 'CLAIMED' AND lease_epoch = ? AND lease_token = ? AND lease_owner = ? \
+        "id = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) AND state = 'CLAIMED' AND lease_epoch = ? AND lease_token = ? AND CAST(lease_owner AS BINARY) = CAST(? AS BINARY) \
          AND lease_until > UTC_TIMESTAMP(6)"
     }
 
@@ -324,7 +324,7 @@ impl MysqlMessageStore {
             .exec(
                 format!(
                     "SELECT id, owner, queue, CAST(payload AS CHAR), deliveries, max_deliveries, last_error, DATE_FORMAT(created_at, {ISO}) \
-                     FROM {table} WHERE owner = ? AND queue = ? AND state = 'DEAD' AND expires_at > UTC_TIMESTAMP(6) AND id > ? \
+                     FROM {table} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) AND state = 'DEAD' AND expires_at > UTC_TIMESTAMP(6) AND id > ? \
                      ORDER BY id LIMIT {}",
                     limit + 1
                 ),
@@ -366,7 +366,7 @@ impl MysqlMessageStore {
         }
         let sql = format!(
             "UPDATE {} SET state = 'READY', deliveries = 0, max_deliveries = ?, last_error = NULL, available_at = UTC_TIMESTAMP(6) \
-             WHERE id = ? AND owner = ? AND queue = ? AND state = 'DEAD' AND expires_at > UTC_TIMESTAMP(6)",
+             WHERE id = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) AND state = 'DEAD' AND expires_at > UTC_TIMESTAMP(6)",
             self.table()
         );
         self.changed(conn, sql, vec![max_deliveries.into(), id.into(), owner.into(), queue.into()]).await
@@ -396,7 +396,7 @@ impl MysqlMessageStore {
             .exec_first(
                 format!(
                     "SELECT id, owner, queue, CAST(payload AS CHAR), state, deliveries, max_deliveries, last_error FROM {} \
-                     WHERE id = ? AND owner = ? AND queue = ?",
+                     WHERE id = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY)",
                     self.table()
                 ),
                 (id, owner, queue),

@@ -1183,6 +1183,24 @@ mod tests {
         url
     }
 
+    #[tokio::test]
+    #[ignore = "requires a disposable MySQL or MariaDB database URL in AIP_TEST_MYSQL_URL"]
+    async fn live_metadata_identity_predicates_distinguish_trailing_spaces() {
+        let driver = MysqlDriver::from_url(&live_mysql_url()).unwrap();
+        let mut conn = driver.get_conn_with_timeout().await.unwrap();
+        configure_business_session(&mut conn).await.unwrap();
+        conn.query_drop("CREATE TEMPORARY TABLE aip_exact_identity_probe (subject VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin PRIMARY KEY, secret_hash INT NOT NULL, attempts INT NOT NULL, created_at INT NOT NULL, expires_at INT NOT NULL)").await.unwrap();
+        conn.exec_drop("INSERT INTO aip_exact_identity_probe VALUES (?, 1, 2, 3, 4)", ("alice",)).await.unwrap();
+        let alias: Option<u8> = conn.exec_first("SELECT 1 FROM aip_exact_identity_probe WHERE CAST(subject AS BINARY) = CAST(? AS BINARY)", ("alice ",)).await.unwrap();
+        assert_eq!(alias, None);
+        let exact: Option<u8> = conn.exec_first("SELECT 1 FROM aip_exact_identity_probe WHERE CAST(subject AS BINARY) = CAST(? AS BINARY)", ("alice",)).await.unwrap();
+        assert_eq!(exact, Some(1));
+        conn.exec_drop("INSERT INTO aip_exact_identity_probe VALUES (?, 9, 0, 9, 9) ON DUPLICATE KEY UPDATE secret_hash = IF(CAST(subject AS BINARY) = CAST(VALUES(subject) AS BINARY), VALUES(secret_hash), secret_hash), attempts = IF(CAST(subject AS BINARY) = CAST(VALUES(subject) AS BINARY), 0, attempts), created_at = IF(CAST(subject AS BINARY) = CAST(VALUES(subject) AS BINARY), VALUES(created_at), created_at), expires_at = IF(CAST(subject AS BINARY) = CAST(VALUES(subject) AS BINARY), VALUES(expires_at), expires_at)", ("alice ",)).await.unwrap();
+        let stored: (i32, i32, i32, i32) = conn.exec_first("SELECT secret_hash, attempts, created_at, expires_at FROM aip_exact_identity_probe WHERE CAST(subject AS BINARY) = CAST(? AS BINARY)", ("alice",)).await.unwrap().unwrap();
+        assert_eq!(stored, (1, 2, 3, 4));
+        conn.query_drop("DROP TEMPORARY TABLE aip_exact_identity_probe").await.unwrap();
+    }
+
     #[test]
     fn exact_business_sql_mode_preserves_unrelated_modes_and_removes_invalid_dates() {
         let mode = exact_sql_mode("ONLY_FULL_GROUP_BY,allow_invalid_dates, STRICT_TRANS_TABLES,NO_ZERO_DATE");
