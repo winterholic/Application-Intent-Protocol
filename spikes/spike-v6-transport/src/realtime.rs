@@ -227,6 +227,7 @@ where
     }
 }
 
+#[allow(clippy::too_many_arguments)] // Explicit authorization and execution context; do not reconstruct it at the callee.
 pub(crate) async fn stream_sse<W: AsyncWriteExt + Unpin>(
     writer: &mut W,
     subscription: Subscription,
@@ -435,6 +436,7 @@ pub(crate) async fn admit_browser_session(
     }
 }
 
+#[allow(clippy::too_many_arguments)] // Explicit authorization and execution context; do not reconstruct it at the callee.
 pub(crate) async fn stream_ws<S>(
     io: S,
     token: Option<String>,
@@ -522,6 +524,7 @@ where
     close_ws(socket, code).await
 }
 
+#[allow(clippy::too_many_arguments)] // Explicit authorization and execution context; do not reconstruct it at the callee.
 async fn poll_events(
     runtime: Arc<crate::server::Runtime>,
     facts: Arc<Value>,

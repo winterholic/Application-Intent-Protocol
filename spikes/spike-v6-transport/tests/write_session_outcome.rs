@@ -6,7 +6,10 @@ use spike_v6_transport::{
     idempotency_ddl,
     server::{listen_with_prototype_launch, ReadExtensions, ServerOptions, WorkerIsolation, WorkerLang, WorkerLaunchConfig},
 };
-use std::{fs, time::{Duration, SystemTime, UNIX_EPOCH}};
+use std::{
+    fs,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 #[tokio::test]
 async fn session_expiry_before_commit_rolls_back_but_confirmed_commit_outcome_survives_expiry() {

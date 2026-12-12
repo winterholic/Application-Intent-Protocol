@@ -51,7 +51,9 @@ fn scan() -> (BTreeSet<String>, BTreeSet<String>) {
 /// Exempt only known non-code expressions in their actual source file, not the same literal elsewhere.
 fn scan_source_literals(layer: &str, name: &str, text: &str, found: &mut BTreeSet<String>, bare: &mut BTreeSet<String>) {
     let text = match (layer, name) {
-        ("spike-v2-read", "mysql_rows.rs") => text.replace("malformed(\"UUID\")", "malformed(\"uuid\")").replace("json!(\"OPEN\")", "json!(\"open\")"),
+        ("spike-v2-read", "mysql_rows.rs") => {
+            text.replace("malformed(\"UUID\")", "malformed(\"uuid\")").replace("json!(\"OPEN\")", "json!(\"open\")")
+        }
         ("spike-v6-transport", "durable.rs") => text.replace(
             "matches!(state.as_str(), \"FAILED\" | \"PENDING\" | \"UNKNOWN\")",
             "matches!(state.as_str(), \"FAILED\" | \"PENDING\" | \"unknown\")",
@@ -186,13 +188,7 @@ fn an_injected_code_or_bare_literal_is_detected() {
 #[test]
 fn known_non_code_expressions_do_not_hide_bare_errors() {
     let (mut found, mut bare) = (BTreeSet::new(), BTreeSet::new());
-    scan_source_literals(
-        "spike-v2-read",
-        "mysql_rows.rs",
-        r#"malformed("UUID"); json!("OPEN"); reject("WIRE.INTERNAL");"#,
-        &mut found,
-        &mut bare,
-    );
+    scan_source_literals("spike-v2-read", "mysql_rows.rs", r#"malformed("UUID"); json!("OPEN"); reject("WIRE.INTERNAL");"#, &mut found, &mut bare);
     scan_source_literals(
         "spike-v6-transport",
         "durable.rs",

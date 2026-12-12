@@ -2871,6 +2871,7 @@ pub async fn compose_in(
 /// A compose source allowlist is not a perpetual row visibility grant.
 /// Resolve copied references as validated literals under the current policy;
 /// other declared projections keep their existing SQL expression semantics.
+#[allow(clippy::too_many_arguments)] // Explicit authorization and execution context; do not reconstruct it at the callee.
 async fn compose_create_row_values(
     tx: &Transaction<'_>,
     facts: &Value,

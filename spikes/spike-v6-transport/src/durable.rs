@@ -2367,6 +2367,7 @@ impl Host {
     }
 }
 
+#[allow(clippy::too_many_arguments)] // Explicit authorization and execution context; do not reconstruct it at the callee.
 async fn data_read(
     db: &mut Client,
     facts: &Value,

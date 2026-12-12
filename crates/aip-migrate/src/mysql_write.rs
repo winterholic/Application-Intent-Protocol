@@ -743,10 +743,10 @@ impl Session<'_> {
             if seen.contains(&id) {
                 return rej("WIRE.CONFLICT", "target judgment returned duplicate identity");
             }
-            if let TargetSpec::Ids(ids) = target {
-                if !ids.contains(&id) {
-                    return rej("WIRE.CONFLICT", "target judgment returned an unexpected identity");
-                }
+            if let TargetSpec::Ids(ids) = target
+                && !ids.contains(&id)
+            {
+                return rej("WIRE.CONFLICT", "target judgment returned an unexpected identity");
             }
             seen.push(id);
             if allowed != Some(true) {
@@ -2445,11 +2445,13 @@ fn prestate_copies(facts: &Value, res: &str, tr: &str) -> Result<BTreeMap<String
         // snapshot, and the generic MySQL DECIMAL binding has a bounded domain.
         let supported =
             conditional_effect_cast(facts, res, field).is_some() || matches!(ty, "Date" | "Time") || ty.starts_with("Ref<") || ty.starts_with("Id<");
-        if let Some(source) = source.filter(|source| assignments.contains_key(*source)) {
-            if supported && descriptor.get("encrypted").is_none() && facts["resources"][res]["fields"][source].get("encrypted").is_none() {
-                copies.insert(field.clone(), source.to_string());
-                continue;
-            }
+        if let Some(source) = source.filter(|source| assignments.contains_key(*source))
+            && supported
+            && descriptor.get("encrypted").is_none()
+            && facts["resources"][res]["fields"][source].get("encrypted").is_none()
+        {
+            copies.insert(field.clone(), source.to_string());
+            continue;
         }
         return rej("WIRE.ADAPTER_UNSUPPORTED", "MySQL dependent transition assignment needs an unsupported pre-state projection");
     }
