@@ -1651,3 +1651,59 @@ resource Account {
     ]);
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE resource='Account'")).await, 4);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
+async fn mysql_guarded_and_arithmetic_update_effects_preserve_pre_state_and_rollback() {
+    let _turn = SERIAL.lock().await;
+    let definition = r#"
+resource Member { fields { id: Id } }
+actor Member
+resource Order {
+  fields { id: Id; owner: Member; amount: Int(0..100); active: Bool }
+  rows read when owner = actor
+  transition finish { from true; allow owner = actor; to amount = amount + 1, active = false
+    update Summary when active = true where order = this.id { copied = this.amount; total = total + 2 } }
+  expose apply finish { target id; bulk maxRows 5 }
+  transition charge { input { qty: Int(1..10) }; from true; allow owner = actor; to amount = amount + 1
+    update Summary where order = this.id { total = total + input.qty } }
+  expose apply charge { target id; bulk maxRows 5 }
+  transition many { from true; allow owner = actor; to amount = amount + 1
+    update many Summary maxRows 2 where order = this.id { total = total + 1 } }
+  expose apply many { target id; bulk maxRows 5 }
+}
+resource Summary {
+  fields { id: Id; order: Order; copied: Int(0..100); total: Int(0..10) }
+  rows read when true
+}
+"#;
+    let seed = [
+        "INSERT INTO `{SOURCE}`.`member` (id) VALUES (1),(2)".to_string(),
+        "INSERT INTO `{SOURCE}`.`order` (id,owner_id,amount,active) VALUES (10,1,5,1),(11,1,6,0),(12,1,7,1),(13,2,8,1),(14,1,9,1)".to_string(),
+        "INSERT INTO `{SOURCE}`.`summary` (id,order_id,copied,total) VALUES (20,10,0,1),(21,12,0,9),(22,13,0,1)".to_string(),
+    ];
+    let h = harness_with(definition, &seed, "SELECT, INSERT, UPDATE, DELETE", None).await;
+    let apply = |name: &str, ids: &[&str]| json!({"apply":name,"target":{"ids":ids}});
+    let finish = apply("Order.finish", &["10","11"]);
+    let first = h.apply(&h.owner, "finish", finish.clone()).await;
+    assert_eq!(first["changed"], json!(["10","11"]), "{first}");
+    assert_eq!(h.apply(&h.owner, "finish", finish).await["changed"], first["changed"]);
+    let summary = |id| format!("SELECT CAST(copied AS CHAR), CAST(total AS CHAR) FROM `{SOURCE}`.summary WHERE id={id}");
+    assert_eq!(h.sql(&summary(20)).await, vec![vec![Some("5".into()),Some("3".into())]]);
+    let mut charge = apply("Order.charge", &["10"]);
+    charge["input"] = json!({"qty":2});
+    assert_eq!(h.apply(&h.owner, "charge", charge).await["ok"], true);
+    assert_eq!(h.sql(&summary(20)).await, vec![vec![Some("5".into()),Some("5".into())]]);
+    let mut bulk = apply("Order.charge", &["10","12"]);
+    bulk["input"] = json!({"qty":2});
+    assert_eq!(h.apply(&h.owner, "range", bulk).await["code"], "WIRE.BAD_VALUE");
+    assert_eq!(h.apply(&h.owner, "missing", apply("Order.finish", &["14"])).await["code"], "WIRE.EFFECT_TARGET_MISSING");
+    assert_eq!(h.apply(&h.owner, "hidden", apply("Order.finish", &["13"])).await["code"], "WIRE.MISSING_TARGET");
+    assert_eq!(h.sql(&summary(20)).await, vec![vec![Some("5".into()),Some("5".into())]]);
+    assert_eq!(h.sql(&summary(21)).await, vec![vec![Some("0".into()),Some("9".into())]]);
+    for (id, amount) in [(10,7),(11,7),(12,7),(13,8),(14,9)] {
+        assert_eq!(h.count(&format!("SELECT amount FROM `{SOURCE}`.`order` WHERE id={id}")).await, amount);
+    }
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE resource='Summary'")).await, 2);
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE resource='Order'")).await, 3);
+}

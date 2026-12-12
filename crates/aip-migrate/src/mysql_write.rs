@@ -819,43 +819,110 @@ impl Session<'_> {
     }
 }
 
+// Each guarded update captures only the pre-transition scalar projections it
+// actually needs, rather than serializing the entire parent (including secrets).
+type EffectProjection = BTreeMap<EntityId, BTreeMap<String, Option<String>>>;
+
 impl Session<'_> {
-    /// Server-defined transition effects, computed from the changed parent rows.
-    async fn effects(&mut self, res: &str, tr: &str, change: &[EntityId], caller: &Caller) -> Result<(), Reject> {
+    async fn effect_start(
+        &mut self, res: &str, tr: &str, change: &[EntityId], caller: &Caller,
+    ) -> Result<Vec<Option<EffectProjection>>, Reject> {
+        let facts = self.facts;
+        let mut out = Vec::new();
+        for effect in facts["resources"][res]["transitions"][tr]["effects"].as_array().into_iter().flatten() {
+            let Some(condition) = effect.get("when").filter(|_| effect["update"].is_string()) else {
+                out.push(None);
+                continue;
+            };
+            let mut projections = BTreeMap::new();
+            if !change.is_empty() {
+                let target = effect["update"].as_str().ok_or_else(|| internal("effect target missing"))?;
+                let fields = effect["values"].as_object().ok_or_else(|| internal("effect values missing"))?;
+                let mut cx = self.ctx(caller.actor_id, &caller.now, !self.knobs.skip_policy_lock);
+                let env = Env { this: Some(("t".into(), res.to_string())), ..Default::default() };
+                let guard = cx.cond(condition, &env).map_err(internal)?;
+                let mut names = Vec::new();
+                let mut cols = vec![cx.qualified("t", "id"), format!("({guard}) IS TRUE")];
+                for (field, value) in fields {
+                    if value.get("arith").is_some() {
+                        continue;
+                    }
+                    conditional_effect_cast(facts, target, field).ok_or_else(|| internal("unvalidated conditional effect type"))?;
+                    let sql = cx.value(value, &env).map_err(internal)?;
+                    cols.push(format!("CASE WHEN ({guard}) IS TRUE THEN CAST(({sql}) AS CHAR) ELSE NULL END"));
+                    names.push(field);
+                }
+                let ids = self.ids(&mut cx, res, change);
+                let sql = format!("SELECT {} FROM {} t WHERE {} IN {ids} ORDER BY {} FOR UPDATE OF t",
+                    cols.join(", "), cx.table(res), cx.qualified("t", "id"), cx.qualified("t", "id"));
+                let (sql, params) = cx.params.finish(sql);
+                let rows = self.rows("effect pre-state", &sql, &params).await?;
+                if rows.len() != change.len() {
+                    return rej("WIRE.CONFLICT", "effect pre-state lost a judged row");
+                }
+                for row in rows {
+                    let id = entity(facts, res, row.as_ref(0))?;
+                    if vtruth(row.as_ref(1)) != Some(true) {
+                        continue;
+                    }
+                    let mut values = BTreeMap::new();
+                    for (i, field) in names.iter().enumerate() {
+                        let value = match row.as_ref(i + 2) {
+                            Some(MyValue::NULL) => None,
+                            other => Some(vtext(other).ok_or_else(|| internal("effect projection malformed"))?),
+                        };
+                        values.insert((*field).clone(), value);
+                    }
+                    projections.insert(id, values);
+                }
+            }
+            out.push(Some(projections));
+        }
+        Ok(out)
+    }
+
+    /// Server-defined transition effects, with guarded values resolved before
+    /// the transition and target matches resolved after it.
+    #[allow(clippy::too_many_arguments)]
+    async fn effects(
+        &mut self, res: &str, tr: &str, change: &[EntityId], caller: &Caller, start: &[Option<EffectProjection>], input: &ApplyInput,
+    ) -> Result<(), Reject> {
         if change.is_empty() {
             return Ok(());
         }
         let facts = self.facts;
         let effects: Vec<Value> = facts["resources"][res]["transitions"][tr]["effects"].as_array().cloned().unwrap_or_default();
-        for e in &effects {
+        for (index, e) in effects.iter().enumerate() {
+            let pre = start.get(index).ok_or_else(|| internal("effect pre-state missing"))?.as_ref();
+            let eligible: Vec<EntityId> = pre.map_or_else(|| change.to_vec(), |rows| rows.keys().copied().collect());
+            if eligible.is_empty() {
+                continue;
+            }
             let env = Env { this: Some(("t".into(), res.to_string())), ..Default::default() };
             if let Some(target) = e["update"].as_str() {
-                self.effect_update(res, target, e, change, caller, &env).await?;
+                self.effect_update(EffectSource { resource: res, transition: tr }, target, e, &eligible, caller, &env, pre, input).await?;
             } else if let Some(target) = e["delete"].as_str() {
-                self.effect_delete(EffectSource { resource: res, transition: tr }, target, e, change, caller, &env).await?;
+                self.effect_delete(EffectSource { resource: res, transition: tr }, target, e, &eligible, caller, &env).await?;
             } else if let Some(target) = e["create"].as_str() {
-                self.effect_create(res, target, e, change, caller, &env).await?;
+                self.effect_create(res, target, e, &eligible, caller, &env).await?;
             } else {
-                self.effect_notify(res, e, change, caller, &env).await?;
+                self.effect_notify(res, e, &eligible, caller, &env).await?;
             }
         }
         Ok(())
     }
 
-    async fn effect_update(&mut self, res: &str, target: &str, e: &Value, change: &[EntityId], caller: &Caller, env: &Env) -> Result<(), Reject> {
+    #[allow(clippy::too_many_arguments)]
+    async fn effect_update(
+        &mut self, source: EffectSource<'_>, target: &str, e: &Value, change: &[EntityId], caller: &Caller, env: &Env,
+        pre: Option<&EffectProjection>, input: &ApplyInput,
+    ) -> Result<(), Reject> {
         let facts = self.facts;
+        let res = source.resource;
         let mut cx = self.ctx(caller.actor_id, &caller.now, false);
         let mut conds = vec![];
         for (f, v) in e["match"].as_object().ok_or_else(|| internal("효과 match 누락"))? {
             conds.push(format!(
-                "{} = {}",
-                cx.qualified("u", &column(facts, target, f).ok_or_else(|| internal("열 누락"))?),
-                cx.value(v, env).map_err(internal)?
-            ));
-        }
-        let mut sets = vec![];
-        for (f, v) in e["values"].as_object().ok_or_else(|| internal("효과 values 누락"))? {
-            sets.push(format!(
                 "{} = {}",
                 cx.qualified("u", &column(facts, target, f).ok_or_else(|| internal("열 누락"))?),
                 cx.value(v, env).map_err(internal)?
@@ -863,45 +930,81 @@ impl Session<'_> {
         }
         let parents = self.ids(&mut cx, res, change);
         let (tid, uid) = (cx.qualified("t", "id"), cx.qualified("u", "id"));
-        let (rtable, ttable) = (cx.table(res), cx.table(target));
-        // Lock the child rows first, in id order, and learn which rows the effect touches.
-        let limit = match e.get("maxRows") {
-            Some(max) => Some(max.as_i64().filter(|n| (1..=1000).contains(n)).ok_or_else(|| internal("many update 상한 오류"))?),
-            None => None,
-        };
+        let limit = e.get("maxRows").map(|max| max.as_i64().filter(|n| (1..=1000).contains(n)).ok_or_else(|| internal("many update 상한 오류"))).transpose()?;
+        let cap = limit.unwrap_or(change.len() as i64);
         let select = format!(
-            "SELECT {tid}, {uid} FROM {ttable} u JOIN {rtable} t ON {} WHERE {tid} IN {parents} ORDER BY {uid}{} FOR UPDATE OF u",
-            conds.join(" AND "),
-            limit.map(|max| format!(" LIMIT {}", max + 1)).unwrap_or_default()
+            "SELECT {tid}, {uid} FROM {} u JOIN {} t ON {} WHERE {tid} IN {parents} ORDER BY {uid}, {tid} LIMIT {} FOR UPDATE OF u",
+            cx.table(target), cx.table(res), conds.join(" AND "), cap + 1
         );
         let (select, params) = cx.params.finish(select);
         let pairs = self.rows("전이 효과", &select, &params).await?;
-        let mut children = vec![];
-        let mut parents_hit = vec![];
-        for pair in &pairs {
-            parents_hit.push(entity(facts, res, pair.as_ref(0))?);
-            children.push(entity(facts, target, pair.as_ref(1))?);
+        if pairs.len() as i64 > cap {
+            return rej("WIRE.EFFECT_TARGET_MISSING", "선언한 전이 효과 범위를 처리할 수 없음");
         }
-        match limit {
-            Some(max) => {
-                if pairs.len() as i64 > max {
-                    return rej("WIRE.EFFECT_TARGET_MISSING", "선언한 전이 효과 범위를 처리할 수 없음");
-                }
-                if children.is_empty() {
-                    return Ok(());
-                }
+        let mut parents_hit = vec![];
+        let mut child_parent = BTreeMap::new();
+        for pair in &pairs {
+            let parent = entity(facts, res, pair.as_ref(0))?;
+            let child = entity(facts, target, pair.as_ref(1))?;
+            parents_hit.push(parent);
+            if child_parent.insert(child, parent).is_some() {
+                return rej("WIRE.EFFECT_TARGET_MISSING", "one effect child matches multiple parents");
             }
-            None => {
-                // Exactly one child per changed parent, or the whole write is cancelled.
-                parents_hit.sort();
-                let mut want = change.to_vec();
-                want.sort();
-                if parents_hit != want {
-                    return rej("WIRE.EFFECT_TARGET_MISSING", format!("`{target}` 갱신 대상이 대상 행마다 하나가 아님"));
-                }
+        }
+        if limit.is_none() {
+            parents_hit.sort();
+            let mut want = change.to_vec();
+            want.sort();
+            if parents_hit != want {
+                return rej("WIRE.EFFECT_TARGET_MISSING", format!("`{target}` 갱신 대상이 대상 행마다 하나가 아님"));
             }
+        }
+        let children: Vec<EntityId> = child_parent.keys().copied().collect();
+        if children.is_empty() {
+            return Ok(());
+        }
+        let assignments = e["values"].as_object().ok_or_else(|| internal("효과 values 누락"))?;
+        if assignments.len().saturating_mul(children.len()) > 10_000 {
+            return rej("WIRE.COST_EXCEEDED", "MySQL effect assignment budget exceeded");
+        }
+        let fields: Vec<String> = assignments.keys().cloned().collect();
+        let before = self.snapshot(target, &fields, &children, caller.actor_id, &caller.now).await?;
+        if before.len() != children.len() {
+            return rej("WIRE.CONFLICT", "effect audit snapshot lost a locked child");
         }
         let mut cx = self.ctx(caller.actor_id, &caller.now, false);
+        let mut sets = vec![];
+        for (field, value) in assignments {
+            let col = cx.qualified("u", &column(facts, target, field).ok_or_else(|| internal("열 누락"))?);
+            if value.get("arith").is_none() && pre.is_none() {
+                sets.push(format!("{col} = {}", cx.value(value, env).map_err(internal)?));
+                continue;
+            }
+            let mut cases = Vec::with_capacity(children.len());
+            for (&child, &parent) in &child_parent {
+                let (result, cast) = if let Some(arith) = value.get("arith") {
+                    let ty = facts["resources"][target]["fields"][field]["ty"].as_str().ok_or_else(|| internal("arithmetic type missing"))?;
+                    let original = before.get(&child).and_then(|row| row.get(field)).ok_or_else(|| internal("effect arithmetic snapshot missing"))?;
+                    (Some(calculate_arithmetic(ty, original, arith, Some(input))?), if ty == "Int" { "bigint" } else { "numeric" })
+                } else {
+                    let result = pre.and_then(|rows| rows.get(&parent)).and_then(|values| values.get(field))
+                        .ok_or_else(|| internal("conditional effect value missing"))?.clone();
+                    (result, conditional_effect_cast(facts, target, field).ok_or_else(|| internal("conditional effect cast missing"))?)
+                };
+                let key = cx.params.bind(Some(child.to_string()), id_kind(facts, target));
+                let value = cx.params.bind(result, cast);
+                cases.push(format!("WHEN {key} THEN {value}"));
+            }
+            sets.push(format!("{col} = CASE {} {} ELSE NULL END", cx.qualified("u", "id"), cases.join(" ")));
+        }
+        // Bind the exact child/parent association selected under locks. A new
+        // matching parent must not silently replace the one used for a value.
+        let mut exact = Vec::with_capacity(children.len());
+        for (&child, &parent) in &child_parent {
+            let child = cx.params.bind(Some(child.to_string()), id_kind(facts, target));
+            let parent = cx.params.bind(Some(parent.to_string()), id_kind(facts, res));
+            exact.push(format!("({parent}, {child})"));
+        }
         let mut conds = vec![];
         for (f, v) in e["match"].as_object().ok_or_else(|| internal("효과 match 누락"))? {
             conds.push(format!(
@@ -910,30 +1013,38 @@ impl Session<'_> {
                 cx.value(v, env).map_err(internal)?
             ));
         }
-        let mut sets = vec![];
-        for (f, v) in e["values"].as_object().ok_or_else(|| internal("효과 values 누락"))? {
-            sets.push(format!(
-                "{} = {}",
-                cx.qualified("u", &column(facts, target, f).ok_or_else(|| internal("열 누락"))?),
-                cx.value(v, env).map_err(internal)?
-            ));
-        }
-        let parents = self.ids(&mut cx, res, change);
-        let kids = self.ids(&mut cx, target, &children);
         let sql = format!(
-            "UPDATE {} u JOIN {} t ON {} SET {} WHERE {} IN {parents} AND {} IN {kids}",
-            cx.table(target),
-            cx.table(res),
-            conds.join(" AND "),
-            sets.join(", "),
-            cx.qualified("t", "id"),
-            cx.qualified("u", "id"),
+            "UPDATE {} u JOIN {} t ON {} SET {} WHERE ({}, {}) IN ({})",
+            cx.table(target), cx.table(res), conds.join(" AND "), sets.join(", "),
+            cx.qualified("t", "id"), cx.qualified("u", "id"), exact.join(", ")
         );
         let (sql, params) = cx.params.finish(sql);
         let (matched, _) = self.run("전이 효과", &sql, &params).await?;
         if matched != children.len() as u64 {
             return rej("WIRE.EFFECT_TARGET_MISSING", format!("`{target}` 갱신 대상이 대상 행마다 하나가 아님"));
         }
+        let after = self.snapshot(target, &fields, &children, caller.actor_id, &caller.now).await?;
+        if after.len() != children.len() {
+            return rej("WIRE.CONFLICT", "effect audit snapshot lost an updated child");
+        }
+        for row in after.values() {
+            for (field, value) in assignments {
+                let actual = row.get(field).ok_or_else(|| internal("effect output field missing"))?;
+                let fd = &facts["resources"][target]["fields"][field];
+                if actual.is_null() && (value.get("arith").is_some() || !fd["ty"].as_str().is_some_and(|ty| ty.ends_with('?'))) {
+                    return rej("WIRE.BAD_VALUE", "effect result unexpectedly null");
+                }
+                if matches!(fd["ty"].as_str(), Some("Int" | "Int?")) && !actual.is_null() && !fd["range"].is_null() {
+                    let (Some(lo), Some(hi)) = (fd["range"][0].as_i64(), fd["range"][1].as_i64()) else {
+                        return Err(internal("effect Int range malformed"));
+                    };
+                    if !actual.as_i64().is_some_and(|n| (lo..=hi).contains(&n)) {
+                        return rej("WIRE.BAD_VALUE", "effect result outside declared Int range");
+                    }
+                }
+            }
+        }
+        self.record_audit(target, &format!("{}:update", source.transition), caller, &before, &after).await?;
         self.touch(target, children);
         Ok(())
     }
@@ -1355,9 +1466,7 @@ fn plan_apply<'a>(
 ) -> Result<ApplyPlan<'a>, Reject> {
     spike_v3_write::keys(o, &["apply", "target", "values", "expect", "input"], "apply 요청")?;
     let (res, tr, ex) = spike_v3_write::exposed(facts, o.get("apply").and_then(Value::as_str).unwrap_or(""))?;
-    if has_conditional_update_effect(facts, res, tr) {
-        return rej("WIRE.ADAPTER_UNSUPPORTED", "MySQL 어댑터는 conditional update effect when을 아직 지원하지 않음");
-    }
+    validate_conditional_update_effects(facts, res, tr)?;
     refuse_limited_arithmetic(facts, res, tr)?;
     spike_v3_write::refuse_internal(ex, knobs, o)?;
     let input = spike_v3_write::apply_input(facts, res, tr, o, wire)?;
@@ -1439,12 +1548,13 @@ impl Session<'_> {
         let judged = self.judge(res, tr, &target, ex["bulkMaxRows"].as_i64().unwrap_or(1), &ex["sameScope"], caller, &input).await?;
         let decided = Caller { actor_id: caller.actor_id, now: judged.now.clone() };
         self.ensure_refs_readable(res, &input.values, &decided).await?;
+        let start = self.effect_start(res, tr, &judged.change, &decided).await?;
         if facts["resources"][res]["transitions"][tr]["delete"] == true {
-            self.effects(res, tr, &judged.change, &decided).await?;
+            self.effects(res, tr, &judged.change, &decided, &start, &input).await?;
             self.delete_rows(res, tr, &judged.change, &decided).await?;
         } else {
             self.update(res, tr, &judged.change, &decided, Some(&input)).await?;
-            self.effects(res, tr, &judged.change, &decided).await?;
+            self.effects(res, tr, &judged.change, &decided, &start, &input).await?;
         }
         Ok(Applied { changed: judged.change, unchanged: judged.unchanged })
     }
@@ -1673,29 +1783,27 @@ fn calculate_arithmetic(ty: &str, original: &Value, arith: &Value, input: Option
     Ok(format_units(value, scale))
 }
 
-/// Transition-only arithmetic with literal/declared input terms. Preserve
-/// the explicit refusal of row-field terms and parameterized/arith effects.
+/// Transition and update-effect arithmetic with literal/declared input terms.
+/// Row-field terms and non-update parameterized effects stay refused.
 fn refuse_limited_arithmetic(facts: &Value, res: &str, tr: &str) -> Result<(), Reject> {
-    let resource = &facts["resources"][res];
-    let t = &resource["transitions"][tr];
+    let t = &facts["resources"][res]["transitions"][tr];
     let unsupported = || rej("WIRE.UNSUPPORTED", format!("MySQL 어댑터는 `{res}.{tr}`의 산술 형태를 지원하지 않음"));
     let inputs = t["input"].as_array();
     let effects = t["effects"].as_array();
     if t.get("input").is_some()
         && (inputs.is_none_or(|items| items.iter().any(|field| field[1].as_str().and_then(arithmetic_domain).is_none()))
-            || effects.is_some_and(|items| !items.is_empty())
+            || effects.is_some_and(|items| items.iter().any(|effect| !effect["update"].is_string()))
             || t["delete"] == true)
     {
         return unsupported();
     }
-    if effects.into_iter().flatten().any(|effect| {
-        effect["values"].as_object().into_iter().flat_map(|values| values.values()).any(|value| value.get("arith").is_some())
-    }) {
-        return unsupported();
-    }
-    for (field, value) in t["to"].as_object().into_iter().flatten() {
+    let targets = std::iter::once((res, &t["to"])).chain(
+        effects.into_iter().flatten().filter_map(|effect| effect["update"].as_str().map(|target| (target, &effect["values"])))
+    );
+    for (target, assignments) in targets {
+      for (field, value) in assignments.as_object().into_iter().flatten() {
         let Some(arith) = value.get("arith") else { continue };
-        let Some(ty) = resource["fields"][field]["ty"].as_str() else { return unsupported() };
+        let Some(ty) = facts["resources"][target]["fields"][field]["ty"].as_str() else { return unsupported() };
         let Some((scale, _, _)) = arithmetic_domain(ty) else { return unsupported() };
         let Some(steps) = arithmetic_steps(arith) else { return unsupported() };
         for step in steps {
@@ -1723,18 +1831,42 @@ fn refuse_limited_arithmetic(facts: &Value, res: &str, tr: &str) -> Result<(), R
                 return unsupported();
             }
         }
+      }
     }
     Ok(())
 }
 
-/// MySQL write does not yet evaluate update-effect `when`. Refuse only transitions that use it so a
-/// compiled fact can never silently run its effect unconditionally on this adapter.
-fn has_conditional_update_effect(facts: &Value, res: &str, tr: &str) -> bool {
-    facts["resources"][res]["transitions"][tr]["effects"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|effect| effect.get("update").is_some() && effect.get("when").is_some())
+fn conditional_effect_cast(facts: &Value, target: &str, field: &str) -> Option<&'static str> {
+    let ty = facts["resources"][target]["fields"][field]["ty"].as_str()?.trim_end_matches('?');
+    match ty {
+        "Int" | "Bool" => Some("bigint"),
+        "Text" | "Email" | "Url" => Some("text"),
+        _ if ty.starts_with("Enum<") => Some("text"),
+        _ if arithmetic_domain(ty).is_some() => Some("numeric"),
+        _ => None,
+    }
+}
+
+/// For guarded values only, accept direct pre-state fields and literals.
+/// Related/ latest expressions can observe other effects at execution time in
+/// PostgreSQL; precomputing those would silently change the contract.
+fn validate_conditional_update_effects(facts: &Value, res: &str, tr: &str) -> Result<(), Reject> {
+    for effect in facts["resources"][res]["transitions"][tr]["effects"].as_array().into_iter().flatten() {
+        let Some(target) = effect["update"].as_str().filter(|_| effect.get("when").is_some()) else { continue };
+        for (field, value) in effect["values"].as_object().into_iter().flatten() {
+            if value.get("arith").is_some() {
+                continue;
+            }
+            let direct = value["path"]["root"] == "this" && value["path"]["segs"].as_array().is_some_and(|path| path.len() == 1);
+            if conditional_effect_cast(facts, target, field).is_none()
+                || !(direct || value.get("lit").is_some() || value.get("enum").is_some())
+                || facts["resources"][target]["fields"][field].get("encrypted").is_some()
+            {
+                return rej("WIRE.ADAPTER_UNSUPPORTED", "conditional MySQL effect value must be a supported scalar literal or direct pre-state field");
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Resources a write can change (cache invalidation tags): the transition target plus create/update effect targets.
@@ -2005,7 +2137,7 @@ pub async fn handle_status(driver: &MysqlDriver, body: &Value, caller: &Caller, 
 
 #[cfg(test)]
 mod conditional_effect_tests {
-    use super::{Src, create_actor_preconditions, has_conditional_update_effect, refuse_limited_arithmetic, supplied_actor_ref_denied};
+    use super::{Src, create_actor_preconditions, refuse_limited_arithmetic, supplied_actor_ref_denied, validate_conditional_update_effects};
     use serde_json::json;
 
     #[test]
@@ -2061,6 +2193,11 @@ mod conditional_effect_tests {
         for name in ["take", "sell", "literal", "multiply", "chain"] {
             assert!(refuse_limited_arithmetic(&facts, "Item", name).is_ok(), "{name}");
         }
+        let effect = json!({"resources":{
+            "Item":{"transitions":{"add":{"input":[["qty","Int",[1,9]]],"effects":[{"update":"Wallet","values":{"cash":{"arith":{"op":"+","term":{"input":"qty"}}}}}]}}},
+            "Wallet":{"fields":{"cash":{"ty":"Decimal<8,2>"}}}
+        }});
+        assert!(refuse_limited_arithmetic(&effect, "Item", "add").is_ok());
     }
 
     #[test]
@@ -2087,14 +2224,21 @@ mod conditional_effect_tests {
     }
 
     #[test]
-    fn mysql_refuses_only_transitions_with_conditional_update_effects() {
-        let facts = json!({"resources":{"Order":{"transitions":{
-            "guarded":{"effects":[{"update":"Summary","when":{"lit":true}}]},
-            "plain":{"effects":[{"update":"Summary"}]},
-            "notify":{"effects":[{"notify":{"topic":"order.changed"},"when":{"lit":true}}]}
-        }}}});
-        assert!(has_conditional_update_effect(&facts, "Order", "guarded"));
-        assert!(!has_conditional_update_effect(&facts, "Order", "plain"));
-        assert!(!has_conditional_update_effect(&facts, "Order", "notify"));
+    fn mysql_guards_only_supported_pre_state_effect_projections() {
+        let facts = json!({"resources":{
+            "Summary":{"fields":{"count":{"ty":"Int"},"details":{"ty":"Json"}}},
+            "Order":{"transitions":{
+                "guarded":{"effects":[{"update":"Summary","when":{"lit":true},"values":{"count":{"path":{"root":"this","segs":["amount"]}}}}]},
+                "related":{"effects":[{"update":"Summary","when":{"lit":true},"values":{"count":{"path":{"root":"this","segs":["owner","count"]}}}}]},
+                "json":{"effects":[{"update":"Summary","when":{"lit":true},"values":{"details":{"lit":null}}}]},
+                "plain":{"effects":[{"update":"Summary"}]}
+            }}
+        }});
+        for name in ["guarded", "plain"] {
+            assert!(validate_conditional_update_effects(&facts, "Order", name).is_ok());
+        }
+        for name in ["related", "json"] {
+            assert_eq!(validate_conditional_update_effects(&facts, "Order", name).unwrap_err().code, "WIRE.ADAPTER_UNSUPPORTED");
+        }
     }
 }
