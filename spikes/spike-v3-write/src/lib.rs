@@ -3,7 +3,7 @@ use serde_json::{json, Map, Value};
 use spike_v2_read::id_wire::{id_array_cast, id_kind, parse_entity_id, parse_typed_id, EntityId, IdWire};
 use spike_v2_read::plan::{Caller, Reject};
 use spike_v2_read::sqlgen::{self, table, Ctx, Env, Handle};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;
 use tokio_postgres::{types::ToSql, Client, Transaction};
 
@@ -554,6 +554,38 @@ fn judge_query(
     Ok((sel, params))
 }
 
+/// A fresh-clock rejudgment may remove candidates, but it must never admit
+/// a row that the first locking query did not select. This includes explicit
+/// targets that became visible and dynamic where targets that became eligible.
+/// Both adapters use this fence before applying any business writes.
+pub fn ensure_rejudged_targets_locked(locked: &[EntityId], refreshed: &[EntityId]) -> Result<(), Reject> {
+    let locked: BTreeSet<_> = locked.iter().copied().collect();
+    if refreshed.iter().any(|id| !locked.contains(id)) {
+        return rej("WIRE.CONFLICT", "fresh-clock target set contains an unlocked row");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod rejudgment_lock_tests {
+    use super::{ensure_rejudged_targets_locked, EntityId, is_retryable};
+
+    #[test]
+    fn fresh_clock_may_only_keep_or_remove_locked_rows() {
+        let a = EntityId::Number(10);
+        let b = EntityId::Number(11);
+        let c = EntityId::Number(12);
+        for refreshed in [vec![], vec![a], vec![b, a]] {
+            assert!(ensure_rejudged_targets_locked(&[a, b], &refreshed).is_ok());
+        }
+        for (locked, refreshed) in [(vec![], vec![c]), (vec![a, b], vec![a, c]), (vec![a], vec![a, b])] {
+            let error = ensure_rejudged_targets_locked(&locked, &refreshed).unwrap_err();
+            assert_eq!(error.code, "WIRE.CONFLICT");
+            assert!(!is_retryable(&error));
+        }
+    }
+}
+
 /// 대상 행을 잠그고 행 정책·allow·from·이미 목표 상태 여부, sameScope 값을 판정한다.
 #[allow(clippy::too_many_arguments)]
 async fn judge(
@@ -584,8 +616,12 @@ async fn judge(
             .map_err(|e| db_err("판정 시각", e))?;
         if clock.get::<_, bool>(1) {
             now_used = clock.get::<_, String>(0);
+            let locked: Vec<EntityId> = rows.iter().map(|row| row.get(0)).collect();
             let (again, again_params) = judge_query(facts, res, tr, target, bulk, scope, caller.actor_id, &now_used, false, knobs, input)?;
-            rows = typed_query(tx, again.as_str(), &again_params).await.map_err(|e| db_err("대상 재판정", e))?;
+            let refreshed = typed_query(tx, again.as_str(), &again_params).await.map_err(|e| db_err("대상 재판정", e))?;
+            let refreshed_ids: Vec<EntityId> = refreshed.iter().map(|row| row.get(0)).collect();
+            ensure_rejudged_targets_locked(&locked, &refreshed_ids)?;
+            rows = refreshed;
         }
     }
     let mut j = Judged { now: now_used, change: vec![], unchanged: vec![], scopes: vec![] };

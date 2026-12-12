@@ -555,8 +555,12 @@ impl Session<'_> {
         if self.knobs.fresh_now_after_lock
             && let Some(fresh) = self.clock(&caller.now).await?
         {
+            let locked = rows.iter().map(|row| entity(self.facts, res, row.as_ref(0))).collect::<Result<Vec<_>, _>>()?;
             let (again, again_params) = self.judge_query(res, tr, target, bulk, scope, caller.actor_id, &fresh, false, input)?;
-            rows = self.rows("대상 재판정", &again, &again_params).await?;
+            let refreshed = self.rows("대상 재판정", &again, &again_params).await?;
+            let refreshed_ids = refreshed.iter().map(|row| entity(self.facts, res, row.as_ref(0))).collect::<Result<Vec<_>, _>>()?;
+            spike_v3_write::ensure_rejudged_targets_locked(&locked, &refreshed_ids)?;
+            rows = refreshed;
             now_used = fresh;
         }
         let mut judged = Judged { now: now_used, change: vec![], unchanged: vec![], scopes: vec![] };
@@ -860,10 +864,17 @@ impl Session<'_> {
                 if rows.len() != change.len() {
                     return rej("WIRE.CONFLICT", "effect pre-state lost a judged row");
                 }
+                let expected: BTreeSet<_> = change.iter().copied().collect();
+                let mut seen = BTreeSet::new();
                 for row in rows {
                     let id = entity(facts, res, row.as_ref(0))?;
-                    if vtruth(row.as_ref(1)) != Some(true) {
-                        continue;
+                    if !expected.contains(&id) || !seen.insert(id) {
+                        return rej("WIRE.CONFLICT", "effect pre-state returned an unexpected or duplicate row");
+                    }
+                    match vint(row.as_ref(1)) {
+                        Some(1) => {}
+                        Some(0) => continue,
+                        _ => return Err(internal("effect guard did not return a total boolean")),
                     }
                     let mut values = BTreeMap::new();
                     for (i, field) in names.iter().enumerate() {
