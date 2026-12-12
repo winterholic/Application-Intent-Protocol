@@ -330,6 +330,21 @@ fn vint(value: Option<&MyValue>) -> Option<i64> {
     }
 }
 
+/// Generated keys are returned as u64 by the driver; never wrap them into a signed resource ID.
+fn generated_numeric_id(last: Option<u64>) -> Result<EntityId, Reject> {
+    let raw = last.filter(|n| *n > 0).ok_or_else(|| bad("외부 create에는 AUTO_INCREMENT 또는 명시 id가 필요함"))?;
+    let id = i64::try_from(raw).map_err(|_| Reject { code: "WIRE.ID_OUT_OF_RANGE", msg: "생성된 Id가 i64 범위를 넘음".into() })?;
+    Ok(EntityId::Number(id))
+}
+
+/// COUNT(*) is exactly one nonnegative integer, not an optional result.
+fn checked_count(rows: &[Row], stage: &str) -> Result<i64, Reject> {
+    if rows.len() != 1 {
+        return Err(internal(format!("{stage}: 집계 행 수 오류")));
+    }
+    vint(rows[0].as_ref(0)).filter(|n| *n >= 0).ok_or_else(|| internal(format!("{stage}: 집계 값 오류")))
+}
+
 /// SQL booleans arrive as 0, 1 or NULL; NULL (unknown) is not true.
 fn vtruth(value: Option<&MyValue>) -> Option<bool> {
     vint(value).map(|n| n != 0)
@@ -800,7 +815,7 @@ impl Session<'_> {
             let sql = format!("SELECT COUNT(*) FROM {} t WHERE {id_col} IN {list} AND ({})", cx.table(res), ranged.join(" OR "));
             let (sql, params) = cx.params.finish_checked(sql)?;
             let rows = self.rows("범위 확인", &sql, &params).await?;
-            if vint(rows.first().and_then(|row| row.as_ref(0))).ok_or_else(|| internal("범위 확인 결과 누락"))? > 0 {
+            if checked_count(&rows, "범위 확인")? > 0 {
                 return rej("WIRE.BAD_VALUE", "증감 결과가 필드 범위를 벗어남");
             }
         }
@@ -1173,16 +1188,35 @@ impl Session<'_> {
         for parent in change {
             let mut cx = self.ctx(caller.actor_id, &caller.now, false);
             let (mut cols, mut vals) = (vec![], vec![]);
-            let mut provided_id = None;
-            for (f, v) in e["values"].as_object().ok_or_else(|| internal("효과 values 누락"))? {
+            let values = e["values"].as_object().ok_or_else(|| internal("효과 values 누락"))?;
+            // A supplied ID may be a path expression (including a shared primary key).
+            // Resolve it once from the locked parent and bind that same value into INSERT,
+            // so commit checks use the actual declared target instead of last_insert_id.
+            let mut new_id = if let Some(value) = values.get("id") {
+                let mut id_ctx = self.ctx(caller.actor_id, &caller.now, false);
+                let expression = id_ctx.value(value, env).map_err(internal)?;
+                let parents = self.ids(&mut id_ctx, res, std::slice::from_ref(parent));
+                let sql = format!("SELECT {expression} FROM {} t WHERE {} IN {parents}", id_ctx.table(res), id_ctx.qualified("t", "id"));
+                let (sql, params) = id_ctx.params.finish_checked(sql)?;
+                let rows = self.rows("생성 효과 id 확인", &sql, &params).await?;
+                if rows.len() != 1 {
+                    return rej("WIRE.EFFECT_TARGET_MISSING", "생성 효과 id의 원본 행이 없음");
+                }
+                let text = vtext(rows[0].as_ref(0)).ok_or_else(|| internal("생성 효과 id가 비어 있거나 잘못됨"))?;
+                Some(parse_entity(facts, target, &text)?)
+            } else {
+                None
+            };
+            for (f, v) in values {
                 cols.push(ident(&column(facts, target, f).ok_or_else(|| internal("열 누락"))?));
-                vals.push(cx.value(v, env).map_err(internal)?);
                 if f == "id" {
-                    provided_id = Some(());
+                    let id = new_id.as_ref().ok_or_else(|| internal("생성 효과 id 확인 누락"))?;
+                    vals.push(cx.params.bind(Some(id.to_string()), id_kind(facts, target)));
+                } else {
+                    vals.push(cx.value(v, env).map_err(internal)?);
                 }
             }
-            let mut new_id = None;
-            if has_id && provided_id.is_none() && id_kind(facts, target) == "uuid" {
+            if has_id && new_id.is_none() && id_kind(facts, target) == "uuid" {
                 let id = new_uuid();
                 cols.push(ident("id"));
                 vals.push(cx.params.bind(Some(id.to_string()), "uuid"));
@@ -1204,13 +1238,11 @@ impl Session<'_> {
             }
             if has_id {
                 let id = match new_id {
-                    Some(id) => Some(id),
-                    None if id_kind(facts, target) != "uuid" => last.filter(|n| *n > 0).map(|n| EntityId::Number(n as i64)),
-                    None => None,
+                    Some(id) => id,
+                    None if id_kind(facts, target) != "uuid" => generated_numeric_id(last)?,
+                    None => return Err(internal("생성 효과 UUID 누락")),
                 };
-                if let Some(id) = id {
-                    self.touch(target, [id]);
-                }
+                self.touch(target, [id]);
             }
         }
         Ok(())
@@ -1447,7 +1479,7 @@ impl Session<'_> {
         } else if let Some(id) = explicit_id.or(generated) {
             Some(id)
         } else {
-            Some(EntityId::Number(last.filter(|n| *n > 0).ok_or_else(|| bad("외부 create에는 AUTO_INCREMENT 또는 명시 id가 필요함"))? as i64))
+            Some(generated_numeric_id(last)?)
         };
         let id = id.ok_or_else(|| bad("외부 create에는 단일 기본키 필요"))?;
         let mut policy = self.ctx(caller.actor_id, &caller.now, !self.knobs.skip_policy_lock);
@@ -1871,7 +1903,9 @@ impl Session<'_> {
                     cx.qualified("t", "id")
                 );
                 let (sql, params) = cx.params.finish_checked(sql)?;
-                let groups: Vec<String> = self.rows("정원 그룹 조회", &sql, &params).await?.iter().filter_map(|row| vtext(row.as_ref(0))).collect();
+                let groups: Vec<String> = self.rows("정원 그룹 조회", &sql, &params).await?.iter()
+                    .map(|row| vtext(row.as_ref(0)).ok_or_else(|| internal("정원 그룹 결과 형식 오류")))
+                    .collect::<Result<_, _>>()?;
                 if groups.is_empty() {
                     continue;
                 }
@@ -1902,7 +1936,7 @@ impl Session<'_> {
                 let sql = format!("SELECT COUNT(*) FROM {} c WHERE {} IN {list} AND ({c}) IS NOT TRUE", cx.table(res), cx.qualified("c", "id"));
                 let (sql, params) = cx.params.finish_checked(sql)?;
                 let rows = self.rows("커밋 검사", &sql, &params).await?;
-                let n = vint(rows.first().and_then(|row| row.as_ref(0))).unwrap_or(0);
+                let n = checked_count(&rows, "커밋 검사")?;
                 if n > 0 {
                     return rej("WIRE.CHECK_FAILED", format!("`{res}.{name}`를 만족하지 않는 행 {n}개"));
                 }
@@ -2630,5 +2664,22 @@ mod conditional_effect_tests {
         for name in ["related", "json"] {
             assert_eq!(validate_conditional_update_effects(&facts, "Order", name).unwrap_err().code, "WIRE.ADAPTER_UNSUPPORTED");
         }
+    }
+}
+
+#[cfg(test)]
+mod generated_identity_boundary_tests {
+    use super::*;
+
+    #[test]
+    fn auto_increment_ids_never_wrap_or_disappear() {
+        assert_eq!(generated_numeric_id(Some(1)).unwrap(), EntityId::Number(1));
+        assert_eq!(generated_numeric_id(Some(i64::MAX as u64)).unwrap(), EntityId::Number(i64::MAX));
+        for value in [Some(i64::MAX as u64 + 1), Some(u64::MAX)] {
+            assert_eq!(generated_numeric_id(value).unwrap_err().code, "WIRE.ID_OUT_OF_RANGE");
+        }
+        assert!(generated_numeric_id(None).is_err());
+        assert!(generated_numeric_id(Some(0)).is_err());
+        assert!(checked_count(&[], "commit check").is_err());
     }
 }

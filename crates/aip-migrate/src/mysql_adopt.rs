@@ -125,7 +125,15 @@ fn type_problem(facts: &Value, field: &Value, column: &ColumnInfo) -> Option<Str
         };
     }
     if let Some(members) = base.strip_prefix("Enum<").and_then(|rest| rest.strip_suffix('>')) {
-        let declared: Vec<&str> = facts["enums"][members].as_array()?.iter().filter_map(Value::as_str).collect();
+        let Some(declared) = facts["enums"][members].as_array() else {
+            return Some("AIP enum 선언 누락".into());
+        };
+        let Some(declared): Option<Vec<&str>> = declared.iter().map(Value::as_str).collect() else {
+            return Some("AIP enum 값 형식 오류".into());
+        };
+        if declared.is_empty() {
+            return Some("AIP enum 선언이 비어 있음".into());
+        }
         return match column.data_type.as_str() {
             "enum" => {
                 let live = match crate::mysql_catalog::logical_type_of(&column.data_type, &column.column_type_raw) {
@@ -542,4 +550,23 @@ async fn install_additive(conn: &mut Conn, meta_schema: &str) -> Result<(), Valu
         conn.query_drop(statement).await.map_err(|_| failure("MySQL job effect journal·event stream·message queue 준비 실패"))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod adopted_enum_domain_tests {
+    use super::*;
+
+    #[test]
+    fn missing_or_malformed_enum_declarations_are_not_accepted() {
+        let column = ColumnInfo {
+            name: "state".into(), data_type: "varchar".into(), column_type: "varchar(16)".into(),
+            column_type_raw: "varchar(16)".into(), nullable: false, max_chars: Some(16),
+            generated: false, auto_increment: false, has_default: false,
+        };
+        let field = json!({"ty":"Enum<State>"});
+        for facts in [json!({}), json!({"enums":{"State":[]}}), json!({"enums":{"State":["open",1]}})] {
+            assert!(type_problem(&facts, &field, &column).is_some());
+        }
+        assert!(type_problem(&json!({"enums":{"State":["open","closed"]}}), &field, &column).is_none());
+    }
 }
