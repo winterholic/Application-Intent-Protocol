@@ -695,6 +695,9 @@ pub async fn handle(db: &mut Client, facts: &Value, path: &str, body: &Value, ca
                         let Ok(mut v) = serde_json::from_str::<Value>(&r.get::<_, String>(1)) else {
                             return json!({ "ok": false, "code": "WIRE.INTERNAL", "msg": "저장된 멱등 결과를 읽을 수 없음" });
                         };
+                        if v["ok"] != true {
+                            return json!({"ok":false,"code":"WIRE.INTERNAL","msg":"완료된 멱등 결과 없음"});
+                        }
                         v["replayed"] = json!(true);
                         v
                     }
@@ -2208,6 +2211,11 @@ async fn serve_request(
         }
 
         let mut result = relational::handle(&*backend, &facts, &path, &body, session.as_ref().map(|s| s.actor_id), wire).await;
+        if result["ok"] == true && session.is_some() && (path == "/status" || path == "/apply" && result["replayed"] == true) {
+            if let Err((code, message)) = recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await {
+                return reply(&mut w, &err(code, message)).await;
+            }
+        }
         if path == "/read" && result["ok"] == true {
             if let Some(fingerprint) = contract_fingerprint {
                 result["contractFingerprint"] = json!(&*fingerprint);
@@ -2389,6 +2397,15 @@ async fn serve_request(
         if let Err((code, message)) = recheck_execution_principal(
             &runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline
         ).await {
+            std::mem::drop(db);
+            return reply(&mut w, &err(code, message)).await;
+        }
+    }
+    // Receipt reads and direct replays are not new commits. A revoked
+    // authenticated caller must not receive an old receipt after revalidation.
+    // WRITE extension replays were already fenced on their own path.
+    if result["ok"] == true && session.is_some() && (path == "/status" || path == "/apply" && !write_extension && result["replayed"] == true) {
+        if let Err((code, message)) = recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await {
             std::mem::drop(db);
             return reply(&mut w, &err(code, message)).await;
         }

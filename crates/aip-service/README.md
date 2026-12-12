@@ -38,3 +38,7 @@ HTTP listener는 loopback에서 TLS reverse proxy 뒤에 둔다. 제품은 개�
 ## UUID와 외부 PostgreSQL
 
 `id: Uuid`는 두 wire에서 UUID 문자열로 왕복한다. `service gen --lang python`도 리소스별 UUID Id 타입을 생성한다. 기존 DB는 `introspect`로 deny-all 정의/매핑 초안을 만들고 `external_mapping` 설정과 `adopt-external`로 채택한다. 업무 schema에 DDL하지 않으며 별도 AIP schema의 view와 metadata를 사용한다. 동일 매핑의 정책 재배포는 metadata만 갱신한다. [명령·권한·제약](../../plan-docs/uuid-adoption/DESIGN.md)을 따른다.
+
+### 운영 job 조회의 판정 경계
+
+`aip service jobs list`의 `unsettledEffects`는 페이지에 속한 job을 한 번에 조회한다. `redrivable`은 보존된 FAILED 입력·grant 외에 현재 배포 digest와 미확정 효과 부재도 확인한 조회 시점의 판정이다. 이후 상태가 바뀔 수 있으므로 `jobs retry`의 잠금과 재검사를 대체하지 않는다. 조회 실패는 `JOBS_FAILED`, 변경 명령의 불확정 결과는 `JOBS_UNSETTLED`로 구분한다. MySQL 운영 명령 지원 범위는 이번 변경으로 확대하지 않는다.

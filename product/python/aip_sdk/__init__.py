@@ -839,8 +839,26 @@ class Client:
 
     def status(self, request: dict, key: str) -> dict:
         """Committed result for a key and identical request, or `WIRE.NOT_FOUND` if none is committed yet."""
+        if not _valid_request_key(key):
+            raise AipError("WIRE.BAD_REQUEST", "Invalid write key")
+        try:
+            snapshot = json.loads(json.dumps(request, allow_nan=False))
+            if not isinstance(snapshot, dict) or not _valid_json(snapshot):
+                raise ValueError("Invalid write request JSON")
+        except (TypeError, ValueError, RecursionError, OverflowError):
+            raise AipError("WIRE.BAD_VALUE", "Invalid write request JSON") from None
+        self._ensure_principal()
         self._ensure_contract()
-        return self._post("/status", {"request": request, "key": key})
+        response = self._post("/status", {"request": snapshot, "key": key})
+        if response.get("ok") is True:
+            if (not _well_formed_write_success(response, snapshot)
+                    or ("contractFingerprint" in response and response["contractFingerprint"] != self.contract_fingerprint)):
+                raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid committed write receipt", _request_id(response))
+        elif response.get("ok") is not False or not isinstance(response.get("code"), str):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid write status response", _request_id(response))
+        # Status is observational: NOT_FOUND or a malformed reply does not
+        # settle a pending write or authorize a fresh key.
+        return response
 
     def pending(self) -> list:
         return list(self._pending)

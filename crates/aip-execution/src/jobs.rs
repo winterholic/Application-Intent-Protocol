@@ -380,7 +380,7 @@ impl Store {
             .query(
                 &format!(
                     "SELECT id,owner,operation,idempotency_key,state,attempt,max_attempts,error,created_at::text,result_expires_at::text, \
-                       state='FAILED' AND result_expires_at>clock_timestamp() AND grant_data<>'{{}}'::jsonb \
+                       state='FAILED' AND COALESCE(result_expires_at>clock_timestamp(),false) AND grant_data<>'{{}}'::jsonb \
                      FROM {table} WHERE ($1::text IS NULL OR state=$1) AND ($2::text IS NULL OR operation=$2) \
                      ORDER BY created_at DESC,id LIMIT $3"
                 ),

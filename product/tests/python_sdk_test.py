@@ -880,6 +880,23 @@ class PythonSdkTest(unittest.TestCase):
         self.assertEqual(client.pending(), [])
         self.assertEqual(server.calls, [])
 
+    def test_write_status_checks_receipt_without_discarding_pending_key(self):
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        request = {"apply": "Event.mark", "target": {"ids": ["11"]}}
+        server.script("/apply", TimeoutError())
+        with self.assertRaises(WriteUnsettled):
+            client.apply(request, key="pending", retries=0)
+        server.script("/status", {"ok": True, "changed": ["12"], "unchanged": [], "tags": ["Event"]},
+                      {"ok": False, "code": "WIRE.NOT_FOUND"},
+                      {"ok": True, "changed": ["11"], "unchanged": [], "tags": ["Event"], "replayed": True})
+        with self.assertRaises(AipError) as failure:
+            client.status(request, "pending")
+        self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+        self.assertEqual(client.status(request, "pending")["code"], "WIRE.NOT_FOUND")
+        self.assertTrue(client.status(request, "pending")["replayed"])
+        self.assertEqual(client.pending(), ["pending"])
+
     def test_write_receipt_matches_target_partition_and_deployment(self):
         request = {"apply": "Event.mark", "target": {"ids": ["010", "11"]}}
         good = {"ok": True, "changed": [10], "unchanged": [11], "tags": ["Event"], "contractFingerprint": FP}

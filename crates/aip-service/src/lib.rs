@@ -1528,9 +1528,11 @@ async fn audit(config: Config, command: Audit) -> Result<Value, Value> {
         .await
         .map_err(|_| error("DB_CONNECT", "DB 연결 기한 초과"))?
         .map_err(|_| error("DB_CONNECT", "DB 연결 실패"))?;
-    let present: bool = db
-        .query_one("SELECT to_regclass($1) IS NOT NULL", &[&format!("{infra}.aip_audit")])
-        .await
+    let present: bool = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        db.query_one("SELECT to_regclass($1) IS NOT NULL", &[&format!("{infra}.aip_audit")]),
+    ).await
+        .map_err(|_| error("AUDIT_FAILED", "감사 테이블 확인 기한 초과"))?
         .map_err(|_| error("AUDIT_FAILED", "감사 테이블 확인 실패"))?
         .get(0);
     if !present {
@@ -1605,6 +1607,16 @@ async fn audit(config: Config, command: Audit) -> Result<Value, Value> {
     Ok(json!({"ok":true,"audit":page,"nextBeforeId":next}))
 }
 
+fn operator_job_summary(run: &aip_execution::RunSummary, pending: i64, same_deployment: bool) -> Result<Value, Value> {
+    let mut value = serde_json::to_value(run).map_err(|_| error("JOBS_FAILED", "결과 직렬화 실패"))?;
+    value["unsettledEffects"] = json!(pending);
+    // A retained FAILED row is not enough: retry refuses both an unresolved
+    // effect and a different deployment. This is an observation, not a lock
+    // or a promise that a later retry will succeed.
+    value["redrivable"] = json!(run.redrivable && pending == 0 && same_deployment);
+    Ok(value)
+}
+
 async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
     let mut db = tokio::time::timeout(std::time::Duration::from_secs(5), spike_v2_read::connect_owned_with_url(&database_url(&config)?))
         .await
@@ -1612,6 +1624,7 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
         .map_err(|_| error("DB_CONNECT", "DB 연결 실패"))?;
     let schema = config.schema.clone();
     let store = aip_execution::Store::new(&schema).map_err(|_| error("JOBS_FAILED", "schema 이름 오류"))?;
+    let mutating = matches!(&command, Jobs::Retry { .. });
     let operation = async {
         let tx = db.transaction().await.map_err(|_| error("JOBS_FAILED", "트랜잭션 시작 실패"))?;
         // The shared deployment lock keeps a concurrent migrate from changing the digest mid-command.
@@ -1640,13 +1653,25 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
                 let runs = store
                     .list(&tx, state.as_deref(), operation.as_deref(), limit)
                     .await
-                    .map_err(|_| error("BAD_JOBS_QUERY", "state는 QUEUED·RUNNING·CANCEL_REQUESTED·SUCCEEDED·FAILED·CANCELLED, limit은 1에서 500"))?;
+                    .map_err(|e| match e {
+                        aip_execution::Error::InvalidRun => error("BAD_JOBS_QUERY", "state는 QUEUED·RUNNING·CANCEL_REQUESTED·SUCCEEDED·FAILED·CANCELLED, limit은 1에서 500"),
+                        _ => error("JOBS_FAILED", "job 목록 조회 실패"),
+                    })?;
+                // One indexed batch lookup instead of up to 500 sequential
+                // round trips; only IDs, counts and deployment equality leave SQL.
+                let ids: Vec<String> = runs.iter().map(|run| run.id.clone()).collect();
+                let deployment = spike_v1_fixture::digest(&facts);
+                let rows = tx.query(
+                    &format!("SELECT j.id::text,count(e.run_id),j.deployment_digest=$2 FROM {schema}.aip_jobs j LEFT JOIN {schema}.aip_effects e ON e.run_id=j.id AND e.state IN ('PENDING','UNKNOWN') WHERE j.id=ANY($1::text[]::uuid[]) GROUP BY j.id,j.deployment_digest"),
+                    &[&ids, &deployment],
+                ).await.map_err(|_| error("JOBS_FAILED", "effect 조회 실패"))?;
+                let evidence: std::collections::HashMap<String, (i64, bool)> = rows.into_iter()
+                    .map(|row| (row.get(0), (row.get(1), row.get(2)))).collect();
                 let mut out = Vec::with_capacity(runs.len());
                 for run in runs {
-                    let pending: i64 = tx.query_one(&unsettled, &[&run.id]).await.map_err(|_| error("JOBS_FAILED", "effect 조회 실패"))?.get(0);
-                    let mut value = serde_json::to_value(&run).map_err(|_| error("JOBS_FAILED", "결과 직렬화 실패"))?;
-                    value["unsettledEffects"] = json!(pending);
-                    out.push(value);
+                    let (pending, same_deployment) = evidence.get(&run.id).copied()
+                        .ok_or_else(|| error("JOBS_FAILED", "job 목록 조회 중 기록이 변경됨"))?;
+                    out.push(operator_job_summary(&run, pending, same_deployment)?);
                 }
                 json!({"ok":true,"jobs":out})
             }
@@ -1680,12 +1705,20 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
                 }
             }
         };
-        tx.commit().await.map_err(|_| error("JOBS_UNSETTLED", "커밋 결과 불명; 상태 확인 필요"))?;
+        tx.commit().await.map_err(|_| if mutating {
+            error("JOBS_UNSETTLED", "커밋 결과 불명; 상태 확인 필요")
+        } else {
+            error("JOBS_FAILED", "job 목록 조회 완료 확인 실패")
+        })?;
         Ok(result)
     };
     tokio::time::timeout(std::time::Duration::from_secs(5), operation)
         .await
-        .map_err(|_| error("JOBS_UNSETTLED", "job 명령 결과 불명; 상태 확인 필요"))?
+        .map_err(|_| if mutating {
+            error("JOBS_UNSETTLED", "job 명령 결과 불명; 상태 확인 필요")
+        } else {
+            error("JOBS_FAILED", "job 목록 조회 기한 초과")
+        })?
 }
 
 async fn principal(config: Config, command: Principal) -> Result<Value, Value> {
@@ -2973,7 +3006,22 @@ mod managed_config_tests {
 
 #[cfg(test)]
 mod audit_query_tests {
-    use super::looks_like_rfc3339;
+    use super::{looks_like_rfc3339, operator_job_summary};
+
+    #[test]
+    fn operator_summary_cannot_offer_an_unresolved_or_other_deployment_retry() {
+        let mut run = aip_execution::RunSummary {
+            id: "job".into(), owner: "owner".into(), operation: "op".into(), key: "key".into(),
+            state: "FAILED".into(), attempt: 1, max_attempts: 2, error: None,
+            created_at: "now".into(), result_expires_at: Some("later".into()), redrivable: true,
+        };
+        assert_eq!(operator_job_summary(&run, 0, true).unwrap()["redrivable"], true);
+        assert_eq!(operator_job_summary(&run, 1, true).unwrap()["redrivable"], false);
+        assert_eq!(operator_job_summary(&run, 1, true).unwrap()["unsettledEffects"], 1);
+        assert_eq!(operator_job_summary(&run, 0, false).unwrap()["redrivable"], false);
+        run.redrivable = false;
+        assert_eq!(operator_job_summary(&run, 0, true).unwrap()["redrivable"], false);
+    }
 
     #[test]
     fn since_is_an_rfc3339_time_and_not_a_database_word() {
