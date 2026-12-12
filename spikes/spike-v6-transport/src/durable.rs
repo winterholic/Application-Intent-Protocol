@@ -533,10 +533,10 @@ pub(crate) async fn submit_as_service(
     name: &str,
     input: &Value,
     key: &str,
-    outbox_marker: Option<(&str, i64)>,
+    outbox_marker: Option<(&str, i64, i64)>,
 ) -> Result<aip_execution::Run> {
     let marker = match outbox_marker {
-        Some((infra, id)) => Marker::Outbox(infra, id),
+        Some((infra, id, created_us)) => Marker::Outbox(infra, id, created_us),
         None => Marker::None,
     };
     submit_as_service_marked(rt, facts, wire, principal, name, input, key, marker).await
@@ -546,7 +546,7 @@ pub(crate) async fn submit_as_service(
 enum Marker<'a> {
     None,
     /// The outbox row is marked dispatched.
-    Outbox(&'a str, i64),
+    Outbox(&'a str, i64, i64),
     /// The consumed message is acked.
     Message(&'a aip_execution::messages::MessageLease),
 }
@@ -600,16 +600,22 @@ async fn submit_as_service_marked(
             return Err("WIRE.LEASE_LOST");
         }
     }
-    if let Marker::Outbox(infra, outbox_id) = marker {
-        // The dispatch marker commits with the job acceptance, so a row is never marked without its job.
+    if let Marker::Outbox(infra, outbox_id, created_us) = marker {
+        // Bind the scanned row's full identity, not a potentially reused id.
+        // A missing row or conflicting receipt rolls back job acceptance.
         tx.execute(
             &format!(
-                "INSERT INTO {infra}.aip_outbox_dispatch(outbox_id,outbox_created_at,run_id) SELECT id,created_at,$2::text::uuid FROM {s}.aip_outbox WHERE id=$1 ON CONFLICT DO NOTHING"
+                "INSERT INTO {infra}.aip_outbox_dispatch(outbox_id,outbox_created_at,run_id) SELECT id,created_at,$2::text::uuid FROM {s}.aip_outbox WHERE id=$1 AND (extract(epoch FROM created_at)*1000000)::bigint=$3 ON CONFLICT DO NOTHING"
             ),
-            &[&outbox_id, &run.id],
-        )
-        .await
-        .map_err(db_error)?;
+            &[&outbox_id, &run.id, &created_us],
+        ).await.map_err(db_error)?;
+        let receipt = tx.query_opt(
+            &format!("SELECT run_id::text FROM {infra}.aip_outbox_dispatch WHERE outbox_id=$1 AND (extract(epoch FROM outbox_created_at)*1000000)::bigint=$2"),
+            &[&outbox_id, &created_us],
+        ).await.map_err(db_error)?;
+        if receipt.as_ref().map(|row| row.get::<_, String>(0)).as_deref() != Some(run.id.as_str()) {
+            return Err("WIRE.IDEMPOTENCY_MISMATCH");
+        }
     }
     commit_request(tx).await?;
     // A failed reset discards the connection; it cannot undo an acknowledged commit.
@@ -669,8 +675,9 @@ async fn relay_outbox(rt: &Runtime, facts: &Value, wire: IdWire) -> Result<()> {
                 "createdAt": row.get::<_, String>(4),
             });
             let input = json!({"event": event.to_string()});
-            let key = crate::triggers::outbox_key(id, row.get(5));
-            if let Err(code) = submit_as_service(rt, facts, wire, &handler.principal, &handler.operation, &input, &key, Some((&infra, id))).await {
+            let created_us: i64 = row.get(5);
+            let key = crate::triggers::outbox_key(id, created_us);
+            if let Err(code) = submit_as_service(rt, facts, wire, &handler.principal, &handler.operation, &input, &key, Some((&infra, id, created_us))).await {
                 eprintln!("{}", json!({"event":"outbox_dispatch_failed","topic":handler.topic,"code":code}));
                 break;
             }

@@ -51,7 +51,7 @@ pub(crate) struct MysqlJobs {
 #[derive(Default)]
 struct Trigger {
     /// The outbox row this job delivers; its dispatch receipt commits with the job.
-    outbox_id: Option<i64>,
+    outbox_id: Option<(i64, i64)>,
     /// The claimed message this job delivers; its ack commits with the job.
     message: Option<aip_execution::messages::MessageLease>,
 }
@@ -856,20 +856,25 @@ impl MysqlJobs {
             )
             .await
             .map_err(store_error)?;
-        if let Some(outbox_id) = trigger.and_then(|trigger| trigger.outbox_id) {
-            // The receipt commits with the job, so an outbox row is never marked dispatched without its job, and a retry of the
-            // same row converges on the same key.
+        if let Some((outbox_id, created_us)) = trigger.and_then(|trigger| trigger.outbox_id) {
+            // Match the exact scanned row; a reused id or wrong receipt must
+            // not silently acknowledge this job. Keep the current schema.
             tx.exec_drop(
                 format!(
-                    "INSERT INTO {} (outbox_id, outbox_created_at, job_id) SELECT id, created_at, ? FROM {} WHERE id=? \
+                    "INSERT INTO {} (outbox_id, outbox_created_at, job_id) SELECT id, created_at, ? FROM {} WHERE id=? AND TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', created_at)=? \
                      ON DUPLICATE KEY UPDATE outbox_id=outbox_id",
                     self.table("aip_outbox_dispatch"),
                     self.table("aip_outbox")
                 ),
-                (&run.id, outbox_id),
-            )
-            .await
-            .map_err(db)?;
+                (&run.id, outbox_id, created_us),
+            ).await.map_err(db)?;
+            let receipt: Option<String> = tx.exec_first(
+                format!("SELECT job_id FROM {} WHERE outbox_id=? AND TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', outbox_created_at)=?", self.table("aip_outbox_dispatch")),
+                (outbox_id, created_us),
+            ).await.map_err(db)?;
+            if receipt.as_deref() != Some(run.id.as_str()) {
+                return Err("WIRE.IDEMPOTENCY_MISMATCH");
+            }
         }
         if let Some(lease) = trigger.and_then(|trigger| trigger.message.as_ref()) {
             // A lost lease means another consumer owns the message now; roll back so only one of them acks it.
@@ -939,14 +944,14 @@ impl MysqlJobs {
                 if let Err(code) =
                     self.submit_trigger(&handler.principal, &handler.operation, &json!({"message":message.to_string()}), &key, trigger).await
                 {
-                    let mut conn = self.driver.pool().get_conn().await.map_err(db)?;
-                    // The input carries the delivery count, so a redelivery after a crash between acceptance and ack differs
-                    // from the job it already created. That job exists, so the message is done: ack it instead of nacking it
-                    // into the dead letters.
-                    if code == "WIRE.IDEMPOTENCY_MISMATCH" && self.message_job_exists(&handler.principal, &handler.operation, &key).await? {
-                        let _ = self.messages()?.ack(&mut conn, &lease).await;
+                    // Older deliveries may have recorded a different delivery count.
+                    // Recover only a verified matching message in a fenced transaction,
+                    // not any job that happens to occupy the key.
+                    if code == "WIRE.IDEMPOTENCY_MISMATCH"
+                        && self.recover_message_ack(&handler.principal, &handler.operation, &key, &lease).await? {
                         continue;
                     }
+                    let mut conn = self.driver.pool().get_conn().await.map_err(db)?;
                     eprintln!("{}", json!({"event":"message_dispatch_failed","queue":handler.queue,"code":code}));
                     let _ = self.messages()?.nack(&mut conn, &lease, code).await;
                     break;
@@ -956,22 +961,28 @@ impl MysqlJobs {
         Ok(())
     }
 
-    /// Whether the service principal already has a job under this trigger key. A consumed message's job belongs to the principal
-    /// that accepted it, not to the message's owner scope.
-    async fn message_job_exists(&self, principal: &spike_v6_transport::triggers::ServicePrincipal, operation: &str, key: &str) -> Result<bool> {
+    /// Recover a legacy redelivery only if the accepted input identifies
+    /// exactly this immutable message. ACK and authorization share a fence.
+    async fn recover_message_ack(&self, principal: &spike_v6_transport::triggers::ServicePrincipal, operation: &str, key: &str,
+        lease: &aip_execution::messages::MessageLease) -> Result<bool> {
         let grant = self.service_grant(principal).await?;
-        let mut conn = self.driver.pool().get_conn().await.map_err(db)?;
-        let found: Option<i64> = conn
-            .exec_first(
-                format!(
-                    "SELECT 1 FROM {} WHERE owner=? AND operation=? AND idempotency_key=? AND contract_digest=? AND deployment_digest=?",
-                    self.table("aip_jobs")
-                ),
-                (owner(&grant), operation, key, self.contract(), &self.deployment),
-            )
-            .await
-            .map_err(db)?;
-        Ok(found.is_some())
+        let mut fenced = self.begin(&grant).await?;
+        let tx = fenced.as_mut().map_err(db)?;
+        let stored: Option<String> = tx.exec_first(
+            format!("SELECT CAST(input AS CHAR) FROM {} WHERE owner=? AND operation=? AND idempotency_key=? AND contract_digest=? AND deployment_digest=? FOR UPDATE",
+                self.table("aip_jobs")),
+            (owner(&grant), operation, key, self.contract(), &self.deployment),
+        ).await.map_err(db)?;
+        let Some(input) = stored.and_then(|text| serde_json::from_str::<Value>(&text).ok()) else { return Ok(false) };
+        if !spike_v6_transport::triggers::message_input_matches(&input, lease) {
+            return Ok(false);
+        }
+        self.authorize(tx, operation, &input, grant.actor_id).await?;
+        if !self.messages()?.ack(tx, lease).await.map_err(message_error)? {
+            return Err("WIRE.LEASE_LOST");
+        }
+        Self::commit(fenced).await?;
+        Ok(true)
     }
 
     /// Fires the latest due slot of each schedule once. Older missed slots are skipped by design (coalesced), and the per-slot
@@ -997,7 +1008,7 @@ impl MysqlJobs {
                     format!(
                         "SELECT o.id, o.source, o.source_id, o.recipient_id, DATE_FORMAT(o.created_at, '%Y-%m-%dT%H:%i:%s.%fZ'), \
                          CAST(TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', o.created_at) AS SIGNED) FROM {} o \
-                         WHERE o.topic=? AND NOT EXISTS (SELECT 1 FROM {} d WHERE d.outbox_id=o.id) ORDER BY o.id LIMIT 50",
+                         WHERE o.topic=? AND NOT EXISTS (SELECT 1 FROM {} d WHERE d.outbox_id=o.id AND d.outbox_created_at=o.created_at) ORDER BY o.id LIMIT 50",
                         self.table("aip_outbox"),
                         self.table("aip_outbox_dispatch")
                     ),
@@ -1016,7 +1027,7 @@ impl MysqlJobs {
                         &handler.operation,
                         &json!({"event":event.to_string()}),
                         &key,
-                        Trigger { outbox_id: Some(id), message: None },
+                        Trigger { outbox_id: Some((id, created_us)), message: None },
                     )
                     .await
                 {

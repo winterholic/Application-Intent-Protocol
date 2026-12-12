@@ -243,6 +243,22 @@ fn declares_notify_topic(facts: &Value, topic: &str) -> bool {
 pub const RESERVED_KEY_PREFIXES: [&str; 4] = ["outbox:", "schedule:", "webhook:", "message:"];
 
 /// The job key for one managed message; a redelivery after a crash converges on the same job.
+/// A legacy retry can change the delivery counter but not message identity or payload.
+/// Expired/cleared job input cannot prove acceptance.
+pub fn message_input_matches(input: &Value, lease: &aip_execution::messages::MessageLease) -> bool {
+    if !input.as_object().is_some_and(|object| object.len() == 1) {
+        return false;
+    }
+    let Some(mut message) = input["message"].as_str().and_then(|text| serde_json::from_str::<Value>(text).ok()) else {
+        return false;
+    };
+    let Some(object) = message.as_object_mut() else { return false };
+    if !object.remove("deliveries").and_then(|value| value.as_i64()).is_some_and(|count| count > 0 && count <= i64::from(lease.deliveries)) {
+        return false;
+    }
+    message == json!({"id":lease.id,"queue":lease.queue,"payload":lease.payload})
+}
+
 pub fn message_key(id: &str) -> String {
     format!("message:{id}")
 }
