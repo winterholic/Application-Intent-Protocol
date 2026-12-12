@@ -559,8 +559,12 @@ fn judge_query(
 /// targets that became visible and dynamic where targets that became eligible.
 /// Both adapters use this fence before applying any business writes.
 pub fn ensure_rejudged_targets_locked(locked: &[EntityId], refreshed: &[EntityId]) -> Result<(), Reject> {
-    let locked: BTreeSet<_> = locked.iter().copied().collect();
-    if refreshed.iter().any(|id| !locked.contains(id)) {
+    let locked_set: BTreeSet<_> = locked.iter().copied().collect();
+    let refreshed_set: BTreeSet<_> = refreshed.iter().copied().collect();
+    if locked_set.len() != locked.len() || refreshed_set.len() != refreshed.len() {
+        return rej("WIRE.CONFLICT", "fresh-clock target set contains duplicate identities");
+    }
+    if refreshed_set.iter().any(|id| !locked_set.contains(id)) {
         return rej("WIRE.CONFLICT", "fresh-clock target set contains an unlocked row");
     }
     Ok(())
@@ -2772,6 +2776,50 @@ pub async fn compose_in(
     compose_exec(tx, facts, &plan, caller, knobs, wire).await
 }
 
+/// A compose source allowlist is not a perpetual row visibility grant.
+/// Resolve copied references as validated literals under the current policy;
+/// other declared projections keep their existing SQL expression semantics.
+async fn compose_create_row_values(
+    tx: &Transaction<'_>, facts: &Value, res: &str, target: &str, id: EntityId,
+    vals: &[(String, Value, Option<Value>)], caller: &Caller, knobs: &Knobs, wire: IdWire,
+) -> Result<Vec<(String, Src)>, Reject> {
+    let mut cx = Ctx::new(facts, caller.actor_id, &caller.now);
+    cx.lock_reads = !knobs.skip_policy_lock;
+    let env = Env { this: Some(("s".into(), res.to_string())), ..Default::default() };
+    let vis = cx.cond(&facts["resources"][res]["rowRead"], &env).map_err(internal)?;
+    let mut cols = vec!["1".to_owned()];
+    let mut references = BTreeMap::new();
+    for (field, _, source) in vals {
+        let ty = facts["resources"][target]["fields"][field]["ty"].as_str().ok_or_else(|| internal("compose target field type missing"))?;
+        if ty.trim_end_matches('?').starts_with("Ref<") {
+            let path = source.as_ref().ok_or_else(|| internal("compose reference source missing"))?;
+            references.insert(field.as_str(), cols.len());
+            cols.push(format!("({})::text", cx.value(path, &env).map_err(internal)?));
+        }
+    }
+    let key = cx.params.bind(Some(id.to_string()), id_kind(facts, res));
+    let lock = if knobs.skip_policy_lock { "" } else { " FOR SHARE OF s" };
+    let sql = format!("SELECT {} FROM {} s WHERE s.id = {key} AND {vis}{lock}", cols.join(", "), table(res));
+    let rows = typed_query(tx, &sql, &cx.params.values).await.map_err(|e| write_err("compose source authorization", e))?;
+    if rows.len() != 1 {
+        return rej("WIRE.MISSING_TARGET", "compose source missing or invisible");
+    }
+    let mut result = Vec::with_capacity(vals.len());
+    for (field, constant, source) in vals {
+        let src = if let Some(index) = references.get(field.as_str()) {
+            let value: Option<String> = rows[0].try_get(*index).map_err(|_| internal("compose reference result malformed"))?;
+            literal(facts, target, field, &value.map_or(Value::Null, Value::String), IdWire::DecimalString)?
+        } else if let Some(path) = source {
+            Src::Item { res: res.to_string(), id, path: path.clone() }
+        } else {
+            literal(facts, target, field, constant, wire)?
+        };
+        result.push((field.clone(), src));
+    }
+    ensure_refs_readable(tx, facts, target, &result, caller, knobs, |_, _| "").await?;
+    Ok(result)
+}
+
 async fn compose_exec(
     tx: &Transaction<'_>,
     facts: &Value,
@@ -2856,16 +2904,7 @@ async fn compose_exec(
             }
             Step::Create(target, vals) => {
                 for id in ids {
-                    let mut row = vec![];
-                    for (f, c, src) in vals {
-                        row.push((
-                            f.clone(),
-                            match src {
-                                Some(p) => Src::Item { res: res.to_string(), id: *id, path: p.clone() },
-                                None => literal(facts, target, f, c, wire)?,
-                            },
-                        ));
-                    }
+                    let row = compose_create_row_values(tx, facts, res, target, *id, vals, caller, knobs, wire).await?;
                     let created = create_row(tx, facts, target, &row, caller, knobs).await?;
                     out.created += 1;
                     out.created_rows.push((target.to_string(), created));
@@ -2981,5 +3020,20 @@ mod compose_policy_boundary_tests {
             );
         }
         assert!(compose_plan(&facts, &request(json!({"create":"Note","values":{"name":{"const":"hello"}}})), IdWire::DecimalString).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod compose_reauthorization_boundary_tests {
+    use super::*;
+
+    #[test]
+    fn duplicate_rejudgment_identities_do_not_pass_the_lock_fence() {
+        let a = EntityId::Number(1);
+        let b = EntityId::Number(2);
+        assert!(ensure_rejudged_targets_locked(&[a,b], &[b]).is_ok());
+        assert!(ensure_rejudged_targets_locked(&[a,a], &[a]).is_err());
+        assert!(ensure_rejudged_targets_locked(&[a,b], &[a,a]).is_err());
+        assert!(ensure_rejudged_targets_locked(&[a], &[b]).is_err());
     }
 }

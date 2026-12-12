@@ -402,7 +402,11 @@ fn verify_temporal_literal(facts: &Value, resource: &str, field: &str, expected:
 
 /// SQL booleans arrive as 0, 1 or NULL; NULL (unknown) is not true.
 fn vtruth(value: Option<&MyValue>) -> Option<bool> {
-    vint(value).map(|n| n != 0)
+    match vint(value) {
+        Some(0) => Some(false),
+        Some(1) => Some(true),
+        _ => None,
+    }
 }
 
 fn bind(params: &[Option<String>]) -> Vec<MyValue> {
@@ -600,12 +604,18 @@ impl Session<'_> {
     async fn clock(&mut self, since: &str) -> Result<Option<String>, Reject> {
         let mut p = Params::new(Dialect::MySql);
         let then = p.bind(Some(since.to_string()), "timestamptz");
-        let (sql, params) = p.finish(format!(
+        let (sql, params) = p.finish_checked(format!(
             "SELECT DATE_FORMAT(UTC_TIMESTAMP(6), '%Y-%m-%dT%H:%i:%s.%fZ'), TIMESTAMPDIFF(MICROSECOND, {then}, UTC_TIMESTAMP(6)) > 250000"
-        ));
+        ))?;
         let rows = self.rows("판정 시각", &sql, &params).await?;
-        let row = rows.first().ok_or_else(|| internal("시각 조회 결과 없음"))?;
-        Ok(vtruth(row.as_ref(1)).unwrap_or(false).then(|| vtext(row.as_ref(0))).flatten())
+        if rows.len() != 1 {
+            return Err(internal("시각 조회 행 수 오류"));
+        }
+        let row = &rows[0];
+        let fresh = vtruth(row.as_ref(1)).ok_or_else(|| internal("시각 재판정 결과 오류"))?;
+        let now = vtext(row.as_ref(0)).ok_or_else(|| internal("시각 조회 결과 없음"))?;
+        let (normalized, _) = spike_v2_read::scalar::parse(self.facts, "Time", &json!(now))?;
+        Ok(fresh.then_some(normalized))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -638,6 +648,14 @@ impl Session<'_> {
         for row in &rows {
             let id = entity(self.facts, res, row.as_ref(0))?;
             let (allowed, from, done) = (vtruth(row.as_ref(1)), vtruth(row.as_ref(2)), vtruth(row.as_ref(3)));
+            if seen.contains(&id) {
+                return rej("WIRE.CONFLICT", "target judgment returned duplicate identity");
+            }
+            if let TargetSpec::Ids(ids) = target {
+                if !ids.contains(&id) {
+                    return rej("WIRE.CONFLICT", "target judgment returned an unexpected identity");
+                }
+            }
             seen.push(id);
             if allowed != Some(true) {
                 return rej("WIRE.FORBIDDEN", format!("{id}에 `{tr}` 권한 없음"));
@@ -1691,6 +1709,18 @@ impl Session<'_> {
     }
 }
 
+fn require_compose_identities(expected: &[EntityId], selected: &[EntityId]) -> Result<(), Reject> {
+    let actual: BTreeSet<_> = selected.iter().copied().collect();
+    let wanted: BTreeSet<_> = expected.iter().copied().collect();
+    if selected.len() != actual.len() || !actual.is_subset(&wanted) {
+        return rej("WIRE.CONFLICT", "compose returned unexpected or duplicate identity");
+    }
+    if actual != wanted {
+        return rej("WIRE.MISSING_TARGET", "compose source missing or invisible");
+    }
+    Ok(())
+}
+
 fn parse_entity(facts: &Value, res: &str, text: &str) -> Result<EntityId, Reject> {
     spike_v2_read::id_wire::parse_entity_id(facts, res, &json!(text), IdWire::DecimalString)
 }
@@ -1918,9 +1948,8 @@ impl Session<'_> {
         let sql = format!("SELECT {col}, {scope} FROM {} t WHERE {col} IN {id_list} AND {vis} ORDER BY {col}{lock}", cx.table(res));
         let (sql, params) = cx.params.finish_checked(sql)?;
         let rows = self.rows("compose target lock", &sql, &params).await?;
-        if rows.len() != ids.len() {
-            return rej("WIRE.MISSING_TARGET", "compose target missing or invisible");
-        }
+        let selected = rows.iter().map(|row| entity(facts, res, row.as_ref(0))).collect::<Result<Vec<_>, _>>()?;
+        require_compose_identities(&ids, &selected)?;
         let scopes: Vec<Option<String>> = rows.iter().map(|row| vtext(row.as_ref(1))).collect();
         let mut out = BundleResult { applied: vec![], created: 0, created_rows: vec![], ops: vec![] };
         for step in steps {
@@ -1943,9 +1972,9 @@ impl Session<'_> {
                     let col = cx.qualified("t", "id");
                     let sql = format!("SELECT {col} FROM {} t WHERE {col} IN {list} AND {vis} ORDER BY {col}{lock}", cx.table(res));
                     let (sql, params) = cx.params.finish_checked(sql)?;
-                    if self.rows("compose source visibility", &sql, &params).await?.len() != ids.len() {
-                        return rej("WIRE.MISSING_TARGET", "compose source missing or invisible");
-                    }
+                    let selected = self.rows("compose source visibility", &sql, &params).await?.iter()
+                        .map(|row| entity(facts, res, row.as_ref(0))).collect::<Result<Vec<_>, _>>()?;
+                    require_compose_identities(&ids, &selected)?;
                     let snapshots = if fields.is_empty() { BTreeMap::new() } else {
                         self.snapshot(res, &fields, &ids, caller.actor_id, &caller.now).await?
                     };
@@ -2910,5 +2939,26 @@ mod temporal_storage_boundary_tests {
         assert!(verify_temporal_literal(&facts, "Item", "day", &date, &json!("2026-12-14")).is_err());
         let values = vec![("day".into(), date), ("at".into(), time), ("note".into(), Src::Lit("x".into(), "text"))];
         assert_eq!(temporal_literal_fields(&facts, "Item", &values), vec!["day".to_owned(), "at".to_owned()]);
+    }
+}
+
+#[cfg(test)]
+mod authorization_result_boundary_tests {
+    use super::*;
+
+    #[test]
+    fn malformed_booleans_and_wrong_compose_identities_are_not_authority() {
+        assert_eq!(vtruth(Some(&MyValue::Int(1))), Some(true));
+        assert_eq!(vtruth(Some(&MyValue::Int(0))), Some(false));
+        for value in [MyValue::Int(-1), MyValue::Int(2), MyValue::NULL] {
+            assert_eq!(vtruth(Some(&value)), None);
+        }
+        let a = EntityId::Number(1);
+        let b = EntityId::Number(2);
+        let c = EntityId::Number(3);
+        assert!(require_compose_identities(&[a,b], &[b,a]).is_ok());
+        assert_eq!(require_compose_identities(&[a,b], &[a]).unwrap_err().code, "WIRE.MISSING_TARGET");
+        assert_eq!(require_compose_identities(&[a,b], &[a,a]).unwrap_err().code, "WIRE.CONFLICT");
+        assert_eq!(require_compose_identities(&[a,b], &[a,c]).unwrap_err().code, "WIRE.CONFLICT");
     }
 }
