@@ -982,6 +982,61 @@ struct EffectStart {
 /// 서버가 정의한 전이 효과. 값은 바뀐 대상 행에서 계산한다(W2).
 // Keep the pre-state guard mask and row snapshot with the transaction and transition context.
 #[allow(clippy::too_many_arguments)]
+// Validate the actual join pairs before DML. PostgreSQL UPDATE FROM may
+// otherwise choose an arbitrary source when multiple parents match one row.
+fn effect_child_parents(
+    pairs: &[(EntityId, EntityId)],
+    parents: &[EntityId],
+    max_rows: Option<i64>,
+) -> Result<BTreeMap<EntityId, EntityId>, Reject> {
+    let expected: BTreeSet<_> = parents.iter().copied().collect();
+    let cap = max_rows.unwrap_or(parents.len() as i64);
+    if pairs.len() as i64 > cap || expected.len() != parents.len() {
+        return rej("WIRE.EFFECT_TARGET_MISSING", "선언한 전이 효과 범위를 처리할 수 없음");
+    }
+    let mut children = BTreeMap::new();
+    let mut hits = Vec::new();
+    for &(parent, child) in pairs {
+        if !expected.contains(&parent) || children.insert(child, parent).is_some() {
+            return rej("WIRE.EFFECT_TARGET_MISSING", "전이 효과에 중복 또는 예상하지 않은 대상이 있음");
+        }
+        hits.push(parent);
+    }
+    if max_rows.is_none() {
+        hits.sort();
+        if hits != expected.into_iter().collect::<Vec<_>>() {
+            return rej("WIRE.EFFECT_TARGET_MISSING", "전이 효과는 대상 행마다 정확히 하나여야 함");
+        }
+    }
+    Ok(children)
+}
+
+#[cfg(test)]
+mod effect_pair_tests {
+    use super::{effect_child_parents, EntityId};
+
+    #[test]
+    fn exact_effect_pairs_reject_ambiguous_or_missing_children() {
+        let a = EntityId::Number(1);
+        let b = EntityId::Number(2);
+        let x = EntityId::Number(11);
+        let y = EntityId::Number(12);
+        assert_eq!(effect_child_parents(&[(a, x), (b, y)], &[a, b], None).unwrap().len(), 2);
+        assert_eq!(effect_child_parents(&[(a, x), (a, y)], &[a], Some(2)).unwrap().len(), 2);
+        assert!(effect_child_parents(&[], &[a], Some(2)).unwrap().is_empty());
+        for (pairs, parents, max) in [
+            (vec![(a, x), (b, x)], vec![a, b], None),
+            (vec![(a, x), (b, x)], vec![a, b], Some(2)),
+            (vec![(a, x)], vec![a, b], None),
+            (vec![(a, x), (a, y)], vec![a, b], None),
+            (vec![(b, x)], vec![a], Some(2)),
+            (vec![(a, x), (a, y)], vec![a], Some(1)),
+        ] {
+            assert_eq!(effect_child_parents(&pairs, &parents, max).unwrap_err().code, "WIRE.EFFECT_TARGET_MISSING");
+        }
+    }
+}
+
 async fn effects(
     tx: &Transaction<'_>,
     facts: &Value,
@@ -1045,30 +1100,30 @@ async fn effects(
             }
             let out_of_range = if ranged.is_empty() { "FALSE".to_string() } else { format!("COALESCE(({}), TRUE)", ranged.join(" OR ")) };
             let ip = cx.params.bind(Some(id_array(effect_change)), id_array_cast(facts, res));
-            let children = if let Some(max) = e.get("maxRows") {
-                let max = max.as_i64().filter(|n| (1..=1000).contains(n)).ok_or_else(|| internal("many update 상한 오류"))?;
-                // 부모 잠금 뒤 새 RC 스냅샷으로 FK 삽입을 관측하고 자식을 ID 순으로 잠근다.
-                let select = format!(
-                    "SELECT u.id FROM {} u JOIN {} t ON {} WHERE t.id = ANY({ip}) ORDER BY u.id LIMIT {} FOR UPDATE OF u",
-                    table(target),
-                    table(res),
-                    conds.join(" AND "),
-                    max + 1
-                );
-                let rows = typed_query(tx, &select, &cx.params.values).await.map_err(|err| write_err("전이 효과", err))?;
-                if rows.len() as i64 > max {
-                    return rej("WIRE.EFFECT_TARGET_MISSING", "선언한 전이 효과 범위를 처리할 수 없음");
-                }
-                let ids: Vec<EntityId> = rows.iter().map(|row| row.get(0)).collect();
-                if ids.is_empty() {
-                    continue;
-                }
-                let bounded = cx.params.bind(Some(id_array(&ids)), id_array_cast(facts, target));
-                conds.push(format!("u.id = ANY({bounded})"));
-                Some(ids.len())
-            } else {
-                None
-            };
+            let max_rows = e.get("maxRows")
+                .map(|value| value.as_i64().filter(|n| (1..=1000).contains(n)).ok_or_else(|| internal("many update 상한 오류")))
+                .transpose()?;
+            let cap = max_rows.unwrap_or(effect_change.len() as i64);
+            // Lock child rows in a deterministic order and reject an ambiguous
+            // join before the UPDATE can choose a source row for the assignment.
+            let select = format!(
+                "SELECT t.id, u.id FROM {} u JOIN {} t ON {} WHERE t.id = ANY({ip}) ORDER BY u.id, t.id LIMIT {} FOR UPDATE OF u",
+                table(target), table(res), conds.join(" AND "), cap + 1
+            );
+            let rows = typed_query(tx, &select, &cx.params.values).await.map_err(|err| write_err("전이 효과", err))?;
+            let pairs: Vec<(EntityId, EntityId)> = rows.iter().map(|row| (row.get(0), row.get(1))).collect();
+            let children = effect_child_parents(&pairs, effect_change, max_rows)?;
+            if children.is_empty() {
+                continue;
+            }
+            // Pin the parent as well as the child. A later snapshot must not
+            // bind the same child to a different parent even if it still matches.
+            let exact: Vec<String> = children.iter().map(|(child, parent)| {
+                let p = cx.params.bind(Some(parent.to_string()), id_kind(facts, res));
+                let c = cx.params.bind(Some(child.to_string()), id_kind(facts, target));
+                format!("({p}, {c})")
+            }).collect();
+            conds.push(format!("(t.id, u.id) IN ({})", exact.join(", ")));
             let from_source = if use_pre_row {
                 let pre_rows = start.pre_rows_json.as_deref().ok_or_else(|| internal("전이 효과 사전 스냅샷 누락"))?;
                 let snap = cx.params.bind(Some(pre_rows.to_string()), "jsonb");
@@ -1077,7 +1132,7 @@ async fn effects(
                 format!("{} t", table(res))
             };
             let sql = format!(
-                "UPDATE {} u SET {} FROM {from_source} WHERE t.id = ANY({ip}) AND {} RETURNING t.id, {out_of_range}",
+                "UPDATE {} u SET {} FROM {from_source} WHERE t.id = ANY({ip}) AND {} RETURNING t.id, u.id, {out_of_range}",
                 table(target),
                 sets.join(", "),
                 conds.join(" AND ")
@@ -1085,13 +1140,12 @@ async fn effects(
             let params = cx.params.values.clone();
             let updated = typed_query(tx, sql.as_str(), &params).await.map_err(|e| write_err("전이 효과", e))?;
             // 하나라도 범위를 벗어나면 전체 트랜잭션이 롤백된다.
-            if updated.iter().any(|r| r.get::<_, bool>(1)) {
+            if updated.iter().any(|r| r.get::<_, bool>(2)) {
                 return rej("WIRE.BAD_VALUE", "갱신 효과 결과가 필드 범위를 벗어나거나 NULL임");
             }
-            let mut got: Vec<EntityId> = updated.iter().map(|r| r.get(0)).collect();
-            got.sort();
-            if children.is_some_and(|count| count != got.len()) || (children.is_none() && got.as_slice() != effect_change.as_slice()) {
-                return rej("WIRE.EFFECT_TARGET_MISSING", format!("`{target}` 갱신 대상이 대상 행마다 하나가 아님"));
+            let returned: Vec<(EntityId, EntityId)> = updated.iter().map(|row| (row.get(0), row.get(1))).collect();
+            if effect_child_parents(&returned, effect_change, max_rows)? != children {
+                return rej("WIRE.EFFECT_TARGET_MISSING", format!("`{target}` 갱신 대상이 잠근 대상과 다름"));
             }
             continue;
         }

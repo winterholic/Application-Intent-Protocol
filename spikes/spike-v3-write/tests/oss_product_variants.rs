@@ -38,7 +38,7 @@ resource ProductVariant {
     update Product where id = product { defaultVariant = this.id }
     notify product.owner "product.default_changed"
   }
-  expose apply activate { target id; bulk maxRows 1 }
+  expose apply activate { target id; bulk maxRows 2 }
   expose read { select id, sku, status; sort id; budget { rows 10; depth 1; deadline 2s; cost 100 } }
 }
 "#;
@@ -88,6 +88,14 @@ async fn cyclic_default_variant_obeys_visibility_uniqueness_and_atomic_activatio
         assert!(apply(&mut db, &facts, &activate(101), &caller(outsider), &Knobs::default()).await.is_err());
     }
     assert!(apply(&mut db, &facts, &activate(201), &caller(Some(1)), &Knobs::default()).await.is_err());
+    // Both variants match the same Product. The relation effect cannot
+    // choose an arbitrary defaultVariant or emit a partial notification.
+    let ambiguous = json!({"apply":"ProductVariant.activate","target":{"ids":["101","102"]}});
+    assert_eq!(apply(&mut db, &facts, &ambiguous, &caller(Some(1)), &Knobs::default()).await.unwrap_err().code, "WIRE.EFFECT_TARGET_MISSING");
+    let unchanged = db.query_one(&format!("SELECT (SELECT count(*) FROM {schema}.product_variant WHERE product_id=10 AND status='DRAFT'), (SELECT default_variant_id FROM {schema}.product WHERE id=10), (SELECT count(*) FROM {schema}.aip_outbox)"), &[]).await.unwrap();
+    assert_eq!(unchanged.get::<_, i64>(0), 2);
+    assert_eq!(unchanged.get::<_, Option<i64>>(1), None);
+    assert_eq!(unchanged.get::<_, i64>(2), 0);
     for id in [101, 102] {
         assert_eq!(apply(&mut db, &facts, &activate(id), &caller(Some(1)), &Knobs::default()).await.unwrap().changed.len(), 1);
         let retry = apply(&mut db, &facts, &activate(id), &caller(Some(1)), &Knobs::default()).await.unwrap();
