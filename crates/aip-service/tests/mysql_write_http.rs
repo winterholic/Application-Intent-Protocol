@@ -1478,7 +1478,10 @@ resource Parent {
 }
 resource Child {
   fields { id: Id; parent: Parent; owner: Member }
+  rows read when owner = actor
   expose create { allow owner = actor; fields parent, owner }
+  transition relink { from true; allow owner = actor; patch parent }
+  expose apply relink { target id; bulk maxRows 1 }
 }
 "#;
     let seed = ["INSERT INTO `{SOURCE}`.`member` (id) VALUES (1),(2)".to_string()];
@@ -1509,4 +1512,44 @@ resource Child {
         assert_eq!(result["code"], code, "{key}: {result}");
         assert_eq!(counts().await, (1, 1), "{key}: all preceding operations must roll back");
     }
+    let child_id = result["created"][1]["id"].as_str().unwrap();
+    let hidden = h.apply(&h.owner, "literal-hidden-parent", json!({"atomic":[parent(false)]})).await;
+    assert_eq!(hidden["ok"], true, "{hidden}");
+    let hidden_id = hidden["created"][0]["id"].as_str().unwrap();
+    let literal = |parent_id: &str| json!({"atomic":[{"create":"Child","values":{"owner":"1","parent":parent_id}}]});
+    let patch = |parent_id: &str| json!({"apply":"Child.relink","target":{"ids":[child_id]},"values":{"parent":parent_id}});
+    for (n, target) in [hidden_id, "00000000-0000-4000-8000-000000000001"].into_iter().enumerate() {
+        assert_eq!(h.apply(&h.owner, &format!("literal-denied-{n}"), literal(target)).await["code"], "WIRE.MISSING_TARGET");
+        assert_eq!(h.apply(&h.owner, &format!("patch-denied-{n}"), patch(target)).await["code"], "WIRE.MISSING_TARGET");
+    }
+    assert_eq!(counts().await, (2, 1));
+    // A concurrent visibility change is uncommitted when the caller attempts
+    // the reference. Wait for the actual row lock conflict, not a fixed delay.
+    let mut blocker = h.admin.pool().get_conn().await.unwrap();
+    blocker.query_drop("START TRANSACTION").await.unwrap();
+    blocker.query_drop(format!("UPDATE `{SOURCE}`.`parent` SET visible=0 WHERE id='{id}'")).await.unwrap();
+    let request = literal(id);
+    let pending = h.apply(&h.owner, "visibility-race", request);
+    tokio::pin!(pending);
+    let wait = async {
+        loop {
+            if h.count(&format!(
+                "SELECT COUNT(*) FROM performance_schema.data_lock_waits w JOIN performance_schema.data_locks l ON l.ENGINE_LOCK_ID=w.REQUESTING_ENGINE_LOCK_ID WHERE l.OBJECT_SCHEMA='{SOURCE}' AND l.OBJECT_NAME='parent'"
+            ))
+            .await
+                > 0
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    };
+    tokio::select! {
+        result = &mut pending => panic!("reference completed before the policy row was released: {result}"),
+        result = tokio::time::timeout(std::time::Duration::from_secs(1), wait) => result.expect("reference must wait for the parent row"),
+    }
+    blocker.query_drop("COMMIT").await.unwrap();
+    let denied = pending.await;
+    assert_eq!(denied["code"], "WIRE.MISSING_TARGET", "{denied}");
+    assert_eq!(counts().await, (2, 1), "visibility revocation must not leave a child row");
 }

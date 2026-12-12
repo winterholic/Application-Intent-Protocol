@@ -66,6 +66,8 @@ resource DossierNote {
   fields { id: Id; owner: Member; dossier: Dossier; body: Text(1..20) }
   rows read when true
   expose create { allow actor != null; fields owner, dossier, body }
+  transition relink { from true; allow owner = actor; patch dossier }
+  expose apply relink { target id; bulk maxRows 1 }
 }
 resource Reservation {
   fields { id: Id; owner: Member; code: Text(1..20) }
@@ -726,4 +728,62 @@ async fn internal_upsert_preserves_both_authorization_gates_and_conflict_target(
             ("owned-key".into(), "owned-label".into())
         ]
     );
+}
+
+/// The visibility row must stay stable through a reference create or patch,
+/// even when a concurrent update changes only a non-key policy column.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn literal_and_patch_reference_policy_locks_survive_until_transaction_end() {
+    ACTOR
+        .scope(37, async {
+            let facts = facts().await;
+            let mut writer = db().await;
+            let observer = db().await;
+            let s = sqlgen::schema();
+            let shown = 37001_i64;
+            let hidden = 37002_i64;
+            let second = 37003_i64;
+            writer
+                .batch_execute(&format!(
+                    "INSERT INTO {s}.dossier (id,owner_id,title) VALUES ({shown},37,'shown'),({hidden},37,'hidden'),({second},37,'shown')"
+                ))
+                .await
+                .unwrap();
+            let create = |id: i64| {
+                bundle_of(vec![json!({"create":"DossierNote","values":{"owner":"37","dossier":id.to_string(),"body":"b"}})])
+            };
+            for id in [hidden, 37999] {
+                assert_eq!(code(run(&create(id)).await), "WIRE.MISSING_TARGET");
+            }
+            let tx = writer.transaction().await.unwrap();
+            let result = spike_v3_write::bundle_in(&tx, &facts, &create(shown), &caller(), &Knobs::default(), IdWire::DecimalString)
+                .await
+                .unwrap();
+            let note = result.created_rows[0].1.unwrap();
+            let lock_error = observer
+                .query_one(&format!("SELECT id FROM {s}.dossier WHERE id={shown} FOR NO KEY UPDATE NOWAIT"), &[])
+                .await
+                .unwrap_err();
+            assert_eq!(lock_error.code().unwrap().code(), "55P03");
+            tx.commit().await.unwrap();
+
+            let patch = |id: i64| {
+                bundle_of(vec![json!({"apply":"DossierNote.relink","target":{"ids":[note.to_string()]},"values":{"dossier":id.to_string()}})])
+            };
+            assert_eq!(code(run(&patch(hidden)).await), "WIRE.MISSING_TARGET");
+            let tx = writer.transaction().await.unwrap();
+            spike_v3_write::bundle_in(&tx, &facts, &patch(second), &caller(), &Knobs::default(), IdWire::DecimalString).await.unwrap();
+            let lock_error = observer
+                .query_one(&format!("SELECT id FROM {s}.dossier WHERE id={second} FOR NO KEY UPDATE NOWAIT"), &[])
+                .await
+                .unwrap_err();
+            assert_eq!(lock_error.code().unwrap().code(), "55P03");
+            tx.rollback().await.unwrap();
+            assert_eq!(text(&observer, format!("SELECT dossier_id::text FROM {s}.dossier_note WHERE id={note}")).await, shown.to_string());
+            observer
+                .query_one(&format!("SELECT id FROM {s}.dossier WHERE id={second} FOR NO KEY UPDATE NOWAIT"), &[])
+                .await
+                .unwrap();
+        })
+        .await
 }

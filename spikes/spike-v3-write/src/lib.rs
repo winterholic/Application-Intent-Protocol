@@ -1309,7 +1309,17 @@ async fn ensure_refs_readable(
         let env = Env { this: Some(("t".into(), referenced.to_string())), ..Default::default() };
         let vis = cx.cond(&facts["resources"][referenced]["rowRead"], &env).map_err(internal)?;
         let p = cx.params.bind(Some(id.to_string()), id_kind(facts, referenced));
-        let lock = reference_lock(referenced, id);
+        let reserved = reference_lock(referenced, id);
+        // FK KEY SHARE does not protect a non-key column used by rowRead.
+        // Preserve a stronger bundle reservation; unconditional visibility
+        // needs no extra policy lock (the FK still protects existence).
+        let lock = if !reserved.is_empty() {
+            reserved
+        } else if !knobs.skip_policy_lock && vis != "TRUE" {
+            " FOR SHARE OF t"
+        } else {
+            ""
+        };
         let sql = format!("SELECT 1 FROM {} t WHERE t.id = {p} AND {vis}{lock}", table(referenced));
         let params = cx.params.values.clone();
         if typed_query(tx, sql.as_str(), &params).await.map_err(|e| write_err("참조 행 확인", e))?.is_empty() {

@@ -1169,7 +1169,10 @@ impl Session<'_> {
             let env = Env { this: Some(("t".into(), referenced.to_string())), ..Default::default() };
             let vis = cx.cond(&facts["resources"][referenced]["rowRead"], &env).map_err(internal)?;
             let p = cx.params.bind(Some(id.to_string()), id_kind(facts, referenced));
-            let sql = format!("SELECT 1 FROM {} t WHERE {} = {p} AND {vis}", cx.table(referenced), cx.qualified("t", "id"));
+            // A READ COMMITTED visibility check must not leave a gap before
+            // the FK insert or patch. Lock the row whose policy was evaluated.
+            let lock = if !self.knobs.skip_policy_lock && vis != "TRUE" { " FOR SHARE OF t" } else { "" };
+            let sql = format!("SELECT 1 FROM {} t WHERE {} = {p} AND {vis}{lock}", cx.table(referenced), cx.qualified("t", "id"));
             let (sql, params) = cx.params.finish(sql);
             if self.rows("참조 행 확인", &sql, &params).await?.is_empty() {
                 return rej("WIRE.MISSING_TARGET", format!("`{target}.{field}`가 가리키는 `{referenced}` 행을 찾을 수 없음"));
