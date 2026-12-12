@@ -77,8 +77,7 @@ fn validate_worker_request(transition: &str, request: &Value) -> Result<(), Reje
 // All MySQL receipt consumers use the same fail-closed decoder. A placeholder
 // or malformed stored value is not proof that a request committed successfully.
 fn replay_receipt(text: &str) -> Result<Value, Reject> {
-    let mut result: Value = serde_json::from_str(text)
-        .map_err(|_| internal("저장된 멱등 결과를 읽을 수 없음"))?;
+    let mut result: Value = serde_json::from_str(text).map_err(|_| internal("저장된 멱등 결과를 읽을 수 없음"))?;
     if !result.is_object() || result["ok"] != true {
         return Err(internal("저장된 멱등 결과가 완료 상태가 아님"));
     }
@@ -107,49 +106,84 @@ impl RelationalWorkerWrite for MysqlWorkerWrite {
             }
             let deadline = tokio::time::Instant::from_std(self.expires);
             let outcome = tokio::time::timeout_at(deadline, async {
-            // The principal was captured by the server before the transaction started. Never use an actor from a
-            // callback message (or another adapter caller) to evaluate the transition policy.
-            let authoritative_caller = Caller { actor_id: self.caller.actor_id, now: self.caller.now.clone() };
-            let _ = caller;
-            let (resource, action) =
-                transition.split_once('.').ok_or_else(|| Reject { code: "WIRE.BAD_VALUE", msg: "전이 이름 형식 오류".into() })?;
-            if !self.allowed.contains(transition) {
-                return Err(Reject { code: "WIRE.ACCESS_NOT_DECLARED", msg: "전이가 worker write grant에 없음".into() });
-            }
-            validate_worker_request(transition, request)?;
-            if resource == "read" {
-                // `ctx.data.read`: the public read under the caller's row policies, run in this transaction so it sees the same snapshot
-                // the following patch is checked against. It writes nothing, so a refusal does not poison the transaction.
-                let plan = spike_v2_read::plan::plan_read_in(Dialect::MySql, &self.facts, request, &authoritative_caller, wire)?;
-                let tx = self
-                    .tx
-                    .as_mut()
-                    .and_then(|tx| tx.as_mut().ok())
-                    .ok_or_else(|| Reject { code: "WIRE.INTERNAL", msg: "write transaction 없음".into() })?;
-                let params: Vec<MyValue> =
-                    plan.params.iter().map(|value| value.as_ref().map_or(MyValue::NULL, |text| text.as_str().into())).collect();
-                let rows: Vec<Row> = match tokio::time::timeout(std::time::Duration::from_millis(plan.deadline_ms as u64), tx.exec(plan.sql.as_str(), params)).await {
-                    Ok(Ok(rows)) => rows,
-                    Ok(Err(error)) => {
-                        let rejection = classify("ctx.data.read", &error);
-                        self.poisoned = Some(Reject { code: rejection.code, msg: rejection.msg.clone() });
-                        return Err(rejection);
+                // The principal was captured by the server before the transaction started. Never use an actor from a
+                // callback message (or another adapter caller) to evaluate the transition policy.
+                let authoritative_caller = Caller { actor_id: self.caller.actor_id, now: self.caller.now.clone() };
+                let _ = caller;
+                let (resource, action) =
+                    transition.split_once('.').ok_or_else(|| Reject { code: "WIRE.BAD_VALUE", msg: "전이 이름 형식 오류".into() })?;
+                if !self.allowed.contains(transition) {
+                    return Err(Reject { code: "WIRE.ACCESS_NOT_DECLARED", msg: "전이가 worker write grant에 없음".into() });
+                }
+                validate_worker_request(transition, request)?;
+                if resource == "read" {
+                    // `ctx.data.read`: the public read under the caller's row policies, run in this transaction so it sees the same snapshot
+                    // the following patch is checked against. It writes nothing, so a refusal does not poison the transaction.
+                    let plan = spike_v2_read::plan::plan_read_in(Dialect::MySql, &self.facts, request, &authoritative_caller, wire)?;
+                    let tx = self
+                        .tx
+                        .as_mut()
+                        .and_then(|tx| tx.as_mut().ok())
+                        .ok_or_else(|| Reject { code: "WIRE.INTERNAL", msg: "write transaction 없음".into() })?;
+                    let params: Vec<MyValue> =
+                        plan.params.iter().map(|value| value.as_ref().map_or(MyValue::NULL, |text| text.as_str().into())).collect();
+                    let rows: Vec<Row> =
+                        match tokio::time::timeout(std::time::Duration::from_millis(plan.deadline_ms as u64), tx.exec(plan.sql.as_str(), params))
+                            .await
+                        {
+                            Ok(Ok(rows)) => rows,
+                            Ok(Err(error)) => {
+                                let rejection = classify("ctx.data.read", &error);
+                                self.poisoned = Some(Reject { code: rejection.code, msg: rejection.msg.clone() });
+                                return Err(rejection);
+                            }
+                            Err(_) => {
+                                self.poisoned = Some(worker_deadline());
+                                return Err(worker_deadline());
+                            }
+                        };
+                    let out = match crate::mysql_backend::decode_read_rows(rows, &plan) {
+                        Ok(out) => out,
+                        Err(error) => return Err(error),
+                    };
+                    return Ok(json!({"rows": spike_v2_read::id_wire::encode_rows(out, &plan.output_type, wire)?}));
+                }
+                if resource == "create" {
+                    // `ctx.data.create`: the request is a one-operation atomic bundle of an exposed create.
+                    if request["atomic"].as_array().is_none_or(|ops| ops.len() != 1 || ops[0]["create"] != action) {
+                        return Err(Reject { code: "WIRE.BAD_VALUE", msg: "ctx.data.create 요청 형식 오류".into() });
                     }
-                    Err(_) => {
-                        self.poisoned = Some(worker_deadline());
-                        return Err(worker_deadline());
+                    let tx = self
+                        .tx
+                        .as_mut()
+                        .and_then(|tx| tx.as_mut().ok())
+                        .ok_or_else(|| Reject { code: "WIRE.INTERNAL", msg: "write transaction 없음".into() })?;
+                    let mut session = Session {
+                        tx,
+                        facts: &self.facts,
+                        knobs: Knobs {
+                            audit_via: Some("extension"),
+                            audit_key: Some(self.key.clone()),
+                            fresh_now_after_lock: true,
+                            internal: true,
+                            ..Knobs::default()
+                        },
+                        touched: std::mem::take(&mut self.touched),
+                    };
+                    let result =
+                        run_write(&mut session, request, &authoritative_caller, wire).await.map(|result| json!({"created": result["created"]}));
+                    self.touched = session.touched;
+                    if let Err(error) = &result {
+                        self.poisoned.get_or_insert_with(|| Reject { code: error.code, msg: error.msg.clone() });
                     }
-                };
-                let out = match crate::mysql_backend::decode_read_rows(rows, &plan) {
-                    Ok(out) => out,
-                    Err(error) => return Err(error),
-                };
-                return Ok(json!({"rows": spike_v2_read::id_wire::encode_rows(out, &plan.output_type, wire)?}));
-            }
-            if resource == "create" {
-                // `ctx.data.create`: the request is a one-operation atomic bundle of an exposed create.
-                if request["atomic"].as_array().is_none_or(|ops| ops.len() != 1 || ops[0]["create"] != action) {
-                    return Err(Reject { code: "WIRE.BAD_VALUE", msg: "ctx.data.create 요청 형식 오류".into() });
+                    return result;
+                }
+                let declaration = &self.facts["resources"][resource]["exposeApply"][action];
+                if declaration.is_null() {
+                    return Err(Reject { code: "WIRE.ACCESS_NOT_DECLARED", msg: "공개되지 않은 전이".into() });
+                }
+                if request["apply"] != transition || request["target"]["ids"].as_array().is_none_or(Vec::is_empty) {
+                    return Err(Reject { code: "WIRE.BAD_VALUE", msg: "ctx.apply 요청 형식 오류".into() });
                 }
                 let tx = self
                     .tx
@@ -168,46 +202,16 @@ impl RelationalWorkerWrite for MysqlWorkerWrite {
                     },
                     touched: std::mem::take(&mut self.touched),
                 };
-                let result = run_write(&mut session, request, &authoritative_caller, wire).await.map(|result| json!({"created": result["created"]}));
+                let result = run_write(&mut session, request, &authoritative_caller, wire)
+                    .await
+                    .map(|result| json!({"changed":result["changed"],"unchanged":result["unchanged"]}));
                 self.touched = session.touched;
                 if let Err(error) = &result {
                     self.poisoned.get_or_insert_with(|| Reject { code: error.code, msg: error.msg.clone() });
                 }
-                return result;
-            }
-            let declaration = &self.facts["resources"][resource]["exposeApply"][action];
-            if declaration.is_null() {
-                return Err(Reject { code: "WIRE.ACCESS_NOT_DECLARED", msg: "공개되지 않은 전이".into() });
-            }
-            if request["apply"] != transition || request["target"]["ids"].as_array().is_none_or(Vec::is_empty) {
-                return Err(Reject { code: "WIRE.BAD_VALUE", msg: "ctx.apply 요청 형식 오류".into() });
-            }
-            let tx = self
-                .tx
-                .as_mut()
-                .and_then(|tx| tx.as_mut().ok())
-                .ok_or_else(|| Reject { code: "WIRE.INTERNAL", msg: "write transaction 없음".into() })?;
-            let mut session = Session {
-                tx,
-                facts: &self.facts,
-                knobs: Knobs {
-                    audit_via: Some("extension"),
-                    audit_key: Some(self.key.clone()),
-                    fresh_now_after_lock: true,
-                    internal: true,
-                    ..Knobs::default()
-                },
-                touched: std::mem::take(&mut self.touched),
-            };
-            let result = run_write(&mut session, request, &authoritative_caller, wire)
-                .await
-                .map(|result| json!({"changed":result["changed"],"unchanged":result["unchanged"]}));
-            self.touched = session.touched;
-            if let Err(error) = &result {
-                self.poisoned.get_or_insert_with(|| Reject { code: error.code, msg: error.msg.clone() });
-            }
-            result
-            }).await;
+                result
+            })
+            .await;
             match outcome {
                 Ok(result) => result,
                 Err(_) => {
@@ -248,13 +252,17 @@ impl RelationalWorkerWrite for MysqlWorkerWrite {
             let prepare_deadline = tokio::time::Instant::from_std(self.expires - std::time::Duration::from_millis(spike_v3_write::COMMIT_MARGIN_MS));
             tokio::time::timeout_at(prepare_deadline, async {
                 session.run_checks(&self.caller).await?;
-                session.run(
-                    "worker 멱등 기록",
-                    &format!("INSERT INTO {} (principal, idem_key, request, result) VALUES (?, ?, ?, CAST(? AS JSON))", meta_table("aip_idem")),
-                    &[Some(self.principal), Some(self.key), Some(self.request_text), Some(result.to_string())],
-                ).await?;
+                session
+                    .run(
+                        "worker 멱등 기록",
+                        &format!("INSERT INTO {} (principal, idem_key, request, result) VALUES (?, ?, ?, CAST(? AS JSON))", meta_table("aip_idem")),
+                        &[Some(self.principal), Some(self.key), Some(self.request_text), Some(result.to_string())],
+                    )
+                    .await?;
                 Ok::<(), Reject>(())
-            }).await.map_err(|_| worker_deadline())??;
+            })
+            .await
+            .map_err(|_| worker_deadline())??;
             drop(session);
             let left = self.expires.saturating_duration_since(std::time::Instant::now());
             if left < std::time::Duration::from_millis(spike_v3_write::COMMIT_MARGIN_MS) {
@@ -301,9 +309,13 @@ pub async fn begin_worker_write(
     if declaration["kind"] != "write" || declaration["effect"] != "db" {
         return rej("WIRE.UNSUPPORTED", "MySQL worker write에는 명시 write/db extension이 필요");
     }
-    let allowed: BTreeSet<String> = declaration["access"].as_object().into_iter().flatten()
+    let allowed: BTreeSet<String> = declaration["access"]
+        .as_object()
+        .into_iter()
+        .flatten()
         .filter(|(name, marker)| spike_v2_read::backend::write_grant_enabled(name, marker))
-        .map(|(name, _)| name.clone()).collect();
+        .map(|(name, _)| name.clone())
+        .collect();
     if allowed.is_empty() {
         return rej("WIRE.ACCESS_NOT_DECLARED", "worker write extension은 전이 access를 선언해야 함");
     }
@@ -431,13 +443,11 @@ fn canonical_utc_fraction(text: &str) -> Option<String> {
 }
 
 fn is_temporal_field(facts: &Value, resource: &str, field: &str) -> bool {
-    facts["resources"][resource]["fields"][field]["ty"].as_str()
-        .is_some_and(|ty| matches!(ty.trim_end_matches('?'), "Date" | "Time"))
+    facts["resources"][resource]["fields"][field]["ty"].as_str().is_some_and(|ty| matches!(ty.trim_end_matches('?'), "Date" | "Time"))
 }
 
 fn temporal_sql_value(facts: &Value, resource: &str, field: &str, value: Value) -> Result<Src, Reject> {
-    let ty = facts["resources"][resource]["fields"][field]["ty"].as_str()
-        .ok_or_else(|| internal("temporal projection type missing"))?;
+    let ty = facts["resources"][resource]["fields"][field]["ty"].as_str().ok_or_else(|| internal("temporal projection type missing"))?;
     let descriptor = json!({"value":{"ty":ty.trim_end_matches('?'),"nullable":ty.ends_with('?')}});
     let normalized = spike_v2_read::mysql_rows::normalize(value, &descriptor)?;
     snapshot_literal(facts, resource, field, &normalized)
@@ -446,15 +456,18 @@ fn temporal_sql_value(facts: &Value, resource: &str, field: &str, value: Value) 
 type TemporalProjection = BTreeMap<EntityId, BTreeMap<String, Src>>;
 
 fn temporal_literal_fields(facts: &Value, resource: &str, values: &[(String, Src)]) -> Vec<String> {
-    values.iter().filter_map(|(field, _)| {
-        let ty = facts["resources"][resource]["fields"][field]["ty"].as_str()?.trim_end_matches('?');
-        matches!(ty, "Date" | "Time").then(|| field.clone())
-    }).collect()
+    values
+        .iter()
+        .filter_map(|(field, _)| {
+            let ty = facts["resources"][resource]["fields"][field]["ty"].as_str()?.trim_end_matches('?');
+            matches!(ty, "Date" | "Time").then(|| field.clone())
+        })
+        .collect()
 }
 
 fn verify_temporal_literal(facts: &Value, resource: &str, field: &str, expected: &Src, actual: &Value) -> Result<(), Reject> {
-    let ty = facts["resources"][resource]["fields"][field]["ty"].as_str()
-        .ok_or_else(|| internal("temporal field type missing"))?.trim_end_matches('?');
+    let ty =
+        facts["resources"][resource]["fields"][field]["ty"].as_str().ok_or_else(|| internal("temporal field type missing"))?.trim_end_matches('?');
     if !matches!(ty, "Date" | "Time") {
         return Ok(());
     }
@@ -468,11 +481,7 @@ fn verify_temporal_literal(facts: &Value, resource: &str, field: &str, expected:
         }
         _ => false,
     };
-    if matches {
-        Ok(())
-    } else {
-        rej("WIRE.BAD_VALUE", format!("{resource}.{field}: temporal value cannot be stored exactly in the adopted column"))
-    }
+    if matches { Ok(()) } else { rej("WIRE.BAD_VALUE", format!("{resource}.{field}: temporal value cannot be stored exactly in the adopted column")) }
 }
 
 /// SQL booleans arrive as 0, 1 or NULL; NULL (unknown) is not true.
@@ -695,7 +704,14 @@ impl Session<'_> {
 
     #[allow(clippy::too_many_arguments)]
     async fn judge(
-        &mut self, res: &str, tr: &str, target: &TargetSpec, bulk: i64, scope: &Value, caller: &Caller, input: &ApplyInput,
+        &mut self,
+        res: &str,
+        tr: &str,
+        target: &TargetSpec,
+        bulk: i64,
+        scope: &Value,
+        caller: &Caller,
+        input: &ApplyInput,
     ) -> Result<Judged, Reject> {
         refuse_limited_arithmetic(self.facts, res, tr)?;
         let t = self.facts["resources"][res]["transitions"][tr].clone();
@@ -781,8 +797,13 @@ impl Session<'_> {
     /// here preserves all six DB fractional digits without driver coercion.
     #[allow(clippy::too_many_arguments)]
     async fn temporal_projection(
-        &mut self, source: &str, target: &str, assignments: &Map<String, Value>,
-        ids: &[EntityId], caller: &Caller, input: Option<&ApplyInput>,
+        &mut self,
+        source: &str,
+        target: &str,
+        assignments: &Map<String, Value>,
+        ids: &[EntityId],
+        caller: &Caller,
+        input: Option<&ApplyInput>,
     ) -> Result<TemporalProjection, Reject> {
         let facts = self.facts;
         let fields: Vec<_> = assignments.iter().filter(|(field, _)| is_temporal_field(facts, target, field)).collect();
@@ -841,9 +862,10 @@ impl Session<'_> {
             let ty = self.facts["resources"][res]["fields"][field.as_str()]["ty"].as_str().ok_or_else(|| internal("필드 타입 누락"))?;
             let col = cx.qualified("t", &column(self.facts, res, field).ok_or_else(|| internal("열 누락"))?);
             pairs.push(format!("'{field}', {}", cx.json_scalar(ty, &col)));
-            out_type.insert(field.clone(), spike_v2_read::mysql_rows::scalar_output_type(
-                self.facts, ty, json!({"ty": ty.trim_end_matches('?'), "nullable": true}),
-            ));
+            out_type.insert(
+                field.clone(),
+                spike_v2_read::mysql_rows::scalar_output_type(self.facts, ty, json!({"ty": ty.trim_end_matches('?'), "nullable": true})),
+            );
         }
         let list = self.ids(&mut cx, res, ids);
         let id_col = cx.qualified("t", "id");
@@ -1091,9 +1113,7 @@ impl Session<'_> {
 type EffectProjection = BTreeMap<EntityId, BTreeMap<String, Option<String>>>;
 
 impl Session<'_> {
-    async fn effect_start(
-        &mut self, res: &str, tr: &str, change: &[EntityId], caller: &Caller,
-    ) -> Result<Vec<Option<EffectProjection>>, Reject> {
+    async fn effect_start(&mut self, res: &str, tr: &str, change: &[EntityId], caller: &Caller) -> Result<Vec<Option<EffectProjection>>, Reject> {
         let facts = self.facts;
         let mut out = Vec::new();
         for effect in facts["resources"][res]["transitions"][tr]["effects"].as_array().into_iter().flatten() {
@@ -1120,8 +1140,13 @@ impl Session<'_> {
                     names.push(field);
                 }
                 let ids = self.ids(&mut cx, res, change);
-                let sql = format!("SELECT {} FROM {} t WHERE {} IN {ids} ORDER BY {} FOR UPDATE OF t",
-                    cols.join(", "), cx.table(res), cx.qualified("t", "id"), cx.qualified("t", "id"));
+                let sql = format!(
+                    "SELECT {} FROM {} t WHERE {} IN {ids} ORDER BY {} FOR UPDATE OF t",
+                    cols.join(", "),
+                    cx.table(res),
+                    cx.qualified("t", "id"),
+                    cx.qualified("t", "id")
+                );
                 let (sql, params) = cx.params.finish_checked(sql)?;
                 let rows = self.rows("effect pre-state", &sql, &params).await?;
                 if rows.len() != change.len() {
@@ -1159,7 +1184,13 @@ impl Session<'_> {
     /// the transition and target matches resolved after it.
     #[allow(clippy::too_many_arguments)]
     async fn effects(
-        &mut self, res: &str, tr: &str, change: &[EntityId], caller: &Caller, start: &[Option<EffectProjection>], input: &ApplyInput,
+        &mut self,
+        res: &str,
+        tr: &str,
+        change: &[EntityId],
+        caller: &Caller,
+        start: &[Option<EffectProjection>],
+        input: &ApplyInput,
     ) -> Result<(), Reject> {
         if change.is_empty() {
             return Ok(());
@@ -1188,8 +1219,15 @@ impl Session<'_> {
 
     #[allow(clippy::too_many_arguments)]
     async fn effect_update(
-        &mut self, source: EffectSource<'_>, target: &str, e: &Value, change: &[EntityId], caller: &Caller, env: &Env,
-        pre: Option<&EffectProjection>, input: &ApplyInput,
+        &mut self,
+        source: EffectSource<'_>,
+        target: &str,
+        e: &Value,
+        change: &[EntityId],
+        caller: &Caller,
+        env: &Env,
+        pre: Option<&EffectProjection>,
+        input: &ApplyInput,
     ) -> Result<(), Reject> {
         let facts = self.facts;
         let res = source.resource;
@@ -1204,17 +1242,24 @@ impl Session<'_> {
         }
         let parents = self.ids(&mut cx, res, change);
         let (tid, uid) = (cx.qualified("t", "id"), cx.qualified("u", "id"));
-        let limit = e.get("maxRows").map(|max| max.as_i64().filter(|n| (1..=1000).contains(n)).ok_or_else(|| internal("many update 상한 오류"))).transpose()?;
+        let limit = e
+            .get("maxRows")
+            .map(|max| max.as_i64().filter(|n| (1..=1000).contains(n)).ok_or_else(|| internal("many update 상한 오류")))
+            .transpose()?;
         let cap = limit.unwrap_or(change.len() as i64);
         let select = format!(
             "SELECT {tid}, {uid} FROM {} u JOIN {} t ON {} WHERE {tid} IN {parents} ORDER BY {uid}, {tid} LIMIT {} FOR UPDATE OF u",
-            cx.table(target), cx.table(res), conds.join(" AND "), cap + 1
+            cx.table(target),
+            cx.table(res),
+            conds.join(" AND "),
+            cap + 1
         );
         let (select, params) = cx.params.finish_checked(select)?;
         let pairs = self.rows("전이 효과", &select, &params).await?;
-        let pairs = pairs.iter().map(|row| {
-            Ok((entity(facts, res, row.as_ref(0))?, entity(facts, target, row.as_ref(1))?))
-        }).collect::<Result<Vec<_>, Reject>>()?;
+        let pairs = pairs
+            .iter()
+            .map(|row| Ok((entity(facts, res, row.as_ref(0))?, entity(facts, target, row.as_ref(1))?)))
+            .collect::<Result<Vec<_>, Reject>>()?;
         let child_parent = spike_v3_write::effect_child_parents(&pairs, change, limit)?;
         let children: Vec<EntityId> = child_parent.keys().copied().collect();
         if children.is_empty() {
@@ -1242,7 +1287,8 @@ impl Session<'_> {
                 }
                 let mut cases = Vec::with_capacity(children.len());
                 for (&child, &parent) in &child_parent {
-                    let expected = temporal.get(&parent).and_then(|values| values.get(field)).ok_or_else(|| internal("effect temporal assignment missing"))?;
+                    let expected =
+                        temporal.get(&parent).and_then(|values| values.get(field)).ok_or_else(|| internal("effect temporal assignment missing"))?;
                     let key = cx.params.bind(Some(child.to_string()), id_kind(facts, target));
                     let value = Self::input_sql(&mut cx, expected)?;
                     cases.push(format!("WHEN {key} THEN {value}"));
@@ -1261,8 +1307,11 @@ impl Session<'_> {
                     let original = before.get(&child).and_then(|row| row.get(field)).ok_or_else(|| internal("effect arithmetic snapshot missing"))?;
                     (Some(calculate_arithmetic(ty, original, arith, Some(input))?), if ty == "Int" { "bigint" } else { "numeric" })
                 } else {
-                    let result = pre.and_then(|rows| rows.get(&parent)).and_then(|values| values.get(field))
-                        .ok_or_else(|| internal("conditional effect value missing"))?.clone();
+                    let result = pre
+                        .and_then(|rows| rows.get(&parent))
+                        .and_then(|values| values.get(field))
+                        .ok_or_else(|| internal("conditional effect value missing"))?
+                        .clone();
                     (result, conditional_effect_cast(facts, target, field).ok_or_else(|| internal("conditional effect cast missing"))?)
                 };
                 let key = cx.params.bind(Some(child.to_string()), id_kind(facts, target));
@@ -1289,8 +1338,13 @@ impl Session<'_> {
         }
         let sql = format!(
             "UPDATE {} u JOIN {} t ON {} SET {} WHERE ({}, {}) IN ({})",
-            cx.table(target), cx.table(res), conds.join(" AND "), sets.join(", "),
-            cx.qualified("t", "id"), cx.qualified("u", "id"), exact.join(", ")
+            cx.table(target),
+            cx.table(res),
+            conds.join(" AND "),
+            sets.join(", "),
+            cx.qualified("t", "id"),
+            cx.qualified("u", "id"),
+            exact.join(", ")
         );
         let (sql, params) = cx.params.finish_checked(sql)?;
         let (matched, _) = self.run("전이 효과", &sql, &params).await?;
@@ -1367,9 +1421,10 @@ impl Session<'_> {
         );
         let (select, params) = cx.params.finish_checked(select)?;
         let pairs = self.rows("전이 효과", &select, &params).await?;
-        let pairs = pairs.iter().map(|row| {
-            Ok((entity(facts, source.resource, row.as_ref(0))?, entity(facts, target, row.as_ref(1))?))
-        }).collect::<Result<Vec<_>, Reject>>()?;
+        let pairs = pairs
+            .iter()
+            .map(|row| Ok((entity(facts, source.resource, row.as_ref(0))?, entity(facts, target, row.as_ref(1))?)))
+            .collect::<Result<Vec<_>, Reject>>()?;
         let children: Vec<EntityId> = spike_v3_write::effect_child_parents(&pairs, change, limit)?.into_keys().collect();
         if children.is_empty() {
             return Ok(());
@@ -1433,7 +1488,8 @@ impl Session<'_> {
                     let id = new_id.as_ref().ok_or_else(|| internal("생성 효과 id 확인 누락"))?;
                     vals.push(cx.params.bind(Some(id.to_string()), id_kind(facts, target)));
                 } else if is_temporal_field(facts, target, f) {
-                    let expected = temporal.get(parent).and_then(|values| values.get(f)).ok_or_else(|| internal("create effect temporal assignment missing"))?;
+                    let expected =
+                        temporal.get(parent).and_then(|values| values.get(f)).ok_or_else(|| internal("create effect temporal assignment missing"))?;
                     vals.push(Self::input_sql(&mut cx, expected)?);
                 } else {
                     vals.push(cx.value(v, env).map_err(internal)?);
@@ -1469,7 +1525,8 @@ impl Session<'_> {
                 // actually exists before it can enter the commit-check set.
                 let mut check = self.ctx(caller.actor_id, &caller.now, false);
                 let ids = self.ids(&mut check, target, &[id]);
-                let sql = format!("SELECT {} FROM {} t WHERE {} IN {ids}", check.qualified("t", "id"), check.table(target), check.qualified("t", "id"));
+                let sql =
+                    format!("SELECT {} FROM {} t WHERE {} IN {ids}", check.qualified("t", "id"), check.table(target), check.qualified("t", "id"));
                 let (sql, params) = check.params.finish_checked(sql)?;
                 let rows = self.rows("생성 효과 id 검증", &sql, &params).await?;
                 if rows.len() != 1 || entity(facts, target, rows[0].as_ref(0))? != id {
@@ -1848,8 +1905,8 @@ fn plan_mysql_compose<'a>(facts: &'a Value, req: &'a Value, wire: IdWire) -> Res
                         };
                         let fd = &facts["resources"][plan.res]["fields"][source];
                         let ty = facts["resources"][*target]["fields"][field]["ty"].as_str().unwrap_or("").trim_end_matches('?');
-                        if fd.get("encrypted").is_some() || (conditional_effect_cast(facts, target, field).is_none()
-                            && !ty.starts_with("Ref<") && !ty.starts_with("Id<"))
+                        if fd.get("encrypted").is_some()
+                            || (conditional_effect_cast(facts, target, field).is_none() && !ty.starts_with("Ref<") && !ty.starts_with("Id<"))
                         {
                             return rej("WIRE.ADAPTER_UNSUPPORTED", "unsupported compose source type");
                         }
@@ -1945,7 +2002,14 @@ impl Session<'_> {
 
     #[allow(clippy::too_many_arguments)]
     async fn execute_transition(
-        &mut self, res: &str, tr: &str, target: &TargetSpec, bulk: i64, scope: &Value, caller: &Caller, input: &ApplyInput,
+        &mut self,
+        res: &str,
+        tr: &str,
+        target: &TargetSpec,
+        bulk: i64,
+        scope: &Value,
+        caller: &Caller,
+        input: &ApplyInput,
     ) -> Result<Applied, Reject> {
         let facts = self.facts;
         let judged = self.judge(res, tr, target, bulk, scope, caller, input).await?;
@@ -1988,13 +2052,18 @@ impl Session<'_> {
         for step in steps {
             match step {
                 Step::Tr(tr, false) => {
-                    out.applied.push(self.execute_transition(res, tr, &TargetSpec::Ids(ids.clone()), bulk, &Value::Null, caller, &ApplyInput::default()).await?);
+                    out.applied.push(
+                        self.execute_transition(res, tr, &TargetSpec::Ids(ids.clone()), bulk, &Value::Null, caller, &ApplyInput::default()).await?,
+                    );
                 }
                 Step::Tr(_, true) => return rej("WIRE.ADAPTER_UNSUPPORTED", "MySQL compose selfRow not supported"),
                 Step::Create(target, values) => {
-                    let fields: Vec<String> = values.iter().filter_map(|(_, _, source)| {
-                        source.as_ref().and_then(|path| direct_compose_field(path)).map(str::to_owned)
-                    }).collect::<BTreeSet<_>>().into_iter().collect();
+                    let fields: Vec<String> = values
+                        .iter()
+                        .filter_map(|(_, _, source)| source.as_ref().and_then(|path| direct_compose_field(path)).map(str::to_owned))
+                        .collect::<BTreeSet<_>>()
+                        .into_iter()
+                        .collect();
                     // A preceding step can alter visibility or delete the source.
                     // Resolve the copies under the current caller policy, never
                     // via an unguarded snapshot of a formerly visible row.
@@ -2005,12 +2074,15 @@ impl Session<'_> {
                     let col = cx.qualified("t", "id");
                     let sql = format!("SELECT {col} FROM {} t WHERE {col} IN {list} AND {vis} ORDER BY {col}{lock}", cx.table(res));
                     let (sql, params) = cx.params.finish_checked(sql)?;
-                    let selected = self.rows("compose source visibility", &sql, &params).await?.iter()
-                        .map(|row| entity(facts, res, row.as_ref(0))).collect::<Result<Vec<_>, _>>()?;
+                    let selected = self
+                        .rows("compose source visibility", &sql, &params)
+                        .await?
+                        .iter()
+                        .map(|row| entity(facts, res, row.as_ref(0)))
+                        .collect::<Result<Vec<_>, _>>()?;
                     require_compose_identities(&ids, &selected)?;
-                    let snapshots = if fields.is_empty() { BTreeMap::new() } else {
-                        self.snapshot(res, &fields, &ids, caller.actor_id, &caller.now).await?
-                    };
+                    let snapshots =
+                        if fields.is_empty() { BTreeMap::new() } else { self.snapshot(res, &fields, &ids, caller.actor_id, &caller.now).await? };
                     for id in &ids {
                         let mut row = Vec::with_capacity(values.len());
                         for (field, constant, source) in &values {
@@ -2018,7 +2090,10 @@ impl Session<'_> {
                                 None => spike_v3_write::literal(facts, target, field, constant, wire)?,
                                 Some(path) => {
                                     let source = direct_compose_field(path).ok_or_else(|| internal("compose source not validated"))?;
-                                    let value = snapshots.get(id).and_then(|row| row.get(source)).ok_or_else(|| internal("compose source snapshot missing"))?;
+                                    let value = snapshots
+                                        .get(id)
+                                        .and_then(|row| row.get(source))
+                                        .ok_or_else(|| internal("compose source snapshot missing"))?;
                                     snapshot_literal(facts, target, field, value)?
                                 }
                             };
@@ -2160,7 +2235,10 @@ impl Session<'_> {
                     cx.qualified("t", "id")
                 );
                 let (sql, params) = cx.params.finish_checked(sql)?;
-                let groups: Vec<String> = self.rows("정원 그룹 조회", &sql, &params).await?.iter()
+                let groups: Vec<String> = self
+                    .rows("정원 그룹 조회", &sql, &params)
+                    .await?
+                    .iter()
                     .map(|row| vtext(row.as_ref(0)).ok_or_else(|| internal("정원 그룹 결과 형식 오류")))
                     .collect::<Result<_, _>>()?;
                 if groups.is_empty() {
@@ -2206,9 +2284,11 @@ impl Session<'_> {
 // Bind through the dialect's numbered placeholders: repeated input paths in
 // allow/from/UPDATE must produce the same value in the final SQL order.
 fn input_handles(cx: &mut Ctx<'_>, input: Option<&ApplyInput>) -> HashMap<String, Handle> {
-    input.into_iter().flat_map(|i| i.args.iter()).map(|(name, value, cast)| {
-        (name.clone(), Handle::Scalar(cx.params.bind(Some(value.clone()), cast)))
-    }).collect()
+    input
+        .into_iter()
+        .flat_map(|i| i.args.iter())
+        .map(|(name, value, cast)| (name.clone(), Handle::Scalar(cx.params.bind(Some(value.clone()), cast))))
+        .collect()
 }
 
 // Fixed-point arithmetic deliberately stays inside both i128 and the
@@ -2229,7 +2309,8 @@ fn scaled_units(text: &str, scale: u8) -> Option<i128> {
     let negative = text.starts_with('-');
     let unsigned = text.strip_prefix('-').unwrap_or(text);
     let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
-    if whole.is_empty() || fraction.len() > usize::from(scale)
+    if whole.is_empty()
+        || fraction.len() > usize::from(scale)
         || !whole.bytes().chain(fraction.bytes()).all(|b| b.is_ascii_digit())
         || (unsigned.contains('.') && fraction.is_empty())
     {
@@ -2237,11 +2318,8 @@ fn scaled_units(text: &str, scale: u8) -> Option<i128> {
     }
     let factor = 10_i128.pow(u32::from(scale));
     let whole = whole.parse::<i128>().ok()?.checked_mul(factor)?;
-    let frac = if fraction.is_empty() {
-        0
-    } else {
-        fraction.parse::<i128>().ok()?.checked_mul(10_i128.pow(u32::from(scale) - fraction.len() as u32))?
-    };
+    let frac =
+        if fraction.is_empty() { 0 } else { fraction.parse::<i128>().ok()?.checked_mul(10_i128.pow(u32::from(scale) - fraction.len() as u32))? };
     let units = whole.checked_add(frac)?;
     if negative { units.checked_neg() } else { Some(units) }
 }
@@ -2258,7 +2336,8 @@ fn format_units(units: i128, scale: u8) -> String {
 fn arithmetic_steps(arith: &Value) -> Option<Vec<&Value>> {
     if let Some(steps) = arith.get("steps") {
         let steps = steps.as_array()?;
-        if arith.as_object()?.len() != 1 || !(2..=4).contains(&steps.len())
+        if arith.as_object()?.len() != 1
+            || !(2..=4).contains(&steps.len())
             || !steps.iter().all(|step| matches!(step["op"].as_str(), Some("+" | "-")))
         {
             return None;
@@ -2272,11 +2351,7 @@ fn arithmetic_steps(arith: &Value) -> Option<Vec<&Value>> {
 fn calculate_arithmetic(ty: &str, original: &Value, arith: &Value, input: Option<&ApplyInput>) -> Result<String, Reject> {
     let bad = || Reject { code: "WIRE.BAD_VALUE", msg: "arithmetic value, precision or intermediate overflow".into() };
     let (scale, lo, hi) = arithmetic_domain(ty).ok_or_else(bad)?;
-    let original_text = if ty == "Int" {
-        original.as_i64().ok_or_else(bad)?.to_string()
-    } else {
-        original.as_str().ok_or_else(bad)?.to_owned()
-    };
+    let original_text = if ty == "Int" { original.as_i64().ok_or_else(bad)?.to_string() } else { original.as_str().ok_or_else(bad)?.to_owned() };
     let mut value = scaled_units(&original_text, scale).filter(|n| (lo..=hi).contains(n)).ok_or_else(bad)?;
     for step in arithmetic_steps(arith).ok_or_else(bad)? {
         let op = step["op"].as_str().ok_or_else(bad)?;
@@ -2286,8 +2361,7 @@ fn calculate_arithmetic(ty: &str, original: &Value, arith: &Value, input: Option
         } else if let Some(s) = term["lit"].as_str() {
             s.to_owned()
         } else if let Some(name) = term["input"].as_str() {
-            input.and_then(|i| i.args.iter().find(|(key, _, _)| key == name))
-                .map(|(_, value, _)| value.clone()).ok_or_else(bad)?
+            input.and_then(|i| i.args.iter().find(|(key, _, _)| key == name)).map(|(_, value, _)| value.clone()).ok_or_else(bad)?
         } else {
             return Err(bad());
         };
@@ -2299,7 +2373,9 @@ fn calculate_arithmetic(ty: &str, original: &Value, arith: &Value, input: Option
             "*" => value.checked_mul(n),
             "/" if ty == "Int" || value % n == 0 => value.checked_div(n),
             _ => None,
-        }.filter(|n| (lo..=hi).contains(n)).ok_or_else(bad)?;
+        }
+        .filter(|n| (lo..=hi).contains(n))
+        .ok_or_else(bad)?;
     }
     Ok(format_units(value, scale))
 }
@@ -2320,8 +2396,12 @@ fn references_changed_field(value: &Value, assignments: &Map<String, Value>, sam
         Value::Object(object) => {
             if let Some(path) = object.get("path") {
                 let local = path["root"] == "this" || same_actor_resource && path["root"] == "actor";
-                if local && path["segs"].as_array().and_then(|parts| parts.first()).and_then(Value::as_str)
-                    .is_some_and(|field| assignments.contains_key(field))
+                if local
+                    && path["segs"]
+                        .as_array()
+                        .and_then(|parts| parts.first())
+                        .and_then(Value::as_str)
+                        .is_some_and(|field| assignments.contains_key(field))
                 {
                     return true;
                 }
@@ -2362,12 +2442,10 @@ fn prestate_copies(facts: &Value, res: &str, tr: &str) -> Result<BTreeMap<String
         let descriptor = &facts["resources"][res]["fields"][field];
         // JSON document null and SQL NULL cannot be distinguished by this
         // snapshot, and the generic MySQL DECIMAL binding has a bounded domain.
-        let supported = conditional_effect_cast(facts, res, field).is_some()
-            || matches!(ty, "Date" | "Time") || ty.starts_with("Ref<") || ty.starts_with("Id<");
+        let supported =
+            conditional_effect_cast(facts, res, field).is_some() || matches!(ty, "Date" | "Time") || ty.starts_with("Ref<") || ty.starts_with("Id<");
         if let Some(source) = source.filter(|source| assignments.contains_key(*source)) {
-            if supported && descriptor.get("encrypted").is_none()
-                && facts["resources"][res]["fields"][source].get("encrypted").is_none()
-            {
+            if supported && descriptor.get("encrypted").is_none() && facts["resources"][res]["fields"][source].get("encrypted").is_none() {
                 copies.insert(field.clone(), source.to_string());
                 continue;
             }
@@ -2392,41 +2470,42 @@ fn refuse_limited_arithmetic(facts: &Value, res: &str, tr: &str) -> Result<(), R
     {
         return unsupported();
     }
-    let targets = std::iter::once((res, &t["to"])).chain(
-        effects.into_iter().flatten().filter_map(|effect| effect["update"].as_str().map(|target| (target, &effect["values"])))
-    );
+    let targets = std::iter::once((res, &t["to"]))
+        .chain(effects.into_iter().flatten().filter_map(|effect| effect["update"].as_str().map(|target| (target, &effect["values"]))));
     for (target, assignments) in targets {
-      for (field, value) in assignments.as_object().into_iter().flatten() {
-        let Some(arith) = value.get("arith") else { continue };
-        let Some(ty) = facts["resources"][target]["fields"][field]["ty"].as_str() else { return unsupported() };
-        let Some((scale, _, _)) = arithmetic_domain(ty) else { return unsupported() };
-        let Some(steps) = arithmetic_steps(arith) else { return unsupported() };
-        for step in steps {
-            let Some(op) = step["op"].as_str() else { return unsupported() };
-            let term = &step["term"];
-            if !matches!(op, "+" | "-" | "*" | "/") || !term.as_object().is_some_and(|o| o.len() == 1) {
-                return unsupported();
-            }
-            let int_only = ty == "Int" || matches!(op, "*" | "/");
-            let integer = term["lit"].as_i64().is_some_and(|n| n > 0);
-            let decimal = !int_only && term["lit"].as_str().is_some_and(|s| {
-                spike_v2_read::scalar::parse(facts, ty, &json!(s)).is_ok()
-                    && scaled_units(s, scale).is_some_and(|n| n > 0)
-            });
-            let argument = term["input"].as_str().is_some_and(|name| {
-                inputs.is_some_and(|items| items.iter().any(|field| {
-                    if field[0] != name {
-                        return false;
-                    }
-                    let arg_ty = field[1].as_str().unwrap_or("");
-                    arg_ty == "Int" || !int_only && arithmetic_domain(arg_ty).is_some_and(|(arg_scale, _, _)| arg_scale <= scale)
-                }))
-            });
-            if !(integer || decimal || argument) {
-                return unsupported();
+        for (field, value) in assignments.as_object().into_iter().flatten() {
+            let Some(arith) = value.get("arith") else { continue };
+            let Some(ty) = facts["resources"][target]["fields"][field]["ty"].as_str() else { return unsupported() };
+            let Some((scale, _, _)) = arithmetic_domain(ty) else { return unsupported() };
+            let Some(steps) = arithmetic_steps(arith) else { return unsupported() };
+            for step in steps {
+                let Some(op) = step["op"].as_str() else { return unsupported() };
+                let term = &step["term"];
+                if !matches!(op, "+" | "-" | "*" | "/") || !term.as_object().is_some_and(|o| o.len() == 1) {
+                    return unsupported();
+                }
+                let int_only = ty == "Int" || matches!(op, "*" | "/");
+                let integer = term["lit"].as_i64().is_some_and(|n| n > 0);
+                let decimal = !int_only
+                    && term["lit"]
+                        .as_str()
+                        .is_some_and(|s| spike_v2_read::scalar::parse(facts, ty, &json!(s)).is_ok() && scaled_units(s, scale).is_some_and(|n| n > 0));
+                let argument = term["input"].as_str().is_some_and(|name| {
+                    inputs.is_some_and(|items| {
+                        items.iter().any(|field| {
+                            if field[0] != name {
+                                return false;
+                            }
+                            let arg_ty = field[1].as_str().unwrap_or("");
+                            arg_ty == "Int" || !int_only && arithmetic_domain(arg_ty).is_some_and(|(arg_scale, _, _)| arg_scale <= scale)
+                        })
+                    })
+                });
+                if !(integer || decimal || argument) {
+                    return unsupported();
+                }
             }
         }
-      }
     }
     Ok(())
 }
@@ -2457,7 +2536,10 @@ fn validate_conditional_update_effects(facts: &Value, res: &str, tr: &str) -> Re
                 || !(direct || value.get("lit").is_some() || value.get("enum").is_some())
                 || facts["resources"][target]["fields"][field].get("encrypted").is_some()
             {
-                return rej("WIRE.ADAPTER_UNSUPPORTED", "conditional MySQL effect value must be a supported scalar literal or direct pre-state field");
+                return rej(
+                    "WIRE.ADAPTER_UNSUPPORTED",
+                    "conditional MySQL effect value must be a supported scalar literal or direct pre-state field",
+                );
             }
         }
     }
@@ -2694,9 +2776,9 @@ async fn attempt(
 // business conflict, deadline or unknown COMMIT outcome.
 fn retryable_owned_write(result: &Value, tries: usize) -> bool {
     result["code"] == "WIRE.CONFLICT"
-        && result["msg"].as_str().is_some_and(|msg| {
-            spike_v3_write::retry_owned_transaction(&Reject { code: "WIRE.CONFLICT", msg: msg.to_string() }, tries)
-        })
+        && result["msg"]
+            .as_str()
+            .is_some_and(|msg| spike_v3_write::retry_owned_transaction(&Reject { code: "WIRE.CONFLICT", msg: msg.to_string() }, tries))
 }
 
 /// `/apply` over MySQL: validation, the deadline, the bounded retry loop and the COMMIT classification are the
@@ -2738,8 +2820,10 @@ pub async fn handle_status(driver: &MysqlDriver, body: &Value, caller: &Caller, 
         return json!({ "ok": false, "code": "WIRE.BAD_REQUEST", "msg": "key 필요" });
     };
     let request_text = body["request"].to_string();
-    let sql =
-        format!("SELECT request, CAST(result AS CHAR CHARACTER SET utf8mb4) FROM {} WHERE CAST(principal AS BINARY) = CAST(? AS BINARY) AND CAST(idem_key AS BINARY) = CAST(? AS BINARY)", meta_table("aip_idem"));
+    let sql = format!(
+        "SELECT request, CAST(result AS CHAR CHARACTER SET utf8mb4) FROM {} WHERE CAST(principal AS BINARY) = CAST(? AS BINARY) AND CAST(idem_key AS BINARY) = CAST(? AS BINARY)",
+        meta_table("aip_idem")
+    );
     let lookup = async {
         let mut conn = driver.pool().get_conn().await?;
         conn.exec_first::<(String, String), _, _>(sql, (principal.as_str(), key)).await
@@ -2771,14 +2855,14 @@ mod conditional_effect_tests {
             "independent":{"to":{"a":path("c"),"b":{"lit":1}}},
             "complex":{"to":{"a":{"lit":1},"flag":{"cmp":"=","l":path("a"),"r":{"lit":1}}}}
         }}}});
-        let swap = prestate_copies(&facts,"Item","swap").unwrap();
+        let swap = prestate_copies(&facts, "Item", "swap").unwrap();
         assert_eq!(swap.get("a").map(String::as_str), Some("b"));
         assert_eq!(swap.get("b").map(String::as_str), Some("a"));
-        let copy = prestate_copies(&facts,"Item","copy").unwrap();
-        assert_eq!(copy.len(),1);
-        assert_eq!(copy.get("b").map(String::as_str),Some("a"));
-        assert!(prestate_copies(&facts,"Item","independent").unwrap().is_empty());
-        assert_eq!(prestate_copies(&facts,"Item","complex").unwrap_err().code,"WIRE.ADAPTER_UNSUPPORTED");
+        let copy = prestate_copies(&facts, "Item", "copy").unwrap();
+        assert_eq!(copy.len(), 1);
+        assert_eq!(copy.get("b").map(String::as_str), Some("a"));
+        assert!(prestate_copies(&facts, "Item", "independent").unwrap().is_empty());
+        assert_eq!(prestate_copies(&facts, "Item", "complex").unwrap_err().code, "WIRE.ADAPTER_UNSUPPORTED");
     }
 
     #[test]
@@ -2803,18 +2887,23 @@ mod conditional_effect_tests {
         use spike_v2_read::id_wire::EntityId;
         use spike_v3_write::ApplyInput;
         let ex = json!({});
-        let apply = |res, ids| BundleOp::Apply(ApplyPlan {
-            res, tr: "touch", ex: &ex, input: ApplyInput::default(),
-            target: ApplyTarget::Explicit(TargetSpec::Ids(ids)),
-        });
+        let apply = |res, ids| {
+            BundleOp::Apply(ApplyPlan {
+                res,
+                tr: "touch",
+                ex: &ex,
+                input: ApplyInput::default(),
+                target: ApplyTarget::Explicit(TargetSpec::Ids(ids)),
+            })
+        };
         let plans = [
             apply("Z", vec![EntityId::Number(3)]),
-            BundleOp::Compose(ComposePlan {res:"A",cp:&ex,bulk:5,ids:vec![EntityId::Number(9),EntityId::Number(2)],steps:vec![]}),
-            apply("A", vec![EntityId::Number(2),EntityId::Number(1)]),
+            BundleOp::Compose(ComposePlan { res: "A", cp: &ex, bulk: 5, ids: vec![EntityId::Number(9), EntityId::Number(2)], steps: vec![] }),
+            apply("A", vec![EntityId::Number(2), EntityId::Number(1)]),
         ];
         let rows = explicit_bundle_targets(&plans);
-        assert_eq!(rows.keys().copied().collect::<Vec<_>>(), vec!["A","Z"]);
-        assert_eq!(rows["A"].iter().copied().collect::<Vec<_>>(), vec![EntityId::Number(1),EntityId::Number(2),EntityId::Number(9)]);
+        assert_eq!(rows.keys().copied().collect::<Vec<_>>(), vec!["A", "Z"]);
+        assert_eq!(rows["A"].iter().copied().collect::<Vec<_>>(), vec![EntityId::Number(1), EntityId::Number(2), EntityId::Number(9)]);
     }
 
     #[test]
@@ -2887,14 +2976,17 @@ mod conditional_effect_tests {
         assert_eq!(run("Int", json!(7), step("*", json!(3))).unwrap(), "21");
         assert_eq!(run("Decimal<12,2>", json!("-7.50"), step("/", json!(3))).unwrap(), "-2.50");
         assert_eq!(run("Decimal<12,2>", json!("1.01"), step("+", json!("0.09"))).unwrap(), "1.10");
-        assert_eq!(run("Decimal<35,2>", json!("123456789012345678901234567890123.00"), step("/", json!(3))).unwrap(), "41152263004115226300411522630041.00");
+        assert_eq!(
+            run("Decimal<35,2>", json!("123456789012345678901234567890123.00"), step("/", json!(3))).unwrap(),
+            "41152263004115226300411522630041.00"
+        );
         for (ty, original, arith) in [
             ("Int", json!(i64::MAX), step("*", json!(2))),
             ("Int", json!(i64::MAX), json!({"steps":[step("+",json!(1)),step("-",json!(1))]})),
-            ("Decimal<8,2>", json!("999999.99"), step("+",json!("0.01"))),
-            ("Decimal<8,2>", json!("1.00"), step("/",json!(3))),
-            ("Int", json!(10), step("/",json!(0))),
-            ("Int", Value::Null, step("+",json!(1))),
+            ("Decimal<8,2>", json!("999999.99"), step("+", json!("0.01"))),
+            ("Decimal<8,2>", json!("1.00"), step("/", json!(3))),
+            ("Int", json!(10), step("/", json!(0))),
+            ("Int", Value::Null, step("+", json!(1))),
         ] {
             assert_eq!(run(ty, original, arith).unwrap_err().code, "WIRE.BAD_VALUE");
         }
@@ -2985,10 +3077,10 @@ mod authorization_result_boundary_tests {
         let a = EntityId::Number(1);
         let b = EntityId::Number(2);
         let c = EntityId::Number(3);
-        assert!(require_compose_identities(&[a,b], &[b,a]).is_ok());
-        assert_eq!(require_compose_identities(&[a,b], &[a]).unwrap_err().code, "WIRE.MISSING_TARGET");
-        assert_eq!(require_compose_identities(&[a,b], &[a,a]).unwrap_err().code, "WIRE.CONFLICT");
-        assert_eq!(require_compose_identities(&[a,b], &[a,c]).unwrap_err().code, "WIRE.CONFLICT");
+        assert!(require_compose_identities(&[a, b], &[b, a]).is_ok());
+        assert_eq!(require_compose_identities(&[a, b], &[a]).unwrap_err().code, "WIRE.MISSING_TARGET");
+        assert_eq!(require_compose_identities(&[a, b], &[a, a]).unwrap_err().code, "WIRE.CONFLICT");
+        assert_eq!(require_compose_identities(&[a, b], &[a, c]).unwrap_err().code, "WIRE.CONFLICT");
     }
 }
 

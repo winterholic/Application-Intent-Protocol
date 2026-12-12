@@ -12,29 +12,17 @@ pub(crate) fn declared_bounds(field: &Value) -> Option<(i64, i64)> {
 
 pub(crate) fn integer_problem(field: &Value, bits: u32, unsigned: bool) -> Option<String> {
     let (lo, hi) = declared_bounds(field)?;
-    let (min, max) = if unsigned {
-        (0, (1_i128 << bits) - 1)
-    } else {
-        (-(1_i128 << (bits - 1)), (1_i128 << (bits - 1)) - 1)
-    };
-    (i128::from(lo) < min || i128::from(hi) > max).then(|| {
-        format!("declared Int range {lo}..{hi} exceeds physical range {min}..{max}")
-    })
+    let (min, max) = if unsigned { (0, (1_i128 << bits) - 1) } else { (-(1_i128 << (bits - 1)), (1_i128 << (bits - 1)) - 1) };
+    (i128::from(lo) < min || i128::from(hi) > max).then(|| format!("declared Int range {lo}..{hi} exceeds physical range {min}..{max}"))
 }
 
 pub(crate) fn text_problem(field: &Value, max_chars: u64) -> Option<String> {
     let (_, hi) = declared_bounds(field)?;
-    (hi >= 0 && hi as u64 > max_chars).then(|| {
-        format!("declared text maximum {hi} exceeds physical character capacity {max_chars}")
-    })
+    (hi >= 0 && hi as u64 > max_chars).then(|| format!("declared text maximum {hi} exceeds physical character capacity {max_chars}"))
 }
 
 pub(crate) fn pg_character_capacity(ty: &str) -> Option<u64> {
-    ty.strip_prefix("character varying(")
-        .or_else(|| ty.strip_prefix("character("))?
-        .strip_suffix(')')?
-        .parse()
-        .ok()
+    ty.strip_prefix("character varying(").or_else(|| ty.strip_prefix("character("))?.strip_suffix(')')?.parse().ok()
 }
 
 #[cfg(test)]
@@ -67,8 +55,8 @@ mod tests {
         assert_eq!(pg_character_capacity("character(10)"), Some(10));
         assert_eq!(pg_character_capacity("character varying"), None);
         assert_eq!(pg_character_capacity("text"), None);
-        assert!(text_problem(&json!({"range":[1,40]}),40).is_none());
-        assert!(text_problem(&json!({"range":[1,41]}),40).is_some());
-        assert!(text_problem(&json!({}),40).is_none());
+        assert!(text_problem(&json!({"range":[1,40]}), 40).is_none());
+        assert!(text_problem(&json!({"range":[1,41]}), 40).is_some());
+        assert!(text_problem(&json!({}), 40).is_none());
     }
 }

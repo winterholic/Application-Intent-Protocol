@@ -16,9 +16,10 @@ impl WriteFootprint {
         for (resource, body) in facts["resources"].as_object().into_iter().flatten() {
             if body["exposeCreate"].is_object() {
                 out.creates.insert(resource.clone());
-                out.fields.entry(resource.clone()).or_default().extend(
-                    body["exposeCreate"]["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned),
-                );
+                out.fields
+                    .entry(resource.clone())
+                    .or_default()
+                    .extend(body["exposeCreate"]["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
             }
             for transition in body["transitions"].as_object().into_iter().flatten().map(|(_, value)| value) {
                 let fields = out.fields.entry(resource.clone()).or_default();
@@ -30,9 +31,10 @@ impl WriteFootprint {
                         out.creates.insert(target.to_owned());
                     }
                     if let Some(target) = create.or_else(|| effect["update"].as_str()) {
-                        out.fields.entry(target.to_owned()).or_default().extend(
-                            effect["values"].as_object().into_iter().flatten().map(|(field, _)| field.clone()),
-                        );
+                        out.fields
+                            .entry(target.to_owned())
+                            .or_default()
+                            .extend(effect["values"].as_object().into_iter().flatten().map(|(field, _)| field.clone()));
                     }
                 }
             }
@@ -68,18 +70,17 @@ mod tests {
             "Summary":{},"Draft":{}
         }});
         let writes = WriteFootprint::from_facts(&facts);
-        for field in ["title","state","note"] {
+        for field in ["title", "state", "note"] {
             assert!(writes.assigns("Order", field));
         }
         assert!(writes.creates("Order"));
         assert!(writes.creates("Receipt"));
-        assert!(writes.assigns("Receipt","owner"));
-        assert!(!writes.assigns("Receipt","id"));
-        assert!(!writes.assigns("Receipt","computed"));
-        assert!(writes.assigns("Summary","total"));
+        assert!(writes.assigns("Receipt", "owner"));
+        assert!(!writes.assigns("Receipt", "id"));
+        assert!(!writes.assigns("Receipt", "computed"));
+        assert!(writes.assigns("Summary", "total"));
         assert!(!writes.creates("Summary"));
         assert!(!writes.creates("Draft"));
-        assert!(!writes.assigns("Draft","id"));
+        assert!(!writes.assigns("Draft", "id"));
     }
-
 }

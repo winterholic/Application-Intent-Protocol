@@ -868,10 +868,16 @@ impl MysqlJobs {
                 ),
                 (&run.id, outbox_id, created_us),
             ).await.map_err(db)?;
-            let receipt: Option<String> = tx.exec_first(
-                format!("SELECT job_id FROM {} WHERE outbox_id=? AND TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', outbox_created_at)=?", self.table("aip_outbox_dispatch")),
-                (outbox_id, created_us),
-            ).await.map_err(db)?;
+            let receipt: Option<String> = tx
+                .exec_first(
+                    format!(
+                        "SELECT job_id FROM {} WHERE outbox_id=? AND TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', outbox_created_at)=?",
+                        self.table("aip_outbox_dispatch")
+                    ),
+                    (outbox_id, created_us),
+                )
+                .await
+                .map_err(db)?;
             if receipt.as_deref() != Some(run.id.as_str()) {
                 return Err("WIRE.IDEMPOTENCY_MISMATCH");
             }
@@ -947,8 +953,7 @@ impl MysqlJobs {
                     // Older deliveries may have recorded a different delivery count.
                     // Recover only a verified matching message in a fenced transaction,
                     // not any job that happens to occupy the key.
-                    if code == "WIRE.IDEMPOTENCY_MISMATCH"
-                        && self.recover_message_ack(&handler.principal, &handler.operation, &key, &lease).await? {
+                    if code == "WIRE.IDEMPOTENCY_MISMATCH" && self.recover_message_ack(&handler.principal, &handler.operation, &key, &lease).await? {
                         continue;
                     }
                     let mut conn = self.driver.pool().get_conn().await.map_err(db)?;
@@ -963,8 +968,13 @@ impl MysqlJobs {
 
     /// Recover a legacy redelivery only if the accepted input identifies
     /// exactly this immutable message. ACK and authorization share a fence.
-    async fn recover_message_ack(&self, principal: &spike_v6_transport::triggers::ServicePrincipal, operation: &str, key: &str,
-        lease: &aip_execution::messages::MessageLease) -> Result<bool> {
+    async fn recover_message_ack(
+        &self,
+        principal: &spike_v6_transport::triggers::ServicePrincipal,
+        operation: &str,
+        key: &str,
+        lease: &aip_execution::messages::MessageLease,
+    ) -> Result<bool> {
         let grant = self.service_grant(principal).await?;
         let mut fenced = self.begin(&grant).await?;
         let tx = fenced.as_mut().map_err(db)?;
@@ -1321,10 +1331,7 @@ impl MysqlJobs {
                     output = Err(code);
                 }
             }
-            let retry_unresolved = pending
-                && retry
-                && output.is_err()
-                && self.pending_only_retryable_native(tx, &lease.run_id.to_string()).await?;
+            let retry_unresolved = pending && retry && output.is_err() && self.pending_only_retryable_native(tx, &lease.run_id.to_string()).await?;
             if pending && !retry_unresolved && !matches!(output, Err("WIRE.COMMIT_UNKNOWN")) {
                 output = Err("WIRE.EFFECT_UNKNOWN");
             }
@@ -1691,7 +1698,10 @@ impl JobHost {
                 }
                 // A safe retry reopens the same digest-bound row, not a new key.
                 tx.exec_drop(
-                    format!("UPDATE {} SET state='PENDING',result=NULL WHERE run_id=? AND effect_key=? AND request_digest=? AND state='FAILED'", rt.table("aip_effects")),
+                    format!(
+                        "UPDATE {} SET state='PENDING',result=NULL WHERE run_id=? AND effect_key=? AND request_digest=? AND state='FAILED'",
+                        rt.table("aip_effects")
+                    ),
                     (self.lease.run_id.to_string(), &effect, &digest),
                 )
                 .await
@@ -1717,7 +1727,9 @@ impl JobHost {
             tx.exec_drop(
                 format!("INSERT INTO {}(run_id,effect_key,request_digest,state) VALUES(?,?,?,'PENDING')", rt.table("aip_effects")),
                 (self.lease.run_id.to_string(), &effect, &digest),
-            ).await.map_err(db)?;
+            )
+            .await
+            .map_err(db)?;
             if tx.query_first::<i64, _>("SELECT ROW_COUNT()").await.map_err(db)? != Some(1) {
                 return Err("WIRE.EFFECT_UNKNOWN");
             }
@@ -1773,7 +1785,10 @@ impl JobHost {
             })?;
             let output = json!({"cursor":cursor});
             tx.exec_drop(
-                format!("UPDATE {} SET state='SUCCEEDED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state='PENDING'", rt.table("aip_effects")),
+                format!(
+                    "UPDATE {} SET state='SUCCEEDED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state='PENDING'",
+                    rt.table("aip_effects")
+                ),
                 (output.to_string(), self.lease.run_id.to_string(), &effect, &digest),
             )
             .await
@@ -1792,7 +1807,10 @@ impl JobHost {
             let file = rt.put_file(tx, &self.lease.owner, name, input, Some(&self.lease), &effect).await?;
             let output = file_json(&file);
             tx.exec_drop(
-                format!("UPDATE {} SET state='SUCCEEDED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state='PENDING'", rt.table("aip_effects")),
+                format!(
+                    "UPDATE {} SET state='SUCCEEDED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state='PENDING'",
+                    rt.table("aip_effects")
+                ),
                 (output.to_string(), self.lease.run_id.to_string(), &effect, &digest),
             )
             .await
@@ -1811,7 +1829,10 @@ impl JobHost {
             let message_key = spike_v1_fixture::digest(&json!([self.lease.run_id.to_string(), self.prefix, key]));
             let output = rt.publish_message(tx, &self.lease.owner, name, &message_key, input["payload"].clone(), 0, 86_400_000, 3).await?;
             tx.exec_drop(
-                format!("UPDATE {} SET state='SUCCEEDED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state='PENDING'", rt.table("aip_effects")),
+                format!(
+                    "UPDATE {} SET state='SUCCEEDED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state='PENDING'",
+                    rt.table("aip_effects")
+                ),
                 (output.to_string(), self.lease.run_id.to_string(), &effect, &digest),
             )
             .await
@@ -1886,10 +1907,13 @@ impl JobHost {
                     .map_err(db)?;
                     // An identical UNKNOWN update may legitimately affect zero rows.
                     // Verify the exact unresolved receipt instead of treating zero as success.
-                    let exists: Option<u8> = tx.exec_first(
-                        format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE run_id=? AND effect_key=? AND request_digest=? AND state='UNKNOWN')"),
-                        (&run, &effect, &digest),
-                    ).await.map_err(db)?;
+                    let exists: Option<u8> = tx
+                        .exec_first(
+                            format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE run_id=? AND effect_key=? AND request_digest=? AND state='UNKNOWN')"),
+                            (&run, &effect, &digest),
+                        )
+                        .await
+                        .map_err(db)?;
                     if exists != Some(1) {
                         return Err("WIRE.EFFECT_UNKNOWN");
                     }
@@ -1921,7 +1945,9 @@ impl JobHost {
                     Err(aip_execution::integrations::Error::CircuitOpen) => Err(Some("WIRE.CIRCUIT_OPEN")),
                     Err(aip_execution::integrations::Error::NotSent) => Err(Some("WIRE.DELIVERY_FAILED")),
                     Err(aip_execution::integrations::Error::TokenUnavailable) => Err(Some("WIRE.INTEGRATION_AUTH_FAILED")),
-                    Err(aip_execution::integrations::Error::InvalidQuery | aip_execution::integrations::Error::RequestTooLarge) => Err(Some("WIRE.BAD_VALUE")),
+                    Err(aip_execution::integrations::Error::InvalidQuery | aip_execution::integrations::Error::RequestTooLarge) => {
+                        Err(Some("WIRE.BAD_VALUE"))
+                    }
                     // A query endpoint only reads, so a lost answer is as good as not sent: the same key may ask again.
                     Err(_) if broker.is_query(name) => Err(Some("WIRE.DELIVERY_FAILED")),
                     Err(_) => Err(None),
@@ -1967,7 +1993,9 @@ impl JobHost {
                     tx.exec_drop(
                         format!("UPDATE {table} SET state='UNKNOWN' WHERE run_id=? AND effect_key=? AND request_digest=? AND state='PENDING'"),
                         (&run, &effect, &digest),
-                    ).await.map_err(db)?;
+                    )
+                    .await
+                    .map_err(db)?;
                     if tx.query_first::<i64, _>("SELECT ROW_COUNT()").await.map_err(db)? != Some(1) {
                         return Err("WIRE.EFFECT_UNKNOWN");
                     }
@@ -2031,7 +2059,10 @@ impl JobHost {
                 ),
             };
             tx.exec_drop(
-                format!("UPDATE {} SET state=?,result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state='PENDING'", rt.table("aip_effects")),
+                format!(
+                    "UPDATE {} SET state=?,result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state='PENDING'",
+                    rt.table("aip_effects")
+                ),
                 (state, value.to_string(), self.lease.run_id.to_string(), effect, &digest),
             )
             .await
@@ -2382,7 +2413,13 @@ operation job knownChild {
             depth: 0,
             budget: Arc::new(AtomicUsize::new(0)),
             nested_authorizations: Vec::new(),
-            capabilities: vec!["apply.Video.increment".into(), "apply.Video.revise".into(), "apply.Video.add".into(), "read.Video".into(), "jobs.knownChild".into()],
+            capabilities: vec![
+                "apply.Video.increment".into(),
+                "apply.Video.revise".into(),
+                "apply.Video.add".into(),
+                "read.Video".into(),
+                "jobs.knownChild".into(),
+            ],
         };
         // A lease is bound to the exact owner, worker and epoch, not just a run ID.
         // Each negative probe uses a fresh transaction and cannot change the stored run.
@@ -2459,10 +2496,7 @@ operation job knownChild {
         let first = host.dispatch("apply", "Video.increment", &effect).await.unwrap();
         host.nested_authorizations.clear();
         assert_eq!(first["changed"], json!(["10"]));
-        for request in [
-            json!({"read":"Video","aggregate":"Video.total","input":{}}),
-            json!({"read":"Video","report":"Video.report"}),
-        ] {
+        for request in [json!({"read":"Video","aggregate":"Video.total","input":{}}), json!({"read":"Video","report":"Video.report"})] {
             assert_eq!(host.dispatch("read", "Video", &request).await, Err("WIRE.BAD_VALUE"));
         }
         let read = host.dispatch("read", "Video", &json!({"read":"Video","select":["id","views"]})).await.unwrap();
