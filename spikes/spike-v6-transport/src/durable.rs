@@ -1844,7 +1844,7 @@ impl Host {
         let effect = aip_execution::encrypted_journal::Effect { kind: op, name, input, implementation: &self.lease.implementation };
         let journal_key = format!("{}:{effect_key}", self.lease.run_id);
         let journal_context = aip_execution::encrypted_journal::Context { schema: &s, principal: &self.lease.owner, request_key: &journal_key };
-        let digest = journal.marker(&effect, &journal_context).map_err(|e| e.code)?;
+        let mut digest = journal.marker(&effect, &journal_context).map_err(|e| e.code)?;
         let mut db = connect(&self.rt).await?;
         let tx = db.transaction().await.map_err(db_error)?;
         tx.batch_execute(&format!("{}; SET LOCAL TimeZone='UTC'", spike_v3_write::isolation_sql(serializable))).await.map_err(db_error)?;
@@ -1899,17 +1899,21 @@ impl Host {
         let query = op == "http" && self.rt.broker.as_ref().is_some_and(|broker| broker.is_query(name));
         let mut prior_webhook_uncertain = false;
         let mut prior_nested_uncertain = false;
-        if let Some(row) = tx
+        let prior = tx
             .query_opt(
                 &format!("SELECT request_digest,state,result FROM {s}.aip_effects WHERE run_id=$1 AND effect_key=$2"),
                 &[&self.lease.run_id, &effect_key],
             )
             .await
-            .map_err(db_error)?
-        {
-            if !journal.matches(&effect, &journal_context, &row.get::<_, String>(0)).map_err(|e| e.code)? {
+            .map_err(db_error)?;
+        let has_prior = prior.is_some();
+        if let Some(row) = prior {
+            let stored_digest: String = row.get(0);
+            if !journal.matches(&effect, &journal_context, &stored_digest).map_err(|e| e.code)? {
                 return Err("WIRE.IDEMPOTENCY_MISMATCH");
             }
+            // Keep the exact verified marker across key rotation and retries.
+            digest = stored_digest;
             if row.get::<_, String>(1) == "SUCCEEDED" {
                 let output = row.get(2);
                 commit_active_read(tx, &s, &self.lease).await?;
@@ -1917,6 +1921,9 @@ impl Host {
                 return Ok(output);
             }
             let state: String = row.get(1);
+            if !matches!(state.as_str(), "FAILED" | "PENDING" | "UNKNOWN") {
+                return Err("WIRE.EFFECT_UNKNOWN");
+            }
             let mut reopened_safe_failure = false;
             if state == "FAILED" {
                 let result: Value = row.get(2);
@@ -1927,8 +1934,8 @@ impl Host {
                     // entry instead of deleting it and permitting a different input.
                     let reopened = tx
                         .execute(
-                            &format!("UPDATE {s}.aip_effects SET state='PENDING',result=NULL WHERE run_id=$1 AND effect_key=$2 AND state='FAILED'"),
-                            &[&self.lease.run_id, &effect_key],
+                            &format!("UPDATE {s}.aip_effects SET state='PENDING',result=NULL WHERE run_id=$1 AND effect_key=$2 AND request_digest=$3 AND state='FAILED'"),
+                            &[&self.lease.run_id, &effect_key, &digest],
                         )
                         .await
                         .map_err(db_error)?;
@@ -1959,13 +1966,21 @@ impl Host {
             if op == "jobs" && !reopened_safe_failure {
                 prior_nested_uncertain = true;
             }
+            if !reopened_safe_failure && !matches!(op, "http" | "jobs") {
+                // Atomic relational effects cannot have a legitimate committed
+                // PENDING intent. Do not execute a mutation against one.
+                return Err("WIRE.EFFECT_UNKNOWN");
+            }
         }
-        tx.execute(
-            &format!("INSERT INTO {s}.aip_effects(run_id,effect_key,request_digest,state) VALUES($1,$2,$3,'PENDING') ON CONFLICT DO NOTHING"),
-            &[&self.lease.run_id, &effect_key, &digest],
-        )
-        .await
-        .map_err(db_error)?;
+        if !has_prior {
+            let inserted = tx.execute(
+                &format!("INSERT INTO {s}.aip_effects(run_id,effect_key,request_digest,state) VALUES($1,$2,$3,'PENDING') ON CONFLICT DO NOTHING"),
+                &[&self.lease.run_id, &effect_key, &digest],
+            ).await.map_err(db_error)?;
+            if inserted != 1 {
+                return Err("WIRE.EFFECT_UNKNOWN");
+            }
+        }
         let output = match op {
             "apply" => {
                 let request = write_request.as_ref().ok_or("WIRE.INTERNAL")?;
@@ -2116,8 +2131,8 @@ impl Host {
                     Err(Some(code)) => {
                         // Keep the digest while allowing a known-safe repeat under the same key.
                         let marked = tx.execute(
-                            &format!("UPDATE {s}.aip_effects SET state='FAILED',result=$3 WHERE run_id=$1 AND effect_key=$2 AND state IN ('PENDING','UNKNOWN')"),
-                            &[&self.lease.run_id, &effect_key, &json!({"code":code,"retryableHttp":true})],
+                            &format!("UPDATE {s}.aip_effects SET state='FAILED',result=$3 WHERE run_id=$1 AND effect_key=$2 AND request_digest=$4 AND state IN ('PENDING','UNKNOWN')"),
+                            &[&self.lease.run_id, &effect_key, &json!({"code":code,"retryableHttp":true}), &digest],
                         )
                         .await
                         .map_err(db_error)?;
@@ -2131,8 +2146,8 @@ impl Host {
                     Err(None) => {
                         let marked = tx
                             .execute(
-                                &format!("UPDATE {s}.aip_effects SET state='UNKNOWN' WHERE run_id=$1 AND effect_key=$2 AND state='PENDING'"),
-                                &[&self.lease.run_id, &effect_key],
+                                &format!("UPDATE {s}.aip_effects SET state='UNKNOWN' WHERE run_id=$1 AND effect_key=$2 AND request_digest=$3 AND state='PENDING'"),
+                                &[&self.lease.run_id, &effect_key, &digest],
                             )
                             .await
                             .map_err(db_error)?;
@@ -2146,8 +2161,8 @@ impl Host {
                     }
                 };
                 let marked = tx.execute(
-                    &format!("UPDATE {s}.aip_effects SET state='SUCCEEDED',result=$3 WHERE run_id=$1 AND effect_key=$2 AND state IN ('PENDING','UNKNOWN')"),
-                    &[&self.lease.run_id, &effect_key, &result],
+                    &format!("UPDATE {s}.aip_effects SET state='SUCCEEDED',result=$3 WHERE run_id=$1 AND effect_key=$2 AND request_digest=$4 AND state IN ('PENDING','UNKNOWN')"),
+                    &[&self.lease.run_id, &effect_key, &result, &digest],
                 )
                 .await
                 .map_err(db_error)?;
@@ -2237,8 +2252,8 @@ impl Host {
                 if let Some(marker) = retry_marker {
                     let marked = tx
                         .execute(
-                            &format!("UPDATE {s}.aip_effects SET state='FAILED',result=$3 WHERE run_id=$1 AND effect_key=$2 AND state='PENDING'"),
-                            &[&self.lease.run_id, &effect_key, &marker],
+                            &format!("UPDATE {s}.aip_effects SET state='FAILED',result=$3 WHERE run_id=$1 AND effect_key=$2 AND request_digest=$4 AND state='PENDING'"),
+                            &[&self.lease.run_id, &effect_key, &marker, &digest],
                         )
                         .await
                         .map_err(db_error)?;
@@ -2255,8 +2270,8 @@ impl Host {
                 };
                 let updated = tx
                     .execute(
-                        &format!("UPDATE {s}.aip_effects SET state=$3,result=$4 WHERE run_id=$1 AND effect_key=$2 AND state='PENDING'"),
-                        &[&self.lease.run_id, &effect_key, &state, &value],
+                        &format!("UPDATE {s}.aip_effects SET state=$3,result=$4 WHERE run_id=$1 AND effect_key=$2 AND request_digest=$5 AND state='PENDING'"),
+                        &[&self.lease.run_id, &effect_key, &state, &value, &digest],
                     )
                     .await
                     .map_err(db_error)?;
@@ -2271,8 +2286,8 @@ impl Host {
         };
         let updated = tx
             .execute(
-                &format!("UPDATE {s}.aip_effects SET state='SUCCEEDED',result=$3 WHERE run_id=$1 AND effect_key=$2 AND state='PENDING'"),
-                &[&self.lease.run_id, &effect_key, &output],
+                &format!("UPDATE {s}.aip_effects SET state='SUCCEEDED',result=$3 WHERE run_id=$1 AND effect_key=$2 AND request_digest=$4 AND state='PENDING'"),
+                &[&self.lease.run_id, &effect_key, &output, &digest],
             )
             .await
             .map_err(db_error)?;
@@ -2336,7 +2351,7 @@ async fn data_read(db: &mut Client, facts: &Value, op: &str, name: &str, input: 
         }
         json!({"aggregate": name, "input": input})
     } else {
-        if input["read"].as_str() != Some(name) {
+        if !spike_v2_read::backend::worker_read_request_matches(name, input) {
             return Err("WIRE.BAD_VALUE");
         }
         input.clone()

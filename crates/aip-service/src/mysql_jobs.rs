@@ -1571,7 +1571,7 @@ impl JobHost {
                 }
                 json!({"aggregate":name,"input":input})
             } else {
-                if input["read"] != name {
+                if !spike_v2_read::backend::worker_read_request_matches(name, input) {
                     return Err("WIRE.BAD_VALUE");
                 }
                 input.clone()
@@ -1653,6 +1653,7 @@ impl JobHost {
             )
             .await
             .map_err(db)?;
+        let has_prior = prior.is_some();
         if let Some((request, state, result)) = prior {
             if request != digest {
                 return Err("WIRE.IDEMPOTENCY_MISMATCH");
@@ -1661,6 +1662,9 @@ impl JobHost {
                 let result = serde_json::from_str(&result.ok_or("WIRE.DB_UNAVAILABLE")?).map_err(db)?;
                 self.commit_active_read(fenced).await?;
                 return Ok(result);
+            }
+            if !matches!(state.as_str(), "FAILED" | "PENDING" | "UNKNOWN") {
+                return Err("WIRE.EFFECT_UNKNOWN");
             }
             if state == "FAILED" {
                 let result: Value = serde_json::from_str(&result.ok_or("WIRE.DB_UNAVAILABLE")?).map_err(db)?;
@@ -1676,8 +1680,8 @@ impl JobHost {
                 }
                 // A safe retry reopens the same digest-bound row, not a new key.
                 tx.exec_drop(
-                    format!("UPDATE {} SET state='PENDING',result=NULL WHERE run_id=? AND effect_key=? AND state='FAILED'", rt.table("aip_effects")),
-                    (self.lease.run_id.to_string(), &effect),
+                    format!("UPDATE {} SET state='PENDING',result=NULL WHERE run_id=? AND effect_key=? AND request_digest=? AND state='FAILED'", rt.table("aip_effects")),
+                    (self.lease.run_id.to_string(), &effect, &digest),
                 )
                 .await
                 .map_err(db)?;
@@ -1696,12 +1700,17 @@ impl JobHost {
                 prior_nested_uncertain = op == "jobs";
             }
         }
-        tx.exec_drop(
-            format!("INSERT IGNORE INTO {}(run_id,effect_key,request_digest,state) VALUES(?,?,?,'PENDING')", rt.table("aip_effects")),
-            (self.lease.run_id.to_string(), &effect, &digest),
-        )
-        .await
-        .map_err(db)?;
+        if !has_prior {
+            // No INSERT IGNORE: an ignored constraint/conversion error cannot
+            // be evidence of a durable intent before an outbound call.
+            tx.exec_drop(
+                format!("INSERT INTO {}(run_id,effect_key,request_digest,state) VALUES(?,?,?,'PENDING')", rt.table("aip_effects")),
+                (self.lease.run_id.to_string(), &effect, &digest),
+            ).await.map_err(db)?;
+            if tx.query_first::<i64, _>("SELECT ROW_COUNT()").await.map_err(db)? != Some(1) {
+                return Err("WIRE.EFFECT_UNKNOWN");
+            }
+        }
         if op == "apply" || op == "create" {
             let request = if op == "create" {
                 spike_v4_worker::write::job_create_request(name, input).map_err(|e| e.code)?
@@ -1730,10 +1739,10 @@ impl JobHost {
             };
             tx.exec_drop(
                 format!(
-                    "UPDATE {} SET state=?,result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND state='PENDING'",
+                    "UPDATE {} SET state=?,result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state='PENDING'",
                     rt.table("aip_effects")
                 ),
-                (state, value.to_string(), self.lease.run_id.to_string(), &effect),
+                (state, value.to_string(), self.lease.run_id.to_string(), &effect, &digest),
             )
             .await
             .map_err(db)?;
@@ -2011,8 +2020,8 @@ impl JobHost {
                 ),
             };
             tx.exec_drop(
-                format!("UPDATE {} SET state=?,result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND state='PENDING'", rt.table("aip_effects")),
-                (state, value.to_string(), self.lease.run_id.to_string(), effect),
+                format!("UPDATE {} SET state=?,result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state='PENDING'", rt.table("aip_effects")),
+                (state, value.to_string(), self.lease.run_id.to_string(), effect, &digest),
             )
             .await
             .map_err(db)?;
@@ -2439,6 +2448,12 @@ operation job knownChild {
         let first = host.dispatch("apply", "Video.increment", &effect).await.unwrap();
         host.nested_authorizations.clear();
         assert_eq!(first["changed"], json!(["10"]));
+        for request in [
+            json!({"read":"Video","aggregate":"Video.total","input":{}}),
+            json!({"read":"Video","report":"Video.report"}),
+        ] {
+            assert_eq!(host.dispatch("read", "Video", &request).await, Err("WIRE.BAD_VALUE"));
+        }
         let read = host.dispatch("read", "Video", &json!({"read":"Video","select":["id","views"]})).await.unwrap();
         assert_eq!(read["rows"][0], json!({"id":"10","views":1}));
         assert_eq!(host.dispatch("apply", "Video.increment", &effect).await.unwrap(), first, "same attempt replays");
