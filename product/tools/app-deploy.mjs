@@ -107,6 +107,33 @@ function verifyContractMetadata(contract, build, sums) {
   }
 }
 
+// JSON syntax and outer checksums do not guarantee the format-1 object shape.
+function verifyMetadataShape(build, contract) {
+  const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
+  const nonempty = value => typeof value === "string" && value.trim().length > 0;
+  if (!object(build) || !object(build.app) || !object(contract) ||
+      !object(contract.app) || !object(contract.packageLayout) ||
+      !nonempty(contract.app.name) || !nonempty(contract.app.version) || !nonempty(contract.app.definition)) {
+    fail("PACKAGE_METADATA", "빌드와 앱 계약의 메타데이터 형식이 올바르지 않습니다");
+  }
+  const { app, packageLayout } = contract;
+  if (app.config_template !== undefined && !nonempty(app.config_template)) {
+    fail("PACKAGE_METADATA", "앱 설정 경로가 올바르지 않습니다");
+  }
+  if (app.extensions !== undefined) {
+    const ext = app.extensions;
+    if (!object(ext) || !nonempty(ext.directory) || !["node", "python"].includes(ext.language) ||
+        typeof ext.enable_writes !== "boolean" || !Array.isArray(ext.entrypoints) ||
+        ext.entrypoints.length === 0 || !ext.entrypoints.every(nonempty) ||
+        packageLayout.extensions !== `app/${ext.directory}`) {
+      fail("PACKAGE_METADATA", "앱 계약의 worker 메타데이터가 올바르지 않습니다");
+    }
+    safePath(".", ext.directory);
+  } else if (packageLayout.extensions !== undefined) {
+    fail("PACKAGE_METADATA", "앱 계약에 없는 worker layout입니다");
+  }
+}
+
 export async function verifyPackage(input) {
   const root = await realpath(resolve(input));
   const files = await inventory(root);
@@ -124,6 +151,7 @@ export async function verifyPackage(input) {
   for (const name of ["BUILD.json", "APP_CONTRACT.json"]) if (!sums.has(name)) fail("PACKAGE_METADATA", "패키지 메타데이터가 필요합니다");
   const build = await json(join(root, "BUILD.json"));
   const contract = await json(join(root, "APP_CONTRACT.json"));
+  verifyMetadataShape(build, contract);
   const targets = { "darwin-arm64": "aarch64-apple-darwin", "darwin-x64": "x86_64-apple-darwin", "linux-x64": "x86_64-unknown-linux-gnu", "linux-arm64": "aarch64-unknown-linux-gnu" };
   if (!targets[`${process.platform}-${process.arch}`] || build.target !== targets[`${process.platform}-${process.arch}`]) fail("TARGET_MISMATCH", "패키지 OS/CPU가 현재 서버와 다릅니다");
   if (build.format !== 1 || !contract.app || build.app?.name !== contract.app.name || build.app?.version !== contract.app.version || build.contract_digest !== contract.contractDigest) fail("PACKAGE_METADATA", "빌드와 앱 계약이 일치하지 않습니다");

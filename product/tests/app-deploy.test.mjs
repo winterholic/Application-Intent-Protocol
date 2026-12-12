@@ -200,3 +200,39 @@ test("operator config must be an object and digest must match exactly", async t 
   await writeFile(f.configPath, "null");
   await assert.rejects(module.prepareCommand({ root: f.root, action: "plan", config: f.configPath }, f.environment), { code: "BAD_CONFIG" });
 });
+
+for (const [file, label, mutate] of [
+  ["BUILD.json", "null build", () => null],
+  ["BUILD.json", "array build", () => []],
+  ["BUILD.json", "invalid build app", f => ({ ...f.build, app: [] })],
+  ["APP_CONTRACT.json", "null contract", () => null],
+  ["APP_CONTRACT.json", "array contract", () => []],
+  ["APP_CONTRACT.json", "array app", f => ({ ...f.contract, app: [] })],
+  ["APP_CONTRACT.json", "array layout", f => ({ ...f.contract, packageLayout: [] })],
+  ["APP_CONTRACT.json", "invalid definition type", f => ({ ...f.contract, app: { ...f.contract.app, definition: 123 } })],
+  ["APP_CONTRACT.json", "null extensions", f => ({ ...f.contract, app: { ...f.contract.app, extensions: null } })],
+  ["APP_CONTRACT.json", "invalid extension language", f => ({ ...f.contract, app: { ...f.contract.app, extensions: { ...f.contract.app.extensions, language: "other" } } })],
+  ["APP_CONTRACT.json", "invalid worker write flag", f => ({ ...f.contract, app: { ...f.contract.app, extensions: { ...f.contract.app.extensions, enable_writes: "false" } } })],
+  ["APP_CONTRACT.json", "empty entrypoints", f => ({ ...f.contract, app: { ...f.contract.app, extensions: { ...f.contract.app.extensions, entrypoints: [] } } })],
+  ["APP_CONTRACT.json", "mismatched worker layout", f => ({ ...f.contract, packageLayout: { ...f.contract.packageLayout, extensions: "app/other" } })],
+  ["APP_CONTRACT.json", "invalid config template", f => ({ ...f.contract, app: { ...f.contract.app, config_template: [] } })],
+]) test(`resealed package rejects ${label} as structured metadata error`, async t => {
+  const f = await fixture(t);
+  const value = mutate(f);
+  if (file === "APP_CONTRACT.json" && value && !Array.isArray(value) && value.app) {
+    // Recompute the internal digest too: these cases must fail on object shape,
+    // not merely on disagreement with a stale contract hash.
+    const app = value.app;
+    value.contractDigest = createHash("sha256").update(JSON.stringify({
+      name: app.name, version: app.version, definition: app.definition,
+      extensions: app.extensions, static_assets: app.static_assets,
+      dependencies: app.dependencies, targets: app.targets, features: app.features,
+      config_template: app.config_template, files: value.files,
+    })).digest("hex");
+    f.build.contract_digest = value.contractDigest;
+    await f.put("BUILD.json", f.build);
+  }
+  await f.put(file, value);
+  await f.seal();
+  await assert.rejects(module.verifyPackage(f.root), { code: "PACKAGE_METADATA" });
+});
