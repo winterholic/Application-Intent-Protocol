@@ -1706,4 +1706,19 @@ resource Summary {
     }
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE resource='Summary'")).await, 2);
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE resource='Order'")).await, 3);
+
+    // Three children exceed the declared many cap. The already executed
+    // parent transition and its audit must roll back as well.
+    h.sql(&format!("INSERT INTO `{SOURCE}`.summary (id,order_id,copied,total) VALUES (23,10,0,1),(24,10,0,2)")).await;
+    assert_eq!(h.apply(&h.owner, "many-over", apply("Order.many", &["10"])).await["code"], "WIRE.EFFECT_TARGET_MISSING");
+    assert_eq!(h.count(&format!("SELECT amount FROM `{SOURCE}`.`order` WHERE id=10")).await, 7);
+    assert_eq!(h.sql(&summary(20)).await, vec![vec![Some("5".into()),Some("5".into())]]);
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE request_key='many-over'")).await, 0);
+
+    h.sql(&format!("DELETE FROM `{SOURCE}`.summary WHERE id=24")).await;
+    assert_eq!(h.apply(&h.owner, "many-ok", apply("Order.many", &["10"])).await["ok"], true);
+    assert_eq!(h.sql(&summary(20)).await, vec![vec![Some("5".into()),Some("6".into())]]);
+    assert_eq!(h.sql(&summary(23)).await, vec![vec![Some("0".into()),Some("2".into())]]);
+    assert_eq!(h.count(&format!("SELECT amount FROM `{SOURCE}`.`order` WHERE id=10")).await, 8);
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE request_key='many-ok'")).await, 3);
 }
