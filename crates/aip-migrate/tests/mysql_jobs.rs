@@ -551,6 +551,17 @@ async fn mysql_message_queue_leases_retries_dead_letters_and_expires() {
     assert_eq!(store.cleanup_expired(&mut conn, 10).await.unwrap().len(), 2);
     assert!(store.cleanup_expired(&mut conn, 10).await.unwrap().is_empty());
 
+    // A caller-owned transaction must not publish a lease if its enclosing write rolls back.
+    let transactional = store.enqueue(&mut conn, message("owner-c", "tx", "rollback", json!({}))).await.unwrap();
+    let mut tx = conn.start_transaction(aip_migrate::mysql_driver::mysql_async::TxOpts::default()).await.unwrap();
+    let rolled_back = store.claim(&mut tx, "owner-c", "tx", "worker-1", 30_000).await.unwrap().unwrap();
+    assert_eq!(rolled_back.id, transactional.id);
+    tx.rollback().await.unwrap();
+    let live = store.claim_autocommit(&mut conn, "owner-c", "tx", "worker-2", 30_000).await.unwrap().unwrap();
+    assert_eq!((live.id.as_str(), live.deliveries, live.epoch), (transactional.id.as_str(), 1, 1));
+    assert!(!store.ack(&mut conn, &rolled_back).await.unwrap());
+    assert!(store.ack(&mut conn, &live).await.unwrap());
+
     // Concurrent claimers never take one message twice and together take all of them.
     for n in 0..40 {
         store.enqueue(&mut conn, message("owner-c", "load", &format!("m{n}"), json!({"n": n}))).await.unwrap();
@@ -569,9 +580,9 @@ async fn mysql_message_queue_leases_retries_dead_letters_and_expires() {
     for task in 0..8 {
         let (driver, store, start) = (harness.driver.clone(), store.clone(), start.clone());
         tasks.push(tokio::spawn(async move {
+            start.wait().await;
             let mut conn = driver.pool().get_conn().await.unwrap();
             let mut taken = vec![];
-            start.wait().await;
             while let Some(lease) = store.claim_autocommit(&mut conn, "owner-c", "load", &format!("worker-{task}"), 30_000).await.unwrap() {
                 assert_eq!(lease.deliveries, 1);
                 assert!(store.ack(&mut conn, &lease).await.unwrap());

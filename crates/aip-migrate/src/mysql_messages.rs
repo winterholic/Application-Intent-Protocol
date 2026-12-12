@@ -230,7 +230,7 @@ impl MysqlMessageStore {
             .await
             .map_err(db)?;
         }
-        for _ in 0..CLAIM_ATTEMPTS {
+        for attempt in 0..CLAIM_ATTEMPTS {
             let candidate: Option<String> = conn
                 .exec_first(
                     format!(
@@ -265,6 +265,9 @@ impl MysqlMessageStore {
                 // The server explicitly rolled back this autocommit statement. Never retry an
                 // ambiguous connection failure or a caller-owned transaction (which may be aborted).
                 Err(mysql_async::Error::Server(error)) if !transactional && error.code == 1213 => {
+                    if attempt + 1 == CLAIM_ATTEMPTS {
+                        return Err(db(mysql_async::Error::Server(error)));
+                    }
                     tokio::time::sleep(std::time::Duration::from_millis(2)).await;
                     continue;
                 }
