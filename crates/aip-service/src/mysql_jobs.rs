@@ -2378,10 +2378,9 @@ operation job knownChild {
 
         // Seed known terminal child outcomes on this recovered lease. No worker
         // should be started for either replay or a conflicting request digest.
-        for (key, stored, expected) in [
-            ("child-invalid", "WIRE.OUTPUT_INVALID", "WIRE.STEP_FAILED"),
-            ("child-rejected", "WIRE.EXTENSION_REJECTED", "WIRE.EXTENSION_REJECTED"),
-        ] {
+        for (key, stored, expected) in
+            [("child-invalid", "WIRE.OUTPUT_INVALID", "WIRE.STEP_FAILED"), ("child-rejected", "WIRE.EXTENSION_REJECTED", "WIRE.EXTENSION_REJECTED")]
+        {
             let input = json!({"input":{"id":"10"},"key":key});
             let path = format!("jobs.knownChild:{}", spike_v1_fixture::digest(&json!(key)));
             let effect_key = spike_v1_fixture::digest(&json!(path));
