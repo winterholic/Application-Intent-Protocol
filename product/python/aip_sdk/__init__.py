@@ -891,6 +891,7 @@ def _job_run(reply: dict, expected_id: Optional[str] = None, expected_operation:
         raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job response", _request_id(reply))
     state = run.get("state", run.get("status"))
     if ((expected_id is not None and run["id"] != expected_id)
+            or ("operation" in run and (not isinstance(run["operation"], str) or not run["operation"]))
             or (expected_operation is not None and (require_typed_receipt or "operation" in run)
                 and run.get("operation") != expected_operation)
             or ((require_state or require_typed_receipt or "state" in run or "status" in run)
@@ -922,11 +923,24 @@ class _Jobs:
         return _job_run(reply, expected_operation=operation, require_state=False,
                         require_typed_receipt=descriptor is not None and descriptor.get("lifetime") == "durable")
 
+    def _lookup_run(self, path: str, id: str) -> dict:
+        reply = self._client._managed(path, {"id": id})
+        run = _job_run(reply, expected_id=id)
+        # Respect pinned-fingerprint clients that have not requested discovery.
+        # Once descriptors are available, a receipt must bind to that catalog.
+        if self._client._operations:
+            descriptor = self._client._operations.get(run.get("operation"))
+            if descriptor is None or descriptor.get("lifetime") == "sync":
+                raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job operation", _request_id(reply))
+            if descriptor.get("lifetime") == "durable":
+                _job_run(reply, expected_id=id, require_typed_receipt=True)
+        return run
+
     def status(self, id: str) -> dict:
-        return _job_run(self._client._managed("/jobs/status", {"id": id}), expected_id=id)
+        return self._lookup_run("/jobs/status", id)
 
     def cancel(self, id: str) -> dict:
-        return _job_run(self._client._managed("/jobs/cancel", {"id": id}), expected_id=id)
+        return self._lookup_run("/jobs/cancel", id)
 
     def result(self, id: str) -> Any:
         self._client._ensure_principal()

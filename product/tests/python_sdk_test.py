@@ -573,6 +573,53 @@ class PythonSdkTest(unittest.TestCase):
             self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
         self.assertEqual(len(server.calls), before)
 
+    def test_discovered_job_lookup_receipts_share_durable_contract(self):
+        server = FakeServer()
+        server.script("/capabilities", {"ok": True, "contractFingerprint": FP, "operations": {
+            "report": {"input": {}, "output": {}, "lifetime": "durable"},
+            "sync": {"input": {}, "output": {}, "lifetime": "sync"},
+            "old": {"input": {}, "output": {}},
+        }})
+        client = connect("http://aip", "t1", FP, transport=server)
+        client.discover()
+        good = {"id": "j1", "operation": "report", "state": "RUNNING", "attempt": 0}
+        bads = [
+            {k: v for k, v in good.items() if k != missing}
+            for missing in ("operation", "attempt", "state")
+        ] + [{**good, "operation": value} for value in ("sync", "unknown", "", [], None)] + [
+            {**good, "attempt": value} for value in (True, -1, 1 << 53)
+        ] + [{**good, "id": "other"}, {**good, "status": "SUCCEEDED"}]
+        old = {"id": "j1", "operation": "old", "status": "SUCCEEDED"}
+        for route, method in (("/jobs/status", client.jobs.status), ("/jobs/cancel", client.jobs.cancel)):
+            for receipt in (good, old):
+                server.script(route, {"ok": True, "contractFingerprint": FP, "run": receipt})
+                self.assertEqual(method("j1"), receipt)
+            for bad in bads:
+                with self.subTest(route=route, receipt=bad):
+                    server.script(route, {"ok": True, "contractFingerprint": FP, "run": bad})
+                    with self.assertRaises(AipError) as failure:
+                        method("j1")
+                    self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+        server.script("/jobs/status", {"ok": True, "contractFingerprint": FP, "run": {**good, "operation": "unknown"}})
+        with self.assertRaises(AipError) as failure:
+            client.jobs.wait("j1", timeout=0)
+        self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+        self.assertEqual(sum(call[0] == "/capabilities" for call in server.calls), 1)
+
+    def test_legacy_job_lookup_rejects_malformed_optional_operation(self):
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        good = {"id": "j1", "status": "SUCCEEDED"}
+        for route, method in (("/jobs/status", client.jobs.status), ("/jobs/cancel", client.jobs.cancel)):
+            server.script(route, {"ok": True, "contractFingerprint": FP, "run": good})
+            self.assertEqual(method("j1"), good)
+            for value in (None, [], 1, ""):
+                server.script(route, {"ok": True, "contractFingerprint": FP, "run": {**good, "operation": value}})
+                with self.assertRaises(AipError) as failure:
+                    method("j1")
+                self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+        self.assertFalse(any(call[0] == "/capabilities" for call in server.calls))
+
     def test_event_pages_enforce_opaque_cursor_and_polling_bounds(self):
         server = FakeServer()
         client = connect("http://aip", "t1", FP, transport=server)
