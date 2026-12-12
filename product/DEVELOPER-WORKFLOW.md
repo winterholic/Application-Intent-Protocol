@@ -34,3 +34,7 @@ aip service gen product/tests/fixtures/facereview-mysql/facereview.aip --wire de
 동일한 시작 정의와 테스트 fixture를 두 개 이상의 에이전트에 제공한다. task별 acceptance를 고정한다: 공개 읽기 추가, 타입이 있는 수정, durable operation, 권한 실패. 각 agent는 check → catalog/explain → gen → 격리 실행 → diagnostics → 최소 수정 → 재실행 순서로 진행한다. 기록: CLI/SDK/agent revision, 최초 성공 여부, 수정 횟수, 실제 테스트 성공 수, 토큰 사용량(측정 가능한 경우), 실행 시간과 정책 실패. 성공률 또는 토큰 절감은 실제 비교 결과가 생긴 뒤에만 주장한다.
 
 이 명령 예시의 fresh-checkout 실행은 이번 변경에서 수행하지 않았다. 지속 검증은 공식 CLI/SDK smoke와 같은 artifact에 연결해야 한다.
+
+### Declaration versus deployed availability
+
+`aip service catalog` and `explain-operation` are offline definition reports: `availabilityScope: declared-only`, `adapterChecked: false`, `dependenciesChecked: false`. Generated SDK descriptors describe declarations, not a promise that every deployment implements them. The authenticated `/capabilities` catalog uses the same operation descriptors and fingerprint, but adds `availabilityScope: configured-route`, adapter name, and per-operation `available`. PostgreSQL and configured relational adapters use their own deployment checks. A non-PostgreSQL adapter without a synchronous operation handler reports sync operations unavailable, while durable jobs require a configured provider, worker and authenticator. A true value is neither authorization nor a dependency health check, nor proof that every declared transition, expression or extension callback is supported. Use the actual route response and the adapter support documentation for those details. Existing generated SDK fingerprints are unchanged.

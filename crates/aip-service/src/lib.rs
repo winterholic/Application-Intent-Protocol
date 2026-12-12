@@ -1064,6 +1064,7 @@ fn definition_catalog(facts: &Value, wire: Wire) -> Value {
     json!({
         "ok":true, "catalogVersion":"aip-definition-catalog/1", "scope":"local-definition",
         "authorization":"checked-at-runtime", "deploymentChecked":false,
+        "availabilityScope":"declared-only", "adapterChecked":false, "dependenciesChecked":false,
         "idWire":wire.id_wire().label(),
         "executionDigest":spike_v1_fixture::digest(facts),
         "contractFingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
@@ -1266,6 +1267,7 @@ fn explain_operation(facts: &Value, name: &str, wire: Wire) -> Result<Value, Val
         "contract":descriptor,
         "executed":false,"authorizationChecked":false,"deploymentChecked":false,
         "inputValidated":false,"costMeasured":false,
+        "availabilityScope":"declared-only","adapterChecked":false,"dependenciesChecked":false,
         "idempotencyKeyRequired":descriptor["lifetime"] == "durable"
     }))
 }
@@ -3006,6 +3008,9 @@ mod binding_generation_tests {
         let catalog = definition_catalog(&facts, Wire::Decimal);
         assert!(!catalog.to_string().contains("private_test"));
         assert_eq!(catalog["deploymentChecked"], false);
+        assert_eq!(catalog["availabilityScope"], "declared-only");
+        assert_eq!(catalog["adapterChecked"], false);
+        assert_eq!(catalog["dependenciesChecked"], false);
         assert_eq!(catalog["readOnlyContractFingerprint"], spike_v5_sdk::contract_fingerprint_with_extensions(&facts, IdWire::DecimalString));
         assert_eq!(catalog["readDescriptors"], spike_v5_sdk::read_descriptors(&facts));
     }

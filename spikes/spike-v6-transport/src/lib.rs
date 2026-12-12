@@ -51,12 +51,43 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio_postgres::Client;
 
-fn capability_available(operation: &Value, worker_configured: bool, authenticator_configured: bool, deployment_configured: bool) -> bool {
-    if operation["lifetime"] == "durable" {
-        worker_configured && authenticator_configured && deployment_configured
-    } else {
-        worker_configured
+fn capability_available(operation: &Value, worker_configured: bool, authenticator_configured: bool, durable_configured: bool, sync_supported: bool) -> bool {
+    match operation["lifetime"].as_str() {
+        Some("durable") => worker_configured && authenticator_configured && durable_configured,
+        Some("sync") => worker_configured && sync_supported,
+        _ => false,
     }
+}
+
+// Describe route availability, not permission, dependency health or every
+// feature within an operation. The generated definition fingerprint is kept
+// separate from this deployment-specific metadata.
+fn capability_catalog(facts: &Value, runtime: &server::Runtime) -> Value {
+    let relational = runtime.infrastructure.relational.as_ref();
+    let durable_configured = if relational.is_some() {
+        runtime.infrastructure.relational_jobs.is_some()
+    } else {
+        runtime.deployment.is_some() && durable::enabled(facts)
+    };
+    let mut operations = spike_v5_sdk::operation_descriptors(facts);
+    for operation in operations.as_object_mut().unwrap().values_mut() {
+        operation["available"] = json!(capability_available(
+            operation, runtime.extensions.is_some(), runtime.authenticator.is_some(),
+            durable_configured, relational.is_none(),
+        ));
+        operation["authorization"] = json!("checked-on-call");
+    }
+    let mut catalog = json!({
+        "ok":true,"catalogVersion":"aip-capabilities/1","operations":operations,
+        "infrastructure":runtime.infrastructure.catalog(),
+        "adapter":relational.map_or("postgres", |backend| backend.adapter()),
+        "availabilityScope":"configured-route",
+        "dependenciesChecked":false
+    });
+    if let Some(protocol) = PROTOCOL_VERSION.get() {
+        catalog["protocol"] = json!(protocol);
+    }
+    catalog
 }
 
 struct RelationalWriteActionHost {
@@ -1967,6 +1998,23 @@ async fn serve_request(
         None
     };
     if let Some(backend) = runtime.infrastructure.relational.clone() {
+        if path == "/capabilities" {
+            // A configured adapter must pass its own deployment/readiness
+            // fence, not fall through to PostgreSQL or a fake read result.
+            match tokio::time::timeout_at(deadline, backend.ready()).await {
+                Ok(Ok(())) => {}
+                Ok(Err(code)) => return reply(&mut w, &err(code, "capability deployment check failed")).await,
+                Err(_) => return reply(&mut w, &err("WIRE.DB_UNAVAILABLE", "capability deployment check timed out")).await,
+            }
+            if session.as_ref().is_some_and(|session| session.remaining_ms() == 0) {
+                return reply(&mut w, &err("WIRE.TOKEN_EXPIRED", "capability session expired")).await;
+            }
+            let mut result = capability_catalog(&facts, &runtime);
+            if let Some(fingerprint) = contract_fingerprint.as_ref() {
+                result["contractFingerprint"] = json!(&**fingerprint);
+            }
+            return reply(&mut w, &result.to_string()).await;
+        }
         if path.starts_with("/jobs/") || path == "/events/read" || path.starts_with("/messages/") || path.starts_with("/files/") {
             let Some(jobs) = &runtime.infrastructure.relational_jobs else {
                 return reply(&mut w, &err("WIRE.ADAPTER_UNSUPPORTED", "durable job adapter가 설정되지 않음")).await;
@@ -2164,19 +2212,7 @@ async fn serve_request(
     } else if managed {
         durable::handle(&mut db, &runtime, &facts, wire, &path, &body, session.as_ref().unwrap().durable.as_ref().unwrap()).await
     } else if path == "/capabilities" {
-        let mut operations = spike_v5_sdk::operation_descriptors(&facts);
-        for operation in operations.as_object_mut().unwrap().values_mut() {
-            operation["available"] =
-                json!(capability_available(operation, runtime.extensions.is_some(), runtime.authenticator.is_some(), runtime.deployment.is_some()));
-            operation["authorization"] = json!("checked-on-call");
-        }
-        let mut catalog =
-            json!({"ok":true,"catalogVersion":"aip-capabilities/1","operations":operations,"infrastructure":runtime.infrastructure.catalog()});
-        // Optional field (the contract document only gains optional keys within a protocol major): absent when the host did not set it.
-        if let Some(protocol) = PROTOCOL_VERSION.get() {
-            catalog["protocol"] = json!(protocol);
-        }
-        catalog
+        capability_catalog(&facts, &runtime)
     } else if path == "/operation" {
         let operation_deadline =
             std::time::Duration::from_millis(facts["operations"][body["operation"].as_str().unwrap()]["deadlineMs"].as_u64().unwrap());
@@ -2377,12 +2413,17 @@ mod capability_tests {
     fn durable_operation_capabilities_require_worker_authenticator_and_deployment() {
         let sync = json!({"lifetime":"sync"});
         let durable = json!({"lifetime":"durable"});
-        assert!(capability_available(&sync, true, false, false));
-        assert!(!capability_available(&sync, false, true, true));
-        assert!(!capability_available(&durable, false, true, true));
-        assert!(!capability_available(&durable, true, false, true));
-        assert!(!capability_available(&durable, true, true, false));
-        assert!(capability_available(&durable, true, true, true));
+        assert!(capability_available(&sync, true, false, false, true));
+        assert!(!capability_available(&sync, false, true, true, true));
+        assert!(!capability_available(&durable, false, true, true, true));
+        assert!(!capability_available(&durable, true, false, true, true));
+        assert!(!capability_available(&durable, true, true, false, true));
+        assert!(capability_available(&durable, true, true, true, true));
+        // A non-PG backend has its own jobs provider but no sync operation route.
+        assert!(!capability_available(&sync, true, true, true, false));
+        assert!(capability_available(&durable, true, true, true, false));
+        assert!(!capability_available(&durable, true, true, false, false));
+        assert!(!capability_available(&json!({}), true, true, true, true));
     }
 
     #[tokio::test]
