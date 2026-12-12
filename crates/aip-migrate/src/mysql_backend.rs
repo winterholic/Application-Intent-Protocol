@@ -31,6 +31,31 @@ fn reject(code: &'static str, msg: &str) -> Reject {
     Reject { code, msg: msg.into() }
 }
 
+/// Both direct and transactional worker reads must distinguish SQL NULL
+/// from a missing cell or conversion failure and enforce the same output cap.
+pub(crate) fn decode_read_rows(rows: Vec<Row>, plan: &Plan) -> Result<Vec<Value>, Reject> {
+    let mut bytes = 0usize;
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let cell = row.get_opt::<Option<String>, _>(0)
+            .ok_or_else(|| reject("WIRE.INTERNAL", "결과 열 누락"))?
+            .map_err(|_| reject("WIRE.INTERNAL", "결과 열 형식 오류"))?;
+        let value = match cell {
+            Some(text) => {
+                bytes = bytes.saturating_add(text.len());
+                if bytes > MAX_OUTPUT_BYTES {
+                    return Err(reject("WIRE.OUTPUT_TOO_LARGE", "응답이 상한을 넘음"));
+                }
+                serde_json::from_str(&text).map_err(|_| reject("WIRE.INTERNAL", "결과 JSON 해석 실패"))?
+            }
+            None if plan.null_is_denied => return Err(reject("WIRE.ACCESS_DENIED", "집계 접근 권한 없음")),
+            None => Value::Null,
+        };
+        out.push(spike_v2_read::mysql_rows::normalize(value, &plan.output_type)?);
+    }
+    Ok(out)
+}
+
 impl MysqlBackend {
     pub fn new(driver: MysqlDriver, fence: MysqlDeploymentFence) -> Self {
         Self { driver, fence }
@@ -250,26 +275,7 @@ impl RelationalBackend for MysqlBackend {
                 }
             };
             let _ = tx.commit().await;
-            let mut bytes = 0usize;
-            let mut out = Vec::with_capacity(rows.len());
-            for row in rows {
-                let cell: Option<Option<String>> = row.get_opt(0).and_then(Result::ok);
-                match cell.flatten() {
-                    Some(text) => {
-                        bytes += text.len();
-                        if bytes > MAX_OUTPUT_BYTES {
-                            return Err(Reject {
-                                code: "WIRE.OUTPUT_TOO_LARGE", msg: format!("응답이 {} bytes 상한을 넘음", MAX_OUTPUT_BYTES)
-                            });
-                        }
-                        let value: Value = serde_json::from_str(&text).map_err(|_| reject("WIRE.INTERNAL", "결과 JSON 해석 실패"))?;
-                        out.push(spike_v2_read::mysql_rows::normalize(value, &plan.output_type)?);
-                    }
-                    None if plan.null_is_denied => return Err(reject("WIRE.ACCESS_DENIED", "집계 접근 권한 없음")),
-                    None => out.push(Value::Null),
-                }
-            }
-            Ok(out)
+            decode_read_rows(rows, plan)
         })
     }
 }

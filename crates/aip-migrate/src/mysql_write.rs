@@ -36,10 +36,46 @@ pub struct MysqlWorkerWrite {
     request_text: String,
     principal: String,
     caller: Caller,
+    wire: IdWire,
     expires: std::time::Instant,
     allowed: BTreeSet<String>,
     touched: BTreeMap<String, BTreeSet<EntityId>>,
     poisoned: Option<Reject>,
+}
+
+/// A callback grant names one operation, never an arbitrary read plan or
+/// a polymorphic write envelope. Check before invoking either planner.
+fn validate_worker_request(transition: &str, request: &Value) -> Result<(), Reject> {
+    let (resource, action) = transition.split_once('.').ok_or_else(|| bad("worker access name malformed"))?;
+    let object = request.as_object().ok_or_else(|| bad("worker request must be an object"))?;
+    if resource == "read" {
+        if request["read"].as_str() != Some(action) || object.contains_key("aggregate") || object.contains_key("report") {
+            return rej("WIRE.ACCESS_NOT_DECLARED", "worker read request does not match declared resource");
+        }
+    } else if resource == "create" {
+        spike_v3_write::keys(object, &["atomic"], "worker create request")?;
+        let ops = request["atomic"].as_array().filter(|ops| ops.len() == 1).ok_or_else(|| bad("worker create requires one operation"))?;
+        let op = ops[0].as_object().ok_or_else(|| bad("worker create operation malformed"))?;
+        spike_v3_write::keys(op, &["create", "values"], "worker create operation")?;
+        if ops[0]["create"].as_str() != Some(action) {
+            return rej("WIRE.ACCESS_NOT_DECLARED", "worker create request does not match declared resource");
+        }
+    } else {
+        spike_v3_write::keys(object, &["apply", "target", "values", "expect", "input"], "worker apply request")?;
+        if request["apply"].as_str() != Some(transition) {
+            return rej("WIRE.ACCESS_NOT_DECLARED", "worker apply request does not match declared transition");
+        }
+        let target = request["target"].as_object().ok_or_else(|| bad("worker target must be an object"))?;
+        spike_v3_write::keys(target, &["ids"], "worker target")?;
+        if request["target"]["ids"].as_array().is_none_or(Vec::is_empty) {
+            return Err(bad("worker apply requires explicit ids"));
+        }
+    }
+    Ok(())
+}
+
+fn worker_deadline() -> Reject {
+    Reject { code: "WIRE.DEADLINE_EXCEEDED", msg: "worker write deadline exceeded".into() }
 }
 
 impl RelationalWorkerWrite for MysqlWorkerWrite {
@@ -51,6 +87,14 @@ impl RelationalWorkerWrite for MysqlWorkerWrite {
         wire: IdWire,
     ) -> BackendFuture<'a, Result<Value, Reject>> {
         Box::pin(async move {
+            if let Some(error) = &self.poisoned {
+                return Err(Reject { code: error.code, msg: error.msg.clone() });
+            }
+            if wire != self.wire {
+                return rej("WIRE.BAD_REQUEST", "worker callback wire differs from session");
+            }
+            let deadline = tokio::time::Instant::from_std(self.expires);
+            let outcome = tokio::time::timeout_at(deadline, async {
             // The principal was captured by the server before the transaction started. Never use an actor from a
             // callback message (or another adapter caller) to evaluate the transition policy.
             let authoritative_caller = Caller { actor_id: self.caller.actor_id, now: self.caller.now.clone() };
@@ -60,6 +104,7 @@ impl RelationalWorkerWrite for MysqlWorkerWrite {
             if !self.allowed.contains(transition) {
                 return Err(Reject { code: "WIRE.ACCESS_NOT_DECLARED", msg: "전이가 worker write grant에 없음".into() });
             }
+            validate_worker_request(transition, request)?;
             if resource == "read" {
                 // `ctx.data.read`: the public read under the caller's row policies, run in this transaction so it sees the same snapshot
                 // the following patch is checked against. It writes nothing, so a refusal does not poison the transaction.
@@ -71,23 +116,22 @@ impl RelationalWorkerWrite for MysqlWorkerWrite {
                     .ok_or_else(|| Reject { code: "WIRE.INTERNAL", msg: "write transaction 없음".into() })?;
                 let params: Vec<MyValue> =
                     plan.params.iter().map(|value| value.as_ref().map_or(MyValue::NULL, |text| text.as_str().into())).collect();
-                let rows: Vec<Row> = tx.exec(plan.sql.as_str(), params).await.map_err(|error| classify("ctx.data.read", &error))?;
-                let mut bytes = 0usize;
-                let mut out = Vec::with_capacity(rows.len());
-                for row in rows {
-                    match row.get_opt::<Option<String>, _>(0).and_then(Result::ok).flatten() {
-                        Some(text) => {
-                            bytes += text.len();
-                            if bytes > spike_v2_read::plan::MAX_OUTPUT_BYTES {
-                                return Err(Reject { code: "WIRE.OUTPUT_TOO_LARGE", msg: "ctx.data.read 응답이 상한을 넘음".into() });
-                            }
-                            let value: Value =
-                                serde_json::from_str(&text).map_err(|_| Reject { code: "WIRE.INTERNAL", msg: "결과 JSON 해석 실패".into() })?;
-                            out.push(spike_v2_read::mysql_rows::normalize(value, &plan.output_type)?);
-                        }
-                        None => out.push(Value::Null),
+                let rows: Vec<Row> = match tokio::time::timeout(std::time::Duration::from_millis(plan.deadline_ms as u64), tx.exec(plan.sql.as_str(), params)).await {
+                    Ok(Ok(rows)) => rows,
+                    Ok(Err(error)) => {
+                        let rejection = classify("ctx.data.read", &error);
+                        self.poisoned = Some(Reject { code: rejection.code, msg: rejection.msg.clone() });
+                        return Err(rejection);
                     }
-                }
+                    Err(_) => {
+                        self.poisoned = Some(worker_deadline());
+                        return Err(worker_deadline());
+                    }
+                };
+                let out = match crate::mysql_backend::decode_read_rows(rows, &plan) {
+                    Ok(out) => out,
+                    Err(error) => return Err(error),
+                };
                 return Ok(json!({"rows": spike_v2_read::id_wire::encode_rows(out, &plan.output_type, wire)?}));
             }
             if resource == "create" {
@@ -151,6 +195,17 @@ impl RelationalWorkerWrite for MysqlWorkerWrite {
                 self.poisoned.get_or_insert_with(|| Reject { code: error.code, msg: error.msg.clone() });
             }
             result
+            }).await;
+            match outcome {
+                Ok(result) => result,
+                Err(_) => {
+                    self.poisoned = Some(worker_deadline());
+                    // Cancelling a driver future does not prove the statement
+                    // did not run. Drop the fenced transaction; never commit it.
+                    self.tx.take();
+                    Err(worker_deadline())
+                }
+            }
         })
     }
 
@@ -177,15 +232,17 @@ impl RelationalWorkerWrite for MysqlWorkerWrite {
                 },
                 touched: std::mem::take(&mut self.touched),
             };
-            session.run_checks(&self.caller).await?;
             let result = if output.get("ok").is_some() { output } else { json!({"ok": true, "output": output, "tags": []}) };
-            session
-                .run(
+            let prepare_deadline = tokio::time::Instant::from_std(self.expires - std::time::Duration::from_millis(spike_v3_write::COMMIT_MARGIN_MS));
+            tokio::time::timeout_at(prepare_deadline, async {
+                session.run_checks(&self.caller).await?;
+                session.run(
                     "worker 멱등 기록",
                     &format!("INSERT INTO {} (principal, idem_key, request, result) VALUES (?, ?, ?, CAST(? AS JSON))", meta_table("aip_idem")),
                     &[Some(self.principal), Some(self.key), Some(self.request_text), Some(result.to_string())],
-                )
-                .await?;
+                ).await?;
+                Ok::<(), Reject>(())
+            }).await.map_err(|_| worker_deadline())??;
             drop(session);
             let left = self.expires.saturating_duration_since(std::time::Instant::now());
             if left < std::time::Duration::from_millis(spike_v3_write::COMMIT_MARGIN_MS) {
@@ -241,6 +298,7 @@ pub async fn begin_worker_write(
         .filter(|ms| *ms > 0 && *ms <= 30_000)
         .ok_or_else(|| Reject { code: "WIRE.UNSUPPORTED", msg: "worker write deadline 계약 오류".into() })?;
     let expires = std::time::Instant::now() + std::time::Duration::from_millis(deadline_ms);
+    tokio::time::timeout_at(tokio::time::Instant::from_std(expires), async {
     let mut fenced = driver.begin_fenced_write_transaction(fence, true).await.map_err(|error| Reject {
         code: if error.code == "MIGRATE.DRIFT_DETECTED" { "WIRE.DEPLOYMENT_CHANGED" } else { "WIRE.DB_UNAVAILABLE" },
         msg: "MySQL write fence 거부".into(),
@@ -283,11 +341,13 @@ pub async fn begin_worker_write(
         request_text,
         principal,
         caller: saved_caller,
+        wire,
         expires,
         allowed,
         touched: BTreeMap::new(),
         poisoned: None,
     })))
+    }).await.map_err(|_| worker_deadline())?
 }
 
 const WRITE_DEADLINE_MS: u64 = spike_v3_write::WRITE_DEADLINE_MS;
@@ -2960,5 +3020,33 @@ mod authorization_result_boundary_tests {
         assert_eq!(require_compose_identities(&[a,b], &[a]).unwrap_err().code, "WIRE.MISSING_TARGET");
         assert_eq!(require_compose_identities(&[a,b], &[a,a]).unwrap_err().code, "WIRE.CONFLICT");
         assert_eq!(require_compose_identities(&[a,b], &[a,c]).unwrap_err().code, "WIRE.CONFLICT");
+    }
+}
+
+#[cfg(test)]
+mod worker_grant_envelope_tests {
+    use super::*;
+
+    #[test]
+    fn callback_cannot_substitute_another_operation_or_resource() {
+        for (grant, request) in [
+            ("read.Item", json!({"read":"Item","select":["id"]})),
+            ("create.Item", json!({"atomic":[{"create":"Item","values":{"name":"a"}}]})),
+            ("Item.touch", json!({"apply":"Item.touch","target":{"ids":["1"]}})),
+        ] {
+            assert!(validate_worker_request(grant, &request).is_ok());
+        }
+        for (grant, request) in [
+            ("read.Item", json!({"read":"Secret","select":["id"]})),
+            ("read.Item", json!({"read":"Item","aggregate":"Secret.total"})),
+            ("read.Item", json!({"aggregate":"Item.total"})),
+            ("create.Item", json!({"atomic":[{"create":"Item","compose":"Secret","values":{}}]})),
+            ("create.Item", json!({"atomic":[{"create":"Other","values":{}}]})),
+            ("Item.touch", json!({"apply":"Item.touch","target":{"ids":["1"]},"atomic":[{"apply":"Secret.erase","target":{"ids":["1"]}}]})),
+            ("Item.touch", json!({"apply":"Item.touch","target":{"ids":["1"],"where":[]}})),
+            ("Item.touch", json!({"apply":"Item.touch","target":{"ids":[]}})),
+        ] {
+            assert!(validate_worker_request(grant, &request).is_err(), "{grant}: {request}");
+        }
     }
 }
