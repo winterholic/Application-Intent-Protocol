@@ -172,6 +172,59 @@ impl EffectJournal {
     }
 }
 
+/// One key-ring snapshot for a relational read, from filter preparation
+/// through output decoding. Never return raw encrypted frames because the
+/// process has no runtime key. Shared by HTTP, durable jobs and subscriptions.
+pub(crate) struct ReadCrypto {
+    crypto: Option<Arc<RuntimeCrypto>>,
+}
+
+impl ReadCrypto {
+    pub(crate) fn new(facts: &Value) -> Result<Self, Reject> {
+        Self::from_snapshot(facts, get_runtime_crypto())
+    }
+
+    fn from_snapshot(facts: &Value, crypto: Option<Arc<RuntimeCrypto>>) -> Result<Self, Reject> {
+        if crypto.is_none() && needs_crypto(facts) {
+            return Err(rej("WIRE.ENCRYPTION_UNAVAILABLE", "읽기 암호화 키를 사용할 수 없음"));
+        }
+        Ok(Self { crypto })
+    }
+
+    pub(crate) fn prepare(&self, facts: &Value, query: &mut Value, schema: &str) {
+        if let Some(crypto) = &self.crypto {
+            prepare_query_blind_index(facts, query, crypto, schema);
+        }
+    }
+
+    pub(crate) fn finish(
+        &self,
+        facts: &Value,
+        rows: Vec<Value>,
+        output_type: &Value,
+        wire: spike_v2_read::id_wire::IdWire,
+        schema: &str,
+    ) -> Result<Vec<Value>, Reject> {
+        let mut rows = spike_v2_read::id_wire::encode_rows(rows, output_type, wire)
+            .map_err(|error| rej(error.code, error.msg))?;
+        if let Some(crypto) = &self.crypto {
+            decrypt_rows(facts, &mut rows, output_type, crypto, schema)?;
+        } else if declares_encrypted_projection(output_type) {
+            // Defense in depth for stale or hand-built output metadata.
+            return Err(rej("WIRE.ENCRYPTION_UNAVAILABLE", "암호화 projection 키를 사용할 수 없음"));
+        }
+        Ok(rows)
+    }
+}
+
+pub(crate) fn declares_encrypted_projection(value: &Value) -> bool {
+    match value {
+        Value::Object(object) => object.contains_key("encrypted") || object.values().any(declares_encrypted_projection),
+        Value::Array(items) => items.iter().any(declares_encrypted_projection),
+        _ => false,
+    }
+}
+
 /// Decrypts encrypted fields in /read rows. Removes __aip_id and __aip_scope projection columns.
 pub fn decrypt_rows(facts: &Value, rows: &mut [Value], output_type: &Value, crypto: &RuntimeCrypto, schema: &str) -> Result<(), Reject> {
     for row in rows.iter_mut() {
@@ -578,5 +631,50 @@ mod bundle_op_tests {
         )
         .is_ok());
         assert!(reject_unsupported_bundle_ops(&json!({"compose": "Order", "targets": {"ids": ["1"]}, "steps": []})).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod read_crypto_tests {
+    use super::*;
+    use spike_v2_read::id_wire::IdWire;
+
+    fn facts() -> Value {
+        json!({"resources":{"Secret":{"fields":{"email":{"ty":"Email","encrypted":{"scope":{"kind":"service"},"lookup":"eq"}}}}}})
+    }
+
+    fn output_type() -> Value {
+        json!({"rows":{"email":{"ty":"Email","resource":"Secret","encrypted":{"scope":{"kind":"service"},"lookup":"eq"}}}})
+    }
+
+    #[test]
+    fn read_crypto_fails_closed_without_keys_and_with_corrupted_cells() {
+        let facts = facts();
+        assert_eq!(ReadCrypto::from_snapshot(&facts, None).err().unwrap().code, "WIRE.ENCRYPTION_UNAVAILABLE");
+        let plain = ReadCrypto::from_snapshot(&json!({}), None).unwrap();
+        assert_eq!(plain.finish(&json!({}), vec![json!({"email":"frame"})], &output_type(), IdWire::Legacy, "test").unwrap_err().code,
+            "WIRE.ENCRYPTION_UNAVAILABLE");
+        let read = ReadCrypto::from_snapshot(&facts, Some(default_test_crypto())).unwrap();
+        assert_eq!(read.finish(&facts, vec![json!({"__aip_id":"7","email":"not-a-frame"})], &output_type(), IdWire::Legacy, "test").unwrap_err().code,
+            "WIRE.ENCRYPTION_CORRUPTED");
+    }
+
+    #[test]
+    fn same_key_snapshot_prepares_blind_filter_and_opens_authenticated_cells() {
+        let facts = facts();
+        let crypto = default_test_crypto();
+        let read = ReadCrypto::from_snapshot(&facts, Some(crypto.clone())).unwrap();
+        let mut query = json!({"read":"Secret","filter":[{"field":"email","op":"eq","value":"test@example.com"}]});
+        read.prepare(&facts, &mut query, "test");
+        let ctx = BlindIndexContext { schema:"test", resource:"Secret", field:"email", scope_kind:"service", scope_id:"global" };
+        let tags = crypto.fp_keys.blind_tags(&ctx, b"test@example.com").unwrap();
+        assert_eq!(query["filter"][0]["value"], json!(tags[0]));
+        let ctx = CellContext { schema:"test", resource:"Secret", field:"email", row_id:"7", scope_kind:"service", scope_id:"global" };
+        let frame = crypto.data_keys["dek1:1"].seal(&ctx, b"test@example.com").unwrap();
+        let rows = vec![json!({"__aip_id":"7","__aip_scope":"global","email":frame}),json!({"__aip_id":"8","email":null})];
+        let out = read.finish(&facts, rows, &output_type(), IdWire::Legacy, "test").unwrap();
+        assert_eq!(out, vec![json!({"email":"test@example.com"}),json!({"email":null})]);
+        let bad = vec![json!({"__aip_id":"8","email":frame})];
+        assert_eq!(read.finish(&facts,bad,&output_type(),IdWire::Legacy,"test").unwrap_err().code,"WIRE.ENCRYPTION_CORRUPTED");
     }
 }

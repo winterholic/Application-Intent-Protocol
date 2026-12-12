@@ -42,7 +42,7 @@ pub mod wire_codes;
 pub mod write_extension;
 use serde_json::{json, Value};
 use spike_v2_read::backend::{RelationalWorkerWrite, RelationalWorkerWriteStart};
-use spike_v2_read::id_wire::{emit_entity_id, encode_rows, IdWire};
+use spike_v2_read::id_wire::{emit_entity_id, IdWire};
 use spike_v2_read::plan::{plan_read_with_wire, Caller, Reject};
 use spike_v2_read::{execute, sqlgen};
 use spike_v3_write::{apply_in_with_wire, checks_in, classify_write_error, Knobs};
@@ -620,23 +620,19 @@ pub async fn handle(db: &mut Client, facts: &Value, path: &str, body: &Value, ca
     match path {
         "/read" => {
             let mut query = body["query"].clone();
-            if let Some(crypto) = encryption::get_runtime_crypto() {
-                let s = sqlgen::schema();
-                encryption::prepare_query_blind_index(facts, &mut query, &crypto, s);
-            }
+            let s = sqlgen::schema();
+            let crypto = match encryption::ReadCrypto::new(facts) {
+                Ok(crypto) => crypto,
+                Err(e) => return err(Reject { code: e.code, msg: e.msg }),
+            };
+            crypto.prepare(facts, &mut query, s);
             match plan_read_with_wire(facts, &query, caller, wire) {
                 Ok(p) => match tokio::time::timeout(std::time::Duration::from_millis(p.deadline_ms), execute(db, &p)).await {
                     Ok(Ok(rows)) => {
-                        let mut rows = match encode_rows(rows, &p.output_type, wire) {
+                        let rows = match crypto.finish(facts, rows, &p.output_type, wire, s) {
                             Ok(rows) => rows,
-                            Err(e) => return err(e),
+                            Err(e) => return err(Reject { code: e.code, msg: e.msg }),
                         };
-                        if let Some(crypto) = encryption::get_runtime_crypto() {
-                            let s = sqlgen::schema();
-                            if let Err(rej) = encryption::decrypt_rows(facts, &mut rows, &p.output_type, &crypto, s) {
-                                return err(Reject { code: rej.code, msg: rej.msg });
-                            }
-                        }
                         // 현재 Ctx는 now를 반드시 이 값으로 바인딩한다. 같은 값의 일반 필터는 보수적으로 미캐시.
                         let time_dependent = p.params.iter().any(|v| v.as_deref() == Some(caller.now.as_str()));
                         json!({ "ok": true, "rows": rows, "deps": p.deps, "maxAgeMs": if time_dependent { 0 } else { READ_CACHE_MS } })

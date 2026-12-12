@@ -94,6 +94,9 @@ pub(crate) fn data_error(code: &str) -> &'static str {
         "WIRE.FIELD_NOT_EXPOSED" => "WIRE.FIELD_NOT_EXPOSED",
         "WIRE.UNSUPPORTED" => "WIRE.UNSUPPORTED",
         "WIRE.ADAPTER_UNSUPPORTED" => "WIRE.ADAPTER_UNSUPPORTED",
+        "WIRE.ENCRYPTION_UNAVAILABLE" => "WIRE.ENCRYPTION_UNAVAILABLE",
+        "WIRE.ENCRYPTION_CORRUPTED" => "WIRE.ENCRYPTION_CORRUPTED",
+        "WIRE.ENCRYPTED_FIELD_NOT_QUERYABLE" => "WIRE.ENCRYPTED_FIELD_NOT_QUERYABLE",
         code => step_error(code),
     }
 }
@@ -756,12 +759,24 @@ pub(crate) async fn read_as_subscriber(
         now
     };
     let caller = Caller { actor_id: Some(grant.actor_id), now };
-    let plan = spike_v2_read::plan::plan_read_with_wire(facts, query, &caller, wire).map_err(|e| e.code)?;
+    let crypto = crate::encryption::ReadCrypto::new(facts).map_err(|e| e.code)?;
+    let s = schema(rt)?;
+    let mut request = query.clone();
+    crypto.prepare(facts, &mut request, s);
+    let plan = spike_v2_read::plan::plan_read_with_wire(facts, &request, &caller, wire).map_err(|e| e.code)?;
     let rows = tokio::time::timeout(Duration::from_millis(plan.deadline_ms), spike_v2_read::execute(&mut db, &plan))
         .await
         .map_err(|_| "WIRE.DEADLINE_EXCEEDED")?
         .map_err(|e| e.code)?;
-    let rows = spike_v2_read::id_wire::encode_rows(rows, &plan.output_type, wire).map_err(|e| e.code)?;
+    let rows = crypto.finish(facts, rows, &plan.output_type, wire, s).map_err(|e| e.code)?;
+    // Do not send a subscription result after the token or durable grant was
+    // revoked during a long read. This is a delivery fence, not a shared snapshot.
+    if session.remaining_ms() == 0 {
+        return Err("WIRE.TOKEN_EXPIRED");
+    }
+    let tx = db.transaction().await.map_err(db_error)?;
+    guard(&tx, rt, grant).await?;
+    tx.commit().await.map_err(db_error)?;
     let _ = db.release().await;
     Ok(Value::Array(rows))
 }
@@ -1737,6 +1752,22 @@ pub(crate) fn nested_job_capabilities(
     Ok(child_caps)
 }
 
+fn unsupported_encrypted_job_write(facts: &Value, op: &str, name: &str, input: &Value) -> bool {
+    if !matches!(op, "apply" | "create") || !crate::encryption::needs_crypto(facts) {
+        return false;
+    }
+    if op == "create" || ["values", "expect", "input"].iter().any(|key| input.get(*key).is_some()) {
+        return true;
+    }
+    let Some((resource, transition)) = name.split_once('.') else { return false };
+    let encrypted = |resource: &str| {
+        facts["resources"][resource]["fields"].as_object().is_some_and(|fields| fields.values().any(|field| field.get("encrypted").is_some()))
+    };
+    encrypted(resource) || facts["resources"][resource]["transitions"][transition]["effects"].as_array().into_iter().flatten().any(|effect| {
+        ["create", "update", "delete"].iter().filter_map(|kind| effect[*kind].as_str()).any(encrypted)
+    })
+}
+
 impl Host {
     async fn authorize_active(&self, tx: &tokio_postgres::Transaction<'_>) -> Result<Caller> {
         authorize_chain(tx, &self.facts, &self.lease.operation, &self.lease.input, &self.nested_authorizations, self.lease.actor, self.wire).await
@@ -1754,12 +1785,11 @@ impl Host {
             validate_http_effect_input(input, broker.is_webhook(name))?;
         }
         let read_only = op == "read" || op == "aggregate" || op == "files" && input["action"] == "get";
-        // Resolve both relational write forms before opening their transaction.
-        // The job host does not have the synchronous transport's field sealer.
-        // Fail closed for newly supported writes on encryption-bearing deployments.
-        if (op == "create" || op == "apply" && ["values", "expect", "input"].iter().any(|key| input.get(*key).is_some()))
-            && crate::encryption::needs_crypto(&self.facts)
-        {
+        // The job host lacks the product cell sealer. Keep the existing
+        // new-write restriction and close the legacy apply/effect bypass.
+        // Never let a declared transition write plaintext or audit encrypted
+        // resources through the unsealed prototype path.
+        if unsupported_encrypted_job_write(&self.facts, op, name, input) {
             return Err("WIRE.UNSUPPORTED");
         }
         let write_request = match op {
@@ -1796,7 +1826,7 @@ impl Host {
         if op == "read" || op == "aggregate" {
             // Reads have no effect journal. They run as the job principal with the same planner and budgets as /read.
             commit_active_read(tx, &s, &self.lease).await?;
-            let output = data_read(&mut db, &self.facts, op, name, input, &caller, self.wire).await?;
+            let output = data_read(&mut db, &self.facts, op, name, input, &caller, self.wire, &s).await?;
             // The read runs outside the lease-row transaction so long reads do not block heartbeats.
             // Recheck the deployment, lease and complete nested authorization chain before returning
             // data to the worker. This does not make policy evaluation and the read one snapshot.
@@ -2264,8 +2294,8 @@ impl Host {
     }
 }
 
-async fn data_read(db: &mut Client, facts: &Value, op: &str, name: &str, input: &Value, caller: &Caller, wire: IdWire) -> Result<Value> {
-    let request = if op == "aggregate" {
+async fn data_read(db: &mut Client, facts: &Value, op: &str, name: &str, input: &Value, caller: &Caller, wire: IdWire, schema: &str) -> Result<Value> {
+    let mut request = if op == "aggregate" {
         if !input.is_object() {
             return Err("WIRE.BAD_VALUE");
         }
@@ -2276,7 +2306,12 @@ async fn data_read(db: &mut Client, facts: &Value, op: &str, name: &str, input: 
         }
         input.clone()
     };
+    let crypto = crate::encryption::ReadCrypto::new(facts).map_err(|e| data_error(e.code))?;
+    crypto.prepare(facts, &mut request, schema);
     let plan = spike_v2_read::plan::plan_read_with_wire(facts, &request, caller, wire).map_err(|e| data_error(e.code))?;
+    if op == "aggregate" && crate::encryption::declares_encrypted_projection(&plan.output_type) {
+        return Err("WIRE.ENCRYPTED_FIELD_NOT_QUERYABLE");
+    }
     let rows = match tokio::time::timeout(Duration::from_millis(plan.deadline_ms), spike_v2_read::execute(db, &plan)).await {
         Ok(rows) => rows.map_err(|e| data_error(e.code))?,
         Err(_) => return Err("WIRE.DEADLINE_EXCEEDED"),
@@ -2284,13 +2319,36 @@ async fn data_read(db: &mut Client, facts: &Value, op: &str, name: &str, input: 
     if op == "aggregate" {
         return spike_v4_worker::aggregate_reply(rows).map_err(|error| error.code);
     }
-    let rows = spike_v2_read::id_wire::encode_rows(rows, &plan.output_type, wire).map_err(|e| data_error(e.code))?;
+    let rows = crypto.finish(facts, rows, &plan.output_type, wire, schema).map_err(|e| data_error(e.code))?;
     Ok(json!({"rows": rows}))
 }
 
 #[cfg(test)]
 mod safety_tests {
     use super::*;
+
+    #[test]
+    fn unsealed_job_writes_cannot_reach_encrypted_resource_or_effect_target() {
+        let facts = json!({"resources":{
+            "Secret":{"fields":{"value":{"encrypted":{"scope":{"kind":"service"}}}}},
+            "Public":{"fields":{"value":{"ty":"Int"}},"transitions":{
+                "touch":{},
+                "copy":{"effects":[{"create":"Secret","values":{}}]},
+                "update":{"effects":[{"update":"Secret","values":{}}]},
+                "delete":{"effects":[{"delete":"Secret","match":{}}]}
+            }}
+        }});
+        for name in ["Secret.touch","Public.copy","Public.update","Public.delete"] {
+            assert!(unsupported_encrypted_job_write(&facts,"apply",name,&json!({})));
+        }
+        assert!(!unsupported_encrypted_job_write(&facts,"apply","Public.touch",&json!({})));
+        assert!(unsupported_encrypted_job_write(&facts,"apply","Public.touch",&json!({"input":{}})));
+        assert!(unsupported_encrypted_job_write(&facts,"create","Public",&json!({})));
+        assert!(!unsupported_encrypted_job_write(&facts,"read","Secret",&json!({})));
+        for code in ["WIRE.ENCRYPTION_UNAVAILABLE","WIRE.ENCRYPTION_CORRUPTED","WIRE.ENCRYPTED_FIELD_NOT_QUERYABLE"] {
+            assert_eq!(data_error(code),code);
+        }
+    }
 
     /// 서버가 끝낸 backend의 연결로 열린 트랜잭션을 돌려준다. 클라이언트가 닫힘을 알아챈 뒤에만 돌려주므로 COMMIT은 나갈 수 없다.
     async fn transaction_on_a_terminated_backend(victim: &mut tokio_postgres::Client) -> tokio_postgres::Transaction<'_> {
