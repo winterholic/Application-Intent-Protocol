@@ -74,6 +74,18 @@ fn validate_worker_request(transition: &str, request: &Value) -> Result<(), Reje
     Ok(())
 }
 
+// All MySQL receipt consumers use the same fail-closed decoder. A placeholder
+// or malformed stored value is not proof that a request committed successfully.
+fn replay_receipt(text: &str) -> Result<Value, Reject> {
+    let mut result: Value = serde_json::from_str(text)
+        .map_err(|_| internal("저장된 멱등 결과를 읽을 수 없음"))?;
+    if !result.is_object() || result["ok"] != true {
+        return Err(internal("저장된 멱등 결과가 완료 상태가 아님"));
+    }
+    result["replayed"] = json!(true);
+    Ok(result)
+}
+
 fn worker_deadline() -> Reject {
     Reject { code: "WIRE.DEADLINE_EXCEEDED", msg: "worker write deadline exceeded".into() }
 }
@@ -322,14 +334,15 @@ pub async fn begin_worker_write(
             &[Some(principal.clone()), Some(key.to_string())],
         )
         .await?;
+    if rows.len() > 1 {
+        return Err(internal("중복 worker 멱등 결과"));
+    }
     if let Some(row) = rows.first() {
         if vtext(row.as_ref(0)).as_deref() != Some(request_text.as_str()) {
             return rej("WIRE.IDEMPOTENCY_MISMATCH", "같은 key에 다른 worker 요청");
         }
-        let Some(Ok(mut result)) = vtext(row.as_ref(1)).map(|text| serde_json::from_str::<Value>(&text)) else {
-            return rej("WIRE.INTERNAL", "저장된 worker 결과를 읽을 수 없음");
-        };
-        result["replayed"] = json!(true);
+        let text = vtext(row.as_ref(1)).ok_or_else(|| internal("저장된 worker 결과를 읽을 수 없음"))?;
+        let result = replay_receipt(&text)?;
         let _ = fenced.rollback().await;
         return Ok(RelationalWorkerWriteStart::Replay(result));
     }
@@ -2667,15 +2680,17 @@ async fn attempt(
         );
         match session.rows("멱등 조회", &sql, &[Some(principal.to_string()), Some(key.to_string())]).await {
             Ok(rows) => {
+                if rows.len() > 1 {
+                    return err(internal("중복 멱등 결과"));
+                }
                 if let Some(row) = rows.first() {
                     if vtext(row.as_ref(0)).as_deref() != Some(req_text) {
                         return json!({ "ok": false, "code": "WIRE.IDEMPOTENCY_MISMATCH", "msg": "같은 키에 다른 요청" });
                     }
-                    let Some(Ok(mut stored)) = vtext(row.as_ref(1)).map(|text| serde_json::from_str::<Value>(&text)) else {
-                        return json!({ "ok": false, "code": "WIRE.INTERNAL", "msg": "저장된 멱등 결과를 읽을 수 없음" });
+                    return match vtext(row.as_ref(1)) {
+                        Some(text) => replay_receipt(&text).unwrap_or_else(err),
+                        None => err(internal("저장된 멱등 결과를 읽을 수 없음")),
                     };
-                    stored["replayed"] = json!(true);
-                    return stored;
                 }
             }
             Err(e) => return err(e),
@@ -2774,13 +2789,7 @@ pub async fn handle_status(driver: &MysqlDriver, body: &Value, caller: &Caller, 
         Ok(Ok(Some((stored, _)))) if stored != request_text => {
             json!({ "ok": false, "code": "WIRE.IDEMPOTENCY_MISMATCH", "msg": "같은 키에 다른 요청" })
         }
-        Ok(Ok(Some((_, result)))) => match serde_json::from_str::<Value>(&result) {
-            Ok(mut value) => {
-                value["replayed"] = json!(true);
-                value
-            }
-            Err(_) => json!({ "ok": false, "code": "WIRE.INTERNAL", "msg": "저장된 멱등 결과를 읽을 수 없음" }),
-        },
+        Ok(Ok(Some((_, result)))) => replay_receipt(&result).unwrap_or_else(err),
         // Only "nothing committed at lookup time"; the write may still be running. Send the same key again to settle it.
         Ok(Ok(None)) => json!({ "ok": false, "code": "WIRE.NOT_FOUND" }),
         Ok(Err(_)) | Err(_) => json!({ "ok": false, "code": "WIRE.DB_UNAVAILABLE" }),
@@ -3048,5 +3057,19 @@ mod worker_grant_envelope_tests {
         ] {
             assert!(validate_worker_request(grant, &request).is_err(), "{grant}: {request}");
         }
+    }
+}
+
+#[cfg(test)]
+mod receipt_boundary_tests {
+    use super::*;
+
+    #[test]
+    fn replay_requires_a_completed_success_object() {
+        for text in ["null", "[]", "true", "42", "\"text\"", "{}", r#"{"ok":false}"#, r#"{"ok":"true"}"#, "{"] {
+            assert_eq!(replay_receipt(text).unwrap_err().code, "WIRE.INTERNAL", "{text}");
+        }
+        let result = replay_receipt(r#"{"ok":true,"output":{"value":1},"tags":[]}"#).unwrap();
+        assert_eq!(result, json!({"ok":true,"output":{"value":1},"tags":[],"replayed":true}));
     }
 }

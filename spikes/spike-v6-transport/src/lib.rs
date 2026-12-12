@@ -1029,6 +1029,46 @@ async fn serve_credentials<R: tokio::io::AsyncRead + Unpin>(
     reply_with_status(w, credential_auth::status_line(reply.status), &reply.body.to_string(), &extra).await;
 }
 
+// Revalidation must bind the actual resource identity and durable subject,
+// not only the numeric actor surrogate. A changed grant cannot settle or replay
+// an earlier invocation under a different identity.
+fn same_write_principal(original: &auth::Session, current: &auth::Session) -> bool {
+    original.actor_id == current.actor_id
+        && original.actor_resource_id == current.actor_resource_id
+        && match (&original.durable, &current.durable) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.issuer == b.issuer && a.subject == b.subject
+                && a.actor_id == b.actor_id && a.issued_at == b.issued_at,
+            _ => false,
+        }
+}
+
+async fn recheck_relational_write_principal(
+    runtime: &server::Runtime,
+    original: Option<&auth::Session>,
+    token: &str,
+    deadline: tokio::time::Instant,
+) -> Result<(), (&'static str, &'static str)> {
+    let Some(original) = original else {
+        return Err(("WIRE.UNAUTHENTICATED", "principal 재검증 실패"));
+    };
+    let Some(provider) = &runtime.authenticator else {
+        return Err(("WIRE.DB_UNAVAILABLE", "principal 재검증 실패"));
+    };
+    let verify_deadline = deadline.min(tokio::time::Instant::now() + server::DB_PREFLIGHT_TIMEOUT);
+    let current = match tokio::time::timeout_at(verify_deadline, provider.verify_session(token)).await {
+        Ok(result) => result,
+        Err(_) => return Err(("WIRE.DB_UNAVAILABLE", "principal 재검증 기한 초과")),
+    };
+    match current {
+        Ok(current) if current.remaining_ms() == 0 => Err(("WIRE.TOKEN_EXPIRED", "세션 만료")),
+        Ok(current) if same_write_principal(original, &current) => Ok(()),
+        Err(auth::AuthError::Expired) => Err(("WIRE.TOKEN_EXPIRED", "세션 만료")),
+        Err(auth::AuthError::Unavailable) => Err(("WIRE.DB_UNAVAILABLE", "principal 재검증 실패")),
+        _ => Err(("WIRE.UNAUTHENTICATED", "principal 재검증 실패")),
+    }
+}
+
 /// Runs one declared write extension in a relational transaction as the verified principal and answers with the wire body.
 ///
 /// The `/extension` write route and the first Socket.IO frame share this: the idempotent transaction start, the Mongo and Redis saga,
@@ -1064,6 +1104,9 @@ async fn run_relational_write_extension(
     };
     let session_write = match start {
         RelationalWorkerWriteStart::Replay(mut result) => {
+            if let Err((code, message)) = recheck_relational_write_principal(runtime, session, token, deadline).await {
+                return err(code, message);
+            }
             if let Some(fingerprint) = contract_fingerprint {
                 result["contractFingerprint"] = json!(fingerprint);
             }
@@ -1104,7 +1147,14 @@ async fn run_relational_write_extension(
         spike_v4_worker::write::invoke_write_action(&mut host, &mut worker, facts, name, &request["input"], &caller, wire),
     )
     .await;
-    worker.stop().await;
+    if worker.stop_checked().await.is_err() {
+        // Do not commit callback writes after an unconfirmed worker stop.
+        // External compensation failure still takes precedence.
+        if let spike_v4_worker::external::RollbackOutcome::Failed { steps } = host.effects.rollback().await {
+            return compensation_failed(&steps);
+        }
+        return err("WIRE.WORKER_FAILED", "worker 종료 확인 실패");
+    }
     let prepared = match output {
         Ok(Ok(prepared)) => prepared,
         Ok(Err(error)) => {
@@ -1134,20 +1184,7 @@ async fn run_relational_write_extension(
     tags.dedup();
     let result = json!({"ok":true,"output":prepared.output,"tags":tags});
     // Recheck the same server-verified principal before committing callback effects.
-    let current = match &runtime.authenticator {
-        Some(provider) => match tokio::time::timeout(server::DB_PREFLIGHT_TIMEOUT, provider.verify_session(token)).await {
-            Ok(result) => result,
-            Err(_) => Err(auth::AuthError::Unavailable),
-        },
-        None => Err(auth::AuthError::Unavailable),
-    };
-    let rejection = match current {
-        Ok(current) if Some(current.actor_id) == caller.actor_id => None,
-        Err(auth::AuthError::Expired) => Some(("WIRE.TOKEN_EXPIRED", "세션 만료")),
-        Err(auth::AuthError::Unavailable) => Some(("WIRE.DB_UNAVAILABLE", "principal 재검증 실패")),
-        _ => Some(("WIRE.UNAUTHENTICATED", "principal 재검증 실패")),
-    };
-    if let Some((code, message)) = rejection {
+    if let Err((code, message)) = recheck_relational_write_principal(runtime, session, token, deadline).await {
         if let spike_v4_worker::external::RollbackOutcome::Failed { steps } = host.effects.rollback().await {
             return compensation_failed(&steps);
         }
@@ -2460,5 +2497,30 @@ mod capability_tests {
 
         let mut received = vec![0; 128];
         assert!(tokio::time::timeout(std::time::Duration::from_millis(1), client.read(&mut received)).await.is_err());
+    }
+}
+
+#[cfg(test)]
+mod relational_write_principal_tests {
+    use super::*;
+
+    #[test]
+    fn revalidation_binds_resource_and_subject_not_just_actor_number() {
+        let expiry = i64::MAX;
+        let grant = |subject: &str| auth::DurablePrincipal {
+            issuer: "issuer".into(), subject: subject.into(), actor_id: 7, issued_at: 10, min_iat: 0,
+        };
+        let mut original = auth::Session::new_durable(grant("one"), expiry).unwrap();
+        original.actor_resource_id = Some("resource-one".into());
+        let mut same = auth::Session::new_durable(grant("one"), expiry).unwrap();
+        same.actor_resource_id = original.actor_resource_id.clone();
+        assert!(same_write_principal(&original, &same));
+        same.actor_resource_id = Some("resource-two".into());
+        assert!(!same_write_principal(&original, &same));
+        same.actor_resource_id = original.actor_resource_id.clone();
+        same.durable = Some(grant("two"));
+        assert!(!same_write_principal(&original, &same));
+        same.durable = None;
+        assert!(!same_write_principal(&original, &same));
     }
 }

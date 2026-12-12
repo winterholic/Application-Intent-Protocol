@@ -216,7 +216,11 @@ pub async fn apply_with_launch(
             prepare_write_in_until(&tx, &mut worker, facts, name, &request["input"], caller, wire, expires),
         )
         .await;
-        worker.stop().await;
+        // A valid output is insufficient if the worker has not been observed
+        // exiting. No COMMIT is sent on this path.
+        if worker.stop_checked().await.is_err() {
+            return failure("WIRE.WORKER_FAILED");
+        }
         let prepared = match prepared {
             Ok(Ok(prepared)) => prepared,
             Ok(Err(error)) => return super::err(before_commit_rejection(&tx, error)),
