@@ -809,6 +809,9 @@ pub(crate) async fn read_events(
     };
     let mut response = handle(&mut db, rt, facts, wire, "/events/read", &json!({"stream":stream,"after":after,"limit":limit}), grant).await;
     let _ = db.release().await;
+    if session.remaining_ms() == 0 {
+        return json!({"ok":false,"code":"WIRE.TOKEN_EXPIRED"});
+    }
     response["contractFingerprint"] = json!(spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire));
     response
 }

@@ -1243,6 +1243,7 @@ async fn start_watch_session(
     token: &str,
     socket_sid: &str,
     frame: socketio::WatchFrame,
+    admitted: &auth::Session,
 ) -> Result<Value, &'static str> {
     let busy = |code: &str| Ok(json!({"status":"error","code":code}));
     let Some(provider) = runtime.authenticator.as_ref() else { return Err("WIRE.UNAUTHENTICATED") };
@@ -1253,6 +1254,12 @@ async fn start_watch_session(
         Ok(Err(auth::AuthError::Unavailable)) | Err(_) => return busy("WIRE.DB_UNAVAILABLE"),
         Ok(Err(_)) => return Err("WIRE.UNAUTHENTICATED"),
     };
+    if admitted.remaining_ms() == 0 {
+        return Err("WIRE.TOKEN_EXPIRED");
+    }
+    if !same_write_principal(admitted, &session) {
+        return Err("WIRE.UNAUTHENTICATED");
+    }
     let principal = admission::principal(Some(&session));
     if let Some(admission) = runtime.admission.as_ref() {
         let Some(pool) = runtime.db_pool.as_ref() else { return busy("WIRE.DB_UNAVAILABLE") };
@@ -1911,8 +1918,8 @@ async fn serve_request(
                 eprintln!("{{\"event\":\"realtime_write_failed\",\"transport\":\"sse\",\"kind\":\"{:?}\"}}", error.kind());
                 return;
             }
-            let Some(token) = token else { return };
-            let _ = realtime::stream_sse(&mut w.writer, subscription.unwrap(), token, fingerprint.to_owned(), facts, runtime.clone(), wire).await;
+            let (Some(token), Some(admitted)) = (token, session) else { return };
+            let _ = realtime::stream_sse(&mut w.writer, subscription.unwrap(), token, admitted, fingerprint.to_owned(), facts, runtime.clone(), wire).await;
             return;
         }
         let ws_key = ws_key.as_deref().unwrap();
@@ -1933,24 +1940,40 @@ async fn serve_request(
             let admit_runtime = runtime.clone();
             let frame_runtime = runtime.clone();
             let frame_facts = facts.clone();
+            let admitted = Arc::new(std::sync::Mutex::new(session.map(Arc::new)));
+            let connect_admitted = admitted.clone();
             let _ = socketio::serve_with_handler(
                 io,
                 &options,
                 move |token: &str| -> socketio::AdmitFuture {
-                    let (token, runtime, slots) = (token.to_owned(), admit_runtime.clone(), browser_slots.clone());
-                    Box::pin(
-                        async move { realtime::admit_browser_token(&runtime, slots.as_deref(), &token).await.map(std::time::Duration::from_millis) },
-                    )
+                    let (token, runtime, slots, admitted) = (token.to_owned(), admit_runtime.clone(), browser_slots.clone(), connect_admitted.clone());
+                    Box::pin(async move {
+                        let current = realtime::admit_browser_session(&runtime, slots.as_deref(), &token).await?;
+                        let mut pinned = admitted.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                        if pinned.as_ref().is_some_and(|original| !same_write_principal(original, &current)) {
+                            return Err("WIRE.UNAUTHENTICATED");
+                        }
+                        let remaining = current.remaining_ms();
+                        if remaining == 0 {
+                            return Err("WIRE.TOKEN_EXPIRED");
+                        }
+                        *pinned = Some(Arc::new(current));
+                        Ok(std::time::Duration::from_millis(remaining))
+                    })
                 },
                 move |token, sid, frame| -> socketio::FrameFuture {
                     let (token, sid, runtime, facts) = (token, sid, frame_runtime.clone(), frame_facts.clone());
-                    Box::pin(async move { start_watch_session(&runtime, &facts, wire, &token, &sid, frame).await })
+                    let admitted = admitted.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+                    Box::pin(async move {
+                        let admitted = admitted.ok_or("WIRE.UNAUTHENTICATED")?;
+                        start_watch_session(&runtime, &facts, wire, &token, &sid, frame, &admitted).await
+                    })
                 },
             )
             .await;
             return;
         }
-        let _ = realtime::stream_ws(io, token, browser_slots, fingerprint.to_owned(), facts, runtime.clone(), wire).await;
+        let _ = realtime::stream_ws(io, token, browser_slots, session, fingerprint.to_owned(), facts, runtime.clone(), wire).await;
         return;
     }
     if path == "/session" {

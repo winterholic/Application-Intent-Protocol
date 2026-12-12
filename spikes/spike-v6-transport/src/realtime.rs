@@ -231,6 +231,7 @@ pub(crate) async fn stream_sse<W: AsyncWriteExt + Unpin>(
     writer: &mut W,
     subscription: Subscription,
     token: String,
+    admitted: crate::auth::Session,
     expected_fingerprint: String,
     facts: Arc<Value>,
     runtime: Arc<crate::server::Runtime>,
@@ -238,10 +239,12 @@ pub(crate) async fn stream_sse<W: AsyncWriteExt + Unpin>(
 ) -> io::Result<()> {
     let options = runtime.infrastructure.realtime.clone();
     let changes = runtime.infrastructure.data_changes.subscribe();
+    let admitted = Arc::new(admitted);
     let mut poll = |subscription: &Subscription, after: &str| -> PollFuture {
         let (subscription, after, token, fingerprint, facts, runtime) =
             (subscription.clone(), after.to_owned(), token.clone(), expected_fingerprint.clone(), facts.clone(), runtime.clone());
-        Box::pin(async move { poll_events(runtime, facts, wire, token, fingerprint, subscription, after).await })
+        let admitted = admitted.clone();
+        Box::pin(async move { poll_events(runtime, facts, wire, token, fingerprint, subscription, after, admitted).await })
     };
     serve_sse(writer, subscription, &options, changes, &mut poll).await
 }
@@ -395,7 +398,7 @@ impl Drop for BrowserSlots {
 
 /// The check a browser WebSocket's token goes through before it may stream: a live product principal, the per-principal
 /// request limit, then the connection slots. Answers how many milliseconds the token still lives.
-pub(crate) async fn admit_browser_token(runtime: &Arc<crate::server::Runtime>, slots: Option<&BrowserSlots>, token: &str) -> Result<u64, PollError> {
+pub(crate) async fn admit_browser_session(runtime: &Arc<crate::server::Runtime>, slots: Option<&BrowserSlots>, token: &str) -> Result<crate::auth::Session, PollError> {
     let provider = runtime.authenticator.as_ref().ok_or("WIRE.UNAUTHENTICATED")?;
     match tokio::time::timeout(crate::server::DB_PREFLIGHT_TIMEOUT, provider.verify_session(token)).await {
         Ok(Ok(session)) if session.remaining_ms() > 0 && session.durable.is_some() => {
@@ -416,8 +419,12 @@ pub(crate) async fn admit_browser_token(runtime: &Arc<crate::server::Runtime>, s
                     return Err("WIRE.SERVER_BUSY");
                 }
             }
-            Ok(session.remaining_ms())
+            if session.remaining_ms() == 0 {
+                return Err("WIRE.TOKEN_EXPIRED");
+            }
+            Ok(session)
         }
+        Ok(Ok(session)) if session.remaining_ms() > 0 => Err("WIRE.UNAUTHENTICATED"),
         Ok(Ok(_)) | Ok(Err(crate::auth::AuthError::Expired)) => Err("WIRE.TOKEN_EXPIRED"),
         Ok(Err(crate::auth::AuthError::Unavailable)) | Err(_) => Err("WIRE.DB_UNAVAILABLE"),
         Ok(Err(_)) => Err("WIRE.UNAUTHENTICATED"),
@@ -428,6 +435,7 @@ pub(crate) async fn stream_ws<S>(
     io: S,
     token: Option<String>,
     slots: Option<Arc<BrowserSlots>>,
+    admitted: Option<crate::auth::Session>,
     expected_fingerprint: String,
     facts: Arc<Value>,
     runtime: Arc<crate::server::Runtime>,
@@ -438,14 +446,24 @@ where
 {
     let options = runtime.infrastructure.realtime.clone();
     let auth_runtime = runtime.clone();
+    let admitted = Arc::new(std::sync::Mutex::new(admitted.map(Arc::new)));
+    let auth_admitted = admitted.clone();
     let mut authenticate = move |token: &str| -> AuthFuture {
-        let (token, runtime, slots) = (token.to_owned(), auth_runtime.clone(), slots.clone());
-        Box::pin(async move { admit_browser_token(&runtime, slots.as_deref(), &token).await.map(|_| ()) })
+        let (token, runtime, slots, admitted) = (token.to_owned(), auth_runtime.clone(), slots.clone(), auth_admitted.clone());
+        Box::pin(async move {
+            let session = admit_browser_session(&runtime, slots.as_deref(), &token).await?;
+            *admitted.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::new(session));
+            Ok(())
+        })
     };
     let mut poll = |subscription: &Subscription, after: &str, token: &str| -> PollFuture {
         let (subscription, after, token, fingerprint, facts, runtime) =
             (subscription.clone(), after.to_owned(), token.to_owned(), expected_fingerprint.clone(), facts.clone(), runtime.clone());
-        Box::pin(async move { poll_events(runtime, facts, wire, token, fingerprint, subscription, after).await })
+        let admitted = admitted.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        Box::pin(async move {
+            let admitted = admitted.ok_or("WIRE.UNAUTHENTICATED")?;
+            poll_events(runtime, facts, wire, token, fingerprint, subscription, after, admitted).await
+        })
     };
     let changes = runtime.infrastructure.data_changes.subscribe();
     serve_ws(io, &options, changes, token, &mut authenticate, &mut poll).await
@@ -508,6 +526,7 @@ async fn poll_events(
     expected_fingerprint: String,
     subscription: Subscription,
     after: String,
+    admitted: Arc<crate::auth::Session>,
 ) -> Result<EventBatch, PollError> {
     if subscription.contract_fingerprint != expected_fingerprint {
         return Err("WIRE.CONTRACT_MISMATCH");
@@ -519,11 +538,26 @@ async fn poll_events(
         Ok(Err(crate::auth::AuthError::Unavailable)) | Err(_) => return Err("WIRE.DB_UNAVAILABLE"),
         Ok(Err(_)) => return Err("WIRE.UNAUTHENTICATED"),
     };
+    // A live token may be mapped to a different actor after admission.
+    // Never switch a connection (or its slot and cursor) to that identity.
+    if admitted.remaining_ms() == 0 {
+        return Err("WIRE.TOKEN_EXPIRED");
+    }
+    if !crate::same_write_principal(&admitted, &session) {
+        return Err("WIRE.UNAUTHENTICATED");
+    }
     if let Some(query) = &subscription.query {
-        return poll_query(&runtime, &facts, wire, &session, query, &after).await;
+        let batch = poll_query(&runtime, &facts, wire, &session, query, &after).await?;
+        if admitted.remaining_ms() == 0 || session.remaining_ms() == 0 {
+            return Err("WIRE.TOKEN_EXPIRED");
+        }
+        return Ok(batch);
     }
     let stream = subscription.stream.as_deref().ok_or("WIRE.BAD_REQUEST")?;
     let response = crate::durable::read_events(&runtime, &facts, wire, &session, stream, &after, 100).await;
+    if admitted.remaining_ms() == 0 || session.remaining_ms() == 0 {
+        return Err("WIRE.TOKEN_EXPIRED");
+    }
     if response["ok"] != true {
         return Err(match response["code"].as_str() {
             Some("WIRE.CURSOR_EXPIRED") => "WIRE.CURSOR_EXPIRED",
