@@ -1336,7 +1336,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
             result=&mut monitor=>result.and(Err("WIRE.LEASE_LOST")),
         }
     };
-    worker.stop().await;
+    let result = stopped_worker_outcome(result, worker.stop_checked().await.is_ok());
     settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &result, retry_after_ms, started).await;
 }
 
@@ -1472,6 +1472,20 @@ impl OutcomeExpectation {
     }
 }
 
+/// A worker that has not been observed exiting must not publish a success
+/// or trigger another attempt. Retain any more specific COMMIT uncertainty.
+pub(crate) fn stopped_worker_outcome(result: Result<Value>, stopped: bool) -> Result<Value> {
+    if stopped || matches!(result, Err("WIRE.COMMIT_UNKNOWN")) {
+        result
+    } else {
+        Err("WIRE.CANCELLATION_UNCONFIRMED")
+    }
+}
+
+pub(crate) fn cancellation_can_be_confirmed(result: &Result<Value>, pending: bool) -> bool {
+    !pending && !matches!(result, Err("WIRE.CANCELLATION_UNCONFIRMED" | "WIRE.COMMIT_UNKNOWN" | "WIRE.EFFECT_UNKNOWN"))
+}
+
 // An unresolved journal prevents reporting success or retrying blindly. Preserve
 // an explicitly observed lost COMMIT acknowledgement rather than hiding it behind
 // a less specific effect error.
@@ -1485,6 +1499,9 @@ fn settlement_result(result: &Result<Value>, pending: bool) -> Result<Value> {
 fn settlement_result_after_guard(result: &Result<Value>, checked: Result<()>, pending: bool) -> Result<Value> {
     if matches!(result, Err("WIRE.COMMIT_UNKNOWN")) {
         return Err("WIRE.COMMIT_UNKNOWN");
+    }
+    if matches!(result, Err("WIRE.CANCELLATION_UNCONFIRMED")) {
+        return settlement_result(result, pending);
     }
     settlement_result(&checked.and_then(|()| result.clone()), pending)
 }
@@ -1545,7 +1562,7 @@ async fn settle_attempt(
             .query_one(&format!("SELECT EXISTS(SELECT 1 FROM {s}.aip_effects WHERE run_id=$1 AND state IN ('PENDING','UNKNOWN'))"), &[&lease.run_id])
             .await;
         let (state, code, updated) = match pending {
-            Ok(row) if !row.get::<_, bool>(0) => ("CANCELLED", None, store.acknowledge_cancel(&tx, lease).await),
+            Ok(row) if cancellation_can_be_confirmed(result, row.get::<_, bool>(0)) => ("CANCELLED", None, store.acknowledge_cancel(&tx, lease).await),
             Ok(_) => ("FAILED", Some("WIRE.CANCELLATION_UNCONFIRMED"), store.reject_cancel(&tx, lease, "WIRE.CANCELLATION_UNCONFIRMED").await),
             Err(_) => return Settlement::Transient("cancel effects"),
         };
@@ -2188,7 +2205,15 @@ impl Host {
                             out
                         })
                         .await;
-                        worker.stop().await;
+                        if worker.stop_checked().await.is_err() {
+                            // Leave the nested intent unresolved: the caller
+                            // cannot settle a child whose cleanup was not observed.
+                            return Err(if matches!(&out, Err(error) if error.code == "WIRE.COMMIT_UNKNOWN") {
+                                "WIRE.COMMIT_UNKNOWN"
+                            } else {
+                                "WIRE.EFFECT_UNKNOWN"
+                            });
+                        }
                         out
                     }
                     // An earlier managed invocation may already have performed effects.
@@ -2575,6 +2600,24 @@ mod safety_tests {
             assert!(expected.matches(&row, &lease));
         }
         db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
+    }
+
+    #[test]
+    fn unobserved_worker_stop_cannot_publish_success_retry_or_confirm_cancel() {
+        for result in [Ok(json!({"done":true})), Err("WIRE.WORKER_FAILED"), Err("WIRE.RETRY_LATER")] {
+            assert_eq!(stopped_worker_outcome(result.clone(), true), result);
+            let outcome = stopped_worker_outcome(result, false);
+            assert_eq!(outcome, Err("WIRE.CANCELLATION_UNCONFIRMED"));
+            assert!(!cancellation_can_be_confirmed(&outcome, false));
+            assert_eq!(settlement_result_after_guard(&outcome, Err("WIRE.UNAUTHENTICATED"), false), outcome);
+            assert_eq!(settlement_result_after_guard(&outcome, Ok(()), true), Err("WIRE.EFFECT_UNKNOWN"));
+        }
+        let uncertain = stopped_worker_outcome(Err("WIRE.COMMIT_UNKNOWN"), false);
+        assert_eq!(uncertain, Err("WIRE.COMMIT_UNKNOWN"));
+        assert!(!cancellation_can_be_confirmed(&uncertain, false));
+        assert!(!cancellation_can_be_confirmed(&Err("WIRE.EFFECT_UNKNOWN"), false));
+        assert!(!cancellation_can_be_confirmed(&Ok(json!({})), true));
+        assert!(cancellation_can_be_confirmed(&Err("WIRE.WORKER_FAILED"), false));
     }
 
     #[test]

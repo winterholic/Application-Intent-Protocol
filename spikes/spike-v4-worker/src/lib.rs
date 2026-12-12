@@ -417,24 +417,27 @@ impl Worker {
         }
     }
 
-    pub async fn stop(mut self) {
-        if let Some(pid) = self.child.id() {
-            reap::kill_tree(pid);
-        }
-        if let Some(cgroup) = &self.cgroup {
-            if let Err(error) = cgroup.kill() {
-                eprintln!("worker cgroup kill failed during stop: {error}");
-            }
-        }
-        let _ = self.child.kill().await;
-        let _ = self.child.wait().await;
-        if let Some(cgroup) = self.cgroup.take() {
-            if let Err(error) = cgroup.terminate().await {
-                eprintln!("worker cgroup cleanup failed during stop: {error}");
-            }
-        }
+    /// Stop and observe the direct child's exit, plus an empty cgroup
+    /// when configured. Without a cgroup the descendant walk is best effort.
+    /// A failed or timed-out wait is not evidence of cancellation.
+    pub async fn stop_checked(mut self) -> std::io::Result<()> {
+        self.kill_all();
         self.stderr_task.abort();
+        let exited = tokio::time::timeout(Duration::from_secs(5), self.child.wait()).await
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "worker exit not observed"))
+            .and_then(|result| result.map(|_| ()));
+        let group = match self.cgroup.take() {
+            Some(cgroup) => cgroup.terminate().await,
+            None => Ok(()),
+        };
         let _ = (&mut self.stderr_task).await;
+        exited.and(group)
+    }
+
+    pub async fn stop(self) {
+        if let Err(error) = self.stop_checked().await {
+            eprintln!("worker cleanup not confirmed: {error}");
+        }
     }
 }
 

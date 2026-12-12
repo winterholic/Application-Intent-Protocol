@@ -69,7 +69,7 @@ async fn assert_gone(spawn_body: &str, end: End) {
     let pid = wait_for_pid_file(&pid_file);
     assert!(alive(pid), "descendant should be running before the worker ends");
     match end {
-        End::Stop => worker.stop().await,
+        End::Stop => worker.stop_checked().await.expect("worker exit and configured cleanup must be observed"),
         End::Drop => drop(worker),
     }
     let deadline = Instant::now() + Duration::from_secs(5);

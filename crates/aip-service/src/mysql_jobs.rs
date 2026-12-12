@@ -1149,6 +1149,7 @@ impl MysqlJobs {
                     .as_object()
                     .into_iter()
                     .flatten()
+                    .filter(|(_, granted)| **granted == true)
                     .map(|(key, _)| key.clone())
                     .collect(),
             };
@@ -1177,10 +1178,10 @@ impl MysqlJobs {
                     output=monitor=>output,
                 }
             };
-            worker.stop().await;
-            // Settlement rechecks admission inside its outcome transaction.
-            // A transient database failure after worker stop must not replace the worker outcome.
-            result
+            // Settlement must not claim a successful run or safe retry when
+            // the worker exit (or configured cgroup cleanup) is unconfirmed.
+            let stopped = worker.stop_checked().await.is_ok();
+            spike_v6_transport::relational_jobs::stopped_worker_outcome(result, stopped)
         }
         .await;
         let code = result.as_ref().err().copied();
@@ -1276,35 +1277,45 @@ impl MysqlJobs {
         let pending = self.pending(tx, &lease.run_id.to_string()).await?;
         let store = self.store()?;
         let updated = if state.as_deref() == Some("CANCEL_REQUESTED") {
-            if pending { store.reject_cancel(tx, lease, "WIRE.CANCELLATION_UNCONFIRMED").await } else { store.acknowledge_cancel(tx, lease).await }
-        } else {
-            let retry_unresolved = pending
-                && retry
-                && output.as_ref().is_err_and(|code| *code != "WIRE.COMMIT_UNKNOWN")
-                && self.pending_only_retryable_native(tx, &lease.run_id.to_string()).await?;
-            if pending && !retry_unresolved && !matches!(output, Err("WIRE.COMMIT_UNKNOWN")) {
-                output = Err("WIRE.EFFECT_UNKNOWN");
+            if spike_v6_transport::relational_jobs::cancellation_can_be_confirmed(&output, pending) {
+                store.acknowledge_cancel(tx, lease).await
+            } else {
+                store.reject_cancel(tx, lease, "WIRE.CANCELLATION_UNCONFIRMED").await
             }
-            // A principal can be revoked or an implementation changed between the last callback and this COMMIT.
-            // Keep its binding shared-locked until the result becomes visible.
-            if output.is_ok() {
-                let grant = serde_json::from_value::<DurablePrincipal>(lease.grant.clone()).map_err(|_| "WIRE.UNAUTHENTICATED")?;
+        } else {
+            // Reauthorize successful results AND proposed retries. A denial
+            // cannot turn into RETRY because of the original worker error.
+            let mut retry = retry && !matches!(output, Err("WIRE.COMMIT_UNKNOWN" | "WIRE.CANCELLATION_UNCONFIRMED"));
+            if output.is_ok() || retry {
                 let checked = async {
+                    let grant = serde_json::from_value::<DurablePrincipal>(lease.grant.clone()).map_err(|_| "WIRE.UNAUTHENTICATED")?;
                     self.check_grant(tx, &grant).await?;
                     self.locked_lease(tx, lease).await?;
                     self.authorize(tx, &lease.operation, &lease.input, lease.actor).await?;
-                    if self.actor_public_id(tx, lease.actor).await?.as_deref() != admitted_public_id {
+                    // An admission failure may not have obtained a public ID.
+                    // Require the captured identity for successes and when present on failures.
+                    if (output.is_ok() || admitted_public_id.is_some())
+                        && self.actor_public_id(tx, lease.actor).await?.as_deref() != admitted_public_id
+                    {
                         return Err("WIRE.UNAUTHENTICATED");
                     }
                     Ok::<(), &'static str>(())
                 }
                 .await;
                 if let Err(code) = checked {
-                    if code == "WIRE.DB_UNAVAILABLE" {
+                    if matches!(code, "WIRE.DB_UNAVAILABLE" | "WIRE.LEASE_LOST") {
                         return Err(code);
                     }
+                    retry = false;
                     output = Err(code);
                 }
+            }
+            let retry_unresolved = pending
+                && retry
+                && output.is_err()
+                && self.pending_only_retryable_native(tx, &lease.run_id.to_string()).await?;
+            if pending && !retry_unresolved && !matches!(output, Err("WIRE.COMMIT_UNKNOWN")) {
+                output = Err("WIRE.EFFECT_UNKNOWN");
             }
             match output {
                 Ok(value) => store.finish_or_fail_oversized(tx, lease, value).await.map(|state| state.is_some()),
@@ -1975,7 +1986,13 @@ impl JobHost {
                     } else {
                         spike_v4_worker::invoke_job(&mut worker, &rt.facts, name, &input["input"], &caller, rt.wire, &mut child).await
                     };
-                    worker.stop().await;
+                    if worker.stop_checked().await.is_err() {
+                        return Err(if matches!(&output, Err(error) if error.code == "WIRE.COMMIT_UNKNOWN") {
+                            "WIRE.COMMIT_UNKNOWN"
+                        } else {
+                            "WIRE.EFFECT_UNKNOWN"
+                        });
+                    }
                     output
                 }
                 Err(_) if prior_nested_uncertain && !pure_nested_operation(operation) => return Err("WIRE.WORKER_FAILED"),
@@ -2610,6 +2627,31 @@ operation job knownChild {
         assert_eq!(identity_status.state, "FAILED");
         assert_eq!(identity_status.error.as_deref(), Some("WIRE.UNAUTHENTICATED"));
         assert!(identity_status.output.is_none());
+
+        // A retryable worker failure must not schedule a new attempt if the
+        // admitted identity no longer matches.
+        let mut retry_request = request.clone();
+        retry_request["key"] = json!("identity-retry-settlement");
+        let accepted = post(address, "/jobs/enqueue", &contract, Some(1), retry_request).await;
+        let retry_id = accepted["run"]["id"].as_str().unwrap();
+        let retry_lease = store.claim(&mut conn, "test-dispatcher-retry-identity").await.unwrap().unwrap();
+        assert_eq!(retry_lease.run_id.to_string(), retry_id);
+        runtime.settle(&retry_lease, Err("WIRE.WORKER_FAILED"), true, None, wrong_actor).await.unwrap();
+        let retry_status = store.status(&mut conn, retry_id, &retry_lease.owner).await.unwrap().unwrap();
+        assert_eq!(retry_status.state, "FAILED");
+        assert_eq!(retry_status.error.as_deref(), Some("WIRE.UNAUTHENTICATED"));
+
+        let mut stop_request = request.clone();
+        stop_request["key"] = json!("unconfirmed-stop");
+        let accepted = post(address, "/jobs/enqueue", &contract, Some(1), stop_request).await;
+        let stop_id = accepted["run"]["id"].as_str().unwrap();
+        let stop_lease = store.claim(&mut conn, "test-dispatcher-unconfirmed-stop").await.unwrap().unwrap();
+        assert_eq!(stop_lease.run_id.to_string(), stop_id);
+        assert_eq!(store.cancel(&mut conn, stop_id, &stop_lease.owner).await.unwrap().unwrap().state, "CANCEL_REQUESTED");
+        runtime.settle(&stop_lease, Err("WIRE.CANCELLATION_UNCONFIRMED"), false, None, None).await.unwrap();
+        let stopped = store.status(&mut conn, stop_id, &stop_lease.owner).await.unwrap().unwrap();
+        assert_eq!(stopped.state, "FAILED");
+        assert_eq!(stopped.error.as_deref(), Some("WIRE.CANCELLATION_UNCONFIRMED"));
 
         let mut uncertain = request.clone();
         uncertain["key"] = json!("uncertain-settlement");

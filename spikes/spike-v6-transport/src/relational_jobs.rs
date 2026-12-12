@@ -51,6 +51,16 @@ pub fn retryable_http_journal_result(result: &Value, webhook: bool, query: bool)
     crate::durable::retryable_http_journal_result(result, webhook, query)
 }
 
+/// Preserve uncertainty when the direct worker exit or configured cgroup
+/// cleanup could not be observed.
+pub fn stopped_worker_outcome(result: Result<Value, &'static str>, stopped: bool) -> Result<Value, &'static str> {
+    crate::durable::stopped_worker_outcome(result, stopped)
+}
+
+pub fn cancellation_can_be_confirmed(result: &Result<Value, &'static str>, pending: bool) -> bool {
+    crate::durable::cancellation_can_be_confirmed(result, pending)
+}
+
 pub trait RelationalJobs: Send + Sync {
     fn handle<'a>(&'a self, path: &'a str, body: &'a Value, grant: &'a DurablePrincipal) -> BackendFuture<'a, Value>;
     /// Dropping this future must also stop its workers. The server owns and cancels it on shutdown.
