@@ -1652,7 +1652,8 @@ impl JobHost {
                     external && result["code"].as_str().is_some_and(|code| result == json!({"code":code,"retryableNative":true}));
                 let retryable_nested = op == "jobs" && retryable_nested_result(&rt.facts["operations"][name], &result);
                 if !retryable_http && !retryable_external && !retryable_nested {
-                    return Err(replay_error(result["code"].as_str().unwrap_or("")));
+                    let code = result["code"].as_str().unwrap_or("");
+                    return Err(if op == "jobs" { spike_v6_transport::relational_jobs::nested_error(code) } else { replay_error(code) });
                 }
                 // A safe retry reopens the same digest-bound row, not a new key.
                 tx.exec_drop(
@@ -1959,7 +1960,7 @@ impl JobHost {
                 return Err("WIRE.EFFECT_UNKNOWN");
             }
             self.commit_active(fenced).await?;
-            return output.map_err(|error| replay_error(error.code));
+            return output.map_err(|error| spike_v6_transport::relational_jobs::nested_error(error.code));
         }
         Err("WIRE.ACCESS_NOT_DECLARED")
     }

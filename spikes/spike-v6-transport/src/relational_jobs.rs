@@ -16,6 +16,11 @@ pub fn data_error(code: &str) -> &'static str {
     crate::durable::data_error(code)
 }
 
+/// Project a known nested worker failure consistently on first delivery and journal replay.
+pub fn nested_error(code: &str) -> &'static str {
+    crate::durable::nested_error(code)
+}
+
 /// Validate the nested call envelope, typed input, depth and non-amplifying grants
 /// before claiming an effect key or replaying a stored result.
 pub fn nested_job_capabilities(

@@ -736,11 +736,19 @@ operation job knownFailChild {
   deadline 10s
   implementation "jobs.knownFailChild"
 }
+operation job knownRejectChild {
+  input {}
+  output { length: Int }
+  allow actor != null
+  effect managed
+  deadline 10s
+  implementation "jobs.knownRejectChild"
+}
 operation job catchKnownChildFailure {
   input {}
   output { length: Int }
   allow actor != null
-  access jobs.knownFailChild
+  access jobs.knownFailChild, jobs.knownRejectChild
   effect managed
   deadline 10s
   implementation "jobs.catchKnownChildFailure"
@@ -785,14 +793,23 @@ operation job catchKnownChildFailure {
         assert_eq!(submitted["ok"], true, "{submitted}");
         let parent_id = submitted["run"]["id"].as_str().unwrap();
         let terminal = wait(server.address, &fp, parent_id).await;
-        assert_eq!(terminal["run"]["state"], "SUCCEEDED", "the parent should recover from a known child failure: {terminal}");
-        assert_eq!(post(server.address, "/jobs/result", "owner", &fp, json!({"id":parent_id})).await["output"], json!({"length":2}));
-        let failed_child_entries: i64 = db
-            .query_one(&format!("SELECT count(*) FROM {schema}.aip_effects WHERE run_id::text=$1 AND state='FAILED'"), &[&parent_id])
+        assert_eq!(terminal["run"]["state"], "SUCCEEDED", "{lang:?}: the parent should recover from known child failures: {terminal}");
+        assert_eq!(post(server.address, "/jobs/result", "owner", &fp, json!({"id":parent_id})).await["output"], json!({"length":4}));
+        let failed_child_entries: Vec<Value> = db
+            .query(
+                &format!("SELECT result FROM {schema}.aip_effects WHERE run_id::text=$1 AND state='FAILED' ORDER BY result->>'code'"),
+                &[&parent_id],
+            )
             .await
             .unwrap()
-            .get(0);
-        assert_eq!(failed_child_entries, 1, "repeating the same child key must replay one failed child journal entry");
+            .into_iter()
+            .map(|row| row.get(0))
+            .collect();
+        assert_eq!(
+            failed_child_entries,
+            vec![json!({"code":"WIRE.EXTENSION_REJECTED"}), json!({"code":"WIRE.OUTPUT_INVALID"})],
+            "one journal row per child, original platform code only; no private business details"
+        );
         let pending_entries: i64 = db
             .query_one(&format!("SELECT count(*) FROM {schema}.aip_effects WHERE run_id::text=$1 AND state='PENDING'"), &[&parent_id])
             .await

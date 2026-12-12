@@ -44,14 +44,22 @@ export async function budgetChild(input, ctx) {
 export async function knownFailChild() {
   return {length: "wrong-type"};
 }
+export async function knownRejectChild(input, ctx) {
+  throw ctx.reject("NOT_READY", "Private child business detail");
+}
 export async function catchKnownChildFailure(input, ctx) {
   let recovered = 0;
-  for (let index = 0; index < 2; index++) {
-    try {
-      await ctx.jobs.run("knownFailChild", {}, "known-failure");
-    } catch (error) {
-      if (error?.code !== "WIRE.STEP_FAILED") throw error;
-      recovered++;
+  for (const [name, key, code] of [
+    ["knownFailChild", "known-failure", "WIRE.STEP_FAILED"],
+    ["knownRejectChild", "known-rejection", "WIRE.EXTENSION_REJECTED"],
+  ]) {
+    for (let index = 0; index < 2; index++) {
+      try {
+        await ctx.jobs.run(name, {}, key);
+      } catch (error) {
+        if (error?.code !== code) throw error;
+        recovered++;
+      }
     }
   }
   return {length: recovered};

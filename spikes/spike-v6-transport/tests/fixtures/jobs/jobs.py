@@ -36,15 +36,21 @@ async def budgetChild(inp, ctx):
     return {"length": 64}
 async def knownFailChild(inp, ctx):
     return {"length": "wrong-type"}
+async def knownRejectChild(inp, ctx):
+    raise ctx.reject("NOT_READY", "Private child business detail")
 async def catchKnownChildFailure(inp, ctx):
     recovered = 0
-    for _ in range(2):
-        try:
-            await ctx.jobs.run("knownFailChild", {}, "known-failure")
-        except Exception as error:
-            if getattr(error, "code", None) != "WIRE.STEP_FAILED":
-                raise
-            recovered += 1
+    for name, key, code in (
+        ("knownFailChild", "known-failure", "WIRE.STEP_FAILED"),
+        ("knownRejectChild", "known-rejection", "WIRE.EXTENSION_REJECTED"),
+    ):
+        for _ in range(2):
+            try:
+                await ctx.jobs.run(name, {}, key)
+            except Exception as error:
+                if getattr(error, "code", None) != code:
+                    raise
+                recovered += 1
     return {"length": recovered}
 
 async def message(inp, ctx):

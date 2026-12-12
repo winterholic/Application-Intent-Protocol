@@ -93,6 +93,13 @@ pub(crate) fn data_error(code: &str) -> &'static str {
         code => step_error(code),
     }
 }
+/// A known malformed child output is a failed step, not an aggregate/host invariant.
+pub(crate) fn nested_error(code: &str) -> &'static str {
+    match code {
+        "WIRE.OUTPUT_INVALID" => "WIRE.STEP_FAILED",
+        code => data_error(code),
+    }
+}
 fn store_error(e: aip_execution::Error) -> &'static str {
     match e {
         aip_execution::Error::IdempotencyConflict => "WIRE.IDEMPOTENCY_MISMATCH",
@@ -1859,7 +1866,11 @@ impl Host {
                     reopened_safe_failure = true;
                 } else {
                     let code = result["code"].as_str().unwrap_or("");
-                    return Err(if matches!(op, "apply" | "jobs") { data_error(code) } else { step_error(code) });
+                    return Err(match op {
+                        "jobs" => nested_error(code),
+                        "apply" => data_error(code),
+                        _ => step_error(code),
+                    });
                 }
             }
             // A webhook subscriber deduplicates and query endpoints only read.
@@ -2147,7 +2158,7 @@ impl Host {
                 }
                 commit_active_effect(tx, &s, &self.lease).await?;
                 let _ = db.release().await;
-                return out.map_err(|e| data_error(e.code));
+                return out.map_err(|e| nested_error(e.code));
             }
             _ => return Err("WIRE.ACCESS_NOT_DECLARED"),
         };
@@ -2570,6 +2581,30 @@ mod safety_tests {
         assert_eq!(data_error("WIRE.ACCESS_DENIED"), "WIRE.ACCESS_DENIED");
         assert_eq!(data_error("WIRE.MISSING_TARGET"), "WIRE.MISSING_TARGET");
         assert_eq!(data_error("untrusted"), "WIRE.STEP_FAILED");
+    }
+
+    #[test]
+    fn nested_failure_projection_preserves_business_and_lifecycle_codes() {
+        assert_eq!(nested_error("WIRE.OUTPUT_INVALID"), "WIRE.STEP_FAILED");
+        assert_eq!(data_error("WIRE.OUTPUT_INVALID"), "WIRE.OUTPUT_INVALID");
+        assert_eq!(nested_error("WIRE.EXTENSION_ERROR"), "WIRE.STEP_FAILED");
+        assert_eq!(nested_error("WIRE.EXTENSION_REJECTED"), "WIRE.EXTENSION_REJECTED");
+        for code in [
+            "WIRE.ACCESS_DENIED",
+            "WIRE.COST_EXCEEDED",
+            "WIRE.LEASE_LOST",
+            "WIRE.DEADLINE_EXCEEDED",
+            "WIRE.UNAUTHENTICATED",
+            "WIRE.DEPLOYMENT_CHANGED",
+            "WIRE.IMPLEMENTATION_CHANGED",
+            "WIRE.WORKER_FAILED",
+            "WIRE.EFFECT_UNKNOWN",
+            "WIRE.COMMIT_UNKNOWN",
+            "WIRE.DB_UNAVAILABLE",
+            "WIRE.IDEMPOTENCY_MISMATCH",
+        ] {
+            assert_eq!(nested_error(code), code);
+        }
     }
 
     #[test]
