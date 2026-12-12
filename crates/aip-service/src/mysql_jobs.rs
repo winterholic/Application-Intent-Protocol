@@ -1921,7 +1921,7 @@ impl JobHost {
                     Err(aip_execution::integrations::Error::CircuitOpen) => Err(Some("WIRE.CIRCUIT_OPEN")),
                     Err(aip_execution::integrations::Error::NotSent) => Err(Some("WIRE.DELIVERY_FAILED")),
                     Err(aip_execution::integrations::Error::TokenUnavailable) => Err(Some("WIRE.INTEGRATION_AUTH_FAILED")),
-                    Err(aip_execution::integrations::Error::InvalidQuery) => Err(Some("WIRE.BAD_VALUE")),
+                    Err(aip_execution::integrations::Error::InvalidQuery | aip_execution::integrations::Error::RequestTooLarge) => Err(Some("WIRE.BAD_VALUE")),
                     // A query endpoint only reads, so a lost answer is as good as not sent: the same key may ask again.
                     Err(_) if broker.is_query(name) => Err(Some("WIRE.DELIVERY_FAILED")),
                     Err(_) => Err(None),

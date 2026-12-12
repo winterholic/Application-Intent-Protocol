@@ -144,6 +144,16 @@ impl Breaker {
         }
     }
 
+    // A local pre-send failure must not strand the only half-open trial.
+    // Closed requests need no update; stale generations cannot change state.
+    fn abandon(&self, generation: u64) {
+        let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if state.0 == generation && matches!(state.1, BreakerState::HalfOpen { .. }) {
+            state.0 = state.0.wrapping_add(1);
+            state.1 = BreakerState::Open { until: Instant::now() };
+        }
+    }
+
     fn record(&self, generation: u64, failed: bool) {
         let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if generation != state.0 {
@@ -412,7 +422,15 @@ impl Broker {
             None => None,
         };
         let bearer = if let Some(oauth) = &endpoint.oauth {
-            let token = oauth.bearer().await?;
+            let token = match oauth.bearer().await {
+                Ok(token) => token,
+                Err(error) => {
+                    if let (Some(breaker), Some(generation)) = (&endpoint.breaker, admission) {
+                        breaker.abandon(generation);
+                    }
+                    return Err(error);
+                }
+            };
             request = request.header(AUTHORIZATION, token.clone());
             Some(token)
         } else {

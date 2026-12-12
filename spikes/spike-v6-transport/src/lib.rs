@@ -959,9 +959,16 @@ async fn serve_webhook<R: tokio::io::AsyncRead + Unpin>(
     let key = triggers::webhook_key(&webhook.name, &delivery);
     let input = json!({"body":text});
     // A relational adapter owns its job storage; the PostgreSQL path accepts the job itself.
-    let submitted = match &runtime.infrastructure.relational_jobs {
-        Some(jobs) => jobs.submit_service(&webhook.principal, &webhook.operation, &input, &key).await,
-        None => durable::submit_as_service(runtime, facts, wire, &webhook.principal, &webhook.operation, &input, &key, None).await,
+    // A slow accept can cross the provider's request deadline. The job may
+    // already have committed, so respond retryably under the same delivery key.
+    let submitted = match tokio::time::timeout_at(deadline, async {
+        match &runtime.infrastructure.relational_jobs {
+            Some(jobs) => jobs.submit_service(&webhook.principal, &webhook.operation, &input, &key).await,
+            None => durable::submit_as_service(runtime, facts, wire, &webhook.principal, &webhook.operation, &input, &key, None).await,
+        }
+    }).await {
+        Ok(result) => result,
+        Err(_) => Err("WIRE.COMMIT_UNKNOWN"),
     };
     match submitted {
         Ok(run) => reply_with_status(w, "202 Accepted", &json!({"ok":true,"id":run.id,"state":run.state}).to_string(), "").await,

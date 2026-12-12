@@ -460,6 +460,26 @@ mod tests {
     }
 
     #[test]
+    fn legacy_message_recovery_requires_the_same_payload_and_identity() {
+        let lease = aip_execution::messages::MessageLease {
+            id: "id".into(), owner: "owner".into(), queue: "queue".into(), payload: json!({"value":1}),
+            deliveries: 2, max_deliveries: 3, epoch: 2, token: "token".into(), worker: "worker".into(), lease_until: "later".into(),
+        };
+        let envelope = |message: Value| json!({"message":message.to_string()});
+        assert!(message_input_matches(&envelope(json!({"id":"id","queue":"queue","payload":{"value":1},"deliveries":1})), &lease));
+        for message in [
+            json!({"id":"other","queue":"queue","payload":{"value":1},"deliveries":1}),
+            json!({"id":"id","queue":"other","payload":{"value":1},"deliveries":1}),
+            json!({"id":"id","queue":"queue","payload":{"value":2},"deliveries":1}),
+            json!({"id":"id","queue":"queue","payload":{"value":1},"deliveries":3}),
+            json!({"id":"id","queue":"queue","payload":{"value":1},"deliveries":0}),
+        ] {
+            assert!(!message_input_matches(&envelope(message), &lease));
+        }
+        assert!(!message_input_matches(&json!({}), &lease));
+    }
+
+    #[test]
     fn standard_webhooks_bind_id_timestamp_and_body() {
         let hook = webhook(Signature::StandardWebhooks { tolerance: Duration::from_secs(300) });
         let body = br#"{"type":"user.created"}"#;
