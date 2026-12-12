@@ -250,13 +250,14 @@ impl RelationalWorkerWrite for MysqlWorkerWrite {
             };
             let result = if output.get("ok").is_some() { output } else { json!({"ok": true, "output": output, "tags": []}) };
             let prepare_deadline = tokio::time::Instant::from_std(self.expires - std::time::Duration::from_millis(spike_v3_write::COMMIT_MARGIN_MS));
+            let receipt = [Some(self.principal.clone()), Some(self.key.clone()), Some(self.request_text.clone()), Some(result.to_string())];
             tokio::time::timeout_at(prepare_deadline, async {
                 session.run_checks(&self.caller).await?;
                 session
                     .run(
                         "worker 멱등 기록",
                         &format!("INSERT INTO {} (principal, idem_key, request, result) VALUES (?, ?, ?, CAST(? AS JSON))", meta_table("aip_idem")),
-                        &[Some(self.principal), Some(self.key), Some(self.request_text), Some(result.to_string())],
+                        &receipt,
                     )
                     .await?;
                 Ok::<(), Reject>(())
