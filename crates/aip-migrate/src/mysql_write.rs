@@ -49,7 +49,7 @@ fn validate_worker_request(transition: &str, request: &Value) -> Result<(), Reje
     let (resource, action) = transition.split_once('.').ok_or_else(|| bad("worker access name malformed"))?;
     let object = request.as_object().ok_or_else(|| bad("worker request must be an object"))?;
     if resource == "read" {
-        if request["read"].as_str() != Some(action) || object.contains_key("aggregate") || object.contains_key("report") {
+        if !spike_v2_read::backend::worker_read_request_matches(action, request) {
             return rej("WIRE.ACCESS_NOT_DECLARED", "worker read request does not match declared resource");
         }
     } else if resource == "create" {
@@ -301,7 +301,9 @@ pub async fn begin_worker_write(
     if declaration["kind"] != "write" || declaration["effect"] != "db" {
         return rej("WIRE.UNSUPPORTED", "MySQL worker write에는 명시 write/db extension이 필요");
     }
-    let allowed: BTreeSet<String> = declaration["access"].as_object().into_iter().flatten().map(|(name, _)| name.clone()).collect();
+    let allowed: BTreeSet<String> = declaration["access"].as_object().into_iter().flatten()
+        .filter(|(name, marker)| spike_v2_read::backend::write_grant_enabled(name, marker))
+        .map(|(name, _)| name.clone()).collect();
     if allowed.is_empty() {
         return rej("WIRE.ACCESS_NOT_DECLARED", "worker write extension은 전이 access를 선언해야 함");
     }

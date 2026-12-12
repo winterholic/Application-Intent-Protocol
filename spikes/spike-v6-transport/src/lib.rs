@@ -1119,6 +1119,7 @@ async fn run_relational_write_extension(
         .as_object()
         .into_iter()
         .flatten()
+        .filter(|(grant, marker)| spike_v2_read::backend::write_grant_enabled(grant, marker))
         .map(|(grant, _)| grant.clone())
         .filter(|grant| grant.starts_with("mongo.") || grant.starts_with("redis."))
         .collect();
@@ -1177,6 +1178,7 @@ async fn run_relational_write_extension(
         .as_object()
         .into_iter()
         .flatten()
+        .filter(|(grant, marker)| spike_v2_read::backend::write_grant_enabled(grant, marker))
         .filter(|(grant, _)| !grant.starts_with("mongo.") && !grant.starts_with("redis."))
         .flat_map(|(grant, _)| grant_write_tags(facts, grant))
         .collect::<Vec<_>>();

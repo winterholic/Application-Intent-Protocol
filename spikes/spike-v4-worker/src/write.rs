@@ -184,7 +184,7 @@ fn write_invocation<'a>(facts: &'a Value, name: &str, input: &Value, wire: IdWir
 pub fn write_needs_serializable(facts: &Value, name: &str) -> bool {
     let Some((resource, extension)) = name.split_once('.') else { return false };
     facts["resources"][resource]["extensions"][extension]["access"].as_object().is_some_and(|access| {
-        access.keys().any(|grant| {
+        access.iter().filter(|(grant, marker)| spike_v2_read::backend::write_grant_enabled(grant, marker)).any(|(grant, _)| {
             let Some((head, rest)) = grant.split_once('.') else { return false };
             // `create.<Resource>` is the bundle's create, which `bundle_needs_serializable` judges by the same marker.
             if head == "create" {
@@ -279,7 +279,9 @@ pub async fn invoke_write_action(
     let invocation = write_invocation(facts, name, input, wire)?;
     let x = invocation.declaration;
     let expires = invocation.expires;
-    let allowed: std::collections::HashSet<&str> = x["access"].as_object().into_iter().flat_map(|access| access.keys().map(String::as_str)).collect();
+    let allowed: std::collections::HashSet<&str> = x["access"].as_object().into_iter().flatten()
+        .filter(|(grant, marker)| spike_v2_read::backend::write_grant_enabled(grant, marker))
+        .map(|(grant, _)| grant.as_str()).collect();
     let invoke_id = w.next_invoke_id();
     let token = crate::grant_token('w', invoke_id);
     w.send_before(&json!({"type":"invoke","invoke":invoke_id,"impl":x["implementation"],"input":input,"token":token}), expires).await?;
@@ -357,7 +359,7 @@ pub async fn invoke_write_action(
                     let grant = format!("read.{resource}");
                     if !allowed.contains(grant.as_str()) {
                         rej("WIRE.ACCESS_NOT_DECLARED", "read가 action access에 선언되지 않음")
-                    } else if message["input"]["read"].as_str() != Some(resource) {
+                    } else if !spike_v2_read::backend::worker_read_request_matches(resource, &message["input"]) {
                         rej("WIRE.BAD_VALUE", "ctx.data.read 요청의 read 이름이 다름")
                     } else {
                         match tokio::time::timeout(
@@ -588,7 +590,9 @@ async fn run_write_in(
     invocation: WriteInvocation<'_>,
 ) -> Result<PreparedWrite, Reject> {
     let WriteInvocation { declaration: x, wire, deadline, expires } = invocation;
-    let allowed: Vec<String> = x["access"].as_object().unwrap().keys().cloned().collect();
+    let allowed: Vec<String> = x["access"].as_object().into_iter().flatten()
+        .filter(|(grant, marker)| spike_v2_read::backend::write_grant_enabled(grant, marker))
+        .map(|(grant, _)| grant.clone()).collect();
     w.next_invoke += 1;
     let invoke_id = w.next_invoke;
     let token = crate::grant_token('w', invoke_id);
@@ -744,7 +748,7 @@ async fn ctx_read_in(
     if !allowed.iter().any(|grant| grant.strip_prefix("read.") == Some(resource)) {
         return rej("WIRE.ACCESS_NOT_DECLARED", "read가 확장 access에 선언되지 않음");
     }
-    if message["input"]["read"].as_str() != Some(resource) {
+    if !spike_v2_read::backend::worker_read_request_matches(resource, &message["input"]) {
         return rej("WIRE.BAD_VALUE", "ctx.data.read 요청의 read 이름이 다름");
     }
     let plan = plan_read_with_wire(facts, &message["input"], caller, wire)?;
@@ -1177,6 +1181,20 @@ mod rejection_on_the_action_path_tests {
             let error = result.unwrap_err();
             assert_eq!(error.code, "WIRE.EXTENSION_ERROR");
             assert!(error.msg.contains("access_not_declared"), "{}", error.msg);
+        }
+    }
+
+    #[tokio::test]
+    async fn disabled_grants_and_read_planner_substitution_never_reach_host() {
+        for (first, access) in [
+            (json!({"op":"apply","name":"Order.pay","input":{"ids":["1"]}}), json!({"Order.pay":false})),
+            (json!({"op":"read","name":"Order","input":{"read":"Order","aggregate":"Other.total"}}), json!({"read.Order":"read"})),
+            (json!({"op":"read","name":"Order","input":{"read":"Order","report":"Other"}}), json!({"read.Order":"read"})),
+            (json!({"op":"redis","name":"public:key","input":{"command":"get"}}), json!({"redis.public:*":null})),
+        ] {
+            let (result, seen) = run_with_access(first, json!({"output":{}}), None, access).await;
+            assert!(seen.is_empty());
+            assert_eq!(result.unwrap_err().code, "WIRE.EXTENSION_ERROR");
         }
     }
 

@@ -232,6 +232,7 @@ pub async fn apply_with_launch(
             .as_object()
             .into_iter()
             .flatten()
+            .filter(|(name, marker)| spike_v2_read::backend::write_grant_enabled(name, marker))
             .flat_map(|(name, _)| super::grant_write_tags(facts, name))
             .collect();
         tags.sort();

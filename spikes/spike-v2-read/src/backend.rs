@@ -12,6 +12,33 @@ use std::{future::Future, pin::Pin};
 
 pub type BackendFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
+/// Compiler write-access markers are "read", "create", "transition" or an
+/// empty object for external grants. Older in-process fixtures also use empty
+/// objects for relational grants; keep those compatible, but never treat a
+/// false, null or unrelated marker as authorization.
+pub fn write_grant_enabled(name: &str, marker: &Value) -> bool {
+    let Some((head, target)) = name.split_once('.') else { return false };
+    if head.is_empty() || target.is_empty() {
+        return false;
+    }
+    let empty = marker.as_object().is_some_and(|object| object.is_empty());
+    match head {
+        "mongo" | "redis" => empty,
+        "read" | "create" => empty || marker.as_str() == Some(head),
+        _ => empty || marker.as_str() == Some("transition"),
+    }
+}
+
+/// A read callback grants one resource, not the planner's aggregate/report
+/// entry points, even when the caller includes a matching read discriminator.
+pub fn worker_read_request_matches(resource: &str, request: &Value) -> bool {
+    request.as_object().is_some_and(|object| {
+        request["read"].as_str() == Some(resource)
+            && !object.contains_key("aggregate")
+            && !object.contains_key("report")
+    })
+}
+
 /// A server-owned write transaction opened by a relational adapter for one explicit worker action.
 /// The same session remains alive until the worker output is validated and the caller commits it.
 pub trait RelationalWorkerWrite: Send {
@@ -72,5 +99,28 @@ pub trait RelationalBackend: Send + Sync {
         Box::pin(async move {
             Err(Reject { code: "WIRE.ADAPTER_UNSUPPORTED", msg: format!("{adapter} adapter는 worker write action을 아직 지원하지 않음") })
         })
+    }
+}
+
+#[cfg(test)]
+mod worker_access_tests {
+    use super::*;
+
+    #[test]
+    fn grants_require_a_known_marker_and_matching_kind() {
+        for (name, marker) in [("read.Order", json!("read")), ("create.Order", json!("create")), ("Order.pay", json!("transition")), ("redis.public:*", json!({})), ("Order.pay", json!({}))] {
+            assert!(write_grant_enabled(name, &marker));
+        }
+        for (name, marker) in [("read.Order", json!("create")), ("Order.pay", json!(false)), ("Order.pay", json!(null)), ("redis.public:*", json!(true)), ("Order.pay", json!({"enabled":false})), ("broken", json!({}))] {
+            assert!(!write_grant_enabled(name, &marker));
+        }
+    }
+
+    #[test]
+    fn read_grant_cannot_select_another_planner_entry() {
+        assert!(worker_read_request_matches("Order", &json!({"read":"Order","select":["id"]})));
+        for request in [json!({"read":"Other"}), json!({"read":"Order","aggregate":"Other.total"}), json!({"read":"Order","report":"Other"}), json!(null)] {
+            assert!(!worker_read_request_matches("Order", &request));
+        }
     }
 }
