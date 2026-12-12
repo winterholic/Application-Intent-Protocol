@@ -1524,7 +1524,11 @@ fn plan_aggregate(dialect: Dialect, facts: &Value, o: &Map<String, Value>, calle
     keys(o, if caller_filter_allowed { &["aggregate", "input", "filter"] } else { &["aggregate", "input"] }, "aggregate 요청")?;
     let mut cx = Ctx::new(facts, caller.actor_id, &caller.now).with_dialect(dialect);
     let empty = Map::new();
-    let given = o.get("input").and_then(Value::as_object).unwrap_or(&empty);
+    let given = match o.get("input") {
+        None => &empty,
+        Some(Value::Object(input)) => input,
+        Some(_) => return rej("WIRE.BAD_VALUE", "집계 input은 객체여야 함"),
+    };
     let mut input = HashMap::new();
     let declared = a["input"].as_array().unwrap();
     for k in given.keys() {
@@ -1598,6 +1602,9 @@ fn plan_aggregate(dialect: Dialect, facts: &Value, o: &Map<String, Value>, calle
         Dialect::MySql => format!("SELECT CAST({value} AS CHAR CHARACTER SET utf8mb4)"),
     };
     let (sql, params) = cx.params.finish_checked(sql)?;
+    // Standalone totals use the same read cache as row projections. Include
+    // the measured source and every table referenced by the guard/filter.
+    let deps = deps_of_in(dialect, facts, &sql);
     Ok(Plan {
         sql,
         params,
@@ -1606,7 +1613,7 @@ fn plan_aggregate(dialect: Dialect, facts: &Value, o: &Map<String, Value>, calle
         output_type: json!({ "value": out_ty(a["ty"].as_str().unwrap(), false) }),
         cost: 1,
         null_is_denied: true,
-        deps: vec![],
+        deps,
     })
 }
 

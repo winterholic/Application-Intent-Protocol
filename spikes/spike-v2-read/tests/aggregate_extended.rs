@@ -72,6 +72,15 @@ fn new_measures_validate_output_and_hidden_fields() {
     assert!(plan.sql.contains("count(DISTINCT"));
     assert!(plan.sql.contains("round(avg("));
     assert!(plan.deps.iter().any(|d| d == "Buyer"));
+    let standalone = json!({"aggregate":"Order.allDistinct"});
+    for dialect in [sqlgen::Dialect::Postgres, sqlgen::Dialect::MySql] {
+        let plan = spike_v2_read::plan::plan_read_in(dialect, &f, &standalone, &caller(Some(1)), spike_v2_read::id_wire::IdWire::DecimalString).unwrap();
+        assert!(plan.deps.iter().any(|d| d == "Item"), "standalone totals must invalidate on Item writes");
+        for invalid in [Value::Null, json!([]), json!("{}"), json!(1)] {
+            let query = json!({"aggregate":"Order.allDistinct","input":invalid});
+            assert_eq!(spike_v2_read::plan::plan_read_in(dialect, &f, &query, &caller(Some(1)), spike_v2_read::id_wire::IdWire::DecimalString).err().unwrap().code, "WIRE.BAD_VALUE");
+        }
+    }
 }
 
 #[tokio::test]

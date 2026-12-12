@@ -87,6 +87,10 @@ async fn sum_product_matches_sql_oracle_and_checks_precision() {
     assert_eq!(anonymous[0]["total"], json!("0.00"));
     let standalone = plan_read(&f, &json!({"aggregate":"Order.allTotal","input":{}}), &caller(Some(1))).unwrap();
     assert_eq!(execute(&mut db, &standalone).await.unwrap()[0], json!("6.00"));
+    assert!(standalone.deps.iter().any(|d| d == "Line"));
+    db.batch_execute(&format!("UPDATE {s}.line SET qty=4 WHERE id=1")).await.unwrap();
+    assert_eq!(execute(&mut db, &standalone).await.unwrap()[0], json!("8.50"));
+    db.batch_execute(&format!("UPDATE {s}.line SET qty=3 WHERE id=1")).await.unwrap();
     let tight = load(&DEF.replace("total: Decimal(16,2)", "total: Decimal(2,2)")).unwrap();
     let tight_plan = plan_read(&tight, &json!({"read":"Order","select":["id","total"]}), &caller(Some(1))).unwrap();
     assert_eq!(execute(&mut db, &tight_plan).await.unwrap_err().code, "WIRE.OUTPUT_INVALID");
