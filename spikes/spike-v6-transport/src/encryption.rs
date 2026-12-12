@@ -205,8 +205,7 @@ impl ReadCrypto {
         wire: spike_v2_read::id_wire::IdWire,
         schema: &str,
     ) -> Result<Vec<Value>, Reject> {
-        let mut rows = spike_v2_read::id_wire::encode_rows(rows, output_type, wire)
-            .map_err(|error| rej(error.code, error.msg))?;
+        let mut rows = spike_v2_read::id_wire::encode_rows(rows, output_type, wire).map_err(|error| rej(error.code, error.msg))?;
         if let Some(crypto) = &self.crypto {
             decrypt_rows(facts, &mut rows, output_type, crypto, schema)?;
         } else if declares_encrypted_projection(output_type) {
@@ -652,11 +651,15 @@ mod read_crypto_tests {
         let facts = facts();
         assert_eq!(ReadCrypto::from_snapshot(&facts, None).err().unwrap().code, "WIRE.ENCRYPTION_UNAVAILABLE");
         let plain = ReadCrypto::from_snapshot(&json!({}), None).unwrap();
-        assert_eq!(plain.finish(&json!({}), vec![json!({"email":"frame"})], &output_type(), IdWire::Legacy, "test").unwrap_err().code,
-            "WIRE.ENCRYPTION_UNAVAILABLE");
+        assert_eq!(
+            plain.finish(&json!({}), vec![json!({"email":"frame"})], &output_type(), IdWire::Legacy, "test").unwrap_err().code,
+            "WIRE.ENCRYPTION_UNAVAILABLE"
+        );
         let read = ReadCrypto::from_snapshot(&facts, Some(default_test_crypto())).unwrap();
-        assert_eq!(read.finish(&facts, vec![json!({"__aip_id":"7","email":"not-a-frame"})], &output_type(), IdWire::Legacy, "test").unwrap_err().code,
-            "WIRE.ENCRYPTION_CORRUPTED");
+        assert_eq!(
+            read.finish(&facts, vec![json!({"__aip_id":"7","email":"not-a-frame"})], &output_type(), IdWire::Legacy, "test").unwrap_err().code,
+            "WIRE.ENCRYPTION_CORRUPTED"
+        );
     }
 
     #[test]
@@ -666,15 +669,15 @@ mod read_crypto_tests {
         let read = ReadCrypto::from_snapshot(&facts, Some(crypto.clone())).unwrap();
         let mut query = json!({"read":"Secret","filter":[{"field":"email","op":"eq","value":"test@example.com"}]});
         read.prepare(&facts, &mut query, "test");
-        let ctx = BlindIndexContext { schema:"test", resource:"Secret", field:"email", scope_kind:"service", scope_id:"global" };
+        let ctx = BlindIndexContext { schema: "test", resource: "Secret", field: "email", scope_kind: "service", scope_id: "global" };
         let tags = crypto.fp_keys.blind_tags(&ctx, b"test@example.com").unwrap();
         assert_eq!(query["filter"][0]["value"], json!(tags[0]));
-        let ctx = CellContext { schema:"test", resource:"Secret", field:"email", row_id:"7", scope_kind:"service", scope_id:"global" };
+        let ctx = CellContext { schema: "test", resource: "Secret", field: "email", row_id: "7", scope_kind: "service", scope_id: "global" };
         let frame = crypto.data_keys["dek1:1"].seal(&ctx, b"test@example.com").unwrap();
-        let rows = vec![json!({"__aip_id":"7","__aip_scope":"global","email":frame}),json!({"__aip_id":"8","email":null})];
+        let rows = vec![json!({"__aip_id":"7","__aip_scope":"global","email":frame}), json!({"__aip_id":"8","email":null})];
         let out = read.finish(&facts, rows, &output_type(), IdWire::Legacy, "test").unwrap();
-        assert_eq!(out, vec![json!({"email":"test@example.com"}),json!({"email":null})]);
+        assert_eq!(out, vec![json!({"email":"test@example.com"}), json!({"email":null})]);
         let bad = vec![json!({"__aip_id":"8","email":frame})];
-        assert_eq!(read.finish(&facts,bad,&output_type(),IdWire::Legacy,"test").unwrap_err().code,"WIRE.ENCRYPTION_CORRUPTED");
+        assert_eq!(read.finish(&facts, bad, &output_type(), IdWire::Legacy, "test").unwrap_err().code, "WIRE.ENCRYPTION_CORRUPTED");
     }
 }

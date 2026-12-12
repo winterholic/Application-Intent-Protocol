@@ -234,8 +234,9 @@ async fn validate(db: &impl GenericClient, target: &str, facts: &Value, mapping:
                     _ => None,
                 },
                 // Encrypted physical text holds a frame, not the declared plaintext.
-                "Text" if fd.get("encrypted").is_none() => crate::physical_domain::pg_character_capacity(&col.ty)
-                    .and_then(|max| crate::physical_domain::text_problem(fd, max)),
+                "Text" if fd.get("encrypted").is_none() => {
+                    crate::physical_domain::pg_character_capacity(&col.ty).and_then(|max| crate::physical_domain::text_problem(fd, max))
+                }
                 _ => None,
             };
             if let Some(problem) = capacity_problem {

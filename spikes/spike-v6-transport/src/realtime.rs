@@ -398,7 +398,11 @@ impl Drop for BrowserSlots {
 
 /// The check a browser WebSocket's token goes through before it may stream: a live product principal, the per-principal
 /// request limit, then the connection slots. Answers how many milliseconds the token still lives.
-pub(crate) async fn admit_browser_session(runtime: &Arc<crate::server::Runtime>, slots: Option<&BrowserSlots>, token: &str) -> Result<crate::auth::Session, PollError> {
+pub(crate) async fn admit_browser_session(
+    runtime: &Arc<crate::server::Runtime>,
+    slots: Option<&BrowserSlots>,
+    token: &str,
+) -> Result<crate::auth::Session, PollError> {
     let provider = runtime.authenticator.as_ref().ok_or("WIRE.UNAUTHENTICATED")?;
     match tokio::time::timeout(crate::server::DB_PREFLIGHT_TIMEOUT, provider.verify_session(token)).await {
         Ok(Ok(session)) if session.remaining_ms() > 0 && session.durable.is_some() => {

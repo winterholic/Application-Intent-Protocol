@@ -51,7 +51,13 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio_postgres::Client;
 
-fn capability_available(operation: &Value, worker_configured: bool, authenticator_configured: bool, durable_configured: bool, sync_supported: bool) -> bool {
+fn capability_available(
+    operation: &Value,
+    worker_configured: bool,
+    authenticator_configured: bool,
+    durable_configured: bool,
+    sync_supported: bool,
+) -> bool {
     match operation["lifetime"].as_str() {
         Some("durable") => worker_configured && authenticator_configured && durable_configured,
         Some("sync") => worker_configured && sync_supported,
@@ -64,16 +70,16 @@ fn capability_available(operation: &Value, worker_configured: bool, authenticato
 // separate from this deployment-specific metadata.
 fn capability_catalog(facts: &Value, runtime: &server::Runtime) -> Value {
     let relational = runtime.infrastructure.relational.as_ref();
-    let durable_configured = if relational.is_some() {
-        runtime.infrastructure.relational_jobs.is_some()
-    } else {
-        runtime.deployment.is_some() && durable::enabled(facts)
-    };
+    let durable_configured =
+        if relational.is_some() { runtime.infrastructure.relational_jobs.is_some() } else { runtime.deployment.is_some() && durable::enabled(facts) };
     let mut operations = spike_v5_sdk::operation_descriptors(facts);
     for operation in operations.as_object_mut().unwrap().values_mut() {
         operation["available"] = json!(capability_available(
-            operation, runtime.extensions.is_some(), runtime.authenticator.is_some(),
-            durable_configured, relational.is_none(),
+            operation,
+            runtime.extensions.is_some(),
+            runtime.authenticator.is_some(),
+            durable_configured,
+            relational.is_none(),
         ));
         operation["authorization"] = json!("checked-on-call");
     }
@@ -969,7 +975,9 @@ async fn serve_webhook<R: tokio::io::AsyncRead + Unpin>(
             Some(jobs) => jobs.submit_service(&webhook.principal, &webhook.operation, &input, &key).await,
             None => durable::submit_as_service(runtime, facts, wire, &webhook.principal, &webhook.operation, &input, &key, None).await,
         }
-    }).await {
+    })
+    .await
+    {
         Ok(result) => result,
         Err(_) => Err("WIRE.COMMIT_UNKNOWN"),
     };
@@ -1047,8 +1055,7 @@ fn same_write_principal(original: &auth::Session, current: &auth::Session) -> bo
         && original.actor_resource_id == current.actor_resource_id
         && match (&original.durable, &current.durable) {
             (None, None) => true,
-            (Some(a), Some(b)) => a.issuer == b.issuer && a.subject == b.subject
-                && a.actor_id == b.actor_id && a.issued_at == b.issued_at,
+            (Some(a), Some(b)) => a.issuer == b.issuer && a.subject == b.subject && a.actor_id == b.actor_id && a.issued_at == b.issued_at,
             _ => false,
         }
 }
@@ -1922,7 +1929,8 @@ async fn serve_request(
                 return;
             }
             let (Some(token), Some(admitted)) = (token, session) else { return };
-            let _ = realtime::stream_sse(&mut w.writer, subscription.unwrap(), token, admitted, fingerprint.to_owned(), facts, runtime.clone(), wire).await;
+            let _ = realtime::stream_sse(&mut w.writer, subscription.unwrap(), token, admitted, fingerprint.to_owned(), facts, runtime.clone(), wire)
+                .await;
             return;
         }
         let ws_key = ws_key.as_deref().unwrap();
@@ -1949,7 +1957,8 @@ async fn serve_request(
                 io,
                 &options,
                 move |token: &str| -> socketio::AdmitFuture {
-                    let (token, runtime, slots, admitted) = (token.to_owned(), admit_runtime.clone(), browser_slots.clone(), connect_admitted.clone());
+                    let (token, runtime, slots, admitted) =
+                        (token.to_owned(), admit_runtime.clone(), browser_slots.clone(), connect_admitted.clone());
                     Box::pin(async move {
                         let current = realtime::admit_browser_session(&runtime, slots.as_deref(), &token).await?;
                         let mut pinned = admitted.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -2201,9 +2210,9 @@ async fn serve_request(
                 }
             }
             if result["ok"] == true || result["code"] == "WIRE.EXTENSION_REJECTED" {
-                if let Err((code, message)) = recheck_execution_principal(
-                    &runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline
-                ).await {
+                if let Err((code, message)) =
+                    recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await
+                {
                     return reply(&mut w, &err(code, message)).await;
                 }
             }
@@ -2212,7 +2221,9 @@ async fn serve_request(
 
         let mut result = relational::handle(&*backend, &facts, &path, &body, session.as_ref().map(|s| s.actor_id), wire).await;
         if result["ok"] == true && session.is_some() && (path == "/status" || path == "/apply" && result["replayed"] == true) {
-            if let Err((code, message)) = recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await {
+            if let Err((code, message)) =
+                recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await
+            {
                 return reply(&mut w, &err(code, message)).await;
             }
         }
@@ -2346,7 +2357,8 @@ async fn serve_request(
             &runtime.infrastructure.worker_launch,
             || async {
                 recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline)
-                    .await.map_err(|(code, _)| code)
+                    .await
+                    .map_err(|(code, _)| code)
             },
         )
         .await;
@@ -2394,9 +2406,9 @@ async fn serve_request(
     // to the authenticated subject. Unlike a committed write, neither should
     // be delivered after revocation or identity remapping.
     if path == "/extension" && !write_extension && (result["ok"] == true || result["code"] == "WIRE.EXTENSION_REJECTED") {
-        if let Err((code, message)) = recheck_execution_principal(
-            &runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline
-        ).await {
+        if let Err((code, message)) =
+            recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await
+        {
             std::mem::drop(db);
             return reply(&mut w, &err(code, message)).await;
         }
@@ -2405,7 +2417,9 @@ async fn serve_request(
     // authenticated caller must not receive an old receipt after revalidation.
     // WRITE extension replays were already fenced on their own path.
     if result["ok"] == true && session.is_some() && (path == "/status" || path == "/apply" && !write_extension && result["replayed"] == true) {
-        if let Err((code, message)) = recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await {
+        if let Err((code, message)) =
+            recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await
+        {
             std::mem::drop(db);
             return reply(&mut w, &err(code, message)).await;
         }
@@ -2583,9 +2597,8 @@ mod relational_write_principal_tests {
     #[test]
     fn revalidation_binds_resource_and_subject_not_just_actor_number() {
         let expiry = i64::MAX;
-        let grant = |subject: &str| auth::DurablePrincipal {
-            issuer: "issuer".into(), subject: subject.into(), actor_id: 7, issued_at: 10, min_iat: 0,
-        };
+        let grant =
+            |subject: &str| auth::DurablePrincipal { issuer: "issuer".into(), subject: subject.into(), actor_id: 7, issued_at: 10, min_iat: 0 };
         let mut original = auth::Session::new_durable(grant("one"), expiry).unwrap();
         original.actor_resource_id = Some("resource-one".into());
         let mut same = auth::Session::new_durable(grant("one"), expiry).unwrap();
