@@ -46,3 +46,24 @@ export async function fulfil(input, ctx) {
   const result = await ctx.data.apply("Order", "ship", [event.sourceId], `ship-${event.id}`);
   return { shipped: result.changed.length };
 }
+export async function modifyNote(input, ctx) {
+  const values = {owner: 1, title: "initial", version: 0, stock: 10};
+  const id = await ctx.data.create("JobNote", values, "create");
+  const duplicate = await ctx.data.create("JobNote", values, "create");
+  const edited = await ctx.data.apply("JobNote", "edit", [id], "edit", {title: "edited"}, {version: 0});
+  const replay = await ctx.data.apply("JobNote", "edit", [id], "edit", {title: "edited"}, {version: 0});
+  let conflict = false;
+  try {
+    await ctx.data.apply("JobNote", "edit", [id], "stale", {title: "stale"}, {version: 0});
+  } catch (error) {
+    conflict = error.code === "WIRE.CONFLICT";
+  }
+  await ctx.data.apply("JobNote", "take", [id], "take", undefined, undefined, {qty: 3});
+  let denied = "none";
+  try {
+    await ctx.data.create("JobNote", {...values, owner: 2}, "hidden-owner");
+  } catch (error) {
+    denied = error.code;
+  }
+  return {id, replayed: id === duplicate && edited.changed.length === 1 && replay.changed.length === 1, conflict, denied};
+}

@@ -53,3 +53,23 @@ async def fulfil(input, ctx):
     event = json.loads(input["event"])
     result = await ctx.data.apply("Order", "ship", [event["sourceId"]], f"ship-{event['id']}")
     return {"shipped": len(result["changed"])}
+
+async def modifyNote(input, ctx):
+    values = {"owner": 1, "title": "initial", "version": 0, "stock": 10}
+    id = await ctx.data.create("JobNote", values, "create")
+    duplicate = await ctx.data.create("JobNote", values, "create")
+    edited = await ctx.data.apply("JobNote", "edit", [id], "edit", values={"title": "edited"}, expect={"version": 0})
+    replay = await ctx.data.apply("JobNote", "edit", [id], "edit", values={"title": "edited"}, expect={"version": 0})
+    conflict = False
+    try:
+        await ctx.data.apply("JobNote", "edit", [id], "stale", values={"title": "stale"}, expect={"version": 0})
+    except Exception as error:
+        conflict = error.code == "WIRE.CONFLICT"
+    await ctx.data.apply("JobNote", "take", [id], "take", input={"qty": 3})
+    denied = "none"
+    try:
+        await ctx.data.create("JobNote", {**values, "owner": 2}, "hidden-owner")
+    except Exception as error:
+        denied = error.code
+    return {"id": id, "replayed": id == duplicate and len(edited["changed"]) == len(replay["changed"]) == 1,
+            "conflict": conflict, "denied": denied}

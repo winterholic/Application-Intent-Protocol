@@ -34,3 +34,21 @@ operation job crashy {
   deadline 10s
   implementation "data.crashy"
 }
+resource JobNote {
+  fields { id: Id; owner: Member; title: Text(1..20); version: Int(0..100); stock: Int(0..100) }
+  rows read when owner = actor
+  expose create { allow owner = actor; fields owner, title, version, stock }
+  transition edit { from true; allow owner = actor; patch title; expect version; to version = version + 1 }
+  expose apply edit { target id; bulk maxRows 1; internal }
+  transition take { input { qty: Int(1..10) }; from stock >= input.qty; allow owner = actor; to stock = stock - input.qty }
+  expose apply take { target id; bulk maxRows 1; internal }
+}
+operation job modifyNote {
+  input {}
+  output { id: JobNote.Id; replayed: Bool; conflict: Bool; denied: Text }
+  allow actor != null
+  access create.JobNote, JobNote.edit, JobNote.take
+  effect managed
+  deadline 10s
+  implementation "data.modifyNote"
+}

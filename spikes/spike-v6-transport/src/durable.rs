@@ -90,6 +90,10 @@ pub(crate) fn data_error(code: &str) -> &'static str {
         "WIRE.ROWS_EXCEEDED" => "WIRE.ROWS_EXCEEDED",
         "WIRE.DUPLICATE" => "WIRE.DUPLICATE",
         "WIRE.BAD_REQUEST" => "WIRE.BAD_REQUEST",
+        "WIRE.UNKNOWN_KEY" => "WIRE.UNKNOWN_KEY",
+        "WIRE.FIELD_NOT_EXPOSED" => "WIRE.FIELD_NOT_EXPOSED",
+        "WIRE.UNSUPPORTED" => "WIRE.UNSUPPORTED",
+        "WIRE.ADAPTER_UNSUPPORTED" => "WIRE.ADAPTER_UNSUPPORTED",
         code => step_error(code),
     }
 }
@@ -1750,13 +1754,20 @@ impl Host {
             validate_http_effect_input(input, broker.is_webhook(name))?;
         }
         let read_only = op == "read" || op == "aggregate" || op == "files" && input["action"] == "get";
-        // Resolve the write and its isolation marker before this owner starts SQL in the transaction.
-        // Invalid requests retain their existing later error path and use the default isolation here.
-        let apply_request = if op == "apply" { Some(spike_v4_worker::write::job_apply_request(name, input, self.wire)) } else { None };
-        let serializable = apply_request
-            .as_ref()
-            .and_then(|request| request.as_ref().ok())
-            .is_some_and(|request| spike_v3_write::write_needs_serializable(&self.facts, request));
+        // Resolve both relational write forms before opening their transaction.
+        // The job host does not have the synchronous transport's field sealer.
+        // Fail closed for newly supported writes on encryption-bearing deployments.
+        if (op == "create" || op == "apply" && ["values", "expect", "input"].iter().any(|key| input.get(*key).is_some()))
+            && crate::encryption::needs_crypto(&self.facts)
+        {
+            return Err("WIRE.UNSUPPORTED");
+        }
+        let write_request = match op {
+            "apply" => Some(spike_v4_worker::write::job_apply_request(name, input, self.wire).map_err(|e| e.code)?),
+            "create" => Some(spike_v4_worker::write::job_create_request(name, input).map_err(|e| e.code)?),
+            _ => None,
+        };
+        let serializable = write_request.as_ref().is_some_and(|request| spike_v3_write::write_needs_serializable(&self.facts, request));
         let suffix = if read_only {
             String::new()
         } else {
@@ -1868,7 +1879,7 @@ impl Host {
                     let code = result["code"].as_str().unwrap_or("");
                     let code = match op {
                         "jobs" => nested_error(code),
-                        "apply" => data_error(code),
+                        "apply" | "create" => data_error(code),
                         _ => step_error(code),
                     };
                     commit_active_read(tx, &s, &self.lease).await?;
@@ -1896,11 +1907,7 @@ impl Host {
         .map_err(db_error)?;
         let output = match op {
             "apply" => {
-                let request = match apply_request {
-                    Some(Ok(request)) => request,
-                    Some(Err(error)) => return Err(error.code),
-                    None => return Err("WIRE.INTERNAL"),
-                };
+                let request = write_request.as_ref().ok_or("WIRE.INTERNAL")?;
                 let knobs = spike_v3_write::Knobs {
                     audit_via: Some("job"),
                     audit_key: Some(format!("{}:{effect_key}", self.lease.run_id)),
@@ -1909,7 +1916,7 @@ impl Host {
                     ..spike_v3_write::Knobs::default()
                 };
                 // The transition, deferred checks and the effect journal commit in one transaction.
-                let applied = match spike_v3_write::apply_in_with_wire(&tx, &self.facts, &request, &caller, &knobs, self.wire).await {
+                let applied = match spike_v3_write::apply_in_with_wire(&tx, &self.facts, request, &caller, &knobs, self.wire).await {
                     Ok(applied) => spike_v3_write::checks_in(&tx, &self.facts, &caller, &knobs).await.map(|_| applied),
                     Err(e) => Err(e),
                 };
@@ -1927,6 +1934,38 @@ impl Host {
                     "changed": encode(applied.changed).map_err(|e| e.code)?,
                     "unchanged": encode(applied.unchanged).map_err(|e| e.code)?
                 })
+            }
+            "create" => {
+                let request = write_request.as_ref().ok_or("WIRE.INTERNAL")?;
+                let knobs = spike_v3_write::Knobs {
+                    audit_via: Some("job"),
+                    audit_key: Some(format!("{}:{effect_key}", self.lease.run_id)),
+                    fresh_now_after_lock: true,
+                    ..spike_v3_write::Knobs::default()
+                };
+                let created = match spike_v3_write::bundle_in(&tx, &self.facts, request, &caller, &knobs, self.wire).await {
+                    Ok(created) => spike_v3_write::checks_in(&tx, &self.facts, &caller, &knobs).await.map(|_| created),
+                    Err(e) => Err(e),
+                };
+                let created = match created {
+                    Ok(created) => created,
+                    Err(e) => {
+                        drop(tx);
+                        return self.reject_data_effect(db, &effect_key, &digest, e.code).await;
+                    }
+                };
+                let rows = created
+                    .created_rows
+                    .into_iter()
+                    .map(|(resource, id)| {
+                        let id = match id {
+                            Some(id) => spike_v2_read::id_wire::emit_entity_id(id, self.wire).map_err(|e| e.code)?,
+                            None => Value::Null,
+                        };
+                        Ok(json!({"resource":resource,"id":id}))
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                json!({"created":rows})
             }
             "messages" => {
                 if !self.rt.infrastructure.messaging {
@@ -2181,7 +2220,7 @@ impl Host {
         // The effect and its journal are already committed. Pool maintenance
         // must not change the business result or suppress cache invalidation.
         let _ = db.release().await;
-        if op == "apply" {
+        if matches!(op, "apply" | "create") {
             self.rt.infrastructure.data_changes.notify();
         }
         Ok(output)

@@ -830,11 +830,16 @@ fn check_write_record(facts: &Value, declaration: &Value, value: &Value, what: &
 
 /// Builds the transition request for a durable job's `ctx.data.apply`, using the same Id conversion as write extensions.
 pub fn job_apply_request(name: &str, input: &Value, wire: IdWire) -> Result<Value, Reject> {
-    let exact = input.as_object().is_some_and(|object| object.keys().all(|key| key == "ids" || key == "key") && object.contains_key("ids"));
-    if !exact || !input["ids"].is_array() {
-        return rej("WIRE.BAD_VALUE", "ctx.data.apply 입력은 ids와 key만 허용");
+    let exact = input.as_object().is_some_and(|object| {
+        object.keys().all(|key| ["ids", "key", "values", "expect", "input"].contains(&key.as_str())) && object.contains_key("ids")
+    });
+    if !exact || !input["ids"].is_array() || ["values", "expect", "input"].iter().any(|key| input.get(*key).is_some_and(|v| !v.is_object())) {
+        return rej("WIRE.BAD_VALUE", "ctx.data.apply 입력은 ids, key와 선택 객체 values, expect, input만 허용");
     }
-    ctx_request(&json!({"name": name, "input": {"ids": input["ids"]}}), wire)
+    let mut args = input.clone();
+    // The durable host owns key validation and journals the original envelope.
+    args.as_object_mut().unwrap().remove("key");
+    ctx_request(&json!({"name": name, "input": args}), wire)
 }
 
 /// Builds the create request of a durable job's ctx.data.create: one row of an exposed create, as a one-operation atomic bundle, so the
@@ -924,7 +929,7 @@ mod passed_on_refusal_tests {
 
 #[cfg(test)]
 mod ctx_request_tests {
-    use super::ctx_request;
+    use super::{ctx_request, job_apply_request};
     use serde_json::json;
     use spike_v2_read::id_wire::IdWire;
 
@@ -936,6 +941,25 @@ mod ctx_request_tests {
         assert_eq!(request, json!({"apply": "R.t", "values": {"a": 1}, "expect": {"lock_version": 3}, "target": {"ids": ["u"]}}));
         let plain = ctx_request(&json!({"name": "R.t", "input": {"ids": ["u"]}}), IdWire::Legacy).unwrap();
         assert_eq!(plain, json!({"apply": "R.t", "target": {"ids": ["u"]}}));
+    }
+
+    #[test]
+    fn durable_apply_keeps_parameter_objects_outside_the_target_and_preserves_id_wire() {
+        let input = json!({"ids":["9007199254740993"],"key":"k","values":{"title":"new"},"expect":{"version":1},"input":{"qty":2}});
+        let request = job_apply_request("R.t", &input, IdWire::DecimalString).unwrap();
+        assert_eq!(request, json!({"apply":"R.t","target":{"ids":["9007199254740993"]},"values":{"title":"new"},"expect":{"version":1},"input":{"qty":2}}));
+        assert!(job_apply_request("R.t", &input, IdWire::SafeNumber).is_err());
+        let plain = job_apply_request("R.t", &json!({"ids":["12"],"key":"k"}), IdWire::SafeNumber).unwrap();
+        assert_eq!(plain, json!({"apply":"R.t","target":{"ids":[12]}}));
+        for invalid in [
+            json!({"ids":["12"],"where":[]}),
+            json!({"ids":["12"],"values":null}),
+            json!({"ids":["12"],"expect":1}),
+            json!({"ids":["12"],"input":[]}),
+            json!({"ids":"12"}),
+        ] {
+            assert_eq!(job_apply_request("R.t", &invalid, IdWire::DecimalString).unwrap_err().code, "WIRE.BAD_VALUE");
+        }
     }
 
     #[test]

@@ -185,6 +185,27 @@ async fn durable_jobs_read_and_apply_business_data_with_principal_policies_and_a
         assert_eq!(status["run"]["attempt"], 2, "{lang:?}: {status}");
         let result = post(addr, "/jobs/result", &fp, json!({"id":id})).await;
         assert_eq!(result["output"], json!({"seenPaid":true,"changed":1}), "{lang:?}: {result}");
+        let queued = post(addr, "/jobs/enqueue", &fp, json!({"operation":"modifyNote","input":{},"key":format!("note-{label}"),"delayMs":0})).await;
+        let id = queued["run"]["id"].as_str().unwrap_or_else(|| panic!("{queued}")).to_owned();
+        let status = settle(addr, &fp, &id).await;
+        assert_eq!(status["run"]["state"], "SUCCEEDED", "{lang:?}: {status}");
+        let output = post(addr, "/jobs/result", &fp, json!({"id":id})).await["output"].clone();
+        assert_eq!(output["replayed"], true, "{output}");
+        assert_eq!(output["conflict"], true, "{output}");
+        assert_eq!(output["denied"], "WIRE.MISSING_TARGET", "{output}");
+        let row = db
+            .query_one(&format!("SELECT title,version,stock FROM {schema}.job_note WHERE id=$1"), &[&output["id"].as_i64().unwrap()])
+            .await
+            .unwrap();
+        assert_eq!(row.get::<_, String>(0), "edited");
+        assert_eq!(row.get::<_, i64>(1), 1);
+        assert_eq!(row.get::<_, i64>(2), 7);
+        let journal = db.query_one(
+            &format!("SELECT count(*) FILTER (WHERE state='SUCCEEDED'),count(*) FILTER (WHERE state='FAILED'),count(*) FILTER (WHERE state='PENDING') FROM {schema}.aip_effects WHERE run_id=$1::text::uuid"),
+            &[&id],
+        ).await.unwrap();
+        assert_eq!((journal.get::<_, i64>(0), journal.get::<_, i64>(1), journal.get::<_, i64>(2)), (3, 1, 0));
+        db.batch_execute(&format!("DELETE FROM {schema}.job_note")).await.unwrap();
         server.shutdown().await.unwrap();
     }
 }

@@ -1567,6 +1567,11 @@ impl JobHost {
         let tx = fenced.as_mut().map_err(db)?;
         rt.locked_lease(tx, &self.lease).await?;
         let caller = self.authorize_active(tx).await?;
+        // The shared worker now carries parameterized applies; MySQL still
+        // refuses arithmetic input until its execution adapter implements it.
+        if op == "apply" && input.get("input").is_some() {
+            return Err("WIRE.ADAPTER_UNSUPPORTED");
+        }
         if matches!(op, "read" | "aggregate") {
             let request = if op == "aggregate" {
                 if !input.is_object() {
@@ -2153,13 +2158,15 @@ resource Video {
  rows read when true
  transition increment { from views < 100; allow owner = actor; to views = views + 1 }
  expose apply increment { target id; bulk maxRows 1; internal }
+ transition revise { from true; allow owner = actor; patch views; expect views }
+ expose apply revise { target id; bulk maxRows 1; internal }
  expose read { select id, views; sort id; budget { rows 20; depth 1; deadline 1s; cost 100 } }
 }
 operation job incrementJob {
  input { id: Video.Id }
  output { count: Int }
  allow actor != null
- access read.Video, Video.increment, jobs.knownChild
+ access read.Video, Video.increment, Video.revise, jobs.knownChild
  effect managed
  deadline 5s
  implementation "worker.jobView"
@@ -2321,7 +2328,7 @@ operation job knownChild {
             depth: 0,
             budget: Arc::new(AtomicUsize::new(0)),
             nested_authorizations: Vec::new(),
-            capabilities: vec!["apply.Video.increment".into(), "read.Video".into(), "jobs.knownChild".into()],
+            capabilities: vec!["apply.Video.increment".into(), "apply.Video.revise".into(), "read.Video".into(), "jobs.knownChild".into()],
         };
         // A lease is bound to the exact owner, worker and epoch, not just a run ID.
         // Each negative probe uses a fresh transaction and cannot change the stored run.
@@ -2465,6 +2472,23 @@ operation job knownChild {
         assert_eq!(changed, Some(1));
         let denied: Option<i64> = setup.query_first(format!("SELECT views FROM `{SOURCE}`.video WHERE id=11")).await.unwrap();
         assert_eq!(denied, Some(0));
+        let patch = json!({"ids":["10"],"key":"patch","values":{"views":3},"expect":{"views":1}});
+        let patched = host.dispatch("apply", "Video.revise", &patch).await.unwrap();
+        assert_eq!(patched["changed"], json!(["10"]));
+        assert_eq!(host.dispatch("apply", "Video.revise", &patch).await.unwrap(), patched);
+        let mismatch = json!({"ids":["10"],"key":"patch","values":{"views":4},"expect":{"views":1}});
+        assert_eq!(host.dispatch("apply", "Video.revise", &mismatch).await, Err("WIRE.IDEMPOTENCY_MISMATCH"));
+        let stale = json!({"ids":["10"],"key":"stale-patch","values":{"views":4},"expect":{"views":1}});
+        assert_eq!(host.dispatch("apply", "Video.revise", &stale).await, Err("WIRE.CONFLICT"));
+        let denied = json!({"ids":["11"],"key":"denied-patch","values":{"views":4},"expect":{"views":0}});
+        assert_eq!(host.dispatch("apply", "Video.revise", &denied).await, Err("WIRE.FORBIDDEN"));
+        assert_eq!(host.dispatch("apply", "Video.revise", &denied).await, Err("WIRE.FORBIDDEN"));
+        let unsupported = json!({"ids":["10"],"key":"unsupported-input","input":{"qty":1}});
+        assert_eq!(host.dispatch("apply", "Video.revise", &unsupported).await, Err("WIRE.ADAPTER_UNSUPPORTED"));
+        assert_eq!(setup.query_first::<i64, _>(format!("SELECT views FROM `{SOURCE}`.video WHERE id=10")).await.unwrap(), Some(3));
+        assert_eq!(setup.query_first::<i64, _>(format!("SELECT views FROM `{SOURCE}`.video WHERE id=11")).await.unwrap(), Some(0));
+        let restore = json!({"ids":["10"],"key":"restore-patch","values":{"views":1},"expect":{"views":3}});
+        assert_eq!(host.dispatch("apply", "Video.revise", &restore).await.unwrap()["changed"], json!(["10"]));
         let mut receipt = None;
         commit_fault.arm(DROP_COMMIT_ACK);
         assert_eq!(runtime.settle_attempt(&next, Ok(json!({"count":1})), false, None, None, None, &mut receipt).await, Err("WIRE.COMMIT_UNKNOWN"));
