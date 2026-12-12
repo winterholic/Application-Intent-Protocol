@@ -1043,8 +1043,9 @@ fn same_write_principal(original: &auth::Session, current: &auth::Session) -> bo
         }
 }
 
-async fn recheck_relational_write_principal(
+async fn recheck_execution_principal(
     runtime: &server::Runtime,
+    keys: Option<&auth::Keyring>,
     original: Option<&auth::Session>,
     token: &str,
     deadline: tokio::time::Instant,
@@ -1052,13 +1053,22 @@ async fn recheck_relational_write_principal(
     let Some(original) = original else {
         return Err(("WIRE.UNAUTHENTICATED", "principal 재검증 실패"));
     };
-    let Some(provider) = &runtime.authenticator else {
-        return Err(("WIRE.DB_UNAVAILABLE", "principal 재검증 실패"));
-    };
+    if original.remaining_ms() == 0 {
+        return Err(("WIRE.TOKEN_EXPIRED", "세션 만료"));
+    }
+    if tokio::time::Instant::now() >= deadline {
+        return Err(("WIRE.DEADLINE_EXCEEDED", "principal 재검증 기한 초과"));
+    }
     let verify_deadline = deadline.min(tokio::time::Instant::now() + server::DB_PREFLIGHT_TIMEOUT);
-    let current = match tokio::time::timeout_at(verify_deadline, provider.verify_session(token)).await {
-        Ok(result) => result,
-        Err(_) => return Err(("WIRE.DB_UNAVAILABLE", "principal 재검증 기한 초과")),
+    let current = match &runtime.authenticator {
+        Some(provider) => match tokio::time::timeout_at(verify_deadline, provider.verify_session(token)).await {
+            Ok(result) => result,
+            Err(_) => return Err(("WIRE.DB_UNAVAILABLE", "principal 재검증 기한 초과")),
+        },
+        None => match keys {
+            Some(keys) => keys.verify_session(token),
+            None => return Err(("WIRE.DB_UNAVAILABLE", "principal 재검증 실패")),
+        },
     };
     match current {
         Ok(current) if current.remaining_ms() == 0 => Err(("WIRE.TOKEN_EXPIRED", "세션 만료")),
@@ -1104,7 +1114,7 @@ async fn run_relational_write_extension(
     };
     let session_write = match start {
         RelationalWorkerWriteStart::Replay(mut result) => {
-            if let Err((code, message)) = recheck_relational_write_principal(runtime, session, token, deadline).await {
+            if let Err((code, message)) = recheck_execution_principal(runtime, None, session, token, deadline).await {
                 return err(code, message);
             }
             if let Some(fingerprint) = contract_fingerprint {
@@ -1186,7 +1196,7 @@ async fn run_relational_write_extension(
     tags.dedup();
     let result = json!({"ok":true,"output":prepared.output,"tags":tags});
     // Recheck the same server-verified principal before committing callback effects.
-    if let Err((code, message)) = recheck_relational_write_principal(runtime, session, token, deadline).await {
+    if let Err((code, message)) = recheck_execution_principal(runtime, None, session, token, deadline).await {
         if let spike_v4_worker::external::RollbackOutcome::Failed { steps } = host.effects.rollback().await {
             return compensation_failed(&steps);
         }
@@ -2247,7 +2257,14 @@ async fn serve_request(
         return;
     }
     let mut result = if let Some(result) = early_write_result {
-        result
+        if result["ok"] == true {
+            match recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await {
+                Ok(()) => result,
+                Err((code, message)) => json!({"ok":false,"code":code,"msg":message}),
+            }
+        } else {
+            result
+        }
     } else if managed {
         durable::handle(&mut db, &runtime, &facts, wire, &path, &body, session.as_ref().unwrap().durable.as_ref().unwrap()).await
     } else if path == "/capabilities" {
@@ -2269,19 +2286,9 @@ async fn serve_request(
             if output["ok"] != true && output["code"] != "WIRE.EXTENSION_REJECTED" {
                 return output;
             }
-            let token = token.as_deref().unwrap();
-            let current = match &runtime.authenticator {
-                None => keys.verify_session(token),
-                Some(provider) => match tokio::time::timeout(server::DB_PREFLIGHT_TIMEOUT, provider.verify_session(token)).await {
-                    Ok(result) => result,
-                    Err(_) => Err(auth::AuthError::Unavailable),
-                },
-            };
-            match current {
-                Ok(current) if Some(current.actor_id) == caller.actor_id => output,
-                Err(auth::AuthError::Expired) => json!({"ok":false,"code":"WIRE.TOKEN_EXPIRED"}),
-                Err(auth::AuthError::Unavailable) => json!({"ok":false,"code":"WIRE.DB_UNAVAILABLE"}),
-                _ => json!({"ok":false,"code":"WIRE.UNAUTHENTICATED"}),
+            match recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await {
+                Ok(()) => output,
+                Err((code, message)) => json!({"ok":false,"code":code,"msg":message}),
             }
         };
         match tokio::time::timeout(operation_deadline, execution).await {
@@ -2289,7 +2296,7 @@ async fn serve_request(
             Err(_) => json!({"ok":false,"code":"WIRE.DEADLINE_EXCEEDED"}),
         }
     } else if write_extension {
-        let mut result = write_extension::apply_with_launch(
+        let mut result = write_extension::apply_with_launch_authorized(
             &mut db,
             &facts,
             &body,
@@ -2297,6 +2304,10 @@ async fn serve_request(
             wire,
             runtime.extensions.as_ref().unwrap(),
             &runtime.infrastructure.worker_launch,
+            || async {
+                recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline)
+                    .await.map_err(|(code, _)| code)
+            },
         )
         .await;
         if let Some(cause) = shape_extension_failure(&mut result, runtime.options.developer_diagnostics) {

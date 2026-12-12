@@ -97,6 +97,26 @@ pub async fn apply_with_launch(
     config: &ReadExtensions,
     launch: &spike_v4_worker::WorkerLaunchConfig,
 ) -> Value {
+    // Trusted caller-owned entry point: HTTP transport uses the authorized
+    // variant below with its live principal verifier.
+    apply_with_launch_authorized(db, facts, body, caller, wire, config, launch, || async { Ok(()) }).await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn apply_with_launch_authorized<F, Fut>(
+    db: &mut Client,
+    facts: &Value,
+    body: &Value,
+    caller: &Caller,
+    wire: IdWire,
+    config: &ReadExtensions,
+    launch: &spike_v4_worker::WorkerLaunchConfig,
+    authorize: F,
+) -> Value
+where
+    F: Fn() -> Fut,
+    Fut: std::future::Future<Output = Result<(), &'static str>>,
+{
     let exact_body = body.as_object().is_some_and(|object| object.len() == 2 && object.contains_key("key") && object.contains_key("request"));
     let request = &body["request"];
     let exact_request =
@@ -165,6 +185,12 @@ pub async fn apply_with_launch(
                             };
                             if result["ok"] != true {
                                 return failure("WIRE.INTERNAL");
+                            }
+                            // This is a stored result, not a new commit. It may
+                            // only be delivered to the still-authorized principal.
+                            drop(tx);
+                            if let Err(code) = authorize().await {
+                                return failure(code);
                             }
                             result["replayed"] = json!(true);
                             return result;
@@ -273,8 +299,13 @@ pub async fn apply_with_launch(
         if let Err(error) = tx.batch_execute(&format!("SET LOCAL statement_timeout='{}ms'", left.as_millis())).await {
             return before_commit_failure(&error);
         }
+        // Final authorization happens before COMMIT, while business writes
+        // and the success receipt can still be rolled back together.
+        if let Err(code) = authorize().await {
+            return failure(code);
+        }
         let left = expires.saturating_duration_since(Instant::now());
-        if left.is_zero() {
+        if left.as_millis() < u128::from(spike_v3_write::COMMIT_MARGIN_MS) {
             return failure("WIRE.DEADLINE_EXCEEDED");
         }
         match tokio::time::timeout(left, send_commit(tx, || commit_sent = true)).await {
