@@ -509,17 +509,49 @@ class PythonSdkTest(unittest.TestCase):
             client.jobs.enqueue("sync", valid, key="sync")
         self.assertEqual(failure.exception.code, "CLIENT.NOT_DURABLE")
         self.assertEqual([call[0] for call in server.calls], ["/session", "/capabilities"])
-        server.script("/jobs/enqueue", {"ok": True, "contractFingerprint": FP, "run": {"id": "j1", "operation": "report"}})
-        self.assertEqual(client.jobs.enqueue("report", valid, key="good")["id"], "j1")
+        receipt = {"id": "j1", "operation": "report", "state": "QUEUED", "attempt": 0}
+        invalid_receipts = [
+            {k: v for k, v in receipt.items() if k != missing}
+            for missing in ("operation", "state", "attempt")
+        ] + [{**receipt, "operation": "sync"}, {**receipt, "attempt": True},
+             {**receipt, "attempt": 1 << 53}, {**receipt, "status": "SUCCEEDED"}]
+        server.script("/jobs/enqueue", {"ok": True, "contractFingerprint": FP, "run": receipt}, *[
+            {"ok": True, "contractFingerprint": FP, "run": bad} for bad in invalid_receipts
+        ])
+        self.assertEqual(client.jobs.enqueue("report", valid, key="good"), receipt)
+        for i, bad in enumerate(invalid_receipts):
+            with self.subTest(receipt=bad):
+                with self.assertRaises(AipError) as failure:
+                    client.jobs.enqueue("report", valid, key=f"bad-receipt-{i}")
+                self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
         envelope = {"ok": True, "contractFingerprint": FP, "id": "j1", "operation": "report", "output": valid}
-        server.script("/jobs/result", envelope, *[
-            {**envelope, "output": v} for v in invalid
-        ], {**envelope, "id": "other"}, {**envelope, "operation": "sync"}, {**envelope, "operation": "unknown"})
+        invalid_results = [{**envelope, "output": v} for v in invalid] + [
+            {**envelope, "id": "other"}, {**envelope, "operation": "sync"},
+            {**envelope, "operation": "unknown"},
+            {k: v for k, v in envelope.items() if k != "id"},
+            {k: v for k, v in envelope.items() if k != "operation"},
+            {k: v for k, v in envelope.items() if k not in ("id", "operation")},
+            {**{k: v for k, v in envelope.items() if k != "operation"}, "output": {"unexpected": True}},
+        ]
+        server.script("/jobs/result", envelope, *invalid_results)
         self.assertEqual(client.jobs.result("j1"), valid)
-        for _ in range(len(invalid) + 3):
-            with self.assertRaises(AipError) as failure:
-                client.jobs.result("j1")
-            self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+        for bad in invalid_results:
+            with self.subTest(result=bad):
+                with self.assertRaises(AipError) as failure:
+                    client.jobs.result("j1")
+                self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+
+    def test_descriptorless_job_catalog_retains_legacy_result_compatibility(self):
+        server = FakeServer()
+        server.script("/capabilities", {"ok": True, "contractFingerprint": FP, "operations": {}})
+        server.script("/jobs/result",
+                      {"ok": True, "contractFingerprint": FP, "output": {"legacy": 1}},
+                      {"ok": True, "contractFingerprint": FP, "id": "wrong", "output": {"legacy": 1}})
+        client = connect("http://aip", "t1", FP, transport=server)
+        self.assertEqual(client.jobs.result("j1"), {"legacy": 1})
+        with self.assertRaises(AipError) as failure:
+            client.jobs.result("j1")
+        self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
 
     def test_job_status_cancel_and_wait_validate_response_identity_and_state(self):
         server = FakeServer()

@@ -885,16 +885,19 @@ _JOB_STATES = {"QUEUED", "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED", "FAILED", "
 
 
 def _job_run(reply: dict, expected_id: Optional[str] = None, expected_operation: Optional[str] = None,
-             require_state: bool = True) -> dict:
+             require_state: bool = True, require_typed_receipt: bool = False) -> dict:
     run = reply.get("run")
     if not isinstance(run, dict) or not isinstance(run.get("id"), str) or not run["id"]:
         raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job response", _request_id(reply))
     state = run.get("state", run.get("status"))
     if ((expected_id is not None and run["id"] != expected_id)
-            or (expected_operation is not None and "operation" in run and run["operation"] != expected_operation)
-            or ((require_state or "state" in run or "status" in run) and (not isinstance(state, str) or state not in _JOB_STATES))
+            or (expected_operation is not None and (require_typed_receipt or "operation" in run)
+                and run.get("operation") != expected_operation)
+            or ((require_state or require_typed_receipt or "state" in run or "status" in run)
+                and (not isinstance(state, str) or state not in _JOB_STATES))
             or ("state" in run and "status" in run and run["state"] != run["status"])
-            or ("attempt" in run and (type(run["attempt"]) is not int or run["attempt"] < 0))):
+            or ((require_typed_receipt or "attempt" in run)
+                and (type(run.get("attempt")) is not int or not 0 <= run["attempt"] <= (1 << 53) - 1))):
         raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job response", _request_id(reply))
     return run
 
@@ -913,7 +916,11 @@ class _Jobs:
             raise AipError("CLIENT.NOT_DURABLE", "Operation is not declared durable")
         _validate_structured_input(snapshot, descriptor, self._client._id_wire)
         reply = self._client._managed("/jobs/enqueue", {"operation": operation, "input": snapshot, "key": key, "delayMs": delay_ms})
-        return _job_run(reply, expected_operation=operation, require_state=False)
+        # Modern durable descriptors require the same operation/state/attempt
+        # receipt as the typed TS client. Older catalogs retain their existing
+        # untyped receipt compatibility.
+        return _job_run(reply, expected_operation=operation, require_state=False,
+                        require_typed_receipt=descriptor is not None and descriptor.get("lifetime") == "durable")
 
     def status(self, id: str) -> dict:
         return _job_run(self._client._managed("/jobs/status", {"id": id}), expected_id=id)
@@ -927,7 +934,13 @@ class _Jobs:
         self._client._ensure_operations()
         reply = self._client._managed("/jobs/result", {"id": id})
         operation = reply.get("operation")
-        if "output" not in reply or ("id" in reply and reply["id"] != id) or ("operation" in reply and not isinstance(operation, str)):
+        # A catalog with known descriptors cannot validate an unbound result.
+        # Omitting operation used to bypass the descriptor check entirely.
+        # Only descriptor-less older catalogs retain the optional identity fields.
+        typed_catalog = bool(self._client._operations)
+        if ("output" not in reply
+                or ((typed_catalog or "id" in reply) and ("id" not in reply or reply["id"] != id))
+                or ((typed_catalog or "operation" in reply) and not isinstance(operation, str))):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job result response", _request_id(reply))
         descriptor = self._client._operations.get(operation) if isinstance(operation, str) else None
         if descriptor is not None:
