@@ -749,21 +749,15 @@ async fn literal_and_patch_reference_policy_locks_survive_until_transaction_end(
                 ))
                 .await
                 .unwrap();
-            let create = |id: i64| {
-                bundle_of(vec![json!({"create":"DossierNote","values":{"owner":"37","dossier":id.to_string(),"body":"b"}})])
-            };
+            let create = |id: i64| bundle_of(vec![json!({"create":"DossierNote","values":{"owner":"37","dossier":id.to_string(),"body":"b"}})]);
             for id in [hidden, 37999] {
                 assert_eq!(code(run(&create(id)).await), "WIRE.MISSING_TARGET");
             }
             let tx = writer.transaction().await.unwrap();
-            let result = spike_v3_write::bundle_in(&tx, &facts, &create(shown), &caller(), &Knobs::default(), IdWire::DecimalString)
-                .await
-                .unwrap();
+            let result = spike_v3_write::bundle_in(&tx, &facts, &create(shown), &caller(), &Knobs::default(), IdWire::DecimalString).await.unwrap();
             let note = result.created_rows[0].1.unwrap();
-            let lock_error = observer
-                .query_one(&format!("SELECT id FROM {s}.dossier WHERE id={shown} FOR NO KEY UPDATE NOWAIT"), &[])
-                .await
-                .unwrap_err();
+            let lock_error =
+                observer.query_one(&format!("SELECT id FROM {s}.dossier WHERE id={shown} FOR NO KEY UPDATE NOWAIT"), &[]).await.unwrap_err();
             assert_eq!(lock_error.code().unwrap().code(), "55P03");
             tx.commit().await.unwrap();
 
@@ -773,17 +767,12 @@ async fn literal_and_patch_reference_policy_locks_survive_until_transaction_end(
             assert_eq!(code(run(&patch(hidden)).await), "WIRE.MISSING_TARGET");
             let tx = writer.transaction().await.unwrap();
             spike_v3_write::bundle_in(&tx, &facts, &patch(second), &caller(), &Knobs::default(), IdWire::DecimalString).await.unwrap();
-            let lock_error = observer
-                .query_one(&format!("SELECT id FROM {s}.dossier WHERE id={second} FOR NO KEY UPDATE NOWAIT"), &[])
-                .await
-                .unwrap_err();
+            let lock_error =
+                observer.query_one(&format!("SELECT id FROM {s}.dossier WHERE id={second} FOR NO KEY UPDATE NOWAIT"), &[]).await.unwrap_err();
             assert_eq!(lock_error.code().unwrap().code(), "55P03");
             tx.rollback().await.unwrap();
             assert_eq!(text(&observer, format!("SELECT dossier_id::text FROM {s}.dossier_note WHERE id={note}")).await, shown.to_string());
-            observer
-                .query_one(&format!("SELECT id FROM {s}.dossier WHERE id={second} FOR NO KEY UPDATE NOWAIT"), &[])
-                .await
-                .unwrap();
+            observer.query_one(&format!("SELECT id FROM {s}.dossier WHERE id={second} FOR NO KEY UPDATE NOWAIT"), &[]).await.unwrap();
         })
         .await
 }

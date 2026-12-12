@@ -423,7 +423,8 @@ impl Worker {
     pub async fn stop_checked(mut self) -> std::io::Result<()> {
         self.kill_all();
         self.stderr_task.abort();
-        let exited = tokio::time::timeout(Duration::from_secs(5), self.child.wait()).await
+        let exited = tokio::time::timeout(Duration::from_secs(5), self.child.wait())
+            .await
             .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "worker exit not observed"))
             .and_then(|result| result.map(|_| ()));
         let group = match self.cgroup.take() {

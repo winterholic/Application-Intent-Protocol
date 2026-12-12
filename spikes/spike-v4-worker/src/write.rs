@@ -279,9 +279,13 @@ pub async fn invoke_write_action(
     let invocation = write_invocation(facts, name, input, wire)?;
     let x = invocation.declaration;
     let expires = invocation.expires;
-    let allowed: std::collections::HashSet<&str> = x["access"].as_object().into_iter().flatten()
+    let allowed: std::collections::HashSet<&str> = x["access"]
+        .as_object()
+        .into_iter()
+        .flatten()
         .filter(|(grant, marker)| spike_v2_read::backend::write_grant_enabled(grant, marker))
-        .map(|(grant, _)| grant.as_str()).collect();
+        .map(|(grant, _)| grant.as_str())
+        .collect();
     let invoke_id = w.next_invoke_id();
     let token = crate::grant_token('w', invoke_id);
     w.send_before(&json!({"type":"invoke","invoke":invoke_id,"impl":x["implementation"],"input":input,"token":token}), expires).await?;
@@ -590,9 +594,13 @@ async fn run_write_in(
     invocation: WriteInvocation<'_>,
 ) -> Result<PreparedWrite, Reject> {
     let WriteInvocation { declaration: x, wire, deadline, expires } = invocation;
-    let allowed: Vec<String> = x["access"].as_object().into_iter().flatten()
+    let allowed: Vec<String> = x["access"]
+        .as_object()
+        .into_iter()
+        .flatten()
         .filter(|(grant, marker)| spike_v2_read::backend::write_grant_enabled(grant, marker))
-        .map(|(grant, _)| grant.clone()).collect();
+        .map(|(grant, _)| grant.clone())
+        .collect();
     w.next_invoke += 1;
     let invoke_id = w.next_invoke;
     let token = crate::grant_token('w', invoke_id);
@@ -951,7 +959,10 @@ mod ctx_request_tests {
     fn durable_apply_keeps_parameter_objects_outside_the_target_and_preserves_id_wire() {
         let input = json!({"ids":["9007199254740993"],"key":"k","values":{"title":"new"},"expect":{"version":1},"input":{"qty":2}});
         let request = job_apply_request("R.t", &input, IdWire::DecimalString).unwrap();
-        assert_eq!(request, json!({"apply":"R.t","target":{"ids":["9007199254740993"]},"values":{"title":"new"},"expect":{"version":1},"input":{"qty":2}}));
+        assert_eq!(
+            request,
+            json!({"apply":"R.t","target":{"ids":["9007199254740993"]},"values":{"title":"new"},"expect":{"version":1},"input":{"qty":2}})
+        );
         assert!(job_apply_request("R.t", &input, IdWire::SafeNumber).is_err());
         let plain = job_apply_request("R.t", &json!({"ids":["12"],"key":"k"}), IdWire::SafeNumber).unwrap();
         assert_eq!(plain, json!({"apply":"R.t","target":{"ids":[12]}}));

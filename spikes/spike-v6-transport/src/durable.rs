@@ -677,7 +677,9 @@ async fn relay_outbox(rt: &Runtime, facts: &Value, wire: IdWire) -> Result<()> {
             let input = json!({"event": event.to_string()});
             let created_us: i64 = row.get(5);
             let key = crate::triggers::outbox_key(id, created_us);
-            if let Err(code) = submit_as_service(rt, facts, wire, &handler.principal, &handler.operation, &input, &key, Some((&infra, id, created_us))).await {
+            if let Err(code) =
+                submit_as_service(rt, facts, wire, &handler.principal, &handler.operation, &input, &key, Some((&infra, id, created_us))).await
+            {
                 eprintln!("{}", json!({"event":"outbox_dispatch_failed","topic":handler.topic,"code":code}));
                 break;
             }
@@ -1572,7 +1574,9 @@ async fn settle_attempt(
             .query_one(&format!("SELECT EXISTS(SELECT 1 FROM {s}.aip_effects WHERE run_id=$1 AND state IN ('PENDING','UNKNOWN'))"), &[&lease.run_id])
             .await;
         let (state, code, updated) = match pending {
-            Ok(row) if cancellation_can_be_confirmed(result, row.get::<_, bool>(0)) => ("CANCELLED", None, store.acknowledge_cancel(&tx, lease).await),
+            Ok(row) if cancellation_can_be_confirmed(result, row.get::<_, bool>(0)) => {
+                ("CANCELLED", None, store.acknowledge_cancel(&tx, lease).await)
+            }
             Ok(_) => ("FAILED", Some("WIRE.CANCELLATION_UNCONFIRMED"), store.reject_cancel(&tx, lease, "WIRE.CANCELLATION_UNCONFIRMED").await),
             Err(_) => return Settlement::Transient("cancel effects"),
         };
@@ -1804,9 +1808,12 @@ fn unsupported_encrypted_job_write(facts: &Value, op: &str, name: &str, input: &
     let encrypted = |resource: &str| {
         facts["resources"][resource]["fields"].as_object().is_some_and(|fields| fields.values().any(|field| field.get("encrypted").is_some()))
     };
-    encrypted(resource) || facts["resources"][resource]["transitions"][transition]["effects"].as_array().into_iter().flatten().any(|effect| {
-        ["create", "update", "delete"].iter().filter_map(|kind| effect[*kind].as_str()).any(encrypted)
-    })
+    encrypted(resource)
+        || facts["resources"][resource]["transitions"][transition]["effects"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|effect| ["create", "update", "delete"].iter().filter_map(|kind| effect[*kind].as_str()).any(encrypted))
 }
 
 impl Host {
@@ -1983,10 +1990,13 @@ impl Host {
             }
         }
         if !has_prior {
-            let inserted = tx.execute(
-                &format!("INSERT INTO {s}.aip_effects(run_id,effect_key,request_digest,state) VALUES($1,$2,$3,'PENDING') ON CONFLICT DO NOTHING"),
-                &[&self.lease.run_id, &effect_key, &digest],
-            ).await.map_err(db_error)?;
+            let inserted = tx
+                .execute(
+                    &format!("INSERT INTO {s}.aip_effects(run_id,effect_key,request_digest,state) VALUES($1,$2,$3,'PENDING') ON CONFLICT DO NOTHING"),
+                    &[&self.lease.run_id, &effect_key, &digest],
+                )
+                .await
+                .map_err(db_error)?;
             if inserted != 1 {
                 return Err("WIRE.EFFECT_UNKNOWN");
             }
@@ -2118,7 +2128,9 @@ impl Host {
                         Err(aip_execution::integrations::Error::CircuitOpen) => Err(Some("WIRE.CIRCUIT_OPEN")),
                         Err(aip_execution::integrations::Error::NotSent) => Err(Some("WIRE.DELIVERY_FAILED")),
                         Err(aip_execution::integrations::Error::TokenUnavailable) => Err(Some("WIRE.INTEGRATION_AUTH_FAILED")),
-                        Err(aip_execution::integrations::Error::InvalidQuery | aip_execution::integrations::Error::RequestTooLarge) => Err(Some("WIRE.BAD_VALUE")),
+                        Err(aip_execution::integrations::Error::InvalidQuery | aip_execution::integrations::Error::RequestTooLarge) => {
+                            Err(Some("WIRE.BAD_VALUE"))
+                        }
                         Err(_) if query => Err(Some("WIRE.DELIVERY_FAILED")),
                         Err(_) => Err(None),
                     }
@@ -2256,9 +2268,10 @@ impl Host {
                 }
                 // A pure child cannot perform managed effects. A fresh managed
                 // intent whose worker never started is also safe to retry.
-                let retry_marker = out.as_ref().err().and_then(|error| {
-                    nested_retry_marker(&self.facts["operations"][name], error.code, failed_before_invoke, prior_nested_uncertain)
-                });
+                let retry_marker = out
+                    .as_ref()
+                    .err()
+                    .and_then(|error| nested_retry_marker(&self.facts["operations"][name], error.code, failed_before_invoke, prior_nested_uncertain));
                 if let Some(marker) = retry_marker {
                     let marked = tx
                         .execute(
@@ -2354,7 +2367,16 @@ impl Host {
     }
 }
 
-async fn data_read(db: &mut Client, facts: &Value, op: &str, name: &str, input: &Value, caller: &Caller, wire: IdWire, schema: &str) -> Result<Value> {
+async fn data_read(
+    db: &mut Client,
+    facts: &Value,
+    op: &str,
+    name: &str,
+    input: &Value,
+    caller: &Caller,
+    wire: IdWire,
+    schema: &str,
+) -> Result<Value> {
     let mut request = if op == "aggregate" {
         if !input.is_object() {
             return Err("WIRE.BAD_VALUE");
@@ -2398,15 +2420,15 @@ mod safety_tests {
                 "delete":{"effects":[{"delete":"Secret","match":{}}]}
             }}
         }});
-        for name in ["Secret.touch","Public.copy","Public.update","Public.delete"] {
-            assert!(unsupported_encrypted_job_write(&facts,"apply",name,&json!({})));
+        for name in ["Secret.touch", "Public.copy", "Public.update", "Public.delete"] {
+            assert!(unsupported_encrypted_job_write(&facts, "apply", name, &json!({})));
         }
-        assert!(!unsupported_encrypted_job_write(&facts,"apply","Public.touch",&json!({})));
-        assert!(unsupported_encrypted_job_write(&facts,"apply","Public.touch",&json!({"input":{}})));
-        assert!(unsupported_encrypted_job_write(&facts,"create","Public",&json!({})));
-        assert!(!unsupported_encrypted_job_write(&facts,"read","Secret",&json!({})));
-        for code in ["WIRE.ENCRYPTION_UNAVAILABLE","WIRE.ENCRYPTION_CORRUPTED","WIRE.ENCRYPTED_FIELD_NOT_QUERYABLE"] {
-            assert_eq!(data_error(code),code);
+        assert!(!unsupported_encrypted_job_write(&facts, "apply", "Public.touch", &json!({})));
+        assert!(unsupported_encrypted_job_write(&facts, "apply", "Public.touch", &json!({"input":{}})));
+        assert!(unsupported_encrypted_job_write(&facts, "create", "Public", &json!({})));
+        assert!(!unsupported_encrypted_job_write(&facts, "read", "Secret", &json!({})));
+        for code in ["WIRE.ENCRYPTION_UNAVAILABLE", "WIRE.ENCRYPTION_CORRUPTED", "WIRE.ENCRYPTED_FIELD_NOT_QUERYABLE"] {
+            assert_eq!(data_error(code), code);
         }
     }
 
