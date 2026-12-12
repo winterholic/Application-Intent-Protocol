@@ -554,7 +554,9 @@ impl MysqlJobs {
         })
     }
 
-    async fn locked_lease(&self, tx: &mut Transaction<'static>, lease: &aip_execution::Lease) -> Result<()> {
+    // UTC_TIMESTAMP is fixed at statement start in MySQL. A locking query
+    // can wait until after that timestamp is no longer an eligible lease.
+    async fn check_live_lease_row(&self, tx: &mut Transaction<'static>, lease: &aip_execution::Lease) -> Result<()> {
         let row: Option<i64> = tx
             .exec_first(
                 format!(
@@ -569,13 +571,20 @@ impl MysqlJobs {
         if row.is_none() {
             return Err("WIRE.LEASE_LOST");
         }
+        Ok(())
+    }
+
+    async fn locked_lease(&self, tx: &mut Transaction<'static>, lease: &aip_execution::Lease) -> Result<()> {
+        self.check_live_lease_row(tx, lease).await?;
         if lease.deployment != self.deployment || lease.contract != self.contract() {
             return Err("WIRE.DEPLOYMENT_CHANGED");
         }
         if lease.implementation != self.bundle()? {
             return Err("WIRE.IMPLEMENTATION_CHANGED");
         }
-        Ok(())
+        // The first SELECT owns the row now. Use a new statement clock
+        // after the lock wait and implementation check, also on final commit.
+        self.check_live_lease_row(tx, lease).await
     }
 
     async fn request(&self, path: &str, body: &Value, grant: &DurablePrincipal) -> Result<Value> {
@@ -1718,11 +1727,17 @@ impl JobHost {
                 }
             };
             tx.exec_drop(
-                format!("UPDATE {} SET state=?,result=CAST(? AS JSON) WHERE run_id=? AND effect_key=?", rt.table("aip_effects")),
+                format!(
+                    "UPDATE {} SET state=?,result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND state='PENDING'",
+                    rt.table("aip_effects")
+                ),
                 (state, value.to_string(), self.lease.run_id.to_string(), &effect),
             )
             .await
             .map_err(db)?;
+            if tx.query_first::<i64, _>("SELECT ROW_COUNT()").await.map_err(db)? != Some(1) {
+                return Err("WIRE.EFFECT_UNKNOWN");
+            }
             self.commit_active(fenced).await?;
             return output.map_err(|error| error.code);
         }
@@ -2308,6 +2323,43 @@ operation job knownChild {
             nested_authorizations: Vec::new(),
             capabilities: vec!["apply.Video.increment".into(), "read.Video".into(), "jobs.knownChild".into()],
         };
+        // A lease is bound to the exact owner, worker and epoch, not just a run ID.
+        // Each negative probe uses a fresh transaction and cannot change the stored run.
+        for invalid in [
+            aip_execution::Lease { owner: "wrong-owner".into(), ..lease.clone() },
+            aip_execution::Lease { worker: "wrong-worker".into(), ..lease.clone() },
+            aip_execution::Lease { epoch: lease.epoch + 1, ..lease.clone() },
+        ] {
+            let mut fenced = runtime.begin(&host.grant).await.unwrap();
+            assert_eq!(runtime.locked_lease(fenced.as_mut().unwrap(), &invalid).await, Err("WIRE.LEASE_LOST"));
+        }
+        for column in ["lease_until", "attempt_deadline", "run_deadline"] {
+            let mut fenced = runtime.begin(&host.grant).await.unwrap();
+            let tx = fenced.as_mut().unwrap();
+            runtime.locked_lease(tx, &lease).await.unwrap();
+            tx.exec_drop(
+                format!("UPDATE `{META}`.aip_jobs SET {column}=UTC_TIMESTAMP(6) - INTERVAL 1 SECOND WHERE id=?"),
+                (lease.run_id.to_string(),),
+            )
+            .await
+            .unwrap();
+            assert_eq!(runtime.locked_lease(tx, &lease).await, Err("WIRE.LEASE_LOST"));
+        }
+        // A fresh statement must reject a lease that expired after the first
+        // locking read; rollback the test deadline rather than changing the run.
+        let mut fenced = runtime.begin(&host.grant).await.unwrap();
+        let tx = fenced.as_mut().unwrap();
+        tx.exec_drop(
+            format!("UPDATE `{META}`.aip_jobs SET lease_until=UTC_TIMESTAMP(6) + INTERVAL 200000 MICROSECOND WHERE id=?"),
+            (lease.run_id.to_string(),),
+        )
+        .await
+        .unwrap();
+        runtime.check_live_lease_row(tx, &lease).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        assert_eq!(runtime.check_live_lease_row(tx, &lease).await, Err("WIRE.LEASE_LOST"));
+        drop(fenced);
+
         // The final fence must reject a deadline crossed after admission and roll back
         // both the mutation and the in-transaction deadline change.
         let mut fenced = runtime.begin(&host.grant).await.unwrap();
