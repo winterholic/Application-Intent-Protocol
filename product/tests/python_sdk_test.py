@@ -859,6 +859,27 @@ class PythonSdkTest(unittest.TestCase):
         self.assertEqual(client.pending(), [])
         self.assertEqual(server.calls, [])
 
+    def test_invalid_write_and_job_keys_never_reach_transport(self):
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        request = {"apply": "Event.mark", "target": {"ids": ["11"]}}
+        for key in ("", "😀" * 26, "a\u200b", 1):
+            with self.assertRaises(AipError) as failure:
+                client.apply(request, key=key)
+            self.assertEqual(failure.exception.code, "WIRE.BAD_REQUEST")
+            with self.assertRaises(AipError) as failure:
+                client.jobs.enqueue("report", {}, key=key)
+            self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+        for delay in (-1, 86_400_001, True):
+            with self.assertRaises(AipError) as failure:
+                client.jobs.enqueue("report", {}, key="valid", delay_ms=delay)
+            self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+        with self.assertRaises(AipError) as failure:
+            client.apply({**request, "input": {"text": "\ud800"}})
+        self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+        self.assertEqual(client.pending(), [])
+        self.assertEqual(server.calls, [])
+
     def test_write_receipt_matches_target_partition_and_deployment(self):
         request = {"apply": "Event.mark", "target": {"ids": ["010", "11"]}}
         good = {"ok": True, "changed": [10], "unchanged": [11], "tags": ["Event"], "contractFingerprint": FP}

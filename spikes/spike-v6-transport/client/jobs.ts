@@ -1,4 +1,4 @@
-import { isIdWire, validateRecord } from "./transport.ts";
+import { isIdWire, validateRecord, validRequestKey } from "./transport.ts";
 import { failure } from "./request-id.ts";
 import { validContentType } from "./infrastructure.ts";
 import type { DeepReadonly, ExtensionContractShape, IdWireKind, OperationDescriptors, ScalarDescriptor } from "../../spike-v5-sdk/sdk/generic.ts";
@@ -219,6 +219,8 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
         yield deepFreeze(event) as JobEvent;
         if (signal?.aborted) return;
       }
+      // The page cursor is authoritative after all events were delivered.
+      after = page.cursor;
     }
   }
 
@@ -231,7 +233,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       validateJobRecord(snapshot, descriptor.input, wire, "WIRE.BAD_VALUE");
       const key = options.key;
       const delayMs = options.delayMs ?? 0;
-      if (!validText(key, 200) || !Number.isSafeInteger(delayMs) || delayMs < 0) throw error("WIRE.BAD_VALUE", "job key 또는 delayMs 형식이 잘못되었습니다");
+      if (!validRequestKey(key) || !Number.isSafeInteger(delayMs) || delayMs < 0 || delayMs > 86_400_000) throw error("WIRE.BAD_VALUE", "job key 또는 delayMs 형식이 잘못되었습니다");
       const response = await send<Record<string, unknown>>("/jobs/enqueue", { operation, input: snapshot, key, delayMs });
       const run = response.run;
       validateStatus(run);

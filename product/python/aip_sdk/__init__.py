@@ -152,6 +152,11 @@ def _unicode_scalar_text(value: str) -> bool:
     return re.search(r"[\ud800-\udfff]", value) is None
 
 
+def _valid_request_key(value: Any) -> bool:
+    return (isinstance(value, str) and bool(value) and _unicode_scalar_text(value)
+            and len(value.encode("utf-8")) <= 100 and _BUSINESS_TEXT_DENIED.search(value) is None)
+
+
 def _valid_json(value: object) -> bool:
     # Wire JSON can contain null, arrays, objects and finite scalar values.
     # Python's JSON decoder also accepts NaN/Infinity by default; reject those.
@@ -740,9 +745,13 @@ class Client:
             # Use JSON identity, not Python equality (True == 1).
             encoded = json.dumps(request, sort_keys=True, allow_nan=False)
             snapshot = json.loads(encoded)
+            if not isinstance(snapshot, dict) or not _valid_json(snapshot):
+                raise ValueError("Invalid write request JSON")
         except (TypeError, ValueError, RecursionError, OverflowError):
             raise AipError("WIRE.BAD_VALUE", "Invalid write request JSON") from None
-        if not key:
+        if key is not None and not _valid_request_key(key):
+            raise AipError("WIRE.BAD_REQUEST", "Invalid write key")
+        if key is None:
             # After a WriteUnsettled, calling again without a key must resend the pending write under its own key (as the TypeScript
             # transport does). A fresh key would run a write that may already have committed a second time. Sending the same body
             # twice on purpose takes two explicit, different keys.
@@ -910,6 +919,8 @@ class _Jobs:
         self._client = client
 
     def enqueue(self, operation: str, input: dict, key: str, delay_ms: int = 0) -> dict:
+        if not _valid_request_key(key) or type(delay_ms) is not int or not 0 <= delay_ms <= 86_400_000:
+            raise AipError("WIRE.BAD_VALUE", "Invalid job key or delay")
         snapshot = copy.deepcopy(input)
         self._client._ensure_principal()
         self._client._ensure_contract()

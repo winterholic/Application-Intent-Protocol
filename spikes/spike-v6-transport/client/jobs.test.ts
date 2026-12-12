@@ -399,3 +399,13 @@ test("event and job identifiers reject trailing newline and invalid Unicode befo
   const malformed = createJobsClient(async () => ok({ events: [{ cursor: "\ud800", payload: null }], cursor: "ok" }), binding);
   await assert.rejects(malformed.events.read("notifications"), { code: "CLIENT.PROTOCOL_ERROR" });
 });
+
+
+test("job key and delay are bounded by the server contract before transport", async () => {
+  let calls = 0;
+  const client = createJobsClient(async () => { calls++; return ok(); }, binding);
+  for (const options of [{ key: "" }, { key: "😀".repeat(26) }, { key: "a\u200b" }, { key: "valid", delayMs: 86_400_001 }]) {
+    await assert.rejects(client.enqueue("summarize", { text: "hello" }, options), { code: "WIRE.BAD_VALUE" });
+  }
+  assert.equal(calls, 0);
+});

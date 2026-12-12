@@ -58,3 +58,25 @@ test("X2: 확장의 업무 거절은 appCode와 msg를 가진 실패 결과이�
   assert.equal(bug.ok === false && bug.code, "WIRE.EXTENSION_ERROR");
   assert.equal(bug.ok === false && bug.appCode, undefined, "a code bug carries no business code");
 });
+
+
+test("reordered JSON recovers the same pending write and invalid keys never send", async () => {
+  const sent: any[] = [];
+  const client = connect("http://aip.invalid", "t1", server(body => {
+    sent.push(body);
+    if (sent.length === 1) throw new TypeError("lost response");
+    return reply({ ok: true, changed: ["11"], unchanged: [], tags: ["Event"], replayed: true });
+  }));
+  const request = { apply: "Event.mark", target: { ids: ["11"] } };
+  for (const key of ["", "😀".repeat(26), "a\u200b"]) {
+    await assert.rejects(client.apply(request, { key }), { code: "WIRE.BAD_REQUEST" });
+  }
+  await assert.rejects(client.apply({ ...request, input: { value: NaN } }), { code: "WIRE.BAD_VALUE" });
+  assert.deepEqual(client.pending(), []);
+  assert.equal(sent.length, 0);
+  await assert.rejects(client.apply(request, { retries: 0 }), { code: "CLIENT.WRITE_UNSETTLED" });
+  const outcome = await client.apply({ target: { ids: ["11"] }, apply: "Event.mark" }, { retries: 0 });
+  assert.equal(outcome.recovered, true);
+  assert.equal(sent[0].key, sent[1].key);
+  assert.deepEqual(client.pending(), []);
+});

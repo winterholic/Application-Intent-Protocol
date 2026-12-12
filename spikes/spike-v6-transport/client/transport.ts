@@ -101,6 +101,20 @@ function validJson(value: unknown, seen = new Set<object>()): boolean {
   return valid;
 }
 
+// Match the existing server key byte and character boundary.
+export function validRequestKey(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && unicodeScalarText(value) &&
+    new TextEncoder().encode(value).length <= 100 &&
+    !/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e007f}]/u.test(value);
+}
+
+// JSON object member order is not part of the server's request identity.
+function writeIdentity(snapshot: unknown): string {
+  return JSON.stringify(snapshot, (_key, value) => value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+    : value);
+}
+
 // Validate the whole bounded descriptor even when a nullable or optional value is absent.
 // This mirrors the compiler's two Record levels, eight fields and nested List cap.
 function validRecordDescriptor(d: ScalarDescriptor, depth: number): boolean {
@@ -489,7 +503,10 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
   async function runApply(record: Pending, key: string, auth: AuthContext, opts: ApplyOptions) {
     let res = await send(record, key, auth, opts.dropResponse ? { "x-spike-drop-response": "1" } : {});
     if (record.outcome) return record.outcome;
-    if (res) return settle(key, record, res);
+    if (res) {
+      const outcome = settle(key, record, res);
+      return record.attempts > 1 ? freezeOutcome({ ...outcome, recovered: true }) : outcome;
+    }
     for (let i = 0; i < (opts.retries ?? 2); i++) {
       if (auth.generation !== generation) break;
       res = await send(record, key, auth);
@@ -500,9 +517,22 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
   }
   async function apply(request: unknown, opts: ApplyOptions = {}) {
     // 전송 전 직렬화 오류는 미확정 쓰기가 아니다. JSON으로 고정해 호출자 변경과 재시도를 분리한다.
-    const text = JSON.stringify(request);
-    const snapshot = JSON.parse(text);
+    let snapshot: unknown;
+    let text: string;
+    try {
+      snapshot = JSON.parse(JSON.stringify(request, (_key, value) => {
+        if (typeof value === "number" && !Number.isFinite(value)) throw new Error("nonfinite JSON number");
+        return value;
+      }));
+      if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot) || !validJson(snapshot)) throw new Error("invalid JSON");
+      text = writeIdentity(snapshot);
+    } catch {
+      throw failure("WIRE.BAD_VALUE", "Invalid write request JSON");
+    }
     const options = { ...opts };
+    if (options.key !== undefined && !validRequestKey(options.key)) {
+      throw failure("WIRE.BAD_REQUEST", "Invalid write key");
+    }
     if (options.retries !== undefined && (!Number.isSafeInteger(options.retries) || options.retries < 0)) {
       throw failure("WIRE.BAD_VALUE", "Invalid write retry count");
     }
@@ -514,7 +544,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     let key = options.key;
     if (key === undefined) {
       for (const [pendingKey, record] of pending) {
-        if (JSON.stringify(record.request) === text) {
+        if (writeIdentity(record.request) === text) {
           key = pendingKey;
           break;
         }
@@ -524,7 +554,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     const flightKey = `${generation}:${key}`;
     const flight = flights.get(flightKey);
     let record = pending.get(key);
-    if ((flight && flight.text !== text) || (record && JSON.stringify(record.request) !== text)) {
+    if ((flight && flight.text !== text) || (record && writeIdentity(record.request) !== text)) {
       return freezeOutcome({ ok: false, code: "WIRE.IDEMPOTENCY_MISMATCH" });
     }
     if (flight) return flight.promise;
