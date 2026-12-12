@@ -115,7 +115,7 @@ async fn postgres_general_partial_null_authorization_validation_conflict_and_ato
     // the judged row; the whole mutation, effects and audit must roll back.
     let before_count: i64 = db.query_one(&format!("SELECT count(*) FROM {schema}.aip_audit"), &[]).await.unwrap().get(0);
     db.batch_execute(&format!(
-        "CREATE FUNCTION {schema}.move_note_id() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN NEW.id := 99; RETURN NEW; END; $;
+        "CREATE FUNCTION {schema}.move_note_id() RETURNS trigger LANGUAGE plpgsql AS $aip_rekey$ BEGIN NEW.id := 99; RETURN NEW; END; $aip_rekey$;
          CREATE TRIGGER move_note_id BEFORE UPDATE ON {schema}.note FOR EACH ROW EXECUTE FUNCTION {schema}.move_note_id()"
     )).await.unwrap();
     let request = req(json!({"title":"rekey"}), 4);

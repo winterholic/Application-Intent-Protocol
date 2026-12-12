@@ -1377,9 +1377,8 @@ async fn effect_targets_at_transition_start(
             row_lock(facts, res, &[tr])
         );
         let rows = typed_query(tx, &sql, &cx.params.values).await.map_err(|error| write_err("전이 효과 조건", error))?;
-        if rows.len() != change.len() {
-            return rej("WIRE.CONFLICT", format!("전이 효과 조건 판정 {}개와 잠긴 행 {}개가 다름", rows.len(), change.len()));
-        }
+        let selected = rows.iter().map(|row| row.get::<_, EntityId>(0)).collect::<Vec<_>>();
+        require_mutated_targets(change, &selected)?;
         if pre_rows_json.is_none() {
             let elements: Vec<String> = rows.iter().map(|row| row.get::<_, String>(2)).collect();
             pre_rows_json = Some(format!("[{}]", elements.join(",")));
