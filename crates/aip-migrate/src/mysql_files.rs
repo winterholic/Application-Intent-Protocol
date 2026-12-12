@@ -150,14 +150,24 @@ impl MysqlFileStore {
         if !valid_owner(owner) {
             return Ok(false);
         }
-        conn.exec_drop(format!("DELETE FROM {} WHERE handle = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY)", self.table()), (handle.to_string(), owner)).await.map_err(db)?;
+        conn.exec_drop(
+            format!("DELETE FROM {} WHERE handle = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY)", self.table()),
+            (handle.to_string(), owner),
+        )
+        .await
+        .map_err(db)?;
         let deleted: Option<u64> = conn.query_first("SELECT ROW_COUNT()").await.map_err(db)?;
         Ok(deleted == Some(1))
     }
 
     /// Drops an owner's expired files, so they stop counting against the quota.
     pub async fn expire_owner<Q: Queryable>(&self, conn: &mut Q, owner: &str) -> Result<(), Error> {
-        conn.exec_drop(format!("DELETE FROM {} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND expires_at <= UTC_TIMESTAMP(6)", self.table()), (owner,)).await.map_err(db)
+        conn.exec_drop(
+            format!("DELETE FROM {} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND expires_at <= UTC_TIMESTAMP(6)", self.table()),
+            (owner,),
+        )
+        .await
+        .map_err(db)
     }
 
     /// Deletes expired files of every owner in one bounded batch; repeated calls drain a large backlog. Returns how many went.

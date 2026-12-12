@@ -37,7 +37,8 @@ pub(crate) fn decode_read_rows(rows: Vec<Row>, plan: &Plan) -> Result<Vec<Value>
     let mut bytes = 0usize;
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
-        let cell = row.get_opt::<Option<String>, _>(0)
+        let cell = row
+            .get_opt::<Option<String>, _>(0)
             .ok_or_else(|| reject("WIRE.INTERNAL", "결과 열 누락"))?
             .map_err(|_| reject("WIRE.INTERNAL", "결과 열 형식 오류"))?;
         let value = match cell {

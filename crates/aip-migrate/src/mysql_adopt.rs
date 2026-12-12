@@ -559,9 +559,15 @@ mod adopted_enum_domain_tests {
     #[test]
     fn missing_or_malformed_enum_declarations_are_not_accepted() {
         let column = ColumnInfo {
-            name: "state".into(), data_type: "varchar".into(), column_type: "varchar(16)".into(),
-            column_type_raw: "varchar(16)".into(), nullable: false, max_chars: Some(16),
-            generated: false, auto_increment: false, has_default: false,
+            name: "state".into(),
+            data_type: "varchar".into(),
+            column_type: "varchar(16)".into(),
+            column_type_raw: "varchar(16)".into(),
+            nullable: false,
+            max_chars: Some(16),
+            generated: false,
+            auto_increment: false,
+            has_default: false,
         };
         let field = json!({"ty":"Enum<State>"});
         for facts in [json!({}), json!({"enums":{"State":[]}}), json!({"enums":{"State":["open",1]}})] {

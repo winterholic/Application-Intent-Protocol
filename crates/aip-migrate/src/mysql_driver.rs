@@ -115,18 +115,14 @@ fn exact_sql_mode(current: &str) -> String {
 }
 
 async fn configure_business_session<Q: Queryable>(conn: &mut Q) -> Result<(), CatalogError> {
-    let current: Option<String> = conn
-        .query_first("SELECT @@SESSION.sql_mode")
-        .await
-        .map_err(|_| CatalogError::new("MySQL session SQL mode read failed"))?;
+    let current: Option<String> =
+        conn.query_first("SELECT @@SESSION.sql_mode").await.map_err(|_| CatalogError::new("MySQL session SQL mode read failed"))?;
     let current = current.ok_or_else(|| CatalogError::new("MySQL session SQL mode missing"))?;
     let mode = exact_sql_mode(&current);
     conn.exec_drop("SET SESSION sql_mode = ?, SESSION time_zone = '+00:00', SESSION foreign_key_checks = 1, SESSION unique_checks = 1", (mode,))
         .await
         .map_err(|_| CatalogError::new("MySQL exact business session configuration failed"))?;
-    conn.query_drop("SET NAMES utf8mb4")
-        .await
-        .map_err(|_| CatalogError::new("MySQL business session UTF-8 configuration failed"))?;
+    conn.query_drop("SET NAMES utf8mb4").await.map_err(|_| CatalogError::new("MySQL business session UTF-8 configuration failed"))?;
     Ok(())
 }
 
@@ -1191,9 +1187,11 @@ mod tests {
         configure_business_session(&mut conn).await.unwrap();
         conn.query_drop("CREATE TEMPORARY TABLE aip_exact_identity_probe (subject VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin PRIMARY KEY, secret_hash INT NOT NULL, attempts INT NOT NULL, created_at INT NOT NULL, expires_at INT NOT NULL)").await.unwrap();
         conn.exec_drop("INSERT INTO aip_exact_identity_probe VALUES (?, 1, 2, 3, 4)", ("alice",)).await.unwrap();
-        let alias: Option<u8> = conn.exec_first("SELECT 1 FROM aip_exact_identity_probe WHERE CAST(subject AS BINARY) = CAST(? AS BINARY)", ("alice ",)).await.unwrap();
+        let alias: Option<u8> =
+            conn.exec_first("SELECT 1 FROM aip_exact_identity_probe WHERE CAST(subject AS BINARY) = CAST(? AS BINARY)", ("alice ",)).await.unwrap();
         assert_eq!(alias, None);
-        let exact: Option<u8> = conn.exec_first("SELECT 1 FROM aip_exact_identity_probe WHERE CAST(subject AS BINARY) = CAST(? AS BINARY)", ("alice",)).await.unwrap();
+        let exact: Option<u8> =
+            conn.exec_first("SELECT 1 FROM aip_exact_identity_probe WHERE CAST(subject AS BINARY) = CAST(? AS BINARY)", ("alice",)).await.unwrap();
         assert_eq!(exact, Some(1));
         conn.exec_drop("INSERT INTO aip_exact_identity_probe VALUES (?, 9, 0, 9, 9) ON DUPLICATE KEY UPDATE secret_hash = IF(CAST(subject AS BINARY) = CAST(VALUES(subject) AS BINARY), VALUES(secret_hash), secret_hash), attempts = IF(CAST(subject AS BINARY) = CAST(VALUES(subject) AS BINARY), 0, attempts), created_at = IF(CAST(subject AS BINARY) = CAST(VALUES(subject) AS BINARY), VALUES(created_at), created_at), expires_at = IF(CAST(subject AS BINARY) = CAST(VALUES(subject) AS BINARY), VALUES(expires_at), expires_at)", ("alice ",)).await.unwrap();
         let stored: (i32, i32, i32, i32) = conn.exec_first("SELECT secret_hash, attempts, created_at, expires_at FROM aip_exact_identity_probe WHERE CAST(subject AS BINARY) = CAST(? AS BINARY)", ("alice",)).await.unwrap().unwrap();
@@ -1214,7 +1212,11 @@ mod tests {
     async fn live_business_session_refuses_invalid_dates_and_uses_utc() {
         let driver = MysqlDriver::from_url(&live_mysql_url()).unwrap();
         let mut conn = driver.get_conn_with_timeout().await.unwrap();
-        conn.query_drop("SET SESSION sql_mode = 'ALLOW_INVALID_DATES', SESSION time_zone = '+09:00', SESSION foreign_key_checks = 0, SESSION unique_checks = 0").await.unwrap();
+        conn.query_drop(
+            "SET SESSION sql_mode = 'ALLOW_INVALID_DATES', SESSION time_zone = '+09:00', SESSION foreign_key_checks = 0, SESSION unique_checks = 0",
+        )
+        .await
+        .unwrap();
         conn.query_drop("SET NAMES latin1").await.unwrap();
         configure_business_session(&mut conn).await.unwrap();
         let (mode, zone): (String, String) = conn.query_first("SELECT @@SESSION.sql_mode, @@SESSION.time_zone").await.unwrap().unwrap();
@@ -1226,8 +1228,12 @@ mod tests {
         assert_eq!(zone, "+00:00");
         assert!(modes.contains(&"NO_AUTO_VALUE_ON_ZERO"));
         let (fk, unique, client, results): (u8, u8, String, String) = conn
-            .query_first("SELECT @@SESSION.foreign_key_checks, @@SESSION.unique_checks, @@SESSION.character_set_client, @@SESSION.character_set_results")
-            .await.unwrap().unwrap();
+            .query_first(
+                "SELECT @@SESSION.foreign_key_checks, @@SESSION.unique_checks, @@SESSION.character_set_client, @@SESSION.character_set_results",
+            )
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!((fk, unique), (1, 1));
         assert_eq!((client.as_str(), results.as_str()), ("utf8mb4", "utf8mb4"));
         conn.query_drop("CREATE TEMPORARY TABLE aip_exact_session_probe (d DATE NOT NULL, t VARCHAR(2) NOT NULL)").await.unwrap();

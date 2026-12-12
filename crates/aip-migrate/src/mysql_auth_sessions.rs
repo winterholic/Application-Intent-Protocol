@@ -381,10 +381,13 @@ impl MysqlAuthChallenges {
         .map_err(db)?;
         // The legacy PAD SPACE unique key can collide with a byte-distinct subject.
         // The conditional upsert above leaves that subject untouched.
-        let found: Option<u8> = conn.exec_first(
-            format!("SELECT 1 FROM {} WHERE CAST(subject AS BINARY) = CAST(? AS BINARY) AND purpose = ?", self.table()),
-            (subject, purpose.name()),
-        ).await.map_err(db)?;
+        let found: Option<u8> = conn
+            .exec_first(
+                format!("SELECT 1 FROM {} WHERE CAST(subject AS BINARY) = CAST(? AS BINARY) AND purpose = ?", self.table()),
+                (subject, purpose.name()),
+            )
+            .await
+            .map_err(db)?;
         if found != Some(1) {
             return Err(Error::InvalidSubject);
         }
@@ -419,9 +422,12 @@ impl MysqlAuthChallenges {
             conn.exec_drop(delete, (subject, purpose.name())).await.map_err(db)?;
             return Ok(Verdict::Accepted);
         }
-        conn.exec_drop(format!("UPDATE {} SET attempts = attempts + 1 WHERE CAST(subject AS BINARY) = CAST(? AS BINARY) AND purpose = ?", self.table()), (subject, purpose.name()))
-            .await
-            .map_err(db)?;
+        conn.exec_drop(
+            format!("UPDATE {} SET attempts = attempts + 1 WHERE CAST(subject AS BINARY) = CAST(? AS BINARY) AND purpose = ?", self.table()),
+            (subject, purpose.name()),
+        )
+        .await
+        .map_err(db)?;
         Ok(Verdict::Wrong)
     }
 
