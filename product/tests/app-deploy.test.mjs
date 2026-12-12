@@ -180,3 +180,23 @@ for (const mutation of ["binary", "definition", "app-checksums", "contract", "un
   await f.seal();
   await assert.rejects(module.verifyPackage(f.root), { code: "PACKAGE_METADATA" });
 });
+
+
+for (const [label, mutate, code] of [
+  ["string write flag", config => { config.workers.enable_writes = "false"; }, "WORKER_CONFIG"],
+  ["missing worker directory", config => { delete config.workers.directory; }, "WORKER_CONFIG"],
+  ["invalid worker executable", config => { config.workers.runtime_executable = {}; }, "WORKER_CONFIG"],
+  ["newline schema", config => { config.schema += "\n"; }, "BAD_SCHEMA"],
+  ["newline listen", config => { config.listen += "\n"; }, "BAD_LISTEN"],
+]) test(`preflight refuses ${label} before starting a runtime`, async t => {
+  const f = await fixture(t);
+  mutate(f.config);
+  await writeFile(f.configPath, JSON.stringify(f.config));
+  await assert.rejects(module.prepareCommand({ root: f.root, action: "plan", config: f.configPath }, f.environment), { code });
+});
+test("operator config must be an object and digest must match exactly", async t => {
+  const f = await fixture(t);
+  await assert.rejects(module.prepareCommand({ root: f.root, action: "migrate", config: f.configPath, digest: "b".repeat(64) + "\n" }, f.environment), { code: "DIGEST_REQUIRED" });
+  await writeFile(f.configPath, "null");
+  await assert.rejects(module.prepareCommand({ root: f.root, action: "plan", config: f.configPath }, f.environment), { code: "BAD_CONFIG" });
+});

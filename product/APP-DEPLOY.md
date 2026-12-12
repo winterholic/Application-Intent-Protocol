@@ -38,7 +38,7 @@ DSN은 위 두 환경 변수로 주입한다. 내장 DB 주소나 기본 schema�
 
 패키징 시 실제 복사된 엔진과 정의로 `service check`를 수행한다. WRITE 확장이 선언된 경우 manifest의 `enable_writes: true`가 필요하며, 잘못된 worker 진단 응답은 무시하지 않는다.
 
-worker가 있는 앱은 `workers.directory`를 **설치한 패키지의 `app/<extensions.directory>`**로 지정한다. 상대 경로는 운영 설정 파일 기준이다. 언어와 `enable_writes`가 manifest와 일치해야 한다. Linux는 `auto` 또는 `linux_bubblewrap`, macOS는 `auto` 또는 `mac_sandbox`만 허용한다. 사전 검사는 runtime 실행과 격리 도구 존재를 확인한다. 실제 sandbox 실행·의존성 import·DB/JWKS·schema fence는 제품 `serve`가 최종 검증한다. `preflight` 성공만으로 기동 성공을 주장하지 않는다.
+worker가 있는 앱은 `workers.directory`를 **설치한 패키지의 `app/<extensions.directory>`**로 지정한다. 상대 경로는 운영 설정 파일 기준이다. 언어와 `enable_writes`가 manifest와 일치해야 한다. Linux는 `auto` 또는 `linux_bubblewrap`, macOS는 `auto` 또는 `mac_sandbox`만 허용한다. 사전 검사는 worker 설정의 boolean·경로·실행 파일 타입을 확인하며 문자열 truthiness로 쓰기 권한을 추론하지 않는다. runtime 실행과 격리 도구 존재를 확인한다. 실제 sandbox 실행·의존성 import·DB/JWKS·schema fence는 제품 `serve`가 최종 검증한다. `preflight` 성공만으로 기동 성공을 주장하지 않는다.
 
 ```sh
 node /srv/my-app/1.0.0/tools/app-deploy.mjs preflight --config /srv/my-app/operator/service.json

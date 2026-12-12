@@ -178,14 +178,14 @@ function noSecrets(value) {
   }
 }
 function listenAddress(listen) {
-  const match = /^(127\.0\.0\.1|\[::1\]):([0-9]+)$/u.exec(listen ?? "");
-  if (!match || Number(match[2]) < 1 || Number(match[2]) > 65535) fail("BAD_LISTEN", "명시적인 loopback 주소와 1~65535 port가 필요합니다");
+  const match = typeof listen === "string" ? /^(127\.0\.0\.1|\[::1\]):([0-9]+)$/u.exec(listen) : null;
+  if (!match || match[0] !== listen || Number(match[2]) < 1 || Number(match[2]) > 65535) fail("BAD_LISTEN", "명시적인 loopback 주소와 1~65535 port가 필요합니다");
   return `http://${listen}`;
 }
 function requireEnv(config, migration, environment) {
   const name = migration ? config.migrate_database_url_env ?? config.database_url_env : config.database_url_env;
   if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/u.test(name)) fail("BAD_CONFIG", "DB 환경 변수 이름을 명시하십시오");
-  if (!environment[name]?.trim()) fail("ENV_MISSING", "필수 DB 환경 변수가 없습니다 (값은 출력하지 않음)");
+  if (typeof environment[name] !== "string" || !environment[name].trim()) fail("ENV_MISSING", "필수 DB 환경 변수가 없습니다 (값은 출력하지 않음)");
 }
 function executable(program, args) {
   const result = spawnSync(program, args, { stdio: "ignore", timeout: 10_000 });
@@ -203,17 +203,28 @@ export async function prepareCommand({ root: input, action, config: configInput,
   if (!configInput) fail("CONFIG_REQUIRED", "외부 운영 설정 파일을 명시하십시오");
   const configPath = await realpath(resolve(configInput));
   if (within(pkg.root, configPath)) fail("CONFIG_IN_PACKAGE", "운영 설정은 불변 패키지 밖에 두십시오");
-  const config = await json(configPath); noSecrets(config);
-  if (typeof config.schema !== "string" || !/^aip_[a-z0-9_]{1,59}$/u.test(config.schema)) fail("BAD_SCHEMA", "명시적인 aip_ schema가 필요합니다");
+  const config = await json(configPath);
+  if (!config || typeof config !== "object" || Array.isArray(config)) fail("BAD_CONFIG", "운영 설정은 JSON 객체여야 합니다");
+  noSecrets(config);
+  if (typeof config.schema !== "string" || /^aip_[a-z0-9_]{1,59}$/u.exec(config.schema)?.[0] !== config.schema) fail("BAD_SCHEMA", "명시적인 aip_ schema가 필요합니다");
   const endpoint = listenAddress(config.listen);
   if (["health", "ready"].includes(action)) return { ...pkg, endpoint: `${endpoint}/${action}` };
   requireEnv(config, ["init", "plan", "migrate"].includes(action), environment);
   const extensions = pkg.contract.app.extensions;
   if (extensions) {
     const worker = config.workers;
-    if (!worker || worker.language !== extensions.language || Boolean(worker.enable_writes) !== Boolean(extensions.enable_writes)) fail("WORKER_CONFIG", "worker 언어와 쓰기 권한은 앱 manifest와 일치해야 합니다");
+    if (!worker || typeof worker !== "object" || Array.isArray(worker) ||
+        worker.language !== extensions.language ||
+        (worker.enable_writes !== undefined && typeof worker.enable_writes !== "boolean") ||
+        (worker.enable_writes ?? false) !== (extensions.enable_writes ?? false) ||
+        typeof worker.directory !== "string" || !worker.directory.trim() ||
+        (worker.runtime_executable !== undefined && (typeof worker.runtime_executable !== "string" || !worker.runtime_executable.trim()))) {
+      fail("WORKER_CONFIG", "worker 언어와 쓰기 권한 및 경로는 앱 manifest와 일치해야 합니다");
+    }
     const expected = safePath(pkg.root, `app/${extensions.directory}`);
-    if (await realpath(resolve(dirname(configPath), worker.directory)) !== await realpath(expected)) fail("WORKER_CONFIG", "worker 디렉터리가 이 패키지의 확장 경로와 다릅니다");
+    const workerPath = await realpath(resolve(dirname(configPath), worker.directory)).catch(() => null);
+    const expectedPath = await realpath(expected).catch(() => null);
+    if (!workerPath || !expectedPath || workerPath !== expectedPath || !(await lstat(workerPath)).isDirectory()) fail("WORKER_CONFIG", "worker 디렉터리가 이 패키지의 확장 경로와 다릅니다");
     const isolation = worker.isolation ?? "auto";
     if (!(process.platform === "linux" ? ["auto", "linux_bubblewrap"] : ["auto", "mac_sandbox"]).includes(isolation)) fail("WORKER_ISOLATION", "이 배포 도구는 완전한 OS worker 격리를 요구합니다");
     if (["preflight", "serve"].includes(action)) {
@@ -222,7 +233,7 @@ export async function prepareCommand({ root: input, action, config: configInput,
       executable(process.platform === "linux" ? "bwrap" : "/bin/sh", process.platform === "linux" ? ["--version"] : ["-c", "test -x /usr/bin/sandbox-exec"]);
     }
   } else if (config.workers) fail("WORKER_CONFIG", "앱 manifest에 없는 worker는 활성화할 수 없습니다");
-  if (action === "migrate" && !/^[a-f0-9]{64}$/u.test(acknowledged ?? "")) fail("DIGEST_REQUIRED", "plan에서 확인한 64자리 digest를 --digest로 명시하십시오");
+  if (action === "migrate" && (typeof acknowledged !== "string" || !/^[a-f0-9]{64}$/u.test(acknowledged) || acknowledged.length !== 64)) fail("DIGEST_REQUIRED", "plan에서 확인한 64자리 digest를 --digest로 명시하십시오");
   const args = ["service", ["plan", "migrate"].includes(action) ? "migrate" : action === "preflight" ? "check" : action, definition];
   if (action !== "preflight") args.push("--config", configPath);
   if (migration) {
