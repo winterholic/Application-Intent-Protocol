@@ -1687,24 +1687,38 @@ impl spike_v4_worker::JobHost for Host {
         json!({"id": self.lease.run_id.to_string(), "attempt": self.lease.attempt})
     }
 }
-fn pure_nested_operation(operation: &Value) -> bool {
+pub(crate) fn pure_nested_operation(operation: &Value) -> bool {
     operation["effect"] == "none" && operation["access"].as_object().is_some_and(|access| access.is_empty())
 }
 
+#[cfg(test)]
 fn nested_worker_failure_is_retryable(operation: &Value, result: &std::result::Result<Value, Reject>) -> bool {
     pure_nested_operation(operation) && result.as_ref().is_err_and(|error| error.code == "WIRE.WORKER_FAILED")
 }
 
 // Only our explicit, safe-to-retry marker may reopen a failed effect. Ordinary
 // FAILED results (including historical worker errors) remain terminal.
-fn retryable_nested_journal_result(operation: &Value, result: &Value) -> bool {
+pub(crate) fn retryable_nested_journal_result(operation: &Value, result: &Value) -> bool {
     (pure_nested_operation(operation) && *result == json!({"code":"WIRE.WORKER_FAILED","retryablePure":true}))
         || (operation["kind"] == "job" && *result == json!({"code":"WIRE.WORKER_FAILED","retryableBeforeInvoke":true}))
 }
 
+pub(crate) fn nested_retry_marker(operation: &Value, code: &str, failed_before_invoke: bool, prior_uncertain: bool) -> Option<Value> {
+    if code != "WIRE.WORKER_FAILED" {
+        return None;
+    }
+    if pure_nested_operation(operation) {
+        Some(json!({"code":"WIRE.WORKER_FAILED","retryablePure":true}))
+    } else if operation["kind"] == "job" && failed_before_invoke && !prior_uncertain {
+        Some(json!({"code":"WIRE.WORKER_FAILED","retryableBeforeInvoke":true}))
+    } else {
+        None
+    }
+}
+
 // An acknowledged not-sent HTTP attempt (or a webhook with stable receiver
 // deduplication) may be reopened, but the original digest must remain bound.
-fn retryable_http_journal_result(result: &Value, webhook: bool, query: bool) -> bool {
+pub(crate) fn retryable_http_journal_result(result: &Value, webhook: bool, query: bool) -> bool {
     let Some(code) = result["code"].as_str() else { return false };
     let allowed = matches!(code, "WIRE.CIRCUIT_OPEN" | "WIRE.DELIVERY_FAILED" | "WIRE.INTEGRATION_AUTH_FAILED")
         || webhook && matches!(code, "WIRE.DESTINATION_REJECTED" | "WIRE.BAD_VALUE")
@@ -2192,13 +2206,9 @@ impl Host {
                 }
                 // A pure child cannot perform managed effects. A fresh managed
                 // intent whose worker never started is also safe to retry.
-                let retry_marker = if nested_worker_failure_is_retryable(&self.facts["operations"][name], &out) {
-                    Some(json!({"code":"WIRE.WORKER_FAILED","retryablePure":true}))
-                } else if failed_before_invoke && !prior_nested_uncertain {
-                    Some(json!({"code":"WIRE.WORKER_FAILED","retryableBeforeInvoke":true}))
-                } else {
-                    None
-                };
+                let retry_marker = out.as_ref().err().and_then(|error| {
+                    nested_retry_marker(&self.facts["operations"][name], error.code, failed_before_invoke, prior_nested_uncertain)
+                });
                 if let Some(marker) = retry_marker {
                     let marked = tx
                         .execute(
@@ -2635,6 +2645,10 @@ mod safety_tests {
         assert!(retryable_nested_journal_result(&managed_job, &json!({"code":"WIRE.WORKER_FAILED","retryableBeforeInvoke":true})));
         assert!(!retryable_nested_journal_result(&managed_job, &json!({"code":"WIRE.WORKER_FAILED"})));
         assert!(!retryable_nested_journal_result(&managed_job, &json!({"code":"WIRE.COMMIT_UNKNOWN","retryableBeforeInvoke":true})));
+        assert!(nested_retry_marker(&managed_job, "WIRE.WORKER_FAILED", true, false).is_some());
+        assert!(nested_retry_marker(&managed_job, "WIRE.WORKER_FAILED", true, true).is_none());
+        assert!(nested_retry_marker(&managed_job, "WIRE.WORKER_FAILED", false, false).is_none());
+        assert!(nested_retry_marker(&managed_job, "WIRE.COMMIT_UNKNOWN", true, false).is_none());
     }
 
     #[test]

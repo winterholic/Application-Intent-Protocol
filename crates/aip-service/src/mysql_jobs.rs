@@ -1456,36 +1456,22 @@ fn replay_error(code: &str) -> &'static str {
 }
 
 fn retryable_http_result(result: &Value, webhook: bool, query: bool) -> bool {
-    let Some(code) = result["code"].as_str() else { return false };
-    let allowed = matches!(code, "WIRE.CIRCUIT_OPEN" | "WIRE.DELIVERY_FAILED" | "WIRE.INTEGRATION_AUTH_FAILED")
-        || webhook && matches!(code, "WIRE.DESTINATION_REJECTED" | "WIRE.BAD_VALUE")
-        || query && code == "WIRE.BAD_VALUE";
-    allowed && *result == json!({"code":code,"retryableHttp":true})
+    spike_v6_transport::relational_jobs::retryable_http_journal_result(result, webhook, query)
 }
 fn retryable_native_unknown() -> Value {
     json!({"code":"WIRE.ADAPTER_UNAVAILABLE","retryableNativeUnknown":true})
 }
 
 fn pure_nested_operation(operation: &Value) -> bool {
-    operation["effect"] == "none" && operation["access"].as_object().is_some_and(|access| access.is_empty())
+    spike_v6_transport::relational_jobs::pure_nested_operation(operation)
 }
 
 fn retryable_nested_result(operation: &Value, result: &Value) -> bool {
-    (pure_nested_operation(operation) && *result == json!({"code":"WIRE.WORKER_FAILED","retryablePure":true}))
-        || (operation["kind"] == "job" && *result == json!({"code":"WIRE.WORKER_FAILED","retryableBeforeInvoke":true}))
+    spike_v6_transport::relational_jobs::retryable_nested_journal_result(operation, result)
 }
 
 fn nested_retry_marker(operation: &Value, code: &str, failed_before_invoke: bool, prior_uncertain: bool) -> Option<Value> {
-    if code != "WIRE.WORKER_FAILED" {
-        return None;
-    }
-    if pure_nested_operation(operation) {
-        Some(json!({"code":"WIRE.WORKER_FAILED","retryablePure":true}))
-    } else if operation["kind"] == "job" && failed_before_invoke && !prior_uncertain {
-        Some(json!({"code":"WIRE.WORKER_FAILED","retryableBeforeInvoke":true}))
-    } else {
-        None
-    }
+    spike_v6_transport::relational_jobs::nested_retry_marker(operation, code, failed_before_invoke, prior_uncertain)
 }
 
 impl JobHost {
@@ -1604,7 +1590,12 @@ impl JobHost {
             return Ok(json!({"file":file_json(&file),"base64":base64::engine::general_purpose::STANDARD.encode(&file.bytes)}));
         }
         let external = matches!(op, "redis" | "mongo");
-        if external && !spike_v4_worker::is_external_write(op, input) {
+        let external_write = external && spike_v4_worker::is_external_write(op, input);
+        let external_read = external && !external_write && spike_v4_worker::is_external_read(op, name, input);
+        if external && !external_read && !external_write {
+            return Err("WIRE.BAD_VALUE");
+        }
+        if external_read {
             // A read has no effect journal: the capability checks the grant and its own namespace on every call.
             let principal = self.external_principal(&caller)?;
             self.commit_active_read(fenced).await?;
@@ -1751,11 +1742,14 @@ impl JobHost {
             })?;
             let output = json!({"cursor":cursor});
             tx.exec_drop(
-                format!("UPDATE {} SET state='SUCCEEDED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=?", rt.table("aip_effects")),
-                (output.to_string(), self.lease.run_id.to_string(), &effect),
+                format!("UPDATE {} SET state='SUCCEEDED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state='PENDING'", rt.table("aip_effects")),
+                (output.to_string(), self.lease.run_id.to_string(), &effect, &digest),
             )
             .await
             .map_err(db)?;
+            if tx.query_first::<i64, _>("SELECT ROW_COUNT()").await.map_err(db)? != Some(1) {
+                return Err("WIRE.EFFECT_UNKNOWN");
+            }
             self.commit_active(fenced).await?;
             return Ok(output);
         }
@@ -1767,11 +1761,14 @@ impl JobHost {
             let file = rt.put_file(tx, &self.lease.owner, name, input, Some(&self.lease), &effect).await?;
             let output = file_json(&file);
             tx.exec_drop(
-                format!("UPDATE {} SET state='SUCCEEDED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=?", rt.table("aip_effects")),
-                (output.to_string(), self.lease.run_id.to_string(), &effect),
+                format!("UPDATE {} SET state='SUCCEEDED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state='PENDING'", rt.table("aip_effects")),
+                (output.to_string(), self.lease.run_id.to_string(), &effect, &digest),
             )
             .await
             .map_err(db)?;
+            if tx.query_first::<i64, _>("SELECT ROW_COUNT()").await.map_err(db)? != Some(1) {
+                return Err("WIRE.EFFECT_UNKNOWN");
+            }
             self.commit_active(fenced).await?;
             return Ok(output);
         }
@@ -1783,11 +1780,14 @@ impl JobHost {
             let message_key = spike_v1_fixture::digest(&json!([self.lease.run_id.to_string(), self.prefix, key]));
             let output = rt.publish_message(tx, &self.lease.owner, name, &message_key, input["payload"].clone(), 0, 86_400_000, 3).await?;
             tx.exec_drop(
-                format!("UPDATE {} SET state='SUCCEEDED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=?", rt.table("aip_effects")),
-                (output.to_string(), self.lease.run_id.to_string(), &effect),
+                format!("UPDATE {} SET state='SUCCEEDED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state='PENDING'", rt.table("aip_effects")),
+                (output.to_string(), self.lease.run_id.to_string(), &effect, &digest),
             )
             .await
             .map_err(db)?;
+            if tx.query_first::<i64, _>("SELECT ROW_COUNT()").await.map_err(db)? != Some(1) {
+                return Err("WIRE.EFFECT_UNKNOWN");
+            }
             self.commit_active(fenced).await?;
             return Ok(output);
         }
@@ -1816,11 +1816,14 @@ impl JobHost {
             return match response {
                 Ok(result) => {
                     tx.exec_drop(
-                        format!("UPDATE {table} SET state='SUCCEEDED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=?"),
-                        (result.to_string(), &run, &effect),
+                        format!("UPDATE {table} SET state='SUCCEEDED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state IN ('PENDING','UNKNOWN')"),
+                        (result.to_string(), &run, &effect, &digest),
                     )
                     .await
                     .map_err(db)?;
+                    if tx.query_first::<i64, _>("SELECT ROW_COUNT()").await.map_err(db)? != Some(1) {
+                        return Err("WIRE.EFFECT_UNKNOWN");
+                    }
                     self.commit_active(fenced).await?;
                     Ok(result)
                 }
@@ -1845,12 +1848,20 @@ impl JobHost {
                     let repeatable = spike_v4_worker::external_write_is_repeatable(op, &command);
                     let marker = repeatable.then(|| retryable_native_unknown().to_string());
                     tx.exec_drop(
-                        format!("UPDATE {table} SET state='UNKNOWN',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND state IN ('PENDING','UNKNOWN')"),
-                        (marker, &run, &effect),
+                        format!("UPDATE {table} SET state='UNKNOWN',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state IN ('PENDING','UNKNOWN')"),
+                        (marker, &run, &effect, &digest),
                     )
                     .await
                     .map_err(db)?;
-                    // An identical UNKNOWN update may legitimately affect zero rows in MySQL.
+                    // An identical UNKNOWN update may legitimately affect zero rows.
+                    // Verify the exact unresolved receipt instead of treating zero as success.
+                    let exists: Option<u8> = tx.exec_first(
+                        format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE run_id=? AND effect_key=? AND request_digest=? AND state='UNKNOWN')"),
+                        (&run, &effect, &digest),
+                    ).await.map_err(db)?;
+                    if exists != Some(1) {
+                        return Err("WIRE.EFFECT_UNKNOWN");
+                    }
                     self.commit_active(fenced).await?;
                     if repeatable { Err("WIRE.ADAPTER_UNAVAILABLE") } else { Err("WIRE.EFFECT_UNKNOWN") }
                 }
@@ -1894,11 +1905,14 @@ impl JobHost {
             return match response {
                 Ok(result) => {
                     tx.exec_drop(
-                        format!("UPDATE {table} SET state='SUCCEEDED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=?"),
-                        (result.to_string(), &run, &effect),
+                        format!("UPDATE {table} SET state='SUCCEEDED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state IN ('PENDING','UNKNOWN')"),
+                        (result.to_string(), &run, &effect, &digest),
                     )
                     .await
                     .map_err(db)?;
+                    if tx.query_first::<i64, _>("SELECT ROW_COUNT()").await.map_err(db)? != Some(1) {
+                        return Err("WIRE.EFFECT_UNKNOWN");
+                    }
                     self.commit_active(fenced).await?;
                     Ok(result)
                 }
@@ -1919,7 +1933,13 @@ impl JobHost {
                     Err(code)
                 }
                 Err(None) => {
-                    tx.exec_drop(format!("UPDATE {table} SET state='UNKNOWN' WHERE run_id=? AND effect_key=?"), (&run, &effect)).await.map_err(db)?;
+                    tx.exec_drop(
+                        format!("UPDATE {table} SET state='UNKNOWN' WHERE run_id=? AND effect_key=? AND request_digest=? AND state='PENDING'"),
+                        (&run, &effect, &digest),
+                    ).await.map_err(db)?;
+                    if tx.query_first::<i64, _>("SELECT ROW_COUNT()").await.map_err(db)? != Some(1) {
+                        return Err("WIRE.EFFECT_UNKNOWN");
+                    }
                     self.commit_active(fenced).await?;
                     Err("WIRE.EFFECT_UNKNOWN")
                 }
@@ -3438,6 +3458,14 @@ operation job cacheJob {
         let saga = json!({"key":"saga","command":"set_ex","value":"x","ttl_seconds":60,"compensate":true});
         assert_eq!(host.dispatch("redis", "ext:cache:pool", &saga).await.unwrap_err(), "WIRE.BAD_VALUE");
         assert_eq!(written(), 1, "a refused call never reaches the store");
+
+        // Unknown commands on ordinary stores must not enter the unjournaled read path.
+        for (op, name) in [("redis", "ext:cache:pool"), ("mongo", "docs")] {
+            assert_eq!(host.dispatch(op, name, &json!({"command":"future_mutation"})).await.unwrap_err(), "WIRE.BAD_VALUE");
+        }
+        assert_eq!(written(), 1);
+        assert_eq!(count("SUCCEEDED").await, 1);
+        assert_eq!(count("PENDING").await, 0);
 
         // A read needs no key and leaves no journal row.
         let read = host.dispatch("redis", "ext:cache:pool", &json!({"command":"get"})).await.unwrap();

@@ -34,6 +34,23 @@ pub fn nested_job_capabilities(
     crate::durable::nested_job_capabilities(facts, name, input, wire, parent_caps, depth)
 }
 
+/// Both relational adapters use the same retry marker grammar and evidence rules.
+pub fn pure_nested_operation(operation: &Value) -> bool {
+    crate::durable::pure_nested_operation(operation)
+}
+
+pub fn retryable_nested_journal_result(operation: &Value, result: &Value) -> bool {
+    crate::durable::retryable_nested_journal_result(operation, result)
+}
+
+pub fn nested_retry_marker(operation: &Value, code: &str, failed_before_invoke: bool, prior_uncertain: bool) -> Option<Value> {
+    crate::durable::nested_retry_marker(operation, code, failed_before_invoke, prior_uncertain)
+}
+
+pub fn retryable_http_journal_result(result: &Value, webhook: bool, query: bool) -> bool {
+    crate::durable::retryable_http_journal_result(result, webhook, query)
+}
+
 pub trait RelationalJobs: Send + Sync {
     fn handle<'a>(&'a self, path: &'a str, body: &'a Value, grant: &'a DurablePrincipal) -> BackendFuture<'a, Value>;
     /// Dropping this future must also stop its workers. The server owns and cancels it on shutdown.
