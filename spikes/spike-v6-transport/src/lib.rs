@@ -2122,7 +2122,7 @@ async fn serve_request(
                 worker.stop().await;
                 return reply(&mut w, &err("WIRE.BAD_REQUEST", "확장은 `Resource.name`")).await;
             };
-            let deadline = facts["resources"][resource]["extensions"][extension]["deadlineMs"].as_u64().unwrap_or(1000);
+            let extension_deadline_ms = facts["resources"][resource]["extensions"][extension]["deadlineMs"].as_u64().unwrap_or(1000);
             let now = match tokio::time::timeout(server::DB_PREFLIGHT_TIMEOUT, backend.now()).await {
                 Ok(Ok(now)) => now,
                 Ok(Err(code)) => {
@@ -2141,7 +2141,7 @@ async fn serve_request(
                 runtime.infrastructure.redis.clone(),
             );
             let output = tokio::time::timeout(
-                std::time::Duration::from_millis(deadline),
+                std::time::Duration::from_millis(extension_deadline_ms),
                 spike_v4_worker::invoke_with_host_as(
                     &mut host,
                     &mut worker,
@@ -2154,7 +2154,9 @@ async fn serve_request(
                 ),
             )
             .await;
-            worker.stop().await;
+            if worker.stop_checked().await.is_err() {
+                return reply(&mut w, &err("WIRE.WORKER_FAILED", "worker 종료 확인 실패")).await;
+            }
             let mut result = match output {
                 Ok(Ok(output)) => json!({ "ok": true, "output": output }),
                 Ok(Err(e)) => read_extension_failure(e, "공식 읽기 확장 호출 거부"),
@@ -2166,10 +2168,10 @@ async fn serve_request(
                 }
             }
             if result["ok"] == true || result["code"] == "WIRE.EXTENSION_REJECTED" {
-                if let Some(session) = session {
-                    if session.remaining_ms() == 0 {
-                        return reply(&mut w, &err("WIRE.TOKEN_EXPIRED", "읽는 동안 세션 만료")).await;
-                    }
+                if let Err((code, message)) = recheck_execution_principal(
+                    &runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline
+                ).await {
+                    return reply(&mut w, &err(code, message)).await;
                 }
             }
             return reply(&mut w, &result.to_string()).await;
@@ -2258,7 +2260,7 @@ async fn serve_request(
     }
     let mut result = if let Some(result) = early_write_result {
         if result["ok"] == true {
-            match recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await {
+            match recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), early_deadline).await {
                 Ok(()) => result,
                 Err((code, message)) => json!({"ok":false,"code":code,"msg":message}),
             }
@@ -2338,7 +2340,10 @@ async fn serve_request(
             spike_v4_worker::invoke_with_wire(&mut db, &mut worker, &facts, name, &body["input"], &caller, wire),
         )
         .await;
-        worker.stop().await;
+        if worker.stop_checked().await.is_err() {
+            std::mem::drop(db);
+            return reply(&mut w, &err("WIRE.WORKER_FAILED", "worker 종료 확인 실패")).await;
+        }
         match output {
             Ok(Ok(output)) => json!({"ok":true,"output":output}),
             Ok(Err(e)) => read_extension_failure(e, "공식 읽기 확장 호출 거부"),
@@ -2347,6 +2352,17 @@ async fn serve_request(
     } else {
         handle(&mut db, &facts, &path, &body, &caller, wire).await
     };
+    // Read extensions expose worker output and intentional business rejection
+    // to the authenticated subject. Unlike a committed write, neither should
+    // be delivered after revocation or identity remapping.
+    if path == "/extension" && !write_extension && (result["ok"] == true || result["code"] == "WIRE.EXTENSION_REJECTED") {
+        if let Err((code, message)) = recheck_execution_principal(
+            &runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline
+        ).await {
+            std::mem::drop(db);
+            return reply(&mut w, &err(code, message)).await;
+        }
+    }
     let write_status = path == "/status" && body["request"].get("extension").is_some();
     if (["/read", "/extension", "/operation", "/capabilities"].contains(&path.as_str()) || write_extension || write_status || managed)
         && result["ok"] == true
@@ -2532,6 +2548,10 @@ mod relational_write_principal_tests {
         assert!(!same_write_principal(&original, &same));
         same.actor_resource_id = original.actor_resource_id.clone();
         same.durable = Some(grant("two"));
+        assert!(!same_write_principal(&original, &same));
+        same.durable = Some(auth::DurablePrincipal { issued_at: 11, ..grant("one") });
+        assert!(!same_write_principal(&original, &same));
+        same.durable = Some(auth::DurablePrincipal { issuer: "another".into(), ..grant("one") });
         assert!(!same_write_principal(&original, &same));
         same.durable = None;
         assert!(!same_write_principal(&original, &same));

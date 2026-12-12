@@ -64,7 +64,9 @@ async fn invoke_inner(
         spike_v4_worker::invoke_operation(&mut worker, facts, name, input, caller, wire),
     )
     .await;
-    worker.stop().await;
+    if worker.stop_checked().await.is_err() {
+        return json!({"ok":false,"code":"WIRE.WORKER_FAILED"});
+    }
     match result {
         Ok(Ok(output)) => {
             let now = match db.query_one("SELECT clock_timestamp()::text", &[]).await {
