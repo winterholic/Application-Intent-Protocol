@@ -231,6 +231,11 @@ for (const [label, checkOutput] of [
   ["truncated JSON", workersRequired().slice(0, 40)],
   ["a JSON array", "[]"],
   ["JSON without a workers object", "{}"],
+  ["workers without required", '{"ok":true,"workers":{"extensions":[]}}'],
+  ["nonboolean required", '{"ok":true,"workers":{"required":"false","extensions":[]}}'],
+  ["inconsistent workers list", '{"ok":true,"workers":{"required":false,"extensions":[{"name":"x","kind":"read","implementation":"main.run"}]}}'],
+  ["malformed worker descriptor", '{"ok":true,"workers":{"required":true,"extensions":[null]}}'],
+  ["non-success check", '{"ok":false,"workers":{"required":false,"extensions":[]}}'],
 ]) {
   test(`an unreadable definition check result stops packaging instead of skipping the worker check (${label})`, async (t) => {
     const f = fixture(t, { extensions: undefined, dependencies: undefined }, { checkOutput });
@@ -243,4 +248,18 @@ test("an app without extensions gets no workers block", async (t) => {
   const f = fixture(t, { extensions: undefined, dependencies: undefined }, { checkOutput: JSON.stringify({ ok: true, workers: { required: false, extensions: [] } }) });
   assert.equal((await build(f)).ok, true);
   assert.equal(JSON.parse(readFileSync(join(f.out, "config.example.json"), "utf8")).workers, undefined);
+});
+
+
+test("WRITE extensions require an explicit manifest write grant", async t => {
+  const f = fixture(t, {}, { checkOutput: workersRequired("main.run") });
+  await assert.rejects(build(f), { code: "WORKER_WRITES_DISABLED" });
+  assert.equal(existsSync(f.out), false);
+});
+test("definition check runs the packaged binary against the packaged definition", async t => {
+  const f = fixture(t);
+  await build(f);
+  const check = f.commands.find(c => c.stage === "definition-check");
+  assert.equal(check.program, join(f.out, "bin/aip"));
+  assert.deepEqual(check.args, ["service", "check", join(f.out, "app", f.manifest.definition)]);
 });

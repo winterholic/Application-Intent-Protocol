@@ -32,9 +32,14 @@ function command(program, args, stage, cwd) {
 // `extensions` section (or without the module file) would otherwise package fine and fail only at the operator's preflight.
 function verifyWorkerExtensions(checkOutput, contract) {
   // 종료 코드 0인 check의 출력은 항상 `workers` 객체를 가진 JSON이다. 읽지 못하면 확장 검증을 건너뛰지 않고 멈춘다(fail-closed).
-  let workers;
-  try { workers = JSON.parse(checkOutput)?.workers; } catch { workers = undefined; }
-  if (typeof workers !== "object" || workers === null || Array.isArray(workers)) {
+  let report;
+  try { report = JSON.parse(checkOutput); } catch { report = undefined; }
+  const workers = report?.workers;
+  if (report?.ok !== true || typeof workers !== "object" || workers === null || Array.isArray(workers) ||
+      typeof workers.required !== "boolean" || !Array.isArray(workers.extensions) ||
+      workers.required !== (workers.extensions.length > 0) ||
+      !workers.extensions.every(item => item && typeof item.name === "string" && item.name.length > 0 &&
+        typeof item.kind === "string" && item.kind.length > 0 && typeof item.implementation === "string" && item.implementation.includes("."))) {
     fail("CHECK_OUTPUT_INVALID", "aip service check의 성공 출력을 JSON으로 읽을 수 없거나 workers가 없습니다. 확장 검증을 건너뛸 수 없어 패키징을 멈춥니다", "definition-check");
   }
   if (!workers.required) return;
@@ -47,6 +52,9 @@ function verifyWorkerExtensions(checkOutput, contract) {
     const module = String(item.implementation).split(".")[0];
     const expected = `${extensions.directory}/${module}.${suffix}`.replace(/^\.\//u, "");
     if (!packaged.has(expected)) fail("EXTENSION_FILE_MISSING", `확장 ${item.name}의 모듈 ${module}.${suffix}가 manifest의 ${extensions.directory}에 없습니다`, "definition-check");
+  }
+  if (workers.extensions.some(item => item.kind === "write") && extensions.enable_writes !== true) {
+    fail("WORKER_WRITES_DISABLED", "정의가 WRITE 확장을 선언했지만 manifest의 enable_writes가 활성화되어 있지 않습니다", "definition-check");
   }
 }
 
@@ -156,9 +164,6 @@ export async function packageApplication({ manifest, out, profile = "release" },
     run("cargo", cargoArgs, "engine-build", root);
     const binary = join(root, "target", profile, "aip");
     const binaryDigest = hash(await readFile(binary));
-    const engineVersion = run(binary, ["--version"], "engine-version", root).trim();
-    const checked = run(binary, ["service", "check", join(appRoot, contract.app.definition)], "definition-check", appRoot);
-    verifyWorkerExtensions(checked, contract);
     const packagedFiles = new Set();
     const write = async (name, bytes) => {
       await mkdir(dirname(join(out, name)), { recursive: true });
@@ -175,6 +180,14 @@ export async function packageApplication({ manifest, out, profile = "release" },
     for (const asset of contract.app.static_assets ?? []) {
       if ((await stat(join(appRoot, asset.path))).isDirectory()) await mkdir(join(out, "app", asset.path), { recursive: true });
     }
+    // Check the actual immutable copy that will be shipped, not mutable
+    // source paths which can be replaced during a long build.
+    await write("bin/aip", await readFile(binary));
+    await chmod(join(out, "bin/aip"), 0o755);
+    if (hash(await readFile(join(out, "bin/aip"))) !== binaryDigest) fail("SOURCE_CHANGED", "패키징 중 엔진 입력이 변경됐습니다", "source-manifest");
+    const engineVersion = run(join(out, "bin/aip"), ["--version"], "engine-version", out).trim();
+    const checked = run(join(out, "bin/aip"), ["service", "check", join(out, "app", contract.app.definition)], "definition-check", out);
+    verifyWorkerExtensions(checked, contract);
     scratch = await mkdtemp(join(tmpdir(), "aip-app-package-"));
     const sdk = join(scratch, "sdk");
     const tarDir = join(scratch, "pack");
@@ -183,8 +196,6 @@ export async function packageApplication({ manifest, out, profile = "release" },
     const packs = JSON.parse(run("npm", ["pack", "--offline", "--ignore-scripts", "--json", "--cache", join(scratch, "npm-cache"), "--pack-destination", tarDir, sdk], "sdk-pack", root));
     if (packs.length !== 1 || packs[0].name !== releaseNames.npmPackage || packs[0].version !== releaseVersion || basename(packs[0].filename) !== packs[0].filename) fail("PACKAGE_IDENTITY", "SDK tarball 식별자가 다릅니다", "sdk-pack");
     await write(`sdk/${sdkTarball}`, await readFile(join(tarDir, packs[0].filename)));
-    await write("bin/aip", await readFile(binary));
-    await chmod(join(out, "bin/aip"), 0o755);
     await write("tools/app-deploy.mjs", await readFile(join(root, "product/tools/app-deploy.mjs")));
     for (const name of ["Dockerfile", "compose.yaml", "aip-app.service"]) await write(`deploy/${name}`, await readFile(join(root, "product/deploy", name)));
     await write(".dockerignore", await readFile(join(root, "product/deploy/dockerignore")));

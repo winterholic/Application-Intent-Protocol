@@ -173,8 +173,9 @@ export async function loadAndValidateAppManifest(targetPath) {
   let manifest;
   try {
     manifest = JSON.parse(rawManifestText);
-  } catch (error) {
-    fail("BAD_MANIFEST", `매니페스트 파일의 JSON 형식이 올바르지 않습니다: ${error.message}`, "syntax");
+  } catch {
+    // JSON.parse diagnostics may quote an arbitrary portion of the input.
+    fail("BAD_MANIFEST", "매니페스트 파일의 JSON 형식이 올바르지 않습니다", "syntax");
   }
 
   if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) {
@@ -537,8 +538,11 @@ export async function loadAndValidateAppManifest(targetPath) {
     let configObj;
     try {
       configObj = JSON.parse(configRaw);
-    } catch (e) {
-      fail("BAD_MANIFEST", `config_template 파일의 JSON 형식이 올바르지 않습니다: ${e.message}`, "config");
+    } catch {
+      fail("BAD_MANIFEST", "config_template 파일의 JSON 형식이 올바르지 않습니다", "config");
+    }
+    if (!configObj || typeof configObj !== "object" || Array.isArray(configObj)) {
+      fail("BAD_MANIFEST", "config_template은 JSON 객체여야 합니다", "config");
     }
     validateConfigTemplate(configObj, configRaw);
 

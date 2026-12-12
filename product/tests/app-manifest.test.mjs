@@ -220,6 +220,26 @@ test("Malformed JSON manifest is rejected with BAD_MANIFEST", (t) => {
   assert.ok(err.message.includes("JSON"));
 });
 
+test("invalid manifest or config JSON never echoes a parser input fragment", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "aip-manifest-test-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const app = createFixtureApp1(root);
+  const manifestPath = join(app, "aip.app.json");
+  const original = readFileSync(manifestPath, "utf8");
+  writeFileSync(manifestPath, "NEVER_PRINT_CONFIG_VALUE");
+  const badManifest = runCommand(process.execPath, [manifestScript, manifestPath]);
+  assert.equal(JSON.parse(badManifest.stderr).code, "BAD_MANIFEST");
+  assert.ok(!badManifest.stderr.includes("NEVER_PRINT_CONFIG_VALUE"));
+  writeFileSync(manifestPath, original);
+  const config = JSON.parse(original).config_template;
+  for (const value of ["NEVER_PRINT_CONFIG_VALUE", "null", "[]"]) {
+    writeFileSync(join(app, config), value);
+    const result = runCommand(process.execPath, [manifestScript, manifestPath]);
+    assert.equal(JSON.parse(result.stderr).code, "BAD_MANIFEST");
+    assert.ok(!result.stderr.includes("NEVER_PRINT_CONFIG_VALUE"));
+  }
+});
+
 test("Missing required fields or invalid schema fields are rejected with BAD_MANIFEST", (t) => {
   const root = mkdtempSync(join(tmpdir(), "aip-manifest-test-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
