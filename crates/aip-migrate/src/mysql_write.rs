@@ -24,9 +24,9 @@ use sha2::{Digest, Sha256};
 use spike_v2_read::backend::{BackendFuture, RelationalWorkerWrite, RelationalWorkerWriteStart};
 use spike_v2_read::id_wire::{EntityId, IdWire, emit_entity_id, id_kind, parse_uuid};
 use spike_v2_read::plan::{Caller, Reject};
-use spike_v2_read::sqlgen::{self, Ctx, Dialect, Env, Params, column};
+use spike_v2_read::sqlgen::{self, Ctx, Dialect, Env, Handle, Params, column};
 use spike_v3_write::{Applied, ApplyInput, BundleResult, Knobs, OpSpan, Src, TargetSpec};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// One fenced transaction shared by all declared `ctx.apply` calls and the validated worker result.
 pub struct MysqlWorkerWrite {
@@ -462,19 +462,20 @@ impl Session<'_> {
         actor: Option<i64>,
         now: &str,
         locked: bool,
+        input: &ApplyInput,
     ) -> Result<(String, Vec<Option<String>>), Reject> {
         let facts = self.facts;
         let rf = &facts["resources"][res];
         let t = &rf["transitions"][tr];
         let mut cx = self.ctx(actor, now, !self.knobs.skip_policy_lock);
-        let env = Env { this: Some(("t".into(), res.to_string())), ..Default::default() };
+        let env = Env { this: Some(("t".into(), res.to_string())), input: input_handles(&mut cx, Some(input)), ..Default::default() };
         let vis = cx.cond(&rf["rowRead"], &env).map_err(internal)?;
         let allow = cx.cond(&t["allow"], &env).map_err(internal)?;
         let from = cx.cond(&t["from"], &env).map_err(internal)?;
         let mut done = vec![];
         if let Some(to_map) = t["to"].as_object() {
             for (f, v) in to_map {
-                if v.get("increment").is_some() {
+                if v.get("increment").is_some() || v.get("arith").is_some() {
                     // An increment has no "already in the target state"; sema forbids combining it with `repeat unchanged`.
                     done.push("FALSE".to_string());
                     continue;
@@ -537,10 +538,13 @@ impl Session<'_> {
         Ok(vtruth(row.as_ref(1)).unwrap_or(false).then(|| vtext(row.as_ref(0))).flatten())
     }
 
-    async fn judge(&mut self, res: &str, tr: &str, target: &TargetSpec, bulk: i64, scope: &Value, caller: &Caller) -> Result<Judged, Reject> {
+    #[allow(clippy::too_many_arguments)]
+    async fn judge(
+        &mut self, res: &str, tr: &str, target: &TargetSpec, bulk: i64, scope: &Value, caller: &Caller, input: &ApplyInput,
+    ) -> Result<Judged, Reject> {
         refuse_limited_arithmetic(self.facts, res, tr)?;
         let t = self.facts["resources"][res]["transitions"][tr].clone();
-        let (sql, params) = self.judge_query(res, tr, target, bulk, scope, caller.actor_id, &caller.now, true)?;
+        let (sql, params) = self.judge_query(res, tr, target, bulk, scope, caller.actor_id, &caller.now, true, input)?;
         let mut rows = self.rows("대상 조회", &sql, &params).await?;
         if self.knobs.pause_after_lock_ms > 0 {
             tokio::time::sleep(std::time::Duration::from_millis(self.knobs.pause_after_lock_ms)).await;
@@ -551,7 +555,7 @@ impl Session<'_> {
         if self.knobs.fresh_now_after_lock
             && let Some(fresh) = self.clock(&caller.now).await?
         {
-            let (again, again_params) = self.judge_query(res, tr, target, bulk, scope, caller.actor_id, &fresh, false)?;
+            let (again, again_params) = self.judge_query(res, tr, target, bulk, scope, caller.actor_id, &fresh, false, input)?;
             rows = self.rows("대상 재판정", &again, &again_params).await?;
             now_used = fresh;
         }
@@ -688,7 +692,7 @@ impl Session<'_> {
         let facts = self.facts;
         let t = &facts["resources"][res]["transitions"][tr];
         let mut cx = self.ctx(caller.actor_id, &caller.now, false);
-        let env = Env { this: Some(("t".into(), res.to_string())), ..Default::default() };
+        let env = Env { this: Some(("t".into(), res.to_string())), input: input_handles(&mut cx, input), ..Default::default() };
         let mut from = cx.cond(&t["from"], &env).map_err(internal)?;
         if let Some(input) = input {
             for (field, src) in &input.expected {
@@ -709,6 +713,10 @@ impl Session<'_> {
                 sets.push(format!("{col} = {col} + {p}"));
                 continue;
             }
+            if let Some(arith) = v.get("arith") {
+                sets.push(format!("{col} = {}", int_arithmetic_sql(&mut cx, arith, &env, &col)?));
+                continue;
+            }
             sets.push(format!("{col} = {}", cx.value(v, &env).map_err(internal)?));
         }
         if let Some(input) = input {
@@ -718,12 +726,21 @@ impl Session<'_> {
                 audited.push(field.clone());
             }
         }
-        // Declared range of an incremented Int. There is no CHECK in an adopted table, so the result is verified here.
+        // Adopted tables need not enforce the declared Int range. Check all
+        // assignments, including copies, and never let arithmetic NULL pass.
         let mut ranged = vec![];
         for (f, v) in t["to"].as_object().ok_or_else(|| internal("전이 to 누락"))? {
-            let range = &facts["resources"][res]["fields"][f]["range"];
-            if let (Some(_), Some(lo), Some(hi)) = (v.get("increment"), range[0].as_i64(), range[1].as_i64()) {
-                ranged.push(format!("{} NOT BETWEEN {lo} AND {hi}", cx.qualified("t", &column(facts, res, f).ok_or_else(|| internal("열 누락"))?)));
+            let field = &facts["resources"][res]["fields"][f];
+            let col = cx.qualified("t", &column(facts, res, f).ok_or_else(|| internal("열 누락"))?);
+            if v.get("increment").is_some() || v.get("arith").is_some() {
+                ranged.push(format!("{col} IS NULL"));
+            }
+            if matches!(field["ty"].as_str(), Some("Int" | "Int?")) && !field["range"].is_null() {
+                let (Some(lo), Some(hi)) = (field["range"][0].as_i64(), field["range"][1].as_i64()) else {
+                    return Err(internal("정수 범위 형식 오류"));
+                };
+                let null_invalid = if field["ty"] == "Int" { "TRUE" } else { "FALSE" };
+                ranged.push(format!("COALESCE({col} NOT BETWEEN {lo} AND {hi}, {null_invalid})"));
             }
         }
         let list = self.ids(&mut cx, res, change);
@@ -743,7 +760,7 @@ impl Session<'_> {
             let sql = format!("SELECT COUNT(*) FROM {} t WHERE {id_col} IN {list} AND ({})", cx.table(res), ranged.join(" OR "));
             let (sql, params) = cx.params.finish(sql);
             let rows = self.rows("범위 확인", &sql, &params).await?;
-            if vint(rows.first().and_then(|row| row.as_ref(0))).unwrap_or(0) > 0 {
+            if vint(rows.first().and_then(|row| row.as_ref(0))).ok_or_else(|| internal("범위 확인 결과 누락"))? > 0 {
                 return rej("WIRE.BAD_VALUE", "증감 결과가 필드 범위를 벗어남");
             }
         }
@@ -1315,7 +1332,7 @@ fn plan_apply<'a>(
     wire: IdWire,
     preceding: Option<(&[Value], usize)>,
 ) -> Result<ApplyPlan<'a>, Reject> {
-    spike_v3_write::keys(o, &["apply", "target", "values", "expect"], "apply 요청")?;
+    spike_v3_write::keys(o, &["apply", "target", "values", "expect", "input"], "apply 요청")?;
     let (res, tr, ex) = spike_v3_write::exposed(facts, o.get("apply").and_then(Value::as_str).unwrap_or(""))?;
     if has_conditional_update_effect(facts, res, tr) {
         return rej("WIRE.ADAPTER_UNSUPPORTED", "MySQL 어댑터는 conditional update effect when을 아직 지원하지 않음");
@@ -1398,7 +1415,7 @@ impl Session<'_> {
                 TargetSpec::Ids(vec![made.get(index).copied().flatten().ok_or_else(|| internal("created 참조에 id 없음"))?])
             }
         };
-        let judged = self.judge(res, tr, &target, ex["bulkMaxRows"].as_i64().unwrap_or(1), &ex["sameScope"], caller).await?;
+        let judged = self.judge(res, tr, &target, ex["bulkMaxRows"].as_i64().unwrap_or(1), &ex["sameScope"], caller, &input).await?;
         let decided = Caller { actor_id: caller.actor_id, now: judged.now.clone() };
         self.ensure_refs_readable(res, &input.values, &decided).await?;
         if facts["resources"][res]["transitions"][tr]["delete"] == true {
@@ -1534,25 +1551,69 @@ impl Session<'_> {
     }
 }
 
-/// P0-B limited arithmetic (`input` blocks, `f = f ± term`) is a PostgreSQL-only form in 1.0. A fact of this shape must never
-/// reach the MySQL SQL generator, which would not know how to evaluate it.
-fn uses_limited_arithmetic(facts: &Value, res: &str, tr: &str) -> bool {
-    let t = &facts["resources"][res]["transitions"][tr];
-    t.get("input").is_some()
-        || t["to"].as_object().into_iter().flat_map(|to| to.values()).any(|v| v.get("arith").is_some())
-        || t["effects"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .any(|e| e["values"].as_object().into_iter().flat_map(|v| v.values()).any(|v| v.get("arith").is_some()))
+// Bind through the dialect's numbered placeholders: repeated input paths in
+// allow/from/UPDATE must produce the same value in the final SQL order.
+fn input_handles(cx: &mut Ctx<'_>, input: Option<&ApplyInput>) -> HashMap<String, Handle> {
+    input.into_iter().flat_map(|i| i.args.iter()).map(|(name, value, cast)| {
+        (name.clone(), Handle::Scalar(cx.params.bind(Some(value.clone()), cast)))
+    }).collect()
 }
 
+fn int_arithmetic_sql(cx: &mut Ctx<'_>, arith: &Value, env: &Env, column: &str) -> Result<String, Reject> {
+    let op = match arith["op"].as_str() {
+        Some("+") => "+",
+        Some("-") => "-",
+        _ => return rej("WIRE.UNSUPPORTED", "unsupported MySQL arithmetic operator"),
+    };
+    let term = &arith["term"];
+    let bound = if let Some(n) = term["lit"].as_i64().filter(|n| *n > 0) {
+        cx.params.bind(Some(n.to_string()), "bigint")
+    } else if let Some(name) = term["input"].as_str() {
+        match env.input.get(name) {
+            Some(Handle::Scalar(sql)) => sql.clone(),
+            _ => return Err(internal("검증된 산술 input 누락")),
+        }
+    } else {
+        return rej("WIRE.UNSUPPORTED", "unsupported MySQL arithmetic term");
+    };
+    Ok(format!("({column} {op} {bound})"))
+}
+
+/// First MySQL slice: one positive Int literal or declared Int input, +/- on
+/// the target's own non-null Int. No row terms, Decimal, chains or effects
+/// using arithmetic/input. MySQL SET evaluates left-to-right; do not broaden
+/// this to cross-column arithmetic without a pre-update snapshot contract.
 fn refuse_limited_arithmetic(facts: &Value, res: &str, tr: &str) -> Result<(), Reject> {
-    if uses_limited_arithmetic(facts, res, tr) {
-        return rej(
-            "WIRE.UNSUPPORTED",
-            format!("MySQL 어댑터는 `{res}.{tr}`의 input·제한 산술(`f = f ± 항`)을 지원하지 않음. PostgreSQL에서만 쓸 수 있음"),
-        );
+    let resource = &facts["resources"][res];
+    let t = &resource["transitions"][tr];
+    let unsupported = || rej("WIRE.UNSUPPORTED", format!("MySQL 어댑터는 `{res}.{tr}`의 산술 형태를 지원하지 않음"));
+    let inputs = t["input"].as_array();
+    let effects = t["effects"].as_array();
+    if t.get("input").is_some()
+        && (inputs.is_none_or(|items| items.iter().any(|field| field[1] != "Int"))
+            || effects.is_some_and(|items| !items.is_empty())
+            || t["delete"] == true)
+    {
+        return unsupported();
+    }
+    if effects.into_iter().flatten().any(|effect| {
+        effect["values"].as_object().into_iter().flat_map(|values| values.values()).any(|value| value.get("arith").is_some())
+    }) {
+        return unsupported();
+    }
+    for (field, value) in t["to"].as_object().into_iter().flatten() {
+        let Some(arith) = value.get("arith") else { continue };
+        let term = &arith["term"];
+        let literal = term["lit"].as_i64().is_some_and(|n| n > 0);
+        let argument = term["input"].as_str().is_some_and(|name| {
+            inputs.is_some_and(|items| items.iter().any(|field| field[0] == name && field[1] == "Int"))
+        });
+        if resource["fields"][field]["ty"] != "Int" || arith.get("steps").is_some()
+            || !matches!(arith["op"].as_str(), Some("+" | "-")) || !(literal || argument)
+            || !term.as_object().is_some_and(|o| o.len() == 1)
+        {
+            return unsupported();
+        }
     }
     Ok(())
 }
@@ -1871,19 +1932,26 @@ mod conditional_effect_tests {
         assert!(!supplied_actor_ref_denied(&facts, "Note", &json!({"not":eq}), &supplied, Some(1)));
     }
 
-    /// X-F1: the PostgreSQL-only P0-B facts are refused before any SQL is built; existing increments still pass.
+    /// Unsupported arithmetic shapes stay refused before SQL construction.
     #[test]
-    fn mysql_refuses_input_and_limited_arithmetic_facts() {
-        let facts = json!({"resources":{"Item":{"transitions":{
+    fn mysql_accepts_only_bounded_single_term_integer_arithmetic() {
+        let facts = json!({"resources":{"Item":{"fields":{"stock":{"ty":"Int"}},"transitions":{
             "take":{"input":[["qty","Int",[1,9]]],"to":{"stock":{"arith":{"op":"-","term":{"input":"qty"}}}}},
             "reserve":{"to":{"stock":{"arith":{"op":"-","term":{"path":{"root":"this","segs":["reserved"]}}}}}},
             "settle":{"to":{},"effects":[{"update":"Wallet","values":{"cash":{"arith":{"op":"-","term":{"lit":"1.00"}}}}}]},
-            "sell":{"to":{"stock":{"increment":-1}}}
+            "sell":{"to":{"stock":{"increment":-1}}},
+            "multiply":{"to":{"stock":{"arith":{"op":"*","term":{"lit":2}}}}},
+            "chain":{"to":{"stock":{"arith":{"steps":[{"op":"+","term":{"lit":1}},{"op":"-","term":{"lit":2}}]}}}},
+            "zero":{"to":{"stock":{"arith":{"op":"+","term":{"lit":0}}}}},
+            "decimal":{"input":[["qty","Decimal<8,2>"]],"to":{"stock":{"arith":{"op":"+","term":{"input":"qty"}}}}},
+            "literal":{"to":{"stock":{"arith":{"op":"+","term":{"lit":2}}}}}
         }}}});
-        for name in ["take", "reserve", "settle"] {
+        for name in ["reserve", "settle", "multiply", "chain", "zero", "decimal"] {
             assert_eq!(refuse_limited_arithmetic(&facts, "Item", name).unwrap_err().code, "WIRE.UNSUPPORTED", "{name}");
         }
-        assert!(refuse_limited_arithmetic(&facts, "Item", "sell").is_ok());
+        for name in ["take", "sell", "literal"] {
+            assert!(refuse_limited_arithmetic(&facts, "Item", name).is_ok(), "{name}");
+        }
     }
 
     #[test]

@@ -1553,3 +1553,48 @@ resource Child {
     assert_eq!(denied["code"], "WIRE.MISSING_TARGET", "{denied}");
     assert_eq!(counts().await, (2, 1), "visibility revocation must not leave a child row");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
+async fn mysql_parameterized_integer_transition_preserves_policy_range_and_atomic_replay() {
+    let _turn = SERIAL.lock().await;
+    let definition = r#"
+resource Member { fields { id: Id } }
+actor Member
+resource Stock {
+  fields { id: Id; owner: Member; amount: Int(0..100) }
+  rows read when owner = actor
+  transition take { input { qty: Int(1..10) }; from amount >= input.qty; allow owner = actor; to amount = amount - input.qty }
+  expose apply take { target id; bulk maxRows 5 }
+  transition add { input { qty: Int(1..10) }; from true; allow owner = actor; to amount = amount + input.qty }
+  expose apply add { target id; bulk maxRows 5 }
+  transition multiply { from true; allow owner = actor; to amount = amount * 2 }
+  expose apply multiply { target id; bulk maxRows 5 }
+}
+"#;
+    let seed = [
+        "INSERT INTO `{SOURCE}`.`member` (id) VALUES (1),(2)".to_string(),
+        "INSERT INTO `{SOURCE}`.`stock` (id,owner_id,amount) VALUES (10,1,10),(11,1,99),(12,2,10)".to_string(),
+    ];
+    let h = harness_with(definition, &seed, "SELECT, INSERT, UPDATE, DELETE", None).await;
+    let request = |name: &str, ids: &[&str], qty: Value| json!({"apply":name,"target":{"ids":ids},"input":{"qty":qty}});
+    let take = request("Stock.take", &["10"], json!(3));
+    let first = h.apply(&h.owner, "take", take.clone()).await;
+    assert_eq!(first["changed"], json!(["10"]), "{first}");
+    let replay = h.apply(&h.owner, "take", take).await;
+    assert_eq!(replay["changed"], first["changed"]);
+    assert_eq!(h.apply(&h.owner, "take", request("Stock.take", &["10"], json!(2))).await["code"], "WIRE.IDEMPOTENCY_MISMATCH");
+    for (n, qty) in [json!(0), json!(-1), json!(11), json!("2")].into_iter().enumerate() {
+        assert_eq!(h.apply(&h.owner, &format!("bad-{n}"), request("Stock.take", &["10"], qty)).await["code"], "WIRE.BAD_VALUE");
+    }
+    assert_eq!(h.apply(&h.owner, "hidden", request("Stock.take", &["12"], json!(1))).await["code"], "WIRE.MISSING_TARGET");
+    assert_eq!(h.apply(&h.owner, "state", request("Stock.take", &["10"], json!(8))).await["code"], "WIRE.INVALID_STATE");
+    assert_eq!(h.apply(&h.owner, "range", request("Stock.add", &["10","11"], json!(2))).await["code"], "WIRE.BAD_VALUE");
+    let atomic = json!({"atomic":[request("Stock.add", &["10"], json!(1)),request("Stock.add", &["11"], json!(2))]});
+    assert_eq!(h.apply(&h.owner, "atomic-range", atomic).await["code"], "WIRE.BAD_VALUE");
+    assert_eq!(h.apply(&h.owner, "unsupported", json!({"apply":"Stock.multiply","target":{"ids":["10"]}})).await["code"], "WIRE.UNSUPPORTED");
+    for (id, amount) in [(10,7),(11,99),(12,10)] {
+        assert_eq!(h.count(&format!("SELECT amount FROM `{SOURCE}`.`stock` WHERE id={id}")).await, amount);
+    }
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE resource='Stock'")).await, 1);
+}
