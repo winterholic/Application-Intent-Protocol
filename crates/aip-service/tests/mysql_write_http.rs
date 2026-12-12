@@ -1775,3 +1775,45 @@ resource Receipt {
     ]));
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.receipt WHERE label='accepted'")).await, 2);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
+async fn mysql_opposite_order_compose_bundles_preserve_counts_and_journal() {
+    let _turn = SERIAL.lock().await;
+    let definition = r#"
+resource Member { fields { id: Id } }
+actor Member
+resource Counter {
+  fields { id: Id; owner: Member; amount: Int(0..1000) }
+  rows read when owner = actor
+  transition tick { from true; allow owner = actor; to amount = amount + 1 }
+  expose apply tick { target id; bulk maxRows 5 }
+  expose compose { bulk maxRows 5; transitions tick }
+}
+"#;
+    let seed = [
+        "INSERT INTO `{SOURCE}`.`member` (id) VALUES (1),(2)".to_string(),
+        "INSERT INTO `{SOURCE}`.`counter` (id,owner_id,amount) VALUES (10,1,0),(11,1,0),(12,2,0)".to_string(),
+    ];
+    let h = harness_with(definition, &seed, "SELECT, INSERT, UPDATE, DELETE", None).await;
+    let compose = |id: &str| json!({"compose":"Counter","targets":{"ids":[id]},"steps":[{"transition":"tick"}]});
+    let apply = |id: &str| json!({"apply":"Counter.tick","target":{"ids":[id]}});
+    let left = json!({"atomic":[compose("10"),apply("11")]});
+    let right = json!({"atomic":[compose("11"),apply("10")]});
+    for n in 0..6 {
+        let lkey = format!("opposite-left-{n}");
+        let rkey = format!("opposite-right-{n}");
+        let (l,r) = tokio::join!(h.apply(&h.owner, &lkey, left.clone()), h.apply(&h.owner, &rkey, right.clone()));
+        assert_eq!(l["ok"], true, "{l}");
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(h.apply(&h.owner, &lkey, left.clone()).await["applied"], l["applied"]);
+    }
+    for id in [10,11] {
+        assert_eq!(h.count(&format!("SELECT amount FROM `{SOURCE}`.counter WHERE id={id}")).await, 12);
+    }
+    let denied = json!({"atomic":[compose("10"),apply("12")]});
+    assert_eq!(h.apply(&h.owner, "opposite-hidden", denied).await["code"], "WIRE.MISSING_TARGET");
+    assert_eq!(h.count(&format!("SELECT amount FROM `{SOURCE}`.counter WHERE id=10")).await, 12);
+    assert_eq!(h.count(&format!("SELECT amount FROM `{SOURCE}`.counter WHERE id=12")).await, 0);
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE resource='Counter'")).await, 24);
+}

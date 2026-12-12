@@ -1458,6 +1458,24 @@ enum BundleOp<'a> {
     Create { res: &'a str, row: Vec<(String, Src)>, refs: Vec<(String, usize, &'a str)> },
 }
 
+// Stable resource and ID order, with duplicate IDs collapsed. Dynamic where
+// targets and prior creates cannot be resolved before their own operations.
+fn explicit_bundle_targets<'a>(plans: &[BundleOp<'a>]) -> BTreeMap<&'a str, BTreeSet<EntityId>> {
+    let mut rows = BTreeMap::<&str, BTreeSet<EntityId>>::new();
+    for op in plans {
+        match op {
+            BundleOp::Apply(ApplyPlan { res, target: ApplyTarget::Explicit(TargetSpec::Ids(ids)), .. }) => {
+                rows.entry(*res).or_default().extend(ids.iter().copied());
+            }
+            BundleOp::Compose(plan) => {
+                rows.entry(plan.res).or_default().extend(plan.ids.iter().copied());
+            }
+            _ => {}
+        }
+    }
+    rows
+}
+
 fn plan_apply<'a>(
     facts: &'a Value,
     o: &Map<String, Value>,
@@ -1528,8 +1546,10 @@ fn plan_bundle<'a>(facts: &'a Value, req: &'a Value, knobs: &Knobs, wire: IdWire
     let ops = spike_v3_write::bundle_ops(req)?;
     // The row cap is checked before the database is touched; a where target counts by its declared cap.
     let mut rows = 0usize;
+    let mut composes = Vec::with_capacity(ops.len());
     for op in ops {
         let m = op.as_object().ok_or_else(|| bad("연산은 객체"))?;
+        let mut compose = None;
         rows += if m.contains_key("apply") {
             let name = m.get("apply").and_then(Value::as_str).unwrap_or("");
             let (res, tr) = name.split_once('.').unwrap_or(("", ""));
@@ -1540,23 +1560,26 @@ fn plan_bundle<'a>(facts: &'a Value, req: &'a Value, knobs: &Knobs, wire: IdWire
             }
         } else if m.contains_key("compose") {
             let plan = plan_mysql_compose(facts, op, wire)?;
-            plan.ids.len() * plan.steps.len()
+            let count = plan.ids.len() * plan.steps.len();
+            compose = Some(plan);
+            count
         } else {
             1
         };
+        composes.push(compose);
     }
     if rows > spike_v3_write::BUNDLE_MAX_ROWS {
         return rej("WIRE.BULK_LIMIT", format!("묶음의 대상 행 {rows}개 > 상한 {}", spike_v3_write::BUNDLE_MAX_ROWS));
     }
     let mut plans = Vec::with_capacity(ops.len());
-    for (at, op) in ops.iter().enumerate() {
+    for (at, (op, compose)) in ops.iter().zip(composes).enumerate() {
         let m = op.as_object().ok_or_else(|| bad("연산은 객체"))?;
         if m.contains_key("apply") {
             plans.push(BundleOp::Apply(plan_apply(facts, m, knobs, wire, Some((ops, at)))?));
             continue;
         }
-        if m.contains_key("compose") {
-            plans.push(BundleOp::Compose(plan_mysql_compose(facts, op, wire)?));
+        if let Some(plan) = compose {
+            plans.push(BundleOp::Compose(plan));
             continue;
         }
         spike_v3_write::keys(m, &["create", "values", "refs"], "create 연산")?;
@@ -1703,9 +1726,37 @@ impl Session<'_> {
         Ok(out)
     }
 
+    // Match the PostgreSQL bundle lock ordering for explicitly named rows.
+    // This is only a lock acquisition pass: do not authorize an operation,
+    // reject a missing row or cache policy decisions ahead of its turn.
+    async fn lock_bundle_targets(&mut self, plans: &[BundleOp<'_>], caller: &Caller) -> Result<(), Reject> {
+        if self.knobs.skip_row_lock {
+            return Ok(());
+        }
+        let rows = explicit_bundle_targets(plans);
+        if rows.values().map(BTreeSet::len).sum::<usize>() < 2 {
+            return Ok(());
+        }
+        for (res, ids) in rows {
+            let ids: Vec<EntityId> = ids.into_iter().collect();
+            // Do not lock related policy rows during the pre-pass. The
+            // actual judge acquires those locks and re-evaluates visibility.
+            let mut cx = self.ctx(caller.actor_id, &caller.now, false);
+            let env = Env { this: Some(("t".into(), res.to_string())), ..Default::default() };
+            let vis = cx.cond(&self.facts["resources"][res]["rowRead"], &env).map_err(internal)?;
+            let list = self.ids(&mut cx, res, &ids);
+            let col = cx.qualified("t", "id");
+            let sql = format!("SELECT {col} FROM {} t WHERE {col} IN {list} AND {vis} ORDER BY {col} FOR UPDATE OF t", cx.table(res));
+            let (sql, params) = cx.params.finish(sql);
+            self.rows("bundle target prelock", &sql, &params).await?;
+        }
+        Ok(())
+    }
+
     async fn bundle(&mut self, req: &Value, caller: &Caller, wire: IdWire) -> Result<BundleResult, Reject> {
         // Plan every item before executing business SQL; authorization remains transactional.
         let plans = plan_bundle(self.facts, req, &self.knobs, wire)?;
+        self.lock_bundle_targets(&plans, caller).await?;
         let mut out = BundleResult { applied: vec![], created: 0, created_rows: vec![], ops: vec![] };
         let mut made = Vec::with_capacity(plans.len());
         for plan in plans {
@@ -2246,7 +2297,17 @@ async fn attempt(
     }
 }
 
-/// `/apply` over MySQL: validation, the deadline, the SERIALIZABLE retry loop and the COMMIT classification are the
+// MySQL can choose a deadlock victim at READ COMMITTED too. Only the
+// transaction owner's proven full-rollback marker is retryable, never a
+// business conflict, deadline or unknown COMMIT outcome.
+fn retryable_owned_write(result: &Value, tries: usize) -> bool {
+    result["code"] == "WIRE.CONFLICT"
+        && result["msg"].as_str().is_some_and(|msg| {
+            spike_v3_write::retry_owned_transaction(&Reject { code: "WIRE.CONFLICT", msg: msg.to_string() }, tries)
+        })
+}
+
+/// `/apply` over MySQL: validation, the deadline, the bounded retry loop and the COMMIT classification are the
 /// PostgreSQL path's, so a client sees one contract.
 pub async fn handle_apply(driver: &MysqlDriver, fence: &MysqlDeploymentFence, facts: &Value, body: &Value, caller: &Caller, wire: IdWire) -> Value {
     let Some(key) = body["key"].as_str().filter(|k| valid_key(k)) else {
@@ -2263,10 +2324,7 @@ pub async fn handle_apply(driver: &MysqlDriver, fence: &MysqlDeploymentFence, fa
         let mut tries = 0;
         loop {
             let result = attempt(driver, fence, facts, key, req, &req_text, &principal, caller, wire, serializable, &commit_sent, started).await;
-            let retry = serializable
-                && result["code"] == "WIRE.CONFLICT"
-                && result["msg"].as_str().is_some_and(|msg| spike_v3_write::is_retryable(&Reject { code: "WIRE.CONFLICT", msg: msg.to_string() }))
-                && tries < spike_v3_write::SERIALIZATION_RETRIES;
+            let retry = retryable_owned_write(&result, tries);
             if !retry {
                 return result;
             }
@@ -2316,6 +2374,42 @@ pub async fn handle_status(driver: &MysqlDriver, body: &Value, caller: &Caller, 
 mod conditional_effect_tests {
     use super::{Src, create_actor_preconditions, refuse_limited_arithmetic, supplied_actor_ref_denied, validate_conditional_update_effects};
     use serde_json::json;
+
+    #[test]
+    fn owned_mysql_retry_never_replays_ambiguous_commit_or_business_conflict() {
+        use super::{classify_code, err, retryable_owned_write};
+        let deadlock = err(classify_code("update", 1213));
+        assert!(retryable_owned_write(&deadlock, 0));
+        assert!(!retryable_owned_write(&deadlock, spike_v3_write::SERIALIZATION_RETRIES));
+        for result in [
+            json!({"code":"WIRE.CONFLICT","msg":"optimistic expectation failed"}),
+            json!({"code":"WIRE.COMMIT_UNKNOWN","msg":deadlock["msg"]}),
+            json!({"code":"WIRE.DEADLINE_EXCEEDED","msg":deadlock["msg"]}),
+            json!({"ok":true}),
+        ] {
+            assert!(!retryable_owned_write(&result, 0));
+        }
+    }
+
+    #[test]
+    fn explicit_bundle_targets_merge_compose_and_apply_in_stable_order() {
+        use super::{ApplyPlan, ApplyTarget, BundleOp, ComposePlan, TargetSpec, explicit_bundle_targets};
+        use spike_v2_read::id_wire::EntityId;
+        use spike_v3_write::ApplyInput;
+        let ex = json!({});
+        let apply = |res, ids| BundleOp::Apply(ApplyPlan {
+            res, tr: "touch", ex: &ex, input: ApplyInput::default(),
+            target: ApplyTarget::Explicit(TargetSpec::Ids(ids)),
+        });
+        let plans = [
+            apply("Z", vec![EntityId::Number(3)]),
+            BundleOp::Compose(ComposePlan {res:"A",cp:&ex,bulk:5,ids:vec![EntityId::Number(9),EntityId::Number(2)],steps:vec![]}),
+            apply("A", vec![EntityId::Number(2),EntityId::Number(1)]),
+        ];
+        let rows = explicit_bundle_targets(&plans);
+        assert_eq!(rows.keys().copied().collect::<Vec<_>>(), vec!["A","Z"]);
+        assert_eq!(rows["A"].iter().copied().collect::<Vec<_>>(), vec![EntityId::Number(1),EntityId::Number(2),EntityId::Number(9)]);
+    }
 
     #[test]
     fn create_preconditions_keep_only_necessary_candidate_independent_terms() {
