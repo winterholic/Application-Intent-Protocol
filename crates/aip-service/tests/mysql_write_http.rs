@@ -1589,16 +1589,15 @@ resource Stock {
     }
     assert_eq!(h.apply(&h.owner, "hidden", request("Stock.take", &["12"], json!(1))).await["code"], "WIRE.MISSING_TARGET");
     assert_eq!(h.apply(&h.owner, "state", request("Stock.take", &["10"], json!(8))).await["code"], "WIRE.INVALID_STATE");
-    assert_eq!(h.apply(&h.owner, "range", request("Stock.add", &["10","11"], json!(2))).await["code"], "WIRE.BAD_VALUE");
+    assert_eq!(h.apply(&h.owner, "range", request("Stock.add", &["10", "11"], json!(2))).await["code"], "WIRE.BAD_VALUE");
     let atomic = json!({"atomic":[request("Stock.add", &["10"], json!(1)),request("Stock.add", &["11"], json!(2))]});
     assert_eq!(h.apply(&h.owner, "atomic-range", atomic).await["code"], "WIRE.BAD_VALUE");
     assert_eq!(h.apply(&h.owner, "multiply-range", json!({"apply":"Stock.multiply","target":{"ids":["10","11"]}})).await["code"], "WIRE.BAD_VALUE");
-    for (id, amount) in [(10,7),(11,99),(12,10)] {
+    for (id, amount) in [(10, 7), (11, 99), (12, 10)] {
         assert_eq!(h.count(&format!("SELECT amount FROM `{SOURCE}`.`stock` WHERE id={id}")).await, amount);
     }
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE resource='Stock'")).await, 1);
 }
-
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
@@ -1624,7 +1623,8 @@ resource Account {
 "#;
     let seed = [
         "INSERT INTO `{SOURCE}`.`member` (id) VALUES (1),(2)".to_string(),
-        "INSERT INTO `{SOURCE}`.`account` (id,owner_id,balance,units) VALUES (10,1,7.50,-7),(11,1,1.00,9223372036854775807),(12,2,10.00,2)".to_string(),
+        "INSERT INTO `{SOURCE}`.`account` (id,owner_id,balance,units) VALUES (10,1,7.50,-7),(11,1,1.00,9223372036854775807),(12,2,10.00,2)"
+            .to_string(),
     ];
     let h = harness_with(definition, &seed, "SELECT, INSERT, UPDATE, DELETE", None).await;
     let apply = |name: &str, ids: &[&str]| json!({"apply":name,"target":{"ids":ids}});
@@ -1633,7 +1633,7 @@ resource Account {
     let first = h.apply(&h.owner, "divide", divide.clone()).await;
     assert_eq!(first["changed"], json!(["10"]), "{first}");
     assert_eq!(h.apply(&h.owner, "divide", divide).await["changed"], first["changed"]);
-    let mut inexact = apply("Account.divide", &["10","11"]);
+    let mut inexact = apply("Account.divide", &["10", "11"]);
     inexact["input"] = json!({"qty":3});
     assert_eq!(h.apply(&h.owner, "inexact", inexact).await["code"], "WIRE.BAD_VALUE");
     let mut credit = apply("Account.credit", &["10"]);
@@ -1641,14 +1641,17 @@ resource Account {
     assert_eq!(h.apply(&h.owner, "credit", credit).await["ok"], true);
     assert_eq!(h.apply(&h.owner, "multiply", apply("Account.multiply", &["10"])).await["ok"], true);
     assert_eq!(h.apply(&h.owner, "int-divide", apply("Account.intDivide", &["10"])).await["ok"], true);
-    assert_eq!(h.apply(&h.owner, "overflow-chain", apply("Account.chain", &["10","11"])).await["code"], "WIRE.BAD_VALUE");
+    assert_eq!(h.apply(&h.owner, "overflow-chain", apply("Account.chain", &["10", "11"])).await["code"], "WIRE.BAD_VALUE");
     assert_eq!(h.apply(&h.owner, "hidden", apply("Account.multiply", &["12"])).await["code"], "WIRE.MISSING_TARGET");
     let rows = h.sql(&format!("SELECT CAST(balance AS CHAR),CAST(units AS CHAR) FROM `{SOURCE}`.`account` ORDER BY id")).await;
-    assert_eq!(rows, vec![
-        vec![Some("5.02".into()),Some("-3".into())],
-        vec![Some("1.00".into()),Some("9223372036854775807".into())],
-        vec![Some("10.00".into()),Some("2".into())],
-    ]);
+    assert_eq!(
+        rows,
+        vec![
+            vec![Some("5.02".into()), Some("-3".into())],
+            vec![Some("1.00".into()), Some("9223372036854775807".into())],
+            vec![Some("10.00".into()), Some("2".into())],
+        ]
+    );
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE resource='Account'")).await, 4);
 }
 
@@ -1684,24 +1687,24 @@ resource Summary {
     ];
     let h = harness_with(definition, &seed, "SELECT, INSERT, UPDATE, DELETE", None).await;
     let apply = |name: &str, ids: &[&str]| json!({"apply":name,"target":{"ids":ids}});
-    let finish = apply("Order.finish", &["10","11"]);
+    let finish = apply("Order.finish", &["10", "11"]);
     let first = h.apply(&h.owner, "finish", finish.clone()).await;
-    assert_eq!(first["changed"], json!(["10","11"]), "{first}");
+    assert_eq!(first["changed"], json!(["10", "11"]), "{first}");
     assert_eq!(h.apply(&h.owner, "finish", finish).await["changed"], first["changed"]);
     let summary = |id| format!("SELECT CAST(copied AS CHAR), CAST(total AS CHAR) FROM `{SOURCE}`.summary WHERE id={id}");
-    assert_eq!(h.sql(&summary(20)).await, vec![vec![Some("5".into()),Some("3".into())]]);
+    assert_eq!(h.sql(&summary(20)).await, vec![vec![Some("5".into()), Some("3".into())]]);
     let mut charge = apply("Order.charge", &["10"]);
     charge["input"] = json!({"qty":2});
     assert_eq!(h.apply(&h.owner, "charge", charge).await["ok"], true);
-    assert_eq!(h.sql(&summary(20)).await, vec![vec![Some("5".into()),Some("5".into())]]);
-    let mut bulk = apply("Order.charge", &["10","12"]);
+    assert_eq!(h.sql(&summary(20)).await, vec![vec![Some("5".into()), Some("5".into())]]);
+    let mut bulk = apply("Order.charge", &["10", "12"]);
     bulk["input"] = json!({"qty":2});
     assert_eq!(h.apply(&h.owner, "range", bulk).await["code"], "WIRE.BAD_VALUE");
     assert_eq!(h.apply(&h.owner, "missing", apply("Order.finish", &["14"])).await["code"], "WIRE.EFFECT_TARGET_MISSING");
     assert_eq!(h.apply(&h.owner, "hidden", apply("Order.finish", &["13"])).await["code"], "WIRE.MISSING_TARGET");
-    assert_eq!(h.sql(&summary(20)).await, vec![vec![Some("5".into()),Some("5".into())]]);
-    assert_eq!(h.sql(&summary(21)).await, vec![vec![Some("0".into()),Some("9".into())]]);
-    for (id, amount) in [(10,7),(11,7),(12,7),(13,8),(14,9)] {
+    assert_eq!(h.sql(&summary(20)).await, vec![vec![Some("5".into()), Some("5".into())]]);
+    assert_eq!(h.sql(&summary(21)).await, vec![vec![Some("0".into()), Some("9".into())]]);
+    for (id, amount) in [(10, 7), (11, 7), (12, 7), (13, 8), (14, 9)] {
         assert_eq!(h.count(&format!("SELECT amount FROM `{SOURCE}`.`order` WHERE id={id}")).await, amount);
     }
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE resource='Summary'")).await, 2);
@@ -1712,13 +1715,13 @@ resource Summary {
     h.sql(&format!("INSERT INTO `{SOURCE}`.summary (id,order_id,copied,total) VALUES (23,10,0,1),(24,10,0,2)")).await;
     assert_eq!(h.apply(&h.owner, "many-over", apply("Order.many", &["10"])).await["code"], "WIRE.EFFECT_TARGET_MISSING");
     assert_eq!(h.count(&format!("SELECT amount FROM `{SOURCE}`.`order` WHERE id=10")).await, 7);
-    assert_eq!(h.sql(&summary(20)).await, vec![vec![Some("5".into()),Some("5".into())]]);
+    assert_eq!(h.sql(&summary(20)).await, vec![vec![Some("5".into()), Some("5".into())]]);
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE request_key='many-over'")).await, 0);
 
     h.sql(&format!("DELETE FROM `{SOURCE}`.summary WHERE id=24")).await;
     assert_eq!(h.apply(&h.owner, "many-ok", apply("Order.many", &["10"])).await["ok"], true);
-    assert_eq!(h.sql(&summary(20)).await, vec![vec![Some("5".into()),Some("6".into())]]);
-    assert_eq!(h.sql(&summary(23)).await, vec![vec![Some("0".into()),Some("2".into())]]);
+    assert_eq!(h.sql(&summary(20)).await, vec![vec![Some("5".into()), Some("6".into())]]);
+    assert_eq!(h.sql(&summary(23)).await, vec![vec![Some("0".into()), Some("2".into())]]);
     assert_eq!(h.count(&format!("SELECT amount FROM `{SOURCE}`.`order` WHERE id=10")).await, 8);
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE request_key='many-ok'")).await, 3);
 }
@@ -1751,12 +1754,13 @@ resource Receipt {
     ];
     let h = harness_with(definition, &seed, "SELECT, INSERT, UPDATE, DELETE", None).await;
     let create = json!({"create":"Receipt","values":{"owner":{"item":"owner"},"label":{"item":"state"}}});
-    let compose = |ids: &[&str]| json!({"compose":"Ticket","targets":{"ids":ids},"steps":[{"transition":"accept"},create.clone(),{"transition":"close"}]});
+    let compose =
+        |ids: &[&str]| json!({"compose":"Ticket","targets":{"ids":ids},"steps":[{"transition":"accept"},create.clone(),{"transition":"close"}]});
     let request = compose(&["10"]);
     let result = h.apply(&h.owner, "compose-ok", request.clone()).await;
     assert_eq!(result["ok"], true, "{result}");
     assert_eq!(result["applied"], json!([{"changed":["10"],"unchanged":[]},{"changed":["10"],"unchanged":[]}]));
-    assert_eq!(result["tags"], json!(["Receipt","Ticket"]));
+    assert_eq!(result["tags"], json!(["Receipt", "Ticket"]));
     assert_eq!(h.apply(&h.owner, "compose-ok", request).await["created"], result["created"]);
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.receipt WHERE label='accepted' AND owner_id=1")).await, 1);
     assert_eq!(h.apply(&h.owner, "compose-hidden", compose(&["12"])).await["code"], "WIRE.MISSING_TARGET");
@@ -1769,10 +1773,13 @@ resource Receipt {
     let bundle = json!({"atomic":[compose(&["11"]),{"apply":"Ticket.accept","target":{"ids":["13"]}}]});
     let result = h.apply(&h.owner, "compose-bundle", bundle).await;
     assert_eq!(result["ok"], true, "{result}");
-    assert_eq!(result["ops"], json!([
-        {"kind":"compose","applied":[0,2],"created":[0,1]},
-        {"kind":"apply","applied":[2,3],"created":[1,1]}
-    ]));
+    assert_eq!(
+        result["ops"],
+        json!([
+            {"kind":"compose","applied":[0,2],"created":[0,1]},
+            {"kind":"apply","applied":[2,3],"created":[1,1]}
+        ])
+    );
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.receipt WHERE label='accepted'")).await, 2);
 }
 
@@ -1803,12 +1810,12 @@ resource Counter {
     for n in 0..6 {
         let lkey = format!("opposite-left-{n}");
         let rkey = format!("opposite-right-{n}");
-        let (l,r) = tokio::join!(h.apply(&h.owner, &lkey, left.clone()), h.apply(&h.owner, &rkey, right.clone()));
+        let (l, r) = tokio::join!(h.apply(&h.owner, &lkey, left.clone()), h.apply(&h.owner, &rkey, right.clone()));
         assert_eq!(l["ok"], true, "{l}");
         assert_eq!(r["ok"], true, "{r}");
         assert_eq!(h.apply(&h.owner, &lkey, left.clone()).await["applied"], l["applied"]);
     }
-    for id in [10,11] {
+    for id in [10, 11] {
         assert_eq!(h.count(&format!("SELECT amount FROM `{SOURCE}`.counter WHERE id={id}")).await, 12);
     }
     let denied = json!({"atomic":[compose("10"),apply("12")]});
@@ -1840,19 +1847,20 @@ resource Pair {
     ];
     let h = harness_with(definition, &seed, "SELECT, INSERT, UPDATE, DELETE", None).await;
     let apply = |name: &str, ids: &[&str]| json!({"apply":name,"target":{"ids":ids}});
-    let swap = apply("Pair.swap", &["10","11"]);
+    let swap = apply("Pair.swap", &["10", "11"]);
     let first = h.apply(&h.owner, "swap", swap.clone()).await;
     assert_eq!(first["ok"], true, "{first}");
-    assert_eq!(h.apply(&h.owner, "swap", swap).await["changed"],first["changed"]);
+    assert_eq!(h.apply(&h.owner, "swap", swap).await["changed"], first["changed"]);
     let rows = || format!("SELECT CAST(a AS CHAR), CAST(b AS CHAR) FROM `{SOURCE}`.pair ORDER BY id");
-    let expected = vec![vec![Some("8".into()),Some("2".into())],vec![Some("4".into()),Some("100".into())],vec![Some("6".into()),Some("7".into())]];
-    assert_eq!(h.sql(&rows()).await,expected);
-    assert_eq!(h.apply(&h.owner, "advance", apply("Pair.advance", &["10"])).await["ok"],true);
+    let expected =
+        vec![vec![Some("8".into()), Some("2".into())], vec![Some("4".into()), Some("100".into())], vec![Some("6".into()), Some("7".into())]];
+    assert_eq!(h.sql(&rows()).await, expected);
+    assert_eq!(h.apply(&h.owner, "advance", apply("Pair.advance", &["10"])).await["ok"], true);
     h.sql(&format!("UPDATE `{SOURCE}`.pair SET a=100 WHERE id=11")).await;
     let before = h.sql(&rows()).await;
-    assert_eq!(h.apply(&h.owner, "range", apply("Pair.advance", &["10","11"])).await["code"],"WIRE.BAD_VALUE");
-    assert_eq!(h.sql(&rows()).await,before);
-    assert_eq!(h.apply(&h.owner, "hidden", apply("Pair.swap", &["10","12"])).await["code"],"WIRE.MISSING_TARGET");
-    assert_eq!(h.sql(&rows()).await,before);
-    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE resource='Pair'")).await,3);
+    assert_eq!(h.apply(&h.owner, "range", apply("Pair.advance", &["10", "11"])).await["code"], "WIRE.BAD_VALUE");
+    assert_eq!(h.sql(&rows()).await, before);
+    assert_eq!(h.apply(&h.owner, "hidden", apply("Pair.swap", &["10", "12"])).await["code"], "WIRE.MISSING_TARGET");
+    assert_eq!(h.sql(&rows()).await, before);
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE resource='Pair'")).await, 3);
 }
