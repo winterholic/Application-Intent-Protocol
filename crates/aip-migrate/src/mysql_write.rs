@@ -1209,27 +1209,10 @@ impl Session<'_> {
         );
         let (select, params) = cx.params.finish_checked(select)?;
         let pairs = self.rows("전이 효과", &select, &params).await?;
-        if pairs.len() as i64 > cap {
-            return rej("WIRE.EFFECT_TARGET_MISSING", "선언한 전이 효과 범위를 처리할 수 없음");
-        }
-        let mut parents_hit = vec![];
-        let mut child_parent = BTreeMap::new();
-        for pair in &pairs {
-            let parent = entity(facts, res, pair.as_ref(0))?;
-            let child = entity(facts, target, pair.as_ref(1))?;
-            parents_hit.push(parent);
-            if child_parent.insert(child, parent).is_some() {
-                return rej("WIRE.EFFECT_TARGET_MISSING", "one effect child matches multiple parents");
-            }
-        }
-        if limit.is_none() {
-            parents_hit.sort();
-            let mut want = change.to_vec();
-            want.sort();
-            if parents_hit != want {
-                return rej("WIRE.EFFECT_TARGET_MISSING", format!("`{target}` 갱신 대상이 대상 행마다 하나가 아님"));
-            }
-        }
+        let pairs = pairs.iter().map(|row| {
+            Ok((entity(facts, res, row.as_ref(0))?, entity(facts, target, row.as_ref(1))?))
+        }).collect::<Result<Vec<_>, Reject>>()?;
+        let child_parent = spike_v3_write::effect_child_parents(&pairs, change, limit)?;
         let children: Vec<EntityId> = child_parent.keys().copied().collect();
         if children.is_empty() {
             return Ok(());
@@ -1373,38 +1356,18 @@ impl Session<'_> {
             Some(max) => Some(max.as_i64().filter(|n| (1..=1000).contains(n)).ok_or_else(|| internal("many delete 상한 오류"))?),
             None => None,
         };
+        let cap = limit.unwrap_or(change.len() as i64);
         let select = format!(
-            "SELECT {tid}, {uid} FROM {ttable} u JOIN {rtable} t ON {} WHERE {tid} IN {parents} ORDER BY {uid}{} FOR UPDATE OF u",
+            "SELECT {tid}, {uid} FROM {ttable} u JOIN {rtable} t ON {} WHERE {tid} IN {parents} ORDER BY {uid}, {tid} LIMIT {} FOR UPDATE OF u",
             conds.join(" AND "),
-            limit.map(|max| format!(" LIMIT {}", max + 1)).unwrap_or_default()
+            cap + 1
         );
         let (select, params) = cx.params.finish_checked(select)?;
         let pairs = self.rows("전이 효과", &select, &params).await?;
-        let mut children = vec![];
-        let mut parents_hit = vec![];
-        for pair in &pairs {
-            parents_hit.push(entity(facts, source.resource, pair.as_ref(0))?);
-            children.push(entity(facts, target, pair.as_ref(1))?);
-        }
-        match limit {
-            Some(max) => {
-                if pairs.len() as i64 > max {
-                    return rej("WIRE.EFFECT_TARGET_MISSING", "선언한 전이 효과 범위를 처리할 수 없음");
-                }
-                if children.is_empty() {
-                    return Ok(());
-                }
-            }
-            None => {
-                // Exactly one child per changed parent, or the whole write is cancelled.
-                parents_hit.sort();
-                let mut want = change.to_vec();
-                want.sort();
-                if parents_hit != want {
-                    return rej("WIRE.EFFECT_TARGET_MISSING", format!("`{target}` 삭제 대상이 대상 행마다 하나가 아님"));
-                }
-            }
-        }
+        let pairs = pairs.iter().map(|row| {
+            Ok((entity(facts, source.resource, row.as_ref(0))?, entity(facts, target, row.as_ref(1))?))
+        }).collect::<Result<Vec<_>, Reject>>()?;
+        let children: Vec<EntityId> = spike_v3_write::effect_child_parents(&pairs, change, limit)?.into_keys().collect();
         if children.is_empty() {
             return Ok(());
         }

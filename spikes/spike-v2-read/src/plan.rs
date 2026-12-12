@@ -1602,9 +1602,8 @@ fn plan_aggregate(dialect: Dialect, facts: &Value, o: &Map<String, Value>, calle
         Dialect::MySql => format!("SELECT CAST({value} AS CHAR CHARACTER SET utf8mb4)"),
     };
     let (sql, params) = cx.params.finish_checked(sql)?;
-    // Standalone totals use the same read cache as row projections. Include
-    // the measured source and every table referenced by the guard/filter.
-    let deps = deps_of_in(dialect, facts, &sql);
+    // The public plan_read_in wrapper derives dependencies from final SQL
+    // for every request kind, including standalone aggregates.
     Ok(Plan {
         sql,
         params,
@@ -1613,7 +1612,7 @@ fn plan_aggregate(dialect: Dialect, facts: &Value, o: &Map<String, Value>, calle
         output_type: json!({ "value": out_ty(a["ty"].as_str().unwrap(), false) }),
         cost: 1,
         null_is_denied: true,
-        deps,
+        deps: vec![],
     })
 }
 

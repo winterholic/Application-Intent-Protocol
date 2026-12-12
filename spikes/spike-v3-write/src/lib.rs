@@ -979,12 +979,9 @@ struct EffectStart {
     pre_rows_json: Option<String>,
 }
 
-/// 서버가 정의한 전이 효과. 값은 바뀐 대상 행에서 계산한다(W2).
-// Keep the pre-state guard mask and row snapshot with the transaction and transition context.
-#[allow(clippy::too_many_arguments)]
-// Validate the actual join pairs before DML. PostgreSQL UPDATE FROM may
-// otherwise choose an arbitrary source when multiple parents match one row.
-fn effect_child_parents(
+/// Validate actual effect join pairs before DML in either adapter.
+#[doc(hidden)]
+pub fn effect_child_parents(
     pairs: &[(EntityId, EntityId)],
     parents: &[EntityId],
     max_rows: Option<i64>,
@@ -1037,6 +1034,9 @@ mod effect_pair_tests {
     }
 }
 
+/// 서버가 정의한 전이 효과. 값은 바뀐 대상 행에서 계산한다(W2).
+// Keep the pre-state guard mask and row snapshot with the transaction and transition context.
+#[allow(clippy::too_many_arguments)]
 async fn effects(
     tx: &Transaction<'_>,
     facts: &Value,
@@ -1167,23 +1167,11 @@ async fn effects(
                 conds.join(" AND ")
             );
             let pairs = typed_query(tx, &select, &cx.params.values).await.map_err(|err| write_err("전이 효과", err))?;
-            let mut parents_hit: Vec<EntityId> = pairs.iter().map(|row| row.get(0)).collect();
-            let mut children: Vec<EntityId> = pairs.iter().map(|row| row.get(1)).collect();
-            if max_rows.is_some_and(|max| children.len() as i64 > max) {
-                return rej("WIRE.EFFECT_TARGET_MISSING", "선언한 전이 효과 범위를 처리할 수 없음");
-            }
-            if max_rows.is_none() {
-                parents_hit.sort();
-                let mut expected = effect_change.to_vec();
-                expected.sort();
-                if parents_hit != expected {
-                    return rej("WIRE.EFFECT_TARGET_MISSING", format!("`{target}` 삭제 대상이 대상 행마다 하나가 아님"));
-                }
-            }
+            let pairs: Vec<(EntityId, EntityId)> = pairs.iter().map(|row| (row.get(0), row.get(1))).collect();
+            let children: Vec<EntityId> = effect_child_parents(&pairs, effect_change, max_rows)?.into_keys().collect();
             if children.is_empty() {
                 continue;
             }
-            children.sort();
 
             // Delete the exact locked child IDs. RETURNING supplies the full before snapshot used by the audit row,
             // so the audited rows and affected-row check share one database statement and transaction.
