@@ -2144,7 +2144,15 @@ operation job incrementJob {
  input { id: Video.Id }
  output { count: Int }
  allow actor != null
- access read.Video, Video.increment
+ access read.Video, Video.increment, jobs.knownChild
+ effect managed
+ deadline 5s
+ implementation "worker.jobView"
+}
+operation job knownChild {
+ input { id: Video.Id }
+ output { count: Int }
+ allow actor != null
  effect managed
  deadline 5s
  implementation "worker.jobView"
@@ -2298,7 +2306,7 @@ operation job incrementJob {
             depth: 0,
             budget: Arc::new(AtomicUsize::new(0)),
             nested_authorizations: Vec::new(),
-            capabilities: vec!["apply.Video.increment".into(), "read.Video".into()],
+            capabilities: vec!["apply.Video.increment".into(), "read.Video".into(), "jobs.knownChild".into()],
         };
         // The final fence must reject a deadline crossed after admission and roll back
         // both the mutation and the in-transaction deadline change.
@@ -2367,6 +2375,41 @@ operation job incrementJob {
         assert_eq!(host.dispatch("apply", "Video.increment", &denied_effect).await, Err("WIRE.DB_UNAVAILABLE"));
         commit_fault.confirm(DROP_COMMIT_ACK).await;
         assert_eq!(host.dispatch("apply", "Video.increment", &denied_effect).await, Err("WIRE.FORBIDDEN"));
+
+        // Seed known terminal child outcomes on this recovered lease. No worker
+        // should be started for either replay or a conflicting request digest.
+        for (key, stored, expected) in [
+            ("child-invalid", "WIRE.OUTPUT_INVALID", "WIRE.STEP_FAILED"),
+            ("child-rejected", "WIRE.EXTENSION_REJECTED", "WIRE.EXTENSION_REJECTED"),
+        ] {
+            let input = json!({"input":{"id":"10"},"key":key});
+            let path = format!("jobs.knownChild:{}", spike_v1_fixture::digest(&json!(key)));
+            let effect_key = spike_v1_fixture::digest(&json!(path));
+            let request_digest = spike_v1_fixture::digest(&json!(["jobs", "knownChild", input, next.implementation]));
+            let result = json!({"code":stored}).to_string();
+            setup
+                .exec_drop(
+                    format!("INSERT INTO `{META}`.aip_effects(run_id,effect_key,request_digest,state,result) VALUES(?,?,?,'FAILED',CAST(? AS JSON))"),
+                    (next.run_id.to_string(), &effect_key, &request_digest, &result),
+                )
+                .await
+                .unwrap();
+            for _ in 0..2 {
+                assert_eq!(host.dispatch("jobs", "knownChild", &input).await, Err(expected));
+            }
+            let changed_input = json!({"input":{"id":"11"},"key":key});
+            assert_eq!(host.dispatch("jobs", "knownChild", &changed_input).await, Err("WIRE.IDEMPOTENCY_MISMATCH"));
+            let journal: Option<(String, String)> = setup
+                .exec_first(
+                    format!("SELECT state,CAST(result AS CHAR) FROM `{META}`.aip_effects WHERE run_id=? AND effect_key=?"),
+                    (next.run_id.to_string(), &effect_key),
+                )
+                .await
+                .unwrap();
+            let (state, result) = journal.unwrap();
+            assert_eq!(state, "FAILED");
+            assert_eq!(serde_json::from_str::<Value>(&result).unwrap(), json!({"code":stored}));
+        }
         let changed: Option<i64> = setup.query_first(format!("SELECT views FROM `{SOURCE}`.video WHERE id=10")).await.unwrap();
         assert_eq!(changed, Some(1));
         let denied: Option<i64> = setup.query_first(format!("SELECT views FROM `{SOURCE}`.video WHERE id=11")).await.unwrap();
