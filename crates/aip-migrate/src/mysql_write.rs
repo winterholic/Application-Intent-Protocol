@@ -345,6 +345,46 @@ fn checked_count(rows: &[Row], stage: &str) -> Result<i64, Reject> {
     vint(rows[0].as_ref(0)).filter(|n| *n >= 0).ok_or_else(|| internal(format!("{stage}: 집계 값 오류")))
 }
 
+// The scalar parser already normalizes caller timestamps to UTC. MySQL row
+// normalization removes trailing fractional zeros, so compare exact values
+// rather than their presentation. Do not round either side.
+fn canonical_utc_fraction(text: &str) -> Option<String> {
+    let text = text.strip_suffix("+00:00").or_else(|| text.strip_suffix('Z'))?;
+    let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
+    let fraction = fraction.trim_end_matches('0');
+    Some(if fraction.is_empty() { whole.to_owned() } else { format!("{whole}.{fraction}") })
+}
+
+fn temporal_literal_fields(facts: &Value, resource: &str, values: &[(String, Src)]) -> Vec<String> {
+    values.iter().filter_map(|(field, _)| {
+        let ty = facts["resources"][resource]["fields"][field]["ty"].as_str()?.trim_end_matches('?');
+        matches!(ty, "Date" | "Time").then(|| field.clone())
+    }).collect()
+}
+
+fn verify_temporal_literal(facts: &Value, resource: &str, field: &str, expected: &Src, actual: &Value) -> Result<(), Reject> {
+    let ty = facts["resources"][resource]["fields"][field]["ty"].as_str()
+        .ok_or_else(|| internal("temporal field type missing"))?.trim_end_matches('?');
+    if !matches!(ty, "Date" | "Time") {
+        return Ok(());
+    }
+    let matches = match expected {
+        Src::Null => actual.is_null(),
+        Src::Lit(value, "date") if ty == "Date" => actual.as_str() == Some(value.as_str()),
+        Src::Lit(value, "timestamptz") if ty == "Time" => {
+            let wanted = canonical_utc_fraction(value);
+            let got = actual.as_str().and_then(canonical_utc_fraction);
+            wanted.is_some() && wanted == got
+        }
+        _ => false,
+    };
+    if matches {
+        Ok(())
+    } else {
+        rej("WIRE.BAD_VALUE", format!("{resource}.{field}: temporal value cannot be stored exactly in the adopted column"))
+    }
+}
+
 /// SQL booleans arrive as 0, 1 or NULL; NULL (unknown) is not true.
 fn vtruth(value: Option<&MyValue>) -> Option<bool> {
     vint(value).map(|n| n != 0)
@@ -823,6 +863,16 @@ impl Session<'_> {
         if after.len() != change.len() {
             return rej("WIRE.CONFLICT", "transition audit snapshot lost an updated row");
         }
+        // The audit snapshot is the actual persisted value. Strict SQL mode
+        // alone does not reject fractional rounding in DATETIME(n).
+        if let Some(input) = input {
+            for row in after.values() {
+                for (field, src) in &input.values {
+                    let actual = row.get(field).ok_or_else(|| internal("patch snapshot field missing"))?;
+                    verify_temporal_literal(facts, res, field, src, actual)?;
+                }
+            }
+        }
         self.record_audit(res, tr, caller, &before, &after).await?;
         self.touch(res, change.iter().copied());
         Ok(())
@@ -1242,6 +1292,16 @@ impl Session<'_> {
                     None if id_kind(facts, target) != "uuid" => generated_numeric_id(last)?,
                     None => return Err(internal("생성 효과 UUID 누락")),
                 };
+                // An explicit key or generated key must identify a row that
+                // actually exists before it can enter the commit-check set.
+                let mut check = self.ctx(caller.actor_id, &caller.now, false);
+                let ids = self.ids(&mut check, target, &[id]);
+                let sql = format!("SELECT {} FROM {} t WHERE {} IN {ids}", check.qualified("t", "id"), check.table(target), check.qualified("t", "id"));
+                let (sql, params) = check.params.finish_checked(sql)?;
+                let rows = self.rows("생성 효과 id 검증", &sql, &params).await?;
+                if rows.len() != 1 || entity(facts, target, rows[0].as_ref(0))? != id {
+                    return rej("WIRE.EFFECT_TARGET_MISSING", "생성 효과의 저장된 id를 확인할 수 없음");
+                }
                 self.touch(target, [id]);
             }
         }
@@ -1490,6 +1550,18 @@ impl Session<'_> {
         let (sql, params) = policy.params.finish_checked(sql)?;
         if self.rows("생성 후 인가", &sql, &params).await?.is_empty() {
             return rej("WIRE.FORBIDDEN", format!("`{target}` 생성 권한 없음"));
+        }
+        // Verify only caller-supplied temporal fields, not server-generated
+        // defaults or expressions whose precision is a separate contract.
+        let temporal_fields = temporal_literal_fields(facts, target, values);
+        if !temporal_fields.is_empty() {
+            let stored = self.snapshot(target, &temporal_fields, &[id], caller.actor_id, &caller.now).await?;
+            let row = stored.get(&id).ok_or_else(|| internal("created temporal snapshot missing"))?;
+            for field in &temporal_fields {
+                let (_, src) = values.iter().find(|(name, _)| name == field).ok_or_else(|| internal("created temporal input missing"))?;
+                let actual = row.get(field).ok_or_else(|| internal("created temporal field missing"))?;
+                verify_temporal_literal(facts, target, field, src, actual)?;
+            }
         }
         self.touch(target, [id]);
         Ok(Some(id))
@@ -2681,5 +2753,27 @@ mod generated_identity_boundary_tests {
         assert!(generated_numeric_id(None).is_err());
         assert!(generated_numeric_id(Some(0)).is_err());
         assert!(checked_count(&[], "commit check").is_err());
+    }
+}
+
+#[cfg(test)]
+mod temporal_storage_boundary_tests {
+    use super::*;
+
+    #[test]
+    fn direct_temporal_storage_requires_exact_value_not_exact_format() {
+        let facts = json!({"resources":{"Item":{"fields":{"at":{"ty":"Time?"},"day":{"ty":"Date"},"note":{"ty":"Text"}}}}});
+        let time = Src::Lit("2026-12-13T01:02:03.1200000+00:00".into(), "timestamptz");
+        assert!(verify_temporal_literal(&facts, "Item", "at", &time, &json!("2026-12-13T01:02:03.12+00:00")).is_ok());
+        for actual in [json!("2026-12-13T01:02:03+00:00"), json!("2026-12-13T01:02:03.1+00:00"), json!("2026-12-13T01:02:04+00:00"), Value::Null] {
+            assert_eq!(verify_temporal_literal(&facts, "Item", "at", &time, &actual).unwrap_err().code, "WIRE.BAD_VALUE");
+        }
+        assert!(verify_temporal_literal(&facts, "Item", "at", &Src::Null, &Value::Null).is_ok());
+        assert!(verify_temporal_literal(&facts, "Item", "at", &Src::Null, &json!("2026-12-13T01:02:03+00:00")).is_err());
+        let date = Src::Lit("2026-12-13".into(), "date");
+        assert!(verify_temporal_literal(&facts, "Item", "day", &date, &json!("2026-12-13")).is_ok());
+        assert!(verify_temporal_literal(&facts, "Item", "day", &date, &json!("2026-12-14")).is_err());
+        let values = vec![("day".into(), date), ("at".into(), time), ("note".into(), Src::Lit("x".into(), "text"))];
+        assert_eq!(temporal_literal_fields(&facts, "Item", &values), vec!["day".to_owned(), "at".to_owned()]);
     }
 }

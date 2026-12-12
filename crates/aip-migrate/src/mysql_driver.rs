@@ -110,7 +110,7 @@ fn exact_sql_mode(current: &str) -> String {
         .filter(|mode| !mode.is_empty() && !mode.eq_ignore_ascii_case("ALLOW_INVALID_DATES"))
         .map(str::to_ascii_uppercase)
         .collect();
-    modes.extend(["STRICT_ALL_TABLES", "NO_ZERO_DATE", "NO_ZERO_IN_DATE"].map(str::to_owned));
+    modes.extend(["STRICT_ALL_TABLES", "NO_ZERO_DATE", "NO_ZERO_IN_DATE", "NO_AUTO_VALUE_ON_ZERO"].map(str::to_owned));
     modes.into_iter().collect::<Vec<_>>().join(",")
 }
 
@@ -121,9 +121,12 @@ async fn configure_business_session<Q: Queryable>(conn: &mut Q) -> Result<(), Ca
         .map_err(|_| CatalogError::new("MySQL session SQL mode read failed"))?;
     let current = current.ok_or_else(|| CatalogError::new("MySQL session SQL mode missing"))?;
     let mode = exact_sql_mode(&current);
-    conn.exec_drop("SET SESSION sql_mode = ?, SESSION time_zone = '+00:00'", (mode,))
+    conn.exec_drop("SET SESSION sql_mode = ?, SESSION time_zone = '+00:00', SESSION foreign_key_checks = 1, SESSION unique_checks = 1", (mode,))
         .await
         .map_err(|_| CatalogError::new("MySQL exact business session configuration failed"))?;
+    conn.query_drop("SET NAMES utf8mb4")
+        .await
+        .map_err(|_| CatalogError::new("MySQL business session UTF-8 configuration failed"))?;
     Ok(())
 }
 
@@ -1183,9 +1186,9 @@ mod tests {
     #[test]
     fn exact_business_sql_mode_preserves_unrelated_modes_and_removes_invalid_dates() {
         let mode = exact_sql_mode("ONLY_FULL_GROUP_BY,allow_invalid_dates, STRICT_TRANS_TABLES,NO_ZERO_DATE");
-        assert_eq!(mode, "NO_ZERO_DATE,NO_ZERO_IN_DATE,ONLY_FULL_GROUP_BY,STRICT_ALL_TABLES,STRICT_TRANS_TABLES");
+        assert_eq!(mode, "NO_AUTO_VALUE_ON_ZERO,NO_ZERO_DATE,NO_ZERO_IN_DATE,ONLY_FULL_GROUP_BY,STRICT_ALL_TABLES,STRICT_TRANS_TABLES");
         assert_eq!(exact_sql_mode(&mode), mode);
-        assert_eq!(exact_sql_mode(""), "NO_ZERO_DATE,NO_ZERO_IN_DATE,STRICT_ALL_TABLES");
+        assert_eq!(exact_sql_mode(""), "NO_AUTO_VALUE_ON_ZERO,NO_ZERO_DATE,NO_ZERO_IN_DATE,STRICT_ALL_TABLES");
     }
 
     #[tokio::test]
@@ -1193,7 +1196,8 @@ mod tests {
     async fn live_business_session_refuses_invalid_dates_and_uses_utc() {
         let driver = MysqlDriver::from_url(&live_mysql_url()).unwrap();
         let mut conn = driver.get_conn_with_timeout().await.unwrap();
-        conn.query_drop("SET SESSION sql_mode = 'ALLOW_INVALID_DATES', SESSION time_zone = '+09:00'").await.unwrap();
+        conn.query_drop("SET SESSION sql_mode = 'ALLOW_INVALID_DATES', SESSION time_zone = '+09:00', SESSION foreign_key_checks = 0, SESSION unique_checks = 0").await.unwrap();
+        conn.query_drop("SET NAMES latin1").await.unwrap();
         configure_business_session(&mut conn).await.unwrap();
         let (mode, zone): (String, String) = conn.query_first("SELECT @@SESSION.sql_mode, @@SESSION.time_zone").await.unwrap().unwrap();
         let modes: Vec<_> = mode.split(',').collect();
@@ -1202,6 +1206,12 @@ mod tests {
         assert!(modes.contains(&"NO_ZERO_IN_DATE"));
         assert!(!modes.contains(&"ALLOW_INVALID_DATES"));
         assert_eq!(zone, "+00:00");
+        assert!(modes.contains(&"NO_AUTO_VALUE_ON_ZERO"));
+        let (fk, unique, client, results): (u8, u8, String, String) = conn
+            .query_first("SELECT @@SESSION.foreign_key_checks, @@SESSION.unique_checks, @@SESSION.character_set_client, @@SESSION.character_set_results")
+            .await.unwrap().unwrap();
+        assert_eq!((fk, unique), (1, 1));
+        assert_eq!((client.as_str(), results.as_str()), ("utf8mb4", "utf8mb4"));
         conn.query_drop("CREATE TEMPORARY TABLE aip_exact_session_probe (d DATE NOT NULL, t VARCHAR(2) NOT NULL)").await.unwrap();
         assert!(conn.query_drop("INSERT INTO aip_exact_session_probe VALUES ('2026-02-31', 'ok')").await.is_err());
         assert!(conn.query_drop("INSERT INTO aip_exact_session_probe VALUES ('0000-00-00', 'ok')").await.is_err());
