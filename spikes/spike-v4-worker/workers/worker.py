@@ -8,10 +8,28 @@ pending = {}
 seq = 0
 
 
+def encode(m):
+    # Strict UTF-8 rejects lone surrogates regardless of stdout's configured error handler.
+    return (json.dumps(m, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+def write_frame(frame):
+    sys.stdout.buffer.write(frame)
+    sys.stdout.buffer.flush()
+
+
 def send(m):
-    # Match the compact Node JSON envelope so whitespace does not consume the frame budget.
-    sys.stdout.write(json.dumps(m, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n")
-    sys.stdout.flush()
+    write_frame(encode(m))
+
+
+def send_error(invoke, error):
+    # Fall back only for serialization, never retry an uncertain pipe write.
+    try:
+        frame = encode({"type": "done", "invoke": invoke, "error": error})
+    except (TypeError, ValueError):
+        frame = encode({"type": "done", "invoke": invoke,
+                        "error": {"code": "WIRE.EXTENSION_ERROR", "message": "extension exception"}})
+    write_frame(frame)
 
 
 class AipError(Exception):
@@ -219,19 +237,23 @@ async def run_invoke(m):
             out = await out
         send({"type": "done", "invoke": m["invoke"], "output": out})
     except AipError as e:
-        error = {"code": e.code, "message": e.code}
-        if e.code == "WIRE.EXTENSION_REJECTED":
+        code = e.code
+        if not isinstance(code, str):
+            send_error(m["invoke"], {"code": "WIRE.EXTENSION_ERROR", "message": "extension exception"})
+            return
+        error = {"code": code, "message": code}
+        if code == "WIRE.EXTENSION_REJECTED":
             error["appCode"] = e.app_code
             error["message"] = e.message
-        if e.code == "WIRE.RETRY_LATER" and isinstance(e.after_ms, int) and not isinstance(e.after_ms, bool) and 0 <= e.after_ms <= 9007199254740991:
+        if code == "WIRE.RETRY_LATER" and isinstance(e.after_ms, int) and not isinstance(e.after_ms, bool) and 0 <= e.after_ms <= 9007199254740991:
             error["afterMs"] = e.after_ms
-        send({"type": "done", "invoke": m["invoke"], "error": error})
+        send_error(m["invoke"], error)
     except Exception as e:  # noqa: BLE001 확장 코드의 모든 실패를 서버에 보고한다
         try:
             message = str(e)
         except Exception:
             message = "extension exception"
-        send({"type": "done", "invoke": m["invoke"], "error": {"code": "WIRE.EXTENSION_ERROR", "message": message}})
+        send_error(m["invoke"], {"code": "WIRE.EXTENSION_ERROR", "message": message})
 
 
 async def main():

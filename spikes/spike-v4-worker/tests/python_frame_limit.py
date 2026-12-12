@@ -110,6 +110,16 @@ class WorkerJsonParityTest(unittest.TestCase):
             "mjs": """
 export function nonfinite() { return { value: [NaN, Infinity] }; }
 export function valid() { return { value: null }; }
+export function surrogate() { return { value: "\\ud800" }; }
+export function surrogate_key() { return { ["\\udfff"]: 1 }; }
+export function surrogate_error() { throw new Error("\\ud800"); }
+export function surrogate_rejection(input, ctx) { throw ctx.reject("\\ud800", "bad"); }
+export function malformed_code() {
+  let count = 0;
+  throw { get code() { return ++count === 1 ? "WIRE.EXTENSION_ERROR" : NaN; }, message: "bad" };
+}
+export function unicode_valid() { return { "😀": "한글😀" }; }
+export function unicode_rejection(input, ctx) { throw ctx.reject("VALID", "한글😀"); }
 export function failure() { throw null; }
 export function unusual() { throw { get code() { throw new Error("getter"); } }; }
 export function retry(input, ctx) { throw ctx.retryLater("again", {afterMs: 2 ** 53}); }
@@ -121,6 +131,16 @@ export async function recover(input, ctx) {
             "py": """
 def nonfinite(input, ctx): return {"value": [float("nan"), float("inf")]}
 def valid(input, ctx): return {"value": None}
+def surrogate(input, ctx): return {"value": "\\ud800"}
+def surrogate_key(input, ctx): return {"\\udfff": 1}
+def surrogate_error(input, ctx): raise RuntimeError("\\ud800")
+def surrogate_rejection(input, ctx): raise ctx.reject("\\ud800", "bad")
+def malformed_code(input, ctx):
+    error = ctx.reject("VALID", "bad")
+    error.code = object()
+    raise error
+def unicode_valid(input, ctx): return {"😀": "한글😀"}
+def unicode_rejection(input, ctx): raise ctx.reject("VALID", "한글😀")
 def failure(input, ctx): raise RuntimeError("failure")
 class Unusual(Exception):
     def __str__(self): raise RuntimeError("string conversion")
@@ -173,6 +193,22 @@ async def recover(input, ctx):
                         send(reply)  # duplicate reply must not terminate either runtime
                         invoke(7, "valid")
                         self.assertEqual(receive(), {"type": "done", "invoke": 7, "output": {"value": None}})
+                        for seq, name in enumerate(("surrogate", "surrogate_key", "surrogate_error",
+                                                    "surrogate_rejection", "malformed_code"), start=8):
+                            invoke(seq, name)
+                            result = receive()
+                            self.assertEqual((result["type"], result["invoke"], result["error"]["code"]),
+                                             ("done", seq, "WIRE.EXTENSION_ERROR"))
+                            # The entire envelope must be valid Unicode, not merely parseable by Python.
+                            json.dumps(result, ensure_ascii=False).encode("utf-8")
+                        invoke(13, "unicode_valid")
+                        self.assertEqual(receive(), {"type": "done", "invoke": 13, "output": {"😀": "한글😀"}})
+                        invoke(14, "unicode_rejection")
+                        rejection = receive()
+                        self.assertEqual(rejection["error"], {"code": "WIRE.EXTENSION_REJECTED",
+                                                              "appCode": "VALID", "message": "한글😀"})
+                        invoke(15, "valid")
+                        self.assertEqual(receive(), {"type": "done", "invoke": 15, "output": {"value": None}})
                     finally:
                         worker.kill()
                         worker.wait(timeout=5)

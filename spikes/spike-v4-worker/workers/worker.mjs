@@ -8,22 +8,42 @@ const pending = new Map();
 let seq = 0;
 // JSON.stringify silently converts NaN and Infinity into null. They are not
 // nullable AIP values, and Python's JSON encoder must reject them as well.
-const send = (m) => process.stdout.write(JSON.stringify(m, (_key, value) => {
+// Lone UTF-16 surrogates are not Unicode scalars. Reject them before the
+// Rust JSON decoder sees an invalid escape, including in object keys.
+const invalidScalar = (value) => /[\uD800-\uDFFF]/u.test(value);
+const encode = (m) => JSON.stringify(m, (key, value) => {
   if (typeof value === "number" && !Number.isFinite(value)) throw new TypeError("non-finite JSON number");
+  if (invalidScalar(key) || (typeof value === "string" && invalidScalar(value))) throw new TypeError("invalid Unicode scalar");
   return value;
-}) + "\n");
+}) + "\n";
+const send = (m) => process.stdout.write(encode(m));
+const genericError = () => ({ code: "WIRE.EXTENSION_ERROR", message: "extension exception" });
 
 function errorFrame(error) {
   try {
-    const code = typeof error?.code === "string" ? error.code : "WIRE.EXTENSION_ERROR";
-    const afterMs = code === "WIRE.RETRY_LATER" && Number.isSafeInteger(error?.afterMs) && error.afterMs >= 0 ? error.afterMs : undefined;
-    const appCode = code === "WIRE.EXTENSION_REJECTED" && typeof error?.appCode === "string" ? error.appCode : undefined;
+    const rawCode = error?.code;
+    const code = typeof rawCode === "string" ? rawCode : "WIRE.EXTENSION_ERROR";
+    const rawAfterMs = code === "WIRE.RETRY_LATER" ? error?.afterMs : undefined;
+    const afterMs = Number.isSafeInteger(rawAfterMs) && rawAfterMs >= 0 ? rawAfterMs : undefined;
+    const rawAppCode = code === "WIRE.EXTENSION_REJECTED" ? error?.appCode : undefined;
+    const appCode = typeof rawAppCode === "string" ? rawAppCode : undefined;
     return { code, message: String(error?.message ?? error), afterMs, appCode };
   } catch {
     // Even a thrown null, primitive or object with throwing getters must
     // finish this invocation without taking down the persistent worker.
-    return { code: "WIRE.EXTENSION_ERROR", message: "extension exception" };
+    return genericError();
   }
+}
+
+function sendError(invoke, error) {
+  // Fall back only for serialization, never retry an uncertain pipe write.
+  let frame;
+  try {
+    frame = encode({ type: "done", invoke, error: errorFrame(error) });
+  } catch {
+    frame = encode({ type: "done", invoke, error: genericError() });
+  }
+  process.stdout.write(frame);
 }
 
 function request(frame) {
@@ -160,7 +180,7 @@ rl.on("line", async (line) => {
       const out = await ext[fn](m.input, makeCtx(m.token, m.job));
       send({ type: "done", invoke: m.invoke, output: out });
     } catch (e) {
-      send({ type: "done", invoke: m.invoke, error: errorFrame(e) });
+      sendError(m.invoke, e);
     }
   }
 });
