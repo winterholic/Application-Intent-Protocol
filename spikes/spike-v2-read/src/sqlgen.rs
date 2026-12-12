@@ -147,11 +147,12 @@ const MARK_CLOSE: char = '\u{2}';
 pub struct Params {
     pub values: Vec<Option<String>>,
     dialect: Dialect,
+    invalid_temporal: bool,
 }
 
 impl Params {
     pub fn new(dialect: Dialect) -> Params {
-        Params { values: Vec::new(), dialect }
+        Params { values: Vec::new(), dialect, invalid_temporal: false }
     }
 
     pub fn bind(&mut self, v: Option<String>, cast: &str) -> String {
@@ -162,6 +163,11 @@ impl Params {
             }
             Dialect::MySql => {
                 let decimal_scale = if cast == "numeric" { mysql_decimal_bind_scale(v.as_deref()) } else { 30 };
+                if let Some(value) = v.as_deref() {
+                    if matches!(cast, "date" | "timestamptz") && !mysql_temporal_exact(value, cast) {
+                        self.invalid_temporal = true;
+                    }
+                }
                 self.values.push(v.map(|value| mysql_value(&value, cast)));
                 let n = self.values.len();
                 match cast {
@@ -185,6 +191,17 @@ impl Params {
     }
 
     /// 조립이 끝난 SQL과 바인딩 값을 돌려준다. PostgreSQL은 그대로, MySQL은 표지를 `?`로 바꿔 값을 SQL 순서로 정렬한다.
+    pub fn finish_checked(self, sql: String) -> Result<(String, Vec<Option<String>>), crate::plan::Reject> {
+        if self.invalid_temporal {
+            return Err(crate::plan::Reject {
+                code: "WIRE.BAD_VALUE",
+                msg: "MySQL temporal parameter is outside the exact supported date/time domain".into(),
+            });
+        }
+        Ok(self.finish(sql))
+    }
+
+    /// Low-level SQL assembly. Execution paths use finish_checked.
     pub fn finish(self, sql: String) -> (String, Vec<Option<String>>) {
         if self.dialect == Dialect::Postgres {
             return (sql, self.values);
@@ -222,6 +239,31 @@ fn mysql_decimal_bind_scale(value: Option<&str>) -> usize {
 }
 
 /// MySQL 바인딩 값. PostgreSQL 캐스트가 받아주던 문자열을 MySQL이 받는 모양으로 바꾼다.
+fn mysql_temporal_exact(value: &str, cast: &str) -> bool {
+    let date_ok = |date: &str| {
+        spike_v1_fixture::sema::valid_date(date)
+            && date.get(..4).and_then(|year| year.parse::<u32>().ok()).is_some_and(|year| year >= 1000)
+    };
+    if cast == "date" {
+        return date_ok(value);
+    }
+    let Some(text) = value.strip_suffix("+00:00").or_else(|| value.strip_suffix('Z')) else { return false };
+    let Some(date) = text.get(..10) else { return false };
+    let b = text.as_bytes();
+    if !date_ok(date) || b.len() < 19 || !matches!(b[10], b'T' | b' ') || b[13] != b':' || b[16] != b':' {
+        return false;
+    }
+    let part = |start: usize, end: usize, max: u32| {
+        b[start..end].iter().all(u8::is_ascii_digit)
+            && text.get(start..end).and_then(|s| s.parse::<u32>().ok()).is_some_and(|n| n <= max)
+    };
+    if !part(11, 13, 23) || !part(14, 16, 59) || !part(17, 19, 59) {
+        return false;
+    }
+    b.len() == 19 || (b[19] == b'.' && b.len() > 20 && b[20..].iter().all(u8::is_ascii_digit)
+        && b[20..].iter().skip(6).all(|byte| *byte == b'0'))
+}
+
 fn mysql_value(value: &str, cast: &str) -> String {
     match cast {
         "boolean" => match value {
@@ -236,6 +278,14 @@ fn mysql_value(value: &str, cast: &str) -> String {
                 return "0000-00-00 00:00:00".into();
             }
             let trimmed = value.strip_suffix("+00:00").or_else(|| value.strip_suffix('Z')).unwrap_or(value);
+            let trimmed = if trimmed.as_bytes().get(19) == Some(&b'.') && trimmed.len() > 26
+                && trimmed.as_bytes()[26..].iter().all(|byte| *byte == b'0')
+                && trimmed.is_char_boundary(26)
+            {
+                &trimmed[..26]
+            } else {
+                trimmed
+            };
             trimmed.replacen('T', " ", 1)
         }
         _ => value.to_string(),
@@ -1035,5 +1085,40 @@ mod mysql_decimal_binding_tests {
         assert_eq!(mysql_decimal_bind_scale(None), 30);
         let mut pg = Params::new(Dialect::Postgres);
         assert_eq!(pg.bind(Some("99999999999999999999999999999999999999".into()), "numeric"), "$1::text::numeric");
+    }
+}
+
+#[cfg(test)]
+mod mysql_temporal_binding_tests {
+    use super::*;
+
+    #[test]
+    fn checked_temporal_binding_refuses_lossy_values_before_execution() {
+        for (cast, value) in [
+            ("date", "0999-12-31"),
+            ("date", "0000-00-00"),
+            ("date", "2026-02-29"),
+            ("timestamptz", "0001-12-31T23:59:00+00:00 BC"),
+            ("timestamptz", "10000-01-01T00:00:00+00:00"),
+            ("timestamptz", "2026-12-12T00:00:60Z"),
+            ("timestamptz", "2026-12-12T00:00:00.1234567Z"),
+        ] {
+            let mut params = Params::new(Dialect::MySql);
+            let mark = params.bind(Some(value.to_owned()), cast);
+            assert_eq!(params.finish_checked(format!("SELECT {mark}")).unwrap_err().code, "WIRE.BAD_VALUE");
+        }
+        for (value, expected) in [
+            ("1000-01-01T00:00:00Z", "1000-01-01 00:00:00"),
+            ("2026-12-12T00:00:00.123456000+00:00", "2026-12-12 00:00:00.123456"),
+            ("9999-12-31T23:59:59.999999Z", "9999-12-31 23:59:59.999999"),
+        ] {
+            let mut params = Params::new(Dialect::MySql);
+            let mark = params.bind(Some(value.to_owned()), "timestamptz");
+            let (_, values) = params.finish_checked(format!("SELECT {mark}")).unwrap();
+            assert_eq!(values, vec![Some(expected.to_owned())]);
+        }
+        let mut pg = Params::new(Dialect::Postgres);
+        let mark = pg.bind(Some("0999-12-31".to_owned()), "date");
+        assert!(pg.finish_checked(format!("SELECT {mark}")).is_ok());
     }
 }

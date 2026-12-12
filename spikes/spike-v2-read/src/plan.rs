@@ -403,7 +403,7 @@ pub fn plan_operation_authorization_in(
     };
     let source = if bindings.is_empty() { String::new() } else { format!(" FROM (SELECT {bindings}) _aip_input") };
     let sql = format!("SELECT COALESCE(({allow}),false){source}");
-    let (sql, params) = cx.params.finish(sql);
+    let (sql, params) = cx.params.finish_checked(sql)?;
     Ok(Plan { deps: deps_of_in(dialect, facts, &sql), sql, params, deadline_ms: 2000, output_type: json!({}), cost: 1, null_is_denied: false })
 }
 
@@ -1212,7 +1212,7 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
         wh.join(" AND "),
         order.join(", ")
     );
-    let (sql, params) = cx.params.finish(sql);
+    let (sql, params) = cx.params.finish_checked(sql)?;
     Ok(Plan {
         sql,
         params,
@@ -1588,7 +1588,7 @@ fn plan_aggregate(dialect: Dialect, facts: &Value, o: &Map<String, Value>, calle
         Dialect::Postgres => format!("SELECT {value}::text"),
         Dialect::MySql => format!("SELECT CAST({value} AS CHAR CHARACTER SET utf8mb4)"),
     };
-    let (sql, params) = cx.params.finish(sql);
+    let (sql, params) = cx.params.finish_checked(sql)?;
     Ok(Plan {
         sql,
         params,

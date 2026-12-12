@@ -524,7 +524,7 @@ impl Session<'_> {
                 )
             }
         };
-        Ok(cx.params.finish(sel))
+        cx.params.finish_checked(sel)
     }
 
     async fn clock(&mut self, since: &str) -> Result<Option<String>, Reject> {
@@ -638,7 +638,7 @@ impl Session<'_> {
             pairs.join(", "),
             cx.table(res)
         );
-        let (sql, params) = cx.params.finish(sql);
+        let (sql, params) = cx.params.finish_checked(sql)?;
         let rows = self.rows("감사 스냅숏", &sql, &params).await?;
         let mut out = BTreeMap::new();
         for row in rows {
@@ -785,7 +785,7 @@ impl Session<'_> {
         let list = self.ids(&mut cx, res, change);
         let id_col = cx.qualified("t", "id");
         let sql = format!("UPDATE {} t SET {} WHERE {id_col} IN {list} AND {from}", cx.table(res), sets.join(", "));
-        let (sql, params) = cx.params.finish(sql);
+        let (sql, params) = cx.params.finish_checked(sql)?;
         // The rows remain locked through the update and audit.
         let (matched, _) = self.run("변경", &sql, &params).await?;
         if matched != change.len() as u64 {
@@ -796,7 +796,7 @@ impl Session<'_> {
             let list = self.ids(&mut cx, res, change);
             let id_col = cx.qualified("t", "id");
             let sql = format!("SELECT COUNT(*) FROM {} t WHERE {id_col} IN {list} AND ({})", cx.table(res), ranged.join(" OR "));
-            let (sql, params) = cx.params.finish(sql);
+            let (sql, params) = cx.params.finish_checked(sql)?;
             let rows = self.rows("범위 확인", &sql, &params).await?;
             if vint(rows.first().and_then(|row| row.as_ref(0))).ok_or_else(|| internal("범위 확인 결과 누락"))? > 0 {
                 return rej("WIRE.BAD_VALUE", "증감 결과가 필드 범위를 벗어남");
@@ -825,7 +825,7 @@ impl Session<'_> {
         let list = self.ids(&mut cx, res, change);
         let id_col = cx.qualified("t", "id");
         let sql = format!("DELETE t FROM {} t WHERE {id_col} IN {list} AND {from}", cx.table(res));
-        let (sql, params) = cx.params.finish(sql);
+        let (sql, params) = cx.params.finish_checked(sql)?;
         let (matched, _) = self.run("삭제", &sql, &params).await?;
         if matched != change.len() as u64 {
             return rej("WIRE.CONFLICT", format!("판정 {}개와 실제 삭제 {matched}개가 다름. 전체 취소", change.len()));
@@ -875,7 +875,7 @@ impl Session<'_> {
                 let ids = self.ids(&mut cx, res, change);
                 let sql = format!("SELECT {} FROM {} t WHERE {} IN {ids} ORDER BY {} FOR UPDATE OF t",
                     cols.join(", "), cx.table(res), cx.qualified("t", "id"), cx.qualified("t", "id"));
-                let (sql, params) = cx.params.finish(sql);
+                let (sql, params) = cx.params.finish_checked(sql)?;
                 let rows = self.rows("effect pre-state", &sql, &params).await?;
                 if rows.len() != change.len() {
                     return rej("WIRE.CONFLICT", "effect pre-state lost a judged row");
@@ -963,7 +963,7 @@ impl Session<'_> {
             "SELECT {tid}, {uid} FROM {} u JOIN {} t ON {} WHERE {tid} IN {parents} ORDER BY {uid}, {tid} LIMIT {} FOR UPDATE OF u",
             cx.table(target), cx.table(res), conds.join(" AND "), cap + 1
         );
-        let (select, params) = cx.params.finish(select);
+        let (select, params) = cx.params.finish_checked(select)?;
         let pairs = self.rows("전이 효과", &select, &params).await?;
         if pairs.len() as i64 > cap {
             return rej("WIRE.EFFECT_TARGET_MISSING", "선언한 전이 효과 범위를 처리할 수 없음");
@@ -1045,7 +1045,7 @@ impl Session<'_> {
             cx.table(target), cx.table(res), conds.join(" AND "), sets.join(", "),
             cx.qualified("t", "id"), cx.qualified("u", "id"), exact.join(", ")
         );
-        let (sql, params) = cx.params.finish(sql);
+        let (sql, params) = cx.params.finish_checked(sql)?;
         let (matched, _) = self.run("전이 효과", &sql, &params).await?;
         if matched != children.len() as u64 {
             return rej("WIRE.EFFECT_TARGET_MISSING", format!("`{target}` 갱신 대상이 대상 행마다 하나가 아님"));
@@ -1108,7 +1108,7 @@ impl Session<'_> {
             conds.join(" AND "),
             limit.map(|max| format!(" LIMIT {}", max + 1)).unwrap_or_default()
         );
-        let (select, params) = cx.params.finish(select);
+        let (select, params) = cx.params.finish_checked(select)?;
         let pairs = self.rows("전이 효과", &select, &params).await?;
         let mut children = vec![];
         let mut parents_hit = vec![];
@@ -1152,7 +1152,7 @@ impl Session<'_> {
         let mut cx = self.ctx(caller.actor_id, &caller.now, false);
         let kids = self.ids(&mut cx, target, &children);
         let sql = format!("DELETE u FROM {} u WHERE {} IN {kids}", cx.table(target), cx.qualified("u", "id"));
-        let (sql, params) = cx.params.finish(sql);
+        let (sql, params) = cx.params.finish_checked(sql)?;
         let (deleted, _) = self.run("전이 효과", &sql, &params).await?;
         if deleted != children.len() as u64 {
             return rej("WIRE.EFFECT_TARGET_MISSING", format!("`{target}` 삭제 대상이 대상 행마다 하나가 아님"));
@@ -1195,7 +1195,7 @@ impl Session<'_> {
                 cx.table(res),
                 cx.qualified("t", "id")
             );
-            let (sql, params) = cx.params.finish(sql);
+            let (sql, params) = cx.params.finish_checked(sql)?;
             let (inserted, last) = self.run("전이 효과", &sql, &params).await?;
             if inserted != 1 {
                 return rej("WIRE.EFFECT_TARGET_MISSING", format!("`{target}` 생성 효과가 행 하나를 만들지 못함"));
@@ -1229,7 +1229,7 @@ impl Session<'_> {
             cx.table(res),
             cx.qualified("t", "id"),
         );
-        let (sql, params) = cx.params.finish(sql);
+        let (sql, params) = cx.params.finish_checked(sql)?;
         self.run("전이 효과", &sql, &params).await?;
         Ok(())
     }
@@ -1349,7 +1349,7 @@ impl Session<'_> {
             // the FK insert or patch. Lock the row whose policy was evaluated.
             let lock = if !self.knobs.skip_policy_lock && vis != "TRUE" { " FOR SHARE OF t" } else { "" };
             let sql = format!("SELECT 1 FROM {} t WHERE {} = {p} AND {vis}{lock}", cx.table(referenced), cx.qualified("t", "id"));
-            let (sql, params) = cx.params.finish(sql);
+            let (sql, params) = cx.params.finish_checked(sql)?;
             if self.rows("참조 행 확인", &sql, &params).await?.is_empty() {
                 return rej("WIRE.MISSING_TARGET", format!("`{target}.{field}`가 가리키는 `{referenced}` 행을 찾을 수 없음"));
             }
@@ -1397,7 +1397,7 @@ impl Session<'_> {
             let mut policy = self.ctx(caller.actor_id, &caller.now, !self.knobs.skip_policy_lock);
             let terms = preconditions.iter().map(|term| policy.cond(term, &Env::default()).map_err(internal)).collect::<Result<Vec<_>, _>>()?;
             let sql = format!("SELECT 1 WHERE {}", terms.join(" AND "));
-            let (sql, params) = policy.params.finish(sql);
+            let (sql, params) = policy.params.finish_checked(sql)?;
             if self.rows("생성 전 인가", &sql, &params).await?.is_empty() {
                 return rej("WIRE.FORBIDDEN", format!("`{target}` 생성 권한 없음"));
             }
@@ -1435,7 +1435,7 @@ impl Session<'_> {
         } else {
             format!("INSERT INTO {} ({}) VALUES ({})", cx.table(target), cols.join(", "), exprs.join(", "))
         };
-        let (sql, params) = cx.params.finish(sql);
+        let (sql, params) = cx.params.finish_checked(sql)?;
         let (inserted, last) = self.run("생성", &sql, &params).await?;
         if inserted != 1 {
             return rej("WIRE.FORBIDDEN", format!("`{target}` 생성 권한 없음"));
@@ -1453,7 +1453,7 @@ impl Session<'_> {
         let allow = policy.cond(&ec["allow"], &env).map_err(internal)?;
         let p = policy.params.bind(Some(id.to_string()), id_kind(facts, target));
         let sql = format!("SELECT 1 FROM {} t WHERE {} = {p} AND {allow}", policy.table(target), policy.qualified("t", "id"));
-        let (sql, params) = policy.params.finish(sql);
+        let (sql, params) = policy.params.finish_checked(sql)?;
         if self.rows("생성 후 인가", &sql, &params).await?.is_empty() {
             return rej("WIRE.FORBIDDEN", format!("`{target}` 생성 권한 없음"));
         }
@@ -1687,7 +1687,7 @@ impl Session<'_> {
         let col = cx.qualified("t", "id");
         let lock = if self.knobs.skip_row_lock { "" } else { " FOR UPDATE OF t" };
         let sql = format!("SELECT {col}, {scope} FROM {} t WHERE {col} IN {id_list} AND {vis} ORDER BY {col}{lock}", cx.table(res));
-        let (sql, params) = cx.params.finish(sql);
+        let (sql, params) = cx.params.finish_checked(sql)?;
         let rows = self.rows("compose target lock", &sql, &params).await?;
         if rows.len() != ids.len() {
             return rej("WIRE.MISSING_TARGET", "compose target missing or invisible");
@@ -1713,7 +1713,7 @@ impl Session<'_> {
                     let list = self.ids(&mut cx, res, &ids);
                     let col = cx.qualified("t", "id");
                     let sql = format!("SELECT {col} FROM {} t WHERE {col} IN {list} AND {vis} ORDER BY {col}{lock}", cx.table(res));
-                    let (sql, params) = cx.params.finish(sql);
+                    let (sql, params) = cx.params.finish_checked(sql)?;
                     if self.rows("compose source visibility", &sql, &params).await?.len() != ids.len() {
                         return rej("WIRE.MISSING_TARGET", "compose source missing or invisible");
                     }
@@ -1770,7 +1770,7 @@ impl Session<'_> {
             let list = self.ids(&mut cx, res, &ids);
             let col = cx.qualified("t", "id");
             let sql = format!("SELECT {col} FROM {} t WHERE {col} IN {list} AND {vis} ORDER BY {col} FOR UPDATE OF t", cx.table(res));
-            let (sql, params) = cx.params.finish(sql);
+            let (sql, params) = cx.params.finish_checked(sql)?;
             self.rows("bundle target prelock", &sql, &params).await?;
         }
         Ok(())
@@ -1868,7 +1868,7 @@ impl Session<'_> {
                     cx.table(res),
                     cx.qualified("t", "id")
                 );
-                let (sql, params) = cx.params.finish(sql);
+                let (sql, params) = cx.params.finish_checked(sql)?;
                 let groups: Vec<String> = self.rows("정원 그룹 조회", &sql, &params).await?.iter().filter_map(|row| vtext(row.as_ref(0))).collect();
                 if groups.is_empty() {
                     continue;
@@ -1883,7 +1883,7 @@ impl Session<'_> {
                     cx.table(res),
                     marks.join(", ")
                 );
-                let (sql, params) = cx.params.finish(sql);
+                let (sql, params) = cx.params.finish_checked(sql)?;
                 if !self.rows("정원 집계", &sql, &params).await?.is_empty() {
                     return rej("WIRE.INVARIANT_VIOLATED", format!("`{res}.{name}` 정원 제약 위반"));
                 }
@@ -1898,7 +1898,7 @@ impl Session<'_> {
                 let c = cx.cond(cond, &env).map_err(internal)?;
                 let list = self.ids(&mut cx, res, &touched);
                 let sql = format!("SELECT COUNT(*) FROM {} c WHERE {} IN {list} AND ({c}) IS NOT TRUE", cx.table(res), cx.qualified("c", "id"));
-                let (sql, params) = cx.params.finish(sql);
+                let (sql, params) = cx.params.finish_checked(sql)?;
                 let rows = self.rows("커밋 검사", &sql, &params).await?;
                 let n = vint(rows.first().and_then(|row| row.as_ref(0))).unwrap_or(0);
                 if n > 0 {

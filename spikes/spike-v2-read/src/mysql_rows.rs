@@ -66,6 +66,10 @@ fn normalize_value(value: Value, ty: &Value) -> Result<Value, Reject> {
             Value::String(text) => time_json(&text).map(Value::String),
             _ => Err(malformed("Time")),
         },
+        "Date" => match value {
+            Value::String(text) if spike_v1_fixture::sema::valid_date(&text) => Ok(Value::String(text)),
+            _ => Err(malformed("Date 형식")),
+        },
         "Int" => int_json(value),
         _ if base.starts_with("Id<") || base.starts_with("Ref<") => match value {
             Value::String(_) => Ok(value),
@@ -94,7 +98,7 @@ fn int_json(value: Value) -> Result<Value, Reject> {
 /// PostgreSQL은 소수부의 끝 0을 지우고 0이면 소수부를 빼므로 그대로 따른다.
 fn time_json(text: &str) -> Result<String, Reject> {
     let bytes = text.as_bytes();
-    let shape_ok = bytes.len() >= 19
+    let shape_ok = (19..=26).contains(&bytes.len())
         && bytes[4] == b'-'
         && bytes[7] == b'-'
         && bytes[10] == b' '
@@ -119,4 +123,24 @@ fn time_json(text: &str) -> Result<String, Reject> {
     let fraction = text.get(19..).unwrap_or("").trim_end_matches('0');
     let fraction = if fraction == "." { "" } else { fraction };
     Ok(format!("{}T{}{fraction}+00:00", &text[0..10], &text[11..19]))
+}
+
+#[cfg(test)]
+mod temporal_result_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn date_and_time_results_refuse_invalid_calendar_and_precision() {
+        let date = json!({"value":{"ty":"Date","nullable":false}});
+        let time = json!({"value":{"ty":"Time","nullable":false}});
+        for value in [json!("0000-00-00"), json!("2026-02-29"), json!(123), json!("2026-12-12Z")] {
+            assert!(normalize(value, &date).is_err());
+        }
+        assert_eq!(normalize(json!("2024-02-29"), &date).unwrap(), json!("2024-02-29"));
+        for value in ["0000-00-00 00:00:00", "2026-12-12 24:00:00", "2026-12-12 00:00:00.1234567", "2026-12-12 00:00:60"] {
+            assert!(normalize(json!(value), &time).is_err());
+        }
+        assert_eq!(normalize(json!("2026-12-12 00:00:00.123400"), &time).unwrap(), json!("2026-12-12T00:00:00.1234+00:00"));
+    }
 }
