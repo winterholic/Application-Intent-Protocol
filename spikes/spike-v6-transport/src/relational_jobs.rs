@@ -360,6 +360,49 @@ mod maintenance_tests {
         assert_eq!(maintenance_with_budget(budget, async { Err::<(), _>("WIRE.COMMIT_UNKNOWN") }).await, Err("WIRE.COMMIT_UNKNOWN"));
     }
 
+    #[tokio::test]
+    async fn observed_wait_distinguishes_timeout_error_completion_and_drop() {
+        use std::time::Duration;
+        let backend = MaintenanceBackend::Postgres;
+        let lane = MaintenanceLane::Cleanup;
+        let before = crate::metrics::snapshot();
+        let budget = Duration::from_millis(5);
+        assert_eq!(observed_maintenance_with_budget(backend, lane, budget, async { Ok(42) }).await, Ok(42));
+        assert_eq!(
+            observed_maintenance_with_budget(backend, lane, budget, async { Err::<(), _>("WIRE.DB_UNAVAILABLE") }).await,
+            Err("WIRE.DB_UNAVAILABLE")
+        );
+        assert_eq!(
+            observed_maintenance_with_budget(backend, lane, budget, std::future::pending::<Result<(), &'static str>>()).await,
+            Err("WIRE.DB_UNAVAILABLE")
+        );
+
+        let (entered, ready) = tokio::sync::oneshot::channel();
+        let task = tokio::spawn(observed_maintenance(backend, lane, async {
+            let _ = entered.send(());
+            std::future::pending::<Result<(), &'static str>>().await
+        }));
+        ready.await.unwrap();
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+
+        let after = crate::metrics::snapshot();
+        assert_eq!(after.maintenance_outcomes.len(), 40);
+        let mut compared = 0;
+        for ((labels, old), (next_labels, new)) in before.maintenance_outcomes.iter().zip(&after.maintenance_outcomes) {
+            assert_eq!(labels, next_labels);
+            if labels.0 == "postgres" && labels.1 == "cleanup" {
+                assert!(new > old, "{labels:?}");
+                compared += 1;
+            }
+        }
+        assert_eq!(compared, 4);
+        let scrape = crate::metrics::render();
+        for outcome in ["completed", "error", "timeout", "cancelled"] {
+            assert!(scrape.contains(&format!("aip_job_supervisor_waits_total{{backend=\"postgres\",lane=\"cleanup\",outcome=\"{outcome}\"}} ")));
+        }
+    }
+
     #[test]
     fn bounded_sweep_rotates_after_abandoning_one_handler() {
         let mut cursor = 0;
