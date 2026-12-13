@@ -1129,13 +1129,58 @@ fn resource_change_details(before: &Value, after: &Value) -> Value {
     Value::Object(details)
 }
 
+// Compare normalized generated descriptors, not source-order or implementation
+// names. Values (including ranges and policy expressions) are deliberately omitted.
+fn descriptor_change_details(before: &Value, after: &Value, sections: &[&str]) -> Value {
+    let mut details = serde_json::Map::new();
+    for (name, old) in before.as_object().into_iter().flatten() {
+        let Some(new) = after.get(name) else { continue };
+        if old == new {
+            continue;
+        }
+        let mut members = serde_json::Map::new();
+        for section in sections {
+            if old[*section] != new[*section] {
+                members.insert((*section).to_owned(), named_changes(&old[*section], &new[*section]));
+            }
+        }
+        details.insert(name.clone(), json!({"sections":named_changes(old, new),"members":members}));
+    }
+    Value::Object(details)
+}
+
+// List changes to an exposed name set without treating a reorder as a removal.
+// These are offline declaration observations, not compatibility judgments.
+fn surface_name_changes(before: &Value, after: &Value) -> Value {
+    let names = |value: &Value| {
+        Value::Object(value.as_array().into_iter().flatten().filter_map(|item| {
+            let name = item.as_str().or_else(|| item["name"].as_str())?;
+            Some((name.to_owned(), if item.is_object() { item.clone() } else { Value::Null }))
+        }).collect())
+    };
+    named_changes(&names(before), &names(after))
+}
+
+fn public_surface_changes(before: &Value, after: &Value) -> Value {
+    let mut changes = serde_json::Map::new();
+    for section in ["apply", "create", "compose", "aggregate", "extensions"] {
+        changes.insert(section.to_owned(), surface_name_changes(&before[section], &after[section]));
+    }
+    for section in ["readDescriptors", "operations"] {
+        changes.insert(section.to_owned(), named_changes(&before[section], &after[section]));
+    }
+    Value::Object(changes)
+}
+
 fn definition_diff(before: &Value, after: &Value, wire: Wire) -> Value {
-    let before_digest = spike_v1_fixture::digest(before);
-    let after_digest = spike_v1_fixture::digest(after);
-    let before_fingerprint = spike_v5_sdk::contract_fingerprint_with_all_extensions(before, wire.id_wire());
-    let after_fingerprint = spike_v5_sdk::contract_fingerprint_with_all_extensions(after, wire.id_wire());
-    let before_read_only = spike_v5_sdk::contract_fingerprint_with_extensions(before, wire.id_wire());
-    let after_read_only = spike_v5_sdk::contract_fingerprint_with_extensions(after, wire.id_wire());
+    let before_catalog = definition_catalog(before, wire);
+    let after_catalog = definition_catalog(after, wire);
+    let before_digest = &before_catalog["executionDigest"];
+    let after_digest = &after_catalog["executionDigest"];
+    let before_fingerprint = &before_catalog["contractFingerprint"];
+    let after_fingerprint = &after_catalog["contractFingerprint"];
+    let before_read_only = &before_catalog["readOnlyContractFingerprint"];
+    let after_read_only = &after_catalog["readOnlyContractFingerprint"];
     let other = |value: &Value| {
         let mut value = value.clone();
         if let Some(map) = value.as_object_mut() {
@@ -1155,6 +1200,9 @@ fn definition_diff(before: &Value, after: &Value, wire: Wire) -> Value {
         "resources":named_changes(&before["resources"], &after["resources"]),
         "resourceDetails":resource_change_details(&before["resources"], &after["resources"]),
         "operations":named_changes(&before["operations"], &after["operations"]),
+        "publicSurface":public_surface_changes(&before_catalog, &after_catalog),
+        "operationContractDetails":descriptor_change_details(&before_catalog["operations"], &after_catalog["operations"], &["input", "output"]),
+        "readContractDetails":descriptor_change_details(&before_catalog["readDescriptors"], &after_catalog["readDescriptors"], &["fields", "traverse", "traverseMany"]),
         "otherSections":named_changes(&other(before), &other(after)),
         "compatibilityAssessed":false,"migrationAssessed":false,
         "deploymentChecked":false
@@ -1248,6 +1296,9 @@ fn explain_read(facts: &Value, request: &Value, wire: Wire, actor: Option<i64>, 
         "ok":true,"reportVersion":"aip-read-plan/1","dialect":"postgres",
         "idWire":wire.id_wire().label(),"executed":false,"authorizationChecked":false,
         "costEstimate":plan.cost,"deadlineMs":plan.deadline_ms,"dependencies":plan.deps,
+        "contractFingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
+        "executionDigest":spike_v1_fixture::digest(facts),
+        "deploymentChecked":false,"adapterChecked":false,"costMeasured":false,
         "parameterCount":plan.params.len(),"outputType":plan.output_type,"nullIsDenied":plan.null_is_denied,
         "indexDiagnostics":read_index_diagnostics(facts, request),
     });
