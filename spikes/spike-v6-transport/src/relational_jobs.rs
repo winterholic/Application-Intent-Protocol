@@ -123,6 +123,35 @@ mod effect_receipt_tests {
         }
     }
 
+    #[tokio::test]
+    async fn postgres_unsettled_predicate_matches_retained_receipt_contract() {
+        let db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+        let query = format!(
+            "SELECT {PG_UNSETTLED_EFFECT} FROM (SELECT $1::text AS state,$2::jsonb AS result) e CROSS JOIN (SELECT CASE WHEN $3::bool THEN clock_timestamp()-interval '1 day' ELSE NULL::timestamptz END AS result_expires_at) j"
+        );
+        for (state, result, expired, expected) in [
+            ("PENDING", None, false, true),
+            ("UNKNOWN", None, true, true),
+            ("SUCCEEDED", None, false, true),
+            ("SUCCEEDED", Some(json!(null)), false, false),
+            ("SUCCEEDED", Some(json!({})), false, false),
+            ("FAILED", None, false, true),
+            ("FAILED", Some(json!({})), false, true),
+            ("FAILED", Some(json!({"code":null})), false, true),
+            ("FAILED", Some(json!({"code":false})), false, true),
+            ("FAILED", Some(json!({"code":""})), false, true),
+            ("FAILED", Some(json!({"code":"WIRE.BAD_VALUE"})), false, false),
+            ("SUCCEEDED", None, true, false),
+            ("FAILED", None, true, false),
+        ] {
+            let actual: bool = db.query_one(&query, &[&state, &result, &expired]).await.unwrap().get(0);
+            assert_eq!(actual, expected, "{state} {result:?} expired={expired}");
+            if !expired && matches!(state, "SUCCEEDED" | "FAILED") {
+                assert_eq!(actual, checked_effect_receipt(state, result).is_err());
+            }
+        }
+    }
+
     #[test]
     fn existing_acknowledged_receipts_preserve_their_exact_json() {
         for value in [json!(null), json!(42), json!({"status":200,"body":null})] {
