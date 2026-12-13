@@ -45,7 +45,7 @@ test("group and priority breakdowns reconcile every state with canonical totals"
 });
 
 test("a design resolution is closed but remains distinct from DONE", () => {
-  const changed = backlog.replace(/^- \\[ \\] \\*\\*G-01 (.*?) \\[IN_PROGRESS\\]\\*\\*/m, "- [x] **G-01 $1 [RESOLVED_BY_DESIGN]**");
+  const changed = backlog.replace(/^- \[ \] \*\*G-01 (.*?) \[IN_PROGRESS\]\*\*/m, "- [x] **G-01 $1 [RESOLVED_BY_DESIGN]**");
   assert.notEqual(changed, backlog);
   const before = summarize(matrix, backlog, crosswalk);
   const after = summarize(matrix, changed, crosswalk);
