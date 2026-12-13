@@ -658,13 +658,25 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     await ensurePrincipal();
     if (startedGeneration !== generation) throw new ScopeChanged("관리 요청 중 세션이 바뀜");
     const auth = { token, generation };
-    const response = await postWithToken(path, snapshot, auth.token);
+    const jobMutation = path === "/jobs/enqueue" || path === "/jobs/cancel";
+    let response;
+    try {
+      response = await postWithToken(path, snapshot, auth.token);
+    } catch (cause) {
+      // Submission or cancellation may have committed despite a lost/malformed reply.
+      // Do not retry automatically or invalidate a different session's cache.
+      if (jobMutation && auth.generation === generation) cache.invalidate();
+      throw cause;
+    }
     if (auth.generation !== generation) throw new ScopeChanged("관리 요청 중 세션이 바뀜");
     if (response?.ok === false && typeof response.code === "string") {
-      if (response.code === "WIRE.CONTRACT_MISMATCH") cache.invalidate();
+      if (jobMutation || response.code === "WIRE.CONTRACT_MISMATCH") cache.invalidate();
       throw failure(response.code, response.code, response);
     }
-    if (response?.ok !== true) throw failure("CLIENT.PROTOCOL_ERROR", "관리 응답 형식 오류", response);
+    if (response?.ok !== true) {
+      if (jobMutation) cache.invalidate();
+      throw failure("CLIENT.PROTOCOL_ERROR", "관리 응답 형식 오류", response);
+    }
     if (expectedFingerprint === undefined || response.contractFingerprint !== expectedFingerprint) {
       cache.invalidate();
       throw failure("WIRE.CONTRACT_MISMATCH", "생성 관리 계약과 서버 계약이 다름", response);
@@ -672,7 +684,12 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     // A durable job writes on the server, where this client cannot know which resource tags changed, so its own writes' tag invalidation
     // does not see them. A job that reached a terminal state (or whose result is read) may have written; a failed one may have written
     // before it failed. Drop the cached reads, as an unknown write outcome would. A job still running leaves the cache alone.
-    if (path === "/jobs/result" || ((path === "/jobs/status" || path === "/jobs/cancel" || path === "/jobs/enqueue") && TERMINAL_JOB_STATES.has(String(response.run?.state ?? response.run?.status)))) {
+    const state = response.run?.state ?? response.run?.status;
+    const validNonterminal = state === "QUEUED" || state === "RUNNING" || state === "CANCEL_REQUESTED";
+    // A malformed mutation receipt may conceal a terminal outcome. Typed receipt validation
+    // happens above this transport, so conservatively discard cached reads on unknown state.
+    if (path === "/jobs/result" || ((path === "/jobs/status" || jobMutation) && TERMINAL_JOB_STATES.has(String(state))) ||
+        (jobMutation && (!validNonterminal || (response.run?.state !== undefined && response.run?.status !== undefined && response.run.state !== response.run.status)))) {
       cache.invalidate();
     }
     return response;
