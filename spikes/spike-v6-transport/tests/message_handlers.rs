@@ -273,7 +273,8 @@ async fn queue_messages_become_jobs_once_and_failed_dispatch_reaches_the_dead_le
             }
             assert_eq!(state.0, expected, "{lang:?}: legacy message {id}");
             assert_eq!(state.1, 2);
-            let jobs = db.query(&format!("SELECT id::text FROM {schema}.aip_jobs WHERE idempotency_key=$1"), &[&format!("message:{id}")]).await.unwrap();
+            let jobs =
+                db.query(&format!("SELECT id::text FROM {schema}.aip_jobs WHERE idempotency_key=$1"), &[&format!("message:{id}")]).await.unwrap();
             assert_eq!(jobs.len(), 1);
             assert_eq!(jobs[0].get::<_, String>(0), run_id);
         }
