@@ -94,14 +94,7 @@ async fn outbox_count(db: &tokio_postgres::Client, schema: &str) -> i64 {
 async fn wait_for_lock(db: &tokio_postgres::Client, pid: i32, blocker: i32) {
     tokio::time::timeout(std::time::Duration::from_secs(1), async {
         loop {
-            let blocked: bool = db
-                .query_one(
-                    "SELECT $2::int = ANY(pg_blocking_pids($1::int))",
-                    &[&pid, &blocker],
-                )
-                .await
-                .unwrap()
-                .get(0);
+            let blocked: bool = db.query_one("SELECT $2::int = ANY(pg_blocking_pids($1::int))", &[&pid, &blocker]).await.unwrap().get(0);
             if blocked {
                 break;
             }
