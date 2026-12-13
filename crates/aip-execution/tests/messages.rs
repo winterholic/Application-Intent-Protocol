@@ -75,8 +75,10 @@ async fn claims_are_exclusive_and_expired_lease_rejects_stale_ack() {
     let db = Db::new().await;
     let store = db.store();
     let msg = store.enqueue(&db.client, message("jobs", "k1", json!({"n":1}))).await.unwrap();
+    // Use independent connections and expire the winning lease explicitly below.
+    let other = Db::second_client().await;
     let (left, right) =
-        tokio::join!(store.claim(&db.client, OWNER, "jobs", "worker-a", 250), store.claim(&db.client, OWNER, "jobs", "worker-b", 250));
+        tokio::join!(store.claim(&db.client, OWNER, "jobs", "worker-a", 30_000), store.claim(&other, OWNER, "jobs", "worker-b", 30_000));
     let left = left.unwrap();
     let right = right.unwrap();
     assert_eq!(left.is_some() as usize + right.is_some() as usize, 1);
@@ -92,7 +94,10 @@ async fn claims_are_exclusive_and_expired_lease_rejects_stale_ack() {
         )
         .await
         .unwrap();
-    let replacement = store.claim(&db.client, OWNER, "jobs", "worker-c", 250).await.unwrap().unwrap();
+    assert!(!store.ack(&db.client, &lease).await.unwrap());
+    assert!(!store.nack_after(&db.client, &lease, "EXPIRED", 0).await.unwrap());
+    assert!(!store.retry_transport_after(&db.client, &lease, 0).await.unwrap());
+    let replacement = store.claim(&db.client, OWNER, "jobs", "worker-c", 30_000).await.unwrap().unwrap();
     assert_eq!(replacement.id, msg.id);
     assert!(replacement.epoch > lease.epoch);
     assert!(!store.ack(&db.client, &lease).await.unwrap());
@@ -111,7 +116,7 @@ async fn skip_locked_claim_skips_a_row_locked_by_another_transaction() {
         .unwrap();
 
     let other = Db::second_client().await;
-    let lease = store.claim(&other, OWNER, "jobs", "worker-b", 250).await.unwrap().unwrap();
+    let lease = store.claim(&other, OWNER, "jobs", "worker-b", 30_000).await.unwrap().unwrap();
     assert_eq!(lease.id, second.id);
     tx.rollback().await.unwrap();
 }
@@ -121,11 +126,14 @@ async fn delayed_message_is_not_claimed_early() {
     let db = Db::new().await;
     let store = db.store();
     let mut delayed = message("jobs", "later", json!({"n":1}));
-    delayed.delay_ms = 150;
-    store.enqueue(&db.client, delayed).await.unwrap();
-    assert!(store.claim(&db.client, OWNER, "jobs", "worker-a", 250).await.unwrap().is_none());
-    tokio::time::sleep(std::time::Duration::from_millis(180)).await;
-    assert!(store.claim(&db.client, OWNER, "jobs", "worker-a", 250).await.unwrap().is_some());
+    delayed.delay_ms = 30_000;
+    let msg = store.enqueue(&db.client, delayed).await.unwrap();
+    assert!(store.claim(&db.client, OWNER, "jobs", "worker-a", 30_000).await.unwrap().is_none());
+    db.client
+        .execute(&format!("UPDATE {}.aip_messages SET available_at=clock_timestamp() WHERE id::text=$1", db.schema), &[&msg.id])
+        .await
+        .unwrap();
+    assert_eq!(store.claim(&db.client, OWNER, "jobs", "worker-a", 30_000).await.unwrap().unwrap().id, msg.id);
 }
 
 #[tokio::test]
@@ -155,9 +163,9 @@ async fn nack_uses_bounded_backoff_then_moves_message_to_dlq() {
     let mut input = message("jobs", "poison", json!({"broken":true}));
     input.max_deliveries = 2;
     let msg = store.enqueue(&db.client, input).await.unwrap();
-    let first = store.claim(&db.client, OWNER, "jobs", "worker-a", 250).await.unwrap().unwrap();
+    let first = store.claim(&db.client, OWNER, "jobs", "worker-a", 30_000).await.unwrap().unwrap();
     assert!(store.nack_after(&db.client, &first, "TEMPORARY", 0).await.unwrap());
-    let second = store.claim(&db.client, OWNER, "jobs", "worker-b", 250).await.unwrap().unwrap();
+    let second = store.claim(&db.client, OWNER, "jobs", "worker-b", 30_000).await.unwrap().unwrap();
     assert_eq!(second.deliveries, 2);
     assert!(store.nack_after(&db.client, &second, "POISON", 0).await.unwrap());
 
@@ -166,7 +174,7 @@ async fn nack_uses_bounded_backoff_then_moves_message_to_dlq() {
     assert_eq!(dead[0].id, msg.id);
     assert_eq!(dead[0].deliveries, 2);
     assert_eq!(dead[0].last_error.as_deref(), Some("POISON"));
-    assert!(store.claim(&db.client, OWNER, "jobs", "worker-c", 250).await.unwrap().is_none());
+    assert!(store.claim(&db.client, OWNER, "jobs", "worker-c", 30_000).await.unwrap().is_none());
 }
 
 #[tokio::test]
@@ -176,7 +184,7 @@ async fn lease_and_dead_letter_timestamps_use_rfc3339_utc() {
     let mut input = message("timestamps", "timestamp", json!({"n":1}));
     input.max_deliveries = 1;
     store.enqueue(&db.client, input).await.unwrap();
-    let lease = store.claim(&db.client, OWNER, "timestamps", "worker-a", 250).await.unwrap().unwrap();
+    let lease = store.claim(&db.client, OWNER, "timestamps", "worker-a", 30_000).await.unwrap().unwrap();
     assert_rfc3339_utc(&lease.lease_until);
     assert!(store.nack_after(&db.client, &lease, "POISON", 0).await.unwrap());
     let dead = store.dead_letters(&db.client, OWNER, "timestamps", 1).await.unwrap();
@@ -205,7 +213,7 @@ async fn dead_letter_pages_bound_payload_bytes_and_continue_with_cursor() {
         let mut input = message("large", &format!("dead-{index}"), json!({"data":"x".repeat(100_000)}));
         input.max_deliveries = 1;
         store.enqueue(&db.client, input).await.unwrap();
-        let lease = store.claim(&db.client, OWNER, "large", "worker-a", 250).await.unwrap().unwrap();
+        let lease = store.claim(&db.client, OWNER, "large", "worker-a", 30_000).await.unwrap().unwrap();
         assert!(store.nack_after(&db.client, &lease, "POISON", 0).await.unwrap());
     }
 
@@ -249,7 +257,7 @@ async fn expired_claims_exhaust_delivery_limit_into_dead_letter() {
     let mut input = message("jobs", "crash", json!({"n":1}));
     input.max_deliveries = 1;
     store.enqueue(&db.client, input).await.unwrap();
-    let lease = store.claim(&db.client, OWNER, "jobs", "worker-a", 250).await.unwrap().unwrap();
+    let lease = store.claim(&db.client, OWNER, "jobs", "worker-a", 30_000).await.unwrap().unwrap();
     db.client
         .execute(
             &format!("UPDATE {}.aip_messages SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1", db.schema),
@@ -258,7 +266,7 @@ async fn expired_claims_exhaust_delivery_limit_into_dead_letter() {
         .await
         .unwrap();
 
-    assert!(store.claim(&db.client, OWNER, "jobs", "worker-b", 250).await.unwrap().is_none());
+    assert!(store.claim(&db.client, OWNER, "jobs", "worker-b", 30_000).await.unwrap().is_none());
     let dead = store.dead_letters(&db.client, OWNER, "jobs", 1).await.unwrap();
     assert_eq!(dead.len(), 1);
     assert_eq!(dead[0].last_error.as_deref(), Some("LEASE_EXPIRED"));
@@ -272,10 +280,10 @@ async fn dead_letter_can_be_explicitly_redriven() {
     let mut input = message("jobs", "repair", json!({"n":1}));
     input.max_deliveries = 1;
     let msg = store.enqueue(&db.client, input).await.unwrap();
-    let lease = store.claim(&db.client, OWNER, "jobs", "worker-a", 250).await.unwrap().unwrap();
+    let lease = store.claim(&db.client, OWNER, "jobs", "worker-a", 30_000).await.unwrap().unwrap();
     assert!(store.nack_after(&db.client, &lease, "BAD_INPUT", 0).await.unwrap());
     assert!(store.redrive(&db.client, OWNER, "jobs", &msg.id, 3).await.unwrap());
-    let lease = store.claim(&db.client, OWNER, "jobs", "worker-b", 250).await.unwrap().unwrap();
+    let lease = store.claim(&db.client, OWNER, "jobs", "worker-b", 30_000).await.unwrap().unwrap();
     assert_eq!(lease.deliveries, 1);
     assert!(store.ack(&db.client, &lease).await.unwrap());
 }
@@ -287,8 +295,8 @@ async fn owner_checks_scope_claim_ack_and_dlq_and_expiry_cleanup_is_bounded() {
     let mut input = message("private", "k1", json!({"secret":"payload"}));
     input.ttl_ms = 60_000;
     let msg = store.enqueue(&db.client, input).await.unwrap();
-    assert!(store.claim(&db.client, "other-owner", "private", "worker-a", 250).await.unwrap().is_none());
-    let lease = store.claim(&db.client, OWNER, "private", "worker-a", 250).await.unwrap().unwrap();
+    assert!(store.claim(&db.client, "other-owner", "private", "worker-a", 30_000).await.unwrap().is_none());
+    let lease = store.claim(&db.client, OWNER, "private", "worker-a", 30_000).await.unwrap().unwrap();
     let mut forged = lease.clone();
     forged.owner = "other-owner".into();
     assert!(!store.ack(&db.client, &forged).await.unwrap());
@@ -313,7 +321,7 @@ async fn enqueue_uses_callers_transaction_for_outbox_atomicity() {
     let tx = db.client.transaction().await.unwrap();
     let msg = store.enqueue(&tx, message("outbox", "event-1", json!({"event":"paid"}))).await.unwrap();
     tx.rollback().await.unwrap();
-    assert!(store.claim(&db.client, OWNER, "outbox", "worker-a", 250).await.unwrap().is_none());
+    assert!(store.claim(&db.client, OWNER, "outbox", "worker-a", 30_000).await.unwrap().is_none());
     assert!(!msg.id.is_empty());
 }
 
@@ -342,7 +350,7 @@ async fn default_nack_applies_bounded_exponential_backoff() {
     let db = Db::new().await;
     let store = db.store();
     store.enqueue(&db.client, message("jobs", "retry", json!({"n":1}))).await.unwrap();
-    let lease = store.claim(&db.client, OWNER, "jobs", "worker-a", 250).await.unwrap().unwrap();
+    let lease = store.claim(&db.client, OWNER, "jobs", "worker-a", 30_000).await.unwrap().unwrap();
     assert!(store.nack(&db.client, &lease, "TEMPORARY").await.unwrap());
     let is_backed_off: bool = db
         .client
@@ -354,7 +362,7 @@ async fn default_nack_applies_bounded_exponential_backoff() {
         .unwrap()
         .get(0);
     assert!(is_backed_off);
-    assert!(store.claim(&db.client, OWNER, "jobs", "worker-b", 250).await.unwrap().is_none());
+    assert!(store.claim(&db.client, OWNER, "jobs", "worker-b", 30_000).await.unwrap().is_none());
 }
 
 #[tokio::test]
