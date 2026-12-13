@@ -1102,7 +1102,7 @@ impl RelationalJobs for MysqlJobs {
 }
 
 impl MysqlJobs {
-    async fn admission(&self, lease: &aip_execution::Lease, grant: &DurablePrincipal) -> Result<(Caller, Option<String>)> {
+    async fn admission(&self, lease: &aip_execution::Lease, grant: &DurablePrincipal) -> Result<(Caller, Option<String>, tokio::time::Instant)> {
         spike_v6_transport::relational_jobs::check_job_grant_identity(grant, lease.actor, &lease.owner)?;
         let mut fenced = self.begin(grant).await?;
         let tx = fenced.as_mut().map_err(db)?;
@@ -1110,8 +1110,21 @@ impl MysqlJobs {
         let caller = self.authorize(tx, &lease.operation, &lease.input, lease.actor).await?;
         let public_id = self.actor_public_id(tx, lease.actor).await?;
         self.locked_lease(tx, lease).await?;
+        let sample = tokio::time::Instant::now();
+        let remaining: i64 = tx
+            .exec_first(
+                format!(
+                    "SELECT TIMESTAMPDIFF(MICROSECOND,UTC_TIMESTAMP(6),LEAST(attempt_deadline,run_deadline)) DIV 1000 FROM {} WHERE id=?",
+                    self.table("aip_jobs")
+                ),
+                (lease.run_id.to_string(),),
+            )
+            .await
+            .map_err(db)?
+            .ok_or("WIRE.LEASE_LOST")?;
+        let attempt_deadline = spike_v6_transport::relational_jobs::attempt_deadline_from_sample(sample, remaining)?;
         Self::commit(fenced).await?;
-        Ok((caller, public_id))
+        Ok((caller, public_id, attempt_deadline))
     }
 
     /// The UUID the actor resource stores for the job owner's internal id (None when the actor is keyed by an integer or is the managed
@@ -1153,9 +1166,12 @@ impl MysqlJobs {
             let grant = grant.map_err(|_| "WIRE.UNAUTHENTICATED")?;
             // Admission has no running worker yet, so its database wait must
             // also be bounded rather than consuming a dispatcher slot indefinitely.
-            let (caller, public_id) =
+            let (caller, public_id, attempt_deadline) =
                 tokio::time::timeout(HEARTBEAT_OUTAGE_TOLERANCE, self.admission(&lease, &grant)).await.unwrap_or(Err("WIRE.DB_UNAVAILABLE"))?;
             admitted_public_id = public_id.clone();
+            if attempt_deadline <= tokio::time::Instant::now() {
+                return Err("WIRE.DEADLINE_EXCEEDED");
+            }
             let dir = self.workers.dir.to_str().ok_or("WIRE.BAD_CONFIGURATION")?;
             let mut worker =
                 spike_v4_worker::Worker::try_start_configured(self.workers.lang, dir, self.launch.clone()).await.map_err(|_| "WIRE.WORKER_FAILED")?;
@@ -1177,7 +1193,14 @@ impl MysqlJobs {
                     .collect(),
             };
             let result = {
-                let future = spike_v4_worker::invoke_job(&mut worker, &self.facts, &lease.operation, &lease.input, &caller, self.wire, &mut host);
+                let future = spike_v6_transport::relational_jobs::within_attempt_deadline(attempt_deadline, async {
+                    spike_v4_worker::invoke_job(&mut worker, &self.facts, &lease.operation, &lease.input, &caller, self.wire, &mut host)
+                        .await
+                        .map_err(|error| {
+                            after = spike_v4_worker::retry_after_ms(&error);
+                            error.code
+                        })
+                });
                 tokio::pin!(future);
                 let monitor = async {
                     let mut timer = tokio::time::interval(Duration::from_millis(250));
@@ -1197,7 +1220,7 @@ impl MysqlJobs {
                     }
                 };
                 tokio::select! {
-                    output=&mut future=>output.map_err(|error| {after=spike_v4_worker::retry_after_ms(&error);error.code}),
+                    output=&mut future=>output,
                     output=monitor=>output,
                 }
             };
