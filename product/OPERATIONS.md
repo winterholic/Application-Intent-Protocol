@@ -171,6 +171,7 @@ aip service audit --config service.json list --before-id 3411                  #
 | metric | label | 뜻 |
 |---|---|---|
 | `aip_db_pool_operations_total` | `phase`, `result` | PostgreSQL 풀 획득/반환 결과 누적 수. 획득: ok/timeout/closed/connect/cancelled; 반환: ok/closed/reset/cancelled/discarded. 취소는 시작된 비동기 작업이 끝나기 전에 drop된 경우. |
+| `aip_mysql_pool_acquisitions_total` | `kind`, `result` | MySQL driver의 connection checkout/transaction start 누적 수: ok/timeout/error/cancelled. |
 | `aip_request_log_dropped_total` | 없음 | bounded request log queue가 full/closed여서 버린 로그 누적 수. 로그 writer의 batch 집계 초기화와 독립. |
 | `aip_requests_total` | `route`, `status`, `code` | 끝난 요청 수. `route`는 고정 이름(`read`, `apply`, `jobs` 등, 그 밖은 `other`), `code`는 실패 응답의 AIP 오류 코드 |
 | `aip_request_duration_seconds` | `route` | 요청 수락부터 응답 완료까지(histogram, 5ms~30s) |
@@ -187,7 +188,7 @@ W3C `traceparent`가 유효한 헤더 하나로 들어오면 요청 로그의 `t
 
 ## OpenTelemetry (OTLP/HTTP) exporter
 
-풀 결과 및 요청 로그 유실 카운터는 Prometheus와 OTLP 양쪽에 같은 이름으로 누적 노출된다. 풀 지표는 PostgreSQL 경로의 프로세스 전체 합계이며 MySQL 풀, 현재 사용량, 대기 시간 또는 DB 연결 시간의 개별 원인을 측정하지 않는다.
+풀 결과 및 요청 로그 유실 카운터는 Prometheus와 OTLP 양쪽에 같은 이름으로 누적 노출된다. PostgreSQL 풀 결과와 MySQL 획득 결과는 별도 지표이며 프로세스 전체 합계다. MySQL의 URL `connect_timeout`은 초 단위 1~30(기본 5)만 허용하고 중복·잘못된 값은 거부한다. MySQL driver의 내부 반환/rollback/reset, 현재 사용량, 실제 대기 시간과 DB 연결 시간의 개별 원인은 아직 계측하지 않는다.
 
 OTLP 큐가 가득 차 버린 span은 `aip_otlp_spans_dropped_total` 누적 counter로 확인한다.
 Prometheus `/metrics`에 항상 노출하고, 1건 이상이면 OTLP `/v1/metrics`에도 monotonic cumulative sum으로 보낸다.
