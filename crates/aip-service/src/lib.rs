@@ -3148,6 +3148,70 @@ mod binding_generation_tests {
         load(&path, false).expect("FaceReview fixture loads").output.execution
     }
 
+    // Use disposable paths only; no DB, provider, or service is needed.
+    struct OutputFixture(PathBuf);
+    impl OutputFixture {
+        fn new() -> Self {
+            static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let root = std::env::temp_dir().join(format!("aip-output-{}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+            fs::create_dir(&root).unwrap();
+            Self(root)
+        }
+    }
+    impl Drop for OutputFixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn introspection_output_preflight_resolves_aliases_and_refuses_existing_entries() {
+        let fixture = OutputFixture::new();
+        fs::create_dir(fixture.0.join("sub")).unwrap();
+        let first = new_output_path(&fixture.0.join("draft.aip")).unwrap();
+        let alias = new_output_path(&fixture.0.join("sub/../draft.aip")).unwrap();
+        assert_eq!(first, alias);
+        fs::write(&first, "keep").unwrap();
+        assert_eq!(new_output_path(&first).unwrap_err()["code"], "OUTPUT_EXISTS");
+        #[cfg(unix)]
+        {
+            let dangling = fixture.0.join("dangling");
+            std::os::unix::fs::symlink(fixture.0.join("missing"), &dangling).unwrap();
+            assert_eq!(new_output_path(&dangling).unwrap_err()["code"], "OUTPUT_EXISTS");
+        }
+    }
+
+    #[test]
+    fn introspection_no_clobber_publication_preserves_concurrent_output_and_gen_can_replace() {
+        let fixture = OutputFixture::new();
+        let source = fixture.0.join("service.json");
+        fs::write(&source, "{}").unwrap();
+        let target = new_output_path(&fixture.0.join("draft.aip")).unwrap();
+        fs::write(&target, "other writer").unwrap();
+        assert_eq!(publish_binding(&source, &target, "generated", true).unwrap_err()["code"], "OUTPUT_EXISTS");
+        assert_eq!(fs::read_to_string(&target).unwrap(), "other writer");
+        assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2, "temporary file cleaned up");
+        fs::remove_file(&target).unwrap();
+        publish_binding(&source, &target, "generated", true).unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "generated");
+        write_binding(&source, &target, "updated").unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "updated");
+        assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn rekey_option_input_uses_bounded_regular_utf8_file_reader() {
+        let fixture = OutputFixture::new();
+        let options = fixture.0.join("options.json");
+        fs::write(&options, vec![b'x'; SOURCE_BYTES + 1]).unwrap();
+        assert_eq!(read_bounded(&options, SOURCE_BYTES, "INVALID_OPTIONS").unwrap_err()["code"], "INPUT_TOO_LARGE");
+        fs::write(&options, [0xff]).unwrap();
+        assert_eq!(read_bounded(&options, SOURCE_BYTES, "INVALID_OPTIONS").unwrap_err()["reason"], "NOT_UTF8");
+        assert_eq!(read_bounded(&fixture.0, SOURCE_BYTES, "INVALID_OPTIONS").unwrap_err()["reason"], "NOT_A_REGULAR_FILE");
+        fs::write(&options, "{}").unwrap();
+        assert_eq!(read_bounded(&options, SOURCE_BYTES, "INVALID_OPTIONS").unwrap(), "{}");
+    }
+
     #[test]
     fn local_catalog_excludes_internal_actions_and_uses_sdk_fingerprint() {
         let mut facts = fixture_facts();
@@ -3244,7 +3308,7 @@ mod binding_generation_tests {
     #[test]
     fn index_diagnostics_only_suggest_uncovered_public_root_scalar_fields() {
         let facts = json!({"resources":{"Item":{"fields":{"id":{"ty":"Id<Item>"},"sku":{"ty":"Text"},"price":{"ty":"Int"},"secret":{"ty":"Text","encrypted":{}}},
-            "unique":[["sku","price"]],"exposeRead":{"select":{"id":"field","sku":"field","price":"field","secret":"field"}}}}});
+            "unique":[[],["sku","price"]],"exposeRead":{"select":{"id":"field","sku":"field","price":"field","secret":"field"}}}}});
         let request = json!({"read":"Item","filter":[{"field":"sku","op":"eq","value":"x"},{"field":"price","op":"gte","value":10},
             {"field":"price","op":"lte","value":20},{"field":"secret","op":"eq","value":"hidden"}]});
         let report = read_index_diagnostics(&facts, &request);
