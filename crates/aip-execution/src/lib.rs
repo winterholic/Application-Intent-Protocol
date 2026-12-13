@@ -98,6 +98,19 @@ pub mod mysql_pool_telemetry {
         result
     }
 
+    pub fn snapshot() -> Vec<((String, String), u64)> {
+        KINDS
+            .iter()
+            .enumerate()
+            .flat_map(|(k, kind)| {
+                RESULTS
+                    .iter()
+                    .enumerate()
+                    .map(move |(r, result)| (((*kind).to_owned(), (*result).to_owned()), COUNTS[k * RESULTS.len() + r].load(Ordering::Relaxed)))
+            })
+            .collect()
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -125,16 +138,4 @@ pub mod mysql_pool_telemetry {
         }
     }
 
-    pub fn snapshot() -> Vec<((String, String), u64)> {
-        KINDS
-            .iter()
-            .enumerate()
-            .flat_map(|(k, kind)| {
-                RESULTS
-                    .iter()
-                    .enumerate()
-                    .map(move |(r, result)| (((*kind).to_owned(), (*result).to_owned()), COUNTS[k * RESULTS.len() + r].load(Ordering::Relaxed)))
-            })
-            .collect()
-    }
 }
