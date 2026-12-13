@@ -309,24 +309,39 @@ async fn mysql_read_path_serves_policy_reads_and_fences_ddl() {
     assert_eq!(malformed["code"], "WIRE.BAD_CURSOR", "missing score must not restart pagination: {malformed}");
     println!("MySQL keyset HTTP: ascending/descending decimal ties, filtered pages, termination and malformed cursor verified");
 
-    // Everything outside the implemented read path is refused by name, not emulated.
-    for path in ["/capabilities"] {
-        let refused = post(addr, path, member1.as_deref(), &contract, &json!({})).await;
-        assert_eq!(refused["code"], "WIRE.ADAPTER_UNSUPPORTED", "{path}: {refused}");
-    }
+    // Capability discovery reports configured routes, not grants or live dependency health.
+    let catalog = post(addr, "/capabilities", member1.as_deref(), &contract, &json!({})).await;
+    assert_eq!(catalog["ok"], true, "{catalog}");
+    assert_eq!(catalog["adapter"], "mysql");
+    assert_eq!(catalog["catalogVersion"], "aip-capabilities/1");
+    assert_eq!(catalog["contractFingerprint"], contract);
+    assert_eq!(catalog["availabilityScope"], "configured-route");
+    assert_eq!(catalog["dependenciesChecked"], false);
+    assert_eq!(catalog["operations"], json!({}));
+    assert_eq!(catalog["infrastructure"]["messages"]["enabled"], false);
+    assert_eq!(catalog["infrastructure"]["readAdapters"]["mongo"]["configured"], false);
+    let anonymous_catalog = post(addr, "/capabilities", None, &contract, &json!({})).await;
+    assert_eq!(anonymous_catalog["code"], "WIRE.UNAUTHENTICATED", "{anonymous_catalog}");
+    let bad_catalog = post(addr, "/capabilities", member1.as_deref(), &contract, &json!({"extra": true})).await;
+    assert_eq!(bad_catalog["code"], "WIRE.BAD_REQUEST", "{bad_catalog}");
 
     // The fence has no cache: DDL on the business schema is rejected on the very next request, and /ready follows.
     let mut ddl = admin.pool().get_conn().await.unwrap();
     ddl.query_drop(format!("ALTER TABLE `{SOURCE}`.`club` ADD COLUMN `drift_probe` INT NULL")).await.unwrap();
     let drifted = list(&member1, recruitments_for_drift()).await;
     assert_eq!(drifted["code"], "WIRE.DEPLOYMENT_CHANGED", "{drifted}");
+    let drifted_catalog = post(addr, "/capabilities", member1.as_deref(), &contract, &json!({})).await;
+    assert_eq!(drifted_catalog["code"], "WIRE.DEPLOYMENT_CHANGED", "{drifted_catalog}");
     assert_eq!(get(addr, "/ready").await, 503);
     ddl.query_drop(format!("ALTER TABLE `{SOURCE}`.`club` DROP COLUMN `drift_probe`")).await.unwrap();
     assert_eq!(ids(&list(&member1, recruitments_for_drift()).await), vec![101, 100], "reverting the drift reopens the service");
     assert_eq!(get(addr, "/ready").await, 200);
+    assert_eq!(post(addr, "/capabilities", member1.as_deref(), &contract, &json!({})).await["ok"], true);
     // A change to the deployment marker closes it as well.
     ddl.query_drop(format!("UPDATE `{META}`.`aip_migrate_meta` SET facts_digest = REPEAT('0', 64) WHERE singleton = 1")).await.unwrap();
     assert_eq!(list(&member1, recruitments_for_drift()).await["code"], "WIRE.DEPLOYMENT_CHANGED");
+    let stale_catalog = post(addr, "/capabilities", member1.as_deref(), &contract, &json!({})).await;
+    assert_eq!(stale_catalog["code"], "WIRE.DEPLOYMENT_CHANGED", "{stale_catalog}");
     drop(ddl);
 
     server.shutdown().await.unwrap();

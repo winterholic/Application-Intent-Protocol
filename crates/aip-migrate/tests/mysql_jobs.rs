@@ -571,7 +571,9 @@ async fn mysql_message_queue_leases_retries_dead_letters_and_expires() {
     store.enqueue(&mut conn, delayed).await.unwrap();
     store.enqueue(&mut conn, message("owner-c", "load", "expired", json!({}))).await.unwrap();
     harness
-        .sql(format!("UPDATE `{META}`.aip_message_queue SET expires_at=DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 SECOND) WHERE idempotency_key='expired'"))
+        .sql(format!(
+            "UPDATE `{META}`.aip_message_queue SET expires_at=DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 SECOND) WHERE idempotency_key='expired'"
+        ))
         .await;
     assert!(store.claim_autocommit(&mut conn, "owner-c ", "load", "wrong-scope", 30_000).await.unwrap().is_none());
     drop(conn);
