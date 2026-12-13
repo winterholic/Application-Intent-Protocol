@@ -26,13 +26,7 @@ mod job_grant_identity_tests {
 
     #[test]
     fn stored_grant_must_bind_both_actor_and_owner() {
-        let grant = DurablePrincipal {
-            issuer: "https://issuer.example".into(),
-            subject: "user-1".into(),
-            actor_id: 42,
-            issued_at: 10,
-            min_iat: 0,
-        };
+        let grant = DurablePrincipal { issuer: "https://issuer.example".into(), subject: "user-1".into(), actor_id: 42, issued_at: 10, min_iat: 0 };
         let owner = crate::durable::owner(&grant);
         assert_eq!(check_job_grant_identity(&grant, 42, &owner), Ok(()));
         assert_eq!(check_job_grant_identity(&grant, 43, &owner), Err("WIRE.UNAUTHENTICATED"));
@@ -275,9 +269,7 @@ pub fn sweep_order<T>(items: &[T], start: usize) -> impl Iterator<Item = &T> {
     items[start..].iter().chain(items[..start].iter())
 }
 
-pub async fn bounded_maintenance<T>(
-    operation: impl std::future::Future<Output = Result<T, &'static str>>,
-) -> Result<T, &'static str> {
+pub async fn bounded_maintenance<T>(operation: impl std::future::Future<Output = Result<T, &'static str>>) -> Result<T, &'static str> {
     maintenance_with_budget(MAINTENANCE_BUDGET, operation).await
 }
 
