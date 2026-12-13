@@ -27,11 +27,11 @@ bash tools/verify.sh
 
 ```sh
 bash tools/verify-contract-preflight.sh sdk       # mock/injected transport SDK 회귀만
-bash tools/verify-contract-preflight.sh compile   # root fmt, workspace·MySQL·broker compile
+bash tools/verify-contract-preflight.sh compile   # root/engine fmt, workspace·PoC·MySQL·broker·crypto compile
 bash tools/verify-contract-preflight.sh           # 두 묶음 모두
 ```
 
-시작 SHA를 출력하고 dirty tree에서는 fixed-SHA 근거가 아님을 알린다. 각 독립 단계는 실패해도 다음 단계를 실행하며, 하나라도 실패하면 명령 전체가 nonzero다. 테스트 바이너리의 compile, 생성 SDK·설치 smoke, 독립 엔진 전체 suite, 실제 DB/worker/broker/socket 검증은 포함하지 않는다. 기존 `tools/verify.sh` 및 release-candidate 17개 workflow를 대체하지 않으며 자동 CI를 추가하지 않는다.
+시작·종료 SHA와 dirty 상태를 확인한다. 시작/종료에 dirty tree가 있거나 SHA가 달라지면 각 단계 결과를 남기되 fixed-SHA 근거로 사용할 수 없음을 알리고 nonzero로 종료한다. 중간 변경 후 복원을 검출하는 격리 실행은 아니므로 출시 증거는 여전히 새 checkout이 필요하다. 각 독립 단계는 실패해도 다음 단계를 실행하며 통과/실패 단계 수를 요약하고, 하나라도 실패하면 명령 전체가 nonzero다. compile은 root 및 제품에 연결된 7개 독립 엔진의 fmt, workspace와 선택 feature의 library/binary compile을 확인한다. sdk는 TS의 14개 transport 회귀 파일과 Python의 5개 injected-transport 테스트 클래스를 실행한다. 오케스트레이션 자체 회귀는 `python3 -m unittest discover -s tools -p 'test_contract_preflight.py'`로 검증하며 가짜 명령의 통과를 실제 SDK나 Rust 성공으로 세지 않는다. 테스트 바이너리의 compile, 생성 SDK·설치 smoke, 독립 엔진 전체 suite, 실제 DB/worker/broker/socket 검증은 포함하지 않는다. 기존 `tools/verify.sh` 및 release-candidate 17개 workflow를 대체하지 않으며 자동 CI를 추가하지 않는다.
 
 ## 개발 중 CI 실행 정책 (2026-12-12)
 
