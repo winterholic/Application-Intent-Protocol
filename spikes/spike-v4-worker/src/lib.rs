@@ -237,23 +237,29 @@ pub fn external_write_is_repeatable(op: &str, input: &Value) -> bool {
             // select a different document on the second attempt. Do not
             // infer uniqueness from a field name or a deployment index.
             let exact_id = input["filter"].as_object().is_some_and(|filter| {
-                filter.len() == 1 && filter.get("_id").is_some_and(|id| {
-                    id.as_str().is_some_and(|s| !s.is_empty())
-                        || id.as_i64().is_some()
-                        || id.as_object().is_some_and(|map| {
-                            map.len() == 1 && map.get("$oid").and_then(Value::as_str)
-                                .is_some_and(|s| s.len() == 24 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-                        })
-                })
+                filter.len() == 1
+                    && filter.get("_id").is_some_and(|id| {
+                        id.as_str().is_some_and(|s| !s.is_empty())
+                            || id.as_i64().is_some()
+                            || id.as_object().is_some_and(|map| {
+                                map.len() == 1
+                                    && map
+                                        .get("$oid")
+                                        .and_then(Value::as_str)
+                                        .is_some_and(|s| s.len() == 24 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                            })
+                    })
             });
-            exact_id && (command == "delete_one"
-                || command == "update_one"
-                    && input.get("upsert").is_none_or(|value| value == &Value::Bool(false))
-                    && input["update"].as_object().is_some_and(|update| {
-                        update.len() == 1 && update.get("$set").and_then(Value::as_object).is_some_and(|fields| {
-                            !fields.is_empty() && fields.keys().all(|field| field != "_id" && !field.starts_with("_id."))
-                        })
-                    }))
+            exact_id
+                && (command == "delete_one"
+                    || command == "update_one"
+                        && input.get("upsert").is_none_or(|value| value == &Value::Bool(false))
+                        && input["update"].as_object().is_some_and(|update| {
+                            update.len() == 1
+                                && update.get("$set").and_then(Value::as_object).is_some_and(|fields| {
+                                    !fields.is_empty() && fields.keys().all(|field| field != "_id" && !field.starts_with("_id."))
+                                })
+                        }))
         }
         _ => false,
     }
