@@ -549,9 +549,7 @@ async fn mysql_message_queue_leases_retries_dead_letters_and_expires() {
         .await
         .unwrap();
     assert_eq!(first_delay, Some(1));
-    harness
-        .sql(format!("UPDATE `{META}`.aip_message_queue SET available_at=UTC_TIMESTAMP(6) WHERE id='{}'", first.id))
-        .await;
+    harness.sql(format!("UPDATE `{META}`.aip_message_queue SET available_at=UTC_TIMESTAMP(6) WHERE id='{}'", first.id)).await;
     let mut second = store.claim(&mut conn, "owner-a", "backoff", "worker-2", 30_000).await.unwrap().unwrap();
     second.deliveries = i32::MIN;
     assert!(!store.nack(&mut conn, &first, "STALE").await.unwrap());
