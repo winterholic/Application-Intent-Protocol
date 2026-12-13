@@ -1,7 +1,7 @@
 //! Outbox relay over MySQL (WBS 7.2.1.3): outbox rows written by `/apply` become durable jobs, once.
 //!
-//! The outbox row, the job and the relay's receipt live in the same database, so one transaction does what the PostgreSQL relay
-//! has to approximate across two stores: claim the pending rows with `FOR UPDATE SKIP LOCKED`, enqueue each job under a key derived
+//! The outbox row, the job and the relay's receipt live in the same database. This batch helper uses one transaction to
+//! claim the pending rows with `FOR UPDATE SKIP LOCKED`, enqueue each job under a key derived
 //! from the row, write the receipt, commit. A crash anywhere leaves either all of it or none of it, concurrent relays never take the
 //! same row, and the receipt's primary key refuses a second dispatch of a row even if a relay is misconfigured.
 use crate::mysql_jobs::MysqlJobStore;
@@ -120,7 +120,9 @@ impl MysqlOutboxRelay {
             // fail closed, never silently acknowledge a new row or leave an orphan job.
             let receipt: Option<String> = tx
                 .exec_first(
-                    format!("SELECT job_id FROM {dispatch} WHERE outbox_id=? AND TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', outbox_created_at)=?"),
+                    format!(
+                        "SELECT job_id FROM {dispatch} WHERE outbox_id=? AND TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', outbox_created_at)=?"
+                    ),
                     (event.id, event.created_us),
                 )
                 .await

@@ -299,13 +299,19 @@ async fn mysql_worker_action_uses_one_fenced_idempotent_transaction() {
     assert_eq!(harness.count(&format!("SELECT views FROM `{SOURCE}`.`video` WHERE id=11")).await, 0);
 
     let mut deadline_facts = harness.facts.clone();
-    deadline_facts["resources"]["Video"]["extensions"]["view"]["deadlineMs"] = json!(10);
+    // Allow the real DB fence and mutation to finish before deliberately expiring
+    // the already-open session. A 10ms deadline races ordinary CI database latency.
+    deadline_facts["resources"]["Video"]["extensions"]["view"]["deadlineMs"] = json!(3_000);
     let start = harness.backend.begin_worker_write(&deadline_facts, "action-deadline", &request, &caller, wire).await.unwrap();
     let spike_v2_read::backend::RelationalWorkerWriteStart::New(mut session) = start else { panic!("new rollback case") };
     session.apply("Video.increment", &transition, &caller, wire).await.unwrap();
-    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    tokio::time::sleep(std::time::Duration::from_millis(3_100)).await;
     assert_eq!(session.commit(json!({"ok":true})).await.unwrap_err().code, "WIRE.DEADLINE_EXCEEDED");
     assert_eq!(harness.count(&format!("SELECT views FROM `{SOURCE}`.`video` WHERE id=10")).await, 1);
+    assert_eq!(harness.count(&format!("SELECT COUNT(*) FROM `{META}`.`aip_audit` WHERE request_key = 'action-deadline'")).await, 0);
+    let retry = harness.backend.begin_worker_write(&harness.facts, "action-deadline", &request, &caller, wire).await.unwrap();
+    assert!(matches!(retry, spike_v2_read::backend::RelationalWorkerWriteStart::New(_)));
+    drop(retry);
 
     let start = harness.backend.begin_worker_write(&harness.facts, "action-invalid-output", &request, &caller, wire).await.unwrap();
     let spike_v2_read::backend::RelationalWorkerWriteStart::New(mut session) = start else { panic!("new invalid output case") };
@@ -451,12 +457,16 @@ struct DuplicateHost;
 impl WriteActionHost for DuplicateHost {
     fn apply<'a>(
         &'a mut self,
-        _transition: &'a str,
-        _request: &'a Value,
+        transition: &'a str,
+        request: &'a Value,
         _caller: &'a Caller,
         _wire: IdWire,
     ) -> HostFuture<'a, Result<Value, Reject>> {
-        Box::pin(async { Err(Reject { code: "WIRE.ALREADY_EXISTS", msg: "unique".into() }) })
+        Box::pin(async move {
+            assert_eq!(transition, "create.Video");
+            assert_eq!(request, &json!({"atomic":[{"create":"Video","values":{}}]}));
+            Err(Reject { code: "WIRE.ALREADY_EXISTS", msg: "unique".into() })
+        })
     }
 }
 
@@ -485,7 +495,7 @@ fn play_refused_create(error_code: Option<&'static str>) -> ScriptedPeer {
 #[tokio::test]
 async fn a_refused_create_reaches_the_caller_only_as_the_extension_passes_it_on() {
     let mut facts: Value = load_str(WORKER_ACTION, Form::A).unwrap_or_else(|e| panic!("{e:?}")).execution;
-    facts["resources"]["Video"]["extensions"]["view"]["access"]["create.Video"] = json!(true);
+    facts["resources"]["Video"]["extensions"]["view"]["access"]["create.Video"] = json!({});
     let caller = Caller { actor_id: Some(1), now: "2026-10-18T00:00:00Z".into() };
     let input = json!({"id":"10"});
     for (ends_with, want) in [
@@ -499,7 +509,16 @@ async fn a_refused_create_reaches_the_caller_only_as_the_extension_passes_it_on(
         let outcome = invoke_write_action(&mut DuplicateHost, &mut peer, &facts, "Video.view", &input, &caller, IdWire::DecimalString).await;
         let Err(error) = outcome else { panic!("{ends_with:?}: a refused create never commits") };
         assert_eq!(error.code, want, "{ends_with:?}");
+        assert_eq!(peer.sent[1]["error"]["code"], "WIRE.ALREADY_EXISTS", "must reach the host's unique refusal");
     }
+
+    // Boolean grants are malformed, not an alternative spelling of an enabled grant.
+    facts["resources"]["Video"]["extensions"]["view"]["access"]["create.Video"] = json!(true);
+    let mut peer = play_refused_create(Some("WIRE.ALREADY_EXISTS"));
+    let outcome = invoke_write_action(&mut DuplicateHost, &mut peer, &facts, "Video.view", &input, &caller, IdWire::DecimalString).await;
+    let Err(error) = outcome else { panic!("malformed grant must not commit") };
+    assert_eq!(error.code, "WIRE.EXTENSION_ERROR");
+    assert_eq!(peer.sent[1]["error"]["code"], "WIRE.ACCESS_NOT_DECLARED");
 }
 
 /// The real fenced session behind the real entry point: validated output commits the same
