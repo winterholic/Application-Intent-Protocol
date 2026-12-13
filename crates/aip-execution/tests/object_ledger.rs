@@ -382,6 +382,8 @@ async fn missing_multipart_id_preserves_charge_until_provider_reconciliation() {
     assert!(ledger.resolve(&mut db.client, &due[0], Outcome::NotYetStored { hold_secs: HOLD }).await.unwrap());
     assert_eq!(ledger.usage(&db.client, "alice").await.unwrap(), Usage { bytes: 8 * MIB, objects: 1 });
     assert_eq!(db.part_rows().await, 1);
+    assert!(!ledger.reconcile_missing_multipart(&db.client, "alice", "big", "up-1").await.unwrap());
+    assert!(ledger.claim_due(&mut db.client, 10, 300).await.unwrap().is_empty(), "repeated abort cannot shorten the hold");
     assert_eq!(ledger.reserve_put(&mut db.client, "alice", "other", 3 * MIB, 600).await.unwrap_err(), Error::QuotaExceeded);
     db.expire_all().await;
     let second = ledger.claim_due(&mut db.client, 10, 300).await.unwrap();
