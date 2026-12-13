@@ -110,7 +110,7 @@ fn split_namespace(text: &str) -> (String, &str) {
 /// Decodes the Socket.IO packet inside an Engine.IO `message`. Binary packet types and the ones only a server sends are errors.
 pub(crate) fn parse_packet(text: &str) -> Result<Packet, &'static str> {
     let Some(kind) = text.bytes().next() else { return Err("empty packet") };
-    let rest = &text[1..];
+    let rest = text.get(1..).ok_or("packet type must be ASCII")?;
     match kind {
         b'0' => {
             let (namespace, payload) = split_namespace(rest);
@@ -197,6 +197,7 @@ pub(crate) fn parse_watch_frame(payload: Option<&Value>) -> Result<WatchFrame, S
 }
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+const CLOSE_TIMEOUT: Duration = Duration::from_millis(250);
 
 fn session_id() -> String {
     use base64::Engine;
@@ -222,7 +223,7 @@ where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
     let frame = CloseFrame { code, reason: reason.to_owned().into() };
-    let _ = tokio::time::timeout(WRITE_TIMEOUT, socket.send(Message::Close(Some(frame)))).await;
+    let _ = tokio::time::timeout(CLOSE_TIMEOUT, socket.send(Message::Close(Some(frame)))).await;
 }
 
 fn connect_error(code: &str) -> String {
@@ -308,7 +309,7 @@ where
             Some(Err(error)) => return Err(error),
             Some(Ok(Message::Text(text))) => text.to_string(),
             Some(Ok(Message::Close(frame))) => {
-                let _ = socket.send(Message::Close(frame)).await;
+                let _ = tokio::time::timeout(CLOSE_TIMEOUT, socket.send(Message::Close(frame))).await;
                 return Ok(());
             }
             Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
@@ -358,13 +359,18 @@ where
                     close(&mut socket, CloseCode::Policy, "WIRE.UNAUTHENTICATED").await;
                     return Ok(());
                 };
-                let verdict = match tokio::time::timeout_at(connect_limit, authenticate(token)).await {
+                let verdict = match tokio::time::timeout_at(connect_limit.min(life_by), authenticate(token)).await {
                     Ok(verdict) => verdict,
                     Err(_) => Err("WIRE.DB_UNAVAILABLE"),
                 };
                 match verdict {
                     Ok(remaining) => {
-                        token_by = Some(Instant::now() + remaining);
+                        let now = Instant::now();
+                        if remaining.is_zero() || now >= life_by || now >= connect_limit {
+                            close(&mut socket, CloseCode::Policy, "connection lifetime").await;
+                            return Ok(());
+                        }
+                        token_by = Some(now + remaining.min(life_by.saturating_duration_since(now)));
                         let sid = session_id();
                         connected_token = Some(token.to_owned());
                         socket_sid = Some(sid.clone());
@@ -398,17 +404,29 @@ where
                 }
                 // Like a Socket.IO server: an event nobody asked an answer for is dropped, whatever its name.
                 let Some(ack) = ack else { continue };
+                let frame_deadline = life_by.min(token_by.unwrap_or(life_by));
+                if Instant::now() >= frame_deadline {
+                    close(&mut socket, CloseCode::Policy, "connection lifetime").await;
+                    return Ok(());
+                }
                 let mut close_after_ack = None;
                 let body = if args[0] == "watch_frame" {
                     match parse_watch_frame(args.get(1)) {
                         Ok(frame) => {
-                            match handle_frame(connected_token.clone().expect("connected token"), socket_sid.clone().expect("connected sid"), frame)
-                                .await
-                            {
-                                Ok(body) => body,
-                                Err(code) => {
+                            match tokio::time::timeout_at(
+                                frame_deadline,
+                                handle_frame(connected_token.clone().expect("connected token"), socket_sid.clone().expect("connected sid"), frame),
+                            ).await {
+                                Ok(Ok(body)) => body,
+                                Ok(Err(code)) => {
                                     close_after_ack = Some(code);
                                     json!({"status":"error","code":code})
+                                }
+                                Err(_) => {
+                                    // A cancelled handler may already have committed. Close
+                                    // without an ACK rather than claim the frame failed.
+                                    close(&mut socket, CloseCode::Policy, "connection lifetime").await;
+                                    return Ok(());
                                 }
                             }
                         }
@@ -417,7 +435,14 @@ where
                 } else {
                     json!({"status":"error","code":"WIRE.BAD_REQUEST","message":"Unknown event"})
                 };
-                send_text(&mut socket, format!("43{ack}[{body}]")).await?;
+                if Instant::now() >= frame_deadline {
+                    close(&mut socket, CloseCode::Policy, "connection lifetime").await;
+                    return Ok(());
+                }
+                match tokio::time::timeout_at(frame_deadline, send_text(&mut socket, format!("43{ack}[{body}]"))).await {
+                    Ok(result) => result?,
+                    Err(_) => return Ok(()),
+                }
                 if let Some(code) = close_after_ack {
                     close(&mut socket, CloseCode::Policy, code).await;
                     return Ok(());
@@ -541,6 +566,12 @@ mod tests {
             }
         }
         base
+    }
+
+    #[test]
+    fn non_ascii_packet_kind_is_rejected_without_panicking() {
+        assert!(parse_packet("한글").is_err());
+        assert!(parse_packet("🚫").is_err());
     }
 
     #[test]
