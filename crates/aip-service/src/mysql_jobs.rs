@@ -3636,8 +3636,8 @@ operation job cacheJob {
         let repeatable = json!({"key":"again","command":"set_ex","value":"[3]","ttl_seconds":60});
         assert_eq!(host.dispatch("redis", "ext:cache:pool", &repeatable).await.unwrap_err(), "WIRE.ADAPTER_UNAVAILABLE");
         assert_eq!(count("PENDING").await, 0);
-        let upsert = json!({"key":"doc","command":"update_one","filter":{"video_id":"1"},"update":{"$setOnInsert":{"video_id":"1"}},"upsert":true});
-        assert_eq!(host.dispatch("mongo", "docs", &upsert).await.unwrap_err(), "WIRE.ADAPTER_UNAVAILABLE");
+        let exact_update = json!({"key":"doc","command":"update_one","filter":{"_id":"1"},"update":{"$set":{"video_id":"1"}},"upsert":false});
+        assert_eq!(host.dispatch("mongo", "docs", &exact_update).await.unwrap_err(), "WIRE.ADAPTER_UNAVAILABLE");
         assert_eq!(count("UNKNOWN").await, 2, "repeatable unavailable writes retain unresolved outcomes");
         // Exercise the actual run-level retry decision, not just dispatch twice under one lease.
         runtime.settle(&lease, Err("WIRE.RETRY_LATER"), true, None, None).await.unwrap();
@@ -3658,7 +3658,7 @@ operation job cacheJob {
             host.dispatch(
                 "mongo",
                 "docs",
-                &json!({"key":"doc","command":"update_one","filter":{"video_id":"2"},"update":{"$setOnInsert":{"video_id":"2"}},"upsert":true})
+                &json!({"key":"doc","command":"update_one","filter":{"_id":"2"},"update":{"$set":{"video_id":"2"}},"upsert":false})
             )
             .await
             .unwrap_err(),
@@ -3670,7 +3670,7 @@ operation job cacheJob {
         assert_eq!(count("UNKNOWN").await, 2, "a later refusal cannot erase an earlier uncertain write");
         store.refuse.store(false, Ordering::SeqCst);
         assert_eq!(host.dispatch("redis", "ext:cache:pool", &repeatable).await.unwrap()["ok"], true);
-        assert_eq!(host.dispatch("mongo", "docs", &upsert).await.unwrap()["ok"], true);
+        assert_eq!(host.dispatch("mongo", "docs", &exact_update).await.unwrap()["ok"], true);
         assert_eq!(written(), before + 2);
 
         // Unreachable: a counter or an insert may or may not have happened. That is recorded and never sent a second time.
@@ -3679,11 +3679,13 @@ operation job cacheJob {
         assert_eq!(host.dispatch("redis", "ext:cache:hits", &counter).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");
         let increment = json!({"key":"inc","command":"update_one","filter":{"video_id":"1"},"update":{"$inc":{"n":1}},"upsert":false});
         assert_eq!(host.dispatch("mongo", "docs", &increment).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");
-        assert_eq!(count("UNKNOWN").await, 2);
+        let broad_delete = json!({"key":"broad-delete","command":"delete_one","filter":{"video_id":{"$in":["1","2"]}}});
+        assert_eq!(host.dispatch("mongo", "docs", &broad_delete).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");
+        assert_eq!(count("UNKNOWN").await, 3);
         // A retryable row must not make other, non-repeatable unknown effects safe to retry.
         let mixed = json!({"key":"mixed","command":"set_ex","value":"[4]","ttl_seconds":60});
         assert_eq!(host.dispatch("redis", "ext:cache:pool", &mixed).await.unwrap_err(), "WIRE.ADAPTER_UNAVAILABLE");
-        assert_eq!(count("UNKNOWN").await, 3);
+        assert_eq!(count("UNKNOWN").await, 4);
         let before = written();
         store.down.store(false, Ordering::SeqCst);
         assert_eq!(
@@ -3692,6 +3694,7 @@ operation job cacheJob {
             "an unknown write is never repeated"
         );
         assert_eq!(host.dispatch("mongo", "docs", &increment).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");
+        assert_eq!(host.dispatch("mongo", "docs", &broad_delete).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");
         assert_eq!(written(), before, "the unknown writes must not be sent again");
         let mut fenced = runtime.begin(&grant(1)).await.unwrap();
         let tx = fenced.as_mut().unwrap();
