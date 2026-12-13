@@ -1243,7 +1243,13 @@ mod tests {
     #[test]
     fn connection_timeout_settings_are_bounded_and_fail_closed() {
         let base = "mysql://reader:secret@localhost/facereview?";
-        for query in ["connect_timeout=0", "connect_timeout=31", "connect_timeout=invalid", "connect_timeout=18446744073709551615", "connect_timeout=2&connect-timeout=3"] {
+        for query in [
+            "connect_timeout=0",
+            "connect_timeout=31",
+            "connect_timeout=invalid",
+            "connect_timeout=18446744073709551615",
+            "connect_timeout=2&connect-timeout=3",
+        ] {
             assert!(MysqlDriverConfig::parse_url(&format!("{base}{query}")).is_err(), "{query}");
         }
         assert_eq!(MysqlDriverConfig::parse_url(&format!("{base}connect_timeout=1")).unwrap().connect_timeout_ms, 1000);
