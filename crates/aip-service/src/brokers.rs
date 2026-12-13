@@ -261,19 +261,24 @@ fn provider_groups(config: aip_execution::brokers::BrokerConfig) -> Result<Vec<a
 
     config.validate().map_err(|_| "invalid broker configuration before grouping")?;
     let BrokerConfig { providers, outbound, inbound } = config;
-    Ok(providers.into_iter().map(|provider| {
-        let name = match &provider {
-            ProviderConfig::Kafka(config) => &config.name,
-            ProviderConfig::RabbitMq(config) => &config.name,
-        };
-        let outbound = outbound.iter().filter(|route| {
-            match &route.destination {
-                Destination::Kafka { provider, .. } | Destination::RabbitMq { provider, .. } => provider == name,
-            }
-        }).cloned().collect();
-        let inbound = inbound.iter().filter(|route| &route.provider == name).cloned().collect();
-        BrokerConfig { providers: vec![provider], outbound, inbound }
-    }).collect())
+    Ok(providers
+        .into_iter()
+        .map(|provider| {
+            let name = match &provider {
+                ProviderConfig::Kafka(config) => &config.name,
+                ProviderConfig::RabbitMq(config) => &config.name,
+            };
+            let outbound = outbound
+                .iter()
+                .filter(|route| match &route.destination {
+                    Destination::Kafka { provider, .. } | Destination::RabbitMq { provider, .. } => provider == name,
+                })
+                .cloned()
+                .collect();
+            let inbound = inbound.iter().filter(|route| &route.provider == name).cloned().collect();
+            BrokerConfig { providers: vec![provider], outbound, inbound }
+        })
+        .collect())
 }
 
 #[cfg(feature = "external-brokers")]
@@ -438,10 +443,7 @@ async fn run_provider(
 }
 
 #[cfg(feature = "external-brokers")]
-async fn connect_relay(
-    config: aip_execution::brokers::BrokerConfig,
-    database_url: &str,
-) -> Result<RelayConnection, &'static str> {
+async fn connect_relay(config: aip_execution::brokers::BrokerConfig, database_url: &str) -> Result<RelayConnection, &'static str> {
     let relay = tokio::time::timeout(std::time::Duration::from_secs(10), aip_execution::brokers::Relay::connect(config))
         .await
         .map_err(|_| "broker connection deadline exceeded")?
@@ -675,20 +677,30 @@ mod tests {
             "poll_ms":50
         })).unwrap();
         let mut worker = Worker::start(config, format!("{database_url} application_name={application}"), schema.clone()).await.unwrap();
-        let initial: Vec<i32> = db.query("SELECT pid FROM pg_stat_activity WHERE application_name=$1", &[&application])
-            .await.unwrap().iter().map(|row| row.get(0)).collect();
+        let initial: Vec<i32> = db
+            .query("SELECT pid FROM pg_stat_activity WHERE application_name=$1", &[&application])
+            .await
+            .unwrap()
+            .iter()
+            .map(|row| row.get(0))
+            .collect();
         assert_eq!(initial.len(), 2, "one owned database connection per provider");
         let store = MessageStore::new(&schema).unwrap();
         let enqueue = |queue: &str, key: &str| NewMessage {
-            owner: "isolation-owner".into(), queue: queue.into(), key: key.into(), payload: json!({"key":key}),
-            max_deliveries: 1, ttl_ms: 60_000, delay_ms: 0,
+            owner: "isolation-owner".into(),
+            queue: queue.into(),
+            key: key.into(),
+            payload: json!({"key":key}),
+            max_deliveries: 1,
+            ttl_ms: 60_000,
+            delay_ms: 0,
         };
         let failed = store.enqueue(&*db, enqueue("bad", "bad")).await.unwrap();
         let failed_id = uuid::Uuid::parse_str(&failed.id).unwrap();
         let started = Instant::now();
         loop {
-            let row = db.query_one(&format!("SELECT state,last_error,lease_epoch FROM {schema}.aip_messages WHERE id=$1"), &[&failed_id])
-                .await.unwrap();
+            let row =
+                db.query_one(&format!("SELECT state,last_error,lease_epoch FROM {schema}.aip_messages WHERE id=$1"), &[&failed_id]).await.unwrap();
             let state: String = row.get(0);
             let error: Option<String> = row.get(1);
             let epoch: i64 = row.get(2);
@@ -704,8 +716,7 @@ mod tests {
         let healthy_id = uuid::Uuid::parse_str(&healthy.id).unwrap();
         let started = Instant::now();
         loop {
-            let state: String = db.query_one(&format!("SELECT state FROM {schema}.aip_messages WHERE id=$1"), &[&healthy_id])
-                .await.unwrap().get(0);
+            let state: String = db.query_one(&format!("SELECT state FROM {schema}.aip_messages WHERE id=$1"), &[&healthy_id]).await.unwrap().get(0);
             if state == "ACKED" {
                 break;
             }
@@ -713,12 +724,16 @@ mod tests {
             assert!(started.elapsed() < Duration::from_secs(10), "healthy provider did not publish: {state}");
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        let remaining: Vec<i32> = db.query("SELECT pid FROM pg_stat_activity WHERE application_name=$1", &[&application])
-            .await.unwrap().iter().map(|row| row.get(0)).collect();
+        let remaining: Vec<i32> = db
+            .query("SELECT pid FROM pg_stat_activity WHERE application_name=$1", &[&application])
+            .await
+            .unwrap()
+            .iter()
+            .map(|row| row.get(0))
+            .collect();
         assert_eq!(remaining.iter().filter(|pid| initial.contains(pid)).count(), 1, "only the failed provider's connection may be replaced");
         assert!(tokio::time::timeout(Duration::from_millis(20), worker.wait()).await.is_err());
         worker.shutdown().await.unwrap();
         db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
     }
-
 }
