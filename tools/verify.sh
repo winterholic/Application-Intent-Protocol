@@ -110,6 +110,7 @@ node --test \
   spikes/spike-v6-transport/client/aggregate.test.ts \
   spikes/spike-v6-transport/client/grouped-report.test.ts \
   product/tests/fixtures/expr-apps/lib/results.test.mjs \
+  product/tests/fixtures/expr-apps/lib/evidence.test.mjs \
   product/tests/fixtures/expr-apps/lib/service-process.test.mjs \
   plan-docs/backend-capability/check-crosswalk.test.mjs \
   plan-docs/backend-capability/status-report.test.mjs \
