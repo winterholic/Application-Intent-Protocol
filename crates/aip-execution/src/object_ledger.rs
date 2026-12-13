@@ -435,9 +435,7 @@ impl ObjectLedger {
         let (size, hold) = match outcome {
             Outcome::Stored(size) => (Some(checked_bytes(size)?), None),
             Outcome::Absent => (None, None),
-            Outcome::NotYetStored { hold_secs } if due.state == State::Pending && !due.settling => {
-                (None, Some(checked_secs(hold_secs)?))
-            }
+            Outcome::NotYetStored { hold_secs } if due.state == State::Pending && !due.settling => (None, Some(checked_secs(hold_secs)?)),
             Outcome::NotYetStored { .. } => (None, None),
         };
         let tx = client.transaction().await?;
