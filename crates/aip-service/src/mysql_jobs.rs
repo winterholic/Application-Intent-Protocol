@@ -1857,6 +1857,10 @@ impl JobHost {
                 Ok(value) => Ok(value),
                 // Sending the same write again leaves the same data, so the extension may catch this and retry under the same key.
                 Err("WIRE.ADAPTER_UNAVAILABLE") => Err(None),
+                // A write may have succeeded before receipt encoding failed.
+                // Leave its committed PENDING intent intact; do not mark a
+                // definite refusal or advertise automatic recovery.
+                Err("WIRE.EFFECT_UNKNOWN") => return Err("WIRE.EFFECT_UNKNOWN"),
                 Err(code) => Err(Some(code)),
             };
             let mut fenced = rt.begin(&self.grant).await?;
@@ -1883,8 +1887,8 @@ impl JobHost {
                 Err(Some(code)) => {
                     // A definite refusal may be retried, but never with a different request under this key.
                     tx.exec_drop(
-                        format!("UPDATE {table} SET state='FAILED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND state='PENDING'"),
-                        (json!({"code":code,"retryableNative":true}).to_string(), &run, &effect),
+                        format!("UPDATE {table} SET state='FAILED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state='PENDING'"),
+                        (json!({"code":code,"retryableNative":true}).to_string(), &run, &effect, &digest),
                     )
                     .await
                     .map_err(db)?;
