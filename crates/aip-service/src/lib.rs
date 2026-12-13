@@ -85,6 +85,9 @@ pub enum Command {
         file: PathBuf,
         #[arg(long)]
         name: String,
+        /// Optional JSON input record; validated locally without invoking the operation.
+        #[arg(long)]
+        input: Option<PathBuf>,
         #[arg(long, value_enum, default_value = "decimal")]
         wire: Wire,
     },
@@ -1376,9 +1379,18 @@ fn explain_read(facts: &Value, request: &Value, wire: Wire, actor: Option<i64>, 
     Ok(report)
 }
 
-fn explain_operation(facts: &Value, name: &str, wire: Wire) -> Result<Value, Value> {
+fn explain_operation(facts: &Value, name: &str, wire: Wire, input: Option<&Value>) -> Result<Value, Value> {
     let descriptors = spike_v5_sdk::operation_descriptors(facts);
     let descriptor = descriptors.get(name).ok_or_else(|| error("WIRE.NOT_EXPOSED", "Operation is not declared in this definition"))?;
+    let durable = descriptor["lifetime"] == "durable";
+    if let Some(input) = input {
+        let validated = if durable {
+            spike_v4_worker::validate_job(facts, name, input, wire.id_wire())
+        } else {
+            spike_v4_worker::validate_operation(facts, name, input, wire.id_wire())
+        };
+        validated.map_err(|reject| error(reject.code, "Operation input validation rejected the record"))?;
+    }
     Ok(json!({
         "ok":true,"reportVersion":"aip-operation-plan/1","scope":"local-definition",
         "name":name,"idWire":wire.id_wire().label(),
@@ -1386,9 +1398,10 @@ fn explain_operation(facts: &Value, name: &str, wire: Wire) -> Result<Value, Val
         "executionDigest":spike_v1_fixture::digest(facts),
         "contract":descriptor,
         "executed":false,"authorizationChecked":false,"deploymentChecked":false,
-        "inputValidated":false,"costMeasured":false,
+        "inputValidated":input.is_some(),"costMeasured":false,
+        "outputValidated":false,"workerChecked":false,"requestEnvelopeChecked":false,
         "availabilityScope":"declared-only","adapterChecked":false,"dependenciesChecked":false,
-        "idempotencyKeyRequired":descriptor["lifetime"] == "durable"
+        "idempotencyKeyRequired":durable
     }))
 }
 
@@ -1436,9 +1449,15 @@ pub async fn run(command: Command) -> Result<Value, Value> {
             let request = serde_json::from_str(&source).map_err(|e| json_error("BAD_REQUEST", "요청 JSON 형식 오류", &e))?;
             explain_read(&facts, &request, wire, actor, &now, sql)
         }
-        Command::ExplainOperation { file, name, wire } => {
+        Command::ExplainOperation { file, name, input, wire } => {
             let facts = load(&file, false)?.output.execution;
-            explain_operation(&facts, &name, wire)
+            let record = input
+                .map(|path| {
+                    let source = read_bounded(&path, spike_v6_transport::MAX_BODY, "REQUEST_IO")?;
+                    serde_json::from_str::<Value>(&source).map_err(|_| error("BAD_REQUEST", "Operation input JSON is invalid"))
+                })
+                .transpose()?;
+            explain_operation(&facts, &name, wire, record.as_ref())
         }
         Command::Gen { file, wire, out, sdk_import, lang, read_only } => {
             let facts = load(&file, false)?.output.execution;
@@ -3527,7 +3546,7 @@ operation read textLength {
 }
 "#;
         let facts = spike_v1_fixture::load_str(source, spike_v1_fixture::Form::A).expect("operation fixture").execution;
-        let report = explain_operation(&facts, "textLength", Wire::Decimal).expect("declared operation");
+        let report = explain_operation(&facts, "textLength", Wire::Decimal, None).expect("declared operation");
         let catalog = definition_catalog(&facts, Wire::Decimal);
         assert_eq!(report["contract"], catalog["operations"]["textLength"]);
         assert_eq!(report["contractFingerprint"], catalog["contractFingerprint"]);
@@ -3536,7 +3555,7 @@ operation read textLength {
             assert_eq!(report[key], false);
         }
         assert!(!report.to_string().contains("compute.textLength"));
-        assert_eq!(explain_operation(&facts, "missing", Wire::Decimal).expect_err("unknown operation")["code"], "WIRE.NOT_EXPOSED");
+        assert_eq!(explain_operation(&facts, "missing", Wire::Decimal, None).expect_err("unknown operation")["code"], "WIRE.NOT_EXPOSED");
     }
 
     #[test]
