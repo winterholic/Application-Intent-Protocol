@@ -198,40 +198,34 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     const scope = eventScope?.();
     let consecutiveFailures = 0;
     while (!signal?.aborted) {
-      scope?.throwIfAborted();
+      if (scope?.aborted) return;
       let page: EventPage;
       try {
         page = await readEvents(stream, { after, limit: 100 });
         consecutiveFailures = 0;
       } catch (cause) {
         if (signal?.aborted) return;
-        scope?.throwIfAborted();
+        if (scope?.aborted) return;
         if (!retryableEventError(cause) || consecutiveFailures >= 5) throw cause;
         consecutiveFailures++;
         const backoffMs = Math.min(intervalMs * 2 ** (consecutiveFailures - 1), 5000);
-        if (!await wait(backoffMs, signal, scope)) {
-          if (!signal?.aborted) scope?.throwIfAborted();
-          return;
-        }
+        if (!await wait(backoffMs, signal, scope)) return;
         continue;
       }
       if (signal?.aborted) return;
-      scope?.throwIfAborted();
+      if (scope?.aborted) return;
       if (page.events.length === 0) {
         after = page.cursor;
-        if (!await wait(intervalMs, signal, scope)) {
-          if (!signal?.aborted) scope?.throwIfAborted();
-          return;
-        }
+        if (!await wait(intervalMs, signal, scope)) return;
         continue;
       }
       for (const event of page.events) {
         if (signal?.aborted) return;
-        scope?.throwIfAborted();
+        if (scope?.aborted) return;
         after = event.cursor;
         yield deepFreeze(event) as JobEvent;
         if (signal?.aborted) return;
-        scope?.throwIfAborted();
+        if (scope?.aborted) return;
       }
       // The page cursor is authoritative after all events were delivered.
       after = page.cursor;
