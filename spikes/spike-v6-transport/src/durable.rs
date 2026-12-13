@@ -932,7 +932,7 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
                         let pending: bool = tx
                             .query_one(
                                 &format!(
-                                    "SELECT EXISTS(SELECT 1 FROM {s}.aip_effects WHERE run_id=$1::text::uuid AND state IN ('PENDING','UNKNOWN'))"
+                                    "SELECT EXISTS(SELECT 1 FROM {s}.aip_effects e JOIN {s}.aip_jobs j ON j.id=e.run_id WHERE e.run_id=$1::text::uuid AND {})", crate::relational_jobs::PG_UNSETTLED_EFFECT
                                 ),
                                 &[&id],
                             )
@@ -1675,7 +1675,7 @@ async fn settle_attempt(
     }
     if let Some((_, prior_error)) = observed.filter(|(state, _)| state == "CANCEL_REQUESTED") {
         let pending = tx
-            .query_one(&format!("SELECT EXISTS(SELECT 1 FROM {s}.aip_effects WHERE run_id=$1 AND state IN ('PENDING','UNKNOWN'))"), &[&lease.run_id])
+            .query_one(&format!("SELECT EXISTS(SELECT 1 FROM {s}.aip_effects e JOIN {s}.aip_jobs j ON j.id=e.run_id WHERE e.run_id=$1 AND {})", crate::relational_jobs::PG_UNSETTLED_EFFECT), &[&lease.run_id])
             .await;
         let (state, code, updated) = match pending {
             Ok(row) if cancellation_can_be_confirmed(result, row.get::<_, bool>(0)) => {
@@ -1730,7 +1730,7 @@ async fn settle_attempt(
     // Authorization refusal must not erase the evidence of a previously sent
     // effect. This also covers recovered attempts refused before worker spawn.
     let pending = match tx
-        .query_one(&format!("SELECT EXISTS(SELECT 1 FROM {s}.aip_effects WHERE run_id=$1 AND state IN ('PENDING','UNKNOWN'))"), &[&lease.run_id])
+        .query_one(&format!("SELECT EXISTS(SELECT 1 FROM {s}.aip_effects e JOIN {s}.aip_jobs j ON j.id=e.run_id WHERE e.run_id=$1 AND {})", crate::relational_jobs::PG_UNSETTLED_EFFECT), &[&lease.run_id])
         .await
     {
         Ok(row) => row.get::<_, bool>(0),
