@@ -26,6 +26,10 @@ export type BrowserEventSocket = Readonly<{
 }>;
 
 const CURSOR = /^(0|[1-9][0-9]{0,18})$/;
+const MAX_CURSOR = 9_223_372_036_854_775_807n;
+function validCursor(value: unknown): value is string {
+  return typeof value === "string" && CURSOR.exec(value)?.[0] === value && BigInt(value) <= MAX_CURSOR;
+}
 const FINGERPRINT = /^[a-f0-9]{64}$/;
 const MAX_TOKEN_LENGTH = 4096;
 const MAX_AUTH_TIMEOUT_MS = 30_000;
@@ -53,7 +57,7 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
   if (!options || typeof options.token !== "string" || options.token.length === 0 || options.token.length > MAX_TOKEN_LENGTH ||
       !Number.isSafeInteger(options.sessionExpiresAtMs) || options.sessionExpiresAtMs <= Date.now() ||
       !options.subscription || typeof options.subscription.stream !== "string" || options.subscription.stream.length < 1 || options.subscription.stream.length > 128 ||
-      typeof options.subscription.after !== "string" || !CURSOR.test(options.subscription.after) ||
+      !validCursor(options.subscription.after) ||
       typeof options.subscription.contractFingerprint !== "string" || !FINGERPRINT.test(options.subscription.contractFingerprint)) {
     throw clientError(options?.sessionExpiresAtMs <= Date.now() ? "WIRE.TOKEN_EXPIRED" : "WIRE.BAD_VALUE", "WebSocket 인증 또는 구독 값이 잘못되었습니다");
   }
@@ -167,12 +171,12 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
       send({ type: "subscribe", ...subscription });
       return;
     }
-    if (value.type !== "event" || typeof value.cursor !== "string" || !CURSOR.test(value.cursor) || !Object.hasOwn(value, "payload")) {
+    if (value.type !== "event" || !validCursor(value.cursor) || !Object.hasOwn(value, "payload")) {
       fail("CLIENT.PROTOCOL_ERROR", "WebSocket 이벤트 응답이 잘못되었습니다");
       return;
     }
-    if (BigInt(value.cursor) <= BigInt(cursor)) {
-      fail("CLIENT.PROTOCOL_ERROR", "WebSocket 이벤트 cursor가 증가하지 않음");
+    if (BigInt(value.cursor) !== BigInt(cursor) + 1n) {
+      fail("CLIENT.PROTOCOL_ERROR", "WebSocket 이벤트 cursor가 연속하지 않음");
       return;
     }
     cursor = value.cursor;
