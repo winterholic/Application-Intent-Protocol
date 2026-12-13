@@ -782,6 +782,21 @@ fn decimal_aggregate_descriptors(facts: &Value) -> serde_json::Map<String, Value
     items
 }
 
+/// Declared standalone aggregate output types for offline author tooling.
+/// This is not an authorization or adapter support check.
+pub fn aggregate_contract_descriptors(facts: &Value) -> Value {
+    let mut items = serde_json::Map::new();
+    for (resource, rf) in facts["resources"].as_object().into_iter().flatten() {
+        for name in rf["exposeAggregates"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            let aggregate = &rf["aggregates"][name];
+            if let Some(ty) = aggregate["ty"].as_str() {
+                items.insert(format!("{resource}.{name}"), serde_json::json!({"ty":ty,"output":scalar_descriptor(facts, ty, false)}));
+            }
+        }
+    }
+    Value::Object(items)
+}
+
 fn decimal_aggregate_binding_field(facts: &Value) -> &'static str {
     if decimal_aggregate_descriptors(facts).is_empty() {
         ""
