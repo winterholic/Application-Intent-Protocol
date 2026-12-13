@@ -408,6 +408,8 @@ fn explain_write_cli_accepts_inner_request_and_rejects_envelopes_without_a_datab
     assert!(success.stderr.is_empty());
     let report: Value = serde_json::from_slice(&success.stdout).unwrap();
     assert_eq!(report["plan"]["targetCount"], 1);
+    assert_eq!(report["plan"]["cacheInvalidationTags"], serde_json::json!(["Item"]));
+    assert_eq!(report["plan"]["effectsObserved"], false);
     assert_eq!(report["executed"], false);
     assert_eq!(report["authorizationChecked"], false);
     assert!(!report.to_string().contains("876543210987654321"));
