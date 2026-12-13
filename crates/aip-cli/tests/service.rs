@@ -432,15 +432,7 @@ fn explain_extension_cli_validates_public_input_without_worker_or_database() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("input.json");
     let definition = recruitment();
-    let args = [
-        "service",
-        "explain-extension",
-        definition.to_str().unwrap(),
-        "--name",
-        "Recruitment.stats",
-        "--input",
-        input.to_str().unwrap(),
-    ];
+    let args = ["service", "explain-extension", definition.to_str().unwrap(), "--name", "Recruitment.stats", "--input", input.to_str().unwrap()];
     std::fs::write(&input, r#"{"clubId":"876543210987654321"}"#).unwrap();
     let result = aip(&args);
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
