@@ -747,10 +747,7 @@ impl Relay {
                         Ok(()) => false,
                         Err(RelayError::ImportRejected) => true,
                         Err(error) => {
-                            delivery
-                                .nack(BasicNackOptions { requeue: true, ..BasicNackOptions::default() })
-                                .await
-                                .map_err(|_| RelayError::OffsetCommitUncertain)?;
+                            bounded_settlement(*timeout, delivery.nack(BasicNackOptions { requeue: true, ..BasicNackOptions::default() })).await?;
                             return Err(error);
                         }
                     },
@@ -759,7 +756,7 @@ impl Relay {
                 if rejected {
                     publish_quarantine(providers, route, &key, &delivery.data).await?;
                 }
-                delivery.ack(BasicAckOptions::default()).await.map_err(|_| RelayError::OffsetCommitUncertain)?;
+                bounded_settlement(*timeout, delivery.ack(BasicAckOptions::default())).await?;
                 Ok(true)
             }
         }
@@ -776,6 +773,15 @@ impl Relay {
             }
             _ => Err(RelayError::InvalidConfiguration),
         }
+    }
+}
+
+// A timeout does not prove the broker failed to settle the delivery. Reconnect
+// rather than polling another delivery on a channel with an uncertain outcome.
+async fn bounded_settlement<T, E>(timeout: Duration, settlement: impl std::future::Future<Output = Result<T, E>>) -> Result<(), RelayError> {
+    match tokio::time::timeout(timeout, settlement).await {
+        Ok(Ok(_)) => Ok(()),
+        _ => Err(RelayError::OffsetCommitUncertain),
     }
 }
 
@@ -898,6 +904,17 @@ fn kafka_client_config(config: &KafkaConfig) -> ClientConfig {
 #[cfg(test)]
 mod quarantine_tests {
     use super::*;
+    #[tokio::test]
+    async fn settlement_timeout_and_transport_error_remain_uncertain() {
+        let timeout = Duration::from_millis(10);
+        assert_eq!(bounded_settlement(timeout, async { Ok::<(), ()>(()) }).await, Ok(()));
+        assert_eq!(bounded_settlement(timeout, async { Err::<(), ()>(()) }).await, Err(RelayError::OffsetCommitUncertain));
+        assert_eq!(
+            bounded_settlement(timeout, std::future::pending::<Result<(), ()>>()).await,
+            Err(RelayError::OffsetCommitUncertain)
+        );
+    }
+
     #[test]
     fn oversized_poison_messages_have_a_bounded_dead_letter_envelope() {
         let raw = vec![b'x'; 2 << 20];
