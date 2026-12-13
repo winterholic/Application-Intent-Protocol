@@ -9,7 +9,7 @@
 //! the runtime refuses, and running the same apply again converges.
 use super::*;
 use crate::mysql_catalog::{CatalogDefault, CatalogError, LogicalType};
-use crate::mysql_driver::{META_TABLE, MysqlDriver, begin_meta_bootstrap, catalog_fingerprint_on_conn, validate_ident};
+use crate::mysql_driver::{META_TABLE, MysqlDriver, begin_meta_bootstrap, catalog_fingerprint_on_conn, pin_bound_tables_on_conn, validate_ident};
 use crate::mysql_external::view_statements;
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn, Row, TxOpts, from_row_opt};
@@ -298,15 +298,46 @@ async fn validate(
     Ok(())
 }
 
+#[derive(Debug, PartialEq, Eq)]
 struct Marker {
     facts: Value,
     facts_digest: String,
+    structure_digest: String,
     status: String,
     runtime_wire: Option<String>,
+    ddl_digest: Option<String>,
+    generator_version: Option<i32>,
+}
+
+impl Marker {
+    fn pristine_interruption(&self) -> bool {
+        self.status == "MIGRATING" && self.facts.is_null() && self.facts_digest.is_empty()
+            && self.structure_digest.is_empty() && self.runtime_wire.is_none()
+            && self.ddl_digest.is_none() && self.generator_version.is_none()
+    }
+
+    fn verify_ready(&self, schema: &str, mapping: &Mapping, live_structure: &str) -> Result<(), Value> {
+        if self.status != "READY" || self.generator_version != Some(1)
+            || self.facts_digest != digest(&self.facts)
+            || self.facts["externalStorage"]["mode"] != MODE
+            || self.facts["externalStorage"]["mapping"] != json!(mapping)
+            || self.facts["externalStorage"]["structureDigest"].as_str() != Some(self.structure_digest.as_str())
+        {
+            return Err(err("WIRE.SCHEMA_MISMATCH", "기존 외부 채택 marker의 무결성 불일치"));
+        }
+        let ddl = digest(&json!(view_statements(schema, &self.facts, mapping).map_err(from_catalog)?));
+        if self.ddl_digest.as_deref() != Some(ddl.as_str()) {
+            return Err(err("WIRE.SCHEMA_MISMATCH", "기존 외부 채택 DDL digest 불일치"));
+        }
+        if self.structure_digest != live_structure {
+            return Err(err("WIRE.DEPLOYMENT_CHANGED", "원본 schema drift: 기존 채택을 자동으로 덮어쓰지 않음"));
+        }
+        Ok(())
+    }
 }
 
 /// The deployment marker, or `None` when the AIP schema or its marker row does not exist yet.
-async fn marker(conn: &mut Conn, meta_schema: &str) -> Result<Option<Marker>, Value> {
+async fn marker<Q: Queryable>(conn: &mut Q, meta_schema: &str, lock: bool) -> Result<Option<Marker>, Value> {
     let exists: Option<(String,)> = conn
         .exec_first("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?", (meta_schema, META_TABLE))
         .await
@@ -314,24 +345,27 @@ async fn marker(conn: &mut Conn, meta_schema: &str) -> Result<Option<Marker>, Va
     if exists.is_none() {
         return Ok(None);
     }
-    let row: Option<(String, String, Option<String>, Option<String>)> = conn
+    type MarkerRow = (String, String, String, Option<String>, Option<String>, Option<String>, Option<i32>);
+    let suffix = if lock { " FOR UPDATE" } else { "" };
+    let row: Option<MarkerRow> = conn
         .query_first(format!(
-            "SELECT facts_digest, status, CAST(facts AS CHAR), runtime_wire FROM `{meta_schema}`.`{META_TABLE}` WHERE singleton = 1"
+            "SELECT facts_digest, schema_sha256, status, CAST(facts AS CHAR), runtime_wire, ddl_digest, generator_version FROM `{meta_schema}`.`{META_TABLE}` WHERE singleton = 1{suffix}"
         ))
         .await
         .map_err(|_| failure("배포 marker 조회 실패"))?;
-    let Some((facts_digest, status, facts, runtime_wire)) = row else { return Ok(None) };
+    let Some((facts_digest, structure_digest, status, facts, runtime_wire, ddl_digest, generator_version)) = row else { return Ok(None) };
     let facts = match facts {
         Some(text) => serde_json::from_str(&text).map_err(|_| err("WIRE.SCHEMA_MISMATCH", "marker facts를 읽을 수 없음"))?,
         None => Value::Null,
     };
-    Ok(Some(Marker { facts, facts_digest, status, runtime_wire }))
+    Ok(Some(Marker { facts, facts_digest, structure_digest, status, runtime_wire, ddl_digest, generator_version }))
 }
 
 struct Plan {
     value: Value,
     deployed: Value,
     structure: String,
+    source_tables: Vec<String>,
     old: Option<Marker>,
 }
 
@@ -339,11 +373,20 @@ async fn derive(conn: &mut Conn, driver_mariadb: bool, meta_schema: &str, facts:
     let fingerprint = catalog_fingerprint_on_conn(conn, &mapping.schema, driver_mariadb).await.map_err(from_catalog)?;
     validate(conn, meta_schema, facts, mapping, &fingerprint.catalog).await?;
     let structure = fingerprint.digest;
+    let source_tables = fingerprint.catalog.keys().cloned().collect();
     let mut deployed = facts.clone();
     deployed["externalStorage"] = json!({"mapping": mapping, "structureDigest": structure, "mode": MODE});
-    // A marker that never reached READY is an interrupted adoption: it is not a deployment and is rebuilt from scratch.
-    let old = marker(conn, meta_schema).await?.filter(|marker| marker.status == "READY");
+    // Only an empty first-bootstrap marker is recoverable as a fresh adoption.
+    // A non-READY marker with deployed facts must never be silently overwritten.
+    let old = match marker(conn, meta_schema, false).await? {
+        Some(marker) if marker.pristine_interruption() => None,
+        Some(marker) if marker.status == "READY" => Some(marker),
+        Some(_) => return Err(err("WIRE.SCHEMA_MISMATCH", "기존 배포 marker가 미확정 상태임; 복구 확인 필요")),
+        None => None,
+    };
     if let Some(old) = &old {
+        old.verify_ready(meta_schema, mapping, &structure)?;
+        verify_journal(conn, meta_schema, &old.facts_digest).await?;
         let old_facts = &old.facts;
         if old_facts["externalStorage"]["mode"] != MODE
             || old_facts["externalStorage"]["mapping"] != json!(mapping)
@@ -370,7 +413,30 @@ async fn derive(conn: &mut Conn, driver_mariadb: bool, meta_schema: &str, facts:
         "ok": true, "mode": "external", "schema": meta_schema, "sourceSchema": mapping.schema, "facts": deployed, "wire": wire,
         "digest": plan_digest, "businessDDL": [], "structureDigest": structure, "oldFactsDigest": old_digest, "factsDigest": digest(&deployed),
     });
-    Ok(Plan { value, deployed, structure, old })
+    Ok(Plan { value, deployed, structure, source_tables, old })
+}
+
+async fn verify_journal<Q: Queryable>(conn: &mut Q, schema: &str, facts_digest: &str) -> Result<(), Value> {
+    let latest: Option<String> = conn.query_first(format!("SELECT new_digest FROM `{schema}`.`{JOURNAL_TABLE}` ORDER BY id DESC LIMIT 1"))
+        .await.map_err(|_| failure("채택 journal 조회 실패"))?;
+    if latest.as_deref() != Some(facts_digest) {
+        return Err(err("WIRE.SCHEMA_MISMATCH", "외부 채택 marker와 journal 불일치"));
+    }
+    Ok(())
+}
+
+async fn verify_source_snapshot<Q: Queryable>(conn: &mut Q, mariadb: bool, schema: &str, plan: &Plan) -> Result<(), Value> {
+    let tables: Vec<_> = plan.source_tables.iter().map(|table| (schema.to_owned(), table.clone())).collect();
+    for (schema, table) in &tables {
+        validate_ident("source schema", schema).map_err(from_catalog)?;
+        validate_ident("source table", table).map_err(from_catalog)?;
+    }
+    pin_bound_tables_on_conn(conn, &tables).await.map_err(from_catalog)?;
+    let live = catalog_fingerprint_on_conn(conn, schema, mariadb).await.map_err(from_catalog)?;
+    if live.digest != plan.structure || live.catalog.keys().ne(plan.source_tables.iter()) {
+        return Err(err("PLAN_CHANGED", "채택 중 원본 schema 구조가 바뀜"));
+    }
+    Ok(())
 }
 
 fn prepare(meta_schema: &str, facts: &Value, wire: &str) -> Result<&'static str, Value> {
@@ -385,6 +451,8 @@ async fn connect(driver: &MysqlDriver) -> Result<Conn, Value> {
     let mut conn = driver.get_conn_with_timeout().await.map_err(|_| unavailable("MySQL 연결 실패"))?;
     // Catalog statistics are cached by default; the plan digest must see the DDL that just ran.
     let _ = conn.query_drop("SET SESSION information_schema_stats_expiry = 0").await;
+    conn.query_drop("SET SESSION lock_wait_timeout = 2, innodb_lock_wait_timeout = 2")
+        .await.map_err(|_| failure("채택 lock budget 설정 실패"))?;
     Ok(conn)
 }
 
@@ -450,6 +518,11 @@ async fn apply_locked(
         install_additive(conn, meta_schema).await?;
         // Policy-only update: shapes are unchanged, so the views stay. Marker and journal change in one transaction.
         let mut tx = conn.start_transaction(TxOpts::default()).await.map_err(|_| failure("정책 갱신 transaction 실패"))?;
+        verify_source_snapshot(&mut tx, driver.is_mariadb(), &mapping.schema, &plan).await?;
+        if marker(&mut tx, meta_schema, true).await?.as_ref() != Some(old) {
+            return Err(err("PLAN_CHANGED", "채택 중 기존 marker가 바뀜"));
+        }
+        verify_journal(&mut tx, meta_schema, &old.facts_digest).await?;
         tx.exec_drop(
             format!("UPDATE `{meta_schema}`.`{META_TABLE}` SET facts = ?, facts_digest = ?, ddl_digest = ? WHERE singleton = 1"),
             (facts_text.as_str(), facts_digest.as_str(), ddl_digest.as_str()),
@@ -472,12 +545,14 @@ async fn apply_locked(
             .await
             .map_err(|_| failure("테이블/컬럼 매핑 view 생성 실패(원본 SELECT 권한과 CREATE VIEW 권한 필요)"))?;
     }
-    // The structure is read again after the DDL above: it is what the runtime fence compares every request against.
-    let structure = catalog_fingerprint_on_conn(conn, &mapping.schema, driver.is_mariadb()).await.map_err(from_catalog)?.digest;
-    if structure != plan.structure {
-        return Err(err("PLAN_CHANGED", "채택 중 원본 schema 구조가 바뀜"));
-    }
+    // Pin and recheck the source inside the publishing transaction, not
+    // in a separate autocommit catalog read before it.
     let mut tx = conn.start_transaction(TxOpts::default()).await.map_err(|_| failure("채택 확정 transaction 실패"))?;
+    verify_source_snapshot(&mut tx, driver.is_mariadb(), &mapping.schema, &plan).await?;
+    if !marker(&mut tx, meta_schema, true).await?.is_some_and(|marker| marker.pristine_interruption()) {
+        return Err(err("PLAN_CHANGED", "채택 중 bootstrap marker가 바뀜"));
+    }
+    let structure = &plan.structure;
     tx.exec_drop(
         format!(
             "UPDATE `{meta_schema}`.`{META_TABLE}` SET facts = ?, facts_digest = ?, schema_sha256 = ?, ddl_digest = ?, runtime_wire = ?, generator_version = 1, status = 'READY' \
