@@ -324,6 +324,8 @@ pub struct MetricsSnapshot {
     pub pool_in_flight: Vec<(String, u64)>,
     pub pool_phase_durations: Vec<DurationHistogramData>,
     pub mysql_pool_acquisitions: Vec<((String, String), u64)>,
+    pub mysql_pool_in_flight: Vec<(String, u64)>,
+    pub mysql_pool_acquisition_durations: Vec<DurationHistogramData>,
     pub maintenance_outcomes: Vec<((String, String, String), u64)>,
     pub settlement_events: Vec<((String, String), u64)>,
     pub otlp_spans_dropped: u64,
@@ -340,12 +342,15 @@ pub struct MetricsSnapshot {
 pub fn snapshot() -> MetricsSnapshot {
     let Ok(registry) = REGISTRY.lock() else { return MetricsSnapshot::default() };
     let (pool_in_flight, pool_phase_durations) = pool_phase_snapshot();
+    let (mysql_pool_in_flight, mysql_pool_acquisition_durations) = aip_execution::mysql_pool_telemetry::timing_snapshot();
     MetricsSnapshot {
         request_log_dropped: REQUEST_LOG_DROPPED.load(Ordering::Relaxed),
         pool_outcomes: pool_counts(),
         pool_in_flight,
         pool_phase_durations,
         mysql_pool_acquisitions: aip_execution::mysql_pool_telemetry::snapshot(),
+        mysql_pool_in_flight,
+        mysql_pool_acquisition_durations,
         maintenance_outcomes: maintenance_counts(),
         settlement_events: settlement_counts(),
         otlp_spans_dropped: dropped_span_count(),
@@ -401,6 +406,21 @@ pub(crate) fn render() -> String {
     out.push_str("# HELP aip_mysql_pool_acquisitions_total MySQL bounded connection and transaction acquisition outcomes.\n# TYPE aip_mysql_pool_acquisitions_total counter\n");
     for ((kind, result), count) in aip_execution::mysql_pool_telemetry::snapshot() {
         out.push_str(&format!("aip_mysql_pool_acquisitions_total{{kind=\"{kind}\",result=\"{result}\"}} {count}\n"));
+    }
+    let (mysql_in_flight, mysql_durations) = aip_execution::mysql_pool_telemetry::timing_snapshot();
+    out.push_str("# HELP aip_mysql_pool_in_flight Polled MySQL acquisition operations still in progress.\n# TYPE aip_mysql_pool_in_flight gauge\n");
+    for (kind, count) in mysql_in_flight {
+        out.push_str(&format!("aip_mysql_pool_in_flight{{kind=\"{kind}\"}} {count}\n"));
+    }
+    out.push_str("# HELP aip_mysql_pool_acquisition_duration_seconds MySQL connection or transaction acquisition elapsed time, including cancellations.\n");
+    out.push_str("# TYPE aip_mysql_pool_acquisition_duration_seconds histogram\n");
+    for (kind, buckets, count, sum) in mysql_durations {
+        for (bound, n) in buckets {
+            out.push_str(&format!("aip_mysql_pool_acquisition_duration_seconds_bucket{{kind=\"{kind}\",le=\"{bound}\"}} {n}\n"));
+        }
+        out.push_str(&format!("aip_mysql_pool_acquisition_duration_seconds_bucket{{kind=\"{kind}\",le=\"+Inf\"}} {count}\n"));
+        out.push_str(&format!("aip_mysql_pool_acquisition_duration_seconds_count{{kind=\"{kind}\"}} {count}\n"));
+        out.push_str(&format!("aip_mysql_pool_acquisition_duration_seconds_sum{{kind=\"{kind}\"}} {sum}\n"));
     }
     out.push_str("# HELP aip_job_supervisor_waits_total Local durable supervisor waits by backend, lane and outcome.\n# TYPE aip_job_supervisor_waits_total counter\n");
     for ((backend, lane, outcome), count) in maintenance_counts() {
