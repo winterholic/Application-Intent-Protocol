@@ -426,3 +426,37 @@ fn explain_write_cli_accepts_inner_request_and_rejects_envelopes_without_a_datab
         assert!(!error.to_string().contains("private-marker"));
     }
 }
+
+#[test]
+fn explain_extension_cli_validates_public_input_without_worker_or_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("input.json");
+    let definition = recruitment();
+    let args = [
+        "service",
+        "explain-extension",
+        definition.to_str().unwrap(),
+        "--name",
+        "Recruitment.stats",
+        "--input",
+        input.to_str().unwrap(),
+    ];
+    std::fs::write(&input, r#"{"clubId":"876543210987654321"}"#).unwrap();
+    let result = aip(&args);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert!(result.stderr.is_empty());
+    let report: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(report["kind"], "read");
+    assert_eq!(report["inputValidated"], true);
+    assert_eq!(report["workerChecked"], false);
+    assert_eq!(report["authorizationChecked"], false);
+    assert!(!report.to_string().contains("876543210987654321"));
+
+    std::fs::write(&input, r#"{"clubId":"private-marker"}"#).unwrap();
+    let result = aip(&args);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(result.stdout.is_empty());
+    let error: Value = serde_json::from_slice(&result.stderr).unwrap();
+    assert_eq!(error["code"], "WIRE.BAD_VALUE");
+    assert!(!error.to_string().contains("private-marker"));
+}
