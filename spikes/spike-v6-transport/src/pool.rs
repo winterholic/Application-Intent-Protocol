@@ -281,10 +281,15 @@ mod tests {
         crate::metrics::snapshot().pool_outcomes.into_iter().find(|((p, r), _)| p == phase && r == result).map(|(_, n)| n).unwrap()
     }
 
+    fn phase_duration_count(phase: &str) -> u64 {
+        crate::metrics::snapshot().pool_phase_durations.into_iter().find(|(p, _, _, _)| p == phase).map(|(_, _, count, _)| count).unwrap()
+    }
+
     #[tokio::test]
     async fn pool_outcomes_distinguish_deadline_closure_and_cancelled_wait() {
         let pool = ConnectionPool::new("host=127.0.0.1 port=1", PoolOptions { max_size: 1, ..PoolOptions::default() }).unwrap();
         let held = pool.0.checkouts.clone().acquire_owned().await.unwrap();
+        let duration_before = phase_duration_count("acquire");
         let cancelled = outcome_count("acquire", "cancelled");
         let timed_out = outcome_count("acquire", "timeout");
         let closed = outcome_count("acquire", "closed");
@@ -299,6 +304,7 @@ mod tests {
         );
         drop(waiting);
         assert!(outcome_count("acquire", "cancelled") > cancelled);
+        assert!(phase_duration_count("acquire") > duration_before);
         assert!(matches!(pool.acquire_until(Instant::now()).await, Err(PoolError::Timeout)));
         assert!(outcome_count("acquire", "timeout") > timed_out);
         drop(held);
@@ -306,11 +312,14 @@ mod tests {
         pool.close();
         assert!(matches!(pool.acquire().await, Err(PoolError::Closed)));
         assert!(outcome_count("acquire", "closed") > closed);
+        assert!(phase_duration_count("acquire") >= duration_before + 3);
     }
 
     #[tokio::test]
     async fn pool_outcomes_count_successful_return_and_unreleased_lease() {
         let pool = ConnectionPool::new(aip_test_support::test_database_url!(), PoolOptions { max_size: 1, ..PoolOptions::default() }).unwrap();
+        let acquire_duration_before = phase_duration_count("acquire");
+        let release_duration_before = phase_duration_count("release");
         let acquired = outcome_count("acquire", "ok");
         let released = outcome_count("release", "ok");
         let discarded = outcome_count("release", "discarded");
@@ -321,6 +330,8 @@ mod tests {
         assert!(outcome_count("acquire", "ok") >= acquired + 2);
         assert!(outcome_count("release", "ok") > released);
         assert!(outcome_count("release", "discarded") > discarded);
+        assert!(phase_duration_count("acquire") >= acquire_duration_before + 2);
+        assert!(phase_duration_count("release") > release_duration_before);
         assert_eq!(pool.0.checkouts.available_permits(), 1);
     }
 
