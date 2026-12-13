@@ -645,4 +645,80 @@ mod tests {
         worker.shutdown().await.unwrap();
         db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
     }
+
+    #[cfg(feature = "external-brokers")]
+    #[tokio::test]
+    #[ignore = "requires broker workflow Kafka, RabbitMQ and PostgreSQL fixtures"]
+    async fn broker_worker_recovers_independently_when_another_provider_cannot_publish() {
+        use aip_execution::messages::{MessageStore, NewMessage};
+        use std::time::{Duration, Instant};
+        let bootstrap = std::env::var("AIP_TEST_KAFKA_BOOTSTRAP").expect("live Kafka bootstrap required");
+        let topic = std::env::var("AIP_TEST_KAFKA_OUT_TOPIC").expect("live Kafka topic required");
+        let database_url = aip_test_support::database_url();
+        let db = spike_v2_read::connect_owned_with_url(&database_url).await.unwrap();
+        let suffix = uuid::Uuid::new_v4().simple().to_string();
+        let schema = format!("aip_relay_isolation_{suffix}");
+        db.batch_execute(&format!("CREATE SCHEMA {schema}")).await.unwrap();
+        db.batch_execute(&aip_execution::messages::ddl(&schema).unwrap()).await.unwrap();
+        let application = format!("aip_isolation_{suffix}");
+        // Mandatory publish to a unique nonexistent queue returns an unroutable
+        // confirmation. Do not modify shared RabbitMQ topology or stop fixtures.
+        let config: BrokerConfig = serde_json::from_value(json!({
+            "providers":[
+                {"kind":"rabbit_mq","name":"unroutable","uri_env":"AIP_TEST_RABBITMQ_URI","allow_private_networks":true,"allow_insecure_transport":true,"timeout_ms":3000},
+                {"kind":"kafka","name":"healthy","bootstrap_servers":[bootstrap],"security":{"kind":"plaintext","allow_insecure_transport":true},"allow_private_networks":true,"timeout_ms":3000}
+            ],
+            "outbound":[
+                {"owner":"isolation-owner","queue":"bad","destination":{"kind":"rabbit_mq","provider":"unroutable","exchange":"","routing_key":format!("missing-{suffix}")}},
+                {"owner":"isolation-owner","queue":"good","destination":{"kind":"kafka","provider":"healthy","topic":topic}}
+            ],
+            "poll_ms":50
+        })).unwrap();
+        let mut worker = Worker::start(config, format!("{database_url} application_name={application}"), schema.clone()).await.unwrap();
+        let initial: Vec<i32> = db.query("SELECT pid FROM pg_stat_activity WHERE application_name=$1", &[&application])
+            .await.unwrap().iter().map(|row| row.get(0)).collect();
+        assert_eq!(initial.len(), 2, "one owned database connection per provider");
+        let store = MessageStore::new(&schema).unwrap();
+        let enqueue = |queue: &str, key: &str| NewMessage {
+            owner: "isolation-owner".into(), queue: queue.into(), key: key.into(), payload: json!({"key":key}),
+            max_deliveries: 1, ttl_ms: 60_000, delay_ms: 0,
+        };
+        let failed = store.enqueue(&*db, enqueue("bad", "bad")).await.unwrap();
+        let failed_id = uuid::Uuid::parse_str(&failed.id).unwrap();
+        let started = Instant::now();
+        loop {
+            let row = db.query_one(&format!("SELECT state,last_error,lease_epoch FROM {schema}.aip_messages WHERE id=$1"), &[&failed_id])
+                .await.unwrap();
+            let state: String = row.get(0);
+            let error: Option<String> = row.get(1);
+            let epoch: i64 = row.get(2);
+            assert_ne!(state, "DEAD", "transport failure must refund delivery budget");
+            assert_ne!(state, "ACKED", "unroutable publication must not be acknowledged");
+            if error.as_deref() == Some("BROKER_PUBLISH_FAILED") && epoch >= 2 {
+                break;
+            }
+            assert!(started.elapsed() < Duration::from_secs(20), "expected repeated provider failure");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let healthy = store.enqueue(&*db, enqueue("good", "good")).await.unwrap();
+        let healthy_id = uuid::Uuid::parse_str(&healthy.id).unwrap();
+        let started = Instant::now();
+        loop {
+            let state: String = db.query_one(&format!("SELECT state FROM {schema}.aip_messages WHERE id=$1"), &[&healthy_id])
+                .await.unwrap().get(0);
+            if state == "ACKED" {
+                break;
+            }
+            assert_ne!(state, "DEAD");
+            assert!(started.elapsed() < Duration::from_secs(10), "healthy provider did not publish: {state}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let remaining: Vec<i32> = db.query("SELECT pid FROM pg_stat_activity WHERE application_name=$1", &[&application])
+            .await.unwrap().iter().map(|row| row.get(0)).collect();
+        assert_eq!(remaining.iter().filter(|pid| initial.contains(pid)).count(), 1, "only the failed provider's connection may be replaced");
+        assert!(tokio::time::timeout(Duration::from_millis(20), worker.wait()).await.is_err());
+        worker.shutdown().await.unwrap();
+        db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
+    }
+
 }
