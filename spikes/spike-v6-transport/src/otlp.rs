@@ -361,6 +361,31 @@ async fn send_metrics(client: &reqwest::Client, url: &str, headers: &HashMap<Str
         }
     }));
 
+    metrics.push(json!({
+        "name": "aip_request_log_dropped_total",
+        "description": "Request log lines dropped from the bounded writer queue",
+        "unit": "1",
+        "sum": {
+            "dataPoints": [{"timeUnixNano": now, "asInt": snap.request_log_dropped.to_string(), "attributes": []}],
+            "aggregationTemporality": 2,
+            "isMonotonic": true
+        }
+    }));
+    let pool_points: Vec<Value> = snap.pool_outcomes.iter().map(|((phase, result), count)| json!({
+        "timeUnixNano": now,
+        "asInt": count.to_string(),
+        "attributes": [
+            {"key": "phase", "value": {"stringValue": phase}},
+            {"key": "result", "value": {"stringValue": result}}
+        ]
+    })).collect();
+    metrics.push(json!({
+        "name": "aip_db_pool_operations_total",
+        "description": "PostgreSQL pool lifecycle outcomes",
+        "unit": "1",
+        "sum": {"dataPoints": pool_points, "aggregationTemporality": 2, "isMonotonic": true}
+    }));
+
     // Requests counter
     if !snap.requests.is_empty() {
         let data_points: Vec<Value> = snap
