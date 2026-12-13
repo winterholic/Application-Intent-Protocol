@@ -625,7 +625,9 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
       throw Object.assign(new Error("지원하지 않는 관리 경로"), { code: "CLIENT.PROTOCOL_ERROR" });
     }
     const snapshot = structuredClone(body);
+    const startedGeneration = generation;
     await ensurePrincipal();
+    if (startedGeneration !== generation) throw new ScopeChanged("관리 요청 중 세션이 바뀜");
     const auth = { token, generation };
     const response = await postWithToken(path, snapshot, auth.token);
     if (auth.generation !== generation) throw new ScopeChanged("관리 요청 중 세션이 바뀜");
