@@ -268,6 +268,15 @@ operation job http_broken_caught {
   deadline 10s
   implementation "jobs.httpBrokenCaught"
 }
+operation job http_broken_nested {
+  input { text: Text(1..1000) }
+  output { ok: Bool }
+  allow actor != null
+  access http.broken, jobs.http_broken
+  effect managed
+  deadline 10s
+  implementation "jobs.httpBrokenNested"
+}
 operation job http_echo_replay {
   input { text: Text(1..1000) }
   output { length: Int; status: Int }
@@ -493,6 +502,25 @@ operation job http_hold {
         assert_eq!(broken_count.load(Ordering::SeqCst), 2, "a caught unknown outcome must not replay the external request");
         let req = broken_requests.lock().unwrap().join("\n");
         assert!(req.lines().all(|line| !line.contains("owner")), "provider request must not contain raw session token: {req}");
+        // A child whose provider response was lost has an unresolved journal.
+        // Neither its parent intent nor the provider intent may be settled as FAILED.
+        let nested_body = json!({"operation":"http_broken_nested","input":{"text":"hello"},"key":format!("broken-nested-{lang:?}"),"delayMs":0});
+        let nested = post(server.address, "/jobs/enqueue", "owner", &fp, nested_body.clone()).await;
+        assert_eq!(nested["ok"], true, "{nested}");
+        let nested_id = nested["run"]["id"].as_str().unwrap();
+        let nested_state = wait(server.address, &fp, nested_id).await;
+        assert_eq!(nested_state["run"]["state"], "FAILED", "{nested_state}");
+        assert_eq!(nested_state["run"]["error"], "WIRE.EFFECT_UNKNOWN", "{nested_state}");
+        let states: Vec<String> = db
+            .query(&format!("SELECT state FROM {schema}.aip_effects WHERE run_id::text=$1 ORDER BY state"), &[&nested_id])
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| row.get(0))
+            .collect();
+        assert_eq!(states, ["PENDING", "UNKNOWN"]);
+        assert_eq!(post(server.address, "/jobs/enqueue", "owner", &fp, nested_body).await["run"]["id"], nested_id);
+        assert_eq!(broken_count.load(Ordering::SeqCst), 3, "nested unknown must not resend the provider call");
         let held = post(
             server.address,
             "/jobs/enqueue",
