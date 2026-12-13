@@ -17,7 +17,7 @@ type PendingOf<A extends ApplyContractShape<A>, Cr extends CreateContractShape<C
 
 // 전이 하나(apply), 공개 동작 묶음(bundle), 대상 목록 조합(compose)은 같은 /apply 경로와 같은 멱등 키·재확정 규칙을 쓴다.
 function applyFacade<C extends ContractShape<C>, A extends ApplyContractShape<A>, Cr extends CreateContractShape<Cr> = {}, Cp extends ComposeContractShape<Cp> = {}>(client: ReturnType<typeof typedClient<C>>) {
-  const { callManaged, ...publicClient } = client;
+  const { callManaged, eventScope, ...publicClient } = client;
   return {
     ...publicClient,
     apply<const K extends keyof A & string>(request: ApplyRequest<A, K> & { readonly apply: K }, options?: ApplyOptions): Promise<ApplyResult<A[K]["idOutput"]>> {
@@ -338,7 +338,7 @@ export function connectTypedExtensions<C extends ContractShape<C>, A extends App
   const managed = hasDurableOperations
     ? createJobsClient((path, body) => raw.callManaged(path, body), {
       fingerprint, idWire: wire, operations: operations as OperationDescriptors<O>,
-    })
+    }, raw.eventScope)
     : undefined;
   const managedApi = managed ? (({ files, events, ...jobs }) => ({ jobs, files, events }))(managed) : undefined;
   return {
