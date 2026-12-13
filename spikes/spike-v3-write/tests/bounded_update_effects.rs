@@ -91,13 +91,13 @@ async fn outbox_count(db: &tokio_postgres::Client, schema: &str) -> i64 {
     db.query_one(&format!("SELECT count(*) FROM {schema}.aip_outbox"), &[]).await.unwrap().get(0)
 }
 
-async fn wait_for_lock(db: &tokio_postgres::Client, pid: i32, statement: &str) {
+async fn wait_for_lock(db: &tokio_postgres::Client, pid: i32, blocker: i32) {
     tokio::time::timeout(std::time::Duration::from_secs(1), async {
         loop {
             let blocked: bool = db
                 .query_one(
-                    "SELECT coalesce(wait_event_type='Lock',false) AND strpos(query,$2)>0 FROM pg_stat_activity WHERE pid=$1",
-                    &[&pid, &statement],
+                    "SELECT $2::int = ANY(pg_blocking_pids($1::int))",
+                    &[&pid, &blocker],
                 )
                 .await
                 .unwrap()
@@ -109,7 +109,7 @@ async fn wait_for_lock(db: &tokio_postgres::Client, pid: i32, statement: &str) {
         }
     })
     .await
-    .expect("expected DB statement waits for a conflicting lock");
+    .expect("expected DB session waits for the specific conflicting transaction");
 }
 
 #[tokio::test]
@@ -150,37 +150,28 @@ async fn bounded_effect_scenarios_are_atomic_scoped_and_bounded() {
     // An insertion already holding the FK lock must commit before the parent is locked.
     // The effect's subsequent RC statement must include that newly committed child.
     let mut inserting = connect_with_url(DB).await.unwrap();
+    let blocker: i32 = inserting.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
     let insert_tx = inserting.transaction().await.unwrap();
     insert_tx.execute(&format!("INSERT INTO {schema}.allocation(order_id,status,note) VALUES(110,'ACTIVE','ok')"), &[]).await.unwrap();
     let mut writer = connect_with_url(DB).await.unwrap();
     let pid: i32 = writer.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
     let concurrent_facts = facts.clone();
     let pending = tokio::spawn(async move { cancel(&mut writer, &concurrent_facts, &["110"], 1).await });
-    tokio::time::timeout(std::time::Duration::from_secs(1), async {
-        loop {
-            let blocked: bool =
-                db.query_one("SELECT coalesce(wait_event_type='Lock',false) FROM pg_stat_activity WHERE pid=$1", &[&pid]).await.unwrap().get(0);
-            if blocked {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .expect("parent writer waits for the child insertion's FK lock");
+    wait_for_lock(&db, pid, blocker).await;
     insert_tx.commit().await.unwrap();
     assert_eq!(pending.await.unwrap().unwrap().changed, [110]);
     assert_eq!(order_state(&db, &schema, 110).await, ("CANCELLED".into(), 0));
     assert_eq!(outbox_count(&db, &schema).await, 4);
 
     let mut moving = connect_with_url(DB).await.unwrap();
+    let blocker: i32 = moving.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
     let move_tx = moving.transaction().await.unwrap();
     move_tx.execute(&format!("UPDATE {schema}.allocation SET order_id=113 WHERE id=240"), &[]).await.unwrap();
     let mut writer = connect_with_url(DB).await.unwrap();
     let pid: i32 = writer.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
     let concurrent_facts = facts.clone();
     let pending = tokio::spawn(async move { cancel(&mut writer, &concurrent_facts, &["111"], 1).await });
-    wait_for_lock(&db, pid, "SELECT u.id").await;
+    wait_for_lock(&db, pid, blocker).await;
     move_tx.commit().await.unwrap();
     pending.await.unwrap().unwrap();
     assert_eq!(order_state(&db, &schema, 111).await, ("CANCELLED".into(), 0));
@@ -188,13 +179,14 @@ async fn bounded_effect_scenarios_are_atomic_scoped_and_bounded() {
     assert_eq!(moved_status, "ACTIVE", "a child moved outside the scope before lock acquisition is rechecked");
 
     let mut guarding = connect_with_url(DB).await.unwrap();
+    let blocker: i32 = guarding.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
     let parent_tx = guarding.transaction().await.unwrap();
     parent_tx.query_one(&format!("SELECT id FROM {schema}.sales_order WHERE id=112 FOR UPDATE"), &[]).await.unwrap();
     let mover = connect_with_url(DB).await.unwrap();
     let pid: i32 = mover.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
     let move_sql = format!("UPDATE {schema}.allocation SET order_id=112 WHERE id=241");
     let pending = tokio::spawn(async move { mover.execute(&move_sql, &[]).await });
-    wait_for_lock(&db, pid, "UPDATE").await;
+    wait_for_lock(&db, pid, blocker).await;
     parent_tx.rollback().await.unwrap();
     assert_eq!(pending.await.unwrap().unwrap(), 1, "moving into a locked parent waits for its FK lock");
     cancel(&mut db, &facts, &["112"], 1).await.unwrap();
