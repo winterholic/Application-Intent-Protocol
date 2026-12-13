@@ -223,7 +223,7 @@ impl MysqlJobs {
     }
 
     pub(crate) async fn check_storage(&self) -> Result<()> {
-        let mut conn = self.driver.pool().get_conn().await.map_err(db)?;
+        let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
         let engine: Option<String> = conn
             .exec_first("SELECT ENGINE FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=? AND TABLE_NAME='aip_effects'", (&self.schema,))
             .await
@@ -893,7 +893,7 @@ impl MysqlJobs {
 
     /// The service principal's grant as of now. A disabled or unbound principal accepts nothing.
     async fn service_grant(&self, principal: &spike_v6_transport::triggers::ServicePrincipal) -> Result<DurablePrincipal> {
-        let mut conn = self.driver.pool().get_conn().await.map_err(db)?;
+        let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
         let row: Option<(i64, i64, i64, i64)> = conn
             .exec_first(
                 format!("SELECT actor_id,enabled,min_iat,UNIX_TIMESTAMP() FROM {} WHERE issuer=? AND subject=?", self.table("aip_principals")),
@@ -940,7 +940,7 @@ impl MysqlJobs {
             };
             for _ in 0..MESSAGES_PER_TICK {
                 let lease = {
-                    let mut conn = self.driver.pool().get_conn().await.map_err(db)?;
+                    let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
                     self.messages()?.claim_autocommit(&mut conn, &owner, &handler.queue, worker, MESSAGE_LEASE_MS).await.map_err(message_error)?
                 };
                 let Some(lease) = lease else { break };
@@ -956,7 +956,7 @@ impl MysqlJobs {
                     if code == "WIRE.IDEMPOTENCY_MISMATCH" && self.recover_message_ack(&handler.principal, &handler.operation, &key, &lease).await? {
                         continue;
                     }
-                    let mut conn = self.driver.pool().get_conn().await.map_err(db)?;
+                    let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
                     eprintln!("{}", json!({"event":"message_dispatch_failed","queue":handler.queue,"code":code}));
                     let _ = self.messages()?.nack(&mut conn, &lease, code).await;
                     break;
@@ -1012,7 +1012,7 @@ impl MysqlJobs {
     async fn relay_outbox(&self) -> Result<()> {
         for handler in &self.triggers.outbox {
             let rows: Vec<OutboxRow> = {
-                let mut conn = self.driver.pool().get_conn().await.map_err(db)?;
+                let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
                 conn.query_drop("SET SESSION time_zone = '+00:00'").await.map_err(db)?;
                 conn.exec(
                     format!(
@@ -1393,7 +1393,7 @@ impl MysqlJobs {
             }
             while tasks.len() < self.concurrency {
                 let claim = async {
-                    let mut conn = self.driver.pool().get_conn().await.map_err(db)?;
+                    let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
                     self.store()?.claim(&mut conn, &worker).await.map_err(store_error)
                 }
                 .await;
@@ -1422,7 +1422,7 @@ impl MysqlJobs {
             }
             if gc.elapsed() > Duration::from_secs(30) {
                 let sweep = async {
-                    let mut conn = self.driver.pool().get_conn().await.map_err(db)?;
+                    let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
                     self.store()?.expire_payloads(&mut conn).await.map_err(store_error)?;
                     if self.file_uploads || self.declares("files.") {
                         for _ in 0..10 {
