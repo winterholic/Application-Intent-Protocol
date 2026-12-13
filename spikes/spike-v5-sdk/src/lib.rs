@@ -57,6 +57,17 @@ pub fn contract_ts_with_apply(facts: &Value, wire: IdWire) -> String {
         }
     }
     s.push_str("}\n");
+    let inputs = apply_input_descriptors(facts);
+    if inputs.as_object().is_some_and(|items| !items.is_empty()) {
+        writeln!(s, "export const applyInputDescriptors = {} as const;", inputs).unwrap();
+    }
+    push_write_contract(&mut s, facts, wire);
+    s
+}
+
+/// The generated TypeScript apply input projection, also used by offline author tools.
+/// Internal actions and implementation/policy expressions are never included.
+pub fn apply_input_descriptors(facts: &Value) -> Value {
     let mut inputs = serde_json::Map::new();
     for (res, rf) in facts["resources"].as_object().unwrap() {
         for (action, _) in rf["exposeApply"].as_object().into_iter().flatten().filter(|(_, ex)| ex["internal"] != true) {
@@ -86,11 +97,7 @@ pub fn contract_ts_with_apply(facts: &Value, wire: IdWire) -> String {
             }
         }
     }
-    if !inputs.is_empty() {
-        writeln!(s, "export const applyInputDescriptors = {} as const;", Value::Object(inputs)).unwrap();
-    }
-    push_write_contract(&mut s, facts, wire);
-    s
+    Value::Object(inputs)
 }
 
 /// 생성 binding 타입에 덧붙이는 create·compose 계약. 둘 다 없으면 빈 문자열이라 기존 모듈 글자가 그대로다.
