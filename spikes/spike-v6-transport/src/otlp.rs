@@ -245,6 +245,51 @@ fn to_otlp_value(val: &Value) -> Value {
     }
 }
 
+// Collector acknowledgements are small; never retain or log arbitrary
+// collector response bodies. OTLP partial success may reject data with HTTP 200.
+const MAX_EXPORT_ACK_BYTES: usize = 64 * 1024;
+
+fn export_acknowledged(body: &[u8], rejected_field: &str, snake_field: &str) -> bool {
+    // Preserve compatibility with collectors/proxies returning an empty 2xx.
+    if body.is_empty() {
+        return true;
+    }
+    let Ok(value) = serde_json::from_slice::<Value>(body) else { return false };
+    let Some(object) = value.as_object() else { return false };
+    let partial = match (object.get("partialSuccess"), object.get("partial_success")) {
+        (Some(_), Some(_)) => return false,
+        (Some(value), None) | (None, Some(value)) => value,
+        (None, None) => return true,
+    };
+    if partial.is_null() {
+        return true;
+    }
+    let Some(partial) = partial.as_object() else { return false };
+    match (partial.get(rejected_field), partial.get(snake_field)) {
+        (Some(_), Some(_)) => false,
+        (Some(value), None) | (None, Some(value)) => {
+            value.as_u64() == Some(0) || value.as_str().is_some_and(|n| n.parse::<u64>() == Ok(0))
+        }
+        // A warning without rejected records is not a failed batch.
+        (None, None) => true,
+    }
+}
+
+async fn export_confirmed(request: reqwest::RequestBuilder, rejected_field: &str, snake_field: &str) -> bool {
+    let Ok(mut response) = request.send().await else { return false };
+    if !response.status().is_success() || response.content_length().is_some_and(|n| n > MAX_EXPORT_ACK_BYTES as u64) {
+        return false;
+    }
+    let mut body = Vec::new();
+    loop {
+        match response.chunk().await {
+            Ok(Some(chunk)) if chunk.len() <= MAX_EXPORT_ACK_BYTES.saturating_sub(body.len()) => body.extend_from_slice(&chunk),
+            Ok(Some(_)) | Err(_) => return false,
+            Ok(None) => return export_acknowledged(&body, rejected_field, snake_field),
+        }
+    }
+}
+
 async fn send_traces(client: &reqwest::Client, url: &str, headers: &HashMap<String, String>, spans: Vec<SpanData>) {
     if spans.is_empty() {
         return;
@@ -308,7 +353,7 @@ async fn send_traces(client: &reqwest::Client, url: &str, headers: &HashMap<Stri
     for (k, v) in headers {
         req = req.header(k, v);
     }
-    if !req.send().await.is_ok_and(|response| response.status().is_success()) {
+    if !export_confirmed(req, "rejectedSpans", "rejected_spans").await {
         crate::metrics::observe_otlp_export_failure();
     }
 }
@@ -570,7 +615,7 @@ async fn send_metrics(client: &reqwest::Client, url: &str, headers: &HashMap<Str
     for (k, v) in headers {
         req = req.header(k, v);
     }
-    if !req.send().await.is_ok_and(|response| response.status().is_success()) {
+    if !export_confirmed(req, "rejectedDataPoints", "rejected_data_points").await {
         crate::metrics::observe_otlp_export_failure();
     }
 }
@@ -604,6 +649,28 @@ mod tests {
         }
         let after = count().expect("scrape must expose the dropped-span counter");
         assert_eq!(after - before, 5000 - 4096);
+    }
+
+    #[test]
+    fn collector_acknowledgement_detects_partial_rejections_without_logging_body() {
+        for (field, snake) in [("rejectedSpans", "rejected_spans"), ("rejectedDataPoints", "rejected_data_points")] {
+            for (body, expected) in [
+                (String::new(), true),
+                ("{}".into(), true),
+                (r#"{"partialSuccess":null}"#.into(), true),
+                (r#"{"partialSuccess":{"errorMessage":"warning"}}"#.into(), true),
+                (format!(r#"{{"partialSuccess":{{"{field}":"0"}}}}"#), true),
+                (format!(r#"{{"partial_success":{{"{snake}":0}}}}"#), true),
+                (format!(r#"{{"partialSuccess":{{"{field}":"1"}}}}"#), false),
+                (format!(r#"{{"partial_success":{{"{snake}":2}}}}"#), false),
+                (format!(r#"{{"partialSuccess":{{"{field}":-1}}}}"#), false),
+                (format!(r#"{{"partialSuccess":{{"{field}":"bad"}}}}"#), false),
+                (r#"{"partialSuccess":[]}"#.into(), false),
+                ("not-json".into(), false),
+            ] {
+                assert_eq!(export_acknowledged(body.as_bytes(), field, snake), expected, "{field}: {body}");
+            }
+        }
     }
 
     #[tokio::test]
