@@ -66,6 +66,48 @@ pub fn cancellation_can_be_confirmed(result: &Result<Value, &'static str>, pendi
     crate::durable::cancellation_can_be_confirmed(result, pending)
 }
 
+/// Internal supervisor budget. Expiry abandons the local wait, not a possibly
+/// committed transaction; durable claim/trigger identity remains authoritative.
+pub const MAINTENANCE_BUDGET: std::time::Duration = std::time::Duration::from_secs(12);
+
+/// Rotate a bounded sweep's start even when the previous sweep timed out.
+pub fn next_sweep_start(cursor: &mut usize, count: usize) -> usize {
+    if count == 0 {
+        return 0;
+    }
+    let start = *cursor % count;
+    *cursor = (start + 1) % count;
+    start
+}
+
+/// Iterate in stable cyclic order, without allocating or duplicating a handler.
+pub fn sweep_order<T>(items: &[T], start: usize) -> impl Iterator<Item = &T> {
+    let start = if items.is_empty() { 0 } else { start % items.len() };
+    items[start..].iter().chain(items[..start].iter())
+}
+
+pub async fn bounded_maintenance<T>(
+    operation: impl std::future::Future<Output = Result<T, &'static str>>,
+) -> Result<T, &'static str> {
+    tokio::time::timeout(MAINTENANCE_BUDGET, operation).await.unwrap_or(Err("WIRE.DB_UNAVAILABLE"))
+}
+
+#[cfg(test)]
+mod maintenance_tests {
+    use super::*;
+
+    #[test]
+    fn bounded_sweep_rotates_after_abandoning_one_handler() {
+        let mut cursor = 0;
+        let items = ["first", "second", "third"];
+        assert_eq!(sweep_order(&items, next_sweep_start(&mut cursor, items.len())).copied().collect::<Vec<_>>(), items);
+        assert_eq!(sweep_order(&items, next_sweep_start(&mut cursor, items.len())).copied().collect::<Vec<_>>(), ["second", "third", "first"]);
+        assert_eq!(sweep_order(&items, next_sweep_start(&mut cursor, items.len())).copied().collect::<Vec<_>>(), ["third", "first", "second"]);
+        assert_eq!(cursor, 0);
+        assert_eq!(sweep_order::<u8>(&[], next_sweep_start(&mut cursor, 0)).count(), 0);
+    }
+}
+
 pub trait RelationalJobs: Send + Sync {
     fn handle<'a>(&'a self, path: &'a str, body: &'a Value, grant: &'a DurablePrincipal) -> BackendFuture<'a, Value>;
     /// Dropping this future must also stop its workers. The server owns and cancels it on shutdown.
