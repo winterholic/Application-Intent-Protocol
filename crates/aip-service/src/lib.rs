@@ -3747,7 +3747,8 @@ mod binding_generation_tests {
     fn extension_explanation_reuses_write_validation_and_isolation_without_invocation() {
         let mut facts = fixture_facts();
         let name = "VideoRequest.recommend";
-        let valid = json!({"user":"1","youtube_url_list":"private-marker"});
+        let user = "123e4567-e89b-12d3-a456-426614174000";
+        let valid = json!({"user":user,"youtube_url_list":"private-marker"});
         let report = explain_extension(&facts, name, Wire::Decimal, Some(&valid)).unwrap();
         assert_eq!(report["kind"], "write");
         assert_eq!(report["effect"], "db");
@@ -3774,7 +3775,7 @@ mod binding_generation_tests {
         assert!(!report.to_string().contains("private-marker"));
         assert!(!report.to_string().contains("slice14g_request"));
         assert_eq!(explain_extension(&facts, name, Wire::Decimal, None).unwrap()["inputValidated"], false);
-        for invalid in [json!({}), json!({"user":"1","youtube_url_list":"x"}), json!({"user":1,"youtube_url_list":"private-marker"})] {
+        for invalid in [json!({}), json!({"user":user,"youtube_url_list":"x"}), json!({"user":1,"youtube_url_list":"private-marker"})] {
             let rejected = explain_extension(&facts, name, Wire::Decimal, Some(&invalid)).unwrap_err();
             assert_eq!(rejected["code"], "WIRE.BAD_VALUE");
             assert!(!rejected.to_string().contains("private-marker"));
