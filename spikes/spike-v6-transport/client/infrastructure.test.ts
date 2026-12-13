@@ -344,3 +344,60 @@ test("product subscribeRead discards buffered snapshots after session replacemen
   assert.equal(subscriptionSignal?.aborted, true);
   await assert.rejects(subscription.next(), (error: any) => error.name === "ScopeChanged");
 });
+
+test("read subscriptions invalidate stale cache at snapshot and change, without seeding the cache", async () => {
+  const { connect } = await import("../../../product/sdk/index.ts");
+  let reads = 0;
+  const client = connect("https://aip.invalid", "old", readBinding, async url => {
+    const path = new URL(String(url)).pathname;
+    if (path === "/session") return sessionReply();
+    if (path === "/read") return new Response(JSON.stringify({
+      ok: true, contractFingerprint: fingerprint, rows: [{ id: ++reads }], deps: ["Order"], maxAgeMs: 60000,
+    }));
+    assert.equal(path, "/events/subscribe");
+    return sseReply(readFrame("snapshot", [{ id: 10 }]) + readFrame("changed", [{ id: 11 }], "c"));
+  });
+  await client.read(readQuery as any);
+  await client.read(readQuery as any);
+  assert.equal(reads, 1);
+  const subscription = client.subscribeRead(readQuery as any);
+  assert.deepEqual((await subscription.next()).value?.rows, [{ id: 10 }]);
+  await client.read(readQuery as any);
+  await client.read(readQuery as any);
+  assert.equal(reads, 2);
+  assert.deepEqual((await subscription.next()).value?.rows, [{ id: 11 }]);
+  await client.read(readQuery as any);
+  assert.equal(reads, 3);
+  await subscription.return();
+});
+
+test("read subscriptions reject empty or repeated digest frames", async () => {
+  const { connect } = await import("../../../product/sdk/index.ts");
+  for (const body of ["", readFrame("snapshot", [{ id: 1 }]) + readFrame("changed", [{ id: 2 }])]) {
+    const client = connect("https://aip.invalid", "old", readBinding, async url =>
+      new URL(String(url)).pathname === "/session" ? sessionReply() : sseReply(body));
+    const subscription = client.subscribeRead(readQuery as any);
+    if (body) assert.equal((await subscription.next()).value?.type, "snapshot");
+    await assert.rejects(subscription.next(), { code: "CLIENT.PROTOCOL_ERROR" });
+  }
+});
+
+test("an old read subscription cannot evict a new session's cached read", async () => {
+  const { connect } = await import("../../../product/sdk/index.ts");
+  let reads = 0;
+  const client = connect("https://aip.invalid", "old", readBinding, async url => {
+    const path = new URL(String(url)).pathname;
+    if (path === "/session") return sessionReply();
+    if (path === "/read") return new Response(JSON.stringify({
+      ok: true, contractFingerprint: fingerprint, rows: [{ id: ++reads }], deps: ["Order"], maxAgeMs: 60000,
+    }));
+    return sseReply(readFrame("snapshot", [{ id: 10 }]) + readFrame("changed", [{ id: 11 }], "c"));
+  });
+  const subscription = client.subscribeRead(readQuery as any);
+  await subscription.next();
+  await client.replaceSession("new");
+  await client.read(readQuery as any);
+  await assert.rejects(subscription.next(), { name: "ScopeChanged" });
+  await client.read(readQuery as any);
+  assert.equal(reads, 1);
+});
