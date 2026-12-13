@@ -529,8 +529,7 @@ async fn external_mysql_adoption_binding_serving_and_drift() {
     let (_, refused) =
         http(&address, "POST", "/apply", Some(&user1), &fingerprint, &json!({"key": "k", "request": {"compose": "Note", "steps": []}})).await;
     assert_eq!(refused["code"], "WIRE.NOT_EXPOSED", "{refused}");
-    let refused_audits: Option<i64> =
-        setup.query_first(format!("SELECT COUNT(*) FROM `{META}`.`aip_audit` WHERE request_key = 'k'")).await.unwrap();
+    let refused_audits: Option<i64> = setup.query_first(format!("SELECT COUNT(*) FROM `{META}`.`aip_audit` WHERE request_key = 'k'")).await.unwrap();
     assert_eq!(refused_audits, Some(0), "undeclared compose must not write an audit row");
 
     // A forged or revoked identity gets nothing.
