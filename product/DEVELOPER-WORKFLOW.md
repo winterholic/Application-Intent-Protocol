@@ -15,7 +15,16 @@ aip service explain-operation product/tests/fixtures/facereview-mysql/facereview
 
 `catalog`는 local-definition의 공개 read/apply/create/compose/aggregate/extension/operation 범위를 보여 준다. `readDescriptors`는 TypeScript 생성기와 같은 projector에서 가져온다. `contractFingerprint`와 `readOnlyContractFingerprint`는 서로 다른 binding scope다. 로컬 결과는 로그인한 호출자의 권한이나 실제 배포 상태를 증명하지 않는다. 실행 시 /capabilities와 고정 지문을 비교한다.
 
-`explain-operation`은 declared operation의 입력/출력 descriptor, 수명, 효과, 의존성, 기한과 durable key 요구 여부를 표시한다. 요청 입력을 검증하거나 worker를 실행하지 않는다. DB 연결, 인가, 비용 측정도 하지 않는다. `explain-read`는 가상의 actor/clock을 명시하여 읽기 계획을 만든다. SQL은 별도 `--sql`로 요청할 때만 표시하고 bound parameter 값은 출력하지 않는다. 둘 다 실제 실행의 성공 또는 인가를 뜻하지 않는다.
+- `explain-operation`은 declared operation의 입력/출력 descriptor, 수명, 효과, 의존성, 기한과 durable key 요구 여부를 표시한다. 선택적으로 `--input INPUT.json`을 주면 실제 operation/job 입력 검증기를 사용한다. worker와 output 검증은 실행하지 않는다.
+- `explain-read`는 가상의 actor/clock을 명시하여 PostgreSQL 읽기 계획을 만든다. SQL은 별도 `--sql`로 요청할 때만 표시하고 bound parameter 값은 출력하지 않는다.
+- `explain-write`는 native PostgreSQL의 공개 apply/atomic/compose 구조 검증기를 재사용한다. `--request`에는 외부 key/request envelope가 아닌 안쪽 요청 객체를 넣는다. Id wire, 대상 중복·상한, 선언된 입력, bundle created 참조, compose 단계·값 출처를 해당 검증기 범위에서 확인한다. 결과는 종류, 대상/연산/단계 개수 또는 선언된 대상 상한, 선택된 격리 수준 및 native 쓰기 기한만 설명한다. SQL, ID 값, 입력값, 원본 오류 메시지는 표시하지 않는다.
+
+세 명령의 JSON 입력 파일은 transport와 같은 1 MiB 상한을 적용하며, 잘못된 JSON의 원문을 오류에 포함하지 않는다. 성공은 실제 인가, DB 행 존재·가시성·제약, 암호화 등 runtime preparation, 배포/adapter 지원, 실제 비용 또는 idempotency envelope 검증을 증명하지 않는다. 특히 write preflight는 실행용 SQL을 만드는 기능이 아니며 누락된 DB 기본값/제약과 runtime 변환은 별도 검증 대상이다.
+
+```sh
+printf '%s\n' '{"apply":"Cart.checkout","target":{"ids":["1"]}}' > /tmp/aip-author-write.json
+aip service explain-write plan-docs/expressiveness-1.0/fixtures/s17_compose_copy.aip --request /tmp/aip-author-write.json --wire decimal
+```
 
 생성 계약은 출력 경로를 분리해서 생성한다(기존 파일은 교체될 수 있으므로 작업용 디렉터리를 선택한다).
 
