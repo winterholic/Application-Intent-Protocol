@@ -441,7 +441,13 @@ impl AnswerProvider for GatedAnswerer {
 struct RevocableAuthorizer(std::sync::atomic::AtomicBool);
 
 impl aip_execution::rag::RagAuthorizer for RevocableAuthorizer {
-    fn authorize(&self, principal: &str, _corpus: &str, _operation: aip_execution::rag::RagOperation, owner: Option<&str>) -> Result<String, RagError> {
+    fn authorize(
+        &self,
+        principal: &str,
+        _corpus: &str,
+        _operation: aip_execution::rag::RagOperation,
+        owner: Option<&str>,
+    ) -> Result<String, RagError> {
         if self.0.load(std::sync::atomic::Ordering::SeqCst) || owner.is_some_and(|value| value != principal) {
             return Err(RagError::Forbidden);
         }
@@ -492,8 +498,12 @@ async fn answer_rechecks_authorizer_after_provider_returns() {
 struct WrongDimensionBatch(std::sync::atomic::AtomicUsize);
 
 impl EmbeddingProvider for WrongDimensionBatch {
-    fn profile_id(&self) -> String { "wrong-dimension".into() }
-    fn max_batch_items(&self) -> usize { 1 }
+    fn profile_id(&self) -> String {
+        "wrong-dimension".into()
+    }
+    fn max_batch_items(&self) -> usize {
+        1
+    }
     fn embed<'a>(&'a self, texts: &'a [String]) -> RagFuture<'a, Vec<Vec<f32>>> {
         Box::pin(async move {
             self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
