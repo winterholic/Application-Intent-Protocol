@@ -748,6 +748,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     callExtension: (name: string, input: unknown) => callPure("/extension", "extension", name, input),
     callOperation: (name: string, input: unknown) => callPure("/operation", "operation", name, input),
     callManaged,
+    eventScope: () => streamScope.signal,
     apply,
     replaceSession,
     /** 미확정 쓰기를 같은 키로 다시 확정한다(네트워크 복구 뒤). */
