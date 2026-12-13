@@ -358,6 +358,12 @@ impl Broker {
             return Err(Error::DestinationRejected);
         }
         let parsed = Url::parse(url).map_err(|_| Error::DestinationRejected)?;
+        // Reject invalid URL syntax and oversized payloads before triggering DNS.
+        validate_destination_url(&parsed, config.allow_loopback).map_err(|_| Error::DestinationRejected)?;
+        let body = serde_json::to_vec(payload).map_err(|_| Error::RequestTooLarge)?;
+        if body.len() > config.max_request_bytes {
+            return Err(Error::RequestTooLarge);
+        }
         let port = parsed.port_or_known_default().ok_or(Error::DestinationRejected)?;
         let resolved: Vec<SocketAddr> = match parsed.host() {
             Some(url::Host::Ipv4(ip)) => vec![SocketAddr::new(IpAddr::V4(ip), port)],
@@ -375,10 +381,6 @@ impl Broker {
         }
         // Same rules as a configured endpoint, but private networks are never allowed for subscriber URLs.
         let destination = vet_destination(url, &resolved, config.allow_loopback, false).map_err(|_| Error::DestinationRejected)?;
-        let body = serde_json::to_vec(payload).map_err(|_| Error::RequestTooLarge)?;
-        if body.len() > config.max_request_bytes {
-            return Err(Error::RequestTooLarge);
-        }
         let timestamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| Error::InvalidConfiguration)?.as_secs();
         let signature = standard_webhook_signature(&config.secret, id, timestamp, &body);
         let client = pinned_client(&destination, &resolved, config.timeout)?;
@@ -660,25 +662,30 @@ fn build_endpoint(config: EndpointConfig) -> Result<(String, Endpoint), Error> {
     ))
 }
 
-fn vet_destination(raw: &str, resolved: &[SocketAddr], allow_loopback: bool, allow_private_networks: bool) -> Result<Url, Error> {
-    if resolved.is_empty() {
-        return Err(Error::InvalidConfiguration);
-    }
-    let url = Url::parse(raw).map_err(|_| Error::InvalidConfiguration)?;
+fn validate_destination_url(url: &Url, allow_loopback: bool) -> Result<(Option<IpAddr>, bool), Error> {
     if !url.username().is_empty() || url.password().is_some() || url.fragment().is_some() {
         return Err(Error::InvalidConfiguration);
     }
-    let scheme = url.scheme();
     let host = url.host_str().ok_or(Error::InvalidConfiguration)?;
     // host_str() includes brackets for IPv6; parsing it as IpAddr would skip
     // literal validation while reqwest still connects directly to that literal.
     let literal_host = host.strip_prefix('[').and_then(|value| value.strip_suffix(']')).unwrap_or(host);
     let literal = literal_host.parse::<IpAddr>().ok();
-    let port = url.port_or_known_default().ok_or(Error::InvalidConfiguration)?;
     let loopback_url = literal.is_some_and(|ip| ip.is_loopback()) || host.eq_ignore_ascii_case("localhost");
-    if scheme != "https" && !(allow_loopback && loopback_url && scheme == "http") {
+    if url.scheme() != "https" && !(allow_loopback && loopback_url && url.scheme() == "http") {
         return Err(Error::InvalidConfiguration);
     }
+    Ok((literal, loopback_url))
+}
+
+fn vet_destination(raw: &str, resolved: &[SocketAddr], allow_loopback: bool, allow_private_networks: bool) -> Result<Url, Error> {
+    if resolved.is_empty() {
+        return Err(Error::InvalidConfiguration);
+    }
+    let url = Url::parse(raw).map_err(|_| Error::InvalidConfiguration)?;
+    let (literal, loopback_url) = validate_destination_url(&url, allow_loopback)?;
+    let scheme = url.scheme();
+    let port = url.port_or_known_default().ok_or(Error::InvalidConfiguration)?;
     for address in resolved {
         if address.port() != port {
             return Err(Error::InvalidConfiguration);
@@ -757,15 +764,9 @@ impl OAuthClient {
         }
         let body = read_bounded(response, MAX_TOKEN_RESPONSE_BYTES).await.map_err(|_| Error::TokenUnavailable)?;
         let body: Value = serde_json::from_slice(&body).map_err(|_| Error::TokenUnavailable)?;
-        let token = body["access_token"].as_str().filter(|token| !token.is_empty() && token.len() <= 8192).ok_or(Error::TokenUnavailable)?;
-        if body["token_type"].as_str().is_some_and(|kind| !kind.eq_ignore_ascii_case("bearer")) {
-            return Err(Error::TokenUnavailable);
-        }
-        let lifetime = body["expires_in"].as_u64().map_or(DEFAULT_TOKEN_LIFETIME, Duration::from_secs).min(MAX_TOKEN_LIFETIME);
+        let (value, lifetime) = parse_token_response(&body)?;
         // Refresh before expiry so a token does not lapse in flight to the provider.
         let expires = Instant::now() + lifetime.saturating_sub(Duration::from_secs(30).min(lifetime / 2));
-        let mut value = HeaderValue::from_str(&format!("Bearer {token}")).map_err(|_| Error::TokenUnavailable)?;
-        value.set_sensitive(true);
         *self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((value.clone(), expires));
         Ok(value)
     }
@@ -776,6 +777,29 @@ impl OAuthClient {
             *cache = None;
         }
     }
+}
+
+// The legacy omission defaults remain; explicit malformed or expired token
+// metadata cannot authorize an outbound API request.
+fn parse_token_response(body: &Value) -> Result<(HeaderValue, Duration), Error> {
+    let token = body["access_token"].as_str().filter(|token| token.len() <= 8192).ok_or(Error::TokenUnavailable)?;
+    let core = token.trim_end_matches('=');
+    if core.is_empty() || !core.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-._~+/".contains(&byte)) {
+        return Err(Error::TokenUnavailable);
+    }
+    if let Some(kind) = body.get("token_type")
+        && !kind.as_str().is_some_and(|kind| kind.eq_ignore_ascii_case("bearer"))
+    {
+        return Err(Error::TokenUnavailable);
+    }
+    let lifetime = match body.get("expires_in") {
+        None => DEFAULT_TOKEN_LIFETIME,
+        Some(value) => Duration::from_secs(value.as_u64().filter(|seconds| *seconds > 0).ok_or(Error::TokenUnavailable)?),
+    }
+    .min(MAX_TOKEN_LIFETIME);
+    let mut value = HeaderValue::from_str(&format!("Bearer {token}")).map_err(|_| Error::TokenUnavailable)?;
+    value.set_sensitive(true);
+    Ok((value, lifetime))
 }
 
 fn effect_key(endpoint: &str, key: &str) -> String {
