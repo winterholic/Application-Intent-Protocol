@@ -391,9 +391,7 @@ pub(crate) fn render() -> String {
     for (phase, count) in pool_in_flight {
         out.push_str(&format!("aip_db_pool_in_flight{{phase=\"{phase}\"}} {count}\n"));
     }
-    out.push_str(
-        "# HELP aip_db_pool_operation_duration_seconds PostgreSQL acquire or release operation elapsed time, including cancellations.\n",
-    );
+    out.push_str("# HELP aip_db_pool_operation_duration_seconds PostgreSQL acquire or release operation elapsed time, including cancellations.\n");
     out.push_str("# TYPE aip_db_pool_operation_duration_seconds histogram\n");
     for (phase, buckets, count, sum) in pool_phase_durations {
         for (bound, n) in buckets {
@@ -412,7 +410,9 @@ pub(crate) fn render() -> String {
     for (kind, count) in mysql_in_flight {
         out.push_str(&format!("aip_mysql_pool_in_flight{{kind=\"{kind}\"}} {count}\n"));
     }
-    out.push_str("# HELP aip_mysql_pool_acquisition_duration_seconds MySQL connection or transaction acquisition elapsed time, including cancellations.\n");
+    out.push_str(
+        "# HELP aip_mysql_pool_acquisition_duration_seconds MySQL connection or transaction acquisition elapsed time, including cancellations.\n",
+    );
     out.push_str("# TYPE aip_mysql_pool_acquisition_duration_seconds histogram\n");
     for (kind, buckets, count, sum) in mysql_durations {
         for (bound, n) in buckets {
