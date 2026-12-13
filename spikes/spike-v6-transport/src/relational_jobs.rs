@@ -89,12 +89,31 @@ pub fn sweep_order<T>(items: &[T], start: usize) -> impl Iterator<Item = &T> {
 pub async fn bounded_maintenance<T>(
     operation: impl std::future::Future<Output = Result<T, &'static str>>,
 ) -> Result<T, &'static str> {
-    tokio::time::timeout(MAINTENANCE_BUDGET, operation).await.unwrap_or(Err("WIRE.DB_UNAVAILABLE"))
+    maintenance_with_budget(MAINTENANCE_BUDGET, operation).await
+}
+
+async fn maintenance_with_budget<T>(
+    budget: std::time::Duration,
+    operation: impl std::future::Future<Output = Result<T, &'static str>>,
+) -> Result<T, &'static str> {
+    tokio::time::timeout(budget, operation).await.unwrap_or(Err("WIRE.DB_UNAVAILABLE"))
 }
 
 #[cfg(test)]
 mod maintenance_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn stalled_maintenance_drops_local_wait_without_blocking_other_lane() {
+        use std::time::Duration;
+        let budget = Duration::from_millis(10);
+        let stalled = maintenance_with_budget(budget, std::future::pending::<Result<(), &'static str>>());
+        let ready = maintenance_with_budget(budget, async { Ok(42) });
+        let (stalled, ready) = tokio::join!(stalled, ready);
+        assert_eq!(stalled, Err("WIRE.DB_UNAVAILABLE"));
+        assert_eq!(ready, Ok(42));
+        assert_eq!(maintenance_with_budget(budget, async { Err::<(), _>("WIRE.COMMIT_UNKNOWN") }).await, Err("WIRE.COMMIT_UNKNOWN"));
+    }
 
     #[test]
     fn bounded_sweep_rotates_after_abandoning_one_handler() {
