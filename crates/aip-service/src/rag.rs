@@ -201,6 +201,18 @@ mod tests {
         assert!(serde_json::from_value::<Config>(json!({"corpora":[],"allow_all":true})).is_err());
     }
 
+    #[test]
+    fn named_providers_default_to_bounded_concurrency_and_accept_explicit_limits() {
+        let common = json!({"name":"p","endpoint":"https://models.example/v1/test","model":"m","api_key_env":"AIP_KEY"});
+        let embedding: EmbeddingProviderConfig = serde_json::from_value(common.clone()).unwrap();
+        let answer: AnswerProviderConfig = serde_json::from_value(common.clone()).unwrap();
+        assert_eq!((embedding.max_in_flight, answer.max_in_flight), (8, 8));
+        let mut explicit = common;
+        explicit["max_in_flight"] = json!(2);
+        assert_eq!(serde_json::from_value::<EmbeddingProviderConfig>(explicit.clone()).unwrap().max_in_flight, 2);
+        assert_eq!(serde_json::from_value::<AnswerProviderConfig>(explicit).unwrap().max_in_flight, 2);
+    }
+
     fn corpus(name: &str, owner: Option<u64>) -> serde_json::Value {
         let mut value = json!({"name":name,"embedding_provider":"e","dimensions":2,"chunk_chars":64,"max_document_bytes":1024,
             "max_document_chunks":10,"max_corpus_chunks":100,"max_top_k":5,"max_context_chars":1000,"max_prompt_tokens":8000,
