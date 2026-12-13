@@ -44,7 +44,7 @@ struct ColumnInfo {
     has_default: bool,
 }
 
-async fn columns(conn: &mut Conn, schema: &str, table: &str) -> Result<Vec<ColumnInfo>, Value> {
+async fn columns<Q: Queryable>(conn: &mut Q, schema: &str, table: &str) -> Result<Vec<ColumnInfo>, Value> {
     let rows: Vec<Row> = conn
         .exec(
             "SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, EXTRA, CHARACTER_MAXIMUM_LENGTH, COALESCE(GENERATION_EXPRESSION, '') \
@@ -75,7 +75,7 @@ async fn columns(conn: &mut Conn, schema: &str, table: &str) -> Result<Vec<Colum
         .collect()
 }
 
-async fn engine(conn: &mut Conn, schema: &str, table: &str) -> Result<Option<String>, Value> {
+async fn engine<Q: Queryable>(conn: &mut Q, schema: &str, table: &str) -> Result<Option<String>, Value> {
     let row: Option<(Option<String>,)> = conn
         .exec_first(
             "SELECT ENGINE FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND TABLE_TYPE = 'BASE TABLE'",
@@ -88,7 +88,7 @@ async fn engine(conn: &mut Conn, schema: &str, table: &str) -> Result<Option<Str
 
 // The normalized catalog intentionally omits expression members. Its column list alone
 // cannot prove a complete unique key, and prefix indexes compare only part of a value.
-async fn full_unique_indexes(conn: &mut Conn, schema: &str, table: &str) -> Result<BTreeSet<String>, Value> {
+async fn full_unique_indexes<Q: Queryable>(conn: &mut Q, schema: &str, table: &str) -> Result<BTreeSet<String>, Value> {
     let names: Vec<String> = conn
         .exec(
             "SELECT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? \
@@ -186,8 +186,8 @@ fn type_problem(facts: &Value, field: &Value, column: &ColumnInfo) -> Option<Str
     }
 }
 
-async fn validate(
-    conn: &mut Conn,
+async fn validate<Q: Queryable>(
+    conn: &mut Q,
     meta_schema: &str,
     facts: &Value,
     mapping: &Mapping,
@@ -425,7 +425,8 @@ async fn verify_journal<Q: Queryable>(conn: &mut Q, schema: &str, facts_digest: 
     Ok(())
 }
 
-async fn verify_source_snapshot<Q: Queryable>(conn: &mut Q, mariadb: bool, schema: &str, plan: &Plan) -> Result<(), Value> {
+async fn verify_source_snapshot<Q: Queryable>(conn: &mut Q, mariadb: bool, meta_schema: &str, facts: &Value, mapping: &Mapping, plan: &Plan) -> Result<(), Value> {
+    let schema = mapping.schema.as_str();
     let tables: Vec<_> = plan.source_tables.iter().map(|table| (schema.to_owned(), table.clone())).collect();
     for (schema, table) in &tables {
         validate_ident("source schema", schema).map_err(from_catalog)?;
@@ -436,7 +437,7 @@ async fn verify_source_snapshot<Q: Queryable>(conn: &mut Q, mariadb: bool, schem
     if live.digest != plan.structure || live.catalog.keys().ne(plan.source_tables.iter()) {
         return Err(err("PLAN_CHANGED", "채택 중 원본 schema 구조가 바뀜"));
     }
-    Ok(())
+    validate(conn, meta_schema, facts, mapping, &live.catalog).await
 }
 
 fn prepare(meta_schema: &str, facts: &Value, wire: &str) -> Result<&'static str, Value> {
@@ -503,6 +504,13 @@ async fn apply_locked(
             .map_err(|_| failure("채택 journal 조회 실패"))?;
         if prior.as_ref().is_some_and(|(digest,)| digest == ack) && old.facts == *deployed {
             install_additive(conn, meta_schema).await?;
+            let mut tx = conn.start_transaction(TxOpts::default()).await.map_err(|_| failure("채택 재확인 transaction 실패"))?;
+            verify_source_snapshot(&mut tx, driver.is_mariadb(), meta_schema, facts, mapping, &plan).await?;
+            if marker(&mut tx, meta_schema, true).await?.as_ref() != Some(old) {
+                return Err(err("PLAN_CHANGED", "채택 중 기존 marker가 바뀜"));
+            }
+            verify_journal(&mut tx, meta_schema, &old.facts_digest).await?;
+            tx.commit().await.map_err(|_| err("COMMIT_UNSETTLED", "채택 재확인 종료 결과 불명"))?;
             return Ok(json!({"ok": true, "schema": meta_schema, "alreadyApplied": true, "digest": ack}));
         }
     }
@@ -518,7 +526,7 @@ async fn apply_locked(
         install_additive(conn, meta_schema).await?;
         // Policy-only update: shapes are unchanged, so the views stay. Marker and journal change in one transaction.
         let mut tx = conn.start_transaction(TxOpts::default()).await.map_err(|_| failure("정책 갱신 transaction 실패"))?;
-        verify_source_snapshot(&mut tx, driver.is_mariadb(), &mapping.schema, &plan).await?;
+        verify_source_snapshot(&mut tx, driver.is_mariadb(), meta_schema, facts, mapping, &plan).await?;
         if marker(&mut tx, meta_schema, true).await?.as_ref() != Some(old) {
             return Err(err("PLAN_CHANGED", "채택 중 기존 marker가 바뀜"));
         }
@@ -548,7 +556,7 @@ async fn apply_locked(
     // Pin and recheck the source inside the publishing transaction, not
     // in a separate autocommit catalog read before it.
     let mut tx = conn.start_transaction(TxOpts::default()).await.map_err(|_| failure("채택 확정 transaction 실패"))?;
-    verify_source_snapshot(&mut tx, driver.is_mariadb(), &mapping.schema, &plan).await?;
+    verify_source_snapshot(&mut tx, driver.is_mariadb(), meta_schema, facts, mapping, &plan).await?;
     if !marker(&mut tx, meta_schema, true).await?.is_some_and(|marker| marker.pristine_interruption()) {
         return Err(err("PLAN_CHANGED", "채택 중 bootstrap marker가 바뀜"));
     }
