@@ -91,7 +91,7 @@ async fn idempotency_lookup_errors_are_retried_or_reported_and_never_run_the_wri
 
     // 2. A lookup that keeps failing exhausts the retries and says so with the retryable code. Nothing is written or journaled.
     for state in ["40001", "40P01"] {
-        let key = format!("persistent-{state}");
+        let key = format!("{schema}-persistent-{state}");
         setup.batch_execute(&inject(state, 1_000)).await.unwrap();
         let (before, stored) = (hits(&setup, &schema).await, journal(&setup, &schema).await);
         let outcome = apply(&mut db, &facts, &key).await;
@@ -101,6 +101,11 @@ async fn idempotency_lookup_errors_are_retried_or_reported_and_never_run_the_wri
             (before, stored),
             "{state}: a failed lookup must not write or journal"
         );
+        let lock_key = format!("actor:1:{key}");
+        let acquired: bool = setup.query_one("SELECT pg_try_advisory_xact_lock(hashtext($1))", &[&lock_key]).await.unwrap().get(0);
+        assert!(acquired, "{state}: exhausted retries must release the journal lock before responding");
+        let attempts: i64 = setup.query_one(format!("SELECT last_value FROM {schema}.lookup_calls").as_str(), &[]).await.unwrap().get(0);
+        assert_eq!(attempts, 1 + spike_v3_write::SERIALIZATION_RETRIES as i64, "the retry bound must not change");
         // Once the failure clears, the same key runs once and then replays.
         setup.batch_execute(&format!("TRUNCATE {schema}.lookup_failure")).await.unwrap();
         let retry = apply(&mut db, &facts, &key).await;
