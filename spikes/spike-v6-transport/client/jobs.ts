@@ -133,14 +133,16 @@ function encodeBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-function decodeBase64(value: unknown): Uint8Array {
+function decodeBase64(value: unknown, response: unknown): Uint8Array {
   if (typeof value !== "string" || value.length > Math.ceil(MAX_FILE_BYTES / 3) * 4 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
-    throw error("CLIENT.PROTOCOL_ERROR", "파일 응답의 base64가 잘못되었습니다");
+    throw failure("CLIENT.PROTOCOL_ERROR", "파일 응답의 base64가 잘못되었습니다", response);
   }
-  const binary = atob(value);
-  if (binary.length > MAX_FILE_BYTES) throw error("CLIENT.PROTOCOL_ERROR", "파일 응답이 허용 크기를 초과했습니다");
+  let binary: string;
+  try { binary = atob(value); }
+  catch { throw failure("CLIENT.PROTOCOL_ERROR", "파일 응답의 base64가 잘못되었습니다", response); }
+  if (binary.length > MAX_FILE_BYTES) throw failure("CLIENT.PROTOCOL_ERROR", "파일 응답이 허용 크기를 초과했습니다", response);
   const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
-  if (encodeBase64(bytes) !== value) throw error("CLIENT.PROTOCOL_ERROR", "파일 응답의 base64가 정규 형식이 아닙니다");
+  if (encodeBase64(bytes) !== value) throw failure("CLIENT.PROTOCOL_ERROR", "파일 응답의 base64가 정규 형식이 아닙니다", response);
   return bytes;
 }
 
@@ -278,22 +280,22 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
         }
         const response = await send<Record<string, unknown>>("/files/put", { bucket, name, mediaType, base64: encodeBase64(bytes) });
         const file = response.file as Record<string, unknown> | undefined;
-        if (!file || !validText(file.id) || file.bucket !== bucket || file.name !== name || file.mediaType !== mediaType || file.size !== bytes.byteLength) throw error("CLIENT.PROTOCOL_ERROR", "파일 응답 메타데이터가 잘못되었습니다");
+        if (!file || !validText(file.id) || file.bucket !== bucket || file.name !== name || file.mediaType !== mediaType || file.size !== bytes.byteLength) throw failure("CLIENT.PROTOCOL_ERROR", "파일 응답 메타데이터가 잘못되었습니다", response);
         return deepFreeze({ id: file.id, bucket, name, mediaType, size: bytes.byteLength });
       },
       async get(id: string): Promise<RetrievedFile> {
         if (!validText(id)) throw error("WIRE.BAD_VALUE", "파일 id 형식이 잘못되었습니다");
         const response = await send<Record<string, unknown>>("/files/get", { id });
         const file = response.file as Record<string, unknown> | undefined;
-        if (!file || file.id !== id || !validFileComponent(file.bucket) || !validFileComponent(file.name) || !validContentType(file.mediaType)) throw error("CLIENT.PROTOCOL_ERROR", "파일 메타데이터 응답이 잘못되었습니다");
-        const bytes = decodeBase64(response.base64);
-        if (file.size !== bytes.byteLength) throw error("CLIENT.PROTOCOL_ERROR", "파일 크기 metadata와 본문 길이가 다릅니다");
+        if (!file || file.id !== id || !validFileComponent(file.bucket) || !validFileComponent(file.name) || !validContentType(file.mediaType)) throw failure("CLIENT.PROTOCOL_ERROR", "파일 메타데이터 응답이 잘못되었습니다", response);
+        const bytes = decodeBase64(response.base64, response);
+        if (file.size !== bytes.byteLength) throw failure("CLIENT.PROTOCOL_ERROR", "파일 크기 metadata와 본문 길이가 다릅니다", response);
         return deepFreeze({ id, bucket: file.bucket, name: file.name, mediaType: file.mediaType, size: bytes.byteLength, bytes });
       },
       async delete(id: string): Promise<boolean> {
         if (!validText(id)) throw error("WIRE.BAD_VALUE", "파일 id 형식이 잘못되었습니다");
         const response = await send<Record<string, unknown>>("/files/delete", { id });
-        if (response.deleted !== true) throw error("CLIENT.PROTOCOL_ERROR", "파일 삭제 응답이 잘못되었습니다");
+        if (response.deleted !== true) throw failure("CLIENT.PROTOCOL_ERROR", "파일 삭제 응답이 잘못되었습니다", response);
         return true;
       },
     },
