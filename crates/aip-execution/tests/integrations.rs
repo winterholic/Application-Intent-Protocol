@@ -373,6 +373,14 @@ async fn oauth_client_credentials_token_is_fetched_cached_refreshed_on_401_and_n
     let last = token_requests.lock().unwrap().last().unwrap().clone();
     assert!(last.contains("client_id=client-a") && last.contains("client_secret=secret-a"), "client_secret_post sends form fields: {last}");
 
+    // A successful token HTTP response is not sufficient authorization: the
+    // broker must reject a malformed bearer value before contacting the API.
+    *current.lock().unwrap() = Some("bad token".into());
+    let malformed = Broker::new(vec![endpoint(true)]).unwrap();
+    let before = api_calls.load(Ordering::SeqCst);
+    assert_eq!(malformed.call("crm.createTicket", &json!({})).await, Err(Error::TokenUnavailable));
+    assert_eq!(api_calls.load(Ordering::SeqCst), before);
+
     let mut clash = endpoint(true);
     clash.secret_header = Some(("Authorization".into(), "Bearer static".into()));
     assert!(Broker::new(vec![clash]).is_err(), "a static authorization header cannot shadow the OAuth token");
