@@ -3563,6 +3563,92 @@ mod binding_generation_tests {
     }
 
     #[test]
+    fn local_write_explanation_reuses_public_apply_and_atomic_preflight() {
+        let source = "actor principal resource Item { fields { id: Id; n: Int(0..99) } rows read when true \
+            expose create { fields n; allow actor != null } \
+            transition inc { input { qty: Int(1..9) }; from true; allow actor != null; to n = n + input.qty } \
+            expose apply inc { target id; bulk maxRows 3 } }";
+        let facts = spike_v1_fixture::load_str(source, spike_v1_fixture::Form::A).unwrap().execution;
+        let request = json!({"apply":"Item.inc","target":{"ids":["17293","2"]},"input":{"qty":4}});
+        let report = explain_write(&facts, &request, Wire::Decimal).unwrap();
+        assert_eq!(report["structuralPreflightPassed"], true);
+        assert_eq!(report["plan"]["kind"], "apply");
+        assert_eq!(report["plan"]["targetCount"], 2);
+        assert_eq!(report["plan"]["targetKind"], "ids");
+        assert_eq!(report["plan"]["isolation"], "read committed");
+        assert_eq!(report["plan"]["writeDeadlineMs"], 2000);
+        assert_eq!(report["contractFingerprint"], definition_catalog(&facts, Wire::Decimal)["contractFingerprint"]);
+        assert_eq!(report["executionDigest"], spike_v1_fixture::digest(&facts));
+        for key in [
+            "executed", "authorizationChecked", "deploymentChecked", "adapterChecked", "runtimePreparationChecked",
+            "requestEnvelopeChecked", "idempotencyKeyChecked", "rowStateChecked", "constraintsChecked", "costMeasured",
+        ] {
+            assert_eq!(report[key], false, "{key}");
+        }
+        assert!(!report.to_string().contains("17293"));
+        assert!(report.get("sql").is_none());
+        assert!(report.get("params").is_none());
+        let create = json!({"create":"Item","values":{"n":1}});
+        let bundle = json!({"atomic":[create,{"apply":"Item.inc","target":{"created":0},"input":{"qty":1}},request.clone()]});
+        let report = explain_write(&facts, &bundle, Wire::Decimal).unwrap();
+        assert_eq!(report["plan"]["kind"], "atomic");
+        assert_eq!(report["plan"]["operationCount"], 3);
+
+        for (invalid, code) in [
+            (json!({"apply":"Item.inc","target":{"ids":["1","1"]},"input":{"qty":1}}), "WIRE.DUPLICATE_TARGET"),
+            (json!({"apply":"Item.inc","target":{"ids":["1"]},"input":{"qty":0}}), "WIRE.BAD_VALUE"),
+            (json!({"apply":"Item.inc","target":{"ids":["1"]}}), "WIRE.BAD_VALUE"),
+            (json!({"apply":"Item.inc","target":{"ids":[1]},"input":{"qty":1}}), "WIRE.BAD_VALUE"),
+            (json!({"apply":"Item.inc","target":{"ids":["1"]},"input":{"qty":1},"private-marker":true}), "WIRE.UNKNOWN_KEY"),
+            (json!({"atomic":[{"apply":"Item.inc","target":{"created":0},"input":{"qty":1}}]}), "WIRE.BAD_VALUE"),
+            (json!({"atomic":[{"create":"Item","values":{"n":100}}]}), "WIRE.BAD_VALUE"),
+            (json!({"atomic":[]}), "WIRE.BAD_REQUEST"),
+        ] {
+            let rejected = explain_write(&facts, &invalid, Wire::Decimal).unwrap_err();
+            assert_eq!(rejected["code"], code, "{rejected}");
+            assert!(!rejected.to_string().contains("private-marker"));
+        }
+        let mut internal = facts.clone();
+        internal["resources"]["Item"]["exposeApply"]["inc"]["internal"] = json!(true);
+        assert_eq!(explain_write(&internal, &request, Wire::Decimal).unwrap_err()["code"], "WIRE.NOT_EXPOSED");
+    }
+
+    #[test]
+    fn local_compose_explanation_checks_steps_and_source_without_echoing_values() {
+        let source = include_str!("../../../plan-docs/expressiveness-1.0/fixtures/s17_compose_copy.aip");
+        let facts = spike_v1_fixture::load_str(source, spike_v1_fixture::Form::A).unwrap().execution;
+        let request = json!({"compose":"Cart","targets":{"ids":["1","2"]},"steps":[{"transition":"checkout"}]});
+        let report = explain_write(&facts, &request, Wire::Decimal).unwrap();
+        assert_eq!(report["plan"]["kind"], "compose");
+        assert_eq!(report["plan"]["targetCount"], 2);
+        assert_eq!(report["plan"]["stepCount"], 1);
+        let invalid = json!({"compose":"Cart","targets":{"ids":["1"]},"steps":[{"transition":"private-marker"}]});
+        let rejected = explain_write(&facts, &invalid, Wire::Decimal).unwrap_err();
+        assert_eq!(rejected["code"], "WIRE.STEP_NOT_ALLOWED");
+        assert!(!rejected.to_string().contains("private-marker"));
+        let invalid = json!({"compose":"Cart","targets":{"ids":["1"]},"steps":[
+            {"create":"OrderItem","values":{"sku":{"item":"private-marker"}}}
+        ]});
+        let rejected = explain_write(&facts, &invalid, Wire::Decimal).unwrap_err();
+        assert_eq!(rejected["code"], "WIRE.VALUE_SOURCE_NOT_ALLOWED");
+        assert!(!rejected.to_string().contains("private-marker"));
+    }
+
+    #[test]
+    fn author_request_reader_is_bounded_and_redacts_invalid_json() {
+        let fixture = OutputFixture::new();
+        let path = fixture.0.join("request.json");
+        fs::write(&path, "{\"private-marker\":invalid}").unwrap();
+        let rejected = read_author_request(&path).unwrap_err();
+        assert_eq!(rejected["code"], "BAD_REQUEST");
+        assert!(!rejected.to_string().contains("private-marker"));
+        fs::write(&path, vec![b'x'; spike_v6_transport::MAX_BODY + 1]).unwrap();
+        assert_eq!(read_author_request(&path).unwrap_err()["code"], "INPUT_TOO_LARGE");
+        fs::write(&path, "{}").unwrap();
+        assert_eq!(read_author_request(&path).unwrap(), json!({}));
+    }
+
+    #[test]
     fn operation_explanation_reuses_public_descriptor_without_claiming_execution() {
         let source = r#"
 actor principal
