@@ -166,10 +166,11 @@ impl MysqlEventStore {
         let Some((head, floor, ..)) = rows.first() else {
             return if cursor == 0 { Ok(Page { events: Vec::new(), next_cursor: after.to_owned() }) } else { Err(Error::InvalidEvent) };
         };
+        let head = *head;
         if cursor < floor.saturating_sub(1) {
             return Err(Error::CursorExpired);
         }
-        if cursor > *head {
+        if cursor > head {
             return Err(Error::InvalidEvent);
         }
         let mut found = Vec::with_capacity(rows.len());
@@ -182,6 +183,7 @@ impl MysqlEventStore {
                 });
             }
         }
+        aip_execution::events::validate_replay_page(cursor, head, &found)?;
         let next_cursor = found.last().map(|event| event.cursor.clone()).unwrap_or_else(|| after.to_owned());
         Ok(Page { events: found, next_cursor })
     }
