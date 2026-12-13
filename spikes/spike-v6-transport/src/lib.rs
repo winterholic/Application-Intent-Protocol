@@ -306,6 +306,35 @@ fn invisible_format(c: char) -> bool {
     )
 }
 
+/// Offline author tooling for the native PostgreSQL SQL-write path. Reuse
+/// its structural validators, never run a transaction, worker or authorization.
+/// This deliberately excludes the transport envelope and runtime preparation.
+pub fn public_write_preflight(facts: &Value, req: &Value, wire: IdWire) -> Result<Value, Reject> {
+    use spike_v3_write::{apply_input, bundle_ops, bundle_plan, compose_plan, exposed, keys, parse_target, refuse_internal, TargetSpec};
+    let knobs = Knobs::default();
+    let mut summary = if req.get("atomic").is_some() {
+        let ops = bundle_ops(req)?;
+        let plan = bundle_plan(facts, ops, &knobs, wire)?;
+        json!({"kind":"atomic","operationCount":plan.len()})
+    } else if req.get("compose").is_some() {
+        let plan = compose_plan(facts, req, wire)?;
+        json!({"kind":"compose","targetCount":plan.ids.len(),"stepCount":plan.steps.len()})
+    } else {
+        let object = req.as_object().ok_or_else(|| Reject { code: "WIRE.BAD_REQUEST", msg: "request must be an object".into() })?;
+        keys(object, &["apply", "target", "values", "expect", "input"], "apply request")?;
+        let (res, tr, exposure) = exposed(facts, object.get("apply").and_then(Value::as_str).unwrap_or(""))?;
+        refuse_internal(exposure, &knobs, object)?;
+        apply_input(facts, res, tr, object, wire)?;
+        match parse_target(facts, res, exposure, object.get("target").unwrap_or(&Value::Null), wire)? {
+            TargetSpec::Ids(ids) => json!({"kind":"apply","targetKind":"ids","targetCount":ids.len()}),
+            TargetSpec::Where(_) => json!({"kind":"apply","targetKind":"where","declaredTargetLimit":exposure["bulkMaxRows"].as_i64().unwrap_or(1)}),
+        }
+    };
+    summary["isolation"] = json!(if spike_v3_write::write_needs_serializable(facts, req) { "serializable" } else { "read committed" });
+    summary["writeDeadlineMs"] = json!(spike_v3_write::WRITE_DEADLINE_MS);
+    Ok(summary)
+}
+
 /// 쓰기 요청 하나를 호출자의 트랜잭션 안에서 실행해 응답 본문을 만든다. 커밋은 호출자가 한다.
 /// 형식은 키로 구분한다: `apply`(전이 하나), `atomic`(공개 동작 묶음), `compose`(대상 목록에 단계 조합).
 async fn run_write(
