@@ -77,3 +77,7 @@ export async function traceRoot(input, ctx) {
 export async function traceMiddle(input, ctx) {
   return await ctx.jobs.run("count", input, "leaf");
 }
+
+export async function httpBrokenNested(input, ctx) {
+  return await ctx.jobs.run("http_broken", input, "child");
+}
