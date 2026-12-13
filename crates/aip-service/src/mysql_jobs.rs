@@ -3403,6 +3403,9 @@ operation job cacheJob {
                 return Err(Reject { code: "WIRE.BAD_VALUE", msg: "refused".into() });
             }
             self.writes.lock().unwrap().push((resource.to_string(), input.clone()));
+            if input["command"] == "find_one_and_update" && input["filter"]["_id"] == "receipt-failure" {
+                return Err(Reject { code: "WIRE.EFFECT_UNKNOWN", msg: "write acknowledged, receipt unavailable".into() });
+            }
             if self.down.load(Ordering::SeqCst) {
                 return Err(Reject { code: "WIRE.ADAPTER_UNAVAILABLE", msg: "down".into() });
             }
@@ -3701,6 +3704,17 @@ operation job cacheJob {
         assert!(runtime.pending(tx, &next.run_id.to_string()).await.unwrap());
         assert!(!runtime.pending_only_retryable_native(tx, &next.run_id.to_string()).await.unwrap());
         MysqlJobs::commit(fenced).await.unwrap();
+
+        // A post-mutation receipt failure is not a definite refusal and cannot reopen the key.
+        let lost_receipt = json!({"key":"lost-receipt","command":"find_one_and_update","filter":{"_id":"receipt-failure"},"update":{"$set":{"video_id":"1"}}});
+        let before = written();
+        let failed_before = count("FAILED").await;
+        assert_eq!(host.dispatch("mongo", "docs", &lost_receipt).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");
+        assert_eq!(count("FAILED").await, failed_before);
+        assert_eq!(count("PENDING").await, 1);
+        assert_eq!(host.dispatch("mongo", "docs", &lost_receipt).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");
+        assert_eq!(written(), before + 1);
+        let before = written();
 
         // One run makes at most the operator's number of ctx calls (64 unless limits.job_calls raises it).
         let get = json!({"command":"get"});
