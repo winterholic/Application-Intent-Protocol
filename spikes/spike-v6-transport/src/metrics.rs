@@ -356,6 +356,25 @@ mod tests {
     }
 
     #[test]
+    fn pool_and_request_log_counters_have_fixed_labels_and_are_cumulative() {
+        let before = snapshot();
+        for (outcome, _, _) in POOL_OUTCOMES {
+            observe_pool(outcome);
+        }
+        observe_request_log_drop();
+        let after = snapshot();
+        assert!(after.request_log_dropped > before.request_log_dropped);
+        assert_eq!(after.pool_outcomes.len(), POOL_OUTCOMES.len());
+        let scrape = render();
+        for (((phase, result), old), ((next_phase, next_result), new)) in before.pool_outcomes.iter().zip(&after.pool_outcomes) {
+            assert_eq!((phase, result), (next_phase, next_result));
+            assert!(new > old);
+            assert!(scrape.contains(&format!("aip_db_pool_operations_total{{phase=\"{phase}\",result=\"{result}\"}} ")));
+        }
+        assert!(scrape.contains("aip_request_log_dropped_total "));
+    }
+
+    #[test]
     fn only_the_exact_bearer_token_opens_the_scrape() {
         assert!(token_matches("s3cret-token", Some("Bearer s3cret-token")));
         for given in [None, Some("s3cret-token"), Some("Bearer s3cret-toke"), Some("bearer s3cret-token"), Some("Bearer ")] {
