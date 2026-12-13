@@ -311,13 +311,18 @@ struct Marker {
 
 impl Marker {
     fn pristine_interruption(&self) -> bool {
-        self.status == "MIGRATING" && self.facts.is_null() && self.facts_digest.is_empty()
-            && self.structure_digest.is_empty() && self.runtime_wire.is_none()
-            && self.ddl_digest.is_none() && self.generator_version.is_none()
+        self.status == "MIGRATING"
+            && self.facts.is_null()
+            && self.facts_digest.is_empty()
+            && self.structure_digest.is_empty()
+            && self.runtime_wire.is_none()
+            && self.ddl_digest.is_none()
+            && self.generator_version.is_none()
     }
 
     fn verify_ready(&self, schema: &str, mapping: &Mapping, live_structure: &str) -> Result<(), Value> {
-        if self.status != "READY" || self.generator_version != Some(1)
+        if self.status != "READY"
+            || self.generator_version != Some(1)
             || self.facts_digest != digest(&self.facts)
             || self.facts["externalStorage"]["mode"] != MODE
             || self.facts["externalStorage"]["mapping"] != json!(mapping)
@@ -417,15 +422,24 @@ async fn derive(conn: &mut Conn, driver_mariadb: bool, meta_schema: &str, facts:
 }
 
 async fn verify_journal<Q: Queryable>(conn: &mut Q, schema: &str, facts_digest: &str) -> Result<(), Value> {
-    let latest: Option<String> = conn.query_first(format!("SELECT new_digest FROM `{schema}`.`{JOURNAL_TABLE}` ORDER BY id DESC LIMIT 1"))
-        .await.map_err(|_| failure("채택 journal 조회 실패"))?;
+    let latest: Option<String> = conn
+        .query_first(format!("SELECT new_digest FROM `{schema}`.`{JOURNAL_TABLE}` ORDER BY id DESC LIMIT 1"))
+        .await
+        .map_err(|_| failure("채택 journal 조회 실패"))?;
     if latest.as_deref() != Some(facts_digest) {
         return Err(err("WIRE.SCHEMA_MISMATCH", "외부 채택 marker와 journal 불일치"));
     }
     Ok(())
 }
 
-async fn verify_source_snapshot<Q: Queryable>(conn: &mut Q, mariadb: bool, meta_schema: &str, facts: &Value, mapping: &Mapping, plan: &Plan) -> Result<(), Value> {
+async fn verify_source_snapshot<Q: Queryable>(
+    conn: &mut Q,
+    mariadb: bool,
+    meta_schema: &str,
+    facts: &Value,
+    mapping: &Mapping,
+    plan: &Plan,
+) -> Result<(), Value> {
     let schema = mapping.schema.as_str();
     let tables: Vec<_> = plan.source_tables.iter().map(|table| (schema.to_owned(), table.clone())).collect();
     for (schema, table) in &tables {
@@ -452,14 +466,14 @@ async fn connect(driver: &MysqlDriver) -> Result<Conn, Value> {
     let mut conn = driver.get_conn_with_timeout().await.map_err(|_| unavailable("MySQL 연결 실패"))?;
     // Catalog statistics are cached by default; the plan digest must see the DDL that just ran.
     let _ = conn.query_drop("SET SESSION information_schema_stats_expiry = 0").await;
-    conn.query_drop("SET SESSION lock_wait_timeout = 2, innodb_lock_wait_timeout = 2")
-        .await.map_err(|_| failure("채택 lock budget 설정 실패"))?;
+    conn.query_drop("SET SESSION lock_wait_timeout = 2, innodb_lock_wait_timeout = 2").await.map_err(|_| failure("채택 lock budget 설정 실패"))?;
     Ok(conn)
 }
 
 pub async fn plan_external(url: &str, meta_schema: &str, facts: &Value, mapping: &Mapping, wire: &str) -> Result<Value, Value> {
     tokio::time::timeout(std::time::Duration::from_secs(12), plan_external_inner(url, meta_schema, facts, mapping, wire))
-        .await.map_err(|_| err("DB_PLAN_TIMEOUT", "외부 채택 계획 조회 기한 초과"))?
+        .await
+        .map_err(|_| err("DB_PLAN_TIMEOUT", "외부 채택 계획 조회 기한 초과"))?
 }
 
 async fn plan_external_inner(url: &str, meta_schema: &str, facts: &Value, mapping: &Mapping, wire: &str) -> Result<Value, Value> {
@@ -474,7 +488,8 @@ async fn plan_external_inner(url: &str, meta_schema: &str, facts: &Value, mappin
 
 pub async fn adopt_external(url: &str, meta_schema: &str, facts: &Value, mapping: &Mapping, wire: &str, ack: &str) -> Result<Value, Value> {
     tokio::time::timeout(std::time::Duration::from_secs(25), adopt_external_inner(url, meta_schema, facts, mapping, wire, ack))
-        .await.map_err(|_| err("MIGRATION_UNSETTLED", "외부 채택 기한 초과; marker와 journal 조회 필요"))?
+        .await
+        .map_err(|_| err("MIGRATION_UNSETTLED", "외부 채택 기한 초과; marker와 journal 조회 필요"))?
 }
 
 async fn adopt_external_inner(url: &str, meta_schema: &str, facts: &Value, mapping: &Mapping, wire: &str, ack: &str) -> Result<Value, Value> {
@@ -697,8 +712,13 @@ mod adopted_enum_domain_tests {
         marker.status = "MIGRATING".into();
         assert!(!marker.pristine_interruption());
         let mut empty = Marker {
-            facts: Value::Null, facts_digest: String::new(), structure_digest: String::new(),
-            status: "MIGRATING".into(), runtime_wire: None, ddl_digest: None, generator_version: None,
+            facts: Value::Null,
+            facts_digest: String::new(),
+            structure_digest: String::new(),
+            status: "MIGRATING".into(),
+            runtime_wire: None,
+            ddl_digest: None,
+            generator_version: None,
         };
         assert!(empty.pristine_interruption());
         empty.facts_digest = "old-digest".into();
@@ -735,8 +755,11 @@ mod adopted_enum_domain_tests {
         let mapping = Mapping { schema: schema.into(), tables: Default::default() };
         let facts = json!({"resources":{}});
         let plan = Plan {
-            value: Value::Null, deployed: facts.clone(), structure: live.digest,
-            source_tables: live.catalog.keys().cloned().collect(), old: None,
+            value: Value::Null,
+            deployed: facts.clone(),
+            structure: live.digest,
+            source_tables: live.catalog.keys().cloned().collect(),
+            old: None,
         };
         let mut publication = connect(&driver).await.unwrap();
         let mut tx = publication.start_transaction(TxOpts::default()).await.unwrap();
