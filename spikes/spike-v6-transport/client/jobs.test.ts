@@ -473,3 +473,45 @@ test("lost enqueue acknowledgement requires an explicit retry with the same key 
     { operation: "summarize", input, key: "stable-key", delayMs: 50 },
   ]);
 });
+
+test("event polling respects explicit stop guidance without retrying or changing cursor", async () => {
+  for (const retry of ["never", "check-first", "reauthenticate"]) {
+    let calls = 0;
+    const client = createJobsClient(async () => {
+      calls++;
+      return { ok: false, code: "WIRE.DB_UNAVAILABLE", retry, requestId: "trace-event-123" };
+    }, binding);
+    await assert.rejects(client.events.watch("notifications", { intervalMs: 50 }).next(),
+      { code: "WIRE.DB_UNAVAILABLE", retry, requestId: "trace-event-123" });
+    assert.equal(calls, 1);
+  }
+  let calls = 0;
+  const terminal = createJobsClient(async () => {
+    calls++;
+    return { ok: false, code: "WIRE.CURSOR_EXPIRED", retry: "later" };
+  }, binding);
+  await assert.rejects(terminal.events.watch("notifications", { intervalMs: 50 }).next(), { code: "WIRE.CURSOR_EXPIRED" });
+  assert.equal(calls, 1);
+});
+
+test("malformed managed success receipts preserve their request ID without retry", async () => {
+  for (const [route, fields, invoke] of [
+    ["/jobs/status", { run: { id: jobId, operation: "summarize", state: "UNKNOWN", attempt: 0 } }, (c: any) => c.status(jobId)],
+    ["/jobs/cancel", { run: { id: "wrong", operation: "summarize", state: "RUNNING", attempt: 0 } }, (c: any) => c.cancel(jobId)],
+    ["/jobs/enqueue", { run: null }, (c: any) => c.enqueue("summarize", { text: "hello" }, { key: "stable" })],
+    ["/jobs/result", { id: jobId, operation: "summarize", output: { length: 999 } }, (c: any) => c.result(jobId, "summarize")],
+    ["/events/read", { events: [], cursor: 3 }, (c: any) => c.events.read("notifications")],
+    ["/files/get", { file: { id: "file-1", bucket: "reports", name: "a.txt", mediaType: "text/plain", size: 1 }, base64: "YR==" }, (c: any) => c.files.get("file-1")],
+    ["/files/put", { file: null }, (c: any) => c.files.put("reports", "a.txt", new Uint8Array([1]), "text/plain")],
+    ["/files/delete", { deleted: false }, (c: any) => c.files.delete("file-1")],
+  ] as const) {
+    let calls = 0;
+    const client = createJobsClient(async actual => {
+      calls++;
+      assert.equal(actual, route);
+      return ok({ ...fields, requestId: "trace-managed-123" });
+    }, binding);
+    await assert.rejects(invoke(client), { code: "CLIENT.PROTOCOL_ERROR", requestId: "trace-managed-123" });
+    assert.equal(calls, 1);
+  }
+});
