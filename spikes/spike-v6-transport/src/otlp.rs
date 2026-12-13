@@ -458,6 +458,26 @@ fn operational_metrics(snap: &crate::metrics::MetricsSnapshot, now: &str) -> Vec
         "unit": "1",
         "sum": {"dataPoints": maintenance_points, "aggregationTemporality": 2, "isMonotonic": true}
     }));
+    let settlement_points: Vec<Value> = snap
+        .settlement_events
+        .iter()
+        .map(|((backend, event), count)| {
+            json!({
+                "timeUnixNano": now,
+                "asInt": count.to_string(),
+                "attributes": [
+                    {"key": "backend", "value": {"stringValue": backend}},
+                    {"key": "event", "value": {"stringValue": event}}
+                ]
+            })
+        })
+        .collect();
+    metrics.push(json!({
+        "name": "aip_job_settlement_events_total",
+        "description": "Local durable settlement events by backend",
+        "unit": "1",
+        "sum": {"dataPoints": settlement_points, "aggregationTemporality": 2, "isMonotonic": true}
+    }));
     metrics
 }
 
@@ -755,7 +775,7 @@ mod tests {
     fn operational_metrics_match_snapshot_and_are_cumulative() {
         let snap = crate::metrics::snapshot();
         let metrics = operational_metrics(&snap, "123");
-        assert_eq!(metrics.len(), 4);
+        assert_eq!(metrics.len(), 5);
         assert_eq!(metrics[0]["name"], "aip_request_log_dropped_total");
         assert_eq!(metrics[0]["sum"]["dataPoints"][0]["asInt"], snap.request_log_dropped.to_string());
         assert_eq!(metrics[1]["name"], "aip_db_pool_operations_total");
@@ -781,6 +801,14 @@ mod tests {
             assert_eq!(point["attributes"][0]["value"]["stringValue"], backend.as_str());
             assert_eq!(point["attributes"][1]["value"]["stringValue"], lane.as_str());
             assert_eq!(point["attributes"][2]["value"]["stringValue"], outcome.as_str());
+            assert_eq!(point["asInt"], count.to_string());
+        }
+        assert_eq!(metrics[4]["name"], "aip_job_settlement_events_total");
+        let settlement_points = metrics[4]["sum"]["dataPoints"].as_array().unwrap();
+        assert_eq!(settlement_points.len(), 12);
+        for (point, ((backend, event), count)) in settlement_points.iter().zip(&snap.settlement_events) {
+            assert_eq!(point["attributes"][0]["value"]["stringValue"], backend.as_str());
+            assert_eq!(point["attributes"][1]["value"]["stringValue"], event.as_str());
             assert_eq!(point["asInt"], count.to_string());
         }
         assert!(metrics.iter().all(|m| m["sum"]["aggregationTemporality"] == 2 && m["sum"]["isMonotonic"] == true));
