@@ -29,8 +29,8 @@ const MAX_DLQ_PAGE_BYTES: usize = 1 << 20;
 const CLAIM_ATTEMPTS: usize = 8;
 /// id, owner, queue, payload, deliveries, max deliveries, epoch, token, worker, lease deadline.
 type LeaseRow = (String, String, String, String, i32, i32, i64, String, String, String);
-/// id, owner, queue, payload, deliveries, max deliveries, last error, created at.
-type DeadRow = (String, String, String, Option<String>, i32, i32, Option<String>, String, u8);
+/// id, owner, queue, payload, deliveries, max deliveries, last error, created at, more, ordinal.
+type DeadRow = (String, String, String, Option<String>, i32, i32, Option<String>, String, u8, u64);
 const ISO: &str = "'%Y-%m-%dT%H:%i:%s.%fZ'";
 
 fn db(error: mysql_async::Error) -> Error {
@@ -381,7 +381,7 @@ impl MysqlMessageStore {
         // Size and limit the candidates in one statement before returning
         // payloads to mysql_async. An oversized first row is an explicit
         // error, not a misleading empty page or an unbounded transfer.
-        let rows: Vec<DeadRow> = conn
+        let mut rows: Vec<DeadRow> = conn
             .exec(
                 format!(
                     "WITH candidates AS ( \
@@ -392,15 +392,19 @@ impl MysqlMessageStore {
                        SELECT id, SUM(row_bytes) OVER(ORDER BY id) AS page_bytes, ROW_NUMBER() OVER(ORDER BY id) AS row_num, COUNT(*) OVER() AS total_rows \
                        FROM candidates \
                      ) SELECT m.id,m.owner,m.queue,CASE WHEN s.page_bytes<={MAX_DLQ_PAGE_BYTES} THEN CAST(m.payload AS CHAR) ELSE NULL END, \
-                       m.deliveries,m.max_deliveries,m.last_error,DATE_FORMAT(m.created_at,{ISO}),s.row_num<s.total_rows \
+                       m.deliveries,m.max_deliveries,m.last_error,DATE_FORMAT(m.created_at,{ISO}),s.row_num<s.total_rows,s.row_num \
                      FROM sized s JOIN {table} m ON m.id=s.id \
-                     WHERE s.row_num<={limit} AND (s.page_bytes<={MAX_DLQ_PAGE_BYTES} OR s.row_num=1) ORDER BY s.id",
+                     WHERE s.row_num<={limit} AND (s.page_bytes<={MAX_DLQ_PAGE_BYTES} OR s.row_num=1)",
                     limit + 1
                 ),
                 (owner, queue, owner, queue, after_id),
             )
             .await
             .map_err(db)?;
+        // The window sorts only metadata. An outer ORDER BY can force MySQL
+        // to filesort full JSON payloads and exhaust sort_buffer_size. Sort the
+        // already byte-bounded result by its database-assigned ordinal instead.
+        rows.sort_unstable_by_key(|row| row.9);
         let mut items = Vec::with_capacity(rows.len());
         let mut more = false;
         for row in rows {
