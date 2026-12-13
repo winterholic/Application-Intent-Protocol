@@ -1,4 +1,4 @@
-use crate::metrics::{observe_pool, PoolOutcome};
+use crate::metrics::{begin_pool_phase, end_pool_phase, observe_pool, PoolOutcome, PoolPhase};
 use spike_v2_read::OwnedConnection;
 use std::{
     collections::VecDeque,
@@ -50,15 +50,19 @@ pub enum PoolError {
 /// not a successful operation or a database error.
 struct PoolAttempt {
     cancelled: Option<PoolOutcome>,
+    phase: PoolPhase,
+    started: Instant,
 }
 
 impl PoolAttempt {
-    fn new(cancelled: PoolOutcome) -> Self {
-        Self { cancelled: Some(cancelled) }
+    fn new(phase: PoolPhase, cancelled: PoolOutcome) -> Self {
+        begin_pool_phase(phase);
+        Self { cancelled: Some(cancelled), phase, started: Instant::now() }
     }
 
     fn finish(mut self, outcome: PoolOutcome) {
         self.cancelled = None;
+        end_pool_phase(self.phase, self.started.elapsed());
         observe_pool(outcome);
     }
 }
@@ -66,6 +70,7 @@ impl PoolAttempt {
 impl Drop for PoolAttempt {
     fn drop(&mut self) {
         if let Some(outcome) = self.cancelled.take() {
+            end_pool_phase(self.phase, self.started.elapsed());
             observe_pool(outcome);
         }
     }
@@ -104,7 +109,7 @@ impl ConnectionPool {
     }
 
     pub async fn acquire_until(&self, deadline: Instant) -> Result<PooledConnection, PoolError> {
-        let attempt = PoolAttempt::new(PoolOutcome::AcquireCancelled);
+        let attempt = PoolAttempt::new(PoolPhase::Acquire, PoolOutcome::AcquireCancelled);
         let result = self.acquire_inner(deadline).await;
         attempt.finish(match &result {
             Ok(_) => PoolOutcome::Acquired,
@@ -184,7 +189,7 @@ pub struct PooledConnection {
 
 impl PooledConnection {
     pub async fn release(self) -> Result<(), PoolError> {
-        let attempt = PoolAttempt::new(PoolOutcome::ReleaseCancelled);
+        let attempt = PoolAttempt::new(PoolPhase::Release, PoolOutcome::ReleaseCancelled);
         let result = self.release_inner().await;
         attempt.finish(match &result {
             Ok(()) => PoolOutcome::Released,
