@@ -16,6 +16,50 @@ pub const BUCKETS: [f64; 12] = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2
 
 static OTLP_SPANS_DROPPED: AtomicU64 = AtomicU64::new(0);
 static OTLP_EXPORT_FAILURES: AtomicU64 = AtomicU64::new(0);
+static REQUEST_LOG_DROPPED: AtomicU64 = AtomicU64::new(0);
+
+/// Fixed outcome classes: no database URL, principal, query or error text becomes a label.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum PoolOutcome {
+    Acquired,
+    AcquireTimeout,
+    AcquireClosed,
+    AcquireConnect,
+    AcquireCancelled,
+    Released,
+    ReleaseClosed,
+    ReleaseReset,
+    ReleaseCancelled,
+    Discarded,
+}
+const POOL_OUTCOMES: [(PoolOutcome, &str, &str); 10] = [
+    (PoolOutcome::Acquired, "acquire", "ok"),
+    (PoolOutcome::AcquireTimeout, "acquire", "timeout"),
+    (PoolOutcome::AcquireClosed, "acquire", "closed"),
+    (PoolOutcome::AcquireConnect, "acquire", "connect"),
+    (PoolOutcome::AcquireCancelled, "acquire", "cancelled"),
+    (PoolOutcome::Released, "release", "ok"),
+    (PoolOutcome::ReleaseClosed, "release", "closed"),
+    (PoolOutcome::ReleaseReset, "release", "reset"),
+    (PoolOutcome::ReleaseCancelled, "release", "cancelled"),
+    (PoolOutcome::Discarded, "release", "discarded"),
+];
+static POOL_COUNTS: [AtomicU64; POOL_OUTCOMES.len()] = [const { AtomicU64::new(0) }; POOL_OUTCOMES.len()];
+
+pub(crate) fn observe_pool(outcome: PoolOutcome) {
+    POOL_COUNTS[outcome as usize].fetch_add(1, Ordering::Relaxed);
+}
+
+fn pool_counts() -> Vec<((String, String), u64)> {
+    POOL_OUTCOMES.iter().map(|(outcome, phase, result)| {
+        (((*phase).to_owned(), (*result).to_owned()), POOL_COUNTS[*outcome as usize].load(Ordering::Relaxed))
+    }).collect()
+}
+
+pub(crate) fn observe_request_log_drop() {
+    REQUEST_LOG_DROPPED.fetch_add(1, Ordering::Relaxed);
+}
+
 const MAX_OPERATION_LABELS: usize = 256;
 const MAX_COUNTER_SERIES: usize = 4096;
 
@@ -146,6 +190,8 @@ pub type DurationHistogramData = (String, Vec<(f64, u64)>, u64, f64);
 
 #[derive(Clone, Debug, Default)]
 pub struct MetricsSnapshot {
+    pub request_log_dropped: u64,
+    pub pool_outcomes: Vec<((String, String), u64)>,
     pub otlp_spans_dropped: u64,
     pub otlp_export_failures: u64,
     pub requests: Vec<((String, u16, String), u64)>,
@@ -160,6 +206,8 @@ pub struct MetricsSnapshot {
 pub fn snapshot() -> MetricsSnapshot {
     let Ok(registry) = REGISTRY.lock() else { return MetricsSnapshot::default() };
     MetricsSnapshot {
+        request_log_dropped: REQUEST_LOG_DROPPED.load(Ordering::Relaxed),
+        pool_outcomes: pool_counts(),
         otlp_spans_dropped: dropped_span_count(),
         otlp_export_failures: OTLP_EXPORT_FAILURES.load(Ordering::Relaxed),
         requests: registry.requests.iter().map(|((r, s, c), n)| ((r.to_string(), *s, c.clone()), *n)).collect(),
@@ -187,6 +235,12 @@ pub fn snapshot() -> MetricsSnapshot {
 pub(crate) fn render() -> String {
     let Ok(registry) = REGISTRY.lock() else { return String::new() };
     let mut out = String::new();
+    out.push_str("# HELP aip_request_log_dropped_total Request log lines dropped from the bounded writer queue.\n# TYPE aip_request_log_dropped_total counter\n");
+    out.push_str(&format!("aip_request_log_dropped_total {}\n", REQUEST_LOG_DROPPED.load(Ordering::Relaxed)));
+    out.push_str("# HELP aip_db_pool_operations_total PostgreSQL pool lifecycle outcomes.\n# TYPE aip_db_pool_operations_total counter\n");
+    for ((phase, result), count) in pool_counts() {
+        out.push_str(&format!("aip_db_pool_operations_total{{phase=\"{phase}\",result=\"{result}\"}} {count}\n"));
+    }
     out.push_str("# HELP aip_otlp_spans_dropped_total Spans dropped because the OTLP export queue was full or closed.\n");
     out.push_str("# TYPE aip_otlp_spans_dropped_total counter\n");
     out.push_str(&format!("aip_otlp_spans_dropped_total {}\n", dropped_span_count()));
