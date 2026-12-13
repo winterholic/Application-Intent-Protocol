@@ -310,11 +310,11 @@ fn invisible_format(c: char) -> bool {
 /// its structural validators, never run a transaction, worker or authorization.
 /// This deliberately excludes the transport envelope and runtime preparation.
 pub fn public_write_preflight(facts: &Value, req: &Value, wire: IdWire) -> Result<Value, Reject> {
-    use spike_v3_write::{apply_input, bundle_ops, bundle_plan, compose_plan, exposed, keys, parse_target, refuse_internal, TargetSpec};
+    use spike_v3_write::{apply_input, bundle_ops, bundle_plan_with_bound, compose_plan, exposed, keys, parse_target, refuse_internal, TargetSpec};
     let knobs = Knobs::default();
     let mut summary = if req.get("atomic").is_some() {
         let ops = bundle_ops(req)?;
-        let plan = bundle_plan(facts, ops, &knobs, wire)?;
+        let (plan, row_bound) = bundle_plan_with_bound(facts, ops, &knobs, wire)?;
         let mut kinds = Vec::with_capacity(plan.len());
         for op in ops {
             let kind = if op.get("apply").is_some() {
@@ -326,14 +326,14 @@ pub fn public_write_preflight(facts: &Value, req: &Value, wire: IdWire) -> Resul
             };
             kinds.push(kind);
         }
-        json!({"kind":"atomic","operationCount":plan.len(),"operationKinds":kinds})
+        json!({"kind":"atomic","operationCount":plan.len(),"operationKinds":kinds,"targetRowUpperBound":row_bound})
     } else if req.get("compose").is_some() {
         let plan = compose_plan(facts, req, wire)?;
         let mut kinds = Vec::with_capacity(plan.steps.len());
         for step in req["steps"].as_array().into_iter().flatten() {
             kinds.push(if step.get("transition").is_some() { "transition" } else { "create" });
         }
-        json!({"kind":"compose","targetCount":plan.ids.len(),"stepCount":plan.steps.len(),"stepKinds":kinds})
+        json!({"kind":"compose","targetCount":plan.ids.len(),"stepCount":plan.steps.len(),"stepKinds":kinds,"targetRowUpperBound":plan.ids.len()*plan.steps.len()})
     } else {
         let object = req.as_object().ok_or_else(|| Reject { code: "WIRE.BAD_REQUEST", msg: "request must be an object".into() })?;
         keys(object, &["apply", "target", "values", "expect", "input"], "apply request")?;
@@ -341,8 +341,11 @@ pub fn public_write_preflight(facts: &Value, req: &Value, wire: IdWire) -> Resul
         refuse_internal(exposure, &knobs, object)?;
         apply_input(facts, res, tr, object, wire)?;
         match parse_target(facts, res, exposure, object.get("target").unwrap_or(&Value::Null), wire)? {
-            TargetSpec::Ids(ids) => json!({"kind":"apply","targetKind":"ids","targetCount":ids.len()}),
-            TargetSpec::Where(_) => json!({"kind":"apply","targetKind":"where","declaredTargetLimit":exposure["bulkMaxRows"].as_i64().unwrap_or(1)}),
+            TargetSpec::Ids(ids) => json!({"kind":"apply","targetKind":"ids","targetCount":ids.len(),"targetRowUpperBound":ids.len()}),
+            TargetSpec::Where(_) => {
+                let limit = exposure["bulkMaxRows"].as_i64().unwrap_or(1);
+                json!({"kind":"apply","targetKind":"where","declaredTargetLimit":limit,"targetRowUpperBound":limit})
+            }
         }
     };
     summary["isolation"] = json!(if spike_v3_write::write_needs_serializable(facts, req) { "serializable" } else { "read committed" });
