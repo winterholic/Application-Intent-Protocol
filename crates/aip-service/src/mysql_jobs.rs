@@ -1103,6 +1103,7 @@ impl RelationalJobs for MysqlJobs {
 
 impl MysqlJobs {
     async fn admission(&self, lease: &aip_execution::Lease, grant: &DurablePrincipal) -> Result<(Caller, Option<String>)> {
+        spike_v6_transport::relational_jobs::check_job_grant_identity(grant, lease.actor, &lease.owner)?;
         let mut fenced = self.begin(grant).await?;
         let tx = fenced.as_mut().map_err(db)?;
         self.locked_lease(tx, lease).await?;
@@ -1129,6 +1130,7 @@ impl MysqlJobs {
     }
 
     async fn beat(&self, lease: &aip_execution::Lease, grant: &DurablePrincipal, admitted_public_id: Option<&str>) -> Result<()> {
+        spike_v6_transport::relational_jobs::check_job_grant_identity(grant, lease.actor, &lease.owner)?;
         let mut fenced = self.begin(grant).await?;
         let tx = fenced.as_mut().map_err(db)?;
         self.locked_lease(tx, lease).await?;
@@ -1310,6 +1312,7 @@ impl MysqlJobs {
             if output.is_ok() || retry {
                 let checked = async {
                     let grant = serde_json::from_value::<DurablePrincipal>(lease.grant.clone()).map_err(|_| "WIRE.UNAUTHENTICATED")?;
+                    spike_v6_transport::relational_jobs::check_job_grant_identity(&grant, lease.actor, &lease.owner)?;
                     self.check_grant(tx, &grant).await?;
                     self.locked_lease(tx, lease).await?;
                     self.authorize(tx, &lease.operation, &lease.input, lease.actor).await?;
@@ -1545,6 +1548,7 @@ impl JobHost {
     }
 
     async fn authorize_active(&self, tx: &mut Transaction<'static>) -> Result<Caller> {
+        spike_v6_transport::relational_jobs::check_job_grant_identity(&self.grant, self.lease.actor, &self.lease.owner)?;
         let rt = &self.runtime;
         let mut caller = rt.authorize(tx, &self.lease.operation, &self.lease.input, self.lease.actor).await?;
         for (operation, input) in &self.nested_authorizations {
