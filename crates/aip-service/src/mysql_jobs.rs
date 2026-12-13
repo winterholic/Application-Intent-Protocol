@@ -3434,6 +3434,31 @@ operation job notifyJob {
         assert_eq!(requests.load(Ordering::SeqCst), before + 4);
         answer.store(true, Ordering::SeqCst);
 
+        // Exercise the same predicate used by settlement and retry decisions,
+        // distinguishing SQL NULL, JSON null, malformed failures and expired rows.
+        let receipt_query = format!(
+            "SELECT {} FROM (SELECT ? AS state,CAST(? AS JSON) AS result) e CROSS JOIN (SELECT IF(?,UTC_TIMESTAMP(6)-INTERVAL 1 DAY,NULL) AS result_expires_at) j",
+            spike_v6_transport::relational_jobs::MYSQL_UNSETTLED_EFFECT
+        );
+        for (state, result, expired, expected) in [
+            ("PENDING", None, false, true),
+            ("UNKNOWN", None, true, true),
+            ("SUCCEEDED", None, false, true),
+            ("SUCCEEDED", Some("null"), false, false),
+            ("SUCCEEDED", Some("{}"), false, false),
+            ("FAILED", None, false, true),
+            ("FAILED", Some("{}"), false, true),
+            ("FAILED", Some(r#"{"code":null}"#), false, true),
+            ("FAILED", Some(r#"{"code":false}"#), false, true),
+            ("FAILED", Some(r#"{"code":""}"#), false, true),
+            ("FAILED", Some(r#"{"code":"WIRE.BAD_VALUE"}"#), false, false),
+            ("SUCCEEDED", None, true, false),
+            ("FAILED", None, true, false),
+        ] {
+            let actual: Option<i64> = setup.exec_first(&receipt_query, (state, result, expired)).await.unwrap();
+            assert_eq!(actual, Some(i64::from(expected)), "{state} {result:?} expired={expired}");
+        }
+
         // Corrupt a previously acknowledged receipt in the disposable fixture.
         // A missing output or malformed failure cannot authorize another send.
         let welcome_path = format!("http.mail:{}", spike_v1_fixture::digest(&json!("welcome")));
