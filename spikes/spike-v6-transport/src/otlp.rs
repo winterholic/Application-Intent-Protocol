@@ -695,7 +695,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn collector_partial_success_counts_as_failed_export_batch() {
+    async fn collector_http_acknowledgement_rejects_partial_and_oversized_responses() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(2)).build().unwrap();
         for (body, confirmed) in [
@@ -709,7 +709,7 @@ mod tests {
                 let (mut stream, _) = listener.accept().await.unwrap();
                 let mut buffer = [0u8; 4096];
                 let _ = stream.read(&mut buffer).await.unwrap();
-                let head = format!("HTTP/1.1 200 OK\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n", body.len());
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
                 stream.write_all(head.as_bytes()).await.unwrap();
                 // Oversized acknowledgement may be rejected before reading the body.
                 let _ = stream.write_all(body.as_bytes()).await;
