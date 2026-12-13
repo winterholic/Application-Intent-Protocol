@@ -2,6 +2,7 @@
 use crate::mysql_catalog::{
     CatalogError, ColumnRow, ForeignKeyRow, IndexRow, MysqlCatalogReader, MysqlDriverConfig, TableManifest, introspect_schema,
 };
+use aip_execution::mysql_pool_telemetry::{bounded, Kind};
 pub use mysql_async;
 use mysql_async::prelude::Queryable;
 use mysql_async::{IsolationLevel, Opts, OptsBuilder, Pool, PoolConstraints, PoolOpts, Row, SslOpts, Transaction, TxOpts, from_row_opt};
@@ -171,10 +172,7 @@ impl MysqlDriver {
 
     /// Establish a connection now; `Pool::new` itself is lazy.
     pub async fn check_connection(&self) -> Result<(), CatalogError> {
-        let conn = tokio::time::timeout(self.connect_timeout, self.pool.get_conn())
-            .await
-            .map_err(|_| CatalogError::new("MySQL connection timed out"))?
-            .map_err(|_| CatalogError::new("MySQL connection failed"))?;
+        let conn = self.get_conn_with_timeout().await?;
         drop(conn);
         Ok(())
     }
@@ -298,10 +296,10 @@ impl MysqlDriver {
         // then pre-pin metadata locks before any INFORMATION_SCHEMA read.
         let mut tx_options = TxOpts::default();
         tx_options.with_isolation_level(isolation).with_readonly(read_only);
-        let mut tx: Transaction<'static> = tokio::time::timeout(self.connect_timeout, self.pool.start_transaction(tx_options))
+        let mut tx: Transaction<'static> = bounded(Kind::Transaction, self.connect_timeout, self.pool.start_transaction(tx_options))
             .await
             .map_err(|_| CatalogError::new("MySQL connection timed out"))?
-            .map_err(|err| CatalogError::new(format!("failed to start transaction: {err}")))?;
+            .map_err(|_| CatalogError::new("MySQL transaction start failed"))?;
 
         // Set this on every acquired transaction, not merely on initial pool connection.
         // Failure must not expose a transaction with ambiguous coercion or clock semantics.
@@ -401,18 +399,16 @@ impl MysqlDriver {
         Ok(fingerprint)
     }
 
-    pub(crate) async fn get_conn_with_timeout(&self) -> Result<mysql_async::Conn, CatalogError> {
-        tokio::time::timeout(self.connect_timeout, self.pool.get_conn())
+    /// Checkout uses the configured connection deadline and records only a fixed outcome class.
+    pub async fn get_conn_with_timeout(&self) -> Result<mysql_async::Conn, CatalogError> {
+        bounded(Kind::Connection, self.connect_timeout, self.pool.get_conn())
             .await
             .map_err(|_| CatalogError::new("MySQL connection timed out"))?
             .map_err(|_| CatalogError::new("MySQL connection failed"))
     }
 
     async fn query_rows(&self, query: &str, params: impl Into<mysql_async::Params> + Send) -> Result<Vec<Row>, CatalogError> {
-        let mut conn = tokio::time::timeout(self.connect_timeout, self.pool.get_conn())
-            .await
-            .map_err(|_| CatalogError::new("MySQL connection timed out"))?
-            .map_err(|_| CatalogError::new("MySQL connection failed"))?;
+        let mut conn = self.get_conn_with_timeout().await?;
         conn.exec(query, params).await.map_err(|_| CatalogError::new("MySQL catalog query failed"))
     }
 }
