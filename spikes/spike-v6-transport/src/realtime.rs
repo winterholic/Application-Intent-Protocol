@@ -213,7 +213,15 @@ where
         if !due {
             continue;
         }
-        match tokio::time::timeout_at(poll_deadline(deadline), poll(&subscription, &cursor)).await {
+        let read = tokio::time::timeout_at(poll_deadline(deadline), poll(&subscription, &cursor));
+        tokio::pin!(read);
+        let result = loop {
+            tokio::select! {
+                _ = heartbeat.tick() => write_sse_before(writer, ": keepalive\n\n", deadline).await?,
+                result = &mut read => break result,
+            }
+        };
+        match result {
             Ok(Ok(batch)) => {
                 for event in batch.events {
                     let frame = sse_event(&event);
@@ -803,4 +811,71 @@ where
     tokio::time::timeout(WRITE_TIMEOUT, socket.send(message))
         .await
         .map_err(|_| tokio_tungstenite::tungstenite::Error::Io(io::Error::new(io::ErrorKind::TimedOut, "slow realtime client")))?
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use tokio_tungstenite::tungstenite::protocol::Role;
+
+    fn subscription() -> Subscription {
+        Subscription::parse(json!({"stream":"notifications","after":"0","contractFingerprint":"a".repeat(64)}).to_string().as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn token_lifetime_can_only_shorten_a_connection() {
+        let lifetime = Duration::from_secs(60);
+        assert_eq!(lifetime_with_token(lifetime, None), lifetime);
+        assert_eq!(lifetime_with_token(lifetime, Some(Duration::ZERO)), Duration::ZERO);
+        assert_eq!(lifetime_with_token(lifetime, Some(Duration::from_secs(10))), Duration::from_secs(10));
+        assert_eq!(lifetime_with_token(lifetime, Some(Duration::from_secs(90))), lifetime);
+    }
+
+    #[tokio::test]
+    async fn slow_sse_frame_cannot_extend_connection_lifetime() {
+        let (_reader, mut writer) = tokio::io::duplex(1);
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(30);
+        let result = tokio::time::timeout(Duration::from_secs(1), write_sse_before(&mut writer, "data: {}\n\n", deadline)).await.unwrap();
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::TimedOut);
+    }
+
+    #[tokio::test]
+    async fn websocket_services_ping_and_drops_pending_poll_on_peer_close() {
+        struct PollDrop(Arc<AtomicBool>);
+        impl Drop for PollDrop {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+        let (client_io, server_io) = tokio::io::duplex(4096);
+        let (entered, ready) = tokio::sync::oneshot::channel();
+        let dropped = Arc::new(AtomicBool::new(false));
+        let observed = dropped.clone();
+        let server = tokio::spawn(async move {
+            let options = RealTimeOptions { max_lifetime: Duration::from_secs(3), ..Default::default() };
+            let (_changes, changes) = tokio::sync::watch::channel(0);
+            let mut socket = WebSocketStream::from_raw_socket(server_io, Role::Server, None).await;
+            let mut entered = Some(entered);
+            let mut poll = move |_: &Subscription, _: &str, _: &str| -> PollFuture {
+                let entered = entered.take();
+                let observed = observed.clone();
+                Box::pin(async move {
+                    let _guard = PollDrop(observed);
+                    if let Some(entered) = entered { let _ = entered.send(()); }
+                    std::future::pending().await
+                })
+            };
+            let deadline = tokio::time::Instant::now() + options.max_lifetime;
+            run_ws(&mut socket, subscription(), "token", &options, changes, deadline, &mut poll).await
+        });
+        let mut client = WebSocketStream::from_raw_socket(client_io, Role::Client, None).await;
+        tokio::time::timeout(Duration::from_secs(1), ready).await.unwrap().unwrap();
+        client.send(Message::Ping(vec![1, 2, 3].into())).await.unwrap();
+        let pong = tokio::time::timeout(Duration::from_secs(1), client.next()).await.unwrap().unwrap().unwrap();
+        assert!(matches!(pong, Message::Pong(payload) if payload.as_ref() == [1, 2, 3]));
+        client.send(Message::Close(None)).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(1), server).await.unwrap().unwrap().unwrap();
+        assert!(dropped.load(Ordering::SeqCst));
+    }
 }
