@@ -1,6 +1,6 @@
 # AIP 백엔드 기능 포괄성 감사
 
-> 2026-12-06 실행 백로그: [범용 백엔드 기능 포괄성 고도화 체크리스트](framework-completeness-checklist-2026-12-06.md) — 최신 제품 경로 기준 124개 작업·수용 조건·검증 및 진행 장부. 기존 105개 감사와 12월 안정화 계획을 연결하며 기존 구현을 중복 개발하지 않는다. 체크리스트는 정식 지원 판정이나 설계 승인 자체가 아니다.
+> 2026-12-06 실행 백로그: [범용 백엔드 기능 포괄성 고도화 체크리스트](framework-completeness-checklist-2026-12-06.md) — 최신 제품 경로 기준 126개 작업·수용 조건·검증 및 진행 장부. 기존 105개 감사와 12월 안정화 계획을 연결하며 기존 구현을 중복 개발하지 않는다. 체크리스트는 정식 지원 판정이나 설계 승인 자체가 아니다.
 
 > 최신 판정(2026-10-13): [기능 갭 표](capability-gap-2026-10-13.md)가 105개 항목을 현재 제품 코드로 다시 판정하고 Spring·NestJS·Django/FastAPI·Rails의 대표 구현과 비교한다. JS/TS·Python 확장 경로의 통제 점검과 남은 우선순위도 그 문서에 있다. 아래 감사와 matrix는 역사적 기록이다.
 
@@ -36,3 +36,7 @@
 ## 후속 작업에서 유지할 기준
 
 새 기능을 SQL/CRUD 테스트만으로 닫지 않는다. 해당 기능이 Job·event·external/file·realtime 경로에서도 권한·tenant·멱등·실행 비용·실패·취소 계약을 유지하는지 확인한다. 반복되는 L4 glue부터 L1–3 후보를 찾고, 특수 알고리즘을 무리하게 DSL화하지 않는다. 실행 근거 없는 지원 주장이나 정정 전 독립 초안을 정본으로 사용하지 않는다.
+
+## 진행 장부 자동 집계
+
+저장소 루트에서 `node plan-docs/backend-capability/status-report.mjs`를 실행하면 105개 역사적 기능과 126개 작업을 별도 분모로 유지한 JSON을 얻는다. `totals`, `byGroup`, `byPriority`는 전체·분야·우선순위별 상태 집계이며 `closed`는 DONE과 RESOLVED_BY_DESIGN의 합이다. `remaining`은 나머지 모든 상태(설계/환경 차단 포함)를 센다. 정식 제품 지원율 또는 실제 실행 성공률이 아니다. `node --test plan-docs/backend-capability/check-crosswalk.test.mjs plan-docs/backend-capability/status-report.test.mjs`는 이름/ID 매핑, 분모, 상태 및 집계 정합성을 검증한다.
