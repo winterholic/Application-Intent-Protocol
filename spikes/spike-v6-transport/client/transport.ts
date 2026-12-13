@@ -688,7 +688,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     const validNonterminal = state === "QUEUED" || state === "RUNNING" || state === "CANCEL_REQUESTED";
     // A malformed mutation receipt may conceal a terminal outcome. Typed receipt validation
     // happens above this transport, so conservatively discard cached reads on unknown state.
-    if (path === "/jobs/result" || ((path === "/jobs/status" || jobMutation) && TERMINAL_JOB_STATES.has(String(state))) ||
+    if (path === "/jobs/result" || ((path === "/jobs/status" || jobMutation) && typeof state === "string" && TERMINAL_JOB_STATES.has(state)) ||
         (jobMutation && (!validNonterminal || (response.run?.state !== undefined && response.run?.status !== undefined && response.run.state !== response.run.status)))) {
       cache.invalidate();
     }
