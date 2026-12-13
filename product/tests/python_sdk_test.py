@@ -70,6 +70,39 @@ class PythonSdkTest(unittest.TestCase):
         self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
         self.assertIsNone(client.operation("inspect", {}))
 
+    def test_non_json_requests_do_not_dispatch_or_create_pending_writes(self):
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        cycle = []
+        cycle.append(cycle)
+        for value in (float("inf"), {1: "coerced"}, (1, 2), cycle, "\ud800"):
+            for call in (lambda: client.read({"read": "Event", "value": value}),
+                         lambda: client.apply({"apply": "Event.mark", "input": {"value": value}}, key="k"),
+                         lambda: client.status({"apply": "Event.mark", "input": {"value": value}}, key="k")):
+                with self.assertRaises(AipError) as caught:
+                    call()
+                self.assertEqual(caught.exception.code, "WIRE.BAD_VALUE")
+            self.assertEqual(client.pending(), [])
+        self.assertEqual([call[0] for call in server.calls], ["/session"])
+        shared = {"x": [1]}
+        server.script("/read", {"ok": True, "contractFingerprint": FP, "rows": []})
+        self.assertEqual(client.read({"read": "Event", "a": shared, "b": shared}), [])
+
+    def test_nonfinite_response_is_protocol_error_and_write_remains_pending(self):
+        for number in ("NaN", "Infinity", "-Infinity", "1e999"):
+            def transport(url, *_):
+                if url.endswith("/session"):
+                    return json.dumps({"ok": True, "principal": {"actorId": "42"}, "remainingMs": 1000}).encode()
+                return ('{"ok":true,"contractFingerprint":"' + FP + '","rows":[' + number + ']}').encode(), {"x-request-id": "req_nonfinite"}
+            client = connect("http://aip", "t1", FP, transport=transport)
+            with self.assertRaises(AipError) as caught:
+                client.read({"read": "Event"})
+            self.assertEqual((caught.exception.code, caught.exception.request_id), ("CLIENT.PROTOCOL_ERROR", "req_nonfinite"))
+            with self.assertRaises(WriteUnsettled) as caught:
+                client.apply({"apply": "Event.mark"}, key="k", retries=0)
+            self.assertEqual(caught.exception.request_id, "req_nonfinite")
+            self.assertEqual(client.pending(), ["k"])
+
     def test_email_whitespace_matches_unicode_white_space_contract(self):
         from aip_sdk import validate_operation_output
 
