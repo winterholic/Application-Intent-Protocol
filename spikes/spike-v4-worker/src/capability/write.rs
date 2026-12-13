@@ -196,6 +196,12 @@ fn document_value(document: Document) -> Result<Value, Reject> {
     mongodb::bson::deserialize_from_document::<Value>(document).map_err(|_| reject("WIRE.BAD_VALUE", "Mongo 문서 변환 실패"))
 }
 
+// The server has acknowledged the mutation. Failure to encode its receipt
+// cannot prove that the write was refused.
+fn acknowledged_write_value(document: Document) -> Result<Value, Reject> {
+    document_value(document).map_err(|_| reject("WIRE.EFFECT_UNKNOWN", "Mongo write receipt conversion failed"))
+}
+
 impl MongoDriverCapability {
     /// Opens `collections` for write commands. A collection outside the original models, or none at all, is refused.
     pub fn enable_writes(mut self, collections: &[&str]) -> Result<Self, Reject> {
@@ -359,7 +365,7 @@ impl MongoDriverCapability {
                     input_keys(input, &["command", "document", "compensate"])?;
                     let document = self.check_write_document(collection, input.get("document").unwrap_or(&Value::Null), principal)?;
                     let result = coll.insert_one(document).await.map_err(|e| write_failure(&e))?;
-                    let id = document_value(doc! {"_id": result.inserted_id})?["_id"].clone();
+                    let id = acknowledged_write_value(doc! {"_id": result.inserted_id})?["_id"].clone();
                     let compensation = compensate.then(|| json!({"op": "delete", "filter": {"_id": id.clone()}}));
                     Ok(EffectOutcome { value: json!({"inserted_id": id}), compensation })
                 }
@@ -381,7 +387,7 @@ impl MongoDriverCapability {
                     let (value, written_id) = if command == "update_one" {
                         let result = coll.update_one(filter.clone(), update).upsert(upsert).await.map_err(|e| write_failure(&e))?;
                         let upserted = match result.upserted_id {
-                            Some(id) => Some(document_value(doc! {"_id": id})?["_id"].clone()),
+                            Some(id) => Some(acknowledged_write_value(doc! {"_id": id})?["_id"].clone()),
                             None => None,
                         };
                         (json!({"matched": result.matched_count, "modified": result.modified_count, "upserted_id": upserted}), upserted)
@@ -392,9 +398,9 @@ impl MongoDriverCapability {
                             .return_document(mongodb::options::ReturnDocument::After)
                             .await
                             .map_err(|e| write_failure(&e))?;
-                        let after = after.map(document_value).transpose()?;
+                        let after = after.map(acknowledged_write_value).transpose()?;
                         if after.as_ref().is_some_and(|v| serde_json::to_vec(v).map_or(true, |b| b.len() > MAX_DOCUMENT_BYTES)) {
-                            return Err(reject("WIRE.BAD_VALUE", "Mongo result byte limit exceeded"));
+                            return Err(reject("WIRE.EFFECT_UNKNOWN", "Mongo write receipt exceeded byte limit"));
                         }
                         let id = after.as_ref().map(|v| v["_id"].clone());
                         (json!({"doc": after}), previous.is_none().then_some(id).flatten())
@@ -402,8 +408,8 @@ impl MongoDriverCapability {
                     let compensation = if compensate {
                         match previous {
                             Some(previous) => {
-                                let id = document_value(doc! {"_id": previous.get("_id").cloned().unwrap_or(Bson::Null)})?["_id"].clone();
-                                Some(json!({"op": "replace", "filter": {"_id": id}, "document": document_value(previous)?}))
+                                let id = acknowledged_write_value(doc! {"_id": previous.get("_id").cloned().unwrap_or(Bson::Null)})?["_id"].clone();
+                                Some(json!({"op": "replace", "filter": {"_id": id}, "document": acknowledged_write_value(previous)?}))
                             }
                             None => written_id.map(|id| json!({"op": "delete", "filter": {"_id": id}})),
                         }
@@ -421,7 +427,7 @@ impl MongoDriverCapability {
                         None
                     };
                     let result = coll.delete_one(filter).await.map_err(|e| write_failure(&e))?;
-                    let compensation = (result.deleted_count > 0).then(|| previous.map(document_value)).flatten().transpose()?;
+                    let compensation = (result.deleted_count > 0).then(|| previous.map(acknowledged_write_value)).flatten().transpose()?;
                     Ok(EffectOutcome {
                         value: json!({"deleted": result.deleted_count}),
                         compensation: compensation.map(|document| json!({"op": "insert", "document": document})),
