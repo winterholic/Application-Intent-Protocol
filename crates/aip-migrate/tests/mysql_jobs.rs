@@ -246,6 +246,34 @@ async fn mysql_job_store_enqueue_claim_lease_fencing_and_lifecycle() {
     assert_eq!((redelivered.id.as_str(), redelivered.output), (first.id.as_str(), None));
 }
 
+/// Expiration cleanup must not wait behind an unrelated locked expired job.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
+async fn mysql_claim_skips_locked_expired_job_and_cleans_it_later() {
+    let h = Harness::new().await;
+    let mut c = h.conn().await;
+    let expired = h.store.enqueue(&mut c, run("expired-locked")).await.unwrap();
+    let ready = h.store.enqueue(&mut c, run("ready-unlocked")).await.unwrap();
+    let jobs = format!("`{META}`.`aip_jobs`");
+    h.sql(format!("UPDATE {jobs} SET run_deadline = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 SECOND) WHERE id = '{}'", expired.id)).await;
+
+    let mut locker = h.conn().await;
+    let mut tx = locker.start_transaction(aip_migrate::mysql_driver::mysql_async::TxOpts::default()).await.unwrap();
+    let locked: Option<String> = tx.exec_first(format!("SELECT id FROM {jobs} WHERE id = ? FOR UPDATE"), (&expired.id,)).await.unwrap();
+    assert_eq!(locked.as_deref(), Some(expired.id.as_str()));
+    let lease = tokio::time::timeout(std::time::Duration::from_secs(2), h.store.claim(&mut c, "other-worker"))
+        .await
+        .expect("claim must not wait for the expired row")
+        .unwrap()
+        .unwrap();
+    assert_eq!(lease.run_id.to_string(), ready.id);
+    tx.rollback().await.unwrap();
+
+    assert!(h.store.claim(&mut c, "cleanup-worker").await.unwrap().is_none());
+    let status = h.store.status(&mut c, &expired.id, "owner-1").await.unwrap().unwrap();
+    assert_eq!((status.state.as_str(), status.error.as_deref()), ("FAILED", Some("deadline_exceeded")));
+}
+
 /// Claim under contention: forty runs, eight workers on separate connections, every run claimed exactly once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 #[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
