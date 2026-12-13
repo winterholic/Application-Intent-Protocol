@@ -722,8 +722,11 @@ mod recovery_tests {
             assert_eq!(redis_restore_action(&record).unwrap(), expected);
         }
         for invalid in [
-            json!({"value":"v","pttl":-2}), json!({"value":null,"pttl":0}),
-            json!({"value":"v"}), json!({"pttl":-2}), json!({"value":1,"pttl":-1}),
+            json!({"value":"v","pttl":-2}),
+            json!({"value":null,"pttl":0}),
+            json!({"value":"v"}),
+            json!({"pttl":-2}),
+            json!({"value":1,"pttl":-1}),
             json!({"value":"x".repeat(MAX_REDIS_VALUE_BYTES+1),"pttl":-1}),
         ] {
             assert_eq!(redis_restore_action(&invalid).unwrap_err().code, "WIRE.BAD_VALUE");
