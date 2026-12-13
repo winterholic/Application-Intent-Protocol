@@ -929,6 +929,35 @@ mod breaker_tests {
     }
 
     #[test]
+    fn oauth_token_response_rejects_malformed_explicit_metadata() {
+        for body in [
+            serde_json::json!({"access_token":""}),
+            serde_json::json!({"access_token":"bad token"}),
+            serde_json::json!({"access_token":"bad=token"}),
+            serde_json::json!({"access_token":"==="}),
+            serde_json::json!({"access_token":"비밀"}),
+            serde_json::json!({"access_token":"valid","token_type":null}),
+            serde_json::json!({"access_token":"valid","token_type":123}),
+            serde_json::json!({"access_token":"valid","token_type":"Basic"}),
+            serde_json::json!({"access_token":"valid","expires_in":0}),
+            serde_json::json!({"access_token":"valid","expires_in":-1}),
+            serde_json::json!({"access_token":"valid","expires_in":null}),
+            serde_json::json!({"access_token":"valid","expires_in":"3600"}),
+            serde_json::json!({"access_token":"valid","expires_in":1.5}),
+        ] {
+            assert_eq!(parse_token_response(&body).unwrap_err(), Error::TokenUnavailable);
+        }
+        let (header, lifetime) = parse_token_response(&serde_json::json!({"access_token":"a-._~+/=="})).unwrap();
+        assert_eq!(header, HeaderValue::from_static("Bearer a-._~+/=="));
+        assert!(header.is_sensitive());
+        assert_eq!(lifetime, DEFAULT_TOKEN_LIFETIME);
+        let (_, lifetime) = parse_token_response(&serde_json::json!({"access_token":"valid","token_type":"bEaReR","expires_in":1})).unwrap();
+        assert_eq!(lifetime, Duration::from_secs(1));
+        let (_, lifetime) = parse_token_response(&serde_json::json!({"access_token":"valid","expires_in":u64::MAX})).unwrap();
+        assert_eq!(lifetime, MAX_TOKEN_LIFETIME);
+    }
+
+    #[test]
     fn old_unauthorized_response_cannot_evict_a_new_token() {
         let oauth = OAuthClient {
             config: OAuthConfig {
