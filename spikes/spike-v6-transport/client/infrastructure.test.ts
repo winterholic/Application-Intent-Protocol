@@ -40,6 +40,29 @@ test("objects sign and multipart methods use managed routes and return immutable
   assert.deepEqual(calls[2]?.[1], { id, uploadId: "opaque-upload", partNumber: 1, size: 1024 });
 });
 
+test("signed object receipts use the dispatched request even if the caller mutates its input", async () => {
+  let release!: (value: unknown) => void;
+  const client = createInfrastructureClient(async () => new Promise(resolve => { release = resolve; }), fingerprint);
+  const input = { method: "PUT" as const, size: 1024, contentType: "application/octet-stream" };
+  const pending = client.objects.sign(input);
+  input.size = 2048;
+  input.contentType = "text/plain";
+  release(ok({ id, method: "PUT", url: "https://objects.example/upload", headers: { "content-type": "application/octet-stream", "content-length": "1024" }, expiresIn: 300 }));
+  const signed = await pending;
+  assert.equal(signed.headers["content-length"], "1024");
+  assert.equal(signed.headers["content-type"], "application/octet-stream");
+  const part = { id, uploadId: "original-upload", partNumber: 1, size: 1024 };
+  const pendingPart = client.objects.part(part);
+  part.uploadId = "other-upload";
+  part.partNumber = 2;
+  part.size = 2048;
+  release(ok({ id, partNumber: 1, method: "PUT", url: "https://objects.example/part", headers: { "content-length": "1024" }, expiresIn: 300 }));
+  const signedPart = await pendingPart;
+  assert.equal(signedPart.uploadId, "original-upload");
+  assert.equal(signedPart.partNumber, 1);
+  assert.equal(signedPart.size, 1024);
+});
+
 test("messages support enqueue, lease claim, ack, nack, bounded DLQ page and redrive", async () => {
   const calls: unknown[][] = [];
   const client = createInfrastructureClient(async (route, body) => {
