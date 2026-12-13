@@ -158,3 +158,36 @@ test("세션 actor는 정밀도 손실 없는 i64 문자열로 검증", async ()
     await client.replaceSession("new");
   }
 });
+
+test("a session refresh cannot make an older active write discardable", async () => {
+  let release!: () => void;
+  let entered!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  let newCalls = 0;
+  const client = connect("http://spike.invalid", "old", backend(async (path, token) => {
+    if (path === "/read") return reply({ ok: true, rows: [1], deps: ["MemberAlarm"], maxAgeMs: 1000 });
+    if (token === "old") {
+      entered();
+      await gate;
+    } else {
+      newCalls++;
+    }
+    throw new TypeError("lost response");
+  }));
+  const old = client.apply(request, { key: "one", retries: 0 });
+  const rejected = assert.rejects(old, WriteUnsettled);
+  await started;
+  try {
+    assert.deepEqual(await client.replaceSession("new"), []);
+    assert.equal(newCalls, 1);
+    assert.equal(client.discardPending("one"), false);
+    assert.deepEqual(client.pending(), ["one"]);
+    assert.equal((await client.read(query)).stored, false);
+  } finally {
+    release();
+    await rejected;
+  }
+  assert.equal(client.discardPending("one"), true);
+  assert.equal((await client.read(query)).stored, true);
+});
