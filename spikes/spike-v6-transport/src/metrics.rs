@@ -16,7 +16,7 @@ use std::time::Duration;
 pub const BUCKETS: [f64; 12] = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0];
 
 static OTLP_SPANS_DROPPED: AtomicU64 = AtomicU64::new(0);
-static OTLP_EXPORT_FAILURES: AtomicU64 = AtomicU64::new(0);
+static OTLP_EXPORT_FAILURES: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 static REQUEST_LOG_DROPPED: AtomicU64 = AtomicU64::new(0);
 
 /// Fixed outcome classes: no database URL, principal, query or error text becomes a label.
@@ -129,8 +129,21 @@ pub(crate) fn observe_request_log_drop() {
 const MAX_OPERATION_LABELS: usize = 256;
 const MAX_COUNTER_SERIES: usize = 4096;
 
-pub(crate) fn observe_otlp_export_failure() {
-    OTLP_EXPORT_FAILURES.fetch_add(1, Ordering::Relaxed);
+#[derive(Clone, Copy)]
+pub(crate) enum OtlpSignal {
+    Traces,
+    Metrics,
+}
+
+pub(crate) fn observe_otlp_export_failure(signal: OtlpSignal) {
+    OTLP_EXPORT_FAILURES[signal as usize].fetch_add(1, Ordering::Relaxed);
+}
+
+fn otlp_export_failure_counts() -> Vec<(String, u64)> {
+    [(OtlpSignal::Traces, "traces"), (OtlpSignal::Metrics, "metrics")]
+        .iter()
+        .map(|(signal, label)| ((*label).to_owned(), OTLP_EXPORT_FAILURES[*signal as usize].load(Ordering::Relaxed)))
+        .collect()
 }
 
 /// Queue overflow must remain nonblocking and independent of the resettable log batch.
@@ -330,6 +343,7 @@ pub struct MetricsSnapshot {
     pub settlement_events: Vec<((String, String), u64)>,
     pub otlp_spans_dropped: u64,
     pub otlp_export_failures: u64,
+    pub otlp_signal_failures: Vec<(String, u64)>,
     pub requests: Vec<((String, u16, String), u64)>,
     pub request_durations: Vec<DurationHistogramData>,
     pub operations: Vec<((String, u16, String), u64)>,
@@ -343,6 +357,7 @@ pub fn snapshot() -> MetricsSnapshot {
     let Ok(registry) = REGISTRY.lock() else { return MetricsSnapshot::default() };
     let (pool_in_flight, pool_phase_durations) = pool_phase_snapshot();
     let (mysql_pool_in_flight, mysql_pool_acquisition_durations) = aip_execution::mysql_pool_telemetry::timing_snapshot();
+    let otlp_signal_failures = otlp_export_failure_counts();
     MetricsSnapshot {
         request_log_dropped: REQUEST_LOG_DROPPED.load(Ordering::Relaxed),
         pool_outcomes: pool_counts(),
@@ -354,7 +369,8 @@ pub fn snapshot() -> MetricsSnapshot {
         maintenance_outcomes: maintenance_counts(),
         settlement_events: settlement_counts(),
         otlp_spans_dropped: dropped_span_count(),
-        otlp_export_failures: OTLP_EXPORT_FAILURES.load(Ordering::Relaxed),
+        otlp_export_failures: otlp_signal_failures.iter().map(|(_, count)| count).copied().sum(),
+        otlp_signal_failures,
         requests: registry.requests.iter().map(|((r, s, c), n)| ((r.to_string(), *s, c.clone()), *n)).collect(),
         request_durations: registry
             .durations
@@ -437,7 +453,14 @@ pub(crate) fn render() -> String {
     out.push_str(&format!("aip_otlp_spans_dropped_total {}\n", dropped_span_count()));
     out.push_str("# HELP aip_otlp_export_failures_total Failed OTLP HTTP export batches.\n");
     out.push_str("# TYPE aip_otlp_export_failures_total counter\n");
-    out.push_str(&format!("aip_otlp_export_failures_total {}\n", OTLP_EXPORT_FAILURES.load(Ordering::Relaxed)));
+    let signal_failures = otlp_export_failure_counts();
+    let total: u64 = signal_failures.iter().map(|(_, count)| count).copied().sum();
+    out.push_str(&format!("aip_otlp_export_failures_total {total}\n"));
+    out.push_str("# HELP aip_otlp_signal_export_failures_total Failed OTLP HTTP batches by signal.\n");
+    out.push_str("# TYPE aip_otlp_signal_export_failures_total counter\n");
+    for (signal, count) in signal_failures {
+        out.push_str(&format!("aip_otlp_signal_export_failures_total{{signal=\"{signal}\"}} {count}\n"));
+    }
     out.push_str("# HELP aip_requests_total Finished HTTP requests by route, status and AIP error code.\n");
     out.push_str("# TYPE aip_requests_total counter\n");
     for ((route, status, code), n) in &registry.requests {
@@ -596,6 +619,18 @@ mod tests {
             assert!(text.contains(&format!("aip_db_pool_in_flight{{phase=\"{phase}\"}} ")));
             assert!(text.contains(&format!("aip_db_pool_operation_duration_seconds_bucket{{phase=\"{phase}\",le=\"+Inf\"}} ")));
             assert!(text.contains(&format!("aip_db_pool_operation_duration_seconds_count{{phase=\"{phase}\"}} ")));
+        }
+    }
+
+    #[test]
+    fn otlp_failure_snapshot_preserves_total_and_fixed_signal_labels() {
+        let snap = snapshot();
+        assert_eq!(snap.otlp_signal_failures.len(), 2);
+        let total: u64 = snap.otlp_signal_failures.iter().map(|(_, count)| count).copied().sum();
+        assert_eq!(snap.otlp_export_failures, total);
+        let scrape = render();
+        for signal in ["traces", "metrics"] {
+            assert!(scrape.contains(&format!("aip_otlp_signal_export_failures_total{{signal=\"{signal}\"}} ")));
         }
     }
 
