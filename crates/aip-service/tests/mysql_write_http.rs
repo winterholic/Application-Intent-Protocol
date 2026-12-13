@@ -1877,3 +1877,64 @@ resource Pair {
     assert_eq!(h.sql(&rows()).await, before);
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE resource='Pair'")).await, 3);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
+async fn mysql_temporal_precision_preserves_exact_inputs_and_rolls_back_inexact_writes() {
+    let _turn = SERIAL.lock().await;
+    let definition = r#"
+resource Member { fields { id: Id } }
+actor Member
+resource Sample {
+  fields { id: Id; owner: Member; precise_at: Time; coarse_at: Time; count: Int }
+  rows read when owner = actor
+  expose create { allow owner = actor; fields owner, precise_at, coarse_at, count }
+  transition patchTime { from true; allow owner = actor; patch coarse_at; to count = count + 1 }
+  expose apply patchTime { target id; bulk maxRows 5 }
+  transition copyTime { from true; allow owner = actor; to coarse_at = this.precise_at, count = count + 1 }
+  expose apply copyTime { target id; bulk maxRows 5 }
+}
+"#;
+    let seed = [
+        "ALTER TABLE `{SOURCE}`.sample MODIFY coarse_at DATETIME(0) NOT NULL".to_string(),
+        "INSERT INTO `{SOURCE}`.member (id) VALUES (1),(2)".to_string(),
+        "INSERT INTO `{SOURCE}`.sample (id,owner_id,precise_at,coarse_at,count) VALUES \
+         (10,1,'2026-12-13 01:02:03.000000','2026-12-12 00:00:00',0),\
+         (11,1,'2026-12-13 01:02:03.123456','2026-12-12 00:00:00',0)"
+            .to_string(),
+    ];
+    let h = harness_with(definition, &seed, "SELECT, INSERT, UPDATE, DELETE", None).await;
+    let read_rows = || format!("SELECT CAST(coarse_at AS CHAR), CAST(count AS CHAR) FROM `{SOURCE}`.sample ORDER BY id");
+    let before = h.sql(&read_rows()).await;
+    let copy = |ids: &[&str]| json!({"apply":"Sample.copyTime","target":{"ids":ids}});
+    let bad_copy = h.apply(&h.owner, "inexact-copy", copy(&["10", "11"])).await;
+    assert_eq!(bad_copy["code"], "WIRE.BAD_VALUE", "{bad_copy}");
+    assert_eq!(h.sql(&read_rows()).await, before, "an inexact row rolls back the entire bulk write");
+    let patch = |at: &str| json!({"apply":"Sample.patchTime","target":{"ids":["10"]},"values":{"coarse_at":at}});
+    let bad_patch = h.apply(&h.owner, "inexact-patch", patch("2026-12-13T01:02:03.123456Z")).await;
+    assert_eq!(bad_patch["code"], "WIRE.BAD_VALUE", "{bad_patch}");
+    assert_eq!(h.sql(&read_rows()).await, before);
+    let create = |at: &str| {
+        json!({"create":"Sample","values":{"owner":"1","precise_at":"2026-12-13T01:02:03.123456Z","coarse_at":at,"count":0}})
+    };
+    let bad_create = h.apply(&h.owner, "inexact-create", create("2026-12-13T01:02:03.123456Z")).await;
+    assert_eq!(bad_create["code"], "WIRE.BAD_VALUE", "{bad_create}");
+    assert_eq!(h.sql(&read_rows()).await, before);
+    for key in ["inexact-copy", "inexact-patch", "inexact-create"] {
+        assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_idem WHERE idem_key='{key}'")).await, 0);
+        assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE request_key='{key}'")).await, 0);
+    }
+    let exact_copy = h.apply(&h.owner, "exact-copy", copy(&["10"])).await;
+    assert_eq!(exact_copy["ok"], true, "{exact_copy}");
+    let exact_patch = h.apply(&h.owner, "exact-patch", patch("2026-12-13T01:02:04Z")).await;
+    assert_eq!(exact_patch["ok"], true, "{exact_patch}");
+    let replay = h.apply(&h.owner, "exact-patch", patch("2026-12-13T01:02:04Z")).await;
+    assert_eq!(replay["replayed"], true, "{replay}");
+    let exact_create = h.apply(&h.owner, "exact-create", create("2026-12-13T01:02:05Z")).await;
+    assert_eq!(exact_create["ok"], true, "{exact_create}");
+    let rows = h.sql(&read_rows()).await;
+    assert_eq!(rows[0], vec![Some("2026-12-13 01:02:04".into()), Some("2".into())]);
+    assert_eq!(rows[1], before[1]);
+    assert_eq!(rows[2], vec![Some("2026-12-13 01:02:05".into()), Some("0".into())]);
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE request_key='exact-patch'")).await, 1);
+}

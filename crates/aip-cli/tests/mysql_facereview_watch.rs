@@ -386,8 +386,10 @@ async fn facereview_watch_detail_matches_the_original_service_through_the_real_s
     };
     let count = |reply: &Value| reply["output"]["view_count"].as_i64().unwrap();
     assert_eq!(count(&ask("Video.watchDetail", Some("alice"), &json!({"video_id": video})).await), 10);
-    assert_eq!(view("alice", video, "wch-1").await["ok"], true);
-    assert_eq!(view("bob", video, "wch-2").await["ok"], true);
+    let alice_view = view("alice", video, "wch-1").await;
+    assert_eq!(alice_view["ok"], true, "Alice view transition: {alice_view}");
+    let bob_view = view("bob", video, "wch-2").await;
+    assert_eq!(bob_view["ok"], true, "Bob view transition: {bob_view}");
     assert_eq!(count(&ask("Video.watchDetail", Some("alice"), &json!({"video_id": video})).await), 12, "two views counted");
     for (key, target) in [("wch-3", "bbbbbbbb-0000-4000-8000-000000000006"), ("wch-4", "cccccccc-0000-4000-8000-0000000000ff")] {
         let refused = view("alice", target, key).await;
