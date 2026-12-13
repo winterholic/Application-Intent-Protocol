@@ -482,19 +482,33 @@ async fn multipart_complete_with_ledger(rt: &Runtime, ledger: &ObjectLedger, own
 
 async fn multipart_abort_with_ledger(rt: &Runtime, ledger: &ObjectLedger, owner: &str, store: &S3Store, body: &Value) -> Value {
     let response = multipart_abort(store, body).await;
-    // A store that no longer knows the upload (404) counts as aborted, so a retried abort succeeds.
-    let aborted = response["ok"] == true || response["code"] == "WIRE.NOT_FOUND";
-    let Some(upload) = parse_upload(body).filter(|_| aborted) else { return response };
+    let missing = response["code"] == "WIRE.NOT_FOUND";
+    let Some(upload) = parse_upload(body).filter(|_| response["ok"] == true || missing) else { return response };
     let (ledger, owner, id, upload_id) = (ledger.clone(), owner.to_owned(), upload.key.to_string(), upload.upload_id);
-    let released = with_db(rt, move |mut db| async move {
-        let result = ledger.abort_multipart(&mut db, &owner, &id, &upload_id).await;
+    let recorded = with_db(rt, move |mut db| async move {
+        let result = if missing {
+            // A missing upload may already have completed. Keep its charge
+            // and let the version-fenced reconciler determine the real size.
+            ledger.reconcile_missing_multipart(&db, &owner, &id, &upload_id).await
+        } else {
+            ledger.abort_multipart(&mut db, &owner, &id, &upload_id).await
+        };
         (db, result)
     })
     .await;
-    match released {
-        Ok(_) => json!({"ok":true,"id":upload.key.to_string()}),
-        Err(code) => failure(code),
+    if let Err(code) = recorded {
+        return failure(code);
     }
+    if missing {
+        // Preserve idempotent abort for an absent object, but do not claim
+        // that an already completed object was aborted.
+        match store.head_object(&upload.key).await {
+            Ok(Some(_)) => return failure("WIRE.OBJECT_STORE_ERROR"),
+            Ok(None) => {}
+            Err(_) => return failure("WIRE.STORAGE_UNAVAILABLE"),
+        }
+    }
+    json!({"ok":true,"id":upload.key.to_string()})
 }
 
 fn sign(store: &S3Store, body: &Value) -> Value {
@@ -745,7 +759,17 @@ pub(crate) async fn reconcile_once(rt: &Runtime) -> Result<usize, &'static str> 
             Ok(None) if item.kind == LedgerKind::Multipart => {
                 let Some(upload_id) = item.upload_id.clone() else { continue };
                 match store.abort_multipart(&MultipartUpload { key: key.clone(), upload_id }).await {
-                    Ok(()) | Err(ObjectError::NotFound) => Outcome::Absent,
+                    Ok(()) => Outcome::Absent,
+                    Err(ObjectError::NotFound) => {
+                        // Completion may have won between the initial HEAD
+                        // and abort. A second missing HEAD still needs a
+                        // bounded hold before the reservation can be freed.
+                        match store.head_object(&key).await {
+                            Ok(Some(size)) => Outcome::Stored(size),
+                            Ok(None) => Outcome::NotYetStored { hold_secs: PUT_HOLD_SECONDS },
+                            Err(_) => continue,
+                        }
+                    }
                     Err(_) => continue,
                 }
             }
