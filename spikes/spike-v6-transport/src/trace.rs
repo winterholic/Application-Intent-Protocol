@@ -68,6 +68,7 @@ const ROUTES: &[&str] = &[
 
 pub struct Trace {
     id: String,
+    inbound_ids: u8,
     /// The id of the span this request is exported as. It is fixed when the request starts, so a job enqueued while the request is
     /// handled can name it as its parent; the exporter only learns the end time when the request finishes.
     span_id: String,
@@ -84,6 +85,7 @@ pub struct Trace {
     cause: Option<String>,
     /// The caller's `x-aip-sdk` value when it was a short token of safe characters. Used for the log line only.
     sdk: Option<String>,
+    sdk_headers: u8,
     otlp_exporter: Option<Arc<crate::otlp::OtlpExporter>>,
 }
 
@@ -92,6 +94,7 @@ impl Default for Trace {
         let span_id = crate::otlp::random_span_id();
         Trace {
             id: generate_id(),
+            inbound_ids: 0,
             context: aip_execution::trace_context::TraceContext::generate().with_span_id(span_id.clone()),
             span_id,
             traceparents: 0,
@@ -102,6 +105,7 @@ impl Default for Trace {
             code: None,
             cause: None,
             sdk: None,
+            sdk_headers: 0,
             otlp_exporter: None,
         }
     }
@@ -117,19 +121,28 @@ impl Trace {
     }
 
     /// Takes the id a trusted upstream (a reverse proxy, a server-side caller) sent, when it is a plausible
-    /// id; otherwise the generated one stays. The value is echoed in a header and a log line, so only a short
+    /// id; otherwise the generated one stays. Duplicate headers discard the inbound id. The value is echoed in a header and a log line, so only a short
     /// token of safe characters is accepted.
     pub fn accept_inbound(&mut self, value: &str) {
-        if (8..=64).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')) {
-            self.id = value.to_string();
+        self.inbound_ids = self.inbound_ids.saturating_add(1);
+        if self.inbound_ids == 1 {
+            if (8..=64).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')) {
+                self.id = value.to_string();
+            }
+        } else if self.inbound_ids == 2 {
+            // Ambiguous correlation metadata must not choose either caller ID.
+            self.id = generate_id();
         }
     }
 
     /// Takes the `x-aip-sdk` identity (`typescript/1.0.0`) for the log line. Anything that is not a short safe token, and any
     /// second header, is ignored: this never rejects a request, because the value is a hint the caller chose.
     pub fn accept_sdk(&mut self, value: &str) {
-        if self.sdk.is_none()
-            && (1..=48).contains(&value.len())
+        self.sdk_headers = self.sdk_headers.saturating_add(1);
+        if self.sdk_headers > 1 {
+            return;
+        }
+        if (1..=48).contains(&value.len())
             && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/' | b'+'))
         {
             self.sdk = Some(value.to_string());
@@ -170,11 +183,12 @@ impl Trace {
         self.code = None;
         // Replies are `{"ok":false,"code":...}` objects; reading the code of a large success body would cost
         // a second parse for nothing.
-        if body.len() <= 64 * 1024 && body.contains("\"ok\":false") {
+        if body.len() <= 64 * 1024 && body.contains("\"ok\"") {
             self.code = serde_json::from_str::<serde_json::Value>(body).ok().and_then(|v| {
-                v["code"]
-                    .as_str()
-                    .map(|c| c.chars().filter(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_' || *c == '.').take(64).collect())
+                if v["ok"] != false {
+                    return None;
+                }
+                Some(v["code"].as_str().filter(|code| crate::wire_codes::lookup(code).is_some()).unwrap_or("unknown").to_owned())
             });
         }
     }
@@ -215,7 +229,7 @@ impl Drop for Trace {
             let end_time_nanos = crate::otlp::now_nanos();
             let duration_nanos = (self.started.elapsed().as_nanos() as u64).min(end_time_nanos);
             let start_time_nanos = end_time_nanos.saturating_sub(duration_nanos);
-            let status_code = crate::otlp::SpanStatusCode::from_http_status(self.status);
+            let status_code = crate::otlp::SpanStatusCode::from_request_outcome(self.status, self.code.is_some());
             let mut attributes = vec![
                 ("http.method".to_string(), serde_json::Value::String(self.method.clone())),
                 ("http.route".to_string(), serde_json::Value::String(self.route.to_string())),
@@ -402,6 +416,10 @@ mod tests {
             t.accept_sdk(hostile);
             assert!(serde_json::from_str::<serde_json::Value>(&t.line()).unwrap().get("sdk").is_none(), "{hostile:?} was logged");
         }
+        let mut invalid_first = Trace::default();
+        invalid_first.accept_sdk("bad header");
+        invalid_first.accept_sdk("python/1.0.0");
+        assert!(serde_json::from_str::<serde_json::Value>(&invalid_first.line()).unwrap().get("sdk").is_none());
         // a caller that sends nothing (an older SDK) produces the same line shape as before
         assert!(serde_json::from_str::<serde_json::Value>(&Trace::default().line()).unwrap().get("sdk").is_none());
     }
@@ -409,13 +427,19 @@ mod tests {
     #[test]
     fn an_inbound_id_is_taken_only_when_it_is_a_safe_token() {
         let mut t = Trace::default();
-        let generated = t.id().to_string();
         for bad in ["short", "has space in it", "line\nbreak-123", "x".repeat(65).as_str(), "semi;colon-1234", "ünïcode-12345"] {
+            let mut t = Trace::default();
+            let generated = t.id().to_string();
             t.accept_inbound(bad);
             assert_eq!(t.id(), generated, "{bad:?} must not be taken");
         }
         t.accept_inbound("proxy-7f3a9c.01_ab");
         assert_eq!(t.id(), "proxy-7f3a9c.01_ab");
+        t.accept_inbound("proxy-other-request");
+        let own = t.id().to_owned();
+        assert!(own.starts_with("req_"));
+        t.accept_inbound("proxy-third-request");
+        assert_eq!(t.id(), own);
     }
 
     #[test]
@@ -543,6 +567,24 @@ mod tests {
         twice.accept_traceparent(&format!("00-{trace_id}-b7ad6b7169203331-01"));
         twice.accept_traceparent(&format!("00-{trace_id}-b7ad6b7169203331-01"));
         assert_ne!(twice.context().trace_id(), trace_id, "two headers are an invalid context and start a new trace");
+    }
+
+    #[test]
+    fn request_outcome_reads_only_top_level_failure_and_known_codes() {
+        let mut t = Trace::default();
+        for (body, expected) in [
+            (r#"{"ok": false, "code": "WIRE.BAD_VALUE"}"#, Some("WIRE.BAD_VALUE")),
+            (r#"{"ok":true,"rows":[{"ok":false,"code":"WIRE.BAD_VALUE"}]}"#, None),
+            (r#"{"ok":false,"code":"PRIVATE_CANARY"}"#, Some("unknown")),
+            (r#"{"ok":false}"#, Some("unknown")),
+            (r#"{"ok":true}"#, None),
+        ] {
+            t.record("200 OK", body);
+            assert_eq!(t.code.as_deref(), expected);
+            assert_eq!(crate::otlp::SpanStatusCode::from_request_outcome(t.status, t.code.is_some()),
+                if expected.is_some() { crate::otlp::SpanStatusCode::Error } else { crate::otlp::SpanStatusCode::Ok });
+            assert!(!t.line().contains("PRIVATE_CANARY"));
+        }
     }
 
     #[test]
