@@ -11,6 +11,37 @@ pub fn valid_key(key: &str) -> bool {
     crate::valid_key(key)
 }
 
+/// Bind the verified stored grant to the actor and owner of the claimed run.
+/// A valid grant belonging to another principal is not authority for this run.
+pub fn check_job_grant_identity(grant: &DurablePrincipal, actor: i64, owner: &str) -> Result<(), &'static str> {
+    if grant.actor_id != actor || crate::durable::owner(grant) != owner {
+        return Err("WIRE.UNAUTHENTICATED");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod job_grant_identity_tests {
+    use super::*;
+
+    #[test]
+    fn stored_grant_must_bind_both_actor_and_owner() {
+        let grant = DurablePrincipal {
+            issuer: "https://issuer.example".into(),
+            subject: "user-1".into(),
+            actor_id: 42,
+            issued_at: 10,
+            min_iat: 0,
+        };
+        let owner = crate::durable::owner(&grant);
+        assert_eq!(check_job_grant_identity(&grant, 42, &owner), Ok(()));
+        assert_eq!(check_job_grant_identity(&grant, 43, &owner), Err("WIRE.UNAUTHENTICATED"));
+        assert_eq!(check_job_grant_identity(&grant, 42, "other-owner"), Err("WIRE.UNAUTHENTICATED"));
+        let other = DurablePrincipal { subject: "user-2".into(), ..grant };
+        assert_eq!(check_job_grant_identity(&other, 42, &owner), Err("WIRE.UNAUTHENTICATED"));
+    }
+}
+
 /// Replayed business rejections keep the same public code on every database adapter.
 pub fn data_error(code: &str) -> &'static str {
     crate::durable::data_error(code)
