@@ -172,6 +172,7 @@ aip service audit --config service.json list --before-id 3411                  #
 |---|---|---|
 | `aip_db_pool_operations_total` | `phase`, `result` | PostgreSQL 풀 획득/반환 결과 누적 수. 획득: ok/timeout/closed/connect/cancelled; 반환: ok/closed/reset/cancelled/discarded. 취소는 시작된 비동기 작업이 끝나기 전에 drop된 경우. |
 | `aip_mysql_pool_acquisitions_total` | `kind`, `result` | MySQL driver의 connection checkout/transaction start 누적 수: ok/timeout/error/cancelled. |
+| `aip_job_supervisor_waits_total` | `backend`, `lane`, `outcome` | 로컬 durable supervisor 대기 결과 누적 수. backend: postgres/mysql(MySQL·MariaDB 계열), lane: claim/schedule/outbox/message/cleanup, outcome: completed/error/timeout/cancelled. 고정 40개 series. |
 | `aip_request_log_dropped_total` | 없음 | bounded request log queue가 full/closed여서 버린 로그 누적 수. 로그 writer의 batch 집계 초기화와 독립. |
 | `aip_requests_total` | `route`, `status`, `code` | 끝난 요청 수. `route`는 고정 이름(`read`, `apply`, `jobs` 등, 그 밖은 `other`), `code`는 실패 응답의 AIP 오류 코드 |
 | `aip_request_duration_seconds` | `route` | 요청 수락부터 응답 완료까지(histogram, 5ms~30s) |
@@ -181,6 +182,14 @@ aip service audit --config service.json list --before-id 3411                  #
 | `aip_job_duration_seconds` | `operation` | durable job 실행 소요 시간(histogram, 5ms~30s) |
 
 label에는 경로·query·본문·principal을 넣지 않아 호출자 입력이 metric series 수를 늘리지 않는다. 오류율은 `status`가 아니라 `code!=""`로 계산한다. 많은 거부가 HTTP 200 본문의 오류 코드로 전달되기 때문이다.
+
+supervisor 지표는 작업 수행 결과가 아니라 로컬 대기 결과다. `completed`는 빈 claim, 처리할 항목이 없는 sweep, 개별 실패를 내부에서 기록하고 계속한 sweep도 포함한다. `timeout`은 외부의 12초 대기 예산 만료이며, 내부 DB 오류를 반환한 `error`와 구분한다. `cancelled`는 poll 이후 완료 전에 drop된 대기다. 원격 commit/외부 효과의 취소나 성공을 증명하지 않는다. 비활성 trigger lane은 카운트하지 않는다. Prometheus와 OTLP의 동일 누적 series를 이용해 다음과 같이 원인을 좁힌다.
+
+```promql
+sum by (backend, lane, outcome) (increase(aip_job_supervisor_waits_total{outcome=~"error|timeout|cancelled"}[5m]))
+```
+
+정상 대기의 비율은 실제 job 성공률이 아니며, `aip_jobs_total` 및 개별 실패 로그와 함께 확인한다. 고정 알림 임계값이나 SLO는 부하 실측 전 확정하지 않는다.
 
 요청 ID는 응답의 `x-request-id`, JSON 실패 본문의 `requestId`, 요청 로그 줄에 동일하게 기록된다. 유효한 단일 inbound ID만 수용하며 중복 헤더는 자체 ID를 생성해 사용한다. SDK 식별자는 첫 헤더만 검사한다. 최대 64KiB JSON 응답의 최상위 `ok:false`만 업무 실패로 분류하고 등록되지 않은 코드는 `unknown`으로 기록한다. 업무 실패는 HTTP 200이어도 OTLP span ERROR로 표시하며 실제 HTTP 상태 속성은 그대로 유지한다. 오류 본문에는 코드별 `retry`도 있어 운영자가 본문만 받아도 로그와 재시도 지침을 확인할 수 있다. SDK의 실패 객체도 이 정보를 보존한다(Python 예외의 ID 속성은 `request_id`). 미확정 쓰기의 처리 규칙은 [SDK](SDK.md#계약-헤더와-실패-응답)를 따른다. 정적 파일·객체 스트림·managed file·SSE·WebSocket 업그레이드에도 같은 요청 ID 헤더와 상태 로그가 남는다.
 
