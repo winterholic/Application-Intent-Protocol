@@ -91,9 +91,14 @@ jobs:
           docker exec '${{ job.services.kafka.id }}' /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic "$AIP_TEST_KAFKA_OUT_TOPIC" --partitions 1 --replication-factor 1
           docker exec '${{ job.services.kafka.id }}' /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic "$AIP_TEST_KAFKA_IN_TOPIC" --partitions 1 --replication-factor 1
           docker exec '${{ job.services.kafka.id }}' /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic "${AIP_TEST_KAFKA_IN_TOPIC}-dead" --partitions 1 --replication-factor 1
+      - name: Test broker configuration and settlement units
+        run: |
+          cargo test --locked -p aip-execution --features external-brokers --lib brokers::
+          cargo test --locked -p aip-execution --features external-brokers --test brokers
+          cargo test --locked -p aip-service --features external-brokers brokers::tests::
       - name: Test live Kafka and RabbitMQ protocols
         run: cargo test --locked -p aip-execution --features external-brokers --test brokers_live -- --ignored
       - name: Check service feature propagation
         run: cargo check --locked -p aip-cli --features external-brokers
-      - name: Verify service broker worker recovers from database disconnect
+      - name: Verify service broker worker recovery and provider isolation
         run: cargo test --locked -p aip-service --features external-brokers broker_worker_recovers -- --ignored
