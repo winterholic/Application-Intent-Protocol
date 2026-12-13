@@ -319,7 +319,7 @@ impl CredentialService {
     /// A startup self-check: the table and columns exist, the identifier is unique (a duplicate signup race would otherwise
     /// create two accounts) and the secret column can hold a hash. Fails the start, never a request.
     pub(crate) async fn check_storage(&self) -> Result<(), Value> {
-        let mut conn = self.driver.pool().get_conn().await.map_err(|_| error("CREDENTIALS_STORAGE", "DB 연결 실패"))?;
+        let mut conn = self.driver.get_conn_with_timeout().await.map_err(|_| error("CREDENTIALS_STORAGE", "DB 연결 실패"))?;
         let present: Vec<(String, String, Option<u64>)> = conn
             .exec(
                 "SELECT COLUMN_NAME, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?",
@@ -457,7 +457,7 @@ impl CredentialService {
     async fn check_email(&self, body: &Value) -> Outcome<AuthReply> {
         Self::only_keys(body, &["email"])?;
         let email = self.email(body)?;
-        let mut conn = self.driver.pool().get_conn().await.map_err(db)?;
+        let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
         let found: Option<u8> = conn
             .exec_first(format!("SELECT 1 FROM {} WHERE `{}` = ? LIMIT 1", self.src(&self.table), self.identifier), (&email,))
             .await
@@ -592,7 +592,7 @@ impl CredentialService {
         if password.is_empty() || password.chars().count() > self.limits.password.1 {
             return Err(invalid_credentials());
         }
-        let mut conn = self.driver.pool().get_conn().await.map_err(db)?;
+        let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
         let row: Option<(String, String)> = conn
             .exec_first(
                 format!(
@@ -726,7 +726,7 @@ impl CredentialService {
         let mail = self.mail()?;
         let (subject, _) = self.caller(bearer).await?;
         Self::only_keys(body, &[])?;
-        let mut conn = self.driver.pool().get_conn().await.map_err(db)?;
+        let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
         let email: Option<String> = conn
             .exec_first(
                 format!("SELECT `{}` FROM {} WHERE `{}` = ? AND `{}` = 0", self.identifier, self.src(&self.table), self.id, self.active),
@@ -832,7 +832,7 @@ impl CredentialService {
 
     async fn logout(&self, cookie: Option<&str>) -> Outcome<AuthReply> {
         if let Some(presented) = self.refresh_from(cookie) {
-            let mut conn = self.driver.pool().get_conn().await.map_err(db)?;
+            let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
             self.sessions.revoke_by_token(&mut conn, &presented, "logout").await.map_err(db)?;
         }
         // The answer is the same whether or not a session ended, so it is no oracle for a token's state.
