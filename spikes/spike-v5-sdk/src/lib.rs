@@ -662,7 +662,8 @@ pub fn read_descriptors(facts: &Value) -> Value {
     Value::Object(resources)
 }
 
-fn extension_descriptors(facts: &Value) -> Value {
+/// The read-extension descriptor used in generated bindings and local author tools.
+pub fn extension_descriptors(facts: &Value) -> Value {
     let mut items = serde_json::Map::new();
     for (name, ext) in read_extensions(facts) {
         let mut records = serde_json::Map::new();
@@ -757,6 +758,13 @@ pub fn contract_ts_with_all_extensions(facts: &Value, wire: IdWire) -> String {
         return types;
     }
     push_extension_types(&mut types, facts, wire, "WriteExtensionContract", &extensions);
+    writeln!(types, "export const writeExtensionDescriptors = {} as const;", write_extension_descriptors(facts)).unwrap();
+    types
+}
+
+/// The write-extension descriptor used in generated bindings and local author tools.
+pub fn write_extension_descriptors(facts: &Value) -> Value {
+    let extensions = extensions_of_kind(facts, "write", "db");
     let mut descriptors = serde_json::Map::new();
     for (name, extension) in extensions {
         let mut descriptor = serde_json::Map::new();
@@ -772,8 +780,7 @@ pub fn contract_ts_with_all_extensions(facts: &Value, wire: IdWire) -> String {
         descriptor.insert("access".into(), serde_json::json!(extension["access"].as_object().unwrap().keys().collect::<Vec<_>>()));
         descriptors.insert(name, Value::Object(descriptor));
     }
-    writeln!(types, "export const writeExtensionDescriptors = {} as const;", Value::Object(descriptors)).unwrap();
-    types
+    Value::Object(descriptors)
 }
 
 pub fn contract_fingerprint_with_all_extensions(facts: &Value, wire: IdWire) -> String {
