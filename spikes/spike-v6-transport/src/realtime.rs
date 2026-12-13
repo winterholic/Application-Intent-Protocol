@@ -20,6 +20,8 @@ const MAX_AUTH_TOKEN_LENGTH: usize = 4096;
 const MAX_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const WS_AUTH_TIMEOUT: Duration = Duration::from_secs(5);
+const POLL_TIMEOUT: Duration = crate::server::REQUEST_TIMEOUT;
+const CLOSE_TIMEOUT: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Debug)]
 pub struct RealTimeOptions {
@@ -136,7 +138,7 @@ pub(crate) struct EventBatch {
 
 pub(crate) type PollError = &'static str;
 type PollFuture = std::pin::Pin<Box<dyn Future<Output = Result<EventBatch, PollError>> + Send + 'static>>;
-type AuthFuture = std::pin::Pin<Box<dyn Future<Output = Result<(), PollError>> + Send + 'static>>;
+type AuthFuture = std::pin::Pin<Box<dyn Future<Output = Result<Duration, PollError>> + Send + 'static>>;
 
 pub(crate) async fn send_sse_headers(writer: &mut (impl AsyncWriteExt + Unpin), origin: Option<&str>) -> io::Result<()> {
     let origin = origin.map(|origin| format!("access-control-allow-origin: {origin}\r\n")).unwrap_or_default();
@@ -167,6 +169,14 @@ async fn wake_signal(wake: &mut Option<tokio::sync::watch::Receiver<u64>>) {
     std::future::pending::<()>().await
 }
 
+fn poll_deadline(deadline: tokio::time::Instant) -> tokio::time::Instant {
+    deadline.min(tokio::time::Instant::now() + POLL_TIMEOUT)
+}
+
+fn lifetime_with_token(lifetime: Duration, remaining: Option<Duration>) -> Duration {
+    remaining.map_or(lifetime, |remaining| lifetime.min(remaining))
+}
+
 pub(crate) async fn serve_sse<W, F>(
     writer: &mut W,
     subscription: Subscription,
@@ -190,24 +200,24 @@ where
     loop {
         let due = tokio::select! {
             _ = tokio::time::sleep_until(deadline) => {
-                write_sse(writer, ": close: lifetime limit\n\n").await?;
+                let _ = tokio::time::timeout(CLOSE_TIMEOUT, write_sse(writer, ": close: lifetime limit\n\n")).await;
                 return Ok(());
             }
             _ = polling.tick() => true,
             _ = wake_signal(&mut wake) => true,
             _ = heartbeat.tick() => {
-                write_sse(writer, ": keepalive\n\n").await?;
+                write_sse_before(writer, ": keepalive\n\n", deadline).await?;
                 false
             }
         };
         if !due {
             continue;
         }
-        match tokio::time::timeout_at(deadline, poll(&subscription, &cursor)).await {
+        match tokio::time::timeout_at(poll_deadline(deadline), poll(&subscription, &cursor)).await {
             Ok(Ok(batch)) => {
                 for event in batch.events {
                     let frame = sse_event(&event);
-                    write_sse(writer, &frame).await?;
+                    write_sse_before(writer, &frame, deadline).await?;
                     cursor = event.cursor;
                 }
                 if batch.cursor != cursor {
@@ -216,11 +226,16 @@ where
             }
             Ok(Err(code)) => {
                 let frame = format!("event: error\ndata: {}\n\n", json!({"code":code}));
-                let _ = write_sse(writer, &frame).await;
+                let _ = write_sse_before(writer, &frame, deadline).await;
                 return Ok(());
             }
             Err(_) => {
-                write_sse(writer, ": close: lifetime limit\n\n").await?;
+                let frame = if tokio::time::Instant::now() >= deadline {
+                    ": close: lifetime limit\n\n".to_owned()
+                } else {
+                    format!("event: error\ndata: {}\n\n", json!({"code":"WIRE.DB_UNAVAILABLE"}))
+                };
+                let _ = tokio::time::timeout(CLOSE_TIMEOUT, write_sse(writer, &frame)).await;
                 return Ok(());
             }
         }
@@ -238,7 +253,8 @@ pub(crate) async fn stream_sse<W: AsyncWriteExt + Unpin>(
     runtime: Arc<crate::server::Runtime>,
     wire: spike_v2_read::id_wire::IdWire,
 ) -> io::Result<()> {
-    let options = runtime.infrastructure.realtime.clone();
+    let mut options = runtime.infrastructure.realtime.clone();
+    options.max_lifetime = lifetime_with_token(options.max_lifetime, Some(Duration::from_millis(admitted.remaining_ms())));
     let changes = runtime.infrastructure.data_changes.subscribe();
     let admitted = Arc::new(admitted);
     let mut poll = |subscription: &Subscription, after: &str| -> PollFuture {
@@ -266,6 +282,14 @@ fn valid_cursor(cursor: &str) -> bool {
     !cursor.is_empty() && cursor.len() <= 19 && cursor.bytes().all(|byte| byte.is_ascii_digit()) && cursor.parse::<u64>().is_ok()
 }
 
+async fn write_sse_before(writer: &mut (impl AsyncWriteExt + Unpin), frame: &str, deadline: tokio::time::Instant) -> io::Result<()> {
+    if tokio::time::Instant::now() >= deadline {
+        return Err(io::Error::new(io::ErrorKind::TimedOut, "realtime lifetime expired"));
+    }
+    tokio::time::timeout_at(deadline, write_sse(writer, frame)).await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "realtime lifetime expired"))?
+}
+
 async fn write_sse(writer: &mut (impl AsyncWriteExt + Unpin), frame: &str) -> io::Result<()> {
     tokio::time::timeout(WRITE_TIMEOUT, async {
         writer.write_all(frame.as_bytes()).await?;
@@ -288,6 +312,7 @@ pub(crate) async fn serve_ws<S, A, F>(
     options: &RealTimeOptions,
     changes: tokio::sync::watch::Receiver<u64>,
     header_token: Option<String>,
+    header_remaining: Option<Duration>,
     mut authenticate: A,
     mut poll: F,
 ) -> Result<(), tokio_tungstenite::tungstenite::Error>
@@ -303,7 +328,7 @@ where
     config.write_buffer_size = 4 * 1024;
     let mut socket = WebSocketStream::from_raw_socket(io, tokio_tungstenite::tungstenite::protocol::Role::Server, Some(config)).await;
     let start = tokio::time::Instant::now();
-    let deadline = start + options.max_lifetime;
+    let mut deadline = start + lifetime_with_token(options.max_lifetime, header_remaining);
     let browser_deadline = (start + WS_AUTH_TIMEOUT).min(deadline);
     let browser_mode = header_token.is_none();
     let token = if let Some(token) = header_token {
@@ -321,7 +346,9 @@ where
             }
         };
         match tokio::time::timeout_at(browser_deadline, authenticate(&auth.token)).await {
-            Ok(Ok(())) => {}
+            Ok(Ok(remaining)) => {
+                deadline = deadline.min(tokio::time::Instant::now() + lifetime_with_token(options.max_lifetime, Some(remaining)));
+            }
             Ok(Err(code)) => {
                 send_ws_error(&mut socket, code).await?;
                 return Ok(());
@@ -331,11 +358,11 @@ where
                 return Ok(());
             }
         }
-        send_ws(&mut socket, Message::Text(json!({"type":"authenticated"}).to_string().into())).await?;
+        send_ws_before(&mut socket, Message::Text(json!({"type":"authenticated"}).to_string().into()), browser_deadline.min(deadline)).await?;
         auth.token
     };
 
-    let subscription_text = match read_ws_text(&mut socket, if browser_mode { browser_deadline } else { deadline }).await? {
+    let subscription_text = match read_ws_text(&mut socket, browser_deadline.min(deadline)).await? {
         Some(text) => text,
         None => {
             close_ws(&mut socket, "subscription required").await?;
@@ -452,14 +479,16 @@ where
 {
     let options = runtime.infrastructure.realtime.clone();
     let auth_runtime = runtime.clone();
+    let header_remaining = admitted.as_ref().map(|session| Duration::from_millis(session.remaining_ms()));
     let admitted = Arc::new(std::sync::Mutex::new(admitted.map(Arc::new)));
     let auth_admitted = admitted.clone();
     let mut authenticate = move |token: &str| -> AuthFuture {
         let (token, runtime, slots, admitted) = (token.to_owned(), auth_runtime.clone(), slots.clone(), auth_admitted.clone());
         Box::pin(async move {
             let session = admit_browser_session(&runtime, slots.as_deref(), &token).await?;
+            let remaining = Duration::from_millis(session.remaining_ms());
             *admitted.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::new(session));
-            Ok(())
+            Ok(remaining)
         })
     };
     let mut poll = |subscription: &Subscription, after: &str, token: &str| -> PollFuture {
@@ -472,7 +501,7 @@ where
         })
     };
     let changes = runtime.infrastructure.data_changes.subscribe();
-    serve_ws(io, &options, changes, token, &mut authenticate, &mut poll).await
+    serve_ws(io, &options, changes, token, header_remaining, &mut authenticate, &mut poll).await
 }
 
 async fn read_ws_text<S>(
@@ -486,10 +515,10 @@ where
         match tokio::time::timeout_at(deadline, socket.next()).await {
             Ok(Some(Ok(Message::Text(text)))) if text.len() <= MAX_SUBSCRIPTION_BYTES => return Ok(Some(text.to_string())),
             Ok(Some(Ok(Message::Close(frame)))) => {
-                socket.send(Message::Close(frame)).await?;
+                let _ = tokio::time::timeout(CLOSE_TIMEOUT, send_ws(socket, Message::Close(frame))).await;
                 return Ok(None);
             }
-            Ok(Some(Ok(Message::Ping(payload)))) => send_ws(socket, Message::Pong(payload)).await?,
+            Ok(Some(Ok(Message::Ping(payload)))) => send_ws_before(socket, Message::Pong(payload), deadline).await?,
             Ok(Some(Ok(_))) | Ok(None) | Err(_) => return Ok(None),
             Ok(Some(Err(error))) => return Err(error),
         }
@@ -512,7 +541,8 @@ async fn close_ws<S>(socket: &mut WebSocketStream<S>, reason: &'static str) -> R
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
-    send_ws(socket, Message::Close(Some(CloseFrame { code: CloseCode::Policy, reason: reason.into() }))).await
+    best_effort_close(socket, CloseCode::Policy, reason).await;
+    Ok(())
 }
 
 async fn send_ws_error<S>(socket: &mut WebSocketStream<S>, code: &'static str) -> Result<(), tokio_tungstenite::tungstenite::Error>
@@ -520,7 +550,7 @@ where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
     let text = json!({"type":"error","code":code}).to_string();
-    let _ = send_ws(socket, Message::Text(text.into())).await;
+    let _ = tokio::time::timeout(CLOSE_TIMEOUT, send_ws(socket, Message::Text(text.into()))).await;
     close_ws(socket, code).await
 }
 
@@ -636,39 +666,46 @@ where
     loop {
         let due = tokio::select! {
             _ = tokio::time::sleep_until(deadline) => {
-                send_ws(socket, Message::Close(Some(CloseFrame { code: CloseCode::Away, reason: "lifetime limit".into() }))).await?;
+                best_effort_close(socket, CloseCode::Away, "lifetime limit").await;
                 return Ok(());
             }
-            incoming = socket.next() => match incoming {
-                None => return Ok(()),
-                Some(Err(error)) => return Err(error),
-                Some(Ok(Message::Close(frame))) => { send_ws(socket, Message::Close(frame)).await?; return Ok(()); }
-                Some(Ok(Message::Ping(payload))) => { send_ws(socket, Message::Pong(payload)).await?; false }
-                Some(Ok(Message::Pong(_))) => { last_pong = tokio::time::Instant::now(); false }
-                Some(Ok(_)) => {
-                    send_ws(socket, Message::Close(Some(CloseFrame { code: CloseCode::Policy, reason: "one subscription per connection".into() }))).await?;
-                    return Ok(());
-                }
-            },
-            _ = polling.tick() => true,
-            _ = wake_signal(&mut wake) => true,
             _ = heartbeat.tick() => {
-                if tokio::time::Instant::now().duration_since(last_pong) > options.heartbeat_interval.saturating_mul(2) {
-                    send_ws(socket, Message::Close(Some(CloseFrame { code: CloseCode::Away, reason: "heartbeat timeout".into() }))).await?;
-                    return Ok(());
-                }
-                send_ws(socket, Message::Ping(Vec::new().into())).await?;
+                if !ws_heartbeat(socket, options, last_pong, deadline).await? { return Ok(()); }
                 false
             }
+            incoming = socket.next() => {
+                if !ws_incoming(socket, incoming, &mut last_pong, deadline).await? { return Ok(()); }
+                false
+            }
+            _ = polling.tick() => true,
+            _ = wake_signal(&mut wake) => true,
         };
         if !due {
             continue;
         }
-        match tokio::time::timeout_at(deadline, poll(&subscription, &cursor, token)).await {
+        // A connection close drops the pinned read and its owned DB lease.
+        let read = tokio::time::timeout_at(poll_deadline(deadline), poll(&subscription, &cursor, token));
+        tokio::pin!(read);
+        let result = loop {
+            tokio::select! {
+                _ = tokio::time::sleep_until(deadline) => {
+                    best_effort_close(socket, CloseCode::Away, "lifetime limit").await;
+                    return Ok(());
+                }
+                _ = heartbeat.tick() => {
+                    if !ws_heartbeat(socket, options, last_pong, deadline).await? { return Ok(()); }
+                }
+                incoming = socket.next() => {
+                    if !ws_incoming(socket, incoming, &mut last_pong, deadline).await? { return Ok(()); }
+                }
+                result = &mut read => break result,
+            }
+        };
+        match result {
             Ok(Ok(batch)) => {
                 for event in batch.events {
                     let text = json!({"type":"event", "cursor":event.cursor, "payload":event.payload}).to_string();
-                    send_ws(socket, Message::Text(text.into())).await?;
+                    send_ws_before(socket, Message::Text(text.into()), deadline).await?;
                     cursor = event.cursor;
                 }
                 if batch.cursor != cursor {
@@ -676,17 +713,87 @@ where
                 }
             }
             Ok(Err(code)) => {
-                let text = json!({"type":"error", "code":code}).to_string();
-                let _ = send_ws(socket, Message::Text(text.into())).await;
-                send_ws(socket, Message::Close(Some(CloseFrame { code: CloseCode::Policy, reason: code.into() }))).await?;
+                send_ws_error(socket, code).await?;
                 return Ok(());
             }
             Err(_) => {
-                send_ws(socket, Message::Close(Some(CloseFrame { code: CloseCode::Away, reason: "lifetime limit".into() }))).await?;
+                if tokio::time::Instant::now() >= deadline {
+                    best_effort_close(socket, CloseCode::Away, "lifetime limit").await;
+                } else {
+                    send_ws_error(socket, "WIRE.DB_UNAVAILABLE").await?;
+                }
                 return Ok(());
             }
         }
     }
+}
+
+type WsError = tokio_tungstenite::tungstenite::Error;
+
+async fn ws_incoming<S>(
+    socket: &mut WebSocketStream<S>,
+    incoming: Option<Result<Message, WsError>>,
+    last_pong: &mut tokio::time::Instant,
+    deadline: tokio::time::Instant,
+) -> Result<bool, WsError>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    match incoming {
+        None => Ok(false),
+        Some(Err(error)) => Err(error),
+        Some(Ok(Message::Close(frame))) => {
+            let _ = tokio::time::timeout(CLOSE_TIMEOUT, send_ws(socket, Message::Close(frame))).await;
+            Ok(false)
+        }
+        Some(Ok(Message::Ping(payload))) => {
+            send_ws_before(socket, Message::Pong(payload), deadline).await?;
+            Ok(true)
+        }
+        Some(Ok(Message::Pong(_))) => {
+            *last_pong = tokio::time::Instant::now();
+            Ok(true)
+        }
+        Some(Ok(_)) => {
+            best_effort_close(socket, CloseCode::Policy, "one subscription per connection").await;
+            Ok(false)
+        }
+    }
+}
+
+async fn ws_heartbeat<S>(
+    socket: &mut WebSocketStream<S>,
+    options: &RealTimeOptions,
+    last_pong: tokio::time::Instant,
+    deadline: tokio::time::Instant,
+) -> Result<bool, WsError>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    if last_pong.elapsed() > options.heartbeat_interval.saturating_mul(2) {
+        best_effort_close(socket, CloseCode::Away, "heartbeat timeout").await;
+        return Ok(false);
+    }
+    send_ws_before(socket, Message::Ping(Vec::new().into()), deadline).await?;
+    Ok(true)
+}
+
+async fn best_effort_close<S>(socket: &mut WebSocketStream<S>, code: CloseCode, reason: &'static str)
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let _ = tokio::time::timeout(CLOSE_TIMEOUT, send_ws(socket, Message::Close(Some(CloseFrame { code, reason: reason.into() })))).await;
+}
+
+async fn send_ws_before<S>(socket: &mut WebSocketStream<S>, message: Message, deadline: tokio::time::Instant) -> Result<(), WsError>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let expired = || WsError::Io(io::Error::new(io::ErrorKind::TimedOut, "realtime lifetime expired"));
+    if tokio::time::Instant::now() >= deadline {
+        return Err(expired());
+    }
+    tokio::time::timeout_at(deadline, send_ws(socket, message)).await.map_err(|_| expired())?
 }
 
 async fn send_ws<S>(socket: &mut WebSocketStream<S>, message: Message) -> Result<(), tokio_tungstenite::tungstenite::Error>
