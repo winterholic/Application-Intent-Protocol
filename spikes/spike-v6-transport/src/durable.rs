@@ -1151,7 +1151,7 @@ async fn collect_expired(db: &mut Client, s: &str, sweep: &Sweep<'_>) -> Result<
 // Maintenance lanes have their own owned task set. A stalled trigger or GC
 // cannot hold the dispatcher loop, and no sweep overlaps its own next tick.
 async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: String) {
-    use crate::relational_jobs::{MaintenanceBackend, MaintenanceLane, next_sweep_start, observed_maintenance};
+    use crate::relational_jobs::{next_sweep_start, observed_maintenance, MaintenanceBackend, MaintenanceLane};
     let schedules = async {
         let mut cursor = 0;
         loop {
@@ -1174,7 +1174,9 @@ async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: 
         loop {
             let start = next_sweep_start(&mut cursor, rt.infrastructure.triggers.outbox.len());
             if !rt.infrastructure.triggers.outbox.is_empty() {
-                if let Err(code) = observed_maintenance(MaintenanceBackend::Postgres, MaintenanceLane::Outbox, relay_outbox(&rt, &facts, wire, start)).await {
+                if let Err(code) =
+                    observed_maintenance(MaintenanceBackend::Postgres, MaintenanceLane::Outbox, relay_outbox(&rt, &facts, wire, start)).await
+                {
                     eprintln!("{}", json!({"event":"outbox_relay_failed","code":code}));
                 }
             }
@@ -1186,7 +1188,10 @@ async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: 
         loop {
             let start = next_sweep_start(&mut cursor, rt.infrastructure.triggers.messages.len());
             if !rt.infrastructure.triggers.messages.is_empty() {
-                if let Err(code) = observed_maintenance(MaintenanceBackend::Postgres, MaintenanceLane::Message, relay_messages(&rt, &facts, wire, &worker, start)).await {
+                if let Err(code) =
+                    observed_maintenance(MaintenanceBackend::Postgres, MaintenanceLane::Message, relay_messages(&rt, &facts, wire, &worker, start))
+                        .await
+                {
                     eprintln!("{}", json!({"event":"message_relay_failed","code":code}));
                 }
             }
@@ -1222,7 +1227,7 @@ async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: 
 }
 
 pub(crate) async fn supervisor(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire) {
-    use crate::relational_jobs::{MaintenanceBackend, MaintenanceLane, observed_maintenance};
+    use crate::relational_jobs::{observed_maintenance, MaintenanceBackend, MaintenanceLane};
     let mut tasks = tokio::task::JoinSet::new();
     let worker =
         format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos());
@@ -1483,7 +1488,7 @@ async fn settle_stopped_run(
     // The worker is gone; what is left is recording how the run ended. A step that fails before the decision changed nothing, so it is
     // tried again a few times: giving up silently would leave a cancelled run in CANCEL_REQUESTED until its lease expires, and it would
     // then fail as CANCELLATION_UNCONFIRMED although the stop was observed.
-    use crate::relational_jobs::{MaintenanceBackend, SettlementEvent, observe_abandoned_settlement, observe_settlement};
+    use crate::relational_jobs::{observe_abandoned_settlement, observe_settlement, MaintenanceBackend, SettlementEvent};
     let backend = MaintenanceBackend::Postgres;
     let mut outcome_unknown = None;
     let mut last_failure = "";
