@@ -147,6 +147,7 @@ node --test \
   product/tests/app-deploy.test.mjs \
   product/tests/smoke-options.test.mjs \
   product/tests/doc-aip-examples.test.mjs \
+  product/tests/author-workflow.test.mjs \
   product/tests/dev-jwt.test.mjs \
   product/tests/external-create-order.test.mjs \
   product/tests/upgrade-drill.test.mjs \
