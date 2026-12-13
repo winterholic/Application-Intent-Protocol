@@ -3141,6 +3141,37 @@ mod binding_generation_tests {
     }
 
     #[test]
+    fn public_surface_diff_separates_name_changes_from_private_definition_changes() {
+        let before = json!({
+            "apply":["Item.mark","Item.archive"],"create":["Item"],"compose":[],
+            "aggregate":["Item.count"],"extensions":[{"name":"Item.inspect","kind":"read","deadlineMs":1000}],
+            "readDescriptors":{"Item":{"fields":{"id":{"type":"Id"},"name":{"type":"Text"}}}},
+            "operations":{"inspect":{"lifetime":"sync","input":{"key":{"type":"Text"}},"output":{"value":{"type":"Text"}}}}
+        });
+        let mut after = before.clone();
+        after["apply"] = json!(["Item.archive","Item.mark"]);
+        after["create"] = json!([]);
+        after["compose"] = json!(["Item"]);
+        after["extensions"][0]["deadlineMs"] = json!(2000);
+        after["readDescriptors"]["Item"]["fields"]["name"]["nullable"] = json!(true);
+        after["operations"]["inspect"]["input"]["key"]["range"] = json!(["private-marker"]);
+        after["operations"]["inspect"]["output"]["extra"] = json!({"type":"Bool"});
+        let changes = public_surface_changes(&before, &after);
+        assert_eq!(changes["apply"], json!({"added":[],"removed":[],"changed":[]}));
+        assert_eq!(changes["create"]["removed"], json!(["Item"]));
+        assert_eq!(changes["compose"]["added"], json!(["Item"]));
+        assert_eq!(changes["extensions"]["changed"], json!(["Item.inspect"]));
+        assert_eq!(changes["readDescriptors"]["changed"], json!(["Item"]));
+        assert_eq!(changes["operations"]["changed"], json!(["inspect"]));
+        let operations = descriptor_change_details(&before["operations"], &after["operations"], &["input","output"]);
+        assert_eq!(operations["inspect"]["members"]["input"]["changed"], json!(["key"]));
+        assert_eq!(operations["inspect"]["members"]["output"]["added"], json!(["extra"]));
+        assert!(!operations.to_string().contains("private-marker"));
+        let reads = descriptor_change_details(&before["readDescriptors"], &after["readDescriptors"], &["fields"]);
+        assert_eq!(reads["Item"]["members"]["fields"]["changed"], json!(["name"]));
+    }
+
+    #[test]
     fn local_diff_lists_changed_members_without_dumping_policy_values() {
         let before = json!({"Item":{"fields":{"id":{"ty":"Id<Item>"},"name":{"ty":"Text"}},"rowRead":{"lit":false},"transitions":{"mark":{"allow":{"lit":false}}}}});
         let mut after = before.clone();
@@ -3240,6 +3271,11 @@ mod binding_generation_tests {
         let report = explain_read(&facts, &request, Wire::Decimal, None, "2026-12-06T00:00:00Z", false).unwrap();
         assert_eq!(report["executed"], false);
         assert_eq!(report["authorizationChecked"], false);
+        assert_eq!(report["deploymentChecked"], false);
+        assert_eq!(report["adapterChecked"], false);
+        assert_eq!(report["costMeasured"], false);
+        assert_eq!(report["executionDigest"], spike_v1_fixture::digest(&facts));
+        assert_eq!(report["contractFingerprint"], definition_catalog(&facts, Wire::Decimal)["contractFingerprint"]);
         assert!(report.get("sql").is_none());
         assert!(report.get("params").is_none());
         let with_sql = explain_read(&facts, &request, Wire::Decimal, None, "2026-12-06T00:00:00Z", true).unwrap();
