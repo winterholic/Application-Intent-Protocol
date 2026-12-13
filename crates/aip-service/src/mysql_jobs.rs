@@ -1052,7 +1052,12 @@ impl MysqlJobs {
     async fn pending(&self, tx: &mut Transaction<'static>, id: &str) -> Result<bool> {
         let pending: Option<i64> = tx
             .exec_first(
-                format!("SELECT EXISTS(SELECT 1 FROM {} e JOIN {} j ON j.id=e.run_id WHERE e.run_id=? AND {})", self.table("aip_effects"), self.table("aip_jobs"), spike_v6_transport::relational_jobs::MYSQL_UNSETTLED_EFFECT),
+                format!(
+                    "SELECT EXISTS(SELECT 1 FROM {} e JOIN {} j ON j.id=e.run_id WHERE e.run_id=? AND {})",
+                    self.table("aip_effects"),
+                    self.table("aip_jobs"),
+                    spike_v6_transport::relational_jobs::MYSQL_UNSETTLED_EFFECT
+                ),
                 (id,),
             )
             .await
@@ -1065,7 +1070,12 @@ impl MysqlJobs {
     async fn pending_only_retryable_native(&self, tx: &mut Transaction<'static>, id: &str) -> Result<bool> {
         let rows: Vec<(String, Option<String>)> = tx
             .exec(
-                format!("SELECT e.state,CAST(e.result AS CHAR) FROM {} e JOIN {} j ON j.id=e.run_id WHERE e.run_id=? AND {}", self.table("aip_effects"), self.table("aip_jobs"), spike_v6_transport::relational_jobs::MYSQL_UNSETTLED_EFFECT),
+                format!(
+                    "SELECT e.state,CAST(e.result AS CHAR) FROM {} e JOIN {} j ON j.id=e.run_id WHERE e.run_id=? AND {}",
+                    self.table("aip_effects"),
+                    self.table("aip_jobs"),
+                    spike_v6_transport::relational_jobs::MYSQL_UNSETTLED_EFFECT
+                ),
                 (id,),
             )
             .await
@@ -1422,7 +1432,12 @@ impl MysqlJobs {
             loop {
                 let start = next_sweep_start(&mut cursor, self.triggers.schedules.len());
                 if !self.triggers.schedules.is_empty()
-                    && bounded_maintenance(async { self.fire_schedules(start).await; Ok(()) }).await.is_err()
+                    && bounded_maintenance(async {
+                        self.fire_schedules(start).await;
+                        Ok(())
+                    })
+                    .await
+                    .is_err()
                 {
                     eprintln!("{{\"event\":\"schedule_sweep_timeout\"}}");
                 }
@@ -1437,16 +1452,21 @@ impl MysqlJobs {
                     self.store()?.expire_payloads(&mut conn).await.map_err(store_error)?;
                     if self.file_uploads || self.declares("files.") {
                         for _ in 0..10 {
-                            if self.files()?.cleanup_expired(&mut conn, 1000).await.map_err(file_error)? < 1000 { break; }
+                            if self.files()?.cleanup_expired(&mut conn, 1000).await.map_err(file_error)? < 1000 {
+                                break;
+                            }
                         }
                     }
                     if self.messaging.enabled {
                         for _ in 0..10 {
-                            if self.messages()?.cleanup_expired(&mut conn, 1000).await.map_err(message_error)?.len() < 1000 { break; }
+                            if self.messages()?.cleanup_expired(&mut conn, 1000).await.map_err(message_error)?.len() < 1000 {
+                                break;
+                            }
                         }
                     }
                     Ok(())
-                }).await;
+                })
+                .await;
                 if let Err(code) = sweep {
                     eprintln!("{}", json!({"event":"mysql_job_gc_failed","code":code}));
                 }
@@ -1465,24 +1485,30 @@ impl MysqlJobs {
         let mut tasks = tokio::task::JoinSet::new();
         let mut maintenance_tasks = tokio::task::JoinSet::new();
         let (maintenance_runtime, maintenance_worker) = (self.clone(), worker.clone());
-        maintenance_tasks.spawn(async move { maintenance_runtime.maintenance(&maintenance_worker).await; });
+        maintenance_tasks.spawn(async move {
+            maintenance_runtime.maintenance(&maintenance_worker).await;
+        });
         loop {
             while tasks.len() < self.concurrency {
                 let claim = bounded_maintenance(async {
                     let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
                     self.store()?.claim(&mut conn, &worker).await.map_err(store_error)
-                }).await;
+                })
+                .await;
                 match claim {
                     Ok(Some(lease)) => {
                         let runtime = self.clone();
                         tasks.spawn(async move {
-                            let context = lease.trace_id.as_ref()
+                            let context = lease
+                                .trace_id
+                                .as_ref()
                                 .map(|value| aip_execution::trace_context::TraceContext::from_job_value(value))
                                 .unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
                             aip_execution::trace_context::scope(async move {
                                 aip_execution::trace_context::set(context);
                                 runtime.execute(lease).await;
-                            }).await;
+                            })
+                            .await;
                         });
                     }
                     Ok(None) => break,
@@ -3832,7 +3858,8 @@ operation job cacheJob {
         MysqlJobs::commit(fenced).await.unwrap();
 
         // A post-mutation receipt failure is not a definite refusal and cannot reopen the key.
-        let lost_receipt = json!({"key":"lost-receipt","command":"find_one_and_update","filter":{"_id":"receipt-failure"},"update":{"$set":{"video_id":"1"}}});
+        let lost_receipt =
+            json!({"key":"lost-receipt","command":"find_one_and_update","filter":{"_id":"receipt-failure"},"update":{"$set":{"video_id":"1"}}});
         let before = written();
         let failed_before = count("FAILED").await;
         assert_eq!(host.dispatch("mongo", "docs", &lost_receipt).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");
