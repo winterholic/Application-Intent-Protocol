@@ -1,3 +1,4 @@
+use crate::metrics::{observe_pool, PoolOutcome};
 use spike_v2_read::OwnedConnection;
 use std::{
     collections::VecDeque,
@@ -45,6 +46,31 @@ pub enum PoolError {
     Reset,
 }
 
+/// A polled pool operation that is dropped while waiting is a cancellation,
+/// not a successful operation or a database error.
+struct PoolAttempt {
+    cancelled: Option<PoolOutcome>,
+}
+
+impl PoolAttempt {
+    fn new(cancelled: PoolOutcome) -> Self {
+        Self { cancelled: Some(cancelled) }
+    }
+
+    fn finish(mut self, outcome: PoolOutcome) {
+        self.cancelled = None;
+        observe_pool(outcome);
+    }
+}
+
+impl Drop for PoolAttempt {
+    fn drop(&mut self) {
+        if let Some(outcome) = self.cancelled.take() {
+            observe_pool(outcome);
+        }
+    }
+}
+
 struct IdleConnection {
     since: Instant,
     connection: OwnedConnection,
@@ -78,6 +104,18 @@ impl ConnectionPool {
     }
 
     pub async fn acquire_until(&self, deadline: Instant) -> Result<PooledConnection, PoolError> {
+        let attempt = PoolAttempt::new(PoolOutcome::AcquireCancelled);
+        let result = self.acquire_inner(deadline).await;
+        attempt.finish(match &result {
+            Ok(_) => PoolOutcome::Acquired,
+            Err(PoolError::Timeout) => PoolOutcome::AcquireTimeout,
+            Err(PoolError::Closed) => PoolOutcome::AcquireClosed,
+            Err(_) => PoolOutcome::AcquireConnect,
+        });
+        result
+    }
+
+    async fn acquire_inner(&self, deadline: Instant) -> Result<PooledConnection, PoolError> {
         if self.0.closed.load(Ordering::Acquire) {
             return Err(PoolError::Closed);
         }
@@ -104,6 +142,12 @@ impl ConnectionPool {
             };
             let Some(idle) = idle else { break };
             if !idle.connection.is_closed() && Instant::now().duration_since(idle.since) < self.0.options.idle_timeout {
+                if self.0.closed.load(Ordering::Acquire) {
+                    return Err(PoolError::Closed);
+                }
+                if Instant::now() >= deadline {
+                    return Err(PoolError::Timeout);
+                }
                 return Ok(PooledConnection { connection: Some(idle.connection), pool: self.0.clone(), permit: Some(permit) });
             }
             drop(idle);
@@ -139,7 +183,18 @@ pub struct PooledConnection {
 }
 
 impl PooledConnection {
-    pub async fn release(mut self) -> Result<(), PoolError> {
+    pub async fn release(self) -> Result<(), PoolError> {
+        let attempt = PoolAttempt::new(PoolOutcome::ReleaseCancelled);
+        let result = self.release_inner().await;
+        attempt.finish(match &result {
+            Ok(()) => PoolOutcome::Released,
+            Err(PoolError::Closed) => PoolOutcome::ReleaseClosed,
+            Err(_) => PoolOutcome::ReleaseReset,
+        });
+        result
+    }
+
+    async fn release_inner(mut self) -> Result<(), PoolError> {
         let Some(connection) = self.connection.take() else { return Err(PoolError::Closed) };
         if self.pool.closed.load(Ordering::Acquire) {
             drop(connection);
@@ -170,6 +225,15 @@ impl PooledConnection {
         drop(idle);
         self.permit.take();
         Ok(())
+    }
+}
+
+impl Drop for PooledConnection {
+    fn drop(&mut self) {
+        // A lease not explicitly returned is discarded, never put into idle.
+        if self.connection.is_some() {
+            observe_pool(PoolOutcome::Discarded);
+        }
     }
 }
 
