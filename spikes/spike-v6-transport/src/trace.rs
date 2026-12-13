@@ -208,6 +208,7 @@ impl Drop for Trace {
         if let Some(tx) = sink() {
             if let Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) = tx.try_send(self.line()) {
                 DROPPED.fetch_add(1, Ordering::Relaxed);
+                crate::metrics::observe_request_log_drop();
             }
         }
         if let Some(otlp) = &self.otlp_exporter {
