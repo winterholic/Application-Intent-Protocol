@@ -12,7 +12,7 @@ use lapin::{
     types::FieldTable,
 };
 use rdkafka::{
-    ClientConfig,
+    ClientConfig, Offset, TopicPartitionList,
     consumer::{CommitMode, Consumer as KafkaConsumer, StreamConsumer},
     message::{Message as KafkaMessage, OwnedHeaders},
     producer::{FutureProducer, FutureRecord, Producer},
@@ -20,7 +20,7 @@ use rdkafka::{
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, fmt, time::Duration};
+use std::{collections::{HashMap, HashSet}, fmt, sync::Arc, time::Duration};
 use tokio::net::lookup_host;
 use tokio_postgres::{Client, GenericClient};
 
@@ -31,6 +31,8 @@ const MAX_INBOUND_PAYLOAD_BYTES: usize = 512 << 10;
 const MIN_TIMEOUT_MS: u64 = 100;
 const MAX_TIMEOUT_MS: u64 = 30_000;
 const MAX_ENVELOPE_BYTES: usize = 1 << 20;
+// A timed-out synchronous native call may still run. Bound outstanding calls even across reconnects.
+static KAFKA_COMMIT_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(32);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RelayError {
@@ -478,7 +480,7 @@ enum ConnectedProvider {
 }
 
 enum InboundConsumer {
-    Kafka { consumer: StreamConsumer, route: InboundRoute, timeout: Duration },
+    Kafka { consumer: Arc<StreamConsumer>, route: InboundRoute, timeout: Duration },
     RabbitMq { _connection: Box<Connection>, consumer: Consumer, route: InboundRoute, timeout: Duration },
 }
 
@@ -486,6 +488,7 @@ pub struct Relay {
     providers: HashMap<String, ConnectedProvider>,
     outbound: HashMap<(String, String), OutboundRoute>,
     inbound: HashMap<(String, String), InboundConsumer>,
+    unsettled_imports: HashSet<(String, String)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -564,7 +567,7 @@ impl Relay {
                         .set("queued.max.messages.kbytes", "32768");
                     let consumer = client.create::<StreamConsumer>().map_err(|_| RelayError::BrokerUnavailable)?;
                     consumer.subscribe(&[topic]).map_err(|_| RelayError::BrokerUnavailable)?;
-                    InboundConsumer::Kafka { consumer, route: route.clone(), timeout: Duration::from_millis(kafka.timeout_ms) }
+                    InboundConsumer::Kafka { consumer: Arc::new(consumer), route: route.clone(), timeout: Duration::from_millis(kafka.timeout_ms) }
                 }
                 (ProviderConfig::RabbitMq(rabbit), ImportSource::RabbitMq { queue_name, .. }) => {
                     let timeout = Duration::from_millis(rabbit.timeout_ms);
@@ -597,7 +600,7 @@ impl Relay {
         }
 
         let outbound = config.outbound.into_iter().map(|route| ((route.owner.clone(), route.queue.clone()), route)).collect();
-        Ok(Self { providers, outbound, inbound })
+        Ok(Self { providers, outbound, inbound, unsettled_imports: HashSet::new() })
     }
 
     /// Publishes one leased PostgreSQL row. A successful remote confirmation is
@@ -689,8 +692,30 @@ impl Relay {
             return Err(RelayError::InvalidConfiguration);
         }
         let key = (owner.to_owned(), queue.to_owned());
+        if !self.inbound.contains_key(&key) {
+            return Err(RelayError::RouteNotAllowed);
+        }
+        // Set before awaiting anything. Cancellation or a failed import must not
+        // permit a later offset to be committed by this consumer instance.
+        if !self.unsettled_imports.insert(key.clone()) {
+            return Err(RelayError::OffsetCommitUncertain);
+        }
+        let result = self.import_once_inner(db, store, &key, wait).await;
+        if result.is_ok() {
+            self.unsettled_imports.remove(&key);
+        }
+        result
+    }
+
+    async fn import_once_inner(
+        &mut self,
+        db: &mut Client,
+        store: &MessageStore,
+        key: &(String, String),
+        wait: Duration,
+    ) -> Result<bool, RelayError> {
         let (inbound, providers) = (&mut self.inbound, &self.providers);
-        let importer = inbound.get_mut(&key).ok_or(RelayError::RouteNotAllowed)?;
+        let importer = inbound.get_mut(key).ok_or(RelayError::RouteNotAllowed)?;
         match importer {
             InboundConsumer::Kafka { consumer, route, timeout } => {
                 let message = match tokio::time::timeout(wait.min(*timeout), consumer.recv()).await {
@@ -721,7 +746,11 @@ impl Relay {
                 if rejected {
                     publish_quarantine(providers, route, &key, raw).await?;
                 }
-                consumer.commit_message(&message, CommitMode::Sync).map_err(|_| RelayError::OffsetCommitUncertain)?;
+                // Commit exactly the next offset for this record, never the consumer's buffered position.
+                drop(message);
+                let offsets = kafka_commit_offsets(&topic, partition, offset)?;
+                let consumer = Arc::clone(consumer);
+                bounded_kafka_commit(*timeout, move || consumer.commit(&offsets, CommitMode::Sync).map_err(|_| RelayError::OffsetCommitUncertain)).await?;
                 Ok(true)
             }
             InboundConsumer::RabbitMq { consumer, route, timeout, .. } => {
@@ -773,6 +802,25 @@ impl Relay {
             }
             _ => Err(RelayError::InvalidConfiguration),
         }
+    }
+}
+
+fn kafka_commit_offsets(topic: &str, partition: i32, offset: i64) -> Result<TopicPartitionList, RelayError> {
+    let next = offset.checked_add(1).filter(|_| offset >= 0 && partition >= 0).ok_or(RelayError::OffsetCommitUncertain)?;
+    let mut offsets = TopicPartitionList::new();
+    offsets.add_partition_offset(topic, partition, Offset::Offset(next)).map_err(|_| RelayError::OffsetCommitUncertain)?;
+    Ok(offsets)
+}
+
+async fn bounded_kafka_commit(timeout: Duration, commit: impl FnOnce() -> Result<(), RelayError> + Send + 'static) -> Result<(), RelayError> {
+    let permit = KAFKA_COMMIT_SLOTS.try_acquire().map_err(|_| RelayError::OffsetCommitUncertain)?;
+    let task = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        commit()
+    });
+    match tokio::time::timeout(timeout, task).await {
+        Ok(Ok(Ok(()))) => Ok(()),
+        _ => Err(RelayError::OffsetCommitUncertain),
     }
 }
 
@@ -904,6 +952,28 @@ fn kafka_client_config(config: &KafkaConfig) -> ClientConfig {
 #[cfg(test)]
 mod quarantine_tests {
     use super::*;
+    #[test]
+    fn kafka_commit_targets_exactly_the_next_offset() {
+        let offsets = kafka_commit_offsets("source", 2, 41).unwrap();
+        assert_eq!(offsets.count(), 1);
+        assert_eq!(offsets.find_partition("source", 2).unwrap().offset(), Offset::Offset(42));
+        assert!(kafka_commit_offsets("source", 2, i64::MAX).is_err());
+        assert!(kafka_commit_offsets("source", 2, -1).is_err());
+        assert!(kafka_commit_offsets("source", -1, 0).is_err());
+    }
+
+    #[tokio::test]
+    async fn kafka_native_commit_wait_is_bounded_without_claiming_failure() {
+        let (release, wait) = std::sync::mpsc::channel();
+        let result = bounded_kafka_commit(Duration::from_millis(20), move || {
+            let _ = wait.recv_timeout(Duration::from_secs(1));
+            Ok(())
+        }).await;
+        assert_eq!(result, Err(RelayError::OffsetCommitUncertain));
+        let _ = release.send(());
+        assert_eq!(bounded_kafka_commit(Duration::from_secs(1), || Ok(())).await, Ok(()));
+    }
+
     #[tokio::test]
     async fn settlement_timeout_and_transport_error_remain_uncertain() {
         let timeout = Duration::from_millis(10);
