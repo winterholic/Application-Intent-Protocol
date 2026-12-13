@@ -6,7 +6,7 @@
 //!
 //! `/metrics` is served only when the operator configured a token; the scrape sends it as a Bearer token.
 
-use crate::relational_jobs::{MaintenanceBackend, MaintenanceLane, MaintenanceOutcome};
+use crate::relational_jobs::{MaintenanceBackend, MaintenanceLane, MaintenanceOutcome, SettlementEvent};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -91,6 +91,32 @@ fn maintenance_counts() -> Vec<((String, String, String), u64)> {
                 let count = MAINTENANCE_COUNTS[maintenance_index(backend, lane, outcome)].load(Ordering::Relaxed);
                 counts.push(((backend_name.to_owned(), lane_name.to_owned(), outcome_name.to_owned()), count));
             }
+        }
+    }
+    counts
+}
+
+const SETTLEMENT_EVENTS: [(SettlementEvent, &str); 6] = [
+    (SettlementEvent::Confirmed, "confirmed"),
+    (SettlementEvent::PrecommitError, "precommit_error"),
+    (SettlementEvent::AckUnknown, "ack_unknown"),
+    (SettlementEvent::LeaseLost, "lease_lost"),
+    (SettlementEvent::AbandonedUnknown, "abandoned_unknown"),
+    (SettlementEvent::AbandonedOther, "abandoned_other"),
+];
+const SETTLEMENT_SERIES: usize = MAINTENANCE_BACKENDS.len() * SETTLEMENT_EVENTS.len();
+static SETTLEMENT_COUNTS: [AtomicU64; SETTLEMENT_SERIES] = [const { AtomicU64::new(0) }; SETTLEMENT_SERIES];
+
+pub(crate) fn observe_settlement(backend: MaintenanceBackend, event: SettlementEvent) {
+    SETTLEMENT_COUNTS[backend as usize * SETTLEMENT_EVENTS.len() + event as usize].fetch_add(1, Ordering::Relaxed);
+}
+
+fn settlement_counts() -> Vec<((String, String), u64)> {
+    let mut counts = Vec::with_capacity(SETTLEMENT_SERIES);
+    for (backend, backend_name) in MAINTENANCE_BACKENDS {
+        for (event, event_name) in SETTLEMENT_EVENTS {
+            let count = SETTLEMENT_COUNTS[backend as usize * SETTLEMENT_EVENTS.len() + event as usize].load(Ordering::Relaxed);
+            counts.push(((backend_name.to_owned(), event_name.to_owned()), count));
         }
     }
     counts
@@ -234,6 +260,7 @@ pub struct MetricsSnapshot {
     pub pool_outcomes: Vec<((String, String), u64)>,
     pub mysql_pool_acquisitions: Vec<((String, String), u64)>,
     pub maintenance_outcomes: Vec<((String, String, String), u64)>,
+    pub settlement_events: Vec<((String, String), u64)>,
     pub otlp_spans_dropped: u64,
     pub otlp_export_failures: u64,
     pub requests: Vec<((String, u16, String), u64)>,
@@ -252,6 +279,7 @@ pub fn snapshot() -> MetricsSnapshot {
         pool_outcomes: pool_counts(),
         mysql_pool_acquisitions: aip_execution::mysql_pool_telemetry::snapshot(),
         maintenance_outcomes: maintenance_counts(),
+        settlement_events: settlement_counts(),
         otlp_spans_dropped: dropped_span_count(),
         otlp_export_failures: OTLP_EXPORT_FAILURES.load(Ordering::Relaxed),
         requests: registry.requests.iter().map(|((r, s, c), n)| ((r.to_string(), *s, c.clone()), *n)).collect(),
@@ -292,6 +320,10 @@ pub(crate) fn render() -> String {
     out.push_str("# HELP aip_job_supervisor_waits_total Local durable supervisor waits by backend, lane and outcome.\n# TYPE aip_job_supervisor_waits_total counter\n");
     for ((backend, lane, outcome), count) in maintenance_counts() {
         out.push_str(&format!("aip_job_supervisor_waits_total{{backend=\"{backend}\",lane=\"{lane}\",outcome=\"{outcome}\"}} {count}\n"));
+    }
+    out.push_str("# HELP aip_job_settlement_events_total Local durable settlement events by backend.\n# TYPE aip_job_settlement_events_total counter\n");
+    for ((backend, event), count) in settlement_counts() {
+        out.push_str(&format!("aip_job_settlement_events_total{{backend=\"{backend}\",event=\"{event}\"}} {count}\n"));
     }
     out.push_str("# HELP aip_otlp_spans_dropped_total Spans dropped because the OTLP export queue was full or closed.\n");
     out.push_str("# TYPE aip_otlp_spans_dropped_total counter\n");
