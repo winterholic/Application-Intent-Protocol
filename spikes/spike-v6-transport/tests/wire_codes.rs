@@ -58,6 +58,13 @@ fn scan_source_literals(layer: &str, name: &str, text: &str, found: &mut BTreeSe
             "matches!(state.as_str(), \"FAILED\" | \"PENDING\" | \"UNKNOWN\")",
             "matches!(state.as_str(), \"FAILED\" | \"PENDING\" | \"unknown\")",
         ),
+        // These are exact test fixture expressions, not production error codes.
+        ("spike-v6-transport", "trace.rs") => text
+            .replace(r#""code":"PRIVATE_CANARY""#, r#""code":"private_canary""#)
+            .replace(r#"t.line().contains("PRIVATE_CANARY")"#, r#"t.line().contains("private_canary")"#),
+        ("spike-v6-transport", "relational_jobs.rs") => text
+            .replace(r#"["UNKNOWN", "PENDING", "INVALID"]"#, r#"["unknown", "PENDING", "invalid"]"#)
+            .replace(r#"("UNKNOWN", None, true, true)"#, r#"("unknown", None, true, true)"#),
         _ => text.to_owned(),
     };
     scan_literals(&text, found, bare);
@@ -202,6 +209,37 @@ fn known_non_code_expressions_do_not_hide_bare_errors() {
         let (mut found, mut bare) = (BTreeSet::new(), BTreeSet::new());
         scan_source_literals(layer, name, r#"reject("UUID"); reject("OPEN"); reject("UNKNOWN");"#, &mut found, &mut bare);
         assert_eq!(strays(bare), ["OPEN", "UNKNOWN", "UUID"].map(String::from).into_iter().collect());
+    }
+}
+
+#[test]
+fn observability_and_effect_fixtures_do_not_hide_bare_errors() {
+    let (mut found, mut bare) = (BTreeSet::new(), BTreeSet::new());
+    scan_source_literals(
+        "spike-v6-transport",
+        "trace.rs",
+        r#"{"ok":false,"code":"PRIVATE_CANARY"}; t.line().contains("PRIVATE_CANARY");"#,
+        &mut found,
+        &mut bare,
+    );
+    scan_source_literals(
+        "spike-v6-transport",
+        "relational_jobs.rs",
+        r#"["UNKNOWN", "PENDING", "INVALID"]; ("UNKNOWN", None, true, true);"#,
+        &mut found,
+        &mut bare,
+    );
+    assert!(strays(bare).is_empty());
+    for name in ["trace.rs", "relational_jobs.rs", "lib.rs"] {
+        let (mut found, mut bare) = (BTreeSet::new(), BTreeSet::new());
+        scan_source_literals(
+            "spike-v6-transport",
+            name,
+            r#"reject("PRIVATE_CANARY"); reject("INVALID"); reject("UNKNOWN");"#,
+            &mut found,
+            &mut bare,
+        );
+        assert_eq!(strays(bare), ["INVALID", "PRIVATE_CANARY", "UNKNOWN"].map(String::from).into_iter().collect());
     }
 }
 
