@@ -12,10 +12,11 @@ use lapin::{
     types::FieldTable,
 };
 use rdkafka::{
-    ClientConfig, Offset, TopicPartitionList,
+    ClientConfig,
     consumer::{CommitMode, Consumer as KafkaConsumer, StreamConsumer},
     message::{Message as KafkaMessage, OwnedHeaders},
     producer::{FutureProducer, FutureRecord, Producer},
+    topic_partition_list::{Offset, TopicPartitionList},
     util::Timeout,
 };
 use serde_json::{Value, json};
@@ -819,19 +820,29 @@ async fn bounded_import(timeout: Duration, operation: impl std::future::Future<O
 }
 
 fn kafka_commit_offsets(topic: &str, partition: i32, offset: i64) -> Result<TopicPartitionList, RelayError> {
-    let next = offset.checked_add(1).filter(|_| offset >= 0 && partition >= 0).ok_or(RelayError::OffsetCommitUncertain)?;
+    let next = offset.checked_add(1).filter(|_| offset >= 0 && partition >= 0 && valid_kafka_topic(topic)).ok_or(RelayError::OffsetCommitUncertain)?;
     let mut offsets = TopicPartitionList::new();
     offsets.add_partition_offset(topic, partition, Offset::Offset(next)).map_err(|_| RelayError::OffsetCommitUncertain)?;
     Ok(offsets)
 }
 
+// Abort a queued blocking task if its caller is cancelled or times out.
+// Tokio cannot interrupt a native call that has already started.
+struct AbortCommitOnDrop(tokio::task::JoinHandle<Result<(), RelayError>>);
+
+impl Drop for AbortCommitOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 async fn bounded_kafka_commit(timeout: Duration, commit: impl FnOnce() -> Result<(), RelayError> + Send + 'static) -> Result<(), RelayError> {
     let permit = KAFKA_COMMIT_SLOTS.try_acquire().map_err(|_| RelayError::OffsetCommitUncertain)?;
-    let task = tokio::task::spawn_blocking(move || {
+    let mut task = AbortCommitOnDrop(tokio::task::spawn_blocking(move || {
         let _permit = permit;
         commit()
-    });
-    match tokio::time::timeout(timeout, task).await {
+    }));
+    match tokio::time::timeout(timeout, &mut task.0).await {
         Ok(Ok(Ok(()))) => Ok(()),
         _ => Err(RelayError::OffsetCommitUncertain),
     }
@@ -988,6 +999,7 @@ mod quarantine_tests {
         assert!(kafka_commit_offsets("source", 2, i64::MAX).is_err());
         assert!(kafka_commit_offsets("source", 2, -1).is_err());
         assert!(kafka_commit_offsets("source", -1, 0).is_err());
+        assert!(kafka_commit_offsets("invalid\0topic", 0, 0).is_err());
     }
 
     #[tokio::test]
