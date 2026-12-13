@@ -72,7 +72,7 @@ pub struct Due {
     pub upload_id: Option<String>,
     pub state: State,
     pub bytes: i64,
-    /// A PUT whose first check found nothing and whose charge is being held for a second look (see `Outcome::NotYetStored`).
+    /// A pending upload whose charge is held for a second look (see `Outcome::NotYetStored`).
     pub settling: bool,
     version: i64,
 }
@@ -84,8 +84,8 @@ pub enum Outcome {
     Stored(u64),
     /// The object does not exist and nothing can still create it (a multipart upload, if any, is aborted).
     Absent,
-    /// A PUT whose object does not exist yet. One missing `HEAD` does not prove the transfer is not still running: the signed
-    /// URL only has to be valid when the transfer starts. The first time, the charge is kept and the row is looked at again
+    /// An upload whose object does not exist yet. One missing `HEAD` does not prove a PUT has stopped or that
+    /// a missing multipart upload was not completed concurrently. The first time, the charge is kept and the row is looked at again
     /// after `hold_secs`; on the second miss the reservation is released. An upload that is still running after both looks
     /// is not counted (a documented limit, see the release gate).
     NotYetStored { hold_secs: u64 },
@@ -307,7 +307,7 @@ impl ObjectLedger {
         .await?;
         tx.execute(
             &format!(
-                "UPDATE {} SET bytes=$3,expires_at=clock_timestamp()+make_interval(secs=>$4),version=version+1 WHERE owner=$1 AND object_id=$2",
+                "UPDATE {} SET bytes=$3,settling=false,expires_at=clock_timestamp()+make_interval(secs=>$4),version=version+1 WHERE owner=$1 AND object_id=$2",
                 self.ledger()
             ),
             &[&owner, &object_id, &(own_parts + bytes), &idle],
@@ -343,7 +343,7 @@ impl ObjectLedger {
         Ok(())
     }
 
-    /// The store aborted (or no longer knows) a multipart upload this owner started: drop its row and charged parts.
+    /// The store acknowledged aborting a multipart upload this owner started: drop its row and charged parts.
     /// Returns false when the ledger has no such open upload. A plain object's row is never touched, so a caller
     /// cannot release the quota of a stored object by "aborting" it with an invented upload id.
     pub async fn abort_multipart(&self, client: &mut Client, owner: &str, object_id: &str, upload_id: &str) -> Result<bool, Error> {
@@ -358,6 +358,18 @@ impl ObjectLedger {
         }
         .await;
         finish(tx, result).await
+    }
+
+    /// A missing upload ID is not an acknowledged abort: it may have completed.
+    /// Bring the matching pending reservation forward for provider reconciliation, without releasing its charge.
+    pub async fn reconcile_missing_multipart(&self, client: &Client, owner: &str, object_id: &str, upload_id: &str) -> Result<bool, Error> {
+        let changed = client
+            .execute(
+                &format!("UPDATE {} SET expires_at=LEAST(expires_at,clock_timestamp()),version=version+1 WHERE owner=$1 AND object_id=$2 AND upload_id=$3 AND kind='MULTIPART' AND state='PENDING'", self.ledger()),
+                &[&owner, &object_id, &upload_id],
+            )
+            .await?;
+        Ok(changed == 1)
     }
 
     /// A signed DELETE was issued. The row keeps counting against the quota until the store confirms the object is
@@ -422,7 +434,7 @@ impl ObjectLedger {
         let (size, hold) = match outcome {
             Outcome::Stored(size) => (Some(checked_bytes(size)?), None),
             Outcome::Absent => (None, None),
-            Outcome::NotYetStored { hold_secs } if due.kind == Kind::Put && due.state == State::Pending && !due.settling => {
+            Outcome::NotYetStored { hold_secs } if due.state == State::Pending && !due.settling => {
                 (None, Some(checked_secs(hold_secs)?))
             }
             Outcome::NotYetStored { .. } => (None, None),
@@ -441,7 +453,7 @@ impl ObjectLedger {
             .execute(
                 &format!(
                     "UPDATE {} SET settling=true,expires_at=clock_timestamp()+make_interval(secs=>$4),version=version+1 \
-                     WHERE owner=$1 AND object_id=$2 AND version=$3 AND kind='PUT' AND state='PENDING' AND NOT settling",
+                     WHERE owner=$1 AND object_id=$2 AND version=$3 AND state='PENDING' AND NOT settling",
                     self.ledger()
                 ),
                 &[&due.owner, &due.object_id, &due.version, &hold],
