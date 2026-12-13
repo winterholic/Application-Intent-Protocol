@@ -22,7 +22,7 @@ A request to continue AIP work authorizes continuous work on the remaining appro
 
 ## Current execution queue (2026-12-13; re-read live checklist before use)
 
-This is a work grouping, not a new backlog or a change to acceptance criteria. Snapshot: 126 tracked items, 23 DONE, 99 IN_PROGRESS, 4 BLOCKED_DECISION (G-05 evidence standard accepted; release gate remains blocked). Recent work through `56f66b7` includes MySQL scalar/session/effect identity and exact metadata comparisons, compose source authorization, and worker callback grants/deadlines. Do not redo those fixes. The latest evidence ledger reports Rust compilation, formatting, actual PostgreSQL/MySQL and CI as unexecuted; verify this against the current main and environment, not an earlier success.
+This is a work grouping, not a new backlog or a change to acceptance criteria. Snapshot: 126 tracked items, 24 DONE, 98 IN_PROGRESS, 4 BLOCKED_DECISION (G-05 evidence standard and bounded RT-09 reconciliation accepted; release gate remains blocked). Recent work through `56f66b7` includes MySQL scalar/session/effect identity and exact metadata comparisons, compose source authorization, and worker callback grants/deadlines. Do not redo those fixes. The latest evidence ledger reports Rust compilation, formatting, actual PostgreSQL/MySQL and CI as unexecuted; verify this against the current main and environment, not an earlier success.
 
 | Package | Existing IDs | Outcome / execution scope |
 | --- | --- | --- |
