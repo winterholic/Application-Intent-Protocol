@@ -375,7 +375,7 @@ async fn send_traces(client: &reqwest::Client, url: &str, headers: &HashMap<Stri
         req = req.header(k, v);
     }
     if !export_confirmed(req, "rejectedSpans", "rejected_spans").await {
-        crate::metrics::observe_otlp_export_failure();
+        crate::metrics::observe_otlp_export_failure(crate::metrics::OtlpSignal::Traces);
     }
 }
 
@@ -556,6 +556,26 @@ fn operational_metrics(snap: &crate::metrics::MetricsSnapshot, now: &str) -> Vec
     metrics
 }
 
+fn signal_failure_metric(snap: &crate::metrics::MetricsSnapshot, now: &str) -> Value {
+    let points: Vec<Value> = snap
+        .otlp_signal_failures
+        .iter()
+        .map(|(signal, count)| {
+            json!({
+                "timeUnixNano": now,
+                "asInt": count.to_string(),
+                "attributes": [{"key": "signal", "value": {"stringValue": signal}}]
+            })
+        })
+        .collect();
+    json!({
+        "name": "aip_otlp_signal_export_failures_total",
+        "description": "Failed OTLP HTTP batches by signal",
+        "unit": "1",
+        "sum": {"dataPoints": points, "aggregationTemporality": 2, "isMonotonic": true}
+    })
+}
+
 async fn send_metrics(client: &reqwest::Client, url: &str, headers: &HashMap<String, String>) {
     let snap = crate::metrics::snapshot();
     let now = now_nanos().to_string();
@@ -586,6 +606,7 @@ async fn send_metrics(client: &reqwest::Client, url: &str, headers: &HashMap<Str
         }
     }));
 
+    metrics.push(signal_failure_metric(&snap, &now));
     metrics.extend(operational_metrics(&snap, &now));
 
     // Requests counter
@@ -740,7 +761,7 @@ async fn send_metrics(client: &reqwest::Client, url: &str, headers: &HashMap<Str
         req = req.header(k, v);
     }
     if !export_confirmed(req, "rejectedDataPoints", "rejected_data_points").await {
-        crate::metrics::observe_otlp_export_failure();
+        crate::metrics::observe_otlp_export_failure(crate::metrics::OtlpSignal::Metrics);
     }
 }
 
@@ -902,10 +923,15 @@ mod tests {
                 .expect("collector fixture response");
         });
         let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(2)).build().expect("collector test client");
-        let before = crate::metrics::snapshot().otlp_export_failures;
+        let before = crate::metrics::snapshot();
         send_metrics(&client, &format!("http://{address}/v1/metrics"), &HashMap::new()).await;
         tokio::time::timeout(Duration::from_secs(3), task).await.expect("collector fixture deadline").expect("collector fixture task");
-        assert!(crate::metrics::snapshot().otlp_export_failures > before);
+        let after = crate::metrics::snapshot();
+        assert!(after.otlp_export_failures > before.otlp_export_failures);
+        let metrics_count = |snap: &crate::metrics::MetricsSnapshot| {
+            snap.otlp_signal_failures.iter().find(|(signal, _)| signal == "metrics").unwrap().1
+        };
+        assert!(metrics_count(&after) > metrics_count(&before));
     }
 
     #[tokio::test]
@@ -932,6 +958,22 @@ mod tests {
             assert_eq!(export_confirmed(request, "rejectedDataPoints", "rejected_data_points").await, confirmed);
             tokio::time::timeout(Duration::from_secs(3), task).await.unwrap().unwrap();
         }
+    }
+
+    #[test]
+    fn signal_failure_metric_matches_the_aggregate_snapshot() {
+        let snap = crate::metrics::snapshot();
+        let metric = signal_failure_metric(&snap, "123");
+        assert_eq!(metric["name"], "aip_otlp_signal_export_failures_total");
+        assert_eq!(metric["sum"]["aggregationTemporality"], 2);
+        assert_eq!(metric["sum"]["isMonotonic"], true);
+        let points = metric["sum"]["dataPoints"].as_array().unwrap();
+        assert_eq!(points.len(), 2);
+        for (point, (signal, count)) in points.iter().zip(&snap.otlp_signal_failures) {
+            assert_eq!(point["attributes"][0]["value"]["stringValue"], signal.as_str());
+            assert_eq!(point["asInt"], count.to_string());
+        }
+        assert_eq!(points.iter().map(|p| p["asInt"].as_str().unwrap().parse::<u64>().unwrap()).sum::<u64>(), snap.otlp_export_failures);
     }
 
     #[test]
