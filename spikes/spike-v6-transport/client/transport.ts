@@ -415,7 +415,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
   const cache = createCache();
   cache.setActor(`${generation}:${token}`);
   const pending = new Map<string, Pending>();
-  const flights = new Map<string, { text: string; promise: Promise<any> }>();
+  const flights = new Map<string, { record: Pending; text: string; promise: Promise<any> }>();
   function freezeOutcome(res: any) {
     if (resultWire === undefined) return res;
     if (res.ok) for (const field of ["changed", "unchanged", "tags"]) Object.freeze(res[field]);
@@ -564,7 +564,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
       cache.onWrite({ status: "unknown" });
     }
     const promise = runApply(record, key, { token, generation }, options).finally(() => flights.delete(flightKey));
-    flights.set(flightKey, { text, promise });
+    flights.set(flightKey, { record, text, promise });
     return promise;
   }
   async function retryPending() {
@@ -648,11 +648,15 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     pending: () => [...pending.keys()],
     /**
      * 미확정 쓰기를 버린다. 서버가 그 요청을 실행하지 않았다고 확신할 때만 쓴다(예: 같은 키에 `BAD_REQUEST`를 받았다).
-     * 커밋됐을 수 있는 쓰기를 버리면 결과를 영영 알 수 없다. 알 수 없는 키면 false다.
+     * 커밋됐을 수 있는 쓰기를 버리면 결과를 영영 알 수 없다. 알 수 없는 키 또는 아직 전송 중인 요청이면 false다.
      */
     discardPending(key: string) {
-      if (!pending.delete(key)) return false;
-      flights.delete(`${generation}:${key}`);
+      const record = pending.get(key);
+      if (!record) return false;
+      // An active attempt may still commit, even in a previous session generation.
+      // Never release its cache fence or replace its flight with another request.
+      if ([...flights.values()].some(flight => flight.record === record)) return false;
+      pending.delete(key);
       cache.resolveUnknown();
       return true;
     },
