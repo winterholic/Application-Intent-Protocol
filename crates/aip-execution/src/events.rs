@@ -45,6 +45,45 @@ pub struct Page {
     pub next_cursor: String,
 }
 
+/// A retained page must advance by exactly one cursor per event. A missing
+/// row is not a retention decision and must not silently advance a subscriber.
+pub fn validate_replay_page(after: i64, head: i64, events: &[Event]) -> Result<(), Error> {
+    let mut cursor = after;
+    for event in events {
+        let next = cursor.checked_add(1).ok_or(Error::InvalidEvent)?;
+        if next > head || event.cursor != next.to_string() {
+            return Err(Error::InvalidEvent);
+        }
+        cursor = next;
+    }
+    // A valid single event is much smaller than the scan byte budget.
+    if events.is_empty() && after < head {
+        return Err(Error::InvalidEvent);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod replay_page_tests {
+    use super::*;
+
+    fn event(cursor: i64) -> Event {
+        Event { cursor: cursor.to_string(), idempotency_key: format!("key-{cursor}"), payload: Value::Null }
+    }
+
+    #[test]
+    fn replay_rejects_gaps_duplicates_and_empty_pages_before_head() {
+        assert_eq!(validate_replay_page(2, 5, &[event(3), event(4)]), Ok(()));
+        assert_eq!(validate_replay_page(5, 5, &[]), Ok(()));
+        assert_eq!(validate_replay_page(2, 5, &[]), Err(Error::InvalidEvent));
+        assert_eq!(validate_replay_page(2, 5, &[event(4)]), Err(Error::InvalidEvent));
+        assert_eq!(validate_replay_page(2, 5, &[event(3), event(5)]), Err(Error::InvalidEvent));
+        assert_eq!(validate_replay_page(2, 5, &[event(3), event(3)]), Err(Error::InvalidEvent));
+        assert_eq!(validate_replay_page(5, 5, &[event(6)]), Err(Error::InvalidEvent));
+        assert_eq!(validate_replay_page(i64::MAX, i64::MAX, &[]), Ok(()));
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Store {
     schema: String,
@@ -209,6 +248,7 @@ impl Store {
                 found.push(Event { cursor: event_cursor.to_string(), idempotency_key: row.get(3), payload: row.get(4) });
             }
         }
+        validate_replay_page(cursor, head, &found)?;
         let next_cursor = found.last().map(|event| event.cursor.clone()).unwrap_or_else(|| after.to_owned());
         Ok(Page { events: found, next_cursor })
     }
