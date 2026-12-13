@@ -137,5 +137,4 @@ pub mod mysql_pool_telemetry {
             assert!(snapshot().iter().all(|((kind, result), _)| KINDS.contains(&kind.as_str()) && RESULTS.contains(&result.as_str())));
         }
     }
-
 }
