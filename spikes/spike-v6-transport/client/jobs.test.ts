@@ -515,3 +515,48 @@ test("malformed managed success receipts preserve their request ID without retry
     assert.equal(calls, 1);
   }
 });
+
+test("opaque event pages reject duplicates and rewind before delivering any events", async () => {
+  let calls = 0;
+  const event = (cursor: string) => ({ cursor, payload: null });
+  const pages = [
+    { events: [event("start")], cursor: "next" },
+    { events: [event("one"), event("one")], cursor: "next" },
+    { events: [event("one")], cursor: "start" },
+    { events: [event("one"), event("two")], cursor: "one" },
+    { events: [event("one"), event("two")], cursor: "opaque:next" },
+    { events: [], cursor: "start" },
+  ];
+  const client = createJobsClient(async () => ok({ ...pages[calls++], requestId: "trace-event-123" }), binding);
+  for (let i = 0; i < 4; i++) {
+    const watch = client.events.watch("notifications", { after: "start", intervalMs: 50 });
+    await assert.rejects(watch.next(), (error: any) => error.code === "CLIENT.PROTOCOL_ERROR" && error.requestId === "trace-event-123");
+  }
+  assert.equal(calls, 4);
+  assert.equal((await client.events.read("notifications", { after: "start" })).cursor, "opaque:next");
+  assert.deepEqual(await client.events.read("notifications", { after: "start" }), { events: [], cursor: "start" });
+});
+
+test("managed file ids enforce scalar text and upload receipts bind the sent size", async () => {
+  let calls = 0;
+  const buffer = new ArrayBuffer(2);
+  const bytes = new Uint8Array(buffer);
+  bytes.set([104, 105]);
+  const client = createJobsClient(async (route, body) => {
+    calls++;
+    if (route === "/files/put") {
+      assert.equal((body as any).base64, "aGk=");
+      structuredClone(buffer, { transfer: [buffer] });
+      return ok({ file: { id: "f1", bucket: "reports", name: "a.txt", mediaType: "text/plain", size: 2 } });
+    }
+    return ok({ deleted: true });
+  }, binding);
+  for (const id of ["\ud800", "😀".repeat(257), "a\0b"]) {
+    await assert.rejects(client.files.get(id), { code: "WIRE.BAD_VALUE" });
+    await assert.rejects(client.files.delete(id), { code: "WIRE.BAD_VALUE" });
+  }
+  assert.equal(calls, 0);
+  assert.equal((await client.files.put("reports", "a.txt", bytes, "text/plain")).size, 2);
+  assert.equal(bytes.byteLength, 0);
+  assert.equal(await client.files.delete("😀".repeat(256)), true);
+});
