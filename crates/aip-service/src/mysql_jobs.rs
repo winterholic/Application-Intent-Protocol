@@ -1410,11 +1410,7 @@ impl MysqlJobs {
             let mut cursor = 0;
             loop {
                 let start = next_sweep_start(&mut cursor, self.triggers.messages.len());
-                let result = if self.triggers.messages.is_empty() {
-                    Ok(())
-                } else {
-                    bounded_maintenance(self.relay_messages(worker, start)).await
-                };
+                let result = if self.triggers.messages.is_empty() { Ok(()) } else { bounded_maintenance(self.relay_messages(worker, start)).await };
                 if let Err(code) = result {
                     eprintln!("{}", json!({"event":"message_relay_failed","code":code}));
                 }
@@ -1425,11 +1421,7 @@ impl MysqlJobs {
             let mut cursor = 0;
             loop {
                 let start = next_sweep_start(&mut cursor, self.triggers.outbox.len());
-                let result = if self.triggers.outbox.is_empty() {
-                    Ok(())
-                } else {
-                    bounded_maintenance(self.relay_outbox(start)).await
-                };
+                let result = if self.triggers.outbox.is_empty() { Ok(()) } else { bounded_maintenance(self.relay_outbox(start)).await };
                 if let Err(code) = result {
                     eprintln!("{}", json!({"event":"outbox_relay_failed","code":code}));
                 }
