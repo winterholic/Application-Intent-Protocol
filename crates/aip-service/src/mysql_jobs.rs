@@ -3280,6 +3280,16 @@ operation job notifyJob {
             async move { driver.pool().get_conn().await.unwrap().query_first::<i64, _>(sql).await.unwrap().unwrap() }
         };
 
+        // A valid grant for another actor must not authorize this claimed run,
+        // even before the database authorization or provider dispatch.
+        let wrong_actor = DurablePrincipal { actor_id: lease.actor + 1, ..host.grant.clone() };
+        let wrong_owner = DurablePrincipal { subject: "different-subject".into(), ..host.grant.clone() };
+        for wrong in [wrong_actor, wrong_owner] {
+            assert_eq!(runtime.admission(&lease, &wrong).await.err(), Some("WIRE.UNAUTHENTICATED"));
+            assert_eq!(runtime.beat(&lease, &wrong, None).await, Err("WIRE.UNAUTHENTICATED"));
+        }
+        assert_eq!(requests.load(Ordering::SeqCst), 0);
+
         // A completed call is journaled with its answer and replayed, never sent twice.
         let call = json!({"key":"welcome","input":{"to":"member@example.test"}});
         let first = host.dispatch("http", "mail", &call).await.unwrap();
