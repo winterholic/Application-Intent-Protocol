@@ -2,7 +2,7 @@
 
 > 이 문서는 `spikes/spike-v6-transport/src/client_codes.rs`의 레지스트리에서 생성된다. 손으로 고치지 않는다. 다시 만들려면 `AIP_UPDATE_GOLDEN=1 cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --test client_codes`를 실행한다.
 
-TypeScript 클라이언트와 Python SDK가 서버 응답과 무관하게 스스로 올리는 오류의 `code`다. 서버가 보낸 거부는 `WIRE.*` 코드를 그대로 가지므로(`wire-errors.md`), 오류 하나의 `code`로 어느 쪽이 실패를 만들었는지 알 수 있다. `CLIENT.INVALID_TOKEN`, `CLIENT.PROTOCOL_ERROR`, `CLIENT.WRITE_UNSETTLED`, `CLIENT.SCOPE_CONFLICT`, `CLIENT.NOT_DURABLE`는 두 SDK가 모두 올린다. WebSocket 구독과 transport adapter의 `CLIENT.AUTH_TIMEOUT`, `CLIENT.NETWORK_ERROR`, `CLIENT.OFFLINE`, `CLIENT.SERVICE_UNAVAILABLE`는 TypeScript만 올린다.
+TypeScript 클라이언트와 Python SDK가 서버 응답과 무관하게 스스로 올리는 오류의 `code`다. 서버가 보낸 거부는 `WIRE.*` 코드를 그대로 가지므로(`wire-errors.md`), 오류 하나의 `code`로 어느 쪽이 실패를 만들었는지 알 수 있다. `CLIENT.INVALID_TOKEN`, `CLIENT.PROTOCOL_ERROR`, `CLIENT.WRITE_UNSETTLED`, `CLIENT.SCOPE_CONFLICT`, `CLIENT.NOT_DURABLE`는 두 SDK가 모두 올린다. WebSocket 구독과 transport adapter의 `CLIENT.AUTH_TIMEOUT`, `CLIENT.NETWORK_ERROR`, `CLIENT.OFFLINE`, `CLIENT.SERVICE_UNAVAILABLE`는 TypeScript만 올린다. Python의 이벤트 polling은 transport adapter가 전달한 NETWORK_ERROR/OFFLINE/SERVICE_UNAVAILABLE 코드도 재시도 대상으로 분류하지만 그 오류를 직접 생성하지 않는다.
 
 모든 AIP 오류 코드는 `영역.이름` 형식이다. 이 문서의 영역은 `CLIENT`이고, 정의 검사기의 `DEF` 코드는 [definition-diagnostics.md](definition-diagnostics.md), 제품 HTTP API의 `WIRE` 코드는 [wire-errors.md](wire-errors.md), PoC의 `POC` 코드는 [diagnostics.md](diagnostics.md)에 있다. 2026-10-13 이전에는 접두 없는 이름(`PROTOCOL_ERROR`)이었다. 조회: `aip explain-code <CODE>`.
 
