@@ -416,8 +416,10 @@ test("typed event watch stops buffered delivery on session replacement", async (
   const fetcher: typeof fetch = async (url, init) => {
     const token = new Headers(init?.headers).get("authorization");
     if (String(url).endsWith("/session")) return new Response(JSON.stringify({ ok: true, principal: { actorId: "1" }, remainingMs: 60000 }));
-    calls.push({ token, after: JSON.parse(String(init?.body)).after });
-    return new Response(JSON.stringify(ok({ events: [{ cursor: "1", payload: token }, { cursor: "2", payload: token }], cursor: "2" })));
+    const after = JSON.parse(String(init?.body)).after;
+    calls.push({ token, after });
+    const events = [{ cursor: "1", payload: token }, { cursor: "2", payload: token }].filter(event => Number(event.cursor) > Number(after));
+    return new Response(JSON.stringify(ok({ events, cursor: "2" })));
   };
   const client = connectTypedExtensions("http://jobs.invalid", "old-token", typedBinding, fetcher);
   const watch = client.events.watch("notifications");
@@ -426,7 +428,7 @@ test("typed event watch stops buffered delivery on session replacement", async (
   assert.equal((await watch.next()).done, true);
   assert.deepEqual(calls, [{ token: "Bearer old-token", after: "0" }]);
   const reopened = client.events.watch("notifications", { after: "1" });
-  assert.equal((await reopened.next()).done, false);
+  assert.deepEqual((await reopened.next()).value, { cursor: "2", payload: "Bearer new-token" });
   await reopened.return();
   assert.deepEqual(calls.at(-1), { token: "Bearer new-token", after: "1" });
 });
