@@ -115,7 +115,7 @@ fn default_ttl_ms() -> i64 {
 }
 
 #[cfg(feature = "external-brokers")]
-type ResolvedBroker = (aip_execution::brokers::BrokerConfig, i64, u64, Vec<(String, String)>, Vec<(String, String)>);
+type ResolvedBroker = (aip_execution::brokers::BrokerConfig, i64, u64);
 
 impl BrokerConfig {
     pub fn declared_queues(&self) -> impl Iterator<Item = &str> {
@@ -126,8 +126,6 @@ impl BrokerConfig {
     fn into_parts(self) -> Result<ResolvedBroker, String> {
         let lease_ms = self.lease_ms;
         let poll_ms = self.poll_ms;
-        let outbound_scopes = self.outbound.iter().map(|route| (route.owner.clone(), route.queue.clone())).collect();
-        let inbound_scopes = self.inbound.iter().map(|route| (route.owner.clone(), route.queue.clone())).collect();
         let config = self.into_execution()?;
         if config.providers.iter().any(|provider| {
             let timeout = match provider {
@@ -138,7 +136,7 @@ impl BrokerConfig {
         }) {
             return Err("broker lease_ms must exceed every provider timeout by 500ms".into());
         }
-        Ok((config, lease_ms, poll_ms, outbound_scopes, inbound_scopes))
+        Ok((config, lease_ms, poll_ms))
     }
 
     #[cfg(feature = "external-brokers")]
@@ -255,6 +253,31 @@ fn next_route_index(cursor: &mut usize, count: usize) -> Option<usize> {
     Some(index)
 }
 
+// The complete configuration is validated before partitioning, so duplicate
+// owner/queue scopes across providers cannot evade the global checks.
+#[cfg(feature = "external-brokers")]
+fn provider_groups(config: aip_execution::brokers::BrokerConfig) -> Result<Vec<aip_execution::brokers::BrokerConfig>, String> {
+    use aip_execution::brokers::{BrokerConfig, Destination, ProviderConfig};
+
+    config.validate().map_err(|_| "invalid broker configuration before grouping")?;
+    Ok(config.providers.into_iter().map(|provider| {
+        let name = match &provider {
+            ProviderConfig::Kafka(config) => &config.name,
+            ProviderConfig::RabbitMq(config) => &config.name,
+        };
+        let outbound = config.outbound.iter().filter(|route| {
+            match &route.destination {
+                Destination::Kafka { provider, .. } | Destination::RabbitMq { provider, .. } => provider == name,
+            }
+        }).cloned().collect();
+        let inbound = config.inbound.iter().filter(|route| &route.provider == name).cloned().collect();
+        BrokerConfig { providers: vec![provider], outbound, inbound }
+    }).collect())
+}
+
+#[cfg(feature = "external-brokers")]
+type RelayConnection = (aip_execution::brokers::Relay, spike_v2_read::OwnedConnection);
+
 #[cfg(feature = "external-brokers")]
 pub struct Worker {
     stop: tokio::sync::watch::Sender<bool>,
@@ -264,72 +287,31 @@ pub struct Worker {
 #[cfg(feature = "external-brokers")]
 impl Worker {
     pub async fn start(config: BrokerConfig, database_url: String, schema: String) -> Result<Self, String> {
-        let (relay_config, lease_ms, poll_ms, outbound, inbound) = config.into_parts()?;
+        let (relay_config, lease_ms, poll_ms) = config.into_parts()?;
         let store = aip_execution::messages::MessageStore::new(schema).map_err(|_| "메시지 저장소 schema 설정 오류")?;
-        let initial = connect_relay(relay_config.clone(), &database_url).await.map_err(str::to_owned)?;
-        let (stop, mut stopped) = tokio::sync::watch::channel(false);
+        let groups = provider_groups(relay_config)?;
+        // Preserve fail-closed startup: no route runs until every configured
+        // provider and its database connection has passed the initial checks.
+        let mut initial_tasks = tokio::task::JoinSet::new();
+        for group in groups {
+            let database_url = database_url.clone();
+            initial_tasks.spawn(async move {
+                let initial = connect_relay(group.clone(), &database_url).await?;
+                Ok::<_, &'static str>((group, initial))
+            });
+        }
+        let mut initial = Vec::new();
+        while let Some(result) = initial_tasks.join_next().await {
+            initial.push(result.map_err(|_| "broker startup task failed")?.map_err(str::to_owned)?);
+        }
+
+        let (stop, stopped) = tokio::sync::watch::channel(false);
         let join = tokio::spawn(async move {
-            let mut connection = Some(initial);
-            let mut retry_ms = 1_000u64;
-            let mut route_cursor = 0;
-            let route_count = outbound.len() + inbound.len();
-            let mut tick = tokio::time::interval(std::time::Duration::from_millis(poll_ms));
-            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            loop {
-                if connection.is_none() {
-                    // Closing consumers before reconnect replays only unacknowledged records.
-                    tokio::select! {
-                        _ = stopped.changed() => return Ok(()),
-                        _ = tokio::time::sleep(std::time::Duration::from_millis(retry_ms)) => {}
-                    }
-                    let attempt = tokio::select! {
-                        _ = stopped.changed() => return Ok(()),
-                        attempt = connect_relay(relay_config.clone(), &database_url) => attempt
-                    };
-                    match attempt {
-                        Ok(connected) => {
-                            connection = Some(connected);
-                        }
-                        Err(_) => {
-                            retry_ms = retry_ms.saturating_mul(2).min(30_000);
-                            eprintln!("aip broker relay reconnect failed; retry_in_ms={retry_ms}");
-                            continue;
-                        }
-                    }
-                }
-                let (relay, db) = connection.as_mut().ok_or("broker relay state unavailable")?;
-                let sweep = async {
-                    tick.tick().await;
-                    for _ in 0..route_count {
-                        let Some(index) = next_route_index(&mut route_cursor, route_count) else {
-                            break;
-                        };
-                        if let Some((owner, queue)) = outbound.get(index) {
-                            let outcomes = relay.relay_batch(&**db, &store, owner, queue, "aip-broker-relay", lease_ms, 20).await?;
-                            if outcomes.iter().any(|outcome| matches!(outcome, aip_execution::brokers::RelayOutcome::RetryScheduled { .. })) {
-                                return Err(aip_execution::brokers::RelayError::BrokerUnavailable);
-                            }
-                        } else if let Some((owner, queue)) = inbound.get(index - outbound.len()) {
-                            relay.import_once_with_wait(db, &store, owner, queue, std::time::Duration::from_millis(1)).await?;
-                        }
-                    }
-                    Ok::<(), aip_execution::brokers::RelayError>(())
-                };
-                let result = tokio::select! {
-                    _ = stopped.changed() => return Ok(()),
-                    result = sweep => result
-                };
-                match result {
-                    Ok(()) => {
-                        retry_ms = 1_000;
-                    }
-                    Err(error) => {
-                        connection.take();
-                        retry_ms = retry_ms.saturating_mul(2).min(30_000);
-                        eprintln!("aip broker relay disconnected; reason={error:?} retry_in_ms={retry_ms}");
-                    }
-                }
+            let mut workers = tokio::task::JoinSet::new();
+            for (group, connection) in initial {
+                workers.spawn(run_provider(group, connection, database_url.clone(), store.clone(), lease_ms, poll_ms, stopped.clone()));
             }
+            supervise_providers(workers, stopped).await
         });
         Ok(Self { stop, join })
     }
@@ -339,7 +321,10 @@ impl Worker {
         match tokio::time::timeout(std::time::Duration::from_secs(5), &mut self.join).await {
             Ok(Ok(result)) => result,
             Ok(Err(_)) => Err("broker worker task 종료 실패"),
-            Err(_) => Err("broker worker bounded shutdown 기한 초과"),
+            Err(_) => {
+                self.join.abort();
+                Err("broker worker bounded shutdown 기한 초과")
+            }
         }
     }
 
@@ -349,10 +334,108 @@ impl Worker {
 }
 
 #[cfg(feature = "external-brokers")]
+async fn supervise_providers(
+    mut workers: tokio::task::JoinSet<Result<(), &'static str>>,
+    mut stopped: tokio::sync::watch::Receiver<bool>,
+) -> Result<(), &'static str> {
+    if !*stopped.borrow() {
+        tokio::select! {
+            _ = stopped.changed() => {}
+            result = workers.join_next(), if !workers.is_empty() => {
+                if !*stopped.borrow() {
+                    return match result {
+                        Some(Ok(Err(reason))) => Err(reason),
+                        _ => Err("broker provider worker terminated unexpectedly"),
+                    };
+                }
+            }
+        }
+    }
+    // JoinSet owns all children; dropping the supervisor aborts them too.
+    while let Some(result) = workers.join_next().await {
+        result.map_err(|_| "broker provider worker task failed")??;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "external-brokers")]
+async fn run_provider(
+    relay_config: aip_execution::brokers::BrokerConfig,
+    initial: RelayConnection,
+    database_url: String,
+    store: aip_execution::messages::MessageStore,
+    lease_ms: i64,
+    poll_ms: u64,
+    mut stopped: tokio::sync::watch::Receiver<bool>,
+) -> Result<(), &'static str> {
+    let outbound: Vec<_> = relay_config.outbound.iter().map(|route| (route.owner.clone(), route.queue.clone())).collect();
+    let inbound: Vec<_> = relay_config.inbound.iter().map(|route| (route.owner.clone(), route.queue.clone())).collect();
+    let mut connection = Some(initial);
+    let mut retry_ms = 1_000u64;
+    let mut route_cursor = 0;
+    let route_count = outbound.len() + inbound.len();
+    let mut tick = tokio::time::interval(std::time::Duration::from_millis(poll_ms));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        if *stopped.borrow() {
+            return Ok(());
+        }
+        if connection.is_none() {
+            tokio::select! {
+                _ = stopped.changed() => return Ok(()),
+                _ = tokio::time::sleep(std::time::Duration::from_millis(retry_ms)) => {}
+            }
+            let attempt = tokio::select! {
+                _ = stopped.changed() => return Ok(()),
+                attempt = connect_relay(relay_config.clone(), &database_url) => attempt
+            };
+            match attempt {
+                Ok(connected) => connection = Some(connected),
+                Err(_) => {
+                    retry_ms = retry_ms.saturating_mul(2).min(30_000);
+                    eprintln!("aip broker provider reconnect failed; retry_in_ms={retry_ms}");
+                    continue;
+                }
+            }
+        }
+        let (relay, db) = connection.as_mut().ok_or("broker relay state unavailable")?;
+        let sweep = async {
+            tick.tick().await;
+            for _ in 0..route_count {
+                let Some(index) = next_route_index(&mut route_cursor, route_count) else {
+                    break;
+                };
+                if let Some((owner, queue)) = outbound.get(index) {
+                    let outcomes = relay.relay_batch(&**db, &store, owner, queue, "aip-broker-relay", lease_ms, 20).await?;
+                    if outcomes.iter().any(|outcome| matches!(outcome, aip_execution::brokers::RelayOutcome::RetryScheduled { .. })) {
+                        return Err(aip_execution::brokers::RelayError::BrokerUnavailable);
+                    }
+                } else if let Some((owner, queue)) = inbound.get(index - outbound.len()) {
+                    relay.import_once_with_wait(db, &store, owner, queue, std::time::Duration::from_millis(1)).await?;
+                }
+            }
+            Ok::<(), aip_execution::brokers::RelayError>(())
+        };
+        let result = tokio::select! {
+            _ = stopped.changed() => return Ok(()),
+            result = sweep => result
+        };
+        match result {
+            Ok(()) => retry_ms = 1_000,
+            Err(error) => {
+                connection.take();
+                retry_ms = retry_ms.saturating_mul(2).min(30_000);
+                eprintln!("aip broker provider disconnected; reason={error:?} retry_in_ms={retry_ms}");
+            }
+        }
+    }
+}
+
+#[cfg(feature = "external-brokers")]
 async fn connect_relay(
     config: aip_execution::brokers::BrokerConfig,
     database_url: &str,
-) -> Result<(aip_execution::brokers::Relay, spike_v2_read::OwnedConnection), &'static str> {
+) -> Result<RelayConnection, &'static str> {
     let relay = tokio::time::timeout(std::time::Duration::from_secs(10), aip_execution::brokers::Relay::connect(config))
         .await
         .map_err(|_| "broker connection deadline exceeded")?
