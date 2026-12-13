@@ -63,8 +63,16 @@ mod stable_key_tests {
         for command in ["set_nx_ex", "getdel", "incr_expire", "push_trim_expire"] {
             assert!(!repeatable("redis", json!({"command": command})), "redis {command}");
         }
-        assert!(repeatable("mongo", json!({"command": "delete_one"})));
-        assert!(repeatable("mongo", json!({"command": "update_one", "update": {"$set": {"a": 1}, "$setOnInsert": {"b": 2}}})));
+        assert!(repeatable("mongo", json!({"command": "delete_one", "filter":{"_id":"one"}})));
+        assert!(repeatable("mongo", json!({"command":"delete_one","filter":{"_id":{"$oid":"0123456789abcdef01234567"}}})));
+        assert!(repeatable("mongo", json!({"command":"update_one","filter":{"_id":1},"update":{"$set":{"a":1}}})));
+        for filter in [json!({}), json!({"video_id":"1"}), json!({"_id":{"$in":["one","two"]}}), json!({"_id":null}), json!({"_id":"one","a":1})] {
+            assert!(!repeatable("mongo", json!({"command":"delete_one","filter":filter})));
+            assert!(!repeatable("mongo", json!({"command":"update_one","filter":filter,"update":{"$set":{"a":1}}})));
+        }
+        assert!(!repeatable("mongo", json!({"command":"update_one","filter":{"_id":"one"},"update":{"$set":{"a":1}},"upsert":true})));
+        assert!(!repeatable("mongo", json!({"command":"update_one","filter":{"_id":"one"},"update":{"$set":{"_id":"two"}}})));
+        assert!(!repeatable("mongo", json!({"command":"update_one","filter":{"_id":"one"},"update":{"$set":{"a":1},"$setOnInsert":{"b":2}}})));
         assert!(!repeatable("mongo", json!({"command": "update_one", "update": {"$inc": {"a": 1}}})));
         assert!(!repeatable("mongo", json!({"command": "update_one", "update": {"$set": {"a": 1}, "$push": {"b": 2}}})));
         assert!(!repeatable("mongo", json!({"command": "insert_one", "document": {}})));
@@ -217,16 +225,35 @@ pub fn is_external_read(op: &str, resource: &str, input: &Value) -> bool {
     }
 }
 
-/// `true` when running the same write twice leaves the same data, so a job whose first attempt lost its outcome may send it again.
-/// A counter, a list push or an insert is not repeatable and stays unknown.
+/// Whether the existing native-write recovery policy permits repeating an
+/// uncertain request. This is convergence of a target, not exactly-once or
+/// protection against another writer changing that target between attempts.
 pub fn external_write_is_repeatable(op: &str, input: &Value) -> bool {
     let command = input["command"].as_str().unwrap_or("");
     match op {
         "redis" => ["set_ex", "replace_hash_ex", "del", "expire"].contains(&command),
         "mongo" => {
-            command == "delete_one"
+            // Arbitrary filters (even equality on a non-unique field) can
+            // select a different document on the second attempt. Do not
+            // infer uniqueness from a field name or a deployment index.
+            let exact_id = input["filter"].as_object().is_some_and(|filter| {
+                filter.len() == 1 && filter.get("_id").is_some_and(|id| {
+                    id.as_str().is_some_and(|s| !s.is_empty())
+                        || id.as_i64().is_some()
+                        || id.as_object().is_some_and(|map| {
+                            map.len() == 1 && map.get("$oid").and_then(Value::as_str)
+                                .is_some_and(|s| s.len() == 24 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                        })
+                })
+            });
+            exact_id && (command == "delete_one"
                 || command == "update_one"
-                    && input["update"].as_object().is_some_and(|update| update.keys().all(|key| key == "$set" || key == "$setOnInsert"))
+                    && input.get("upsert").is_none_or(|value| value == &Value::Bool(false))
+                    && input["update"].as_object().is_some_and(|update| {
+                        update.len() == 1 && update.get("$set").and_then(Value::as_object).is_some_and(|fields| {
+                            !fields.is_empty() && fields.keys().all(|field| field != "_id" && !field.starts_with("_id."))
+                        })
+                    }))
         }
         _ => false,
     }
