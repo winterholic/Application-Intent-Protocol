@@ -56,6 +56,46 @@ pub fn retryable_http_journal_result(result: &Value, webhook: bool, query: bool)
     crate::durable::retryable_http_journal_result(result, webhook, query)
 }
 
+/// A terminal effect journal row must contain an actual receipt. SQL NULL is
+/// distinct from an acknowledged JSON null output. A failed receipt must carry
+/// a nonempty code; corrupt storage is not a known business rejection.
+pub fn checked_effect_receipt(state: &str, result: Option<Value>) -> Result<Value, &'static str> {
+    let result = result.ok_or("WIRE.EFFECT_UNKNOWN")?;
+    match state {
+        "SUCCEEDED" => Ok(result),
+        "FAILED" if result.get("code").and_then(Value::as_str).is_some_and(|code| !code.is_empty()) => Ok(result),
+        _ => Err("WIRE.EFFECT_UNKNOWN"),
+    }
+}
+
+#[cfg(test)]
+mod effect_receipt_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn missing_or_malformed_terminal_receipt_is_not_a_known_outcome() {
+        for state in ["SUCCEEDED", "FAILED"] {
+            assert_eq!(checked_effect_receipt(state, None), Err("WIRE.EFFECT_UNKNOWN"));
+        }
+        for value in [json!(null), json!([]), json!({}), json!({"code":false}), json!({"code":""})] {
+            assert_eq!(checked_effect_receipt("FAILED", Some(value)), Err("WIRE.EFFECT_UNKNOWN"));
+        }
+        for state in ["UNKNOWN", "PENDING", "INVALID"] {
+            assert_eq!(checked_effect_receipt(state, Some(json!({}))), Err("WIRE.EFFECT_UNKNOWN"));
+        }
+    }
+
+    #[test]
+    fn existing_acknowledged_receipts_preserve_their_exact_json() {
+        for value in [json!(null), json!(42), json!({"status":200,"body":null})] {
+            assert_eq!(checked_effect_receipt("SUCCEEDED", Some(value.clone())), Ok(value));
+        }
+        let failure = json!({"code":"WIRE.DELIVERY_FAILED","retryableHttp":true});
+        assert_eq!(checked_effect_receipt("FAILED", Some(failure.clone())), Ok(failure));
+    }
+}
+
 /// Preserve uncertainty when the direct worker exit or configured cgroup
 /// cleanup could not be observed.
 pub fn stopped_worker_outcome(result: Result<Value, &'static str>, stopped: bool) -> Result<Value, &'static str> {
