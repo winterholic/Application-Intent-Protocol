@@ -243,6 +243,18 @@ impl BrokerConfig {
     }
 }
 
+// Advance before attempting a route: a failure and reconnect must not restart
+// the sweep at the same failing route and indefinitely starve later routes.
+#[cfg(feature = "external-brokers")]
+fn next_route_index(cursor: &mut usize, count: usize) -> Option<usize> {
+    if count == 0 {
+        return None;
+    }
+    let index = *cursor % count;
+    *cursor = (index + 1) % count;
+    Some(index)
+}
+
 #[cfg(feature = "external-brokers")]
 pub struct Worker {
     stop: tokio::sync::watch::Sender<bool>,
@@ -259,6 +271,8 @@ impl Worker {
         let join = tokio::spawn(async move {
             let mut connection = Some(initial);
             let mut retry_ms = 1_000u64;
+            let mut route_cursor = 0;
+            let route_count = outbound.len() + inbound.len();
             let mut tick = tokio::time::interval(std::time::Duration::from_millis(poll_ms));
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
@@ -286,14 +300,18 @@ impl Worker {
                 let (relay, db) = connection.as_mut().ok_or("broker relay state unavailable")?;
                 let sweep = async {
                     tick.tick().await;
-                    for (owner, queue) in &outbound {
-                        let outcomes = relay.relay_batch(&**db, &store, owner, queue, "aip-broker-relay", lease_ms, 20).await?;
-                        if outcomes.iter().any(|outcome| matches!(outcome, aip_execution::brokers::RelayOutcome::RetryScheduled { .. })) {
-                            return Err(aip_execution::brokers::RelayError::BrokerUnavailable);
+                    for _ in 0..route_count {
+                        let Some(index) = next_route_index(&mut route_cursor, route_count) else {
+                            break;
+                        };
+                        if let Some((owner, queue)) = outbound.get(index) {
+                            let outcomes = relay.relay_batch(&**db, &store, owner, queue, "aip-broker-relay", lease_ms, 20).await?;
+                            if outcomes.iter().any(|outcome| matches!(outcome, aip_execution::brokers::RelayOutcome::RetryScheduled { .. })) {
+                                return Err(aip_execution::brokers::RelayError::BrokerUnavailable);
+                            }
+                        } else if let Some((owner, queue)) = inbound.get(index - outbound.len()) {
+                            relay.import_once_with_wait(db, &store, owner, queue, std::time::Duration::from_millis(1)).await?;
                         }
-                    }
-                    for (owner, queue) in &inbound {
-                        relay.import_once_with_wait(db, &store, owner, queue, std::time::Duration::from_millis(1)).await?;
                     }
                     Ok::<(), aip_execution::brokers::RelayError>(())
                 };
@@ -379,6 +397,20 @@ mod tests {
         assert_eq!(config.poll_ms(), 250);
         #[cfg(feature = "external-brokers")]
         assert!(config.into_execution().is_ok());
+    }
+
+    #[cfg(feature = "external-brokers")]
+    #[test]
+    fn route_cursor_resumes_after_failed_route_and_wraps_after_a_full_sweep() {
+        let mut cursor = 0;
+        assert_eq!(next_route_index(&mut cursor, 0), None);
+        assert_eq!(next_route_index(&mut cursor, 4), Some(0));
+        // Route zero failed; reconnect retains the cursor. Both outbound and
+        // inbound routes later in the same combined order get a chance.
+        let after_failure: Vec<_> = (0..4).map(|_| next_route_index(&mut cursor, 4).unwrap()).collect();
+        assert_eq!(after_failure, vec![1, 2, 3, 0]);
+        assert_eq!(next_route_index(&mut cursor, 4), Some(1));
+        assert_eq!(next_route_index(&mut cursor, 1), Some(0));
     }
 
     #[test]
