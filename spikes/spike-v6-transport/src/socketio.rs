@@ -435,7 +435,9 @@ where
                             match tokio::time::timeout_at(
                                 frame_deadline,
                                 handle_frame(connected_token.clone().expect("connected token"), socket_sid.clone().expect("connected sid"), frame),
-                            ).await {
+                            )
+                            .await
+                            {
                                 Ok(Ok(body)) => body,
                                 Ok(Err(code)) => {
                                     close_after_ack = Some(code);
@@ -591,7 +593,9 @@ mod tests {
     async fn expired_connection_abandons_pending_frame_without_success_ack() {
         struct Dropped(Arc<AtomicUsize>);
         impl Drop for Dropped {
-            fn drop(&mut self) { self.0.fetch_add(1, Ordering::SeqCst); }
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
         }
         let (client_io, server_io) = tokio::io::duplex(4096);
         let dropped = Arc::new(AtomicUsize::new(0));
@@ -601,18 +605,22 @@ mod tests {
             let options = SocketIoOptions { max_lifetime: Duration::from_secs(3), ..options() };
             let mut entered = Some(entered);
             serve_with_handler(
-                server_io, &options,
+                server_io,
+                &options,
                 |_| Box::pin(async { Ok(Duration::from_millis(500)) }),
                 move |_, _, _| {
                     let entered = entered.take();
                     let observed = observed.clone();
                     Box::pin(async move {
                         let _guard = Dropped(observed);
-                        if let Some(entered) = entered { let _ = entered.send(()); }
+                        if let Some(entered) = entered {
+                            let _ = entered.send(());
+                        }
                         std::future::pending().await
                     })
                 },
-            ).await
+            )
+            .await
         });
         let mut client = WebSocketStream::from_raw_socket(client_io, Role::Client, None).await;
         assert!(next_text(&mut client).await.starts_with('0'));
