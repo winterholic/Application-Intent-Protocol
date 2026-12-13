@@ -647,6 +647,47 @@ async fn mysql_message_queue_leases_retries_dead_letters_and_expires() {
     assert_eq!(store.cleanup_expired(&mut conn, 10).await.unwrap().len(), 2);
     assert!(store.cleanup_expired(&mut conn, 10).await.unwrap().is_empty());
 
+    // SQL applies the byte budget before returning payloads. Continue at
+    // the last returned id without duplicates or dropping the remaining rows.
+    let mut expected = std::collections::BTreeSet::new();
+    for n in 0..7 {
+        let mut input = message("owner-a", "large-pages", &format!("large-{n}"), json!({"blob":"x".repeat(400_000)}));
+        input.max_deliveries = 1;
+        expected.insert(store.enqueue(&mut conn, input).await.unwrap().id);
+        let lease = store.claim(&mut conn, "owner-a", "large-pages", "w", 30_000).await.unwrap().unwrap();
+        assert!(store.nack_after(&mut conn, &lease, "POISON", 0).await.unwrap());
+    }
+    let mut cursor = None;
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..4 {
+        let page = store.dead_letters_after(&mut conn, "owner-a", "large-pages", cursor.as_deref(), 100).await.unwrap();
+        assert!(serde_json::to_vec(&page).unwrap().len() <= 1 << 20);
+        for item in page.items {
+            assert!(seen.insert(item.id));
+        }
+        cursor = page.next_cursor;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert!(cursor.is_none());
+    assert_eq!(seen, expected);
+    assert!(store.dead_letters_after(&mut conn, "owner-b", "large-pages", None, 100).await.unwrap().items.is_empty());
+
+    // JSON null is a real payload, while an oversized stored row must not
+    // appear to be an empty queue or bypass the page's byte limit.
+    let mut input = message("owner-a", "corrupt", "large", json!(null));
+    input.max_deliveries = 1;
+    store.enqueue(&mut conn, input).await.unwrap();
+    let lease = store.claim(&mut conn, "owner-a", "corrupt", "w", 30_000).await.unwrap().unwrap();
+    assert!(store.nack_after(&mut conn, &lease, "POISON", 0).await.unwrap());
+    let page = store.dead_letters_after(&mut conn, "owner-a", "corrupt", None, 100).await.unwrap();
+    assert_eq!(page.items[0].payload, serde_json::Value::Null);
+    harness
+        .sql(format!("UPDATE `{META}`.aip_message_queue SET payload=JSON_OBJECT('blob',REPEAT('x',1048576)) WHERE id='{}'", lease.id))
+        .await;
+    assert_eq!(store.dead_letters_after(&mut conn, "owner-a", "corrupt", None, 100).await.unwrap_err(), MessageError::PayloadTooLarge);
+
     // A caller-owned transaction must not publish a lease if its enclosing write rolls back.
     let transactional = store.enqueue(&mut conn, message("owner-c", "tx", "rollback", json!({}))).await.unwrap();
     let mut tx = conn.start_transaction(aip_migrate::mysql_driver::mysql_async::TxOpts::default()).await.unwrap();
