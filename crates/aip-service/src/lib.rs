@@ -1236,8 +1236,15 @@ fn public_surface_changes(before: &Value, after: &Value) -> Value {
         changes.insert(section.to_owned(), surface_name_changes(&before[section], &after[section]));
     }
     for section in [
-        "read", "readDescriptors", "applyInputDescriptors", "createContractDescriptors", "composeContractDescriptors", "aggregateContractDescriptors",
-        "extensionDescriptors", "writeExtensionDescriptors", "operations",
+        "read",
+        "readDescriptors",
+        "applyInputDescriptors",
+        "createContractDescriptors",
+        "composeContractDescriptors",
+        "aggregateContractDescriptors",
+        "extensionDescriptors",
+        "writeExtensionDescriptors",
+        "operations",
     ] {
         changes.insert(section.to_owned(), named_changes(&before[section], &after[section]));
     }
@@ -3390,7 +3397,7 @@ mod binding_generation_tests {
         before["resources"][&resource]["exposeApply"]["private_test"] = json!({"internal":true});
         before["resources"][&resource]["transitions"]["private_test"] = json!({"input":[["secret","Text",null]]});
         let mut after = before.clone();
-        after["resources"][&resource]["transitions"]["public_test"]["input"] = json!([["delta","Int",[1,7]],["extra","Text",null]]);
+        after["resources"][&resource]["transitions"]["public_test"]["input"] = json!([["delta", "Int", [1, 7]], ["extra", "Text", null]]);
         let old = spike_v5_sdk::apply_input_descriptors(&before);
         let new = spike_v5_sdk::apply_input_descriptors(&after);
         let name = format!("{resource}.public_test");
