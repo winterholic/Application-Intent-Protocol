@@ -1978,8 +1978,8 @@ impl JobHost {
                     // Preserve the original request digest even when a repeat is safe.
                     // A later not-sent failure must not erase an earlier uncertain webhook.
                     tx.exec_drop(
-                        format!("UPDATE {table} SET state='FAILED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND state IN ('PENDING','UNKNOWN')"),
-                        (json!({"code":code,"retryableHttp":true}).to_string(), &run, &effect),
+                        format!("UPDATE {table} SET state='FAILED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state IN ('PENDING','UNKNOWN')"),
+                        (json!({"code":code,"retryableHttp":true}).to_string(), &run, &effect, &digest),
                     )
                     .await
                     .map_err(db)?;
@@ -2046,6 +2046,11 @@ impl JobHost {
                 Err(_) if prior_nested_uncertain && !pure_nested_operation(operation) => return Err("WIRE.WORKER_FAILED"),
                 Err(_) => Err(Reject { code: "WIRE.WORKER_FAILED", msg: "nested worker execution failed".into() }),
             };
+            if let Err(error) = &output
+                && let Some(code) = spike_v6_transport::relational_jobs::nested_unresolved_code(error.code)
+            {
+                return Err(code);
+            }
             let mut fenced = rt.begin(&self.grant).await?;
             let tx = fenced.as_mut().map_err(db)?;
             rt.locked_lease(tx, &self.lease).await?;
