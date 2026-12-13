@@ -59,3 +59,47 @@ test("a failed job may have written before it failed, so it drops cached reads t
   await client.read(query);
   assert.equal(reads.length, 2);
 });
+
+test("uncertain job mutation replies invalidate cached reads without automatic retry", async () => {
+  const id = "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d";
+  for (const route of ["/jobs/enqueue", "/jobs/cancel"]) {
+    for (const fault of ["network", "unknown", "malformed", "unknown-state", "conflicting-state"]) {
+      let reads = 0;
+      let mutations = 0;
+      const client = connect("http://spike.invalid", "token", async (url) => {
+        const path = new URL(String(url)).pathname;
+        if (path === "/session") return reply({ ok: true, principal: { actorId: "1" }, remainingMs: 60_000 });
+        if (path === "/read") return reply({ ok: true, contractFingerprint: fingerprint, rows: [++reads], deps: ["VideoRequest"], maxAgeMs: 60_000 });
+        assert.equal(path, route);
+        mutations++;
+        if (fault === "network") throw new TypeError("lost acknowledgement");
+        if (fault === "unknown") return reply({ ok: false, code: "WIRE.COMMIT_UNKNOWN" });
+        if (fault === "malformed") return reply({ ok: "yes" });
+        const run = fault === "unknown-state" ? { id, state: "UNRECOGNIZED" } : { id, state: "RUNNING", status: "SUCCEEDED" };
+        return reply({ ok: true, contractFingerprint: fingerprint, run });
+      }, { contractFingerprint: fingerprint });
+      await client.read(query);
+      await client.read(query);
+      assert.equal(reads, 1);
+      const pending = client.callManaged(route, route === "/jobs/enqueue" ? { operation: "approve", input: {}, key: "stable-key" } : { id });
+      if (["network", "unknown", "malformed"].includes(fault)) await assert.rejects(pending);
+      else await pending; // the typed layer validates the receipt; the raw transport must still invalidate
+      assert.equal(mutations, 1, "mutation must not be automatically repeated");
+      assert.deepEqual((await client.read(query)).rows, [2]);
+    }
+  }
+});
+
+test("successful queued job admission does not discard a valid read cache", async () => {
+  let reads = 0;
+  const client = connect("http://spike.invalid", "token", async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path === "/session") return reply({ ok: true, principal: { actorId: "1" }, remainingMs: 60_000 });
+    if (path === "/read") return reply({ ok: true, contractFingerprint: fingerprint, rows: [++reads], deps: ["VideoRequest"], maxAgeMs: 60_000 });
+    return reply({ ok: true, contractFingerprint: fingerprint, run: { id: "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", operation: "approve", state: "QUEUED", attempt: 0 } });
+  }, { contractFingerprint: fingerprint });
+  await client.read(query);
+  await client.callManaged("/jobs/enqueue", { operation: "approve", input: {}, key: "stable-key" });
+  await client.read(query);
+  assert.equal(reads, 1);
+});
