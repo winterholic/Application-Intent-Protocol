@@ -1105,6 +1105,7 @@ fn definition_catalog(facts: &Value, wire: Wire) -> Value {
         "readOnlyContractFingerprint":spike_v5_sdk::contract_fingerprint_with_extensions(facts, wire.id_wire()),
         "read":reads,"apply":applies,"create":creates,"compose":composes,"aggregate":aggregates,"extensions":extensions,
         "readDescriptors":spike_v5_sdk::read_descriptors(facts),
+        "applyInputDescriptors":spike_v5_sdk::apply_input_descriptors(facts),
         "operations":spike_v5_sdk::operation_descriptors(facts)
     })
 }
@@ -1207,7 +1208,7 @@ fn public_surface_changes(before: &Value, after: &Value) -> Value {
     for section in ["apply", "create", "compose", "aggregate", "extensions"] {
         changes.insert(section.to_owned(), surface_name_changes(&before[section], &after[section]));
     }
-    for section in ["read", "readDescriptors", "operations"] {
+    for section in ["read", "readDescriptors", "applyInputDescriptors", "operations"] {
         changes.insert(section.to_owned(), named_changes(&before[section], &after[section]));
     }
     Value::Object(changes)
@@ -1245,6 +1246,7 @@ fn definition_diff(before: &Value, after: &Value, wire: Wire) -> Value {
         "operationContractDetails":descriptor_change_details(&before_catalog["operations"], &after_catalog["operations"], &["input", "output"]),
         "readContractDetails":descriptor_change_details(&before_catalog["readDescriptors"], &after_catalog["readDescriptors"], &["fields", "traverse", "traverseMany"]),
         "readExposureDetails":descriptor_change_details(&before_catalog["read"], &after_catalog["read"], &[]),
+        "applyInputDetails":descriptor_change_details(&before_catalog["applyInputDescriptors"], &after_catalog["applyInputDescriptors"], &["patch", "expect", "input"]),
         "otherSections":named_changes(&other(before), &other(after)),
         "compatibilityAssessed":false,"migrationAssessed":false,
         "deploymentChecked":false
@@ -3239,6 +3241,7 @@ mod binding_generation_tests {
         assert_eq!(catalog["dependenciesChecked"], false);
         assert_eq!(catalog["readOnlyContractFingerprint"], spike_v5_sdk::contract_fingerprint_with_extensions(&facts, IdWire::DecimalString));
         assert_eq!(catalog["readDescriptors"], spike_v5_sdk::read_descriptors(&facts));
+        assert_eq!(catalog["applyInputDescriptors"], spike_v5_sdk::apply_input_descriptors(&facts));
     }
 
     #[test]
@@ -3293,6 +3296,30 @@ mod binding_generation_tests {
         assert!(!operations.to_string().contains("private-marker"));
         let reads = descriptor_change_details(&before["readDescriptors"], &after["readDescriptors"], &["fields"]);
         assert_eq!(reads["Item"]["members"]["fields"]["changed"], json!(["name"]));
+    }
+
+    #[test]
+    fn apply_input_diff_exposes_changed_member_names_not_values() {
+        let mut before = fixture_facts();
+        let resource = before["resources"].as_object().unwrap().keys().next().unwrap().clone();
+        let field = before["resources"][&resource]["fields"].as_object().unwrap().keys().next().unwrap().clone();
+        before["resources"][&resource]["exposeApply"]["public_test"] = json!({"target":["id"]});
+        before["resources"][&resource]["transitions"]["public_test"] = json!({"patch":[field],"input":[["delta","Int",[1,5]]]});
+        before["resources"][&resource]["exposeApply"]["private_test"] = json!({"internal":true});
+        before["resources"][&resource]["transitions"]["private_test"] = json!({"input":[["secret","Text",null]]});
+        let mut after = before.clone();
+        after["resources"][&resource]["transitions"]["public_test"]["input"] = json!([["delta","Int",[1,7]],["extra","Text",null]]);
+        let old = spike_v5_sdk::apply_input_descriptors(&before);
+        let new = spike_v5_sdk::apply_input_descriptors(&after);
+        let name = format!("{resource}.public_test");
+        let private = format!("{resource}.private_test");
+        assert!(old.get(&private).is_none());
+        assert!(new.get(&private).is_none());
+        let details = descriptor_change_details(&old, &new, &["patch", "expect", "input"]);
+        assert_eq!(details[&name]["members"]["input"]["changed"], json!(["delta"]));
+        assert_eq!(details[&name]["members"]["input"]["added"], json!(["extra"]));
+        assert!(details.get(&private).is_none());
+        assert!(!details.to_string().contains("range"));
     }
 
     #[test]
