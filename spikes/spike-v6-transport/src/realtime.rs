@@ -294,7 +294,8 @@ async fn write_sse_before(writer: &mut (impl AsyncWriteExt + Unpin), frame: &str
     if tokio::time::Instant::now() >= deadline {
         return Err(io::Error::new(io::ErrorKind::TimedOut, "realtime lifetime expired"));
     }
-    tokio::time::timeout_at(deadline, write_sse(writer, frame)).await
+    tokio::time::timeout_at(deadline, write_sse(writer, frame))
+        .await
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "realtime lifetime expired"))?
 }
 
@@ -863,7 +864,9 @@ mod lifecycle_tests {
                 let observed = observed.clone();
                 Box::pin(async move {
                     let _guard = PollDrop(observed);
-                    if let Some(entered) = entered { let _ = entered.send(()); }
+                    if let Some(entered) = entered {
+                        let _ = entered.send(());
+                    }
                     std::future::pending().await
                 })
             };
