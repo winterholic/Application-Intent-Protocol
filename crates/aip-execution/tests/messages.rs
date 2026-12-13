@@ -352,10 +352,7 @@ async fn nack_backoff_uses_persisted_deliveries_even_if_lease_metadata_is_forged
         .unwrap()
         .get(0);
     assert!(first_delay, "forged high count must not increase retry delay");
-    db.client
-        .execute(&format!("UPDATE {}.aip_messages SET available_at=clock_timestamp() WHERE id=$1", db.schema), &[&id])
-        .await
-        .unwrap();
+    db.client.execute(&format!("UPDATE {}.aip_messages SET available_at=clock_timestamp() WHERE id=$1", db.schema), &[&id]).await.unwrap();
     let mut second = store.claim(&db.client, OWNER, "jobs", "worker-b", 10_000).await.unwrap().unwrap();
     second.deliveries = i32::MIN;
     assert!(!store.nack(&db.client, &first, "STALE").await.unwrap());
