@@ -260,17 +260,18 @@ fn provider_groups(config: aip_execution::brokers::BrokerConfig) -> Result<Vec<a
     use aip_execution::brokers::{BrokerConfig, Destination, ProviderConfig};
 
     config.validate().map_err(|_| "invalid broker configuration before grouping")?;
-    Ok(config.providers.into_iter().map(|provider| {
+    let BrokerConfig { providers, outbound, inbound } = config;
+    Ok(providers.into_iter().map(|provider| {
         let name = match &provider {
             ProviderConfig::Kafka(config) => &config.name,
             ProviderConfig::RabbitMq(config) => &config.name,
         };
-        let outbound = config.outbound.iter().filter(|route| {
+        let outbound = outbound.iter().filter(|route| {
             match &route.destination {
                 Destination::Kafka { provider, .. } | Destination::RabbitMq { provider, .. } => provider == name,
             }
         }).cloned().collect();
-        let inbound = config.inbound.iter().filter(|route| &route.provider == name).cloned().collect();
+        let inbound = inbound.iter().filter(|route| &route.provider == name).cloned().collect();
         BrokerConfig { providers: vec![provider], outbound, inbound }
     }).collect())
 }
@@ -342,11 +343,11 @@ async fn supervise_providers(
         tokio::select! {
             _ = stopped.changed() => {}
             result = workers.join_next(), if !workers.is_empty() => {
-                if !*stopped.borrow() {
-                    return match result {
-                        Some(Ok(Err(reason))) => Err(reason),
-                        _ => Err("broker provider worker terminated unexpectedly"),
-                    };
+                match result {
+                    Some(Ok(Err(reason))) => return Err(reason),
+                    Some(Err(_)) => return Err("broker provider worker task failed"),
+                    _ if !*stopped.borrow() => return Err("broker provider worker terminated unexpectedly"),
+                    _ => {}
                 }
             }
         }
@@ -368,6 +369,11 @@ async fn run_provider(
     poll_ms: u64,
     mut stopped: tokio::sync::watch::Receiver<bool>,
 ) -> Result<(), &'static str> {
+    let provider_name = match relay_config.providers.as_slice() {
+        [aip_execution::brokers::ProviderConfig::Kafka(config)] => config.name.clone(),
+        [aip_execution::brokers::ProviderConfig::RabbitMq(config)] => config.name.clone(),
+        _ => return Err("invalid broker provider group"),
+    };
     let outbound: Vec<_> = relay_config.outbound.iter().map(|route| (route.owner.clone(), route.queue.clone())).collect();
     let inbound: Vec<_> = relay_config.inbound.iter().map(|route| (route.owner.clone(), route.queue.clone())).collect();
     let mut connection = Some(initial);
@@ -393,7 +399,7 @@ async fn run_provider(
                 Ok(connected) => connection = Some(connected),
                 Err(_) => {
                     retry_ms = retry_ms.saturating_mul(2).min(30_000);
-                    eprintln!("aip broker provider reconnect failed; retry_in_ms={retry_ms}");
+                    eprintln!("aip broker provider reconnect failed; provider={provider_name} retry_in_ms={retry_ms}");
                     continue;
                 }
             }
@@ -425,7 +431,7 @@ async fn run_provider(
             Err(error) => {
                 connection.take();
                 retry_ms = retry_ms.saturating_mul(2).min(30_000);
-                eprintln!("aip broker provider disconnected; reason={error:?} retry_in_ms={retry_ms}");
+                eprintln!("aip broker provider disconnected; provider={provider_name} reason={error:?} retry_in_ms={retry_ms}");
             }
         }
     }
@@ -494,6 +500,57 @@ mod tests {
         assert_eq!(after_failure, vec![1, 2, 3, 0]);
         assert_eq!(next_route_index(&mut cursor, 4), Some(1));
         assert_eq!(next_route_index(&mut cursor, 1), Some(0));
+    }
+
+    #[cfg(feature = "external-brokers")]
+    #[test]
+    fn provider_partition_preserves_global_route_validation_and_scopes() {
+        let value = json!({
+            "providers":[
+                {"kind":"kafka","name":"one","bootstrap_servers":["127.0.0.1:9092"],"allow_private_networks":true,"security":{"kind":"plaintext","allow_insecure_transport":true}},
+                {"kind":"kafka","name":"two","bootstrap_servers":["127.0.0.1:9092"],"allow_private_networks":true,"security":{"kind":"plaintext","allow_insecure_transport":true}}
+            ],
+            "outbound":[
+                {"owner":"owner","queue":"a","destination":{"kind":"kafka","provider":"one","topic":"a"}},
+                {"owner":"owner","queue":"b","destination":{"kind":"kafka","provider":"two","topic":"b"}}
+            ],
+            "inbound":[{"owner":"owner","queue":"c","provider":"two","source":{"kind":"kafka","topic":"c","group_id":"group","dead_letter_topic":"dead"}}]
+        });
+        let config = serde_json::from_value::<BrokerConfig>(value).unwrap().into_execution().unwrap();
+        let groups = provider_groups(config.clone()).unwrap();
+        assert_eq!(groups.len(), 2);
+        assert!(groups.iter().all(|group| group.providers.len() == 1 && group.validate().is_ok()));
+        assert_eq!(groups[0].outbound[0].queue, "a");
+        assert!(groups[0].inbound.is_empty());
+        assert_eq!(groups[1].outbound[0].queue, "b");
+        assert_eq!(groups[1].inbound[0].queue, "c");
+        let mut duplicate = config;
+        duplicate.outbound[1].queue = "a".into();
+        assert!(provider_groups(duplicate).is_err());
+    }
+
+    #[cfg(feature = "external-brokers")]
+    #[tokio::test]
+    async fn supervisor_joins_all_children_on_stop_and_fails_on_unexpected_exit() {
+        let (stop, stopped) = tokio::sync::watch::channel(false);
+        let mut workers = tokio::task::JoinSet::new();
+        for _ in 0..2 {
+            let mut stopped = stopped.clone();
+            workers.spawn(async move {
+                if !*stopped.borrow() {
+                    let _ = stopped.changed().await;
+                }
+                Ok(())
+            });
+        }
+        let supervisor = tokio::spawn(supervise_providers(workers, stopped));
+        stop.send(true).unwrap();
+        assert_eq!(supervisor.await.unwrap(), Ok(()));
+
+        let (_stop, stopped) = tokio::sync::watch::channel(false);
+        let mut workers = tokio::task::JoinSet::new();
+        workers.spawn(async { Ok(()) });
+        assert_eq!(supervise_providers(workers, stopped).await, Err("broker provider worker terminated unexpectedly"));
     }
 
     #[test]
