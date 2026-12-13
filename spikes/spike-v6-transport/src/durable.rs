@@ -721,6 +721,13 @@ async fn relay_messages(rt: &Runtime, facts: &Value, wire: IdWire, worker: &str,
             let accepted =
                 submit_as_service_marked(rt, facts, wire, &handler.principal, &handler.operation, &input, &key, Marker::Message(&lease)).await;
             if let Err(code) = accepted {
+                // Legacy acceptance may predate the atomic enqueue/ACK path.
+                // A new delivery count changes the input digest, not the message.
+                if code == "WIRE.IDEMPOTENCY_MISMATCH"
+                    && recover_message_ack(rt, facts, wire, &handler.principal, &handler.operation, &key, &lease).await?
+                {
+                    continue;
+                }
                 eprintln!("{}", json!({"event":"message_dispatch_failed","queue":handler.queue,"code":code}));
                 let db = connect(rt).await?;
                 let _ = store.nack(&*db, &lease, code).await;
@@ -730,6 +737,47 @@ async fn relay_messages(rt: &Runtime, facts: &Value, wire: IdWire, worker: &str,
         }
     }
     Ok(())
+}
+
+/// Legacy redelivery recovery mirrors MySQL: only a receipt for the exact
+/// immutable message under the current principal and contract can justify ACK.
+#[allow(clippy::too_many_arguments)]
+async fn recover_message_ack(
+    rt: &Runtime,
+    facts: &Value,
+    wire: IdWire,
+    principal: &crate::triggers::ServicePrincipal,
+    operation: &str,
+    key: &str,
+    lease: &aip_execution::messages::MessageLease,
+) -> Result<bool> {
+    let s = schema(rt)?;
+    let mut db = connect(rt).await?;
+    let tx = db.transaction().await.map_err(db_error)?;
+    let grant = service_grant(&tx, s, principal).await?;
+    guard(&tx, rt, &grant).await?;
+    let contract = spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire);
+    let deployment = &rt.deployment.as_ref().ok_or("WIRE.NOT_AVAILABLE")?.expected_digest;
+    let stored = tx
+        .query_opt(
+            &format!("SELECT input FROM {s}.aip_jobs WHERE owner=$1 AND operation=$2 AND idempotency_key=$3 AND contract_digest=$4 AND deployment_digest=$5 FOR UPDATE"),
+            &[&owner(&grant), &operation, &key, &contract, &deployment],
+        )
+        .await
+        .map_err(db_error)?;
+    let Some(row) = stored else { return Ok(false) };
+    let input: Value = row.try_get(0).map_err(db_error)?;
+    if !crate::triggers::message_input_matches(&input, lease) {
+        return Ok(false);
+    }
+    authorize(&tx, facts, operation, &input, grant.actor_id, wire).await?;
+    let store = aip_execution::messages::MessageStore::new(s).map_err(db_error)?;
+    if !store.ack(&tx, lease).await.map_err(db_error)? {
+        return Err("WIRE.LEASE_LOST");
+    }
+    commit_request(tx).await?;
+    let _ = db.release().await;
+    Ok(true)
 }
 
 pub(crate) async fn validate_principal(rt: &Runtime, _facts: &Value, _wire: IdWire, session: &crate::auth::Session) -> Result<String> {
