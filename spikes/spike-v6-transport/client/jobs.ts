@@ -1,5 +1,5 @@
 import { isIdWire, validateRecord, validRequestKey } from "./transport.ts";
-import { failure } from "./request-id.ts";
+import { failure, requestIdOf, retryOf } from "./request-id.ts";
 import { validContentType } from "./infrastructure.ts";
 import type { DeepReadonly, ExtensionContractShape, IdWireKind, OperationDescriptors, ScalarDescriptor } from "../../spike-v5-sdk/sdk/generic.ts";
 
@@ -52,6 +52,10 @@ function retryableEventError(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
   const candidate = value as { code?: unknown; name?: unknown };
   if (candidate.name === "AbortError") return false;
+  const guidance = retryOf(value);
+  // Explicit stop/reauthentication guidance overrides the legacy allowlist.
+  // `later` alone does not authorize retrying an unknown or terminal code.
+  if (guidance !== undefined && guidance !== "later") return false;
   if (typeof candidate.code === "string") return RETRYABLE_EVENT_ERRORS.has(candidate.code);
   return value instanceof TypeError;
 }
@@ -100,14 +104,14 @@ function validEventCursor(value: unknown): value is string {
   return true;
 }
 
-function validateStatus(value: unknown): asserts value is JobRun {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw error("CLIENT.PROTOCOL_ERROR", "job 상태 응답이 잘못되었습니다");
+function validateStatus(value: unknown, response: unknown): asserts value is JobRun {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw failure("CLIENT.PROTOCOL_ERROR", "job 상태 응답이 잘못되었습니다", response);
   const job = value as Record<string, unknown>;
   const status = job.status ?? job.state;
   if (!validJobId(job.id) || typeof status !== "string" || !JOB_STATUSES.has(status as JobStatus) ||
       (job.state !== undefined && job.status !== undefined && job.state !== job.status) ||
       typeof job.operation !== "string" || job.error != null && (typeof job.error !== "string" || job.error.length > 256) || !Number.isSafeInteger(job.attempt) || (job.attempt as number) < 0) {
-    throw error("CLIENT.PROTOCOL_ERROR", "job 상태 응답이 잘못되었습니다");
+    throw failure("CLIENT.PROTOCOL_ERROR", "job 상태 응답이 잘못되었습니다", response);
   }
 }
 
@@ -157,8 +161,8 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     if (!validJobId(id)) throw error("WIRE.BAD_VALUE", "job id 형식이 잘못되었습니다");
     const response = await send<Record<string, unknown>>("/jobs/status", { id });
     const run = response.run;
-    validateStatus(run);
-    if (run.id !== id || !Object.hasOwn(operations, run.operation) || operations[run.operation as keyof O].lifetime !== "durable") throw error("CLIENT.PROTOCOL_ERROR", "응답 job id 또는 operation이 요청과 다릅니다");
+    validateStatus(run, response);
+    if (run.id !== id || !Object.hasOwn(operations, run.operation) || operations[run.operation as keyof O].lifetime !== "durable") throw failure("CLIENT.PROTOCOL_ERROR", "응답 job id 또는 operation이 요청과 다릅니다", response);
     return deepFreeze({ id, status: jobStatus(run), ...(run.error ? { error: run.error } : {}) });
   }
 
@@ -166,8 +170,8 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     if (!validJobId(id)) throw error("WIRE.BAD_VALUE", "job id 형식이 잘못되었습니다");
     const response = await send<Record<string, unknown>>("/jobs/cancel", { id });
     const run = response.run;
-    validateStatus(run);
-    if (run.id !== id || !Object.hasOwn(operations, run.operation) || operations[run.operation as keyof O].lifetime !== "durable") throw error("CLIENT.PROTOCOL_ERROR", "응답 job id 또는 operation이 요청과 다릅니다");
+    validateStatus(run, response);
+    if (run.id !== id || !Object.hasOwn(operations, run.operation) || operations[run.operation as keyof O].lifetime !== "durable") throw failure("CLIENT.PROTOCOL_ERROR", "응답 job id 또는 operation이 요청과 다릅니다", response);
     return deepFreeze({ id, status: jobStatus(run), ...(run.error ? { error: run.error } : {}) });
   }
 
@@ -181,7 +185,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     if (!Array.isArray(response.events) || response.events.length > limit || !validEventCursor(response.cursor) ||
         !response.events.every(event => !!event && typeof event === "object" && !Array.isArray(event) &&
           validEventCursor((event as any).cursor) && Object.hasOwn(event, "payload"))) {
-      throw error("CLIENT.PROTOCOL_ERROR", "event 응답 형식이 잘못되었습니다");
+      throw failure("CLIENT.PROTOCOL_ERROR", "event 응답 형식이 잘못되었습니다", response);
     }
     return deepFreeze({ events: structuredClone(response.events), cursor: response.cursor }) as EventPage;
   }
@@ -244,8 +248,8 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       if (!validRequestKey(key) || !Number.isSafeInteger(delayMs) || delayMs < 0 || delayMs > 86_400_000) throw error("WIRE.BAD_VALUE", "job key 또는 delayMs 형식이 잘못되었습니다");
       const response = await send<Record<string, unknown>>("/jobs/enqueue", { operation, input: snapshot, key, delayMs });
       const run = response.run;
-      validateStatus(run);
-      if (run.operation !== operation) throw error("CLIENT.PROTOCOL_ERROR", "응답 operation이 요청과 다릅니다");
+      validateStatus(run, response);
+      if (run.operation !== operation) throw failure("CLIENT.PROTOCOL_ERROR", "응답 operation이 요청과 다릅니다", response);
       return deepFreeze({ id: run.id, status: jobStatus(run), ...(run.error ? { error: run.error } : {}) });
     },
     status,
@@ -255,9 +259,15 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       if (!Object.hasOwn(operations, operation)) throw error("WIRE.NOT_EXPOSED", "생성 계약에 없는 operation입니다");
       if (operations[operation].lifetime !== "durable") throw error("CLIENT.NOT_DURABLE", "durable로 선언되지 않은 operation입니다");
       const response = await send<Record<string, unknown>>("/jobs/result", { id });
-      if (response.id !== id || response.operation !== operation || !Object.hasOwn(response, "output")) throw error("CLIENT.PROTOCOL_ERROR", "job 결과 응답이 잘못되었습니다");
+      if (response.id !== id || response.operation !== operation || !Object.hasOwn(response, "output")) throw failure("CLIENT.PROTOCOL_ERROR", "job 결과 응답이 잘못되었습니다", response);
       const output = structuredClone(response.output);
-      validateJobRecord(output, operations[operation].output, wire, "CLIENT.PROTOCOL_ERROR");
+      try { validateJobRecord(output, operations[operation].output, wire, "CLIENT.PROTOCOL_ERROR"); }
+      catch (cause) {
+        if (requestIdOf(response) !== undefined && cause instanceof Error) {
+          throw failure("CLIENT.PROTOCOL_ERROR", cause.message, response);
+        }
+        throw cause;
+      }
       return deepFreeze(output) as JobResult<O, K>;
     },
     events: { read: readEvents, watch: watchEvents },
