@@ -195,7 +195,7 @@ test("browser websocket network error is terminal and reported once", () => {
     const socket = FakeWebSocket.instances.at(-1)!;
     socket.dispatchEvent(new Event("error"));
     socket.dispatchEvent(new Event("error"));
-    socket.open();
+    socket.dispatchEvent(new Event("open"));
     assert.deepEqual(errors, ["CLIENT.NETWORK_ERROR"]);
     assert.equal(socket.readyState, 3);
     assert.deepEqual(socket.sent, []);
