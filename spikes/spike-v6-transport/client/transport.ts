@@ -605,7 +605,9 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
   }
   async function callPure(path: "/extension" | "/operation", field: "extension" | "operation", name: string, input: unknown): Promise<unknown> {
       const snapshot = structuredClone(input);
+      const startedGeneration = generation;
       await ensurePrincipal();
+      if (startedGeneration !== generation) throw new ScopeChanged("확장을 읽는 동안 세션이 바뀜");
       const auth = { token, generation };
       const r = await postWithToken(path, { [field]: name, input: snapshot }, auth.token);
       if (auth.generation !== generation) throw new ScopeChanged("확장을 읽는 동안 세션이 바뀜");
@@ -618,6 +620,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
         cache.invalidate();
         throw failure("WIRE.CONTRACT_MISMATCH", "생성 확장 계약과 서버 계약이 다름", r);
       }
+      if (!Object.hasOwn(r, "output")) throw failure("CLIENT.PROTOCOL_ERROR", "확장 출력 누락", r);
       return r.output as unknown;
   }
   async function callManaged(path: string, body: unknown): Promise<unknown> {
