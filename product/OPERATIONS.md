@@ -247,3 +247,12 @@ aip service jobs --config service.json retry --id 7f3c...
 실제 외부 IdP 연결은 [IdP runbook](IDP-RUNBOOK.md)을 따른다.
 
 `Deployment checks`의 Linux fixture는 위 proxy 검사에 이어 `AIP_IDP_PROXY_NATIVE=1 bash scripts/smoke-idp-proxy.sh`와 `bash scripts/smoke-keycloak.sh`를 실행한다. 앞 검사는 Caddy와 시험용 IdP를 host loopback에서 실행해 서비스의 loopback 바인딩을 유지하고, Run 소유 임시 경로에 TLS 파일을 만든다. 뒤 검사는 고정 버전 Keycloak 컨테이너가 실제 발급한 access token과 HTTPS JWKS로 API 응답 본문까지 검사한다. 둘 다 임시 schema·인증서·자식 프로세스/컨테이너를 정리한다. 이 CI fixture 결과를 실제 운영 IdP 계정의 검증으로 합산하지 않는다.
+
+## MySQL 외부 채택: 실패와 복구 경계
+
+외부 채택의 계획 조회는 전체 12초, 적용은 전체 25초 기한을 사용한다. 연결 후 metadata/row lock 대기 상한은 각 2초다(채택 간 advisory lock은 최대 5초). 기한 초과 적용은 `MIGRATION_UNSETTLED`로 보고하며 실패나 롤백이 확정되었다고 간주하지 않는다. MySQL DDL은 암묵적으로 commit되므로 marker와 journal, 실제 AIP view/table 상태를 먼저 조회한다.
+
+- 최초 bootstrap의 빈 `MIGRATING` marker만 같은 승인 계획 재실행으로 복구할 수 있다. 기존 facts가 있는 비정상 marker는 덮어쓰지 않고 수동 복구 확인을 요구한다.
+- READY 배포의 facts/DDL/generator/structure digest와 마지막 journal을 확인한다. 원본 catalog drift는 자동 재채택하지 않는다. 계획 이후 원본 table을 metadata lock으로 pin하고 catalog 및 물리 매핑 제약을 다시 검사한 뒤 marker와 journal을 commit한다. 이미 적용된 계획 확인도 동일하게 재검증한다.
+- 원본 업무 DB에 DDL을 실행하지 않는다. 기존 테이블 pin은 해당 테이블의 변경을 막는 경계이며 외부 관리자가 새로운 테이블을 동시에 만드는 것까지 막는 schema-wide DDL lock은 아니다. 모든 외부 DDL은 채택 작업과 운영 절차로 직렬화해야 한다.
+- 이 개선은 온라인 expand/backfill/contract, 자동 역마이그레이션 또는 backup/restore drill이 아니다. PostgreSQL 관리형 migration의 단일 transaction과 MySQL의 비원자적 bootstrap을 구분하고, 적용 전 별도 복구 가능한 백업을 준비한다.
