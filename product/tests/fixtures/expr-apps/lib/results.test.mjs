@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { scenarioResults } from "./results.mjs";
+import { requiredScenarios } from "./required-scenarios.mjs";
+import { readFileSync } from "node:fs";
 import { checkout, cancelAndRestock } from "../storefront/extensions/storefront.mjs";
 
 test("empty or skip-only scenario output cannot count as executed evidence", () => {
@@ -35,4 +37,35 @@ test("storefront checkout and restock sort distinct decimal IDs above JS safe in
   await checkout({ owner: "1", product1: high, qty1: 1, product2: low, qty2: 1 }, ctx);
   await cancelAndRestock({ order: "1" }, ctx);
   assert.deepEqual(order, [["take", low], ["take", high], ["giveBack", low], ["giveBack", high]]);
+});
+
+test("every required scenario must be executed and unexpected results fail", () => {
+  const required = ["first", "second"];
+  const failures = output => scenarioResults("test", output, 0, required).filter(row => row.status === "FAIL");
+  assert.deepEqual(failures("RESULT PASS first\nRESULT PASS second"), []);
+  for (const output of ["RESULT PASS first", "RESULT PASS first\nRESULT SKIP second", "RESULT PASS first\nINFO second: no execution"]) {
+    assert.ok(failures(output).some(row => row.name === "required-scenario-not-executed" && row.detail === "second"));
+  }
+  assert.ok(failures("RESULT PASS first\nRESULT PASS second\nRESULT PASS extra").some(row => row.name === "unexpected-scenario-result"));
+  assert.ok(failures("RESULT PASS first\nRESULT PASS second\nRESULT PASS second").some(row => row.name === "duplicate-scenario-result"));
+  assert.ok(failures("RESULT PASS first\nRESULT FAIL second").some(row => row.name === "second"));
+  assert.throws(() => scenarioResults("test", "", 0, []), /invalid required scenario manifest/);
+  assert.throws(() => scenarioResults("test", "", 0, ["first", "first"]), /invalid required scenario manifest/);
+});
+
+test("pinned scenario manifest matches the nine real fixture sources", () => {
+  const fixtures = {
+    "saas/ts": "saas/scenario.ts", "saas/py": "saas/scenario.py",
+    "community/ts": "community/scenario.ts", "community/py": "community/scenario.py",
+    "orders/ts": "orders/scenario.current.ts", "orders/target-a": "orders/scenario.target-a.ts",
+    "teamdocs/ts": "teamdocs/scenario.ts", "storefront/ts": "storefront/scenario.ts",
+    "orders/target-b": "orders/scenario.target-b.ts",
+  };
+  assert.deepEqual(Object.keys(requiredScenarios).sort(), Object.keys(fixtures).sort());
+  for (const [unit, path] of Object.entries(fixtures)) {
+    const source = readFileSync(new URL("../" + path, import.meta.url), "utf8");
+    const names = [...source.matchAll(/\bscenario\(\s*["']([^"']+)["']/g)].map(match => match[1]);
+    assert.deepEqual(names, requiredScenarios[unit], unit);
+    assert.equal(new Set(names).size, names.length, unit);
+  }
 });
