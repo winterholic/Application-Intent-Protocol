@@ -21,6 +21,18 @@ bash tools/verify.sh
 
 `tools/verify.sh`는 누락된 도구·compiler·DB 연결 또는 검사 실패 시 즉시 실패한다. 의존성이 준비된 로컬 환경에서는 `CARGO_NET_OFFLINE=true bash tools/verify.sh`로 Cargo의 network 사용을 막을 수 있다.
 
+## DB 없는 빠른 개발 preflight (후속 고도화)
+
+`tools/verify-contract-preflight.sh`는 기존 full gate에 앞서 독립적인 compile 및 SDK 실패를 한 번에 수집하기 위한 로컬 명령이다. Node.js 26 및 Python 환경, compile 모드에는 Rust toolchain과 잠긴 Cargo 의존성이 필요하다. DB DSN을 읽거나 DB를 기동하지 않는다.
+
+```sh
+bash tools/verify-contract-preflight.sh sdk       # mock/injected transport SDK 회귀만
+bash tools/verify-contract-preflight.sh compile   # root fmt, workspace·MySQL·broker compile
+bash tools/verify-contract-preflight.sh           # 두 묶음 모두
+```
+
+시작 SHA를 출력하고 dirty tree에서는 fixed-SHA 근거가 아님을 알린다. 각 독립 단계는 실패해도 다음 단계를 실행하며, 하나라도 실패하면 명령 전체가 nonzero다. 테스트 바이너리의 compile, 생성 SDK·설치 smoke, 독립 엔진 전체 suite, 실제 DB/worker/broker/socket 검증은 포함하지 않는다. 기존 `tools/verify.sh` 및 release-candidate 17개 workflow를 대체하지 않으며 자동 CI를 추가하지 않는다.
+
 ## 개발 중 CI 실행 정책 (2026-12-12)
 
 - 일반 main push/PR은 원격 CI를 자동 실행하지 않는다. 변경 단위의 좁은 회귀·관련 통합 검사와 독립적으로 완결된 커밋/푸시는 유지한다.
