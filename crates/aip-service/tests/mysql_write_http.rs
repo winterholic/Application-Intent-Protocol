@@ -455,13 +455,7 @@ async fn worker_action_validator_decides_commit_without_database() {
 struct DuplicateHost;
 
 impl WriteActionHost for DuplicateHost {
-    fn apply<'a>(
-        &'a mut self,
-        transition: &'a str,
-        request: &'a Value,
-        _caller: &'a Caller,
-        _wire: IdWire,
-    ) -> HostFuture<'a, Result<Value, Reject>> {
+    fn apply<'a>(&'a mut self, transition: &'a str, request: &'a Value, _caller: &'a Caller, _wire: IdWire) -> HostFuture<'a, Result<Value, Reject>> {
         Box::pin(async move {
             assert_eq!(transition, "create.Video");
             assert_eq!(request, &json!({"atomic":[{"create":"Video","values":{}}]}));
