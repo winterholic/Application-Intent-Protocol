@@ -480,8 +480,10 @@ impl Broker {
         let outcome = async {
             // pinned_client disables redirects, proxies and automatic retries. A connect-stage failure therefore
             // precedes the only outbound HTTP attempt; failures after connection stay uncertain.
-            let response =
-                request.send().await.map_err(|error| if error.is_connect() { Error::NotSent } else { Error::Transport("HTTP transport failed".into()) })?;
+            let response = request
+                .send()
+                .await
+                .map_err(|error| if error.is_connect() { Error::NotSent } else { Error::Transport("HTTP transport failed".into()) })?;
             let status = response.status();
             response_status = Some(status.as_u16());
             let retry_after_seconds = response.headers().get(RETRY_AFTER).and_then(parse_retry_after);
