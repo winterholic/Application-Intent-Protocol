@@ -1738,7 +1738,7 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
         if !jobs_table {
             return Err(error("JOBS_UNAVAILABLE", "이 배포에는 durable job이 없음"));
         }
-        let unsettled = format!("SELECT count(*) FROM {schema}.aip_effects WHERE run_id=$1::text::uuid AND state IN ('PENDING','UNKNOWN')");
+        let unsettled = format!("SELECT count(*) FROM {schema}.aip_effects e JOIN {schema}.aip_jobs j ON j.id=e.run_id WHERE e.run_id=$1::text::uuid AND {}", spike_v6_transport::relational_jobs::PG_UNSETTLED_EFFECT);
         let result = match command {
             Jobs::List { state, operation, limit } => {
                 let runs = store.list(&tx, state.as_deref(), operation.as_deref(), limit).await.map_err(|e| match e {
@@ -1752,7 +1752,7 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
                 let ids: Vec<String> = runs.iter().map(|run| run.id.clone()).collect();
                 let deployment = spike_v1_fixture::digest(&facts);
                 let rows = tx.query(
-                    &format!("SELECT j.id::text,count(e.run_id),j.deployment_digest=$2 FROM {schema}.aip_jobs j LEFT JOIN {schema}.aip_effects e ON e.run_id=j.id AND e.state IN ('PENDING','UNKNOWN') WHERE j.id=ANY($1::text[]::uuid[]) GROUP BY j.id,j.deployment_digest"),
+                    &format!("SELECT j.id::text,count(e.run_id),j.deployment_digest=$2 FROM {schema}.aip_jobs j LEFT JOIN {schema}.aip_effects e ON e.run_id=j.id AND {} WHERE j.id=ANY($1::text[]::uuid[]) GROUP BY j.id,j.deployment_digest", spike_v6_transport::relational_jobs::PG_UNSETTLED_EFFECT),
                     &[&ids, &deployment],
                 ).await.map_err(|_| error("JOBS_FAILED", "effect 조회 실패"))?;
                 let evidence: std::collections::HashMap<String, (i64, bool)> =
