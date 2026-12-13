@@ -114,6 +114,8 @@ pub struct Triggers {
 
 pub const MAX_WEBHOOK_BODY: usize = 1 << 20;
 const MAX_TOLERANCE: Duration = Duration::from_secs(3600);
+const MAX_SIGNATURE_HEADER_BYTES: usize = 8192;
+const MAX_SIGNATURE_CANDIDATES: usize = 32;
 pub const MAX_MISFIRE_GRACE: Duration = Duration::from_secs(86_400);
 /// At least two schedule evaluation ticks, so a slot cannot fall between evaluations.
 pub const MIN_MISFIRE_GRACE: Duration = Duration::from_secs(10);
@@ -304,6 +306,9 @@ pub enum Rejection {
 /// `now_unix` comes from the server clock and bounds replay of captured requests for timestamped schemes.
 pub fn verify(webhook: &Webhook, headers: &[(String, String)], body: &[u8], now_unix: i64) -> Result<String, Rejection> {
     use base64::{engine::general_purpose::STANDARD, Engine};
+    if body.len() > webhook.max_body_bytes || webhook.max_body_bytes > MAX_WEBHOOK_BODY {
+        return Err(Rejection::Signature);
+    }
     let within = |timestamp: &str, tolerance: &Duration| -> Result<(), Rejection> {
         let t = timestamp.parse::<i64>().map_err(|_| Rejection::Signature)?;
         if now_unix.abs_diff(t) > tolerance.as_secs() {
@@ -315,6 +320,9 @@ pub fn verify(webhook: &Webhook, headers: &[(String, String)], body: &[u8], now_
     match &webhook.signature {
         Signature::HmacSha256 { header: name, prefix, base64 } => {
             let value = header(headers, name).ok_or(Rejection::Signature)?;
+            if value.len() > MAX_SIGNATURE_HEADER_BYTES {
+                return Err(Rejection::Signature);
+            }
             let encoded = value.strip_prefix(prefix.as_str()).ok_or(Rejection::Signature)?;
             let expected = if *base64 { STANDARD.decode(encoded).ok() } else { unhex(encoded) }.ok_or(Rejection::Signature)?;
             mac(&webhook.secret, &[body]).verify_slice(&expected).map_err(|_| Rejection::Signature)?;
@@ -322,13 +330,17 @@ pub fn verify(webhook: &Webhook, headers: &[(String, String)], body: &[u8], now_
         }
         Signature::Stripe { tolerance } => {
             let value = header(headers, "stripe-signature").ok_or(Rejection::Signature)?;
+            if value.len() > MAX_SIGNATURE_HEADER_BYTES {
+                return Err(Rejection::Signature);
+            }
             let mut timestamp = None;
             let mut candidates = Vec::new();
             for item in value.split(',') {
                 match item.trim().split_once('=') {
                     Some(("t", t)) if timestamp.is_none() => timestamp = Some(t),
                     Some(("t", _)) => return Err(Rejection::Signature),
-                    Some(("v1", signature)) => candidates.push(signature),
+                    Some(("v1", signature)) if candidates.len() < MAX_SIGNATURE_CANDIDATES => candidates.push(signature),
+                    Some(("v1", _)) => return Err(Rejection::Signature),
                     _ => {}
                 }
             }
@@ -345,6 +357,10 @@ pub fn verify(webhook: &Webhook, headers: &[(String, String)], body: &[u8], now_
             let id = header(headers, "webhook-id").ok_or(Rejection::Signature)?;
             let timestamp = header(headers, "webhook-timestamp").ok_or(Rejection::Signature)?;
             let value = header(headers, "webhook-signature").ok_or(Rejection::Signature)?;
+            if id.is_empty() || id.len() > 256 || id.chars().any(char::is_control) || value.len() > MAX_SIGNATURE_HEADER_BYTES
+                || value.split_whitespace().count() > MAX_SIGNATURE_CANDIDATES {
+                return Err(Rejection::Signature);
+            }
             let signed = mac(&webhook.secret, &[id.as_bytes(), b".", timestamp.as_bytes(), b".", body]);
             let matched = value
                 .split(' ')
@@ -485,6 +501,25 @@ mod tests {
             assert!(!message_input_matches(&envelope(message), &lease));
         }
         assert!(!message_input_matches(&json!({}), &lease));
+    }
+
+    #[test]
+    fn webhook_verification_rejects_excessive_candidates_and_empty_signed_ids() {
+        let hook = webhook(Signature::StandardWebhooks { tolerance: Duration::from_secs(300) });
+        let body = br#"{}"#;
+        let signature = STANDARD.encode(sign(&hook.secret, &[b".1000.", body]));
+        let empty = headers(&[("webhook-id", "".into()), ("webhook-timestamp", "1000".into()), ("webhook-signature", format!("v1,{signature}"))]);
+        assert_eq!(verify(&hook, &empty, body, 1000), Err(Rejection::Signature));
+
+        let signature = STANDARD.encode(sign(&hook.secret, &[b"msg.1000.", body]));
+        let many = format!("{}v1,{signature}", "v1,bad ".repeat(MAX_SIGNATURE_CANDIDATES));
+        let too_many = headers(&[("webhook-id", "msg".into()), ("webhook-timestamp", "1000".into()), ("webhook-signature", many)]);
+        assert_eq!(verify(&hook, &too_many, body, 1000), Err(Rejection::Signature));
+
+        let stripe = webhook(Signature::Stripe { tolerance: Duration::from_secs(300) });
+        let signature = hex(&sign(&stripe.secret, &[b"1000.", body]));
+        let many = format!("t=1000,{}v1={signature}", "v1=00,".repeat(MAX_SIGNATURE_CANDIDATES));
+        assert_eq!(verify(&stripe, &headers(&[("stripe-signature", many)]), body, 1000), Err(Rejection::Signature));
     }
 
     #[test]
