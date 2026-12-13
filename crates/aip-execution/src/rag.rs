@@ -24,6 +24,8 @@ const MAX_DOCUMENT_BYTES: usize = 4 * 1024 * 1024;
 const MAX_CHUNK_CHARS: usize = 2048;
 const MAX_EMBEDDING_INPUT_BYTES: usize = 8192;
 const MAX_PROVIDER_BATCH_ITEMS: usize = 32;
+const DEFAULT_PROVIDER_IN_FLIGHT: usize = 8;
+const MAX_PROVIDER_IN_FLIGHT: usize = 64;
 const MAX_CORPUS_CHUNKS: usize = 100_000;
 const MAX_VECTOR_VALUES_PER_CORPUS: usize = 20_000_000;
 const MAX_COMPLETION_TOKENS: u32 = 4096;
@@ -508,6 +510,7 @@ pub struct OpenAiCompatibleEmbedder {
     api_key: String,
     client: Client,
     max_batch_items: usize,
+    in_flight: tokio::sync::Semaphore,
 }
 
 impl OpenAiCompatibleEmbedder {
@@ -533,7 +536,15 @@ impl OpenAiCompatibleEmbedder {
         }
         let client =
             Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(timeout).build().map_err(|_| RagError::InvalidInput)?;
-        Ok(Self { endpoint, model, api_key, client, max_batch_items })
+        Ok(Self { endpoint, model, api_key, client, max_batch_items, in_flight: tokio::sync::Semaphore::new(DEFAULT_PROVIDER_IN_FLIGHT) })
+    }
+
+    pub fn with_max_in_flight(mut self, max_in_flight: usize) -> Result<Self, RagError> {
+        if !(1..=MAX_PROVIDER_IN_FLIGHT).contains(&max_in_flight) {
+            return Err(RagError::InvalidInput);
+        }
+        self.in_flight = tokio::sync::Semaphore::new(max_in_flight);
+        Ok(self)
     }
 }
 
@@ -548,14 +559,19 @@ impl EmbeddingProvider for OpenAiCompatibleEmbedder {
 
     fn embed<'a>(&'a self, inputs: &'a [String]) -> RagFuture<'a, Vec<Vec<f32>>> {
         Box::pin(async move {
-            if inputs.is_empty() || inputs.len() > self.max_batch_items || inputs.iter().any(String::is_empty) {
+            if inputs.is_empty() || inputs.len() > self.max_batch_items
+                || inputs.iter().any(|input| input.is_empty() || input.len() > MAX_EMBEDDING_INPUT_BYTES)
+                || inputs.iter().map(String::len).sum::<usize>() > MAX_EMBEDDING_INPUT_BYTES * MAX_PROVIDER_BATCH_ITEMS
+            {
                 return Err(RagError::LimitExceeded);
             }
+            // Do not queue unlimited paid calls. A cancelled request releases its local slot.
+            let _permit = self.in_flight.try_acquire().map_err(|_| RagError::LimitExceeded)?;
             let response = crate::trace_context::propagate(self.client.post(self.endpoint.clone()).bearer_auth(&self.api_key))
                 .json(&json!({"model":self.model,"input":inputs}))
                 .send()
                 .await
-                .map_err(|_| RagError::Provider)?;
+                .map_err(provider_request_error)?;
             if !response.status().is_success() {
                 return Err(RagError::Provider);
             }
@@ -573,6 +589,7 @@ impl EmbeddingProvider for OpenAiCompatibleEmbedder {
                 let vector = item
                     .get("embedding")
                     .and_then(Value::as_array)
+                    .filter(|values| !values.is_empty() && values.len() <= MAX_VECTOR_DIMENSIONS)
                     .ok_or(RagError::Provider)?
                     .iter()
                     .map(|v| v.as_f64().map(|n| n as f32).filter(|n| n.is_finite()).ok_or(RagError::Provider))
@@ -590,6 +607,7 @@ pub struct OpenAiCompatibleGenerator {
     api_key: String,
     client: Client,
     response_limit_bytes: usize,
+    in_flight: tokio::sync::Semaphore,
 }
 
 impl OpenAiCompatibleGenerator {
@@ -615,7 +633,15 @@ impl OpenAiCompatibleGenerator {
         }
         let client =
             Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(timeout).build().map_err(|_| RagError::InvalidInput)?;
-        Ok(Self { endpoint, model, api_key, client, response_limit_bytes })
+        Ok(Self { endpoint, model, api_key, client, response_limit_bytes, in_flight: tokio::sync::Semaphore::new(DEFAULT_PROVIDER_IN_FLIGHT) })
+    }
+
+    pub fn with_max_in_flight(mut self, max_in_flight: usize) -> Result<Self, RagError> {
+        if !(1..=MAX_PROVIDER_IN_FLIGHT).contains(&max_in_flight) {
+            return Err(RagError::InvalidInput);
+        }
+        self.in_flight = tokio::sync::Semaphore::new(max_in_flight);
+        Ok(self)
     }
 }
 
@@ -625,6 +651,7 @@ impl AnswerProvider for OpenAiCompatibleGenerator {
             if max_tokens == 0 || max_tokens > MAX_COMPLETION_TOKENS || system.len().saturating_add(user.len()) > 1_000_000 {
                 return Err(RagError::LimitExceeded);
             }
+            let _permit = self.in_flight.try_acquire().map_err(|_| RagError::LimitExceeded)?;
             let response = crate::trace_context::propagate(self.client.post(self.endpoint.clone()).bearer_auth(&self.api_key))
                 .json(&json!({
                     "model": self.model,
@@ -634,7 +661,7 @@ impl AnswerProvider for OpenAiCompatibleGenerator {
                 }))
                 .send()
                 .await
-                .map_err(|_| RagError::Provider)?;
+                .map_err(provider_request_error)?;
             if !response.status().is_success() {
                 return Err(RagError::Provider);
             }
@@ -659,12 +686,16 @@ fn parse_provider_endpoint(value: &str) -> Result<Url, RagError> {
     Ok(url)
 }
 
+fn provider_request_error(error: reqwest::Error) -> RagError {
+    if error.is_timeout() { RagError::Timeout } else { RagError::Provider }
+}
+
 async fn read_bounded(mut response: reqwest::Response, limit: usize) -> Result<Vec<u8>, RagError> {
     if response.content_length().is_some_and(|n| n > limit as u64) {
         return Err(RagError::LimitExceeded);
     }
     let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| RagError::Provider)? {
+    while let Some(chunk) = response.chunk().await.map_err(provider_request_error)? {
         if body.len().saturating_add(chunk.len()) > limit {
             return Err(RagError::LimitExceeded);
         }
