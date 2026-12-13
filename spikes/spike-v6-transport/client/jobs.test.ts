@@ -409,3 +409,46 @@ test("job key and delay are bounded by the server contract before transport", as
   }
   assert.equal(calls, 0);
 });
+
+test("typed event watch stops buffered delivery on session replacement", async () => {
+  const typedBinding = { ...binding, readDescriptors: {}, extensions: {} } as any;
+  const calls: { token: string | null; after: string }[] = [];
+  const fetcher: typeof fetch = async (url, init) => {
+    const token = new Headers(init?.headers).get("authorization");
+    if (String(url).endsWith("/session")) return new Response(JSON.stringify({ ok: true, principal: { actorId: "1" }, remainingMs: 60000 }));
+    calls.push({ token, after: JSON.parse(String(init?.body)).after });
+    return new Response(JSON.stringify(ok({ events: [{ cursor: "1", payload: token }, { cursor: "2", payload: token }], cursor: "2" })));
+  };
+  const client = connectTypedExtensions("http://jobs.invalid", "old-token", typedBinding, fetcher);
+  const watch = client.events.watch("notifications");
+  assert.deepEqual((await watch.next()).value, { cursor: "1", payload: "Bearer old-token" });
+  await client.replaceSession("new-token");
+  assert.equal((await watch.next()).done, true);
+  assert.deepEqual(calls, [{ token: "Bearer old-token", after: "0" }]);
+  const reopened = client.events.watch("notifications", { after: "1" });
+  assert.equal((await reopened.next()).done, false);
+  await reopened.return();
+  assert.deepEqual(calls.at(-1), { token: "Bearer new-token", after: "1" });
+});
+
+test("event watch wakes from idle and retry delays on session change", async () => {
+  for (const failure of [false, true]) {
+    const scope = new AbortController();
+    let called!: () => void;
+    const entered = new Promise<void>(resolve => { called = resolve; });
+    let calls = 0;
+    const client = createJobsClient(async () => {
+      calls++;
+      called();
+      if (failure) throw Object.assign(new Error("offline"), { code: "WIRE.DB_UNAVAILABLE" });
+      return ok({ events: [], cursor: "0" });
+    }, binding, () => scope.signal);
+    const watch = client.events.watch("notifications", { intervalMs: 30000 });
+    const next = watch.next();
+    await entered;
+    await new Promise(resolve => setImmediate(resolve));
+    scope.abort();
+    assert.equal((await next).done, true);
+    assert.equal(calls, 1);
+  }
+});
