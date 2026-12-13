@@ -59,6 +59,8 @@ baseline_sha="$(git -C "$repo_root" rev-parse --verify "$baseline^{commit}")"
 out="${out:-$(mktemp -d "${TMPDIR:-/tmp}/aip-release-gate-XXXXXX")}"
 [[ ! -e "$out/summary.txt" ]] || { echo "$out already holds a run; pass a fresh --out" >&2; exit 2; }
 mkdir -p "$out/logs"
+# The verification child changes cwd to the clean clone; keep its evidence path absolute.
+out="$(cd "$out" && pwd)"
 summary="$out/summary.txt"
 src="$out/src"
 baseline_src="$out/baseline-src"
@@ -72,9 +74,13 @@ step() {
   if "$@" >"$log" 2>&1; then
     note "PASS  $name ($((SECONDS - started))s)  log=logs/$name.log"
   else
-    note "FAIL  $name ($((SECONDS - started))s)  log=logs/$name.log"
+    local status=$?
+    note "FAIL  $name ($((SECONDS - started))s)  exit=$status  log=logs/$name.log"
+    if [[ "$name" == full-regression && -f "$out/logs/full-regression.failure.txt" ]]; then
+      sed -n '/^stage=/p; /^exit_status=/p' "$out/logs/full-regression.failure.txt" >&2
+    fi
     tail -n 25 "$log" >&2
-    exit 1
+    exit "$status"
   fi
 }
 
@@ -91,7 +97,7 @@ step checkout-baseline git -C "$baseline_src" checkout --quiet --detach "$baseli
 step npm-ci bash -c "cd '$src' && npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund"
 
 # The full regression exactly as the repository defines it (fmt, clippy, workspace and engine suites, SDK and package tests).
-step full-regression bash -c "cd '$src' && bash tools/verify.sh"
+step full-regression env AIP_VERIFY_FAILURE_FILE="$out/logs/full-regression.failure.txt" bash -c "cd '$src' && bash tools/verify.sh"
 
 # Release build and the packaged artifact, then the artifact's own checksums and a real run of its binary and SDK.
 step release-build bash -c "cd '$src' && cargo build --release -p aip-cli --locked"

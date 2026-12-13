@@ -102,3 +102,61 @@ test("release workflow invokes PGDG setup noninteractively and keeps PostgreSQL 
   assert.match(text, /apt\.postgresql\.org\.sh\s+-y/);
   assert.match(text, /AIP_PG_BIN_DIR:\s*\/usr\/lib\/postgresql\/17\/bin/);
 });
+
+
+// Exercise the real gate orchestration with disposable fake tools. No actual DB,
+// package, or release action is performed; the verification child is a stub.
+test("release gate preserves the nested failure stage and status even when the log tail omits it", () => {
+  mkdirSync(stubRoot, { recursive: true });
+  const testRoot = mkdtempSync(join(stubRoot, "failure-"));
+  const bin = join(testRoot, "bin");
+  mkdirSync(bin);
+  const stub = (name, body) => writeFileSync(join(bin, name), "#!/bin/bash\n" + body + "\n", { mode: 0o755 });
+  for (const name of ["psql", "pg_dump", "pg_restore"]) {
+    stub(name, 'if [[ "$1" == -XAt ]]; then echo 170011; else echo "' + name + ' (PostgreSQL) 17.11 (stub)"; fi');
+  }
+  stub("git", [
+    'if [[ "$1" == clone ]]; then',
+    '  target="${@: -1}"',
+    '  mkdir -p "$target/tools"',
+    '  cp "$AIP_GATE_STUB_VERIFY" "$target/tools/verify.sh"',
+    'elif [[ "$3" == rev-parse ]]; then',
+    '  echo 1111111111111111111111111111111111111111',
+    'fi',
+  ].join("\n"));
+  stub("npm", "exit 0");
+  stub("cargo", 'echo "unexpected release build" >&2; exit 99');
+  stub("rustc", "echo rustc-stub");
+  const verify = join(testRoot, "verify.sh");
+  writeFileSync(verify, [
+    "set -euo pipefail",
+    'printf "stage=Rust formatting\\ncommand=diagnostic-placeholder\\nexit_status=37\\n" > "$AIP_VERIFY_FAILURE_FILE"',
+    "echo FIRST_FAILURE",
+    "for i in {1..40}; do echo subsequent-check-output; done",
+    "exit 37",
+  ].join("\n"));
+  const env = {
+    ...process.env,
+    PATH: bin + ":" + process.env.PATH,
+    AIP_PG_BIN_DIR: bin,
+    AIP_TEST_DATABASE_URL: "host=127.0.0.1 port=55432 dbname=aip_test_stub user=stub",
+    AIP_TEST_ADMIN_URL: "host=127.0.0.1 port=55432 dbname=postgres user=stub",
+    AIP_GATE_STUB_VERIFY: verify,
+  };
+  try {
+    const result = spawnSync("bash", [releaseGate, "--baseline", "HEAD", "--out", "evidence"], {
+      cwd: testRoot, env, encoding: "utf8",
+    });
+    assert.equal(result.status, 37, result.stderr);
+    assert.match(result.stderr, /^stage=Rust formatting$/m);
+    assert.match(result.stderr, /^exit_status=37$/m);
+    assert.doesNotMatch(result.stderr, /FIRST_FAILURE|diagnostic-placeholder|unexpected release build/);
+    const summary = readFileSync(join(testRoot, "evidence/summary.txt"), "utf8");
+    assert.match(summary, /FAIL  full-regression .*exit=37/);
+    assert.doesNotMatch(summary, /release-build|ALL STEPS PASSED/);
+    assert.match(readFileSync(join(testRoot, "evidence/logs/full-regression.failure.txt"), "utf8"), /^exit_status=37$/m);
+    assert.match(readFileSync(join(testRoot, "evidence/logs/full-regression.log"), "utf8"), /FIRST_FAILURE/);
+  } finally {
+    rmSync(testRoot, { recursive: true, force: true });
+  }
+});
