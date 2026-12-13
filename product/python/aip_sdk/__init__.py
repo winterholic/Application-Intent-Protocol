@@ -1039,7 +1039,10 @@ class _Jobs:
         if descriptor is not None:
             if descriptor.get("lifetime") == "sync":
                 raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job operation", _request_id(reply))
-            validate_operation_output(reply["output"], descriptor["output"], self._client._id_wire)
+            try:
+                validate_operation_output(reply["output"], descriptor["output"], self._client._id_wire)
+            except AipError as error:
+                raise AipError(error.code, str(error), _request_id(reply)) from error
         elif self._client._operations and "operation" in reply:
             raise AipError("CLIENT.PROTOCOL_ERROR", "Job result operation is not in the discovered contract", _request_id(reply))
         return reply["output"]
@@ -1074,12 +1077,12 @@ def _file_id(value: Any) -> bool:
     return isinstance(value, str) and 0 < len(value) <= 512 and "\x00" not in value
 
 
-def _file_metadata(value: Any) -> dict:
+def _file_metadata(value: Any, reply: Any = None) -> dict:
     if (not isinstance(value, dict) or not _file_id(value.get("id"))
             or not _file_component(value.get("bucket")) or not _file_component(value.get("name"))
             or not _file_media_type(value.get("mediaType")) or type(value.get("size")) is not int
             or not 0 <= value["size"] <= _MAX_MANAGED_FILE_BYTES):
-        raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid managed file metadata")
+        raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid managed file metadata", _request_id(reply))
     return value
 
 
@@ -1092,32 +1095,34 @@ class _Files:
                 or not isinstance(data, bytes) or len(data) > _MAX_MANAGED_FILE_BYTES):
             raise AipError("WIRE.BAD_VALUE", "Invalid managed file input")
         body = {"bucket": bucket, "name": name, "mediaType": media_type, "base64": base64.b64encode(data).decode("ascii")}
-        file = _file_metadata(self._client._managed("/files/put", body).get("file"))
+        reply = self._client._managed("/files/put", body)
+        file = _file_metadata(reply.get("file"), reply)
         if (file["bucket"], file["name"], file["mediaType"], file["size"]) != (bucket, name, media_type, len(data)):
-            raise AipError("CLIENT.PROTOCOL_ERROR", "Managed file response does not match upload")
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Managed file response does not match upload", _request_id(reply))
         return file
 
     def get(self, id: str) -> bytes:
         if not _file_id(id):
             raise AipError("WIRE.BAD_VALUE", "Invalid managed file id")
         reply = self._client._managed("/files/get", {"id": id})
-        file = _file_metadata(reply.get("file"))
+        file = _file_metadata(reply.get("file"), reply)
         encoded = reply.get("base64")
         if file["id"] != id or not isinstance(encoded, str) or len(encoded) > ((_MAX_MANAGED_FILE_BYTES + 2) // 3) * 4:
-            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid managed file response")
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid managed file response", _request_id(reply))
         try:
             data = base64.b64decode(encoded, validate=True)
         except (ValueError, TypeError):
-            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid managed file base64") from None
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid managed file base64", _request_id(reply)) from None
         if len(data) != file["size"] or base64.b64encode(data).decode("ascii") != encoded:
-            raise AipError("CLIENT.PROTOCOL_ERROR", "Managed file body does not match metadata")
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Managed file body does not match metadata", _request_id(reply))
         return data
 
     def delete(self, id: str) -> bool:
         if not _file_id(id):
             raise AipError("WIRE.BAD_VALUE", "Invalid managed file id")
-        if self._client._managed("/files/delete", {"id": id}).get("deleted") is not True:
-            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid managed file delete response")
+        reply = self._client._managed("/files/delete", {"id": id})
+        if reply.get("deleted") is not True:
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid managed file delete response", _request_id(reply))
         return True
 
 
@@ -1158,7 +1163,8 @@ class _Events:
             except (AipError, OSError) as error:
                 if generation != self._client._session_generation:
                     return
-                if isinstance(error, AipError) and error.code not in retryable:
+                if isinstance(error, AipError) and (error.code not in retryable
+                        or error.retry in ("never", "check-first", "reauthenticate")):
                     raise
                 if failures >= 5:
                     raise
