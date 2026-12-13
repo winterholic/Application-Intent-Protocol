@@ -14,7 +14,6 @@ const MIN_LEASE_MS: i64 = 100;
 const MAX_DELIVERIES: i32 = 100;
 const MAX_POLL_WAIT_MS: i64 = 30_000;
 const MAX_PAGE_SIZE: i64 = 1_000;
-const MAX_BACKOFF_MS: i64 = 30_000;
 const MAX_DLQ_PAGE_BYTES: i64 = 1 << 20;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -192,13 +191,16 @@ impl MessageStore {
 
     /// Nacks with capped exponential backoff. The final delivery moves to DLQ.
     pub async fn nack(&self, client: &impl GenericClient, lease: &MessageLease, error: &str) -> Result<bool, Error> {
-        let delay_ms = retry_delay_ms(lease.deliveries);
-        self.nack_after(client, lease, error, delay_ms).await
+        self.nack_with_delay(client, lease, error, None).await
     }
 
     /// Allows a caller's retry policy to choose a bounded retry delay explicitly.
     pub async fn nack_after(&self, client: &impl GenericClient, lease: &MessageLease, error: &str, delay_ms: i64) -> Result<bool, Error> {
-        if error.is_empty() || error.len() > 512 || error.chars().any(char::is_control) || !(0..=MAX_DELAY_MS).contains(&delay_ms) {
+        self.nack_with_delay(client, lease, error, Some(delay_ms)).await
+    }
+
+    async fn nack_with_delay(&self, client: &impl GenericClient, lease: &MessageLease, error: &str, delay_ms: Option<i64>) -> Result<bool, Error> {
+        if error.is_empty() || error.len() > 512 || error.chars().any(char::is_control) || delay_ms.is_some_and(|ms| !(0..=MAX_DELAY_MS).contains(&ms)) {
             return Err(Error::InvalidMessage);
         }
         let id = parse_lease_id(&lease.id)?;
@@ -209,7 +211,8 @@ impl MessageStore {
                 &format!(
                     "UPDATE {table} SET \
                        state=CASE WHEN deliveries>=max_deliveries THEN 'DEAD' ELSE 'READY' END, \
-                       available_at=CASE WHEN deliveries>=max_deliveries THEN available_at ELSE clock_timestamp()+($7::bigint*interval '1 millisecond') END, \
+                       available_at=CASE WHEN deliveries>=max_deliveries THEN available_at ELSE clock_timestamp()+ \
+                       (COALESCE($7::bigint, LEAST(30000::bigint,1000::bigint << LEAST(GREATEST(deliveries-1,0),5)))*interval '1 millisecond') END, \
                        last_error=$8,lease_owner=NULL,lease_token=NULL,lease_until=NULL \
                      WHERE id=$1 AND owner=$2 AND queue=$3 AND state='CLAIMED' AND lease_epoch=$4 AND lease_token=$5 AND lease_owner=$6 AND lease_until>clock_timestamp()"
                 ),
@@ -561,11 +564,6 @@ fn digest(payload: &[u8]) -> String {
     let mut hash = Sha256::new();
     hash.update(payload);
     format!("{:x}", hash.finalize())
-}
-
-fn retry_delay_ms(delivery: i32) -> i64 {
-    let exponent = delivery.saturating_sub(1).clamp(0, 15) as u32;
-    (1_000_i64.saturating_mul(1_i64 << exponent)).min(MAX_BACKOFF_MS)
 }
 
 fn parse_id(value: &str) -> Result<Uuid, Error> {
