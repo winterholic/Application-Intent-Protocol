@@ -204,12 +204,25 @@ async fn v3_2_approval_w0_w1_w2() {
             let got = run(&mut db, &fc, w, &approve_req(w, ids), *actor).await;
             let st = state(&db).await;
             let want_st = if w == W::W2 { st2 } else { st01 };
+            // Compose checks the visibility of its server-selected references before comparing scope.
+            let want = if w == W::W1 && *name == "다른 동아리 섞기(양쪽 운영진)" { "WIRE.MISSING_TARGET" } else { *want };
             let ok = got.starts_with(want) && st == *want_st;
             table.push(format!("{name} | {w:?} | {got} | {st}"));
             if !ok {
                 fails.push(format!("{name} {w:?}: 기대 {want} / {want_st}, 실제 {got} / {st}"));
             }
         }
+    }
+
+    // With both references visible, the sameScope constraint must still reject mixed clubs.
+    for w in [W::W2, W::W0, W::W1] {
+        db.batch_execute(&seed).await.unwrap();
+        db.batch_execute(&format!("UPDATE {s}.club SET school_id=1 WHERE id=11; UPDATE {s}.member SET school_id=1 WHERE id=7"))
+            .await
+            .unwrap();
+        let got = run(&mut db, &fc, w, &approve_req(w, &[300, 302]), 8).await;
+        assert_eq!(got, "WIRE.NOT_SAME_SCOPE", "{w:?}: visible mixed clubs");
+        assert_eq!(state(&db).await, base, "{w:?}: no partial mutation");
     }
 
     // 후보별 반례: 호출자가 서버 의도와 다른 회원을 만들려는 정상 형식 요청
