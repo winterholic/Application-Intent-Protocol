@@ -1312,11 +1312,12 @@ impl MysqlJobs {
             .await
             .map_err(db)?;
         if !matches!(state.as_deref(), Some("RUNNING" | "CANCEL_REQUESTED")) {
-            if let Some(expected) = expected
-                && let Some(observed) = self.settlement_receipt(tx, lease).await?
-                && settlement_receipt_matches(expected, &observed, lease)
-            {
-                return Ok(());
+            if let Some(expected) = expected {
+                if let Some(observed) = self.settlement_receipt(tx, lease).await? {
+                    if settlement_receipt_matches(expected, &observed, lease) {
+                        return Ok(());
+                    }
+                }
             }
             return Err("WIRE.LEASE_LOST");
         }
@@ -2104,10 +2105,10 @@ impl JobHost {
                 Err(_) if prior_nested_uncertain && !pure_nested_operation(operation) => return Err("WIRE.WORKER_FAILED"),
                 Err(_) => Err(Reject { code: "WIRE.WORKER_FAILED", msg: "nested worker execution failed".into() }),
             };
-            if let Err(error) = &output
-                && let Some(code) = spike_v6_transport::relational_jobs::nested_unresolved_code(error.code)
-            {
-                return Err(code);
+            if let Err(error) = &output {
+                if let Some(code) = spike_v6_transport::relational_jobs::nested_unresolved_code(error.code) {
+                    return Err(code);
+                }
             }
             let mut fenced = rt.begin(&self.grant).await?;
             let tx = fenced.as_mut().map_err(db)?;
