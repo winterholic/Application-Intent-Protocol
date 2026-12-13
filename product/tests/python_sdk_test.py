@@ -727,6 +727,41 @@ class PythonSdkTest(unittest.TestCase):
                 client.events.read("notifications", limit=1)
             self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
 
+    def test_opaque_event_page_replay_is_rejected_before_delivery(self):
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        def event(cursor):
+            return {"cursor": cursor, "payload": None}
+        envelope = {"ok": True, "contractFingerprint": FP, "requestId": "trace-event-123"}
+        for events, cursor in [
+            ([event("start")], "next"),
+            ([event("one"), event("one")], "next"),
+            ([event("one")], "start"),
+            ([event("one"), event("two")], "one"),
+        ]:
+            server.script("/events/read", {**envelope, "events": events, "cursor": cursor})
+            with self.assertRaises(AipError) as caught:
+                next(client.events.watch("notifications", after="start", interval=0.05))
+            self.assertEqual((caught.exception.code, caught.exception.request_id),
+                             ("CLIENT.PROTOCOL_ERROR", "trace-event-123"))
+        self.assertEqual(sum(path == "/events/read" for path, _, _ in server.calls), 4)
+        server.script("/events/read", {**envelope, "events": [event("one"), event("two")], "cursor": "opaque:next"},
+                      {**envelope, "events": [], "cursor": "start"})
+        self.assertEqual(client.events.read("notifications", "start")["cursor"], "opaque:next")
+        self.assertEqual(client.events.read("notifications", "start"), {"events": [], "cursor": "start"})
+
+    def test_managed_file_ids_use_scalar_text_and_utf16_bounds(self):
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        for id in ("\ud800", "😀" * 257, "a\x00b"):
+            for method in (client.files.get, client.files.delete):
+                with self.assertRaises(AipError) as caught:
+                    method(id)
+                self.assertEqual(caught.exception.code, "WIRE.BAD_VALUE")
+        self.assertEqual(server.calls, [])
+        server.script("/files/delete", {"ok": True, "contractFingerprint": FP, "deleted": True})
+        self.assertTrue(client.files.delete("😀" * 256))
+
     def test_event_watch_stops_buffered_delivery_on_session_renewal(self):
         server = FakeServer()
         client = connect("http://aip", "t1", FP, transport=server)
