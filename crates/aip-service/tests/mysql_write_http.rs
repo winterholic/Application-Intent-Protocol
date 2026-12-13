@@ -1932,7 +1932,7 @@ resource ClockLog {
     assert_eq!(bad_patch["code"], "WIRE.BAD_VALUE", "{bad_patch}");
     assert_eq!(h.sql(&read_rows()).await, before);
     let create = |at: &str| {
-        json!({"create":"Sample","values":{"owner":"1","precise_at":"2026-12-13T01:02:03.123456Z","coarse_at":at,"count":0}})
+        json!({"atomic":[{"create":"Sample","values":{"owner":"1","precise_at":"2026-12-13T01:02:03.123456Z","coarse_at":at,"count":0}}]})
     };
     let bad_create = h.apply(&h.owner, "inexact-create", create("2026-12-13T01:02:03.123456Z")).await;
     assert_eq!(bad_create["code"], "WIRE.BAD_VALUE", "{bad_create}");
@@ -1949,6 +1949,11 @@ resource ClockLog {
     assert_eq!(replay["replayed"], true, "{replay}");
     let exact_create = h.apply(&h.owner, "exact-create", create("2026-12-13T01:02:05Z")).await;
     assert_eq!(exact_create["ok"], true, "{exact_create}");
+    let created_id = exact_create["created"][0]["id"].as_str().expect("created identity");
+    assert_eq!(
+        h.sql(&format!("SELECT CAST(precise_at AS CHAR) FROM `{SOURCE}`.sample WHERE id={created_id}")).await,
+        vec![vec![Some("2026-12-13 01:02:03.123456".into())]]
+    );
     let rows = h.sql(&read_rows()).await;
     assert_eq!(rows[0], vec![Some("2026-12-13 01:02:04".into()), Some("2".into())]);
     assert_eq!(rows[1], before[1]);
@@ -1959,6 +1964,12 @@ resource ClockLog {
     // use their own physical precision, independent of wall-clock timing.
     let caller = Caller { actor_id: Some(1), now: "2026-12-13T01:02:03.123456+00:00".into() };
     let body = json!({"key":"native-clock","request":{"apply":"Sample.stamp","target":{"ids":["10"]}}});
+    let outsider = Caller { actor_id: Some(2), now: caller.now.clone() };
+    let denied = h.backend.apply(&h.facts, &body, &outsider, IdWire::DecimalString).await;
+    assert_eq!(denied["code"], "WIRE.MISSING_TARGET", "{denied}");
+    assert_eq!(h.sql(&read_rows()).await, rows);
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.clock_log")).await, 0);
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE request_key='native-clock'")).await, 0);
     let stamped = h.backend.apply(&h.facts, &body, &caller, IdWire::DecimalString).await;
     assert_eq!(stamped["ok"], true, "{stamped}");
     let expected = |suffix: &str| format!("2026-12-13 01:02:03.{suffix}");
@@ -1972,7 +1983,16 @@ resource ClockLog {
         let rows = h.sql(&format!("SELECT DATE_FORMAT(recorded_at,'%Y-%m-%d %H:%i:%s.%f') FROM `{SOURCE}`.`{table}`")).await;
         assert_eq!(rows, vec![vec![Some(expected(fraction))]], "{table}");
     }
-    let replay = h.backend.apply(&h.facts, &body, &caller, IdWire::DecimalString).await;
+    let later = Caller { actor_id: Some(1), now: "2026-12-13T01:02:08.654321+00:00".into() };
+    let replay = h.backend.apply(&h.facts, &body, &later, IdWire::DecimalString).await;
     assert_eq!(replay["replayed"], true, "{replay}");
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.clock_log")).await, 1);
+    assert_eq!(
+        h.sql(&format!("SELECT DATE_FORMAT(precise_at,'%Y-%m-%d %H:%i:%s.%f') FROM `{SOURCE}`.sample WHERE id=10")).await,
+        vec![vec![Some(expected("123456"))]]
+    );
+    assert_eq!(
+        h.sql(&format!("SELECT DATE_FORMAT(recorded_at,'%Y-%m-%d %H:%i:%s.%f') FROM `{SOURCE}`.clock_child WHERE id=20")).await,
+        vec![vec![Some(expected("123000"))]]
+    );
 }

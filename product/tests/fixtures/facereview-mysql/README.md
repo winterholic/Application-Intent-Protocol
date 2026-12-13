@@ -26,6 +26,18 @@ cargo test -p aip-cli --features aip-cli/mysql --test mysql_facereview_reads -- 
 
 실행 전에 위 두 변수를 현재 Run에서 직접 만든 격리 컨테이너로 설정한다. 이 명령은 MySQL 8.4 제품 통합 경로를 검증한다. MariaDB 호환은 WBS 7.2.1 adapter 게이트다. 이 fixture의 MySQL 쓰기 검증을 위해 별도 MariaDB 게이트를 만들지 않는다.
 
+### 기존 시간 컬럼의 정밀도 (후보 검증 중)
+
+원본 `schema.sql`의 `TIMESTAMP`·`DATETIME`은 소수 초 정밀도 0이다. 선언된 서버 시계 `now`를 쓰는 전이와 비조건부 생성·갱신 효과는 현재 main의 MySQL 후보 구현에서 채택된 뷰의 실제 컬럼 정밀도로 변환한 뒤 저장값과 비교한다. 명시적으로 입력하거나 다른 필드에서 복사한 시간은 여전히 정확히 저장할 수 없으면 `WIRE.BAD_VALUE`로 거절한다. 기존 업무 스키마를 변경하거나 검사를 생략하지 않는다.
+
+전용 MySQL fixture에서 다음 회귀를 실행한다(빌드 가드용 전용 PostgreSQL URL도 위와 같이 설정).
+
+```sh
+cargo test -p aip-service --features mysql --test mysql_write_http mysql_temporal_precision_preserves_exact_inputs_and_rolls_back_inexact_writes -- --ignored
+```
+
+이 시험은 DATETIME(0/3/6), TIMESTAMP(0), 명시적 시간 입력, 필드 복사, 권한 거절, 전체 롤백 및 다른 시각의 재전송을 다룬다. 테스트 소스 추가 자체는 실제 통과 증거가 아니며, 후보 CI 및 별도 MySQL/MariaDB 검증 결과를 확인해야 한다.
+
 ## AIP 쓰기 helper 재현
 
 `reference/writes.py`는 현재 checkout에서 빌드한 AIP 바이너리, 준비한 실행 설정/키, 이 Run 전용 MySQL fixture를 명시적으로 받아야 한다. 기본 경로·계정·DSN은 없다. 세 URL은 loopback과 명시적 비기본 포트를 공유해야 하며 비-root·서로 다른 role이어야 한다. runtime/test URL은 같은 합성 fixture DB를 가리킨다. adopt URL은 같은 MySQL endpoint의 bootstrap DB를 가리킬 수 있다.
