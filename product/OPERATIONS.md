@@ -182,7 +182,7 @@ aip service audit --config service.json list --before-id 3411                  #
 
 label에는 경로·query·본문·principal을 넣지 않아 호출자 입력이 metric series 수를 늘리지 않는다. 오류율은 `status`가 아니라 `code!=""`로 계산한다. 많은 거부가 HTTP 200 본문의 오류 코드로 전달되기 때문이다.
 
-요청 ID는 응답의 `x-request-id`, JSON 실패 본문의 `requestId`, 요청 로그 줄에 동일하게 기록된다. 오류 본문에는 코드별 `retry`도 있어 운영자가 본문만 받아도 로그와 재시도 지침을 확인할 수 있다. SDK의 실패 객체도 이 정보를 보존한다(Python 예외의 ID 속성은 `request_id`). 미확정 쓰기의 처리 규칙은 [SDK](SDK.md#계약-헤더와-실패-응답)를 따른다. 정적 파일·객체 스트림·managed file·SSE·WebSocket 업그레이드에도 같은 요청 ID 헤더와 상태 로그가 남는다.
+요청 ID는 응답의 `x-request-id`, JSON 실패 본문의 `requestId`, 요청 로그 줄에 동일하게 기록된다. 유효한 단일 inbound ID만 수용하며 중복 헤더는 자체 ID를 생성해 사용한다. SDK 식별자는 첫 헤더만 검사한다. 최대 64KiB JSON 응답의 최상위 `ok:false`만 업무 실패로 분류하고 등록되지 않은 코드는 `unknown`으로 기록한다. 업무 실패는 HTTP 200이어도 OTLP span ERROR로 표시하며 실제 HTTP 상태 속성은 그대로 유지한다. 오류 본문에는 코드별 `retry`도 있어 운영자가 본문만 받아도 로그와 재시도 지침을 확인할 수 있다. SDK의 실패 객체도 이 정보를 보존한다(Python 예외의 ID 속성은 `request_id`). 미확정 쓰기의 처리 규칙은 [SDK](SDK.md#계약-헤더와-실패-응답)를 따른다. 정적 파일·객체 스트림·managed file·SSE·WebSocket 업그레이드에도 같은 요청 ID 헤더와 상태 로그가 남는다.
 
 W3C `traceparent`가 유효한 헤더 하나로 들어오면 요청 로그의 `traceId`는 호출자의 trace id다. 헤더가 없거나 잘못됐거나 둘 이상이면 서버가 새 trace id를 만든다. 요청 중 외부 HTTP 호출(RAG embedding·answer provider, 객체 저장소)은 같은 trace id, 새 span id, 호출자의 sampled flag를 전달한다. 또한 durable job을 enqueue할 때 이 trace id가 `aip_jobs.trace_id`에 저장되어 worker 실행·재시도 시에도 같은 trace id 컨텍스트가 복원된다.
 
@@ -197,6 +197,7 @@ Prometheus `/metrics`에 항상 노출하고, 1건 이상이면 OTLP `/v1/metric
 `{"otlp":{"endpoint":"http://collector:4318","headers":{},"timeout_ms":5000}}`을 설정하면 OpenTelemetry Collector로 traces와 metrics를 HTTP/JSON 규격으로 내보낸다. 기본값은 off(미설정)이며, 꺼져 있을 때는 단순 `Option` 검사만 수행되어 추가 런타임 비용이 없다.
 - `/v1/traces`: HTTP 요청 span(`HTTP <route>`, kind SERVER)과 durable job run span(`JOB <operation>`, kind INTERNAL)을 비동기 bounded queue(4096)를 통해 논블로킹으로 전송한다.
 - `/v1/metrics`: 요청·operation·job 카운터 및 지연 histogram 데이터를 2초 간격으로 OTLP JSON 규격으로 전송한다.
+- Collector의 2xx 응답도 최대 64KiB의 확인 본문을 검사한다. OTLP `partialSuccess`에서 거부된 span/data point가 있거나 확인 본문이 잘못됐으면 `aip_otlp_export_failures_total`에 실패 batch를 기록한다. 거부 수가 없는 경고와 기존 빈 2xx 응답은 허용한다. Collector 본문은 로그에 넣지 않으며 자동 재전송이나 유실 복구를 보장하지 않는다.
 - 민감값 배제: span 속성에는 `http.method`, `http.route`, `http.status_code`, `job.operation`, `job.id`, `job.epoch`, `job.state`, `aip.code` 등 사전에 정해진 안전한 식별자만 포함하며, 인증 토큰·query string·요청/응답 payload는 절대 포함하지 않는다.
 - 검증: `spikes/spike-v6-transport/tests/otlp.rs`(mock OTLP 수신기를 통한 trace/metrics 수신 확인), `tests/metrics.rs`, `tests/trace_propagation.rs`.
 
