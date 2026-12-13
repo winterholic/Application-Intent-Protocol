@@ -264,10 +264,12 @@ where
         "pingTimeout": options.ping_timeout.as_millis() as u64,
         "maxPayload": options.max_packet_bytes,
     });
-    send_text(&mut socket, format!("0{open}")).await?;
-
     let mut connect_by = Some(started + options.connect_timeout);
     let life_by = started + options.max_lifetime;
+    match tokio::time::timeout_at(life_by.min(started + options.connect_timeout), send_text(&mut socket, format!("0{open}"))).await {
+        Ok(result) => result?,
+        Err(_) => return Ok(()),
+    }
     let mut token_by: Option<Instant> = None;
     let mut connected_token: Option<String> = None;
     let mut socket_sid: Option<String> = None;
@@ -293,7 +295,11 @@ where
                 return Ok(());
             }
             _ = pending_until(ping_at) => {
-                send_text(&mut socket, "2".to_owned()).await?;
+                let deadline = life_by.min(token_by.unwrap_or(life_by)).min(connect_by.unwrap_or(life_by));
+                match tokio::time::timeout_at(deadline, send_text(&mut socket, "2".to_owned())).await {
+                    Ok(result) => result?,
+                    Err(_) => return Ok(()),
+                }
                 ping_at = None;
                 pong_by = Some(Instant::now() + options.ping_timeout);
                 continue;
@@ -308,11 +314,20 @@ where
             Some(Err(WsError::ConnectionClosed | WsError::AlreadyClosed)) => return Ok(()),
             Some(Err(error)) => return Err(error),
             Some(Ok(Message::Text(text))) => text.to_string(),
-            Some(Ok(Message::Close(frame))) => {
-                let _ = tokio::time::timeout(CLOSE_TIMEOUT, socket.send(Message::Close(frame))).await;
+            Some(Ok(Message::Close(_))) => {
+                let _ = tokio::time::timeout(CLOSE_TIMEOUT, socket.flush()).await;
                 return Ok(());
             }
-            Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
+            Some(Ok(Message::Ping(_))) => {
+                // Flush Tungstenite\'s queued pong within the current lifetime.
+                let deadline = life_by.min(token_by.unwrap_or(life_by)).min(connect_by.unwrap_or(life_by));
+                match tokio::time::timeout_at(deadline.min(Instant::now() + WRITE_TIMEOUT), socket.flush()).await {
+                    Ok(result) => result?,
+                    Err(_) => return Ok(()),
+                }
+                continue;
+            }
+            Some(Ok(Message::Pong(_))) => continue,
             Some(Ok(_)) => {
                 close(&mut socket, CloseCode::Unsupported, "binary packets are not supported").await;
                 return Ok(());
@@ -609,6 +624,18 @@ mod tests {
         assert!(matches!(next, Message::Close(_)), "no success or failure receipt may be invented");
         tokio::time::timeout(Duration::from_secs(1), server).await.unwrap().unwrap().unwrap();
         assert_eq!(dropped.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn websocket_control_frames_are_flushed_before_disconnect() {
+        let mut harness = connected(options()).await;
+        harness.client.send(Message::Ping(vec![1, 2, 3].into())).await.unwrap();
+        let pong = tokio::time::timeout(Duration::from_secs(1), harness.client.next()).await.unwrap().unwrap().unwrap();
+        assert!(matches!(pong, Message::Pong(payload) if payload.as_ref() == &[1u8, 2, 3]));
+        harness.client.send(Message::Close(None)).await.unwrap();
+        let close = tokio::time::timeout(Duration::from_secs(1), harness.client.next()).await.unwrap();
+        assert!(matches!(close, Some(Ok(Message::Close(_)))));
+        tokio::time::timeout(Duration::from_secs(1), harness.server).await.unwrap().unwrap().unwrap();
     }
 
     #[test]
