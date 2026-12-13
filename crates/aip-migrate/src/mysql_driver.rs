@@ -1241,6 +1241,16 @@ mod tests {
     }
 
     #[test]
+    fn connection_timeout_settings_are_bounded_and_fail_closed() {
+        let base = "mysql://reader:secret@localhost/facereview?";
+        for query in ["connect_timeout=0", "connect_timeout=31", "connect_timeout=invalid", "connect_timeout=18446744073709551615", "connect_timeout=2&connect-timeout=3"] {
+            assert!(MysqlDriverConfig::parse_url(&format!("{base}{query}")).is_err(), "{query}");
+        }
+        assert_eq!(MysqlDriverConfig::parse_url(&format!("{base}connect_timeout=1")).unwrap().connect_timeout_ms, 1000);
+        assert_eq!(MysqlDriverConfig::parse_url(&format!("{base}connect_timeout=30")).unwrap().connect_timeout_ms, 30000);
+    }
+
+    #[test]
     fn mysql_driver_config_uses_optional_tls_and_pool_settings() {
         let config =
             MysqlDriverConfig::parse_url("mysql://reader:secret@db.example/facereview?sslmode=verify-full&pool_min=2&pool_max=7&connect_timeout=3")
