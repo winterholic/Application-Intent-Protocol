@@ -73,5 +73,36 @@ async fn the_same_key_from_two_principals_runs_twice_and_replays_only_to_its_own
     assert_eq!(reused["code"], "WIRE.IDEMPOTENCY_MISMATCH", "{reused}");
     assert_eq!(hits(8).await, 2);
 
+    // An independent connection must immediately acquire the same transaction lock
+    // after a replay or refusal returns; do not poll or wait for asynchronous cleanup.
+    let cleanup_key = format!("{schema}-cleanup");
+    let first = apply(&mut db, &facts, 1, &cleanup_key, "7").await;
+    assert_eq!(first["ok"], true, "{first}");
+    let replay = apply(&mut db, &facts, 1, &cleanup_key, "7").await;
+    assert_eq!(replay["replayed"], true, "{replay}");
+    assert_lock_released(&setup, &cleanup_key).await;
+    let mismatch = apply(&mut db, &facts, 1, &cleanup_key, "8").await;
+    assert_eq!(mismatch["code"], "WIRE.IDEMPOTENCY_MISMATCH", "{mismatch}");
+    assert_lock_released(&setup, &cleanup_key).await;
+
+    let refused_key = format!("{schema}-missing");
+    let refused = apply(&mut db, &facts, 1, &refused_key, "999").await;
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert_lock_released(&setup, &refused_key).await;
+    let stored: i64 = setup
+        .query_one(format!("SELECT count(*) FROM {schema}.aip_idem WHERE principal=$1 AND key=$2").as_str(), &[&"actor:1", &refused_key])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(stored, 0, "a refused write must not leave a journal claim");
+    assert_eq!(hits(7).await, 3);
+    assert_eq!(hits(8).await, 2);
+
     setup.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
+}
+
+async fn assert_lock_released(observer: &tokio_postgres::Client, key: &str) {
+    let lock_key = format!("actor:1:{key}");
+    let acquired: bool = observer.query_one("SELECT pg_try_advisory_xact_lock(hashtext($1))", &[&lock_key]).await.unwrap().get(0);
+    assert!(acquired, "the completed request still holds its transaction advisory lock");
 }
