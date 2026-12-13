@@ -1322,12 +1322,15 @@ impl MysqlJobs {
             .await
             .map_err(db)?;
         if !matches!(state.as_deref(), Some("RUNNING" | "CANCEL_REQUESTED")) {
-            if let Some(expected) = expected {
-                if let Some(observed) = self.settlement_receipt(tx, lease).await? {
-                    if settlement_receipt_matches(expected, &observed, lease) {
-                        return Ok(());
-                    }
-                }
+            let matched = match expected {
+                Some(expected) => self
+                    .settlement_receipt(tx, lease)
+                    .await?
+                    .is_some_and(|observed| settlement_receipt_matches(expected, &observed, lease)),
+                None => false,
+            };
+            if matched {
+                return Ok(());
             }
             return Err("WIRE.LEASE_LOST");
         }
@@ -1407,10 +1410,13 @@ impl MysqlJobs {
             let mut cursor = 0;
             loop {
                 let start = next_sweep_start(&mut cursor, self.triggers.messages.len());
-                if !self.triggers.messages.is_empty() {
-                    if let Err(code) = bounded_maintenance(self.relay_messages(worker, start)).await {
-                        eprintln!("{}", json!({"event":"message_relay_failed","code":code}));
-                    }
+                let result = if self.triggers.messages.is_empty() {
+                    Ok(())
+                } else {
+                    bounded_maintenance(self.relay_messages(worker, start)).await
+                };
+                if let Err(code) = result {
+                    eprintln!("{}", json!({"event":"message_relay_failed","code":code}));
                 }
                 tokio::time::sleep(OUTBOX_TICK).await;
             }
@@ -1419,10 +1425,13 @@ impl MysqlJobs {
             let mut cursor = 0;
             loop {
                 let start = next_sweep_start(&mut cursor, self.triggers.outbox.len());
-                if !self.triggers.outbox.is_empty() {
-                    if let Err(code) = bounded_maintenance(self.relay_outbox(start)).await {
-                        eprintln!("{}", json!({"event":"outbox_relay_failed","code":code}));
-                    }
+                let result = if self.triggers.outbox.is_empty() {
+                    Ok(())
+                } else {
+                    bounded_maintenance(self.relay_outbox(start)).await
+                };
+                if let Err(code) = result {
+                    eprintln!("{}", json!({"event":"outbox_relay_failed","code":code}));
                 }
                 tokio::time::sleep(OUTBOX_TICK).await;
             }
@@ -2131,10 +2140,8 @@ impl JobHost {
                 Err(_) if prior_nested_uncertain && !pure_nested_operation(operation) => return Err("WIRE.WORKER_FAILED"),
                 Err(_) => Err(Reject { code: "WIRE.WORKER_FAILED", msg: "nested worker execution failed".into() }),
             };
-            if let Err(error) = &output {
-                if let Some(code) = spike_v6_transport::relational_jobs::nested_unresolved_code(error.code) {
-                    return Err(code);
-                }
+            if let Some(code) = output.as_ref().err().and_then(|error| spike_v6_transport::relational_jobs::nested_unresolved_code(error.code)) {
+                return Err(code);
             }
             let mut fenced = rt.begin(&self.grant).await?;
             let tx = fenced.as_mut().map_err(db)?;
