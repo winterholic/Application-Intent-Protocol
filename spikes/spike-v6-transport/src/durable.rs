@@ -1971,19 +1971,19 @@ impl Host {
             }
             // Keep the exact verified marker across key rotation and retries.
             digest = stored_digest;
-            if row.get::<_, String>(1) == "SUCCEEDED" {
-                let output = row.get(2);
+            let state: String = row.get(1);
+            if state == "SUCCEEDED" {
+                let output = crate::relational_jobs::checked_effect_receipt(&state, row.try_get(2).map_err(|_| "WIRE.EFFECT_UNKNOWN")?)?;
                 commit_active_read(tx, &s, &self.lease).await?;
                 let _ = db.release().await;
                 return Ok(output);
             }
-            let state: String = row.get(1);
             if !matches!(state.as_str(), "FAILED" | "PENDING" | "UNKNOWN") {
                 return Err("WIRE.EFFECT_UNKNOWN");
             }
             let mut reopened_safe_failure = false;
             if state == "FAILED" {
-                let result: Value = row.get(2);
+                let result = crate::relational_jobs::checked_effect_receipt(&state, row.try_get(2).map_err(|_| "WIRE.EFFECT_UNKNOWN")?)?;
                 if (op == "jobs" && retryable_nested_journal_result(&self.facts["operations"][name], &result))
                     || (op == "http" && retryable_http_journal_result(&result, webhook, query))
                 {
@@ -2001,7 +2001,7 @@ impl Host {
                     }
                     reopened_safe_failure = true;
                 } else {
-                    let code = result["code"].as_str().unwrap_or("");
+                    let code = result["code"].as_str().ok_or("WIRE.EFFECT_UNKNOWN")?;
                     let code = match op {
                         "jobs" => nested_error(code),
                         "apply" | "create" => data_error(code),
