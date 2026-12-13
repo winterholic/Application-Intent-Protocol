@@ -485,6 +485,16 @@ async fn outbound_webhook_rejects_invalid_delivery_id_before_network() {
     for id in ["", "bad\nheader", "bad\rheader"] {
         assert_eq!(broker.deliver_webhook("subscriber", "http://127.0.0.1:1/", &json!({}), id).await, Err(Error::DestinationRejected));
     }
+    let oversized = json!({"text":"x".repeat(1024)});
+    for url in ["http://example.invalid/", "https://user:secret@example.invalid/", "https://example.invalid/#fragment"] {
+        assert_eq!(broker.deliver_webhook("subscriber", url, &oversized, "valid-id").await, Err(Error::DestinationRejected));
+    }
+    // A valid HTTPS URL with a deliberately unresolvable domain must fail on
+    // payload size, not depend on DNS availability or destination resolution.
+    assert_eq!(
+        broker.deliver_webhook("subscriber", "https://example.invalid/", &oversized, "valid-id").await,
+        Err(Error::RequestTooLarge)
+    );
 }
 
 #[test]
