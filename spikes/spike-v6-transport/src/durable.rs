@@ -1280,11 +1280,17 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
         }
     };
     let admitted = tokio::time::timeout(HEARTBEAT_OUTAGE_TOLERANCE, async {
+        crate::relational_jobs::check_job_grant_identity(&grant, lease.actor, &lease.owner)?;
         let mut db = connect(&rt).await?;
         let tx = db.transaction().await.map_err(db_error)?;
         guard(&tx, &rt, &grant).await?;
         locked_lease(&tx, &rt, &lease).await?;
-        if lease.deployment != rt.deployment.as_ref().unwrap().expected_digest || lease.implementation != bundle(&rt)? {
+        if lease.deployment != rt.deployment.as_ref().unwrap().expected_digest
+            || lease.contract != spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, wire)
+        {
+            return Err("WIRE.DEPLOYMENT_CHANGED");
+        }
+        if lease.implementation != bundle(&rt)? {
             return Err("WIRE.IMPLEMENTATION_CHANGED");
         }
         let caller = authorize(&tx, &facts, &lease.operation, &lease.input, lease.actor, wire).await?;
@@ -1629,7 +1635,14 @@ async fn settle_attempt(
     }
     let checked = async {
         locked_lease(&tx, rt, lease).await?;
-        guard(&tx, rt, grant.ok_or("WIRE.UNAUTHENTICATED")?).await?;
+        let grant = grant.ok_or("WIRE.UNAUTHENTICATED")?;
+        crate::relational_jobs::check_job_grant_identity(grant, lease.actor, &lease.owner)?;
+        guard(&tx, rt, grant).await?;
+        if lease.deployment != rt.deployment.as_ref().ok_or("WIRE.NOT_AVAILABLE")?.expected_digest
+            || lease.contract != spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire)
+        {
+            return Err("WIRE.DEPLOYMENT_CHANGED");
+        }
         if bundle(rt)? != lease.implementation {
             return Err("WIRE.IMPLEMENTATION_CHANGED");
         }
@@ -1858,6 +1871,7 @@ fn unsupported_encrypted_job_write(facts: &Value, op: &str, name: &str, input: &
 
 impl Host {
     async fn authorize_active(&self, tx: &tokio_postgres::Transaction<'_>) -> Result<Caller> {
+        crate::relational_jobs::check_job_grant_identity(&self.grant, self.lease.actor, &self.lease.owner)?;
         authorize_chain(tx, &self.facts, &self.lease.operation, &self.lease.input, &self.nested_authorizations, self.lease.actor, self.wire).await
     }
 
