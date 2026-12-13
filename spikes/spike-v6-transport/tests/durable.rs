@@ -440,6 +440,46 @@ operation job http_hold {
             assert_eq!(echo_count.load(Ordering::SeqCst), 2, "a corrupted receipt must not cause another provider request");
         }
 
+        // A well-formed stored grant must still belong to this run, and a
+        // stale contract must not start a worker under a different contract.
+        for (label, field, replacement, expected) in [
+            ("actor", "grant_data", "jsonb_set(grant_data,'{actor_id}','2'::jsonb)", "WIRE.UNAUTHENTICATED"),
+            ("subject", "grant_data", "jsonb_set(grant_data,'{subject}','\"other\"'::jsonb)", "WIRE.UNAUTHENTICATED"),
+            ("contract", "contract_digest", "'stale-contract'", "WIRE.DEPLOYMENT_CHANGED"),
+        ] {
+            let queued = post(
+                server.address,
+                "/jobs/enqueue",
+                "owner",
+                &fp,
+                json!({"operation":"http_echo","input":{"text":"hello"},"key":format!("binding-{lang:?}-{label}"),"delayMs":60000}),
+            )
+            .await;
+            assert_eq!(queued["ok"], true, "{queued}");
+            let id = queued["run"]["id"].as_str().unwrap();
+            db.execute(
+                &format!("UPDATE {schema}.aip_jobs SET {field}={replacement},next_run_at=clock_timestamp() WHERE id::text=$1"),
+                &[&id],
+            )
+            .await
+            .unwrap();
+            let settled = tokio::time::timeout(Duration::from_secs(15), async {
+                loop {
+                    let row =
+                        db.query_one(&format!("SELECT state,error,output FROM {schema}.aip_jobs WHERE id::text=$1"), &[&id]).await.unwrap();
+                    if row.get::<_, String>(0) == "FAILED" {
+                        break row;
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            })
+            .await
+            .expect("invalid stored binding must settle without starting a worker");
+            assert_eq!(settled.get::<_, Option<String>>(1).as_deref(), Some(expected));
+            assert!(settled.get::<_, Option<Value>>(2).is_none());
+            assert_eq!(echo_count.load(Ordering::SeqCst), 2, "binding refusal must precede provider dispatch");
+        }
+
         // Recreate a previously attempted job with an unresolved journal, then
         // refuse admission before any worker can issue another provider request.
         // Exercise both a revoked principal and an unreadable stored grant.
