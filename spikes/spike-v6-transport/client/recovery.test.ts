@@ -194,3 +194,38 @@ test("discardPending cannot release an active write or its cache fence", async (
   assert.deepEqual(client.pending(), []);
   assert.equal((await client.read(query)).stored, true);
 });
+
+test("retryPending skips records discarded or recovered while an earlier retry waits", async () => {
+  let release!: () => void;
+  let entered!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  let offline = true;
+  const calls: string[] = [];
+  const client = connect("http://spike.invalid", "session", async (_url, options) => {
+    const { key } = JSON.parse(String(options?.body));
+    calls.push(key);
+    if (offline) throw new TypeError("lost response");
+    if (key === "first") {
+      entered();
+      await gate;
+    }
+    return reply({ ok: true, changed: [1], unchanged: [], tags: ["MemberAlarm"], replayed: true });
+  });
+  for (const key of ["first", "discarded", "recovered"]) {
+    await assert.rejects(client.apply(request, { key, retries: 0 }), WriteUnsettled);
+  }
+  offline = false;
+  const batch = client.retryPending();
+  await started;
+  try {
+    assert.equal(client.discardPending("discarded"), true);
+    assert.equal((await client.apply(request, { key: "recovered", retries: 0 })).replayed, true);
+  } finally {
+    release();
+    await batch;
+  }
+  assert.deepEqual((await batch).map(result => result.key), ["first"]);
+  assert.deepEqual(calls, ["first", "discarded", "recovered", "first", "recovered"]);
+  assert.deepEqual(client.pending(), []);
+});
