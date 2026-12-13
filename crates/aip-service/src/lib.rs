@@ -955,6 +955,10 @@ fn migrate_database_url(config: &Config) -> Result<String, Value> {
 }
 
 fn write_binding(file: &Path, out: &Path, content: &str) -> Result<(), Value> {
+    publish_binding(file, out, content, false)
+}
+
+fn publish_binding(file: &Path, out: &Path, content: &str, new_only: bool) -> Result<(), Value> {
     let source = file.canonicalize().map_err(|_| error("SOURCE_IO", "정의 경로 확인 실패"))?;
     if let Ok(target) = out.canonicalize() {
         let mut conflict = source == target;
@@ -973,11 +977,41 @@ fn write_binding(file: &Path, out: &Path, content: &str) -> Result<(), Value> {
     let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| error("OUTPUT_IO", "시계 오류"))?.as_nanos();
     let tmp = directory.join(format!(".aip-gen-{}-{nonce}.tmp", std::process::id()));
     let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&tmp).map_err(|_| error("OUTPUT_IO", "출력 임시 파일 생성 실패"))?;
-    let result = f.write_all(content.as_bytes()).and_then(|_| f.sync_all()).and_then(|_| fs::rename(&tmp, out));
-    if result.is_err() {
+    let result = f.write_all(content.as_bytes()).and_then(|_| f.sync_all());
+    drop(f);
+    let result = result.and_then(|_| {
+        if new_only {
+            // Atomic no-clobber publication on the same filesystem. A file
+            // created after preflight must never be replaced by introspect.
+            fs::hard_link(&tmp, out)
+        } else {
+            fs::rename(&tmp, out)
+        }
+    });
+    if new_only || result.is_err() {
         let _ = fs::remove_file(&tmp);
     }
-    result.map_err(|_| error("OUTPUT_IO", "생성 계약 교체 실패"))
+    result.map_err(|e| {
+        if new_only && e.kind() == std::io::ErrorKind::AlreadyExists {
+            error("OUTPUT_EXISTS", "introspect 출력 파일은 새 경로여야 함")
+        } else {
+            error("OUTPUT_IO", "생성 계약 교체 실패")
+        }
+    })
+}
+
+/// Resolve the parent (including aliases) and reject any existing directory
+/// entry, even a dangling symlink. No database access is needed for this check.
+fn new_output_path(path: &Path) -> Result<PathBuf, Value> {
+    let name = path.file_name().ok_or_else(|| error("OUTPUT_IO", "출력 파일 이름이 필요함"))?;
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let parent = parent.canonicalize().map_err(|_| error("OUTPUT_IO", "출력 디렉터리 확인 실패"))?;
+    let target = parent.join(name);
+    match fs::symlink_metadata(&target) {
+        Ok(_) => Err(error("OUTPUT_EXISTS", "introspect 출력 파일은 새 경로여야 함")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(target),
+        Err(_) => Err(error("OUTPUT_IO", "출력 경로 확인 실패")),
+    }
 }
 
 /// The extensions and operations the definition implements in a Node or Python worker. A packager reads this to refuse an app
@@ -1260,7 +1294,7 @@ fn read_index_diagnostics(facts: &Value, request: &Value) -> Value {
             };
             let mut suggest = |field: &str, kind: &str, reason: &str| {
                 // A unique btree prefix does not cover a full-text GIN expression.
-                let declared_prefix = rf["unique"].as_array().into_iter().flatten().any(|cols| cols[0].as_str() == Some(field));
+                let declared_prefix = rf["unique"].as_array().into_iter().flatten().any(|cols| cols.get(0).and_then(Value::as_str) == Some(field));
                 if (kind != "btree" || !declared_prefix)
                     && !candidates.iter().any(|candidate: &Value| candidate["field"] == field && candidate["kind"] == kind)
                 {
@@ -1385,17 +1419,22 @@ pub async fn run(command: Command) -> Result<Value, Value> {
         }
         Command::Introspect { config, source_schema, out, mapping_out } => {
             let c = configuration_for_introspection(&config)?;
-            if out.exists() || mapping_out.exists() || out == mapping_out {
-                return Err(error("OUTPUT_EXISTS", "introspect 출력 파일은 새 경로여야 함"));
+            let definition_path = new_output_path(&out)?;
+            let mapping_path = new_output_path(&mapping_out)?;
+            if definition_path == mapping_path {
+                return Err(error("OUTPUT_EXISTS", "introspect 출력 파일은 서로 다른 새 경로여야 함"));
             }
             let url = database_url(&c)?;
             let discovered = aip_migrate::external::introspect_with_ca(&url, &source_schema, c.database_ca_file.as_deref()).await?;
-            write_binding(
-                &config,
-                &mapping_out,
-                &serde_json::to_string_pretty(&discovered["mapping"]).map_err(|_| error("OUTPUT_IO", "mapping 직렬화 실패"))?,
-            )?;
-            write_binding(&config, &out, discovered["definition"].as_str().unwrap())?;
+            let mapping = serde_json::to_string_pretty(&discovered["mapping"]).map_err(|_| error("OUTPUT_IO", "mapping 직렬화 실패"))?;
+            let definition = discovered["definition"].as_str().ok_or_else(|| error("OUTPUT_IO", "introspect 정의 결과 누락"))?;
+            publish_binding(&config, &mapping_path, &mapping, true)?;
+            if let Err(mut failure) = publish_binding(&config, &definition_path, definition, true) {
+                // Two separate directory entries are not a single atomic
+                // transaction. Never remove a potentially replaced file.
+                failure["reason"] = json!("MAPPING_ALREADY_PUBLISHED");
+                return Err(failure);
+            }
             Ok(
                 json!({"ok":true,"structureDigest":discovered["structureDigest"],"definition":out,"mapping":mapping_out,"authorization":"deny-all; review before exposing read/write"}),
             )
@@ -1498,10 +1537,9 @@ async fn rekey_cli(config: Config, options_path: PathBuf) -> Result<Value, Value
         .ok_or_else(|| error("ENCRYPTION_CONFIG_REQUIRED", "rekey를 실행하려면 service.json에 encryption 설정이 필요함"))?;
     kek_config.validate().map_err(|e| error("INVALID_ENCRYPTION_CONFIG", &e.to_string()))?;
 
-    let options_data = fs::read_to_string(&options_path)
-        .map_err(|e| error("INVALID_OPTIONS", &format!("rekey options 파일({options_path:?})을 읽을 수 없음: {e}")))?;
+    let options_data = read_bounded(&options_path, SOURCE_BYTES, "INVALID_OPTIONS")?;
     let options: encryption_runtime::RekeyOptions =
-        serde_json::from_str(&options_data).map_err(|e| error("INVALID_OPTIONS", &format!("rekey options JSON 형식 오류: {e}")))?;
+        serde_json::from_str(&options_data).map_err(|e| json_error("INVALID_OPTIONS", "rekey options JSON 형식 오류", &e))?;
 
     // 1. Validate options structure BEFORE any database connection
     options.validate().map_err(|e| error("INVALID_OPTIONS", &e.to_string()))?;
@@ -1980,7 +2018,7 @@ fn require_built_features_mode(config: &Config, gate: Gate) -> Result<(), Value>
         } else if gate != Gate::CatalogOnly && wants_mysql {
             return Err(error(
                 "DB_ADAPTER_UNSUPPORTED",
-                "MySQL/MariaDB adapter는 현재 catalog introspection만 지원되며 CLI/서빙/마이그레이션 런타임은 아직 구현되지 않음",
+                "이 명령은 PostgreSQL 전용임. MySQL feature 빌드는 introspect/adopt-external/principal/serve의 별도 경로만 제공하며 MariaDB는 catalog introspection만 허용함",
             ));
         }
     }
@@ -2635,7 +2673,7 @@ mod managed_config_tests {
 
     #[cfg(feature = "mysql")]
     #[test]
-    fn mysql_feature_allows_catalog_only_configuration_but_not_service_runtime() {
+    fn mysql_feature_allows_catalog_and_runtime_gate_but_not_postgres_only_commands() {
         let config: Config = serde_json::from_value(json!({
             "schema": "aip_test",
             "auth": {"issuer": "https://issuer.example", "audience": "aip", "jwks": {"kind": "file", "path": "jwks.json"}},
@@ -2643,7 +2681,10 @@ mod managed_config_tests {
         }))
         .unwrap();
         assert!(require_built_features_for_introspection(&config).is_ok());
-        assert_eq!(require_built_features(&config).unwrap_err()["code"], "DB_ADAPTER_UNSUPPORTED");
+        assert!(require_built_features_mode(&config, Gate::MysqlRuntime).is_ok());
+        let rejected = require_built_features(&config).unwrap_err();
+        assert_eq!(rejected["code"], "DB_ADAPTER_UNSUPPORTED");
+        assert!(rejected["message"].as_str().unwrap().contains("adopt-external/principal/serve"));
     }
 
     #[cfg(not(feature = "mysql"))]
