@@ -315,14 +315,18 @@ pub fn public_write_preflight(facts: &Value, req: &Value, wire: IdWire) -> Resul
     let mut summary = if req.get("atomic").is_some() {
         let ops = bundle_ops(req)?;
         let plan = bundle_plan(facts, ops, &knobs, wire)?;
-        let kinds: Vec<_> = ops.iter().map(|op| {
-            if op.get("apply").is_some() { "apply" } else if op.get("compose").is_some() { "compose" } else { "create" }
-        }).collect();
+        let mut kinds = Vec::with_capacity(plan.len());
+        for op in ops {
+            let kind = if op.get("apply").is_some() { "apply" } else if op.get("compose").is_some() { "compose" } else { "create" };
+            kinds.push(kind);
+        }
         json!({"kind":"atomic","operationCount":plan.len(),"operationKinds":kinds})
     } else if req.get("compose").is_some() {
         let plan = compose_plan(facts, req, wire)?;
-        let kinds: Vec<_> = req["steps"].as_array().into_iter().flatten()
-            .map(|step| if step.get("transition").is_some() { "transition" } else { "create" }).collect();
+        let mut kinds = Vec::with_capacity(plan.steps.len());
+        for step in req["steps"].as_array().into_iter().flatten() {
+            kinds.push(if step.get("transition").is_some() { "transition" } else { "create" });
+        }
         json!({"kind":"compose","targetCount":plan.ids.len(),"stepCount":plan.steps.len(),"stepKinds":kinds})
     } else {
         let object = req.as_object().ok_or_else(|| Reject { code: "WIRE.BAD_REQUEST", msg: "request must be an object".into() })?;
