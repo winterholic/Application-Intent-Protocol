@@ -625,13 +625,13 @@ impl Relay {
         if lease_ms < i64::try_from(timeout.as_millis()).unwrap_or(i64::MAX).saturating_add(500) {
             return Err(RelayError::InvalidLease);
         }
-        let Some(lease) = store.claim(db, owner, queue, worker, lease_ms).await.map_err(|_| RelayError::MessageStore)? else {
+        let Some(lease) = bounded_store(timeout, store.claim(db, owner, queue, worker, lease_ms)).await? else {
             return Ok(RelayOutcome::Empty);
         };
         let publication = self.publish(provider, &route.destination, &lease).await;
         match publication {
             Ok(()) => {
-                if store.ack(db, &lease).await.map_err(|_| RelayError::MessageStore)? {
+                if bounded_store(timeout, store.ack(db, &lease)).await? {
                     Ok(RelayOutcome::Published { message_id: lease.id })
                 } else {
                     Ok(RelayOutcome::PublishedAfterLeaseExpired { message_id: lease.id })
@@ -639,7 +639,7 @@ impl Relay {
             }
             Err(failure) => {
                 let delay = relay_backoff_ms(lease.deliveries);
-                let lease_released = store.retry_transport_after(db, &lease, delay).await.map_err(|_| RelayError::MessageStore)?;
+                let lease_released = bounded_store(timeout, store.retry_transport_after(db, &lease, delay)).await?;
                 Ok(RelayOutcome::RetryScheduled { message_id: lease.id, failure, lease_released })
             }
         }
@@ -736,7 +736,7 @@ impl Relay {
                     .flatten()
                     .and_then(|payload| imported_message(route, &key, payload).ok());
                 let rejected = match new {
-                    Some(new) => match insert_in_transaction(db, store, new).await {
+                    Some(new) => match bounded_import(*timeout, insert_in_transaction(db, store, new)).await {
                         Ok(()) => false,
                         Err(RelayError::ImportRejected) => true,
                         Err(error) => return Err(error),
@@ -772,7 +772,7 @@ impl Relay {
                     .flatten()
                     .and_then(|payload| imported_message(route, &key, payload).ok());
                 let rejected = match new {
-                    Some(new) => match insert_in_transaction(db, store, new).await {
+                    Some(new) => match bounded_import(*timeout, insert_in_transaction(db, store, new)).await {
                         Ok(()) => false,
                         Err(RelayError::ImportRejected) => true,
                         Err(error) => {
@@ -803,6 +803,19 @@ impl Relay {
             _ => Err(RelayError::InvalidConfiguration),
         }
     }
+}
+
+// A dropped database future may still have executed. Let the caller discard the
+// connection; do not fabricate a lease release, successful import or ACK.
+async fn bounded_store<T, E>(timeout: Duration, operation: impl std::future::Future<Output = Result<T, E>>) -> Result<T, RelayError> {
+    match tokio::time::timeout(timeout, operation).await {
+        Ok(Ok(value)) => Ok(value),
+        _ => Err(RelayError::MessageStore),
+    }
+}
+
+async fn bounded_import(timeout: Duration, operation: impl std::future::Future<Output = Result<(), RelayError>>) -> Result<(), RelayError> {
+    tokio::time::timeout(timeout, operation).await.unwrap_or(Err(RelayError::MessageStore))
 }
 
 fn kafka_commit_offsets(topic: &str, partition: i32, offset: i64) -> Result<TopicPartitionList, RelayError> {
@@ -952,6 +965,21 @@ fn kafka_client_config(config: &KafkaConfig) -> ClientConfig {
 #[cfg(test)]
 mod quarantine_tests {
     use super::*;
+    #[tokio::test]
+    async fn database_timeout_is_not_a_success_or_a_poison_payload() {
+        let timeout = Duration::from_millis(10);
+        assert_eq!(bounded_store(timeout, async { Ok::<_, ()>(7) }).await, Ok(7));
+        assert_eq!(
+            bounded_store(timeout, std::future::pending::<Result<(), ()>>()).await,
+            Err(RelayError::MessageStore)
+        );
+        assert_eq!(
+            bounded_import(timeout, std::future::pending::<Result<(), RelayError>>()).await,
+            Err(RelayError::MessageStore)
+        );
+        assert_eq!(bounded_import(timeout, async { Err(RelayError::ImportRejected) }).await, Err(RelayError::ImportRejected));
+    }
+
     #[test]
     fn kafka_commit_targets_exactly_the_next_offset() {
         let offsets = kafka_commit_offsets("source", 2, 41).unwrap();
