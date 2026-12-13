@@ -12,8 +12,9 @@ export function parseResults(unit, output) {
 
 export function scenarioResults(unit, output, exitStatus, required) {
   const rows = parseResults(unit, output);
+  const reported = rows.filter(row => row.status !== "INFO");
   const seen = new Set();
-  for (const row of rows.filter(row => row.status !== "INFO")) {
+  for (const row of reported) {
     if (seen.has(row.name)) {
       rows.push({ unit, status: "FAIL", name: "duplicate-scenario-result", detail: row.name });
       break;
@@ -23,14 +24,14 @@ export function scenarioResults(unit, output, exitStatus, required) {
   if (required !== undefined) {
     const names = new Set(required);
     if (names.size === 0 || names.size !== required.length) throw new Error("invalid required scenario manifest");
-    const observed = new Map(rows.filter(row => row.status !== "INFO").map(row => [row.name, row.status]));
+    const observed = new Map(reported.map(row => [row.name, row.status]));
     for (const name of names) {
       if (!observed.has(name) || observed.get(name) === "SKIP") {
         rows.push({ unit, status: "FAIL", name: "required-scenario-not-executed", detail: name });
       }
     }
     for (const name of observed.keys()) {
-      if (!names.has(name) && name !== "duplicate-scenario-result") {
+      if (!names.has(name)) {
         rows.push({ unit, status: "FAIL", name: "unexpected-scenario-result", detail: name });
       }
     }
