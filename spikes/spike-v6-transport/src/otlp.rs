@@ -873,6 +873,39 @@ mod tests {
         drop(exporter);
     }
 
+    #[tokio::test]
+    async fn collector_trace_rejection_is_counted_by_signal() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buffer = [0u8; 4096];
+            let _ = stream.read(&mut buffer).await.unwrap();
+            stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+        });
+        let trace_count = || {
+            crate::metrics::snapshot().otlp_signal_failures.into_iter().find(|(signal, _)| signal == "traces").unwrap().1
+        };
+        let before = trace_count();
+        let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(2)).build().unwrap();
+        let span = SpanData {
+            trace_id: "00000000000000000000000000000001".into(),
+            span_id: "0000000000000001".into(),
+            parent_span_id: None,
+            name: "collector-rejection".into(),
+            kind: 1,
+            start_time_nanos: 1,
+            end_time_nanos: 2,
+            attributes: vec![],
+            status_code: SpanStatusCode::Ok,
+            status_message: None,
+        };
+        send_traces(&client, &format!("http://{address}/v1/traces"), &HashMap::new(), vec![span]).await;
+        tokio::time::timeout(Duration::from_secs(3), task).await.unwrap().unwrap();
+        assert!(trace_count() > before);
+    }
+
     #[test]
     fn resource_identity_is_stable_and_contains_only_service_and_instance() {
         let attributes = resource_attributes();
