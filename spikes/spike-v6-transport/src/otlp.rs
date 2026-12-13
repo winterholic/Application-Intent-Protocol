@@ -12,7 +12,7 @@ use std::{
     collections::HashMap,
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc,
+        Arc, OnceLock,
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -228,6 +228,18 @@ pub fn random_span_id() -> String {
     }
 }
 
+// AIP counters are process-local. A distinct resource per process prevents
+// concurrent replicas or a restarted process from sharing a cumulative stream.
+// The ID is generated once; it contains no hostname, PID, tenant or secret.
+fn resource_attributes() -> Value {
+    static INSTANCE_ID: OnceLock<String> = OnceLock::new();
+    let instance = INSTANCE_ID.get_or_init(|| uuid::Uuid::new_v4().to_string());
+    json!([
+        {"key":"service.name","value":{"stringValue":"aip-service"}},
+        {"key":"service.instance.id","value":{"stringValue":instance}}
+    ])
+}
+
 fn to_otlp_value(val: &Value) -> Value {
     match val {
         Value::String(s) => json!({ "stringValue": s }),
@@ -333,9 +345,7 @@ async fn send_traces(client: &reqwest::Client, url: &str, headers: &HashMap<Stri
     let payload = json!({
         "resourceSpans": [{
             "resource": {
-                "attributes": [
-                    { "key": "service.name", "value": { "stringValue": "aip-service" } }
-                ]
+                "attributes": resource_attributes()
             },
             "scopeSpans": [{
                 "scope": {
@@ -700,9 +710,7 @@ async fn send_metrics(client: &reqwest::Client, url: &str, headers: &HashMap<Str
     let payload = json!({
         "resourceMetrics": [{
             "resource": {
-                "attributes": [
-                    { "key": "service.name", "value": { "stringValue": "aip-service" } }
-                ]
+                "attributes": resource_attributes()
             },
             "scopeMetrics": [{
                 "scope": {
@@ -752,6 +760,19 @@ mod tests {
         }
         let after = count().expect("scrape must expose the dropped-span counter");
         assert_eq!(after - before, 5000 - 4096);
+    }
+
+    #[test]
+    fn resource_identity_is_stable_and_contains_only_service_and_instance() {
+        let attributes = resource_attributes();
+        assert_eq!(attributes, resource_attributes());
+        let entries = attributes.as_array().unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0]["key"], "service.name");
+        assert_eq!(entries[0]["value"]["stringValue"], "aip-service");
+        assert_eq!(entries[1]["key"], "service.instance.id");
+        let instance = entries[1]["value"]["stringValue"].as_str().unwrap();
+        assert_eq!(uuid::Uuid::parse_str(instance).unwrap().get_version_num(), 4);
     }
 
     #[test]
