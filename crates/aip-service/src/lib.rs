@@ -3714,6 +3714,79 @@ mod binding_generation_tests {
     }
 
     #[test]
+    fn extension_explanation_uses_public_read_descriptor_and_native_input_validation() {
+        let source = include_str!("../../../spikes/spike-v1-fixture/fixture/recruitment.aip");
+        let mut facts = spike_v1_fixture::load_str(source, spike_v1_fixture::Form::A).unwrap().execution;
+        let name = "Recruitment.stats";
+        let report = explain_extension(&facts, name, Wire::Decimal, None).unwrap();
+        assert_eq!(report["kind"], "read");
+        assert_eq!(report["effect"], "none");
+        assert_eq!(report["deadlineMs"], 2000);
+        assert_eq!(report["contract"], definition_catalog(&facts, Wire::Decimal)["extensionDescriptors"][name]);
+        assert_eq!(report["inputValidated"], false);
+        assert_eq!(report["idempotencyKeyRequired"], false);
+        assert!(report.get("postgresIsolation").is_none());
+        let valid = json!({"clubId":"876543210987654321"});
+        let report = explain_extension(&facts, name, Wire::Decimal, Some(&valid)).unwrap();
+        assert_eq!(report["inputValidated"], true);
+        assert!(!report.to_string().contains("876543210987654321"));
+        assert!(!report.to_string().contains("recruitment.stats"));
+        for invalid in [Value::Null, json!({}), json!({"clubId":1}), json!({"clubId":"1","private-marker":true})] {
+            let rejected = explain_extension(&facts, name, Wire::Decimal, Some(&invalid)).unwrap_err();
+            assert_eq!(rejected["code"], "WIRE.BAD_VALUE");
+            assert!(!rejected.to_string().contains("private-marker"));
+        }
+        facts["resources"]["Recruitment"]["extensions"]["stats"]["internal"] = json!(true);
+        for input in [None, Some(&valid)] {
+            assert_eq!(explain_extension(&facts, name, Wire::Decimal, input).unwrap_err()["code"], "WIRE.NOT_EXPOSED");
+        }
+        assert_eq!(explain_extension(&facts, "private-marker", Wire::Decimal, None).unwrap_err()["code"], "WIRE.NOT_EXPOSED");
+    }
+
+    #[test]
+    fn extension_explanation_reuses_write_validation_and_isolation_without_invocation() {
+        let mut facts = fixture_facts();
+        let name = "VideoRequest.recommend";
+        let valid = json!({"user":"1","youtube_url_list":"private-marker"});
+        let report = explain_extension(&facts, name, Wire::Decimal, Some(&valid)).unwrap();
+        assert_eq!(report["kind"], "write");
+        assert_eq!(report["effect"], "db");
+        assert_eq!(report["deadlineMs"], 20000);
+        assert_eq!(report["contract"], definition_catalog(&facts, Wire::Decimal)["writeExtensionDescriptors"][name]);
+        assert_eq!(report["contractFingerprint"], definition_catalog(&facts, Wire::Decimal)["contractFingerprint"]);
+        assert_eq!(report["executionDigest"], spike_v1_fixture::digest(&facts));
+        assert_eq!(report["inputValidated"], true);
+        assert_eq!(report["idempotencyKeyRequired"], true);
+        for key in [
+            "executed",
+            "authorizationChecked",
+            "deploymentChecked",
+            "adapterChecked",
+            "workerChecked",
+            "outputValidated",
+            "requestEnvelopeChecked",
+            "idempotencyKeyChecked",
+            "dependenciesChecked",
+            "costMeasured",
+        ] {
+            assert_eq!(report[key], false, "{key}");
+        }
+        assert!(!report.to_string().contains("private-marker"));
+        assert!(!report.to_string().contains("slice14g_request"));
+        assert_eq!(explain_extension(&facts, name, Wire::Decimal, None).unwrap()["inputValidated"], false);
+        for invalid in [json!({}), json!({"user":"1","youtube_url_list":"x"}), json!({"user":1,"youtube_url_list":"private-marker"})] {
+            let rejected = explain_extension(&facts, name, Wire::Decimal, Some(&invalid)).unwrap_err();
+            assert_eq!(rejected["code"], "WIRE.BAD_VALUE");
+            assert!(!rejected.to_string().contains("private-marker"));
+        }
+        facts["resources"]["VideoRequest"]["exposeCreate"]["isolation"] = json!("serializable");
+        assert_eq!(explain_extension(&facts, name, Wire::Decimal, None).unwrap()["postgresIsolation"], "serializable");
+        assert_eq!(explain_extension(&facts, "User.startWatching", Wire::Decimal, None).unwrap_err()["code"], "WIRE.NOT_EXPOSED");
+        facts["resources"]["VideoRequest"]["extensions"]["recommend"]["effect"] = json!("none");
+        assert_eq!(explain_extension(&facts, name, Wire::Decimal, Some(&valid)).unwrap_err()["code"], "WIRE.NOT_EXPOSED");
+    }
+
+    #[test]
     fn operation_explanation_reuses_public_descriptor_without_claiming_execution() {
         let source = r#"
 actor principal
