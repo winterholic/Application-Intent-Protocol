@@ -18,6 +18,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { validateTestDsn } from "../../../test-support/postgres-guard.mjs";
 import { scenarioResults } from "./lib/results.mjs";
+import { requiredScenarios } from "./lib/required-scenarios.mjs";
 import { startServiceProcess, stopService } from "./lib/service-process.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -137,15 +138,9 @@ function startService(binary, appPath, configPath, env) {
 
 async function runUnit(unit, ctx) {
   const label = unit.label ?? `${unit.app}/${unit.lang}`;
+  const required = requiredScenarios[label];
+  assert.ok(Array.isArray(required) && required.length > 0, `Missing required scenarios for ${label}`);
   const appDir = join(here, unit.app);
-  if (unit.targetOnly) {
-    const checked = run(ctx.binary, ["service", "check", join(appDir, unit.definition)], { allowFail: true });
-    if (checked.status === 0) {
-      return [{ unit: label, status: "INFO", name: "target-definition", detail: "현재 바이너리가 목표 정의를 받아들인다. P0가 들어온 것이니 scenario.target.ts를 실행 대상으로 올린다" }];
-    }
-    const code = JSON.parse(checked.stdout || checked.stderr || "{}").diagnostics?.[0] ?? {};
-    return [{ unit: label, status: "SKIP", name: "target-scenarios(P0-A/B/C)", detail: `미실행: P0 미병합. 현재 check 결과 ${code.code ?? "?"} ${code.message ?? ""}`.trim() }];
-  }
   const work = join(ctx.temp, `${unit.app}-${unit.lang}-${randomUUID().slice(0, 8)}`);
   mkdirSync(work);
   const schema = `aip_expr_${unit.app}_${unit.lang}_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
@@ -200,7 +195,7 @@ async function runUnit(unit, ctx) {
       copyFileSync(join(appDir, unit.scenario), join(work, unit.scenario));
       result = run("python3", [join(work, unit.scenario)], { cwd: work, env: { ...scenarioEnv, PYTHONPATH: `${join(root, "product/python")}:${work}` }, timeout: 240_000, allowFail: true });
     }
-    out.push(...scenarioResults(label, result.stdout, result.status));
+    out.push(...scenarioResults(label, result.stdout, result.status, required));
     if (process.env.AIP_EXPR_VERBOSE) console.error(result.stderr);
     return out;
   } catch (error) {
@@ -213,7 +208,8 @@ async function runUnit(unit, ctx) {
         if (process.env.AIP_EXPR_VERBOSE) console.error(service.log());
       }
     } finally {
-      run("psql", [ctx.dsn, "-X", "-q", "-c", `DROP SCHEMA IF EXISTS ${schema} CASCADE`], { allowFail: true });
+      const cleanup = run("psql", [ctx.dsn, "-X", "-v", "ON_ERROR_STOP=1", "-q", "-c", `DROP SCHEMA IF EXISTS ${schema} CASCADE`], { allowFail: true });
+      if (cleanup.status !== 0) out.push({ unit: label, status: "FAIL", name: "schema-cleanup", detail: "test schema cleanup failed" });
     }
   }
 }
@@ -241,6 +237,7 @@ try {
   for await (const chunk of createReadStream(binary)) binaryHash.update(chunk);
   const binarySha256 = binaryHash.digest("hex");
   const binaryVersion = run(binary, ["--version"]);
+  const binaryBuild = run(binary, ["--version", "--verbose"]);
   const results = [];
   for (const unit of selected) {
     const rows = await runUnit(unit, { binary, dsn: pg.dsn, temp });
@@ -253,7 +250,7 @@ try {
   console.log(`DSN 대상: ${pg.container ? "전용 테스트 컨테이너" : "AIP_TEST_DATABASE_URL"}`);
   console.log(`revision: ${revision}${dirty ? " (+dirty)" : ""}, ${binaryVersion}, binary sha256=${binarySha256}, HTTP=aip service serve, SDK=@aip/sdk(tarball 설치)+python aip_sdk`);
   console.log(`합계: PASS ${count("PASS")} / FAIL ${count("FAIL")} / SKIP ${count("SKIP")}`);
-  if (option("--json")) writeFileSync(option("--json"), JSON.stringify({ revision, dirty, binarySha256, binaryVersion, version, units: selected.map(u => u.label ?? `${u.app}/${u.lang}`), results }, null, 2));
+  if (option("--json")) writeFileSync(option("--json"), JSON.stringify({ revision, dirty, binarySha256, binaryVersion, binaryBuild, version, units: selected.map(u => u.label ?? `${u.app}/${u.lang}`), requiredScenarios: Object.fromEntries(selected.map(u => { const label = u.label ?? `${u.app}/${u.lang}`; return [label, requiredScenarios[label]]; })), results }, null, 2));
   if (count("FAIL") > 0 || count("PASS") === 0) exitCode = 1;
 } catch (error) {
   console.error(error.stack ?? error);
