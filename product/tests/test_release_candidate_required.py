@@ -432,6 +432,39 @@ class EntryPointTest(unittest.TestCase):
         for pattern in PUBLISH_PATTERNS[:-1]:
             self.assertIsNone(re.search(pattern, self.SCRIPT.read_text()), pattern)
 
+    def test_capability_audit_is_a_required_fast_step_and_rejects_dangling_ids(self):
+        audit = Path("plan-docs/backend-capability")
+        report = audit / "checklist-progress.mjs"
+        ledger = audit / "framework-completeness-checklist-2026-12-06.md"
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.scratch_repo(directory)
+            (root / audit).mkdir(parents=True)
+            for path in (report, ledger):
+                (root / path).write_text((ROOT / path).read_text())
+            self.git(root, "add", "-A")
+            self.git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "audit")
+            plan = self.run_script(root, "--stage", "fast", "--list")
+            self.assertEqual(plan.returncode, 0, plan.stderr)
+            self.assertEqual(sum("capability-audit" in line for line in plan.stdout.splitlines()), 1)
+            self.assertIn(str(report), plan.stdout)
+            out = Path(directory) / "good"
+            result = self.run_script(root, "--stage", "fast", "--only", "capability-audit", "--out", str(out))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            record = json.loads((out / "result.json").read_text())
+            self.assertTrue(record["proven"])
+            self.assertEqual([(step["name"], step["status"]) for step in record["steps"]], [("capability-audit", "PASS")])
+            original = (root / ledger).read_text()
+            broken, count = re.subn(r"(?m)^([|] A01 [|].*?[|] )DATA-20/21,", r"\g<1>DATA-99,", original, count=1)
+            self.assertEqual(count, 1, "fixture must actually corrupt one historical mapping")
+            (root / ledger).write_text(broken)
+            self.git(root, "add", "-A")
+            self.git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "dangling work ID")
+            out = Path(directory) / "bad"
+            result = self.run_script(root, "--stage", "fast", "--only", "capability-audit", "--out", str(out))
+            self.assertEqual(result.returncode, 1, result.stdout)
+            self.assertIn("Unknown mapped work ID: DATA-99", result.stderr)
+            self.assertFalse(json.loads((out / "result.json").read_text())["proven"])
+
     def test_provenance_contract_runs_once_in_the_fast_path(self):
         plan = subprocess.run(["bash", str(self.SCRIPT), "--list"], capture_output=True, text=True, check=True).stdout
         test_path = "verification/1.0-consumers/test_provenance.py"

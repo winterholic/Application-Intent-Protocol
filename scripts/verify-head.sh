@@ -6,7 +6,7 @@
 #                          [--pg-port <port>] [--with-release-gate] [--list]
 #
 #   fast   no PostgreSQL: script syntax, workflow structure and the release-candidate gate tests, tooling unit tests, version
-#          consistency, cargo fmt, and the sema quick suites. Minutes; this is what Verify runs in CI as `head-fast`.
+#          consistency, capability-audit integrity, cargo fmt, and the sema quick suites. Minutes; this is what Verify runs in CI as `head-fast`.
 #   heavy  needs PostgreSQL 17: tools/verify.sh (fmt, clippy, every engine suite, SDK and package tests), the expressiveness
 #          consumer apps, the stable concurrency probes, worker isolation, semantic conformance and the SDK semantic e2e
 #          (D1/D2/D3/D4/D5 semantic cases).
@@ -57,6 +57,7 @@ add fast scripts-syntax "for f in tools/verify.sh scripts/*.sh; do bash -n \"\$f
 add fast workflow-structure "python3 -W error::ResourceWarning -m unittest product.tests.test_release_candidate_required product.tests.test_rust_lint_gate"
 add fast tooling-tests "python3 -W error::ResourceWarning -m unittest discover -s tools -p 'test_*.py' && python3 -W error::ResourceWarning -m unittest discover -s scripts -p 'test_*.py'"
 add fast versions "node scripts/check-versions.mjs"
+add fast capability-audit "node plan-docs/backend-capability/checklist-progress.mjs --self-test && node plan-docs/backend-capability/checklist-progress.mjs --json"
 add fast rust-format "cargo fmt --all --check"
 if (( ! skip_provenance_unit )); then
   add fast provenance-unit "python3 verification/1.0-consumers/test_provenance.py"

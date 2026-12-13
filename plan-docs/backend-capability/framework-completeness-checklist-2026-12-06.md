@@ -222,12 +222,12 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 | 기존 ID | 기능 | 과거 판정 | 신규 작업 연결 | 최신 실행 증거 |
 | --- | --- | --- | --- | --- |
 | A01 | CRUD | 부분 | DATA-20/21, APP-01 | 부분 실행 증거: V14/V16 — actual writes and protected physical delete; V20 — installed app CRUD/recovery paths |
-| A02 | 관계 조회 | 지원 | DATA-08/10 | 미검증 |
-| A03 | 조건·집계 | 부분 | DATA-01~07/14~16 | 미검증 |
+| A02 | 관계 조회 | 지원 | DATA-08/10 | 부분 실행 증거: V21/V22 — declared relation null predicates, nested target visibility |
+| A03 | 조건·집계 | 부분 | DATA-01~07/14~16 | 부분 실행 증거: V21/V22 — exact Decimal sum and aggregate policy oracle |
 | A04 | 검색·필터 | 부분 | DATA-12/13 | 부분 실행 증거: V18 — PG token search and visibility |
-| A05 | 정렬·페이지 | 지원 | DATA-09/11 | 미검증 |
+| A05 | 정렬·페이지 | 지원 | DATA-09/11 | 부분 실행 증거: V21/V22/V23 — relation sort and MySQL keyset pages |
 | A06 | Bulk | 부분 | DATA-20 | 부분 실행 증거: V11 — bundle/compose only; full bulk oracle not inferred; V18/V20 — failing bundles and two-row crash rollback |
-| A07 | 검증·변환 | 부분 | DATA-17/18/23 | 미검증 |
+| A07 | 검증·변환 | 부분 | DATA-17/18/23 | 부분 실행 증거: V21/V23 — typed nullable/Decimal/UUID and malformed cursor validation |
 | A08 | 트랜잭션 | 지원 | EXEC-03/07, APP-03 | 부분 실행 증거: V01/V08/V11 — rollback and commit classifications; V18/V20 — concurrent and crash atomicity |
 | A09 | 잠금·CAS | 부분 | EXEC-07, DATA-21 | 부분 실행 증거: V02/V09 — lease and quota CAS, not general lock API; V18 — serializable writes and contention |
 | A10 | 캐시 | 부분 | DATA-22 | 부분 실행 증거: V14/V16 — SDK cache only; server cache decision unchanged |
@@ -318,7 +318,7 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 | I11 | 버전·호환성 | 부분 | OPS-01/02 | 부분 실행 증거: V20 — old SDK rejected after migration and package rollback; coexistence unverified |
 | J01 | 계약 탐색 | 부분 | DX-01/02 | 미검증 |
 | J02 | 기능 카탈로그 | 부분 | DX-01 | 미검증 |
-| J03 | 선언 메타데이터 | 부분 | DX-02 | 미검증 |
+| J03 | 선언 메타데이터 | 부분 | DX-02 | 부분 실행 증거: V21 — generated SDK contracts and exact contract-header behavior; not full catalog |
 | J04 | 타입 호출 검증 | 지원 | OPS-06, DX-02 | 부분 실행 증거: V14/V16 — installed typed SDK; V20 — installed TS/Python 80 assertions |
 | J05 | 자동 발견 | 부분 | DX-01 | 미검증 |
 | J06 | 선택 최소화 | 부분 | DX-07/08 | 미검증 |
@@ -331,7 +331,7 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 
 ### 4-A-1. 고정 후보의 부분 실행 증거 (2026-12-13)
 
-모든 V 항목은 **`99ca4d4a7e941f5af1a4868826b418baa7ba1ffc`** 에서 실제로 통과한 시험 또는 명시된 하위 단계다. 전체 3차 후보는 실패했으므로 이 표는 최신 main 성공 판정, 기능 완료율, 출시 지원 변경이 아니다. 원래 105개 매핑과 추가 K01/K02의 분모를 유지한다. 동일 시험을 여러 기능에 연결하는 것은 추적용이며 기능 수나 시험 수로 중복 합산하지 않는다. 해당 시험 경로·실행 로그·한계를 함께 기록한다. 나머지는 미검증 유지.
+각 V 항목은 표에 명시된 고정 SHA에서 실제로 통과한 시험 또는 명시된 하위 단계다. 3차 후보는 실패했고 4차 후보는 아직 전체 판정 전이므로 이 표는 최신 main 성공 판정, 기능 완료율, 출시 지원 변경이 아니다. 원래 105개 매핑과 추가 K01/K02의 분모를 유지한다. 동일 시험을 여러 기능에 연결하는 것은 추적용이며 기능 수나 시험 수로 중복 합산하지 않는다. 해당 시험 경로·실행 로그·한계를 함께 기록한다. 나머지는 미검증 유지.
 
 | 증거 ID | 실행 SHA | 실행 로그 | 시험 소스/대상 | 실제 통과한 시험 | 한계 |
 | --- | --- | --- | --- | --- | --- |
@@ -355,6 +355,9 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 | V18 | `99ca4d4a7e941f5af1a4868826b418baa7ba1ffc` | [150752666367](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/49011816380/job/150752666367) | `spikes/spike-v6-transport/tests/concurrency_probe_http.rs`, `internal_upsert_journal.rs`; `spikes/spike-v2-read/tests/full_text.rs` | f1_failing_bundles_leave_nothing_behind_under_concurrency; i1/i2 same-key duplicates; i3 different-request race; i4 lost response replay; n1 increment bounds; e3 unique-create race; internal_upsert_journal_replays_once_and_cannot_be_replayed_by_public_apply; plain_token_search_respects_null_and_row_visibility | 12 selected concurrency probes plus separate full-text/internal-upsert tests; not public upsert approval or all workloads. |
 | V19 | `99ca4d4a7e941f5af1a4868826b418baa7ba1ffc` | [150752666201](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/49011816380/job/150752666201) | `crates/aip-auth/tests/jwt.rs`; deploy-checks TLS proxy and Keycloak 26.2.5 smoke | file_jwks_rotation_replaces_the_accepted_key; maps_verified_subject_to_existing_actor_and_checks_revocation_each_call; real Keycloak token accepted, wrong issuer/audience/profile/unbound/revoked refused; TLS /health, request IDs, SSE keepalive, WS Origin and first-frame auth | Real fixture IdP, not every provider or complete SDK/browser session recovery. |
 | V20 | `99ca4d4a7e941f5af1a4868826b418baa7ba1ffc` | [150752665936](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/49011816380/job/150752665936) | `verification/1.0-consumers/run.py`; artifact 16632184207 `independent-consumers.json` | Taskshare TS 22 + Python 16; Stockdesk TS 19 + Python 23 assertions, all pass. Both: SIGKILL after commit replay once; four timed two-row crash attempts with zero partial effects; DB connection termination recovery; restart; migrate preserves counts, old contract denied; reinstall/rollback restores original binding and counts. | Artifact confirms expected/head SHA equal, clean tree, actual binary/installed npm and wheel provenance, PG 17.12. Upgrade baseline pinned but not used in this run; full release gate separate. Not full app parity or general backward compatibility. |
+| V21 | `436ee4ced20751ae9e472bf176d76944f361ef7e` | [150869843239](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/49047957552/job/150869843239) | SDK semantic E2E on PG17; `product/tests/sdk-semantic-e2e.test.mjs` and semantic suites | TypeScript/Python generated bindings preserve nullable, Decimal, policy, replay and errors; standalone Decimal sum uses exact strings; relation null predicates and sort paging; fullText excludes hidden rows; partly failing atomic create rolls back; contract headers and budgets | Generated SDK and HTTP fixtures; not every route or full SDK parity. |
+| V22 | `436ee4ced20751ae9e472bf176d76944f361ef7e` | [150869843248](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/49047957552/job/150869843248) | `aip-cli` service_flow and focused policy regressions | service_policy_aggregate_noninterference_http_postgres; service_policy_default_deny_redaction_and_hidden_target_invariants; service_policy_http_hidden_fields_cannot_filter_or_sort; service_policy_http_pagination_ignores_hidden_middle_rows; service_policy_http_nested_to_one_hides_target_rows_and_fields; product_identity_migration_and_restart_use_the_same_contract | 12 service-flow tests passed; public count counterexample remains intentionally separate; not automatic tenant enforcement. |
+| V23 | `436ee4ced20751ae9e472bf176d76944f361ef7e` | [150869843221](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/49047957552/job/150869843221) | `crates/aip-service/tests/mysql_read_http.rs` | mysql_read_path_serves_policy_reads_and_fences_ddl; ascending/descending decimal ties, filtered pages, termination and malformed cursor; capability authentication, invalid input, deployment drift and recovery | Read target 1/1 passed; subsequent mysql_write_http had two failures; not whole DB job success. |
 
 ## 5. 진행·증거 장부
 
@@ -839,3 +842,5 @@ Review at 921917ee, using the unchanged section 3 acceptance conditions and prev
 - 2026-12-13 JOB-08/10 relay integrity package: internal `MysqlOutboxRelay` previously filtered on outbox ID alone and used INSERT IGNORE without checking that the receipt matched the job and creation time. Match the full observed identity in discovery, use UTC time, verify the receipt before committing the batch, fail with IdempotencyConflict on an incompatible existing PK (no schema change). Extend dual-engine test with reused ID, no orphan job and independent topic progress. Extend existing PostgreSQL two-instance Node/Python outbox fixture with a disabled principal on the first topic, healthy topic delivery and recovery of the refused topic after enabling its principal. This is existing outbox behavior/regression coverage, not a public DSL change or exactly-once external-effect claim. New Rust/DB tests unexecuted; JOB-08/10 remain IN_PROGRESS. 4th candidate fixed to 436ee4c; no duplicate candidate started. 24/126 DONE (19.0%).
 
 - 2026-12-13 G-02/SEC-04/EXEC-03/08/11: exact 436ee4c candidate DB job 150869843221 passes both 7-test durable-store suites, both session suites and updated mysql_read_http (including capability auth, malformed input, drift and recovery). The next mysql_write_http target reports 17 passed/2 failed: a_refused_create_reaches_the_caller_only_as_the_extension_passes_it_on used boolean true, but shared write_grant_enabled intentionally requires an empty object or typed string; change positive fixture to {}, assert actual host callback/ALREADY_EXISTS, and add explicit true-marker denial with forged worker error not trusted. mysql_worker_action_uses_one_fenced_idempotent_transaction used a 10ms deadline for actual DB fencing and apply; real apply timed out before the intended post-mutation expiry. Use normal 3s contract in this fixture and deliberately expire after apply, assert zero audit and no durable replay. No production permission/deadline changes. SDK semantic E2E on 436ee4c passed. New tests not run yet; no DONE promotion, 24/126 and release blocked. Other candidate jobs still executing; no parallel full rerun.
+
+- 2026-12-13 G-07/G-01 verification integration: 4th candidate 436ee4c head-fast passed all six original steps, SDK semantic E2E and service-flow passed, mysql_read_http passed before two known mysql_write_http failures. Attach V21–V23 to five remaining audit rows (64/107 partial, 43 unverified; 23 evidence groups); do not count whole DB workflow as passed. Add required capability-audit step to existing manual/candidate verify-head fast plan: execute exact Node CLI self-tests and JSON report; entry-point regression uses clean scratch checkout and intentionally corrupts an ID, checks failure and NOT PROVEN. No automatic main CI trigger change, no release. Pure JS report and self-tests executed against new ledger; full new shell/Node/Python integration and current Rust source await actual execution. G-01/G-07 remain open; canonical 24/126 DONE.
