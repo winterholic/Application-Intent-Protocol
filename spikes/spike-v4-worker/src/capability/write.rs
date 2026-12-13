@@ -504,6 +504,29 @@ impl MongoDriverCapability {
 /// The original saga log collection. Only the server writes it; no extension grant reaches it.
 pub const SAGA_COLLECTION: &str = "saga_transaction_log";
 
+#[derive(Debug, PartialEq, Eq)]
+enum RedisRestore<'a> {
+    Expiring(&'a str, i64),
+    Persistent(&'a str),
+    Absent,
+}
+
+fn redis_restore_action(record: &Value) -> Result<RedisRestore<'_>, Reject> {
+    let invalid = || reject("WIRE.BAD_VALUE", "invalid Redis compensation record");
+    let value = record.get("value").ok_or_else(invalid)?;
+    let ttl = record.get("pttl").and_then(Value::as_i64).ok_or_else(invalid)?;
+    match (value, ttl) {
+        (Value::Null, -2) => Ok(RedisRestore::Absent),
+        (Value::String(text), ttl) if text.len() <= MAX_REDIS_VALUE_BYTES => match ttl {
+            -1 => Ok(RedisRestore::Persistent(text)),
+            0 => Ok(RedisRestore::Absent),
+            n if n > 0 => Ok(RedisRestore::Expiring(text, n)),
+            _ => Err(invalid()),
+        },
+        _ => Err(invalid()),
+    }
+}
+
 fn bounded_ttl(input: &Value) -> Result<u64, Reject> {
     match input.get("ttl_seconds").and_then(Value::as_u64) {
         Some(ttl) if (1..=MAX_REDIS_TTL_SECONDS).contains(&ttl) => Ok(ttl),
@@ -552,12 +575,12 @@ impl RedisDriverCapability {
             // Pre-image of a string key (value and remaining time) so that a rollback can put it back.
             let preimage = async |con: &mut redis::aio::ConnectionManager| -> Result<Value, Reject> {
                 let (value, pttl): (Option<String>, i64) = redis::cmd("EVAL_RO")
-                    .arg("return {redis.call('GET',KEYS[1]), redis.call('PTTL',KEYS[1])}")
+                    .arg("local n=redis.call('STRLEN',KEYS[1]); if n>1048576 then return redis.error_reply('AIP_RESULT_LIMIT') end; return {redis.call('GET',KEYS[1]), redis.call('PTTL',KEYS[1])}")
                     .arg(1)
                     .arg(key)
                     .query_async(con)
                     .await
-                    .map_err(unavailable)?;
+                    .map_err(super::redis_failure)?;
                 Ok(json!({"op": "restore", "value": value, "pttl": pttl}))
             };
             match command {
@@ -664,17 +687,46 @@ impl RedisDriverCapability {
         if !self.allowed(key) || record["op"] != "restore" {
             return Err(reject("WIRE.CAPABILITY_DENIED", "Redis 보상 기록이 허용되지 않음"));
         }
+        let action = redis_restore_action(record)?;
+        let _permit = tokio::time::timeout(self.timeout, self.in_flight.clone().acquire_owned())
+            .await
+            .map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis compensation capacity timeout"))?
+            .map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis capability closed"))?;
         let mut con = self.manager.clone();
         let work = async {
             let unavailable = |_: redis::RedisError| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis 보상 실패");
-            match (record["value"].as_str(), record["pttl"].as_i64()) {
-                (Some(value), Some(pttl)) if pttl > 0 => {
+            match action {
+                RedisRestore::Expiring(value, pttl) => {
                     redis::cmd("SET").arg(key).arg(value).arg("PX").arg(pttl).exec_async(&mut con).await.map_err(unavailable)
                 }
-                (Some(value), Some(_)) => redis::cmd("SET").arg(key).arg(value).exec_async(&mut con).await.map_err(unavailable),
-                _ => redis::cmd("DEL").arg(key).exec_async(&mut con).await.map_err(unavailable),
+                RedisRestore::Persistent(value) => redis::cmd("SET").arg(key).arg(value).exec_async(&mut con).await.map_err(unavailable),
+                RedisRestore::Absent => redis::cmd("DEL").arg(key).exec_async(&mut con).await.map_err(unavailable),
             }
         };
         tokio::time::timeout(self.timeout, work).await.map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis 보상 timeout"))?
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+
+    #[test]
+    fn restore_does_not_promote_expired_keys_or_delete_on_invalid_records() {
+        for (record, expected) in [
+            (json!({"value":"v","pttl":100}), RedisRestore::Expiring("v", 100)),
+            (json!({"value":"v","pttl":-1}), RedisRestore::Persistent("v")),
+            (json!({"value":"v","pttl":0}), RedisRestore::Absent),
+            (json!({"value":null,"pttl":-2}), RedisRestore::Absent),
+        ] {
+            assert_eq!(redis_restore_action(&record).unwrap(), expected);
+        }
+        for invalid in [
+            json!({"value":"v","pttl":-2}), json!({"value":null,"pttl":0}),
+            json!({"value":"v"}), json!({"pttl":-2}), json!({"value":1,"pttl":-1}),
+            json!({"value":"x".repeat(MAX_REDIS_VALUE_BYTES+1),"pttl":-1}),
+        ] {
+            assert_eq!(redis_restore_action(&invalid).unwrap_err().code, "WIRE.BAD_VALUE");
+        }
     }
 }
