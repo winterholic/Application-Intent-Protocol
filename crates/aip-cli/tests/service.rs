@@ -388,3 +388,41 @@ print('OPS_IMPORT_OK')
     );
     assert!(String::from_utf8_lossy(&py_check.stdout).contains("OPS_IMPORT_OK"));
 }
+
+#[test]
+fn explain_write_cli_accepts_inner_request_and_rejects_envelopes_without_a_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let definition = dir.path().join("item.aip");
+    let request = dir.path().join("request.json");
+    std::fs::write(
+        &definition,
+        "actor principal resource Item { fields { id: Id; n: Int(0..99) } rows read when true \
+         transition inc { input { qty: Int(1..9) }; from true; allow actor != null; to n = n + input.qty } \
+         expose apply inc { target id; bulk maxRows 3 } }",
+    )
+    .unwrap();
+    let args = ["service", "explain-write", definition.to_str().unwrap(), "--request", request.to_str().unwrap(), "--wire", "decimal"];
+    std::fs::write(&request, r#"{"apply":"Item.inc","target":{"ids":["876543210987654321"]},"input":{"qty":4}}"#).unwrap();
+    let success = aip(&args);
+    assert!(success.status.success(), "{}", String::from_utf8_lossy(&success.stderr));
+    assert!(success.stderr.is_empty());
+    let report: Value = serde_json::from_slice(&success.stdout).unwrap();
+    assert_eq!(report["plan"]["targetCount"], 1);
+    assert_eq!(report["executed"], false);
+    assert_eq!(report["authorizationChecked"], false);
+    assert!(!report.to_string().contains("876543210987654321"));
+
+    for (body, code) in [
+        (r#"{"key":"private-marker","request":{"apply":"Item.inc"}}"#, "WIRE.UNKNOWN_KEY"),
+        (r#"{"apply":"Item.inc","target":{"ids":["1"]},"input":{"qty":"private-marker"}}"#, "WIRE.BAD_VALUE"),
+        (r#"{"private-marker":invalid}"#, "BAD_REQUEST"),
+    ] {
+        std::fs::write(&request, body).unwrap();
+        let failure = aip(&args);
+        assert_eq!(failure.status.code(), Some(1));
+        assert!(failure.stdout.is_empty());
+        let error: Value = serde_json::from_slice(&failure.stderr).unwrap();
+        assert_eq!(error["code"], code, "{error}");
+        assert!(!error.to_string().contains("private-marker"));
+    }
+}
