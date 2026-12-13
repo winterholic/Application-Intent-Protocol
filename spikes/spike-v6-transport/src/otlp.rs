@@ -267,9 +267,7 @@ fn export_acknowledged(body: &[u8], rejected_field: &str, snake_field: &str) -> 
     let Some(partial) = partial.as_object() else { return false };
     match (partial.get(rejected_field), partial.get(snake_field)) {
         (Some(_), Some(_)) => false,
-        (Some(value), None) | (None, Some(value)) => {
-            value.as_u64() == Some(0) || value.as_str().is_some_and(|n| n.parse::<u64>() == Ok(0))
-        }
+        (Some(value), None) | (None, Some(value)) => value.as_u64() == Some(0) || value.as_str().is_some_and(|n| n.parse::<u64>() == Ok(0)),
         // A warning without rejected records is not a failed batch.
         (None, None) => true,
     }
@@ -398,14 +396,20 @@ fn operational_metrics(snap: &crate::metrics::MetricsSnapshot, now: &str) -> Vec
             "isMonotonic": true
         }
     }));
-    let pool_points: Vec<Value> = snap.pool_outcomes.iter().map(|((phase, result), count)| json!({
-        "timeUnixNano": now,
-        "asInt": count.to_string(),
-        "attributes": [
-            {"key": "phase", "value": {"stringValue": phase}},
-            {"key": "result", "value": {"stringValue": result}}
-        ]
-    })).collect();
+    let pool_points: Vec<Value> = snap
+        .pool_outcomes
+        .iter()
+        .map(|((phase, result), count)| {
+            json!({
+                "timeUnixNano": now,
+                "asInt": count.to_string(),
+                "attributes": [
+                    {"key": "phase", "value": {"stringValue": phase}},
+                    {"key": "result", "value": {"stringValue": result}}
+                ]
+            })
+        })
+        .collect();
     metrics.push(json!({
         "name": "aip_db_pool_operations_total",
         "description": "PostgreSQL pool lifecycle outcomes",
@@ -413,14 +417,20 @@ fn operational_metrics(snap: &crate::metrics::MetricsSnapshot, now: &str) -> Vec
         "sum": {"dataPoints": pool_points, "aggregationTemporality": 2, "isMonotonic": true}
     }));
 
-    let mysql_points: Vec<Value> = snap.mysql_pool_acquisitions.iter().map(|((kind, result), count)| json!({
-        "timeUnixNano": now,
-        "asInt": count.to_string(),
-        "attributes": [
-            {"key": "kind", "value": {"stringValue": kind}},
-            {"key": "result", "value": {"stringValue": result}}
-        ]
-    })).collect();
+    let mysql_points: Vec<Value> = snap
+        .mysql_pool_acquisitions
+        .iter()
+        .map(|((kind, result), count)| {
+            json!({
+                "timeUnixNano": now,
+                "asInt": count.to_string(),
+                "attributes": [
+                    {"key": "kind", "value": {"stringValue": kind}},
+                    {"key": "result", "value": {"stringValue": result}}
+                ]
+            })
+        })
+        .collect();
     metrics.push(json!({
         "name": "aip_mysql_pool_acquisitions_total",
         "description": "MySQL bounded connection and transaction acquisition outcomes",
