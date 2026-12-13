@@ -23,3 +23,34 @@ test("a checked task without DONE or RESOLVED_BY_DESIGN fails closed", () => {
 test("an unknown status fails closed", () => {
   assert.throws(() => summarize(matrix, backlog.replace("[IN_PROGRESS]**", "[MADE_UP]**"), crosswalk), /unknown state/);
 });
+
+test("group and priority breakdowns reconcile every state with canonical totals", () => {
+  const report = summarize(matrix, backlog, crosswalk);
+  for (const groups of [report.byGroup, report.byPriority]) {
+    const values = Object.values(groups);
+    for (const key of ["total", "closed", "remaining"]) {
+      assert.equal(values.reduce((sum, value) => sum + value[key], 0), report.totals[key]);
+    }
+    for (const [state, count] of Object.entries(report.counts)) {
+      assert.equal(values.reduce((sum, value) => sum + value.counts[state], 0), count);
+    }
+    for (const value of values) {
+      assert.equal(value.closed + value.remaining, value.total);
+      assert.equal(value.closed, value.counts.DONE + value.counts.RESOLVED_BY_DESIGN);
+    }
+  }
+  assert.deepEqual(report.totals.counts, report.counts);
+  assert.equal(report.totals.total, report.denominators.backlogTasks);
+  assert.ok(report.tasks.every(task => task.group === task.id.split("-")[0] && /^P[0-3]$/.test(task.priority)));
+});
+
+test("a design resolution is closed but remains distinct from DONE", () => {
+  const changed = backlog.replace(/^- \\[ \\] \\*\\*G-01 (.*?) \\[IN_PROGRESS\\]\\*\\*/m, "- [x] **G-01 $1 [RESOLVED_BY_DESIGN]**");
+  assert.notEqual(changed, backlog);
+  const before = summarize(matrix, backlog, crosswalk);
+  const after = summarize(matrix, changed, crosswalk);
+  assert.equal(after.counts.DONE, before.counts.DONE);
+  assert.equal(after.counts.RESOLVED_BY_DESIGN, before.counts.RESOLVED_BY_DESIGN + 1);
+  assert.equal(after.byGroup.G.closed, before.byGroup.G.closed + 1);
+  assert.equal(after.byPriority.P0.remaining, before.byPriority.P0.remaining - 1);
+});
