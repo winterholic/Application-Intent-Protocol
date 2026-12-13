@@ -131,7 +131,12 @@ pub async fn build(
         let value = Arc::new(
             OpenAiCompatibleGenerator::new(&provider.endpoint, provider.model.clone(), key, Duration::from_millis(provider.timeout_ms), 1 << 20)
                 .and_then(|value| value.with_max_in_flight(provider.max_in_flight))
-                .map_err(|_| format!("answer provider '{}'의 endpoint·model·timeout_ms·max_in_flight 설정 오류(endpoint는 자격 증명 없는 https)", provider.name))?,
+                .map_err(|_| {
+                    format!(
+                        "answer provider '{}'의 endpoint·model·timeout_ms·max_in_flight 설정 오류(endpoint는 자격 증명 없는 https)",
+                        provider.name
+                    )
+                })?,
         );
         if answers.insert(provider.name.clone(), value).is_some() {
             return Err(format!("answer provider 이름 '{}'이 중복됨", provider.name));
