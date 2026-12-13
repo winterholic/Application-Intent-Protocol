@@ -357,8 +357,12 @@ pub fn verify(webhook: &Webhook, headers: &[(String, String)], body: &[u8], now_
             let id = header(headers, "webhook-id").ok_or(Rejection::Signature)?;
             let timestamp = header(headers, "webhook-timestamp").ok_or(Rejection::Signature)?;
             let value = header(headers, "webhook-signature").ok_or(Rejection::Signature)?;
-            if id.is_empty() || id.len() > 256 || id.chars().any(char::is_control) || value.len() > MAX_SIGNATURE_HEADER_BYTES
-                || value.split_whitespace().count() > MAX_SIGNATURE_CANDIDATES {
+            if id.is_empty()
+                || id.len() > 256
+                || id.chars().any(char::is_control)
+                || value.len() > MAX_SIGNATURE_HEADER_BYTES
+                || value.split_whitespace().count() > MAX_SIGNATURE_CANDIDATES
+            {
                 return Err(Rejection::Signature);
             }
             let signed = mac(&webhook.secret, &[id.as_bytes(), b".", timestamp.as_bytes(), b".", body]);
