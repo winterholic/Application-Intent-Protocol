@@ -2381,10 +2381,10 @@ impl Host {
                     Err(_) if prior_nested_uncertain && !pure_nested_operation(&self.facts["operations"][name]) => return Err("WIRE.WORKER_FAILED"),
                     Err(_) => Err(Reject { code: "WIRE.WORKER_FAILED", msg: "nested worker 실행 실패".into() }),
                 };
-                if let Err(error) = &out
-                    && let Some(code) = nested_unresolved_code(error.code)
-                {
-                    return Err(code);
+                if let Err(error) = &out {
+                    if let Some(code) = nested_unresolved_code(error.code) {
+                        return Err(code);
+                    }
                 }
                 let mut db = connect(&self.rt).await?;
                 let tx = db.transaction().await.map_err(db_error)?;
