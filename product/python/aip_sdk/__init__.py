@@ -1074,7 +1074,8 @@ def _file_media_type(value: Any) -> bool:
 
 
 def _file_id(value: Any) -> bool:
-    return isinstance(value, str) and 0 < len(value) <= 512 and "\x00" not in value
+    return (isinstance(value, str) and bool(value) and "\x00" not in value
+            and _unicode_scalar_text(value) and len(value.encode("utf-16-le")) <= 1024)
 
 
 def _file_metadata(value: Any, reply: Any = None) -> dict:
@@ -1146,6 +1147,15 @@ class _Events:
                 or any(not isinstance(event, dict) or not _event_cursor(event.get("cursor"))
                        or "payload" not in event for event in events)):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid event page", _request_id(response))
+        # Opaque tokens need no numeric ordering to detect a repeated event
+        # or a page that returns to its starting/earlier cursor.
+        seen = {after}
+        for event in events:
+            if event["cursor"] in seen:
+                raise AipError("CLIENT.PROTOCOL_ERROR", "Duplicate event cursor", _request_id(response))
+            seen.add(event["cursor"])
+        if events and cursor in seen and cursor != events[-1]["cursor"]:
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Nonprogressing event page", _request_id(response))
         return {"events": events, "cursor": cursor}
 
     def watch(self, stream: str, after: str = "0", interval: float = 1.0) -> Iterator[dict]:
