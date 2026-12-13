@@ -2,7 +2,7 @@
 
 use aip_execution::{
     brokers::{
-        BrokerConfig, Destination, ImportSource, InboundRoute, KafkaConfig, KafkaSecurity, OutboundRoute, ProviderConfig, RabbitMqConfig, Relay,
+        BrokerConfig, Destination, ImportSource, InboundRoute, KafkaConfig, KafkaSecurity, OutboundRoute, ProviderConfig, RabbitMqConfig, Relay, RelayError,
     },
     messages::{MessageStore, NewMessage, ddl},
 };
@@ -111,7 +111,7 @@ async fn real_kafka_confirm_and_import_round_trip() {
             ttl_ms: 60_000,
         }],
     };
-    let mut relay = Relay::connect(config).await.unwrap_or_else(|error| {
+    let mut relay = Relay::connect(config.clone()).await.unwrap_or_else(|error| {
         let mut diagnostic = ClientConfig::new();
         diagnostic
             .set("bootstrap.servers", &bootstrap)
@@ -209,6 +209,39 @@ async fn real_kafka_confirm_and_import_round_trip() {
         fixture.client.query_one(&format!("SELECT count(*) FROM {}.aip_messages WHERE queue='incoming'", fixture.schema), &[]).await.unwrap().get(0);
     assert_eq!(count, 2, "distinct offsets sharing an application key must not be conflated");
 
+    // Hold a real table lock so the next DB insert exceeds the provider deadline.
+    // The old consumer must not read or commit any later offset until reconnected.
+    let third = json!({"source":"kafka-ci","unique":uuid::Uuid::new_v4().to_string()}).to_string();
+    producer.send(FutureRecord::to(&inbound_topic).key("external-key").payload(&third), Timeout::After(Duration::from_secs(3))).await.unwrap();
+    let (blocker, connection) = tokio_postgres::connect(&fixture.db, NoTls).await.unwrap();
+    tokio::spawn(async move { let _ = connection.await; });
+    blocker.batch_execute(&format!("BEGIN; LOCK TABLE {}.aip_messages IN ACCESS EXCLUSIVE MODE", fixture.schema)).await.unwrap();
+    let failed = relay.import_once(&mut fixture.client, &store, owner, "incoming").await;
+    let refused = relay.import_once_with_wait(&mut fixture.client, &store, owner, "incoming", Duration::from_millis(1)).await;
+    blocker.batch_execute("ROLLBACK").await.unwrap();
+    assert_eq!(failed, Err(RelayError::MessageStore));
+    assert_eq!(refused, Err(RelayError::OffsetCommitUncertain));
+    drop(relay);
+    // Reconnect both DB and Kafka; the previous database future had an uncertain outcome.
+    let (client, connection) = tokio_postgres::connect(&fixture.db, NoTls).await.unwrap();
+    tokio::spawn(async move { let _ = connection.await; });
+    fixture.client = client;
+    let mut relay = Relay::connect(config).await.unwrap();
+    let mut recovered = false;
+    for _ in 0..10 {
+        if relay.import_once(&mut fixture.client, &store, owner, "incoming").await.unwrap() {
+            recovered = true;
+            break;
+        }
+    }
+    assert!(recovered, "the unconfirmed source record must be delivered after reconnect");
+    let recovered_rows = fixture.client.query(
+        &format!("SELECT payload FROM {}.aip_messages WHERE queue='incoming'", fixture.schema), &[]
+    ).await.unwrap();
+    assert_eq!(recovered_rows.len(), 3);
+    let third: serde_json::Value = serde_json::from_str(&third).unwrap();
+    assert_eq!(recovered_rows.iter().filter(|row| row.get::<_, serde_json::Value>(0) == third).count(), 1);
+
     let dead: StreamConsumer = ClientConfig::new()
         .set("bootstrap.servers", &bootstrap)
         .set("group.id", format!("dead-{}", uuid::Uuid::new_v4()))
@@ -277,7 +310,7 @@ async fn real_rabbitmq_confirm_and_import_round_trip() {
             ttl_ms: 60_000,
         }],
     };
-    let mut relay = Relay::connect(config).await.expect("connect real AMQP client");
+    let mut relay = Relay::connect(config.clone()).await.expect("connect real AMQP client");
     let store = fixture.store();
     let poll_started = std::time::Instant::now();
     assert!(!relay.import_once_with_wait(&mut fixture.client, &store, owner, "incoming", Duration::from_millis(1)).await.unwrap());
@@ -341,4 +374,30 @@ async fn real_rabbitmq_confirm_and_import_round_trip() {
     let quarantine: serde_json::Value = serde_json::from_slice(&dead.data).unwrap();
     assert_eq!(quarantine["error"], "IMPORT_REJECTED");
     dead.ack(lapin::options::BasicAckOptions::default()).await.unwrap();
+
+    let retry_payload = json!({"source":"rabbit-recovery","unique":uuid::Uuid::new_v4().to_string()});
+    setup_channel.basic_publish(
+        String::new().into(), inbound_queue.clone().into(), lapin::options::BasicPublishOptions::default(),
+        retry_payload.to_string().as_bytes(),
+        BasicProperties::default().with_message_id(format!("recovery-{}", uuid::Uuid::new_v4()).into())
+    ).await.unwrap().await.unwrap();
+    let (blocker, connection) = tokio_postgres::connect(&fixture.db, NoTls).await.unwrap();
+    tokio::spawn(async move { let _ = connection.await; });
+    blocker.batch_execute(&format!("BEGIN; LOCK TABLE {}.aip_messages IN ACCESS EXCLUSIVE MODE", fixture.schema)).await.unwrap();
+    let failed = relay.import_once(&mut fixture.client, &store, owner, "incoming").await;
+    let refused = relay.import_once_with_wait(&mut fixture.client, &store, owner, "incoming", Duration::from_millis(1)).await;
+    blocker.batch_execute("ROLLBACK").await.unwrap();
+    assert_eq!(failed, Err(RelayError::MessageStore));
+    assert_eq!(refused, Err(RelayError::OffsetCommitUncertain));
+    drop(relay);
+    let (client, connection) = tokio_postgres::connect(&fixture.db, NoTls).await.unwrap();
+    tokio::spawn(async move { let _ = connection.await; });
+    fixture.client = client;
+    let mut relay = Relay::connect(config).await.unwrap();
+    assert!(relay.import_once(&mut fixture.client, &store, owner, "incoming").await.unwrap());
+    let rows = fixture.client.query(
+        &format!("SELECT payload FROM {}.aip_messages WHERE queue='incoming'", fixture.schema), &[]
+    ).await.unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows.iter().filter(|row| row.get::<_, serde_json::Value>(0) == retry_payload).count(), 1);
 }
