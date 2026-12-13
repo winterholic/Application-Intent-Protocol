@@ -219,6 +219,36 @@ async fn dead_letter_pages_bound_payload_bytes_and_continue_with_cursor() {
 }
 
 #[tokio::test]
+async fn exhausted_ready_rows_and_oversized_dead_letters_fail_closed() {
+    let db = Db::new().await;
+    let store = db.store();
+    let exhausted = store.enqueue(&db.client, message("repair", "spent", json!({}))).await.unwrap();
+    db.client
+        .execute(&format!("UPDATE {}.aip_messages SET deliveries=max_deliveries WHERE id::text=$1", db.schema), &[&exhausted.id])
+        .await
+        .unwrap();
+    assert!(store.claim(&db.client, OWNER, "repair", "worker-a", 30_000).await.unwrap().is_none());
+    let valid = store.enqueue(&db.client, message("repair", "valid", json!({}))).await.unwrap();
+    assert_eq!(store.claim(&db.client, OWNER, "repair", "worker-a", 30_000).await.unwrap().unwrap().id, valid.id);
+
+    let mut input = message("corrupt", "large", json!(null));
+    input.max_deliveries = 1;
+    store.enqueue(&db.client, input).await.unwrap();
+    let lease = store.claim(&db.client, OWNER, "corrupt", "worker-a", 30_000).await.unwrap().unwrap();
+    assert!(store.nack_after(&db.client, &lease, "POISON", 0).await.unwrap());
+    let page = store.dead_letters_after(&db.client, OWNER, "corrupt", None, 100).await.unwrap();
+    assert_eq!(page.items[0].payload, serde_json::Value::Null);
+    db.client
+        .execute(
+            &format!("UPDATE {}.aip_messages SET payload=to_jsonb(repeat('x', 1048576)) WHERE id::text=$1", db.schema),
+            &[&lease.id],
+        )
+        .await
+        .unwrap();
+    assert_eq!(store.dead_letters_after(&db.client, OWNER, "corrupt", None, 100).await.unwrap_err(), Error::PayloadTooLarge);
+}
+
+#[tokio::test]
 async fn expired_claims_exhaust_delivery_limit_into_dead_letter() {
     let db = Db::new().await;
     let store = db.store();
