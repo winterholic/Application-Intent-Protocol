@@ -509,6 +509,8 @@ async fn malformed_vector_stops_index_before_next_billed_batch() {
     let store = Arc::new(MemoryVectorStore::default());
     let spec = CorpusSpec { chunk_chars: 4, overlap_chars: 0, answer_provider: None, ..corpus() };
     let engine = RagEngine::new(vec![spec], embeddings, std::collections::HashMap::new(), store.clone(), Arc::new(OwnerAuthorizer)).unwrap();
+    assert!(matches!(engine.index_document("alice", "manuals", "alice", "doc", "source", "alpha\0beta").await, Err(RagError::InvalidInput)));
+    assert_eq!(provider.0.load(std::sync::atomic::Ordering::SeqCst), 0);
     assert!(matches!(engine.index_document("alice", "manuals", "alice", "doc", "source", "abcdefghijkl").await, Err(RagError::InvalidInput)));
     assert_eq!(provider.0.load(std::sync::atomic::Ordering::SeqCst), 1);
     assert!(store.scan_owner("manuals", "alice", 100).await.unwrap().is_empty());
