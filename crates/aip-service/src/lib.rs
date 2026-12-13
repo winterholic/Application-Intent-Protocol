@@ -3556,6 +3556,28 @@ operation read textLength {
         }
         assert!(!report.to_string().contains("compute.textLength"));
         assert_eq!(explain_operation(&facts, "missing", Wire::Decimal, None).expect_err("unknown operation")["code"], "WIRE.NOT_EXPOSED");
+        let valid = json!({"text":"private-marker"});
+        let report = explain_operation(&facts, "textLength", Wire::Decimal, Some(&valid)).unwrap();
+        assert_eq!(report["inputValidated"], true);
+        for key in ["executed", "authorizationChecked", "deploymentChecked", "outputValidated", "workerChecked", "requestEnvelopeChecked"] {
+            assert_eq!(report[key], false);
+        }
+        assert!(!report.to_string().contains("private-marker"));
+        for invalid in [Value::Null, json!({}), json!({"text":7}), json!({"text":""}), json!({"text":"ok","private-marker":true})] {
+            let rejected = explain_operation(&facts, "textLength", Wire::Decimal, Some(&invalid)).unwrap_err();
+            assert_eq!(rejected["code"], "WIRE.BAD_VALUE");
+            assert!(!rejected.to_string().contains("private-marker"));
+        }
+
+        // Synthetic durable facts exercise the actual job validator branch,
+        // independently of the definition parser's job syntax.
+        let mut durable = facts.clone();
+        durable["operations"]["textLength"]["kind"] = json!("job");
+        let report = explain_operation(&durable, "textLength", Wire::Decimal, Some(&valid)).unwrap();
+        assert_eq!(report["idempotencyKeyRequired"], true);
+        assert_eq!(report["inputValidated"], true);
+        assert_eq!(report["requestEnvelopeChecked"], false);
+        assert_eq!(explain_operation(&durable, "textLength", Wire::Decimal, Some(&json!({}))).unwrap_err()["code"], "WIRE.BAD_VALUE");
     }
 
     #[test]
