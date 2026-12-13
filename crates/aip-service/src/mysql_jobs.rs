@@ -1263,6 +1263,8 @@ impl MysqlJobs {
         after: Option<i64>,
         admitted_public_id: Option<&str>,
     ) -> Result<()> {
+        use spike_v6_transport::relational_jobs::{MaintenanceBackend, SettlementEvent, observe_abandoned_settlement, observe_settlement};
+        let backend = MaintenanceBackend::Mysql;
         let mut expected = None;
         let mut last = "WIRE.DB_UNAVAILABLE";
         for attempt in 0..SETTLE_ATTEMPTS {
@@ -1275,16 +1277,37 @@ impl MysqlJobs {
                 self.settle_attempt(lease, output.clone(), retry, after, admitted_public_id, expected.as_ref(), &mut attempted),
             )
             .await;
+            let possible_new_commit = attempted.is_some();
             if let Some(receipt) = attempted {
                 expected = Some(receipt);
             }
             match result {
-                Ok(Ok(())) => return Ok(()),
-                Ok(Err(code @ ("WIRE.DB_UNAVAILABLE" | "WIRE.COMMIT_UNKNOWN"))) => last = code,
-                Ok(Err(code)) => return Err(settlement_failure_code(code, expected.is_some())),
-                Err(_) => last = if expected.is_some() { "WIRE.COMMIT_UNKNOWN" } else { "WIRE.DB_UNAVAILABLE" },
+                Ok(Ok(())) => {
+                    observe_settlement(backend, SettlementEvent::Confirmed);
+                    return Ok(());
+                }
+                Ok(Err("WIRE.COMMIT_UNKNOWN")) => {
+                    observe_settlement(backend, SettlementEvent::AckUnknown);
+                    last = "WIRE.COMMIT_UNKNOWN";
+                }
+                Ok(Err("WIRE.DB_UNAVAILABLE")) => {
+                    observe_settlement(backend, SettlementEvent::PrecommitError);
+                    last = "WIRE.DB_UNAVAILABLE";
+                }
+                Ok(Err(code)) => {
+                    let event = if code == "WIRE.LEASE_LOST" { SettlementEvent::LeaseLost } else { SettlementEvent::PrecommitError };
+                    observe_settlement(backend, event);
+                    observe_abandoned_settlement(backend, expected.is_some());
+                    return Err(settlement_failure_code(code, expected.is_some()));
+                }
+                Err(_) => {
+                    let event = if possible_new_commit { SettlementEvent::AckUnknown } else { SettlementEvent::PrecommitError };
+                    observe_settlement(backend, event);
+                    last = if expected.is_some() { "WIRE.COMMIT_UNKNOWN" } else { "WIRE.DB_UNAVAILABLE" };
+                }
             }
         }
+        observe_abandoned_settlement(backend, expected.is_some());
         Err(if expected.is_some() { "WIRE.COMMIT_UNKNOWN" } else { last })
     }
 
