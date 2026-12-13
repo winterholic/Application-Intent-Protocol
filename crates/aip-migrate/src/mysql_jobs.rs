@@ -224,19 +224,31 @@ impl MysqlJobStore {
         let mut options = TxOpts::default();
         options.with_isolation_level(mysql_async::IsolationLevel::ReadCommitted);
         let mut tx = conn.start_transaction(options).await.map_err(db)?;
-        // Runs that can no longer be retried end here, whichever worker notices first.
-        tx.query_drop(format!(
-            "UPDATE {table} SET error = CASE WHEN state = 'CANCEL_REQUESTED' THEN 'WIRE.CANCELLATION_UNCONFIRMED' \
-               WHEN run_deadline <= UTC_TIMESTAMP(6) THEN 'deadline_exceeded' ELSE 'attempts_exhausted' END, \
-               lease_owner = NULL, lease_until = NULL, result_expires_at = {}, state = 'FAILED' \
-             WHERE (state IN ('QUEUED', 'RUNNING') AND run_deadline <= UTC_TIMESTAMP(6)) \
-                OR (state = 'RUNNING' AND lease_until <= UTC_TIMESTAMP(6) AND attempt >= max_attempts) \
-                OR (state = 'CANCEL_REQUESTED' AND lease_until <= UTC_TIMESTAMP(6)) \
-             ORDER BY run_deadline,id LIMIT 128",
-            after("result_ttl_ms")
-        ))
-        .await
-        .map_err(db)?;
+        // Select only expired rows and skip rows another worker already locked.
+        // A bulk UPDATE scan can lock runnable jobs while another claim is
+        // changing their index entries, even when no job is due for expiry.
+        let expired: Vec<String> = tx
+            .query(format!(
+                "SELECT id FROM {table} WHERE (state IN ('QUEUED', 'RUNNING') AND run_deadline <= UTC_TIMESTAMP(6)) \
+                    OR (state = 'RUNNING' AND lease_until <= UTC_TIMESTAMP(6) AND attempt >= max_attempts) \
+                    OR (state = 'CANCEL_REQUESTED' AND lease_until <= UTC_TIMESTAMP(6)) \
+                 ORDER BY run_deadline,id LIMIT 128 FOR UPDATE SKIP LOCKED"
+            ))
+            .await
+            .map_err(db)?;
+        for id in expired {
+            tx.exec_drop(
+                format!(
+                    "UPDATE {table} SET error = CASE WHEN state = 'CANCEL_REQUESTED' THEN 'WIRE.CANCELLATION_UNCONFIRMED' \
+                       WHEN run_deadline <= UTC_TIMESTAMP(6) THEN 'deadline_exceeded' ELSE 'attempts_exhausted' END, \
+                       lease_owner = NULL, lease_until = NULL, result_expires_at = {}, state = 'FAILED' WHERE id = ?",
+                    after("result_ttl_ms")
+                ),
+                (id,),
+            )
+            .await
+            .map_err(db)?;
+        }
         let candidate: Option<String> = tx
             .query_first(format!(
                 "SELECT id FROM {table} WHERE run_deadline > UTC_TIMESTAMP(6) AND attempt < max_attempts \
