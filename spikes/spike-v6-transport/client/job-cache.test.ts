@@ -63,7 +63,7 @@ test("a failed job may have written before it failed, so it drops cached reads t
 test("uncertain job mutation replies invalidate cached reads without automatic retry", async () => {
   const id = "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d";
   for (const route of ["/jobs/enqueue", "/jobs/cancel"]) {
-    for (const fault of ["network", "unknown", "malformed", "unknown-state", "conflicting-state"]) {
+    for (const fault of ["network", "unknown", "malformed", "unknown-state", "conflicting-state", "object-state"]) {
       let reads = 0;
       let mutations = 0;
       const client = connect("http://spike.invalid", "token", async (url) => {
@@ -75,7 +75,7 @@ test("uncertain job mutation replies invalidate cached reads without automatic r
         if (fault === "network") throw new TypeError("lost acknowledgement");
         if (fault === "unknown") return reply({ ok: false, code: "WIRE.COMMIT_UNKNOWN" });
         if (fault === "malformed") return reply({ ok: "yes" });
-        const run = fault === "unknown-state" ? { id, state: "UNRECOGNIZED" } : { id, state: "RUNNING", status: "SUCCEEDED" };
+        const run = fault === "object-state" ? { id, state: { toString: null } } : fault === "unknown-state" ? { id, state: "UNRECOGNIZED" } : { id, state: "RUNNING", status: "SUCCEEDED" };
         return reply({ ok: true, contractFingerprint: fingerprint, run });
       }, { contractFingerprint: fingerprint });
       await client.read(query);
