@@ -1323,10 +1323,9 @@ impl MysqlJobs {
             .map_err(db)?;
         if !matches!(state.as_deref(), Some("RUNNING" | "CANCEL_REQUESTED")) {
             let matched = match expected {
-                Some(expected) => self
-                    .settlement_receipt(tx, lease)
-                    .await?
-                    .is_some_and(|observed| settlement_receipt_matches(expected, &observed, lease)),
+                Some(expected) => {
+                    self.settlement_receipt(tx, lease).await?.is_some_and(|observed| settlement_receipt_matches(expected, &observed, lease))
+                }
                 None => false,
             };
             if matched {
