@@ -301,7 +301,17 @@ async fn http_trace_status_mapping_conforms_to_otlp_spec() {
         trace.begin("GET", "/test-unset");
     }
 
-    // Wait for collector to receive all 4 spans
+    // An application error can be transported in HTTP 200.
+    let application_error_trace_id = "00000000000000000000000000000005";
+    {
+        let mut trace = spike_v6_transport::trace::Trace::default();
+        trace.set_otlp_exporter(Some(exporter.clone()));
+        trace.accept_traceparent(&format!("00-{application_error_trace_id}-0000000000000005-01"));
+        trace.begin("POST", "/apply");
+        trace.record("200 OK", r#"{"ok":false,"code":"WIRE.BAD_VALUE"}"#);
+    }
+
+    // Wait for collector to receive all 5 spans
     let started = std::time::Instant::now();
     let mut spans = HashMap::new();
     while started.elapsed() < Duration::from_secs(3) {
@@ -325,13 +335,13 @@ async fn http_trace_status_mapping_conforms_to_otlp_spec() {
                 }
             }
         }
-        if spans.len() >= 4 {
+        if spans.len() >= 5 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 
-    assert_eq!(spans.len(), 4, "Must receive all 4 spans from the 4 HTTP branches");
+    assert_eq!(spans.len(), 5, "Must receive all 5 request outcomes");
 
     // Official OTLP trace.proto StatusCode values:
     // STATUS_CODE_UNSET = 0
@@ -341,6 +351,11 @@ async fn http_trace_status_mapping_conforms_to_otlp_spec() {
     let err400_span = &spans[err400_trace_id];
     let err500_span = &spans[err500_trace_id];
     let unset_span = &spans[unset_trace_id];
+    let application_error_span = &spans[application_error_trace_id];
+    assert_eq!(application_error_span["status"]["code"], 2);
+    assert_eq!(application_error_span["status"]["message"], "WIRE.BAD_VALUE");
+    let attributes = application_error_span["attributes"].as_array().unwrap();
+    assert!(attributes.iter().any(|attr| attr["key"] == "http.status_code" && attr["value"]["intValue"] == 200));
 
     assert_eq!(ok_span["status"]["code"].as_i64(), Some(1), "HTTP 200 OK must map to OTLP STATUS_CODE_OK (1), got {:?}", ok_span["status"]["code"]);
     assert_ne!(ok_span["status"]["code"].as_i64(), Some(2), "HTTP 200 OK must NEVER map to 2 (which is STATUS_CODE_ERROR in OTLP specification)");
