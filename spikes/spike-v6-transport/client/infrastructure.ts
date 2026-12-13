@@ -389,12 +389,12 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
         ...(input.id === undefined ? {} : { id: input.id.toLowerCase() }),
       };
       const response = await call("/objects/sign", body);
-      if (!isUuid(response.id) || response.id.toLowerCase() !== (input.id?.toLowerCase() ?? response.id.toLowerCase()) || response.method !== input.method ||
+      if (!isUuid(response.id) || response.id.toLowerCase() !== (body.id ?? response.id.toLowerCase()) || response.method !== body.method ||
           !Number.isSafeInteger(response.expiresIn) || (response.expiresIn as number) < 1 || (response.expiresIn as number) > 604800) protocolError();
       validateObjectUrl(response.url);
       const headers = validateHeaders(response.headers);
-      if (input.method === "PUT" && (headers["content-length"] !== String(input.size) || headers["content-type"] !== input.contentType)) protocolError();
-      return deepFreeze({ id: response.id.toLowerCase(), method: input.method, url: response.url, headers, expiresIn: response.expiresIn as number });
+      if (body.method === "PUT" && (headers["content-length"] !== String(body.size) || headers["content-type"] !== body.contentType)) protocolError();
+      return deepFreeze({ id: response.id.toLowerCase(), method: body.method, url: response.url, headers, expiresIn: response.expiresIn as number });
     },
 
     async multipartStart(input: { readonly contentType: string }): Promise<MultipartUpload> {
@@ -411,13 +411,13 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
       const id = input.id.toLowerCase();
       const body = { id, uploadId: input.uploadId, partNumber: input.partNumber, size: input.size };
       const response = await call("/objects/multipart/part", body);
-      if (!isUuid(response.id) || response.id.toLowerCase() !== id || response.partNumber !== input.partNumber || response.method !== "PUT") protocolError();
+      if (!isUuid(response.id) || response.id.toLowerCase() !== id || response.partNumber !== body.partNumber || response.method !== "PUT") protocolError();
       validateObjectUrl(response.url);
       const headers = validateHeaders(response.headers);
-      if (headers["content-length"] !== String(input.size)) protocolError();
+      if (headers["content-length"] !== String(body.size)) protocolError();
       const expiresIn = response.expiresIn;
       if (!Number.isSafeInteger(expiresIn) || (expiresIn as number) < 1 || (expiresIn as number) > 604800) protocolError();
-      return deepFreeze({ id, uploadId: input.uploadId, partNumber: input.partNumber, size: input.size, method: "PUT", url: response.url, headers, expiresIn: expiresIn as number });
+      return deepFreeze({ ...body, method: "PUT", url: response.url, headers, expiresIn: expiresIn as number });
     },
 
     async complete(input: { readonly id: string; readonly uploadId: string; readonly parts: readonly MultipartPart[] }): Promise<Readonly<{ id: string; completed: true }>> {
