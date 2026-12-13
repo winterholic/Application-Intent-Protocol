@@ -41,6 +41,35 @@ class FakeServer:
 
 
 class PythonSdkTest(unittest.TestCase):
+    def test_discovery_rejects_malformed_catalog_before_operation_dispatch(self):
+        for operations in (None, [], {"inspect": None}, {"inspect": {"output": []}},
+                           {"inspect": {"output": {}, "input": None}},
+                           {"inspect": {"output": {}, "lifetime": "unknown"}}):
+            with self.subTest(operations=operations):
+                server = FakeServer()
+                server.script("/capabilities",
+                              {"ok": True, "contractFingerprint": OTHER, "operations": operations},
+                              {"ok": True, "contractFingerprint": FP, "operations": {"inspect": {"output": {}}}})
+                server.script("/operation", {"ok": True, "contractFingerprint": FP, "output": {}})
+                client = connect("http://aip", "t1", transport=server)
+                with self.assertRaises(AipError) as failure:
+                    client.operation("inspect", {})
+                self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+                self.assertIsNone(client.contract_fingerprint)
+                self.assertEqual([call[0] for call in server.calls], ["/session", "/capabilities"])
+                self.assertEqual(client.operation("inspect", {}), {})
+
+    def test_legacy_operation_requires_present_output_even_when_null(self):
+        server = FakeServer()
+        server.script("/capabilities", {"ok": True, "contractFingerprint": FP})
+        server.script("/operation", {"ok": True, "contractFingerprint": FP},
+                      {"ok": True, "contractFingerprint": FP, "output": None})
+        client = connect("http://aip", "t1", FP, transport=server)
+        with self.assertRaises(AipError) as failure:
+            client.operation("inspect", {})
+        self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+        self.assertIsNone(client.operation("inspect", {}))
+
     def test_email_whitespace_matches_unicode_white_space_contract(self):
         from aip_sdk import validate_operation_output
 
