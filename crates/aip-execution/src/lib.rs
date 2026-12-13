@@ -46,7 +46,11 @@ pub mod workflow_plan;
 
 /// Fixed-cardinality MySQL checkout telemetry shared by the driver and exporters.
 pub mod mysql_pool_telemetry {
-    use std::{future::Future, sync::atomic::{AtomicU64, Ordering}, time::Duration};
+    use std::{
+        future::Future,
+        sync::atomic::{AtomicU64, Ordering},
+        time::Duration,
+    };
 
     #[derive(Clone, Copy)]
     pub enum Kind {
@@ -79,7 +83,11 @@ pub mod mysql_pool_telemetry {
     }
 
     /// Times an actual checkout/start future; a dropped, polled future is counted as cancelled.
-    pub async fn bounded<T, E>(kind: Kind, timeout: Duration, future: impl Future<Output = Result<T, E>>) -> Result<Result<T, E>, tokio::time::error::Elapsed> {
+    pub async fn bounded<T, E>(
+        kind: Kind,
+        timeout: Duration,
+        future: impl Future<Output = Result<T, E>>,
+    ) -> Result<Result<T, E>, tokio::time::error::Elapsed> {
         let attempt = Attempt { kind, completed: false };
         let result = tokio::time::timeout(timeout, future).await;
         attempt.finish(match &result {
@@ -118,10 +126,15 @@ pub mod mysql_pool_telemetry {
     }
 
     pub fn snapshot() -> Vec<((String, String), u64)> {
-        KINDS.iter().enumerate().flat_map(|(k, kind)| {
-            RESULTS.iter().enumerate().map(move |(r, result)| {
-                (((*kind).to_owned(), (*result).to_owned()), COUNTS[k * RESULTS.len() + r].load(Ordering::Relaxed))
+        KINDS
+            .iter()
+            .enumerate()
+            .flat_map(|(k, kind)| {
+                RESULTS
+                    .iter()
+                    .enumerate()
+                    .map(move |(r, result)| (((*kind).to_owned(), (*result).to_owned()), COUNTS[k * RESULTS.len() + r].load(Ordering::Relaxed)))
             })
-        }).collect()
+            .collect()
     }
 }
