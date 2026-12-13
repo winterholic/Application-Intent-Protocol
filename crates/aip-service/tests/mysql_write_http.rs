@@ -1893,15 +1893,32 @@ resource Sample {
   expose apply patchTime { target id; bulk maxRows 5 }
   transition copyTime { from true; allow owner = actor; to coarse_at = this.precise_at, count = count + 1 }
   expose apply copyTime { target id; bulk maxRows 5 }
+  transition stamp {
+    from true
+    allow owner = actor
+    to coarse_at = now, precise_at = now
+    update many ClockChild maxRows 5 where sample = this.id { recorded_at = now }
+    create ClockLog { recorded_at = now }
+  }
+  expose apply stamp { target id; bulk maxRows 5 }
+}
+resource ClockChild {
+  fields { id: Id; sample: Sample; recorded_at: Time }
+}
+resource ClockLog {
+  fields { id: Id; recorded_at: Time }
 }
 "#;
     let seed = [
         "ALTER TABLE `{SOURCE}`.sample MODIFY coarse_at DATETIME(0) NOT NULL".to_string(),
+        "ALTER TABLE `{SOURCE}`.clock_child MODIFY recorded_at DATETIME(3) NOT NULL".to_string(),
+        "ALTER TABLE `{SOURCE}`.clock_log MODIFY recorded_at TIMESTAMP(0) NOT NULL".to_string(),
         "INSERT INTO `{SOURCE}`.member (id) VALUES (1),(2)".to_string(),
         "INSERT INTO `{SOURCE}`.sample (id,owner_id,precise_at,coarse_at,count) VALUES \
          (10,1,'2026-12-13 01:02:03.000000','2026-12-12 00:00:00',0),\
          (11,1,'2026-12-13 01:02:03.123456','2026-12-12 00:00:00',0)"
             .to_string(),
+        "INSERT INTO `{SOURCE}`.clock_child (id,sample_id,recorded_at) VALUES (20,10,'2026-12-12 00:00:00')".to_string(),
     ];
     let h = harness_with(definition, &seed, "SELECT, INSERT, UPDATE, DELETE", None).await;
     let read_rows = || format!("SELECT CAST(coarse_at AS CHAR), CAST(count AS CHAR) FROM `{SOURCE}`.sample ORDER BY id");
@@ -1937,4 +1954,23 @@ resource Sample {
     assert_eq!(rows[1], before[1]);
     assert_eq!(rows[2], vec![Some("2026-12-13 01:02:05".into()), Some("0".into())]);
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE request_key='exact-patch'")).await, 1);
+
+    // Fixed fractional clock: prove the direct transition and both effects
+    // use their own physical precision, independent of wall-clock timing.
+    let caller = Caller { actor_id: Some(1), now: "2026-12-13T01:02:03.123456+00:00".into() };
+    let body = json!({"key":"native-clock","request":{"apply":"Sample.stamp","target":{"ids":["10"]}}});
+    let stamped = h.backend.apply(&h.facts, &body, &caller, IdWire::DecimalString).await;
+    assert_eq!(stamped["ok"], true, "{stamped}");
+    let expected = |suffix: &str| format!("2026-12-13 01:02:03.{suffix}");
+    let sample = h.sql(&format!(
+        "SELECT DATE_FORMAT(coarse_at,'%Y-%m-%d %H:%i:%s.%f'), DATE_FORMAT(precise_at,'%Y-%m-%d %H:%i:%s.%f') FROM `{SOURCE}`.sample WHERE id=10"
+    )).await;
+    assert_eq!(sample, vec![vec![Some(expected("000000")), Some(expected("123456"))]]);
+    for (table, fraction) in [("clock_child", "123000"), ("clock_log", "000000")] {
+        let rows = h.sql(&format!("SELECT DATE_FORMAT(recorded_at,'%Y-%m-%d %H:%i:%s.%f') FROM `{SOURCE}`.`{table}`")).await;
+        assert_eq!(rows, vec![vec![Some(expected(fraction))]], "{table}");
+    }
+    let replay = h.backend.apply(&h.facts, &body, &caller, IdWire::DecimalString).await;
+    assert_eq!(replay["replayed"], true, "{replay}");
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.clock_log")).await, 1);
 }
