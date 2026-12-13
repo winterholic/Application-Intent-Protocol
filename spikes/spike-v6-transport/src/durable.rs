@@ -625,8 +625,8 @@ async fn submit_as_service_marked(
 
 /// Fires the latest due slot of each schedule once. Older missed slots are skipped by design (coalesced),
 /// and the per-slot job key makes concurrent instances and restarts converge on one run.
-async fn fire_schedules(rt: &Runtime, facts: &Value, wire: IdWire) {
-    for schedule in &rt.infrastructure.triggers.schedules {
+async fn fire_schedules(rt: &Runtime, facts: &Value, wire: IdWire, start: usize) {
+    for schedule in crate::relational_jobs::sweep_order(&rt.infrastructure.triggers.schedules, start) {
         let Some(slot) = schedule.due_slot() else { continue };
         let key = crate::triggers::schedule_key(&schedule.name, slot);
         if let Err(code) = submit_as_service(rt, facts, wire, &schedule.principal, &schedule.operation, &schedule.input, &key, None).await {
@@ -647,10 +647,10 @@ pub(crate) fn outbox_dispatch_ddl(infra: &str) -> String {
 /// Turns committed `notify` rows of configured topics into jobs. Each topic is scanned separately so a
 /// handler that keeps failing cannot starve other topics. Delivery order across rows is not guaranteed;
 /// each row becomes exactly one job via its key.
-async fn relay_outbox(rt: &Runtime, facts: &Value, wire: IdWire) -> Result<()> {
+async fn relay_outbox(rt: &Runtime, facts: &Value, wire: IdWire, start: usize) -> Result<()> {
     let s = schema(rt)?.to_string();
     let infra = aip_execution::infrastructure_schema(&s).map_err(|_| "WIRE.BAD_CONFIGURATION")?;
-    for handler in &rt.infrastructure.triggers.outbox {
+    for handler in crate::relational_jobs::sweep_order(&rt.infrastructure.triggers.outbox, start) {
         let db = connect(rt).await?;
         let rows = db
             .query(
@@ -691,10 +691,10 @@ async fn relay_outbox(rt: &Runtime, facts: &Value, wire: IdWire) -> Result<()> {
 /// Turns ready messages of configured queues into jobs, at least once. The job key is the message id,
 /// so a message redelivered after a crash between acceptance and ack converges on the same job.
 /// A failed acceptance nacks with backoff; after `max_deliveries` the message moves to the DLQ.
-async fn relay_messages(rt: &Runtime, facts: &Value, wire: IdWire, worker: &str) -> Result<()> {
+async fn relay_messages(rt: &Runtime, facts: &Value, wire: IdWire, worker: &str, start: usize) -> Result<()> {
     let s = schema(rt)?.to_string();
     let store = aip_execution::messages::MessageStore::new(&s).map_err(db_error)?;
-    for handler in &rt.infrastructure.triggers.messages {
+    for handler in crate::relational_jobs::sweep_order(&rt.infrastructure.triggers.messages, start) {
         let owner = match &handler.owner {
             Some(owner) => owner.clone(),
             None => {
@@ -1100,83 +1100,105 @@ async fn collect_expired(db: &mut Client, s: &str, sweep: &Sweep<'_>) -> Result<
     tx.commit().await.map_err(db_error)
 }
 
+// Maintenance lanes have their own owned task set. A stalled trigger or GC
+// cannot hold the dispatcher loop, and no sweep overlaps its own next tick.
+async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: String) {
+    use crate::relational_jobs::{bounded_maintenance, next_sweep_start};
+    let schedules = async {
+        let mut cursor = 0;
+        loop {
+            let start = next_sweep_start(&mut cursor, rt.infrastructure.triggers.schedules.len());
+            if !rt.infrastructure.triggers.schedules.is_empty()
+                && bounded_maintenance(async { fire_schedules(&rt, &facts, wire, start).await; Ok(()) }).await.is_err()
+            {
+                eprintln!("{{\"event\":\"schedule_sweep_timeout\"}}");
+            }
+            tokio::time::sleep(SCHEDULE_TICK).await;
+        }
+    };
+    let outbox = async {
+        let mut cursor = 0;
+        loop {
+            let start = next_sweep_start(&mut cursor, rt.infrastructure.triggers.outbox.len());
+            if !rt.infrastructure.triggers.outbox.is_empty() {
+                if let Err(code) = bounded_maintenance(relay_outbox(&rt, &facts, wire, start)).await {
+                    eprintln!("{}", json!({"event":"outbox_relay_failed","code":code}));
+                }
+            }
+            tokio::time::sleep(OUTBOX_TICK).await;
+        }
+    };
+    let messages = async {
+        let mut cursor = 0;
+        loop {
+            let start = next_sweep_start(&mut cursor, rt.infrastructure.triggers.messages.len());
+            if !rt.infrastructure.triggers.messages.is_empty() {
+                if let Err(code) = bounded_maintenance(relay_messages(&rt, &facts, wire, &worker, start)).await {
+                    eprintln!("{}", json!({"event":"message_relay_failed","code":code}));
+                }
+            }
+            tokio::time::sleep(OUTBOX_TICK).await;
+        }
+    };
+    let cleanup = async {
+        let cleanup_messages = should_cleanup_messages(rt.infrastructure.messaging, &facts);
+        let handled_topics: Vec<String> = rt.infrastructure.triggers.outbox.iter().map(|handler| handler.topic.clone()).collect();
+        let mut events_swept: Option<tokio::time::Instant> = None;
+        loop {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            let events = events_swept.is_none_or(|at| at.elapsed() >= EVENTS_SWEEP_INTERVAL);
+            let result = bounded_maintenance(async {
+                let mut db = connect(&rt).await?;
+                let s = schema(&rt)?;
+                let sweep = Sweep { messages: cleanup_messages, retention: rt.infrastructure.retention, handled_topics: &handled_topics, events };
+                collect_expired(&mut db, s, &sweep).await?;
+                let _ = db.release().await;
+                Ok(())
+            }).await;
+            if result.is_ok() {
+                if events { events_swept = Some(tokio::time::Instant::now()); }
+            } else {
+                eprintln!("{{\"event\":\"job_gc_failed\"}}");
+            }
+        }
+    };
+    tokio::join!(schedules, outbox, messages, cleanup);
+}
+
 pub(crate) async fn supervisor(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire) {
+    use crate::relational_jobs::bounded_maintenance;
     let mut tasks = tokio::task::JoinSet::new();
-    let cleanup_messages = should_cleanup_messages(rt.infrastructure.messaging, &facts);
-    let handled_topics: Vec<String> = rt.infrastructure.triggers.outbox.iter().map(|handler| handler.topic.clone()).collect();
-    let mut events_swept: Option<tokio::time::Instant> = None;
     let worker =
         format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos());
-    let mut gc = tokio::time::Instant::now();
-    let mut scheduled: Option<tokio::time::Instant> = None;
-    let mut relayed: Option<tokio::time::Instant> = None;
+    let mut maintenance_tasks = tokio::task::JoinSet::new();
+    maintenance_tasks.spawn(maintenance(rt.clone(), facts.clone(), wire, worker.clone()));
     loop {
-        let triggers = &rt.infrastructure.triggers;
-        if !(triggers.outbox.is_empty() && triggers.messages.is_empty()) && relayed.is_none_or(|at| at.elapsed() >= OUTBOX_TICK) {
-            if let Err(code) = relay_outbox(&rt, &facts, wire).await {
-                eprintln!("{}", json!({"event":"outbox_relay_failed","code":code}));
-            }
-            if let Err(code) = relay_messages(&rt, &facts, wire, &worker).await {
-                eprintln!("{}", json!({"event":"message_relay_failed","code":code}));
-            }
-            relayed = Some(tokio::time::Instant::now());
-        }
-        if !rt.infrastructure.triggers.schedules.is_empty() && scheduled.is_none_or(|at| at.elapsed() >= SCHEDULE_TICK) {
-            fire_schedules(&rt, &facts, wire).await;
-            scheduled = Some(tokio::time::Instant::now());
-        }
-        if gc.elapsed() >= Duration::from_secs(60) {
-            if let Ok(mut db) = connect(&rt).await {
-                if let Ok(s) = schema(&rt) {
-                    let events = events_swept.is_none_or(|at| at.elapsed() >= EVENTS_SWEEP_INTERVAL);
-                    let sweep = Sweep { messages: cleanup_messages, retention: rt.infrastructure.retention, handled_topics: &handled_topics, events };
-                    if collect_expired(&mut db, s, &sweep).await.is_err() {
-                        eprintln!("{{\"event\":\"job_gc_failed\"}}");
-                    } else {
-                        if events {
-                            events_swept = Some(tokio::time::Instant::now());
-                        }
-                        let _ = db.release().await;
-                    }
-                }
-            }
-            gc = tokio::time::Instant::now();
-        }
         while tasks.len() < rt.infrastructure.resource_limits.jobs {
-            let Ok(mut db) = connect(&rt).await else { break };
-            let Ok(tx) = db.transaction().await else { break };
-            let Ok(store) = schema(&rt).and_then(|s| Store::new(s).map_err(store_error)) else { return };
-            // Bound the deployment lock acquisition itself, not only subsequent SQL.
-            if tx.batch_execute("SET LOCAL lock_timeout='2s'; SET LOCAL statement_timeout='5s'").await.is_err() {
-                break;
-            }
-            if tx.query_one("SELECT pg_advisory_xact_lock_shared(1095323725,hashtext($1))", &[&schema(&rt).unwrap()]).await.is_err() {
-                break;
-            }
-            let lease = match store.claim(&tx, &worker).await {
-                Ok(Some(lease)) => lease,
-                Ok(None) => {
-                    if tx.commit().await.is_ok() {
-                        let _ = db.release().await;
-                    }
-                    break;
-                }
-                Err(_) => break,
-            };
-            // Commit the claim before admission. All admission failures must pass
-            // through the same journal-aware settlement path as worker failures.
-            if tx.commit().await.is_err() {
-                break;
-            }
-            let _ = db.release().await;
+            let claim = bounded_maintenance(async {
+                let mut db = connect(&rt).await?;
+                let tx = db.transaction().await.map_err(db_error)?;
+                let s = schema(&rt)?;
+                let store = Store::new(s).map_err(store_error)?;
+                tx.batch_execute("SET LOCAL lock_timeout='2s'; SET LOCAL statement_timeout='5s'").await.map_err(db_error)?;
+                tx.query_one("SELECT pg_advisory_xact_lock_shared(1095323725,hashtext($1))", &[&s]).await.map_err(db_error)?;
+                let lease = store.claim(&tx, &worker).await.map_err(store_error)?;
+                // An unacknowledged claim may be committed, but must not launch
+                // a worker. The durable lease recovers it instead.
+                tx.commit().await.map_err(db_error)?;
+                let _ = db.release().await;
+                Ok(lease)
+            }).await;
+            let Ok(Some(lease)) = claim else { break };
             let (rt, facts) = (rt.clone(), facts.clone());
-            tasks.spawn(async move {
-                execute(rt, facts, wire, lease).await;
-            });
+            tasks.spawn(async move { execute(rt, facts, wire, lease).await; });
         }
         tokio::select! {
             _=tokio::time::sleep(Duration::from_millis(100))=>{},
             Some(result)=tasks.join_next(),if !tasks.is_empty()=> {if result.is_err(){eprintln!("{{\"event\":\"job_task_failed\"}}");}},
+            _=maintenance_tasks.join_next()=> {
+                eprintln!("{{\"event\":\"job_maintenance_task_failed\"}}");
+                return;
+            },
         }
     }
 }
