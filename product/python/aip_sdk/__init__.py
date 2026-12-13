@@ -591,6 +591,7 @@ class Client:
             raise AipError("CLIENT.PROTOCOL_ERROR", "계약 식별값 형식 오류")
         self._base = base_url.rstrip("/")
         self._token = token
+        self._session_generation = 0
         self._pinned = contract_fingerprint is not None
         self.contract_fingerprint = contract_fingerprint
         self._timeout = timeout
@@ -882,6 +883,7 @@ class Client:
         if current is None or following != current:
             raise ScopeConflict()
         self._token = token
+        self._session_generation += 1
         # A renewed credential may expose different operation capabilities.
         # Keep the pinned/unfinished-write fingerprint; re-discover only before
         # the next descriptor-dependent operation.
@@ -1099,10 +1101,33 @@ class _Events:
         import time
         if type(interval) not in (int, float) or not 0.05 <= interval <= 30:
             raise AipError("WIRE.BAD_VALUE", "Invalid event polling interval")
+        generation = self._client._session_generation
         cursor = after
-        while True:
-            page = self.read(stream, after=cursor)
-            yield from page["events"]
+        failures = 0
+        retryable = {"WIRE.DB_UNAVAILABLE", "WIRE.REQUEST_TIMEOUT", "WIRE.COMMIT_UNKNOWN", "WIRE.WORKER_BUSY",
+                     "WIRE.INTERNAL", "CLIENT.OFFLINE", "CLIENT.NETWORK_ERROR", "CLIENT.SERVICE_UNAVAILABLE"}
+        while generation == self._client._session_generation:
+            try:
+                page = self.read(stream, after=cursor)
+            except (AipError, OSError) as error:
+                if generation != self._client._session_generation:
+                    return
+                if isinstance(error, AipError) and error.code not in retryable:
+                    raise
+                if failures >= 5:
+                    raise
+                failures += 1
+                time.sleep(min(interval * 2 ** (failures - 1), 5))
+                continue
+            failures = 0
+            if generation != self._client._session_generation:
+                return
+            for event in page["events"]:
+                if generation != self._client._session_generation:
+                    return
+                yield event
+            if generation != self._client._session_generation:
+                return
             cursor = page["cursor"]
             if not page["events"]:
                 time.sleep(interval)
