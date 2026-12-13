@@ -709,8 +709,16 @@ class Client:
         id_wire = response.get("idWire", "legacy")
         if not isinstance(id_wire, str) or id_wire not in {"legacy", "safe-number-v13", "decimal-string-v13"}:
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid discovered Id wire", _request_id(response))
-        self.contract_fingerprint = served
-        self._id_wire = id_wire
+        operations = response.get("operations", {})
+        # Missing operations is allowed for older engines. A present malformed
+        # catalog must not silently disable the output validator.
+        if (not isinstance(operations, dict) or any(
+                not isinstance(name, str) or not name or not isinstance(descriptor, dict)
+                or not isinstance(descriptor.get("output"), dict)
+                or ("input" in descriptor and not isinstance(descriptor["input"], dict))
+                or ("lifetime" in descriptor and descriptor["lifetime"] not in ("sync", "durable"))
+                for name, descriptor in operations.items())):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid operation catalog", _request_id(response))
         # Optional field: engines before it was added omit it, and that is not a mismatch.
         served_protocol = response.get("protocol")
         if served_protocol is not None and _protocol_major(served_protocol) != _protocol_major(PROTOCOL):
@@ -719,12 +727,10 @@ class Client:
                 AipProtocolWarning(f"서버 protocol {shown!r}의 major가 이 SDK의 {PROTOCOL}과 다릅니다. 서버와 같은 릴리스의 SDK와 binding을 쓰십시오"),
                 stacklevel=2,
             )
-        operations = response.get("operations")
-        if isinstance(operations, dict):
-            self._operations = {
-                name: copy.deepcopy(descriptor) for name, descriptor in operations.items()
-                if isinstance(name, str) and isinstance(descriptor, dict) and isinstance(descriptor.get("output"), dict)
-            }
+        # Publish validated metadata together, after every check succeeded.
+        self.contract_fingerprint = served
+        self._id_wire = id_wire
+        self._operations = copy.deepcopy(operations)
         self._capabilities_loaded = True
         return copy.deepcopy(response)
 
@@ -900,7 +906,9 @@ class Client:
         descriptor = self._operations.get(name)
         _validate_structured_input(snapshot, descriptor, self._id_wire)
         response = self._checked(self._post("/operation", {"operation": name, "input": snapshot}), True)
-        output = response.get("output")
+        if "output" not in response:
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Missing operation output", _request_id(response))
+        output = response["output"]
         if descriptor is not None:
             validate_operation_output(output, descriptor["output"], self._id_wire)
         return output
