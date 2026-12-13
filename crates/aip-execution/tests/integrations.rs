@@ -462,9 +462,8 @@ async fn lost_query_response_does_not_expose_secret_or_caller_url_values() {
         // The body is intentionally incomplete after the response headers.
         stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\n{}").unwrap();
     });
-    let broker = Broker::new(vec![query_config(
-        format!("http://{address}/search"), address, &["q"], Some(("key", "secret-regression-value")),
-    )]).unwrap();
+    let broker =
+        Broker::new(vec![query_config(format!("http://{address}/search"), address, &["q"], Some(("key", "secret-regression-value")))]).unwrap();
     let error = broker.call("crm.createTicket", &json!({"q":"private-caller-value"})).await.unwrap_err();
     assert_eq!(error, Error::Transport("HTTP transport failed".into()));
     server.join().unwrap();
@@ -473,15 +472,18 @@ async fn lost_query_response_does_not_expose_secret_or_caller_url_values() {
 #[tokio::test]
 async fn outbound_webhook_rejects_invalid_delivery_id_before_network() {
     use aip_execution::integrations::{Error, WebhookSenderConfig};
-    let broker = Broker::new(vec![]).unwrap().with_webhooks(vec![WebhookSenderConfig {
-        name: "subscriber".into(), secret: vec![1; 32], timeout: Duration::from_secs(1),
-        max_request_bytes: 1024, allow_loopback: true,
-    }]).unwrap();
+    let broker = Broker::new(vec![])
+        .unwrap()
+        .with_webhooks(vec![WebhookSenderConfig {
+            name: "subscriber".into(),
+            secret: vec![1; 32],
+            timeout: Duration::from_secs(1),
+            max_request_bytes: 1024,
+            allow_loopback: true,
+        }])
+        .unwrap();
     for id in ["", "bad\nheader", "bad\rheader"] {
-        assert_eq!(
-            broker.deliver_webhook("subscriber", "http://127.0.0.1:1/", &json!({}), id).await,
-            Err(Error::DestinationRejected)
-        );
+        assert_eq!(broker.deliver_webhook("subscriber", "http://127.0.0.1:1/", &json!({}), id).await, Err(Error::DestinationRejected));
     }
 }
 
