@@ -137,6 +137,78 @@ pub fn cancellation_can_be_confirmed(result: &Result<Value, &'static str>, pendi
     crate::durable::cancellation_can_be_confirmed(result, pending)
 }
 
+/// Convert a database-clock budget into a conservative local monotonic deadline.
+/// Sample the local clock before querying the remaining time, so latency cannot
+/// extend the attempt. The renewable heartbeat lease is checked separately.
+pub fn attempt_deadline_from_sample(sample: tokio::time::Instant, remaining_ms: i64) -> Result<tokio::time::Instant, &'static str> {
+    if remaining_ms <= 0 {
+        return Err("WIRE.DEADLINE_EXCEEDED");
+    }
+    let deadline = sample
+        .checked_add(std::time::Duration::from_millis(remaining_ms as u64))
+        .ok_or("WIRE.DEADLINE_EXCEEDED")?;
+    if deadline <= tokio::time::Instant::now() {
+        return Err("WIRE.DEADLINE_EXCEEDED");
+    }
+    Ok(deadline)
+}
+
+/// Bound the business invocation independently of heartbeat availability. A
+/// timed-out future is dropped; the caller still owns and must stop the worker.
+/// Never turn an already returned specific error into a confirmed success.
+pub async fn within_attempt_deadline<T>(
+    deadline: tokio::time::Instant,
+    operation: impl std::future::Future<Output = Result<T, &'static str>>,
+) -> Result<T, &'static str> {
+    if deadline <= tokio::time::Instant::now() {
+        return Err("WIRE.DEADLINE_EXCEEDED");
+    }
+    match tokio::time::timeout_at(deadline, operation).await {
+        Ok(Ok(_)) if deadline <= tokio::time::Instant::now() => Err("WIRE.DEADLINE_EXCEEDED"),
+        Ok(result) => result,
+        Err(_) => Err("WIRE.DEADLINE_EXCEEDED"),
+    }
+}
+
+#[cfg(test)]
+mod attempt_deadline_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn database_sample_does_not_reset_budget_after_admission() {
+        let sample = tokio::time::Instant::now() - Duration::from_millis(100);
+        assert_eq!(attempt_deadline_from_sample(sample, 50), Err("WIRE.DEADLINE_EXCEEDED"));
+        assert_eq!(attempt_deadline_from_sample(sample, 0), Err("WIRE.DEADLINE_EXCEEDED"));
+        assert_eq!(attempt_deadline_from_sample(sample, -1), Err("WIRE.DEADLINE_EXCEEDED"));
+        let deadline = attempt_deadline_from_sample(sample, 1000).unwrap();
+        assert_eq!(deadline, sample + Duration::from_millis(1000));
+    }
+
+    #[tokio::test]
+    async fn expired_or_stalled_invocation_cannot_publish_success() {
+        let mut entered = false;
+        let expired = tokio::time::Instant::now() - Duration::from_millis(1);
+        assert_eq!(
+            within_attempt_deadline(expired, async {
+                entered = true;
+                Ok(42)
+            })
+            .await,
+            Err("WIRE.DEADLINE_EXCEEDED")
+        );
+        assert!(!entered);
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(20);
+        assert_eq!(
+            within_attempt_deadline(deadline, std::future::pending::<Result<(), &'static str>>()).await,
+            Err("WIRE.DEADLINE_EXCEEDED")
+        );
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+        assert_eq!(within_attempt_deadline(deadline, async { Ok(42) }).await, Ok(42));
+        assert_eq!(within_attempt_deadline(deadline, async { Err::<(), _>("WIRE.COMMIT_UNKNOWN") }).await, Err("WIRE.COMMIT_UNKNOWN"));
+    }
+}
+
 /// Internal supervisor budget. Expiry abandons the local wait, not a possibly
 /// committed transaction; durable claim/trigger identity remains authoritative.
 pub const MAINTENANCE_BUDGET: std::time::Duration = std::time::Duration::from_secs(12);
