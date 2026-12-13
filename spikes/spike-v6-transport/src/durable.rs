@@ -1151,13 +1151,13 @@ async fn collect_expired(db: &mut Client, s: &str, sweep: &Sweep<'_>) -> Result<
 // Maintenance lanes have their own owned task set. A stalled trigger or GC
 // cannot hold the dispatcher loop, and no sweep overlaps its own next tick.
 async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: String) {
-    use crate::relational_jobs::{bounded_maintenance, next_sweep_start};
+    use crate::relational_jobs::{MaintenanceBackend, MaintenanceLane, next_sweep_start, observed_maintenance};
     let schedules = async {
         let mut cursor = 0;
         loop {
             let start = next_sweep_start(&mut cursor, rt.infrastructure.triggers.schedules.len());
             if !rt.infrastructure.triggers.schedules.is_empty()
-                && bounded_maintenance(async {
+                && observed_maintenance(MaintenanceBackend::Postgres, MaintenanceLane::Schedule, async {
                     fire_schedules(&rt, &facts, wire, start).await;
                     Ok(())
                 })
@@ -1174,7 +1174,7 @@ async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: 
         loop {
             let start = next_sweep_start(&mut cursor, rt.infrastructure.triggers.outbox.len());
             if !rt.infrastructure.triggers.outbox.is_empty() {
-                if let Err(code) = bounded_maintenance(relay_outbox(&rt, &facts, wire, start)).await {
+                if let Err(code) = observed_maintenance(MaintenanceBackend::Postgres, MaintenanceLane::Outbox, relay_outbox(&rt, &facts, wire, start)).await {
                     eprintln!("{}", json!({"event":"outbox_relay_failed","code":code}));
                 }
             }
@@ -1186,7 +1186,7 @@ async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: 
         loop {
             let start = next_sweep_start(&mut cursor, rt.infrastructure.triggers.messages.len());
             if !rt.infrastructure.triggers.messages.is_empty() {
-                if let Err(code) = bounded_maintenance(relay_messages(&rt, &facts, wire, &worker, start)).await {
+                if let Err(code) = observed_maintenance(MaintenanceBackend::Postgres, MaintenanceLane::Message, relay_messages(&rt, &facts, wire, &worker, start)).await {
                     eprintln!("{}", json!({"event":"message_relay_failed","code":code}));
                 }
             }
@@ -1200,7 +1200,7 @@ async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: 
         loop {
             tokio::time::sleep(Duration::from_secs(60)).await;
             let events = events_swept.is_none_or(|at| at.elapsed() >= EVENTS_SWEEP_INTERVAL);
-            let result = bounded_maintenance(async {
+            let result = observed_maintenance(MaintenanceBackend::Postgres, MaintenanceLane::Cleanup, async {
                 let mut db = connect(&rt).await?;
                 let s = schema(&rt)?;
                 let sweep = Sweep { messages: cleanup_messages, retention: rt.infrastructure.retention, handled_topics: &handled_topics, events };
@@ -1222,7 +1222,7 @@ async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: 
 }
 
 pub(crate) async fn supervisor(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire) {
-    use crate::relational_jobs::bounded_maintenance;
+    use crate::relational_jobs::{MaintenanceBackend, MaintenanceLane, observed_maintenance};
     let mut tasks = tokio::task::JoinSet::new();
     let worker =
         format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos());
@@ -1230,7 +1230,7 @@ pub(crate) async fn supervisor(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire
     maintenance_tasks.spawn(maintenance(rt.clone(), facts.clone(), wire, worker.clone()));
     loop {
         while tasks.len() < rt.infrastructure.resource_limits.jobs {
-            let claim = bounded_maintenance(async {
+            let claim = observed_maintenance(MaintenanceBackend::Postgres, MaintenanceLane::Claim, async {
                 let mut db = connect(&rt).await?;
                 let tx = db.transaction().await.map_err(db_error)?;
                 let s = schema(&rt)?;
