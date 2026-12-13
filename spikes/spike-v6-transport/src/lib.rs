@@ -317,7 +317,13 @@ pub fn public_write_preflight(facts: &Value, req: &Value, wire: IdWire) -> Resul
         let plan = bundle_plan(facts, ops, &knobs, wire)?;
         let mut kinds = Vec::with_capacity(plan.len());
         for op in ops {
-            let kind = if op.get("apply").is_some() { "apply" } else if op.get("compose").is_some() { "compose" } else { "create" };
+            let kind = if op.get("apply").is_some() {
+                "apply"
+            } else if op.get("compose").is_some() {
+                "compose"
+            } else {
+                "create"
+            };
             kinds.push(kind);
         }
         json!({"kind":"atomic","operationCount":plan.len(),"operationKinds":kinds})
