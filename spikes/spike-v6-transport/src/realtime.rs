@@ -522,8 +522,9 @@ where
     loop {
         match tokio::time::timeout_at(deadline, socket.next()).await {
             Ok(Some(Ok(Message::Text(text)))) if text.len() <= MAX_SUBSCRIPTION_BYTES => return Ok(Some(text.to_string())),
-            Ok(Some(Ok(Message::Close(frame)))) => {
-                let _ = tokio::time::timeout(CLOSE_TIMEOUT, send_ws(socket, Message::Close(frame))).await;
+            Ok(Some(Ok(Message::Close(_)))) => {
+                // Tungstenite has already queued the protocol close reply.
+                let _ = tokio::time::timeout(CLOSE_TIMEOUT, socket.flush()).await;
                 return Ok(None);
             }
             Ok(Some(Ok(Message::Ping(payload)))) => send_ws_before(socket, Message::Pong(payload), deadline).await?,
@@ -750,8 +751,8 @@ where
     match incoming {
         None => Ok(false),
         Some(Err(error)) => Err(error),
-        Some(Ok(Message::Close(frame))) => {
-            let _ = tokio::time::timeout(CLOSE_TIMEOUT, send_ws(socket, Message::Close(frame))).await;
+        Some(Ok(Message::Close(_))) => {
+            let _ = tokio::time::timeout(CLOSE_TIMEOUT, socket.flush()).await;
             Ok(false)
         }
         Some(Ok(Message::Ping(payload))) => {
@@ -873,8 +874,10 @@ mod lifecycle_tests {
         tokio::time::timeout(Duration::from_secs(1), ready).await.unwrap().unwrap();
         client.send(Message::Ping(vec![1, 2, 3].into())).await.unwrap();
         let pong = tokio::time::timeout(Duration::from_secs(1), client.next()).await.unwrap().unwrap().unwrap();
-        assert!(matches!(pong, Message::Pong(payload) if payload.as_ref() == [1, 2, 3]));
+        assert!(matches!(pong, Message::Pong(payload) if payload.as_ref() == &[1u8, 2, 3]));
         client.send(Message::Close(None)).await.unwrap();
+        let close = tokio::time::timeout(Duration::from_secs(1), client.next()).await.unwrap();
+        assert!(matches!(close, Some(Ok(Message::Close(_)))));
         tokio::time::timeout(Duration::from_secs(1), server).await.unwrap().unwrap().unwrap();
         assert!(dropped.load(Ordering::SeqCst));
     }
