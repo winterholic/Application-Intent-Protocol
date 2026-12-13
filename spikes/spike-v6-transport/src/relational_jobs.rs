@@ -285,6 +285,27 @@ pub enum MaintenanceLane {
     Cleanup,
 }
 
+/// Settlement events are local observations, not new business outcomes.
+#[derive(Clone, Copy, Debug)]
+pub enum SettlementEvent {
+    Confirmed,
+    PrecommitError,
+    AckUnknown,
+    LeaseLost,
+    AbandonedUnknown,
+    AbandonedOther,
+}
+
+pub fn observe_settlement(backend: MaintenanceBackend, event: SettlementEvent) {
+    crate::metrics::observe_settlement(backend, event);
+}
+
+/// An abandoned sequence with a potentially sent commit remains uncertain.
+pub fn observe_abandoned_settlement(backend: MaintenanceBackend, possible_commit: bool) {
+    let event = if possible_commit { SettlementEvent::AbandonedUnknown } else { SettlementEvent::AbandonedOther };
+    observe_settlement(backend, event);
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum MaintenanceOutcome {
     Completed,
