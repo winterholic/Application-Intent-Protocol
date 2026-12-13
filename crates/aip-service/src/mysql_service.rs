@@ -157,7 +157,7 @@ impl MysqlAuthenticator {
     async fn verified(&self, token: &str) -> Result<(spike_v6_transport::auth::Session, Option<String>), spike_v6_transport::auth::AuthError> {
         use spike_v6_transport::auth::AuthError;
         let claims = self.verifier.verify_token(token).await.map_err(map_auth)?;
-        let mut conn = tokio::time::timeout(DB_TIMEOUT, self.driver.pool().get_conn())
+        let mut conn = tokio::time::timeout(DB_TIMEOUT, self.driver.get_conn_with_timeout())
             .await
             .map_err(|_| AuthError::Unavailable)?
             .map_err(|_| AuthError::Unavailable)?;
@@ -334,7 +334,7 @@ pub(crate) async fn principal(config: Config, command: Principal) -> Result<Valu
     let wire_label = config.wire.deployment_label().to_owned();
     let id_wire = config.wire.id_wire();
     let work = async {
-        let mut conn = driver.pool().get_conn().await.map_err(|_| error("DB_CONNECT", "DB 연결 실패"))?;
+        let mut conn = driver.get_conn_with_timeout().await.map_err(|_| error("DB_CONNECT", "DB 연결 실패"))?;
         let mut tx = conn.start_transaction(TxOpts::default()).await.map_err(|_| error("PRINCIPAL_FAILED", "사용자 연결 트랜잭션 시작 실패"))?;
         // The marker is read shared: an adoption that rewrites it waits for this change to finish.
         let marker: Option<(String, Option<String>, Option<String>)> = tx
