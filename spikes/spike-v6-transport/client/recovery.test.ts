@@ -116,7 +116,14 @@ test("JSON으로 보낼 수 없는 입력은 전송 전 오류로 처리", async
     calls++;
     throw new TypeError("unexpected network");
   });
-  await assert.rejects(client.apply({ id: 1n }, { key: "bigint", retries: 0 }), TypeError);
+  const cyclic: { self?: unknown } = {};
+  cyclic.self = cyclic;
+  for (const [key, invalid] of [["bigint", { id: 1n }], ["cyclic", cyclic]] as const) {
+    await assert.rejects(client.apply(invalid, { key, retries: 0 }), {
+      code: "WIRE.BAD_VALUE",
+      message: "Invalid write request JSON",
+    });
+  }
   assert.equal(calls, 0);
   assert.deepEqual(client.pending(), []);
 });
