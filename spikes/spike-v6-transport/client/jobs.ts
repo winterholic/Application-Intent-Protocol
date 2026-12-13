@@ -32,17 +32,19 @@ function error(code: string, message = code): Error & { code: string } {
   return Object.assign(new Error(message), { code });
 }
 
-function wait(ms: number, signal?: AbortSignal): Promise<boolean> {
-  if (signal?.aborted) return Promise.resolve(false);
+function wait(ms: number, signal?: AbortSignal, scope?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted || scope?.aborted) return Promise.resolve(false);
   return new Promise(resolve => {
     const finish = () => {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
-      resolve(!signal?.aborted);
+      scope?.removeEventListener("abort", onAbort);
+      resolve(!signal?.aborted && !scope?.aborted);
     };
     const onAbort = () => finish();
     const timer = setTimeout(finish, ms);
     signal?.addEventListener("abort", onAbort, { once: true });
+    scope?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -139,7 +141,7 @@ function decodeBase64(value: unknown): Uint8Array {
 }
 
 /** Create a typed client for durable jobs and the accompanying event and file routes. */
-export function createJobsClient<O extends ExtensionContractShape<O>>(post: JobsTransport, binding: JobsBinding<O>) {
+export function createJobsClient<O extends ExtensionContractShape<O>>(post: JobsTransport, binding: JobsBinding<O>, eventScope?: () => AbortSignal) {
   if (!binding || typeof binding.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(binding.fingerprint) || !isIdWire(binding.idWire) ||
       !binding.operations || typeof binding.operations !== "object" || Array.isArray(binding.operations)) {
     throw error("CLIENT.PROTOCOL_ERROR", "생성 jobs 계약 형식이 잘못되었습니다");
@@ -193,31 +195,43 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
         (signal !== undefined && (!signal || typeof signal.aborted !== "boolean" || typeof signal.addEventListener !== "function"))) {
       throw error("WIRE.BAD_VALUE", "event watch 인수가 잘못되었습니다");
     }
+    const scope = eventScope?.();
     let consecutiveFailures = 0;
     while (!signal?.aborted) {
+      scope?.throwIfAborted();
       let page: EventPage;
       try {
         page = await readEvents(stream, { after, limit: 100 });
         consecutiveFailures = 0;
       } catch (cause) {
         if (signal?.aborted) return;
+        scope?.throwIfAborted();
         if (!retryableEventError(cause) || consecutiveFailures >= 5) throw cause;
         consecutiveFailures++;
         const backoffMs = Math.min(intervalMs * 2 ** (consecutiveFailures - 1), 5000);
-        if (!await wait(backoffMs, signal)) return;
+        if (!await wait(backoffMs, signal, scope)) {
+          if (!signal?.aborted) scope?.throwIfAborted();
+          return;
+        }
         continue;
       }
       if (signal?.aborted) return;
+      scope?.throwIfAborted();
       if (page.events.length === 0) {
         after = page.cursor;
-        if (!await wait(intervalMs, signal)) return;
+        if (!await wait(intervalMs, signal, scope)) {
+          if (!signal?.aborted) scope?.throwIfAborted();
+          return;
+        }
         continue;
       }
       for (const event of page.events) {
         if (signal?.aborted) return;
+        scope?.throwIfAborted();
         after = event.cursor;
         yield deepFreeze(event) as JobEvent;
         if (signal?.aborted) return;
+        scope?.throwIfAborted();
       }
       // The page cursor is authoritative after all events were delivered.
       after = page.cursor;
