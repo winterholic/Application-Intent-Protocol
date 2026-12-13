@@ -3640,6 +3640,8 @@ mod binding_generation_tests {
         assert_eq!(report["plan"]["kind"], "apply");
         assert_eq!(report["plan"]["targetCount"], 2);
         assert_eq!(report["plan"]["targetKind"], "ids");
+        assert_eq!(report["plan"]["cacheInvalidationTags"], json!(["Item"]));
+        assert_eq!(report["plan"]["effectsObserved"], false);
         assert_eq!(report["plan"]["isolation"], "read committed");
         assert_eq!(report["plan"]["writeDeadlineMs"], 2000);
         assert_eq!(report["contractFingerprint"], definition_catalog(&facts, Wire::Decimal)["contractFingerprint"]);
@@ -3666,6 +3668,10 @@ mod binding_generation_tests {
         let report = explain_write(&facts, &bundle, Wire::Decimal).unwrap();
         assert_eq!(report["plan"]["kind"], "atomic");
         assert_eq!(report["plan"]["operationCount"], 3);
+        assert_eq!(report["plan"]["operationKinds"], json!(["create", "apply", "apply"]));
+        assert_eq!(report["plan"]["cacheInvalidationTags"], json!(["Item"]));
+        assert_eq!(report["plan"]["effectsObserved"], false);
+        assert!(!report.to_string().contains("17293"));
 
         for (invalid, code) in [
             (json!({"apply":"Item.inc","target":{"ids":["1","1"]},"input":{"qty":1}}), "WIRE.DUPLICATE_TARGET"),
@@ -3695,6 +3701,13 @@ mod binding_generation_tests {
         assert_eq!(report["plan"]["kind"], "compose");
         assert_eq!(report["plan"]["targetCount"], 2);
         assert_eq!(report["plan"]["stepCount"], 1);
+        assert_eq!(report["plan"]["stepKinds"], json!(["transition"]));
+        assert_eq!(report["plan"]["cacheInvalidationTags"], json!(["Cart"]));
+        assert_eq!(report["plan"]["effectsObserved"], false);
+        let bundle = json!({"atomic":[request.clone(),request.clone()]});
+        let report = explain_write(&facts, &bundle, Wire::Decimal).unwrap();
+        assert_eq!(report["plan"]["operationKinds"], json!(["compose", "compose"]));
+        assert_eq!(report["plan"]["cacheInvalidationTags"], json!(["Cart"]));
         let invalid = json!({"compose":"Cart","targets":{"ids":["1"]},"steps":[{"transition":"private-marker"}]});
         let rejected = explain_write(&facts, &invalid, Wire::Decimal).unwrap_err();
         assert_eq!(rejected["code"], "WIRE.STEP_NOT_ALLOWED");
