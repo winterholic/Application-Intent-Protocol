@@ -460,7 +460,7 @@ async fn answer_refuses_sources_deleted_or_replaced_while_provider_is_running() 
         engine.index_document("alice", "manuals", "alice", "doc", "source", "alpha confidential").await.unwrap();
         let request = AnswerRequest { principal: "alice", corpus: "manuals", question: "alpha", top_k: 1, min_score: None };
         let (answer, ()) = tokio::join!(engine.answer(request), async {
-            answerer.entered.notified().await;
+            tokio::time::timeout(Duration::from_secs(2), answerer.entered.notified()).await.expect("provider must start");
             if replace {
                 engine.index_document("alice", "manuals", "alice", "doc", "source", "beta replacement").await.unwrap();
             } else {
@@ -482,7 +482,7 @@ async fn answer_rechecks_authorizer_after_provider_returns() {
     engine.index_document("alice", "manuals", "alice", "doc", "source", "alpha confidential").await.unwrap();
     let request = AnswerRequest { principal: "alice", corpus: "manuals", question: "alpha", top_k: 1, min_score: None };
     let (answer, ()) = tokio::join!(engine.answer(request), async {
-        answerer.entered.notified().await;
+        tokio::time::timeout(Duration::from_secs(2), answerer.entered.notified()).await.expect("provider must start");
         policy.0.store(true, std::sync::atomic::Ordering::SeqCst);
         answerer.resume.notify_one();
     });
