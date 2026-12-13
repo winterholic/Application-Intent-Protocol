@@ -3397,6 +3397,28 @@ operation job notifyJob {
         assert_eq!(requests.load(Ordering::SeqCst), before + 4);
         answer.store(true, Ordering::SeqCst);
 
+        // Corrupt a previously acknowledged receipt in the disposable fixture.
+        // A missing output or malformed failure cannot authorize another send.
+        let welcome_path = format!("http.mail:{}", spike_v1_fixture::digest(&json!("welcome")));
+        let welcome_effect = spike_v1_fixture::digest(&json!(welcome_path));
+        setup
+            .exec_drop(
+                format!("UPDATE `{meta}`.aip_effects SET result=NULL WHERE run_id=? AND effect_key=?"),
+                (lease.run_id.to_string(), &welcome_effect),
+            )
+            .await
+            .unwrap();
+        assert_eq!(host.dispatch("http", "mail", &call).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");
+        setup
+            .exec_drop(
+                format!("UPDATE `{meta}`.aip_effects SET state='FAILED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=?"),
+                ("{}", lease.run_id.to_string(), &welcome_effect),
+            )
+            .await
+            .unwrap();
+        assert_eq!(host.dispatch("http", "mail", &call).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");
+        assert_eq!(requests.load(Ordering::SeqCst), before + 4, "corrupted receipts never authorize another provider call");
+
         // The lease is checked when the answer is recorded: a recovered attempt cannot be written by the old one.
         setup.query_drop(format!("UPDATE `{meta}`.aip_jobs SET lease_epoch = lease_epoch + 1")).await.unwrap();
         assert_eq!(host.dispatch("http", "mail", &json!({"key":"after","input":{}})).await.unwrap_err(), "WIRE.LEASE_LOST");
