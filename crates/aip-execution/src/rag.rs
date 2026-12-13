@@ -303,6 +303,22 @@ impl RagStore for MemoryVectorStore {
             Ok(rows)
         })
     }
+
+    fn verify_hits<'a>(
+        &'a self, corpus: &'a str, owner: &'a str, profile: &'a str, hits: &'a [SearchHit], _max_chunks: usize,
+    ) -> StoreFuture<'a, ()> {
+        Box::pin(async move {
+            let guard = self.chunks.read().map_err(|_| RagError::Storage)?;
+            for hit in hits {
+                let key = (corpus.to_owned(), owner.to_owned(), hit.citation.document_id.clone(), hit.citation.chunk_index);
+                let row = guard.get(&key).ok_or(RagError::Storage)?;
+                if row.embedding_profile != profile || row.source != hit.citation.source || row.text != hit.text {
+                    return Err(RagError::Storage);
+                }
+            }
+            Ok(())
+        })
+    }
 }
 
 /// Durable exact-vector storage using JSONB vectors. Search reads at most the
