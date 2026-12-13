@@ -478,6 +478,32 @@ fn operational_metrics(snap: &crate::metrics::MetricsSnapshot, now: &str) -> Vec
         "unit": "1",
         "sum": {"dataPoints": settlement_points, "aggregationTemporality": 2, "isMonotonic": true}
     }));
+    let in_flight_points: Vec<Value> = snap
+        .pool_in_flight
+        .iter()
+        .map(|(phase, count)| {
+            json!({
+                "timeUnixNano": now,
+                "asInt": count.to_string(),
+                "attributes": [{"key": "phase", "value": {"stringValue": phase}}]
+            })
+        })
+        .collect();
+    metrics.push(json!({
+        "name": "aip_db_pool_in_flight",
+        "description": "Polled PostgreSQL pool operations still in progress",
+        "unit": "1",
+        "gauge": {"dataPoints": in_flight_points}
+    }));
+    metrics.push(json!({
+        "name": "aip_db_pool_operation_duration_seconds",
+        "description": "PostgreSQL acquire or release operation elapsed time, including cancellations",
+        "unit": "s",
+        "histogram": {
+            "dataPoints": to_otlp_histogram_points(&snap.pool_phase_durations, "phase", now),
+            "aggregationTemporality": 2
+        }
+    }));
     metrics
 }
 
@@ -775,7 +801,7 @@ mod tests {
     fn operational_metrics_match_snapshot_and_are_cumulative() {
         let snap = crate::metrics::snapshot();
         let metrics = operational_metrics(&snap, "123");
-        assert_eq!(metrics.len(), 5);
+        assert_eq!(metrics.len(), 7);
         assert_eq!(metrics[0]["name"], "aip_request_log_dropped_total");
         assert_eq!(metrics[0]["sum"]["dataPoints"][0]["asInt"], snap.request_log_dropped.to_string());
         assert_eq!(metrics[1]["name"], "aip_db_pool_operations_total");
@@ -811,7 +837,26 @@ mod tests {
             assert_eq!(point["attributes"][1]["value"]["stringValue"], event.as_str());
             assert_eq!(point["asInt"], count.to_string());
         }
-        assert!(metrics.iter().all(|m| m["sum"]["aggregationTemporality"] == 2 && m["sum"]["isMonotonic"] == true));
+        assert!(metrics[..5].iter().all(|m| m["sum"]["aggregationTemporality"] == 2 && m["sum"]["isMonotonic"] == true));
+        assert_eq!(metrics[5]["name"], "aip_db_pool_in_flight");
+        let points = metrics[5]["gauge"]["dataPoints"].as_array().unwrap();
+        assert_eq!(points.len(), 2);
+        for (point, (phase, count)) in points.iter().zip(&snap.pool_in_flight) {
+            assert_eq!(point["attributes"][0]["value"]["stringValue"], phase.as_str());
+            assert_eq!(point["asInt"], count.to_string());
+        }
+        assert_eq!(metrics[6]["name"], "aip_db_pool_operation_duration_seconds");
+        assert_eq!(metrics[6]["histogram"]["aggregationTemporality"], 2);
+        let points = metrics[6]["histogram"]["dataPoints"].as_array().unwrap();
+        assert_eq!(points.len(), 2);
+        for (point, (phase, buckets, count, sum)) in points.iter().zip(&snap.pool_phase_durations) {
+            assert_eq!(point["attributes"][0]["value"]["stringValue"], phase.as_str());
+            assert_eq!(point["count"], count.to_string());
+            assert_eq!(point["sum"], *sum);
+            let counts = point["bucketCounts"].as_array().unwrap();
+            assert_eq!(counts.len(), buckets.len() + 1);
+            assert_eq!(counts.iter().map(|v| v.as_str().unwrap().parse::<u64>().unwrap()).sum::<u64>(), *count);
+        }
     }
 
     #[test]
