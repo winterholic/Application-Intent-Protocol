@@ -273,9 +273,7 @@ mod tests {
     }
 
     fn outcome_count(phase: &str, result: &str) -> u64 {
-        crate::metrics::snapshot().pool_outcomes.into_iter()
-            .find(|((p, r), _)| p == phase && r == result)
-            .map(|(_, n)| n).unwrap()
+        crate::metrics::snapshot().pool_outcomes.into_iter().find(|((p, r), _)| p == phase && r == result).map(|(_, n)| n).unwrap()
     }
 
     #[tokio::test]
@@ -287,10 +285,13 @@ mod tests {
         let closed = outcome_count("acquire", "closed");
         let mut waiting = Box::pin(pool.acquire());
         // Poll the actual checkout while the only permit is held, then cancel.
-        assert!(std::future::poll_fn(|cx| {
-            use std::future::Future;
-            std::task::Poll::Ready(waiting.as_mut().poll(cx).is_pending())
-        }).await);
+        assert!(
+            std::future::poll_fn(|cx| {
+                use std::future::Future;
+                std::task::Poll::Ready(waiting.as_mut().poll(cx).is_pending())
+            })
+            .await
+        );
         drop(waiting);
         assert!(outcome_count("acquire", "cancelled") > cancelled);
         assert!(matches!(pool.acquire_until(Instant::now()).await, Err(PoolError::Timeout)));
