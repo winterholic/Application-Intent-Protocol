@@ -87,3 +87,41 @@ fn remote_provider_urls_require_https_except_local_test_endpoints() {
         Err(RagError::InvalidInput)
     ));
 }
+
+#[tokio::test]
+async fn provider_saturation_rejects_new_calls_and_recovers_after_completion() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}/v1/test", listener.local_addr().unwrap());
+    let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let worker = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        let _ = read_headers(&mut stream);
+        entered_tx.send(()).unwrap();
+        release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        let response = r#"{"data":[{"index":0,"embedding":[0.25,0.75]}]}"#;
+        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", response.len(), response).unwrap();
+    });
+    let provider = OpenAiCompatibleEmbedder::new(&endpoint, "model", "key", Duration::from_secs(3), 1).unwrap().with_max_in_flight(1).unwrap();
+    let input = ["first".to_owned()];
+    let (first, ()) = tokio::join!(provider.embed(&input), async {
+        tokio::time::timeout(Duration::from_secs(2), entered_rx).await.unwrap().unwrap();
+        assert_eq!(provider.embed(&["second".into()]).await, Err(RagError::LimitExceeded));
+        release_tx.send(()).unwrap();
+    });
+    assert_eq!(first.unwrap(), [vec![0.25, 0.75]]);
+    worker.join().unwrap();
+    // The listener is now closed: a new call must reach the transport rather than remain at its capacity limit.
+    assert!(matches!(provider.embed(&["third".into()]).await, Err(RagError::Provider | RagError::Timeout)));
+}
+
+#[tokio::test]
+async fn embedding_request_limits_apply_before_network_dispatch() {
+    let endpoint = "http://127.0.0.1:1/v1/embeddings";
+    let provider = OpenAiCompatibleEmbedder::new(endpoint, "model", "key", Duration::from_millis(100), 256).unwrap();
+    assert_eq!(provider.embed(&["x".repeat(8193)]).await, Err(RagError::LimitExceeded));
+    assert_eq!(provider.embed(&vec!["x".repeat(8192); 33]).await, Err(RagError::LimitExceeded));
+    assert!(OpenAiCompatibleEmbedder::new(endpoint, "model", "key", Duration::from_secs(1), 1).unwrap().with_max_in_flight(0).is_err());
+    assert!(OpenAiCompatibleGenerator::new(endpoint, "model", "key", Duration::from_secs(1), 1024).unwrap().with_max_in_flight(65).is_err());
+}
