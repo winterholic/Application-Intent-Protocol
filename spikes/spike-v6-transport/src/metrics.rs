@@ -169,6 +169,10 @@ impl PoolPhaseStats {
         Self { in_flight: 0, duration: Histogram { buckets: [0; BUCKETS.len()], count: 0, sum: 0.0 } }
     }
 
+    fn begin(&mut self) {
+        self.in_flight = self.in_flight.saturating_add(1);
+    }
+
     fn finish(&mut self, elapsed: Duration) {
         self.in_flight = self.in_flight.saturating_sub(1);
         let seconds = elapsed.as_secs_f64();
@@ -186,14 +190,16 @@ static POOL_PHASE_STATS: Mutex<[PoolPhaseStats; 2]> = Mutex::new([PoolPhaseStats
 
 pub(crate) fn begin_pool_phase(phase: PoolPhase) {
     let mut stats = POOL_PHASE_STATS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    stats[phase as usize].in_flight = stats[phase as usize].in_flight.saturating_add(1);
+    stats[phase as usize].begin();
 }
 
 pub(crate) fn end_pool_phase(phase: PoolPhase, elapsed: Duration) {
     POOL_PHASE_STATS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)[phase as usize].finish(elapsed);
 }
 
-fn pool_phase_snapshot() -> (Vec<(String, u64)>, Vec<DurationHistogramData>) {
+type PoolPhaseSnapshot = (Vec<(String, u64)>, Vec<DurationHistogramData>);
+
+fn pool_phase_snapshot() -> PoolPhaseSnapshot {
     let stats = POOL_PHASE_STATS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut in_flight = Vec::with_capacity(POOL_PHASES.len());
     let mut durations = Vec::with_capacity(POOL_PHASES.len());
@@ -380,7 +386,9 @@ pub(crate) fn render() -> String {
     for (phase, count) in pool_in_flight {
         out.push_str(&format!("aip_db_pool_in_flight{{phase=\"{phase}\"}} {count}\n"));
     }
-    out.push_str("# HELP aip_db_pool_operation_duration_seconds PostgreSQL acquire or release operation elapsed time, including cancellations.\n");
+    out.push_str(
+        "# HELP aip_db_pool_operation_duration_seconds PostgreSQL acquire or release operation elapsed time, including cancellations.\n",
+    );
     out.push_str("# TYPE aip_db_pool_operation_duration_seconds histogram\n");
     for (phase, buckets, count, sum) in pool_phase_durations {
         for (bound, n) in buckets {
@@ -535,6 +543,40 @@ mod tests {
             assert!(scrape.contains(&format!("aip_db_pool_operations_total{{phase=\"{phase}\",result=\"{result}\"}} ")));
         }
         assert!(scrape.contains("aip_request_log_dropped_total "));
+    }
+
+    #[test]
+    fn pool_phase_stats_track_in_flight_and_cumulative_buckets() {
+        let mut stats = PoolPhaseStats::new();
+        assert_eq!(stats.in_flight, 0);
+        stats.begin();
+        stats.begin();
+        assert_eq!(stats.in_flight, 2);
+        stats.finish(Duration::from_millis(3));
+        assert_eq!(stats.in_flight, 1);
+        stats.finish(Duration::from_millis(70));
+        assert_eq!(stats.in_flight, 0);
+        assert_eq!(stats.duration.count, 2);
+        assert_eq!(stats.duration.buckets[0], 1);
+        assert_eq!(stats.duration.buckets[4], 2);
+        assert!((stats.duration.sum - 0.073).abs() < 1e-12);
+        stats.begin();
+        stats.finish(Duration::from_secs(31));
+        assert_eq!(stats.duration.count, 3);
+        assert_eq!(stats.duration.buckets[BUCKETS.len() - 1], 2);
+        assert_eq!(stats.in_flight, 0);
+
+        let snap = snapshot();
+        assert_eq!(snap.pool_in_flight.len(), 2);
+        assert_eq!(snap.pool_phase_durations.len(), 2);
+        let text = render();
+        assert!(text.contains("# TYPE aip_db_pool_in_flight gauge"));
+        assert!(text.contains("# TYPE aip_db_pool_operation_duration_seconds histogram"));
+        for (_, phase) in POOL_PHASES {
+            assert!(text.contains(&format!("aip_db_pool_in_flight{{phase=\"{phase}\"}} ")));
+            assert!(text.contains(&format!("aip_db_pool_operation_duration_seconds_bucket{{phase=\"{phase}\",le=\"+Inf\"}} ")));
+            assert!(text.contains(&format!("aip_db_pool_operation_duration_seconds_count{{phase=\"{phase}\"}} ")));
+        }
     }
 
     #[test]
