@@ -358,6 +358,20 @@ fn operational_metrics(snap: &crate::metrics::MetricsSnapshot, now: &str) -> Vec
         "sum": {"dataPoints": pool_points, "aggregationTemporality": 2, "isMonotonic": true}
     }));
 
+    let mysql_points: Vec<Value> = snap.mysql_pool_acquisitions.iter().map(|((kind, result), count)| json!({
+        "timeUnixNano": now,
+        "asInt": count.to_string(),
+        "attributes": [
+            {"key": "kind", "value": {"stringValue": kind}},
+            {"key": "result", "value": {"stringValue": result}}
+        ]
+    })).collect();
+    metrics.push(json!({
+        "name": "aip_mysql_pool_acquisitions_total",
+        "description": "MySQL bounded connection and transaction acquisition outcomes",
+        "unit": "1",
+        "sum": {"dataPoints": mysql_points, "aggregationTemporality": 2, "isMonotonic": true}
+    }));
     metrics
 }
 
@@ -607,7 +621,7 @@ mod tests {
     fn operational_metrics_match_snapshot_and_are_cumulative() {
         let snap = crate::metrics::snapshot();
         let metrics = operational_metrics(&snap, "123");
-        assert_eq!(metrics.len(), 2);
+        assert_eq!(metrics.len(), 3);
         assert_eq!(metrics[0]["name"], "aip_request_log_dropped_total");
         assert_eq!(metrics[0]["sum"]["dataPoints"][0]["asInt"], snap.request_log_dropped.to_string());
         assert_eq!(metrics[1]["name"], "aip_db_pool_operations_total");
@@ -615,6 +629,14 @@ mod tests {
         assert_eq!(points.len(), snap.pool_outcomes.len());
         for (point, ((phase, result), count)) in points.iter().zip(&snap.pool_outcomes) {
             assert_eq!(point["attributes"][0]["value"]["stringValue"], phase.as_str());
+            assert_eq!(point["attributes"][1]["value"]["stringValue"], result.as_str());
+            assert_eq!(point["asInt"], count.to_string());
+        }
+        assert_eq!(metrics[2]["name"], "aip_mysql_pool_acquisitions_total");
+        let mysql_points = metrics[2]["sum"]["dataPoints"].as_array().unwrap();
+        assert_eq!(mysql_points.len(), snap.mysql_pool_acquisitions.len());
+        for (point, ((kind, result), count)) in mysql_points.iter().zip(&snap.mysql_pool_acquisitions) {
+            assert_eq!(point["attributes"][0]["value"]["stringValue"], kind.as_str());
             assert_eq!(point["attributes"][1]["value"]["stringValue"], result.as_str());
             assert_eq!(point["asInt"], count.to_string());
         }
