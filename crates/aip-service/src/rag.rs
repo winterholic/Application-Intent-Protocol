@@ -49,6 +49,8 @@ pub struct EmbeddingProviderConfig {
     pub timeout_ms: u64,
     #[serde(default = "default_batch_items")]
     pub max_batch_items: usize,
+    #[serde(default = "default_provider_in_flight")]
+    pub max_in_flight: usize,
 }
 
 #[derive(Clone, Deserialize)]
@@ -60,6 +62,8 @@ pub struct AnswerProviderConfig {
     pub api_key_env: String,
     #[serde(default = "default_provider_timeout_ms")]
     pub timeout_ms: u64,
+    #[serde(default = "default_provider_in_flight")]
+    pub max_in_flight: usize,
 }
 
 fn default_provider_timeout_ms() -> u64 {
@@ -68,6 +72,10 @@ fn default_provider_timeout_ms() -> u64 {
 
 fn default_batch_items() -> usize {
     16
+}
+
+fn default_provider_in_flight() -> usize {
+    8
 }
 
 /// Reads the provider key named by `api_key_env`. The failure names the provider and the setting, never the variable
@@ -105,9 +113,10 @@ pub async fn build(
         let key = key_from_env(&provider.name, &provider.api_key_env)?;
         let timeout = Duration::from_millis(provider.timeout_ms);
         let value = Arc::new(
-            OpenAiCompatibleEmbedder::new(&provider.endpoint, provider.model.clone(), key, timeout, provider.max_batch_items).map_err(|_| {
+            OpenAiCompatibleEmbedder::new(&provider.endpoint, provider.model.clone(), key, timeout, provider.max_batch_items)
+                .and_then(|value| value.with_max_in_flight(provider.max_in_flight)).map_err(|_| {
                 format!(
-                    "embedding provider '{}'의 endpoint·model·timeout_ms·max_batch_items 설정 오류(endpoint는 자격 증명 없는 https)",
+                    "embedding provider '{}'의 endpoint·model·timeout_ms·max_batch_items·max_in_flight 설정 오류(endpoint는 자격 증명 없는 https)",
                     provider.name
                 )
             })?,
@@ -121,7 +130,8 @@ pub async fn build(
         let key = key_from_env(&provider.name, &provider.api_key_env)?;
         let value = Arc::new(
             OpenAiCompatibleGenerator::new(&provider.endpoint, provider.model.clone(), key, Duration::from_millis(provider.timeout_ms), 1 << 20)
-                .map_err(|_| format!("answer provider '{}'의 endpoint·model·timeout_ms 설정 오류(endpoint는 자격 증명 없는 https)", provider.name))?,
+                .and_then(|value| value.with_max_in_flight(provider.max_in_flight))
+                .map_err(|_| format!("answer provider '{}'의 endpoint·model·timeout_ms·max_in_flight 설정 오류(endpoint는 자격 증명 없는 https)", provider.name))?,
         );
         if answers.insert(provider.name.clone(), value).is_some() {
             return Err(format!("answer provider 이름 '{}'이 중복됨", provider.name));
