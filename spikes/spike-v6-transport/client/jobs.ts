@@ -120,7 +120,7 @@ function jobStatus(value: JobRun): JobStatus {
 }
 
 function validText(value: unknown, max = 512): value is string {
-  return typeof value === "string" && value.length > 0 && value.length <= max && !value.includes("\0");
+  return typeof value === "string" && value.length > 0 && value.length <= max && !value.includes("\0") && validEventCursor(value);
 }
 
 function validFileComponent(value: unknown): value is string {
@@ -188,6 +188,17 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
         !response.events.every(event => !!event && typeof event === "object" && !Array.isArray(event) &&
           validEventCursor((event as any).cursor) && Object.hasOwn(event, "payload"))) {
       throw failure("CLIENT.PROTOCOL_ERROR", "event 응답 형식이 잘못되었습니다", response);
+    }
+    // Cursor tokens are opaque; equality is sufficient to detect a repeated
+    // event, a non-advancing page, or a page that rewinds to an earlier event.
+    const seen = new Set<string>([after]);
+    for (const event of response.events) {
+      if (seen.has(event.cursor)) throw failure("CLIENT.PROTOCOL_ERROR", "event cursor가 중복되었습니다", response);
+      seen.add(event.cursor);
+    }
+    if (response.events.length > 0 && seen.has(response.cursor) &&
+        response.cursor !== response.events[response.events.length - 1].cursor) {
+      throw failure("CLIENT.PROTOCOL_ERROR", "event page cursor가 진행하지 않았습니다", response);
     }
     return deepFreeze({ events: structuredClone(response.events), cursor: response.cursor }) as EventPage;
   }
@@ -278,10 +289,11 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
         if (!validFileComponent(bucket) || !validFileComponent(name) || !validContentType(mediaType) || !(bytes instanceof Uint8Array) || bytes.byteLength > MAX_FILE_BYTES) {
           throw error("WIRE.BAD_VALUE", "파일 정보가 유효하지 않거나 업로드 크기가 허용 범위를 초과했습니다");
         }
+        const size = bytes.byteLength;
         const response = await send<Record<string, unknown>>("/files/put", { bucket, name, mediaType, base64: encodeBase64(bytes) });
         const file = response.file as Record<string, unknown> | undefined;
-        if (!file || !validText(file.id) || file.bucket !== bucket || file.name !== name || file.mediaType !== mediaType || file.size !== bytes.byteLength) throw failure("CLIENT.PROTOCOL_ERROR", "파일 응답 메타데이터가 잘못되었습니다", response);
-        return deepFreeze({ id: file.id, bucket, name, mediaType, size: bytes.byteLength });
+        if (!file || !validText(file.id) || file.bucket !== bucket || file.name !== name || file.mediaType !== mediaType || file.size !== size) throw failure("CLIENT.PROTOCOL_ERROR", "파일 응답 메타데이터가 잘못되었습니다", response);
+        return deepFreeze({ id: file.id, bucket, name, mediaType, size });
       },
       async get(id: string): Promise<RetrievedFile> {
         if (!validText(id)) throw error("WIRE.BAD_VALUE", "파일 id 형식이 잘못되었습니다");
