@@ -5,8 +5,7 @@
 //! with an explicit `CursorExpired` instead of a silent gap. What changes is how InnoDB gets there:
 //!
 //! * The stream row is the serialization point: `SELECT .. FOR UPDATE` on it orders concurrent publishers, like PostgreSQL's.
-//! * `LATERAL` does not exist on MariaDB, so a scan reads the stream state and the page in one transaction (one snapshot) and
-//!   applies the byte budget in Rust.
+//! * Scans use a single statement and a window sum, without LATERAL, to preserve the snapshot and bound payload transfer.
 //! * Timestamps come from the database clock (`UTC_TIMESTAMP(6)`).
 use aip_execution::events::{Error, Event, Page};
 use mysql_async::prelude::Queryable;
@@ -136,47 +135,52 @@ impl MysqlEventStore {
         Ok(cursor.to_string())
     }
 
-    /// A stable bounded page after the supplied decimal cursor. A cursor older than the retained data is an error rather than a
-    /// silent partial replay. The caller's transaction gives the stream state and the rows one snapshot.
+    /// A single statement observes the stream floor and its bounded page together.
+    /// A cursor older than retained data is an error rather than a silent partial replay.
     pub async fn scan<Q: Queryable>(&self, tx: &mut Q, owner: &str, stream: &str, after: &str, limit: i64) -> Result<Page, Error> {
         if !valid_owner(owner) || !valid_name(stream) || !(1..=MAX_SCAN_LIMIT).contains(&limit) {
             return Err(Error::InvalidEvent);
         }
         let cursor = parse_cursor(after)?;
         let (streams, events) = (self.table("aip_event_streams"), self.table("aip_event_log"));
-        let state: Option<(i64, i64)> =
-            tx.exec_first(format!("SELECT head,retained_from FROM {streams} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(stream AS BINARY) = CAST(? AS BINARY)"), (owner, stream)).await.map_err(db)?;
-        let Some((head, floor)) = state else {
+        // Both engines support window functions. Bound the returned payload in
+        // SQL, before mysql_async buffers it, without relying on LATERAL or
+        // a caller's transaction isolation level.
+        type ScanRow = (i64, i64, Option<i64>, Option<String>, Option<String>);
+        let rows: Vec<ScanRow> = tx
+            .exec(
+                format!(
+                    "SELECT s.head,s.retained_from,p.cursor_value,p.idempotency_key,p.payload_text \
+                     FROM {streams} s LEFT JOIN ( \
+                       SELECT cursor_value,idempotency_key,CAST(payload AS CHAR) AS payload_text, \
+                         SUM(OCTET_LENGTH(CAST(payload AS CHAR))) OVER (ORDER BY cursor_value) AS page_bytes \
+                       FROM {events} WHERE CAST(owner AS BINARY)=CAST(? AS BINARY) AND CAST(stream AS BINARY)=CAST(? AS BINARY) AND cursor_value>? \
+                       ORDER BY cursor_value LIMIT {limit} \
+                     ) p ON p.page_bytes<={MAX_SCAN_BYTES} \
+                     WHERE CAST(s.owner AS BINARY)=CAST(? AS BINARY) AND CAST(s.stream AS BINARY)=CAST(? AS BINARY) ORDER BY p.cursor_value"
+                ),
+                (owner, stream, cursor, owner, stream),
+            )
+            .await
+            .map_err(db)?;
+        let Some((head, floor, ..)) = rows.first() else {
             return if cursor == 0 { Ok(Page { events: Vec::new(), next_cursor: after.to_owned() }) } else { Err(Error::InvalidEvent) };
         };
         if cursor < floor.saturating_sub(1) {
             return Err(Error::CursorExpired);
         }
-        if cursor > head {
+        if cursor > *head {
             return Err(Error::InvalidEvent);
         }
-        let rows: Vec<(i64, String, String)> = tx
-            .exec(
-                format!(
-                    "SELECT cursor_value,idempotency_key,CAST(payload AS CHAR) FROM {events} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(stream AS BINARY) = CAST(? AS BINARY) AND cursor_value>? \
-                     ORDER BY cursor_value LIMIT {limit}"
-                ),
-                (owner, stream, cursor),
-            )
-            .await
-            .map_err(db)?;
         let mut found = Vec::with_capacity(rows.len());
-        let mut bytes = 0;
-        for (event_cursor, key, payload) in rows {
-            bytes += payload.len();
-            if bytes > MAX_SCAN_BYTES {
-                break;
+        for (_, _, event_cursor, key, payload) in rows {
+            if let Some(event_cursor) = event_cursor {
+                found.push(Event {
+                    cursor: event_cursor.to_string(),
+                    idempotency_key: key.ok_or(Error::InvalidEvent)?,
+                    payload: serde_json::from_str(&payload.ok_or(Error::InvalidEvent)?).map_err(|_| Error::InvalidEvent)?,
+                });
             }
-            found.push(Event {
-                cursor: event_cursor.to_string(),
-                idempotency_key: key,
-                payload: serde_json::from_str(&payload).map_err(|_| Error::InvalidEvent)?,
-            });
         }
         let next_cursor = found.last().map(|event| event.cursor.clone()).unwrap_or_else(|| after.to_owned());
         Ok(Page { events: found, next_cursor })
