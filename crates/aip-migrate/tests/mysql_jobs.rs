@@ -507,6 +507,37 @@ async fn mysql_message_queue_leases_retries_dead_letters_and_expires() {
     assert!(store.ack(&mut conn, &lease).await.unwrap());
     assert!(!store.ack(&mut conn, &lease).await.unwrap(), "a message is acknowledged once");
 
+    // Caller-supplied delivery metadata cannot influence the database retry policy.
+    let mut retry = message("owner-a", "backoff", "forged", json!({"r":1}));
+    retry.max_deliveries = 3;
+    store.enqueue(&mut conn, retry).await.unwrap();
+    let mut first = store.claim(&mut conn, "owner-a", "backoff", "worker-1", 30_000).await.unwrap().unwrap();
+    first.deliveries = i32::MAX;
+    assert!(store.nack(&mut conn, &first, "TEMPORARY").await.unwrap());
+    let first_delay: Option<i64> = conn
+        .exec_first(
+            format!("SELECT deliveries=1 AND TIMESTAMPDIFF(MICROSECOND,UTC_TIMESTAMP(6),available_at) BETWEEN 500000 AND 1100000 FROM `{META}`.aip_message_queue WHERE id=?"),
+            (&first.id,),
+        )
+        .await
+        .unwrap();
+    assert_eq!(first_delay, Some(1));
+    harness
+        .sql(format!("UPDATE `{META}`.aip_message_queue SET available_at=UTC_TIMESTAMP(6) WHERE id='{}'", first.id))
+        .await;
+    let mut second = store.claim(&mut conn, "owner-a", "backoff", "worker-2", 30_000).await.unwrap().unwrap();
+    second.deliveries = i32::MIN;
+    assert!(!store.nack(&mut conn, &first, "STALE").await.unwrap());
+    assert!(store.nack(&mut conn, &second, "TEMPORARY").await.unwrap());
+    let second_delay: Option<i64> = conn
+        .exec_first(
+            format!("SELECT deliveries=2 AND TIMESTAMPDIFF(MICROSECOND,UTC_TIMESTAMP(6),available_at) BETWEEN 1500000 AND 2100000 FROM `{META}`.aip_message_queue WHERE id=?"),
+            (&second.id,),
+        )
+        .await
+        .unwrap();
+    assert_eq!(second_delay, Some(1));
+
     // A nack retries until the delivery budget is spent, then the message is dead and listed.
     store.enqueue(&mut conn, message("owner-a", "retry", "r1", json!({"r": 1}))).await.unwrap();
     let lease = store.claim(&mut conn, "owner-a", "retry", "worker-1", 30_000).await.unwrap().unwrap();
