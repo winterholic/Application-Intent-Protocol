@@ -90,6 +90,33 @@ pub mod mysql_pool_telemetry {
         result
     }
 
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn count(kind: &str, result: &str) -> u64 {
+            snapshot().into_iter().find(|((k, r), _)| k == kind && r == result).unwrap().1
+        }
+
+        #[tokio::test]
+        async fn bounded_checkout_records_success_failure_timeout_and_cancellation() {
+            let old = snapshot();
+            let duration = Duration::from_secs(1);
+            assert_eq!(bounded(Kind::Connection, duration, async { Ok::<_, ()>(42) }).await.unwrap(), Ok(42));
+            assert_eq!(bounded(Kind::Connection, duration, async { Err::<(), _>("private error") }).await.unwrap(), Err("private error"));
+            assert!(bounded(Kind::Transaction, Duration::from_millis(1), std::future::pending::<Result<(), ()>>()).await.is_err());
+            let mut pending = Box::pin(bounded(Kind::Transaction, duration, std::future::pending::<Result<(), ()>>()));
+            assert!(std::future::poll_fn(|cx| std::task::Poll::Ready(pending.as_mut().poll(cx).is_pending())).await);
+            drop(pending);
+            for (kind, result) in [("connection", "ok"), ("connection", "error"), ("transaction", "timeout"), ("transaction", "cancelled")] {
+                let before = old.iter().find(|((k, r), _)| k == kind && r == result).unwrap().1;
+                assert!(count(kind, result) > before);
+            }
+            assert_eq!(snapshot().len(), 8);
+            assert!(snapshot().iter().all(|((kind, result), _)| KINDS.contains(&kind.as_str()) && RESULTS.contains(&result.as_str())));
+        }
+    }
+
     pub fn snapshot() -> Vec<((String, String), u64)> {
         KINDS.iter().enumerate().flat_map(|(k, kind)| {
             RESULTS.iter().enumerate().map(move |(r, result)| {
