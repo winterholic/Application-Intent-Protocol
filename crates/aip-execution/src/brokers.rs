@@ -21,7 +21,12 @@ use rdkafka::{
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{collections::{HashMap, HashSet}, fmt, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt,
+    sync::Arc,
+    time::Duration,
+};
 use tokio::net::lookup_host;
 use tokio_postgres::{Client, GenericClient};
 
@@ -708,13 +713,7 @@ impl Relay {
         result
     }
 
-    async fn import_once_inner(
-        &mut self,
-        db: &mut Client,
-        store: &MessageStore,
-        key: &(String, String),
-        wait: Duration,
-    ) -> Result<bool, RelayError> {
+    async fn import_once_inner(&mut self, db: &mut Client, store: &MessageStore, key: &(String, String), wait: Duration) -> Result<bool, RelayError> {
         let (inbound, providers) = (&mut self.inbound, &self.providers);
         let importer = inbound.get_mut(key).ok_or(RelayError::RouteNotAllowed)?;
         match importer {
@@ -751,7 +750,8 @@ impl Relay {
                 drop(message);
                 let offsets = kafka_commit_offsets(&topic, partition, offset)?;
                 let consumer = Arc::clone(consumer);
-                bounded_kafka_commit(*timeout, move || consumer.commit(&offsets, CommitMode::Sync).map_err(|_| RelayError::OffsetCommitUncertain)).await?;
+                bounded_kafka_commit(*timeout, move || consumer.commit(&offsets, CommitMode::Sync).map_err(|_| RelayError::OffsetCommitUncertain))
+                    .await?;
                 Ok(true)
             }
             InboundConsumer::RabbitMq { consumer, route, timeout, .. } => {
@@ -820,7 +820,8 @@ async fn bounded_import(timeout: Duration, operation: impl std::future::Future<O
 }
 
 fn kafka_commit_offsets(topic: &str, partition: i32, offset: i64) -> Result<TopicPartitionList, RelayError> {
-    let next = offset.checked_add(1).filter(|_| offset >= 0 && partition >= 0 && valid_kafka_topic(topic)).ok_or(RelayError::OffsetCommitUncertain)?;
+    let next =
+        offset.checked_add(1).filter(|_| offset >= 0 && partition >= 0 && valid_kafka_topic(topic)).ok_or(RelayError::OffsetCommitUncertain)?;
     let mut offsets = TopicPartitionList::new();
     offsets.add_partition_offset(topic, partition, Offset::Offset(next)).map_err(|_| RelayError::OffsetCommitUncertain)?;
     Ok(offsets)
@@ -980,14 +981,8 @@ mod quarantine_tests {
     async fn database_timeout_is_not_a_success_or_a_poison_payload() {
         let timeout = Duration::from_millis(10);
         assert_eq!(bounded_store(timeout, async { Ok::<_, ()>(7) }).await, Ok(7));
-        assert_eq!(
-            bounded_store(timeout, std::future::pending::<Result<(), ()>>()).await,
-            Err(RelayError::MessageStore)
-        );
-        assert_eq!(
-            bounded_import(timeout, std::future::pending::<Result<(), RelayError>>()).await,
-            Err(RelayError::MessageStore)
-        );
+        assert_eq!(bounded_store(timeout, std::future::pending::<Result<(), ()>>()).await, Err(RelayError::MessageStore));
+        assert_eq!(bounded_import(timeout, std::future::pending::<Result<(), RelayError>>()).await, Err(RelayError::MessageStore));
         assert_eq!(bounded_import(timeout, async { Err(RelayError::ImportRejected) }).await, Err(RelayError::ImportRejected));
     }
 
@@ -1008,7 +1003,8 @@ mod quarantine_tests {
         let result = bounded_kafka_commit(Duration::from_millis(20), move || {
             let _ = wait.recv_timeout(Duration::from_secs(1));
             Ok(())
-        }).await;
+        })
+        .await;
         assert_eq!(result, Err(RelayError::OffsetCommitUncertain));
         let _ = release.send(());
         assert_eq!(bounded_kafka_commit(Duration::from_secs(1), || Ok(())).await, Ok(()));
@@ -1019,10 +1015,7 @@ mod quarantine_tests {
         let timeout = Duration::from_millis(10);
         assert_eq!(bounded_settlement(timeout, async { Ok::<(), ()>(()) }).await, Ok(()));
         assert_eq!(bounded_settlement(timeout, async { Err::<(), ()>(()) }).await, Err(RelayError::OffsetCommitUncertain));
-        assert_eq!(
-            bounded_settlement(timeout, std::future::pending::<Result<(), ()>>()).await,
-            Err(RelayError::OffsetCommitUncertain)
-        );
+        assert_eq!(bounded_settlement(timeout, std::future::pending::<Result<(), ()>>()).await, Err(RelayError::OffsetCommitUncertain));
     }
 
     #[test]
