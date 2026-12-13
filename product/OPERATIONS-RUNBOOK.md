@@ -4,7 +4,7 @@
 
 ## 수집과 대시보드
 
-`/metrics`는 운영자가 설정한 전용 Bearer token을 요구한다. 외부 노출을 제한하고 토큰은 환경 변수 또는 접근 제한된 secret 파일에서 관리한다. trace/metric exporter의 HTTP collector는 신뢰한 내부 네트워크에 두고 외부 연결은 HTTPS를 사용한다. exporter 실패를 서비스의 데이터 처리 성공으로 해석하지 않는다.
+`/metrics`는 운영자가 설정한 전용 Bearer token을 요구한다. 외부 노출을 제한하고 토큰은 환경 변수 또는 접근 제한된 secret 파일에서 관리한다. trace/metric exporter의 HTTP collector는 신뢰한 내부 네트워크에 두고 외부 연결은 HTTPS를 사용한다. exporter 실패를 서비스의 데이터 처리 성공으로 해석하지 않는다. OTLP trace와 metric resource에는 같은 프로세스별 임의 `service.instance.id`가 포함된다. 복제본 및 재시작의 누적 시계열을 구분하며, hostname·PID·tenant 값은 포함하지 않는다. 서비스 전체 집계는 instance를 구분해 rate를 계산한 뒤 합산한다. trace/metric 전송은 신호별 최대 한 건씩 독립적으로 진행하므로 한쪽의 HTTP 지연이 다른 쪽의 전송을 직렬로 막지 않는다. trace 큐 용량과 HTTP timeout은 기존과 같으며, 종료 시 남은 trace는 flush를 시도하고 진행 중 metric snapshot은 취소될 수 있다. 영속 저장·전송 재시도·완전한 종료 전달을 보장하지 않는다.
 
 아래 PromQL은 현재 metric 이름에 맞춘 예시다. scrape 간격에 맞춰 rate window를 조정한다. 트래픽이 없는 구간의 비율은 성공률 100%로 간주하지 않는다.
 
