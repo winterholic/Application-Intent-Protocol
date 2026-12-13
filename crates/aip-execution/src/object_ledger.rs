@@ -362,10 +362,11 @@ impl ObjectLedger {
 
     /// A missing upload ID is not an acknowledged abort: it may have completed.
     /// Bring the matching pending reservation forward for provider reconciliation, without releasing its charge.
+    /// Repeated abort requests cannot shorten an already established second-look hold.
     pub async fn reconcile_missing_multipart(&self, client: &Client, owner: &str, object_id: &str, upload_id: &str) -> Result<bool, Error> {
         let changed = client
             .execute(
-                &format!("UPDATE {} SET expires_at=LEAST(expires_at,clock_timestamp()),version=version+1 WHERE owner=$1 AND object_id=$2 AND upload_id=$3 AND kind='MULTIPART' AND state='PENDING'", self.ledger()),
+                &format!("UPDATE {} SET expires_at=LEAST(expires_at,clock_timestamp()),version=version+1 WHERE owner=$1 AND object_id=$2 AND upload_id=$3 AND kind='MULTIPART' AND state='PENDING' AND NOT settling", self.ledger()),
                 &[&owner, &object_id, &upload_id],
             )
             .await?;
