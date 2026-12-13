@@ -272,6 +272,52 @@ mod tests {
         assert!(matches!(pool.acquire().await, Err(PoolError::Closed)));
     }
 
+    fn outcome_count(phase: &str, result: &str) -> u64 {
+        crate::metrics::snapshot().pool_outcomes.into_iter()
+            .find(|((p, r), _)| p == phase && r == result)
+            .map(|(_, n)| n).unwrap()
+    }
+
+    #[tokio::test]
+    async fn pool_outcomes_distinguish_deadline_closure_and_cancelled_wait() {
+        let pool = ConnectionPool::new("host=127.0.0.1 port=1", PoolOptions { max_size: 1, ..PoolOptions::default() }).unwrap();
+        let held = pool.0.checkouts.clone().acquire_owned().await.unwrap();
+        let cancelled = outcome_count("acquire", "cancelled");
+        let timed_out = outcome_count("acquire", "timeout");
+        let closed = outcome_count("acquire", "closed");
+        let mut waiting = Box::pin(pool.acquire());
+        // Poll the actual checkout while the only permit is held, then cancel.
+        assert!(std::future::poll_fn(|cx| {
+            use std::future::Future;
+            std::task::Poll::Ready(waiting.as_mut().poll(cx).is_pending())
+        }).await);
+        drop(waiting);
+        assert!(outcome_count("acquire", "cancelled") > cancelled);
+        assert!(matches!(pool.acquire_until(Instant::now()).await, Err(PoolError::Timeout)));
+        assert!(outcome_count("acquire", "timeout") > timed_out);
+        drop(held);
+        assert_eq!(pool.0.checkouts.available_permits(), 1);
+        pool.close();
+        assert!(matches!(pool.acquire().await, Err(PoolError::Closed)));
+        assert!(outcome_count("acquire", "closed") > closed);
+    }
+
+    #[tokio::test]
+    async fn pool_outcomes_count_successful_return_and_unreleased_lease() {
+        let pool = ConnectionPool::new(aip_test_support::test_database_url!(), PoolOptions { max_size: 1, ..PoolOptions::default() }).unwrap();
+        let acquired = outcome_count("acquire", "ok");
+        let released = outcome_count("release", "ok");
+        let discarded = outcome_count("release", "discarded");
+        let first = pool.acquire().await.unwrap();
+        first.release().await.unwrap();
+        let second = pool.acquire().await.unwrap();
+        drop(second);
+        assert!(outcome_count("acquire", "ok") >= acquired + 2);
+        assert!(outcome_count("release", "ok") > released);
+        assert!(outcome_count("release", "discarded") > discarded);
+        assert_eq!(pool.0.checkouts.available_permits(), 1);
+    }
+
     #[tokio::test]
     async fn release_reuses_connection_and_clears_session_state() {
         let pool = ConnectionPool::new(aip_test_support::test_database_url!(), PoolOptions::default()).unwrap();
