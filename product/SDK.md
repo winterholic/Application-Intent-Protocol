@@ -189,6 +189,8 @@ JSON 실패 본문은 `requestId`와 `retry`를 싣는다. `requestId`는 응답
 
 `WriteUnsettled`에는 마지막 서버 응답의 요청 ID와 재시도 지침이 남는다. 네트워크 오류만 있었으면 이 정보가 없을 수 있다. 재시도 지침은 커밋 여부를 보증하지 않는다. SDK의 멱등 키·미확정 상태 관리가 계속 적용된다. SDK는 목록 밖의 `retry`를 노출하지 않으며, 본문에 유효한 요청 ID가 없을 때는 응답 헤더의 8~64자 안전 문자(`A-Za-z0-9._-`) 값을 사용한다.
 
+TypeScript의 `discardPending(key)`는 해당 키의 모든 전송 시도가 종료된 뒤에만 미확정 기록을 버릴 수 있다. 현재 또는 이전 세션 세대에서 아직 시도가 진행 중이면 `false`를 돌려주고 캐시 차단과 복구 기록을 유지한다. 일괄 `retryPending()`이 기다리는 동안 이미 확정되거나 폐기된 기록은 재전송하지 않는다. 폐기는 서버의 롤백 증거가 아니므로 실행되지 않았음을 별도로 확인한 경우에만 사용한다.
+
 근거 테스트: `spikes/spike-v6-transport/tests/error_body.rs`, `tests/v13_headers.rs`, `client/request-id.test.ts`, `product/tests/python_sdk_test.py`.
 
 ## durable Job, file, event API
