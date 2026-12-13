@@ -1295,21 +1295,35 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
         }
         let caller = authorize(&tx, &facts, &lease.operation, &lease.input, lease.actor, wire).await?;
         locked_lease(&tx, &rt, &lease).await?;
+        let sample = tokio::time::Instant::now();
+        let remaining: i64 = tx
+            .query_one(
+                &format!("SELECT floor(extract(epoch FROM (LEAST(attempt_deadline,run_deadline)-clock_timestamp()))*1000)::bigint FROM {}.aip_jobs WHERE id=$1", schema(&rt)?),
+                &[&lease.run_id],
+            )
+            .await
+            .map_err(db_error)?
+            .get(0);
+        let attempt_deadline = crate::relational_jobs::attempt_deadline_from_sample(sample, remaining)?;
         tx.commit().await.map_err(db_error)?;
         // Admission already completed; a failed pool reset discards the connection
         // but must not consume another business attempt.
         let _ = db.release().await;
-        Ok(caller)
+        Ok((caller, attempt_deadline))
     })
     .await
     .unwrap_or(Err("WIRE.DB_UNAVAILABLE"));
-    let caller = match admitted {
+    let (caller, attempt_deadline) = match admitted {
         Ok(c) => c,
         Err(code) => {
             settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &Err(code), None, started).await;
             return;
         }
     };
+    if attempt_deadline <= tokio::time::Instant::now() {
+        settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &Err("WIRE.DEADLINE_EXCEEDED"), None, started).await;
+        return;
+    }
     let config = rt.extensions.as_ref().unwrap();
     let mut worker =
         match spike_v4_worker::Worker::try_start_configured(config.lang, config.dir.to_str().unwrap(), rt.infrastructure.worker_launch.clone()).await
@@ -1341,7 +1355,14 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
     // The wait `ctx.retryLater(reason, {afterMs})` asked for; the store bounds it.
     let mut retry_after_ms: Option<i64> = None;
     let result = {
-        let future = spike_v4_worker::invoke_job(&mut worker, &facts, &lease.operation, &lease.input, &caller, wire, &mut host);
+        let future = crate::relational_jobs::within_attempt_deadline(attempt_deadline, async {
+            spike_v4_worker::invoke_job(&mut worker, &facts, &lease.operation, &lease.input, &caller, wire, &mut host)
+                .await
+                .map_err(|e| {
+                    retry_after_ms = spike_v4_worker::retry_after_ms(&e);
+                    e.code
+                })
+        });
         tokio::pin!(future);
         let monitor = async {
             let mut timer = tokio::time::interval(Duration::from_millis(250));
@@ -1379,7 +1400,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
         tokio::pin!(monitor);
         // Poll both futures while heartbeat waits for a capability transaction's row lock.
         tokio::select! {
-            result=&mut future=>result.map_err(|e| { retry_after_ms = spike_v4_worker::retry_after_ms(&e); e.code }),
+            result=&mut future=>result,
             result=&mut monitor=>result.and(Err("WIRE.LEASE_LOST")),
         }
     };
