@@ -405,6 +405,41 @@ operation job http_hold {
             db.query_one(&format!("SELECT state FROM {schema}.aip_effects WHERE run_id::text=$1"), &[&broken_id]).await.unwrap().get(0);
         assert_eq!(state, "UNKNOWN");
 
+        // A recovered job whose terminal receipt has been damaged must fail
+        // closed rather than panic or repeat the external mutation. This fixture
+        // uses the unencrypted digest format, independent of the run identifier.
+        for (state, result) in [("SUCCEEDED", None), ("FAILED", Some(json!({})))] {
+            let recovered = post(
+                server.address,
+                "/jobs/enqueue",
+                "owner",
+                &fp,
+                json!({"operation":"http_echo","input":{"text":"hello"},"key":format!("corrupt-receipt-{lang:?}-{state}"),"delayMs":60000}),
+            )
+            .await;
+            assert_eq!(recovered["ok"], true, "{recovered}");
+            let id = recovered["run"]["id"].as_str().unwrap();
+            assert_eq!(
+                db.execute(
+                    &format!("INSERT INTO {schema}.aip_effects(run_id,effect_key,request_digest,state,result) SELECT $1::text::uuid,effect_key,request_digest,$3,$4::jsonb FROM {schema}.aip_effects WHERE run_id::text=$2"),
+                    &[&id, &echo_id, &state, &result],
+                )
+                .await
+                .unwrap(),
+                1
+            );
+            db.execute(
+                &format!("UPDATE {schema}.aip_jobs SET attempt=1,max_attempts=2,lease_epoch=1,next_run_at=clock_timestamp() WHERE id::text=$1"),
+                &[&id],
+            )
+            .await
+            .unwrap();
+            let settled = wait(server.address, &fp, id).await;
+            assert_eq!(settled["run"]["state"], "FAILED", "{settled}");
+            assert_eq!(settled["run"]["error"], "WIRE.EFFECT_UNKNOWN", "{settled}");
+            assert_eq!(echo_count.load(Ordering::SeqCst), 2, "a corrupted receipt must not cause another provider request");
+        }
+
         // Recreate a previously attempted job with an unresolved journal, then
         // refuse admission before any worker can issue another provider request.
         // Exercise both a revoked principal and an unreadable stored grant.
