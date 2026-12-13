@@ -170,7 +170,11 @@ fn compose_sources(decl: &Value) -> Vec<(String, &str)> {
 }
 
 fn create_id_output(rf: &Value, resource: &str) -> String {
-    if rf["fields"].get("id").is_some() { format!("Id<\"{resource}\">") } else { "null".to_owned() }
+    if rf["fields"].get("id").is_some() {
+        format!("Id<\"{resource}\">")
+    } else {
+        "null".to_owned()
+    }
 }
 
 fn write_field_descriptors(facts: &Value, rf: &Value, allowed: &[String], wire: IdWire) -> Value {
