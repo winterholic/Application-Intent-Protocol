@@ -1185,12 +1185,19 @@ pub(crate) async fn supervisor(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire
                 // An unacknowledged claim may be committed, but must not launch
                 // a worker. The durable lease recovers it instead.
                 tx.commit().await.map_err(db_error)?;
-                let _ = db.release().await;
-                Ok(lease)
+                Ok((lease, db))
             }).await;
-            let Ok(Some(lease)) = claim else { break };
-            let (rt, facts) = (rt.clone(), facts.clone());
-            tasks.spawn(async move { execute(rt, facts, wire, lease).await; });
+            let Ok((lease, db)) = claim else { break };
+            if let Some(lease) = lease {
+                let (rt, facts) = (rt.clone(), facts.clone());
+                tasks.spawn(async move { execute(rt, facts, wire, lease).await; });
+            } else {
+                let _ = db.release().await;
+                break;
+            }
+            // An acknowledged claim must not be discarded just because the
+            // separately bounded pool reset is slow or fails.
+            let _ = db.release().await;
         }
         tokio::select! {
             _=tokio::time::sleep(Duration::from_millis(100))=>{},
