@@ -459,6 +459,28 @@ mod tests {
     }
 
     #[test]
+    fn settlement_events_keep_unknown_and_abandoned_separate() {
+        let before = snapshot();
+        for (backend, _) in MAINTENANCE_BACKENDS {
+            for (event, _) in SETTLEMENT_EVENTS {
+                observe_settlement(backend, event);
+            }
+            crate::relational_jobs::observe_abandoned_settlement(backend, true);
+            crate::relational_jobs::observe_abandoned_settlement(backend, false);
+        }
+        let after = snapshot();
+        assert_eq!(after.settlement_events.len(), 12);
+        let scrape = render();
+        for ((labels, old), (next_labels, new)) in before.settlement_events.iter().zip(&after.settlement_events) {
+            assert_eq!(labels, next_labels);
+            let minimum = if labels.1.starts_with("abandoned_") { 2 } else { 1 };
+            assert!(new.saturating_sub(*old) >= minimum);
+            let (backend, event) = labels;
+            assert!(scrape.contains(&format!("aip_job_settlement_events_total{{backend=\"{backend}\",event=\"{event}\"}} ")));
+        }
+    }
+
+    #[test]
     fn only_the_exact_bearer_token_opens_the_scrape() {
         assert!(token_matches("s3cret-token", Some("Bearer s3cret-token")));
         for given in [None, Some("s3cret-token"), Some("Bearer s3cret-toke"), Some("bearer s3cret-token"), Some("Bearer ")] {
