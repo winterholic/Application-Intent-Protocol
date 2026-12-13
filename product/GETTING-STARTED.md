@@ -94,9 +94,15 @@ aip service explain-read app.aip --request read.json --wire decimal --actor 1 --
 
 - `catalog`: 선언된 공개 읽기/전이/create/compose/aggregate/extension/operation을 JSON으로 보여 준다. 배포에서 사용할 수 있는지, 호출자 권한이 있는지는 검사하지 않는다. 지문은 기본 full binding 생성과 동일한 wire 기준이다.
 - `diff`: 정규화한 실행 facts와 SDK 지문의 차이, resource/operation 및 다른 최상위 section의 이름별 추가·삭제·변경을 보여 준다. 호환성, 정책 안전성, 실제 DB migration 가능성까지 판정하지는 않는다. 실제 배포 계획은 기존 `service migrate` 경로에서 확인한다.
+  - `publicSurface`: 공개 read/전이/create/compose/aggregate/extension/operation 및 생성 read descriptor의 이름별 차이. 배열 순서 변경만으로 이름 추가·삭제를 보고하지 않는다.
+  - `operationContractDetails`, `readContractDetails`, `readExposureDetails`: 변경된 입력·출력 필드, 읽기 필드·관계 및 노출 설정의 이름/section만 표시한다. 정책식, 입력 값, 구현 원문을 복사하지 않는다. 모든 생성 타입 차이 또는 호환성 판정의 대체가 아니다.
 - `explain-read`: PostgreSQL 읽기/집계 planner의 추정 비용, 기한, dependency, 출력 구조를 보여 준다. `--actor`는 가상 내부 actor id이며 토큰이나 인증을 대신하지 않는다. `--now`는 명시적으로 고정한 시각이다. SQL은 선택 출력이고 바인딩 값은 출력하지 않는다. 실제 DB의 EXPLAIN/ANALYZE 또는 권한 검사 결과가 아니다.
 
-세 명령은 로컬 작성자 도구다. HTTP `/capabilities` 응답이나 기존 binding 지문, 권한 계약을 변경하지 않는다.
+- `explain-operation`: `aip service explain-operation app.aip --name <선언된 operation 이름> --wire decimal`로 동기/durable operation descriptor와 key 요구 여부를 확인한다. worker 실행 및 입력 검증은 하지 않는다.
+
+`explain-read`와 `explain-operation`은 `executionDigest`와 `contractFingerprint`를 함께 제공한다. `explain-read`는 런타임 요청 준비(예: 암호화 필터의 blind index 변환), 실제 adapter 연결, 배포 확인을 하지 않는다. index 후보는 정의 기준 추정이며 인덱스 존재 여부나 실제 성능 측정이 아니다.
+
+이 명령들은 로컬 작성자 도구다. HTTP `/capabilities` 응답이나 기존 binding 지문, 권한 계약을 변경하지 않는다.
 
 ## 3. 데이터와 사용자 연결
 
