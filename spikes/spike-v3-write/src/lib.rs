@@ -2379,6 +2379,12 @@ fn create_literals(facts: &Value, res: &str, vals: &Map<String, Value>, wire: Id
 /// 묶음의 `refs`와 `target.created`를 DB에 닿기 전에 모두 판정한다(P0-A 규칙 ①~⑥, 검토 A-1).
 /// 결과는 연산마다 하나이고 실행(`bundle_run`)은 이것을 그대로 따른다.
 pub fn bundle_plan<'a>(facts: &'a Value, ops: &'a [Value], knobs: &Knobs, wire: IdWire) -> Result<Vec<OpPlan<'a>>, Reject> {
+    bundle_plan_with_bound(facts, ops, knobs, wire).map(|(plan, _)| plan)
+}
+
+/// The same validated plan and conservative target-row budget used by execution.
+/// The budget counts requested target slots, not actual changed rows or effects.
+pub fn bundle_plan_with_bound<'a>(facts: &'a Value, ops: &'a [Value], knobs: &Knobs, wire: IdWire) -> Result<(Vec<OpPlan<'a>>, usize), Reject> {
     // The planner is also public and can be called without bundle_ops.
     if ops.is_empty() {
         return Err(bad("atomic에 연산이 하나는 있어야 함"));
@@ -2453,7 +2459,7 @@ pub fn bundle_plan<'a>(facts: &'a Value, ops: &'a [Value], knobs: &Knobs, wire: 
         }
         plan.push(this);
     }
-    Ok(plan)
+    Ok((plan, rows))
 }
 
 #[cfg(test)]
