@@ -539,6 +539,9 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     // Choose an implicit key only after authentication resolves. Concurrent
     // first calls must see the same pending record, not mint two write keys.
     await ensurePrincipal();
+    return startApply(snapshot, text, options);
+  }
+  function startApply(snapshot: unknown, text: string, options: ApplyOptions) {
     // WriteUnsettled 뒤에 키 없이 같은 요청을 다시 부르면 새 키는 이미 커밋된 쓰기를 한 번 더 실행한다. 같은 본문의
     // 미확정 쓰기가 있으면 그 키를 쓴다. 같은 요청을 의도적으로 두 번 쓰려면 호출자가 서로 다른 key를 준다.
     let key = options.key;
@@ -571,7 +574,11 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     const out = [];
     for (const [key, record] of [...pending]) {
       try {
-        out.push(freezeOutcome({ ...(await apply(record.request, { key, retries: 0 })), key }));
+        await ensurePrincipal();
+        // The snapshot may outlive a concurrent discard or successful retry.
+        // Recheck the exact record immediately before starting the next flight.
+        if (pending.get(key) !== record) continue;
+        out.push(freezeOutcome({ ...(await startApply(record.request, writeIdentity(record.request), { key, retries: 0 })), key }));
       } catch (e) {
         if (!(e instanceof WriteUnsettled)) throw e;
       }
