@@ -544,6 +544,22 @@ class PythonSdkTest(unittest.TestCase):
         self.assertEqual(enqueue[2], {"operation": "report", "input": {"text": "x"}, "key": "r1", "delayMs": 0})
         self.assertEqual(enqueue[1]["x-aip-contract"], FP)
 
+    def test_lost_enqueue_acknowledgement_requires_explicit_same_key_retry(self):
+        server = FakeServer()
+        server.script("/capabilities", {"ok": True, "contractFingerprint": FP, "operations": {}})
+        receipt = {"id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d",
+                   "operation": "report", "state": "RUNNING", "attempt": 1}
+        server.script("/jobs/enqueue", OSError("lost acknowledgement"),
+                      {"ok": True, "run": receipt, "contractFingerprint": FP})
+        client = connect("http://aip", "t1", FP, transport=server)
+        with self.assertRaises(OSError):
+            client.jobs.enqueue("report", {"text": "x"}, key="stable-key", delay_ms=50)
+        self.assertEqual(sum(c[0] == "/jobs/enqueue" for c in server.calls), 1)
+        self.assertEqual(client.jobs.enqueue("report", {"text": "x"}, key="stable-key", delay_ms=50), receipt)
+        submissions = [c[2] for c in server.calls if c[0] == "/jobs/enqueue"]
+        self.assertEqual(submissions, [{"operation": "report", "input": {"text": "x"},
+                                        "key": "stable-key", "delayMs": 50}] * 2)
+
     def test_durable_structured_input_and_result_share_operation_validator(self):
         server = FakeServer()
         fields = {
