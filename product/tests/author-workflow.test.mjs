@@ -78,11 +78,22 @@ for (const wire of ["decimal", "safe"]) {
       run(["explain-extension", recruitment, "--name", "Recruitment.stats", "--input", extensionInput, "--wire", wire], "WIRE.BAD_VALUE");
 
       const cartCatalog = run(["catalog", cart, "--wire", wire]);
-      writeFileSync(writeInput, JSON.stringify({ atomic: [{ compose: "Cart", targets: { ids: [id] }, steps: [{ transition: "checkout" }] }] }));
+      const compose = { compose: "Cart", targets: { ids: [id] }, steps: [
+        { transition: "checkout" },
+        { create: "OrderItem", values: { owner: { item: "owner" }, sku: { item: "sku" }, qty: { item: "qty" } } },
+      ] };
+      writeFileSync(writeInput, JSON.stringify(compose));
+      const direct = run(["explain-write", cart, "--request", writeInput, "--wire", wire]);
+      assertOffline(direct, cartCatalog);
+      assert.equal(direct.plan.targetRowUpperBound, 2);
+      assert.deepEqual(direct.plan.stepKinds, ["transition", "create"]);
+      assert.deepEqual(direct.plan.cacheInvalidationTags, ["Cart", "OrderItem"]);
+      writeFileSync(writeInput, JSON.stringify({ atomic: [compose] }));
       const write = run(["explain-write", cart, "--request", writeInput, "--wire", wire]);
       assertOffline(write, cartCatalog);
       assert.deepEqual(write.plan.operationKinds, ["compose"]);
-      assert.deepEqual(write.plan.cacheInvalidationTags, ["Cart"]);
+      assert.equal(write.plan.targetRowUpperBound, 2);
+      assert.deepEqual(write.plan.cacheInvalidationTags, ["Cart", "OrderItem"]);
       assert.equal(write.plan.effectsObserved, false);
       writeFileSync(writeInput, '{"private-marker":invalid}');
       run(["explain-write", cart, "--request", writeInput, "--wire", wire], "BAD_REQUEST");
