@@ -205,6 +205,21 @@ impl MysqlJobStore {
         if worker.is_empty() || worker.len() > 256 {
             return Err(Error::InvalidRun);
         }
+        // InnoDB explicitly rolls back the entire victim transaction on 1213.
+        // Retry only that acknowledged abort, never a connection error or an
+        // unknown COMMIT outcome. Each attempt takes a fresh transaction.
+        for attempt in 0..5 {
+            match self.claim_once(conn, worker).await {
+                Err(Error::Database(reason)) if reason == "mysql errno 1213" && attempt < 4 => {
+                    tokio::time::sleep(std::time::Duration::from_millis(5 * (1 << attempt))).await;
+                }
+                result => return result,
+            }
+        }
+        unreachable!("bounded claim loop returns on its last attempt")
+    }
+
+    async fn claim_once(&self, conn: &mut Conn, worker: &str) -> Result<Option<Lease>, Error> {
         let table = self.table();
         let mut options = TxOpts::default();
         options.with_isolation_level(mysql_async::IsolationLevel::ReadCommitted);
