@@ -315,10 +315,15 @@ pub fn public_write_preflight(facts: &Value, req: &Value, wire: IdWire) -> Resul
     let mut summary = if req.get("atomic").is_some() {
         let ops = bundle_ops(req)?;
         let plan = bundle_plan(facts, ops, &knobs, wire)?;
-        json!({"kind":"atomic","operationCount":plan.len()})
+        let kinds: Vec<_> = ops.iter().map(|op| {
+            if op.get("apply").is_some() { "apply" } else if op.get("compose").is_some() { "compose" } else { "create" }
+        }).collect();
+        json!({"kind":"atomic","operationCount":plan.len(),"operationKinds":kinds})
     } else if req.get("compose").is_some() {
         let plan = compose_plan(facts, req, wire)?;
-        json!({"kind":"compose","targetCount":plan.ids.len(),"stepCount":plan.steps.len()})
+        let kinds: Vec<_> = req["steps"].as_array().into_iter().flatten()
+            .map(|step| if step.get("transition").is_some() { "transition" } else { "create" }).collect();
+        json!({"kind":"compose","targetCount":plan.ids.len(),"stepCount":plan.steps.len(),"stepKinds":kinds})
     } else {
         let object = req.as_object().ok_or_else(|| Reject { code: "WIRE.BAD_REQUEST", msg: "request must be an object".into() })?;
         keys(object, &["apply", "target", "values", "expect", "input"], "apply request")?;
@@ -332,6 +337,14 @@ pub fn public_write_preflight(facts: &Value, req: &Value, wire: IdWire) -> Resul
     };
     summary["isolation"] = json!(if spike_v3_write::write_needs_serializable(facts, req) { "serializable" } else { "read committed" });
     summary["writeDeadlineMs"] = json!(spike_v3_write::WRITE_DEADLINE_MS);
+    // Match the runtime response's cache invalidation hints, not observed DB writes.
+    let tags = if req.get("atomic").is_some() || req.get("compose").is_some() {
+        bundle_tags(facts, req)
+    } else {
+        write_tags(facts, req["apply"].as_str().unwrap_or(""))
+    };
+    summary["cacheInvalidationTags"] = json!(tags);
+    summary["effectsObserved"] = json!(false);
     Ok(summary)
 }
 
