@@ -232,13 +232,7 @@ fn observability_and_effect_fixtures_do_not_hide_bare_errors() {
     assert!(strays(bare).is_empty());
     for name in ["trace.rs", "relational_jobs.rs", "lib.rs"] {
         let (mut found, mut bare) = (BTreeSet::new(), BTreeSet::new());
-        scan_source_literals(
-            "spike-v6-transport",
-            name,
-            r#"reject("PRIVATE_CANARY"); reject("INVALID"); reject("UNKNOWN");"#,
-            &mut found,
-            &mut bare,
-        );
+        scan_source_literals("spike-v6-transport", name, r#"reject("PRIVATE_CANARY"); reject("INVALID"); reject("UNKNOWN");"#, &mut found, &mut bare);
         assert_eq!(strays(bare), ["INVALID", "PRIVATE_CANARY", "UNKNOWN"].map(String::from).into_iter().collect());
     }
 }
