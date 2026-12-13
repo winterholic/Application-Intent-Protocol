@@ -149,6 +149,63 @@ struct Histogram {
     sum: f64,
 }
 
+/// Fixed phase labels for the duration and in-flight metrics. A checkout
+/// includes semaphore wait, idle selection and (when needed) DB connection.
+#[derive(Clone, Copy)]
+pub(crate) enum PoolPhase {
+    Acquire,
+    Release,
+}
+
+const POOL_PHASES: [(PoolPhase, &str); 2] = [(PoolPhase::Acquire, "acquire"), (PoolPhase::Release, "release")];
+
+struct PoolPhaseStats {
+    in_flight: u64,
+    duration: Histogram,
+}
+
+impl PoolPhaseStats {
+    const fn new() -> Self {
+        Self { in_flight: 0, duration: Histogram { buckets: [0; BUCKETS.len()], count: 0, sum: 0.0 } }
+    }
+
+    fn finish(&mut self, elapsed: Duration) {
+        self.in_flight = self.in_flight.saturating_sub(1);
+        let seconds = elapsed.as_secs_f64();
+        for (slot, bound) in self.duration.buckets.iter_mut().zip(BUCKETS) {
+            if seconds <= bound {
+                *slot = slot.saturating_add(1);
+            }
+        }
+        self.duration.count = self.duration.count.saturating_add(1);
+        self.duration.sum += seconds;
+    }
+}
+
+static POOL_PHASE_STATS: Mutex<[PoolPhaseStats; 2]> = Mutex::new([PoolPhaseStats::new(), PoolPhaseStats::new()]);
+
+pub(crate) fn begin_pool_phase(phase: PoolPhase) {
+    let mut stats = POOL_PHASE_STATS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    stats[phase as usize].in_flight = stats[phase as usize].in_flight.saturating_add(1);
+}
+
+pub(crate) fn end_pool_phase(phase: PoolPhase, elapsed: Duration) {
+    POOL_PHASE_STATS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)[phase as usize].finish(elapsed);
+}
+
+fn pool_phase_snapshot() -> (Vec<(String, u64)>, Vec<DurationHistogramData>) {
+    let stats = POOL_PHASE_STATS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut in_flight = Vec::with_capacity(POOL_PHASES.len());
+    let mut durations = Vec::with_capacity(POOL_PHASES.len());
+    for (phase, label) in POOL_PHASES {
+        let current = &stats[phase as usize];
+        in_flight.push((label.to_owned(), current.in_flight));
+        let h = &current.duration;
+        durations.push((label.to_owned(), BUCKETS.iter().copied().zip(h.buckets).collect(), h.count, h.sum));
+    }
+    (in_flight, durations)
+}
+
 #[derive(Default)]
 struct Registry {
     requests: BTreeMap<(&'static str, u16, String), u64>,
@@ -258,6 +315,8 @@ pub type DurationHistogramData = (String, Vec<(f64, u64)>, u64, f64);
 pub struct MetricsSnapshot {
     pub request_log_dropped: u64,
     pub pool_outcomes: Vec<((String, String), u64)>,
+    pub pool_in_flight: Vec<(String, u64)>,
+    pub pool_phase_durations: Vec<DurationHistogramData>,
     pub mysql_pool_acquisitions: Vec<((String, String), u64)>,
     pub maintenance_outcomes: Vec<((String, String, String), u64)>,
     pub settlement_events: Vec<((String, String), u64)>,
@@ -274,9 +333,12 @@ pub struct MetricsSnapshot {
 /// Takes a snapshot of all accumulated metrics for exporters.
 pub fn snapshot() -> MetricsSnapshot {
     let Ok(registry) = REGISTRY.lock() else { return MetricsSnapshot::default() };
+    let (pool_in_flight, pool_phase_durations) = pool_phase_snapshot();
     MetricsSnapshot {
         request_log_dropped: REQUEST_LOG_DROPPED.load(Ordering::Relaxed),
         pool_outcomes: pool_counts(),
+        pool_in_flight,
+        pool_phase_durations,
         mysql_pool_acquisitions: aip_execution::mysql_pool_telemetry::snapshot(),
         maintenance_outcomes: maintenance_counts(),
         settlement_events: settlement_counts(),
@@ -312,6 +374,21 @@ pub(crate) fn render() -> String {
     out.push_str("# HELP aip_db_pool_operations_total PostgreSQL pool lifecycle outcomes.\n# TYPE aip_db_pool_operations_total counter\n");
     for ((phase, result), count) in pool_counts() {
         out.push_str(&format!("aip_db_pool_operations_total{{phase=\"{phase}\",result=\"{result}\"}} {count}\n"));
+    }
+    let (pool_in_flight, pool_phase_durations) = pool_phase_snapshot();
+    out.push_str("# HELP aip_db_pool_in_flight Polled PostgreSQL pool operations still in progress.\n# TYPE aip_db_pool_in_flight gauge\n");
+    for (phase, count) in pool_in_flight {
+        out.push_str(&format!("aip_db_pool_in_flight{{phase=\"{phase}\"}} {count}\n"));
+    }
+    out.push_str("# HELP aip_db_pool_operation_duration_seconds PostgreSQL acquire or release operation elapsed time, including cancellations.\n");
+    out.push_str("# TYPE aip_db_pool_operation_duration_seconds histogram\n");
+    for (phase, buckets, count, sum) in pool_phase_durations {
+        for (bound, n) in buckets {
+            out.push_str(&format!("aip_db_pool_operation_duration_seconds_bucket{{phase=\"{phase}\",le=\"{bound}\"}} {n}\n"));
+        }
+        out.push_str(&format!("aip_db_pool_operation_duration_seconds_bucket{{phase=\"{phase}\",le=\"+Inf\"}} {count}\n"));
+        out.push_str(&format!("aip_db_pool_operation_duration_seconds_count{{phase=\"{phase}\"}} {count}\n"));
+        out.push_str(&format!("aip_db_pool_operation_duration_seconds_sum{{phase=\"{phase}\"}} {sum}\n"));
     }
     out.push_str("# HELP aip_mysql_pool_acquisitions_total MySQL bounded connection and transaction acquisition outcomes.\n# TYPE aip_mysql_pool_acquisitions_total counter\n");
     for ((kind, result), count) in aip_execution::mysql_pool_telemetry::snapshot() {
