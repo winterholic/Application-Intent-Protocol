@@ -121,8 +121,8 @@ async fn lease_race_uses_independent_clients_and_expired_owner_cannot_ack_replac
     let left_store = store.clone();
     let right_store = store.clone();
     let (left, right) = tokio::join!(
-        tokio::spawn(async move { left_store.claim(&left, "issuer|subject", "work", "worker-left", 100).await }),
-        tokio::spawn(async move { right_store.claim(&right, "issuer|subject", "work", "worker-right", 100).await }),
+        tokio::spawn(async move { left_store.claim(&left, "issuer|subject", "work", "worker-left", 30_000).await }),
+        tokio::spawn(async move { right_store.claim(&right, "issuer|subject", "work", "worker-right", 30_000).await }),
     );
     let left = left.unwrap().unwrap();
     let right = right.unwrap().unwrap();
@@ -137,10 +137,24 @@ async fn lease_race_uses_independent_clients_and_expired_owner_cannot_ack_replac
         )
         .await
         .unwrap();
-    let replacement = store.claim(&setup, "issuer|subject", "work", "worker-next", 100).await.unwrap().unwrap();
+    // Expiration is injected explicitly; a loaded CI runner must not accidentally expire the successor.
+    assert!(!store.ack(&setup, &stale).await.unwrap(), "expired lease must not acknowledge even before replacement");
+    let replacement = store.claim(&setup, "issuer|subject", "work", "worker-next", 30_000).await.unwrap().unwrap();
     assert!(replacement.epoch > stale.epoch);
     assert!(!store.ack(&setup, &stale).await.unwrap(), "stale lease must not acknowledge its successor");
+    assert_eq!(replacement.id, stale.id);
+    assert_eq!(replacement.deliveries, 2);
+    assert_ne!(replacement.token, stale.token);
+    assert!(!store.nack_after(&setup, &stale, "STALE", 0).await.unwrap());
+    assert!(!store.retry_transport_after(&setup, &stale, 0).await.unwrap());
     assert!(store.ack(&setup, &replacement).await.unwrap());
+    assert!(!store.ack(&setup, &replacement).await.unwrap(), "ack is not a second active settlement");
+    let state: String = setup
+        .query_one(&format!("SELECT state FROM {schema}.aip_messages WHERE id=$1::text::uuid"), &[&created.id])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(state, "ACKED");
     setup.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
 }
 
