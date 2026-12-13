@@ -378,16 +378,19 @@ impl MysqlMessageStore {
         }
         let after_id = after_id.map(parse_id).transpose()?.unwrap_or_default();
         let table = self.table();
-        // Size and limit the candidates in one statement before returning
-        // payloads to mysql_async. An oversized first row is an explicit
+        // Sort only candidate IDs, then materialize the bounded ID/size
+        // projection (LIMIT prevents derived-table merge) before window sorting.
+        // Never sort a projection that reads full payloads. An oversized first row is an explicit
         // error, not a misleading empty page or an unbounded transfer.
         let mut rows: Vec<DeadRow> = conn
             .exec(
                 format!(
-                    "WITH candidates AS ( \
-                       SELECT id, OCTET_LENGTH(CAST(payload AS CHAR))+OCTET_LENGTH(owner)+OCTET_LENGTH(queue)+COALESCE(OCTET_LENGTH(last_error),0)+256 AS row_bytes \
-                       FROM {table} WHERE owner=? AND queue=? AND CAST(owner AS BINARY)=CAST(? AS BINARY) AND CAST(queue AS BINARY)=CAST(? AS BINARY) \
-                         AND state='DEAD' AND expires_at>UTC_TIMESTAMP(6) AND id>? ORDER BY id LIMIT {} \
+                    "WITH candidate_ids AS ( \
+                       SELECT id FROM {table} WHERE owner=? AND queue=? AND CAST(owner AS BINARY)=CAST(? AS BINARY) AND CAST(queue AS BINARY)=CAST(? AS BINARY) \
+                         AND state='DEAD' AND expires_at>UTC_TIMESTAMP(6) AND id>? ORDER BY id LIMIT {lookahead} \
+                     ), candidates AS ( \
+                       SELECT m.id, OCTET_LENGTH(CAST(m.payload AS CHAR))+OCTET_LENGTH(m.owner)+OCTET_LENGTH(m.queue)+COALESCE(OCTET_LENGTH(m.last_error),0)+256 AS row_bytes \
+                       FROM candidate_ids c JOIN {table} m ON m.id=c.id LIMIT {lookahead} \
                      ), sized AS ( \
                        SELECT id, SUM(row_bytes) OVER(ORDER BY id) AS page_bytes, ROW_NUMBER() OVER(ORDER BY id) AS row_num, COUNT(*) OVER() AS total_rows \
                        FROM candidates \
@@ -395,7 +398,7 @@ impl MysqlMessageStore {
                        m.deliveries,m.max_deliveries,m.last_error,DATE_FORMAT(m.created_at,{ISO}),s.row_num<s.total_rows,s.row_num \
                      FROM sized s JOIN {table} m ON m.id=s.id \
                      WHERE s.row_num<={limit} AND (s.page_bytes<={MAX_DLQ_PAGE_BYTES} OR s.row_num=1)",
-                    limit + 1
+                    lookahead = limit + 1
                 ),
                 (owner, queue, owner, queue, after_id),
             )
