@@ -142,9 +142,7 @@ impl Trace {
         if self.sdk_headers > 1 {
             return;
         }
-        if (1..=48).contains(&value.len())
-            && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/' | b'+'))
-        {
+        if (1..=48).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/' | b'+')) {
             self.sdk = Some(value.to_string());
         }
     }
@@ -581,8 +579,10 @@ mod tests {
         ] {
             t.record("200 OK", body);
             assert_eq!(t.code.as_deref(), expected);
-            assert_eq!(crate::otlp::SpanStatusCode::from_request_outcome(t.status, t.code.is_some()),
-                if expected.is_some() { crate::otlp::SpanStatusCode::Error } else { crate::otlp::SpanStatusCode::Ok });
+            assert_eq!(
+                crate::otlp::SpanStatusCode::from_request_outcome(t.status, t.code.is_some()),
+                if expected.is_some() { crate::otlp::SpanStatusCode::Error } else { crate::otlp::SpanStatusCode::Ok }
+            );
             assert!(!t.line().contains("PRIVATE_CANARY"));
         }
     }
