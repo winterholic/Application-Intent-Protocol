@@ -661,6 +661,63 @@ async fn install_additive(conn: &mut Conn, meta_schema: &str) -> Result<(), Valu
 mod adopted_enum_domain_tests {
     use super::*;
 
+    fn ready_marker() -> (Mapping, Marker) {
+        let mapping = Mapping { schema: "source".into(), tables: Default::default() };
+        let facts = json!({"resources":{},"externalStorage":{"mode":MODE,"mapping":mapping,"structureDigest":"old-structure"}});
+        let marker = Marker {
+            facts_digest: digest(&facts),
+            ddl_digest: Some(digest(&json!(view_statements("aip_meta", &facts, &mapping).unwrap()))),
+            facts,
+            structure_digest: "old-structure".into(),
+            status: "READY".into(),
+            runtime_wire: Some("decimal-string".into()),
+            generator_version: Some(1),
+        };
+        (mapping, marker)
+    }
+
+    #[test]
+    fn ready_marker_rejects_corruption_and_source_drift() {
+        let (mapping, mut marker) = ready_marker();
+        assert!(marker.verify_ready("aip_meta", &mapping, "old-structure").is_ok());
+        assert_eq!(marker.verify_ready("aip_meta", &mapping, "changed").unwrap_err()["code"], "WIRE.DEPLOYMENT_CHANGED");
+        marker.facts["resources"]["unexpected"] = json!({});
+        assert!(marker.verify_ready("aip_meta", &mapping, "old-structure").is_err());
+        let (mapping, mut marker) = ready_marker();
+        marker.ddl_digest = Some("wrong".into());
+        assert!(marker.verify_ready("aip_meta", &mapping, "old-structure").is_err());
+        let (mapping, mut marker) = ready_marker();
+        marker.generator_version = None;
+        assert!(marker.verify_ready("aip_meta", &mapping, "old-structure").is_err());
+    }
+
+    #[test]
+    fn only_a_pristine_initial_bootstrap_is_recoverable_as_new() {
+        let (_, mut marker) = ready_marker();
+        marker.status = "MIGRATING".into();
+        assert!(!marker.pristine_interruption());
+        let mut empty = Marker {
+            facts: Value::Null, facts_digest: String::new(), structure_digest: String::new(),
+            status: "MIGRATING".into(), runtime_wire: None, ddl_digest: None, generator_version: None,
+        };
+        assert!(empty.pristine_interruption());
+        empty.facts_digest = "old-digest".into();
+        assert!(!empty.pristine_interruption());
+        empty.facts_digest.clear();
+        empty.status = "UNKNOWN".into();
+        assert!(!empty.pristine_interruption());
+    }
+
+    #[test]
+    fn adoption_lock_names_preserve_short_names_and_bound_long_names() {
+        assert_eq!(adoption_lock_name("aip_app"), "aip_adopt:aip_app");
+        let one = "a".repeat(63);
+        let two = format!("{}b", "a".repeat(62));
+        assert_eq!(adoption_lock_name(&one).len(), 64);
+        assert_eq!(adoption_lock_name(&one), adoption_lock_name(&one));
+        assert_ne!(adoption_lock_name(&one), adoption_lock_name(&two));
+    }
+
     #[test]
     fn missing_or_malformed_enum_declarations_are_not_accepted() {
         let column = ColumnInfo {
