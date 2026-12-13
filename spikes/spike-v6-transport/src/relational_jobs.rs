@@ -47,6 +47,11 @@ pub fn nested_retry_marker(operation: &Value, code: &str, failed_before_invoke: 
     crate::durable::nested_retry_marker(operation, code, failed_before_invoke, prior_uncertain)
 }
 
+/// An unresolved nested outcome must not become a terminal failure receipt.
+pub fn nested_unresolved_code(code: &str) -> Option<&'static str> {
+    crate::durable::nested_unresolved_code(code)
+}
+
 pub fn retryable_http_journal_result(result: &Value, webhook: bool, query: bool) -> bool {
     crate::durable::retryable_http_journal_result(result, webhook, query)
 }
