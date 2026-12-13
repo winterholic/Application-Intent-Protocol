@@ -762,6 +762,7 @@ impl MysqlDriverConfig {
 
         let mut ssl_mode: Option<String> = None;
         let mut connect_timeout_ms = 5_000;
+        let mut seen_connect_timeout = false;
         let mut statement_timeout_ms = 10_000;
         let mut pool_min = 1;
         let mut pool_max = 10;
@@ -782,9 +783,12 @@ impl MysqlDriverConfig {
                         return Err(CatalogError::new("duplicate MySQL sslmode"));
                     }
                 } else if key == "connect_timeout" || key == "connect-timeout" {
-                    if let Ok(secs) = val.parse::<u64>() {
-                        connect_timeout_ms = secs.saturating_mul(1000);
+                    if std::mem::replace(&mut seen_connect_timeout, true) {
+                        return Err(CatalogError::new("duplicate MySQL connect_timeout"));
                     }
+                    let secs = val.parse::<u64>().ok().filter(|secs| (1..=30).contains(secs))
+                        .ok_or_else(|| CatalogError::new("MySQL connect_timeout must be between 1 and 30 seconds"))?;
+                    connect_timeout_ms = secs * 1000;
                 } else if key == "statement_timeout" || key == "statement-timeout" {
                     if let Ok(secs) = val.parse::<u64>() {
                         statement_timeout_ms = secs.saturating_mul(1000);
