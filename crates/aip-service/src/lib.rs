@@ -3645,8 +3645,16 @@ mod binding_generation_tests {
         assert_eq!(report["contractFingerprint"], definition_catalog(&facts, Wire::Decimal)["contractFingerprint"]);
         assert_eq!(report["executionDigest"], spike_v1_fixture::digest(&facts));
         for key in [
-            "executed", "authorizationChecked", "deploymentChecked", "adapterChecked", "runtimePreparationChecked",
-            "requestEnvelopeChecked", "idempotencyKeyChecked", "rowStateChecked", "constraintsChecked", "costMeasured",
+            "executed",
+            "authorizationChecked",
+            "deploymentChecked",
+            "adapterChecked",
+            "runtimePreparationChecked",
+            "requestEnvelopeChecked",
+            "idempotencyKeyChecked",
+            "rowStateChecked",
+            "constraintsChecked",
+            "costMeasured",
         ] {
             assert_eq!(report[key], false, "{key}");
         }
