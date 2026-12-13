@@ -192,6 +192,7 @@ pub type DurationHistogramData = (String, Vec<(f64, u64)>, u64, f64);
 pub struct MetricsSnapshot {
     pub request_log_dropped: u64,
     pub pool_outcomes: Vec<((String, String), u64)>,
+    pub mysql_pool_acquisitions: Vec<((String, String), u64)>,
     pub otlp_spans_dropped: u64,
     pub otlp_export_failures: u64,
     pub requests: Vec<((String, u16, String), u64)>,
@@ -208,6 +209,7 @@ pub fn snapshot() -> MetricsSnapshot {
     MetricsSnapshot {
         request_log_dropped: REQUEST_LOG_DROPPED.load(Ordering::Relaxed),
         pool_outcomes: pool_counts(),
+        mysql_pool_acquisitions: aip_execution::mysql_pool_telemetry::snapshot(),
         otlp_spans_dropped: dropped_span_count(),
         otlp_export_failures: OTLP_EXPORT_FAILURES.load(Ordering::Relaxed),
         requests: registry.requests.iter().map(|((r, s, c), n)| ((r.to_string(), *s, c.clone()), *n)).collect(),
@@ -240,6 +242,10 @@ pub(crate) fn render() -> String {
     out.push_str("# HELP aip_db_pool_operations_total PostgreSQL pool lifecycle outcomes.\n# TYPE aip_db_pool_operations_total counter\n");
     for ((phase, result), count) in pool_counts() {
         out.push_str(&format!("aip_db_pool_operations_total{{phase=\"{phase}\",result=\"{result}\"}} {count}\n"));
+    }
+    out.push_str("# HELP aip_mysql_pool_acquisitions_total MySQL bounded connection and transaction acquisition outcomes.\n# TYPE aip_mysql_pool_acquisitions_total counter\n");
+    for ((kind, result), count) in aip_execution::mysql_pool_telemetry::snapshot() {
+        out.push_str(&format!("aip_mysql_pool_acquisitions_total{{kind=\"{kind}\",result=\"{result}\"}} {count}\n"));
     }
     out.push_str("# HELP aip_otlp_spans_dropped_total Spans dropped because the OTLP export queue was full or closed.\n");
     out.push_str("# TYPE aip_otlp_spans_dropped_total counter\n");
