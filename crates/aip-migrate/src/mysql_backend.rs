@@ -161,7 +161,7 @@ async fn works(conn: &mut mysql_async::Conn, sql: &str) -> bool {
 
 /// Probe the server on one connection with a session-local temporary table, leaving nothing behind.
 pub async fn probe_capabilities(driver: &MysqlDriver) -> Result<ServerCapabilities, CatalogError> {
-    let mut conn = driver.pool().get_conn().await.map_err(|_| CatalogError::new("MySQL connection failed"))?;
+    let mut conn = driver.get_conn_with_timeout().await.map_err(|_| CatalogError::new("MySQL connection failed"))?;
     let row: Option<(String, String)> =
         conn.query_first("SELECT VERSION(), @@sql_mode").await.map_err(|_| CatalogError::new("MySQL profile query failed"))?;
     let (version, sql_mode) = row.ok_or_else(|| CatalogError::new("MySQL profile query returned no row"))?;
@@ -217,7 +217,7 @@ impl RelationalBackend for MysqlBackend {
 
     fn now(&self) -> BackendFuture<'_, Result<String, &'static str>> {
         Box::pin(async move {
-            let mut conn = self.driver.pool().get_conn().await.map_err(|_| "WIRE.DB_UNAVAILABLE")?;
+            let mut conn = self.driver.get_conn_with_timeout().await.map_err(|_| "WIRE.DB_UNAVAILABLE")?;
             let now: Option<String> =
                 conn.query_first("SELECT DATE_FORMAT(UTC_TIMESTAMP(6), '%Y-%m-%dT%H:%i:%s.%fZ')").await.map_err(|_| "WIRE.DB_UNAVAILABLE")?;
             now.ok_or("WIRE.DB_UNAVAILABLE")
