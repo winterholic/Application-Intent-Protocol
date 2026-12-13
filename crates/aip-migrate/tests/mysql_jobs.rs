@@ -413,6 +413,33 @@ async fn mysql_event_streams_publish_once_replay_in_order_and_expire_explicitly(
     assert_eq!(store.scan(&mut conn, "owner-a", "audit", "0", 10).await.unwrap_err(), EventError::CursorExpired);
     assert_eq!(store.scan(&mut conn, "owner-a", "audit", "1", 10).await.unwrap().events.len(), 1);
     assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k1", &json!({"n": 1, "text": "한글"})).await.unwrap(), "1");
+    // The byte limit is applied before fetching a page. Continuation must
+    // return every remaining cursor in order and keep owner/stream isolation.
+    let payload = json!({"blob":"x".repeat(60_000)});
+    for n in 0..36 {
+        store.publish_in(&mut conn, "owner-a", "wide", &format!("wide-{n}"), &payload).await.unwrap();
+    }
+    store.publish_in(&mut conn, "owner-b", "wide", "foreign", &json!({"foreign":true})).await.unwrap();
+    let mut after = "0".to_owned();
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        let page = store.scan(&mut conn, "owner-a", "wide", &after, 1000).await.unwrap();
+        if page.events.is_empty() {
+            break;
+        }
+        assert!(page.events.len() <= 17, "one MiB payload budget");
+        for event in page.events {
+            assert_eq!(event.payload, payload);
+            seen.push(event.cursor.parse::<i64>().unwrap());
+        }
+        after = page.next_cursor;
+    }
+    assert_eq!(seen, (1..=36).collect::<Vec<_>>());
+    assert_eq!(after, "36");
+    store.prune(&mut conn, "owner-a", "wide", "17").await.unwrap();
+    assert_eq!(store.scan(&mut conn, "owner-a", "wide", "16", 1000).await.unwrap_err(), EventError::CursorExpired);
+    let page = store.scan(&mut conn, "owner-a", "wide", "17", 1000).await.unwrap();
+    assert_eq!(page.events[0].cursor, "18");
     drop(conn);
 
     // Concurrent publishers are serialized by the stream row: cursors are unique and gapless, and a key sent by every task once
