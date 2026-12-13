@@ -1502,6 +1502,11 @@ impl spike_v4_worker::JobHost for JobHost {
     }
 }
 
+fn decode_effect_receipt(state: &str, result: Option<&str>) -> Result<Value> {
+    let result = result.map(serde_json::from_str).transpose().map_err(|_| "WIRE.EFFECT_UNKNOWN")?;
+    spike_v6_transport::relational_jobs::checked_effect_receipt(state, result)
+}
+
 fn replay_error(code: &str) -> &'static str {
     spike_v6_transport::relational_jobs::data_error(code)
 }
@@ -1699,7 +1704,7 @@ impl JobHost {
                 return Err("WIRE.IDEMPOTENCY_MISMATCH");
             }
             if state == "SUCCEEDED" {
-                let result = serde_json::from_str(&result.ok_or("WIRE.DB_UNAVAILABLE")?).map_err(db)?;
+                let result = decode_effect_receipt(&state, result.as_deref())?;
                 self.commit_active_read(fenced).await?;
                 return Ok(result);
             }
@@ -1707,13 +1712,13 @@ impl JobHost {
                 return Err("WIRE.EFFECT_UNKNOWN");
             }
             if state == "FAILED" {
-                let result: Value = serde_json::from_str(&result.ok_or("WIRE.DB_UNAVAILABLE")?).map_err(db)?;
+                let result = decode_effect_receipt(&state, result.as_deref())?;
                 let retryable_http = op == "http" && retryable_http_result(&result, webhook, query);
                 let retryable_external =
                     external && result["code"].as_str().is_some_and(|code| result == json!({"code":code,"retryableNative":true}));
                 let retryable_nested = op == "jobs" && retryable_nested_result(&rt.facts["operations"][name], &result);
                 if !retryable_http && !retryable_external && !retryable_nested {
-                    let code = result["code"].as_str().unwrap_or("");
+                    let code = result["code"].as_str().ok_or("WIRE.EFFECT_UNKNOWN")?;
                     let code = if op == "jobs" { spike_v6_transport::relational_jobs::nested_error(code) } else { replay_error(code) };
                     self.commit_active_read(fenced).await?;
                     return Err(code);
@@ -2110,6 +2115,20 @@ impl JobHost {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn effect_receipt_decoding_preserves_json_null_but_rejects_corrupt_storage() {
+        assert_eq!(super::decode_effect_receipt("SUCCEEDED", Some("null")), Ok(serde_json::Value::Null));
+        for state in ["SUCCEEDED", "FAILED"] {
+            assert_eq!(super::decode_effect_receipt(state, None), Err("WIRE.EFFECT_UNKNOWN"));
+            assert_eq!(super::decode_effect_receipt(state, Some("{")), Err("WIRE.EFFECT_UNKNOWN"));
+        }
+        assert_eq!(super::decode_effect_receipt("FAILED", Some("{}")), Err("WIRE.EFFECT_UNKNOWN"));
+        assert_eq!(
+            super::decode_effect_receipt("FAILED", Some(r#"{"code":"WIRE.DELIVERY_FAILED","retryableHttp":true}"#)),
+            Ok(serde_json::json!({"code":"WIRE.DELIVERY_FAILED","retryableHttp":true}))
+        );
+    }
+
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
