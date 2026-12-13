@@ -466,11 +466,7 @@ async fn handle_sql_write(db: &mut Client, facts: &Value, body: &Value, caller: 
         let mut attempt = 0;
         loop {
             let result = apply_attempt(db, facts, key, req, &principal, caller, wire, serializable, &commit_sent, started, action).await;
-            let retry = result["code"] == "WIRE.CONFLICT"
-                && result["msg"]
-                    .as_str()
-                    .is_some_and(|msg| spike_v3_write::retry_owned_transaction(&Reject { code: "WIRE.CONFLICT", msg: msg.to_string() }, attempt));
-            if !retry {
+            if !retryable_sql_write_result(&result, attempt) {
                 return result;
             }
             attempt += 1;
@@ -485,7 +481,15 @@ async fn handle_sql_write(db: &mut Client, facts: &Value, body: &Value, caller: 
     }
 }
 
-/// 트랜잭션 한 번의 시도. 실패하면 트랜잭션이 drop되며 rollback되므로 멱등 결과는 최종 성공 한 번만 저장된다.
+fn retryable_sql_write_result(result: &Value, attempt: usize) -> bool {
+    result["code"] == "WIRE.CONFLICT"
+        && result["msg"]
+            .as_str()
+            .is_some_and(|msg| spike_v3_write::retry_owned_transaction(&Reject { code: "WIRE.CONFLICT", msg: msg.to_string() }, attempt))
+}
+
+/// One owned transaction. A normal early return awaits ROLLBACK before responding;
+/// timeout still drops the transaction, and only confirmed COMMIT publishes a new result.
 #[allow(clippy::too_many_arguments)]
 async fn apply_attempt(
     db: &mut Client,
@@ -500,15 +504,50 @@ async fn apply_attempt(
     started: std::time::Instant,
     action: &SqlWrite<'_>,
 ) -> Value {
-    let s = sqlgen::schema();
     let tx = match db.transaction().await {
         Ok(t) => t,
         Err(e) if spike_v3_write::connection_failed(&e) => return lost_before_commit(),
         Err(_) => return json!({ "ok": false, "code": "WIRE.INTERNAL" }),
     };
+    match prepare_apply_attempt(&tx, facts, key, req, principal, caller, wire, serializable, started, action).await {
+        std::ops::ControlFlow::Continue(result) => commit_attempt(tx, commit_sent, result).await,
+        std::ops::ControlFlow::Break(result) => {
+            // Do not let a retry or the next request race a queued, unacknowledged rollback.
+            // A replay is already committed; all other early outcomes have not sent COMMIT.
+            match tx.rollback().await {
+                Err(error) if retryable_sql_write_result(&result, 0) => {
+                    if spike_v3_write::connection_failed(&error) {
+                        lost_before_commit()
+                    } else {
+                        json!({"ok":false,"code":"WIRE.INTERNAL"})
+                    }
+                }
+                _ => result,
+            }
+        }
+    }
+}
+
+/// Prepare the SQL-only transaction. Break returns an early wire response (including a replay);
+/// Continue carries the new result which still needs a confirmed COMMIT.
+#[allow(clippy::too_many_arguments)]
+async fn prepare_apply_attempt(
+    tx: &tokio_postgres::Transaction<'_>,
+    facts: &Value,
+    key: &str,
+    req: &Value,
+    principal: &str,
+    caller: &Caller,
+    wire: IdWire,
+    serializable: bool,
+    started: std::time::Instant,
+    action: &SqlWrite<'_>,
+) -> std::ops::ControlFlow<Value, Value> {
+    use std::ops::ControlFlow::{Break, Continue};
+    let s = sqlgen::schema();
     let ms = match spike_v3_write::remaining_write_ms(started) {
         Ok(ms) => ms,
-        Err(error) => return err(error),
+        Err(error) => return Break(err(error)),
     };
     if let Err(error) = tx
         .batch_execute(&format!(
@@ -517,42 +556,50 @@ async fn apply_attempt(
         ))
         .await
     {
-        return if spike_v3_write::connection_failed(&error) { lost_before_commit() } else { err(classify_write_error("세션 설정", error)) };
+        return Break(if spike_v3_write::connection_failed(&error) {
+            lost_before_commit()
+        } else {
+            err(classify_write_error("세션 설정", error))
+        });
     }
     // 같은 키가 이미 커밋됐으면 다시 실행하지 않고 저장된 결과를 준다. 같은 키에 다른 요청이면 거부.
     // 동시에 같은 키가 오면 키 행 잠금으로 하나씩 처리한다.
     if let Err(error) = tx.execute("SELECT pg_advisory_xact_lock(hashtext($1))", &[&format!("{principal}:{key}")]).await {
-        return if spike_v3_write::connection_failed(&error) { lost_before_commit() } else { err(classify_write_error("멱등 잠금", error)) };
+        return Break(if spike_v3_write::connection_failed(&error) {
+            lost_before_commit()
+        } else {
+            err(classify_write_error("멱등 잠금", error))
+        });
     }
     // 조회 오류를 버리면 이미 중단된 트랜잭션에서 다음 문장이 25P02로 실패해 재시도 가능한 충돌이 WIRE.INTERNAL로 바뀐다.
-    if let Err(error) = spike_v3_write::refresh_write_timeout(&tx, started).await {
-        return err(error);
+    if let Err(error) = spike_v3_write::refresh_write_timeout(tx, started).await {
+        return Break(err(error));
     }
     let stored = match tx
         .query_opt(format!("SELECT request, result::text FROM {s}.aip_idem WHERE principal = $1 AND key = $2").as_str(), &[&principal, &key])
         .await
     {
         Ok(stored) => stored,
-        Err(error) if spike_v3_write::connection_failed(&error) => return lost_before_commit(),
-        Err(error) => return err(classify_write_error("멱등 조회", error)),
+        Err(error) if spike_v3_write::connection_failed(&error) => return Break(lost_before_commit()),
+        Err(error) => return Break(err(classify_write_error("멱등 조회", error))),
     };
     if let Some(row) = stored {
         let (stored_req, result): (String, String) = (row.get(0), row.get(1));
         let matches = match encryption::stored_request_matches(facts, &stored_req, req, s, principal, key) {
             Ok(matches) => matches,
-            Err(e) => return err(Reject { code: e.code, msg: e.msg }),
+            Err(e) => return Break(err(Reject { code: e.code, msg: e.msg })),
         };
         if !matches {
-            return json!({ "ok": false, "code": "WIRE.IDEMPOTENCY_MISMATCH", "msg": "같은 키에 다른 요청" });
+            return Break(json!({ "ok": false, "code": "WIRE.IDEMPOTENCY_MISMATCH", "msg": "같은 키에 다른 요청" }));
         }
         let Ok(mut v) = serde_json::from_str::<Value>(&result) else {
-            return json!({ "ok": false, "code": "WIRE.INTERNAL", "msg": "저장된 멱등 결과를 읽을 수 없음" });
+            return Break(json!({ "ok": false, "code": "WIRE.INTERNAL", "msg": "저장된 멱등 결과를 읽을 수 없음" }));
         };
         if v["ok"] != true {
-            return json!({"ok":false,"code":"WIRE.INTERNAL","msg":"완료된 멱등 결과 없음"});
+            return Break(json!({"ok":false,"code":"WIRE.INTERNAL","msg":"완료된 멱등 결과 없음"}));
         }
         v["replayed"] = json!(true);
-        return v;
+        return Break(v);
     }
     // Claim the same unique journal key that write extensions claim, before any
     // business statement. A concurrent extension may not use our advisory lock.
@@ -560,10 +607,10 @@ async fn apply_attempt(
     // case the failed INSERT aborts this transaction; retry with a fresh snapshot.
     let req_to_store = match encryption::journal_request(facts, req, s, principal, key) {
         Ok(request) => request,
-        Err(e) => return err(Reject { code: e.code, msg: e.msg }),
+        Err(e) => return Break(err(Reject { code: e.code, msg: e.msg })),
     };
-    if let Err(error) = spike_v3_write::refresh_write_timeout(&tx, started).await {
-        return err(error);
+    if let Err(error) = spike_v3_write::refresh_write_timeout(tx, started).await {
+        return Break(err(error));
     }
     if let Err(error) = tx
         .execute(
@@ -572,60 +619,60 @@ async fn apply_attempt(
         )
         .await
     {
-        return match error.code().map(|c| c.code()) {
+        return Break(match error.code().map(|c| c.code()) {
             Some("23505") => err(spike_v3_write::serialization_conflict("멱등 선점")),
             _ if spike_v3_write::connection_failed(&error) => lost_before_commit(),
             _ => err(classify_write_error("멱등 선점", error)),
-        };
+        });
     }
     let knobs = Knobs { audit_via: Some("apply"), audit_key: Some(key.to_string()), fresh_now_after_lock: true, ..Knobs::default() };
     let mut write_req = req.clone();
     if let Some(crypto) = encryption::get_runtime_crypto() {
-        if let Err(e) = encryption::resolve_row_ids_for_create(&tx, facts, &mut write_req).await {
-            return err(Reject { code: e.code, msg: e.msg });
+        if let Err(e) = encryption::resolve_row_ids_for_create(tx, facts, &mut write_req).await {
+            return Break(err(Reject { code: e.code, msg: e.msg }));
         }
         write_req = match encryption::encrypt_request_for_write(facts, &write_req, &crypto, s, "0") {
             Ok(r) => r,
-            Err(e) => return err(Reject { code: e.code, msg: e.msg }),
+            Err(e) => return Break(err(Reject { code: e.code, msg: e.msg })),
         };
     }
     // 전이 하나, 묶음(atomic), 조합(compose)은 같은 트랜잭션·같은 멱등 키·같은 커밋 시점 검사를 쓴다.
-    if let Err(error) = spike_v3_write::refresh_write_timeout(&tx, started).await {
-        return err(error);
+    if let Err(error) = spike_v3_write::refresh_write_timeout(tx, started).await {
+        return Break(err(error));
     }
     let executed = match action {
-        SqlWrite::Standard => run_write(&tx, facts, &write_req, caller, &knobs, wire).await,
-        SqlWrite::InternalUpsert(spec) => run_internal_upsert(&tx, facts, spec, &write_req, caller, &knobs, wire).await,
+        SqlWrite::Standard => run_write(tx, facts, &write_req, caller, &knobs, wire).await,
+        SqlWrite::InternalUpsert(spec) => run_internal_upsert(tx, facts, spec, &write_req, caller, &knobs, wire).await,
     };
     let result = match executed {
         Ok(result) => result,
-        Err(e) => return err(spike_v3_write::before_commit_rejection(&tx, e)),
+        Err(e) => return Break(err(spike_v3_write::before_commit_rejection(tx, e))),
     };
-    if let Err(error) = spike_v3_write::refresh_write_timeout(&tx, started).await {
-        return err(error);
+    if let Err(error) = spike_v3_write::refresh_write_timeout(tx, started).await {
+        return Break(err(error));
     }
-    if let Err(e) = checks_in(&tx, facts, caller, &knobs).await {
-        return err(spike_v3_write::before_commit_rejection(&tx, e));
+    if let Err(e) = checks_in(tx, facts, caller, &knobs).await {
+        return Break(err(spike_v3_write::before_commit_rejection(tx, e)));
     }
-    if let Err(error) = spike_v3_write::refresh_write_timeout(&tx, started).await {
-        return err(error);
+    if let Err(error) = spike_v3_write::refresh_write_timeout(tx, started).await {
+        return Break(err(error));
     }
     match tx
         .execute(&format!("UPDATE {s}.aip_idem SET result=$3::text::jsonb WHERE principal=$1 AND key=$2"), &[&principal, &key, &result.to_string()])
         .await
     {
         Ok(1) => {}
-        Ok(_) => return json!({"ok":false,"code":"WIRE.INTERNAL"}),
-        Err(error) if spike_v3_write::connection_failed(&error) => return lost_before_commit(),
-        Err(error) => return err(classify_write_error("멱등 기록", error)),
+        Ok(_) => return Break(json!({"ok":false,"code":"WIRE.INTERNAL"})),
+        Err(error) if spike_v3_write::connection_failed(&error) => return Break(lost_before_commit()),
+        Err(error) => return Break(err(classify_write_error("멱등 기록", error))),
     }
-    if let Err(error) = spike_v3_write::refresh_write_timeout(&tx, started).await {
-        return err(error);
+    if let Err(error) = spike_v3_write::refresh_write_timeout(tx, started).await {
+        return Break(err(error));
     }
     if !spike_v3_write::remaining_write_ms(started).is_ok_and(|ms| ms >= spike_v3_write::COMMIT_MARGIN_MS) {
-        return json!({"ok":false,"code":"WIRE.DEADLINE_EXCEEDED"});
+        return Break(json!({"ok":false,"code":"WIRE.DEADLINE_EXCEEDED"}));
     }
-    commit_attempt(tx, commit_sent, result).await
+    Continue(result)
 }
 
 /// COMMIT 전에 연결을 잃은 실패를 wire 응답으로 바꾼다. 분류 규칙은 `spike_v3_write`의 공통 함수가 정한다.
