@@ -17,7 +17,7 @@ aip service explain-operation product/tests/fixtures/facereview-mysql/facereview
 
 - `explain-operation`은 declared operation의 입력/출력 descriptor, 수명, 효과, 의존성, 기한과 durable key 요구 여부를 표시한다. 선택적으로 `--input INPUT.json`을 주면 실제 operation/job 입력 검증기를 사용한다. worker와 output 검증은 실행하지 않는다.
 - `explain-read`는 가상의 actor/clock을 명시하여 PostgreSQL 읽기 계획을 만든다. SQL은 별도 `--sql`로 요청할 때만 표시하고 bound parameter 값은 출력하지 않는다.
-- `explain-write`는 native PostgreSQL의 공개 apply/atomic/compose 구조 검증기를 재사용한다. `--request`에는 외부 key/request envelope가 아닌 안쪽 요청 객체를 넣는다. Id wire, 대상 중복·상한, 선언된 입력, bundle created 참조, compose 단계·값 출처를 해당 검증기 범위에서 확인한다. 결과는 종류, 대상/연산/단계 개수 또는 선언된 대상 상한, 선택된 격리 수준 및 native 쓰기 기한만 설명한다. SQL, ID 값, 입력값, 원본 오류 메시지는 표시하지 않는다.
+- `explain-write`는 native PostgreSQL의 공개 apply/atomic/compose 구조 검증기를 재사용한다. `--request`에는 외부 key/request envelope가 아닌 안쪽 요청 객체를 넣는다. Id wire, 대상 중복·상한, 선언된 입력, bundle created 참조, compose 단계·값 출처를 해당 검증기 범위에서 확인한다. 결과는 종류, 대상/연산/단계 개수 또는 선언된 대상 상한, 선택된 격리 수준, native 쓰기 기한 및 순서대로 나열한 atomic 연산 종류/compose 단계 종류를 설명한다. `cacheInvalidationTags`는 런타임과 동일한 캐시 무효화 힌트이며 `effectsObserved: false`로 실제 행 변경, 외부 효과 또는 커밋을 관측하지 않았음을 표시한다. 전체 영향 분석이나 DB 변경의 증거가 아니다. SQL, ID 값, 입력값, 원본 오류 메시지는 표시하지 않는다.
 
 - `explain-extension`은 SDK에 공개된 resource read/write extension만 대상으로 한다. `--name Resource.name`과 선택적 `--input INPUT.json`을 받아 실제 worker 입력 검증기를 재사용한다. 계약 descriptor, effect, 선언 기한과 write의 key 요구 및 PostgreSQL 격리 수준을 표시한다. internal extension, 미공개/미지원 kind-effect 조합은 입력 없이도 거절한다. 구현 이름·입력값·원본 검증 오류는 표시하지 않으며 worker를 실행하지 않는다. 확장의 입력 범위 검사는 생성 descriptor에 범위가 없더라도 런타임과 동일한 입력 검증기에 따른다.
 
