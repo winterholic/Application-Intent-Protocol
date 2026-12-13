@@ -3639,6 +3639,7 @@ mod binding_generation_tests {
         assert_eq!(report["structuralPreflightPassed"], true);
         assert_eq!(report["plan"]["kind"], "apply");
         assert_eq!(report["plan"]["targetCount"], 2);
+        assert_eq!(report["plan"]["targetRowUpperBound"], 2);
         assert_eq!(report["plan"]["targetKind"], "ids");
         assert_eq!(report["plan"]["cacheInvalidationTags"], json!(["Item"]));
         assert_eq!(report["plan"]["effectsObserved"], false);
@@ -3668,6 +3669,7 @@ mod binding_generation_tests {
         let report = explain_write(&facts, &bundle, Wire::Decimal).unwrap();
         assert_eq!(report["plan"]["kind"], "atomic");
         assert_eq!(report["plan"]["operationCount"], 3);
+        assert_eq!(report["plan"]["targetRowUpperBound"], 4);
         assert_eq!(report["plan"]["operationKinds"], json!(["create", "apply", "apply"]));
         assert_eq!(report["plan"]["cacheInvalidationTags"], json!(["Item"]));
         assert_eq!(report["plan"]["effectsObserved"], false);
@@ -3701,13 +3703,27 @@ mod binding_generation_tests {
         assert_eq!(report["plan"]["kind"], "compose");
         assert_eq!(report["plan"]["targetCount"], 2);
         assert_eq!(report["plan"]["stepCount"], 1);
+        assert_eq!(report["plan"]["targetRowUpperBound"], 2);
         assert_eq!(report["plan"]["stepKinds"], json!(["transition"]));
         assert_eq!(report["plan"]["cacheInvalidationTags"], json!(["Cart"]));
         assert_eq!(report["plan"]["effectsObserved"], false);
         let bundle = json!({"atomic":[request.clone(),request.clone()]});
         let report = explain_write(&facts, &bundle, Wire::Decimal).unwrap();
         assert_eq!(report["plan"]["operationKinds"], json!(["compose", "compose"]));
+        assert_eq!(report["plan"]["targetRowUpperBound"], 4);
         assert_eq!(report["plan"]["cacheInvalidationTags"], json!(["Cart"]));
+        let request = json!({"compose":"Cart","targets":{"ids":["1","2"]},"steps":[
+            {"transition":"checkout"},
+            {"create":"OrderItem","values":{"owner":{"item":"owner"},"sku":{"item":"sku"},"qty":{"item":"qty"}}}
+        ]});
+        let report = explain_write(&facts, &request, Wire::Decimal).unwrap();
+        assert_eq!(report["plan"]["stepKinds"], json!(["transition", "create"]));
+        assert_eq!(report["plan"]["targetRowUpperBound"], 4);
+        assert_eq!(report["plan"]["cacheInvalidationTags"], json!(["Cart", "OrderItem"]));
+        assert_eq!(report["plan"]["effectsObserved"], false);
+        let report = explain_write(&facts, &json!({"atomic":[request]}), Wire::Decimal).unwrap();
+        assert_eq!(report["plan"]["targetRowUpperBound"], 4);
+        assert_eq!(report["plan"]["cacheInvalidationTags"], json!(["Cart", "OrderItem"]));
         let invalid = json!({"compose":"Cart","targets":{"ids":["1"]},"steps":[{"transition":"private-marker"}]});
         let rejected = explain_write(&facts, &invalid, Wire::Decimal).unwrap_err();
         assert_eq!(rejected["code"], "WIRE.STEP_NOT_ALLOWED");
