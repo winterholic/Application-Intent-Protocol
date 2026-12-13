@@ -62,3 +62,6 @@ async def traceRoot(inp, ctx):
     return await ctx.jobs.run("traceMiddle", inp, "middle")
 async def traceMiddle(inp, ctx):
     return await ctx.jobs.run("count", inp, "leaf")
+
+async def httpBrokenNested(inp, ctx):
+    return await ctx.jobs.run("http_broken", inp, "child")
