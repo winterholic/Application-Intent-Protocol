@@ -173,6 +173,7 @@ aip service audit --config service.json list --before-id 3411                  #
 | `aip_db_pool_operations_total` | `phase`, `result` | PostgreSQL 풀 획득/반환 결과 누적 수. 획득: ok/timeout/closed/connect/cancelled; 반환: ok/closed/reset/cancelled/discarded. 취소는 시작된 비동기 작업이 끝나기 전에 drop된 경우. |
 | `aip_mysql_pool_acquisitions_total` | `kind`, `result` | MySQL driver의 connection checkout/transaction start 누적 수: ok/timeout/error/cancelled. |
 | `aip_job_supervisor_waits_total` | `backend`, `lane`, `outcome` | 로컬 durable supervisor 대기 결과 누적 수. backend: postgres/mysql(MySQL·MariaDB 계열), lane: claim/schedule/outbox/message/cleanup, outcome: completed/error/timeout/cancelled. 고정 40개 series. |
+| `aip_job_settlement_events_total` | `backend`, `event` | 로컬 job 정산 시도 및 중단 이벤트 누적 수. confirmed/precommit_error/ack_unknown/lease_lost/abandoned_unknown/abandoned_other, 고정 12개 series. |
 | `aip_request_log_dropped_total` | 없음 | bounded request log queue가 full/closed여서 버린 로그 누적 수. 로그 writer의 batch 집계 초기화와 독립. |
 | `aip_requests_total` | `route`, `status`, `code` | 끝난 요청 수. `route`는 고정 이름(`read`, `apply`, `jobs` 등, 그 밖은 `other`), `code`는 실패 응답의 AIP 오류 코드 |
 | `aip_request_duration_seconds` | `route` | 요청 수락부터 응답 완료까지(histogram, 5ms~30s) |
@@ -190,6 +191,14 @@ sum by (backend, lane, outcome) (increase(aip_job_supervisor_waits_total{outcome
 ```
 
 정상 대기의 비율은 실제 job 성공률이 아니며, `aip_jobs_total` 및 개별 실패 로그와 함께 확인한다. 고정 알림 임계값이나 SLO는 부하 실측 전 확정하지 않는다.
+
+정산 이벤트에서 `confirmed`는 commit 응답 또는 기존 정확한 receipt 대조에 의해 확정된 정산(성공, 실패, 취소, 재시도 포함)이다. `precommit_error`는 이번 시도의 새 commit이 미확정으로 남지 않은 오류, `ack_unknown`은 이번 시도의 commit 응답 불명, `lease_lost`는 현재 시도의 lease 소유권 상실이다. 정산 루프가 확정 없이 끝나면 추가로 `abandoned_unknown`(앞선 commit 가능성이 남음) 또는 `abandoned_other`를 기록한다. 이전 미확정 commit이 있으면 이후 lease 거부나 DB 오류가 그 결과를 확정하지 않는다. 시도와 루프 종료를 함께 세므로 전체 event 합계는 job 수가 아니며, 작업 자체의 실패 코드나 지속 중인 미확정 건수와도 다르다. 프로세스가 강제 종료되면 루프 종료 이벤트가 없을 수 있다.
+
+```promql
+sum by (backend, event) (increase(aip_job_settlement_events_total{event=~"ack_unknown|abandoned_unknown|lease_lost"}[5m]))
+```
+
+미확정 이벤트가 증가하면 durable receipt·lease·effect journal의 복구 상태와 개별 로그를 함께 조사한다. 이 카운터만 보고 재실행하거나 결과를 성공/실패로 확정하지 않는다.
 
 요청 ID는 응답의 `x-request-id`, JSON 실패 본문의 `requestId`, 요청 로그 줄에 동일하게 기록된다. 유효한 단일 inbound ID만 수용하며 중복 헤더는 자체 ID를 생성해 사용한다. SDK 식별자는 첫 헤더만 검사한다. 최대 64KiB JSON 응답의 최상위 `ok:false`만 업무 실패로 분류하고 등록되지 않은 코드는 `unknown`으로 기록한다. 업무 실패는 HTTP 200이어도 OTLP span ERROR로 표시하며 실제 HTTP 상태 속성은 그대로 유지한다. 오류 본문에는 코드별 `retry`도 있어 운영자가 본문만 받아도 로그와 재시도 지침을 확인할 수 있다. SDK의 실패 객체도 이 정보를 보존한다(Python 예외의 ID 속성은 `request_id`). 미확정 쓰기의 처리 규칙은 [SDK](SDK.md#계약-헤더와-실패-응답)를 따른다. 정적 파일·객체 스트림·managed file·SSE·WebSocket 업그레이드에도 같은 요청 ID 헤더와 상태 로그가 남는다.
 
