@@ -147,6 +147,61 @@ async fn queue_messages_become_jobs_once_and_failed_dispatch_reaches_the_dead_le
                 .unwrap();
             ids.push((order, message.id));
         }
+        // Simulate an older relay that accepted a job without atomically ACKing
+        // its first delivery. One matching receipt is recoverable; a different
+        // payload occupying the same reserved key is not.
+        let mut legacy = Vec::new();
+        for (order, stored_order) in [(21, 21), (22, 999)] {
+            let message = store
+                .enqueue(
+                    &*db,
+                    NewMessage {
+                        owner: svc_owner.clone(),
+                        queue: "orders".into(),
+                        key: format!("{label}-legacy-{order}"),
+                        payload: json!({"order":order}),
+                        max_deliveries: 2,
+                        ttl_ms: 600_000,
+                        delay_ms: 0,
+                    },
+                )
+                .await
+                .unwrap();
+            let prior = json!({"message":json!({"id":message.id,"queue":"orders","payload":{"order":stored_order},"deliveries":1}).to_string()});
+            // The job was accepted and finished before the first ACK was lost.
+            // Use the ordinary store to retain the correct input digest and key.
+            let run = aip_execution::Store::new(&schema)
+                .unwrap()
+                .enqueue(
+                    &*db,
+                    aip_execution::NewRun {
+                        owner: svc_owner.clone(),
+                        actor: 1,
+                        grant: json!({"issuer":"test","subject":"svc-consumer","actor_id":1,"issued_at":iat,"min_iat":0}),
+                        operation: "consume".into(),
+                        contract: fp.clone(),
+                        deployment: digest.clone(),
+                        implementation: "legacy-implementation".into(),
+                        input: prior,
+                        key: format!("message:{}", message.id),
+                        timeout_ms: 10000,
+                        max_attempts: 3,
+                        ttl_ms: 86400000,
+                        delay_ms: 0,
+                        trace_id: None,
+                    },
+                )
+                .await
+                .unwrap();
+            db.execute(
+                &format!("UPDATE {schema}.aip_jobs SET state='SUCCEEDED', output=$2, result_expires_at=clock_timestamp()+interval '1 day' WHERE id=$1::text::uuid"),
+                &[&run.id, &json!({"order":stored_order,"deliveries":1})],
+            )
+            .await
+            .unwrap();
+            db.execute(&format!("UPDATE {schema}.aip_messages SET deliveries=1 WHERE id=$1::text::uuid"), &[&message.id]).await.unwrap();
+            legacy.push((message.id, run.id, order == stored_order));
+        }
         let dead = store
             .enqueue(
                 &*db,
@@ -205,6 +260,22 @@ async fn queue_messages_become_jobs_once_and_failed_dispatch_reaches_the_dead_le
                 .get(0);
             assert_eq!(jobs, 1, "{lang:?}");
             assert_eq!(message_state(&db, &schema, id).await.0, "ACKED", "{lang:?}");
+        }
+        for (id, run_id, matches) in legacy {
+            let expected = if matches { "ACKED" } else { "DEAD" };
+            let mut state = message_state(&db, &schema, &id).await;
+            for _ in 0..200 {
+                if state.0 == expected {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                state = message_state(&db, &schema, &id).await;
+            }
+            assert_eq!(state.0, expected, "{lang:?}: legacy message {id}");
+            assert_eq!(state.1, 2);
+            let jobs = db.query(&format!("SELECT id::text FROM {schema}.aip_jobs WHERE idempotency_key=$1"), &[&format!("message:{id}")]).await.unwrap();
+            assert_eq!(jobs.len(), 1);
+            assert_eq!(jobs[0].get::<_, String>(0), run_id);
         }
         // A disabled service principal cannot accept the job; the message is nacked into the DLQ.
         let mut state = message_state(&db, &schema, &dead.id).await;
