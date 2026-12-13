@@ -450,14 +450,23 @@ impl Worker {
     pub async fn stop_checked(mut self) -> std::io::Result<()> {
         self.kill_all();
         self.stderr_task.abort();
-        let exited = tokio::time::timeout(Duration::from_secs(5), self.child.wait())
-            .await
-            .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "worker exit not observed"))
-            .and_then(|result| result.map(|_| ()));
-        let group = match self.cgroup.take() {
-            Some(cgroup) => cgroup.terminate().await,
-            None => Ok(()),
+        // Signal the unreaped process tree first (above). Once signalled,
+        // observe child exit and cgroup emptiness concurrently, rather than
+        // consuming two consecutive five-second cleanup budgets.
+        let cgroup = self.cgroup.take();
+        let exited = async {
+            tokio::time::timeout(Duration::from_secs(5), self.child.wait())
+                .await
+                .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "worker exit not observed"))
+                .and_then(|result| result.map(|_| ()))
         };
+        let group = async {
+            match cgroup {
+                Some(cgroup) => cgroup.terminate().await,
+                None => Ok(()),
+            }
+        };
+        let (exited, group) = tokio::join!(exited, group);
         let _ = (&mut self.stderr_task).await;
         exited.and(group)
     }
@@ -787,6 +796,9 @@ async fn invoke_contract(
     let mut managed_calls = 0;
     let mut db_calls = 0usize;
     let result = loop {
+        if Instant::now() >= expires {
+            break rej("WIRE.DEADLINE_EXCEEDED", format!("확장이 {}ms 안에 끝나지 않음", deadline.as_millis()));
+        }
         let left = expires.saturating_duration_since(Instant::now());
         let line = match tokio::time::timeout(left, w.read_line()).await {
             Err(_) => break rej("WIRE.DEADLINE_EXCEEDED", format!("확장이 {}ms 안에 끝나지 않음", deadline.as_millis())),
@@ -799,6 +811,11 @@ async fn invoke_contract(
         let Ok(m) = serde_json::from_str::<Value>(&line) else {
             break rej("WIRE.WORKER_FAILED", "worker 메시지 형식 오류");
         };
+        // A ready buffered frame can win a timer poll at the boundary.
+        // Do not admit a new callback after the invocation deadline.
+        if Instant::now() >= expires {
+            break rej("WIRE.DEADLINE_EXCEEDED", format!("확장이 {}ms 안에 끝나지 않음", deadline.as_millis()));
+        }
         match m["type"].as_str() {
             Some("call") => {
                 if job_host.is_none() && host.is_none() {
