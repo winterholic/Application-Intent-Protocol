@@ -1166,7 +1166,7 @@ fn public_surface_changes(before: &Value, after: &Value) -> Value {
     for section in ["apply", "create", "compose", "aggregate", "extensions"] {
         changes.insert(section.to_owned(), surface_name_changes(&before[section], &after[section]));
     }
-    for section in ["readDescriptors", "operations"] {
+    for section in ["read", "readDescriptors", "operations"] {
         changes.insert(section.to_owned(), named_changes(&before[section], &after[section]));
     }
     Value::Object(changes)
@@ -1203,6 +1203,7 @@ fn definition_diff(before: &Value, after: &Value, wire: Wire) -> Value {
         "publicSurface":public_surface_changes(&before_catalog, &after_catalog),
         "operationContractDetails":descriptor_change_details(&before_catalog["operations"], &after_catalog["operations"], &["input", "output"]),
         "readContractDetails":descriptor_change_details(&before_catalog["readDescriptors"], &after_catalog["readDescriptors"], &["fields", "traverse", "traverseMany"]),
+        "readExposureDetails":descriptor_change_details(&before_catalog["read"], &after_catalog["read"], &[]),
         "otherSections":named_changes(&other(before), &other(after)),
         "compatibilityAssessed":false,"migrationAssessed":false,
         "deploymentChecked":false
@@ -1299,6 +1300,7 @@ fn explain_read(facts: &Value, request: &Value, wire: Wire, actor: Option<i64>, 
         "contractFingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
         "executionDigest":spike_v1_fixture::digest(facts),
         "deploymentChecked":false,"adapterChecked":false,"costMeasured":false,
+        "runtimePreparationChecked":false,
         "parameterCount":plan.params.len(),"outputType":plan.output_type,"nullIsDenied":plan.null_is_denied,
         "indexDiagnostics":read_index_diagnostics(facts, request),
     });
@@ -1315,6 +1317,7 @@ fn explain_operation(facts: &Value, name: &str, wire: Wire) -> Result<Value, Val
         "ok":true,"reportVersion":"aip-operation-plan/1","scope":"local-definition",
         "name":name,"idWire":wire.id_wire().label(),
         "contractFingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
+        "executionDigest":spike_v1_fixture::digest(facts),
         "contract":descriptor,
         "executed":false,"authorizationChecked":false,"deploymentChecked":false,
         "inputValidated":false,"costMeasured":false,
@@ -3145,6 +3148,7 @@ mod binding_generation_tests {
         let before = json!({
             "apply":["Item.mark","Item.archive"],"create":["Item"],"compose":[],
             "aggregate":["Item.count"],"extensions":[{"name":"Item.inspect","kind":"read","deadlineMs":1000}],
+            "read":{"Item":{"filter":["name"],"budget":{"rows":10}}},
             "readDescriptors":{"Item":{"fields":{"id":{"type":"Id"},"name":{"type":"Text"}}}},
             "operations":{"inspect":{"lifetime":"sync","input":{"key":{"type":"Text"}},"output":{"value":{"type":"Text"}}}}
         });
@@ -3153,6 +3157,7 @@ mod binding_generation_tests {
         after["create"] = json!([]);
         after["compose"] = json!(["Item"]);
         after["extensions"][0]["deadlineMs"] = json!(2000);
+        after["read"]["Item"]["budget"]["rows"] = json!(5);
         after["readDescriptors"]["Item"]["fields"]["name"]["nullable"] = json!(true);
         after["operations"]["inspect"]["input"]["key"]["range"] = json!(["private-marker"]);
         after["operations"]["inspect"]["output"]["extra"] = json!({"type":"Bool"});
@@ -3162,6 +3167,9 @@ mod binding_generation_tests {
         assert_eq!(changes["compose"]["added"], json!(["Item"]));
         assert_eq!(changes["extensions"]["changed"], json!(["Item.inspect"]));
         assert_eq!(changes["readDescriptors"]["changed"], json!(["Item"]));
+        assert_eq!(changes["read"]["changed"], json!(["Item"]));
+        let exposures = descriptor_change_details(&before["read"], &after["read"], &[]);
+        assert_eq!(exposures["Item"]["sections"]["changed"], json!(["budget"]));
         assert_eq!(changes["operations"]["changed"], json!(["inspect"]));
         let operations = descriptor_change_details(&before["operations"], &after["operations"], &["input","output"]);
         assert_eq!(operations["inspect"]["members"]["input"]["changed"], json!(["key"]));
@@ -3274,6 +3282,7 @@ mod binding_generation_tests {
         assert_eq!(report["deploymentChecked"], false);
         assert_eq!(report["adapterChecked"], false);
         assert_eq!(report["costMeasured"], false);
+        assert_eq!(report["runtimePreparationChecked"], false);
         assert_eq!(report["executionDigest"], spike_v1_fixture::digest(&facts));
         assert_eq!(report["contractFingerprint"], definition_catalog(&facts, Wire::Decimal)["contractFingerprint"]);
         assert!(report.get("sql").is_none());
@@ -3301,6 +3310,7 @@ operation read textLength {
         let catalog = definition_catalog(&facts, Wire::Decimal);
         assert_eq!(report["contract"], catalog["operations"]["textLength"]);
         assert_eq!(report["contractFingerprint"], catalog["contractFingerprint"]);
+        assert_eq!(report["executionDigest"], catalog["executionDigest"]);
         for key in ["executed", "authorizationChecked", "deploymentChecked", "inputValidated", "costMeasured", "idempotencyKeyRequired"] {
             assert_eq!(report[key], false);
         }
