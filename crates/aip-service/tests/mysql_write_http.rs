@@ -1962,9 +1962,11 @@ resource ClockLog {
     let stamped = h.backend.apply(&h.facts, &body, &caller, IdWire::DecimalString).await;
     assert_eq!(stamped["ok"], true, "{stamped}");
     let expected = |suffix: &str| format!("2026-12-13 01:02:03.{suffix}");
-    let sample = h.sql(&format!(
-        "SELECT DATE_FORMAT(coarse_at,'%Y-%m-%d %H:%i:%s.%f'), DATE_FORMAT(precise_at,'%Y-%m-%d %H:%i:%s.%f') FROM `{SOURCE}`.sample WHERE id=10"
-    )).await;
+    let sample = h
+        .sql(&format!(
+            "SELECT DATE_FORMAT(coarse_at,'%Y-%m-%d %H:%i:%s.%f'), DATE_FORMAT(precise_at,'%Y-%m-%d %H:%i:%s.%f') FROM `{SOURCE}`.sample WHERE id=10"
+        ))
+        .await;
     assert_eq!(sample, vec![vec![Some(expected("000000")), Some(expected("123456"))]]);
     for (table, fraction) in [("clock_child", "123000"), ("clock_log", "000000")] {
         let rows = h.sql(&format!("SELECT DATE_FORMAT(recorded_at,'%Y-%m-%d %H:%i:%s.%f') FROM `{SOURCE}`.`{table}`")).await;
