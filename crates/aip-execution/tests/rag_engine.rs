@@ -422,3 +422,94 @@ async fn search_rejects_a_store_that_returns_another_owners_chunk() {
         Err(RagError::Storage)
     ));
 }
+
+struct GatedAnswerer {
+    entered: tokio::sync::Notify,
+    resume: tokio::sync::Notify,
+}
+
+impl AnswerProvider for GatedAnswerer {
+    fn generate<'a>(&'a self, _system: &'a str, _user: &'a str, _max_tokens: u32) -> RagFuture<'a, String> {
+        Box::pin(async move {
+            self.entered.notify_one();
+            self.resume.notified().await;
+            Ok("old confidential source".into())
+        })
+    }
+}
+
+struct RevocableAuthorizer(std::sync::atomic::AtomicBool);
+
+impl aip_execution::rag::RagAuthorizer for RevocableAuthorizer {
+    fn authorize(&self, principal: &str, _corpus: &str, _operation: aip_execution::rag::RagOperation, owner: Option<&str>) -> Result<String, RagError> {
+        if self.0.load(std::sync::atomic::Ordering::SeqCst) || owner.is_some_and(|value| value != principal) {
+            return Err(RagError::Forbidden);
+        }
+        Ok(principal.to_owned())
+    }
+}
+
+#[tokio::test]
+async fn answer_refuses_sources_deleted_or_replaced_while_provider_is_running() {
+    for replace in [false, true] {
+        let answerer = Arc::new(GatedAnswerer { entered: tokio::sync::Notify::new(), resume: tokio::sync::Notify::new() });
+        let embeddings = std::collections::HashMap::from([("keyword".to_owned(), Arc::new(KeywordEmbedder) as Arc<dyn EmbeddingProvider>)]);
+        let answers = std::collections::HashMap::from([("recording".to_owned(), answerer.clone() as Arc<dyn AnswerProvider>)]);
+        let store = Arc::new(MemoryVectorStore::default());
+        let engine = RagEngine::new(vec![corpus()], embeddings, answers, store, Arc::new(OwnerAuthorizer)).unwrap();
+        engine.index_document("alice", "manuals", "alice", "doc", "source", "alpha confidential").await.unwrap();
+        let request = AnswerRequest { principal: "alice", corpus: "manuals", question: "alpha", top_k: 1, min_score: None };
+        let (answer, ()) = tokio::join!(engine.answer(request), async {
+            answerer.entered.notified().await;
+            if replace {
+                engine.index_document("alice", "manuals", "alice", "doc", "source", "beta replacement").await.unwrap();
+            } else {
+                assert_eq!(engine.delete_document("alice", "manuals", "alice", "doc").await.unwrap(), 1);
+            }
+            answerer.resume.notify_one();
+        });
+        assert!(matches!(answer, Err(RagError::Storage)));
+    }
+}
+
+#[tokio::test]
+async fn answer_rechecks_authorizer_after_provider_returns() {
+    let answerer = Arc::new(GatedAnswerer { entered: tokio::sync::Notify::new(), resume: tokio::sync::Notify::new() });
+    let policy = Arc::new(RevocableAuthorizer(std::sync::atomic::AtomicBool::new(false)));
+    let embeddings = std::collections::HashMap::from([("keyword".to_owned(), Arc::new(KeywordEmbedder) as Arc<dyn EmbeddingProvider>)]);
+    let answers = std::collections::HashMap::from([("recording".to_owned(), answerer.clone() as Arc<dyn AnswerProvider>)]);
+    let engine = RagEngine::new(vec![corpus()], embeddings, answers, Arc::new(MemoryVectorStore::default()), policy.clone()).unwrap();
+    engine.index_document("alice", "manuals", "alice", "doc", "source", "alpha confidential").await.unwrap();
+    let request = AnswerRequest { principal: "alice", corpus: "manuals", question: "alpha", top_k: 1, min_score: None };
+    let (answer, ()) = tokio::join!(engine.answer(request), async {
+        answerer.entered.notified().await;
+        policy.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        answerer.resume.notify_one();
+    });
+    assert!(matches!(answer, Err(RagError::Forbidden)));
+}
+
+struct WrongDimensionBatch(std::sync::atomic::AtomicUsize);
+
+impl EmbeddingProvider for WrongDimensionBatch {
+    fn profile_id(&self) -> String { "wrong-dimension".into() }
+    fn max_batch_items(&self) -> usize { 1 }
+    fn embed<'a>(&'a self, texts: &'a [String]) -> RagFuture<'a, Vec<Vec<f32>>> {
+        Box::pin(async move {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(texts.iter().map(|_| vec![1.0]).collect())
+        })
+    }
+}
+
+#[tokio::test]
+async fn malformed_vector_stops_index_before_next_billed_batch() {
+    let provider = Arc::new(WrongDimensionBatch(std::sync::atomic::AtomicUsize::new(0)));
+    let embeddings = std::collections::HashMap::from([("keyword".to_owned(), provider.clone() as Arc<dyn EmbeddingProvider>)]);
+    let store = Arc::new(MemoryVectorStore::default());
+    let spec = CorpusSpec { chunk_chars: 4, overlap_chars: 0, answer_provider: None, ..corpus() };
+    let engine = RagEngine::new(vec![spec], embeddings, std::collections::HashMap::new(), store.clone(), Arc::new(OwnerAuthorizer)).unwrap();
+    assert!(matches!(engine.index_document("alice", "manuals", "alice", "doc", "source", "abcdefghijkl").await, Err(RagError::InvalidInput)));
+    assert_eq!(provider.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(store.scan_owner("manuals", "alice", 100).await.unwrap().is_empty());
+}
