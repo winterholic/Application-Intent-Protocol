@@ -268,7 +268,7 @@ impl MessageStore {
             .query(
                 &format!(
                     "WITH candidates AS MATERIALIZED ( \
-                       SELECT id,owner,queue,payload,deliveries,max_deliveries,last_error,created_at, \
+                       SELECT id, \
                          (octet_length(payload::text)+octet_length(owner)+octet_length(queue)+COALESCE(octet_length(last_error),0)+256)::bigint AS row_bytes \
                        FROM {table} WHERE owner=$1 AND queue=$2 AND state='DEAD' AND expires_at>clock_timestamp() \
                          AND ($3::uuid IS NULL OR id>$3) ORDER BY id LIMIT $4 \
@@ -277,11 +277,11 @@ impl MessageStore {
                      ), page AS ( \
                        SELECT * FROM sized WHERE page_bytes<=$5::bigint OR row_num=1 \
                      ), tail AS (SELECT id AS last_id FROM page ORDER BY id DESC LIMIT 1) \
-                     SELECT p.id,p.owner,p.queue,CASE WHEN p.page_bytes<=$5::bigint THEN p.payload ELSE NULL END,p.deliveries,p.max_deliveries,p.last_error, \
-                       to_char(p.created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), \
+                     SELECT m.id,m.owner,m.queue,CASE WHEN p.page_bytes<=$5::bigint THEN m.payload ELSE NULL END,m.deliveries,m.max_deliveries,m.last_error, \
+                       to_char(m.created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), \
                        EXISTS(SELECT 1 FROM {table} more,tail WHERE more.owner=$1 AND more.queue=$2 AND more.state='DEAD' \
                          AND more.expires_at>clock_timestamp() AND (tail.last_id IS NULL OR more.id>tail.last_id)) AS has_more \
-                     FROM page p CROSS JOIN tail ORDER BY p.id"
+                     FROM page p JOIN {table} m ON m.id=p.id CROSS JOIN tail ORDER BY p.id"
                 ),
                 &[&owner, &queue, &after_id, &limit, &MAX_DLQ_PAGE_BYTES],
             )
@@ -289,10 +289,7 @@ impl MessageStore {
         let mut items = Vec::with_capacity(rows.len());
         let mut has_more = false;
         for row in rows {
-            if row.try_get::<_, Option<Value>>(3)?.is_none() {
-                return Err(Error::PayloadTooLarge);
-            }
-            has_more = row.get(8);
+            has_more = row.try_get(8)?;
             items.push(DeadLetter::from_row(row)?);
         }
         let next_cursor = if has_more { items.last().map(|item| item.id.clone()) } else { None };
@@ -445,11 +442,11 @@ impl DeadLetter {
             id: row.get::<_, Uuid>(0).to_string(),
             owner: row.get(1),
             queue: row.get(2),
-            payload: row.get(3),
-            deliveries: row.get(4),
-            max_deliveries: row.get(5),
-            last_error: row.get(6),
-            created_at: row.get(7),
+            payload: row.try_get::<_, Option<Value>>(3)?.ok_or(Error::PayloadTooLarge)?,
+            deliveries: row.try_get(4)?,
+            max_deliveries: row.try_get(5)?,
+            last_error: row.try_get(6)?,
+            created_at: row.try_get(7)?,
         })
     }
 }
