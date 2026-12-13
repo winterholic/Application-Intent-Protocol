@@ -718,6 +718,41 @@ mod adopted_enum_domain_tests {
         assert_ne!(adoption_lock_name(&one), adoption_lock_name(&two));
     }
 
+    #[tokio::test]
+    #[ignore = "requires run-owned MySQL/MariaDB fixture via AIP_TEST_MYSQL_URL"]
+    async fn publication_snapshot_blocks_existing_table_ddl_and_rejects_drift() {
+        let url = std::env::var("AIP_TEST_MYSQL_URL").expect("run-owned database URL");
+        aip_test_support::validate_mysql_admin_url(&url).unwrap();
+        let driver = MysqlDriver::connect(&url).await.unwrap();
+        let schema = "aip_adopt_publication_probe";
+        let mut setup = connect(&driver).await.unwrap();
+        setup.query_drop(format!("DROP DATABASE IF EXISTS `{schema}`")).await.unwrap();
+        setup.query_drop(format!("CREATE DATABASE `{schema}`")).await.unwrap();
+        setup.query_drop(format!("CREATE TABLE `{schema}`.items (id BIGINT PRIMARY KEY) ENGINE=InnoDB")).await.unwrap();
+        let live = catalog_fingerprint_on_conn(&mut setup, schema, driver.is_mariadb()).await.unwrap();
+        // Empty logical mapping isolates the schema-wide metadata pin; the
+        // actual source still has a physical table and fingerprint.
+        let mapping = Mapping { schema: schema.into(), tables: Default::default() };
+        let facts = json!({"resources":{}});
+        let plan = Plan {
+            value: Value::Null, deployed: facts.clone(), structure: live.digest,
+            source_tables: live.catalog.keys().cloned().collect(), old: None,
+        };
+        let mut publication = connect(&driver).await.unwrap();
+        let mut tx = publication.start_transaction(TxOpts::default()).await.unwrap();
+        verify_source_snapshot(&mut tx, driver.is_mariadb(), "aip_adopt_meta_probe", &facts, &mapping, &plan).await.unwrap();
+        setup.query_drop("SET SESSION lock_wait_timeout=1").await.unwrap();
+        let alter = format!("ALTER TABLE `{schema}`.items ADD COLUMN extra BIGINT");
+        assert!(setup.query_drop(&alter).await.is_err(), "source DDL must wait until publication transaction ends");
+        tx.rollback().await.unwrap();
+        setup.query_drop(&alter).await.unwrap();
+        let mut tx = publication.start_transaction(TxOpts::default()).await.unwrap();
+        let rejected = verify_source_snapshot(&mut tx, driver.is_mariadb(), "aip_adopt_meta_probe", &facts, &mapping, &plan).await.unwrap_err();
+        assert_eq!(rejected["code"], "PLAN_CHANGED");
+        tx.rollback().await.unwrap();
+        setup.query_drop(format!("DROP DATABASE `{schema}`")).await.unwrap();
+    }
+
     #[test]
     fn missing_or_malformed_enum_declarations_are_not_accepted() {
         let column = ColumnInfo {
