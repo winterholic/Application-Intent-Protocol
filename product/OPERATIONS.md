@@ -170,6 +170,8 @@ aip service audit --config service.json list --before-id 3411                  #
 
 | metric | label | 뜻 |
 |---|---|---|
+| `aip_db_pool_operations_total` | `phase`, `result` | PostgreSQL 풀 획득/반환 결과 누적 수. 획득: ok/timeout/closed/connect/cancelled; 반환: ok/closed/reset/cancelled/discarded. 취소는 시작된 비동기 작업이 끝나기 전에 drop된 경우. |
+| `aip_request_log_dropped_total` | 없음 | bounded request log queue가 full/closed여서 버린 로그 누적 수. 로그 writer의 batch 집계 초기화와 독립. |
 | `aip_requests_total` | `route`, `status`, `code` | 끝난 요청 수. `route`는 고정 이름(`read`, `apply`, `jobs` 등, 그 밖은 `other`), `code`는 실패 응답의 AIP 오류 코드 |
 | `aip_request_duration_seconds` | `route` | 요청 수락부터 응답 완료까지(histogram, 5ms~30s) |
 | `aip_operations_total` | `operation`, `status`, `code` | 끝난 operation 실행 수. `code`는 실패 응답 코드 |
@@ -184,6 +186,8 @@ label에는 경로·query·본문·principal을 넣지 않아 호출자 입력�
 W3C `traceparent`가 유효한 헤더 하나로 들어오면 요청 로그의 `traceId`는 호출자의 trace id다. 헤더가 없거나 잘못됐거나 둘 이상이면 서버가 새 trace id를 만든다. 요청 중 외부 HTTP 호출(RAG embedding·answer provider, 객체 저장소)은 같은 trace id, 새 span id, 호출자의 sampled flag를 전달한다. 또한 durable job을 enqueue할 때 이 trace id가 `aip_jobs.trace_id`에 저장되어 worker 실행·재시도 시에도 같은 trace id 컨텍스트가 복원된다.
 
 ## OpenTelemetry (OTLP/HTTP) exporter
+
+풀 결과 및 요청 로그 유실 카운터는 Prometheus와 OTLP 양쪽에 같은 이름으로 누적 노출된다. 풀 지표는 PostgreSQL 경로의 프로세스 전체 합계이며 MySQL 풀, 현재 사용량, 대기 시간 또는 DB 연결 시간의 개별 원인을 측정하지 않는다.
 
 OTLP 큐가 가득 차 버린 span은 `aip_otlp_spans_dropped_total` 누적 counter로 확인한다.
 Prometheus `/metrics`에 항상 노출하고, 1건 이상이면 OTLP `/v1/metrics`에도 monotonic cumulative sum으로 보낸다.
