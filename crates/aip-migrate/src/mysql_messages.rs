@@ -30,7 +30,7 @@ const CLAIM_ATTEMPTS: usize = 8;
 /// id, owner, queue, payload, deliveries, max deliveries, epoch, token, worker, lease deadline.
 type LeaseRow = (String, String, String, String, i32, i32, i64, String, String, String);
 /// id, owner, queue, payload, deliveries, max deliveries, last error, created at.
-type DeadRow = (String, String, String, String, i32, i32, Option<String>, String);
+type DeadRow = (String, String, String, Option<String>, i32, i32, Option<String>, String, u8);
 const ISO: &str = "'%Y-%m-%dT%H:%i:%s.%fZ'";
 
 fn db(error: mysql_async::Error) -> Error {
@@ -378,33 +378,39 @@ impl MysqlMessageStore {
         }
         let after_id = after_id.map(parse_id).transpose()?.unwrap_or_default();
         let table = self.table();
+        // Size and limit the candidates in one statement before returning
+        // payloads to mysql_async. An oversized first row is an explicit
+        // error, not a misleading empty page or an unbounded transfer.
         let rows: Vec<DeadRow> = conn
             .exec(
                 format!(
-                    "SELECT id, owner, queue, CAST(payload AS CHAR), deliveries, max_deliveries, last_error, DATE_FORMAT(created_at, {ISO}) \
-                     FROM {table} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) AND state = 'DEAD' AND expires_at > UTC_TIMESTAMP(6) AND id > ? \
-                     ORDER BY id LIMIT {}",
+                    "WITH candidates AS ( \
+                       SELECT id, OCTET_LENGTH(CAST(payload AS CHAR))+OCTET_LENGTH(owner)+OCTET_LENGTH(queue)+COALESCE(OCTET_LENGTH(last_error),0)+256 AS row_bytes \
+                       FROM {table} WHERE owner=? AND queue=? AND CAST(owner AS BINARY)=CAST(? AS BINARY) AND CAST(queue AS BINARY)=CAST(? AS BINARY) \
+                         AND state='DEAD' AND expires_at>UTC_TIMESTAMP(6) AND id>? ORDER BY id LIMIT {} \
+                     ), sized AS ( \
+                       SELECT id, SUM(row_bytes) OVER(ORDER BY id) AS page_bytes, ROW_NUMBER() OVER(ORDER BY id) AS row_num, COUNT(*) OVER() AS total_rows \
+                       FROM candidates \
+                     ) SELECT m.id,m.owner,m.queue,CASE WHEN s.page_bytes<={MAX_DLQ_PAGE_BYTES} THEN CAST(m.payload AS CHAR) ELSE NULL END, \
+                       m.deliveries,m.max_deliveries,m.last_error,DATE_FORMAT(m.created_at,{ISO}),s.row_num<s.total_rows \
+                     FROM sized s JOIN {table} m ON m.id=s.id \
+                     WHERE s.row_num<={limit} AND (s.page_bytes<={MAX_DLQ_PAGE_BYTES} OR s.row_num=1) ORDER BY s.id",
                     limit + 1
                 ),
-                (owner, queue, after_id),
+                (owner, queue, owner, queue, after_id),
             )
             .await
             .map_err(db)?;
-        let mut items = Vec::new();
-        let mut bytes = 0usize;
-        let mut more = rows.len() as i64 > limit;
-        for (index, row) in rows.into_iter().take(limit as usize).enumerate() {
-            let row_bytes = row.3.len() + row.1.len() + row.2.len() + row.6.as_ref().map_or(0, String::len) + 256;
-            if bytes + row_bytes > MAX_DLQ_PAGE_BYTES && index > 0 {
-                more = true;
-                break;
-            }
-            bytes += row_bytes;
+        let mut items = Vec::with_capacity(rows.len());
+        let mut more = false;
+        for row in rows {
+            let payload = row.3.ok_or(Error::PayloadTooLarge)?;
+            more = row.8 != 0;
             items.push(DeadLetter {
                 id: row.0,
                 owner: row.1,
                 queue: row.2,
-                payload: serde_json::from_str(&row.3).map_err(|error| Error::Database(error.to_string()))?,
+                payload: serde_json::from_str(&payload).map_err(|error| Error::Database(error.to_string()))?,
                 deliveries: row.4,
                 max_deliveries: row.5,
                 last_error: row.6,
