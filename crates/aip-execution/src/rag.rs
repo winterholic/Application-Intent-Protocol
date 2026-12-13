@@ -214,6 +214,37 @@ pub trait RagStore: Send + Sync {
     fn replace_document<'a>(&'a self, chunks: Vec<StoredChunk>, max_corpus_chunks: usize, max_owner_chunks: usize) -> StoreFuture<'a, ()>;
     fn delete_document<'a>(&'a self, corpus: &'a str, owner: &'a str, document_id: &'a str) -> StoreFuture<'a, usize>;
     fn scan_owner<'a>(&'a self, corpus: &'a str, owner: &'a str, max_chunks: usize) -> StoreFuture<'a, Vec<StoredChunk>>;
+
+    /// Recheck the selected source text against a current, owner-scoped snapshot.
+    /// Custom stores default to a bounded scan; durable stores can use point lookups.
+    fn verify_hits<'a>(
+        &'a self, corpus: &'a str, owner: &'a str, profile: &'a str, hits: &'a [SearchHit], max_chunks: usize,
+    ) -> StoreFuture<'a, ()> {
+        Box::pin(async move {
+            if hits.is_empty() {
+                return Ok(());
+            }
+            let rows = self.scan_owner(corpus, owner, max_chunks).await?;
+            if rows.len() > max_chunks {
+                return Err(RagError::LimitExceeded);
+            }
+            let mut by_key = BTreeMap::new();
+            for row in &rows {
+                if row.corpus != corpus || row.owner_id != owner || row.embedding_profile != profile
+                    || by_key.insert((row.document_id.as_str(), row.chunk_index), row).is_some()
+                {
+                    return Err(RagError::Storage);
+                }
+            }
+            if hits.iter().any(|hit| {
+                by_key.get(&(hit.citation.document_id.as_str(), hit.citation.chunk_index))
+                    .is_none_or(|row| row.source != hit.citation.source || row.text != hit.text)
+            }) {
+                return Err(RagError::Storage);
+            }
+            Ok(())
+        })
+    }
 }
 
 /// Useful for local development and tests. Production deployments should use
@@ -425,6 +456,37 @@ impl RagStore for PgJsonVectorStore {
                     })
                 })
                 .collect()
+            }.await;
+            lease.release().await?;
+            result
+        })
+    }
+
+    fn verify_hits<'a>(
+        &'a self, corpus: &'a str, owner: &'a str, profile: &'a str, hits: &'a [SearchHit], _max_chunks: usize,
+    ) -> StoreFuture<'a, ()> {
+        Box::pin(async move {
+            if hits.is_empty() {
+                return Ok(());
+            }
+            // One statement sees a single committed snapshot. Only the selected
+            // source identities and text are compared, without rescanning vectors.
+            let expected = Value::Array(hits.iter().map(|hit| json!({
+                "document_id": hit.citation.document_id,
+                "chunk_index": hit.citation.chunk_index,
+                "source": hit.citation.source,
+                "chunk_text": hit.text
+            })).collect());
+            let mut lease = self.factory.acquire().await?;
+            let result = async {
+                let count: i64 = lease.client().query_one(
+                    &format!("SELECT count(*) FROM {} AS s JOIN jsonb_to_recordset($3::jsonb) AS h(document_id text,chunk_index integer,source text,chunk_text text) ON s.document_id=h.document_id AND s.chunk_index=h.chunk_index AND s.source=h.source AND s.chunk_text=h.chunk_text WHERE s.corpus=$1 AND s.owner_id=$2 AND s.embedding_profile=$4", self.table()),
+                    &[&corpus, &owner, &expected, &profile],
+                ).await.map_err(|_| RagError::Storage)?.get(0);
+                if usize::try_from(count).ok() != Some(hits.len()) {
+                    return Err(RagError::Storage);
+                }
+                Ok(())
             }.await;
             lease.release().await?;
             result
@@ -702,13 +764,12 @@ impl RagEngine {
         let provider = self.embeddings.get(&corpus.embedding_provider).ok_or(RagError::NotFound)?;
         let embedding_profile = provider.profile_id();
         let deadline = tokio::time::Instant::now() + Duration::from_millis(corpus.timeout_ms);
-        let vectors = embed_batches(provider.as_ref(), &texts, deadline).await?;
+        let vectors = embed_batches(provider.as_ref(), &texts, corpus.dimensions, deadline).await?;
         if vectors.len() != texts.len() {
             return Err(RagError::Provider);
         }
         let mut stored = Vec::with_capacity(texts.len());
         for (chunk_index, (text, vector)) in texts.into_iter().zip(vectors).enumerate() {
-            let vector = normalize_vector(vector, corpus.dimensions)?;
             stored.push(StoredChunk {
                 corpus: corpus_name.to_owned(),
                 owner_id: owner.clone(),
@@ -721,6 +782,9 @@ impl RagEngine {
             });
         }
         let count = stored.len();
+        if self.authorizer.authorize(principal, corpus_name, RagOperation::Index, Some(owner_id))? != owner {
+            return Err(RagError::Forbidden);
+        }
         tokio::time::timeout(
             remaining(deadline)?,
             self.store.replace_document(stored, corpus.max_corpus_chunks, corpus.max_owner_chunks.unwrap_or(corpus.max_corpus_chunks)),
@@ -750,7 +814,12 @@ impl RagEngine {
         validate_search(request.query, request.top_k, request.min_score, corpus)?;
         let owner = self.authorizer.authorize(request.principal, request.corpus, RagOperation::Search, None)?;
         let deadline = tokio::time::Instant::now() + Duration::from_millis(corpus.timeout_ms);
-        self.search_for_owner(corpus, &owner, request.query, request.top_k, request.min_score, deadline).await
+        let hits = self.search_for_owner(corpus, &owner, request.query, request.top_k, request.min_score, deadline).await?;
+        self.verify_hits(corpus, &owner, &hits, deadline).await?;
+        if self.authorizer.authorize(request.principal, request.corpus, RagOperation::Search, None)? != owner {
+            return Err(RagError::Forbidden);
+        }
+        Ok(hits)
     }
 
     pub async fn answer(&self, request: AnswerRequest<'_>) -> Result<AnswerResult, RagError> {
@@ -781,11 +850,26 @@ impl RagEngine {
         {
             return Err(RagError::LimitExceeded);
         }
+        self.verify_hits(corpus, &owner, &hits, deadline).await?;
+        if self.authorizer.authorize(request.principal, request.corpus, RagOperation::Answer, None)? != owner {
+            return Err(RagError::Forbidden);
+        }
         let answer = tokio::time::timeout(remaining(deadline)?, provider.generate(system, &user, corpus.max_answer_tokens))
             .await
             .map_err(|_| RagError::Timeout)??;
+        self.verify_hits(corpus, &owner, &hits, deadline).await?;
+        if self.authorizer.authorize(request.principal, request.corpus, RagOperation::Answer, None)? != owner {
+            return Err(RagError::Forbidden);
+        }
         let citations = hits.into_iter().map(|h| h.citation).collect();
         Ok(AnswerResult { answer, citations })
+    }
+
+    async fn verify_hits(&self, corpus: &CorpusSpec, owner: &str, hits: &[SearchHit], deadline: tokio::time::Instant) -> Result<(), RagError> {
+        let profile = self.embeddings.get(&corpus.embedding_provider).ok_or(RagError::NotFound)?.profile_id();
+        tokio::time::timeout(remaining(deadline)?, self.store.verify_hits(
+            &corpus.name, owner, &profile, hits, corpus.max_owner_chunks.unwrap_or(corpus.max_corpus_chunks),
+        )).await.map_err(|_| RagError::Timeout)?
     }
 
     async fn search_for_owner(
@@ -800,11 +884,11 @@ impl RagEngine {
         let provider = self.embeddings.get(&corpus.embedding_provider).ok_or(RagError::NotFound)?;
         let embedding_profile = provider.profile_id();
         let inputs = vec![query.to_owned()];
-        let vectors = embed_batches(provider.as_ref(), &inputs, deadline).await?;
+        let vectors = embed_batches(provider.as_ref(), &inputs, corpus.dimensions, deadline).await?;
         if vectors.len() != 1 {
             return Err(RagError::Provider);
         }
-        let query_vector = normalize_vector(vectors.into_iter().next().ok_or(RagError::Provider)?, corpus.dimensions)?;
+        let query_vector = vectors.into_iter().next().ok_or(RagError::Provider)?;
         let rows = tokio::time::timeout(
             remaining(deadline)?,
             self.store.scan_owner(&corpus.name, owner, corpus.max_owner_chunks.unwrap_or(corpus.max_corpus_chunks)),
@@ -868,7 +952,7 @@ fn remaining(deadline: tokio::time::Instant) -> Result<Duration, RagError> {
     if remaining.is_zero() { Err(RagError::Timeout) } else { Ok(remaining) }
 }
 
-async fn embed_batches(provider: &dyn EmbeddingProvider, inputs: &[String], deadline: tokio::time::Instant) -> Result<Vec<Vec<f32>>, RagError> {
+async fn embed_batches(provider: &dyn EmbeddingProvider, inputs: &[String], dimensions: usize, deadline: tokio::time::Instant) -> Result<Vec<Vec<f32>>, RagError> {
     let mut vectors = Vec::with_capacity(inputs.len());
     let batch_size = provider.max_batch_items().clamp(1, MAX_PROVIDER_BATCH_ITEMS);
     for batch in inputs.chunks(batch_size) {
@@ -876,7 +960,11 @@ async fn embed_batches(provider: &dyn EmbeddingProvider, inputs: &[String], dead
         if result.len() != batch.len() {
             return Err(RagError::Provider);
         }
-        vectors.extend(result);
+        // Reject malformed vectors before another potentially billed provider call.
+        for vector in result {
+            vectors.push(normalize_vector(vector, dimensions)?);
+        }
+        remaining(deadline)?;
     }
     Ok(vectors)
 }
