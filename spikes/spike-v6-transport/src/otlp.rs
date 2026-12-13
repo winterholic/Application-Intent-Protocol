@@ -437,6 +437,27 @@ fn operational_metrics(snap: &crate::metrics::MetricsSnapshot, now: &str) -> Vec
         "unit": "1",
         "sum": {"dataPoints": mysql_points, "aggregationTemporality": 2, "isMonotonic": true}
     }));
+    let maintenance_points: Vec<Value> = snap
+        .maintenance_outcomes
+        .iter()
+        .map(|((backend, lane, outcome), count)| {
+            json!({
+                "timeUnixNano": now,
+                "asInt": count.to_string(),
+                "attributes": [
+                    {"key": "backend", "value": {"stringValue": backend}},
+                    {"key": "lane", "value": {"stringValue": lane}},
+                    {"key": "outcome", "value": {"stringValue": outcome}}
+                ]
+            })
+        })
+        .collect();
+    metrics.push(json!({
+        "name": "aip_job_supervisor_waits_total",
+        "description": "Local durable supervisor waits by backend, lane and outcome",
+        "unit": "1",
+        "sum": {"dataPoints": maintenance_points, "aggregationTemporality": 2, "isMonotonic": true}
+    }));
     metrics
 }
 
@@ -734,7 +755,7 @@ mod tests {
     fn operational_metrics_match_snapshot_and_are_cumulative() {
         let snap = crate::metrics::snapshot();
         let metrics = operational_metrics(&snap, "123");
-        assert_eq!(metrics.len(), 3);
+        assert_eq!(metrics.len(), 4);
         assert_eq!(metrics[0]["name"], "aip_request_log_dropped_total");
         assert_eq!(metrics[0]["sum"]["dataPoints"][0]["asInt"], snap.request_log_dropped.to_string());
         assert_eq!(metrics[1]["name"], "aip_db_pool_operations_total");
@@ -751,6 +772,15 @@ mod tests {
         for (point, ((kind, result), count)) in mysql_points.iter().zip(&snap.mysql_pool_acquisitions) {
             assert_eq!(point["attributes"][0]["value"]["stringValue"], kind.as_str());
             assert_eq!(point["attributes"][1]["value"]["stringValue"], result.as_str());
+            assert_eq!(point["asInt"], count.to_string());
+        }
+        assert_eq!(metrics[3]["name"], "aip_job_supervisor_waits_total");
+        let maintenance_points = metrics[3]["sum"]["dataPoints"].as_array().unwrap();
+        assert_eq!(maintenance_points.len(), 40);
+        for (point, ((backend, lane, outcome), count)) in maintenance_points.iter().zip(&snap.maintenance_outcomes) {
+            assert_eq!(point["attributes"][0]["value"]["stringValue"], backend.as_str());
+            assert_eq!(point["attributes"][1]["value"]["stringValue"], lane.as_str());
+            assert_eq!(point["attributes"][2]["value"]["stringValue"], outcome.as_str());
             assert_eq!(point["asInt"], count.to_string());
         }
         assert!(metrics.iter().all(|m| m["sum"]["aggregationTemporality"] == 2 && m["sum"]["isMonotonic"] == true));
