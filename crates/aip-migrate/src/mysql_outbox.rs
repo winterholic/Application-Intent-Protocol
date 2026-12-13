@@ -76,6 +76,7 @@ impl MysqlOutboxRelay {
         let (outbox, dispatch) = (format!("`{}`.`aip_outbox`", self.schema), format!("`{}`.`aip_outbox_dispatch`", self.schema));
         // MariaDB has no `OF <table>`: there the lock covers the one table the statement reads rows from for update.
         let locking = if self.jobs.is_mariadb() { "FOR UPDATE SKIP LOCKED" } else { "FOR UPDATE OF o SKIP LOCKED" };
+        conn.query_drop("SET SESSION time_zone = '+00:00'").await.map_err(|e| RelayError::Store(db(e)))?;
         let mut options = TxOpts::default();
         options.with_isolation_level(IsolationLevel::ReadCommitted);
         let mut tx = conn.start_transaction(options).await.map_err(|e| RelayError::Store(db(e)))?;
@@ -84,7 +85,7 @@ impl MysqlOutboxRelay {
                 format!(
                     "SELECT o.id, o.source, o.source_id, o.recipient_id, DATE_FORMAT(o.created_at, '%Y-%m-%dT%H:%i:%s.%fZ'), \
                        CAST(TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', o.created_at) AS SIGNED) \
-                     FROM {outbox} o WHERE o.topic = ? AND NOT EXISTS (SELECT 1 FROM {dispatch} d WHERE d.outbox_id = o.id) \
+                     FROM {outbox} o WHERE o.topic = ? AND NOT EXISTS (SELECT 1 FROM {dispatch} d WHERE d.outbox_id = o.id AND d.outbox_created_at = o.created_at) \
                      ORDER BY o.id LIMIT {limit} {locking}"
                 ),
                 (topic,),
@@ -113,7 +114,21 @@ impl MysqlOutboxRelay {
             )
             .await
             .map_err(|e| RelayError::Store(db(e)))?;
-            dispatched += usize::try_from(tx.affected_rows()).unwrap_or(0);
+            let inserted = usize::try_from(tx.affected_rows()).unwrap_or(0);
+            // Existing schemas have a unique outbox_id, not a composite primary key.
+            // A reused id with another creation time (or a conflicting job receipt) must
+            // fail closed, never silently acknowledge a new row or leave an orphan job.
+            let receipt: Option<String> = tx
+                .exec_first(
+                    format!("SELECT job_id FROM {dispatch} WHERE outbox_id=? AND TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', outbox_created_at)=?"),
+                    (event.id, event.created_us),
+                )
+                .await
+                .map_err(|e| RelayError::Store(db(e)))?;
+            if receipt.as_deref() != Some(run.id.as_str()) {
+                return Err(RelayError::Store(Error::IdempotencyConflict));
+            }
+            dispatched += inserted;
         }
         tx.commit().await.map_err(|e| RelayError::Store(db(e)))?;
         Ok(dispatched)

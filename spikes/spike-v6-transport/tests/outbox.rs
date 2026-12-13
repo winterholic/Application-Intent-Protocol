@@ -85,11 +85,18 @@ async fn post(addr: std::net::SocketAddr, path: &str, fp: &str, body: Value) -> 
 
 fn handlers(subject: &str) -> Arc<Triggers> {
     Arc::new(Triggers {
-        outbox: vec![OutboxHandler {
-            topic: "order.paid".into(),
-            operation: "fulfil".into(),
-            principal: ServicePrincipal { issuer: "test".into(), subject: subject.into() },
-        }],
+        outbox: vec![
+            OutboxHandler {
+                topic: "order.deferred".into(),
+                operation: "fulfil".into(),
+                principal: ServicePrincipal { issuer: "test".into(), subject: "svc-blocked".into() },
+            },
+            OutboxHandler {
+                topic: "order.paid".into(),
+                operation: "fulfil".into(),
+                principal: ServicePrincipal { issuer: "test".into(), subject: subject.into() },
+            },
+        ],
         ..Default::default()
     })
 }
@@ -108,6 +115,9 @@ async fn committed_notify_rows_become_one_job_per_row_across_instances() {
     ))
     .await
     .unwrap();
+    db.batch_execute(&format!("INSERT INTO {schema}.aip_principals(issuer,subject,actor_id,enabled) VALUES('test','svc-blocked',1,false)"))
+        .await
+        .unwrap();
     let iat = db.query_one("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint", &[]).await.unwrap().get(0);
     let auth = Arc::new(Auth { schema: schema.clone(), iat });
     let digest = spike_v1_fixture::digest(&facts);
@@ -130,9 +140,24 @@ async fn committed_notify_rows_become_one_job_per_row_across_instances() {
     };
     for (round, lang) in [WorkerLang::Node, WorkerLang::Python].into_iter().enumerate() {
         let order = 11 + round as i64;
-        db.batch_execute(&format!("INSERT INTO {schema}.\"order\"(id,member_id,paid,shipped) VALUES({order},1,false,false)")).await.unwrap();
+        let blocked = 21 + round as i64;
+        db.batch_execute(&format!(
+            "UPDATE {schema}.aip_principals SET enabled=false WHERE subject='svc-blocked'; \
+             INSERT INTO {schema}.\"order\"(id,member_id,paid,shipped) VALUES({order},1,false,false),({blocked},1,false,false)"
+        ))
+        .await
+        .unwrap();
         let first = start(lang).await.unwrap();
         let second = start(lang).await.unwrap();
+        // The first configured topic is unable to submit. A healthy topic must progress anyway.
+        let deferred = post(
+            first.address,
+            "/apply",
+            &fp,
+            json!({"key":format!("defer-{blocked}"),"request":{"apply":"Order.defer","target":{"ids":[blocked]}}}),
+        )
+        .await;
+        assert_eq!(deferred["changed"], json!([blocked]), "{lang:?}: {deferred}");
         let applied =
             post(first.address, "/apply", &fp, json!({"key":format!("pay-{order}"),"request":{"apply":"Order.pay","target":{"ids":[order]}}})).await;
         assert_eq!(applied["changed"], json!([order]), "{lang:?}: {applied}");
@@ -173,6 +198,27 @@ async fn committed_notify_rows_become_one_job_per_row_across_instances() {
         let dispatched: i64 =
             db.query_one(&format!("SELECT count(*) FROM {infra}.aip_outbox_dispatch WHERE outbox_id=$1"), &[&outbox[0]]).await.unwrap().get(0);
         assert_eq!(dispatched, 1, "{lang:?}");
+        let blocked_shipped: bool = db.query_one(&format!("SELECT shipped FROM {schema}.\"order\" WHERE id=$1"), &[&blocked]).await.unwrap().get(0);
+        assert!(!blocked_shipped, "disabled principal cannot dispatch its topic");
+        let blocked_id: i64 = db.query_one(&format!("SELECT id FROM {schema}.aip_outbox WHERE source_id=$1"), &[&blocked]).await.unwrap().get(0);
+        let receipts = || async {
+            db.query_one(&format!("SELECT count(*) FROM {infra}.aip_outbox_dispatch WHERE outbox_id=$1"), &[&blocked_id])
+                .await
+                .unwrap()
+                .get::<_, i64>(0)
+        };
+        assert_eq!(receipts().await, 0);
+        db.batch_execute(&format!("UPDATE {schema}.aip_principals SET enabled=true WHERE subject='svc-blocked'")).await.unwrap();
+        let mut recovered = false;
+        for _ in 0..200 {
+            recovered = db.query_one(&format!("SELECT shipped FROM {schema}.\"order\" WHERE id=$1"), &[&blocked]).await.unwrap().get(0);
+            if recovered {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(recovered, "{lang:?}: previously refused topic did not recover");
+        assert_eq!(receipts().await, 1);
         first.shutdown().await.unwrap();
         second.shutdown().await.unwrap();
     }

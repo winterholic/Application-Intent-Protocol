@@ -359,6 +359,18 @@ async fn mysql_outbox_relay_dispatches_each_row_once_and_rolls_back_a_failed_bat
     assert_eq!(count("SELECT COUNT(*) FROM `{META}`.`aip_jobs`").await, 30);
     let key = h.cell(format!("SELECT idempotency_key FROM `{META}`.`aip_jobs` ORDER BY created_at LIMIT 1")).await.unwrap();
     assert!(key.starts_with("outbox:"), "{key}");
+
+    // A restored row with the same id but a different creation time is not the old
+    // dispatch. The existing receipt PK cannot represent both; refuse and roll back.
+    h.sql(format!("UPDATE `{META}`.`aip_outbox` SET created_at=DATE_ADD(created_at, INTERVAL 1 SECOND) WHERE id=1")).await;
+    assert_eq!(relay.relay_once(&mut conn, "note.edited", 50, build).await, Err(RelayError::Store(Error::IdempotencyConflict)));
+    assert_eq!(count("SELECT COUNT(*) FROM `{META}`.`aip_jobs`").await, 30);
+    assert_eq!(count("SELECT COUNT(*) FROM `{META}`.`aip_outbox_dispatch`").await, 30);
+    // A conflicting receipt on one topic cannot block a separately relayed topic.
+    assert_eq!(relay.relay_once(&mut conn, "other.topic", 50, build).await.unwrap(), 1);
+    assert_eq!(relay.relay_once(&mut conn, "other.topic", 50, build).await.unwrap(), 0);
+    assert_eq!(count("SELECT COUNT(*) FROM `{META}`.`aip_jobs`").await, 31);
+    assert_eq!(count("SELECT COUNT(*) FROM `{META}`.`aip_outbox_dispatch`").await, 31);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
