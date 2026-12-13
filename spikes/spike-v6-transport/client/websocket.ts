@@ -68,6 +68,9 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
     after: options.subscription.after,
     contractFingerprint: options.subscription.contractFingerprint,
   });
+  const token = options.token;
+  const sessionExpiresAtMs = options.sessionExpiresAtMs;
+  const signal = options.signal;
   const Constructor = options.WebSocket ?? globalThis.WebSocket;
   if (typeof Constructor !== "function") throw clientError("WIRE.NOT_AVAILABLE", "WebSocket을 사용할 수 없습니다");
   const socket = new Constructor(websocketUrl(options.url));
@@ -84,7 +87,7 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
     authTimer = undefined;
     expiryTimer = undefined;
   };
-  const removeAbort = () => options.signal?.removeEventListener("abort", onAbort);
+  const removeAbort = () => signal?.removeEventListener("abort", onAbort);
   const close = () => {
     if (closed) return;
     closed = true;
@@ -97,68 +100,85 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
     closed = true;
     clearTimers();
     removeAbort();
-    options.onSessionStale?.(code);
-    socket.close(1008, code);
+    try { options.onSessionStale?.(code); } finally { socket.close(1008, code); }
   };
   const onAbort = () => close();
-  options.signal?.addEventListener("abort", onAbort, { once: true });
+  signal?.addEventListener("abort", onAbort, { once: true });
+  const fail = (code: string, message = code) => {
+    if (closed) return;
+    try { report(code, message); } finally { close(); }
+  };
+  const active = () => {
+    if (closed) return false;
+    if (signal?.aborted) { close(); return false; }
+    if (sessionExpiresAtMs <= Date.now()) { stale("WIRE.TOKEN_EXPIRED"); return false; }
+    return true;
+  };
+  const send = (frame: object) => {
+    if (!active()) return;
+    try { socket.send(JSON.stringify(frame)); }
+    catch { fail("CLIENT.NETWORK_ERROR", "WebSocket 프레임 전송 실패"); }
+  };
 
-  const expiryDelay = options.sessionExpiresAtMs - Date.now();
+  const expiryDelay = sessionExpiresAtMs - Date.now();
   const scheduleExpiry = () => {
-    const remaining = options.sessionExpiresAtMs - Date.now();
+    const remaining = sessionExpiresAtMs - Date.now();
     if (remaining <= 0) stale("WIRE.TOKEN_EXPIRED");
     else expiryTimer = setTimeout(scheduleExpiry, Math.min(remaining, 2_147_483_647));
   };
   expiryTimer = setTimeout(scheduleExpiry, Math.min(expiryDelay, 2_147_483_647));
   authTimer = setTimeout(() => {
     if (!authenticated && !closed) {
-      report("CLIENT.AUTH_TIMEOUT", "WebSocket 인증 ACK 제한 시간 초과");
-      close();
+      if (active()) fail("CLIENT.AUTH_TIMEOUT", "WebSocket 인증 ACK 제한 시간 초과");
     }
   }, authTimeoutMs);
 
   socket.addEventListener("open", () => {
-    if (!closed) socket.send(JSON.stringify({ type: "auth", token: options.token }));
+    send({ type: "auth", token });
   }, { once: true });
   socket.addEventListener("message", event => {
-    if (closed) return;
+    if (!active()) return;
     if (typeof event.data !== "string" || event.data.length > 256 * 1024 || new TextEncoder().encode(event.data).byteLength > 256 * 1024) {
-      try { report("CLIENT.PROTOCOL_ERROR", "WebSocket 프레임 형식 또는 크기가 잘못되었습니다"); } finally { close(); }
+      fail("CLIENT.PROTOCOL_ERROR", "WebSocket 프레임 형식 또는 크기가 잘못되었습니다");
       return;
     }
     let message: unknown;
-    try { message = JSON.parse(event.data); } catch { report("CLIENT.PROTOCOL_ERROR", "WebSocket JSON 응답이 잘못되었습니다"); close(); return; }
+    try {
+      message = JSON.parse(event.data, (_key, value: unknown) => {
+        if (typeof value === "number" && !Number.isFinite(value)) throw new Error("nonfinite JSON number");
+        return value;
+      });
+    } catch { fail("CLIENT.PROTOCOL_ERROR", "WebSocket JSON 응답이 잘못되었습니다"); return; }
     if (!message || typeof message !== "object" || Array.isArray(message)) {
-      try { report("CLIENT.PROTOCOL_ERROR", "WebSocket 응답 객체가 필요합니다"); } finally { close(); }
+      fail("CLIENT.PROTOCOL_ERROR", "WebSocket 응답 객체가 필요합니다");
       return;
     }
     const value = message as Record<string, unknown>;
     if (value.type === "error" && typeof value.code === "string") {
       if (["WIRE.TOKEN_EXPIRED", "WIRE.UNAUTHENTICATED", "WIRE.DEPLOYMENT_CHANGED"].includes(value.code)) stale(value.code);
-      else { report(value.code); close(); }
+      else fail(value.code);
       return;
     }
     if (!authenticated) {
-      if (value.type !== "authenticated") { report("CLIENT.PROTOCOL_ERROR", "인증 완료 응답이 필요합니다"); close(); return; }
+      if (value.type !== "authenticated") { fail("CLIENT.PROTOCOL_ERROR", "인증 완료 응답이 필요합니다"); return; }
       authenticated = true;
       if (authTimer !== undefined) clearTimeout(authTimer);
       authTimer = undefined;
-      socket.send(JSON.stringify({ type: "subscribe", ...subscription }));
+      send({ type: "subscribe", ...subscription });
       return;
     }
     if (value.type !== "event" || typeof value.cursor !== "string" || !CURSOR.test(value.cursor) || !Object.hasOwn(value, "payload")) {
-      report("CLIENT.PROTOCOL_ERROR", "WebSocket 이벤트 응답이 잘못되었습니다");
-      close();
+      fail("CLIENT.PROTOCOL_ERROR", "WebSocket 이벤트 응답이 잘못되었습니다");
       return;
     }
     if (BigInt(value.cursor) <= BigInt(cursor)) {
-      try { report("CLIENT.PROTOCOL_ERROR", "WebSocket 이벤트 cursor가 증가하지 않음"); } finally { close(); }
+      fail("CLIENT.PROTOCOL_ERROR", "WebSocket 이벤트 cursor가 증가하지 않음");
       return;
     }
     cursor = value.cursor;
     options.onEvent?.(Object.freeze({ cursor, payload: value.payload }));
   });
-  socket.addEventListener("error", () => report("CLIENT.NETWORK_ERROR", "WebSocket 연결 오류"));
+  socket.addEventListener("error", () => fail("CLIENT.NETWORK_ERROR", "WebSocket 연결 오류"));
   socket.addEventListener("close", () => {
     closed = true;
     clearTimers();
