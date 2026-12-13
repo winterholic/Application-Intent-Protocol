@@ -144,9 +144,7 @@ pub fn attempt_deadline_from_sample(sample: tokio::time::Instant, remaining_ms: 
     if remaining_ms <= 0 {
         return Err("WIRE.DEADLINE_EXCEEDED");
     }
-    let deadline = sample
-        .checked_add(std::time::Duration::from_millis(remaining_ms as u64))
-        .ok_or("WIRE.DEADLINE_EXCEEDED")?;
+    let deadline = sample.checked_add(std::time::Duration::from_millis(remaining_ms as u64)).ok_or("WIRE.DEADLINE_EXCEEDED")?;
     if deadline <= tokio::time::Instant::now() {
         return Err("WIRE.DEADLINE_EXCEEDED");
     }
@@ -198,11 +196,24 @@ mod attempt_deadline_tests {
             Err("WIRE.DEADLINE_EXCEEDED")
         );
         assert!(!entered);
+        struct DropProbe<'a>(&'a std::cell::Cell<bool>);
+        impl Drop for DropProbe<'_> {
+            fn drop(&mut self) {
+                self.0.set(true);
+            }
+        }
+        let dropped = std::cell::Cell::new(false);
+        let probe = DropProbe(&dropped);
         let deadline = tokio::time::Instant::now() + Duration::from_millis(20);
         assert_eq!(
-            within_attempt_deadline(deadline, std::future::pending::<Result<(), &'static str>>()).await,
+            within_attempt_deadline(deadline, async move {
+                let _probe = probe;
+                std::future::pending::<Result<(), &'static str>>().await
+            })
+            .await,
             Err("WIRE.DEADLINE_EXCEEDED")
         );
+        assert!(dropped.get(), "timed-out invocation must be dropped before worker cleanup");
         let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
         assert_eq!(within_attempt_deadline(deadline, async { Ok(42) }).await, Ok(42));
         assert_eq!(within_attempt_deadline(deadline, async { Err::<(), _>("WIRE.COMMIT_UNKNOWN") }).await, Err("WIRE.COMMIT_UNKNOWN"));
