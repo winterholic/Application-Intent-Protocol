@@ -331,6 +331,36 @@ fn to_otlp_histogram_points(durations: &[crate::metrics::DurationHistogramData],
         .collect()
 }
 
+fn operational_metrics(snap: &crate::metrics::MetricsSnapshot, now: &str) -> Vec<Value> {
+    let mut metrics = Vec::new();
+    metrics.push(json!({
+        "name": "aip_request_log_dropped_total",
+        "description": "Request log lines dropped from the bounded writer queue",
+        "unit": "1",
+        "sum": {
+            "dataPoints": [{"timeUnixNano": now, "asInt": snap.request_log_dropped.to_string(), "attributes": []}],
+            "aggregationTemporality": 2,
+            "isMonotonic": true
+        }
+    }));
+    let pool_points: Vec<Value> = snap.pool_outcomes.iter().map(|((phase, result), count)| json!({
+        "timeUnixNano": now,
+        "asInt": count.to_string(),
+        "attributes": [
+            {"key": "phase", "value": {"stringValue": phase}},
+            {"key": "result", "value": {"stringValue": result}}
+        ]
+    })).collect();
+    metrics.push(json!({
+        "name": "aip_db_pool_operations_total",
+        "description": "PostgreSQL pool lifecycle outcomes",
+        "unit": "1",
+        "sum": {"dataPoints": pool_points, "aggregationTemporality": 2, "isMonotonic": true}
+    }));
+
+    metrics
+}
+
 async fn send_metrics(client: &reqwest::Client, url: &str, headers: &HashMap<String, String>) {
     let snap = crate::metrics::snapshot();
     let now = now_nanos().to_string();
@@ -361,30 +391,7 @@ async fn send_metrics(client: &reqwest::Client, url: &str, headers: &HashMap<Str
         }
     }));
 
-    metrics.push(json!({
-        "name": "aip_request_log_dropped_total",
-        "description": "Request log lines dropped from the bounded writer queue",
-        "unit": "1",
-        "sum": {
-            "dataPoints": [{"timeUnixNano": now, "asInt": snap.request_log_dropped.to_string(), "attributes": []}],
-            "aggregationTemporality": 2,
-            "isMonotonic": true
-        }
-    }));
-    let pool_points: Vec<Value> = snap.pool_outcomes.iter().map(|((phase, result), count)| json!({
-        "timeUnixNano": now,
-        "asInt": count.to_string(),
-        "attributes": [
-            {"key": "phase", "value": {"stringValue": phase}},
-            {"key": "result", "value": {"stringValue": result}}
-        ]
-    })).collect();
-    metrics.push(json!({
-        "name": "aip_db_pool_operations_total",
-        "description": "PostgreSQL pool lifecycle outcomes",
-        "unit": "1",
-        "sum": {"dataPoints": pool_points, "aggregationTemporality": 2, "isMonotonic": true}
-    }));
+    metrics.extend(operational_metrics(&snap, &now));
 
     // Requests counter
     if !snap.requests.is_empty() {
@@ -594,6 +601,24 @@ mod tests {
         send_metrics(&client, &format!("http://{address}/v1/metrics"), &HashMap::new()).await;
         tokio::time::timeout(Duration::from_secs(3), task).await.expect("collector fixture deadline").expect("collector fixture task");
         assert!(crate::metrics::snapshot().otlp_export_failures > before);
+    }
+
+    #[test]
+    fn operational_metrics_match_snapshot_and_are_cumulative() {
+        let snap = crate::metrics::snapshot();
+        let metrics = operational_metrics(&snap, "123");
+        assert_eq!(metrics.len(), 2);
+        assert_eq!(metrics[0]["name"], "aip_request_log_dropped_total");
+        assert_eq!(metrics[0]["sum"]["dataPoints"][0]["asInt"], snap.request_log_dropped.to_string());
+        assert_eq!(metrics[1]["name"], "aip_db_pool_operations_total");
+        let points = metrics[1]["sum"]["dataPoints"].as_array().unwrap();
+        assert_eq!(points.len(), snap.pool_outcomes.len());
+        for (point, ((phase, result), count)) in points.iter().zip(&snap.pool_outcomes) {
+            assert_eq!(point["attributes"][0]["value"]["stringValue"], phase.as_str());
+            assert_eq!(point["attributes"][1]["value"]["stringValue"], result.as_str());
+            assert_eq!(point["asInt"], count.to_string());
+        }
+        assert!(metrics.iter().all(|m| m["sum"]["aggregationTemporality"] == 2 && m["sum"]["isMonotonic"] == true));
     }
 
     #[test]
