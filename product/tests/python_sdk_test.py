@@ -649,6 +649,56 @@ class PythonSdkTest(unittest.TestCase):
                 client.events.read("notifications", limit=1)
             self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
 
+    def test_event_watch_stops_buffered_delivery_on_session_renewal(self):
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        first = {"cursor": "1", "payload": {"n": 1}}
+        second = {"cursor": "2", "payload": {"n": 2}}
+        server.script("/events/read", {"ok": True, "contractFingerprint": FP, "events": [first, second], "cursor": "2"},
+                      {"ok": True, "contractFingerprint": FP, "events": [second], "cursor": "2"})
+        watch = client.events.watch("notifications")
+        self.assertEqual(next(watch), first)
+        self.assertEqual(client.replace_session("t2"), [])
+        with self.assertRaises(StopIteration):
+            next(watch)
+        reopened = client.events.watch("notifications", after="1")
+        self.assertEqual(next(reopened), second)
+        reopened.close()
+        reads = [(headers["authorization"], body["after"]) for path, headers, body in server.calls if path == "/events/read"]
+        self.assertEqual(reads, [("Bearer t1", "0"), ("Bearer t2", "1")])
+
+    def test_event_watch_retries_transient_failures_without_resetting_cursor(self):
+        from unittest.mock import patch
+
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        event = {"cursor": "next", "payload": None}
+        server.script("/events/read", TimeoutError(), {"ok": False, "code": "WIRE.DB_UNAVAILABLE"},
+                      {"ok": True, "contractFingerprint": FP, "events": [event], "cursor": "next"},
+                      {"ok": False, "code": "WIRE.CURSOR_EXPIRED"})
+        watch = client.events.watch("notifications", after="start", interval=0.05)
+        with patch("time.sleep") as sleep:
+            self.assertEqual(next(watch), event)
+            self.assertEqual([call.args[0] for call in sleep.call_args_list], [0.05, 0.1])
+            with self.assertRaises(AipError) as caught:
+                next(watch)
+            self.assertEqual(caught.exception.code, "WIRE.CURSOR_EXPIRED")
+        self.assertEqual([body["after"] for path, _, body in server.calls if path == "/events/read"],
+                         ["start", "start", "start", "next"])
+
+    def test_event_watch_limits_consecutive_retry_attempts(self):
+        from unittest.mock import patch
+
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        server.script("/events/read", *[{"ok": False, "code": "WIRE.DB_UNAVAILABLE"} for _ in range(6)])
+        with patch("time.sleep") as sleep, self.assertRaises(AipError) as caught:
+            next(client.events.watch("notifications", interval=30))
+        self.assertEqual(caught.exception.code, "WIRE.DB_UNAVAILABLE")
+        self.assertEqual(sleep.call_count, 5)
+        self.assertTrue(all(call.args == (5,) for call in sleep.call_args_list))
+        self.assertEqual(sum(path == "/events/read" for path, _, _ in server.calls), 6)
+
     def test_managed_files_reject_bad_metadata_and_noncanonical_base64(self):
         server = FakeServer()
         client = connect("http://aip", "t1", FP, transport=server)
