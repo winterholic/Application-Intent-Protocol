@@ -1052,7 +1052,7 @@ impl MysqlJobs {
     async fn pending(&self, tx: &mut Transaction<'static>, id: &str) -> Result<bool> {
         let pending: Option<i64> = tx
             .exec_first(
-                format!("SELECT EXISTS(SELECT 1 FROM {} WHERE run_id=? AND state IN ('PENDING','UNKNOWN'))", self.table("aip_effects")),
+                format!("SELECT EXISTS(SELECT 1 FROM {} e JOIN {} j ON j.id=e.run_id WHERE e.run_id=? AND {})", self.table("aip_effects"), self.table("aip_jobs"), spike_v6_transport::relational_jobs::MYSQL_UNSETTLED_EFFECT),
                 (id,),
             )
             .await
@@ -1065,7 +1065,7 @@ impl MysqlJobs {
     async fn pending_only_retryable_native(&self, tx: &mut Transaction<'static>, id: &str) -> Result<bool> {
         let rows: Vec<(String, Option<String>)> = tx
             .exec(
-                format!("SELECT state,CAST(result AS CHAR) FROM {} WHERE run_id=? AND state IN ('PENDING','UNKNOWN')", self.table("aip_effects")),
+                format!("SELECT e.state,CAST(e.result AS CHAR) FROM {} e JOIN {} j ON j.id=e.run_id WHERE e.run_id=? AND {}", self.table("aip_effects"), self.table("aip_jobs"), spike_v6_transport::relational_jobs::MYSQL_UNSETTLED_EFFECT),
                 (id,),
             )
             .await
