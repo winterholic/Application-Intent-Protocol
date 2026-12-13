@@ -19,7 +19,13 @@ function run(args, code) {
   const result = spawnSync(binary, ["service", ...args], { cwd: root, env, encoding: "utf8", timeout: 30_000, maxBuffer: 4 * 1024 * 1024 });
   assert.ifError(result.error);
   assert.equal(result.signal, null, args[0]);
-  assert.equal(result.status, code ? 1 : 0, args[0]);
+  // The fixed repository gen fixtures carry no credentials. Identify the language/scope
+  // and report bounded stderr for unexpected generation failures instead of only "gen".
+  const generation = args[0] === "gen" && !code;
+  const context = generation
+    ? `gen ${args[args.indexOf("--lang") + 1]} ${args.includes("--read-only") ? "read-only" : "full"}: ${result.stderr.slice(0, 1200)}`
+    : args[0];
+  assert.equal(result.status, code ? 1 : 0, context);
   assert.equal(code ? result.stdout : result.stderr, "", args[0]);
   const report = JSON.parse(code ? result.stderr : result.stdout);
   if (code) {

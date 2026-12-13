@@ -89,6 +89,9 @@ fn try_value_type(facts: &Value, ty: &str) -> Option<String> {
             "Int64" => "str".to_string(),
             "Float" => "float".to_string(),
             "Bool" => "bool".to_string(),
+            // Json is an arbitrary JSON wire value, not necessarily a mapping.
+            // Match the existing TypeScript unknown projection without changing the fingerprint.
+            "Json" => "object".to_string(),
             d if d.starts_with("Decimal<") && d.ends_with('>') => "str".to_string(),
             _ => return None,
         }

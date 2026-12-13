@@ -78,3 +78,15 @@ fn a_definition_without_creates_or_write_extensions_generates_no_new_helper() {
     let generated = spike_v5_sdk::contract_module_python(&facts, IdWire::DecimalString);
     assert!(!generated.contains("def create_") && !generated.contains("def write_"), "{generated}");
 }
+
+#[test]
+fn python_bindings_accept_declared_json_reads_in_both_wire_modes() {
+    let source = include_str!("../../../product/tests/fixtures/facereview-mysql/facereview.aip");
+    let facts = load_str(source, Form::A).expect("FaceReview definition").execution;
+    for wire in [IdWire::SafeNumber, IdWire::DecimalString] {
+        let generated = spike_v5_sdk::contract_module_python(&facts, wire);
+        assert!(generated.contains("\"dna_data\": object"), "{wire:?}: missing Json read type");
+        let fingerprint = spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, wire);
+        assert!(generated.contains(&fingerprint));
+    }
+}

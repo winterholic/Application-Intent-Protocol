@@ -1961,9 +1961,10 @@ resource ClockLog {
     assert_eq!(rows[2], vec![Some("2026-12-13 01:02:05".into()), Some("0".into())]);
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE request_key='exact-patch'")).await, 1);
 
-    // Fixed fractional clock: prove the direct transition and both effects
-    // use their own physical precision, independent of wall-clock timing.
-    let caller = Caller { actor_id: Some(1), now: "2026-12-13T01:02:03.123456+00:00".into() };
+    // Deliberately stale caller time: the real apply path must refresh it
+    // after locking. Never disable rejudgment to make a clock fixture deterministic.
+    let stale = h.sql("SELECT DATE_FORMAT(UTC_TIMESTAMP(6) - INTERVAL 1 DAY,'%Y-%m-%dT%H:%i:%s.%fZ')").await;
+    let caller = Caller { actor_id: Some(1), now: stale[0][0].clone().unwrap() };
     let body = json!({"key":"native-clock","request":{"apply":"Sample.stamp","target":{"ids":["10"]}}});
     let outsider = Caller { actor_id: Some(2), now: caller.now.clone() };
     let denied = h.backend.apply(&h.facts, &body, &outsider, IdWire::DecimalString).await;
@@ -1971,29 +1972,36 @@ resource ClockLog {
     assert_eq!(h.sql(&read_rows()).await, rows);
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.clock_log")).await, 0);
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_audit WHERE request_key='native-clock'")).await, 0);
+    let clock_sql = "SELECT DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m-%d %H:%i:%s.%f')";
+    let lower = h.sql(clock_sql).await;
     let stamped = h.backend.apply(&h.facts, &body, &caller, IdWire::DecimalString).await;
     assert_eq!(stamped["ok"], true, "{stamped}");
-    let expected = |suffix: &str| format!("2026-12-13 01:02:03.{suffix}");
-    let sample = h
-        .sql(&format!(
-            "SELECT DATE_FORMAT(coarse_at,'%Y-%m-%d %H:%i:%s.%f'), DATE_FORMAT(precise_at,'%Y-%m-%d %H:%i:%s.%f') FROM `{SOURCE}`.sample WHERE id=10"
-        ))
-        .await;
-    assert_eq!(sample, vec![vec![Some(expected("000000")), Some(expected("123456"))]]);
-    for (table, fraction) in [("clock_child", "123000"), ("clock_log", "000000")] {
-        let rows = h.sql(&format!("SELECT DATE_FORMAT(recorded_at,'%Y-%m-%d %H:%i:%s.%f') FROM `{SOURCE}`.`{table}`")).await;
-        assert_eq!(rows, vec![vec![Some(expected(fraction))]], "{table}");
-    }
-    let later = Caller { actor_id: Some(1), now: "2026-12-13T01:02:08.654321+00:00".into() };
+    let upper = h.sql(clock_sql).await;
+    let sample_sql = format!(
+        "SELECT DATE_FORMAT(coarse_at,'%Y-%m-%d %H:%i:%s.%f'), DATE_FORMAT(precise_at,'%Y-%m-%d %H:%i:%s.%f') FROM `{SOURCE}`.sample WHERE id=10"
+    );
+    let sample = h.sql(&sample_sql).await;
+    let precise = sample[0][1].as_ref().unwrap();
+    assert!(lower[0][0].as_ref().unwrap() <= precise && precise <= upper[0][0].as_ref().unwrap(), "{sample:?}");
+    // The precise column is the actual rejudged clock. Compare each lower
+    // precision field with the server's native projection of that same instant.
+    let projection_sql = format!(
+        "SELECT DATE_FORMAT(CAST(precise_at AS DATETIME(0)),'%Y-%m-%d %H:%i:%s.%f'), \
+         DATE_FORMAT(CAST(precise_at AS DATETIME(3)),'%Y-%m-%d %H:%i:%s.%f') FROM `{SOURCE}`.sample WHERE id=10"
+    );
+    let projected = h.sql(&projection_sql).await;
+    assert_eq!(sample[0][0], projected[0][0]);
+    let child_sql = format!("SELECT DATE_FORMAT(recorded_at,'%Y-%m-%d %H:%i:%s.%f') FROM `{SOURCE}`.clock_child WHERE id=20");
+    let log_sql = format!("SELECT DATE_FORMAT(recorded_at,'%Y-%m-%d %H:%i:%s.%f') FROM `{SOURCE}`.clock_log");
+    let child = h.sql(&child_sql).await;
+    let log = h.sql(&log_sql).await;
+    assert_eq!(child, vec![vec![projected[0][1].clone()]]);
+    assert_eq!(log, vec![vec![projected[0][0].clone()]]);
+    let later = Caller { actor_id: Some(1), now: h.backend.now().await.unwrap() };
     let replay = h.backend.apply(&h.facts, &body, &later, IdWire::DecimalString).await;
     assert_eq!(replay["replayed"], true, "{replay}");
+    assert_eq!(h.sql(&sample_sql).await, sample);
+    assert_eq!(h.sql(&child_sql).await, child);
+    assert_eq!(h.sql(&log_sql).await, log);
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.clock_log")).await, 1);
-    assert_eq!(
-        h.sql(&format!("SELECT DATE_FORMAT(precise_at,'%Y-%m-%d %H:%i:%s.%f') FROM `{SOURCE}`.sample WHERE id=10")).await,
-        vec![vec![Some(expected("123456"))]]
-    );
-    assert_eq!(
-        h.sql(&format!("SELECT DATE_FORMAT(recorded_at,'%Y-%m-%d %H:%i:%s.%f') FROM `{SOURCE}`.clock_child WHERE id=20")).await,
-        vec![vec![Some(expected("123000"))]]
-    );
 }
