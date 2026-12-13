@@ -160,45 +160,58 @@ impl OtlpExporter {
         let headers = config.headers;
 
         tokio::spawn(async move {
-            let mut span_batch: Vec<SpanData> = Vec::with_capacity(64);
-            let mut trace_flush_interval = tokio::time::interval(Duration::from_millis(500));
-            let mut metric_flush_interval = tokio::time::interval(Duration::from_secs(2));
-            trace_flush_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            metric_flush_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            // Keep one bounded in-flight request per signal. A stalled metrics
+            // collector must not prevent trace queue draining (or vice versa).
+            let trace_loop = async {
+                let mut span_batch: Vec<SpanData> = Vec::with_capacity(64);
+                let mut trace_flush_interval = tokio::time::interval(Duration::from_millis(500));
+                trace_flush_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
-            loop {
-                tokio::select! {
-                    maybe_span = rx.recv() => {
-                        match maybe_span {
-                            Some(span) => {
-                                span_batch.push(span);
-                                if span_batch.len() >= 64 {
-                                    send_traces(&client, &traces_url, &headers, std::mem::take(&mut span_batch)).await;
+                loop {
+                    tokio::select! {
+                        maybe_span = rx.recv() => {
+                            match maybe_span {
+                                Some(span) => {
+                                    span_batch.push(span);
+                                    if span_batch.len() >= 64 {
+                                        send_traces(&client, &traces_url, &headers, std::mem::take(&mut span_batch)).await;
+                                    }
+                                }
+                                None => {
+                                    // Channel closed, flush remaining spans and exit
+                                    if !span_batch.is_empty() {
+                                        send_traces(&client, &traces_url, &headers, std::mem::take(&mut span_batch)).await;
+                                    }
+                                    break;
                                 }
                             }
-                            None => {
-                                // Channel closed, flush remaining spans and exit
-                                if !span_batch.is_empty() {
-                                    send_traces(&client, &traces_url, &headers, std::mem::take(&mut span_batch)).await;
-                                }
-                                break;
+                        }
+                        _ = trace_flush_interval.tick() => {
+                            if !span_batch.is_empty() {
+                                send_traces(&client, &traces_url, &headers, std::mem::take(&mut span_batch)).await;
                             }
                         }
                     }
-                    _ = trace_flush_interval.tick() => {
-                        if !span_batch.is_empty() {
-                            send_traces(&client, &traces_url, &headers, std::mem::take(&mut span_batch)).await;
-                        }
-                    }
-                    _ = metric_flush_interval.tick() => {
-                        send_metrics(&client, &metrics_url, &headers).await;
-                    }
-                }
 
-                let d = dropped_bg.swap(0, Ordering::Relaxed);
-                if d > 0 {
-                    eprintln!("{{\"event\":\"otlp_spans_dropped\",\"count\":{d}}}");
+                    let d = dropped_bg.swap(0, Ordering::Relaxed);
+                    if d > 0 {
+                        eprintln!("{{\"event\":\"otlp_spans_dropped\",\"count\":{d}}}");
+                    }
                 }
+            };
+            let metric_loop = async {
+                let mut interval = tokio::time::interval(Duration::from_secs(2));
+                interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                loop {
+                    interval.tick().await;
+                    send_metrics(&client, &metrics_url, &headers).await;
+                }
+            };
+            // Closing the trace channel still flushes remaining spans and ends
+            // the exporter. Metrics are best-effort snapshots, not a queue.
+            tokio::select! {
+                _ = trace_loop => {}
+                _ = metric_loop => {}
             }
         });
 
