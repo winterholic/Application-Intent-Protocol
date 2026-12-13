@@ -158,3 +158,39 @@ test("앞선 응답이 유실됐다면 실행 전 거부만으로 pending을 제
     assert.deepEqual(client.pending(), [code]);
   }
 });
+
+test("discardPending cannot release an active write or its cache fence", async () => {
+  let release!: () => void;
+  let entered!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  let writes = 0;
+  const client = connect("http://spike.invalid", "session", async (url) => {
+    if (String(url).endsWith("/read")) return reply({ ok: true, rows: [1], deps: ["MemberAlarm"], maxAgeMs: 1000 });
+    writes++;
+    entered();
+    await gate;
+    throw new TypeError("lost response");
+  });
+  const first = client.apply(request, { key: "active:write", retries: 0 });
+  const firstFailure = assert.rejects(first, WriteUnsettled);
+  await started;
+  try {
+    assert.equal(client.discardPending("active:write"), false);
+    assert.deepEqual(client.pending(), ["active:write"]);
+    assert.equal((await client.read(query)).stored, false);
+    const second = client.apply(request, { key: "active:write", retries: 0 });
+    const secondFailure = assert.rejects(second, WriteUnsettled);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(writes, 1);
+    release();
+    await Promise.all([firstFailure, secondFailure]);
+  } finally {
+    release();
+    await firstFailure;
+  }
+  assert.equal(client.discardPending("active:write"), true);
+  assert.equal(client.discardPending("active:write"), false);
+  assert.deepEqual(client.pending(), []);
+  assert.equal((await client.read(query)).stored, true);
+});
