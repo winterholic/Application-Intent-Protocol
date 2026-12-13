@@ -786,7 +786,10 @@ impl MysqlDriverConfig {
                     if std::mem::replace(&mut seen_connect_timeout, true) {
                         return Err(CatalogError::new("duplicate MySQL connect_timeout"));
                     }
-                    let secs = val.parse::<u64>().ok().filter(|secs| (1..=30).contains(secs))
+                    let secs = val
+                        .parse::<u64>()
+                        .ok()
+                        .filter(|secs| (1..=30).contains(secs))
                         .ok_or_else(|| CatalogError::new("MySQL connect_timeout must be between 1 and 30 seconds"))?;
                     connect_timeout_ms = secs * 1000;
                 } else if key == "statement_timeout" || key == "statement-timeout" {
