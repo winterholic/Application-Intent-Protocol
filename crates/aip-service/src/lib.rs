@@ -3248,6 +3248,14 @@ mod binding_generation_tests {
         assert_eq!(catalog["applyInputDescriptors"], spike_v5_sdk::apply_input_descriptors(&facts));
         assert_eq!(catalog["extensionDescriptors"], spike_v5_sdk::extension_descriptors(&facts));
         assert_eq!(catalog["writeExtensionDescriptors"], spike_v5_sdk::write_extension_descriptors(&facts));
+        let generated = spike_v5_sdk::contract_ts_with_all_extensions(&facts, IdWire::DecimalString);
+        for key in ["applyInputDescriptors", "extensionDescriptors", "writeExtensionDescriptors"] {
+            if key == "extensionDescriptors" || catalog[key].as_object().is_some_and(|items| !items.is_empty()) {
+                assert!(generated.contains(&format!("export const {key} = {} as const;", catalog[key])));
+            } else {
+                assert!(!generated.contains(&format!("export const {key} = ")));
+            }
+        }
     }
 
     #[test]
