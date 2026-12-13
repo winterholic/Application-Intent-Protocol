@@ -457,16 +457,12 @@ operation job http_hold {
             .await;
             assert_eq!(queued["ok"], true, "{queued}");
             let id = queued["run"]["id"].as_str().unwrap();
-            db.execute(
-                &format!("UPDATE {schema}.aip_jobs SET {field}={replacement},next_run_at=clock_timestamp() WHERE id::text=$1"),
-                &[&id],
-            )
-            .await
-            .unwrap();
+            db.execute(&format!("UPDATE {schema}.aip_jobs SET {field}={replacement},next_run_at=clock_timestamp() WHERE id::text=$1"), &[&id])
+                .await
+                .unwrap();
             let settled = tokio::time::timeout(Duration::from_secs(15), async {
                 loop {
-                    let row =
-                        db.query_one(&format!("SELECT state,error,output FROM {schema}.aip_jobs WHERE id::text=$1"), &[&id]).await.unwrap();
+                    let row = db.query_one(&format!("SELECT state,error,output FROM {schema}.aip_jobs WHERE id::text=$1"), &[&id]).await.unwrap();
                     if row.get::<_, String>(0) == "FAILED" {
                         break row;
                     }
