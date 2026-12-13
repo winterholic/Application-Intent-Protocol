@@ -130,7 +130,7 @@ struct Breaker {
 }
 
 impl Breaker {
-    fn admit(&self) -> Option<u64> {
+    fn admit(&self, trial_budget: Duration) -> Option<u64> {
         let now = Instant::now();
         let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         match state.1 {
@@ -138,7 +138,7 @@ impl Breaker {
             BreakerState::Open { until } | BreakerState::HalfOpen { trial_expires: until } if now < until => None,
             _ => {
                 state.0 = state.0.wrapping_add(1);
-                state.1 = BreakerState::HalfOpen { trial_expires: now + self.config.open_for };
+                state.1 = BreakerState::HalfOpen { trial_expires: now + self.config.open_for.max(trial_budget) };
                 Some(state.0)
             }
         }
@@ -151,6 +151,14 @@ impl Breaker {
         if state.0 == generation && matches!(state.1, BreakerState::HalfOpen { .. }) {
             state.0 = state.0.wrapping_add(1);
             state.1 = BreakerState::Open { until: Instant::now() };
+        }
+    }
+
+    fn cancel_dispatched(&self, generation: u64) {
+        let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if state.0 == generation && matches!(state.1, BreakerState::HalfOpen { .. }) {
+            state.0 = state.0.wrapping_add(1);
+            state.1 = BreakerState::Open { until: Instant::now() + self.config.open_for };
         }
     }
 
@@ -170,6 +178,35 @@ impl Breaker {
             state.0 = state.0.wrapping_add(1);
         }
         state.1 = next;
+    }
+}
+
+// Admission is held across OAuth and the request. Dropping the future before
+// dispatch frees the trial; dropping it after dispatch cannot prove a successful
+// trial. Never allow a stale guard to alter a newer circuit generation.
+struct Admission<'a> {
+    breaker: &'a Breaker,
+    generation: u64,
+    dispatched: bool,
+    finished: bool,
+}
+
+impl Admission<'_> {
+    fn finish(mut self, failed: bool) {
+        self.breaker.record(self.generation, failed);
+        self.finished = true;
+    }
+}
+
+impl Drop for Admission<'_> {
+    fn drop(&mut self) {
+        if !self.finished {
+            if self.dispatched {
+                self.breaker.cancel_dispatched(self.generation);
+            } else {
+                self.breaker.abandon(self.generation);
+            }
+        }
     }
 }
 
@@ -317,7 +354,7 @@ impl Broker {
     pub async fn deliver_webhook(&self, name: &str, url: &str, payload: &Value, id: &str) -> Result<u16, Error> {
         let sender = self.webhooks.get(name).ok_or(Error::UnknownEndpoint)?;
         let config = &sender.config;
-        if url.len() > 2048 || id.is_empty() || id.len() > 256 {
+        if url.len() > 2048 || id.is_empty() || id.len() > 256 || id.chars().any(char::is_control) {
             return Err(Error::DestinationRejected);
         }
         let parsed = Url::parse(url).map_err(|_| Error::DestinationRejected)?;
@@ -329,10 +366,13 @@ impl Broker {
                 .await
                 .map_err(|_| Error::DestinationRejected)?
                 .map_err(|_| Error::DestinationRejected)?
-                .take(32)
+                .take(33)
                 .collect(),
             None => return Err(Error::DestinationRejected),
         };
+        if resolved.len() > 32 {
+            return Err(Error::DestinationRejected);
+        }
         // Same rules as a configured endpoint, but private networks are never allowed for subscriber URLs.
         let destination = vet_destination(url, &resolved, config.allow_loopback, false).map_err(|_| Error::DestinationRejected)?;
         let body = serde_json::to_vec(payload).map_err(|_| Error::RequestTooLarge)?;
@@ -351,7 +391,7 @@ impl Broker {
             .body(body)
             .send()
             .await
-            .map_err(|error| Error::Transport(error.to_string()))?;
+            .map_err(|_| Error::Transport("HTTP transport failed".into()))?;
         let status = response.status().as_u16();
         // The receiver's body is not part of the contract; read a bounded amount so the connection closes cleanly.
         let _ = read_bounded(response, 64 * 1024).await;
@@ -417,31 +457,31 @@ impl Broker {
         if let Some(key) = key {
             request = request.header("Idempotency-Key", effect_key(name, key));
         }
-        let admission = match &endpoint.breaker {
-            Some(breaker) => Some(breaker.admit().ok_or(Error::CircuitOpen)?),
+        let mut admission = match &endpoint.breaker {
+            Some(breaker) => Some(Admission {
+                breaker,
+                generation: breaker.admit(endpoint.timeout.saturating_mul(2)).ok_or(Error::CircuitOpen)?,
+                dispatched: false,
+                finished: false,
+            }),
             None => None,
         };
         let bearer = if let Some(oauth) = &endpoint.oauth {
-            let token = match oauth.bearer().await {
-                Ok(token) => token,
-                Err(error) => {
-                    if let (Some(breaker), Some(generation)) = (&endpoint.breaker, admission) {
-                        breaker.abandon(generation);
-                    }
-                    return Err(error);
-                }
-            };
+            let token = oauth.bearer().await?;
             request = request.header(AUTHORIZATION, token.clone());
             Some(token)
         } else {
             None
         };
         let mut response_status = None;
+        if let Some(admission) = admission.as_mut() {
+            admission.dispatched = true;
+        }
         let outcome = async {
             // pinned_client disables redirects, proxies and automatic retries. A connect-stage failure therefore
             // precedes the only outbound HTTP attempt; failures after connection stay uncertain.
             let response =
-                request.send().await.map_err(|error| if error.is_connect() { Error::NotSent } else { Error::Transport(error.to_string()) })?;
+                request.send().await.map_err(|error| if error.is_connect() { Error::NotSent } else { Error::Transport("HTTP transport failed".into()) })?;
             let status = response.status();
             response_status = Some(status.as_u16());
             let retry_after_seconds = response.headers().get(RETRY_AFTER).and_then(parse_retry_after);
@@ -450,12 +490,8 @@ impl Broker {
             Ok(IntegrationResponse { status: status.as_u16(), body: value, retry_after_seconds })
         }
         .await;
-        if let (Some(breaker), Some(generation)) = (&endpoint.breaker, admission) {
-            // A delayed response from a previous circuit generation cannot close a newer open circuit.
-            breaker.record(
-                generation,
-                matches!(&outcome, Err(Error::Transport(_) | Error::NotSent)) || response_status.is_some_and(|status| status >= 500),
-            );
+        if let Some(admission) = admission {
+            admission.finish(matches!(&outcome, Err(Error::Transport(_) | Error::NotSent)) || response_status.is_some_and(|status| status >= 500));
         }
         // A rejected token (revoked or rotated early) is dropped so the next call fetches a new one.
         if let (Some(oauth), Some(token)) = (&endpoint.oauth, &bearer)
@@ -677,7 +713,7 @@ fn pinned_client(url: &Url, resolved: &[SocketAddr], timeout: Duration) -> Resul
     if let Some(domain) = url.domain() {
         builder = builder.resolve_to_addrs(domain, resolved);
     }
-    builder.build().map_err(|error| Error::Transport(error.to_string()))
+    builder.build().map_err(|_| Error::Transport("HTTP transport failed".into()))
 }
 
 const MAX_TOKEN_RESPONSE_BYTES: usize = 64 * 1024;
@@ -750,7 +786,7 @@ async fn read_bounded(mut response: reqwest::Response, limit: usize) -> Result<V
         return Err(Error::ResponseTooLarge);
     }
     let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|error| Error::Transport(error.to_string()))? {
+    while let Some(chunk) = response.chunk().await.map_err(|_| Error::Transport("HTTP transport failed".into()))? {
         if chunk.len() > limit.saturating_sub(body.len()) {
             return Err(Error::ResponseTooLarge);
         }
@@ -830,19 +866,40 @@ mod breaker_tests {
             config: CircuitBreaker { failure_threshold: 1, open_for: Duration::from_secs(60) },
             state: Mutex::new((0, BreakerState::Closed { failures: 0 })),
         };
-        let first = breaker.admit().unwrap();
-        let second = breaker.admit().unwrap();
+        let first = breaker.admit(Duration::from_secs(1)).unwrap();
+        let second = breaker.admit(Duration::from_secs(1)).unwrap();
         breaker.record(first, true);
         breaker.record(second, false);
-        assert!(breaker.admit().is_none());
+        assert!(breaker.admit(Duration::from_secs(1)).is_none());
 
         breaker.state.lock().unwrap().1 = BreakerState::Open { until: Instant::now() };
-        let trial = breaker.admit().unwrap();
-        assert!(breaker.admit().is_none());
+        let trial = breaker.admit(Duration::from_secs(1)).unwrap();
+        assert!(breaker.admit(Duration::from_secs(1)).is_none());
         breaker.record(first, false);
-        assert!(breaker.admit().is_none());
+        assert!(breaker.admit(Duration::from_secs(1)).is_none());
         breaker.record(trial, false);
-        assert!(breaker.admit().is_some());
+        assert!(breaker.admit(Duration::from_secs(1)).is_some());
+    }
+
+    #[test]
+    fn cancelled_trial_releases_before_dispatch_but_reopens_after_dispatch() {
+        let breaker = Breaker {
+            config: CircuitBreaker { failure_threshold: 1, open_for: Duration::from_secs(1) },
+            state: Mutex::new((0, BreakerState::Open { until: Instant::now() })),
+        };
+        let budget = Duration::from_secs(10);
+        let generation = breaker.admit(budget).unwrap();
+        {
+            let state = breaker.state.lock().unwrap();
+            assert!(matches!(state.1, BreakerState::HalfOpen { trial_expires } if trial_expires > Instant::now() + Duration::from_secs(5)));
+        }
+        drop(Admission { breaker: &breaker, generation, dispatched: false, finished: false });
+        let next = breaker.admit(budget).unwrap();
+        drop(Admission { breaker: &breaker, generation, dispatched: true, finished: false });
+        assert!(matches!(breaker.state.lock().unwrap().1, BreakerState::HalfOpen { .. }));
+        drop(Admission { breaker: &breaker, generation: next, dispatched: true, finished: false });
+        assert!(matches!(breaker.state.lock().unwrap().1, BreakerState::Open { .. }));
+        assert!(breaker.admit(budget).is_none());
     }
 
     #[test]
