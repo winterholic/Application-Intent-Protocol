@@ -339,6 +339,28 @@ export const DEFAULT_MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 // A reverse proxy or an auth portal answers with an HTML page, and a broken server can answer without end. Both must fail as
 // a protocol error before the body is parsed, not as a SyntaxError or by exhausting memory. A missing or text/plain type is
 // accepted (some stacks omit or default it); anything else that is not JSON is not an AIP response.
+function parseFiniteJson(text: string): any {
+  return JSON.parse(text, (_key, value) => {
+    if (typeof value === "number" && !Number.isFinite(value)) throw new Error("nonfinite JSON number");
+    return value;
+  });
+}
+
+function encodeRequest(body: unknown): string {
+  try {
+    // Preserve optional-property omission while rejecting nonfinite values
+    // rather than allowing JSON.stringify to turn them into null.
+    const encoded = JSON.stringify(body, (_key, value) => {
+      if (typeof value === "number" && !Number.isFinite(value)) throw new Error("nonfinite JSON number");
+      return value;
+    });
+    if (typeof encoded !== "string" || !validJson(JSON.parse(encoded))) throw new Error("invalid JSON");
+    return encoded;
+  } catch {
+    throw failure("WIRE.BAD_VALUE", "Invalid request JSON");
+  }
+}
+
 async function readJsonBounded(response: Response, limit: number): Promise<any> {
   // Even an undecodable response has a usable request-id header for diagnosis.
   const context = {};
@@ -356,15 +378,19 @@ async function readJsonBounded(response: Response, limit: number): Promise<any> 
   const reader = response.body?.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
-  while (reader) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > limit) {
-      await reader.cancel().catch(() => {});
-      throw failure("CLIENT.PROTOCOL_ERROR", "응답이 크기 상한을 넘음", context);
+  try {
+    while (reader) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel().catch(() => {});
+        throw failure("CLIENT.PROTOCOL_ERROR", "응답이 크기 상한을 넘음", context);
+      }
+      chunks.push(value);
     }
-    chunks.push(value);
+  } finally {
+    reader?.releaseLock();
   }
   const bytes = new Uint8Array(total);
   let offset = 0;
@@ -373,7 +399,7 @@ async function readJsonBounded(response: Response, limit: number): Promise<any> 
     offset += chunk.byteLength;
   }
   try {
-    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    return parseFiniteJson(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {
     throw failure("CLIENT.PROTOCOL_ERROR", "응답 본문이 JSON이 아님", context);
   }
@@ -434,7 +460,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
       headers["x-aip-contract"] = expectedFingerprint;
     }
     // A service never redirects an API call; following one would resend the body (and for 307/308 the whole request) to another origin.
-    const r = await fetchImpl(base + path, { method: "POST", headers, body: JSON.stringify(body), redirect: "error", credentials: "omit" });
+    const r = await fetchImpl(base + path, { method: "POST", headers, body: encodeRequest(body), redirect: "error", credentials: "omit" });
     const parsed = await readJsonBounded(r, maxResponseBytes);
     // The body contract is untouched; the id travels in a header and is linked to the parsed body for the failures built from it.
     rememberRequestId(parsed, r);
@@ -674,7 +700,9 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     },
     async read(query: unknown) {
       const snapshot = structuredClone(query);
+      const startedGeneration = generation;
       await ensurePrincipal();
+      if (startedGeneration !== generation) throw new ScopeChanged("읽는 동안 세션이 바뀜");
       const auth = { token, generation };
       return cache.read(snapshot, async () => {
         const r = await postWithToken("/read", { query: snapshot }, auth.token);
@@ -716,7 +744,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
         const headers: Record<string, string> = { "content-type": "application/json", accept: "text/event-stream", "x-aip-contract": expectedFingerprint };
         if (token) headers.authorization = `Bearer ${token}`;
         const response = await fetchImpl(base + "/events/subscribe", {
-          method: "POST", headers, body: JSON.stringify({ query: snapshot, contractFingerprint: expectedFingerprint }),
+          method: "POST", headers, body: encodeRequest({ query: snapshot, contractFingerprint: expectedFingerprint }),
           redirect: "error", credentials: "omit", signal: controller.signal,
         });
         controller.signal.throwIfAborted();
@@ -731,7 +759,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
         for await (const event of readSse(response, controller.signal)) {
           controller.signal.throwIfAborted();
           let value: any;
-          try { value = JSON.parse(event.data); }
+          try { value = parseFiniteJson(event.data); }
           catch { throw failure("CLIENT.PROTOCOL_ERROR", "읽기 구독 JSON 오류"); }
           if (event.event === "error" && typeof value?.code === "string") throw failure(value.code, value.code);
           const expectedType = received ? "changed" : "snapshot";
