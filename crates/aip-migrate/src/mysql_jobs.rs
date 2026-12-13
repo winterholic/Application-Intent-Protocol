@@ -216,7 +216,8 @@ impl MysqlJobStore {
                lease_owner = NULL, lease_until = NULL, result_expires_at = {}, state = 'FAILED' \
              WHERE (state IN ('QUEUED', 'RUNNING') AND run_deadline <= UTC_TIMESTAMP(6)) \
                 OR (state = 'RUNNING' AND lease_until <= UTC_TIMESTAMP(6) AND attempt >= max_attempts) \
-                OR (state = 'CANCEL_REQUESTED' AND lease_until <= UTC_TIMESTAMP(6))",
+                OR (state = 'CANCEL_REQUESTED' AND lease_until <= UTC_TIMESTAMP(6)) \
+             ORDER BY run_deadline,id LIMIT 128",
             after("result_ttl_ms")
         ))
         .await
