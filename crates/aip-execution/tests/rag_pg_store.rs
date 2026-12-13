@@ -68,6 +68,19 @@ async fn postgres_store_replaces_atomically_scopes_owner_and_serializes_capacity
     assert_eq!(alice.len(), 1);
     assert_eq!(alice[0].text, "new", "same document replacement is idempotent");
     assert!(store.scan_owner("handbook", "bob", 1).await.unwrap().is_empty(), "SQL scan must include owner scope");
+    let hit = |text: &str| aip_execution::rag::SearchHit {
+        text: text.to_owned(),
+        score: 1.0,
+        citation: aip_execution::rag::Citation {
+            source_id: "S1".into(), document_id: "doc-a".into(), chunk_index: 0,
+            source: "https://docs.example/doc-a".into(),
+        },
+    };
+    store.verify_hits("handbook", "alice", "test-v1", &[hit("new")], 1).await.unwrap();
+    assert_eq!(store.verify_hits("handbook", "alice", "test-v1", &[hit("old")], 1).await, Err(RagError::Storage));
+    assert_eq!(store.verify_hits("handbook", "bob", "test-v1", &[hit("new")], 1).await, Err(RagError::Storage));
+    assert_eq!(store.verify_hits("handbook", "alice", "test-v2", &[hit("new")], 1).await, Err(RagError::Storage));
+
 
     let too_large = vec![chunk("alice", "doc-a", "replacement-1"), {
         let mut second = chunk("alice", "doc-a", "replacement-2");
@@ -80,6 +93,7 @@ async fn postgres_store_replaces_atomically_scopes_owner_and_serializes_capacity
     assert_eq!(after_reject[0].text, "new", "failed replacement leaves prior document intact");
 
     assert_eq!(store.delete_document("handbook", "alice", "doc-a").await.unwrap(), 1);
+    assert_eq!(store.verify_hits("handbook", "alice", "test-v1", &[hit("new")], 1).await, Err(RagError::Storage));
     assert_eq!(store.delete_document("handbook", "alice", "doc-a").await.unwrap(), 0);
     let (left, right) = tokio::join!(
         store.replace_document(vec![chunk("alice", "doc-left", "left")], 1, 1),
