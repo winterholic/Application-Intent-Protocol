@@ -191,3 +191,46 @@ test("a session refresh cannot make an older active write discardable", async ()
   assert.equal(client.discardPending("one"), true);
   assert.equal((await client.read(query)).stored, true);
 });
+
+test("pure operation rejects missing output but accepts explicit null", async () => {
+  const fp = "a".repeat(64);
+  const bodies = [{ ok: true, contractFingerprint: fp }, { ok: true, contractFingerprint: fp, output: null }];
+  const client = connect("http://spike.invalid", "old", backend(async () => reply(bodies.shift())), { contractFingerprint: fp });
+  await assert.rejects(client.callOperation("inspect", {}), (e: any) => e.code === "CLIENT.PROTOCOL_ERROR");
+  assert.equal(await client.callOperation("inspect", {}), null);
+});
+
+test("nonfinite request is not dispatched and overflowing response is rejected", async () => {
+  const fp = "a".repeat(64);
+  let calls = 0;
+  let response: Response | undefined;
+  const client = connect("http://spike.invalid", "old", backend(async () => {
+    calls++;
+    response = new Response('{"ok":true,"contractFingerprint":"' + fp + '","output":1e999}');
+    return response;
+  }), { contractFingerprint: fp });
+  await assert.rejects(client.callOperation("inspect", { value: Infinity }), (e: any) => e.code === "WIRE.BAD_VALUE");
+  assert.equal(calls, 0);
+  await assert.rejects(client.callOperation("inspect", {}), (e: any) => e.code === "CLIENT.PROTOCOL_ERROR");
+  assert.equal(calls, 1);
+  assert.equal(response?.body?.locked, false);
+});
+
+test("old pure operation result is not delivered after session replacement", async () => {
+  const fp = "a".repeat(64);
+  let release!: () => void;
+  let entered!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  const client = connect("http://spike.invalid", "old", backend(async (_path, token) => {
+    if (token === "old") { entered(); await gate; }
+    return reply({ ok: true, contractFingerprint: fp, output: token });
+  }), { contractFingerprint: fp });
+  const old = client.callOperation("inspect", {});
+  const rejected = assert.rejects(old, ScopeChanged);
+  await started;
+  try { await client.replaceSession("new"); }
+  finally { release(); }
+  await rejected;
+  assert.equal(await client.callOperation("inspect", {}), "new");
+});
