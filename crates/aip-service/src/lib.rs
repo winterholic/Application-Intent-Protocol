@@ -3369,6 +3369,38 @@ mod binding_generation_tests {
     }
 
     #[test]
+    fn write_and_aggregate_catalog_tracks_declared_members_and_nested_changes() {
+        let before = json!({"resources":{
+            "Parent":{"fields":{"id":{"ty":"Id<Parent>"}},
+                "exposeCompose":{"bulkMaxRows":3,"transitions":["mark"],"creates":{"Child":{"sources":[{"path":{"segs":["id"]},"ty":"Id<Parent>"}]}}},
+                "exposeAggregates":["count"],"aggregates":{"count":{"ty":"Int"},"hidden":{"ty":"Int"}}},
+            "Child":{"fields":{"id":{"ty":"Id<Child>"},"parent":{"ty":"Ref<Parent>"},"label":{"ty":"Text?"},"private":{"ty":"Text"}},
+                "exposeCreate":{"fields":["parent","label"]}}
+        }});
+        let create = spike_v5_sdk::create_contract_descriptors(&before, IdWire::DecimalString);
+        assert_eq!(create["Child"]["fields"]["parent"]["tsType"], "Id<\"Parent\">");
+        assert_eq!(create["Child"]["optional"], json!(["label"]));
+        assert!(create["Child"]["fields"].get("private").is_none());
+        let compose = spike_v5_sdk::compose_contract_descriptors(&before, IdWire::DecimalString);
+        assert_eq!(compose["Parent"]["maxRows"], 3);
+        assert_eq!(compose["Parent"]["creates"]["Child"]["constants"], json!(["label"]));
+        assert_eq!(compose["Parent"]["creates"]["Child"]["sources"]["id"]["tsType"], "Id<\"Parent\">");
+        let legacy = spike_v5_sdk::compose_contract_descriptors(&before, IdWire::Legacy);
+        assert_eq!(legacy["Parent"]["creates"]["Child"]["sources"]["id"]["tsType"], "string");
+        let aggregates = spike_v5_sdk::aggregate_contract_descriptors(&before);
+        assert_eq!(aggregates["Parent.count"]["ty"], "Int");
+        assert!(aggregates.get("Parent.hidden").is_none());
+        let mut after = before.clone();
+        after["resources"]["Child"]["fields"]["label"]["ty"] = json!("Text");
+        after["resources"]["Parent"]["exposeCompose"]["creates"]["Child"]["sources"][0]["ty"] = json!("Text");
+        let next = spike_v5_sdk::compose_contract_descriptors(&after, IdWire::DecimalString);
+        let diff = compose_change_details(&compose, &next);
+        assert_eq!(diff["Parent"]["createDetails"]["Child"]["members"]["fields"]["changed"], json!(["label"]));
+        assert_eq!(diff["Parent"]["createDetails"]["Child"]["members"]["sources"]["changed"], json!(["id"]));
+        assert!(!diff.to_string().contains("Id<"));
+    }
+
+    #[test]
     fn local_diff_lists_changed_members_without_dumping_policy_values() {
         let before = json!({"Item":{"fields":{"id":{"ty":"Id<Item>"},"name":{"ty":"Text"}},"rowRead":{"lit":false},"transitions":{"mark":{"allow":{"lit":false}}}}});
         let mut after = before.clone();
