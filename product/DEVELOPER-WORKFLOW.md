@@ -51,7 +51,7 @@ aip service gen product/tests/fixtures/facereview-mysql/facereview.aip --wire de
 
 동일한 시작 정의와 테스트 fixture를 두 개 이상의 에이전트에 제공한다. task별 acceptance를 고정한다: 공개 읽기 추가, 타입이 있는 수정, durable operation, 권한 실패. 각 agent는 check → catalog/explain → gen → 격리 실행 → diagnostics → 최소 수정 → 재실행 순서로 진행한다. 기록: CLI/SDK/agent revision, 최초 성공 여부, 수정 횟수, 실제 테스트 성공 수, 토큰 사용량(측정 가능한 경우), 실행 시간과 정책 실패. 성공률 또는 토큰 절감은 실제 비교 결과가 생긴 뒤에만 주장한다.
 
-이 명령 예시의 fresh-checkout 실행은 이번 변경에서 수행하지 않았다. 지속 검증은 공식 CLI/SDK smoke와 같은 artifact에 연결해야 한다.
+오프라인 작성 흐름은 제품 CLI를 빌드한 후 `node --test product/tests/author-workflow.test.mjs`로 확인할 수 있다. 기존 `tools/verify.sh`의 Node 시험 목록에도 포함한다. decimal/safe wire 각각에서 check/catalog/diff, read/write/operation/extension 설명, TS/Python 전체 계약 및 TS read-only 지문, 잘못된 입력의 비밀값 미출력까지 확인한다. 실행 환경은 서비스 설정과 DB URL을 상속하지 않으며 임시 출력은 삭제한다. 이 시험은 SDK 호출·실제 인가·배포·DB 실행 또는 AI 에이전트 성과 측정이 아니다. fresh-checkout 실제 실행 증거는 검증 후보의 결과를 따로 확인한다.
 
 ### Declaration versus deployed availability
 
