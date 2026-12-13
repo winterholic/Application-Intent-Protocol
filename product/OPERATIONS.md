@@ -248,6 +248,12 @@ aip service jobs --config service.json retry --id 7f3c...
 
 `Deployment checks`의 Linux fixture는 위 proxy 검사에 이어 `AIP_IDP_PROXY_NATIVE=1 bash scripts/smoke-idp-proxy.sh`와 `bash scripts/smoke-keycloak.sh`를 실행한다. 앞 검사는 Caddy와 시험용 IdP를 host loopback에서 실행해 서비스의 loopback 바인딩을 유지하고, Run 소유 임시 경로에 TLS 파일을 만든다. 뒤 검사는 고정 버전 Keycloak 컨테이너가 실제 발급한 access token과 HTTPS JWKS로 API 응답 본문까지 검사한다. 둘 다 임시 schema·인증서·자식 프로세스/컨테이너를 정리한다. 이 CI fixture 결과를 실제 운영 IdP 계정의 검증으로 합산하지 않는다.
 
+## 로컬 생성 파일과 adapter 명령 경계
+
+`service introspect`의 definition 및 mapping 출력은 서로 다른 새 파일이어야 한다. 기존 파일, dangling symlink, 동일 디렉터리의 경로 별칭은 거부하며, 검사 이후 다른 프로세스가 출력 파일을 만들었더라도 덮어쓰지 않는다. 각 출력은 같은 디렉터리에서 완성한 임시 파일을 hard link로 게시하므로 해당 파일시스템이 hard link를 지원해야 한다. 두 파일 전체는 단일 원자적 transaction이 아니다. mapping 게시 후 definition 게시에 실패하면 `reason: MAPPING_ALREADY_PUBLISHED`를 확인하고 기존 출력의 내용을 직접 확인한 뒤 서로 다른 새 경로로 재실행한다. `service gen`은 기존대로 원본 정의와 다른 출력 경로의 생성 파일을 교체할 수 있다.
+
+`service rekey`의 옵션 JSON은 일반 UTF-8 파일 1MiB 이내로 제한한다. 운영 rekey gate는 여전히 닫혀 있으며 이 입력 검사는 활성화 승인과 무관하다. MySQL feature 빌드의 별도 CLI 경로는 `introspect`, `adopt-external`, `principal`, `serve`이고, PostgreSQL 전용 명령은 DB 접속 전 거부한다. MariaDB는 catalog introspection만 허용한다. 이는 소스 경로 설명이며 1.0 정식 지원 범위를 확대하지 않는다.
+
 ## MySQL 외부 채택: 실패와 복구 경계
 
 외부 채택의 계획 조회는 전체 12초, 적용은 전체 25초 기한을 사용한다. 연결 후 metadata/row lock 대기 상한은 각 2초다(채택 간 advisory lock은 최대 5초). 기한 초과 적용은 `MIGRATION_UNSETTLED`로 보고하며 실패나 롤백이 확정되었다고 간주하지 않는다. MySQL DDL은 암묵적으로 commit되므로 marker와 journal, 실제 AIP view/table 상태를 먼저 조회한다.
