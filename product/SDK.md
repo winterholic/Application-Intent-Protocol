@@ -212,7 +212,7 @@ for await (const event of client.events.watch("notifications", { after: "0", sig
 }
 ```
 
-SDK surface에는 `jobs.enqueue/status/cancel/result`, `files.put/get/delete`, `events.read/watch`가 있다. `watch`는 polling async iterator이며 SSE가 아니다. 앱 SDK는 outbound HTTP broker를 직접 노출하지 않는다. 등록 endpoint 호출은 서버 worker의 `ctx.http.call(name,input,key)`만 가능하다.
+SDK surface에는 `jobs.enqueue/status/cancel/result`, `files.put/get/delete`, `events.read/watch`가 있다. `watch`는 polling async iterator이며 SSE가 아니다. TypeScript/Python 모두 일시적 조회 장애는 동일한 커서에서 최대 5회 재시도하며, polling 간격을 기준으로 지수 backoff(최대 5초)를 적용한다. `WIRE.CURSOR_EXPIRED`·권한·계약 오류는 자동 복구하지 않는다. 시작된 watch는 세션 교체 시 남은 페이지를 버리고 종료한다. 다시 열 때에는 호출자가 마지막으로 처리한 커서를 명시한다. TypeScript는 대기 중 세션 교체에도 즉시 깨어나며, Python의 동기 iterator는 다음 반복 또는 진행 중인 동기 호출/대기 종료 시 검사한다. 앱 SDK는 outbound HTTP broker를 직접 노출하지 않는다. 등록 endpoint 호출은 서버 worker의 `ctx.http.call(name,input,key)`만 가능하다.
 
 ### 실시간 읽기 구독 (TypeScript)
 
