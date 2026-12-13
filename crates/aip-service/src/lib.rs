@@ -1187,10 +1187,17 @@ fn descriptor_change_details(before: &Value, after: &Value, sections: &[&str]) -
 // These are offline declaration observations, not compatibility judgments.
 fn surface_name_changes(before: &Value, after: &Value) -> Value {
     let names = |value: &Value| {
-        Value::Object(value.as_array().into_iter().flatten().filter_map(|item| {
-            let name = item.as_str().or_else(|| item["name"].as_str())?;
-            Some((name.to_owned(), if item.is_object() { item.clone() } else { Value::Null }))
-        }).collect())
+        Value::Object(
+            value
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|item| {
+                    let name = item.as_str().or_else(|| item["name"].as_str())?;
+                    Some((name.to_owned(), if item.is_object() { item.clone() } else { Value::Null }))
+                })
+                .collect(),
+        )
     };
     named_changes(&names(before), &names(after))
 }
@@ -1738,7 +1745,10 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
         if !jobs_table {
             return Err(error("JOBS_UNAVAILABLE", "이 배포에는 durable job이 없음"));
         }
-        let unsettled = format!("SELECT count(*) FROM {schema}.aip_effects e JOIN {schema}.aip_jobs j ON j.id=e.run_id WHERE e.run_id=$1::text::uuid AND {}", spike_v6_transport::relational_jobs::PG_UNSETTLED_EFFECT);
+        let unsettled = format!(
+            "SELECT count(*) FROM {schema}.aip_effects e JOIN {schema}.aip_jobs j ON j.id=e.run_id WHERE e.run_id=$1::text::uuid AND {}",
+            spike_v6_transport::relational_jobs::PG_UNSETTLED_EFFECT
+        );
         let result = match command {
             Jobs::List { state, operation, limit } => {
                 let runs = store.list(&tx, state.as_deref(), operation.as_deref(), limit).await.map_err(|e| match e {
@@ -3153,7 +3163,8 @@ mod binding_generation_tests {
     impl OutputFixture {
         fn new() -> Self {
             static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-            let root = std::env::temp_dir().join(format!("aip-output-{}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+            let root =
+                std::env::temp_dir().join(format!("aip-output-{}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
             fs::create_dir(&root).unwrap();
             Self(root)
         }
@@ -3258,7 +3269,7 @@ mod binding_generation_tests {
             "operations":{"inspect":{"lifetime":"sync","input":{"key":{"type":"Text"}},"output":{"value":{"type":"Text"}}}}
         });
         let mut after = before.clone();
-        after["apply"] = json!(["Item.archive","Item.mark"]);
+        after["apply"] = json!(["Item.archive", "Item.mark"]);
         after["create"] = json!([]);
         after["compose"] = json!(["Item"]);
         after["extensions"][0]["deadlineMs"] = json!(2000);
@@ -3276,7 +3287,7 @@ mod binding_generation_tests {
         let exposures = descriptor_change_details(&before["read"], &after["read"], &[]);
         assert_eq!(exposures["Item"]["sections"]["changed"], json!(["budget"]));
         assert_eq!(changes["operations"]["changed"], json!(["inspect"]));
-        let operations = descriptor_change_details(&before["operations"], &after["operations"], &["input","output"]);
+        let operations = descriptor_change_details(&before["operations"], &after["operations"], &["input", "output"]);
         assert_eq!(operations["inspect"]["members"]["input"]["changed"], json!(["key"]));
         assert_eq!(operations["inspect"]["members"]["output"]["added"], json!(["extra"]));
         assert!(!operations.to_string().contains("private-marker"));
