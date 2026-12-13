@@ -2,7 +2,7 @@
 use crate::mysql_catalog::{
     CatalogError, ColumnRow, ForeignKeyRow, IndexRow, MysqlCatalogReader, MysqlDriverConfig, TableManifest, introspect_schema,
 };
-use aip_execution::mysql_pool_telemetry::{bounded, Kind};
+use aip_execution::mysql_pool_telemetry::{Kind, bounded};
 pub use mysql_async;
 use mysql_async::prelude::Queryable;
 use mysql_async::{IsolationLevel, Opts, OptsBuilder, Pool, PoolConstraints, PoolOpts, Row, SslOpts, Transaction, TxOpts, from_row_opt};
