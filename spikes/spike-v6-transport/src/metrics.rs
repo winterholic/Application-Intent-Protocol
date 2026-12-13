@@ -600,6 +600,22 @@ mod tests {
     }
 
     #[test]
+    fn mysql_pool_timing_exports_only_fixed_kind_series() {
+        let snap = snapshot();
+        assert_eq!(snap.mysql_pool_in_flight.len(), 2);
+        assert_eq!(snap.mysql_pool_acquisition_durations.len(), 2);
+        let text = render();
+        assert!(text.contains("# TYPE aip_mysql_pool_in_flight gauge"));
+        assert!(text.contains("# TYPE aip_mysql_pool_acquisition_duration_seconds histogram"));
+        for kind in ["connection", "transaction"] {
+            assert!(text.contains(&format!("aip_mysql_pool_in_flight{{kind=\"{kind}\"}} ")));
+            assert!(text.contains(&format!("aip_mysql_pool_acquisition_duration_seconds_bucket{{kind=\"{kind}\",le=\"+Inf\"}} ")));
+            assert!(text.contains(&format!("aip_mysql_pool_acquisition_duration_seconds_count{{kind=\"{kind}\"}} ")));
+            assert!(text.contains(&format!("aip_mysql_pool_acquisition_duration_seconds_sum{{kind=\"{kind}\"}} ")));
+        }
+    }
+
+    #[test]
     fn settlement_events_keep_unknown_and_abandoned_separate() {
         let before = snapshot();
         for (backend, _) in MAINTENANCE_BACKENDS {
