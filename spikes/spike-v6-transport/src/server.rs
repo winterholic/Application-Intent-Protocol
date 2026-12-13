@@ -415,6 +415,13 @@ pub(crate) async fn listen_with_fingerprint(
                         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
                     }
                 },
+                Some(result)=background.join_next(), if !background.is_empty()=> {
+                    // Background loops are intended to live for the server lifetime.
+                    // Do not keep reporting a healthy listener after a supervisor has died.
+                    let reason = if result.is_err() { "background task failed" } else { "background task exited unexpectedly" };
+                    eprintln!("{}", serde_json::json!({"event":"background_task_failed","reason":reason}));
+                    break Err(io::Error::other(reason));
+                }
                 Some(result)=requests.join_next(), if !requests.is_empty()=> {
                     // 요청 하나의 panic이 다른 연결과 listener 전체를 내리지 않게 한다. 취소는 종료 중에만 생긴다.
                     if let Err(e)=result {
