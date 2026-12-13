@@ -694,6 +694,32 @@ mod tests {
         assert!(crate::metrics::snapshot().otlp_export_failures > before);
     }
 
+    #[tokio::test]
+    async fn collector_partial_success_counts_as_failed_export_batch() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(2)).build().unwrap();
+        for (body, confirmed) in [
+            (r#"{"partialSuccess":{"rejectedDataPoints":"2"}}"#.to_owned(), false),
+            (r#"{"partialSuccess":{"rejectedDataPoints":"0","errorMessage":"warning"}}"#.to_owned(), true),
+            ("x".repeat(MAX_EXPORT_ACK_BYTES + 1), false),
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let task = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buffer = [0u8; 4096];
+                let _ = stream.read(&mut buffer).await.unwrap();
+                let head = format!("HTTP/1.1 200 OK\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n", body.len());
+                stream.write_all(head.as_bytes()).await.unwrap();
+                // Oversized acknowledgement may be rejected before reading the body.
+                let _ = stream.write_all(body.as_bytes()).await;
+            });
+            let request = client.post(format!("http://{addr}/v1/metrics")).json(&json!({}));
+            assert_eq!(export_confirmed(request, "rejectedDataPoints", "rejected_data_points").await, confirmed);
+            tokio::time::timeout(Duration::from_secs(3), task).await.unwrap().unwrap();
+        }
+    }
+
     #[test]
     fn operational_metrics_match_snapshot_and_are_cumulative() {
         let snap = crate::metrics::snapshot();
