@@ -125,3 +125,79 @@ test("browser websocket fails closed on non-object JSON and multibyte oversized 
     assert.equal(socket.readyState, 3);
   }
 });
+
+test("browser websocket snapshots credentials and expiry across mutable caller options", () => {
+  const mutable = { ...options, sessionExpiresAtMs: Date.now() + 60_000 };
+  const connection = connectEventWebSocket(mutable);
+  try {
+    mutable.token = "different-token";
+    mutable.sessionExpiresAtMs = 0;
+    const socket = FakeWebSocket.instances.at(-1)!;
+    socket.open();
+    assert.deepEqual(JSON.parse(socket.sent[0]!), { type: "auth", token: options.token });
+  } finally { connection.close(); }
+});
+
+test("browser websocket refuses a late event even before the expiry timer runs", () => {
+  const originalNow = Date.now;
+  const now = originalNow();
+  const stale: string[] = [];
+  const events: unknown[] = [];
+  const connection = connectEventWebSocket({ ...options, sessionExpiresAtMs: now + 60_000, onSessionStale: code => stale.push(code), onEvent: event => events.push(event) });
+  try {
+    const socket = FakeWebSocket.instances.at(-1)!;
+    socket.open();
+    socket.message(JSON.stringify({ type: "authenticated" }));
+    Date.now = () => now + 60_000;
+    socket.message(JSON.stringify({ type: "event", cursor: "42", payload: {} }));
+    assert.deepEqual(events, []);
+    assert.deepEqual(stale, ["WIRE.TOKEN_EXPIRED"]);
+    assert.equal(connection.lastCursor, "41");
+    assert.equal(socket.readyState, 3);
+  } finally { Date.now = originalNow; connection.close(); }
+});
+
+test("browser websocket rejects nonfinite JSON payload without advancing cursor", () => {
+  const errors: string[] = [];
+  const connection = connectEventWebSocket({ ...options, onError: error => errors.push(error.code) });
+  try {
+    const socket = FakeWebSocket.instances.at(-1)!;
+    socket.open();
+    socket.message(JSON.stringify({ type: "authenticated" }));
+    socket.message('{"type":"event","cursor":"42","payload":{"n":1e999}}');
+    assert.deepEqual(errors, ["CLIENT.PROTOCOL_ERROR"]);
+    assert.equal(connection.lastCursor, "41");
+    assert.equal(socket.readyState, 3);
+  } finally { connection.close(); }
+});
+
+test("browser websocket closes on authentication or subscription send failure", () => {
+  for (const duringSubscribe of [false, true]) {
+    const errors: string[] = [];
+    const connection = connectEventWebSocket({ ...options, onError: error => errors.push(error.code) });
+    try {
+      const socket = FakeWebSocket.instances.at(-1)!;
+      if (duringSubscribe) socket.open();
+      socket.send = () => { throw new Error("socket unavailable"); };
+      if (duringSubscribe) socket.message(JSON.stringify({ type: "authenticated" }));
+      else socket.open();
+      assert.deepEqual(errors, ["CLIENT.NETWORK_ERROR"]);
+      assert.equal(socket.readyState, 3);
+      assert.equal(connection.lastCursor, "41");
+    } finally { connection.close(); }
+  }
+});
+
+test("browser websocket network error is terminal and reported once", () => {
+  const errors: string[] = [];
+  const connection = connectEventWebSocket({ ...options, onError: error => errors.push(error.code) });
+  try {
+    const socket = FakeWebSocket.instances.at(-1)!;
+    socket.dispatchEvent(new Event("error"));
+    socket.dispatchEvent(new Event("error"));
+    socket.open();
+    assert.deepEqual(errors, ["CLIENT.NETWORK_ERROR"]);
+    assert.equal(socket.readyState, 3);
+    assert.deepEqual(socket.sent, []);
+  } finally { connection.close(); }
+});
