@@ -95,8 +95,8 @@ test("browser websocket refuses credential-bearing query strings", () => {
   assert.equal(FakeWebSocket.instances.length, 0);
 });
 
-test("browser websocket rejects cursor regression or duplicate without advancing resume state", () => {
-  for (const invalid of ["41", "42"]) {
+test("browser websocket rejects cursor regression, duplicate or gap without advancing resume state", () => {
+  for (const invalid of ["41", "42", "44", "43\n", "9223372036854775808"]) {
     const errors: string[] = [];
     const events: string[] = [];
     const connection = connectEventWebSocket({ ...options, onEvent: event => events.push(event.cursor), onError: error => errors.push(error.code) });
@@ -199,5 +199,34 @@ test("browser websocket network error is terminal and reported once", () => {
     assert.deepEqual(errors, ["CLIENT.NETWORK_ERROR"]);
     assert.equal(socket.readyState, 3);
     assert.deepEqual(socket.sent, []);
+  } finally { connection.close(); }
+});
+
+test("browser websocket rejects out-of-domain resume cursors before opening a connection", () => {
+  const count = FakeWebSocket.instances.length;
+  for (const after of ["01", "41\n", "9223372036854775808"]) {
+    assert.throws(() => connectEventWebSocket({
+      ...options, subscription: { ...options.subscription, after },
+    }), (error: any) => error.code === "WIRE.BAD_VALUE");
+  }
+  assert.equal(FakeWebSocket.instances.length, count);
+});
+
+test("browser websocket resumes exactly at the signed 64-bit cursor boundary", () => {
+  const errors: string[] = [];
+  const connection = connectEventWebSocket({
+    ...options, subscription: { ...options.subscription, after: "9223372036854775806" },
+    onError: error => errors.push(error.code),
+  });
+  try {
+    const socket = FakeWebSocket.instances.at(-1)!;
+    socket.open();
+    socket.message(JSON.stringify({ type: "authenticated" }));
+    socket.message(JSON.stringify({ type: "event", cursor: "9223372036854775807", payload: null }));
+    assert.equal(connection.lastCursor, "9223372036854775807");
+    assert.deepEqual(errors, []);
+    socket.message(JSON.stringify({ type: "event", cursor: "9223372036854775808", payload: null }));
+    assert.equal(connection.lastCursor, "9223372036854775807");
+    assert.deepEqual(errors, ["CLIENT.PROTOCOL_ERROR"]);
   } finally { connection.close(); }
 });
