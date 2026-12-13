@@ -2,7 +2,7 @@
 // 소비자 앱 표현력 검증 실행기. 한 명령으로 PG 17 컨테이너를 띄우고, 앱마다 새 schema를 init하고,
 // `aip service serve`를 띄운 뒤 TypeScript·Python SDK 시나리오를 실행하고 PASS/FAIL 표를 낸다.
 //
-//   node product/tests/fixtures/expr-apps/run.mjs [--app saas|community|orders|teamdocs|storefront] [--lang ts|py] [--keep-pg] [--json out.json]
+//   node product/tests/fixtures/expr-apps/run.mjs [--app saas|community|orders|teamdocs|storefront] [--lang ts|py] [--keep-pg] [--require-clean-build] [--json out.json]
 //
 // 환경 변수
 //   AIP_BIN                  aip 바이너리(기본: $CARGO_TARGET_DIR/debug/aip 또는 <repo>/target/debug/aip, 없으면 cargo build)
@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { validateTestDsn } from "../../../test-support/postgres-guard.mjs";
 import { scenarioResults } from "./lib/results.mjs";
 import { requiredScenarios } from "./lib/required-scenarios.mjs";
+import { parseRunnerArgs, buildEvidence, requireBuildEvidence, redactEvidence } from "./lib/evidence.mjs";
 import { startServiceProcess, stopService } from "./lib/service-process.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -28,9 +29,15 @@ const tsc = join(root, "spikes/spike-0-ts/node_modules/.bin/tsc");
 // 로컬 셸의 PGHOST·PGPORT가 psql·테스트 DSN 검증을 오염시키지 않게 한다.
 for (const key of Object.keys(process.env)) if (key.startsWith("PG")) delete process.env[key];
 
-const argv = process.argv.slice(2);
-const flag = (name) => argv.includes(name);
-const option = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+let options;
+try {
+  options = parseRunnerArgs(process.argv.slice(2));
+} catch (error) {
+  console.error(error.message);
+  process.exit(2);
+}
+const flag = name => options[name] === true;
+const option = name => options[name];
 
 const subjects = {
   saas: [["alice", 1], ["bob", 2], ["vera", 3], ["carol", 4], ["dave", 5]],
@@ -58,8 +65,8 @@ const units = [
 
 function run(program, args, { cwd = root, env = {}, timeout = 180_000, allowFail = false } = {}) {
   const result = spawnSync(program, args, { cwd, encoding: "utf8", env: { ...process.env, ...env }, timeout, maxBuffer: 16 * 1024 * 1024 });
-  assert.equal(result.error, undefined, `${program} 시작 실패: ${result.error?.message}`);
-  if (!allowFail) assert.equal(result.status, 0, `${program} ${args.join(" ")} 실패:\n${result.stdout}\n${result.stderr}`);
+  if (result.error) throw new Error(`Subprocess failed to execute (${result.error.code ?? "unknown"})`);
+  if (!allowFail && result.status !== 0) throw new Error(`Subprocess failed (exit ${result.status ?? "signal"})`);
   return allowFail ? result : result.stdout.trim();
 }
 
@@ -146,6 +153,8 @@ async function runUnit(unit, ctx) {
   const schema = `aip_expr_${unit.app}_${unit.lang}_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
   const names = subjects[unit.app].map(([n]) => n);
   const tokens = authMaterial(work, names);
+  const secrets = [ctx.dsn, ...Object.values(tokens)];
+  const redact = text => redactEvidence(text, secrets);
   const appPath = join(appDir, unit.definition);
   const configPath = join(work, "service.json");
   const config = {
@@ -196,20 +205,24 @@ async function runUnit(unit, ctx) {
       result = run("python3", [join(work, unit.scenario)], { cwd: work, env: { ...scenarioEnv, PYTHONPATH: `${join(root, "product/python")}:${work}` }, timeout: 240_000, allowFail: true });
     }
     out.push(...scenarioResults(label, result.stdout, result.status, required));
-    if (process.env.AIP_EXPR_VERBOSE) console.error(result.stderr);
+    if (process.env.AIP_EXPR_VERBOSE) console.error(redact(result.stderr));
     return out;
   } catch (error) {
-    out.push({ unit: label, status: "FAIL", name: "harness", detail: String(error.message).split("\n").slice(0, 6).join(" | ") });
+    out.push({ unit: label, status: "FAIL", name: "harness", detail: redact(error.message).split("\n").slice(0, 6).join(" | ") });
     return out;
   } finally {
     try {
       if (service) {
         await stopService(service.child);
-        if (process.env.AIP_EXPR_VERBOSE) console.error(service.log());
+        if (process.env.AIP_EXPR_VERBOSE) console.error(redact(service.log()));
       }
     } finally {
       const cleanup = run("psql", [ctx.dsn, "-X", "-v", "ON_ERROR_STOP=1", "-q", "-c", `DROP SCHEMA IF EXISTS ${schema} CASCADE`], { allowFail: true });
       if (cleanup.status !== 0) out.push({ unit: label, status: "FAIL", name: "schema-cleanup", detail: "test schema cleanup failed" });
+      for (const row of out) {
+        row.name = redact(row.name);
+        row.detail = redact(row.detail);
+      }
     }
   }
 }
@@ -217,7 +230,7 @@ async function runUnit(unit, ctx) {
 const only = option("--app");
 const onlyLang = option("--lang");
 const selected = units.filter((u) => (!only || u.app === only) && (!onlyLang || u.lang === onlyLang));
-if ((flag("--app") && !only) || (flag("--lang") && !onlyLang) || selected.length === 0) {
+if (selected.length === 0) {
   console.error("No matching app/language unit; check --app and --lang");
   process.exit(2);
 }
@@ -229,8 +242,6 @@ try {
   const binary = process.env.AIP_BIN ?? join(targetDir, "debug/aip");
   if (!existsSync(binary)) run("cargo", ["build", "-p", "aip-cli", "--bin", "aip"], { timeout: 600_000 });
   assert.ok(existsSync(tsc), `${tsc} 없음: npm ci --prefix spikes/spike-0-ts --ignore-scripts 필요`);
-  pg = await startPostgres();
-  const version = psql(pg.dsn, "select version()");
   const revision = run("git", ["rev-parse", "HEAD"]);
   const dirty = Boolean(run("git", ["status", "--porcelain"]));
   const binaryHash = createHash("sha256");
@@ -238,6 +249,11 @@ try {
   const binarySha256 = binaryHash.digest("hex");
   const binaryVersion = run(binary, ["--version"]);
   const binaryBuild = run(binary, ["--version", "--verbose"]);
+  const evidence = buildEvidence(revision, dirty, binaryBuild);
+  requireBuildEvidence(evidence, flag("--require-clean-build"));
+  if (!evidence.eligible) console.error("Diagnostic run only: checkout is dirty or reported build commit differs");
+  pg = await startPostgres();
+  const version = psql(pg.dsn, "select version()");
   const results = [];
   for (const unit of selected) {
     const rows = await runUnit(unit, { binary, dsn: pg.dsn, temp });
@@ -250,13 +266,19 @@ try {
   console.log(`DSN 대상: ${pg.container ? "전용 테스트 컨테이너" : "AIP_TEST_DATABASE_URL"}`);
   console.log(`revision: ${revision}${dirty ? " (+dirty)" : ""}, ${binaryVersion}, binary sha256=${binarySha256}, HTTP=aip service serve, SDK=@aip/sdk(tarball 설치)+python aip_sdk`);
   console.log(`합계: PASS ${count("PASS")} / FAIL ${count("FAIL")} / SKIP ${count("SKIP")}`);
-  if (option("--json")) writeFileSync(option("--json"), JSON.stringify({ revision, dirty, binarySha256, binaryVersion, binaryBuild, version, units: selected.map(u => u.label ?? `${u.app}/${u.lang}`), requiredScenarios: Object.fromEntries(selected.map(u => { const label = u.label ?? `${u.app}/${u.lang}`; return [label, requiredScenarios[label]]; })), results }, null, 2));
+  if (option("--json")) writeFileSync(option("--json"), JSON.stringify({ revision, dirty, binarySha256, binaryVersion, binaryBuild, evidence, version, units: selected.map(u => u.label ?? `${u.app}/${u.lang}`), requiredScenarios: Object.fromEntries(selected.map(u => { const label = u.label ?? `${u.app}/${u.lang}`; return [label, requiredScenarios[label]]; })), results }, null, 2));
   if (count("FAIL") > 0 || count("PASS") === 0) exitCode = 1;
 } catch (error) {
-  console.error(error.stack ?? error);
+  console.error(redactEvidence(error.message ?? error, [pg?.dsn, process.env.AIP_TEST_DATABASE_URL]));
   exitCode = 2;
 } finally {
-  if (pg?.container && !flag("--keep-pg")) run("docker", ["rm", "-f", pg.container], { allowFail: true });
-  rmSync(temp, { recursive: true, force: true });
+  try {
+    if (pg?.container && !flag("--keep-pg")) {
+      const cleanup = run("docker", ["rm", "-f", pg.container], { allowFail: true });
+      if (cleanup.status !== 0) { console.error("Test container cleanup failed"); exitCode = 2; }
+    }
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
 }
 process.exit(exitCode);
