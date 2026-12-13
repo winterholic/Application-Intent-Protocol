@@ -136,6 +136,118 @@ fn create_value_type(facts: &Value, ty: &str, wire: IdWire) -> String {
     }
 }
 
+// Shared member selection for the generated Create/Compose types and local
+// catalog. Keep declaration order because the binding bytes are fingerprinted.
+fn create_fields(rf: &Value) -> Vec<String> {
+    rf["exposeCreate"]["fields"].as_array().into_iter().flatten().filter_map(|value| value.as_str().map(str::to_owned)).collect()
+}
+
+fn optional_create_fields(rf: &Value, allowed: &[String]) -> Vec<String> {
+    allowed.iter().filter(|field| rf["fields"][field.as_str()]["ty"].as_str().unwrap().ends_with('?')).cloned().collect()
+}
+
+fn compose_constant_fields(rf: &Value, allowed: &[String]) -> Vec<String> {
+    allowed
+        .iter()
+        .filter(|field| {
+            let ty = rf["fields"][field.as_str()]["ty"].as_str().unwrap();
+            !(ty.starts_with("Ref<") || ty.starts_with("Id<"))
+        })
+        .cloned()
+        .collect()
+}
+
+fn compose_sources(decl: &Value) -> Vec<(String, &str)> {
+    decl["sources"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|source| {
+            let path = source["path"]["segs"].as_array()?.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(".");
+            Some((path, source["ty"].as_str()?))
+        })
+        .collect()
+}
+
+fn create_id_output(rf: &Value, resource: &str) -> String {
+    if rf["fields"].get("id").is_some() { format!("Id<\"{resource}\">") } else { "null".to_owned() }
+}
+
+fn write_field_descriptors(facts: &Value, rf: &Value, allowed: &[String], wire: IdWire) -> Value {
+    Value::Object(
+        allowed
+            .iter()
+            .map(|name| {
+                let field = &rf["fields"][name.as_str()];
+                let ty = field["ty"].as_str().unwrap();
+                (name.clone(), serde_json::json!({"ty":ty,"tsType":create_value_type(facts, ty, wire)}))
+            })
+            .collect(),
+    )
+}
+
+/// Local author projection of the generated create type, not a runtime grant.
+pub fn create_contract_descriptors(facts: &Value, wire: IdWire) -> Value {
+    let mut items = serde_json::Map::new();
+    for (resource, rf) in facts["resources"].as_object().into_iter().flatten() {
+        if rf["exposeCreate"].is_null() {
+            continue;
+        }
+        let allowed = create_fields(rf);
+        items.insert(
+            resource.clone(),
+            serde_json::json!({
+                "idOutput":create_id_output(rf, resource),
+                "fields":write_field_descriptors(facts, rf, &allowed, wire),
+                "optional":optional_create_fields(rf, &allowed)
+            }),
+        );
+    }
+    Value::Object(items)
+}
+
+/// Local author projection of the generated compose type. No policy expressions.
+pub fn compose_contract_descriptors(facts: &Value, wire: IdWire) -> Value {
+    let mut items = serde_json::Map::new();
+    let resources = &facts["resources"];
+    for (resource, rf) in resources.as_object().into_iter().flatten() {
+        let cp = &rf["exposeCompose"];
+        if cp.is_null() {
+            continue;
+        }
+        let mut creates = serde_json::Map::new();
+        for (target, decl) in cp["creates"].as_object().into_iter().flatten() {
+            let target_rf = &resources[target.as_str()];
+            let allowed = create_fields(target_rf);
+            let sources: serde_json::Map<String, Value> = compose_sources(decl)
+                .into_iter()
+                .map(|(path, ty)| (path, serde_json::json!({"ty":ty,"tsType":create_value_type(facts, ty, wire)})))
+                .collect();
+            creates.insert(
+                target.clone(),
+                serde_json::json!({
+                    "idOutput":create_id_output(target_rf, target),
+                    "fields":write_field_descriptors(facts, target_rf, &allowed, wire),
+                    "optional":optional_create_fields(target_rf, &allowed),
+                    "sources":sources,
+                    "constants":compose_constant_fields(target_rf, &allowed)
+                }),
+            );
+        }
+        let input = if wire == IdWire::Legacy { "string".to_owned() } else { format!("Id<\"{resource}\">") };
+        items.insert(
+            resource.clone(),
+            serde_json::json!({
+                "idInput":input,"idOutput":format!("Id<\"{resource}\">"),
+                "maxRows":cp["bulkMaxRows"].as_i64().unwrap_or(1),
+                "transitions":cp["transitions"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>(),
+                "self":!cp["selfRow"].is_null(),"creates":creates
+            }),
+        );
+    }
+    Value::Object(items)
+}
+
 fn union_of(items: impl IntoIterator<Item = String>) -> String {
     let items: Vec<String> = items.into_iter().map(|x| format!("\"{x}\"")).collect();
     if items.is_empty() {
@@ -157,7 +269,7 @@ fn push_write_contract(s: &mut String, facts: &Value, wire: IdWire) {
     writeln!(s, "\nexport const bundleLimits = {{ maxOps: {BUNDLE_MAX_OPS}, maxRows: {BUNDLE_MAX_ROWS}, maxSteps: {COMPOSE_MAX_STEPS} }} as const;")
         .unwrap();
     // 이 resource가 호출자에게 돌려줄 수 있는 id 타입. `id` 열이 없는 비공개 관계 테이블은 null이다.
-    let id_out = |res: &str| if resources[res]["fields"].get("id").is_some() { format!("Id<\"{res}\">") } else { "null".to_string() };
+    let id_out = |res: &str| create_id_output(&resources[res], res);
     let fields_of = |res: &str, names: &[String]| -> String {
         names
             .iter()
@@ -168,10 +280,9 @@ fn push_write_contract(s: &mut String, facts: &Value, wire: IdWire) {
     if !creates.is_empty() {
         s.push_str("export interface CreateContract {\n");
         for (res, rf) in &creates {
-            let allowed: Vec<String> =
-                rf["exposeCreate"]["fields"].as_array().unwrap().iter().filter_map(|x| x.as_str().map(str::to_string)).collect();
+            let allowed = create_fields(rf);
             // 비워 둘 수 있는 것은 null을 받는 필드뿐이다. 필수 필드를 빼면 서버가 BAD_VALUE로 거절한다.
-            let optional: Vec<String> = allowed.iter().filter(|f| rf["fields"][f.as_str()]["ty"].as_str().unwrap().ends_with('?')).cloned().collect();
+            let optional = optional_create_fields(rf, &allowed);
             writeln!(
                 s,
                 "  \"{res}\": {{ idOutput: {}; fields: {{ {} }}; optional: {} }};",
@@ -191,36 +302,13 @@ fn push_write_contract(s: &mut String, facts: &Value, wire: IdWire) {
             let input = if wire == IdWire::Legacy { "string".into() } else { format!("Id<\"{res}\">") };
             let mut creates_ts = vec![];
             for (target, decl) in cp["creates"].as_object().into_iter().flatten() {
-                let allowed: Vec<String> = resources[target.as_str()]["exposeCreate"]["fields"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|x| x.as_str().map(str::to_string))
-                    .collect();
+                let allowed = create_fields(&resources[target.as_str()]);
                 // 값 출처는 서버가 선언한 대상 행 경로뿐이다. 타입은 그 경로의 필드 타입이다.
-                let sources: Vec<String> = decl["sources"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|src| {
-                        let path = src["path"]["segs"].as_array()?.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(".");
-                        Some(format!("\"{path}\": {};", create_value_type(facts, src["ty"].as_str()?, wire)))
-                    })
-                    .collect();
+                let sources: Vec<String> =
+                    compose_sources(decl).into_iter().map(|(path, ty)| format!("\"{path}\": {};", create_value_type(facts, ty, wire))).collect();
                 // 참조 필드는 상수를 받지 않는다(서버가 VALUE_SOURCE_NOT_ALLOWED로 거절한다).
-                let constants: Vec<String> = allowed
-                    .iter()
-                    .filter(|f| {
-                        let ty = resources[target.as_str()]["fields"][f.as_str()]["ty"].as_str().unwrap();
-                        !(ty.starts_with("Ref<") || ty.starts_with("Id<"))
-                    })
-                    .cloned()
-                    .collect();
-                let optional: Vec<String> = allowed
-                    .iter()
-                    .filter(|f| resources[target.as_str()]["fields"][f.as_str()]["ty"].as_str().unwrap().ends_with('?'))
-                    .cloned()
-                    .collect();
+                let constants = compose_constant_fields(&resources[target.as_str()], &allowed);
+                let optional = optional_create_fields(&resources[target.as_str()], &allowed);
                 creates_ts.push(format!(
                     "\"{target}\": {{ idOutput: {}; fields: {{ {} }}; optional: {}; sources: {{ {} }}; constants: {} }}",
                     id_out(target),
