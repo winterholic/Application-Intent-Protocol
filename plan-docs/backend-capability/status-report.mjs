@@ -4,20 +4,38 @@ import { validateCrosswalk } from "./check-crosswalk.mjs";
 
 const validStates = new Set(["OPEN", "IN_PROGRESS", "IMPLEMENTED_UNVERIFIED", "BLOCKED_DECISION", "BLOCKED_ENV", "VERIFIED_PENDING_REVIEW", "DONE", "RESOLVED_BY_DESIGN"]);
 
+const closedStates = new Set(["DONE", "RESOLVED_BY_DESIGN"]);
+
+function breakdown(tasks) {
+  const counts = Object.fromEntries([...validStates].map(state => [state, 0]));
+  for (const task of tasks) counts[task.status]++;
+  const closed = counts.DONE + counts.RESOLVED_BY_DESIGN;
+  return { total: tasks.length, closed, remaining: tasks.length - closed, counts };
+}
+
+function groupBy(tasks, key) {
+  const groups = new Map();
+  for (const task of tasks) {
+    const value = task[key];
+    if (!groups.has(value)) groups.set(value, []);
+    groups.get(value).push(task);
+  }
+  return Object.fromEntries([...groups].sort(([a], [b]) => a.localeCompare(b, "en")).map(([name, rows]) => [name, breakdown(rows)]));
+}
+
 // Progress is a task ledger, not a measured product-support percentage.
 export function summarize(matrix, backlog, crosswalk) {
   const mapping = validateCrosswalk(matrix, backlog, crosswalk);
-  const tasks = [...backlog.matchAll(/^- \[([ x])\] \*\*([A-Z]+-\d+) \[P[0-3]\] (.*?)\*\*/gm)].map(([, mark, id, title]) => {
+  const tasks = [...backlog.matchAll(/^- \[([ x])\] \*\*([A-Z]+-\d+) \[(P[0-3])\] (.*?)\*\*/gm)].map(([, mark, id, priority, title]) => {
     const status = title.match(/\[([A-Z_]+)\]$/u)?.[1] ?? "OPEN";
     if (!validStates.has(status)) throw new Error(`unknown state: ${id} ${status}`);
-    if ((mark === "x") !== (status === "DONE" || status === "RESOLVED_BY_DESIGN")) {
+    if ((mark === "x") !== closedStates.has(status)) {
       throw new Error(`checkbox/status mismatch: ${id}`);
     }
-    return { id, status, title: title.replace(/ \[[A-Z_]+\]$/u, "") };
+    return { id, group: id.split("-")[0], priority, status, title: title.replace(/ \[[A-Z_]+\]$/u, "") };
   });
   if (tasks.length !== mapping.tasks) throw new Error("task state parser omitted rows");
-  const counts = Object.fromEntries([...validStates].map(state => [state, 0]));
-  for (const task of tasks) counts[task.status]++;
+  const totals = breakdown(tasks);
   const byId = new Map(tasks.map(task => [task.id, task]));
   const legacy = [...crosswalk.matchAll(/^\| ([A-J]\d{2}) \| ([^|]+) \| ([^|]+) \|/gm)].map(([, id, name, links]) => ({
     id, name: name.trim(), relatedTasks: links.trim().split(/,\s*/u).map(ref => ({ id: ref, status: byId.get(ref).status })),
@@ -25,7 +43,8 @@ export function summarize(matrix, backlog, crosswalk) {
   }));
   return {
     denominators: { historicalCapabilities: mapping.legacy, backlogTasks: mapping.tasks },
-    counts, additionalTasks: mapping.unlinkedTasks, legacy, tasks,
+    counts: totals.counts, totals, byGroup: groupBy(tasks, "group"), byPriority: groupBy(tasks, "priority"),
+    additionalTasks: mapping.unlinkedTasks, legacy, tasks,
     note: "Related work and completion are not a product support score; check adapter, SDK and exact-SHA runtime evidence separately."
   };
 }
