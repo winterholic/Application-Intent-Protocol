@@ -22,3 +22,7 @@ test("unknown and duplicate task references fail closed", () => {
 test("denominator drift is not silently accepted", () => {
   assert.throws(() => validateCrosswalk(matrix, backlog + "\n- [ ] **TEST-127 [P1] item**", crosswalk), /denominator changed/);
 });
+
+test("a capability label must match the historical matrix", () => {
+  assert.throws(() => validateCrosswalk(matrix, backlog, crosswalk.replace("| A01 | feature |", "| A01 | different feature |")), /capability name mismatch: A01/);
+});
