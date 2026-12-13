@@ -683,9 +683,7 @@ async fn mysql_message_queue_leases_retries_dead_letters_and_expires() {
     assert!(store.nack_after(&mut conn, &lease, "POISON", 0).await.unwrap());
     let page = store.dead_letters_after(&mut conn, "owner-a", "corrupt", None, 100).await.unwrap();
     assert_eq!(page.items[0].payload, serde_json::Value::Null);
-    harness
-        .sql(format!("UPDATE `{META}`.aip_message_queue SET payload=JSON_OBJECT('blob',REPEAT('x',1048576)) WHERE id='{}'", lease.id))
-        .await;
+    harness.sql(format!("UPDATE `{META}`.aip_message_queue SET payload=JSON_OBJECT('blob',REPEAT('x',1048576)) WHERE id='{}'", lease.id)).await;
     assert_eq!(store.dead_letters_after(&mut conn, "owner-a", "corrupt", None, 100).await.unwrap_err(), MessageError::PayloadTooLarge);
 
     // A caller-owned transaction must not publish a lease if its enclosing write rolls back.
