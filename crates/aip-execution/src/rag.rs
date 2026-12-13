@@ -1025,6 +1025,7 @@ fn validate_document(owner: &str, document_id: &str, source: &str, text: &str, c
         || source.len() > 2048
         || source.contains('\0')
         || text.trim().is_empty()
+        || text.contains('\0')
         || text.len() > corpus.max_document_bytes
     {
         return Err(RagError::InvalidInput);
