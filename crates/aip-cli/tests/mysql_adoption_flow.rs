@@ -524,10 +524,14 @@ async fn external_mysql_adoption_binding_serving_and_drift() {
         setup.query_first(format!("SELECT COUNT(*) FROM `{META}`.`aip_audit` WHERE request_key = 'cli-finish-1' AND actor_id = 1")).await.unwrap();
     assert_eq!(audited, Some(1), "one audit row, written with the change");
 
-    // What the adapter does not implement is refused by name, and nothing was written.
+    // Compose is implemented for declared exposures. Note declares none, so
+    // the exposure check must refuse it before any execution or adapter planning.
     let (_, refused) =
         http(&address, "POST", "/apply", Some(&user1), &fingerprint, &json!({"key": "k", "request": {"compose": "Note", "steps": []}})).await;
-    assert_eq!(refused["code"], "WIRE.ADAPTER_UNSUPPORTED", "{refused}");
+    assert_eq!(refused["code"], "WIRE.NOT_EXPOSED", "{refused}");
+    let refused_audits: Option<i64> =
+        setup.query_first(format!("SELECT COUNT(*) FROM `{META}`.`aip_audit` WHERE request_key = 'k'")).await.unwrap();
+    assert_eq!(refused_audits, Some(0), "undeclared compose must not write an audit row");
 
     // A forged or revoked identity gets nothing.
     let (_, forged) = http(&address, "POST", "/read", Some("not.a.token"), &fingerprint, &recruitments).await;
