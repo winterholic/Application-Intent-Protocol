@@ -95,6 +95,16 @@ impl SpanStatusCode {
         }
     }
 
+    /// AIP can return a failed application envelope with HTTP 200. Preserve
+    /// the transport status attribute while marking the span as a failure.
+    pub fn from_request_outcome(status: Option<u16>, application_failed: bool) -> Self {
+        if application_failed {
+            Self::Error
+        } else {
+            Self::from_http_status(status)
+        }
+    }
+
     /// Map durable job outcome state to OTLP SpanStatusCode.
     /// "SUCCEEDED" -> Ok (1)
     /// "FAILED" | "CANCELLED" -> Error (2)
