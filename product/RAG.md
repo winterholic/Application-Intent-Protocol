@@ -12,11 +12,11 @@
   "embedding_providers":[{
     "name":"documents","endpoint":"https://models.example.com/v1/embeddings",
     "model":"deployment-embedding-model","api_key_env":"AIP_EMBEDDING_KEY",
-    "timeout_ms":10000,"max_batch_items":16
+    "timeout_ms":10000,"max_batch_items":16,"max_in_flight":8
   }],
   "answer_providers":[{
     "name":"assistant","endpoint":"https://models.example.com/v1/chat/completions",
-    "model":"deployment-answer-model","api_key_env":"AIP_ANSWER_KEY","timeout_ms":15000
+    "model":"deployment-answer-model","api_key_env":"AIP_ANSWER_KEY","timeout_ms":15000,"max_in_flight":8
   }],
   "corpora":[{
     "name":"manuals","embedding_provider":"documents","answer_provider":"assistant",
@@ -51,15 +51,17 @@ await client.rag.delete("manuals", "return-policy-v1");
 
 ## 영속성과 실행 경계
 
-기본 저장소는 PostgreSQL JSONB vector와 실행 엔진의 exact cosine 검색이다. pgvector 설치가 필요 없으며 owner·corpus 조건을 저장소 조회에 적용한다. 문서 재색인은 기존 chunk와 transaction으로 교체한다. corpus 용량 확인과 교체는 advisory transaction lock으로 직렬화한다. embedding profile이 달라진 문서는 재색인 전 검색에서 거부한다. 교체형 저장소에서도 반환된 owner·corpus를 엔진이 다시 검사한다. 문서 청크 상한은 반복 청크를 할당하기 전에 검사하고, 각 embedding batch의 결과 개수가 입력과 다르면 색인을 중단한다. 검색 전용 corpus의 답변 요청은 embedding 호출 전에 거부한다.
+기본 저장소는 PostgreSQL JSONB vector와 실행 엔진의 exact cosine 검색이다. pgvector 설치가 필요 없으며 owner·corpus 조건을 저장소 조회에 적용한다. 문서 재색인은 기존 chunk와 transaction으로 교체한다. corpus 용량 확인과 교체는 advisory transaction lock으로 직렬화한다. embedding profile이 달라진 문서는 재색인 전 검색에서 거부한다. 교체형 저장소에서도 반환된 owner·corpus를 엔진이 다시 검사한다. 문서 청크 상한은 반복 청크를 할당하기 전에 검사하고, 각 embedding batch의 결과 개수·차원·유한성·정규화 가능성을 다음 batch 요청 전에 검사하여 잘못된 응답 이후의 외부 호출과 색인을 중단한다. 검색 전용 corpus의 답변 요청은 embedding 호출 전에 거부한다.
 
 서비스는 앱 schema 이름에서 파생한 aip_infra_<digest> schema에 저장하여 앱 migration 구조 지문에 인프라 테이블을 섞지 않는다. 별도 schema의 백업·삭제와 전용 RAG pool의 연결 예산은 [인프라 운영 경계](INFRASTRUCTURE.md)를 따른다.
 
-엔진 상한은 차원 4096, corpus 100,000 chunks와 총 20,000,000 vector 값, topK 100, chunk 2048 Unicode 문자, 문서 4MiB다. 실제 설정은 더 작게 둔다. HTTP 본문은 기존 1MiB, SDK 색인 text는 900KiB다. JSON escaping이 많은 내용은 HTTP 한도에 먼저 도달할 수 있다. embedding batch 최대 32개, 제공자 응답 8MiB, 답변 토큰 최대 4096이다. max_prompt_tokens는 tokenizer 측정치가 아니라 고정 template 여유 1024와 UTF-8 byte 수를 사용하는 보수적 예산이다.
+엔진 상한은 차원 4096, corpus 100,000 chunks와 총 20,000,000 vector 값, topK 100, chunk 2048 Unicode 문자, 문서 4MiB다. 실제 설정은 더 작게 둔다. HTTP 본문은 기존 1MiB, SDK 색인 text는 900KiB다. JSON escaping이 많은 내용은 HTTP 한도에 먼저 도달할 수 있다. embedding batch 최대 32개, 입력당 8192 UTF-8 bytes 및 한 요청당 256KiB, 제공자 응답 8MiB, 답변 토큰 최대 4096이다. OpenAI-compatible named provider별 `max_in_flight`(기본 8, 1~64)를 적용하며 포화 시 `WIRE.LIMIT_EXCEEDED`를 반환하고 대기열을 늘리지 않는다. HTTP timeout은 `WIRE.REQUEST_TIMEOUT`으로 구별한다. 취소 후 로컬 슬롯은 회수되지만 원격 제공자의 실행·과금 취소는 보장하지 않으며, 제한은 프로세스·provider 인스턴스별 동시 호출 수이지 전역 token/금액 예산이 아니다. max_prompt_tokens는 tokenizer 측정치가 아니라 고정 template 여유 1024와 UTF-8 byte 수를 사용하는 보수적 예산이다.
 
 검색은 owner 영역의 제한된 전체 chunk를 읽고 점수를 계산한다. 점수 계산은 64개마다 scheduler에 양보하고 기한을 검사하며 상위 topK만 유지해 전체 corpus 정렬을 피한다. ANN, hybrid/BM25, reranker, GraphRAG, 자동 데이터 동기화는 구현하지 않았다. 큰 corpus나 특수 모델에는 RagStore, EmbeddingProvider, AnswerProvider, RagAuthorizer를 서버에서 교체한다. JS/TS·Python 파서나 모델은 신뢰한 서버 bridge에 연결할 수 있지만 sandbox worker에 ctx.rag를 자동 주입하지는 않는다.
 
 HTTP 실행은 worker 동시 quota와 제공자·전체 기한을 적용한다. 실행 전후 principal과 배포 상태를 검사해 처리 중 폐기된 신원에 결과를 반환하지 않는다. 색인·삭제가 커밋된 뒤 인증 폐기나 응답 유실이 일어날 수 있다. 외부 embedding 비용과 DB commit은 단일 transaction이 아니며 외부 요청의 exactly-once를 보장하지 않는다.
+
+선택된 검색 결과는 반환 직전에, 답변용 출처는 생성 호출 전후에 owner·corpus·profile·문서 ID·chunk index·원문·출처를 다시 확인한다. PostgreSQL은 선택된 chunk만 단일 SQL snapshot에서 확인하고 메모리 저장소도 해당 key만 조회한다. 불일치 시 기존 `WIRE.DB_UNAVAILABLE`로 실패하며 오래된 답변을 그대로 반환하지 않는다. 엔진 authorizer도 반환 전, 답변 provider 호출 전, 색인 저장 전에 재검사한다. 이 검사는 시점 단위이며 마지막 확인 이후의 변경까지 막는 분산 잠금이나 이미 전송된 provider 데이터를 회수하는 기능은 아니다. 겹친 색인/삭제의 최종 순서, 외부 저장소의 일관성은 별도 경계다.
 
 검색 문서는 신뢰하지 않는 JSON data로 모델에 전달하고 tool 실행 권한을 주지 않는다. 출처는 검색한 문서 참조이며 답변의 사실성·인용 정확성·prompt injection 완전 차단을 증명하지 않는다. 실제 사용자 데이터 평가와 제공자의 데이터 보존 정책은 배포에서 확인한다.
 
