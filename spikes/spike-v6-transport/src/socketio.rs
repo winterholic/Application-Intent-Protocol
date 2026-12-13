@@ -390,7 +390,7 @@ where
                         connected_token = Some(token.to_owned());
                         socket_sid = Some(sid.clone());
                         let ack_deadline = connect_limit.min(life_by).min(token_by.unwrap_or(life_by));
-                        match tokio::time::timeout_at(ack_deadline, send_text(&mut socket, format!("40{}", json!({"sid": sid}")))).await {
+                        match tokio::time::timeout_at(ack_deadline, send_text(&mut socket, format!("40{}", json!({"sid": sid})))).await {
                             Ok(result) => result?,
                             Err(_) => return Ok(()),
                         }
