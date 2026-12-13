@@ -221,23 +221,23 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 
 | 기존 ID | 기능 | 과거 판정 | 신규 작업 연결 | 최신 실행 증거 |
 | --- | --- | --- | --- | --- |
-| A01 | CRUD | 부분 | DATA-20/21, APP-01 | 부분 실행 증거: V14/V16 — actual writes and protected physical delete |
+| A01 | CRUD | 부분 | DATA-20/21, APP-01 | 부분 실행 증거: V14/V16 — actual writes and protected physical delete; V20 — installed app CRUD/recovery paths |
 | A02 | 관계 조회 | 지원 | DATA-08/10 | 미검증 |
 | A03 | 조건·집계 | 부분 | DATA-01~07/14~16 | 미검증 |
-| A04 | 검색·필터 | 부분 | DATA-12/13 | 미검증 |
+| A04 | 검색·필터 | 부분 | DATA-12/13 | 부분 실행 증거: V18 — PG token search and visibility |
 | A05 | 정렬·페이지 | 지원 | DATA-09/11 | 미검증 |
-| A06 | Bulk | 부분 | DATA-20 | 부분 실행 증거: V11 — bundle/compose only; full bulk oracle not inferred |
+| A06 | Bulk | 부분 | DATA-20 | 부분 실행 증거: V11 — bundle/compose only; full bulk oracle not inferred; V18/V20 — failing bundles and two-row crash rollback |
 | A07 | 검증·변환 | 부분 | DATA-17/18/23 | 미검증 |
-| A08 | 트랜잭션 | 지원 | EXEC-03/07, APP-03 | 부분 실행 증거: V01/V08/V11 — rollback and commit classifications |
-| A09 | 잠금·CAS | 부분 | EXEC-07, DATA-21 | 부분 실행 증거: V02/V09 — lease and quota CAS, not general lock API |
+| A08 | 트랜잭션 | 지원 | EXEC-03/07, APP-03 | 부분 실행 증거: V01/V08/V11 — rollback and commit classifications; V18/V20 — concurrent and crash atomicity |
+| A09 | 잠금·CAS | 부분 | EXEC-07, DATA-21 | 부분 실행 증거: V02/V09 — lease and quota CAS, not general lock API; V18 — serializable writes and contention |
 | A10 | 캐시 | 부분 | DATA-22 | 부분 실행 증거: V14/V16 — SDK cache only; server cache decision unchanged |
-| A11 | Migration | 지원 | OPS-03~05 | 부분 실행 증거: V01/V12/V14 — migration fences and preserved data |
+| A11 | Migration | 지원 | OPS-03~05 | 부분 실행 증거: V01/V12/V14 — migration fences and preserved data; V17/V20 — PostOrder and two-app migration/rollback |
 | A12 | DB별 차이 | 미지원 | RT-12~14 | 부분 실행 증거: V01/V02 — MySQL vs MariaDB store scope |
-| B01 | 인증·인가 | 지원 | SEC-08 | 부분 실행 증거: V08/V13/V14 — principal/role enforcement |
-| B02 | RBAC/ABAC | 부분 | SEC-03 | 미검증 |
+| B01 | 인증·인가 | 지원 | SEC-08 | 부분 실행 증거: V08/V13/V14 — principal/role enforcement; V19 — real Keycloak/JWKS |
+| B02 | RBAC/ABAC | 부분 | SEC-03 | 부분 실행 증거: V17 — forum group access and moderator checks, not generic RBAC |
 | B03 | 테넌트 격리 | 부분 | SEC-02 | 미검증 |
 | B04 | 리소스 정책 | 지원 | SEC-01~05 | 부분 실행 증거: V08/V14 — operation and settings authority |
-| B05 | 세션·토큰 | 부분 | SEC-05/08/13 | 부분 실행 증거: V03/V08 — rotation, revocation, commit timing |
+| B05 | 세션·토큰 | 부분 | SEC-05/08/13 | 부분 실행 증거: V03/V08 — rotation, revocation, commit timing; V19 — issuer/audience/revoke and file JWKS rotation |
 | B06 | API Key | 미지원 | SEC-06 | 미검증 |
 | B07 | 위임 접근 | 미지원 | SEC-07 | 미검증 |
 | B08 | Rate Limiting | 지원 | SEC-12 | 부분 실행 증거: V15 — principal/route concurrency |
@@ -247,14 +247,14 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 | C01 | 분기 | 부분 | EXEC-05 | 미검증 |
 | C02 | 반복 | 부분 | EXEC-05 | 미검증 |
 | C03 | 데이터 변환 | 확장 | DATA-23, EXEC-12 | 미검증 |
-| C04 | 다단계 업무 | 부분 | EXEC-04, JOB-02/04 | 미검증 |
-| C05 | 상태 머신 | 지원 | EXEC-06, APP-04 | 미검증 |
-| C06 | 업무 규칙 | 부분 | EXEC-06 | 미검증 |
-| C07 | 유효성 검사 | 부분 | DATA-23 | 미검증 |
+| C04 | 다단계 업무 | 부분 | EXEC-04, JOB-02/04 | 부분 실행 증거: V17 — native publish and atomic topic move |
+| C05 | 상태 머신 | 지원 | EXEC-06, APP-04 | 부분 실행 증거: V17 — topic/post visibility transitions |
+| C06 | 업무 규칙 | 부분 | EXEC-06 | 부분 실행 증거: V17 — shared upstream pointer conditions |
+| C07 | 유효성 검사 | 부분 | DATA-23 | 부분 실행 증거: V18/V19 — bounded search and JWT validation |
 | C08 | 승인·반려 | 부분 | JOB-05 | 미검증 |
 | C09 | 재시도 | 지원 | JOB-08 | 부분 실행 증거: V02/V04 — retry budget and unknown refusal |
 | C10 | 보상 작업 | 확장 | JOB-06 | 미검증 |
-| C11 | 멱등성 | 지원 | JOB-01/07 | 부분 실행 증거: V02/V05/V11 — message replay, outbox and commit faults |
+| C11 | 멱등성 | 지원 | JOB-01/07 | 부분 실행 증거: V02/V05/V11 — message replay, outbox and commit faults; V18/V20 — same key and crash replay |
 | C12 | 복합 트랜잭션 | 부분 | EXEC-07, JOB-06/07 | 부분 실행 증거: V08/V11 — same-DB transaction only |
 | C13 | 예외 처리 | 부분 | EXEC-08 | 부분 실행 증거: V04/V11 — known/unknown and registry |
 | D01 | Job Queue | 지원 | JOB-01/12 | 부분 실행 증거: V02 — both store engines |
@@ -294,35 +294,35 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 | G03 | 문서 변환 | 확장 | RT-06 | 미검증 |
 | G04 | CSV/Excel | 확장 | RT-07 | 미검증 |
 | G05 | 대용량 파일 | 부분 | HTTP-03, RT-08/09 | 부분 실행 증거: V09 — multipart and limits; not unlimited transfer |
-| G06 | Streaming | 부분 | HTTP-04/05, RT-01 | 미검증 |
+| G06 | Streaming | 부분 | HTTP-04/05, RT-01 | 부분 실행 증거: V19 — proxied SSE keepalive only, not arbitrary streaming |
 | G07 | 파일 메타데이터 | 지원 | RT-05/08 | 부분 실행 증거: V02/V09 — stored files and ledger |
 | G08 | 파일 접근 제어 | 부분 | RT-05/09, SEC-02 | 부분 실행 증거: V02/V08/V09 — owner/foreign access boundaries |
 | G09 | 저장소 추상화 | 지원 | RT-08/09 | 부분 실행 증거: V09 — MinIO adapter and ledger |
-| H01 | WebSocket | 지원 | RT-01/04 | 미검증 |
-| H02 | SSE | 지원 | RT-01 | 미검증 |
+| H01 | WebSocket | 지원 | RT-01/04 | 부분 실행 증거: V19 — WS Origin/upgrade/first-frame auth |
+| H02 | SSE | 지원 | RT-01 | 부분 실행 증거: V19 — real proxied SSE |
 | H03 | 실시간 알림 | 부분 | RT-03/04 | 미검증 |
 | H04 | 데이터 변경 전달 | 부분 | RT-01 | 미검증 |
 | H05 | 구독·해제 | 부분 | RT-01/02/03 | 미검증 |
 | H06 | 사용자별 전달 | 부분 | RT-03 | 미검증 |
 | H07 | 재연결 | 부분 | RT-02 | 미검증 |
-| I01 | Logging | 부분 | OPS-07 | 미검증 |
+| I01 | Logging | 부분 | OPS-07 | 부분 실행 증거: V19 — preserved/generated request ID, not logging completeness |
 | I02 | Metrics | 부분 | OPS-07/08 | 미검증 |
 | I03 | Tracing | 부분 | OPS-07 | 부분 실행 증거: V06 — request/job trace joins |
-| I04 | Health Check | 지원 | OPS-08/09 | 미검증 |
+| I04 | Health Check | 지원 | OPS-08/09 | 부분 실행 증거: V19 — proxied health and IdP readiness |
 | I05 | Configuration | 지원 | OPS-11 | 미검증 |
 | I06 | Feature Flag | 미지원 | OPS-11 | 미검증 |
-| I07 | 장애 복구 | 부분 | OPS-04/09, JOB-07 | 부분 실행 증거: V01/V04/V10/V12 — distinct recovery fixtures |
+| I07 | 장애 복구 | 부분 | OPS-04/09, JOB-07 | 부분 실행 증거: V01/V04/V10/V12 — distinct recovery fixtures; V20 — two installed apps restart, terminated connections and rollback |
 | I08 | 실행 비용 제한 | 부분 | EXEC-11, DX-05 | 부분 실행 증거: V08/V15 — execution/route limits |
 | I09 | Resource Quota | 부분 | SEC-12, RT-09 | 부분 실행 증거: V09/V15 — reservations and route quota |
 | I10 | 운영 진단 | 부분 | OPS-07/08, DX-03 | 미검증 |
-| I11 | 버전·호환성 | 부분 | OPS-01/02 | 미검증 |
+| I11 | 버전·호환성 | 부분 | OPS-01/02 | 부분 실행 증거: V20 — old SDK rejected after migration and package rollback; coexistence unverified |
 | J01 | 계약 탐색 | 부분 | DX-01/02 | 미검증 |
 | J02 | 기능 카탈로그 | 부분 | DX-01 | 미검증 |
 | J03 | 선언 메타데이터 | 부분 | DX-02 | 미검증 |
-| J04 | 타입 호출 검증 | 지원 | OPS-06, DX-02 | 부분 실행 증거: V14/V16 — installed typed SDK |
+| J04 | 타입 호출 검증 | 지원 | OPS-06, DX-02 | 부분 실행 증거: V14/V16 — installed typed SDK; V20 — installed TS/Python 80 assertions |
 | J05 | 자동 발견 | 부분 | DX-01 | 미검증 |
 | J06 | 선택 최소화 | 부분 | DX-07/08 | 미검증 |
-| J07 | 선택적 정적 분석 | 지원 | DX-05 | 미검증 |
+| J07 | 선택적 정적 분석 | 지원 | DX-05 | 부분 실행 증거: V17 — parser diagnostics and accepted syntax examples |
 | J08 | 선언 일관성 | 부분 | OPS-02, DX-02 | 부분 실행 증거: V11/V16 — registry and generated types |
 | J09 | 중복 구현 탐지 | 미지원 | DX-06 | 미검증 |
 | J10 | AI 생성 로직 검증 | 부분 | DX-07, APP-10 | 미검증 |
@@ -351,6 +351,10 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 | V14 | [150752666199](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/49011816380/job/150752666199) | Linux worker jobs workflow installed SDK and FlaskBB service scenarios | the installed SDK completes authenticated reads, cache, writes and operations for both Id wires; FlaskBB CLI lifecycle: init, install seed, bind, serve, migrate, audit, revoke; settings writes enforce activated management authority and preserve rows on denial | Real PG/HTTP fixtures; does not imply all SDK methods, full framework or application parity. |
 | V15 | [150752666279](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/49011816380/job/150752666279) | `spike-v6-transport` admission unit target | admission::tests::simultaneous_connections_share_one_principal_route_quota | Single-runtime quota regression; distributed quotas unverified. |
 | V16 | [150752666279](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/49011816380/job/150752666279) | FlaskBB parity workflow SDK/HTTP tests | the installed declarations preserve strict typed reads and reject hidden fields; an installed consumer imports the SDK, reads through its cache, and typechecks generated contracts; FlaskBB users delete maps to username lookup plus User.purge; a bound principal blocks the delete | Installed consumer and PG delete fixture; not all SDK or CRUD semantics. |
+| V17 | [150752666324](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/49011816380/job/150752666324) | `spike-v3-write/tests/latest_effect_match.rs`, `spike-v4-worker/tests/write_read_in_transaction.rs`; FlaskBB native-order workflow | selected_child_match_is_serializable_atomic_and_missing_selection_refuses; ctx_data_read_runs_in_the_write_transaction_under_the_callers_read_policy; forum group visibility and unique links; native publish replay; Topic.move atomic/moderator checks; PostOrder migration digest and historical import | Actual PG/FlaskBB fixtures; not a generic role or workflow engine. |
+| V18 | [150752666367](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/49011816380/job/150752666367) | `spikes/spike-v6-transport/tests/concurrency_probe_http.rs`, `internal_upsert_journal.rs`; `spikes/spike-v2-read/tests/full_text.rs` | f1_failing_bundles_leave_nothing_behind_under_concurrency; i1/i2 same-key duplicates; i3 different-request race; i4 lost response replay; n1 increment bounds; e3 unique-create race; internal_upsert_journal_replays_once_and_cannot_be_replayed_by_public_apply; plain_token_search_respects_null_and_row_visibility | 12 selected concurrency probes plus separate full-text/internal-upsert tests; not public upsert approval or all workloads. |
+| V19 | [150752666201](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/49011816380/job/150752666201) | `crates/aip-auth/tests/jwt.rs`; deploy-checks TLS proxy and Keycloak 26.2.5 smoke | file_jwks_rotation_replaces_the_accepted_key; maps_verified_subject_to_existing_actor_and_checks_revocation_each_call; real Keycloak token accepted, wrong issuer/audience/profile/unbound/revoked refused; TLS /health, request IDs, SSE keepalive, WS Origin and first-frame auth | Real fixture IdP, not every provider or complete SDK/browser session recovery. |
+| V20 | [150752665936](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/49011816380/job/150752665936) | `verification/1.0-consumers/run.py`; artifact 16632184207 `independent-consumers.json` | Taskshare TS 22 + Python 16; Stockdesk TS 19 + Python 23 assertions, all pass. Both: SIGKILL after commit replay once; four timed two-row crash attempts with zero partial effects; DB connection termination recovery; restart; migrate preserves counts, old contract denied; reinstall/rollback restores original binding and counts. | Artifact confirms expected/head SHA equal, clean tree, actual binary/installed npm and wheel provenance, PG 17.12. Upgrade baseline pinned but not used in this run; full release gate separate. Not full app parity or general backward compatibility. |
 
 ## 5. 진행·증거 장부
 
@@ -825,3 +829,5 @@ Review at 921917ee, using the unchanged section 3 acceptance conditions and prev
 - Same 99ca4d4 candidate: [DB job 150752666223](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/49011816380/job/150752666223) passed both MySQL 8.4 and MariaDB 11.4 durable store suites 7/7 each, including the simultaneous eight-worker queue, wrong owner, delayed/expired row, and rollback regression; later failed mysql_read_http on stale expectation that /capabilities is unsupported. [macOS 150752666677](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/49011816380/job/150752666677) passed the platform suite. Core log reports only Rust formatting as a verification failure, no new Clippy error. Downloaded release artifact 16633266048 and inspected logs/full-regression.log: sole reported failure was the same mysql_jobs.rs rustfmt hunk. Apply that exact hunk. Update obsolete MySQL capability test to pin observed supported configured-route catalog, authentication, malformed body, schema and marker drift refusal and restoration; retain existing DB assertions. No runtime authorization or wire change. New tests not yet executed; post-full-regression release steps were not reached; no further checklist promotion, RELEASE_BLOCKED retained.
 
 - 2026-12-13 G-01 / G-07 / OPS-12 evidence reconciliation: updated 46 existing audit rows with 16 exact candidate test groups from 99ca4d4, based on individually observed pass lines, not the failed candidate's overall verdict. The other 61 rows remain unverified, including K01/K02. Preserve 23 DONE / 99 IN_PROGRESS / 4 BLOCKED_DECISION; G-01 not closed. 4th candidate 49047957552 targets 436ee4c; this ledger-only follow-up is a different SHA and does not transfer its CI result. No runtime, workflow, release or support change.
+
+- 2026-12-13 G-01/G-07 continuation on 99ca4d4: added 13 audit row links and strengthened 10 previously linked rows with V17–V20 (FlaskBB native-order, stable concurrent probes, real Keycloak TLS, installed independent apps). Independently downloaded artifact 16632184207 and inspected JSON: 80 client assertions across two apps and both languages; exact SHA, clean tree, artifact digests and crash/retry/reinstall/rollback recorded. Existing 107-row audit denominator: 59 partial evidence rows, 48 unverified. No DONE promotion: G-01/G-07 and broader SEC-08/OPS-01/04/06/APP acceptance still require their remaining coverage. Same 23/126 DONE (18.3%). No runtime changes or new CI trigger; 4th candidate remains pinned to 436ee4c.
