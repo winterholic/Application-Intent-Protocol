@@ -454,3 +454,22 @@ test("event watch wakes from idle and retry delays on session change", async () 
     assert.equal(calls, 1);
   }
 });
+
+test("lost enqueue acknowledgement requires an explicit retry with the same key and input", async () => {
+  const calls: unknown[] = [];
+  const client = createJobsClient(async (route, body) => {
+    assert.equal(route, "/jobs/enqueue");
+    calls.push(structuredClone(body));
+    if (calls.length === 1) throw new TypeError("lost acknowledgement");
+    return ok({ run: { id: jobId, operation: "summarize", state: "RUNNING", attempt: 1 } });
+  }, binding);
+  const input = { text: "hello" };
+  const options = { key: "stable-key", delayMs: 50 };
+  await assert.rejects(client.enqueue("summarize", input, options), TypeError);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(await client.enqueue("summarize", input, options), { id: jobId, status: "RUNNING" });
+  assert.deepEqual(calls, [
+    { operation: "summarize", input, key: "stable-key", delayMs: 50 },
+    { operation: "summarize", input, key: "stable-key", delayMs: 50 },
+  ]);
+});
