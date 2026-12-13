@@ -24,7 +24,6 @@ const MAX_LEASE_MS: i64 = 24 * 60 * 60 * 1000;
 const MIN_LEASE_MS: i64 = 100;
 const MAX_DELIVERIES: i32 = 100;
 const MAX_PAGE_SIZE: i64 = 1_000;
-const MAX_BACKOFF_MS: i64 = 30_000;
 const MAX_DLQ_PAGE_BYTES: usize = 1 << 20;
 /// A claim that loses its candidate to another claimer looks again this many times before it reports an empty queue.
 const CLAIM_ATTEMPTS: usize = 8;
@@ -334,12 +333,16 @@ impl MysqlMessageStore {
 
     /// Nacks with capped exponential backoff. The final delivery moves to the dead-letter set.
     pub async fn nack<Q: Queryable>(&self, conn: &mut Q, lease: &MessageLease, error: &str) -> Result<bool, Error> {
-        self.nack_after(conn, lease, error, retry_delay_ms(lease.deliveries)).await
+        self.nack_with_delay(conn, lease, error, None).await
     }
 
     /// Lets the caller's retry policy choose a bounded retry delay explicitly.
     pub async fn nack_after<Q: Queryable>(&self, conn: &mut Q, lease: &MessageLease, error: &str, delay_ms: i64) -> Result<bool, Error> {
-        if error.is_empty() || error.len() > 512 || error.chars().any(char::is_control) || !(0..=MAX_DELAY_MS).contains(&delay_ms) {
+        self.nack_with_delay(conn, lease, error, Some(delay_ms)).await
+    }
+
+    async fn nack_with_delay<Q: Queryable>(&self, conn: &mut Q, lease: &MessageLease, error: &str, delay_ms: Option<i64>) -> Result<bool, Error> {
+        if error.is_empty() || error.len() > 512 || error.chars().any(char::is_control) || delay_ms.is_some_and(|ms| !(0..=MAX_DELAY_MS).contains(&ms)) {
             return Err(Error::InvalidMessage);
         }
         let sql = format!(
@@ -347,10 +350,10 @@ impl MysqlMessageStore {
                available_at = CASE WHEN deliveries >= max_deliveries THEN available_at ELSE {} END, \
                last_error = ?, lease_owner = NULL, lease_token = NULL, lease_until = NULL WHERE {}",
             self.table(),
-            after("?"),
+            after("COALESCE(?, LEAST(30000, 1000 << LEAST(GREATEST(deliveries-1,0),5)))"),
             Self::live()
         );
-        let mut params: Vec<MyValue> = vec![delay_ms.into(), error.into()];
+        let mut params: Vec<MyValue> = vec![delay_ms.map_or(MyValue::NULL, MyValue::Int), error.into()];
         params.extend(Self::live_params(lease)?);
         self.changed(conn, sql, params).await
     }
@@ -521,11 +524,6 @@ fn valid_key(value: &str) -> bool {
 
 fn valid_worker(value: &str) -> bool {
     !value.is_empty() && value.len() <= 256 && !value.chars().any(char::is_control)
-}
-
-fn retry_delay_ms(delivery: i32) -> i64 {
-    let exponent = delivery.saturating_sub(1).clamp(0, 15) as u32;
-    (1_000_i64.saturating_mul(1_i64 << exponent)).min(MAX_BACKOFF_MS)
 }
 
 fn parse_id(value: &str) -> Result<String, Error> {
