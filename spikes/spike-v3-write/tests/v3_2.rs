@@ -217,9 +217,7 @@ async fn v3_2_approval_w0_w1_w2() {
     // With both references visible, the sameScope constraint must still reject mixed clubs.
     for w in [W::W2, W::W0, W::W1] {
         db.batch_execute(&seed).await.unwrap();
-        db.batch_execute(&format!("UPDATE {s}.club SET school_id=1 WHERE id=11; UPDATE {s}.member SET school_id=1 WHERE id=7"))
-            .await
-            .unwrap();
+        db.batch_execute(&format!("UPDATE {s}.club SET school_id=1 WHERE id=11; UPDATE {s}.member SET school_id=1 WHERE id=7")).await.unwrap();
         let got = run(&mut db, &fc, w, &approve_req(w, &[300, 302]), 8).await;
         assert_eq!(got, "WIRE.NOT_SAME_SCOPE", "{w:?}: visible mixed clubs");
         assert_eq!(state(&db).await, base, "{w:?}: no partial mutation");
