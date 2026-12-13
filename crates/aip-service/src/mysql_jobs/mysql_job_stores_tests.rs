@@ -343,7 +343,7 @@ async fn mysql_message_handlers_turn_messages_into_jobs_and_ack_with_the_accepta
     let state = |id: &str| format!("SELECT COUNT(*) FROM `{meta}`.aip_message_queue WHERE id='{id}' AND state='ACKED'");
 
     // An unbound service principal accepts nothing: the message is not even claimed.
-    fixture.runtime.relay_messages("test-relay").await.unwrap();
+    fixture.runtime.relay_messages("test-relay", 0).await.unwrap();
     assert_eq!(fixture.count(jobs("1=1")).await, 0);
     assert_eq!(fixture.count(format!("SELECT deliveries FROM `{meta}`.aip_message_queue WHERE id='{}'", sent.id)).await, 0);
 
@@ -353,7 +353,7 @@ async fn mysql_message_handlers_turn_messages_into_jobs_and_ack_with_the_accepta
         .query_drop(format!("INSERT INTO `{meta}`.aip_principals(issuer,subject,actor_id) VALUES('https://test.example','svc',1)"))
         .await
         .unwrap();
-    fixture.runtime.relay_messages("test-relay").await.unwrap();
+    fixture.runtime.relay_messages("test-relay", 0).await.unwrap();
     assert_eq!(fixture.count(jobs(&format!("operation='handleMessage' AND idempotency_key='message:{}'", sent.id))).await, 1);
     assert_eq!(fixture.count(state(&sent.id)).await, 1, "the message is acknowledged with the job's acceptance");
     assert_eq!(fixture.count(state(&other.id)).await, 0, "another owner's scope is not consumed");
@@ -378,14 +378,14 @@ async fn mysql_message_handlers_turn_messages_into_jobs_and_ack_with_the_accepta
         ))
         .await
         .unwrap();
-    fixture.runtime.relay_messages("test-relay").await.unwrap();
+    fixture.runtime.relay_messages("test-relay", 0).await.unwrap();
     assert_eq!(fixture.count(jobs("operation='handleMessage'")).await, 1, "a redelivery must not create a second job");
     assert_eq!(fixture.count(state(&sent.id)).await, 1);
 
     // A disabled principal stops future messages without a restart, and they stay ready for when it is bound again.
     let later = store.enqueue(&mut conn, new(&svc_owner, "o-3")).await.unwrap();
     fixture.setup.query_drop(format!("UPDATE `{meta}`.aip_principals SET enabled=0 WHERE subject='svc'")).await.unwrap();
-    fixture.runtime.relay_messages("test-relay").await.unwrap();
+    fixture.runtime.relay_messages("test-relay", 0).await.unwrap();
     assert_eq!(fixture.count(jobs("operation='handleMessage'")).await, 1);
     assert_eq!(fixture.count(format!("SELECT deliveries FROM `{meta}`.aip_message_queue WHERE id='{}'", later.id)).await, 0);
 
