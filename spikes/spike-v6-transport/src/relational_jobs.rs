@@ -269,6 +269,70 @@ pub fn sweep_order<T>(items: &[T], start: usize) -> impl Iterator<Item = &T> {
     items[start..].iter().chain(items[..start].iter())
 }
 
+/// Fixed internal labels shared by the native and alternate job supervisors.
+#[derive(Clone, Copy, Debug)]
+pub enum MaintenanceBackend {
+    Postgres,
+    Mysql,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum MaintenanceLane {
+    Claim,
+    Schedule,
+    Outbox,
+    Message,
+    Cleanup,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum MaintenanceOutcome {
+    Completed,
+    Error,
+    Timeout,
+    Cancelled,
+}
+
+struct MaintenanceObservation {
+    backend: MaintenanceBackend,
+    lane: MaintenanceLane,
+    finished: bool,
+}
+
+impl Drop for MaintenanceObservation {
+    fn drop(&mut self) {
+        if !self.finished {
+            crate::metrics::observe_maintenance(self.backend, self.lane, MaintenanceOutcome::Cancelled);
+        }
+    }
+}
+
+/// Observe local supervisor waits, not delivered jobs or remote commit outcomes.
+pub async fn observed_maintenance<T>(
+    backend: MaintenanceBackend,
+    lane: MaintenanceLane,
+    operation: impl std::future::Future<Output = Result<T, &'static str>>,
+) -> Result<T, &'static str> {
+    observed_maintenance_with_budget(backend, lane, MAINTENANCE_BUDGET, operation).await
+}
+
+async fn observed_maintenance_with_budget<T>(
+    backend: MaintenanceBackend,
+    lane: MaintenanceLane,
+    budget: std::time::Duration,
+    operation: impl std::future::Future<Output = Result<T, &'static str>>,
+) -> Result<T, &'static str> {
+    let mut observation = MaintenanceObservation { backend, lane, finished: false };
+    let (result, outcome) = match tokio::time::timeout(budget, operation).await {
+        Ok(Ok(value)) => (Ok(value), MaintenanceOutcome::Completed),
+        Ok(Err(code)) => (Err(code), MaintenanceOutcome::Error),
+        Err(_) => (Err("WIRE.DB_UNAVAILABLE"), MaintenanceOutcome::Timeout),
+    };
+    crate::metrics::observe_maintenance(backend, lane, outcome);
+    observation.finished = true;
+    result
+}
+
 pub async fn bounded_maintenance<T>(operation: impl std::future::Future<Output = Result<T, &'static str>>) -> Result<T, &'static str> {
     maintenance_with_budget(MAINTENANCE_BUDGET, operation).await
 }
