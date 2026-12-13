@@ -332,3 +332,42 @@ async fn default_nack_applies_bounded_exponential_backoff() {
     assert!(is_backed_off);
     assert!(store.claim(&db.client, OWNER, "jobs", "worker-b", 250).await.unwrap().is_none());
 }
+
+#[tokio::test]
+async fn nack_backoff_uses_persisted_deliveries_even_if_lease_metadata_is_forged() {
+    let db = Db::new().await;
+    let store = db.store();
+    store.enqueue(&db.client, message("jobs", "forged-delivery", json!({"n":1}))).await.unwrap();
+    let mut first = store.claim(&db.client, OWNER, "jobs", "worker-a", 10_000).await.unwrap().unwrap();
+    first.deliveries = i32::MAX;
+    assert!(store.nack(&db.client, &first, "TEMPORARY").await.unwrap());
+    let id = uuid::Uuid::parse_str(&first.id).unwrap();
+    let first_delay: bool = db
+        .client
+        .query_one(
+            &format!("SELECT deliveries=1 AND available_at BETWEEN clock_timestamp()+interval '500 milliseconds' AND clock_timestamp()+interval '1100 milliseconds' FROM {}.aip_messages WHERE id=$1", db.schema),
+            &[&id],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert!(first_delay, "forged high count must not increase retry delay");
+    db.client
+        .execute(&format!("UPDATE {}.aip_messages SET available_at=clock_timestamp() WHERE id=$1", db.schema), &[&id])
+        .await
+        .unwrap();
+    let mut second = store.claim(&db.client, OWNER, "jobs", "worker-b", 10_000).await.unwrap().unwrap();
+    second.deliveries = i32::MIN;
+    assert!(!store.nack(&db.client, &first, "STALE").await.unwrap());
+    assert!(store.nack(&db.client, &second, "TEMPORARY").await.unwrap());
+    let second_delay: bool = db
+        .client
+        .query_one(
+            &format!("SELECT deliveries=2 AND available_at BETWEEN clock_timestamp()+interval '1500 milliseconds' AND clock_timestamp()+interval '2100 milliseconds' FROM {}.aip_messages WHERE id=$1", db.schema),
+            &[&id],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert!(second_delay, "forged low count must not shorten retry delay");
+}
