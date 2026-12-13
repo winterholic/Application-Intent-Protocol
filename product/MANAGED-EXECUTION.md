@@ -288,8 +288,8 @@ endpoint마다 `circuit_breaker`를 설정하면 Resilience4j·opossum과 같은
 ```
 
 - 연속 `failure_threshold`회(1회에서 1000회) 연결 실패나 5xx 응답이 나면 `open_ms`(최대 1시간) 동안 그 endpoint로 요청을 보내지 않는다. 5xx 응답 자체는 지금처럼 확장에 status로 돌려준다.
-- 열린 동안의 `ctx.http.call`은 `WIRE.CIRCUIT_OPEN`을 던진다. 요청을 보내지 않은 것이 확실하므로 effect journal에 기록을 남기지 않고, `WIRE.EFFECT_UNKNOWN`과 달리 확장이 잡아서 분기하거나 `throw ctx.retryLater()`로 같은 key를 나중에 다시 보낼 수 있다. 이미 journal에 기록된 같은 key 호출은 circuit과 무관하게 재생된다.
-- `open_ms`가 지나면 요청 하나만 시험으로 보낸다(half-open). 성공하면 닫고, 실패하면 다시 연다. 시험 요청이 끝나지 않으면 `open_ms` 뒤에 다른 시험을 허용한다.
+- 열린 동안의 `ctx.http.call`은 `WIRE.CIRCUIT_OPEN`을 던진다. 요청을 보내지 않은 것이 확실하므로 effect journal에 동일 요청 digest를 보존한 재시도 가능 실패를 기록하며, `WIRE.EFFECT_UNKNOWN`과 달리 확장이 잡아서 분기하거나 `throw ctx.retryLater()`로 같은 key를 나중에 다시 보낼 수 있다. 이미 journal에 기록된 같은 key 호출은 circuit과 무관하게 재생된다.
+- `open_ms`가 지나면 요청 하나만 시험으로 보낸다(half-open). 성공하면 닫고, 실패하면 다시 연다. 시험의 만료는 `open_ms`와 OAuth+API 요청 기한(`timeout_ms`의 두 배) 중 큰 값이다. 전송 전 취소·토큰 발급 실패는 해당 시험을 해제하고, 전송 후 취소는 반개방 회로를 다시 연다. 이미 이전 세대로 넘어간 시험의 결과는 새 상태를 덮지 않는다. 취소는 원격 부작용의 취소를 보장하지 않는다.
 - 상태는 서버 process마다 따로 둔다. 여러 instance가 상태를 공유하지 않는다. 설정값은 요청의 의미를 바꾸지 않으므로 implementation fingerprint에 넣지 않는다.
 
 ### OAuth client credentials
@@ -306,7 +306,7 @@ endpoint가 OAuth 2.0 access token을 요구하면 `oauth2`를 설정한다. Spr
 - client id와 secret은 지정한 환경 변수에서만 읽는다. `auth_method`는 `client_secret_basic`(기본, HTTP Basic)이나 `client_secret_post`(form 필드)다.
 - token endpoint도 API endpoint와 같은 규칙을 거친다. 시작할 때 DNS를 고정하고, HTTPS여야 하며, 사설 주소는 `allow_private_networks`가 있을 때만 허용한다. redirect와 proxy는 따르지 않는다.
 - token은 `expires_in`(없으면 5분, 최대 24시간)보다 30초 먼저 갱신한다. API가 401을 돌려주면 캐시를 버려 다음 호출이 새 token을 받는다. 401 응답 자체는 확장에 그대로 돌려준다.
-- token을 받지 못하면 API 요청을 보내지 않고 `WIRE.INTEGRATION_AUTH_FAILED`를 던진다. `WIRE.CIRCUIT_OPEN`처럼 확정 미전송이므로 journal에 기록을 남기지 않고 같은 key로 다시 보낼 수 있다.
+- token을 받지 못하면 API 요청을 보내지 않고 `WIRE.INTEGRATION_AUTH_FAILED`를 던진다. `WIRE.CIRCUIT_OPEN`처럼 확정 미전송이므로 동일 digest를 보존하는 재시도 가능 실패로 기록하고 같은 key 및 입력으로 다시 보낼 수 있다.
 - `oauth2`를 쓰는 endpoint는 `secret_header_env`로 `authorization` header를 설정할 수 없다. token endpoint·client id·secret digest·scope는 implementation fingerprint에 들어간다. 어느 계정으로 호출하는지가 바뀌기 때문이다.
 - authorization code 흐름(사용자별 token 저장과 refresh)은 지원하지 않는다. 사용자 계정 연동은 앱이 token을 업무 데이터로 저장하고 확장에서 쓰는 방식이 필요하며, 저장 암호화는 아직 제품 기능이 아니다.
 
@@ -339,7 +339,7 @@ endpoint가 OAuth 2.0 access token을 요구하면 `oauth2`를 설정한다. Spr
 **웹훅 수신**
 
 - 서버 route는 설정한 `path`의 POST만 받는다. job 입력 계약은 정확히 `{ body: Text }`여야 하며 원문 UTF-8 본문이 그대로 전달된다. 파싱과 업무 분기는 확장에서 한다.
-- 서명은 받은 바이트 그대로 검증한다. `hmac-sha256`(GitHub·Shopify 계열, hex 또는 `base64:true`), `stripe`(`t=`/`v1=`, 회전 중 여러 v1 허용), `standard-webhooks`(`webhook-id`·`webhook-timestamp`·`webhook-signature`, `whsec_` secret)를 지원한다. 비교는 constant-time이고, 시간 기반 방식은 허용 오차를 넘는 timestamp를 거부한다. 같은 서명 header가 중복되면 거부한다.
+- 서명은 받은 바이트 그대로 검증한다. `hmac-sha256`(GitHub·Shopify 계열, hex 또는 `base64:true`), `stripe`(`t=`/`v1=`, 회전 중 여러 v1 허용), `standard-webhooks`(`webhook-id`·`webhook-timestamp`·`webhook-signature`, `whsec_` secret)를 지원한다. 비교는 constant-time이고, 시간 기반 방식은 허용 오차를 넘는 timestamp를 거부한다. 같은 서명 header가 중복되면 거부한다. 서명 header는 최대 8192바이트, Stripe·Standard Webhooks의 서명 후보는 최대 32개로 제한한다. Standard Webhooks ID는 1~256바이트이며 제어 문자를 허용하지 않는다.
 - job key는 서명된 값에서만 만든다. Standard Webhooks는 `webhook-id`, `stripe`와 `hmac-sha256`은 본문 SHA-256이다. 서명 범위 밖의 delivery header로 key를 만들면 가로챈 요청의 header만 바꿔 job을 복제할 수 있기 때문이다. provider 재전송은 같은 job을 돌려주고, 같은 `webhook-id`에 다른 본문은 `409`로 거부한다.
 - `hmac-sha256`에는 timestamp가 없어 재전송 시간 창이 없다. 같은 본문의 재전송은 job metadata가 남아 있는 동안(결과 만료 후 30일) 같은 job으로 수렴하지만 그 뒤에는 새 job이 된다. 재전송 방어가 중요하면 timestamp를 서명하는 `stripe`·`standard-webhooks` 방식을 쓰거나 handler에서 업무 키로 중복을 막는다.
 - 응답은 provider 재시도 관례를 따른다. 수락 `202`(`{"ok":true,"id":...}`), 서명 실패 `401`, 형식·입력 오류 `400`, 본문 상한 초과 `413`, quota 초과 `429`, DB·주체·배포 문제는 `503`과 `Retry-After`다.
@@ -347,7 +347,7 @@ endpoint가 OAuth 2.0 access token을 요구하면 `oauth2`를 설정한다. Spr
 
 **웹훅 발신 (구독자 URL로 전달)**
 
-`workers.outbound_webhooks`에 `{"name":"subscribers","signing_secret_env":"...","timeout_ms":5000,"max_request_bytes":65536}`을 두고 job에 `access http.subscribers`를 선언하면 `ctx.webhooks.deliver(name, url, payload, key)`로 업무 데이터에 저장된 구독자 URL에 보낸다. 요청은 Standard Webhooks 형식(`webhook-id`·`webhook-timestamp`·`webhook-signature: v1,<base64>`)으로 서명하고, `webhook-id`는 run과 effect key에서 만들어 재시도에도 같다. URL은 매번 DNS를 해석해 공개 주소만 허용하며 사설 주소는 설정으로도 열 수 없다(`allow_loopback`은 개발용). 2xx는 journal에 기록하고 같은 key는 재전송하지 않는다. 거부(`WIRE.DESTINATION_REJECTED`)·비2xx·전송 실패(`WIRE.DELIVERY_FAILED`)는 기록을 지우고 오류를 돌려주므로 확장이 잡거나 `ctx.retryLater()`로 같은 key를 다시 보낼 수 있다. 수신자는 `webhook-id`로 중복을 걸러야 한다. 구독 관리 resource와 자동 비활성화 정책은 앱 선언으로 두고, 아래 정책 예제를 따른다.
+`workers.outbound_webhooks`에 `{"name":"subscribers","signing_secret_env":"...","timeout_ms":5000,"max_request_bytes":65536}`을 두고 job에 `access http.subscribers`를 선언하면 `ctx.webhooks.deliver(name, url, payload, key)`로 업무 데이터에 저장된 구독자 URL에 보낸다. 요청은 Standard Webhooks 형식(`webhook-id`·`webhook-timestamp`·`webhook-signature: v1,<base64>`)으로 서명하고, `webhook-id`는 run과 effect key에서 만들어 재시도에도 같다. URL은 매번 DNS를 해석해 공개 주소만 허용하며 사설 주소는 설정으로도 열 수 없다(`allow_loopback`은 개발용). DNS 결과가 32개를 초과하면 일부만 선택하지 않고 거부한다. HTTP 전송 오류 상세에는 원본 URL, secret query 또는 caller query를 포함하지 않는다. 2xx는 journal에 기록하고 같은 key는 재전송하지 않는다. 거부(`WIRE.DESTINATION_REJECTED`)·비2xx·전송 실패(`WIRE.DELIVERY_FAILED`)는 동일 요청 digest를 보존한 재시도 가능 실패로 기록하고 오류를 돌려주므로 확장이 잡거나 `ctx.retryLater()`로 같은 key 및 입력을 다시 보낼 수 있다. 단, 이전 전송 결과가 불확실한 intent는 후속 실패만으로 확정하지 않으며 `WIRE.EFFECT_UNKNOWN`을 유지한다. 수신자는 `webhook-id`로 중복을 걸러야 한다. 구독 관리 resource와 자동 비활성화 정책은 앱 선언으로 두고, 아래 정책 예제를 따른다.
 
 ### 구독 관리와 연속 실패 자동 비활성화
 
