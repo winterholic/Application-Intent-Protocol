@@ -219,9 +219,7 @@ pub trait RagStore: Send + Sync {
 
     /// Recheck the selected source text against a current, owner-scoped snapshot.
     /// Custom stores default to a bounded scan; durable stores can use point lookups.
-    fn verify_hits<'a>(
-        &'a self, corpus: &'a str, owner: &'a str, profile: &'a str, hits: &'a [SearchHit], max_chunks: usize,
-    ) -> StoreFuture<'a, ()> {
+    fn verify_hits<'a>(&'a self, corpus: &'a str, owner: &'a str, profile: &'a str, hits: &'a [SearchHit], max_chunks: usize) -> StoreFuture<'a, ()> {
         Box::pin(async move {
             if hits.is_empty() {
                 return Ok(());
@@ -232,14 +230,17 @@ pub trait RagStore: Send + Sync {
             }
             let mut by_key = BTreeMap::new();
             for row in &rows {
-                if row.corpus != corpus || row.owner_id != owner || row.embedding_profile != profile
+                if row.corpus != corpus
+                    || row.owner_id != owner
+                    || row.embedding_profile != profile
                     || by_key.insert((row.document_id.as_str(), row.chunk_index), row).is_some()
                 {
                     return Err(RagError::Storage);
                 }
             }
             if hits.iter().any(|hit| {
-                by_key.get(&(hit.citation.document_id.as_str(), hit.citation.chunk_index))
+                by_key
+                    .get(&(hit.citation.document_id.as_str(), hit.citation.chunk_index))
                     .is_none_or(|row| row.source != hit.citation.source || row.text != hit.text)
             }) {
                 return Err(RagError::Storage);
@@ -305,7 +306,12 @@ impl RagStore for MemoryVectorStore {
     }
 
     fn verify_hits<'a>(
-        &'a self, corpus: &'a str, owner: &'a str, profile: &'a str, hits: &'a [SearchHit], _max_chunks: usize,
+        &'a self,
+        corpus: &'a str,
+        owner: &'a str,
+        profile: &'a str,
+        hits: &'a [SearchHit],
+        _max_chunks: usize,
     ) -> StoreFuture<'a, ()> {
         Box::pin(async move {
             let guard = self.chunks.read().map_err(|_| RagError::Storage)?;
@@ -481,7 +487,12 @@ impl RagStore for PgJsonVectorStore {
     }
 
     fn verify_hits<'a>(
-        &'a self, corpus: &'a str, owner: &'a str, profile: &'a str, hits: &'a [SearchHit], _max_chunks: usize,
+        &'a self,
+        corpus: &'a str,
+        owner: &'a str,
+        profile: &'a str,
+        hits: &'a [SearchHit],
+        _max_chunks: usize,
     ) -> StoreFuture<'a, ()> {
         Box::pin(async move {
             if hits.is_empty() {
@@ -489,12 +500,18 @@ impl RagStore for PgJsonVectorStore {
             }
             // One statement sees a single committed snapshot. Only the selected
             // source identities and text are compared, without rescanning vectors.
-            let expected = Value::Array(hits.iter().map(|hit| json!({
-                "document_id": hit.citation.document_id,
-                "chunk_index": hit.citation.chunk_index,
-                "source": hit.citation.source,
-                "chunk_text": hit.text
-            })).collect());
+            let expected = Value::Array(
+                hits.iter()
+                    .map(|hit| {
+                        json!({
+                            "document_id": hit.citation.document_id,
+                            "chunk_index": hit.citation.chunk_index,
+                            "source": hit.citation.source,
+                            "chunk_text": hit.text
+                        })
+                    })
+                    .collect(),
+            );
             let mut lease = self.factory.acquire().await?;
             let result = async {
                 let count: i64 = lease.client().query_one(
@@ -575,7 +592,8 @@ impl EmbeddingProvider for OpenAiCompatibleEmbedder {
 
     fn embed<'a>(&'a self, inputs: &'a [String]) -> RagFuture<'a, Vec<Vec<f32>>> {
         Box::pin(async move {
-            if inputs.is_empty() || inputs.len() > self.max_batch_items
+            if inputs.is_empty()
+                || inputs.len() > self.max_batch_items
                 || inputs.iter().any(|input| input.is_empty() || input.len() > MAX_EMBEDDING_INPUT_BYTES)
                 || inputs.iter().map(String::len).sum::<usize>() > MAX_EMBEDDING_INPUT_BYTES * MAX_PROVIDER_BATCH_ITEMS
             {
@@ -914,9 +932,12 @@ impl RagEngine {
 
     async fn verify_hits(&self, corpus: &CorpusSpec, owner: &str, hits: &[SearchHit], deadline: tokio::time::Instant) -> Result<(), RagError> {
         let profile = self.embeddings.get(&corpus.embedding_provider).ok_or(RagError::NotFound)?.profile_id();
-        tokio::time::timeout(remaining(deadline)?, self.store.verify_hits(
-            &corpus.name, owner, &profile, hits, corpus.max_owner_chunks.unwrap_or(corpus.max_corpus_chunks),
-        )).await.map_err(|_| RagError::Timeout)?
+        tokio::time::timeout(
+            remaining(deadline)?,
+            self.store.verify_hits(&corpus.name, owner, &profile, hits, corpus.max_owner_chunks.unwrap_or(corpus.max_corpus_chunks)),
+        )
+        .await
+        .map_err(|_| RagError::Timeout)?
     }
 
     async fn search_for_owner(
@@ -999,7 +1020,12 @@ fn remaining(deadline: tokio::time::Instant) -> Result<Duration, RagError> {
     if remaining.is_zero() { Err(RagError::Timeout) } else { Ok(remaining) }
 }
 
-async fn embed_batches(provider: &dyn EmbeddingProvider, inputs: &[String], dimensions: usize, deadline: tokio::time::Instant) -> Result<Vec<Vec<f32>>, RagError> {
+async fn embed_batches(
+    provider: &dyn EmbeddingProvider,
+    inputs: &[String],
+    dimensions: usize,
+    deadline: tokio::time::Instant,
+) -> Result<Vec<Vec<f32>>, RagError> {
     let mut vectors = Vec::with_capacity(inputs.len());
     let batch_size = provider.max_batch_items().clamp(1, MAX_PROVIDER_BATCH_ITEMS);
     for batch in inputs.chunks(batch_size) {
