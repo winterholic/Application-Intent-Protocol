@@ -104,13 +104,14 @@ async fn sse_event(address: SocketAddr, fingerprint: &str, after: &str) -> Strin
         "POST /events/subscribe HTTP/1.1\r\nhost: {address}\r\nauthorization: Bearer owner\r\naccept: text/event-stream\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}", body.len()
     ).as_bytes()).await.unwrap();
     let mut reader = BufReader::new(socket);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let mut line = String::new();
-    tokio::time::timeout(Duration::from_secs(5), reader.read_line(&mut line)).await.unwrap().unwrap();
+    assert_ne!(tokio::time::timeout_at(deadline, reader.read_line(&mut line)).await.unwrap().unwrap(), 0, "EOF before SSE status");
     assert!(line.starts_with("HTTP/1.1 200"), "{line}");
     let mut headers = Vec::new();
     loop {
         line.clear();
-        tokio::time::timeout(Duration::from_secs(5), reader.read_line(&mut line)).await.unwrap().unwrap();
+        assert_ne!(tokio::time::timeout_at(deadline, reader.read_line(&mut line)).await.unwrap().unwrap(), 0, "EOF before SSE headers");
         if line == "\r\n" {
             break;
         }
@@ -122,7 +123,7 @@ async fn sse_event(address: SocketAddr, fingerprint: &str, after: &str) -> Strin
     let mut frame = String::new();
     loop {
         line.clear();
-        tokio::time::timeout(Duration::from_secs(5), reader.read_line(&mut line)).await.unwrap().unwrap();
+        assert_ne!(tokio::time::timeout_at(deadline, reader.read_line(&mut line)).await.unwrap().unwrap(), 0, "EOF before SSE frame");
         frame.push_str(&line);
         if line == "\n" || line == "\r\n" {
             break;
@@ -151,7 +152,7 @@ async fn sse_and_websocket_replay_the_same_owner_scoped_event() {
     let fingerprint = spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, IdWire::SafeNumber);
     let auth = Arc::new(Auth { schema: schema.clone(), iat });
     let mut infrastructure = Infrastructure::default();
-    infrastructure.realtime.max_lifetime = Duration::from_secs(2);
+    infrastructure.realtime.max_lifetime = Duration::from_secs(5);
     let server = listen_with_infrastructure(
         facts.clone(),
         IdWire::SafeNumber,
@@ -213,10 +214,13 @@ async fn sse_and_websocket_replay_the_same_owner_scoped_event() {
     lifetime_request.headers_mut().insert("origin", format!("http://{}", server.address).parse().unwrap());
     let (mut lifetime_socket, _) = tokio_tungstenite::connect_async(lifetime_request).await.unwrap();
     lifetime_socket.send(tokio_tungstenite::tungstenite::Message::Text(subscription(&fingerprint, "0").into())).await.unwrap();
-    let close = tokio::time::timeout(Duration::from_secs(3), async {
+    let close = tokio::time::timeout(Duration::from_secs(7), async {
         loop {
-            if let Some(Ok(tokio_tungstenite::tungstenite::Message::Close(frame))) = lifetime_socket.next().await {
-                break frame;
+            match lifetime_socket.next().await {
+                Some(Ok(tokio_tungstenite::tungstenite::Message::Close(frame))) => break frame,
+                Some(Ok(_)) => continue,
+                Some(Err(error)) => panic!("websocket error before lifetime close: {error}"),
+                None => panic!("EOF before lifetime close"),
             }
         }
     })
