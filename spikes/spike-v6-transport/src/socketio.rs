@@ -374,7 +374,11 @@ where
                         let sid = session_id();
                         connected_token = Some(token.to_owned());
                         socket_sid = Some(sid.clone());
-                        send_text(&mut socket, format!("40{}", json!({"sid": sid}))).await?;
+                        let ack_deadline = connect_limit.min(life_by).min(token_by.unwrap_or(life_by));
+                        match tokio::time::timeout_at(ack_deadline, send_text(&mut socket, format!("40{}", json!({"sid": sid}")))).await {
+                            Ok(result) => result?,
+                            Err(_) => return Ok(()),
+                        }
                     }
                     Err(code) => {
                         send_text(&mut socket, connect_error(code)).await?;
@@ -566,6 +570,45 @@ mod tests {
             }
         }
         base
+    }
+
+    #[tokio::test]
+    async fn expired_connection_abandons_pending_frame_without_success_ack() {
+        struct Dropped(Arc<AtomicUsize>);
+        impl Drop for Dropped {
+            fn drop(&mut self) { self.0.fetch_add(1, Ordering::SeqCst); }
+        }
+        let (client_io, server_io) = tokio::io::duplex(4096);
+        let dropped = Arc::new(AtomicUsize::new(0));
+        let observed = dropped.clone();
+        let (entered, ready) = tokio::sync::oneshot::channel();
+        let server = tokio::spawn(async move {
+            let options = SocketIoOptions { max_lifetime: Duration::from_secs(3), ..options() };
+            let mut entered = Some(entered);
+            serve_with_handler(
+                server_io, &options,
+                |_| Box::pin(async { Ok(Duration::from_millis(500)) }),
+                move |_, _, _| {
+                    let entered = entered.take();
+                    let observed = observed.clone();
+                    Box::pin(async move {
+                        let _guard = Dropped(observed);
+                        if let Some(entered) = entered { let _ = entered.send(()); }
+                        std::future::pending().await
+                    })
+                },
+            ).await
+        });
+        let mut client = WebSocketStream::from_raw_socket(client_io, Role::Client, None).await;
+        assert!(next_text(&mut client).await.starts_with('0'));
+        send(&mut client, r#"40{"token":"good"}"#).await;
+        assert!(next_text(&mut client).await.starts_with("40"));
+        send(&mut client, &format!("421{}", json!(["watch_frame", frame(json!({}))]))).await;
+        tokio::time::timeout(Duration::from_secs(1), ready).await.unwrap().unwrap();
+        let next = tokio::time::timeout(Duration::from_secs(2), client.next()).await.unwrap().unwrap().unwrap();
+        assert!(matches!(next, Message::Close(_)), "no success or failure receipt may be invented");
+        tokio::time::timeout(Duration::from_secs(1), server).await.unwrap().unwrap().unwrap();
+        assert_eq!(dropped.load(Ordering::SeqCst), 1);
     }
 
     #[test]
