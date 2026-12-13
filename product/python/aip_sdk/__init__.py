@@ -158,12 +158,15 @@ def _valid_request_key(value: Any) -> bool:
 
 
 def _valid_json(value: object) -> bool:
-    # Wire JSON can contain null, arrays, objects and finite scalar values.
-    # Python's JSON decoder also accepts NaN/Infinity by default; reject those.
+    # Track only ancestors: shared subtrees are legal, cyclic containers are not.
     import math
-    pending = [value]
+    active = set()
+    pending = [(False, value)]
     while pending:
-        item = pending.pop()
+        leaving, item = pending.pop()
+        if leaving:
+            active.remove(id(item))
+            continue
         if type(item) is str:
             if not _unicode_scalar_text(item):
                 return False
@@ -173,12 +176,39 @@ def _valid_json(value: object) -> bool:
         if type(item) is float and math.isfinite(item):
             continue
         if isinstance(item, list):
-            pending.extend(item)
+            children = item
         elif isinstance(item, dict) and all(isinstance(key, str) and _unicode_scalar_text(key) for key in item):
-            pending.extend(item.values())
+            children = item.values()
         else:
             return False
+        identity = id(item)
+        if identity in active:
+            return False
+        active.add(identity)
+        pending.append((True, item))
+        pending.extend((False, child) for child in children)
     return True
+
+
+def _reject_json_constant(value: str) -> Any:
+    raise ValueError("Nonfinite JSON number")
+
+
+def _finite_json_float(value: str) -> float:
+    import math
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("Nonfinite JSON number")
+    return number
+
+
+def _encode_request(body: Any) -> bytes:
+    try:
+        if not _valid_json(body):
+            raise ValueError("Invalid JSON value")
+        return json.dumps(body, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except (TypeError, ValueError, RecursionError, OverflowError):
+        raise AipError("WIRE.BAD_VALUE", "Invalid request JSON") from None
 
 
 def _valid_record_descriptor(descriptor: dict, depth: int) -> bool:
@@ -613,15 +643,19 @@ class Client:
             headers["authorization"] = f"Bearer {credential}"
         if contract and self.contract_fingerprint and (path in _CONTRACT_PATHS or path.startswith(_MANAGED_PREFIXES)):
             headers["x-aip-contract"] = self.contract_fingerprint
-        raw = self._transport(self._base + path, headers, json.dumps(body, ensure_ascii=False).encode("utf-8"), self._timeout)
+        raw = self._transport(self._base + path, headers, _encode_request(body), self._timeout)
         request_id = None
         if isinstance(raw, tuple):
             raw, headers_in = raw
             request_id = _reply_request_id(headers_in)
         try:
             if isinstance(raw, (bytes, bytearray)):
+                if len(raw) > _MAX_RESPONSE_BYTES:
+                    raise ValueError("Response exceeded byte limit")
                 raw = raw.decode("utf-8-sig")
-            parsed = json.loads(raw)
+            elif isinstance(raw, str) and len(raw.encode("utf-8")) > _MAX_RESPONSE_BYTES:
+                raise ValueError("Response exceeded byte limit")
+            parsed = json.loads(raw, parse_constant=_reject_json_constant, parse_float=_finite_json_float)
         except (ValueError, TypeError, RecursionError):
             raise AipError("CLIENT.PROTOCOL_ERROR", "JSON 응답이 아님", request_id) from None
         if not isinstance(parsed, dict):
@@ -750,6 +784,8 @@ class Client:
             raise AipError("WIRE.BAD_VALUE", "Invalid write retry count")
         try:
             # Use JSON identity, not Python equality (True == 1).
+            if not isinstance(request, dict) or not _valid_json(request):
+                raise ValueError("Invalid write request JSON")
             encoded = json.dumps(request, sort_keys=True, allow_nan=False)
             snapshot = json.loads(encoded)
             if not isinstance(snapshot, dict) or not _valid_json(snapshot):
@@ -849,6 +885,8 @@ class Client:
         if not _valid_request_key(key):
             raise AipError("WIRE.BAD_REQUEST", "Invalid write key")
         try:
+            if not isinstance(request, dict) or not _valid_json(request):
+                raise ValueError("Invalid write request JSON")
             snapshot = json.loads(json.dumps(request, allow_nan=False))
             if not isinstance(snapshot, dict) or not _valid_json(snapshot):
                 raise ValueError("Invalid write request JSON")
