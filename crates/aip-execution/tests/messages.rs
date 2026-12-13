@@ -129,10 +129,7 @@ async fn delayed_message_is_not_claimed_early() {
     delayed.delay_ms = 30_000;
     let msg = store.enqueue(&db.client, delayed).await.unwrap();
     assert!(store.claim(&db.client, OWNER, "jobs", "worker-a", 30_000).await.unwrap().is_none());
-    db.client
-        .execute(&format!("UPDATE {}.aip_messages SET available_at=clock_timestamp() WHERE id::text=$1", db.schema), &[&msg.id])
-        .await
-        .unwrap();
+    db.client.execute(&format!("UPDATE {}.aip_messages SET available_at=clock_timestamp() WHERE id::text=$1", db.schema), &[&msg.id]).await.unwrap();
     assert_eq!(store.claim(&db.client, OWNER, "jobs", "worker-a", 30_000).await.unwrap().unwrap().id, msg.id);
 }
 

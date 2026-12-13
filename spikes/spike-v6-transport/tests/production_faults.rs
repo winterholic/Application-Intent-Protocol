@@ -149,11 +149,8 @@ async fn lease_race_uses_independent_clients_and_expired_owner_cannot_ack_replac
     assert!(!store.retry_transport_after(&setup, &stale, 0).await.unwrap());
     assert!(store.ack(&setup, &replacement).await.unwrap());
     assert!(!store.ack(&setup, &replacement).await.unwrap(), "ack is not a second active settlement");
-    let state: String = setup
-        .query_one(&format!("SELECT state FROM {schema}.aip_messages WHERE id=$1::text::uuid"), &[&created.id])
-        .await
-        .unwrap()
-        .get(0);
+    let state: String =
+        setup.query_one(&format!("SELECT state FROM {schema}.aip_messages WHERE id=$1::text::uuid"), &[&created.id]).await.unwrap().get(0);
     assert_eq!(state, "ACKED");
     setup.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
 }

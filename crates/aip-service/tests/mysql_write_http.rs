@@ -1932,7 +1932,8 @@ resource ClockLog {
     assert_eq!(bad_patch["code"], "WIRE.BAD_VALUE", "{bad_patch}");
     assert_eq!(h.sql(&read_rows()).await, before);
     let create = |at: &str| {
-        json!({"atomic":[{"create":"Sample","values":{"owner":"1","precise_at":"2026-12-13T01:02:03.123456Z","coarse_at":at,"count":0}}]})
+        let values = json!({"owner":"1","precise_at":"2026-12-13T01:02:03.123456Z","coarse_at":at,"count":0});
+        json!({"atomic":[{"create":"Sample","values":values}]})
     };
     let bad_create = h.apply(&h.owner, "inexact-create", create("2026-12-13T01:02:03.123456Z")).await;
     assert_eq!(bad_create["code"], "WIRE.BAD_VALUE", "{bad_create}");
