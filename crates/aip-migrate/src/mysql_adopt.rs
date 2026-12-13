@@ -458,21 +458,31 @@ async fn connect(driver: &MysqlDriver) -> Result<Conn, Value> {
 }
 
 pub async fn plan_external(url: &str, meta_schema: &str, facts: &Value, mapping: &Mapping, wire: &str) -> Result<Value, Value> {
+    tokio::time::timeout(std::time::Duration::from_secs(12), plan_external_inner(url, meta_schema, facts, mapping, wire))
+        .await.map_err(|_| err("DB_PLAN_TIMEOUT", "외부 채택 계획 조회 기한 초과"))?
+}
+
+async fn plan_external_inner(url: &str, meta_schema: &str, facts: &Value, mapping: &Mapping, wire: &str) -> Result<Value, Value> {
     prepare(meta_schema, facts, wire)?;
     let driver = MysqlDriver::from_url(url).map_err(from_catalog)?;
     let mut conn = connect(&driver).await?;
     conn.query_drop("START TRANSACTION READ ONLY, WITH CONSISTENT SNAPSHOT").await.map_err(|_| failure("계획 snapshot 실패"))?;
     let plan = derive(&mut conn, driver.is_mariadb(), meta_schema, facts, mapping, wire).await?;
-    let _ = conn.query_drop("ROLLBACK").await;
+    conn.query_drop("ROLLBACK").await.map_err(|_| failure("계획 snapshot 종료 실패"))?;
     Ok(plan.value)
 }
 
 pub async fn adopt_external(url: &str, meta_schema: &str, facts: &Value, mapping: &Mapping, wire: &str, ack: &str) -> Result<Value, Value> {
+    tokio::time::timeout(std::time::Duration::from_secs(25), adopt_external_inner(url, meta_schema, facts, mapping, wire, ack))
+        .await.map_err(|_| err("MIGRATION_UNSETTLED", "외부 채택 기한 초과; marker와 journal 조회 필요"))?
+}
+
+async fn adopt_external_inner(url: &str, meta_schema: &str, facts: &Value, mapping: &Mapping, wire: &str, ack: &str) -> Result<Value, Value> {
     prepare(meta_schema, facts, wire)?;
     let driver = MysqlDriver::from_url(url).map_err(from_catalog)?;
     let mut conn = connect(&driver).await?;
     // One adoption of a schema at a time, across processes.
-    let lock = format!("aip_adopt:{meta_schema}");
+    let lock = adoption_lock_name(meta_schema);
     let locked: Option<Option<i64>> = conn.exec_first("SELECT GET_LOCK(?, 5)", (lock.as_str(),)).await.map_err(|_| failure("채택 잠금 실패"))?;
     if locked.flatten() != Some(1) {
         return Err(failure("다른 채택이 진행 중임"));
@@ -480,6 +490,18 @@ pub async fn adopt_external(url: &str, meta_schema: &str, facts: &Value, mapping
     let result = apply_locked(&driver, &mut conn, meta_schema, facts, mapping, wire, ack).await;
     let _ = conn.exec_drop("SELECT RELEASE_LOCK(?)", (lock.as_str(),)).await;
     result
+}
+
+fn adoption_lock_name(schema: &str) -> String {
+    let legacy = format!("aip_adopt:{schema}");
+    if legacy.len() <= 64 {
+        legacy
+    } else {
+        // GET_LOCK names have a 64-character limit. Keep existing short
+        // lock names to interoperate with earlier clients.
+        let hash = digest(&json!(schema));
+        format!("aip_adopt:{}", &hash[..54])
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
