@@ -1106,6 +1106,9 @@ fn definition_catalog(facts: &Value, wire: Wire) -> Value {
         "read":reads,"apply":applies,"create":creates,"compose":composes,"aggregate":aggregates,"extensions":extensions,
         "readDescriptors":spike_v5_sdk::read_descriptors(facts),
         "applyInputDescriptors":spike_v5_sdk::apply_input_descriptors(facts),
+        "createContractDescriptors":spike_v5_sdk::create_contract_descriptors(facts, wire.id_wire()),
+        "composeContractDescriptors":spike_v5_sdk::compose_contract_descriptors(facts, wire.id_wire()),
+        "aggregateContractDescriptors":spike_v5_sdk::aggregate_contract_descriptors(facts),
         "extensionDescriptors":spike_v5_sdk::extension_descriptors(facts),
         "writeExtensionDescriptors":spike_v5_sdk::write_extension_descriptors(facts),
         "operations":spike_v5_sdk::operation_descriptors(facts)
@@ -1188,6 +1191,16 @@ fn descriptor_change_details(before: &Value, after: &Value, sections: &[&str]) -
 
 // List changes to an exposed name set without treating a reorder as a removal.
 // These are offline declaration observations, not compatibility judgments.
+// Compose descriptors have a second resource level. Report nested field and
+// source names without returning type definitions or values.
+fn compose_change_details(before: &Value, after: &Value) -> Value {
+    let mut details = descriptor_change_details(before, after, &["creates"]);
+    for (resource, detail) in details.as_object_mut().into_iter().flatten() {
+        detail["createDetails"] = descriptor_change_details(&before[resource]["creates"], &after[resource]["creates"], &["fields", "sources"]);
+    }
+    details
+}
+
 fn surface_name_changes(before: &Value, after: &Value) -> Value {
     let names = |value: &Value| {
         Value::Object(
@@ -1210,7 +1223,10 @@ fn public_surface_changes(before: &Value, after: &Value) -> Value {
     for section in ["apply", "create", "compose", "aggregate", "extensions"] {
         changes.insert(section.to_owned(), surface_name_changes(&before[section], &after[section]));
     }
-    for section in ["read", "readDescriptors", "applyInputDescriptors", "extensionDescriptors", "writeExtensionDescriptors", "operations"] {
+    for section in [
+        "read", "readDescriptors", "applyInputDescriptors", "createContractDescriptors", "composeContractDescriptors", "aggregateContractDescriptors",
+        "extensionDescriptors", "writeExtensionDescriptors", "operations",
+    ] {
         changes.insert(section.to_owned(), named_changes(&before[section], &after[section]));
     }
     Value::Object(changes)
@@ -1249,6 +1265,9 @@ fn definition_diff(before: &Value, after: &Value, wire: Wire) -> Value {
         "readContractDetails":descriptor_change_details(&before_catalog["readDescriptors"], &after_catalog["readDescriptors"], &["fields", "traverse", "traverseMany"]),
         "readExposureDetails":descriptor_change_details(&before_catalog["read"], &after_catalog["read"], &[]),
         "applyInputDetails":descriptor_change_details(&before_catalog["applyInputDescriptors"], &after_catalog["applyInputDescriptors"], &["patch", "expect", "input"]),
+        "createContractDetails":descriptor_change_details(&before_catalog["createContractDescriptors"], &after_catalog["createContractDescriptors"], &["fields"]),
+        "composeContractDetails":compose_change_details(&before_catalog["composeContractDescriptors"], &after_catalog["composeContractDescriptors"]),
+        "aggregateContractDetails":descriptor_change_details(&before_catalog["aggregateContractDescriptors"], &after_catalog["aggregateContractDescriptors"], &["output"]),
         "extensionContractDetails":descriptor_change_details(&before_catalog["extensionDescriptors"], &after_catalog["extensionDescriptors"], &["input", "output"]),
         "writeExtensionContractDetails":descriptor_change_details(&before_catalog["writeExtensionDescriptors"], &after_catalog["writeExtensionDescriptors"], &["input", "output"]),
         "otherSections":named_changes(&other(before), &other(after)),
