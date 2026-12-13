@@ -321,7 +321,9 @@ pub(crate) fn render() -> String {
     for ((backend, lane, outcome), count) in maintenance_counts() {
         out.push_str(&format!("aip_job_supervisor_waits_total{{backend=\"{backend}\",lane=\"{lane}\",outcome=\"{outcome}\"}} {count}\n"));
     }
-    out.push_str("# HELP aip_job_settlement_events_total Local durable settlement events by backend.\n# TYPE aip_job_settlement_events_total counter\n");
+    out.push_str(
+        "# HELP aip_job_settlement_events_total Local durable settlement events by backend.\n# TYPE aip_job_settlement_events_total counter\n",
+    );
     for ((backend, event), count) in settlement_counts() {
         out.push_str(&format!("aip_job_settlement_events_total{{backend=\"{backend}\",event=\"{event}\"}} {count}\n"));
     }
