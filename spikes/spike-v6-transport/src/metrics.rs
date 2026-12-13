@@ -6,6 +6,7 @@
 //!
 //! `/metrics` is served only when the operator configured a token; the scrape sends it as a Bearer token.
 
+use crate::relational_jobs::{MaintenanceBackend, MaintenanceLane, MaintenanceOutcome};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -55,6 +56,44 @@ fn pool_counts() -> Vec<((String, String), u64)> {
         .iter()
         .map(|(outcome, phase, result)| (((*phase).to_owned(), (*result).to_owned()), POOL_COUNTS[*outcome as usize].load(Ordering::Relaxed)))
         .collect()
+}
+
+const MAINTENANCE_BACKENDS: [(MaintenanceBackend, &str); 2] = [(MaintenanceBackend::Postgres, "postgres"), (MaintenanceBackend::Mysql, "mysql")];
+const MAINTENANCE_LANES: [(MaintenanceLane, &str); 5] = [
+    (MaintenanceLane::Claim, "claim"),
+    (MaintenanceLane::Schedule, "schedule"),
+    (MaintenanceLane::Outbox, "outbox"),
+    (MaintenanceLane::Message, "message"),
+    (MaintenanceLane::Cleanup, "cleanup"),
+];
+const MAINTENANCE_OUTCOMES: [(MaintenanceOutcome, &str); 4] = [
+    (MaintenanceOutcome::Completed, "completed"),
+    (MaintenanceOutcome::Error, "error"),
+    (MaintenanceOutcome::Timeout, "timeout"),
+    (MaintenanceOutcome::Cancelled, "cancelled"),
+];
+const MAINTENANCE_SERIES: usize = MAINTENANCE_BACKENDS.len() * MAINTENANCE_LANES.len() * MAINTENANCE_OUTCOMES.len();
+static MAINTENANCE_COUNTS: [AtomicU64; MAINTENANCE_SERIES] = [const { AtomicU64::new(0) }; MAINTENANCE_SERIES];
+
+fn maintenance_index(backend: MaintenanceBackend, lane: MaintenanceLane, outcome: MaintenanceOutcome) -> usize {
+    (backend as usize * MAINTENANCE_LANES.len() + lane as usize) * MAINTENANCE_OUTCOMES.len() + outcome as usize
+}
+
+pub(crate) fn observe_maintenance(backend: MaintenanceBackend, lane: MaintenanceLane, outcome: MaintenanceOutcome) {
+    MAINTENANCE_COUNTS[maintenance_index(backend, lane, outcome)].fetch_add(1, Ordering::Relaxed);
+}
+
+fn maintenance_counts() -> Vec<((String, String, String), u64)> {
+    let mut counts = Vec::with_capacity(MAINTENANCE_SERIES);
+    for (backend, backend_name) in MAINTENANCE_BACKENDS {
+        for (lane, lane_name) in MAINTENANCE_LANES {
+            for (outcome, outcome_name) in MAINTENANCE_OUTCOMES {
+                let count = MAINTENANCE_COUNTS[maintenance_index(backend, lane, outcome)].load(Ordering::Relaxed);
+                counts.push(((backend_name.to_owned(), lane_name.to_owned(), outcome_name.to_owned()), count));
+            }
+        }
+    }
+    counts
 }
 
 pub(crate) fn observe_request_log_drop() {
@@ -194,6 +233,7 @@ pub struct MetricsSnapshot {
     pub request_log_dropped: u64,
     pub pool_outcomes: Vec<((String, String), u64)>,
     pub mysql_pool_acquisitions: Vec<((String, String), u64)>,
+    pub maintenance_outcomes: Vec<((String, String, String), u64)>,
     pub otlp_spans_dropped: u64,
     pub otlp_export_failures: u64,
     pub requests: Vec<((String, u16, String), u64)>,
@@ -211,6 +251,7 @@ pub fn snapshot() -> MetricsSnapshot {
         request_log_dropped: REQUEST_LOG_DROPPED.load(Ordering::Relaxed),
         pool_outcomes: pool_counts(),
         mysql_pool_acquisitions: aip_execution::mysql_pool_telemetry::snapshot(),
+        maintenance_outcomes: maintenance_counts(),
         otlp_spans_dropped: dropped_span_count(),
         otlp_export_failures: OTLP_EXPORT_FAILURES.load(Ordering::Relaxed),
         requests: registry.requests.iter().map(|((r, s, c), n)| ((r.to_string(), *s, c.clone()), *n)).collect(),
@@ -247,6 +288,10 @@ pub(crate) fn render() -> String {
     out.push_str("# HELP aip_mysql_pool_acquisitions_total MySQL bounded connection and transaction acquisition outcomes.\n# TYPE aip_mysql_pool_acquisitions_total counter\n");
     for ((kind, result), count) in aip_execution::mysql_pool_telemetry::snapshot() {
         out.push_str(&format!("aip_mysql_pool_acquisitions_total{{kind=\"{kind}\",result=\"{result}\"}} {count}\n"));
+    }
+    out.push_str("# HELP aip_job_supervisor_waits_total Local durable supervisor waits by backend, lane and outcome.\n# TYPE aip_job_supervisor_waits_total counter\n");
+    for ((backend, lane, outcome), count) in maintenance_counts() {
+        out.push_str(&format!("aip_job_supervisor_waits_total{{backend=\"{backend}\",lane=\"{lane}\",outcome=\"{outcome}\"}} {count}\n"));
     }
     out.push_str("# HELP aip_otlp_spans_dropped_total Spans dropped because the OTLP export queue was full or closed.\n");
     out.push_str("# TYPE aip_otlp_spans_dropped_total counter\n");
