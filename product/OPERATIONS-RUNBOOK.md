@@ -4,7 +4,7 @@
 
 ## 수집과 대시보드
 
-`/metrics`는 운영자가 설정한 전용 Bearer token을 요구한다. 외부 노출을 제한하고 토큰은 환경 변수 또는 접근 제한된 secret 파일에서 관리한다. trace/metric exporter의 HTTP collector는 신뢰한 내부 네트워크에 두고 외부 연결은 HTTPS를 사용한다. exporter 실패를 서비스의 데이터 처리 성공으로 해석하지 않는다. OTLP trace와 metric resource에는 같은 프로세스별 임의 `service.instance.id`가 포함된다. 복제본 및 재시작의 누적 시계열을 구분하며, hostname·PID·tenant 값은 포함하지 않는다. 서비스 전체 집계는 instance를 구분해 rate를 계산한 뒤 합산한다. trace/metric 전송은 신호별 최대 한 건씩 독립적으로 진행하므로 한쪽의 HTTP 지연이 다른 쪽의 전송을 직렬로 막지 않는다. trace 큐 용량과 HTTP timeout은 기존과 같으며, 종료 시 남은 trace는 flush를 시도하고 진행 중 metric snapshot은 취소될 수 있다. 영속 저장·전송 재시도·완전한 종료 전달을 보장하지 않는다.
+`/metrics`는 운영자가 설정한 전용 Bearer token을 요구한다. 외부 노출을 제한하고 토큰은 환경 변수 또는 접근 제한된 secret 파일에서 관리한다. trace/metric exporter의 HTTP collector는 신뢰한 내부 네트워크에 두고 외부 연결은 HTTPS를 사용한다. exporter 실패를 서비스의 데이터 처리 성공으로 해석하지 않는다. OTLP trace와 metric resource에는 같은 프로세스별 임의 `service.instance.id`가 포함된다. 복제본 및 재시작의 누적 시계열을 구분하며, hostname·PID·tenant 값은 포함하지 않는다. 서비스 전체 집계는 instance를 구분해 rate를 계산한 뒤 합산한다. trace/metric 전송은 신호별 최대 한 건씩 독립적으로 진행하므로 한쪽의 HTTP 지연이 다른 쪽의 전송을 직렬로 막지 않는다. trace 큐 용량과 HTTP timeout은 기존과 같으며, 종료 시 남은 trace는 flush를 시도하고 진행 중 metric snapshot은 취소될 수 있다. 영속 저장·전송 재시도·완전한 종료 전달을 보장하지 않는다. `traces`/`metrics`별 실패 횟수와 기존 전체 실패 횟수는 같은 카운터 표본에서 계산한다. 실패는 HTTP 배치 기준이며 손실 span/point 개수 또는 미전달 데이터의 정확한 수가 아니다. 종료 중 취소된 metric snapshot은 HTTP 실패로 세지 않는다.
 
 아래 PromQL은 현재 metric 이름에 맞춘 예시다. scrape 간격에 맞춰 rate window를 조정한다. 트래픽이 없는 구간의 비율은 성공률 100%로 간주하지 않는다.
 
@@ -22,6 +22,7 @@
 | job 실행 p95 | `histogram_quantile(0.95,sum by (operation,le)(rate(aip_job_duration_seconds_bucket[5m])))` |
 | OTLP 큐 손실 | `sum(increase(aip_otlp_spans_dropped_total[5m]))` |
 | OTLP 배치 실패 | `sum(increase(aip_otlp_export_failures_total[5m]))` |
+| OTLP 신호별 배치 실패 | `sum by (signal)(increase(aip_otlp_signal_export_failures_total[5m]))` |
 | PostgreSQL 연결 획득·반납 진행 중 | `sum by (phase)(aip_db_pool_in_flight)` |
 | PostgreSQL 풀 획득·반납 p95 | `histogram_quantile(0.95,sum by (phase,le)(rate(aip_db_pool_operation_duration_seconds_bucket[5m])))` |
 | PostgreSQL 풀 오류·취소 | `sum by (phase,result)(rate(aip_db_pool_operations_total{result!="ok"}[5m]))` |
