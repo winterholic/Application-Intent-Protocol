@@ -454,6 +454,17 @@ fn temporal_sql_value(facts: &Value, resource: &str, field: &str, value: Value) 
     snapshot_literal(facts, resource, field, &normalized)
 }
 
+// Adapt only the authoritative server clock to native fractional precision.
+// Explicit input and copied/literal times retain exact-storage validation.
+fn uses_native_clock_precision(facts: &Value, resource: &str, field: &str, expression: &Value) -> bool {
+    expression.get("now").is_some()
+        && facts["resources"][resource]["fields"][field]["ty"].as_str().is_some_and(|ty| ty.trim_end_matches('?') == "Time")
+}
+
+fn valid_clock_precision(value: Option<&MyValue>) -> Result<i64, Reject> {
+    vint(value).filter(|precision| (0..=6).contains(precision)).ok_or_else(|| internal("invalid temporal column precision"))
+}
+
 type TemporalProjection = BTreeMap<EntityId, BTreeMap<String, Src>>;
 
 fn temporal_literal_fields(facts: &Value, resource: &str, values: &[(String, Src)]) -> Vec<String> {
@@ -794,8 +805,9 @@ impl Session<'_> {
     }
 
     /// Capture assigned temporal expressions once, before DML, then bind the
-    /// same values and compare with the persisted snapshot. Casting to text
-    /// here preserves all six DB fractional digits without driver coercion.
+    /// same values and compare with the persisted snapshot. Server-clock
+    /// assignments use the adopted column's native precision; all other
+    /// expressions preserve their exact value. Casting to text avoids driver coercion.
     #[allow(clippy::too_many_arguments)]
     async fn temporal_projection(
         &mut self,
@@ -814,11 +826,34 @@ impl Session<'_> {
         if fields.len().saturating_mul(ids.len()) > 10_000 {
             return rej("WIRE.COST_EXCEEDED", "MySQL temporal assignment budget exceeded");
         }
+        let mut clock_precisions = BTreeMap::new();
+        for (field, expression) in &fields {
+            if uses_native_clock_precision(facts, target, field, expression) {
+                // Read the adopted view's actual column metadata inside the fence.
+                let physical = column(facts, target, field).ok_or_else(|| internal("temporal column missing"))?;
+                let params = [Some(sqlgen::schema().to_string()), Some(sqlgen::snake(target)), Some(physical)];
+                let rows = self
+                    .rows(
+                        "temporal clock precision",
+                        "SELECT DATETIME_PRECISION FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+                        &params,
+                    )
+                    .await?;
+                if rows.len() != 1 {
+                    return Err(internal("temporal column precision missing or ambiguous"));
+                }
+                clock_precisions.insert((*field).clone(), valid_clock_precision(rows[0].as_ref(0))?);
+            }
+        }
         let mut cx = self.ctx(caller.actor_id, &caller.now, false);
         let env = Env { this: Some(("t".into(), source.to_string())), input: input_handles(&mut cx, input), ..Default::default() };
         let mut cols = vec![cx.qualified("t", "id")];
-        for (_, expr) in &fields {
-            cols.push(format!("CAST(({}) AS CHAR CHARACTER SET utf8mb4)", cx.value(expr, &env).map_err(internal)?));
+        for (field, expr) in &fields {
+            let mut value = cx.value(expr, &env).map_err(internal)?;
+            if let Some(precision) = clock_precisions.get(*field) {
+                value = format!("CAST(({value}) AS DATETIME({precision}))");
+            }
+            cols.push(format!("CAST(({value}) AS CHAR CHARACTER SET utf8mb4)"));
         }
         let list = self.ids(&mut cx, source, ids);
         let sql = format!("SELECT {} FROM {} t WHERE {} IN {list}", cols.join(", "), cx.table(source), cx.qualified("t", "id"));
@@ -3035,6 +3070,22 @@ mod generated_identity_boundary_tests {
 #[cfg(test)]
 mod temporal_storage_boundary_tests {
     use super::*;
+
+    #[test]
+    fn only_server_clock_uses_native_column_precision() {
+        let facts = json!({"resources":{"Item":{"fields":{"at":{"ty":"Time?"},"day":{"ty":"Date"}}}}});
+        assert!(uses_native_clock_precision(&facts, "Item", "at", &json!({"now":true})));
+        assert!(!uses_native_clock_precision(&facts, "Item", "day", &json!({"now":true})));
+        assert!(!uses_native_clock_precision(&facts, "Item", "at", &json!({"lit":"2026-12-13T01:02:03.123456Z"})));
+        assert!(!uses_native_clock_precision(&facts, "Item", "at", &json!({"path":{"root":"this","segs":["other"]}})));
+        for precision in 0..=6 {
+            assert_eq!(valid_clock_precision(Some(&MyValue::Int(precision))).unwrap(), precision);
+        }
+        for value in [MyValue::Int(-1), MyValue::UInt(7), MyValue::NULL] {
+            assert!(valid_clock_precision(Some(&value)).is_err());
+        }
+        assert!(valid_clock_precision(None).is_err());
+    }
 
     #[test]
     fn projected_temporal_values_reuse_validated_literals() {
