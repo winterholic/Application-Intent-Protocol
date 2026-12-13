@@ -3320,10 +3320,42 @@ operation job notifyJob {
         assert_eq!(host.dispatch("http", "mail", &paused).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");
         assert_eq!(requests.load(Ordering::SeqCst), before + 3, "the unresolved mutation must not be sent again");
 
+        // Fault injection: a query left the process but its reply is lost after
+        // the persisted identity was corrupted. A safe-failure receipt must
+        // not overwrite a journal row that no longer identifies this request.
+        answer.store(false, Ordering::SeqCst);
+        let tampered = json!({"key":"query-digest","input":{"part":"pause-for-revocation"}});
+        let path = format!("http.videos:{}", spike_v1_fixture::digest(&json!("query-digest")));
+        let effect = spike_v1_fixture::digest(&json!(path));
+        let wrong_digest = "0".repeat(64);
+        let (response, ()) = tokio::join!(host.dispatch("http", "videos", &tampered), async {
+            tokio::time::timeout(Duration::from_secs(2), arrived.notified()).await.expect("query did not arrive");
+            setup
+                .exec_drop(
+                    format!("UPDATE `{meta}`.aip_effects SET request_digest=? WHERE run_id=? AND effect_key=?"),
+                    (&wrong_digest, lease.run_id.to_string(), &effect),
+                )
+                .await
+                .unwrap();
+            resume.notify_one();
+        });
+        assert_eq!(response.unwrap_err(), "WIRE.EFFECT_UNKNOWN");
+        let receipt: Option<(String, String, Option<String>)> = setup
+            .exec_first(
+                format!("SELECT state,request_digest,CAST(result AS CHAR) FROM `{meta}`.aip_effects WHERE run_id=? AND effect_key=?"),
+                (lease.run_id.to_string(), &effect),
+            )
+            .await
+            .unwrap();
+        assert_eq!(receipt, Some(("PENDING".into(), wrong_digest, None)));
+        assert_eq!(host.dispatch("http", "videos", &tampered).await.unwrap_err(), "WIRE.IDEMPOTENCY_MISMATCH");
+        assert_eq!(requests.load(Ordering::SeqCst), before + 4);
+        answer.store(true, Ordering::SeqCst);
+
         // The lease is checked when the answer is recorded: a recovered attempt cannot be written by the old one.
         setup.query_drop(format!("UPDATE `{meta}`.aip_jobs SET lease_epoch = lease_epoch + 1")).await.unwrap();
         assert_eq!(host.dispatch("http", "mail", &json!({"key":"after","input":{}})).await.unwrap_err(), "WIRE.LEASE_LOST");
-        assert_eq!(requests.load(Ordering::SeqCst), before + 3, "a lost lease is detected before anything is sent");
+        assert_eq!(requests.load(Ordering::SeqCst), before + 4, "a lost lease is detected before anything is sent");
 
         drop(conn);
         setup.query_drop("DROP USER 'aip_t_ext_rt'@'%'").await.unwrap();
