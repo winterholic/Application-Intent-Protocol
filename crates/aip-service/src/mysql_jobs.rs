@@ -926,8 +926,8 @@ impl MysqlJobs {
     /// Turns ready messages of configured queues into jobs, at least once. The job key is the message id, so a message that is
     /// delivered again after a crash between acceptance and ack converges on the same job. Accepting the job and acking the
     /// message commit together; a refused acceptance nacks the message, which ends in the dead letters after its budget.
-    async fn relay_messages(&self, worker: &str) -> Result<()> {
-        for handler in &self.triggers.messages {
+    async fn relay_messages(&self, worker: &str, start: usize) -> Result<()> {
+        for handler in spike_v6_transport::relational_jobs::sweep_order(&self.triggers.messages, start) {
             let owner = match &handler.owner {
                 Some(owner) => owner.clone(),
                 None => match self.service_grant(&handler.principal).await {
@@ -997,8 +997,8 @@ impl MysqlJobs {
 
     /// Fires the latest due slot of each schedule once. Older missed slots are skipped by design (coalesced), and the per-slot
     /// job key makes concurrent instances and restarts converge on one run.
-    async fn fire_schedules(&self) {
-        for schedule in &self.triggers.schedules {
+    async fn fire_schedules(&self, start: usize) {
+        for schedule in spike_v6_transport::relational_jobs::sweep_order(&self.triggers.schedules, start) {
             let Some(slot) = schedule.due_slot() else { continue };
             let key = spike_v6_transport::triggers::schedule_key(&schedule.name, slot);
             if let Err(code) = self.submit_trigger(&schedule.principal, &schedule.operation, &schedule.input, &key, Trigger::default()).await {
@@ -1009,8 +1009,8 @@ impl MysqlJobs {
 
     /// Turns committed `notify` rows of configured topics into jobs. Each topic is scanned separately so a handler that keeps
     /// failing cannot starve the others; each row becomes exactly one job through its key and one dispatch receipt.
-    async fn relay_outbox(&self) -> Result<()> {
-        for handler in &self.triggers.outbox {
+    async fn relay_outbox(&self, start: usize) -> Result<()> {
+        for handler in spike_v6_transport::relational_jobs::sweep_order(&self.triggers.outbox, start) {
             let rows: Vec<OutboxRow> = {
                 let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
                 conn.query_drop("SET SESSION time_zone = '+00:00'").await.map_err(db)?;
@@ -1364,53 +1364,98 @@ impl MysqlJobs {
         }
     }
 
+    async fn maintenance(&self, worker: &str) {
+        use spike_v6_transport::relational_jobs::{bounded_maintenance, next_sweep_start};
+        let messages = async {
+            let mut cursor = 0;
+            loop {
+                let start = next_sweep_start(&mut cursor, self.triggers.messages.len());
+                if !self.triggers.messages.is_empty() {
+                    if let Err(code) = bounded_maintenance(self.relay_messages(worker, start)).await {
+                        eprintln!("{}", json!({"event":"message_relay_failed","code":code}));
+                    }
+                }
+                tokio::time::sleep(OUTBOX_TICK).await;
+            }
+        };
+        let outbox = async {
+            let mut cursor = 0;
+            loop {
+                let start = next_sweep_start(&mut cursor, self.triggers.outbox.len());
+                if !self.triggers.outbox.is_empty() {
+                    if let Err(code) = bounded_maintenance(self.relay_outbox(start)).await {
+                        eprintln!("{}", json!({"event":"outbox_relay_failed","code":code}));
+                    }
+                }
+                tokio::time::sleep(OUTBOX_TICK).await;
+            }
+        };
+        let schedules = async {
+            let mut cursor = 0;
+            loop {
+                let start = next_sweep_start(&mut cursor, self.triggers.schedules.len());
+                if !self.triggers.schedules.is_empty()
+                    && bounded_maintenance(async { self.fire_schedules(start).await; Ok(()) }).await.is_err()
+                {
+                    eprintln!("{{\"event\":\"schedule_sweep_timeout\"}}");
+                }
+                tokio::time::sleep(SCHEDULE_TICK).await;
+            }
+        };
+        let cleanup = async {
+            loop {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                let sweep = bounded_maintenance(async {
+                    let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
+                    self.store()?.expire_payloads(&mut conn).await.map_err(store_error)?;
+                    if self.file_uploads || self.declares("files.") {
+                        for _ in 0..10 {
+                            if self.files()?.cleanup_expired(&mut conn, 1000).await.map_err(file_error)? < 1000 { break; }
+                        }
+                    }
+                    if self.messaging.enabled {
+                        for _ in 0..10 {
+                            if self.messages()?.cleanup_expired(&mut conn, 1000).await.map_err(message_error)?.len() < 1000 { break; }
+                        }
+                    }
+                    Ok(())
+                }).await;
+                if let Err(code) = sweep {
+                    eprintln!("{}", json!({"event":"mysql_job_gc_failed","code":code}));
+                }
+            }
+        };
+        tokio::join!(messages, outbox, schedules, cleanup);
+    }
+
     async fn run(self: Arc<Self>) {
+        use spike_v6_transport::relational_jobs::bounded_maintenance;
         let worker = format!(
             "mysql-jobs-{}-{}",
             std::process::id(),
             spike_v1_fixture::digest(&json!(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()))
         );
         let mut tasks = tokio::task::JoinSet::new();
-        let mut gc = tokio::time::Instant::now();
-        let (mut scheduled, mut relayed, mut messaged): (Option<tokio::time::Instant>, Option<tokio::time::Instant>, Option<tokio::time::Instant>) =
-            (None, None, None);
+        let mut maintenance_tasks = tokio::task::JoinSet::new();
+        let (maintenance_runtime, maintenance_worker) = (self.clone(), worker.clone());
+        maintenance_tasks.spawn(async move { maintenance_runtime.maintenance(&maintenance_worker).await; });
         loop {
-            if !self.triggers.messages.is_empty() && messaged.is_none_or(|at| at.elapsed() >= OUTBOX_TICK) {
-                if let Err(code) = self.relay_messages(&worker).await {
-                    eprintln!("{}", json!({"event":"message_relay_failed","code":code}));
-                }
-                messaged = Some(tokio::time::Instant::now());
-            }
-            if !self.triggers.outbox.is_empty() && relayed.is_none_or(|at| at.elapsed() >= OUTBOX_TICK) {
-                if let Err(code) = self.relay_outbox().await {
-                    eprintln!("{}", json!({"event":"outbox_relay_failed","code":code}));
-                }
-                relayed = Some(tokio::time::Instant::now());
-            }
-            if !self.triggers.schedules.is_empty() && scheduled.is_none_or(|at| at.elapsed() >= SCHEDULE_TICK) {
-                self.fire_schedules().await;
-                scheduled = Some(tokio::time::Instant::now());
-            }
             while tasks.len() < self.concurrency {
-                let claim = async {
+                let claim = bounded_maintenance(async {
                     let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
                     self.store()?.claim(&mut conn, &worker).await.map_err(store_error)
-                }
-                .await;
+                }).await;
                 match claim {
                     Ok(Some(lease)) => {
                         let runtime = self.clone();
                         tasks.spawn(async move {
-                            let context = lease
-                                .trace_id
-                                .as_ref()
+                            let context = lease.trace_id.as_ref()
                                 .map(|value| aip_execution::trace_context::TraceContext::from_job_value(value))
                                 .unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
                             aip_execution::trace_context::scope(async move {
                                 aip_execution::trace_context::set(context);
                                 runtime.execute(lease).await;
-                            })
-                            .await;
+                            }).await;
                         });
                     }
                     Ok(None) => break,
@@ -1420,39 +1465,16 @@ impl MysqlJobs {
                     }
                 }
             }
-            if gc.elapsed() > Duration::from_secs(30) {
-                let sweep = async {
-                    let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
-                    self.store()?.expire_payloads(&mut conn).await.map_err(store_error)?;
-                    if self.file_uploads || self.declares("files.") {
-                        for _ in 0..10 {
-                            if self.files()?.cleanup_expired(&mut conn, 1000).await.map_err(file_error)? < 1000 {
-                                break;
-                            }
-                        }
-                    }
-                    if self.messaging.enabled {
-                        // Drain expired messages in small batches so one sweep cannot hold a long transaction.
-                        for _ in 0..10 {
-                            if self.messages()?.cleanup_expired(&mut conn, 1000).await.map_err(message_error)?.len() < 1000 {
-                                break;
-                            }
-                        }
-                    }
-                    Ok::<(), &'static str>(())
-                }
-                .await;
-                if let Err(code) = sweep {
-                    eprintln!("{}", json!({"event":"mysql_job_gc_failed","code":code}));
-                }
-                gc = tokio::time::Instant::now();
-            }
             tokio::select! {
                 _=tokio::time::sleep(Duration::from_millis(100))=>{},
                 Some(result)=tasks.join_next(),if !tasks.is_empty()=>{if result.is_err(){eprintln!("{{\"event\":\"mysql_job_task_failed\"}}");}},
+                _=maintenance_tasks.join_next()=> {
+                    eprintln!("{{\"event\":\"mysql_job_maintenance_task_failed\"}}");
+                    return;
+                },
             }
         }
-        // JoinSet aborts its attempts when the server drops this supervisor. Worker owns kill-on-drop children.
+        // Both JoinSets abort owned tasks when the server drops this supervisor.
     }
 }
 
@@ -2965,8 +2987,8 @@ operation job onView {
         let schedule = &infra.triggers.schedules[0];
         loop {
             let slot = schedule.due_slot();
-            runtime.fire_schedules().await;
-            runtime.fire_schedules().await;
+            runtime.fire_schedules(0).await;
+            runtime.fire_schedules(0).await;
             if let Some(slot) = slot.filter(|slot| Some(*slot) == schedule.due_slot()) {
                 let key = spike_v6_transport::triggers::schedule_key("tick", slot);
                 assert_eq!(scalar(format!("SELECT COUNT(*) FROM {} WHERE idempotency_key='{key}'", table("aip_jobs"))).await, 1);
@@ -2981,7 +3003,7 @@ operation job onView {
                 .await
                 .unwrap();
         }
-        let (a, b) = tokio::join!(runtime.relay_outbox(), runtime.relay_outbox());
+        let (a, b) = tokio::join!(runtime.relay_outbox(0), runtime.relay_outbox(0));
         a.unwrap();
         b.unwrap();
         assert_eq!(scalar(format!("SELECT COUNT(*) FROM {} WHERE idempotency_key LIKE 'outbox:%'", table("aip_jobs"))).await, 3);
@@ -2997,7 +3019,7 @@ operation job onView {
             3,
             "each receipt names the job it created, owned by the service principal"
         );
-        runtime.relay_outbox().await.unwrap();
+        runtime.relay_outbox(0).await.unwrap();
         assert_eq!(
             scalar(format!("SELECT COUNT(*) FROM {} WHERE idempotency_key LIKE 'outbox:%'", table("aip_jobs"))).await,
             3,
@@ -3020,10 +3042,10 @@ operation job onView {
             .query_drop(format!("INSERT INTO {}(topic,recipient_id,source,source_id) VALUES('video.viewed','1','Video','11')", table("aip_outbox")))
             .await
             .unwrap();
-        runtime.relay_outbox().await.unwrap();
+        runtime.relay_outbox(0).await.unwrap();
         assert_eq!(scalar(format!("SELECT COUNT(*) FROM {}", table("aip_outbox_dispatch"))).await, 3);
         setup.query_drop(format!("UPDATE {} SET enabled=1 WHERE subject='svc'", table("aip_principals"))).await.unwrap();
-        runtime.relay_outbox().await.unwrap();
+        runtime.relay_outbox(0).await.unwrap();
         assert_eq!(
             scalar(format!("SELECT COUNT(*) FROM {}", table("aip_outbox_dispatch"))).await,
             4,
