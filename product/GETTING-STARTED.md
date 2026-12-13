@@ -99,7 +99,7 @@ aip service explain-read app.aip --request read.json --wire decimal --actor 1 --
   - `operationContractDetails`, `readContractDetails`, `readExposureDetails`, `applyInputDetails`, `extensionContractDetails`, `writeExtensionContractDetails`, `createContractDetails`, `composeContractDetails`, `aggregateContractDetails`: 변경된 입력·출력 필드, 읽기 필드·관계 및 노출 설정의 이름/section만 표시한다. 정책식, 입력 값, 구현 원문을 복사하지 않는다. 모든 생성 타입 차이 또는 호환성 판정의 대체가 아니다.
 - `explain-read`: PostgreSQL 읽기/집계 planner의 추정 비용, 기한, dependency, 출력 구조를 보여 준다. `--actor`는 가상 내부 actor id이며 토큰이나 인증을 대신하지 않는다. `--now`는 명시적으로 고정한 시각이다. SQL은 선택 출력이고 바인딩 값은 출력하지 않는다. 실제 DB의 EXPLAIN/ANALYZE 또는 권한 검사 결과가 아니다.
 
-- `explain-operation`: `aip service explain-operation app.aip --name <선언된 operation 이름> --wire decimal`로 동기/durable operation descriptor와 key 요구 여부를 확인한다. worker 실행 및 입력 검증은 하지 않는다.
+- `explain-operation`: `aip service explain-operation app.aip --name <선언된 operation 이름> --wire decimal`로 동기/durable operation descriptor와 key 요구 여부를 확인한다. `--input input.json`을 추가하면 동기 operation 또는 durable job의 실제 worker 입력 validator를 사용해 로컬에서 입력 record를 검사한다(최대 1 MiB 파일). 입력값이나 validator의 원문 오류 메시지는 출력하지 않는다. `inputValidated`만 해당 검사 결과를 나타내며, worker 실행·출력 검증·인증·인가·배포·요청 envelope(멱등 키 포함) 검사는 하지 않는다. 입력 파일이 없으면 기존 설명 전용 동작을 유지한다.
 
 `explain-read`와 `explain-operation`은 `executionDigest`와 `contractFingerprint`를 함께 제공한다. `explain-read`는 런타임 요청 준비(예: 암호화 필터의 blind index 변환), 실제 adapter 연결, 배포 확인을 하지 않는다. index 후보는 정의 기준 추정이며 인덱스 존재 여부나 실제 성능 측정이 아니다.
 
