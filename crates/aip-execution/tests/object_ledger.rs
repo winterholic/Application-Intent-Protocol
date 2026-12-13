@@ -368,6 +368,56 @@ async fn idle_multipart_upload_is_due_and_aborting_it_frees_every_charged_part()
 }
 
 #[tokio::test]
+async fn missing_multipart_id_preserves_charge_until_provider_reconciliation() {
+    let mut db = Db::new().await;
+    let ledger = db.ledger(10 * MIB, 100);
+    ledger.start_multipart(&mut db.client, "alice", "big", "up-1", 3600).await.unwrap();
+    ledger.reserve_part(&mut db.client, "alice", "big", "up-1", 1, 8 * MIB, 3600).await.unwrap();
+    assert!(!ledger.reconcile_missing_multipart(&db.client, "bob", "big", "up-1").await.unwrap());
+    assert!(!ledger.reconcile_missing_multipart(&db.client, "alice", "big", "wrong").await.unwrap());
+    assert!(ledger.claim_due(&mut db.client, 10, 300).await.unwrap().is_empty());
+    assert!(ledger.reconcile_missing_multipart(&db.client, "alice", "big", "up-1").await.unwrap());
+    let due = ledger.claim_due(&mut db.client, 10, 300).await.unwrap();
+    assert_eq!(due.len(), 1);
+    assert!(ledger.resolve(&mut db.client, &due[0], Outcome::NotYetStored { hold_secs: HOLD }).await.unwrap());
+    assert_eq!(ledger.usage(&db.client, "alice").await.unwrap(), Usage { bytes: 8 * MIB, objects: 1 });
+    assert_eq!(db.part_rows().await, 1);
+    assert_eq!(ledger.reserve_put(&mut db.client, "alice", "other", 3 * MIB, 600).await.unwrap_err(), Error::QuotaExceeded);
+    db.expire_all().await;
+    let second = ledger.claim_due(&mut db.client, 10, 300).await.unwrap();
+    assert!(second[0].settling);
+    assert!(!ledger.resolve(&mut db.client, &due[0], Outcome::Absent).await.unwrap(), "old claimant cannot release the reservation");
+    assert!(ledger.resolve(&mut db.client, &second[0], Outcome::Stored(6 * MIB)).await.unwrap());
+    assert_eq!(ledger.usage(&db.client, "alice").await.unwrap(), Usage { bytes: 6 * MIB, objects: 1 });
+    assert_eq!(db.part_rows().await, 0);
+    assert!(!ledger.reconcile_missing_multipart(&db.client, "alice", "big", "up-1").await.unwrap());
+}
+
+#[tokio::test]
+async fn ambiguous_multipart_absence_releases_only_after_second_look_and_resigning_resets_hold() {
+    let mut db = Db::new().await;
+    let ledger = db.ledger(10 * MIB, 100);
+    ledger.start_multipart(&mut db.client, "alice", "big", "up-1", 3600).await.unwrap();
+    ledger.reserve_part(&mut db.client, "alice", "big", "up-1", 1, MIB, 3600).await.unwrap();
+    for reset in [true, false] {
+        db.expire_all().await;
+        let first = ledger.claim_due(&mut db.client, 10, 300).await.unwrap();
+        assert!(!first[0].settling);
+        assert!(ledger.resolve(&mut db.client, &first[0], Outcome::NotYetStored { hold_secs: HOLD }).await.unwrap());
+        assert_eq!(db.part_rows().await, 1);
+        if reset {
+            ledger.reserve_part(&mut db.client, "alice", "big", "up-1", 1, 2 * MIB, 3600).await.unwrap();
+            assert!(ledger.claim_due(&mut db.client, 10, 300).await.unwrap().is_empty());
+        }
+    }
+    db.expire_all().await;
+    let second = ledger.claim_due(&mut db.client, 10, 300).await.unwrap();
+    assert!(second[0].settling);
+    assert!(ledger.resolve(&mut db.client, &second[0], Outcome::NotYetStored { hold_secs: HOLD }).await.unwrap());
+    assert_eq!((db.rows().await, db.part_rows().await), (0, 0));
+}
+
+#[tokio::test]
 async fn activity_restarts_the_multipart_idle_timer() {
     let mut db = Db::new().await;
     let ledger = db.ledger(10 * MIB, 100);
