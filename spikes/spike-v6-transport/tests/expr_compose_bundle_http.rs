@@ -231,8 +231,8 @@ async fn a_bundle_with_a_compose_reports_its_boundaries_tags_and_replays_whole()
     assert!(seen.contains(&("slot".to_string(), "serializable".to_string())), "{seen:?}");
     assert!(!seen.iter().any(|(tbl, level)| tbl == "slot" && level != "serializable"), "{seen:?}");
 
-    // Audit-only comparison: direct client input is visibility-checked, whereas a declared
-    // compose item path is server-selected. Pin the difference pending the reference-policy decision.
+    // A declared compose item path is not a grant to copy a hidden reference.
+    // Direct input and server-selected item values must enforce the same visibility boundary.
     db.batch_execute(&format!(
         "INSERT INTO {schema}.folder(id,owner_id) VALUES (1,1),(2,2); INSERT INTO {schema}.ticket(id,folder_id) VALUES (1,1),(2,2)"
     ))
@@ -243,9 +243,11 @@ async fn a_bundle_with_a_compose_reports_its_boundaries_tags_and_replays_whole()
         let actual = if direct["ok"] == true { "ok" } else { direct["code"].as_str().unwrap_or("") };
         assert_eq!(actual, expected, "{direct}");
         let composed = post(json!({"key":format!("composed-ref-{id}"),"request":{"compose":"Ticket","targets":{"ids":[id]},"steps":[{"create":"Copy","values":{"folder":{"item":"folder"}}}]}})).await;
-        assert_eq!(composed["ok"], true, "{composed}");
+        let actual = if composed["ok"] == true { "ok" } else { composed["code"].as_str().unwrap_or("") };
+        assert_eq!(actual, expected, "{composed}");
     }
-    assert_eq!(number(&db, format!("SELECT count(*) FROM {schema}.copy WHERE folder_id=2")).await, 1);
+    assert_eq!(number(&db, format!("SELECT count(*) FROM {schema}.copy WHERE folder_id=1")).await, 2);
+    assert_eq!(number(&db, format!("SELECT count(*) FROM {schema}.copy WHERE folder_id=2")).await, 0);
 
     // The generated TypeScript client builds the same kind of bundle with `b.compose` and reads the boundaries (typed `ops`).
     let client_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/client");
