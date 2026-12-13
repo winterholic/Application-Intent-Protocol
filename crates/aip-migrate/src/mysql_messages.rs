@@ -342,7 +342,11 @@ impl MysqlMessageStore {
     }
 
     async fn nack_with_delay<Q: Queryable>(&self, conn: &mut Q, lease: &MessageLease, error: &str, delay_ms: Option<i64>) -> Result<bool, Error> {
-        if error.is_empty() || error.len() > 512 || error.chars().any(char::is_control) || delay_ms.is_some_and(|ms| !(0..=MAX_DELAY_MS).contains(&ms)) {
+        if error.is_empty()
+            || error.len() > 512
+            || error.chars().any(char::is_control)
+            || delay_ms.is_some_and(|ms| !(0..=MAX_DELAY_MS).contains(&ms))
+        {
             return Err(Error::InvalidMessage);
         }
         let sql = format!(
