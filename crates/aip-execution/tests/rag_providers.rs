@@ -97,7 +97,13 @@ async fn provider_saturation_rejects_new_calls_and_recovers_after_completion() {
     let worker = thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
         stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-        let _ = read_headers(&mut stream);
+        let (headers, body) = read_headers(&mut stream);
+        let content_len = headers.lines().find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("content-length").then(|| value.trim().parse::<usize>().unwrap())
+        }).unwrap_or(0);
+        let mut rest = vec![0; content_len.saturating_sub(body.len())];
+        stream.read_exact(&mut rest).unwrap();
         entered_tx.send(()).unwrap();
         release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
         let response = r#"{"data":[{"index":0,"embedding":[0.25,0.75]}]}"#;
