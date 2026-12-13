@@ -1483,6 +1483,8 @@ async fn settle_stopped_run(
     // The worker is gone; what is left is recording how the run ended. A step that fails before the decision changed nothing, so it is
     // tried again a few times: giving up silently would leave a cancelled run in CANCEL_REQUESTED until its lease expires, and it would
     // then fail as CANCELLATION_UNCONFIRMED although the stop was observed.
+    use crate::relational_jobs::{MaintenanceBackend, SettlementEvent, observe_abandoned_settlement, observe_settlement};
+    let backend = MaintenanceBackend::Postgres;
     let mut outcome_unknown = None;
     let mut last_failure = "";
     let mut decided = None;
@@ -1498,15 +1500,21 @@ async fn settle_stopped_run(
         .await;
         match settlement_after_deadline(settlement.ok(), attempted_outcome) {
             Settlement::Decided { state, code } => {
+                observe_settlement(backend, SettlementEvent::Confirmed);
                 decided = Some((state, code));
                 break;
             }
             Settlement::OwnershipLost => {
+                observe_settlement(backend, SettlementEvent::LeaseLost);
                 last_failure = "lease ownership lost";
                 break;
             }
-            Settlement::Transient(step) => last_failure = step,
+            Settlement::Transient(step) => {
+                observe_settlement(backend, SettlementEvent::PrecommitError);
+                last_failure = step;
+            }
             Settlement::AckUnknown(expected) => {
+                observe_settlement(backend, SettlementEvent::AckUnknown);
                 outcome_unknown = Some(expected);
                 last_failure = "outcome commit";
             }
@@ -1519,6 +1527,7 @@ async fn settle_stopped_run(
         }
         // The lease still guards the run: it expires and the run is claimed again or failed by the usual recovery.
         None => {
+            observe_abandoned_settlement(backend, outcome_unknown.is_some());
             eprintln!("{{\"event\":\"job_settlement_abandoned\",\"id\":\"{}\",\"epoch\":{},\"step\":\"{last_failure}\"}}", lease.run_id, lease.epoch)
         }
     }
