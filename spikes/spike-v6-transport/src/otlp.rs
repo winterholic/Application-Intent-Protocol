@@ -884,9 +884,7 @@ mod tests {
             let _ = stream.read(&mut buffer).await.unwrap();
             stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
         });
-        let trace_count = || {
-            crate::metrics::snapshot().otlp_signal_failures.into_iter().find(|(signal, _)| signal == "traces").unwrap().1
-        };
+        let trace_count = || crate::metrics::snapshot().otlp_signal_failures.into_iter().find(|(signal, _)| signal == "traces").unwrap().1;
         let before = trace_count();
         let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(2)).build().unwrap();
         let span = SpanData {
@@ -961,9 +959,8 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(3), task).await.expect("collector fixture deadline").expect("collector fixture task");
         let after = crate::metrics::snapshot();
         assert!(after.otlp_export_failures > before.otlp_export_failures);
-        let metrics_count = |snap: &crate::metrics::MetricsSnapshot| {
-            snap.otlp_signal_failures.iter().find(|(signal, _)| signal == "metrics").unwrap().1
-        };
+        let metrics_count =
+            |snap: &crate::metrics::MetricsSnapshot| snap.otlp_signal_failures.iter().find(|(signal, _)| signal == "metrics").unwrap().1;
         assert!(metrics_count(&after) > metrics_count(&before));
     }
 
