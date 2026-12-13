@@ -639,7 +639,7 @@ mod tests {
         let mut harness = connected(options()).await;
         harness.client.send(Message::Ping(vec![1, 2, 3].into())).await.unwrap();
         let pong = tokio::time::timeout(Duration::from_secs(1), harness.client.next()).await.unwrap().unwrap().unwrap();
-        assert!(matches!(pong, Message::Pong(payload) if payload.as_ref() == &[1u8, 2, 3]));
+        assert!(matches!(pong, Message::Pong(payload) if payload.as_ref() == [1u8, 2, 3]));
         harness.client.send(Message::Close(None)).await.unwrap();
         let close = tokio::time::timeout(Duration::from_secs(1), harness.client.next()).await.unwrap();
         assert!(matches!(close, Some(Ok(Message::Close(_)))));
