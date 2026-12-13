@@ -51,9 +51,10 @@ pub(crate) fn observe_pool(outcome: PoolOutcome) {
 }
 
 fn pool_counts() -> Vec<((String, String), u64)> {
-    POOL_OUTCOMES.iter().map(|(outcome, phase, result)| {
-        (((*phase).to_owned(), (*result).to_owned()), POOL_COUNTS[*outcome as usize].load(Ordering::Relaxed))
-    }).collect()
+    POOL_OUTCOMES
+        .iter()
+        .map(|(outcome, phase, result)| (((*phase).to_owned(), (*result).to_owned()), POOL_COUNTS[*outcome as usize].load(Ordering::Relaxed)))
+        .collect()
 }
 
 pub(crate) fn observe_request_log_drop() {
