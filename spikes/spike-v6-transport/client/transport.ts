@@ -747,6 +747,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
       if (!expectedFingerprint || !validateRead) throw failure("CLIENT.PROTOCOL_ERROR", "읽기 구독에는 생성 계약이 필요함");
       const snapshot = structuredClone(query);
       const scope = streamScope.signal;
+      const subscriptionGeneration = generation;
       const controller = new AbortController();
       const cancelScope = () => controller.abort(scope.reason);
       const cancelCaller = () => controller.abort(signal?.reason);
@@ -772,23 +773,33 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
           if (rejected?.ok === false && typeof rejected.code === "string") throw failure(rejected.code, rejected.code, rejected);
           throw failure("CLIENT.PROTOCOL_ERROR", "읽기 구독 응답 오류", rejected);
         }
-        let received = false;
+        let lastDigest: string | undefined;
         for await (const event of readSse(response, controller.signal)) {
           controller.signal.throwIfAborted();
           let value: any;
           try { value = parseFiniteJson(event.data); }
           catch { throw failure("CLIENT.PROTOCOL_ERROR", "읽기 구독 JSON 오류"); }
           if (event.event === "error" && typeof value?.code === "string") throw failure(value.code, value.code);
-          const expectedType = received ? "changed" : "snapshot";
-          if (event.event !== "message" || typeof event.id !== "string" || !/^[a-f0-9]{64}$/.test(event.id) ||
-              value?.type !== expectedType || !Array.isArray(value.rows)) {
+          const expectedType = lastDigest === undefined ? "snapshot" : "changed";
+          if (event.event !== "message" || typeof event.id !== "string" || /^[a-f0-9]{64}$/.exec(event.id)?.[0] !== event.id ||
+              event.id === lastDigest || value?.type !== expectedType || !Array.isArray(value.rows)) {
             throw failure("CLIENT.PROTOCOL_ERROR", "읽기 구독 응답 계약 오류");
           }
           validateRead(snapshot, value.rows);
-          received = true;
+          lastDigest = event.id;
+          // The subscription has observed a newer server snapshot, but it
+          // carries no read dependency tags. Invalidate instead of seeding
+          // cache entries or letting an older in-flight read store stale rows.
+          cache.invalidate();
           yield Object.freeze({ type: expectedType, rows: Object.freeze(value.rows as unknown[]) });
         }
         controller.signal.throwIfAborted();
+        if (lastDigest === undefined) throw failure("CLIENT.PROTOCOL_ERROR", "읽기 구독 snapshot 누락");
+      } catch (cause) {
+        // A previous session's canceled stream must not invalidate the new
+        // session's cache. Other terminal stream errors are not fresh data.
+        if (subscriptionGeneration === generation && !controller.signal.aborted) cache.invalidate();
+        throw cause;
       } finally {
         scope.removeEventListener("abort", cancelScope);
         signal?.removeEventListener("abort", cancelCaller);
