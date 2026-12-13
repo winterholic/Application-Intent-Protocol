@@ -1106,6 +1106,8 @@ fn definition_catalog(facts: &Value, wire: Wire) -> Value {
         "read":reads,"apply":applies,"create":creates,"compose":composes,"aggregate":aggregates,"extensions":extensions,
         "readDescriptors":spike_v5_sdk::read_descriptors(facts),
         "applyInputDescriptors":spike_v5_sdk::apply_input_descriptors(facts),
+        "extensionDescriptors":spike_v5_sdk::extension_descriptors(facts),
+        "writeExtensionDescriptors":spike_v5_sdk::write_extension_descriptors(facts),
         "operations":spike_v5_sdk::operation_descriptors(facts)
     })
 }
@@ -1208,7 +1210,7 @@ fn public_surface_changes(before: &Value, after: &Value) -> Value {
     for section in ["apply", "create", "compose", "aggregate", "extensions"] {
         changes.insert(section.to_owned(), surface_name_changes(&before[section], &after[section]));
     }
-    for section in ["read", "readDescriptors", "applyInputDescriptors", "operations"] {
+    for section in ["read", "readDescriptors", "applyInputDescriptors", "extensionDescriptors", "writeExtensionDescriptors", "operations"] {
         changes.insert(section.to_owned(), named_changes(&before[section], &after[section]));
     }
     Value::Object(changes)
@@ -1247,6 +1249,8 @@ fn definition_diff(before: &Value, after: &Value, wire: Wire) -> Value {
         "readContractDetails":descriptor_change_details(&before_catalog["readDescriptors"], &after_catalog["readDescriptors"], &["fields", "traverse", "traverseMany"]),
         "readExposureDetails":descriptor_change_details(&before_catalog["read"], &after_catalog["read"], &[]),
         "applyInputDetails":descriptor_change_details(&before_catalog["applyInputDescriptors"], &after_catalog["applyInputDescriptors"], &["patch", "expect", "input"]),
+        "extensionContractDetails":descriptor_change_details(&before_catalog["extensionDescriptors"], &after_catalog["extensionDescriptors"], &["input", "output"]),
+        "writeExtensionContractDetails":descriptor_change_details(&before_catalog["writeExtensionDescriptors"], &after_catalog["writeExtensionDescriptors"], &["input", "output"]),
         "otherSections":named_changes(&other(before), &other(after)),
         "compatibilityAssessed":false,"migrationAssessed":false,
         "deploymentChecked":false
@@ -3242,6 +3246,8 @@ mod binding_generation_tests {
         assert_eq!(catalog["readOnlyContractFingerprint"], spike_v5_sdk::contract_fingerprint_with_extensions(&facts, IdWire::DecimalString));
         assert_eq!(catalog["readDescriptors"], spike_v5_sdk::read_descriptors(&facts));
         assert_eq!(catalog["applyInputDescriptors"], spike_v5_sdk::apply_input_descriptors(&facts));
+        assert_eq!(catalog["extensionDescriptors"], spike_v5_sdk::extension_descriptors(&facts));
+        assert_eq!(catalog["writeExtensionDescriptors"], spike_v5_sdk::write_extension_descriptors(&facts));
     }
 
     #[test]
@@ -3320,6 +3326,19 @@ mod binding_generation_tests {
         assert_eq!(details[&name]["members"]["input"]["added"], json!(["extra"]));
         assert!(details.get(&private).is_none());
         assert!(!details.to_string().contains("range"));
+    }
+
+    #[test]
+    fn extension_descriptor_diff_detects_member_and_access_changes() {
+        let before = json!({"Item.inspect":{"input":{"id":{"type":"Id"}},"output":{"count":{"type":"Int"}},"access":["Item.read"]}});
+        let mut after = before.clone();
+        after["Item.inspect"]["output"]["count"]["type"] = json!("Decimal");
+        after["Item.inspect"]["access"] = json!(["Item.write"]);
+        let details = descriptor_change_details(&before, &after, &["input", "output"]);
+        assert_eq!(details["Item.inspect"]["sections"]["changed"], json!(["access", "output"]));
+        assert_eq!(details["Item.inspect"]["members"]["output"]["changed"], json!(["count"]));
+        assert!(!details.to_string().contains("Item.write"));
+        assert!(!details.to_string().contains("Decimal"));
     }
 
     #[test]
