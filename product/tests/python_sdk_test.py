@@ -777,6 +777,48 @@ class PythonSdkTest(unittest.TestCase):
         self.assertTrue(all(call.args == (5,) for call in sleep.call_args_list))
         self.assertEqual(sum(path == "/events/read" for path, _, _ in server.calls), 6)
 
+    def test_event_polling_honors_explicit_stop_guidance(self):
+        from unittest.mock import patch
+
+        for code, retry in (("WIRE.DB_UNAVAILABLE", "never"), ("WIRE.DB_UNAVAILABLE", "check-first"),
+                            ("WIRE.DB_UNAVAILABLE", "reauthenticate"), ("WIRE.CURSOR_EXPIRED", "later")):
+            server = FakeServer()
+            client = connect("http://aip", "t1", FP, transport=server)
+            server.script("/events/read", {"ok": False, "code": code, "retry": retry, "requestId": "trace-event-123"})
+            with patch("time.sleep") as sleep, self.assertRaises(AipError) as caught:
+                next(client.events.watch("notifications", interval=0.05))
+            self.assertEqual((caught.exception.code, caught.exception.retry, caught.exception.request_id),
+                             (code, retry, "trace-event-123"))
+            self.assertEqual(sum(path == "/events/read" for path, _, _ in server.calls), 1)
+            sleep.assert_not_called()
+
+    def test_invalid_managed_success_receipts_preserve_request_id(self):
+        server = FakeServer()
+        server.script("/capabilities", {"ok": True, "contractFingerprint": FP, "operations": {
+            "report": {"input": {}, "output": {"length": {"type": "Int", "nullable": False}}, "lifetime": "durable"},
+        }})
+        client = connect("http://aip", "t1", FP, transport=server)
+        client.discover()
+        cases = [
+            ("/jobs/status", {"run": {"id": "j1", "operation": "report", "state": "UNKNOWN", "attempt": 0}}, lambda: client.jobs.status("j1")),
+            ("/jobs/cancel", {"run": {"id": "wrong", "state": "RUNNING"}}, lambda: client.jobs.cancel("j1")),
+            ("/jobs/enqueue", {"run": None}, lambda: client.jobs.enqueue("report", {}, key="stable")),
+            ("/jobs/result", {"id": "j1", "operation": "report", "output": {"length": "bad"}}, lambda: client.jobs.result("j1")),
+            ("/events/read", {"events": [], "cursor": 3}, lambda: client.events.read("notifications")),
+            ("/files/get", {"file": {"id": "f1", "bucket": "reports", "name": "a.txt", "mediaType": "text/plain", "size": 1},
+                            "base64": "YR=="}, lambda: client.files.get("f1")),
+            ("/files/put", {"file": None}, lambda: client.files.put("reports", "a.txt", b"x", "text/plain")),
+            ("/files/delete", {"deleted": False}, lambda: client.files.delete("f1")),
+        ]
+        for route, fields, invoke in cases:
+            with self.subTest(route=route):
+                server.script(route, {"ok": True, "contractFingerprint": FP, "requestId": "trace-managed-123", **fields})
+                with self.assertRaises(AipError) as caught:
+                    invoke()
+                self.assertEqual((caught.exception.code, caught.exception.request_id),
+                                 ("CLIENT.PROTOCOL_ERROR", "trace-managed-123"))
+                self.assertEqual(sum(path == route for path, _, _ in server.calls), 1)
+
     def test_managed_files_reject_bad_metadata_and_noncanonical_base64(self):
         server = FakeServer()
         client = connect("http://aip", "t1", FP, transport=server)
