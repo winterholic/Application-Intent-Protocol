@@ -80,6 +80,15 @@ pub enum Command {
         #[arg(long)]
         sql: bool,
     },
+    /// Check a public SQL write request's structure using the native PostgreSQL validators, without executing it
+    ExplainWrite {
+        file: PathBuf,
+        /// JSON request object (not the outer idempotency envelope)
+        #[arg(long)]
+        request: PathBuf,
+        #[arg(long, value_enum, default_value = "decimal")]
+        wire: Wire,
+    },
     /// Explain a declared operation's contract without running a worker or accessing a database
     ExplainOperation {
         file: PathBuf,
@@ -1379,6 +1388,28 @@ fn explain_read(facts: &Value, request: &Value, wire: Wire, actor: Option<i64>, 
     Ok(report)
 }
 
+fn explain_write(facts: &Value, request: &Value, wire: Wire) -> Result<Value, Value> {
+    let summary = spike_v6_transport::public_write_preflight(facts, request, wire.id_wire())
+        .map_err(|reject| error(reject.code, "SQL write structural preflight rejected the request"))?;
+    Ok(json!({
+        "ok":true,"reportVersion":"aip-write-plan/1","scope":"local-definition","dialect":"postgres",
+        "idWire":wire.id_wire().label(),
+        "contractFingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
+        "executionDigest":spike_v1_fixture::digest(facts),
+        "structuralPreflightPassed":true,"plan":summary,
+        "executed":false,"authorizationChecked":false,"deploymentChecked":false,"adapterChecked":false,
+        "runtimePreparationChecked":false,"requestEnvelopeChecked":false,"idempotencyKeyChecked":false,
+        "rowStateChecked":false,"constraintsChecked":false,"costMeasured":false
+    }))
+}
+
+// Author request files can contain private values. Never print a parser's raw
+// error text, which may include an unexpected field or value.
+fn read_author_request(path: &Path) -> Result<Value, Value> {
+    let source = read_bounded(path, spike_v6_transport::MAX_BODY, "REQUEST_IO")?;
+    serde_json::from_str(&source).map_err(|_| error("BAD_REQUEST", "Request JSON is invalid"))
+}
+
 fn explain_operation(facts: &Value, name: &str, wire: Wire, input: Option<&Value>) -> Result<Value, Value> {
     let descriptors = spike_v5_sdk::operation_descriptors(facts);
     let descriptor = descriptors.get(name).ok_or_else(|| error("WIRE.NOT_EXPOSED", "Operation is not declared in this definition"))?;
@@ -1445,18 +1476,17 @@ pub async fn run(command: Command) -> Result<Value, Value> {
         }
         Command::ExplainRead { file, request, wire, actor, now, sql } => {
             let facts = load(&file, false)?.output.execution;
-            let source = read_bounded(&request, SOURCE_BYTES, "REQUEST_IO")?;
-            let request = serde_json::from_str(&source).map_err(|e| json_error("BAD_REQUEST", "요청 JSON 형식 오류", &e))?;
+            let request = read_author_request(&request)?;
             explain_read(&facts, &request, wire, actor, &now, sql)
+        }
+        Command::ExplainWrite { file, request, wire } => {
+            let facts = load(&file, false)?.output.execution;
+            let request = read_author_request(&request)?;
+            explain_write(&facts, &request, wire)
         }
         Command::ExplainOperation { file, name, input, wire } => {
             let facts = load(&file, false)?.output.execution;
-            let record = input
-                .map(|path| {
-                    let source = read_bounded(&path, spike_v6_transport::MAX_BODY, "REQUEST_IO")?;
-                    serde_json::from_str::<Value>(&source).map_err(|_| error("BAD_REQUEST", "Operation input JSON is invalid"))
-                })
-                .transpose()?;
+            let record = input.as_deref().map(read_author_request).transpose()?;
             explain_operation(&facts, &name, wire, record.as_ref())
         }
         Command::Gen { file, wire, out, sdk_import, lang, read_only } => {
