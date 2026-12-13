@@ -214,7 +214,7 @@ for await (const event of client.events.watch("notifications", { after: "0", sig
 }
 ```
 
-SDK surface에는 `jobs.enqueue/status/cancel/result`, `files.put/get/delete`, `events.read/watch`가 있다. `watch`는 polling async iterator이며 SSE가 아니다. TypeScript/Python 모두 일시적 조회 장애는 동일한 커서에서 최대 5회 재시도하며, polling 간격을 기준으로 지수 backoff(최대 5초)를 적용한다. `WIRE.CURSOR_EXPIRED`·권한·계약 오류는 자동 복구하지 않는다. 시작된 watch는 세션 교체 시 남은 페이지를 버리고 종료한다. 다시 열 때에는 호출자가 마지막으로 처리한 커서를 명시한다. TypeScript는 대기 중 세션 교체에도 즉시 깨어나며, Python의 동기 iterator는 다음 반복 또는 진행 중인 동기 호출/대기 종료 시 검사한다. 앱 SDK는 outbound HTTP broker를 직접 노출하지 않는다. 등록 endpoint 호출은 서버 worker의 `ctx.http.call(name,input,key)`만 가능하다.
+SDK surface에는 `jobs.enqueue/status/cancel/result`, `files.put/get/delete`, `events.read/watch`가 있다. `watch`는 polling async iterator이며 SSE가 아니다. TypeScript/Python 모두 일시적 조회 장애는 동일한 커서에서 최대 5회 재시도하며, polling 간격을 기준으로 지수 backoff(최대 5초)를 적용한다. `WIRE.CURSOR_EXPIRED`·권한·계약 오류는 자동 복구하지 않는다. 시작된 watch는 세션 교체 시 남은 페이지를 버리고 종료한다. 다시 열 때에는 호출자가 마지막으로 처리한 커서를 명시한다. TypeScript는 대기 중 세션 교체에도 즉시 깨어나며, Python의 동기 iterator는 다음 반복 또는 진행 중인 동기 호출/대기 종료 시 검사한다. TS·Python REST event cursor는 opaque token으로 유지한다. 한 페이지 안에서 시작 cursor 재사용·중복 event cursor·비어 있지 않은 페이지의 시작 또는 중간 cursor로 되감기는 응답은 `CLIENT.PROTOCOL_ERROR`로 거부하며, 페이지를 부분 전달하거나 자동 재시도하지 않는다. 마지막 event cursor와 별개인 정상 page token 및 빈 페이지의 cursor 갱신은 허용한다. 이는 페이지 내부의 equality 검사이며 임의 opaque token의 전역 순서 또는 exactly-once 전달을 보장하지 않는다. 파일 ID는 두 SDK에서 동일하게 최대 512 UTF-16 단위의 유효한 Unicode scalar text(NUL 제외)로 제한한다. TS upload receipt는 전송 직전의 byte length와 대조한다. 앱 SDK는 outbound HTTP broker를 직접 노출하지 않는다. 등록 endpoint 호출은 서버 worker의 `ctx.http.call(name,input,key)`만 가능하다.
 
 ### 실시간 읽기 구독 (TypeScript)
 
