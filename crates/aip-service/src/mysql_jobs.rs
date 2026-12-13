@@ -1404,12 +1404,16 @@ impl MysqlJobs {
     }
 
     async fn maintenance(&self, worker: &str) {
-        use spike_v6_transport::relational_jobs::{bounded_maintenance, next_sweep_start};
+        use spike_v6_transport::relational_jobs::{MaintenanceBackend, MaintenanceLane, next_sweep_start, observed_maintenance};
         let messages = async {
             let mut cursor = 0;
             loop {
                 let start = next_sweep_start(&mut cursor, self.triggers.messages.len());
-                let result = if self.triggers.messages.is_empty() { Ok(()) } else { bounded_maintenance(self.relay_messages(worker, start)).await };
+                let result = if self.triggers.messages.is_empty() {
+                    Ok(())
+                } else {
+                    observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Message, self.relay_messages(worker, start)).await
+                };
                 if let Err(code) = result {
                     eprintln!("{}", json!({"event":"message_relay_failed","code":code}));
                 }
@@ -1420,7 +1424,11 @@ impl MysqlJobs {
             let mut cursor = 0;
             loop {
                 let start = next_sweep_start(&mut cursor, self.triggers.outbox.len());
-                let result = if self.triggers.outbox.is_empty() { Ok(()) } else { bounded_maintenance(self.relay_outbox(start)).await };
+                let result = if self.triggers.outbox.is_empty() {
+                    Ok(())
+                } else {
+                    observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Outbox, self.relay_outbox(start)).await
+                };
                 if let Err(code) = result {
                     eprintln!("{}", json!({"event":"outbox_relay_failed","code":code}));
                 }
@@ -1432,7 +1440,7 @@ impl MysqlJobs {
             loop {
                 let start = next_sweep_start(&mut cursor, self.triggers.schedules.len());
                 if !self.triggers.schedules.is_empty()
-                    && bounded_maintenance(async {
+                    && observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Schedule, async {
                         self.fire_schedules(start).await;
                         Ok(())
                     })
@@ -1447,7 +1455,7 @@ impl MysqlJobs {
         let cleanup = async {
             loop {
                 tokio::time::sleep(Duration::from_secs(30)).await;
-                let sweep = bounded_maintenance(async {
+                let sweep = observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Cleanup, async {
                     let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
                     self.store()?.expire_payloads(&mut conn).await.map_err(store_error)?;
                     if self.file_uploads || self.declares("files.") {
@@ -1476,7 +1484,7 @@ impl MysqlJobs {
     }
 
     async fn run(self: Arc<Self>) {
-        use spike_v6_transport::relational_jobs::bounded_maintenance;
+        use spike_v6_transport::relational_jobs::{MaintenanceBackend, MaintenanceLane, observed_maintenance};
         let worker = format!(
             "mysql-jobs-{}-{}",
             std::process::id(),
@@ -1490,7 +1498,7 @@ impl MysqlJobs {
         });
         loop {
             while tasks.len() < self.concurrency {
-                let claim = bounded_maintenance(async {
+                let claim = observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Claim, async {
                     let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
                     self.store()?.claim(&mut conn, &worker).await.map_err(store_error)
                 })
