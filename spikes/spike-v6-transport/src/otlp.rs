@@ -775,30 +775,25 @@ mod tests {
         assert_eq!(after - before, 5000 - 4096);
     }
 
+    async fn request_line(stream: &mut tokio::net::TcpStream) -> String {
+        use tokio::io::AsyncReadExt;
+        let mut line = Vec::new();
+        for _ in 0..512 {
+            let byte = stream.read_u8().await.unwrap();
+            line.push(byte);
+            if byte == b'\n' {
+                return String::from_utf8(line).unwrap();
+            }
+        }
+        panic!("collector fixture request line exceeded its bound");
+    }
+
     #[tokio::test]
     async fn stalled_metrics_request_does_not_block_trace_delivery() {
-        use tokio::io::AsyncReadExt;
-
-        async fn request_line(stream: &mut tokio::net::TcpStream) -> String {
-            let mut line = Vec::new();
-            for _ in 0..512 {
-                let byte = stream.read_u8().await.unwrap();
-                line.push(byte);
-                if byte == b'\n' {
-                    return String::from_utf8(line).unwrap();
-                }
-            }
-            panic!("collector fixture request line exceeded its bound");
-        }
-
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let exporter = OtlpExporter::start(OtlpConfig {
-            endpoint: format!("http://{address}"),
-            headers: HashMap::new(),
-            timeout_ms: 10_000,
-        })
-        .unwrap();
+        let exporter =
+            OtlpExporter::start(OtlpConfig { endpoint: format!("http://{address}"), headers: HashMap::new(), timeout_ms: 10_000 }).unwrap();
         let (mut metrics, _) = tokio::time::timeout(Duration::from_secs(4), listener.accept()).await.unwrap().unwrap();
         let line = tokio::time::timeout(Duration::from_secs(4), request_line(&mut metrics)).await.unwrap();
         assert!(line.starts_with("POST /v1/metrics "));
@@ -820,6 +815,40 @@ mod tests {
         assert!(line.starts_with("POST /v1/traces "));
         drop(traces);
         drop(metrics);
+        drop(exporter);
+    }
+
+    #[tokio::test]
+    async fn stalled_trace_request_does_not_block_metric_delivery() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let exporter =
+            OtlpExporter::start(OtlpConfig { endpoint: format!("http://{address}"), headers: HashMap::new(), timeout_ms: 10_000 }).unwrap();
+        let (mut first, _) = tokio::time::timeout(Duration::from_secs(4), listener.accept()).await.unwrap().unwrap();
+        let line = tokio::time::timeout(Duration::from_secs(2), request_line(&mut first)).await.unwrap();
+        assert!(line.starts_with("POST /v1/metrics "));
+        // Fail the initial metric export immediately; stall the next trace.
+        drop(first);
+        exporter.export_span(SpanData {
+            trace_id: "00000000000000000000000000000001".into(),
+            span_id: "0000000000000001".into(),
+            parent_span_id: None,
+            name: "collector-stall".into(),
+            kind: 1,
+            start_time_nanos: 1,
+            end_time_nanos: 2,
+            attributes: vec![],
+            status_code: SpanStatusCode::Ok,
+            status_message: None,
+        });
+        let (mut second, _) = tokio::time::timeout(Duration::from_secs(4), listener.accept()).await.unwrap().unwrap();
+        let line = tokio::time::timeout(Duration::from_secs(2), request_line(&mut second)).await.unwrap();
+        assert!(line.starts_with("POST /v1/traces "));
+        let (mut metrics, _) = tokio::time::timeout(Duration::from_secs(4), listener.accept()).await.unwrap().unwrap();
+        let line = tokio::time::timeout(Duration::from_secs(2), request_line(&mut metrics)).await.unwrap();
+        assert!(line.starts_with("POST /v1/metrics "));
+        drop(metrics);
+        drop(second);
         drop(exporter);
     }
 
