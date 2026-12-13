@@ -1718,6 +1718,17 @@ impl spike_v4_worker::JobHost for Host {
         json!({"id": self.lease.run_id.to_string(), "attempt": self.lease.attempt})
     }
 }
+// An uncertain child outcome is not a terminal business rejection. Keep its
+// digest-bound intent unresolved even when the final authorization/DB check
+// would fail, so the parent cannot report success or confirmed cancellation.
+pub(crate) fn nested_unresolved_code(code: &str) -> Option<&'static str> {
+    match code {
+        "WIRE.COMMIT_UNKNOWN" => Some("WIRE.COMMIT_UNKNOWN"),
+        "WIRE.EFFECT_UNKNOWN" | "WIRE.CANCELLATION_UNCONFIRMED" => Some("WIRE.EFFECT_UNKNOWN"),
+        _ => None,
+    }
+}
+
 pub(crate) fn pure_nested_operation(operation: &Value) -> bool {
     operation["effect"] == "none" && operation["access"].as_object().is_some_and(|access| access.is_empty())
 }
@@ -2258,6 +2269,11 @@ impl Host {
                     Err(_) if prior_nested_uncertain && !pure_nested_operation(&self.facts["operations"][name]) => return Err("WIRE.WORKER_FAILED"),
                     Err(_) => Err(Reject { code: "WIRE.WORKER_FAILED", msg: "nested worker 실행 실패".into() }),
                 };
+                if let Err(error) = &out
+                    && let Some(code) = nested_unresolved_code(error.code)
+                {
+                    return Err(code);
+                }
                 let mut db = connect(&self.rt).await?;
                 let tx = db.transaction().await.map_err(db_error)?;
                 guard(&tx, &self.rt, &self.grant).await?;
@@ -2786,6 +2802,21 @@ mod safety_tests {
         assert_eq!(data_error("WIRE.ACCESS_DENIED"), "WIRE.ACCESS_DENIED");
         assert_eq!(data_error("WIRE.MISSING_TARGET"), "WIRE.MISSING_TARGET");
         assert_eq!(data_error("untrusted"), "WIRE.STEP_FAILED");
+    }
+
+    #[test]
+    fn nested_uncertainty_is_not_a_terminal_failure_receipt() {
+        assert_eq!(nested_unresolved_code("WIRE.COMMIT_UNKNOWN"), Some("WIRE.COMMIT_UNKNOWN"));
+        assert_eq!(nested_unresolved_code("WIRE.EFFECT_UNKNOWN"), Some("WIRE.EFFECT_UNKNOWN"));
+        assert_eq!(nested_unresolved_code("WIRE.CANCELLATION_UNCONFIRMED"), Some("WIRE.EFFECT_UNKNOWN"));
+        for code in ["WIRE.WORKER_FAILED", "WIRE.DB_UNAVAILABLE", "WIRE.BAD_VALUE", "WIRE.CHECK_FAILED", "WIRE.EXTENSION_REJECTED"] {
+            assert_eq!(nested_unresolved_code(code), None);
+        }
+        for code in ["WIRE.COMMIT_UNKNOWN", "WIRE.EFFECT_UNKNOWN"] {
+            let outcome = Err(nested_unresolved_code(code).unwrap());
+            assert!(!cancellation_can_be_confirmed(&outcome, true));
+            assert_eq!(settlement_result_after_guard(&outcome, Ok(()), true), Err(code));
+        }
     }
 
     #[test]
