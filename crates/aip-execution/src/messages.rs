@@ -128,7 +128,7 @@ impl MessageStore {
                 &format!(
                     "WITH candidate AS ( \
                        SELECT id FROM {table} WHERE owner=$1 AND queue=$2 AND state='READY' \
-                         AND available_at<=clock_timestamp() AND expires_at>clock_timestamp() \
+                         AND available_at<=clock_timestamp() AND expires_at>clock_timestamp() AND deliveries<max_deliveries \
                        ORDER BY available_at,created_at,id FOR UPDATE SKIP LOCKED LIMIT 1 \
                      ) \
                      UPDATE {table} m SET state='CLAIMED',deliveries=m.deliveries+1,lease_epoch=m.lease_epoch+1, \
@@ -273,11 +273,11 @@ impl MessageStore {
                        FROM {table} WHERE owner=$1 AND queue=$2 AND state='DEAD' AND expires_at>clock_timestamp() \
                          AND ($3::uuid IS NULL OR id>$3) ORDER BY id LIMIT $4 \
                      ), sized AS ( \
-                       SELECT *,sum(row_bytes) OVER(ORDER BY id) AS page_bytes FROM candidates \
+                       SELECT *,sum(row_bytes) OVER(ORDER BY id) AS page_bytes,row_number() OVER(ORDER BY id) AS row_num FROM candidates \
                      ), page AS ( \
-                       SELECT * FROM sized WHERE page_bytes<=$5::bigint \
+                       SELECT * FROM sized WHERE page_bytes<=$5::bigint OR row_num=1 \
                      ), tail AS (SELECT id AS last_id FROM page ORDER BY id DESC LIMIT 1) \
-                     SELECT p.id,p.owner,p.queue,p.payload,p.deliveries,p.max_deliveries,p.last_error, \
+                     SELECT p.id,p.owner,p.queue,CASE WHEN p.page_bytes<=$5::bigint THEN p.payload ELSE NULL END,p.deliveries,p.max_deliveries,p.last_error, \
                        to_char(p.created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), \
                        EXISTS(SELECT 1 FROM {table} more,tail WHERE more.owner=$1 AND more.queue=$2 AND more.state='DEAD' \
                          AND more.expires_at>clock_timestamp() AND (tail.last_id IS NULL OR more.id>tail.last_id)) AS has_more \
@@ -289,6 +289,9 @@ impl MessageStore {
         let mut items = Vec::with_capacity(rows.len());
         let mut has_more = false;
         for row in rows {
+            if row.try_get::<_, Option<Value>>(3)?.is_none() {
+                return Err(Error::PayloadTooLarge);
+            }
             has_more = row.get(8);
             items.push(DeadLetter::from_row(row)?);
         }
