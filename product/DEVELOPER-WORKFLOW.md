@@ -19,11 +19,20 @@ aip service explain-operation product/tests/fixtures/facereview-mysql/facereview
 - `explain-read`는 가상의 actor/clock을 명시하여 PostgreSQL 읽기 계획을 만든다. SQL은 별도 `--sql`로 요청할 때만 표시하고 bound parameter 값은 출력하지 않는다.
 - `explain-write`는 native PostgreSQL의 공개 apply/atomic/compose 구조 검증기를 재사용한다. `--request`에는 외부 key/request envelope가 아닌 안쪽 요청 객체를 넣는다. Id wire, 대상 중복·상한, 선언된 입력, bundle created 참조, compose 단계·값 출처를 해당 검증기 범위에서 확인한다. 결과는 종류, 대상/연산/단계 개수 또는 선언된 대상 상한, 선택된 격리 수준 및 native 쓰기 기한만 설명한다. SQL, ID 값, 입력값, 원본 오류 메시지는 표시하지 않는다.
 
-세 명령의 JSON 입력 파일은 transport와 같은 1 MiB 상한을 적용하며, 잘못된 JSON의 원문을 오류에 포함하지 않는다. 성공은 실제 인가, DB 행 존재·가시성·제약, 암호화 등 runtime preparation, 배포/adapter 지원, 실제 비용 또는 idempotency envelope 검증을 증명하지 않는다. 특히 write preflight는 실행용 SQL을 만드는 기능이 아니며 누락된 DB 기본값/제약과 runtime 변환은 별도 검증 대상이다.
+- `explain-extension`은 SDK에 공개된 resource read/write extension만 대상으로 한다. `--name Resource.name`과 선택적 `--input INPUT.json`을 받아 실제 worker 입력 검증기를 재사용한다. 계약 descriptor, effect, 선언 기한과 write의 key 요구 및 PostgreSQL 격리 수준을 표시한다. internal extension, 미공개/미지원 kind-effect 조합은 입력 없이도 거절한다. 구현 이름·입력값·원본 검증 오류는 표시하지 않으며 worker를 실행하지 않는다. 확장의 입력 범위 검사는 생성 descriptor에 범위가 없더라도 런타임과 동일한 입력 검증기에 따른다.
+
+네 명령의 JSON 입력 파일은 transport와 같은 1 MiB 상한을 적용하며, 잘못된 JSON의 원문을 오류에 포함하지 않는다. 성공은 실제 인가, DB 행 존재·가시성·제약, 암호화 등 runtime preparation, 배포/adapter 지원, 실제 비용 또는 idempotency envelope 검증을 증명하지 않는다. 특히 write preflight는 실행용 SQL을 만드는 기능이 아니며 누락된 DB 기본값/제약과 runtime 변환은 별도 검증 대상이다.
 
 ```sh
 printf '%s\n' '{"apply":"Cart.checkout","target":{"ids":["1"]}}' > /tmp/aip-author-write.json
 aip service explain-write plan-docs/expressiveness-1.0/fixtures/s17_compose_copy.aip --request /tmp/aip-author-write.json --wire decimal
+```
+
+읽기 확장 예시:
+
+```sh
+printf '%s\n' '{"clubId":"1"}' > /tmp/aip-author-extension.json
+aip service explain-extension spikes/spike-v1-fixture/fixture/recruitment.aip --name Recruitment.stats --input /tmp/aip-author-extension.json
 ```
 
 생성 계약은 출력 경로를 분리해서 생성한다(기존 파일은 교체될 수 있으므로 작업용 디렉터리를 선택한다).
@@ -46,4 +55,4 @@ aip service gen product/tests/fixtures/facereview-mysql/facereview.aip --wire de
 
 ### Declaration versus deployed availability
 
-`aip service catalog` and `explain-operation` are offline definition reports: `availabilityScope: declared-only`, `adapterChecked: false`, `dependenciesChecked: false`. Generated SDK descriptors describe declarations, not a promise that every deployment implements them. The authenticated `/capabilities` catalog uses the same operation descriptors and fingerprint, but adds `availabilityScope: configured-route`, adapter name, and per-operation `available`. PostgreSQL and configured relational adapters use their own deployment checks. A non-PostgreSQL adapter without a synchronous operation handler reports sync operations unavailable, while durable jobs require a configured provider, worker and authenticator. A true value is neither authorization nor a dependency health check, nor proof that every declared transition, expression or extension callback is supported. Use the actual route response and the adapter support documentation for those details. Existing generated SDK fingerprints are unchanged.
+`aip service catalog`, `explain-operation` and `explain-extension` are offline definition reports: `availabilityScope: declared-only`, `adapterChecked: false`, `dependenciesChecked: false`. Generated SDK descriptors describe declarations, not a promise that every deployment implements them. The authenticated `/capabilities` catalog uses the same operation descriptors and fingerprint, but adds `availabilityScope: configured-route`, adapter name, and per-operation `available`. PostgreSQL and configured relational adapters use their own deployment checks. A non-PostgreSQL adapter without a synchronous operation handler reports sync operations unavailable, while durable jobs require a configured provider, worker and authenticator. A true value is neither authorization nor a dependency health check, nor proof that every declared transition, expression or extension callback is supported. Use the actual route response and the adapter support documentation for those details. Existing generated SDK fingerprints are unchanged.
