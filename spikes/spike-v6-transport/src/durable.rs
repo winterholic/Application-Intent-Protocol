@@ -1157,7 +1157,12 @@ async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: 
         loop {
             let start = next_sweep_start(&mut cursor, rt.infrastructure.triggers.schedules.len());
             if !rt.infrastructure.triggers.schedules.is_empty()
-                && bounded_maintenance(async { fire_schedules(&rt, &facts, wire, start).await; Ok(()) }).await.is_err()
+                && bounded_maintenance(async {
+                    fire_schedules(&rt, &facts, wire, start).await;
+                    Ok(())
+                })
+                .await
+                .is_err()
             {
                 eprintln!("{{\"event\":\"schedule_sweep_timeout\"}}");
             }
@@ -1202,9 +1207,12 @@ async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: 
                 collect_expired(&mut db, s, &sweep).await?;
                 let _ = db.release().await;
                 Ok(())
-            }).await;
+            })
+            .await;
             if result.is_ok() {
-                if events { events_swept = Some(tokio::time::Instant::now()); }
+                if events {
+                    events_swept = Some(tokio::time::Instant::now());
+                }
             } else {
                 eprintln!("{{\"event\":\"job_gc_failed\"}}");
             }
@@ -1234,11 +1242,14 @@ pub(crate) async fn supervisor(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire
                 // a worker. The durable lease recovers it instead.
                 tx.commit().await.map_err(db_error)?;
                 Ok((lease, db))
-            }).await;
+            })
+            .await;
             let Ok((lease, db)) = claim else { break };
             if let Some(lease) = lease {
                 let (rt, facts) = (rt.clone(), facts.clone());
-                tasks.spawn(async move { execute(rt, facts, wire, lease).await; });
+                tasks.spawn(async move {
+                    execute(rt, facts, wire, lease).await;
+                });
             } else {
                 let _ = db.release().await;
                 break;
@@ -1404,12 +1415,10 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
     let mut retry_after_ms: Option<i64> = None;
     let result = {
         let future = crate::relational_jobs::within_attempt_deadline(attempt_deadline, async {
-            spike_v4_worker::invoke_job(&mut worker, &facts, &lease.operation, &lease.input, &caller, wire, &mut host)
-                .await
-                .map_err(|e| {
-                    retry_after_ms = spike_v4_worker::retry_after_ms(&e);
-                    e.code
-                })
+            spike_v4_worker::invoke_job(&mut worker, &facts, &lease.operation, &lease.input, &caller, wire, &mut host).await.map_err(|e| {
+                retry_after_ms = spike_v4_worker::retry_after_ms(&e);
+                e.code
+            })
         });
         tokio::pin!(future);
         let monitor = async {
@@ -1675,7 +1684,13 @@ async fn settle_attempt(
     }
     if let Some((_, prior_error)) = observed.filter(|(state, _)| state == "CANCEL_REQUESTED") {
         let pending = tx
-            .query_one(&format!("SELECT EXISTS(SELECT 1 FROM {s}.aip_effects e JOIN {s}.aip_jobs j ON j.id=e.run_id WHERE e.run_id=$1 AND {})", crate::relational_jobs::PG_UNSETTLED_EFFECT), &[&lease.run_id])
+            .query_one(
+                &format!(
+                    "SELECT EXISTS(SELECT 1 FROM {s}.aip_effects e JOIN {s}.aip_jobs j ON j.id=e.run_id WHERE e.run_id=$1 AND {})",
+                    crate::relational_jobs::PG_UNSETTLED_EFFECT
+                ),
+                &[&lease.run_id],
+            )
             .await;
         let (state, code, updated) = match pending {
             Ok(row) if cancellation_can_be_confirmed(result, row.get::<_, bool>(0)) => {
@@ -1730,7 +1745,13 @@ async fn settle_attempt(
     // Authorization refusal must not erase the evidence of a previously sent
     // effect. This also covers recovered attempts refused before worker spawn.
     let pending = match tx
-        .query_one(&format!("SELECT EXISTS(SELECT 1 FROM {s}.aip_effects e JOIN {s}.aip_jobs j ON j.id=e.run_id WHERE e.run_id=$1 AND {})", crate::relational_jobs::PG_UNSETTLED_EFFECT), &[&lease.run_id])
+        .query_one(
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM {s}.aip_effects e JOIN {s}.aip_jobs j ON j.id=e.run_id WHERE e.run_id=$1 AND {})",
+                crate::relational_jobs::PG_UNSETTLED_EFFECT
+            ),
+            &[&lease.run_id],
+        )
         .await
     {
         Ok(row) => row.get::<_, bool>(0),
