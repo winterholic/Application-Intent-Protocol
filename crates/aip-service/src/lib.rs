@@ -100,6 +100,18 @@ pub enum Command {
         #[arg(long, value_enum, default_value = "decimal")]
         wire: Wire,
     },
+    /// Explain a public resource extension and optionally validate its input without invoking a worker
+    ExplainExtension {
+        file: PathBuf,
+        /// Public extension name in Resource.name form
+        #[arg(long)]
+        name: String,
+        /// Optional JSON input record
+        #[arg(long)]
+        input: Option<PathBuf>,
+        #[arg(long, value_enum, default_value = "decimal")]
+        wire: Wire,
+    },
     /// Generate a caller read/apply binding for the shared product SDK
     Gen {
         file: PathBuf,
@@ -1443,6 +1455,47 @@ fn explain_operation(facts: &Value, name: &str, wire: Wire, input: Option<&Value
     }))
 }
 
+fn explain_extension(facts: &Value, name: &str, wire: Wire, input: Option<&Value>) -> Result<Value, Value> {
+    let read = spike_v5_sdk::extension_descriptors(facts);
+    let write = spike_v5_sdk::write_extension_descriptors(facts);
+    // Membership in the generated public contract is required even without input.
+    // The worker validators alone also serve trusted internal invocation paths.
+    let (kind, descriptor) = if let Some(descriptor) = read.get(name) {
+        ("read", descriptor)
+    } else if let Some(descriptor) = write.get(name) {
+        ("write", descriptor)
+    } else {
+        return Err(error("WIRE.NOT_EXPOSED", "Extension is not declared in the public contract"));
+    };
+    let (resource, extension) = name.split_once('.').ok_or_else(|| error("WIRE.NOT_EXPOSED", "Extension is not declared in the public contract"))?;
+    let declaration = &facts["resources"][resource]["extensions"][extension];
+    if let Some(input) = input {
+        let validated = if kind == "write" {
+            spike_v4_worker::write::validate_write(facts, name, input, wire.id_wire()).map(|_| ())
+        } else {
+            spike_v4_worker::validate_read(facts, name, input, wire.id_wire())
+        };
+        validated.map_err(|reject| error(reject.code, "Extension input validation rejected the record"))?;
+    }
+    let mut result = json!({
+        "ok":true,"reportVersion":"aip-extension-plan/1","scope":"local-definition",
+        "name":name,"kind":kind,"idWire":wire.id_wire().label(),
+        "contractFingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
+        "executionDigest":spike_v1_fixture::digest(facts),
+        "contract":descriptor,"effect":declaration["effect"],
+        "deadlineMs":declaration["deadlineMs"].as_u64().unwrap_or(1000),
+        "inputValidated":input.is_some(),"idempotencyKeyRequired":kind == "write",
+        "executed":false,"authorizationChecked":false,"deploymentChecked":false,"adapterChecked":false,
+        "workerChecked":false,"outputValidated":false,"requestEnvelopeChecked":false,"idempotencyKeyChecked":false,
+        "dependenciesChecked":false,"costMeasured":false,"availabilityScope":"declared-only"
+    });
+    if kind == "write" {
+        let serializable = spike_v4_worker::write::write_needs_serializable(facts, name);
+        result["postgresIsolation"] = json!(if serializable { "serializable" } else { "read committed" });
+    }
+    Ok(result)
+}
+
 pub async fn run(command: Command) -> Result<Value, Value> {
     // `/capabilities` reports the protocol this engine speaks, so a caller can warn when its SDK speaks another major.
     spike_v6_transport::set_protocol_version(aip_contract::PROTOCOL_VERSION);
@@ -1495,6 +1548,11 @@ pub async fn run(command: Command) -> Result<Value, Value> {
             let facts = load(&file, false)?.output.execution;
             let record = input.as_deref().map(read_author_request).transpose()?;
             explain_operation(&facts, &name, wire, record.as_ref())
+        }
+        Command::ExplainExtension { file, name, input, wire } => {
+            let facts = load(&file, false)?.output.execution;
+            let record = input.as_deref().map(read_author_request).transpose()?;
+            explain_extension(&facts, &name, wire, record.as_ref())
         }
         Command::Gen { file, wire, out, sdk_import, lang, read_only } => {
             let facts = load(&file, false)?.output.execution;
