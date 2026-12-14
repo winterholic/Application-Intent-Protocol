@@ -1052,7 +1052,20 @@ async fn collect_expired(db: &mut Client, s: &str, sweep: &Sweep<'_>) -> Result<
         return Ok(());
     }
     Store::new(s).map_err(store_error)?.expire_payloads(&tx).await.map_err(store_error)?;
-    tx.execute(&format!("UPDATE {s}.aip_effects SET result=NULL WHERE ctid IN (SELECT e.ctid FROM {s}.aip_effects e JOIN {s}.aip_jobs j ON e.run_id=j.id WHERE j.result_expires_at<=clock_timestamp() AND e.result IS NOT NULL LIMIT 1000)"),&[]).await.map_err(db_error)?;
+    // A concurrent redrive may hold the job row while the collector still
+    // sees its previously committed, expired result window. Do not redact
+    // effect receipts without owning the same job fence as redrive/dispatch.
+    // Skip a locked job rather than blocking unrelated cleanup.
+    tx.execute(
+        &format!(
+            "UPDATE {s}.aip_effects SET result=NULL WHERE ctid IN (SELECT e.ctid FROM {s}.aip_effects e \
+             JOIN {s}.aip_jobs j ON e.run_id=j.id WHERE j.state IN ('SUCCEEDED','FAILED','CANCELLED') \
+             AND j.result_expires_at<=clock_timestamp() AND e.result IS NOT NULL LIMIT 1000 FOR UPDATE OF j SKIP LOCKED)"
+        ),
+        &[],
+    )
+    .await
+    .map_err(db_error)?;
     tx.execute(
         &format!("DELETE FROM {s}.aip_files WHERE handle IN (SELECT handle FROM {s}.aip_files WHERE expires_at<=clock_timestamp() LIMIT 1000)"),
         &[],
@@ -3106,8 +3119,23 @@ mod safety_tests {
             .await
             .unwrap();
         db.execute(&format!("UPDATE {s}.aip_messages SET expires_at=clock_timestamp()-interval '1 second'"), &[]).await.unwrap();
+        // An expired snapshot is not permission to erase receipts belonging
+        // to a job whose transition is locked by another transaction.
+        let mut competing = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+        let locked = competing.transaction().await.unwrap();
+        locked.query_one(&format!("SELECT id FROM {s}.aip_jobs WHERE idempotency_key='expired' FOR UPDATE"), &[]).await.unwrap();
         collect_expired(&mut db, &s, &Sweep { messages: false, retention: Default::default(), handled_topics: &[], events: false }).await.unwrap();
+        let retained: Option<Value> = db
+            .query_one(
+                &format!("SELECT e.result FROM {s}.aip_effects e JOIN {s}.aip_jobs j ON e.run_id=j.id WHERE j.idempotency_key='expired'"),
+                &[],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(retained, Some(json!({"secret":true})), "locked job receipts must survive concurrent cleanup");
         assert_eq!(db.query_one(&format!("SELECT count(*) FROM {s}.aip_messages"), &[]).await.unwrap().get::<_, i64>(0), 1);
+        locked.commit().await.unwrap();
         collect_expired(&mut db, &s, &Sweep { messages: true, retention: Default::default(), handled_topics: &[], events: false }).await.unwrap();
         assert_eq!(db.query_one(&format!("SELECT count(*) FROM {s}.aip_messages"), &[]).await.unwrap().get::<_, i64>(0), 0);
         let rows =
