@@ -287,7 +287,7 @@ fn sse_event(event: &RealtimeEvent) -> String {
 }
 
 fn valid_cursor(cursor: &str) -> bool {
-    !cursor.is_empty() && cursor.len() <= 19 && cursor.bytes().all(|byte| byte.is_ascii_digit()) && cursor.parse::<u64>().is_ok()
+    !cursor.is_empty() && cursor.len() <= 19 && cursor.bytes().all(|byte| byte.is_ascii_digit()) && cursor.parse::<i64>().is_ok()
 }
 
 async fn write_sse_before(writer: &mut (impl AsyncWriteExt + Unpin), frame: &str, deadline: tokio::time::Instant) -> io::Result<()> {
@@ -618,17 +618,29 @@ async fn poll_events(
             _ => "WIRE.DB_UNAVAILABLE",
         });
     }
-    let Some(cursor) = response["cursor"].as_str().filter(|cursor| valid_cursor(cursor)) else { return Err("WIRE.DB_UNAVAILABLE") };
-    let events = response["events"]
-        .as_array()
-        .ok_or("WIRE.DB_UNAVAILABLE")?
-        .iter()
-        .map(|event| {
-            let cursor = event["cursor"].as_str()?;
-            valid_cursor(cursor).then(|| RealtimeEvent { cursor: cursor.to_owned(), payload: event["payload"].clone() })
-        })
-        .collect::<Option<Vec<_>>>()
-        .ok_or("WIRE.DB_UNAVAILABLE")?;
+    decode_event_batch(&response, &after)
+}
+
+/// Reject a malformed page before any frame is written. A page cursor is
+/// never allowed to silently advance beyond the last delivered event.
+fn decode_event_batch(response: &Value, after: &str) -> Result<EventBatch, PollError> {
+    let invalid = "WIRE.DB_UNAVAILABLE";
+    let mut expected = after.parse::<i64>().map_err(|_| invalid)?;
+    let cursor = response["cursor"].as_str().filter(|cursor| valid_cursor(cursor)).ok_or(invalid)?;
+    let rows = response["events"].as_array().filter(|rows| rows.len() <= 100).ok_or(invalid)?;
+    let mut events = Vec::with_capacity(rows.len());
+    for row in rows {
+        let next = row["cursor"].as_str().filter(|cursor| valid_cursor(cursor)).ok_or(invalid)?;
+        expected = expected.checked_add(1).ok_or(invalid)?;
+        if next.parse::<i64>().ok() != Some(expected) || next != expected.to_string() {
+            return Err(invalid);
+        }
+        let payload = row.get("payload").ok_or(invalid)?.clone();
+        events.push(RealtimeEvent { cursor: next.to_owned(), payload });
+    }
+    if cursor.parse::<i64>().ok() != Some(expected) || events.last().is_some_and(|event| event.cursor != cursor) {
+        return Err(invalid);
+    }
     Ok(EventBatch { events, cursor: cursor.to_owned() })
 }
 
@@ -823,6 +835,25 @@ mod lifecycle_tests {
 
     fn subscription() -> Subscription {
         Subscription::parse(json!({"stream":"notifications","after":"0","contractFingerprint":"a".repeat(64)}).to_string().as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn event_batch_rejects_gaps_missing_payload_and_unseen_checkpoints() {
+        let event = |cursor: &str| json!({"cursor":cursor,"payload":null});
+        for page in [
+            json!({"cursor":"3","events":[event("2")]}),
+            json!({"cursor":"3","events":[event("3")]}),
+            json!({"cursor":"2","events":[event("2"),event("2")]}),
+            json!({"cursor":"2","events":[{"cursor":"2"}]}),
+            json!({"cursor":"2","events":[]}),
+            json!({"cursor":"9223372036854775808","events":[]}),
+        ] {
+            assert!(decode_event_batch(&page, "1").is_err(), "{page}");
+        }
+        let page = json!({"cursor":"3","events":[event("2"),event("3")]});
+        assert_eq!(decode_event_batch(&page, "1").unwrap().events.len(), 2);
+        let page = json!({"cursor":"9223372036854775807","events":[event("9223372036854775807")]});
+        assert_eq!(decode_event_batch(&page, "9223372036854775806").unwrap().cursor, "9223372036854775807");
     }
 
     #[test]

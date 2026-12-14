@@ -14,7 +14,8 @@ export type BrowserEventSocketOptions = Readonly<{
   signal?: AbortSignal;
   WebSocket?: typeof WebSocket;
   authTimeoutMs?: number;
-  onEvent?: (event: RealtimeEvent) => void;
+  /** A returned promise is awaited before lastCursor advances. Rejection closes the connection. */
+  onEvent?: (event: RealtimeEvent) => unknown;
   onError?: (error: Error & { code: string }) => void;
   onSessionStale?: (code: string) => void;
 }>;
@@ -33,6 +34,8 @@ function validCursor(value: unknown): value is string {
 const FINGERPRINT = /^[a-f0-9]{64}$/;
 const MAX_TOKEN_LENGTH = 4096;
 const MAX_AUTH_TIMEOUT_MS = 30_000;
+const MAX_PENDING_EVENTS = 16;
+const MAX_PENDING_BYTES = 1024 * 1024;
 
 function clientError(code: string, message = code): Error & { code: string } {
   return Object.assign(new Error(message), { code });
@@ -79,6 +82,10 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
   if (typeof Constructor !== "function") throw clientError("WIRE.NOT_AVAILABLE", "WebSocket을 사용할 수 없습니다");
   const socket = new Constructor(websocketUrl(options.url));
   let cursor = subscription.after;
+  let receivedCursor = cursor;
+  let consuming = false;
+  let pendingBytes = 0;
+  const pending: { event: RealtimeEvent; bytes: number }[] = [];
   let closed = false;
   let authenticated = false;
   let authTimer: ReturnType<typeof setTimeout> | undefined;
@@ -86,6 +93,8 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
 
   const report = (code: string, message = code) => options.onError?.(clientError(code, message));
   const clearTimers = () => {
+    pending.length = 0;
+    pendingBytes = 0;
     if (authTimer !== undefined) clearTimeout(authTimer);
     if (expiryTimer !== undefined) clearTimeout(expiryTimer);
     authTimer = undefined;
@@ -122,6 +131,36 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
     if (!active()) return;
     try { socket.send(JSON.stringify(frame)); }
     catch { fail("CLIENT.NETWORK_ERROR", "WebSocket 프레임 전송 실패"); }
+  };
+
+  // A socket frame is delivery, not consumption. Serialize callbacks and
+  // publish a resume checkpoint only after the application accepts the event.
+  // A slow asynchronous consumer cannot accumulate an unbounded queue.
+  const drain = () => {
+    while (!consuming && pending.length && active()) {
+      const item = pending.shift()!;
+      pendingBytes -= item.bytes;
+      consuming = true;
+      try {
+        const result = options.onEvent?.(item.event);
+        if (result !== null && (typeof result === "object" || typeof result === "function") &&
+            typeof (result as { then?: unknown }).then === "function") {
+          void Promise.resolve(result).then(() => {
+            if (!active()) return;
+            cursor = item.event.cursor;
+            consuming = false;
+            drain();
+          }, () => fail("CLIENT.CONSUMER_ERROR", "WebSocket 이벤트 처리 실패"));
+          return;
+        }
+        if (!active()) return;
+        cursor = item.event.cursor;
+        consuming = false;
+      } catch {
+        fail("CLIENT.CONSUMER_ERROR", "WebSocket 이벤트 처리 실패");
+        return;
+      }
+    }
   };
 
   const expiryDelay = sessionExpiresAtMs - Date.now();
@@ -175,12 +214,19 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
       fail("CLIENT.PROTOCOL_ERROR", "WebSocket 이벤트 응답이 잘못되었습니다");
       return;
     }
-    if (BigInt(value.cursor) !== BigInt(cursor) + 1n) {
+    if (BigInt(value.cursor) !== BigInt(receivedCursor) + 1n) {
       fail("CLIENT.PROTOCOL_ERROR", "WebSocket 이벤트 cursor가 연속하지 않음");
       return;
     }
-    cursor = value.cursor;
-    options.onEvent?.(Object.freeze({ cursor, payload: value.payload }));
+    const bytes = new TextEncoder().encode(event.data).byteLength;
+    if (pending.length >= MAX_PENDING_EVENTS || pendingBytes + bytes > MAX_PENDING_BYTES) {
+      fail("CLIENT.CONSUMER_ERROR", "WebSocket 이벤트 처리 대기 한도 초과");
+      return;
+    }
+    receivedCursor = value.cursor;
+    pending.push({ event: Object.freeze({ cursor: receivedCursor, payload: value.payload }), bytes });
+    pendingBytes += bytes;
+    drain();
   });
   socket.addEventListener("error", () => fail("CLIENT.NETWORK_ERROR", "WebSocket 연결 오류"));
   socket.addEventListener("close", () => {

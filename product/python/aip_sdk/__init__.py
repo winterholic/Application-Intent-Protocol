@@ -1171,10 +1171,13 @@ class _Events:
         return {"events": events, "cursor": cursor}
 
     def watch(self, stream: str, after: str = "0", interval: float = 1.0) -> Iterator[dict]:
+        # Bind the session when the iterator is created, not on its first next().
+        return self._watch(stream, after, interval, self._client._session_generation)
+
+    def _watch(self, stream: str, after: str, interval: float, generation: int) -> Iterator[dict]:
         import time
         if type(interval) not in (int, float) or not 0.05 <= interval <= 30:
             raise AipError("WIRE.BAD_VALUE", "Invalid event polling interval")
-        generation = self._client._session_generation
         cursor = after
         failures = 0
         retryable = {"WIRE.DB_UNAVAILABLE", "WIRE.REQUEST_TIMEOUT", "WIRE.COMMIT_UNKNOWN", "WIRE.WORKER_BUSY",

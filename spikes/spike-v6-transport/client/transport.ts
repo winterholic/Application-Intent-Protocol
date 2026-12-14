@@ -743,11 +743,12 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
       });
     },
     /** One read subscription. Reopening starts with a new snapshot, never an event cursor. */
-    async *subscribeRead(query: unknown, signal?: AbortSignal): AsyncGenerator<{ readonly type: "snapshot" | "changed"; readonly rows: readonly unknown[] }, void, unknown> {
-      if (!expectedFingerprint || !validateRead) throw failure("CLIENT.PROTOCOL_ERROR", "읽기 구독에는 생성 계약이 필요함");
+    subscribeRead(query: unknown, signal?: AbortSignal): AsyncGenerator<{ readonly type: "snapshot" | "changed"; readonly rows: readonly unknown[] }, void, unknown> {
       const snapshot = structuredClone(query);
       const scope = streamScope.signal;
       const subscriptionGeneration = generation;
+      return (async function* () {
+      if (!expectedFingerprint || !validateRead) throw failure("CLIENT.PROTOCOL_ERROR", "읽기 구독에는 생성 계약이 필요함");
       const controller = new AbortController();
       const cancelScope = () => controller.abort(scope.reason);
       const cancelCaller = () => controller.abort(signal?.reason);
@@ -805,6 +806,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
         signal?.removeEventListener("abort", cancelCaller);
         controller.abort();
       }
+      })();
     },
     callExtension: (name: string, input: unknown) => callPure("/extension", "extension", name, input),
     callOperation: (name: string, input: unknown) => callPure("/operation", "operation", name, input),

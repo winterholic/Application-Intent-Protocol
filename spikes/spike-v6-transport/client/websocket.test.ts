@@ -230,3 +230,60 @@ test("browser websocket resumes exactly at the signed 64-bit cursor boundary", (
     assert.deepEqual(errors, ["CLIENT.PROTOCOL_ERROR"]);
   } finally { connection.close(); }
 });
+
+test("browser websocket does not checkpoint a failed consumer", () => {
+  const errors: string[] = [];
+  const connection = connectEventWebSocket({ ...options, onEvent: () => { throw new Error("application failed"); }, onError: e => errors.push(e.code) });
+  const socket = FakeWebSocket.instances.at(-1)!;
+  socket.open();
+  socket.message(JSON.stringify({ type: "authenticated" }));
+  socket.message(JSON.stringify({ type: "event", cursor: "42", payload: null }));
+  assert.equal(connection.lastCursor, "41");
+  assert.deepEqual(errors, ["CLIENT.CONSUMER_ERROR"]);
+  assert.equal(socket.readyState, 3);
+});
+
+test("browser websocket serializes async consumption and checkpoints only fulfilled callbacks", async () => {
+  const errors: string[] = [];
+  const delivered: string[] = [];
+  let complete!: () => void;
+  const first = new Promise<void>(resolve => { complete = resolve; });
+  const connection = connectEventWebSocket({
+    ...options, onError: e => errors.push(e.code),
+    onEvent: event => {
+      delivered.push(event.cursor);
+      return event.cursor === "42" ? first : Promise.reject(new Error("failed"));
+    },
+  });
+  const socket = FakeWebSocket.instances.at(-1)!;
+  socket.open();
+  socket.message(JSON.stringify({ type: "authenticated" }));
+  socket.message(JSON.stringify({ type: "event", cursor: "42", payload: null }));
+  socket.message(JSON.stringify({ type: "event", cursor: "43", payload: null }));
+  assert.deepEqual(delivered, ["42"]);
+  assert.equal(connection.lastCursor, "41");
+  complete();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(delivered, ["42", "43"]);
+  assert.equal(connection.lastCursor, "42");
+  assert.deepEqual(errors, ["CLIENT.CONSUMER_ERROR"]);
+  assert.equal(socket.readyState, 3);
+});
+
+test("browser websocket bounds async backlog and late completion cannot advance a closed connection", async () => {
+  const errors: string[] = [];
+  let complete!: () => void;
+  const blocked = new Promise<void>(resolve => { complete = resolve; });
+  const connection = connectEventWebSocket({ ...options, onEvent: () => blocked, onError: e => errors.push(e.code) });
+  const socket = FakeWebSocket.instances.at(-1)!;
+  socket.open();
+  socket.message(JSON.stringify({ type: "authenticated" }));
+  for (let cursor = 42; cursor < 61; cursor++) {
+    socket.message(JSON.stringify({ type: "event", cursor: String(cursor), payload: null }));
+  }
+  assert.deepEqual(errors, ["CLIENT.CONSUMER_ERROR"]);
+  assert.equal(socket.readyState, 3);
+  complete();
+  await Promise.resolve();
+  assert.equal(connection.lastCursor, "41");
+});

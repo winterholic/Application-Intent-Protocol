@@ -794,6 +794,20 @@ class PythonSdkTest(unittest.TestCase):
         server.script("/files/delete", {"ok": True, "contractFingerprint": FP, "deleted": True})
         self.assertTrue(client.files.delete("😀" * 256))
 
+    def test_event_watch_created_before_session_renewal_never_uses_new_session(self):
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        old = client.events.watch("notifications")
+        client.replace_session("t2")
+        with self.assertRaises(StopIteration):
+            next(old)
+        self.assertFalse(any(path == "/events/read" for path, _, _ in server.calls))
+        event = {"cursor": "1", "payload": None}
+        server.script("/events/read", {"ok": True, "contractFingerprint": FP, "events": [event], "cursor": "1"})
+        current = client.events.watch("notifications")
+        self.assertEqual(next(current), event)
+        current.close()
+
     def test_event_watch_stops_buffered_delivery_on_session_renewal(self):
         server = FakeServer()
         client = connect("http://aip", "t1", FP, transport=server)

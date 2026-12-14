@@ -203,7 +203,14 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     return deepFreeze({ events: structuredClone(response.events), cursor: response.cursor }) as EventPage;
   }
 
-  async function* watchEvents(stream: string, options: EventWatchOptions = {}): AsyncGenerator<JobEvent, void, unknown> {
+  function watchEvents(stream: string, options: EventWatchOptions = {}): AsyncGenerator<JobEvent, void, unknown> {
+    // Bind the iterator at creation, not its first next() after a session switch.
+    const scope = eventScope?.();
+    const snapshot = { after: options.after, intervalMs: options.intervalMs, signal: options.signal };
+    return pollEvents(stream, snapshot, scope);
+  }
+
+  async function* pollEvents(stream: string, options: EventWatchOptions, scope?: AbortSignal): AsyncGenerator<JobEvent, void, unknown> {
     let after = options.after ?? "0";
     const intervalMs = options.intervalMs ?? 1000;
     const signal = options.signal;
@@ -212,7 +219,6 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
         (signal !== undefined && (!signal || typeof signal.aborted !== "boolean" || typeof signal.addEventListener !== "function"))) {
       throw error("WIRE.BAD_VALUE", "event watch 인수가 잘못되었습니다");
     }
-    const scope = eventScope?.();
     let consecutiveFailures = 0;
     while (!signal?.aborted) {
       if (scope?.aborted) return;

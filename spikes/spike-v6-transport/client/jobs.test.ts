@@ -560,3 +560,17 @@ test("managed file ids enforce scalar text and upload receipts bind the sent siz
   assert.equal(bytes.byteLength, 0);
   assert.equal(await client.files.delete("😀".repeat(256)), true);
 });
+
+test("an event iterator created before session replacement never starts under the new session", async () => {
+  let calls = 0;
+  let scope = new AbortController();
+  const client = createJobsClient(async () => { calls++; return ok({ events: [{ cursor: "1", payload: null }], cursor: "1" }); }, binding, () => scope.signal);
+  const old = client.events.watch("notifications");
+  scope.abort();
+  scope = new AbortController();
+  assert.deepEqual(await old.next(), { done: true, value: undefined });
+  assert.equal(calls, 0);
+  const current = client.events.watch("notifications");
+  assert.equal((await current.next()).value?.cursor, "1");
+  await current.return();
+});
