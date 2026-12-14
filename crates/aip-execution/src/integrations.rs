@@ -393,7 +393,7 @@ impl Broker {
             .body(body)
             .send()
             .await
-            .map_err(|_| Error::Transport("HTTP transport failed".into()))?;
+            .map_err(|error| if error.is_connect() { Error::NotSent } else { Error::Transport("HTTP transport failed".into()) })?;
         let status = response.status().as_u16();
         // The receiver's body is not part of the contract; read a bounded amount so the connection closes cleanly.
         let _ = read_bounded(response, 64 * 1024).await;

@@ -528,3 +528,49 @@ fn query_endpoint_configuration_is_closed_and_part_of_the_fingerprint() {
     assert_ne!(base.fingerprint(), other_secret.fingerprint());
     assert_ne!(base.fingerprint(), other_names.fingerprint());
 }
+
+#[tokio::test]
+async fn outbound_webhook_distinguishes_not_sent_from_lost_acknowledgement() {
+    use aip_execution::integrations::{Error, WebhookSenderConfig};
+    let broker = Broker::new(vec![])
+        .unwrap()
+        .with_webhooks(vec![WebhookSenderConfig {
+            name: "subscriber".into(),
+            secret: vec![1; 32],
+            timeout: Duration::from_secs(2),
+            max_request_bytes: 1024,
+            allow_loopback: true,
+        }])
+        .unwrap();
+    let reserved = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = reserved.local_addr().unwrap();
+    drop(reserved);
+    assert_eq!(broker.deliver_webhook("subscriber", &format!("http://{address}/"), &json!({}), "id").await, Err(Error::NotSent));
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let receiver = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        let mut request = Vec::new();
+        let mut buffer = [0_u8; 1024];
+        loop {
+            let n = stream.read(&mut buffer).unwrap();
+            assert_ne!(n, 0);
+            request.extend_from_slice(&buffer[..n]);
+            if let Some(boundary) = request.windows(4).position(|bytes| bytes == b"\r\n\r\n") {
+                let headers = String::from_utf8_lossy(&request[..boundary]).to_ascii_lowercase();
+                let length: usize = headers.lines().find_map(|line| line.strip_prefix("content-length:")).unwrap().trim().parse().unwrap();
+                if request.len() >= boundary + 4 + length {
+                    assert_eq!(serde_json::from_slice::<serde_json::Value>(&request[boundary + 4..]).unwrap(), json!({"accepted":true}));
+                    break;
+                }
+            }
+        }
+        stream.shutdown(std::net::Shutdown::Both).unwrap();
+    });
+    assert!(matches!(
+        broker.deliver_webhook("subscriber", &format!("http://{address}/"), &json!({"accepted":true}), "id").await,
+        Err(Error::Transport(_))
+    ));
+    receiver.join().unwrap();
+}

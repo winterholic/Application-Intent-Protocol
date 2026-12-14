@@ -81,6 +81,38 @@ pub fn retryable_http_journal_result(result: &Value, webhook: bool, query: bool)
     crate::durable::retryable_http_journal_result(result, webhook, query)
 }
 
+/// Acknowledged non-2xx responses retain the established delivery-failure
+/// contract. A lost response, however, is not an acknowledged rejection.
+/// The subscriber's dedupe key permits a resend, not a claim that no effect occurred.
+pub fn webhook_effect_outcome(
+    response: Result<u16, aip_execution::integrations::Error>,
+    id: &str,
+) -> Result<Value, Option<&'static str>> {
+    use aip_execution::integrations::Error as E;
+    use serde_json::json;
+    match response {
+        Ok(status) if (200..300).contains(&status) => Ok(json!({"status":status,"id":id})),
+        Ok(_) | Err(E::NotSent) => Err(Some("WIRE.DELIVERY_FAILED")),
+        Err(E::DestinationRejected) => Err(Some("WIRE.DESTINATION_REJECTED")),
+        Err(E::RequestTooLarge) => Err(Some("WIRE.BAD_VALUE")),
+        Err(_) => Err(None),
+    }
+}
+
+/// Match only native adapter codes that establish a refusal, rather than
+/// treating an arbitrary new adapter error as proof that a write never happened.
+pub fn native_write_refused(code: &str) -> bool {
+    matches!(
+        code,
+        "WIRE.BAD_VALUE" | "WIRE.CONFLICT" | "WIRE.ACCESS_DENIED" | "WIRE.ACCESS_NOT_DECLARED" | "WIRE.CAPABILITY_DENIED"
+            | "WIRE.NOT_EXPOSED" | "WIRE.BAD_CONFIG"
+    )
+}
+
+pub fn retryable_native_journal_result(result: &Value) -> bool {
+    result["code"].as_str().is_some_and(|code| native_write_refused(code) && *result == serde_json::json!({"code":code,"retryableNative":true}))
+}
+
 /// SQL predicates for unsettled effects, with fixed aliases e (effect) and j
 /// (owning job). Expired terminal receipts may have been legitimately pruned;
 /// they cannot be redriven. Uncertain PENDING/UNKNOWN states remain visible.
@@ -157,6 +189,25 @@ mod effect_receipt_tests {
                 assert_eq!(actual, checked_effect_receipt(state, result).is_err());
             }
         }
+    }
+
+    #[test]
+    fn external_effect_outcomes_distinguish_refusal_from_unknown() {
+        use aip_execution::integrations::Error as E;
+        assert_eq!(webhook_effect_outcome(Ok(204), "id"), Ok(json!({"status":204,"id":"id"})));
+        assert_eq!(webhook_effect_outcome(Ok(500), "id"), Err(Some("WIRE.DELIVERY_FAILED")));
+        assert_eq!(webhook_effect_outcome(Err(E::NotSent), "id"), Err(Some("WIRE.DELIVERY_FAILED")));
+        assert_eq!(webhook_effect_outcome(Err(E::DestinationRejected), "id"), Err(Some("WIRE.DESTINATION_REJECTED")));
+        assert_eq!(webhook_effect_outcome(Err(E::RequestTooLarge), "id"), Err(Some("WIRE.BAD_VALUE")));
+        assert_eq!(webhook_effect_outcome(Err(E::Transport("lost".into())), "id"), Err(None));
+        for code in ["WIRE.BAD_VALUE", "WIRE.CONFLICT", "WIRE.CAPABILITY_DENIED"] {
+            assert!(retryable_native_journal_result(&json!({"code":code,"retryableNative":true})));
+        }
+        for code in ["WIRE.EFFECT_UNKNOWN", "WIRE.COMMIT_UNKNOWN", "WIRE.ADAPTER_UNAVAILABLE", "WIRE.OUTPUT_INVALID", "WIRE.FUTURE_ERROR"] {
+            assert!(!native_write_refused(code));
+            assert!(!retryable_native_journal_result(&json!({"code":code,"retryableNative":true})));
+        }
+        assert!(!retryable_native_journal_result(&json!({"code":"WIRE.BAD_VALUE","retryableNative":true,"extra":true})));
     }
 
     #[test]

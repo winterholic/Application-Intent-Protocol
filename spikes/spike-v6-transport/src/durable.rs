@@ -2276,15 +2276,9 @@ impl Host {
                 let _ = db.release().await;
                 // Err(Some(code)) is a certain not-sent (or safely resendable) outcome; Err(None) is unknown.
                 let response: std::result::Result<Value, Option<&'static str>> = if let Some(url) = webhook {
-                    use aip_execution::integrations::Error as E;
                     // Stable across attempts, so the subscriber's dedupe on webhook-id absorbs a resend.
                     let id = format!("msg_{}", spike_v1_fixture::digest(&json!([self.lease.run_id.to_string(), effect_key])));
-                    match broker.deliver_webhook(name, url, &input["input"], &id).await {
-                        Ok(status) if (200..300).contains(&status) => Ok(json!({"status":status,"id":id})),
-                        Err(E::DestinationRejected) => Err(Some("WIRE.DESTINATION_REJECTED")),
-                        Err(E::RequestTooLarge) => Err(Some("WIRE.BAD_VALUE")),
-                        Ok(_) | Err(_) => Err(Some("WIRE.DELIVERY_FAILED")),
-                    }
+                    crate::relational_jobs::webhook_effect_outcome(broker.deliver_webhook(name, url, &input["input"], &id).await, &id)
                 } else {
                     let key = format!("{}:{effect_key}", self.lease.run_id);
                     match broker.call_with_key(name, &input["input"], Some(&key)).await {

@@ -1823,8 +1823,7 @@ impl JobHost {
             if state == "FAILED" {
                 let result = decode_effect_receipt(&state, result.as_deref())?;
                 let retryable_http = op == "http" && retryable_http_result(&result, webhook, query);
-                let retryable_external =
-                    external && result["code"].as_str().is_some_and(|code| result == json!({"code":code,"retryableNative":true}));
+                let retryable_external = external && spike_v6_transport::relational_jobs::retryable_native_journal_result(&result);
                 let retryable_nested = op == "jobs" && retryable_nested_result(&rt.facts["operations"][name], &result);
                 if !retryable_http && !retryable_external && !retryable_nested {
                     let code = result["code"].as_str().ok_or("WIRE.EFFECT_UNKNOWN")?;
@@ -1996,8 +1995,9 @@ impl JobHost {
                 // A write may have succeeded before receipt encoding failed.
                 // Leave its committed PENDING intent intact; do not mark a
                 // definite refusal or advertise automatic recovery.
-                Err("WIRE.EFFECT_UNKNOWN") => return Err("WIRE.EFFECT_UNKNOWN"),
-                Err(code) => Err(Some(code)),
+                Err("WIRE.COMMIT_UNKNOWN") => return Err("WIRE.COMMIT_UNKNOWN"),
+                Err(code) if spike_v6_transport::relational_jobs::native_write_refused(code) => Err(Some(code)),
+                Err(_) => return Err("WIRE.EFFECT_UNKNOWN"),
             };
             let mut fenced = rt.begin(&self.grant).await?;
             let tx = fenced.as_mut().map_err(db)?;
@@ -2069,15 +2069,9 @@ impl JobHost {
             self.commit_active(fenced).await?;
             // Err(Some(code)) is a certain not-sent (or safely resendable) outcome; Err(None) is unknown.
             let response: std::result::Result<Value, Option<&'static str>> = if let Some(url) = webhook {
-                use aip_execution::integrations::Error as E;
                 // Stable across attempts, so the subscriber's dedupe on webhook-id absorbs a resend.
                 let id = format!("msg_{}", spike_v1_fixture::digest(&json!([self.lease.run_id.to_string(), effect])));
-                match broker.deliver_webhook(name, url, &input["input"], &id).await {
-                    Ok(status) if (200..300).contains(&status) => Ok(json!({"status":status,"id":id})),
-                    Err(E::DestinationRejected) => Err(Some("WIRE.DESTINATION_REJECTED")),
-                    Err(E::RequestTooLarge) => Err(Some("WIRE.BAD_VALUE")),
-                    Ok(_) | Err(_) => Err(Some("WIRE.DELIVERY_FAILED")),
-                }
+                spike_v6_transport::relational_jobs::webhook_effect_outcome(broker.deliver_webhook(name, url, &input["input"], &id).await, &id)
             } else {
                 let key = format!("{}:{effect}", self.lease.run_id);
                 match broker.call_with_key(name, &input["input"], Some(&key)).await {

@@ -147,6 +147,11 @@ async fn jobs_deliver_signed_webhooks_to_public_subscribers_and_can_resend_failu
             let (id, timestamp) = (header("webhook-id"), header("webhook-timestamp").parse::<u64>().unwrap());
             let expected = format!("v1,{}", standard_webhook_signature(SECRET, &id, timestamp, body.as_bytes()));
             let valid = header("webhook-signature") == expected;
+            if head.starts_with("POST /drop") && valid {
+                // The receiver accepted the request but the response was lost.
+                log.lock().unwrap().push((id, serde_json::from_str(body).unwrap()));
+                continue;
+            }
             let status = if head.starts_with("POST /fail") || !valid { "500 Internal Server Error" } else { "204 No Content" };
             if status.starts_with("204") {
                 log.lock().unwrap().push((id, serde_json::from_str(body).unwrap()));
@@ -233,6 +238,22 @@ async fn jobs_deliver_signed_webhooks_to_public_subscribers_and_can_resend_failu
         failed_codes.sort();
         assert_eq!(succeeded, 1, "{lang:?}");
         assert_eq!(failed_codes, ["WIRE.DELIVERY_FAILED", "WIRE.DESTINATION_REJECTED"], "{lang:?}");
+
+        let input = json!({
+            "url": format!("http://127.0.0.1:{port}/hooks/lost-{label}"),
+            "private": "https://10.1.2.3/hook",
+            "failing": format!("http://127.0.0.1:{port}/drop"),
+        });
+        let queued = post(server.address, "/jobs/enqueue", &fp, json!({"operation":"notify","input":input,"key":format!("lost-{label}"),"delayMs":0})).await;
+        let id = queued["run"]["id"].as_str().unwrap();
+        let status = settle(server.address, &fp, id).await;
+        assert_eq!(status["run"]["state"], "FAILED", "{lang:?}: {status}");
+        assert_eq!(status["run"]["error"], "WIRE.EFFECT_UNKNOWN", "{lang:?}: {status}");
+        let unresolved: i64 = db.query_one(
+            &format!("SELECT count(*) FROM {schema}.aip_effects WHERE run_id=$1::text::uuid AND state='UNKNOWN'"),
+            &[&id],
+        ).await.unwrap().get(0);
+        assert_eq!(unresolved, 1, "a caught transport error cannot hide an unsettled effect");
         server.shutdown().await.unwrap();
     }
 }
