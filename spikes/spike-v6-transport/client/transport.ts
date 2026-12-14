@@ -361,7 +361,46 @@ function encodeRequest(body: unknown): string {
   }
 }
 
-async function readJsonBounded(response: Response, limit: number): Promise<any> {
+// Cancel the caller's wait without canceling shared authentication work.
+// Attach both promise handlers even when already aborted, so a late rejection
+// from an injected transport is still observed.
+function waitForSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    promise.then(value => {
+      signal.removeEventListener("abort", abort);
+      if (signal.aborted) reject(signal.reason);
+      else resolve(value);
+    }, cause => {
+      signal.removeEventListener("abort", abort);
+      reject(cause);
+    });
+    if (signal.aborted) {
+      signal.removeEventListener("abort", abort);
+      abort();
+    }
+  });
+}
+
+async function fetchWithSignal(fetcher: typeof fetch, url: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
+  signal.throwIfAborted();
+  const pending = fetcher(url, { ...init, signal }).then(response => {
+    // A custom fetch implementation may resolve long after cancellation.
+    if (signal.aborted) {
+      void response.body?.cancel().catch(() => {});
+      signal.throwIfAborted();
+    }
+    return response;
+  });
+  return waitForSignal(pending, signal);
+}
+
+async function readJsonBounded(response: Response, limit: number, signal?: AbortSignal): Promise<any> {
+  if (signal?.aborted) {
+    void response.body?.cancel().catch(() => {});
+    signal.throwIfAborted();
+  }
   // Even an undecodable response has a usable request-id header for diagnosis.
   const context = {};
   rememberRequestId(context, response);
@@ -378,9 +417,14 @@ async function readJsonBounded(response: Response, limit: number): Promise<any> 
   const reader = response.body?.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
+  const abort = () => { void reader?.cancel(signal?.reason).catch(() => {}); };
+  signal?.addEventListener("abort", abort, { once: true });
   try {
+    if (signal?.aborted) abort();
     while (reader) {
+      signal?.throwIfAborted();
       const { done, value } = await reader.read();
+      signal?.throwIfAborted();
       if (done) break;
       total += value.byteLength;
       if (total > limit) {
@@ -390,8 +434,10 @@ async function readJsonBounded(response: Response, limit: number): Promise<any> 
       chunks.push(value);
     }
   } finally {
+    signal?.removeEventListener("abort", abort);
     reader?.releaseLock();
   }
+  signal?.throwIfAborted();
   const bytes = new Uint8Array(total);
   let offset = 0;
   for (const chunk of chunks) {
@@ -461,9 +507,9 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     }
     // A service never redirects an API call; following one would resend the body (and for 307/308 the whole request) to another origin.
     signal?.throwIfAborted();
-    const r = await fetchImpl(base + path, { method: "POST", headers, body: encodeRequest(body), redirect: "error", credentials: "omit", ...(signal ? { signal } : {}) });
-    signal?.throwIfAborted();
-    const parsed = await readJsonBounded(r, maxResponseBytes);
+    const init: RequestInit = { method: "POST", headers, body: encodeRequest(body), redirect: "error", credentials: "omit" };
+    const r = await (signal ? fetchWithSignal(fetchImpl, base + path, init, signal) : fetchImpl(base + path, init));
+    const parsed = await readJsonBounded(r, maxResponseBytes, signal);
     signal?.throwIfAborted();
     // The body contract is untouched; the id travels in a header and is linked to the parsed body for the failures built from it.
     rememberRequestId(parsed, r);
@@ -659,7 +705,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     const snapshot = structuredClone(body);
     const startedGeneration = generation;
     signal?.throwIfAborted();
-    await ensurePrincipal();
+    await (signal ? waitForSignal(ensurePrincipal(), signal) : ensurePrincipal());
     signal?.throwIfAborted();
     if (startedGeneration !== generation) throw new ScopeChanged("관리 요청 중 세션이 바뀜");
     const auth = { token, generation };
@@ -763,17 +809,20 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
         if (signal?.aborted) cancelCaller();
         try {
           controller.signal.throwIfAborted();
-          await ensurePrincipal();
+          await waitForSignal(ensurePrincipal(), controller.signal);
           controller.signal.throwIfAborted();
           const headers: Record<string, string> = { "content-type": "application/json", accept: "text/event-stream", "x-aip-contract": expectedFingerprint };
           if (token) headers.authorization = `Bearer ${token}`;
-          const response = await fetchImpl(base + "/events/subscribe", {
+          const response = await fetchWithSignal(fetchImpl, base + "/events/subscribe", {
             method: "POST", headers, body: encodeRequest({ query: snapshot, contractFingerprint: expectedFingerprint }),
-            redirect: "error", credentials: "omit", signal: controller.signal,
-          });
-          controller.signal.throwIfAborted();
+            redirect: "error", credentials: "omit",
+          }, controller.signal);
+          if (controller.signal.aborted) {
+            void response.body?.cancel().catch(() => {});
+            controller.signal.throwIfAborted();
+          }
           if (!response.ok) {
-            const rejected = await readJsonBounded(response, maxResponseBytes);
+            const rejected = await readJsonBounded(response, maxResponseBytes, controller.signal);
             rememberRequestId(rejected, response);
             controller.signal.throwIfAborted();
             if (rejected?.ok === false && typeof rejected.code === "string") throw failure(rejected.code, rejected.code, rejected);

@@ -419,3 +419,51 @@ test("an old read subscription cannot evict a new session's cached read", async 
   await client.read(readQuery as any);
   assert.equal(reads, 1);
 });
+
+test("read subscription aborts while shared session preflight is pending", async () => {
+  const { connect } = await import("../../../product/sdk/index.ts");
+  let entered!: () => void;
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  let release!: (response: Response) => void;
+  let subscriptions = 0;
+  const client = connect("https://aip.invalid", "old", readBinding, async url => {
+    if (new URL(String(url)).pathname === "/session") {
+      entered();
+      return new Promise(resolve => { release = resolve; });
+    }
+    subscriptions++;
+    return sseReply(readFrame("snapshot", [{ id: 1 }]));
+  });
+  const abort = new AbortController();
+  const subscription = client.subscribeRead(readQuery as any, abort.signal);
+  const next = subscription.next();
+  await started;
+  abort.abort();
+  await assert.rejects(next, { name: "AbortError" });
+  release(sessionReply());
+  const fresh = client.subscribeRead(readQuery as any);
+  assert.deepEqual((await fresh.next()).value?.rows, [{ id: 1 }]);
+  await fresh.return();
+  assert.equal(subscriptions, 1);
+});
+
+test("read subscription cancels late custom fetch body after abort", async () => {
+  const { connect } = await import("../../../product/sdk/index.ts");
+  let entered!: () => void;
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  let release!: (response: Response) => void;
+  let cancelled!: () => void;
+  const closed = new Promise<void>(resolve => { cancelled = resolve; });
+  const client = connect("https://aip.invalid", "old", readBinding, async url => {
+    if (new URL(String(url)).pathname === "/session") return sessionReply();
+    entered();
+    return new Promise(resolve => { release = resolve; });
+  });
+  const abort = new AbortController();
+  const next = client.subscribeRead(readQuery as any, abort.signal).next();
+  await started;
+  abort.abort();
+  await assert.rejects(next, { name: "AbortError" });
+  release(new Response(new ReadableStream({ cancel() { cancelled(); } }), { headers: { "content-type": "text/event-stream" } }));
+  await closed;
+});

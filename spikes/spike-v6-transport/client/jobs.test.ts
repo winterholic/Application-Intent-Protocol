@@ -614,3 +614,21 @@ test("typed event watch passes cancellation through to the actual fetch", async 
   assert.equal(signal?.aborted, true);
   assert.deepEqual(await next, { done: true, value: undefined });
 });
+
+test("event watch abort cancels a pending JSON response body", async () => {
+  const typedBinding = { ...binding, readDescriptors: {}, extensions: {} } as any;
+  let entered!: () => void;
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  let cancelled!: () => void;
+  const closed = new Promise<void>(resolve => { cancelled = resolve; });
+  const client = connectTypedExtensions("http://jobs.invalid", "old-token", typedBinding, async url => {
+    if (String(url).endsWith("/session")) return new Response(JSON.stringify({ ok: true, principal: { actorId: "1" }, remainingMs: 60000 }));
+    return new Response(new ReadableStream({ pull() { entered(); }, cancel() { cancelled(); } }), { headers: { "content-type": "application/json" } });
+  });
+  const abort = new AbortController();
+  const next = client.events.watch("notifications", { signal: abort.signal }).next();
+  await started;
+  abort.abort();
+  assert.equal((await next).done, true);
+  await closed;
+});
