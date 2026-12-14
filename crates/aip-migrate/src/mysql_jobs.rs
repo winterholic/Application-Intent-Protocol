@@ -74,6 +74,12 @@ fn hex_digest(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// The existing persisted key identity, also used by service quota and recovery lookups.
+/// Do not change this encoding without migrating stored keys.
+pub fn job_key_digest(owner: &str, operation: &str, contract: &str, deployment: &str, key: &str) -> String {
+    hex_digest(format!("{owner}\n{operation}\n{contract}\n{deployment}\n{key}").as_bytes())
+}
+
 fn run_budget_ms(timeout_ms: i64, max_attempts: i32, initial_delay_ms: i64) -> i64 {
     let retry_budget = (1..max_attempts).map(|attempt| (1000_i64.saturating_mul(1_i64 << (attempt - 1).min(15))).min(30_000)).sum::<i64>();
     initial_delay_ms.saturating_add(timeout_ms.saturating_mul(i64::from(max_attempts))).saturating_add(retry_budget)
@@ -155,7 +161,7 @@ impl MysqlJobStore {
         }
         let input_digest = hex_digest(input_text.as_bytes());
         let total_ms = run_budget_ms(new.timeout_ms, new.max_attempts, new.delay_ms);
-        let key_digest = hex_digest(format!("{}\n{}\n{}\n{}\n{}", new.owner, new.operation, new.contract, new.deployment, new.key).as_bytes());
+        let key_digest = job_key_digest(&new.owner, &new.operation, &new.contract, &new.deployment, &new.key);
         let table = self.table();
         let id = uuid::Uuid::new_v4().to_string();
         let insert = format!(
@@ -193,7 +199,7 @@ impl MysqlJobStore {
             Err(mysql_async::Error::Server(server)) if server.code == 1062 => {
                 let row: Option<Row> = conn
                     .exec_first(
-                        format!("SELECT id, input_digest, implementation_digest, actor_id, timeout_ms, max_attempts, result_ttl_ms, initial_delay_ms FROM {table} WHERE key_digest = ?"),
+                        format!("SELECT id, input_digest, implementation_digest, actor_id, timeout_ms, max_attempts, result_ttl_ms, initial_delay_ms, owner, operation, contract_digest, deployment_digest, idempotency_key FROM {table} WHERE key_digest = ?"),
                         (key_digest,),
                     )
                     .await
@@ -206,7 +212,12 @@ impl MysqlJobStore {
                     && int(row.as_ref(3)) == Some(new.actor)
                     && int(row.as_ref(4)) == Some(new.timeout_ms)
                     && int(row.as_ref(6)) == Some(new.ttl_ms)
-                    && int(row.as_ref(7)) == Some(new.delay_ms);
+                    && int(row.as_ref(7)) == Some(new.delay_ms)
+                    && text(row.as_ref(8)).as_deref() == Some(new.owner.as_str())
+                    && text(row.as_ref(9)).as_deref() == Some(new.operation.as_str())
+                    && text(row.as_ref(10)).as_deref() == Some(new.contract.as_str())
+                    && text(row.as_ref(11)).as_deref() == Some(new.deployment.as_str())
+                    && text(row.as_ref(12)).as_deref() == Some(new.key.as_str());
                 if !same {
                     return Err(Error::IdempotencyConflict);
                 }
@@ -622,7 +633,15 @@ fn lease_from(row: &Row) -> Result<Lease, Error> {
 
 #[cfg(test)]
 mod state_tests {
-    use super::{Error, MyValue, STATES, Value, attempt, json, optional_json};
+    use super::{Error, MyValue, STATES, Value, attempt, hex_digest, job_key_digest, json, optional_json};
+
+    #[test]
+    fn job_key_digest_preserves_existing_bytes_and_distinguishes_trailing_spaces() {
+        let key = job_key_digest("owner", "operation", "contract", "deployment", "key");
+        assert_eq!(key, hex_digest(b"owner\noperation\ncontract\ndeployment\nkey"));
+        assert_ne!(key, job_key_digest("owner", "operation", "contract", "deployment", "key "));
+        assert_ne!(key, job_key_digest("owner", "operation", "contract", "deployment", "Key"));
+    }
 
     #[test]
     fn job_json_decoding_distinguishes_null_absence_and_invalid_storage() {

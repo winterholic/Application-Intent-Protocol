@@ -504,3 +504,48 @@ async fn mysql_managed_files_are_put_and_read_by_jobs_and_clients_under_quota() 
     );
     fixture.finish("job_files").await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires a run-owned MySQL 8.4 fixture; job identity, lease and replay quota"]
+async fn mysql_job_runtime_requires_exact_grant_lease_and_replay_identity() {
+    let fixture = Fixture::start("job_exact", "Video.increment").await;
+    let principal = grant(1);
+    let mut host = fixture.host(&["Video.increment"]).await;
+    let rt = &fixture.runtime;
+
+    // utf8mb4_bin is a PAD SPACE collation: a different stored subject must
+    // not authenticate as the original principal.
+    for alias in [
+        DurablePrincipal { subject: format!("{} ", principal.subject), ..principal.clone() },
+        DurablePrincipal { issuer: format!("{} ", principal.issuer), ..principal.clone() },
+    ] {
+        let denied = rt.handle("/jobs/status", &json!({"id":host.lease.run_id.to_string()}), &alias).await;
+        assert_eq!(denied["code"], "WIRE.UNAUTHENTICATED", "{denied}");
+        let service = spike_v6_transport::triggers::ServicePrincipal { issuer: alias.issuer, subject: alias.subject };
+        assert!(matches!(rt.service_grant(&service).await, Err("WIRE.PRINCIPAL_UNAVAILABLE")));
+    }
+
+    // A worker alias is not the live lease, even if the SQL collation says so.
+    let real_lease = host.lease.clone();
+    host.lease.worker.push(' ');
+    let mut fenced = rt.begin(&principal).await.unwrap();
+    assert_eq!(rt.locked_lease(fenced.as_mut().unwrap(), &host.lease).await.unwrap_err(), "WIRE.LEASE_LOST");
+    drop(fenced);
+    host.lease = real_lease;
+
+    // Fill the owner's active-job quota without running a worker.
+    for n in 0..99 {
+        let body = json!({"operation":"storeJob","input":{"id":"10"},"key":format!("quota-{n}"),"delayMs":60_000});
+        let accepted = rt.handle("/jobs/enqueue", &body, &principal).await;
+        assert_eq!(accepted["ok"], true, "{accepted}");
+    }
+    let body = |key: &str| json!({"operation":"storeJob","input":{"id":"10"},"key":key,"delayMs":60_000});
+    let exact = rt.handle("/jobs/enqueue", &body("quota-0"), &principal).await;
+    assert_eq!(exact["ok"], true, "{exact}");
+    for alias in ["quota-0 ", "Quota-0", "new-key"] {
+        let denied = rt.handle("/jobs/enqueue", &body(alias), &principal).await;
+        assert_eq!(denied["code"], "WIRE.QUOTA_EXCEEDED", "{alias}: {denied}");
+    }
+    assert_eq!(fixture.count(format!("SELECT COUNT(*) FROM `{}`.aip_jobs", fixture.meta)).await, 100);
+    fixture.finish("job_exact").await;
+}

@@ -507,14 +507,16 @@ impl MysqlJobs {
     }
 
     async fn check_grant(&self, tx: &mut Transaction<'static>, grant: &DurablePrincipal) -> Result<()> {
-        let row: Option<(i64, i64, i64)> = tx
+        let row: Option<(i64, i64, i64, String, String)> = tx
             .exec_first(
-                format!("SELECT actor_id,enabled,min_iat FROM {} WHERE issuer=? AND subject=? FOR SHARE", self.table("aip_principals")),
+                format!("SELECT actor_id,enabled,min_iat,issuer,subject FROM {} WHERE issuer=? AND subject=? FOR SHARE", self.table("aip_principals")),
                 (&grant.issuer, &grant.subject),
             )
             .await
             .map_err(db)?;
-        if !row.is_some_and(|(actor, enabled, floor)| actor == grant.actor_id && enabled == 1 && floor == grant.min_iat && grant.issued_at >= floor) {
+        if !row.is_some_and(|(actor, enabled, floor, issuer, subject)| {
+            actor == grant.actor_id && enabled == 1 && floor == grant.min_iat && grant.issued_at >= floor && issuer == grant.issuer && subject == grant.subject
+        }) {
             return Err("WIRE.UNAUTHENTICATED");
         }
         if self.facts["actorMode"] != "principal" {
@@ -560,7 +562,7 @@ impl MysqlJobs {
         let row: Option<i64> = tx
             .exec_first(
                 format!(
-                    "SELECT 1 FROM {} WHERE id=? AND lease_epoch=? AND lease_owner=? AND owner=? AND state='RUNNING' \
+                    "SELECT 1 FROM {} WHERE id=? AND lease_epoch=? AND CAST(lease_owner AS BINARY)=CAST(? AS BINARY) AND CAST(owner AS BINARY)=CAST(? AS BINARY) AND state='RUNNING' \
              AND lease_until>UTC_TIMESTAMP(6) AND attempt_deadline>UTC_TIMESTAMP(6) AND run_deadline>UTC_TIMESTAMP(6) FOR UPDATE",
                     self.table("aip_jobs")
                 ),
@@ -620,7 +622,7 @@ impl MysqlJobs {
                     let stored: Option<(String, String, String)> = tx
                         .exec_first(
                             format!(
-                                "SELECT CAST(input AS CHAR),contract_digest,deployment_digest FROM {} WHERE id=? AND owner=?",
+                                "SELECT CAST(input AS CHAR),contract_digest,deployment_digest FROM {} WHERE id=? AND CAST(owner AS BINARY)=CAST(? AS BINARY)",
                                 self.table("aip_jobs")
                             ),
                             (id, &owner),
@@ -802,13 +804,13 @@ impl MysqlJobs {
             return Err("WIRE.DB_UNAVAILABLE");
         }
         let contract = self.contract();
+        // Use the same byte-exact key as the store's unique index. SQL
+        // collation equality can otherwise treat a distinct key as a replay.
+        let key_digest = aip_migrate::mysql_jobs::job_key_digest(&owner, name, &contract, &self.deployment, key);
         let replay: Option<i64> = tx
             .exec_first(
-                format!(
-                    "SELECT 1 FROM {} WHERE owner=? AND operation=? AND idempotency_key=? AND contract_digest=? AND deployment_digest=?",
-                    self.table("aip_jobs")
-                ),
-                (&owner, name, key, &contract, &self.deployment),
+                format!("SELECT 1 FROM {} WHERE key_digest=?", self.table("aip_jobs")),
+                (&key_digest,),
             )
             .await
             .map_err(db)?;
@@ -894,14 +896,15 @@ impl MysqlJobs {
     /// The service principal's grant as of now. A disabled or unbound principal accepts nothing.
     async fn service_grant(&self, principal: &spike_v6_transport::triggers::ServicePrincipal) -> Result<DurablePrincipal> {
         let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
-        let row: Option<(i64, i64, i64, i64)> = conn
+        let row: Option<(i64, i64, i64, i64, String, String)> = conn
             .exec_first(
-                format!("SELECT actor_id,enabled,min_iat,UNIX_TIMESTAMP() FROM {} WHERE issuer=? AND subject=?", self.table("aip_principals")),
+                format!("SELECT actor_id,enabled,min_iat,UNIX_TIMESTAMP(),issuer,subject FROM {} WHERE issuer=? AND subject=?", self.table("aip_principals")),
                 (&principal.issuer, &principal.subject),
             )
             .await
             .map_err(db)?;
-        let (actor_id, _, min_iat, issued_at) = row.filter(|row| row.1 == 1).ok_or("WIRE.PRINCIPAL_UNAVAILABLE")?;
+        let (actor_id, _, min_iat, issued_at, _, _) =
+            row.filter(|row| row.1 == 1 && row.4 == principal.issuer && row.5 == principal.subject).ok_or("WIRE.PRINCIPAL_UNAVAILABLE")?;
         Ok(DurablePrincipal { issuer: principal.issuer.clone(), subject: principal.subject.clone(), actor_id, min_iat, issued_at })
     }
 
@@ -978,12 +981,21 @@ impl MysqlJobs {
         let grant = self.service_grant(principal).await?;
         let mut fenced = self.begin(&grant).await?;
         let tx = fenced.as_mut().map_err(db)?;
-        let stored: Option<String> = tx.exec_first(
-            format!("SELECT CAST(input AS CHAR) FROM {} WHERE owner=? AND operation=? AND idempotency_key=? AND contract_digest=? AND deployment_digest=? FOR UPDATE",
-                self.table("aip_jobs")),
-            (owner(&grant), operation, key, self.contract(), &self.deployment),
-        ).await.map_err(db)?;
-        let Some(input) = stored.and_then(|text| serde_json::from_str::<Value>(&text).ok()) else { return Ok(false) };
+        let owner = owner(&grant);
+        let contract = self.contract();
+        let key_digest = aip_migrate::mysql_jobs::job_key_digest(&owner, operation, &contract, &self.deployment, key);
+        let stored: Option<(String, String, String, String, String, String)> = tx
+            .exec_first(
+                format!("SELECT CAST(input AS CHAR),owner,operation,idempotency_key,contract_digest,deployment_digest FROM {} WHERE key_digest=? FOR UPDATE", self.table("aip_jobs")),
+                (&key_digest,),
+            )
+            .await
+            .map_err(db)?;
+        let Some((input, stored_owner, stored_operation, stored_key, stored_contract, stored_deployment)) = stored else { return Ok(false) };
+        if stored_owner != owner || stored_operation != operation || stored_key != key || stored_contract != contract || stored_deployment != self.deployment {
+            return Err("WIRE.IDEMPOTENCY_MISMATCH");
+        }
+        let input: Value = serde_json::from_str(&input).map_err(db)?;
         if !spike_v6_transport::triggers::message_input_matches(&input, lease) {
             return Ok(false);
         }
@@ -1314,7 +1326,7 @@ impl MysqlJobs {
     async fn settlement_receipt(&self, tx: &mut Transaction<'static>, lease: &aip_execution::Lease) -> Result<Option<SettlementReceipt>> {
         tx.exec_first(
             format!(
-                "SELECT state,lease_epoch,attempt,lease_owner,CAST(output AS CHAR),error FROM {} WHERE id=? AND owner=? FOR UPDATE",
+                "SELECT state,lease_epoch,attempt,lease_owner,CAST(output AS CHAR),error FROM {} WHERE id=? AND CAST(owner AS BINARY)=CAST(? AS BINARY) FOR UPDATE",
                 self.table("aip_jobs")
             ),
             (lease.run_id.to_string(), &lease.owner),
@@ -1339,7 +1351,7 @@ impl MysqlJobs {
         let tx = fenced.as_mut().map_err(db)?;
         let state: Option<String> = tx
             .exec_first(
-                format!("SELECT state FROM {} WHERE id=? AND lease_epoch=? AND lease_owner=? AND owner=? FOR UPDATE", self.table("aip_jobs")),
+                format!("SELECT state FROM {} WHERE id=? AND lease_epoch=? AND CAST(lease_owner AS BINARY)=CAST(? AS BINARY) AND CAST(owner AS BINARY)=CAST(? AS BINARY) FOR UPDATE", self.table("aip_jobs")),
                 (lease.run_id.to_string(), lease.epoch, &lease.worker, &lease.owner),
             )
             .await
