@@ -903,3 +903,33 @@ async fn expired_reconcile_claim_cannot_settle_a_reclaimed_reservation() {
     assert!(ledger.resolve(&mut db.client, &second[0], Outcome::Stored(7 * MIB)).await.unwrap());
     assert_eq!(db.row("alice", "slow").await.unwrap().0, "COMPLETE");
 }
+
+#[tokio::test]
+async fn scan_tick_rejects_page_after_its_owner_claim_is_replaced() {
+    let mut db = Db::new().await;
+    let ledger = db.ledger(1000 * MIB, 1000);
+    ledger.register_owner(&mut db.client, "alice").await.unwrap();
+    let (other, connection) = tokio_postgres::connect(DB, NoTls).await.unwrap();
+    tokio::spawn(async move { let _ = connection.await; });
+    let other = Arc::new(tokio::sync::Mutex::new(other));
+    let schema = db.schema.clone();
+    let competing = ledger.clone();
+    let report = ledger.scan_tick(&mut db.client, &policy(1), move |target, _, _| {
+        let other = other.clone();
+        let schema = schema.clone();
+        let competing = competing.clone();
+        async move {
+            let mut conn = other.lock().await;
+            conn.batch_execute(&format!("UPDATE {schema}.aip_object_owners SET lease_until=clock_timestamp()-interval '1 second'")).await.unwrap();
+            let fresh = competing.claim_scan_targets(&mut conn, 1, 300).await.unwrap();
+            assert_eq!(fresh.len(), 1);
+            assert_ne!(fresh[0], target);
+            Ok(ListPage { items: vec![(ObjectKey::generate(), 99)], next_token: Some("stale".into()), skipped_keys: 0 })
+        }
+    }).await.unwrap();
+    assert_eq!(report.owners_failed, 1);
+    assert_eq!(report.rows.adopted, 0);
+    assert_eq!(db.owner_token("alice").await, None);
+    assert_eq!(ledger.usage(&db.client, "alice").await.unwrap().objects, 0);
+    assert!(ledger.claim_scan_targets(&mut db.client, 1, 60).await.unwrap().is_empty(), "stale claimant did not clear the replacement lease");
+}

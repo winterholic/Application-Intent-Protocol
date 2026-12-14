@@ -36,3 +36,7 @@ Each newly claimed due reservation advances its existing version; a prior claima
 Acceptance: deterministic fault tests for late claims, stale HEAD, concurrent re-sign/complete/abort, provider 404 vs 403/timeout, nonmonotonic list pages, lease expiry, and re-created rows. No quota policy change, new schema, or hard-quota claim in this batch.
 
 Existing release blockers remain; no item promoted to DONE.
+
+### 2026-12-15 scheduled scan fence
+
+The scheduled scan now carries the existing database lease deadline as an exact microsecond claim identity, checks it and the requested continuation under an owner-row lock before applying the page, retains the lease across pages in the same tick, and clears only its own lease on successful budget exhaustion. Repeated continuation tokens are rejected. The explicit coordinated page application API remains for existing callers and does not provide a scheduled claim guarantee. No schema migration; this does not prove provider-side deletion detection or fix multipart remote-operation races.

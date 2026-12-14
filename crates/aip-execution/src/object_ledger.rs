@@ -97,6 +97,8 @@ pub struct ScanTarget {
     pub owner: String,
     pub owner_prefix: String,
     pub continuation_token: Option<String>,
+    // Exact database-clock lease identity, not a client timestamp.
+    lease_micros: i64,
 }
 
 /// What one applied listing page changed. `skipped_*` rows were left exactly as they were.
@@ -597,13 +599,13 @@ impl ObjectLedger {
                     "UPDATE {0} o SET lease_until=clock_timestamp()+make_interval(secs=>$2) \
                      FROM (SELECT owner FROM {0} WHERE next_scan_at<=clock_timestamp() AND (lease_until IS NULL OR lease_until<=clock_timestamp()) \
                      ORDER BY next_scan_at LIMIT $1 FOR UPDATE SKIP LOCKED) due \
-                     WHERE o.owner=due.owner RETURNING o.owner,o.owner_prefix,o.continuation_token",
+                     WHERE o.owner=due.owner RETURNING o.owner,o.owner_prefix,o.continuation_token,(extract(epoch FROM o.lease_until)*1000000)::bigint",
                     self.owners()
                 ),
                 &[&limit, &lease],
             )
             .await?;
-        Ok(rows.into_iter().map(|row| ScanTarget { owner: row.get(0), owner_prefix: row.get(1), continuation_token: row.get(2) }).collect())
+        Ok(rows.into_iter().map(|row| ScanTarget { owner: row.get(0), owner_prefix: row.get(1), continuation_token: row.get(2), lease_micros: row.get(3) }).collect())
     }
 
     /// The owner's rows as they are now. Taken before a listing is requested and handed back to `apply_scan_page`, which
@@ -656,10 +658,13 @@ impl ObjectLedger {
                     continue;
                 };
                 let items: Vec<(String, u64)> = page.items.iter().map(|(key, size)| (key.as_str(), *size)).collect();
+                // Keep the claim across pages in this tick. A later claimant
+                // must never receive a stale page or overwritten continuation.
                 let applied = self
-                    .apply_scan_page(
+                    .apply_claimed_scan_page(
                         client,
-                        &cursor.target.owner,
+                        &cursor.target,
+                        cursor.token.as_deref(),
                         &cursor.before,
                         &items,
                         page.next_token.as_deref(),
@@ -684,10 +689,36 @@ impl ObjectLedger {
                 }
             }
         }
+        // Successful, unfinished owners resume after their persisted delay.
+        // Failed owners retain the lease for backoff. Never clear a newer claim.
+        for cursor in cursors.iter().filter(|cursor| !cursor.done) {
+            client.execute(
+                &format!("UPDATE {} SET lease_until=NULL WHERE owner=$1 AND (extract(epoch FROM lease_until)*1000000)::bigint=$2", self.owners()),
+                &[&cursor.target.owner, &cursor.target.lease_micros],
+            ).await?;
+        }
         Ok(report)
     }
 
+    #[allow(clippy::too_many_arguments)]
+    async fn apply_claimed_scan_page(
+        &self, client: &mut Client, target: &ScanTarget, requested_token: Option<&str>,
+        pre_versions: &RowVersions, items: &[(String, u64)], next_token: Option<&str>,
+        rescan_interval_secs: u64, page_delay_secs: u64,
+    ) -> Result<ScanPageReport, Error> {
+        if next_token.is_some() && next_token == requested_token {
+            return Err(Error::InvalidRequest);
+        }
+        let rescan = checked_secs(rescan_interval_secs)?;
+        let delay = checked_secs(page_delay_secs)?;
+        let tx = client.transaction().await?;
+        let result = self.apply_scan_page_in(&tx, &target.owner, pre_versions, items, next_token, rescan, delay,
+            Some((target.lease_micros, requested_token))).await;
+        finish(tx, result).await
+    }
+
     /// Applies one listing page and the cursor that continues after it, in one transaction.
+    /// For explicitly coordinated callers only; the scheduled scanner uses the claim-fenced path.
     #[allow(clippy::too_many_arguments)]
     pub async fn apply_scan_page(
         &self,
@@ -702,7 +733,7 @@ impl ObjectLedger {
         let rescan = checked_secs(rescan_interval_secs)?;
         let delay = checked_secs(page_delay_secs)?;
         let tx = client.transaction().await?;
-        let result = self.apply_scan_page_in(&tx, owner, pre_versions, items, next_token, rescan, delay).await;
+        let result = self.apply_scan_page_in(&tx, owner, pre_versions, items, next_token, rescan, delay, None).await;
         finish(tx, result).await
     }
 
@@ -716,9 +747,21 @@ impl ObjectLedger {
         next_token: Option<&str>,
         rescan: f64,
         delay: f64,
+        claim: Option<(i64, Option<&str>)>,
     ) -> Result<ScanPageReport, Error> {
         self.lock(tx, owner).await?;
         self.register_in(tx, owner).await?;
+        if let Some((lease, token)) = claim {
+            // Lock the owner row before applying any object changes. A new
+            // claim cannot interleave with page application and cursor update.
+            let live = tx.query_opt(
+                &format!("SELECT 1 FROM {} WHERE owner=$1 AND lease_until>clock_timestamp() AND (extract(epoch FROM lease_until)*1000000)::bigint=$2 AND continuation_token IS NOT DISTINCT FROM $3 FOR UPDATE", self.owners()),
+                &[&owner, &lease, &token],
+            ).await?;
+            if live.is_none() {
+                return Err(Error::NotFound);
+            }
+        }
         let mut report = ScanPageReport::default();
         for (object_id, listed) in items {
             let listed = i64::try_from(*listed).map_err(|_| Error::InvalidRequest)?;
@@ -768,10 +811,10 @@ impl ObjectLedger {
             Some(token) => {
                 tx.execute(
                     &format!(
-                        "UPDATE {} SET continuation_token=$2,next_scan_at=clock_timestamp()+make_interval(secs=>$3),lease_until=NULL WHERE owner=$1",
+                        "UPDATE {} SET continuation_token=$2,next_scan_at=clock_timestamp()+make_interval(secs=>$3),lease_until=CASE WHEN $4 THEN lease_until ELSE NULL END WHERE owner=$1",
                         self.owners()
                     ),
-                    &[&owner, &token, &delay],
+                    &[&owner, &token, &delay, &claim.is_some()],
                 )
                 .await?;
             }
