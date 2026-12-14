@@ -415,7 +415,8 @@ async fn mysql_event_streams_publish_once_replay_in_order_and_expire_explicitly(
     assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k1", &json!({"n": 1, "text": "한글"})).await.unwrap(), "1");
     assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k1", &json!({"n": 1, "text": "한글"})).await.unwrap(), "1");
     assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k1", &json!({"n": 2})).await.unwrap_err(), EventError::IdempotencyConflict);
-    assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k2", &json!({"n": 2})).await.unwrap(), "2");
+    assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k1 ", &json!({"n": 1, "text": "한글"})).await.unwrap_err(), EventError::IdempotencyConflict);
+    assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k2", &json!({"n": 2})).await.unwrap(), "2", "a rejected key alias must not advance the head");
     // Streams are scoped by owner and name.
     assert_eq!(store.publish_in(&mut conn, "owner-b", "audit", "k1", &json!({"n": 9})).await.unwrap(), "1");
     assert_eq!(store.publish_in(&mut conn, "owner-a", "other", "k1", &json!({"n": 9})).await.unwrap(), "1");
@@ -534,6 +535,10 @@ async fn mysql_message_queue_leases_retries_dead_letters_and_expires() {
     assert_eq!((first.state.as_str(), first.deliveries, first.payload.clone()), ("READY", 0, json!({"n": 1, "text": "한글"})));
     let again = store.enqueue(&mut conn, message("owner-a", "orders", "k1", json!({"n": 1, "text": "한글"}))).await.unwrap();
     assert_eq!(again.id, first.id);
+    assert_eq!(store.enqueue(&mut conn, message("owner-a", "orders", "k1 ", json!({"n": 1, "text": "한글"}))).await.unwrap_err(), MessageError::IdempotencyConflict);
+    let null = store.enqueue(&mut conn, message("owner-a", "nulls", "null", serde_json::Value::Null)).await.unwrap();
+    assert_eq!(null.payload, serde_json::Value::Null);
+    assert_eq!(store.enqueue(&mut conn, message("owner-a", "nulls", "null", serde_json::Value::Null)).await.unwrap(), null);
     assert_eq!(store.enqueue(&mut conn, message("owner-a", "orders", "k1", json!({"n": 2}))).await.unwrap_err(), MessageError::IdempotencyConflict);
     // Queues and owners are separate scopes.
     let other_queue = store.enqueue(&mut conn, message("owner-a", "billing", "k1", json!({"n": 9}))).await.unwrap();
@@ -559,7 +564,10 @@ async fn mysql_message_queue_leases_retries_dead_letters_and_expires() {
     let mut stranger = lease.clone();
     stranger.worker = "worker-2".into();
     assert!(!store.ack(&mut conn, &stranger).await.unwrap());
-    assert!(store.ack(&mut conn, &lease).await.unwrap());
+    let mut alternate = lease.clone();
+    alternate.id = alternate.id.replace('-', "").to_uppercase();
+    alternate.token = alternate.token.replace('-', "").to_uppercase();
+    assert!(store.ack(&mut conn, &alternate).await.unwrap());
     assert!(!store.ack(&mut conn, &lease).await.unwrap(), "a message is acknowledged once");
 
     // Caller-supplied delivery metadata cannot influence the database retry policy.

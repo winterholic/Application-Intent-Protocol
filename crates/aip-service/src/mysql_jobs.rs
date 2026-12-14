@@ -1042,11 +1042,11 @@ impl MysqlJobs {
                     format!(
                         "SELECT o.id, o.source, o.source_id, o.recipient_id, DATE_FORMAT(o.created_at, '%Y-%m-%dT%H:%i:%s.%fZ'), \
                          CAST(TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', o.created_at) AS SIGNED) FROM {} o \
-                         WHERE o.topic=? AND NOT EXISTS (SELECT 1 FROM {} d WHERE d.outbox_id=o.id AND d.outbox_created_at=o.created_at) ORDER BY o.id LIMIT 50",
+                         WHERE o.topic=? AND CAST(o.topic AS BINARY)=CAST(? AS BINARY) AND NOT EXISTS (SELECT 1 FROM {} d WHERE d.outbox_id=o.id AND d.outbox_created_at=o.created_at) ORDER BY o.id LIMIT 50",
                         self.table("aip_outbox"),
                         self.table("aip_outbox_dispatch")
                     ),
-                    (&handler.topic,),
+                    (&handler.topic, &handler.topic),
                 )
                 .await
                 .map_err(db)?

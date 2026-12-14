@@ -58,8 +58,10 @@ fn int(value: Option<&MyValue>) -> Option<i64> {
     }
 }
 
-fn json(value: Option<&MyValue>) -> Value {
-    text(value).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null)
+fn json(value: Option<&MyValue>) -> Result<Value, Error> {
+    text(value)
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .ok_or_else(|| Error::Database("message row: invalid payload".into()))
 }
 
 /// `now + n milliseconds` on the database clock.
@@ -118,11 +120,12 @@ impl MysqlMessageStore {
         let digest: String = Sha256::digest(payload.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect();
         let table = self.table();
         let id = uuid::Uuid::new_v4().to_string();
-        let inserted = self
-            .changed(
-                conn,
+        // Only a duplicate-key error is eligible for replay. INSERT IGNORE
+        // also suppresses conversion and constraint errors.
+        let inserted = match conn
+            .exec_drop(
                 format!(
-                    "INSERT IGNORE INTO {table} (id, owner, queue, idempotency_key, payload, payload_digest, state, max_deliveries, available_at, expires_at, created_at) \
+                    "INSERT INTO {table} (id, owner, queue, idempotency_key, payload, payload_digest, state, max_deliveries, available_at, expires_at, created_at) \
                      VALUES (?, ?, ?, ?, {}, ?, 'READY', ?, {}, {}, UTC_TIMESTAMP(6))",
                     self.json_param(),
                     after("?"),
@@ -140,19 +143,24 @@ impl MysqlMessageStore {
                     new.ttl_ms.into(),
                 ],
             )
-            .await?;
+            .await
+        {
+            Ok(()) => true,
+            Err(mysql_async::Error::Server(error)) if error.code == 1062 => false,
+            Err(error) => return Err(db(error)),
+        };
         let message_id = if inserted {
             id
         } else {
-            let row: Option<(String, String)> = conn
+            let row: Option<(String, String, String, String, String)> = conn
                 .exec_first(
-                    format!("SELECT id, payload_digest FROM {table} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) AND CAST(idempotency_key AS BINARY) = CAST(? AS BINARY) FOR UPDATE"),
+                    format!("SELECT id, payload_digest, owner, queue, idempotency_key FROM {table} WHERE owner=? AND queue=? AND idempotency_key=? FOR UPDATE"),
                     (&new.owner, &new.queue, &new.key),
                 )
                 .await
                 .map_err(db)?;
-            let (existing, old_digest) = row.ok_or_else(|| Error::Database("conflicting message disappeared".into()))?;
-            if old_digest != digest {
+            let (existing, old_digest, owner, queue, key) = row.ok_or_else(|| Error::Database("conflicting message disappeared".into()))?;
+            if owner != new.owner || queue != new.queue || key != new.key || old_digest != digest {
                 return Err(Error::IdempotencyConflict);
             }
             existing
@@ -305,18 +313,18 @@ impl MysqlMessageStore {
     /// Rows that still belong to this lease: same epoch, token and worker, `CLAIMED`, and the lease has not expired.
     fn live() -> &'static str {
         "id = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) AND state = 'CLAIMED' AND lease_epoch = ? AND lease_token = ? AND CAST(lease_owner AS BINARY) = CAST(? AS BINARY) \
-         AND lease_until > UTC_TIMESTAMP(6)"
+         AND lease_until > UTC_TIMESTAMP(6) AND expires_at > UTC_TIMESTAMP(6)"
     }
 
     fn live_params(lease: &MessageLease) -> Result<Vec<MyValue>, Error> {
-        parse_lease_id(&lease.id)?;
-        parse_lease_id(&lease.token)?;
+        let id = parse_lease_id(&lease.id)?;
+        let token = parse_lease_id(&lease.token)?;
         Ok(vec![
-            lease.id.clone().into(),
+            id.into(),
             lease.owner.clone().into(),
             lease.queue.clone().into(),
             lease.epoch.into(),
-            lease.token.clone().into(),
+            token.into(),
             lease.worker.clone().into(),
         ])
     }
@@ -467,23 +475,32 @@ impl MysqlMessageStore {
             .exec_first(
                 format!(
                     "SELECT id, owner, queue, CAST(payload AS CHAR), state, deliveries, max_deliveries, last_error FROM {} \
-                     WHERE id = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY)",
+                     WHERE id = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) FOR UPDATE",
                     self.table()
                 ),
                 (id, owner, queue),
             )
             .await
             .map_err(db)?;
-        Ok(row.map(|row| Message {
-            id: text(row.as_ref(0)).unwrap_or_default(),
-            owner: text(row.as_ref(1)).unwrap_or_default(),
-            queue: text(row.as_ref(2)).unwrap_or_default(),
-            payload: json(row.as_ref(3)),
-            state: text(row.as_ref(4)).unwrap_or_default(),
-            deliveries: int(row.as_ref(5)).and_then(|n| i32::try_from(n).ok()).unwrap_or_default(),
-            max_deliveries: int(row.as_ref(6)).and_then(|n| i32::try_from(n).ok()).unwrap_or_default(),
-            last_error: text(row.as_ref(7)),
-        }))
+        row.map(|row| {
+            let invalid = |field: &str| Error::Database(format!("message row: invalid {field}"));
+            let state = text(row.as_ref(4))
+                .filter(|state| matches!(state.as_str(), "READY" | "CLAIMED" | "ACKED" | "DEAD"))
+                .ok_or_else(|| invalid("state"))?;
+            let deliveries = int(row.as_ref(5)).and_then(|n| i32::try_from(n).ok()).filter(|n| *n >= 0).ok_or_else(|| invalid("deliveries"))?;
+            let max_deliveries = int(row.as_ref(6)).and_then(|n| i32::try_from(n).ok())
+                .filter(|n| (1..=MAX_DELIVERIES).contains(n)).ok_or_else(|| invalid("max_deliveries"))?;
+            Ok(Message {
+                id: text(row.as_ref(0)).filter(|value| value == id).ok_or_else(|| invalid("id"))?,
+                owner: text(row.as_ref(1)).filter(|value| value == owner).ok_or_else(|| invalid("owner"))?,
+                queue: text(row.as_ref(2)).filter(|value| value == queue).ok_or_else(|| invalid("queue"))?,
+                payload: json(row.as_ref(3))?,
+                state,
+                deliveries,
+                max_deliveries,
+                last_error: text(row.as_ref(7)),
+            })
+        }).transpose()
     }
 }
 

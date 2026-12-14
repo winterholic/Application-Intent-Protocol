@@ -85,10 +85,10 @@ impl MysqlOutboxRelay {
                 format!(
                     "SELECT o.id, o.source, o.source_id, o.recipient_id, DATE_FORMAT(o.created_at, '%Y-%m-%dT%H:%i:%s.%fZ'), \
                        CAST(TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', o.created_at) AS SIGNED) \
-                     FROM {outbox} o WHERE o.topic = ? AND NOT EXISTS (SELECT 1 FROM {dispatch} d WHERE d.outbox_id = o.id AND d.outbox_created_at = o.created_at) \
+                     FROM {outbox} o WHERE o.topic = ? AND CAST(o.topic AS BINARY)=CAST(? AS BINARY) AND NOT EXISTS (SELECT 1 FROM {dispatch} d WHERE d.outbox_id = o.id AND d.outbox_created_at = o.created_at) \
                      ORDER BY o.id LIMIT {limit} {locking}"
                 ),
-                (topic,),
+                (topic, topic),
             )
             .await
             .map_err(|e| RelayError::Store(db(e)))?;
@@ -97,24 +97,25 @@ impl MysqlOutboxRelay {
             let event = OutboxEvent {
                 id: text(row.as_ref(0)).and_then(|id| id.parse().ok()).ok_or_else(|| RelayError::Store(Error::Database("outbox id".into())))?,
                 topic: topic.to_string(),
-                source: text(row.as_ref(1)).unwrap_or_default(),
+                source: text(row.as_ref(1)).ok_or_else(|| RelayError::Store(Error::Database("outbox source".into())))?,
                 source_id: text(row.as_ref(2)),
                 recipient_id: text(row.as_ref(3)),
-                created_at: text(row.as_ref(4)).unwrap_or_default(),
-                created_us: text(row.as_ref(5)).and_then(|us| us.parse().ok()).unwrap_or(0),
+                created_at: text(row.as_ref(4)).ok_or_else(|| RelayError::Store(Error::Database("outbox timestamp".into())))?,
+                created_us: text(row.as_ref(5)).and_then(|us| us.parse().ok()).ok_or_else(|| RelayError::Store(Error::Database("outbox epoch".into())))?,
             };
             let new = make_run(&event).map_err(RelayError::Rejected)?;
             let run = self.jobs.enqueue(&mut tx, new).await.map_err(RelayError::Store)?;
             // Another relay can commit a row's receipt after this statement's snapshot and before its lock, so the row comes back
             // here although it was dispatched. The deterministic job key already converged on that relay's run, so the receipt
             // is a no-op and the row does not count as dispatched by this batch.
-            tx.exec_drop(
-                format!("INSERT IGNORE INTO {dispatch} (outbox_id, outbox_created_at, job_id) VALUES (?, ?, ?)"),
+            let inserted = match tx.exec_drop(
+                format!("INSERT INTO {dispatch} (outbox_id, outbox_created_at, job_id) VALUES (?, ?, ?)"),
                 (event.id, event.created_at.replace('T', " ").trim_end_matches('Z'), run.id.as_str()),
-            )
-            .await
-            .map_err(|e| RelayError::Store(db(e)))?;
-            let inserted = usize::try_from(tx.affected_rows()).unwrap_or(0);
+            ).await {
+                Ok(()) => 1,
+                Err(mysql_async::Error::Server(error)) if error.code == 1062 => 0,
+                Err(error) => return Err(RelayError::Store(db(error))),
+            };
             // Existing schemas have a unique outbox_id, not a composite primary key.
             // A reused id with another creation time (or a conflicting job receipt) must
             // fail closed, never silently acknowledge a new row or leave an orphan job.

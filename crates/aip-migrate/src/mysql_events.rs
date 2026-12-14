@@ -92,15 +92,21 @@ impl MysqlEventStore {
             .await
             .map_err(db)?
             .ok_or(Error::InvalidEvent)?;
-        let seen: Option<(i64, String)> = tx
+        // Use the unique index's equivalence to find collisions before
+        // advancing the stream, but never acknowledge a different byte key.
+        let seen: Option<(i64, String, String, String, String)> = tx
             .exec_first(
-                format!("SELECT cursor_value,payload_digest FROM {keys} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(stream AS BINARY) = CAST(? AS BINARY) AND CAST(idempotency_key AS BINARY) = CAST(? AS BINARY) FOR UPDATE"),
+                format!("SELECT cursor_value,payload_digest,owner,stream,idempotency_key FROM {keys} WHERE owner=? AND stream=? AND idempotency_key=? FOR UPDATE"),
                 (owner, stream, key),
             )
             .await
             .map_err(db)?;
-        if let Some((cursor, old_digest)) = seen {
-            return if old_digest == digest { Ok(cursor.to_string()) } else { Err(Error::IdempotencyConflict) };
+        if let Some((cursor, old_digest, stored_owner, stored_stream, stored_key)) = seen {
+            return if old_digest == digest && stored_owner == owner && stored_stream == stream && stored_key == key {
+                Ok(cursor.to_string())
+            } else {
+                Err(Error::IdempotencyConflict)
+            };
         }
         let cursor = head.checked_add(1).ok_or(Error::InvalidEvent)?;
         let retained_from = cursor.saturating_sub(MAX_RETAINED_EVENTS - 1).max(1);
