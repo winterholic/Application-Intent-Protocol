@@ -515,7 +515,12 @@ impl MysqlJobs {
             .await
             .map_err(db)?;
         if !row.is_some_and(|(actor, enabled, floor, issuer, subject)| {
-            actor == grant.actor_id && enabled == 1 && floor == grant.min_iat && grant.issued_at >= floor && issuer == grant.issuer && subject == grant.subject
+            actor == grant.actor_id
+                && enabled == 1
+                && floor == grant.min_iat
+                && grant.issued_at >= floor
+                && issuer == grant.issuer
+                && subject == grant.subject
         }) {
             return Err("WIRE.UNAUTHENTICATED");
         }
@@ -992,7 +997,12 @@ impl MysqlJobs {
             .await
             .map_err(db)?;
         let Some((input, stored_owner, stored_operation, stored_key, stored_contract, stored_deployment)) = stored else { return Ok(false) };
-        if stored_owner != owner || stored_operation != operation || stored_key != key || stored_contract != contract || stored_deployment != self.deployment {
+        if stored_owner != owner
+            || stored_operation != operation
+            || stored_key != key
+            || stored_contract != contract
+            || stored_deployment != self.deployment
+        {
             return Err("WIRE.IDEMPOTENCY_MISMATCH");
         }
         let input: Value = serde_json::from_str(&input).map_err(db)?;

@@ -148,6 +148,11 @@ jobs:
           cargo test -p aip-service --features mysql --lib --locked
           mysql_jobs::tests::mysql_external_writes_are_journaled_and_only_repeatable_unknowns_are_sent_again
           -- --ignored --exact --nocapture
+      - name: Verify MySQL job grants, leases and replay quotas use exact identity
+        run: >-
+          cargo test -p aip-service --features mysql --lib --locked
+          mysql_jobs::mysql_job_stores_tests::mysql_job_runtime_requires_exact_grant_lease_and_replay_identity
+          -- --ignored --exact --nocapture
       - name: Verify MySQL job event streams publish once, replay in order and expire explicitly
         run: >-
           cargo test -p aip-service --features mysql --lib --locked

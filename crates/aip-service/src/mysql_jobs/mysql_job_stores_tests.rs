@@ -510,7 +510,7 @@ async fn mysql_managed_files_are_put_and_read_by_jobs_and_clients_under_quota() 
 async fn mysql_job_runtime_requires_exact_grant_lease_and_replay_identity() {
     let fixture = Fixture::start("job_exact", "Video.increment").await;
     let principal = grant(1);
-    let mut host = fixture.host(&["Video.increment"]).await;
+    let host = fixture.host(&["Video.increment"]).await;
     let rt = &fixture.runtime;
 
     // utf8mb4_bin is a PAD SPACE collation: a different stored subject must
@@ -526,12 +526,11 @@ async fn mysql_job_runtime_requires_exact_grant_lease_and_replay_identity() {
     }
 
     // A worker alias is not the live lease, even if the SQL collation says so.
-    let real_lease = host.lease.clone();
-    host.lease.worker.push(' ');
+    let mut alias_lease = host.lease.clone();
+    alias_lease.worker.push(' ');
     let mut fenced = rt.begin(&principal).await.unwrap();
-    assert_eq!(rt.locked_lease(fenced.as_mut().unwrap(), &host.lease).await.unwrap_err(), "WIRE.LEASE_LOST");
+    assert_eq!(rt.locked_lease(fenced.as_mut().unwrap(), &alias_lease).await.unwrap_err(), "WIRE.LEASE_LOST");
     drop(fenced);
-    host.lease = real_lease;
 
     // Fill the owner's active-job quota without running a worker.
     for n in 0..99 {
