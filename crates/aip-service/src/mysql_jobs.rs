@@ -630,7 +630,7 @@ impl MysqlJobs {
                                 "SELECT CAST(input AS CHAR),contract_digest,deployment_digest FROM {} WHERE id=? AND CAST(owner AS BINARY)=CAST(? AS BINARY)",
                                 self.table("aip_jobs")
                             ),
-                            (id, &owner),
+                            (&run.id, &owner),
                         )
                         .await
                         .map_err(db)?;
@@ -641,8 +641,10 @@ impl MysqlJobs {
                     self.authorize(tx, &result.operation, &serde_json::from_str::<Value>(&input).map_err(db)?, grant.actor_id).await?;
                     json!({"ok":true,"id":result.id,"operation":result.operation,"output":result.output})
                 } else {
-                    if matches!(run.state.as_str(), "FAILED" | "CANCELLED") && self.pending(tx, id).await? {
-                        run.error = Some(if path == "/jobs/cancel" { "WIRE.CANCELLATION_UNCONFIRMED" } else { "WIRE.EFFECT_UNKNOWN" }.into());
+                    if matches!(run.state.as_str(), "FAILED" | "CANCELLED") && self.pending(tx, &run.id).await? {
+                        run.error = Some(
+                            spike_v6_transport::relational_jobs::unsettled_run_error(run.error.as_deref(), path == "/jobs/cancel").into(),
+                        );
                     }
                     run.output = None;
                     json!({"ok":true,"run":run})

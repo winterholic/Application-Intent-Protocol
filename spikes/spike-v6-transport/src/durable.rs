@@ -913,7 +913,7 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
                     let row = tx
                         .query_one(
                             &format!("SELECT input,deployment_digest,contract_digest FROM {s}.aip_jobs WHERE id=$1::text::uuid AND owner=$2"),
-                            &[&id, &owner],
+                            &[&run.id, &owner],
                         )
                         .await
                         .map_err(db_error)?;
@@ -934,20 +934,13 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
                                 &format!(
                                     "SELECT EXISTS(SELECT 1 FROM {s}.aip_effects e JOIN {s}.aip_jobs j ON j.id=e.run_id WHERE e.run_id=$1::text::uuid AND {})", crate::relational_jobs::PG_UNSETTLED_EFFECT
                                 ),
-                                &[&id],
+                                &[&run.id],
                             )
                             .await
                             .map_err(db_error)?
                             .get(0);
                         if pending {
-                            run.error = Some(
-                                if path == "/jobs/cancel" || run.error.as_deref() == Some("WIRE.CANCELLATION_UNCONFIRMED") {
-                                    "WIRE.CANCELLATION_UNCONFIRMED"
-                                } else {
-                                    "WIRE.EFFECT_UNKNOWN"
-                                }
-                                .into(),
-                            );
+                            run.error = Some(crate::relational_jobs::unsettled_run_error(run.error.as_deref(), path == "/jobs/cancel").into());
                         }
                     }
                     run.output = None;

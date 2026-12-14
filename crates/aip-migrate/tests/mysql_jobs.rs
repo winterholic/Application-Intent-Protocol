@@ -864,3 +864,27 @@ async fn mysql_job_store_distinguishes_json_null_from_absent_result() {
     assert!(h.store.status(&mut c, &job.id, "owner-1").await.unwrap().unwrap().output.is_none());
     assert!(h.store.result(&mut c, &job.id, "owner-1").await.unwrap().is_none());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "live: needs a dedicated MySQL 8.4 or MariaDB 11.4 container"]
+async fn mysql_expiry_redacts_receipts_without_erasing_unsettled_effects() {
+    let h = Harness::new().await;
+    let mut c = h.conn().await;
+    let accepted = h.store.enqueue(&mut c, run("unsettled-expiry")).await.unwrap();
+    let lease = h.store.claim(&mut c, "worker").await.unwrap().unwrap();
+    assert!(h.store.fail(&mut c, &lease, "WIRE.EFFECT_UNKNOWN").await.unwrap());
+    for (i, state) in ["PENDING", "UNKNOWN", "SUCCEEDED", "FAILED"].into_iter().enumerate() {
+        h.sql(format!(
+            "INSERT INTO `{META}`.aip_effects(run_id,effect_key,request_digest,state,result) VALUES('{}','{:064x}','{}','{state}','{{\"private\":true}}')",
+            accepted.id, i, "d".repeat(64)
+        )).await;
+    }
+    h.sql(format!("UPDATE `{META}`.aip_jobs SET result_expires_at=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 1 SECOND) WHERE id='{}'", accepted.id)).await;
+    assert!(h.store.expire_payloads(&mut c).await.unwrap().contains(&accepted.id));
+    let rows: Vec<(String, Option<String>)> = c.query(format!(
+        "SELECT state,CAST(result AS CHAR) FROM `{META}`.aip_effects WHERE run_id='{}' ORDER BY state", accepted.id
+    )).await.unwrap();
+    assert_eq!(rows, vec![("PENDING".to_owned(), None), ("UNKNOWN".to_owned(), None)]);
+    assert_eq!(h.store.redrive(&mut c, &accepted.id, &"d".repeat(64)).await.unwrap(), Redrive::Expired);
+    assert!(h.store.expire_payloads(&mut c).await.unwrap().is_empty());
+}

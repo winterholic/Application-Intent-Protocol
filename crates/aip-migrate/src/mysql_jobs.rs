@@ -524,7 +524,18 @@ impl MysqlJobStore {
             .await
             .map_err(db)?;
         for id in &ids {
-            tx.exec_drop(format!("DELETE FROM `{}`.`aip_effects` WHERE run_id = ?", self.schema), (id.as_str(),)).await.map_err(db)?;
+            // Retire the receipts, not the fact that an external effect may
+            // have happened. Like PostgreSQL, retain unresolved state after
+            // payload expiry; the expired run is no longer eligible for redrive.
+            tx.exec_drop(
+                format!("DELETE FROM `{}`.`aip_effects` WHERE run_id = ? AND state IN ('SUCCEEDED','FAILED')", self.schema),
+                (id.as_str(),),
+            )
+            .await
+            .map_err(db)?;
+            tx.exec_drop(format!("UPDATE `{}`.`aip_effects` SET result=NULL WHERE run_id = ?", self.schema), (id.as_str(),))
+                .await
+                .map_err(db)?;
             tx.exec_drop(format!("UPDATE {table} SET input = JSON_OBJECT(), grant_data = JSON_OBJECT(), output = NULL WHERE id = ?"), (id.as_str(),))
                 .await
                 .map_err(db)?;

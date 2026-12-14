@@ -548,3 +548,44 @@ async fn mysql_job_runtime_requires_exact_grant_lease_and_replay_identity() {
     assert_eq!(fixture.count(format!("SELECT COUNT(*) FROM `{}`.aip_jobs", fixture.meta)).await, 100);
     fixture.finish("job_exact").await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires a run-owned MySQL 8.4 fixture; terminal uncertainty and canonical job IDs"]
+async fn mysql_job_status_keeps_uncertainty_after_expiry_and_id_normalization() {
+    let mut fixture = Fixture::start("job_uncertain", "Video.increment").await;
+    let principal = grant(1);
+    let host = fixture.host(&["Video.increment"]).await;
+    let rt = &fixture.runtime;
+    let id = host.lease.run_id.to_string();
+    let alias = id.replace('-', "").to_uppercase();
+    let store = rt.store().unwrap();
+    let mut conn = fixture.driver.pool().get_conn().await.unwrap();
+    assert!(store.fail(&mut conn, &host.lease, "WIRE.CANCELLATION_UNCONFIRMED").await.unwrap());
+    fixture.setup.query_drop(format!(
+        "INSERT INTO `{}`.aip_effects(run_id,effect_key,request_digest,state,result) VALUES('{id}','{}','{}','UNKNOWN',NULL)",
+        fixture.meta, "a".repeat(64), "b".repeat(64)
+    )).await.unwrap();
+    for request_id in [&id, &alias] {
+        let status = rt.handle("/jobs/status", &json!({"id":request_id}), &principal).await;
+        assert_eq!(status["run"]["error"], "WIRE.CANCELLATION_UNCONFIRMED", "{status}");
+    }
+    fixture.setup.query_drop(format!(
+        "UPDATE `{}`.aip_jobs SET error='WIRE.COMMIT_UNKNOWN',result_expires_at=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 1 SECOND) WHERE id='{id}'",
+        fixture.meta
+    )).await.unwrap();
+    assert!(store.expire_payloads(&mut conn).await.unwrap().contains(&id));
+    let status = rt.handle("/jobs/status", &json!({"id":alias}), &principal).await;
+    assert_eq!(status["run"]["error"], "WIRE.COMMIT_UNKNOWN", "{status}");
+    let cancelled = rt.handle("/jobs/cancel", &json!({"id":id}), &principal).await;
+    assert_eq!(cancelled["run"]["error"], "WIRE.CANCELLATION_UNCONFIRMED", "{cancelled}");
+
+    let accepted = rt.handle("/jobs/enqueue", &json!({"operation":"storeJob","input":{"id":"10"},"key":"second","delayMs":0}), &principal).await;
+    assert_eq!(accepted["ok"], true, "{accepted}");
+    let next = store.claim(&mut conn, "test-dispatcher").await.unwrap().unwrap();
+    assert!(store.finish(&mut conn, &next, json!({"count":1})).await.unwrap());
+    let alternate = next.run_id.to_string().replace('-', "").to_uppercase();
+    let result = rt.handle("/jobs/result", &json!({"id":alternate}), &principal).await;
+    assert_eq!(result["output"], json!({"count":1}), "{result}");
+    drop(conn);
+    fixture.finish("job_uncertain").await;
+}

@@ -87,6 +87,19 @@ pub fn retryable_http_journal_result(result: &Value, webhook: bool, query: bool)
 pub const PG_UNSETTLED_EFFECT: &str = "(e.state IN ('PENDING','UNKNOWN') OR ((j.result_expires_at IS NULL OR j.result_expires_at>clock_timestamp()) AND (e.state='SUCCEEDED' AND e.result IS NULL OR e.state='FAILED' AND (e.result IS NULL OR jsonb_typeof(e.result->'code') IS DISTINCT FROM 'string' OR length(e.result->>'code')=0))))";
 pub const MYSQL_UNSETTLED_EFFECT: &str = "(e.state IN ('PENDING','UNKNOWN') OR ((j.result_expires_at IS NULL OR j.result_expires_at>UTC_TIMESTAMP(6)) AND (e.state='SUCCEEDED' AND e.result IS NULL OR e.state='FAILED' AND (e.result IS NULL OR COALESCE(JSON_TYPE(JSON_EXTRACT(e.result,'$.code')),'')<>'STRING' OR OCTET_LENGTH(JSON_UNQUOTE(JSON_EXTRACT(e.result,'$.code')))=0))))";
 
+/// Report the same terminal uncertainty on both relational providers. A
+/// cancellation request with unsettled effects cannot confirm cancellation;
+/// ordinary status must not erase a previously recorded specific error.
+pub fn unsettled_run_error(stored: Option<&str>, cancelling: bool) -> &'static str {
+    if cancelling || stored == Some("WIRE.CANCELLATION_UNCONFIRMED") {
+        "WIRE.CANCELLATION_UNCONFIRMED"
+    } else if stored == Some("WIRE.COMMIT_UNKNOWN") {
+        "WIRE.COMMIT_UNKNOWN"
+    } else {
+        "WIRE.EFFECT_UNKNOWN"
+    }
+}
+
 /// A terminal effect journal row must contain an actual receipt. SQL NULL is
 /// distinct from an acknowledged JSON null output. A failed receipt must carry
 /// a nonempty code; corrupt storage is not a known business rejection.
@@ -143,6 +156,20 @@ mod effect_receipt_tests {
             if !expired && matches!(state, "SUCCEEDED" | "FAILED") {
                 assert_eq!(actual, checked_effect_receipt(state, result).is_err());
             }
+        }
+    }
+
+    #[test]
+    fn unsettled_status_preserves_specific_uncertainty_and_cancel_context() {
+        for (stored, expected) in [
+            (None, "WIRE.EFFECT_UNKNOWN"),
+            (Some("attempts_exhausted"), "WIRE.EFFECT_UNKNOWN"),
+            (Some("WIRE.EFFECT_UNKNOWN"), "WIRE.EFFECT_UNKNOWN"),
+            (Some("WIRE.COMMIT_UNKNOWN"), "WIRE.COMMIT_UNKNOWN"),
+            (Some("WIRE.CANCELLATION_UNCONFIRMED"), "WIRE.CANCELLATION_UNCONFIRMED"),
+        ] {
+            assert_eq!(unsettled_run_error(stored, false), expected);
+            assert_eq!(unsettled_run_error(stored, true), "WIRE.CANCELLATION_UNCONFIRMED");
         }
     }
 

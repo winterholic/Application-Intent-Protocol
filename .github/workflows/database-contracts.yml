@@ -153,6 +153,11 @@ jobs:
           cargo test -p aip-service --features mysql --lib --locked
           mysql_jobs::mysql_job_stores_tests::mysql_job_runtime_requires_exact_grant_lease_and_replay_identity
           -- --ignored --exact --nocapture
+      - name: Verify MySQL job uncertainty survives expiry and ID normalization
+        run: >-
+          cargo test -p aip-service --features mysql --lib --locked
+          mysql_jobs::mysql_job_stores_tests::mysql_job_status_keeps_uncertainty_after_expiry_and_id_normalization
+          -- --ignored --exact --nocapture
       - name: Verify MySQL job event streams publish once, replay in order and expire explicitly
         run: >-
           cargo test -p aip-service --features mysql --lib --locked
