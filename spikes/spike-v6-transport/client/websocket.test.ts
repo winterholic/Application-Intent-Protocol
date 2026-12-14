@@ -287,3 +287,56 @@ test("browser websocket bounds async backlog and late completion cannot advance 
   await Promise.resolve();
   assert.equal(connection.lastCursor, "41");
 });
+
+test("browser websocket fails closed on a gap while an async callback is pending", async () => {
+  const errors: string[] = [];
+  let finish!: () => void;
+  const hold = new Promise<void>(resolve => { finish = resolve; });
+  const connection = connectEventWebSocket({ ...options, onEvent: () => hold, onError: e => errors.push(e.code) });
+  const socket = FakeWebSocket.instances.at(-1)!;
+  socket.open();
+  socket.message(JSON.stringify({ type: "authenticated" }));
+  socket.message(JSON.stringify({ type: "event", cursor: "42", payload: null }));
+  socket.message(JSON.stringify({ type: "event", cursor: "44", payload: null }));
+  assert.deepEqual(errors, ["CLIENT.PROTOCOL_ERROR"]);
+  finish();
+  await Promise.resolve();
+  assert.equal(connection.lastCursor, "41");
+  assert.equal(socket.readyState, 3);
+});
+
+test("browser websocket abort discards queued events and does not checkpoint a late callback", async () => {
+  const controller = new AbortController();
+  const seen: string[] = [];
+  let finish!: () => void;
+  const hold = new Promise<void>(resolve => { finish = resolve; });
+  const connection = connectEventWebSocket({
+    ...options, signal: controller.signal, onEvent: event => { seen.push(event.cursor); return hold; },
+  });
+  const socket = FakeWebSocket.instances.at(-1)!;
+  socket.open();
+  socket.message(JSON.stringify({ type: "authenticated" }));
+  socket.message(JSON.stringify({ type: "event", cursor: "42", payload: null }));
+  socket.message(JSON.stringify({ type: "event", cursor: "43", payload: null }));
+  controller.abort();
+  finish();
+  await Promise.resolve();
+  assert.deepEqual(seen, ["42"]);
+  assert.equal(connection.lastCursor, "41");
+  assert.equal(socket.readyState, 3);
+});
+
+test("browser websocket pins mutable callback options at creation", () => {
+  const seen: string[] = [];
+  const mutable = { ...options, onEvent: (event: { cursor: string }) => { seen.push(event.cursor); } };
+  const connection = connectEventWebSocket(mutable);
+  try {
+    mutable.onEvent = () => { throw new Error("unexpected replacement"); };
+    const socket = FakeWebSocket.instances.at(-1)!;
+    socket.open();
+    socket.message(JSON.stringify({ type: "authenticated" }));
+    socket.message(JSON.stringify({ type: "event", cursor: "42", payload: null }));
+    assert.deepEqual(seen, ["42"]);
+    assert.equal(connection.lastCursor, "42");
+  } finally { connection.close(); }
+});
