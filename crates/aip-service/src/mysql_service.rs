@@ -162,18 +162,18 @@ impl MysqlAuthenticator {
             .map_err(|_| AuthError::Unavailable)?
             .map_err(|_| AuthError::Unavailable)?;
         let schema = &self.schema;
-        let row: Option<(i64, i64, i64)> = tokio::time::timeout(
+        let row: Option<(i64, i64, i64, String, String)> = tokio::time::timeout(
             DB_TIMEOUT,
             conn.exec_first(
-                format!("SELECT actor_id, enabled, min_iat FROM `{schema}`.`aip_principals` WHERE issuer = ? AND subject = ?"),
+                format!("SELECT actor_id, enabled, min_iat, issuer, subject FROM `{schema}`.`aip_principals` WHERE issuer = ? AND subject = ?"),
                 (claims.issuer.as_str(), claims.subject.as_str()),
             ),
         )
         .await
         .map_err(|_| AuthError::Unavailable)?
         .map_err(|_| AuthError::Unavailable)?;
-        let (actor_id, enabled, min_iat) = row.ok_or(AuthError::BadSignature)?;
-        if enabled != 1 || claims.issued_at < min_iat {
+        let (actor_id, enabled, min_iat, issuer, subject) = row.ok_or(AuthError::BadSignature)?;
+        if enabled != 1 || claims.issued_at < min_iat || issuer != claims.issuer || subject != claims.subject {
             return Err(AuthError::BadSignature);
         }
         let mut login_session = None;
@@ -315,11 +315,11 @@ pub(crate) async fn bind_principal(
     )
     .await
     .map_err(|_| error("PRINCIPAL_FAILED", "actor 존재·매핑 테이블·DB 권한을 확인해야 함"))?;
-    let bound: Option<i64> = tx
-        .exec_first(format!("SELECT actor_id FROM `{schema}`.`aip_principals` WHERE issuer = ? AND subject = ?"), (issuer, subject))
+    let bound: Option<(i64, String, String)> = tx
+        .exec_first(format!("SELECT actor_id, issuer, subject FROM `{schema}`.`aip_principals` WHERE issuer = ? AND subject = ?"), (issuer, subject))
         .await
         .map_err(|_| error("PRINCIPAL_FAILED", "actor 존재·매핑 테이블·DB 권한을 확인해야 함"))?;
-    if bound != Some(handle) {
+    if !bound.is_some_and(|(actor, stored_issuer, stored_subject)| actor == handle && stored_issuer == issuer && stored_subject == subject) {
         return Err(error("PRINCIPAL_CONFLICT", "이미 연결된 신원의 actor를 바꿀 수 없음"));
     }
     Ok(())
@@ -360,14 +360,14 @@ pub(crate) async fn principal(config: Config, command: Principal) -> Result<Valu
                 if subject.is_empty() || subject.chars().count() > 256 {
                     return Err(error("BAD_PRINCIPAL", "subject 값 오류"));
                 }
-                let existing: Option<i64> = tx
+                let existing: Option<(String, String)> = tx
                     .exec_first(
-                        format!("SELECT actor_id FROM `{schema}`.`aip_principals` WHERE issuer = ? AND subject = ? FOR UPDATE"),
+                        format!("SELECT issuer, subject FROM `{schema}`.`aip_principals` WHERE issuer = ? AND subject = ? FOR UPDATE"),
                         (issuer.as_str(), subject.as_str()),
                     )
                     .await
                     .map_err(|_| error("PRINCIPAL_FAILED", "actor 존재·매핑 테이블·DB 권한을 확인해야 함"))?;
-                if existing.is_none() {
+                if !existing.is_some_and(|(stored_issuer, stored_subject)| stored_issuer == issuer && stored_subject == subject) {
                     return Err(error("PRINCIPAL_NOT_FOUND", "연결된 신원이 없음"));
                 }
                 // Tokens issued before now stop working: min_iat moves one second past the database clock.

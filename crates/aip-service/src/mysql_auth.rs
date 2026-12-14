@@ -557,15 +557,15 @@ impl CredentialService {
     /// Binds the account to its actor once, and refuses an account an operator has revoked: a login must not undo
     /// `service principal revoke`.
     async fn bind(&self, tx: &mut Transaction<'static>, user_id: &str) -> Outcome<()> {
-        let existing: Option<i64> = tx
+        let existing: Option<(i64, String, String)> = tx
             .exec_first(
-                format!("SELECT enabled FROM {} WHERE issuer = ? AND subject = ?", self.meta_table("aip_principals")),
+                format!("SELECT enabled, issuer, subject FROM {} WHERE issuer = ? AND subject = ?", self.meta_table("aip_principals")),
                 (&self.issuer_name, user_id),
             )
             .await
             .map_err(db)?;
         match existing {
-            Some(1) => Ok(()),
+            Some((1, issuer, subject)) if issuer == self.issuer_name && subject == user_id => Ok(()),
             Some(_) => Err(Fail::Status(403, "WIRE.ACCESS_DENIED", "account_disabled")),
             None => {
                 let (user, issuer) = (user_id.to_owned(), self.issuer_name.clone());
@@ -671,14 +671,14 @@ impl CredentialService {
             )
             .await
             .map_err(db)?;
-        let enabled: Option<i64> = tx
+        let enabled: Option<(i64, String, String)> = tx
             .exec_first(
-                format!("SELECT enabled FROM {} WHERE issuer = ? AND subject = ? FOR SHARE", self.meta_table("aip_principals")),
+                format!("SELECT enabled, issuer, subject FROM {} WHERE issuer = ? AND subject = ? FOR SHARE", self.meta_table("aip_principals")),
                 (&self.issuer_name, &consumed.subject),
             )
             .await
             .map_err(db)?;
-        if active.is_none() || enabled != Some(1) {
+        if active.is_none() || !enabled.is_some_and(|(enabled, issuer, subject)| enabled == 1 && issuer == self.issuer_name && subject == consumed.subject) {
             // Every session of the account ends, not only this one: its other devices must not outlive the suspension.
             self.sessions.revoke_subject(tx, &consumed.subject, "account_inactive").await.map_err(db)?;
             Self::commit(fenced).await?;

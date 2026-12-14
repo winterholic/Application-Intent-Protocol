@@ -469,6 +469,11 @@ async fn external_mysql_adoption_binding_serving_and_drift() {
     run(&env, &["principal", "bind", "--subject", "user-2", "--actor", "2"], &config).await.expect("bind actor 2");
     let takeover = run(&env, &["principal", "bind", "--subject", "user-1", "--actor", "2"], &config).await.unwrap_err();
     assert_eq!(takeover["code"], "PRINCIPAL_CONFLICT", "{takeover}");
+    // The principal's exact subject is its identity, not a collation alias.
+    let alias_bind = run(&env, &["principal", "bind", "--subject", "user-1 ", "--actor", "1"], &config).await.unwrap_err();
+    assert_eq!(alias_bind["code"], "PRINCIPAL_CONFLICT", "{alias_bind}");
+    let alias_revoke = run(&env, &["principal", "revoke", "--subject", "user-1 "], &config).await.unwrap_err();
+    assert_eq!(alias_revoke["code"], "PRINCIPAL_NOT_FOUND", "{alias_revoke}");
 
     let (child, listening) = start_server(&env, &file, &config).await.expect("serve starts on the adopted deployment");
     assert_eq!(listening["adapter"], "mysql");
@@ -479,6 +484,9 @@ async fn external_mysql_adoption_binding_serving_and_drift() {
 
     let (_, session) = http(&address, "POST", "/session", Some(&user1), "", &json!({})).await;
     assert_eq!(session["principal"]["actorId"], "1", "{session}");
+    let alias = token(&private, "user-1 ");
+    let (_, alias_session) = http(&address, "POST", "/session", Some(&alias), "", &json!({})).await;
+    assert_eq!(alias_session["code"], "WIRE.UNAUTHENTICATED", "{alias_session}");
     let recruitments =
         json!({"query": {"read": "Recruitment", "select": ["id", "views", "internalNote"], "sort": [{"field": "views", "dir": "desc"}]}});
     let (_, anonymous) = http(&address, "POST", "/read", None, &fingerprint, &recruitments).await;
