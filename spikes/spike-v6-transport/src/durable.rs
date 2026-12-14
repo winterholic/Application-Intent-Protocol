@@ -1131,7 +1131,8 @@ async fn collect_expired(db: &mut Client, s: &str, sweep: &Sweep<'_>) -> Result<
                 .execute(
                     &format!(
                         "WITH head AS (SELECT id,created_at FROM {s}.aip_outbox WHERE NOT (topic = ANY($1::text[])) ORDER BY id LIMIT {GC_BATCH}) \
-                         DELETE FROM {s}.aip_outbox o USING head WHERE o.id=head.id AND head.created_at<clock_timestamp()-make_interval(days=>$2)"
+                         DELETE FROM {s}.aip_outbox o USING head WHERE o.id=head.id AND o.created_at=head.created_at \
+                         AND NOT (o.topic = ANY($1::text[])) AND o.created_at<clock_timestamp()-make_interval(days=>$2)"
                     ),
                     &[&sweep.handled_topics, &days],
                 )

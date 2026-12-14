@@ -286,13 +286,22 @@ impl MysqlMessageStore {
                     .exec_first(
                         format!(
                             "SELECT id, owner, queue, CAST(payload AS CHAR), deliveries, max_deliveries, lease_epoch, lease_token, lease_owner, \
-                               DATE_FORMAT(lease_until, {ISO}) FROM {table} WHERE lease_token = ?"
+                               DATE_FORMAT(lease_until, {ISO}) FROM {table} WHERE id=? AND lease_token=? AND state='CLAIMED' \
+                               AND CAST(owner AS BINARY)=CAST(? AS BINARY) AND CAST(queue AS BINARY)=CAST(? AS BINARY) \
+                               AND CAST(lease_owner AS BINARY)=CAST(? AS BINARY) AND lease_until>UTC_TIMESTAMP(6) AND expires_at>UTC_TIMESTAMP(6) FOR UPDATE"
                         ),
-                        (&token,),
+                        (&id, &token, owner, queue, worker),
                     )
                     .await
                     .map_err(db)?;
-                let row = row.ok_or_else(|| Error::Database("claimed message disappeared".into()))?;
+                // In autocommit the lease may expire or be reclaimed between
+                // the CAS and readback. Never hand a stale lease to the caller.
+                let Some(row) = row else { return Ok(None) };
+                if row.0 != id || row.1 != owner || row.2 != queue || row.7 != token || row.8 != worker
+                    || row.4 < 1 || row.4 > row.5 || !(1..=MAX_DELIVERIES).contains(&row.5) || row.6 < 1
+                {
+                    return Err(Error::Database("claimed message identity or counters invalid".into()));
+                }
                 return Ok(Some(MessageLease {
                     id: row.0,
                     owner: row.1,

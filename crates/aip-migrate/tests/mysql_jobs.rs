@@ -540,6 +540,26 @@ async fn mysql_message_queue_leases_retries_dead_letters_and_expires() {
     assert_eq!(null.payload, serde_json::Value::Null);
     assert_eq!(store.enqueue(&mut conn, message("owner-a", "nulls", "null", serde_json::Value::Null)).await.unwrap(), null);
     assert_eq!(store.enqueue(&mut conn, message("owner-a", "orders", "k1", json!({"n": 2}))).await.unwrap_err(), MessageError::IdempotencyConflict);
+    // Replay must read the currently committed duplicate even if an older
+    // repeatable-read snapshot predates its creation.
+    let mut opts = aip_migrate::mysql_driver::mysql_async::TxOpts::default();
+    opts.with_isolation_level(aip_migrate::mysql_driver::mysql_async::IsolationLevel::RepeatableRead);
+    let mut old = conn.start_transaction(opts).await.unwrap();
+    let before: Option<u64> = old.query_first(format!("SELECT COUNT(*) FROM `{META}`.aip_message_queue WHERE queue='snapshot'")).await.unwrap();
+    assert_eq!(before, Some(0));
+    let mut other = harness.conn().await;
+    let committed = store.enqueue(&mut other, message("owner-a", "snapshot", "key", json!({"v":1}))).await.unwrap();
+    assert_eq!(store.enqueue(&mut old, message("owner-a", "snapshot", "key", json!({"v":1}))).await.unwrap(), committed);
+    old.commit().await.unwrap();
+
+    let expiring = store.enqueue(&mut conn, message("owner-a", "expiry-fence", "key", json!(null))).await.unwrap();
+    let expired_lease = store.claim(&mut conn, "owner-a", "expiry-fence", "worker", 30_000).await.unwrap().unwrap();
+    harness.sql(format!("UPDATE `{META}`.aip_message_queue SET expires_at=DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 SECOND) WHERE id='{}'", expiring.id)).await;
+    assert!(!store.ack(&mut conn, &expired_lease).await.unwrap());
+    assert!(!store.nack_after(&mut conn, &expired_lease, "EXPIRED", 0).await.unwrap());
+    assert!(store.claim(&mut conn, "owner-a", "expiry-fence", "replacement", 30_000).await.unwrap().is_none());
+    assert_eq!(store.cleanup_expired(&mut conn, 10).await.unwrap().len(), 1);
+
     // Queues and owners are separate scopes.
     let other_queue = store.enqueue(&mut conn, message("owner-a", "billing", "k1", json!({"n": 9}))).await.unwrap();
     let other_owner = store.enqueue(&mut conn, message("owner-b", "orders", "k1", json!({"n": 9}))).await.unwrap();

@@ -181,7 +181,7 @@ impl MessageStore {
             .execute(
                 &format!(
                     "UPDATE {table} SET state='ACKED',lease_owner=NULL,lease_token=NULL,lease_until=NULL,acknowledged_at=clock_timestamp() \
-                     WHERE id=$1 AND owner=$2 AND queue=$3 AND state='CLAIMED' AND lease_epoch=$4 AND lease_token=$5 AND lease_owner=$6 AND lease_until>clock_timestamp()"
+                     WHERE id=$1 AND owner=$2 AND queue=$3 AND state='CLAIMED' AND lease_epoch=$4 AND lease_token=$5 AND lease_owner=$6 AND lease_until>clock_timestamp() AND expires_at>clock_timestamp()"
                 ),
                 &[&id, &lease.owner, &lease.queue, &lease.epoch, &token, &lease.worker],
             )
@@ -218,7 +218,7 @@ impl MessageStore {
                        available_at=CASE WHEN deliveries>=max_deliveries THEN available_at ELSE clock_timestamp()+ \
                        (COALESCE($7::bigint, LEAST(30000::bigint,1000::bigint << LEAST(GREATEST(deliveries-1,0),5)))*interval '1 millisecond') END, \
                        last_error=$8,lease_owner=NULL,lease_token=NULL,lease_until=NULL \
-                     WHERE id=$1 AND owner=$2 AND queue=$3 AND state='CLAIMED' AND lease_epoch=$4 AND lease_token=$5 AND lease_owner=$6 AND lease_until>clock_timestamp()"
+                     WHERE id=$1 AND owner=$2 AND queue=$3 AND state='CLAIMED' AND lease_epoch=$4 AND lease_token=$5 AND lease_owner=$6 AND lease_until>clock_timestamp() AND expires_at>clock_timestamp()"
                 ),
                 &[&id, &lease.owner, &lease.queue, &lease.epoch, &token, &lease.worker, &delay_ms, &error],
             )
@@ -238,7 +238,7 @@ impl MessageStore {
             "UPDATE {} SET state='READY',deliveries=GREATEST(0,deliveries-1), \
              available_at=clock_timestamp()+($7::bigint*interval '1 millisecond'), \
              last_error='BROKER_PUBLISH_FAILED',lease_owner=NULL,lease_token=NULL,lease_until=NULL \
-             WHERE id=$1 AND owner=$2 AND queue=$3 AND state='CLAIMED' AND lease_epoch=$4 AND lease_token=$5 AND lease_owner=$6 AND lease_until>clock_timestamp()",
+             WHERE id=$1 AND owner=$2 AND queue=$3 AND state='CLAIMED' AND lease_epoch=$4 AND lease_token=$5 AND lease_owner=$6 AND lease_until>clock_timestamp() AND expires_at>clock_timestamp()",
             self.table()), &[&id,&lease.owner,&lease.queue,&lease.epoch,&token,&lease.worker,&delay_ms]).await?;
         Ok(changed == 1)
     }

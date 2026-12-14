@@ -397,3 +397,20 @@ async fn nack_backoff_uses_persisted_deliveries_even_if_lease_metadata_is_forged
         .get(0);
     assert!(second_delay, "forged low count must not shorten retry delay");
 }
+
+#[tokio::test]
+async fn message_expiry_fences_all_settlement_even_if_lease_deadline_is_later() {
+    let db = Db::new().await;
+    let store = db.store();
+    let msg = store.enqueue(&db.client, message("expiry-fence", "k", json!(null))).await.unwrap();
+    let lease = store.claim(&db.client, OWNER, "expiry-fence", "worker", 30_000).await.unwrap().unwrap();
+    db.client.execute(
+        &format!("UPDATE {}.aip_messages SET expires_at=clock_timestamp()-interval '1 second' WHERE id::text=$1", db.schema),
+        &[&msg.id],
+    ).await.unwrap();
+    assert!(!store.ack(&db.client, &lease).await.unwrap());
+    assert!(!store.nack_after(&db.client, &lease, "EXPIRED", 0).await.unwrap());
+    assert!(!store.retry_transport_after(&db.client, &lease, 0).await.unwrap());
+    assert!(store.claim(&db.client, OWNER, "expiry-fence", "replacement", 30_000).await.unwrap().is_none());
+    assert_eq!(store.cleanup_expired(&db.client, 10).await.unwrap().len(), 1);
+}
