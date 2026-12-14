@@ -336,7 +336,7 @@ export function connectTypedExtensions<C extends ContractShape<C>, A extends App
   });
   const { callExtension, callOperation, ...client } = applyFacade<C, A, Cr, Cp>(raw);
   const managed = hasDurableOperations
-    ? createJobsClient((path, body) => raw.callManaged(path, body), {
+    ? createJobsClient((path, body, signal) => raw.callManaged(path, body, signal), {
       fingerprint, idWire: wire, operations: operations as OperationDescriptors<O>,
     }, raw.eventScope)
     : undefined;

@@ -3,7 +3,7 @@ import { failure, requestIdOf, retryOf } from "./request-id.ts";
 import { validContentType } from "./infrastructure.ts";
 import type { DeepReadonly, ExtensionContractShape, IdWireKind, OperationDescriptors, ScalarDescriptor } from "../../spike-v5-sdk/sdk/generic.ts";
 
-export type JobsTransport = (route: string, body: unknown) => Promise<unknown>;
+export type JobsTransport = (route: string, body: unknown, signal?: AbortSignal) => Promise<unknown>;
 export type JobsBinding<O extends ExtensionContractShape<O>> = {
   readonly fingerprint: string;
   readonly idWire: IdWireKind;
@@ -155,8 +155,8 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
   const fingerprint = binding.fingerprint;
   const wire = binding.idWire;
   const operations = structuredClone(binding.operations);
-  async function send<T extends Record<string, unknown>>(route: string, body: unknown): Promise<T> {
-    return contractResponse<T>(await post(route, body), fingerprint);
+  async function send<T extends Record<string, unknown>>(route: string, body: unknown, signal?: AbortSignal): Promise<T> {
+    return contractResponse<T>(await (signal ? post(route, body, signal) : post(route, body)), fingerprint);
   }
 
   async function status(id: string): Promise<JobReceipt> {
@@ -177,13 +177,13 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     return deepFreeze({ id, status: jobStatus(run), ...(run.error ? { error: run.error } : {}) });
   }
 
-  async function readEvents(stream: string, options: { readonly after?: string; readonly limit?: number } = {}): Promise<EventPage> {
+  async function readEvents(stream: string, options: { readonly after?: string; readonly limit?: number } = {}, signal?: AbortSignal): Promise<EventPage> {
     const after = options.after ?? "0";
     const limit = options.limit ?? 100;
     if (!validEventStream(stream) || !validEventCursor(after) || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
       throw error("WIRE.BAD_VALUE", "event cursor 또는 limit 형식이 잘못되었습니다");
     }
-    const response = await send<Record<string, unknown>>("/events/read", { stream, after, limit });
+    const response = await send<Record<string, unknown>>("/events/read", { stream, after, limit }, signal);
     if (!Array.isArray(response.events) || response.events.length > limit || !validEventCursor(response.cursor) ||
         !response.events.every(event => !!event && typeof event === "object" && !Array.isArray(event) &&
           validEventCursor((event as any).cursor) && Object.hasOwn(event, "payload"))) {
@@ -210,6 +210,29 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     return pollEvents(stream, snapshot, scope);
   }
 
+  // Abort a single read at either boundary. Race the transport as well:
+  // injected transports may not honor AbortSignal, but must not keep a watcher alive.
+  async function pollPage(stream: string, after: string, signal?: AbortSignal, scope?: AbortSignal): Promise<EventPage> {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    scope?.addEventListener("abort", abort, { once: true });
+    let rejectAbort: (() => void) | undefined;
+    try {
+      if (signal?.aborted || scope?.aborted) abort();
+      controller.signal.throwIfAborted();
+      const cancelled = new Promise<never>((_, reject) => {
+        rejectAbort = () => reject(controller.signal.reason);
+        controller.signal.addEventListener("abort", rejectAbort, { once: true });
+      });
+      return await Promise.race([cancelled, readEvents(stream, { after, limit: 100 }, controller.signal)]);
+    } finally {
+      signal?.removeEventListener("abort", abort);
+      scope?.removeEventListener("abort", abort);
+      if (rejectAbort) controller.signal.removeEventListener("abort", rejectAbort);
+    }
+  }
+
   async function* pollEvents(stream: string, options: EventWatchOptions, scope?: AbortSignal): AsyncGenerator<JobEvent, void, unknown> {
     let after = options.after ?? "0";
     const intervalMs = options.intervalMs ?? 1000;
@@ -224,7 +247,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       if (scope?.aborted) return;
       let page: EventPage;
       try {
-        page = await readEvents(stream, { after, limit: 100 });
+        page = await pollPage(stream, after, signal, scope);
         consecutiveFailures = 0;
       } catch (cause) {
         if (signal?.aborted) return;
@@ -289,7 +312,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       }
       return deepFreeze(output) as JobResult<O, K>;
     },
-    events: { read: readEvents, watch: watchEvents },
+    events: { read: (stream: string, options?: { readonly after?: string; readonly limit?: number }) => readEvents(stream, options), watch: watchEvents },
     files: {
       async put(bucket: string, name: string, bytes: Uint8Array, mediaType: string): Promise<FileMetadata> {
         if (!validFileComponent(bucket) || !validFileComponent(name) || !validContentType(mediaType) || !(bytes instanceof Uint8Array) || bytes.byteLength > MAX_FILE_BYTES) {

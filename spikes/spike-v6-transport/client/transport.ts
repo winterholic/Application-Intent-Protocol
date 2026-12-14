@@ -453,15 +453,18 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     if (res.ok && Object.hasOwn(res, "output")) Object.freeze(res.output);
     return Object.freeze(res);
   }
-  async function postWithToken(path: string, body: unknown, credential: string | null, extra: Record<string, string> = {}) {
+  async function postWithToken(path: string, body: unknown, credential: string | null, extra: Record<string, string> = {}, signal?: AbortSignal) {
     const headers: Record<string, string> = { "content-type": "application/json", ...extra };
     if (credential) headers["authorization"] = `Bearer ${credential}`;
     if (expectedFingerprint !== undefined && (["/read", "/apply", "/status", "/extension", "/operation"].includes(path) || MANAGED_PATHS.has(path))) {
       headers["x-aip-contract"] = expectedFingerprint;
     }
     // A service never redirects an API call; following one would resend the body (and for 307/308 the whole request) to another origin.
-    const r = await fetchImpl(base + path, { method: "POST", headers, body: encodeRequest(body), redirect: "error", credentials: "omit" });
+    signal?.throwIfAborted();
+    const r = await fetchImpl(base + path, { method: "POST", headers, body: encodeRequest(body), redirect: "error", credentials: "omit", ...(signal ? { signal } : {}) });
+    signal?.throwIfAborted();
     const parsed = await readJsonBounded(r, maxResponseBytes);
+    signal?.throwIfAborted();
     // The body contract is untouched; the id travels in a header and is linked to the parsed body for the failures built from it.
     rememberRequestId(parsed, r);
     return parsed;
@@ -649,19 +652,21 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
       if (!Object.hasOwn(r, "output")) throw failure("CLIENT.PROTOCOL_ERROR", "확장 출력 누락", r);
       return r.output as unknown;
   }
-  async function callManaged(path: string, body: unknown): Promise<unknown> {
+  async function callManaged(path: string, body: unknown, signal?: AbortSignal): Promise<unknown> {
     if (!MANAGED_PATHS.has(path)) {
       throw Object.assign(new Error("지원하지 않는 관리 경로"), { code: "CLIENT.PROTOCOL_ERROR" });
     }
     const snapshot = structuredClone(body);
     const startedGeneration = generation;
+    signal?.throwIfAborted();
     await ensurePrincipal();
+    signal?.throwIfAborted();
     if (startedGeneration !== generation) throw new ScopeChanged("관리 요청 중 세션이 바뀜");
     const auth = { token, generation };
     const jobMutation = path === "/jobs/enqueue" || path === "/jobs/cancel";
     let response;
     try {
-      response = await postWithToken(path, snapshot, auth.token);
+      response = await postWithToken(path, snapshot, auth.token, {}, signal);
     } catch (cause) {
       // Submission or cancellation may have committed despite a lost/malformed reply.
       // Do not retry automatically or invalidate a different session's cache.

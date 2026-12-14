@@ -574,3 +574,43 @@ test("an event iterator created before session replacement never starts under th
   assert.equal((await current.next()).value?.cursor, "1");
   await current.return();
 });
+
+test("event watch cancellation stops a pending read even if a custom transport ignores its signal", async () => {
+  for (const replace of [false, true]) {
+    const scope = new AbortController();
+    const caller = new AbortController();
+    let entered!: (signal: AbortSignal | undefined) => void;
+    const started = new Promise<AbortSignal | undefined>(resolve => { entered = resolve; });
+    let release!: (value: unknown) => void;
+    const client = createJobsClient(async (_path, _body, signal) => {
+      entered(signal);
+      return new Promise(resolve => { release = resolve; });
+    }, binding, () => scope.signal);
+    const watch = client.events.watch("notifications", { signal: caller.signal });
+    const next = watch.next();
+    const signal = await started;
+    (replace ? scope : caller).abort();
+    assert.equal(signal?.aborted, true);
+    assert.deepEqual(await next, { done: true, value: undefined });
+    release(ok({ events: [{ cursor: "1", payload: null }], cursor: "1" }));
+  }
+});
+
+test("typed event watch passes cancellation through to the actual fetch", async () => {
+  const typedBinding = { ...binding, readDescriptors: {}, extensions: {} } as any;
+  let entered!: (signal: AbortSignal | null | undefined) => void;
+  const started = new Promise<AbortSignal | null | undefined>(resolve => { entered = resolve; });
+  const client = connectTypedExtensions("http://jobs.invalid", "old-token", typedBinding, async (url, init) => {
+    if (String(url).endsWith("/session")) return new Response(JSON.stringify({ ok: true, principal: { actorId: "1" }, remainingMs: 60000 }));
+    entered(init?.signal);
+    return new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+    });
+  });
+  const watch = client.events.watch("notifications");
+  const next = watch.next();
+  const signal = await started;
+  await client.replaceSession("new-token");
+  assert.equal(signal?.aborted, true);
+  assert.deepEqual(await next, { done: true, value: undefined });
+});

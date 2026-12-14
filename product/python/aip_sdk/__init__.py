@@ -1150,10 +1150,24 @@ class _Events:
         self._client = client
 
     def read(self, stream: str, after: str = "0", limit: int = 100) -> dict:
+        return self._read(stream, after, limit, self._client._session_generation)
+
+    def _read(self, stream: str, after: str, limit: int, generation: int) -> dict:
         if (not isinstance(stream, str) or re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,127}", stream) is None
                 or not _event_cursor(after) or type(limit) is not int or not 1 <= limit <= 100):
             raise AipError("WIRE.BAD_VALUE", "Invalid event stream, cursor or limit")
-        response = self._client._managed("/events/read", {"stream": stream, "after": after, "limit": limit})
+        client = self._client
+        credential = client._token
+        if generation != client._session_generation:
+            raise AipError("CLIENT.SCOPE_CHANGED", "Event read session changed")
+        client._ensure_principal()
+        client._ensure_contract()
+        if generation != client._session_generation:
+            raise AipError("CLIENT.SCOPE_CHANGED", "Event read session changed")
+        raw = client._post("/events/read", {"stream": stream, "after": after, "limit": limit}, token=credential)
+        if generation != client._session_generation:
+            raise AipError("CLIENT.SCOPE_CHANGED", "Event read session changed")
+        response = client._checked(raw, expect_contract=True)
         events, cursor = response.get("events"), response.get("cursor")
         if (not isinstance(events, list) or len(events) > limit or not _event_cursor(cursor)
                 or any(not isinstance(event, dict) or not _event_cursor(event.get("cursor"))
@@ -1184,7 +1198,7 @@ class _Events:
                      "WIRE.INTERNAL", "CLIENT.OFFLINE", "CLIENT.NETWORK_ERROR", "CLIENT.SERVICE_UNAVAILABLE"}
         while generation == self._client._session_generation:
             try:
-                page = self.read(stream, after=cursor)
+                page = self._read(stream, cursor, 100, generation)
             except (AipError, OSError) as error:
                 if generation != self._client._session_generation:
                     return

@@ -808,6 +808,23 @@ class PythonSdkTest(unittest.TestCase):
         self.assertEqual(next(current), event)
         current.close()
 
+    def test_event_read_rejects_response_after_session_replacement(self):
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        original = client._transport
+
+        def renew_during_read(url, headers, body, timeout):
+            if url.endswith("/events/read"):
+                self.assertEqual(headers.get("authorization"), "Bearer t1")
+                client.replace_session("t2")
+            return original(url, headers, body, timeout)
+
+        client._transport = renew_during_read
+        server.script("/events/read", {"ok": True, "contractFingerprint": FP, "events": [{"cursor": "1", "payload": None}], "cursor": "1"})
+        with self.assertRaises(AipError) as caught:
+            client.events.read("notifications")
+        self.assertEqual(caught.exception.code, "CLIENT.SCOPE_CHANGED")
+
     def test_event_watch_stops_buffered_delivery_on_session_renewal(self):
         server = FakeServer()
         client = connect("http://aip", "t1", FP, transport=server)
