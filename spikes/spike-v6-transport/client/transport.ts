@@ -364,14 +364,16 @@ function encodeRequest(body: unknown): string {
 // Cancel the caller's wait without canceling shared authentication work.
 // Attach both promise handlers even when already aborted, so a late rejection
 // from an injected transport is still observed.
-function waitForSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+function waitForSignal<T>(promise: Promise<T>, signal: AbortSignal, discard?: (value: T) => void): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const abort = () => reject(signal.reason);
     signal.addEventListener("abort", abort, { once: true });
     promise.then(value => {
       signal.removeEventListener("abort", abort);
-      if (signal.aborted) reject(signal.reason);
-      else resolve(value);
+      if (signal.aborted) {
+        discard?.(value);
+        reject(signal.reason);
+      } else resolve(value);
     }, cause => {
       signal.removeEventListener("abort", abort);
       reject(cause);
@@ -385,15 +387,11 @@ function waitForSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> 
 
 async function fetchWithSignal(fetcher: typeof fetch, url: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
   signal.throwIfAborted();
-  const pending = fetcher(url, { ...init, signal }).then(response => {
-    // A custom fetch implementation may resolve long after cancellation.
-    if (signal.aborted) {
-      void response.body?.cancel().catch(() => {});
-      signal.throwIfAborted();
-    }
-    return response;
+  // Dispose a late response at the same continuation that decides whether
+  // to accept it; avoid a gap between separate promise handlers.
+  return waitForSignal(fetcher(url, { ...init, signal }), signal, response => {
+    void response.body?.cancel().catch(() => {});
   });
-  return waitForSignal(pending, signal);
 }
 
 async function readJsonBounded(response: Response, limit: number, signal?: AbortSignal): Promise<any> {
