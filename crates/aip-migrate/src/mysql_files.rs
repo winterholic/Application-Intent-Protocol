@@ -3,8 +3,8 @@
 //! Same contract, same types: bounded file bytes in the database under `(owner, bucket, name, object key)`, opaque UUID handles
 //! (callers never see a path or a URL), a re-put of identical bytes converges on the same handle while different bytes under the
 //! same name are a conflict, and every read re-checks the owner and the expiry on the database clock. What changes is how InnoDB
-//! gets there: the conditional upsert is an `INSERT IGNORE` followed by a locking read of the row the key already has.
-use aip_execution::files::{Error, MAX_FILE_BYTES, ManagedFile};
+//! gets there: a strict insert followed, only on duplicate key, by a locking read of the exact stored identity.
+use aip_execution::files::{Error, MAX_FILE_BYTES, ManagedFile, valid_media_type};
 use mysql_async::Value as MyValue;
 use mysql_async::prelude::Queryable;
 use uuid::Uuid;
@@ -60,7 +60,7 @@ impl MysqlFileStore {
         expires_at: Option<i64>,
         object_key: &str,
     ) -> Result<ManagedFile, Error> {
-        if object_key.len() > 100 || object_key.chars().any(char::is_control) {
+        if object_key.len() > 100 || !object_key.is_ascii() || object_key.chars().any(char::is_control) || expires_at.is_some_and(|at| !(-30_610_224_000..=253_402_300_799).contains(&at)) {
             return Err(Error::InvalidFile);
         }
         if !valid_owner(owner) || !valid_component(bucket) || !valid_component(name) || !valid_media_type(media_type) || bytes.len() > MAX_FILE_BYTES
@@ -75,35 +75,32 @@ impl MysqlFileStore {
         if let Some(at) = expires_at {
             params.push(at.into());
         }
-        conn.exec_drop(
+        let inserted = conn.exec_drop(
             format!(
-                "INSERT IGNORE INTO {table} (handle, owner, bucket, name, media_type, content, object_key, expires_at, created_at) \
+                "INSERT INTO {table} (handle, owner, bucket, name, media_type, content, object_key, expires_at, created_at) \
                  VALUES (?, ?, ?, ?, ?, ?, ?, {expiry}, UTC_TIMESTAMP(6))"
             ),
             params,
-        )
-        .await
-        .map_err(db)?;
-        let inserted: Option<u64> = conn.query_first("SELECT ROW_COUNT()").await.map_err(db)?;
-        let handle = if inserted == Some(1) {
-            handle
-        } else {
-            // The name already has a file: the same bytes under it are the same file, anything else is a conflict. A locking
-            // read, because a plain one in a repeatable-read transaction would not see a row committed after its snapshot.
-            let row: Option<(String, String, Vec<u8>, Option<i64>)> = conn
-                .exec_first(
-                    format!(
-                        "SELECT handle, media_type, content, {TO_UNIX} FROM {table} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(bucket AS BINARY) = CAST(? AS BINARY) AND CAST(name AS BINARY) = CAST(? AS BINARY) AND CAST(object_key AS BINARY) = CAST(? AS BINARY) FOR UPDATE"
-                    ),
-                    (owner, bucket, name, object_key),
-                )
-                .await
-                .map_err(db)?;
-            let (existing, old_type, old_bytes, old_expiry) = row.ok_or_else(|| Error::Database("conflicting file disappeared".into()))?;
-            if old_type != media_type || old_bytes != bytes || old_expiry != expires_at {
-                return Err(Error::FileConflict);
+        ).await;
+        let handle = match inserted {
+            Ok(()) => handle,
+            Err(mysql_async::Error::Server(server)) if server.code == 1062 => {
+                // Use the unique index to find even a collation alias, then
+                // compare every stored identity byte before accepting a replay.
+                let row: Option<(String, String, String, String, String, String, Vec<u8>, Option<i64>)> = conn
+                    .exec_first(
+                        format!("SELECT handle, owner, bucket, name, object_key, media_type, content, {TO_UNIX} FROM {table} WHERE owner=? AND bucket=? AND name=? AND object_key=? FOR UPDATE"),
+                        (owner, bucket, name, object_key),
+                    )
+                    .await.map_err(db)?;
+                let (existing, old_owner, old_bucket, old_name, old_key, old_type, old_bytes, old_expiry) = row.ok_or(Error::FileConflict)?;
+                if old_owner != owner || old_bucket != bucket || old_name != name || old_key != object_key
+                    || old_type != media_type || old_bytes != bytes || old_expiry != expires_at {
+                    return Err(Error::FileConflict);
+                }
+                existing
             }
-            existing
+            Err(error) => return Err(db(error)),
         };
         Ok(ManagedFile {
             handle: Uuid::parse_str(&handle).map_err(|_| Error::InvalidFile)?,
@@ -133,8 +130,12 @@ impl MysqlFileStore {
             .await
             .map_err(db)?;
         row.map(|row| {
+            if !valid_component(&row.1) || !valid_component(&row.2) || !valid_media_type(&row.3)
+                || row.4.len() > MAX_FILE_BYTES || bucket.is_some_and(|expected| expected != row.1) {
+                return Err(Error::InvalidFile);
+            }
             Ok(ManagedFile {
-                handle: Uuid::parse_str(&row.0).map_err(|_| Error::InvalidFile)?,
+                handle: Uuid::parse_str(&row.0).ok().filter(|id| id == handle && id.to_string() == row.0).ok_or(Error::InvalidFile)?,
                 bucket: row.1,
                 name: row.2,
                 media_type: row.3,
@@ -192,7 +193,7 @@ impl MysqlFileStore {
             .exec_first(
                 format!(
                     "SELECT COUNT(*), CAST(COALESCE(SUM(LENGTH(content)), 0) AS SIGNED), \
-                       CAST(COALESCE(MAX(CAST(bucket AS BINARY) = CAST(? AS BINARY) AND CAST(name AS BINARY) = CAST(? AS BINARY) AND CAST(object_key AS BINARY) = CAST(? AS BINARY)), 0) AS SIGNED) FROM {} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY)",
+                       CAST(COALESCE(MAX(CAST(bucket AS BINARY) = CAST(? AS BINARY) AND CAST(name AS BINARY) = CAST(? AS BINARY) AND CAST(object_key AS BINARY) = CAST(? AS BINARY)), 0) AS SIGNED) FROM {} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP(6))",
                     self.table()
                 ),
                 (bucket, name, object_key, owner),
@@ -207,7 +208,7 @@ impl MysqlFileStore {
     pub async fn expiry_of<Q: Queryable>(&self, conn: &mut Q, owner: &str, bucket: &str, name: &str, object_key: &str) -> Result<Option<i64>, Error> {
         let row: Option<Option<i64>> = conn
             .exec_first(
-                format!("SELECT {TO_UNIX} FROM {} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(bucket AS BINARY) = CAST(? AS BINARY) AND CAST(name AS BINARY) = CAST(? AS BINARY) AND CAST(object_key AS BINARY) = CAST(? AS BINARY)", self.table()),
+                format!("SELECT {TO_UNIX} FROM {} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(bucket AS BINARY) = CAST(? AS BINARY) AND CAST(name AS BINARY) = CAST(? AS BINARY) AND CAST(object_key AS BINARY) = CAST(? AS BINARY) AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP(6))", self.table()),
                 (owner, bucket, name, object_key),
             )
             .await
@@ -242,10 +243,3 @@ fn valid_component(value: &str) -> bool {
         && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
-fn valid_media_type(value: &str) -> bool {
-    let Some((kind, subtype)) = value.split_once('/') else { return false };
-    !kind.is_empty()
-        && !subtype.is_empty()
-        && value.len() <= 127
-        && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'+' | b'.' | b'-'))
-}

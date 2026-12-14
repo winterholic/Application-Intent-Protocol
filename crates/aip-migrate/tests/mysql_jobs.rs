@@ -805,6 +805,8 @@ async fn mysql_file_store_is_owner_scoped_idempotent_and_expires() {
         ("docs", "..", "text/plain", 1),
         ("bad bucket", "a", "text/plain", 1),
         ("docs", "a", "nope", 1),
+        ("docs", "a", "text/plain/extra", 1),
+        ("docs", "a", "text//plain", 1),
         ("docs", "big", "text/plain", 1024 * 1024 + 1),
     ] {
         assert_eq!(
@@ -812,6 +814,11 @@ async fn mysql_file_store_is_owner_scoped_idempotent_and_expires() {
             FileError::InvalidFile
         );
     }
+    // PAD SPACE aliases must never return another scope's existing handle.
+    assert_eq!(store.put_scoped(&mut conn, "owner-a ", "docs", "a.bin", "application/octet-stream", &bytes, Some(now + 3600), "").await.unwrap_err(), FileError::FileConflict);
+    assert_eq!(store.put_scoped(&mut conn, "owner-a", "docs", "a.bin", "text/plain", b"k", Some(now + 3600), "scope-1 ").await.unwrap_err(), FileError::FileConflict);
+    assert_eq!(store.put_scoped(&mut conn, "owner-a", "docs", "invalid-expiry", "text/plain", b"x", Some(i64::MAX), "").await.unwrap_err(), FileError::InvalidFile);
+    assert_eq!(store.put_scoped(&mut conn, "owner-a", "docs", "invalid-key", "text/plain", b"x", None, "한").await.unwrap_err(), FileError::InvalidFile);
     let biggest = store.put_scoped(&mut conn, "owner-a", "docs", "max.bin", "text/plain", &vec![7u8; 1024 * 1024], None, "").await.unwrap();
 
     // Reads check the owner, the bucket and the deadline on every call.
