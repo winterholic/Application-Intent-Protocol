@@ -78,6 +78,9 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
   const token = options.token;
   const sessionExpiresAtMs = options.sessionExpiresAtMs;
   const signal = options.signal;
+  const onEvent = options.onEvent;
+  const onError = options.onError;
+  const onSessionStale = options.onSessionStale;
   const Constructor = options.WebSocket ?? globalThis.WebSocket;
   if (typeof Constructor !== "function") throw clientError("WIRE.NOT_AVAILABLE", "WebSocket을 사용할 수 없습니다");
   const socket = new Constructor(websocketUrl(options.url));
@@ -91,7 +94,7 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
   let authTimer: ReturnType<typeof setTimeout> | undefined;
   let expiryTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const report = (code: string, message = code) => options.onError?.(clientError(code, message));
+  const report = (code: string, message = code) => onError?.(clientError(code, message));
   const clearTimers = () => {
     pending.length = 0;
     pendingBytes = 0;
@@ -113,7 +116,7 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
     closed = true;
     clearTimers();
     removeAbort();
-    try { options.onSessionStale?.(code); } finally { socket.close(1008, code); }
+    try { onSessionStale?.(code); } finally { socket.close(1008, code); }
   };
   const onAbort = () => close();
   signal?.addEventListener("abort", onAbort, { once: true });
@@ -142,7 +145,7 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
       pendingBytes -= item.bytes;
       consuming = true;
       try {
-        const result = options.onEvent?.(item.event);
+        const result = onEvent?.(item.event);
         if (result !== null && (typeof result === "object" || typeof result === "function") &&
             typeof (result as { then?: unknown }).then === "function") {
           void Promise.resolve(result).then(() => {

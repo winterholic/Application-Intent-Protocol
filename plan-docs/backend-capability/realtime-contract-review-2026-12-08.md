@@ -48,3 +48,9 @@ Prefer A for durable operations and evaluate B only if actual interactive traffi
 - Slow reader, many sockets and inbound flood: enforce byte/connection/call budgets without starving regular reads; no unbounded buffer; test duplicate command ids and unknown commit outcomes if B is approved.
 
 Existing 1.0 release blockers and prior unverified implementations remain; no DONE promotion.
+
+## 2026-12-15 implementation boundary
+
+- A TS or Python event iterator is scoped at creation, including before its first iteration. A TS read subscription is also scoped at creation and starts a fresh snapshot only on a newly created subscription. No stale subscription may adopt renewed credentials.
+- Browser WebSocket callbacks can return a promise. The SDK processes callbacks serially and advances `lastCursor` only after successful consumption while the connection remains active. On failure/overflow it closes with `CLIENT.CONSUMER_ERROR` and retains the last confirmed checkpoint; the caller may explicitly reconnect. Up to 16 queued events / 1 MiB of queued frame bytes, in addition to the currently consumed event, are allowed. A callback already started cannot be undone by abort; its late completion cannot advance the closed connection. Consumers must still be idempotent, especially if their effect completes but the connection closes before the checkpoint is recorded.
+- The server refuses malformed event pages before sending frames, including cursor gaps, missing payloads, and page tails that exceed the last event. HTTP polling retains the existing opaque cursor contract. SSE already discards partial EOF frames; that behavior remains unchanged. Group channel ACL and automatic reconnect remain unapproved/unimplemented.

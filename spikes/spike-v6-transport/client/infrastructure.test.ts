@@ -345,6 +345,24 @@ test("product subscribeRead discards buffered snapshots after session replacemen
   await assert.rejects(subscription.next(), (error: any) => error.name === "ScopeChanged");
 });
 
+test("a dormant read subscription is fenced by the session that created it", async () => {
+  const { connect } = await import("../../../product/sdk/index.ts");
+  const tokens: (string | null)[] = [];
+  const client = connect("https://aip.invalid", "old", readBinding, async (url, init) => {
+    if (new URL(String(url)).pathname === "/session") return sessionReply();
+    tokens.push(new Headers(init?.headers).get("authorization"));
+    return sseReply(readFrame("snapshot", [{ id: 7 }]));
+  });
+  const old = client.subscribeRead(readQuery as any);
+  await client.replaceSession("new");
+  await assert.rejects(old.next(), (error: any) => error.name === "ScopeChanged");
+  assert.deepEqual(tokens, []);
+  const current = client.subscribeRead(readQuery as any);
+  assert.deepEqual((await current.next()).value, { type: "snapshot", rows: [{ id: 7 }] });
+  assert.deepEqual(tokens, ["Bearer new"]);
+  await current.return();
+});
+
 test("read subscriptions invalidate stale cache at snapshot and change, without seeding the cache", async () => {
   const { connect } = await import("../../../product/sdk/index.ts");
   let reads = 0;

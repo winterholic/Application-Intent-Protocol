@@ -206,7 +206,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
   function watchEvents(stream: string, options: EventWatchOptions = {}): AsyncGenerator<JobEvent, void, unknown> {
     // Bind the iterator at creation, not its first next() after a session switch.
     const scope = eventScope?.();
-    const snapshot = { after: options.after, intervalMs: options.intervalMs, signal: options.signal };
+    const snapshot = { ...options };
     return pollEvents(stream, snapshot, scope);
   }
 
