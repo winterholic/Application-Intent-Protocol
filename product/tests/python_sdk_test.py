@@ -452,6 +452,26 @@ class PythonSdkTest(unittest.TestCase):
             client.operation("textLength", {"text": "abc"})
         self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR")
 
+    def test_invalid_operation_output_keeps_request_id_without_echoing_payload(self):
+        for body_id, header_id, expected in (("trace-operation-123", None, "trace-operation-123"),
+                                            ("bad", "trace-header-123", "trace-header-123"),
+                                            ("bad", None, None)):
+            with self.subTest(body_id=body_id, header_id=header_id):
+                server = FakeServer()
+                server.script("/capabilities", {"ok": True, "contractFingerprint": FP,
+                              "operations": {"inspect": {"output": {"count": {"type": "Int", "nullable": False}}}}})
+                server.script("/operation", {"ok": True, "contractFingerprint": FP, "requestId": body_id,
+                                             "output": {"count": "private-output-value"}})
+                def transport(url, headers, body, timeout):
+                    raw = server(url, headers, body, timeout)
+                    return (raw, {"x-request-id": header_id}) if url.endswith("/operation") and header_id else raw
+                client = connect("http://aip", "t1", FP, transport=transport)
+                with self.assertRaises(AipError) as caught:
+                    client.operation("inspect", {})
+                self.assertEqual((caught.exception.code, caught.exception.request_id),
+                                 ("CLIENT.PROTOCOL_ERROR", expected))
+                self.assertNotIn("private-output-value", str(caught.exception))
+
     def test_failed_capability_refresh_does_not_leave_stale_operation_descriptors(self):
         server = FakeServer()
         server.script("/capabilities",
@@ -645,11 +665,23 @@ class PythonSdkTest(unittest.TestCase):
         server.script("/jobs/status", {"ok": True, "contractFingerprint": FP, "run": {"id": "j1", "status": "SUCCEEDED"}})
         self.assertEqual(client.jobs.wait("j1")["status"], "SUCCEEDED")
         before = len(server.calls)
-        for timeout, interval in ((-1, 1), (1, 0), (float("inf"), 1), (1, float("nan")), (True, 1)):
+        for timeout, interval in ((-1, 1), (1, 0), (float("inf"), 1), (1, float("nan")), (True, 1),
+                                  (10 ** 400, 1), (1, 10 ** 400)):
             with self.assertRaises(AipError) as failure:
                 client.jobs.wait("j1", timeout=timeout, interval=interval)
             self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
         self.assertEqual(len(server.calls), before)
+
+    def test_job_wait_platform_sleep_overflow_is_a_stable_error(self):
+        from unittest.mock import patch
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        server.script("/jobs/status", {"ok": True, "contractFingerprint": FP,
+                                      "run": {"id": "j1", "state": "RUNNING"}})
+        with patch("time.sleep", side_effect=OverflowError), self.assertRaises(AipError) as caught:
+            client.jobs.wait("j1", timeout=1e100, interval=1e100)
+        self.assertEqual(caught.exception.code, "WIRE.BAD_VALUE")
+        self.assertEqual(sum(call[0] == "/jobs/status" for call in server.calls), 1)
 
     def test_discovered_job_lookup_receipts_share_durable_contract(self):
         server = FakeServer()

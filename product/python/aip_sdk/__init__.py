@@ -948,7 +948,10 @@ class Client:
             raise AipError("CLIENT.PROTOCOL_ERROR", "Missing operation output", _request_id(response))
         output = response["output"]
         if descriptor is not None:
-            validate_operation_output(output, descriptor["output"], self._id_wire)
+            try:
+                validate_operation_output(output, descriptor["output"], self._id_wire)
+            except AipError as error:
+                raise AipError(error.code, str(error), _request_id(response)) from error
         return output
 
     def _managed(self, path: str, body: dict) -> dict:
@@ -1050,8 +1053,12 @@ class _Jobs:
     def wait(self, id: str, timeout: float = 30.0, interval: float = 0.2) -> dict:
         import math
         import time
-        if (type(timeout) not in (int, float) or type(interval) not in (int, float)
-                or not math.isfinite(timeout) or not math.isfinite(interval) or timeout < 0 or interval <= 0):
+        try:
+            valid = (type(timeout) in (int, float) and type(interval) in (int, float)
+                     and math.isfinite(timeout) and math.isfinite(interval) and timeout >= 0 and interval > 0)
+        except OverflowError:
+            valid = False
+        if not valid:
             raise AipError("WIRE.BAD_VALUE", "Invalid job wait timing")
         deadline = time.monotonic() + timeout
         while True:
@@ -1059,7 +1066,12 @@ class _Jobs:
             remaining = deadline - time.monotonic()
             if run.get("state", run.get("status")) not in ("QUEUED", "RUNNING", "CANCEL_REQUESTED") or remaining <= 0:
                 return run
-            time.sleep(min(interval, remaining))
+            # Very large finite intervals can exceed the platform sleep range.
+            # Limit one sleep to the remaining deadline and a representable duration.
+            try:
+                time.sleep(min(interval, remaining))
+            except OverflowError:
+                raise AipError("WIRE.BAD_VALUE", "Invalid job wait timing") from None
 
 
 _MAX_MANAGED_FILE_BYTES = 768 * 1024 - 1024

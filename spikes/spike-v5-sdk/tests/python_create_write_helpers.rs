@@ -88,5 +88,28 @@ fn python_bindings_accept_declared_json_reads_in_both_wire_modes() {
         assert!(generated.contains("\"dna_data\": object"), "{wire:?}: missing Json read type");
         let fingerprint = spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, wire);
         assert!(generated.contains(&fingerprint));
+        // A string assertion alone misses import-time TypedDict/name errors in the full real fixture.
+        let script = r#"
+import sys
+sys.path.insert(0, sys.argv[1])
+scope = {}
+exec(sys.stdin.read(), scope)
+assert scope["UserEmotionDnaRow"].__annotations__["dna_data"] is object
+assert scope["ID_WIRE"] == sys.argv[2]
+class Stub:
+    def read(self, query): return [{"dna_data": query["value"]}]
+for value in (None, True, 1, "text", [1], {"nested": [False]}):
+    assert scope["read_user_emotion_dna"](Stub(), {"value": value}) == [{"dna_data": value}]
+"#;
+        let sdk = concat!(env!("CARGO_MANIFEST_DIR"), "/../../product/python");
+        let mut child = Command::new("python3")
+            .args(["-c", script, sdk, wire.label()])
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("python3");
+        child.stdin.take().unwrap().write_all(generated.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "{wire:?}: {}", String::from_utf8_lossy(&out.stderr));
     }
 }
