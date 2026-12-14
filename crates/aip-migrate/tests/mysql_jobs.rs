@@ -845,3 +845,22 @@ async fn mysql_file_store_is_owner_scoped_idempotent_and_expires() {
     assert_eq!(same.len(), 1, "identical concurrent puts are one file");
     assert_eq!(winners, 1, "exactly one body wins the name");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "live: needs a dedicated MySQL 8.4 or MariaDB 11.4 container"]
+async fn mysql_job_store_distinguishes_json_null_from_absent_result() {
+    let h = Harness::new().await;
+    let mut c = h.conn().await;
+    let job = h.store.enqueue(&mut c, run("json-null-result")).await.unwrap();
+    assert!(job.output.is_none());
+    assert!(h.store.result(&mut c, &job.id, "owner-1").await.unwrap().is_none());
+    let lease = h.store.claim(&mut c, "worker-a").await.unwrap().unwrap();
+    assert_eq!(lease.input, json!({"order": 1, "note": "한글"}));
+    assert!(h.store.finish(&mut c, &lease, serde_json::Value::Null).await.unwrap());
+    assert_eq!(h.store.status(&mut c, &job.id, "owner-1").await.unwrap().unwrap().output, Some(serde_json::Value::Null));
+    assert_eq!(h.store.result(&mut c, &job.id, "owner-1").await.unwrap().unwrap().output, serde_json::Value::Null);
+    assert!(h.store.result(&mut c, &job.id, "owner-2").await.unwrap().is_none());
+    h.sql(format!("UPDATE `{META}`.aip_jobs SET result_expires_at=DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 SECOND) WHERE id='{}'", job.id)).await;
+    assert!(h.store.status(&mut c, &job.id, "owner-1").await.unwrap().unwrap().output.is_none());
+    assert!(h.store.result(&mut c, &job.id, "owner-1").await.unwrap().is_none());
+}

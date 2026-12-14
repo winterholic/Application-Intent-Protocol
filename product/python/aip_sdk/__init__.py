@@ -1067,7 +1067,7 @@ class _Jobs:
             if run.get("state", run.get("status")) not in ("QUEUED", "RUNNING", "CANCEL_REQUESTED") or remaining <= 0:
                 return run
             # Very large finite intervals can exceed the platform sleep range.
-            # Limit one sleep to the remaining deadline and a representable duration.
+            # Report overflow as the same stable validation error.
             try:
                 time.sleep(min(interval, remaining))
             except OverflowError:

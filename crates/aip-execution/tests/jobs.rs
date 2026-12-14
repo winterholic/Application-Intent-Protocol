@@ -575,3 +575,23 @@ async fn locked_expired_run_does_not_block_claiming_independent_work() {
     assert!(store.claim(&db.client, "worker-b").await.unwrap().is_none());
     assert_eq!(store.status(&db.client, &expired.id, OWNER).await.unwrap().unwrap().state, "FAILED");
 }
+
+#[tokio::test]
+async fn postgres_job_store_distinguishes_json_null_from_absent_result() {
+    let db = Db::new().await;
+    let store = db.store();
+    let job = store.enqueue(&db.client, new_run("json-null-result", json!({}))).await.unwrap();
+    assert!(job.output.is_none());
+    assert!(store.result(&db.client, &job.id, OWNER).await.unwrap().is_none());
+    let lease = store.claim(&db.client, "worker-a").await.unwrap().unwrap();
+    assert!(store.finish(&db.client, &lease, serde_json::Value::Null).await.unwrap());
+    assert_eq!(store.status(&db.client, &job.id, OWNER).await.unwrap().unwrap().output, Some(serde_json::Value::Null));
+    assert_eq!(store.result(&db.client, &job.id, OWNER).await.unwrap().unwrap().output, serde_json::Value::Null);
+    assert!(store.result(&db.client, &job.id, "other-owner").await.unwrap().is_none());
+    db.client
+        .execute(&format!("UPDATE {}.aip_jobs SET result_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1", db.schema), &[&lease.run_id])
+        .await
+        .unwrap();
+    assert!(store.status(&db.client, &job.id, OWNER).await.unwrap().unwrap().output.is_none());
+    assert!(store.result(&db.client, &job.id, OWNER).await.unwrap().is_none());
+}

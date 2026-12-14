@@ -48,8 +48,26 @@ fn int(value: Option<&MyValue>) -> Option<i64> {
     }
 }
 
-fn json(value: Option<&MyValue>) -> Value {
-    text(value).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null)
+fn json(value: Option<&MyValue>, field: &str) -> Result<Value, Error> {
+    let bad = || Error::Database(format!("job row: invalid {field}"));
+    match value {
+        Some(MyValue::Bytes(bytes)) => serde_json::from_slice(bytes).map_err(|_| bad()),
+        _ => Err(bad()),
+    }
+}
+
+fn optional_json(value: Option<&MyValue>, field: &str) -> Result<Option<Value>, Error> {
+    match value {
+        Some(MyValue::NULL) => Ok(None),
+        _ => json(value, field).map(Some),
+    }
+}
+
+fn attempt(value: Option<&MyValue>) -> Result<i32, Error> {
+    int(value)
+        .and_then(|n| i32::try_from(n).ok())
+        .filter(|n| *n >= 0)
+        .ok_or_else(|| Error::Database("job row: invalid attempt".into()))
 }
 
 fn hex_digest(bytes: &[u8]) -> String {
@@ -284,8 +302,11 @@ impl MysqlJobStore {
             )
             .await
             .map_err(db)?;
+        // Decode before committing the claim: an invalid persisted lease must not
+        // consume an attempt or leave a worker holding an unusable grant.
+        let lease = lease_from(&row.ok_or_else(|| Error::Database("claimed job row missing".into()))?)?;
         tx.commit().await.map_err(db)?;
-        row.map(|row| lease_from(&row)).transpose()
+        Ok(Some(lease))
     }
 
     /// Rows that still belong to this lease: same epoch and worker, `RUNNING`, and no deadline has passed.
@@ -441,14 +462,19 @@ impl MysqlJobStore {
             )
             .await
             .map_err(db)?;
-        Ok(row.map(|row| Run {
-            id: text(row.as_ref(0)).unwrap_or_default(),
-            operation: text(row.as_ref(1)).unwrap_or_default(),
-            state: text(row.as_ref(2)).unwrap_or_default(),
-            attempt: int(row.as_ref(3)).unwrap_or(0) as i32,
-            output: text(row.as_ref(4)).and_then(|text| serde_json::from_str(&text).ok()),
-            error: text(row.as_ref(5)),
-        }))
+        row.map(|row| {
+            let bad = |field: &str| Error::Database(format!("job row: invalid {field}"));
+            let state = text(row.as_ref(2)).filter(|state| STATES.contains(&state.as_str())).ok_or_else(|| bad("state"))?;
+            Ok(Run {
+                id: text(row.as_ref(0)).filter(|id| !id.is_empty()).ok_or_else(|| bad("id"))?,
+                operation: text(row.as_ref(1)).filter(|op| !op.is_empty()).ok_or_else(|| bad("operation"))?,
+                state,
+                attempt: attempt(row.as_ref(3))?,
+                output: optional_json(row.as_ref(4), "output")?,
+                error: text(row.as_ref(5)),
+            })
+        })
+        .transpose()
     }
 
     pub async fn result<Q: Queryable>(&self, conn: &mut Q, id: &str, owner: &str) -> Result<Option<JobResult>, Error> {
@@ -463,11 +489,15 @@ impl MysqlJobStore {
             )
             .await
             .map_err(db)?;
-        Ok(row.map(|row| JobResult {
-            id: text(row.as_ref(0)).unwrap_or_default(),
-            operation: text(row.as_ref(1)).unwrap_or_default(),
-            output: json(row.as_ref(2)),
-        }))
+        row.map(|row| {
+            let bad = |field: &str| Error::Database(format!("job row: invalid {field}"));
+            Ok(JobResult {
+                id: text(row.as_ref(0)).filter(|id| !id.is_empty()).ok_or_else(|| bad("id"))?,
+                operation: text(row.as_ref(1)).filter(|op| !op.is_empty()).ok_or_else(|| bad("operation"))?,
+                output: json(row.as_ref(2), "output")?,
+            })
+        })
+        .transpose()
     }
 
     /// Drop the payloads of finished runs whose result window ended; the row (and its key) stays so a late redelivery still converges.
@@ -578,13 +608,13 @@ fn lease_from(row: &Row) -> Result<Lease, Error> {
         worker: text(row.as_ref(2)).ok_or_else(|| bad("worker"))?,
         owner: text(row.as_ref(3)).ok_or_else(|| bad("owner"))?,
         actor: int(row.as_ref(4)).ok_or_else(|| bad("actor"))?,
-        grant: json(row.as_ref(5)),
+        grant: json(row.as_ref(5), "grant")?,
         operation: text(row.as_ref(6)).ok_or_else(|| bad("operation"))?,
         contract: text(row.as_ref(7)).ok_or_else(|| bad("contract"))?,
         deployment: text(row.as_ref(8)).ok_or_else(|| bad("deployment"))?,
         implementation: text(row.as_ref(9)).ok_or_else(|| bad("implementation"))?,
-        input: json(row.as_ref(10)),
-        attempt: int(row.as_ref(11)).ok_or_else(|| bad("attempt"))? as i32,
+        input: json(row.as_ref(10), "input")?,
+        attempt: attempt(row.as_ref(11))?,
         run_deadline: text(row.as_ref(12)).ok_or_else(|| bad("deadline"))?,
         trace_id: text(row.as_ref(13)),
     })
@@ -592,7 +622,29 @@ fn lease_from(row: &Row) -> Result<Lease, Error> {
 
 #[cfg(test)]
 mod state_tests {
-    use super::STATES;
+    use super::{Error, MyValue, STATES, Value, attempt, json, optional_json};
+
+    #[test]
+    fn job_json_decoding_distinguishes_null_absence_and_invalid_storage() {
+        let null = MyValue::Bytes(b"null".to_vec());
+        assert_eq!(json(Some(&null), "output"), Ok(Value::Null));
+        assert_eq!(optional_json(Some(&null), "output"), Ok(Some(Value::Null)));
+        assert_eq!(optional_json(Some(&MyValue::NULL), "output"), Ok(None));
+        for invalid in [MyValue::NULL, MyValue::Bytes(b"private malformed json".to_vec()), MyValue::Bytes(vec![255]), MyValue::Int(0)] {
+            assert_eq!(json(Some(&invalid), "grant"), Err(Error::Database("job row: invalid grant".into())));
+        }
+        assert!(optional_json(None, "output").is_err());
+        assert!(optional_json(Some(&MyValue::Bytes(b"{".to_vec())), "output").is_err());
+    }
+
+    #[test]
+    fn job_attempt_decoding_rejects_missing_negative_and_overflowing_values() {
+        assert_eq!(attempt(Some(&MyValue::Int(0))), Ok(0));
+        assert_eq!(attempt(Some(&MyValue::UInt(3))), Ok(3));
+        assert!(attempt(None).is_err());
+        assert!(attempt(Some(&MyValue::Int(-1))).is_err());
+        assert!(attempt(Some(&MyValue::UInt(i32::MAX as u64 + 1))).is_err());
+    }
 
     /// Same wire contract as `aip-execution`'s PostgreSQL store; `spikes/spike-v5-sdk/tests/operations.rs` pins the generated clients to it.
     #[test]
