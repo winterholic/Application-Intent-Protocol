@@ -2073,19 +2073,8 @@ impl JobHost {
                 let id = format!("msg_{}", spike_v1_fixture::digest(&json!([self.lease.run_id.to_string(), effect])));
                 spike_v6_transport::relational_jobs::webhook_effect_outcome(broker.deliver_webhook(name, url, &input["input"], &id).await, &id)
             } else {
-                let key = format!("{}:{effect}", self.lease.run_id);
-                match broker.call_with_key(name, &input["input"], Some(&key)).await {
-                    Ok(r) => Ok(json!({"status":r.status,"body":r.body,"retryAfterSeconds":r.retry_after_seconds})),
-                    Err(aip_execution::integrations::Error::CircuitOpen) => Err(Some("WIRE.CIRCUIT_OPEN")),
-                    Err(aip_execution::integrations::Error::NotSent) => Err(Some("WIRE.DELIVERY_FAILED")),
-                    Err(aip_execution::integrations::Error::TokenUnavailable) => Err(Some("WIRE.INTEGRATION_AUTH_FAILED")),
-                    Err(aip_execution::integrations::Error::InvalidQuery | aip_execution::integrations::Error::RequestTooLarge) => {
-                        Err(Some("WIRE.BAD_VALUE"))
-                    }
-                    // A query endpoint only reads, so a lost answer is as good as not sent: the same key may ask again.
-                    Err(_) if broker.is_query(name) => Err(Some("WIRE.DELIVERY_FAILED")),
-                    Err(_) => Err(None),
-                }
+                let key = spike_v6_transport::relational_jobs::job_http_provider_key(&self.lease.run_id.to_string(), &effect);
+                spike_v6_transport::relational_jobs::http_effect_outcome(broker.call_with_key(name, &input["input"], Some(&key)).await, query)
             };
             let mut fenced = rt.begin(&self.grant).await?;
             let tx = fenced.as_mut().map_err(db)?;

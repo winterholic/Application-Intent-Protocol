@@ -2280,18 +2280,8 @@ impl Host {
                     let id = format!("msg_{}", spike_v1_fixture::digest(&json!([self.lease.run_id.to_string(), effect_key])));
                     crate::relational_jobs::webhook_effect_outcome(broker.deliver_webhook(name, url, &input["input"], &id).await, &id)
                 } else {
-                    let key = format!("{}:{effect_key}", self.lease.run_id);
-                    match broker.call_with_key(name, &input["input"], Some(&key)).await {
-                        Ok(r) => Ok(json!({"status":r.status,"body":r.body,"retryAfterSeconds":r.retry_after_seconds})),
-                        Err(aip_execution::integrations::Error::CircuitOpen) => Err(Some("WIRE.CIRCUIT_OPEN")),
-                        Err(aip_execution::integrations::Error::NotSent) => Err(Some("WIRE.DELIVERY_FAILED")),
-                        Err(aip_execution::integrations::Error::TokenUnavailable) => Err(Some("WIRE.INTEGRATION_AUTH_FAILED")),
-                        Err(aip_execution::integrations::Error::InvalidQuery | aip_execution::integrations::Error::RequestTooLarge) => {
-                            Err(Some("WIRE.BAD_VALUE"))
-                        }
-                        Err(_) if query => Err(Some("WIRE.DELIVERY_FAILED")),
-                        Err(_) => Err(None),
-                    }
+                    let key = crate::relational_jobs::job_http_provider_key(&self.lease.run_id.to_string(), &effect_key);
+                    crate::relational_jobs::http_effect_outcome(broker.call_with_key(name, &input["input"], Some(&key)).await, query)
                 };
                 let mut db = connect(&self.rt).await?;
                 let tx = db.transaction().await.map_err(db_error)?;

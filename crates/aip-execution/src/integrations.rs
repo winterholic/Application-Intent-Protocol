@@ -411,7 +411,7 @@ impl Broker {
     /// The raw key is never sent or returned; it is scoped to the endpoint name.
     pub async fn call_with_key(&self, name: &str, input: &Value, key: Option<&str>) -> Result<IntegrationResponse, Error> {
         let endpoint = self.endpoints.get(name).ok_or(Error::UnknownEndpoint)?;
-        if key.is_some_and(|value| value.is_empty() || value.len() > 512 || value.chars().any(char::is_control)) {
+        if key.is_some_and(|value| value.is_empty() || value.len() > MAX_EFFECT_KEY_BYTES || value.chars().any(char::is_control)) {
             return Err(Error::InvalidConfiguration);
         }
         let body = serde_json::to_vec(input).map_err(|_| Error::RequestTooLarge)?;
@@ -801,6 +801,9 @@ fn parse_token_response(body: &Value) -> Result<(HeaderValue, Duration), Error> 
     value.set_sensitive(true);
     Ok((value, lifetime))
 }
+
+/// Maximum raw provider-key length, checked before any outbound request.
+pub const MAX_EFFECT_KEY_BYTES: usize = 512;
 
 fn effect_key(endpoint: &str, key: &str) -> String {
     let digest = Sha256::digest(format!("aip-effect:{endpoint}:{key}").as_bytes());

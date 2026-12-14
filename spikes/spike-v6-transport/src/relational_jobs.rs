@@ -81,6 +81,37 @@ pub fn retryable_http_journal_result(result: &Value, webhook: bool, query: bool)
     crate::durable::retryable_http_journal_result(result, webhook, query)
 }
 
+/// Preserve existing provider keys byte-for-byte. Deep PostgreSQL nested
+/// effect paths can exceed the broker's bound; those keys could never have
+/// reached a provider. Hash only that previously unsendable case, in a
+/// namespace distinct from valid effect paths (which start with a capability).
+pub fn job_http_provider_key(run_id: &str, effect_path: &str) -> String {
+    let raw = format!("{run_id}:{effect_path}");
+    if raw.len() <= aip_execution::integrations::MAX_EFFECT_KEY_BYTES {
+        raw
+    } else {
+        format!("{run_id}:bounded:{}", spike_v1_fixture::digest(&serde_json::json!(effect_path)))
+    }
+}
+
+/// Normal HTTP and query endpoints use one classifier on both providers.
+/// A mutation without a response is unknown; a read-only query can be repeated.
+pub fn http_effect_outcome(
+    response: Result<aip_execution::integrations::IntegrationResponse, aip_execution::integrations::Error>,
+    query: bool,
+) -> Result<Value, Option<&'static str>> {
+    use aip_execution::integrations::Error as E;
+    match response {
+        Ok(r) => Ok(serde_json::json!({"status":r.status,"body":r.body,"retryAfterSeconds":r.retry_after_seconds})),
+        Err(E::CircuitOpen) => Err(Some("WIRE.CIRCUIT_OPEN")),
+        Err(E::NotSent) => Err(Some("WIRE.DELIVERY_FAILED")),
+        Err(E::TokenUnavailable) => Err(Some("WIRE.INTEGRATION_AUTH_FAILED")),
+        Err(E::InvalidQuery | E::RequestTooLarge) => Err(Some("WIRE.BAD_VALUE")),
+        Err(_) if query => Err(Some("WIRE.DELIVERY_FAILED")),
+        Err(_) => Err(None),
+    }
+}
+
 /// Acknowledged non-2xx responses retain the established delivery-failure
 /// contract. A lost response, however, is not an acknowledged rejection.
 /// The subscriber's dedupe key permits a resend, not a claim that no effect occurred.
@@ -189,6 +220,38 @@ mod effect_receipt_tests {
                 assert_eq!(actual, checked_effect_receipt(state, result).is_err());
             }
         }
+    }
+
+    #[test]
+    fn nested_http_provider_key_is_bounded_without_changing_legacy_keys() {
+        use aip_execution::integrations::MAX_EFFECT_KEY_BYTES;
+        let run_id = "00000000-0000-4000-8000-000000000000";
+        let short = "http.mail:abc";
+        assert_eq!(job_http_provider_key(run_id, short), format!("{run_id}:{short}"));
+        let exact = format!("http.{}", "x".repeat(MAX_EFFECT_KEY_BYTES - run_id.len() - 1 - 5));
+        assert_eq!(job_http_provider_key(run_id, &exact), format!("{run_id}:{exact}"));
+        let deep = format!("{}http.mail:{}", format!("jobs.child:{}/", "a".repeat(64)).repeat(8), "b".repeat(64));
+        assert!(format!("{run_id}:{deep}").len() > MAX_EFFECT_KEY_BYTES);
+        let bounded = job_http_provider_key(run_id, &deep);
+        assert!(bounded.len() <= MAX_EFFECT_KEY_BYTES);
+        assert!(bounded.starts_with(&format!("{run_id}:bounded:")));
+        assert_eq!(bounded, job_http_provider_key(run_id, &deep));
+        assert_ne!(bounded, job_http_provider_key(run_id, &format!("{deep}x")));
+        assert_ne!(bounded, job_http_provider_key("10000000-0000-4000-8000-000000000000", &deep));
+    }
+
+    #[test]
+    fn http_outcomes_are_safe_to_repeat_only_with_evidence_or_query_contract() {
+        use aip_execution::integrations::Error as E;
+        assert_eq!(http_effect_outcome(Err(E::NotSent), false), Err(Some("WIRE.DELIVERY_FAILED")));
+        assert_eq!(http_effect_outcome(Err(E::CircuitOpen), false), Err(Some("WIRE.CIRCUIT_OPEN")));
+        assert_eq!(http_effect_outcome(Err(E::TokenUnavailable), false), Err(Some("WIRE.INTEGRATION_AUTH_FAILED")));
+        assert_eq!(http_effect_outcome(Err(E::RequestTooLarge), false), Err(Some("WIRE.BAD_VALUE")));
+        assert_eq!(http_effect_outcome(Err(E::InvalidJsonResponse), false), Err(None));
+        assert_eq!(http_effect_outcome(Err(E::ResponseTooLarge), false), Err(None));
+        assert_eq!(http_effect_outcome(Err(E::Transport("lost".into())), false), Err(None));
+        assert_eq!(http_effect_outcome(Err(E::Transport("lost".into())), true), Err(Some("WIRE.DELIVERY_FAILED")));
+        assert_eq!(http_effect_outcome(Err(E::InvalidJsonResponse), true), Err(Some("WIRE.DELIVERY_FAILED")));
     }
 
     #[test]
