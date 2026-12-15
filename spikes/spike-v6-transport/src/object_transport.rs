@@ -454,12 +454,22 @@ async fn multipart_part_with_ledger(rt: &Runtime, ledger: &ObjectLedger, owner: 
 
 async fn multipart_complete_with_ledger(rt: &Runtime, ledger: &ObjectLedger, owner: &str, store: &S3Store, body: &Value) -> Value {
     let Some(upload) = parse_upload(body) else { return failure("WIRE.BAD_REQUEST") };
-    let (ledger, owner, id, upload_id, store, body) =
-        (ledger.clone(), owner.to_owned(), upload.key.to_string(), upload.upload_id, store.clone(), body.clone());
+    let (ledger, owner, id, upload_id, store, body, key) =
+        (ledger.clone(), owner.to_owned(), upload.key.to_string(), upload.upload_id, store.clone(), body.clone(), upload.key);
     let result = with_db(rt, move |mut db| async move {
         let result = ledger.multipart_effect(&mut db, &owner, &id, &upload_id, true, || async {
             let response = multipart_complete(&store, &body).await;
-            let outcome = if response["ok"] == true { MultipartEffect::Complete } else { MultipartEffect::Keep };
+            // The parts ledger charges signed sizes, not necessarily the
+            // bytes the provider completed (older part URLs can still exist).
+            // Only a trusted HEAD establishes the actual stored size.
+            let outcome = if response["ok"] == true {
+                match store.head_object(&key).await {
+                    Ok(Some(bytes)) if i64::try_from(bytes).is_ok() => MultipartEffect::Stored(bytes),
+                    _ => MultipartEffect::Missing,
+                }
+            } else {
+                MultipartEffect::Keep
+            };
             (response, outcome)
         }).await;
         (db, result)

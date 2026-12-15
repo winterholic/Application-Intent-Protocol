@@ -95,7 +95,7 @@ pub enum Outcome {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MultipartEffect {
     Keep,
-    Complete,
+    Stored(u64),
     Abort,
     Missing,
 }
@@ -359,7 +359,14 @@ impl ObjectLedger {
             if open {
                 match outcome {
                     MultipartEffect::Keep => {}
-                    MultipartEffect::Complete => self.complete_multipart_in(&tx, owner, object_id, upload_id).await?,
+                    MultipartEffect::Stored(bytes) => {
+                        let bytes = checked_bytes(bytes)?;
+                        tx.execute(
+                            &format!("UPDATE {} SET state='COMPLETE',settling=false,bytes=$3,expires_at=NULL,version=version+1 WHERE owner=$1 AND object_id=$2", self.ledger()),
+                            &[&owner, &object_id, &bytes],
+                        ).await?;
+                        tx.execute(&format!("DELETE FROM {} WHERE owner=$1 AND object_id=$2", self.parts()), &[&owner, &object_id]).await?;
+                    }
                     MultipartEffect::Abort => { self.delete_rows(&tx, owner, object_id, None).await?; }
                     MultipartEffect::Missing => {
                         tx.execute(

@@ -973,7 +973,52 @@ async fn multipart_effect_fences_other_owner_and_preserves_unknown_charge() {
     assert_eq!(ledger.usage(&db.client, "alice").await.unwrap().bytes, MIB);
     ledger.multipart_effect(&mut db.client, "alice", "big", "wrong", false, || async { ((), MultipartEffect::Abort) }).await.unwrap();
     assert_eq!(db.part_rows().await, 1);
-    ledger.multipart_effect(&mut db.client, "alice", "big", "up", true, || async { ((), MultipartEffect::Complete) }).await.unwrap();
+    ledger.multipart_effect(&mut db.client, "alice", "big", "up", true, || async { ((), MultipartEffect::Stored(2 * MIB)) }).await.unwrap();
     assert_eq!(db.row("alice", "big").await.unwrap().0, "COMPLETE");
+    assert_eq!(ledger.usage(&db.client, "alice").await.unwrap().bytes, 2 * MIB);
     assert_eq!(db.part_rows().await, 0);
+}
+
+#[tokio::test]
+async fn live_provider_fence_serializes_part_reservation_without_blocking_other_owners() {
+    use tokio::sync::oneshot;
+    use std::time::Duration;
+
+    let mut db = Db::new().await;
+    let ledger = db.ledger(10 * MIB, 100);
+    ledger.start_multipart(&mut db.client, "alice", "big", "up", 3600).await.unwrap();
+    ledger.reserve_part(&mut db.client, "alice", "big", "up", 1, MIB, 3600).await.unwrap();
+    db.expire_all().await;
+    let due = ledger.claim_due(&mut db.client, 1, 300).await.unwrap().remove(0);
+    let (mut worker, connection) = tokio_postgres::connect(DB, NoTls).await.unwrap();
+    tokio::spawn(async move { let _ = connection.await; });
+    let (entered_tx, entered_rx) = oneshot::channel();
+    let (release_tx, release_rx) = oneshot::channel();
+    let fenced = ledger.clone();
+    let operation = tokio::spawn(async move {
+        fenced.reconcile_claim_with(&mut worker, &due, || async {
+            entered_tx.send(()).unwrap();
+            release_rx.await.unwrap();
+            Some(Outcome::Absent)
+        }).await.unwrap()
+    });
+    tokio::time::timeout(Duration::from_secs(5), entered_rx).await.unwrap().unwrap();
+    // While the callback holds its row/owner locks, another request cannot
+    // issue a new part reservation for an upload about to be aborted.
+    let (mut contender, connection) = tokio_postgres::connect(DB, NoTls).await.unwrap();
+    tokio::spawn(async move { let _ = connection.await; });
+    let other = ledger.clone();
+    let (started_tx, started_rx) = oneshot::channel();
+    let mut reservation = tokio::spawn(async move {
+        started_tx.send(()).unwrap();
+        other.reserve_part(&mut contender, "alice", "big", "up", 2, MIB, 3600).await
+    });
+    started_rx.await.unwrap();
+    assert!(tokio::time::timeout(Duration::from_millis(100), &mut reservation).await.is_err());
+    // Other owners remain usable; the fence is not a global ledger lock.
+    ledger.reserve_put(&mut db.client, "bob", "other", MIB, 600).await.unwrap();
+    release_tx.send(()).unwrap();
+    assert!(tokio::time::timeout(Duration::from_secs(5), operation).await.unwrap().unwrap());
+    assert_eq!(tokio::time::timeout(Duration::from_secs(5), reservation).await.unwrap().unwrap(), Err(Error::NotFound));
+    assert_eq!(ledger.usage(&db.client, "alice").await.unwrap(), Usage { bytes: 0, objects: 0 });
 }
