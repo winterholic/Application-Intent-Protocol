@@ -574,10 +574,8 @@ impl S3Store {
         let response = self.signed_request(Method::POST, url, vec![("content-type", content_type.to_owned())], Vec::new()).await?;
         let body = bounded_body(response).await?;
         let xml = String::from_utf8(body).map_err(|e| Error::Protocol(e.to_string()))?;
-        let upload_id = xml_tag(&xml, "UploadId").ok_or_else(|| Error::Protocol("multipart response omitted UploadId".into()))?;
-        if !valid_upload_id(&upload_id) {
-            return Err(Error::Protocol("invalid multipart upload id".into()));
-        }
+        let expected_key = self.owner_prefix.as_ref().map(|prefix| format!("{prefix}/{}", key.as_str())).unwrap_or_else(|| key.as_str());
+        let upload_id = validate_initiation_receipt(&xml, &self.config.bucket, &expected_key)?;
         Ok(MultipartUpload { key, upload_id })
     }
 
@@ -882,8 +880,9 @@ fn parse_list_page(xml: &str, owner_prefix: &str, max_keys: u16) -> Result<ListP
         }
         let entry = receipt_children(entry).ok_or_else(invalid)?;
         let key = receipt_text(&entry, "Key").ok_or_else(invalid)?;
-        let size = receipt_text(&entry, "Size").and_then(|value| value.parse::<u64>().ok())
-            .filter(|size| *size <= MAX_S3_OBJECT_BYTES).ok_or_else(invalid)?;
+        // Listing also covers completed multipart objects, which can exceed
+        // the single-PUT limit. Keep the existing u64 size contract.
+        let size = receipt_text(&entry, "Size").and_then(|value| value.parse::<u64>().ok()).ok_or_else(invalid)?;
         let Some(suffix) = key.strip_prefix(&scope) else {
             return Err(invalid());
         };
@@ -1348,6 +1347,18 @@ fn validate_parts(upload_id: &str, parts: &[CompletedPart]) -> Result<(), Error>
 /// A positive completion receipt is required even when the HTTP status is
 /// 200. S3-compatible providers may return an embedded error after headers.
 /// Accept the existing unprefixed XML response contract, not arbitrary XML.
+fn validate_initiation_receipt(xml: &str, bucket: &str, key: &str) -> Result<String, Error> {
+    let invalid = || Error::Protocol("invalid multipart initiation receipt".into());
+    let root = receipt_root(xml, "InitiateMultipartUploadResult").ok_or_else(invalid)?;
+    let fields = receipt_children(root).ok_or_else(invalid)?;
+    if receipt_text(&fields, "Bucket").as_deref() != Some(bucket)
+        || receipt_text(&fields, "Key").as_deref() != Some(key)
+    {
+        return Err(invalid());
+    }
+    receipt_text(&fields, "UploadId").filter(|id| valid_upload_id(id)).ok_or_else(invalid)
+}
+
 fn validate_completion_receipt(xml: &str, bucket: &str, key: &str) -> Result<(), Error> {
     let invalid = || Error::Protocol("invalid multipart completion receipt".into());
     let root = receipt_root(xml, "CompleteMultipartUploadResult").ok_or_else(invalid)?;
@@ -1394,7 +1405,14 @@ fn receipt_root<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
     Some(inner)
 }
 
-fn receipt_children(mut body: &str) -> Option<Vec<(&str, &str)>> {
+fn receipt_children(body: &str) -> Option<Vec<(&str, &str)>> {
+    receipt_children_at_depth(body, 0)
+}
+
+fn receipt_children_at_depth(mut body: &str, depth: usize) -> Option<Vec<(&str, &str)>> {
+    if depth > 4 {
+        return None;
+    }
     let mut fields = Vec::new();
     while !body.trim().is_empty() {
         let (opening, rest) = body.trim_start().strip_prefix('<')?.split_once('>')?;
@@ -1414,6 +1432,9 @@ fn receipt_children(mut body: &str) -> Option<Vec<(&str, &str)>> {
             // Same-name nested elements are outside the supported S3 shape.
             if value.contains(format!("<{tag}>").as_str()) || value.contains(format!("<{tag} ").as_str()) {
                 return None;
+            }
+            if value.contains('<') {
+                receipt_children_at_depth(value, depth + 1)?;
             }
             fields.push((tag, value));
             body = remaining;
@@ -1441,11 +1462,6 @@ fn complete_xml(parts: &[CompletedPart]) -> String {
 }
 fn xml_escape(value: &str) -> String {
     value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
-}
-fn xml_tag(xml: &str, tag: &str) -> Option<String> {
-    let start = xml.find(&format!("<{tag}>"))? + tag.len() + 2;
-    let end = xml[start..].find(&format!("</{tag}>"))? + start;
-    Some(xml[start..end].replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&"))
 }
 fn canonical_query(url: &Url) -> String {
     let mut pairs: Vec<(String, String)> = url.query_pairs().map(|(k, v)| (aws_encode(&k), aws_encode(&v))).collect();
@@ -1655,8 +1671,10 @@ mod list_tests {
         }
         assert!(parse_list_page(&page(std::slice::from_ref(&good), None), PREFIX, 1).is_ok());
         assert!(parse_list_page(&page(&[good.clone(), good.clone()], None), PREFIX, 2).is_err());
-        let oversize = entry(&format!("{PREFIX}/{ID_A}"), MAX_S3_OBJECT_BYTES + 1);
-        assert!(parse_list_page(&page(&[oversize], None), PREFIX, 1).is_err());
+        let multipart_size = MAX_S3_OBJECT_BYTES + 1;
+        let large = entry(&format!("{PREFIX}/{ID_A}"), multipart_size);
+        let parsed = parse_list_page(&page(&[large], None), PREFIX, 1).unwrap();
+        assert_eq!(parsed.items[0].1, multipart_size);
     }
 
     #[test]
@@ -1691,6 +1709,23 @@ mod multipart_completion_receipt_tests {
     use super::*;
 
     #[test]
+    fn initiation_requires_matching_bucket_key_and_a_unique_upload_id() {
+        let valid = r#"<InitiateMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Bucket>b</Bucket><Key>owner/id</Key><UploadId>one&amp;two</UploadId></InitiateMultipartUploadResult>"#;
+        assert_eq!(validate_initiation_receipt(valid, "b", "owner/id").unwrap(), "one&two");
+        for bad in [
+            "<UploadId>one</UploadId>".to_owned(),
+            valid.replace("owner/id", "other/id"),
+            valid.replace("<Bucket>b</Bucket>", "<Bucket>other</Bucket>"),
+            valid.replace("<UploadId>one&amp;two</UploadId>", "<UploadId/>"),
+            valid.replace("</UploadId>", "</UploadId><UploadId>duplicate</UploadId>"),
+            valid.replace("<UploadId>one&amp;two</UploadId>", "<Other><UploadId>one</UploadId></Other>"),
+            valid.replace("</InitiateMultipartUploadResult>", ""),
+        ] {
+            assert!(validate_initiation_receipt(&bad, "b", "owner/id").is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn successful_http_status_requires_a_matching_completion_receipt() {
         let valid = r#"<?xml version="1.0"?><CompleteMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Bucket>b</Bucket><Key>owner/id</Key><ETag>&quot;abc-2&quot;</ETag></CompleteMultipartUploadResult>"#;
         assert!(validate_completion_receipt(valid, "b", "owner/id").is_ok());
@@ -1706,6 +1741,7 @@ mod multipart_completion_receipt_tests {
             valid.replace("<Bucket>b</Bucket>", "<Metadata><Bucket>b</Bucket></Metadata>"),
             valid.replace("<ETag>&quot;abc-2&quot;</ETag>", "<ETag>   </ETag>"),
             valid.replace("<ETag>&quot;abc-2&quot;</ETag>", "<ETag><Value>abc</Value></ETag>"),
+            valid.replace("</CompleteMultipartUploadResult>", "<Other><Broken></Other></CompleteMultipartUploadResult>"),
         ] {
             assert!(validate_completion_receipt(&bad, "b", "owner/id").is_err(), "{bad}");
         }
