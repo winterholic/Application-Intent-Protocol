@@ -528,11 +528,10 @@ fn sign(store: &S3Store, body: &Value) -> Value {
     if method == "PUT" && !body["size"].as_u64().is_some_and(|size| size <= MAX_S3_OBJECT_BYTES) {
         return failure("WIRE.PAYLOAD_TOO_LARGE");
     }
-    let key = if let Some(id) = body["id"].as_str() {
-        match ObjectKey::parse(id) {
-            Ok(key) => key,
-            Err(_) => return failure("WIRE.BAD_REQUEST"),
-        }
+    let key = if has_id {
+        // A supplied but malformed id is not a request for a fresh object.
+        let Some(key) = parse_key(body) else { return failure("WIRE.BAD_REQUEST") };
+        key
     } else {
         ObjectKey::generate()
     };
@@ -987,6 +986,12 @@ mod tests {
         assert_eq!(signed["ok"], true);
         assert!(signed["url"].as_str().unwrap().contains("X-Amz-SignedHeaders=content-length%3Bcontent-type%3Bhost"));
         assert_eq!(signed["headers"]["content-length"].as_str(), Some("64"));
+        for invalid in [json!(null), json!(123), json!({}), json!("not-an-id")] {
+            assert_eq!(sign(&store, &json!({"method":"PUT","id":invalid,"size":64,"contentType":"image/png"}))["code"], "WIRE.BAD_REQUEST");
+            for method in ["GET", "HEAD", "DELETE"] {
+                assert_eq!(sign(&store, &json!({"method":method,"id":invalid}))["code"], "WIRE.BAD_REQUEST");
+            }
+        }
         assert_eq!(sign(&store, &json!({"method":"PUT","size":u64::MAX,"contentType":"image/png"}))["code"], "WIRE.PAYLOAD_TOO_LARGE");
         assert_eq!(sign(&store, &json!({"method":"PUT","size":64,"contentType":"image/png","path":"/tmp/x"}))["code"], "WIRE.BAD_REQUEST");
         assert!(exact(&json!({"method":"PUT","contentType":"image/png","size":64}), &["method", "contentType", "size"]));

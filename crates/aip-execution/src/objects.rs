@@ -648,10 +648,8 @@ impl S3Store {
         let response = self.signed_request(Method::POST, url, vec![("content-type", "application/xml".to_owned())], body.into_bytes()).await?;
         let body = bounded_body(response).await?;
         let xml = String::from_utf8(body).map_err(|e| Error::Protocol(e.to_string()))?;
-        if xml.contains("<Error>") {
-            return Err(Error::Protocol("object store rejected multipart completion".into()));
-        }
-        Ok(())
+        let expected_key = self.owner_prefix.as_ref().map(|prefix| format!("{prefix}/{}", upload.key.as_str())).unwrap_or_else(|| upload.key.as_str());
+        validate_completion_receipt(&xml, &self.config.bucket, &expected_key)
     }
 
     /// Aborts a multipart upload. A store that no longer knows the upload (already completed, aborted or expired)
@@ -1340,6 +1338,39 @@ fn validate_parts(upload_id: &str, parts: &[CompletedPart]) -> Result<(), Error>
     }
     Ok(())
 }
+/// A positive completion receipt is required even when the HTTP status is
+/// 200. S3-compatible providers may return an embedded error after headers.
+/// Accept the existing unprefixed XML response contract, not arbitrary XML.
+fn validate_completion_receipt(xml: &str, bucket: &str, key: &str) -> Result<(), Error> {
+    let invalid = || Error::Protocol("invalid multipart completion receipt".into());
+    let mut body = xml.trim();
+    if body.starts_with("<?xml ") {
+        body = body.split_once("?>").ok_or_else(invalid)?.1.trim_start();
+    }
+    let root = "CompleteMultipartUploadResult";
+    let start = body.strip_prefix("<CompleteMultipartUploadResult").ok_or_else(invalid)?;
+    if !start.starts_with('>') && !start.starts_with(char::is_whitespace) {
+        return Err(invalid());
+    }
+    let (attributes, inner) = start.split_once('>').ok_or_else(invalid)?;
+    let inner = inner.strip_suffix(&format!("</{root}>")).ok_or_else(invalid)?;
+    if attributes.contains('<') || attributes.contains('/') && !attributes.contains("xmlns")
+        || inner.contains("<!") || inner.contains("<?") || inner.contains("<Error") || inner.contains(":Error") {
+        return Err(invalid());
+    }
+    // These fields are required for a successful S3/XML completion response.
+    // Reject duplicate identity fields instead of choosing one arbitrarily.
+    for (tag, expected) in [("Bucket", bucket), ("Key", key)] {
+        if inner.matches(&format!("<{tag}>")).count() != 1 || xml_tag(inner, tag).as_deref() != Some(expected) {
+            return Err(invalid());
+        }
+    }
+    if inner.matches("<ETag>").count() != 1 || !xml_tag(inner, "ETag").is_some_and(|etag| !etag.is_empty() && etag.len() <= 256 && !etag.chars().any(char::is_control)) {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 fn complete_xml(parts: &[CompletedPart]) -> String {
     let mut xml = String::from("<CompleteMultipartUpload>");
     for part in parts {
@@ -1581,6 +1612,29 @@ mod list_tests {
         let scoped = store.for_owner("alice").unwrap();
         for (max_keys, token) in [(0, None), (MAX_LIST_KEYS + 1, None), (10, Some("")), (10, Some("a\nb"))] {
             assert!(matches!(scoped.list_objects_v2(max_keys, token).await, Err(Error::InvalidConfig)), "{max_keys} {token:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod multipart_completion_receipt_tests {
+    use super::*;
+
+    #[test]
+    fn successful_http_status_requires_a_matching_completion_receipt() {
+        let valid = r#"<?xml version="1.0"?><CompleteMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Bucket>b</Bucket><Key>owner/id</Key><ETag>&quot;abc-2&quot;</ETag></CompleteMultipartUploadResult>"#;
+        assert!(validate_completion_receipt(valid, "b", "owner/id").is_ok());
+        for bad in [
+            "".to_owned(),
+            "<Error xmlns=\"urn:s3\"><Code>InternalError</Code></Error>".to_owned(),
+            "<CompleteMultipartUploadResult/>".to_owned(),
+            valid.replace("owner/id", "other/id"),
+            valid.replace("<Bucket>b</Bucket>", "<Bucket>elsewhere</Bucket>"),
+            valid.replace("<ETag>&quot;abc-2&quot;</ETag>", ""),
+            valid.replace("<Key>owner/id</Key>", "<Key>owner/id</Key><Key>other/id</Key>"),
+            valid.replace("</CompleteMultipartUploadResult>", ""),
+        ] {
+            assert!(validate_completion_receipt(&bad, "b", "owner/id").is_err(), "{bad}");
         }
     }
 }
