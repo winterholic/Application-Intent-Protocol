@@ -864,41 +864,48 @@ fn valid_continuation_token(token: &str) -> bool {
 }
 
 fn parse_list_page(xml: &str, owner_prefix: &str, max_keys: u16) -> Result<ListPage, Error> {
-    if xml.contains("<Error>") || !xml.contains("<ListBucketResult") {
-        return Err(Error::Protocol("object store returned an unexpected listing".into()));
-    }
+    let invalid = || Error::Protocol("invalid object listing receipt".into());
+    let root = receipt_root(xml, "ListBucketResult").ok_or_else(invalid)?;
+    let fields = receipt_children(root).ok_or_else(invalid)?;
     let scope = format!("{owner_prefix}/");
     let mut items = Vec::new();
     let mut skipped_keys = 0;
     let mut seen = 0usize;
-    let mut rest = xml;
-    while let Some(start) = rest.find("<Contents>") {
-        let after = &rest[start + "<Contents>".len()..];
-        let end = after.find("</Contents>").ok_or_else(|| Error::Protocol("unterminated listing entry".into()))?;
-        let entry = &after[..end];
-        rest = &after[end + "</Contents>".len()..];
+    let mut seen_keys = std::collections::HashSet::new();
+    for &(tag, entry) in &fields {
+        if tag != "Contents" {
+            continue;
+        }
         seen += 1;
         if seen > usize::from(max_keys) {
-            return Err(Error::Protocol("listing returned more keys than requested".into()));
+            return Err(invalid());
         }
-        let key = xml_tag(entry, "Key").ok_or_else(|| Error::Protocol("listing entry omitted Key".into()))?;
-        let size = xml_tag(entry, "Size")
-            .and_then(|value| value.parse::<u64>().ok())
-            .ok_or_else(|| Error::Protocol("listing entry omitted a valid Size".into()))?;
+        let entry = receipt_children(entry).ok_or_else(invalid)?;
+        let key = receipt_text(&entry, "Key").ok_or_else(invalid)?;
+        let size = receipt_text(&entry, "Size").and_then(|value| value.parse::<u64>().ok())
+            .filter(|size| *size <= MAX_S3_OBJECT_BYTES).ok_or_else(invalid)?;
         let Some(suffix) = key.strip_prefix(&scope) else {
-            return Err(Error::Protocol("listing returned a key outside the owner prefix".into()));
+            return Err(invalid());
         };
-        // `ObjectKey::parse` folds case; the bucket does not, so only the exact canonical spelling names an object we issued.
+        if !seen_keys.insert(key.clone()) {
+            return Err(invalid());
+        }
+        // The bucket is case-sensitive even though ObjectKey::parse folds case.
         match ObjectKey::parse(suffix) {
             Ok(object) if object.as_str() == suffix => items.push((object, size)),
             _ => skipped_keys += 1,
         }
     }
-    let next_token = if xml_tag(xml, "IsTruncated").as_deref() == Some("true") {
-        let token = xml_tag(xml, "NextContinuationToken").filter(|token| valid_continuation_token(token));
-        Some(token.ok_or_else(|| Error::Protocol("truncated listing omitted a usable continuation token".into()))?)
-    } else {
-        None
+    if fields.iter().any(|(tag, _)| *tag == "KeyCount")
+        && receipt_text(&fields, "KeyCount").and_then(|value| value.parse::<usize>().ok()) != Some(seen)
+    {
+        return Err(invalid());
+    }
+    let next_token = match receipt_text(&fields, "IsTruncated").as_deref() {
+        Some("true") => Some(receipt_text(&fields, "NextContinuationToken")
+            .filter(|token| valid_continuation_token(token)).ok_or_else(invalid)?),
+        Some("false") if !fields.iter().any(|(tag, _)| *tag == "NextContinuationToken") => None,
+        _ => return Err(invalid()),
     };
     Ok(ListPage { items, skipped_keys, next_token })
 }
@@ -1343,32 +1350,85 @@ fn validate_parts(upload_id: &str, parts: &[CompletedPart]) -> Result<(), Error>
 /// Accept the existing unprefixed XML response contract, not arbitrary XML.
 fn validate_completion_receipt(xml: &str, bucket: &str, key: &str) -> Result<(), Error> {
     let invalid = || Error::Protocol("invalid multipart completion receipt".into());
-    let mut body = xml.trim();
-    if body.starts_with("<?xml ") {
-        body = body.split_once("?>").ok_or_else(invalid)?.1.trim_start();
-    }
-    let root = "CompleteMultipartUploadResult";
-    let start = body.strip_prefix("<CompleteMultipartUploadResult").ok_or_else(invalid)?;
-    if !start.starts_with('>') && !start.starts_with(char::is_whitespace) {
-        return Err(invalid());
-    }
-    let (attributes, inner) = start.split_once('>').ok_or_else(invalid)?;
-    let inner = inner.strip_suffix(&format!("</{root}>")).ok_or_else(invalid)?;
-    if attributes.contains('<') || attributes.contains('/') && !attributes.contains("xmlns")
-        || inner.contains("<!") || inner.contains("<?") || inner.contains("<Error") || inner.contains(":Error") {
-        return Err(invalid());
-    }
-    // These fields are required for a successful S3/XML completion response.
-    // Reject duplicate identity fields instead of choosing one arbitrarily.
-    for (tag, expected) in [("Bucket", bucket), ("Key", key)] {
-        if inner.matches(&format!("<{tag}>")).count() != 1 || xml_tag(inner, tag).as_deref() != Some(expected) {
-            return Err(invalid());
-        }
-    }
-    if inner.matches("<ETag>").count() != 1 || !xml_tag(inner, "ETag").is_some_and(|etag| !etag.is_empty() && etag.len() <= 256 && !etag.chars().any(char::is_control)) {
+    let root = receipt_root(xml, "CompleteMultipartUploadResult").ok_or_else(invalid)?;
+    let fields = receipt_children(root).ok_or_else(invalid)?;
+    if receipt_text(&fields, "Bucket").as_deref() != Some(bucket)
+        || receipt_text(&fields, "Key").as_deref() != Some(key)
+        || !receipt_text(&fields, "ETag").is_some_and(|etag| !etag.trim().is_empty() && etag.len() <= 256 && !etag.chars().any(char::is_control))
+    {
         return Err(invalid());
     }
     Ok(())
+}
+
+// Deliberately narrow S3 XML envelope: unprefixed elements, optional default
+// namespace, no declarations inside the root. Never search descendants for
+// receipt identity or pagination fields. This is not a general XML parser.
+fn receipt_root<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
+    let mut body = xml.trim();
+    if body.starts_with("<?xml ") {
+        body = body.split_once("?>")?.1.trim_start();
+    }
+    let start = body.strip_prefix('<')?.strip_prefix(name)?;
+    if !start.starts_with('>') && !start.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let (attributes, inner) = start.split_once('>')?;
+    let attributes = attributes.trim();
+    if !attributes.is_empty() {
+        let namespace = attributes.strip_prefix("xmlns=")?;
+        let quote = namespace.chars().next()?;
+        if !matches!(quote, '"' | '\'') {
+            return None;
+        }
+        let uri = namespace.strip_prefix(quote)?.strip_suffix(quote)?;
+        if uri.is_empty() || uri.contains(quote) || uri.contains('<') {
+            return None;
+        }
+    }
+    let closing = format!("</{name}>");
+    let inner = inner.strip_suffix(closing.as_str())?;
+    if inner.contains("<!") || inner.contains("<?") || inner.contains("<Error") || inner.contains(":Error") {
+        return None;
+    }
+    Some(inner)
+}
+
+fn receipt_children(mut body: &str) -> Option<Vec<(&str, &str)>> {
+    let mut fields = Vec::new();
+    while !body.trim().is_empty() {
+        let (opening, rest) = body.trim_start().strip_prefix('<')?.split_once('>')?;
+        let (tag, empty) = match opening.strip_suffix('/') {
+            Some(tag) => (tag.trim_end(), true),
+            None => (opening, false),
+        };
+        if tag.is_empty() || !tag.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')) {
+            return None;
+        }
+        if empty {
+            fields.push((tag, ""));
+            body = rest;
+        } else {
+            let closing = format!("</{tag}>");
+            let (value, remaining) = rest.split_once(closing.as_str())?;
+            // Same-name nested elements are outside the supported S3 shape.
+            if value.contains(format!("<{tag}>").as_str()) || value.contains(format!("<{tag} ").as_str()) {
+                return None;
+            }
+            fields.push((tag, value));
+            body = remaining;
+        }
+    }
+    Some(fields)
+}
+
+fn receipt_text(fields: &[(&str, &str)], name: &str) -> Option<String> {
+    let mut matches = fields.iter().filter(|(tag, _)| *tag == name);
+    let (_, value) = *matches.next()?;
+    if matches.next().is_some() || value.contains('<') {
+        return None;
+    }
+    Some(value.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&"))
 }
 
 fn complete_xml(parts: &[CompletedPart]) -> String {
@@ -1583,10 +1643,20 @@ mod list_tests {
             page(std::slice::from_ref(&good), None).replace("false", "true"),
             // More keys than max-keys asked for.
             page(&[good.clone(), good.clone()], None),
+            page(std::slice::from_ref(&good), None).replace("</ListBucketResult>", ""),
+            page(std::slice::from_ref(&good), None).replace("<IsTruncated>false</IsTruncated>", ""),
+            page(std::slice::from_ref(&good), None).replace("false", "unknown"),
+            page(std::slice::from_ref(&good), None).replace("<KeyCount>1</KeyCount>", "<KeyCount>0</KeyCount>"),
+            page(std::slice::from_ref(&good), None).replace("<Size>1</Size>", "<Size>1</Size><Size>2</Size>"),
+            page(std::slice::from_ref(&good), None).replace("<IsTruncated>false</IsTruncated>", "<Metadata><IsTruncated>false</IsTruncated></Metadata>"),
+            page(std::slice::from_ref(&good), None).replace("</ListBucketResult>", "<NextContinuationToken>unexpected</NextContinuationToken></ListBucketResult>"),
         ] {
             assert!(matches!(parse_list_page(&xml, PREFIX, 1), Err(Error::Protocol(_))), "{xml}");
         }
         assert!(parse_list_page(&page(std::slice::from_ref(&good), None), PREFIX, 1).is_ok());
+        assert!(parse_list_page(&page(&[good.clone(), good.clone()], None), PREFIX, 2).is_err());
+        let oversize = entry(&format!("{PREFIX}/{ID_A}"), MAX_S3_OBJECT_BYTES + 1);
+        assert!(parse_list_page(&page(&[oversize], None), PREFIX, 1).is_err());
     }
 
     #[test]
@@ -1633,6 +1703,9 @@ mod multipart_completion_receipt_tests {
             valid.replace("<ETag>&quot;abc-2&quot;</ETag>", ""),
             valid.replace("<Key>owner/id</Key>", "<Key>owner/id</Key><Key>other/id</Key>"),
             valid.replace("</CompleteMultipartUploadResult>", ""),
+            valid.replace("<Bucket>b</Bucket>", "<Metadata><Bucket>b</Bucket></Metadata>"),
+            valid.replace("<ETag>&quot;abc-2&quot;</ETag>", "<ETag>   </ETag>"),
+            valid.replace("<ETag>&quot;abc-2&quot;</ETag>", "<ETag><Value>abc</Value></ETag>"),
         ] {
             assert!(validate_completion_receipt(&bad, "b", "owner/id").is_err(), "{bad}");
         }
