@@ -1,4 +1,4 @@
-use aip_execution::object_ledger::{Error, Kind, ObjectLedger, Outcome, ScanPageReport, ScanPolicy, State, Usage};
+use aip_execution::object_ledger::{Error, Kind, MultipartEffect, ObjectLedger, Outcome, ScanPageReport, ScanPolicy, State, Usage};
 use aip_execution::objects::{Error as ObjectError, ListPage, ObjectKey, owner_prefix};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -932,4 +932,48 @@ async fn scan_tick_rejects_page_after_its_owner_claim_is_replaced() {
     assert_eq!(db.owner_token("alice").await, None);
     assert_eq!(ledger.usage(&db.client, "alice").await.unwrap().objects, 0);
     assert!(ledger.claim_scan_targets(&mut db.client, 1, 60).await.unwrap().is_empty(), "stale claimant did not clear the replacement lease");
+}
+
+#[tokio::test]
+async fn stale_or_expired_reconcile_claim_does_not_call_provider() {
+    let mut db = Db::new().await;
+    let ledger = db.ledger(10 * MIB, 100);
+    ledger.start_multipart(&mut db.client, "alice", "big", "up", 3600).await.unwrap();
+    ledger.reserve_part(&mut db.client, "alice", "big", "up", 1, MIB, 3600).await.unwrap();
+    db.expire_all().await;
+    let first = ledger.claim_due(&mut db.client, 1, 300).await.unwrap();
+    ledger.reserve_part(&mut db.client, "alice", "big", "up", 1, 2 * MIB, 3600).await.unwrap();
+    assert!(!ledger.reconcile_claim_with(&mut db.client, &first[0], || async {
+        panic!("stale claim must not contact provider");
+    }).await.unwrap());
+    db.expire_all().await;
+    let second = ledger.claim_due(&mut db.client, 1, 300).await.unwrap();
+    db.expire_all().await;
+    assert!(!ledger.reconcile_claim_with(&mut db.client, &second[0], || async {
+        panic!("expired claim must not contact provider");
+    }).await.unwrap());
+    let live = ledger.claim_due(&mut db.client, 1, 300).await.unwrap();
+    assert!(ledger.reconcile_claim_with(&mut db.client, &live[0], || async {
+        Some(Outcome::Stored(2 * MIB))
+    }).await.unwrap());
+    assert_eq!(db.part_rows().await, 0);
+}
+
+#[tokio::test]
+async fn multipart_effect_fences_other_owner_and_preserves_unknown_charge() {
+    let mut db = Db::new().await;
+    let ledger = db.ledger(10 * MIB, 100);
+    ledger.start_multipart(&mut db.client, "alice", "big", "up", 3600).await.unwrap();
+    ledger.reserve_part(&mut db.client, "alice", "big", "up", 1, MIB, 3600).await.unwrap();
+    let denied = ledger.multipart_effect(&mut db.client, "bob", "big", "up", true, || async {
+        panic!("untracked completion must not contact provider");
+    }).await;
+    assert_eq!(denied, Err::<(), _>(Error::NotFound));
+    ledger.multipart_effect(&mut db.client, "alice", "big", "up", true, || async { ((), MultipartEffect::Keep) }).await.unwrap();
+    assert_eq!(ledger.usage(&db.client, "alice").await.unwrap().bytes, MIB);
+    ledger.multipart_effect(&mut db.client, "alice", "big", "wrong", false, || async { ((), MultipartEffect::Abort) }).await.unwrap();
+    assert_eq!(db.part_rows().await, 1);
+    ledger.multipart_effect(&mut db.client, "alice", "big", "up", true, || async { ((), MultipartEffect::Complete) }).await.unwrap();
+    assert_eq!(db.row("alice", "big").await.unwrap().0, "COMPLETE");
+    assert_eq!(db.part_rows().await, 0);
 }

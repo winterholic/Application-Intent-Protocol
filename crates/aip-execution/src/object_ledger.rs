@@ -91,6 +91,15 @@ pub enum Outcome {
     NotYetStored { hold_secs: u64 },
 }
 
+/// Settlement of a provider call made under the multipart row fence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MultipartEffect {
+    Keep,
+    Complete,
+    Abort,
+    Missing,
+}
+
 /// An owner whose bucket prefix is due for a `ListObjectsV2` scan, with the place the previous scan stopped.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScanTarget {
@@ -326,6 +335,45 @@ impl ObjectLedger {
         finish(tx, result).await
     }
 
+    /// Serialize a bounded provider operation with the same owner/row locks
+    /// used by reservation and reconciliation. The callback must not acquire
+    /// this ledger again. A lost provider reply leaves the pending charge.
+    /// Abort preserves the existing behavior for untracked uploads, but cannot
+    /// settle a different upload's reservation.
+    pub async fn multipart_effect<T, F, Fut>(
+        &self, client: &mut Client, owner: &str, object_id: &str, upload_id: &str, require_open: bool, effect: F,
+    ) -> Result<T, Error>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = (T, MultipartEffect)>,
+    {
+        let tx = client.transaction().await?;
+        let result = async {
+            self.lock(&tx, owner).await?;
+            let open = match self.pending_multipart(&tx, owner, object_id, upload_id).await {
+                Ok(()) => true,
+                Err(Error::NotFound) if !require_open => false,
+                Err(error) => return Err(error),
+            };
+            let (response, outcome) = effect().await;
+            if open {
+                match outcome {
+                    MultipartEffect::Keep => {}
+                    MultipartEffect::Complete => self.complete_multipart_in(&tx, owner, object_id, upload_id).await?,
+                    MultipartEffect::Abort => { self.delete_rows(&tx, owner, object_id, None).await?; }
+                    MultipartEffect::Missing => {
+                        tx.execute(
+                            &format!("UPDATE {} SET expires_at=LEAST(expires_at,clock_timestamp()),version=version+1 WHERE owner=$1 AND object_id=$2 AND upload_id=$3 AND kind='MULTIPART' AND state='PENDING' AND NOT settling", self.ledger()),
+                            &[&owner, &object_id, &upload_id],
+                        ).await?;
+                    }
+                }
+            }
+            Ok(response)
+        }.await;
+        finish(tx, result).await
+    }
+
     /// The store completed the upload: its parts become a stored object of the summed size.
     pub async fn complete_multipart(&self, client: &mut Client, owner: &str, object_id: &str, upload_id: &str) -> Result<(), Error> {
         let tx = client.transaction().await?;
@@ -429,6 +477,35 @@ impl ObjectLedger {
             });
         }
         Ok(due)
+    }
+
+    /// Recheck the claimed version and database-clock lease before making a
+    /// bounded provider call, then keep the owner and row locked through
+    /// settlement. A stale claimant must not abort a freshly reserved upload.
+    pub async fn reconcile_claim_with<F, Fut>(&self, client: &mut Client, due: &Due, effect: F) -> Result<bool, Error>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Option<Outcome>>,
+    {
+        let tx = client.transaction().await?;
+        let result = async {
+            self.lock(&tx, &due.owner).await?;
+            let live = tx.query_opt(
+                &format!("SELECT 1 FROM {} WHERE owner=$1 AND object_id=$2 AND version=$3 AND expires_at>clock_timestamp() FOR UPDATE", self.ledger()),
+                &[&due.owner, &due.object_id, &due.version],
+            ).await?;
+            if live.is_none() {
+                return Ok(false);
+            }
+            match effect().await {
+                None => Ok(false),
+                Some(Outcome::Stored(size)) => self.resolve_in(&tx, due, Some(checked_bytes(size)?)).await,
+                Some(Outcome::NotYetStored { hold_secs }) if due.state == State::Pending && !due.settling =>
+                    self.hold_in(&tx, due, checked_secs(hold_secs)?).await,
+                Some(_) => self.resolve_in(&tx, due, None).await,
+            }
+        }.await;
+        finish(tx, result).await
     }
 
     /// Applies what the store said about a due row. Returns false when the row changed after it was claimed; the
