@@ -669,7 +669,7 @@ class Client:
             parsed.retry = parsed["retry"]
         return parsed
 
-    def _checked(self, response: Any, expect_contract: bool) -> dict:
+    def _checked(self, response: Any, expect_contract: bool, *, fingerprint: Any = ...) -> dict:
         if isinstance(response, dict) and response.get("ok") is False and isinstance(response.get("code"), str):
             if response["code"] == "WIRE.EXTENSION_REJECTED":
                 rejection = extension_rejection(response)
@@ -681,7 +681,8 @@ class Client:
             raise AipError(response["code"], response.get("msg") if isinstance(response.get("msg"), str) else None, _request_id(response), _retry(response))
         if not isinstance(response, dict) or response.get("ok") is not True:
             raise AipError("CLIENT.PROTOCOL_ERROR", "응답 형식 오류", _request_id(response))
-        if expect_contract and response.get("contractFingerprint") != self.contract_fingerprint:
+        expected = self.contract_fingerprint if fingerprint is ... else fingerprint
+        if expect_contract and response.get("contractFingerprint") != expected:
             raise AipError("WIRE.CONTRACT_MISMATCH", "고정한 계약과 서버 계약이 다름", _request_id(response))
         return response
 
@@ -996,7 +997,11 @@ class Client:
     def _managed(self, path: str, body: dict) -> dict:
         self._ensure_principal()
         self._ensure_contract()
-        return self._checked(self._post(path, body), expect_contract=True)
+        # Mutations can already have committed when a synchronous transport
+        # reenters discovery. Check their receipt against the sent contract,
+        # not whichever contract the client has adopted since then.
+        fingerprint = self.contract_fingerprint
+        return self._checked(self._post(path, body), expect_contract=True, fingerprint=fingerprint)
 
     def _managed_read(self, path: str, body: dict, generation: int, *, operations: bool = False) -> dict:
         raw = self._scoped_read_reply(path, body, generation, operations=operations)
@@ -1067,13 +1072,21 @@ class _Jobs:
                         require_typed_receipt=descriptor is not None and descriptor.get("lifetime") == "durable")
 
     def _lookup_run(self, path: str, id: str, generation: Optional[int] = None) -> dict:
-        reply = (self._client._managed(path, {"id": id}) if generation is None
-                 else self._client._managed_read(path, {"id": id}, generation))
+        if generation is None:
+            self._client._ensure_principal()
+            self._client._ensure_contract()
+            # Discovery and renewal replace the catalog, never mutate it in
+            # place. Preserve the dispatch-time validation for cancel receipts.
+            operations = self._client._operations
+            reply = self._client._managed(path, {"id": id})
+        else:
+            reply = self._client._managed_read(path, {"id": id}, generation)
+            operations = self._client._operations
         run = _job_run(reply, expected_id=id)
         # Respect pinned-fingerprint clients that have not requested discovery.
         # Once descriptors are available, a receipt must bind to that catalog.
-        if self._client._operations:
-            descriptor = self._client._operations.get(run.get("operation"))
+        if operations:
+            descriptor = operations.get(run.get("operation"))
             if descriptor is None or descriptor.get("lifetime") == "sync":
                 raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job operation", _request_id(reply))
             if descriptor.get("lifetime") == "durable":

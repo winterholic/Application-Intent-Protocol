@@ -942,6 +942,63 @@ class PythonSdkTest(unittest.TestCase):
         self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
         self.assertEqual(sum(call[0] == "/capabilities" for call in server.calls), 1)
 
+    def test_cancel_receipt_uses_dispatch_catalog_after_renewal(self):
+        for malformed in (False, True):
+            with self.subTest(malformed=malformed):
+                server = FakeServer()
+                old_catalog = {"report": {"input": {}, "output": {}, "lifetime": "durable"}}
+                new_catalog = {"other": {"input": {}, "output": {}, "lifetime": "durable"}}
+                server.script("/capabilities",
+                              {"ok": True, "contractFingerprint": FP, "operations": old_catalog},
+                              {"ok": True, "contractFingerprint": OTHER, "operations": new_catalog})
+                run = {"id": "j1", "state": "CANCEL_REQUESTED"}
+                if not malformed:
+                    run.update(operation="report", attempt=1)
+                server.script("/jobs/cancel", {"ok": True, "contractFingerprint": FP, "run": run})
+
+                def transport(url, headers, body, timeout):
+                    reply = server(url, headers, body, timeout)
+                    if url.endswith("/jobs/cancel"):
+                        client.replace_session("t2")
+                        client.discover()
+                    return reply
+
+                client = connect("http://aip", "t1", transport=transport)
+                client.discover()
+                if malformed:
+                    with self.assertRaises(AipError) as failure:
+                        client.jobs.cancel("j1")
+                    self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+                else:
+                    self.assertEqual(client.jobs.cancel("j1"), run)
+                self.assertEqual(client.contract_fingerprint, OTHER)
+                self.assertEqual(set(client._operations), {"other"})
+                cancel_calls = [call for call in server.calls if call[0] == "/jobs/cancel"]
+                self.assertEqual(len(cancel_calls), 1)
+                self.assertEqual(cancel_calls[0][1]["authorization"], "Bearer t1")
+                self.assertEqual(cancel_calls[0][1]["x-aip-contract"], FP)
+
+    def test_cancel_cannot_downgrade_typed_receipt_on_renewal_without_discovery(self):
+        server = FakeServer()
+        server.script("/capabilities", {"ok": True, "contractFingerprint": FP, "operations": {
+            "report": {"input": {}, "output": {}, "lifetime": "durable"},
+        }})
+        server.script("/jobs/cancel", {"ok": True, "contractFingerprint": FP,
+                                       "run": {"id": "j1", "state": "CANCEL_REQUESTED"}})
+
+        def transport(url, headers, body, timeout):
+            reply = server(url, headers, body, timeout)
+            if url.endswith("/jobs/cancel"):
+                client.replace_session("t2")
+            return reply
+
+        client = connect("http://aip", "t1", FP, transport=transport)
+        client.discover()
+        with self.assertRaises(AipError) as failure:
+            client.jobs.cancel("j1")
+        self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+        self.assertEqual(client._operations, {})
+
     def test_legacy_job_lookup_rejects_malformed_optional_operation(self):
         server = FakeServer()
         client = connect("http://aip", "t1", FP, transport=server)
