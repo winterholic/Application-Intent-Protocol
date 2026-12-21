@@ -75,6 +75,8 @@ pub struct Due {
     /// A pending upload whose charge is held for a second look (see `Outcome::NotYetStored`).
     pub settling: bool,
     version: i64,
+    created_micros: i64,
+    lease_micros: i64,
 }
 
 /// What the store says about a due object.
@@ -459,7 +461,8 @@ impl ObjectLedger {
                     "UPDATE {0} l SET expires_at=clock_timestamp()+make_interval(secs=>$2),version=l.version+1 \
                      FROM (SELECT owner,object_id FROM {0} WHERE expires_at<=clock_timestamp() ORDER BY expires_at LIMIT $1 FOR UPDATE SKIP LOCKED) due \
                      WHERE l.owner=due.owner AND l.object_id=due.object_id \
-                     RETURNING l.owner,l.object_id,l.kind,l.upload_id,l.state,l.bytes,l.version,l.settling",
+                     RETURNING l.owner,l.object_id,l.kind,l.upload_id,l.state,l.bytes,l.version,l.settling,\
+                     (extract(epoch FROM l.created_at)*1000000)::bigint,(extract(epoch FROM l.expires_at)*1000000)::bigint",
                     self.ledger()
                 ),
                 &[&limit, &lease],
@@ -481,6 +484,8 @@ impl ObjectLedger {
                 bytes: row.get(5),
                 version: row.get(6),
                 settling: row.get(7),
+                created_micros: row.get(8),
+                lease_micros: row.get(9),
             });
         }
         Ok(due)
@@ -497,11 +502,7 @@ impl ObjectLedger {
         let tx = client.transaction().await?;
         let result = async {
             self.lock(&tx, &due.owner).await?;
-            let live = tx.query_opt(
-                &format!("SELECT 1 FROM {} WHERE owner=$1 AND object_id=$2 AND version=$3 AND expires_at>clock_timestamp() FOR UPDATE", self.ledger()),
-                &[&due.owner, &due.object_id, &due.version],
-            ).await?;
-            if live.is_none() {
+            if !self.lock_live_claim(&tx, due).await? {
                 return Ok(false);
             }
             match effect().await {
@@ -525,11 +526,28 @@ impl ObjectLedger {
             Outcome::NotYetStored { .. } => (None, None),
         };
         let tx = client.transaction().await?;
-        let result = match hold {
-            Some(hold) => self.hold_in(&tx, due, hold).await,
-            None => self.resolve_in(&tx, due, size).await,
-        };
+        let result = async {
+            self.lock(&tx, &due.owner).await?;
+            if !self.lock_live_claim(&tx, due).await? {
+                return Ok(false);
+            }
+            match hold {
+                Some(hold) => self.hold_in(&tx, due, hold).await,
+                None => self.resolve_in(&tx, due, size).await,
+            }
+        }.await;
         finish(tx, result).await
+    }
+
+    // A deleted row can be inserted again at version zero. Match the row
+    // incarnation and exact lease, not just the version counter. Keep the row
+    // locked through settlement so that it cannot change after this check.
+    async fn lock_live_claim(&self, tx: &Transaction<'_>, due: &Due) -> Result<bool, Error> {
+        let live = tx.query_opt(
+            &format!("SELECT 1 FROM {} WHERE owner=$1 AND object_id=$2 AND version=$3 AND expires_at>clock_timestamp() AND (extract(epoch FROM created_at)*1000000)::bigint=$4 AND (extract(epoch FROM expires_at)*1000000)::bigint=$5 FOR UPDATE", self.ledger()),
+            &[&due.owner, &due.object_id, &due.version, &due.created_micros, &due.lease_micros],
+        ).await?;
+        Ok(live.is_some())
     }
 
     /// Keeps the charge and moves the timer, guarded by `version` like every other resolution.
@@ -570,9 +588,15 @@ impl ObjectLedger {
     }
 
     pub async fn usage(&self, client: &Client, owner: &str) -> Result<Usage, Error> {
-        let row =
-            client.query_one(&format!("SELECT COALESCE(sum(bytes),0)::bigint,count(*) FROM {} WHERE owner=$1", self.ledger()), &[&owner]).await?;
-        Ok(Usage { bytes: row.get::<_, i64>(0) as u64, objects: row.get::<_, i64>(1) as u64 })
+        // PostgreSQL SUM(bigint) is numeric. Observed objects may exceed the
+        // configured ceiling and even i64::MAX in aggregate.
+        let row = client.query_one(
+            &format!("SELECT COALESCE(sum(bytes),0)::text,count(*) FROM {} WHERE owner=$1", self.ledger()),
+            &[&owner],
+        ).await?;
+        let bytes = row.get::<_, String>(0).parse::<u64>().map_err(|_| Error::InvalidRequest)?;
+        let objects = u64::try_from(row.get::<_, i64>(1)).map_err(|_| Error::InvalidRequest)?;
+        Ok(Usage { bytes, objects })
     }
 
     /// Records a size observed by the trusted provider HEAD, including objects that predate the ledger.
@@ -926,16 +950,14 @@ impl ObjectLedger {
     async fn check_quota(&self, tx: &Transaction<'_>, owner: &str, except: &str, extra: i64, new_object: bool) -> Result<(), Error> {
         let row = tx
             .query_one(
-                &format!("SELECT COALESCE(sum(bytes),0)::bigint,count(*) FROM {} WHERE owner=$1 AND object_id<>$2", self.ledger()),
-                &[&owner, &except],
+                &format!("SELECT COALESCE(sum(bytes),0)+$3::bigint > $4::bigint,count(*) FROM {} WHERE owner=$1 AND object_id<>$2", self.ledger()),
+                &[&owner, &except, &extra, &(self.max_bytes as i64)],
             )
             .await?;
-        let others: i64 = row.get(0);
-        let objects: i64 = row.get(1);
-        let max_bytes = self.max_bytes as i64;
-        let total = others.checked_add(extra).ok_or(Error::QuotaExceeded)?;
-        let count = objects + i64::from(new_object);
-        if total > max_bytes || (new_object && count as u64 > self.max_objects as u64) {
+        let over_bytes: bool = row.get(0);
+        let objects = u64::try_from(row.get::<_, i64>(1)).map_err(|_| Error::InvalidRequest)?;
+        let count = objects.checked_add(u64::from(new_object)).ok_or(Error::QuotaExceeded)?;
+        if over_bytes || (new_object && count > self.max_objects as u64) {
             return Err(Error::QuotaExceeded);
         }
         Ok(())

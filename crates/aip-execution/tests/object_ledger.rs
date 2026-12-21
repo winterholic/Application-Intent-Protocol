@@ -1022,3 +1022,52 @@ async fn live_provider_fence_serializes_part_reservation_without_blocking_other_
     assert_eq!(tokio::time::timeout(Duration::from_secs(5), reservation).await.unwrap().unwrap(), Err(Error::NotFound));
     assert_eq!(ledger.usage(&db.client, "alice").await.unwrap(), Usage { bytes: 0, objects: 0 });
 }
+
+#[tokio::test]
+async fn old_claim_cannot_settle_a_recreated_object_at_the_same_version() {
+    let mut db = Db::new().await;
+    let ledger = db.ledger(10 * MIB, 100);
+    ledger.reserve_put(&mut db.client, "alice", "same", MIB, 600).await.unwrap();
+    db.expire_all().await;
+    let old = ledger.claim_due(&mut db.client, 1, 300).await.unwrap().remove(0);
+    assert!(ledger.resolve(&mut db.client, &old, Outcome::Absent).await.unwrap());
+    ledger.reserve_put(&mut db.client, "alice", "same", 2 * MIB, 600).await.unwrap();
+    // Force distinct row incarnation even on a coarse clock.
+    db.client.batch_execute(&format!("UPDATE {}.aip_object_ledger SET created_at=clock_timestamp()+interval '1 second'", db.schema)).await.unwrap();
+    db.expire_all().await;
+    let new = ledger.claim_due(&mut db.client, 1, 300).await.unwrap().remove(0);
+    assert_eq!(db.row("alice", "same").await.unwrap().2, 1);
+    assert!(!ledger.resolve(&mut db.client, &old, Outcome::Absent).await.unwrap());
+    assert!(!ledger.resolve(&mut db.client, &old, Outcome::Stored(1)).await.unwrap());
+    assert!(!ledger.reconcile_claim_with(&mut db.client, &old, || async {
+        panic!("old incarnation must not contact provider");
+    }).await.unwrap());
+    assert!(ledger.resolve(&mut db.client, &new, Outcome::Stored(2 * MIB)).await.unwrap());
+    assert_eq!(ledger.usage(&db.client, "alice").await.unwrap().bytes, 2 * MIB);
+}
+
+#[tokio::test]
+async fn expired_claim_without_replacement_cannot_settle() {
+    let mut db = Db::new().await;
+    let ledger = db.ledger(100, 10);
+    ledger.reserve_put(&mut db.client, "alice", "same", 40, 600).await.unwrap();
+    db.expire_all().await;
+    let old = ledger.claim_due(&mut db.client, 1, 300).await.unwrap().remove(0);
+    db.expire_all().await;
+    assert!(!ledger.resolve(&mut db.client, &old, Outcome::Absent).await.unwrap());
+    assert_eq!(ledger.usage(&db.client, "alice").await.unwrap().bytes, 40);
+}
+
+#[tokio::test]
+async fn observed_usage_above_signed_bigint_is_counted_without_quota_overflow() {
+    let mut db = Db::new().await;
+    let ledger = db.ledger(i64::MAX as u64, 10);
+    ledger.adopt_object(&mut db.client, "alice", "large-a", i64::MAX as u64).await.unwrap();
+    ledger.adopt_object(&mut db.client, "alice", "large-b", 2).await.unwrap();
+    assert_eq!(ledger.usage(&db.client, "alice").await.unwrap().bytes, i64::MAX as u64 + 2);
+    assert_eq!(ledger.reserve_put(&mut db.client, "alice", "new", 1, 600).await, Err(Error::QuotaExceeded));
+    ledger.adopt_object(&mut db.client, "alice", "large-c", i64::MAX as u64).await.unwrap();
+    ledger.adopt_object(&mut db.client, "alice", "large-d", 1).await.unwrap();
+    assert!(ledger.usage(&db.client, "alice").await.is_err(), "usage above u64 is not truncated");
+    assert_eq!(ledger.reserve_put(&mut db.client, "alice", "new", 1, 600).await, Err(Error::QuotaExceeded));
+}
