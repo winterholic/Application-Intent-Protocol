@@ -1029,14 +1029,20 @@ class Client:
 _JOB_STATES = {"QUEUED", "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED", "FAILED", "CANCELLED"}
 
 
+def _job_text(value: Any) -> bool:
+    # Older Python callers use opaque job identifiers. Keep that compatibility
+    # while rejecting values that cannot be meaningful wire identifiers.
+    return isinstance(value, str) and bool(value.strip()) and "\0" not in value and _unicode_scalar_text(value)
+
+
 def _job_run(reply: dict, expected_id: Optional[str] = None, expected_operation: Optional[str] = None,
              require_state: bool = True, require_typed_receipt: bool = False) -> dict:
     run = reply.get("run")
-    if not isinstance(run, dict) or not isinstance(run.get("id"), str) or not run["id"]:
+    if not isinstance(run, dict) or not _job_text(run.get("id")):
         raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job response", _request_id(reply))
     state = run.get("state", run.get("status"))
     if ((expected_id is not None and run["id"] != expected_id)
-            or ("operation" in run and (not isinstance(run["operation"], str) or not run["operation"]))
+            or ("operation" in run and not _job_text(run["operation"]))
             or (expected_operation is not None and (require_typed_receipt or "operation" in run)
                 and run.get("operation") != expected_operation)
             or ((require_state or require_typed_receipt or "state" in run or "status" in run)
@@ -1056,7 +1062,10 @@ class _Jobs:
     def enqueue(self, operation: str, input: dict, key: str, delay_ms: int = 0) -> dict:
         if not _valid_request_key(key) or type(delay_ms) is not int or not 0 <= delay_ms <= 86_400_000:
             raise AipError("WIRE.BAD_VALUE", "Invalid job key or delay")
-        snapshot = copy.deepcopy(input)
+        if not _job_text(operation) or not isinstance(input, dict):
+            raise AipError("WIRE.BAD_VALUE", "Invalid job operation or input")
+        # Validate and snapshot before any authentication or discovery request.
+        snapshot = json.loads(_encode_request(input))
         self._client._ensure_principal()
         self._client._ensure_contract()
         self._client._ensure_operations()
@@ -1072,6 +1081,8 @@ class _Jobs:
                         require_typed_receipt=descriptor is not None and descriptor.get("lifetime") == "durable")
 
     def _lookup_run(self, path: str, id: str, generation: Optional[int] = None) -> dict:
+        if not _job_text(id):
+            raise AipError("WIRE.BAD_VALUE", "Invalid job id")
         if generation is None:
             self._client._ensure_principal()
             self._client._ensure_contract()
@@ -1100,6 +1111,8 @@ class _Jobs:
         return self._lookup_run("/jobs/cancel", id)
 
     def result(self, id: str) -> Any:
+        if not _job_text(id):
+            raise AipError("WIRE.BAD_VALUE", "Invalid job id")
         reply = self._client._managed_read("/jobs/result", {"id": id},
                                            self._client._session_generation, operations=True)
         operation = reply.get("operation")
@@ -1109,7 +1122,7 @@ class _Jobs:
         typed_catalog = bool(self._client._operations)
         if ("output" not in reply
                 or ((typed_catalog or "id" in reply) and ("id" not in reply or reply["id"] != id))
-                or ((typed_catalog or "operation" in reply) and not isinstance(operation, str))):
+                or ((typed_catalog or "operation" in reply) and not _job_text(operation))):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job result response", _request_id(reply))
         descriptor = self._client._operations.get(operation) if isinstance(operation, str) else None
         if descriptor is not None:
@@ -1147,6 +1160,13 @@ class _Jobs:
                 time.sleep(min(interval, remaining))
             except OverflowError:
                 raise AipError("WIRE.BAD_VALUE", "Invalid job wait timing") from None
+            self._client._check_scope(generation)
+            # Return the last observation if the polling budget has expired.
+            # In particular, do not start another HTTP request after sleeping
+            # until the deadline. An in-flight HTTP request still has its own
+            # transport timeout.
+            if time.monotonic() >= deadline:
+                return run
 
 
 _MAX_MANAGED_FILE_BYTES = 768 * 1024 - 1024

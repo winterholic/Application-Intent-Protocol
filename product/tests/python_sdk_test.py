@@ -754,6 +754,8 @@ class PythonSdkTest(unittest.TestCase):
         server = FakeServer()
         client = connect("http://aip", "t1", FP, transport=server)
         for bad in (None, {"id": "other", "state": "RUNNING"}, {"id": "j1", "state": "invalid"},
+                    {"id": "j1", "state": "RUNNING", "operation": " "},
+                    {"id": "j1", "state": "RUNNING", "operation": "x\0y"},
                     {"id": "j1", "state": []}, {"id": "j1", "state": "RUNNING", "status": "SUCCEEDED"},
                     {"id": "j1", "state": "RUNNING", "attempt": True}):
             for route, method in (("/jobs/status", client.jobs.status), ("/jobs/cancel", client.jobs.cancel)):
@@ -770,6 +772,37 @@ class PythonSdkTest(unittest.TestCase):
                 client.jobs.wait("j1", timeout=timeout, interval=interval)
             self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
         self.assertEqual(len(server.calls), before)
+
+    def test_job_invalid_input_and_identity_never_dispatch(self):
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        for bad in (None, [], {}, 1, "", " ", "x\0y", "\ud800"):
+            for call in (lambda: client.jobs.enqueue(bad, {}, key="valid"),
+                         lambda: client.jobs.status(bad),
+                         lambda: client.jobs.cancel(bad),
+                         lambda: client.jobs.result(bad),
+                         lambda: client.jobs.wait(bad, timeout=0)):
+                with self.assertRaises(AipError) as failure:
+                    call()
+                self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+        cycle = {}
+        cycle["self"] = cycle
+        for bad in (None, [], {"x": float("inf")}, {"x": "\ud800"}, cycle, {1: "bad"}):
+            with self.assertRaises(AipError) as failure:
+                client.jobs.enqueue("report", bad, key="valid")
+            self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+        self.assertEqual(server.calls, [])
+
+    def test_job_wait_does_not_poll_again_after_sleep_exhausts_budget(self):
+        from unittest.mock import patch
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        run = {"id": "j1", "state": "RUNNING"}
+        server.script("/jobs/status", {"ok": True, "contractFingerprint": FP, "run": run})
+        with patch("time.monotonic", side_effect=[100.0, 100.1, 101.0]), patch("time.sleep") as sleep:
+            self.assertEqual(client.jobs.wait("j1", timeout=1, interval=2), run)
+        self.assertAlmostEqual(sleep.call_args.args[0], 0.9)
+        self.assertEqual(sum(call[0] == "/jobs/status" for call in server.calls), 1)
 
     def test_job_wait_stops_at_session_renewal_between_polls(self):
         from unittest.mock import patch
