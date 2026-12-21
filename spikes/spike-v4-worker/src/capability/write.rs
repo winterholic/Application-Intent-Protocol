@@ -189,18 +189,7 @@ fn write_failure(error: &mongodb::error::Error) -> Reject {
             return reject("WIRE.CONFLICT", "Mongo 고유 키 충돌");
         }
     }
-    reject("WIRE.EFFECT_UNKNOWN", "Mongo write outcome unconfirmed")
-}
-
-// Once a mutation future has been entered, a missing response does not prove refusal.
-fn write_timeout(dispatched: bool, message: &str) -> Reject {
-    reject(if dispatched { "WIRE.EFFECT_UNKNOWN" } else { "WIRE.ADAPTER_UNAVAILABLE" }, message)
-}
-
-#[test]
-fn write_timeout_distinguishes_pre_dispatch_from_uncertain_effect() {
-    assert_eq!(write_timeout(false, "timeout").code, "WIRE.ADAPTER_UNAVAILABLE");
-    assert_eq!(write_timeout(true, "timeout").code, "WIRE.EFFECT_UNKNOWN");
+    reject("WIRE.ADAPTER_UNAVAILABLE", "Mongo 쓰기 실패")
 }
 
 fn document_value(document: Document) -> Result<Value, Reject> {
@@ -370,13 +359,11 @@ impl MongoDriverCapability {
         };
         let coll = self.client.database(&self.database).collection::<Document>(collection);
         let compensate = wants_compensation(input)?;
-        let mut dispatched = false;
         tokio::time::timeout(self.timeout, async {
             match command {
                 "insert_one" => {
                     input_keys(input, &["command", "document", "compensate"])?;
                     let document = self.check_write_document(collection, input.get("document").unwrap_or(&Value::Null), principal)?;
-                    dispatched = true;
                     let result = coll.insert_one(document).await.map_err(|e| write_failure(&e))?;
                     let id = acknowledged_write_value(doc! {"_id": result.inserted_id})?["_id"].clone();
                     let compensation = compensate.then(|| json!({"op": "delete", "filter": {"_id": id.clone()}}));
@@ -397,7 +384,6 @@ impl MongoDriverCapability {
                     } else {
                         None
                     };
-                    dispatched = true;
                     let (value, written_id) = if command == "update_one" {
                         let result = coll.update_one(filter.clone(), update).upsert(upsert).await.map_err(|e| write_failure(&e))?;
                         let upserted = match result.upserted_id {
@@ -440,7 +426,6 @@ impl MongoDriverCapability {
                     } else {
                         None
                     };
-                    dispatched = true;
                     let result = coll.delete_one(filter).await.map_err(|e| write_failure(&e))?;
                     let compensation = (result.deleted_count > 0).then(|| previous.map(acknowledged_write_value)).flatten().transpose()?;
                     Ok(EffectOutcome {
@@ -452,7 +437,7 @@ impl MongoDriverCapability {
             }
         })
         .await
-        .map_err(|_| write_timeout(dispatched, "Mongo write timeout"))?
+        .map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Mongo write timeout"))?
     }
 
     /// Replays one undo record produced by [`Self::write_effect`]. The record is the server's own, never an extension's input.
@@ -585,8 +570,7 @@ impl RedisDriverCapability {
             .map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis capacity timeout"))?
             .map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis capability가 종료됨"))?;
         let mut con = self.manager.clone();
-        let unavailable = |_: redis::RedisError| reject("WIRE.EFFECT_UNKNOWN", "Redis write outcome unconfirmed");
-        let mut dispatched = false;
+        let unavailable = |_: redis::RedisError| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis write failed");
         let work = async {
             // Pre-image of a string key (value and remaining time) so that a rollback can put it back.
             let preimage = async |con: &mut redis::aio::ConnectionManager| -> Result<Value, Reject> {
@@ -603,13 +587,11 @@ impl RedisDriverCapability {
                 "set_ex" => {
                     let (value, ttl) = (redis_value(input)?, bounded_ttl(input)?);
                     let previous = if compensate { Some(preimage(&mut con).await?) } else { None };
-                    dispatched = true;
                     redis::cmd("SET").arg(key).arg(value).arg("EX").arg(ttl).exec_async(&mut con).await.map_err(unavailable)?;
                     Ok(EffectOutcome { value: json!({"set": true}), compensation: previous })
                 }
                 "set_nx_ex" => {
                     let (value, ttl) = (redis_value(input)?, bounded_ttl(input)?);
-                    dispatched = true;
                     let set: Option<String> =
                         redis::cmd("SET").arg(key).arg(value).arg("NX").arg("EX").arg(ttl).query_async(&mut con).await.map_err(unavailable)?;
                     let created = set.is_some();
@@ -621,20 +603,17 @@ impl RedisDriverCapability {
                 }
                 "del" => {
                     let previous = if compensate { Some(preimage(&mut con).await?) } else { None };
-                    dispatched = true;
                     let removed: u64 = redis::cmd("DEL").arg(key).query_async(&mut con).await.map_err(unavailable)?;
                     Ok(EffectOutcome { value: json!({"deleted": removed}), compensation: previous.filter(|_| removed > 0) })
                 }
                 "getdel" => {
                     let previous = if compensate { Some(preimage(&mut con).await?) } else { None };
-                    dispatched = true;
                     let value: Option<String> = redis::cmd("GETDEL").arg(key).query_async(&mut con).await.map_err(unavailable)?;
                     let compensation = previous.filter(|_| value.is_some());
                     Ok(EffectOutcome { value: json!({"value": value}), compensation })
                 }
                 "incr_expire" => {
                     let ttl = bounded_ttl(input)?;
-                    dispatched = true;
                     let value: i64 = redis::cmd("EVAL")
                         .arg("local n=redis.call('INCR',KEYS[1]); redis.call('EXPIRE',KEYS[1],ARGV[1]); return n")
                         .arg(1)
@@ -647,7 +626,6 @@ impl RedisDriverCapability {
                 }
                 "expire" => {
                     let ttl = bounded_ttl(input)?;
-                    dispatched = true;
                     let applied: bool = redis::cmd("EXPIRE").arg(key).arg(ttl).query_async(&mut con).await.map_err(unavailable)?;
                     Ok(EffectOutcome { value: json!({"applied": applied}), compensation: None })
                 }
@@ -670,7 +648,6 @@ impl RedisDriverCapability {
                         arguments.push(text);
                     }
                     // One script: the old hash is replaced as a whole, so a reader never sees a half-built category cache.
-                    dispatched = true;
                     redis::cmd("EVAL")
                         .arg("redis.call('DEL',KEYS[1]); for i=2,#ARGV,2 do redis.call('HSET',KEYS[1],ARGV[i],ARGV[i+1]) end; redis.call('EXPIRE',KEYS[1],ARGV[1]); return 1")
                         .arg(1)
@@ -689,7 +666,6 @@ impl RedisDriverCapability {
                         _ => return Err(reject("WIRE.BAD_VALUE", "max_len은 1 이상 10000 이하여야 함")),
                     };
                     let ttl = bounded_ttl(input)?;
-                    dispatched = true;
                     redis::cmd("EVAL")
                         .arg("redis.call('LPUSH',KEYS[1],ARGV[1]); redis.call('LTRIM',KEYS[1],0,ARGV[2]-1); redis.call('EXPIRE',KEYS[1],ARGV[3]); return 1")
                         .arg(1)
@@ -704,7 +680,7 @@ impl RedisDriverCapability {
                 }
             }
         };
-        tokio::time::timeout(self.timeout, work).await.map_err(|_| write_timeout(dispatched, "Redis write timeout"))?
+        tokio::time::timeout(self.timeout, work).await.map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis write timeout"))?
     }
 
     pub(crate) async fn compensate_effect(&self, key: &str, record: &Value) -> Result<(), Reject> {

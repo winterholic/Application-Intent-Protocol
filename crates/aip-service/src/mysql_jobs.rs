@@ -1659,6 +1659,15 @@ fn retryable_native_unknown() -> Value {
     json!({"code":"WIRE.ADAPTER_UNAVAILABLE","retryableNativeUnknown":true})
 }
 
+// Only the explicitly recorded transport-recovery marker can reopen a
+// native write. PENDING may be a crash or a known lost receipt whose
+// terminal error was never persisted; an unmarked UNKNOWN is not permission.
+fn native_uncertain_resendable(state: &str, result: Option<&str>, op: &str, input: &Value) -> bool {
+    state == "UNKNOWN"
+        && result.and_then(|raw| serde_json::from_str::<Value>(raw).ok()).is_some_and(|value| value == retryable_native_unknown())
+        && spike_v4_worker::external_write_is_repeatable(op, input)
+}
+
 fn pure_nested_operation(operation: &Value) -> bool {
     spike_v6_transport::relational_jobs::pure_nested_operation(operation)
 }
@@ -1880,7 +1889,7 @@ impl JobHost {
             } else {
                 // A nested job reruns its steps; a webhook dedupes and a query only reads.
                 // Other uncertain writes cannot be repeated under this contract.
-                let resendable = op == "jobs" || webhook || query || spike_v4_worker::external_write_is_repeatable(op, input);
+                let resendable = op == "jobs" || webhook || query || native_uncertain_resendable(&state, result.as_deref(), op, input);
                 if !resendable {
                     return Err("WIRE.EFFECT_UNKNOWN");
                 }
@@ -2238,6 +2247,25 @@ impl JobHost {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn native_uncertain_replay_requires_the_exact_recovery_marker_and_repeatable_command() {
+        let repeatable = json!({"command":"set_ex","value":"v","ttl_seconds":60});
+        let marker = super::retryable_native_unknown().to_string();
+        assert!(super::native_uncertain_resendable("UNKNOWN", Some(&marker), "redis", &repeatable));
+        for (state, result) in [
+            ("PENDING", None),
+            ("PENDING", Some(marker.as_str())),
+            ("UNKNOWN", None),
+            ("UNKNOWN", Some("{}")),
+            ("UNKNOWN", Some("{")),
+            ("UNKNOWN", Some(r#"{"code":"WIRE.ADAPTER_UNAVAILABLE","retryableNativeUnknown":true,"extra":true}"#)),
+        ] {
+            assert!(!super::native_uncertain_resendable(state, result, "redis", &repeatable));
+        }
+        assert!(!super::native_uncertain_resendable("UNKNOWN", Some(&marker), "redis", &json!({"command":"incr_expire"})));
+        assert!(!super::native_uncertain_resendable("UNKNOWN", Some(&marker), "mongo", &json!({"command":"delete_one","filter":{"video_id":"1"}})));
+    }
+
     #[test]
     fn effect_receipt_decoding_preserves_json_null_but_rejects_corrupt_storage() {
         assert_eq!(super::decode_effect_receipt("SUCCEEDED", Some("null")), Ok(serde_json::Value::Null));
@@ -3655,7 +3683,7 @@ operation job cacheJob {
                 return Err(Reject { code: "WIRE.BAD_VALUE", msg: "refused".into() });
             }
             self.writes.lock().unwrap().push((resource.to_string(), input.clone()));
-            if input["command"] == "find_one_and_update" && input["filter"]["_id"] == "receipt-failure" {
+            if input["filter"]["_id"] == "receipt-failure" {
                 return Err(Reject { code: "WIRE.EFFECT_UNKNOWN", msg: "write acknowledged, receipt unavailable".into() });
             }
             if self.down.load(Ordering::SeqCst) {
@@ -3958,8 +3986,10 @@ operation job cacheJob {
         MysqlJobs::commit(fenced).await.unwrap();
 
         // A post-mutation receipt failure is not a definite refusal and cannot reopen the key.
+        // Even an otherwise convergent command must not reopen an
+        // unmarked PENDING row left by a known receipt failure.
         let lost_receipt =
-            json!({"key":"lost-receipt","command":"find_one_and_update","filter":{"_id":"receipt-failure"},"update":{"$set":{"video_id":"1"}}});
+            json!({"key":"lost-receipt","command":"update_one","filter":{"_id":"receipt-failure"},"update":{"$set":{"video_id":"1"}}});
         let before = written();
         let failed_before = count("FAILED").await;
         assert_eq!(host.dispatch("mongo", "docs", &lost_receipt).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");

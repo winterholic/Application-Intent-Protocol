@@ -232,6 +232,15 @@ impl ExternalEffects {
                 Ok(outcome.value)
             }
             Err(error) => {
+                // Native durable jobs distinguish transport failures (eligible
+                // for their narrow convergence policy) from lost receipts.
+                // A synchronous saga has no such retry contract; either may
+                // have changed the provider and must not be a clean refusal.
+                let error = if error.code == "WIRE.ADAPTER_UNAVAILABLE" && crate::is_external_write(kind, input) {
+                    reject("WIRE.EFFECT_UNKNOWN", "external write outcome unconfirmed")
+                } else {
+                    error
+                };
                 let step = &mut self.steps[index];
                 step.state = if error.code == "WIRE.EFFECT_UNKNOWN" { StepState::Stuck } else { StepState::Failed };
                 step.completed_at = now();
@@ -425,6 +434,9 @@ mod tests {
                 if key == "lost-receipt" {
                     return Err(reject("WIRE.EFFECT_UNKNOWN", "write receipt lost"));
                 }
+                if key == "lost-transport" {
+                    return Err(reject("WIRE.ADAPTER_UNAVAILABLE", "connection lost"));
+                }
                 if key == "interrupted" {
                     std::future::pending::<()>().await;
                 }
@@ -572,7 +584,7 @@ mod tests {
 
     #[tokio::test]
     async fn unconfirmed_write_is_not_rolled_back_as_clean_or_replayed() {
-        for key in ["lost-receipt", "interrupted"] {
+        for key in ["lost-receipt", "lost-transport", "interrupted"] {
             let script = Arc::new(Script::default());
             let mut effects = effects(&script);
             let input = json!({"command": "set_nx_ex", "compensate": true});
