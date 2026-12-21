@@ -306,11 +306,15 @@ pub(crate) async fn control(rt: &Runtime, facts: &Value, wire: IdWire, session: 
     let postflight = if session.remaining_ms() == 0 { Err("WIRE.TOKEN_EXPIRED") } else { validate_owner(rt, facts, wire, session).await };
     if let Err(code) = postflight {
         if path == "/objects/multipart/start" && response["ok"] == true {
-            if let Some(upload) = parse_upload(&json!({"id":response["id"],"uploadId":response["uploadId"]})) {
-                let _ = store.abort_multipart(&upload).await;
-                if let Ok(mut db) = connect(rt).await {
-                    let _ = ledger.abort_multipart(&mut db, &owner, &upload.key.to_string(), &upload.upload_id).await;
-                }
+            // The start succeeded and is tracked. A failed or ambiguous
+            // provider abort must not drop its reservation. Use the same
+            // fenced cancellation and second-look policy as an explicit abort.
+            let cleanup = multipart_abort_with_ledger(
+                rt, &ledger, &owner, &store,
+                &json!({"id":response["id"],"uploadId":response["uploadId"]}),
+            ).await;
+            if cleanup["ok"] != true {
+                eprintln!("{}", json!({"event":"object_multipart_postflight_cleanup_failed","code":cleanup["code"]}));
             }
         }
         return failure(code);
@@ -422,8 +426,12 @@ async fn multipart_start_with_ledger(rt: &Runtime, ledger: &ObjectLedger, owner:
     match recorded {
         Ok(()) => response,
         Err(code) => {
-            // The store already created the upload; without a ledger row nothing would ever clean it up.
-            let _ = store.abort_multipart(&upload).await;
+            // A rejected or unknown ledger commit can leave a remote
+            // upload without a confirmed tracking row. Try compensation;
+            // an unacknowledged abort still needs provider lifecycle cleanup.
+            if !matches!(store.abort_multipart(&upload).await, Ok(()) | Err(ObjectError::NotFound)) {
+                eprintln!("{}", json!({"event":"object_multipart_start_compensation_failed","code":code}));
+            }
             failure(code)
         }
     }

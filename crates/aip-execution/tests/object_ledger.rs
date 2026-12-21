@@ -1016,6 +1016,37 @@ async fn multipart_effect_fences_other_owner_and_preserves_unknown_charge() {
 }
 
 #[tokio::test]
+async fn multipart_cleanup_without_completion_authority_preserves_uncertain_reservation() {
+    let mut db = Db::new().await;
+    let ledger = db.ledger(10 * MIB, 100);
+    ledger.start_multipart(&mut db.client, "alice", "cleanup", "up", 3600).await.unwrap();
+    ledger.reserve_part(&mut db.client, "alice", "cleanup", "up", 1, MIB, 3600).await.unwrap();
+    // The postflight cleanup uses the explicit abort path, which permits
+    // cleanup without completion authority but never assumes remote success.
+    ledger.multipart_effect(&mut db.client, "alice", "cleanup", "up", false, || async {
+        ((), MultipartEffect::Keep)
+    }).await.unwrap();
+    assert_eq!(ledger.usage(&db.client, "alice").await.unwrap(), Usage { bytes: MIB, objects: 1 });
+    assert!(ledger.claim_due(&mut db.client, 1, 60).await.unwrap().is_empty());
+    ledger.multipart_effect(&mut db.client, "alice", "cleanup", "up", false, || async {
+        ((), MultipartEffect::Missing)
+    }).await.unwrap();
+    let due = ledger.claim_due(&mut db.client, 1, 60).await.unwrap().remove(0);
+    assert!(ledger.resolve(&mut db.client, &due, Outcome::NotYetStored { hold_secs: HOLD }).await.unwrap());
+    assert_eq!(ledger.usage(&db.client, "alice").await.unwrap().bytes, MIB);
+    // Repeated missing aborts must not shorten the second-look hold.
+    ledger.multipart_effect(&mut db.client, "alice", "cleanup", "up", false, || async {
+        ((), MultipartEffect::Missing)
+    }).await.unwrap();
+    assert!(ledger.claim_due(&mut db.client, 1, 60).await.unwrap().is_empty());
+    db.expire_all().await;
+    let due = ledger.claim_due(&mut db.client, 1, 60).await.unwrap().remove(0);
+    assert!(ledger.resolve(&mut db.client, &due, Outcome::Stored(2 * MIB)).await.unwrap());
+    assert_eq!(ledger.usage(&db.client, "alice").await.unwrap(), Usage { bytes: 2 * MIB, objects: 1 });
+    assert_eq!(db.part_rows().await, 0);
+}
+
+#[tokio::test]
 async fn live_provider_fence_serializes_part_reservation_without_blocking_other_owners() {
     use tokio::sync::oneshot;
     use std::time::Duration;
