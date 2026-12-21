@@ -716,33 +716,7 @@ impl AuthenticatorImpl {
             .map_err(|_| AuthError::Unavailable)?;
         lookup.finish().await;
         let row = row.ok_or(AuthError::Invalid)?;
-        let actor_id: i64 = row.try_get(0).map_err(|_| AuthError::Unavailable)?;
-        let enabled: bool = row.try_get(1).map_err(|_| AuthError::Unavailable)?;
-        let min_iat: i64 = row.try_get(2).map_err(|_| AuthError::Unavailable)?;
-        if !enabled || claims.issued_at < min_iat {
-            return Err(AuthError::Invalid);
-        }
-        let grant = spike_v6_transport::auth::DurablePrincipal {
-            issuer: claims.issuer,
-            subject: claims.subject,
-            actor_id,
-            issued_at: claims.issued_at,
-            min_iat,
-        };
-        let public_id = if self.actor_resource_sql.is_some() {
-            Some(row.try_get::<_, Option<String>>(3).map_err(|_| AuthError::Unavailable)?.ok_or(AuthError::Invalid)?)
-        } else {
-            None
-        };
-        spike_v6_transport::auth::Session::new_durable(grant, claims.expires_at)
-            .map(|mut session| {
-                session.actor_resource_id = public_id;
-                session
-            })
-            .map_err(|error| match error {
-                spike_v6_transport::auth::AuthError::Expired => AuthError::Expired,
-                _ => AuthError::Invalid,
-            })
+        self.session_from_principal_row(&row, &claims, None)
     }
 
     pub async fn provision_or_session_for(&self, token: &str) -> Result<spike_v6_transport::auth::Session, AuthError> {
@@ -784,33 +758,7 @@ impl AuthenticatorImpl {
 
         if let Some(row) = existing {
             lookup.finish().await;
-            let actor_id: i64 = row.try_get(0).map_err(|_| AuthError::Unavailable)?;
-            let enabled: bool = row.try_get(1).map_err(|_| AuthError::Unavailable)?;
-            let min_iat: i64 = row.try_get(2).map_err(|_| AuthError::Unavailable)?;
-            if !enabled || claims.issued_at < min_iat {
-                return Err(AuthError::Invalid);
-            }
-            let grant = spike_v6_transport::auth::DurablePrincipal {
-                issuer: claims.issuer,
-                subject: claims.subject,
-                actor_id,
-                issued_at: claims.issued_at,
-                min_iat,
-            };
-            let public_id = if self.actor_resource_sql.is_some() {
-                Some(row.try_get::<_, Option<String>>(3).map_err(|_| AuthError::Unavailable)?.ok_or(AuthError::Invalid)?)
-            } else {
-                None
-            };
-            return spike_v6_transport::auth::Session::new_durable(grant, claims.expires_at)
-                .map(|mut session| {
-                    session.actor_resource_id = public_id;
-                    session
-                })
-                .map_err(|error| match error {
-                    spike_v6_transport::auth::AuthError::Expired => AuthError::Expired,
-                    _ => AuthError::Invalid,
-                });
+            return self.session_from_principal_row(&row, &claims, None);
         }
 
         if tokio::time::timeout(DB_TIMEOUT, db.batch_execute("BEGIN")).await.map_err(|_| AuthError::Unavailable)?.is_err() {
@@ -845,37 +793,20 @@ impl AuthenticatorImpl {
                 return Err(AuthError::Unavailable);
             }
             lookup.finish().await;
-            let actor_id: i64 = row.try_get(0).map_err(|_| AuthError::Unavailable)?;
-            let enabled: bool = row.try_get(1).map_err(|_| AuthError::Unavailable)?;
-            let min_iat: i64 = row.try_get(2).map_err(|_| AuthError::Unavailable)?;
-            if !enabled || claims.issued_at < min_iat {
-                return Err(AuthError::Invalid);
-            }
-            let grant = spike_v6_transport::auth::DurablePrincipal {
-                issuer: claims.issuer,
-                subject: claims.subject,
-                actor_id,
-                issued_at: claims.issued_at,
-                min_iat,
-            };
-            let public_id = if self.actor_resource_sql.is_some() {
-                Some(row.try_get::<_, Option<String>>(3).map_err(|_| AuthError::Unavailable)?.ok_or(AuthError::Invalid)?)
-            } else {
-                None
-            };
-            return spike_v6_transport::auth::Session::new_durable(grant, claims.expires_at)
-                .map(|mut session| {
-                    session.actor_resource_id = public_id;
-                    session
-                })
-                .map_err(|error| match error {
-                    spike_v6_transport::auth::AuthError::Expired => AuthError::Expired,
-                    _ => AuthError::Invalid,
-                });
+            return self.session_from_principal_row(&row, &claims, None);
         }
 
+        // A token may expire while waiting for the provisioning lock.
+        // Do not create an actor for a credential that is already expired.
+        match now_secs() {
+            Ok(now) if claims.expires_at > now => {}
+            result => {
+                lookup.rollback().await;
+                return Err(if result.is_ok() { AuthError::Expired } else { AuthError::Unavailable });
+            }
+        }
         let group_sql = format!(
-            "SELECT id FROM \"{}\".\"group\" WHERE name = $1 AND admin = FALSE AND super_mod = FALSE AND mod = FALSE AND banned = FALSE AND guest = FALSE ORDER BY id ASC LIMIT 1",
+            "SELECT id FROM \"{}\".\"group\" WHERE name = $1 AND admin = FALSE AND super_mod = FALSE AND mod = FALSE AND banned = FALSE AND guest = FALSE ORDER BY id ASC LIMIT 1 FOR SHARE",
             self.schema
         );
         let group_row =
@@ -903,9 +834,13 @@ impl AuthenticatorImpl {
         let insert_user_res = tokio::time::timeout(DB_TIMEOUT, db.query_one(&user_sql, &[&username, &email, &group_id, &activated])).await;
         let user_row = match insert_user_res {
             Ok(Ok(row)) => row,
-            _ => {
+            other => {
+                let error = match other {
+                    Ok(Err(ref error)) if error.code().is_some_and(|code| code.code().starts_with("23")) => AuthError::Invalid,
+                    _ => AuthError::Unavailable,
+                };
                 lookup.rollback().await;
-                return Err(AuthError::Invalid);
+                return Err(error);
             }
         };
         let actor_id: i64 = match user_row.try_get(0) {
@@ -920,9 +855,16 @@ impl AuthenticatorImpl {
             format!("INSERT INTO \"{}\".aip_principals (issuer, subject, actor_id, enabled, min_iat) VALUES ($1, $2, $3, TRUE, $4)", self.schema);
         let insert_principal_res =
             tokio::time::timeout(DB_TIMEOUT, db.execute(&principal_sql, &[&claims.issuer, &claims.subject, &actor_id, &claims.issued_at])).await;
-        if !matches!(insert_principal_res, Ok(Ok(_))) {
-            lookup.rollback().await;
-            return Err(AuthError::Invalid);
+        match insert_principal_res {
+            Ok(Ok(1)) => {}
+            other => {
+                let error = match other {
+                    Ok(Err(ref error)) if error.code().is_some_and(|code| code.code().starts_with("23")) => AuthError::Invalid,
+                    _ => AuthError::Unavailable,
+                };
+                lookup.rollback().await;
+                return Err(error);
+            }
         }
 
         let final_row = match tokio::time::timeout(DB_TIMEOUT, db.query_one(&sql, &[&claims.issuer, &claims.subject])).await {
@@ -933,27 +875,45 @@ impl AuthenticatorImpl {
             }
         };
 
+        // Validate the exact stored binding and construct the session before
+        // committing the newly created actor and principal.
+        let session = match self.session_from_principal_row(&final_row, &claims, Some(actor_id)) {
+            Ok(session) => session,
+            Err(error) => {
+                lookup.rollback().await;
+                return Err(error);
+            }
+        };
         if !commit_succeeded(tokio::time::timeout(DB_TIMEOUT, db.batch_execute("COMMIT")).await) {
             lookup.rollback().await;
             return Err(AuthError::Unavailable);
         }
         lookup.finish().await;
+        // A commit may already be durable when the credential expires.
+        // Never return an expired session or claim that the commit rolled back.
+        if session.remaining_ms() == 0 {
+            return Err(AuthError::Expired);
+        }
+        Ok(session)
+    }
 
-        let final_actor_id: i64 = final_row.try_get(0).map_err(|_| AuthError::Unavailable)?;
-        let enabled: bool = final_row.try_get(1).map_err(|_| AuthError::Unavailable)?;
-        let min_iat: i64 = final_row.try_get(2).map_err(|_| AuthError::Unavailable)?;
-        // The stored principal is authoritative even for a newly provisioned account.
-        if !enabled || claims.issued_at < min_iat || final_actor_id != actor_id {
+    fn session_from_principal_row(
+        &self, row: &tokio_postgres::Row, claims: &VerifiedClaims, expected_actor: Option<i64>,
+    ) -> Result<spike_v6_transport::auth::Session, AuthError> {
+        let actor_id: i64 = row.try_get(0).map_err(|_| AuthError::Unavailable)?;
+        let enabled: bool = row.try_get(1).map_err(|_| AuthError::Unavailable)?;
+        let min_iat: i64 = row.try_get(2).map_err(|_| AuthError::Unavailable)?;
+        if !enabled || claims.issued_at < min_iat || expected_actor.is_some_and(|expected| expected != actor_id) {
             return Err(AuthError::Invalid);
         }
         let public_id = if self.actor_resource_sql.is_some() {
-            Some(final_row.try_get::<_, Option<String>>(3).map_err(|_| AuthError::Unavailable)?.ok_or(AuthError::Invalid)?)
+            Some(row.try_get::<_, Option<String>>(3).map_err(|_| AuthError::Unavailable)?.ok_or(AuthError::Invalid)?)
         } else {
             None
         };
         let grant = spike_v6_transport::auth::DurablePrincipal {
-            issuer: claims.issuer,
-            subject: claims.subject,
+            issuer: claims.issuer.clone(),
+            subject: claims.subject.clone(),
             actor_id,
             issued_at: claims.issued_at,
             min_iat,
@@ -1436,6 +1396,34 @@ mod tests {
         tx.batch_execute(&format!("UPDATE {schema}.aip_principals SET min_iat=2")).await.unwrap();
         assert!(matches!(auth.verify_durable_in_transaction(&grant, &tx).await, Err(AuthError::Invalid)));
         tx.rollback().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn provisioning_session_validation_rejects_wrong_actor_disabled_binding_and_expiry() {
+        let dir = tempfile::tempdir().unwrap();
+        let jwks = dir.path().join("keys.json");
+        std::fs::write(&jwks, valid_jwks()).unwrap();
+        let config = Config {
+            issuer: "https://issuer.example".into(), audience: "aip-api".into(),
+            jwks: JwksSource::File { path: jwks }, provisioning: Default::default(),
+        };
+        let mut auth = AuthenticatorImpl::new(config, "host=unused".into(), "aip_app".into()).await.unwrap();
+        let db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+        let now = now_secs().unwrap();
+        let mut claims = VerifiedClaims {
+            issuer: "https://issuer.example".into(), subject: "subject".into(),
+            issued_at: now, expires_at: now + 900, claims: Default::default(),
+        };
+        let row = db.query_one("SELECT 42::bigint,true,0::bigint,NULL::text", &[]).await.unwrap();
+        assert!(auth.session_from_principal_row(&row, &claims, Some(42)).is_ok());
+        assert!(matches!(auth.session_from_principal_row(&row, &claims, Some(43)), Err(AuthError::Invalid)));
+        let disabled = db.query_one("SELECT 42::bigint,false,0::bigint", &[]).await.unwrap();
+        assert!(matches!(auth.session_from_principal_row(&disabled, &claims, None), Err(AuthError::Invalid)));
+        auth.actor_resource_sql = Some("SELECT 1".into());
+        assert!(matches!(auth.session_from_principal_row(&row, &claims, Some(42)), Err(AuthError::Invalid)));
+        auth.actor_resource_sql = None;
+        claims.expires_at = now;
+        assert!(matches!(auth.session_from_principal_row(&row, &claims, Some(42)), Err(AuthError::Expired)));
     }
 
     #[tokio::test]
