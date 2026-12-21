@@ -923,3 +923,27 @@ async fn mysql_expiry_redacts_receipts_without_erasing_unsettled_effects() {
     assert_eq!(h.store.redrive(&mut c, &accepted.id, &"d".repeat(64)).await.unwrap(), Redrive::Expired);
     assert!(h.store.expire_payloads(&mut c).await.unwrap().is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "live: needs a dedicated MySQL/MariaDB fixture; run with -- --ignored"]
+async fn mysql_attempt_deadline_fences_reclaim_and_cancellation_checks_all_deadlines() {
+    let h = Harness::new().await;
+    let mut c = h.conn().await;
+    let job = h.store.enqueue(&mut c, run("attempt-expiry")).await.unwrap();
+    let old = h.store.claim(&mut c, "old").await.unwrap().unwrap();
+    let jobs = format!("`{META}`.`aip_jobs`");
+    h.sql(format!("UPDATE {jobs} SET attempt_deadline=DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 SECOND) WHERE id='{}'", job.id)).await;
+    assert!(!h.store.heartbeat(&mut c, &old).await.unwrap());
+    let fresh = h.store.claim(&mut c, "fresh").await.unwrap().unwrap();
+    assert_eq!(fresh.run_id, old.run_id);
+    assert!(fresh.epoch > old.epoch);
+    assert!(!h.store.finish(&mut c, &old, json!(null)).await.unwrap());
+    assert_eq!(h.store.cancel(&mut c, &job.id, "owner-1").await.unwrap().unwrap().state, "CANCEL_REQUESTED");
+    h.sql(format!("UPDATE {jobs} SET run_deadline=DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 SECOND) WHERE id='{}'", job.id)).await;
+    assert!(!h.store.acknowledge_cancel(&mut c, &fresh).await.unwrap());
+    assert!(!h.store.reject_cancel(&mut c, &fresh, "late").await.unwrap());
+    assert!(h.store.claim(&mut c, "other").await.unwrap().is_none());
+    let status = h.store.status(&mut c, &job.id, "owner-1").await.unwrap().unwrap();
+    assert_eq!(status.state, "FAILED");
+    assert_eq!(status.error.as_deref(), Some("WIRE.CANCELLATION_UNCONFIRMED"));
+}

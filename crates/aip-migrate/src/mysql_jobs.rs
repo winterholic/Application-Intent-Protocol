@@ -259,8 +259,8 @@ impl MysqlJobStore {
         let expired: Vec<String> = tx
             .query(format!(
                 "SELECT id FROM {table} WHERE (state IN ('QUEUED', 'RUNNING') AND run_deadline <= UTC_TIMESTAMP(6)) \
-                    OR (state = 'RUNNING' AND lease_until <= UTC_TIMESTAMP(6) AND attempt >= max_attempts) \
-                    OR (state = 'CANCEL_REQUESTED' AND lease_until <= UTC_TIMESTAMP(6)) \
+                    OR (state = 'RUNNING' AND (lease_until <= UTC_TIMESTAMP(6) OR attempt_deadline <= UTC_TIMESTAMP(6)) AND attempt >= max_attempts) \
+                    OR (state = 'CANCEL_REQUESTED' AND (lease_until <= UTC_TIMESTAMP(6) OR attempt_deadline <= UTC_TIMESTAMP(6) OR run_deadline <= UTC_TIMESTAMP(6))) \
                  ORDER BY run_deadline,id LIMIT 128 FOR UPDATE SKIP LOCKED"
             ))
             .await
@@ -281,7 +281,7 @@ impl MysqlJobStore {
         let candidate: Option<String> = tx
             .query_first(format!(
                 "SELECT id FROM {table} WHERE run_deadline > UTC_TIMESTAMP(6) AND attempt < max_attempts \
-                   AND ((state = 'QUEUED' AND next_run_at <= UTC_TIMESTAMP(6)) OR (state = 'RUNNING' AND lease_until <= UTC_TIMESTAMP(6))) \
+                   AND ((state = 'QUEUED' AND next_run_at <= UTC_TIMESTAMP(6)) OR (state = 'RUNNING' AND (lease_until <= UTC_TIMESTAMP(6) OR attempt_deadline <= UTC_TIMESTAMP(6)))) \
                  ORDER BY next_run_at, created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED"
             ))
             .await
@@ -295,7 +295,8 @@ impl MysqlJobStore {
                 "UPDATE {table} SET state = 'RUNNING', attempt = attempt + 1, lease_epoch = lease_epoch + 1, lease_owner = ?, \
                    attempt_deadline = LEAST(run_deadline, {timeout}), \
                    lease_until = LEAST(run_deadline, {lease}, {timeout}) \
-                 WHERE id = ?",
+                 WHERE id = ? AND run_deadline > UTC_TIMESTAMP(6) AND attempt < max_attempts \
+                   AND ((state = 'QUEUED' AND next_run_at <= UTC_TIMESTAMP(6)) OR (state = 'RUNNING' AND (lease_until <= UTC_TIMESTAMP(6) OR attempt_deadline <= UTC_TIMESTAMP(6))))",
                 timeout = after("timeout_ms"),
                 lease = after(&LEASE_MS.to_string())
             ),
@@ -303,6 +304,13 @@ impl MysqlJobStore {
         )
         .await
         .map_err(db)?;
+        // The database clock can cross the run deadline between SELECT
+        // and UPDATE even while the candidate row remains locked.
+        let changed: Option<u64> = tx.query_first("SELECT ROW_COUNT()").await.map_err(db)?;
+        if changed != Some(1) {
+            tx.commit().await.map_err(db)?;
+            return Ok(None);
+        }
         let row: Option<Row> = tx
             .exec_first(
                 format!(
@@ -338,7 +346,7 @@ impl MysqlJobStore {
 
     pub async fn heartbeat<Q: Queryable>(&self, conn: &mut Q, lease: &Lease) -> Result<bool, Error> {
         let sql =
-            format!("UPDATE {} SET lease_until = LEAST(attempt_deadline, {}) WHERE {}", self.table(), after(&LEASE_MS.to_string()), self.live());
+            format!("UPDATE {} SET lease_until = LEAST(run_deadline, attempt_deadline, {}) WHERE {}", self.table(), after(&LEASE_MS.to_string()), self.live());
         self.changed(conn, sql, Self::live_params(lease)).await
     }
 
@@ -421,7 +429,7 @@ impl MysqlJobStore {
     }
 
     const CANCEL_LIVE: &'static str = "id = ? AND lease_epoch = ? AND CAST(lease_owner AS BINARY) = CAST(? AS BINARY) AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND state = 'CANCEL_REQUESTED' \
-         AND lease_until > UTC_TIMESTAMP(6) AND attempt_deadline > UTC_TIMESTAMP(6)";
+         AND lease_until > UTC_TIMESTAMP(6) AND attempt_deadline > UTC_TIMESTAMP(6) AND run_deadline > UTC_TIMESTAMP(6)";
 
     pub async fn acknowledge_cancel<Q: Queryable>(&self, conn: &mut Q, lease: &Lease) -> Result<bool, Error> {
         let sql = format!(
@@ -610,13 +618,18 @@ impl MysqlJobStore {
             format!(
                 "UPDATE {table} SET state = 'QUEUED', attempt = 0, error = NULL, output = NULL, lease_owner = NULL, lease_until = NULL, \
                    attempt_deadline = NULL, cancel_requested_at = NULL, result_expires_at = NULL, next_run_at = UTC_TIMESTAMP(6), run_deadline = {} \
-                 WHERE id = ? AND state = 'FAILED'",
+                 WHERE id = ? AND state = 'FAILED' AND result_expires_at > UTC_TIMESTAMP(6) AND JSON_LENGTH(grant_data) > 0",
                 after("?")
             ),
             (budget, id.as_str()),
         )
         .await
         .map_err(db)?;
+        let changed: Option<u64> = tx.query_first("SELECT ROW_COUNT()").await.map_err(db)?;
+        if changed != Some(1) {
+            tx.rollback().await.map_err(db)?;
+            return Ok(Redrive::Expired);
+        }
         tx.commit().await.map_err(db)?;
         Ok(Redrive::Queued)
     }

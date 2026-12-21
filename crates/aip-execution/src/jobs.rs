@@ -116,8 +116,8 @@ impl Store {
                 &format!(
                     "WITH expired AS (SELECT id FROM {table} \
                        WHERE (state IN ('QUEUED','RUNNING') AND run_deadline<=clock_timestamp()) \
-                          OR (state='RUNNING' AND lease_until<=clock_timestamp() AND attempt>=max_attempts) \
-                          OR (state='CANCEL_REQUESTED' AND lease_until<=clock_timestamp()) \
+                          OR (state='RUNNING' AND (lease_until<=clock_timestamp() OR attempt_deadline<=clock_timestamp()) AND attempt>=max_attempts) \
+                          OR (state='CANCEL_REQUESTED' AND (lease_until<=clock_timestamp() OR attempt_deadline<=clock_timestamp() OR run_deadline<=clock_timestamp())) \
                        ORDER BY run_deadline,id LIMIT 128 FOR UPDATE SKIP LOCKED) \
                      UPDATE {table} j SET state='FAILED',error=CASE WHEN j.state='CANCEL_REQUESTED' THEN 'WIRE.CANCELLATION_UNCONFIRMED' WHEN j.run_deadline<=clock_timestamp() THEN 'deadline_exceeded' ELSE 'attempts_exhausted' END,lease_owner=NULL,lease_until=NULL,result_expires_at=clock_timestamp()+(j.result_ttl_ms::text||' milliseconds')::interval \
                      FROM expired e WHERE j.id=e.id"
@@ -130,7 +130,7 @@ impl Store {
                 &format!(
                     "WITH candidate AS ( \
                        SELECT id FROM {table} WHERE run_deadline>clock_timestamp() AND attempt<max_attempts \
-                         AND ((state='QUEUED' AND next_run_at<=clock_timestamp()) OR (state='RUNNING' AND lease_until<=clock_timestamp())) \
+                         AND ((state='QUEUED' AND next_run_at<=clock_timestamp()) OR (state='RUNNING' AND (lease_until<=clock_timestamp() OR attempt_deadline<=clock_timestamp()))) \
                        ORDER BY next_run_at,created_at,id FOR UPDATE SKIP LOCKED LIMIT 1 \
                      ) \
                      UPDATE {table} j SET state='RUNNING',attempt=j.attempt+1,lease_epoch=j.lease_epoch+1,lease_owner=$1, \
@@ -150,7 +150,7 @@ impl Store {
         let changed = client
             .execute(
                 &format!(
-                    "UPDATE {table} SET lease_until=LEAST(attempt_deadline,clock_timestamp()+($5::bigint*interval '1 millisecond')) \
+                    "UPDATE {table} SET lease_until=LEAST(run_deadline,attempt_deadline,clock_timestamp()+($5::bigint*interval '1 millisecond')) \
                      WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND owner=$4 AND state='RUNNING' AND lease_until>clock_timestamp() AND attempt_deadline>clock_timestamp() AND run_deadline>clock_timestamp()"
                 ),
                 &[&lease.run_id, &lease.epoch, &lease.worker, &lease.owner, &LEASE_MS],
@@ -273,7 +273,7 @@ impl Store {
                 &format!(
                     "UPDATE {table} SET state='CANCELLED',lease_owner=NULL,lease_until=NULL, \
                      result_expires_at=clock_timestamp()+(result_ttl_ms::text||' milliseconds')::interval \
-                     WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND owner=$4 AND state='CANCEL_REQUESTED' AND lease_until>clock_timestamp() AND attempt_deadline>clock_timestamp()"
+                     WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND owner=$4 AND state='CANCEL_REQUESTED' AND lease_until>clock_timestamp() AND attempt_deadline>clock_timestamp() AND run_deadline>clock_timestamp()"
                 ),
                 &[&lease.run_id, &lease.epoch, &lease.worker, &lease.owner],
             )
@@ -289,7 +289,7 @@ impl Store {
                     "UPDATE {table} SET state='FAILED',error=$5,lease_owner=NULL,lease_until=NULL, \
                      result_expires_at=clock_timestamp()+(result_ttl_ms::text||' milliseconds')::interval \
                      WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND owner=$4 AND state='CANCEL_REQUESTED' \
-                       AND lease_until>clock_timestamp() AND attempt_deadline>clock_timestamp()"
+                       AND lease_until>clock_timestamp() AND attempt_deadline>clock_timestamp() AND run_deadline>clock_timestamp()"
                 ),
                 &[&lease.run_id, &lease.epoch, &lease.worker, &lease.owner, &error],
             )
