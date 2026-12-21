@@ -709,6 +709,39 @@ class PythonSdkTest(unittest.TestCase):
                 self.assertEqual(caught.exception.code, "CLIENT.SCOPE_CHANGED")
                 self.assertEqual(sum(call[0] == path for call in server.calls), 1)
 
+    def test_data_and_committed_status_reads_discard_old_session_reply(self):
+        request = {"apply": "Event.mark", "input": {"value": 1}}
+        for path, invoke, reply in (
+            ("/read", lambda c: c.read({"read": "Event"}),
+             {"ok": True, "contractFingerprint": FP, "rows": [{"id": 1}]}),
+            ("/status", lambda c: c.status(request, "k"),
+             {"ok": False, "code": "WIRE.NOT_FOUND"}),
+        ):
+            with self.subTest(path=path):
+                server = FakeServer()
+                client = connect("http://aip", "t1", FP, transport=server)
+                server.script(path, reply)
+
+                def transport(url, headers, body, timeout):
+                    if url.endswith(path):
+                        self.assertEqual(headers["authorization"], "Bearer t1")
+                        client.replace_session("t2")
+                    return server(url, headers, body, timeout)
+
+                client._transport = transport
+                with self.assertRaises(AipError) as caught:
+                    invoke(client)
+                self.assertEqual(caught.exception.code, "CLIENT.SCOPE_CHANGED")
+                self.assertEqual(client.pending(), [])
+                self.assertEqual(sum(call[0] == path for call in server.calls), 1)
+
+    def test_scoped_write_status_preserves_rejection_envelope(self):
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        reply = {"ok": False, "code": "WIRE.NOT_FOUND"}
+        server.script("/status", reply)
+        self.assertEqual(client.status({"apply": "Event.mark"}, "k"), reply)
+
     def test_discovery_does_not_publish_catalog_from_replaced_session(self):
         server = FakeServer()
         client = connect("http://aip", "t1", FP, transport=server)

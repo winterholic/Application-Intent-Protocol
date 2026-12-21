@@ -783,9 +783,8 @@ class Client:
 
     # -- data ---------------------------------------------------------------------------------
     def read(self, query: dict) -> list:
-        self._ensure_principal()
-        self._ensure_contract()
-        response = self._checked(self._post("/read", {"query": copy.deepcopy(query)}), expect_contract=True)
+        generation = self._session_generation
+        response = self._managed_read("/read", {"query": copy.deepcopy(query)}, generation)
         if not isinstance(response.get("rows"), list):
             raise AipError("CLIENT.PROTOCOL_ERROR", "읽기 응답 계약 오류", _request_id(response))
         return response["rows"]
@@ -905,9 +904,7 @@ class Client:
                 raise ValueError("Invalid write request JSON")
         except (TypeError, ValueError, RecursionError, OverflowError):
             raise AipError("WIRE.BAD_VALUE", "Invalid write request JSON") from None
-        self._ensure_principal()
-        self._ensure_contract()
-        response = self._post("/status", {"request": snapshot, "key": key})
+        response = self._scoped_read_reply("/status", {"request": snapshot, "key": key}, self._session_generation)
         if response.get("ok") is True:
             if (not _well_formed_write_success(response, snapshot)
                     or ("contractFingerprint" in response and response["contractFingerprint"] != self.contract_fingerprint)):
@@ -973,8 +970,14 @@ class Client:
         return self._checked(self._post(path, body), expect_contract=True)
 
     def _managed_read(self, path: str, body: dict, generation: int, *, operations: bool = False) -> dict:
+        raw = self._scoped_read_reply(path, body, generation, operations=operations)
+        return self._checked(raw, expect_contract=True)
+
+    def _scoped_read_reply(self, path: str, body: dict, generation: int, *, operations: bool = False) -> dict:
         # Read-only requests never switch credentials mid-flight. Mutating
         # calls keep their existing outcome/reconciliation semantics.
+        # Write-status queries intentionally return the original envelope,
+        # including a committed business rejection, for caller inspection.
         self._check_scope(generation)
         credential = self._token
         self._ensure_principal()
@@ -986,7 +989,7 @@ class Client:
             self._check_scope(generation)
         raw = self._post(path, body, token=credential)
         self._check_scope(generation)
-        return self._checked(raw, expect_contract=True)
+        return raw
 
 
 _JOB_STATES = {"QUEUED", "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED", "FAILED", "CANCELLED"}
