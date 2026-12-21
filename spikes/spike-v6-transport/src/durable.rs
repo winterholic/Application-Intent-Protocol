@@ -2421,11 +2421,11 @@ impl Host {
                     }
                     // An earlier managed invocation may already have performed effects.
                     // A later spawn failure does not resolve that uncertainty.
-                    Err(_) if prior_nested_uncertain && !pure_nested_operation(&self.facts["operations"][name]) => return Err("WIRE.WORKER_FAILED"),
+                    Err(_) if prior_nested_uncertain && !pure_nested_operation(&self.facts["operations"][name]) => return Err("WIRE.EFFECT_UNKNOWN"),
                     Err(_) => Err(Reject { code: "WIRE.WORKER_FAILED", msg: "nested worker 실행 실패".into() }),
                 };
                 if let Err(error) = &out {
-                    if let Some(code) = nested_unresolved_code(error.code) {
+                    if let Some(code) = crate::relational_jobs::nested_recovery_error(&self.facts["operations"][name], error.code, prior_nested_uncertain) {
                         return Err(code);
                     }
                 }
@@ -2446,7 +2446,7 @@ impl Host {
                 if let Some(marker) = retry_marker {
                     let marked = tx
                         .execute(
-                            &format!("UPDATE {s}.aip_effects SET state='FAILED',result=$3 WHERE run_id=$1 AND effect_key=$2 AND request_digest=$4 AND state='PENDING'"),
+                            &format!("UPDATE {s}.aip_effects SET state='FAILED',result=$3 WHERE run_id=$1 AND effect_key=$2 AND request_digest=$4 AND state IN ('PENDING','UNKNOWN')"),
                             &[&self.lease.run_id, &effect_key, &marker, &digest],
                         )
                         .await
@@ -2464,7 +2464,7 @@ impl Host {
                 };
                 let updated = tx
                     .execute(
-                        &format!("UPDATE {s}.aip_effects SET state=$3,result=$4 WHERE run_id=$1 AND effect_key=$2 AND request_digest=$5 AND state='PENDING'"),
+                        &format!("UPDATE {s}.aip_effects SET state=$3,result=$4 WHERE run_id=$1 AND effect_key=$2 AND request_digest=$5 AND state IN ('PENDING','UNKNOWN')"),
                         &[&self.lease.run_id, &effect_key, &state, &value, &digest],
                     )
                     .await

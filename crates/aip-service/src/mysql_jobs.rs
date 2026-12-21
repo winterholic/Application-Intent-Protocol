@@ -2177,10 +2177,10 @@ impl JobHost {
                     }
                     output
                 }
-                Err(_) if prior_nested_uncertain && !pure_nested_operation(operation) => return Err("WIRE.WORKER_FAILED"),
+                Err(_) if prior_nested_uncertain && !pure_nested_operation(operation) => return Err("WIRE.EFFECT_UNKNOWN"),
                 Err(_) => Err(Reject { code: "WIRE.WORKER_FAILED", msg: "nested worker execution failed".into() }),
             };
-            if let Some(code) = output.as_ref().err().and_then(|error| spike_v6_transport::relational_jobs::nested_unresolved_code(error.code)) {
+            if let Some(code) = output.as_ref().err().and_then(|error| spike_v6_transport::relational_jobs::nested_recovery_error(operation, error.code, prior_nested_uncertain)) {
                 return Err(code);
             }
             let mut fenced = rt.begin(&self.grant).await?;
@@ -2197,7 +2197,7 @@ impl JobHost {
             };
             tx.exec_drop(
                 format!(
-                    "UPDATE {} SET state=?,result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state='PENDING'",
+                    "UPDATE {} SET state=?,result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state IN ('PENDING','UNKNOWN')",
                     rt.table("aip_effects")
                 ),
                 (state, value.to_string(), self.lease.run_id.to_string(), effect, &digest),

@@ -77,6 +77,15 @@ pub fn nested_unresolved_code(code: &str) -> Option<&'static str> {
     crate::durable::nested_unresolved_code(code)
 }
 
+/// A failed replay of a previously unresolved managed child is not proof
+/// that the earlier invocation never completed. Pure children cannot perform
+/// managed effects; their existing retry rules remain unchanged.
+pub fn nested_recovery_error(operation: &Value, code: &str, prior_uncertain: bool) -> Option<&'static str> {
+    nested_unresolved_code(code).or_else(|| {
+        (prior_uncertain && !pure_nested_operation(operation)).then_some("WIRE.EFFECT_UNKNOWN")
+    })
+}
+
 pub fn retryable_http_journal_result(result: &Value, webhook: bool, query: bool) -> bool {
     crate::durable::retryable_http_journal_result(result, webhook, query)
 }
@@ -292,6 +301,21 @@ mod effect_receipt_tests {
         ] {
             assert_eq!(unsettled_run_error(stored, false), expected);
             assert_eq!(unsettled_run_error(stored, true), "WIRE.CANCELLATION_UNCONFIRMED");
+        }
+    }
+
+    #[test]
+    fn managed_child_recovery_does_not_turn_previous_uncertainty_into_a_known_refusal() {
+        let managed = json!({"kind":"job","effect":"managed","access":{"http.send":true}});
+        let pure = json!({"kind":"job","effect":"none","access":{}});
+        for code in ["WIRE.WORKER_FAILED", "WIRE.EXTENSION_ERROR", "WIRE.BAD_VALUE", "WIRE.UNAUTHENTICATED"] {
+            assert_eq!(nested_recovery_error(&managed, code, true), Some("WIRE.EFFECT_UNKNOWN"));
+            assert_eq!(nested_recovery_error(&managed, code, false), None);
+            assert_eq!(nested_recovery_error(&pure, code, true), None);
+        }
+        for operation in [&managed, &pure] {
+            assert_eq!(nested_recovery_error(operation, "WIRE.COMMIT_UNKNOWN", true), Some("WIRE.COMMIT_UNKNOWN"));
+            assert_eq!(nested_recovery_error(operation, "WIRE.CANCELLATION_UNCONFIRMED", false), Some("WIRE.EFFECT_UNKNOWN"));
         }
     }
 
