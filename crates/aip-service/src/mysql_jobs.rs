@@ -607,7 +607,12 @@ impl MysqlJobs {
                 let name = text(body, "operation")?;
                 let key = text(body, "key")?;
                 let delay = body["delayMs"].as_i64().ok_or("WIRE.BAD_REQUEST")?;
-                let run = self.submit(tx, grant, name, &body["input"], key, delay, None).await?;
+                let mut run = self.submit(tx, grant, name, &body["input"], key, delay, None).await?;
+                // Replaying an enqueue must not return a terminal receipt
+                // that contradicts the effect journal.
+                if matches!(run.state.as_str(), "FAILED" | "CANCELLED" | "SUCCEEDED") && self.pending(tx, &run.id).await? {
+                    spike_v6_transport::relational_jobs::project_unsettled_run(&mut run, false);
+                }
                 json!({"ok":true,"run":run})
             }
             "/jobs/status" | "/jobs/cancel" | "/jobs/result" => {
@@ -2882,7 +2887,7 @@ operation job knownChild {
 
         let mut uncertain = request.clone();
         uncertain["key"] = json!("uncertain-settlement");
-        let accepted = post(address, "/jobs/enqueue", &contract, Some(1), uncertain).await;
+        let accepted = post(address, "/jobs/enqueue", &contract, Some(1), uncertain.clone()).await;
         let uncertain_id = accepted["run"]["id"].as_str().unwrap();
         let uncertain_lease = store.claim(&mut conn, "test-dispatcher-3").await.unwrap().unwrap();
         assert_eq!(uncertain_lease.run_id.to_string(), uncertain_id);
@@ -2899,6 +2904,20 @@ operation job knownChild {
         assert_eq!(uncertain_status.state, "FAILED");
         assert_eq!(uncertain_status.error.as_deref(), Some("WIRE.COMMIT_UNKNOWN"));
         assert_eq!(uncertain_status.attempt, 1);
+        let replay = post(address, "/jobs/enqueue", &contract, Some(1), uncertain.clone()).await;
+        assert_eq!(replay["run"]["error"], "WIRE.COMMIT_UNKNOWN", "{replay}");
+        setup
+            .query_drop(format!(
+                "UPDATE `{META}`.aip_jobs SET state='SUCCEEDED',error=NULL,output='{{\"private\":true}}' WHERE id='{uncertain_id}'"
+            ))
+            .await
+            .unwrap();
+        let replay = post(address, "/jobs/enqueue", &contract, Some(1), uncertain).await;
+        assert_eq!(replay["run"]["id"], uncertain_id, "{replay}");
+        assert_eq!(replay["run"]["state"], "FAILED", "{replay}");
+        assert_eq!(replay["run"]["error"], "WIRE.EFFECT_UNKNOWN");
+        assert!(replay["run"]["output"].is_null());
+        assert_eq!(post(address, "/jobs/result", &contract, Some(1), json!({"id":uncertain_id})).await["code"], "WIRE.JOB_FAILED");
         // A queued retry (including an operator redrive) can retain an
         // unresolved journal. Cancelling it is not a confirmed cancellation.
         let mut queued_uncertain = request.clone();

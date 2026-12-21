@@ -438,6 +438,29 @@ operation job http_hold {
             assert_eq!(settled["run"]["state"], "FAILED", "{settled}");
             assert_eq!(settled["run"]["error"], "WIRE.EFFECT_UNKNOWN", "{settled}");
             assert_eq!(echo_count.load(Ordering::SeqCst), 2, "a corrupted receipt must not cause another provider request");
+            // Simulate a contradictory terminal row from damaged storage.
+            // Re-enqueue with the same key must not bypass status/result's
+            // journal guard or expose the contradictory output.
+            db.execute(
+                &format!("UPDATE {schema}.aip_jobs SET state='SUCCEEDED',error=NULL,output='{{\"private\":true}}'::jsonb WHERE id::text=$1"),
+                &[&id],
+            )
+            .await
+            .unwrap();
+            let replay = post(
+                server.address,
+                "/jobs/enqueue",
+                "owner",
+                &fp,
+                json!({"operation":"http_echo","input":{"text":"hello"},"key":format!("corrupt-receipt-{lang:?}-{state}"),"delayMs":60000}),
+            )
+            .await;
+            assert_eq!(replay["run"]["id"], id, "{replay}");
+            assert_eq!(replay["run"]["state"], "FAILED", "{replay}");
+            assert_eq!(replay["run"]["error"], "WIRE.EFFECT_UNKNOWN");
+            assert!(replay["run"]["output"].is_null());
+            assert_eq!(post(server.address, "/jobs/result", "owner", &fp, json!({"id":id})).await["code"], "WIRE.JOB_FAILED");
+            assert_eq!(echo_count.load(Ordering::SeqCst), 2);
         }
 
         // A well-formed stored grant must still belong to this run, and a

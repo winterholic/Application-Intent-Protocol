@@ -927,7 +927,7 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
                 if !exact(body, &["operation", "input", "key", "delayMs"]) {
                     return Err("WIRE.BAD_REQUEST");
                 }
-                let run = submit(
+                let mut run = submit(
                     &tx,
                     rt,
                     facts,
@@ -940,6 +940,14 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
                     false,
                 )
                 .await?;
+                // An idempotent enqueue may return an existing terminal run.
+                // Use the same conservative projection as status; an enqueue
+                // replay is not independent proof of a successful effect.
+                if matches!(run.state.as_str(), "FAILED" | "CANCELLED" | "SUCCEEDED")
+                    && run_has_unsettled_effect(&tx, s, &run.id, &owner).await?
+                {
+                    crate::relational_jobs::project_unsettled_run(&mut run, false);
+                }
                 json!({"ok":true,"run":run})
             }
             "/jobs/status" | "/jobs/cancel" | "/jobs/result" => {
