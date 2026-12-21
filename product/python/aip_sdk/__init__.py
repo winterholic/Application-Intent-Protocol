@@ -932,8 +932,14 @@ class Client:
         _check_token(token)
         if token is None:
             raise AipError("CLIENT.INVALID_TOKEN", "새 토큰이 없습니다. replace_session에는 갱신된 토큰 문자열이 필요합니다")
+        generation = self._session_generation
         current = self._ensure_principal()
+        self._check_scope(generation)
         following = self._describe(token)
+        # An injected transport can renew this client while /session is in
+        # flight. The older reply must not overwrite that newer credential
+        # or trigger another pending-write recovery pass.
+        self._check_scope(generation)
         if current is None or following != current:
             raise ScopeConflict()
         self._token = token

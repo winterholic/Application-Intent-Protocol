@@ -548,6 +548,39 @@ class PythonSdkTest(unittest.TestCase):
         self.assertEqual([item["key"] for item in settled], ["k4"])
         self.assertEqual(server.calls[-1][1]["authorization"], "Bearer t2")
 
+    def test_overlapping_session_renewal_does_not_restore_older_credential(self):
+        for has_pending in (False, True):
+            with self.subTest(has_pending=has_pending):
+                server = FakeServer(actors={"t1": "42", "t2": "42", "t3": "42"})
+                nested = []
+
+                def transport(url, headers, body, timeout):
+                    reply = server(url, headers, body, timeout)
+                    if url.endswith("/session") and headers.get("authorization") == "Bearer t2":
+                        nested.extend(client.replace_session("t3"))
+                    return reply
+
+                client = connect("http://aip", "t1", FP, transport=transport)
+                request = {"apply": "Event.mark", "target": {"ids": ["11"]}}
+                if has_pending:
+                    server.script("/apply", OSError("lost acknowledgement"),
+                                  {"ok": True, "changed": [], "unchanged": ["11"], "tags": [], "replayed": True})
+                    with self.assertRaises(WriteUnsettled):
+                        client.apply(request, key="pending", retries=0)
+                else:
+                    self.assertEqual(client.session(), {"actorId": "42"})
+
+                with self.assertRaises(AipError) as failure:
+                    client.replace_session("t2")
+                self.assertEqual(failure.exception.code, "CLIENT.SCOPE_CHANGED")
+                self.assertEqual([entry["key"] for entry in nested], ["pending"] if has_pending else [])
+                self.assertEqual(client.pending(), [])
+                server.script("/read", {"ok": True, "contractFingerprint": FP, "rows": []})
+                self.assertEqual(client.read({"read": "Event"}), [])
+                self.assertEqual(server.calls[-1][1]["authorization"], "Bearer t3")
+                self.assertEqual([call[1]["authorization"] for call in server.calls if call[0] == "/apply"],
+                                 ["Bearer t1", "Bearer t3"] if has_pending else [])
+
     def test_jobs_files_and_events_use_managed_routes(self):
         server = FakeServer()
         server.script("/capabilities", {"ok": True, "contractFingerprint": FP, "operations": {}})
