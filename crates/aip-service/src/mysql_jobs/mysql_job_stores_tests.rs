@@ -181,6 +181,10 @@ async fn mysql_event_streams_publish_once_replay_in_order_and_expire_explicitly(
     assert_eq!(store.scan(&mut conn, "owner-a", "audit", "0", 10).await.unwrap_err(), EventError::CursorExpired);
     assert_eq!(store.scan(&mut conn, "owner-a", "audit", "1", 10).await.unwrap().events.len(), 1);
     assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k1", &json!({"n":1})).await.unwrap(), "1", "a trimmed event still dedupes its key");
+    fixture.setup.query_drop(format!("UPDATE `{meta}`.aip_event_keys SET cursor_value=99 WHERE owner='owner-a' AND stream='audit' AND idempotency_key='k1'")).await.unwrap();
+    assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k1", &json!({"n":1})).await.unwrap_err(), EventError::InvalidEvent);
+    assert_eq!(store.scan(&mut conn, "owner-a", "audit", "2", 10).await.unwrap().next_cursor, "2");
+    assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k3", &json!({"n":3})).await.unwrap(), "3");
     drop(conn);
 
     // The job host publishes in the lease owner's stream and journals the cursor, so a retry sees the same one.

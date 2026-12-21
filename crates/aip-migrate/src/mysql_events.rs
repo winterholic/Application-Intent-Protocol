@@ -102,11 +102,13 @@ impl MysqlEventStore {
             .await
             .map_err(db)?;
         if let Some((cursor, old_digest, stored_owner, stored_stream, stored_key)) = seen {
-            return if old_digest == digest && stored_owner == owner && stored_stream == stream && stored_key == key {
-                Ok(cursor.to_string())
-            } else {
-                Err(Error::IdempotencyConflict)
-            };
+            if old_digest != digest || stored_owner != owner || stored_stream != stream || stored_key != key {
+                return Err(Error::IdempotencyConflict);
+            }
+            if cursor <= 0 || cursor > head {
+                return Err(Error::InvalidEvent);
+            }
+            return Ok(cursor.to_string());
         }
         let cursor = head.checked_add(1).ok_or(Error::InvalidEvent)?;
         let retained_from = cursor.saturating_sub(MAX_RETAINED_EVENTS - 1).max(1);

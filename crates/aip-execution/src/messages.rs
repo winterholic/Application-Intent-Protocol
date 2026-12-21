@@ -133,7 +133,8 @@ impl MessageStore {
                      ) \
                      UPDATE {table} m SET state='CLAIMED',deliveries=m.deliveries+1,lease_epoch=m.lease_epoch+1, \
                        lease_owner=$3,lease_token=$4,lease_until=LEAST(m.expires_at,clock_timestamp()+($5::bigint*interval '1 millisecond')) \
-                     FROM candidate c WHERE m.id=c.id \
+                     FROM candidate c WHERE m.id=c.id AND m.owner=$1 AND m.queue=$2 AND m.state='READY' \
+                       AND m.available_at<=clock_timestamp() AND m.expires_at>clock_timestamp() AND m.deliveries<m.max_deliveries \
                      RETURNING m.id,m.owner,m.queue,m.payload,m.deliveries,m.max_deliveries,m.lease_epoch,m.lease_token,m.lease_owner, \
                        to_char(m.lease_until AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')"
                 ),
@@ -158,18 +159,24 @@ impl MessageStore {
         if !(0..=MAX_POLL_WAIT_MS).contains(&wait_ms) || !(10..=1_000).contains(&interval_ms) {
             return Err(Error::InvalidPoll);
         }
-        let polls = (wait_ms + interval_ms - 1) / interval_ms;
-        for poll in 0..=polls {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(wait_ms as u64);
+        let interval = std::time::Duration::from_millis(interval_ms as u64);
+        loop {
+            // Always permit the initial nonblocking poll, including wait_ms=0.
+            // An already admitted SQL claim is not cancelled: it may have
+            // committed a lease even if the local wait budget has elapsed.
             if let Some(lease) = self.claim(client, owner, queue, worker, lease_ms).await? {
                 return Ok(Some(lease));
             }
-            if poll == polls {
+            let now = tokio::time::Instant::now();
+            if now >= deadline {
                 return Ok(None);
             }
-            let remaining = wait_ms.saturating_sub(poll.saturating_mul(interval_ms));
-            tokio::time::sleep(std::time::Duration::from_millis(interval_ms.min(remaining) as u64)).await;
+            tokio::time::sleep_until((now + interval).min(deadline)).await;
+            if tokio::time::Instant::now() >= deadline {
+                return Ok(None);
+            }
         }
-        Ok(None)
     }
 
     /// Database-clock time remaining for this exact live claim, rounded

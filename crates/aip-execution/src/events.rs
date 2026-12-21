@@ -48,6 +48,9 @@ pub struct Page {
 /// A retained page must advance by exactly one cursor per event. A missing
 /// row is not a retention decision and must not silently advance a subscriber.
 pub fn validate_replay_page(after: i64, head: i64, events: &[Event]) -> Result<(), Error> {
+    if after < 0 || head < after {
+        return Err(Error::InvalidEvent);
+    }
     let mut cursor = after;
     for event in events {
         let next = cursor.checked_add(1).ok_or(Error::InvalidEvent)?;
@@ -81,6 +84,8 @@ mod replay_page_tests {
         assert_eq!(validate_replay_page(2, 5, &[event(3), event(3)]), Err(Error::InvalidEvent));
         assert_eq!(validate_replay_page(5, 5, &[event(6)]), Err(Error::InvalidEvent));
         assert_eq!(validate_replay_page(i64::MAX, i64::MAX, &[]), Ok(()));
+        assert_eq!(validate_replay_page(6, 5, &[]), Err(Error::InvalidEvent));
+        assert_eq!(validate_replay_page(-1, 0, &[]), Err(Error::InvalidEvent));
     }
 }
 
@@ -174,6 +179,9 @@ impl Store {
                 return Err(Error::IdempotencyConflict);
             }
             let cursor: i64 = row.get(0);
+            if cursor <= 0 || cursor > head {
+                return Err(Error::InvalidEvent);
+            }
             return Ok(cursor.to_string());
         }
         let cursor = head.checked_add(1).ok_or(Error::InvalidEvent)?;

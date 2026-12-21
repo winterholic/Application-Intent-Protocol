@@ -62,6 +62,24 @@ async fn publish_is_idempotent_but_same_key_with_different_input_conflicts() {
 }
 
 #[tokio::test]
+async fn invalid_ledger_cursor_cannot_acknowledge_a_publish_or_advance_the_stream() {
+    use aip_execution::events::Error;
+    let mut db = Db::new().await;
+    let store = db.store();
+    let payload = json!({"n":1});
+    assert_eq!(store.publish(&mut db.client, "owner", "audit", "k1", payload.clone()).await.unwrap(), "1");
+    db.client.execute(
+        &format!("UPDATE {}.aip_event_keys SET cursor=99 WHERE owner='owner' AND stream='audit' AND idempotency_key='k1'", db.schema),
+        &[],
+    ).await.unwrap();
+    assert_eq!(store.publish(&mut db.client, "owner", "audit", "k1", payload).await.unwrap_err(), Error::InvalidEvent);
+    let page = store.scan(&db.client, "owner", "audit", "0", 10).await.unwrap();
+    assert_eq!(page.next_cursor, "1");
+    assert_eq!(page.events.len(), 1);
+    assert_eq!(store.publish(&mut db.client, "owner", "audit", "k2", json!({"n":2})).await.unwrap(), "2");
+}
+
+#[tokio::test]
 async fn scan_returns_bounded_replayable_cursors_scoped_to_owner_and_stream() {
     let mut db = Db::new().await;
     let store = db.store();

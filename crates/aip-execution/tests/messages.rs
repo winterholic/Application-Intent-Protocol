@@ -333,6 +333,27 @@ async fn poll_wait_is_bounded_and_respects_owner_queue() {
 }
 
 #[tokio::test]
+async fn expired_ready_message_never_consumes_a_delivery_and_zero_wait_still_claims() {
+    let db = Db::new().await;
+    let store = db.store();
+    let old = store.enqueue(&db.client, message("jobs", "old", json!({"n":1}))).await.unwrap();
+    let fresh = store.enqueue(&db.client, message("jobs", "fresh", json!({"n":2}))).await.unwrap();
+    db.client.execute(
+        &format!("UPDATE {}.aip_messages SET expires_at=clock_timestamp()-interval '1 second' WHERE id::text=$1", db.schema),
+        &[&old.id],
+    ).await.unwrap();
+    let lease = store.poll_claim(&db.client, OWNER, "jobs", "worker-a", 30_000, 0, 25).await.unwrap().unwrap();
+    assert_eq!(lease.id, fresh.id);
+    let row = db.client.query_one(
+        &format!("SELECT deliveries,lease_epoch FROM {}.aip_messages WHERE id::text=$1", db.schema),
+        &[&old.id],
+    ).await.unwrap();
+    assert_eq!(row.get::<_, i32>(0), 0);
+    assert_eq!(row.get::<_, i64>(1), 0);
+    assert!(store.poll_claim(&db.client, OWNER, "jobs", "worker-a", 30_000, 0, 25).await.unwrap().is_none());
+}
+
+#[tokio::test]
 async fn payload_and_poll_limits_are_enforced() {
     let db = Db::new().await;
     let store = db.store();
