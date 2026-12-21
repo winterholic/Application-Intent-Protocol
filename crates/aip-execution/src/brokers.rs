@@ -39,6 +39,9 @@ const MAX_TIMEOUT_MS: u64 = 30_000;
 const MAX_ENVELOPE_BYTES: usize = 1 << 20;
 // A timed-out synchronous native call may still run. Bound outstanding calls even across reconnects.
 static KAFKA_COMMIT_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(32);
+// Metadata probes also use native blocking calls. Keep them separate so a
+// reconnect storm cannot consume all the offset settlement slots.
+static KAFKA_PROBE_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(32);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RelayError {
@@ -407,7 +410,7 @@ fn is_public_address(ip: std::net::IpAddr) -> bool {
 
 async fn verify_configured_endpoints(config: &BrokerConfig) -> Result<(), RelayError> {
     for provider in &config.providers {
-        let (addresses, allow_private, require_private) = match provider {
+        let (addresses, allow_private, require_private, timeout_ms) = match provider {
             ProviderConfig::Kafka(config) => (
                 config
                     .bootstrap_servers
@@ -416,17 +419,22 @@ async fn verify_configured_endpoints(config: &BrokerConfig) -> Result<(), RelayE
                     .collect::<Result<Vec<_>, _>>()?,
                 config.allow_private_networks,
                 matches!(&config.security, KafkaSecurity::Plaintext { .. }),
+                config.timeout_ms,
             ),
             ProviderConfig::RabbitMq(config) => {
                 let (host, port, tls) = parse_amqp_endpoint(&config.uri).ok_or(RelayError::InvalidConfiguration)?;
-                (vec![(host.to_owned(), port)], config.allow_private_networks, !tls)
+                (vec![(host.to_owned(), port)], config.allow_private_networks, !tls, config.timeout_ms)
             }
         };
         if allow_private && !require_private {
             continue;
         }
+        let started = Instant::now();
+        let timeout = Duration::from_millis(timeout_ms);
         for (host, port) in addresses {
-            let resolved = lookup_host((host.as_str(), port)).await.map_err(|_| RelayError::BrokerUnavailable)?;
+            let remaining = timeout.checked_sub(started.elapsed()).filter(|budget| !budget.is_zero())
+                .ok_or(RelayError::BrokerUnavailable)?;
+            let resolved = bounded_endpoint_lookup(remaining, lookup_host((host.as_str(), port))).await?;
             let mut any = false;
             for address in resolved {
                 any = true;
@@ -441,6 +449,13 @@ async fn verify_configured_endpoints(config: &BrokerConfig) -> Result<(), RelayE
         }
     }
     Ok(())
+}
+
+async fn bounded_endpoint_lookup<T, E>(timeout: Duration, lookup: impl std::future::Future<Output = Result<T, E>>) -> Result<T, RelayError> {
+    match tokio::time::timeout(timeout, lookup).await {
+        Ok(Ok(value)) => Ok(value),
+        _ => Err(RelayError::BrokerUnavailable),
+    }
 }
 
 pub fn validate_batch_limit(limit: usize) -> Result<(), RelayError> {
@@ -525,10 +540,10 @@ impl Relay {
                     let producer = kafka.create::<FutureProducer>().map_err(|_| RelayError::BrokerUnavailable)?;
                     let probe = producer.clone();
                     let timeout = Duration::from_millis(config.timeout_ms);
-                    tokio::task::spawn_blocking(move || probe.client().fetch_metadata(None, Timeout::After(timeout)))
-                        .await
-                        .map_err(|_| RelayError::BrokerUnavailable)?
-                        .map_err(|_| RelayError::BrokerUnavailable)?;
+                    bounded_kafka_probe(timeout, move || {
+                        probe.client().fetch_metadata(None, Timeout::After(timeout))
+                            .map(|_| ()).map_err(|_| RelayError::BrokerUnavailable)
+                    }).await?;
                     ConnectedProvider::Kafka { producer, timeout: Duration::from_millis(config.timeout_ms) }
                 }
                 ProviderConfig::RabbitMq(config) => {
@@ -857,9 +872,9 @@ fn kafka_commit_offsets(topic: &str, partition: i32, offset: i64) -> Result<Topi
 
 // Abort a queued blocking task if its caller is cancelled or times out.
 // Tokio cannot interrupt a native call that has already started.
-struct AbortCommitOnDrop(tokio::task::JoinHandle<Result<(), RelayError>>);
+struct AbortNativeOnDrop(tokio::task::JoinHandle<Result<(), RelayError>>);
 
-impl Drop for AbortCommitOnDrop {
+impl Drop for AbortNativeOnDrop {
     fn drop(&mut self) {
         self.0.abort();
     }
@@ -867,13 +882,25 @@ impl Drop for AbortCommitOnDrop {
 
 async fn bounded_kafka_commit(timeout: Duration, commit: impl FnOnce() -> Result<(), RelayError> + Send + 'static) -> Result<(), RelayError> {
     let permit = KAFKA_COMMIT_SLOTS.try_acquire().map_err(|_| RelayError::OffsetCommitUncertain)?;
-    let mut task = AbortCommitOnDrop(tokio::task::spawn_blocking(move || {
+    let mut task = AbortNativeOnDrop(tokio::task::spawn_blocking(move || {
         let _permit = permit;
         commit()
     }));
     match tokio::time::timeout(timeout, &mut task.0).await {
         Ok(Ok(Ok(()))) => Ok(()),
         _ => Err(RelayError::OffsetCommitUncertain),
+    }
+}
+
+async fn bounded_kafka_probe(timeout: Duration, probe: impl FnOnce() -> Result<(), RelayError> + Send + 'static) -> Result<(), RelayError> {
+    let permit = KAFKA_PROBE_SLOTS.try_acquire().map_err(|_| RelayError::BrokerUnavailable)?;
+    let mut task = AbortNativeOnDrop(tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        probe()
+    }));
+    match tokio::time::timeout(timeout, &mut task.0).await {
+        Ok(Ok(Ok(()))) => Ok(()),
+        _ => Err(RelayError::BrokerUnavailable),
     }
 }
 
@@ -1059,6 +1086,22 @@ mod quarantine_tests {
         assert_eq!(result, Err(RelayError::OffsetCommitUncertain));
         let _ = release.send(());
         assert_eq!(bounded_kafka_commit(Duration::from_secs(1), || Ok(())).await, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn endpoint_lookup_and_metadata_probe_have_bounded_waits() {
+        let timeout = Duration::from_millis(10);
+        assert_eq!(bounded_endpoint_lookup(timeout, async { Ok::<_, ()>(42) }).await, Ok(42));
+        assert_eq!(bounded_endpoint_lookup(timeout, async { Err::<(), _>(()) }).await, Err(RelayError::BrokerUnavailable));
+        assert_eq!(bounded_endpoint_lookup(timeout, std::future::pending::<Result<(), ()>>()).await, Err(RelayError::BrokerUnavailable));
+        let (release, wait) = std::sync::mpsc::channel();
+        let result = bounded_kafka_probe(timeout, move || {
+            let _ = wait.recv_timeout(Duration::from_secs(1));
+            Ok(())
+        }).await;
+        assert_eq!(result, Err(RelayError::BrokerUnavailable));
+        let _ = release.send(());
+        assert_eq!(bounded_kafka_probe(Duration::from_secs(1), || Ok(())).await, Ok(()));
     }
 
     #[tokio::test]
