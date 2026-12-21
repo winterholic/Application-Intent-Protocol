@@ -229,6 +229,8 @@ async fn require_transaction_isolation(tx: &Transaction<'_>, serializable: bool)
 /// a Node/Python runtime.
 pub trait WriteWorker: Send {
     fn next_invoke_id(&mut self) -> u64;
+    /// A corrupt frame invalidates a real process-backed peer.
+    fn discard_protocol(&mut self) {}
     fn read_line<'a>(&'a mut self) -> crate::host::HostFuture<'a, std::io::Result<Option<String>>>;
     fn send_before<'a>(&'a mut self, message: &'a Value, expires: Instant) -> crate::host::HostFuture<'a, Result<(), Reject>>;
 }
@@ -237,6 +239,10 @@ impl WriteWorker for Worker {
     fn next_invoke_id(&mut self) -> u64 {
         self.next_invoke += 1;
         self.next_invoke
+    }
+
+    fn discard_protocol(&mut self) {
+        Worker::discard_protocol(self);
     }
 
     fn read_line<'a>(&'a mut self) -> crate::host::HostFuture<'a, std::io::Result<Option<String>>> {
@@ -302,7 +308,14 @@ pub async fn invoke_write_action(
             Ok(Err(_)) | Ok(Ok(None)) => break rej("WIRE.WORKER_FAILED", "worker가 종료됨"),
             Ok(Ok(Some(line))) => line,
         };
-        let Ok(message) = serde_json::from_str::<Value>(&line) else { break rej("WIRE.WORKER_FAILED", "worker 메시지 형식 오류") };
+        let Ok(message) = serde_json::from_str::<Value>(&line) else {
+            w.discard_protocol();
+            break rej("WIRE.WORKER_FAILED", "worker 메시지 형식 오류");
+        };
+        if !message.is_object() {
+            w.discard_protocol();
+            break rej("WIRE.WORKER_FAILED", "worker 메시지 형식 오류");
+        }
         // A ready frame can win the timer poll even at the deadline.
         // Never dispatch a new write or external effect from a late frame.
         if Instant::now() >= expires {
@@ -636,7 +649,14 @@ async fn run_write_in(
             Ok(Err(_)) | Ok(Ok(None)) => break rej("WIRE.WORKER_FAILED", "worker가 종료됨"),
             Ok(Ok(Some(l))) => l,
         };
-        let Ok(m) = serde_json::from_str::<Value>(&line) else { break rej("WIRE.WORKER_FAILED", "worker 메시지 형식 오류") };
+        let Ok(m) = serde_json::from_str::<Value>(&line) else {
+            w.discard_protocol();
+            break rej("WIRE.WORKER_FAILED", "worker 메시지 형식 오류");
+        };
+        if !m.is_object() {
+            w.discard_protocol();
+            break rej("WIRE.WORKER_FAILED", "worker 메시지 형식 오류");
+        }
         // A ready frame can win the timer poll even at the deadline.
         // Never dispatch a new write or external effect from a late frame.
         if Instant::now() >= expires {

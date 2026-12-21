@@ -401,12 +401,16 @@ impl Worker {
         }
     }
 
+    fn discard_protocol(&mut self) {
+        self.lines.discard();
+        self.retire_previous();
+        self.kill_all();
+    }
+
     pub(crate) async fn read_line(&mut self) -> std::io::Result<Option<String>> {
         let result = self.lines.next_line().await;
         if !matches!(&result, Ok(Some(_))) {
-            self.lines.discard();
-            self.tokens.clear();
-            self.kill_all();
+            self.discard_protocol();
         }
         result
     }
@@ -425,17 +429,13 @@ impl Worker {
             if let Ok(result) = tokio::time::timeout(expires.saturating_duration_since(Instant::now()), self.send(m)).await {
                 // A failed write_all can also leave a partial frame. Never reuse this worker.
                 if result.is_err() {
-                    self.lines.discard();
-                    self.tokens.clear();
-                    self.kill_all();
+                    self.discard_protocol();
                 }
                 return result;
             }
         }
         // 취소된 write_all은 부분 JSON을 남길 수 있어 같은 protocol을 이어 쓰면 안 된다.
-        self.lines.discard();
-        self.tokens.clear();
-        self.kill_all();
+        self.discard_protocol();
         rej("WIRE.DEADLINE_EXCEEDED", "worker 입력 전송이 기한 안에 끝나지 않음")
     }
 
@@ -815,8 +815,13 @@ async fn invoke_contract(
             Ok(Ok(Some(l))) => l,
         };
         let Ok(m) = serde_json::from_str::<Value>(&line) else {
+            w.discard_protocol();
             break rej("WIRE.WORKER_FAILED", "worker 메시지 형식 오류");
         };
+        if !m.is_object() {
+            w.discard_protocol();
+            break rej("WIRE.WORKER_FAILED", "worker 메시지 형식 오류");
+        }
         // A ready buffered frame can win a timer poll at the boundary.
         // Do not admit a new callback after the invocation deadline.
         if Instant::now() >= expires {

@@ -130,6 +130,37 @@ async fn broken_worker_stdin_does_not_retain_a_grant() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+#[tokio::test]
+async fn corrupt_worker_frame_retires_grant_and_prevents_reuse() {
+    let path = std::env::temp_dir().join(format!("aip-corrupt-frame-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    let dir = OwnedDir(path);
+    // Bypass the normal Python stdout redirection using its raw OS pipe.
+    std::fs::write(
+        dir.0.join("probe.py"),
+        "import os\ndef run(input, ctx):\n    os.write(1, b'not-json\\n')\n    return {'value': input['value']}\n",
+    )
+    .unwrap();
+    let facts = load_str(
+        "actor principal\noperation read probe { input { value: Text } output { value: Text } allow actor != null effect none deadline 2s implementation \"probe.run\" }",
+        Form::A,
+    )
+    .unwrap()
+    .execution;
+    let who = Caller { actor_id: Some(1), now: NOW.into() };
+    let mut worker = Worker::start_with(Lang::Python, &dir.0.to_string_lossy(), isolation()).await;
+    let input = json!({"value":"first"});
+    let result = invoke_operation(&mut worker, &facts, "probe", &input, &who, spike_v2_read::id_wire::IdWire::Legacy).await;
+    assert_eq!(token_error(result), Some("WIRE.WORKER_FAILED"));
+    assert!(worker.lines.is_failed());
+    assert!(worker.tokens.is_empty());
+    assert_eq!(worker.retired_tokens.len(), 1);
+    let again = invoke_operation(&mut worker, &facts, "probe", &input, &who, spike_v2_read::id_wire::IdWire::Legacy).await;
+    assert_eq!(token_error(again), Some("WIRE.WORKER_FAILED"));
+    assert!(worker.tokens.is_empty());
+    worker.stop_checked().await.unwrap();
+}
+
 struct OwnedDir(std::path::PathBuf);
 impl Drop for OwnedDir {
     fn drop(&mut self) {
