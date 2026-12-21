@@ -574,3 +574,22 @@ async fn outbound_webhook_distinguishes_not_sent_from_lost_acknowledgement() {
     ));
     receiver.join().unwrap();
 }
+
+#[tokio::test]
+async fn malformed_provider_response_opens_circuit_instead_of_confirming_recovery() {
+    use aip_execution::integrations::{CircuitBreaker, Error};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        let _ = read_request(&mut stream);
+        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: close\r\n\r\n!").unwrap();
+    });
+    let mut endpoint = config(format!("http://{address}/"), vec![address], true);
+    endpoint.circuit_breaker = Some(CircuitBreaker { failure_threshold: 1, open_for: Duration::from_secs(30) });
+    let broker = Broker::new(vec![endpoint]).unwrap();
+    assert_eq!(broker.call("crm.createTicket", &json!({})).await, Err(Error::InvalidJsonResponse));
+    assert_eq!(broker.call("crm.createTicket", &json!({})).await, Err(Error::CircuitOpen));
+    server.join().unwrap();
+}

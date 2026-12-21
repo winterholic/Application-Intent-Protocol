@@ -354,9 +354,11 @@ impl Broker {
     pub async fn deliver_webhook(&self, name: &str, url: &str, payload: &Value, id: &str) -> Result<u16, Error> {
         let sender = self.webhooks.get(name).ok_or(Error::UnknownEndpoint)?;
         let config = &sender.config;
+        let started = Instant::now();
         if url.len() > 2048 || id.is_empty() || id.len() > 256 || id.chars().any(char::is_control) {
             return Err(Error::DestinationRejected);
         }
+        let id_header = HeaderValue::from_str(id).map_err(|_| Error::DestinationRejected)?;
         let parsed = Url::parse(url).map_err(|_| Error::DestinationRejected)?;
         // Reject invalid URL syntax and oversized payloads before triggering DNS.
         validate_destination_url(&parsed, config.allow_loopback).map_err(|_| Error::DestinationRejected)?;
@@ -368,7 +370,10 @@ impl Broker {
         let resolved: Vec<SocketAddr> = match parsed.host() {
             Some(url::Host::Ipv4(ip)) => vec![SocketAddr::new(IpAddr::V4(ip), port)],
             Some(url::Host::Ipv6(ip)) => vec![SocketAddr::new(IpAddr::V6(ip), port)],
-            Some(url::Host::Domain(domain)) => tokio::time::timeout(DNS_TIMEOUT, tokio::net::lookup_host((domain, port)))
+            Some(url::Host::Domain(domain)) => tokio::time::timeout(
+                remaining_webhook_budget(config.timeout, started.elapsed())?.min(DNS_TIMEOUT),
+                tokio::net::lookup_host((domain, port)),
+            )
                 .await
                 .map_err(|_| Error::DestinationRejected)?
                 .map_err(|_| Error::DestinationRejected)?
@@ -384,10 +389,12 @@ impl Broker {
         let timestamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| Error::InvalidConfiguration)?.as_secs();
         let signature = standard_webhook_signature(&config.secret, id, timestamp, &body);
         let client = pinned_client(&destination, &resolved, config.timeout)?;
+        let remaining = remaining_webhook_budget(config.timeout, started.elapsed())?;
         let response = client
             .post(destination)
+            .timeout(remaining)
             .header(CONTENT_TYPE, "application/json")
-            .header("webhook-id", id)
+            .header("webhook-id", id_header)
             .header("webhook-timestamp", timestamp.to_string())
             .header("webhook-signature", format!("v1,{signature}"))
             .body(body)
@@ -495,7 +502,9 @@ impl Broker {
         }
         .await;
         if let Some(admission) = admission {
-            admission.finish(matches!(&outcome, Err(Error::Transport(_) | Error::NotSent)) || response_status.is_some_and(|status| status >= 500));
+            // A malformed or oversized provider response cannot establish
+            // recovery of a half-open JSON endpoint.
+            admission.finish(outcome.is_err() || response_status.is_some_and(|status| status >= 500));
         }
         // A rejected token (revoked or rotated early) is dropped so the next call fetches a new one.
         if let (Some(oauth), Some(token)) = (&endpoint.oauth, &bearer)
@@ -660,6 +669,12 @@ fn build_endpoint(config: EndpointConfig) -> Result<(String, Endpoint), Error> {
             query,
         },
     ))
+}
+
+// DNS, request preparation and HTTP share the configured webhook budget.
+// Exhaustion before dispatch is a definite not-sent outcome.
+fn remaining_webhook_budget(timeout: Duration, elapsed: Duration) -> Result<Duration, Error> {
+    timeout.checked_sub(elapsed).filter(|remaining| !remaining.is_zero()).ok_or(Error::NotSent)
 }
 
 fn validate_destination_url(url: &Url, allow_loopback: bool) -> Result<(Option<IpAddr>, bool), Error> {
@@ -888,6 +903,13 @@ fn is_private_network_address(ip: IpAddr) -> bool {
 #[cfg(test)]
 mod breaker_tests {
     use super::*;
+
+    #[test]
+    fn webhook_budget_does_not_reset_after_dns() {
+        assert_eq!(remaining_webhook_budget(Duration::from_millis(100), Duration::from_millis(40)), Ok(Duration::from_millis(60)));
+        assert_eq!(remaining_webhook_budget(Duration::from_millis(100), Duration::from_millis(100)), Err(Error::NotSent));
+        assert_eq!(remaining_webhook_budget(Duration::from_millis(100), Duration::from_millis(101)), Err(Error::NotSent));
+    }
 
     #[test]
     fn stale_success_cannot_close_a_newer_open_circuit() {
