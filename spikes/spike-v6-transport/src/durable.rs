@@ -144,6 +144,25 @@ fn retryable(rt: &Runtime, operation: &str, code: &str) -> bool {
         || (code == "WIRE.EXTENSION_ERROR" && policy(rt, operation).retry_uncaught)
 }
 
+async fn run_has_unsettled_effect(db: &impl GenericClient, s: &str, id: &str, owner: &str) -> Result<bool> {
+    let row = db.query_one(
+        &format!("SELECT EXISTS(SELECT 1 FROM {s}.aip_effects e JOIN {s}.aip_jobs j ON j.id=e.run_id WHERE e.run_id=$1::text::uuid AND j.owner=$2 AND {})", crate::relational_jobs::PG_UNSETTLED_EFFECT),
+        &[&id, &owner],
+    ).await.map_err(db_error)?;
+    Ok(row.get(0))
+}
+
+async fn persist_unconfirmed_cancel(db: &impl GenericClient, s: &str, id: &str, owner: &str) -> Result<()> {
+    let changed = db.execute(
+        &format!("UPDATE {s}.aip_jobs SET state='FAILED',error='WIRE.CANCELLATION_UNCONFIRMED' WHERE id=$1::text::uuid AND owner=$2 AND state='CANCELLED'"),
+        &[&id, &owner],
+    ).await.map_err(db_error)?;
+    if changed != 1 {
+        return Err("WIRE.DB_UNAVAILABLE");
+    }
+    Ok(())
+}
+
 fn schema(rt: &Runtime) -> Result<&str> {
     rt.deployment.as_ref().map(|f| f.schema.as_str()).ok_or("WIRE.NOT_AVAILABLE")
 }
@@ -903,6 +922,9 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
                 let id = text(body, "id")?;
                 if path == "/jobs/result" {
                     let run = store.status(&tx, id, &owner).await.map_err(store_error)?.ok_or("WIRE.NOT_FOUND")?;
+                    if run.state == "SUCCEEDED" && run_has_unsettled_effect(&tx, s, &run.id, &owner).await? {
+                        return Err("WIRE.JOB_FAILED");
+                    }
                     let result = store.result(&tx, id, &owner).await.map_err(store_error)?.ok_or(if run.state == "SUCCEEDED" {
                         "WIRE.RESULT_EXPIRED"
                     } else if run.state == "FAILED" {
@@ -928,20 +950,15 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
                     let mut run = if path == "/jobs/cancel" { store.cancel(&tx, id, &owner).await } else { store.status(&tx, id, &owner).await }
                         .map_err(store_error)?
                         .ok_or("WIRE.NOT_FOUND")?;
-                    if run.state == "FAILED" || run.state == "CANCELLED" {
-                        let pending: bool = tx
-                            .query_one(
-                                &format!(
-                                    "SELECT EXISTS(SELECT 1 FROM {s}.aip_effects e JOIN {s}.aip_jobs j ON j.id=e.run_id WHERE e.run_id=$1::text::uuid AND {})", crate::relational_jobs::PG_UNSETTLED_EFFECT
-                                ),
-                                &[&run.id],
-                            )
-                            .await
-                            .map_err(db_error)?
-                            .get(0);
-                        if pending {
-                            run.error = Some(crate::relational_jobs::unsettled_run_error(run.error.as_deref(), path == "/jobs/cancel").into());
+                    if matches!(run.state.as_str(), "FAILED" | "CANCELLED" | "SUCCEEDED")
+                        && run_has_unsettled_effect(&tx, s, &run.id, &owner).await?
+                    {
+                        // cancel() holds the row lock through this transaction.
+                        // A queued retry may have retained an unresolved effect.
+                        if path == "/jobs/cancel" && run.state == "CANCELLED" {
+                            persist_unconfirmed_cancel(&tx, s, &run.id, &owner).await?;
                         }
+                        crate::relational_jobs::project_unsettled_run(&mut run, path == "/jobs/cancel");
                     }
                     run.output = None;
                     json!({"ok":true,"run":run})
@@ -2730,6 +2747,31 @@ mod safety_tests {
         assert_eq!(expected.code, None);
         assert!(!expected.matches(&row, &first));
         assert!(!OutcomeExpectation::cancelled(None).matches(&row, &next));
+        db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn queued_cancellation_with_unsettled_effect_is_persisted_as_failure() {
+        let s = format!("aip_job_queued_cancel_{}", std::process::id());
+        let mut db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+        db.batch_execute(&format!("CREATE SCHEMA {s}; {}; CREATE TABLE {s}.aip_effects (run_id uuid NOT NULL,state text NOT NULL,result jsonb)", aip_execution::ddl(&s).unwrap())).await.unwrap();
+        let store = Store::new(&s).unwrap();
+        let run = store.enqueue(&*db, NewRun {
+            owner: "owner".into(), actor: 1, grant: json!({"scope":"test"}), operation: "probe".into(),
+            contract: "c".into(), deployment: "d".into(), implementation: "i".into(), input: json!({}),
+            key: "cancel".into(), timeout_ms: 10000, max_attempts: 2, ttl_ms: 10000, delay_ms: 60000, trace_id: None,
+        }).await.unwrap();
+        db.execute(&format!("INSERT INTO {s}.aip_effects(run_id,state) VALUES($1::text::uuid,'UNKNOWN')"), &[&run.id]).await.unwrap();
+        let tx = db.transaction().await.unwrap();
+        assert_eq!(store.cancel(&tx, &run.id, "owner").await.unwrap().unwrap().state, "CANCELLED");
+        assert!(!run_has_unsettled_effect(&tx, &s, &run.id, "other").await.unwrap());
+        assert!(run_has_unsettled_effect(&tx, &s, &run.id, "owner").await.unwrap());
+        assert!(persist_unconfirmed_cancel(&tx, &s, &run.id, "other").await.is_err());
+        persist_unconfirmed_cancel(&tx, &s, &run.id, "owner").await.unwrap();
+        tx.commit().await.unwrap();
+        let stored = store.status(&*db, &run.id, "owner").await.unwrap().unwrap();
+        assert_eq!(stored.state, "FAILED");
+        assert_eq!(stored.error.as_deref(), Some("WIRE.CANCELLATION_UNCONFIRMED"));
         db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
     }
 

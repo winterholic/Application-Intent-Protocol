@@ -163,6 +163,14 @@ pub fn unsettled_run_error(stored: Option<&str>, cancelling: bool) -> &'static s
     }
 }
 
+/// Project terminal state conservatively when the journal contradicts it.
+pub fn project_unsettled_run(run: &mut aip_execution::Run, cancelling: bool) {
+    let cancellation = run.state == "CANCELLED" || cancelling;
+    run.state = "FAILED".into();
+    run.error = Some(unsettled_run_error(run.error.as_deref(), cancellation).into());
+    run.output = None;
+}
+
 /// A terminal effect journal row must contain an actual receipt. SQL NULL is
 /// distinct from an acknowledged JSON null output. A failed receipt must carry
 /// a nonempty code; corrupt storage is not a known business rejection.
@@ -284,6 +292,24 @@ mod effect_receipt_tests {
         ] {
             assert_eq!(unsettled_run_error(stored, false), expected);
             assert_eq!(unsettled_run_error(stored, true), "WIRE.CANCELLATION_UNCONFIRMED");
+        }
+    }
+
+    #[test]
+    fn unsettled_terminal_states_never_project_success_or_confirmed_cancellation() {
+        for (state, expected) in [
+            ("CANCELLED", "WIRE.CANCELLATION_UNCONFIRMED"),
+            ("SUCCEEDED", "WIRE.EFFECT_UNKNOWN"),
+            ("FAILED", "WIRE.EFFECT_UNKNOWN"),
+        ] {
+            let mut run = aip_execution::Run {
+                id: "id".into(), operation: "op".into(), state: state.into(), attempt: 1,
+                output: Some(json!(42)), error: None,
+            };
+            project_unsettled_run(&mut run, false);
+            assert_eq!(run.state, "FAILED");
+            assert_eq!(run.error.as_deref(), Some(expected));
+            assert!(run.output.is_none());
         }
     }
 

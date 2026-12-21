@@ -619,6 +619,9 @@ impl MysqlJobs {
                     .map_err(store_error)?
                     .ok_or("WIRE.NOT_FOUND")?;
                 if path == "/jobs/result" {
+                    if run.state == "SUCCEEDED" && self.pending(tx, &run.id).await? {
+                        return Err("WIRE.JOB_FAILED");
+                    }
                     let result = store.result(tx, id, &owner).await.map_err(store_error)?.ok_or(match run.state.as_str() {
                         "SUCCEEDED" => "WIRE.RESULT_EXPIRED",
                         "FAILED" => "WIRE.JOB_FAILED",
@@ -641,10 +644,18 @@ impl MysqlJobs {
                     self.authorize(tx, &result.operation, &serde_json::from_str::<Value>(&input).map_err(db)?, grant.actor_id).await?;
                     json!({"ok":true,"id":result.id,"operation":result.operation,"output":result.output})
                 } else {
-                    if matches!(run.state.as_str(), "FAILED" | "CANCELLED") && self.pending(tx, &run.id).await? {
-                        run.error = Some(
-                            spike_v6_transport::relational_jobs::unsettled_run_error(run.error.as_deref(), path == "/jobs/cancel").into(),
-                        );
+                    if matches!(run.state.as_str(), "FAILED" | "CANCELLED" | "SUCCEEDED") && self.pending(tx, &run.id).await? {
+                        if path == "/jobs/cancel" && run.state == "CANCELLED" {
+                            tx.exec_drop(
+                                format!("UPDATE {} SET state='FAILED',error='WIRE.CANCELLATION_UNCONFIRMED' WHERE id=? AND CAST(owner AS BINARY)=CAST(? AS BINARY) AND state='CANCELLED'", self.table("aip_jobs")),
+                                (&run.id, &owner),
+                            ).await.map_err(db)?;
+                            let changed: Option<u64> = tx.query_first("SELECT ROW_COUNT()").await.map_err(db)?;
+                            if changed != Some(1) {
+                                return Err("WIRE.DB_UNAVAILABLE");
+                            }
+                        }
+                        spike_v6_transport::relational_jobs::project_unsettled_run(&mut run, path == "/jobs/cancel");
                     }
                     run.output = None;
                     json!({"ok":true,"run":run})
@@ -2872,6 +2883,23 @@ operation job knownChild {
         assert_eq!(uncertain_status.state, "FAILED");
         assert_eq!(uncertain_status.error.as_deref(), Some("WIRE.COMMIT_UNKNOWN"));
         assert_eq!(uncertain_status.attempt, 1);
+        // A queued retry (including an operator redrive) can retain an
+        // unresolved journal. Cancelling it is not a confirmed cancellation.
+        let mut queued_uncertain = request.clone();
+        queued_uncertain["key"] = json!("queued-uncertain-cancel");
+        queued_uncertain["delayMs"] = json!(60000);
+        let accepted = post(address, "/jobs/enqueue", &contract, Some(1), queued_uncertain).await;
+        let queued_id = accepted["run"]["id"].as_str().unwrap();
+        setup.query_drop(format!(
+            "INSERT INTO `{META}`.aip_effects(run_id,effect_key,request_digest,state) VALUES('{queued_id}','{}','{}','UNKNOWN')",
+            "b".repeat(64), "d".repeat(64)
+        )).await.unwrap();
+        let cancelled = post(address, "/jobs/cancel", &contract, Some(1), json!({"id":queued_id})).await;
+        assert_eq!(cancelled["run"]["state"], "FAILED", "{cancelled}");
+        assert_eq!(cancelled["run"]["error"], "WIRE.CANCELLATION_UNCONFIRMED");
+        let persisted = store.status(&mut conn, queued_id, &uncertain_lease.owner).await.unwrap().unwrap();
+        assert_eq!(persisted.state, "FAILED");
+        assert_eq!(persisted.error.as_deref(), Some("WIRE.CANCELLATION_UNCONFIRMED"));
         let mut delayed = request;
         delayed["key"] = json!("cancel");
         delayed["delayMs"] = json!(60000);
