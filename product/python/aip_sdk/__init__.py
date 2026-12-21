@@ -706,9 +706,16 @@ class Client:
             raise AipError("CLIENT.PROTOCOL_ERROR", "세션 응답 계약 오류", _request_id(response))
         return actor
 
+    def _check_scope(self, generation: int) -> None:
+        if generation != self._session_generation:
+            raise AipError("CLIENT.SCOPE_CHANGED", "Read session changed")
+
     def _ensure_principal(self) -> Optional[str]:
         if self._principal is ...:
-            self._principal = self._describe(self._token)
+            generation = self._session_generation
+            principal = self._describe(self._token)
+            self._check_scope(generation)
+            self._principal = principal
         return self._principal
 
     def session(self) -> dict:
@@ -730,10 +737,15 @@ class Client:
     # -- discovery ----------------------------------------------------------------------------
     def discover(self) -> dict:
         """Authenticated capability catalog. Without a pinned fingerprint, adopts the server's."""
+        generation = self._session_generation
+        credential = self._token
         self._operations = {}
         self._capabilities_loaded = False
         self._ensure_principal()
-        response = self._checked(self._post("/capabilities", {}, contract=False), expect_contract=False)
+        self._check_scope(generation)
+        raw = self._post("/capabilities", {}, token=credential, contract=False)
+        self._check_scope(generation)
+        response = self._checked(raw, expect_contract=False)
         served = response.get("contractFingerprint")
         if not isinstance(served, str) or not _FINGERPRINT.fullmatch(served):
             raise AipError("CLIENT.PROTOCOL_ERROR", "계약 식별값이 없음", _request_id(response))
@@ -762,6 +774,7 @@ class Client:
                 stacklevel=2,
             )
         # Publish validated metadata together, after every check succeeded.
+        self._check_scope(generation)
         self.contract_fingerprint = served
         self._id_wire = id_wire
         self._operations = copy.deepcopy(operations)
@@ -959,6 +972,22 @@ class Client:
         self._ensure_contract()
         return self._checked(self._post(path, body), expect_contract=True)
 
+    def _managed_read(self, path: str, body: dict, generation: int, *, operations: bool = False) -> dict:
+        # Read-only requests never switch credentials mid-flight. Mutating
+        # calls keep their existing outcome/reconciliation semantics.
+        self._check_scope(generation)
+        credential = self._token
+        self._ensure_principal()
+        self._check_scope(generation)
+        self._ensure_contract()
+        self._check_scope(generation)
+        if operations:
+            self._ensure_operations()
+            self._check_scope(generation)
+        raw = self._post(path, body, token=credential)
+        self._check_scope(generation)
+        return self._checked(raw, expect_contract=True)
+
 
 _JOB_STATES = {"QUEUED", "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED", "FAILED", "CANCELLED"}
 
@@ -1005,8 +1034,9 @@ class _Jobs:
         return _job_run(reply, expected_operation=operation, require_state=False,
                         require_typed_receipt=descriptor is not None and descriptor.get("lifetime") == "durable")
 
-    def _lookup_run(self, path: str, id: str) -> dict:
-        reply = self._client._managed(path, {"id": id})
+    def _lookup_run(self, path: str, id: str, generation: Optional[int] = None) -> dict:
+        reply = (self._client._managed(path, {"id": id}) if generation is None
+                 else self._client._managed_read(path, {"id": id}, generation))
         run = _job_run(reply, expected_id=id)
         # Respect pinned-fingerprint clients that have not requested discovery.
         # Once descriptors are available, a receipt must bind to that catalog.
@@ -1019,16 +1049,14 @@ class _Jobs:
         return run
 
     def status(self, id: str) -> dict:
-        return self._lookup_run("/jobs/status", id)
+        return self._lookup_run("/jobs/status", id, self._client._session_generation)
 
     def cancel(self, id: str) -> dict:
         return self._lookup_run("/jobs/cancel", id)
 
     def result(self, id: str) -> Any:
-        self._client._ensure_principal()
-        self._client._ensure_contract()
-        self._client._ensure_operations()
-        reply = self._client._managed("/jobs/result", {"id": id})
+        reply = self._client._managed_read("/jobs/result", {"id": id},
+                                           self._client._session_generation, operations=True)
         operation = reply.get("operation")
         # A catalog with known descriptors cannot validate an unbound result.
         # Omitting operation used to bypass the descriptor check entirely.
@@ -1060,9 +1088,11 @@ class _Jobs:
             valid = False
         if not valid:
             raise AipError("WIRE.BAD_VALUE", "Invalid job wait timing")
+        generation = self._client._session_generation
         deadline = time.monotonic() + timeout
         while True:
-            run = self.status(id)
+            run = self._lookup_run("/jobs/status", id, generation)
+            self._client._check_scope(generation)
             remaining = deadline - time.monotonic()
             if run.get("state", run.get("status")) not in ("QUEUED", "RUNNING", "CANCEL_REQUESTED") or remaining <= 0:
                 return run
@@ -1117,7 +1147,7 @@ class _Files:
     def get(self, id: str) -> bytes:
         if not _file_id(id):
             raise AipError("WIRE.BAD_VALUE", "Invalid managed file id")
-        reply = self._client._managed("/files/get", {"id": id})
+        reply = self._client._managed_read("/files/get", {"id": id}, self._client._session_generation)
         file = _file_metadata(reply.get("file"), reply)
         encoded = reply.get("base64")
         if file["id"] != id or not isinstance(encoded, str) or len(encoded) > ((_MAX_MANAGED_FILE_BYTES + 2) // 3) * 4:
@@ -1156,18 +1186,7 @@ class _Events:
         if (not isinstance(stream, str) or re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,127}", stream) is None
                 or not _event_cursor(after) or type(limit) is not int or not 1 <= limit <= 100):
             raise AipError("WIRE.BAD_VALUE", "Invalid event stream, cursor or limit")
-        client = self._client
-        credential = client._token
-        if generation != client._session_generation:
-            raise AipError("CLIENT.SCOPE_CHANGED", "Event read session changed")
-        client._ensure_principal()
-        client._ensure_contract()
-        if generation != client._session_generation:
-            raise AipError("CLIENT.SCOPE_CHANGED", "Event read session changed")
-        raw = client._post("/events/read", {"stream": stream, "after": after, "limit": limit}, token=credential)
-        if generation != client._session_generation:
-            raise AipError("CLIENT.SCOPE_CHANGED", "Event read session changed")
-        response = client._checked(raw, expect_contract=True)
+        response = self._client._managed_read("/events/read", {"stream": stream, "after": after, "limit": limit}, generation)
         events, cursor = response.get("events"), response.get("cursor")
         if (not isinstance(events, list) or len(events) > limit or not _event_cursor(cursor)
                 or any(not isinstance(event, dict) or not _event_cursor(event.get("cursor"))

@@ -672,6 +672,68 @@ class PythonSdkTest(unittest.TestCase):
             self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
         self.assertEqual(len(server.calls), before)
 
+    def test_job_wait_stops_at_session_renewal_between_polls(self):
+        from unittest.mock import patch
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        server.script("/jobs/status", {"ok": True, "contractFingerprint": FP,
+                                      "run": {"id": "j1", "state": "RUNNING"}})
+        with patch("time.sleep", side_effect=lambda _: client.replace_session("t2")):
+            with self.assertRaises(AipError) as caught:
+                client.jobs.wait("j1")
+        self.assertEqual(caught.exception.code, "CLIENT.SCOPE_CHANGED")
+        self.assertEqual([headers["authorization"] for path, headers, _ in server.calls
+                          if path == "/jobs/status"], ["Bearer t1"])
+
+    def test_managed_reads_discard_response_after_session_renewal(self):
+        for path, invoke, payload in (
+            ("/jobs/status", lambda c: c.jobs.status("j1"), {"run": {"id": "j1", "state": "SUCCEEDED"}}),
+            ("/jobs/result", lambda c: c.jobs.result("j1"), {"output": {"value": 1}}),
+            ("/files/get", lambda c: c.files.get("f1"), {"file": {}, "base64": ""}),
+        ):
+            with self.subTest(path=path):
+                server = FakeServer()
+                client = connect("http://aip", "t1", FP, transport=server)
+                server.script("/capabilities", {"ok": True, "contractFingerprint": FP})
+                server.script(path, {"ok": True, "contractFingerprint": FP, **payload})
+
+                def transport(url, headers, body, timeout):
+                    if url.endswith(path):
+                        self.assertEqual(headers["authorization"], "Bearer t1")
+                        client.replace_session("t2")
+                    return server(url, headers, body, timeout)
+
+                client._transport = transport
+                with self.assertRaises(AipError) as caught:
+                    invoke(client)
+                self.assertEqual(caught.exception.code, "CLIENT.SCOPE_CHANGED")
+                self.assertEqual(sum(call[0] == path for call in server.calls), 1)
+
+    def test_discovery_does_not_publish_catalog_from_replaced_session(self):
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        server.script("/capabilities",
+                      {"ok": True, "contractFingerprint": FP, "operations": {"old": {"output": {}}}},
+                      {"ok": True, "contractFingerprint": FP, "operations": {"new": {"output": {}}}})
+        renewed = False
+
+        def transport(url, headers, body, timeout):
+            nonlocal renewed
+            if url.endswith("/capabilities") and not renewed:
+                renewed = True
+                client.replace_session("t2")
+            return server(url, headers, body, timeout)
+
+        client._transport = transport
+        with self.assertRaises(AipError) as caught:
+            client.jobs.result("j1")
+        self.assertEqual(caught.exception.code, "CLIENT.SCOPE_CHANGED")
+        self.assertFalse(client._capabilities_loaded)
+        self.assertEqual(client._operations, {})
+        self.assertFalse(any(call[0] == "/jobs/result" for call in server.calls))
+        client.discover()
+        self.assertEqual(set(client._operations), {"new"})
+
     def test_job_wait_platform_sleep_overflow_is_a_stable_error(self):
         from unittest.mock import patch
         server = FakeServer()
