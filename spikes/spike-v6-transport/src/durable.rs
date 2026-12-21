@@ -669,42 +669,50 @@ pub(crate) fn outbox_dispatch_ddl(infra: &str) -> String {
 async fn relay_outbox(rt: &Runtime, facts: &Value, wire: IdWire, start: usize) -> Result<()> {
     let s = schema(rt)?.to_string();
     let infra = aip_execution::infrastructure_schema(&s).map_err(|_| "WIRE.BAD_CONFIGURATION")?;
+    let mut first_error = None;
     for handler in crate::relational_jobs::sweep_order(&rt.infrastructure.triggers.outbox, start) {
-        let db = connect(rt).await?;
-        let rows = db
-            .query(
-                &format!(
-                    "SELECT o.id,o.source,o.source_id::text,o.recipient_id::text,o.created_at::text,(extract(epoch FROM o.created_at)*1000000)::bigint FROM {s}.aip_outbox o \
-                     WHERE o.topic=$1 AND NOT EXISTS (SELECT 1 FROM {infra}.aip_outbox_dispatch d WHERE d.outbox_id=o.id AND d.outbox_created_at=o.created_at) \
-                     ORDER BY o.id LIMIT 50"
-                ),
-                &[&handler.topic],
-            )
-            .await
-            .map_err(db_error)?;
-        db.release().await.map_err(db_error)?;
-        for row in rows {
-            let id: i64 = row.get(0);
-            let event = json!({
-                "id": id.to_string(),
-                "topic": handler.topic,
-                "source": row.get::<_, String>(1),
-                "sourceId": row.get::<_, Option<String>>(2),
-                "recipientId": row.get::<_, Option<String>>(3),
-                "createdAt": row.get::<_, String>(4),
-            });
-            let input = json!({"event": event.to_string()});
-            let created_us: i64 = row.get(5);
-            let key = crate::triggers::outbox_key(id, created_us);
-            if let Err(code) =
-                submit_as_service(rt, facts, wire, &handler.principal, &handler.operation, &input, &key, Some((&infra, id, created_us))).await
-            {
-                eprintln!("{}", json!({"event":"outbox_dispatch_failed","topic":handler.topic,"code":code}));
-                break;
+        let route_result: Result<()> = async {
+            let db = connect(rt).await?;
+            let rows = db
+                .query(
+                    &format!(
+                        "SELECT o.id,o.source,o.source_id::text,o.recipient_id::text,o.created_at::text,(extract(epoch FROM o.created_at)*1000000)::bigint FROM {s}.aip_outbox o \
+                         WHERE o.topic=$1 AND NOT EXISTS (SELECT 1 FROM {infra}.aip_outbox_dispatch d WHERE d.outbox_id=o.id AND d.outbox_created_at=o.created_at) \
+                         ORDER BY o.id LIMIT 50"
+                    ),
+                    &[&handler.topic],
+                )
+                .await
+                .map_err(db_error)?;
+            db.release().await.map_err(db_error)?;
+            for row in rows {
+                let id: i64 = row.get(0);
+                let event = json!({
+                    "id": id.to_string(),
+                    "topic": handler.topic,
+                    "source": row.get::<_, String>(1),
+                    "sourceId": row.get::<_, Option<String>>(2),
+                    "recipientId": row.get::<_, Option<String>>(3),
+                    "createdAt": row.get::<_, String>(4),
+                });
+                let input = json!({"event": event.to_string()});
+                let created_us: i64 = row.get(5);
+                let key = crate::triggers::outbox_key(id, created_us);
+                if let Err(code) =
+                    submit_as_service(rt, facts, wire, &handler.principal, &handler.operation, &input, &key, Some((&infra, id, created_us))).await
+                {
+                    eprintln!("{}", json!({"event":"outbox_dispatch_failed","topic":handler.topic,"code":code}));
+                    return Err(code);
+                }
             }
+            Ok(())
+        }.await;
+        if let Err(code) = route_result {
+            eprintln!("{}", json!({"event":"outbox_route_failed","topic":handler.topic,"code":code}));
         }
+        crate::relational_jobs::remember_route_failure(&mut first_error, route_result);
     }
-    Ok(())
+    first_error.map_or(Ok(()), Err)
 }
 
 /// Turns ready messages of configured queues into jobs, at least once. The job key is the message id,
@@ -713,49 +721,57 @@ async fn relay_outbox(rt: &Runtime, facts: &Value, wire: IdWire, start: usize) -
 async fn relay_messages(rt: &Runtime, facts: &Value, wire: IdWire, worker: &str, start: usize) -> Result<()> {
     let s = schema(rt)?.to_string();
     let store = aip_execution::messages::MessageStore::new(&s).map_err(db_error)?;
+    let mut first_error = None;
     for handler in crate::relational_jobs::sweep_order(&rt.infrastructure.triggers.messages, start) {
-        let owner = match &handler.owner {
-            Some(owner) => owner.clone(),
-            None => {
-                let db = connect(rt).await?;
-                let grant = service_grant(&*db, &s, &handler.principal).await;
-                db.release().await.map_err(db_error)?;
-                match grant {
-                    Ok(grant) => self::owner(&grant),
-                    Err(code) => {
-                        eprintln!("{}", json!({"event":"message_relay_failed","queue":handler.queue,"code":code}));
-                        continue;
+        let route_result: Result<()> = async {
+            let owner = match &handler.owner {
+                Some(owner) => owner.clone(),
+                None => {
+                    let db = connect(rt).await?;
+                    let grant = service_grant(&*db, &s, &handler.principal).await;
+                    db.release().await.map_err(db_error)?;
+                    match grant {
+                        Ok(grant) => self::owner(&grant),
+                        Err(code) => {
+                            eprintln!("{}", json!({"event":"message_relay_failed","queue":handler.queue,"code":code}));
+                            return Err(code);
+                        }
                     }
                 }
-            }
-        };
-        for _ in 0..MESSAGES_PER_TICK {
-            let db = connect(rt).await?;
-            let lease = store.claim(&*db, &owner, &handler.queue, worker, MESSAGE_LEASE_MS).await.map_err(db_error)?;
-            db.release().await.map_err(db_error)?;
-            let Some(lease) = lease else { break };
-            let message = json!({"id":lease.id,"queue":lease.queue,"payload":lease.payload,"deliveries":lease.deliveries});
-            let input = json!({"message": message.to_string()});
-            let key = crate::triggers::message_key(&lease.id);
-            let accepted =
-                submit_as_service_marked(rt, facts, wire, &handler.principal, &handler.operation, &input, &key, Marker::Message(&lease)).await;
-            if let Err(code) = accepted {
-                // Legacy acceptance may predate the atomic enqueue/ACK path.
-                // A new delivery count changes the input digest, not the message.
-                if code == "WIRE.IDEMPOTENCY_MISMATCH"
-                    && recover_message_ack(rt, facts, wire, &handler.principal, &handler.operation, &key, &lease).await?
-                {
-                    continue;
-                }
-                eprintln!("{}", json!({"event":"message_dispatch_failed","queue":handler.queue,"code":code}));
+            };
+            for _ in 0..MESSAGES_PER_TICK {
                 let db = connect(rt).await?;
-                let _ = store.nack(&*db, &lease, code).await;
+                let lease = store.claim(&*db, &owner, &handler.queue, worker, MESSAGE_LEASE_MS).await.map_err(db_error)?;
                 db.release().await.map_err(db_error)?;
-                break;
+                let Some(lease) = lease else { break };
+                let message = json!({"id":lease.id,"queue":lease.queue,"payload":lease.payload,"deliveries":lease.deliveries});
+                let input = json!({"message": message.to_string()});
+                let key = crate::triggers::message_key(&lease.id);
+                let accepted =
+                    submit_as_service_marked(rt, facts, wire, &handler.principal, &handler.operation, &input, &key, Marker::Message(&lease)).await;
+                if let Err(code) = accepted {
+                    // Legacy acceptance may predate the atomic enqueue/ACK path.
+                    // A new delivery count changes the input digest, not the message.
+                    if code == "WIRE.IDEMPOTENCY_MISMATCH"
+                        && recover_message_ack(rt, facts, wire, &handler.principal, &handler.operation, &key, &lease).await?
+                    {
+                        continue;
+                    }
+                    eprintln!("{}", json!({"event":"message_dispatch_failed","queue":handler.queue,"code":code}));
+                    let db = connect(rt).await?;
+                    let _ = store.nack(&*db, &lease, code).await;
+                    db.release().await.map_err(db_error)?;
+                    return Err(code);
+                }
             }
+            Ok(())
+        }.await;
+        if let Err(code) = route_result {
+            eprintln!("{}", json!({"event":"message_route_failed","queue":handler.queue,"code":code}));
         }
+        crate::relational_jobs::remember_route_failure(&mut first_error, route_result);
     }
-    Ok(())
+    first_error.map_or(Ok(()), Err)
 }
 
 /// Legacy redelivery recovery mirrors MySQL: only a receipt for the exact

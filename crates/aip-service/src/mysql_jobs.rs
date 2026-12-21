@@ -948,43 +948,51 @@ impl MysqlJobs {
     /// delivered again after a crash between acceptance and ack converges on the same job. Accepting the job and acking the
     /// message commit together; a refused acceptance nacks the message, which ends in the dead letters after its budget.
     async fn relay_messages(&self, worker: &str, start: usize) -> Result<()> {
+        let mut first_error = None;
         for handler in spike_v6_transport::relational_jobs::sweep_order(&self.triggers.messages, start) {
-            let owner = match &handler.owner {
-                Some(owner) => owner.clone(),
-                None => match self.service_grant(&handler.principal).await {
-                    Ok(grant) => owner(&grant),
-                    Err(code) => {
-                        eprintln!("{}", json!({"event":"message_relay_failed","queue":handler.queue,"code":code}));
-                        continue;
-                    }
-                },
-            };
-            for _ in 0..MESSAGES_PER_TICK {
-                let lease = {
-                    let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
-                    self.messages()?.claim_autocommit(&mut conn, &owner, &handler.queue, worker, MESSAGE_LEASE_MS).await.map_err(message_error)?
+            let route_result: Result<()> = async {
+                let owner = match &handler.owner {
+                    Some(owner) => owner.clone(),
+                    None => match self.service_grant(&handler.principal).await {
+                        Ok(grant) => owner(&grant),
+                        Err(code) => {
+                            eprintln!("{}", json!({"event":"message_relay_failed","queue":handler.queue,"code":code}));
+                            return Err(code);
+                        }
+                    },
                 };
-                let Some(lease) = lease else { break };
-                let message = json!({"id":lease.id,"queue":lease.queue,"payload":lease.payload,"deliveries":lease.deliveries});
-                let key = spike_v6_transport::triggers::message_key(&lease.id);
-                let trigger = Trigger { outbox_id: None, message: Some(lease.clone()) };
-                if let Err(code) =
-                    self.submit_trigger(&handler.principal, &handler.operation, &json!({"message":message.to_string()}), &key, trigger).await
-                {
-                    // Older deliveries may have recorded a different delivery count.
-                    // Recover only a verified matching message in a fenced transaction,
-                    // not any job that happens to occupy the key.
-                    if code == "WIRE.IDEMPOTENCY_MISMATCH" && self.recover_message_ack(&handler.principal, &handler.operation, &key, &lease).await? {
-                        continue;
+                for _ in 0..MESSAGES_PER_TICK {
+                    let lease = {
+                        let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
+                        self.messages()?.claim_autocommit(&mut conn, &owner, &handler.queue, worker, MESSAGE_LEASE_MS).await.map_err(message_error)?
+                    };
+                    let Some(lease) = lease else { break };
+                    let message = json!({"id":lease.id,"queue":lease.queue,"payload":lease.payload,"deliveries":lease.deliveries});
+                    let key = spike_v6_transport::triggers::message_key(&lease.id);
+                    let trigger = Trigger { outbox_id: None, message: Some(lease.clone()) };
+                    if let Err(code) =
+                        self.submit_trigger(&handler.principal, &handler.operation, &json!({"message":message.to_string()}), &key, trigger).await
+                    {
+                        // Older deliveries may have recorded a different delivery count.
+                        // Recover only a verified matching message in a fenced transaction,
+                        // not any job that happens to occupy the key.
+                        if code == "WIRE.IDEMPOTENCY_MISMATCH" && self.recover_message_ack(&handler.principal, &handler.operation, &key, &lease).await? {
+                            continue;
+                        }
+                        let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
+                        eprintln!("{}", json!({"event":"message_dispatch_failed","queue":handler.queue,"code":code}));
+                        let _ = self.messages()?.nack(&mut conn, &lease, code).await;
+                        return Err(code);
                     }
-                    let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
-                    eprintln!("{}", json!({"event":"message_dispatch_failed","queue":handler.queue,"code":code}));
-                    let _ = self.messages()?.nack(&mut conn, &lease, code).await;
-                    break;
                 }
+                Ok(())
+            }.await;
+            if let Err(code) = route_result {
+                eprintln!("{}", json!({"event":"message_route_failed","queue":handler.queue,"code":code}));
             }
+            spike_v6_transport::relational_jobs::remember_route_failure(&mut first_error, route_result);
         }
-        Ok(())
+        first_error.map_or(Ok(()), Err)
     }
 
     /// Recover a legacy redelivery only if the accepted input identifies
@@ -1045,43 +1053,51 @@ impl MysqlJobs {
     /// Turns committed `notify` rows of configured topics into jobs. Each topic is scanned separately so a handler that keeps
     /// failing cannot starve the others; each row becomes exactly one job through its key and one dispatch receipt.
     async fn relay_outbox(&self, start: usize) -> Result<()> {
+        let mut first_error = None;
         for handler in spike_v6_transport::relational_jobs::sweep_order(&self.triggers.outbox, start) {
-            let rows: Vec<OutboxRow> = {
-                let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
-                conn.query_drop("SET SESSION time_zone = '+00:00'").await.map_err(db)?;
-                conn.exec(
-                    format!(
-                        "SELECT o.id, o.source, o.source_id, o.recipient_id, DATE_FORMAT(o.created_at, '%Y-%m-%dT%H:%i:%s.%fZ'), \
-                         CAST(TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', o.created_at) AS SIGNED) FROM {} o \
-                         WHERE o.topic=? AND CAST(o.topic AS BINARY)=CAST(? AS BINARY) AND NOT EXISTS (SELECT 1 FROM {} d WHERE d.outbox_id=o.id AND d.outbox_created_at=o.created_at) ORDER BY o.id LIMIT 50",
-                        self.table("aip_outbox"),
-                        self.table("aip_outbox_dispatch")
-                    ),
-                    (&handler.topic, &handler.topic),
-                )
-                .await
-                .map_err(db)?
-            };
-            for (id, source, source_id, recipient_id, created_at, created_us) in rows {
-                let event = json!({"id":id.to_string(),"topic":handler.topic,"source":source,"sourceId":source_id,
-                    "recipientId":recipient_id,"createdAt":created_at});
-                let key = spike_v6_transport::triggers::outbox_key(id, created_us);
-                if let Err(code) = self
-                    .submit_trigger(
-                        &handler.principal,
-                        &handler.operation,
-                        &json!({"event":event.to_string()}),
-                        &key,
-                        Trigger { outbox_id: Some((id, created_us)), message: None },
+            let route_result: Result<()> = async {
+                let rows: Vec<OutboxRow> = {
+                    let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
+                    conn.query_drop("SET SESSION time_zone = '+00:00'").await.map_err(db)?;
+                    conn.exec(
+                        format!(
+                            "SELECT o.id, o.source, o.source_id, o.recipient_id, DATE_FORMAT(o.created_at, '%Y-%m-%dT%H:%i:%s.%fZ'), \
+                             CAST(TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', o.created_at) AS SIGNED) FROM {} o \
+                             WHERE o.topic=? AND CAST(o.topic AS BINARY)=CAST(? AS BINARY) AND NOT EXISTS (SELECT 1 FROM {} d WHERE d.outbox_id=o.id AND d.outbox_created_at=o.created_at) ORDER BY o.id LIMIT 50",
+                            self.table("aip_outbox"),
+                            self.table("aip_outbox_dispatch")
+                        ),
+                        (&handler.topic, &handler.topic),
                     )
                     .await
-                {
-                    eprintln!("{}", json!({"event":"outbox_dispatch_failed","topic":handler.topic,"code":code}));
-                    break;
+                    .map_err(db)?
+                };
+                for (id, source, source_id, recipient_id, created_at, created_us) in rows {
+                    let event = json!({"id":id.to_string(),"topic":handler.topic,"source":source,"sourceId":source_id,
+                        "recipientId":recipient_id,"createdAt":created_at});
+                    let key = spike_v6_transport::triggers::outbox_key(id, created_us);
+                    if let Err(code) = self
+                        .submit_trigger(
+                            &handler.principal,
+                            &handler.operation,
+                            &json!({"event":event.to_string()}),
+                            &key,
+                            Trigger { outbox_id: Some((id, created_us)), message: None },
+                        )
+                        .await
+                    {
+                        eprintln!("{}", json!({"event":"outbox_dispatch_failed","topic":handler.topic,"code":code}));
+                        return Err(code);
+                    }
                 }
+                Ok(())
+            }.await;
+            if let Err(code) = route_result {
+                eprintln!("{}", json!({"event":"outbox_route_failed","topic":handler.topic,"code":code}));
             }
+            spike_v6_transport::relational_jobs::remember_route_failure(&mut first_error, route_result);
         }
-        Ok(())
+        first_error.map_or(Ok(()), Err)
     }
 
     async fn pending(&self, tx: &mut Transaction<'static>, id: &str) -> Result<bool> {

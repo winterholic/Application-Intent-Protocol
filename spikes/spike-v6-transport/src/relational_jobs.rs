@@ -460,6 +460,14 @@ pub fn sweep_order<T>(items: &[T], start: usize) -> impl Iterator<Item = &T> {
     items[start..].iter().chain(items[..start].iter())
 }
 
+/// Preserve a failed sweep observation without stopping independent routes.
+/// A later success cannot erase an earlier failure.
+pub fn remember_route_failure(first_error: &mut Option<&'static str>, result: Result<(), &'static str>) {
+    if let Err(code) = result {
+        first_error.get_or_insert(code);
+    }
+}
+
 /// Fixed internal labels shared by the native and alternate job supervisors.
 #[derive(Clone, Copy, Debug)]
 pub enum MaintenanceBackend {
@@ -559,6 +567,17 @@ async fn maintenance_with_budget<T>(
 #[cfg(test)]
 mod maintenance_tests {
     use super::*;
+
+    #[test]
+    fn independent_route_success_does_not_erase_prior_failure() {
+        let mut first = None;
+        remember_route_failure(&mut first, Ok(()));
+        assert_eq!(first, None);
+        remember_route_failure(&mut first, Err("WIRE.COMMIT_UNKNOWN"));
+        remember_route_failure(&mut first, Ok(()));
+        remember_route_failure(&mut first, Err("WIRE.DB_UNAVAILABLE"));
+        assert_eq!(first, Some("WIRE.COMMIT_UNKNOWN"));
+    }
 
     #[tokio::test]
     async fn stalled_maintenance_drops_local_wait_without_blocking_other_lane() {
