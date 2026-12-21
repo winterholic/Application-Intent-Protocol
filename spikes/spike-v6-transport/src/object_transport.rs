@@ -389,20 +389,20 @@ async fn confirm_with_ledger(rt: &Runtime, ledger: &ObjectLedger, owner: &str, s
         return failure("WIRE.BAD_REQUEST");
     }
     let Some(key) = parse_key(body) else { return failure("WIRE.BAD_REQUEST") };
-    // for_owner above binds the HEAD to the authenticated owner's hashed prefix. Never trust caller size.
-    let bytes = match store.head_object(&key).await {
-        Ok(Some(bytes)) => bytes,
-        Ok(None) => return failure("WIRE.NOT_FOUND"),
-        Err(_) => return failure("WIRE.STORAGE_UNAVAILABLE"),
-    };
-    let (ledger, owner, id) = (ledger.clone(), owner.to_owned(), key.to_string());
+    // The bounded HEAD and its ledger write share the owner fence; an old
+    // observation cannot be applied after a concurrent reservation/cleanup.
+    let (ledger, owner, id, store, observed_key) =
+        (ledger.clone(), owner.to_owned(), key.to_string(), store.clone(), key.clone());
     let result = with_db(rt, move |mut db| async move {
-        let result = ledger.adopt_object(&mut db, &owner, &id, bytes).await;
+        let result = ledger.adopt_observed_with(&mut db, &owner, &id, || async {
+            store.head_object(&observed_key).await
+        }).await;
         (db, result)
-    })
-    .await;
+    }).await;
     match result {
-        Ok(()) => json!({"ok":true,"id":key.to_string(),"size":bytes}),
+        Ok(Ok(Some(bytes))) => json!({"ok":true,"id":key.to_string(),"size":bytes}),
+        Ok(Ok(None)) => failure("WIRE.NOT_FOUND"),
+        Ok(Err(_)) => failure("WIRE.STORAGE_UNAVAILABLE"),
         Err(code) => failure(code),
     }
 }

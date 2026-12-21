@@ -1071,3 +1071,34 @@ async fn observed_usage_above_signed_bigint_is_counted_without_quota_overflow() 
     assert!(ledger.usage(&db.client, "alice").await.is_err(), "usage above u64 is not truncated");
     assert_eq!(ledger.reserve_put(&mut db.client, "alice", "new", 1, 600).await, Err(Error::QuotaExceeded));
 }
+
+#[tokio::test]
+async fn repeated_delete_signature_renews_the_reconciliation_deadline() {
+    let mut db = Db::new().await;
+    let ledger = db.ledger(100, 10);
+    ledger.adopt_object(&mut db.client, "alice", "stored", 40).await.unwrap();
+    ledger.delete_signed(&mut db.client, "alice", "stored", 60).await.unwrap();
+    db.expire_all().await;
+    let old = ledger.claim_due(&mut db.client, 1, 300).await.unwrap().remove(0);
+    ledger.delete_signed(&mut db.client, "alice", "stored", 360).await.unwrap();
+    assert!(!ledger.resolve(&mut db.client, &old, Outcome::Absent).await.unwrap());
+    assert!(ledger.claim_due(&mut db.client, 1, 300).await.unwrap().is_empty());
+    assert_eq!(ledger.usage(&db.client, "alice").await.unwrap().bytes, 40);
+    db.expire_all().await;
+    let fresh = ledger.claim_due(&mut db.client, 1, 300).await.unwrap().remove(0);
+    assert!(ledger.resolve(&mut db.client, &fresh, Outcome::Absent).await.unwrap());
+}
+
+#[tokio::test]
+async fn fenced_confirmation_preserves_failed_observations_and_identical_complete_rows() {
+    let mut db = Db::new().await;
+    let ledger = db.ledger(100, 10);
+    ledger.adopt_object(&mut db.client, "alice", "stored", 40).await.unwrap();
+    let before = db.row("alice", "stored").await.unwrap();
+    assert!(matches!(ledger.adopt_observed_with(&mut db.client, "alice", "stored", || async { Ok(None) }).await.unwrap(), Ok(None)));
+    assert!(matches!(ledger.adopt_observed_with(&mut db.client, "alice", "stored", || async { Err(ObjectError::NotFound) }).await.unwrap(), Err(ObjectError::NotFound)));
+    assert!(matches!(ledger.adopt_observed_with(&mut db.client, "alice", "stored", || async { Ok(Some(40)) }).await.unwrap(), Ok(Some(40))));
+    assert_eq!(db.row("alice", "stored").await.unwrap(), before);
+    assert!(matches!(ledger.adopt_observed_with(&mut db.client, "alice", "stored", || async { Ok(Some(50)) }).await.unwrap(), Ok(Some(50))));
+    assert_eq!(ledger.usage(&db.client, "alice").await.unwrap().bytes, 50);
+}

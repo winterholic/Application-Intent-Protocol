@@ -437,17 +437,20 @@ impl ObjectLedger {
     /// (uploaded before the ledger existed) has nothing to release.
     pub async fn delete_signed(&self, client: &mut Client, owner: &str, object_id: &str, ttl_secs: u64) -> Result<(), Error> {
         let ttl = checked_secs(ttl_secs)?;
-        client
-            .execute(
+        let tx = client.transaction().await?;
+        let result = async {
+            self.lock(&tx, owner).await?;
+            tx.execute(
                 &format!(
-                    "UPDATE {} SET state='DELETING',expires_at=clock_timestamp()+make_interval(secs=>$3),version=version+1 \
-                     WHERE owner=$1 AND object_id=$2 AND state='COMPLETE'",
+                    "UPDATE {} SET state='DELETING',expires_at=GREATEST(expires_at,clock_timestamp()+make_interval(secs=>$3)),version=version+1 \
+                     WHERE owner=$1 AND object_id=$2 AND state IN ('COMPLETE','DELETING')",
                     self.ledger()
                 ),
                 &[&owner, &object_id, &ttl],
-            )
-            .await?;
-        Ok(())
+            ).await?;
+            Ok(())
+        }.await;
+        finish(tx, result).await
     }
 
     /// Takes up to `limit` rows whose time ran out and leases them for `lease_secs`, so concurrent instances and
@@ -610,6 +613,29 @@ impl ObjectLedger {
         finish(tx, result).await
     }
 
+    /// Observe under the same owner fence as signing and reconciliation.
+    /// An unsuccessful HEAD never modifies the ledger. The caller supplies
+    /// a bounded provider operation which must not reenter this ledger.
+    pub async fn adopt_observed_with<F, Fut>(
+        &self, client: &mut Client, owner: &str, object_id: &str, observe: F,
+    ) -> Result<Result<Option<u64>, crate::objects::Error>, Error>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Result<Option<u64>, crate::objects::Error>>,
+    {
+        let tx = client.transaction().await?;
+        let result = async {
+            self.lock(&tx, owner).await?;
+            let observed = observe().await;
+            if let Ok(Some(bytes)) = &observed {
+                let bytes = i64::try_from(*bytes).map_err(|_| Error::InvalidRequest)?;
+                self.adopt_object_in(&tx, owner, object_id, bytes).await?;
+            }
+            Ok(observed)
+        }.await;
+        finish(tx, result).await
+    }
+
     async fn adopt_object_in(&self, tx: &Transaction<'_>, owner: &str, object_id: &str, bytes: i64) -> Result<(), Error> {
         self.lock(tx, owner).await?;
         self.register_in(tx, owner).await?;
@@ -626,7 +652,8 @@ impl ObjectLedger {
             &format!(
                 "INSERT INTO {} (owner,object_id,kind,state,bytes) VALUES ($1,$2,'PUT','COMPLETE',$3) \
                  ON CONFLICT (owner,object_id) DO UPDATE SET bytes=CASE WHEN {0}.state IN ('PENDING','DELETING') \
-                 THEN GREATEST({0}.bytes,$3) ELSE $3 END,version={0}.version+1",
+                 THEN GREATEST({0}.bytes,$3) ELSE $3 END,version={0}.version+1 \
+                 WHERE {0}.state<>'COMPLETE' OR {0}.bytes<>$3",
                 self.ledger()
             ),
             &[&owner, &object_id, &bytes],
