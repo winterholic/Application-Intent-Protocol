@@ -364,3 +364,32 @@ async fn file_jwks_is_parsed_once_until_the_file_changes() {
     assert_eq!(auth.verify_token(&a.token()).await, Err(AuthError::Invalid), "and the removed key stops working");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn file_jwks_rotation_and_failed_reload_do_not_publish_stale_keys() {
+    let (a, b) = (SigningKey::new("old"), SigningKey::new("new"));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("jwks.json");
+    let replacement = dir.path().join("replacement.json");
+    let doc_a = jwks(&[&a]).into_bytes();
+    let doc_b = jwks(&[&b]).into_bytes();
+    std::fs::write(&path, &doc_a).unwrap();
+    let auth = file_auth(&path, &doc_a).await;
+    let (bytes, stamp) = read_stamped_jwks(&path).await.unwrap();
+    assert_eq!(bytes, doc_a);
+    assert_eq!(Some(stamp), file_stamp(&path));
+    assert!(auth.verify_token(&a.token()).await.is_ok());
+
+    std::fs::write(&replacement, b"invalid jwks").unwrap();
+    std::fs::rename(&replacement, &path).unwrap();
+    assert_eq!(auth.verify_token(&a.token()).await, Err(AuthError::Unavailable));
+    assert_eq!(auth.keys.lock().await.file_stamp, Some(stamp));
+
+    std::fs::write(&replacement, &doc_b).unwrap();
+    std::fs::rename(&replacement, &path).unwrap();
+    assert!(auth.verify_token(&b.token()).await.is_ok());
+    assert_eq!(auth.verify_token(&a.token()).await, Err(AuthError::Invalid));
+    assert_eq!(auth.keys.lock().await.file_stamp, file_stamp(&path));
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(auth.verify_token(&b.token()).await, Err(AuthError::Unavailable));
+}

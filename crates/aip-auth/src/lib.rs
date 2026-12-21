@@ -223,6 +223,7 @@ fn stamp_of(metadata: &std::fs::Metadata) -> Option<FileStamp> {
     Some((metadata.len(), metadata.modified().ok()?, inode))
 }
 
+#[cfg(test)]
 fn file_stamp(path: &std::path::Path) -> Option<FileStamp> {
     std::fs::metadata(path).ok().and_then(|metadata| stamp_of(&metadata))
 }
@@ -343,23 +344,36 @@ fn parse_jwks(bytes: &[u8]) -> Result<HashMap<String, Arc<DecodingKey>>, AuthErr
     Ok(out)
 }
 
+/// Read bytes and their stamp from the same open file, then verify the
+/// path still names that file. Never label an old key set with a newer
+/// replacement file's stamp, including during authenticator startup.
+async fn read_stamped_jwks(path: &std::path::Path) -> Result<(Vec<u8>, FileStamp), AuthError> {
+    tokio::time::timeout(REMOTE_TIMEOUT, async {
+        let path_metadata = tokio::fs::metadata(path).await.map_err(|_| AuthError::Unavailable)?;
+        if !path_metadata.is_file() || path_metadata.len() > MAX_JWKS_BYTES as u64 {
+            return Err(AuthError::Unavailable);
+        }
+        let mut file = tokio::fs::File::open(path).await.map_err(|_| AuthError::Unavailable)?;
+        let before = file.metadata().await.map_err(|_| AuthError::Unavailable)?;
+        if !before.is_file() || before.len() > MAX_JWKS_BYTES as u64 {
+            return Err(AuthError::Unavailable);
+        }
+        let stamp = stamp_of(&before).ok_or(AuthError::Unavailable)?;
+        let mut bytes = Vec::new();
+        (&mut file).take((MAX_JWKS_BYTES + 1) as u64).read_to_end(&mut bytes).await.map_err(|_| AuthError::Unavailable)?;
+        let after = file.metadata().await.map_err(|_| AuthError::Unavailable)?;
+        let current = tokio::fs::metadata(path).await.map_err(|_| AuthError::Unavailable)?;
+        if bytes.len() > MAX_JWKS_BYTES || bytes.len() as u64 != before.len()
+            || stamp_of(&after) != Some(stamp) || stamp_of(&current) != Some(stamp) {
+            return Err(AuthError::Unavailable);
+        }
+        Ok((bytes, stamp))
+    }).await.map_err(|_| AuthError::Unavailable)?
+}
+
 async fn read_jwks(source: &JwksSource, http: &reqwest::Client) -> Result<Vec<u8>, AuthError> {
     match source {
-        JwksSource::File { path } => tokio::time::timeout(REMOTE_TIMEOUT, async {
-            let metadata = tokio::fs::metadata(path).await.map_err(|_| AuthError::Unavailable)?;
-            if !metadata.is_file() || metadata.len() > MAX_JWKS_BYTES as u64 {
-                return Err(AuthError::Unavailable);
-            }
-            let file = tokio::fs::File::open(path).await.map_err(|_| AuthError::Unavailable)?;
-            let mut bytes = Vec::new();
-            file.take((MAX_JWKS_BYTES + 1) as u64).read_to_end(&mut bytes).await.map_err(|_| AuthError::Unavailable)?;
-            if bytes.len() > MAX_JWKS_BYTES {
-                return Err(AuthError::Unavailable);
-            }
-            Ok(bytes)
-        })
-        .await
-        .map_err(|_| AuthError::Unavailable)?,
+        JwksSource::File { path } => read_stamped_jwks(path).await.map(|(bytes, _)| bytes),
         JwksSource::Https { url } => {
             let mut response = http.get(url).send().await.map_err(|_| AuthError::Unavailable)?;
             if !response.status().is_success() || response.content_length().is_some_and(|n| n > MAX_JWKS_BYTES as u64) {
@@ -488,14 +502,17 @@ impl AuthenticatorImpl {
             http_builder = http_builder.add_root_certificate(root);
         }
         let http = http_builder.build().map_err(|_| unavailable("HTTP client를 만들 수 없음"))?;
-        let document = read_jwks(&config.jwks, &http).await.map_err(|_| match config.jwks {
+        let loaded = match &config.jwks {
+            JwksSource::File { path } => read_stamped_jwks(path).await.map(|(bytes, stamp)| (bytes, Some(stamp))),
+            JwksSource::Https { .. } => read_jwks(&config.jwks, &http).await.map(|bytes| (bytes, None)),
+        };
+        let (document, loaded_stamp) = loaded.map_err(|_| match config.jwks {
             JwksSource::File { .. } => unavailable("jwks.path 파일을 읽을 수 없음(없음, 일반 파일 아님, 크기 상한 초과, 읽기 기한 초과 중 하나)"),
             JwksSource::Https { .. } => unavailable("jwks.url에서 공개키 집합을 받지 못함(연결, TLS, 성공 상태 코드, 크기 상한, 기한 중 하나)"),
         })?;
         let keys = parse_jwks(&document)
             .map_err(|_| unavailable("공개키 집합(JWKS) 형식 오류: 키가 하나 이상이고 각 키가 RSA 서명용 kid·n·e와 지원 알고리즘을 가져야 함"))?;
         let now = Instant::now();
-        let config_for_stamp = config.jwks.clone();
         Ok(Self {
             actor_resource_sql: None,
             config,
@@ -507,10 +524,7 @@ impl AuthenticatorImpl {
                 loaded: now,
                 last_attempt: None,
                 failed_until: None,
-                file_stamp: match &config_for_stamp {
-                    JwksSource::File { path } => file_stamp(path),
-                    JwksSource::Https { .. } => None,
-                },
+                file_stamp: loaded_stamp,
             }),
             refresh: Mutex::new(()),
             lookups: tokio::sync::Semaphore::new(MAX_LOOKUP_CONNECTIONS),
@@ -548,13 +562,18 @@ impl AuthenticatorImpl {
 
     /// File mode re-reads the file only when its size, modification time or inode changed, so a token costs one `stat`.
     async fn file_key(&self, path: &std::path::Path, kid: &str) -> Result<Arc<DecodingKey>, AuthError> {
-        let stamp = tokio::fs::metadata(path).await.ok().and_then(|metadata| stamp_of(&metadata));
         let mut state = self.keys.lock().await;
+        // Observe the file after acquiring the cache lock, not before
+        // waiting behind another reload that may have installed new keys.
+        let stamp = tokio::time::timeout(REMOTE_TIMEOUT, tokio::fs::metadata(path))
+            .await.map_err(|_| AuthError::Unavailable)?
+            .ok().and_then(|metadata| if metadata.is_file() { stamp_of(&metadata) } else { None });
         if stamp.is_none() || stamp != state.file_stamp {
-            let fresh = read_jwks(&self.config.jwks, &self.http).await.and_then(|bytes| parse_jwks(&bytes))?;
+            let (bytes, loaded_stamp) = read_stamped_jwks(path).await?;
+            let fresh = parse_jwks(&bytes)?;
             state.keys = fresh;
             state.loaded = Instant::now();
-            state.file_stamp = stamp;
+            state.file_stamp = Some(loaded_stamp);
         }
         state.keys.get(kid).cloned().ok_or(AuthError::Invalid)
     }
