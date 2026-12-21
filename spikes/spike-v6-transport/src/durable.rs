@@ -825,6 +825,11 @@ pub(crate) async fn validate_principal(rt: &Runtime, _facts: &Value, _wire: IdWi
     guard(&tx, rt, grant).await?;
     tx.commit().await.map_err(db_error)?;
     db.release().await.map_err(db_error)?;
+    // Pool cleanup and the durable guard can take time. A successful
+    // observation must not authorize a caller whose token has since expired.
+    if session.remaining_ms() == 0 {
+        return Err("WIRE.TOKEN_EXPIRED");
+    }
     Ok(owner(grant))
 }
 
@@ -850,6 +855,9 @@ pub(crate) async fn read_as_subscriber(
         tx.commit().await.map_err(db_error)?;
         now
     };
+    if session.remaining_ms() == 0 {
+        return Err("WIRE.TOKEN_EXPIRED");
+    }
     let caller = Caller { actor_id: Some(grant.actor_id), now };
     let crypto = crate::encryption::ReadCrypto::new(facts).map_err(|e| e.code)?;
     let s = schema(rt)?;
@@ -870,6 +878,9 @@ pub(crate) async fn read_as_subscriber(
     guard(&tx, rt, grant).await?;
     tx.commit().await.map_err(db_error)?;
     let _ = db.release().await;
+    if session.remaining_ms() == 0 {
+        return Err("WIRE.TOKEN_EXPIRED");
+    }
     Ok(Value::Array(rows))
 }
 

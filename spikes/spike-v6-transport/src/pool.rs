@@ -120,6 +120,16 @@ impl ConnectionPool {
         result
     }
 
+    fn check_checkout_deadline(&self, deadline: Instant) -> Result<(), PoolError> {
+        if self.0.closed.load(Ordering::Acquire) {
+            return Err(PoolError::Closed);
+        }
+        if Instant::now() >= deadline {
+            return Err(PoolError::Timeout);
+        }
+        Ok(())
+    }
+
     async fn acquire_inner(&self, deadline: Instant) -> Result<PooledConnection, PoolError> {
         if self.0.closed.load(Ordering::Acquire) {
             return Err(PoolError::Closed);
@@ -132,43 +142,30 @@ impl ConnectionPool {
             .await
             .map_err(|_| PoolError::Timeout)?
             .map_err(|_| PoolError::Closed)?;
-        if Instant::now() >= deadline {
-            drop(permit);
-            return Err(PoolError::Timeout);
-        }
-        if self.0.closed.load(Ordering::Acquire) {
-            return Err(PoolError::Closed);
-        }
+        self.check_checkout_deadline(deadline)?;
 
         loop {
+            self.check_checkout_deadline(deadline)?;
             let idle = {
                 let mut idle = self.0.idle.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 idle.pop_front()
             };
             let Some(idle) = idle else { break };
             if !idle.connection.is_closed() && Instant::now().duration_since(idle.since) < self.0.options.idle_timeout {
-                if self.0.closed.load(Ordering::Acquire) {
-                    return Err(PoolError::Closed);
-                }
-                if Instant::now() >= deadline {
-                    return Err(PoolError::Timeout);
-                }
+                self.check_checkout_deadline(deadline)?;
                 return Ok(PooledConnection { connection: Some(idle.connection), pool: self.0.clone(), permit: Some(permit) });
             }
             drop(idle);
         }
 
-        if Instant::now() >= deadline {
-            return Err(PoolError::Timeout);
-        }
+        self.check_checkout_deadline(deadline)?;
         let connection = tokio::time::timeout_at(deadline, spike_v2_read::connect_owned_with_url(&self.0.url))
             .await
             .map_err(|_| PoolError::Timeout)?
             .map_err(|_| PoolError::Connect)?;
-        if self.0.closed.load(Ordering::Acquire) {
-            drop(connection);
-            return Err(PoolError::Closed);
-        }
+        // timeout_at can return a ready result at its deadline. Do not
+        // hand out a newly opened connection after the caller's budget.
+        self.check_checkout_deadline(deadline)?;
         Ok(PooledConnection { connection: Some(connection), pool: self.0.clone(), permit: Some(permit) })
     }
 
@@ -267,6 +264,15 @@ mod tests {
         assert_eq!(options.acquire_timeout, Duration::from_secs(2));
         assert_eq!(options.idle_timeout, Duration::from_secs(60));
         assert!(PoolOptions { max_size: 0, ..options }.validate().is_err());
+    }
+
+    #[test]
+    fn checkout_completion_gate_rejects_elapsed_budget_and_closed_pool() {
+        let pool = ConnectionPool::new("host=unused", PoolOptions::default()).unwrap();
+        assert_eq!(pool.check_checkout_deadline(Instant::now()), Err(PoolError::Timeout));
+        assert_eq!(pool.check_checkout_deadline(Instant::now() + Duration::from_secs(5)), Ok(()));
+        pool.close();
+        assert_eq!(pool.check_checkout_deadline(Instant::now() + Duration::from_secs(5)), Err(PoolError::Closed));
     }
 
     #[tokio::test]
