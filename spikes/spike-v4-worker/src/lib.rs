@@ -1121,6 +1121,7 @@ mod job_host_failure_tests {
             "WIRE.WORKER_FAILED",
             "WIRE.LEASE_LOST",
             "WIRE.COMMIT_UNKNOWN",
+            "WIRE.EFFECT_UNKNOWN",
             "WIRE.IDEMPOTENCY_MISMATCH",
         ] {
             assert!(fatal_job_host_error(code), "{code}");

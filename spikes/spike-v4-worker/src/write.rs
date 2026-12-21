@@ -419,6 +419,13 @@ pub async fn invoke_write_action(
                         }
                     }
                 };
+                // An unconfirmed external mutation is not a catchable business
+                // refusal. Stop before the worker can request another effect or
+                // replace the trusted error with its own success/error frame.
+                if mine && reply.as_ref().is_err_and(|error| error.code == "WIRE.EFFECT_UNKNOWN") {
+                    w.discard_protocol();
+                    break reply;
+                }
                 let reply = reply.inspect_err(|error| {
                     if mine {
                         poisoned.get_or_insert(error.code);
@@ -1177,7 +1184,13 @@ mod rejection_on_the_action_path_tests {
     impl WriteActionHost for Host {
         fn external<'a>(&'a mut self, kind: &'a str, resource: &'a str, input: &'a Value) -> HostFuture<'a, Result<Value, Reject>> {
             self.seen.push(json!({"op":kind,"name":resource,"input":input}));
-            Box::pin(async { Ok(json!({})) })
+            let refuse = self.refuse;
+            Box::pin(async move {
+                match refuse {
+                    Some(code) => Err(Reject { code, msg: "external receipt unavailable".into() }),
+                    None => Ok(json!({})),
+                }
+            })
         }
 
         fn apply<'a>(&'a mut self, _: &'a str, request: &'a Value, _: &'a Caller, _: IdWire) -> HostFuture<'a, Result<Value, Reject>> {
@@ -1264,6 +1277,23 @@ mod rejection_on_the_action_path_tests {
         let result = invoke_write_action(&mut host, &mut worker, &facts, "Order.place", &json!({}), &caller, IdWire::Legacy).await;
         assert!(matches!(result, Err(error) if error.code == "WIRE.DEADLINE_EXCEEDED"));
         assert!(host.seen.is_empty(), "late callback reached host: {:?}", host.seen);
+    }
+
+    #[tokio::test]
+    async fn an_unknown_external_write_cannot_be_overridden_by_worker_done() {
+        for done in [
+            json!({"output":{}}),
+            json!({"error":{"code":"WIRE.EXTENSION_REJECTED","appCode":"OOS","message":"not applied"}}),
+        ] {
+            let (result, seen) = run_with_access(
+                json!({"op":"redis","name":"cache","input":{"command":"set_nx_ex","value":"v","ttl_seconds":10}}),
+                done,
+                Some("WIRE.EFFECT_UNKNOWN"),
+                json!({"redis.cache":{}}),
+            ).await;
+            assert_eq!(result.unwrap_err().code, "WIRE.EFFECT_UNKNOWN");
+            assert_eq!(seen.len(), 1);
+        }
     }
 
     #[tokio::test]
