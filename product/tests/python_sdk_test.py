@@ -581,6 +581,72 @@ class PythonSdkTest(unittest.TestCase):
                 self.assertEqual([call[1]["authorization"] for call in server.calls if call[0] == "/apply"],
                                  ["Bearer t1", "Bearer t3"] if has_pending else [])
 
+    def test_renewal_during_apply_does_not_reenter_active_pending_key(self):
+        for lose_reply in (False, True):
+            with self.subTest(lose_reply=lose_reply):
+                server = FakeServer()
+                nested = []
+                request = {"apply": "Event.mark", "target": {"ids": ["11"]}}
+                receipt = {"ok": True, "changed": [], "unchanged": ["11"], "tags": [], "replayed": True}
+                server.script("/apply", receipt, receipt)
+
+                def transport(url, headers, body, timeout):
+                    reply = server(url, headers, body, timeout)
+                    if url.endswith("/apply") and headers.get("authorization") == "Bearer t1":
+                        nested.extend(client.replace_session("t2"))
+                        with self.assertRaises(WriteUnsettled):
+                            client.apply(request, key="active", retries=0)
+                        if lose_reply:
+                            raise OSError("lost acknowledgement")
+                    return reply
+
+                client = connect("http://aip", "t1", FP, transport=transport)
+                if lose_reply:
+                    with self.assertRaises(WriteUnsettled):
+                        client.apply(request, key="active", retries=0)
+                    self.assertEqual(client.pending(), ["active"])
+                else:
+                    self.assertTrue(client.apply(request, key="active", retries=0)["ok"])
+                    self.assertEqual(client.pending(), [])
+                self.assertEqual(nested, [])
+                self.assertEqual([call[1]["authorization"] for call in server.calls if call[0] == "/apply"],
+                                 ["Bearer t1"])
+                recovered = client.retry_pending()
+                self.assertEqual([item["key"] for item in recovered], ["active"] if lose_reply else [])
+                self.assertEqual(client.pending(), [])
+                self.assertEqual([call[1]["authorization"] for call in server.calls if call[0] == "/apply"],
+                                 ["Bearer t1", "Bearer t2"] if lose_reply else ["Bearer t1"])
+
+    def test_nested_pending_recovery_skips_already_settled_snapshot_entries(self):
+        server = FakeServer()
+        request = {"apply": "Event.mark", "target": {"ids": ["11"]}}
+        receipt = {"ok": True, "changed": [], "unchanged": ["11"], "tags": [], "replayed": True}
+        server.script("/apply", OSError("lost a"), OSError("lost b"), receipt, receipt)
+        nested = []
+        renew = False
+
+        def transport(url, headers, body, timeout):
+            nonlocal renew
+            reply = server(url, headers, body, timeout)
+            if url.endswith("/apply") and renew:
+                renew = False
+                nested.extend(client.replace_session("t2"))
+            return reply
+
+        client = connect("http://aip", "t1", FP, transport=transport)
+        for key in ("a", "b"):
+            with self.assertRaises(WriteUnsettled):
+                client.apply(request, key=key, retries=0)
+        renew = True
+        outer = client.retry_pending()
+        self.assertEqual([entry["key"] for entry in outer], ["a"])
+        self.assertEqual([entry["key"] for entry in nested], ["b"])
+        self.assertEqual(client.pending(), [])
+        self.assertEqual([(call[2]["key"], call[1]["authorization"])
+                          for call in server.calls if call[0] == "/apply"],
+                         [("a", "Bearer t1"), ("b", "Bearer t1"),
+                          ("a", "Bearer t1"), ("b", "Bearer t2")])
+
     def test_jobs_files_and_events_use_managed_routes(self):
         server = FakeServer()
         server.script("/capabilities", {"ok": True, "contractFingerprint": FP, "operations": {}})

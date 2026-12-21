@@ -628,6 +628,7 @@ class Client:
         self._transport = transport or _urllib_transport
         self._principal: Any = ...
         self._pending: dict[str, Any] = {}
+        self._active_writes: set[str] = set()
         self._operations: dict[str, dict] = {}
         self._capabilities_loaded = False
         self._id_wire = "legacy"
@@ -816,7 +817,19 @@ class Client:
         previous = self._pending.get(key)
         if previous is not None and json.dumps(previous, sort_keys=True, allow_nan=False) != encoded:
             return {"ok": False, "code": "WIRE.IDEMPOTENCY_MISMATCH"}
+        if key in self._active_writes:
+            # A synchronous transport may reenter this client while its
+            # original write is still awaiting a receipt. Do not compete
+            # for ownership of that pending entry.
+            raise WriteUnsettled(key, copy.deepcopy(snapshot))
         self._pending[key] = snapshot
+        self._active_writes.add(key)
+        try:
+            return self._send_pending_write(snapshot, key, previous, retries)
+        finally:
+            self._active_writes.remove(key)
+
+    def _send_pending_write(self, snapshot: dict, key: str, previous: Any, retries: int) -> dict:
         last_request_id: Optional[str] = None
         last_retry: Optional[str] = None
         for attempt in range(retries + 1):
@@ -921,6 +934,10 @@ class Client:
     def retry_pending(self) -> list:
         settled = []
         for key, request in list(self._pending.items()):
+            # A nested renewal may already have settled a later snapshot
+            # entry. Never replay it as a fresh write, or steal an active key.
+            if key in self._active_writes or self._pending.get(key) is not request:
+                continue
             try:
                 settled.append({**self.apply(request, key=key, retries=0), "key": key})
             except WriteUnsettled:
