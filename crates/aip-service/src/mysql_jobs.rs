@@ -1896,6 +1896,22 @@ impl JobHost {
                 prior_webhook_uncertain = webhook;
                 prior_external_uncertain = external;
                 prior_nested_uncertain = op == "jobs";
+                if prior_external_uncertain {
+                    // Consume the previous recovery permission before sending.
+                    // A crash or hard receipt failure must not inherit it.
+                    tx.exec_drop(
+                        format!(
+                            "UPDATE {} SET state='PENDING',result=NULL WHERE run_id=? AND effect_key=? AND request_digest=? AND state='UNKNOWN'",
+                            rt.table("aip_effects")
+                        ),
+                        (self.lease.run_id.to_string(), &effect, &digest),
+                    )
+                    .await
+                    .map_err(db)?;
+                    if tx.query_first::<i64, _>("SELECT ROW_COUNT()").await.map_err(db)? != Some(1) {
+                        return Err("WIRE.EFFECT_UNKNOWN");
+                    }
+                }
             }
         }
         if !has_prior {
@@ -2061,7 +2077,22 @@ impl JobHost {
                     self.commit_active(fenced).await?;
                     Ok(result)
                 }
-                Err(Some(_)) if prior_external_uncertain => Err("WIRE.EFFECT_UNKNOWN"),
+                Err(Some(_)) if prior_external_uncertain => {
+                    // This attempt was certainly refused, but the earlier
+                    // transport outcome is still unknown. Restore only its
+                    // already-authorized convergence marker, not a FAILED receipt.
+                    tx.exec_drop(
+                        format!("UPDATE {table} SET state='UNKNOWN',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state='PENDING'"),
+                        (retryable_native_unknown().to_string(), &run, &effect, &digest),
+                    )
+                    .await
+                    .map_err(db)?;
+                    if tx.query_first::<i64, _>("SELECT ROW_COUNT()").await.map_err(db)? != Some(1) {
+                        return Err("WIRE.EFFECT_UNKNOWN");
+                    }
+                    self.commit_active(fenced).await?;
+                    Err("WIRE.EFFECT_UNKNOWN")
+                }
                 Err(Some(code)) => {
                     // A definite refusal may be retried, but never with a different request under this key.
                     tx.exec_drop(
@@ -3683,7 +3714,9 @@ operation job cacheJob {
                 return Err(Reject { code: "WIRE.BAD_VALUE", msg: "refused".into() });
             }
             self.writes.lock().unwrap().push((resource.to_string(), input.clone()));
-            if input["filter"]["_id"] == "receipt-failure" {
+            if input["filter"]["_id"] == "receipt-failure"
+                || input["filter"]["_id"] == "retry-receipt-failure" && !self.down.load(Ordering::SeqCst)
+            {
                 return Err(Reject { code: "WIRE.EFFECT_UNKNOWN", msg: "write acknowledged, receipt unavailable".into() });
             }
             if self.down.load(Ordering::SeqCst) {
@@ -3997,7 +4030,19 @@ operation job cacheJob {
         assert_eq!(count("PENDING").await, 1);
         assert_eq!(host.dispatch("mongo", "docs", &lost_receipt).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");
         assert_eq!(written(), before + 1);
+
+        // A permitted retry must consume its old marker before the new
+        // request. A hard receipt failure on that request must not reopen it.
+        let lost_retry =
+            json!({"key":"lost-retry","command":"update_one","filter":{"_id":"retry-receipt-failure"},"update":{"$set":{"video_id":"1"}}});
+        store.down.store(true, Ordering::SeqCst);
+        assert_eq!(host.dispatch("mongo", "docs", &lost_retry).await.unwrap_err(), "WIRE.ADAPTER_UNAVAILABLE");
+        store.down.store(false, Ordering::SeqCst);
+        assert_eq!(host.dispatch("mongo", "docs", &lost_retry).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");
+        assert_eq!(count("PENDING").await, 2);
         let before = written();
+        assert_eq!(host.dispatch("mongo", "docs", &lost_retry).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");
+        assert_eq!(written(), before, "a lost retry receipt cannot inherit the earlier transport marker");
 
         // One run makes at most the operator's number of ctx calls (64 unless limits.job_calls raises it).
         let get = json!({"command":"get"});
