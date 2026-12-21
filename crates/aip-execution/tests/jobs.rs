@@ -617,3 +617,21 @@ async fn attempt_deadline_fences_reclaim_and_cancellation_checks_all_deadlines()
     assert_eq!(status.state, "FAILED");
     assert_eq!(status.error.as_deref(), Some("WIRE.CANCELLATION_UNCONFIRMED"));
 }
+
+#[tokio::test]
+async fn redrive_requires_a_retained_grant_object_and_valid_retry_policy() {
+    let db = Db::new().await;
+    let store = db.store();
+    let run = store.enqueue(&db.client, new_run("redrive-invalid", json!([]))).await.unwrap();
+    let lease = store.claim(&db.client, "worker").await.unwrap().unwrap();
+    assert!(store.fail(&db.client, &lease, "failed").await.unwrap());
+    db.client.execute(&format!("UPDATE {}.aip_jobs SET max_attempts=11 WHERE id=$1", db.schema), &[&lease.run_id]).await.unwrap();
+    assert!(!store.list(&db.client, Some("FAILED"), None, 10).await.unwrap()[0].redrivable);
+    assert!(matches!(store.redrive(&db.client, &run.id, "deployment-a").await, Err(Error::Database(_))));
+    db.client.execute(&format!("UPDATE {}.aip_jobs SET max_attempts=3,grant_data='[]'::jsonb WHERE id=$1", db.schema), &[&lease.run_id]).await.unwrap();
+    assert!(!store.list(&db.client, Some("FAILED"), None, 10).await.unwrap()[0].redrivable);
+    assert_eq!(store.redrive(&db.client, &run.id, "deployment-a").await.unwrap(), Redrive::Expired);
+    db.client.execute(&format!("UPDATE {}.aip_jobs SET grant_data='{{}}'::jsonb,result_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1", db.schema), &[&lease.run_id]).await.unwrap();
+    assert!(store.expire_payloads(&db.client).await.unwrap().contains(&lease.run_id));
+    assert!(store.expire_payloads(&db.client).await.unwrap().is_empty());
+}

@@ -380,7 +380,8 @@ impl Store {
             .query(
                 &format!(
                     "SELECT id,owner,operation,idempotency_key,state,attempt,max_attempts,error,created_at::text,result_expires_at::text, \
-                       state='FAILED' AND COALESCE(result_expires_at>clock_timestamp(),false) AND grant_data<>'{{}}'::jsonb \
+                       state='FAILED' AND COALESCE(result_expires_at>clock_timestamp(),false) AND jsonb_typeof(grant_data)='object' AND grant_data<>'{{}}'::jsonb \
+                       AND timeout_ms BETWEEN 1 AND {MAX_TIMEOUT_MS} AND max_attempts BETWEEN 1 AND {MAX_ATTEMPTS} \
                      FROM {table} WHERE ($1::text IS NULL OR state=$1) AND ($2::text IS NULL OR operation=$2) \
                      ORDER BY created_at DESC,id LIMIT $3"
                 ),
@@ -416,7 +417,7 @@ impl Store {
         let Some(row) = client
             .query_opt(
                 &format!(
-                    "SELECT state,deployment_digest,COALESCE(result_expires_at>clock_timestamp(),false) AND grant_data<>'{{}}'::jsonb, \
+                    "SELECT state,deployment_digest,COALESCE(result_expires_at>clock_timestamp(),false) AND jsonb_typeof(grant_data)='object' AND grant_data<>'{{}}'::jsonb, \
                        timeout_ms,max_attempts,lease_epoch,result_expires_at::text \
                      FROM {table} WHERE id=$1 FOR UPDATE"
                 ),
@@ -435,7 +436,12 @@ impl Store {
         if row.get::<_, String>(1) != deployment {
             return Ok(Redrive::DeploymentChanged);
         }
-        let budget = run_budget_ms(row.get(3), row.get(4), 0);
+        let timeout: i64 = row.get(3);
+        let attempts: i32 = row.get(4);
+        if !(1..=MAX_TIMEOUT_MS).contains(&timeout) || !(1..=MAX_ATTEMPTS).contains(&attempts) {
+            return Err(Error::Database("invalid persisted job retry policy".into()));
+        }
+        let budget = run_budget_ms(timeout, attempts, 0);
         let epoch: i64 = row.get(5);
         let expiry: String = row.get(6);
         // A GenericClient may be a plain Client, so the SELECT lock alone
@@ -447,7 +453,7 @@ impl Store {
                        cancel_requested_at=NULL,result_expires_at=NULL,next_run_at=clock_timestamp(), \
                        run_deadline=clock_timestamp()+($2::bigint*interval '1 millisecond') \
                      WHERE id=$1 AND state='FAILED' AND deployment_digest=$3 AND lease_epoch=$4 \
-                       AND result_expires_at=$5::text::timestamptz AND result_expires_at>clock_timestamp() AND grant_data<>'{{}}'::jsonb"
+                       AND result_expires_at=$5::text::timestamptz AND result_expires_at>clock_timestamp() AND jsonb_typeof(grant_data)='object' AND grant_data<>'{{}}'::jsonb"
                 ),
                 &[&id, &budget, &deployment, &epoch, &expiry],
             )
@@ -459,7 +465,7 @@ impl Store {
         let current = client
             .query_opt(
                 &format!(
-                    "SELECT state,deployment_digest,COALESCE(result_expires_at>clock_timestamp(),false) AND grant_data<>'{{}}'::jsonb \
+                    "SELECT state,deployment_digest,COALESCE(result_expires_at>clock_timestamp(),false) AND jsonb_typeof(grant_data)='object' AND grant_data<>'{{}}'::jsonb \
                      FROM {table} WHERE id=$1"
                 ),
                 &[&id],

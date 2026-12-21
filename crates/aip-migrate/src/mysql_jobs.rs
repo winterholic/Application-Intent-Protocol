@@ -526,7 +526,8 @@ impl MysqlJobStore {
         let ids: Vec<String> = tx
             .query(format!(
                 "SELECT id FROM {table} WHERE state IN ('SUCCEEDED', 'FAILED', 'CANCELLED') AND result_expires_at <= UTC_TIMESTAMP(6) \
-                   AND (JSON_LENGTH(input) > 0 OR JSON_LENGTH(grant_data) > 0 OR output IS NOT NULL) \
+                   AND (NOT (JSON_TYPE(input) = 'OBJECT' AND JSON_LENGTH(input) = 0) \
+                     OR NOT (JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) = 0) OR output IS NOT NULL) \
                  ORDER BY result_expires_at, id LIMIT 1000 FOR UPDATE SKIP LOCKED"
             ))
             .await
@@ -561,7 +562,8 @@ impl MysqlJobStore {
             .exec(
                 format!(
                     "SELECT id, owner, operation, idempotency_key, state, attempt, max_attempts, error, DATE_FORMAT(created_at, {ISO}), \
-                       DATE_FORMAT(result_expires_at, {ISO}), (state = 'FAILED' AND result_expires_at > UTC_TIMESTAMP(6) AND JSON_LENGTH(grant_data) > 0) \
+                       DATE_FORMAT(result_expires_at, {ISO}), COALESCE((state = 'FAILED' AND result_expires_at > UTC_TIMESTAMP(6) AND JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) > 0 \
+                         AND timeout_ms BETWEEN 1 AND {MAX_TIMEOUT_MS} AND max_attempts BETWEEN 1 AND {MAX_ATTEMPTS}),false) \
                      FROM {} WHERE (? IS NULL OR state = ?) AND (? IS NULL OR operation = ?) ORDER BY created_at DESC, id LIMIT {limit}",
                     self.table()
                 ),
@@ -569,22 +571,32 @@ impl MysqlJobStore {
             )
             .await
             .map_err(db)?;
-        Ok(rows
-            .iter()
-            .map(|row| RunSummary {
-                id: text(row.as_ref(0)).unwrap_or_default(),
-                owner: text(row.as_ref(1)).unwrap_or_default(),
-                operation: text(row.as_ref(2)).unwrap_or_default(),
-                key: text(row.as_ref(3)).unwrap_or_default(),
-                state: text(row.as_ref(4)).unwrap_or_default(),
-                attempt: int(row.as_ref(5)).unwrap_or(0) as i32,
-                max_attempts: int(row.as_ref(6)).unwrap_or(0) as i32,
+        rows.iter().map(|row| {
+            let bad = |field: &str| Error::Database(format!("job summary: invalid {field}"));
+            let required = |index, field| text(row.as_ref(index)).filter(|value| !value.is_empty()).ok_or_else(|| bad(field));
+            let state = required(4, "state")?;
+            if !STATES.contains(&state.as_str()) {
+                return Err(bad("state"));
+            }
+            let redrivable = match int(row.as_ref(10)) {
+                Some(0) => false,
+                Some(1) => true,
+                _ => return Err(bad("redrivable")),
+            };
+            Ok(RunSummary {
+                id: required(0, "id")?,
+                owner: required(1, "owner")?,
+                operation: required(2, "operation")?,
+                key: required(3, "key")?,
+                state,
+                attempt: attempt(row.as_ref(5))?,
+                max_attempts: attempt(row.as_ref(6))?,
                 error: text(row.as_ref(7)),
-                created_at: text(row.as_ref(8)).unwrap_or_default(),
+                created_at: required(8, "created_at")?,
                 result_expires_at: text(row.as_ref(9)),
-                redrivable: int(row.as_ref(10)) == Some(1),
+                redrivable,
             })
-            .collect())
+        }).collect()
     }
 
     /// Put a FAILED run back in the queue as the same run: its id, key, owner and effect journal stay, so recorded effects replay,
@@ -596,7 +608,7 @@ impl MysqlJobStore {
         let row: Option<Row> = tx
             .exec_first(
                 format!(
-                    "SELECT state, deployment_digest, (result_expires_at > UTC_TIMESTAMP(6) AND JSON_LENGTH(grant_data) > 0), timeout_ms, max_attempts \
+                    "SELECT state, deployment_digest, (result_expires_at > UTC_TIMESTAMP(6) AND JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) > 0), timeout_ms, max_attempts \
                      FROM {table} WHERE id = ? FOR UPDATE"
                 ),
                 (id.as_str(),),
@@ -613,12 +625,18 @@ impl MysqlJobStore {
         if text(row.as_ref(1)).as_deref() != Some(deployment) {
             return Ok(Redrive::DeploymentChanged);
         }
-        let budget = run_budget_ms(int(row.as_ref(3)).unwrap_or(0), int(row.as_ref(4)).unwrap_or(0) as i32, 0);
+        let invalid = || Error::Database("invalid persisted job retry policy".into());
+        let timeout = int(row.as_ref(3)).filter(|n| (1..=MAX_TIMEOUT_MS).contains(n)).ok_or_else(invalid)?;
+        let attempts = attempt(row.as_ref(4))?;
+        if !(1..=MAX_ATTEMPTS).contains(&attempts) {
+            return Err(invalid());
+        }
+        let budget = run_budget_ms(timeout, attempts, 0);
         tx.exec_drop(
             format!(
                 "UPDATE {table} SET state = 'QUEUED', attempt = 0, error = NULL, output = NULL, lease_owner = NULL, lease_until = NULL, \
                    attempt_deadline = NULL, cancel_requested_at = NULL, result_expires_at = NULL, next_run_at = UTC_TIMESTAMP(6), run_deadline = {} \
-                 WHERE id = ? AND state = 'FAILED' AND result_expires_at > UTC_TIMESTAMP(6) AND JSON_LENGTH(grant_data) > 0",
+                 WHERE id = ? AND state = 'FAILED' AND result_expires_at > UTC_TIMESTAMP(6) AND JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) > 0",
                 after("?")
             ),
             (budget, id.as_str()),

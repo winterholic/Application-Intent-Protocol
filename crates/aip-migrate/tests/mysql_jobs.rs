@@ -947,3 +947,23 @@ async fn mysql_attempt_deadline_fences_reclaim_and_cancellation_checks_all_deadl
     assert_eq!(status.state, "FAILED");
     assert_eq!(status.error.as_deref(), Some("WIRE.CANCELLATION_UNCONFIRMED"));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "live: needs a dedicated MySQL/MariaDB fixture; run with -- --ignored"]
+async fn mysql_redrive_requires_valid_policy_and_retained_grant_object() {
+    let h = Harness::new().await;
+    let mut c = h.conn().await;
+    let job = h.store.enqueue(&mut c, NewRun { input: json!([]), ..run("redrive-invalid") }).await.unwrap();
+    let lease = h.store.claim(&mut c, "worker").await.unwrap().unwrap();
+    assert!(h.store.fail(&mut c, &lease, "failed").await.unwrap());
+    let jobs = format!("`{META}`.`aip_jobs`");
+    h.sql(format!("UPDATE {jobs} SET max_attempts=11 WHERE id='{}'", job.id)).await;
+    assert!(!h.store.list(&mut c, Some("FAILED"), None, 10).await.unwrap()[0].redrivable);
+    assert!(matches!(h.store.redrive(&mut c, &job.id, &"d".repeat(64)).await, Err(Error::Database(_))));
+    h.sql(format!("UPDATE {jobs} SET max_attempts=3,grant_data=JSON_ARRAY(1) WHERE id='{}'", job.id)).await;
+    assert!(!h.store.list(&mut c, Some("FAILED"), None, 10).await.unwrap()[0].redrivable);
+    assert_eq!(h.store.redrive(&mut c, &job.id, &"d".repeat(64)).await.unwrap(), Redrive::Expired);
+    h.sql(format!("UPDATE {jobs} SET grant_data=JSON_OBJECT(),result_expires_at=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 1 SECOND) WHERE id='{}'", job.id)).await;
+    assert!(h.store.expire_payloads(&mut c).await.unwrap().contains(&job.id));
+    assert!(h.store.expire_payloads(&mut c).await.unwrap().is_empty());
+}
