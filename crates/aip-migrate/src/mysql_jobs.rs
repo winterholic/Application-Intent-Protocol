@@ -525,10 +525,12 @@ impl MysqlJobStore {
         let mut tx = conn.start_transaction(TxOpts::default()).await.map_err(db)?;
         let ids: Vec<String> = tx
             .query(format!(
-                "SELECT id FROM {table} WHERE state IN ('SUCCEEDED', 'FAILED', 'CANCELLED') AND result_expires_at <= UTC_TIMESTAMP(6) \
-                   AND (NOT (JSON_TYPE(input) = 'OBJECT' AND JSON_LENGTH(input) = 0) \
-                     OR NOT (JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) = 0) OR output IS NOT NULL) \
-                 ORDER BY result_expires_at, id LIMIT 1000 FOR UPDATE SKIP LOCKED"
+                "SELECT j.id FROM {table} j WHERE j.state IN ('SUCCEEDED', 'FAILED', 'CANCELLED') AND j.result_expires_at <= UTC_TIMESTAMP(6) \
+                   AND (NOT (JSON_TYPE(j.input) = 'OBJECT' AND JSON_LENGTH(j.input) = 0) \
+                     OR NOT (JSON_TYPE(j.grant_data) = 'OBJECT' AND JSON_LENGTH(j.grant_data) = 0) OR j.output IS NOT NULL \
+                     OR EXISTS (SELECT 1 FROM `{}`.`aip_effects` e WHERE e.run_id=j.id AND (e.state IN ('SUCCEEDED','FAILED') OR e.result IS NOT NULL))) \
+                 ORDER BY j.result_expires_at, j.id LIMIT 1000 FOR UPDATE SKIP LOCKED",
+                self.schema
             ))
             .await
             .map_err(db)?;

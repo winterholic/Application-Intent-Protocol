@@ -577,6 +577,29 @@ async fn locked_expired_run_does_not_block_claiming_independent_work() {
 }
 
 #[tokio::test]
+async fn expired_queued_job_does_not_consume_an_attempt_or_lease_epoch() {
+    let db = Db::new().await;
+    let store = db.store();
+    let expired = store.enqueue(&db.client, new_run("expired-before-claim", json!({}))).await.unwrap();
+    let ready = store.enqueue(&db.client, new_run("ready-after-expiry", json!({}))).await.unwrap();
+    let id = uuid::Uuid::parse_str(&expired.id).unwrap();
+    db.client
+        .execute(&format!("UPDATE {}.aip_jobs SET run_deadline=clock_timestamp()-interval '1 second' WHERE id=$1", db.schema), &[&id])
+        .await
+        .unwrap();
+    let lease = store.claim(&db.client, "worker").await.unwrap().unwrap();
+    assert_eq!(lease.run_id.to_string(), ready.id);
+    let row = db.client
+        .query_one(&format!("SELECT state,attempt,lease_epoch,lease_owner FROM {}.aip_jobs WHERE id=$1", db.schema), &[&id])
+        .await
+        .unwrap();
+    assert_eq!(row.get::<_, String>(0), "FAILED");
+    assert_eq!(row.get::<_, i32>(1), 0);
+    assert_eq!(row.get::<_, i64>(2), 0);
+    assert_eq!(row.get::<_, Option<String>>(3), None);
+}
+
+#[tokio::test]
 async fn postgres_job_store_distinguishes_json_null_from_absent_result() {
     let db = Db::new().await;
     let store = db.store();

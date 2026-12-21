@@ -136,7 +136,8 @@ impl Store {
                      UPDATE {table} j SET state='RUNNING',attempt=j.attempt+1,lease_epoch=j.lease_epoch+1,lease_owner=$1, \
                        attempt_deadline=LEAST(j.run_deadline,clock_timestamp()+(j.timeout_ms*interval '1 millisecond')), \
                        lease_until=LEAST(j.run_deadline,clock_timestamp()+($2::bigint*interval '1 millisecond'),clock_timestamp()+(j.timeout_ms*interval '1 millisecond')) \
-                     FROM candidate c WHERE j.id=c.id \
+                     FROM candidate c WHERE j.id=c.id AND j.run_deadline>clock_timestamp() AND j.attempt<j.max_attempts \
+                       AND ((j.state='QUEUED' AND j.next_run_at<=clock_timestamp()) OR (j.state='RUNNING' AND (j.lease_until<=clock_timestamp() OR j.attempt_deadline<=clock_timestamp()))) \
                      RETURNING j.id,j.lease_epoch,j.lease_owner,j.owner,j.actor_id,j.grant_data,j.operation,j.contract_digest,j.deployment_digest,j.implementation_digest,j.input,j.attempt,j.run_deadline::text,j.trace_id"
                 ),
                 &[&worker, &LEASE_MS],

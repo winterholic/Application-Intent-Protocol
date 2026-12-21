@@ -914,6 +914,12 @@ async fn mysql_expiry_redacts_receipts_without_erasing_unsettled_effects() {
             accepted.id, i, "d".repeat(64)
         )).await;
     }
+    // An already redacted job must not make its retained effect payloads
+    // invisible to cleanup. Before expiry, however, preserve every receipt.
+    h.sql(format!("UPDATE `{META}`.aip_jobs SET input=JSON_OBJECT(),grant_data=JSON_OBJECT(),output=NULL WHERE id='{}'", accepted.id)).await;
+    assert!(h.store.expire_payloads(&mut c).await.unwrap().is_empty());
+    let count: Option<u64> = c.query_first(format!("SELECT COUNT(*) FROM `{META}`.aip_effects WHERE run_id='{}' AND result IS NOT NULL", accepted.id)).await.unwrap();
+    assert_eq!(count, Some(4));
     h.sql(format!("UPDATE `{META}`.aip_jobs SET result_expires_at=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 1 SECOND) WHERE id='{}'", accepted.id)).await;
     assert!(h.store.expire_payloads(&mut c).await.unwrap().contains(&accepted.id));
     let rows: Vec<(String, Option<String>)> = c.query(format!(
