@@ -664,11 +664,7 @@ impl S3Store {
         let mut url = self.object_url(&upload.key)?;
         url.query_pairs_mut().append_pair("uploadId", &upload.upload_id);
         let response = self.signed_request_any_status(Method::DELETE, url, Vec::new(), Vec::new()).await?;
-        match response.status() {
-            status if status.is_success() => Ok(()),
-            reqwest::StatusCode::NOT_FOUND => Err(Error::NotFound),
-            status => Err(Error::Http(format!("object store returned {status}"))),
-        }
+        validate_abort_status(response.status())
     }
 
     /// Size of a stored object, or `None` when the store has no such object. Used to reconcile what a presigned
@@ -676,17 +672,7 @@ impl S3Store {
     pub async fn head_object(&self, key: &ObjectKey) -> Result<Option<u64>, Error> {
         let url = self.object_url(key)?;
         let response = self.signed_request_any_status(Method::HEAD, url, Vec::new(), Vec::new()).await?;
-        match response.status() {
-            status if status.is_success() => response
-                .headers()
-                .get(reqwest::header::CONTENT_LENGTH)
-                .and_then(|value| value.to_str().ok())
-                .and_then(|value| value.parse::<u64>().ok())
-                .map(Some)
-                .ok_or_else(|| Error::Protocol("object store omitted content-length".into())),
-            reqwest::StatusCode::NOT_FOUND => Ok(None),
-            status => Err(Error::Http(format!("object store returned {status}"))),
-        }
+        observed_head_size(response.status(), response.headers())
     }
 
     /// One page of `ListObjectsV2` under this owner's prefix. A billed request: callers bound how many pages they ask for
@@ -1352,6 +1338,40 @@ fn validate_parts(upload_id: &str, parts: &[CompletedPart]) -> Result<(), Error>
 /// A positive completion receipt is required even when the HTTP status is
 /// 200. S3-compatible providers may return an embedded error after headers.
 /// Accept the existing unprefixed XML response contract, not arbitrary XML.
+// A 202 only acknowledges acceptance, not completion. Preserve compatible
+// synchronous 200/204 responses and the existing ambiguous 404 path.
+fn validate_abort_status(status: reqwest::StatusCode) -> Result<(), Error> {
+    match status {
+        reqwest::StatusCode::OK | reqwest::StatusCode::NO_CONTENT => Ok(()),
+        reqwest::StatusCode::NOT_FOUND => Err(Error::NotFound),
+        _ => Err(Error::Http(format!("object store returned {status}"))),
+    }
+}
+
+// Quota settlement needs a full-object observation, not a partial response
+// or a successful status with absent/ambiguous length metadata.
+fn observed_head_size(status: reqwest::StatusCode, headers: &reqwest::header::HeaderMap) -> Result<Option<u64>, Error> {
+    match status {
+        reqwest::StatusCode::NOT_FOUND => Ok(None),
+        reqwest::StatusCode::OK => {
+            if headers.contains_key(reqwest::header::CONTENT_RANGE) {
+                return Err(Error::Protocol("object store returned a partial HEAD".into()));
+            }
+            let lengths = headers.get_all(reqwest::header::CONTENT_LENGTH);
+            let mut values = lengths.iter();
+            let size = values.next()
+                .and_then(|value| value.to_str().ok())
+                .filter(|value| !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()))
+                .and_then(|value| value.parse::<u64>().ok());
+            if values.next().is_some() {
+                return Err(Error::Protocol("object store returned ambiguous content-length".into()));
+            }
+            size.map(Some).ok_or_else(|| Error::Protocol("object store omitted or invalid content-length".into()))
+        }
+        _ => Err(Error::Http(format!("object store returned {status}"))),
+    }
+}
+
 fn validate_initiation_receipt(xml: &str, bucket: &str, key: &str) -> Result<String, Error> {
     let invalid = || Error::Protocol("invalid multipart initiation receipt".into());
     let root = receipt_root(xml, "InitiateMultipartUploadResult").ok_or_else(invalid)?;
@@ -1712,6 +1732,44 @@ mod list_tests {
 #[cfg(test)]
 mod multipart_completion_receipt_tests {
     use super::*;
+
+    #[test]
+    fn only_synchronous_abort_acknowledgement_can_release_the_reservation() {
+        use reqwest::StatusCode;
+        for status in [StatusCode::OK, StatusCode::NO_CONTENT] {
+            assert!(validate_abort_status(status).is_ok());
+        }
+        assert!(matches!(validate_abort_status(StatusCode::NOT_FOUND), Err(Error::NotFound)));
+        for status in [StatusCode::ACCEPTED, StatusCode::PARTIAL_CONTENT, StatusCode::FORBIDDEN, StatusCode::INTERNAL_SERVER_ERROR] {
+            assert!(matches!(validate_abort_status(status), Err(Error::Http(_))));
+        }
+    }
+
+    #[test]
+    fn head_requires_full_object_status_and_unambiguous_decimal_size() {
+        use reqwest::header::{HeaderMap, HeaderValue, CONTENT_LENGTH, CONTENT_RANGE};
+        use reqwest::StatusCode;
+        let mut headers = HeaderMap::new();
+        assert!(observed_head_size(StatusCode::OK, &headers).is_err());
+        assert_eq!(observed_head_size(StatusCode::NOT_FOUND, &headers).unwrap(), None);
+        for valid in ["0", "123", "18446744073709551615"] {
+            headers.insert(CONTENT_LENGTH, HeaderValue::from_str(valid).unwrap());
+            assert_eq!(observed_head_size(StatusCode::OK, &headers).unwrap(), Some(valid.parse::<u64>().unwrap()));
+        }
+        for invalid in ["+1", "-1", "1, 2", "18446744073709551616", ""] {
+            headers.insert(CONTENT_LENGTH, HeaderValue::from_str(invalid).unwrap());
+            assert!(observed_head_size(StatusCode::OK, &headers).is_err());
+        }
+        headers.insert(CONTENT_LENGTH, HeaderValue::from_static("10"));
+        for status in [StatusCode::ACCEPTED, StatusCode::NO_CONTENT, StatusCode::PARTIAL_CONTENT, StatusCode::FORBIDDEN] {
+            assert!(observed_head_size(status, &headers).is_err());
+        }
+        headers.append(CONTENT_LENGTH, HeaderValue::from_static("20"));
+        assert!(observed_head_size(StatusCode::OK, &headers).is_err());
+        headers.insert(CONTENT_LENGTH, HeaderValue::from_static("10"));
+        headers.insert(CONTENT_RANGE, HeaderValue::from_static("bytes 0-9/100"));
+        assert!(observed_head_size(StatusCode::OK, &headers).is_err());
+    }
 
     #[test]
     fn initiation_requires_matching_bucket_key_and_a_unique_upload_id() {
