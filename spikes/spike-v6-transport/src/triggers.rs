@@ -282,7 +282,7 @@ pub fn schedule_key(name: &str, slot_unix: i64) -> String {
 }
 
 fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
-    let mut found = headers.iter().filter(|(key, _)| key == name);
+    let mut found = headers.iter().filter(|(key, _)| key.eq_ignore_ascii_case(name));
     let first = found.next()?;
     // Duplicate signature headers are ambiguous; refuse rather than pick one.
     found.next().is_none().then_some(first.1.as_str())
@@ -310,6 +310,10 @@ pub fn verify(webhook: &Webhook, headers: &[(String, String)], body: &[u8], now_
         return Err(Rejection::Signature);
     }
     let within = |timestamp: &str, tolerance: &Duration| -> Result<(), Rejection> {
+        // Bound and validate the signed timestamp before numeric parsing.
+        if timestamp.is_empty() || timestamp.len() > 19 || !timestamp.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(Rejection::Signature);
+        }
         let t = timestamp.parse::<i64>().map_err(|_| Rejection::Signature)?;
         if now_unix.abs_diff(t) > tolerance.as_secs() {
             return Err(Rejection::Stale);
@@ -524,6 +528,26 @@ mod tests {
         let signature = hex(&sign(&stripe.secret, &[b"1000.", body]));
         let many = format!("t=1000,{}v1={signature}", "v1=00,".repeat(MAX_SIGNATURE_CANDIDATES));
         assert_eq!(verify(&stripe, &headers(&[("stripe-signature", many)]), body, 1000), Err(Rejection::Signature));
+    }
+
+    #[test]
+    fn signed_headers_are_case_insensitive_and_duplicates_are_rejected() {
+        let hook = webhook(Signature::StandardWebhooks { tolerance: Duration::from_secs(300) });
+        let body = br#"{}"#;
+        let signature = STANDARD.encode(sign(&hook.secret, &[b"msg.1000.", body]));
+        let mixed = headers(&[("Webhook-ID", "msg".into()), ("Webhook-Timestamp", "1000".into()), ("Webhook-Signature", format!("v1,{signature}"))]);
+        assert_eq!(verify(&hook, &mixed, body, 1000).unwrap(), hex(&Sha256::digest(b"msg")));
+        for (key, value) in [("webhook-id", "msg"), ("webhook-timestamp", "1000"), ("webhook-signature", "v1,bad")] {
+            let mut duplicate = mixed.clone();
+            duplicate.push((key.into(), value.into()));
+            assert_eq!(verify(&hook, &duplicate, body, 1000), Err(Rejection::Signature));
+        }
+        for timestamp in ["+1000", "-1", "00000000000000001000"] {
+            let message = format!("msg.{timestamp}.");
+            let signature = STANDARD.encode(sign(&hook.secret, &[message.as_bytes(), body]));
+            let signed = headers(&[("webhook-id", "msg".into()), ("webhook-timestamp", timestamp.into()), ("webhook-signature", format!("v1,{signature}"))]);
+            assert_eq!(verify(&hook, &signed, body, 1000), Err(Rejection::Signature));
+        }
     }
 
     #[test]
