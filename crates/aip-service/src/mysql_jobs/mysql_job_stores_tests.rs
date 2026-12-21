@@ -302,6 +302,11 @@ async fn mysql_message_queues_publish_from_jobs_and_serve_the_client_routes() {
     assert_eq!(call("/messages/enqueue", json!({"queue":"orders","key":"one-too-many","payload":{}})).await["code"], "WIRE.QUOTA_EXCEEDED");
     let replay = call("/messages/enqueue", json!({"queue":"orders","key":"client-1","payload":{"c":1},"maxDeliveries":1})).await;
     assert_eq!(replay["ok"], true, "a replay is not a new message: {replay}");
+    assert_eq!(call("/messages/enqueue", json!({"queue":"orders","key":"client-1 ","payload":{"c":1}})).await["code"], "WIRE.QUOTA_EXCEEDED");
+    // Different stored owner bytes must not count toward this owner's quota.
+    fixture.setup.query_drop(format!("UPDATE `{meta}`.aip_message_queue SET owner=CONCAT(owner,' ') WHERE idempotency_key LIKE 'flood-%'")).await.unwrap();
+    let accepted = call("/messages/enqueue", json!({"queue":"orders","key":"exact-owner-slot","payload":{}})).await;
+    assert_eq!(accepted["ok"], true, "{accepted}");
 
     // The lease is checked when the message is written: a recovered attempt cannot be written by the old one.
     fixture.setup.query_drop(format!("UPDATE `{meta}`.aip_jobs SET lease_epoch = lease_epoch + 1")).await.unwrap();
@@ -508,7 +513,7 @@ async fn mysql_managed_files_are_put_and_read_by_jobs_and_clients_under_quota() 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires a run-owned MySQL 8.4 fixture; job identity, lease and replay quota"]
 async fn mysql_job_runtime_requires_exact_grant_lease_and_replay_identity() {
-    let fixture = Fixture::start("job_exact", "Video.increment").await;
+    let mut fixture = Fixture::start("job_exact", "Video.increment").await;
     let principal = grant(1);
     let host = fixture.host(&["Video.increment"]).await;
     let rt = &fixture.runtime;
@@ -546,6 +551,12 @@ async fn mysql_job_runtime_requires_exact_grant_lease_and_replay_identity() {
         assert_eq!(denied["code"], "WIRE.QUOTA_EXCEEDED", "{alias}: {denied}");
     }
     assert_eq!(fixture.count(format!("SELECT COUNT(*) FROM `{}`.aip_jobs", fixture.meta)).await, 100);
+    // A stored owner that compares equal under PAD SPACE must not consume
+    // the authenticated owner's remaining slot. Simulate a historical row.
+    fixture.setup.query_drop(format!("UPDATE `{}`.aip_jobs SET owner=CONCAT(owner,' ') WHERE idempotency_key='quota-98'", fixture.meta)).await.unwrap();
+    let accepted = rt.handle("/jobs/enqueue", &body("exact-owner-slot"), &principal).await;
+    assert_eq!(accepted["ok"], true, "{accepted}");
+    assert_eq!(rt.handle("/jobs/enqueue", &body("exact-owner-full"), &principal).await["code"], "WIRE.QUOTA_EXCEEDED");
     fixture.finish("job_exact").await;
 }
 

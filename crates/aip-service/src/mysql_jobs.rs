@@ -336,8 +336,9 @@ impl MysqlJobs {
         let usage: Option<(i64, i64, i64)> = tx
             .exec_first(
                 format!(
-                    "SELECT COUNT(*), CAST(COALESCE(SUM(LENGTH(CAST(payload AS CHAR))),0) AS SIGNED), CAST(COALESCE(MAX(queue=? AND idempotency_key=?),0) AS SIGNED) \
-                     FROM {} WHERE owner=? AND expires_at>UTC_TIMESTAMP(6)",
+                    "SELECT COUNT(*), CAST(COALESCE(SUM(LENGTH(CAST(payload AS CHAR))),0) AS SIGNED), \
+                     CAST(COALESCE(MAX(CAST(queue AS BINARY)=CAST(? AS BINARY) AND CAST(idempotency_key AS BINARY)=CAST(? AS BINARY)),0) AS SIGNED) \
+                     FROM {} WHERE CAST(owner AS BINARY)=CAST(? AS BINARY) AND expires_at>UTC_TIMESTAMP(6)",
                     self.table("aip_message_queue")
                 ),
                 (queue, key, owner),
@@ -843,7 +844,7 @@ impl MysqlJobs {
                     format!(
                         "SELECT COUNT(*),COALESCE(SUM(state IN ('QUEUED','RUNNING','CANCEL_REQUESTED')),0), \
                          COALESCE(SUM(CASE WHEN state IN ('QUEUED','RUNNING','CANCEL_REQUESTED') OR result_expires_at>UTC_TIMESTAMP(6) \
-                         THEN OCTET_LENGTH(CAST(input AS CHAR))+COALESCE(OCTET_LENGTH(CAST(output AS CHAR)),0) ELSE 0 END),0) FROM {} WHERE owner=?",
+                         THEN OCTET_LENGTH(CAST(input AS CHAR))+COALESCE(OCTET_LENGTH(CAST(output AS CHAR)),0) ELSE 0 END),0) FROM {} WHERE CAST(owner AS BINARY)=CAST(? AS BINARY)",
                         self.table("aip_jobs")
                     ),
                     (&owner,),

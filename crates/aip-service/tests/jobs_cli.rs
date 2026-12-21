@@ -112,6 +112,22 @@ async fn operator_lists_failed_jobs_without_payloads_and_redrives_only_safe_ones
     let refused = cli(&config, Jobs::Retry { id: "not-a-uuid".into() }).await.unwrap_err();
     assert_eq!(refused["code"], "BAD_JOB_ID", "{refused}");
 
+    // A valid UUID with a rejected UPDATE is a database failure, not a
+    // malformed identifier. The failure is precommit and leaves the row intact.
+    db.batch_execute(&format!(
+        "CREATE FUNCTION {schema}.reject_redrive() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN RAISE EXCEPTION 'private fixture rejection'; END; $; \
+         CREATE TRIGGER reject_redrive BEFORE UPDATE ON {schema}.aip_jobs FOR EACH ROW EXECUTE FUNCTION {schema}.reject_redrive()"
+    ))
+    .await
+    .unwrap();
+    let refused = cli(&config, Jobs::Retry { id: ids[0].clone() }).await.unwrap_err();
+    assert_eq!(refused["code"], "JOBS_FAILED", "{refused}");
+    assert!(!refused.to_string().contains("private fixture rejection"));
+    let stored = store.status(&*db, &ids[0], "test|svc").await.unwrap().unwrap();
+    assert_eq!(stored.state, "FAILED");
+    assert_eq!(stored.attempt, 1);
+    db.batch_execute(&format!("DROP TRIGGER reject_redrive ON {schema}.aip_jobs")).await.unwrap();
+
     let queued = cli(&config, Jobs::Retry { id: ids[0].clone() }).await.unwrap();
     assert_eq!(queued["state"], "QUEUED", "{queued}");
     let again = cli(&config, Jobs::Retry { id: ids[0].clone() }).await.unwrap_err();
