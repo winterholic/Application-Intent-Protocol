@@ -381,6 +381,20 @@ async fn oauth_client_credentials_token_is_fetched_cached_refreshed_on_401_and_n
     assert_eq!(malformed.call("crm.createTicket", &json!({})).await, Err(Error::TokenUnavailable));
     assert_eq!(api_calls.load(Ordering::SeqCst), before);
 
+    // A colon in the client id is data, not the Basic separator;
+    // reserved characters and spaces use OAuth form encoding first.
+    *current.lock().unwrap() = Some("t3".into());
+    let mut special = endpoint(true);
+    let credentials = special.oauth.as_mut().unwrap();
+    credentials.client_id = "client:a b".into();
+    credentials.client_secret = "s+&=".into();
+    let special = Broker::new(vec![special]).unwrap();
+    assert_eq!(special.call("crm.createTicket", &input).await.unwrap().status, 200);
+    use base64::Engine;
+    let encoded = base64::engine::general_purpose::STANDARD.encode("client%3Aa+b:s%2B%26%3D");
+    let last = token_requests.lock().unwrap().last().unwrap().clone();
+    assert!(last.contains(&format!("authorization: Basic {encoded}")));
+
     let mut clash = endpoint(true);
     clash.secret_header = Some(("Authorization".into(), "Bearer static".into()));
     assert!(Broker::new(vec![clash]).is_err(), "a static authorization header cannot shadow the OAuth token");
@@ -592,4 +606,35 @@ async fn malformed_provider_response_opens_circuit_instead_of_confirming_recover
     assert_eq!(broker.call("crm.createTicket", &json!({})).await, Err(Error::InvalidJsonResponse));
     assert_eq!(broker.call("crm.createTicket", &json!({})).await, Err(Error::CircuitOpen));
     server.join().unwrap();
+}
+
+#[tokio::test]
+async fn webhook_status_receipt_does_not_wait_for_subscriber_body() {
+    use aip_execution::integrations::WebhookSenderConfig;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (release, wait) = std::sync::mpsc::channel();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        let mut request = [0u8; 4096];
+        assert!(stream.read(&mut request).unwrap() > 0);
+        stream.write_all(b"HTTP/1.1 202 Accepted\r\nContent-Length: 100\r\nConnection: close\r\n\r\n").unwrap();
+        // The response body cannot arrive until the caller receives the status.
+        let _ = wait.recv_timeout(Duration::from_secs(3));
+    });
+    let broker = Broker::new(vec![]).unwrap().with_webhooks(vec![WebhookSenderConfig {
+        name: "subscriber".into(),
+        secret: vec![7; 32],
+        timeout: Duration::from_secs(2),
+        max_request_bytes: 1024,
+        allow_loopback: true,
+    }]).unwrap();
+    let outcome = tokio::time::timeout(
+        Duration::from_secs(1),
+        broker.deliver_webhook("subscriber", &format!("http://{address}/"), &json!({}), "id"),
+    ).await;
+    let _ = release.send(());
+    server.join().unwrap();
+    assert_eq!(outcome.unwrap(), Ok(202));
 }

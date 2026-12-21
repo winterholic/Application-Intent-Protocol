@@ -401,10 +401,10 @@ impl Broker {
             .send()
             .await
             .map_err(|error| if error.is_connect() { Error::NotSent } else { Error::Transport("HTTP transport failed".into()) })?;
-        let status = response.status().as_u16();
-        // The receiver's body is not part of the contract; read a bounded amount so the connection closes cleanly.
-        let _ = read_bounded(response, 64 * 1024).await;
-        Ok(status)
+        // The HTTP status is the entire delivery receipt. Do not wait for
+        // a subscriber body that is outside the contract: cancellation
+        // during that wait would discard an already acknowledged outcome.
+        Ok(response.status().as_u16())
     }
 
     /// Performs one bounded JSON request to a server-registered endpoint.
@@ -495,6 +495,13 @@ impl Broker {
                 .map_err(|error| if error.is_connect() { Error::NotSent } else { Error::Transport("HTTP transport failed".into()) })?;
             let status = response.status();
             response_status = Some(status.as_u16());
+            // Observe rejection as soon as headers arrive. A stalled or
+            // malformed response body must not keep the rejected token cached.
+            if status.as_u16() == 401
+                && let (Some(oauth), Some(token)) = (&endpoint.oauth, &bearer)
+            {
+                oauth.invalidate(token);
+            }
             let retry_after_seconds = response.headers().get(RETRY_AFTER).and_then(parse_retry_after);
             let body = read_bounded(response, endpoint.max_response_bytes).await?;
             let value = if body.is_empty() { Value::Null } else { serde_json::from_slice(&body).map_err(|_| Error::InvalidJsonResponse)? };
@@ -505,12 +512,6 @@ impl Broker {
             // A malformed or oversized provider response cannot establish
             // recovery of a half-open JSON endpoint.
             admission.finish(outcome.is_err() || response_status.is_some_and(|status| status >= 500));
-        }
-        // A rejected token (revoked or rotated early) is dropped so the next call fetches a new one.
-        if let (Some(oauth), Some(token)) = (&endpoint.oauth, &bearer)
-            && response_status == Some(401)
-        {
-            oauth.invalidate(token);
         }
         outcome
     }
@@ -768,11 +769,16 @@ impl OAuthClient {
         }
         let mut request = self.client.post(self.token_url.clone()).header(ACCEPT, "application/json");
         if self.config.basic_auth {
-            request = request.basic_auth(&self.config.client_id, Some(&self.config.client_secret));
+            // RFC 6749 section 2.3.1: form-encode each credential before
+            // joining them with the HTTP Basic separator.
+            let id: String = url::form_urlencoded::byte_serialize(self.config.client_id.as_bytes()).collect();
+            let secret: String = url::form_urlencoded::byte_serialize(self.config.client_secret.as_bytes()).collect();
+            request = request.basic_auth(id, Some(secret));
         } else {
             form.push(("client_id", &self.config.client_id));
             form.push(("client_secret", &self.config.client_secret));
         }
+        let requested_at = Instant::now();
         let response = request.form(&form).send().await.map_err(|_| Error::TokenUnavailable)?;
         if !response.status().is_success() {
             return Err(Error::TokenUnavailable);
@@ -780,9 +786,14 @@ impl OAuthClient {
         let body = read_bounded(response, MAX_TOKEN_RESPONSE_BYTES).await.map_err(|_| Error::TokenUnavailable)?;
         let body: Value = serde_json::from_slice(&body).map_err(|_| Error::TokenUnavailable)?;
         let (value, lifetime) = parse_token_response(&body)?;
-        // Refresh before expiry so a token does not lapse in flight to the provider.
-        let expires = Instant::now() + lifetime.saturating_sub(Duration::from_secs(30).min(lifetime / 2));
-        *self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((value.clone(), expires));
+        // Start the lifetime at request admission, not after downloading
+        // the token body. Network latency cannot extend usable lifetime.
+        let expires = token_cache_deadline(requested_at, lifetime);
+        let mut cache = self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if Instant::now() >= expires {
+            return Err(Error::TokenUnavailable);
+        }
+        *cache = Some((value.clone(), expires));
         Ok(value)
     }
 
@@ -792,6 +803,10 @@ impl OAuthClient {
             *cache = None;
         }
     }
+}
+
+fn token_cache_deadline(requested_at: Instant, lifetime: Duration) -> Instant {
+    requested_at + lifetime.saturating_sub(Duration::from_secs(30).min(lifetime / 2))
 }
 
 // The legacy omission defaults remain; explicit malformed or expired token
@@ -980,6 +995,14 @@ mod breaker_tests {
         assert_eq!(lifetime, Duration::from_secs(1));
         let (_, lifetime) = parse_token_response(&serde_json::json!({"access_token":"valid","expires_in":u64::MAX})).unwrap();
         assert_eq!(lifetime, MAX_TOKEN_LIFETIME);
+    }
+
+    #[test]
+    fn token_cache_budget_includes_response_latency() {
+        let started = Instant::now();
+        assert_eq!(token_cache_deadline(started, Duration::from_secs(1)), started + Duration::from_millis(500));
+        assert_eq!(token_cache_deadline(started, Duration::from_secs(3600)), started + Duration::from_secs(3570));
+        assert!(token_cache_deadline(started - Duration::from_secs(2), Duration::from_secs(1)) < Instant::now());
     }
 
     #[test]
