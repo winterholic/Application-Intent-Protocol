@@ -204,13 +204,26 @@ impl ExternalEffects {
                 step.compensation = outcome.compensation;
                 if announced && self.journal().await.is_err() {
                     // The effect is in place but the log cannot say so; undo it now rather than leave an unlogged effect.
-                    let step = &self.steps[index];
-                    if let Some(record) = step.compensation.clone() {
-                        let _ = self.compensate_one(kind, resource, &record).await;
+                    if let Some(record) = self.steps[index].compensation.clone() {
+                        // Mark uncertainty before awaiting: cancellation or a
+                        // lost undo response must not cause an automatic repeat.
+                        self.steps[index].state = StepState::Stuck;
+                        self.steps[index].error = Some("immediate compensation outcome unconfirmed".into());
+                        match self.compensate_one(kind, resource, &record).await {
+                            Ok(()) => {
+                                self.steps[index].state = StepState::Compensated;
+                                self.steps[index].compensated_at = now();
+                                self.steps[index].error = Some("saga log unavailable".into());
+                            }
+                            Err(error) => {
+                                self.steps[index].error = Some(format!("compensation failed: {}", error.code));
+                            }
+                        }
+                    } else {
+                        self.steps[index].state = StepState::Failed;
+                        self.steps[index].error = Some("saga log unavailable".into());
                     }
-                    self.steps[index].state = StepState::Failed;
-                    self.steps[index].error = Some("saga log unavailable".into());
-                    return Err(reject("WIRE.ADAPTER_UNAVAILABLE", "saga log를 쓰지 못해 효과를 되돌림"));
+                    return Err(reject("WIRE.ADAPTER_UNAVAILABLE", "saga log 저장 실패; 보상 결과 확인 필요"));
                 }
                 Ok(outcome.value)
             }
@@ -247,27 +260,38 @@ impl ExternalEffects {
             .rev()
             .filter(|index| self.steps[*index].state == StepState::Completed && self.steps[*index].compensation.is_some())
             .collect();
+        // A prior failed or interrupted compensation is still unresolved.
+        // Never hide it on a second rollback or try the same undo blindly.
+        let mut stuck: Vec<String> = self.steps.iter().rev().filter(|step| step.state == StepState::Stuck).map(|step| step.name.clone()).collect();
         if pending.is_empty() {
-            self.status = if self.steps.iter().any(|step| step.state == StepState::Completed) { "compensated" } else { "failed" };
+            self.status = if stuck.is_empty() && self.steps.iter().any(|step| matches!(step.state, StepState::Completed | StepState::Compensated)) {
+                "compensated"
+            } else {
+                "failed"
+            };
             if self.journaling {
-                self.compensation_completed_at = now();
+                if stuck.is_empty() {
+                    self.compensation_completed_at = now();
+                }
                 let _ = self.journal().await;
             }
-            return RollbackOutcome::Clean;
+            return if stuck.is_empty() { RollbackOutcome::Clean } else { RollbackOutcome::Failed { steps: stuck } };
         }
         self.status = "compensating";
         self.compensation_started_at = now();
         let _ = self.journal().await;
-        let mut stuck = Vec::new();
         for index in pending {
             let (kind, resource, record) = {
                 let step = &self.steps[index];
                 (step.kind, step.resource.clone(), step.compensation.clone().unwrap_or(Value::Null))
             };
+            self.steps[index].state = StepState::Stuck;
+            self.steps[index].error = Some("compensation outcome unconfirmed".into());
             match self.compensate_one(kind, &resource, &record).await {
                 Ok(()) => {
                     self.steps[index].state = StepState::Compensated;
                     self.steps[index].compensated_at = now();
+                    self.steps[index].error = None;
                 }
                 Err(error) => {
                     self.steps[index].state = StepState::Stuck;
@@ -509,6 +533,31 @@ mod tests {
         *script.journal_budget.lock().unwrap() = None;
         assert_eq!(effects.rollback().await, RollbackOutcome::Clean);
         assert_eq!(events(&script)[3..], ["undo 1"]);
+    }
+
+    #[tokio::test]
+    async fn failed_immediate_compensation_survives_rollback_and_is_not_repeated() {
+        let script = Arc::new(Script::default());
+        let mut effects = effects(&script);
+        effects.call("redis", "k:1", &json!({"command":"set_nx_ex","compensate":true})).await.unwrap();
+        *script.journal_budget.lock().unwrap() = Some(1);
+        *script.fail_undo_of.lock().unwrap() = Some(2);
+        let error = effects.call("redis", "k:2", &json!({"command":"set_nx_ex","compensate":true})).await.unwrap_err();
+        assert_eq!(error.code, "WIRE.ADAPTER_UNAVAILABLE");
+        *script.journal_budget.lock().unwrap() = None;
+        // The failed undo could have executed before losing its receipt.
+        // Even if the adapter recovers, do not send it again automatically.
+        *script.fail_undo_of.lock().unwrap() = None;
+        for _ in 0..2 {
+            assert_eq!(effects.rollback().await, RollbackOutcome::Failed { steps: vec!["redis.k:2.set_nx_ex".into()] });
+            let log = last_log(&script);
+            assert_eq!(log["status"], "failed");
+            assert_eq!(log["steps"][0]["status"], "compensated");
+            assert_eq!(log["steps"][1]["compensation_stuck"], true);
+            assert_eq!(log["steps"][1]["compensation_data"], json!({"id":2}));
+            assert!(log["compensation_completed_at"].is_null());
+        }
+        assert_eq!(events(&script), ["write k:1 1", "write k:2 2", "undo 1"]);
     }
 
     #[tokio::test]
