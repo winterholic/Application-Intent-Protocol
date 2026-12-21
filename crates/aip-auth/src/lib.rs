@@ -336,14 +336,23 @@ fn parse_jwks(bytes: &[u8]) -> Result<HashMap<String, Arc<DecodingKey>>, AuthErr
         let kty = item.get("kty").and_then(Value::as_str).ok_or(AuthError::Unavailable)?;
         let alg = item.get("alg").map(|value| value.as_str().ok_or(AuthError::Unavailable)).transpose()?;
         let usage = item.get("use").map(|value| value.as_str().ok_or(AuthError::Unavailable)).transpose()?;
+        // Validate metadata shape even for keys not used by RS256.
+        // Other algorithms may legitimately advertise other operations.
+        let operations = item.get("key_ops").map(|value| value.as_array().ok_or(AuthError::Unavailable)).transpose()?;
+        if let Some(operations) = operations {
+            let mut seen_ops = HashSet::new();
+            for operation in operations {
+                let operation = operation.as_str().filter(|value| !value.is_empty()).ok_or(AuthError::Unavailable)?;
+                if !seen_ops.insert(operation) {
+                    return Err(AuthError::Unavailable);
+                }
+            }
+        }
         if kty != "RSA" || alg.is_some_and(|alg| alg != "RS256") || usage.is_some_and(|usage| usage != "sig") {
             continue;
         }
-        if let Some(operations) = item.get("key_ops") {
-            let operations = operations.as_array().ok_or(AuthError::Unavailable)?;
-            if operations.len() != 1 || operations[0].as_str() != Some("verify") {
-                return Err(AuthError::Unavailable);
-            }
+        if operations.is_some_and(|operations| operations.len() != 1 || operations[0].as_str() != Some("verify")) {
+            return Err(AuthError::Unavailable);
         }
         let n = item.get("n").and_then(Value::as_str).ok_or(AuthError::Unavailable)?;
         let e = item.get("e").and_then(Value::as_str).ok_or(AuthError::Unavailable)?;
@@ -671,7 +680,8 @@ impl AuthenticatorImpl {
         {
             return Err(AuthError::Invalid);
         }
-        let kid = header.kid.as_deref().filter(|kid| !kid.is_empty() && kid.len() <= 128).ok_or(AuthError::Invalid)?;
+        let kid = header.kid.as_deref().filter(|kid| !kid.is_empty() && kid.len() <= 128 && !kid.bytes().any(|b| b.is_ascii_control()))
+            .ok_or(AuthError::Invalid)?;
         let key = self.key_for(kid).await?;
         let mut validation = Validation::new(Algorithm::RS256);
         validation.set_issuer(&[&self.config.issuer]);
@@ -1157,6 +1167,12 @@ mod tests {
         mixed["keys"][1] = serde_json::json!({"kid":"other","kty":"oct","k":"private"});
         assert!(matches!(parse_jwks(&serde_json::to_vec(&mixed).expect("serialize mixed JWKS fixture")), Err(AuthError::Unavailable)));
         mixed["keys"][1] = serde_json::json!({"kid":"other","kty":"EC","alg":"ES256","use":"sig"});
+        assert!(parse_jwks(&serde_json::to_vec(&mixed).expect("serialize mixed JWKS fixture")).is_ok());
+        for malformed in [Value::Null, serde_json::json!("verify"), serde_json::json!([1]), serde_json::json!([""]), serde_json::json!(["verify","verify"])] {
+            mixed["keys"][1]["key_ops"] = malformed;
+            assert!(matches!(parse_jwks(&serde_json::to_vec(&mixed).expect("serialize mixed JWKS fixture")), Err(AuthError::Unavailable)));
+        }
+        mixed["keys"][1]["key_ops"] = serde_json::json!(["verify"]);
         assert!(parse_jwks(&serde_json::to_vec(&mixed).expect("serialize mixed JWKS fixture")).is_ok());
     }
 

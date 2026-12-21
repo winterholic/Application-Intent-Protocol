@@ -54,7 +54,9 @@ fn pem_to_der(pem: &[u8]) -> Result<Vec<u8>, IssuerError> {
         return Err(IssuerError::BadKey);
     }
     let (body, tail) = rest.split_once("-----END ").ok_or(IssuerError::BadKey)?;
-    if !tail.starts_with(label) {
+    // A prefix match accepts a malformed footer and even another appended
+    // PEM block. Require the entire single-key envelope to match.
+    if tail != format!("{label}-----") {
         return Err(IssuerError::BadKey);
     }
     let compact: String = body.chars().filter(|c| !c.is_whitespace()).collect();
@@ -94,8 +96,21 @@ fn pkcs8_inner(der: &[u8]) -> Option<&[u8]> {
     let (version_tag, version, rest) = der_item(info)?;
     let (algorithm_tag, algorithm, rest) = der_item(rest)?;
     let (key_tag, key, _) = der_item(rest)?;
-    let (oid_tag, oid, _) = der_item(algorithm)?;
-    (version_tag == 0x02 && version == [0] && algorithm_tag == 0x30 && oid_tag == 0x06 && oid == RSA_ENCRYPTION && key_tag == 0x04).then_some(key)
+    let (oid_tag, oid, parameters) = der_item(algorithm)?;
+    // rsaEncryption parameters, when present, must be DER NULL.
+    // Reject a foreign parameter or a second algorithm element rather than
+    // interpreting just the OID prefix as a complete algorithm identifier.
+    let (inner_tag, _, inner_rest) = der_item(key)?;
+    (version_tag == 0x02
+        && version == [0]
+        && algorithm_tag == 0x30
+        && oid_tag == 0x06
+        && oid == RSA_ENCRYPTION
+        && (parameters.is_empty() || parameters == [0x05, 0x00])
+        && key_tag == 0x04
+        && inner_tag == 0x30
+        && inner_rest.is_empty())
+        .then_some(key)
 }
 
 impl LocalIssuer {
@@ -103,7 +118,7 @@ impl LocalIssuer {
         if ttl_secs == 0 || ttl_secs > MAX_ACCESS_TTL_SECS {
             return Err(IssuerError::BadTtl);
         }
-        if kid.is_empty() || kid.len() > 128 || issuer.is_empty() || audience.is_empty() {
+        if kid.is_empty() || kid.len() > 128 || kid.bytes().any(|b| b.is_ascii_control()) || issuer.is_empty() || audience.is_empty() {
             return Err(IssuerError::BadClaim);
         }
         let key = EncodingKey::from_rsa_der(&pem_to_der(pem)?);
@@ -121,7 +136,9 @@ impl LocalIssuer {
     /// `subject` is the identity the service resolved itself and `session` the login session it belongs to. Neither comes
     /// from a request.
     pub fn issue(&self, subject: &str, session: &str) -> Result<AccessToken, IssuerError> {
-        if subject.is_empty() || subject.len() > 256 || subject.chars().any(char::is_control) || session.is_empty() || session.len() > 64 {
+        if subject.is_empty() || subject.len() > 256 || subject.chars().any(char::is_control) || session.is_empty() || session.len() > 64
+            || session.chars().any(char::is_control)
+        {
             return Err(IssuerError::BadClaim);
         }
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| IssuerError::Clock)?.as_secs() as i64;
@@ -212,6 +229,27 @@ mod tests {
     }
 
     #[test]
+    fn malformed_pem_envelopes_and_pkcs8_algorithm_parameters_are_rejected() {
+        let (pem, _) = key_pair();
+        for malformed in [
+            pem.replace("-----END RSA PRIVATE KEY-----", "-----END RSA PRIVATE KEY extra-----"),
+            pem.replace("-----END RSA PRIVATE KEY-----", "-----END RSA PRIVATE KEY"),
+            format!("{pem}\n{pem}"),
+        ] {
+            assert_eq!(LocalIssuer::from_pem(malformed.as_bytes(), "k", ISSUER, AUDIENCE, 60).err(), Some(IssuerError::BadKey));
+        }
+        // Minimal structural PKCS#8 fixture. The inner sequence is not a
+        // signing key; this test exercises the envelope parser only.
+        let prefix = [0x02, 0x01, 0x00, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01];
+        let mut info = vec![0x30, 0x16];
+        info.extend_from_slice(&prefix);
+        info.extend_from_slice(&[0x05, 0x00, 0x04, 0x02, 0x30, 0x00]);
+        assert_eq!(pkcs8_inner(&info), Some(&[0x30, 0x00][..]));
+        info[18] = 0x04;
+        assert!(pkcs8_inner(&info).is_none());
+    }
+
+    #[test]
     fn lifetime_and_claims_are_bounded() {
         let (pem, _) = key_pair();
         for ttl in [0, MAX_ACCESS_TTL_SECS + 1] {
@@ -223,5 +261,7 @@ mod tests {
         assert_eq!(issuer.issue("", "s").err(), Some(IssuerError::BadClaim));
         assert_eq!(issuer.issue("u\n", "s").err(), Some(IssuerError::BadClaim));
         assert_eq!(issuer.issue("u", "").err(), Some(IssuerError::BadClaim));
+        assert_eq!(issuer.issue("u", "s\n").err(), Some(IssuerError::BadClaim));
+        assert_eq!(LocalIssuer::from_pem(pem.as_bytes(), "k\n", ISSUER, AUDIENCE, 60).err(), Some(IssuerError::BadClaim));
     }
 }
