@@ -27,7 +27,7 @@ enum StepState {
     Completed,
     Failed,
     Compensated,
-    /// Compensation was attempted and failed; the effect may still be in place.
+    /// A write or compensation has an unconfirmed outcome; the effect may still be in place.
     Stuck,
 }
 
@@ -186,6 +186,9 @@ impl ExternalEffects {
                 return Err(error);
             }
         }
+        // Preserve uncertainty if the adapter future is interrupted.
+        self.steps[index].state = StepState::Stuck;
+        self.steps[index].error = Some("external write outcome unconfirmed".into());
         let result = match kind {
             "mongo" => match &self.mongo {
                 Some(mongo) => mongo.write(&self.principal, resource, input).await,
@@ -200,6 +203,7 @@ impl ExternalEffects {
             Ok(outcome) => {
                 let step = &mut self.steps[index];
                 step.state = StepState::Completed;
+                step.error = None;
                 step.completed_at = now();
                 step.compensation = outcome.compensation;
                 if announced && self.journal().await.is_err() {
@@ -229,7 +233,7 @@ impl ExternalEffects {
             }
             Err(error) => {
                 let step = &mut self.steps[index];
-                step.state = StepState::Failed;
+                step.state = if error.code == "WIRE.EFFECT_UNKNOWN" { StepState::Stuck } else { StepState::Failed };
                 step.completed_at = now();
                 step.error = Some(error.code.to_string());
                 if announced {
@@ -418,6 +422,12 @@ mod tests {
             Box::pin(async move {
                 let result = outcome(&self.0, input);
                 self.0.events.lock().unwrap().push(format!("write {key} {}", result.value["id"]));
+                if key == "lost-receipt" {
+                    return Err(reject("WIRE.EFFECT_UNKNOWN", "write receipt lost"));
+                }
+                if key == "interrupted" {
+                    std::future::pending::<()>().await;
+                }
                 Ok(result)
             })
         }
@@ -558,6 +568,34 @@ mod tests {
             assert!(log["compensation_completed_at"].is_null());
         }
         assert_eq!(events(&script), ["write k:1 1", "write k:2 2", "undo 1"]);
+    }
+
+    #[tokio::test]
+    async fn unconfirmed_write_is_not_rolled_back_as_clean_or_replayed() {
+        for key in ["lost-receipt", "interrupted"] {
+            let script = Arc::new(Script::default());
+            let mut effects = effects(&script);
+            let input = json!({"command": "set_nx_ex", "compensate": true});
+            effects.call("redis", "k:1", &input).await.unwrap();
+            if key == "interrupted" {
+                let mut call = Box::pin(effects.call("redis", key, &input));
+                std::future::poll_fn(|cx| {
+                    assert!(std::future::Future::poll(call.as_mut(), cx).is_pending());
+                    std::task::Poll::Ready(())
+                }).await;
+                drop(call);
+            } else {
+                assert_eq!(effects.call("redis", key, &input).await.unwrap_err().code, "WIRE.EFFECT_UNKNOWN");
+            }
+            for _ in 0..2 {
+                assert_eq!(effects.rollback().await, RollbackOutcome::Failed { steps: vec![format!("redis.{key}.set_nx_ex")] });
+                let log = last_log(&script);
+                assert_eq!(log["status"], "failed");
+                assert_eq!(log["steps"][1]["compensation_stuck"], true);
+                assert!(log["steps"][1]["compensation_data"].is_null());
+            }
+            assert_eq!(events(&script), ["write k:1 1".to_string(), format!("write {key} 2"), "undo 1".to_string()]);
+        }
     }
 
     #[tokio::test]

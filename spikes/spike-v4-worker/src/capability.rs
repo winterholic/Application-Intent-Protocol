@@ -186,7 +186,7 @@ impl MongoCapability for MemoryMongoCapability {
                     })
                     .collect()
             } else {
-                docs
+                docs.into_iter().filter(|doc| private_actor.as_ref().is_none_or(|actor| doc.get("user_id") == Some(actor))).collect()
             };
 
             match command {
@@ -2014,6 +2014,12 @@ mod tests {
         let ok = mongo.call(&principal, "youtube_watching_data", &json!({"command":"find","filter":{}})).await.unwrap();
         assert_eq!(ok["docs"].as_array().unwrap().len(), 1);
         assert_eq!(ok["docs"][0]["video_id"], 1);
+        let implicit = mongo.call(&principal, "youtube_watching_data", &json!({"command":"find"})).await.unwrap();
+        assert_eq!(implicit, ok);
+        let count = mongo.call(&principal, "youtube_watching_data", &json!({"command":"count_documents"})).await.unwrap();
+        assert_eq!(count["count"], 1);
+        let one = mongo.call(&principal, "youtube_watching_data", &json!({"command":"find_one"})).await.unwrap();
+        assert_eq!(one["doc"]["user_id"], 7);
         let forged = mongo.call(&principal, "youtube_watching_data", &json!({"command":"find","filter":{"user_id": 8}})).await.unwrap_err();
         assert_eq!(forged.code, "WIRE.ACCESS_DENIED");
         let guest =
@@ -2038,6 +2044,7 @@ mod tests {
         let grants: HashSet<String> = ["mongo.youtube_watching_data".to_string()].into_iter().collect();
         let alice = CapabilityPrincipal { actor_id: Some(7), actor_uuid: Some(parse_uuid(ALICE).unwrap()), grants: grants.clone() };
         let ok = mongo.call(&alice, "youtube_watching_data", &json!({"command":"find","filter":{}})).await.unwrap();
+        assert_eq!(mongo.call(&alice, "youtube_watching_data", &json!({"command":"find"})).await.unwrap(), ok);
         assert_eq!(ok["docs"].as_array().unwrap().len(), 1);
         assert_eq!(ok["docs"][0]["video_id"], 1);
         for filter in [
