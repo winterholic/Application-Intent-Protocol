@@ -241,12 +241,38 @@ impl Lookup<'_> {
         }
     }
 
+    /// Do not wait indefinitely for rollback behind an unanswered SQL
+    /// request. If rollback cannot be acknowledged, discard the lease.
+    async fn rollback(self) {
+        if matches!(tokio::time::timeout(DB_TIMEOUT, self.client().batch_execute("ROLLBACK")).await, Ok(Ok(()))) {
+            self.finish().await;
+        }
+    }
+
     /// Returns a pooled connection for reuse; a private one is simply dropped.
     async fn finish(self) {
         if let Self::Pooled(connection) = self {
             let _ = connection.release().await;
         }
     }
+}
+
+// The private semaphore wait and connection handshake share one budget.
+// Tokio may return a ready value at the deadline; reject it rather than
+// handing an already-expired connection to authentication.
+async fn before_lookup_deadline<T, E>(
+    deadline: tokio::time::Instant,
+    future: impl Future<Output = Result<T, E>>,
+) -> Result<T, AuthError> {
+    if tokio::time::Instant::now() >= deadline {
+        return Err(AuthError::Unavailable);
+    }
+    let value = tokio::time::timeout_at(deadline, future).await
+        .map_err(|_| AuthError::Unavailable)?.map_err(|_| AuthError::Unavailable)?;
+    if tokio::time::Instant::now() >= deadline {
+        return Err(AuthError::Unavailable);
+    }
+    Ok(value)
 }
 
 enum CacheDecision {
@@ -537,19 +563,13 @@ impl AuthenticatorImpl {
     /// Through the server pool it shares that pool's size limit, acquire
     /// deadline and connection reuse; without one (tests, tools) it falls back to a private, semaphore-bounded connection.
     async fn lookup_connection(&self, shared_pool: bool) -> Result<Lookup<'_>, AuthError> {
+        let deadline = tokio::time::Instant::now() + DB_TIMEOUT;
         if let Some(pool) = self.pool.get().filter(|_| shared_pool) {
-            let connection =
-                tokio::time::timeout(DB_TIMEOUT, pool.acquire()).await.map_err(|_| AuthError::Unavailable)?.map_err(|_| AuthError::Unavailable)?;
+            let connection = pool.acquire_until(deadline).await.map_err(|_| AuthError::Unavailable)?;
             return Ok(Lookup::Pooled(connection));
         }
-        let permit = tokio::time::timeout(DB_TIMEOUT, self.lookups.acquire())
-            .await
-            .map_err(|_| AuthError::Unavailable)?
-            .map_err(|_| AuthError::Unavailable)?;
-        let db = tokio::time::timeout(DB_TIMEOUT, spike_v2_read::connect_owned_with_url(&self.db_url))
-            .await
-            .map_err(|_| AuthError::Unavailable)?
-            .map_err(|_| AuthError::Unavailable)?;
+        let permit = before_lookup_deadline(deadline, self.lookups.acquire()).await?;
+        let db = before_lookup_deadline(deadline, spike_v2_read::connect_owned_with_url(&self.db_url)).await?;
         Ok(Lookup::Private(db, permit))
     }
 
@@ -804,8 +824,7 @@ impl AuthenticatorImpl {
             tokio::time::timeout(DB_TIMEOUT, db.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0::bigint))", &[&lock_key])).await;
 
         if !matches!(lock_res, Ok(Ok(_))) {
-            let _ = db.batch_execute("ROLLBACK").await;
-            lookup.finish().await;
+            lookup.rollback().await;
             return Err(AuthError::Unavailable);
         }
 
@@ -815,16 +834,14 @@ impl AuthenticatorImpl {
         let row_opt = match double_check {
             Ok(Ok(r)) => r,
             _ => {
-                let _ = db.batch_execute("ROLLBACK").await;
-                lookup.finish().await;
+                lookup.rollback().await;
                 return Err(AuthError::Unavailable);
             }
         };
 
         if let Some(row) = row_opt {
             if !commit_succeeded(tokio::time::timeout(DB_TIMEOUT, db.batch_execute("COMMIT")).await) {
-                let _ = db.batch_execute("ROLLBACK").await;
-                lookup.finish().await;
+                lookup.rollback().await;
                 return Err(AuthError::Unavailable);
             }
             lookup.finish().await;
@@ -865,16 +882,14 @@ impl AuthenticatorImpl {
             match tokio::time::timeout(DB_TIMEOUT, db.query_opt(&group_sql, &[&self.config.provisioning.fixed_defaults.primary_group_name])).await {
                 Ok(Ok(Some(r))) => r,
                 _ => {
-                    let _ = db.batch_execute("ROLLBACK").await;
-                    lookup.finish().await;
+                    lookup.rollback().await;
                     return Err(AuthError::Unavailable);
                 }
             };
         let group_id: i64 = match group_row.try_get(0) {
             Ok(id) => id,
             Err(_) => {
-                let _ = db.batch_execute("ROLLBACK").await;
-                lookup.finish().await;
+                lookup.rollback().await;
                 return Err(AuthError::Unavailable);
             }
         };
@@ -889,16 +904,14 @@ impl AuthenticatorImpl {
         let user_row = match insert_user_res {
             Ok(Ok(row)) => row,
             _ => {
-                let _ = db.batch_execute("ROLLBACK").await;
-                lookup.finish().await;
+                lookup.rollback().await;
                 return Err(AuthError::Invalid);
             }
         };
         let actor_id: i64 = match user_row.try_get(0) {
             Ok(id) => id,
             Err(_) => {
-                let _ = db.batch_execute("ROLLBACK").await;
-                lookup.finish().await;
+                lookup.rollback().await;
                 return Err(AuthError::Unavailable);
             }
         };
@@ -908,23 +921,20 @@ impl AuthenticatorImpl {
         let insert_principal_res =
             tokio::time::timeout(DB_TIMEOUT, db.execute(&principal_sql, &[&claims.issuer, &claims.subject, &actor_id, &claims.issued_at])).await;
         if !matches!(insert_principal_res, Ok(Ok(_))) {
-            let _ = db.batch_execute("ROLLBACK").await;
-            lookup.finish().await;
+            lookup.rollback().await;
             return Err(AuthError::Invalid);
         }
 
         let final_row = match tokio::time::timeout(DB_TIMEOUT, db.query_one(&sql, &[&claims.issuer, &claims.subject])).await {
             Ok(Ok(r)) => r,
             _ => {
-                let _ = db.batch_execute("ROLLBACK").await;
-                lookup.finish().await;
+                lookup.rollback().await;
                 return Err(AuthError::Unavailable);
             }
         };
 
         if !commit_succeeded(tokio::time::timeout(DB_TIMEOUT, db.batch_execute("COMMIT")).await) {
-            let _ = db.batch_execute("ROLLBACK").await;
-            lookup.finish().await;
+            lookup.rollback().await;
             return Err(AuthError::Unavailable);
         }
         lookup.finish().await;
@@ -1105,6 +1115,21 @@ impl spike_v6_transport::auth::Authenticator for AuthenticatorImpl {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn private_lookup_steps_share_the_deadline_and_expired_steps_are_not_polled() {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+        assert_eq!(before_lookup_deadline(deadline, async { Ok::<_, ()>(42) }).await, Ok(42));
+        assert_eq!(before_lookup_deadline(deadline, async { Err::<(), _>(()) }).await, Err(AuthError::Unavailable));
+        let expired = tokio::time::Instant::now();
+        let result = before_lookup_deadline(expired, std::future::poll_fn(|_| -> std::task::Poll<Result<(), ()>> {
+            panic!("expired lookup step must not be dispatched")
+        })).await;
+        assert_eq!(result, Err(AuthError::Unavailable));
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(10);
+        let result = before_lookup_deadline(deadline, std::future::pending::<Result<(), ()>>()).await;
+        assert_eq!(result, Err(AuthError::Unavailable));
+    }
+
     #[tokio::test]
     async fn a_commit_the_database_rejected_is_not_a_success() {
         use super::commit_succeeded;
