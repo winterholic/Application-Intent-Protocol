@@ -940,7 +940,7 @@ impl AuthenticatorImpl {
             })
     }
 
-    pub async fn verify_durable_principal(&self, grant: &spike_v6_transport::auth::DurablePrincipal) -> Result<(), AuthError> {
+    fn validate_durable_grant(&self, grant: &spike_v6_transport::auth::DurablePrincipal) -> Result<(), AuthError> {
         if grant.issuer != self.config.issuer
             || grant.subject.is_empty()
             || grant.subject.len() > 256
@@ -951,8 +951,39 @@ impl AuthenticatorImpl {
         {
             return Err(AuthError::Invalid);
         }
+        Ok(())
+    }
+
+    pub async fn verify_durable_principal(&self, grant: &spike_v6_transport::auth::DurablePrincipal) -> Result<(), AuthError> {
+        self.validate_durable_grant(grant)?;
         let lookup = self.lookup_connection(false).await?;
-        let db = lookup.client();
+        let result = self.verify_durable_row(lookup.client(), grant).await;
+        lookup.finish().await;
+        result
+    }
+
+    async fn verify_durable_in_transaction(
+        &self, grant: &spike_v6_transport::auth::DurablePrincipal, tx: &tokio_postgres::Transaction<'_>,
+    ) -> Result<(), AuthError> {
+        self.validate_durable_grant(grant)?;
+        // Keep the independent fresh observation for resource-backed actors
+        // and fixed-snapshot transactions. In READ COMMITTED the existing
+        // guard subsequently locks/rechecks the exact principal row.
+        if self.actor_resource_sql.is_some() {
+            return self.verify_durable_principal(grant).await;
+        }
+        let isolation: String = tokio::time::timeout(DB_TIMEOUT, tx.query_one("SHOW transaction_isolation", &[]))
+            .await.map_err(|_| AuthError::Unavailable)?.map_err(|_| AuthError::Unavailable)?
+            .try_get(0).map_err(|_| AuthError::Unavailable)?;
+        if isolation != "read committed" && isolation != "read uncommitted" {
+            return self.verify_durable_principal(grant).await;
+        }
+        self.verify_durable_row(tx, grant).await
+    }
+
+    async fn verify_durable_row(
+        &self, db: &impl tokio_postgres::GenericClient, grant: &spike_v6_transport::auth::DurablePrincipal,
+    ) -> Result<(), AuthError> {
         let extra = self.actor_resource_sql.as_ref().map_or(String::new(), |sql| format!(",({sql})"));
         let sql = format!(
             "SELECT actor_id, enabled, min_iat, floor(extract(epoch FROM clock_timestamp()))::bigint{extra} FROM \"{}\".aip_principals p WHERE issuer=$1 AND subject=$2",
@@ -962,7 +993,6 @@ impl AuthenticatorImpl {
             .await
             .map_err(|_| AuthError::Unavailable)?
             .map_err(|_| AuthError::Unavailable)?;
-        lookup.finish().await;
         let row = row.ok_or(AuthError::Invalid)?;
         let actor_id: i64 = row.try_get(0).map_err(|_| AuthError::Unavailable)?;
         let enabled: bool = row.try_get(1).map_err(|_| AuthError::Unavailable)?;
@@ -1019,6 +1049,20 @@ impl spike_v6_transport::auth::Authenticator for AuthenticatorImpl {
     ) -> Pin<Box<dyn Future<Output = Result<spike_v6_transport::auth::Session, spike_v6_transport::auth::AuthError>> + Send + 'a>> {
         Box::pin(async move {
             self.provision_or_session_for(token).await.map_err(|error| match error {
+                AuthError::Invalid => spike_v6_transport::auth::AuthError::BadSignature,
+                AuthError::Expired => spike_v6_transport::auth::AuthError::Expired,
+                AuthError::Unavailable => spike_v6_transport::auth::AuthError::Unavailable,
+            })
+        })
+    }
+
+    fn verify_durable_in<'a>(
+        &'a self,
+        grant: &'a spike_v6_transport::auth::DurablePrincipal,
+        tx: &'a tokio_postgres::Transaction<'_>,
+    ) -> Pin<Box<dyn Future<Output = Result<(), spike_v6_transport::auth::AuthError>> + Send + 'a>> {
+        Box::pin(async move {
+            self.verify_durable_in_transaction(grant, tx).await.map_err(|error| match error {
                 AuthError::Invalid => spike_v6_transport::auth::AuthError::BadSignature,
                 AuthError::Expired => spike_v6_transport::auth::AuthError::Expired,
                 AuthError::Unavailable => spike_v6_transport::auth::AuthError::Unavailable,
@@ -1317,6 +1361,37 @@ mod tests {
     async fn explain(issuer: &str, audience: &str, jwks: JwksSource) -> ConfigFailure {
         let config = Config { issuer: issuer.into(), audience: audience.into(), jwks, provisioning: Default::default() };
         AuthenticatorImpl::new_explained(config, "host=x".into(), "aip_app".into()).await.err().expect("configuration must be rejected")
+    }
+
+    #[tokio::test]
+    async fn principal_only_durable_recheck_reuses_read_committed_transaction() {
+        let dir = tempfile::tempdir().unwrap();
+        let jwks = dir.path().join("keys.json");
+        std::fs::write(&jwks, valid_jwks()).unwrap();
+        let schema = format!("aip_auth_tx_{}", std::process::id());
+        let config = Config {
+            issuer: "https://issuer.example".into(),
+            audience: "aip-api".into(),
+            jwks: JwksSource::File { path: jwks },
+            provisioning: Default::default(),
+        };
+        // A deliberately unusable independent connection string proves that
+        // this path does not open a second connection.
+        let auth = AuthenticatorImpl::new(config, "host=127.0.0.1 port=1".into(), schema.clone()).await.unwrap();
+        let mut db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+        let tx = db.transaction().await.unwrap();
+        tx.batch_execute(&format!(
+            "SET TRANSACTION ISOLATION LEVEL READ COMMITTED; CREATE SCHEMA {schema}; CREATE TABLE {schema}.aip_principals(issuer text,subject text,actor_id bigint,enabled boolean,min_iat bigint); INSERT INTO {schema}.aip_principals VALUES ('https://issuer.example','subject',42,true,0)"
+        )).await.unwrap();
+        let grant = spike_v6_transport::auth::DurablePrincipal {
+            issuer: "https://issuer.example".into(), subject: "subject".into(), actor_id: 42, issued_at: 1, min_iat: 0,
+        };
+        assert!(auth.verify_durable_in_transaction(&grant, &tx).await.is_ok());
+        let future = spike_v6_transport::auth::DurablePrincipal { issued_at: i64::MAX, ..grant.clone() };
+        assert!(matches!(auth.verify_durable_in_transaction(&future, &tx).await, Err(AuthError::Invalid)));
+        tx.batch_execute(&format!("UPDATE {schema}.aip_principals SET min_iat=2")).await.unwrap();
+        assert!(matches!(auth.verify_durable_in_transaction(&grant, &tx).await, Err(AuthError::Invalid)));
+        tx.rollback().await.unwrap();
     }
 
     #[tokio::test]

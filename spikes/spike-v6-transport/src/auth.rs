@@ -41,6 +41,17 @@ pub trait Authenticator: Send + Sync {
         Box::pin(async { Err(AuthError::Unavailable) })
     }
 
+    /// A durable guard already holds a PostgreSQL transaction. Implementations
+    /// may reuse it where their verification contract permits. The default
+    /// preserves independent verification for existing authenticators.
+    fn verify_durable_in<'a>(
+        &'a self,
+        grant: &'a DurablePrincipal,
+        _tx: &'a tokio_postgres::Transaction<'_>,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), AuthError>> + Send + 'a>> {
+        self.verify_durable(grant)
+    }
+
     /// Called once when the server builds its database pool. An authenticator that looks principals up in the
     /// database should use it so those lookups share the pool's size limit and acquire deadline.
     fn use_pool(&self, _pool: std::sync::Arc<crate::pool::ConnectionPool>) {}

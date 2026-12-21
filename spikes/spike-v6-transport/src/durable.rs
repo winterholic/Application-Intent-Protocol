@@ -220,9 +220,9 @@ pub(crate) fn bundle(rt: &Runtime) -> Result<String> {
     ])))
 }
 
-async fn guard(db: &impl GenericClient, rt: &Runtime, grant: &DurablePrincipal) -> Result<()> {
+async fn guard(db: &tokio_postgres::Transaction<'_>, rt: &Runtime, grant: &DurablePrincipal) -> Result<()> {
     let fence = rt.deployment.as_ref().ok_or("WIRE.NOT_AVAILABLE")?;
-    match tokio::time::timeout(crate::server::DB_PREFLIGHT_TIMEOUT, rt.authenticator.as_ref().ok_or("WIRE.UNAUTHENTICATED")?.verify_durable(grant))
+    match tokio::time::timeout(crate::server::DB_PREFLIGHT_TIMEOUT, rt.authenticator.as_ref().ok_or("WIRE.UNAUTHENTICATED")?.verify_durable_in(grant, db))
         .await
     {
         Ok(Ok(())) => {}
