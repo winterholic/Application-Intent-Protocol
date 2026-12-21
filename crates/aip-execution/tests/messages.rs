@@ -414,3 +414,31 @@ async fn message_expiry_fences_all_settlement_even_if_lease_deadline_is_later() 
     assert!(store.claim(&db.client, OWNER, "expiry-fence", "replacement", 30_000).await.unwrap().is_none());
     assert_eq!(store.cleanup_expired(&db.client, 10).await.unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn publication_lease_budget_uses_database_expiry_and_exact_claim_identity() {
+    let db = Db::new().await;
+    let store = db.store();
+    let msg = store.enqueue(&db.client, message("publish-fence", "k", json!(null))).await.unwrap();
+    let lease = store.claim(&db.client, OWNER, "publish-fence", "worker", 30_000).await.unwrap().unwrap();
+    assert!(store.remaining_lease_ms(&db.client, &lease).await.unwrap().unwrap() > 0);
+    db.client.execute(
+        &format!("UPDATE {}.aip_messages SET expires_at=clock_timestamp()+interval '2 seconds' WHERE id::text=$1", db.schema),
+        &[&msg.id],
+    ).await.unwrap();
+    let remaining = store.remaining_lease_ms(&db.client, &lease).await.unwrap().unwrap();
+    assert!((1..=2000).contains(&remaining));
+    for forged in [
+        { let mut v = lease.clone(); v.worker = "other".into(); v },
+        { let mut v = lease.clone(); v.epoch += 1; v },
+        { let mut v = lease.clone(); v.token = uuid::Uuid::new_v4().to_string(); v },
+        { let mut v = lease.clone(); v.queue = "other".into(); v },
+    ] {
+        assert_eq!(store.remaining_lease_ms(&db.client, &forged).await.unwrap(), None);
+    }
+    db.client.execute(
+        &format!("UPDATE {}.aip_messages SET expires_at=clock_timestamp()-interval '1 second' WHERE id::text=$1", db.schema),
+        &[&msg.id],
+    ).await.unwrap();
+    assert_eq!(store.remaining_lease_ms(&db.client, &lease).await.unwrap(), None);
+}

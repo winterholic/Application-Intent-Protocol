@@ -172,6 +172,24 @@ impl MessageStore {
         Ok(None)
     }
 
+    /// Database-clock time remaining for this exact live claim, rounded
+    /// down to milliseconds. A transport must not trust the originally
+    /// requested lease length: message expiry can shorten it.
+    pub async fn remaining_lease_ms(&self, client: &impl GenericClient, lease: &MessageLease) -> Result<Option<i64>, Error> {
+        let id = parse_lease_id(&lease.id)?;
+        let token = parse_lease_id(&lease.token)?;
+        let row = client.query_opt(
+            &format!(
+                "SELECT GREATEST(0,floor(extract(epoch FROM (LEAST(lease_until,expires_at)-clock_timestamp()))*1000)::bigint) \
+                 FROM {} WHERE id=$1 AND owner=$2 AND queue=$3 AND state='CLAIMED' AND lease_epoch=$4 AND lease_token=$5 AND lease_owner=$6 \
+                 AND lease_until>clock_timestamp() AND expires_at>clock_timestamp()",
+                self.table()
+            ),
+            &[&id, &lease.owner, &lease.queue, &lease.epoch, &token, &lease.worker],
+        ).await?;
+        Ok(row.map(|row| row.get(0)))
+    }
+
     /// Acknowledges only the active lease; stale epochs/tokens cannot commit.
     pub async fn ack(&self, client: &impl GenericClient, lease: &MessageLease) -> Result<bool, Error> {
         let id = parse_lease_id(&lease.id)?;

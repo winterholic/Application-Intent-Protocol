@@ -25,7 +25,7 @@ use std::{
     collections::{HashMap, HashSet},
     fmt,
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::net::lookup_host;
 use tokio_postgres::{Client, GenericClient};
@@ -634,7 +634,17 @@ impl Relay {
         let Some(lease) = bounded_store(timeout, store.claim(db, owner, queue, worker, lease_ms)).await? else {
             return Ok(RelayOutcome::Empty);
         };
-        let publication = self.publish(provider, &route.destination, &lease).await;
+        let started = Instant::now();
+        let remaining = bounded_store(timeout, store.remaining_lease_ms(db, &lease)).await?;
+        let Some(publish_timeout) = publication_budget(timeout, remaining, started.elapsed()) else {
+            // No remote dispatch was attempted. Release only if the exact
+            // claim is still active; a stale claim is never resurrected.
+            let lease_released = bounded_store(timeout, store.retry_transport_after(db, &lease, relay_backoff_ms(lease.deliveries))).await?;
+            return Ok(RelayOutcome::RetryScheduled {
+                message_id: lease.id, failure: RelayError::InvalidLease, lease_released,
+            });
+        };
+        let publication = self.publish(provider, &route.destination, &lease, publish_timeout).await;
         match publication {
             Ok(()) => {
                 if bounded_store(timeout, store.ack(db, &lease)).await? {
@@ -726,6 +736,9 @@ impl Relay {
                 let topic = message.topic().to_owned();
                 let offset = message.offset();
                 let partition = message.partition();
+                // Validate the subscribed source and committable offset
+                // before creating any database or quarantine side effect.
+                let offsets = kafka_import_offsets(route, &topic, partition, offset)?;
                 let key = format!(
                     "kafka:{:x}",
                     Sha256::digest(serde_json::to_vec(&json!([route.provider, topic, partition, offset])).map_err(|_| RelayError::ImportRejected)?)
@@ -748,7 +761,6 @@ impl Relay {
                 }
                 // Commit exactly the next offset for this record, never the consumer's buffered position.
                 drop(message);
-                let offsets = kafka_commit_offsets(&topic, partition, offset)?;
                 let consumer = Arc::clone(consumer);
                 bounded_kafka_commit(*timeout, move || consumer.commit(&offsets, CommitMode::Sync).map_err(|_| RelayError::OffsetCommitUncertain))
                     .await?;
@@ -792,14 +804,14 @@ impl Relay {
         }
     }
 
-    async fn publish(&self, provider: &ConnectedProvider, target: &Destination, lease: &MessageLease) -> Result<(), RelayError> {
+    async fn publish(&self, provider: &ConnectedProvider, target: &Destination, lease: &MessageLease, timeout: Duration) -> Result<(), RelayError> {
         let body = envelope(lease)?;
         match (provider, target) {
-            (ConnectedProvider::Kafka { producer, timeout }, Destination::Kafka { topic, .. }) => {
-                publish_kafka(producer, topic, &lease.id, &body, *timeout).await
+            (ConnectedProvider::Kafka { producer, .. }, Destination::Kafka { topic, .. }) => {
+                publish_kafka(producer, topic, &lease.id, &body, timeout).await
             }
-            (ConnectedProvider::RabbitMq { channel, timeout, .. }, Destination::RabbitMq { exchange, routing_key, .. }) => {
-                publish_rabbit(channel, exchange, routing_key, &lease.id, &body, "application/json", *timeout).await
+            (ConnectedProvider::RabbitMq { channel, .. }, Destination::RabbitMq { exchange, routing_key, .. }) => {
+                publish_rabbit(channel, exchange, routing_key, &lease.id, &body, "application/json", timeout).await
             }
             _ => Err(RelayError::InvalidConfiguration),
         }
@@ -817,6 +829,22 @@ async fn bounded_store<T, E>(timeout: Duration, operation: impl std::future::Fut
 
 async fn bounded_import(timeout: Duration, operation: impl std::future::Future<Output = Result<(), RelayError>>) -> Result<(), RelayError> {
     tokio::time::timeout(timeout, operation).await.unwrap_or(Err(RelayError::MessageStore))
+}
+
+// Conservatively subtract the whole DB round trip; time spent serializing
+// the request is bounded but a native broker operation can outlive a timeout.
+// The transport remains at-least-once, not exactly-once.
+fn publication_budget(timeout: Duration, remaining_ms: Option<i64>, elapsed: Duration) -> Option<Duration> {
+    let remaining = Duration::from_millis(u64::try_from(remaining_ms?).ok()?);
+    let budget = remaining.checked_sub(elapsed)?.min(timeout);
+    (!budget.is_zero()).then_some(budget)
+}
+
+fn kafka_import_offsets(route: &InboundRoute, topic: &str, partition: i32, offset: i64) -> Result<TopicPartitionList, RelayError> {
+    match &route.source {
+        ImportSource::Kafka { topic: expected, .. } if expected == topic => kafka_commit_offsets(topic, partition, offset),
+        _ => Err(RelayError::RouteNotAllowed),
+    }
 }
 
 fn kafka_commit_offsets(topic: &str, partition: i32, offset: i64) -> Result<TopicPartitionList, RelayError> {
@@ -984,6 +1012,29 @@ mod quarantine_tests {
         assert_eq!(bounded_store(timeout, std::future::pending::<Result<(), ()>>()).await, Err(RelayError::MessageStore));
         assert_eq!(bounded_import(timeout, std::future::pending::<Result<(), RelayError>>()).await, Err(RelayError::MessageStore));
         assert_eq!(bounded_import(timeout, async { Err(RelayError::ImportRejected) }).await, Err(RelayError::ImportRejected));
+    }
+
+    #[test]
+    fn publication_budget_is_bounded_by_actual_remaining_lease() {
+        let cap = Duration::from_secs(5);
+        assert_eq!(publication_budget(cap, Some(10_000), Duration::from_millis(20)), Some(cap));
+        assert_eq!(publication_budget(cap, Some(100), Duration::from_millis(20)), Some(Duration::from_millis(80)));
+        assert_eq!(publication_budget(cap, Some(100), Duration::from_millis(100)), None);
+        assert_eq!(publication_budget(cap, None, Duration::ZERO), None);
+        assert_eq!(publication_budget(cap, Some(-1), Duration::ZERO), None);
+    }
+
+    #[test]
+    fn kafka_import_requires_the_exact_configured_source_and_valid_offset() {
+        let route = InboundRoute {
+            provider: "broker".into(),
+            source: ImportSource::Kafka { topic: "source".into(), group_id: "group".into(), dead_letter_topic: "dead".into() },
+            owner: "owner".into(), queue: "queue".into(), max_deliveries: 3, ttl_ms: 1000,
+        };
+        assert!(kafka_import_offsets(&route, "source", 0, 1).is_ok());
+        assert!(matches!(kafka_import_offsets(&route, "other", 0, 1), Err(RelayError::RouteNotAllowed)));
+        assert!(kafka_import_offsets(&route, "source", 0, i64::MAX).is_err());
+        assert!(kafka_import_offsets(&route, "source", -1, 0).is_err());
     }
 
     #[test]
