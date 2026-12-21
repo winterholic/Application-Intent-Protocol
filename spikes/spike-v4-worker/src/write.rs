@@ -293,6 +293,9 @@ pub async fn invoke_write_action(
     let mut poison: Option<Poison> = None;
     let mut calls = 0usize;
     let result: Result<Value, Reject> = loop {
+        if Instant::now() >= expires {
+            break rej("WIRE.DEADLINE_EXCEEDED", "쓰기 worker 기한 초과");
+        }
         let left = expires.saturating_duration_since(Instant::now());
         let line = match tokio::time::timeout(left, w.read_line()).await {
             Err(_) => break rej("WIRE.DEADLINE_EXCEEDED", "쓰기 action worker 기한 초과"),
@@ -300,6 +303,11 @@ pub async fn invoke_write_action(
             Ok(Ok(Some(line))) => line,
         };
         let Ok(message) = serde_json::from_str::<Value>(&line) else { break rej("WIRE.WORKER_FAILED", "worker 메시지 형식 오류") };
+        // A ready frame can win the timer poll even at the deadline.
+        // Never dispatch a new write or external effect from a late frame.
+        if Instant::now() >= expires {
+            break rej("WIRE.DEADLINE_EXCEEDED", "쓰기 worker 기한 초과");
+        }
         match message["type"].as_str() {
             Some("call") => {
                 let mine = message["token"] == json!(token);
@@ -619,6 +627,9 @@ async fn run_write_in(
     let mut calls = 0usize;
     let knobs = Knobs { audit_via: Some("extension"), fresh_now_after_lock: true, internal: true, ..Knobs::default() };
     let result: Result<Value, Reject> = loop {
+        if Instant::now() >= expires {
+            break rej("WIRE.DEADLINE_EXCEEDED", "쓰기 worker 기한 초과");
+        }
         let left = expires.saturating_duration_since(Instant::now());
         let line = match tokio::time::timeout(left, w.read_line()).await {
             Err(_) => break rej("WIRE.DEADLINE_EXCEEDED", format!("쓰기 확장이 {}ms 안에 끝나지 않음", deadline.as_millis())),
@@ -626,6 +637,11 @@ async fn run_write_in(
             Ok(Ok(Some(l))) => l,
         };
         let Ok(m) = serde_json::from_str::<Value>(&line) else { break rej("WIRE.WORKER_FAILED", "worker 메시지 형식 오류") };
+        // A ready frame can win the timer poll even at the deadline.
+        // Never dispatch a new write or external effect from a late frame.
+        if Instant::now() >= expires {
+            break rej("WIRE.DEADLINE_EXCEEDED", "쓰기 worker 기한 초과");
+        }
         match m["type"].as_str() {
             Some("call") => {
                 let mine = m["token"] == json!(token);
@@ -1178,6 +1194,56 @@ mod rejection_on_the_action_path_tests {
         )
         .await;
         (result.map(|_| ()), host.seen)
+    }
+
+    struct LateScript {
+        script: Script,
+        expires: Option<Instant>,
+    }
+
+    impl WriteWorker for LateScript {
+        fn next_invoke_id(&mut self) -> u64 {
+            self.script.next_invoke_id()
+        }
+
+        fn read_line<'a>(&'a mut self) -> HostFuture<'a, std::io::Result<Option<String>>> {
+            Box::pin(async move {
+                if let Some(expires) = self.expires.take() {
+                    // Model a ready frame whose decoding/read completes after
+                    // the deadline in the same poll. A timer alone is not a fence.
+                    std::thread::sleep(expires.saturating_duration_since(Instant::now()) + std::time::Duration::from_millis(1));
+                }
+                self.script.read_line().await
+            })
+        }
+
+        fn send_before<'a>(&'a mut self, message: &'a Value, expires: Instant) -> HostFuture<'a, Result<(), Reject>> {
+            if message["type"] == "invoke" {
+                self.expires = Some(expires);
+            }
+            self.script.send_before(message, expires)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_late_ready_write_frame_never_reaches_the_external_host() {
+        let facts = json!({"resources":{"Order":{"extensions":{"place":{
+            "kind":"write", "input":[], "deadlineMs":100, "implementation":"test", "output":[],
+            "access":{"redis.cache":{}}
+        }}}}});
+        let caller = Caller { actor_id: Some(1), now: "2026-10-22T00:00:00Z".into() };
+        let mut host = Host { refuse: None, seen: vec![] };
+        let mut worker = LateScript {
+            script: Script {
+                lines: VecDeque::new(),
+                first: json!({"op":"redis","name":"cache","input":{"command":"set","value":"late"}}),
+                done: json!({"output":{}}),
+            },
+            expires: None,
+        };
+        let result = invoke_write_action(&mut host, &mut worker, &facts, "Order.place", &json!({}), &caller, IdWire::Legacy).await;
+        assert!(matches!(result, Err(error) if error.code == "WIRE.DEADLINE_EXCEEDED"));
+        assert!(host.seen.is_empty(), "late callback reached host: {:?}", host.seen);
     }
 
     #[tokio::test]
