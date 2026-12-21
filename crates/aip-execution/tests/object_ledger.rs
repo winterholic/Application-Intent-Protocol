@@ -935,6 +935,42 @@ async fn scan_tick_rejects_page_after_its_owner_claim_is_replaced() {
 }
 
 #[tokio::test]
+async fn scan_tick_cannot_overwrite_a_recreated_object_with_the_same_version() {
+    let mut db = Db::new().await;
+    let ledger = db.ledger(1000, 100);
+    let key = ObjectKey::generate();
+    let id = key.to_string();
+    ledger.adopt_object(&mut db.client, "alice", &id, 80).await.unwrap();
+    let (other, connection) = tokio_postgres::connect(DB, NoTls).await.unwrap();
+    tokio::spawn(async move { let _ = connection.await; });
+    let other = Arc::new(tokio::sync::Mutex::new(other));
+    let schema = db.schema.clone();
+    let competing = ledger.clone();
+    let report = ledger.scan_tick(&mut db.client, &policy(1), move |_, _, _| {
+        let other = other.clone();
+        let schema = schema.clone();
+        let competing = competing.clone();
+        let key = key.clone();
+        let id = id.clone();
+        async move {
+            let mut conn = other.lock().await;
+            competing.delete_signed(&mut conn, "alice", &id, 600).await.unwrap();
+            conn.batch_execute(&format!("UPDATE {schema}.aip_object_ledger SET expires_at=clock_timestamp()-interval '1 second'")).await.unwrap();
+            let due = competing.claim_due(&mut conn, 1, 60).await.unwrap().remove(0);
+            assert!(competing.resolve(&mut conn, &due, Outcome::Absent).await.unwrap());
+            competing.adopt_object(&mut conn, "alice", &id, 80).await.unwrap();
+            // Ensure a different incarnation even on a coarse clock, while
+            // retaining the exact same state, bytes and initial version.
+            conn.batch_execute(&format!("UPDATE {schema}.aip_object_ledger SET created_at=clock_timestamp()+interval '1 second'")).await.unwrap();
+            Ok(ListPage { items: vec![(key, 3), (ObjectKey::generate(), 7)], next_token: None, skipped_keys: 0 })
+        }
+    }).await.unwrap();
+    assert_eq!(report.owners_completed, 1);
+    assert_eq!(report.rows, ScanPageReport { adopted: 1, skipped_fenced: 1, ..Default::default() });
+    assert_eq!(ledger.usage(&db.client, "alice").await.unwrap(), Usage { bytes: 87, objects: 2 });
+}
+
+#[tokio::test]
 async fn stale_or_expired_reconcile_claim_does_not_call_provider() {
     let mut db = Db::new().await;
     let ledger = db.ledger(10 * MIB, 100);

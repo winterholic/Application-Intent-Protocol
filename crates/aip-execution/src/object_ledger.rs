@@ -128,6 +128,13 @@ pub struct ScanPageReport {
 /// A row as it stood when the listing was requested: `(state, bytes, version)`.
 pub type RowVersions = HashMap<String, (State, i64, i64)>;
 
+// The scheduled scanner also fences the row incarnation, since deletion
+// followed by insertion can reset the version to the same value.
+struct ScanSnapshot {
+    rows: RowVersions,
+    created: HashMap<String, i64>,
+}
+
 /// Bounds of one scan tick. `max_pages` caps the billed list requests across all owners in the tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScanPolicy {
@@ -746,13 +753,22 @@ impl ObjectLedger {
     /// The owner's rows as they are now. Taken before a listing is requested and handed back to `apply_scan_page`, which
     /// uses it to tell a row the listing could not know about from one it can describe.
     pub async fn snapshot_owner_versions(&self, client: &Client, owner: &str) -> Result<RowVersions, Error> {
-        let rows = client.query(&format!("SELECT object_id,state,bytes,version FROM {} WHERE owner=$1", self.ledger()), &[&owner]).await?;
-        let mut versions = HashMap::with_capacity(rows.len());
+        Ok(self.snapshot_scan(client, owner).await?.rows)
+    }
+
+    async fn snapshot_scan(&self, client: &Client, owner: &str) -> Result<ScanSnapshot, Error> {
+        let rows = client.query(&format!("SELECT object_id,state,bytes,version,(extract(epoch FROM created_at)*1000000)::bigint FROM {} WHERE owner=$1", self.ledger()), &[&owner]).await?;
+        let mut snapshot = ScanSnapshot {
+            rows: HashMap::with_capacity(rows.len()),
+            created: HashMap::with_capacity(rows.len()),
+        };
         for row in rows {
+            let id: String = row.get(0);
             let state = State::parse(&row.get::<_, String>(1)).ok_or(Error::InvalidRequest)?;
-            versions.insert(row.get(0), (state, row.get(2), row.get(3)));
+            snapshot.created.insert(id.clone(), row.get(4));
+            snapshot.rows.insert(id, (state, row.get(2), row.get(3)));
         }
-        Ok(versions)
+        Ok(snapshot)
     }
 
     /// One bounded scan tick: claims due owners, lists at most `policy.max_pages` pages across all of them (a page is a
@@ -768,7 +784,7 @@ impl ObjectLedger {
         struct Cursor {
             target: ScanTarget,
             token: Option<String>,
-            before: RowVersions,
+            before: ScanSnapshot,
             done: bool,
         }
         let mut report = ScanTickReport::default();
@@ -776,7 +792,7 @@ impl ObjectLedger {
         let mut cursors = Vec::with_capacity(targets.len());
         for target in targets {
             // One snapshot per owner and tick, taken before its first list call: every row changed since then is fenced.
-            let before = self.snapshot_owner_versions(client, &target.owner).await?;
+            let before = self.snapshot_scan(client, &target.owner).await?;
             cursors.push(Cursor { token: target.continuation_token.clone(), target, before, done: false });
         }
         let mut budget = usize::from(policy.max_pages);
@@ -838,7 +854,7 @@ impl ObjectLedger {
     #[allow(clippy::too_many_arguments)]
     async fn apply_claimed_scan_page(
         &self, client: &mut Client, target: &ScanTarget, requested_token: Option<&str>,
-        pre_versions: &RowVersions, items: &[(String, u64)], next_token: Option<&str>,
+        before: &ScanSnapshot, items: &[(String, u64)], next_token: Option<&str>,
         rescan_interval_secs: u64, page_delay_secs: u64,
     ) -> Result<ScanPageReport, Error> {
         if next_token.is_some() && next_token == requested_token {
@@ -847,8 +863,8 @@ impl ObjectLedger {
         let rescan = checked_secs(rescan_interval_secs)?;
         let delay = checked_secs(page_delay_secs)?;
         let tx = client.transaction().await?;
-        let result = self.apply_scan_page_in(&tx, &target.owner, pre_versions, items, next_token, rescan, delay,
-            Some((target.lease_micros, requested_token))).await;
+        let result = self.apply_scan_page_in(&tx, &target.owner, &before.rows, items, next_token, rescan, delay,
+            Some((target.lease_micros, requested_token, &before.created))).await;
         finish(tx, result).await
     }
 
@@ -882,11 +898,11 @@ impl ObjectLedger {
         next_token: Option<&str>,
         rescan: f64,
         delay: f64,
-        claim: Option<(i64, Option<&str>)>,
+        claim: Option<(i64, Option<&str>, &HashMap<String, i64>)>,
     ) -> Result<ScanPageReport, Error> {
         self.lock(tx, owner).await?;
         self.register_in(tx, owner).await?;
-        if let Some((lease, token)) = claim {
+        if let Some((lease, token, _)) = claim {
             // Lock the owner row before applying any object changes. A new
             // claim cannot interleave with page application and cursor update.
             let live = tx.query_opt(
@@ -902,7 +918,7 @@ impl ObjectLedger {
             let listed = i64::try_from(*listed).map_err(|_| Error::InvalidRequest)?;
             let row = tx
                 .query_opt(
-                    &format!("SELECT kind,state,bytes,version FROM {} WHERE owner=$1 AND object_id=$2 FOR UPDATE", self.ledger()),
+                    &format!("SELECT kind,state,bytes,version,(extract(epoch FROM created_at)*1000000)::bigint FROM {} WHERE owner=$1 AND object_id=$2 FOR UPDATE", self.ledger()),
                     &[&owner, object_id],
                 )
                 .await?;
@@ -923,11 +939,14 @@ impl ObjectLedger {
             };
             let (kind, state, bytes, version): (String, String, i64, i64) = (row.get(0), row.get(1), row.get(2), row.get(3));
             let state = State::parse(&state).ok_or(Error::InvalidRequest)?;
+            let created: i64 = row.get(4);
             if kind == "MULTIPART" && state == State::Pending {
                 // Its parts decide its size; completion or abort resolves it. One such key must not stop the page.
                 report.skipped_multipart += 1;
-            } else if pre_versions.get(object_id).map(|(_, _, seen)| *seen) != Some(version) {
-                // Created or changed after the snapshot: a newer writer owns it and the listing cannot describe it.
+            } else if pre_versions.get(object_id) != Some(&(state, bytes, version))
+                || claim.is_some_and(|(_, _, incarnations)| incarnations.get(object_id) != Some(&created))
+            {
+                // Created, replaced or changed after the snapshot: a newer writer owns it and the listing cannot describe it.
                 report.skipped_fenced += 1;
             } else if bytes == listed || (state != State::Complete && bytes >= listed) {
                 // Nothing to learn. Writing anyway would move `version` and fail a claimed reconcile of this very row.
