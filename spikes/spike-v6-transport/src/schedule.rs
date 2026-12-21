@@ -14,8 +14,9 @@ pub enum Error {
     NoSlot,
 }
 
-/// Bounded lookback so an impossible expression (for example `0 0 30 2 *`) cannot spin.
-const MAX_LOOKBACK_DAYS: i64 = 4 * 366 + 1;
+/// One Gregorian cycle covers leap-century gaps and all weekday/date
+/// combinations. This is for parsing and historical lookup, not each tick.
+const MAX_LOOKBACK_DAYS: i64 = 146_097 + 1;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cron {
@@ -120,8 +121,14 @@ impl Cron {
     /// The latest slot at or before `now`. Local times skipped by a DST gap do not fire. In a repeated
     /// hour, fixed-hour schedules fire once (first occurrence) and wildcard-hour schedules fire in both.
     pub fn latest_at_or_before(&self, now: DateTime<Utc>) -> Result<DateTime<Utc>, Error> {
+        self.latest_with_lookback(now, MAX_LOOKBACK_DAYS)
+    }
+
+    /// The runtime only needs a recent slot inside its misfire window.
+    /// Avoid a centuries-long search on every tick of a rare schedule.
+    pub(crate) fn latest_with_lookback(&self, now: DateTime<Utc>, days: i64) -> Result<DateTime<Utc>, Error> {
         let local = now.with_timezone(&self.zone).naive_local();
-        for back in 0..MAX_LOOKBACK_DAYS {
+        for back in 0..days.clamp(1, MAX_LOOKBACK_DAYS) {
             let Some(date) = local.date().checked_sub_signed(Duration::days(back)) else { break };
             if !self.date_matches(date) {
                 continue;
@@ -223,6 +230,15 @@ mod tests {
         assert_eq!(wildcard.latest_at_or_before(at("2026-11-01T06:55:00Z")), Ok(at("2026-11-01T06:50:00Z")));
         let mixed = Cron::parse("5,50 * * * *", "America/New_York").unwrap();
         assert_eq!(mixed.latest_at_or_before(at("2026-11-01T06:06:00Z")), Ok(at("2026-11-01T06:05:00Z")));
+    }
+
+    #[test]
+    fn leap_century_gap_does_not_hide_a_valid_slot() {
+        let cron = Cron::parse("0 0 29 feb *", "UTC").unwrap();
+        let now = at("2103-03-01T00:00:00Z");
+        assert_eq!(cron.latest_at_or_before(now), Ok(at("2096-02-29T00:00:00Z")));
+        assert_eq!(cron.latest_with_lookback(now, 3), Err(Error::NoSlot));
+        assert_eq!(cron.latest_at_or_before(at("2104-02-29T00:00:00Z")), Ok(at("2104-02-29T00:00:00Z")));
     }
 
     #[test]

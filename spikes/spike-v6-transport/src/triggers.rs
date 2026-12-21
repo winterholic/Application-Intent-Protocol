@@ -29,9 +29,15 @@ impl Schedule {
     /// Unix time of the slot to fire now: the latest slot at or before now, unless it is older than the misfire grace.
     /// Older missed slots are skipped by design (coalesced).
     pub fn due_slot(&self) -> Option<i64> {
-        let now = chrono::Utc::now();
-        let slot = self.cron.latest_at_or_before(now).ok()?;
-        ((now - slot).to_std().unwrap_or_default() <= self.misfire_grace).then(|| slot.timestamp())
+        self.due_slot_at(chrono::Utc::now())
+    }
+
+    fn due_slot_at(&self, now: chrono::DateTime<chrono::Utc>) -> Option<i64> {
+        // Configured grace is at most one day. Allow extra local dates
+        // for timezone offset changes, then enforce the exact UTC age.
+        let days = (self.misfire_grace.as_secs().min(MAX_MISFIRE_GRACE.as_secs()) / 86_400) as i64 + 3;
+        let slot = self.cron.latest_with_lookback(now, days).ok()?;
+        ((now - slot).to_std().ok()? <= self.misfire_grace).then(|| slot.timestamp())
     }
 }
 
@@ -548,6 +554,23 @@ mod tests {
             let signed = headers(&[("webhook-id", "msg".into()), ("webhook-timestamp", timestamp.into()), ("webhook-signature", format!("v1,{signature}"))]);
             assert_eq!(verify(&hook, &signed, body, 1000), Err(Rejection::Signature));
         }
+    }
+
+    #[test]
+    fn schedule_misfire_uses_exact_utc_age_and_stable_slot_identity() {
+        let schedule = Schedule {
+            name: "daily".into(), operation: "job".into(),
+            cron: crate::schedule::Cron::parse("0 0 * * *", "Asia/Seoul").unwrap(),
+            input: json!({}), principal: ServicePrincipal { issuer: "issuer".into(), subject: "service".into() },
+            misfire_grace: Duration::from_secs(60),
+        };
+        let at = |text: &str| chrono::DateTime::parse_from_rfc3339(text).unwrap().with_timezone(&chrono::Utc);
+        let slot = at("2026-12-21T15:00:00Z").timestamp();
+        assert_eq!(schedule.due_slot_at(at("2026-12-21T14:59:59Z")), None);
+        assert_eq!(schedule.due_slot_at(at("2026-12-21T15:00:00Z")), Some(slot));
+        assert_eq!(schedule.due_slot_at(at("2026-12-21T15:01:00Z")), Some(slot));
+        assert_eq!(schedule.due_slot_at(at("2026-12-21T15:01:00.001Z")), None);
+        assert_eq!(schedule_key(&schedule.name, slot), format!("schedule:daily:{slot}"));
     }
 
     #[test]
