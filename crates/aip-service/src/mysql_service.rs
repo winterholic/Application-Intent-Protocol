@@ -256,6 +256,38 @@ pub(crate) async fn bind_principal(
     actor: &str,
     not_before: i64,
 ) -> Result<(), Value> {
+    bind_principal_with_policy(tx, schema, facts, id_wire, managed, issuer, subject, actor, not_before, true).await.map(|_| ())
+}
+
+/// Credential login may establish a missing binding but never re-enable
+/// an existing disabled binding or lower its revocation floor.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn bind_login_principal(
+    tx: &mut mysql_async::Transaction<'_>,
+    schema: &str,
+    facts: &Value,
+    id_wire: IdWire,
+    managed: bool,
+    issuer: &str,
+    subject: &str,
+    actor: &str,
+) -> Result<i64, Value> {
+    bind_principal_with_policy(tx, schema, facts, id_wire, managed, issuer, subject, actor, 0, false).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn bind_principal_with_policy(
+    tx: &mut mysql_async::Transaction<'_>,
+    schema: &str,
+    facts: &Value,
+    id_wire: IdWire,
+    managed: bool,
+    issuer: &str,
+    subject: &str,
+    actor: &str,
+    not_before: i64,
+    allow_reenable: bool,
+) -> Result<i64, Value> {
     if subject.is_empty() || subject.chars().count() > 256 || not_before < 0 {
         return Err(error("BAD_PRINCIPAL", "subject·actor·not-before 값 오류"));
     }
@@ -306,23 +338,34 @@ pub(crate) async fn bind_principal(
     // An existing binding keeps its actor; only the same actor may be re-bound. The upsert comes first and the row it leaves (now locked
     // by this transaction) is compared afterwards: a locking read of a key that does not exist yet takes a gap lock, and two
     // transactions binding different new subjects at once then deadlock. A conflict returns an error, which rolls the upsert back.
+    let duplicate = if allow_reenable {
+        "enabled = 1, min_iat = GREATEST(min_iat, VALUES(min_iat))"
+    } else {
+        "actor_id = actor_id"
+    };
     tx.exec_drop(
         format!(
             "INSERT INTO `{schema}`.`aip_principals` (issuer, subject, actor_id, enabled, min_iat) VALUES (?, ?, ?, 1, ?) \
-                         ON DUPLICATE KEY UPDATE enabled = 1, min_iat = GREATEST(min_iat, VALUES(min_iat))"
+                         ON DUPLICATE KEY UPDATE {duplicate}"
         ),
         (issuer, subject, handle, not_before),
     )
     .await
     .map_err(|_| error("PRINCIPAL_FAILED", "actor 존재·매핑 테이블·DB 권한을 확인해야 함"))?;
-    let bound: Option<(i64, String, String)> = tx
-        .exec_first(format!("SELECT actor_id, issuer, subject FROM `{schema}`.`aip_principals` WHERE issuer = ? AND subject = ?"), (issuer, subject))
+    let bound: Option<(i64, String, String, i64, i64)> = tx
+        .exec_first(format!("SELECT actor_id, issuer, subject, enabled, min_iat FROM `{schema}`.`aip_principals` WHERE issuer = ? AND subject = ? FOR UPDATE"), (issuer, subject))
         .await
         .map_err(|_| error("PRINCIPAL_FAILED", "actor 존재·매핑 테이블·DB 권한을 확인해야 함"))?;
-    if !bound.is_some_and(|(actor, stored_issuer, stored_subject)| actor == handle && stored_issuer == issuer && stored_subject == subject) {
+    let Some((actor, stored_issuer, stored_subject, enabled, min_iat)) = bound else {
+        return Err(error("PRINCIPAL_CONFLICT", "이미 연결된 신원의 actor를 바꿀 수 없음"));
+    };
+    if actor != handle || stored_issuer != issuer || stored_subject != subject {
         return Err(error("PRINCIPAL_CONFLICT", "이미 연결된 신원의 actor를 바꿀 수 없음"));
     }
-    Ok(())
+    if enabled != 1 || min_iat < 0 {
+        return Err(error("PRINCIPAL_DISABLED", "비활성 신원"));
+    }
+    Ok(min_iat)
 }
 
 pub(crate) async fn principal(config: Config, command: Principal) -> Result<Value, Value> {

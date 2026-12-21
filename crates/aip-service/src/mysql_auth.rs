@@ -548,36 +548,29 @@ impl CredentialService {
                 .map_err(db)?;
             }
         }
-        self.bind(tx, &user_id).await?;
+        let min_iat = self.bind(tx, &user_id).await?;
         let session = self.sessions.open(tx, &user_id).await.map_err(db)?;
+        let reply = self.tokens(&user_id, &session, 201, min_iat)?;
         Self::commit(fenced).await?;
-        self.tokens(&user_id, &session, 201)
+        Ok(reply)
     }
 
     /// Binds the account to its actor once, and refuses an account an operator has revoked: a login must not undo
     /// `service principal revoke`.
-    async fn bind(&self, tx: &mut Transaction<'static>, user_id: &str) -> Outcome<()> {
-        let existing: Option<(i64, String, String)> = tx
-            .exec_first(
-                format!("SELECT enabled, issuer, subject FROM {} WHERE issuer = ? AND subject = ?", self.meta_table("aip_principals")),
-                (&self.issuer_name, user_id),
-            )
+    async fn bind(&self, tx: &mut Transaction<'static>, user_id: &str) -> Outcome<i64> {
+        crate::mysql_service::bind_login_principal(tx, &self.meta, &self.facts, self.wire, self.managed, &self.issuer_name, user_id, user_id)
             .await
-            .map_err(db)?;
-        match existing {
-            Some((1, issuer, subject)) if issuer == self.issuer_name && subject == user_id => Ok(()),
-            Some(_) => Err(Fail::Status(403, "WIRE.ACCESS_DENIED", "account_disabled")),
-            None => {
-                let (user, issuer) = (user_id.to_owned(), self.issuer_name.clone());
-                crate::mysql_service::bind_principal(tx, &self.meta, &self.facts, self.wire, self.managed, &issuer, &user, &user, 0)
-                    .await
-                    .map_err(|_| Fail::Status(503, "WIRE.DB_UNAVAILABLE", "principal_bind_failed"))
-            }
-        }
+            .map_err(|error| match error["code"].as_str() {
+                Some("PRINCIPAL_DISABLED" | "PRINCIPAL_CONFLICT") => Fail::Status(403, "WIRE.ACCESS_DENIED", "account_disabled"),
+                _ => Fail::Status(503, "WIRE.DB_UNAVAILABLE", "principal_bind_failed"),
+            })
     }
 
-    fn tokens(&self, user_id: &str, session: &aip_migrate::mysql_auth_sessions::Issued, status: u16) -> Outcome<AuthReply> {
+    fn tokens(&self, user_id: &str, session: &aip_migrate::mysql_auth_sessions::Issued, status: u16, min_iat: i64) -> Outcome<AuthReply> {
         let access = self.issuer.issue(user_id, &session.family).map_err(|_| Fail::Status(503, "WIRE.DB_UNAVAILABLE", "token_unavailable"))?;
+        if access.issued_at < min_iat {
+            return Err(Fail::Status(403, "WIRE.ACCESS_DENIED", "account_disabled"));
+        }
         Ok(AuthReply {
             status,
             body: json!({"ok": true, "access_token": access.token, "expires_at": access.expires_at, "token_type": "Bearer"}),
@@ -622,12 +615,16 @@ impl CredentialService {
         let upgraded = if rehash { Some(self.hash(password).await?) } else { None };
         let mut fenced = self.begin().await?;
         let tx = fenced.as_mut().map_err(db)?;
-        // The account may have been suspended while the password was being checked.
-        let active: Option<u8> = tx
-            .exec_first(format!("SELECT 1 FROM {} WHERE `{}` = ? AND `{}` = 0 FOR SHARE", self.src(&self.table), self.id, self.active), (&user_id,))
+        // The account or password may have changed during hashing. Lock
+        // the actual row and compare the checked hash byte-for-byte.
+        let current: Option<(String, String)> = tx
+            .exec_first(
+                format!("SELECT `{}`, `{}` FROM {} WHERE `{}` = ? AND `{}` = 0 FOR UPDATE", self.id, self.secret, self.src(&self.table), self.id, self.active),
+                (&user_id,),
+            )
             .await
             .map_err(db)?;
-        if active.is_none() {
+        if !verified_login_row(current.as_ref(), &user_id, &hash) {
             return Err(invalid_credentials());
         }
         if let Some(upgraded) = &upgraded {
@@ -639,10 +636,11 @@ impl CredentialService {
             .await
             .map_err(db)?;
         }
-        self.bind(tx, &user_id).await?;
+        let min_iat = self.bind(tx, &user_id).await?;
         let session = self.sessions.open(tx, &user_id).await.map_err(db)?;
+        let reply = self.tokens(&user_id, &session, 200, min_iat)?;
         Self::commit(fenced).await?;
-        self.tokens(&user_id, &session, 200)
+        Ok(reply)
     }
 
     async fn reissue(&self, cookie: Option<&str>) -> Outcome<AuthReply> {
@@ -671,14 +669,17 @@ impl CredentialService {
             )
             .await
             .map_err(db)?;
-        let enabled: Option<(i64, String, String)> = tx
+        let enabled: Option<(i64, String, String, i64)> = tx
             .exec_first(
-                format!("SELECT enabled, issuer, subject FROM {} WHERE issuer = ? AND subject = ? FOR SHARE", self.meta_table("aip_principals")),
+                format!("SELECT enabled, issuer, subject, min_iat FROM {} WHERE issuer = ? AND subject = ? FOR SHARE", self.meta_table("aip_principals")),
                 (&self.issuer_name, &consumed.subject),
             )
             .await
             .map_err(db)?;
-        if active.is_none() || !enabled.is_some_and(|(enabled, issuer, subject)| enabled == 1 && issuer == self.issuer_name && subject == consumed.subject) {
+        let min_iat = enabled.and_then(|(enabled, issuer, subject, min_iat)| {
+            (enabled == 1 && issuer == self.issuer_name && subject == consumed.subject && min_iat >= 0).then_some(min_iat)
+        });
+        if active.is_none() || min_iat.is_none() {
             // Every session of the account ends, not only this one: its other devices must not outlive the suspension.
             self.sessions.revoke_subject(tx, &consumed.subject, "account_inactive").await.map_err(db)?;
             Self::commit(fenced).await?;
@@ -686,8 +687,9 @@ impl CredentialService {
         }
         let session = self.sessions.issue_next(tx, &consumed).await.map_err(db)?;
         let subject = consumed.subject;
+        let reply = self.tokens(&subject, &session, 200, min_iat.ok_or_else(invalid_credentials)?)?;
         Self::commit(fenced).await?;
-        self.tokens(&subject, &session, 200)
+        Ok(reply)
     }
 
     fn mail(&self) -> Outcome<&Mail> {
@@ -837,6 +839,25 @@ impl CredentialService {
         }
         // The answer is the same whether or not a session ended, so it is no oracle for a token's state.
         Ok(AuthReply { status: 200, body: json!({"ok": true, "message": "로그아웃되었습니다."}), set_cookie: Some(self.clear_cookie()) })
+    }
+}
+
+fn verified_login_row(row: Option<&(String, String)>, user_id: &str, checked_hash: &str) -> bool {
+    row.is_some_and(|(id, hash)| id == user_id && hash == checked_hash)
+}
+
+#[cfg(test)]
+mod login_fence_tests {
+    use super::verified_login_row;
+
+    #[test]
+    fn a_password_proof_is_bound_to_the_exact_locked_account_and_hash() {
+        let original = ("actor".to_owned(), "hash-A".to_owned());
+        assert!(verified_login_row(Some(&original), "actor", "hash-A"));
+        assert!(!verified_login_row(Some(&original), "actor", "hash-B"));
+        assert!(!verified_login_row(Some(&original), "actor", "hash-a"));
+        assert!(!verified_login_row(Some(&original), "ACTOR", "hash-A"));
+        assert!(!verified_login_row(None, "actor", "hash-A"));
     }
 }
 
