@@ -223,10 +223,10 @@ impl MysqlAuthenticator {
 }
 
 impl super::mysql_auth::BearerVerifier for MysqlAuthenticator {
-    fn verify<'a>(&'a self, token: &'a str) -> spike_v2_read::backend::BackendFuture<'a, Option<(String, String)>> {
+    fn verify<'a>(&'a self, token: &'a str) -> spike_v2_read::backend::BackendFuture<'a, Result<(spike_v6_transport::auth::Session, String), spike_v6_transport::auth::AuthError>> {
         Box::pin(async move {
-            let (session, login_session) = self.verified(token).await.ok()?;
-            Some((session.durable?.subject, login_session?))
+            let (session, login_session) = self.verified(token).await?;
+            Ok((session, login_session.ok_or(spike_v6_transport::auth::AuthError::BadSignature)?))
         })
     }
 }

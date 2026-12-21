@@ -109,7 +109,7 @@ struct Mail {
 /// Verifies the access token of a request exactly as every other route does (signature, issuer, audience, principal, login
 /// session) and answers with the account's subject and the login session it belongs to.
 pub(crate) trait BearerVerifier: Send + Sync {
-    fn verify<'a>(&'a self, token: &'a str) -> spike_v2_read::backend::BackendFuture<'a, Option<(String, String)>>;
+    fn verify<'a>(&'a self, token: &'a str) -> spike_v2_read::backend::BackendFuture<'a, Result<(spike_v6_transport::auth::Session, String), spike_v6_transport::auth::AuthError>>;
 }
 
 struct Limits {
@@ -697,13 +697,52 @@ impl CredentialService {
     }
 
     /// The logged-in account of a request: its subject and the login session. A token that does not verify is not an identity.
-    async fn caller(&self, bearer: Option<&str>) -> Outcome<(String, String)> {
-        let unauthenticated = Fail::Status(401, "WIRE.UNAUTHENTICATED", "token_invalid");
+    async fn caller(&self, bearer: Option<&str>) -> Outcome<(spike_v6_transport::auth::Session, String)> {
         let verifier = self.bearer.get().ok_or(Fail::Status(503, "WIRE.DB_UNAVAILABLE", "verifier_unavailable"))?;
-        match bearer {
-            Some(token) => verifier.verify(token).await.ok_or(unauthenticated),
-            None => Err(unauthenticated),
+        let token = bearer.ok_or(Fail::Status(401, "WIRE.UNAUTHENTICATED", "token_invalid"))?;
+        verifier.verify(token).await.map_err(|error| match error {
+            spike_v6_transport::auth::AuthError::Unavailable => db(()),
+            _ => Fail::Status(401, "WIRE.UNAUTHENTICATED", "token_invalid"),
+        })
+    }
+
+    fn live_token(session: &spike_v6_transport::auth::Session) -> Outcome<()> {
+        if session.remaining_ms() == 0 {
+            return Err(Fail::Status(401, "WIRE.UNAUTHENTICATED", "token_invalid"));
         }
+        Ok(())
+    }
+
+    /// Lock the current login family, account and principal before consuming
+    /// a challenge or mutating the account. Do not trust an earlier bearer
+    /// observation across password hashing or a wait for the deployment fence.
+    async fn lock_caller(
+        &self, tx: &mut Transaction<'static>, session: &spike_v6_transport::auth::Session, family: &str,
+    ) -> Outcome<(String, String)> {
+        let denied = || Fail::Status(401, "WIRE.UNAUTHENTICATED", "account_inactive");
+        Self::live_token(session)?;
+        let grant = session.durable.as_ref().ok_or_else(denied)?;
+        if grant.issuer != self.issuer_name || grant.actor_id != session.actor_id
+            || !self.sessions.is_active_locked(tx, family, &grant.subject).await.map_err(db)? {
+            return Err(denied());
+        }
+        let account: Option<(String, String)> = tx.exec_first(
+            format!("SELECT `{}`, `{}` FROM {} WHERE `{}` = ? AND `{}` = 0 FOR UPDATE", self.id, self.identifier, self.src(&self.table), self.id, self.active),
+            (&grant.subject,),
+        ).await.map_err(db)?;
+        let (subject, email) = account.filter(|(id, _)| id == &grant.subject).ok_or_else(denied)?;
+        let principal: Option<(i64, i64, i64, String, String)> = tx.exec_first(
+            format!("SELECT actor_id, enabled, min_iat, issuer, subject FROM {} WHERE issuer = ? AND subject = ? FOR SHARE", self.meta_table("aip_principals")),
+            (&grant.issuer, &grant.subject),
+        ).await.map_err(db)?;
+        if !principal.is_some_and(|(actor, enabled, floor, issuer, stored_subject)| {
+            actor == grant.actor_id && enabled == 1 && floor == grant.min_iat && grant.issued_at >= floor
+                && issuer == grant.issuer && stored_subject == subject
+        }) {
+            return Err(denied());
+        }
+        Self::live_token(session)?;
+        Ok((subject, email))
     }
 
     /// A six-digit code from 128 random bits; the reduction modulo a million bends nothing measurable.
@@ -726,23 +765,21 @@ impl CredentialService {
 
     async fn send_email_code(&self, bearer: Option<&str>, body: &Value) -> Outcome<AuthReply> {
         let mail = self.mail()?;
-        let (subject, _) = self.caller(bearer).await?;
+        let (session, family) = self.caller(bearer).await?;
         Self::only_keys(body, &[])?;
-        let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
-        let email: Option<String> = conn
-            .exec_first(
-                format!("SELECT `{}` FROM {} WHERE `{}` = ? AND `{}` = 0", self.identifier, self.src(&self.table), self.id, self.active),
-                (&subject,),
-            )
-            .await
-            .map_err(db)?;
-        let email = email.ok_or(Fail::Status(401, "WIRE.UNAUTHENTICATED", "account_inactive"))?;
+        let mut fenced = self.begin().await?;
+        let tx = fenced.as_mut().map_err(db)?;
+        let (subject, email) = self.lock_caller(tx, &session, &family).await?;
         let code = Self::new_code();
-        self.challenges.issue(&mut conn, &subject, Purpose::EmailCode, &code, mail.code_ttl).await.map_err(db)?;
+        self.challenges.issue(tx, &subject, Purpose::EmailCode, &code, mail.code_ttl).await.map_err(db)?;
+        Self::live_token(&session)?;
+        Self::commit(fenced).await?;
+        // The provider call must not hold database locks or a pool slot.
         let request = json!({"to": email, "template": "email-verification", "code": code, "expires_in_secs": mail.code_ttl});
         let sent = mail.broker.call(&mail.integration, &request).await;
         if !sent.as_ref().is_ok_and(|answer| (200..300).contains(&answer.status)) {
             // Do not erase a different challenge issued while this delivery was in flight.
+            let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
             self.challenges.clear_matching(&mut conn, &subject, Purpose::EmailCode, &code).await.map_err(db)?;
             return Err(Fail::Status(503, "WIRE.ADAPTER_UNAVAILABLE", "mail_failed"));
         }
@@ -751,11 +788,12 @@ impl CredentialService {
 
     async fn verify_email_code(&self, bearer: Option<&str>, body: &Value) -> Outcome<AuthReply> {
         let mail = self.mail()?;
-        let (subject, _) = self.caller(bearer).await?;
+        let (session, family) = self.caller(bearer).await?;
         Self::only_keys(body, &["code"])?;
         let code = Self::code_of(body)?;
         let mut fenced = self.begin().await?;
         let tx = fenced.as_mut().map_err(db)?;
+        let (subject, _) = self.lock_caller(tx, &session, &family).await?;
         let verdict = self.challenges.redeem(tx, &subject, Purpose::EmailCode, code).await.map_err(db)?;
         if verdict == Verdict::Accepted {
             let touched = mail.updated.as_ref().map(|column| format!(", `{column}` = UTC_TIMESTAMP()")).unwrap_or_default();
@@ -767,6 +805,7 @@ impl CredentialService {
             .map_err(db)?;
         }
         // A wrong answer is counted, so every verdict commits.
+        Self::live_token(&session)?;
         Self::commit(fenced).await?;
         match Self::judged(&verdict) {
             Some(fail) => Err(fail),
@@ -778,16 +817,18 @@ impl CredentialService {
 
     async fn exchange_code_for_reset_token(&self, bearer: Option<&str>, body: &Value) -> Outcome<AuthReply> {
         let mail = self.mail()?;
-        let (subject, _) = self.caller(bearer).await?;
+        let (session, family) = self.caller(bearer).await?;
         Self::only_keys(body, &["code"])?;
         let code = Self::code_of(body)?;
         let token = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
         let mut fenced = self.begin().await?;
         let tx = fenced.as_mut().map_err(db)?;
+        let (subject, _) = self.lock_caller(tx, &session, &family).await?;
         let verdict = self.challenges.redeem(tx, &subject, Purpose::EmailCode, code).await.map_err(db)?;
         if verdict == Verdict::Accepted {
             self.challenges.issue(tx, &subject, Purpose::ResetToken, &token, mail.reset_ttl).await.map_err(db)?;
         }
+        Self::live_token(&session)?;
         Self::commit(fenced).await?;
         match Self::judged(&verdict) {
             Some(fail) => Err(fail),
@@ -801,7 +842,7 @@ impl CredentialService {
 
     async fn change_password(&self, bearer: Option<&str>, body: &Value) -> Outcome<AuthReply> {
         self.mail()?;
-        let (subject, family) = self.caller(bearer).await?;
+        let (session, family) = self.caller(bearer).await?;
         Self::only_keys(body, &["reset_token", "new_password"])?;
         let token = body["reset_token"].as_str().filter(|token| !token.is_empty() && token.len() <= 128).ok_or(bad("reset_token_required"))?;
         let password = body["new_password"].as_str().ok_or(bad("password_required"))?;
@@ -812,6 +853,7 @@ impl CredentialService {
         let hash = self.hash(password).await?;
         let mut fenced = self.begin().await?;
         let tx = fenced.as_mut().map_err(db)?;
+        let (subject, _) = self.lock_caller(tx, &session, &family).await?;
         let verdict = self.challenges.redeem(tx, &subject, Purpose::ResetToken, token).await.map_err(db)?;
         if verdict == Verdict::Accepted {
             tx.exec_drop(
@@ -824,6 +866,7 @@ impl CredentialService {
             self.sessions.revoke_others(tx, &subject, &family, "password_changed").await.map_err(db)?;
             self.challenges.clear(tx, &subject).await.map_err(db)?;
         }
+        Self::live_token(&session)?;
         Self::commit(fenced).await?;
         match Self::judged(&verdict) {
             Some(Fail::Status(400, code, _)) => Err(Fail::Status(400, code, "reset_token_invalid")),

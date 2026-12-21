@@ -112,6 +112,27 @@ async fn refresh_tokens_rotate_and_a_replay_revokes_the_whole_session() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 #[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
+async fn locked_session_check_observes_revocation_after_an_earlier_snapshot() {
+    let h = Harness::new().await;
+    let s = store(SessionPolicy::default());
+    let mut c = h.conn().await;
+    let issued = s.open(&mut c, "user-1").await.unwrap();
+    let mut tx = c.start_transaction(TxOpts::default()).await.unwrap();
+    assert!(s.is_active(&mut tx, &issued.family, "user-1").await.unwrap());
+    let mut other = h.conn().await;
+    assert!(s.revoke_family(&mut other, &issued.family, "logout").await.unwrap());
+    assert!(!s.is_active_locked(&mut tx, &issued.family, "user-1").await.unwrap());
+    tx.rollback().await.unwrap();
+
+    let second = s.open(&mut other, "user-1").await.unwrap();
+    let mut tx = c.start_transaction(TxOpts::default()).await.unwrap();
+    assert!(!s.is_active_locked(&mut tx, &second.family, "USER-1").await.unwrap());
+    assert!(s.is_active_locked(&mut tx, &second.family, "user-1").await.unwrap());
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+#[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
 async fn concurrent_refreshes_of_one_token_let_exactly_one_through() {
     let h = Harness::new().await;
     let s = Arc::new(store(SessionPolicy::default()));

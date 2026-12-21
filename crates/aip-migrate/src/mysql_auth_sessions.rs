@@ -277,6 +277,19 @@ impl MysqlAuthSessions {
         Ok(row.is_some())
     }
 
+    /// Transactional authorization fence. A locking read observes the current
+    /// family even under repeatable read and holds off revocation until commit.
+    pub async fn is_active_locked(&self, tx: &mut mysql_async::Transaction<'_>, family: &str, subject: &str) -> Result<bool, Error> {
+        let row: Option<(String, String, bool)> = tx
+            .exec_first(
+                format!("SELECT family, subject, revoked_at IS NULL AND absolute_expires_at > UTC_TIMESTAMP(6) FROM {} WHERE family = ? FOR UPDATE", self.sessions()),
+                (family,),
+            )
+            .await
+            .map_err(db)?;
+        Ok(row.is_some_and(|(stored_family, stored_subject, active)| stored_family == family && stored_subject == subject && active))
+    }
+
     /// Deletes sessions that ended (expired or revoked) at least `grace_secs` ago with their tokens, at most `limit` per call.
     /// A replayed token is only recognised while its row exists, so the grace period is how long a stolen token stays detectable.
     pub async fn purge<Q: Queryable>(&self, conn: &mut Q, grace_secs: u32, limit: u32) -> Result<u64, Error> {
