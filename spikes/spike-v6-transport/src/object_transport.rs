@@ -412,25 +412,37 @@ async fn confirm_with_ledger(rt: &Runtime, ledger: &ObjectLedger, owner: &str, s
 }
 
 async fn multipart_start_with_ledger(rt: &Runtime, ledger: &ObjectLedger, owner: &str, store: &S3Store, body: &Value) -> Value {
-    let response = multipart_start(store, body).await;
-    if response["ok"] != true {
-        return response;
+    if !exact(body, &["contentType"]) {
+        return failure("WIRE.BAD_REQUEST");
     }
-    let Some(upload) = parse_upload(&json!({"id":response["id"],"uploadId":response["uploadId"]})) else { return failure("WIRE.OBJECT_STORE_ERROR") };
-    let (ledger_owned, owner_owned, id, upload_id) = (ledger.clone(), owner.to_owned(), upload.key.to_string(), upload.upload_id.clone());
+    let Some(content_type) = body["contentType"].as_str().filter(|value| valid_content_type(value)) else {
+        return failure("WIRE.BAD_REQUEST");
+    };
+    let key = ObjectKey::generate();
+    let (ledger_owned, owner_owned, id, provider, content_type) =
+        (ledger.clone(), owner.to_owned(), key.to_string(), store.clone(), content_type.to_owned());
+    // Retain the receipt outside the DB future: a failed commit must not
+    // discard the identity needed to compensate the remote initiation.
+    let mut created = None;
+    let receipt = &mut created;
     let recorded = with_db(rt, move |mut db| async move {
-        let result = ledger_owned.start_multipart(&mut db, &owner_owned, &id, &upload_id, MULTIPART_IDLE_SECONDS).await;
+        let result = ledger_owned.start_multipart_with(&mut db, &owner_owned, &id, MULTIPART_IDLE_SECONDS, move || async move {
+            let result = provider.create_multipart_for_key(key, &content_type).await;
+            *receipt = result.as_ref().ok().cloned();
+            result
+        }).await;
         (db, result)
-    })
-    .await;
+    }).await;
     match recorded {
-        Ok(()) => response,
+        Ok(Ok(upload)) => json!({"ok":true,"id":upload.key.to_string(),"uploadId":upload.upload_id}),
+        Ok(Err(_)) => failure("WIRE.OBJECT_STORE_ERROR"),
         Err(code) => {
-            // A rejected or unknown ledger commit can leave a remote
-            // upload without a confirmed tracking row. Try compensation;
-            // an unacknowledged abort still needs provider lifecycle cleanup.
-            if !matches!(store.abort_multipart(&upload).await, Ok(()) | Err(ObjectError::NotFound)) {
-                eprintln!("{}", json!({"event":"object_multipart_start_compensation_failed","code":code}));
+            // Quota rejection never contacted the provider. If initiation
+            // succeeded but recording failed, compensate the known receipt.
+            if let Some(upload) = created {
+                if !matches!(store.abort_multipart(&upload).await, Ok(()) | Err(ObjectError::NotFound)) {
+                    eprintln!("{}", json!({"event":"object_multipart_start_compensation_failed","code":code}));
+                }
             }
             failure(code)
         }
@@ -562,19 +574,6 @@ fn sign(store: &S3Store, body: &Value) -> Value {
             }
         }
         Err(_) => failure("WIRE.BAD_REQUEST"),
-    }
-}
-
-async fn multipart_start(store: &S3Store, body: &Value) -> Value {
-    if !exact(body, &["contentType"]) {
-        return failure("WIRE.BAD_REQUEST");
-    }
-    let Some(content_type) = body["contentType"].as_str().filter(|value| valid_content_type(value)) else {
-        return failure("WIRE.BAD_REQUEST");
-    };
-    match store.create_multipart(content_type).await {
-        Ok(upload) => json!({"ok":true,"id":upload.key.to_string(),"uploadId":upload.upload_id}),
-        Err(_) => failure("WIRE.OBJECT_STORE_ERROR"),
     }
 }
 

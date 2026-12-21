@@ -262,10 +262,52 @@ impl ObjectLedger {
         finish(tx, result).await
     }
 
+    /// Admit a fresh server-generated key before the bounded provider call.
+    /// Keep the owner fence through insertion so simultaneous starts cannot
+    /// both consume the final object slot. The caller must retain a successful
+    /// provider receipt for compensation if the transaction fails.
+    pub async fn start_multipart_with<F, Fut>(
+        &self, client: &mut Client, owner: &str, object_id: &str, idle_secs: u64, create: F,
+    ) -> Result<Result<crate::objects::MultipartUpload, crate::objects::Error>, Error>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Result<crate::objects::MultipartUpload, crate::objects::Error>>,
+    {
+        let idle = checked_secs(idle_secs)?;
+        let tx = client.transaction().await?;
+        let result = async {
+            self.admit_multipart_in(&tx, owner, object_id).await?;
+            let upload = match create().await {
+                Ok(upload) => upload,
+                Err(error) => return Ok(Err(error)),
+            };
+            if upload.key.as_str() != object_id {
+                return Err(Error::InvalidRequest);
+            }
+            self.insert_multipart_in(&tx, owner, object_id, &upload.upload_id, idle).await?;
+            Ok(Ok(upload))
+        }.await;
+        finish(tx, result).await
+    }
+
     async fn start_multipart_in(&self, tx: &Transaction<'_>, owner: &str, object_id: &str, upload_id: &str, idle: f64) -> Result<(), Error> {
+        self.admit_multipart_in(tx, owner, object_id).await?;
+        self.insert_multipart_in(tx, owner, object_id, upload_id, idle).await
+    }
+
+    async fn admit_multipart_in(&self, tx: &Transaction<'_>, owner: &str, object_id: &str) -> Result<(), Error> {
         self.lock(tx, owner).await?;
         self.register_in(tx, owner).await?;
-        self.check_quota(tx, owner, object_id, 0, true).await?;
+        if tx.query_opt(
+            &format!("SELECT 1 FROM {} WHERE owner=$1 AND object_id=$2 FOR UPDATE", self.ledger()),
+            &[&owner, &object_id],
+        ).await?.is_some() {
+            return Err(Error::InvalidRequest);
+        }
+        self.check_quota(tx, owner, object_id, 0, true).await
+    }
+
+    async fn insert_multipart_in(&self, tx: &Transaction<'_>, owner: &str, object_id: &str, upload_id: &str, idle: f64) -> Result<(), Error> {
         tx.execute(
             &format!(
                 "INSERT INTO {} (owner,object_id,kind,upload_id,state,bytes,expires_at) VALUES ($1,$2,'MULTIPART',$3,'PENDING',0,clock_timestamp()+make_interval(secs=>$4))",

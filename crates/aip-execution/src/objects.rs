@@ -565,10 +565,15 @@ impl S3Store {
     /// Starts a multipart upload. Credentials are supplied at construction and
     /// used only by the server side request; they are never returned.
     pub async fn create_multipart(&self, content_type: &str) -> Result<MultipartUpload, Error> {
+        self.create_multipart_for_key(ObjectKey::new(), content_type).await
+    }
+
+    /// Initiates an upload at the fresh server-generated key admitted by the
+    /// ledger. The caller must not use this to replace an existing upload.
+    pub async fn create_multipart_for_key(&self, key: ObjectKey, content_type: &str) -> Result<MultipartUpload, Error> {
         if !valid_content_type(content_type) {
             return Err(Error::InvalidMetadata);
         }
-        let key = ObjectKey::new();
         let mut url = self.object_url(&key)?;
         url.query_pairs_mut().append_pair("uploads", "");
         let response = self.signed_request(Method::POST, url, vec![("content-type", content_type.to_owned())], Vec::new()).await?;

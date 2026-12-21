@@ -124,6 +124,67 @@ async fn object_count_ceiling_is_enforced_and_replacing_an_object_does_not_add_o
 }
 
 #[tokio::test]
+async fn multipart_start_admits_before_contacting_provider_and_rejects_existing_key() {
+    let mut db = Db::new().await;
+    let ledger = db.ledger(100, 1);
+    let key = ObjectKey::generate();
+    let id = key.to_string();
+    let failed = ledger.start_multipart_with(&mut db.client, "alice", &id, 600, || async {
+        Err(ObjectError::Http("lost initiation reply".into()))
+    }).await.unwrap();
+    assert!(failed.is_err());
+    assert_eq!(ledger.usage(&db.client, "alice").await.unwrap().objects, 0);
+    let upload = aip_execution::objects::MultipartUpload { key, upload_id: "up".into() };
+    let started = ledger.start_multipart_with(&mut db.client, "alice", &id, 600, || async {
+        Ok(upload.clone())
+    }).await.unwrap().unwrap();
+    assert_eq!(started, upload);
+    let duplicate = ledger.start_multipart_with(&mut db.client, "alice", &id, 600, || async {
+        panic!("existing key must not contact provider");
+    }).await;
+    assert!(matches!(duplicate, Err(Error::InvalidRequest)));
+    let next = ObjectKey::generate().to_string();
+    let full = ledger.start_multipart_with(&mut db.client, "alice", &next, 600, || async {
+        panic!("quota rejection must not contact provider");
+    }).await;
+    assert!(matches!(full, Err(Error::QuotaExceeded)));
+    assert_eq!(ledger.usage(&db.client, "alice").await.unwrap(), Usage { bytes: 0, objects: 1 });
+}
+
+#[tokio::test]
+async fn simultaneous_multipart_starts_call_provider_only_for_the_admitted_slot() {
+    let db = Db::new().await;
+    let ledger = db.ledger(100, 1);
+    let calls = Arc::new(AtomicU64::new(0));
+    let mut tasks = Vec::new();
+    for _ in 0..4 {
+        let ledger = ledger.clone();
+        let calls = calls.clone();
+        tasks.push(tokio::spawn(async move {
+            let (mut client, connection) = tokio_postgres::connect(DB, NoTls).await.unwrap();
+            tokio::spawn(async move { let _ = connection.await; });
+            let key = ObjectKey::generate();
+            let id = key.to_string();
+            ledger.start_multipart_with(&mut client, "alice", &id, 600, move || async move {
+                calls.fetch_add(1, Ordering::Relaxed);
+                Ok(aip_execution::objects::MultipartUpload { key, upload_id: "up".into() })
+            }).await
+        }));
+    }
+    let mut admitted = 0;
+    for task in tasks {
+        match task.await.unwrap() {
+            Ok(Ok(_)) => admitted += 1,
+            Err(Error::QuotaExceeded) => {},
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    assert_eq!(admitted, 1);
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+    assert_eq!(ledger.usage(&db.client, "alice").await.unwrap().objects, 1);
+}
+
+#[tokio::test]
 async fn replacing_a_signed_size_releases_the_old_charge() {
     let mut db = Db::new().await;
     let ledger = db.ledger(10 * MIB, 100);
