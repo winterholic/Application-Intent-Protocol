@@ -953,13 +953,19 @@ class Client:
 
     # -- operations ---------------------------------------------------------------------------
     def operation(self, name: str, input: dict) -> Any:
+        generation = self._session_generation
         self._ensure_principal()
+        self._check_scope(generation)
         self._ensure_contract()
+        self._check_scope(generation)
         self._ensure_operations()
+        self._check_scope(generation)
         snapshot = copy.deepcopy(input)
+        self._check_scope(generation)
         descriptor = self._operations.get(name)
         _validate_structured_input(snapshot, descriptor, self._id_wire)
-        response = self._checked(self._post("/operation", {"operation": name, "input": snapshot}), True)
+        response = self._managed_read("/operation", {"operation": name, "input": snapshot},
+                                      generation, operations=True)
         if "output" not in response:
             raise AipError("CLIENT.PROTOCOL_ERROR", "Missing operation output", _request_id(response))
         output = response["output"]

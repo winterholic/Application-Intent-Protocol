@@ -800,6 +800,38 @@ class PythonSdkTest(unittest.TestCase):
         client.discover()
         self.assertEqual(set(client._operations), {"new"})
 
+    def test_pure_operation_is_scoped_across_discovery_and_response(self):
+        for stage in ("/capabilities", "/operation"):
+            with self.subTest(stage=stage):
+                server = FakeServer()
+                catalog = {"ok": True, "contractFingerprint": FP,
+                           "operations": {"inspect": {"input": {}, "output": {"value": {"type": "String"}}}}}
+                server.script("/capabilities", catalog, catalog)
+                server.script("/operation",
+                              {"ok": True, "contractFingerprint": FP, "output": {"value": "old"}},
+                              {"ok": True, "contractFingerprint": FP, "output": {"value": "new"}})
+                renewed = False
+
+                def transport(url, headers, body, timeout):
+                    nonlocal renewed
+                    reply = server(url, headers, body, timeout)
+                    if url.endswith(stage) and not renewed:
+                        renewed = True
+                        client.replace_session("t2")
+                    return reply
+
+                client = connect("http://aip", "t1", FP, transport=transport)
+                with self.assertRaises(AipError) as failure:
+                    client.operation("inspect", {})
+                self.assertEqual(failure.exception.code, "CLIENT.SCOPE_CHANGED")
+                self.assertEqual([call[1]["authorization"] for call in server.calls if call[0] == "/operation"],
+                                 [] if stage == "/capabilities" else ["Bearer t1"])
+                if stage == "/capabilities":
+                    # No operation was dispatched under the stale credential.
+                    server.queue["/operation"].pop(0)
+                self.assertEqual(client.operation("inspect", {}), {"value": "new"})
+                self.assertEqual(server.calls[-1][1]["authorization"], "Bearer t2")
+
     def test_job_wait_platform_sleep_overflow_is_a_stable_error(self):
         from unittest.mock import patch
         server = FakeServer()
