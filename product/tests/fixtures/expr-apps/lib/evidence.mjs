@@ -42,3 +42,16 @@ export function redactEvidence(text, secrets) {
   }
   return result;
 }
+
+/** Exact contract identity for this decimal-wire app fixture, not a support verdict. */
+export function requireContractReceipt(receipt, expected = undefined) {
+  if (receipt?.ok !== true || receipt.idWire !== "decimal-string-v13"
+      || typeof receipt.fingerprint !== "string" || receipt.fingerprint.length !== 64
+      || !/^[a-f0-9]{64}$/u.test(receipt.fingerprint)) {
+    throw new Error("Invalid contract receipt");
+  }
+  if (expected !== undefined && (receipt.idWire !== expected.idWire || receipt.fingerprint !== expected.fingerprint)) {
+    throw new Error("Contract receipt differs from generated SDK");
+  }
+  return { fingerprint: receipt.fingerprint, idWire: receipt.idWire };
+}
