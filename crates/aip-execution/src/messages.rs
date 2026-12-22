@@ -55,6 +55,9 @@ impl MessageStore {
     /// scoped to `(owner, queue)` and a replay must carry the same JSON payload.
     pub async fn enqueue(&self, client: &impl GenericClient, new: NewMessage) -> Result<Message, Error> {
         validate_message(&new)?;
+        if !valid_message_payload(&new.payload) {
+            return Err(Error::InvalidMessage);
+        }
         let payload_bytes = serde_json::to_vec(&new.payload).map_err(|error| Error::Database(error.to_string()))?;
         if payload_bytes.len() > MAX_PAYLOAD_BYTES {
             return Err(Error::PayloadTooLarge);
@@ -546,6 +549,18 @@ pub fn ddl(schema: &str) -> Result<String, Error> {
     ))
 }
 
+// PostgreSQL jsonb cannot store U+0000 in either a string value or an
+// object key. Reject it before any DB write; broker import can quarantine
+// deterministic invalid payloads rather than retrying them as an outage.
+pub(crate) fn valid_message_payload(payload: &Value) -> bool {
+    match payload {
+        Value::String(text) => !text.contains('\0'),
+        Value::Array(values) => values.iter().all(valid_message_payload),
+        Value::Object(values) => values.iter().all(|(key, value)| !key.contains('\0') && valid_message_payload(value)),
+        _ => true,
+    }
+}
+
 fn validate_message(message: &NewMessage) -> Result<(), Error> {
     validate_scope(&message.owner, &message.queue)?;
     if !valid_key(&message.key)
@@ -601,4 +616,20 @@ fn parse_id(value: &str) -> Result<Uuid, Error> {
 
 fn parse_lease_id(value: &str) -> Result<Uuid, Error> {
     Uuid::parse_str(value).map_err(|_| Error::InvalidLease)
+}
+
+#[cfg(test)]
+mod payload_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn message_payload_rejects_nul_in_nested_keys_and_values() {
+        for value in [json!("\u{0000}"), json!({"nested":[{"key":"a\0b"}]}), json!({"nested":[{"bad\0key":true}]})] {
+            assert!(!valid_message_payload(&value));
+        }
+        for value in [json!(null), json!({"key":"\\u0000"}), json!({"nested":["한글","line\nbreak",true,1]})] {
+            assert!(valid_message_payload(&value));
+        }
+    }
 }
