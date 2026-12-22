@@ -240,6 +240,35 @@ async fn durable_jobs_read_and_apply_business_data_with_principal_policies_and_a
         let receipt_count: i64 = db.query_one(&format!("SELECT count(*) FROM {schema}.aip_effects WHERE run_id=$1::text::uuid AND state='SUCCEEDED'"), &[&collection_id])
             .await.unwrap().get(0);
         assert_eq!(receipt_count, 1, "checkpoint advancement must retain one successful effect receipt");
+        // SQL-free document conversion: file and ready event are individually
+        // journaled, so a worker exit after both commits must not duplicate either.
+        let before = post(addr, "/events/read", &fp, json!({"stream":"documentReady","after":"0","limit":100})).await;
+        assert_eq!(before["ok"], true, "{before}");
+        let after = before["cursor"].as_str().unwrap();
+        let queued = post(addr, "/jobs/enqueue", &fp, json!({"operation":"normalizeDocument","input":{"text":"one\r\ntwo\rthree"},"key":format!("document-{label}"),"delayMs":0})).await;
+        let document_id = queued["run"]["id"].as_str().unwrap_or_else(|| panic!("{queued}")).to_owned();
+        let status = settle(addr, &fp, &document_id).await;
+        assert_eq!(status["run"]["state"], "SUCCEEDED", "{lang:?}: {status}");
+        assert_eq!(status["run"]["attempt"], 2, "{status}");
+        let result = post(addr, "/jobs/result", &fp, json!({"id":document_id})).await;
+        let output = &result["output"];
+        assert_eq!(output["bytes"], 13, "{result}");
+        let file_id = output["fileId"].as_str().unwrap();
+        let file = post(addr, "/files/get", &fp, json!({"id":file_id})).await;
+        assert_eq!(file["ok"], true, "{file}");
+        assert_eq!(file["file"]["size"], 13);
+        assert_eq!(file["base64"], "b25lCnR3bwp0aHJlZQ==");
+        let page = post(addr, "/events/read", &fp, json!({"stream":"documentReady","after":after,"limit":100})).await;
+        assert_eq!(page["ok"], true, "{page}");
+        assert_eq!(page["events"].as_array().unwrap().len(), 1);
+        assert_eq!(page["events"][0]["payload"], json!({"fileId":file_id,"bytes":13}));
+        assert_eq!(page["cursor"], output["cursor"]);
+        let resumed = post(addr, "/events/read", &fp, json!({"stream":"documentReady","after":page["cursor"],"limit":100})).await;
+        assert_eq!(resumed["ok"], true, "{resumed}");
+        assert_eq!(resumed["events"], json!([]));
+        assert_eq!(resumed["cursor"], page["cursor"]);
+        let receipts: i64 = db.query_one(&format!("SELECT count(*) FROM {schema}.aip_effects WHERE run_id=$1::text::uuid AND state='SUCCEEDED'"), &[&document_id]).await.unwrap().get(0);
+        assert_eq!(receipts, 2, "one file and one completion event receipt");
         server.shutdown().await.unwrap();
     }
 }
