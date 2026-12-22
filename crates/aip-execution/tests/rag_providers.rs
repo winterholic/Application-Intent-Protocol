@@ -137,6 +137,7 @@ async fn embedding_request_limits_apply_before_network_dispatch() {
     let provider = OpenAiCompatibleEmbedder::new(endpoint, "model", "key", Duration::from_millis(100), 256).unwrap();
     assert_eq!(provider.embed(&["x".repeat(8193)]).await, Err(RagError::LimitExceeded));
     assert_eq!(provider.embed(&vec!["x".repeat(8192); 33]).await, Err(RagError::LimitExceeded));
+    assert_eq!(provider.embed(&vec!["x".to_owned(); 33]).await, Err(RagError::LimitExceeded));
     assert!(OpenAiCompatibleEmbedder::new(endpoint, "model", "key", Duration::from_secs(1), 1).unwrap().with_max_in_flight(0).is_err());
     assert!(OpenAiCompatibleGenerator::new(endpoint, "model", "key", Duration::from_secs(1), 1024).unwrap().with_max_in_flight(65).is_err());
 }
