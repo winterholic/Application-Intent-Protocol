@@ -180,6 +180,10 @@ await scenario("D8-leave-and-remove-membership-revokes-access", async () => {
   const stillShared = (await titles(fay)).includes("ben-shared v1");
   assert.equal(stillShared, false, "조직을 떠나면 공유 행이 남아 있어도 읽히지 않는다");
   assert.equal(sql(`SELECT count(*) FROM ${schema}.doc_share WHERE doc_id=${s.shared} AND grantee_id=${FAY}`), "1", "공유 행은 남아 있다(소속이 읽기를 막는다)");
+  const staleShares = await fay().read({ read: "DocShare", select: ["id", "doc", "grant"], filter: [{ field: "doc", op: "eq", value: s.shared! }] });
+  assert.equal(staleShares.rows.length, 0, "탈퇴한 grantee에게 직접 공유 조회도 숨긴다");
+  const ownerShares = await ben().read({ read: "DocShare", select: ["id", "grantee"], filter: [{ field: "doc", op: "eq", value: s.shared! }] });
+  assert.ok(ownerShares.rows.some(row => row.grantee === FAY), "소유자는 남은 공유 행을 정리할 수 있다");
   const asLeaver = await fay().apply({ apply: "Doc.edit", target: { ids: [s.shared!] }, values: { title: "after-leave" }, expect: { version: 3 } } as never, { key: "td-leave-edit" });
   denied(asLeaver, "WIRE.MISSING_TARGET", "탈퇴 뒤 수정");
   const other = await ben().apply({ apply: "Membership.leave", target: { ids: [sql(`SELECT id FROM ${schema}.membership WHERE org_id=1 AND user_id=${BEN}`)] } } as never, { key: "td-leave-ben" });
