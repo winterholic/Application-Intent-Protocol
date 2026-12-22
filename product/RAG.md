@@ -61,7 +61,7 @@ await client.rag.delete("manuals", "return-policy-v1");
 
 HTTP 실행은 worker 동시 quota와 제공자·전체 기한을 적용한다. 실행 전후 principal과 배포 상태를 검사해 처리 중 폐기된 신원에 결과를 반환하지 않는다. 색인·삭제가 커밋된 뒤 인증 폐기나 응답 유실이 일어날 수 있다. 외부 embedding 비용과 DB commit은 단일 transaction이 아니며 외부 요청의 exactly-once를 보장하지 않는다.
 
-선택된 검색 결과는 반환 직전에, 답변용 출처는 생성 호출 전후에 owner·corpus·profile·문서 ID·chunk index·원문·출처를 다시 확인한다. PostgreSQL은 선택된 chunk만 단일 SQL snapshot에서 확인하고 메모리 저장소도 해당 key만 조회한다. 불일치 시 기존 `WIRE.DB_UNAVAILABLE`로 실패하며 오래된 답변을 그대로 반환하지 않는다. 엔진 authorizer도 반환 전, 답변 provider 호출 전, 색인 저장 전에 재검사한다. 이 검사는 시점 단위이며 마지막 확인 이후의 변경까지 막는 분산 잠금이나 이미 전송된 provider 데이터를 회수하는 기능은 아니다. 겹친 색인/삭제의 최종 순서, 외부 저장소의 일관성은 별도 경계다.
+선택된 검색 결과는 반환 직전에, 답변용 출처는 생성 호출 전후에 owner·corpus·profile·문서 ID·chunk index·원문·출처를 다시 확인한다. PostgreSQL은 선택된 chunk만 단일 SQL snapshot에서 확인하고 메모리 저장소도 해당 key만 조회한다. 불일치 시 기존 `WIRE.DB_UNAVAILABLE`로 실패하며 오래된 답변을 그대로 반환하지 않는다. 엔진 authorizer도 반환 전, 답변 provider 호출 전, 색인 저장 전에 재검사한다. 여러 embedding batch를 쓰는 색인은 각 batch 전후에도 권한을 확인해 폐기 후의 추가 호출과 저장을 중단한다. 검색·답변은 최초 query embedding profile을 선택된 출처의 재검증까지 유지하고, 호출 중 profile 변경을 감지하면 provider 오류로 중단한다. 이는 관찰 시점 검증이며 외부 모델의 실제 변경이나 이미 진행 중인 호출을 강제로 막지는 않는다. 이 검사는 시점 단위이며 마지막 확인 이후의 변경까지 막는 분산 잠금이나 이미 전송된 provider 데이터를 회수하는 기능은 아니다. 겹친 색인/삭제의 최종 순서, 외부 저장소의 일관성은 별도 경계다.
 
 검색 문서는 신뢰하지 않는 JSON data로 모델에 전달하고 tool 실행 권한을 주지 않는다. 출처는 검색한 문서 참조이며 답변의 사실성·인용 정확성·prompt injection 완전 차단을 증명하지 않는다. 실제 사용자 데이터 평가와 제공자의 데이터 보존 정책은 배포에서 확인한다.
 
