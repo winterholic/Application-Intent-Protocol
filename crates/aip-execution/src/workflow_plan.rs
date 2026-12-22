@@ -362,6 +362,38 @@ mod tests {
     }
 
     #[test]
+    fn collection_and_agent_evidence_join_requires_confirmed_completion_after_restart() {
+        use State::*;
+        let plan = Plan::new(
+            &[
+                step("collect_quotes", &[]),
+                step("collect_fundamentals", &[]),
+                step("persist_checkpoint", &["collect_quotes", "collect_fundamentals"]),
+                step("run_agent", &[]),
+                step("verify_agent", &["run_agent"]),
+                step("publish_report", &["persist_checkpoint", "verify_agent"]),
+            ],
+            2,
+        ).unwrap();
+        let mut snapshot = states(&[
+            ("collect_quotes", Unknown), ("collect_fundamentals", Succeeded),
+            ("persist_checkpoint", Pending), ("run_agent", Succeeded),
+            ("verify_agent", Pending), ("publish_report", Pending),
+        ]);
+        let progress = plan.inspect(&snapshot).unwrap();
+        assert_eq!(progress.decision.ready, ["verify_agent"]);
+        assert_eq!(progress.waiting_on_unknown, ["persist_checkpoint", "publish_report"]);
+        // A process restart reconstructs the graph from the same durable observation.
+        snapshot.insert("collect_quotes".into(), Succeeded);
+        assert_eq!(plan.decide(&snapshot).unwrap().ready, ["persist_checkpoint", "verify_agent"]);
+        snapshot.insert("persist_checkpoint".into(), Succeeded);
+        snapshot.insert("verify_agent".into(), Failed);
+        let progress = plan.inspect(&snapshot).unwrap();
+        assert_eq!(progress.decision.blocked, ["publish_report"]);
+        assert!(progress.quiescent);
+    }
+
+    #[test]
     fn failure_blocks_descendants_but_unknown_does_not_become_failure() {
         use State::*;
         let plan = Plan::new(&[step("a", &[]), step("b", &["a"]), step("c", &["b"]), step("independent", &[])], 2).unwrap();
