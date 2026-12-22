@@ -322,7 +322,7 @@ async fn refresh_lease_budget_in_schema(db: &impl GenericClient, s: &str, lease:
     let remaining: i64 = db.query_opt(
         &format!("SELECT floor(extract(epoch FROM (LEAST(lease_until,attempt_deadline,run_deadline)-clock_timestamp()))*1000)::bigint FROM {s}.aip_jobs WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND owner=$4 AND state='RUNNING'"),
         &[&lease.run_id, &lease.epoch, &lease.worker, &lease.owner],
-    ).await.map_err(db_error)?.ok_or("WIRE.LEASE_LOST")?.get(0);
+    ).await.map_err(db_error)?.ok_or("WIRE.LEASE_LOST")?.try_get(0).map_err(db_error)?;
     let (statement, lock) = lease_statement_limits(remaining)?;
     db.batch_execute(&format!("SET LOCAL statement_timeout='{statement}ms'; SET LOCAL lock_timeout='{lock}ms'")).await.map_err(db_error)?;
     Ok(())
@@ -416,7 +416,13 @@ async fn file_budget(db: &impl GenericClient, s: &str, owner: &str, bucket: &str
     db.query_one("SELECT pg_advisory_xact_lock(hashtext($1))", &[&format!("aip-files:{s}:{owner}")]).await.map_err(db_error)?;
     db.execute(&format!("DELETE FROM {s}.aip_files WHERE owner=$1 AND expires_at<=clock_timestamp()"), &[&owner]).await.map_err(db_error)?;
     let row=db.query_one(&format!("SELECT count(*)::bigint,COALESCE(sum(octet_length(content)),0)::bigint,bool_or(bucket=$2 AND name=$3 AND object_key=$4) FROM {s}.aip_files WHERE owner=$1"),&[&owner,&bucket,&name,&object_key]).await.map_err(db_error)?;
-    if row.get::<_, Option<bool>>(2) != Some(true) && (row.get::<_, i64>(0) >= 100 || row.get::<_, i64>(1) + size > 10 * 1024 * 1024) {
+    check_file_quota(row.try_get(0).map_err(db_error)?, row.try_get(1).map_err(db_error)?, row.try_get(2).map_err(db_error)?, size)
+}
+fn check_file_quota(count: i64, bytes: i64, replay: Option<bool>, size: i64) -> Result<()> {
+    if count < 0 || bytes < 0 || size < 0 || (count == 0) != replay.is_none() || (count == 0 && bytes != 0) {
+        return Err("WIRE.DB_UNAVAILABLE");
+    }
+    if replay != Some(true) && (count >= 100 || bytes.saturating_add(size) > 10 * 1024 * 1024) {
         return Err("WIRE.QUOTA_EXCEEDED");
     }
     Ok(())
@@ -438,9 +444,9 @@ async fn put_file(
         db.query_one(&format!("SELECT floor(extract(epoch FROM run_deadline))::bigint+86400 FROM {s}.aip_jobs WHERE id=$1"), &[&lease.run_id])
             .await
             .map_err(db_error)?
-            .get(0)
+            .try_get(0).map_err(db_error)?
     } else {
-        db.query_one(&format!("SELECT COALESCE((SELECT floor(extract(epoch FROM expires_at))::bigint FROM {s}.aip_files WHERE owner=$1 AND bucket=$2 AND name=$3 AND object_key=$4),floor(extract(epoch FROM clock_timestamp()))::bigint+86400)"),&[&owner,&bucket,&name,&object_key]).await.map_err(db_error)?.get(0)
+        db.query_one(&format!("SELECT COALESCE((SELECT floor(extract(epoch FROM expires_at))::bigint FROM {s}.aip_files WHERE owner=$1 AND bucket=$2 AND name=$3 AND object_key=$4),floor(extract(epoch FROM clock_timestamp()))::bigint+86400)"),&[&owner,&bucket,&name,&object_key]).await.map_err(db_error)?.try_get(0).map_err(db_error)?
     };
     aip_execution::files::Store::new(s)
         .map_err(db_error)?
@@ -488,11 +494,14 @@ async fn submit(
         .query_one(&format!("SELECT count(*) FROM {s}.aip_jobs WHERE owner=$1 AND state IN ('QUEUED','RUNNING','CANCEL_REQUESTED')"), &[&owner])
         .await
         .map_err(db_error)?
-        .get(0);
+        .try_get(0).map_err(db_error)?;
     let contract = spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire);
     let deployment = &rt.deployment.as_ref().unwrap().expected_digest;
-    let replay:bool=db.query_one(&format!("SELECT EXISTS(SELECT 1 FROM {s}.aip_jobs WHERE owner=$1 AND operation=$2 AND idempotency_key=$3 AND contract_digest=$4 AND deployment_digest=$5)"),&[&owner,&name,&key,&contract,&deployment]).await.map_err(db_error)?.get(0);
-    let total: i64 = db.query_one(&format!("SELECT count(*) FROM {s}.aip_jobs WHERE owner=$1"), &[&owner]).await.map_err(db_error)?.get(0);
+    let replay:bool=db.query_one(&format!("SELECT EXISTS(SELECT 1 FROM {s}.aip_jobs WHERE owner=$1 AND operation=$2 AND idempotency_key=$3 AND contract_digest=$4 AND deployment_digest=$5)"),&[&owner,&name,&key,&contract,&deployment]).await.map_err(db_error)?.try_get(0).map_err(db_error)?;
+    let total: i64 = db.query_one(&format!("SELECT count(*) FROM {s}.aip_jobs WHERE owner=$1"), &[&owner]).await.map_err(db_error)?.try_get(0).map_err(db_error)?;
+    if active < 0 || total < active || (replay && total == 0) {
+        return Err("WIRE.DB_UNAVAILABLE");
+    }
     // Trigger traffic is unbounded over time; a retained-history cap would silently stop every trigger
     // sharing the service principal. The active bound still limits concurrent load.
     if (active >= 100 || (!service && total >= 10_000)) && !replay {
@@ -512,8 +521,11 @@ async fn submit(
             )
             .await
             .map_err(db_error)?
-            .get(0);
+            .try_get(0).map_err(db_error)?;
         let incoming = serde_json::to_vec(input).map_or(i64::MAX, |bytes| bytes.len() as i64);
+        if retained < 0 {
+            return Err("WIRE.DB_UNAVAILABLE");
+        }
         if retained.saturating_add(incoming) > MAX_RETAINED_JOB_BYTES {
             return Err("WIRE.QUOTA_EXCEEDED");
         }
@@ -858,7 +870,7 @@ pub(crate) async fn read_as_subscriber(
     let now: String = {
         let tx = db.transaction().await.map_err(db_error)?;
         guard(&tx, rt, grant).await?;
-        let now = tx.query_one("SELECT clock_timestamp()::text", &[]).await.map_err(db_error)?.get(0);
+        let now = tx.query_one("SELECT clock_timestamp()::text", &[]).await.map_err(db_error)?.try_get(0).map_err(db_error)?;
         tx.commit().await.map_err(db_error)?;
         now
     };
@@ -1149,8 +1161,8 @@ async fn collect_expired(db: &mut Client, s: &str, sweep: &Sweep<'_>) -> Result<
             .await
             .map_err(db_error)?
             .iter()
-            .map(|row| row.get(0))
-            .collect();
+            .map(|row| row.try_get(0))
+            .collect::<std::result::Result<_, _>>().map_err(db_error)?;
         if old.is_empty() {
             break;
         }
@@ -1433,7 +1445,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
             )
             .await
             .map_err(db_error)?
-            .get(0);
+            .try_get(0).map_err(db_error)?;
         let attempt_deadline = crate::relational_jobs::attempt_deadline_from_sample(sample, remaining)?;
         tx.commit().await.map_err(db_error)?;
         // Admission already completed; a failed pool reset discards the connection
@@ -1863,14 +1875,16 @@ async fn settle_attempt(
     };
     let mut expected_output = settled.as_ref().ok().cloned();
     let updated = match settled {
-        Ok(out) => store.finish_or_fail_oversized(&tx, lease, out).await.map(|state| {
-            if state == Some("FAILED") {
+        Ok(out) => match store.finish(&tx, lease, out).await {
+            Err(error @ (aip_execution::Error::PayloadTooLarge | aip_execution::Error::InvalidRun)) => {
+                let code = if error == aip_execution::Error::PayloadTooLarge { "WIRE.OUTPUT_TOO_LARGE" } else { "WIRE.OUTPUT_INVALID" };
                 job_state = "FAILED";
-                job_code = Some("WIRE.OUTPUT_TOO_LARGE");
+                job_code = Some(code);
                 expected_output = None;
+                store.fail(&tx, lease, code).await
             }
-            state.is_some()
-        }),
+            outcome => outcome,
+        },
         Err(code) if retryable(rt, &lease.operation, code) => store.retry_after_state(&tx, lease, code, retry_after_ms).await.map(|state| {
             if state == Some("FAILED") {
                 job_state = "FAILED";
