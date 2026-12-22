@@ -527,6 +527,13 @@ fn redis_restore_action(record: &Value) -> Result<RedisRestore<'_>, Reject> {
     }
 }
 
+// Never dispatch a compensable mutation with an unusable undo record.
+fn redis_preimage_record(value: Option<String>, pttl: i64) -> Result<Value, Reject> {
+    let record = json!({"op": "restore", "value": value, "pttl": pttl});
+    redis_restore_action(&record)?;
+    Ok(record)
+}
+
 fn bounded_ttl(input: &Value) -> Result<u64, Reject> {
     match input.get("ttl_seconds").and_then(Value::as_u64) {
         Some(ttl) if (1..=MAX_REDIS_TTL_SECONDS).contains(&ttl) => Ok(ttl),
@@ -565,10 +572,14 @@ impl RedisDriverCapability {
         };
         input_keys(input, allowed)?;
         let compensate = wants_compensation(input)?;
-        let _permit = tokio::time::timeout(self.timeout, self.in_flight.clone().acquire_owned())
+        let deadline = tokio::time::Instant::now() + self.timeout;
+        let _permit = tokio::time::timeout_at(deadline, self.in_flight.clone().acquire_owned())
             .await
             .map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis capacity timeout"))?
             .map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis capability가 종료됨"))?;
+        if tokio::time::Instant::now() >= deadline {
+            return Err(reject("WIRE.ADAPTER_UNAVAILABLE", "Redis capacity timeout"));
+        }
         let mut con = self.manager.clone();
         let unavailable = |_: redis::RedisError| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis write failed");
         let work = async {
@@ -581,7 +592,7 @@ impl RedisDriverCapability {
                     .query_async(con)
                     .await
                     .map_err(super::redis_failure)?;
-                Ok(json!({"op": "restore", "value": value, "pttl": pttl}))
+                redis_preimage_record(value, pttl)
             };
             match command {
                 "set_ex" => {
@@ -680,7 +691,7 @@ impl RedisDriverCapability {
                 }
             }
         };
-        tokio::time::timeout(self.timeout, work).await.map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis write timeout"))?
+        tokio::time::timeout_at(deadline, work).await.map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis write timeout"))?
     }
 
     pub(crate) async fn compensate_effect(&self, key: &str, record: &Value) -> Result<(), Reject> {
@@ -688,10 +699,14 @@ impl RedisDriverCapability {
             return Err(reject("WIRE.CAPABILITY_DENIED", "Redis 보상 기록이 허용되지 않음"));
         }
         let action = redis_restore_action(record)?;
-        let _permit = tokio::time::timeout(self.timeout, self.in_flight.clone().acquire_owned())
+        let deadline = tokio::time::Instant::now() + self.timeout;
+        let _permit = tokio::time::timeout_at(deadline, self.in_flight.clone().acquire_owned())
             .await
             .map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis compensation capacity timeout"))?
             .map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis capability closed"))?;
+        if tokio::time::Instant::now() >= deadline {
+            return Err(reject("WIRE.ADAPTER_UNAVAILABLE", "Redis compensation capacity timeout"));
+        }
         let mut con = self.manager.clone();
         let work = async {
             let unavailable = |_: redis::RedisError| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis 보상 실패");
@@ -703,13 +718,25 @@ impl RedisDriverCapability {
                 RedisRestore::Absent => redis::cmd("DEL").arg(key).exec_async(&mut con).await.map_err(unavailable),
             }
         };
-        tokio::time::timeout(self.timeout, work).await.map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis 보상 timeout"))?
+        tokio::time::timeout_at(deadline, work).await.map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis 보상 timeout"))?
     }
 }
 
 #[cfg(test)]
 mod recovery_tests {
     use super::*;
+
+    #[test]
+    fn preimage_receipt_must_be_restorable_before_mutation() {
+        for (value, ttl) in [(None, -2), (Some("v".to_owned()), -1), (Some("v".to_owned()), 0), (Some("v".to_owned()), 100)] {
+            let record = redis_preimage_record(value, ttl).unwrap();
+            assert_eq!(record["op"], "restore");
+            assert!(redis_restore_action(&record).is_ok());
+        }
+        for (value, ttl) in [(None, -1), (None, 100), (Some("v".to_owned()), -2), (Some("x".repeat(MAX_REDIS_VALUE_BYTES + 1)), -1)] {
+            assert_eq!(redis_preimage_record(value, ttl).unwrap_err().code, "WIRE.BAD_VALUE");
+        }
+    }
 
     #[test]
     fn restore_does_not_promote_expired_keys_or_delete_on_invalid_records() {
