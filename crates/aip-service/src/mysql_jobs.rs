@@ -1119,7 +1119,12 @@ impl MysqlJobs {
             )
             .await
             .map_err(db)?;
-        Ok(pending == Some(1))
+        // Only a definite false EXISTS result permits terminal settlement.
+        match pending {
+            Some(0) => Ok(false),
+            Some(1) => Ok(true),
+            _ => Err("WIRE.DB_UNAVAILABLE"),
+        }
     }
 
     // UNKNOWN still blocks success and confirmed cancellation. Only a retry decision
@@ -3630,6 +3635,10 @@ operation job notifyJob {
             "SELECT {} FROM (SELECT ? AS state,CAST(? AS JSON) AS result) e CROSS JOIN (SELECT IF(?,UTC_TIMESTAMP(6)-INTERVAL 1 DAY,NULL) AS result_expires_at) j",
             spike_v6_transport::relational_jobs::MYSQL_UNSETTLED_EFFECT
         );
+        for expired in [false, true] {
+            let actual: Option<i64> = setup.exec_first(&receipt_query, (None::<&str>, Some("{}"), expired)).await.unwrap();
+            assert_eq!(actual, Some(1));
+        }
         for (state, result, expired, expected) in [
             ("PENDING", None, false, true),
             ("UNKNOWN", None, true, true),

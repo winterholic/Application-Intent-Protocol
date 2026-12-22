@@ -149,7 +149,8 @@ async fn run_has_unsettled_effect(db: &impl GenericClient, s: &str, id: &str, ow
         &format!("SELECT EXISTS(SELECT 1 FROM {s}.aip_effects e JOIN {s}.aip_jobs j ON j.id=e.run_id WHERE e.run_id=$1::text::uuid AND j.owner=$2 AND {})", crate::relational_jobs::PG_UNSETTLED_EFFECT),
         &[&id, &owner],
     ).await.map_err(db_error)?;
-    Ok(row.get(0))
+    // An unreadable predicate must never be interpreted as no pending effect.
+    row.try_get(0).map_err(db_error)
 }
 
 async fn persist_unconfirmed_cancel(db: &impl GenericClient, s: &str, id: &str, owner: &str) -> Result<()> {

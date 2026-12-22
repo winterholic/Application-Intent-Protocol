@@ -222,6 +222,13 @@ mod effect_receipt_tests {
         let query = format!(
             "SELECT {PG_UNSETTLED_EFFECT} FROM (SELECT $1::text AS state,$2::jsonb AS result) e CROSS JOIN (SELECT CASE WHEN $3::bool THEN clock_timestamp()-interval '1 day' ELSE NULL::timestamptz END AS result_expires_at) j"
         );
+        // A missing state is not a terminal receipt, even after expiry.
+        for expired in [false, true] {
+            let state: Option<&str> = None;
+            let result = Some(json!({}));
+            let actual: bool = db.query_one(&query, &[&state, &result, &expired]).await.unwrap().get(0);
+            assert!(actual);
+        }
         for (state, result, expired, expected) in [
             ("PENDING", None, false, true),
             ("UNKNOWN", None, true, true),
