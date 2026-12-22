@@ -89,7 +89,8 @@ export const requiredScenarios = {
     "S8b-concurrent-double-cancel-restores-once",
     "S8c-concurrent-duplicate-payment-callback-pays-once",
     "S9-field-limits-and-staff-only-restock",
-    "S10-direct-create-cannot-forge-total-paid-state-or-lines"
+    "S10-direct-create-cannot-forge-total-paid-state-or-lines",
+    "S11-unreserved-lines-cannot-mint-stock-and-zero-total-checkout-is-sealed"
   ],
   "orders/target-b": [
     "B1-server-priced-total-and-atomic-create-take",
