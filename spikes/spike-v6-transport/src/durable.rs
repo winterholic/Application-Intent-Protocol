@@ -2684,6 +2684,20 @@ mod safety_tests {
     }
 
     /// 서버가 끝낸 backend의 연결로 열린 트랜잭션을 돌려준다. 클라이언트가 닫힘을 알아챈 뒤에만 돌려주므로 COMMIT은 나갈 수 없다.
+    #[test]
+    fn file_quota_preserves_replays_and_rejects_inconsistent_receipts() {
+        let cap = 10 * 1024 * 1024;
+        assert_eq!(check_file_quota(0, 0, None, 1), Ok(()));
+        assert_eq!(check_file_quota(99, cap - 1, Some(false), 1), Ok(()));
+        assert_eq!(check_file_quota(99, cap, Some(false), 1), Err("WIRE.QUOTA_EXCEEDED"));
+        assert_eq!(check_file_quota(100, cap, Some(true), 1), Ok(()));
+        assert_eq!(check_file_quota(100, cap, Some(false), 0), Err("WIRE.QUOTA_EXCEEDED"));
+        assert_eq!(check_file_quota(1, i64::MAX, Some(false), 1), Err("WIRE.QUOTA_EXCEEDED"));
+        for (count, bytes, replay, size) in [(-1, 0, None, 1), (0, -1, None, 1), (0, 1, None, 1), (1, 0, None, 1), (0, 0, Some(true), 1), (0, 0, None, -1)] {
+            assert_eq!(check_file_quota(count, bytes, replay, size), Err("WIRE.DB_UNAVAILABLE"));
+        }
+    }
+
     async fn transaction_on_a_terminated_backend(victim: &mut tokio_postgres::Client) -> tokio_postgres::Transaction<'_> {
         let control = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
         let tx = victim.transaction().await.unwrap();
