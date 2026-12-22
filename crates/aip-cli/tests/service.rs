@@ -358,7 +358,14 @@ print('CLI_IMPORT_OK')
 
 #[test]
 fn product_cli_generates_python_sdk_bindings_for_operations_with_principal_id() {
-    let definition = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spikes/spike-v6-transport/tests/fixtures/operations.aip");
+    let dir = tempfile::tempdir().unwrap();
+    let definition_path = dir.path().join("operations.aip");
+    let source = format!(
+        "{}\noperation job deferred {{ input {{ text: Text? }} output {{ length: Int }} allow actor != null effect none deadline 2s implementation \"compute.length\" }}",
+        include_str!("../../../spikes/spike-v6-transport/tests/fixtures/operations.aip")
+    );
+    std::fs::write(&definition_path, source).unwrap();
+    let definition = definition_path.to_str().unwrap();
     let tmp = tempfile::Builder::new().suffix(".py").tempfile().unwrap();
     let out_path = tmp.path().to_str().unwrap();
     let output =
@@ -376,6 +383,16 @@ spec.loader.exec_module(mod)
 assert hasattr(mod, 'principalId'), 'operations.aip with actor principal must generate principalId'
 assert hasattr(mod, 'LengthOperationInput')
 assert mod.LengthOperationInput.__annotations__['owner'] == mod.principalId
+assert 'optional' in mod.LengthOperationInput.__required_keys__
+assert 'text' in mod.DeferredOperationInput.__required_keys__
+assert not hasattr(mod, 'call_deferred')
+class Jobs:
+    def enqueue(self, name, input, *, key, delay_ms):
+        assert (name, input, key, delay_ms) == ('deferred', {'text': None}, 'stable-key', 50)
+        return {'id': 'job-1', 'operation': name, 'state': 'QUEUED'}
+class Client:
+    jobs = Jobs()
+assert mod.enqueue_deferred(Client(), {'text': None}, key='stable-key', delay_ms=50)['state'] == 'QUEUED'
 assert typing.get_args(mod.JobState) == ('QUEUED', 'RUNNING', 'CANCEL_REQUESTED', 'SUCCEEDED', 'FAILED', 'CANCELLED')
 print('OPS_IMPORT_OK')
 "#;
