@@ -70,3 +70,13 @@ operation job collectWindow {
   deadline 10s
   implementation "data.collectWindow"
 }
+
+operation job normalizeDocument {
+  input { text: Text(1..4096) }
+  output { fileId: Text; cursor: Text; bytes: Int }
+  allow actor != null
+  access files.documents, events.documentReady
+  effect managed
+  deadline 10s
+  implementation "data.normalizeDocument"
+}
