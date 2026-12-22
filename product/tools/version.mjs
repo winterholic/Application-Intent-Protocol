@@ -10,30 +10,49 @@ const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-rc\.([1-9]\d*))?$/u
 const NPM_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/u;
 const PYPI_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/u;
 const PY_IMPORT = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+const REPOSITORY = /^https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/u;
+const matches = (pattern, value) => typeof value === "string" && pattern.exec(value)?.[0] === value;
+function requireVersion(version) {
+  if (!matches(SEMVER, version)) throw new Error("지원하지 않는 버전 형식입니다 (X.Y.Z 또는 X.Y.Z-rc.N)");
+  return SEMVER.exec(version);
+}
+function requireNpmName(value) {
+  if (!matches(NPM_NAME, value)) throw new Error("npm 패키지 이름이 올바르지 않습니다");
+}
+function requirePypiName(value) {
+  if (!matches(PYPI_NAME, value)) throw new Error("PyPI 배포 이름이 올바르지 않습니다");
+}
+function requireRepository(value) {
+  if (!matches(REPOSITORY, value) || [".", ".."].includes(value.split("/").at(-1))) {
+    throw new Error("repository는 https://github.com/<owner>/<repo> 형식이어야 합니다");
+  }
+}
 
 export function workspaceVersion(root = repoRoot) {
   const text = readFileSync(resolve(root, "Cargo.toml"), "utf8");
   const section = /^\[workspace\.package\]\s*$([\s\S]*?)(?=^\[|(?![\s\S]))/mu.exec(text);
   const match = section && /^version\s*=\s*"([^"]+)"\s*$/mu.exec(section[1]);
   if (!match) throw new Error("Cargo.toml [workspace.package]에서 version을 읽지 못했습니다");
-  if (!SEMVER.test(match[1])) throw new Error(`지원하지 않는 버전 형식입니다: ${match[1]} (X.Y.Z 또는 X.Y.Z-rc.N)`);
+  requireVersion(match[1]);
   return match[1];
 }
 
 /** SemVer `1.0.0-rc.1` → PEP 440 `1.0.0rc1`. 정식 버전은 그대로다. */
 export function pythonVersion(version) {
-  const match = SEMVER.exec(version);
-  if (!match) throw new Error(`지원하지 않는 버전 형식입니다: ${version}`);
+  const match = requireVersion(version);
   return match[4] ? `${match[1]}.${match[2]}.${match[3]}rc${match[4]}` : `${match[1]}.${match[2]}.${match[3]}`;
 }
 
 /** rc는 npm `next` 태그로, 정식은 `latest`로 올린다. */
 export function npmDistTag(version) {
-  return version.includes("-rc.") ? "next" : "latest";
+  return requireVersion(version)[4] ? "next" : "latest";
 }
 
 export function releaseConfig(env = process.env, root = repoRoot) {
-  const file = JSON.parse(readFileSync(resolve(root, "product/release.config.json"), "utf8"));
+  let file;
+  try { file = JSON.parse(readFileSync(resolve(root, "product/release.config.json"), "utf8")); }
+  catch { throw new Error("release.config.json을 읽을 수 없습니다"); }
+  if (!file || typeof file !== "object" || Array.isArray(file)) throw new Error("release.config.json은 JSON 객체여야 합니다");
   const config = {
     npmPackage: env.AIP_NPM_PACKAGE || file.npmPackage,
     pypiDistribution: env.AIP_PYPI_PACKAGE || file.pypiDistribution,
@@ -41,20 +60,23 @@ export function releaseConfig(env = process.env, root = repoRoot) {
     repository: file.repository,
     namesApprovedByOwner: file.namesApprovedByOwner === true && !env.AIP_NPM_PACKAGE && !env.AIP_PYPI_PACKAGE,
   };
-  if (!NPM_NAME.test(config.npmPackage ?? "")) throw new Error(`npm 패키지 이름이 올바르지 않습니다: ${config.npmPackage}`);
-  if (!PYPI_NAME.test(config.pypiDistribution ?? "")) throw new Error(`PyPI 배포 이름이 올바르지 않습니다: ${config.pypiDistribution}`);
-  if (!PY_IMPORT.test(config.pythonImport ?? "")) throw new Error(`Python import 이름이 올바르지 않습니다: ${config.pythonImport}`);
-  if (!/^https:\/\/github\.com\/[^/]+\/[^/]+$/u.test(config.repository ?? "")) throw new Error("repository는 https://github.com/<owner>/<repo> 형식이어야 합니다");
+  requireNpmName(config.npmPackage);
+  requirePypiName(config.pypiDistribution);
+  if (!matches(PY_IMPORT, config.pythonImport)) throw new Error("Python import 이름이 올바르지 않습니다");
+  requireRepository(config.repository);
   return config;
 }
 
 /** `npm pack`이 만드는 파일 이름. `@scope/name` → `scope-name-<version>.tgz`. */
 export function npmTarballName(name = releaseConfig().npmPackage, version = workspaceVersion()) {
+  requireNpmName(name);
+  requireVersion(version);
   return `${name.replace(/^@/u, "").replace("/", "-")}-${version}.tgz`;
 }
 
 /** PEP 427 wheel 파일 이름 규칙: 배포 이름의 구분자 `-._` 연속을 `_` 하나로 바꾼다. */
 export function wheelFileName(distribution = releaseConfig().pypiDistribution, version = workspaceVersion()) {
+  requirePypiName(distribution);
   return `${distribution.replace(/[-_.]+/gu, "_").toLowerCase()}-${pythonVersion(version)}-py3-none-any.whl`;
 }
 
@@ -68,13 +90,17 @@ export function protocolVersion(root = repoRoot) {
 
 /** `aip-protocol/1.0` → major 1. */
 export function protocolMajor(protocol) {
-  const match = /^aip-protocol\/(\d+)\.\d+$/u.exec(protocol);
-  if (!match) throw new Error(`protocol 표지 형식이 올바르지 않습니다: ${protocol}`);
+  const match = typeof protocol === "string" ? /^aip-protocol\/(\d+)\.\d+$/u.exec(protocol) : null;
+  if (!match || !Number.isSafeInteger(Number(match[1]))) throw new Error("protocol 표지 형식이 올바르지 않습니다");
   return Number(match[1]);
 }
 
 /** build-sdk.mjs가 dist 디렉터리에 쓰는 package.json. publish 가능한 형태다. */
 export function sdkPackageManifest(config = releaseConfig(), version = workspaceVersion(), protocol = protocolVersion()) {
+  requireNpmName(config?.npmPackage);
+  requireRepository(config?.repository);
+  requireVersion(version);
+  protocolMajor(protocol);
   return {
     name: config.npmPackage,
     version,
@@ -105,7 +131,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     "wheel-file": () => wheelFileName(),
     protocol: () => protocolVersion(),
   };
-  const query = queries[process.argv[2]];
+  const query = Object.hasOwn(queries, process.argv[2]) ? queries[process.argv[2]] : undefined;
   if (!query) {
     console.error(`usage: node product/tools/version.mjs <${Object.keys(queries).join("|")}>`);
     process.exitCode = 2;

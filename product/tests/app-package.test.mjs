@@ -143,13 +143,15 @@ test("rejects output nested inside the app without creating files", async (t) =>
   assert.equal(existsSync(f.out), false);
 });
 
-for (const mutation of ["app", "engine", "binary", "embedded-definition", "deploy-template"]) {
+for (const mutation of ["app", "engine", "binary", "embedded-definition", "deploy-template", "release-config", "sdk-readme", "license"]) {
   test(`detects concurrent ${mutation} mutation and removes incomplete output`, async (t) => {
     const f = fixture(t);
+    const newInputs = {"release-config":"product/release.config.json", "sdk-readme":"product/sdk/README.md", license:"LICENSE"};
+    if (newInputs[mutation]) f.put(join(f.root, newInputs[mutation]), "original\n");
     const run = (program, args, stage) => {
       const result = f.run(program, args, stage);
       if (stage === "sdk-build") f.put(join(mutation === "app" ? f.app : f.root,
-        mutation === "app" ? "workers/helper.mjs" : mutation === "engine" ? "crates/aip-cli/src/main.rs" : mutation === "embedded-definition" ? "prototype/example/app.aip" : mutation === "deploy-template" ? "product/deploy/Dockerfile" : "target/release/aip"), "changed\n");
+        mutation === "app" ? "workers/helper.mjs" : mutation === "engine" ? "crates/aip-cli/src/main.rs" : mutation === "embedded-definition" ? "prototype/example/app.aip" : mutation === "deploy-template" ? "product/deploy/Dockerfile" : newInputs[mutation] ?? "target/release/aip"), "changed\n");
       return result;
     };
     await assert.rejects(build(f, run), e => e.code === "SOURCE_CHANGED");

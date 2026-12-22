@@ -71,7 +71,7 @@ async function sourceSnapshot(root) {
       for (const name of (await readdir(path)).sort()) {
         if (!["target", "node_modules", "__pycache__", ".git", ".cache", "dist"].includes(name)) await collect(join(path, name));
       }
-    } else if (info.isFile() && (/\.(?:rs|toml|lock|sql|ts|tsx|js|mjs|json|py|aip|yaml|yml|service)$/u.test(path) || ["Dockerfile", "dockerignore"].includes(basename(path)))) {
+    } else if (info.isFile() && (/\.(?:rs|toml|lock|sql|ts|tsx|js|mjs|json|py|aip|yaml|yml|service)$/u.test(path) || ["Dockerfile", "dockerignore"].includes(basename(path)) || ["LICENSE", "product/sdk/README.md"].includes(portable(relative(root, path))))) {
       const name = portable(relative(root, path));
       if (/[\\\r\n\0]/u.test(name)) fail("UNSAFE_FILENAME", "엔진 source 파일 이름에 허용되지 않는 문자가 있습니다", "source-manifest");
       files.set(name, hash(await readFile(path)));
@@ -79,7 +79,7 @@ async function sourceSnapshot(root) {
       fail("SOURCE_FILE_TYPE", "엔진 source 입력에 특수 파일이 있습니다", "source-manifest");
     }
   };
-  for (const path of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo", "crates", "spikes", "prototype/src", "prototype/example", "product/sdk", "product/tools", "product/deploy"]) await collect(join(root, path));
+  for (const path of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo", "crates", "spikes", "prototype/src", "prototype/example", "product/sdk", "product/tools", "product/deploy", "LICENSE", "product/release.config.json"]) await collect(join(root, path));
   if (!files.has("Cargo.toml") || !files.has("Cargo.lock")) fail("SOURCE_MISSING", "Cargo.toml과 Cargo.lock이 필요합니다", "source-manifest");
   return files;
 }
