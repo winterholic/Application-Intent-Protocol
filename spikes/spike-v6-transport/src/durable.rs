@@ -981,12 +981,12 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
                         )
                         .await
                         .map_err(db_error)?;
-                    if row.get::<_, String>(1) != rt.deployment.as_ref().unwrap().expected_digest
-                        || row.get::<_, String>(2) != spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire)
+                    if row.try_get::<_, String>(1).map_err(db_error)? != rt.deployment.as_ref().ok_or("WIRE.NOT_AVAILABLE")?.expected_digest
+                        || row.try_get::<_, String>(2).map_err(db_error)? != spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire)
                     {
                         return Err("WIRE.DEPLOYMENT_CHANGED");
                     }
-                    authorize(&tx, facts, &result.operation, &row.get::<_, Value>(0), grant.actor_id, wire).await?;
+                    authorize(&tx, facts, &result.operation, &row.try_get::<_, Value>(0).map_err(db_error)?, grant.actor_id, wire).await?;
                     json!({"ok":true,"id":result.id,"operation":result.operation,"output":result.output})
                 } else {
                     let mut run = if path == "/jobs/cancel" { store.cancel(&tx, id, &owner).await } else { store.status(&tx, id, &owner).await }
@@ -1107,7 +1107,7 @@ async fn collect_expired(db: &mut Client, s: &str, sweep: &Sweep<'_>) -> Result<
     let tx = db.transaction().await.map_err(db_error)?;
     tx.batch_execute("SET LOCAL lock_timeout='2s'; SET LOCAL statement_timeout='5s'").await.map_err(db_error)?;
     tx.query_one("SELECT pg_advisory_xact_lock_shared(1095323725,hashtext($1))", &[&s]).await.map_err(db_error)?;
-    if !tx.query_one("SELECT pg_try_advisory_xact_lock(1095323726,hashtext($1))", &[&s]).await.map_err(db_error)?.get::<_, bool>(0) {
+    if !tx.query_one("SELECT pg_try_advisory_xact_lock(1095323726,hashtext($1))", &[&s]).await.map_err(db_error)?.try_get::<_, bool>(0).map_err(db_error)? {
         return Ok(());
     }
     Store::new(s).map_err(store_error)?.expire_payloads(&tx).await.map_err(store_error)?;
