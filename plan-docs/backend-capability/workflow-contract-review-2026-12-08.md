@@ -35,3 +35,7 @@ Cases: payment capture succeeds but fulfillment fails; stock reservation succeed
 EXEC-04/05: keep atomic bundle/compose separate from long-lived workflows. Atomic relational transactions must not wait on remote jobs or people. Typed result references for persisted graphs require schema validation and authorization at dispatch, not only graph shape. EXEC-06/07: reuse state transitions and predicates; do not expose arbitrary transaction controls. EXEC-09: versioned extension bundle and immutable deployment identity are prerequisites for a reusable module but not a new module registry.
 
 Acceptance: planner unit tests, then database race/fault tests, then cross-language SDK and real product cases. No public workflow API, persistence migration, provider action or release performed in this batch.
+
+### Existing-primitives restart scenario (2026-12-22)
+
+The PostgreSQL `tests/outbox.rs` order fixture now stops both coordinators while a service-principal-disabled topic remains pending, restores the principal while no server is running, restarts both, and checks the resumed transition settles once while the previously completed transition retains the same dispatch run ID. Both Node and Python variants are covered by the regression source. This exercises the existing event-driven continuation mechanism without a waiting worker; it is not proof of a multi-day approval/quorum/signal contract or automated saga. Rust/database execution remains outstanding.
