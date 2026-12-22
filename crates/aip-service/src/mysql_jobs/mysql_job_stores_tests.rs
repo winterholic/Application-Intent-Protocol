@@ -613,6 +613,13 @@ async fn mysql_job_status_keeps_uncertainty_after_expiry_and_id_normalization() 
     let alternate = next.run_id.to_string().replace('-', "").to_uppercase();
     let result = rt.handle("/jobs/result", &json!({"id":alternate}), &principal).await;
     assert_eq!(result["output"], json!({"count":1}), "{result}");
+    // Do not adopt a job whose persisted lifecycle only compares equal
+    // to QUEUED because of the database's PAD SPACE collation.
+    let accepted = rt.handle("/jobs/enqueue", &json!({"operation":"storeJob","input":{"id":"10"},"key":"noncanonical-state","delayMs":0}), &principal).await;
+    assert_eq!(accepted["ok"], true, "{accepted}");
+    fixture.setup.query_drop(format!("UPDATE `{}`.aip_jobs SET state='QUEUED ' WHERE idempotency_key='noncanonical-state'", fixture.meta)).await.unwrap();
+    assert!(store.claim(&mut conn, "test-dispatcher").await.unwrap().is_none());
+    assert_eq!(fixture.count(format!("SELECT COUNT(*) FROM `{}`.aip_jobs WHERE idempotency_key='noncanonical-state' AND CAST(state AS BINARY)='QUEUED ' AND attempt=0 AND lease_epoch=0", fixture.meta)).await, 1);
     drop(conn);
     fixture.finish("job_uncertain").await;
 }
