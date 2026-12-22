@@ -341,13 +341,23 @@ impl MysqlJobStore {
     async fn changed<Q: Queryable>(&self, conn: &mut Q, sql: String, params: Vec<MyValue>) -> Result<bool, Error> {
         conn.exec_drop(sql, params).await.map_err(db)?;
         let changed: Option<u64> = conn.query_first("SELECT ROW_COUNT()").await.map_err(db)?;
-        Ok(changed == Some(1))
+        match changed {
+            Some(0) => Ok(false),
+            Some(1) => Ok(true),
+            _ => Err(Error::Database("unexpected job update row count".into())),
+        }
     }
 
     pub async fn heartbeat<Q: Queryable>(&self, conn: &mut Q, lease: &Lease) -> Result<bool, Error> {
         let sql =
             format!("UPDATE {} SET lease_until = LEAST(run_deadline, attempt_deadline, {}) WHERE {}", self.table(), after(&LEASE_MS.to_string()), self.live());
-        self.changed(conn, sql, Self::live_params(lease)).await
+        if self.changed(conn, sql, Self::live_params(lease)).await? {
+            return Ok(true);
+        }
+        // MySQL reports changed rows, not matched rows. A heartbeat capped
+        // at the existing attempt/run deadline is a legitimate no-op. Check
+        // the complete live fence again rather than falsely losing the lease.
+        self.check_lease(conn, lease).await
     }
 
     pub async fn finish<Q: Queryable>(&self, conn: &mut Q, lease: &Lease, output: Value) -> Result<bool, Error> {
@@ -425,7 +435,11 @@ impl MysqlJobStore {
     pub async fn check_lease<Q: Queryable>(&self, conn: &mut Q, lease: &Lease) -> Result<bool, Error> {
         let sql = format!("SELECT COUNT(*) FROM {} WHERE {}", self.table(), self.live());
         let count: Option<i64> = conn.exec_first(sql, Self::live_params(lease)).await.map_err(db)?;
-        Ok(count == Some(1))
+        match count {
+            Some(0) => Ok(false),
+            Some(1) => Ok(true),
+            _ => Err(Error::Database("unexpected job lease count".into())),
+        }
     }
 
     const CANCEL_LIVE: &'static str = "id = ? AND lease_epoch = ? AND CAST(lease_owner AS BINARY) = CAST(? AS BINARY) AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND state = 'CANCEL_REQUESTED' \

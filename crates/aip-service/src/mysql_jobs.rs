@@ -2645,6 +2645,25 @@ operation job knownChild {
         let store = runtime.store().unwrap();
         let mut conn = driver.pool().get_conn().await.unwrap();
         let lease = store.claim(&mut conn, "test-dispatcher").await.unwrap().unwrap();
+        // A short attempt is capped at its own deadline on the very first
+        // claim, so an otherwise valid heartbeat may affect zero rows.
+        setup.exec_drop(
+            format!("UPDATE `{META}`.aip_jobs SET lease_until=LEAST(run_deadline,attempt_deadline) WHERE id=?"),
+            (lease.run_id.to_string(),),
+        ).await.unwrap();
+        assert!(store.heartbeat(&mut conn, &lease).await.unwrap());
+        assert!(store.heartbeat(&mut conn, &lease).await.unwrap());
+        let mut stale = lease.clone();
+        stale.epoch -= 1;
+        assert!(!store.heartbeat(&mut conn, &stale).await.unwrap());
+        stale = lease.clone();
+        stale.worker.push_str("-other");
+        assert!(!store.heartbeat(&mut conn, &stale).await.unwrap());
+        // Restore the ordinary heartbeat window before the remaining fixture.
+        setup.exec_drop(
+            format!("UPDATE `{META}`.aip_jobs SET lease_until=LEAST(run_deadline,attempt_deadline,UTC_TIMESTAMP(6)+INTERVAL 30 SECOND) WHERE id=?"),
+            (lease.run_id.to_string(),),
+        ).await.unwrap();
         let mut host = JobHost {
             runtime: runtime.clone(),
             lease: lease.clone(),

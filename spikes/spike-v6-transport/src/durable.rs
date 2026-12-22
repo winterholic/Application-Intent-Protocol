@@ -1766,12 +1766,17 @@ async fn settle_attempt(
                 &[&lease.run_id],
             )
             .await;
-        let (state, code, updated) = match pending {
-            Ok(row) if cancellation_can_be_confirmed(result, row.get::<_, bool>(0)) => {
-                ("CANCELLED", None, store.acknowledge_cancel(&tx, lease).await)
-            }
-            Ok(_) => ("FAILED", Some("WIRE.CANCELLATION_UNCONFIRMED"), store.reject_cancel(&tx, lease, "WIRE.CANCELLATION_UNCONFIRMED").await),
+        let pending = match pending {
+            Ok(row) => match row.try_get::<_, bool>(0) {
+                Ok(pending) => pending,
+                Err(_) => return Settlement::Transient("cancel effects decode"),
+            },
             Err(_) => return Settlement::Transient("cancel effects"),
+        };
+        let (state, code, updated) = if cancellation_can_be_confirmed(result, pending) {
+            ("CANCELLED", None, store.acknowledge_cancel(&tx, lease).await)
+        } else {
+            ("FAILED", Some("WIRE.CANCELLATION_UNCONFIRMED"), store.reject_cancel(&tx, lease, "WIRE.CANCELLATION_UNCONFIRMED").await)
         };
         match updated {
             Ok(true) => {}
@@ -1828,7 +1833,10 @@ async fn settle_attempt(
         )
         .await
     {
-        Ok(row) => row.get::<_, bool>(0),
+        Ok(row) => match row.try_get::<_, bool>(0) {
+            Ok(pending) => pending,
+            Err(_) => return Settlement::Transient("settlement effects decode"),
+        },
         Err(_) => return Settlement::Transient("settlement effects lookup"),
     };
     let settled = settlement_result_after_guard(result, checked, pending);
