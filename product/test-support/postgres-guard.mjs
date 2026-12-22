@@ -1,3 +1,5 @@
+import {isIP} from "node:net";
+
 function parseKeywords(raw) {
   const fields = new Map();
   let i = 0;
@@ -8,6 +10,7 @@ function parseKeywords(raw) {
     while (i < raw.length && raw[i] !== "=" && !/\s/.test(raw[i])) i++;
     if (i === start || raw[i] !== "=") throw new Error("keyword DSN is malformed");
     const key = raw.slice(start, i).toLowerCase();
+    if (!/^[a-z_][a-z0-9_]*$/u.test(key)) throw new Error("keyword DSN is malformed");
     i++;
     let value = "";
     if (raw[i] === "'") {
@@ -21,7 +24,10 @@ function parseKeywords(raw) {
       if (!closed || (i < raw.length && !/\s/.test(raw[i]))) throw new Error("keyword DSN quoting is malformed");
     } else {
       while (i < raw.length && !/\s/.test(raw[i])) {
-        if (raw[i] === "\\" && i + 1 < raw.length) i++;
+        if (raw[i] === "\\") {
+          if (i + 1 >= raw.length) throw new Error("keyword DSN escaping is malformed");
+          i++;
+        }
         value += raw[i++];
       }
     }
@@ -32,27 +38,43 @@ function parseKeywords(raw) {
   return fields;
 }
 
+function decodeUriPart(value) {
+  try {
+    const decoded = decodeURIComponent(value);
+    if (decoded.includes("\0")) throw new Error();
+    return decoded;
+  } catch { throw new Error("URI DSN encoding is malformed"); }
+}
+
 function parseDsn(raw) {
-  if (typeof raw !== "string" || !raw.trim()) throw new Error("DSN is required");
+  if (typeof raw !== "string" || !raw.trim() || raw.includes("\0")) throw new Error("DSN is required and must not contain NUL");
   if (/^postgres(?:ql)?:\/\//i.test(raw)) {
-    let url;
-    try { url = new URL(raw); } catch { throw new Error("URI DSN is malformed"); }
-    // Compare case-insensitively like the Rust guard. libpq itself rejects upper-case option names,
-    // so this is defence in depth against a client that folds case.
+    // libpq parses its own URI grammar. Avoid WHATWG path normalization and
+    // opaque-host percent encoding when deciding the real connection identity.
+    if (/[\s\\#]/u.test(raw)) throw new Error("URI DSN is malformed");
+    const uri = /^postgres(?:ql)?:\/\/([^/?#]+)\/([^/?#]+)(?:\?([^#]*))?$/iu.exec(raw);
+    const authority = uri && /^([^@]+)@(\[[^\]]+\]|[^:@]+):([0-9]+)$/u.exec(uri[1]);
+    if (!uri || !authority) throw new Error("URI DSN must have explicit user, host, port and database");
     const identity = new Set(["host", "hostaddr", "port", "user", "dbname", "service", "servicefile"]);
-    for (const key of new URLSearchParams(url.search).keys()) {
-      if (identity.has(key.toLowerCase())) throw new Error("connection identity parameters must appear only once in the URI authority/path");
+    const seen = new Set();
+    if (uri[3]) for (const pair of uri[3].split("&")) {
+      const eq = pair.indexOf("=");
+      if (eq <= 0) throw new Error("URI DSN query is malformed");
+      const key = decodeUriPart(pair.slice(0, eq)).toLowerCase();
+      decodeUriPart(pair.slice(eq + 1));
+      if (identity.has(key)) throw new Error("connection identity parameters must appear only once in the URI authority/path");
+      if (!/^[a-z_][a-z0-9_]*$/u.test(key) || seen.has(key)) throw new Error("URI DSN query is malformed or duplicated");
+      seen.add(key);
     }
-    const host = url.hostname;
-    const port = url.port ? Number(url.port) : null;
-    const user = decodeURIComponent(url.username || "");
-    const dbname = url.pathname.replace(/^\//, "");
-    const fields = new Map();
-    if (host) fields.set("host", host);
-    if (port) fields.set("port", String(port));
-    if (user) fields.set("user", user);
-    if (dbname) fields.set("dbname", dbname);
-    return fields;
+    const userInfo = authority[1].split(":");
+    const user = decodeUriPart(userInfo.shift());
+    decodeUriPart(userInfo.join(":"));
+    return new Map([
+      ["host", decodeUriPart(authority[2])],
+      ["port", authority[3]],
+      ["user", user],
+      ["dbname", decodeUriPart(uri[2])],
+    ]);
   }
   return parseKeywords(raw);
 }
@@ -66,16 +88,19 @@ export function validateTestDsn(raw, {admin = false} = {}) {
   const host = fields.get("host");
   if (!host) throw new Error("host must be explicit");
   if (host.includes(",") || fields.has("hostaddr")) throw new Error("multiple or indirect hosts are not allowed");
+  const ipHost = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+  if (!isIP(ipHost) && !/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/u.test(host)) throw new Error("host must be a single TCP hostname or IP address");
+  if (/[\x00-\x20\x7f]/u.test(host)) throw new Error("host must be a single TCP hostname or IP address");
   const portStr = fields.get("port");
   if (!portStr) throw new Error("port must be explicit");
   const port = Number(portStr);
-  if (!Number.isInteger(port) || port <= 1024 || port === 5432) {
+  if (!/^[0-9]+$/u.test(portStr) || /[^0-9]/u.test(portStr) || !Number.isInteger(port) || port <= 1024 || port > 65535 || port === 5432) {
     throw new Error("port must be a dedicated non-default high port");
   }
   const user = fields.get("user");
-  if (!user) throw new Error("user must be explicit");
+  if (!user || !user.trim() || /[\x00-\x1f\x7f]/u.test(user)) throw new Error("user must be explicit");
   const dbname = fields.get("dbname");
-  if (!dbname) throw new Error("database name must be explicit");
+  if (!dbname || !dbname.trim() || /[\x00-\x1f\x7f/\\]/u.test(dbname)) throw new Error("database name must be explicit and unambiguous");
   if (admin) {
     if (!isLoopback(host)) throw new Error("admin host must be loopback for an isolated worker database");
   } else {
