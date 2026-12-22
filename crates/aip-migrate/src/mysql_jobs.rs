@@ -39,6 +39,15 @@ fn text(value: Option<&MyValue>) -> Option<String> {
     }
 }
 
+// Unlike nullable SQL text, an unreadable or missing column is not absence.
+fn optional_text(value: Option<&MyValue>, field: &str) -> Result<Option<String>, Error> {
+    match value {
+        Some(MyValue::NULL) => Ok(None),
+        Some(MyValue::Bytes(bytes)) => String::from_utf8(bytes.clone()).map(Some).map_err(|_| Error::Database(format!("job row: invalid {field}"))),
+        _ => Err(Error::Database(format!("job row: invalid {field}"))),
+    }
+}
+
 fn int(value: Option<&MyValue>) -> Option<i64> {
     match value? {
         MyValue::Int(n) => Some(*n),
@@ -307,9 +316,13 @@ impl MysqlJobStore {
         // The database clock can cross the run deadline between SELECT
         // and UPDATE even while the candidate row remains locked.
         let changed: Option<u64> = tx.query_first("SELECT ROW_COUNT()").await.map_err(db)?;
-        if changed != Some(1) {
-            tx.commit().await.map_err(db)?;
-            return Ok(None);
+        match changed {
+            Some(1) => {}
+            Some(0) => {
+                tx.commit().await.map_err(db)?;
+                return Ok(None);
+            }
+            _ => return Err(Error::Database("unexpected claim row count".into())),
         }
         let row: Option<Row> = tx
             .exec_first(
@@ -504,7 +517,7 @@ impl MysqlJobStore {
                 state,
                 attempt: attempt(row.as_ref(3))?,
                 output: optional_json(row.as_ref(4), "output")?,
-                error: text(row.as_ref(5)),
+                error: optional_text(row.as_ref(5), "error")?,
             })
         })
         .transpose()
@@ -607,9 +620,9 @@ impl MysqlJobStore {
                 state,
                 attempt: attempt(row.as_ref(5))?,
                 max_attempts: attempt(row.as_ref(6))?,
-                error: text(row.as_ref(7)),
+                error: optional_text(row.as_ref(7), "error")?,
                 created_at: required(8, "created_at")?,
-                result_expires_at: text(row.as_ref(9)),
+                result_expires_at: optional_text(row.as_ref(9), "result_expires_at")?,
                 redrivable,
             })
         }).collect()
@@ -660,9 +673,13 @@ impl MysqlJobStore {
         .await
         .map_err(db)?;
         let changed: Option<u64> = tx.query_first("SELECT ROW_COUNT()").await.map_err(db)?;
-        if changed != Some(1) {
-            tx.rollback().await.map_err(db)?;
-            return Ok(Redrive::Expired);
+        match changed {
+            Some(1) => {}
+            Some(0) => {
+                tx.rollback().await.map_err(db)?;
+                return Ok(Redrive::Expired);
+            }
+            _ => return Err(Error::Database("unexpected redrive row count".into())),
         }
         tx.commit().await.map_err(db)?;
         Ok(Redrive::Queued)
@@ -671,7 +688,7 @@ impl MysqlJobStore {
 
 fn lease_from(row: &Row) -> Result<Lease, Error> {
     let bad = |what: &str| Error::Database(format!("job lease row: {what}"));
-    Ok(Lease {
+    let lease = Lease {
         run_id: uuid::Uuid::parse_str(&text(row.as_ref(0)).ok_or_else(|| bad("id"))?).map_err(|_| bad("id"))?,
         epoch: int(row.as_ref(1)).ok_or_else(|| bad("epoch"))?,
         worker: text(row.as_ref(2)).ok_or_else(|| bad("worker"))?,
@@ -685,13 +702,30 @@ fn lease_from(row: &Row) -> Result<Lease, Error> {
         input: json(row.as_ref(10), "input")?,
         attempt: attempt(row.as_ref(11))?,
         run_deadline: text(row.as_ref(12)).ok_or_else(|| bad("deadline"))?,
-        trace_id: text(row.as_ref(13)),
-    })
+        trace_id: optional_text(row.as_ref(13), "trace_id")?,
+    };
+    if lease.epoch <= 0 || lease.actor <= 0 || !(1..=MAX_ATTEMPTS).contains(&lease.attempt)
+        || lease.worker.is_empty() || lease.owner.is_empty() || lease.operation.is_empty()
+        || lease.contract.is_empty() || lease.deployment.is_empty() || lease.implementation.is_empty()
+        || lease.run_deadline.is_empty()
+    {
+        return Err(bad("invalid persisted lifecycle"));
+    }
+    Ok(lease)
 }
 
 #[cfg(test)]
 mod state_tests {
-    use super::{Error, MyValue, STATES, Value, attempt, hex_digest, job_key_digest, json, optional_json};
+    use super::{Error, MyValue, STATES, Value, attempt, hex_digest, job_key_digest, json, optional_json, optional_text};
+
+    #[test]
+    fn optional_text_distinguishes_missing_and_invalid_from_sql_null() {
+        assert_eq!(optional_text(Some(&MyValue::NULL), "error"), Ok(None));
+        assert_eq!(optional_text(Some(&MyValue::Bytes(b"WIRE.EFFECT_UNKNOWN".to_vec())), "error"), Ok(Some("WIRE.EFFECT_UNKNOWN".into())));
+        for value in [None, Some(&MyValue::Int(0)), Some(&MyValue::Bytes(vec![255]))] {
+            assert!(optional_text(value, "error").is_err());
+        }
+    }
 
     #[test]
     fn job_key_digest_preserves_existing_bytes_and_distinguishes_trailing_spaces() {
