@@ -61,15 +61,22 @@ function verifyWorkerExtensions(checkOutput, contract) {
 async function sourceSnapshot(root) {
   const files = new Map();
   const collect = async path => {
-    const info = await lstat(path).catch(() => undefined);
+    const info = await lstat(path).catch(error => {
+      if (error.code !== "ENOENT") fail("SOURCE_IO", "엔진 source 입력을 확인할 수 없습니다", "source-manifest");
+      return undefined;
+    });
     if (!info) return;
     if (info.isSymbolicLink()) fail("SOURCE_SYMLINK", "엔진 source 입력의 symlink는 지원하지 않습니다", "source-manifest");
     if (info.isDirectory()) {
       for (const name of (await readdir(path)).sort()) {
         if (!["target", "node_modules", "__pycache__", ".git", ".cache", "dist"].includes(name)) await collect(join(path, name));
       }
-    } else if (info.isFile() && (/\.(?:rs|toml|lock|sql|ts|tsx|js|mjs|json|py|aip|yaml|service)$/u.test(path) || ["Dockerfile", "dockerignore"].includes(basename(path)))) {
-      files.set(portable(relative(root, path)), hash(await readFile(path)));
+    } else if (info.isFile() && (/\.(?:rs|toml|lock|sql|ts|tsx|js|mjs|json|py|aip|yaml|yml|service)$/u.test(path) || ["Dockerfile", "dockerignore"].includes(basename(path)))) {
+      const name = portable(relative(root, path));
+      if (/[\\\r\n\0]/u.test(name)) fail("UNSAFE_FILENAME", "엔진 source 파일 이름에 허용되지 않는 문자가 있습니다", "source-manifest");
+      files.set(name, hash(await readFile(path)));
+    } else if (!info.isFile()) {
+      fail("SOURCE_FILE_TYPE", "엔진 source 입력에 특수 파일이 있습니다", "source-manifest");
     }
   };
   for (const path of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo", "crates", "spikes", "prototype/src", "prototype/example", "product/sdk", "product/tools", "product/deploy"]) await collect(join(root, path));
@@ -171,7 +178,12 @@ export async function packageApplication({ manifest, out, profile = "release" },
       packagedFiles.add(name);
     };
     for (const file of contract.files) {
-      const bytes = await readFile(join(appRoot, file.path));
+      // Internal aliases are supported, but never read an alias that moved
+      // outside the validated app root while the engine was building.
+      const source = await realpath(join(appRoot, file.path));
+      const relativeSource = relative(appReal, source);
+      if (relativeSource === ".." || relativeSource.startsWith(`..${sep}`) || isAbsolute(relativeSource)) fail("SOURCE_CHANGED", "앱 입력의 실제 경로가 변경됐습니다", "source-manifest");
+      const bytes = await readFile(source);
       if (hash(bytes) !== file.sha256) fail("SOURCE_CHANGED", `앱 입력이 변경됐습니다: ${file.path}`, "source-manifest");
       if (/-----BEGIN (?:[A-Z ]*PRIVATE KEY)-----/u.test(bytes.toString("utf8")) || /[a-zA-Z0-9+.-]+:\/\/[^\s/:]+:[^\s@]+@/u.test(bytes.toString("utf8"))) fail("CREDENTIAL_LEAK", `앱 입력에 자격 증명이 있습니다: ${file.path}`, "security");
       await write(`app/${file.path}`, bytes);

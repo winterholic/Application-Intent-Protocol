@@ -236,3 +236,24 @@ for (const [file, label, mutate] of [
   await f.seal();
   await assert.rejects(module.verifyPackage(f.root), { code: "PACKAGE_METADATA" });
 });
+
+
+test("checksum verification preserves a final filename with trailing spaces", async t => {
+  const f = await fixture(t);
+  f.files["extra.txt "] = "tracked";
+  await f.put("extra.txt ", "tracked");
+  await f.seal();
+  assert.ok((await module.verifyPackage(f.root)).sums.has("extra.txt "));
+});
+
+test("probe rejects malformed endpoints and query or fragment before network", async () => {
+  for (const endpoint of ["not a URL", "http://127.0.0.1:1/ready?private=1", "http://127.0.0.1:1/health#fragment"]) {
+    await assert.rejects(module.probe(endpoint), { code: "BAD_ENDPOINT" });
+  }
+});
+
+test("an inherited DB environment entry does not satisfy preflight", async t => {
+  const f = await fixture(t);
+  const env = Object.create(f.environment);
+  await assert.rejects(module.prepareCommand({root:f.root, action:"plan", config:f.configPath}, env), {code:"ENV_MISSING"});
+});

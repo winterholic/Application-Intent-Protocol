@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
-import { isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { npmTarballName } from "./version.mjs";
 
@@ -75,7 +75,9 @@ async function resolveSafePath(appDir, relPath, label) {
   }
   checkDisallowedName(relPath, label);
 
-  const normalizedRel = normalize(relPath);
+  if (/[\\\r\n\0]/u.test(relPath)) {
+    fail("UNSAFE_FILENAME", "패키지 상대 경로에 허용되지 않는 문자가 있습니다", "security");
+  }
   const resolved = resolve(appDir, relPath);
   const relFromApp = relative(appDir, resolved);
 
@@ -84,13 +86,16 @@ async function resolveSafePath(appDir, relPath, label) {
   }
 
   // Check file / symlink boundary
-  const fileStat = await stat(resolved).catch(() => undefined);
+  const fileStat = await stat(resolved).catch(error => {
+    if (error.code !== "ENOENT" && error.code !== "ENOTDIR") fail("INPUT_IO", "앱 입력 경로를 검사할 수 없습니다", "security");
+    return undefined;
+  });
   if (!fileStat) {
     return { resolved, rel: relFromApp, exists: false };
   }
 
-  const realAppDir = await realpath(appDir).catch(() => appDir);
-  const realFile = await realpath(resolved).catch(() => resolved);
+  const realAppDir = await realpath(appDir).catch(() => fail("INPUT_IO", "앱 루트를 확인할 수 없습니다", "security"));
+  const realFile = await realpath(resolved).catch(() => fail("INPUT_IO", "앱 입력의 실제 경로를 확인할 수 없습니다", "security"));
   const relReal = relative(realAppDir, realFile);
 
   if (relReal.startsWith("..") || isAbsolute(relReal)) {
@@ -157,8 +162,8 @@ export async function loadAndValidateAppManifest(targetPath) {
     fail("BAD_MANIFEST", `올바른 매니페스트 파일이나 디렉터리가 아닙니다: ${targetPath}`, "input");
   }
 
-  const realAppDir = await realpath(appDir).catch(() => appDir);
-  const realManifestPath = await realpath(manifestPath).catch(() => manifestPath);
+  const realAppDir = await realpath(appDir).catch(() => fail("INPUT_IO", "앱 루트를 확인할 수 없습니다", "security"));
+  const realManifestPath = await realpath(manifestPath).catch(() => fail("INPUT_IO", "매니페스트의 실제 경로를 확인할 수 없습니다", "security"));
   const relManifestFromRealApp = relative(realAppDir, realManifestPath);
   if (relManifestFromRealApp.startsWith("..") || isAbsolute(relManifestFromRealApp)) {
     fail("SYMLINK_ESCAPES_APP", `매니페스트 심볼릭 링크가 앱 루트 외부를 가리킵니다: ${manifestPath}`, "security");
@@ -357,7 +362,7 @@ export async function loadAndValidateAppManifest(targetPath) {
         });
       } else if (assetInfo.isDirectory) {
         const walkDir = async (currentDir, ancestry = new Set()) => {
-          const realCurrent = await realpath(currentDir).catch(() => currentDir);
+          const realCurrent = await realpath(currentDir).catch(() => fail("INPUT_IO", "정적 파일 디렉터리의 실제 경로를 확인할 수 없습니다", "security"));
           if (ancestry.has(realCurrent)) {
             return;
           }
@@ -559,6 +564,7 @@ export async function loadAndValidateAppManifest(targetPath) {
   const seenPaths = new Set();
   const uniqueFiles = [];
   for (const f of filesToTrack) {
+    if (/[\\\r\n\0]/u.test(f.path)) fail("UNSAFE_FILENAME", "패키지 파일 이름에 허용되지 않는 문자가 있습니다", "security");
     if (!seenPaths.has(f.path)) {
       seenPaths.add(f.path);
       uniqueFiles.push(f);
@@ -622,7 +628,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import
       const contract = await loadAndValidateAppManifest(args[0]);
       console.log(JSON.stringify(contract, null, 2));
     } catch (error) {
-      const failure = error instanceof ManifestFailure ? error : new ManifestFailure("INTERNAL_ERROR", error.message, "manifest");
+      const failure = error instanceof ManifestFailure ? error : new ManifestFailure("INTERNAL_ERROR", "매니페스트 입출력 실패 (민감한 값은 출력하지 않음)", "manifest");
       console.error(JSON.stringify({ ok: false, code: failure.code, stage: failure.stage, message: failure.message }));
       process.exitCode = 1;
     }

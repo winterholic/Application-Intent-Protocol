@@ -140,7 +140,10 @@ export async function verifyPackage(input) {
   const fileNames = new Set(files);
   const text = await readFile(join(root, "SHA256SUMS"), "utf8").catch(() => fail("CHECKSUM_MISSING", "SHA256SUMS가 필요합니다"));
   const sums = new Map();
-  for (const line of text.trimEnd().split("\n")) {
+  // Strip only the final line delimiter. File names may end in spaces;
+  // trimEnd would silently change the last checksum entry's identity.
+  const lines = text.endsWith("\n") ? text.slice(0, -1).split("\n") : text.split("\n");
+  for (const line of lines) {
     const match = /^([a-f0-9]{64})  (.+)$/u.exec(line);
     if (!match || match[2] === "SHA256SUMS" || sums.has(match[2])) fail("CHECKSUM_FORMAT", "체크섬 목록이 올바르지 않습니다");
     const path = safePath(root, match[2]);
@@ -213,7 +216,7 @@ function listenAddress(listen) {
 function requireEnv(config, migration, environment) {
   const name = migration ? config.migrate_database_url_env ?? config.database_url_env : config.database_url_env;
   if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/u.test(name)) fail("BAD_CONFIG", "DB 환경 변수 이름을 명시하십시오");
-  if (typeof environment[name] !== "string" || !environment[name].trim()) fail("ENV_MISSING", "필수 DB 환경 변수가 없습니다 (값은 출력하지 않음)");
+  if (!Object.hasOwn(environment, name) || typeof environment[name] !== "string" || !environment[name].trim()) fail("ENV_MISSING", "필수 DB 환경 변수가 없습니다 (값은 출력하지 않음)");
 }
 function executable(program, args) {
   const result = spawnSync(program, args, { stdio: "ignore", timeout: 10_000 });
@@ -272,8 +275,9 @@ export async function prepareCommand({ root: input, action, config: configInput,
 }
 
 export async function probe(endpoint) {
-  const url = new URL(endpoint);
-  if (url.protocol !== "http:" || !["127.0.0.1", "[::1]"].includes(url.hostname) || !["/health", "/ready"].includes(url.pathname) || url.username || url.password) fail("BAD_ENDPOINT", "probe는 loopback health/ready만 허용합니다");
+  let url;
+  try { url = new URL(endpoint); } catch { fail("BAD_ENDPOINT", "probe는 loopback health/ready만 허용합니다"); }
+  if (url.protocol !== "http:" || !["127.0.0.1", "[::1]"].includes(url.hostname) || !["/health", "/ready"].includes(url.pathname) || url.username || url.password || url.search || url.hash) fail("BAD_ENDPOINT", "probe는 loopback health/ready만 허용합니다");
   try {
     const response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(3000) });
     await response.body?.cancel();

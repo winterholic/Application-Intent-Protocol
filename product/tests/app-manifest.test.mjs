@@ -774,3 +774,19 @@ test("Valid app whose root directory is accessed via symlink validates and produ
   assert.equal(contract.ok, true);
   assert.equal(contract.app.name, "event-app");
 });
+
+
+test("unsafe checksum file names are rejected during manifest validation", t => {
+  const root = mkdtempSync(join(tmpdir(), "aip-manifest-unsafe-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(root, "app.aip"), "resource Item {}");
+  mkdirSync(join(root, "assets"));
+  writeFileSync(join(root, "assets", "bad\nname.txt"), "test");
+  writeFileSync(join(root, "aip.app.json"), JSON.stringify({
+    name: "fixture", version: "1.0.0", definition: "app.aip",
+    static_assets: [{mount: "/assets", path: "assets"}],
+  }));
+  const result = runCommand(process.execPath, [manifestScript, root]);
+  assert.equal(result.status, 1);
+  assert.equal(JSON.parse(result.stderr).code, "UNSAFE_FILENAME");
+});
