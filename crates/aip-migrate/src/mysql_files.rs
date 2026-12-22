@@ -21,7 +21,7 @@ const FROM_UNIX: &str = "DATE_ADD('1970-01-01 00:00:00', INTERVAL ? SECOND)";
 const TO_UNIX: &str = "CAST(TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', expires_at) AS SIGNED)";
 
 /// handle, bucket, name, media type, bytes, expiry as Unix seconds.
-type FileRow = (String, String, String, String, Vec<u8>, Option<i64>);
+type FileRow = (String, String, String, String, Option<Vec<u8>>, Option<i64>);
 
 #[derive(Clone, Debug)]
 pub struct MysqlFileStore {
@@ -87,15 +87,15 @@ impl MysqlFileStore {
             Err(mysql_async::Error::Server(server)) if server.code == 1062 => {
                 // Use the unique index to find even a collation alias, then
                 // compare every stored identity byte before accepting a replay.
-                let row: Option<(String, String, String, String, String, String, Vec<u8>, Option<i64>)> = conn
+                let row: Option<(String, String, String, String, String, String, Option<Vec<u8>>, Option<i64>)> = conn
                     .exec_first(
-                        format!("SELECT handle, owner, bucket, name, object_key, media_type, content, {TO_UNIX} FROM {table} WHERE owner=? AND bucket=? AND name=? AND object_key=? FOR UPDATE"),
+                        format!("SELECT handle, owner, bucket, name, object_key, media_type, CASE WHEN OCTET_LENGTH(content)<={MAX_FILE_BYTES} THEN content ELSE NULL END, {TO_UNIX} FROM {table} WHERE owner=? AND bucket=? AND name=? AND object_key=? FOR UPDATE"),
                         (owner, bucket, name, object_key),
                     )
                     .await.map_err(db)?;
                 let (existing, old_owner, old_bucket, old_name, old_key, old_type, old_bytes, old_expiry) = row.ok_or(Error::FileConflict)?;
                 if old_owner != owner || old_bucket != bucket || old_name != name || old_key != object_key
-                    || old_type != media_type || old_bytes != bytes || old_expiry != expires_at {
+                    || old_type != media_type || old_bytes.as_deref() != Some(bytes) || old_expiry != expires_at {
                     return Err(Error::FileConflict);
                 }
                 existing
@@ -121,7 +121,7 @@ impl MysqlFileStore {
         let row: Option<FileRow> = conn
             .exec_first(
                 format!(
-                    "SELECT handle, bucket, name, media_type, content, {TO_UNIX} FROM {} WHERE handle = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY) \
+                    "SELECT handle, bucket, name, media_type, CASE WHEN OCTET_LENGTH(content)<={MAX_FILE_BYTES} THEN content ELSE NULL END, {TO_UNIX} FROM {} WHERE handle = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY) \
                      AND (? IS NULL OR CAST(bucket AS BINARY) = CAST(? AS BINARY)) AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP(6))",
                     self.table()
                 ),
@@ -130,8 +130,9 @@ impl MysqlFileStore {
             .await
             .map_err(db)?;
         row.map(|row| {
+            let bytes = row.4.ok_or(Error::InvalidFile)?;
             if !valid_component(&row.1) || !valid_component(&row.2) || !valid_media_type(&row.3)
-                || row.4.len() > MAX_FILE_BYTES || bucket.is_some_and(|expected| expected != row.1) {
+                || bytes.len() > MAX_FILE_BYTES || bucket.is_some_and(|expected| expected != row.1) {
                 return Err(Error::InvalidFile);
             }
             Ok(ManagedFile {
@@ -139,7 +140,7 @@ impl MysqlFileStore {
                 bucket: row.1,
                 name: row.2,
                 media_type: row.3,
-                bytes: row.4,
+                bytes,
                 expires_at: row.5,
             })
         })
