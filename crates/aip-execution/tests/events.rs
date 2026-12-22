@@ -316,3 +316,28 @@ async fn age_sweep_skips_locked_stream_before_applying_batch_limit() {
     tx.rollback().await.unwrap();
     assert_eq!(store.expire_older_than(&db.client, 30, 1).await.unwrap(), 1);
 }
+
+#[tokio::test]
+async fn impossible_retention_floor_is_not_reported_as_a_normal_expiry_or_repaired_by_publish() {
+    use aip_execution::events::Error;
+    let mut db = Db::new().await;
+    let store = db.store();
+    let payload = json!({"n":1});
+    assert_eq!(store.publish(&mut db.client, "owner", "chat", "k1", payload.clone()).await.unwrap(), "1");
+    db.client.execute(
+        &format!("UPDATE {}.aip_event_streams SET retained_from=3 WHERE owner='owner' AND stream='chat'", db.schema), &[],
+    ).await.unwrap();
+    assert_eq!(store.scan(&db.client, "owner", "chat", "0", 10).await.unwrap_err(), Error::InvalidEvent);
+    assert_eq!(store.publish(&mut db.client, "owner", "chat", "k1", payload).await.unwrap_err(), Error::InvalidEvent);
+    assert_eq!(store.publish(&mut db.client, "owner", "chat", "k2", json!({"n":2})).await.unwrap_err(), Error::InvalidEvent);
+    assert_eq!(store.prune(&mut db.client, "owner", "chat", "1").await.unwrap_err(), Error::InvalidEvent);
+    let row = db.client.query_one(
+        &format!("SELECT head,retained_from FROM {}.aip_event_streams WHERE owner='owner' AND stream='chat'", db.schema), &[],
+    ).await.unwrap();
+    assert_eq!((row.get::<_,i64>(0),row.get::<_,i64>(1)), (1,3));
+    db.client.execute(
+        &format!("UPDATE {}.aip_event_streams SET retained_from=1 WHERE owner='owner' AND stream='chat'", db.schema), &[],
+    ).await.unwrap();
+    assert_eq!(store.scan(&db.client, "owner", "chat", "0", 10).await.unwrap().events.len(), 1);
+    assert_eq!(store.publish(&mut db.client, "owner", "chat", "k2", json!({"n":2})).await.unwrap(), "2");
+}
