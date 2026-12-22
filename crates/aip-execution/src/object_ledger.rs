@@ -237,7 +237,7 @@ impl ObjectLedger {
         let existing = tx
             .query_opt(&format!("SELECT kind FROM {} WHERE owner=$1 AND object_id=$2", self.ledger()), &[&owner, &object_id])
             .await?
-            .map(|row| row.get::<_, String>(0));
+            .map(|row| row.try_get::<_, String>(0)).transpose()?;
         if existing.as_deref() == Some("MULTIPART") {
             return Err(Error::InvalidRequest);
         }
@@ -359,7 +359,7 @@ impl ObjectLedger {
                 &[&owner, &object_id, &part],
             )
             .await?
-            .get(0);
+            .try_get(0)?;
         // The upload's own row is excluded from the owner total and added back as its parts after the replacement.
         self.check_quota(tx, owner, object_id, own_parts.checked_add(bytes).ok_or(Error::QuotaExceeded)?, false).await?;
         tx.execute(
@@ -522,22 +522,23 @@ impl ObjectLedger {
             .await?;
         let mut due = Vec::with_capacity(rows.len());
         for row in rows {
-            let kind = match row.get::<_, String>(2).as_str() {
+            let kind = match row.try_get::<_, String>(2)?.as_str() {
                 "PUT" => Kind::Put,
-                _ => Kind::Multipart,
+                "MULTIPART" => Kind::Multipart,
+                _ => return Err(Error::InvalidRequest),
             };
-            let state = State::parse(&row.get::<_, String>(4)).ok_or(Error::InvalidRequest)?;
+            let state = State::parse(&row.try_get::<_, String>(4)?).ok_or(Error::InvalidRequest)?;
             due.push(Due {
-                owner: row.get(0),
-                object_id: row.get(1),
+                owner: row.try_get(0)?,
+                object_id: row.try_get(1)?,
                 kind,
-                upload_id: row.get(3),
+                upload_id: row.try_get(3)?,
                 state,
-                bytes: row.get(5),
-                version: row.get(6),
-                settling: row.get(7),
-                created_micros: row.get(8),
-                lease_micros: row.get(9),
+                bytes: row.try_get(5)?,
+                version: row.try_get(6)?,
+                settling: row.try_get(7)?,
+                created_micros: row.try_get(8)?,
+                lease_micros: row.try_get(9)?,
             });
         }
         Ok(due)
@@ -646,8 +647,8 @@ impl ObjectLedger {
             &format!("SELECT COALESCE(sum(bytes),0)::text,count(*) FROM {} WHERE owner=$1", self.ledger()),
             &[&owner],
         ).await?;
-        let bytes = row.get::<_, String>(0).parse::<u64>().map_err(|_| Error::InvalidRequest)?;
-        let objects = u64::try_from(row.get::<_, i64>(1)).map_err(|_| Error::InvalidRequest)?;
+        let bytes = row.try_get::<_, String>(0)?.parse::<u64>().map_err(|_| Error::InvalidRequest)?;
+        let objects = u64::try_from(row.try_get::<_, i64>(1)?).map_err(|_| Error::InvalidRequest)?;
         Ok(Usage { bytes, objects })
     }
 
@@ -726,7 +727,7 @@ impl ObjectLedger {
 
     /// Whether the one-time out-of-band seed from the deployment's active principal table has completed.
     pub async fn owner_seed_completed(&self, client: &Client) -> Result<bool, Error> {
-        Ok(client.query_one(&format!("SELECT EXISTS (SELECT 1 FROM {} WHERE singleton)", self.owner_seed()), &[]).await?.get(0))
+        Ok(client.query_one(&format!("SELECT EXISTS (SELECT 1 FROM {} WHERE singleton)", self.owner_seed()), &[]).await?.try_get(0)?)
     }
 
     /// Registers active principal owners once. The completion row and mappings commit together, and a transaction
@@ -754,7 +755,7 @@ impl ObjectLedger {
     }
 
     async fn owner_seed_completed_tx(&self, tx: &Transaction<'_>) -> Result<bool, Error> {
-        Ok(tx.query_one(&format!("SELECT EXISTS (SELECT 1 FROM {} WHERE singleton)", self.owner_seed()), &[]).await?.get(0))
+        Ok(tx.query_one(&format!("SELECT EXISTS (SELECT 1 FROM {} WHERE singleton)", self.owner_seed()), &[]).await?.try_get(0)?)
     }
 
     async fn register_in(&self, tx: &Transaction<'_>, owner: &str) -> Result<String, Error> {
@@ -767,7 +768,7 @@ impl ObjectLedger {
     /// The owner registered for a bucket prefix, if any.
     pub async fn owner_for_prefix(&self, client: &Client, owner_prefix: &str) -> Result<Option<String>, Error> {
         let row = client.query_opt(&format!("SELECT owner FROM {} WHERE owner_prefix=$1", self.owners()), &[&owner_prefix]).await?;
-        Ok(row.map(|row| row.get(0)))
+        Ok(row.map(|row| row.try_get(0)).transpose()?)
     }
 
     /// Takes up to `limit` registered owners whose scan is due and leases them for `lease_secs`, so concurrent instances
@@ -789,7 +790,7 @@ impl ObjectLedger {
                 &[&limit, &lease],
             )
             .await?;
-        Ok(rows.into_iter().map(|row| ScanTarget { owner: row.get(0), owner_prefix: row.get(1), continuation_token: row.get(2), lease_micros: row.get(3) }).collect())
+        rows.into_iter().map(|row| Ok(ScanTarget { owner: row.try_get(0)?, owner_prefix: row.try_get(1)?, continuation_token: row.try_get(2)?, lease_micros: row.try_get(3)? })).collect()
     }
 
     /// The owner's rows as they are now. Taken before a listing is requested and handed back to `apply_scan_page`, which
@@ -805,10 +806,10 @@ impl ObjectLedger {
             created: HashMap::with_capacity(rows.len()),
         };
         for row in rows {
-            let id: String = row.get(0);
-            let state = State::parse(&row.get::<_, String>(1)).ok_or(Error::InvalidRequest)?;
-            snapshot.created.insert(id.clone(), row.get(4));
-            snapshot.rows.insert(id, (state, row.get(2), row.get(3)));
+            let id: String = row.try_get(0)?;
+            let state = State::parse(&row.try_get::<_, String>(1)?).ok_or(Error::InvalidRequest)?;
+            snapshot.created.insert(id.clone(), row.try_get(4)?);
+            snapshot.rows.insert(id, (state, row.try_get(2)?, row.try_get(3)?));
         }
         Ok(snapshot)
     }
@@ -988,9 +989,9 @@ impl ObjectLedger {
                 }
                 continue;
             };
-            let (kind, state, bytes, version): (String, String, i64, i64) = (row.get(0), row.get(1), row.get(2), row.get(3));
+            let (kind, state, bytes, version): (String, String, i64, i64) = (row.try_get(0)?, row.try_get(1)?, row.try_get(2)?, row.try_get(3)?);
             let state = State::parse(&state).ok_or(Error::InvalidRequest)?;
-            let created: i64 = row.get(4);
+            let created: i64 = row.try_get(4)?;
             if kind == "MULTIPART" && state == State::Pending {
                 // Its parts decide its size; completion or abort resolves it. One such key must not stop the page.
                 report.skipped_multipart += 1;
@@ -1051,8 +1052,8 @@ impl ObjectLedger {
                 &[&owner, &except, &extra, &(self.max_bytes as i64)],
             )
             .await?;
-        let over_bytes: bool = row.get(0);
-        let objects = u64::try_from(row.get::<_, i64>(1)).map_err(|_| Error::InvalidRequest)?;
+        let over_bytes: bool = row.try_get(0)?;
+        let objects = u64::try_from(row.try_get::<_, i64>(1)?).map_err(|_| Error::InvalidRequest)?;
         let count = objects.checked_add(u64::from(new_object)).ok_or(Error::QuotaExceeded)?;
         if over_bytes || (new_object && count > self.max_objects as u64) {
             return Err(Error::QuotaExceeded);
