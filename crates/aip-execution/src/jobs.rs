@@ -79,7 +79,7 @@ impl Store {
             )
             .await?;
         let run_id = if let Some(row) = inserted {
-            row.get::<_, Uuid>(0)
+            row.try_get::<_, Uuid>(0)?
         } else {
             let row = client
                 .query_one(
@@ -92,16 +92,16 @@ impl Store {
                 .await?;
             // max_attempts is server retry policy, not part of the request. An operator changing it must
             // not turn a provider's webhook redelivery into a conflict; the stored run keeps its own.
-            let same = row.get::<_, String>(1) == input_digest
-                && row.get::<_, String>(2) == new.implementation
-                && row.get::<_, i64>(3) == new.actor
-                && row.get::<_, i64>(4) == new.timeout_ms
-                && row.get::<_, i64>(6) == new.ttl_ms
-                && row.get::<_, i64>(7) == new.delay_ms;
+            let same = row.try_get::<_, String>(1)? == input_digest
+                && row.try_get::<_, String>(2)? == new.implementation
+                && row.try_get::<_, i64>(3)? == new.actor
+                && row.try_get::<_, i64>(4)? == new.timeout_ms
+                && row.try_get::<_, i64>(6)? == new.ttl_ms
+                && row.try_get::<_, i64>(7)? == new.delay_ms;
             if !same {
                 return Err(Error::IdempotencyConflict);
             }
-            row.get(0)
+            row.try_get(0)?
         };
         self.status(client, &run_id.to_string(), &new.owner).await?.ok_or_else(|| Error::Database("inserted job disappeared".into()))
     }
@@ -229,7 +229,7 @@ impl Store {
             .await?;
         match row {
             None => Ok(None),
-            Some(row) => match row.get::<_, String>(0).as_str() {
+            Some(row) => match row.try_get::<_, String>(0)?.as_str() {
                 JOB_STATE_QUEUED => Ok(Some(JOB_STATE_QUEUED)),
                 "FAILED" => Ok(Some("FAILED")),
                 _ => Err(Error::Database("unexpected retry state".into())),
@@ -264,7 +264,7 @@ impl Store {
                 &[&lease.run_id, &lease.epoch, &lease.worker, &lease.owner],
             )
             .await?;
-        Ok(row.get(0))
+        Ok(row.try_get(0)?)
     }
 
     pub async fn acknowledge_cancel(&self, client: &impl GenericClient, lease: &Lease) -> Result<bool, Error> {
@@ -361,7 +361,7 @@ impl Store {
                 &[],
             )
             .await?;
-        Ok(rows.into_iter().map(|row| row.get(0)).collect())
+        Ok(rows.into_iter().map(|row| row.try_get(0)).collect::<Result<Vec<_>, _>>()?)
     }
 
     /// Operator view across every owner, newest first. It never returns input, output or grant
@@ -389,22 +389,22 @@ impl Store {
                 &[&state, &operation, &limit],
             )
             .await?;
-        Ok(rows
+        rows
             .into_iter()
-            .map(|row| RunSummary {
-                id: row.get::<_, Uuid>(0).to_string(),
-                owner: row.get(1),
-                operation: row.get(2),
-                key: row.get(3),
-                state: row.get(4),
-                attempt: row.get(5),
-                max_attempts: row.get(6),
-                error: row.get(7),
-                created_at: row.get(8),
-                result_expires_at: row.get(9),
-                redrivable: row.get(10),
-            })
-            .collect())
+            .map(|row| Ok(RunSummary {
+                id: row.try_get::<_, Uuid>(0)?.to_string(),
+                owner: row.try_get(1)?,
+                operation: row.try_get(2)?,
+                key: row.try_get(3)?,
+                state: row.try_get(4)?,
+                attempt: row.try_get(5)?,
+                max_attempts: row.try_get(6)?,
+                error: row.try_get(7)?,
+                created_at: row.try_get(8)?,
+                result_expires_at: row.try_get(9)?,
+                redrivable: row.try_get(10)?,
+            }))
+            .collect()
     }
 
     /// Puts a FAILED run back in the queue as the same run, the way an operator redrives a dead
@@ -428,23 +428,23 @@ impl Store {
         else {
             return Ok(Redrive::NotFound);
         };
-        if row.get::<_, String>(0) != "FAILED" {
+        if row.try_get::<_, String>(0)? != "FAILED" {
             return Ok(Redrive::NotFailed);
         }
-        if !row.get::<_, bool>(2) {
+        if !row.try_get::<_, bool>(2)? {
             return Ok(Redrive::Expired);
         }
-        if row.get::<_, String>(1) != deployment {
+        if row.try_get::<_, String>(1)? != deployment {
             return Ok(Redrive::DeploymentChanged);
         }
-        let timeout: i64 = row.get(3);
-        let attempts: i32 = row.get(4);
+        let timeout: i64 = row.try_get(3)?;
+        let attempts: i32 = row.try_get(4)?;
         if !(1..=MAX_TIMEOUT_MS).contains(&timeout) || !(1..=MAX_ATTEMPTS).contains(&attempts) {
             return Err(Error::Database("invalid persisted job retry policy".into()));
         }
         let budget = run_budget_ms(timeout, attempts, 0);
-        let epoch: i64 = row.get(5);
-        let expiry: String = row.get(6);
+        let epoch: i64 = row.try_get(5)?;
+        let expiry: String = row.try_get(6)?;
         // A GenericClient may be a plain Client, so the SELECT lock alone
         // does not protect the next statement. Fence the observed failure.
         let changed = client
@@ -472,13 +472,17 @@ impl Store {
                 &[&id],
             )
             .await?;
-        match current {
-            None => Ok(Redrive::NotFound),
-            Some(row) if row.get::<_, String>(0) != "FAILED" => Ok(Redrive::NotFailed),
-            Some(row) if !row.get::<_, bool>(2) => Ok(Redrive::Expired),
-            Some(row) if row.get::<_, String>(1) != deployment => Ok(Redrive::DeploymentChanged),
-            Some(_) => Err(Error::Database("job failure changed during redrive".into())),
+        let Some(row) = current else { return Ok(Redrive::NotFound) };
+        if row.try_get::<_, String>(0)? != "FAILED" {
+            return Ok(Redrive::NotFailed);
         }
+        if !row.try_get::<_, bool>(2)? {
+            return Ok(Redrive::Expired);
+        }
+        if row.try_get::<_, String>(1)? != deployment {
+            return Ok(Redrive::DeploymentChanged);
+        }
+        Err(Error::Database("job failure changed during redrive".into()))
     }
 }
 
@@ -554,10 +558,15 @@ pub struct Run {
 
 impl Run {
     fn from_row(row: tokio_postgres::Row) -> Result<Self, Error> {
-        let id: Uuid = row.get(0);
-        let output: Option<Value> = row.get(4);
-        let error: Option<String> = row.get(5);
-        Ok(Self { id: id.to_string(), operation: row.get(1), state: row.get(2), attempt: row.get(3), output, error })
+        let id: Uuid = row.try_get(0)?;
+        let output: Option<Value> = row.try_get(4)?;
+        let error: Option<String> = row.try_get(5)?;
+        let state: String = row.try_get(2)?;
+        let attempt: i32 = row.try_get(3)?;
+        if !STATES.contains(&state.as_str()) || !(0..=MAX_ATTEMPTS).contains(&attempt) {
+            return Err(Error::Database("invalid persisted job lifecycle".into()));
+        }
+        Ok(Self { id: id.to_string(), operation: row.try_get(1)?, state, attempt, output, error })
     }
 }
 
@@ -570,8 +579,8 @@ pub struct JobResult {
 
 impl JobResult {
     fn from_row(row: tokio_postgres::Row) -> Result<Self, Error> {
-        let id: Uuid = row.get(0);
-        Ok(Self { id: id.to_string(), operation: row.get(1), output: row.get(2) })
+        let id: Uuid = row.try_get(0)?;
+        Ok(Self { id: id.to_string(), operation: row.try_get(1)?, output: row.try_get(2)? })
     }
 }
 
@@ -596,20 +605,20 @@ pub struct Lease {
 impl Lease {
     fn from_row(row: tokio_postgres::Row) -> Result<Self, Error> {
         Ok(Self {
-            run_id: row.get(0),
-            epoch: row.get(1),
-            worker: row.get(2),
-            owner: row.get(3),
-            actor: row.get(4),
-            grant: row.get(5),
-            operation: row.get(6),
-            contract: row.get(7),
-            deployment: row.get(8),
-            implementation: row.get(9),
-            input: row.get(10),
-            attempt: row.get(11),
-            run_deadline: row.get(12),
-            trace_id: row.get(13),
+            run_id: row.try_get(0)?,
+            epoch: row.try_get(1)?,
+            worker: row.try_get(2)?,
+            owner: row.try_get(3)?,
+            actor: row.try_get(4)?,
+            grant: row.try_get(5)?,
+            operation: row.try_get(6)?,
+            contract: row.try_get(7)?,
+            deployment: row.try_get(8)?,
+            implementation: row.try_get(9)?,
+            input: row.try_get(10)?,
+            attempt: row.try_get(11)?,
+            run_deadline: row.try_get(12)?,
+            trace_id: row.try_get(13)?,
         })
     }
 }
