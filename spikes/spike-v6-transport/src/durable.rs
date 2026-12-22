@@ -693,17 +693,17 @@ async fn relay_outbox(rt: &Runtime, facts: &Value, wire: IdWire, start: usize) -
                 .map_err(db_error)?;
             db.release().await.map_err(db_error)?;
             for row in rows {
-                let id: i64 = row.get(0);
+                let id: i64 = row.try_get(0).map_err(db_error)?;
                 let event = json!({
                     "id": id.to_string(),
                     "topic": handler.topic,
-                    "source": row.get::<_, String>(1),
-                    "sourceId": row.get::<_, Option<String>>(2),
-                    "recipientId": row.get::<_, Option<String>>(3),
-                    "createdAt": row.get::<_, String>(4),
+                    "source": row.try_get::<_, String>(1).map_err(db_error)?,
+                    "sourceId": row.try_get::<_, Option<String>>(2).map_err(db_error)?,
+                    "recipientId": row.try_get::<_, Option<String>>(3).map_err(db_error)?,
+                    "createdAt": row.try_get::<_, String>(4).map_err(db_error)?,
                 });
                 let input = json!({"event": event.to_string()});
-                let created_us: i64 = row.get(5);
+                let created_us: i64 = row.try_get(5).map_err(db_error)?;
                 let key = crate::triggers::outbox_key(id, created_us);
                 if let Err(code) =
                     submit_as_service(rt, facts, wire, &handler.principal, &handler.operation, &input, &key, Some((&infra, id, created_us))).await
