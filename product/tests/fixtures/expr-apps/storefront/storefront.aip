@@ -29,20 +29,20 @@ resource Product {
 }
 
 resource Order {
-  fields { id: Id; owner: Member; total: Int(0..1000000000); paid: Int(0..1000000000); state: OrderState }
+  fields { id: Id; owner: Member; total: Int(0..1000000000); paid: Int(0..1000000000); state: OrderState; reserved: Bool }
   rows read when owner = actor or isStaff(actor) or isGateway(actor)
-  transition setTotal { allow owner = actor; from state = PLACED and total = 0; patch total }
-  transition pay { input { amount: Int(1..1000000000) }; allow isGateway(actor); from state = PLACED and total = input.amount; to state = PAID, paid = paid + input.amount }
+  transition setTotal { allow owner = actor; from state = PLACED and reserved = false and total = 0; patch total; to reserved = true }
+  transition pay { input { amount: Int(1..1000000000) }; allow isGateway(actor); from state = PLACED and reserved = true and total = input.amount; to state = PAID, paid = paid + input.amount }
   transition ship { allow isStaff(actor); from state = PAID; to state = SHIPPED }
-  transition cancel { allow owner = actor or isStaff(actor); from state = PLACED or state = PAID; to state = CANCELLED }
+  transition cancel { allow owner = actor or isStaff(actor); from reserved = true and (state = PLACED or state = PAID); to state = CANCELLED }
   expose read {
-    select id, owner, total, paid, state
+    select id, owner, total, paid, state, reserved
     filter id.eq, state.eq, owner.eq
     sort id
     traverse OrderLine via OrderLine.order { select id, qty, unitPrice, product; sort id; limit 50 }
     budget { rows 50; depth 2; deadline 1s; cost 600 }
   }
-  expose create { allow owner = actor and total = 0 and paid = 0 and state = PLACED; fields owner, total, paid, state }
+  expose create { allow owner = actor and total = 0 and paid = 0 and state = PLACED and reserved = false; fields owner, total, paid, state, reserved }
   expose apply setTotal { target id; bulk maxRows 1; internal }
   expose apply pay { target id; bulk maxRows 1 }
   expose apply ship { target id; bulk maxRows 1 }
@@ -78,7 +78,7 @@ resource OrderLine {
   fields { id: Id; order: Order; product: Product; qty: Int(1..1000); unitPrice: Int(0..1000000) }
   rows read when order.owner = actor or isStaff(actor)
   expose read { select id, order, product, qty, unitPrice; filter order.eq; sort id; budget { rows 100; depth 1; deadline 1s; cost 200 } }
-  expose create { allow order.owner = actor and order.state = PLACED and order.total = 0 and unitPrice = product.price; fields order, product, qty, unitPrice }
+  expose create { allow order.owner = actor and order.state = PLACED and order.reserved = false and order.total = 0 and unitPrice = product.price; fields order, product, qty, unitPrice }
 }
 
 resource Payment {
