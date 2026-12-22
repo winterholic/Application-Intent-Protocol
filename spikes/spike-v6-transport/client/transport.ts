@@ -231,9 +231,10 @@ function validWriteResponse(res: any, wire?: IdWireKind, extensionWrite = false,
   // A successful bundle/compose has a different result shape from an apply.
   // Validate the operation order and cardinalities against the request, not merely
   // a partition of whatever rows happened to arrive in the response.
-  if (atomic || composed || res.applied !== undefined || res.created !== undefined) {
+  if (atomic || composed || res.applied !== undefined || res.created !== undefined || res.ops !== undefined) {
     if ((!atomic && !composed) || !Array.isArray(res.applied) || !Array.isArray(res.created)) return false;
     const operations = atomic ? request.atomic : [request];
+    if (operations.length === 0) return false;
     const spans = res.ops;
     if (spans !== undefined && (!atomic || !Array.isArray(spans) || spans.length !== operations.length)) return false;
     if (atomic && spans === undefined && operations.some((op: any) => typeof op?.compose === "string")) return false;

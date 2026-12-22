@@ -137,3 +137,20 @@ test("a visible created target must bind the following apply receipt to that exa
   }
   await assert.rejects(connect(result).apply({atomic:[request.atomic[0],{apply:"Account.touch",target:{created:0}}]},{key:"wrong-resource",retries:0}),WriteUnsettled);
 });
+
+test("a standalone apply cannot settle with bundle-only receipt fields", async () => {
+  const request = {apply:"Product.take",target:{ids:["7"]},input:{qty:1}};
+  const good = {ok:true,tags:["Product"],changed:["7"],unchanged:[]};
+  for (const extra of [{applied:[]},{created:[]},{ops:[]},{ops:null}]) {
+    const client = connect({...good,...extra});
+    await assert.rejects(client.apply(request,{key:"shape",retries:0}),WriteUnsettled);
+    assert.equal(client.pending().length,1);
+  }
+  assert.equal((await connect(good).apply(request,{key:"valid",retries:0})).ok,true);
+});
+
+test("an empty atomic request cannot be attested by an empty success receipt", async () => {
+  const client = connect({ok:true,tags:[],applied:[],created:[],ops:[]});
+  await assert.rejects(client.apply({atomic:[]},{key:"empty",retries:0}),WriteUnsettled);
+  assert.equal(client.pending().length,1);
+});

@@ -1384,6 +1384,20 @@ class PythonSdkTest(unittest.TestCase):
                 client.bundle([operations[0], {"apply": "Task.archive", "target": {"created": reference}}],
                               key=f"bad-ref-{reference}", retries=0)
 
+    def test_standalone_apply_rejects_bundle_only_receipt_fields(self):
+        request = {"apply": "Event.mark", "target": {"ids": ["1"]}}
+        good = {"ok": True, "tags": ["Event"], "changed": ["1"], "unchanged": []}
+        for extra in ({"applied": []}, {"created": []}, {"ops": []}, {"ops": None}):
+            with self.subTest(extra=extra):
+                server = FakeServer()
+                server.script("/apply", {**good, **extra}, good)
+                client = connect("http://aip", "t1", FP, transport=server)
+                with self.assertRaises(WriteUnsettled):
+                    client.apply(request, key="shape", retries=0)
+                self.assertEqual(client.pending(), ["shape"])
+                self.assertTrue(client.apply(request, key="shape", retries=0)["ok"])
+                self.assertEqual(client.pending(), [])
+
     def test_operation_json_matches_the_worker_and_ts_domain(self):
         from aip_sdk import validate_operation_output
         fields = {"x": {"type": "Json", "nullable": False}}

@@ -541,6 +541,9 @@ def _well_formed_write_success(response: dict, request: dict) -> bool:
     if isinstance(request.get("extension"), str):
         return isinstance(response.get("output"), dict)
     if isinstance(request.get("apply"), str):
+        # Bundle-only fields cannot attest a standalone apply result.
+        if any(field in response for field in ("applied", "created", "ops")):
+            return False
         target = request.get("target")
         return _well_formed_applied_ids(response, target.get("ids") if isinstance(target, dict) else None)
     return False
