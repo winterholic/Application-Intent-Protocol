@@ -588,7 +588,19 @@ async fn mysql_job_status_keeps_uncertainty_after_expiry_and_id_normalization() 
         "UPDATE `{}`.aip_jobs SET error='WIRE.COMMIT_UNKNOWN',result_expires_at=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 1 SECOND) WHERE id='{id}'",
         fixture.meta
     )).await.unwrap();
+    // ascii_bin is PAD SPACE: a noncanonical terminal-looking state can
+    // compare equal to FAILED under SQL collation. Retention must not erase it.
+    for (key, state) in [("c", "FAILED "), ("d", "FAILED")] {
+        fixture.setup.exec_drop(
+            format!("INSERT INTO `{}`.aip_effects(run_id,effect_key,request_digest,state,result) VALUES(?,?,?,?,JSON_OBJECT('code','WIRE.BAD_VALUE'))", fixture.meta),
+            (&id, key.repeat(64), "b".repeat(64), state),
+        ).await.unwrap();
+    }
     assert!(store.expire_payloads(&mut conn).await.unwrap().contains(&id));
+    assert_eq!(fixture.count(format!("SELECT COUNT(*) FROM `{}`.aip_effects WHERE run_id='{id}' AND CAST(state AS BINARY)='FAILED ' AND result IS NULL", fixture.meta)).await, 1);
+    assert_eq!(fixture.count(format!("SELECT COUNT(*) FROM `{}`.aip_effects WHERE run_id='{id}' AND CAST(state AS BINARY)='FAILED'", fixture.meta)).await, 0);
+    assert_eq!(fixture.count(format!("SELECT COUNT(*) FROM `{}`.aip_effects WHERE run_id='{id}' AND CAST(state AS BINARY)='UNKNOWN'", fixture.meta)).await, 1);
+    assert!(!store.expire_payloads(&mut conn).await.unwrap().contains(&id), "unknown state is retained without repeated cleanup");
     let status = rt.handle("/jobs/status", &json!({"id":alias}), &principal).await;
     assert_eq!(status["run"]["error"], "WIRE.COMMIT_UNKNOWN", "{status}");
     let cancelled = rt.handle("/jobs/cancel", &json!({"id":id}), &principal).await;
