@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmod, copyFile, lstat, mkdir, readFile, readdir, realpath, rm } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // This module is shipped verbatim in app packages. No source checkout or npm dependency is required.
@@ -76,6 +76,18 @@ function verifyContractMetadata(contract, build, sums) {
     }
     safePath(".", file.path);
     tracked.set(file.path, file);
+  }
+  if (app.extensions) {
+    for (const entrypoint of app.extensions.entrypoints) {
+      // Preserve manifest-supported relative aliases, but require the resolved
+      // entrypoint to remain inside its worker directory and be inventoried.
+      const normalized = posix.normalize(entrypoint);
+      if (posix.isAbsolute(entrypoint) || normalized === ".." || normalized.startsWith("../") ||
+          !tracked.has(`${app.extensions.directory}/${normalized}`)) {
+        fail("PACKAGE_METADATA", "worker 진입점이 앱 계약의 파일 목록에 없습니다");
+      }
+      safePath(".", `${app.extensions.directory}/${normalized}`);
+    }
   }
   for (const key of ["definition", "manifest"]) {
     const name = contract.packageLayout[key].slice(4);

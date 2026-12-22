@@ -277,3 +277,24 @@ test("contract digest metadata must be a string, not a coercible array", async t
   await f.seal();
   await assert.rejects(module.verifyPackage(f.root), {code:"PACKAGE_METADATA"});
 });
+
+test("worker entrypoints must resolve inside the declared directory to inventoried files", async t => {
+  const f = await fixture(t);
+  const reseal = async entrypoint => {
+    f.contract.app.extensions.entrypoints = [entrypoint];
+    const app = f.contract.app;
+    f.contract.contractDigest = createHash("sha256").update(JSON.stringify({
+      name: app.name, version: app.version, definition: app.definition, extensions: app.extensions, files: f.contract.files,
+    })).digest("hex");
+    f.build.contract_digest = f.contract.contractDigest;
+    await f.put("APP_CONTRACT.json", f.contract);
+    await f.put("BUILD.json", f.build);
+    await f.seal();
+  };
+  for (const entrypoint of ["missing.mjs", "../app.aip", "/event.mjs", "nested/../../app.aip"]) {
+    await reseal(entrypoint);
+    await assert.rejects(module.verifyPackage(f.root), {code:"PACKAGE_METADATA"});
+  }
+  await reseal("./event.mjs");
+  assert.equal((await module.verifyPackage(f.root)).contract.app.extensions.entrypoints[0], "./event.mjs");
+});
