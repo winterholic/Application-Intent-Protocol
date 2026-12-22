@@ -89,12 +89,14 @@ pub(crate) fn redact_json_reason(full: &str) -> String {
     if let Some(rest) = msg.strip_prefix("invalid type: ").or_else(|| msg.strip_prefix("invalid value: ")) {
         // `invalid type: string "abc", expected u64` -> `invalid type: string, expected u64`
         let kind = rest.split([' ', ',']).next().unwrap_or("");
-        let expected = rest.split_once(", expected ").map_or("", |(_, x)| x);
+        // The rejected string can itself contain ", expected ". The actual
+        // Serde expectation follows the quoted value, not its first occurrence.
+        let expected = rest.rsplit_once(", expected ").map_or("", |(_, x)| x);
         let label = if msg.starts_with("invalid type") { "invalid type" } else { "invalid value" };
         return format!("{label}: {kind}, expected {expected}");
     }
     // The value of an unknown variant is what was typed; the list of the accepted ones is what repairs it.
-    if let Some((_, accepted)) = msg.strip_prefix("unknown variant ").and_then(|rest| rest.split_once(", expected ")) {
+    if let Some((_, accepted)) = msg.strip_prefix("unknown variant ").and_then(|rest| rest.rsplit_once(", expected ")) {
         return format!("unknown variant, expected {accepted}");
     }
     if structural.iter().any(|p| msg.starts_with(p)) {

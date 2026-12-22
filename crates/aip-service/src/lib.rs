@@ -2371,6 +2371,8 @@ mod managed_config_tests {
             format!("{{\"schema\":\"app\",\"wire\":\"{secret}\"}}"),
             format!("{{\"schema\":\"app\",\"auth\":\"{secret}\"}}"),
             format!("{{\"schema\":\"app\",\"object_transfer_lifetime_ms\":\"{secret}\"}}"),
+            format!("{{\"schema\":\"app\",\"object_transfer_lifetime_ms\":\"wrong, expected {secret}\"}}"),
+            format!("{{\"schema\":\"app\",\"wire\":\"wrong, expected {secret}\"}}"),
         ] {
             let message = config_error(&text);
             assert!(!message.contains(secret), "{text}: {message}");
@@ -2383,6 +2385,14 @@ mod managed_config_tests {
         assert_eq!(
             redact_json_reason("invalid value: string \"abc\", expected a socket address at line 1 column 9"),
             "invalid value: string, expected a socket address"
+        );
+        assert_eq!(
+            redact_json_reason("invalid type: string \"wrong, expected PRIVATE_VALUE\", expected u64 at line 1 column 9"),
+            "invalid type: string, expected u64"
+        );
+        assert_eq!(
+            redact_json_reason("unknown variant `wrong, expected PRIVATE_VALUE`, expected `safe` or `decimal` at line 1 column 9"),
+            "unknown variant, expected `safe` or `decimal`"
         );
         assert_eq!(redact_json_reason("missing field `schema` at line 1 column 2"), "missing field `schema`");
         assert_eq!(redact_json_reason("invalid socket address syntax at line 2 column 5"), "a value is not accepted");
