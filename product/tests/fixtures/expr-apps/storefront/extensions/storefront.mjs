@@ -35,7 +35,7 @@ export async function checkout(input, ctx) {
     await ctx.data.apply("Product", "take", [item.product], undefined, undefined, undefined, { qty: item.qty });
     total += item.qty * byId.get(item.product).price;
   }
-  const order = await ctx.data.create("Order", { owner: input.owner, total: 0, paid: 0, state: "PLACED" });
+  const order = await ctx.data.create("Order", { owner: input.owner, total: 0, paid: 0, state: "PLACED", reserved: false });
   for (const item of sorted) {
     await ctx.data.create("OrderLine", { order, product: item.product, qty: item.qty, unitPrice: byId.get(item.product).price });
   }
@@ -43,7 +43,7 @@ export async function checkout(input, ctx) {
   return { id: order, total, lines: sorted.length };
 }
 
-// 취소: 주문을 CANCELLED로 바꾸고, 그 주문 줄 수량만큼 재고를 돌려준다. 전부 한 트랜잭션이라 취소 전이가 거절되면(이미 취소·발송됨, 동시 취소의 패자)
+// 취소: 내부 setTotal로 예약이 확정된 주문만 CANCELLED로 바꾸고, 그 주문 줄 수량만큼 재고를 돌려준다. 전부 한 트랜잭션이라 취소 전이가 거절되면(이미 취소·발송됨, 동시 취소의 패자)
 // 먼저 돌려준 재고도 함께 롤백된다. 취소를 앞에 두는 것은 거절을 빨리 알기 위해서다.
 export async function cancelAndRestock(input, ctx) {
   await ctx.data.apply("Order", "cancel", [input.order]);
