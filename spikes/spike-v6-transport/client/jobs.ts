@@ -124,7 +124,10 @@ function validateStatus(value: unknown, response: unknown): asserts value is Job
   const status = job.status ?? job.state;
   if (!validJobId(job.id) || typeof status !== "string" || !JOB_STATUSES.has(status as JobStatus) ||
       (job.state !== undefined && job.status !== undefined && job.state !== job.status) ||
-      typeof job.operation !== "string" || job.error != null && (typeof job.error !== "string" || job.error.length > 256) || !Number.isSafeInteger(job.attempt) || (job.attempt as number) < 0) {
+      !validText(job.operation) || !job.operation.trim() ||
+      (job.error != null && (!validText(job.error, 256) || !job.error.trim())) ||
+      (status === "SUCCEEDED" && job.error != null) ||
+      !Number.isSafeInteger(job.attempt) || (job.attempt as number) < 0) {
     throw failure("CLIENT.PROTOCOL_ERROR", "job 상태 응답이 잘못되었습니다", response);
   }
 }
