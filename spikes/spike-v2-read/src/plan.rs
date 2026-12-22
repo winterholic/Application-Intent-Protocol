@@ -378,8 +378,17 @@ pub fn plan_operation_authorization_in(
             return rej("WIRE.BAD_VALUE", "operation에 선언되지 않은 입력");
         }
     }
+    let mut seen = std::collections::HashSet::new();
     for field in declared {
-        let (name, ty) = (field[0].as_str().unwrap(), field[1].as_str().unwrap());
+        let entry = field.as_array().filter(|entry| entry.len() == 3)
+            .ok_or_else(|| internal("invalid operation input descriptor".into()))?;
+        let name = entry[0].as_str().filter(|name| !name.is_empty())
+            .ok_or_else(|| internal("invalid operation input name".into()))?;
+        let ty = entry[1].as_str().filter(|ty| !ty.is_empty())
+            .ok_or_else(|| internal("invalid operation input type".into()))?;
+        if !seen.insert(name) {
+            return Err(internal("duplicate operation input descriptor".into()));
+        }
         let value = given.get(name).ok_or(Reject { code: "WIRE.BAD_VALUE", msg: "operation 입력 누락".into() })?;
         crate::scalar::validate_range(field, value, "WIRE.BAD_VALUE")?;
         let bound = if value.is_null() && ty.ends_with('?') {
@@ -602,8 +611,9 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
         }
     }
     // 같은 조건을 반복하면 요청 크기만 커진다. 허용 목록 항목당 한 번만 받는다(R2B-03).
-    if !ex["filter"].as_array().unwrap().iter().any(|x| x == &json!(key)) {
-        let allowed = allowed_names(ex["filter"].as_array().unwrap().iter().filter_map(Value::as_str));
+    let allowed_filters = ex["filter"].as_array().ok_or_else(|| internal("invalid exposed filter descriptors".into()))?;
+    if !allowed_filters.iter().any(|x| x == &json!(key)) {
+        let allowed = allowed_names(allowed_filters.iter().filter_map(Value::as_str));
         return rej("WIRE.FILTER_NOT_ALLOWED", format!("`{key}` 필터는 계약에 없음(선택 가능 여부와 별개). 허용: {allowed}"));
     }
     // facts가 sema를 거치지 않고 들어와도, 정책으로 가려지는 값이 filter 결과 유무로 새지 않게 막는다.
@@ -628,8 +638,8 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
         *aggregate_filters += 1;
         return Ok((key, format!("({expr} {sop} {param})")));
     }
-    let fty = rf["fields"][field]["ty"].as_str().unwrap();
-    let base_col = column(facts, res, field).unwrap();
+    let fty = rf["fields"][field]["ty"].as_str().ok_or_else(|| internal("filter field type missing".into()))?;
+    let base_col = column(facts, res, field).ok_or_else(|| internal("filter column missing".into()))?;
     let col = if rf["fields"][field].get("encrypted").is_some() { format!("{base_col}__bidx") } else { base_col };
     let tcol = cx.qualified(t, &col);
     let raw = fo.get("value").unwrap_or(&Value::Null);
