@@ -2198,18 +2198,17 @@ fn require_built_features_mode(config: &Config, gate: Gate) -> Result<(), Value>
     let adapter = resolve_database_adapter(config)?;
 
     // Resolution already checked both configured connection strings.
-    let has_mysql_url = adapter == "mysql" || adapter == "mariadb";
+    let wants_mysql = adapter == "mysql" || adapter == "mariadb";
 
     #[cfg(not(feature = "mysql"))]
     {
-        if adapter == "mysql" || adapter == "mariadb" || has_mysql_url {
+        if wants_mysql {
             return Err(error("DB_ADAPTER_FEATURE_DISABLED", "MySQL/MariaDB adapter를 사용하려면 mysql feature로 빌드해야 함"));
         }
     }
 
     #[cfg(feature = "mysql")]
     {
-        let wants_mysql = adapter == "mysql" || adapter == "mariadb" || has_mysql_url;
         // The MySQL runtime gate lets MySQL through; MariaDB stays refused until its own compatibility gate passes.
         if gate == Gate::MysqlRuntime && wants_mysql {
             let mariadb = adapter == "mariadb"
@@ -2233,7 +2232,7 @@ fn require_built_features_mode(config: &Config, gate: Gate) -> Result<(), Value>
     }
 
     let _ = adapter;
-    let _ = has_mysql_url;
+    let _ = wants_mysql;
     let _ = gate;
     let _ = config;
     Ok(())
