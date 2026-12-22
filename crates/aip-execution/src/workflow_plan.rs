@@ -41,6 +41,24 @@ pub struct Decision<'a> {
     pub blocked: Vec<&'a str>,
 }
 
+/// Read-only explanation of one valid snapshot. These groups do not persist
+/// state, reserve capacity, authorize retries or attest a worker has stopped.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Progress<'a> {
+    pub decision: Decision<'a>,
+    pub running: Vec<&'a str>,
+    pub unknown: Vec<&'a str>,
+    /// Pending nodes with an unresolved ancestor (unless a failed ancestor blocks them).
+    pub waiting_on_unknown: Vec<&'a str>,
+    /// Pending nodes whose dependencies have not all succeeded yet.
+    pub waiting_on_dependency: Vec<&'a str>,
+    /// Eligible nodes omitted from the deterministic ready batch by the capacity bound.
+    pub capacity_deferred: Vec<&'a str>,
+    /// All remaining pending nodes are blocked and no execution is running or unknown.
+    /// This is graph quiescence only, not a durable workflow completion receipt.
+    pub quiescent: bool,
+}
+
 #[derive(Debug)]
 pub struct Plan {
     steps: BTreeMap<String, BTreeSet<String>>,
@@ -95,6 +113,10 @@ impl Plan {
     /// Pure decision from a complete durable snapshot. Unknown outcomes cannot
     /// unlock descendants or be treated as confirmed failures.
     pub fn decide(&self, states: &BTreeMap<String, State>) -> Result<Decision<'_>, Error> {
+        Ok(self.inspect(states)?.decision)
+    }
+
+    pub fn inspect(&self, states: &BTreeMap<String, State>) -> Result<Progress<'_>, Error> {
         if states.len() != self.steps.len() || self.steps.keys().any(|id| !states.contains_key(id)) {
             return Err(Error::InvalidState);
         }
@@ -104,8 +126,14 @@ impl Plan {
         }
         let mut remaining = self.parallel - active;
         let mut failed = BTreeSet::new();
+        let mut uncertain = BTreeSet::new();
         let mut ready = Vec::new();
         let mut blocked = Vec::new();
+        let mut running = Vec::new();
+        let mut unknown = Vec::new();
+        let mut waiting_on_unknown = Vec::new();
+        let mut waiting_on_dependency = Vec::new();
+        let mut capacity_deferred = Vec::new();
         for id in &self.order {
             let state = states[id];
             let deps = &self.steps[id];
@@ -119,12 +147,44 @@ impl Plan {
                 if state == State::Pending {
                     blocked.push(id.as_str());
                 }
-            } else if state == State::Pending && remaining > 0 && deps.iter().all(|dep| states[dep] == State::Succeeded) {
-                ready.push(id.as_str());
-                remaining -= 1;
+            } else {
+                match state {
+                    State::Running => running.push(id.as_str()),
+                    State::Unknown => {
+                        uncertain.insert(id.clone());
+                        unknown.push(id.as_str());
+                    }
+                    State::Pending if deps.iter().any(|dep| uncertain.contains(dep)) => {
+                        uncertain.insert(id.clone());
+                        waiting_on_unknown.push(id.as_str());
+                    }
+                    State::Pending if !deps.iter().all(|dep| states[dep] == State::Succeeded) => {
+                        waiting_on_dependency.push(id.as_str());
+                    }
+                    State::Pending if remaining > 0 => {
+                        ready.push(id.as_str());
+                        remaining -= 1;
+                    }
+                    State::Pending => capacity_deferred.push(id.as_str()),
+                    _ => {}
+                }
             }
         }
-        Ok(Decision { ready, blocked })
+        let quiescent = ready.is_empty()
+            && running.is_empty()
+            && unknown.is_empty()
+            && waiting_on_unknown.is_empty()
+            && waiting_on_dependency.is_empty()
+            && capacity_deferred.is_empty();
+        Ok(Progress {
+            decision: Decision { ready, blocked },
+            running,
+            unknown,
+            waiting_on_unknown,
+            waiting_on_dependency,
+            capacity_deferred,
+            quiescent,
+        })
     }
 }
 
@@ -170,6 +230,62 @@ mod tests {
         snapshot.insert("a".into(), Succeeded);
         snapshot.insert("b".into(), Succeeded);
         assert_eq!(plan.decide(&snapshot).unwrap().ready, ["join"]);
+    }
+
+    #[test]
+    fn progress_distinguishes_capacity_dependencies_and_unknown_outcomes() {
+        use State::*;
+        let plan = Plan::new(
+            &[
+                step("capture", &["reserve", "delivery"]),
+                step("delivery", &[]),
+                step("reserve", &[]),
+                step("receipt", &["capture"]),
+                step("export", &[]),
+                step("index", &[]),
+                step("join", &["index"]),
+            ],
+            1,
+        ).unwrap();
+        let mut snapshot = states(&[
+            ("capture", Pending), ("delivery", Unknown), ("reserve", Pending),
+            ("receipt", Pending), ("export", Pending), ("index", Pending), ("join", Pending),
+        ]);
+        let progress = plan.inspect(&snapshot).unwrap();
+        assert_eq!(progress.decision.ready, ["export"]);
+        assert_eq!(progress.capacity_deferred, ["index", "reserve"]);
+        assert_eq!(progress.unknown, ["delivery"]);
+        assert_eq!(progress.waiting_on_unknown, ["capture", "receipt"]);
+        assert_eq!(progress.waiting_on_dependency, ["join"]);
+        assert!(!progress.quiescent);
+        snapshot.insert("reserve".into(), Failed);
+        let progress = plan.inspect(&snapshot).unwrap();
+        assert_eq!(progress.decision.blocked, ["capture", "receipt"]);
+        assert!(progress.waiting_on_unknown.is_empty());
+        snapshot.insert("export".into(), Running);
+        let progress = plan.inspect(&snapshot).unwrap();
+        assert_eq!(progress.running, ["export"]);
+        assert!(progress.decision.ready.is_empty());
+        assert_eq!(progress.capacity_deferred, ["index"]);
+    }
+
+    #[test]
+    fn graph_quiescence_is_not_inferred_from_an_empty_ready_batch() {
+        use State::*;
+        let plan = Plan::new(&[step("root", &[]), step("child", &["root"])], 1).unwrap();
+        for state in [Running, Unknown] {
+            let snapshot = states(&[("root", state), ("child", Pending)]);
+            let progress = plan.inspect(&snapshot).unwrap();
+            assert!(progress.decision.ready.is_empty());
+            assert!(!progress.quiescent);
+        }
+        for state in [Failed, Cancelled] {
+            let snapshot = states(&[("root", state), ("child", Pending)]);
+            let progress = plan.inspect(&snapshot).unwrap();
+            assert_eq!(progress.decision.blocked, ["child"]);
+            assert!(progress.quiescent);
+        }
+        assert!(plan.inspect(&states(&[("root", Succeeded), ("child", Succeeded)])).unwrap().quiescent);
     }
 
     #[test]
