@@ -995,13 +995,17 @@ class Client:
         return output
 
     def _managed(self, path: str, body: dict) -> dict:
+        generation = self._session_generation
+        credential = self._token
         self._ensure_principal()
+        self._check_scope(generation)
         self._ensure_contract()
+        self._check_scope(generation)
         # Mutations can already have committed when a synchronous transport
         # reenters discovery. Check their receipt against the sent contract,
         # not whichever contract the client has adopted since then.
         fingerprint = self.contract_fingerprint
-        return self._checked(self._post(path, body), expect_contract=True, fingerprint=fingerprint)
+        return self._checked(self._post(path, body, token=credential), expect_contract=True, fingerprint=fingerprint)
 
     def _managed_read(self, path: str, body: dict, generation: int, *, operations: bool = False) -> dict:
         raw = self._scoped_read_reply(path, body, generation, operations=operations)
@@ -1021,8 +1025,11 @@ class Client:
         if operations:
             self._ensure_operations()
             self._check_scope(generation)
+        fingerprint = self.contract_fingerprint
         raw = self._post(path, body, token=credential)
         self._check_scope(generation)
+        if fingerprint != self.contract_fingerprint:
+            raise AipError("WIRE.CONTRACT_MISMATCH", "Read contract changed", _request_id(raw))
         return raw
 
 
@@ -1066,9 +1073,13 @@ class _Jobs:
             raise AipError("WIRE.BAD_VALUE", "Invalid job operation or input")
         # Validate and snapshot before any authentication or discovery request.
         snapshot = json.loads(_encode_request(input))
+        generation = self._client._session_generation
         self._client._ensure_principal()
+        self._client._check_scope(generation)
         self._client._ensure_contract()
+        self._client._check_scope(generation)
         self._client._ensure_operations()
+        self._client._check_scope(generation)
         descriptor = self._client._operations.get(operation)
         if descriptor is not None and descriptor.get("lifetime") == "sync":
             raise AipError("CLIENT.NOT_DURABLE", "Operation is not declared durable")
@@ -1084,8 +1095,11 @@ class _Jobs:
         if not _job_text(id):
             raise AipError("WIRE.BAD_VALUE", "Invalid job id")
         if generation is None:
+            started = self._client._session_generation
             self._client._ensure_principal()
+            self._client._check_scope(started)
             self._client._ensure_contract()
+            self._client._check_scope(started)
             # Discovery and renewal replace the catalog, never mutate it in
             # place. Preserve the dispatch-time validation for cancel receipts.
             operations = self._client._operations

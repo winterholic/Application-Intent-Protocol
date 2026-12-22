@@ -975,6 +975,27 @@ class PythonSdkTest(unittest.TestCase):
         self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
         self.assertEqual(sum(call[0] == "/capabilities" for call in server.calls), 1)
 
+    def test_managed_read_rejects_reentrant_contract_switch_even_when_reply_matches_new_contract(self):
+        server = FakeServer()
+        server.script("/capabilities", {"ok": True, "contractFingerprint": FP},
+                      {"ok": True, "contractFingerprint": OTHER})
+        server.script("/events/read", {"ok": True, "contractFingerprint": OTHER, "events": [], "cursor": "0"})
+
+        def transport(url, headers, body, timeout):
+            response = server(url, headers, body, timeout)
+            if url.endswith("/events/read"):
+                client.discover()
+            return response
+
+        client = connect("http://aip", "t1", transport=transport)
+        client.discover()
+        with self.assertRaises(AipError) as failure:
+            client.events.read("audit")
+        self.assertEqual(failure.exception.code, "WIRE.CONTRACT_MISMATCH")
+        self.assertEqual(client.contract_fingerprint, OTHER)
+        sent = [call for call in server.calls if call[0] == "/events/read"]
+        self.assertEqual(sent[0][1]["x-aip-contract"], FP)
+
     def test_cancel_receipt_uses_dispatch_catalog_after_renewal(self):
         for malformed in (False, True):
             with self.subTest(malformed=malformed):

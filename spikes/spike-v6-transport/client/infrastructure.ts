@@ -230,7 +230,7 @@ function plainRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isUuid(value: unknown): value is string {
-  return typeof value === "string" && UUID.test(value);
+  return typeof value === "string" && UUID.exec(value)?.[0] === value;
 }
 
 function isBoundedText(value: unknown, max: number, allowEmpty = false): value is string {
@@ -243,13 +243,13 @@ export function validContentType(value: unknown): value is string {
 }
 
 function validateObjectUrl(value: unknown): asserts value is string {
-  if (typeof value !== "string" || value.length > 8192 || value.includes("\r") || value.includes("\n")) protocolError();
+  if (typeof value !== "string" || value.length > 8192 || /[\u0000-\u0020\u007f-\u009f]/u.test(value)) protocolError();
   // `//host` and `/\host` are parsed as another origin by URL, so a "relative" value must be a plain absolute path.
   if (value.includes("\\") || value.startsWith("//") || !(value.startsWith("/") || /^https:\/\//i.test(value))) protocolError();
   try {
     const url = new URL(value, "https://managed.invalid");
     if (url.protocol !== "https:" && !(value.startsWith("/") && url.origin === "https://managed.invalid")) protocolError();
-    if (url.username || url.password) protocolError();
+    if (url.username || url.password || url.hash) protocolError();
   } catch {
     protocolError();
   }
@@ -261,11 +261,14 @@ function validateHeaders(value: unknown): Readonly<Record<string, string>> {
   if (value === undefined) return Object.freeze({});
   if (!plainRecord(value) || Object.keys(value).length > 32) protocolError();
   const headers: Record<string, string> = {};
+  const seen = new Set<string>();
   for (const [name, header] of Object.entries(value)) {
-    if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$/.test(name) || typeof header !== "string" || header.length > 4096 || /[\r\n\0]/.test(header)) protocolError();
+    if (/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$/.exec(name)?.[0] !== name || typeof header !== "string" || header.length > 4096 || /[\r\n\0]/.test(header)) protocolError();
     // A signed-request header list may carry content metadata, never credentials.
-    if (FORBIDDEN_SIGNED_HEADERS.has(name.toLowerCase())) protocolError();
-    headers[name.toLowerCase()] = header;
+    const lower = name.toLowerCase();
+    if (FORBIDDEN_SIGNED_HEADERS.has(lower) || seen.has(lower) || lower === "__proto__") protocolError();
+    seen.add(lower);
+    headers[lower] = header;
   }
   return Object.freeze(headers);
 }
@@ -294,13 +297,14 @@ function snapshotJson(value: unknown, maxBytes: number): unknown {
 }
 
 function validateQueue(value: unknown): asserts value is string {
-  if (typeof value !== "string" || !QUEUE.test(value)) badValue();
+  if (typeof value !== "string" || QUEUE.exec(value)?.[0] !== value) badValue();
 }
 
 function validateLease(value: unknown, queue: string): MessageLease {
   if (!plainRecord(value) || !isUuid(value.id) || !isBoundedText(value.owner, 512) || value.queue !== queue ||
       !isBoundedText(value.queue, 128) || !Number.isSafeInteger(value.deliveries) || (value.deliveries as number) < 1 ||
       !Number.isSafeInteger(value.max_deliveries) || (value.max_deliveries as number) < 1 || (value.max_deliveries as number) > 100 ||
+      (value.deliveries as number) > (value.max_deliveries as number) ||
       !Number.isSafeInteger(value.epoch) || (value.epoch as number) < 1 || !isUuid(value.token) || !isBoundedText(value.worker, 256) ||
       !isBoundedText(value.lease_until, 64) || !Number.isFinite(Date.parse(value.lease_until))) protocolError();
   const payload = snapshotJson(value.payload, MAX_PAYLOAD_BYTES);
@@ -330,6 +334,7 @@ function normalizeMessage(value: unknown, queue: string): Message {
   if (!plainRecord(value) || !isUuid(value.id) || !isBoundedText(value.owner, 512) || value.queue !== queue ||
       !MESSAGE_STATES.has(value.state as string) || !Number.isSafeInteger(value.deliveries) || (value.deliveries as number) < 0 ||
       !Number.isSafeInteger(value.max_deliveries) || (value.max_deliveries as number) < 1 || (value.max_deliveries as number) > 100 ||
+      (value.deliveries as number) > (value.max_deliveries as number) ||
       !(value.last_error === null || isBoundedText(value.last_error, 512))) protocolError();
   const payload = snapshotJson(value.payload, MAX_PAYLOAD_BYTES);
   return deepFreeze({
@@ -458,7 +463,7 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
         ...(input.maxDeliveries === undefined ? {} : { maxDeliveries: input.maxDeliveries }),
       };
       const response = await call("/messages/enqueue", body);
-      return normalizeMessage(response.message, input.queue);
+      return normalizeMessage(response.message, body.queue);
     },
 
     async claim(input: { readonly queue: string; readonly worker: string; readonly leaseMs?: number }): Promise<MessageLease | null> {
@@ -467,7 +472,10 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
       if (!isBoundedText(input.worker, 256) || input.leaseMs !== undefined && (!Number.isSafeInteger(input.leaseMs) || input.leaseMs < 100 || input.leaseMs > 300_000)) badValue();
       const body = { queue: input.queue, worker: input.worker, ...(input.leaseMs === undefined ? {} : { leaseMs: input.leaseMs }) };
       const response = await call("/messages/claim", body);
-      return response.lease === null ? null : validateLease(response.lease, input.queue);
+      if (response.lease === null) return null;
+      const lease = validateLease(response.lease, body.queue);
+      if (lease.worker !== body.worker) protocolError();
+      return lease;
     },
 
     async ack(input: { readonly queue: string; readonly lease: MessageLease }): Promise<boolean> {
@@ -494,12 +502,19 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
       validateQueue(input.queue);
       const limit = input.limit ?? MAX_DLQ_ITEMS;
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_DLQ_ITEMS || input.cursor !== undefined && !isUuid(input.cursor)) badValue();
-      const response = await call("/messages/dead", { queue: input.queue, limit, ...(input.cursor === undefined ? {} : { after: input.cursor.toLowerCase() }) });
-      if (!Array.isArray(response.items) || response.items.length > limit || !(response.next_cursor === null || isBoundedText(response.next_cursor, 1024, true))) protocolError();
-      const items = response.items.map(item => normalizeDeadLetter(item, input.queue));
+      const body = { queue: input.queue, limit, ...(input.cursor === undefined ? {} : { after: input.cursor.toLowerCase() }) };
+      const response = await call("/messages/dead", body);
+      if (!Array.isArray(response.items) || response.items.length > limit || !(response.next_cursor === null || isUuid(response.next_cursor))) protocolError();
+      const items = response.items.map(item => normalizeDeadLetter(item, body.queue));
+      let previous = body.after ?? "";
+      for (const item of items) {
+        if (item.id <= previous) protocolError();
+        previous = item.id;
+      }
+      if (response.next_cursor !== null && (items.length === 0 || response.next_cursor.toLowerCase() !== previous)) protocolError();
       const bytes = new TextEncoder().encode(JSON.stringify(items)).byteLength;
       if (items.length > MAX_DLQ_ITEMS || bytes > MAX_DLQ_PAGE_BYTES) protocolError();
-      return deepFreeze({ items, nextCursor: response.next_cursor as string | null });
+      return deepFreeze({ items, nextCursor: response.next_cursor === null ? null : response.next_cursor.toLowerCase() });
     },
 
     async redrive(input: { readonly queue: string; readonly id: string; readonly maxDeliveries?: number }): Promise<boolean> {

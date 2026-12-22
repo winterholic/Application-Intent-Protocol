@@ -467,3 +467,29 @@ test("read subscription cancels late custom fetch body after abort", async () =>
   release(new Response(new ReadableStream({ cancel() { cancelled(); } }), { headers: { "content-type": "text/event-stream" } }));
   await closed;
 });
+
+
+test("infrastructure rejects ambiguous signed headers and malformed message receipts", async () => {
+  for (const extra of [{"Content-Length":"1"}, {"X-Test":"a","x-test":"b"}, {"x-header\n":"bad"}]) {
+    const client = createInfrastructureClient(async () => ok({id,method:"PUT",url:"https://objects.example/u",headers:{"content-type":"text/plain","content-length":"1",...extra},expiresIn:300}),fingerprint);
+    await assert.rejects(client.objects.sign({method:"PUT",size:1,contentType:"text/plain"}),{code:"CLIENT.PROTOCOL_ERROR"});
+  }
+  for (const bad of [{...lease,worker:"different"}, {...lease,deliveries:5}]) {
+    const client = createInfrastructureClient(async () => ok({lease:bad}),fingerprint);
+    await assert.rejects(client.messages.claim({queue:"uploads",worker:"worker-1"}),{code:"CLIENT.PROTOCOL_ERROR"});
+  }
+  const dead = {...lease,created_at:lease.lease_until,last_error:null};
+  const client = createInfrastructureClient(async () => ok({items:[dead,dead],next_cursor:id}),fingerprint);
+  await assert.rejects(client.messages.dead({queue:"uploads"}),{code:"CLIENT.PROTOCOL_ERROR"});
+});
+
+test("message claim validates the original request rather than mutable caller input", async () => {
+  let release!: (value:unknown)=>void;
+  const client = createInfrastructureClient(async () => new Promise(resolve => {release=resolve;}),fingerprint);
+  const input = {queue:"uploads",worker:"worker-1"};
+  const pending = client.messages.claim(input);
+  input.queue="other";
+  input.worker="other-worker";
+  release(ok({lease}));
+  assert.equal((await pending)?.worker,"worker-1");
+});
