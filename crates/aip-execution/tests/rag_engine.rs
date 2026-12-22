@@ -574,3 +574,76 @@ async fn corrupt_stored_source_metadata_is_rejected_before_answer_dispatch() {
     assert!(engine.answer(AnswerRequest { principal: "alice", corpus: "manuals", question: "alpha", top_k: 1, min_score: None }).await.is_ok());
     assert_eq!(answerer.0.lock().unwrap().len(), 1);
 }
+
+struct ChangingBatchEmbedder {
+    calls: std::sync::atomic::AtomicUsize,
+    policy: Arc<RevocableAuthorizer>,
+    revoke: bool,
+}
+
+impl EmbeddingProvider for ChangingBatchEmbedder {
+    fn profile_id(&self) -> String {
+        if !self.revoke && self.calls.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+            "changed-profile".into()
+        } else {
+            "stable-profile".into()
+        }
+    }
+
+    fn max_batch_items(&self) -> usize {
+        1
+    }
+
+    fn embed<'a>(&'a self, texts: &'a [String]) -> RagFuture<'a, Vec<Vec<f32>>> {
+        Box::pin(async move {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if self.revoke {
+                self.policy.0.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            Ok(texts.iter().map(|_| vec![1.0, 0.0]).collect())
+        })
+    }
+}
+
+#[tokio::test]
+async fn index_stops_after_first_batch_when_scope_or_embedding_profile_changes() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    for revoke in [true, false] {
+        let policy = Arc::new(RevocableAuthorizer(AtomicBool::new(false)));
+        let provider = Arc::new(ChangingBatchEmbedder { calls: AtomicUsize::new(0), policy: policy.clone(), revoke });
+        let embeddings = std::collections::HashMap::from([("keyword".to_owned(), provider.clone() as Arc<dyn EmbeddingProvider>)]);
+        let store = Arc::new(MemoryVectorStore::default());
+        let spec = CorpusSpec { chunk_chars: 4, overlap_chars: 0, answer_provider: None, ..corpus() };
+        let engine = RagEngine::new(vec![spec], embeddings, std::collections::HashMap::new(), store.clone(), policy).unwrap();
+        let result = engine.index_document("alice", "manuals", "alice", "doc", "source", "abcdefghijkl").await;
+        assert_eq!(result, Err(if revoke { RagError::Forbidden } else { RagError::Provider }));
+        assert_eq!(provider.calls.load(Ordering::SeqCst), 1);
+        assert!(store.scan_owner("manuals", "alice", 100).await.unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn query_embedding_profile_change_cannot_publish_search_or_answer() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    for answer in [false, true] {
+        let policy = Arc::new(RevocableAuthorizer(AtomicBool::new(false)));
+        let provider = Arc::new(ChangingBatchEmbedder { calls: AtomicUsize::new(0), policy: policy.clone(), revoke: false });
+        let answerer = Arc::new(RecordingAnswerer::default());
+        let embeddings = std::collections::HashMap::from([("keyword".to_owned(), provider.clone() as Arc<dyn EmbeddingProvider>)]);
+        let answers = std::collections::HashMap::from([("recording".to_owned(), answerer.clone() as Arc<dyn AnswerProvider>)]);
+        let engine = RagEngine::new(vec![corpus()], embeddings, answers, Arc::new(MemoryVectorStore::default()), policy).unwrap();
+        if answer {
+            assert!(matches!(
+                engine.answer(AnswerRequest { principal: "alice", corpus: "manuals", question: "alpha", top_k: 1, min_score: None }).await,
+                Err(RagError::Provider)
+            ));
+        } else {
+            assert!(matches!(
+                engine.search(SearchRequest { principal: "alice", corpus: "manuals", query: "alpha", top_k: 1, min_score: None }).await,
+                Err(RagError::Provider)
+            ));
+        }
+        assert_eq!(provider.calls.load(Ordering::SeqCst), 1);
+        assert!(answerer.0.lock().unwrap().is_empty());
+    }
+}
