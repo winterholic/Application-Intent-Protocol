@@ -9,7 +9,7 @@ const as = (who: string) => connect(baseUrl, tokens[who]!, contract);
 const olga = () => as("olga"), pavel = () => as("pavel"), sam = () => as("sam"), gate = () => as("gate");
 type Client = ReturnType<typeof as>;
 const OLGA = "1", PAVEL = "2";
-const P = { A: "1", B: "2", C: "3", D: "4", E: "5", F: "6" } as const;
+const P = { A: "1", B: "2", C: "3", D: "4", E: "5", F: "6", G: "7" } as const;
 
 const stock = (sku: keyof typeof P) => Number(sql(`SELECT stock FROM ${schema}.product WHERE sku='${sku}'`));
 const count = (table: string, where = "true") => Number(sql(`SELECT count(*) FROM ${schema}.${table} WHERE ${where}`));
@@ -266,23 +266,60 @@ await scenario("S10-direct-create-cannot-forge-total-paid-state-or-lines", async
   const before = snapshot();
   const create = (values: Record<string, unknown>, key: string) => olga().bundle({ atomic: [{ create: "Order", values }] } as never, { key } as never);
   const forged = [
-    await create({ owner: OLGA, total: 1, paid: 0, state: "PLACED" }, "sf-forge-total"),
-    await create({ owner: OLGA, total: 0, paid: 700, state: "PLACED" }, "sf-forge-paid"),
-    await create({ owner: OLGA, total: 0, paid: 0, state: "PAID" }, "sf-forge-state"),
-    await create({ owner: PAVEL, total: 0, paid: 0, state: "PLACED" }, "sf-forge-owner"),
+    await create({ owner: OLGA, total: 1, paid: 0, state: "PLACED", reserved: false }, "sf-forge-total"),
+    await create({ owner: OLGA, total: 0, paid: 700, state: "PLACED", reserved: false }, "sf-forge-paid"),
+    await create({ owner: OLGA, total: 0, paid: 0, state: "PAID", reserved: false }, "sf-forge-state"),
+    await create({ owner: OLGA, total: 0, paid: 0, state: "PLACED", reserved: true }, "sf-forge-reservation"),
+    await create({ owner: PAVEL, total: 0, paid: 0, state: "PLACED", reserved: false }, "sf-forge-owner"),
   ];
   // 남의 owner는 Member 행이 보이지 않아 FORBIDDEN이 아니라 존재 은폐(MISSING_TARGET)다.
-  assert.deepEqual(forged.map(code), ["WIRE.FORBIDDEN", "WIRE.FORBIDDEN", "WIRE.FORBIDDEN", "WIRE.MISSING_TARGET"]);
+  assert.deepEqual(forged.map(code), ["WIRE.FORBIDDEN", "WIRE.FORBIDDEN", "WIRE.FORBIDDEN", "WIRE.FORBIDDEN", "WIRE.MISSING_TARGET"]);
   const toPaid = await olga().bundle({ atomic: [{ create: "OrderLine", values: { order: s.o1!, product: P.B, qty: 1, unitPrice: 50 } }] } as never, { key: "sf-late-line" } as never);
   assert.equal(code(toPaid), "WIRE.FORBIDDEN", "이미 합계가 확정된 주문에 줄을 더할 수 없다");
   assert.equal(code(await olga().apply({ apply: "Order.setTotal", target: { ids: [s.o1!] }, values: { total: 1 } } as never, { key: "sf-set-total" } as never)), "WIRE.NOT_EXPOSED");
   assert.deepEqual(snapshot(), before);
   // 정상 create는 빈 주문(합계 0)만 만들고, 합계 0 주문은 결제할 수 없다.
-  const empty = await create({ owner: OLGA, total: 0, paid: 0, state: "PLACED" }, "sf-empty-order");
+  const empty = await create({ owner: OLGA, total: 0, paid: 0, state: "PLACED", reserved: false }, "sf-empty-order");
   assert.equal(empty.ok, true, JSON.stringify(empty));
   const emptyId = (empty as any).created[0].id;
   const pay = await webhook(emptyId, 1, "fake-empty", "sf-pay-empty");
   assert.equal(pay.ok, false, "합계 0 주문은 어떤 금액으로도 결제 불가");
   console.log(`INFO S10-empty-order-pay: ${code(pay)}`);
   assert.equal(orderState(emptyId), "PLACED/0/0");
+});
+
+await scenario("S11-unreserved-lines-cannot-mint-stock-and-zero-total-checkout-is-sealed", async () => {
+  const draft = await olga().bundle({ atomic: [{ create: "Order", values: {
+    owner: OLGA, total: 0, paid: 0, state: "PLACED", reserved: false,
+  } }] } as never, { key: "sf-unreserved-draft" } as never);
+  assert.equal(draft.ok, true);
+  const id = (draft as any).created[0].id;
+  const a0 = stock("A");
+  const added = await olga().bundle({ atomic: [{ create: "OrderLine", values: {
+    order: id, product: P.A, qty: 2, unitPrice: 200,
+  } }] } as never, { key: "sf-unreserved-line" } as never);
+  assert.equal(added.ok, true, "public draft line is not a stock reservation");
+  assert.equal(stock("A"), a0);
+  const before = snapshot();
+  const refused = await cancel(olga(), id, "sf-unreserved-cancel");
+  assert.equal(refused.ok, false, "unreserved lines must not restore stock");
+  assert.deepEqual(snapshot(), before);
+  assert.equal(orderState(id), "PLACED/0/0");
+
+  const g0 = stock("G");
+  const free = await checkout("olga", OLGA, [{ product: P.G, qty: 1 }], "sf-free-checkout");
+  assert.equal(free.ok, true, JSON.stringify(free));
+  const freeId = free.output.id;
+  assert.equal(free.output.total, 0);
+  assert.equal(stock("G"), g0 - 1);
+  assert.equal(sql(`SELECT reserved::text FROM ${schema}."order" WHERE id=${freeId}`), "true");
+  const late = await olga().bundle({ atomic: [{ create: "OrderLine", values: {
+    order: freeId, product: P.A, qty: 2, unitPrice: 200,
+  } }] } as never, { key: "sf-free-late-line" } as never);
+  assert.equal(late.ok, false, "zero total must not reopen finalized checkout");
+  const cancelled = await cancel(olga(), freeId, "sf-free-cancel");
+  assert.equal(cancelled.ok, true, JSON.stringify(cancelled));
+  assert.equal(cancelled.output.restored, 1);
+  assert.equal(stock("G"), g0);
+  assert.equal(stock("A"), a0);
 });
