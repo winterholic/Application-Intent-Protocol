@@ -185,6 +185,15 @@ async fn mysql_event_streams_publish_once_replay_in_order_and_expire_explicitly(
     assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k1", &json!({"n":1})).await.unwrap_err(), EventError::InvalidEvent);
     assert_eq!(store.scan(&mut conn, "owner-a", "audit", "2", 10).await.unwrap().next_cursor, "2");
     assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k3", &json!({"n":3})).await.unwrap(), "3");
+    fixture.setup.query_drop(format!("UPDATE `{meta}`.aip_event_streams SET retained_from=5 WHERE owner='owner-a' AND stream='audit'")).await.unwrap();
+    assert_eq!(store.scan(&mut conn, "owner-a", "audit", "2", 10).await.unwrap_err(), EventError::InvalidEvent);
+    assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k3", &json!({"n":3})).await.unwrap_err(), EventError::InvalidEvent);
+    assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k4", &json!({"n":4})).await.unwrap_err(), EventError::InvalidEvent);
+    assert_eq!(store.prune(&mut conn, "owner-a", "audit", "3").await.unwrap_err(), EventError::InvalidEvent);
+    let bounds: Option<(i64,i64)> = fixture.setup.query_first(format!("SELECT head,retained_from FROM `{meta}`.aip_event_streams WHERE owner='owner-a' AND stream='audit'")).await.unwrap();
+    assert_eq!(bounds, Some((3,5)));
+    fixture.setup.query_drop(format!("UPDATE `{meta}`.aip_event_streams SET retained_from=2 WHERE owner='owner-a' AND stream='audit'")).await.unwrap();
+    assert_eq!(store.scan(&mut conn, "owner-a", "audit", "2", 10).await.unwrap().next_cursor, "3");
     drop(conn);
 
     // The job host publishes in the lease owner's stream and journals the cursor, so a retry sees the same one.
@@ -489,6 +498,20 @@ async fn mysql_managed_files_are_put_and_read_by_jobs_and_clients_under_quota() 
     assert_eq!(call("/files/delete", json!({"id":id.clone()})).await["deleted"], true);
     assert_eq!(call("/files/get", json!({"id":id})).await["code"], "WIRE.NOT_FOUND");
     assert_eq!(call("/files/get", json!({"id":"not-a-uuid"})).await["code"], "WIRE.BAD_VALUE");
+
+    // Simulate out-of-band storage corruption only in the disposable fixture.
+    // The store must not return the oversized content or acknowledge a replay.
+    let store = aip_migrate::mysql_files::MysqlFileStore::new(&meta).unwrap();
+    let mut conn = fixture.driver.pool().get_conn().await.unwrap();
+    let corrupt = store.put_scoped(&mut conn, &owner, "docs", "corrupt.bin", "application/octet-stream", b"x", None, "corruption-test").await.unwrap();
+    fixture.setup.query_drop(format!("ALTER TABLE `{meta}`.aip_managed_files DROP CHECK aip_managed_files_size")).await.unwrap();
+    fixture.setup.exec_drop(format!("UPDATE `{meta}`.aip_managed_files SET content=REPEAT('x',1048577) WHERE handle=?"), (corrupt.handle.to_string(),)).await.unwrap();
+    assert_eq!(store.get(&mut conn, &owner, &corrupt.handle, None).await.unwrap_err(), aip_execution::files::Error::InvalidFile);
+    assert_eq!(store.get(&mut conn, "other-owner", &corrupt.handle, None).await.unwrap(), None);
+    assert_eq!(store.put_scoped(&mut conn, &owner, "docs", "corrupt.bin", "application/octet-stream", b"x", None, "corruption-test").await.unwrap_err(), aip_execution::files::Error::FileConflict);
+    assert!(store.delete(&mut conn, &owner, &corrupt.handle).await.unwrap());
+    fixture.setup.query_drop(format!("ALTER TABLE `{meta}`.aip_managed_files ADD CONSTRAINT aip_managed_files_size CHECK (LENGTH(content)<=1048576)")).await.unwrap();
+    drop(conn);
 
     // The per-owner quota stops a flood but never an identical re-put of a name that already exists.
     fixture
