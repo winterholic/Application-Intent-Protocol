@@ -405,9 +405,8 @@ impl Store {
                 result_expires_at: row.try_get(9)?,
                 redrivable: row.try_get(10)?,
                 };
-                if !STATES.contains(&summary.state.as_str()) || !(1..=MAX_ATTEMPTS).contains(&summary.max_attempts)
-                    || !(0..=summary.max_attempts).contains(&summary.attempt)
-                {
+                // Keep invalid retry policy visible to operators, with redrivable=false.
+                if !STATES.contains(&summary.state.as_str()) || summary.attempt < 0 {
                     return Err(Error::Database("invalid persisted job summary".into()));
                 }
                 Ok(summary)
