@@ -168,8 +168,14 @@ async function runUnit(unit, ctx) {
   const out = [];
   try {
     run(ctx.binary, ["service", "check", appPath]);
-    run(ctx.binary, ["service", "gen", appPath, "--wire", "decimal", "--out", join(work, "binding.ts"), "--sdk-import", "@aip/sdk"]);
-    if (unit.lang === "py") run(ctx.binary, ["service", "gen", appPath, "--lang", "python", "--wire", "decimal", "--out", join(work, "binding.py")]);
+    const generated = JSON.parse(run(ctx.binary, ["service", "gen", appPath, "--wire", "decimal", "--out", join(work, "binding.ts"), "--sdk-import", "@aip/sdk"]));
+    assert.ok(generated.ok === true && generated.idWire === "decimal-string-v13" &&
+      typeof generated.fingerprint === "string" && /^[a-f0-9]{64}$/u.test(generated.fingerprint), "Invalid generated contract receipt");
+    if (unit.lang === "py") {
+      const python = JSON.parse(run(ctx.binary, ["service", "gen", appPath, "--lang", "python", "--wire", "decimal", "--out", join(work, "binding.py")]));
+      assert.ok(python.ok === true && python.idWire === generated.idWire &&
+        python.fingerprint === generated.fingerprint, "Generated Python and TypeScript contracts differ");
+    }
     run(ctx.binary, ["service", "init", appPath, "--config", configPath], { env });
     const seed = readFileSync(join(appDir, "seed.sql"), "utf8").replaceAll("${SCHEMA}", schema);
     writeFileSync(join(work, "seed.sql"), seed);
@@ -178,6 +184,8 @@ async function runUnit(unit, ctx) {
       run(ctx.binary, ["service", "principal", "--config", configPath, "bind", "--subject", subject, "--actor", String(actor)], { env });
     }
     service = await startService(ctx.binary, appPath, configPath, env);
+    assert.ok(service.message.fingerprint === generated.fingerprint &&
+      service.message.idWire === generated.idWire, "Running service contract differs from generated SDK");
     const scenarioEnv = {
       AIP_ADDR: service.message.address, AIP_TOKENS: JSON.stringify(tokens), AIP_DB: ctx.dsn, AIP_SCHEMA: schema,
       AIP_FINGERPRINT: service.message.fingerprint, AIP_REPO: root,
