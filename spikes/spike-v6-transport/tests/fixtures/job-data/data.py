@@ -73,3 +73,19 @@ async def modifyNote(input, ctx):
         denied = error.code
     return {"id": id, "replayed": id == duplicate and len(edited["changed"]) == len(replay["changed"]) == 1,
             "conflict": conflict, "denied": denied}
+
+
+async def collectWindow(input, ctx):
+    import os
+    query = {"read": "CollectionCursor", "select": ["id", "cursor", "collected", "version"],
+             "filter": [{"field": "id", "op": "eq", "value": input["checkpoint"]}]}
+    rows = (await ctx.data.read(query))["rows"]
+    before = rows[0] if rows else None
+    receipt = await ctx.data.apply("CollectionCursor", "advance", [input["checkpoint"]], "advance-window",
+                                   values={"cursor": input["cursor"], "collected": input["collected"]},
+                                   expect={"version": input["version"]})
+    if before is not None and before["version"] == input["version"]:
+        os._exit(1)
+    after = (await ctx.data.read(query))["rows"][0]
+    return {"changed": len(receipt["changed"]), "cursor": after["cursor"],
+            "collected": after["collected"], "version": after["version"]}
