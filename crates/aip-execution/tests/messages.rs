@@ -71,6 +71,25 @@ async fn enqueue_is_owner_and_queue_scoped_and_idempotent_by_payload() {
 }
 
 #[tokio::test]
+async fn incompatible_message_metadata_returns_database_error_instead_of_panicking() {
+    let db = Db::new().await;
+    let store = db.store();
+    let mut input = message("metadata", "dead", json!({"n":1}));
+    input.max_deliveries = 1;
+    store.enqueue(&db.client, input.clone()).await.unwrap();
+    let lease = store.claim(&db.client, OWNER, "metadata", "worker-a", 30_000).await.unwrap().unwrap();
+    assert!(store.nack_after(&db.client, &lease, "POISON", 0).await.unwrap());
+    // A disposable schema with incompatible metadata must fail closed, not
+    // panic in the PostgreSQL driver's infallible Row::get.
+    db.client
+        .batch_execute(&format!("ALTER TABLE {}.aip_messages ALTER COLUMN last_error TYPE bigint USING NULL::bigint", db.schema))
+        .await
+        .unwrap();
+    assert!(matches!(store.enqueue(&db.client, input).await, Err(Error::Database(_))));
+    assert!(matches!(store.dead_letters(&db.client, OWNER, "metadata", 10).await, Err(Error::Database(_))));
+}
+
+#[tokio::test]
 async fn claims_are_exclusive_and_expired_lease_rejects_stale_ack() {
     let db = Db::new().await;
     let store = db.store();
