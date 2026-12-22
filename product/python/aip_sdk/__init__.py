@@ -1125,8 +1125,13 @@ class _Jobs:
             operations = self._client._operations
             reply = self._client._managed(path, {"id": id})
         else:
-            reply = self._client._managed_read(path, {"id": id}, generation)
+            self._client._check_scope(generation)
+            self._client._ensure_principal()
+            self._client._check_scope(generation)
+            self._client._ensure_contract()
+            self._client._check_scope(generation)
             operations = self._client._operations
+            reply = self._client._managed_read(path, {"id": id}, generation)
         run = _job_run(reply, expected_id=id)
         # Respect pinned-fingerprint clients that have not requested discovery.
         # Once descriptors are available, a receipt must bind to that catalog.
@@ -1147,26 +1152,36 @@ class _Jobs:
     def result(self, id: str) -> Any:
         if not _job_text(id):
             raise AipError("WIRE.BAD_VALUE", "Invalid job id")
-        reply = self._client._managed_read("/jobs/result", {"id": id},
-                                           self._client._session_generation, operations=True)
+        generation = self._client._session_generation
+        self._client._ensure_principal()
+        self._client._check_scope(generation)
+        self._client._ensure_contract()
+        self._client._check_scope(generation)
+        self._client._ensure_operations()
+        self._client._check_scope(generation)
+        # Discovery may reenter the transport and replace the catalog even
+        # under the same fingerprint. Validate against the dispatch snapshot.
+        operations = self._client._operations
+        wire = self._client._id_wire
+        reply = self._client._managed_read("/jobs/result", {"id": id}, generation, operations=True)
         operation = reply.get("operation")
         # A catalog with known descriptors cannot validate an unbound result.
         # Omitting operation used to bypass the descriptor check entirely.
         # Only descriptor-less older catalogs retain the optional identity fields.
-        typed_catalog = bool(self._client._operations)
+        typed_catalog = bool(operations)
         if ("output" not in reply
                 or ((typed_catalog or "id" in reply) and ("id" not in reply or reply["id"] != id))
                 or ((typed_catalog or "operation" in reply) and not _job_text(operation))):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job result response", _request_id(reply), _retry(reply))
-        descriptor = self._client._operations.get(operation) if isinstance(operation, str) else None
+        descriptor = operations.get(operation) if isinstance(operation, str) else None
         if descriptor is not None:
             if descriptor.get("lifetime") == "sync":
                 raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job operation", _request_id(reply), _retry(reply))
             try:
-                validate_operation_output(reply["output"], descriptor["output"], self._client._id_wire)
+                validate_operation_output(reply["output"], descriptor["output"], wire)
             except AipError:
                 raise AipError("CLIENT.PROTOCOL_ERROR", "Job result does not match the generated contract", _request_id(reply), _retry(reply)) from None
-        elif self._client._operations and "operation" in reply:
+        elif operations and "operation" in reply:
             raise AipError("CLIENT.PROTOCOL_ERROR", "Job result operation is not in the discovered contract", _request_id(reply), _retry(reply))
         return reply["output"]
 
