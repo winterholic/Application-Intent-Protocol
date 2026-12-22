@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { startServiceProcess, stopService } from "./service-process.mjs";
 
 const run = (code, timeout = 1500) => startServiceProcess(process.execPath, ["-e", code], {}, timeout);
-const listening = `console.log(JSON.stringify({ok:true,event:"listening"}));`;
+const ready = { ok: true, event: "listening", address: "127.0.0.1:12345", fingerprint: "a".repeat(64), idWire: "decimal-string-v13", authentication: "jwt-access-token" };
+const listening = `console.log(${JSON.stringify(JSON.stringify(ready))});`;
 
 test("ready service drains output and exits on stop", async () => {
   const service = await run(`${listening} console.log("x".repeat(100000)); setInterval(()=>{},1000)`);
@@ -35,4 +36,16 @@ test("stop escalates when the service ignores SIGTERM", async () => {
 
 test("spawn errors reject instead of waiting for readiness", async () => {
   await assert.rejects(startServiceProcess("/nonexistent/aip-fixture", [], {}, 1500), /service process error/);
+});
+
+test("readiness refuses invalid addresses and incomplete contract identity", async () => {
+  for (const override of [
+    { ok: "true" }, { address: "example.test:443" }, { address: "127.0.0.1:0" },
+    { address: "127.0.0.1:65536" }, { address: "127.0.0.1:01" }, { fingerprint: "bad" },
+    { idWire: "safe-number-v13" }, { authentication: "none" }, { event: "starting" },
+  ]) {
+    const record = JSON.stringify({ ...ready, ...override });
+    await assert.rejects(run(`console.log(${JSON.stringify(record)}); setInterval(()=>{},1000)`),
+                         /invalid or refused service readiness record/);
+  }
 });
