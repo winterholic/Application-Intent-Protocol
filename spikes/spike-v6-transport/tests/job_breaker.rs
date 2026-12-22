@@ -183,6 +183,47 @@ async fn an_open_circuit_rejects_without_sending_and_leaves_no_unknown_effect() 
         assert_eq!(effects.len(), 2, "{lang:?}: both effect keys must remain bound: {effects:?}");
         assert_eq!(effects.iter().filter(|(state, _)| state == "SUCCEEDED").count(), 1, "{lang:?}: {effects:?}");
         assert!(effects.contains(&("FAILED".into(), json!({"code":"WIRE.CIRCUIT_OPEN","retryableHttp":true}))), "{lang:?}: {effects:?}");
+
+        // A contradictory FAILED receipt must not advertise a terminal success
+        // through status, result, enqueue replay or cancellation. This fixture
+        // already has a committed successful run and a caught failed HTTP effect.
+        for code in ["WIRE.EFFECT_UNKNOWN", "WIRE.COMMIT_UNKNOWN", "WIRE.CANCELLATION_UNCONFIRMED"] {
+            let corrupt = json!({"code":code,"retryableHttp":true});
+            assert_eq!(
+                db.execute(
+                    &format!("UPDATE {schema}.aip_effects SET result=$2 WHERE run_id=$1::text::uuid AND state='FAILED'"),
+                    &[&id, &corrupt],
+                )
+                .await
+                .unwrap(),
+                1
+            );
+            let status = post(addr, "/jobs/status", &fp, json!({"id":id})).await;
+            assert_eq!(status["run"]["state"], "FAILED", "{lang:?} {code}: {status}");
+            assert_eq!(status["run"]["error"], "WIRE.EFFECT_UNKNOWN", "{lang:?} {code}: {status}");
+            let result = post(addr, "/jobs/result", &fp, json!({"id":id})).await;
+            assert_eq!(result["code"], "WIRE.JOB_FAILED", "{lang:?} {code}: {result}");
+            let replay = post(addr, "/jobs/enqueue", &fp, json!({"operation":"callout","input":{},"key":format!("callout-{label}"),"delayMs":0})).await;
+            assert_eq!(replay["run"]["id"], id);
+            assert_eq!(replay["run"]["state"], "FAILED");
+            assert_eq!(replay["run"]["error"], "WIRE.EFFECT_UNKNOWN");
+            let cancel = post(addr, "/jobs/cancel", &fp, json!({"id":id})).await;
+            assert_eq!(cancel["run"]["state"], "FAILED");
+            assert_eq!(cancel["run"]["error"], "WIRE.CANCELLATION_UNCONFIRMED");
+            assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst) - before, 1);
+        }
+        // Restore the original acknowledged refusal in the disposable fixture.
+        assert_eq!(
+            db.execute(
+                &format!("UPDATE {schema}.aip_effects SET result=$2 WHERE run_id=$1::text::uuid AND state='FAILED'"),
+                &[&id, &json!({"code":"WIRE.CIRCUIT_OPEN","retryableHttp":true})],
+            )
+            .await
+            .unwrap(),
+            1
+        );
+        let restored = post(addr, "/jobs/result", &fp, json!({"id":id})).await;
+        assert_eq!(restored["output"], json!({"first":503,"second":"WIRE.CIRCUIT_OPEN","replayed":503}));
         server.shutdown().await.unwrap();
     }
 
