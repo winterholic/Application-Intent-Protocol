@@ -398,7 +398,9 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn unhex(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) || text.len() > 256 {
+    // HMAC-SHA256 always has exactly 32 bytes. Rust integer parsing also
+    // accepts a leading plus sign; that is not hexadecimal signature text.
+    if text.len() != 64 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
     (0..text.len()).step_by(2).map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok()).collect()
@@ -473,6 +475,18 @@ mod tests {
         assert_eq!(verify(&hook, &headers(&[]), body, 0), Err(Rejection::Signature));
         let duplicated = headers(&[("x-hub-signature-256", good.clone()), ("x-hub-signature-256", good)]);
         assert_eq!(verify(&hook, &duplicated, body, 0), Err(Rejection::Signature));
+    }
+
+    #[test]
+    fn hex_signatures_require_exact_sha256_encoding() {
+        assert_eq!(unhex(&"aB".repeat(32)), Some(vec![0xab; 32]));
+        for invalid in ["00".repeat(31), "00".repeat(33), format!("+1{}", "00".repeat(31)), format!("gg{}", "00".repeat(31))] {
+            assert_eq!(unhex(&invalid), None);
+        }
+        let hook = webhook(Signature::HmacSha256 { header: "x-hub-signature-256".into(), prefix: "sha256=".into(), base64: false });
+        let body = br#"{}"#;
+        let signature = hex(&sign(&hook.secret, &[body]));
+        assert!(verify(&hook, &headers(&[("x-hub-signature-256", format!("sha256={}", signature.to_uppercase()))]), body, 0).is_ok());
     }
 
     #[test]
@@ -596,8 +610,8 @@ mod tests {
             headers(&[("webhook-id", "msg_1".into()), ("webhook-timestamp", "1000".into()), ("webhook-signature", format!("v1,bad v1,{signature}"))]);
         assert_eq!(verify(&hook, &good, body, 1000).unwrap(), hex(&Sha256::digest(b"msg_1")));
         for invalid_id in [" msg", "msg ", " ", "msg\t1", "메시지", "msg\u{007f}"] {
-            let signed_bytes = format!("{invalid_id}.1000.{}", std::str::from_utf8(body).unwrap());
-            let signature = STANDARD.encode(sign(&hook.secret, signed_bytes.as_bytes()));
+            let signed_prefix = format!("{invalid_id}.1000.");
+            let signature = STANDARD.encode(sign(&hook.secret, &[signed_prefix.as_bytes(), body]));
             let invalid = headers(&[
                 ("webhook-id", invalid_id.into()),
                 ("webhook-timestamp", "1000".into()),
