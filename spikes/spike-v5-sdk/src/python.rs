@@ -312,8 +312,8 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
                     let fname = field[0].as_str().unwrap();
                     let fty = field[1].as_str().unwrap();
                     let py_ty = value_type(facts, fty);
-                    let opt = fty.ends_with('?');
-                    writeln!(s, "    {fname:?}: {},", if opt { format!("NotRequired[{py_ty}]") } else { py_ty }).unwrap();
+                    // Operation records require every declared key, even when its value is nullable.
+                    writeln!(s, "    {fname:?}: {py_ty},").unwrap();
                 }
             }
             s.push_str("})\n");
@@ -331,11 +331,20 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
             s.push_str("})\n");
             op_outputs.push(format!("{prefix}OperationOutput"));
 
-            writeln!(
-                s,
-                "\ndef call_{}(client: Client, input: {prefix}OperationInput) -> {prefix}OperationOutput:\n    output = client.operation({op_name:?}, dict(input))\n    return cast({prefix}OperationOutput, validate_operation_output(output, OPERATION_OUTPUTS[{op_name:?}], ID_WIRE))\n",
-                snake(op_name)
-            ).unwrap();
+            if op_val["kind"] == "job" {
+                // Durable work is submitted with an explicit stable key; it cannot be invoked through /operation.
+                writeln!(
+                    s,
+                    "\ndef enqueue_{}(client: Client, input: {prefix}OperationInput, *, key: str, delay_ms: int = 0) -> JobRun:\n    return cast(JobRun, client.jobs.enqueue({op_name:?}, dict(input), key=key, delay_ms=delay_ms))\n",
+                    snake(op_name)
+                ).unwrap();
+            } else {
+                writeln!(
+                    s,
+                    "\ndef call_{}(client: Client, input: {prefix}OperationInput) -> {prefix}OperationOutput:\n    output = client.operation({op_name:?}, dict(input))\n    return cast({prefix}OperationOutput, validate_operation_output(output, OPERATION_OUTPUTS[{op_name:?}], ID_WIRE))\n",
+                    snake(op_name)
+                ).unwrap();
+            }
         }
         writeln!(s, "\nOperationInput = {}", if op_inputs.is_empty() { "dict".into() } else { union(&op_inputs) }).unwrap();
         writeln!(s, "OperationOutput = {}\n", if op_outputs.is_empty() { "dict".into() } else { union(&op_outputs) }).unwrap();
@@ -371,7 +380,7 @@ fn push_create_and_write_helpers(s: &mut String, facts: &Value) {
         }
         for (name, ex) in rf["extensions"].as_object().into_iter().flatten().filter(|(_, ex)| ex["kind"] == "write" && ex["internal"] != true) {
             let prefix = format!("{res}{}", name.chars().next().unwrap().to_uppercase().collect::<String>() + &name[1..]);
-            for (key, suffix, optional) in [("input", "WriteInput", true), ("output", "WriteOutput", false)] {
+            for (key, suffix) in [("input", "WriteInput"), ("output", "WriteOutput")] {
                 let fields = ex[key]
                     .as_array()
                     .into_iter()
@@ -379,7 +388,7 @@ fn push_create_and_write_helpers(s: &mut String, facts: &Value) {
                     .filter_map(|field| {
                         let (fname, declared) = (field[0].as_str()?, field[1].as_str()?);
                         let py = ty(declared);
-                        Some(format!("    {fname:?}: {},", if optional && declared.ends_with('?') { format!("NotRequired[{py}]") } else { py }))
+                        Some(format!("    {fname:?}: {py},"))
                     })
                     .collect::<Vec<_>>()
                     .join("\n");
