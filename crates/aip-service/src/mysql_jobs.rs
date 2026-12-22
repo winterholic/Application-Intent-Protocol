@@ -3633,6 +3633,10 @@ operation job notifyJob {
         for (state, result, expired, expected) in [
             ("PENDING", None, false, true),
             ("UNKNOWN", None, true, true),
+            ("INVALID", Some("{}"), false, true),
+            ("INVALID", None, true, true),
+            ("succeeded", Some("{}"), false, true),
+            ("FAILED ", Some(r#"{"code":"WIRE.BAD_VALUE"}"#), false, true),
             ("SUCCEEDED", None, false, true),
             ("SUCCEEDED", Some("null"), false, false),
             ("SUCCEEDED", Some("{}"), false, false),
@@ -3653,6 +3657,9 @@ operation job notifyJob {
         ] {
             let actual: Option<i64> = setup.exec_first(&receipt_query, (state, result, expired)).await.unwrap();
             assert_eq!(actual, Some(i64::from(expected)), "{state} {result:?} expired={expired}");
+            if !expired {
+                assert_eq!(expected, decode_effect_receipt(state, result).is_err());
+            }
         }
 
         // Corrupt a previously acknowledged receipt in the disposable fixture.

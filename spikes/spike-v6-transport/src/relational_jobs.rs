@@ -155,9 +155,10 @@ pub fn retryable_native_journal_result(result: &Value) -> bool {
 
 /// SQL predicates for unsettled effects, with fixed aliases e (effect) and j
 /// (owning job). Expired terminal receipts may have been legitimately pruned;
-/// they cannot be redriven. Uncertain PENDING/UNKNOWN states remain visible.
-pub const PG_UNSETTLED_EFFECT: &str = "(e.state IN ('PENDING','UNKNOWN') OR ((j.result_expires_at IS NULL OR j.result_expires_at>clock_timestamp()) AND (e.state='SUCCEEDED' AND e.result IS NULL OR e.state='FAILED' AND (e.result IS NULL OR jsonb_typeof(e.result->'code') IS DISTINCT FROM 'string' OR length(e.result->>'code')=0 OR e.result->>'code' IN ('WIRE.EFFECT_UNKNOWN','WIRE.COMMIT_UNKNOWN','WIRE.CANCELLATION_UNCONFIRMED')))))";
-pub const MYSQL_UNSETTLED_EFFECT: &str = "(e.state IN ('PENDING','UNKNOWN') OR ((j.result_expires_at IS NULL OR j.result_expires_at>UTC_TIMESTAMP(6)) AND (e.state='SUCCEEDED' AND e.result IS NULL OR e.state='FAILED' AND (e.result IS NULL OR COALESCE(JSON_TYPE(JSON_EXTRACT(e.result,'$.code')),'')<>'STRING' OR OCTET_LENGTH(JSON_UNQUOTE(JSON_EXTRACT(e.result,'$.code')))=0 OR CAST(JSON_UNQUOTE(JSON_EXTRACT(e.result,'$.code')) AS BINARY) IN ('WIRE.EFFECT_UNKNOWN','WIRE.COMMIT_UNKNOWN','WIRE.CANCELLATION_UNCONFIRMED')))))";
+/// they cannot be redriven. Only exact terminal states qualify for that
+/// exception; unrecognized states remain unresolved even after expiry.
+pub const PG_UNSETTLED_EFFECT: &str = "(e.state IS NULL OR e.state NOT IN ('SUCCEEDED','FAILED') OR ((j.result_expires_at IS NULL OR j.result_expires_at>clock_timestamp()) AND (e.state='SUCCEEDED' AND e.result IS NULL OR e.state='FAILED' AND (e.result IS NULL OR jsonb_typeof(e.result->'code') IS DISTINCT FROM 'string' OR length(e.result->>'code')=0 OR e.result->>'code' IN ('WIRE.EFFECT_UNKNOWN','WIRE.COMMIT_UNKNOWN','WIRE.CANCELLATION_UNCONFIRMED')))))";
+pub const MYSQL_UNSETTLED_EFFECT: &str = "(e.state IS NULL OR CAST(e.state AS BINARY) NOT IN ('SUCCEEDED','FAILED') OR ((j.result_expires_at IS NULL OR j.result_expires_at>UTC_TIMESTAMP(6)) AND (e.state='SUCCEEDED' AND e.result IS NULL OR e.state='FAILED' AND (e.result IS NULL OR COALESCE(JSON_TYPE(JSON_EXTRACT(e.result,'$.code')),'')<>'STRING' OR OCTET_LENGTH(JSON_UNQUOTE(JSON_EXTRACT(e.result,'$.code')))=0 OR CAST(JSON_UNQUOTE(JSON_EXTRACT(e.result,'$.code')) AS BINARY) IN ('WIRE.EFFECT_UNKNOWN','WIRE.COMMIT_UNKNOWN','WIRE.CANCELLATION_UNCONFIRMED')))))";
 
 /// Report the same terminal uncertainty on both relational providers. A
 /// cancellation request with unsettled effects cannot confirm cancellation;
@@ -210,7 +211,7 @@ mod effect_receipt_tests {
             assert_eq!(checked_effect_receipt("FAILED", Some(json!({"code":code}))), Err("WIRE.EFFECT_UNKNOWN"));
             assert_eq!(checked_effect_receipt("FAILED", Some(json!({"code":code,"retryableHttp":true}))), Err("WIRE.EFFECT_UNKNOWN"));
         }
-        for state in ["UNKNOWN", "PENDING", "INVALID"] {
+        for state in ["UNKNOWN", "PENDING", "INVALID", "succeeded", "FAILED "] {
             assert_eq!(checked_effect_receipt(state, Some(json!({}))), Err("WIRE.EFFECT_UNKNOWN"));
         }
     }
@@ -224,6 +225,10 @@ mod effect_receipt_tests {
         for (state, result, expired, expected) in [
             ("PENDING", None, false, true),
             ("UNKNOWN", None, true, true),
+            ("INVALID", Some(json!({})), false, true),
+            ("INVALID", None, true, true),
+            ("succeeded", Some(json!({})), false, true),
+            ("FAILED ", Some(json!({"code":"WIRE.BAD_VALUE"})), false, true),
             ("SUCCEEDED", None, false, true),
             ("SUCCEEDED", Some(json!(null)), false, false),
             ("SUCCEEDED", Some(json!({})), false, false),
@@ -244,7 +249,7 @@ mod effect_receipt_tests {
         ] {
             let actual: bool = db.query_one(&query, &[&state, &result, &expired]).await.unwrap().get(0);
             assert_eq!(actual, expected, "{state} {result:?} expired={expired}");
-            if !expired && matches!(state, "SUCCEEDED" | "FAILED") {
+            if !expired {
                 assert_eq!(actual, checked_effect_receipt(state, result).is_err());
             }
         }
