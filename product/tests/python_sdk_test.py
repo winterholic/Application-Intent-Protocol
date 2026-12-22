@@ -1262,6 +1262,28 @@ class PythonSdkTest(unittest.TestCase):
                                  ("CLIENT.PROTOCOL_ERROR", "trace-managed-123"))
                 self.assertEqual(sum(path == route for path, _, _ in server.calls), 1)
 
+    def test_job_malformed_receipts_preserve_safe_recovery_guidance(self):
+        server = FakeServer()
+        server.script("/capabilities", {"ok": True, "contractFingerprint": FP, "operations": {
+            "report": {"input": {}, "output": {"length": {"type": "Int", "nullable": False}}, "lifetime": "durable"},
+        }})
+        client = connect("http://aip", "t1", FP, transport=server)
+        client.discover()
+        for route, fields, invoke in [
+            ("/jobs/status", {"run": {"id": "wrong", "state": "RUNNING"}}, lambda: client.jobs.status("j1")),
+            ("/jobs/cancel", {"run": None}, lambda: client.jobs.cancel("j1")),
+            ("/jobs/enqueue", {"run": None}, lambda: client.jobs.enqueue("report", {}, key="stable")),
+            ("/jobs/result", {"id": "j1", "operation": "report", "output": {"length": "private"}}, lambda: client.jobs.result("j1")),
+        ]:
+            server.script(route, {"ok": True, "contractFingerprint": FP, "requestId": "trace-job-123",
+                                  "retry": "check-first", **fields})
+            with self.assertRaises(AipError) as caught:
+                invoke()
+            self.assertEqual((caught.exception.code, caught.exception.request_id, caught.exception.retry),
+                             ("CLIENT.PROTOCOL_ERROR", "trace-job-123", "check-first"))
+            self.assertNotIn("private", str(caught.exception))
+            self.assertEqual(sum(path == route for path, _, _ in server.calls), 1)
+
     def test_managed_files_reject_bad_metadata_and_noncanonical_base64(self):
         server = FakeServer()
         client = connect("http://aip", "t1", FP, transport=server)

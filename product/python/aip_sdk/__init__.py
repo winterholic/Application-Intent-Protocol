@@ -1061,7 +1061,7 @@ def _job_run(reply: dict, expected_id: Optional[str] = None, expected_operation:
              require_state: bool = True, require_typed_receipt: bool = False) -> dict:
     run = reply.get("run")
     if not isinstance(run, dict) or not _job_text(run.get("id")):
-        raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job response", _request_id(reply))
+        raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job response", _request_id(reply), _retry(reply))
     state = run.get("state", run.get("status"))
     if ((expected_id is not None and run["id"] != expected_id)
             or ("operation" in run and not _job_text(run["operation"]))
@@ -1073,7 +1073,7 @@ def _job_run(reply: dict, expected_id: Optional[str] = None, expected_operation:
             or (run.get("error") is not None and (not isinstance(run["error"], str) or len(run["error"]) > 256))
             or ((require_typed_receipt or "attempt" in run)
                 and (type(run.get("attempt")) is not int or not 0 <= run["attempt"] <= (1 << 53) - 1))):
-        raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job response", _request_id(reply))
+        raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job response", _request_id(reply), _retry(reply))
     return run
 
 
@@ -1128,7 +1128,7 @@ class _Jobs:
         if operations:
             descriptor = operations.get(run.get("operation"))
             if descriptor is None or descriptor.get("lifetime") == "sync":
-                raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job operation", _request_id(reply))
+                raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job operation", _request_id(reply), _retry(reply))
             if descriptor.get("lifetime") == "durable":
                 _job_run(reply, expected_id=id, require_typed_receipt=True)
         return run
@@ -1152,17 +1152,17 @@ class _Jobs:
         if ("output" not in reply
                 or ((typed_catalog or "id" in reply) and ("id" not in reply or reply["id"] != id))
                 or ((typed_catalog or "operation" in reply) and not _job_text(operation))):
-            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job result response", _request_id(reply))
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job result response", _request_id(reply), _retry(reply))
         descriptor = self._client._operations.get(operation) if isinstance(operation, str) else None
         if descriptor is not None:
             if descriptor.get("lifetime") == "sync":
-                raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job operation", _request_id(reply))
+                raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job operation", _request_id(reply), _retry(reply))
             try:
                 validate_operation_output(reply["output"], descriptor["output"], self._client._id_wire)
-            except AipError as error:
-                raise AipError(error.code, str(error), _request_id(reply)) from error
+            except AipError:
+                raise AipError("CLIENT.PROTOCOL_ERROR", "Job result does not match the generated contract", _request_id(reply), _retry(reply)) from None
         elif self._client._operations and "operation" in reply:
-            raise AipError("CLIENT.PROTOCOL_ERROR", "Job result operation is not in the discovered contract", _request_id(reply))
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Job result operation is not in the discovered contract", _request_id(reply), _retry(reply))
         return reply["output"]
 
     def wait(self, id: str, timeout: float = 30.0, interval: float = 0.2) -> dict:
