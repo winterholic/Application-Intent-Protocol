@@ -907,6 +907,41 @@ class PythonSdkTest(unittest.TestCase):
         client.discover()
         self.assertEqual(set(client._operations), {"new"})
 
+    def test_operation_snapshots_nested_input_before_discovery_callbacks(self):
+        for stage in ("/session", "/capabilities"):
+            with self.subTest(stage=stage):
+                server = FakeServer()
+                server.script("/capabilities", {"ok": True, "contractFingerprint": FP})
+                server.script("/operation", {"ok": True, "contractFingerprint": FP, "output": None})
+                request = {"detail": {"values": ["original"]}}
+
+                def transport(url, headers, body, timeout):
+                    reply = server(url, headers, body, timeout)
+                    if url.endswith(stage):
+                        request["detail"]["values"][0] = "changed"
+                    return reply
+
+                client = connect("http://aip", "t1", FP, transport=transport)
+                self.assertIsNone(client.operation("inspect", request))
+                self.assertEqual(request["detail"]["values"], ["changed"])
+                self.assertEqual(server.calls[-1][2],
+                                 {"operation": "inspect", "input": {"detail": {"values": ["original"]}}})
+
+    def test_operation_invalid_json_and_name_do_not_start_discovery(self):
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        cycle = []
+        cycle.append(cycle)
+        for name, input in [
+            (None, {}), ("", {}), ("bad\0name", {}), ("inspect", []),
+            ("inspect", {"nested": cycle}), ("inspect", {"nested": float("inf")}),
+            ("inspect", {"nested": {1: "not a JSON key"}}),
+        ]:
+            with self.assertRaises(AipError) as failure:
+                client.operation(name, input)
+            self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+        self.assertEqual(server.calls, [])
+
     def test_pure_operation_is_scoped_across_discovery_and_response(self):
         for stage in ("/capabilities", "/operation"):
             with self.subTest(stage=stage):
