@@ -729,16 +729,17 @@ async fn seed_active_principal_owners(rt: &Runtime, ledger: &ObjectLedger) -> Re
                 .map_err(|error| LedgerError::Database(error.to_string()))?;
             let owners: Vec<String> = rows
                 .into_iter()
-                .map(|row| {
-                    durable::owner(&crate::auth::DurablePrincipal {
-                        issuer: row.get(0),
-                        subject: row.get(1),
-                        actor_id: row.get(2),
+                .map(|row| -> Result<String, LedgerError> {
+                    let principal = crate::auth::DurablePrincipal {
+                        issuer: row.try_get(0).map_err(|error| LedgerError::Database(error.to_string()))?,
+                        subject: row.try_get(1).map_err(|error| LedgerError::Database(error.to_string()))?,
+                        actor_id: row.try_get(2).map_err(|error| LedgerError::Database(error.to_string()))?,
                         issued_at: 0,
                         min_iat: 0,
-                    })
+                    };
+                    Ok(durable::owner(&principal))
                 })
-                .collect();
+                .collect::<Result<_, _>>()?;
             ledger.seed_owners_once(&mut db, &owners).await?;
             Ok(())
         }
