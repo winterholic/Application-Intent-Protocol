@@ -552,10 +552,10 @@ impl MysqlJobStore {
         let mut tx = conn.start_transaction(TxOpts::default()).await.map_err(db)?;
         let ids: Vec<String> = tx
             .query(format!(
-                "SELECT j.id FROM {table} j WHERE j.state IN ('SUCCEEDED', 'FAILED', 'CANCELLED') AND j.result_expires_at <= UTC_TIMESTAMP(6) \
+                "SELECT j.id FROM {table} j WHERE CAST(j.state AS BINARY) IN ('SUCCEEDED', 'FAILED', 'CANCELLED') AND j.result_expires_at <= UTC_TIMESTAMP(6) \
                    AND (NOT (JSON_TYPE(j.input) = 'OBJECT' AND JSON_LENGTH(j.input) = 0) \
                      OR NOT (JSON_TYPE(j.grant_data) = 'OBJECT' AND JSON_LENGTH(j.grant_data) = 0) OR j.output IS NOT NULL \
-                     OR EXISTS (SELECT 1 FROM `{}`.`aip_effects` e WHERE e.run_id=j.id AND (e.state IN ('SUCCEEDED','FAILED') OR e.result IS NOT NULL))) \
+                     OR EXISTS (SELECT 1 FROM `{}`.`aip_effects` e WHERE e.run_id=j.id AND (CAST(e.state AS BINARY) IN ('SUCCEEDED','FAILED') OR e.result IS NOT NULL))) \
                  ORDER BY j.result_expires_at, j.id LIMIT 1000 FOR UPDATE SKIP LOCKED",
                 self.schema
             ))
@@ -566,7 +566,7 @@ impl MysqlJobStore {
             // have happened. Like PostgreSQL, retain unresolved state after
             // payload expiry; the expired run is no longer eligible for redrive.
             tx.exec_drop(
-                format!("DELETE FROM `{}`.`aip_effects` WHERE run_id = ? AND state IN ('SUCCEEDED','FAILED')", self.schema),
+                format!("DELETE FROM `{}`.`aip_effects` WHERE run_id = ? AND CAST(state AS BINARY) IN ('SUCCEEDED','FAILED')", self.schema),
                 (id.as_str(),),
             )
             .await
@@ -637,7 +637,7 @@ impl MysqlJobStore {
         let row: Option<Row> = tx
             .exec_first(
                 format!(
-                    "SELECT state, deployment_digest, (result_expires_at > UTC_TIMESTAMP(6) AND JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) > 0), timeout_ms, max_attempts \
+                    "SELECT state, deployment_digest, COALESCE((result_expires_at > UTC_TIMESTAMP(6) AND JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) > 0),false), timeout_ms, max_attempts \
                      FROM {table} WHERE id = ? FOR UPDATE"
                 ),
                 (id.as_str(),),
@@ -645,13 +645,19 @@ impl MysqlJobStore {
             .await
             .map_err(db)?;
         let Some(row) = row else { return Ok(Redrive::NotFound) };
-        if text(row.as_ref(0)).as_deref() != Some("FAILED") {
+        let state = text(row.as_ref(0)).filter(|state| STATES.contains(&state.as_str()))
+            .ok_or_else(|| Error::Database("invalid redrive state".into()))?;
+        if state != "FAILED" {
             return Ok(Redrive::NotFailed);
         }
-        if int(row.as_ref(2)) != Some(1) {
-            return Ok(Redrive::Expired);
+        match int(row.as_ref(2)) {
+            Some(0) => return Ok(Redrive::Expired),
+            Some(1) => {}
+            _ => return Err(Error::Database("invalid redrive eligibility".into())),
         }
-        if text(row.as_ref(1)).as_deref() != Some(deployment) {
+        let stored_deployment = text(row.as_ref(1)).filter(|value| !value.is_empty())
+            .ok_or_else(|| Error::Database("invalid redrive deployment".into()))?;
+        if stored_deployment != deployment {
             return Ok(Redrive::DeploymentChanged);
         }
         let invalid = || Error::Database("invalid persisted job retry policy".into());
