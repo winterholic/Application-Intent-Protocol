@@ -1252,3 +1252,15 @@ async fn fenced_confirmation_preserves_failed_observations_and_identical_complet
     assert!(matches!(ledger.adopt_observed_with(&mut db.client, "alice", "stored", || async { Ok(Some(50)) }).await.unwrap(), Ok(Some(50))));
     assert_eq!(ledger.usage(&db.client, "alice").await.unwrap().bytes, 50);
 }
+
+#[tokio::test]
+async fn unknown_persisted_kind_is_not_treated_as_multipart_or_overwritten() {
+    let mut db = Db::new().await;
+    let ledger = db.ledger(10 * MIB, 100);
+    ledger.reserve_put(&mut db.client, "alice", "a", MIB, 600).await.unwrap();
+    db.client.batch_execute(&format!("ALTER TABLE {0}.aip_object_ledger DROP CONSTRAINT aip_object_ledger_kind_check; UPDATE {0}.aip_object_ledger SET kind='UNKNOWN'", db.schema)).await.unwrap();
+    assert_eq!(ledger.reserve_put(&mut db.client, "alice", "a", 2 * MIB, 600).await, Err(Error::InvalidRequest));
+    db.expire_all().await;
+    assert_eq!(ledger.claim_due(&mut db.client, 10, 300).await, Err(Error::InvalidRequest));
+    assert_eq!(ledger.usage(&db.client, "alice").await.unwrap(), Usage { bytes: MIB, objects: 1 });
+}
