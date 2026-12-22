@@ -238,7 +238,7 @@ impl ObjectLedger {
             .query_opt(&format!("SELECT kind FROM {} WHERE owner=$1 AND object_id=$2", self.ledger()), &[&owner, &object_id])
             .await?
             .map(|row| row.try_get::<_, String>(0)).transpose()?;
-        if existing.as_deref() == Some("MULTIPART") {
+        if existing.as_deref().is_some_and(|kind| kind != "PUT") {
             return Err(Error::InvalidRequest);
         }
         self.check_quota(tx, owner, object_id, bytes, existing.is_none()).await?;
@@ -990,6 +990,9 @@ impl ObjectLedger {
                 continue;
             };
             let (kind, state, bytes, version): (String, String, i64, i64) = (row.try_get(0)?, row.try_get(1)?, row.try_get(2)?, row.try_get(3)?);
+            if !matches!(kind.as_str(), "PUT" | "MULTIPART") {
+                return Err(Error::InvalidRequest);
+            }
             let state = State::parse(&state).ok_or(Error::InvalidRequest)?;
             let created: i64 = row.try_get(4)?;
             if kind == "MULTIPART" && state == State::Pending {
