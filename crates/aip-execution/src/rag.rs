@@ -868,7 +868,15 @@ impl RagEngine {
         let provider = self.embeddings.get(&corpus.embedding_provider).ok_or(RagError::NotFound)?;
         let embedding_profile = provider.profile_id();
         let deadline = tokio::time::Instant::now() + Duration::from_millis(corpus.timeout_ms);
-        let vectors = embed_batches(provider.as_ref(), &texts, corpus.dimensions, deadline).await?;
+        let vectors = embed_batches(provider.as_ref(), &texts, corpus.dimensions, deadline, || {
+            if self.authorizer.authorize(principal, corpus_name, RagOperation::Index, Some(owner_id))? != owner {
+                return Err(RagError::Forbidden);
+            }
+            if provider.profile_id() != embedding_profile {
+                return Err(RagError::Provider);
+            }
+            Ok(())
+        }).await?;
         if vectors.len() != texts.len() {
             return Err(RagError::Provider);
         }
@@ -900,7 +908,7 @@ impl RagEngine {
 
     pub async fn delete_document(&self, principal: &str, corpus_name: &str, owner_id: &str, document_id: &str) -> Result<usize, RagError> {
         let corpus = self.corpora.get(corpus_name).ok_or(RagError::NotFound)?;
-        if !valid_document_id(document_id) {
+        if !valid_document_id(owner_id) || !valid_document_id(document_id) {
             return Err(RagError::InvalidInput);
         }
         let owner = self.authorizer.authorize(principal, corpus_name, RagOperation::Delete, Some(owner_id))?;
@@ -918,8 +926,11 @@ impl RagEngine {
         validate_search(request.query, request.top_k, request.min_score, corpus)?;
         let owner = self.authorizer.authorize(request.principal, request.corpus, RagOperation::Search, None)?;
         let deadline = tokio::time::Instant::now() + Duration::from_millis(corpus.timeout_ms);
-        let hits = self.search_for_owner(corpus, &owner, request.query, request.top_k, request.min_score, deadline).await?;
-        self.verify_hits(corpus, &owner, &hits, deadline).await?;
+        if !valid_document_id(&owner) {
+            return Err(RagError::Forbidden);
+        }
+        let (hits, profile) = self.search_for_owner(corpus, &owner, request.query, request.top_k, request.min_score, deadline).await?;
+        self.verify_hits(corpus, &owner, &profile, &hits, deadline).await?;
         if self.authorizer.authorize(request.principal, request.corpus, RagOperation::Search, None)? != owner {
             return Err(RagError::Forbidden);
         }
@@ -933,7 +944,10 @@ impl RagEngine {
         let deadline = tokio::time::Instant::now() + Duration::from_millis(corpus.timeout_ms);
         let provider_name = corpus.answer_provider.as_ref().ok_or(RagError::NotFound)?;
         let provider = self.answers.get(provider_name).ok_or(RagError::NotFound)?;
-        let hits = self.search_for_owner(corpus, &owner, request.question, request.top_k, request.min_score, deadline).await?;
+        if !valid_document_id(&owner) {
+            return Err(RagError::Forbidden);
+        }
+        let (hits, profile) = self.search_for_owner(corpus, &owner, request.question, request.top_k, request.min_score, deadline).await?;
         let sources: Vec<_> = hits
             .iter()
             .enumerate()
@@ -954,7 +968,7 @@ impl RagEngine {
         {
             return Err(RagError::LimitExceeded);
         }
-        self.verify_hits(corpus, &owner, &hits, deadline).await?;
+        self.verify_hits(corpus, &owner, &profile, &hits, deadline).await?;
         if self.authorizer.authorize(request.principal, request.corpus, RagOperation::Answer, None)? != owner {
             return Err(RagError::Forbidden);
         }
@@ -962,7 +976,7 @@ impl RagEngine {
             .await
             .map_err(|_| RagError::Timeout)??;
         validate_answer_text(&answer)?;
-        self.verify_hits(corpus, &owner, &hits, deadline).await?;
+        self.verify_hits(corpus, &owner, &profile, &hits, deadline).await?;
         if self.authorizer.authorize(request.principal, request.corpus, RagOperation::Answer, None)? != owner {
             return Err(RagError::Forbidden);
         }
@@ -970,14 +984,29 @@ impl RagEngine {
         Ok(AnswerResult { answer, citations })
     }
 
-    async fn verify_hits(&self, corpus: &CorpusSpec, owner: &str, hits: &[SearchHit], deadline: tokio::time::Instant) -> Result<(), RagError> {
-        let profile = self.embeddings.get(&corpus.embedding_provider).ok_or(RagError::NotFound)?.profile_id();
+    async fn verify_hits(
+        &self,
+        corpus: &CorpusSpec,
+        owner: &str,
+        profile: &str,
+        hits: &[SearchHit],
+        deadline: tokio::time::Instant,
+    ) -> Result<(), RagError> {
+        let provider = self.embeddings.get(&corpus.embedding_provider).ok_or(RagError::NotFound)?;
+        if provider.profile_id() != profile {
+            return Err(RagError::Provider);
+        }
         tokio::time::timeout(
             remaining(deadline)?,
-            self.store.verify_hits(&corpus.name, owner, &profile, hits, corpus.max_owner_chunks.unwrap_or(corpus.max_corpus_chunks)),
+            self.store.verify_hits(&corpus.name, owner, profile, hits, corpus.max_owner_chunks.unwrap_or(corpus.max_corpus_chunks)),
         )
         .await
-        .map_err(|_| RagError::Timeout)?
+        .map_err(|_| RagError::Timeout)??;
+        if provider.profile_id() != profile {
+            return Err(RagError::Provider);
+        }
+        remaining(deadline)?;
+        Ok(())
     }
 
     async fn search_for_owner(
@@ -988,11 +1017,16 @@ impl RagEngine {
         top_k: usize,
         min_score: Option<f32>,
         deadline: tokio::time::Instant,
-    ) -> Result<Vec<SearchHit>, RagError> {
+    ) -> Result<(Vec<SearchHit>, String), RagError> {
         let provider = self.embeddings.get(&corpus.embedding_provider).ok_or(RagError::NotFound)?;
         let embedding_profile = provider.profile_id();
         let inputs = vec![query.to_owned()];
-        let vectors = embed_batches(provider.as_ref(), &inputs, corpus.dimensions, deadline).await?;
+        let vectors = embed_batches(provider.as_ref(), &inputs, corpus.dimensions, deadline, || {
+            if provider.profile_id() != embedding_profile {
+                return Err(RagError::Provider);
+            }
+            Ok(())
+        }).await?;
         if vectors.len() != 1 {
             return Err(RagError::Provider);
         }
@@ -1054,7 +1088,7 @@ impl RagEngine {
             }
         }
         remaining(deadline)?;
-        Ok(scored
+        Ok((scored
             .into_iter()
             .filter(|(score, _)| min_score.is_none_or(|threshold| *score >= threshold))
             .take(top_k)
@@ -1069,7 +1103,7 @@ impl RagEngine {
                     source: chunk.source,
                 },
             })
-            .collect())
+            .collect(), embedding_profile))
     }
 }
 
@@ -1083,10 +1117,12 @@ async fn embed_batches(
     inputs: &[String],
     dimensions: usize,
     deadline: tokio::time::Instant,
+    check: impl Fn() -> Result<(), RagError>,
 ) -> Result<Vec<Vec<f32>>, RagError> {
     let mut vectors = Vec::with_capacity(inputs.len());
     let batch_size = provider.max_batch_items().clamp(1, MAX_PROVIDER_BATCH_ITEMS);
     for batch in inputs.chunks(batch_size) {
+        check()?;
         let result = tokio::time::timeout(remaining(deadline)?, provider.embed(batch)).await.map_err(|_| RagError::Timeout)??;
         if result.len() != batch.len() {
             return Err(RagError::Provider);
@@ -1096,6 +1132,7 @@ async fn embed_batches(
             vectors.push(normalize_vector(vector, dimensions)?);
         }
         remaining(deadline)?;
+        check()?;
     }
     Ok(vectors)
 }
