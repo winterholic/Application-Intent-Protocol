@@ -337,7 +337,7 @@ endpoint가 OAuth 2.0 access token을 요구하면 `oauth2`를 설정한다. Spr
 **스케줄**
 
 - cron은 5필드(`분 시 일 월 요일`)와 `@hourly`·`@daily`·`@weekly`·`@monthly`·`@yearly`를 지원한다. 목록·범위·step·영문 월/요일 이름을 쓸 수 있고, 일과 요일을 모두 제한하면 둘 중 하나만 맞아도 실행한다(Vixie cron 규칙). 시간대는 IANA 이름이다. DST로 건너뛴 지역 시각은 실행하지 않는다. 두 번 나타나는 시간대에서 시(hour)를 지정한 스케줄은 첫 번째만, 시가 `*`인 스케줄은 두 번 모두 실행해 주기를 유지한다.
-- 각 instance는 5초마다 가장 최근 slot 하나를 확인한다. slot마다 `schedule:<name>:<unix초>` job key를 쓰므로 여러 instance와 재시작이 있어도 한 slot은 job 하나로 수렴한다. 다운타임 동안 놓친 slot 중 `misfire_grace_ms`(기본 60초, 10초 이상 24시간 이하) 안의 가장 최근 것만 실행하고 이전 slot을 몰아서 실행하지 않는다(APScheduler의 coalesce와 같은 선택).
+- 각 instance는 5초마다 가장 최근 slot 하나를 확인한다. slot마다 `schedule:<name>:<unix초>` job key를 쓰므로 여러 instance와 재시작이 있어도 한 slot은 job 하나로 수렴한다. 다운타임 동안 놓친 slot 중 `misfire_grace_ms`(기본 60초, 10초 이상 24시간 이하) 안의 가장 최근 것만 실행하고 이전 slot을 몰아서 실행하지 않는다(APScheduler의 coalesce와 같은 선택). DST로 현지 날짜가 전날로 되돌아가더라도 이미 발생한 slot은 UTC 시각으로 비교하며, 미래 UTC slot을 미리 실행하지 않는다.
 - job 입력은 설정의 고정 `input`이며 job 입력 계약으로 검사한다.
 
 **웹훅 수신**

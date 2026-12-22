@@ -128,15 +128,34 @@ impl Cron {
     /// Avoid a centuries-long search on every tick of a rare schedule.
     pub(crate) fn latest_with_lookback(&self, now: DateTime<Utc>, days: i64) -> Result<DateTime<Utc>, Error> {
         let local = now.with_timezone(&self.zone).naive_local();
-        for back in 0..days.clamp(1, MAX_LOOKBACK_DAYS) {
-            let Some(date) = local.date().checked_sub_signed(Duration::days(back)) else { break };
+        let mut latest: Option<DateTime<Utc>> = None;
+        // A backward offset change can cross midnight. A slot on tomorrow's
+        // local date may already have occurred (for example Goose Bay 2009).
+        // Chrono fixed offsets are strictly less than 24 hours in magnitude.
+        // Search that adjacent date too, but never admit a future UTC instant.
+        for back in -1..days.clamp(1, MAX_LOOKBACK_DAYS) {
+            let Some(date) = local.date().checked_sub_signed(Duration::days(back)) else {
+                if back < 0 {
+                    continue;
+                }
+                break;
+            };
+            // Earlier dates cannot improve a UTC result once even their
+            // latest possible instant (local day end plus 24h) is older.
+            // This keeps rare historical searches bounded without assuming
+            // local date order is UTC order.
+            let upper = date.and_hms_opt(23, 59, 0).and_then(|end| end.and_utc().checked_add_signed(Duration::days(1)));
+            if let (Some(best), Some(upper)) = (latest, upper) {
+                if upper <= best {
+                    break;
+                }
+            }
             if !self.date_matches(date) {
                 continue;
             }
-            // During a DST fold, local clock order is not chronological order:
-            // 01:50 in the first hour precedes 01:05 in the second hour.
-            // Compare UTC instants across the matching day (at most 1440 slots).
-            let mut latest = None;
+            // During a fold, local clock order is not chronological order.
+            // Compare UTC instants across candidate dates and both occurrences
+            // where the existing wildcard-hour policy permits them.
             for hour in (0..24u32).rev().filter(|h| self.hours[*h as usize]) {
                 for minute in (0..60u32).rev().filter(|m| self.minutes[*m as usize]) {
                     let Some(candidate) = date.and_hms_opt(hour, minute, 0) else { continue };
@@ -152,11 +171,8 @@ impl Cron {
                     }
                 }
             }
-            if let Some(instant) = latest {
-                return Ok(instant);
-            }
         }
-        Err(Error::NoSlot)
+        latest.ok_or(Error::NoSlot)
     }
 }
 
@@ -230,6 +246,20 @@ mod tests {
         assert_eq!(wildcard.latest_at_or_before(at("2026-11-01T06:55:00Z")), Ok(at("2026-11-01T06:50:00Z")));
         let mixed = Cron::parse("5,50 * * * *", "America/New_York").unwrap();
         assert_eq!(mixed.latest_at_or_before(at("2026-11-01T06:06:00Z")), Ok(at("2026-11-01T06:05:00Z")));
+    }
+
+    #[test]
+    fn repeated_hour_crossing_midnight_keeps_latest_utc_slot() {
+        // 2009-11-01 00:01 daylight time moved back to October 31 23:01.
+        // The November 1 midnight slot already occurred even though the
+        // clock now displays October 31 again.
+        let midnight = Cron::parse("0 0 * * *", "America/Goose_Bay").unwrap();
+        assert_eq!(midnight.latest_with_lookback(at("2009-11-01T03:05:00Z"), 1), Ok(at("2009-11-01T03:00:00Z")));
+        let hourly = Cron::parse("0,30 * * * *", "America/Goose_Bay").unwrap();
+        assert_eq!(hourly.latest_with_lookback(at("2009-11-01T03:05:00Z"), 1), Ok(at("2009-11-01T03:00:00Z")));
+        assert_eq!(hourly.latest_with_lookback(at("2009-11-01T03:35:00Z"), 1), Ok(at("2009-11-01T03:30:00Z")));
+        // An adjacent date that has not actually occurred cannot fire early.
+        assert_eq!(midnight.latest_at_or_before(at("2009-11-01T02:59:00Z")), Ok(at("2009-10-31T03:00:00Z")));
     }
 
     #[test]

@@ -574,6 +574,22 @@ mod tests {
     }
 
     #[test]
+    fn schedule_misfire_survives_a_local_date_rollback() {
+        let schedule = Schedule {
+            name: "expiry".into(), operation: "job".into(),
+            cron: crate::schedule::Cron::parse("0 0 * * *", "America/Goose_Bay").unwrap(),
+            input: json!({}), principal: ServicePrincipal { issuer: "issuer".into(), subject: "service".into() },
+            misfire_grace: Duration::from_secs(300),
+        };
+        let at = |text: &str| chrono::DateTime::parse_from_rfc3339(text).unwrap().with_timezone(&chrono::Utc);
+        let slot = at("2009-11-01T03:00:00Z").timestamp();
+        assert_eq!(schedule.due_slot_at(at("2009-11-01T03:00:00Z")), Some(slot));
+        assert_eq!(schedule.due_slot_at(at("2009-11-01T03:05:00Z")), Some(slot));
+        assert_eq!(schedule.due_slot_at(at("2009-11-01T03:05:00.001Z")), None);
+        assert_eq!(schedule_key(&schedule.name, slot), format!("schedule:expiry:{slot}"));
+    }
+
+    #[test]
     fn standard_webhooks_bind_id_timestamp_and_body() {
         let hook = webhook(Signature::StandardWebhooks { tolerance: Duration::from_secs(300) });
         let body = br#"{"type":"user.created"}"#;
