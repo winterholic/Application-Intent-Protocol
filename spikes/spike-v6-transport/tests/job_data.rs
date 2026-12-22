@@ -206,6 +206,37 @@ async fn durable_jobs_read_and_apply_business_data_with_principal_policies_and_a
         ).await.unwrap();
         assert_eq!((journal.get::<_, i64>(0), journal.get::<_, i64>(1), journal.get::<_, i64>(2)), (3, 1, 0));
         db.batch_execute(&format!("DELETE FROM {schema}.job_note")).await.unwrap();
+
+        // Collection checkpoint: crash after the committed advance, then replay
+        // its original receipt. A new run with a stale version cannot overwrite it.
+        db.batch_execute(&format!(
+            "DELETE FROM {schema}.collection_cursor; INSERT INTO {schema}.collection_cursor(id,owner_id,cursor,collected,version) VALUES(21,1,0,0,0),(22,2,0,0,0)"
+        )).await.unwrap();
+        let request = json!({"operation":"collectWindow","input":{"checkpoint":21,"version":0,"cursor":20,"collected":20},"key":format!("collect-{label}"),"delayMs":0});
+        let queued = post(addr, "/jobs/enqueue", &fp, request.clone()).await;
+        let collection_id = queued["run"]["id"].as_str().unwrap_or_else(|| panic!("{queued}")).to_owned();
+        let status = settle(addr, &fp, &collection_id).await;
+        assert_eq!(status["run"]["state"], "SUCCEEDED", "{lang:?}: {status}");
+        assert_eq!(status["run"]["attempt"], 2, "{lang:?}: {status}");
+        let result = post(addr, "/jobs/result", &fp, json!({"id":collection_id})).await;
+        assert_eq!(result["output"], json!({"changed":1,"cursor":20,"collected":20,"version":1}), "{lang:?}: {result}");
+        let duplicate = post(addr, "/jobs/enqueue", &fp, request).await;
+        assert_eq!(duplicate["run"]["id"], collection_id);
+        let stale = post(addr, "/jobs/enqueue", &fp, json!({"operation":"collectWindow","input":{"checkpoint":21,"version":0,"cursor":5,"collected":5},"key":format!("collect-stale-{label}"),"delayMs":0})).await;
+        let stale_id = stale["run"]["id"].as_str().unwrap();
+        let status = settle(addr, &fp, stale_id).await;
+        assert_eq!(status["run"]["state"], "FAILED", "{status}");
+        assert_eq!(status["run"]["error"], "WIRE.CONFLICT", "{status}");
+        let foreign = post(addr, "/jobs/enqueue", &fp, json!({"operation":"collectWindow","input":{"checkpoint":22,"version":0,"cursor":20,"collected":20},"key":format!("collect-foreign-{label}"),"delayMs":0})).await;
+        let status = settle(addr, &fp, foreign["run"]["id"].as_str().unwrap()).await;
+        assert_eq!(status["run"]["state"], "FAILED", "{status}");
+        assert_eq!(status["run"]["error"], "WIRE.MISSING_TARGET", "{status}");
+        let rows: Vec<(i64,i64,i64,i64)> = db.query(&format!("SELECT id,cursor,collected,version FROM {schema}.collection_cursor ORDER BY id"), &[])
+            .await.unwrap().iter().map(|r| (r.get(0),r.get(1),r.get(2),r.get(3))).collect();
+        assert_eq!(rows, vec![(21,20,20,1),(22,0,0,0)]);
+        let receipt_count: i64 = db.query_one(&format!("SELECT count(*) FROM {schema}.aip_effects WHERE run_id=$1::text::uuid AND state='SUCCEEDED'"), &[&collection_id])
+            .await.unwrap().get(0);
+        assert_eq!(receipt_count, 1, "checkpoint advancement must retain one successful effect receipt");
         server.shutdown().await.unwrap();
     }
 }
