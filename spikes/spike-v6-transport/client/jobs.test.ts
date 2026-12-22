@@ -672,3 +672,24 @@ test("malformed job output never exposes a clone error and retains response diag
   const good=createJobsClient(async()=>ok({id:jobId,operation:"summarize",output:{detail:{n:1}}}),structured);
   assert.deepEqual(await good.result(jobId,"summarize"),{detail:{n:1}});
 });
+
+test("job status refuses malformed diagnostics and contradictory success", async () => {
+  const run = { id: jobId, operation: "summarize", state: "SUCCEEDED", attempt: 1 };
+  let receipt: Record<string, unknown> = run;
+  const client = createJobsClient(async () => ok({ run: receipt, requestId: "job-receipt" }), binding);
+  for (const invalid of [
+    { ...run, error: "WIRE.COMMIT_UNKNOWN" },
+    { ...run, state: "FAILED", error: "" },
+    { ...run, state: "FAILED", error: " \t" },
+    { ...run, state: "FAILED", error: "bad\0code" },
+    { ...run, state: "FAILED", error: "\ud800" },
+    { ...run, operation: "" },
+  ]) {
+    receipt = invalid;
+    await assert.rejects(client.status(jobId), (error: any) => error.code === "CLIENT.PROTOCOL_ERROR");
+  }
+  receipt = { ...run, error: null };
+  assert.equal((await client.status(jobId)).status, "SUCCEEDED");
+  receipt = { ...run, state: "CANCELLED", error: "WIRE.RETRY_LATER" };
+  assert.equal((await client.status(jobId)).error, "WIRE.RETRY_LATER");
+});
