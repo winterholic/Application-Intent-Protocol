@@ -38,17 +38,22 @@ pub(crate) async fn publish(
     ttl_ms: i64,
     max_deliveries: i32,
 ) -> Result<Value> {
+    // Validate the schema before interpolating it into the quota query.
+    let store = MessageStore::new(schema).map_err(error)?;
     db.query_one("SELECT pg_advisory_xact_lock(1095323727,hashtext($1))", &[&format!("{schema}:{owner}")])
         .await
         .map_err(|_| "WIRE.DB_UNAVAILABLE")?;
     let row=db.query_one(&format!("SELECT count(*)::bigint,COALESCE(sum(octet_length(payload::text)),0)::bigint, bool_or(queue=$2 AND idempotency_key=$3) FROM {schema}.aip_messages WHERE owner=$1 AND expires_at>clock_timestamp()"),&[&owner,&queue,&key]).await.map_err(|_|"WIRE.DB_UNAVAILABLE")?;
-    if row.get::<_, Option<bool>>(2) != Some(true)
-        && (row.get::<_, i64>(0) >= 1000 || row.get::<_, i64>(1) + payload.to_string().len() as i64 > 64 * 1024 * 1024)
-    {
+    let count: i64 = row.try_get(0).map_err(|_| "WIRE.DB_UNAVAILABLE")?;
+    let bytes: i64 = row.try_get(1).map_err(|_| "WIRE.DB_UNAVAILABLE")?;
+    let replay: Option<bool> = row.try_get(2).map_err(|_| "WIRE.DB_UNAVAILABLE")?;
+    if count < 0 || bytes < 0 || (count == 0) != replay.is_none() {
+        return Err("WIRE.DB_UNAVAILABLE");
+    }
+    if replay != Some(true) && (count >= 1000 || bytes.saturating_add(payload.to_string().len() as i64) > 64 * 1024 * 1024) {
         return Err("WIRE.QUOTA_EXCEEDED");
     }
-    let message = MessageStore::new(schema)
-        .map_err(error)?
+    let message = store
         .enqueue(db, NewMessage { owner: owner.into(), queue: queue.into(), key: key.into(), payload, delay_ms, ttl_ms, max_deliveries })
         .await
         .map_err(error)?;
