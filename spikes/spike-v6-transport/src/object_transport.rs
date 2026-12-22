@@ -198,22 +198,29 @@ where
     let mut buffer = vec![0u8; STREAM_CHUNK];
     while remaining > 0 {
         let take = remaining.min(buffer.len());
-        let read = match tokio::time::timeout(IO_TIMEOUT, reader.read(&mut buffer[..take])).await {
+        let read = match tokio::time::timeout(transfer_budget(session.remaining_ms()), reader.read(&mut buffer[..take])).await {
             Ok(Ok(read)) if read > 0 => read,
             _ => {
-                let _ = tx.send(Err(io::Error::new(io::ErrorKind::UnexpectedEof, "request body ended early"))).await;
+                // A short body makes the staging worker discard the upload.
+                // Do not block sending an error into a full channel.
                 drop(tx);
                 let _ = worker.await;
+                if session.remaining_ms() == 0 {
+                    return send_json(writer, 401, "WIRE.TOKEN_EXPIRED", "업로드 중 세션 만료", cors_headers, false).await;
+                }
                 return send_json(writer, 400, "WIRE.BAD_REQUEST", "요청 본문이 content-length보다 짧음", cors_headers, false).await;
             }
         };
         remaining -= read;
-        if !tokio::time::timeout(IO_TIMEOUT, tx.send(Ok(buffer[..read].to_vec()))).await.is_ok_and(|result| result.is_ok()) {
+        if session.remaining_ms() == 0 || !tokio::time::timeout(transfer_budget(session.remaining_ms()), tx.send(Ok(buffer[..read].to_vec()))).await.is_ok_and(|result| result.is_ok()) {
             drop(tx);
             let error = match worker.await {
                 Ok(Err(error)) => error,
                 _ => ObjectError::TooLarge,
             };
+            if session.remaining_ms() == 0 {
+                return send_json(writer, 401, "WIRE.TOKEN_EXPIRED", "업로드 중 세션 만료", cors_headers, false).await;
+            }
             return send_object_error(writer, error, cors_headers).await;
         }
     }
@@ -800,21 +807,22 @@ fn exact(body: &Value, keys: &[&str]) -> bool {
     body.as_object().is_some_and(|object| object.len() == keys.len() && keys.iter().all(|key| object.contains_key(*key)))
 }
 fn valid_content_type(value: &str) -> bool {
-    let Some((kind, subtype)) = value.split_once('/') else {
-        return false;
-    };
-    !kind.is_empty()
-        && !subtype.is_empty()
-        && value.len() <= 127
-        && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'+' | b'.' | b'-'))
+    aip_execution::files::valid_media_type(value)
 }
 fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
     headers.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).map(|(_, value)| value.as_str())
 }
 async fn validate_owner(rt: &Runtime, facts: &Value, wire: IdWire, session: &Session) -> Result<String, &'static str> {
-    tokio::time::timeout(crate::server::DB_PREFLIGHT_TIMEOUT, durable::validate_principal(rt, facts, wire, session))
+    if session.remaining_ms() == 0 {
+        return Err("WIRE.TOKEN_EXPIRED");
+    }
+    let result = tokio::time::timeout(crate::server::DB_PREFLIGHT_TIMEOUT, durable::validate_principal(rt, facts, wire, session))
         .await
-        .map_err(|_| "WIRE.DB_UNAVAILABLE")?
+        .map_err(|_| "WIRE.DB_UNAVAILABLE")?;
+    if session.remaining_ms() == 0 {
+        return Err("WIRE.TOKEN_EXPIRED");
+    }
+    result
 }
 fn status_for(code: &str) -> u16 {
     match code {
@@ -895,7 +903,7 @@ async fn send_object<W: AsyncWrite + Unpin>(
     let response = format!(
         "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\ncontent-type: {content_type}\r\netag: \"{etag}\"\r\ncontent-disposition: attachment\r\ncache-control: private, no-store\r\nx-content-type-options: nosniff\r\n{cors_headers}connection: close\r\n\r\n"
     );
-    if !timed_write(writer, response.as_bytes()).await {
+    if !session_write(writer, response.as_bytes(), session).await {
         return true;
     }
     let (tx, mut rx) = mpsc::channel::<io::Result<Vec<u8>>>(PIPE_DEPTH);
@@ -917,7 +925,15 @@ async fn send_object<W: AsyncWrite + Unpin>(
         Ok(())
     });
     let mut next_revalidation = tokio::time::Instant::now() + Duration::from_secs(1);
-    while let Some(chunk) = rx.recv().await {
+    loop {
+        if session.remaining_ms() == 0 {
+            return true;
+        }
+        let chunk = match tokio::time::timeout(transfer_budget(session.remaining_ms()), rx.recv()).await {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) => break,
+            Err(_) => return true,
+        };
         if tokio::time::Instant::now() >= next_revalidation || session.remaining_ms() == 0 {
             if session.remaining_ms() == 0 {
                 return true;
@@ -932,7 +948,10 @@ async fn send_object<W: AsyncWrite + Unpin>(
             Err(_) => return true,
         };
         let prefix = format!("{:X}\r\n", bytes.len());
-        if !timed_write(writer, prefix.as_bytes()).await || !timed_write(writer, &bytes).await || !timed_write(writer, b"\r\n").await {
+        if !session_write(writer, prefix.as_bytes(), session).await
+            || !session_write(writer, &bytes, session).await
+            || !session_write(writer, b"\r\n", session).await
+        {
             return true;
         }
     }
@@ -942,9 +961,22 @@ async fn send_object<W: AsyncWrite + Unpin>(
     if session.remaining_ms() == 0 || validate_owner(rt, facts, wire, session).await.is_err() {
         return true;
     }
-    let _ = timed_write(writer, b"0\r\n\r\n").await;
+    let _ = session_write(writer, b"0\r\n\r\n", session).await;
     true
 }
+
+fn transfer_budget(remaining_ms: u64) -> Duration {
+    IO_TIMEOUT.min(Duration::from_millis(remaining_ms))
+}
+
+async fn session_write<W: AsyncWrite + Unpin>(writer: &mut W, bytes: &[u8], session: &Session) -> bool {
+    let budget = transfer_budget(session.remaining_ms());
+    if budget.is_zero() {
+        return false;
+    }
+    tokio::time::timeout(budget, writer.write_all(bytes)).await.is_ok_and(|result| result.is_ok())
+}
+
 async fn timed_write<W: AsyncWrite + Unpin>(writer: &mut W, bytes: &[u8]) -> bool {
     tokio::time::timeout(IO_TIMEOUT, writer.write_all(bytes)).await.is_ok_and(|result| result.is_ok())
 }
@@ -979,6 +1011,16 @@ mod tests {
         let expected = json!({"ok":false,"code":"WIRE.NOT_FOUND","msg":"missing"}).to_string().len();
         assert!(headers.lines().any(|line| line.eq_ignore_ascii_case(&format!("content-length: {expected}"))));
         assert!(body.is_empty());
+    }
+
+    #[test]
+    fn transfer_budget_cannot_outlive_session_or_idle_limit() {
+        assert_eq!(transfer_budget(0), Duration::ZERO);
+        assert_eq!(transfer_budget(12), Duration::from_millis(12));
+        assert_eq!(transfer_budget(60_000), IO_TIMEOUT);
+        for invalid in ["text/plain/extra", "text//plain", "text/", "/plain"] {
+            assert!(!valid_content_type(invalid));
+        }
     }
 
     #[test]

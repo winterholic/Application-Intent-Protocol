@@ -213,6 +213,10 @@ where
         if !due {
             continue;
         }
+        // A ready tick can win select even after the lifetime timer.
+        if tokio::time::Instant::now() >= deadline {
+            return Ok(());
+        }
         let read = tokio::time::timeout_at(poll_deadline(deadline), poll(&subscription, &cursor));
         tokio::pin!(read);
         let result = loop {
@@ -354,15 +358,19 @@ where
                 return Ok(());
             }
         };
+        if tokio::time::Instant::now() >= browser_deadline {
+            close_ws(&mut socket, "authentication required").await?;
+            return Ok(());
+        }
         match tokio::time::timeout_at(browser_deadline, authenticate(&auth.token)).await {
-            Ok(Ok(remaining)) => {
+            Ok(Ok(remaining)) if tokio::time::Instant::now() < browser_deadline => {
                 deadline = deadline.min(tokio::time::Instant::now() + lifetime_with_token(options.max_lifetime, Some(remaining)));
             }
             Ok(Err(code)) => {
                 send_ws_error(&mut socket, code).await?;
                 return Ok(());
             }
-            Err(_) => {
+            Ok(Ok(_)) | Err(_) => {
                 send_ws_error(&mut socket, "WIRE.DB_UNAVAILABLE").await?;
                 return Ok(());
             }
@@ -521,8 +529,13 @@ where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
     loop {
+        if tokio::time::Instant::now() >= deadline {
+            return Ok(None);
+        }
         match tokio::time::timeout_at(deadline, socket.next()).await {
-            Ok(Some(Ok(Message::Text(text)))) if text.len() <= MAX_SUBSCRIPTION_BYTES => return Ok(Some(text.to_string())),
+            Ok(Some(Ok(Message::Text(text)))) if text.len() <= MAX_SUBSCRIPTION_BYTES && tokio::time::Instant::now() < deadline => {
+                return Ok(Some(text.to_string()));
+            }
             Ok(Some(Ok(Message::Close(_)))) => {
                 // Tungstenite has already queued the protocol close reply.
                 let _ = tokio::time::timeout(CLOSE_TIMEOUT, socket.flush()).await;
@@ -705,6 +718,10 @@ where
         if !due {
             continue;
         }
+        if tokio::time::Instant::now() >= deadline {
+            best_effort_close(socket, CloseCode::Away, "lifetime limit").await;
+            return Ok(());
+        }
         // A connection close drops the pinned read and its owned DB lease.
         let read = tokio::time::timeout_at(poll_deadline(deadline), poll(&subscription, &cursor, token));
         tokio::pin!(read);
@@ -863,6 +880,24 @@ mod lifecycle_tests {
         assert_eq!(lifetime_with_token(lifetime, Some(Duration::ZERO)), Duration::ZERO);
         assert_eq!(lifetime_with_token(lifetime, Some(Duration::from_secs(10))), Duration::from_secs(10));
         assert_eq!(lifetime_with_token(lifetime, Some(Duration::from_secs(90))), lifetime);
+    }
+
+    #[tokio::test]
+    async fn expired_connections_do_not_start_new_polls_or_accept_buffered_subscription() {
+        let (_changes, changes) = tokio::sync::watch::channel(0);
+        let options = RealTimeOptions { max_lifetime: Duration::ZERO, ..Default::default() };
+        let mut writer = Vec::new();
+        let mut poll = |_: &Subscription, _: &str| -> PollFuture { panic!("expired SSE started a poll") };
+        serve_sse(&mut writer, subscription(), &options, changes.clone(), &mut poll).await.unwrap();
+
+        let (client_io, server_io) = tokio::io::duplex(4096);
+        let mut client = WebSocketStream::from_raw_socket(client_io, Role::Client, None).await;
+        let mut server = WebSocketStream::from_raw_socket(server_io, Role::Server, None).await;
+        client.send(Message::Text("{}".into())).await.unwrap();
+        let deadline = tokio::time::Instant::now();
+        assert!(read_ws_text(&mut server, deadline).await.unwrap().is_none());
+        let mut poll = |_: &Subscription, _: &str, _: &str| -> PollFuture { panic!("expired WebSocket started a poll") };
+        run_ws(&mut server, subscription(), "token", &options, changes, deadline, &mut poll).await.unwrap();
     }
 
     #[tokio::test]
