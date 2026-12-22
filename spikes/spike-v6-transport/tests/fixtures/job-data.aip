@@ -52,3 +52,21 @@ operation job modifyNote {
   deadline 10s
   implementation "data.modifyNote"
 }
+
+// Synthetic collection checkpoint: a single version-fenced row records progress.
+resource CollectionCursor {
+  fields { id: Id; owner: Member; cursor: Int(0..1000000); collected: Int(0..1000000); version: Int(0..100) }
+  rows read when owner = actor
+  expose read { select id, cursor, collected, version; filter id.eq; sort id; budget { rows 10; depth 1; deadline 1s; cost 100 } }
+  transition advance { allow owner = actor; from true; patch cursor, collected; expect version; to version = version + 1 }
+  expose apply advance { target id; bulk maxRows 1; internal }
+}
+operation job collectWindow {
+  input { checkpoint: CollectionCursor.Id; version: Int(0..99); cursor: Int(1..1000000); collected: Int(1..1000000) }
+  output { changed: Int; cursor: Int; collected: Int; version: Int }
+  allow actor != null
+  access read.CollectionCursor, CollectionCursor.advance
+  effect managed
+  deadline 10s
+  implementation "data.collectWindow"
+}
