@@ -102,3 +102,12 @@ fn dead_letter_cannot_feed_the_same_kafka_source_and_import_keys_fit_the_store()
     assert_eq!(value.validate(), Err(RelayError::InvalidConfiguration));
     assert!(aip_execution::brokers::imported_message(&config().inbound[0], &"k".repeat(257), json!({})).is_err());
 }
+
+#[test]
+fn imported_json_rejects_postgres_nul_without_rejecting_escaped_text() {
+    let route = &config().inbound[0];
+    for payload in [json!({"nested":["a\0b"]}), json!({"nested":{"bad\0key":1}})] {
+        assert_eq!(aip_execution::brokers::imported_message(route, "offset-1", payload), Err(RelayError::ImportRejected));
+    }
+    assert!(aip_execution::brokers::imported_message(route, "offset-2", json!({"text":"\\u0000"})).is_ok());
+}
