@@ -289,6 +289,79 @@ mod tests {
     }
 
     #[test]
+    fn all_small_graph_snapshots_partition_pending_steps_without_unlocking_dependencies() {
+        use State::*;
+        let plan = Plan::new(&[step("a", &[]), step("b", &["a"]), step("c", &[]), step("join", &["b", "c"])], 2).unwrap();
+        let values = [Pending, Running, Succeeded, Failed, Cancelled, Unknown];
+        let mut valid = 0;
+        for a in values {
+            for b in values {
+                for c in values {
+                    for join in values {
+                        let snapshot = states(&[("a", a), ("b", b), ("c", c), ("join", join)]);
+                        let Ok(progress) = plan.inspect(&snapshot) else {
+                            // A running, succeeded or unknown descendant cannot
+                            // exist before its dependencies have succeeded.
+                            assert!(
+                                (matches!(b, Running | Succeeded | Unknown) && a != Succeeded)
+                                    || (matches!(join, Running | Succeeded | Unknown) && (b != Succeeded || c != Succeeded))
+                                    || snapshot.values().filter(|state| **state == Running).count() > 2
+                            );
+                            continue;
+                        };
+                        valid += 1;
+                        let groups = [
+                            &progress.decision.ready,
+                            &progress.decision.blocked,
+                            &progress.waiting_on_dependency,
+                            &progress.waiting_on_unknown,
+                            &progress.capacity_deferred,
+                        ];
+                        let pending: BTreeSet<_> = snapshot.iter().filter(|(_, state)| **state == Pending).map(|(id, _)| id.as_str()).collect();
+                        let mut classified = BTreeSet::new();
+                        for group in groups {
+                            for id in group {
+                                assert!(classified.insert(*id), "duplicate classification: {id}");
+                            }
+                        }
+                        assert_eq!(classified, pending);
+                        assert!(progress.running.len() + progress.decision.ready.len() <= 2);
+                        for id in progress.decision.ready.iter().chain(&progress.capacity_deferred) {
+                            assert!(plan.steps[*id].iter().all(|dep| snapshot[dep] == Succeeded));
+                        }
+                        if !progress.capacity_deferred.is_empty() {
+                            assert_eq!(progress.running.len() + progress.decision.ready.len(), 2);
+                        }
+                        assert_eq!(progress.decision, plan.decide(&snapshot).unwrap());
+                        assert_eq!(
+                            progress.quiescent,
+                            progress.running.is_empty() && progress.unknown.is_empty() && progress.decision.blocked.len() == pending.len()
+                        );
+                    }
+                }
+            }
+        }
+        assert!(valid > 0);
+    }
+
+    #[test]
+    fn graph_limits_accept_exact_bounds_and_reject_one_extra_edge() {
+        let mut graph: Vec<_> = (0..16).map(|n| step(&format!("root{n:02}"), &[])).collect();
+        let roots: Vec<_> = graph.iter().map(|node| node.id.clone()).collect();
+        let deps: Vec<_> = roots.iter().map(String::as_str).collect();
+        graph.extend((0..16).map(|n| step(&format!("join{n:02}"), &deps)));
+        assert!(Plan::new(&graph, 16).is_ok());
+        graph.push(step("extra", &["root00"]));
+        assert_eq!(Plan::new(&graph, 16).unwrap_err(), Error::InvalidLimit);
+        let independent: Vec<_> = (0..64).map(|n| step(&format!("node{n:02}"), &[])).collect();
+        let plan = Plan::new(&independent, 16).unwrap();
+        let snapshot = independent.iter().map(|node| (node.id.clone(), State::Pending)).collect();
+        let progress = plan.inspect(&snapshot).unwrap();
+        assert_eq!(progress.decision.ready.len(), 16);
+        assert_eq!(progress.capacity_deferred.len(), 48);
+    }
+
+    #[test]
     fn failure_blocks_descendants_but_unknown_does_not_become_failure() {
         use State::*;
         let plan = Plan::new(&[step("a", &[]), step("b", &["a"]), step("c", &["b"]), step("independent", &[])], 2).unwrap();
