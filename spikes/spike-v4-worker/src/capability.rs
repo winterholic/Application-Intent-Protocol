@@ -1319,6 +1319,17 @@ impl MongoDriverCapability {
     }
 }
 
+// A malformed present document is never equivalent to a missing document.
+fn mongo_read_document(doc: mongodb::bson::Document, max_bytes: usize) -> Result<(Value, usize), Reject> {
+    let value = mongodb::bson::deserialize_from_document::<Value>(doc)
+        .map_err(|_| reject("WIRE.BAD_VALUE", "Mongo document serialization 실패"))?;
+    let size = serde_json::to_vec(&value).map_err(|_| reject("WIRE.BAD_VALUE", "Mongo serialization 실패"))?.len();
+    if size > max_bytes {
+        return Err(reject("WIRE.BAD_VALUE", "Mongo result byte limit exceeded"));
+    }
+    Ok((value, size))
+}
+
 impl MongoCapability for MongoDriverCapability {
     fn call<'a>(&'a self, principal: &'a CapabilityPrincipal, collection: &'a str, input: &'a Value) -> CapabilityFuture<'a, Result<Value, Reject>> {
         Box::pin(async move {
@@ -1439,10 +1450,7 @@ impl MongoCapability for MongoDriverCapability {
                             action = action.projection(projection);
                         }
                         let doc = action.await.map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Mongo read 실패"))?;
-                        let value = doc.map(|d| mongodb::bson::deserialize_from_document::<Value>(d).unwrap_or(Value::Null));
-                        if value.as_ref().is_some_and(|v| serde_json::to_vec(v).map_or(true, |b| b.len() > self.max_bytes)) {
-                            return Err(reject("WIRE.BAD_VALUE", "Mongo result byte limit exceeded"));
-                        }
+                        let value = doc.map(|d| mongo_read_document(d, self.max_bytes).map(|(value, _)| value)).transpose()?;
                         Ok(json!({"doc": value}))
                     }
                     _ => {
@@ -1473,13 +1481,11 @@ impl MongoCapability for MongoDriverCapability {
                         use futures_util::StreamExt;
                         while let Some(doc) = cursor.next().await.transpose().map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Mongo cursor 실패"))?
                         {
-                            let value = mongodb::bson::deserialize_from_document::<Value>(doc)
-                                .map_err(|_| reject("WIRE.BAD_VALUE", "Mongo document serialization 실패"))?;
-                            bytes = bytes
-                                .saturating_add(serde_json::to_vec(&value).map_err(|_| reject("WIRE.BAD_VALUE", "Mongo serialization 실패"))?.len());
-                            if bytes > self.max_bytes {
-                                return Err(reject("WIRE.BAD_VALUE", "Mongo result byte limit exceeded"));
+                            if docs.len() >= limit as usize {
+                                return Err(reject("WIRE.ADAPTER_UNAVAILABLE", "Mongo cursor result count exceeded"));
                             }
+                            let (value, size) = mongo_read_document(doc, self.max_bytes.saturating_sub(bytes))?;
+                            bytes = bytes.saturating_add(size);
                             docs.push(value);
                         }
                         Ok(json!({"docs": docs}))
@@ -1600,6 +1606,7 @@ impl RedisCapability for RedisDriverCapability {
                         let script = "local n=redis.call('STRLEN',KEYS[1]); if n>1048576 then return redis.error_reply('AIP_RESULT_LIMIT') end; return redis.call('GET',KEYS[1])";
                         let value: Option<String> =
                             redis::cmd("EVAL_RO").arg(script).arg(1).arg(key).query_async(&mut con).await.map_err(redis_failure)?;
+                        redis_read_byte_limit(value.iter().map(String::len))?;
                         Ok(json!({"value":value}))
                     }
                     "lrange" => {
@@ -1624,7 +1631,7 @@ impl RedisCapability for RedisDriverCapability {
                             .query_async(&mut con)
                             .await
                             .map_err(redis_failure)?;
-                        Ok(json!({"values": values}))
+                        Ok(json!({"values": redis_list_receipt(values, (last - start + 1) as usize)?}))
                     }
                     "exists" => {
                         let value: bool = redis::cmd("EXISTS")
@@ -1670,6 +1677,7 @@ fn redis_hash_receipt(flat: Vec<String>) -> Result<HashMap<String, String>, Reje
     if !flat.len().is_multiple_of(2) || flat.len() > 20_000 {
         return Err(reject("WIRE.ADAPTER_UNAVAILABLE", "Redis HGETALL 응답 형식 오류"));
     }
+    redis_read_byte_limit(flat.iter().map(String::len))?;
     let mut value = HashMap::with_capacity(flat.len() / 2);
     let mut fields = flat.into_iter();
     while let (Some(key), Some(item)) = (fields.next(), fields.next()) {
@@ -1684,7 +1692,23 @@ fn redis_mget_receipt(values: Vec<Option<String>>, expected: usize) -> Result<Ve
     if values.len() != expected {
         return Err(reject("WIRE.ADAPTER_UNAVAILABLE", "Redis MGET 응답 개수 오류"));
     }
+    redis_read_byte_limit(values.iter().flatten().map(String::len))?;
     Ok(values)
+}
+
+fn redis_list_receipt(values: Vec<String>, max_items: usize) -> Result<Vec<String>, Reject> {
+    if values.len() > max_items {
+        return Err(reject("WIRE.ADAPTER_UNAVAILABLE", "Redis LRANGE 응답 개수 오류"));
+    }
+    redis_read_byte_limit(values.iter().map(String::len))?;
+    Ok(values)
+}
+
+fn redis_read_byte_limit(sizes: impl Iterator<Item = usize>) -> Result<(), Reject> {
+    if sizes.fold(0usize, usize::saturating_add) > 1_048_576 {
+        return Err(reject("WIRE.BAD_VALUE", "Redis result limit exceeded"));
+    }
+    Ok(())
 }
 
 fn redis_failure(error: redis::RedisError) -> Reject {
@@ -1709,6 +1733,29 @@ mod tests {
         assert!(redis_mget_receipt(vec![None], 2).is_err());
         assert!(redis_mget_receipt(vec![None, None], 1).is_err());
         assert_eq!(redis_mget_receipt(vec![None, Some("value".into())], 2).unwrap(), vec![None, Some("value".into())]);
+    }
+
+    #[test]
+    fn mongo_read_document_preserves_present_value_and_bounds_json_bytes() {
+        let doc = mongodb::bson::doc! {"value": "hello"};
+        let (value, size) = mongo_read_document(doc.clone(), 1024).unwrap();
+        assert_eq!(value, json!({"value":"hello"}));
+        assert_eq!(size, serde_json::to_vec(&value).unwrap().len());
+        assert!(mongo_read_document(doc.clone(), size - 1).is_err());
+        assert_eq!(mongo_read_document(doc, size).unwrap().0, value);
+    }
+
+    #[test]
+    fn redis_read_receipts_enforce_list_count_and_byte_budget() {
+        assert!(redis_list_receipt(vec!["a".into(), "b".into()], 1).is_err());
+        assert_eq!(redis_list_receipt(vec!["a".into()], 2).unwrap(), vec!["a"]);
+        assert!(redis_read_byte_limit([1_048_576, 1].into_iter()).is_err());
+        assert!(redis_read_byte_limit([usize::MAX, 1].into_iter()).is_err());
+        assert!(redis_read_byte_limit([1_048_576].into_iter()).is_ok());
+        let oversized = "x".repeat(1_048_577);
+        assert!(redis_list_receipt(vec![oversized.clone()], 1).is_err());
+        assert!(redis_mget_receipt(vec![Some(oversized.clone())], 1).is_err());
+        assert!(redis_hash_receipt(vec!["key".into(), oversized]).is_err());
     }
 
     // Reference values: a python:3.13 container (Linux, psutil 7.2.2) read /proc and asked psutil in the same instants.
