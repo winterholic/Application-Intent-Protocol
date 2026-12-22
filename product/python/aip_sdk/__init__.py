@@ -987,13 +987,17 @@ class Client:
     # -- operations ---------------------------------------------------------------------------
     def operation(self, name: str, input: dict) -> Any:
         generation = self._session_generation
+        if not _job_text(name) or not isinstance(input, dict):
+            raise AipError("WIRE.BAD_VALUE", "Invalid operation name or input")
+        # Freeze the request before authentication/discovery can reenter caller
+        # code, just as durable submission does. Invalid JSON never dispatches.
+        snapshot = json.loads(_encode_request(input))
+        self._check_scope(generation)
         self._ensure_principal()
         self._check_scope(generation)
         self._ensure_contract()
         self._check_scope(generation)
         self._ensure_operations()
-        self._check_scope(generation)
-        snapshot = copy.deepcopy(input)
         self._check_scope(generation)
         descriptor = self._operations.get(name)
         _validate_structured_input(snapshot, descriptor, self._id_wire)
