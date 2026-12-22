@@ -974,6 +974,47 @@ class PythonSdkTest(unittest.TestCase):
                 self.assertEqual(client.operation("inspect", {}), {"value": "new"})
                 self.assertEqual(server.calls[-1][1]["authorization"], "Bearer t2")
 
+    def test_job_receipts_use_dispatch_catalog_during_reentrant_discovery(self):
+        for path, response in [
+            ("/jobs/status", {"run": {"id": "j1", "state": "SUCCEEDED"}}),
+            ("/jobs/result", {"output": {"n": "invalid"}}),
+        ]:
+            with self.subTest(path=path):
+                server = FakeServer()
+                server.script("/capabilities",
+                              {"ok": True, "contractFingerprint": FP, "operations": {
+                                  "report": {"lifetime": "durable", "input": {}, "output": {"n": {"type": "Int"}}}}},
+                              {"ok": True, "contractFingerprint": FP, "operations": {}})
+                server.script(path, {"ok": True, "contractFingerprint": FP, **response})
+                def transport(url, headers, body, timeout):
+                    reply = server(url, headers, body, timeout)
+                    if url.endswith(path):
+                        client.discover()
+                    return reply
+                client = connect("http://aip", "t1", FP, transport=transport)
+                client.discover()
+                with self.assertRaises(AipError) as caught:
+                    (client.jobs.status if path == "/jobs/status" else client.jobs.result)("j1")
+                self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR")
+                self.assertEqual([call[0] for call in server.calls].count(path), 1)
+
+    def test_operation_receipt_uses_dispatch_id_wire_during_reentrant_discovery(self):
+        server = FakeServer()
+        operation = {"input": {}, "output": {"id": {"type": "Id"}}}
+        server.script("/capabilities",
+                      {"ok": True, "contractFingerprint": FP, "idWire": "decimal-string-v13", "operations": {"inspect": operation}},
+                      {"ok": True, "contractFingerprint": FP, "idWire": "safe-number-v13", "operations": {"inspect": operation}})
+        server.script("/operation", {"ok": True, "contractFingerprint": FP, "output": {"id": 42}})
+        def transport(url, headers, body, timeout):
+            reply = server(url, headers, body, timeout)
+            if url.endswith("/operation"):
+                client.discover()
+            return reply
+        client = connect("http://aip", "t1", FP, transport=transport)
+        with self.assertRaises(AipError) as caught:
+            client.operation("inspect", {})
+        self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR")
+
     def test_job_wait_platform_sleep_overflow_is_a_stable_error(self):
         from unittest.mock import patch
         server = FakeServer()
