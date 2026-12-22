@@ -57,6 +57,10 @@ impl Store {
             || new.ttl_ms <= 0
             || new.delay_ms < 0
             || new.delay_ms > MAX_TIMEOUT_MS
+            || !crate::messages::valid_message_payload(&new.input)
+            || !crate::messages::valid_message_payload(&new.grant)
+            || [&new.owner, &new.operation, &new.contract, &new.deployment, &new.implementation, &new.key].iter().any(|value| value.contains('\0'))
+            || new.trace_id.as_ref().is_some_and(|value| value.contains('\0'))
         {
             return Err(Error::InvalidRun);
         }
@@ -107,7 +111,7 @@ impl Store {
     }
 
     pub async fn claim(&self, client: &impl GenericClient, worker: &str) -> Result<Option<Lease>, Error> {
-        if worker.is_empty() || worker.len() > 256 {
+        if worker.is_empty() || worker.len() > 256 || worker.contains('\0') {
             return Err(Error::InvalidRun);
         }
         let table = self.table();
@@ -161,6 +165,11 @@ impl Store {
     }
 
     pub async fn finish(&self, client: &impl GenericClient, lease: &Lease, output: Value) -> Result<bool, Error> {
+        // PostgreSQL jsonb cannot represent U+0000. This is a deterministic
+        // output refusal, not evidence of a transient database outage.
+        if !crate::messages::valid_message_payload(&output) {
+            return Err(Error::InvalidRun);
+        }
         if serde_json::to_vec(&output).map_err(|error| Error::Database(error.to_string()))?.len() > MAX_PAYLOAD_BYTES {
             return Err(Error::PayloadTooLarge);
         }
