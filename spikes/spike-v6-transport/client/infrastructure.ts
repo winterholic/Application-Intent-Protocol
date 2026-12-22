@@ -95,8 +95,8 @@ function badValue(): never {
   throw error("WIRE.BAD_VALUE", "인프라 요청 값이 잘못되었습니다");
 }
 
-function protocolError(): never {
-  throw error("CLIENT.PROTOCOL_ERROR", "인프라 응답 형식이 잘못되었습니다");
+function protocolError(response?: unknown): never {
+  throw failure("CLIENT.PROTOCOL_ERROR", "인프라 응답 형식이 잘못되었습니다", response);
 }
 
 /** Parse a `text/event-stream` response incrementally with bounded line and event buffers. */
@@ -235,7 +235,7 @@ function isUuid(value: unknown): value is string {
 }
 
 function isBoundedText(value: unknown, max: number, allowEmpty = false): value is string {
-  return typeof value === "string" && new TextEncoder().encode(value).byteLength <= max && (allowEmpty || value.length > 0) && !/[\u0000-\u001f\u007f-\u009f]/u.test(value);
+  return typeof value === "string" && value.length <= max && new TextEncoder().encode(value).byteLength <= max && (allowEmpty || value.length > 0) && !/[\u0000-\u001f\u007f-\u009f\uD800-\uDFFF]/u.test(value);
 }
 
 /** The same bare type/subtype contract as the server; no MIME sniffing. */
@@ -243,31 +243,31 @@ export function validContentType(value: unknown): value is string {
   return typeof value === "string" && value.length <= 127 && /^[A-Za-z0-9.+-]+\/[A-Za-z0-9.+-]+$/.exec(value)?.[0] === value;
 }
 
-function validateObjectUrl(value: unknown): asserts value is string {
-  if (typeof value !== "string" || value.length > 8192 || /[\u0000-\u0020\u007f-\u009f]/u.test(value)) protocolError();
+function validateObjectUrl(value: unknown, response: unknown): asserts value is string {
+  if (typeof value !== "string" || value.length > 8192 || /[\u0000-\u0020\u007f-\u009f]/u.test(value)) protocolError(response);
   // `//host` and `/\host` are parsed as another origin by URL, so a "relative" value must be a plain absolute path.
-  if (value.includes("\\") || value.startsWith("//") || !(value.startsWith("/") || /^https:\/\//i.test(value))) protocolError();
+  if (value.includes("\\") || value.startsWith("//") || !(value.startsWith("/") || /^https:\/\//i.test(value))) protocolError(response);
   try {
     const url = new URL(value, "https://managed.invalid");
-    if (url.protocol !== "https:" && !(value.startsWith("/") && url.origin === "https://managed.invalid")) protocolError();
-    if (url.username || url.password || url.hash) protocolError();
+    if (url.protocol !== "https:" && !(value.startsWith("/") && url.origin === "https://managed.invalid")) protocolError(response);
+    if (url.username || url.password || url.hash) protocolError(response);
   } catch {
-    protocolError();
+    protocolError(response);
   }
 }
 
 const FORBIDDEN_SIGNED_HEADERS = new Set(["authorization", "proxy-authorization", "cookie"]);
 
-function validateHeaders(value: unknown): Readonly<Record<string, string>> {
+function validateHeaders(value: unknown, response: unknown): Readonly<Record<string, string>> {
   if (value === undefined) return Object.freeze({});
-  if (!plainRecord(value) || Object.keys(value).length > 32) protocolError();
+  if (!plainRecord(value) || Object.keys(value).length > 32) protocolError(response);
   const headers: Record<string, string> = {};
   const seen = new Set<string>();
   for (const [name, header] of Object.entries(value)) {
-    if (/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$/.exec(name)?.[0] !== name || typeof header !== "string" || header.length > 4096 || /[\r\n\0]/.test(header)) protocolError();
+    if (/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$/.exec(name)?.[0] !== name || typeof header !== "string" || header.length > 4096 || /[\r\n\0]/.test(header)) protocolError(response);
     // A signed-request header list may carry content metadata, never credentials.
     const lower = name.toLowerCase();
-    if (FORBIDDEN_SIGNED_HEADERS.has(lower) || seen.has(lower) || lower === "__proto__") protocolError();
+    if (FORBIDDEN_SIGNED_HEADERS.has(lower) || seen.has(lower) || lower === "__proto__") protocolError(response);
     seen.add(lower);
     headers[lower] = header;
   }
@@ -282,11 +282,11 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-function snapshotJson(value: unknown, maxBytes: number, receipt = false): unknown {
+function snapshotJson(value: unknown, maxBytes: number, receipt = false, response?: unknown): unknown {
   try {
     return snapshotJsonValue(value, maxBytes);
   } catch {
-    return receipt ? protocolError() : badValue();
+    return receipt ? protocolError(response) : badValue();
   }
 }
 
@@ -294,14 +294,14 @@ function validateQueue(value: unknown): asserts value is string {
   if (typeof value !== "string" || QUEUE.exec(value)?.[0] !== value) badValue();
 }
 
-function validateLease(value: unknown, queue: string): MessageLease {
+function validateLease(value: unknown, queue: string, response?: unknown, input = false): MessageLease {
   if (!plainRecord(value) || !isUuid(value.id) || !isBoundedText(value.owner, 512) || value.queue !== queue ||
       !isBoundedText(value.queue, 128) || !Number.isSafeInteger(value.deliveries) || (value.deliveries as number) < 1 ||
       !Number.isSafeInteger(value.max_deliveries) || (value.max_deliveries as number) < 1 || (value.max_deliveries as number) > 100 ||
       (value.deliveries as number) > (value.max_deliveries as number) ||
       !Number.isSafeInteger(value.epoch) || (value.epoch as number) < 1 || !isUuid(value.token) || !isBoundedText(value.worker, 256) ||
-      !isBoundedText(value.lease_until, 64) || !Number.isFinite(Date.parse(value.lease_until))) protocolError();
-  const payload = snapshotJson(value.payload, MAX_PAYLOAD_BYTES, true);
+      !isBoundedText(value.lease_until, 64) || !Number.isFinite(Date.parse(value.lease_until))) return input ? badValue() : protocolError(response);
+  const payload = snapshotJson(value.payload, MAX_PAYLOAD_BYTES, !input, response);
   return deepFreeze({
     id: value.id.toLowerCase(), owner: value.owner, queue: value.queue, payload,
     deliveries: value.deliveries as number, maxDeliveries: value.max_deliveries as number,
@@ -324,13 +324,13 @@ function leaseToWire(lease: MessageLease): Record<string, unknown> {
   };
 }
 
-function normalizeMessage(value: unknown, queue: string): Message {
+function normalizeMessage(value: unknown, queue: string, response: unknown): Message {
   if (!plainRecord(value) || !isUuid(value.id) || !isBoundedText(value.owner, 512) || value.queue !== queue ||
       !MESSAGE_STATES.has(value.state as string) || !Number.isSafeInteger(value.deliveries) || (value.deliveries as number) < 0 ||
       !Number.isSafeInteger(value.max_deliveries) || (value.max_deliveries as number) < 1 || (value.max_deliveries as number) > 100 ||
       (value.deliveries as number) > (value.max_deliveries as number) ||
-      !(value.last_error === null || isBoundedText(value.last_error, 512))) protocolError();
-  const payload = snapshotJson(value.payload, MAX_PAYLOAD_BYTES, true);
+      !(value.last_error === null || isBoundedText(value.last_error, 512))) protocolError(response);
+  const payload = snapshotJson(value.payload, MAX_PAYLOAD_BYTES, true, response);
   return deepFreeze({
     id: value.id.toLowerCase(), owner: value.owner, queue, payload, state: value.state as Message["state"],
     deliveries: value.deliveries as number, maxDeliveries: value.max_deliveries as number,
@@ -338,13 +338,13 @@ function normalizeMessage(value: unknown, queue: string): Message {
   });
 }
 
-function normalizeDeadLetter(value: unknown, queue: string): DeadLetter {
+function normalizeDeadLetter(value: unknown, queue: string, response: unknown): DeadLetter {
   if (!plainRecord(value) || !isUuid(value.id) || !isBoundedText(value.owner, 512) || value.queue !== queue ||
       !Number.isSafeInteger(value.deliveries) || (value.deliveries as number) < 1 || !Number.isSafeInteger(value.max_deliveries) ||
       (value.max_deliveries as number) < 1 || (value.max_deliveries as number) > 100 ||
-      !(value.last_error === null || isBoundedText(value.last_error, 512)) || !isBoundedText(value.created_at, 64) || !Number.isFinite(Date.parse(value.created_at))) protocolError();
+      !(value.last_error === null || isBoundedText(value.last_error, 512)) || !isBoundedText(value.created_at, 64) || !Number.isFinite(Date.parse(value.created_at))) protocolError(response);
   return deepFreeze({
-    id: value.id.toLowerCase(), owner: value.owner, queue, payload: snapshotJson(value.payload, MAX_PAYLOAD_BYTES, true),
+    id: value.id.toLowerCase(), owner: value.owner, queue, payload: snapshotJson(value.payload, MAX_PAYLOAD_BYTES, true, response),
     deliveries: value.deliveries as number, maxDeliveries: value.max_deliveries as number,
     lastError: value.last_error as string | null, createdAt: value.created_at,
   });
@@ -352,7 +352,7 @@ function normalizeDeadLetter(value: unknown, queue: string): DeadLetter {
 
 /** Create object-storage and messaging helpers over the authenticated managed transport. */
 export function createInfrastructureClient(send: ManagedSend, fingerprint: string): InfrastructureClient {
-  if (typeof send !== "function" || typeof fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(fingerprint)) {
+  if (typeof send !== "function" || typeof fingerprint !== "string" || /^[a-f0-9]{64}$/.exec(fingerprint)?.[0] !== fingerprint) {
     throw error("CLIENT.PROTOCOL_ERROR", "인프라 클라이언트 계약 지문 또는 transport가 잘못되었습니다");
   }
 
@@ -362,7 +362,7 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
     if (value.ok === false && typeof value.code === "string") {
       throw failure(value.code, typeof value.msg === "string" ? value.msg : value.code, value);
     }
-    if (value.ok !== true) protocolError();
+    if (value.ok !== true) protocolError(value);
     if (value.contractFingerprint !== fingerprint) throw failure("WIRE.CONTRACT_MISMATCH", "서버와 생성 계약이 다릅니다", value);
     return value;
   }
@@ -372,7 +372,7 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
       if (!input || !isUuid(input.id)) badValue();
       const id = input.id.toLowerCase();
       const response = await call("/objects/confirm", { id });
-      if (response.id !== id || !Number.isSafeInteger(response.size) || (response.size as number) < 0) protocolError();
+      if (response.id !== id || !Number.isSafeInteger(response.size) || (response.size as number) < 0) protocolError(response);
       return deepFreeze({ id, size: response.size as number });
     },
     async sign(input: { readonly method: ObjectMethod; readonly size?: number; readonly contentType?: string; readonly id?: string }): Promise<SignedObject> {
@@ -389,17 +389,17 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
       };
       const response = await call("/objects/sign", body);
       if (!isUuid(response.id) || response.id.toLowerCase() !== (body.id ?? response.id.toLowerCase()) || response.method !== body.method ||
-          !Number.isSafeInteger(response.expiresIn) || (response.expiresIn as number) < 1 || (response.expiresIn as number) > 604800) protocolError();
-      validateObjectUrl(response.url);
-      const headers = validateHeaders(response.headers);
-      if (body.method === "PUT" && (headers["content-length"] !== String(body.size) || headers["content-type"] !== body.contentType)) protocolError();
+          !Number.isSafeInteger(response.expiresIn) || (response.expiresIn as number) < 1 || (response.expiresIn as number) > 604800) protocolError(response);
+      validateObjectUrl(response.url, response);
+      const headers = validateHeaders(response.headers, response);
+      if (body.method === "PUT" && (headers["content-length"] !== String(body.size) || headers["content-type"] !== body.contentType)) protocolError(response);
       return deepFreeze({ id: response.id.toLowerCase(), method: body.method, url: response.url, headers, expiresIn: response.expiresIn as number });
     },
 
     async multipartStart(input: { readonly contentType: string }): Promise<MultipartUpload> {
       if (!input || !validContentType(input.contentType)) badValue();
       const response = await call("/objects/multipart/start", { contentType: input.contentType });
-      if (!isUuid(response.id) || !isBoundedText(response.uploadId, MAX_UPLOAD_ID_LENGTH)) protocolError();
+      if (!isUuid(response.id) || !isBoundedText(response.uploadId, MAX_UPLOAD_ID_LENGTH)) protocolError(response);
       return deepFreeze({ id: response.id.toLowerCase(), uploadId: response.uploadId });
     },
 
@@ -410,12 +410,12 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
       const id = input.id.toLowerCase();
       const body = { id, uploadId: input.uploadId, partNumber: input.partNumber, size: input.size };
       const response = await call("/objects/multipart/part", body);
-      if (!isUuid(response.id) || response.id.toLowerCase() !== id || response.partNumber !== body.partNumber || response.method !== "PUT") protocolError();
-      validateObjectUrl(response.url);
-      const headers = validateHeaders(response.headers);
-      if (headers["content-length"] !== String(body.size)) protocolError();
+      if (!isUuid(response.id) || response.id.toLowerCase() !== id || response.partNumber !== body.partNumber || response.method !== "PUT") protocolError(response);
+      validateObjectUrl(response.url, response);
+      const headers = validateHeaders(response.headers, response);
+      if (headers["content-length"] !== String(body.size)) protocolError(response);
       const expiresIn = response.expiresIn;
-      if (!Number.isSafeInteger(expiresIn) || (expiresIn as number) < 1 || (expiresIn as number) > 604800) protocolError();
+      if (!Number.isSafeInteger(expiresIn) || (expiresIn as number) < 1 || (expiresIn as number) > 604800) protocolError(response);
       return deepFreeze({ ...body, method: "PUT", url: response.url, headers, expiresIn: expiresIn as number });
     },
 
@@ -429,7 +429,7 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
       });
       const id = input.id.toLowerCase();
       const response = await call("/objects/multipart/complete", { id, uploadId: input.uploadId, parts });
-      if (!isUuid(response.id) || response.id.toLowerCase() !== id || response.completed !== true) protocolError();
+      if (!isUuid(response.id) || response.id.toLowerCase() !== id || response.completed !== true) protocolError(response);
       return deepFreeze({ id, completed: true as const });
     },
 
@@ -437,7 +437,7 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
       if (!input || !isUuid(input.id) || !isBoundedText(input.uploadId, MAX_UPLOAD_ID_LENGTH)) badValue();
       const id = input.id.toLowerCase();
       const response = await call("/objects/multipart/abort", { id, uploadId: input.uploadId });
-      if (!isUuid(response.id) || response.id.toLowerCase() !== id) protocolError();
+      if (!isUuid(response.id) || response.id.toLowerCase() !== id) protocolError(response);
       return deepFreeze({ id, aborted: true as const });
     },
   };
@@ -457,7 +457,7 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
         ...(input.maxDeliveries === undefined ? {} : { maxDeliveries: input.maxDeliveries }),
       };
       const response = await call("/messages/enqueue", body);
-      return normalizeMessage(response.message, body.queue);
+      return normalizeMessage(response.message, body.queue, response);
     },
 
     async claim(input: { readonly queue: string; readonly worker: string; readonly leaseMs?: number }): Promise<MessageLease | null> {
@@ -467,17 +467,18 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
       const body = { queue: input.queue, worker: input.worker, ...(input.leaseMs === undefined ? {} : { leaseMs: input.leaseMs }) };
       const response = await call("/messages/claim", body);
       if (response.lease === null) return null;
-      const lease = validateLease(response.lease, body.queue);
-      if (lease.worker !== body.worker) protocolError();
+      const lease = validateLease(response.lease, body.queue, response);
+      if (lease.worker !== body.worker) protocolError(response);
       return lease;
     },
 
     async ack(input: { readonly queue: string; readonly lease: MessageLease }): Promise<boolean> {
       if (!input) badValue();
       validateQueue(input.queue);
-      const lease = validateLease(leaseToWire(input.lease), input.queue);
+      if (!plainRecord(input.lease)) badValue();
+      const lease = validateLease(leaseToWire(input.lease), input.queue, undefined, true);
       const response = await call("/messages/ack", { queue: input.queue, lease: leaseToWire(lease) });
-      if (typeof response.acknowledged !== "boolean") protocolError();
+      if (typeof response.acknowledged !== "boolean") protocolError(response);
       return response.acknowledged;
     },
 
@@ -485,9 +486,10 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
       if (!input) badValue();
       validateQueue(input.queue);
       if (input.error !== undefined && !isBoundedText(input.error, 512)) badValue();
-      const lease = validateLease(leaseToWire(input.lease), input.queue);
+      if (!plainRecord(input.lease)) badValue();
+      const lease = validateLease(leaseToWire(input.lease), input.queue, undefined, true);
       const response = await call("/messages/nack", { queue: input.queue, lease: leaseToWire(lease), ...(input.error === undefined ? {} : { error: input.error }) });
-      if (typeof response.released !== "boolean") protocolError();
+      if (typeof response.released !== "boolean") protocolError(response);
       return response.released;
     },
 
@@ -498,16 +500,16 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_DLQ_ITEMS || input.cursor !== undefined && !isUuid(input.cursor)) badValue();
       const body = { queue: input.queue, limit, ...(input.cursor === undefined ? {} : { after: input.cursor.toLowerCase() }) };
       const response = await call("/messages/dead", body);
-      if (!Array.isArray(response.items) || response.items.length > limit || !(response.next_cursor === null || isUuid(response.next_cursor))) protocolError();
-      const items = response.items.map(item => normalizeDeadLetter(item, body.queue));
+      if (!Array.isArray(response.items) || response.items.length > limit || !(response.next_cursor === null || isUuid(response.next_cursor))) protocolError(response);
+      const items = response.items.map(item => normalizeDeadLetter(item, body.queue, response));
       let previous = body.after ?? "";
       for (const item of items) {
-        if (item.id <= previous) protocolError();
+        if (item.id <= previous) protocolError(response);
         previous = item.id;
       }
-      if (response.next_cursor !== null && (items.length === 0 || response.next_cursor.toLowerCase() !== previous)) protocolError();
+      if (response.next_cursor !== null && (items.length === 0 || response.next_cursor.toLowerCase() !== previous)) protocolError(response);
       const bytes = new TextEncoder().encode(JSON.stringify(items)).byteLength;
-      if (items.length > MAX_DLQ_ITEMS || bytes > MAX_DLQ_PAGE_BYTES) protocolError();
+      if (items.length > MAX_DLQ_ITEMS || bytes > MAX_DLQ_PAGE_BYTES) protocolError(response);
       return deepFreeze({ items, nextCursor: response.next_cursor === null ? null : response.next_cursor.toLowerCase() });
     },
 
@@ -516,7 +518,7 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
       validateQueue(input.queue);
       if (!isUuid(input.id) || input.maxDeliveries !== undefined && (!Number.isSafeInteger(input.maxDeliveries) || input.maxDeliveries < 1 || input.maxDeliveries > 100)) badValue();
       const response = await call("/messages/redrive", { queue: input.queue, id: input.id.toLowerCase(), ...(input.maxDeliveries === undefined ? {} : { maxDeliveries: input.maxDeliveries }) });
-      if (typeof response.redriven !== "boolean") protocolError();
+      if (typeof response.redriven !== "boolean") protocolError(response);
       return response.redriven;
     },
   };

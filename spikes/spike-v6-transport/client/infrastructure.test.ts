@@ -507,3 +507,35 @@ test("message JSON payloads never silently coerce unsupported values", async () 
   const malformed = createInfrastructureClient(async () => ok({lease:{...lease,payload:{a:NaN}}}),fingerprint);
   await assert.rejects(malformed.messages.claim({queue:"uploads",worker:"worker-1"}),{code:"CLIENT.PROTOCOL_ERROR"});
 });
+
+
+test("infrastructure lease settlement rejects malformed input without dispatch", async () => {
+  let calls = 0;
+  const client = createInfrastructureClient(async () => { calls++; return ok(); }, fingerprint);
+  for (const bad of [null, undefined, [], {}, {id, payload: {}, queue:"other"}, {id, payload:"\ud800"}]) {
+    await assert.rejects(client.messages.ack({queue:"uploads",lease:bad as any}), {code:"WIRE.BAD_VALUE"});
+    await assert.rejects(client.messages.nack({queue:"uploads",lease:bad as any}), {code:"WIRE.BAD_VALUE"});
+  }
+  await assert.rejects(client.messages.enqueue({queue:"uploads",key:"\ud800",payload:{}}), {code:"WIRE.BAD_VALUE"});
+  await assert.rejects(client.messages.claim({queue:"uploads",worker:"\ud800"}), {code:"WIRE.BAD_VALUE"});
+  assert.equal(calls,0);
+});
+
+test("infrastructure malformed receipts retain request identity across object and message routes", async () => {
+  const reply = (fields: Record<string,unknown>) => ok({requestId:"trace-infra-123",...fields});
+  const claimed = {id,owner:lease.owner,queue:lease.queue,payload:lease.payload,deliveries:1,maxDeliveries:4,epoch:2,token,worker:lease.worker,leaseUntil:lease.lease_until};
+  for (const [body, invoke] of [
+    [reply({id,method:"GET",url:"//bad.example/u",expiresIn:300}), (c:any)=>c.objects.sign({method:"GET",id})],
+    [reply({id,method:"GET",url:"https://objects.example/u",headers:{authorization:"private"},expiresIn:300}), (c:any)=>c.objects.sign({method:"GET",id})],
+    [reply({lease:{...lease,worker:"different"}}), (c:any)=>c.messages.claim({queue:"uploads",worker:lease.worker})],
+    [reply({lease:{...lease,payload:{bad:NaN}}}), (c:any)=>c.messages.claim({queue:"uploads",worker:lease.worker})],
+    [reply({acknowledged:"true"}), (c:any)=>c.messages.ack({queue:"uploads",lease:claimed})],
+    [reply({released:1}), (c:any)=>c.messages.nack({queue:"uploads",lease:claimed})],
+    [reply({items:[],next_cursor:id}), (c:any)=>c.messages.dead({queue:"uploads"})],
+    [reply({redriven:null}), (c:any)=>c.messages.redrive({queue:"uploads",id})],
+  ] as const) {
+    const client=createInfrastructureClient(async()=>body,fingerprint);
+    await assert.rejects(invoke(client),(error:any)=>error.code==="CLIENT.PROTOCOL_ERROR" && error.requestId==="trace-infra-123" && !error.message.includes("private"));
+  }
+  assert.throws(()=>createInfrastructureClient(async()=>ok(),fingerprint+"\n"),{code:"CLIENT.PROTOCOL_ERROR"});
+});

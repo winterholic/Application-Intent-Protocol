@@ -148,7 +148,7 @@ function decodeBase64(value: unknown, response: unknown): Uint8Array {
 
 /** Create a typed client for durable jobs and the accompanying event and file routes. */
 export function createJobsClient<O extends ExtensionContractShape<O>>(post: JobsTransport, binding: JobsBinding<O>, eventScope?: () => AbortSignal) {
-  if (!binding || typeof binding.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(binding.fingerprint) || !isIdWire(binding.idWire) ||
+  if (!binding || typeof binding.fingerprint !== "string" || /^[a-f0-9]{64}$/.exec(binding.fingerprint)?.[0] !== binding.fingerprint || !isIdWire(binding.idWire) ||
       !binding.operations || typeof binding.operations !== "object" || Array.isArray(binding.operations)) {
     throw error("CLIENT.PROTOCOL_ERROR", "생성 jobs 계약 형식이 잘못되었습니다");
   }
@@ -285,6 +285,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       if (descriptor.lifetime !== "durable") throw error("CLIENT.NOT_DURABLE", "durable로 선언되지 않은 operation입니다");
       const snapshot = structuredClone(input);
       validateJobRecord(snapshot, descriptor.input, wire, "WIRE.BAD_VALUE");
+      if (!options || typeof options !== "object" || Array.isArray(options)) throw error("WIRE.BAD_VALUE", "job options 형식이 잘못되었습니다");
       const key = options.key;
       const delayMs = options.delayMs ?? 0;
       if (!validRequestKey(key) || !Number.isSafeInteger(delayMs) || delayMs < 0 || delayMs > 86_400_000) throw error("WIRE.BAD_VALUE", "job key 또는 delayMs 형식이 잘못되었습니다");

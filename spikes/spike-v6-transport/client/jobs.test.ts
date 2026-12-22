@@ -632,3 +632,15 @@ test("event watch abort cancels a pending JSON response body", async () => {
   assert.equal((await next).done, true);
   await closed;
 });
+
+
+test("job enqueue rejects malformed options before transport and exact fingerprint is mandatory", async () => {
+  let calls = 0;
+  const post = async () => { calls++; return ok(); };
+  const client = createJobsClient(post,binding);
+  for (const options of [null,undefined,[],1]) {
+    await assert.rejects(client.enqueue("summarize",{text:"valid"},options as any),{code:"WIRE.BAD_VALUE"});
+  }
+  assert.throws(()=>createJobsClient(post,{...binding,fingerprint:fingerprint+"\n"}),{code:"CLIENT.PROTOCOL_ERROR"});
+  assert.equal(calls,0);
+});
