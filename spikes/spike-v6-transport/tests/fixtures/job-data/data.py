@@ -91,3 +91,16 @@ async def collectWindow(input, ctx):
         os._exit(1)
     return {"changed": len(receipt["changed"]), "cursor": input["cursor"],
             "collected": input["collected"], "version": input["version"] + 1}
+
+
+async def normalizeDocument(input, ctx):
+    import base64
+    import os
+    data = input["text"].replace("\r\n", "\n").replace("\r", "\n").encode("utf-8")
+    file = await ctx.files.put("documents", {
+        "name": "normalized.txt", "mediaType": "text/plain", "base64": base64.b64encode(data).decode("ascii"),
+    }, "document-v1")
+    receipt = await ctx.events.publish("documentReady", "ready-v1", {"fileId": file["id"], "bytes": len(data)})
+    if ctx.job["attempt"] == 1:
+        os._exit(1)
+    return {"fileId": file["id"], "cursor": receipt["cursor"], "bytes": len(data)}
