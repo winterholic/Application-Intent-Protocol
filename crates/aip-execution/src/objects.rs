@@ -537,7 +537,14 @@ impl S3Store {
         let mut builder = reqwest::Client::builder()
             .https_only(true)
             .redirect(reqwest::redirect::Policy::none())
+            // Multipart initiation/completion is a remote mutation, not
+            // a transport retry opportunity. Preserve ambiguous outcomes.
+            .retry(reqwest::retry::never())
             .no_proxy()
+            .no_gzip()
+            .no_brotli()
+            .no_deflate()
+            .no_zstd()
             .timeout(std::time::Duration::from_secs(30));
         for certificate_bundle in &config.root_certificates_pem {
             validate_certificate_pem_bundle(certificate_bundle)?;
@@ -696,7 +703,11 @@ impl S3Store {
         let response = self.signed_request(Method::GET, url, Vec::new(), Vec::new()).await?;
         let body = bounded_body(response).await?;
         let xml = String::from_utf8(body).map_err(|e| Error::Protocol(e.to_string()))?;
-        parse_list_page(&xml, prefix, max_keys)
+        let page = parse_list_page(&xml, prefix, max_keys)?;
+        if page.next_token.is_some() && page.next_token.as_deref() == continuation_token {
+            return Err(Error::Protocol("object listing did not advance".into()));
+        }
+        Ok(page)
     }
 
     /// Owner ceilings the server applies to presigned uploads: total bytes and object count.
@@ -798,7 +809,7 @@ impl S3Store {
                 request = request.header(name, value);
             }
         }
-        request.send().await.map_err(|e| Error::Http(e.to_string()))
+        request.send().await.map_err(|_| Error::Http("object-store transport failed".into()))
     }
 
     fn object_url(&self, key: &ObjectKey) -> Result<Url, Error> {
@@ -996,7 +1007,7 @@ async fn bounded_body(response: reqwest::Response) -> Result<Vec<u8>, Error> {
     }
     let mut response = response;
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|e| Error::Http(e.to_string()))? {
+    while let Some(chunk) = response.chunk().await.map_err(|_| Error::Http("object-store response transport failed".into()))? {
         if bytes.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
             return Err(Error::Protocol("object-store response exceeded limit".into()));
         }

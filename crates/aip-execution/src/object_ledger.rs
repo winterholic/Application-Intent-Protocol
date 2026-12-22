@@ -827,6 +827,7 @@ impl ObjectLedger {
             target: ScanTarget,
             token: Option<String>,
             before: ScanSnapshot,
+            seen_tokens: std::collections::HashSet<String>,
             done: bool,
         }
         let mut report = ScanTickReport::default();
@@ -835,7 +836,8 @@ impl ObjectLedger {
         for target in targets {
             // One snapshot per owner and tick, taken before its first list call: every row changed since then is fenced.
             let before = self.snapshot_scan(client, &target.owner).await?;
-            cursors.push(Cursor { token: target.continuation_token.clone(), target, before, done: false });
+            let seen_tokens = target.continuation_token.iter().cloned().collect();
+            cursors.push(Cursor { token: target.continuation_token.clone(), target, before, seen_tokens, done: false });
         }
         let mut budget = usize::from(policy.max_pages);
         while budget > 0 && cursors.iter().any(|cursor| !cursor.done) {
@@ -850,6 +852,13 @@ impl ObjectLedger {
                     report.owners_failed += 1;
                     continue;
                 };
+                // Reject cycles before adopting rows or checkpointing the
+                // repeated token. Keep memory bounded by this tick's page budget.
+                if page.next_token.as_ref().is_some_and(|token| !cursor.seen_tokens.insert(token.clone())) {
+                    cursor.done = true;
+                    report.owners_failed += 1;
+                    continue;
+                }
                 let items: Vec<(String, u64)> = page.items.iter().map(|(key, size)| (key.as_str(), *size)).collect();
                 // Keep the claim across pages in this tick. A later claimant
                 // must never receive a stale page or overwritten continuation.

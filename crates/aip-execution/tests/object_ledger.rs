@@ -907,6 +907,28 @@ async fn a_scan_tick_spends_at_most_its_page_budget_and_the_next_tick_continues(
 }
 
 #[tokio::test]
+async fn scan_tick_rejects_cyclic_continuation_before_adopting_the_bad_page() {
+    let mut db = Db::new().await;
+    let ledger = db.ledger(1000 * MIB, 1000);
+    ledger.register_owner(&mut db.client, "alice").await.unwrap();
+    let report = ledger.scan_tick(&mut db.client, &policy(5), |_, token, _| async move {
+        let next = match token.as_deref() {
+            None => "a",
+            Some("a") => "b",
+            Some("b") => "a",
+            _ => unreachable!("invalid continuation"),
+        };
+        Ok(ListPage { items: vec![(ObjectKey::generate(), 10)], skipped_keys: 0, next_token: Some(next.into()) })
+    }).await.unwrap();
+    assert_eq!(report.pages, 3);
+    assert_eq!(report.owners_failed, 1);
+    assert_eq!(report.owners_completed, 0);
+    assert_eq!(report.rows.adopted, 2);
+    assert_eq!(ledger.usage(&db.client, "alice").await.unwrap().objects, 2);
+    assert_eq!(db.owner_token("alice").await.as_deref(), Some("b"));
+}
+
+#[tokio::test]
 async fn a_scan_tick_shares_its_budget_between_owners_and_isolates_a_failing_one() {
     let mut db = Db::new().await;
     let ledger = db.ledger(1000 * MIB, 1000);
