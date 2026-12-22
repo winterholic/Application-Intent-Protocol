@@ -67,3 +67,14 @@ export async function modifyNote(input, ctx) {
   }
   return {id, replayed: id === duplicate && edited.changed.length === 1 && replay.changed.length === 1, conflict, denied};
 }
+
+export async function collectWindow(input, ctx) {
+  const query = { read: "CollectionCursor", select: ["id", "cursor", "collected", "version"], filter: [{ field: "id", op: "eq", value: input.checkpoint }] };
+  const before = (await ctx.data.read(query)).rows[0];
+  // Reconstruct the exact effect from immutable job input, not the latest cursor.
+  const receipt = await ctx.data.apply("CollectionCursor", "advance", [input.checkpoint], "advance-window",
+    { cursor: input.cursor, collected: input.collected }, { version: input.version });
+  if (before?.version === input.version) process.exit(1);
+  const after = (await ctx.data.read(query)).rows[0];
+  return { changed: receipt.changed.length, cursor: after.cursor, collected: after.collected, version: after.version };
+}
