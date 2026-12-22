@@ -1668,3 +1668,37 @@ mod operation_descriptor_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod filter_descriptor_tests {
+    use super::*;
+    use crate::id_wire::IdWire;
+
+    #[test]
+    fn malformed_filter_metadata_returns_internal_without_bypassing_policy() {
+        for dialect in [Dialect::Postgres, Dialect::MySql] {
+            for (filter, fields, field_read, expected) in [
+                (json!(null), json!({"x":{"ty":"Int"}}), json!({}), Some("WIRE.INTERNAL")),
+                (json!(["x.eq"]), json!({}), json!({}), Some("WIRE.INTERNAL")),
+                (json!(["x.eq"]), json!({"x":{"ty":"Int"}}), json!({"x":{"lit":false}}), Some("WIRE.POLICY_FIELD_NOT_FILTERABLE")),
+                (json!([]), json!({"x":{"ty":"Int"}}), json!({}), Some("WIRE.FILTER_NOT_ALLOWED")),
+                (json!(["x.eq"]), json!({"x":{"ty":"Int"}}), json!({}), None),
+            ] {
+                let facts = json!({"resources":{"R":{"fields":fields,"fieldRead":field_read,"exposeRead":{"filter":filter}}}});
+                let rf = &facts["resources"]["R"];
+                let mut cx = Ctx::new(&facts, None, "2026-12-23T00:00:00Z").with_dialect(dialect);
+                let mut context = FilterContext {
+                    dialect, facts: &facts, res: "R", rf, ex: &rf["exposeRead"], cx: &mut cx,
+                    alias: "t", wire: IdWire::Legacy, allow_aggregate_filters: true, aggregate_filters: 0,
+                };
+                let request = json!({"field":"x","op":"eq","value":1});
+                let result = compile_filter_item(&mut context, request.as_object().unwrap());
+                assert_eq!(result.as_ref().err().map(|error| error.code), expected);
+                if let Ok((key, _)) = result {
+                    assert_eq!(key, "x.eq");
+                    assert_eq!(cx.params.values, vec![Some("1".into())]);
+                }
+            }
+        }
+    }
+}
