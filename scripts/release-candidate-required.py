@@ -6,7 +6,7 @@ that ran for a different commit. The decision lives here, not in YAML, so produc
 run it against recorded results.
 
   release-candidate-required.py --sha <sha> --needs needs.json --workflow .github/workflows/release-candidate.yml \
-      [--jobs jobs.jsonl] [--allow-skipped 'prefix' ...]
+      [--jobs jobs.jsonl] [--allow-skipped 'job name' ...]
 
 needs.json is `toJSON(needs)` of the aggregating job. jobs.jsonl is one JSON object per line from
 `GET /repos/{repo}/actions/runs/{run}/attempts/{n}/jobs` (`--jq '.jobs[]'`). Without --jobs only the `needs` results are checked.
@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 AGGREGATOR_JOB = "required"
+AGGREGATOR_DISPLAY_NAME = "required (all workflows green on this SHA)"
 
 
 def workflow_job_ids(path):
@@ -38,8 +39,10 @@ def workflow_job_ids(path):
 def evaluate(sha, needs, expected, jobs=None, allow_skipped=()):
     """Return (problems, rows). An empty problem list means the candidate is proven for `sha`."""
     problems, rows = [], []
-    if not sha:
-        problems.append("no candidate SHA was given")
+    if not isinstance(sha, str) or not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", sha):
+        problems.append("candidate SHA must be a full lowercase commit SHA")
+    if not isinstance(needs, dict):
+        return problems + ["invalid needs results"], rows
     if not needs:
         problems.append("the aggregating job has no `needs` results")
     for name in sorted(set(expected) - set(needs)):
@@ -53,21 +56,35 @@ def evaluate(sha, needs, expected, jobs=None, allow_skipped=()):
             problems.append(f"workflow `{name}` finished as `{result}`, not `success`")
     if jobs is not None:
         seen = set()
+        succeeded = set()
         for job in jobs:
-            name = job.get("name", "")
-            if name.split(" / ")[0] == AGGREGATOR_JOB or name.startswith("required"):
+            if not isinstance(job, dict) or not isinstance(job.get("name"), str) or not job["name"]:
+                problems.append("invalid job record")
+                continue
+            name = job["name"]
+            if name in (AGGREGATOR_JOB, AGGREGATOR_DISPLAY_NAME):
                 continue
             head, conclusion = job.get("head_sha"), job.get("conclusion")
-            rows.append(f"  job {name}\t{conclusion}\t{(head or '')[:12]}")
-            seen.add(name.split(" / ")[0])
+            rows.append(f"  job {name}\t{conclusion}\t{str(head or '')[:12]}")
+            workflow = name.split(" / ")[0]
+            seen.add(workflow)
+            if workflow not in expected:
+                problems.append(f"job `{name}` does not belong to a required workflow")
             if head != sha:
                 problems.append(f"job `{name}` ran for {head}, not {sha}")
-            if conclusion == "skipped" and any(name.startswith(prefix) for prefix in allow_skipped):
+            if job.get("status") != "completed":
+                problems.append(f"job `{name}` is not completed")
+                continue
+            if conclusion == "skipped" and name in allow_skipped:
                 continue
             if conclusion != "success":
                 problems.append(f"job `{name}` concluded `{conclusion}`, not `success`")
+            elif head == sha:
+                succeeded.add(workflow)
         for name in sorted(set(expected) - seen):
             problems.append(f"no job was observed for workflow `{name}`")
+        for name in sorted((set(expected) & seen) - succeeded):
+            problems.append(f"no successful job was observed for workflow `{name}`")
     return problems, rows
 
 
@@ -78,7 +95,7 @@ def main(argv=None):
     parser.add_argument("--workflow", required=True, help="the release-candidate workflow file that declares the jobs")
     parser.add_argument("--jobs", help="jsonl of the run's jobs from the Actions API")
     parser.add_argument("--allow-skipped", action="append", default=[],
-                        help="job-name prefix that may legitimately be skipped (a job-level `if:` that cannot hold in this run)")
+                        help="exact job name that may legitimately be skipped (a job-level `if:` that cannot hold in this run)")
     args = parser.parse_args(argv)
     raw = sys.stdin.read() if args.needs == "-" else Path(args.needs).read_text()
     needs = json.loads(raw)
