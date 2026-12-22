@@ -367,9 +367,7 @@ pub fn verify(webhook: &Webhook, headers: &[(String, String)], body: &[u8], now_
             let id = header(headers, "webhook-id").ok_or(Rejection::Signature)?;
             let timestamp = header(headers, "webhook-timestamp").ok_or(Rejection::Signature)?;
             let value = header(headers, "webhook-signature").ok_or(Rejection::Signature)?;
-            if id.is_empty()
-                || id.len() > 256
-                || id.chars().any(char::is_control)
+            if !aip_execution::integrations::valid_webhook_id(id)
                 || value.len() > MAX_SIGNATURE_HEADER_BYTES
                 || value.split_whitespace().count() > MAX_SIGNATURE_CANDIDATES
             {
@@ -597,6 +595,16 @@ mod tests {
         let good =
             headers(&[("webhook-id", "msg_1".into()), ("webhook-timestamp", "1000".into()), ("webhook-signature", format!("v1,bad v1,{signature}"))]);
         assert_eq!(verify(&hook, &good, body, 1000).unwrap(), hex(&Sha256::digest(b"msg_1")));
+        for invalid_id in [" msg", "msg ", " ", "msg\t1", "메시지", "msg\u{007f}"] {
+            let signed_bytes = format!("{invalid_id}.1000.{}", std::str::from_utf8(body).unwrap());
+            let signature = STANDARD.encode(sign(&hook.secret, signed_bytes.as_bytes()));
+            let invalid = headers(&[
+                ("webhook-id", invalid_id.into()),
+                ("webhook-timestamp", "1000".into()),
+                ("webhook-signature", format!("v1,{signature}")),
+            ]);
+            assert_eq!(verify(&hook, &invalid, body, 1000), Err(Rejection::Signature));
+        }
         let other_id =
             headers(&[("webhook-id", "msg_2".into()), ("webhook-timestamp", "1000".into()), ("webhook-signature", format!("v1,{signature}"))]);
         assert_eq!(verify(&hook, &other_id, body, 1000), Err(Rejection::Signature));

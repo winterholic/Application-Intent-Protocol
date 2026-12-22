@@ -53,6 +53,17 @@ struct WebhookSender {
     config: WebhookSenderConfig,
 }
 
+/// Header-safe identity shared by the inbound and outbound Standard Webhooks
+/// paths. HTTP removes leading/trailing optional whitespace; signing such an
+/// ID would bind bytes different from the actual received header.
+#[doc(hidden)]
+pub fn valid_webhook_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 256
+        && id.trim() == id
+        && id.bytes().all(|byte| (b' '..=b'~').contains(&byte))
+}
+
 /// `base64(HMAC-SHA256(secret, "{id}.{timestamp}.{body}"))`, the Standard Webhooks v1 signature.
 pub fn standard_webhook_signature(secret: &[u8], id: &str, timestamp: u64, body: &[u8]) -> String {
     use base64::Engine;
@@ -363,7 +374,7 @@ impl Broker {
         let sender = self.webhooks.get(name).ok_or(Error::UnknownEndpoint)?;
         let config = &sender.config;
         let started = Instant::now();
-        if url.len() > 2048 || id.is_empty() || id.len() > 256 || id.chars().any(char::is_control) {
+        if url.len() > 2048 || !valid_webhook_id(id) {
             return Err(Error::DestinationRejected);
         }
         let id_header = HeaderValue::from_str(id).map_err(|_| Error::DestinationRejected)?;

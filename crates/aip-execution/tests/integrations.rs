@@ -164,6 +164,32 @@ async fn named_call_uses_server_endpoint_secret_and_returns_only_bounded_json() 
 }
 
 #[tokio::test]
+async fn retry_after_hint_is_bounded_and_ambiguous_headers_do_not_resend() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        for headers in [
+            "Retry-After: 18446744073709551616000\r\n",
+            "Retry-After: 5\r\nRetry-After: 10\r\n",
+            "Retry-After: +5\r\n",
+        ] {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            let _ = read_request(&mut stream);
+            write!(stream, "HTTP/1.1 429 Too Many Requests\r\n{headers}Content-Length: 2\r\nConnection: close\r\n\r\n{{}}").unwrap();
+        }
+    });
+    let broker = Broker::new(vec![config(format!("http://{address}/tickets"), vec![address], true)]).unwrap();
+    for expected in [Some(3600), None, None] {
+        let response = broker.call("crm.createTicket", &json!({})).await.unwrap();
+        assert_eq!(response.status, 429);
+        assert_eq!(response.retry_after_seconds, expected);
+        assert_eq!(response.body, json!({}));
+    }
+    server.join().unwrap();
+}
+
+#[tokio::test]
 async fn refused_connection_is_not_sent_but_response_loss_after_request_is_uncertain() {
     use aip_execution::integrations::Error;
     let reserved = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -506,7 +532,7 @@ async fn outbound_webhook_rejects_invalid_delivery_id_before_network() {
             allow_loopback: true,
         }])
         .unwrap();
-    for id in ["", "bad\nheader", "bad\rheader"] {
+    for id in ["", "bad\nheader", "bad\rheader", " msg", "msg ", " ", "msg\t1", "메시지", "msg\u{007f}"] {
         assert_eq!(broker.deliver_webhook("subscriber", "http://127.0.0.1:1/", &json!({}), id).await, Err(Error::DestinationRejected));
     }
     let oversized = json!({"text":"x".repeat(1024)});
