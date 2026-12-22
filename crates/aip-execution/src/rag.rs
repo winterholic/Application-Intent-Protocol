@@ -605,7 +605,7 @@ impl EmbeddingProvider for OpenAiCompatibleEmbedder {
     fn embed<'a>(&'a self, inputs: &'a [String]) -> RagFuture<'a, Vec<Vec<f32>>> {
         Box::pin(async move {
             if inputs.is_empty()
-                || inputs.len() > self.max_batch_items
+                || inputs.len() > self.max_batch_items.min(MAX_PROVIDER_BATCH_ITEMS)
                 || inputs.iter().any(|input| input.is_empty() || input.len() > MAX_EMBEDDING_INPUT_BYTES)
                 || inputs.iter().map(String::len).sum::<usize>() > MAX_EMBEDDING_INPUT_BYTES * MAX_PROVIDER_BATCH_ITEMS
             {
@@ -1018,6 +1018,21 @@ impl RagEngine {
             }
             if chunk.owner_id != owner || chunk.corpus != corpus.name || chunk.embedding_profile != embedding_profile
                 || !seen.insert((chunk.document_id.clone(), chunk.chunk_index))
+            {
+                return Err(RagError::Storage);
+            }
+            // Validate persisted metadata before ranking or passing it to an
+            // answer provider. A replacement store or damaged row may bypass
+            // index_document's input checks.
+            if !valid_document_id(&chunk.document_id)
+                || chunk.chunk_index >= MAX_CORPUS_CHUNKS
+                || chunk.source.is_empty()
+                || chunk.source.len() > 2048
+                || chunk.source.contains('\0')
+                || chunk.text.is_empty()
+                || chunk.text.len() > MAX_EMBEDDING_INPUT_BYTES
+                || chunk.text.contains('\0')
+                || chunk.text.chars().count() > MAX_CHUNK_CHARS
             {
                 return Err(RagError::Storage);
             }
