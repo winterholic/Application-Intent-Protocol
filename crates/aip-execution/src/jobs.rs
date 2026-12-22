@@ -391,7 +391,8 @@ impl Store {
             .await?;
         rows
             .into_iter()
-            .map(|row| Ok(RunSummary {
+            .map(|row| {
+                let summary = RunSummary {
                 id: row.try_get::<_, Uuid>(0)?.to_string(),
                 owner: row.try_get(1)?,
                 operation: row.try_get(2)?,
@@ -403,7 +404,14 @@ impl Store {
                 created_at: row.try_get(8)?,
                 result_expires_at: row.try_get(9)?,
                 redrivable: row.try_get(10)?,
-            }))
+                };
+                if !STATES.contains(&summary.state.as_str()) || !(1..=MAX_ATTEMPTS).contains(&summary.max_attempts)
+                    || !(0..=summary.max_attempts).contains(&summary.attempt)
+                {
+                    return Err(Error::Database("invalid persisted job summary".into()));
+                }
+                Ok(summary)
+            })
             .collect()
     }
 
@@ -604,7 +612,7 @@ pub struct Lease {
 
 impl Lease {
     fn from_row(row: tokio_postgres::Row) -> Result<Self, Error> {
-        Ok(Self {
+        let lease = Self {
             run_id: row.try_get(0)?,
             epoch: row.try_get(1)?,
             worker: row.try_get(2)?,
@@ -619,7 +627,13 @@ impl Lease {
             attempt: row.try_get(11)?,
             run_deadline: row.try_get(12)?,
             trace_id: row.try_get(13)?,
-        })
+        };
+        if lease.epoch <= 0 || lease.actor <= 0 || !(1..=MAX_ATTEMPTS).contains(&lease.attempt)
+            || lease.worker.is_empty() || lease.owner.is_empty()
+        {
+            return Err(Error::Database("invalid persisted job lease".into()));
+        }
+        Ok(lease)
     }
 }
 
