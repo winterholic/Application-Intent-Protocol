@@ -71,10 +71,15 @@ export async function modifyNote(input, ctx) {
 export async function collectWindow(input, ctx) {
   const query = { read: "CollectionCursor", select: ["id", "cursor", "collected", "version"], filter: [{ field: "id", op: "eq", value: input.checkpoint }] };
   const before = (await ctx.data.read(query)).rows[0];
+  // A fresh advance must move forward. On replay, the journal decides whether
+  // the old version was already applied; do not reconstruct it from current state.
+  if (before?.version === input.version && (input.cursor <= before.cursor || input.collected < before.collected)) {
+    throw ctx.reject("BAD_WINDOW", "collection checkpoint must advance");
+  }
   // Reconstruct the exact effect from immutable job input, not the latest cursor.
   const receipt = await ctx.data.apply("CollectionCursor", "advance", [input.checkpoint], "advance-window",
     { cursor: input.cursor, collected: input.collected }, { version: input.version });
   if (before?.version === input.version) process.exit(1);
-  const after = (await ctx.data.read(query)).rows[0];
-  return { changed: receipt.changed.length, cursor: after.cursor, collected: after.collected, version: after.version };
+  // Report this effect's receipt, not another collector's later checkpoint.
+  return { changed: receipt.changed.length, cursor: input.cursor, collected: input.collected, version: input.version + 1 };
 }
