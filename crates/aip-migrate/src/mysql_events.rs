@@ -87,11 +87,12 @@ impl MysqlEventStore {
         tx.exec_drop(format!("INSERT INTO {streams}(owner,stream) VALUES(?,?) ON DUPLICATE KEY UPDATE head=head"), (owner, stream))
             .await
             .map_err(db)?;
-        let head: i64 = tx
-            .exec_first(format!("SELECT head FROM {streams} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(stream AS BINARY) = CAST(? AS BINARY) FOR UPDATE"), (owner, stream))
+        let (head, floor): (i64, i64) = tx
+            .exec_first(format!("SELECT head,retained_from FROM {streams} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(stream AS BINARY) = CAST(? AS BINARY) FOR UPDATE"), (owner, stream))
             .await
             .map_err(db)?
             .ok_or(Error::InvalidEvent)?;
+        aip_execution::events::validate_stream_bounds(head, floor)?;
         // Use the unique index's equivalence to find collisions before
         // advancing the stream, but never acknowledge a different byte key.
         let seen: Option<(i64, String, String, String, String)> = tx
@@ -175,6 +176,7 @@ impl MysqlEventStore {
             return if cursor == 0 { Ok(Page { events: Vec::new(), next_cursor: after.to_owned() }) } else { Err(Error::InvalidEvent) };
         };
         let head = *head;
+        aip_execution::events::validate_stream_bounds(head, *floor)?;
         if cursor < floor.saturating_sub(1) {
             return Err(Error::CursorExpired);
         }
@@ -209,6 +211,7 @@ impl MysqlEventStore {
             .await
             .map_err(db)?;
         if let Some((head, old_floor)) = row {
+            aip_execution::events::validate_stream_bounds(head, old_floor)?;
             let new_floor = cursor.saturating_add(1).min(head.saturating_add(1)).max(old_floor);
             tx.exec_drop(format!("DELETE FROM {events} WHERE CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(stream AS BINARY) = CAST(? AS BINARY) AND cursor_value<?"), (owner, stream, new_floor))
                 .await
