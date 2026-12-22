@@ -463,7 +463,7 @@ pub fn validate_batch_limit(limit: usize) -> Result<(), RelayError> {
 }
 
 pub fn imported_message(route: &InboundRoute, key: &str, payload: Value) -> Result<NewMessage, RelayError> {
-    if key.is_empty() || key.len() > 256 || has_control(key) {
+    if key.is_empty() || key.len() > 256 || has_control(key) || !crate::messages::valid_message_payload(&payload) {
         return Err(RelayError::ImportRejected);
     }
     let body = serde_json::to_vec(&payload).map_err(|_| RelayError::ImportRejected)?;
@@ -939,12 +939,20 @@ async fn publish_quarantine(providers: &HashMap<String, ConnectedProvider>, rout
     }
 }
 
+// Only deterministic payload/key refusals are quarantine candidates.
+// Database/commit uncertainty must never be converted into a poison receipt.
+fn import_store_error(error: crate::messages::Error) -> RelayError {
+    match error {
+        crate::messages::Error::IdempotencyConflict | crate::messages::Error::InvalidMessage | crate::messages::Error::PayloadTooLarge => {
+            RelayError::ImportRejected
+        }
+        _ => RelayError::MessageStore,
+    }
+}
+
 async fn insert_in_transaction(db: &mut Client, store: &MessageStore, message: NewMessage) -> Result<(), RelayError> {
     let transaction = db.transaction().await.map_err(|_| RelayError::MessageStore)?;
-    store.enqueue(&transaction, message).await.map_err(|error| match error {
-        crate::messages::Error::IdempotencyConflict => RelayError::ImportRejected,
-        _ => RelayError::MessageStore,
-    })?;
+    store.enqueue(&transaction, message).await.map_err(import_store_error)?;
     transaction.commit().await.map_err(|_| RelayError::MessageStore)
 }
 
@@ -1039,6 +1047,17 @@ mod quarantine_tests {
         assert_eq!(bounded_store(timeout, std::future::pending::<Result<(), ()>>()).await, Err(RelayError::MessageStore));
         assert_eq!(bounded_import(timeout, std::future::pending::<Result<(), RelayError>>()).await, Err(RelayError::MessageStore));
         assert_eq!(bounded_import(timeout, async { Err(RelayError::ImportRejected) }).await, Err(RelayError::ImportRejected));
+    }
+
+    #[test]
+    fn deterministic_import_refusals_are_distinct_from_database_uncertainty() {
+        use crate::messages::Error;
+        for error in [Error::InvalidMessage, Error::PayloadTooLarge, Error::IdempotencyConflict] {
+            assert_eq!(import_store_error(error), RelayError::ImportRejected);
+        }
+        for error in [Error::Database("unconfirmed commit".into()), Error::InvalidSchema, Error::InvalidLease, Error::InvalidPoll] {
+            assert_eq!(import_store_error(error), RelayError::MessageStore);
+        }
     }
 
     #[test]
