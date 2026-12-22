@@ -407,15 +407,17 @@ async fn oauth_client_credentials_token_is_fetched_cached_refreshed_on_401_and_n
 #[test]
 fn oauth_config_debug_output_never_contains_the_client_secret() {
     let oauth = aip_execution::integrations::OAuthConfig {
-        token_url: "https://auth.example/token".into(),
+        token_url: "https://auth.example/private-path?key=url-secret".into(),
         resolved: vec!["1.1.1.1:443".parse().unwrap()],
-        client_id: "client".into(),
+        client_id: "private-client-id".into(),
         client_secret: "super-secret-value".into(),
-        scope: None,
+        scope: Some("private-scope".into()),
         basic_auth: true,
     };
     let text = format!("{oauth:?}");
-    assert!(!text.contains("super-secret-value"), "{text}");
+    for secret in ["super-secret-value", "url-secret", "private-path", "private-client-id", "private-scope"] {
+        assert!(!text.contains(secret), "OAuth debug exposed configuration data");
+    }
 }
 
 fn query_config(url: String, address: SocketAddr, allowed: &[&str], secret: Option<(&str, &str)>) -> EndpointConfig {

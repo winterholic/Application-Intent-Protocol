@@ -7,7 +7,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const MAX_BODY_BYTES: usize = 1024 * 1024;
@@ -81,10 +81,10 @@ pub struct OAuthConfig {
 impl std::fmt::Debug for OAuthConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("OAuthConfig")
-            .field("token_url", &self.token_url)
-            .field("client_id", &self.client_id)
+            .field("token_url", &"<redacted>")
+            .field("client_id", &"<redacted>")
             .field("client_secret", &"<redacted>")
-            .field("scope", &self.scope)
+            .field("scope", &"<redacted>")
             .finish_non_exhaustive()
     }
 }
@@ -93,9 +93,17 @@ struct OAuthClient {
     config: OAuthConfig,
     token_url: Url,
     client: Client,
-    cached: Mutex<Option<(HeaderValue, Instant)>>,
+    cached: Mutex<Option<Arc<CachedToken>>>,
     refresh: tokio::sync::Mutex<()>,
     timeout: Duration,
+}
+
+// Each successful token issuance has a distinct identity even when the
+// provider reuses the same bearer string. In-flight requests retain only
+// their own issuance, so a delayed 401 cannot evict a newer cache entry.
+struct CachedToken {
+    header: HeaderValue,
+    expires: Instant,
 }
 
 /// Per-endpoint circuit breaker, like Resilience4j or opossum, kept per server process.
@@ -477,7 +485,7 @@ impl Broker {
         };
         let bearer = if let Some(oauth) = &endpoint.oauth {
             let token = oauth.bearer().await?;
-            request = request.header(AUTHORIZATION, token.clone());
+            request = request.header(AUTHORIZATION, token.header.clone());
             Some(token)
         } else {
             None
@@ -502,7 +510,7 @@ impl Broker {
             {
                 oauth.invalidate(token);
             }
-            let retry_after_seconds = response.headers().get(RETRY_AFTER).and_then(parse_retry_after);
+            let retry_after_seconds = retry_after_hint(response.headers());
             let body = read_bounded(response, endpoint.max_response_bytes).await?;
             let value = if body.is_empty() { Value::Null } else { serde_json::from_slice(&body).map_err(|_| Error::InvalidJsonResponse)? };
             Ok(IntegrationResponse { status: status.as_u16(), body: value, retry_after_seconds })
@@ -747,21 +755,21 @@ const MAX_TOKEN_LIFETIME: Duration = Duration::from_secs(24 * 3600);
 
 impl OAuthClient {
     /// Coalesce concurrent refreshes. The short cache lock is never held across network I/O.
-    async fn bearer(&self) -> Result<HeaderValue, Error> {
+    async fn bearer(&self) -> Result<Arc<CachedToken>, Error> {
         tokio::time::timeout(self.timeout, self.bearer_inner()).await.map_err(|_| Error::TokenUnavailable)?
     }
 
-    async fn bearer_inner(&self) -> Result<HeaderValue, Error> {
-        if let Some((token, expires)) = self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref()
-            && Instant::now() < *expires
+    async fn bearer_inner(&self) -> Result<Arc<CachedToken>, Error> {
+        if let Some(token) = self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref()
+            && Instant::now() < token.expires
         {
-            return Ok(token.clone());
+            return Ok(Arc::clone(token));
         }
         let _refresh = self.refresh.lock().await;
-        if let Some((token, expires)) = self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref()
-            && Instant::now() < *expires
+        if let Some(token) = self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref()
+            && Instant::now() < token.expires
         {
-            return Ok(token.clone());
+            return Ok(Arc::clone(token));
         }
         let mut form = vec![("grant_type", "client_credentials")];
         if let Some(scope) = &self.config.scope {
@@ -793,13 +801,14 @@ impl OAuthClient {
         if Instant::now() >= expires {
             return Err(Error::TokenUnavailable);
         }
-        *cache = Some((value.clone(), expires));
-        Ok(value)
+        let token = Arc::new(CachedToken { header: value, expires });
+        *cache = Some(Arc::clone(&token));
+        Ok(token)
     }
 
-    fn invalidate(&self, rejected: &HeaderValue) {
+    fn invalidate(&self, rejected: &Arc<CachedToken>) {
         let mut cache = self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if cache.as_ref().is_some_and(|(token, _)| token == rejected) {
+        if cache.as_ref().is_some_and(|token| Arc::ptr_eq(token, rejected)) {
             *cache = None;
         }
     }
@@ -854,8 +863,28 @@ async fn read_bounded(mut response: reqwest::Response, limit: usize) -> Result<V
     Ok(body)
 }
 
+fn retry_after_hint(headers: &reqwest::header::HeaderMap) -> Option<u64> {
+    let all = headers.get_all(RETRY_AFTER);
+    let mut values = all.iter();
+    let value = values.next()?;
+    // Retry-After is a singleton. A duplicate or combined value must not
+    // silently select one provider's conflicting delay.
+    if values.next().is_some() {
+        return None;
+    }
+    parse_retry_after(value)
+}
+
 fn parse_retry_after(value: &HeaderValue) -> Option<u64> {
-    value.to_str().ok()?.parse::<u64>().ok().map(|seconds| seconds.min(MAX_RETRY_AFTER_SECONDS))
+    let digits = value.as_bytes();
+    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    // Delta-seconds may exceed u64. Clamp without overflow, after checking
+    // every byte is a digit. HTTP-date remains outside the current contract.
+    Some(digits.iter().fold(0_u64, |seconds, digit| {
+        (seconds * 10 + u64::from(*digit - b'0')).min(MAX_RETRY_AFTER_SECONDS)
+    }))
 }
 
 pub(crate) fn is_public_address(ip: IpAddr) -> bool {
@@ -1006,6 +1035,26 @@ mod breaker_tests {
     }
 
     #[test]
+    fn retry_after_requires_one_decimal_delta_and_clamps_without_overflow() {
+        for (value, expected) in [
+            ("0", Some(0)), ("00060", Some(60)), ("3600", Some(3600)),
+            ("3601", Some(3600)), ("184467440737095516160000", Some(3600)),
+            ("", None), ("+5", None), ("-5", None), ("1.5", None),
+            ("5, 10", None), ("Wed, 21 Oct 2015 07:28:00 GMT", None),
+            ("999999999999999999999x", None),
+        ] {
+            let mut headers = reqwest::header::HeaderMap::new();
+            headers.insert(RETRY_AFTER, HeaderValue::from_str(value).unwrap());
+            assert_eq!(retry_after_hint(&headers), expected, "{value}");
+        }
+        let mut headers = reqwest::header::HeaderMap::new();
+        assert_eq!(retry_after_hint(&headers), None);
+        headers.append(RETRY_AFTER, HeaderValue::from_static("5"));
+        headers.append(RETRY_AFTER, HeaderValue::from_static("10"));
+        assert_eq!(retry_after_hint(&headers), None);
+    }
+
+    #[test]
     fn old_unauthorized_response_cannot_evict_a_new_token() {
         let oauth = OAuthClient {
             config: OAuthConfig {
@@ -1018,13 +1067,22 @@ mod breaker_tests {
             },
             token_url: Url::parse("https://auth.example/token").unwrap(),
             client: Client::new(),
-            cached: Mutex::new(Some((HeaderValue::from_static("Bearer new"), Instant::now() + Duration::from_secs(60)))),
+            cached: Mutex::new(None),
             refresh: tokio::sync::Mutex::new(()),
             timeout: Duration::from_secs(1),
         };
-        oauth.invalidate(&HeaderValue::from_static("Bearer old"));
+        let token = |header: &'static str| Arc::new(CachedToken {
+            header: HeaderValue::from_static(header),
+            expires: Instant::now() + Duration::from_secs(60),
+        });
+        let old = token("Bearer old");
+        let reissued = token("Bearer old");
+        *oauth.cached.lock().unwrap() = Some(Arc::clone(&reissued));
+        oauth.invalidate(&old);
+        assert!(oauth.cached.lock().unwrap().as_ref().is_some_and(|cached| Arc::ptr_eq(cached, &reissued)));
+        oauth.invalidate(&token("Bearer unrelated"));
         assert!(oauth.cached.lock().unwrap().is_some());
-        oauth.invalidate(&HeaderValue::from_static("Bearer new"));
+        oauth.invalidate(&Arc::clone(&reissued));
         assert!(oauth.cached.lock().unwrap().is_none());
     }
 }
