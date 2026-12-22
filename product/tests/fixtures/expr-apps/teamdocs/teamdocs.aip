@@ -41,7 +41,7 @@ resource Membership {
 predicate canRead(d: Doc, u: User) =
   d.owner = u or isAdminOf(d.org, u) or (isMember(d.org, u) and (d.state = PUBLISHED or exists DocShare where doc = d and grantee = u))
 predicate canEdit(d: Doc, u: User) =
-  d.owner = u or isAdminOf(d.org, u) or exists DocShare where doc = d and grantee = u and grant = EDIT
+  d.owner = u or isAdminOf(d.org, u) or (isMember(d.org, u) and exists DocShare where doc = d and grantee = u and grant = EDIT)
 access visibleShares = totalOfVisible(Doc)
 
 resource Doc {
@@ -73,7 +73,7 @@ resource Doc {
 
 resource DocShare {
   fields { id: Id; doc: Doc; grantee: User; grant: Grant }
-  rows read when grantee = actor or doc.owner = actor or isAdminOf(doc.org, actor)
+  rows read when (grantee = actor and isMember(doc.org, actor)) or doc.owner = actor or isAdminOf(doc.org, actor)
   unique doc, grantee
   expose read { select id, doc, grantee, grant; filter doc.eq; sort id; budget { rows 50; depth 1; deadline 1s; cost 200 } }
   expose create { allow (doc.owner = actor or isAdminOf(doc.org, actor)) and isMember(doc.org, grantee) and grantee != actor; fields doc, grantee, grant }
