@@ -3755,3 +3755,29 @@ mod shared_identity_kind_tests {
         assert_eq!(resources["NumericLeaf"]["sharedPrimaryKey"], "NumericMiddle");
     }
 }
+
+#[cfg(test)]
+mod extension_access_duplicate_tests {
+    use crate::{Form, load_str};
+
+    #[test]
+    fn repeated_aggregate_access_is_not_silently_normalized() {
+        let source = include_str!("../fixture/recruitment.aip");
+        assert!(load_str(source, Form::A).is_ok());
+        let duplicate = source.replace("access Apply.approvedCount", "access Apply.approvedCount, Apply.approvedCount");
+        let errors = load_str(&duplicate, Form::A).err().expect("duplicate aggregate access");
+        assert!(errors.iter().any(|error| error.code == "DEF.DUPLICATE" && error.msg.contains("Apply.approvedCount")));
+    }
+
+    #[test]
+    fn repeated_transition_access_is_not_silently_normalized() {
+        let source = include_str!("../fixture/recruitment.aip").replace(
+            "  transition close {",
+            "  expose apply close { target id; bulk maxRows 1 }\n  extension write closeOnce { input { id: Recruitment.Id } output { count: Int } access Recruitment.close effect db deadline 2s implementation \"recruitment.closeOnce\" }\n  transition close {",
+        );
+        assert!(load_str(&source, Form::A).is_ok(), "single transition access should remain valid");
+        let duplicate = source.replace("access Recruitment.close effect", "access Recruitment.close, Recruitment.close effect");
+        let errors = load_str(&duplicate, Form::A).err().expect("duplicate transition access");
+        assert!(errors.iter().any(|error| error.code == "DEF.DUPLICATE" && error.msg.contains("Recruitment.close")));
+    }
+}
