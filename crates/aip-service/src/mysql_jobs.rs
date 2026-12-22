@@ -71,7 +71,7 @@ const SETTLE_COMMIT_ACK_TIMEOUT: Duration = Duration::from_secs(5);
 
 // The exact row observed after the outcome UPDATE, while its lock is held.
 // MySQL can retain an earlier error on cancellation, so do not invent a receipt.
-type SettlementReceipt = (String, i64, i32, Option<String>, Option<String>, Option<String>);
+type SettlementReceipt = (String, i64, i32, Option<String>, Option<String>, Option<String>, u8);
 
 fn settlement_receipt_matches(expected: &SettlementReceipt, observed: &SettlementReceipt, lease: &aip_execution::Lease) -> bool {
     expected == observed
@@ -79,6 +79,7 @@ fn settlement_receipt_matches(expected: &SettlementReceipt, observed: &Settlemen
         && observed.1 == lease.epoch
         && observed.2 == lease.attempt
         && observed.3.is_none()
+        && observed.6 == 1
 }
 
 // A later deployment/principal/lease rejection does not resolve an earlier
@@ -1376,7 +1377,7 @@ impl MysqlJobs {
     async fn settlement_receipt(&self, tx: &mut Transaction<'static>, lease: &aip_execution::Lease) -> Result<Option<SettlementReceipt>> {
         tx.exec_first(
             format!(
-                "SELECT state,lease_epoch,attempt,lease_owner,CAST(output AS CHAR),error FROM {} WHERE id=? AND CAST(owner AS BINARY)=CAST(? AS BINARY) FOR UPDATE",
+                "SELECT state,lease_epoch,attempt,lease_owner,CAST(output AS CHAR),error,lease_until IS NULL FROM {} WHERE id=? AND CAST(owner AS BINARY)=CAST(? AS BINARY) FOR UPDATE",
                 self.table("aip_jobs")
             ),
             (lease.run_id.to_string(), &lease.owner),
@@ -2651,8 +2652,25 @@ operation job knownChild {
             format!("UPDATE `{META}`.aip_jobs SET lease_until=LEAST(run_deadline,attempt_deadline) WHERE id=?"),
             (lease.run_id.to_string(),),
         ).await.unwrap();
+        // The operation's declared timeout is 5s, shorter than the 30s lease.
+        // The timestamp must stay exactly the same across both heartbeats.
+        let capped: String = setup.exec_first(
+            format!("SELECT CAST(lease_until AS CHAR) FROM `{META}`.aip_jobs WHERE id=?"),
+            (lease.run_id.to_string(),),
+        ).await.unwrap().unwrap();
         assert!(store.heartbeat(&mut conn, &lease).await.unwrap());
         assert!(store.heartbeat(&mut conn, &lease).await.unwrap());
+        let after: String = setup.exec_first(
+            format!("SELECT CAST(lease_until AS CHAR) FROM `{META}`.aip_jobs WHERE id=?"),
+            (lease.run_id.to_string(),),
+        ).await.unwrap().unwrap();
+        assert_eq!(after, capped);
+        let receipt: SettlementReceipt = ("SUCCEEDED".into(), lease.epoch, lease.attempt, None, Some("{}".into()), None, 1);
+        assert!(settlement_receipt_matches(&receipt, &receipt, &lease));
+        let mut uncleared = receipt.clone();
+        uncleared.6 = 0;
+        assert!(!settlement_receipt_matches(&receipt, &uncleared, &lease));
+        assert!(!settlement_receipt_matches(&uncleared, &uncleared, &lease));
         let mut stale = lease.clone();
         stale.epoch -= 1;
         assert!(!store.heartbeat(&mut conn, &stale).await.unwrap());

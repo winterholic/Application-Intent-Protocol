@@ -1651,23 +1651,25 @@ impl OutcomeExpectation {
         Self { state, code, output, stored_error: code.map(str::to_owned) }
     }
 
-    fn matches(&self, row: &tokio_postgres::Row, lease: &Lease) -> bool {
-        let stored_state: String = row.get(0);
+    fn matches(&self, row: &tokio_postgres::Row, lease: &Lease) -> std::result::Result<bool, tokio_postgres::Error> {
+        let stored_state: String = row.try_get(0)?;
         let state_matches = match self.state {
             "RETRY" => stored_state == aip_execution::JOB_STATE_QUEUED,
             expected => stored_state == expected,
         };
-        let epoch: i64 = row.get(1);
-        let attempt: i32 = row.get(2);
-        let lease_owner: Option<String> = row.get(3);
-        let output: Option<Value> = row.get(4);
-        let error: Option<String> = row.get(5);
-        state_matches
+        let epoch: i64 = row.try_get(1)?;
+        let attempt: i32 = row.try_get(2)?;
+        let lease_owner: Option<String> = row.try_get(3)?;
+        let output: Option<Value> = row.try_get(4)?;
+        let error: Option<String> = row.try_get(5)?;
+        let lease_cleared: bool = row.try_get(6)?;
+        Ok(state_matches
             && epoch == lease.epoch
             && attempt == lease.attempt
             && lease_owner.is_none()
+            && lease_cleared
             && output == self.output
-            && error == self.stored_error
+            && error == self.stored_error)
     }
 }
 
@@ -1736,7 +1738,11 @@ async fn settle_attempt(
         )
         .await
     {
-        Ok(row) => row.map(|row| (row.get::<_, String>(0), row.get::<_, Option<String>>(1))),
+        Ok(Some(row)) => match (row.try_get::<_, String>(0), row.try_get::<_, Option<String>>(1)) {
+            (Ok(state), Ok(error)) => Some((state, error)),
+            _ => return Settlement::Transient("cancel lookup decode"),
+        },
+        Ok(None) => None,
         Err(_) => return Settlement::Transient("cancel lookup"),
     };
     if observed.is_none() {
@@ -1744,13 +1750,17 @@ async fn settle_attempt(
         if let Some(expected) = outcome_unknown {
             let stored = tx
                 .query_opt(
-                    &format!("SELECT state,lease_epoch,attempt,lease_owner,output,error FROM {s}.aip_jobs WHERE id=$1 AND owner=$2 FOR UPDATE"),
+                    &format!("SELECT state,lease_epoch,attempt,lease_owner,output,error,lease_until IS NULL FROM {s}.aip_jobs WHERE id=$1 AND owner=$2 FOR UPDATE"),
                     &[&lease.run_id, &lease.owner],
                 )
                 .await;
             match stored {
-                Ok(Some(row)) if expected.matches(&row, lease) => return Settlement::Decided { state: expected.state, code: expected.code },
-                Ok(_) => {}
+                Ok(Some(row)) => match expected.matches(&row, lease) {
+                    Ok(true) => return Settlement::Decided { state: expected.state, code: expected.code },
+                    Ok(false) => {}
+                    Err(_) => return Settlement::Transient("outcome verification decode"),
+                },
+                Ok(None) => {}
                 Err(_) => return Settlement::Transient("outcome verification"),
             }
         }
@@ -2781,16 +2791,27 @@ mod safety_tests {
         assert!(store.acknowledge_cancel(&*db, &next).await.unwrap());
         let row = db
             .query_one(
-                &format!("SELECT state,lease_epoch,attempt,lease_owner,output,error FROM {s}.aip_jobs WHERE id=$1 AND owner=$2"),
+                &format!("SELECT state,lease_epoch,attempt,lease_owner,output,error,lease_until IS NULL FROM {s}.aip_jobs WHERE id=$1 AND owner=$2"),
                 &[&next.run_id, &next.owner],
             )
             .await
             .unwrap();
         let expected = OutcomeExpectation::cancelled(Some("WIRE.RETRY_LATER".to_owned()));
-        assert!(expected.matches(&row, &next));
+        assert!(expected.matches(&row, &next).unwrap());
         assert_eq!(expected.code, None);
-        assert!(!expected.matches(&row, &first));
-        assert!(!OutcomeExpectation::cancelled(None).matches(&row, &next));
+        assert!(!expected.matches(&row, &first).unwrap());
+        assert!(!OutcomeExpectation::cancelled(None).matches(&row, &next).unwrap());
+        // A terminal-looking row that still has a lease deadline is not an
+        // exact receipt of the settlement UPDATE.
+        db.execute(
+            &format!("UPDATE {s}.aip_jobs SET lease_until=clock_timestamp() WHERE id=$1"),
+            &[&next.run_id],
+        ).await.unwrap();
+        let row = db.query_one(
+            &format!("SELECT state,lease_epoch,attempt,lease_owner,output,error,lease_until IS NULL FROM {s}.aip_jobs WHERE id=$1 AND owner=$2"),
+            &[&next.run_id, &next.owner],
+        ).await.unwrap();
+        assert!(!expected.matches(&row, &next).unwrap());
         db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
     }
 
@@ -2866,12 +2887,12 @@ mod safety_tests {
             drop(victim);
             let row = db
                 .query_one(
-                    &format!("SELECT state,lease_epoch,attempt,lease_owner,output,error FROM {s}.aip_jobs WHERE id=$1 AND owner=$2"),
+                    &format!("SELECT state,lease_epoch,attempt,lease_owner,output,error,lease_until IS NULL FROM {s}.aip_jobs WHERE id=$1 AND owner=$2"),
                     &[&lease.run_id, &lease.owner],
                 )
                 .await
                 .unwrap();
-            assert_eq!(expected.matches(&row, &lease), committed);
+            assert_eq!(expected.matches(&row, &lease).unwrap(), committed);
             if !committed {
                 assert_eq!(row.get::<_, String>(0), "RUNNING");
                 // Repeating only the outcome write is safe; the worker is not
@@ -2880,12 +2901,12 @@ mod safety_tests {
             }
             let row = db
                 .query_one(
-                    &format!("SELECT state,lease_epoch,attempt,lease_owner,output,error FROM {s}.aip_jobs WHERE id=$1 AND owner=$2"),
+                    &format!("SELECT state,lease_epoch,attempt,lease_owner,output,error,lease_until IS NULL FROM {s}.aip_jobs WHERE id=$1 AND owner=$2"),
                     &[&lease.run_id, &lease.owner],
                 )
                 .await
                 .unwrap();
-            assert!(expected.matches(&row, &lease));
+            assert!(expected.matches(&row, &lease).unwrap());
         }
         db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
     }
