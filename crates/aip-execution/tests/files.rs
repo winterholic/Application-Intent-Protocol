@@ -107,3 +107,14 @@ async fn separate_runs_keep_the_same_display_name_without_conflict() {
     assert_eq!(replay.handle, first.handle);
     assert!(store.put_scoped(&db.client, "owner", "reports", "report.txt", "text/plain", b"changed", None, "run-a").await.is_err());
 }
+
+#[tokio::test]
+async fn corrupted_file_metadata_is_not_returned() {
+    let db = Db::new().await;
+    let store = db.store();
+    let file = store.put(&db.client, "owner", "reports", "safe.csv", "text/csv", b"x", None).await.unwrap();
+    db.client.execute(&format!("UPDATE {}.aip_files SET media_type=$1 WHERE handle=$2", db.schema), &[&"text/plain\r\nX-Invalid: yes", &file.handle]).await.unwrap();
+    assert!(matches!(store.get(&db.client, "owner", &file.handle).await, Err(aip_execution::files::Error::Database(_))));
+    assert!(matches!(store.get_in_bucket(&db.client, "owner", &file.handle, "reports").await, Err(aip_execution::files::Error::Database(_))));
+    assert_eq!(store.get(&db.client, "other", &file.handle).await.unwrap(), None);
+}
