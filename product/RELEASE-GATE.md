@@ -21,6 +21,8 @@
 
 실행 명령은 `bash scripts/release-gate.sh --baseline 4c27040c6d4a2a2931321e1980842be79512bdb0 --ref "$GITHUB_SHA" --out "$RUNNER_TEMP/aip-release-gate"`다. 이 한 번의 명령이 새 checkout의 SDK toolchain 설치, full regression, release binary와 SDK package 생성, tarball 설치·실행 smoke, checksum 확인, 이전 binary 기준 upgrade 및 두 rollback을 순서대로 실행한다. `summary.txt`와 단계별 로그는 SHA 이름의 workflow artifact로 보존한다.
 
+집계 단계는 각 필수 workflow에서 동일 SHA의 완료된 성공 Job이 최소 하나 이상 관측되어야 하며, 미완료·다른 SHA·알 수 없는 Job 기록은 거절한다. 예외적으로 건너뛸 수 있는 crypto repair Job은 정확한 이름으로만 허용하며, 이름이 비슷한 다른 Job이나 skip만 있는 workflow에는 적용되지 않는다. 이 판정은 CI 증거의 일관성 검사이지 독립 검증 또는 출시 승인이 아니다.
+
 이 연결은 실행 지점만 제공한다. 해당 main SHA의 workflow 성공, artifact의 source SHA, 독립 검증 및 1.0 출시는 별도 증거가 필요하다.
 
 ## 실행 기록 (2026-10-18)
