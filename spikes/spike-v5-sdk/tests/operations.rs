@@ -70,9 +70,15 @@ fn python_codegen_panics_on_unknown_resource_ref() {
 
 #[test]
 fn operation_bindings_preserve_uuid_identity_metadata_in_both_scopes() {
-    let mut facts = load_str(include_str!("../../spike-v6-transport/tests/fixtures/operations.aip"), Form::A).unwrap().execution;
-    let resource = facts["resources"].as_object().unwrap().keys().next().unwrap().clone();
-    facts["resources"][&resource]["idKind"] = serde_json::json!("uuid");
+    // The operation fixture uses actor principal and has no resources by
+    // design. Add an independent resource before exercising mixed facts.
+    let source = format!(
+        "{}\nresource Widget {{ fields {{ id: Id }} }}\n",
+        include_str!("../../spike-v6-transport/tests/fixtures/operations.aip")
+    );
+    let mut facts = load_str(&source, Form::A).unwrap().execution;
+    let resource = "Widget";
+    facts["resources"][resource]["idKind"] = serde_json::json!("uuid");
     for wire in [IdWire::SafeNumber, IdWire::DecimalString] {
         for module in [
             spike_v5_sdk::contract_module_with_extensions(&facts, "@aip/client", wire),
