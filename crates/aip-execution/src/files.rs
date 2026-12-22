@@ -121,7 +121,7 @@ impl Store {
         let Some(inserted) = inserted else {
             return Err(Error::FileConflict);
         };
-        let handle: Uuid = inserted.get(0);
+        let handle: Uuid = inserted.try_get(0)?;
         Ok(ManagedFile {
             handle,
             bucket: bucket.to_owned(),
@@ -141,21 +141,14 @@ impl Store {
         let row = client
             .query_opt(
                 &format!(
-                    "SELECT handle,bucket,name,media_type,content,extract(epoch from expires_at)::bigint \
+                    "SELECT handle,bucket,name,media_type,CASE WHEN octet_length(content)<={MAX_FILE_BYTES} THEN content ELSE NULL END,extract(epoch from expires_at)::bigint \
                      FROM {} WHERE handle=$1 AND owner=$2 AND (expires_at IS NULL OR expires_at > clock_timestamp())",
                     self.table()
                 ),
                 &[handle, &owner],
             )
             .await?;
-        Ok(row.map(|row| ManagedFile {
-            handle: row.get(0),
-            bucket: row.get(1),
-            name: row.get(2),
-            media_type: row.get(3),
-            bytes: row.get(4),
-            expires_at: row.get(5),
-        }))
+        row.map(decode_file).transpose()
     }
 
     /// Fetches a live file only when it belongs to the expected bucket.
@@ -166,20 +159,13 @@ impl Store {
         let row = client
             .query_opt(
                 &format!(
-                    "SELECT handle,bucket,name,media_type,content,extract(epoch from expires_at)::bigint FROM {} WHERE handle=$1 AND owner=$2 AND bucket=$3 AND (expires_at IS NULL OR expires_at > clock_timestamp())",
+                    "SELECT handle,bucket,name,media_type,CASE WHEN octet_length(content)<={MAX_FILE_BYTES} THEN content ELSE NULL END,extract(epoch from expires_at)::bigint FROM {} WHERE handle=$1 AND owner=$2 AND bucket=$3 AND (expires_at IS NULL OR expires_at > clock_timestamp())",
                     self.table()
                 ),
                 &[handle, &owner, &bucket],
             )
             .await?;
-        Ok(row.map(|row| ManagedFile {
-            handle: row.get(0),
-            bucket: row.get(1),
-            name: row.get(2),
-            media_type: row.get(3),
-            bytes: row.get(4),
-            expires_at: row.get(5),
-        }))
+        row.map(decode_file).transpose()
     }
 
     /// Removes only a file owned by the current principal.
@@ -190,6 +176,23 @@ impl Store {
         let n = client.execute(&format!("DELETE FROM {} WHERE handle=$1 AND owner=$2", self.table()), &[handle, &owner]).await?;
         Ok(n == 1)
     }
+}
+
+fn decode_file(row: tokio_postgres::Row) -> Result<ManagedFile, Error> {
+    let file = ManagedFile {
+        handle: row.try_get(0)?,
+        bucket: row.try_get(1)?,
+        name: row.try_get(2)?,
+        media_type: row.try_get(3)?,
+        bytes: row.try_get(4)?,
+        expires_at: row.try_get(5)?,
+    };
+    if !valid_component(&file.bucket) || !valid_component(&file.name)
+        || !valid_media_type(&file.media_type) || file.bytes.len() > MAX_FILE_BYTES
+    {
+        return Err(Error::Database("invalid persisted file metadata".into()));
+    }
+    Ok(file)
 }
 
 fn valid_schema(value: &str) -> bool {
