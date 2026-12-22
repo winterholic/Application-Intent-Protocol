@@ -348,8 +348,10 @@ impl MongoDriverCapability {
         {
             return Err(reject("WIRE.BAD_CONFIG", "Mongo capability 설정 범위 오류"));
         }
-        let mut options =
-            mongodb::options::ClientOptions::parse(uri).await.map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Mongo 설정을 읽지 못함"))?;
+        let mut options = tokio::time::timeout(timeout, mongodb::options::ClientOptions::parse(uri))
+            .await
+            .map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Mongo 설정 조회 timeout"))?
+            .map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Mongo 설정을 읽지 못함"))?;
         options.max_pool_size = Some(max_pool_size);
         options.connect_timeout = Some(timeout);
         options.server_selection_timeout = Some(timeout);
@@ -1582,10 +1584,15 @@ impl RedisCapability for RedisDriverCapability {
             if !["get", "hgetall", "exists", "mget", "lrange"].contains(&command) {
                 return Err(reject("WIRE.CAPABILITY_DENIED", "Redis read command가 허용되지 않음"));
             }
-            let _permit = tokio::time::timeout(self.timeout, self.in_flight.clone().acquire_owned())
+            // Admission and dispatch share one finite read budget.
+            let deadline = tokio::time::Instant::now() + self.timeout;
+            let _permit = tokio::time::timeout_at(deadline, self.in_flight.clone().acquire_owned())
                 .await
                 .map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis capacity timeout"))?
                 .map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis capability가 종료됨"))?;
+            if tokio::time::Instant::now() >= deadline {
+                return Err(reject("WIRE.ADAPTER_UNAVAILABLE", "Redis capacity timeout"));
+            }
             let mut con = self.manager.clone();
             let future = async {
                 match command {
@@ -1635,17 +1642,23 @@ impl RedisCapability for RedisDriverCapability {
                             return Err(reject("WIRE.ADAPTER_UNAVAILABLE", "Redis HGETALL 응답 형식 오류"));
                         }
                         let value: HashMap<String, String> = flat.as_chunks::<2>().0.iter().map(|pair| (pair[0].clone(), pair[1].clone())).collect();
+                        if value.len() != flat.len() / 2 {
+                            return Err(reject("WIRE.ADAPTER_UNAVAILABLE", "Redis HGETALL 중복 key"));
+                        }
                         Ok(json!({"value":value}))
                     }
                     _ => {
                         let script = "local out={}; local n=0; for i,k in ipairs(KEYS) do local z=redis.call('STRLEN',k); n=n+z; if n>1048576 then return redis.error_reply('AIP_RESULT_LIMIT') end; out[i]=redis.call('GET',k); end; return out";
                         let values: Vec<Option<String>> =
                             redis::cmd("EVAL_RO").arg(script).arg(keys.len()).arg(&keys).query_async(&mut con).await.map_err(redis_failure)?;
+                        if values.len() != keys.len() {
+                            return Err(reject("WIRE.ADAPTER_UNAVAILABLE", "Redis MGET 응답 개수 오류"));
+                        }
                         Ok(json!({"values":values}))
                     }
                 }
             };
-            tokio::time::timeout(self.timeout, future).await.map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis command timeout"))?
+            tokio::time::timeout_at(deadline, future).await.map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis command timeout"))?
         })
     }
 
