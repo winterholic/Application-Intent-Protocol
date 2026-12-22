@@ -140,3 +140,12 @@ async fn embedding_request_limits_apply_before_network_dispatch() {
     assert!(OpenAiCompatibleEmbedder::new(endpoint, "model", "key", Duration::from_secs(1), 1).unwrap().with_max_in_flight(0).is_err());
     assert!(OpenAiCompatibleGenerator::new(endpoint, "model", "key", Duration::from_secs(1), 1024).unwrap().with_max_in_flight(65).is_err());
 }
+
+#[test]
+fn malformed_bearer_credentials_are_rejected_at_configuration_time() {
+    let url = "https://api.example/v1/model";
+    for key in ["secret\r\nX-Injected: yes", "bad\0key", "bad\tkey"] {
+        assert!(matches!(OpenAiCompatibleEmbedder::new(url, "model", key, Duration::from_secs(1), 1), Err(RagError::InvalidInput)));
+        assert!(matches!(OpenAiCompatibleGenerator::new(url, "model", key, Duration::from_secs(1), 1024), Err(RagError::InvalidInput)));
+    }
+}

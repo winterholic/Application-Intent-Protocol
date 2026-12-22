@@ -111,3 +111,14 @@ async fn postgres_store_replaces_atomically_scopes_owner_and_serializes_capacity
     });
     client.batch_execute(&format!("DROP SCHEMA \"{schema}\" CASCADE")).await.unwrap();
 }
+
+#[tokio::test]
+async fn memory_duplicate_replacement_chunk_indexes_are_rejected_before_mutation() {
+    let store = aip_execution::rag::MemoryVectorStore::default();
+    store.replace_document(vec![chunk("alice", "doc", "old")], 10, 10).await.unwrap();
+    let duplicate = vec![chunk("alice", "doc", "new"), chunk("alice", "doc", "duplicate")];
+    assert_eq!(store.replace_document(duplicate, 10, 10).await, Err(RagError::InvalidInput));
+    let rows = store.scan_owner("handbook", "alice", 10).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].text, "old");
+}

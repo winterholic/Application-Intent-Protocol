@@ -250,6 +250,23 @@ pub trait RagStore: Send + Sync {
     }
 }
 
+// Validate before either adapter mutates storage. In-memory insertion
+// otherwise silently overwrites duplicate chunk indexes, unlike PostgreSQL.
+fn validate_replacement_chunks(chunks: &[StoredChunk]) -> Result<(), RagError> {
+    let first = chunks.first().ok_or(RagError::InvalidInput)?;
+    let mut indexes = std::collections::HashSet::new();
+    if chunks.iter().any(|chunk| {
+        chunk.corpus != first.corpus
+            || chunk.owner_id != first.owner_id
+            || chunk.document_id != first.document_id
+            || chunk.embedding_profile != first.embedding_profile
+            || !indexes.insert(chunk.chunk_index)
+    }) {
+        return Err(RagError::InvalidInput);
+    }
+    Ok(())
+}
+
 /// Useful for local development and tests. Production deployments should use
 /// `PgJsonVectorStore` or another durable `RagStore` implementation.
 #[derive(Default)]
@@ -260,14 +277,9 @@ pub struct MemoryVectorStore {
 impl RagStore for MemoryVectorStore {
     fn replace_document<'a>(&'a self, chunks: Vec<StoredChunk>, max_corpus_chunks: usize, max_owner_chunks: usize) -> StoreFuture<'a, ()> {
         Box::pin(async move {
-            let Some(first) = chunks.first() else { return Err(RagError::InvalidInput) };
+            validate_replacement_chunks(&chunks)?;
+            let first = &chunks[0];
             let key = (first.corpus.clone(), first.owner_id.clone(), first.document_id.clone());
-            if chunks
-                .iter()
-                .any(|c| (c.corpus.as_str(), c.owner_id.as_str(), c.document_id.as_str()) != (key.0.as_str(), key.1.as_str(), key.2.as_str()))
-            {
-                return Err(RagError::InvalidInput);
-            }
             let mut guard = self.chunks.write().map_err(|_| RagError::Storage)?;
             let remaining = guard.keys().filter(|(corpus, owner, doc, _)| corpus == &key.0 && !(owner == &key.1 && doc == &key.2)).count();
             if remaining.saturating_add(chunks.len()) > max_corpus_chunks {
@@ -297,7 +309,8 @@ impl RagStore for MemoryVectorStore {
     fn scan_owner<'a>(&'a self, corpus: &'a str, owner: &'a str, max_chunks: usize) -> StoreFuture<'a, Vec<StoredChunk>> {
         Box::pin(async move {
             let guard = self.chunks.read().map_err(|_| RagError::Storage)?;
-            let rows: Vec<_> = guard.iter().filter(|((c, o, _, _), _)| c == corpus && o == owner).map(|(_, v)| v.clone()).collect();
+            let rows: Vec<_> = guard.iter().filter(|((c, o, _, _), _)| c == corpus && o == owner)
+                .take(max_chunks.saturating_add(1)).map(|(_, v)| v.clone()).collect();
             if rows.len() > max_chunks {
                 return Err(RagError::LimitExceeded);
             }
@@ -377,11 +390,9 @@ impl PgJsonVectorStore {
 impl RagStore for PgJsonVectorStore {
     fn replace_document<'a>(&'a self, chunks: Vec<StoredChunk>, max_corpus_chunks: usize, max_owner_chunks: usize) -> StoreFuture<'a, ()> {
         Box::pin(async move {
-            let Some(first) = chunks.first() else { return Err(RagError::InvalidInput) };
+            validate_replacement_chunks(&chunks)?;
+            let first = &chunks[0];
             let (corpus, owner, doc) = (first.corpus.clone(), first.owner_id.clone(), first.document_id.clone());
-            if chunks.iter().any(|c| c.corpus != corpus || c.owner_id != owner || c.document_id != doc) {
-                return Err(RagError::InvalidInput);
-            }
             let mut lease = self.factory.acquire().await?;
             let result = async {
             let tx = lease.client().transaction().await.map_err(|_| RagError::Storage)?;
@@ -560,6 +571,8 @@ impl OpenAiCompatibleEmbedder {
         if !valid_model_name(&model)
             || api_key.is_empty()
             || api_key.len() > 8192
+            || api_key.chars().any(char::is_control)
+            || reqwest::header::HeaderValue::from_str(&format!("Bearer {api_key}")).is_err()
             || max_batch_items == 0
             || max_batch_items > 256
             || timeout.is_zero()
@@ -567,8 +580,7 @@ impl OpenAiCompatibleEmbedder {
         {
             return Err(RagError::InvalidInput);
         }
-        let client =
-            Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(timeout).build().map_err(|_| RagError::InvalidInput)?;
+        let client = provider_client(timeout)?;
         Ok(Self { endpoint, model, api_key, client, max_batch_items, in_flight: tokio::sync::Semaphore::new(DEFAULT_PROVIDER_IN_FLIGHT) })
     }
 
@@ -658,6 +670,8 @@ impl OpenAiCompatibleGenerator {
         if !valid_model_name(&model)
             || api_key.is_empty()
             || api_key.len() > 8192
+            || api_key.chars().any(char::is_control)
+            || reqwest::header::HeaderValue::from_str(&format!("Bearer {api_key}")).is_err()
             || timeout.is_zero()
             || timeout > Duration::from_secs(120)
             || response_limit_bytes == 0
@@ -665,8 +679,7 @@ impl OpenAiCompatibleGenerator {
         {
             return Err(RagError::InvalidInput);
         }
-        let client =
-            Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(timeout).build().map_err(|_| RagError::InvalidInput)?;
+        let client = provider_client(timeout)?;
         Ok(Self { endpoint, model, api_key, client, response_limit_bytes, in_flight: tokio::sync::Semaphore::new(DEFAULT_PROVIDER_IN_FLIGHT) })
     }
 
@@ -703,6 +716,22 @@ impl AnswerProvider for OpenAiCompatibleGenerator {
             body.pointer("/choices/0/message/content").and_then(Value::as_str).map(str::to_owned).ok_or(RagError::Provider)
         })
     }
+}
+
+// Never implicitly resend a potentially billed inference request. Bound
+// raw response bytes rather than allowing transparent decompression.
+fn provider_client(timeout: Duration) -> Result<Client, RagError> {
+    Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .no_gzip()
+        .no_brotli()
+        .no_deflate()
+        .no_zstd()
+        .timeout(timeout)
+        .build()
+        .map_err(|_| RagError::InvalidInput)
 }
 
 fn parse_provider_endpoint(value: &str) -> Result<Url, RagError> {
@@ -970,15 +999,18 @@ impl RagEngine {
         let order = |a: &(f32, StoredChunk), b: &(f32, StoredChunk)| {
             b.0.total_cmp(&a.0).then_with(|| a.1.document_id.cmp(&b.1.document_id)).then_with(|| a.1.chunk_index.cmp(&b.1.chunk_index))
         };
+        let mut seen = std::collections::HashSet::new();
         for (index, chunk) in rows.into_iter().enumerate() {
             if index % 64 == 0 {
                 tokio::task::yield_now().await;
                 remaining(deadline)?;
             }
-            if chunk.owner_id != owner || chunk.corpus != corpus.name || chunk.embedding_profile != embedding_profile {
+            if chunk.owner_id != owner || chunk.corpus != corpus.name || chunk.embedding_profile != embedding_profile
+                || !seen.insert((chunk.document_id.clone(), chunk.chunk_index))
+            {
                 return Err(RagError::Storage);
             }
-            if chunk.vector.len() != corpus.dimensions || chunk.vector.iter().any(|v| !v.is_finite()) {
+            if chunk.vector.len() != corpus.dimensions || !unit_vector(&chunk.vector) {
                 return Err(RagError::Storage);
             }
             let score = cosine(&query_vector, &chunk.vector)?;
@@ -1111,6 +1143,13 @@ fn normalize_vector(vector: Vec<f32>, dimensions: usize) -> Result<Vec<f32>, Rag
     Ok(vector.into_iter().map(|v| (f64::from(v) / norm) as f32).collect())
 }
 
+// The index stores normalized vectors; accepting arbitrary finite magnitudes
+// would allow a corrupt row to saturate the cosine score and outrank valid hits.
+fn unit_vector(vector: &[f32]) -> bool {
+    let norm_squared: f64 = vector.iter().map(|v| f64::from(*v) * f64::from(*v)).sum();
+    !vector.is_empty() && norm_squared.is_finite() && (norm_squared - 1.0).abs() <= 1e-4
+}
+
 fn cosine(a: &[f32], b: &[f32]) -> Result<f32, RagError> {
     if a.len() != b.len() || a.is_empty() {
         return Err(RagError::Storage);
@@ -1120,4 +1159,19 @@ fn cosine(a: &[f32], b: &[f32]) -> Result<f32, RagError> {
         return Err(RagError::Storage);
     }
     Ok(dot.clamp(-1.0, 1.0) as f32)
+}
+
+#[cfg(test)]
+mod storage_validation_tests {
+    use super::*;
+
+    #[test]
+    fn stored_cosine_vectors_must_be_normalized() {
+        for invalid in [vec![], vec![0.0, 0.0], vec![2.0, 0.0], vec![f32::NAN, 1.0], vec![f32::INFINITY, 0.0]] {
+            assert!(!unit_vector(&invalid));
+        }
+        let normal = normalize_vector(vec![0.1, 0.1], 2).unwrap();
+        assert!(unit_vector(&normal));
+        assert!(unit_vector(&[1.0, 0.0]));
+    }
 }

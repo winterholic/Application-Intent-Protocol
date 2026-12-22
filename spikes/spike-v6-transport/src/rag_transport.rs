@@ -90,7 +90,7 @@ pub async fn handle(
             };
             let min_score = match body.get("minScore") {
                 None => None,
-                Some(value) => match value.as_f64().filter(|score| score.is_finite()).map(|score| score as f32) {
+                Some(value) => match value.as_f64().filter(|score| score.is_finite() && (-1.0..=1.0).contains(score)).map(|score| score as f32) {
                     Some(score) => Some(score),
                     None => return err(RagError::InvalidInput),
                 },
@@ -121,7 +121,7 @@ pub async fn handle(
             };
             let min_score = match body.get("minScore") {
                 None => None,
-                Some(value) => match value.as_f64().filter(|score| score.is_finite()).map(|score| score as f32) {
+                Some(value) => match value.as_f64().filter(|score| score.is_finite() && (-1.0..=1.0).contains(score)).map(|score| score as f32) {
                     Some(score) => Some(score),
                     None => return err(RagError::InvalidInput),
                 },
