@@ -267,9 +267,9 @@ impl MysqlJobStore {
         // changing their index entries, even when no job is due for expiry.
         let expired: Vec<String> = tx
             .query(format!(
-                "SELECT id FROM {table} WHERE (state IN ('QUEUED', 'RUNNING') AND run_deadline <= UTC_TIMESTAMP(6)) \
-                    OR (state = 'RUNNING' AND (lease_until <= UTC_TIMESTAMP(6) OR attempt_deadline <= UTC_TIMESTAMP(6)) AND attempt >= max_attempts) \
-                    OR (state = 'CANCEL_REQUESTED' AND (lease_until <= UTC_TIMESTAMP(6) OR attempt_deadline <= UTC_TIMESTAMP(6) OR run_deadline <= UTC_TIMESTAMP(6))) \
+                "SELECT id FROM {table} WHERE (state IN ('QUEUED', 'RUNNING') AND CAST(state AS BINARY) IN ('QUEUED', 'RUNNING') AND run_deadline <= UTC_TIMESTAMP(6)) \
+                    OR (state = 'RUNNING' AND CAST(state AS BINARY) = 'RUNNING' AND (lease_until <= UTC_TIMESTAMP(6) OR attempt_deadline <= UTC_TIMESTAMP(6)) AND attempt >= max_attempts) \
+                    OR (state = 'CANCEL_REQUESTED' AND CAST(state AS BINARY) = 'CANCEL_REQUESTED' AND (lease_until <= UTC_TIMESTAMP(6) OR attempt_deadline <= UTC_TIMESTAMP(6) OR run_deadline <= UTC_TIMESTAMP(6))) \
                  ORDER BY run_deadline,id LIMIT 128 FOR UPDATE SKIP LOCKED"
             ))
             .await
@@ -290,7 +290,7 @@ impl MysqlJobStore {
         let candidate: Option<String> = tx
             .query_first(format!(
                 "SELECT id FROM {table} WHERE run_deadline > UTC_TIMESTAMP(6) AND attempt < max_attempts \
-                   AND ((state = 'QUEUED' AND next_run_at <= UTC_TIMESTAMP(6)) OR (state = 'RUNNING' AND (lease_until <= UTC_TIMESTAMP(6) OR attempt_deadline <= UTC_TIMESTAMP(6)))) \
+                   AND ((state = 'QUEUED' AND CAST(state AS BINARY) = 'QUEUED' AND next_run_at <= UTC_TIMESTAMP(6)) OR (state = 'RUNNING' AND CAST(state AS BINARY) = 'RUNNING' AND (lease_until <= UTC_TIMESTAMP(6) OR attempt_deadline <= UTC_TIMESTAMP(6)))) \
                  ORDER BY next_run_at, created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED"
             ))
             .await
@@ -305,7 +305,7 @@ impl MysqlJobStore {
                    attempt_deadline = LEAST(run_deadline, {timeout}), \
                    lease_until = LEAST(run_deadline, {lease}, {timeout}) \
                  WHERE id = ? AND run_deadline > UTC_TIMESTAMP(6) AND attempt < max_attempts \
-                   AND ((state = 'QUEUED' AND next_run_at <= UTC_TIMESTAMP(6)) OR (state = 'RUNNING' AND (lease_until <= UTC_TIMESTAMP(6) OR attempt_deadline <= UTC_TIMESTAMP(6))))",
+                   AND ((state = 'QUEUED' AND CAST(state AS BINARY) = 'QUEUED' AND next_run_at <= UTC_TIMESTAMP(6)) OR (state = 'RUNNING' AND CAST(state AS BINARY) = 'RUNNING' AND (lease_until <= UTC_TIMESTAMP(6) OR attempt_deadline <= UTC_TIMESTAMP(6))))",
                 timeout = after("timeout_ms"),
                 lease = after(&LEASE_MS.to_string())
             ),
@@ -343,7 +343,7 @@ impl MysqlJobStore {
 
     /// Rows that still belong to this lease: same epoch and worker, `RUNNING`, and no deadline has passed.
     fn live(&self) -> &'static str {
-        "id = ? AND lease_epoch = ? AND CAST(lease_owner AS BINARY) = CAST(? AS BINARY) AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND state = 'RUNNING' AND lease_until > UTC_TIMESTAMP(6) \
+        "id = ? AND lease_epoch = ? AND CAST(lease_owner AS BINARY) = CAST(? AS BINARY) AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND state = 'RUNNING' AND CAST(state AS BINARY) = 'RUNNING' AND lease_until > UTC_TIMESTAMP(6) \
          AND attempt_deadline > UTC_TIMESTAMP(6) AND run_deadline > UTC_TIMESTAMP(6)"
     }
 
@@ -455,7 +455,7 @@ impl MysqlJobStore {
         }
     }
 
-    const CANCEL_LIVE: &'static str = "id = ? AND lease_epoch = ? AND CAST(lease_owner AS BINARY) = CAST(? AS BINARY) AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND state = 'CANCEL_REQUESTED' \
+    const CANCEL_LIVE: &'static str = "id = ? AND lease_epoch = ? AND CAST(lease_owner AS BINARY) = CAST(? AS BINARY) AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND state = 'CANCEL_REQUESTED' AND CAST(state AS BINARY) = 'CANCEL_REQUESTED' \
          AND lease_until > UTC_TIMESTAMP(6) AND attempt_deadline > UTC_TIMESTAMP(6) AND run_deadline > UTC_TIMESTAMP(6)";
 
     pub async fn acknowledge_cancel<Q: Queryable>(&self, conn: &mut Q, lease: &Lease) -> Result<bool, Error> {
@@ -484,9 +484,9 @@ impl MysqlJobStore {
         let id = parse_id(id)?;
         // Assignments run left to right and see earlier ones, so the columns that read `state` come before `state` itself.
         let sql = format!(
-            "UPDATE {} SET cancel_requested_at = CASE WHEN state IN ('QUEUED', 'RUNNING') THEN UTC_TIMESTAMP(6) ELSE cancel_requested_at END, \
-               result_expires_at = CASE WHEN state = 'QUEUED' THEN {} ELSE result_expires_at END, \
-               state = CASE WHEN state = 'QUEUED' THEN 'CANCELLED' WHEN state = 'RUNNING' THEN 'CANCEL_REQUESTED' ELSE state END \
+            "UPDATE {} SET cancel_requested_at = CASE WHEN CAST(state AS BINARY) IN ('QUEUED', 'RUNNING') THEN UTC_TIMESTAMP(6) ELSE cancel_requested_at END, \
+               result_expires_at = CASE WHEN CAST(state AS BINARY) = 'QUEUED' THEN {} ELSE result_expires_at END, \
+               state = CASE WHEN CAST(state AS BINARY) = 'QUEUED' THEN 'CANCELLED' WHEN CAST(state AS BINARY) = 'RUNNING' THEN 'CANCEL_REQUESTED' ELSE state END \
              WHERE id = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY)",
             self.table(),
             after("result_ttl_ms")
@@ -528,7 +528,7 @@ impl MysqlJobStore {
         let row: Option<Row> = conn
             .exec_first(
                 format!(
-                    "SELECT id, operation, CAST(output AS CHAR) FROM {} WHERE id = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND state = 'SUCCEEDED' AND output IS NOT NULL AND result_expires_at > UTC_TIMESTAMP(6)",
+                    "SELECT id, operation, CAST(output AS CHAR) FROM {} WHERE id = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND state = 'SUCCEEDED' AND CAST(state AS BINARY) = 'SUCCEEDED' AND output IS NOT NULL AND result_expires_at > UTC_TIMESTAMP(6)",
                     self.table()
                 ),
                 (id.as_str(), owner),
@@ -671,7 +671,7 @@ impl MysqlJobStore {
             format!(
                 "UPDATE {table} SET state = 'QUEUED', attempt = 0, error = NULL, output = NULL, lease_owner = NULL, lease_until = NULL, \
                    attempt_deadline = NULL, cancel_requested_at = NULL, result_expires_at = NULL, next_run_at = UTC_TIMESTAMP(6), run_deadline = {} \
-                 WHERE id = ? AND state = 'FAILED' AND result_expires_at > UTC_TIMESTAMP(6) AND JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) > 0",
+                 WHERE id = ? AND state = 'FAILED' AND CAST(state AS BINARY) = 'FAILED' AND result_expires_at > UTC_TIMESTAMP(6) AND JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) > 0",
                 after("?")
             ),
             (budget, id.as_str()),
