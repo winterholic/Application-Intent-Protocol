@@ -1,6 +1,9 @@
 import {isIP} from "node:net";
 
 function parseKeywords(raw) {
+  // JavaScript recognizes Unicode whitespace that libpq's keyword parser may
+  // treat as part of a value. Refuse ambiguous separators before interpreting identity.
+  if (/[^\S \t\r\n\f\v]/u.test(raw)) throw new Error("keyword DSN contains ambiguous whitespace");
   const fields = new Map();
   let i = 0;
   while (i < raw.length) {

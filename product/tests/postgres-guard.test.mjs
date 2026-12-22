@@ -77,3 +77,10 @@ test("malformed keyword escaping and NUL values are rejected without echoing the
     "host=localhost port=55432 dbname=aip_test_run user=runner bad-key=MARKER",
   ]) assert.throws(() => validateTestDsn(dsn), error => !error.message.includes("MARKER"));
 });
+
+test("keyword whitespace cannot hide required connection identity from libpq", () => {
+  for (const separator of ["\u00a0", "\u2003", "\u2028", "\ufeff"]) {
+    assert.throws(() => validateTestDsn("password=fixture" + separator + "host=localhost port=55432 dbname=aip_test_run user=runner"), /ambiguous whitespace/);
+  }
+  assert.equal(validateTestDsn("host=localhost\tport=55432\n dbname=aip_test_run user=runner").host, "localhost");
+});
