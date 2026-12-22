@@ -26,6 +26,16 @@ fn shape(body: &Value, required: &[&str], optional: &[&str]) -> Result<()> {
     Ok(())
 }
 
+fn check_quota(count: i64, bytes: i64, replay: Option<bool>, payload_bytes: i64) -> Result<()> {
+    if count < 0 || bytes < 0 || (count == 0) != replay.is_none() || (count == 0 && bytes != 0) {
+        return Err("WIRE.DB_UNAVAILABLE");
+    }
+    if replay != Some(true) && (count >= 1000 || bytes.saturating_add(payload_bytes) > 64 * 1024 * 1024) {
+        return Err("WIRE.QUOTA_EXCEEDED");
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn publish(
     db: &impl GenericClient,
@@ -47,12 +57,7 @@ pub(crate) async fn publish(
     let count: i64 = row.try_get(0).map_err(|_| "WIRE.DB_UNAVAILABLE")?;
     let bytes: i64 = row.try_get(1).map_err(|_| "WIRE.DB_UNAVAILABLE")?;
     let replay: Option<bool> = row.try_get(2).map_err(|_| "WIRE.DB_UNAVAILABLE")?;
-    if count < 0 || bytes < 0 || (count == 0) != replay.is_none() {
-        return Err("WIRE.DB_UNAVAILABLE");
-    }
-    if replay != Some(true) && (count >= 1000 || bytes.saturating_add(payload.to_string().len() as i64) > 64 * 1024 * 1024) {
-        return Err("WIRE.QUOTA_EXCEEDED");
-    }
+    check_quota(count, bytes, replay, payload.to_string().len() as i64)?;
     let message = store
         .enqueue(db, NewMessage { owner: owner.into(), queue: queue.into(), key: key.into(), payload, delay_ms, ttl_ms, max_deliveries })
         .await
@@ -141,4 +146,23 @@ pub(crate) async fn handle(
     };
     out["ok"] = json!(true);
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quota_refuses_inconsistent_metadata_without_rejecting_valid_replays() {
+        let cap = 64 * 1024 * 1024;
+        assert_eq!(check_quota(0, 0, None, 1), Ok(()));
+        assert_eq!(check_quota(999, cap - 1, Some(false), 1), Ok(()));
+        assert_eq!(check_quota(999, cap, Some(false), 1), Err("WIRE.QUOTA_EXCEEDED"));
+        assert_eq!(check_quota(1000, 0, Some(false), 1), Err("WIRE.QUOTA_EXCEEDED"));
+        assert_eq!(check_quota(1000, cap, Some(true), 1), Ok(()));
+        assert_eq!(check_quota(1, i64::MAX, Some(false), 1), Err("WIRE.QUOTA_EXCEEDED"));
+        for (count, bytes, replay) in [(-1, 0, None), (0, -1, None), (0, 1, None), (1, 0, None), (0, 0, Some(true))] {
+            assert_eq!(check_quota(count, bytes, replay, 1), Err("WIRE.DB_UNAVAILABLE"));
+        }
+    }
 }
