@@ -373,7 +373,7 @@ impl PgJsonVectorStore {
             // A runtime role without CREATE privileges can still use a table that a migration role provisioned (O-22).
             Err(error) if error.code() == Some(&tokio_postgres::error::SqlState::INSUFFICIENT_PRIVILEGE) => {
                 let table = format!("{}.\"aip_rag_chunks\"", schema);
-                let exists = lease.client().query_one("SELECT to_regclass($1) IS NOT NULL", &[&table]).await.map(|row| row.get::<_, bool>(0));
+                let exists = lease.client().query_one("SELECT to_regclass($1) IS NOT NULL", &[&table]).await.and_then(|row| row.try_get::<_, bool>(0));
                 if exists.unwrap_or(false) { Ok(()) } else { Err(RagError::Storage) }
             }
             Err(_) => Err(RagError::Storage),
@@ -406,7 +406,7 @@ impl RagStore for PgJsonVectorStore {
                 )
                 .await
                 .map_err(|_| RagError::Storage)?
-                .get(0);
+                .try_get(0).map_err(|_| RagError::Storage)?;
             if usize::try_from(other).unwrap_or(usize::MAX).saturating_add(chunks.len()) > max_corpus_chunks {
                 return Err(RagError::LimitExceeded);
             }
@@ -417,7 +417,7 @@ impl RagStore for PgJsonVectorStore {
                 )
                 .await
                 .map_err(|_| RagError::Storage)?
-                .get(0);
+                .try_get(0).map_err(|_| RagError::Storage)?;
             if usize::try_from(owned).unwrap_or(usize::MAX).saturating_add(chunks.len()) > max_owner_chunks {
                 return Err(RagError::LimitExceeded);
             }
@@ -476,17 +476,17 @@ impl RagStore for PgJsonVectorStore {
             }
             rows.into_iter()
                 .map(|row| {
-                    let raw: Value = row.get(7);
+                    let raw: Value = row.try_get(7).map_err(|_| RagError::Storage)?;
                     let vector = serde_json::from_value(raw).map_err(|_| RagError::Storage)?;
-                    let index: i32 = row.get(3);
+                    let index: i32 = row.try_get(3).map_err(|_| RagError::Storage)?;
                     Ok(StoredChunk {
-                        corpus: row.get(0),
-                        owner_id: row.get(1),
-                        document_id: row.get(2),
+                        corpus: row.try_get(0).map_err(|_| RagError::Storage)?,
+                        owner_id: row.try_get(1).map_err(|_| RagError::Storage)?,
+                        document_id: row.try_get(2).map_err(|_| RagError::Storage)?,
                         chunk_index: usize::try_from(index).map_err(|_| RagError::Storage)?,
-                        embedding_profile: row.get(4),
-                        source: row.get(5),
-                        text: row.get(6),
+                        embedding_profile: row.try_get(4).map_err(|_| RagError::Storage)?,
+                        source: row.try_get(5).map_err(|_| RagError::Storage)?,
+                        text: row.try_get(6).map_err(|_| RagError::Storage)?,
                         vector,
                     })
                 })
@@ -528,7 +528,7 @@ impl RagStore for PgJsonVectorStore {
                 let count: i64 = lease.client().query_one(
                     &format!("SELECT count(*) FROM {} AS s JOIN jsonb_to_recordset($3::jsonb) AS h(document_id text,chunk_index integer,source text,chunk_text text) ON s.document_id=h.document_id AND s.chunk_index=h.chunk_index AND s.source=h.source AND s.chunk_text=h.chunk_text WHERE s.corpus=$1 AND s.owner_id=$2 AND s.embedding_profile=$4", self.table()),
                     &[&corpus, &owner, &expected, &profile],
-                ).await.map_err(|_| RagError::Storage)?.get(0);
+                ).await.map_err(|_| RagError::Storage)?.try_get(0).map_err(|_| RagError::Storage)?;
                 if usize::try_from(count).ok() != Some(hits.len()) {
                     return Err(RagError::Storage);
                 }
