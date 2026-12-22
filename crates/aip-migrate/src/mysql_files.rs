@@ -158,7 +158,11 @@ impl MysqlFileStore {
         .await
         .map_err(db)?;
         let deleted: Option<u64> = conn.query_first("SELECT ROW_COUNT()").await.map_err(db)?;
-        Ok(deleted == Some(1))
+        match deleted {
+            Some(0) => Ok(false),
+            Some(1) => Ok(true),
+            _ => Err(Error::Database("unexpected file delete count".into())),
+        }
     }
 
     /// Drops an owner's expired files, so they stop counting against the quota.
@@ -177,7 +181,10 @@ impl MysqlFileStore {
             .await
             .map_err(db)?;
         let deleted: Option<u64> = conn.query_first("SELECT ROW_COUNT()").await.map_err(db)?;
-        Ok(deleted.unwrap_or(0))
+        match deleted {
+            Some(count) if count <= u64::from(limit) => Ok(count),
+            _ => Err(Error::Database("unexpected file cleanup count".into())),
+        }
     }
 
     /// The owner's live files: how many, how many bytes, and whether this exact name already exists (a re-put is never a new file).
@@ -201,7 +208,7 @@ impl MysqlFileStore {
             .await
             .map_err(db)?;
         let (count, bytes, existing) = row.ok_or_else(|| Error::Database("usage".into()))?;
-        Ok((count, bytes, existing != 0))
+        checked_usage(count, bytes, existing)
     }
 
     /// When the named file expires, so a re-put keeps its original deadline instead of extending it.
@@ -229,6 +236,27 @@ pub(crate) fn file_store_ddl(meta_schema: &str) -> String {
            created_at DATETIME(6) NOT NULL, UNIQUE KEY aip_managed_files_name (owner, bucket, name, object_key), \
            KEY aip_managed_files_expiry (expires_at), CONSTRAINT aip_managed_files_size CHECK (LENGTH(content) <= {MAX_FILE_BYTES})) ENGINE=InnoDB"
     )
+}
+
+fn checked_usage(count: i64, bytes: i64, existing: i64) -> Result<(i64, i64, bool), Error> {
+    if count < 0 || bytes < 0 || !matches!(existing, 0 | 1) || (count == 0 && (bytes != 0 || existing != 0)) {
+        return Err(Error::Database("invalid persisted file usage".into()));
+    }
+    Ok((count, bytes, existing == 1))
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use super::*;
+
+    #[test]
+    fn usage_requires_consistent_counts_and_exact_replay_flag() {
+        assert_eq!(checked_usage(0, 0, 0), Ok((0, 0, false)));
+        assert_eq!(checked_usage(1, 0, 1), Ok((1, 0, true)));
+        for (count, bytes, existing) in [(-1, 0, 0), (0, 1, 0), (0, 0, 1), (1, -1, 0), (1, 0, -1), (1, 0, 2)] {
+            assert!(checked_usage(count, bytes, existing).is_err());
+        }
+    }
 }
 
 fn valid_owner(value: &str) -> bool {
