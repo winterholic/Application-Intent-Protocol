@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {EventEmitter} from "node:events";
+import {spawn} from "node:child_process";
 import {test} from "node:test";
 import {finalizeDrill, rollbackBinaryOutcome, startService, stopOwnedService, upgradeJobResultOutcome} from "../tools/upgrade-drill.mjs";
 
@@ -179,4 +180,48 @@ test("successful rollback request checks stop the exact started child and leave 
     removeWorkDir: async () => {},
   });
   assert.equal(report.exitCode, 0);
+});
+
+test("startup waits for drained refusal diagnostics and owns no failed child", async () => {
+  const ownedChildren = new Set();
+  const result = await startService("fixture", "app.aip", "service.json", "refusal", {
+    ownedChildren,
+    spawnProcess: () => spawn(process.execPath, ["-e", 'process.stdout.write(JSON.stringify({ok:false,code:"WIRE.SCHEMA_MISMATCH"})+"\\n"); setTimeout(()=>{process.stderr.write("aip service migrate"); process.exitCode=1}, 20)'], {stdio:["ignore","pipe","pipe"]}),
+  });
+  assert.equal(result.started, false);
+  assert.equal(result.code, "WIRE.SCHEMA_MISMATCH");
+  assert.match(result.errors, /aip service migrate/);
+  assert.equal(ownedChildren.size, 0);
+});
+
+test("spawn failure and partial output fail promptly without leaving an owned process", async () => {
+  const ownedChildren = new Set();
+  const missing = await startService("fixture", "app.aip", "service.json", "missing", {
+    ownedChildren, spawnProcess: () => spawn("/nonexistent-aip-drill-fixture/binary", [], {stdio:["ignore","pipe","pipe"]}),
+  });
+  assert.equal(missing.code, "SPAWN_FAILED");
+  assert.equal(ownedChildren.size, 0);
+  const partial = await startService("fixture", "app.aip", "service.json", "partial", {
+    ownedChildren, spawnProcess: () => spawn(process.execPath, ["-e", 'process.stdout.write("{"); process.exitCode=1'], {stdio:["ignore","pipe","pipe"]}),
+  });
+  assert.equal(partial.code, "BAD_OUTPUT");
+  assert.equal(ownedChildren.size, 0);
+});
+
+test("startup rejects off-host, invalid-port and oversized announcements", async () => {
+  for (const announcement of [
+    JSON.stringify({ok:true,event:"listening",address:"example.invalid:80"}),
+    JSON.stringify({ok:true,event:"listening",address:"127.0.0.1:65536"}),
+    JSON.stringify({ok:true,event:"listening",address:"127.0.0.1:0"}),
+    JSON.stringify({ok:true,event:"listening",address:"127.0.0.1:1234\n"}),
+    "x".repeat(65_537),
+  ]) {
+    const ownedChildren = new Set();
+    const outcome = await startService("fixture", "app.aip", "service.json", "bad", {
+      ownedChildren, spawnProcess: () => spawn(process.execPath, ["-e", 'process.stdout.write(process.argv[1]+"\\n"); setInterval(()=>{},1000)', announcement], {stdio:["ignore","pipe","pipe"]}),
+    });
+    assert.equal(outcome.code, "BAD_OUTPUT");
+    assert.equal(ownedChildren.size, 0);
+    assert.ok(outcome.child.exitCode !== null || outcome.child.signalCode !== null);
+  }
 });

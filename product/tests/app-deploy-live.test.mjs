@@ -19,6 +19,7 @@ function run(program, args, { cwd = repo, env = process.env, input } = {}) {
   return result.stdout.trim();
 }
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const boundedFetch = (url, options = {}) => fetch(url, { ...options, redirect: "error", signal: AbortSignal.timeout(3000) });
 async function freePort() {
   const server = createServer(); await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const port = server.address().port; await new Promise(resolve => server.close(resolve)); return port;
@@ -40,7 +41,7 @@ test("moved app package initializes, serves HTTP, stops, migrates by digest and 
     run("docker", ["run", "--detach", "--rm", "--name", container, "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "-e", "POSTGRES_DB=aip_test_app_deploy", "-p", "127.0.0.1::5432", "postgres:17"]); owned = true;
     let ready = false;
     for (let attempt = 0; attempt < 100; attempt++) {
-      const result = spawnSync("docker", ["exec", container, "pg_isready", "-U", "postgres"], { stdio: "ignore" });
+      const result = spawnSync("docker", ["exec", container, "pg_isready", "-U", "postgres"], { stdio: "ignore", timeout: 3000 });
       if (result.status === 0) { ready = true; break; } await sleep(100);
     }
     assert.equal(ready, true, "owned PostgreSQL must be ready");
@@ -68,10 +69,15 @@ test("moved app package initializes, serves HTTP, stops, migrates by digest and 
     const command = (bundle, action, extra = []) => JSON.parse(run(process.execPath, [join(bundle, "tools/app-deploy.mjs"), action, "--config", configPath, ...extra], { cwd: base, env }));
     const start = async bundle => {
       server = spawn(process.execPath, [join(bundle, "tools/app-deploy.mjs"), "serve", "--config", configPath], { cwd: base, env, stdio: ["ignore", "pipe", "pipe"] });
-      let output = ""; server.stdout.on("data", bytes => { output += bytes; }); server.stderr.on("data", bytes => { output += bytes; });
+      let output = ""; let spawnError;
+      server.once("error", error => { spawnError = error.code ?? "SPAWN_FAILED"; });
+      const collect = bytes => { output = (output + bytes).slice(-8192); };
+      server.stdout.on("data", collect); server.stderr.on("data", collect);
       for (let attempt = 0; attempt < 150; attempt++) {
+        assert.equal(spawnError, undefined, "supervisor could not spawn");
         assert.equal(server.exitCode, null, output);
-        try { if ((await fetch(`http://${listen}/ready`)).status === 200) return; } catch {}
+        assert.equal(server.signalCode, null, output);
+        try { if ((await boundedFetch(`http://${listen}/ready`)).status === 200) return; } catch {}
         await sleep(100);
       }
       assert.fail(`service startup timed out: ${output}`);
@@ -84,13 +90,13 @@ test("moved app package initializes, serves HTTP, stops, migrates by digest and 
     const token = `${unsigned}.${sign("RSA-SHA256", Buffer.from(unsigned), privateKey).toString("base64url")}`;
     const fingerprint = bundle => JSON.parse(run(join(bundle, "bin/aip"), ["service", "gen", join(bundle, "app/app.aip"), "--out", join(base, "bindings.ts")])).fingerprint;
     let contract = fingerprint(bundles[0]);
-    const call = async (path, body) => (await fetch(`http://${listen}${path}`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}`, "x-aip-contract": contract }, body: JSON.stringify(body) })).json();
+    const call = async (path, body) => (await boundedFetch(`http://${listen}${path}`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}`, "x-aip-contract": contract }, body: JSON.stringify(body) })).json();
     await start(bundles[0]);
     assert.equal(command(bundles[0], "health").ok, true); assert.equal(command(bundles[0], "ready").ok, true);
     assert.equal((await call("/read", { query: { read: "Item", select: ["id", "checked"] } })).rows[0].checked, false);
     assert.equal((await call("/apply", { request: { apply: "Item.mark", target: { ids: ["11"] } }, key: "deploy-write-1" })).ok, true);
     await stop();
-    await assert.rejects(fetch(`http://${listen}/ready`));
+    await assert.rejects(boundedFetch(`http://${listen}/ready`));
     const backup = run("docker", ["exec", container, "pg_dump", "-U", "postgres", "-d", "aip_test_app_deploy", "--clean", "--if-exists", "--no-owner", "--no-privileges"]);
     const plan = JSON.parse(command(bundles[1], "plan").output);
     assert.equal(plan.blocked, false); assert.match(plan.digest, /^[a-f0-9]{64}$/u);
@@ -119,7 +125,7 @@ test("moved app package initializes, serves HTTP, stops, migrates by digest and 
         run("docker", ["run", "--detach", "--name", imageContainer, "--init", "--network", "host", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m", "--mount", `type=bind,source=${operator},target=/run/aip,readonly`, "--env", "AIP_DEPLOY_TEST_DSN", image], { env });
         let healthy = false;
         for (let attempt = 0; attempt < 150; attempt++) {
-          try { if ((await fetch(`http://${listen}/ready`)).status === 200) { healthy = true; break; } } catch {}
+          try { if ((await boundedFetch(`http://${listen}/ready`)).status === 200) { healthy = true; break; } } catch {}
           if (run("docker", ["inspect", "--format", "{{.State.Running}}", imageContainer]) !== "true") break;
           await sleep(100);
         }

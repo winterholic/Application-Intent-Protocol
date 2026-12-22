@@ -82,35 +82,59 @@ function tokenFor(jwk, privateKey) {
   return `${unsigned}.${sign("RSA-SHA256", Buffer.from(unsigned), privateKey).toString("base64url")}`;
 }
 
+function validListenAddress(address) {
+  const match = typeof address === "string" ? /^127\.0\.0\.1:([0-9]+)$/u.exec(address) : null;
+  return Boolean(match && match[0] === address && Number(match[1]) >= 1 && Number(match[1]) <= 65535);
+}
+
 export async function startService(binary, appPath, configPath, stage, {ownedChildren, spawnProcess = spawn, stopProcess = stopService} = {}) {
   const child = spawnProcess(binary, ["service", "serve", appPath, "--config", configPath], { cwd: repoDir, env: childEnv(), stdio: ["ignore", "pipe", "pipe"] });
   ownedChildren?.add(child);
   let output = "";
   let errors = "";
   child.stderr.setEncoding("utf8");
-  child.stderr.on("data", (chunk) => (errors += chunk));
+  child.stderr.on("data", chunk => { errors = (errors + chunk).slice(-4096); });
   child.stdout.setEncoding("utf8");
-  const outcome = await new Promise((resolveOutcome) => {
-    const timer = setTimeout(() => resolveOutcome({ started: false, code: "START_TIMEOUT" }), 20_000);
-    child.stdout.on("data", (chunk) => {
-      output += chunk;
-      const newline = output.indexOf("\n");
-      if (newline < 0) return;
+  const outcome = await new Promise(resolveOutcome => {
+    let settled = false;
+    let refusal;
+    const finish = result => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
+      output = "";
+      resolveOutcome(result);
+    };
+    const timer = setTimeout(() => finish({ started: false, code: "START_TIMEOUT", errors: errors.slice(-400) }), 20_000);
+    child.stdout.on("data", chunk => {
+      if (settled || refusal) return;
+      const newline = chunk.indexOf("\n");
+      const part = newline < 0 ? chunk : chunk.slice(0, newline);
+      if (output.length + part.length > 65_536) {
+        finish({ started: false, code: "BAD_OUTPUT" });
+        return;
+      }
+      output += part;
+      if (newline < 0) return;
       try {
-        const line = JSON.parse(output.slice(0, newline));
-        resolveOutcome(line.ok === true && line.event === "listening" ? { started: true, address: line.address } : { started: false, code: line.code ?? "UNKNOWN", line });
+        const line = JSON.parse(output);
+        if (line?.ok === true && line.event === "listening") {
+          finish(validListenAddress(line.address) ? { started: true, address: line.address } : { started: false, code: "BAD_OUTPUT" });
+        } else {
+          // Wait for close so the refusal's final stderr diagnostics are drained.
+          refusal = { started: false, code: typeof line?.code === "string" ? line.code : "UNKNOWN", line };
+          output = "";
+        }
       } catch {
-        resolveOutcome({ started: false, code: "BAD_OUTPUT" });
+        finish({ started: false, code: "BAD_OUTPUT" });
       }
     });
-    child.once("exit", () => {
-      clearTimeout(timer);
-      if (!output.trim()) resolveOutcome({ started: false, code: "EXITED_WITHOUT_OUTPUT", errors: errors.slice(-400) });
-    });
+    child.once("error", () => finish({ started: false, code: "SPAWN_FAILED" }));
+    child.once("close", () => finish({ ...(refusal ?? { started: false, code: output.trim() ? "BAD_OUTPUT" : "EXITED_WITHOUT_OUTPUT" }), errors: errors.slice(-400) }));
   });
   if (!outcome.started) {
-    await stopProcess(child);
+    // A failed spawn with no PID has no process to signal or reap.
+    if (outcome.code !== "SPAWN_FAILED" || child.pid !== undefined) await stopProcess(child);
     ownedChildren?.delete(child);
   }
   return { child, ...outcome, stage };
@@ -118,13 +142,31 @@ export async function startService(binary, appPath, configPath, stage, {ownedChi
 
 async function stopService(child) {
   if (child.exitCode !== null || child.signalCode !== null) return;
-  await new Promise((resolveStop) => {
-    const timer = setTimeout(() => child.kill("SIGKILL"), 5_000);
-    child.once("exit", () => {
+  await new Promise((resolveStop, rejectStop) => {
+    let timer;
+    let settled = false;
+    const finish = error => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
-      resolveStop();
-    });
-    child.kill("SIGTERM");
+      child.off("exit", onExit);
+      child.off("error", onError);
+      if (error) rejectStop(error);
+      else resolveStop();
+    };
+    const onExit = () => finish();
+    const onError = () => finish(new DrillFailure("cleanup-service", "cannot signal owned service"));
+    child.once("exit", onExit);
+    child.once("error", onError);
+    const signal = name => {
+      try { child.kill(name); }
+      catch { onError(); }
+    };
+    timer = setTimeout(() => {
+      timer = setTimeout(() => finish(new DrillFailure("cleanup-service", "owned service did not exit after SIGKILL")), 5_000);
+      signal("SIGKILL");
+    }, 5_000);
+    signal("SIGTERM");
   });
 }
 
@@ -135,7 +177,7 @@ export async function stopOwnedService(ownedChildren, child, stop = stopService)
 
 async function call(base, token, fingerprint, path, body) {
   const headers = { "content-type": "application/json", authorization: `Bearer ${token}`, "x-aip-contract": fingerprint };
-  const response = await fetch(`${base}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+  const response = await fetch(`${base}${path}`, { method: "POST", headers, body: JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(10_000) });
   return response.json();
 }
 
@@ -249,7 +291,7 @@ async function main() {
     const oldService = await startOwnedService(options.oldBin, options.app, configPath, "old-serve");
     assert(oldService.started, "old-serve", `old binary did not start: ${describe(oldService)}`);
     let base = `http://${oldService.address}`;
-    const ready = await fetch(`${base}/ready`);
+    const ready = await fetch(`${base}/ready`, { redirect: "error", signal: AbortSignal.timeout(10_000) });
     assert(ready.status === 200, "old-ready", `/ready answered ${ready.status}`);
     const written = await call(base, token, oldFingerprint, "/apply", { request: markRequest("11"), key: "drill-write-1" });
     assert(written.ok === true && written.replayed !== true, "old-write", `write failed: ${JSON.stringify(written)}`);
@@ -311,7 +353,7 @@ async function main() {
     assert(upgradedService.started, "new-serve", `new binary did not start after the upgrade was applied: ${describe(upgradedService)}`);
     base = `http://${upgradedService.address}`;
     const newFingerprint = fingerprintOf(options.newBin);
-    assert((await fetch(`${base}/ready`)).status === 200, "new-ready", "/ready not 200 on the upgraded schema");
+    assert((await fetch(`${base}/ready`, { redirect: "error", signal: AbortSignal.timeout(10_000) })).status === 200, "new-ready", "/ready not 200 on the upgraded schema");
     const rows = await call(base, token, newFingerprint, "/read", eventQuery);
     assert(summarize(rows) === "11:true,12:false", "new-read", `rows after upgrade: ${JSON.stringify(rows)}`);
     const replay = await call(base, token, newFingerprint, "/apply", { request: markRequest("11"), key: "drill-write-1" });
