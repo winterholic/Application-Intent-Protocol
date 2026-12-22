@@ -493,3 +493,17 @@ test("message claim validates the original request rather than mutable caller in
   release(ok({lease}));
   assert.equal((await pending)?.worker,"worker-1");
 });
+
+
+test("message JSON payloads never silently coerce unsupported values", async () => {
+  let calls = 0;
+  const client = createInfrastructureClient(async () => { calls++; return ok(); },fingerprint);
+  const cyclic: unknown[] = [];
+  cyclic.push(cyclic);
+  for (const payload of [NaN, Infinity, {a:undefined}, new Date(), [,1], cyclic, "\ud800"]) {
+    await assert.rejects(client.messages.enqueue({queue:"uploads",key:"k",payload}),{code:"WIRE.BAD_VALUE"});
+  }
+  assert.equal(calls,0);
+  const malformed = createInfrastructureClient(async () => ok({lease:{...lease,payload:{a:NaN}}}),fingerprint);
+  await assert.rejects(malformed.messages.claim({queue:"uploads",worker:"worker-1"}),{code:"CLIENT.PROTOCOL_ERROR"});
+});

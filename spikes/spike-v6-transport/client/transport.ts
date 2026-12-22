@@ -7,6 +7,7 @@ const TERMINAL_JOB_STATES = new Set(["SUCCEEDED", "FAILED", "CANCELLED"]);
 import { createCache, ScopeChanged } from "../../spike-v5-sdk/sdk/cache.ts";
 import type { IdWireKind, ScalarDescriptor } from "../../spike-v5-sdk/sdk/generic.ts";
 import { readSse } from "./infrastructure.ts";
+import { unicodeScalarText, validJson } from "./json-validation.ts";
 import { failure, rememberRequestId, requestIdOf, retryOf, type RetryGuidance } from "./request-id.ts";
 
 export type ApplyOptions = { key?: string; dropResponse?: boolean; retries?: number };
@@ -76,29 +77,6 @@ export function validDecimal(value: string, type: string): boolean {
   if ((fraction?.length ?? 0) > scale || (scale === 0 && fraction !== undefined)) return false;
   const integerDigits = integer === "0" ? 0 : integer.length;
   return integerDigits <= precision - scale;
-}
-
-// Rust strings and JSON wire keys consist of Unicode scalar values, not
-// isolated UTF-16 surrogates. The u flag preserves valid supplementary pairs.
-function unicodeScalarText(value: string): boolean {
-  return !/[\uD800-\uDFFF]/u.test(value);
-}
-
-function validJson(value: unknown, seen = new Set<object>()): boolean {
-  if (typeof value === "string") return unicodeScalarText(value);
-  if (value === null || typeof value === "boolean") return true;
-  if (typeof value === "number") return Number.isFinite(value);
-  if (typeof value !== "object" || seen.has(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) return false;
-  if (Object.getOwnPropertySymbols(value).length !== 0) return false;
-  seen.add(value);
-  const keys = Object.keys(value);
-  const valid = Array.isArray(value)
-    ? keys.length === value.length && keys.every((key, index) => key === String(index)) && value.every((item) => validJson(item, seen))
-    : Object.entries(value).every(([key, item]) => unicodeScalarText(key) && validJson(item, seen));
-  seen.delete(value);
-  return valid;
 }
 
 // Match the existing server key byte and character boundary.
@@ -340,10 +318,12 @@ export const DEFAULT_MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 // a protocol error before the body is parsed, not as a SyntaxError or by exhausting memory. A missing or text/plain type is
 // accepted (some stacks omit or default it); anything else that is not JSON is not an AIP response.
 function parseFiniteJson(text: string): any {
-  return JSON.parse(text, (_key, value) => {
+  const parsed = JSON.parse(text, (_key, value) => {
     if (typeof value === "number" && !Number.isFinite(value)) throw new Error("nonfinite JSON number");
     return value;
   });
+  if (!validJson(parsed)) throw new Error("invalid JSON response");
+  return parsed;
 }
 
 function encodeRequest(body: unknown): string {

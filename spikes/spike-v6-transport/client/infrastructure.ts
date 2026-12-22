@@ -1,4 +1,5 @@
 import { failure } from "./request-id.ts";
+import { snapshotJsonValue } from "./json-validation.ts";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_OBJECT_BYTES = 5 * 1024 * 1024 * 1024;
 const MAX_PAYLOAD_BYTES = 512 << 10;
@@ -281,18 +282,11 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-function snapshotJson(value: unknown, maxBytes: number): unknown {
-  let encoded: string;
+function snapshotJson(value: unknown, maxBytes: number, receipt = false): unknown {
   try {
-    encoded = JSON.stringify(value);
+    return snapshotJsonValue(value, maxBytes);
   } catch {
-    return badValue();
-  }
-  if (encoded === undefined || new TextEncoder().encode(encoded).byteLength > maxBytes) return badValue();
-  try {
-    return JSON.parse(encoded);
-  } catch {
-    return badValue();
+    return receipt ? protocolError() : badValue();
   }
 }
 
@@ -307,7 +301,7 @@ function validateLease(value: unknown, queue: string): MessageLease {
       (value.deliveries as number) > (value.max_deliveries as number) ||
       !Number.isSafeInteger(value.epoch) || (value.epoch as number) < 1 || !isUuid(value.token) || !isBoundedText(value.worker, 256) ||
       !isBoundedText(value.lease_until, 64) || !Number.isFinite(Date.parse(value.lease_until))) protocolError();
-  const payload = snapshotJson(value.payload, MAX_PAYLOAD_BYTES);
+  const payload = snapshotJson(value.payload, MAX_PAYLOAD_BYTES, true);
   return deepFreeze({
     id: value.id.toLowerCase(), owner: value.owner, queue: value.queue, payload,
     deliveries: value.deliveries as number, maxDeliveries: value.max_deliveries as number,
@@ -336,7 +330,7 @@ function normalizeMessage(value: unknown, queue: string): Message {
       !Number.isSafeInteger(value.max_deliveries) || (value.max_deliveries as number) < 1 || (value.max_deliveries as number) > 100 ||
       (value.deliveries as number) > (value.max_deliveries as number) ||
       !(value.last_error === null || isBoundedText(value.last_error, 512))) protocolError();
-  const payload = snapshotJson(value.payload, MAX_PAYLOAD_BYTES);
+  const payload = snapshotJson(value.payload, MAX_PAYLOAD_BYTES, true);
   return deepFreeze({
     id: value.id.toLowerCase(), owner: value.owner, queue, payload, state: value.state as Message["state"],
     deliveries: value.deliveries as number, maxDeliveries: value.max_deliveries as number,
@@ -350,7 +344,7 @@ function normalizeDeadLetter(value: unknown, queue: string): DeadLetter {
       (value.max_deliveries as number) < 1 || (value.max_deliveries as number) > 100 ||
       !(value.last_error === null || isBoundedText(value.last_error, 512)) || !isBoundedText(value.created_at, 64) || !Number.isFinite(Date.parse(value.created_at))) protocolError();
   return deepFreeze({
-    id: value.id.toLowerCase(), owner: value.owner, queue, payload: snapshotJson(value.payload, MAX_PAYLOAD_BYTES),
+    id: value.id.toLowerCase(), owner: value.owner, queue, payload: snapshotJson(value.payload, MAX_PAYLOAD_BYTES, true),
     deliveries: value.deliveries as number, maxDeliveries: value.max_deliveries as number,
     lastError: value.last_error as string | null, createdAt: value.created_at,
   });

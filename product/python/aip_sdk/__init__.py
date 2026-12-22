@@ -657,6 +657,8 @@ class Client:
             elif isinstance(raw, str) and len(raw.encode("utf-8")) > _MAX_RESPONSE_BYTES:
                 raise ValueError("Response exceeded byte limit")
             parsed = json.loads(raw, parse_constant=_reject_json_constant, parse_float=_finite_json_float)
+            if not _valid_json(parsed):
+                raise ValueError("Invalid JSON response")
         except (ValueError, TypeError, RecursionError):
             raise AipError("CLIENT.PROTOCOL_ERROR", "JSON 응답이 아님", request_id) from None
         if not isinstance(parsed, dict):

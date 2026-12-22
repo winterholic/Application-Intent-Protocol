@@ -41,6 +41,14 @@ class FakeServer:
 
 
 class PythonSdkTest(unittest.TestCase):
+    def test_escaped_surrogate_in_json_response_is_protocol_error(self):
+        server = FakeServer()
+        server.script("/read", {"ok": True, "contractFingerprint": FP, "rows": ["\ud800"]})
+        client = connect("http://aip", "t1", FP, transport=server)
+        with self.assertRaises(AipError) as failure:
+            client.read({"read": "Event"})
+        self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+
     def test_discovery_rejects_malformed_catalog_before_operation_dispatch(self):
         for operations in (None, [], {"inspect": None}, {"inspect": {"output": []}},
                            {"inspect": {"output": {}, "input": None}},
