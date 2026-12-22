@@ -85,3 +85,23 @@ test("RAG malformed results retain safe trace identity without leaking payload",
   const good=createRagClient(async()=>({...envelope,answer:"😀",citations:[citation]}),fingerprint);
   assert.equal((await good.answer("manuals","😀")).answer,"😀");
 });
+
+test("RAG snapshots accessor options once and refuses undeclared outbound keys", async () => {
+  const calls: unknown[] = [];
+  const rag = createRagClient(async (path, body) => {
+    calls.push([path, body]);
+    return {ok:true,contractFingerprint:fingerprint,hits:[],answer:"answer",citations:[]};
+  },fingerprint);
+  let reads = 0;
+  const changing = {get topK() { return ++reads === 1 ? 1 : 101; }};
+  await rag.search("manuals","query",changing);
+  assert.equal(reads,1);
+  assert.deepEqual(calls,[["/rag/search",{corpus:"manuals",query:"query",topK:1}]]);
+  const bad = {get minScore() { return 2; }};
+  await assert.rejects(rag.answer("manuals","query",bad),{code:"WIRE.BAD_VALUE"});
+  await assert.rejects(rag.search("manuals","query",{topK:1,[Symbol("extra")]:true}),{code:"WIRE.BAD_VALUE"});
+  const inherited = Object.create({topK:0});
+  await rag.search("manuals","query",inherited);
+  assert.deepEqual(calls[1],["/rag/search",{corpus:"manuals",query:"query"}]);
+  assert.equal(calls.length,2);
+});
