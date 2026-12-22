@@ -373,3 +373,63 @@ test("browser websocket rejects non-scalar JSON keys and values before checkpoin
     } finally { connection.close(); }
   }
 });
+
+test("terminal error callbacks cannot reenter event delivery", () => {
+  const delivered: string[] = [];
+  const errors: string[] = [];
+  let socket: FakeWebSocket;
+  const connection = connectEventWebSocket({
+    ...options,
+    onEvent: event => delivered.push(event.cursor),
+    onError: error => {
+      errors.push(error.code);
+      socket.message(JSON.stringify({ type: "event", cursor: "42", payload: null }));
+      socket.dispatchEvent(new Event("error"));
+    },
+  });
+  socket = FakeWebSocket.instances.at(-1)!;
+  try {
+    socket.open();
+    socket.message(JSON.stringify({ type: "authenticated" }));
+    socket.message("invalid JSON");
+    assert.deepEqual(errors, ["CLIENT.PROTOCOL_ERROR"]);
+    assert.deepEqual(delivered, []);
+    assert.equal(connection.lastCursor, "41");
+    assert.equal(socket.readyState, 3);
+  } finally { connection.close(); }
+});
+
+test("native closing state fences a pending asynchronous consumer before close event", async () => {
+  let complete!: () => void;
+  const first = new Promise<void>(resolve => { complete = resolve; });
+  const connection = connectEventWebSocket({ ...options, onEvent: () => first });
+  const socket = FakeWebSocket.instances.at(-1)!;
+  try {
+    socket.open();
+    socket.message(JSON.stringify({ type: "authenticated" }));
+    socket.message(JSON.stringify({ type: "event", cursor: "42", payload: null }));
+    socket.readyState = 2;
+    complete();
+    await first;
+    assert.equal(connection.lastCursor, "41");
+  } finally { connection.close(); }
+});
+
+test("abort during native socket construction closes without sending credentials", () => {
+  const controller = new AbortController();
+  class AbortingSocket extends FakeWebSocket {
+    constructor(url: string) {
+      super(url);
+      controller.abort();
+    }
+  }
+  const connection = connectEventWebSocket({
+    ...options, signal: controller.signal, WebSocket: AbortingSocket as unknown as typeof WebSocket,
+  });
+  const socket = FakeWebSocket.instances.at(-1)!;
+  assert.equal(socket.readyState, 3);
+  socket.dispatchEvent(new Event("open"));
+  assert.equal(socket.sent.length, 0);
+  assert.equal(connection.lastCursor, "41");
+  connection.close();
+});
