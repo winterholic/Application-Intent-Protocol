@@ -51,7 +51,7 @@ await client.rag.delete("manuals", "return-policy-v1");
 
 ## 영속성과 실행 경계
 
-기본 저장소는 PostgreSQL JSONB vector와 실행 엔진의 exact cosine 검색이다. pgvector 설치가 필요 없으며 owner·corpus 조건을 저장소 조회에 적용한다. 문서 재색인은 기존 chunk와 transaction으로 교체한다. corpus 용량 확인과 교체는 advisory transaction lock으로 직렬화한다. embedding profile이 달라진 문서는 재색인 전 검색에서 거부한다. 교체형 저장소에서도 반환된 owner·corpus·중복 chunk identity·정규화된 vector를 엔진이 다시 검사한다. 메모리/PG 교체는 동일 문서·profile·고유 chunk index를 확인한 뒤 수행한다. 문서 청크 상한은 반복 청크를 할당하기 전에 검사하고, 각 embedding batch의 결과 개수·차원·유한성·정규화 가능성을 다음 batch 요청 전에 검사하여 잘못된 응답 이후의 외부 호출과 색인을 중단한다. 검색 전용 corpus의 답변 요청은 embedding 호출 전에 거부한다.
+기본 저장소는 PostgreSQL JSONB vector와 실행 엔진의 exact cosine 검색이다. pgvector 설치가 필요 없으며 owner·corpus 조건을 저장소 조회에 적용한다. 문서 재색인은 기존 chunk와 transaction으로 교체한다. corpus 용량 확인과 교체는 advisory transaction lock으로 직렬화한다. embedding profile이 달라진 문서는 재색인 전 검색에서 거부한다. 교체형 저장소에서도 반환된 owner·corpus·중복 chunk identity·정규화된 vector를 엔진이 다시 검사한다. 메모리/PG 교체는 동일 문서·profile·고유 chunk index를 확인한 뒤 수행한다. 문서 청크 상한은 반복 청크를 할당하기 전에 검사하고, 각 embedding batch의 결과 개수·차원·유한성·정규화 가능성을 다음 batch 요청 전에 검사하여 잘못된 응답 이후의 외부 호출과 색인을 중단한다. 검색 시 기존 저장소나 교체형 저장소에서 반환된 문서 ID·chunk index·출처·원문도 제품의 절대 크기 및 문자열 한도로 재검사한다. 위반한 row는 검색 결과 또는 답변 provider에 전달하지 않고 저장소 오류로 거부한다. corpus의 chunk 설정을 낮췄다는 이유만으로 과거의 정상 chunk를 손상으로 판정하지 않는다. 검색 전용 corpus의 답변 요청은 embedding 호출 전에 거부한다.
 
 서비스는 앱 schema 이름에서 파생한 aip_infra_<digest> schema에 저장하여 앱 migration 구조 지문에 인프라 테이블을 섞지 않는다. 별도 schema의 백업·삭제와 전용 RAG pool의 연결 예산은 [인프라 운영 경계](INFRASTRUCTURE.md)를 따른다.
 
