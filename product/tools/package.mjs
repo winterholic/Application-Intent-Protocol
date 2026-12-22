@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -162,7 +162,8 @@ async function packageArtifacts({ out, profile }) {
     } catch {
       throw new PackageFailure("BAD_PACK_OUTPUT", "npm pack 결과 JSON을 읽지 못했습니다", "sdk-pack");
     }
-    if (packed.length !== 1 || packed[0].name !== releaseNames.npmPackage || packed[0].version !== releaseVersion) {
+    if (!Array.isArray(packed) || packed.length !== 1 || packed[0]?.name !== releaseNames.npmPackage || packed[0]?.version !== releaseVersion || packed[0]?.filename !== sdkTarball ||
+        !(await lstat(join(packDir, sdkTarball)).catch(() => undefined))?.isFile()) {
       throw new PackageFailure("PACKAGE_IDENTITY", `SDK tarball이 ${releaseNames.npmPackage}@${releaseVersion}이 아닙니다`, "sdk-pack");
     }
 
@@ -171,7 +172,7 @@ async function packageArtifacts({ out, profile }) {
     await mkdir(join(out, "extensions"), { recursive: true });
     await copyFile(binary, join(out, "bin", "aip"));
     await chmod(join(out, "bin", "aip"), 0o755);
-    await copyFile(join(packDir, packed[0].filename), join(out, "sdk", sdkTarball));
+    await copyFile(join(packDir, sdkTarball), join(out, "sdk", sdkTarball));
     await mkdir(join(out, "tools"), { recursive: true });
     await copyFile(join(productDir, "tools", "dev-jwt.mjs"), join(out, "tools", "dev-jwt.mjs"));
     await copyFile(definition, join(out, "example.aip"));

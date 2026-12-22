@@ -91,6 +91,26 @@ async function canonicalFuturePath(path) {
   }
 }
 
+function validateNodeDependencyMetadata(pkg, lock) {
+  const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
+  if (!object(pkg) || !object(lock) || ![2, 3].includes(lock.lockfileVersion) || !object(lock.packages)) {
+    fail("DEPENDENCY_FORMAT", "npm package.json과 lockfileVersion 2 또는 3의 packages 객체가 필요합니다", "dependencies");
+  }
+  const lockedRoot = Object.hasOwn(lock.packages, "") ? lock.packages[""] : {};
+  if (!object(lockedRoot)) fail("DEPENDENCY_FORMAT", "npm lockfile의 root 패키지가 객체여야 합니다", "dependencies");
+  for (const field of ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"]) {
+    for (const source of [pkg, lockedRoot]) {
+      if (Object.hasOwn(source, field) && (!object(source[field]) ||
+          !Object.entries(source[field]).every(([name, spec]) => name.trim() && typeof spec === "string" && spec.trim()))) {
+        fail("DEPENDENCY_FORMAT", "npm 의존성은 비어 있지 않은 이름과 문자열 명세의 객체여야 합니다", "dependencies");
+      }
+    }
+    if (JSON.stringify(Object.entries(pkg[field] ?? {}).sort()) !== JSON.stringify(Object.entries(lockedRoot[field] ?? {}).sort())) {
+      fail("DEPENDENCY_UNLOCKED", "package.json과 lockfile의 직접 의존성이 다릅니다", "dependencies");
+    }
+  }
+}
+
 async function validateDependencies(contract, appRoot) {
   const node = contract.app.dependencies?.node;
   if (node) {
@@ -99,13 +119,12 @@ async function validateDependencies(contract, appRoot) {
       fail("DEPENDENCY_FORMAT", "동일 디렉터리의 npm package.json/package-lock.json만 지원합니다", "dependencies");
     }
     let pkg, lock;
-    try { pkg = JSON.parse(await readFile(join(appRoot, node.package_json))); lock = JSON.parse(await readFile(join(appRoot, node.lockfile))); }
-    catch { fail("DEPENDENCY_FORMAT", "npm 의존성 JSON을 읽을 수 없습니다", "dependencies"); }
-    if (![2, 3].includes(lock.lockfileVersion) || !lock.packages || typeof lock.packages !== "object" || Array.isArray(lock.packages)) fail("DEPENDENCY_FORMAT", "npm lockfileVersion 2 또는 3이 필요합니다", "dependencies");
-    const lockedRoot = lock.packages[""] ?? {};
-    for (const field of ["dependencies", "devDependencies", "optionalDependencies"]) {
-      if (JSON.stringify(Object.entries(pkg[field] ?? {}).sort()) !== JSON.stringify(Object.entries(lockedRoot[field] ?? {}).sort())) fail("DEPENDENCY_UNLOCKED", "package.json과 lockfile의 직접 의존성이 다릅니다", "dependencies");
-    }
+    try {
+      const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+      pkg = JSON.parse(decoder.decode(await readFile(join(appRoot, node.package_json))));
+      lock = JSON.parse(decoder.decode(await readFile(join(appRoot, node.lockfile))));
+    } catch { fail("DEPENDENCY_FORMAT", "npm 의존성 JSON을 읽을 수 없습니다", "dependencies"); }
+    validateNodeDependencyMetadata(pkg, lock);
     const text = JSON.stringify([pkg, lock]);
     if (/"(?:file:|link:|workspace:|\/|[A-Za-z]:\\)/u.test(text)) fail("DEPENDENCY_LOCAL_PATH", "로컬 경로 의존성은 재배치 패키지에 포함할 수 없습니다", "dependencies");
   }
@@ -205,9 +224,13 @@ export async function packageApplication({ manifest, out, profile = "release" },
     const tarDir = join(scratch, "pack");
     await mkdir(tarDir);
     run(process.execPath, [join(root, "product/tools/build-sdk.mjs"), "--out", sdk], "sdk-build", root);
-    const packs = JSON.parse(run("npm", ["pack", "--offline", "--ignore-scripts", "--json", "--cache", join(scratch, "npm-cache"), "--pack-destination", tarDir, sdk], "sdk-pack", root));
-    if (packs.length !== 1 || packs[0].name !== releaseNames.npmPackage || packs[0].version !== releaseVersion || basename(packs[0].filename) !== packs[0].filename) fail("PACKAGE_IDENTITY", "SDK tarball 식별자가 다릅니다", "sdk-pack");
-    await write(`sdk/${sdkTarball}`, await readFile(join(tarDir, packs[0].filename)));
+    const packOutput = run("npm", ["pack", "--offline", "--ignore-scripts", "--json", "--cache", join(scratch, "npm-cache"), "--pack-destination", tarDir, sdk], "sdk-pack", root);
+    let packs;
+    try { packs = JSON.parse(packOutput); } catch { fail("BAD_PACK_OUTPUT", "npm pack 결과 JSON을 읽지 못했습니다", "sdk-pack"); }
+    if (!Array.isArray(packs) || packs.length !== 1 || packs[0]?.name !== releaseNames.npmPackage || packs[0]?.version !== releaseVersion || packs[0]?.filename !== sdkTarball) fail("PACKAGE_IDENTITY", "SDK tarball 식별자가 다릅니다", "sdk-pack");
+    const tarball = join(tarDir, sdkTarball);
+    if (!(await lstat(tarball).catch(() => undefined))?.isFile()) fail("PACKAGE_IDENTITY", "SDK tarball이 일반 파일이 아닙니다", "sdk-pack");
+    await write(`sdk/${sdkTarball}`, await readFile(tarball));
     await write("tools/app-deploy.mjs", await readFile(join(root, "product/tools/app-deploy.mjs")));
     for (const name of ["Dockerfile", "compose.yaml", "aip-app.service"]) await write(`deploy/${name}`, await readFile(join(root, "product/deploy", name)));
     await write(".dockerignore", await readFile(join(root, "product/deploy/dockerignore")));

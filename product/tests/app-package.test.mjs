@@ -265,3 +265,55 @@ test("definition check runs the packaged binary against the packaged definition"
   assert.equal(check.program, join(f.out, "bin/aip"));
   assert.deepEqual(check.args, ["service", "check", join(f.out, "app", f.manifest.definition)]);
 });
+
+for (const [label, packageValue, lockValue, code] of [
+  ["null package", null, {lockfileVersion:3,packages:{}}, "DEPENDENCY_FORMAT"],
+  ["array package", [], {lockfileVersion:3,packages:{}}, "DEPENDENCY_FORMAT"],
+  ["null lock", {}, null, "DEPENDENCY_FORMAT"],
+  ["array root", {}, {lockfileVersion:3,packages:{"":[]}}, "DEPENDENCY_FORMAT"],
+  ["null root", {}, {lockfileVersion:3,packages:{"":null}}, "DEPENDENCY_FORMAT"],
+  ["array dependencies", {dependencies:[]}, {lockfileVersion:3,packages:{}}, "DEPENDENCY_FORMAT"],
+  ["numeric spec", {dependencies:{x:1}}, {lockfileVersion:3,packages:{"":{dependencies:{x:1}}}}, "DEPENDENCY_FORMAT"],
+  ["blank spec", {dependencies:{x:" "}}, {lockfileVersion:3,packages:{"":{dependencies:{x:" "}}}}, "DEPENDENCY_FORMAT"],
+  ["peer dependency drift", {peerDependencies:{x:"^1.0.0"}}, {lockfileVersion:3,packages:{"":{peerDependencies:{x:"^2.0.0"}}}}, "DEPENDENCY_UNLOCKED"],
+]) test("dependency preflight rejects " + label, async t => {
+  const f = fixture(t);
+  f.put(join(f.app,"package.json"), JSON.stringify(packageValue));
+  f.put(join(f.app,"package-lock.json"), JSON.stringify(lockValue));
+  await assert.rejects(build(f), {code});
+  assert.equal(f.commands.some(c => c.stage === "engine-build"), false);
+  assert.equal(existsSync(f.out), false);
+});
+
+test("dependency preflight rejects malformed UTF-8 before engine build", async t => {
+  const f = fixture(t);
+  f.put(join(f.app,"package.json"), Buffer.concat([Buffer.from('{"name":"'), Buffer.from([0xff]), Buffer.from('"}')]));
+  await assert.rejects(build(f), {code:"DEPENDENCY_FORMAT"});
+  assert.equal(f.commands.some(c => c.stage === "engine-build"), false);
+});
+
+for (const [label, output, code] of [
+  ["invalid JSON", "not JSON", "BAD_PACK_OUTPUT"],
+  ["null", "null", "PACKAGE_IDENTITY"],
+  ["non-array", "{}", "PACKAGE_IDENTITY"],
+  ["null record", "[null]", "PACKAGE_IDENTITY"],
+  ["unexpected filename", JSON.stringify([{name:releaseConfig().npmPackage,version:workspaceVersion(),filename:"other.tgz"}]), "PACKAGE_IDENTITY"],
+  ["parent filename", JSON.stringify([{name:releaseConfig().npmPackage,version:workspaceVersion(),filename:"../other.tgz"}]), "PACKAGE_IDENTITY"],
+  ["absent tarball", JSON.stringify([{name:releaseConfig().npmPackage,version:workspaceVersion(),filename:npmTarballName()}]), "PACKAGE_IDENTITY"],
+]) test("packaging refuses " + label + " npm pack result and cleans owned output", async t => {
+  const f = fixture(t);
+  await assert.rejects(build(f, (program,args,stage) => stage === "sdk-pack" ? output : f.run(program,args,stage)), {code});
+  assert.equal(existsSync(f.out), false);
+  assert.equal(existsSync(join(f.app,"aip.app.json")), true);
+});
+
+test("a symlink cannot impersonate the expected SDK tarball", async t => {
+  const f = fixture(t);
+  await assert.rejects(build(f, (program,args,stage) => {
+    if (stage !== "sdk-pack") return f.run(program,args,stage);
+    const dest = args[args.indexOf("--pack-destination")+1];
+    symlinkSync(join(f.app,"package.json"),join(dest,npmTarballName()));
+    return JSON.stringify([{name:releaseConfig().npmPackage,version:workspaceVersion(),filename:npmTarballName()}]);
+  }), {code:"PACKAGE_IDENTITY"});
+  assert.equal(existsSync(f.out), false);
+});
