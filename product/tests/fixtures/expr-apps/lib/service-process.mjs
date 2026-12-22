@@ -47,8 +47,8 @@ export async function startServiceProcess(binary, args, options, timeoutMs = 20_
         try {
           const message = JSON.parse(prefix.slice(0, newline));
           const port = typeof message?.address === "string" && /^127\.0\.0\.1:([1-9][0-9]{0,4})$/u.exec(message.address);
-          if (message?.ok !== true || message.event !== "listening" || !port || Number(port[1]) > 65535
-              || typeof message.fingerprint !== "string" || !/^[a-f0-9]{64}$/u.test(message.fingerprint)
+          if (message?.ok !== true || message.event !== "listening" || !port || port[0] !== message.address || Number(port[1]) > 65535
+              || typeof message.fingerprint !== "string" || message.fingerprint.length !== 64 || !/^[a-f0-9]{64}$/u.test(message.fingerprint)
               || message.idWire !== "decimal-string-v13" || message.authentication !== "jwt-access-token") {
             throw new Error("service refused readiness");
           }
