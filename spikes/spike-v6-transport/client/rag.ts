@@ -30,10 +30,14 @@ function citations(values: readonly unknown[], response: unknown): readonly RagC
   }));
 }
 function options(value: RagSearchOptions): RagSearchOptions {
-  if (!record(value) || Object.keys(value).some(key=>!['topK','minScore'].includes(key)) ||
-    (value.topK !== undefined && (!Number.isSafeInteger(value.topK) || value.topK < 1 || value.topK > 100)) ||
-    (value.minScore !== undefined && (!Number.isFinite(value.minScore) || value.minScore < -1 || value.minScore > 1))) fail("WIRE.BAD_VALUE");
-  return {...value};
+  if (!record(value)) fail("WIRE.BAD_VALUE");
+  // Validate the exact enumerable snapshot that will be sent, not repeat reads
+  // of caller-controlled accessors or inherited fields.
+  const snapshot = {...value};
+  if (Reflect.ownKeys(snapshot).some(key=>key !== 'topK' && key !== 'minScore') ||
+    (snapshot.topK !== undefined && (!Number.isSafeInteger(snapshot.topK) || snapshot.topK < 1 || snapshot.topK > 100)) ||
+    (snapshot.minScore !== undefined && (!Number.isFinite(snapshot.minScore) || snapshot.minScore < -1 || snapshot.minScore > 1))) fail("WIRE.BAD_VALUE");
+  return snapshot;
 }
 
 export function createRagClient(send: ManagedSend, fingerprint: string) {
