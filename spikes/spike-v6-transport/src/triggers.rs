@@ -586,6 +586,30 @@ mod tests {
     }
 
     #[test]
+    fn collection_schedule_coalesces_missed_weekday_slots_with_stable_keys() {
+        let schedule = Schedule {
+            name: "collection".into(),
+            operation: "collectWindow".into(),
+            cron: crate::schedule::Cron::parse("*/15 9-15 * * mon-fri", "Asia/Seoul").unwrap(),
+            input: json!({}),
+            principal: ServicePrincipal { issuer: "issuer".into(), subject: "collector".into() },
+            misfire_grace: Duration::from_secs(3600),
+        };
+        let at = |text: &str| chrono::DateTime::parse_from_rfc3339(text).unwrap().with_timezone(&chrono::Utc);
+        // Wednesday, 09:47 KST: only the most recent slot (09:45), not all missed slots.
+        let slot = at("2026-12-23T00:45:00Z").timestamp();
+        assert_eq!(schedule.due_slot_at(at("2026-12-23T00:47:00Z")), Some(slot));
+        assert_eq!(schedule.due_slot_at(at("2026-12-23T00:59:59Z")), Some(slot));
+        assert_ne!(schedule_key(&schedule.name, slot), schedule_key(&schedule.name, slot - 900));
+        assert_eq!(schedule_key(&schedule.name, slot), format!("schedule:collection:{slot}"));
+        assert_eq!(schedule.due_slot_at(at("2026-12-26T00:47:00Z")), None);
+        // Exactly one hour after Friday's final slot is still inside the grace boundary.
+        let final_slot = at("2026-12-25T06:45:00Z").timestamp();
+        assert_eq!(schedule.due_slot_at(at("2026-12-25T07:45:00Z")), Some(final_slot));
+        assert_eq!(schedule.due_slot_at(at("2026-12-25T07:45:00.001Z")), None);
+    }
+
+    #[test]
     fn schedule_misfire_survives_a_local_date_rollback() {
         let schedule = Schedule {
             name: "expiry".into(), operation: "job".into(),
