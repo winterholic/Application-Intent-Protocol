@@ -89,6 +89,8 @@ async fn postgres_store_replaces_atomically_scopes_owner_and_serializes_capacity
         second
     }];
     assert!(matches!(store.replace_document(too_large, 1, 1).await, Err(RagError::LimitExceeded)));
+    let duplicate = vec![chunk("alice", "doc-a", "replacement-1"), chunk("alice", "doc-a", "replacement-2")];
+    assert_eq!(store.replace_document(duplicate, 10, 10).await, Err(RagError::InvalidInput));
     let after_reject = store.scan_owner("handbook", "alice", 1).await.unwrap();
     assert_eq!(after_reject.len(), 1);
     assert_eq!(after_reject[0].text, "new", "failed replacement leaves prior document intact");

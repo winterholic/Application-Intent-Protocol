@@ -23,3 +23,34 @@ test("RAG respects server errors and rejects malformed answer citations", async(
   const malformed=createRagClient(async()=>({ok:true,answer:"text",citations:[{}],contractFingerprint:fingerprint}),fingerprint);
   await assert.rejects(malformed.answer("manuals","query"),{code:"CLIENT.PROTOCOL_ERROR"});
 });
+
+test("RAG rejects inconsistent ranks, duplicate citations and impossible counts", async()=>{
+  const citation = (sourceId: string, chunkIndex=0)=>({sourceId,documentId:"doc",chunkIndex,source:"manual"});
+  const hit = (score: number, sourceId: string, chunkIndex=0)=>({text:"text",score,citation:citation(sourceId,chunkIndex)});
+  for (const hits of [
+    [hit(0.9,"S2")],
+    [hit(0.9,"S1"),hit(0.8,"S2")],
+    [hit(0.7,"S1"),hit(0.8,"S2",1)],
+    [hit(0.2,"S1")],
+    [hit(1.0000001,"S1")],
+  ]) {
+    const rag=createRagClient(async()=>({ok:true,hits,contractFingerprint:fingerprint}),fingerprint);
+    await assert.rejects(rag.search("manuals","query",{minScore:0.5}),{code:"CLIENT.PROTOCOL_ERROR"});
+  }
+  const good=createRagClient(async()=>({ok:true,hits:[hit(0.9,"S1"),hit(0.8,"S2",1)],contractFingerprint:fingerprint}),fingerprint);
+  assert.equal((await good.search("manuals","query")).length,2);
+  const rag=createRagClient(async()=>({ok:true,answer:"answer",citations:[citation("S1"),citation("S2")],chunks:0,deleted:100001,contractFingerprint:fingerprint}),fingerprint);
+  await assert.rejects(rag.answer("manuals","query"),{code:"CLIENT.PROTOCOL_ERROR"});
+  await assert.rejects(rag.index("manuals","doc","manual","text"),{code:"CLIENT.PROTOCOL_ERROR"});
+  await assert.rejects(rag.delete("manuals","doc"),{code:"CLIENT.PROTOCOL_ERROR"});
+});
+
+test("RAG rejects malformed corpus names and blank content before sending", async()=>{
+  const rag=createRagClient(async()=>{throw Error("unexpected send");},fingerprint);
+  for(const corpus of ["1manuals","manuals\n",".manuals"]) {
+    await assert.rejects(rag.search(corpus,"query"),{code:"WIRE.BAD_VALUE"});
+  }
+  await assert.rejects(rag.search("manuals","  "),{code:"WIRE.BAD_VALUE"});
+  await assert.rejects(rag.answer("manuals","\n"),{code:"WIRE.BAD_VALUE"});
+  await assert.rejects(rag.index("manuals","doc","manual","  "),{code:"WIRE.BAD_VALUE"});
+});

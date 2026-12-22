@@ -149,3 +149,13 @@ fn malformed_bearer_credentials_are_rejected_at_configuration_time() {
         assert!(matches!(OpenAiCompatibleGenerator::new(url, "model", key, Duration::from_secs(1), 1024), Err(RagError::InvalidInput)));
     }
 }
+
+#[tokio::test]
+async fn generator_rejects_empty_and_nul_containing_answers() {
+    for response in [r#"{"choices":[{"message":{"content":""}}]}"#, r#"{"choices":[{"message":{"content":"a\u0000b"}}]}"#] {
+        let (endpoint, worker) = serve_once(response);
+        let generator = OpenAiCompatibleGenerator::new(&endpoint, "model", "key", Duration::from_secs(2), 4096).unwrap();
+        assert_eq!(generator.generate("system", "question", 8).await, Err(RagError::Provider));
+        worker.join().unwrap();
+    }
+}

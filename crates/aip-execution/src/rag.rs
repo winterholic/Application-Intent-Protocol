@@ -713,7 +713,9 @@ impl AnswerProvider for OpenAiCompatibleGenerator {
                 return Err(RagError::Provider);
             }
             let body: Value = serde_json::from_slice(&read_bounded(response, self.response_limit_bytes).await?).map_err(|_| RagError::Provider)?;
-            body.pointer("/choices/0/message/content").and_then(Value::as_str).map(str::to_owned).ok_or(RagError::Provider)
+            let answer = body.pointer("/choices/0/message/content").and_then(Value::as_str).ok_or(RagError::Provider)?;
+            validate_answer_text(answer)?;
+            Ok(answer.to_owned())
         })
     }
 }
@@ -747,6 +749,14 @@ fn parse_provider_endpoint(value: &str) -> Result<Url, RagError> {
         return Err(RagError::InvalidInput);
     }
     Ok(url)
+}
+
+// Match the existing product SDK's answer text contract before returning success.
+fn validate_answer_text(answer: &str) -> Result<(), RagError> {
+    if answer.is_empty() || answer.len() > 1024 * 1024 || answer.contains('\0') {
+        return Err(RagError::Provider);
+    }
+    Ok(())
 }
 
 fn provider_request_error(error: reqwest::Error) -> RagError {
@@ -951,6 +961,7 @@ impl RagEngine {
         let answer = tokio::time::timeout(remaining(deadline)?, provider.generate(system, &user, corpus.max_answer_tokens))
             .await
             .map_err(|_| RagError::Timeout)??;
+        validate_answer_text(&answer)?;
         self.verify_hits(corpus, &owner, &hits, deadline).await?;
         if self.authorizer.authorize(request.principal, request.corpus, RagOperation::Answer, None)? != owner {
             return Err(RagError::Forbidden);

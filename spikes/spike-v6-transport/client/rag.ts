@@ -14,6 +14,18 @@ function citation(value: unknown): RagCitation {
     !Number.isSafeInteger(value.chunkIndex) || (value.chunkIndex as number) < 0) fail("CLIENT.PROTOCOL_ERROR");
   return Object.freeze({sourceId:value.sourceId,documentId:value.documentId,source:value.source,chunkIndex:value.chunkIndex as number});
 }
+function citations(values: readonly unknown[]): readonly RagCitation[] {
+  const documents = new Map<string, Set<number>>();
+  return Object.freeze(values.map((value,index)=>{
+    const item = citation(value);
+    if (item.sourceId !== `S${index+1}`) fail("CLIENT.PROTOCOL_ERROR");
+    let chunks = documents.get(item.documentId);
+    if (!chunks) { chunks = new Set(); documents.set(item.documentId,chunks); }
+    if (chunks.has(item.chunkIndex)) fail("CLIENT.PROTOCOL_ERROR");
+    chunks.add(item.chunkIndex);
+    return item;
+  }));
+}
 function options(value: RagSearchOptions): RagSearchOptions {
   if (!record(value) || Object.keys(value).some(key=>!['topK','minScore'].includes(key)) ||
     (value.topK !== undefined && (!Number.isSafeInteger(value.topK) || value.topK < 1 || value.topK > 100)) ||
@@ -24,7 +36,7 @@ function options(value: RagSearchOptions): RagSearchOptions {
 export function createRagClient(send: ManagedSend, fingerprint: string) {
   if (typeof send !== "function" || !/^[a-f0-9]{64}$/.test(fingerprint)) fail("WIRE.BAD_VALUE");
   async function call(path: string, body: Record<string, unknown>) {
-    if (!text(body.corpus,128) || !/^[A-Za-z0-9_.-]+$/.test(body.corpus)) fail("WIRE.BAD_VALUE");
+    if (!text(body.corpus,128) || /^[A-Za-z_][A-Za-z0-9_.-]*$/.exec(body.corpus)?.[0] !== body.corpus) fail("WIRE.BAD_VALUE");
     const result = await send(path,body);
     if (!record(result)) fail("CLIENT.PROTOCOL_ERROR");
     if (result.ok === false && typeof result.code === "string") throw failure(result.code, result.code, result);
@@ -34,32 +46,38 @@ export function createRagClient(send: ManagedSend, fingerprint: string) {
   }
   return Object.freeze({
     async search(corpus: string, query: string, searchOptions: RagSearchOptions = {}): Promise<readonly RagHit[]> {
-      if (!text(query,8192)) fail("WIRE.BAD_VALUE");
+      if (!text(query,8192) || !query.trim()) fail("WIRE.BAD_VALUE");
       const opts=options(searchOptions);
       const result=await call("/rag/search",{corpus,query,...opts});
       if (!Array.isArray(result.hits) || result.hits.length > (opts.topK ?? 5)) fail("CLIENT.PROTOCOL_ERROR");
-      return Object.freeze(result.hits.map((hit: unknown)=>{
-        if (!record(hit) || !text(hit.text,8192) || typeof hit.score !== "number" || !Number.isFinite(hit.score) || Math.abs(hit.score)>1.000001) fail("CLIENT.PROTOCOL_ERROR");
-        return Object.freeze({text:hit.text,score:hit.score,citation:citation(hit.citation)});
-      }));
+      let previous = Infinity;
+      const hits = result.hits.map((hit: unknown)=>{
+        if (!record(hit) || !text(hit.text,8192) || typeof hit.score !== "number" || !Number.isFinite(hit.score) || Math.abs(hit.score)>1 ||
+            Math.fround(hit.score)>Math.fround(previous) ||
+            (opts.minScore !== undefined && Math.fround(hit.score)<Math.fround(opts.minScore))) fail("CLIENT.PROTOCOL_ERROR");
+        previous = hit.score;
+        return {text:hit.text,score:hit.score,citation:hit.citation};
+      });
+      const checked = citations(hits.map(hit=>hit.citation));
+      return Object.freeze(hits.map((hit,index)=>Object.freeze({...hit,citation:checked[index]})));
     },
     async answer(corpus: string, question: string, searchOptions: RagSearchOptions = {}): Promise<RagAnswer> {
-      if (!text(question,8192)) fail("WIRE.BAD_VALUE");
+      if (!text(question,8192) || !question.trim()) fail("WIRE.BAD_VALUE");
       const opts=options(searchOptions);
       const result=await call("/rag/answer",{corpus,question,...opts});
       if (!text(result.answer,1<<20) || !Array.isArray(result.citations) || result.citations.length>(opts.topK ?? 5)) fail("CLIENT.PROTOCOL_ERROR");
-      return Object.freeze({answer:result.answer,citations:Object.freeze(result.citations.map(citation))});
+      return Object.freeze({answer:result.answer,citations:citations(result.citations)});
     },
     async index(corpus: string, documentId: string, source: string, content: string): Promise<number> {
-      if (!text(documentId,256) || !text(source,2048) || !text(content,900*1024)) fail("WIRE.BAD_VALUE");
+      if (!text(documentId,256) || !text(source,2048) || !text(content,900*1024) || !content.trim()) fail("WIRE.BAD_VALUE");
       const result=await call("/rag/index",{corpus,documentId,source,text:content});
-      if (!Number.isSafeInteger(result.chunks) || (result.chunks as number)<0) fail("CLIENT.PROTOCOL_ERROR");
+      if (!Number.isSafeInteger(result.chunks) || (result.chunks as number)<1 || (result.chunks as number)>100_000) fail("CLIENT.PROTOCOL_ERROR");
       return result.chunks as number;
     },
     async delete(corpus: string, documentId: string): Promise<number> {
       if (!text(documentId,256)) fail("WIRE.BAD_VALUE");
       const result=await call("/rag/delete",{corpus,documentId});
-      if (!Number.isSafeInteger(result.deleted) || (result.deleted as number)<0) fail("CLIENT.PROTOCOL_ERROR");
+      if (!Number.isSafeInteger(result.deleted) || (result.deleted as number)<0 || (result.deleted as number)>100_000) fail("CLIENT.PROTOCOL_ERROR");
       return result.deleted as number;
     },
   });
