@@ -69,3 +69,42 @@ test("pinned scenario manifest matches the nine real fixture sources", () => {
     assert.equal(new Set(names).size, names.length, unit);
   }
 });
+
+test("storefront checkout finalizes only after reserving and creating all lines, including free products", async () => {
+  const calls = [];
+  const ctx = {
+    reject(code) { return new Error(code); },
+    data: {
+      async read() { return { rows: [{ id: "7", price: 0, stock: 2 }] }; },
+      async apply(resource, action, ids, where, values, expect, input) {
+        calls.push({ resource, action, ids, values, input });
+      },
+      async create(resource, values) {
+        calls.push({ resource, values });
+        return "10";
+      },
+    },
+  };
+  assert.deepEqual(await checkout({ owner: "1", product1: "7", qty1: 1 }, ctx), { id: "10", total: 0, lines: 1 });
+  assert.deepEqual(calls, [
+    { resource: "Product", action: "take", ids: ["7"], values: undefined, input: { qty: 1 } },
+    { resource: "Order", values: { owner: "1", total: 0, paid: 0, state: "PLACED", reserved: false } },
+    { resource: "OrderLine", values: { order: "10", product: "7", qty: 1, unitPrice: 0 } },
+    { resource: "Order", action: "setTotal", ids: ["10"], values: { total: 0 }, input: undefined },
+  ]);
+});
+
+test("storefront cancellation does not read or return stock after reservation refusal", async () => {
+  const calls = [];
+  const ctx = {
+    data: {
+      async apply(resource, action) {
+        calls.push([resource, action]);
+        throw new Error("not reserved");
+      },
+      async read() { assert.fail("rejected cancellation must not read lines"); },
+    },
+  };
+  await assert.rejects(cancelAndRestock({ order: "1" }, ctx), /not reserved/);
+  assert.deepEqual(calls, [["Order", "cancel"]]);
+});
