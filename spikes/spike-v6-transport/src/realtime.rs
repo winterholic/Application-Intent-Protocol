@@ -651,7 +651,7 @@ fn decode_event_batch(response: &Value, after: &str) -> Result<EventBatch, PollE
         let payload = row.get("payload").ok_or(invalid)?.clone();
         events.push(RealtimeEvent { cursor: next.to_owned(), payload });
     }
-    if cursor.parse::<i64>().ok() != Some(expected) || events.last().is_some_and(|event| event.cursor != cursor) {
+    if cursor != expected.to_string() || events.last().is_some_and(|event| event.cursor != cursor) {
         return Err(invalid);
     }
     Ok(EventBatch { events, cursor: cursor.to_owned() })
@@ -863,10 +863,13 @@ mod lifecycle_tests {
             json!({"cursor":"2","events":[event("2"),event("2")]}),
             json!({"cursor":"2","events":[{"cursor":"2"}]}),
             json!({"cursor":"2","events":[]}),
+            json!({"cursor":"01","events":[]}),
+            json!({"cursor":"02","events":[event("2")]}),
             json!({"cursor":"9223372036854775808","events":[]}),
         ] {
             assert!(decode_event_batch(&page, "1").is_err(), "{page}");
         }
+        assert_eq!(decode_event_batch(&json!({"cursor":"1","events":[]}), "1").unwrap().cursor, "1");
         let page = json!({"cursor":"3","events":[event("2"),event("3")]});
         assert_eq!(decode_event_batch(&page, "1").unwrap().events.len(), 2);
         let page = json!({"cursor":"9223372036854775807","events":[event("9223372036854775807")]});
