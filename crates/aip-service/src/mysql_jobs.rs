@@ -80,6 +80,15 @@ fn settlement_receipt_matches(expected: &SettlementReceipt, observed: &Settlemen
         && observed.2 == lease.attempt
         && observed.3.is_none()
         && observed.6 == 1
+        // Equality alone is insufficient when the expected receipt was
+        // decoded from the same malformed row before the commit attempt.
+        && match observed.0.as_str() {
+            "SUCCEEDED" => observed.5.is_none() && observed.4.as_deref().is_some_and(|output| serde_json::from_str::<Value>(output).is_ok()),
+            "FAILED" | "QUEUED" => observed.4.is_none() && observed.5.as_deref().is_some_and(|code| !code.is_empty()),
+            // Cancellation can preserve a prior retry error.
+            "CANCELLED" => observed.4.is_none(),
+            _ => false,
+        }
 }
 
 // A later deployment/principal/lease rejection does not resolve an earlier
@@ -2674,6 +2683,27 @@ operation job knownChild {
         uncleared.6 = 0;
         assert!(!settlement_receipt_matches(&receipt, &uncleared, &lease));
         assert!(!settlement_receipt_matches(&uncleared, &uncleared, &lease));
+        for (state, output, error) in [
+            ("SUCCEEDED", None, None),
+            ("SUCCEEDED", Some("{"), None),
+            ("SUCCEEDED", Some("null"), Some("WIRE.WORKER_FAILED")),
+            ("FAILED", None, None),
+            ("FAILED", Some("{}"), Some("WIRE.EFFECT_UNKNOWN")),
+            ("QUEUED", None, Some("")),
+            ("CANCELLED", Some("null"), None),
+        ] {
+            let malformed: SettlementReceipt = (state.into(), lease.epoch, lease.attempt, None, output.map(str::to_owned), error.map(str::to_owned), 1);
+            assert!(!settlement_receipt_matches(&malformed, &malformed, &lease));
+        }
+        for (state, output, error) in [
+            ("SUCCEEDED", Some("null"), None),
+            ("FAILED", None, Some("WIRE.EFFECT_UNKNOWN")),
+            ("QUEUED", None, Some("WIRE.RETRY_LATER")),
+            ("CANCELLED", None, Some("WIRE.RETRY_LATER")),
+        ] {
+            let valid: SettlementReceipt = (state.into(), lease.epoch, lease.attempt, None, output.map(str::to_owned), error.map(str::to_owned), 1);
+            assert!(settlement_receipt_matches(&valid, &valid, &lease));
+        }
         let mut stale = lease.clone();
         stale.epoch -= 1;
         assert!(!store.heartbeat(&mut conn, &stale).await.unwrap());
