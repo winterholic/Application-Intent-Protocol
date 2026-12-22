@@ -45,6 +45,15 @@ pub struct Page {
     pub next_cursor: String,
 }
 
+/// Persisted stream bounds must describe a possible replay window. A fully
+/// pruned stream may have its floor exactly one past the head.
+pub fn validate_stream_bounds(head: i64, floor: i64) -> Result<(), Error> {
+    if head < 0 || floor < 1 || floor > head.saturating_add(1) {
+        return Err(Error::InvalidEvent);
+    }
+    Ok(())
+}
+
 /// A retained page must advance by exactly one cursor per event. A missing
 /// row is not a retention decision and must not silently advance a subscriber.
 pub fn validate_replay_page(after: i64, head: i64, events: &[Event]) -> Result<(), Error> {
@@ -72,6 +81,16 @@ mod replay_page_tests {
 
     fn event(cursor: i64) -> Event {
         Event { cursor: cursor.to_string(), idempotency_key: format!("key-{cursor}"), payload: Value::Null }
+    }
+
+    #[test]
+    fn stream_bounds_allow_empty_and_fully_pruned_streams_but_reject_impossible_floors() {
+        for (head, floor) in [(0, 1), (5, 1), (5, 6), (i64::MAX, i64::MAX)] {
+            assert_eq!(validate_stream_bounds(head, floor), Ok(()));
+        }
+        for (head, floor) in [(-1, 1), (0, 0), (0, 2), (5, 7), (5, -1)] {
+            assert_eq!(validate_stream_bounds(head, floor), Err(Error::InvalidEvent));
+        }
     }
 
     #[test]
@@ -165,8 +184,13 @@ impl Store {
         let events = self.table(EVENTS);
         let keys = self.table(KEYS);
         client.execute(&format!("INSERT INTO {streams} (owner,stream) VALUES ($1,$2) ON CONFLICT DO NOTHING"), &[&owner, &stream]).await?;
-        let head: i64 =
-            client.query_one(&format!("SELECT head FROM {streams} WHERE owner=$1 AND stream=$2 FOR UPDATE"), &[&owner, &stream]).await?.get(0);
+        let state = client.query_one(
+            &format!("SELECT head,retained_from FROM {streams} WHERE owner=$1 AND stream=$2 FOR UPDATE"),
+            &[&owner, &stream],
+        ).await?;
+        let head: i64 = state.try_get(0)?;
+        let floor: i64 = state.try_get(1)?;
+        validate_stream_bounds(head, floor)?;
         if let Some(row) = client
             .query_opt(
                 &format!("SELECT cursor,payload_digest FROM {keys} WHERE owner=$1 AND stream=$2 AND idempotency_key=$3"),
@@ -174,11 +198,11 @@ impl Store {
             )
             .await?
         {
-            let old_digest: Vec<u8> = row.get(1);
+            let old_digest: Vec<u8> = row.try_get(1)?;
             if old_digest != digest {
                 return Err(Error::IdempotencyConflict);
             }
-            let cursor: i64 = row.get(0);
+            let cursor: i64 = row.try_get(0)?;
             if cursor <= 0 || cursor > head {
                 return Err(Error::InvalidEvent);
             }
@@ -242,8 +266,9 @@ impl Store {
         let Some(state) = rows.first() else {
             return if cursor == 0 { Ok(Page { events: Vec::new(), next_cursor: after.to_owned() }) } else { Err(Error::InvalidEvent) };
         };
-        let head: i64 = state.get(0);
-        let floor: i64 = state.get(1);
+        let head: i64 = state.try_get(0)?;
+        let floor: i64 = state.try_get(1)?;
+        validate_stream_bounds(head, floor)?;
         if cursor < floor.saturating_sub(1) {
             return Err(Error::CursorExpired);
         }
@@ -252,8 +277,8 @@ impl Store {
         }
         let mut found = Vec::with_capacity(rows.len());
         for row in rows {
-            if let Some(event_cursor) = row.get::<_, Option<i64>>(2) {
-                found.push(Event { cursor: event_cursor.to_string(), idempotency_key: row.get(3), payload: row.get(4) });
+            if let Some(event_cursor) = row.try_get::<_, Option<i64>>(2)? {
+                found.push(Event { cursor: event_cursor.to_string(), idempotency_key: row.try_get(3)?, payload: row.try_get(4)? });
             }
         }
         validate_replay_page(cursor, head, &found)?;
@@ -309,8 +334,9 @@ impl Store {
         let row =
             tx.query_opt(&format!("SELECT head,retained_from FROM {streams} WHERE owner=$1 AND stream=$2 FOR UPDATE"), &[&owner, &stream]).await?;
         if let Some(row) = row {
-            let head: i64 = row.get(0);
-            let old_floor: i64 = row.get(1);
+            let head: i64 = row.try_get(0)?;
+            let old_floor: i64 = row.try_get(1)?;
+            validate_stream_bounds(head, old_floor)?;
             let new_floor = cursor.saturating_add(1).min(head.saturating_add(1)).max(old_floor);
             tx.execute(&format!("DELETE FROM {events} WHERE owner=$1 AND stream=$2 AND cursor<$3"), &[&owner, &stream, &new_floor]).await?;
             tx.execute(&format!("UPDATE {streams} SET retained_from=$3 WHERE owner=$1 AND stream=$2"), &[&owner, &stream, &new_floor]).await?;
