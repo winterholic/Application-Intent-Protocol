@@ -833,8 +833,16 @@ async fn header_line(rd: &mut (impl tokio::io::AsyncBufRead + Unpin), line: &mut
     }
 }
 
+// HTTP optional whitespace is SP / HTAB, not Unicode whitespace. Preserve
+// all other field-value bytes so signature, token and framing validation
+// see the same data. Never normalize whitespace in a field name.
+fn header_field(line: &str) -> Option<(&str, &str)> {
+    let (name, value) = line.strip_suffix("\r\n")?.split_once(':')?;
+    Some((name, value.trim_matches([' ', '\t'])))
+}
+
 fn v_length_over_limit(header: &str) -> bool {
-    header.split_once(':').and_then(|(_, value)| value.trim().strip_prefix("Bearer ")).is_some_and(|token| token.len() > MAX_TOKEN)
+    header_field(header).and_then(|(_, value)| value.strip_prefix("Bearer ")).is_some_and(|token| token.len() > MAX_TOKEN)
 }
 
 struct Response<W> {
@@ -1504,7 +1512,7 @@ async fn serve_request(
         if !h.contains(':') || h.starts_with([' ', '\t']) || h.trim_end_matches("\r\n").bytes().any(|b| b.is_ascii_control() && b != b'\t') {
             bad = Some("잘못된 헤더 형식");
         }
-        let (k, v) = h.split_once(':').map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string())).unwrap_or_default();
+        let (k, v) = header_field(&h).map(|(k, v)| (k.to_ascii_lowercase(), v.to_string())).unwrap_or_default();
         header_values.push((k.clone(), v.clone()));
         // RFC 9112 §5.1: whitespace between the field name and the colon makes the message invalid. A proxy that reads
         // `Content-Length : 5` differently from this parser is a request-smuggling primitive.
@@ -2630,6 +2638,16 @@ async fn start_with_fingerprint(facts: Value, wire: IdWire, contract_fingerprint
 #[cfg(test)]
 mod capability_tests {
     use super::*;
+
+    #[test]
+    fn header_fields_trim_only_http_optional_whitespace() {
+        assert_eq!(header_field("Webhook-ID:\t msg \t\r\n"), Some(("Webhook-ID", "msg")));
+        assert_eq!(header_field("Webhook-ID: \u{00a0}msg\u{2003} \r\n"), Some(("Webhook-ID", "\u{00a0}msg\u{2003}")));
+        assert_eq!(header_field("Content-Length\u{00a0}: 1\r\n"), Some(("Content-Length\u{00a0}", "1")));
+        assert!(header_field("Content-Length: \u{00a0}1\r\n").unwrap().1.parse::<usize>().is_err());
+        assert_eq!(header_field("Authorization: Bearer token\r\n"), Some(("Authorization", "Bearer token")));
+        assert_eq!(header_field("Authorization: Bearer token\n"), None);
+    }
 
     #[test]
     fn json_responses_default_to_private_no_store_without_duplicate_headers() {
