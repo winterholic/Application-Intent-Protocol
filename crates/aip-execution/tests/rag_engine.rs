@@ -525,3 +525,52 @@ async fn malformed_vector_stops_index_before_next_billed_batch() {
     assert_eq!(provider.0.load(std::sync::atomic::Ordering::SeqCst), 1);
     assert!(store.scan_owner("manuals", "alice", 100).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn corrupt_stored_source_metadata_is_rejected_before_answer_dispatch() {
+    use aip_execution::rag::StoredChunk;
+    let valid = StoredChunk {
+        corpus: "manuals".into(),
+        owner_id: "alice".into(),
+        document_id: "doc".into(),
+        chunk_index: 0,
+        embedding_profile: "keyword-v1".into(),
+        source: "manual".into(),
+        text: "alpha".into(),
+        vector: vec![1.0, 0.0],
+    };
+    let invalid = [
+        StoredChunk { document_id: "".into(), ..valid.clone() },
+        StoredChunk { document_id: "a".repeat(257), ..valid.clone() },
+        StoredChunk { chunk_index: 100_000, ..valid.clone() },
+        StoredChunk { source: "".into(), ..valid.clone() },
+        StoredChunk { source: "a\0b".into(), ..valid.clone() },
+        StoredChunk { source: "a".repeat(2049), ..valid.clone() },
+        StoredChunk { text: "".into(), ..valid.clone() },
+        StoredChunk { text: "a\0b".into(), ..valid.clone() },
+        StoredChunk { text: "a".repeat(2049), ..valid.clone() },
+    ];
+    let store = Arc::new(MemoryVectorStore::default());
+    let answerer = Arc::new(RecordingAnswerer::default());
+    let mut embeddings = std::collections::HashMap::new();
+    embeddings.insert("keyword".to_owned(), Arc::new(KeywordEmbedder) as Arc<dyn EmbeddingProvider>);
+    let mut answers = std::collections::HashMap::new();
+    answers.insert("recording".to_owned(), answerer.clone() as Arc<dyn AnswerProvider>);
+    let engine = RagEngine::new(vec![corpus()], embeddings, answers, store.clone(), Arc::new(OwnerAuthorizer)).unwrap();
+    for chunk in invalid {
+        store.replace_document(vec![chunk.clone()], 100, 100).await.unwrap();
+        assert!(matches!(
+            engine.search(SearchRequest { principal: "alice", corpus: "manuals", query: "alpha", top_k: 1, min_score: None }).await,
+            Err(RagError::Storage)
+        ));
+        assert!(matches!(
+            engine.answer(AnswerRequest { principal: "alice", corpus: "manuals", question: "alpha", top_k: 1, min_score: None }).await,
+            Err(RagError::Storage)
+        ));
+        store.delete_document("manuals", "alice", &chunk.document_id).await.unwrap();
+    }
+    assert!(answerer.0.lock().unwrap().is_empty());
+    store.replace_document(vec![valid], 100, 100).await.unwrap();
+    assert!(engine.answer(AnswerRequest { principal: "alice", corpus: "manuals", question: "alpha", top_k: 1, min_score: None }).await.is_ok());
+    assert_eq!(answerer.0.lock().unwrap().len(), 1);
+}
