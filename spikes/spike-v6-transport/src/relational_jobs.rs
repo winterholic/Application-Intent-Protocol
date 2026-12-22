@@ -156,8 +156,8 @@ pub fn retryable_native_journal_result(result: &Value) -> bool {
 /// SQL predicates for unsettled effects, with fixed aliases e (effect) and j
 /// (owning job). Expired terminal receipts may have been legitimately pruned;
 /// they cannot be redriven. Uncertain PENDING/UNKNOWN states remain visible.
-pub const PG_UNSETTLED_EFFECT: &str = "(e.state IN ('PENDING','UNKNOWN') OR ((j.result_expires_at IS NULL OR j.result_expires_at>clock_timestamp()) AND (e.state='SUCCEEDED' AND e.result IS NULL OR e.state='FAILED' AND (e.result IS NULL OR jsonb_typeof(e.result->'code') IS DISTINCT FROM 'string' OR length(e.result->>'code')=0))))";
-pub const MYSQL_UNSETTLED_EFFECT: &str = "(e.state IN ('PENDING','UNKNOWN') OR ((j.result_expires_at IS NULL OR j.result_expires_at>UTC_TIMESTAMP(6)) AND (e.state='SUCCEEDED' AND e.result IS NULL OR e.state='FAILED' AND (e.result IS NULL OR COALESCE(JSON_TYPE(JSON_EXTRACT(e.result,'$.code')),'')<>'STRING' OR OCTET_LENGTH(JSON_UNQUOTE(JSON_EXTRACT(e.result,'$.code')))=0))))";
+pub const PG_UNSETTLED_EFFECT: &str = "(e.state IN ('PENDING','UNKNOWN') OR ((j.result_expires_at IS NULL OR j.result_expires_at>clock_timestamp()) AND (e.state='SUCCEEDED' AND e.result IS NULL OR e.state='FAILED' AND (e.result IS NULL OR jsonb_typeof(e.result->'code') IS DISTINCT FROM 'string' OR length(e.result->>'code')=0 OR e.result->>'code' IN ('WIRE.EFFECT_UNKNOWN','WIRE.COMMIT_UNKNOWN','WIRE.CANCELLATION_UNCONFIRMED')))))";
+pub const MYSQL_UNSETTLED_EFFECT: &str = "(e.state IN ('PENDING','UNKNOWN') OR ((j.result_expires_at IS NULL OR j.result_expires_at>UTC_TIMESTAMP(6)) AND (e.state='SUCCEEDED' AND e.result IS NULL OR e.state='FAILED' AND (e.result IS NULL OR COALESCE(JSON_TYPE(JSON_EXTRACT(e.result,'$.code')),'')<>'STRING' OR OCTET_LENGTH(JSON_UNQUOTE(JSON_EXTRACT(e.result,'$.code')))=0 OR CAST(JSON_UNQUOTE(JSON_EXTRACT(e.result,'$.code')) AS BINARY) IN ('WIRE.EFFECT_UNKNOWN','WIRE.COMMIT_UNKNOWN','WIRE.CANCELLATION_UNCONFIRMED')))))";
 
 /// Report the same terminal uncertainty on both relational providers. A
 /// cancellation request with unsettled effects cannot confirm cancellation;
@@ -182,12 +182,13 @@ pub fn project_unsettled_run(run: &mut aip_execution::Run, cancelling: bool) {
 
 /// A terminal effect journal row must contain an actual receipt. SQL NULL is
 /// distinct from an acknowledged JSON null output. A failed receipt must carry
-/// a nonempty code; corrupt storage is not a known business rejection.
+/// a nonempty, settled code; a contradictory uncertainty code is not a
+/// known business rejection even if the stored state says FAILED.
 pub fn checked_effect_receipt(state: &str, result: Option<Value>) -> Result<Value, &'static str> {
     let result = result.ok_or("WIRE.EFFECT_UNKNOWN")?;
     match state {
         "SUCCEEDED" => Ok(result),
-        "FAILED" if result.get("code").and_then(Value::as_str).is_some_and(|code| !code.is_empty()) => Ok(result),
+        "FAILED" if result.get("code").and_then(Value::as_str).is_some_and(|code| !code.is_empty() && nested_unresolved_code(code).is_none()) => Ok(result),
         _ => Err("WIRE.EFFECT_UNKNOWN"),
     }
 }
@@ -204,6 +205,10 @@ mod effect_receipt_tests {
         }
         for value in [json!(null), json!([]), json!({}), json!({"code":false}), json!({"code":""})] {
             assert_eq!(checked_effect_receipt("FAILED", Some(value)), Err("WIRE.EFFECT_UNKNOWN"));
+        }
+        for code in ["WIRE.EFFECT_UNKNOWN", "WIRE.COMMIT_UNKNOWN", "WIRE.CANCELLATION_UNCONFIRMED"] {
+            assert_eq!(checked_effect_receipt("FAILED", Some(json!({"code":code}))), Err("WIRE.EFFECT_UNKNOWN"));
+            assert_eq!(checked_effect_receipt("FAILED", Some(json!({"code":code,"retryableHttp":true}))), Err("WIRE.EFFECT_UNKNOWN"));
         }
         for state in ["UNKNOWN", "PENDING", "INVALID"] {
             assert_eq!(checked_effect_receipt(state, Some(json!({}))), Err("WIRE.EFFECT_UNKNOWN"));
@@ -228,6 +233,12 @@ mod effect_receipt_tests {
             ("FAILED", Some(json!({"code":false})), false, true),
             ("FAILED", Some(json!({"code":""})), false, true),
             ("FAILED", Some(json!({"code":"WIRE.BAD_VALUE"})), false, false),
+            ("FAILED", Some(json!({"code":"WIRE.EFFECT_UNKNOWN"})), false, true),
+            ("FAILED", Some(json!({"code":"WIRE.COMMIT_UNKNOWN"})), false, true),
+            ("FAILED", Some(json!({"code":"WIRE.CANCELLATION_UNCONFIRMED"})), false, true),
+            ("FAILED", Some(json!({"code":"WIRE.EFFECT_UNKNOWN","retryableHttp":true})), false, true),
+            ("FAILED", Some(json!({"code":"wire.effect_unknown"})), false, false),
+            ("FAILED", Some(json!({"code":"WIRE.EFFECT_UNKNOWN"})), true, false),
             ("SUCCEEDED", None, true, false),
             ("FAILED", None, true, false),
         ] {

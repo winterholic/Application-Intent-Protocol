@@ -2305,6 +2305,10 @@ mod tests {
             assert_eq!(super::decode_effect_receipt(state, Some("{")), Err("WIRE.EFFECT_UNKNOWN"));
         }
         assert_eq!(super::decode_effect_receipt("FAILED", Some("{}")), Err("WIRE.EFFECT_UNKNOWN"));
+        for code in ["WIRE.EFFECT_UNKNOWN", "WIRE.COMMIT_UNKNOWN", "WIRE.CANCELLATION_UNCONFIRMED"] {
+            let receipt = serde_json::json!({"code":code}).to_string();
+            assert_eq!(super::decode_effect_receipt("FAILED", Some(&receipt)), Err("WIRE.EFFECT_UNKNOWN"));
+        }
         assert_eq!(
             super::decode_effect_receipt("FAILED", Some(r#"{"code":"WIRE.DELIVERY_FAILED","retryableHttp":true}"#)),
             Ok(serde_json::json!({"code":"WIRE.DELIVERY_FAILED","retryableHttp":true}))
@@ -3638,6 +3642,12 @@ operation job notifyJob {
             ("FAILED", Some(r#"{"code":false}"#), false, true),
             ("FAILED", Some(r#"{"code":""}"#), false, true),
             ("FAILED", Some(r#"{"code":"WIRE.BAD_VALUE"}"#), false, false),
+            ("FAILED", Some(r#"{"code":"WIRE.EFFECT_UNKNOWN"}"#), false, true),
+            ("FAILED", Some(r#"{"code":"WIRE.COMMIT_UNKNOWN"}"#), false, true),
+            ("FAILED", Some(r#"{"code":"WIRE.CANCELLATION_UNCONFIRMED"}"#), false, true),
+            ("FAILED", Some(r#"{"code":"WIRE.EFFECT_UNKNOWN","retryableHttp":true}"#), false, true),
+            ("FAILED", Some(r#"{"code":"wire.effect_unknown"}"#), false, false),
+            ("FAILED", Some(r#"{"code":"WIRE.EFFECT_UNKNOWN"}"#), true, false),
             ("SUCCEEDED", None, true, false),
             ("FAILED", None, true, false),
         ] {
@@ -3665,6 +3675,17 @@ operation job notifyJob {
             .await
             .unwrap();
         assert_eq!(host.dispatch("http", "mail", &call).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");
+        for code in ["WIRE.EFFECT_UNKNOWN", "WIRE.COMMIT_UNKNOWN", "WIRE.CANCELLATION_UNCONFIRMED"] {
+            let receipt = json!({"code":code,"retryableHttp":true}).to_string();
+            setup
+                .exec_drop(
+                    format!("UPDATE `{meta}`.aip_effects SET state='FAILED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=?"),
+                    (&receipt, lease.run_id.to_string(), &welcome_effect),
+                )
+                .await
+                .unwrap();
+            assert_eq!(host.dispatch("http", "mail", &call).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");
+        }
         assert_eq!(requests.load(Ordering::SeqCst), before + 4, "corrupted receipts never authorize another provider call");
 
         // The lease is checked when the answer is recorded: a recovered attempt cannot be written by the old one.
