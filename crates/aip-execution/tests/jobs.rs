@@ -668,6 +668,6 @@ async fn incompatible_job_metadata_is_not_a_success_or_worker_lease() {
     assert!(matches!(store.status(&db.client, &run.id, OWNER).await, Err(Error::Database(_))));
     assert!(matches!(store.list(&db.client, None, None, 10).await, Err(Error::Database(_))));
     assert_eq!(store.status(&db.client, &run.id, "other-owner").await.unwrap(), None);
-    db.client.batch_execute(&format!("ALTER TABLE {0}.aip_jobs DROP CONSTRAINT aip_jobs_actor_id_check; ALTER TABLE {0}.aip_jobs ALTER COLUMN actor_id TYPE text USING actor_id::text", db.schema)).await.unwrap();
+    db.client.batch_execute(&format!("ALTER TABLE {0}.aip_jobs ALTER COLUMN error TYPE text USING error::text; ALTER TABLE {0}.aip_jobs DROP CONSTRAINT aip_jobs_actor_id_check; ALTER TABLE {0}.aip_jobs ALTER COLUMN actor_id TYPE text USING actor_id::text", db.schema)).await.unwrap();
     assert!(matches!(store.claim(&db.client, "worker").await, Err(Error::Database(_))));
 }
