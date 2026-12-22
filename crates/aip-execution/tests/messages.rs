@@ -482,3 +482,17 @@ async fn publication_lease_budget_uses_database_expiry_and_exact_claim_identity(
     ).await.unwrap();
     assert_eq!(store.remaining_lease_ms(&db.client, &lease).await.unwrap(), None);
 }
+
+#[tokio::test]
+async fn invalid_jsonb_payload_does_not_poison_queue_or_consume_key() {
+    let db = Db::new().await;
+    let store = db.store();
+    for payload in [json!({"nested":["a\0b"]}), json!({"bad\0key":1})] {
+        assert_eq!(store.enqueue(&db.client, message("jobs", "same-key", payload)).await, Err(Error::InvalidMessage));
+    }
+    let accepted = store.enqueue(&db.client, message("jobs", "same-key", json!({"text":"\\u0000"}))).await.unwrap();
+    let lease = store.claim(&db.client, OWNER, "jobs", "worker", 30_000).await.unwrap().unwrap();
+    assert_eq!(lease.id, accepted.id);
+    assert_eq!(lease.deliveries, 1);
+    assert!(store.ack(&db.client, &lease).await.unwrap());
+}
