@@ -107,28 +107,31 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
     expiryTimer = undefined;
   };
   const removeAbort = () => signal?.removeEventListener("abort", onAbort);
-  const close = () => {
-    if (closed) return;
+  const finish = () => {
+    if (closed) return false;
     closed = true;
     clearTimers();
     removeAbort();
-    socket.close(1000, "client closed");
+    return true;
+  };
+  const close = () => {
+    if (finish()) socket.close(1000, "client closed");
   };
   const stale = (code: string) => {
-    if (closed) return;
-    closed = true;
-    clearTimers();
-    removeAbort();
+    if (!finish()) return;
     try { onSessionStale?.(code); } finally { socket.close(1008, code); }
   };
   const onAbort = () => close();
   signal?.addEventListener("abort", onAbort, { once: true });
   const fail = (code: string, message = code) => {
-    if (closed) return;
-    try { report(code, message); } finally { close(); }
+    // Mark terminal before user callbacks, which may synchronously reenter.
+    if (!finish()) return;
+    try { report(code, message); } finally { socket.close(1000, "client closed"); }
   };
   const active = () => {
     if (closed) return false;
+    // The exposed native socket can be closed before its close event arrives.
+    if (socket.readyState >= 2) { finish(); return false; }
     if (signal?.aborted) { close(); return false; }
     if (sessionExpiresAtMs <= Date.now()) { stale("WIRE.TOKEN_EXPIRED"); return false; }
     return true;
@@ -236,11 +239,9 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
     drain();
   });
   socket.addEventListener("error", () => fail("CLIENT.NETWORK_ERROR", "WebSocket 연결 오류"));
-  socket.addEventListener("close", () => {
-    closed = true;
-    clearTimers();
-    removeAbort();
-  }, { once: true });
+  socket.addEventListener("close", finish, { once: true });
 
+  // A supplied WebSocket constructor may have aborted the signal synchronously.
+  active();
   return Object.freeze({ socket, get lastCursor() { return cursor; }, close });
 }
