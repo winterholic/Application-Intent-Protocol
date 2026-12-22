@@ -208,28 +208,44 @@ impl Params {
                 msg: "MySQL decimal parameter is outside the exact supported numeric domain".into(),
             });
         }
-        Ok(self.finish(sql))
+        self.finish_markers(sql)
     }
 
     /// Low-level SQL assembly. Execution paths use finish_checked.
     pub fn finish(self, sql: String) -> (String, Vec<Option<String>>) {
+        self.finish_markers(sql).expect("valid internal binding markers")
+    }
+
+    fn finish_markers(self, sql: String) -> Result<(String, Vec<Option<String>>), crate::plan::Reject> {
         if self.dialect == Dialect::Postgres {
-            return (sql, self.values);
+            return Ok((sql, self.values));
         }
+        let invalid = || crate::plan::Reject { code: "WIRE.INTERNAL", msg: "invalid SQL binding marker".into() };
         let mut out = String::with_capacity(sql.len());
         let mut ordered = Vec::new();
         let mut rest = sql.as_str();
         while let Some(open) = rest.find(MARK_OPEN) {
+            if rest[..open].contains(MARK_CLOSE) {
+                return Err(invalid());
+            }
             out.push_str(&rest[..open]);
             let after = &rest[open + MARK_OPEN.len_utf8()..];
-            let close = after.find(MARK_CLOSE).expect("바인딩 표지가 닫혀 있음");
-            let n: usize = after[..close].parse().expect("바인딩 표지 번호");
-            ordered.push(self.values[n - 1].clone());
+            let close = after.find(MARK_CLOSE).ok_or_else(invalid)?;
+            let digits = &after[..close];
+            if digits.is_empty() || digits.starts_with('0') || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Err(invalid());
+            }
+            let n = digits.parse::<usize>().map_err(|_| invalid())?;
+            let value = self.values.get(n.checked_sub(1).ok_or_else(invalid)?).ok_or_else(invalid)?;
+            ordered.push(value.clone());
             out.push('?');
             rest = &after[close + MARK_CLOSE.len_utf8()..];
         }
+        if rest.contains(MARK_CLOSE) {
+            return Err(invalid());
+        }
         out.push_str(rest);
-        (out, ordered)
+        Ok((out, ordered))
     }
 }
 
@@ -1166,5 +1182,38 @@ mod mysql_exact_decimal_tests {
         let mut pg = Params::new(Dialect::Postgres);
         let mark = pg.bind(Some(over_scale), "numeric");
         assert!(pg.finish_checked(format!("SELECT {mark}")).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod checked_binding_marker_tests {
+    use super::*;
+
+    #[test]
+    fn malformed_mysql_binding_markers_are_rejected_without_panicking() {
+        for marker in [
+            format!("{MARK_OPEN}1"),
+            format!("{MARK_OPEN}0{MARK_CLOSE}"),
+            format!("{MARK_OPEN}01{MARK_CLOSE}"),
+            format!("{MARK_OPEN}+1{MARK_CLOSE}"),
+            format!("{MARK_OPEN}2{MARK_CLOSE}"),
+            format!("{MARK_OPEN}{MARK_OPEN}1{MARK_CLOSE}"),
+            format!("{MARK_CLOSE}"),
+            format!("{MARK_OPEN}99999999999999999999999999999999999999{MARK_CLOSE}"),
+        ] {
+            let mut params = Params::new(Dialect::MySql);
+            params.bind(Some("safe".into()), "text");
+            assert_eq!(params.finish_checked(format!("SELECT {marker}")).unwrap_err().code, "WIRE.INTERNAL");
+        }
+    }
+
+    #[test]
+    fn valid_binding_markers_preserve_order_repetition_and_literal_parameter_bytes() {
+        let mut params = Params::new(Dialect::MySql);
+        let first = params.bind(Some(format!("literal{MARK_OPEN}9{MARK_CLOSE}")), "text");
+        let second = params.bind(None, "text");
+        let (sql, values) = params.finish_checked(format!("SELECT {second}, {first}, {second}")).unwrap();
+        assert_eq!(sql, "SELECT ?, ?, ?");
+        assert_eq!(values, vec![None, Some(format!("literal{MARK_OPEN}9{MARK_CLOSE}")), None]);
     }
 }
