@@ -3284,7 +3284,9 @@ impl<'a> Ctx<'a> {
                     self.d("DEF.ACCESS_TARGET_NOT_EXPOSED", format!("쓰기 access `{rn}.{tn}`는 공개된 전이(expose apply)여야 함"), x.span);
                     continue;
                 }
-                acc.insert(format!("{rn}.{tn}"), json!("transition"));
+                if acc.insert(format!("{rn}.{tn}"), json!("transition")).is_some() {
+                    self.d("DEF.DUPLICATE", format!("capability `{rn}.{tn}` 중복 선언"), x.span);
+                }
             }
             let mut contract = json!({
                 "kind": "write", "input": ij, "output": oj, "access": acc, "effect": x.effect,
@@ -3352,7 +3354,9 @@ impl<'a> Ctx<'a> {
                     _ => self.d("DEF.EXT_INPUT_UNBOUND", format!("`{rn}.{an}`의 입력 `{pn}`을 extension 입력에서 같은 타입으로 받지 않음"), x.span),
                 }
             }
-            binding.insert(format!("{rn}.{an}"), Value::Object(b));
+            if binding.insert(format!("{rn}.{an}"), Value::Object(b)).is_some() {
+                self.d("DEF.DUPLICATE", format!("capability `{rn}.{an}` 중복 선언"), x.span);
+            }
         }
         let mut contract = json!({
             "kind": x.kind, "input": ij, "output": oj, "access": binding, "effect": x.effect,
