@@ -83,3 +83,13 @@ export async function collectWindow(input, ctx) {
   // Report this effect's receipt, not another collector's later checkpoint.
   return { changed: receipt.changed.length, cursor: input.cursor, collected: input.collected, version: input.version + 1 };
 }
+
+export async function normalizeDocument(input, ctx) {
+  const bytes = Buffer.from(input.text.replace(/\r\n?/g, "\n"), "utf8");
+  const file = await ctx.files.put("documents", {
+    name: "normalized.txt", mediaType: "text/plain", base64: bytes.toString("base64"),
+  }, "document-v1");
+  const receipt = await ctx.events.publish("documentReady", "ready-v1", { fileId: file.id, bytes: bytes.length });
+  if (ctx.job.attempt === 1) process.exit(1);
+  return { fileId: file.id, cursor: receipt.cursor, bytes: bytes.length };
+}
