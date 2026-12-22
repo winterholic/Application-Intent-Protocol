@@ -671,3 +671,27 @@ async fn incompatible_job_metadata_is_not_a_success_or_worker_lease() {
     db.client.batch_execute(&format!("ALTER TABLE {0}.aip_jobs ALTER COLUMN error TYPE text USING error::text; ALTER TABLE {0}.aip_jobs DROP CONSTRAINT aip_jobs_actor_id_check; ALTER TABLE {0}.aip_jobs ALTER COLUMN actor_id TYPE text USING actor_id::text", db.schema)).await.unwrap();
     assert!(matches!(store.claim(&db.client, "worker").await, Err(Error::Database(_))));
 }
+
+#[tokio::test]
+async fn postgres_incompatible_job_input_and_output_are_deterministic_refusals() {
+    let db = Db::new().await;
+    let store = db.store();
+    for input in [json!({"nested":["a\0b"]}), json!({"nested":{"bad\0key":1}})] {
+        assert_eq!(store.enqueue(&db.client, new_run("same-key", input)).await, Err(Error::InvalidRun));
+    }
+    let mut invalid_grant = new_run("same-key", json!({}));
+    invalid_grant.grant = json!({"scope":"bad\0grant"});
+    assert_eq!(store.enqueue(&db.client, invalid_grant).await, Err(Error::InvalidRun));
+    let run = store.enqueue(&db.client, new_run("same-key", json!({"literal":"\\u0000"}))).await.unwrap();
+    assert_eq!(store.claim(&db.client, "worker\0bad").await, Err(Error::InvalidRun));
+    let lease = store.claim(&db.client, "worker-a").await.unwrap().unwrap();
+    assert_eq!(store.finish(&db.client, &lease, json!({"result":"bad\0value"})).await, Err(Error::InvalidRun));
+    assert!(store.check_lease(&db.client, &lease).await.unwrap());
+    assert_eq!(store.status(&db.client, &run.id, OWNER).await.unwrap().unwrap().attempt, 1);
+    assert!(store.fail(&db.client, &lease, "WIRE.OUTPUT_INVALID").await.unwrap());
+    assert!(store.claim(&db.client, "worker-b").await.unwrap().is_none());
+    let terminal = store.status(&db.client, &run.id, OWNER).await.unwrap().unwrap();
+    assert_eq!(terminal.state, "FAILED");
+    assert_eq!(terminal.error.as_deref(), Some("WIRE.OUTPUT_INVALID"));
+    assert_eq!(terminal.attempt, 1);
+}
