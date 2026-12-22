@@ -790,3 +790,26 @@ test("unsafe checksum file names are rejected during manifest validation", t => 
   assert.equal(result.status, 1);
   assert.equal(JSON.parse(result.stderr).code, "UNSAFE_FILENAME");
 });
+
+test("config template checks decoded credentials and private keys without echoing their values", t => {
+  const root = mkdtempSync(join(tmpdir(), "aip-manifest-test-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const app = createFixtureApp1(root);
+  const path = join(app, "aip.app.json");
+  const config = join(app, JSON.parse(readFileSync(path, "utf8")).config_template);
+  for (const input of [
+    '{"nested":{"url":"postgres\\u003a\\u002f\\u002foperator\\u003aPRIVATE_MARKER\\u0040localhost/db"}}',
+    '{"nested":{"material":"\\u002d----BEGIN OPENSSH PRIVATE KEY-----\\nPRIVATE_MARKER"}}',
+    '{"PRIVATE_MARKER":{"password":"secret-value"}}',
+  ]) {
+    writeFileSync(config, input);
+    const result = runCommand(process.execPath, [manifestScript, path]);
+    assert.equal(result.status, 1);
+    assert.equal(JSON.parse(result.stderr).code, "CREDENTIAL_LEAK");
+    assert.ok(!result.stderr.includes("PRIVATE_MARKER"));
+  }
+  writeFileSync(config, Buffer.concat([Buffer.from('{"label":"'), Buffer.from([0xff]), Buffer.from('"}')]));
+  const invalid = runCommand(process.execPath, [manifestScript, path]);
+  assert.equal(invalid.status, 1);
+  assert.equal(JSON.parse(invalid.stderr).code, "BAD_MANIFEST");
+});

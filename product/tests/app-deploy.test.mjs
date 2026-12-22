@@ -257,3 +257,23 @@ test("an inherited DB environment entry does not satisfy preflight", async t => 
   const env = Object.create(f.environment);
   await assert.rejects(module.prepareCommand({root:f.root, action:"plan", config:f.configPath}, env), {code:"ENV_MISSING"});
 });
+
+test("operator config rejects invalid UTF-8 and newline-bearing environment names", async t => {
+  const f = await fixture(t);
+  await writeFile(f.configPath, Buffer.concat([Buffer.from('{"label":"'), Buffer.from([0xff]), Buffer.from('"}')]));
+  await assert.rejects(module.prepareCommand({root:f.root, action:"plan", config:f.configPath}, f.environment), {code:"BAD_JSON"});
+  f.config.migrate_database_url_env += "\n";
+  f.environment[f.config.migrate_database_url_env] = "fixture";
+  await writeFile(f.configPath, JSON.stringify(f.config));
+  await assert.rejects(module.prepareCommand({root:f.root, action:"plan", config:f.configPath}, f.environment), {code:"BAD_CONFIG"});
+});
+
+test("contract digest metadata must be a string, not a coercible array", async t => {
+  const f = await fixture(t);
+  f.contract.contractDigest = [f.contract.contractDigest];
+  f.build.contract_digest = f.contract.contractDigest;
+  await f.put("APP_CONTRACT.json", f.contract);
+  await f.put("BUILD.json", f.build);
+  await f.seal();
+  await assert.rejects(module.verifyPackage(f.root), {code:"PACKAGE_METADATA"});
+});

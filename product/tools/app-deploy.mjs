@@ -41,7 +41,7 @@ function safePath(root, name) {
   return join(root, name);
 }
 async function json(path) {
-  try { return JSON.parse(await readFile(path, "utf8")); }
+  try { return JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await readFile(path))); }
   catch { fail("BAD_JSON", "필수 JSON 파일을 읽을 수 없습니다"); }
 }
 async function inventory(root, prefix = "") {
@@ -61,8 +61,8 @@ async function inventory(root, prefix = "") {
 // alone do not detect a package assembled from inconsistent build/app artifacts.
 function verifyContractMetadata(contract, build, sums) {
   const app = contract.app;
-  if (!/^[a-f0-9]{64}$/u.test(contract.contractDigest ?? "") ||
-      !/^[a-f0-9]{64}$/u.test(build.binary_sha256 ?? "") ||
+  if (typeof contract.contractDigest !== "string" || !/^[a-f0-9]{64}$/u.test(contract.contractDigest) || contract.contractDigest.length !== 64 ||
+      typeof build.binary_sha256 !== "string" || !/^[a-f0-9]{64}$/u.test(build.binary_sha256) || build.binary_sha256.length !== 64 ||
       build.binary_sha256 !== sums.get("bin/aip") ||
       !Array.isArray(contract.files) || contract.files.length === 0) {
     fail("PACKAGE_METADATA", "빌드 또는 앱 입력 digest가 일치하지 않습니다");
@@ -202,7 +202,7 @@ export async function installPackage(input, output) {
 }
 
 function noSecrets(value) {
-  if (typeof value === "string" && (/-----BEGIN [A-Z ]*PRIVATE KEY-----/u.test(value) || /[a-zA-Z0-9+.-]+:\/\/[^\s/:]+:[^\s@]+@/u.test(value))) fail("CONFIG_SECRET", "설정의 비밀은 환경 변수로 주입하십시오");
+  if (typeof value === "string" && (/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/u.test(value) || /[a-zA-Z0-9+.-]+:\/\/[^\s/:]+:[^\s@]+@/u.test(value))) fail("CONFIG_SECRET", "설정의 비밀은 환경 변수로 주입하십시오");
   if (value && typeof value === "object") for (const [key, item] of Object.entries(value)) {
     if (/^(password|secret|token|credential|api_key)$/iu.test(key) && item) fail("CONFIG_SECRET", "설정의 비밀은 환경 변수로 주입하십시오");
     noSecrets(item);
@@ -215,7 +215,7 @@ function listenAddress(listen) {
 }
 function requireEnv(config, migration, environment) {
   const name = migration ? config.migrate_database_url_env ?? config.database_url_env : config.database_url_env;
-  if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/u.test(name)) fail("BAD_CONFIG", "DB 환경 변수 이름을 명시하십시오");
+  if (typeof name !== "string" || /^[A-Za-z_][A-Za-z0-9_]*$/u.exec(name)?.[0] !== name) fail("BAD_CONFIG", "DB 환경 변수 이름을 명시하십시오");
   if (!Object.hasOwn(environment, name) || typeof environment[name] !== "string" || !environment[name].trim()) fail("ENV_MISSING", "필수 DB 환경 변수가 없습니다 (값은 출력하지 않음)");
 }
 function executable(program, args) {

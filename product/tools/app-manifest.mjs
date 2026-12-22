@@ -48,7 +48,8 @@ const DISALLOWED_FILE_PATTERNS = [
   /^target$/u,
 ];
 
-const CREDENTIAL_URL_PATTERN = /[a-zA-Z0-9+.-]+:\/\/[^:]+:[^@]+@/u;
+const CREDENTIAL_URL_PATTERN = /[a-zA-Z0-9+.-]+:\/\/[^\s/:]+:[^\s@]+@/u;
+const PRIVATE_KEY_PATTERN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/u;
 
 function fail(code, message, stage = "manifest") {
   throw new ManifestFailure(code, message, stage);
@@ -113,24 +114,17 @@ async function fileDigest(filePath) {
 }
 
 function validateConfigTemplate(configObj, configText) {
-  if (CREDENTIAL_URL_PATTERN.test(configText)) {
-    fail("CREDENTIAL_LEAK", "config_template에 자격 증명(URL 내 비밀번호)이 포함되어 있습니다. 환경 변수 이름을 사용하십시오.", "security");
-  }
+  const reject = () => fail("CREDENTIAL_LEAK", "config_template에 자격 증명이 포함되어 있습니다. 환경 변수 이름을 사용하십시오.", "security");
+  if (CREDENTIAL_URL_PATTERN.test(configText) || PRIVATE_KEY_PATTERN.test(configText)) reject();
 
-  const inspect = (value, path = "") => {
+  const inspect = value => {
+    if (typeof value === "string" && (CREDENTIAL_URL_PATTERN.test(value) || PRIVATE_KEY_PATTERN.test(value))) reject();
     if (value && typeof value === "object") {
       for (const [k, v] of Object.entries(value)) {
         const lowerKey = k.toLowerCase();
-        if (
-          ["password", "secret", "token", "credential", "api_key"].includes(lowerKey) &&
-          typeof v === "string" &&
-          v.trim() &&
-          !lowerKey.endsWith("_env") &&
-          !v.startsWith("file:")
-        ) {
-          fail("CREDENTIAL_LEAK", `config_template의 ${path ? `${path}.` : ""}${k} 필드에 민감한 값이 하드코딩되어 있습니다`, "security");
-        }
-        inspect(v, path ? `${path}.${k}` : k);
+        if (["password", "secret", "token", "credential", "api_key"].includes(lowerKey) &&
+            typeof v === "string" && v.trim() && !v.startsWith("file:")) reject();
+        inspect(v);
       }
     }
   };
@@ -539,9 +533,10 @@ export async function loadAndValidateAppManifest(targetPath) {
     if (!configInfo.exists || !configInfo.isFile) {
       fail("CONFIG_TEMPLATE_MISSING", `config_template 파일을 찾을 수 없습니다: ${manifest.config_template}`, "config");
     }
-    const configRaw = await readFile(configInfo.resolved, "utf8");
-    let configObj;
+    const configBytes = await readFile(configInfo.resolved);
+    let configRaw, configObj;
     try {
+      configRaw = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(configBytes);
       configObj = JSON.parse(configRaw);
     } catch {
       fail("BAD_MANIFEST", "config_template 파일의 JSON 형식이 올바르지 않습니다", "config");
@@ -551,7 +546,7 @@ export async function loadAndValidateAppManifest(targetPath) {
     }
     validateConfigTemplate(configObj, configRaw);
 
-    const configDigest = createHash("sha256").update(configRaw).digest("hex");
+    const configDigest = createHash("sha256").update(configBytes).digest("hex");
     filesToTrack.push({
       role: "config_template",
       path: configInfo.rel.split(sep).join("/"),
