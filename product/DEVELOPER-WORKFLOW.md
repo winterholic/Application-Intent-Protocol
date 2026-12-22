@@ -47,6 +47,16 @@ aip service gen product/tests/fixtures/facereview-mysql/facereview.aip --wire de
 
 실제 API 실행은 [SDK](SDK.md), [EXECUTION](EXECUTION.md), [MANAGED-EXECUTION](MANAGED-EXECUTION.md)에 따라 격리된 테스트 배포에서 한다. 오류는 `aip explain-code WIRE.BAD_VALUE --json`으로 확인한다. 필수 검사를 끄거나 토큰·실제 사용자 데이터·미확정 쓰기를 새 key로 재전송하지 않는다.
 
+## 소비자 앱 검증의 계약 일치 조건
+
+기존 `product/tests/fixtures/expr-apps/run.mjs`는 TypeScript 생성 결과와 (Python 실행 단위이면) Python 생성 결과의 fingerprint 및 decimal Id wire를 일치시킨 뒤, 실제 serve 기동 응답에서도 같은 값을 확인한다. 불일치는 해당 실행 단위의 harness 실패이며, 시나리오 호출로 넘어가지 않는다. 기동 주소는 fixture가 요청한 IPv4 loopback의 유효 포트, 인증 표시는 jwt-access-token이어야 한다. 이는 테스트 토큰을 예상하지 않은 주소로 보내거나 다른 계약으로 실행한 결과를 증거로 채택하지 않기 위한 검사다. 실제 서버 구현의 진위, 권한 검사, live DB 동작 또는 정식 지원을 입증하는 것은 아니다.
+
+```sh
+node --test product/tests/fixtures/expr-apps/lib/evidence.test.mjs product/tests/fixtures/expr-apps/lib/service-process.test.mjs
+```
+
+위 두 시험은 PostgreSQL 없이 실행 가능하며, 실행기 증거 및 자식 프로세스 기동/정리 계약만 검증한다. 전체 앱 시나리오는 별도의 disposable PostgreSQL 환경과 빌드된 CLI가 필요하다.
+
 ## AI 작성·수정 평가
 
 동일한 시작 정의와 테스트 fixture를 두 개 이상의 에이전트에 제공한다. task별 acceptance를 고정한다: 공개 읽기 추가, 타입이 있는 수정, durable operation, 권한 실패. 각 agent는 check → catalog/explain → gen → 격리 실행 → diagnostics → 최소 수정 → 재실행 순서로 진행한다. 기록: CLI/SDK/agent revision, 최초 성공 여부, 수정 횟수, 실제 테스트 성공 수, 토큰 사용량(측정 가능한 경우), 실행 시간과 정책 실패. 성공률 또는 토큰 절감은 실제 비교 결과가 생긴 뒤에만 주장한다.
