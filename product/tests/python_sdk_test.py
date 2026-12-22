@@ -1284,6 +1284,23 @@ class PythonSdkTest(unittest.TestCase):
             self.assertNotIn("private", str(caught.exception))
             self.assertEqual(sum(path == route for path, _, _ in server.calls), 1)
 
+    def test_job_terminal_receipts_reject_contradictory_success_and_malformed_diagnostics(self):
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        run = {"id": "j1", "operation": "report", "state": "SUCCEEDED", "attempt": 1}
+        for bad in ({**run, "error": "WIRE.COMMIT_UNKNOWN"},
+                    *({**run, "state": "FAILED", "error": value} for value in ("", " \t", "bad\0code", "\ud800")),
+                    {**run, "operation": ""}):
+            server.script("/jobs/status", {"ok": True, "contractFingerprint": FP, "run": bad,
+                                          "requestId": "trace-job-123", "retry": "check-first"})
+            with self.assertRaises(AipError) as caught:
+                client.jobs.status("j1")
+            self.assertEqual((caught.exception.code, caught.exception.request_id, caught.exception.retry),
+                             ("CLIENT.PROTOCOL_ERROR", "trace-job-123", "check-first"))
+        for valid in ({**run, "error": None}, {**run, "state": "CANCELLED", "error": "WIRE.RETRY_LATER"}):
+            server.script("/jobs/status", {"ok": True, "contractFingerprint": FP, "run": valid})
+            self.assertEqual(client.jobs.status("j1"), valid)
+
     def test_managed_files_reject_bad_metadata_and_noncanonical_base64(self):
         server = FakeServer()
         client = connect("http://aip", "t1", FP, transport=server)
