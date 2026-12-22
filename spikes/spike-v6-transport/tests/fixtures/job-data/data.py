@@ -81,11 +81,13 @@ async def collectWindow(input, ctx):
              "filter": [{"field": "id", "op": "eq", "value": input["checkpoint"]}]}
     rows = (await ctx.data.read(query))["rows"]
     before = rows[0] if rows else None
+    if (before is not None and before["version"] == input["version"]
+            and (input["cursor"] <= before["cursor"] or input["collected"] < before["collected"])):
+        raise ctx.reject("BAD_WINDOW", "collection checkpoint must advance")
     receipt = await ctx.data.apply("CollectionCursor", "advance", [input["checkpoint"]], "advance-window",
                                    values={"cursor": input["cursor"], "collected": input["collected"]},
                                    expect={"version": input["version"]})
     if before is not None and before["version"] == input["version"]:
         os._exit(1)
-    after = (await ctx.data.read(query))["rows"][0]
-    return {"changed": len(receipt["changed"]), "cursor": after["cursor"],
-            "collected": after["collected"], "version": after["version"]}
+    return {"changed": len(receipt["changed"]), "cursor": input["cursor"],
+            "collected": input["collected"], "version": input["version"] + 1}
