@@ -1639,3 +1639,32 @@ mod cost_tests {
         assert_eq!(estimate(i64::MAX, 0, 0, 0, 0, 1), None);
     }
 }
+
+#[cfg(test)]
+mod operation_descriptor_tests {
+    use super::*;
+    use crate::id_wire::IdWire;
+
+    #[test]
+    fn malformed_or_duplicate_operation_input_descriptors_fail_closed() {
+        let caller = Caller { actor_id: None, now: "2026-12-23T00:00:00Z".into() };
+        for dialect in [Dialect::Postgres, Dialect::MySql] {
+            for declared in [
+                json!([null]),
+                json!([["x"]]),
+                json!([["x", 12, null]]),
+                json!([["", "Int", null]]),
+                json!([["x", "", null]]),
+                json!([["x", "Int", null], ["x", "Int", null]]),
+            ] {
+                let facts = json!({"resources":{},"operations":{"test":{"input":declared,"allow":{"lit":true}}}});
+                let input = if declared[0][0] == "x" { json!({"x":1}) } else { json!({}) };
+                let error = plan_operation_authorization_in(dialect, &facts, "test", &input, &caller, IdWire::Legacy)
+                    .err().expect("malformed descriptor must not authorize");
+                assert_eq!(error.code, "WIRE.INTERNAL");
+            }
+            let facts = json!({"resources":{},"operations":{"test":{"input":[["x","Int",null]],"allow":{"lit":true}}}});
+            assert!(plan_operation_authorization_in(dialect, &facts, "test", &json!({"x":1}), &caller, IdWire::Legacy).is_ok());
+        }
+    }
+}
