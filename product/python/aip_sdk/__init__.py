@@ -1070,7 +1070,8 @@ def _job_run(reply: dict, expected_id: Optional[str] = None, expected_operation:
             or ((require_state or require_typed_receipt or "state" in run or "status" in run)
                 and (not isinstance(state, str) or state not in _JOB_STATES))
             or ("state" in run and "status" in run and run["state"] != run["status"])
-            or (run.get("error") is not None and (not isinstance(run["error"], str) or len(run["error"]) > 256))
+            or (run.get("error") is not None and (not _job_text(run["error"]) or len(run["error"]) > 256))
+            or (state == "SUCCEEDED" and run.get("error") is not None)
             or ((require_typed_receipt or "attempt" in run)
                 and (type(run.get("attempt")) is not int or not 0 <= run["attempt"] <= (1 << 53) - 1))):
         raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job response", _request_id(reply), _retry(reply))
