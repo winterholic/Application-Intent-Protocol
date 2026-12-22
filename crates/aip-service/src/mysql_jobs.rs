@@ -392,7 +392,7 @@ impl MysqlJobs {
         let files = self.files()?;
         files.expire_owner(tx, owner).await.map_err(file_error)?;
         let (count, bytes, existing) = files.usage(tx, owner, bucket, name, object_key).await.map_err(file_error)?;
-        if !existing && (count >= 100 || bytes + size > 10 * 1024 * 1024) {
+        if !existing && (count >= 100 || bytes.saturating_add(size) > 10 * 1024 * 1024) {
             return Err("WIRE.QUOTA_EXCEEDED");
         }
         Ok(())
@@ -425,14 +425,14 @@ impl MysqlJobs {
                     )
                     .await
                     .map_err(db)?;
-                deadline.ok_or("WIRE.DB_UNAVAILABLE")? + 86_400
+                deadline.and_then(|value| value.checked_add(86_400)).ok_or("WIRE.DB_UNAVAILABLE")?
             }
             None => match self.files()?.expiry_of(tx, owner, bucket, name, &object_key).await.map_err(file_error)? {
                 Some(expires) => expires,
                 None => {
                     let now: Option<i64> =
                         tx.query_first("SELECT CAST(TIMESTAMPDIFF(SECOND,'1970-01-01 00:00:00',UTC_TIMESTAMP()) AS SIGNED)").await.map_err(db)?;
-                    now.ok_or("WIRE.DB_UNAVAILABLE")? + 86_400
+                    now.and_then(|value| value.checked_add(86_400)).ok_or("WIRE.DB_UNAVAILABLE")?
                 }
             },
         };
@@ -853,6 +853,9 @@ impl MysqlJobs {
                 .await
                 .map_err(db)?;
             let (total, active, bytes) = counts.ok_or("WIRE.DB_UNAVAILABLE")?;
+            if active < 0 || total < active || bytes < 0 {
+                return Err("WIRE.DB_UNAVAILABLE");
+            }
             // Trigger traffic is unbounded over time. A retained-history cap would silently stop every trigger that shares the
             // service principal, while the active and payload bounds still limit its load.
             if (trigger.is_none() && total >= 10_000) || active >= 100 || bytes.saturating_add(input.to_string().len() as i64) > 64 * 1024 * 1024 {
