@@ -1845,6 +1845,9 @@ async fn audit(config: Config, command: Audit) -> Result<Value, Value> {
 }
 
 fn operator_job_summary(run: &aip_execution::RunSummary, pending: i64, same_deployment: bool) -> Result<Value, Value> {
+    if pending < 0 {
+        return Err(error("JOBS_FAILED", "effect 집계 결과 오류"));
+    }
     let mut value = serde_json::to_value(run).map_err(|_| error("JOBS_FAILED", "결과 직렬화 실패"))?;
     value["unsettledEffects"] = json!(pending);
     // A retained FAILED row is not enough: retry refuses both an unresolved
@@ -1872,7 +1875,8 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
             .query_one(&format!("SELECT facts FROM {schema}.aip_migrate_meta WHERE singleton=true FOR SHARE"), &[])
             .await
             .map_err(|_| error("JOBS_FAILED", "배포 정의 조회 실패"))?
-            .get(0);
+            .try_get(0)
+            .map_err(|_| error("JOBS_FAILED", "배포 정의 형식 오류"))?;
         let jobs_table: bool = tx
             .query_one(
                 "SELECT to_regclass($1) IS NOT NULL AND to_regclass($2) IS NOT NULL",
@@ -1880,7 +1884,8 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
             )
             .await
             .map_err(|_| error("JOBS_FAILED", "job 테이블 확인 실패"))?
-            .get(0);
+            .try_get(0)
+            .map_err(|_| error("JOBS_FAILED", "job 테이블 확인 결과 오류"))?;
         if !jobs_table {
             return Err(error("JOBS_UNAVAILABLE", "이 배포에는 durable job이 없음"));
         }
@@ -1904,8 +1909,19 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
                     &format!("SELECT j.id::text,count(e.run_id),j.deployment_digest=$2 FROM {schema}.aip_jobs j LEFT JOIN {schema}.aip_effects e ON e.run_id=j.id AND {} WHERE j.id=ANY($1::text[]::uuid[]) GROUP BY j.id,j.deployment_digest", spike_v6_transport::relational_jobs::PG_UNSETTLED_EFFECT),
                     &[&ids, &deployment],
                 ).await.map_err(|_| error("JOBS_FAILED", "effect 조회 실패"))?;
-                let evidence: std::collections::HashMap<String, (i64, bool)> =
-                    rows.into_iter().map(|row| (row.get(0), (row.get(1), row.get(2)))).collect();
+                let mut evidence = std::collections::HashMap::<String, (i64, bool)>::with_capacity(rows.len());
+                for row in rows {
+                    let invalid = |_| error("JOBS_FAILED", "effect 조회 결과 형식 오류");
+                    let id: String = row.try_get(0).map_err(invalid)?;
+                    let pending: i64 = row.try_get(1).map_err(invalid)?;
+                    let same_deployment: bool = row.try_get(2).map_err(invalid)?;
+                    if pending < 0 || evidence.insert(id, (pending, same_deployment)).is_some() {
+                        return Err(error("JOBS_FAILED", "effect 집계 결과 오류"));
+                    }
+                }
+                if evidence.len() != runs.len() {
+                    return Err(error("JOBS_FAILED", "job 목록 조회 중 기록이 변경됨"));
+                }
                 let mut out = Vec::with_capacity(runs.len());
                 for run in runs {
                     let (pending, same_deployment) =
@@ -1928,7 +1944,15 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
                     return Err(error("JOB_NOT_FOUND", "job이 없음"));
                 }
                 // A redrive would hit the same uncertain provider call; the operator reconciles it first.
-                let pending: i64 = tx.query_one(&unsettled, &[&canonical]).await.map_err(|_| error("JOBS_FAILED", "effect 조회 실패"))?.get(0);
+                let pending: i64 = tx
+                    .query_one(&unsettled, &[&canonical])
+                    .await
+                    .map_err(|_| error("JOBS_FAILED", "effect 조회 실패"))?
+                    .try_get(0)
+                    .map_err(|_| error("JOBS_FAILED", "effect 집계 결과 오류"))?;
+                if pending < 0 {
+                    return Err(error("JOBS_FAILED", "effect 집계 결과 오류"));
+                }
                 if pending > 0 {
                     return Err(error("WIRE.EFFECT_UNKNOWN", "결과를 모르는 외부 효과가 있어 재처리하지 않음; provider에서 결과를 확인해야 함"));
                 }
@@ -3283,6 +3307,7 @@ mod audit_query_tests {
             redrivable: true,
         };
         assert_eq!(operator_job_summary(&run, 0, true).unwrap()["redrivable"], true);
+        assert_eq!(operator_job_summary(&run, -1, true).unwrap_err()["code"], "JOBS_FAILED");
         assert_eq!(operator_job_summary(&run, 1, true).unwrap()["redrivable"], false);
         assert_eq!(operator_job_summary(&run, 1, true).unwrap()["unsettledEffects"], 1);
         assert_eq!(operator_job_summary(&run, 0, false).unwrap()["redrivable"], false);
