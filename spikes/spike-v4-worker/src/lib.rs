@@ -430,8 +430,13 @@ impl Worker {
                 // A failed write_all can also leave a partial frame. Never reuse this worker.
                 if result.is_err() {
                     self.discard_protocol();
+                    return result;
                 }
-                return result;
+                // A ready write can win the timeout poll after the deadline.
+                // Do not keep using that worker or accept a late dispatch.
+                if Instant::now() < expires {
+                    return Ok(());
+                }
             }
         }
         // 취소된 write_all은 부분 JSON을 남길 수 있어 같은 protocol을 이어 쓰면 안 된다.
