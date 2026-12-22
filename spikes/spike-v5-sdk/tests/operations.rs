@@ -90,3 +90,23 @@ fn operation_bindings_preserve_uuid_identity_metadata_in_both_scopes() {
         }
     }
 }
+
+#[test]
+fn python_operation_helpers_distinguish_nullable_inputs_and_durable_submission() {
+    let source = format!(
+        "{}\noperation job deferred {{ input {{ text: Text? }} output {{ length: Int }} allow actor != null effect none deadline 2s implementation \"compute.length\" }}",
+        include_str!("../../spike-v6-transport/tests/fixtures/operations.aip")
+    );
+    let facts = load_str(&source, Form::A).unwrap().execution;
+    for wire in [IdWire::Legacy, IdWire::DecimalString, IdWire::SafeNumber] {
+        let generated = spike_v5_sdk::contract_module_python(&facts, wire);
+        assert!(generated.contains("\"optional\": Optional[int],"));
+        assert!(!generated.contains("\"optional\": NotRequired[Optional[int]]"));
+        assert!(generated.contains("\"text\": Optional[str],"));
+        assert!(generated.contains("def call_length(client: Client, input: LengthOperationInput) -> LengthOperationOutput:"));
+        assert!(generated.contains("def enqueue_deferred(client: Client, input: DeferredOperationInput, *, key: str, delay_ms: int = 0) -> JobRun:"));
+        assert!(generated.contains("client.jobs.enqueue(\"deferred\", dict(input), key=key, delay_ms=delay_ms)"));
+        assert!(!generated.contains("def call_deferred("));
+        assert!(generated.contains(&contract_fingerprint_with_all_extensions(&facts, wire)));
+    }
+}
