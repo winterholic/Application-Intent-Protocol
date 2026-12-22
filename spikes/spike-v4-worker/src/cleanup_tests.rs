@@ -159,3 +159,15 @@ async fn bwrap_stop_leaves_no_setsid_grandchild() {
     }
     assert_eq!(marker_processes(&marker), Vec::<String>::new(), "grandchild survived stop under bwrap");
 }
+
+#[tokio::test]
+async fn expired_dispatch_discards_worker_before_reuse() {
+    let dir = Dir::new();
+    let config = WorkerLaunchConfig { isolation: Isolation::None, ..WorkerLaunchConfig::default() };
+    let mut worker = Worker::try_start_configured(Lang::Python, &dir.0.to_string_lossy(), config).await.expect("worker starts");
+    let invoke = json!({"type":"invoke","invoke":1,"impl":"probe.run","input":{},"token":"fixture"});
+    let failure = worker.send_before(&invoke, Instant::now()).await.unwrap_err();
+    assert_eq!(failure.code, "WIRE.DEADLINE_EXCEEDED");
+    assert_eq!(worker.send(&invoke).await.unwrap_err().code, "WIRE.WORKER_FAILED");
+    worker.stop_checked().await.expect("worker exit must be observed");
+}
