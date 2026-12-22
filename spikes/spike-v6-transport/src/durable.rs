@@ -236,10 +236,11 @@ async fn guard(db: &tokio_postgres::Transaction<'_>, rt: &Runtime, grant: &Durab
         .query_opt(&format!("SELECT facts_digest,facts FROM {}.aip_migrate_meta WHERE singleton=true FOR SHARE", fence.schema), &[])
         .await
         .map_err(db_error)?;
-    if marker.as_ref().is_none_or(|r| r.get::<_, String>(0) != fence.expected_digest) {
+    let marker = marker.ok_or("WIRE.DEPLOYMENT_CHANGED")?;
+    if marker.try_get::<_, String>(0).map_err(db_error)? != fence.expected_digest {
         return Err("WIRE.DEPLOYMENT_CHANGED");
     }
-    let facts: Value = marker.unwrap().get(1);
+    let facts: Value = marker.try_get(1).map_err(db_error)?;
     if !spike_v2_read::external::matches(db, &facts).await.map_err(db_error)? {
         return Err("WIRE.DEPLOYMENT_CHANGED");
     }
@@ -250,19 +251,21 @@ async fn guard(db: &tokio_postgres::Transaction<'_>, rt: &Runtime, grant: &Durab
         )
         .await
         .map_err(db_error)?;
-    if !row.is_some_and(|r| {
-        r.get::<_, i64>(0) == grant.actor_id && r.get::<_, bool>(1) && r.get::<_, i64>(2) == grant.min_iat && grant.issued_at >= grant.min_iat
-    }) {
+    let row = row.ok_or("WIRE.UNAUTHENTICATED")?;
+    let actor: i64 = row.try_get(0).map_err(db_error)?;
+    let enabled: bool = row.try_get(1).map_err(db_error)?;
+    let min_iat: i64 = row.try_get(2).map_err(db_error)?;
+    if actor != grant.actor_id || !enabled || min_iat != grant.min_iat || grant.issued_at < grant.min_iat {
         return Err("WIRE.UNAUTHENTICATED");
     }
     Ok(())
 }
 async fn authorize(db: &impl GenericClient, facts: &Value, name: &str, input: &Value, actor: i64, wire: IdWire) -> Result<Caller> {
-    let now = db.query_one("SELECT clock_timestamp()::text", &[]).await.map_err(db_error)?.get(0);
+    let now = db.query_one("SELECT clock_timestamp()::text", &[]).await.map_err(db_error)?.try_get(0).map_err(db_error)?;
     let caller = Caller { actor_id: Some(actor), now };
     let plan = spike_v2_read::plan::plan_operation_authorization(facts, name, input, &caller, wire).map_err(|e| e.code)?;
     let params: Vec<&(dyn ToSql + Sync)> = plan.params.iter().map(|p| p as _).collect();
-    if !db.query_one(&plan.sql, &params).await.map_err(db_error)?.get::<_, bool>(0) {
+    if !db.query_one(&plan.sql, &params).await.map_err(db_error)?.try_get::<_, bool>(0).map_err(db_error)? {
         return Err("WIRE.ACCESS_DENIED");
     }
     Ok(caller)
@@ -582,14 +585,16 @@ async fn service_grant(db: &impl GenericClient, s: &str, principal: &crate::trig
         )
         .await
         .map_err(db_error)?
-        .filter(|row| row.get::<_, bool>(1))
         .ok_or("WIRE.PRINCIPAL_UNAVAILABLE")?;
+    if !row.try_get::<_, bool>(1).map_err(db_error)? {
+        return Err("WIRE.PRINCIPAL_UNAVAILABLE");
+    }
     Ok(DurablePrincipal {
         issuer: principal.issuer.clone(),
         subject: principal.subject.clone(),
-        actor_id: row.get(0),
-        min_iat: row.get(2),
-        issued_at: row.get(3),
+        actor_id: row.try_get(0).map_err(db_error)?,
+        min_iat: row.try_get(2).map_err(db_error)?,
+        issued_at: row.try_get(3).map_err(db_error)?,
     })
 }
 
@@ -633,7 +638,8 @@ async fn submit_as_service_marked(
             &format!("SELECT run_id::text FROM {infra}.aip_outbox_dispatch WHERE outbox_id=$1 AND (extract(epoch FROM outbox_created_at)*1000000)::bigint=$2"),
             &[&outbox_id, &created_us],
         ).await.map_err(db_error)?;
-        if receipt.as_ref().map(|row| row.get::<_, String>(0)).as_deref() != Some(run.id.as_str()) {
+        let receipt = receipt.as_ref().map(|row| row.try_get::<_, String>(0)).transpose().map_err(db_error)?;
+        if receipt.as_deref() != Some(run.id.as_str()) {
             return Err("WIRE.IDEMPOTENCY_MISMATCH");
         }
     }
@@ -1885,15 +1891,20 @@ async fn settle_attempt(
                 )
                 .await;
             let lifecycle = match eligibility {
-                Ok(Some(row)) => json!({
-                    "state":row.get::<_, String>(0),
-                    "epochMatches":row.get::<_, bool>(1),
-                    "workerMatches":row.get::<_, bool>(2),
-                    "ownerMatches":row.get::<_, bool>(3),
-                    "leaseLive":row.get::<_, bool>(4),
-                    "attemptLive":row.get::<_, bool>(5),
-                    "runLive":row.get::<_, bool>(6)
-                }),
+                Ok(Some(row)) => {
+                    let decode = || -> std::result::Result<Value, tokio_postgres::Error> {
+                        Ok(json!({
+                            "state":row.try_get::<_, String>(0)?,
+                            "epochMatches":row.try_get::<_, bool>(1)?,
+                            "workerMatches":row.try_get::<_, bool>(2)?,
+                            "ownerMatches":row.try_get::<_, bool>(3)?,
+                            "leaseLive":row.try_get::<_, bool>(4)?,
+                            "attemptLive":row.try_get::<_, bool>(5)?,
+                            "runLive":row.try_get::<_, bool>(6)?
+                        }))
+                    };
+                    decode().unwrap_or_else(|_| json!({"unavailable":true}))
+                },
                 Ok(None) => json!({"missing":true}),
                 Err(_) => json!({"unavailable":true}),
             };
@@ -2161,13 +2172,13 @@ impl Host {
             .map_err(db_error)?;
         let has_prior = prior.is_some();
         if let Some(row) = prior {
-            let stored_digest: String = row.get(0);
+            let stored_digest: String = row.try_get(0).map_err(|_| "WIRE.EFFECT_UNKNOWN")?;
             if !journal.matches(&effect, &journal_context, &stored_digest).map_err(|e| e.code)? {
                 return Err("WIRE.IDEMPOTENCY_MISMATCH");
             }
             // Keep the exact verified marker across key rotation and retries.
             digest = stored_digest;
-            let state: String = row.get(1);
+            let state: String = row.try_get(1).map_err(|_| "WIRE.EFFECT_UNKNOWN")?;
             if state == "SUCCEEDED" {
                 let output = crate::relational_jobs::checked_effect_receipt(&state, row.try_get(2).map_err(|_| "WIRE.EFFECT_UNKNOWN")?)?;
                 commit_active_read(tx, &s, &self.lease).await?;
