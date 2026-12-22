@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseRunnerArgs, buildEvidence, requireBuildEvidence, redactEvidence } from "./evidence.mjs";
+import { parseRunnerArgs, buildEvidence, requireBuildEvidence, redactEvidence, requireContractReceipt } from "./evidence.mjs";
 
 const sha = "a".repeat(40);
 const version = commit => `aip 1.0.0\ncommit: ${commit}`;
@@ -45,4 +45,16 @@ test("known secrets are removed from repeated and overlapping diagnostic values"
   const token = "fixture.jwt.signature";
   assert.equal(redactEvidence(`failed ${dsn}; ${token}; ${token}`, [token, "secret", dsn, null, "", token]), "failed [redacted]; [redacted]; [redacted]");
   assert.equal(redactEvidence("ordinary failure", [null, undefined, ""]), "ordinary failure");
+});
+
+test("fixture contracts must agree across generation and the running service", () => {
+  const first = { ok: true, idWire: "decimal-string-v13", fingerprint: "a".repeat(64) };
+  const expected = requireContractReceipt(first);
+  assert.deepEqual(expected, { idWire: first.idWire, fingerprint: first.fingerprint });
+  assert.deepEqual(requireContractReceipt({ ...first, event: "listening" }, expected), expected);
+  for (const invalid of [null, {}, { ...first, ok: "true" }, { ...first, idWire: "legacy" },
+                         { ...first, fingerprint: first.fingerprint + "\n" }]) {
+    assert.throws(() => requireContractReceipt(invalid), /Invalid contract receipt/);
+  }
+  assert.throws(() => requireContractReceipt({ ...first, fingerprint: "b".repeat(64) }, expected), /differs from generated SDK/);
 });
