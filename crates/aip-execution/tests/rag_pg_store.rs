@@ -124,3 +124,17 @@ async fn memory_duplicate_replacement_chunk_indexes_are_rejected_before_mutation
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].text, "old");
 }
+
+#[tokio::test]
+async fn postgres_store_reports_incompatible_chunk_metadata_without_panicking() {
+    let schema = schema();
+    let store = PgJsonVectorStore::with_factory(std::sync::Arc::new(TestFactory(database_url())), &schema).unwrap();
+    store.initialize().await.unwrap();
+    store.replace_document(vec![chunk("alice", "doc", "content")], 10, 10).await.unwrap();
+    let (client, connection) = tokio_postgres::connect(&database_url(), tokio_postgres::NoTls).await.unwrap();
+    tokio::spawn(async move { let _ = connection.await; });
+    client.batch_execute(&format!("ALTER TABLE \"{schema}\".aip_rag_chunks ALTER COLUMN embedding TYPE text USING embedding::text")).await.unwrap();
+    assert!(matches!(store.scan_owner("handbook", "alice", 10).await, Err(RagError::Storage)));
+    assert!(store.scan_owner("handbook", "bob", 10).await.unwrap().is_empty());
+    client.batch_execute(&format!("DROP SCHEMA \"{schema}\" CASCADE")).await.unwrap();
+}
