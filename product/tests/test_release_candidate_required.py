@@ -183,6 +183,37 @@ class GateScriptTest(unittest.TestCase):
         jobs[-1] = self.job("worker-jobs-linux", "worker-jobs-2", "skipped")
         self.assertEqual(self.run_gate(results, jobs).returncode, 1)
 
+    def test_required_job_name_prefix_does_not_hide_a_failed_job(self):
+        jobs = self.all_jobs() + [{**self.job("verify", conclusion="failure"), "name": "required-unexpected"}]
+        result = self.run_gate(self.all_success(), jobs)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("required-unexpected", result.stderr)
+
+    def test_allowed_skip_is_exact_and_cannot_be_the_only_job(self):
+        results = {**self.all_success(), "worker-jobs-linux": "success"}
+        allowed = self.job("worker-jobs-linux", "crypto-compile-repair", "skipped")
+        result = self.run_gate(results, self.all_jobs() + [allowed])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no successful job was observed for workflow `worker-jobs-linux`", result.stderr)
+        suffix = self.job("worker-jobs-linux", "crypto-compile-repair-extra", "skipped")
+        result = self.run_gate(results, self.all_jobs() + [self.job("worker-jobs-linux"), suffix])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("crypto-compile-repair-extra", result.stderr)
+
+    def test_incomplete_and_malformed_job_records_fail_closed(self):
+        for record in [
+            None,
+            {},
+            {"name": 123},
+            {**self.job("verify"), "status": "in_progress"},
+            {**self.job("verify"), "head_sha": 123},
+        ]:
+            with self.subTest(record=record):
+                result = self.run_gate(self.all_success(), self.all_jobs() + [record])
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("NOT PROVEN", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+
     def test_a_workflow_that_ran_no_jobs_fails(self):
         jobs = [job for job in self.all_jobs() if not job["name"].startswith("release-gate")]
         result = self.run_gate(self.all_success(), jobs)
