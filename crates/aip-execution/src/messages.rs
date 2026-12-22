@@ -73,7 +73,7 @@ impl MessageStore {
             )
             .await?;
         let message_id = if let Some(row) = inserted {
-            row.get::<_, Uuid>(0)
+            row.try_get::<_, Uuid>(0)?
         } else {
             let row = client
                 .query_opt(
@@ -82,10 +82,10 @@ impl MessageStore {
                 )
                 .await?
                 .ok_or_else(|| Error::Database("conflicting message disappeared".into()))?;
-            if row.get::<_, String>(1) != digest {
+            if row.try_get::<_, String>(1)? != digest {
                 return Err(Error::IdempotencyConflict);
             }
-            row.get(0)
+            row.try_get(0)?
         };
         self.get(client, &new.owner, &new.queue, message_id).await?.ok_or_else(|| Error::Database("inserted message disappeared".into()))
     }
@@ -194,7 +194,7 @@ impl MessageStore {
             ),
             &[&id, &lease.owner, &lease.queue, &lease.epoch, &token, &lease.worker],
         ).await?;
-        Ok(row.map(|row| row.get(0)))
+        Ok(row.map(|row| row.try_get(0)).transpose()?)
     }
 
     /// Acknowledges only the active lease; stale epochs/tokens cannot commit.
@@ -357,7 +357,7 @@ impl MessageStore {
                 &[&limit],
             )
             .await?;
-        Ok(rows.into_iter().map(|row| row.get(0)).collect())
+        Ok(rows.into_iter().map(|row| row.try_get(0)).collect::<Result<Vec<_>, _>>()?)
     }
 
     async fn get(&self, client: &impl GenericClient, owner: &str, queue: &str, id: Uuid) -> Result<Option<Message>, Error> {
@@ -400,14 +400,14 @@ pub struct Message {
 impl Message {
     fn from_row(row: tokio_postgres::Row) -> Result<Self, Error> {
         Ok(Self {
-            id: row.get::<_, Uuid>(0).to_string(),
-            owner: row.get(1),
-            queue: row.get(2),
-            payload: row.get(3),
-            state: row.get(4),
-            deliveries: row.get(5),
-            max_deliveries: row.get(6),
-            last_error: row.get(7),
+            id: row.try_get::<_, Uuid>(0)?.to_string(),
+            owner: row.try_get(1)?,
+            queue: row.try_get(2)?,
+            payload: row.try_get(3)?,
+            state: row.try_get(4)?,
+            deliveries: row.try_get(5)?,
+            max_deliveries: row.try_get(6)?,
+            last_error: row.try_get(7)?,
         })
     }
 }
@@ -429,16 +429,16 @@ pub struct MessageLease {
 impl MessageLease {
     fn from_row(row: tokio_postgres::Row) -> Result<Self, Error> {
         Ok(Self {
-            id: row.get::<_, Uuid>(0).to_string(),
-            owner: row.get(1),
-            queue: row.get(2),
-            payload: row.get(3),
-            deliveries: row.get(4),
-            max_deliveries: row.get(5),
-            epoch: row.get(6),
-            token: row.get::<_, Uuid>(7).to_string(),
-            worker: row.get(8),
-            lease_until: row.get(9),
+            id: row.try_get::<_, Uuid>(0)?.to_string(),
+            owner: row.try_get(1)?,
+            queue: row.try_get(2)?,
+            payload: row.try_get(3)?,
+            deliveries: row.try_get(4)?,
+            max_deliveries: row.try_get(5)?,
+            epoch: row.try_get(6)?,
+            token: row.try_get::<_, Uuid>(7)?.to_string(),
+            worker: row.try_get(8)?,
+            lease_until: row.try_get(9)?,
         })
     }
 }
@@ -464,9 +464,9 @@ pub struct DeadLetterPage {
 impl DeadLetter {
     fn from_row(row: tokio_postgres::Row) -> Result<Self, Error> {
         Ok(Self {
-            id: row.get::<_, Uuid>(0).to_string(),
-            owner: row.get(1),
-            queue: row.get(2),
+            id: row.try_get::<_, Uuid>(0)?.to_string(),
+            owner: row.try_get(1)?,
+            queue: row.try_get(2)?,
             payload: row.try_get::<_, Option<Value>>(3)?.ok_or(Error::PayloadTooLarge)?,
             deliveries: row.try_get(4)?,
             max_deliveries: row.try_get(5)?,
