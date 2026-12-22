@@ -2062,8 +2062,34 @@ async fn principal(config: Config, command: Principal) -> Result<Value, Value> {
 
 /// Resolve the selected database adapter from config or environment variable.
 /// Validates consistency between config and environment, and ensures adapter matches database_url scheme.
-fn extract_url_scheme(env_name: &str) -> Option<String> {
-    std::env::var(env_name).ok().and_then(|url| url.split_once("://").map(|(scheme, _)| scheme.trim().to_ascii_lowercase()))
+// Keyword-style PostgreSQL DSNs may contain `://` in a quoted password
+// or another value. Only a leading URI scheme can select a URL adapter.
+fn database_scheme(raw: &str) -> Result<Option<String>, Value> {
+    if raw.trim().is_empty() {
+        return Ok(None);
+    }
+    if let Some((prefix, _)) = raw.split_once("://")
+        && !prefix.contains('=') && !prefix.chars().any(char::is_whitespace)
+    {
+        let scheme = prefix.to_ascii_lowercase();
+        return match scheme.as_str() {
+            "postgres" | "postgresql" | "mysql" | "mariadb" => Ok(Some(scheme)),
+            _ => Err(error("DB_CONFIG", "지원하지 않는 DB 연결 방식")),
+        };
+    }
+    // Use the same parser as the PostgreSQL connection path without
+    // connecting. Never include the DSN or the parser error in diagnostics.
+    raw.parse::<tokio_postgres::Config>()
+        .map(|_| Some("postgres".to_string()))
+        .map_err(|_| error("DB_CONFIG", "DB 연결 문자열 형식 오류"))
+}
+
+fn extract_url_scheme(env_name: &str) -> Result<Option<String>, Value> {
+    match std::env::var(env_name) {
+        Ok(raw) => database_scheme(&raw),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(std::env::VarError::NotUnicode(_)) => Err(error("DB_CONFIG", "DB 연결 문자열 인코딩 오류")),
+    }
 }
 
 fn validate_adapter_and_scheme(adapter: &str, scheme: &str, env_label: &str) -> Result<(), Value> {
@@ -2115,8 +2141,11 @@ pub fn resolve_database_adapter(config: &Config) -> Result<String, Value> {
         return Err(error("BAD_CONFIG", "database_adapter 설정값과 database_adapter_env 환경변수 값이 일치하지 않음"));
     }
 
-    let runtime_scheme = extract_url_scheme(&config.database_url_env);
-    let migrate_scheme = config.migrate_database_url_env.as_ref().and_then(|name| extract_url_scheme(name));
+    let runtime_scheme = extract_url_scheme(&config.database_url_env)?;
+    let migrate_scheme = match &config.migrate_database_url_env {
+        Some(name) => extract_url_scheme(name)?,
+        None => None,
+    };
 
     if let (Some(r_scheme), Some(m_scheme)) = (&runtime_scheme, &migrate_scheme) {
         let r_is_my = r_scheme == "mysql" || r_scheme == "mariadb";
@@ -2168,10 +2197,8 @@ fn require_built_features_mode(config: &Config, gate: Gate) -> Result<(), Value>
     }
     let adapter = resolve_database_adapter(config)?;
 
-    let has_mysql_url = [&config.database_url_env]
-        .into_iter()
-        .chain(config.migrate_database_url_env.as_ref())
-        .any(|env_name| extract_url_scheme(env_name).is_some_and(|s| s == "mysql" || s == "mariadb"));
+    // Resolution already checked both configured connection strings.
+    let has_mysql_url = adapter == "mysql" || adapter == "mariadb";
 
     #[cfg(not(feature = "mysql"))]
     {
@@ -2186,10 +2213,11 @@ fn require_built_features_mode(config: &Config, gate: Gate) -> Result<(), Value>
         // The MySQL runtime gate lets MySQL through; MariaDB stays refused until its own compatibility gate passes.
         if gate == Gate::MysqlRuntime && wants_mysql {
             let mariadb = adapter == "mariadb"
-                || [&config.database_url_env]
-                    .into_iter()
-                    .chain(config.migrate_database_url_env.as_ref())
-                    .any(|name| extract_url_scheme(name).is_some_and(|scheme| scheme == "mariadb"));
+                || extract_url_scheme(&config.database_url_env)?.as_deref() == Some("mariadb")
+                || match &config.migrate_database_url_env {
+                    Some(name) => extract_url_scheme(name)?.as_deref() == Some("mariadb"),
+                    None => false,
+                };
             if mariadb {
                 return Err(error(
                     "DB_ADAPTER_UNSUPPORTED",
@@ -2914,6 +2942,46 @@ mod managed_config_tests {
             assert_eq!(rejected["code"], "DB_ADAPTER_FEATURE_DISABLED");
         }
         unsafe { std::env::remove_var(env_var) };
+    }
+
+    #[test]
+    fn database_scheme_distinguishes_keyword_dsns_from_urls_without_exposing_secrets() {
+        for (raw, expected) in [
+            ("host=127.0.0.1 port=5432 user=app password='mysql://secret' dbname=db", "postgres"),
+            ("postgresql://app:secret@127.0.0.1/db", "postgresql"),
+            ("mysql://app:secret@127.0.0.1/db", "mysql"),
+            ("mariadb://app:secret@127.0.0.1/db", "mariadb"),
+        ] {
+            assert_eq!(database_scheme(raw).unwrap().as_deref(), Some(expected));
+        }
+        assert_eq!(database_scheme(" ").unwrap(), None);
+        for raw in ["unknown-secret://host/db", "host='unterminated-secret", "not-a-dsn-secret"] {
+            let err = database_scheme(raw).unwrap_err();
+            assert_eq!(err["code"], "DB_CONFIG");
+            assert!(!err.to_string().contains("secret"));
+        }
+    }
+
+    #[test]
+    fn keyword_postgres_runtime_cannot_be_routed_to_mysql_migration() {
+        let runtime = "TEST_AIP_KEYWORD_RUNTIME_DSN";
+        let migration = "TEST_AIP_KEYWORD_MIGRATION_DSN";
+        unsafe {
+            std::env::set_var(runtime, "host=127.0.0.1 user=app dbname=db password='mysql://secret'");
+            std::env::set_var(migration, "mysql://app:secret@127.0.0.1/db");
+        }
+        let config: Config = serde_json::from_value(json!({
+            "schema":"aip_test",
+            "auth":{"issuer":"https://issuer.example","audience":"aip","jwks":{"kind":"file","path":"jwks.json"}},
+            "database_url_env":runtime,"migrate_database_url_env":migration
+        })).unwrap();
+        let err = resolve_database_adapter(&config).unwrap_err();
+        assert_eq!(err["code"], "DB_ADAPTER_MISMATCH");
+        assert!(!err.to_string().contains("secret"));
+        unsafe {
+            std::env::remove_var(runtime);
+            std::env::remove_var(migration);
+        }
     }
 
     #[test]
