@@ -46,7 +46,12 @@ export async function startServiceProcess(binary, args, options, timeoutMs = 20_
         if (newline < 0 || newline > LOG_LIMIT) return finish(new Error("oversized service readiness record"));
         try {
           const message = JSON.parse(prefix.slice(0, newline));
-          if (!message.ok || message.event !== "listening") throw new Error("service refused readiness");
+          const port = typeof message?.address === "string" && /^127\.0\.0\.1:([1-9][0-9]{0,4})$/u.exec(message.address);
+          if (message?.ok !== true || message.event !== "listening" || !port || Number(port[1]) > 65535
+              || typeof message.fingerprint !== "string" || !/^[a-f0-9]{64}$/u.test(message.fingerprint)
+              || message.idWire !== "decimal-string-v13" || message.authentication !== "jwt-access-token") {
+            throw new Error("service refused readiness");
+          }
           finish(null, message);
         } catch {
           finish(new Error("invalid or refused service readiness record"));
