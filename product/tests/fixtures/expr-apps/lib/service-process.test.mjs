@@ -43,6 +43,7 @@ test("readiness refuses invalid addresses and incomplete contract identity", asy
     { ok: "true" }, { address: "example.test:443" }, { address: "127.0.0.1:0" },
     { address: "127.0.0.1:65536" }, { address: "127.0.0.1:01" }, { fingerprint: "bad" },
     { idWire: "safe-number-v13" }, { authentication: "none" }, { event: "starting" },
+    { address: "127.0.0.1:123\n" }, { fingerprint: "a".repeat(64) + "\n" },
   ]) {
     const record = JSON.stringify({ ...ready, ...override });
     await assert.rejects(run(`console.log(${JSON.stringify(record)}); setInterval(()=>{},1000)`),
