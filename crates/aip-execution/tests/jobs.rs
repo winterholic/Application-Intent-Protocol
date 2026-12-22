@@ -658,3 +658,16 @@ async fn redrive_requires_a_retained_grant_object_and_valid_retry_policy() {
     assert!(store.expire_payloads(&db.client).await.unwrap().contains(&lease.run_id));
     assert!(store.expire_payloads(&db.client).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn incompatible_job_metadata_is_not_a_success_or_worker_lease() {
+    let db = Db::new().await;
+    let store = db.store();
+    let run = store.enqueue(&db.client, new_run("corrupt", json!({"x":1}))).await.unwrap();
+    db.client.batch_execute(&format!("ALTER TABLE {}.aip_jobs ALTER COLUMN error TYPE bigint USING NULL::bigint", db.schema)).await.unwrap();
+    assert!(matches!(store.status(&db.client, &run.id, OWNER).await, Err(Error::Database(_))));
+    assert!(matches!(store.list(&db.client, None, None, 10).await, Err(Error::Database(_))));
+    assert_eq!(store.status(&db.client, &run.id, "other-owner").await.unwrap(), None);
+    db.client.batch_execute(&format!("ALTER TABLE {0}.aip_jobs DROP CONSTRAINT aip_jobs_actor_id_check; ALTER TABLE {0}.aip_jobs ALTER COLUMN actor_id TYPE text USING actor_id::text", db.schema)).await.unwrap();
+    assert!(matches!(store.claim(&db.client, "worker").await, Err(Error::Database(_))));
+}
