@@ -1771,7 +1771,8 @@ async fn audit(config: Config, command: Audit) -> Result<Value, Value> {
             .await
             .map_err(|_| error("AUDIT_FAILED", "감사 테이블 확인 기한 초과"))?
             .map_err(|_| error("AUDIT_FAILED", "감사 테이블 확인 실패"))?
-            .get(0);
+            .try_get(0)
+            .map_err(|_| error("AUDIT_FAILED", "감사 테이블 확인 결과 오류"))?;
     if !present {
         return Err(error("AUDIT_UNAVAILABLE", "감사 기록이 없음: 이 배포 schema로 서버(aip service run)가 한 번도 시작되지 않았음"));
     }
@@ -1826,20 +1827,22 @@ async fn audit(config: Config, command: Audit) -> Result<Value, Value> {
         .iter()
         .take(limit as usize)
         .map(|row| {
-            json!({
-                "id": row.get::<_, i64>(0),
-                "recordedAt": row.get::<_, String>(1),
-                "actorId": row.get::<_, Option<i64>>(2),
-                "via": row.get::<_, String>(3),
-                "requestKey": row.get::<_, Option<String>>(4),
-                "resource": row.get::<_, String>(5),
-                "transition": row.get::<_, String>(6),
-                "targetId": ({let id:String=row.get(7);id.parse::<i64>().map_or_else(|_|json!(id),|id|json!(id))}),
-                "before": row.get::<_, Value>(8),
-                "after": row.get::<_, Value>(9),
-            })
+            let invalid = |_| error("AUDIT_FAILED", "감사 기록 형식 오류");
+            let id: String = row.try_get(7).map_err(invalid)?;
+            Ok(json!({
+                "id": row.try_get::<_, i64>(0).map_err(invalid)?,
+                "recordedAt": row.try_get::<_, String>(1).map_err(invalid)?,
+                "actorId": row.try_get::<_, Option<i64>>(2).map_err(invalid)?,
+                "via": row.try_get::<_, String>(3).map_err(invalid)?,
+                "requestKey": row.try_get::<_, Option<String>>(4).map_err(invalid)?,
+                "resource": row.try_get::<_, String>(5).map_err(invalid)?,
+                "transition": row.try_get::<_, String>(6).map_err(invalid)?,
+                "targetId": id.parse::<i64>().map_or_else(|_| json!(id), |id| json!(id)),
+                "before": row.try_get::<_, Value>(8).map_err(invalid)?,
+                "after": row.try_get::<_, Value>(9).map_err(invalid)?,
+            }))
         })
-        .collect();
+        .collect::<Result<Vec<_>, Value>>()?;
     let next = if more { page.last().and_then(|row| row["id"].as_i64()) } else { None };
     Ok(json!({"ok":true,"audit":page,"nextBeforeId":next}))
 }
@@ -2007,8 +2010,8 @@ async fn principal(config: Config, command: Principal) -> Result<Value, Value> {
             .query_one(&format!("SELECT facts, runtime_wire FROM {}.aip_migrate_meta WHERE singleton=true FOR SHARE", config.schema), &[])
             .await
             .map_err(|_| error("PRINCIPAL_FAILED", "배포 신원 계약 조회 실패"))?;
-        let facts: Value = marker.get(0);
-        let stored_wire: Option<String> = marker.get(1);
+        let facts: Value = marker.try_get(0).map_err(|_| error("PRINCIPAL_FAILED", "배포 신원 계약 형식 오류"))?;
+        let stored_wire: Option<String> = marker.try_get(1).map_err(|_| error("PRINCIPAL_FAILED", "배포 wire 형식 오류"))?;
         if stored_wire.as_deref().is_some_and(|wire| wire != config.wire.deployment_label()) {
             return Err(error("WIRE_MODE_MISMATCH", "기존 배포 wire와 설정 wire가 다름"));
         }
@@ -2021,7 +2024,7 @@ async fn principal(config: Config, command: Principal) -> Result<Value, Value> {
                     let id=spike_v2_read::id_wire::parse_uuid(&actor).map_err(|_|error("BAD_PRINCIPAL","actor는 정규 UUID 문자열이어야 함"))?.to_string();
                     let present=tx.query_opt(&format!("SELECT 1 FROM {}.{} WHERE id=$1::text::uuid",config.schema,sqlgen::snake(actor_res)),&[&id]).await.map_err(|_|error("BAD_PRINCIPAL","actor resource 조회 실패"))?;
                     if present.is_none(){return Err(error("BAD_PRINCIPAL","actor resource 행이 없음"));}
-                    tx.query_one(&format!("INSERT INTO {}.aip_actor_identities(resource_id) VALUES($1::text::uuid) ON CONFLICT(resource_id) DO UPDATE SET resource_id=EXCLUDED.resource_id RETURNING id",config.schema),&[&id]).await.map_err(|_|error("BAD_PRINCIPAL","UUID 신원 연결 실패"))?.get::<_,i64>(0)
+                    tx.query_one(&format!("INSERT INTO {}.aip_actor_identities(resource_id) VALUES($1::text::uuid) ON CONFLICT(resource_id) DO UPDATE SET resource_id=EXCLUDED.resource_id RETURNING id",config.schema),&[&id]).await.map_err(|_|error("BAD_PRINCIPAL","UUID 신원 연결 실패"))?.try_get::<_,i64>(0).map_err(|_|error("PRINCIPAL_FAILED","UUID 신원 연결 결과 오류"))?
                 } else {spike_v2_read::id_wire::parse_id(&json!(actor),IdWire::DecimalString).map_err(|_|error("BAD_PRINCIPAL","actor 숫자 Id 형식 오류"))?};
                 if actor<=0{return Err(error("BAD_PRINCIPAL","actor 숫자 Id는 양수여야 함"));}
                 let external_numeric=!managed&&!facts["externalStorage"].is_null()&&spike_v2_read::id_wire::id_kind(&facts,actor_res)!="uuid";
