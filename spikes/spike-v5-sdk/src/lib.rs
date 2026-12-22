@@ -339,7 +339,21 @@ pub fn contract_fingerprint_with_apply(facts: &Value, wire: IdWire) -> String {
     fingerprint_of(&contract_ts_with_apply(facts, wire))
 }
 
+// Runtime ID validation must use the same resource identity kinds as the
+// generated Id<R> type, independently of the binding's extension scope.
+// Keep non-UUID binding bytes and all contract fingerprints unchanged.
+fn binding_identity_fields(facts: &Value) -> String {
+    let resources = facts["resources"].as_object().unwrap();
+    if !resources.values().any(|resource| resource["idKind"] == "uuid") {
+        return String::new();
+    }
+    let kinds: serde_json::Map<String, Value> =
+        resources.keys().map(|name| (name.clone(), serde_json::json!(spike_v2_read::id_wire::id_kind(facts, name)))).collect();
+    format!("identityKinds: {}, ", serde_json::to_string(&kinds).unwrap())
+}
+
 pub fn contract_module_with_apply(facts: &Value, binding_import: &str, wire: IdWire) -> String {
+    let identity = binding_identity_fields(facts);
     let mut module = contract_ts_with_apply(facts, wire);
     let fingerprint = fingerprint_of(&module);
     let import = serde_json::to_string(binding_import).expect("문자열 직렬화는 실패하지 않음");
@@ -348,7 +362,7 @@ pub fn contract_module_with_apply(facts: &Value, binding_import: &str, wire: IdW
     writeln!(module, "export const contractFingerprint = \"{fingerprint}\";").unwrap();
     writeln!(
         module,
-        "export const contract: ApplyBinding<Contract, ApplyContract>{suffix} = {{ fingerprint: \"{fingerprint}\", idWire: \"{}\" }};",
+        "export const contract: ApplyBinding<Contract, ApplyContract>{suffix} = {{ {identity}fingerprint: \"{fingerprint}\", idWire: \"{}\" }};",
         wire.label()
     )
     .unwrap();
@@ -364,7 +378,7 @@ pub fn contract_fingerprint_with_wire(facts: &Value, wire: IdWire) -> String {
 }
 
 pub fn contract_module_with_wire(facts: &Value, binding_import: &str, wire: IdWire) -> String {
-    binding_module(contract_ts_with_wire(facts, wire), binding_import)
+    binding_module(facts, contract_ts_with_wire(facts, wire), binding_import)
 }
 
 fn ts_type(facts: &Value, ty: &str) -> String {
@@ -626,15 +640,16 @@ fn fingerprint_of(types: &str) -> String {
 }
 
 pub fn contract_module(facts: &Value, binding_import: &str) -> String {
-    binding_module(contract_ts(facts), binding_import)
+    binding_module(facts, contract_ts(facts), binding_import)
 }
 
-fn binding_module(mut module: String, binding_import: &str) -> String {
+fn binding_module(facts: &Value, mut module: String, binding_import: &str) -> String {
+    let identity = binding_identity_fields(facts);
     let fingerprint = fingerprint_of(&module);
     let import = serde_json::to_string(binding_import).expect("문자열 직렬화는 실패하지 않음");
     writeln!(module, "\nimport type {{ ContractBinding }} from {import};").unwrap();
     writeln!(module, "export const contractFingerprint = \"{}\";", fingerprint).unwrap();
-    writeln!(module, "export const contract: ContractBinding<Contract> = {{ fingerprint: \"{}\" }};", fingerprint).unwrap();
+    writeln!(module, "export const contract: ContractBinding<Contract> = {{ {identity}fingerprint: \"{}\" }};", fingerprint).unwrap();
     module
 }
 
@@ -894,20 +909,21 @@ pub fn contract_fingerprint_with_all_extensions(facts: &Value, wire: IdWire) -> 
     fingerprint_of(&contract_ts_with_all_extensions(facts, wire))
 }
 
-fn raw_contract_module_with_all_extensions(facts: &Value, binding_import: &str, wire: IdWire) -> String {
+pub fn contract_module_with_all_extensions(facts: &Value, binding_import: &str, wire: IdWire) -> String {
     if facts["operations"].as_object().is_some_and(|operations| !operations.is_empty()) {
         return operation_binding_module(facts, binding_import, wire, true);
     }
     if extensions_of_kind(facts, "write", "db").is_empty() {
         return contract_module_with_extensions(facts, binding_import, wire);
     }
+    let identity = binding_identity_fields(facts);
     let mut module = contract_ts_with_all_extensions(facts, wire);
     let fingerprint = fingerprint_of(&module);
     let import = serde_json::to_string(binding_import).unwrap();
     let (import_more, suffix) = write_binding(facts);
     writeln!(module, "\nimport type {{ PrototypeBinding{import_more} }} from {import};").unwrap();
     writeln!(module, "export const contractFingerprint = \"{fingerprint}\";").unwrap();
-    writeln!(module, "export const contract: PrototypeBinding<Contract, ApplyContract, ExtensionContract, WriteExtensionContract>{suffix} = {{ fingerprint: \"{fingerprint}\", idWire: \"{}\", extensions: extensionDescriptors, readDescriptors: readDescriptors, writeExtensions: writeExtensionDescriptors{} }};", wire.label(), decimal_aggregate_binding_field(facts)).unwrap();
+    writeln!(module, "export const contract: PrototypeBinding<Contract, ApplyContract, ExtensionContract, WriteExtensionContract>{suffix} = {{ {identity}fingerprint: \"{fingerprint}\", idWire: \"{}\", extensions: extensionDescriptors, readDescriptors: readDescriptors, writeExtensions: writeExtensionDescriptors{} }};", wire.label(), decimal_aggregate_binding_field(facts)).unwrap();
     module
 }
 
@@ -915,17 +931,19 @@ pub fn contract_module_with_extensions(facts: &Value, binding_import: &str, wire
     if facts["operations"].as_object().is_some_and(|operations| !operations.is_empty()) {
         return operation_binding_module(facts, binding_import, wire, false);
     }
+    let identity = binding_identity_fields(facts);
     let mut module = contract_ts_with_extensions(facts, wire);
     let fingerprint = fingerprint_of(&module);
     let import = serde_json::to_string(binding_import).unwrap();
     let (import_more, suffix) = write_binding(facts);
     writeln!(module, "\nimport type {{ ExtensionBinding{import_more} }} from {import};").unwrap();
     writeln!(module, "export const contractFingerprint = \"{fingerprint}\";").unwrap();
-    writeln!(module, "export const contract: ExtensionBinding<Contract, ApplyContract, ExtensionContract>{suffix} = {{ fingerprint: \"{fingerprint}\", idWire: \"{}\", extensions: extensionDescriptors, readDescriptors: readDescriptors{} }};", wire.label(), decimal_aggregate_binding_field(facts)).unwrap();
+    writeln!(module, "export const contract: ExtensionBinding<Contract, ApplyContract, ExtensionContract>{suffix} = {{ {identity}fingerprint: \"{fingerprint}\", idWire: \"{}\", extensions: extensionDescriptors, readDescriptors: readDescriptors{} }};", wire.label(), decimal_aggregate_binding_field(facts)).unwrap();
     module
 }
 
 fn operation_binding_module(facts: &Value, binding_import: &str, wire: IdWire, all: bool) -> String {
+    let identity = binding_identity_fields(facts);
     let mut module = if all { contract_ts_with_all_extensions(facts, wire) } else { contract_ts_with_extensions(facts, wire) };
     let fingerprint = fingerprint_of(&module);
     let import = serde_json::to_string(binding_import).unwrap();
@@ -935,7 +953,7 @@ fn operation_binding_module(facts: &Value, binding_import: &str, wire: IdWire, a
     let (import_more, suffix) = write_binding(facts);
     writeln!(module, "\nimport type {{ OperationBinding{import_more} }} from {import};").unwrap();
     writeln!(module, "export const contractFingerprint = \"{fingerprint}\";").unwrap();
-    writeln!(module, "export const contract: OperationBinding<Contract, ApplyContract, ExtensionContract, {writes_type}, OperationContract>{suffix} = {{ fingerprint: \"{fingerprint}\", idWire: \"{}\", extensions: extensionDescriptors, readDescriptors: readDescriptors, operations: operationDescriptors{writes}{} }};", wire.label(), decimal_aggregate_binding_field(facts)).unwrap();
+    writeln!(module, "export const contract: OperationBinding<Contract, ApplyContract, ExtensionContract, {writes_type}, OperationContract>{suffix} = {{ {identity}fingerprint: \"{fingerprint}\", idWire: \"{}\", extensions: extensionDescriptors, readDescriptors: readDescriptors, operations: operationDescriptors{writes}{} }};", wire.label(), decimal_aggregate_binding_field(facts)).unwrap();
     module
 }
 
@@ -962,14 +980,4 @@ pub fn operation_descriptors(facts: &Value) -> Value {
         descriptors.insert(name.clone(), descriptor);
     }
     Value::Object(descriptors)
-}
-
-pub fn contract_module_with_all_extensions(facts: &Value, binding_import: &str, wire: IdWire) -> String {
-    let module = raw_contract_module_with_all_extensions(facts, binding_import, wire);
-    if !facts["resources"].as_object().unwrap().values().any(|r| r["idKind"] == "uuid") {
-        return module;
-    }
-    let kinds: serde_json::Map<String, Value> =
-        facts["resources"].as_object().unwrap().keys().map(|r| (r.clone(), serde_json::json!(spike_v2_read::id_wire::id_kind(facts, r)))).collect();
-    module.replace(" = { fingerprint: ", &format!(" = {{ identityKinds: {}, fingerprint: ", serde_json::to_string(&kinds).unwrap()))
 }

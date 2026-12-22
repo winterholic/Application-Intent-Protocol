@@ -106,3 +106,35 @@ fn legacy_fingerprint_and_module_remain_byte_compatible() {
     assert_eq!(contract_fingerprint_with_wire(&facts, IdWire::Legacy), contract_fingerprint(&facts));
     assert_eq!(contract_module_with_wire(&facts, GENERIC_IMPORT, IdWire::Legacy), contract_module(&facts, GENERIC_IMPORT),);
 }
+
+#[test]
+fn uuid_identity_metadata_is_present_once_in_every_binding_scope() {
+    // Exercise the binding emitter directly with mixed identity facts, not
+    // the parser or a database. Type and fingerprint generation must agree
+    // with runtime metadata across the older and product entrypoints.
+    let mut mixed = id_filter_facts();
+    mixed["resources"]["Club"]["idKind"] = serde_json::json!("uuid");
+    let mut kinds = serde_json::Map::new();
+    for resource in mixed["resources"].as_object().unwrap().keys() {
+        kinds.insert(resource.clone(), serde_json::json!(spike_v2_read::id_wire::id_kind(&mixed, resource)));
+    }
+    let expected = format!("identityKinds: {}, fingerprint:", serde_json::to_string(&kinds).unwrap());
+    assert_eq!(kinds["Club"], "uuid");
+    assert_eq!(kinds["Recruitment"], "bigint");
+    for wire in [IdWire::Legacy, IdWire::SafeNumber, IdWire::DecimalString] {
+        let modules = [
+            (contract_module_with_wire(&mixed, GENERIC_IMPORT, wire), contract_fingerprint_with_wire(&mixed, wire)),
+            (spike_v5_sdk::contract_module_with_apply(&mixed, GENERIC_IMPORT, wire), spike_v5_sdk::contract_fingerprint_with_apply(&mixed, wire)),
+            (spike_v5_sdk::contract_module_with_extensions(&mixed, GENERIC_IMPORT, wire), spike_v5_sdk::contract_fingerprint_with_extensions(&mixed, wire)),
+            (spike_v5_sdk::contract_module_with_all_extensions(&mixed, GENERIC_IMPORT, wire), spike_v5_sdk::contract_fingerprint_with_all_extensions(&mixed, wire)),
+        ];
+        for (module, fingerprint) in modules {
+            assert!(module.contains(&expected), "{module}");
+            assert_eq!(module.matches("identityKinds:").count(), 1);
+            assert_eq!(fingerprint_from_module(&module), fingerprint);
+        }
+    }
+    let legacy = contract_module(&mixed, GENERIC_IMPORT);
+    assert!(legacy.contains(&expected));
+    assert_eq!(fingerprint_from_module(&legacy), contract_fingerprint(&mixed));
+}
