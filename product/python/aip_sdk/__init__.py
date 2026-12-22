@@ -1000,7 +1000,8 @@ class Client:
         self._ensure_operations()
         self._check_scope(generation)
         descriptor = self._operations.get(name)
-        _validate_structured_input(snapshot, descriptor, self._id_wire)
+        wire = self._id_wire
+        _validate_structured_input(snapshot, descriptor, wire)
         response = self._managed_read("/operation", {"operation": name, "input": snapshot},
                                       generation, operations=True)
         if "output" not in response:
@@ -1008,7 +1009,7 @@ class Client:
         output = response["output"]
         if descriptor is not None:
             try:
-                validate_operation_output(output, descriptor["output"], self._id_wire)
+                validate_operation_output(output, descriptor["output"], wire)
             except AipError as error:
                 raise AipError(error.code, str(error), _request_id(response)) from error
         return output
