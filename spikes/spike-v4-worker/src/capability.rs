@@ -1638,23 +1638,13 @@ impl RedisCapability for RedisDriverCapability {
                         let script = "local c=redis.call('HLEN',KEYS[1]); if c>10000 then return redis.error_reply('AIP_RESULT_LIMIT') end; local ks=redis.call('HKEYS',KEYS[1]); local n=0; local out={}; for _,k in ipairs(ks) do n=n+#k; if n>1048576 then return redis.error_reply('AIP_RESULT_LIMIT') end; local v=redis.call('HGET',KEYS[1],k); n=n+#v; if n>1048576 then return redis.error_reply('AIP_RESULT_LIMIT') end; table.insert(out,k); table.insert(out,v); end; return out";
                         let flat: Vec<String> =
                             redis::cmd("EVAL_RO").arg(script).arg(1).arg(key).query_async(&mut con).await.map_err(redis_failure)?;
-                        if !flat.len().is_multiple_of(2) {
-                            return Err(reject("WIRE.ADAPTER_UNAVAILABLE", "Redis HGETALL 응답 형식 오류"));
-                        }
-                        let value: HashMap<String, String> = flat.as_chunks::<2>().0.iter().map(|pair| (pair[0].clone(), pair[1].clone())).collect();
-                        if value.len() != flat.len() / 2 {
-                            return Err(reject("WIRE.ADAPTER_UNAVAILABLE", "Redis HGETALL 중복 key"));
-                        }
-                        Ok(json!({"value":value}))
+                        Ok(json!({"value":redis_hash_receipt(flat)?}))
                     }
                     _ => {
                         let script = "local out={}; local n=0; for i,k in ipairs(KEYS) do local z=redis.call('STRLEN',k); n=n+z; if n>1048576 then return redis.error_reply('AIP_RESULT_LIMIT') end; out[i]=redis.call('GET',k); end; return out";
                         let values: Vec<Option<String>> =
                             redis::cmd("EVAL_RO").arg(script).arg(keys.len()).arg(&keys).query_async(&mut con).await.map_err(redis_failure)?;
-                        if values.len() != keys.len() {
-                            return Err(reject("WIRE.ADAPTER_UNAVAILABLE", "Redis MGET 응답 개수 오류"));
-                        }
-                        Ok(json!({"values":values}))
+                        Ok(json!({"values":redis_mget_receipt(values, keys.len())?}))
                     }
                 }
             };
@@ -1676,6 +1666,27 @@ impl RedisCapability for RedisDriverCapability {
     }
 }
 
+fn redis_hash_receipt(flat: Vec<String>) -> Result<HashMap<String, String>, Reject> {
+    if !flat.len().is_multiple_of(2) || flat.len() > 20_000 {
+        return Err(reject("WIRE.ADAPTER_UNAVAILABLE", "Redis HGETALL 응답 형식 오류"));
+    }
+    let mut value = HashMap::with_capacity(flat.len() / 2);
+    let mut fields = flat.into_iter();
+    while let (Some(key), Some(item)) = (fields.next(), fields.next()) {
+        if value.insert(key, item).is_some() {
+            return Err(reject("WIRE.ADAPTER_UNAVAILABLE", "Redis HGETALL 중복 key"));
+        }
+    }
+    Ok(value)
+}
+
+fn redis_mget_receipt(values: Vec<Option<String>>, expected: usize) -> Result<Vec<Option<String>>, Reject> {
+    if values.len() != expected {
+        return Err(reject("WIRE.ADAPTER_UNAVAILABLE", "Redis MGET 응답 개수 오류"));
+    }
+    Ok(values)
+}
+
 fn redis_failure(error: redis::RedisError) -> Reject {
     if error.to_string().contains("AIP_RESULT_LIMIT") {
         reject("WIRE.BAD_VALUE", "Redis result limit exceeded")
@@ -1687,6 +1698,18 @@ fn redis_failure(error: redis::RedisError) -> Reject {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redis_read_receipts_reject_ambiguous_or_incomplete_results() {
+        let strings = |items: &[&str]| items.iter().map(|item| (*item).to_owned()).collect();
+        assert!(redis_hash_receipt(strings(&["a"])).is_err());
+        assert!(redis_hash_receipt(strings(&["a", "1", "a", "2"])).is_err());
+        assert!(redis_hash_receipt(vec!["a".into(); 20_002]).is_err());
+        assert_eq!(redis_hash_receipt(strings(&["a", "1", "b", "2"])).unwrap().get("b").map(String::as_str), Some("2"));
+        assert!(redis_mget_receipt(vec![None], 2).is_err());
+        assert!(redis_mget_receipt(vec![None, None], 1).is_err());
+        assert_eq!(redis_mget_receipt(vec![None, Some("value".into())], 2).unwrap(), vec![None, Some("value".into())]);
+    }
 
     // Reference values: a python:3.13 container (Linux, psutil 7.2.2) read /proc and asked psutil in the same instants.
     #[test]
