@@ -54,3 +54,34 @@ test("RAG rejects malformed corpus names and blank content before sending", asyn
   await assert.rejects(rag.answer("manuals","\n"),{code:"WIRE.BAD_VALUE"});
   await assert.rejects(rag.index("manuals","doc","manual","  "),{code:"WIRE.BAD_VALUE"});
 });
+
+test("RAG rejects non-scalar input and malformed fingerprint before dispatch", async () => {
+  let calls = 0;
+  const send = async () => { calls++; return {}; };
+  for (const bad of [fingerprint + "\n", [fingerprint], null]) {
+    assert.throws(() => createRagClient(send, bad as string), {code:"WIRE.BAD_VALUE"});
+  }
+  const rag = createRagClient(send, fingerprint);
+  await assert.rejects(rag.search("manuals", "\ud800"), {code:"WIRE.BAD_VALUE"});
+  await assert.rejects(rag.answer("manuals", "\udfff"), {code:"WIRE.BAD_VALUE"});
+  await assert.rejects(rag.index("manuals", "doc", "source", "\ud800"), {code:"WIRE.BAD_VALUE"});
+  await assert.rejects(rag.delete("manuals", "\ud800"), {code:"WIRE.BAD_VALUE"});
+  assert.equal(calls, 0);
+});
+
+test("RAG malformed results retain safe trace identity without leaking payload", async () => {
+  const envelope = {ok:true,contractFingerprint:fingerprint,requestId:"trace-rag-123"};
+  const citation = {sourceId:"S1",documentId:"doc",chunkIndex:0,source:"source"};
+  for (const [reply, invoke, code] of [
+    [{...envelope,contractFingerprint:"b".repeat(64)}, (c:any)=>c.search("manuals","q"), "WIRE.CONTRACT_MISMATCH"],
+    [{...envelope,hits:[{text:"\ud800",score:1,citation}]}, (c:any)=>c.search("manuals","q"), "CLIENT.PROTOCOL_ERROR"],
+    [{...envelope,answer:"private",citations:[{...citation,source:"\ud800"}]}, (c:any)=>c.answer("manuals","q"), "CLIENT.PROTOCOL_ERROR"],
+    [{...envelope,chunks:0}, (c:any)=>c.index("manuals","doc","source","private"), "CLIENT.PROTOCOL_ERROR"],
+    [{...envelope,deleted:-1}, (c:any)=>c.delete("manuals","doc"), "CLIENT.PROTOCOL_ERROR"],
+  ] as const) {
+    const rag = createRagClient(async()=>reply, fingerprint);
+    await assert.rejects(invoke(rag), (error:any)=>error.code===code && error.requestId==="trace-rag-123" && !error.message.includes("private"));
+  }
+  const good=createRagClient(async()=>({...envelope,answer:"😀",citations:[citation]}),fingerprint);
+  assert.equal((await good.answer("manuals","😀")).answer,"😀");
+});

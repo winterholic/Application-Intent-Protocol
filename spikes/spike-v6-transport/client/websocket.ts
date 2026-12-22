@@ -49,6 +49,9 @@ function websocketUrl(value: string): string {
   if (!(["ws:", "wss:"].includes(url.protocol)) || url.username || url.password || url.hash || url.search) {
     throw clientError("WIRE.BAD_VALUE", "WebSocket 주소는 query, 자격 증명과 fragment 없이 ws 또는 wss여야 합니다");
   }
+  if (url.protocol === "ws:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+    throw clientError("WIRE.BAD_VALUE", "원격 WebSocket은 TLS가 필요합니다");
+  }
   return url.toString();
 }
 
@@ -57,11 +60,11 @@ function websocketUrl(value: string): string {
  * Reconnect explicitly with `lastCursor`; no background retry can silently replay work.
  */
 export function connectEventWebSocket(options: BrowserEventSocketOptions): BrowserEventSocket {
-  if (!options || typeof options.token !== "string" || options.token.length === 0 || options.token.length > MAX_TOKEN_LENGTH ||
+  if (!options || typeof options.token !== "string" || options.token.length === 0 || options.token.length > MAX_TOKEN_LENGTH || /[\s\p{Cc}\uD800-\uDFFF]/u.test(options.token) ||
       !Number.isSafeInteger(options.sessionExpiresAtMs) || options.sessionExpiresAtMs <= Date.now() ||
-      !options.subscription || typeof options.subscription.stream !== "string" || options.subscription.stream.length < 1 || options.subscription.stream.length > 128 ||
+      !options.subscription || typeof options.subscription.stream !== "string" || /^[A-Za-z][A-Za-z0-9_.-]{0,127}$/.exec(options.subscription.stream)?.[0] !== options.subscription.stream ||
       !validCursor(options.subscription.after) ||
-      typeof options.subscription.contractFingerprint !== "string" || !FINGERPRINT.test(options.subscription.contractFingerprint)) {
+      typeof options.subscription.contractFingerprint !== "string" || FINGERPRINT.exec(options.subscription.contractFingerprint)?.[0] !== options.subscription.contractFingerprint) {
     throw clientError(options?.sessionExpiresAtMs <= Date.now() ? "WIRE.TOKEN_EXPIRED" : "WIRE.BAD_VALUE", "WebSocket 인증 또는 구독 값이 잘못되었습니다");
   }
   const authTimeoutMs = options.authTimeoutMs ?? 5_000;
@@ -190,7 +193,8 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
     }
     let message: unknown;
     try {
-      message = JSON.parse(event.data, (_key, value: unknown) => {
+      message = JSON.parse(event.data, (key, value: unknown) => {
+        if (/[\uD800-\uDFFF]/u.test(key) || (typeof value === "string" && /[\uD800-\uDFFF]/u.test(value))) throw new Error("invalid Unicode scalar");
         if (typeof value === "number" && !Number.isFinite(value)) throw new Error("nonfinite JSON number");
         return value;
       });

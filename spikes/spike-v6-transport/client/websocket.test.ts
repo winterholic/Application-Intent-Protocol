@@ -340,3 +340,36 @@ test("browser websocket pins mutable callback options at creation", () => {
     assert.equal(connection.lastCursor, "42");
   } finally { connection.close(); }
 });
+
+test("browser websocket refuses remote plaintext and malformed subscription before creating socket", () => {
+  const count=FakeWebSocket.instances.length;
+  for (const url of ["http://api.example/events/socket", "ws://api.example/events/socket"]) {
+    assert.throws(()=>connectEventWebSocket({...options,url}), {code:"WIRE.BAD_VALUE"});
+  }
+  for (const stream of ["bad stream", "notifications\n", "1notifications", "\ud800"]) {
+    assert.throws(()=>connectEventWebSocket({...options,subscription:{...options.subscription,stream}}), {code:"WIRE.BAD_VALUE"});
+  }
+  for (const token of [" ", "token\n", "\ud800"]) {
+    assert.throws(()=>connectEventWebSocket({...options,token}), {code:"WIRE.BAD_VALUE"});
+  }
+  assert.throws(()=>connectEventWebSocket({...options,subscription:{...options.subscription,contractFingerprint:options.subscription.contractFingerprint+"\n"}}), {code:"WIRE.BAD_VALUE"});
+  assert.equal(FakeWebSocket.instances.length,count);
+  const local=connectEventWebSocket({...options,url:"http://127.0.0.1:8080/events/socket"});
+  assert.equal(FakeWebSocket.instances.at(-1)!.url,"ws://127.0.0.1:8080/events/socket");
+  local.close();
+});
+
+test("browser websocket rejects non-scalar JSON keys and values before checkpoint", () => {
+  for (const payload of ['"\\ud800"', '{"\\udfff":1}']) {
+    const errors:string[]=[];
+    const connection=connectEventWebSocket({...options,onError:e=>errors.push(e.code)});
+    try {
+      const socket=FakeWebSocket.instances.at(-1)!;
+      socket.open();
+      socket.message('{"type":"authenticated"}');
+      socket.message('{"type":"event","cursor":"42","payload":'+payload+'}');
+      assert.deepEqual(errors,["CLIENT.PROTOCOL_ERROR"]);
+      assert.equal(connection.lastCursor,"41");
+    } finally { connection.close(); }
+  }
+});
