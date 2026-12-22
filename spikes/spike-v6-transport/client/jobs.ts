@@ -1,6 +1,7 @@
 import { isIdWire, validateRecord, validRequestKey } from "./transport.ts";
-import { failure, requestIdOf, retryOf } from "./request-id.ts";
+import { failure, retryOf } from "./request-id.ts";
 import { validContentType } from "./infrastructure.ts";
+import { validJson } from "./json-validation.ts";
 import type { DeepReadonly, ExtensionContractShape, IdWireKind, OperationDescriptors, ScalarDescriptor } from "../../spike-v5-sdk/sdk/generic.ts";
 
 export type JobsTransport = (route: string, body: unknown, signal?: AbortSignal) => Promise<unknown>;
@@ -76,6 +77,19 @@ function validateJobRecord(value: unknown, fields: Readonly<Record<string, Scala
     throw error(code, "operation descriptor 형식이 잘못되었습니다");
   }
   validateRecord(value, fields, wire, code);
+}
+
+// Check the original JSON domain before cloning: structuredClone can erase
+// class identity and symbol-keyed fields, or throw a raw DataCloneError.
+function snapshotJobValue(value: unknown, code: string, response?: unknown): unknown {
+  try {
+    if (!validJson(value)) throw new Error("invalid JSON");
+    const snapshot = structuredClone(value);
+    if (!validJson(snapshot)) throw new Error("invalid JSON snapshot");
+    return snapshot;
+  } catch {
+    throw failure(code, "job JSON 값이 잘못되었습니다", response);
+  }
 }
 
 function contractResponse<T extends Record<string, unknown>>(value: unknown, fingerprint: string): T {
@@ -283,7 +297,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       if (!Object.hasOwn(operations, operation)) throw error("WIRE.NOT_EXPOSED", "생성 계약에 없는 operation입니다");
       const descriptor = operations[operation];
       if (descriptor.lifetime !== "durable") throw error("CLIENT.NOT_DURABLE", "durable로 선언되지 않은 operation입니다");
-      const snapshot = structuredClone(input);
+      const snapshot = snapshotJobValue(input, "WIRE.BAD_VALUE");
       validateJobRecord(snapshot, descriptor.input, wire, "WIRE.BAD_VALUE");
       if (!options || typeof options !== "object" || Array.isArray(options)) throw error("WIRE.BAD_VALUE", "job options 형식이 잘못되었습니다");
       const key = options.key;
@@ -303,13 +317,10 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       if (operations[operation].lifetime !== "durable") throw error("CLIENT.NOT_DURABLE", "durable로 선언되지 않은 operation입니다");
       const response = await send<Record<string, unknown>>("/jobs/result", { id });
       if (response.id !== id || response.operation !== operation || !Object.hasOwn(response, "output")) throw failure("CLIENT.PROTOCOL_ERROR", "job 결과 응답이 잘못되었습니다", response);
-      const output = structuredClone(response.output);
+      const output = snapshotJobValue(response.output, "CLIENT.PROTOCOL_ERROR", response);
       try { validateJobRecord(output, operations[operation].output, wire, "CLIENT.PROTOCOL_ERROR"); }
       catch (cause) {
-        if (requestIdOf(response) !== undefined && cause instanceof Error) {
-          throw failure("CLIENT.PROTOCOL_ERROR", cause.message, response);
-        }
-        throw cause;
+        throw failure("CLIENT.PROTOCOL_ERROR", "job 결과가 생성 계약과 다릅니다", response);
       }
       return deepFreeze(output) as JobResult<O, K>;
     },

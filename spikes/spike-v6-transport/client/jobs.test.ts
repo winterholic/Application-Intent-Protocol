@@ -644,3 +644,31 @@ test("job enqueue rejects malformed options before transport and exact fingerpri
   assert.throws(()=>createJobsClient(post,{...binding,fingerprint:fingerprint+"\n"}),{code:"CLIENT.PROTOCOL_ERROR"});
   assert.equal(calls,0);
 });
+
+
+test("job snapshots reject non-JSON input before any transport and preserve valid shared values", async () => {
+  const fields={detail:{type:"Json",nullable:false}};
+  const structured={...binding,operations:{summarize:{...binding.operations.summarize,input:fields,output:fields}}} as any;
+  let calls=0;
+  const client=createJobsClient(async()=>{calls++;return ok({run:{id:jobId,operation:"summarize",state:"QUEUED",attempt:0}});},structured);
+  class RecordLike { detail={n:1}; }
+  const cycle:any={};cycle.self=cycle;
+  for(const input of [new RecordLike(),{detail:()=>1},{detail:undefined},{detail:NaN},{detail:new Date()},{detail:new Map()},{detail:[,1]},{detail:cycle},{detail:{[Symbol("hidden")]:1}},{detail:"\ud800"}]) {
+    await assert.rejects(client.enqueue("summarize",input as any,{key:"snapshot-test"}),{code:"WIRE.BAD_VALUE"});
+  }
+  assert.equal(calls,0);
+  const shared={n:1};
+  assert.equal((await client.enqueue("summarize",{detail:{a:shared,b:shared}} as any,{key:"snapshot-test"})).id,jobId);
+  assert.equal(calls,1);
+});
+
+test("malformed job output never exposes a clone error and retains response diagnostics", async () => {
+  const fields={detail:{type:"Json",nullable:false}};
+  const structured={...binding,operations:{summarize:{...binding.operations.summarize,input:fields,output:fields}}} as any;
+  for(const output of [{detail:()=>1},{detail:undefined},{detail:new Date()},{detail:"\ud800"},{detail:{[Symbol("hidden")]:1}},{}]) {
+    const client=createJobsClient(async()=>ok({id:jobId,operation:"summarize",output,requestId:"trace-job-123",retry:"check-first"}),structured);
+    await assert.rejects(client.result(jobId,"summarize"),(e:any)=>e.code==="CLIENT.PROTOCOL_ERROR" && e.requestId==="trace-job-123" && e.retry==="check-first");
+  }
+  const good=createJobsClient(async()=>ok({id:jobId,operation:"summarize",output:{detail:{n:1}}}),structured);
+  assert.deepEqual(await good.result(jobId,"summarize"),{detail:{n:1}});
+});
