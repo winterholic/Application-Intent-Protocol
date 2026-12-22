@@ -1364,6 +1364,26 @@ class PythonSdkTest(unittest.TestCase):
                 self.assertEqual(client.bundle(operations, key="shape", retries=0)["created"], created_rows)
                 self.assertEqual(client.pending(), [])
 
+    def test_created_target_receipt_matches_visible_created_id(self):
+        operations = [{"create": "Task", "values": {}}, {"apply": "Task.archive", "target": {"created": 0}}]
+        good = {"ok": True, "tags": ["Task"], "created": [{"resource": "Task", "id": "5"}],
+                "applied": [{"changed": ["5"], "unchanged": []}]}
+        server = FakeServer()
+        server.script("/apply", {**good, "applied": [{"changed": ["6"], "unchanged": []}]}, good,
+                      {**good, "created": [{"resource": "Task", "id": None}]})
+        client = connect("http://aip", "t1", FP, transport=server)
+        with self.assertRaises(WriteUnsettled):
+            client.bundle(operations, key="created", retries=0)
+        self.assertEqual(client.pending(), ["created"])
+        self.assertTrue(client.bundle(operations, key="created", retries=0)["ok"])
+        self.assertEqual(client.pending(), [])
+        self.assertTrue(client.bundle(operations, key="hidden", retries=0)["ok"])
+        for reference in (True, -1, 1, "0"):
+            server.script("/apply", good)
+            with self.assertRaises(WriteUnsettled):
+                client.bundle([operations[0], {"apply": "Task.archive", "target": {"created": reference}}],
+                              key=f"bad-ref-{reference}", retries=0)
+
     def test_operation_json_matches_the_worker_and_ts_domain(self):
         from aip_sdk import validate_operation_output
         fields = {"x": {"type": "Json", "nullable": False}}

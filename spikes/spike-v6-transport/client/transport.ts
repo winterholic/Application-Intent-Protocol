@@ -238,6 +238,7 @@ function validWriteResponse(res: any, wire?: IdWireKind, extensionWrite = false,
     if (spans !== undefined && (!atomic || !Array.isArray(spans) || spans.length !== operations.length)) return false;
     if (atomic && spans === undefined && operations.some((op: any) => typeof op?.compose === "string")) return false;
     let appliedEnd = 0, createdEnd = 0;
+    const createdByOperation = new Map<number, {resource: string; id: unknown}>();
     const appliedRow = (resource: string, requested?: unknown, count?: number): boolean => appliedIds(res.applied[appliedEnd++], resource, requested, count);
     const createdRows = (resource: string, count: number): boolean => {
       if (count > res.created.length - createdEnd) return false;
@@ -255,10 +256,19 @@ function validWriteResponse(res: any, wire?: IdWireKind, extensionWrite = false,
       let kind: string;
       if (typeof op?.apply === "string") {
         kind = "apply";
-        if (!appliedRow(op.apply.split(".")[0], op.target?.ids, op.target?.created !== undefined ? 1 : undefined)) return false;
+        const resource = op.apply.split(".")[0];
+        if (op.target && Object.hasOwn(op.target, "created")) {
+          const index = op.target.created;
+          const prior = Number.isSafeInteger(index) && index >= 0 ? createdByOperation.get(index) : undefined;
+          if (!prior || prior.resource !== resource) return false;
+          // A redacted create ID cannot prove the identity. Keep the one-row
+          // bound. Exact modern wires can additionally match the visible ID.
+          const requested = prior.id !== null ? [prior.id] : undefined;
+          if (!appliedRow(resource, requested, 1)) return false;
+        } else if (!appliedRow(resource, op.target?.ids)) return false;
       } else if (typeof op?.compose === "string") {
         kind = "compose";
-        if (!Array.isArray(op.steps) || !Array.isArray(op.targets?.ids) || op.targets.ids.length === 0) return false;
+        if (!Array.isArray(op.steps) || op.steps.length === 0 || !Array.isArray(op.targets?.ids) || op.targets.ids.length === 0) return false;
         for (const step of op.steps) {
           if (typeof step?.transition === "string") {
             if (!appliedRow(op.compose, step.on === "self" ? undefined : op.targets.ids, step.on === "self" ? 1 : undefined)) return false;
@@ -269,6 +279,7 @@ function validWriteResponse(res: any, wire?: IdWireKind, extensionWrite = false,
       } else if (typeof op?.create === "string") {
         kind = "create";
         if (!createdRows(op.create, 1)) return false;
+        createdByOperation.set(index, res.created[c]);
       } else return false;
       if (spans !== undefined && (spans[index]?.kind !== kind ||
           !exactSpan(spans[index]?.applied, a, appliedEnd) || !exactSpan(spans[index]?.created, c, createdEnd))) return false;

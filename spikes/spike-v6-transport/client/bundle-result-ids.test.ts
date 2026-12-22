@@ -117,3 +117,23 @@ test("successful bundle and compose results must match the requested operation c
   assert.equal((await connect({ ok:true, tags:["Product"], applied:[], created:[{resource:"Product",id:"7"}] }).apply(plain, {key:"plain",retries:0})).ok,true);
   await assert.rejects(connect({ ok:true,tags:["Product"],applied:[],created:[{resource:"Account",id:UUID}] }).apply(plain,{key:"wrong-create",retries:0}),WriteUnsettled);
 });
+
+test("a visible created target must bind the following apply receipt to that exact ID", async () => {
+  const request = {atomic:[{create:"Product",values:{}},{apply:"Product.take",target:{created:0}}]};
+  const result = {ok:true,tags:["Product"],applied:[{changed:["7"],unchanged:[]}],created:[{resource:"Product",id:"7"}]};
+  assert.equal((await connect(result).apply(request,{key:"created",retries:0})).ok,true);
+  for (const malformed of [
+    {...result,applied:[{changed:["8"],unchanged:[]}]},
+    {...result,applied:[{changed:[],unchanged:[]}]},
+  ]) {
+    const client = connect(malformed);
+    await assert.rejects(client.apply(request,{key:"created",retries:0}),WriteUnsettled);
+    assert.equal(client.pending().length,1);
+  }
+  const hidden = {...result,created:[{resource:"Product",id:null}]};
+  assert.equal((await connect(hidden).apply(request,{key:"hidden",retries:0})).ok,true);
+  for (const created of [1,-1,true,"0"]) {
+    await assert.rejects(connect(result).apply({atomic:[request.atomic[0],{apply:"Product.take",target:{created}}]},{key:"bad-ref",retries:0}),WriteUnsettled);
+  }
+  await assert.rejects(connect(result).apply({atomic:[request.atomic[0],{apply:"Account.touch",target:{created:0}}]},{key:"wrong-resource",retries:0}),WriteUnsettled);
+});

@@ -455,6 +455,7 @@ def _well_formed_bundle_result(response: dict, request: dict) -> bool:
     if atomic and spans is None and any("compose" in op for op in operations):
         return False
     a = c = 0
+    created_by_operation: dict[int, dict] = {}
 
     def applied_row(requested: Any = None, count: Optional[int] = None) -> bool:
         nonlocal a
@@ -485,7 +486,15 @@ def _well_formed_bundle_result(response: dict, request: dict) -> bool:
             kind = "apply"
             target = op.get("target")
             target = target if isinstance(target, dict) else {}
-            if not applied_row(target.get("ids"), 1 if "created" in target else None):
+            if "created" in target:
+                reference = target["created"]
+                prior = created_by_operation.get(reference) if type(reference) is int and reference >= 0 else None
+                if prior is None or prior["resource"] != op["apply"].split(".")[0]:
+                    return False
+                requested = [prior["id"]] if prior["id"] is not None else None
+                if not applied_row(requested, 1):
+                    return False
+            elif not applied_row(target.get("ids")):
                 return False
         elif isinstance(op.get("compose"), str):
             kind = "compose"
@@ -509,6 +518,7 @@ def _well_formed_bundle_result(response: dict, request: dict) -> bool:
             kind = "create"
             if not created_rows(op["create"], 1):
                 return False
+            created_by_operation[index] = created[start_c]
         else:
             return False
         if spans is not None:
