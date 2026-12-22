@@ -24,6 +24,12 @@ fn snake(name: &str) -> String {
     result
 }
 
+fn capitalize_first(name: &str) -> String {
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else { return String::new() };
+    first.to_uppercase().collect::<String>() + chars.as_str()
+}
+
 fn pascal(name: &str) -> String {
     let mut result = String::new();
     let mut capitalize_next = true;
@@ -171,9 +177,9 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
     push_record_aliases(&mut s, facts);
     let mut all_read_results = Vec::new();
     let mut all_apply_inputs = Vec::new();
+    let desc = super::read_descriptors(facts);
     for (res, rf) in facts["resources"].as_object().unwrap() {
         if let Some(select) = rf["exposeRead"]["select"].as_object() {
-            let desc = super::read_descriptors(facts);
             let row = select
                 .keys()
                 .map(|name| {
@@ -204,7 +210,7 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
             writeln!(s, "\ndef report_{}(client: Client, *, limit: Optional[int] = None, min_count: Optional[int] = None, order: Optional[Literal[{orders}]] = None) -> list[{row_name}]:\n    from aip_sdk import AipError\n    if limit is not None and (type(limit) is not int or not 1 <= limit <= {limit}):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    if min_count is not None and (type(min_count) is not int or not 1 <= min_count <= 9007199254740991):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    if order is not None and order not in ({orders}):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    query: dict[str, Any] = {{\"read\": {res:?}, \"report\": True}}\n    if limit is not None:\n        query[\"limit\"] = limit\n    if min_count is not None:\n        query[\"minCount\"] = min_count\n    if order is not None:\n        query[\"order\"] = order\n    rows = client.read(query)\n    if len(rows) > (limit if limit is not None else {limit}):\n        raise AipError(\"CLIENT.PROTOCOL_ERROR\")\n    fields = _json.loads({descriptor:?})\n    checked = [cast({row_name}, validate_operation_output(row, fields, ID_WIRE)) for row in rows]\n    if any(row[\"count\"] < (min_count or 1) for row in checked):\n        raise AipError(\"CLIENT.PROTOCOL_ERROR\")\n    return checked\n", snake(res)).unwrap();
         }
         for (action, ex) in rf["exposeApply"].as_object().into_iter().flatten().filter(|(_, ex)| ex["internal"] != true) {
-            let prefix = format!("{res}{}", action.chars().next().unwrap().to_uppercase().collect::<String>() + &action[1..]);
+            let prefix = format!("{res}{}", capitalize_first(action));
             let targets = ex["target"].as_array().unwrap();
             let mut target_types = vec![];
             if targets.iter().any(|v| v == "id") {
@@ -379,7 +385,7 @@ fn push_create_and_write_helpers(s: &mut String, facts: &Value) {
             .unwrap();
         }
         for (name, ex) in rf["extensions"].as_object().into_iter().flatten().filter(|(_, ex)| ex["kind"] == "write" && ex["internal"] != true) {
-            let prefix = format!("{res}{}", name.chars().next().unwrap().to_uppercase().collect::<String>() + &name[1..]);
+            let prefix = format!("{res}{}", capitalize_first(name));
             for (key, suffix) in [("input", "WriteInput"), ("output", "WriteOutput")] {
                 let fields = ex[key]
                     .as_array()
@@ -402,5 +408,17 @@ fn push_create_and_write_helpers(s: &mut String, facts: &Value) {
             )
             .unwrap();
         }
+    }
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::capitalize_first;
+
+    #[test]
+    fn prefix_generation_keeps_ascii_names_and_utf8_boundaries() {
+        assert_eq!(capitalize_first("closeOnce"), "CloseOnce");
+        assert_eq!(capitalize_first("éclair"), "Éclair");
+        assert_eq!(capitalize_first("닫기"), "닫기");
     }
 }
