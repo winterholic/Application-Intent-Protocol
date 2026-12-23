@@ -1396,9 +1396,9 @@ mod tests {
 
     #[tokio::test]
     async fn principal_only_durable_recheck_reuses_read_committed_transaction() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("temporary directory");
         let jwks = dir.path().join("keys.json");
-        std::fs::write(&jwks, valid_jwks()).unwrap();
+        std::fs::write(&jwks, valid_jwks()).expect("write JWKS");
         let schema = format!("aip_auth_tx_{}", std::process::id());
         let config = Config {
             issuer: "https://issuer.example".into(),
@@ -1408,12 +1408,12 @@ mod tests {
         };
         // A deliberately unusable independent connection string proves that
         // this path does not open a second connection.
-        let auth = AuthenticatorImpl::new(config, "host=127.0.0.1 port=1".into(), schema.clone()).await.unwrap();
-        let mut db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
-        let tx = db.transaction().await.unwrap();
+        let auth = AuthenticatorImpl::new(config, "host=127.0.0.1 port=1".into(), schema.clone()).await.expect("fixture operation");
+        let mut db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.expect("fixture operation");
+        let tx = db.transaction().await.expect("fixture operation");
         tx.batch_execute(&format!(
             "SET TRANSACTION ISOLATION LEVEL READ COMMITTED; CREATE SCHEMA {schema}; CREATE TABLE {schema}.aip_principals(issuer text,subject text,actor_id bigint,enabled boolean,min_iat bigint); INSERT INTO {schema}.aip_principals VALUES ('https://issuer.example','subject',42,true,0)"
-        )).await.unwrap();
+        )).await.expect("fixture operation");
         let grant = spike_v6_transport::auth::DurablePrincipal {
             issuer: "https://issuer.example".into(),
             subject: "subject".into(),
@@ -1424,25 +1424,25 @@ mod tests {
         assert!(auth.verify_durable_in_transaction(&grant, &tx).await.is_ok());
         let future = spike_v6_transport::auth::DurablePrincipal { issued_at: i64::MAX, ..grant.clone() };
         assert!(matches!(auth.verify_durable_in_transaction(&future, &tx).await, Err(AuthError::Invalid)));
-        tx.batch_execute(&format!("UPDATE {schema}.aip_principals SET min_iat=2")).await.unwrap();
+        tx.batch_execute(&format!("UPDATE {schema}.aip_principals SET min_iat=2")).await.expect("fixture operation");
         assert!(matches!(auth.verify_durable_in_transaction(&grant, &tx).await, Err(AuthError::Invalid)));
-        tx.rollback().await.unwrap();
+        tx.rollback().await.expect("fixture operation");
     }
 
     #[tokio::test]
     async fn provisioning_session_validation_rejects_wrong_actor_disabled_binding_and_expiry() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("temporary directory");
         let jwks = dir.path().join("keys.json");
-        std::fs::write(&jwks, valid_jwks()).unwrap();
+        std::fs::write(&jwks, valid_jwks()).expect("write JWKS");
         let config = Config {
             issuer: "https://issuer.example".into(),
             audience: "aip-api".into(),
             jwks: JwksSource::File { path: jwks },
             provisioning: Default::default(),
         };
-        let mut auth = AuthenticatorImpl::new(config, "host=unused".into(), "aip_app".into()).await.unwrap();
-        let db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
-        let now = now_secs().unwrap();
+        let mut auth = AuthenticatorImpl::new(config, "host=unused".into(), "aip_app".into()).await.expect("fixture operation");
+        let db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.expect("fixture operation");
+        let now = now_secs().expect("current time");
         let mut claims = VerifiedClaims {
             issuer: "https://issuer.example".into(),
             subject: "subject".into(),
@@ -1450,10 +1450,10 @@ mod tests {
             expires_at: now + 900,
             claims: Default::default(),
         };
-        let row = db.query_one("SELECT 42::bigint,true,0::bigint,NULL::text", &[]).await.unwrap();
+        let row = db.query_one("SELECT 42::bigint,true,0::bigint,NULL::text", &[]).await.expect("fixture operation");
         assert!(auth.session_from_principal_row(&row, &claims, Some(42)).is_ok());
         assert!(matches!(auth.session_from_principal_row(&row, &claims, Some(43)), Err(AuthError::Invalid)));
-        let disabled = db.query_one("SELECT 42::bigint,false,0::bigint", &[]).await.unwrap();
+        let disabled = db.query_one("SELECT 42::bigint,false,0::bigint", &[]).await.expect("fixture operation");
         assert!(matches!(auth.session_from_principal_row(&disabled, &claims, None), Err(AuthError::Invalid)));
         auth.actor_resource_sql = Some("SELECT 1".into());
         assert!(matches!(auth.session_from_principal_row(&row, &claims, Some(42)), Err(AuthError::Invalid)));

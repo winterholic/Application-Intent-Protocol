@@ -224,10 +224,11 @@ sys.exit(int(os.environ["{variable}"]))
                                         env=env, capture_output=True, text=True)
                 self.assertEqual(result.returncode, expected, result.stderr)
                 calls = [json.loads(line) for line in receipt.read_text().splitlines()]
-                self.assertEqual([call[0] for call in calls], ["node", "python3"])
+                self.assertEqual([call[0] for call in calls], ["node", "python3", "python3"])
                 self.assertIn("spikes/spike-v6-transport/client/json-validation.test.ts", calls[0])
                 self.assertIn("spikes/spike-v6-transport/client/websocket.test.ts", calls[0])
                 self.assertIn("test_data.py", calls[1])
+                self.assertIn("spikes/spike-v4-worker/tests/python_frame_limit.py", calls[2])
                 self.assertEqual("portable verification passed" in result.stdout, expected == 0)
 
     def test_node_step_runs_the_upgrade_drill_unit_tests(self):

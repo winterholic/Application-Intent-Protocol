@@ -134,7 +134,7 @@ impl MysqlMessageStore {
                     after("?")
                 ),
                 vec![
-                    id.clone().into(),
+                    mysql_async::Value::from(id.clone()),
                     new.owner.clone().into(),
                     new.queue.clone().into(),
                     new.key.clone().into(),
