@@ -60,39 +60,36 @@ function websocketUrl(value: string): string {
  * Reconnect explicitly with `lastCursor`; no background retry can silently replay work.
  */
 export function connectEventWebSocket(options: BrowserEventSocketOptions): BrowserEventSocket {
-  if (!options || typeof options.token !== "string" || options.token.length === 0 || options.token.length > MAX_TOKEN_LENGTH || /[\s\p{Cc}\uD800-\uDFFF]/u.test(options.token) ||
-      !Number.isSafeInteger(options.sessionExpiresAtMs) || options.sessionExpiresAtMs <= Date.now() ||
-      !options.subscription || typeof options.subscription.stream !== "string" || /^[A-Za-z][A-Za-z0-9_.-]{0,127}$/.exec(options.subscription.stream)?.[0] !== options.subscription.stream ||
-      !validCursor(options.subscription.after) ||
-      typeof options.subscription.contractFingerprint !== "string" || FINGERPRINT.exec(options.subscription.contractFingerprint)?.[0] !== options.subscription.contractFingerprint) {
-    throw clientError(options?.sessionExpiresAtMs <= Date.now() ? "WIRE.TOKEN_EXPIRED" : "WIRE.BAD_VALUE", "WebSocket 인증 또는 구독 값이 잘못되었습니다");
+  if (!options || typeof options !== "object") throw clientError("WIRE.BAD_VALUE", "WebSocket options are invalid");
+  // Read each caller option once, then validate and send those exact values.
+  // Re-reading accessors after validation could substitute credentials or a cursor.
+  const { token, sessionExpiresAtMs, signal, onEvent, onError, onSessionStale, url } = options;
+  const source = options.subscription;
+  if (!source || typeof source !== "object") throw clientError("WIRE.BAD_VALUE", "WebSocket subscription is invalid");
+  const subscription = Object.freeze({ stream: source.stream, after: source.after, contractFingerprint: source.contractFingerprint });
+  if (typeof token !== "string" || token.length === 0 || token.length > MAX_TOKEN_LENGTH || /[\s\p{Cc}\uD800-\uDFFF]/u.test(token) ||
+      !Number.isSafeInteger(sessionExpiresAtMs) || sessionExpiresAtMs <= Date.now() ||
+      typeof subscription.stream !== "string" || /^[A-Za-z][A-Za-z0-9_.-]{0,127}$/.exec(subscription.stream)?.[0] !== subscription.stream ||
+      !validCursor(subscription.after) ||
+      typeof subscription.contractFingerprint !== "string" || FINGERPRINT.exec(subscription.contractFingerprint)?.[0] !== subscription.contractFingerprint ||
+      typeof url !== "string") {
+    throw clientError(sessionExpiresAtMs <= Date.now() ? "WIRE.TOKEN_EXPIRED" : "WIRE.BAD_VALUE", "WebSocket 인증 또는 구독 값이 잘못되었습니다");
   }
   const authTimeoutMs = options.authTimeoutMs ?? 5_000;
   if (!Number.isSafeInteger(authTimeoutMs) || authTimeoutMs < 100 || authTimeoutMs > MAX_AUTH_TIMEOUT_MS) {
     throw clientError("WIRE.BAD_VALUE", "WebSocket 인증 제한 시간이 잘못되었습니다");
   }
-  if (options.signal?.aborted) throw options.signal.reason ?? new DOMException("연결이 취소되었습니다", "AbortError");
-
-  const subscription = Object.freeze({
-    stream: options.subscription.stream,
-    after: options.subscription.after,
-    contractFingerprint: options.subscription.contractFingerprint,
-  });
-  const token = options.token;
-  const sessionExpiresAtMs = options.sessionExpiresAtMs;
-  const signal = options.signal;
-  const onEvent = options.onEvent;
-  const onError = options.onError;
-  const onSessionStale = options.onSessionStale;
+  if (signal?.aborted) throw signal.reason ?? new DOMException("연결이 취소되었습니다", "AbortError");
   const Constructor = options.WebSocket ?? globalThis.WebSocket;
   if (typeof Constructor !== "function") throw clientError("WIRE.NOT_AVAILABLE", "WebSocket을 사용할 수 없습니다");
-  const socket = new Constructor(websocketUrl(options.url));
+  const socket = new Constructor(websocketUrl(url));
   let cursor = subscription.after;
   let receivedCursor = cursor;
   let consuming = false;
   let pendingBytes = 0;
   const pending: { event: RealtimeEvent; bytes: number }[] = [];
   let closed = false;
+  let authSent = false;
   let authenticated = false;
   let authTimer: ReturnType<typeof setTimeout> | undefined;
   let expiryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -186,11 +183,14 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
   }, authTimeoutMs);
 
   socket.addEventListener("open", () => {
+    if (!active()) return;
+    authSent = true;
     send({ type: "auth", token });
   }, { once: true });
   socket.addEventListener("message", event => {
     if (!active()) return;
-    if (typeof event.data !== "string" || event.data.length > 256 * 1024 || new TextEncoder().encode(event.data).byteLength > 256 * 1024) {
+    const bytes = typeof event.data === "string" && event.data.length <= 256 * 1024 ? new TextEncoder().encode(event.data).byteLength : Infinity;
+    if (bytes > 256 * 1024) {
       fail("CLIENT.PROTOCOL_ERROR", "WebSocket 프레임 형식 또는 크기가 잘못되었습니다");
       return;
     }
@@ -213,7 +213,7 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
       return;
     }
     if (!authenticated) {
-      if (value.type !== "authenticated") { fail("CLIENT.PROTOCOL_ERROR", "인증 완료 응답이 필요합니다"); return; }
+      if (!authSent || value.type !== "authenticated") { fail("CLIENT.PROTOCOL_ERROR", "인증 완료 응답이 필요합니다"); return; }
       authenticated = true;
       if (authTimer !== undefined) clearTimeout(authTimer);
       authTimer = undefined;
@@ -228,7 +228,6 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
       fail("CLIENT.PROTOCOL_ERROR", "WebSocket 이벤트 cursor가 연속하지 않음");
       return;
     }
-    const bytes = new TextEncoder().encode(event.data).byteLength;
     if (pending.length >= MAX_PENDING_EVENTS || pendingBytes + bytes > MAX_PENDING_BYTES) {
       fail("CLIENT.CONSUMER_ERROR", "WebSocket 이벤트 처리 대기 한도 초과");
       return;
