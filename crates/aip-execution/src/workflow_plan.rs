@@ -59,6 +59,14 @@ pub struct Progress<'a> {
     pub quiescent: bool,
 }
 
+/// Cancellation candidates grouped by observation, not by durable outcome.
+#[derive(Debug, PartialEq, Eq)]
+pub struct CancellationPreview<'a> {
+    pub pending: Vec<&'a str>,
+    pub running: Vec<&'a str>,
+    pub unknown: Vec<&'a str>,
+}
+
 #[derive(Debug)]
 pub struct Plan {
     steps: BTreeMap<String, BTreeSet<String>>,
@@ -114,6 +122,34 @@ impl Plan {
     /// unlock descendants or be treated as confirmed failures.
     pub fn decide(&self, states: &BTreeMap<String, State>) -> Result<Decision<'_>, Error> {
         Ok(self.inspect(states)?.decision)
+    }
+
+    /// Check a proposed batch against a freshly observed complete snapshot.
+    /// This is a pure precondition, not a durable claim or a revision fence.
+    /// A future dispatcher must make this check and claim atomically.
+    pub fn validate_batch(&self, states: &BTreeMap<String, State>, proposed: &[&str]) -> Result<(), Error> {
+        let decision = self.decide(states)?;
+        if proposed.is_empty() || proposed.len() > decision.ready.len() {
+            return Err(Error::InvalidState);
+        }
+        let mut seen = BTreeSet::new();
+        for id in proposed {
+            if !seen.insert(*id) || !decision.ready.contains(id) {
+                return Err(Error::InvalidState);
+            }
+        }
+        Ok(())
+    }
+
+    /// Classify cancellation work without treating a running or unknown
+    /// execution as stopped. No state is mutated or cancellation authorized.
+    pub fn cancellation_preview(&self, states: &BTreeMap<String, State>) -> Result<CancellationPreview<'_>, Error> {
+        let progress = self.inspect(states)?;
+        Ok(CancellationPreview {
+            pending: self.order.iter().filter(|id| states[*id] == State::Pending).map(String::as_str).collect(),
+            running: progress.running,
+            unknown: progress.unknown,
+        })
     }
 
     pub fn inspect(&self, states: &BTreeMap<String, State>) -> Result<Progress<'_>, Error> {
@@ -198,6 +234,40 @@ mod tests {
 
     fn states(items: &[(&str, State)]) -> BTreeMap<String, State> {
         items.iter().map(|(id, state)| ((*id).to_owned(), *state)).collect()
+    }
+
+    #[test]
+    fn stale_or_duplicate_batch_cannot_pass_fresh_snapshot_validation() {
+        use State::*;
+        let plan = Plan::new(&[step("a", &[]), step("b", &[]), step("c", &[]), step("join", &["a", "b"])], 2).unwrap();
+        let mut snapshot = states(&[("a", Pending), ("b", Pending), ("c", Pending), ("join", Pending)]);
+        assert_eq!(plan.validate_batch(&snapshot, &["a", "b"]), Ok(()));
+        for batch in [&[][..], &["a", "a"][..], &["c"][..], &["join"][..], &["missing"][..]] {
+            assert_eq!(plan.validate_batch(&snapshot, batch), Err(Error::InvalidState));
+        }
+        snapshot.insert("a".into(), Running);
+        assert_eq!(plan.validate_batch(&snapshot, &["a", "b"]), Err(Error::InvalidState));
+        assert_eq!(plan.validate_batch(&snapshot, &["b"]), Ok(()));
+        snapshot.insert("a".into(), Unknown);
+        assert_eq!(plan.validate_batch(&snapshot, &["a"]), Err(Error::InvalidState));
+        assert_eq!(plan.validate_batch(&snapshot, &["join"]), Err(Error::InvalidState));
+        snapshot.insert("a".into(), Succeeded);
+        snapshot.insert("b".into(), Succeeded);
+        assert_eq!(plan.validate_batch(&snapshot, &["c", "join"]), Ok(()));
+    }
+
+    #[test]
+    fn cancellation_preview_never_confirms_stop_or_resolves_unknown() {
+        use State::*;
+        let plan = Plan::new(&[step("a", &[]), step("b", &[]), step("c", &["a"]), step("d", &[])], 2).unwrap();
+        let snapshot = states(&[("a", Unknown), ("b", Running), ("c", Pending), ("d", Succeeded)]);
+        let before = snapshot.clone();
+        let preview = plan.cancellation_preview(&snapshot).unwrap();
+        assert_eq!(preview.pending, ["c"]);
+        assert_eq!(preview.running, ["b"]);
+        assert_eq!(preview.unknown, ["a"]);
+        assert_eq!(snapshot, before);
+        assert!(!plan.inspect(&snapshot).unwrap().quiescent);
     }
 
     #[test]
