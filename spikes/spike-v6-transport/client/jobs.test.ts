@@ -222,6 +222,35 @@ test("events.watch retries temporary errors but immediately surfaces expired cur
   assert.equal(calls, 1);
 });
 
+test("event watch snapshots options without accessors and retains the live signal", async () => {
+  let accesses = 0;
+  const requests: unknown[] = [];
+  const client = createJobsClient(async (_path, body) => {
+    requests.push(body);
+    return ok({ events: [{ cursor: "next", payload: null }], cursor: "next" });
+  }, binding);
+  for (const options of [
+    { get after() { accesses++; return "start"; } },
+    { get signal() { accesses++; return undefined; } },
+    { [Symbol("hidden")]: true },
+    Object.create({ after: "start" }),
+  ]) {
+    await assert.rejects(client.events.watch("notifications", options).next(), { code: "WIRE.BAD_VALUE" });
+  }
+  assert.equal(accesses, 0);
+  assert.deepEqual(requests, []);
+  const controller = new AbortController();
+  const options = { after: "start", intervalMs: 50, signal: controller.signal };
+  const watch = client.events.watch("notifications", options);
+  options.after = "changed";
+  options.intervalMs = 0;
+  options.signal = new AbortController().signal;
+  assert.equal((await watch.next()).value?.cursor, "next");
+  assert.deepEqual(requests, [{ stream: "notifications", after: "start", limit: 100 }]);
+  controller.abort();
+  assert.equal((await watch.next()).done, true);
+});
+
 test("events.watch validates interval bounds before reading", async () => {
   let calls = 0;
   const client = createJobsClient(async () => { calls++; return ok({ events: [], cursor: "0" }); }, binding);

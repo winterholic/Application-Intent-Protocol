@@ -94,6 +94,26 @@ function snapshotOptions<T>(value: T): T {
   }
 }
 
+// The cancellation signal is a live capability, not JSON. Snapshot its
+// reference together with the plain options without invoking caller accessors.
+function snapshotWatchOptions(value: EventWatchOptions): EventWatchOptions {
+  try {
+    if (!value || typeof value !== "object" || Array.isArray(value) ||
+        ![null, Object.prototype].includes(Object.getPrototypeOf(value)) ||
+        Object.getOwnPropertySymbols(value).length !== 0) throw new Error("invalid options");
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    const snapshot: Record<string, unknown> = Object.create(null);
+    for (const [key, descriptor] of Object.entries(descriptors)) {
+      if (!descriptor.enumerable) continue;
+      if (!("value" in descriptor)) throw new Error("invalid accessor");
+      if (key === "after" || key === "intervalMs" || key === "signal") snapshot[key] = descriptor.value;
+    }
+    return snapshot as EventWatchOptions;
+  } catch {
+    throw error("WIRE.BAD_VALUE", "event watch options 형식이 잘못되었습니다");
+  }
+}
+
 function contractResponse<T extends Record<string, unknown>>(value: unknown, fingerprint: string): T {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw error("CLIENT.PROTOCOL_ERROR", "jobs 응답 형식이 잘못되었습니다");
   const response = value as Record<string, unknown>;
@@ -226,8 +246,13 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
 
   function watchEvents(stream: string, options: EventWatchOptions = {}): AsyncGenerator<JobEvent, void, unknown> {
     // Bind the iterator at creation, not its first next() after a session switch.
+    let snapshot: EventWatchOptions;
+    try { snapshot = snapshotWatchOptions(options); }
+    catch (cause) {
+      // Preserve the iterator API: invalid options reject next(), not watch().
+      return (async function* (): AsyncGenerator<JobEvent, void, unknown> { throw cause; })();
+    }
     const scope = eventScope?.();
-    const snapshot = { ...options };
     return pollEvents(stream, snapshot, scope);
   }
 
