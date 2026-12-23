@@ -39,7 +39,9 @@ function verifyWorkerExtensions(checkOutput, contract) {
       typeof workers.required !== "boolean" || !Array.isArray(workers.extensions) ||
       workers.required !== (workers.extensions.length > 0) ||
       !workers.extensions.every(item => item && typeof item.name === "string" && item.name.length > 0 &&
-        typeof item.kind === "string" && item.kind.length > 0 && typeof item.implementation === "string" && item.implementation.includes("."))) {
+        ["read", "write", "job"].includes(item.kind) && typeof item.implementation === "string" &&
+        item.implementation.includes(".") && item.implementation.split(".").every(part => part.length > 0)) ||
+      new Set(workers.extensions.map(item => item.name)).size !== workers.extensions.length) {
     fail("CHECK_OUTPUT_INVALID", "aip service check의 성공 출력을 JSON으로 읽을 수 없거나 workers가 없습니다. 확장 검증을 건너뛸 수 없어 패키징을 멈춥니다", "definition-check");
   }
   if (!workers.required) return;

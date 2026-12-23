@@ -237,6 +237,10 @@ for (const [label, checkOutput] of [
   ["nonboolean required", '{"ok":true,"workers":{"required":"false","extensions":[]}}'],
   ["inconsistent workers list", '{"ok":true,"workers":{"required":false,"extensions":[{"name":"x","kind":"read","implementation":"main.run"}]}}'],
   ["malformed worker descriptor", '{"ok":true,"workers":{"required":true,"extensions":[null]}}'],
+  ["unknown worker kind", '{"ok":true,"workers":{"required":true,"extensions":[{"name":"x","kind":"unknown","implementation":"main.run"}]}}'],
+  ["empty module", workersRequired(".run")],
+  ["empty export", workersRequired("main.")],
+  ["duplicate worker name", JSON.stringify({ok:true,workers:{required:true,extensions:[{name:"x",kind:"read",implementation:"main.run"},{name:"x",kind:"write",implementation:"main.run"}]}})],
   ["non-success check", '{"ok":false,"workers":{"required":false,"extensions":[]}}'],
 ]) {
   test(`an unreadable definition check result stops packaging instead of skipping the worker check (${label})`, async (t) => {
@@ -245,6 +249,17 @@ for (const [label, checkOutput] of [
     assert.equal(existsSync(f.out), false, "an unchecked package must not be left behind");
   });
 }
+
+test("read and job declarations may share a packaged worker module without granting write extensions", async t => {
+  const checkOutput = JSON.stringify({ok:true,workers:{required:true,extensions:[
+    {name:"inspect",kind:"read",implementation:"main.inspect"},
+    {name:"collect",kind:"job",implementation:"main.collect"},
+    {name:"Item.inspect",kind:"read",implementation:"helper.inspect"},
+  ]}});
+  const f = fixture(t, {}, {checkOutput});
+  assert.equal((await build(f)).ok, true);
+  assert.equal(JSON.parse(readFileSync(join(f.out,"config.example.json"),"utf8")).workers.enable_writes, false);
+});
 
 test("an app without extensions gets no workers block", async (t) => {
   const f = fixture(t, { extensions: undefined, dependencies: undefined }, { checkOutput: JSON.stringify({ ok: true, workers: { required: false, extensions: [] } }) });
