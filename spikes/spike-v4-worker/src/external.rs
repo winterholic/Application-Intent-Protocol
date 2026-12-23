@@ -139,6 +139,9 @@ impl ExternalEffects {
 
     /// Runs one external write. `kind` is `mongo` (resource = collection) or `redis` (resource = key).
     pub async fn call(&mut self, kind: &str, resource: &str, input: &Value) -> Result<Value, Reject> {
+        if self.status != "in_progress" {
+            return Err(reject("WIRE.EFFECT_UNKNOWN", "external saga is already settled or requires reconciliation"));
+        }
         let kind: &'static str = match kind {
             "mongo" => "mongo",
             "redis" => "redis",
@@ -269,6 +272,12 @@ impl ExternalEffects {
     /// The relational transaction did not commit: undo every completed step that has an undo record, newest first. A failing undo does
     /// not stop the others (the original stops at the first; here each step still has its own chance to be undone).
     pub async fn rollback(&mut self) -> RollbackOutcome {
+        // An unknown or confirmed commit is never authority to undo external writes.
+        if matches!(self.status, "unknown" | "completed") {
+            let steps = self.steps.iter().filter(|step| matches!(step.state, StepState::Completed | StepState::Stuck))
+                .map(|step| step.name.clone()).collect();
+            return RollbackOutcome::Failed { steps };
+        }
         let pending: Vec<usize> = (0..self.steps.len())
             .rev()
             .filter(|index| self.steps[*index].state == StepState::Completed && self.steps[*index].compensation.is_some())
@@ -618,6 +627,25 @@ mod tests {
         effects.mark_unknown().await;
         assert_eq!(events(&script), ["write k:1 1"], "nothing is undone");
         assert_eq!(last_log(&script)["status"], "unknown");
+    }
+
+    #[tokio::test]
+    async fn terminal_commit_states_never_dispatch_more_writes_or_undo() {
+        for unknown in [true, false] {
+            let script = Arc::new(Script::default());
+            let mut effects = effects(&script);
+            let input = json!({"command": "set_nx_ex", "compensate": true});
+            effects.call("redis", "k:1", &input).await.unwrap();
+            if unknown {
+                effects.mark_unknown().await;
+            } else {
+                effects.complete().await;
+            }
+            assert_eq!(effects.call("redis", "k:2", &input).await.unwrap_err().code, "WIRE.EFFECT_UNKNOWN");
+            assert_eq!(effects.rollback().await, RollbackOutcome::Failed { steps: vec!["redis.k:1.set_nx_ex".into()] });
+            assert_eq!(events(&script), ["write k:1 1"]);
+            assert_eq!(last_log(&script)["status"], if unknown { "unknown" } else { "completed" });
+        }
     }
 
     #[tokio::test]
