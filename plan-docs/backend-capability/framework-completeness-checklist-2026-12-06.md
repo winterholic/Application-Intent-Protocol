@@ -232,12 +232,12 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 | A09 | 잠금·CAS | 부분 | EXEC-07, DATA-21 | 부분 실행 증거: V02/V09 — lease and quota CAS, not general lock API; V18 — serializable writes and contention |
 | A10 | 캐시 | 부분 | DATA-22 | 부분 실행 증거: V14/V16 — SDK cache only; server cache decision unchanged |
 | A11 | Migration | 지원 | OPS-03~05 | 부분 실행 증거: V01/V12/V14 — migration fences and preserved data; V17/V20 — PostOrder and two-app migration/rollback |
-| A12 | DB별 차이 | 미지원 | RT-12~14 | 부분 실행 증거: V01/V02 — MySQL vs MariaDB store scope |
+| A12 | DB별 차이 | 미지원 | RT-12~14 | 부분 실행 증거: V01/V02 — MySQL vs MariaDB store scope; V29 — full DB workflow |
 | B01 | 인증·인가 | 지원 | SEC-08 | 부분 실행 증거: V08/V13/V14 — principal/role enforcement; V19 — real Keycloak/JWKS; V24 — JWKS reload and real Keycloak |
 | B02 | RBAC/ABAC | 부분 | SEC-03 | 부분 실행 증거: V17 — forum group access and moderator checks, not generic RBAC |
 | B03 | 테넌트 격리 | 부분 | SEC-02 | 미검증 |
 | B04 | 리소스 정책 | 지원 | SEC-01~05 | 부분 실행 증거: V08/V14 — operation and settings authority |
-| B05 | 세션·토큰 | 부분 | SEC-05/08/13 | 부분 실행 증거: V03/V08 — rotation, revocation, commit timing; V19 — issuer/audience/revoke and file JWKS rotation; V24/V25 — stale key refusal, MySQL/MariaDB refresh rotation |
+| B05 | 세션·토큰 | 부분 | SEC-05/08/13 | 부분 실행 증거: V03/V08 — rotation, revocation, commit timing; V19 — issuer/audience/revoke and file JWKS rotation; V24/V25 — stale key refusal, MySQL/MariaDB refresh rotation; V29 — both auth session suites |
 | B06 | API Key | 미지원 | SEC-06 | 미검증 |
 | B07 | 위임 접근 | 미지원 | SEC-07 | 미검증 |
 | B08 | Rate Limiting | 지원 | SEC-12 | 부분 실행 증거: V15 — principal/route concurrency |
@@ -252,12 +252,12 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 | C06 | 업무 규칙 | 부분 | EXEC-06 | 부분 실행 증거: V17 — shared upstream pointer conditions |
 | C07 | 유효성 검사 | 부분 | DATA-23 | 부분 실행 증거: V18/V19 — bounded search and JWT validation |
 | C08 | 승인·반려 | 부분 | JOB-05 | 미검증 |
-| C09 | 재시도 | 지원 | JOB-08 | 부분 실행 증거: V02/V04 — retry budget and unknown refusal |
+| C09 | 재시도 | 지원 | JOB-08 | 부분 실행 증거: V02/V04 — retry budget and unknown refusal; V29 — live store redrive |
 | C10 | 보상 작업 | 확장 | JOB-06 | 미검증 |
 | C11 | 멱등성 | 지원 | JOB-01/07 | 부분 실행 증거: V02/V05/V11 — message replay, outbox and commit faults; V18/V20 — same key and crash replay; V25/V27 — live replay and unknown HTTP effects |
 | C12 | 복합 트랜잭션 | 부분 | EXEC-07, JOB-06/07 | 부분 실행 증거: V08/V11 — same-DB transaction only |
 | C13 | 예외 처리 | 부분 | EXEC-08 | 부분 실행 증거: V04/V11 — known/unknown and registry |
-| D01 | Job Queue | 지원 | JOB-01/12 | 부분 실행 증거: V02 — both store engines; V25 — durable leases and message queue |
+| D01 | Job Queue | 지원 | JOB-01/12 | 부분 실행 증거: V02 — both store engines; V25 — durable leases and message queue; V29 — leases and durable store |
 | D02 | Scheduler | 지원 | JOB-09 | 부분 실행 증거: V05 — configured schedule trigger |
 | D03 | Cron | 지원 | JOB-09 | 미검증 |
 | D04 | 지연 실행 | 지원 | JOB-09 | 미검증 |
@@ -265,17 +265,17 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 | D06 | 상태 조회 | 지원 | JOB-08/12 | 부분 실행 증거: V02 — job lifecycle |
 | D07 | 취소 | 지원 | EXEC-11, JOB-04 | 부분 실행 증거: V02/V08 — lifecycle and write cancellation cleanup |
 | D08 | Retry/Backoff | 지원 | JOB-08 | 부분 실행 증거: V02/V04 — retries |
-| D09 | DLQ | 지원 | JOB-08 | 부분 실행 증거: V02 — dead-letter and redrive; V25 — live redrive and queue DLQ |
+| D09 | DLQ | 지원 | JOB-08 | 부분 실행 증거: V02 — dead-letter and redrive; V25 — live redrive and queue DLQ; V29 — redrive and queue DLQ |
 | D10 | 작업 의존성 | 확장 | JOB-02 | 미검증 |
 | D11 | 병렬 실행 | 확장 | JOB-03 | 미검증 |
 | D12 | 분산 작업 | 부분 | JOB-12 | 부분 실행 증거: V02/V05 — concurrent claim and multi-instance outbox |
 | E01 | Domain Event | 부분 | JOB-10 | 부분 실행 증거: V02/V05 — event store and committed notify; V25 — MySQL event publish/replay |
-| E02 | Event Handler | 지원 | JOB-10 | 부분 실행 증거: V05 — handler dispatch |
+| E02 | Event Handler | 지원 | JOB-10 | 부분 실행 증거: V05 — handler dispatch; V29 — message handler acceptance and ACK |
 | E03 | Pub/Sub | 부분 | RT-03/04, JOB-10 | 미검증 |
 | E04 | 메시지 브로커 | 지원 | JOB-11 | 부분 실행 증거: V10 — live Kafka/RabbitMQ; V26 — live broker workflow and settlement units |
-| E05 | Webhook | 지원 | HTTP-12 | 부분 실행 증거: V05 — signed inbound trigger; V27 — signed webhook policy |
-| E06 | 이벤트 기반 후속 작업 | 지원 | JOB-10 | 부분 실행 증거: V05 — bound principal jobs; V25/V27 — bound service trigger |
-| E07 | Outbox | 지원 | JOB-10 | 부분 실행 증거: V02/V05 — transactional relay; V25/V27 — actual outbox |
+| E05 | Webhook | 지원 | HTTP-12 | 부분 실행 증거: V05 — signed inbound trigger; V27 — signed webhook policy; V30 — public and internal refusal distinction |
+| E06 | 이벤트 기반 후속 작업 | 지원 | JOB-10 | 부분 실행 증거: V05 — bound principal jobs; V25/V27 — bound service trigger; V29 — message handler to job |
+| E07 | Outbox | 지원 | JOB-10 | 부분 실행 증거: V02/V05 — transactional relay; V25/V27 — actual outbox; V29 — MySQL bound principal outbox |
 | E08 | 중복 처리 | 부분 | JOB-07/10 | 부분 실행 증거: V02/V05/V08 — dedup and atomic effects |
 | E09 | 순서 보장 | 미지원 | JOB-10 | 부분 실행 증거: V02 — ordered stream cursor, not universal ordering |
 | F01 | HTTP API 호출 | 지원 | HTTP-11 | 부분 실행 증거: V25/V27 — managed HTTP effects in live DB fixtures; not arbitrary outbound access |
@@ -284,7 +284,7 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 | F04 | 이메일 | 확장 | HTTP-10 | 미검증 |
 | F05 | SMS | 확장 | HTTP-10 | 미검증 |
 | F06 | Push | 확장 | HTTP-10 | 미검증 |
-| F07 | 파일 업·다운로드 | 지원 | HTTP-03, RT-05 | 부분 실행 증거: V02/V09 — managed files and MinIO multipart |
+| F07 | 파일 업·다운로드 | 지원 | HTTP-03, RT-05 | 부분 실행 증거: V02/V09 — managed files and MinIO multipart; V29 — managed file quota, replay and ownership |
 | F08 | Object Storage | 지원 | RT-08/09 | 부분 실행 증거: V09 — MinIO only |
 | F09 | 외부 데이터 동기화 | 확장 | APP-05, HTTP-11 | 미검증 |
 | F10 | 외부 실패 처리 | 지원 | HTTP-11, JOB-07 | 부분 실행 증거: V04 — refusal and lost reply; V25/V27 — unknown outcome refusal |
@@ -295,9 +295,9 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 | G04 | CSV/Excel | 확장 | RT-07 | 미검증 |
 | G05 | 대용량 파일 | 부분 | HTTP-03, RT-08/09 | 부분 실행 증거: V09 — multipart and limits; not unlimited transfer |
 | G06 | Streaming | 부분 | HTTP-04/05, RT-01 | 부분 실행 증거: V19 — proxied SSE keepalive only, not arbitrary streaming |
-| G07 | 파일 메타데이터 | 지원 | RT-05/08 | 부분 실행 증거: V02/V09 — stored files and ledger |
-| G08 | 파일 접근 제어 | 부분 | RT-05/09, SEC-02 | 부분 실행 증거: V02/V08/V09 — owner/foreign access boundaries |
-| G09 | 저장소 추상화 | 지원 | RT-08/09 | 부분 실행 증거: V09 — MinIO adapter and ledger |
+| G07 | 파일 메타데이터 | 지원 | RT-05/08 | 부분 실행 증거: V02/V09 — stored files and ledger; V29 — managed file metadata and content |
+| G08 | 파일 접근 제어 | 부분 | RT-05/09, SEC-02 | 부분 실행 증거: V02/V08/V09 — owner/foreign access boundaries; V29 — file owner boundaries |
+| G09 | 저장소 추상화 | 지원 | RT-08/09 | 부분 실행 증거: V09 — MinIO adapter and ledger; V29 — managed relational file store only |
 | H01 | WebSocket | 지원 | RT-01/04 | 부분 실행 증거: V19 — WS Origin/upgrade/first-frame auth |
 | H02 | SSE | 지원 | RT-01 | 부분 실행 증거: V19 — real proxied SSE |
 | H03 | 실시간 알림 | 부분 | RT-03/04 | 미검증 |
@@ -366,6 +366,9 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 | V28 | `409090340efd0679115968660121b8a644db6726` | [158356180773](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51265094197/job/158356180773) | independent installed app SDK consumers | Taskshare TS 22/Python 16; Stockdesk TS 19/Python 23 assertions; all 80 pass | Two fixture apps, not all SDK APIs or complete application parity. |
 
 RC29 source-specific evidence extends the mapped audit to 69/107 partial evidence rows; 38 remain unverified. All entries are partial, not DONE or current main proof.
+| V29 | `a419584e689be3b727c730c9e3ca11c863c0cf85` | [158365457052](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51267920389/job/158365457052) | database-contracts MySQL/MariaDB, mysql_job_stores_tests | Both engines durable store 12/12 each and auth sessions 6/6 each; MySQL HTTP reads 1/1 and writes 20/20; adoption 3/3; all ten service job/store tests including message handlers and managed file quota pass; whole job success | MySQL served product; MariaDB store/fence/auth fixtures only; no full MariaDB product-support claim. |
+| V30 | `a419584e689be3b727c730c9e3ca11c863c0cf85` | [158365456867](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51267920389/job/158365456867) | worker-jobs-linux; triggers.rs | Whole job success; signed webhook/schedule test passes with additional trusted FAILED journal and exact MISSING_TARGET assertion, Node/Python; Bubblewrap isolation 22/22 | Collection job_data test not selected in this workflow; full core blocked on formatting. |
+
 ## 5. 진행·증거 장부
 
 최초 장부 작성 당시: 총 126개 작업 항목 모두 미체크. 현재 상태는 §3의 정본 행을 집계한다(2026-12-23 RC29 기준 24 DONE, 98 IN_PROGRESS, 4 BLOCKED_DECISION). 아래 과거 기록은 각 SHA의 증거이며 현재 완료 판정으로 합산하지 않는다.
@@ -1328,3 +1331,5 @@ Review at 921917ee, using the unchanged section 3 acceptance conditions and prev
 RC28 최종 required job 158356529020도 failure로 확정: 19 success / 5 failure(집계 포함) / 1 허용 skip. EXEC-08/JOB-01/07/SEC-04 관련 후속은 public EXTENSION_ERROR와 신뢰된 내부 FAILED/MISSING_TARGET journal, rollback된 CONFLICT 무효과, 명시적 EXTENSION_REJECTED 무효과를 별도로 검사한다. 두 언어 공통 PG regression source만 추가했고 실제 실행은 미확인이다. 체크리스트 상태 유지.
 
 2026-12-23 RC29 final: 20 success, 4 failure (required aggregate included), 1 permitted skip. V24–V28 link exact executed evidence; 69/107 audit rows now have partial execution evidence, 38 unverified. RC30 [run 51267920389](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51267920389) on `a419584e689be3b727c730c9e3ca11c863c0cf85` is pending. No acceptance promotion or main merge.
+
+RC30: [DB job 158365457052](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51267920389/job/158365457052) success including previously blocked message handler and managed file test. [Worker job 158365456867](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51267920389/job/158365456867) success including strengthened signed webhook effect journal checks. V29/V30 record exact SHA `a419584e689be3b727c730c9e3ca11c863c0cf85`. RT-13, JOB-08/10, SEC-05, OPS-05, EXEC-08/11 have additional execution evidence; full MariaDB service scope, main integration and complete acceptance are not inferred. Core/head-fast/SDK/semantic failures are all the same already-corrected format hunks at observation; release gate still running. 24/126 DONE unchanged.
