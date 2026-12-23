@@ -181,6 +181,13 @@ pub fn project_unsettled_run(run: &mut aip_execution::Run, cancelling: bool) {
     run.output = None;
 }
 
+/// Pending intents and ordinary unknown receipts do not carry a result.
+/// A non-null value is not evidence of a replayable intent. MySQL's native
+/// recovery marker is checked separately against its exact command contract.
+pub fn empty_unresolved_receipt(state: &str, result: Option<&Value>) -> bool {
+    matches!(state, "PENDING" | "UNKNOWN") && result.is_none()
+}
+
 /// A terminal effect journal row must contain an actual receipt. SQL NULL is
 /// distinct from an acknowledged JSON null output. A failed receipt must carry
 /// a nonempty, settled code; a contradictory uncertainty code is not a
@@ -198,6 +205,19 @@ pub fn checked_effect_receipt(state: &str, result: Option<Value>) -> Result<Valu
 mod effect_receipt_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn unresolved_receipt_requires_sql_absence_not_json_null_or_marker() {
+        for state in ["PENDING", "UNKNOWN"] {
+            assert!(empty_unresolved_receipt(state, None));
+            for result in [json!(null), json!({}), json!({"code":"WIRE.ADAPTER_UNAVAILABLE","retryableNativeUnknown":true})] {
+                assert!(!empty_unresolved_receipt(state, Some(&result)));
+            }
+        }
+        for state in ["FAILED", "SUCCEEDED", "pending", "UNKNOWN "] {
+            assert!(!empty_unresolved_receipt(state, None));
+        }
+    }
 
     #[test]
     fn missing_or_malformed_terminal_receipt_is_not_a_known_outcome() {
