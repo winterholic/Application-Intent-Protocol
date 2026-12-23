@@ -229,22 +229,16 @@ async fn durable_jobs_read_and_apply_business_data_with_principal_policies_and_a
         // A caught capability error remains distinguishable (see settle and
         // modifyNote above); an uncaught error has the public job classification.
         assert_eq!(status["run"]["error"], "WIRE.EXTENSION_ERROR", "{status}");
-        let stale_effects: i64 = db
-            .query_one(&format!("SELECT count(*) FROM {schema}.aip_effects WHERE run_id=$1::text::uuid"), &[&stale_id])
-            .await
-            .unwrap()
-            .get(0);
+        let stale_effects: i64 =
+            db.query_one(&format!("SELECT count(*) FROM {schema}.aip_effects WHERE run_id=$1::text::uuid"), &[&stale_id]).await.unwrap().get(0);
         assert_eq!(stale_effects, 0, "rolled-back optimistic conflict has no committed effect");
         let backward = post(addr, "/jobs/enqueue", &fp, json!({"operation":"collectWindow","input":{"checkpoint":21,"version":1,"cursor":5,"collected":20},"key":format!("collect-backward-{label}"),"delayMs":0})).await;
         let backward_id = backward["run"]["id"].as_str().unwrap();
         let status = settle(addr, &fp, backward_id).await;
         assert_eq!(status["run"]["state"], "FAILED", "{status}");
         assert_eq!(status["run"]["error"], "WIRE.EXTENSION_REJECTED", "{status}");
-        let backward_effects: i64 = db
-            .query_one(&format!("SELECT count(*) FROM {schema}.aip_effects WHERE run_id=$1::text::uuid"), &[&backward_id])
-            .await
-            .unwrap()
-            .get(0);
+        let backward_effects: i64 =
+            db.query_one(&format!("SELECT count(*) FROM {schema}.aip_effects WHERE run_id=$1::text::uuid"), &[&backward_id]).await.unwrap().get(0);
         assert_eq!(backward_effects, 0, "intentional refusal precedes the effect");
         let foreign = post(addr, "/jobs/enqueue", &fp, json!({"operation":"collectWindow","input":{"checkpoint":22,"version":0,"cursor":20,"collected":20},"key":format!("collect-foreign-{label}"),"delayMs":0})).await;
         let foreign_id = foreign["run"]["id"].as_str().unwrap();
@@ -252,10 +246,8 @@ async fn durable_jobs_read_and_apply_business_data_with_principal_policies_and_a
         assert_eq!(status["run"]["state"], "FAILED", "{status}");
         assert_eq!(status["run"]["error"], "WIRE.EXTENSION_ERROR", "{status}");
         assert!(status["run"]["output"].is_null(), "{status}");
-        let effects = db
-            .query(&format!("SELECT state,result->>'code' FROM {schema}.aip_effects WHERE run_id=$1::text::uuid"), &[&foreign_id])
-            .await
-            .unwrap();
+        let effects =
+            db.query(&format!("SELECT state,result->>'code' FROM {schema}.aip_effects WHERE run_id=$1::text::uuid"), &[&foreign_id]).await.unwrap();
         assert_eq!(effects.len(), 1);
         assert_eq!(effects[0].get::<_, String>(0), "FAILED");
         assert_eq!(effects[0].get::<_, String>(1), "WIRE.MISSING_TARGET");
