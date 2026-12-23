@@ -191,3 +191,47 @@ await scenario("D8-leave-and-remove-membership-revokes-access", async () => {
   const notMine = await cat().apply({ apply: "Membership.leave", target: { ids: [sql(`SELECT id FROM ${schema}.membership WHERE org_id=2 AND user_id=${EVE}`)] } } as never, { key: "td-leave-others" });
   assert.equal(notMine.ok, false, "남의 멤버십 탈퇴는 거부");
 });
+
+await scenario("D9-org-removal-revokes-grants-without-affecting-other-org-admin", async () => {
+  // Eve is Beta MEMBER and Acme ADMIN after D2. Dan is Beta OWNER only.
+  const made = await create(dan, { org: BETA, owner: DAN, title: "beta-revocation", body: "private", internalNote: "beta-only", state: "DRAFT", version: 0 }, "td-beta-revoke-create");
+  ok(made, "Beta draft");
+  const id = made.created[0]!.id;
+  const shared = await dan().bundle({ atomic: [{ create: "DocShare", values: { doc: id, grantee: EVE, grant: "EDIT" } }] }, { key: "td-beta-revoke-share" });
+  ok(shared, "Beta EDIT grant");
+  const readDoc = (who: () => ReturnType<typeof as>) => who().read({ read: "Doc", select: ["id", "title", "internalNote"], filter: [{ field: "id", op: "eq", value: id }] });
+  assert.equal((await readDoc(eve)).rows[0]?.internalNote, null, "Beta member has no admin rights from Acme");
+  ok(await eve().apply({ apply: "Doc.edit", target: { ids: [id] }, values: { title: "beta-revocation-v1" }, expect: { version: 0 } } as never, { key: "td-beta-edit-before-remove" }), "EDIT grant works");
+  const membership = sql(`SELECT id FROM ${schema}.membership WHERE org_id=2 AND user_id=${EVE}`);
+  ok(await dan().apply({ apply: "Membership.remove", target: { ids: [membership] } } as never, { key: "td-beta-remove-eve" }), "Beta owner removes member");
+  assert.equal(sql(`SELECT count(*) FROM ${schema}.membership WHERE org_id=2 AND user_id=${EVE}`), "0");
+  assert.equal(sql(`SELECT role FROM ${schema}.membership WHERE org_id=1 AND user_id=${EVE}`), "ADMIN");
+  assert.equal((await readDoc(eve)).rows.length, 0);
+  assert.equal((await eve().read({ read: "DocShare", select: ["id"], filter: [{ field: "doc", op: "eq", value: id }] })).rows.length, 0);
+  const before = sql(`SELECT to_jsonb(d)::text FROM ${schema}.doc d WHERE id=${id}`);
+  denied(await eve().apply({ apply: "Doc.edit", target: { ids: [id] }, values: { title: "late-beta-edit" }, expect: { version: 1 } } as never, { key: "td-beta-edit-after-remove" }), "WIRE.MISSING_TARGET", "fresh request loses Beta grant");
+  assert.equal(sql(`SELECT to_jsonb(d)::text FROM ${schema}.doc d WHERE id=${id}`), before);
+  assert.equal(sql(`SELECT count(*) FROM ${schema}.doc_share WHERE doc_id=${id} AND grantee_id=${EVE}`), "1", "stored share survives but does not confer access");
+  assert.ok((await titles(eve)).includes("ben-shared v1"), "Acme administrator still sees Acme draft");
+  assert.ok(!(await titles(eve)).includes("beta-public"), "Beta public-to-members document is no longer visible");
+  assert.equal((await readDoc(dan)).rows[0]?.title, "beta-revocation-v1");
+});
+
+await scenario("D10-share-downgrade-removes-write-but-preserves-read", async () => {
+  const made = await create(dan, { org: BETA, owner: DAN, title: "beta-downgrade", body: "private", internalNote: "secret", state: "DRAFT", version: 0 }, "td-downgrade-create");
+  ok(made, "Beta draft");
+  const id = made.created[0]!.id;
+  const grant = await dan().bundle({ atomic: [{ create: "DocShare", values: { doc: id, grantee: ANN, grant: "EDIT" } }] }, { key: "td-downgrade-grant" });
+  ok(grant, "EDIT share");
+  const grantId = grant.created[0]!.id;
+  ok(await ann().apply({ apply: "Doc.edit", target: { ids: [id] }, values: { body: "edited" }, expect: { version: 0 } } as never, { key: "td-downgrade-before" }), "Beta EDIT");
+  ok(await dan().apply({ apply: "DocShare.regrant", target: { ids: [grantId] }, values: { grant: "VIEW" } } as never, { key: "td-downgrade-view" }), "downgrade");
+  const before = sql(`SELECT to_jsonb(d)::text FROM ${schema}.doc d WHERE id=${id}`);
+  denied(await ann().apply({ apply: "Doc.edit", target: { ids: [id] }, values: { body: "forbidden" }, expect: { version: 1 } } as never, { key: "td-downgrade-after" }), "WIRE.FORBIDDEN", "Acme owner has only Beta VIEW");
+  assert.equal(sql(`SELECT to_jsonb(d)::text FROM ${schema}.doc d WHERE id=${id}`), before);
+  const visible = (await ann().read({ read: "Doc", select: ["id", "body", "internalNote", "editorCount"], filter: [{ field: "id", op: "eq", value: id }] })).rows[0];
+  assert.equal(visible?.body, "edited");
+  assert.equal(visible?.internalNote, null);
+  assert.equal(visible?.editorCount, 0);
+  assert.equal(sql(`SELECT count(*) FROM ${schema}.doc_share WHERE doc_id=${id} AND "grant"='VIEW'`), "1");
+});
