@@ -201,7 +201,9 @@ export async function* readSse(response: Response, signal?: AbortSignal): AsyncG
           if (signal?.aborted) throw signal.reason ?? new DOMException("SSE 읽기가 취소되었습니다", "AbortError");
           yield event;
         }
-        if (new TextEncoder().encode(pending).byteLength > MAX_SSE_LINE_BYTES) protocolError();
+        // A trailing CR is a held delimiter, not part of the line's byte budget.
+        const unfinishedLine = pending.endsWith("\r") ? pending.slice(0, -1) : pending;
+        if (new TextEncoder().encode(unfinishedLine).byteLength > MAX_SSE_LINE_BYTES) protocolError();
       }
     }
     let tail: string;

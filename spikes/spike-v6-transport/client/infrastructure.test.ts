@@ -193,6 +193,28 @@ test("readSse accepts lone CR line endings split across chunks", async () => {
   assert.deepEqual(events, [{ event: "message", data: "one" }, { event: "message", data: "two" }]);
 });
 
+test("readSse line byte limit is independent of split CRLF and lone CR delimiters", async () => {
+  const encoder = new TextEncoder();
+  const body = (parts: string[]) => new Response(new ReadableStream<Uint8Array>({ start(controller) {
+    for (const part of parts) controller.enqueue(encoder.encode(part));
+    controller.close();
+  } }), { headers: { "content-type": "text/event-stream" } });
+  const collect = async (parts: string[]) => {
+    const events = [];
+    for await (const event of readSse(body(parts))) events.push(event);
+    return events;
+  };
+  // 6-byte field prefix plus 65,530 UTF-8 bytes, exactly the 64 KiB line limit.
+  const payload = "한".repeat(21843) + "x";
+  assert.equal(encoder.encode("data: " + payload).length, 64 * 1024);
+  for (const parts of [["data: " + payload + "\r", "\n\r\n"], ["data: " + payload + "\r", "\r"], ["data: " + payload + "\n\n"]]) {
+    assert.deepEqual(await collect(parts), [{ event: "message", data: payload }]);
+  }
+  for (const parts of [["data: " + payload + "x\r", "\n\r\n"], ["data: " + payload + "x", "\n\n"]]) {
+    await assert.rejects(collect(parts), { code: "CLIENT.PROTOCOL_ERROR" });
+  }
+});
+
 test("readSse cancellation stops the pending stream read", async () => {
   const response = new Response(new ReadableStream<Uint8Array>({ start() {} }), { headers: { "content-type": "text/event-stream" } });
   const controller = new AbortController();
