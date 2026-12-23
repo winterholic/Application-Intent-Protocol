@@ -7,7 +7,7 @@ const TERMINAL_JOB_STATES = new Set(["SUCCEEDED", "FAILED", "CANCELLED"]);
 import { createCache, ScopeChanged } from "../../spike-v5-sdk/sdk/cache.ts";
 import type { IdWireKind, ScalarDescriptor } from "../../spike-v5-sdk/sdk/generic.ts";
 import { readSse } from "./infrastructure.ts";
-import { unicodeScalarText, validJson } from "./json-validation.ts";
+import { encodeRequestJson, unicodeScalarText, validJson } from "./json-validation.ts";
 import { failure, rememberRequestId, requestIdOf, retryOf, type RetryGuidance } from "./request-id.ts";
 
 export type ApplyOptions = { key?: string; dropResponse?: boolean; retries?: number };
@@ -340,14 +340,7 @@ function parseFiniteJson(text: string): any {
 
 function encodeRequest(body: unknown): string {
   try {
-    // Preserve optional-property omission while rejecting nonfinite values
-    // rather than allowing JSON.stringify to turn them into null.
-    const encoded = JSON.stringify(body, (_key, value) => {
-      if (typeof value === "number" && !Number.isFinite(value)) throw new Error("nonfinite JSON number");
-      return value;
-    });
-    if (typeof encoded !== "string" || !validJson(JSON.parse(encoded))) throw new Error("invalid JSON");
-    return encoded;
+    return encodeRequestJson(body);
   } catch {
     throw failure("WIRE.BAD_VALUE", "Invalid request JSON");
   }
@@ -396,12 +389,12 @@ async function readJsonBounded(response: Response, limit: number, signal?: Abort
   rememberRequestId(context, response);
   const media = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
   if (media !== "" && media !== "application/json" && media !== "text/plain" && !media.endsWith("+json")) {
-    await response.body?.cancel().catch(() => {});
+    void response.body?.cancel().catch(() => {});
     throw failure("CLIENT.PROTOCOL_ERROR", "응답이 JSON이 아님", context);
   }
   const declared = Number(response.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > limit) {
-    await response.body?.cancel().catch(() => {});
+    void response.body?.cancel().catch(() => {});
     throw failure("CLIENT.PROTOCOL_ERROR", "응답이 크기 상한을 넘음", context);
   }
   const reader = response.body?.getReader();
@@ -418,7 +411,7 @@ async function readJsonBounded(response: Response, limit: number, signal?: Abort
       if (done) break;
       total += value.byteLength;
       if (total > limit) {
-        await reader.cancel().catch(() => {});
+        void reader.cancel().catch(() => {});
         throw failure("CLIENT.PROTOCOL_ERROR", "응답이 크기 상한을 넘음", context);
       }
       chunks.push(value);
@@ -585,10 +578,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     let snapshot: unknown;
     let text: string;
     try {
-      snapshot = JSON.parse(JSON.stringify(request, (_key, value) => {
-        if (typeof value === "number" && !Number.isFinite(value)) throw new Error("nonfinite JSON number");
-        return value;
-      }));
+      snapshot = JSON.parse(encodeRequestJson(request));
       if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot) || !validJson(snapshot)) throw new Error("invalid JSON");
       text = writeIdentity(snapshot);
     } catch {
@@ -669,7 +659,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     return operation;
   }
   async function callPure(path: "/extension" | "/operation", field: "extension" | "operation", name: string, input: unknown): Promise<unknown> {
-      const snapshot = structuredClone(input);
+      const snapshot = JSON.parse(encodeRequest(input));
       const startedGeneration = generation;
       await ensurePrincipal();
       if (startedGeneration !== generation) throw new ScopeChanged("확장을 읽는 동안 세션이 바뀜");
@@ -692,7 +682,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     if (!MANAGED_PATHS.has(path)) {
       throw Object.assign(new Error("지원하지 않는 관리 경로"), { code: "CLIENT.PROTOCOL_ERROR" });
     }
-    const snapshot = structuredClone(body);
+    const snapshot = JSON.parse(encodeRequest(body));
     const startedGeneration = generation;
     signal?.throwIfAborted();
     await (signal ? waitForSignal(ensurePrincipal(), signal) : ensurePrincipal());
@@ -757,7 +747,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
       return true;
     },
     async read(query: unknown) {
-      const snapshot = structuredClone(query);
+      const snapshot = JSON.parse(encodeRequest(query));
       const startedGeneration = generation;
       await ensurePrincipal();
       if (startedGeneration !== generation) throw new ScopeChanged("읽는 동안 세션이 바뀜");
@@ -785,7 +775,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     },
     /** One read subscription. Reopening starts with a new snapshot, never an event cursor. */
     subscribeRead(query: unknown, signal?: AbortSignal): AsyncGenerator<{ readonly type: "snapshot" | "changed"; readonly rows: readonly unknown[] }, void, unknown> {
-      const snapshot = structuredClone(query);
+      const snapshot = JSON.parse(encodeRequest(query));
       const scope = streamScope.signal;
       const subscriptionGeneration = generation;
       return (async function* () {
