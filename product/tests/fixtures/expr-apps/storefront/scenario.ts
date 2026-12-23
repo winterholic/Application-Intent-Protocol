@@ -14,7 +14,6 @@ const P = { A: "1", B: "2", C: "3", D: "4", E: "5", F: "6", G: "7" } as const;
 const stock = (sku: keyof typeof P) => Number(sql(`SELECT stock FROM ${schema}.product WHERE sku='${sku}'`));
 const count = (table: string, where = "true") => Number(sql(`SELECT count(*) FROM ${schema}.${table} WHERE ${where}`));
 const orders = () => count('"order"');
-const lines = () => count("order_line");
 const payments = () => count("payment");
 const orderState = (id: string) => sql(`SELECT state||'/'||total||'/'||paid FROM ${schema}."order" WHERE id=${id}`);
 const code = (r: any) => (r.ok ? "OK" : r.appCode ? `${r.code}:${r.appCode}` : (r.code ?? "?"));
