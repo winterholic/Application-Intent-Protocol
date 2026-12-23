@@ -598,3 +598,19 @@ test("generated facades reject original non-JSON inputs without executing access
   assert.equal(calls, 0);
   assert.deepEqual(client.pending(), []);
 });
+
+test("generated operation and extension results freeze nested JSON data", async () => {
+  const { connect } = await import("../../../product/sdk/index.ts");
+  const descriptor = {input:{},output:{value:{type:"Json",nullable:false}}};
+  const client = connect("https://aip.invalid", "old", {
+    ...readBinding, extensions:{inspect:descriptor}, operations:{inspect:descriptor},
+  } as any, async url => {
+    if (new URL(String(url)).pathname === "/session") return sessionReply();
+    return new Response(JSON.stringify(ok({output:{value:{items:[{count:1}]}}})));
+  }) as any;
+  for (const result of [await client.extension("inspect", {}), await client.operation("inspect", {})]) {
+    assert.deepEqual(result, {value:{items:[{count:1}]}});
+    assert.ok(Object.isFrozen(result) && Object.isFrozen(result.value) &&
+      Object.isFrozen(result.value.items) && Object.isFrozen(result.value.items[0]));
+  }
+});
