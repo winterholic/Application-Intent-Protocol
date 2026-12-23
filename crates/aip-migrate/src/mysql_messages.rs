@@ -107,7 +107,11 @@ impl MysqlMessageStore {
     async fn changed<Q: Queryable>(&self, conn: &mut Q, sql: String, params: Vec<MyValue>) -> Result<bool, Error> {
         conn.exec_drop(sql, params).await.map_err(db)?;
         let changed: Option<u64> = conn.query_first("SELECT ROW_COUNT()").await.map_err(db)?;
-        Ok(changed == Some(1))
+        match changed {
+            Some(0) => Ok(false),
+            Some(1) => Ok(true),
+            _ => Err(Error::Database("unexpected message mutation row count".into())),
+        }
     }
 
     /// Inserts a message. The idempotency key is scoped to `(owner, queue)` and a replay must carry the same JSON payload.
@@ -216,7 +220,7 @@ impl MysqlMessageStore {
                 format!(
                     "SELECT id FROM {table} FORCE INDEX (aip_message_queue_lease) WHERE owner = ? AND queue = ? \
                      AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) \
-                     AND state = 'CLAIMED' AND lease_until <= UTC_TIMESTAMP(6) ORDER BY lease_until, id LIMIT 1000{lock}"
+                     AND state = 'CLAIMED' AND CAST(state AS BINARY) = 'CLAIMED' AND lease_until <= UTC_TIMESTAMP(6) ORDER BY lease_until, id LIMIT 1000{lock}"
                 ),
                 (owner, queue, owner, queue),
             )
@@ -230,7 +234,7 @@ impl MysqlMessageStore {
                        available_at = CASE WHEN deliveries >= max_deliveries THEN available_at ELSE UTC_TIMESTAMP(6) END, \
                        lease_owner = NULL, lease_token = NULL, lease_until = NULL \
                      WHERE id = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) \
-                       AND state = 'CLAIMED' AND lease_until <= UTC_TIMESTAMP(6)"
+                       AND state = 'CLAIMED' AND CAST(state AS BINARY) = 'CLAIMED' AND lease_until <= UTC_TIMESTAMP(6)"
                 ),
                 (id, owner, queue),
             )
@@ -243,7 +247,7 @@ impl MysqlMessageStore {
                     format!(
                         "SELECT id FROM {table} FORCE INDEX (aip_message_queue_claim) WHERE owner = ? AND queue = ? \
                          AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) \
-                         AND state = 'READY' AND available_at <= UTC_TIMESTAMP(6) AND expires_at > UTC_TIMESTAMP(6) \
+                         AND state = 'READY' AND CAST(state AS BINARY) = 'READY' AND available_at <= UTC_TIMESTAMP(6) AND expires_at > UTC_TIMESTAMP(6) \
                          AND deliveries < max_deliveries ORDER BY available_at, created_at, id LIMIT 1{lock}"
                     ),
                     (owner, queue, owner, queue),
@@ -260,7 +264,7 @@ impl MysqlMessageStore {
                         "UPDATE {table} SET state = 'CLAIMED', deliveries = deliveries + 1, lease_epoch = lease_epoch + 1, lease_owner = ?, \
                            lease_token = ?, lease_until = LEAST(expires_at, {}) WHERE id = ? \
                            AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) \
-                           AND state = 'READY' AND available_at <= UTC_TIMESTAMP(6) AND expires_at > UTC_TIMESTAMP(6) \
+                           AND state = 'READY' AND CAST(state AS BINARY) = 'READY' AND available_at <= UTC_TIMESTAMP(6) AND expires_at > UTC_TIMESTAMP(6) \
                            AND deliveries < max_deliveries",
                         after("?")
                     ),
@@ -281,12 +285,15 @@ impl MysqlMessageStore {
                 Err(error) => return Err(db(error)),
             }
             let changed: Option<u64> = conn.query_first("SELECT ROW_COUNT()").await.map_err(db)?;
+            if !matches!(changed, Some(0 | 1)) {
+                return Err(Error::Database("unexpected message claim row count".into()));
+            }
             if changed == Some(1) {
                 let row: Option<LeaseRow> = conn
                     .exec_first(
                         format!(
                             "SELECT id, owner, queue, CAST(payload AS CHAR), deliveries, max_deliveries, lease_epoch, lease_token, lease_owner, \
-                               DATE_FORMAT(lease_until, {ISO}) FROM {table} WHERE id=? AND lease_token=? AND state='CLAIMED' \
+                               DATE_FORMAT(lease_until, {ISO}) FROM {table} WHERE id=? AND lease_token=? AND state='CLAIMED' AND CAST(state AS BINARY) = 'CLAIMED' \
                                AND CAST(owner AS BINARY)=CAST(? AS BINARY) AND CAST(queue AS BINARY)=CAST(? AS BINARY) \
                                AND CAST(lease_owner AS BINARY)=CAST(? AS BINARY) AND lease_until>UTC_TIMESTAMP(6) AND expires_at>UTC_TIMESTAMP(6) FOR UPDATE"
                         ),
@@ -321,7 +328,7 @@ impl MysqlMessageStore {
 
     /// Rows that still belong to this lease: same epoch, token and worker, `CLAIMED`, and the lease has not expired.
     fn live() -> &'static str {
-        "id = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) AND state = 'CLAIMED' AND lease_epoch = ? AND lease_token = ? AND CAST(lease_owner AS BINARY) = CAST(? AS BINARY) \
+        "id = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) AND state = 'CLAIMED' AND CAST(state AS BINARY) = 'CLAIMED' AND lease_epoch = ? AND lease_token = ? AND CAST(lease_owner AS BINARY) = CAST(? AS BINARY) \
          AND lease_until > UTC_TIMESTAMP(6) AND expires_at > UTC_TIMESTAMP(6)"
     }
 
@@ -404,7 +411,7 @@ impl MysqlMessageStore {
                 format!(
                     "WITH candidate_ids AS ( \
                        SELECT id FROM {table} WHERE owner=? AND queue=? AND CAST(owner AS BINARY)=CAST(? AS BINARY) AND CAST(queue AS BINARY)=CAST(? AS BINARY) \
-                         AND state='DEAD' AND expires_at>UTC_TIMESTAMP(6) AND id>? ORDER BY id LIMIT {lookahead} \
+                         AND state='DEAD' AND CAST(state AS BINARY) = 'DEAD' AND expires_at>UTC_TIMESTAMP(6) AND id>? ORDER BY id LIMIT {lookahead} \
                      ), candidates AS ( \
                        SELECT m.id, OCTET_LENGTH(CAST(m.payload AS CHAR))+OCTET_LENGTH(m.owner)+OCTET_LENGTH(m.queue)+COALESCE(OCTET_LENGTH(m.last_error),0)+256 AS row_bytes \
                        FROM candidate_ids c JOIN {table} m ON m.id=c.id LIMIT {lookahead} \
@@ -454,7 +461,7 @@ impl MysqlMessageStore {
         }
         let sql = format!(
             "UPDATE {} SET state = 'READY', deliveries = 0, max_deliveries = ?, last_error = NULL, available_at = UTC_TIMESTAMP(6) \
-             WHERE id = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) AND state = 'DEAD' AND expires_at > UTC_TIMESTAMP(6)",
+             WHERE id = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY) AND CAST(queue AS BINARY) = CAST(? AS BINARY) AND state = 'DEAD' AND CAST(state AS BINARY) = 'DEAD' AND expires_at > UTC_TIMESTAMP(6)",
             self.table()
         );
         self.changed(conn, sql, vec![max_deliveries.into(), id.into(), owner.into(), queue.into()]).await
