@@ -207,7 +207,12 @@ async fn schedules_and_signed_webhooks_run_jobs_as_the_bound_service_principal()
         let foreign_id = accepted["id"].as_str().unwrap();
         let refused = status(addr, "svc-hooks", &fp, foreign_id).await;
         assert_eq!(refused["run"]["state"], "FAILED", "{lang:?}: {refused}");
-        assert_eq!(refused["run"]["error"], "WIRE.MISSING_TARGET", "{lang:?}: {refused}");
+        // The host's missing-target error is catchable inside the worker.
+        // An uncaught context error is classified at the public job boundary
+        // as EXTENSION_ERROR (spec/wire-errors.md), not as a worker-supplied code.
+        assert_eq!(refused["run"]["error"], "WIRE.EXTENSION_ERROR", "{lang:?}: {refused}");
+        assert_eq!(refused["run"]["attempt"], 1, "{lang:?}: {refused}");
+        assert!(refused["run"]["output"].is_null(), "{lang:?}: {refused}");
         let paid: bool = db.query_one(&format!("SELECT paid FROM {schema}.\"order\" WHERE id=99"), &[]).await.unwrap().get(0);
         assert!(!paid);
         let (code, replay) = raw(addr, "/hooks/orders", &[("x-hub-signature-256", signed(foreign))], foreign).await;

@@ -226,14 +226,17 @@ async fn durable_jobs_read_and_apply_business_data_with_principal_policies_and_a
         let stale_id = stale["run"]["id"].as_str().unwrap();
         let status = settle(addr, &fp, stale_id).await;
         assert_eq!(status["run"]["state"], "FAILED", "{status}");
-        assert_eq!(status["run"]["error"], "WIRE.CONFLICT", "{status}");
+        // A caught capability error remains distinguishable (see settle and
+        // modifyNote above); an uncaught error has the public job classification.
+        assert_eq!(status["run"]["error"], "WIRE.EXTENSION_ERROR", "{status}");
         let backward = post(addr, "/jobs/enqueue", &fp, json!({"operation":"collectWindow","input":{"checkpoint":21,"version":1,"cursor":5,"collected":20},"key":format!("collect-backward-{label}"),"delayMs":0})).await;
         let status = settle(addr, &fp, backward["run"]["id"].as_str().unwrap()).await;
         assert_eq!(status["run"]["state"], "FAILED", "{status}");
         let foreign = post(addr, "/jobs/enqueue", &fp, json!({"operation":"collectWindow","input":{"checkpoint":22,"version":0,"cursor":20,"collected":20},"key":format!("collect-foreign-{label}"),"delayMs":0})).await;
         let status = settle(addr, &fp, foreign["run"]["id"].as_str().unwrap()).await;
         assert_eq!(status["run"]["state"], "FAILED", "{status}");
-        assert_eq!(status["run"]["error"], "WIRE.MISSING_TARGET", "{status}");
+        assert_eq!(status["run"]["error"], "WIRE.EXTENSION_ERROR", "{status}");
+        assert!(status["run"]["output"].is_null(), "{status}");
         let rows: Vec<(i64, i64, i64, i64)> = db
             .query(&format!("SELECT id,cursor,collected,version FROM {schema}.collection_cursor ORDER BY id"), &[])
             .await
