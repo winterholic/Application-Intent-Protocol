@@ -1059,14 +1059,17 @@ impl MysqlJobs {
 
     /// Fires the latest due slot of each schedule once. Older missed slots are skipped by design (coalesced), and the per-slot
     /// job key makes concurrent instances and restarts converge on one run.
-    async fn fire_schedules(&self, start: usize) {
+    async fn fire_schedules(&self, start: usize) -> Result<()> {
+        let mut first_error = None;
         for schedule in spike_v6_transport::relational_jobs::sweep_order(&self.triggers.schedules, start) {
             let Some(slot) = schedule.due_slot() else { continue };
             let key = spike_v6_transport::triggers::schedule_key(&schedule.name, slot);
             if let Err(code) = self.submit_trigger(&schedule.principal, &schedule.operation, &schedule.input, &key, Trigger::default()).await {
                 eprintln!("{}", json!({"event":"schedule_submit_failed","schedule":schedule.name,"code":code}));
+                first_error.get_or_insert(code);
             }
         }
+        first_error.map_or(Ok(()), Err)
     }
 
     /// Turns committed `notify` rows of configured topics into jobs. Each topic is scanned separately so a handler that keeps
@@ -1539,13 +1542,12 @@ impl MysqlJobs {
                 let start = next_sweep_start(&mut cursor, self.triggers.schedules.len());
                 if !self.triggers.schedules.is_empty()
                     && observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Schedule, async {
-                        self.fire_schedules(start).await;
-                        Ok(())
+                        self.fire_schedules(start).await
                     })
                     .await
                     .is_err()
                 {
-                    eprintln!("{{\"event\":\"schedule_sweep_timeout\"}}");
+                    eprintln!("{{\"event\":\"schedule_sweep_failed\"}}");
                 }
                 tokio::time::sleep(SCHEDULE_TICK).await;
             }
@@ -3303,8 +3305,8 @@ operation job onView {
         let schedule = &infra.triggers.schedules[0];
         loop {
             let slot = schedule.due_slot();
-            runtime.fire_schedules(0).await;
-            runtime.fire_schedules(0).await;
+            runtime.fire_schedules(0).await.unwrap();
+            runtime.fire_schedules(0).await.unwrap();
             if let Some(slot) = slot.filter(|slot| Some(*slot) == schedule.due_slot()) {
                 let key = spike_v6_transport::triggers::schedule_key("tick", slot);
                 assert_eq!(scalar(format!("SELECT COUNT(*) FROM {} WHERE idempotency_key='{key}'", table("aip_jobs"))).await, 1);
