@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { snapshotJsonValue, unicodeScalarText, validJson } from "./json-validation.ts";
+import { encodeRequestJson, snapshotJsonValue, unicodeScalarText, validJson } from "./json-validation.ts";
 
 test("strict JSON rejects coercions, cycles, sparse arrays and isolated surrogates", () => {
   const cycle: unknown[] = [];
@@ -38,4 +38,15 @@ test("strict snapshot never executes getters or hidden toJSON hooks", () => {
   assert.equal(calls, 0);
   const literal = JSON.parse('{"__proto__":{"x":1},"toJSON":"data","constructor":2}');
   assert.deepEqual(snapshotJsonValue(literal, 4096), literal);
+});
+
+test("request JSON preserves optional omission without coercing arrays or invoking hooks", () => {
+  assert.equal(encodeRequestJson({a:undefined, nested:{b:undefined, c:1}}), '{"nested":{"c":1}}');
+  for (const input of [[undefined], [,1], new Date(), {value:Infinity}, {get value() { throw new Error("must not run"); }}]) {
+    assert.throws(() => encodeRequestJson(input), /invalid JSON/);
+  }
+  let calls = 0;
+  const custom = Object.defineProperty({a:1}, "toJSON", {value: () => { calls++; return {}; }});
+  assert.throws(() => encodeRequestJson(custom), /invalid JSON/);
+  assert.equal(calls, 0);
 });
