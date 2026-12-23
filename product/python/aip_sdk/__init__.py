@@ -175,9 +175,11 @@ def _valid_json(value: object) -> bool:
             continue
         if type(item) is float and math.isfinite(item):
             continue
-        if isinstance(item, list):
+        # Container subclasses can override iteration/items during encoding;
+        # only native JSON containers and native string keys are accepted.
+        if type(item) is list:
             children = item
-        elif isinstance(item, dict) and all(isinstance(key, str) and _unicode_scalar_text(key) for key in item):
+        elif type(item) is dict and all(type(key) is str and _unicode_scalar_text(key) for key in item):
             children = item.values()
         else:
             return False
