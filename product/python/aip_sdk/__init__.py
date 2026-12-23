@@ -294,13 +294,15 @@ def _operation_scalar(value: object, descriptor: dict, wire: str, depth: int = 0
         if measured is None or not bounds[0] <= measured <= bounds[1]:
             return False
     if kind == "Json":
-        # json.dumps also rejects cyclic values that could be supplied directly
-        # to the public validator rather than decoded from a response.
+        # Validate native containers before the encoder can invoke overridden
+        # items/iteration methods. Keep the encoder's depth/number checks.
+        if not _valid_json(value):
+            return False
         try:
             json.dumps(value, allow_nan=False)
         except (TypeError, ValueError, RecursionError, OverflowError):
             return False
-        return _valid_json(value)
+        return True
     if kind == "Bool":
         return type(value) is bool
     if kind == "Int":
@@ -392,9 +394,12 @@ def validate_operation_output(value: object, fields: dict, wire: str) -> dict[st
     Nullable output fields are present with None; missing or extra keys are protocol errors.
     Never include response values in this error, since operation outputs may contain private data.
     """
-    if not isinstance(fields, dict) or not isinstance(value, dict) or value.keys() != fields.keys() or any(
-        not _operation_scalar(value[name], descriptor, wire) for name, descriptor in fields.items()
-    ):
+    # This helper is public (generated bindings call it), so its arguments
+    # are not necessarily already-decoded wire JSON.
+    if (type(fields) is not dict or type(value) is not dict
+            or not _valid_json(fields) or not _valid_json(value)
+            or value.keys() != fields.keys()
+            or any(not _operation_scalar(value[name], descriptor, wire) for name, descriptor in fields.items())):
         raise AipError("CLIENT.PROTOCOL_ERROR", "Operation output does not match the generated contract")
     return dict(value)
 

@@ -66,6 +66,41 @@ class PythonSdkTest(unittest.TestCase):
             self.assertEqual(server.calls, [])
         self.assertEqual(calls, [])
 
+    def test_public_output_validator_rejects_custom_containers_without_callbacks(self):
+        from aip_sdk import validate_operation_output
+        calls = []
+
+        class CustomDict(dict):
+            def items(self):
+                calls.append("items")
+                return super().items()
+
+            def keys(self):
+                calls.append("keys")
+                return super().keys()
+
+        class CustomList(list):
+            def __iter__(self):
+                calls.append("iter")
+                return super().__iter__()
+
+        fields = {"value": {"type": "Json"}}
+        for value, descriptors in (
+            (CustomDict(value=1), fields),
+            ({"value": CustomDict(x=1)}, fields),
+            ({"value": CustomList([1])}, fields),
+            ({"value": 1}, CustomDict(fields)),
+            ({"value": 1}, {"value": CustomDict(type="Json")}),
+        ):
+            with self.subTest(value_type=type(value), descriptor_type=type(descriptors)):
+                with self.assertRaises(AipError) as caught:
+                    validate_operation_output(value, descriptors, "legacy")
+                self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR")
+        self.assertEqual(calls, [])
+        shared = {"count": 1}
+        good = {"value": [shared, shared]}
+        self.assertEqual(validate_operation_output(good, fields, "legacy"), good)
+
     def test_escaped_surrogate_in_json_response_is_protocol_error(self):
         server = FakeServer()
         server.script("/read", {"ok": True, "contractFingerprint": FP, "rows": ["\ud800"]})
