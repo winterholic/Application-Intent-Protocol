@@ -65,9 +65,16 @@ impl<R: AsyncBufRead + Unpin> BoundedLines<R> {
             if consumed > self.limit.saturating_sub(self.buffer.len()) {
                 return Err(self.invalid());
             }
-            if self.buffer.len() + consumed > self.buffer.capacity() && self.buffer.try_reserve_exact(consumed).is_err() {
-                self.discard();
-                return Err(io::Error::other("worker frame allocation failed"));
+            let needed = self.buffer.len() + consumed;
+            if needed > self.buffer.capacity() {
+                // Small pipe reads must not request a new exact allocation for
+                // every chunk. Grow geometrically, never requesting capacity
+                // above the configured frame limit.
+                let target = frame_capacity(self.buffer.capacity(), needed, self.limit);
+                if self.buffer.try_reserve_exact(target - self.buffer.len()).is_err() {
+                    self.discard();
+                    return Err(io::Error::other("worker frame allocation failed"));
+                }
             }
             self.buffer.extend_from_slice(&available[..consumed]);
             self.reader.consume(consumed);
@@ -77,6 +84,11 @@ impl<R: AsyncBufRead + Unpin> BoundedLines<R> {
             }
         }
     }
+}
+
+// Caller has already proved needed <= limit.
+fn frame_capacity(current: usize, needed: usize, limit: usize) -> usize {
+    current.saturating_mul(2).max(needed).min(limit)
 }
 
 #[cfg(test)]
