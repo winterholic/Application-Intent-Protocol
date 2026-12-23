@@ -572,3 +572,29 @@ test("invalid response rejection does not wait indefinitely for custom body canc
     assert.equal(cancelled, 1);
   }
 });
+
+test("generated facades reject original non-JSON inputs without executing accessors", async () => {
+  const { connect } = await import("../../../product/sdk/index.ts");
+  let calls = 0;
+  let access = 0;
+  const descriptor = {input:{value:{type:"Json",nullable:false}},output:{}};
+  const binding = {...readBinding, extensions:{inspect:descriptor}, writeExtensions:{inspect:descriptor},
+    operations:{inspect:descriptor, durable:{...descriptor,lifetime:"durable"}}};
+  const client = connect("https://aip.invalid", "old", binding as any, async () => {
+    calls++;
+    throw new Error("must not dispatch");
+  }) as any;
+  const payload = {get value() { access++; return {x:1}; }};
+  const custom = {value:new (class { x = 1; })()};
+  for (const input of [payload, custom]) {
+    await assert.rejects(client.extension("inspect", input), {code:"WIRE.BAD_VALUE"});
+    await assert.rejects(client.operation("inspect", input), {code:"WIRE.BAD_VALUE"});
+    await assert.rejects(client.writeExtension("inspect", input), {code:"WIRE.BAD_VALUE"});
+    await assert.rejects(client.jobs.enqueue("durable", input, {key:"job"}), {code:"WIRE.BAD_VALUE"});
+  }
+  assert.throws(() => client.subscribeRead({get read() {access++; return "Order";}, select:["id"]}), {code:"WIRE.BAD_VALUE"});
+  await assert.rejects(client.aggregate({get aggregate() {access++; return "Order.count";}}), {code:"WIRE.BAD_VALUE"});
+  assert.equal(access, 0);
+  assert.equal(calls, 0);
+  assert.deepEqual(client.pending(), []);
+});
