@@ -693,3 +693,18 @@ test("job status refuses malformed diagnostics and contradictory success", async
   receipt = { ...run, state: "CANCELLED", error: "WIRE.RETRY_LATER" };
   assert.equal((await client.status(jobId)).error, "WIRE.RETRY_LATER");
 });
+
+test("job options and injected event payloads retain strict JSON data boundaries", async () => {
+  let accesses = 0;
+  let calls = 0;
+  const client = createJobsClient(async () => {
+    calls++;
+    return ok({events:[{cursor:"next",payload:{get value() {accesses++; return 1;}}}],cursor:"next"});
+  }, binding);
+  await assert.rejects(client.enqueue("summarize", {text:"hello"}, {get key() {accesses++; return "k";}}), {code:"WIRE.BAD_VALUE"});
+  await assert.rejects(client.events.read("notifications", {get limit() {accesses++; return 10;}}), {code:"WIRE.BAD_VALUE"});
+  assert.equal(calls, 0);
+  await assert.rejects(client.events.read("notifications"), {code:"CLIENT.PROTOCOL_ERROR"});
+  assert.equal(calls, 1);
+  assert.equal(accesses, 0);
+});
