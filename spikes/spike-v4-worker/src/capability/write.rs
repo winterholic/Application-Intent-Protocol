@@ -207,6 +207,12 @@ fn mongo_undo_id(document: &Document) -> Result<Bson, Reject> {
         .cloned().ok_or_else(|| reject("WIRE.BAD_VALUE", "Mongo compensation identity missing or invalid"))
 }
 
+fn mongo_preimage_filter(filter: Document, previous: &Value) -> Result<Document, Reject> {
+    let id = json_to_bson(&previous["_id"])?;
+    let id = mongo_undo_id(&doc! {"_id": id})?;
+    Ok(doc! {"$and": [filter, doc! {"_id": id}]})
+}
+
 fn mongo_preimage(document: Document) -> Result<Value, Reject> {
     let id = mongo_undo_id(&document)?;
     let value = document_value(document.clone())?;
@@ -403,6 +409,18 @@ impl MongoDriverCapability {
                     } else {
                         None
                     };
+                    let filter = if let Some(previous) = &previous {
+                        mongo_preimage_filter(filter, previous)?
+                    } else if compensate && !upsert {
+                        let value = if command == "update_one" {
+                            json!({"matched": 0, "modified": 0, "upserted_id": null})
+                        } else {
+                            json!({"doc": null})
+                        };
+                        return Ok(EffectOutcome { value, compensation: None });
+                    } else {
+                        filter
+                    };
                     let (value, written_id, matched) = if command == "update_one" {
                         let result = coll.update_one(filter.clone(), update).upsert(upsert).await.map_err(|e| write_failure(&e))?;
                         let upserted = match result.upserted_id {
@@ -458,6 +476,15 @@ impl MongoDriverCapability {
                             .map(mongo_preimage).transpose()?
                     } else {
                         None
+                    };
+                    let filter = if let Some(previous) = &previous {
+                        mongo_preimage_filter(filter, previous)?
+                    } else if compensate {
+                        // No row at the pre-image read: do not delete a later insertion
+                        // without a way to restore it.
+                        return Ok(EffectOutcome { value: json!({"deleted": 0}), compensation: None });
+                    } else {
+                        filter
                     };
                     let result = coll.delete_one(filter).await.map_err(|e| write_failure(&e))?;
                     if compensate && result.deleted_count > 0 && previous.is_none() {
@@ -783,7 +810,13 @@ mod recovery_tests {
         }
         let normal = doc! {"_id": "id", "value": "old"};
         assert_eq!(mongo_undo_id(&normal).unwrap(), Bson::String("id".into()));
-        assert_eq!(mongo_preimage(normal).unwrap()["value"], "old");
+        let previous = mongo_preimage(normal).unwrap();
+        assert_eq!(previous["value"], "old");
+        assert_eq!(
+            mongo_preimage_filter(doc! {"user_id": 1}, &previous).unwrap(),
+            doc! {"$and": [{"user_id": 1}, {"_id": "id"}]}
+        );
+        assert!(mongo_preimage_filter(doc! {}, &json!({})).is_err());
         assert!(mongo_preimage(doc! {"_id": "id", "value": "x".repeat(MAX_DOCUMENT_BYTES)}).is_err());
     }
 
