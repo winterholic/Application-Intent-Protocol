@@ -13,6 +13,12 @@ export function parseResults(unit, output) {
 export function scenarioResults(unit, output, exitStatus, required) {
   const rows = parseResults(unit, output);
   const reported = rows.filter(row => row.status !== "INFO");
+  // A malformed result marker is not diagnostic noise. Otherwise a broken
+  // fixture could report all expected passes and silently lose extra failures.
+  if (output.split(/\r?\n/u).some(line => /^\s*RESULT\b/u.test(line) &&
+      !/^RESULT (PASS|FAIL|SKIP) \S+(?: :: .*)?$/u.test(line))) {
+    rows.push({ unit, status: "FAIL", name: "malformed-scenario-result", detail: "Invalid RESULT marker" });
+  }
   const seen = new Set();
   for (const row of reported) {
     if (seen.has(row.name)) {
@@ -22,8 +28,12 @@ export function scenarioResults(unit, output, exitStatus, required) {
     seen.add(row.name);
   }
   if (required !== undefined) {
+    if (!Array.isArray(required) || required.length === 0 ||
+        !required.every(name => typeof name === "string" && /^\S+$/u.test(name))) {
+      throw new Error("invalid required scenario manifest");
+    }
     const names = new Set(required);
-    if (names.size === 0 || names.size !== required.length) throw new Error("invalid required scenario manifest");
+    if (names.size !== required.length) throw new Error("invalid required scenario manifest");
     const observed = new Map(reported.map(row => [row.name, row.status]));
     for (const name of names) {
       if (!observed.has(name) || observed.get(name) === "SKIP") {
