@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { validateTestDsn } from "../../../test-support/postgres-guard.mjs";
 import { scenarioResults } from "./lib/results.mjs";
 import { requiredScenarios } from "./lib/required-scenarios.mjs";
-import { parseRunnerArgs, buildEvidence, requireBuildEvidence, redactEvidence, requireContractReceipt } from "./lib/evidence.mjs";
+import { parseRunnerArgs, buildEvidence, requireBuildEvidence, redactEvidence, requireContractReceipt, finalizeBuildEvidence } from "./lib/evidence.mjs";
 import { startServiceProcess, stopService } from "./lib/service-process.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -241,6 +241,14 @@ if (selected.length === 0) {
 const temp = mkdtempSync(join(tmpdir(), "aip-expr-apps-"));
 let pg;
 let exitCode = 0;
+let report;
+let reportBinary;
+let cleanupStatus = "completed";
+async function fileSha256(path) {
+  const digest = createHash("sha256");
+  for await (const chunk of createReadStream(path)) digest.update(chunk);
+  return digest.digest("hex");
+}
 try {
   const targetDir = process.env.CARGO_TARGET_DIR ?? join(root, "target");
   const binary = process.env.AIP_BIN ?? join(targetDir, "debug/aip");
@@ -248,9 +256,7 @@ try {
   assert.ok(existsSync(tsc), `${tsc} 없음: npm ci --prefix spikes/spike-0-ts --ignore-scripts 필요`);
   const revision = run("git", ["rev-parse", "HEAD"]);
   const dirty = Boolean(run("git", ["status", "--porcelain"]));
-  const binaryHash = createHash("sha256");
-  for await (const chunk of createReadStream(binary)) binaryHash.update(chunk);
-  const binarySha256 = binaryHash.digest("hex");
+  const binarySha256 = await fileSha256(binary);
   const binaryVersion = run(binary, ["--version"]);
   const binaryBuild = run(binary, ["--version", "--verbose"]);
   const evidence = buildEvidence(revision, dirty, binaryBuild);
@@ -270,7 +276,8 @@ try {
   console.log(`DSN 대상: ${pg.container ? "전용 테스트 컨테이너" : "AIP_TEST_DATABASE_URL"}`);
   console.log(`revision: ${revision}${dirty ? " (+dirty)" : ""}, ${binaryVersion}, binary sha256=${binarySha256}, HTTP=aip service serve, SDK=@aip/sdk(tarball 설치)+python aip_sdk`);
   console.log(`합계: PASS ${count("PASS")} / FAIL ${count("FAIL")} / SKIP ${count("SKIP")}`);
-  if (option("--json")) writeFileSync(option("--json"), JSON.stringify({ revision, dirty, binarySha256, binaryVersion, binaryBuild, evidence, version, units: selected.map(u => u.label ?? `${u.app}/${u.lang}`), requiredScenarios: Object.fromEntries(selected.map(u => { const label = u.label ?? `${u.app}/${u.lang}`; return [label, requiredScenarios[label]]; })), results }, null, 2));
+  reportBinary = binary;
+  report = { revision, dirty, binarySha256, binaryVersion, binaryBuild, evidence, version, units: selected.map(u => u.label ?? `${u.app}/${u.lang}`), requiredScenarios: Object.fromEntries(selected.map(u => { const label = u.label ?? `${u.app}/${u.lang}`; return [label, requiredScenarios[label]]; })), results };
   if (count("FAIL") > 0 || count("PASS") === 0) exitCode = 1;
 } catch (error) {
   console.error(redactEvidence(error.message ?? error, [pg?.dsn, process.env.AIP_TEST_DATABASE_URL]));
@@ -279,10 +286,41 @@ try {
   try {
     if (pg?.container && !flag("--keep-pg")) {
       const cleanup = run("docker", ["rm", "-f", pg.container], { allowFail: true });
-      if (cleanup.status !== 0) { console.error("Test container cleanup failed"); exitCode = 2; }
-    }
+      if (cleanup.status !== 0) throw new Error("Test container cleanup failed");
+    } else if (pg?.container) cleanupStatus = "retained";
+  } catch (error) {
+    console.error(redactEvidence(error.message ?? error, [pg?.dsn, process.env.AIP_TEST_DATABASE_URL]));
+    cleanupStatus = "failed";
+    exitCode = 2;
   } finally {
-    rmSync(temp, { recursive: true, force: true });
+    try { rmSync(temp, { recursive: true, force: true }); }
+    catch { cleanupStatus = "failed"; exitCode = 2; console.error("Test temporary directory cleanup failed"); }
+  }
+}
+if (report) {
+  let endRevision = null, endDirty = null, endBinarySha256 = null;
+  try {
+    endRevision = run("git", ["rev-parse", "HEAD"]);
+    endDirty = Boolean(run("git", ["status", "--porcelain"]));
+    endBinarySha256 = await fileSha256(reportBinary);
+  } catch {
+    console.error("Could not verify final checkout/binary state");
+    exitCode = 2;
+  }
+  report.evidence = finalizeBuildEvidence(report.evidence, report.revision, report.binarySha256,
+    endRevision, endDirty, endBinarySha256, cleanupStatus);
+  if (!report.evidence.eligible) {
+    console.error("Diagnostic run only: final checkout/binary/cleanup evidence is not eligible");
+    if (flag("--require-clean-build") && exitCode === 0) exitCode = 1;
+  }
+  // Persist after cleanup and end checks; a green scenario count alone is not
+  // a successful runner receipt. Write after checking Git so the receipt
+  // itself cannot make the checkout appear dirty during verification.
+  report.exitCode = exitCode;
+  report.success = exitCode === 0;
+  if (option("--json")) {
+    try { writeFileSync(option("--json"), JSON.stringify(report, null, 2)); }
+    catch { console.error("Could not write test receipt"); exitCode = 2; }
   }
 }
 process.exit(exitCode);

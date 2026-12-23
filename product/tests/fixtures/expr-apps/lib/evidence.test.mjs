@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseRunnerArgs, buildEvidence, requireBuildEvidence, redactEvidence, requireContractReceipt } from "./evidence.mjs";
+import { parseRunnerArgs, buildEvidence, requireBuildEvidence, redactEvidence, requireContractReceipt, finalizeBuildEvidence } from "./evidence.mjs";
 
 const sha = "a".repeat(40);
 const version = commit => `aip 1.0.0\ncommit: ${commit}`;
@@ -57,4 +57,19 @@ test("fixture contracts must agree across generation and the running service", (
     assert.throws(() => requireContractReceipt(invalid), /Invalid contract receipt/);
   }
   assert.throws(() => requireContractReceipt({ ...first, fingerprint: "b".repeat(64) }, expected), /differs from generated SDK/);
+});
+
+test("end evidence rejects checkout drift, binary drift and failed cleanup", () => {
+  const start = buildEvidence(sha, false, version(sha));
+  const binary = "c".repeat(64);
+  const finish = (endRevision = sha, endDirty = false, endBinary = binary, cleanup = "completed") =>
+    finalizeBuildEvidence(start, sha, binary, endRevision, endDirty, endBinary, cleanup);
+  assert.equal(finish().eligible, true);
+  assert.equal(finish(sha, false, binary, "retained").cleanupStatus, "retained");
+  for (const invalid of [
+    finish("b".repeat(40)), finish(sha, true), finish(sha, false, "d".repeat(64)),
+    finish(sha, false, null), finish(sha, null), finish(sha, false, binary, "failed"),
+    finish(sha, false, binary, "unknown"),
+    finalizeBuildEvidence(buildEvidence(sha, true, version(sha)), sha, binary, sha, false, binary, "completed"),
+  ]) assert.equal(invalid.eligible, false);
 });

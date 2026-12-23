@@ -31,6 +31,20 @@ export function buildEvidence(revision, dirty, verboseVersion) {
   };
 }
 
+// End checks are necessary even when the initial embedded commit matched.
+export function finalizeBuildEvidence(start, revision, binarySha256, endRevision, endDirty, endBinarySha256, cleanupStatus) {
+  const validHash = value => typeof value === "string" && value.length === 64 && /^[a-f0-9]{64}$/u.test(value);
+  const checkoutUnchanged = start.cleanCheckout === true && endDirty === false && revision === endRevision;
+  const binaryUnchanged = validHash(binarySha256) && binarySha256 === endBinarySha256;
+  const cleanupAccepted = cleanupStatus === "completed" || cleanupStatus === "retained";
+  return {
+    ...start, endRevision, endCleanCheckout: endDirty === false, endBinarySha256,
+    checkoutUnchanged, binaryUnchanged, cleanupStatus,
+    eligible: start.eligible === true && checkoutUnchanged && binaryUnchanged && cleanupAccepted,
+    scope: "reported-build-commit-and-start-end-checkout-binary-state",
+  };
+}
+
 export function requireBuildEvidence(evidence, strict) {
   if (strict && !evidence.eligible) throw new Error("Clean checkout and matching reported binary build commit required");
 }
