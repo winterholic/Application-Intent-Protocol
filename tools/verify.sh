@@ -1,9 +1,48 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/scripts/verify-safe-locator.sh"
-
 cd "$(dirname "$0")/.."
+
+# These suites need a complete checkout, Node and Python, but no compiled
+# AIP binary, npm installation, credentials, database or network service.
+# Keep one source of truth for the portable subset and the full manual gate.
+portable_node_tests=(
+  spikes/spike-v6-transport/client/json-validation.test.ts
+  spikes/spike-v6-transport/client/websocket.test.ts
+  spikes/spike-v5-sdk/sdk/cache.test.ts
+  spikes/spike-v5-sdk/sdk/lifetime.test.ts
+  product/tests/fixtures/expr-apps/lib/results.test.mjs
+  product/tests/fixtures/expr-apps/lib/evidence.test.mjs
+  product/tests/fixtures/expr-apps/lib/service-process.test.mjs
+  spikes/spike-v6-transport/tests/fixtures/job-data/data.test.mjs
+  plan-docs/backend-capability/check-crosswalk.test.mjs
+  plan-docs/backend-capability/status-report.test.mjs
+)
+verify_portable_python() {
+  python3 -m unittest discover -s spikes/spike-v6-transport/tests/fixtures/job-data -p 'test_data.py'
+}
+
+if [[ "${1:-}" == --portable ]]; then
+  if (( $# != 1 )); then
+    printf 'Usage: bash tools/verify.sh --portable\n' >&2
+    exit 2
+  fi
+  for program in node python3; do
+    if ! command -v "$program" >/dev/null 2>&1; then
+      printf 'Missing verification tool: %s\n' "$program" >&2
+      exit 1
+    fi
+  done
+  status=0
+  node --experimental-strip-types --test "${portable_node_tests[@]}" || status=$?
+  # Collect independent Python evidence even if Node fails.
+  verify_portable_python || { rc=$?; if (( status == 0 )); then status=$rc; fi; }
+  if (( status != 0 )); then exit "$status"; fi
+  printf 'AIP portable verification passed (not the full release gate).\n'
+  exit 0
+fi
+
+source "$(pwd)/scripts/verify-safe-locator.sh"
 
 for program in cargo node npm psql python3; do
   if ! command -v "$program" >/dev/null 2>&1; then
@@ -91,7 +130,7 @@ npm ci --ignore-scripts --no-audit --no-fund --prefix spikes/spike-v6-transport/
 cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test socketio_transport -- --ignored
 # Pure-Python checks of the FaceReview extensions (the first-frame session setup of WBS 7.2.6 has no server in this step).
 python3 -m unittest discover -s product/tests/fixtures/facereview-mysql/extensions -p 'test_*.py'
-python3 -m unittest discover -s spikes/spike-v6-transport/tests/fixtures/job-data -p 'test_data.py'
+verify_portable_python
 # The legacy prototype imports the shared generator and must export every binding type it emits.
 # Keep its CLI and committed lock file in the product gate so an SDK change cannot silently break it.
 cargo test --manifest-path prototype/Cargo.toml --test cli --locked --target-dir target
@@ -100,6 +139,7 @@ cargo build -p aip-cli --locked
 # Reuse the prototype CLI just built above, including when its standalone target is absent.
 export AIP_PROTOTYPE_BINARY="$PWD/target/debug/aip-prototype"
 node --test \
+  "${portable_node_tests[@]}" \
   porting/facereview/ui-overlay/tests/adminAdapter.test.ts \
   porting/facereview/ui-overlay/tests/adminDashboardStatus.test.ts \
   porting/facereview/ui-overlay/tests/adminReadAdapter.test.ts \
@@ -110,15 +150,7 @@ node --test \
   porting/facereview/ui-overlay/tests/writeAdapter.test.ts \
   spikes/spike-v6-transport/client/aggregate.test.ts \
   spikes/spike-v6-transport/client/grouped-report.test.ts \
-  product/tests/fixtures/expr-apps/lib/results.test.mjs \
-  product/tests/fixtures/expr-apps/lib/evidence.test.mjs \
-  product/tests/fixtures/expr-apps/lib/service-process.test.mjs \
-  spikes/spike-v6-transport/tests/fixtures/job-data/data.test.mjs \
-  plan-docs/backend-capability/check-crosswalk.test.mjs \
-  plan-docs/backend-capability/status-report.test.mjs \
   spikes/spike-v6-transport/client/job-cache.test.ts \
-  spikes/spike-v5-sdk/sdk/cache.test.ts \
-  spikes/spike-v5-sdk/sdk/lifetime.test.ts \
   spikes/spike-v6-transport/client/recovery.test.ts \
   spikes/spike-v6-transport/client/session.test.ts \
   spikes/spike-v6-transport/client/v12-contract.test.ts \
@@ -130,7 +162,6 @@ node --test \
   spikes/spike-v6-transport/client/unsettled-codes.test.ts \
   spikes/spike-v6-transport/client/jobs.test.ts \
   spikes/spike-v6-transport/client/infrastructure.test.ts \
-  spikes/spike-v6-transport/client/websocket.test.ts \
   spikes/spike-v6-transport/client/rag.test.ts \
   spikes/spike-v6-transport/client/traverse-many.test.ts \
   spikes/spike-v6-transport/client/request-id.test.ts \

@@ -179,6 +179,7 @@ with open(os.environ["SDK_RECEIPT"], "a") as receipt:
         node_calls = [call for call in calls if call[0] == "node"]
         self.assertEqual(len(node_calls), 2, node_calls)
         self.assertIn("product/tests/sdk-package.test.mjs", node_calls[0])
+        self.assertIn("spikes/spike-v6-transport/client/json-validation.test.ts", node_calls[0])
         self.assertIn("prototype/tests/sdk-package.test.mjs", node_calls[0])
         # 문서 ```aip 예제 검사는 위에서 빌드한 target/debug/aip로 도는 Verify의 node 단계에 있어야 한다. 빠지면 예제가 낡아도 CI가 모른다.
         self.assertIn("product/tests/doc-aip-examples.test.mjs", node_calls[0])
@@ -196,6 +197,38 @@ with open(os.environ["SDK_RECEIPT"], "a") as receipt:
         node_calls = [call for call in calls if call[0] == "node"]
         self.assertEqual(len(node_calls), 2, node_calls)
         self.assertIn("product/tests/external-create-order.test.mjs", node_calls[0])
+
+    def test_portable_mode_runs_both_languages_without_full_gate_prerequisites(self):
+        # Deliberately omit scripts/verify-safe-locator.sh, Cargo, npm, psql,
+        # compiled binaries and installed SDK toolchains.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tools").mkdir()
+            (root / "bin").mkdir()
+            shutil.copyfile(ROOT / "tools/verify.sh", root / "tools/verify.sh")
+            for program, variable in (("node", "NODE_EXIT"), ("python3", "PYTHON_EXIT")):
+                executable = root / "bin" / program
+                executable.write_text(f"""#!{sys.executable}
+import json, os, sys
+with open(os.environ["RECEIPT"], "a") as receipt:
+    receipt.write(json.dumps([sys.argv[0].rsplit("/", 1)[-1], *sys.argv[1:]]) + "\\n")
+sys.exit(int(os.environ["{variable}"]))
+""")
+                executable.chmod(0o755)
+            for node_exit, python_exit, expected in [(0, 0, 0), (7, 0, 7), (0, 9, 9), (7, 9, 7)]:
+                receipt = root / "receipt"
+                receipt.write_text("")
+                env = {**os.environ, "PATH": str(root / "bin") + os.pathsep + os.environ["PATH"],
+                       "RECEIPT": str(receipt), "NODE_EXIT": str(node_exit), "PYTHON_EXIT": str(python_exit)}
+                result = subprocess.run(["bash", str(root / "tools/verify.sh"), "--portable"],
+                                        env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, expected, result.stderr)
+                calls = [json.loads(line) for line in receipt.read_text().splitlines()]
+                self.assertEqual([call[0] for call in calls], ["node", "python3"])
+                self.assertIn("spikes/spike-v6-transport/client/json-validation.test.ts", calls[0])
+                self.assertIn("spikes/spike-v6-transport/client/websocket.test.ts", calls[0])
+                self.assertIn("test_data.py", calls[1])
+                self.assertEqual("portable verification passed" in result.stdout, expected == 0)
 
     def test_node_step_runs_the_upgrade_drill_unit_tests(self):
         # product/tools/upgrade-drill.mjs itself runs in the release gate (scripts/release-gate.sh) against a baseline build. Its decision
