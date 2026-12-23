@@ -60,6 +60,7 @@ if [[ "$mode" != compile ]]; then
     spikes/spike-v6-transport/client/operations.test.ts \
     spikes/spike-v6-transport/client/jobs.test.ts \
     spikes/spike-v6-transport/client/infrastructure.test.ts \
+    spikes/spike-v6-transport/client/rag.test.ts \
     spikes/spike-v6-transport/client/scalar-validation.test.ts \
     spikes/spike-v6-transport/client/aggregate.test.ts \
     spikes/spike-v6-transport/client/job-cache.test.ts \

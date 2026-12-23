@@ -49,6 +49,7 @@ elif [[ "$name" == "${FAIL_TOOL:-none}" ]]; then exit 7; fi
         self.assertIn("bundle-result-ids.test.ts", calls)
         self.assertIn("websocket.test.ts", calls)
         self.assertIn("json-validation.test.ts", calls)
+        self.assertIn("rag.test.ts", calls)
         self.assertIn("--experimental-strip-types", calls)
         self.assertIn("2 passed, 0 failed", result.stdout)
 

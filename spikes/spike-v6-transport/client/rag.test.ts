@@ -105,3 +105,19 @@ test("RAG snapshots accessor options once and refuses undeclared outbound keys",
   assert.deepEqual(calls[1],["/rag/search",{corpus:"manuals",query:"query"}]);
   assert.equal(calls.length,2);
 });
+
+test("RAG refuses sparse and accessor result arrays without invoking element getters", async () => {
+  const citation = {sourceId:"S1",documentId:"doc",chunkIndex:0,source:"manual"};
+  const hit = {text:"manual",score:1,citation};
+  let reads = 0;
+  const getter = (value: unknown) => Object.defineProperty([value], "0", {enumerable:true,get(){reads++;return value;}});
+  for (const [hits, citations] of [[Array(1), Array(1)], [getter(hit), getter(citation)]]) {
+    const rag = createRagClient(async()=>({ok:true,contractFingerprint:fingerprint,requestId:"trace-rag-123",hits,answer:"answer",citations}),fingerprint);
+    await assert.rejects(rag.search("manuals","query"), {code:"CLIENT.PROTOCOL_ERROR",requestId:"trace-rag-123"});
+    await assert.rejects(rag.answer("manuals","query"), {code:"CLIENT.PROTOCOL_ERROR",requestId:"trace-rag-123"});
+  }
+  assert.equal(reads,0);
+  const good = createRagClient(async()=>({ok:true,contractFingerprint:fingerprint,hits:[hit],answer:"answer",citations:[citation]}),fingerprint);
+  assert.deepEqual(await good.search("manuals","query"),[hit]);
+  assert.deepEqual(await good.answer("manuals","query"),{answer:"answer",citations:[citation]});
+});

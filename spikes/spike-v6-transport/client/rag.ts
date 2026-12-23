@@ -12,6 +12,19 @@ function text(value: unknown, max: number): value is string {
   if (typeof value !== "string" || value.length === 0 || value.length > max || value.includes("\0") || /[\uD800-\uDFFF]/u.test(value)) return false;
   return new TextEncoder().encode(value).length <= max;
 }
+// A JSON array has a data property at every index. Do not trust injected
+// transport arrays to implement map or invoke element accessors.
+function resultArray(value: unknown, max: number, response: unknown): unknown[] {
+  if (!Array.isArray(value) || value.length > max) fail("CLIENT.PROTOCOL_ERROR", response);
+  const length = value.length;
+  const items: unknown[] = [];
+  for (let index = 0; index < length; index++) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+    if (!descriptor || !descriptor.enumerable || !("value" in descriptor)) fail("CLIENT.PROTOCOL_ERROR", response);
+    items.push(descriptor.value);
+  }
+  return items;
+}
 function citation(value: unknown, response: unknown): RagCitation {
   if (!record(value) || !text(value.sourceId,256) || !text(value.documentId,256) || !text(value.source,2048) ||
     !Number.isSafeInteger(value.chunkIndex) || (value.chunkIndex as number) < 0) fail("CLIENT.PROTOCOL_ERROR", response);
@@ -56,9 +69,9 @@ export function createRagClient(send: ManagedSend, fingerprint: string) {
       if (!text(query,8192) || !query.trim()) fail("WIRE.BAD_VALUE");
       const opts=options(searchOptions);
       const result=await call("/rag/search",{corpus,query,...opts});
-      if (!Array.isArray(result.hits) || result.hits.length > (opts.topK ?? 5)) fail("CLIENT.PROTOCOL_ERROR", result);
+      const values = resultArray(result.hits, opts.topK ?? 5, result);
       let previous = Infinity;
-      const hits = result.hits.map((hit: unknown)=>{
+      const hits = values.map((hit: unknown)=>{
         if (!record(hit) || !text(hit.text,8192) || typeof hit.score !== "number" || !Number.isFinite(hit.score) || Math.abs(hit.score)>1 ||
             Math.fround(hit.score)>Math.fround(previous) ||
             (opts.minScore !== undefined && Math.fround(hit.score)<Math.fround(opts.minScore))) fail("CLIENT.PROTOCOL_ERROR", result);
@@ -72,8 +85,8 @@ export function createRagClient(send: ManagedSend, fingerprint: string) {
       if (!text(question,8192) || !question.trim()) fail("WIRE.BAD_VALUE");
       const opts=options(searchOptions);
       const result=await call("/rag/answer",{corpus,question,...opts});
-      if (!text(result.answer,1<<20) || !Array.isArray(result.citations) || result.citations.length>(opts.topK ?? 5)) fail("CLIENT.PROTOCOL_ERROR", result);
-      return Object.freeze({answer:result.answer,citations:citations(result.citations, result)});
+      if (!text(result.answer,1<<20)) fail("CLIENT.PROTOCOL_ERROR", result);
+      return Object.freeze({answer:result.answer,citations:citations(resultArray(result.citations, opts.topK ?? 5, result), result)});
     },
     async index(corpus: string, documentId: string, source: string, content: string): Promise<number> {
       if (!text(documentId,256) || !text(source,2048) || !text(content,900*1024) || !content.trim()) fail("WIRE.BAD_VALUE");
