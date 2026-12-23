@@ -2,6 +2,15 @@ import { connect, isIdWire, validResultId, validTime, validDecimal, validScalar,
 import { createJobsClient } from "./jobs.ts";
 import { createInfrastructureClient } from "./infrastructure.ts";
 import { createRagClient } from "./rag.ts";
+import { encodeRequestJson, snapshotJsonValue } from "./json-validation.ts";
+
+function requestSnapshot<T>(input: T, strict = false): T {
+  try {
+    return (strict ? snapshotJsonValue(input, Number.MAX_SAFE_INTEGER) : JSON.parse(encodeRequestJson(input))) as T;
+  } catch {
+    throw Object.assign(new Error("Invalid request JSON"), {code:"WIRE.BAD_VALUE"});
+  }
+}
 import type { ContractBinding, ContractShape, Root, SelectItem, CheckSel, FilterItem, SortItem, Row, DeepReadonly, ApplyBinding, ApplyContractShape, ApplyRequest, ApplyResult, PendingResult, IdWireKind, WriteBinding, CreateContractShape, ComposeContractShape, BundleRequest, BundleBuilder, Created, BundleResult, ComposeRequest, ComposeResult, PendingWrite, ExtensionContractShape, ExtensionDescriptors, OperationDescriptors, ScalarDescriptor, ReadDescriptors, WriteExtensionDescriptors, WriteExtensionResult, OffsetOpt, CursorOpt, ReportRoot, ReportRow, ReportOptions, FilterOpt } from "../../spike-v5-sdk/sdk/generic.ts";
 
 export function connectTypedApply<C extends ContractShape<C>, A extends ApplyContractShape<A>, Cr extends CreateContractShape<Cr> = {}, Cp extends ComposeContractShape<Cp> = {}>(base: string, token: string | null, binding: ApplyBinding<C, A> & WriteBinding<Cr, Cp>, fetchImpl: typeof fetch = fetch) {
@@ -107,6 +116,7 @@ function typedClient<C extends ContractShape<C>>(base: string, token: string | n
     async report<R extends ReportRoot<C>>(resource: R, options: ReportOptions<C, R> = {}): Promise<ReadEnvelope<ReportRow<C, R>>> {
       const descriptor = descriptors && Object.hasOwn(descriptors, resource) ? descriptors[resource].report : undefined;
       if (!descriptor) throw Object.assign(new Error("Report is not declared; regenerate the binding"), {code:"WIRE.NOT_EXPOSED"});
+      options = requestSnapshot(options);
       if (!options || typeof options !== "object" || Array.isArray(options) || Object.keys(options).some(key => !["limit", "minCount", "order"].includes(key))) {
         throw Object.assign(new Error("Invalid report options"), {code:"WIRE.BAD_VALUE"});
       }
@@ -118,6 +128,7 @@ function typedClient<C extends ContractShape<C>>(base: string, token: string | n
     },
     /** One administrator-style aggregate the contract exposes (`expose aggregate`): a total or a count with its own input and filter. */
     async aggregate(request: { readonly aggregate: string; readonly input?: Readonly<Record<string, unknown>>; readonly filter?: readonly unknown[] }): Promise<number | null> {
+      request = requestSnapshot(request);
       if (!request || typeof request.aggregate !== "string" || !/^[A-Z][A-Za-z0-9]*\.[a-z][A-Za-z0-9]*$/.test(request.aggregate)) {
         throw Object.assign(new Error("aggregate 이름은 Resource.name 형식이어야 함"), { code: "WIRE.BAD_VALUE" });
       }
@@ -133,6 +144,7 @@ function typedClient<C extends ContractShape<C>>(base: string, token: string | n
     },
     /** A declared standalone Decimal sum, kept as an exact fixed-point string rather than a JS number. */
     async aggregateDecimal(request: { readonly aggregate: string; readonly input?: Readonly<Record<string, unknown>>; readonly filter?: readonly unknown[] }): Promise<string> {
+      request = requestSnapshot(request);
       if (!request || typeof request.aggregate !== "string" || !Object.hasOwn(decimalAggregates, request.aggregate)) {
         throw Object.assign(new Error("No declared Decimal aggregate; regenerate the binding if needed"), { code: "WIRE.NOT_EXPOSED" });
       }
@@ -164,7 +176,7 @@ function typedClient<C extends ContractShape<C>>(base: string, token: string | n
       readonly type: "snapshot" | "changed";
       readonly rows: readonly DeepReadonly<Row<C, R, S>>[];
     }, void, unknown> {
-      return client.subscribeRead(structuredClone(query), signal) as AsyncGenerator<{
+      return client.subscribeRead(query, signal) as AsyncGenerator<{
         readonly type: "snapshot" | "changed";
         readonly rows: readonly DeepReadonly<Row<C, R, S>>[];
       }, void, unknown>;
@@ -349,7 +361,7 @@ export function connectTypedExtensions<C extends ContractShape<C>, A extends App
     async extension<const K extends keyof E & string>(name: K, input: E[K]["input"]): Promise<DeepReadonly<E[K]["output"]>> {
       if (!Object.hasOwn(descriptors, name)) throw Object.assign(new Error("생성 계약에 없는 확장"), { code: "WIRE.NOT_EXPOSED" });
       const descriptor = descriptors[name];
-      const snapshot = structuredClone(input);
+      const snapshot = requestSnapshot(input, true);
       validateRecord(snapshot, descriptor.input, wire, "WIRE.BAD_VALUE");
       const output = await callExtension(name, snapshot);
       validateRecord(output, descriptor.output, wire, "CLIENT.PROTOCOL_ERROR");
@@ -358,7 +370,7 @@ export function connectTypedExtensions<C extends ContractShape<C>, A extends App
     async operation<const K extends keyof O & string>(name: K, input: O[K]["input"]): Promise<DeepReadonly<O[K]["output"]>> {
       if (!Object.hasOwn(operations, name)) throw Object.assign(new Error("생성 계약에 없는 operation"), {code:"WIRE.NOT_EXPOSED"});
       const descriptor = operations[name];
-      const snapshot = structuredClone(input);
+      const snapshot = requestSnapshot(input, true);
       validateRecord(snapshot, descriptor.input, wire, "WIRE.BAD_VALUE");
       const output = await callOperation(name, snapshot);
       validateRecord(output, descriptor.output, wire, "CLIENT.PROTOCOL_ERROR");
@@ -366,7 +378,7 @@ export function connectTypedExtensions<C extends ContractShape<C>, A extends App
     },
     async writeExtension<const K extends keyof W & string>(name: K, input: W[K]["input"], options?: ApplyOptions): Promise<WriteExtensionResult<W[K]["output"]>> {
       if (!Object.hasOwn(writes, name)) throw Object.assign(new Error("생성 계약에 없는 WRITE 확장"), {code:"WIRE.NOT_EXPOSED"});
-      const snapshot = structuredClone(input);
+      const snapshot = requestSnapshot(input, true);
       validateRecord(snapshot, writes[name].input, wire, "WIRE.BAD_VALUE");
       return raw.apply({extension:name, input:snapshot}, options);
     },
