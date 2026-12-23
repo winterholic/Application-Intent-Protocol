@@ -663,14 +663,17 @@ async fn submit_as_service_marked(
 
 /// Fires the latest due slot of each schedule once. Older missed slots are skipped by design (coalesced),
 /// and the per-slot job key makes concurrent instances and restarts converge on one run.
-async fn fire_schedules(rt: &Runtime, facts: &Value, wire: IdWire, start: usize) {
+async fn fire_schedules(rt: &Runtime, facts: &Value, wire: IdWire, start: usize) -> Result<()> {
+    let mut first_error = None;
     for schedule in crate::relational_jobs::sweep_order(&rt.infrastructure.triggers.schedules, start) {
         let Some(slot) = schedule.due_slot() else { continue };
         let key = crate::triggers::schedule_key(&schedule.name, slot);
         if let Err(code) = submit_as_service(rt, facts, wire, &schedule.principal, &schedule.operation, &schedule.input, &key, None).await {
             eprintln!("{}", json!({"event":"schedule_submit_failed","schedule":schedule.name,"code":code}));
+            first_error.get_or_insert(code);
         }
     }
+    first_error.map_or(Ok(()), Err)
 }
 
 /// Table recording which committed outbox rows already became jobs. It lives in the infrastructure
@@ -1236,13 +1239,12 @@ async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: 
             let start = next_sweep_start(&mut cursor, rt.infrastructure.triggers.schedules.len());
             if !rt.infrastructure.triggers.schedules.is_empty()
                 && observed_maintenance(MaintenanceBackend::Postgres, MaintenanceLane::Schedule, async {
-                    fire_schedules(&rt, &facts, wire, start).await;
-                    Ok(())
+                    fire_schedules(&rt, &facts, wire, start).await
                 })
                 .await
                 .is_err()
             {
-                eprintln!("{{\"event\":\"schedule_sweep_timeout\"}}");
+                eprintln!("{{\"event\":\"schedule_sweep_failed\"}}");
             }
             tokio::time::sleep(SCHEDULE_TICK).await;
         }
