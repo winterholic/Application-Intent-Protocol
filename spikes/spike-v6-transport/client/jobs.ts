@@ -123,12 +123,22 @@ function snapshotWatchOptions(value: EventWatchOptions): EventWatchOptions {
   }
 }
 
+function receiptData(response: Record<string, unknown>, key: string): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(response, key);
+  return descriptor && descriptor.enumerable && "value" in descriptor ? descriptor.value : undefined;
+}
+
 function contractResponse<T extends Record<string, unknown>>(value: unknown, fingerprint: string): T {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw error("CLIENT.PROTOCOL_ERROR", "jobs 응답 형식이 잘못되었습니다");
   const response = value as Record<string, unknown>;
-  if (response.ok === false && typeof response.code === "string") throw failure(response.code, typeof response.msg === "string" ? response.msg : response.code, response);
-  if (response.ok !== true) throw failure("CLIENT.PROTOCOL_ERROR", "jobs 응답 형식이 잘못되었습니다", response);
-  if (response.contractFingerprint !== fingerprint) throw failure("WIRE.CONTRACT_MISMATCH", "서버와 생성 계약이 다릅니다", response);
+  const ok = receiptData(response, "ok");
+  const code = receiptData(response, "code");
+  if (ok === false && typeof code === "string") {
+    const message = receiptData(response, "msg");
+    throw failure(code, typeof message === "string" ? message : code, response);
+  }
+  if (ok !== true) throw failure("CLIENT.PROTOCOL_ERROR", "jobs 응답 형식이 잘못되었습니다", response);
+  if (receiptData(response, "contractFingerprint") !== fingerprint) throw failure("WIRE.CONTRACT_MISMATCH", "서버와 생성 계약이 다릅니다", response);
   return response as T;
 }
 
@@ -234,7 +244,8 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     }
     const response = await send<Record<string, unknown>>("/events/read", { stream, after, limit }, signal);
     const events = snapshotReceiptField(response, "events");
-    if (!Array.isArray(events) || events.length > limit || !validEventCursor(response.cursor) ||
+    const cursor = snapshotReceiptField(response, "cursor");
+    if (!Array.isArray(events) || events.length > limit || !validEventCursor(cursor) ||
         !events.every(event => !!event && typeof event === "object" && !Array.isArray(event) &&
           validEventCursor((event as any).cursor) && Object.hasOwn(event, "payload"))) {
       throw failure("CLIENT.PROTOCOL_ERROR", "event 응답 형식이 잘못되었습니다", response);
@@ -246,11 +257,11 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       if (seen.has(event.cursor)) throw failure("CLIENT.PROTOCOL_ERROR", "event cursor가 중복되었습니다", response);
       seen.add(event.cursor);
     }
-    if (events.length > 0 && seen.has(response.cursor) &&
-        response.cursor !== events[events.length - 1].cursor) {
+    if (events.length > 0 && seen.has(cursor) &&
+        cursor !== events[events.length - 1].cursor) {
       throw failure("CLIENT.PROTOCOL_ERROR", "event page cursor가 진행하지 않았습니다", response);
     }
-    return deepFreeze({ events, cursor: response.cursor }) as EventPage;
+    return deepFreeze({ events, cursor }) as EventPage;
   }
 
   function watchEvents(stream: string, options: EventWatchOptions = {}): AsyncGenerator<JobEvent, void, unknown> {
@@ -357,7 +368,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       if (!Object.hasOwn(operations, operation)) throw error("WIRE.NOT_EXPOSED", "생성 계약에 없는 operation입니다");
       if (operations[operation].lifetime !== "durable") throw error("CLIENT.NOT_DURABLE", "durable로 선언되지 않은 operation입니다");
       const response = await send<Record<string, unknown>>("/jobs/result", { id });
-      if (response.id !== id || response.operation !== operation || !Object.hasOwn(response, "output")) throw failure("CLIENT.PROTOCOL_ERROR", "job 결과 응답이 잘못되었습니다", response);
+      if (receiptData(response, "id") !== id || receiptData(response, "operation") !== operation || !Object.hasOwn(response, "output")) throw failure("CLIENT.PROTOCOL_ERROR", "job 결과 응답이 잘못되었습니다", response);
       const output = snapshotReceiptField(response, "output");
       try { validateJobRecord(output, operations[operation].output, wire, "CLIENT.PROTOCOL_ERROR"); }
       catch (cause) {
@@ -389,7 +400,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       async delete(id: string): Promise<boolean> {
         if (!validText(id)) throw error("WIRE.BAD_VALUE", "파일 id 형식이 잘못되었습니다");
         const response = await send<Record<string, unknown>>("/files/delete", { id });
-        if (response.deleted !== true) throw failure("CLIENT.PROTOCOL_ERROR", "파일 삭제 응답이 잘못되었습니다", response);
+        if (receiptData(response, "deleted") !== true) throw failure("CLIENT.PROTOCOL_ERROR", "파일 삭제 응답이 잘못되었습니다", response);
         return true;
       },
     },

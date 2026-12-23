@@ -759,3 +759,28 @@ test("managed receipt fields and nested metadata refuse accessors before reading
   }
   assert.equal(reads, 0);
 });
+
+test("managed envelope and remaining receipt scalars reject accessors and inherited values", async () => {
+  let reads = 0;
+  const id = "trace-envelope-123";
+  const accessor = () => { reads++; throw Error("unexpected getter"); };
+  const withGetter = (body: Record<string, unknown>, key: string) =>
+    Object.defineProperty(body, key, {enumerable:true,get:accessor});
+  const good = {ok:true,contractFingerprint:fingerprint,requestId:id};
+  const cases: Array<[Record<string,unknown>, (client:any)=>Promise<unknown>, string]> = [
+    [withGetter({...good},"ok"), c=>c.status(jobId), "CLIENT.PROTOCOL_ERROR"],
+    [withGetter({...good},"contractFingerprint"), c=>c.status(jobId), "WIRE.CONTRACT_MISMATCH"],
+    [withGetter({ok:false,requestId:id},"code"), c=>c.status(jobId), "CLIENT.PROTOCOL_ERROR"],
+    [withGetter({ok:false,code:"WIRE.NOT_FOUND",requestId:id},"msg"), c=>c.status(jobId), "WIRE.NOT_FOUND"],
+    [Object.assign(Object.create(good), {requestId:id}), c=>c.status(jobId), "CLIENT.PROTOCOL_ERROR"],
+    [withGetter({...good,events:[]},"cursor"), c=>c.events.read("notifications"), "CLIENT.PROTOCOL_ERROR"],
+    [withGetter({...good,operation:"summarize",output:{length:1}},"id"), c=>c.result(jobId,"summarize"), "CLIENT.PROTOCOL_ERROR"],
+    [withGetter({...good,id:jobId,output:{length:1}},"operation"), c=>c.result(jobId,"summarize"), "CLIENT.PROTOCOL_ERROR"],
+    [withGetter({...good},"deleted"), c=>c.files.delete("f1"), "CLIENT.PROTOCOL_ERROR"],
+  ];
+  for (const [reply, invoke, code] of cases) {
+    const client = createJobsClient(async()=>reply,binding);
+    await assert.rejects(invoke(client),{code,requestId:id});
+  }
+  assert.equal(reads,0);
+});
