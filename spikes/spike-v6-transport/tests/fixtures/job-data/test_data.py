@@ -1,0 +1,115 @@
+"""Portable regression tests for the actual Python job fixture functions.
+
+Capability doubles and intercepted process exits are not live journal evidence.
+"""
+import asyncio
+import base64
+import copy
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from data import collectWindow, normalizeDocument
+
+
+class FixtureRecoveryTest(unittest.TestCase):
+    def test_collection_reconstructs_effect_after_intervening_progress(self):
+        async def run():
+            calls = []
+            row = {"id": 21, "cursor": 0, "collected": 0, "version": 0}
+
+            async def read(_query):
+                return {"rows": [row]}
+
+            async def apply(*args, **kwargs):
+                calls.append(copy.deepcopy((args, kwargs)))
+                if len(calls) == 1:
+                    row.update(cursor=20, collected=20, version=1)
+                else:
+                    self.assertEqual(calls[-1], calls[0])
+                return {"changed": [21]}
+
+            ctx = SimpleNamespace(data=SimpleNamespace(read=read, apply=apply))
+            request = {"checkpoint": 21, "version": 0, "cursor": 20, "collected": 20}
+            crash = RuntimeError("simulated worker exit")
+            with patch("os._exit", side_effect=crash) as exit_process:
+                with self.assertRaises(RuntimeError) as rejected:
+                    await collectWindow(request, ctx)
+                self.assertIs(rejected.exception, crash)
+                exit_process.assert_called_once_with(1)
+                row.update(cursor=40, collected=35, version=2)
+                result = await collectWindow(request, ctx)
+                self.assertEqual(exit_process.call_count, 1)
+            self.assertEqual(result, {"changed": 1, "cursor": 20, "collected": 20, "version": 1})
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(row, {"id": 21, "cursor": 40, "collected": 35, "version": 2})
+
+        asyncio.run(run())
+
+    def test_fresh_backward_collection_rejects_before_effect(self):
+        async def run():
+            async def read(_query):
+                return {"rows": [{"id": 21, "cursor": 20, "collected": 20, "version": 1}]}
+
+            async def apply(*_args, **_kwargs):
+                self.fail("invalid collection must not apply an effect")
+
+            ctx = SimpleNamespace(
+                data=SimpleNamespace(read=read, apply=apply),
+                reject=lambda code, _message: ValueError(code),
+            )
+            for cursor, collected in [(10, 20), (40, 10)]:
+                with self.assertRaisesRegex(ValueError, "^BAD_WINDOW$"):
+                    await collectWindow({"checkpoint": 21, "version": 1, "cursor": cursor, "collected": collected}, ctx)
+
+        asyncio.run(run())
+
+    def test_document_retry_reconstructs_utf8_bytes_and_effect_keys(self):
+        async def run():
+            calls = []
+
+            async def put(*args):
+                calls.append(copy.deepcopy(args))
+                return {"id": "file-1"}
+
+            async def publish(*args):
+                calls.append(copy.deepcopy(args))
+                return {"cursor": "1"}
+
+            ctx = SimpleNamespace(job={"attempt": 1}, files=SimpleNamespace(put=put), events=SimpleNamespace(publish=publish))
+            request = {"text": "한글\r\n😀\r끝"}
+            expected = "한글\n😀\n끝".encode("utf-8")
+            crash = RuntimeError("simulated worker exit")
+            with patch("os._exit", side_effect=crash) as exit_process:
+                with self.assertRaises(RuntimeError) as rejected:
+                    await normalizeDocument(request, ctx)
+                self.assertIs(rejected.exception, crash)
+                exit_process.assert_called_once_with(1)
+                ctx.job["attempt"] = 2
+                result = await normalizeDocument(request, ctx)
+                self.assertEqual(exit_process.call_count, 1)
+            self.assertEqual(result, {"fileId": "file-1", "cursor": "1", "bytes": len(expected)})
+            self.assertEqual(calls[:2], [
+                ("documents", {"name": "normalized.txt", "mediaType": "text/plain", "base64": base64.b64encode(expected).decode("ascii")}, "document-v1"),
+                ("documentReady", "ready-v1", {"fileId": "file-1", "bytes": len(expected)}),
+            ])
+            self.assertEqual(calls[2:], calls[:2])
+
+        asyncio.run(run())
+
+    def test_failed_file_capability_never_publishes(self):
+        async def run():
+            failure = RuntimeError("file failed")
+
+            async def put(*_args):
+                raise failure
+
+            async def publish(*_args):
+                self.fail("file failure must stop publication")
+
+            ctx = SimpleNamespace(job={"attempt": 1}, files=SimpleNamespace(put=put), events=SimpleNamespace(publish=publish))
+            with self.assertRaises(RuntimeError) as rejected:
+                await normalizeDocument({"text": "x"}, ctx)
+            self.assertIs(rejected.exception, failure)
+
+        asyncio.run(run())
