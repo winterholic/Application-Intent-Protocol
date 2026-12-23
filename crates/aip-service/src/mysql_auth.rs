@@ -927,21 +927,6 @@ fn verified_login_row(row: Option<&(String, String)>, user_id: &str, checked_has
     row.is_some_and(|(id, hash)| id == user_id && hash == checked_hash)
 }
 
-#[cfg(test)]
-mod login_fence_tests {
-    use super::verified_login_row;
-
-    #[test]
-    fn a_password_proof_is_bound_to_the_exact_locked_account_and_hash() {
-        let original = ("actor".to_owned(), "hash-A".to_owned());
-        assert!(verified_login_row(Some(&original), "actor", "hash-A"));
-        assert!(!verified_login_row(Some(&original), "actor", "hash-B"));
-        assert!(!verified_login_row(Some(&original), "actor", "hash-a"));
-        assert!(!verified_login_row(Some(&original), "ACTOR", "hash-A"));
-        assert!(!verified_login_row(None, "actor", "hash-A"));
-    }
-}
-
 /// A conservative reading of the original's marshmallow `Email`: one `@`, a non-empty local part and a dotted domain, no
 /// whitespace or control characters, within the column's 255 bytes.
 pub(crate) fn valid_email(email: &str) -> bool {
@@ -974,5 +959,20 @@ impl CredentialAuth for CredentialService {
             };
             result.unwrap_or_else(AuthReply::from)
         })
+    }
+}
+
+#[cfg(test)]
+mod login_fence_tests {
+    use super::verified_login_row;
+
+    #[test]
+    fn a_password_proof_is_bound_to_the_exact_locked_account_and_hash() {
+        let original = ("actor".to_owned(), "hash-A".to_owned());
+        assert!(verified_login_row(Some(&original), "actor", "hash-A"));
+        assert!(!verified_login_row(Some(&original), "actor", "hash-B"));
+        assert!(!verified_login_row(Some(&original), "actor", "hash-a"));
+        assert!(!verified_login_row(Some(&original), "ACTOR", "hash-A"));
+        assert!(!verified_login_row(None, "actor", "hash-A"));
     }
 }
