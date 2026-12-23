@@ -180,3 +180,43 @@ await scenario("board-published-count-aggregate", async () => {
   const after = await anon().read({ read: "Board", select: ["id", "publishedCount"], sort: [{ field: "id", dir: "asc" }] });
   assert.equal((after.rows as unknown as { publishedCount: number }[]).reduce((n, b) => n + b.publishedCount, 0), 9, "숨기면 공개 count가 줄어든다");
 });
+
+await scenario("moderation-revokes-public-comment-paths-and-restores-visible-only", async () => {
+  const p = posts[0]!;
+  const reader = () => connect(baseUrl, tokens.noah!, contract);
+  const author = () => connect(baseUrl, tokens.mia!, contract);
+  const readComments = (client: typeof mia) => client.read({
+    read: "Comment", select: ["id", "body"], filter: [{ field: "post", op: "eq", value: p }],
+    sort: [{ field: "id", dir: "asc" }],
+  });
+  const commentRows = () => sql(`SELECT COALESCE(jsonb_agg(to_jsonb(c) ORDER BY id), '[]'::jsonb)::text FROM ${schema}.comment c WHERE post_id=${p}`);
+  const before = commentRows();
+  assert.deepEqual((await readComments(reader())).rows.map(row => row.body), ["nice", "agree"]);
+  assert.deepEqual((await readComments(anon())).rows.map(row => row.body), ["nice", "agree"]);
+  ok(await mod.apply({ apply: "Post.hide", target: { ids: [p] } }, { key: "comm-revoke-comments" }), "hide post");
+  assert.equal((await reader().read({ read: "Post", select: ["id"], filter: [{ field: "id", op: "eq", value: p }] })).rows.length, 0);
+  for (const client of [reader(), anon(), author()]) {
+    assert.equal((await readComments(client)).rows.length, 0, "direct comment read must respect parent publication");
+  }
+  const nested = await author().read({
+    read: "Post", select: ["id", "status", { comments: { select: ["id", "body"], limit: 10 } }],
+    filter: [{ field: "id", op: "eq", value: p }],
+  });
+  assert.equal(nested.rows[0]?.status, "HIDDEN");
+  assert.deepEqual(nested.rows[0]?.comments, [], "author can see the hidden post but not comments through traversal");
+  denied(await reader().bundle({ atomic: [{ create: "Comment", values: {
+    post: p, author: "2", body: "during moderation", hidden: false,
+  } }] }, { key: "comm-revoke-comment-write" }), "WIRE.MISSING_TARGET", "hidden parent is not a public target");
+  assert.equal(commentRows(), before);
+  ok(await mod.apply({ apply: "Post.restore", target: { ids: [p] } }, { key: "comm-restore-comments" }), "restore post");
+  for (const client of [reader(), anon(), author()]) {
+    assert.deepEqual((await readComments(client)).rows.map(row => row.body), ["nice", "agree"]);
+  }
+  const restored = await reader().read({
+    read: "Post", select: ["id", "commentCount", { comments: { select: ["id", "body"], limit: 10 } }],
+    filter: [{ field: "id", op: "eq", value: p }],
+  });
+  assert.equal(restored.rows[0]?.commentCount, 2);
+  assert.deepEqual(restored.rows[0]?.comments.map(row => row.body), ["nice", "agree"]);
+  assert.equal(commentRows(), before, "moderation does not rewrite comments or unhide the hidden comment");
+});
