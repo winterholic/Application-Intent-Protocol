@@ -54,6 +54,9 @@ pub struct Progress<'a> {
     pub waiting_on_dependency: Vec<&'a str>,
     /// Eligible nodes omitted from the deterministic ready batch by the capacity bound.
     pub capacity_deferred: Vec<&'a str>,
+    /// True only if every declared step has a confirmed succeeded observation.
+    /// Quiescence alone can also mean failed, cancelled or blocked work.
+    pub all_succeeded: bool,
     /// All remaining pending nodes are blocked and no execution is running or unknown.
     /// This is graph quiescence only, not a durable workflow completion receipt.
     pub quiescent: bool,
@@ -219,6 +222,7 @@ impl Plan {
             waiting_on_unknown,
             waiting_on_dependency,
             capacity_deferred,
+            all_succeeded: states.values().all(|state| *state == State::Succeeded),
             quiescent,
         })
     }
@@ -355,7 +359,17 @@ mod tests {
             assert_eq!(progress.decision.blocked, ["child"]);
             assert!(progress.quiescent);
         }
-        assert!(plan.inspect(&states(&[("root", Succeeded), ("child", Succeeded)])).unwrap().quiescent);
+        let completed = plan.inspect(&states(&[("root", Succeeded), ("child", Succeeded)])).unwrap();
+        assert!(completed.quiescent && completed.all_succeeded);
+        for state in [Failed, Cancelled] {
+            let snapshot = states(&[("root", state), ("child", Pending)]);
+            let progress = plan.inspect(&snapshot).unwrap();
+            assert!(progress.quiescent);
+            assert!(!progress.all_succeeded);
+        }
+        let snapshot = states(&[("root", Succeeded), ("child", Unknown)]);
+        let progress = plan.inspect(&snapshot).unwrap();
+        assert!(!progress.quiescent && !progress.all_succeeded);
     }
 
     #[test]
