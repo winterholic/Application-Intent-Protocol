@@ -19,7 +19,10 @@ portable_node_tests=(
   plan-docs/backend-capability/status-report.test.mjs
 )
 verify_portable_python() {
-  python3 -m unittest discover -s spikes/spike-v6-transport/tests/fixtures/job-data -p 'test_data.py'
+  local status=0 rc
+  python3 -m unittest discover -s spikes/spike-v6-transport/tests/fixtures/job-data -p 'test_data.py' || status=$?
+  python3 -W error::ResourceWarning spikes/spike-v4-worker/tests/python_frame_limit.py -v || { rc=$?; if (( status == 0 )); then status=$rc; fi; }
+  return "$status"
 }
 
 if [[ "${1:-}" == --portable ]]; then
@@ -193,7 +196,6 @@ python3 -W error::ResourceWarning -m unittest porting.flaskbb.tests.test_post_or
 # Repository tooling tests that no gate ran before (F-05): FaceReview/Infisical inventories and the storage evidence finisher.
 python3 -W error::ResourceWarning -m unittest discover -s tools -p 'test_*.py'
 python3 -W error::ResourceWarning -m unittest discover -s scripts -p 'test_*.py'
-python3 spikes/spike-v4-worker/tests/python_frame_limit.py -v
 
 # Test feature combinations can replace target/debug/aip; rebuild the product last.
 cargo build -p aip-cli --locked

@@ -214,5 +214,41 @@ async def recover(input, ctx):
                         worker.wait(timeout=5)
 
 
+class PythonWorkerCancellationTest(unittest.TestCase):
+    def test_cancelled_invocation_reports_error_and_worker_remains_usable(self):
+        source = """
+import asyncio
+async def cancel_explicit(input, ctx):
+    raise asyncio.CancelledError()
+async def cancel_self(input, ctx):
+    asyncio.current_task().cancel()
+    await asyncio.sleep(0)
+def valid(input, ctx):
+    return {"value": 1}
+"""
+        with tempfile.TemporaryDirectory(prefix="aip-worker-cancel-") as directory:
+            Path(directory, "probe.py").write_text(source, encoding="utf-8")
+            argv = [sys.executable, "-P", "-c", WORKER.read_text(encoding="utf-8"), directory]
+            with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0) as worker:
+                def invoke(seq, name):
+                    message = {"type": "invoke", "invoke": seq, "impl": f"probe.{name}", "input": {}, "token": "test"}
+                    worker.stdin.write((json.dumps(message) + "\n").encode())
+                    worker.stdin.flush()
+                    self.assertTrue(select.select([worker.stdout], [], [], 5)[0], "worker reply timed out")
+                    line = worker.stdout.readline()
+                    self.assertTrue(line, "worker stopped before replying")
+                    return json.loads(line)
+
+                try:
+                    for seq, name in enumerate(("cancel_explicit", "cancel_self"), start=1):
+                        self.assertEqual(invoke(seq, name), {"type": "done", "invoke": seq, "error": {
+                            "code": "WIRE.EXTENSION_ERROR", "message": "extension exception"}})
+                        self.assertEqual(invoke(seq + 10, "valid"), {"type": "done", "invoke": seq + 10,
+                                                                   "output": {"value": 1}})
+                finally:
+                    worker.kill()
+                    worker.wait(timeout=5)
+
+
 if __name__ == "__main__":
     unittest.main()

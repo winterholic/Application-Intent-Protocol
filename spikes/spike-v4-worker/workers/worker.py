@@ -236,6 +236,10 @@ async def run_invoke(m):
         if inspect.isawaitable(out):
             out = await out
         send({"type": "done", "invoke": m["invoke"], "output": out})
+    except asyncio.CancelledError:
+        # A self-cancelled extension is not a confirmed job cancellation.
+        # Report a generic failure; the host still decides the effect outcome.
+        send_error(m["invoke"], {"code": "WIRE.EXTENSION_ERROR", "message": "extension exception"})
     except AipError as e:
         code = e.code
         if not isinstance(code, str):
