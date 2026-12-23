@@ -23,7 +23,10 @@ impl<R: AsyncBufRead + Unpin> BoundedLines<R> {
 
     pub(crate) fn discard(&mut self) {
         self.failed = true;
-        self.buffer.clear();
+        // A discarded stream cannot be used again. Release its allocation
+        // immediately rather than retaining an oversized partial frame until
+        // the caller finishes process/cgroup cleanup.
+        self.buffer = Vec::new();
     }
 
     fn invalid(&mut self) -> io::Error {
