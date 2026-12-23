@@ -41,6 +41,31 @@ class FakeServer:
 
 
 class PythonSdkTest(unittest.TestCase):
+    def test_custom_json_containers_do_not_run_encoding_callbacks(self):
+        calls = []
+
+        class CustomDict(dict):
+            def items(self):
+                calls.append("items")
+                return super().items()
+
+        class CustomList(list):
+            def __iter__(self):
+                calls.append("iter")
+                return super().__iter__()
+
+        class CustomKey(str):
+            pass
+
+        for value in (CustomDict(x=1), CustomList([1]), {CustomKey("x"): 1}):
+            server = FakeServer()
+            client = connect("http://aip", "t1", FP, transport=server)
+            with self.assertRaises(AipError) as failure:
+                client.operation("inspect", {"value": value})
+            self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+            self.assertEqual(server.calls, [])
+        self.assertEqual(calls, [])
+
     def test_escaped_surrogate_in_json_response_is_protocol_error(self):
         server = FakeServer()
         server.script("/read", {"ok": True, "contractFingerprint": FP, "rows": ["\ud800"]})
