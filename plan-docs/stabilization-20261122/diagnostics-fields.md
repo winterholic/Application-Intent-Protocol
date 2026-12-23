@@ -57,7 +57,7 @@
 | `reason` | 기계, **추가** | 한 코드가 여러 종류를 덮는 곳 | 파일 읽기 실패: `OPEN_FAILED`, `NOT_A_REGULAR_FILE`, `READ_FAILED`, `NOT_UTF8`, 상한 초과 `OVER_LIMIT`(코드 `INPUT_TOO_LARGE`). 문구를 읽지 않고 종류를 가른다 |
 | `message` | 설명 | 항상 | |
 
-`SOURCE_IO` 하나가 네 가지 실패(열 수 없음, 일반 파일 아님, 읽기 실패, UTF-8 아님)를 덮고 있었고 구분은 문구뿐이었다. 코드를 바꾸면 기존 소비자가 깨지므로 `reason`을 더했다. `diagnostics`가 있으면 정의 거부, 없으면 이 모양이다.
+`SOURCE_IO` 하나가 네 가지 실패(열 수 없음, 일반 파일 아님, 읽기 실패, UTF-8 아님)를 덮고 있었고 구분은 문구뿐이었다. `explain-read`, `explain-write`, `explain-operation`, `explain-extension`의 요청 JSON 파싱 실패도 기존 `BAD_REQUEST` 코드를 유지하며 `reason`(`SYNTAX`, `EOF`, `DATA`, `IO`)과 메시지의 줄·열 위치만 제공한다. 파서 원문·요청의 키/값은 진단에 포함하지 않는다. 코드를 바꾸면 기존 소비자가 깨지므로 `reason`을 더했다. `diagnostics`가 있으면 정의 거부, 없으면 이 모양이다.
 
 ## 5. 코드 레지스트리 (`aip diagnostics --area def --json`, G6)
 
