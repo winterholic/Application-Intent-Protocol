@@ -1,7 +1,7 @@
 import { isIdWire, validateRecord, validRequestKey } from "./transport.ts";
 import { failure, retryOf } from "./request-id.ts";
 import { validContentType } from "./infrastructure.ts";
-import { validJson } from "./json-validation.ts";
+import { snapshotJsonValue } from "./json-validation.ts";
 import type { DeepReadonly, ExtensionContractShape, IdWireKind, OperationDescriptors, ScalarDescriptor } from "../../spike-v5-sdk/sdk/generic.ts";
 
 export type JobsTransport = (route: string, body: unknown, signal?: AbortSignal) => Promise<unknown>;
@@ -83,10 +83,7 @@ function validateJobRecord(value: unknown, fields: Readonly<Record<string, Scala
 // class identity and symbol-keyed fields, or throw a raw DataCloneError.
 function snapshotJobValue(value: unknown, code: string, response?: unknown): unknown {
   try {
-    if (!validJson(value)) throw new Error("invalid JSON");
-    const snapshot = structuredClone(value);
-    if (!validJson(snapshot)) throw new Error("invalid JSON snapshot");
-    return snapshot;
+    return snapshotJsonValue(value, Number.MAX_SAFE_INTEGER);
   } catch {
     throw failure(code, "job JSON 값이 잘못되었습니다", response);
   }
