@@ -112,6 +112,7 @@ node --test \
   product/tests/fixtures/expr-apps/lib/results.test.mjs \
   product/tests/fixtures/expr-apps/lib/evidence.test.mjs \
   product/tests/fixtures/expr-apps/lib/service-process.test.mjs \
+  spikes/spike-v6-transport/tests/fixtures/job-data/data.test.mjs \
   plan-docs/backend-capability/check-crosswalk.test.mjs \
   plan-docs/backend-capability/status-report.test.mjs \
   spikes/spike-v6-transport/client/job-cache.test.ts \
