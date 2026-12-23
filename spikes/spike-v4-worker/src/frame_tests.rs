@@ -95,3 +95,35 @@ async fn discarded_partial_frame_releases_its_allocation() {
     assert_eq!(lines.buffer.capacity(), 0);
     assert_invalid_data(lines.next_line().await);
 }
+
+#[test]
+fn frame_growth_is_amortized_and_caps_requested_capacity() {
+    use super::frame_capacity;
+    assert_eq!(frame_capacity(0, 1, 100), 1);
+    assert_eq!(frame_capacity(32, 33, 100), 64);
+    assert_eq!(frame_capacity(64, 65, 100), 100);
+    assert_eq!(frame_capacity(1, 90, 100), 90);
+    assert_eq!(frame_capacity(usize::MAX - 1, usize::MAX, usize::MAX), usize::MAX);
+    let limit = 1024 * 1024;
+    let mut capacity = 0;
+    let mut allocations = 0;
+    for needed in 1..=limit {
+        if needed > capacity {
+            capacity = frame_capacity(capacity, needed, limit);
+            allocations += 1;
+        }
+        assert!(capacity >= needed && capacity <= limit);
+    }
+    assert_eq!(allocations, 21);
+}
+
+#[tokio::test]
+async fn fragmented_maximum_frame_preserves_contents() {
+    let mut input = vec![b'x'; 8191];
+    input.push(b'\n');
+    let mut lines = BoundedLines::new(BufReader::with_capacity(7, Cursor::new(input)), 8192);
+    let frame = lines.next_line().await.unwrap().unwrap();
+    assert_eq!(frame.len(), 8191);
+    assert!(frame.bytes().all(|byte| byte == b'x'));
+    assert_eq!(lines.next_line().await.unwrap(), None);
+}
