@@ -635,61 +635,69 @@ impl MysqlJobStore {
         let id = parse_id(id)?;
         let table = self.table();
         let mut tx = conn.start_transaction(TxOpts::default()).await.map_err(db)?;
-        let row: Option<Row> = tx
-            .exec_first(
+        // The connection is caller-owned. Dropping a mysql_async transaction can
+        // defer its rollback until the connection's next operation, retaining
+        // the row lock while other connections wait. End every outcome here.
+        let result = async {
+            let row: Option<Row> = tx
+                .exec_first(
+                    format!(
+                        "SELECT state, deployment_digest, COALESCE((result_expires_at > UTC_TIMESTAMP(6) AND JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) > 0),false), timeout_ms, max_attempts \
+                         FROM {table} WHERE id = ? FOR UPDATE"
+                    ),
+                    (id.as_str(),),
+                )
+                .await
+                .map_err(db)?;
+            let Some(row) = row else { return Ok(Redrive::NotFound) };
+            let state =
+                text(row.as_ref(0)).filter(|state| STATES.contains(&state.as_str())).ok_or_else(|| Error::Database("invalid redrive state".into()))?;
+            if state != "FAILED" {
+                return Ok(Redrive::NotFailed);
+            }
+            match int(row.as_ref(2)) {
+                Some(0) => return Ok(Redrive::Expired),
+                Some(1) => {}
+                _ => return Err(Error::Database("invalid redrive eligibility".into())),
+            }
+            let stored_deployment =
+                text(row.as_ref(1)).filter(|value| !value.is_empty()).ok_or_else(|| Error::Database("invalid redrive deployment".into()))?;
+            if stored_deployment != deployment {
+                return Ok(Redrive::DeploymentChanged);
+            }
+            let invalid = || Error::Database("invalid persisted job retry policy".into());
+            let timeout = int(row.as_ref(3)).filter(|n| (1..=MAX_TIMEOUT_MS).contains(n)).ok_or_else(invalid)?;
+            let attempts = attempt(row.as_ref(4))?;
+            if !(1..=MAX_ATTEMPTS).contains(&attempts) {
+                return Err(invalid());
+            }
+            let budget = run_budget_ms(timeout, attempts, 0);
+            tx.exec_drop(
                 format!(
-                    "SELECT state, deployment_digest, COALESCE((result_expires_at > UTC_TIMESTAMP(6) AND JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) > 0),false), timeout_ms, max_attempts \
-                     FROM {table} WHERE id = ? FOR UPDATE"
+                    "UPDATE {table} SET state = 'QUEUED', attempt = 0, error = NULL, output = NULL, lease_owner = NULL, lease_until = NULL, \
+                       attempt_deadline = NULL, cancel_requested_at = NULL, result_expires_at = NULL, next_run_at = UTC_TIMESTAMP(6), run_deadline = {} \
+                     WHERE id = ? AND state = 'FAILED' AND CAST(state AS BINARY) = 'FAILED' AND result_expires_at > UTC_TIMESTAMP(6) AND JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) > 0",
+                    after("?")
                 ),
-                (id.as_str(),),
+                (budget, id.as_str()),
             )
             .await
             .map_err(db)?;
-        let Some(row) = row else { return Ok(Redrive::NotFound) };
-        let state =
-            text(row.as_ref(0)).filter(|state| STATES.contains(&state.as_str())).ok_or_else(|| Error::Database("invalid redrive state".into()))?;
-        if state != "FAILED" {
-            return Ok(Redrive::NotFailed);
-        }
-        match int(row.as_ref(2)) {
-            Some(0) => return Ok(Redrive::Expired),
-            Some(1) => {}
-            _ => return Err(Error::Database("invalid redrive eligibility".into())),
-        }
-        let stored_deployment =
-            text(row.as_ref(1)).filter(|value| !value.is_empty()).ok_or_else(|| Error::Database("invalid redrive deployment".into()))?;
-        if stored_deployment != deployment {
-            return Ok(Redrive::DeploymentChanged);
-        }
-        let invalid = || Error::Database("invalid persisted job retry policy".into());
-        let timeout = int(row.as_ref(3)).filter(|n| (1..=MAX_TIMEOUT_MS).contains(n)).ok_or_else(invalid)?;
-        let attempts = attempt(row.as_ref(4))?;
-        if !(1..=MAX_ATTEMPTS).contains(&attempts) {
-            return Err(invalid());
-        }
-        let budget = run_budget_ms(timeout, attempts, 0);
-        tx.exec_drop(
-            format!(
-                "UPDATE {table} SET state = 'QUEUED', attempt = 0, error = NULL, output = NULL, lease_owner = NULL, lease_until = NULL, \
-                   attempt_deadline = NULL, cancel_requested_at = NULL, result_expires_at = NULL, next_run_at = UTC_TIMESTAMP(6), run_deadline = {} \
-                 WHERE id = ? AND state = 'FAILED' AND CAST(state AS BINARY) = 'FAILED' AND result_expires_at > UTC_TIMESTAMP(6) AND JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) > 0",
-                after("?")
-            ),
-            (budget, id.as_str()),
-        )
-        .await
-        .map_err(db)?;
-        let changed: Option<u64> = tx.query_first("SELECT ROW_COUNT()").await.map_err(db)?;
-        match changed {
-            Some(1) => {}
-            Some(0) => {
-                tx.rollback().await.map_err(db)?;
-                return Ok(Redrive::Expired);
+            let changed: Option<u64> = tx.query_first("SELECT ROW_COUNT()").await.map_err(db)?;
+            match changed {
+                Some(1) => {}
+                Some(0) => return Ok(Redrive::Expired),
+                _ => return Err(Error::Database("unexpected redrive row count".into())),
             }
-            _ => return Err(Error::Database("unexpected redrive row count".into())),
+            Ok(Redrive::Queued)
         }
-        tx.commit().await.map_err(db)?;
-        Ok(Redrive::Queued)
+        .await;
+        if matches!(&result, Ok(Redrive::Queued)) {
+            tx.commit().await.map_err(db)?;
+        } else {
+            tx.rollback().await.map_err(db)?;
+        }
+        result
     }
 }
 

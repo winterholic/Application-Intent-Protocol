@@ -22,6 +22,8 @@ const TO_UNIX: &str = "CAST(TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', expires
 
 /// handle, bucket, name, media type, bytes, expiry as Unix seconds.
 type FileRow = (String, String, String, String, Option<Vec<u8>>, Option<i64>);
+/// Duplicate-key replay additionally verifies the owner and object key byte-for-byte.
+type ReplayFileRow = (String, String, String, String, String, String, Option<Vec<u8>>, Option<i64>);
 
 #[derive(Clone, Debug)]
 pub struct MysqlFileStore {
@@ -93,7 +95,7 @@ impl MysqlFileStore {
             Err(mysql_async::Error::Server(server)) if server.code == 1062 => {
                 // Use the unique index to find even a collation alias, then
                 // compare every stored identity byte before accepting a replay.
-                let row: Option<(String, String, String, String, String, String, Option<Vec<u8>>, Option<i64>)> = conn
+                let row: Option<ReplayFileRow> = conn
                     .exec_first(
                         format!("SELECT handle, owner, bucket, name, object_key, media_type, CASE WHEN OCTET_LENGTH(content)<={MAX_FILE_BYTES} THEN content ELSE NULL END, {TO_UNIX} FROM {table} WHERE owner=? AND bucket=? AND name=? AND object_key=? FOR UPDATE"),
                         (owner, bucket, name, object_key),
