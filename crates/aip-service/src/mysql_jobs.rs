@@ -3387,8 +3387,10 @@ operation job onView {
             .query_drop(format!("INSERT INTO {}(topic,recipient_id,source,source_id) VALUES('video.viewed','1','Video','11')", table("aip_outbox")))
             .await
             .unwrap();
-        runtime.relay_outbox(0).await.unwrap();
+        // A failed route must surface to the supervisor as well as retaining its row.
+        assert_eq!(runtime.relay_outbox(0).await, Err("WIRE.PRINCIPAL_UNAVAILABLE"));
         assert_eq!(scalar(format!("SELECT COUNT(*) FROM {}", table("aip_outbox_dispatch"))).await, 3);
+        assert_eq!(scalar(format!("SELECT COUNT(*) FROM {} WHERE idempotency_key LIKE 'outbox:%'", table("aip_jobs"))).await, 3);
         setup.query_drop(format!("UPDATE {} SET enabled=1 WHERE subject='svc'", table("aip_principals"))).await.unwrap();
         runtime.relay_outbox(0).await.unwrap();
         assert_eq!(
