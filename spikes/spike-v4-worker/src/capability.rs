@@ -1321,8 +1321,7 @@ impl MongoDriverCapability {
 
 // A malformed present document is never equivalent to a missing document.
 fn mongo_read_document(doc: mongodb::bson::Document, max_bytes: usize) -> Result<(Value, usize), Reject> {
-    let value = mongodb::bson::deserialize_from_document::<Value>(doc)
-        .map_err(|_| reject("WIRE.BAD_VALUE", "Mongo document serialization 실패"))?;
+    let value = mongodb::bson::deserialize_from_document::<Value>(doc).map_err(|_| reject("WIRE.BAD_VALUE", "Mongo document serialization 실패"))?;
     let size = serde_json::to_vec(&value).map_err(|_| reject("WIRE.BAD_VALUE", "Mongo serialization 실패"))?.len();
     if size > max_bytes {
         return Err(reject("WIRE.BAD_VALUE", "Mongo result byte limit exceeded"));

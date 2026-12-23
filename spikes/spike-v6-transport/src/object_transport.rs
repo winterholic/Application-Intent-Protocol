@@ -3,7 +3,9 @@
 //! lived URLs and small JSON control requests.
 
 use crate::{auth::Session, cors, durable, infrastructure::ObjectStorage, server::Runtime};
-use aip_execution::object_ledger::{Error as LedgerError, Kind as LedgerKind, MultipartEffect, ObjectLedger, Outcome, ScanPolicy, ScanTickReport, State as LedgerState};
+use aip_execution::object_ledger::{
+    Error as LedgerError, Kind as LedgerKind, MultipartEffect, ObjectLedger, Outcome, ScanPolicy, ScanTickReport, State as LedgerState,
+};
 use aip_execution::objects::{
     CompletedPart, Error as ObjectError, LocalStore, MultipartUpload, ObjectKey, S3Store, MAX_S3_OBJECT_BYTES, MAX_S3_PART_BYTES,
 };
@@ -212,7 +214,11 @@ where
             }
         };
         remaining -= read;
-        if session.remaining_ms() == 0 || !tokio::time::timeout(transfer_budget(session.remaining_ms()), tx.send(Ok(buffer[..read].to_vec()))).await.is_ok_and(|result| result.is_ok()) {
+        if session.remaining_ms() == 0
+            || !tokio::time::timeout(transfer_budget(session.remaining_ms()), tx.send(Ok(buffer[..read].to_vec())))
+                .await
+                .is_ok_and(|result| result.is_ok())
+        {
             drop(tx);
             let error = match worker.await {
                 Ok(Err(error)) => error,
@@ -316,10 +322,8 @@ pub(crate) async fn control(rt: &Runtime, facts: &Value, wire: IdWire, session: 
             // The start succeeded and is tracked. A failed or ambiguous
             // provider abort must not drop its reservation. Use the same
             // fenced cancellation and second-look policy as an explicit abort.
-            let cleanup = multipart_abort_with_ledger(
-                rt, &ledger, &owner, &store,
-                &json!({"id":response["id"],"uploadId":response["uploadId"]}),
-            ).await;
+            let cleanup =
+                multipart_abort_with_ledger(rt, &ledger, &owner, &store, &json!({"id":response["id"],"uploadId":response["uploadId"]})).await;
             if cleanup["ok"] != true {
                 eprintln!("{}", json!({"event":"object_multipart_postflight_cleanup_failed","code":cleanup["code"]}));
             }
@@ -402,14 +406,12 @@ async fn confirm_with_ledger(rt: &Runtime, ledger: &ObjectLedger, owner: &str, s
     let Some(key) = parse_key(body) else { return failure("WIRE.BAD_REQUEST") };
     // The bounded HEAD and its ledger write share the owner fence; an old
     // observation cannot be applied after a concurrent reservation/cleanup.
-    let (ledger, owner, id, store, observed_key) =
-        (ledger.clone(), owner.to_owned(), key.to_string(), store.clone(), key.clone());
+    let (ledger, owner, id, store, observed_key) = (ledger.clone(), owner.to_owned(), key.to_string(), store.clone(), key.clone());
     let result = with_db(rt, move |mut db| async move {
-        let result = ledger.adopt_observed_with(&mut db, &owner, &id, || async {
-            store.head_object(&observed_key).await
-        }).await;
+        let result = ledger.adopt_observed_with(&mut db, &owner, &id, || async { store.head_object(&observed_key).await }).await;
         (db, result)
-    }).await;
+    })
+    .await;
     match result {
         Ok(Ok(Some(bytes))) => json!({"ok":true,"id":key.to_string(),"size":bytes}),
         Ok(Ok(None)) => failure("WIRE.NOT_FOUND"),
@@ -433,13 +435,16 @@ async fn multipart_start_with_ledger(rt: &Runtime, ledger: &ObjectLedger, owner:
     let mut created = None;
     let receipt = &mut created;
     let recorded = with_db(rt, move |mut db| async move {
-        let result = ledger_owned.start_multipart_with(&mut db, &owner_owned, &id, MULTIPART_IDLE_SECONDS, move || async move {
-            let result = provider.create_multipart_for_key(key, &content_type).await;
-            *receipt = result.as_ref().ok().cloned();
-            result
-        }).await;
+        let result = ledger_owned
+            .start_multipart_with(&mut db, &owner_owned, &id, MULTIPART_IDLE_SECONDS, move || async move {
+                let result = provider.create_multipart_for_key(key, &content_type).await;
+                *receipt = result.as_ref().ok().cloned();
+                result
+            })
+            .await;
         (db, result)
-    }).await;
+    })
+    .await;
     match recorded {
         Ok(Ok(upload)) => json!({"ok":true,"id":upload.key.to_string(),"uploadId":upload.upload_id}),
         Ok(Err(_)) => failure("WIRE.OBJECT_STORE_ERROR"),
@@ -484,23 +489,26 @@ async fn multipart_complete_with_ledger(rt: &Runtime, ledger: &ObjectLedger, own
     let (ledger, owner, id, upload_id, store, body, key) =
         (ledger.clone(), owner.to_owned(), upload.key.to_string(), upload.upload_id, store.clone(), body.clone(), upload.key);
     let result = with_db(rt, move |mut db| async move {
-        let result = ledger.multipart_effect(&mut db, &owner, &id, &upload_id, true, || async {
-            let response = multipart_complete(&store, &body).await;
-            // The parts ledger charges signed sizes, not necessarily the
-            // bytes the provider completed (older part URLs can still exist).
-            // Only a trusted HEAD establishes the actual stored size.
-            let outcome = if response["ok"] == true {
-                match store.head_object(&key).await {
-                    Ok(Some(bytes)) if i64::try_from(bytes).is_ok() => MultipartEffect::Stored(bytes),
-                    _ => MultipartEffect::Missing,
-                }
-            } else {
-                MultipartEffect::Keep
-            };
-            (response, outcome)
-        }).await;
+        let result = ledger
+            .multipart_effect(&mut db, &owner, &id, &upload_id, true, || async {
+                let response = multipart_complete(&store, &body).await;
+                // The parts ledger charges signed sizes, not necessarily the
+                // bytes the provider completed (older part URLs can still exist).
+                // Only a trusted HEAD establishes the actual stored size.
+                let outcome = if response["ok"] == true {
+                    match store.head_object(&key).await {
+                        Ok(Some(bytes)) if i64::try_from(bytes).is_ok() => MultipartEffect::Stored(bytes),
+                        _ => MultipartEffect::Missing,
+                    }
+                } else {
+                    MultipartEffect::Keep
+                };
+                (response, outcome)
+            })
+            .await;
         (db, result)
-    }).await;
+    })
+    .await;
     match result {
         Ok(response) => response,
         Err(code) => failure(code),
@@ -512,25 +520,28 @@ async fn multipart_abort_with_ledger(rt: &Runtime, ledger: &ObjectLedger, owner:
     let (ledger, owner, id, upload_id, store, body) =
         (ledger.clone(), owner.to_owned(), upload.key.to_string(), upload.upload_id.clone(), store.clone(), body.clone());
     let result = with_db(rt, move |mut db| async move {
-        let result = ledger.multipart_effect(&mut db, &owner, &id, &upload_id, false, || async {
-            let response = multipart_abort(&store, &body).await;
-            if response["ok"] == true {
-                return (response, MultipartEffect::Abort);
-            }
-            if response["code"] != "WIRE.NOT_FOUND" {
-                return (response, MultipartEffect::Keep);
-            }
-            // A missing upload may have completed: retain the reservation
-            // and use the existing second-look reconciliation policy.
-            let response = match store.head_object(&upload.key).await {
-                Ok(Some(_)) => failure("WIRE.OBJECT_STORE_ERROR"),
-                Ok(None) => json!({"ok":true,"id":upload.key.to_string()}),
-                Err(_) => failure("WIRE.STORAGE_UNAVAILABLE"),
-            };
-            (response, MultipartEffect::Missing)
-        }).await;
+        let result = ledger
+            .multipart_effect(&mut db, &owner, &id, &upload_id, false, || async {
+                let response = multipart_abort(&store, &body).await;
+                if response["ok"] == true {
+                    return (response, MultipartEffect::Abort);
+                }
+                if response["code"] != "WIRE.NOT_FOUND" {
+                    return (response, MultipartEffect::Keep);
+                }
+                // A missing upload may have completed: retain the reservation
+                // and use the existing second-look reconciliation policy.
+                let response = match store.head_object(&upload.key).await {
+                    Ok(Some(_)) => failure("WIRE.OBJECT_STORE_ERROR"),
+                    Ok(None) => json!({"ok":true,"id":upload.key.to_string()}),
+                    Err(_) => failure("WIRE.STORAGE_UNAVAILABLE"),
+                };
+                (response, MultipartEffect::Missing)
+            })
+            .await;
         (db, result)
-    }).await;
+    })
+    .await;
     match result {
         Ok(response) => response,
         Err(code) => failure(code),
@@ -768,29 +779,32 @@ pub(crate) async fn reconcile_once(rt: &Runtime) -> Result<usize, &'static str> 
         let Ok(key) = ObjectKey::parse(&item.object_id) else { continue };
         let ledger = ledger.clone();
         let resolved = with_db(rt, move |mut db| async move {
-            let result = ledger.reconcile_claim_with(&mut db, &item, || async {
-                // A failed call leaves the reservation leased. All calls
-                // use the S3 client's existing bounded request timeout.
-                match store.head_object(&key).await {
-                    Ok(Some(size)) => Some(Outcome::Stored(size)),
-                    Ok(None) if item.kind == LedgerKind::Multipart && item.state == LedgerState::Pending => {
-                        let upload_id = item.upload_id.clone()?;
-                        match store.abort_multipart(&MultipartUpload { key: key.clone(), upload_id }).await {
-                            Ok(()) => Some(Outcome::Absent),
-                            Err(ObjectError::NotFound) => match store.head_object(&key).await {
-                                Ok(Some(size)) => Some(Outcome::Stored(size)),
-                                Ok(None) => Some(Outcome::NotYetStored { hold_secs: PUT_HOLD_SECONDS }),
+            let result = ledger
+                .reconcile_claim_with(&mut db, &item, || async {
+                    // A failed call leaves the reservation leased. All calls
+                    // use the S3 client's existing bounded request timeout.
+                    match store.head_object(&key).await {
+                        Ok(Some(size)) => Some(Outcome::Stored(size)),
+                        Ok(None) if item.kind == LedgerKind::Multipart && item.state == LedgerState::Pending => {
+                            let upload_id = item.upload_id.clone()?;
+                            match store.abort_multipart(&MultipartUpload { key: key.clone(), upload_id }).await {
+                                Ok(()) => Some(Outcome::Absent),
+                                Err(ObjectError::NotFound) => match store.head_object(&key).await {
+                                    Ok(Some(size)) => Some(Outcome::Stored(size)),
+                                    Ok(None) => Some(Outcome::NotYetStored { hold_secs: PUT_HOLD_SECONDS }),
+                                    Err(_) => None,
+                                },
                                 Err(_) => None,
-                            },
-                            Err(_) => None,
+                            }
                         }
+                        Ok(None) => Some(Outcome::NotYetStored { hold_secs: PUT_HOLD_SECONDS }),
+                        Err(_) => None,
                     }
-                    Ok(None) => Some(Outcome::NotYetStored { hold_secs: PUT_HOLD_SECONDS }),
-                    Err(_) => None,
-                }
-            }).await;
+                })
+                .await;
             (db, result)
-        }).await;
+        })
+        .await;
         if matches!(resolved, Ok(true)) {
             settled += 1;
         }

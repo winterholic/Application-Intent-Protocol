@@ -101,17 +101,22 @@ impl MysqlOutboxRelay {
                 source_id: text(row.as_ref(2)),
                 recipient_id: text(row.as_ref(3)),
                 created_at: text(row.as_ref(4)).ok_or_else(|| RelayError::Store(Error::Database("outbox timestamp".into())))?,
-                created_us: text(row.as_ref(5)).and_then(|us| us.parse().ok()).ok_or_else(|| RelayError::Store(Error::Database("outbox epoch".into())))?,
+                created_us: text(row.as_ref(5))
+                    .and_then(|us| us.parse().ok())
+                    .ok_or_else(|| RelayError::Store(Error::Database("outbox epoch".into())))?,
             };
             let new = make_run(&event).map_err(RelayError::Rejected)?;
             let run = self.jobs.enqueue(&mut tx, new).await.map_err(RelayError::Store)?;
             // Another relay can commit a row's receipt after this statement's snapshot and before its lock, so the row comes back
             // here although it was dispatched. The deterministic job key already converged on that relay's run, so the receipt
             // is a no-op and the row does not count as dispatched by this batch.
-            let inserted = match tx.exec_drop(
-                format!("INSERT INTO {dispatch} (outbox_id, outbox_created_at, job_id) VALUES (?, ?, ?)"),
-                (event.id, event.created_at.replace('T', " ").trim_end_matches('Z'), run.id.as_str()),
-            ).await {
+            let inserted = match tx
+                .exec_drop(
+                    format!("INSERT INTO {dispatch} (outbox_id, outbox_created_at, job_id) VALUES (?, ?, ?)"),
+                    (event.id, event.created_at.replace('T', " ").trim_end_matches('Z'), run.id.as_str()),
+                )
+                .await
+            {
                 Ok(()) => 1,
                 Err(mysql_async::Error::Server(error)) if error.code == 1062 => 0,
                 Err(error) => return Err(RelayError::Store(db(error))),

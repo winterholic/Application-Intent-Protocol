@@ -274,8 +274,12 @@ impl ExternalEffects {
     pub async fn rollback(&mut self) -> RollbackOutcome {
         // An unknown or confirmed commit is never authority to undo external writes.
         if matches!(self.status, "unknown" | "completed") {
-            let steps = self.steps.iter().filter(|step| matches!(step.state, StepState::Completed | StepState::Stuck))
-                .map(|step| step.name.clone()).collect();
+            let steps = self
+                .steps
+                .iter()
+                .filter(|step| matches!(step.state, StepState::Completed | StepState::Stuck))
+                .map(|step| step.name.clone())
+                .collect();
             return RollbackOutcome::Failed { steps };
         }
         let pending: Vec<usize> = (0..self.steps.len())
@@ -603,7 +607,8 @@ mod tests {
                 std::future::poll_fn(|cx| {
                     assert!(std::future::Future::poll(call.as_mut(), cx).is_pending());
                     std::task::Poll::Ready(())
-                }).await;
+                })
+                .await;
                 drop(call);
             } else {
                 assert_eq!(effects.call("redis", key, &input).await.unwrap_err().code, "WIRE.EFFECT_UNKNOWN");

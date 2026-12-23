@@ -612,10 +612,8 @@ async fn expired_queued_job_does_not_consume_an_attempt_or_lease_epoch() {
         .unwrap();
     let lease = store.claim(&db.client, "worker").await.unwrap().unwrap();
     assert_eq!(lease.run_id.to_string(), ready.id);
-    let row = db.client
-        .query_one(&format!("SELECT state,attempt,lease_epoch,lease_owner FROM {}.aip_jobs WHERE id=$1", db.schema), &[&id])
-        .await
-        .unwrap();
+    let row =
+        db.client.query_one(&format!("SELECT state,attempt,lease_epoch,lease_owner FROM {}.aip_jobs WHERE id=$1", db.schema), &[&id]).await.unwrap();
     assert_eq!(row.get::<_, String>(0), "FAILED");
     assert_eq!(row.get::<_, i32>(1), 0);
     assert_eq!(row.get::<_, i64>(2), 0);
@@ -648,14 +646,20 @@ async fn attempt_deadline_fences_reclaim_and_cancellation_checks_all_deadlines()
     let store = db.store();
     let run = store.enqueue(&db.client, new_run("attempt-expiry", json!({}))).await.unwrap();
     let old = store.claim(&db.client, "old").await.unwrap().unwrap();
-    db.client.execute(&format!("UPDATE {}.aip_jobs SET attempt_deadline=clock_timestamp()-interval '1 second' WHERE id=$1", db.schema), &[&old.run_id]).await.unwrap();
+    db.client
+        .execute(&format!("UPDATE {}.aip_jobs SET attempt_deadline=clock_timestamp()-interval '1 second' WHERE id=$1", db.schema), &[&old.run_id])
+        .await
+        .unwrap();
     assert!(!store.heartbeat(&db.client, &old).await.unwrap());
     let fresh = store.claim(&db.client, "fresh").await.unwrap().unwrap();
     assert_eq!(fresh.run_id, old.run_id);
     assert!(fresh.epoch > old.epoch);
     assert!(!store.finish(&db.client, &old, json!(null)).await.unwrap());
     assert_eq!(store.cancel(&db.client, &run.id, OWNER).await.unwrap().unwrap().state, "CANCEL_REQUESTED");
-    db.client.execute(&format!("UPDATE {}.aip_jobs SET run_deadline=clock_timestamp()-interval '1 second' WHERE id=$1", db.schema), &[&fresh.run_id]).await.unwrap();
+    db.client
+        .execute(&format!("UPDATE {}.aip_jobs SET run_deadline=clock_timestamp()-interval '1 second' WHERE id=$1", db.schema), &[&fresh.run_id])
+        .await
+        .unwrap();
     assert!(!store.acknowledge_cancel(&db.client, &fresh).await.unwrap());
     assert!(!store.reject_cancel(&db.client, &fresh, "late").await.unwrap());
     assert!(store.claim(&db.client, "other").await.unwrap().is_none());
@@ -674,10 +678,22 @@ async fn redrive_requires_a_retained_grant_object_and_valid_retry_policy() {
     db.client.execute(&format!("UPDATE {}.aip_jobs SET max_attempts=11 WHERE id=$1", db.schema), &[&lease.run_id]).await.unwrap();
     assert!(!store.list(&db.client, Some("FAILED"), None, 10).await.unwrap()[0].redrivable);
     assert!(matches!(store.redrive(&db.client, &run.id, "deployment-a").await, Err(Error::Database(_))));
-    db.client.execute(&format!("UPDATE {}.aip_jobs SET max_attempts=3,grant_data='[]'::jsonb WHERE id=$1", db.schema), &[&lease.run_id]).await.unwrap();
+    db.client
+        .execute(&format!("UPDATE {}.aip_jobs SET max_attempts=3,grant_data='[]'::jsonb WHERE id=$1", db.schema), &[&lease.run_id])
+        .await
+        .unwrap();
     assert!(!store.list(&db.client, Some("FAILED"), None, 10).await.unwrap()[0].redrivable);
     assert_eq!(store.redrive(&db.client, &run.id, "deployment-a").await.unwrap(), Redrive::Expired);
-    db.client.execute(&format!("UPDATE {}.aip_jobs SET grant_data='{{}}'::jsonb,result_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1", db.schema), &[&lease.run_id]).await.unwrap();
+    db.client
+        .execute(
+            &format!(
+                "UPDATE {}.aip_jobs SET grant_data='{{}}'::jsonb,result_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",
+                db.schema
+            ),
+            &[&lease.run_id],
+        )
+        .await
+        .unwrap();
     assert!(store.expire_payloads(&db.client).await.unwrap().contains(&lease.run_id));
     assert!(store.expire_payloads(&db.client).await.unwrap().is_empty());
 }

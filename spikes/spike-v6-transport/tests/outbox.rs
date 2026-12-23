@@ -214,10 +214,8 @@ async fn committed_notify_rows_become_one_job_per_row_across_instances() {
         first.shutdown().await.unwrap();
         second.shutdown().await.unwrap();
         assert_eq!(receipts().await, 0);
-        let completed_run: String = db.query_one(
-            &format!("SELECT run_id::text FROM {infra}.aip_outbox_dispatch WHERE outbox_id=$1"),
-            &[&outbox[0]],
-        ).await.unwrap().get(0);
+        let completed_run: String =
+            db.query_one(&format!("SELECT run_id::text FROM {infra}.aip_outbox_dispatch WHERE outbox_id=$1"), &[&outbox[0]]).await.unwrap().get(0);
         db.batch_execute(&format!("UPDATE {schema}.aip_principals SET enabled=true WHERE subject='svc-blocked'")).await.unwrap();
         let first = start(lang).await.unwrap();
         let second = start(lang).await.unwrap();
@@ -233,10 +231,14 @@ async fn committed_notify_rows_become_one_job_per_row_across_instances() {
         assert_eq!(receipts().await, 1);
         let mut settled = false;
         for _ in 0..200 {
-            settled = db.query_one(
-                &format!("SELECT EXISTS(SELECT 1 FROM {schema}.aip_jobs WHERE idempotency_key LIKE $1 AND state='SUCCEEDED')"),
-                &[&format!("outbox:{blocked_id}:%")],
-            ).await.unwrap().get(0);
+            settled = db
+                .query_one(
+                    &format!("SELECT EXISTS(SELECT 1 FROM {schema}.aip_jobs WHERE idempotency_key LIKE $1 AND state='SUCCEEDED')"),
+                    &[&format!("outbox:{blocked_id}:%")],
+                )
+                .await
+                .unwrap()
+                .get(0);
             if settled {
                 break;
             }
@@ -248,16 +250,17 @@ async fn committed_notify_rows_become_one_job_per_row_across_instances() {
         // The restarted coordinators must not dispatch the old successful
         // transition again, nor create multiple jobs for the resumed one.
         for (source, outbox_id) in [(order, outbox[0]), (blocked, blocked_id)] {
-            let row = db.query_one(
-                &format!("SELECT count(*),count(*) FILTER (WHERE state='SUCCEEDED') FROM {schema}.aip_jobs WHERE idempotency_key LIKE $1"),
-                &[&format!("outbox:{outbox_id}:%")],
-            ).await.unwrap();
+            let row = db
+                .query_one(
+                    &format!("SELECT count(*),count(*) FILTER (WHERE state='SUCCEEDED') FROM {schema}.aip_jobs WHERE idempotency_key LIKE $1"),
+                    &[&format!("outbox:{outbox_id}:%")],
+                )
+                .await
+                .unwrap();
             assert_eq!((row.get::<_, i64>(0), row.get::<_, i64>(1)), (1, 1), "{lang:?}: order {source}");
         }
-        let after_restart: String = db.query_one(
-            &format!("SELECT run_id::text FROM {infra}.aip_outbox_dispatch WHERE outbox_id=$1"),
-            &[&outbox[0]],
-        ).await.unwrap().get(0);
+        let after_restart: String =
+            db.query_one(&format!("SELECT run_id::text FROM {infra}.aip_outbox_dispatch WHERE outbox_id=$1"), &[&outbox[0]]).await.unwrap().get(0);
         assert_eq!(after_restart, completed_run, "{lang:?}: completed receipt changed after restart");
     }
 }

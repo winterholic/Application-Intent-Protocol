@@ -223,7 +223,10 @@ impl MysqlAuthenticator {
 }
 
 impl super::mysql_auth::BearerVerifier for MysqlAuthenticator {
-    fn verify<'a>(&'a self, token: &'a str) -> spike_v2_read::backend::BackendFuture<'a, Result<(spike_v6_transport::auth::Session, String), spike_v6_transport::auth::AuthError>> {
+    fn verify<'a>(
+        &'a self,
+        token: &'a str,
+    ) -> spike_v2_read::backend::BackendFuture<'a, Result<(spike_v6_transport::auth::Session, String), spike_v6_transport::auth::AuthError>> {
         Box::pin(async move {
             let (session, login_session) = self.verified(token).await?;
             Ok((session, login_session.ok_or(spike_v6_transport::auth::AuthError::BadSignature)?))
@@ -338,11 +341,7 @@ async fn bind_principal_with_policy(
     // An existing binding keeps its actor; only the same actor may be re-bound. The upsert comes first and the row it leaves (now locked
     // by this transaction) is compared afterwards: a locking read of a key that does not exist yet takes a gap lock, and two
     // transactions binding different new subjects at once then deadlock. A conflict returns an error, which rolls the upsert back.
-    let duplicate = if allow_reenable {
-        "enabled = 1, min_iat = GREATEST(min_iat, VALUES(min_iat))"
-    } else {
-        "actor_id = actor_id"
-    };
+    let duplicate = if allow_reenable { "enabled = 1, min_iat = GREATEST(min_iat, VALUES(min_iat))" } else { "actor_id = actor_id" };
     tx.exec_drop(
         format!(
             "INSERT INTO `{schema}`.`aip_principals` (issuer, subject, actor_id, enabled, min_iat) VALUES (?, ?, ?, 1, ?) \
@@ -353,7 +352,12 @@ async fn bind_principal_with_policy(
     .await
     .map_err(|_| error("PRINCIPAL_FAILED", "actor 존재·매핑 테이블·DB 권한을 확인해야 함"))?;
     let bound: Option<(i64, String, String, i64, i64)> = tx
-        .exec_first(format!("SELECT actor_id, issuer, subject, enabled, min_iat FROM `{schema}`.`aip_principals` WHERE issuer = ? AND subject = ? FOR UPDATE"), (issuer, subject))
+        .exec_first(
+            format!(
+                "SELECT actor_id, issuer, subject, enabled, min_iat FROM `{schema}`.`aip_principals` WHERE issuer = ? AND subject = ? FOR UPDATE"
+            ),
+            (issuer, subject),
+        )
         .await
         .map_err(|_| error("PRINCIPAL_FAILED", "actor 존재·매핑 테이블·DB 권한을 확인해야 함"))?;
     let Some((actor, stored_issuer, stored_subject, enabled, min_iat)) = bound else {

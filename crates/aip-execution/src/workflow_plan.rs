@@ -320,10 +320,16 @@ mod tests {
                 step("join", &["index"]),
             ],
             1,
-        ).unwrap();
+        )
+        .unwrap();
         let mut snapshot = states(&[
-            ("capture", Pending), ("delivery", Unknown), ("reserve", Pending),
-            ("receipt", Pending), ("export", Pending), ("index", Pending), ("join", Pending),
+            ("capture", Pending),
+            ("delivery", Unknown),
+            ("reserve", Pending),
+            ("receipt", Pending),
+            ("export", Pending),
+            ("index", Pending),
+            ("join", Pending),
         ]);
         let progress = plan.inspect(&snapshot).unwrap();
         assert_eq!(progress.decision.ready, ["export"]);
@@ -458,11 +464,15 @@ mod tests {
                 step("publish_report", &["persist_checkpoint", "verify_agent"]),
             ],
             2,
-        ).unwrap();
+        )
+        .unwrap();
         let mut snapshot = states(&[
-            ("collect_quotes", Unknown), ("collect_fundamentals", Succeeded),
-            ("persist_checkpoint", Pending), ("run_agent", Succeeded),
-            ("verify_agent", Pending), ("publish_report", Pending),
+            ("collect_quotes", Unknown),
+            ("collect_fundamentals", Succeeded),
+            ("persist_checkpoint", Pending),
+            ("run_agent", Succeeded),
+            ("verify_agent", Pending),
+            ("publish_report", Pending),
         ]);
         let progress = plan.inspect(&snapshot).unwrap();
         assert_eq!(progress.decision.ready, ["verify_agent"]);

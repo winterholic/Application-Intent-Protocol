@@ -110,7 +110,7 @@ fn pkcs8_inner(der: &[u8]) -> Option<&[u8]> {
         && key_tag == 0x04
         && inner_tag == 0x30
         && inner_rest.is_empty())
-        .then_some(key)
+    .then_some(key)
 }
 
 impl LocalIssuer {
@@ -136,7 +136,11 @@ impl LocalIssuer {
     /// `subject` is the identity the service resolved itself and `session` the login session it belongs to. Neither comes
     /// from a request.
     pub fn issue(&self, subject: &str, session: &str) -> Result<AccessToken, IssuerError> {
-        if subject.is_empty() || subject.len() > 256 || subject.chars().any(char::is_control) || session.is_empty() || session.len() > 64
+        if subject.is_empty()
+            || subject.len() > 256
+            || subject.chars().any(char::is_control)
+            || session.is_empty()
+            || session.len() > 64
             || session.chars().any(char::is_control)
         {
             return Err(IssuerError::BadClaim);

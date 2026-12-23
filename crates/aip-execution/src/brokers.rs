@@ -432,8 +432,7 @@ async fn verify_configured_endpoints(config: &BrokerConfig) -> Result<(), RelayE
         let started = Instant::now();
         let timeout = Duration::from_millis(timeout_ms);
         for (host, port) in addresses {
-            let remaining = timeout.checked_sub(started.elapsed()).filter(|budget| !budget.is_zero())
-                .ok_or(RelayError::BrokerUnavailable)?;
+            let remaining = timeout.checked_sub(started.elapsed()).filter(|budget| !budget.is_zero()).ok_or(RelayError::BrokerUnavailable)?;
             let resolved = bounded_endpoint_lookup(remaining, lookup_host((host.as_str(), port))).await?;
             let mut any = false;
             for address in resolved {
@@ -541,9 +540,9 @@ impl Relay {
                     let probe = producer.clone();
                     let timeout = Duration::from_millis(config.timeout_ms);
                     bounded_kafka_probe(timeout, move || {
-                        probe.client().fetch_metadata(None, Timeout::After(timeout))
-                            .map(|_| ()).map_err(|_| RelayError::BrokerUnavailable)
-                    }).await?;
+                        probe.client().fetch_metadata(None, Timeout::After(timeout)).map(|_| ()).map_err(|_| RelayError::BrokerUnavailable)
+                    })
+                    .await?;
                     ConnectedProvider::Kafka { producer, timeout: Duration::from_millis(config.timeout_ms) }
                 }
                 ProviderConfig::RabbitMq(config) => {
@@ -655,9 +654,7 @@ impl Relay {
             // No remote dispatch was attempted. Release only if the exact
             // claim is still active; a stale claim is never resurrected.
             let lease_released = bounded_store(timeout, store.retry_transport_after(db, &lease, relay_backoff_ms(lease.deliveries))).await?;
-            return Ok(RelayOutcome::RetryScheduled {
-                message_id: lease.id, failure: RelayError::InvalidLease, lease_released,
-            });
+            return Ok(RelayOutcome::RetryScheduled { message_id: lease.id, failure: RelayError::InvalidLease, lease_released });
         };
         let publication = self.publish(provider, &route.destination, &lease, publish_timeout).await;
         match publication {
@@ -1075,7 +1072,10 @@ mod quarantine_tests {
         let route = InboundRoute {
             provider: "broker".into(),
             source: ImportSource::Kafka { topic: "source".into(), group_id: "group".into(), dead_letter_topic: "dead".into() },
-            owner: "owner".into(), queue: "queue".into(), max_deliveries: 3, ttl_ms: 1000,
+            owner: "owner".into(),
+            queue: "queue".into(),
+            max_deliveries: 3,
+            ttl_ms: 1000,
         };
         assert!(kafka_import_offsets(&route, "source", 0, 1).is_ok());
         assert!(matches!(kafka_import_offsets(&route, "other", 0, 1), Err(RelayError::RouteNotAllowed)));
@@ -1117,7 +1117,8 @@ mod quarantine_tests {
         let result = bounded_kafka_probe(timeout, move || {
             let _ = wait.recv_timeout(Duration::from_secs(1));
             Ok(())
-        }).await;
+        })
+        .await;
         assert_eq!(result, Err(RelayError::BrokerUnavailable));
         let _ = release.send(());
         assert_eq!(bounded_kafka_probe(Duration::from_secs(1), || Ok(())).await, Ok(()));

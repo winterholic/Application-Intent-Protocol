@@ -190,12 +190,9 @@ async fn an_open_circuit_rejects_without_sending_and_leaves_no_unknown_effect() 
         for code in ["WIRE.EFFECT_UNKNOWN", "WIRE.COMMIT_UNKNOWN", "WIRE.CANCELLATION_UNCONFIRMED"] {
             let corrupt = json!({"code":code,"retryableHttp":true});
             assert_eq!(
-                db.execute(
-                    &format!("UPDATE {schema}.aip_effects SET result=$2 WHERE run_id=$1::text::uuid AND state='FAILED'"),
-                    &[&id, &corrupt],
-                )
-                .await
-                .unwrap(),
+                db.execute(&format!("UPDATE {schema}.aip_effects SET result=$2 WHERE run_id=$1::text::uuid AND state='FAILED'"), &[&id, &corrupt],)
+                    .await
+                    .unwrap(),
                 1
             );
             let status = post(addr, "/jobs/status", &fp, json!({"id":id})).await;
@@ -203,7 +200,8 @@ async fn an_open_circuit_rejects_without_sending_and_leaves_no_unknown_effect() 
             assert_eq!(status["run"]["error"], "WIRE.EFFECT_UNKNOWN", "{lang:?} {code}: {status}");
             let result = post(addr, "/jobs/result", &fp, json!({"id":id})).await;
             assert_eq!(result["code"], "WIRE.JOB_FAILED", "{lang:?} {code}: {result}");
-            let replay = post(addr, "/jobs/enqueue", &fp, json!({"operation":"callout","input":{},"key":format!("callout-{label}"),"delayMs":0})).await;
+            let replay =
+                post(addr, "/jobs/enqueue", &fp, json!({"operation":"callout","input":{},"key":format!("callout-{label}"),"delayMs":0})).await;
             assert_eq!(replay["run"]["id"], id);
             assert_eq!(replay["run"]["state"], "FAILED");
             assert_eq!(replay["run"]["error"], "WIRE.EFFECT_UNKNOWN");

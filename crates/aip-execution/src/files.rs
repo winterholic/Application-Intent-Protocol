@@ -187,9 +187,7 @@ fn decode_file(row: tokio_postgres::Row) -> Result<ManagedFile, Error> {
         bytes: row.try_get(4)?,
         expires_at: row.try_get(5)?,
     };
-    if !valid_component(&file.bucket) || !valid_component(&file.name)
-        || !valid_media_type(&file.media_type) || file.bytes.len() > MAX_FILE_BYTES
-    {
+    if !valid_component(&file.bucket) || !valid_component(&file.name) || !valid_media_type(&file.media_type) || file.bytes.len() > MAX_FILE_BYTES {
         return Err(Error::Database("invalid persisted file metadata".into()));
     }
     Ok(file)

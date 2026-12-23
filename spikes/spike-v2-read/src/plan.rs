@@ -380,12 +380,9 @@ pub fn plan_operation_authorization_in(
     }
     let mut seen = std::collections::HashSet::new();
     for field in declared {
-        let entry = field.as_array().filter(|entry| entry.len() == 3)
-            .ok_or_else(|| internal("invalid operation input descriptor".into()))?;
-        let name = entry[0].as_str().filter(|name| !name.is_empty())
-            .ok_or_else(|| internal("invalid operation input name".into()))?;
-        let ty = entry[1].as_str().filter(|ty| !ty.is_empty())
-            .ok_or_else(|| internal("invalid operation input type".into()))?;
+        let entry = field.as_array().filter(|entry| entry.len() == 3).ok_or_else(|| internal("invalid operation input descriptor".into()))?;
+        let name = entry[0].as_str().filter(|name| !name.is_empty()).ok_or_else(|| internal("invalid operation input name".into()))?;
+        let ty = entry[1].as_str().filter(|ty| !ty.is_empty()).ok_or_else(|| internal("invalid operation input type".into()))?;
         if !seen.insert(name) {
             return Err(internal("duplicate operation input descriptor".into()));
         }
@@ -1660,7 +1657,8 @@ mod operation_descriptor_tests {
                 let facts = json!({"resources":{},"operations":{"test":{"input":declared,"allow":{"lit":true}}}});
                 let input = if declared[0][0] == "x" { json!({"x":1}) } else { json!({}) };
                 let error = plan_operation_authorization_in(dialect, &facts, "test", &input, &caller, IdWire::Legacy)
-                    .err().expect("malformed descriptor must not authorize");
+                    .err()
+                    .expect("malformed descriptor must not authorize");
                 assert_eq!(error.code, "WIRE.INTERNAL");
             }
             let facts = json!({"resources":{},"operations":{"test":{"input":[["x","Int",null]],"allow":{"lit":true}}}});
@@ -1688,8 +1686,16 @@ mod filter_descriptor_tests {
                 let rf = &facts["resources"]["R"];
                 let mut cx = Ctx::new(&facts, None, "2026-12-23T00:00:00Z").with_dialect(dialect);
                 let mut context = FilterContext {
-                    dialect, facts: &facts, res: "R", rf, ex: &rf["exposeRead"], cx: &mut cx,
-                    alias: "t", wire: IdWire::Legacy, allow_aggregate_filters: true, aggregate_filters: 0,
+                    dialect,
+                    facts: &facts,
+                    res: "R",
+                    rf,
+                    ex: &rf["exposeRead"],
+                    cx: &mut cx,
+                    alias: "t",
+                    wire: IdWire::Legacy,
+                    allow_aggregate_filters: true,
+                    aggregate_filters: 0,
                 };
                 let request = json!({"field":"x","op":"eq","value":1});
                 let result = compile_filter_item(&mut context, request.as_object().unwrap());

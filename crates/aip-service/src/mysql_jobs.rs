@@ -520,7 +520,10 @@ impl MysqlJobs {
     async fn check_grant(&self, tx: &mut Transaction<'static>, grant: &DurablePrincipal) -> Result<()> {
         let row: Option<(i64, i64, i64, String, String)> = tx
             .exec_first(
-                format!("SELECT actor_id,enabled,min_iat,issuer,subject FROM {} WHERE issuer=? AND subject=? FOR SHARE", self.table("aip_principals")),
+                format!(
+                    "SELECT actor_id,enabled,min_iat,issuer,subject FROM {} WHERE issuer=? AND subject=? FOR SHARE",
+                    self.table("aip_principals")
+                ),
                 (&grant.issuer, &grant.subject),
             )
             .await
@@ -841,13 +844,8 @@ impl MysqlJobs {
         // Use the same byte-exact key as the store's unique index. SQL
         // collation equality can otherwise treat a distinct key as a replay.
         let key_digest = aip_migrate::mysql_jobs::job_key_digest(&owner, name, &contract, &self.deployment, key);
-        let replay: Option<i64> = tx
-            .exec_first(
-                format!("SELECT 1 FROM {} WHERE key_digest=?", self.table("aip_jobs")),
-                (&key_digest,),
-            )
-            .await
-            .map_err(db)?;
+        let replay: Option<i64> =
+            tx.exec_first(format!("SELECT 1 FROM {} WHERE key_digest=?", self.table("aip_jobs")), (&key_digest,)).await.map_err(db)?;
         if replay.is_none() {
             let counts: Option<(i64, i64, i64)> = tx
                 .exec_first(
@@ -935,7 +933,10 @@ impl MysqlJobs {
         let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
         let row: Option<(i64, i64, i64, i64, String, String)> = conn
             .exec_first(
-                format!("SELECT actor_id,enabled,min_iat,UNIX_TIMESTAMP(),issuer,subject FROM {} WHERE issuer=? AND subject=?", self.table("aip_principals")),
+                format!(
+                    "SELECT actor_id,enabled,min_iat,UNIX_TIMESTAMP(),issuer,subject FROM {} WHERE issuer=? AND subject=?",
+                    self.table("aip_principals")
+                ),
                 (&principal.issuer, &principal.subject),
             )
             .await
@@ -995,7 +996,9 @@ impl MysqlJobs {
                         // Older deliveries may have recorded a different delivery count.
                         // Recover only a verified matching message in a fenced transaction,
                         // not any job that happens to occupy the key.
-                        if code == "WIRE.IDEMPOTENCY_MISMATCH" && self.recover_message_ack(&handler.principal, &handler.operation, &key, &lease).await? {
+                        if code == "WIRE.IDEMPOTENCY_MISMATCH"
+                            && self.recover_message_ack(&handler.principal, &handler.operation, &key, &lease).await?
+                        {
                             continue;
                         }
                         let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
@@ -1005,7 +1008,8 @@ impl MysqlJobs {
                     }
                 }
                 Ok(())
-            }.await;
+            }
+            .await;
             if let Err(code) = route_result {
                 eprintln!("{}", json!({"event":"message_route_failed","queue":handler.queue,"code":code}));
             }
@@ -1541,11 +1545,9 @@ impl MysqlJobs {
             loop {
                 let start = next_sweep_start(&mut cursor, self.triggers.schedules.len());
                 if !self.triggers.schedules.is_empty()
-                    && observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Schedule, async {
-                        self.fire_schedules(start).await
-                    })
-                    .await
-                    .is_err()
+                    && observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Schedule, async { self.fire_schedules(start).await })
+                        .await
+                        .is_err()
                 {
                     eprintln!("{{\"event\":\"schedule_sweep_failed\"}}");
                 }
@@ -1913,8 +1915,7 @@ impl JobHost {
                     None => spike_v6_transport::relational_jobs::empty_unresolved_receipt(&state, None),
                     Some(_) => false,
                 };
-                let resendable = empty && (op == "jobs" || webhook || query)
-                    || native_uncertain_resendable(&state, result.as_deref(), op, input);
+                let resendable = empty && (op == "jobs" || webhook || query) || native_uncertain_resendable(&state, result.as_deref(), op, input);
                 if !resendable {
                     return Err("WIRE.EFFECT_UNKNOWN");
                 }
@@ -2267,7 +2268,11 @@ impl JobHost {
                 Err(_) if prior_nested_uncertain && !pure_nested_operation(operation) => return Err("WIRE.EFFECT_UNKNOWN"),
                 Err(_) => Err(Reject { code: "WIRE.WORKER_FAILED", msg: "nested worker execution failed".into() }),
             };
-            if let Some(code) = output.as_ref().err().and_then(|error| spike_v6_transport::relational_jobs::nested_recovery_error(operation, error.code, prior_nested_uncertain)) {
+            if let Some(code) = output
+                .as_ref()
+                .err()
+                .and_then(|error| spike_v6_transport::relational_jobs::nested_recovery_error(operation, error.code, prior_nested_uncertain))
+            {
                 return Err(code);
             }
             let mut fenced = rt.begin(&self.grant).await?;
@@ -2667,22 +2672,27 @@ operation job knownChild {
         let lease = store.claim(&mut conn, "test-dispatcher").await.unwrap().unwrap();
         // A short attempt is capped at its own deadline on the very first
         // claim, so an otherwise valid heartbeat may affect zero rows.
-        setup.exec_drop(
-            format!("UPDATE `{META}`.aip_jobs SET lease_until=LEAST(run_deadline,attempt_deadline) WHERE id=?"),
-            (lease.run_id.to_string(),),
-        ).await.unwrap();
+        setup
+            .exec_drop(
+                format!("UPDATE `{META}`.aip_jobs SET lease_until=LEAST(run_deadline,attempt_deadline) WHERE id=?"),
+                (lease.run_id.to_string(),),
+            )
+            .await
+            .unwrap();
         // The operation's declared timeout is 5s, shorter than the 30s lease.
         // The timestamp must stay exactly the same across both heartbeats.
-        let capped: String = setup.exec_first(
-            format!("SELECT CAST(lease_until AS CHAR) FROM `{META}`.aip_jobs WHERE id=?"),
-            (lease.run_id.to_string(),),
-        ).await.unwrap().unwrap();
+        let capped: String = setup
+            .exec_first(format!("SELECT CAST(lease_until AS CHAR) FROM `{META}`.aip_jobs WHERE id=?"), (lease.run_id.to_string(),))
+            .await
+            .unwrap()
+            .unwrap();
         assert!(store.heartbeat(&mut conn, &lease).await.unwrap());
         assert!(store.heartbeat(&mut conn, &lease).await.unwrap());
-        let after: String = setup.exec_first(
-            format!("SELECT CAST(lease_until AS CHAR) FROM `{META}`.aip_jobs WHERE id=?"),
-            (lease.run_id.to_string(),),
-        ).await.unwrap().unwrap();
+        let after: String = setup
+            .exec_first(format!("SELECT CAST(lease_until AS CHAR) FROM `{META}`.aip_jobs WHERE id=?"), (lease.run_id.to_string(),))
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(after, capped);
         let receipt: SettlementReceipt = ("SUCCEEDED".into(), lease.epoch, lease.attempt, None, Some("{}".into()), None, 1);
         assert!(settlement_receipt_matches(&receipt, &receipt, &lease));
@@ -2699,7 +2709,8 @@ operation job knownChild {
             ("QUEUED", None, Some("")),
             ("CANCELLED", Some("null"), None),
         ] {
-            let malformed: SettlementReceipt = (state.into(), lease.epoch, lease.attempt, None, output.map(str::to_owned), error.map(str::to_owned), 1);
+            let malformed: SettlementReceipt =
+                (state.into(), lease.epoch, lease.attempt, None, output.map(str::to_owned), error.map(str::to_owned), 1);
             assert!(!settlement_receipt_matches(&malformed, &malformed, &lease));
         }
         for (state, output, error) in [
@@ -2718,10 +2729,15 @@ operation job knownChild {
         stale.worker.push_str("-other");
         assert!(!store.heartbeat(&mut conn, &stale).await.unwrap());
         // Restore the ordinary heartbeat window before the remaining fixture.
-        setup.exec_drop(
-            format!("UPDATE `{META}`.aip_jobs SET lease_until=LEAST(run_deadline,attempt_deadline,UTC_TIMESTAMP(6)+INTERVAL 30 SECOND) WHERE id=?"),
-            (lease.run_id.to_string(),),
-        ).await.unwrap();
+        setup
+            .exec_drop(
+                format!(
+                    "UPDATE `{META}`.aip_jobs SET lease_until=LEAST(run_deadline,attempt_deadline,UTC_TIMESTAMP(6)+INTERVAL 30 SECOND) WHERE id=?"
+                ),
+                (lease.run_id.to_string(),),
+            )
+            .await
+            .unwrap();
         let mut host = JobHost {
             runtime: runtime.clone(),
             lease: lease.clone(),
@@ -3053,9 +3069,7 @@ operation job knownChild {
         let replay = post(address, "/jobs/enqueue", &contract, Some(1), uncertain.clone()).await;
         assert_eq!(replay["run"]["error"], "WIRE.COMMIT_UNKNOWN", "{replay}");
         setup
-            .query_drop(format!(
-                "UPDATE `{META}`.aip_jobs SET state='SUCCEEDED',error=NULL,output='{{\"private\":true}}' WHERE id='{uncertain_id}'"
-            ))
+            .query_drop(format!("UPDATE `{META}`.aip_jobs SET state='SUCCEEDED',error=NULL,output='{{\"private\":true}}' WHERE id='{uncertain_id}'"))
             .await
             .unwrap();
         let replay = post(address, "/jobs/enqueue", &contract, Some(1), uncertain).await;
@@ -3071,10 +3085,14 @@ operation job knownChild {
         queued_uncertain["delayMs"] = json!(60000);
         let accepted = post(address, "/jobs/enqueue", &contract, Some(1), queued_uncertain).await;
         let queued_id = accepted["run"]["id"].as_str().unwrap();
-        setup.query_drop(format!(
-            "INSERT INTO `{META}`.aip_effects(run_id,effect_key,request_digest,state) VALUES('{queued_id}','{}','{}','UNKNOWN')",
-            "b".repeat(64), "d".repeat(64)
-        )).await.unwrap();
+        setup
+            .query_drop(format!(
+                "INSERT INTO `{META}`.aip_effects(run_id,effect_key,request_digest,state) VALUES('{queued_id}','{}','{}','UNKNOWN')",
+                "b".repeat(64),
+                "d".repeat(64)
+            ))
+            .await
+            .unwrap();
         let cancelled = post(address, "/jobs/cancel", &contract, Some(1), json!({"id":queued_id})).await;
         assert_eq!(cancelled["run"]["state"], "FAILED", "{cancelled}");
         assert_eq!(cancelled["run"]["error"], "WIRE.CANCELLATION_UNCONFIRMED");
@@ -3319,7 +3337,9 @@ operation job onView {
                 }
                 tokio::task::yield_now().await;
             }
-        }).await.expect("schedule dedupe check did not converge");
+        })
+        .await
+        .expect("schedule dedupe check did not converge");
 
         // Outbox rows become one job each and one receipt each, even with two relays racing. Other topics stay untouched.
         for topic in ["video.viewed", "video.viewed", "video.viewed", "other.topic"] {
@@ -3659,18 +3679,24 @@ operation job notifyJob {
         let page_effect = spike_v1_fixture::digest(&json!(page_path));
         for state in ["PENDING", "UNKNOWN"] {
             for malformed in ["null", "{}", r#"{"code":"WIRE.ADAPTER_UNAVAILABLE","retryableNativeUnknown":true}"#] {
-                setup.exec_drop(
-                    format!("UPDATE `{meta}`.aip_effects SET state=?,result=CAST(? AS JSON) WHERE run_id=? AND effect_key=?"),
-                    (state, malformed, lease.run_id.to_string(), &page_effect),
-                ).await.unwrap();
+                setup
+                    .exec_drop(
+                        format!("UPDATE `{meta}`.aip_effects SET state=?,result=CAST(? AS JSON) WHERE run_id=? AND effect_key=?"),
+                        (state, malformed, lease.run_id.to_string(), &page_effect),
+                    )
+                    .await
+                    .unwrap();
                 assert_eq!(host.dispatch("http", "videos", &ask).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");
                 assert_eq!(requests.load(Ordering::SeqCst), before + 2);
             }
         }
-        setup.exec_drop(
-            format!("UPDATE `{meta}`.aip_effects SET state='SUCCEEDED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=?"),
-            (page.to_string(), lease.run_id.to_string(), &page_effect),
-        ).await.unwrap();
+        setup
+            .exec_drop(
+                format!("UPDATE `{meta}`.aip_effects SET state='SUCCEEDED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=?"),
+                (page.to_string(), lease.run_id.to_string(), &page_effect),
+            )
+            .await
+            .unwrap();
         assert_eq!(host.dispatch("http", "videos", &ask).await.unwrap(), page);
         assert_eq!(requests.load(Ordering::SeqCst), before + 2);
         assert_eq!(host.dispatch("http", "videos", &json!({"key":"page-2","input":{"regionCode":"KR"}})).await.unwrap_err(), "WIRE.BAD_VALUE");
@@ -3854,9 +3880,7 @@ operation job cacheJob {
                 return Err(Reject { code: "WIRE.BAD_VALUE", msg: "refused".into() });
             }
             self.writes.lock().unwrap().push((resource.to_string(), input.clone()));
-            if input["filter"]["_id"] == "receipt-failure"
-                || input["filter"]["_id"] == "retry-receipt-failure" && !self.down.load(Ordering::SeqCst)
-            {
+            if input["filter"]["_id"] == "receipt-failure" || input["filter"]["_id"] == "retry-receipt-failure" && !self.down.load(Ordering::SeqCst) {
                 return Err(Reject { code: "WIRE.EFFECT_UNKNOWN", msg: "write acknowledged, receipt unavailable".into() });
             }
             if self.down.load(Ordering::SeqCst) {
@@ -4161,8 +4185,7 @@ operation job cacheJob {
         // A post-mutation receipt failure is not a definite refusal and cannot reopen the key.
         // Even an otherwise convergent command must not reopen an
         // unmarked PENDING row left by a known receipt failure.
-        let lost_receipt =
-            json!({"key":"lost-receipt","command":"update_one","filter":{"_id":"receipt-failure"},"update":{"$set":{"video_id":"1"}}});
+        let lost_receipt = json!({"key":"lost-receipt","command":"update_one","filter":{"_id":"receipt-failure"},"update":{"$set":{"video_id":"1"}}});
         let before = written();
         let failed_before = count("FAILED").await;
         assert_eq!(host.dispatch("mongo", "docs", &lost_receipt).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");

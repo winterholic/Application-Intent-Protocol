@@ -109,7 +109,10 @@ struct Mail {
 /// Verifies the access token of a request exactly as every other route does (signature, issuer, audience, principal, login
 /// session) and answers with the account's subject and the login session it belongs to.
 pub(crate) trait BearerVerifier: Send + Sync {
-    fn verify<'a>(&'a self, token: &'a str) -> spike_v2_read::backend::BackendFuture<'a, Result<(spike_v6_transport::auth::Session, String), spike_v6_transport::auth::AuthError>>;
+    fn verify<'a>(
+        &'a self,
+        token: &'a str,
+    ) -> spike_v2_read::backend::BackendFuture<'a, Result<(spike_v6_transport::auth::Session, String), spike_v6_transport::auth::AuthError>>;
 }
 
 struct Limits {
@@ -619,7 +622,14 @@ impl CredentialService {
         // the actual row and compare the checked hash byte-for-byte.
         let current: Option<(String, String)> = tx
             .exec_first(
-                format!("SELECT `{}`, `{}` FROM {} WHERE `{}` = ? AND `{}` = 0 FOR UPDATE", self.id, self.secret, self.src(&self.table), self.id, self.active),
+                format!(
+                    "SELECT `{}`, `{}` FROM {} WHERE `{}` = ? AND `{}` = 0 FOR UPDATE",
+                    self.id,
+                    self.secret,
+                    self.src(&self.table),
+                    self.id,
+                    self.active
+                ),
                 (&user_id,),
             )
             .await
@@ -671,7 +681,10 @@ impl CredentialService {
             .map_err(db)?;
         let enabled: Option<(i64, String, String, i64)> = tx
             .exec_first(
-                format!("SELECT enabled, issuer, subject, min_iat FROM {} WHERE issuer = ? AND subject = ? FOR SHARE", self.meta_table("aip_principals")),
+                format!(
+                    "SELECT enabled, issuer, subject, min_iat FROM {} WHERE issuer = ? AND subject = ? FOR SHARE",
+                    self.meta_table("aip_principals")
+                ),
                 (&self.issuer_name, &consumed.subject),
             )
             .await
@@ -717,27 +730,52 @@ impl CredentialService {
     /// a challenge or mutating the account. Do not trust an earlier bearer
     /// observation across password hashing or a wait for the deployment fence.
     async fn lock_caller(
-        &self, tx: &mut Transaction<'static>, session: &spike_v6_transport::auth::Session, family: &str,
+        &self,
+        tx: &mut Transaction<'static>,
+        session: &spike_v6_transport::auth::Session,
+        family: &str,
     ) -> Outcome<(String, String)> {
         let denied = || Fail::Status(401, "WIRE.UNAUTHENTICATED", "account_inactive");
         Self::live_token(session)?;
         let grant = session.durable.as_ref().ok_or_else(denied)?;
-        if grant.issuer != self.issuer_name || grant.actor_id != session.actor_id
-            || !self.sessions.is_active_locked(tx, family, &grant.subject).await.map_err(db)? {
+        if grant.issuer != self.issuer_name
+            || grant.actor_id != session.actor_id
+            || !self.sessions.is_active_locked(tx, family, &grant.subject).await.map_err(db)?
+        {
             return Err(denied());
         }
-        let account: Option<(String, String)> = tx.exec_first(
-            format!("SELECT `{}`, `{}` FROM {} WHERE `{}` = ? AND `{}` = 0 FOR UPDATE", self.id, self.identifier, self.src(&self.table), self.id, self.active),
-            (&grant.subject,),
-        ).await.map_err(db)?;
+        let account: Option<(String, String)> = tx
+            .exec_first(
+                format!(
+                    "SELECT `{}`, `{}` FROM {} WHERE `{}` = ? AND `{}` = 0 FOR UPDATE",
+                    self.id,
+                    self.identifier,
+                    self.src(&self.table),
+                    self.id,
+                    self.active
+                ),
+                (&grant.subject,),
+            )
+            .await
+            .map_err(db)?;
         let (subject, email) = account.filter(|(id, _)| id == &grant.subject).ok_or_else(denied)?;
-        let principal: Option<(i64, i64, i64, String, String)> = tx.exec_first(
-            format!("SELECT actor_id, enabled, min_iat, issuer, subject FROM {} WHERE issuer = ? AND subject = ? FOR SHARE", self.meta_table("aip_principals")),
-            (&grant.issuer, &grant.subject),
-        ).await.map_err(db)?;
+        let principal: Option<(i64, i64, i64, String, String)> = tx
+            .exec_first(
+                format!(
+                    "SELECT actor_id, enabled, min_iat, issuer, subject FROM {} WHERE issuer = ? AND subject = ? FOR SHARE",
+                    self.meta_table("aip_principals")
+                ),
+                (&grant.issuer, &grant.subject),
+            )
+            .await
+            .map_err(db)?;
         if !principal.is_some_and(|(actor, enabled, floor, issuer, stored_subject)| {
-            actor == grant.actor_id && enabled == 1 && floor == grant.min_iat && grant.issued_at >= floor
-                && issuer == grant.issuer && stored_subject == subject
+            actor == grant.actor_id
+                && enabled == 1
+                && floor == grant.min_iat
+                && grant.issued_at >= floor
+                && issuer == grant.issuer
+                && stored_subject == subject
         }) {
             return Err(denied());
         }

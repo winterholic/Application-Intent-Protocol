@@ -132,7 +132,9 @@ async fn postgres_store_reports_incompatible_chunk_metadata_without_panicking() 
     store.initialize().await.unwrap();
     store.replace_document(vec![chunk("alice", "doc", "content")], 10, 10).await.unwrap();
     let (client, connection) = tokio_postgres::connect(&database_url(), tokio_postgres::NoTls).await.unwrap();
-    tokio::spawn(async move { let _ = connection.await; });
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
     client.batch_execute(&format!("ALTER TABLE \"{schema}\".aip_rag_chunks ALTER COLUMN embedding TYPE text USING embedding::text")).await.unwrap();
     assert!(matches!(store.scan_owner("handbook", "alice", 10).await, Err(RagError::Storage)));
     assert!(store.scan_owner("handbook", "bob", 10).await.unwrap().is_empty());

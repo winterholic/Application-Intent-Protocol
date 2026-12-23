@@ -309,8 +309,12 @@ impl RagStore for MemoryVectorStore {
     fn scan_owner<'a>(&'a self, corpus: &'a str, owner: &'a str, max_chunks: usize) -> StoreFuture<'a, Vec<StoredChunk>> {
         Box::pin(async move {
             let guard = self.chunks.read().map_err(|_| RagError::Storage)?;
-            let rows: Vec<_> = guard.iter().filter(|((c, o, _, _), _)| c == corpus && o == owner)
-                .take(max_chunks.saturating_add(1)).map(|(_, v)| v.clone()).collect();
+            let rows: Vec<_> = guard
+                .iter()
+                .filter(|((c, o, _, _), _)| c == corpus && o == owner)
+                .take(max_chunks.saturating_add(1))
+                .map(|(_, v)| v.clone())
+                .collect();
             if rows.len() > max_chunks {
                 return Err(RagError::LimitExceeded);
             }
@@ -373,7 +377,8 @@ impl PgJsonVectorStore {
             // A runtime role without CREATE privileges can still use a table that a migration role provisioned (O-22).
             Err(error) if error.code() == Some(&tokio_postgres::error::SqlState::INSUFFICIENT_PRIVILEGE) => {
                 let table = format!("{}.\"aip_rag_chunks\"", schema);
-                let exists = lease.client().query_one("SELECT to_regclass($1) IS NOT NULL", &[&table]).await.and_then(|row| row.try_get::<_, bool>(0));
+                let exists =
+                    lease.client().query_one("SELECT to_regclass($1) IS NOT NULL", &[&table]).await.and_then(|row| row.try_get::<_, bool>(0));
                 if exists.unwrap_or(false) { Ok(()) } else { Err(RagError::Storage) }
             }
             Err(_) => Err(RagError::Storage),
@@ -876,7 +881,8 @@ impl RagEngine {
                 return Err(RagError::Provider);
             }
             Ok(())
-        }).await?;
+        })
+        .await?;
         if vectors.len() != texts.len() {
             return Err(RagError::Provider);
         }
@@ -1026,7 +1032,8 @@ impl RagEngine {
                 return Err(RagError::Provider);
             }
             Ok(())
-        }).await?;
+        })
+        .await?;
         if vectors.len() != 1 {
             return Err(RagError::Provider);
         }
@@ -1050,7 +1057,9 @@ impl RagEngine {
                 tokio::task::yield_now().await;
                 remaining(deadline)?;
             }
-            if chunk.owner_id != owner || chunk.corpus != corpus.name || chunk.embedding_profile != embedding_profile
+            if chunk.owner_id != owner
+                || chunk.corpus != corpus.name
+                || chunk.embedding_profile != embedding_profile
                 || !seen.insert((chunk.document_id.clone(), chunk.chunk_index))
             {
                 return Err(RagError::Storage);
@@ -1088,22 +1097,25 @@ impl RagEngine {
             }
         }
         remaining(deadline)?;
-        Ok((scored
-            .into_iter()
-            .filter(|(score, _)| min_score.is_none_or(|threshold| *score >= threshold))
-            .take(top_k)
-            .enumerate()
-            .map(|(i, (score, chunk))| SearchHit {
-                text: chunk.text,
-                score,
-                citation: Citation {
-                    source_id: format!("S{}", i + 1),
-                    document_id: chunk.document_id,
-                    chunk_index: chunk.chunk_index,
-                    source: chunk.source,
-                },
-            })
-            .collect(), embedding_profile))
+        Ok((
+            scored
+                .into_iter()
+                .filter(|(score, _)| min_score.is_none_or(|threshold| *score >= threshold))
+                .take(top_k)
+                .enumerate()
+                .map(|(i, (score, chunk))| SearchHit {
+                    text: chunk.text,
+                    score,
+                    citation: Citation {
+                        source_id: format!("S{}", i + 1),
+                        document_id: chunk.document_id,
+                        chunk_index: chunk.chunk_index,
+                        source: chunk.source,
+                    },
+                })
+                .collect(),
+            embedding_profile,
+        ))
     }
 }
 

@@ -59,9 +59,7 @@ fn int(value: Option<&MyValue>) -> Option<i64> {
 }
 
 fn json(value: Option<&MyValue>) -> Result<Value, Error> {
-    text(value)
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .ok_or_else(|| Error::Database("message row: invalid payload".into()))
+    text(value).and_then(|text| serde_json::from_str(&text).ok()).ok_or_else(|| Error::Database("message row: invalid payload".into()))
 }
 
 /// `now + n milliseconds` on the database clock.
@@ -304,8 +302,15 @@ impl MysqlMessageStore {
                 // In autocommit the lease may expire or be reclaimed between
                 // the CAS and readback. Never hand a stale lease to the caller.
                 let Some(row) = row else { return Ok(None) };
-                if row.0 != id || row.1 != owner || row.2 != queue || row.7 != token || row.8 != worker
-                    || row.4 < 1 || row.4 > row.5 || !(1..=MAX_DELIVERIES).contains(&row.5) || row.6 < 1
+                if row.0 != id
+                    || row.1 != owner
+                    || row.2 != queue
+                    || row.7 != token
+                    || row.8 != worker
+                    || row.4 < 1
+                    || row.4 > row.5
+                    || !(1..=MAX_DELIVERIES).contains(&row.5)
+                    || row.6 < 1
                 {
                     return Err(Error::Database("claimed message identity or counters invalid".into()));
                 }
@@ -335,14 +340,7 @@ impl MysqlMessageStore {
     fn live_params(lease: &MessageLease) -> Result<Vec<MyValue>, Error> {
         let id = parse_lease_id(&lease.id)?;
         let token = parse_lease_id(&lease.token)?;
-        Ok(vec![
-            id.into(),
-            lease.owner.clone().into(),
-            lease.queue.clone().into(),
-            lease.epoch.into(),
-            token.into(),
-            lease.worker.clone().into(),
-        ])
+        Ok(vec![id.into(), lease.owner.clone().into(), lease.queue.clone().into(), lease.epoch.into(), token.into(), lease.worker.clone().into()])
     }
 
     /// Acknowledges only the active lease; stale epochs and tokens cannot commit.
@@ -504,8 +502,10 @@ impl MysqlMessageStore {
                 .filter(|state| matches!(state.as_str(), "READY" | "CLAIMED" | "ACKED" | "DEAD"))
                 .ok_or_else(|| invalid("state"))?;
             let deliveries = int(row.as_ref(5)).and_then(|n| i32::try_from(n).ok()).filter(|n| *n >= 0).ok_or_else(|| invalid("deliveries"))?;
-            let max_deliveries = int(row.as_ref(6)).and_then(|n| i32::try_from(n).ok())
-                .filter(|n| (1..=MAX_DELIVERIES).contains(n)).ok_or_else(|| invalid("max_deliveries"))?;
+            let max_deliveries = int(row.as_ref(6))
+                .and_then(|n| i32::try_from(n).ok())
+                .filter(|n| (1..=MAX_DELIVERIES).contains(n))
+                .ok_or_else(|| invalid("max_deliveries"))?;
             Ok(Message {
                 id: text(row.as_ref(0)).filter(|value| value == id).ok_or_else(|| invalid("id"))?,
                 owner: text(row.as_ref(1)).filter(|value| value == owner).ok_or_else(|| invalid("owner"))?,
@@ -516,7 +516,8 @@ impl MysqlMessageStore {
                 max_deliveries,
                 last_error: text(row.as_ref(7)),
             })
-        }).transpose()
+        })
+        .transpose()
     }
 }
 

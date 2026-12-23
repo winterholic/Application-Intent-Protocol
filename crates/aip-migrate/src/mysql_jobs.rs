@@ -73,10 +73,7 @@ fn optional_json(value: Option<&MyValue>, field: &str) -> Result<Option<Value>, 
 }
 
 fn attempt(value: Option<&MyValue>) -> Result<i32, Error> {
-    int(value)
-        .and_then(|n| i32::try_from(n).ok())
-        .filter(|n| *n >= 0)
-        .ok_or_else(|| Error::Database("job row: invalid attempt".into()))
+    int(value).and_then(|n| i32::try_from(n).ok()).filter(|n| *n >= 0).ok_or_else(|| Error::Database("job row: invalid attempt".into()))
 }
 
 fn hex_digest(bytes: &[u8]) -> String {
@@ -362,8 +359,12 @@ impl MysqlJobStore {
     }
 
     pub async fn heartbeat<Q: Queryable>(&self, conn: &mut Q, lease: &Lease) -> Result<bool, Error> {
-        let sql =
-            format!("UPDATE {} SET lease_until = LEAST(run_deadline, attempt_deadline, {}) WHERE {}", self.table(), after(&LEASE_MS.to_string()), self.live());
+        let sql = format!(
+            "UPDATE {} SET lease_until = LEAST(run_deadline, attempt_deadline, {}) WHERE {}",
+            self.table(),
+            after(&LEASE_MS.to_string()),
+            self.live()
+        );
         if self.changed(conn, sql, Self::live_params(lease)).await? {
             return Ok(true);
         }
@@ -571,9 +572,7 @@ impl MysqlJobStore {
             )
             .await
             .map_err(db)?;
-            tx.exec_drop(format!("UPDATE `{}`.`aip_effects` SET result=NULL WHERE run_id = ?", self.schema), (id.as_str(),))
-                .await
-                .map_err(db)?;
+            tx.exec_drop(format!("UPDATE `{}`.`aip_effects` SET result=NULL WHERE run_id = ?", self.schema), (id.as_str(),)).await.map_err(db)?;
             tx.exec_drop(format!("UPDATE {table} SET input = JSON_OBJECT(), grant_data = JSON_OBJECT(), output = NULL WHERE id = ?"), (id.as_str(),))
                 .await
                 .map_err(db)?;
@@ -600,32 +599,34 @@ impl MysqlJobStore {
             )
             .await
             .map_err(db)?;
-        rows.iter().map(|row| {
-            let bad = |field: &str| Error::Database(format!("job summary: invalid {field}"));
-            let required = |index, field| text(row.as_ref(index)).filter(|value| !value.is_empty()).ok_or_else(|| bad(field));
-            let state = required(4, "state")?;
-            if !STATES.contains(&state.as_str()) {
-                return Err(bad("state"));
-            }
-            let redrivable = match int(row.as_ref(10)) {
-                Some(0) => false,
-                Some(1) => true,
-                _ => return Err(bad("redrivable")),
-            };
-            Ok(RunSummary {
-                id: required(0, "id")?,
-                owner: required(1, "owner")?,
-                operation: required(2, "operation")?,
-                key: required(3, "key")?,
-                state,
-                attempt: attempt(row.as_ref(5))?,
-                max_attempts: attempt(row.as_ref(6))?,
-                error: optional_text(row.as_ref(7), "error")?,
-                created_at: required(8, "created_at")?,
-                result_expires_at: optional_text(row.as_ref(9), "result_expires_at")?,
-                redrivable,
+        rows.iter()
+            .map(|row| {
+                let bad = |field: &str| Error::Database(format!("job summary: invalid {field}"));
+                let required = |index, field| text(row.as_ref(index)).filter(|value| !value.is_empty()).ok_or_else(|| bad(field));
+                let state = required(4, "state")?;
+                if !STATES.contains(&state.as_str()) {
+                    return Err(bad("state"));
+                }
+                let redrivable = match int(row.as_ref(10)) {
+                    Some(0) => false,
+                    Some(1) => true,
+                    _ => return Err(bad("redrivable")),
+                };
+                Ok(RunSummary {
+                    id: required(0, "id")?,
+                    owner: required(1, "owner")?,
+                    operation: required(2, "operation")?,
+                    key: required(3, "key")?,
+                    state,
+                    attempt: attempt(row.as_ref(5))?,
+                    max_attempts: attempt(row.as_ref(6))?,
+                    error: optional_text(row.as_ref(7), "error")?,
+                    created_at: required(8, "created_at")?,
+                    result_expires_at: optional_text(row.as_ref(9), "result_expires_at")?,
+                    redrivable,
+                })
             })
-        }).collect()
+            .collect()
     }
 
     /// Put a FAILED run back in the queue as the same run: its id, key, owner and effect journal stay, so recorded effects replay,
@@ -645,8 +646,8 @@ impl MysqlJobStore {
             .await
             .map_err(db)?;
         let Some(row) = row else { return Ok(Redrive::NotFound) };
-        let state = text(row.as_ref(0)).filter(|state| STATES.contains(&state.as_str()))
-            .ok_or_else(|| Error::Database("invalid redrive state".into()))?;
+        let state =
+            text(row.as_ref(0)).filter(|state| STATES.contains(&state.as_str())).ok_or_else(|| Error::Database("invalid redrive state".into()))?;
         if state != "FAILED" {
             return Ok(Redrive::NotFailed);
         }
@@ -655,8 +656,8 @@ impl MysqlJobStore {
             Some(1) => {}
             _ => return Err(Error::Database("invalid redrive eligibility".into())),
         }
-        let stored_deployment = text(row.as_ref(1)).filter(|value| !value.is_empty())
-            .ok_or_else(|| Error::Database("invalid redrive deployment".into()))?;
+        let stored_deployment =
+            text(row.as_ref(1)).filter(|value| !value.is_empty()).ok_or_else(|| Error::Database("invalid redrive deployment".into()))?;
         if stored_deployment != deployment {
             return Ok(Redrive::DeploymentChanged);
         }
@@ -710,9 +711,15 @@ fn lease_from(row: &Row) -> Result<Lease, Error> {
         run_deadline: text(row.as_ref(12)).ok_or_else(|| bad("deadline"))?,
         trace_id: optional_text(row.as_ref(13), "trace_id")?,
     };
-    if lease.epoch <= 0 || lease.actor <= 0 || !(1..=MAX_ATTEMPTS).contains(&lease.attempt)
-        || lease.worker.is_empty() || lease.owner.is_empty() || lease.operation.is_empty()
-        || lease.contract.is_empty() || lease.deployment.is_empty() || lease.implementation.is_empty()
+    if lease.epoch <= 0
+        || lease.actor <= 0
+        || !(1..=MAX_ATTEMPTS).contains(&lease.attempt)
+        || lease.worker.is_empty()
+        || lease.owner.is_empty()
+        || lease.operation.is_empty()
+        || lease.contract.is_empty()
+        || lease.deployment.is_empty()
+        || lease.implementation.is_empty()
         || lease.run_deadline.is_empty()
     {
         return Err(bad("invalid persisted lifecycle"));

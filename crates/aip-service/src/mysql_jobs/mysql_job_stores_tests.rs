@@ -181,18 +181,34 @@ async fn mysql_event_streams_publish_once_replay_in_order_and_expire_explicitly(
     assert_eq!(store.scan(&mut conn, "owner-a", "audit", "0", 10).await.unwrap_err(), EventError::CursorExpired);
     assert_eq!(store.scan(&mut conn, "owner-a", "audit", "1", 10).await.unwrap().events.len(), 1);
     assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k1", &json!({"n":1})).await.unwrap(), "1", "a trimmed event still dedupes its key");
-    fixture.setup.query_drop(format!("UPDATE `{meta}`.aip_event_keys SET cursor_value=99 WHERE owner='owner-a' AND stream='audit' AND idempotency_key='k1'")).await.unwrap();
+    fixture
+        .setup
+        .query_drop(format!("UPDATE `{meta}`.aip_event_keys SET cursor_value=99 WHERE owner='owner-a' AND stream='audit' AND idempotency_key='k1'"))
+        .await
+        .unwrap();
     assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k1", &json!({"n":1})).await.unwrap_err(), EventError::InvalidEvent);
     assert_eq!(store.scan(&mut conn, "owner-a", "audit", "2", 10).await.unwrap().next_cursor, "2");
     assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k3", &json!({"n":3})).await.unwrap(), "3");
-    fixture.setup.query_drop(format!("UPDATE `{meta}`.aip_event_streams SET retained_from=5 WHERE owner='owner-a' AND stream='audit'")).await.unwrap();
+    fixture
+        .setup
+        .query_drop(format!("UPDATE `{meta}`.aip_event_streams SET retained_from=5 WHERE owner='owner-a' AND stream='audit'"))
+        .await
+        .unwrap();
     assert_eq!(store.scan(&mut conn, "owner-a", "audit", "2", 10).await.unwrap_err(), EventError::InvalidEvent);
     assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k3", &json!({"n":3})).await.unwrap_err(), EventError::InvalidEvent);
     assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k4", &json!({"n":4})).await.unwrap_err(), EventError::InvalidEvent);
     assert_eq!(store.prune(&mut conn, "owner-a", "audit", "3").await.unwrap_err(), EventError::InvalidEvent);
-    let bounds: Option<(i64,i64)> = fixture.setup.query_first(format!("SELECT head,retained_from FROM `{meta}`.aip_event_streams WHERE owner='owner-a' AND stream='audit'")).await.unwrap();
-    assert_eq!(bounds, Some((3,5)));
-    fixture.setup.query_drop(format!("UPDATE `{meta}`.aip_event_streams SET retained_from=2 WHERE owner='owner-a' AND stream='audit'")).await.unwrap();
+    let bounds: Option<(i64, i64)> = fixture
+        .setup
+        .query_first(format!("SELECT head,retained_from FROM `{meta}`.aip_event_streams WHERE owner='owner-a' AND stream='audit'"))
+        .await
+        .unwrap();
+    assert_eq!(bounds, Some((3, 5)));
+    fixture
+        .setup
+        .query_drop(format!("UPDATE `{meta}`.aip_event_streams SET retained_from=2 WHERE owner='owner-a' AND stream='audit'"))
+        .await
+        .unwrap();
     assert_eq!(store.scan(&mut conn, "owner-a", "audit", "2", 10).await.unwrap().next_cursor, "3");
     drop(conn);
 
@@ -326,7 +342,11 @@ async fn mysql_message_queues_publish_from_jobs_and_serve_the_client_routes() {
     assert_eq!(replay["ok"], true, "a replay is not a new message: {replay}");
     assert_eq!(call("/messages/enqueue", json!({"queue":"orders","key":"client-1 ","payload":{"c":1}})).await["code"], "WIRE.QUOTA_EXCEEDED");
     // Different stored owner bytes must not count toward this owner's quota.
-    fixture.setup.query_drop(format!("UPDATE `{meta}`.aip_message_queue SET owner=CONCAT(owner,' ') WHERE idempotency_key LIKE 'flood-%'")).await.unwrap();
+    fixture
+        .setup
+        .query_drop(format!("UPDATE `{meta}`.aip_message_queue SET owner=CONCAT(owner,' ') WHERE idempotency_key LIKE 'flood-%'"))
+        .await
+        .unwrap();
     let accepted = call("/messages/enqueue", json!({"queue":"orders","key":"exact-owner-slot","payload":{}})).await;
     assert_eq!(accepted["ok"], true, "{accepted}");
 
@@ -512,14 +532,26 @@ async fn mysql_managed_files_are_put_and_read_by_jobs_and_clients_under_quota() 
     // The store must not return the oversized content or acknowledge a replay.
     let store = aip_migrate::mysql_files::MysqlFileStore::new(&meta).unwrap();
     let mut conn = fixture.driver.pool().get_conn().await.unwrap();
-    let corrupt = store.put_scoped(&mut conn, &owner, "docs", "corrupt.bin", "application/octet-stream", b"x", None, "corruption-test").await.unwrap();
+    let corrupt =
+        store.put_scoped(&mut conn, &owner, "docs", "corrupt.bin", "application/octet-stream", b"x", None, "corruption-test").await.unwrap();
     fixture.setup.query_drop(format!("ALTER TABLE `{meta}`.aip_managed_files DROP CHECK aip_managed_files_size")).await.unwrap();
-    fixture.setup.exec_drop(format!("UPDATE `{meta}`.aip_managed_files SET content=REPEAT('x',1048577) WHERE handle=?"), (corrupt.handle.to_string(),)).await.unwrap();
+    fixture
+        .setup
+        .exec_drop(format!("UPDATE `{meta}`.aip_managed_files SET content=REPEAT('x',1048577) WHERE handle=?"), (corrupt.handle.to_string(),))
+        .await
+        .unwrap();
     assert_eq!(store.get(&mut conn, &owner, &corrupt.handle, None).await.unwrap_err(), aip_execution::files::Error::InvalidFile);
     assert_eq!(store.get(&mut conn, "other-owner", &corrupt.handle, None).await.unwrap(), None);
-    assert_eq!(store.put_scoped(&mut conn, &owner, "docs", "corrupt.bin", "application/octet-stream", b"x", None, "corruption-test").await.unwrap_err(), aip_execution::files::Error::FileConflict);
+    assert_eq!(
+        store.put_scoped(&mut conn, &owner, "docs", "corrupt.bin", "application/octet-stream", b"x", None, "corruption-test").await.unwrap_err(),
+        aip_execution::files::Error::FileConflict
+    );
     assert!(store.delete(&mut conn, &owner, &corrupt.handle).await.unwrap());
-    fixture.setup.query_drop(format!("ALTER TABLE `{meta}`.aip_managed_files ADD CONSTRAINT aip_managed_files_size CHECK (LENGTH(content)<=1048576)")).await.unwrap();
+    fixture
+        .setup
+        .query_drop(format!("ALTER TABLE `{meta}`.aip_managed_files ADD CONSTRAINT aip_managed_files_size CHECK (LENGTH(content)<=1048576)"))
+        .await
+        .unwrap();
     drop(conn);
 
     // The per-owner quota stops a flood but never an identical re-put of a name that already exists.
@@ -589,7 +621,11 @@ async fn mysql_job_runtime_requires_exact_grant_lease_and_replay_identity() {
     assert_eq!(fixture.count(format!("SELECT COUNT(*) FROM `{}`.aip_jobs", fixture.meta)).await, 100);
     // A stored owner that compares equal under PAD SPACE must not consume
     // the authenticated owner's remaining slot. Simulate a historical row.
-    fixture.setup.query_drop(format!("UPDATE `{}`.aip_jobs SET owner=CONCAT(owner,' ') WHERE idempotency_key='quota-98'", fixture.meta)).await.unwrap();
+    fixture
+        .setup
+        .query_drop(format!("UPDATE `{}`.aip_jobs SET owner=CONCAT(owner,' ') WHERE idempotency_key='quota-98'", fixture.meta))
+        .await
+        .unwrap();
     let accepted = rt.handle("/jobs/enqueue", &body("exact-owner-slot"), &principal).await;
     assert_eq!(accepted["ok"], true, "{accepted}");
     assert_eq!(rt.handle("/jobs/enqueue", &body("exact-owner-full"), &principal).await["code"], "WIRE.QUOTA_EXCEEDED");
@@ -608,18 +644,28 @@ async fn mysql_job_status_keeps_uncertainty_after_expiry_and_id_normalization() 
     let store = rt.store().unwrap();
     let mut conn = fixture.driver.pool().get_conn().await.unwrap();
     assert!(store.fail(&mut conn, &host.lease, "WIRE.CANCELLATION_UNCONFIRMED").await.unwrap());
-    fixture.setup.query_drop(format!(
-        "INSERT INTO `{}`.aip_effects(run_id,effect_key,request_digest,state,result) VALUES('{id}','{}','{}','UNKNOWN',NULL)",
-        fixture.meta, "a".repeat(64), "b".repeat(64)
-    )).await.unwrap();
+    fixture
+        .setup
+        .query_drop(format!(
+            "INSERT INTO `{}`.aip_effects(run_id,effect_key,request_digest,state,result) VALUES('{id}','{}','{}','UNKNOWN',NULL)",
+            fixture.meta,
+            "a".repeat(64),
+            "b".repeat(64)
+        ))
+        .await
+        .unwrap();
     for request_id in [&id, &alias] {
         let status = rt.handle("/jobs/status", &json!({"id":request_id}), &principal).await;
         assert_eq!(status["run"]["error"], "WIRE.CANCELLATION_UNCONFIRMED", "{status}");
     }
-    fixture.setup.query_drop(format!(
-        "UPDATE `{}`.aip_jobs SET error='WIRE.COMMIT_UNKNOWN',result_expires_at=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 1 SECOND) WHERE id='{id}'",
-        fixture.meta
-    )).await.unwrap();
+    fixture
+        .setup
+        .query_drop(format!(
+            "UPDATE `{}`.aip_jobs SET error='WIRE.COMMIT_UNKNOWN',result_expires_at=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 1 SECOND) WHERE id='{id}'",
+            fixture.meta
+        ))
+        .await
+        .unwrap();
     // ascii_bin is PAD SPACE: a noncanonical terminal-looking state can
     // compare equal to FAILED under SQL collation. Retention must not erase it.
     for (key, state) in [("c", "FAILED "), ("d", "FAILED")] {
@@ -629,9 +675,23 @@ async fn mysql_job_status_keeps_uncertainty_after_expiry_and_id_normalization() 
         ).await.unwrap();
     }
     assert!(store.expire_payloads(&mut conn).await.unwrap().contains(&id));
-    assert_eq!(fixture.count(format!("SELECT COUNT(*) FROM `{}`.aip_effects WHERE run_id='{id}' AND CAST(state AS BINARY)='FAILED ' AND result IS NULL", fixture.meta)).await, 1);
-    assert_eq!(fixture.count(format!("SELECT COUNT(*) FROM `{}`.aip_effects WHERE run_id='{id}' AND CAST(state AS BINARY)='FAILED'", fixture.meta)).await, 0);
-    assert_eq!(fixture.count(format!("SELECT COUNT(*) FROM `{}`.aip_effects WHERE run_id='{id}' AND CAST(state AS BINARY)='UNKNOWN'", fixture.meta)).await, 1);
+    assert_eq!(
+        fixture
+            .count(format!(
+                "SELECT COUNT(*) FROM `{}`.aip_effects WHERE run_id='{id}' AND CAST(state AS BINARY)='FAILED ' AND result IS NULL",
+                fixture.meta
+            ))
+            .await,
+        1
+    );
+    assert_eq!(
+        fixture.count(format!("SELECT COUNT(*) FROM `{}`.aip_effects WHERE run_id='{id}' AND CAST(state AS BINARY)='FAILED'", fixture.meta)).await,
+        0
+    );
+    assert_eq!(
+        fixture.count(format!("SELECT COUNT(*) FROM `{}`.aip_effects WHERE run_id='{id}' AND CAST(state AS BINARY)='UNKNOWN'", fixture.meta)).await,
+        1
+    );
     assert!(!store.expire_payloads(&mut conn).await.unwrap().contains(&id), "unknown state is retained without repeated cleanup");
     let status = rt.handle("/jobs/status", &json!({"id":alias}), &principal).await;
     assert_eq!(status["run"]["error"], "WIRE.COMMIT_UNKNOWN", "{status}");
@@ -647,9 +707,14 @@ async fn mysql_job_status_keeps_uncertainty_after_expiry_and_id_normalization() 
     assert_eq!(result["output"], json!({"count":1}), "{result}");
     // Do not adopt a job whose persisted lifecycle only compares equal
     // to QUEUED because of the database's PAD SPACE collation.
-    let accepted = rt.handle("/jobs/enqueue", &json!({"operation":"storeJob","input":{"id":"10"},"key":"noncanonical-state","delayMs":0}), &principal).await;
+    let accepted =
+        rt.handle("/jobs/enqueue", &json!({"operation":"storeJob","input":{"id":"10"},"key":"noncanonical-state","delayMs":0}), &principal).await;
     assert_eq!(accepted["ok"], true, "{accepted}");
-    fixture.setup.query_drop(format!("UPDATE `{}`.aip_jobs SET state='QUEUED ' WHERE idempotency_key='noncanonical-state'", fixture.meta)).await.unwrap();
+    fixture
+        .setup
+        .query_drop(format!("UPDATE `{}`.aip_jobs SET state='QUEUED ' WHERE idempotency_key='noncanonical-state'", fixture.meta))
+        .await
+        .unwrap();
     assert!(store.claim(&mut conn, "test-dispatcher").await.unwrap().is_none());
     assert_eq!(fixture.count(format!("SELECT COUNT(*) FROM `{}`.aip_jobs WHERE idempotency_key='noncanonical-state' AND CAST(state AS BINARY)='QUEUED ' AND attempt=0 AND lease_epoch=0", fixture.meta)).await, 1);
     drop(conn);

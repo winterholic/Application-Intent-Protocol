@@ -1970,10 +1970,8 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
                 if pending > 0 {
                     return Err(error("WIRE.EFFECT_UNKNOWN", "결과를 모르는 외부 효과가 있어 재처리하지 않음; provider에서 결과를 확인해야 함"));
                 }
-                let outcome = store
-                    .redrive(&tx, &canonical, &spike_v1_fixture::digest(&facts))
-                    .await
-                    .map_err(|_| error("JOBS_FAILED", "job 재처리 실패"))?;
+                let outcome =
+                    store.redrive(&tx, &canonical, &spike_v1_fixture::digest(&facts)).await.map_err(|_| error("JOBS_FAILED", "job 재처리 실패"))?;
                 match outcome {
                     aip_execution::Redrive::Queued => json!({"ok":true,"id":id,"state":"QUEUED"}),
                     aip_execution::Redrive::NotFound => return Err(error("JOB_NOT_FOUND", "job이 없음")),
@@ -2080,7 +2078,8 @@ fn database_scheme(raw: &str) -> Result<Option<String>, Value> {
         return Ok(None);
     }
     if let Some((prefix, _)) = raw.split_once("://")
-        && !prefix.contains('=') && !prefix.chars().any(char::is_whitespace)
+        && !prefix.contains('=')
+        && !prefix.chars().any(char::is_whitespace)
     {
         let scheme = prefix.to_ascii_lowercase();
         return match scheme.as_str() {
@@ -2090,9 +2089,7 @@ fn database_scheme(raw: &str) -> Result<Option<String>, Value> {
     }
     // Use the same parser as the PostgreSQL connection path without
     // connecting. Never include the DSN or the parser error in diagnostics.
-    raw.parse::<tokio_postgres::Config>()
-        .map(|_| Some("postgres".to_string()))
-        .map_err(|_| error("DB_CONFIG", "DB 연결 문자열 형식 오류"))
+    raw.parse::<tokio_postgres::Config>().map(|_| Some("postgres".to_string())).map_err(|_| error("DB_CONFIG", "DB 연결 문자열 형식 오류"))
 }
 
 fn extract_url_scheme(env_name: &str) -> Result<Option<String>, Value> {
@@ -2984,7 +2981,8 @@ mod managed_config_tests {
             "schema":"aip_test",
             "auth":{"issuer":"https://issuer.example","audience":"aip","jwks":{"kind":"file","path":"jwks.json"}},
             "database_url_env":runtime,"migrate_database_url_env":migration
-        })).unwrap();
+        }))
+        .unwrap();
         let err = resolve_database_adapter(&config).unwrap_err();
         assert_eq!(err["code"], "DB_ADAPTER_MISMATCH");
         assert!(!err.to_string().contains("secret"));
@@ -3537,8 +3535,8 @@ mod binding_generation_tests {
         let result = named_changes_except(&before, &after, &["resources", "operations"]);
         assert_eq!(result, json!({"added":["new"],"removed":["old"],"changed":["actor"]}));
         assert!(!result.to_string().contains("private"));
-        assert_eq!(named_changes_except(&json!({}), &after, &["resources", "operations"])["added"], json!(["actor","new"]));
-        assert_eq!(named_changes_except(&before, &json!({}), &["resources", "operations"])["removed"], json!(["actor","old"]));
+        assert_eq!(named_changes_except(&json!({}), &after, &["resources", "operations"])["added"], json!(["actor", "new"]));
+        assert_eq!(named_changes_except(&before, &json!({}), &["resources", "operations"])["removed"], json!(["actor", "old"]));
     }
 
     #[test]

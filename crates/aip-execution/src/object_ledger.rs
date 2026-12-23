@@ -237,7 +237,8 @@ impl ObjectLedger {
         let existing = tx
             .query_opt(&format!("SELECT kind FROM {} WHERE owner=$1 AND object_id=$2", self.ledger()), &[&owner, &object_id])
             .await?
-            .map(|row| row.try_get::<_, String>(0)).transpose()?;
+            .map(|row| row.try_get::<_, String>(0))
+            .transpose()?;
         if existing.as_deref().is_some_and(|kind| kind != "PUT") {
             return Err(Error::InvalidRequest);
         }
@@ -267,7 +268,12 @@ impl ObjectLedger {
     /// both consume the final object slot. The caller must retain a successful
     /// provider receipt for compensation if the transaction fails.
     pub async fn start_multipart_with<F, Fut>(
-        &self, client: &mut Client, owner: &str, object_id: &str, idle_secs: u64, create: F,
+        &self,
+        client: &mut Client,
+        owner: &str,
+        object_id: &str,
+        idle_secs: u64,
+        create: F,
     ) -> Result<Result<crate::objects::MultipartUpload, crate::objects::Error>, Error>
     where
         F: FnOnce() -> Fut,
@@ -286,7 +292,8 @@ impl ObjectLedger {
             }
             self.insert_multipart_in(&tx, owner, object_id, &upload.upload_id, idle).await?;
             Ok(Ok(upload))
-        }.await;
+        }
+        .await;
         finish(tx, result).await
     }
 
@@ -298,10 +305,11 @@ impl ObjectLedger {
     async fn admit_multipart_in(&self, tx: &Transaction<'_>, owner: &str, object_id: &str) -> Result<(), Error> {
         self.lock(tx, owner).await?;
         self.register_in(tx, owner).await?;
-        if tx.query_opt(
-            &format!("SELECT 1 FROM {} WHERE owner=$1 AND object_id=$2 FOR UPDATE", self.ledger()),
-            &[&owner, &object_id],
-        ).await?.is_some() {
+        if tx
+            .query_opt(&format!("SELECT 1 FROM {} WHERE owner=$1 AND object_id=$2 FOR UPDATE", self.ledger()), &[&owner, &object_id])
+            .await?
+            .is_some()
+        {
             return Err(Error::InvalidRequest);
         }
         self.check_quota(tx, owner, object_id, 0, true).await
@@ -392,7 +400,13 @@ impl ObjectLedger {
     /// Abort preserves the existing behavior for untracked uploads, but cannot
     /// settle a different upload's reservation.
     pub async fn multipart_effect<T, F, Fut>(
-        &self, client: &mut Client, owner: &str, object_id: &str, upload_id: &str, require_open: bool, effect: F,
+        &self,
+        client: &mut Client,
+        owner: &str,
+        object_id: &str,
+        upload_id: &str,
+        require_open: bool,
+        effect: F,
     ) -> Result<T, Error>
     where
         F: FnOnce() -> Fut,
@@ -496,9 +510,11 @@ impl ObjectLedger {
                     self.ledger()
                 ),
                 &[&owner, &object_id, &ttl],
-            ).await?;
+            )
+            .await?;
             Ok(())
-        }.await;
+        }
+        .await;
         finish(tx, result).await
     }
 
@@ -561,11 +577,13 @@ impl ObjectLedger {
             match effect().await {
                 None => Ok(false),
                 Some(Outcome::Stored(size)) => self.resolve_in(&tx, due, Some(checked_bytes(size)?)).await,
-                Some(Outcome::NotYetStored { hold_secs }) if due.state == State::Pending && !due.settling =>
-                    self.hold_in(&tx, due, checked_secs(hold_secs)?).await,
+                Some(Outcome::NotYetStored { hold_secs }) if due.state == State::Pending && !due.settling => {
+                    self.hold_in(&tx, due, checked_secs(hold_secs)?).await
+                }
                 Some(_) => self.resolve_in(&tx, due, None).await,
             }
-        }.await;
+        }
+        .await;
         finish(tx, result).await
     }
 
@@ -588,7 +606,8 @@ impl ObjectLedger {
                 Some(hold) => self.hold_in(&tx, due, hold).await,
                 None => self.resolve_in(&tx, due, size).await,
             }
-        }.await;
+        }
+        .await;
         finish(tx, result).await
     }
 
@@ -643,10 +662,7 @@ impl ObjectLedger {
     pub async fn usage(&self, client: &Client, owner: &str) -> Result<Usage, Error> {
         // PostgreSQL SUM(bigint) is numeric. Observed objects may exceed the
         // configured ceiling and even i64::MAX in aggregate.
-        let row = client.query_one(
-            &format!("SELECT COALESCE(sum(bytes),0)::text,count(*) FROM {} WHERE owner=$1", self.ledger()),
-            &[&owner],
-        ).await?;
+        let row = client.query_one(&format!("SELECT COALESCE(sum(bytes),0)::text,count(*) FROM {} WHERE owner=$1", self.ledger()), &[&owner]).await?;
         let bytes = row.try_get::<_, String>(0)?.parse::<u64>().map_err(|_| Error::InvalidRequest)?;
         let objects = u64::try_from(row.try_get::<_, i64>(1)?).map_err(|_| Error::InvalidRequest)?;
         Ok(Usage { bytes, objects })
@@ -667,7 +683,11 @@ impl ObjectLedger {
     /// An unsuccessful HEAD never modifies the ledger. The caller supplies
     /// a bounded provider operation which must not reenter this ledger.
     pub async fn adopt_observed_with<F, Fut>(
-        &self, client: &mut Client, owner: &str, object_id: &str, observe: F,
+        &self,
+        client: &mut Client,
+        owner: &str,
+        object_id: &str,
+        observe: F,
     ) -> Result<Result<Option<u64>, crate::objects::Error>, Error>
     where
         F: FnOnce() -> Fut,
@@ -682,7 +702,8 @@ impl ObjectLedger {
                 self.adopt_object_in(&tx, owner, object_id, bytes).await?;
             }
             Ok(observed)
-        }.await;
+        }
+        .await;
         finish(tx, result).await
     }
 
@@ -790,7 +811,16 @@ impl ObjectLedger {
                 &[&limit, &lease],
             )
             .await?;
-        rows.into_iter().map(|row| Ok(ScanTarget { owner: row.try_get(0)?, owner_prefix: row.try_get(1)?, continuation_token: row.try_get(2)?, lease_micros: row.try_get(3)? })).collect()
+        rows.into_iter()
+            .map(|row| {
+                Ok(ScanTarget {
+                    owner: row.try_get(0)?,
+                    owner_prefix: row.try_get(1)?,
+                    continuation_token: row.try_get(2)?,
+                    lease_micros: row.try_get(3)?,
+                })
+            })
+            .collect()
     }
 
     /// The owner's rows as they are now. Taken before a listing is requested and handed back to `apply_scan_page`, which
@@ -800,11 +830,16 @@ impl ObjectLedger {
     }
 
     async fn snapshot_scan(&self, client: &Client, owner: &str) -> Result<ScanSnapshot, Error> {
-        let rows = client.query(&format!("SELECT object_id,state,bytes,version,(extract(epoch FROM created_at)*1000000)::bigint FROM {} WHERE owner=$1", self.ledger()), &[&owner]).await?;
-        let mut snapshot = ScanSnapshot {
-            rows: HashMap::with_capacity(rows.len()),
-            created: HashMap::with_capacity(rows.len()),
-        };
+        let rows = client
+            .query(
+                &format!(
+                    "SELECT object_id,state,bytes,version,(extract(epoch FROM created_at)*1000000)::bigint FROM {} WHERE owner=$1",
+                    self.ledger()
+                ),
+                &[&owner],
+            )
+            .await?;
+        let mut snapshot = ScanSnapshot { rows: HashMap::with_capacity(rows.len()), created: HashMap::with_capacity(rows.len()) };
         for row in rows {
             let id: String = row.try_get(0)?;
             let state = State::parse(&row.try_get::<_, String>(1)?).ok_or(Error::InvalidRequest)?;
@@ -895,19 +930,27 @@ impl ObjectLedger {
         // Successful, unfinished owners resume after their persisted delay.
         // Failed owners retain the lease for backoff. Never clear a newer claim.
         for cursor in cursors.iter().filter(|cursor| !cursor.done) {
-            client.execute(
-                &format!("UPDATE {} SET lease_until=NULL WHERE owner=$1 AND (extract(epoch FROM lease_until)*1000000)::bigint=$2", self.owners()),
-                &[&cursor.target.owner, &cursor.target.lease_micros],
-            ).await?;
+            client
+                .execute(
+                    &format!("UPDATE {} SET lease_until=NULL WHERE owner=$1 AND (extract(epoch FROM lease_until)*1000000)::bigint=$2", self.owners()),
+                    &[&cursor.target.owner, &cursor.target.lease_micros],
+                )
+                .await?;
         }
         Ok(report)
     }
 
     #[allow(clippy::too_many_arguments)]
     async fn apply_claimed_scan_page(
-        &self, client: &mut Client, target: &ScanTarget, requested_token: Option<&str>,
-        before: &ScanSnapshot, items: &[(String, u64)], next_token: Option<&str>,
-        rescan_interval_secs: u64, page_delay_secs: u64,
+        &self,
+        client: &mut Client,
+        target: &ScanTarget,
+        requested_token: Option<&str>,
+        before: &ScanSnapshot,
+        items: &[(String, u64)],
+        next_token: Option<&str>,
+        rescan_interval_secs: u64,
+        page_delay_secs: u64,
     ) -> Result<ScanPageReport, Error> {
         if next_token.is_some() && next_token == requested_token {
             return Err(Error::InvalidRequest);
@@ -915,8 +958,18 @@ impl ObjectLedger {
         let rescan = checked_secs(rescan_interval_secs)?;
         let delay = checked_secs(page_delay_secs)?;
         let tx = client.transaction().await?;
-        let result = self.apply_scan_page_in(&tx, &target.owner, &before.rows, items, next_token, rescan, delay,
-            Some((target.lease_micros, requested_token, &before.created))).await;
+        let result = self
+            .apply_scan_page_in(
+                &tx,
+                &target.owner,
+                &before.rows,
+                items,
+                next_token,
+                rescan,
+                delay,
+                Some((target.lease_micros, requested_token, &before.created)),
+            )
+            .await;
         finish(tx, result).await
     }
 

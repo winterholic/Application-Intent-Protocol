@@ -412,21 +412,20 @@ impl Store {
                 &[&state, &operation, &limit],
             )
             .await?;
-        rows
-            .into_iter()
+        rows.into_iter()
             .map(|row| {
                 let summary = RunSummary {
-                id: row.try_get::<_, Uuid>(0)?.to_string(),
-                owner: row.try_get(1)?,
-                operation: row.try_get(2)?,
-                key: row.try_get(3)?,
-                state: row.try_get(4)?,
-                attempt: row.try_get(5)?,
-                max_attempts: row.try_get(6)?,
-                error: row.try_get(7)?,
-                created_at: row.try_get(8)?,
-                result_expires_at: row.try_get(9)?,
-                redrivable: row.try_get(10)?,
+                    id: row.try_get::<_, Uuid>(0)?.to_string(),
+                    owner: row.try_get(1)?,
+                    operation: row.try_get(2)?,
+                    key: row.try_get(3)?,
+                    state: row.try_get(4)?,
+                    attempt: row.try_get(5)?,
+                    max_attempts: row.try_get(6)?,
+                    error: row.try_get(7)?,
+                    created_at: row.try_get(8)?,
+                    result_expires_at: row.try_get(9)?,
+                    redrivable: row.try_get(10)?,
                 };
                 // Keep invalid retry policy visible to operators, with redrivable=false.
                 if !STATES.contains(&summary.state.as_str()) || summary.attempt < 0 {
@@ -659,9 +658,7 @@ impl Lease {
             run_deadline: row.try_get(12)?,
             trace_id: row.try_get(13)?,
         };
-        if lease.epoch <= 0 || lease.actor <= 0 || !(1..=MAX_ATTEMPTS).contains(&lease.attempt)
-            || lease.worker.is_empty() || lease.owner.is_empty()
-        {
+        if lease.epoch <= 0 || lease.actor <= 0 || !(1..=MAX_ATTEMPTS).contains(&lease.attempt) || lease.worker.is_empty() || lease.owner.is_empty() {
             return Err(Error::Database("invalid persisted job lease".into()));
         }
         Ok(lease)

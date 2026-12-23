@@ -223,8 +223,11 @@ pub(crate) fn bundle(rt: &Runtime) -> Result<String> {
 
 async fn guard(db: &tokio_postgres::Transaction<'_>, rt: &Runtime, grant: &DurablePrincipal) -> Result<()> {
     let fence = rt.deployment.as_ref().ok_or("WIRE.NOT_AVAILABLE")?;
-    match tokio::time::timeout(crate::server::DB_PREFLIGHT_TIMEOUT, rt.authenticator.as_ref().ok_or("WIRE.UNAUTHENTICATED")?.verify_durable_in(grant, db))
-        .await
+    match tokio::time::timeout(
+        crate::server::DB_PREFLIGHT_TIMEOUT,
+        rt.authenticator.as_ref().ok_or("WIRE.UNAUTHENTICATED")?.verify_durable_in(grant, db),
+    )
+    .await
     {
         Ok(Ok(())) => {}
         Ok(Err(crate::auth::AuthError::Unavailable)) | Err(_) => return Err("WIRE.DB_UNAVAILABLE"),
@@ -444,7 +447,8 @@ async fn put_file(
         db.query_one(&format!("SELECT floor(extract(epoch FROM run_deadline))::bigint+86400 FROM {s}.aip_jobs WHERE id=$1"), &[&lease.run_id])
             .await
             .map_err(db_error)?
-            .try_get(0).map_err(db_error)?
+            .try_get(0)
+            .map_err(db_error)?
     } else {
         db.query_one(&format!("SELECT COALESCE((SELECT floor(extract(epoch FROM expires_at))::bigint FROM {s}.aip_files WHERE owner=$1 AND bucket=$2 AND name=$3 AND object_key=$4),floor(extract(epoch FROM clock_timestamp()))::bigint+86400)"),&[&owner,&bucket,&name,&object_key]).await.map_err(db_error)?.try_get(0).map_err(db_error)?
     };
@@ -494,11 +498,17 @@ async fn submit(
         .query_one(&format!("SELECT count(*) FROM {s}.aip_jobs WHERE owner=$1 AND state IN ('QUEUED','RUNNING','CANCEL_REQUESTED')"), &[&owner])
         .await
         .map_err(db_error)?
-        .try_get(0).map_err(db_error)?;
+        .try_get(0)
+        .map_err(db_error)?;
     let contract = spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire);
     let deployment = &rt.deployment.as_ref().unwrap().expected_digest;
     let replay:bool=db.query_one(&format!("SELECT EXISTS(SELECT 1 FROM {s}.aip_jobs WHERE owner=$1 AND operation=$2 AND idempotency_key=$3 AND contract_digest=$4 AND deployment_digest=$5)"),&[&owner,&name,&key,&contract,&deployment]).await.map_err(db_error)?.try_get(0).map_err(db_error)?;
-    let total: i64 = db.query_one(&format!("SELECT count(*) FROM {s}.aip_jobs WHERE owner=$1"), &[&owner]).await.map_err(db_error)?.try_get(0).map_err(db_error)?;
+    let total: i64 = db
+        .query_one(&format!("SELECT count(*) FROM {s}.aip_jobs WHERE owner=$1"), &[&owner])
+        .await
+        .map_err(db_error)?
+        .try_get(0)
+        .map_err(db_error)?;
     if active < 0 || total < active || (replay && total == 0) {
         return Err("WIRE.DB_UNAVAILABLE");
     }
@@ -521,7 +531,8 @@ async fn submit(
             )
             .await
             .map_err(db_error)?
-            .try_get(0).map_err(db_error)?;
+            .try_get(0)
+            .map_err(db_error)?;
         let incoming = serde_json::to_vec(input).map_or(i64::MAX, |bytes| bytes.len() as i64);
         if retained < 0 {
             return Err("WIRE.DB_UNAVAILABLE");
@@ -787,7 +798,8 @@ async fn relay_messages(rt: &Runtime, facts: &Value, wire: IdWire, worker: &str,
                 }
             }
             Ok(())
-        }.await;
+        }
+        .await;
         if let Err(code) = route_result {
             eprintln!("{}", json!({"event":"message_route_failed","queue":handler.queue,"code":code}));
         }
@@ -965,9 +977,7 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
                 // An idempotent enqueue may return an existing terminal run.
                 // Use the same conservative projection as status; an enqueue
                 // replay is not independent proof of a successful effect.
-                if matches!(run.state.as_str(), "FAILED" | "CANCELLED" | "SUCCEEDED")
-                    && run_has_unsettled_effect(&tx, s, &run.id, &owner).await?
-                {
+                if matches!(run.state.as_str(), "FAILED" | "CANCELLED" | "SUCCEEDED") && run_has_unsettled_effect(&tx, s, &run.id, &owner).await? {
                     crate::relational_jobs::project_unsettled_run(&mut run, false);
                 }
                 json!({"ok":true,"run":run})
@@ -1007,8 +1017,7 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
                     let mut run = if path == "/jobs/cancel" { store.cancel(&tx, id, &owner).await } else { store.status(&tx, id, &owner).await }
                         .map_err(store_error)?
                         .ok_or("WIRE.NOT_FOUND")?;
-                    if matches!(run.state.as_str(), "FAILED" | "CANCELLED" | "SUCCEEDED")
-                        && run_has_unsettled_effect(&tx, s, &run.id, &owner).await?
+                    if matches!(run.state.as_str(), "FAILED" | "CANCELLED" | "SUCCEEDED") && run_has_unsettled_effect(&tx, s, &run.id, &owner).await?
                     {
                         // cancel() holds the row lock through this transaction.
                         // A queued retry may have retained an unresolved effect.
@@ -1122,7 +1131,13 @@ async fn collect_expired(db: &mut Client, s: &str, sweep: &Sweep<'_>) -> Result<
     let tx = db.transaction().await.map_err(db_error)?;
     tx.batch_execute("SET LOCAL lock_timeout='2s'; SET LOCAL statement_timeout='5s'").await.map_err(db_error)?;
     tx.query_one("SELECT pg_advisory_xact_lock_shared(1095323725,hashtext($1))", &[&s]).await.map_err(db_error)?;
-    if !tx.query_one("SELECT pg_try_advisory_xact_lock(1095323726,hashtext($1))", &[&s]).await.map_err(db_error)?.try_get::<_, bool>(0).map_err(db_error)? {
+    if !tx
+        .query_one("SELECT pg_try_advisory_xact_lock(1095323726,hashtext($1))", &[&s])
+        .await
+        .map_err(db_error)?
+        .try_get::<_, bool>(0)
+        .map_err(db_error)?
+    {
         return Ok(());
     }
     Store::new(s).map_err(store_error)?.expire_payloads(&tx).await.map_err(store_error)?;
@@ -1922,7 +1937,7 @@ async fn settle_attempt(
                         }))
                     };
                     decode().unwrap_or_else(|_| json!({"unavailable":true}))
-                },
+                }
                 Ok(None) => json!({"missing":true}),
                 Err(_) => json!({"unavailable":true}),
             };
@@ -2366,12 +2381,10 @@ impl Host {
                     .map_err(db_error)?
                     .publish_in(&tx, &self.lease.owner, name, &key, input["payload"].clone())
                     .await
-                    .map_err(|e| {
-                        match e {
-                            aip_execution::events::Error::IdempotencyConflict => "WIRE.IDEMPOTENCY_MISMATCH",
-                            aip_execution::events::Error::Database(_) => "WIRE.DB_UNAVAILABLE",
-                            _ => "WIRE.EVENT_INVALID",
-                        }
+                    .map_err(|e| match e {
+                        aip_execution::events::Error::IdempotencyConflict => "WIRE.IDEMPOTENCY_MISMATCH",
+                        aip_execution::events::Error::Database(_) => "WIRE.DB_UNAVAILABLE",
+                        _ => "WIRE.EVENT_INVALID",
                     })?;
                 json!({"cursor":cursor})
             }
@@ -2514,7 +2527,9 @@ impl Host {
                     Err(_) => Err(Reject { code: "WIRE.WORKER_FAILED", msg: "nested worker 실행 실패".into() }),
                 };
                 if let Err(error) = &out {
-                    if let Some(code) = crate::relational_jobs::nested_recovery_error(&self.facts["operations"][name], error.code, prior_nested_uncertain) {
+                    if let Some(code) =
+                        crate::relational_jobs::nested_recovery_error(&self.facts["operations"][name], error.code, prior_nested_uncertain)
+                    {
                         return Err(code);
                     }
                 }
@@ -2702,7 +2717,9 @@ mod safety_tests {
         assert_eq!(check_file_quota(100, cap, Some(true), 1), Ok(()));
         assert_eq!(check_file_quota(100, cap, Some(false), 0), Err("WIRE.QUOTA_EXCEEDED"));
         assert_eq!(check_file_quota(1, i64::MAX, Some(false), 1), Err("WIRE.QUOTA_EXCEEDED"));
-        for (count, bytes, replay, size) in [(-1, 0, None, 1), (0, -1, None, 1), (0, 1, None, 1), (1, 0, None, 1), (0, 0, Some(true), 1), (0, 0, None, -1)] {
+        for (count, bytes, replay, size) in
+            [(-1, 0, None, 1), (0, -1, None, 1), (0, 1, None, 1), (1, 0, None, 1), (0, 0, Some(true), 1), (0, 0, None, -1)]
+        {
             assert_eq!(check_file_quota(count, bytes, replay, size), Err("WIRE.DB_UNAVAILABLE"));
         }
     }
@@ -2852,14 +2869,14 @@ mod safety_tests {
         assert!(!OutcomeExpectation::cancelled(None).matches(&row, &next).unwrap());
         // A terminal-looking row that still has a lease deadline is not an
         // exact receipt of the settlement UPDATE.
-        db.execute(
-            &format!("UPDATE {s}.aip_jobs SET lease_until=clock_timestamp() WHERE id=$1"),
-            &[&next.run_id],
-        ).await.unwrap();
-        let row = db.query_one(
-            &format!("SELECT state,lease_epoch,attempt,lease_owner,output,error,lease_until IS NULL FROM {s}.aip_jobs WHERE id=$1 AND owner=$2"),
-            &[&next.run_id, &next.owner],
-        ).await.unwrap();
+        db.execute(&format!("UPDATE {s}.aip_jobs SET lease_until=clock_timestamp() WHERE id=$1"), &[&next.run_id]).await.unwrap();
+        let row = db
+            .query_one(
+                &format!("SELECT state,lease_epoch,attempt,lease_owner,output,error,lease_until IS NULL FROM {s}.aip_jobs WHERE id=$1 AND owner=$2"),
+                &[&next.run_id, &next.owner],
+            )
+            .await
+            .unwrap();
         assert!(!expected.matches(&row, &next).unwrap());
         db.batch_execute(&format!("DROP SCHEMA {s} CASCADE")).await.unwrap();
     }
@@ -2868,13 +2885,35 @@ mod safety_tests {
     async fn queued_cancellation_with_unsettled_effect_is_persisted_as_failure() {
         let s = format!("aip_job_queued_cancel_{}", std::process::id());
         let mut db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
-        db.batch_execute(&format!("CREATE SCHEMA {s}; {}; CREATE TABLE {s}.aip_effects (run_id uuid NOT NULL,state text NOT NULL,result jsonb)", aip_execution::ddl(&s).unwrap())).await.unwrap();
+        db.batch_execute(&format!(
+            "CREATE SCHEMA {s}; {}; CREATE TABLE {s}.aip_effects (run_id uuid NOT NULL,state text NOT NULL,result jsonb)",
+            aip_execution::ddl(&s).unwrap()
+        ))
+        .await
+        .unwrap();
         let store = Store::new(&s).unwrap();
-        let run = store.enqueue(&*db, NewRun {
-            owner: "owner".into(), actor: 1, grant: json!({"scope":"test"}), operation: "probe".into(),
-            contract: "c".into(), deployment: "d".into(), implementation: "i".into(), input: json!({}),
-            key: "cancel".into(), timeout_ms: 10000, max_attempts: 2, ttl_ms: 10000, delay_ms: 60000, trace_id: None,
-        }).await.unwrap();
+        let run = store
+            .enqueue(
+                &*db,
+                NewRun {
+                    owner: "owner".into(),
+                    actor: 1,
+                    grant: json!({"scope":"test"}),
+                    operation: "probe".into(),
+                    contract: "c".into(),
+                    deployment: "d".into(),
+                    implementation: "i".into(),
+                    input: json!({}),
+                    key: "cancel".into(),
+                    timeout_ms: 10000,
+                    max_attempts: 2,
+                    ttl_ms: 10000,
+                    delay_ms: 60000,
+                    trace_id: None,
+                },
+            )
+            .await
+            .unwrap();
         db.execute(&format!("INSERT INTO {s}.aip_effects(run_id,state) VALUES($1::text::uuid,'UNKNOWN')"), &[&run.id]).await.unwrap();
         let tx = db.transaction().await.unwrap();
         assert_eq!(store.cancel(&tx, &run.id, "owner").await.unwrap().unwrap().state, "CANCELLED");
@@ -2936,7 +2975,9 @@ mod safety_tests {
             drop(victim);
             let row = db
                 .query_one(
-                    &format!("SELECT state,lease_epoch,attempt,lease_owner,output,error,lease_until IS NULL FROM {s}.aip_jobs WHERE id=$1 AND owner=$2"),
+                    &format!(
+                        "SELECT state,lease_epoch,attempt,lease_owner,output,error,lease_until IS NULL FROM {s}.aip_jobs WHERE id=$1 AND owner=$2"
+                    ),
                     &[&lease.run_id, &lease.owner],
                 )
                 .await
@@ -2950,7 +2991,9 @@ mod safety_tests {
             }
             let row = db
                 .query_one(
-                    &format!("SELECT state,lease_epoch,attempt,lease_owner,output,error,lease_until IS NULL FROM {s}.aip_jobs WHERE id=$1 AND owner=$2"),
+                    &format!(
+                        "SELECT state,lease_epoch,attempt,lease_owner,output,error,lease_until IS NULL FROM {s}.aip_jobs WHERE id=$1 AND owner=$2"
+                    ),
                     &[&lease.run_id, &lease.owner],
                 )
                 .await
@@ -3267,10 +3310,7 @@ mod safety_tests {
         locked.query_one(&format!("SELECT id FROM {s}.aip_jobs WHERE idempotency_key='expired' FOR UPDATE"), &[]).await.unwrap();
         collect_expired(&mut db, &s, &Sweep { messages: false, retention: Default::default(), handled_topics: &[], events: false }).await.unwrap();
         let retained: Option<Value> = db
-            .query_one(
-                &format!("SELECT e.result FROM {s}.aip_effects e JOIN {s}.aip_jobs j ON e.run_id=j.id WHERE j.idempotency_key='expired'"),
-                &[],
-            )
+            .query_one(&format!("SELECT e.result FROM {s}.aip_effects e JOIN {s}.aip_jobs j ON e.run_id=j.id WHERE j.idempotency_key='expired'"), &[])
             .await
             .unwrap()
             .get(0);

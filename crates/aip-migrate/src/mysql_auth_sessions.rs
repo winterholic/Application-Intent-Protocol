@@ -282,7 +282,10 @@ impl MysqlAuthSessions {
     pub async fn is_active_locked(&self, tx: &mut mysql_async::Transaction<'_>, family: &str, subject: &str) -> Result<bool, Error> {
         let row: Option<(String, String, bool)> = tx
             .exec_first(
-                format!("SELECT family, subject, revoked_at IS NULL AND absolute_expires_at > UTC_TIMESTAMP(6) FROM {} WHERE family = ? FOR UPDATE", self.sessions()),
+                format!(
+                    "SELECT family, subject, revoked_at IS NULL AND absolute_expires_at > UTC_TIMESTAMP(6) FROM {} WHERE family = ? FOR UPDATE",
+                    self.sessions()
+                ),
                 (family,),
             )
             .await

@@ -59,10 +59,7 @@ struct WebhookSender {
 /// ID would bind bytes different from the actual received header.
 #[doc(hidden)]
 pub fn valid_webhook_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 256
-        && id.trim() == id
-        && id.bytes().all(|byte| (b' '..=b'~').contains(&byte))
+    !id.is_empty() && id.len() <= 256 && id.trim() == id && id.bytes().all(|byte| (b' '..=b'~').contains(&byte))
 }
 
 /// `base64(HMAC-SHA256(secret, "{id}.{timestamp}.{body}"))`, the Standard Webhooks v1 signature.
@@ -395,11 +392,11 @@ impl Broker {
                 remaining_webhook_budget(config.timeout, started.elapsed())?.min(DNS_TIMEOUT),
                 tokio::net::lookup_host((domain, port)),
             )
-                .await
-                .map_err(|_| Error::DestinationRejected)?
-                .map_err(|_| Error::DestinationRejected)?
-                .take(33)
-                .collect(),
+            .await
+            .map_err(|_| Error::DestinationRejected)?
+            .map_err(|_| Error::DestinationRejected)?
+            .take(33)
+            .collect(),
             None => return Err(Error::DestinationRejected),
         };
         if resolved.len() > 32 {
@@ -908,9 +905,7 @@ fn parse_retry_after(value: &HeaderValue) -> Option<u64> {
     }
     // Delta-seconds may exceed u64. Clamp without overflow, after checking
     // every byte is a digit. HTTP-date remains outside the current contract.
-    Some(digits.iter().fold(0_u64, |seconds, digit| {
-        (seconds * 10 + u64::from(*digit - b'0')).min(MAX_RETRY_AFTER_SECONDS)
-    }))
+    Some(digits.iter().fold(0_u64, |seconds, digit| (seconds * 10 + u64::from(*digit - b'0')).min(MAX_RETRY_AFTER_SECONDS)))
 }
 
 pub(crate) fn is_public_address(ip: IpAddr) -> bool {
@@ -977,10 +972,7 @@ mod breaker_tests {
     #[test]
     fn malformed_local_request_is_not_a_dispatched_effect() {
         let client = Client::new();
-        for request in [
-            client.post("not a URL"),
-            client.post("http://127.0.0.1:1/").header("x-test", "bad\nvalue"),
-        ] {
+        for request in [client.post("not a URL"), client.post("http://127.0.0.1:1/").header("x-test", "bad\nvalue")] {
             assert!(matches!(build_outbound_request(request), Err(Error::NotSent)));
         }
         let request = build_outbound_request(client.post("http://127.0.0.1:1/").body("payload")).unwrap();
@@ -1077,10 +1069,17 @@ mod breaker_tests {
     #[test]
     fn retry_after_requires_one_decimal_delta_and_clamps_without_overflow() {
         for (value, expected) in [
-            ("0", Some(0)), ("00060", Some(60)), ("3600", Some(3600)),
-            ("3601", Some(3600)), ("184467440737095516160000", Some(3600)),
-            ("", None), ("+5", None), ("-5", None), ("1.5", None),
-            ("5, 10", None), ("Wed, 21 Oct 2015 07:28:00 GMT", None),
+            ("0", Some(0)),
+            ("00060", Some(60)),
+            ("3600", Some(3600)),
+            ("3601", Some(3600)),
+            ("184467440737095516160000", Some(3600)),
+            ("", None),
+            ("+5", None),
+            ("-5", None),
+            ("1.5", None),
+            ("5, 10", None),
+            ("Wed, 21 Oct 2015 07:28:00 GMT", None),
             ("999999999999999999999x", None),
         ] {
             let mut headers = reqwest::header::HeaderMap::new();
@@ -1111,10 +1110,9 @@ mod breaker_tests {
             refresh: tokio::sync::Mutex::new(()),
             timeout: Duration::from_secs(1),
         };
-        let token = |header: &'static str| Arc::new(CachedToken {
-            header: HeaderValue::from_static(header),
-            expires: Instant::now() + Duration::from_secs(60),
-        });
+        let token = |header: &'static str| {
+            Arc::new(CachedToken { header: HeaderValue::from_static(header), expires: Instant::now() + Duration::from_secs(60) })
+        };
         let old = token("Bearer old");
         let reissued = token("Bearer old");
         *oauth.cached.lock().unwrap() = Some(Arc::clone(&reissued));

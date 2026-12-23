@@ -260,15 +260,11 @@ impl Lookup<'_> {
 // The private semaphore wait and connection handshake share one budget.
 // Tokio may return a ready value at the deadline; reject it rather than
 // handing an already-expired connection to authentication.
-async fn before_lookup_deadline<T, E>(
-    deadline: tokio::time::Instant,
-    future: impl Future<Output = Result<T, E>>,
-) -> Result<T, AuthError> {
+async fn before_lookup_deadline<T, E>(deadline: tokio::time::Instant, future: impl Future<Output = Result<T, E>>) -> Result<T, AuthError> {
     if tokio::time::Instant::now() >= deadline {
         return Err(AuthError::Unavailable);
     }
-    let value = tokio::time::timeout_at(deadline, future).await
-        .map_err(|_| AuthError::Unavailable)?.map_err(|_| AuthError::Unavailable)?;
+    let value = tokio::time::timeout_at(deadline, future).await.map_err(|_| AuthError::Unavailable)?.map_err(|_| AuthError::Unavailable)?;
     if tokio::time::Instant::now() >= deadline {
         return Err(AuthError::Unavailable);
     }
@@ -398,12 +394,14 @@ async fn read_stamped_jwks(path: &std::path::Path) -> Result<(Vec<u8>, FileStamp
         (&mut file).take((MAX_JWKS_BYTES + 1) as u64).read_to_end(&mut bytes).await.map_err(|_| AuthError::Unavailable)?;
         let after = file.metadata().await.map_err(|_| AuthError::Unavailable)?;
         let current = tokio::fs::metadata(path).await.map_err(|_| AuthError::Unavailable)?;
-        if bytes.len() > MAX_JWKS_BYTES || bytes.len() as u64 != before.len()
-            || stamp_of(&after) != Some(stamp) || stamp_of(&current) != Some(stamp) {
+        if bytes.len() > MAX_JWKS_BYTES || bytes.len() as u64 != before.len() || stamp_of(&after) != Some(stamp) || stamp_of(&current) != Some(stamp)
+        {
             return Err(AuthError::Unavailable);
         }
         Ok((bytes, stamp))
-    }).await.map_err(|_| AuthError::Unavailable)?
+    })
+    .await
+    .map_err(|_| AuthError::Unavailable)?
 }
 
 async fn read_jwks(source: &JwksSource, http: &reqwest::Client) -> Result<Vec<u8>, AuthError> {
@@ -554,13 +552,7 @@ impl AuthenticatorImpl {
             db_url,
             schema,
             http,
-            keys: Mutex::new(KeyState {
-                keys,
-                loaded: now,
-                last_attempt: None,
-                failed_until: None,
-                file_stamp: loaded_stamp,
-            }),
+            keys: Mutex::new(KeyState { keys, loaded: now, last_attempt: None, failed_until: None, file_stamp: loaded_stamp }),
             refresh: Mutex::new(()),
             lookups: tokio::sync::Semaphore::new(MAX_LOOKUP_CONNECTIONS),
             pool: std::sync::OnceLock::new(),
@@ -595,8 +587,10 @@ impl AuthenticatorImpl {
         // Observe the file after acquiring the cache lock, not before
         // waiting behind another reload that may have installed new keys.
         let stamp = tokio::time::timeout(REMOTE_TIMEOUT, tokio::fs::metadata(path))
-            .await.map_err(|_| AuthError::Unavailable)?
-            .ok().and_then(|metadata| if metadata.is_file() { stamp_of(&metadata) } else { None });
+            .await
+            .map_err(|_| AuthError::Unavailable)?
+            .ok()
+            .and_then(|metadata| if metadata.is_file() { stamp_of(&metadata) } else { None });
         if stamp.is_none() || stamp != state.file_stamp {
             let (bytes, loaded_stamp) = read_stamped_jwks(path).await?;
             let fresh = parse_jwks(&bytes)?;
@@ -680,7 +674,10 @@ impl AuthenticatorImpl {
         {
             return Err(AuthError::Invalid);
         }
-        let kid = header.kid.as_deref().filter(|kid| !kid.is_empty() && kid.len() <= 128 && !kid.bytes().any(|b| b.is_ascii_control()))
+        let kid = header
+            .kid
+            .as_deref()
+            .filter(|kid| !kid.is_empty() && kid.len() <= 128 && !kid.bytes().any(|b| b.is_ascii_control()))
             .ok_or(AuthError::Invalid)?;
         let key = self.key_for(kid).await?;
         let mut validation = Validation::new(Algorithm::RS256);
@@ -908,7 +905,10 @@ impl AuthenticatorImpl {
     }
 
     fn session_from_principal_row(
-        &self, row: &tokio_postgres::Row, claims: &VerifiedClaims, expected_actor: Option<i64>,
+        &self,
+        row: &tokio_postgres::Row,
+        claims: &VerifiedClaims,
+        expected_actor: Option<i64>,
     ) -> Result<spike_v6_transport::auth::Session, AuthError> {
         let actor_id: i64 = row.try_get(0).map_err(|_| AuthError::Unavailable)?;
         let enabled: bool = row.try_get(1).map_err(|_| AuthError::Unavailable)?;
@@ -962,7 +962,9 @@ impl AuthenticatorImpl {
     }
 
     async fn verify_durable_in_transaction(
-        &self, grant: &spike_v6_transport::auth::DurablePrincipal, tx: &tokio_postgres::Transaction<'_>,
+        &self,
+        grant: &spike_v6_transport::auth::DurablePrincipal,
+        tx: &tokio_postgres::Transaction<'_>,
     ) -> Result<(), AuthError> {
         self.validate_durable_grant(grant)?;
         // Keep the independent fresh observation for resource-backed actors
@@ -972,8 +974,11 @@ impl AuthenticatorImpl {
             return self.verify_durable_principal(grant).await;
         }
         let isolation: String = tokio::time::timeout(DB_TIMEOUT, tx.query_one("SHOW transaction_isolation", &[]))
-            .await.map_err(|_| AuthError::Unavailable)?.map_err(|_| AuthError::Unavailable)?
-            .try_get(0).map_err(|_| AuthError::Unavailable)?;
+            .await
+            .map_err(|_| AuthError::Unavailable)?
+            .map_err(|_| AuthError::Unavailable)?
+            .try_get(0)
+            .map_err(|_| AuthError::Unavailable)?;
         if isolation != "read committed" && isolation != "read uncommitted" {
             return self.verify_durable_principal(grant).await;
         }
@@ -981,7 +986,9 @@ impl AuthenticatorImpl {
     }
 
     async fn verify_durable_row(
-        &self, db: &impl tokio_postgres::GenericClient, grant: &spike_v6_transport::auth::DurablePrincipal,
+        &self,
+        db: &impl tokio_postgres::GenericClient,
+        grant: &spike_v6_transport::auth::DurablePrincipal,
     ) -> Result<(), AuthError> {
         let extra = self.actor_resource_sql.as_ref().map_or(String::new(), |sql| format!(",({sql})"));
         let sql = format!(
@@ -1091,9 +1098,11 @@ mod tests {
         assert_eq!(before_lookup_deadline(deadline, async { Ok::<_, ()>(42) }).await, Ok(42));
         assert_eq!(before_lookup_deadline(deadline, async { Err::<(), _>(()) }).await, Err(AuthError::Unavailable));
         let expired = tokio::time::Instant::now();
-        let result = before_lookup_deadline(expired, std::future::poll_fn(|_| -> std::task::Poll<Result<(), ()>> {
-            panic!("expired lookup step must not be dispatched")
-        })).await;
+        let result = before_lookup_deadline(
+            expired,
+            std::future::poll_fn(|_| -> std::task::Poll<Result<(), ()>> { panic!("expired lookup step must not be dispatched") }),
+        )
+        .await;
         assert_eq!(result, Err(AuthError::Unavailable));
         let deadline = tokio::time::Instant::now() + Duration::from_millis(10);
         let result = before_lookup_deadline(deadline, std::future::pending::<Result<(), ()>>()).await;
@@ -1168,7 +1177,9 @@ mod tests {
         assert!(matches!(parse_jwks(&serde_json::to_vec(&mixed).expect("serialize mixed JWKS fixture")), Err(AuthError::Unavailable)));
         mixed["keys"][1] = serde_json::json!({"kid":"other","kty":"EC","alg":"ES256","use":"sig"});
         assert!(parse_jwks(&serde_json::to_vec(&mixed).expect("serialize mixed JWKS fixture")).is_ok());
-        for malformed in [Value::Null, serde_json::json!("verify"), serde_json::json!([1]), serde_json::json!([""]), serde_json::json!(["verify","verify"])] {
+        for malformed in
+            [Value::Null, serde_json::json!("verify"), serde_json::json!([1]), serde_json::json!([""]), serde_json::json!(["verify", "verify"])]
+        {
             mixed["keys"][1]["key_ops"] = malformed;
             assert!(matches!(parse_jwks(&serde_json::to_vec(&mixed).expect("serialize mixed JWKS fixture")), Err(AuthError::Unavailable)));
         }
@@ -1404,7 +1415,11 @@ mod tests {
             "SET TRANSACTION ISOLATION LEVEL READ COMMITTED; CREATE SCHEMA {schema}; CREATE TABLE {schema}.aip_principals(issuer text,subject text,actor_id bigint,enabled boolean,min_iat bigint); INSERT INTO {schema}.aip_principals VALUES ('https://issuer.example','subject',42,true,0)"
         )).await.unwrap();
         let grant = spike_v6_transport::auth::DurablePrincipal {
-            issuer: "https://issuer.example".into(), subject: "subject".into(), actor_id: 42, issued_at: 1, min_iat: 0,
+            issuer: "https://issuer.example".into(),
+            subject: "subject".into(),
+            actor_id: 42,
+            issued_at: 1,
+            min_iat: 0,
         };
         assert!(auth.verify_durable_in_transaction(&grant, &tx).await.is_ok());
         let future = spike_v6_transport::auth::DurablePrincipal { issued_at: i64::MAX, ..grant.clone() };
@@ -1420,15 +1435,20 @@ mod tests {
         let jwks = dir.path().join("keys.json");
         std::fs::write(&jwks, valid_jwks()).unwrap();
         let config = Config {
-            issuer: "https://issuer.example".into(), audience: "aip-api".into(),
-            jwks: JwksSource::File { path: jwks }, provisioning: Default::default(),
+            issuer: "https://issuer.example".into(),
+            audience: "aip-api".into(),
+            jwks: JwksSource::File { path: jwks },
+            provisioning: Default::default(),
         };
         let mut auth = AuthenticatorImpl::new(config, "host=unused".into(), "aip_app".into()).await.unwrap();
         let db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
         let now = now_secs().unwrap();
         let mut claims = VerifiedClaims {
-            issuer: "https://issuer.example".into(), subject: "subject".into(),
-            issued_at: now, expires_at: now + 900, claims: Default::default(),
+            issuer: "https://issuer.example".into(),
+            subject: "subject".into(),
+            issued_at: now,
+            expires_at: now + 900,
+            claims: Default::default(),
         };
         let row = db.query_one("SELECT 42::bigint,true,0::bigint,NULL::text", &[]).await.unwrap();
         assert!(auth.session_from_principal_row(&row, &claims, Some(42)).is_ok());

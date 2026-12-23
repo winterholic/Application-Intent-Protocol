@@ -977,7 +977,6 @@ pub fn operation_descriptors(facts: &Value) -> Value {
     Value::Object(descriptors)
 }
 
-
 #[cfg(test)]
 mod callable_descriptor_tests {
     use super::*;
@@ -985,7 +984,7 @@ mod callable_descriptor_tests {
 
     #[test]
     fn callable_families_preserve_existing_descriptor_shapes() {
-        let fields = json!([["name","Text",[1,20]],["count","Int?",null],["enabled","Bool",null]]);
+        let fields = json!([["name", "Text", [1, 20]], ["count", "Int?", null], ["enabled", "Bool", null]]);
         let facts = json!({
             "resources":{"Item":{"extensions":{
                 "inspect":{"kind":"read","effect":"none","input":fields,"output":[]},
@@ -994,14 +993,18 @@ mod callable_descriptor_tests {
             }}},
             "operations":{"collect":{"kind":"job","effect":"managed","deadlineMs":1000,"input":fields,"output":[],"dependencies":{"worker":[]}}}
         });
-        let plain = json!({"name":{"type":"Text","nullable":false},"count":{"type":"Int","nullable":true},"enabled":{"type":"Bool","nullable":false}});
+        let plain =
+            json!({"name":{"type":"Text","nullable":false},"count":{"type":"Int","nullable":true},"enabled":{"type":"Bool","nullable":false}});
         let read = extension_descriptors(&facts);
         let write = write_extension_descriptors(&facts);
         let ops = operation_descriptors(&facts);
         assert_eq!(read, json!({"Item.inspect":{"input":plain,"output":{}}}));
         assert_eq!(write, json!({"Item.change":{"input":plain,"output":{},"access":["Item.mark"]}}));
         let mut ranged = plain;
-        ranged["name"]["range"] = json!([1,20]);
-        assert_eq!(ops, json!({"collect":{"lifetime":"durable","effect":"managed","deadlineMs":1000,"dependencies":{"worker":[]},"input":ranged,"output":{}}}));
+        ranged["name"]["range"] = json!([1, 20]);
+        assert_eq!(
+            ops,
+            json!({"collect":{"lifetime":"durable","effect":"managed","deadlineMs":1000,"dependencies":{"worker":[]},"input":ranged,"output":{}}})
+        );
     }
 }

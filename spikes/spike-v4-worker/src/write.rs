@@ -1281,16 +1281,14 @@ mod rejection_on_the_action_path_tests {
 
     #[tokio::test]
     async fn an_unknown_external_write_cannot_be_overridden_by_worker_done() {
-        for done in [
-            json!({"output":{}}),
-            json!({"error":{"code":"WIRE.EXTENSION_REJECTED","appCode":"OOS","message":"not applied"}}),
-        ] {
+        for done in [json!({"output":{}}), json!({"error":{"code":"WIRE.EXTENSION_REJECTED","appCode":"OOS","message":"not applied"}})] {
             let (result, seen) = run_with_access(
                 json!({"op":"redis","name":"cache","input":{"command":"set_nx_ex","value":"v","ttl_seconds":10}}),
                 done,
                 Some("WIRE.EFFECT_UNKNOWN"),
                 json!({"redis.cache":{}}),
-            ).await;
+            )
+            .await;
             assert_eq!(result.unwrap_err().code, "WIRE.EFFECT_UNKNOWN");
             assert_eq!(seen.len(), 1);
         }

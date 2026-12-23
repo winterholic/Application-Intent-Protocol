@@ -68,10 +68,10 @@ async fn invalid_ledger_cursor_cannot_acknowledge_a_publish_or_advance_the_strea
     let store = db.store();
     let payload = json!({"n":1});
     assert_eq!(store.publish(&mut db.client, "owner", "audit", "k1", payload.clone()).await.unwrap(), "1");
-    db.client.execute(
-        &format!("UPDATE {}.aip_event_keys SET cursor=99 WHERE owner='owner' AND stream='audit' AND idempotency_key='k1'", db.schema),
-        &[],
-    ).await.unwrap();
+    db.client
+        .execute(&format!("UPDATE {}.aip_event_keys SET cursor=99 WHERE owner='owner' AND stream='audit' AND idempotency_key='k1'", db.schema), &[])
+        .await
+        .unwrap();
     assert_eq!(store.publish(&mut db.client, "owner", "audit", "k1", payload).await.unwrap_err(), Error::InvalidEvent);
     let page = store.scan(&db.client, "owner", "audit", "0", 10).await.unwrap();
     assert_eq!(page.next_cursor, "1");
@@ -324,20 +324,24 @@ async fn impossible_retention_floor_is_not_reported_as_a_normal_expiry_or_repair
     let store = db.store();
     let payload = json!({"n":1});
     assert_eq!(store.publish(&mut db.client, "owner", "chat", "k1", payload.clone()).await.unwrap(), "1");
-    db.client.execute(
-        &format!("UPDATE {}.aip_event_streams SET retained_from=3 WHERE owner='owner' AND stream='chat'", db.schema), &[],
-    ).await.unwrap();
+    db.client
+        .execute(&format!("UPDATE {}.aip_event_streams SET retained_from=3 WHERE owner='owner' AND stream='chat'", db.schema), &[])
+        .await
+        .unwrap();
     assert_eq!(store.scan(&db.client, "owner", "chat", "0", 10).await.unwrap_err(), Error::InvalidEvent);
     assert_eq!(store.publish(&mut db.client, "owner", "chat", "k1", payload).await.unwrap_err(), Error::InvalidEvent);
     assert_eq!(store.publish(&mut db.client, "owner", "chat", "k2", json!({"n":2})).await.unwrap_err(), Error::InvalidEvent);
     assert_eq!(store.prune(&mut db.client, "owner", "chat", "1").await.unwrap_err(), Error::InvalidEvent);
-    let row = db.client.query_one(
-        &format!("SELECT head,retained_from FROM {}.aip_event_streams WHERE owner='owner' AND stream='chat'", db.schema), &[],
-    ).await.unwrap();
-    assert_eq!((row.get::<_,i64>(0),row.get::<_,i64>(1)), (1,3));
-    db.client.execute(
-        &format!("UPDATE {}.aip_event_streams SET retained_from=1 WHERE owner='owner' AND stream='chat'", db.schema), &[],
-    ).await.unwrap();
+    let row = db
+        .client
+        .query_one(&format!("SELECT head,retained_from FROM {}.aip_event_streams WHERE owner='owner' AND stream='chat'", db.schema), &[])
+        .await
+        .unwrap();
+    assert_eq!((row.get::<_, i64>(0), row.get::<_, i64>(1)), (1, 3));
+    db.client
+        .execute(&format!("UPDATE {}.aip_event_streams SET retained_from=1 WHERE owner='owner' AND stream='chat'", db.schema), &[])
+        .await
+        .unwrap();
     assert_eq!(store.scan(&db.client, "owner", "chat", "0", 10).await.unwrap().events.len(), 1);
     assert_eq!(store.publish(&mut db.client, "owner", "chat", "k2", json!({"n":2})).await.unwrap(), "2");
 }

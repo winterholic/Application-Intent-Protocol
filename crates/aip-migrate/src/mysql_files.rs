@@ -60,7 +60,11 @@ impl MysqlFileStore {
         expires_at: Option<i64>,
         object_key: &str,
     ) -> Result<ManagedFile, Error> {
-        if object_key.len() > 100 || !object_key.is_ascii() || object_key.chars().any(char::is_control) || expires_at.is_some_and(|at| !(-30_610_224_000..=253_402_300_799).contains(&at)) {
+        if object_key.len() > 100
+            || !object_key.is_ascii()
+            || object_key.chars().any(char::is_control)
+            || expires_at.is_some_and(|at| !(-30_610_224_000..=253_402_300_799).contains(&at))
+        {
             return Err(Error::InvalidFile);
         }
         if !valid_owner(owner) || !valid_component(bucket) || !valid_component(name) || !valid_media_type(media_type) || bytes.len() > MAX_FILE_BYTES
@@ -75,13 +79,15 @@ impl MysqlFileStore {
         if let Some(at) = expires_at {
             params.push(at.into());
         }
-        let inserted = conn.exec_drop(
-            format!(
-                "INSERT INTO {table} (handle, owner, bucket, name, media_type, content, object_key, expires_at, created_at) \
+        let inserted = conn
+            .exec_drop(
+                format!(
+                    "INSERT INTO {table} (handle, owner, bucket, name, media_type, content, object_key, expires_at, created_at) \
                  VALUES (?, ?, ?, ?, ?, ?, ?, {expiry}, UTC_TIMESTAMP(6))"
-            ),
-            params,
-        ).await;
+                ),
+                params,
+            )
+            .await;
         let handle = match inserted {
             Ok(()) => handle,
             Err(mysql_async::Error::Server(server)) if server.code == 1062 => {
@@ -94,8 +100,14 @@ impl MysqlFileStore {
                     )
                     .await.map_err(db)?;
                 let (existing, old_owner, old_bucket, old_name, old_key, old_type, old_bytes, old_expiry) = row.ok_or(Error::FileConflict)?;
-                if old_owner != owner || old_bucket != bucket || old_name != name || old_key != object_key
-                    || old_type != media_type || old_bytes.as_deref() != Some(bytes) || old_expiry != expires_at {
+                if old_owner != owner
+                    || old_bucket != bucket
+                    || old_name != name
+                    || old_key != object_key
+                    || old_type != media_type
+                    || old_bytes.as_deref() != Some(bytes)
+                    || old_expiry != expires_at
+                {
                     return Err(Error::FileConflict);
                 }
                 existing
@@ -131,8 +143,12 @@ impl MysqlFileStore {
             .map_err(db)?;
         row.map(|row| {
             let bytes = row.4.ok_or(Error::InvalidFile)?;
-            if !valid_component(&row.1) || !valid_component(&row.2) || !valid_media_type(&row.3)
-                || bytes.len() > MAX_FILE_BYTES || bucket.is_some_and(|expected| expected != row.1) {
+            if !valid_component(&row.1)
+                || !valid_component(&row.2)
+                || !valid_media_type(&row.3)
+                || bytes.len() > MAX_FILE_BYTES
+                || bucket.is_some_and(|expected| expected != row.1)
+            {
                 return Err(Error::InvalidFile);
             }
             Ok(ManagedFile {
@@ -271,4 +287,3 @@ fn valid_component(value: &str) -> bool {
         && value != ".."
         && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
-

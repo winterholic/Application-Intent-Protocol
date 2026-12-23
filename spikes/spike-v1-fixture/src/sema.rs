@@ -3758,7 +3758,7 @@ mod shared_identity_kind_tests {
 
 #[cfg(test)]
 mod extension_access_duplicate_tests {
-    use crate::{Form, load_str};
+    use crate::{load_str, Form};
 
     #[test]
     fn repeated_aggregate_access_is_not_silently_normalized() {

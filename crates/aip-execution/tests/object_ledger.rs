@@ -129,24 +129,27 @@ async fn multipart_start_admits_before_contacting_provider_and_rejects_existing_
     let ledger = db.ledger(100, 1);
     let key = ObjectKey::generate();
     let id = key.to_string();
-    let failed = ledger.start_multipart_with(&mut db.client, "alice", &id, 600, || async {
-        Err(ObjectError::Http("lost initiation reply".into()))
-    }).await.unwrap();
+    let failed = ledger
+        .start_multipart_with(&mut db.client, "alice", &id, 600, || async { Err(ObjectError::Http("lost initiation reply".into())) })
+        .await
+        .unwrap();
     assert!(failed.is_err());
     assert_eq!(ledger.usage(&db.client, "alice").await.unwrap().objects, 0);
     let upload = aip_execution::objects::MultipartUpload { key, upload_id: "up".into() };
-    let started = ledger.start_multipart_with(&mut db.client, "alice", &id, 600, || async {
-        Ok(upload.clone())
-    }).await.unwrap().unwrap();
+    let started = ledger.start_multipart_with(&mut db.client, "alice", &id, 600, || async { Ok(upload.clone()) }).await.unwrap().unwrap();
     assert_eq!(started, upload);
-    let duplicate = ledger.start_multipart_with(&mut db.client, "alice", &id, 600, || async {
-        panic!("existing key must not contact provider");
-    }).await;
+    let duplicate = ledger
+        .start_multipart_with(&mut db.client, "alice", &id, 600, || async {
+            panic!("existing key must not contact provider");
+        })
+        .await;
     assert!(matches!(duplicate, Err(Error::InvalidRequest)));
     let next = ObjectKey::generate().to_string();
-    let full = ledger.start_multipart_with(&mut db.client, "alice", &next, 600, || async {
-        panic!("quota rejection must not contact provider");
-    }).await;
+    let full = ledger
+        .start_multipart_with(&mut db.client, "alice", &next, 600, || async {
+            panic!("quota rejection must not contact provider");
+        })
+        .await;
     assert!(matches!(full, Err(Error::QuotaExceeded)));
     assert_eq!(ledger.usage(&db.client, "alice").await.unwrap(), Usage { bytes: 0, objects: 1 });
 }
@@ -162,20 +165,24 @@ async fn simultaneous_multipart_starts_call_provider_only_for_the_admitted_slot(
         let calls = calls.clone();
         tasks.push(tokio::spawn(async move {
             let (mut client, connection) = tokio_postgres::connect(DB, NoTls).await.unwrap();
-            tokio::spawn(async move { let _ = connection.await; });
+            tokio::spawn(async move {
+                let _ = connection.await;
+            });
             let key = ObjectKey::generate();
             let id = key.to_string();
-            ledger.start_multipart_with(&mut client, "alice", &id, 600, move || async move {
-                calls.fetch_add(1, Ordering::Relaxed);
-                Ok(aip_execution::objects::MultipartUpload { key, upload_id: "up".into() })
-            }).await
+            ledger
+                .start_multipart_with(&mut client, "alice", &id, 600, move || async move {
+                    calls.fetch_add(1, Ordering::Relaxed);
+                    Ok(aip_execution::objects::MultipartUpload { key, upload_id: "up".into() })
+                })
+                .await
         }));
     }
     let mut admitted = 0;
     for task in tasks {
         match task.await.unwrap() {
             Ok(Ok(_)) => admitted += 1,
-            Err(Error::QuotaExceeded) => {},
+            Err(Error::QuotaExceeded) => {}
             other => panic!("unexpected {other:?}"),
         }
     }
@@ -911,15 +918,18 @@ async fn scan_tick_rejects_cyclic_continuation_before_adopting_the_bad_page() {
     let mut db = Db::new().await;
     let ledger = db.ledger(1000 * MIB, 1000);
     ledger.register_owner(&mut db.client, "alice").await.unwrap();
-    let report = ledger.scan_tick(&mut db.client, &policy(5), |_, token, _| async move {
-        let next = match token.as_deref() {
-            None => "a",
-            Some("a") => "b",
-            Some("b") => "a",
-            _ => unreachable!("invalid continuation"),
-        };
-        Ok(ListPage { items: vec![(ObjectKey::generate(), 10)], skipped_keys: 0, next_token: Some(next.into()) })
-    }).await.unwrap();
+    let report = ledger
+        .scan_tick(&mut db.client, &policy(5), |_, token, _| async move {
+            let next = match token.as_deref() {
+                None => "a",
+                Some("a") => "b",
+                Some("b") => "a",
+                _ => unreachable!("invalid continuation"),
+            };
+            Ok(ListPage { items: vec![(ObjectKey::generate(), 10)], skipped_keys: 0, next_token: Some(next.into()) })
+        })
+        .await
+        .unwrap();
     assert_eq!(report.pages, 3);
     assert_eq!(report.owners_failed, 1);
     assert_eq!(report.owners_completed, 0);
@@ -993,23 +1003,30 @@ async fn scan_tick_rejects_page_after_its_owner_claim_is_replaced() {
     let ledger = db.ledger(1000 * MIB, 1000);
     ledger.register_owner(&mut db.client, "alice").await.unwrap();
     let (other, connection) = tokio_postgres::connect(DB, NoTls).await.unwrap();
-    tokio::spawn(async move { let _ = connection.await; });
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
     let other = Arc::new(tokio::sync::Mutex::new(other));
     let schema = db.schema.clone();
     let competing = ledger.clone();
-    let report = ledger.scan_tick(&mut db.client, &policy(1), move |target, _, _| {
-        let other = other.clone();
-        let schema = schema.clone();
-        let competing = competing.clone();
-        async move {
-            let mut conn = other.lock().await;
-            conn.batch_execute(&format!("UPDATE {schema}.aip_object_owners SET lease_until=clock_timestamp()-interval '1 second'")).await.unwrap();
-            let fresh = competing.claim_scan_targets(&mut conn, 1, 300).await.unwrap();
-            assert_eq!(fresh.len(), 1);
-            assert_ne!(fresh[0], target);
-            Ok(ListPage { items: vec![(ObjectKey::generate(), 99)], next_token: Some("stale".into()), skipped_keys: 0 })
-        }
-    }).await.unwrap();
+    let report = ledger
+        .scan_tick(&mut db.client, &policy(1), move |target, _, _| {
+            let other = other.clone();
+            let schema = schema.clone();
+            let competing = competing.clone();
+            async move {
+                let mut conn = other.lock().await;
+                conn.batch_execute(&format!("UPDATE {schema}.aip_object_owners SET lease_until=clock_timestamp()-interval '1 second'"))
+                    .await
+                    .unwrap();
+                let fresh = competing.claim_scan_targets(&mut conn, 1, 300).await.unwrap();
+                assert_eq!(fresh.len(), 1);
+                assert_ne!(fresh[0], target);
+                Ok(ListPage { items: vec![(ObjectKey::generate(), 99)], next_token: Some("stale".into()), skipped_keys: 0 })
+            }
+        })
+        .await
+        .unwrap();
     assert_eq!(report.owners_failed, 1);
     assert_eq!(report.rows.adopted, 0);
     assert_eq!(db.owner_token("alice").await, None);
@@ -1025,29 +1042,34 @@ async fn scan_tick_cannot_overwrite_a_recreated_object_with_the_same_version() {
     let id = key.to_string();
     ledger.adopt_object(&mut db.client, "alice", &id, 80).await.unwrap();
     let (other, connection) = tokio_postgres::connect(DB, NoTls).await.unwrap();
-    tokio::spawn(async move { let _ = connection.await; });
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
     let other = Arc::new(tokio::sync::Mutex::new(other));
     let schema = db.schema.clone();
     let competing = ledger.clone();
-    let report = ledger.scan_tick(&mut db.client, &policy(1), move |_, _, _| {
-        let other = other.clone();
-        let schema = schema.clone();
-        let competing = competing.clone();
-        let key = key.clone();
-        let id = id.clone();
-        async move {
-            let mut conn = other.lock().await;
-            competing.delete_signed(&mut conn, "alice", &id, 600).await.unwrap();
-            conn.batch_execute(&format!("UPDATE {schema}.aip_object_ledger SET expires_at=clock_timestamp()-interval '1 second'")).await.unwrap();
-            let due = competing.claim_due(&mut conn, 1, 60).await.unwrap().remove(0);
-            assert!(competing.resolve(&mut conn, &due, Outcome::Absent).await.unwrap());
-            competing.adopt_object(&mut conn, "alice", &id, 80).await.unwrap();
-            // Ensure a different incarnation even on a coarse clock, while
-            // retaining the exact same state, bytes and initial version.
-            conn.batch_execute(&format!("UPDATE {schema}.aip_object_ledger SET created_at=clock_timestamp()+interval '1 second'")).await.unwrap();
-            Ok(ListPage { items: vec![(key, 3), (ObjectKey::generate(), 7)], next_token: None, skipped_keys: 0 })
-        }
-    }).await.unwrap();
+    let report = ledger
+        .scan_tick(&mut db.client, &policy(1), move |_, _, _| {
+            let other = other.clone();
+            let schema = schema.clone();
+            let competing = competing.clone();
+            let key = key.clone();
+            let id = id.clone();
+            async move {
+                let mut conn = other.lock().await;
+                competing.delete_signed(&mut conn, "alice", &id, 600).await.unwrap();
+                conn.batch_execute(&format!("UPDATE {schema}.aip_object_ledger SET expires_at=clock_timestamp()-interval '1 second'")).await.unwrap();
+                let due = competing.claim_due(&mut conn, 1, 60).await.unwrap().remove(0);
+                assert!(competing.resolve(&mut conn, &due, Outcome::Absent).await.unwrap());
+                competing.adopt_object(&mut conn, "alice", &id, 80).await.unwrap();
+                // Ensure a different incarnation even on a coarse clock, while
+                // retaining the exact same state, bytes and initial version.
+                conn.batch_execute(&format!("UPDATE {schema}.aip_object_ledger SET created_at=clock_timestamp()+interval '1 second'")).await.unwrap();
+                Ok(ListPage { items: vec![(key, 3), (ObjectKey::generate(), 7)], next_token: None, skipped_keys: 0 })
+            }
+        })
+        .await
+        .unwrap();
     assert_eq!(report.owners_completed, 1);
     assert_eq!(report.rows, ScanPageReport { adopted: 1, skipped_fenced: 1, ..Default::default() });
     assert_eq!(ledger.usage(&db.client, "alice").await.unwrap(), Usage { bytes: 87, objects: 2 });
@@ -1062,19 +1084,27 @@ async fn stale_or_expired_reconcile_claim_does_not_call_provider() {
     db.expire_all().await;
     let first = ledger.claim_due(&mut db.client, 1, 300).await.unwrap();
     ledger.reserve_part(&mut db.client, "alice", "big", "up", 1, 2 * MIB, 3600).await.unwrap();
-    assert!(!ledger.reconcile_claim_with(&mut db.client, &first[0], || async {
-        panic!("stale claim must not contact provider");
-    }).await.unwrap());
+    assert!(
+        !ledger
+            .reconcile_claim_with(&mut db.client, &first[0], || async {
+                panic!("stale claim must not contact provider");
+            })
+            .await
+            .unwrap()
+    );
     db.expire_all().await;
     let second = ledger.claim_due(&mut db.client, 1, 300).await.unwrap();
     db.expire_all().await;
-    assert!(!ledger.reconcile_claim_with(&mut db.client, &second[0], || async {
-        panic!("expired claim must not contact provider");
-    }).await.unwrap());
+    assert!(
+        !ledger
+            .reconcile_claim_with(&mut db.client, &second[0], || async {
+                panic!("expired claim must not contact provider");
+            })
+            .await
+            .unwrap()
+    );
     let live = ledger.claim_due(&mut db.client, 1, 300).await.unwrap();
-    assert!(ledger.reconcile_claim_with(&mut db.client, &live[0], || async {
-        Some(Outcome::Stored(2 * MIB))
-    }).await.unwrap());
+    assert!(ledger.reconcile_claim_with(&mut db.client, &live[0], || async { Some(Outcome::Stored(2 * MIB)) }).await.unwrap());
     assert_eq!(db.part_rows().await, 0);
 }
 
@@ -1084,9 +1114,11 @@ async fn multipart_effect_fences_other_owner_and_preserves_unknown_charge() {
     let ledger = db.ledger(10 * MIB, 100);
     ledger.start_multipart(&mut db.client, "alice", "big", "up", 3600).await.unwrap();
     ledger.reserve_part(&mut db.client, "alice", "big", "up", 1, MIB, 3600).await.unwrap();
-    let denied = ledger.multipart_effect(&mut db.client, "bob", "big", "up", true, || async {
-        panic!("untracked completion must not contact provider");
-    }).await;
+    let denied = ledger
+        .multipart_effect(&mut db.client, "bob", "big", "up", true, || async {
+            panic!("untracked completion must not contact provider");
+        })
+        .await;
     assert_eq!(denied, Err::<(), _>(Error::NotFound));
     ledger.multipart_effect(&mut db.client, "alice", "big", "up", true, || async { ((), MultipartEffect::Keep) }).await.unwrap();
     assert_eq!(ledger.usage(&db.client, "alice").await.unwrap().bytes, MIB);
@@ -1106,21 +1138,15 @@ async fn multipart_cleanup_without_completion_authority_preserves_uncertain_rese
     ledger.reserve_part(&mut db.client, "alice", "cleanup", "up", 1, MIB, 3600).await.unwrap();
     // The postflight cleanup uses the explicit abort path, which permits
     // cleanup without completion authority but never assumes remote success.
-    ledger.multipart_effect(&mut db.client, "alice", "cleanup", "up", false, || async {
-        ((), MultipartEffect::Keep)
-    }).await.unwrap();
+    ledger.multipart_effect(&mut db.client, "alice", "cleanup", "up", false, || async { ((), MultipartEffect::Keep) }).await.unwrap();
     assert_eq!(ledger.usage(&db.client, "alice").await.unwrap(), Usage { bytes: MIB, objects: 1 });
     assert!(ledger.claim_due(&mut db.client, 1, 60).await.unwrap().is_empty());
-    ledger.multipart_effect(&mut db.client, "alice", "cleanup", "up", false, || async {
-        ((), MultipartEffect::Missing)
-    }).await.unwrap();
+    ledger.multipart_effect(&mut db.client, "alice", "cleanup", "up", false, || async { ((), MultipartEffect::Missing) }).await.unwrap();
     let due = ledger.claim_due(&mut db.client, 1, 60).await.unwrap().remove(0);
     assert!(ledger.resolve(&mut db.client, &due, Outcome::NotYetStored { hold_secs: HOLD }).await.unwrap());
     assert_eq!(ledger.usage(&db.client, "alice").await.unwrap().bytes, MIB);
     // Repeated missing aborts must not shorten the second-look hold.
-    ledger.multipart_effect(&mut db.client, "alice", "cleanup", "up", false, || async {
-        ((), MultipartEffect::Missing)
-    }).await.unwrap();
+    ledger.multipart_effect(&mut db.client, "alice", "cleanup", "up", false, || async { ((), MultipartEffect::Missing) }).await.unwrap();
     assert!(ledger.claim_due(&mut db.client, 1, 60).await.unwrap().is_empty());
     db.expire_all().await;
     let due = ledger.claim_due(&mut db.client, 1, 60).await.unwrap().remove(0);
@@ -1131,8 +1157,8 @@ async fn multipart_cleanup_without_completion_authority_preserves_uncertain_rese
 
 #[tokio::test]
 async fn live_provider_fence_serializes_part_reservation_without_blocking_other_owners() {
-    use tokio::sync::oneshot;
     use std::time::Duration;
+    use tokio::sync::oneshot;
 
     let mut db = Db::new().await;
     let ledger = db.ledger(10 * MIB, 100);
@@ -1141,22 +1167,29 @@ async fn live_provider_fence_serializes_part_reservation_without_blocking_other_
     db.expire_all().await;
     let due = ledger.claim_due(&mut db.client, 1, 300).await.unwrap().remove(0);
     let (mut worker, connection) = tokio_postgres::connect(DB, NoTls).await.unwrap();
-    tokio::spawn(async move { let _ = connection.await; });
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
     let (entered_tx, entered_rx) = oneshot::channel();
     let (release_tx, release_rx) = oneshot::channel();
     let fenced = ledger.clone();
     let operation = tokio::spawn(async move {
-        fenced.reconcile_claim_with(&mut worker, &due, || async {
-            entered_tx.send(()).unwrap();
-            release_rx.await.unwrap();
-            Some(Outcome::Absent)
-        }).await.unwrap()
+        fenced
+            .reconcile_claim_with(&mut worker, &due, || async {
+                entered_tx.send(()).unwrap();
+                release_rx.await.unwrap();
+                Some(Outcome::Absent)
+            })
+            .await
+            .unwrap()
     });
     tokio::time::timeout(Duration::from_secs(5), entered_rx).await.unwrap().unwrap();
     // While the callback holds its row/owner locks, another request cannot
     // issue a new part reservation for an upload about to be aborted.
     let (mut contender, connection) = tokio_postgres::connect(DB, NoTls).await.unwrap();
-    tokio::spawn(async move { let _ = connection.await; });
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
     let other = ledger.clone();
     let (started_tx, started_rx) = oneshot::channel();
     let mut reservation = tokio::spawn(async move {
@@ -1189,9 +1222,14 @@ async fn old_claim_cannot_settle_a_recreated_object_at_the_same_version() {
     assert_eq!(db.row("alice", "same").await.unwrap().2, 1);
     assert!(!ledger.resolve(&mut db.client, &old, Outcome::Absent).await.unwrap());
     assert!(!ledger.resolve(&mut db.client, &old, Outcome::Stored(1)).await.unwrap());
-    assert!(!ledger.reconcile_claim_with(&mut db.client, &old, || async {
-        panic!("old incarnation must not contact provider");
-    }).await.unwrap());
+    assert!(
+        !ledger
+            .reconcile_claim_with(&mut db.client, &old, || async {
+                panic!("old incarnation must not contact provider");
+            })
+            .await
+            .unwrap()
+    );
     assert!(ledger.resolve(&mut db.client, &new, Outcome::Stored(2 * MIB)).await.unwrap());
     assert_eq!(ledger.usage(&db.client, "alice").await.unwrap().bytes, 2 * MIB);
 }
@@ -1246,7 +1284,10 @@ async fn fenced_confirmation_preserves_failed_observations_and_identical_complet
     ledger.adopt_object(&mut db.client, "alice", "stored", 40).await.unwrap();
     let before = db.row("alice", "stored").await.unwrap();
     assert!(matches!(ledger.adopt_observed_with(&mut db.client, "alice", "stored", || async { Ok(None) }).await.unwrap(), Ok(None)));
-    assert!(matches!(ledger.adopt_observed_with(&mut db.client, "alice", "stored", || async { Err(ObjectError::NotFound) }).await.unwrap(), Err(ObjectError::NotFound)));
+    assert!(matches!(
+        ledger.adopt_observed_with(&mut db.client, "alice", "stored", || async { Err(ObjectError::NotFound) }).await.unwrap(),
+        Err(ObjectError::NotFound)
+    ));
     assert!(matches!(ledger.adopt_observed_with(&mut db.client, "alice", "stored", || async { Ok(Some(40)) }).await.unwrap(), Ok(Some(40))));
     assert_eq!(db.row("alice", "stored").await.unwrap(), before);
     assert!(matches!(ledger.adopt_observed_with(&mut db.client, "alice", "stored", || async { Ok(Some(50)) }).await.unwrap(), Ok(Some(50))));
@@ -1258,7 +1299,13 @@ async fn unknown_persisted_kind_is_not_treated_as_multipart_or_overwritten() {
     let mut db = Db::new().await;
     let ledger = db.ledger(10 * MIB, 100);
     ledger.reserve_put(&mut db.client, "alice", "a", MIB, 600).await.unwrap();
-    db.client.batch_execute(&format!("ALTER TABLE {0}.aip_object_ledger DROP CONSTRAINT aip_object_ledger_kind_check; UPDATE {0}.aip_object_ledger SET kind='UNKNOWN'", db.schema)).await.unwrap();
+    db.client
+        .batch_execute(&format!(
+            "ALTER TABLE {0}.aip_object_ledger DROP CONSTRAINT aip_object_ledger_kind_check; UPDATE {0}.aip_object_ledger SET kind='UNKNOWN'",
+            db.schema
+        ))
+        .await
+        .unwrap();
     assert_eq!(ledger.reserve_put(&mut db.client, "alice", "a", 2 * MIB, 600).await, Err(Error::InvalidRequest));
     db.expire_all().await;
     assert_eq!(ledger.claim_due(&mut db.client, 10, 300).await, Err(Error::InvalidRequest));

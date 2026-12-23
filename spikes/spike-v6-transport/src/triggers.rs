@@ -563,7 +563,8 @@ mod tests {
         for timestamp in ["+1000", "-1", "00000000000000001000"] {
             let message = format!("msg.{timestamp}.");
             let signature = STANDARD.encode(sign(&hook.secret, &[message.as_bytes(), body]));
-            let signed = headers(&[("webhook-id", "msg".into()), ("webhook-timestamp", timestamp.into()), ("webhook-signature", format!("v1,{signature}"))]);
+            let signed =
+                headers(&[("webhook-id", "msg".into()), ("webhook-timestamp", timestamp.into()), ("webhook-signature", format!("v1,{signature}"))]);
             assert_eq!(verify(&hook, &signed, body, 1000), Err(Rejection::Signature));
         }
     }
@@ -571,9 +572,11 @@ mod tests {
     #[test]
     fn schedule_misfire_uses_exact_utc_age_and_stable_slot_identity() {
         let schedule = Schedule {
-            name: "daily".into(), operation: "job".into(),
+            name: "daily".into(),
+            operation: "job".into(),
             cron: crate::schedule::Cron::parse("0 0 * * *", "Asia/Seoul").unwrap(),
-            input: json!({}), principal: ServicePrincipal { issuer: "issuer".into(), subject: "service".into() },
+            input: json!({}),
+            principal: ServicePrincipal { issuer: "issuer".into(), subject: "service".into() },
             misfire_grace: Duration::from_secs(60),
         };
         let at = |text: &str| chrono::DateTime::parse_from_rfc3339(text).unwrap().with_timezone(&chrono::Utc);
@@ -612,9 +615,11 @@ mod tests {
     #[test]
     fn schedule_misfire_survives_a_local_date_rollback() {
         let schedule = Schedule {
-            name: "expiry".into(), operation: "job".into(),
+            name: "expiry".into(),
+            operation: "job".into(),
             cron: crate::schedule::Cron::parse("0 0 * * *", "America/Goose_Bay").unwrap(),
-            input: json!({}), principal: ServicePrincipal { issuer: "issuer".into(), subject: "service".into() },
+            input: json!({}),
+            principal: ServicePrincipal { issuer: "issuer".into(), subject: "service".into() },
             misfire_grace: Duration::from_secs(300),
         };
         let at = |text: &str| chrono::DateTime::parse_from_rfc3339(text).unwrap().with_timezone(&chrono::Utc);
@@ -636,11 +641,8 @@ mod tests {
         for invalid_id in [" msg", "msg ", " ", "msg\t1", "메시지", "msg\u{007f}"] {
             let signed_prefix = format!("{invalid_id}.1000.");
             let signature = STANDARD.encode(sign(&hook.secret, &[signed_prefix.as_bytes(), body]));
-            let invalid = headers(&[
-                ("webhook-id", invalid_id.into()),
-                ("webhook-timestamp", "1000".into()),
-                ("webhook-signature", format!("v1,{signature}")),
-            ]);
+            let invalid =
+                headers(&[("webhook-id", invalid_id.into()), ("webhook-timestamp", "1000".into()), ("webhook-signature", format!("v1,{signature}"))]);
             assert_eq!(verify(&hook, &invalid, body, 1000), Err(Rejection::Signature));
         }
         let other_id =

@@ -81,10 +81,7 @@ async fn incompatible_message_metadata_returns_database_error_instead_of_panicki
     assert!(store.nack_after(&db.client, &lease, "POISON", 0).await.unwrap());
     // A disposable schema with incompatible metadata must fail closed, not
     // panic in the PostgreSQL driver's infallible Row::get.
-    db.client
-        .batch_execute(&format!("ALTER TABLE {}.aip_messages ALTER COLUMN last_error TYPE bigint USING NULL::bigint", db.schema))
-        .await
-        .unwrap();
+    db.client.batch_execute(&format!("ALTER TABLE {}.aip_messages ALTER COLUMN last_error TYPE bigint USING NULL::bigint", db.schema)).await.unwrap();
     assert!(matches!(store.enqueue(&db.client, input).await, Err(Error::Database(_))));
     assert!(matches!(store.dead_letters(&db.client, OWNER, "metadata", 10).await, Err(Error::Database(_))));
 }
@@ -357,16 +354,14 @@ async fn expired_ready_message_never_consumes_a_delivery_and_zero_wait_still_cla
     let store = db.store();
     let old = store.enqueue(&db.client, message("jobs", "old", json!({"n":1}))).await.unwrap();
     let fresh = store.enqueue(&db.client, message("jobs", "fresh", json!({"n":2}))).await.unwrap();
-    db.client.execute(
-        &format!("UPDATE {}.aip_messages SET expires_at=clock_timestamp()-interval '1 second' WHERE id::text=$1", db.schema),
-        &[&old.id],
-    ).await.unwrap();
+    db.client
+        .execute(&format!("UPDATE {}.aip_messages SET expires_at=clock_timestamp()-interval '1 second' WHERE id::text=$1", db.schema), &[&old.id])
+        .await
+        .unwrap();
     let lease = store.poll_claim(&db.client, OWNER, "jobs", "worker-a", 30_000, 0, 25).await.unwrap().unwrap();
     assert_eq!(lease.id, fresh.id);
-    let row = db.client.query_one(
-        &format!("SELECT deliveries,lease_epoch FROM {}.aip_messages WHERE id::text=$1", db.schema),
-        &[&old.id],
-    ).await.unwrap();
+    let row =
+        db.client.query_one(&format!("SELECT deliveries,lease_epoch FROM {}.aip_messages WHERE id::text=$1", db.schema), &[&old.id]).await.unwrap();
     assert_eq!(row.get::<_, i32>(0), 0);
     assert_eq!(row.get::<_, i64>(1), 0);
     assert!(store.poll_claim(&db.client, OWNER, "jobs", "worker-a", 30_000, 0, 25).await.unwrap().is_none());
@@ -444,10 +439,10 @@ async fn message_expiry_fences_all_settlement_even_if_lease_deadline_is_later() 
     let store = db.store();
     let msg = store.enqueue(&db.client, message("expiry-fence", "k", json!(null))).await.unwrap();
     let lease = store.claim(&db.client, OWNER, "expiry-fence", "worker", 30_000).await.unwrap().unwrap();
-    db.client.execute(
-        &format!("UPDATE {}.aip_messages SET expires_at=clock_timestamp()-interval '1 second' WHERE id::text=$1", db.schema),
-        &[&msg.id],
-    ).await.unwrap();
+    db.client
+        .execute(&format!("UPDATE {}.aip_messages SET expires_at=clock_timestamp()-interval '1 second' WHERE id::text=$1", db.schema), &[&msg.id])
+        .await
+        .unwrap();
     assert!(!store.ack(&db.client, &lease).await.unwrap());
     assert!(!store.nack_after(&db.client, &lease, "EXPIRED", 0).await.unwrap());
     assert!(!store.retry_transport_after(&db.client, &lease, 0).await.unwrap());
@@ -462,24 +457,40 @@ async fn publication_lease_budget_uses_database_expiry_and_exact_claim_identity(
     let msg = store.enqueue(&db.client, message("publish-fence", "k", json!(null))).await.unwrap();
     let lease = store.claim(&db.client, OWNER, "publish-fence", "worker", 30_000).await.unwrap().unwrap();
     assert!(store.remaining_lease_ms(&db.client, &lease).await.unwrap().unwrap() > 0);
-    db.client.execute(
-        &format!("UPDATE {}.aip_messages SET expires_at=clock_timestamp()+interval '2 seconds' WHERE id::text=$1", db.schema),
-        &[&msg.id],
-    ).await.unwrap();
+    db.client
+        .execute(&format!("UPDATE {}.aip_messages SET expires_at=clock_timestamp()+interval '2 seconds' WHERE id::text=$1", db.schema), &[&msg.id])
+        .await
+        .unwrap();
     let remaining = store.remaining_lease_ms(&db.client, &lease).await.unwrap().unwrap();
     assert!((1..=2000).contains(&remaining));
     for forged in [
-        { let mut v = lease.clone(); v.worker = "other".into(); v },
-        { let mut v = lease.clone(); v.epoch += 1; v },
-        { let mut v = lease.clone(); v.token = uuid::Uuid::new_v4().to_string(); v },
-        { let mut v = lease.clone(); v.queue = "other".into(); v },
+        {
+            let mut v = lease.clone();
+            v.worker = "other".into();
+            v
+        },
+        {
+            let mut v = lease.clone();
+            v.epoch += 1;
+            v
+        },
+        {
+            let mut v = lease.clone();
+            v.token = uuid::Uuid::new_v4().to_string();
+            v
+        },
+        {
+            let mut v = lease.clone();
+            v.queue = "other".into();
+            v
+        },
     ] {
         assert_eq!(store.remaining_lease_ms(&db.client, &forged).await.unwrap(), None);
     }
-    db.client.execute(
-        &format!("UPDATE {}.aip_messages SET expires_at=clock_timestamp()-interval '1 second' WHERE id::text=$1", db.schema),
-        &[&msg.id],
-    ).await.unwrap();
+    db.client
+        .execute(&format!("UPDATE {}.aip_messages SET expires_at=clock_timestamp()-interval '1 second' WHERE id::text=$1", db.schema), &[&msg.id])
+        .await
+        .unwrap();
     assert_eq!(store.remaining_lease_ms(&db.client, &lease).await.unwrap(), None);
 }
 

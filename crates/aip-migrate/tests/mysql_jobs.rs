@@ -415,8 +415,15 @@ async fn mysql_event_streams_publish_once_replay_in_order_and_expire_explicitly(
     assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k1", &json!({"n": 1, "text": "한글"})).await.unwrap(), "1");
     assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k1", &json!({"n": 1, "text": "한글"})).await.unwrap(), "1");
     assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k1", &json!({"n": 2})).await.unwrap_err(), EventError::IdempotencyConflict);
-    assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k1 ", &json!({"n": 1, "text": "한글"})).await.unwrap_err(), EventError::IdempotencyConflict);
-    assert_eq!(store.publish_in(&mut conn, "owner-a", "audit", "k2", &json!({"n": 2})).await.unwrap(), "2", "a rejected key alias must not advance the head");
+    assert_eq!(
+        store.publish_in(&mut conn, "owner-a", "audit", "k1 ", &json!({"n": 1, "text": "한글"})).await.unwrap_err(),
+        EventError::IdempotencyConflict
+    );
+    assert_eq!(
+        store.publish_in(&mut conn, "owner-a", "audit", "k2", &json!({"n": 2})).await.unwrap(),
+        "2",
+        "a rejected key alias must not advance the head"
+    );
     // Streams are scoped by owner and name.
     assert_eq!(store.publish_in(&mut conn, "owner-b", "audit", "k1", &json!({"n": 9})).await.unwrap(), "1");
     assert_eq!(store.publish_in(&mut conn, "owner-a", "other", "k1", &json!({"n": 9})).await.unwrap(), "1");
@@ -535,7 +542,10 @@ async fn mysql_message_queue_leases_retries_dead_letters_and_expires() {
     assert_eq!((first.state.as_str(), first.deliveries, first.payload.clone()), ("READY", 0, json!({"n": 1, "text": "한글"})));
     let again = store.enqueue(&mut conn, message("owner-a", "orders", "k1", json!({"n": 1, "text": "한글"}))).await.unwrap();
     assert_eq!(again.id, first.id);
-    assert_eq!(store.enqueue(&mut conn, message("owner-a", "orders", "k1 ", json!({"n": 1, "text": "한글"}))).await.unwrap_err(), MessageError::IdempotencyConflict);
+    assert_eq!(
+        store.enqueue(&mut conn, message("owner-a", "orders", "k1 ", json!({"n": 1, "text": "한글"}))).await.unwrap_err(),
+        MessageError::IdempotencyConflict
+    );
     let null = store.enqueue(&mut conn, message("owner-a", "nulls", "null", serde_json::Value::Null)).await.unwrap();
     assert_eq!(null.payload, serde_json::Value::Null);
     assert_eq!(store.enqueue(&mut conn, message("owner-a", "nulls", "null", serde_json::Value::Null)).await.unwrap(), null);
@@ -554,7 +564,9 @@ async fn mysql_message_queue_leases_retries_dead_letters_and_expires() {
 
     let expiring = store.enqueue(&mut conn, message("owner-a", "expiry-fence", "key", json!(null))).await.unwrap();
     let expired_lease = store.claim(&mut conn, "owner-a", "expiry-fence", "worker", 30_000).await.unwrap().unwrap();
-    harness.sql(format!("UPDATE `{META}`.aip_message_queue SET expires_at=DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 SECOND) WHERE id='{}'", expiring.id)).await;
+    harness
+        .sql(format!("UPDATE `{META}`.aip_message_queue SET expires_at=DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 SECOND) WHERE id='{}'", expiring.id))
+        .await;
     assert!(!store.ack(&mut conn, &expired_lease).await.unwrap());
     assert!(!store.nack_after(&mut conn, &expired_lease, "EXPIRED", 0).await.unwrap());
     assert!(store.claim(&mut conn, "owner-a", "expiry-fence", "replacement", 30_000).await.unwrap().is_none());
@@ -815,10 +827,22 @@ async fn mysql_file_store_is_owner_scoped_idempotent_and_expires() {
         );
     }
     // PAD SPACE aliases must never return another scope's existing handle.
-    assert_eq!(store.put_scoped(&mut conn, "owner-a ", "docs", "a.bin", "application/octet-stream", &bytes, Some(now + 3600), "").await.unwrap_err(), FileError::FileConflict);
-    assert_eq!(store.put_scoped(&mut conn, "owner-a", "docs", "a.bin", "text/plain", b"k", Some(now + 3600), "scope-1 ").await.unwrap_err(), FileError::FileConflict);
-    assert_eq!(store.put_scoped(&mut conn, "owner-a", "docs", "invalid-expiry", "text/plain", b"x", Some(i64::MAX), "").await.unwrap_err(), FileError::InvalidFile);
-    assert_eq!(store.put_scoped(&mut conn, "owner-a", "docs", "invalid-key", "text/plain", b"x", None, "한").await.unwrap_err(), FileError::InvalidFile);
+    assert_eq!(
+        store.put_scoped(&mut conn, "owner-a ", "docs", "a.bin", "application/octet-stream", &bytes, Some(now + 3600), "").await.unwrap_err(),
+        FileError::FileConflict
+    );
+    assert_eq!(
+        store.put_scoped(&mut conn, "owner-a", "docs", "a.bin", "text/plain", b"k", Some(now + 3600), "scope-1 ").await.unwrap_err(),
+        FileError::FileConflict
+    );
+    assert_eq!(
+        store.put_scoped(&mut conn, "owner-a", "docs", "invalid-expiry", "text/plain", b"x", Some(i64::MAX), "").await.unwrap_err(),
+        FileError::InvalidFile
+    );
+    assert_eq!(
+        store.put_scoped(&mut conn, "owner-a", "docs", "invalid-key", "text/plain", b"x", None, "한").await.unwrap_err(),
+        FileError::InvalidFile
+    );
     let biggest = store.put_scoped(&mut conn, "owner-a", "docs", "max.bin", "text/plain", &vec![7u8; 1024 * 1024], None, "").await.unwrap();
 
     // Reads check the owner, the bucket and the deadline on every call.
@@ -918,13 +942,13 @@ async fn mysql_expiry_redacts_receipts_without_erasing_unsettled_effects() {
     // invisible to cleanup. Before expiry, however, preserve every receipt.
     h.sql(format!("UPDATE `{META}`.aip_jobs SET input=JSON_OBJECT(),grant_data=JSON_OBJECT(),output=NULL WHERE id='{}'", accepted.id)).await;
     assert!(h.store.expire_payloads(&mut c).await.unwrap().is_empty());
-    let count: Option<u64> = c.query_first(format!("SELECT COUNT(*) FROM `{META}`.aip_effects WHERE run_id='{}' AND result IS NOT NULL", accepted.id)).await.unwrap();
+    let count: Option<u64> =
+        c.query_first(format!("SELECT COUNT(*) FROM `{META}`.aip_effects WHERE run_id='{}' AND result IS NOT NULL", accepted.id)).await.unwrap();
     assert_eq!(count, Some(4));
     h.sql(format!("UPDATE `{META}`.aip_jobs SET result_expires_at=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 1 SECOND) WHERE id='{}'", accepted.id)).await;
     assert!(h.store.expire_payloads(&mut c).await.unwrap().contains(&accepted.id));
-    let rows: Vec<(String, Option<String>)> = c.query(format!(
-        "SELECT state,CAST(result AS CHAR) FROM `{META}`.aip_effects WHERE run_id='{}' ORDER BY state", accepted.id
-    )).await.unwrap();
+    let rows: Vec<(String, Option<String>)> =
+        c.query(format!("SELECT state,CAST(result AS CHAR) FROM `{META}`.aip_effects WHERE run_id='{}' ORDER BY state", accepted.id)).await.unwrap();
     assert_eq!(rows, vec![("PENDING".to_owned(), None), ("UNKNOWN".to_owned(), None)]);
     assert_eq!(h.store.redrive(&mut c, &accepted.id, &"d".repeat(64)).await.unwrap(), Redrive::Expired);
     assert!(h.store.expire_payloads(&mut c).await.unwrap().is_empty());
@@ -969,7 +993,8 @@ async fn mysql_redrive_requires_valid_policy_and_retained_grant_object() {
     h.sql(format!("UPDATE {jobs} SET max_attempts=3,grant_data=JSON_ARRAY(1) WHERE id='{}'", job.id)).await;
     assert!(!h.store.list(&mut c, Some("FAILED"), None, 10).await.unwrap()[0].redrivable);
     assert_eq!(h.store.redrive(&mut c, &job.id, &"d".repeat(64)).await.unwrap(), Redrive::Expired);
-    h.sql(format!("UPDATE {jobs} SET grant_data=JSON_OBJECT(),result_expires_at=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 1 SECOND) WHERE id='{}'", job.id)).await;
+    h.sql(format!("UPDATE {jobs} SET grant_data=JSON_OBJECT(),result_expires_at=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 1 SECOND) WHERE id='{}'", job.id))
+        .await;
     assert!(h.store.expire_payloads(&mut c).await.unwrap().contains(&job.id));
     assert!(h.store.expire_payloads(&mut c).await.unwrap().is_empty());
 }

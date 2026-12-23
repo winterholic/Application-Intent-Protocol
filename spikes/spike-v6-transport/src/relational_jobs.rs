@@ -81,9 +81,7 @@ pub fn nested_unresolved_code(code: &str) -> Option<&'static str> {
 /// that the earlier invocation never completed. Pure children cannot perform
 /// managed effects; their existing retry rules remain unchanged.
 pub fn nested_recovery_error(operation: &Value, code: &str, prior_uncertain: bool) -> Option<&'static str> {
-    nested_unresolved_code(code).or_else(|| {
-        (prior_uncertain && !pure_nested_operation(operation)).then_some("WIRE.EFFECT_UNKNOWN")
-    })
+    nested_unresolved_code(code).or_else(|| (prior_uncertain && !pure_nested_operation(operation)).then_some("WIRE.EFFECT_UNKNOWN"))
 }
 
 pub fn retryable_http_journal_result(result: &Value, webhook: bool, query: bool) -> bool {
@@ -124,10 +122,7 @@ pub fn http_effect_outcome(
 /// Acknowledged non-2xx responses retain the established delivery-failure
 /// contract. A lost response, however, is not an acknowledged rejection.
 /// The subscriber's dedupe key permits a resend, not a claim that no effect occurred.
-pub fn webhook_effect_outcome(
-    response: Result<u16, aip_execution::integrations::Error>,
-    id: &str,
-) -> Result<Value, Option<&'static str>> {
+pub fn webhook_effect_outcome(response: Result<u16, aip_execution::integrations::Error>, id: &str) -> Result<Value, Option<&'static str>> {
     use aip_execution::integrations::Error as E;
     use serde_json::json;
     match response {
@@ -144,8 +139,13 @@ pub fn webhook_effect_outcome(
 pub fn native_write_refused(code: &str) -> bool {
     matches!(
         code,
-        "WIRE.BAD_VALUE" | "WIRE.CONFLICT" | "WIRE.ACCESS_DENIED" | "WIRE.ACCESS_NOT_DECLARED" | "WIRE.CAPABILITY_DENIED"
-            | "WIRE.NOT_EXPOSED" | "WIRE.BAD_CONFIG"
+        "WIRE.BAD_VALUE"
+            | "WIRE.CONFLICT"
+            | "WIRE.ACCESS_DENIED"
+            | "WIRE.ACCESS_NOT_DECLARED"
+            | "WIRE.CAPABILITY_DENIED"
+            | "WIRE.NOT_EXPOSED"
+            | "WIRE.BAD_CONFIG"
     )
 }
 
@@ -196,7 +196,9 @@ pub fn checked_effect_receipt(state: &str, result: Option<Value>) -> Result<Valu
     let result = result.ok_or("WIRE.EFFECT_UNKNOWN")?;
     match state {
         "SUCCEEDED" => Ok(result),
-        "FAILED" if result.get("code").and_then(Value::as_str).is_some_and(|code| !code.is_empty() && nested_unresolved_code(code).is_none()) => Ok(result),
+        "FAILED" if result.get("code").and_then(Value::as_str).is_some_and(|code| !code.is_empty() && nested_unresolved_code(code).is_none()) => {
+            Ok(result)
+        }
         _ => Err("WIRE.EFFECT_UNKNOWN"),
     }
 }
@@ -370,15 +372,11 @@ mod effect_receipt_tests {
 
     #[test]
     fn unsettled_terminal_states_never_project_success_or_confirmed_cancellation() {
-        for (state, expected) in [
-            ("CANCELLED", "WIRE.CANCELLATION_UNCONFIRMED"),
-            ("SUCCEEDED", "WIRE.EFFECT_UNKNOWN"),
-            ("FAILED", "WIRE.EFFECT_UNKNOWN"),
-        ] {
-            let mut run = aip_execution::Run {
-                id: "id".into(), operation: "op".into(), state: state.into(), attempt: 1,
-                output: Some(json!(42)), error: None,
-            };
+        for (state, expected) in
+            [("CANCELLED", "WIRE.CANCELLATION_UNCONFIRMED"), ("SUCCEEDED", "WIRE.EFFECT_UNKNOWN"), ("FAILED", "WIRE.EFFECT_UNKNOWN")]
+        {
+            let mut run =
+                aip_execution::Run { id: "id".into(), operation: "op".into(), state: state.into(), attempt: 1, output: Some(json!(42)), error: None };
             project_unsettled_run(&mut run, false);
             assert_eq!(run.state, "FAILED");
             assert_eq!(run.error.as_deref(), Some(expected));

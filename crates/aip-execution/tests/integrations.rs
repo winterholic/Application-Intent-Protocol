@@ -168,11 +168,7 @@ async fn retry_after_hint_is_bounded_and_ambiguous_headers_do_not_resend() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let server = std::thread::spawn(move || {
-        for headers in [
-            "Retry-After: 18446744073709551616000\r\n",
-            "Retry-After: 5\r\nRetry-After: 10\r\n",
-            "Retry-After: +5\r\n",
-        ] {
+        for headers in ["Retry-After: 18446744073709551616000\r\n", "Retry-After: 5\r\nRetry-After: 10\r\n", "Retry-After: +5\r\n"] {
             let (mut stream, _) = listener.accept().unwrap();
             stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
             let _ = read_request(&mut stream);
@@ -651,17 +647,18 @@ async fn webhook_status_receipt_does_not_wait_for_subscriber_body() {
         // The response body cannot arrive until the caller receives the status.
         let _ = wait.recv_timeout(Duration::from_secs(3));
     });
-    let broker = Broker::new(vec![]).unwrap().with_webhooks(vec![WebhookSenderConfig {
-        name: "subscriber".into(),
-        secret: vec![7; 32],
-        timeout: Duration::from_secs(2),
-        max_request_bytes: 1024,
-        allow_loopback: true,
-    }]).unwrap();
-    let outcome = tokio::time::timeout(
-        Duration::from_secs(1),
-        broker.deliver_webhook("subscriber", &format!("http://{address}/"), &json!({}), "id"),
-    ).await;
+    let broker = Broker::new(vec![])
+        .unwrap()
+        .with_webhooks(vec![WebhookSenderConfig {
+            name: "subscriber".into(),
+            secret: vec![7; 32],
+            timeout: Duration::from_secs(2),
+            max_request_bytes: 1024,
+            allow_loopback: true,
+        }])
+        .unwrap();
+    let outcome =
+        tokio::time::timeout(Duration::from_secs(1), broker.deliver_webhook("subscriber", &format!("http://{address}/"), &json!({}), "id")).await;
     let _ = release.send(());
     server.join().unwrap();
     assert_eq!(outcome.unwrap(), Ok(202));

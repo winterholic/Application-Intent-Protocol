@@ -583,11 +583,7 @@ struct ChangingBatchEmbedder {
 
 impl EmbeddingProvider for ChangingBatchEmbedder {
     fn profile_id(&self) -> String {
-        if !self.revoke && self.calls.load(std::sync::atomic::Ordering::SeqCst) > 0 {
-            "changed-profile".into()
-        } else {
-            "stable-profile".into()
-        }
+        if !self.revoke && self.calls.load(std::sync::atomic::Ordering::SeqCst) > 0 { "changed-profile".into() } else { "stable-profile".into() }
     }
 
     fn max_batch_items(&self) -> usize {

@@ -203,8 +203,11 @@ fn acknowledged_write_value(document: Document) -> Result<Value, Reject> {
 }
 
 fn mongo_undo_id(document: &Document) -> Result<Bson, Reject> {
-    document.get("_id").filter(|id| !matches!(id, Bson::Null | Bson::Array(_) | Bson::Document(_)))
-        .cloned().ok_or_else(|| reject("WIRE.BAD_VALUE", "Mongo compensation identity missing or invalid"))
+    document
+        .get("_id")
+        .filter(|id| !matches!(id, Bson::Null | Bson::Array(_) | Bson::Document(_)))
+        .cloned()
+        .ok_or_else(|| reject("WIRE.BAD_VALUE", "Mongo compensation identity missing or invalid"))
 }
 
 fn mongo_preimage_filter(filter: Document, previous: &Value) -> Result<Document, Reject> {
@@ -404,19 +407,19 @@ impl MongoDriverCapability {
                     };
                     // The pre-image is read only when the caller asked for a way back; a frame upsert on a large session does not.
                     let previous = if compensate {
-                        coll.find_one(filter.clone()).await.map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Mongo pre-image 읽기 실패"))?
-                            .map(mongo_preimage).transpose()?
+                        coll.find_one(filter.clone())
+                            .await
+                            .map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Mongo pre-image 읽기 실패"))?
+                            .map(mongo_preimage)
+                            .transpose()?
                     } else {
                         None
                     };
                     let filter = if let Some(previous) = &previous {
                         mongo_preimage_filter(filter, previous)?
                     } else if compensate && !upsert {
-                        let value = if command == "update_one" {
-                            json!({"matched": 0, "modified": 0, "upserted_id": null})
-                        } else {
-                            json!({"doc": null})
-                        };
+                        let value =
+                            if command == "update_one" { json!({"matched": 0, "modified": 0, "upserted_id": null}) } else { json!({"doc": null}) };
                         return Ok(EffectOutcome { value, compensation: None });
                     } else {
                         filter
@@ -427,7 +430,11 @@ impl MongoDriverCapability {
                             Some(id) => Some(acknowledged_write_value(doc! {"_id": id})?["_id"].clone()),
                             None => None,
                         };
-                        (json!({"matched": result.matched_count, "modified": result.modified_count, "upserted_id": upserted}), upserted, result.matched_count > 0)
+                        (
+                            json!({"matched": result.matched_count, "modified": result.modified_count, "upserted_id": upserted}),
+                            upserted,
+                            result.matched_count > 0,
+                        )
                     } else {
                         let after = coll
                             .find_one_and_update(filter.clone(), update)
@@ -451,9 +458,7 @@ impl MongoDriverCapability {
                     };
                     let compensation = if compensate {
                         match previous {
-                            Some(previous) if matched => {
-                                Some(json!({"op": "replace", "filter": {"_id": previous["_id"]}, "document": previous}))
-                            }
+                            Some(previous) if matched => Some(json!({"op": "replace", "filter": {"_id": previous["_id"]}, "document": previous})),
                             Some(_) if written_id.is_some() => {
                                 return Err(reject("WIRE.EFFECT_UNKNOWN", "Mongo upsert conflicts with captured pre-image"));
                             }
@@ -472,8 +477,11 @@ impl MongoDriverCapability {
                     input_keys(input, &["command", "filter", "compensate"])?;
                     let filter = self.write_filter(collection, input.get("filter").unwrap_or(&Value::Null), principal)?;
                     let previous = if compensate {
-                        coll.find_one(filter.clone()).await.map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Mongo pre-image 읽기 실패"))?
-                            .map(mongo_preimage).transpose()?
+                        coll.find_one(filter.clone())
+                            .await
+                            .map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Mongo pre-image 읽기 실패"))?
+                            .map(mongo_preimage)
+                            .transpose()?
                     } else {
                         None
                     };
@@ -510,8 +518,7 @@ impl MongoDriverCapability {
         }
         let coll = self.client.database(&self.database).collection::<Document>(collection);
         let id_filter = |value: &Value| -> Result<Document, Reject> {
-            let id = value.get("filter").and_then(|filter| filter.get("_id"))
-                .ok_or_else(|| reject("WIRE.BAD_VALUE", "보상 기록의 _id 누락"))?;
+            let id = value.get("filter").and_then(|filter| filter.get("_id")).ok_or_else(|| reject("WIRE.BAD_VALUE", "보상 기록의 _id 누락"))?;
             let id = json_to_bson(id)?;
             Ok(doc! {"_id": mongo_undo_id(&doc! {"_id": id})?})
         };
@@ -528,10 +535,7 @@ impl MongoDriverCapability {
                     if mongo_undo_id(&document)? != mongo_undo_id(&filter)? {
                         return Err(reject("WIRE.BAD_VALUE", "Mongo compensation identity mismatch"));
                     }
-                    coll.replace_one(filter, document)
-                        .upsert(true)
-                        .await
-                        .map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Mongo 보상 실패"))?;
+                    coll.replace_one(filter, document).upsert(true).await.map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Mongo 보상 실패"))?;
                 }
                 Some("insert") => {
                     let Bson::Document(document) = json_to_bson(&record["document"])? else {
@@ -542,7 +546,9 @@ impl MongoDriverCapability {
                     match coll.insert_one(document.clone()).await {
                         Ok(_) => {}
                         Err(error) if matches!(write_failure(&error).code, "WIRE.CONFLICT") => {
-                            let existing = coll.find_one(doc! {"_id": id}).await
+                            let existing = coll
+                                .find_one(doc! {"_id": id})
+                                .await
                                 .map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Mongo compensation verification failed"))?;
                             if existing.as_ref() != Some(&document) {
                                 return Err(reject("WIRE.CONFLICT", "Mongo compensation document conflicts"));
@@ -812,10 +818,7 @@ mod recovery_tests {
         assert_eq!(mongo_undo_id(&normal).unwrap(), Bson::String("id".into()));
         let previous = mongo_preimage(normal).unwrap();
         assert_eq!(previous["value"], "old");
-        assert_eq!(
-            mongo_preimage_filter(doc! {"user_id": 1}, &previous).unwrap(),
-            doc! {"$and": [{"user_id": 1}, {"_id": "id"}]}
-        );
+        assert_eq!(mongo_preimage_filter(doc! {"user_id": 1}, &previous).unwrap(), doc! {"$and": [{"user_id": 1}, {"_id": "id"}]});
         assert!(mongo_preimage_filter(doc! {}, &json!({})).is_err());
         assert!(mongo_preimage(doc! {"_id": "id", "value": "x".repeat(MAX_DOCUMENT_BYTES)}).is_err());
     }

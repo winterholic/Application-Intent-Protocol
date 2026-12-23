@@ -658,7 +658,8 @@ impl S3Store {
         let response = self.signed_request(Method::POST, url, vec![("content-type", "application/xml".to_owned())], body.into_bytes()).await?;
         let body = bounded_body(response).await?;
         let xml = String::from_utf8(body).map_err(|e| Error::Protocol(e.to_string()))?;
-        let expected_key = self.owner_prefix.as_ref().map(|prefix| format!("{prefix}/{}", upload.key.as_str())).unwrap_or_else(|| upload.key.as_str());
+        let expected_key =
+            self.owner_prefix.as_ref().map(|prefix| format!("{prefix}/{}", upload.key.as_str())).unwrap_or_else(|| upload.key.as_str());
         validate_completion_receipt(&xml, &self.config.bucket, &expected_key)
     }
 
@@ -903,8 +904,7 @@ fn parse_list_page(xml: &str, owner_prefix: &str, max_keys: u16) -> Result<ListP
         return Err(invalid());
     }
     let next_token = match receipt_text(&fields, "IsTruncated").as_deref() {
-        Some("true") => Some(receipt_text(&fields, "NextContinuationToken")
-            .filter(|token| valid_continuation_token(token)).ok_or_else(invalid)?),
+        Some("true") => Some(receipt_text(&fields, "NextContinuationToken").filter(|token| valid_continuation_token(token)).ok_or_else(invalid)?),
         Some("false") if !fields.iter().any(|(tag, _)| *tag == "NextContinuationToken") => None,
         _ => return Err(invalid()),
     };
@@ -1370,7 +1370,8 @@ fn observed_head_size(status: reqwest::StatusCode, headers: &reqwest::header::He
             }
             let lengths = headers.get_all(reqwest::header::CONTENT_LENGTH);
             let mut values = lengths.iter();
-            let size = values.next()
+            let size = values
+                .next()
                 .and_then(|value| value.to_str().ok())
                 .filter(|value| !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()))
                 .and_then(|value| value.parse::<u64>().ok());
@@ -1387,9 +1388,7 @@ fn validate_initiation_receipt(xml: &str, bucket: &str, key: &str) -> Result<Str
     let invalid = || Error::Protocol("invalid multipart initiation receipt".into());
     let root = receipt_root(xml, "InitiateMultipartUploadResult").ok_or_else(invalid)?;
     let fields = receipt_children(root).ok_or_else(invalid)?;
-    if receipt_text(&fields, "Bucket").as_deref() != Some(bucket)
-        || receipt_text(&fields, "Key").as_deref() != Some(key)
-    {
+    if receipt_text(&fields, "Bucket").as_deref() != Some(bucket) || receipt_text(&fields, "Key").as_deref() != Some(key) {
         return Err(invalid());
     }
     receipt_text(&fields, "UploadId").filter(|id| valid_upload_id(id)).ok_or_else(invalid)
@@ -1700,8 +1699,10 @@ mod list_tests {
             page(std::slice::from_ref(&good), None).replace("false", "unknown"),
             page(std::slice::from_ref(&good), None).replace("<KeyCount>1</KeyCount>", "<KeyCount>0</KeyCount>"),
             page(std::slice::from_ref(&good), None).replace("<Size>1</Size>", "<Size>1</Size><Size>2</Size>"),
-            page(std::slice::from_ref(&good), None).replace("<IsTruncated>false</IsTruncated>", "<Metadata><IsTruncated>false</IsTruncated></Metadata>"),
-            page(std::slice::from_ref(&good), None).replace("</ListBucketResult>", "<NextContinuationToken>unexpected</NextContinuationToken></ListBucketResult>"),
+            page(std::slice::from_ref(&good), None)
+                .replace("<IsTruncated>false</IsTruncated>", "<Metadata><IsTruncated>false</IsTruncated></Metadata>"),
+            page(std::slice::from_ref(&good), None)
+                .replace("</ListBucketResult>", "<NextContinuationToken>unexpected</NextContinuationToken></ListBucketResult>"),
         ] {
             assert!(matches!(parse_list_page(&xml, PREFIX, 1), Err(Error::Protocol(_))), "{xml}");
         }
@@ -1758,8 +1759,8 @@ mod multipart_completion_receipt_tests {
 
     #[test]
     fn head_requires_full_object_status_and_unambiguous_decimal_size() {
-        use reqwest::header::{HeaderMap, HeaderValue, CONTENT_LENGTH, CONTENT_RANGE};
         use reqwest::StatusCode;
+        use reqwest::header::{CONTENT_LENGTH, CONTENT_RANGE, HeaderMap, HeaderValue};
         let mut headers = HeaderMap::new();
         assert!(observed_head_size(StatusCode::OK, &headers).is_err());
         assert_eq!(observed_head_size(StatusCode::NOT_FOUND, &headers).unwrap(), None);

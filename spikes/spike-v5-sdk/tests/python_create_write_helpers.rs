@@ -102,12 +102,8 @@ for value in (None, True, 1, "text", [1], {"nested": [False]}):
     assert scope["read_user_emotion_dna"](Stub(), {"value": value}) == [{"dna_data": value}]
 "#;
         let sdk = concat!(env!("CARGO_MANIFEST_DIR"), "/../../product/python");
-        let mut child = Command::new("python3")
-            .args(["-c", script, sdk, wire.label()])
-            .stdin(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("python3");
+        let mut child =
+            Command::new("python3").args(["-c", script, sdk, wire.label()]).stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("python3");
         child.stdin.take().unwrap().write_all(generated.as_bytes()).unwrap();
         let out = child.wait_with_output().unwrap();
         assert!(out.status.success(), "{wire:?}: {}", String::from_utf8_lossy(&out.stderr));

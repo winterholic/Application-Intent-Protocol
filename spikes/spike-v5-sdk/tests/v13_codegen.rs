@@ -125,8 +125,14 @@ fn uuid_identity_metadata_is_present_once_in_every_binding_scope() {
         let modules = [
             (contract_module_with_wire(&mixed, GENERIC_IMPORT, wire), contract_fingerprint_with_wire(&mixed, wire)),
             (spike_v5_sdk::contract_module_with_apply(&mixed, GENERIC_IMPORT, wire), spike_v5_sdk::contract_fingerprint_with_apply(&mixed, wire)),
-            (spike_v5_sdk::contract_module_with_extensions(&mixed, GENERIC_IMPORT, wire), spike_v5_sdk::contract_fingerprint_with_extensions(&mixed, wire)),
-            (spike_v5_sdk::contract_module_with_all_extensions(&mixed, GENERIC_IMPORT, wire), spike_v5_sdk::contract_fingerprint_with_all_extensions(&mixed, wire)),
+            (
+                spike_v5_sdk::contract_module_with_extensions(&mixed, GENERIC_IMPORT, wire),
+                spike_v5_sdk::contract_fingerprint_with_extensions(&mixed, wire),
+            ),
+            (
+                spike_v5_sdk::contract_module_with_all_extensions(&mixed, GENERIC_IMPORT, wire),
+                spike_v5_sdk::contract_fingerprint_with_all_extensions(&mixed, wire),
+            ),
         ];
         for (module, fingerprint) in modules {
             assert!(module.contains(&expected), "{module}");

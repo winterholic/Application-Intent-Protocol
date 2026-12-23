@@ -244,15 +244,17 @@ async fn jobs_deliver_signed_webhooks_to_public_subscribers_and_can_resend_failu
             "private": "https://10.1.2.3/hook",
             "failing": format!("http://127.0.0.1:{port}/drop"),
         });
-        let queued = post(server.address, "/jobs/enqueue", &fp, json!({"operation":"notify","input":input,"key":format!("lost-{label}"),"delayMs":0})).await;
+        let queued =
+            post(server.address, "/jobs/enqueue", &fp, json!({"operation":"notify","input":input,"key":format!("lost-{label}"),"delayMs":0})).await;
         let id = queued["run"]["id"].as_str().unwrap();
         let status = settle(server.address, &fp, id).await;
         assert_eq!(status["run"]["state"], "FAILED", "{lang:?}: {status}");
         assert_eq!(status["run"]["error"], "WIRE.EFFECT_UNKNOWN", "{lang:?}: {status}");
-        let unresolved: i64 = db.query_one(
-            &format!("SELECT count(*) FROM {schema}.aip_effects WHERE run_id=$1::text::uuid AND state='UNKNOWN'"),
-            &[&id],
-        ).await.unwrap().get(0);
+        let unresolved: i64 = db
+            .query_one(&format!("SELECT count(*) FROM {schema}.aip_effects WHERE run_id=$1::text::uuid AND state='UNKNOWN'"), &[&id])
+            .await
+            .unwrap()
+            .get(0);
         assert_eq!(unresolved, 1, "a caught transport error cannot hide an unsettled effect");
         server.shutdown().await.unwrap();
     }

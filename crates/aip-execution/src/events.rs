@@ -184,10 +184,9 @@ impl Store {
         let events = self.table(EVENTS);
         let keys = self.table(KEYS);
         client.execute(&format!("INSERT INTO {streams} (owner,stream) VALUES ($1,$2) ON CONFLICT DO NOTHING"), &[&owner, &stream]).await?;
-        let state = client.query_one(
-            &format!("SELECT head,retained_from FROM {streams} WHERE owner=$1 AND stream=$2 FOR UPDATE"),
-            &[&owner, &stream],
-        ).await?;
+        let state = client
+            .query_one(&format!("SELECT head,retained_from FROM {streams} WHERE owner=$1 AND stream=$2 FOR UPDATE"), &[&owner, &stream])
+            .await?;
         let head: i64 = state.try_get(0)?;
         let floor: i64 = state.try_get(1)?;
         validate_stream_bounds(head, floor)?;
