@@ -473,14 +473,17 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
   const flights = new Map<string, { record: Pending; text: string; promise: Promise<any> }>();
   function freezeOutcome(res: any) {
     if (resultWire === undefined) return res;
-    if (res.ok) for (const field of ["changed", "unchanged", "tags"]) Object.freeze(res[field]);
-    if (res.ok && Array.isArray(res.applied)) {
-      for (const row of res.applied) { Object.freeze(row.changed); Object.freeze(row.unchanged); Object.freeze(row); }
-      Object.freeze(res.applied);
-    }
-    if (res.ok && Array.isArray(res.created)) { for (const row of res.created) Object.freeze(row); Object.freeze(res.created); }
-    if (res.ok && Object.hasOwn(res, "output")) Object.freeze(res.output);
-    return Object.freeze(res);
+    // Responses are already parsed, validated JSON. Freeze all nested receipt
+    // fields, including compose spans and write-extension Record/Json output,
+    // before sharing the outcome with another pending caller.
+    const freeze = (value: unknown): void => {
+      if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+        for (const child of Object.values(value)) freeze(child);
+        Object.freeze(value);
+      }
+    };
+    freeze(res);
+    return res;
   }
   async function postWithToken(path: string, body: unknown, credential: string | null, extra: Record<string, string> = {}, signal?: AbortSignal) {
     const headers: Record<string, string> = { "content-type": "application/json", ...extra };
@@ -584,7 +587,16 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     } catch {
       throw failure("WIRE.BAD_VALUE", "Invalid write request JSON");
     }
-    const options = { ...opts };
+    let options: ApplyOptions;
+    try {
+      if (!opts || typeof opts !== "object" || Array.isArray(opts)) throw new Error("invalid options");
+      options = JSON.parse(encodeRequestJson(opts)) as ApplyOptions;
+    } catch {
+      throw failure("WIRE.BAD_VALUE", "Invalid write options");
+    }
+    if (options.dropResponse !== undefined && typeof options.dropResponse !== "boolean") {
+      throw failure("WIRE.BAD_VALUE", "Invalid write response option");
+    }
     if (options.key !== undefined && !validRequestKey(options.key)) {
       throw failure("WIRE.BAD_REQUEST", "Invalid write key");
     }
