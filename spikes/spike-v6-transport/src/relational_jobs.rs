@@ -312,6 +312,12 @@ mod effect_receipt_tests {
         assert_eq!(http_effect_outcome(Err(E::Transport("lost".into())), false), Err(None));
         assert_eq!(http_effect_outcome(Err(E::Transport("lost".into())), true), Err(Some("WIRE.DELIVERY_FAILED")));
         assert_eq!(http_effect_outcome(Err(E::InvalidJsonResponse), true), Err(Some("WIRE.DELIVERY_FAILED")));
+        for query in [false, true] {
+            let Err(Some(code)) = http_effect_outcome(Err(E::NotSent), query) else { panic!("local refusal is certain") };
+            assert!(retryable_http_journal_result(&json!({"code":code,"retryableHttp":true}), false, query));
+        }
+        let Err(Some(code)) = webhook_effect_outcome(Err(E::NotSent), "id") else { panic!("local refusal is certain") };
+        assert!(retryable_http_journal_result(&json!({"code":code,"retryableHttp":true}), true, false));
     }
 
     #[test]

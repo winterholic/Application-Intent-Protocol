@@ -23,7 +23,8 @@ pub enum Error {
     ResponseTooLarge,
     InvalidJsonResponse,
     Transport(String),
-    /// The connection failed before any HTTP request was sent. Safe to retry without reconciliation.
+    /// Local request preparation or connection failed before any HTTP request was sent.
+    /// Safe to retry without reconciliation of this attempt.
     NotSent,
     /// The endpoint's circuit breaker is open, so the request was not sent. Unlike a transport
     /// error this outcome is certain, so a durable caller can retry it without reconciliation.
@@ -369,7 +370,8 @@ impl Broker {
     /// Webhooks spec (`webhook-id`, `webhook-timestamp`, `webhook-signature`). The destination must be
     /// HTTPS on public addresses only; DNS is resolved per call and pinned for the connection, and
     /// redirects are never followed, so a subscriber URL cannot reach internal services.
-    /// Receivers dedupe on `webhook-id`, so a delivery that failed in transport may be sent again.
+    /// Receivers dedupe on `webhook-id`. A lost acknowledgement remains uncertain;
+    /// the durable caller, not the broker, decides whether a replay is permitted.
     pub async fn deliver_webhook(&self, name: &str, url: &str, payload: &Value, id: &str) -> Result<u16, Error> {
         let sender = self.webhooks.get(name).ok_or(Error::UnknownEndpoint)?;
         let config = &sender.config;
@@ -407,19 +409,20 @@ impl Broker {
         let destination = vet_destination(url, &resolved, config.allow_loopback, false).map_err(|_| Error::DestinationRejected)?;
         let timestamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| Error::InvalidConfiguration)?.as_secs();
         let signature = standard_webhook_signature(&config.secret, id, timestamp, &body);
-        let client = pinned_client(&destination, &resolved, config.timeout)?;
+        // Building a local client cannot send the signed request.
+        let client = pinned_client(&destination, &resolved, config.timeout).map_err(|_| Error::NotSent)?;
         let remaining = remaining_webhook_budget(config.timeout, started.elapsed())?;
-        let response = client
-            .post(destination)
-            .timeout(remaining)
-            .header(CONTENT_TYPE, "application/json")
-            .header("webhook-id", id_header)
-            .header("webhook-timestamp", timestamp.to_string())
-            .header("webhook-signature", format!("v1,{signature}"))
-            .body(body)
-            .send()
-            .await
-            .map_err(|error| if error.is_connect() { Error::NotSent } else { Error::Transport("HTTP transport failed".into()) })?;
+        let request = build_outbound_request(
+            client
+                .post(destination)
+                .timeout(remaining)
+                .header(CONTENT_TYPE, "application/json")
+                .header("webhook-id", id_header)
+                .header("webhook-timestamp", timestamp.to_string())
+                .header("webhook-signature", format!("v1,{signature}"))
+                .body(body),
+        )?;
+        let response = client.execute(request).await.map_err(dispatch_error)?;
         // The HTTP status is the entire delivery receipt. Do not wait for
         // a subscriber body that is outside the contract: cancellation
         // during that wait would discard an already acknowledged outcome.
@@ -501,6 +504,9 @@ impl Broker {
         } else {
             None
         };
+        // A RequestBuilder error is local, before the request can reach the
+        // provider. Leave an admitted half-open trial undispatched in that case.
+        let request = build_outbound_request(request)?;
         let mut response_status = None;
         if let Some(admission) = admission.as_mut() {
             admission.dispatched = true;
@@ -508,10 +514,7 @@ impl Broker {
         let outcome = async {
             // pinned_client disables redirects, proxies and automatic retries. A connect-stage failure therefore
             // precedes the only outbound HTTP attempt; failures after connection stay uncertain.
-            let response = request
-                .send()
-                .await
-                .map_err(|error| if error.is_connect() { Error::NotSent } else { Error::Transport("HTTP transport failed".into()) })?;
+            let response = endpoint.client.execute(request).await.map_err(dispatch_error)?;
             let status = response.status();
             response_status = Some(status.as_u16());
             // Observe rejection as soon as headers arrive. A stalled or
@@ -534,6 +537,18 @@ impl Broker {
         }
         outcome
     }
+}
+
+// Building a request never dispatches it. Do not make a local builder
+// failure look like an ambiguous provider outcome or expose a secret URL.
+fn build_outbound_request(request: reqwest::RequestBuilder) -> Result<reqwest::Request, Error> {
+    request.build().map_err(|_| Error::NotSent)
+}
+
+// Redirects and transport retries are disabled by pinned_client. Only a
+// connection-stage error establishes that this dispatch never sent a request.
+fn dispatch_error(error: reqwest::Error) -> Error {
+    if error.is_connect() { Error::NotSent } else { Error::Transport("HTTP transport failed".into()) }
 }
 
 fn fingerprint(configs: &[EndpointConfig]) -> Result<String, Error> {
@@ -958,6 +973,20 @@ fn is_private_network_address(ip: IpAddr) -> bool {
 #[cfg(test)]
 mod breaker_tests {
     use super::*;
+
+    #[test]
+    fn malformed_local_request_is_not_a_dispatched_effect() {
+        let client = Client::new();
+        for request in [
+            client.post("not a URL"),
+            client.post("http://127.0.0.1:1/").header("x-test", "bad\nvalue"),
+        ] {
+            assert!(matches!(build_outbound_request(request), Err(Error::NotSent)));
+        }
+        let request = build_outbound_request(client.post("http://127.0.0.1:1/").body("payload")).unwrap();
+        assert_eq!(request.method(), Method::POST);
+        assert_eq!(request.url().path(), "/");
+    }
 
     #[test]
     fn webhook_budget_does_not_reset_after_dns() {
