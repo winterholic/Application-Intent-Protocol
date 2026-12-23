@@ -3,6 +3,7 @@ import { createJobsClient } from "./jobs.ts";
 import { createInfrastructureClient } from "./infrastructure.ts";
 import { createRagClient } from "./rag.ts";
 import { encodeRequestJson, snapshotJsonValue } from "./json-validation.ts";
+import type { ContractBinding, ContractShape, Root, SelectItem, CheckSel, FilterItem, SortItem, Row, DeepReadonly, ApplyBinding, ApplyContractShape, ApplyRequest, ApplyResult, PendingResult, IdWireKind, WriteBinding, CreateContractShape, ComposeContractShape, BundleRequest, BundleBuilder, Created, BundleResult, ComposeRequest, ComposeResult, PendingWrite, ExtensionContractShape, ExtensionDescriptors, OperationDescriptors, ScalarDescriptor, ReadDescriptors, WriteExtensionDescriptors, WriteExtensionResult, OffsetOpt, CursorOpt, ReportRoot, ReportRow, ReportOptions, FilterOpt } from "../../spike-v5-sdk/sdk/generic.ts";
 
 function requestSnapshot<T>(input: T, strict = false): T {
   try {
@@ -11,7 +12,16 @@ function requestSnapshot<T>(input: T, strict = false): T {
     throw Object.assign(new Error("Invalid request JSON"), {code:"WIRE.BAD_VALUE"});
   }
 }
-import type { ContractBinding, ContractShape, Root, SelectItem, CheckSel, FilterItem, SortItem, Row, DeepReadonly, ApplyBinding, ApplyContractShape, ApplyRequest, ApplyResult, PendingResult, IdWireKind, WriteBinding, CreateContractShape, ComposeContractShape, BundleRequest, BundleBuilder, Created, BundleResult, ComposeRequest, ComposeResult, PendingWrite, ExtensionContractShape, ExtensionDescriptors, OperationDescriptors, ScalarDescriptor, ReadDescriptors, WriteExtensionDescriptors, WriteExtensionResult, OffsetOpt, CursorOpt, ReportRoot, ReportRow, ReportOptions, FilterOpt } from "../../spike-v5-sdk/sdk/generic.ts";
+
+// All output records come from validated JSON snapshots, including nested
+// Json and Record fields. Match the generated DeepReadonly promise at runtime.
+function freezeRecord<T>(value: T): DeepReadonly<T> {
+  if (value !== null && typeof value === "object") {
+    for (const child of Object.values(value)) freezeRecord(child);
+    Object.freeze(value);
+  }
+  return value as DeepReadonly<T>;
+}
 
 export function connectTypedApply<C extends ContractShape<C>, A extends ApplyContractShape<A>, Cr extends CreateContractShape<Cr> = {}, Cp extends ComposeContractShape<Cp> = {}>(base: string, token: string | null, binding: ApplyBinding<C, A> & WriteBinding<Cr, Cp>, fetchImpl: typeof fetch = fetch) {
   const idWire = binding?.idWire;
@@ -116,10 +126,10 @@ function typedClient<C extends ContractShape<C>>(base: string, token: string | n
     async report<R extends ReportRoot<C>>(resource: R, options: ReportOptions<C, R> = {}): Promise<ReadEnvelope<ReportRow<C, R>>> {
       const descriptor = descriptors && Object.hasOwn(descriptors, resource) ? descriptors[resource].report : undefined;
       if (!descriptor) throw Object.assign(new Error("Report is not declared; regenerate the binding"), {code:"WIRE.NOT_EXPOSED"});
-      options = requestSnapshot(options);
       if (!options || typeof options !== "object" || Array.isArray(options) || Object.keys(options).some(key => !["limit", "minCount", "order"].includes(key))) {
         throw Object.assign(new Error("Invalid report options"), {code:"WIRE.BAD_VALUE"});
       }
+      options = requestSnapshot(options);
       if (!validReportOptions(options, descriptor)) {
         throw Object.assign(new Error("Invalid report bounds or order"), {code:"WIRE.BAD_VALUE"});
       }
@@ -365,7 +375,7 @@ export function connectTypedExtensions<C extends ContractShape<C>, A extends App
       validateRecord(snapshot, descriptor.input, wire, "WIRE.BAD_VALUE");
       const output = await callExtension(name, snapshot);
       validateRecord(output, descriptor.output, wire, "CLIENT.PROTOCOL_ERROR");
-      return Object.freeze(output) as DeepReadonly<E[K]["output"]>;
+      return freezeRecord(output) as DeepReadonly<E[K]["output"]>;
     },
     async operation<const K extends keyof O & string>(name: K, input: O[K]["input"]): Promise<DeepReadonly<O[K]["output"]>> {
       if (!Object.hasOwn(operations, name)) throw Object.assign(new Error("생성 계약에 없는 operation"), {code:"WIRE.NOT_EXPOSED"});
@@ -374,7 +384,7 @@ export function connectTypedExtensions<C extends ContractShape<C>, A extends App
       validateRecord(snapshot, descriptor.input, wire, "WIRE.BAD_VALUE");
       const output = await callOperation(name, snapshot);
       validateRecord(output, descriptor.output, wire, "CLIENT.PROTOCOL_ERROR");
-      return Object.freeze(output) as DeepReadonly<O[K]["output"]>;
+      return freezeRecord(output) as DeepReadonly<O[K]["output"]>;
     },
     async writeExtension<const K extends keyof W & string>(name: K, input: W[K]["input"], options?: ApplyOptions): Promise<WriteExtensionResult<W[K]["output"]>> {
       if (!Object.hasOwn(writes, name)) throw Object.assign(new Error("생성 계약에 없는 WRITE 확장"), {code:"WIRE.NOT_EXPOSED"});
