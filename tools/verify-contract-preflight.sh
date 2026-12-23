@@ -40,14 +40,21 @@ if [[ "$mode" != sdk ]]; then
   for engine in spike-v1-fixture spike-v2-read spike-v3-write spike-v4-worker spike-v5-sdk spike-v6-transport spike-v11-dev-checks; do
     stage "engine formatting: $engine" cargo fmt --manifest-path "spikes/$engine/Cargo.toml" --all --check
   done
-  stage 'workspace library and binary check' cargo check --workspace --lib --bins --locked
-  stage 'PoC runtime compile' cargo check -p aip-cli --features poc-runtime --lib --bins --locked
-  stage 'MySQL product compile' cargo check -p aip-migrate -p aip-service -p aip-cli --features mysql,aip-cli/mysql --lib --bins --locked
-  stage 'external broker compile' cargo check -p aip-execution -p aip-service --features external-brokers --lib --bins --locked
-  stage 'crypto all-feature compile' cargo check -p aip-crypto --all-features --lib --bins --locked
+  stage 'workspace all-target compile' cargo check --workspace --all-targets --locked
+  stage 'PoC runtime all-target compile' cargo check -p aip-cli --features poc-runtime --all-targets --locked
+  stage 'MySQL product all-target compile' cargo check -p aip-migrate -p aip-service -p aip-cli --features mysql,aip-cli/mysql --all-targets --locked
+  stage 'external broker all-target compile' cargo check -p aip-execution -p aip-service --features external-brokers --all-targets --locked
+  stage 'crypto all-feature all-target compile' cargo check -p aip-crypto --all-features --all-targets --locked
+  # Independent workspaces are not covered by the root Cargo check.
+  # Check test targets without executing the DB/worker fixtures.
+  for engine in spike-v1-fixture spike-v2-read spike-v3-write spike-v4-worker spike-v5-sdk spike-v6-transport spike-v11-dev-checks; do
+    stage "engine all-target compile: $engine" cargo check --manifest-path "spikes/$engine/Cargo.toml" --all-targets --locked --target-dir target
+  done
+  stage 'prototype CLI test compile' cargo check --manifest-path prototype/Cargo.toml --test cli --locked --target-dir target
 fi
 if [[ "$mode" != compile ]]; then
-  stage 'TypeScript transport unit contracts' node --test \
+  stage 'TypeScript transport unit contracts' node --experimental-strip-types --test \
+    spikes/spike-v6-transport/client/json-validation.test.ts \
     spikes/spike-v6-transport/client/session.test.ts \
     spikes/spike-v6-transport/client/recovery.test.ts \
     spikes/spike-v6-transport/client/operations.test.ts \

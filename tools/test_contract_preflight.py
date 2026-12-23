@@ -48,6 +48,8 @@ elif [[ "$name" == "${FAIL_TOOL:-none}" ]]; then exit 7; fi
         self.assertNotIn("cargo ", calls)
         self.assertIn("bundle-result-ids.test.ts", calls)
         self.assertIn("websocket.test.ts", calls)
+        self.assertIn("json-validation.test.ts", calls)
+        self.assertIn("--experimental-strip-types", calls)
         self.assertIn("2 passed, 0 failed", result.stdout)
 
     def test_compile_mode_covers_excluded_engines_and_features(self):
@@ -58,14 +60,22 @@ elif [[ "$name" == "${FAIL_TOOL:-none}" ]]; then exit 7; fi
         self.assertIn("spikes/spike-v6-transport/Cargo.toml", calls)
         self.assertIn("--features poc-runtime", calls)
         self.assertIn("--all-features", calls)
-        self.assertIn("13 passed, 0 failed", result.stdout)
+        checks = [line for line in calls.splitlines() if line.startswith("cargo check ")]
+        self.assertEqual(len(checks), 13)
+        self.assertEqual(sum("--all-targets" in line for line in checks), 12)
+        self.assertIn("cargo check --manifest-path prototype/Cargo.toml --test cli --locked", calls)
+        for engine in ("spike-v1-fixture", "spike-v2-read", "spike-v3-write", "spike-v4-worker",
+                       "spike-v5-sdk", "spike-v6-transport", "spike-v11-dev-checks"):
+            self.assertTrue(any(f"--manifest-path spikes/{engine}/Cargo.toml --all-targets --locked" in line
+                                for line in checks), engine)
+        self.assertIn("21 passed, 0 failed", result.stdout)
 
     def test_failure_does_not_hide_later_stages(self):
         result, calls = self.run_mode(FAIL_TOOL="cargo")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("node --test", calls)
+        self.assertIn("node --experimental-strip-types --test", calls)
         self.assertIn("python3 -W", calls)
-        self.assertIn("2 passed, 13 failed", result.stdout)
+        self.assertIn("2 passed, 21 failed", result.stdout)
 
     def test_dirty_tree_cannot_report_fixed_sha(self):
         result, _ = self.run_mode("sdk", DIRTY="1")
