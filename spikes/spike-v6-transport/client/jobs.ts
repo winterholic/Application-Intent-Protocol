@@ -1,7 +1,7 @@
 import { isIdWire, validateRecord, validRequestKey } from "./transport.ts";
 import { failure, retryOf } from "./request-id.ts";
 import { validContentType } from "./infrastructure.ts";
-import { snapshotJsonValue } from "./json-validation.ts";
+import { encodeRequestJson, snapshotJsonValue } from "./json-validation.ts";
 import type { DeepReadonly, ExtensionContractShape, IdWireKind, OperationDescriptors, ScalarDescriptor } from "../../spike-v5-sdk/sdk/generic.ts";
 
 export type JobsTransport = (route: string, body: unknown, signal?: AbortSignal) => Promise<unknown>;
@@ -86,6 +86,15 @@ function snapshotJobValue(value: unknown, code: string, response?: unknown): unk
     return snapshotJsonValue(value, Number.MAX_SAFE_INTEGER);
   } catch {
     throw failure(code, "job JSON 값이 잘못되었습니다", response);
+  }
+}
+
+function snapshotOptions<T>(value: T): T {
+  try {
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid options");
+    return JSON.parse(encodeRequestJson(value)) as T;
+  } catch {
+    throw error("WIRE.BAD_VALUE", "job options 형식이 잘못되었습니다");
   }
 }
 
@@ -192,29 +201,31 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
   }
 
   async function readEvents(stream: string, options: { readonly after?: string; readonly limit?: number } = {}, signal?: AbortSignal): Promise<EventPage> {
+    options = snapshotOptions(options);
     const after = options.after ?? "0";
     const limit = options.limit ?? 100;
     if (!validEventStream(stream) || !validEventCursor(after) || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
       throw error("WIRE.BAD_VALUE", "event cursor 또는 limit 형식이 잘못되었습니다");
     }
     const response = await send<Record<string, unknown>>("/events/read", { stream, after, limit }, signal);
-    if (!Array.isArray(response.events) || response.events.length > limit || !validEventCursor(response.cursor) ||
-        !response.events.every(event => !!event && typeof event === "object" && !Array.isArray(event) &&
+    const events = snapshotJobValue(response.events, "CLIENT.PROTOCOL_ERROR", response);
+    if (!Array.isArray(events) || events.length > limit || !validEventCursor(response.cursor) ||
+        !events.every(event => !!event && typeof event === "object" && !Array.isArray(event) &&
           validEventCursor((event as any).cursor) && Object.hasOwn(event, "payload"))) {
       throw failure("CLIENT.PROTOCOL_ERROR", "event 응답 형식이 잘못되었습니다", response);
     }
     // Cursor tokens are opaque; equality is sufficient to detect a repeated
     // event, a non-advancing page, or a page that rewinds to an earlier event.
     const seen = new Set<string>([after]);
-    for (const event of response.events) {
+    for (const event of events) {
       if (seen.has(event.cursor)) throw failure("CLIENT.PROTOCOL_ERROR", "event cursor가 중복되었습니다", response);
       seen.add(event.cursor);
     }
-    if (response.events.length > 0 && seen.has(response.cursor) &&
-        response.cursor !== response.events[response.events.length - 1].cursor) {
+    if (events.length > 0 && seen.has(response.cursor) &&
+        response.cursor !== events[events.length - 1].cursor) {
       throw failure("CLIENT.PROTOCOL_ERROR", "event page cursor가 진행하지 않았습니다", response);
     }
-    return deepFreeze({ events: structuredClone(response.events), cursor: response.cursor }) as EventPage;
+    return deepFreeze({ events, cursor: response.cursor }) as EventPage;
   }
 
   function watchEvents(stream: string, options: EventWatchOptions = {}): AsyncGenerator<JobEvent, void, unknown> {
@@ -299,7 +310,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       if (descriptor.lifetime !== "durable") throw error("CLIENT.NOT_DURABLE", "durable로 선언되지 않은 operation입니다");
       const snapshot = snapshotJobValue(input, "WIRE.BAD_VALUE");
       validateJobRecord(snapshot, descriptor.input, wire, "WIRE.BAD_VALUE");
-      if (!options || typeof options !== "object" || Array.isArray(options)) throw error("WIRE.BAD_VALUE", "job options 형식이 잘못되었습니다");
+      options = snapshotOptions(options);
       const key = options.key;
       const delayMs = options.delayMs ?? 0;
       if (!validRequestKey(key) || !Number.isSafeInteger(delayMs) || delayMs < 0 || delayMs > 86_400_000) throw error("WIRE.BAD_VALUE", "job key 또는 delayMs 형식이 잘못되었습니다");
