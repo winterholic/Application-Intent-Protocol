@@ -4,33 +4,66 @@ export function unicodeScalarText(value: string): boolean {
   return !/[\uD800-\uDFFF]/u.test(value);
 }
 
-export function validJson(value: unknown, seen = new Set<object>()): boolean {
-  if (typeof value === "string") return unicodeScalarText(value);
-  if (value === null || typeof value === "boolean") return true;
-  if (typeof value === "number") return Number.isFinite(value);
-  if (typeof value !== "object" || seen.has(value)) return false;
+// Copy the same data properties that were validated, without invoking
+// accessors or a caller-controlled toJSON hook during a second traversal.
+function copyJson(value: unknown, seen: Set<object>): unknown {
+  if (typeof value === "string" && unicodeScalarText(value)) return value;
+  if (value === null || typeof value === "boolean") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value !== "object" || seen.has(value)) throw new Error("invalid JSON value");
   const prototype = Object.getPrototypeOf(value);
-  if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) return false;
-  if (Object.getOwnPropertySymbols(value).length !== 0) return false;
+  const array = Array.isArray(value);
+  if (array ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) {
+    throw new Error("invalid JSON prototype");
+  }
+  if (Object.getOwnPropertySymbols(value).length !== 0) throw new Error("invalid JSON symbol");
   seen.add(value);
-  const keys = Object.keys(value);
-  const valid = Array.isArray(value)
-    ? keys.length === value.length && keys.every((key, index) => key === String(index)) && value.every((item) => validJson(item, seen))
-    : Object.entries(value).every(([key, item]) => unicodeScalarText(key) && validJson(item, seen));
-  seen.delete(value);
-  return valid;
+  try {
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    const keys = Object.keys(descriptors).filter(key => descriptors[key].enumerable);
+    const hook = descriptors.toJSON;
+    if (Object.hasOwn(descriptors, "toJSON") && (!("value" in hook) || typeof hook.value === "function")) {
+      throw new Error("invalid JSON serialization hook");
+    }
+    if (array) {
+      const length = descriptors.length?.value;
+      if (!Number.isSafeInteger(length) || keys.length !== length || !keys.every((key, index) => key === String(index))) {
+        throw new Error("invalid JSON array");
+      }
+      return keys.map(key => {
+        const descriptor = descriptors[key];
+        if (!("value" in descriptor)) throw new Error("invalid JSON accessor");
+        return copyJson(descriptor.value, seen);
+      });
+    }
+    const result: Record<string, unknown> = Object.create(null);
+    for (const key of keys) {
+      const descriptor = descriptors[key];
+      if (!unicodeScalarText(key) || !("value" in descriptor)) throw new Error("invalid JSON property");
+      result[key] = copyJson(descriptor.value, seen);
+    }
+    return result;
+  } finally {
+    seen.delete(value);
+  }
+}
+
+export function validJson(value: unknown, seen = new Set<object>()): boolean {
+  try {
+    copyJson(value, seen);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // Managed payloads are JSON values, not arbitrary objects with implicit
 // JSON.stringify conversions. Optional properties of outer request envelopes
 // are handled separately by the transport.
 export function snapshotJsonValue(value: unknown, maxBytes: number): unknown {
-  if (!validJson(value)) throw new Error("invalid JSON value");
-  const encoded = JSON.stringify(value);
+  const encoded = JSON.stringify(copyJson(value, new Set()));
   if (typeof encoded !== "string" || new TextEncoder().encode(encoded).byteLength > maxBytes) {
     throw new Error("JSON payload exceeds byte limit");
   }
-  const snapshot = JSON.parse(encoded);
-  if (!validJson(snapshot)) throw new Error("invalid JSON snapshot");
-  return snapshot;
+  return JSON.parse(encoded);
 }
