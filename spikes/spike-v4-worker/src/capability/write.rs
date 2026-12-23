@@ -426,6 +426,9 @@ impl MongoDriverCapability {
                             return Err(reject("WIRE.EFFECT_UNKNOWN", "Mongo mutation identity differs from pre-image"));
                         }
                         let matched = after.is_some();
+                        if compensate && !upsert && previous.is_none() && matched {
+                            return Err(reject("WIRE.EFFECT_UNKNOWN", "Mongo matched update without pre-image"));
+                        }
                         (json!({"doc": after}), previous.is_none().then_some(id).flatten(), matched)
                     };
                     let compensation = if compensate {
@@ -771,6 +774,18 @@ impl RedisDriverCapability {
 #[cfg(test)]
 mod recovery_tests {
     use super::*;
+
+    #[test]
+    fn mongo_undo_requires_present_scalar_identity_and_bounded_image() {
+        for invalid in [doc! {}, doc! {"_id": Bson::Null}, doc! {"_id": ["x"]}, doc! {"_id": {"nested": 1}}] {
+            assert!(mongo_undo_id(&invalid).is_err());
+            assert!(mongo_preimage(invalid).is_err());
+        }
+        let normal = doc! {"_id": "id", "value": "old"};
+        assert_eq!(mongo_undo_id(&normal).unwrap(), Bson::String("id".into()));
+        assert_eq!(mongo_preimage(normal).unwrap()["value"], "old");
+        assert!(mongo_preimage(doc! {"_id": "id", "value": "x".repeat(MAX_DOCUMENT_BYTES)}).is_err());
+    }
 
     #[test]
     fn preimage_receipt_must_be_restorable_before_mutation() {
