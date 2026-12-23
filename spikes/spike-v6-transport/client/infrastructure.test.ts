@@ -614,3 +614,59 @@ test("generated operation and extension results freeze nested JSON data", async 
       Object.isFrozen(result.value.items) && Object.isFrozen(result.value.items[0]));
   }
 });
+
+test("bundle builder rejects foreign, forged and wrong-resource handles before dispatch", async () => {
+  const { connect } = await import("../../../product/sdk/index.ts");
+  let requests = 0;
+  const client = connect("https://aip.invalid", "old", readBinding, async () => {
+    requests++;
+    throw new Error("must not dispatch");
+  }) as any;
+  let leaked: unknown;
+  await assert.rejects(client.bundle((b: any) => {
+    leaked = b.create("Order", {});
+    throw new Error("abort");
+  }), /abort/);
+  for (const target of [leaked, {created:0}]) {
+    await assert.rejects(client.bundle((b: any) => {
+      b.create("Order", {});
+      b.apply({apply:"Order.confirm", target});
+    }), {code:"CLIENT.PROTOCOL_ERROR"});
+  }
+  await assert.rejects(client.bundle((b: any) => {
+    const other = b.create("Product", {});
+    b.apply({apply:"Order.confirm", target:other});
+  }), {code:"CLIENT.PROTOCOL_ERROR"});
+  let access = 0;
+  await assert.rejects(client.bundle((b: any) => {
+    b.create("Order", {});
+    b.apply({apply:"Order.confirm", get target() {access++; return {created:0};}});
+  }), {code:"CLIENT.PROTOCOL_ERROR"});
+  await assert.rejects(client.bundle((b: any) => {
+    const order = b.create("Order", {});
+    b.create("Line", {}, {get order() {access++; return order;}});
+  }), {code:"CLIENT.PROTOCOL_ERROR"});
+  assert.equal(access, 0);
+  assert.equal(requests, 0);
+  assert.deepEqual(client.pending(), []);
+});
+
+test("bundle builder closes after callback and rejects asynchronous partial bundles", async () => {
+  const { connect } = await import("../../../product/sdk/index.ts");
+  let requests = 0;
+  const client = connect("https://aip.invalid", "old", readBinding, async () => {
+    requests++;
+    throw new Error("must not dispatch");
+  }) as any;
+  let builder: any;
+  let continuation: Promise<unknown> | undefined;
+  await assert.rejects(client.bundle((b: any) => {
+    builder = b;
+    b.create("Order", {});
+    continuation = Promise.resolve().then(() => b.create("Line", {}));
+    return continuation;
+  }), {code:"CLIENT.PROTOCOL_ERROR"});
+  await assert.rejects(continuation!, {code:"CLIENT.PROTOCOL_ERROR"});
+  assert.throws(() => builder.create("Line", {}), {code:"CLIENT.PROTOCOL_ERROR"});
+  assert.equal(requests, 0);
+});
