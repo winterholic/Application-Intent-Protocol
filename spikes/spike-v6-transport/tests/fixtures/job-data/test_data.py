@@ -19,7 +19,7 @@ class FixtureRecoveryTest(unittest.TestCase):
             row = {"id": 21, "cursor": 0, "collected": 0, "version": 0}
 
             async def read(_query):
-                return {"rows": [row]}
+                return {"rows": [row.copy()]}
 
             async def apply(*args, **kwargs):
                 calls.append(copy.deepcopy((args, kwargs)))
