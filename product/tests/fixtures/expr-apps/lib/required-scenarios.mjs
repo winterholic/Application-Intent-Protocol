@@ -75,7 +75,9 @@ export const requiredScenarios = {
     "D5-share-view-edit-revoke-and-no-cross-org-share",
     "D6-field-restriction-note-and-email",
     "D7-relation-read-and-aggregate-respect-visibility",
-    "D8-leave-and-remove-membership-revokes-access"
+    "D8-leave-and-remove-membership-revokes-access",
+    "D9-org-removal-revokes-grants-without-affecting-other-org-admin",
+    "D10-share-downgrade-removes-write-but-preserves-read"
   ],
   "storefront/ts": [
     "S0-json-extension-input-round-trip",
