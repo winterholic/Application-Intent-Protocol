@@ -6,7 +6,7 @@ export function unicodeScalarText(value: string): boolean {
 
 // Copy the same data properties that were validated, without invoking
 // accessors or a caller-controlled toJSON hook during a second traversal.
-function copyJson(value: unknown, seen: Set<object>): unknown {
+function copyJson(value: unknown, seen: Set<object>, omitUndefined = false): unknown {
   if (typeof value === "string" && unicodeScalarText(value)) return value;
   if (value === null || typeof value === "boolean") return value;
   if (typeof value === "number" && Number.isFinite(value)) return value;
@@ -33,14 +33,15 @@ function copyJson(value: unknown, seen: Set<object>): unknown {
       return keys.map(key => {
         const descriptor = descriptors[key];
         if (!("value" in descriptor)) throw new Error("invalid JSON accessor");
-        return copyJson(descriptor.value, seen);
+        return copyJson(descriptor.value, seen, omitUndefined);
       });
     }
     const result: Record<string, unknown> = Object.create(null);
     for (const key of keys) {
       const descriptor = descriptors[key];
       if (!unicodeScalarText(key) || !("value" in descriptor)) throw new Error("invalid JSON property");
-      result[key] = copyJson(descriptor.value, seen);
+      if (omitUndefined && descriptor.value === undefined) continue;
+      result[key] = copyJson(descriptor.value, seen, omitUndefined);
     }
     return result;
   } finally {
@@ -66,4 +67,10 @@ export function snapshotJsonValue(value: unknown, maxBytes: number): unknown {
     throw new Error("JSON payload exceeds byte limit");
   }
   return JSON.parse(encoded);
+}
+
+/** Request envelopes permit omitted optional object fields, not implicit
+ * coercion of array elements, accessors or non-JSON objects. */
+export function encodeRequestJson(value: unknown): string {
+  return JSON.stringify(copyJson(value, new Set(), true));
 }
