@@ -2202,6 +2202,12 @@ impl Host {
             if !matches!(state.as_str(), "FAILED" | "PENDING" | "UNKNOWN") {
                 return Err("WIRE.EFFECT_UNKNOWN");
             }
+            if state != "FAILED" {
+                let result: Option<Value> = row.try_get(2).map_err(|_| "WIRE.EFFECT_UNKNOWN")?;
+                if !crate::relational_jobs::empty_unresolved_receipt(&state, result.as_ref()) {
+                    return Err("WIRE.EFFECT_UNKNOWN");
+                }
+            }
             let mut reopened_safe_failure = false;
             if state == "FAILED" {
                 let result = crate::relational_jobs::checked_effect_receipt(&state, row.try_get(2).map_err(|_| "WIRE.EFFECT_UNKNOWN")?)?;
@@ -2357,10 +2363,10 @@ impl Host {
                     .publish_in(&tx, &self.lease.owner, name, &key, input["payload"].clone())
                     .await
                     .map_err(|e| {
-                        if matches!(e, aip_execution::events::Error::IdempotencyConflict) {
-                            "WIRE.IDEMPOTENCY_MISMATCH"
-                        } else {
-                            "WIRE.EVENT_INVALID"
+                        match e {
+                            aip_execution::events::Error::IdempotencyConflict => "WIRE.IDEMPOTENCY_MISMATCH",
+                            aip_execution::events::Error::Database(_) => "WIRE.DB_UNAVAILABLE",
+                            _ => "WIRE.EVENT_INVALID",
                         }
                     })?;
                 json!({"cursor":cursor})
