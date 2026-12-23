@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { connect as rawConnect, WriteUnsettled } from "./transport.ts";
+import { failure, rememberRequestId, requestIdOf, retryOf } from "./request-id.ts";
 
 // 실패 본문의 requestId·retry를 보존하고, ID가 없으면 x-request-id 헤더를 사용한다.
 const ID = "req_0123456789abcdef01234567";
@@ -198,4 +199,33 @@ test("invalid retry counts fail before acquiring a pending key", async () => {
   }
   assert.equal(calls, 0);
   assert.deepEqual(client.pending(), []);
+});
+
+test("diagnostics never invoke response accessors and retain the safe header fallback", () => {
+  let reads = 0;
+  const id = "trace-header-123";
+  const response = Object.fromEntries(["requestId", "retry", "appCode", "msg", "ok", "code"].map(key => [key, null]));
+  for (const key of Object.keys(response)) Object.defineProperty(response, key, { enumerable: true, get() { reads++; throw new Error("accessor"); } });
+  rememberRequestId(response, new Response(null, { headers: { "x-request-id": id } }));
+  const error = failure("WIRE.EXTENSION_REJECTED", "safe", response);
+  assert.equal(error.message, "safe");
+  assert.equal(error.requestId, id);
+  assert.equal(error.retry, undefined);
+  assert.equal(error.appCode, undefined);
+  assert.equal(reads, 0);
+});
+
+test("inherited diagnostics are ignored but own error metadata and valid business refusals survive", () => {
+  const id = "trace-header-123";
+  const inherited = Object.create({ requestId: "trace-inherited", retry: "later", ok: false, code: "WIRE.EXTENSION_REJECTED", appCode: "REFUSED", msg: "private" });
+  assert.equal(requestIdOf(inherited), undefined);
+  assert.equal(retryOf(inherited), undefined);
+  assert.equal(failure("WIRE.EXTENSION_REJECTED", "safe", inherited).message, "safe");
+  const own = { ok: false, code: "WIRE.EXTENSION_REJECTED", appCode: "REFUSED", msg: "Denied", retry: "never", requestId: id };
+  const error = failure(own.code, "safe", own);
+  assert.equal(error.message, "Denied");
+  assert.equal(error.appCode, "REFUSED");
+  assert.equal(error.requestId, id);
+  assert.equal(error.retry, "never");
+  assert.equal(retryOf(Object.assign(new Error("x"), { retry: "later" })), "later");
 });

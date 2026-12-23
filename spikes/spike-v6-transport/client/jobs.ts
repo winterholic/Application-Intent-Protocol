@@ -85,6 +85,15 @@ function snapshotJobValue(value: unknown, code: string, response?: unknown): unk
   }
 }
 
+// Snapshot the receipt's own data field before validating or reading it again.
+function snapshotReceiptField(response: Record<string, unknown>, key: string): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(response, key);
+  if (!descriptor || !descriptor.enumerable || !("value" in descriptor)) {
+    throw failure("CLIENT.PROTOCOL_ERROR", "job 응답 데이터가 잘못되었습니다", response);
+  }
+  return snapshotJobValue(descriptor.value, "CLIENT.PROTOCOL_ERROR", response);
+}
+
 function snapshotOptions<T>(value: T): T {
   try {
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid options");
@@ -201,7 +210,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
   async function status(id: string): Promise<JobReceipt> {
     if (!validJobId(id)) throw error("WIRE.BAD_VALUE", "job id 형식이 잘못되었습니다");
     const response = await send<Record<string, unknown>>("/jobs/status", { id });
-    const run = response.run;
+    const run = snapshotReceiptField(response, "run");
     validateStatus(run, response);
     if (run.id !== id || !Object.hasOwn(operations, run.operation) || operations[run.operation as keyof O].lifetime !== "durable") throw failure("CLIENT.PROTOCOL_ERROR", "응답 job id 또는 operation이 요청과 다릅니다", response);
     return deepFreeze({ id, status: jobStatus(run), ...(run.error ? { error: run.error } : {}) });
@@ -210,7 +219,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
   async function cancel(id: string): Promise<JobReceipt> {
     if (!validJobId(id)) throw error("WIRE.BAD_VALUE", "job id 형식이 잘못되었습니다");
     const response = await send<Record<string, unknown>>("/jobs/cancel", { id });
-    const run = response.run;
+    const run = snapshotReceiptField(response, "run");
     validateStatus(run, response);
     if (run.id !== id || !Object.hasOwn(operations, run.operation) || operations[run.operation as keyof O].lifetime !== "durable") throw failure("CLIENT.PROTOCOL_ERROR", "응답 job id 또는 operation이 요청과 다릅니다", response);
     return deepFreeze({ id, status: jobStatus(run), ...(run.error ? { error: run.error } : {}) });
@@ -224,7 +233,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       throw error("WIRE.BAD_VALUE", "event cursor 또는 limit 형식이 잘못되었습니다");
     }
     const response = await send<Record<string, unknown>>("/events/read", { stream, after, limit }, signal);
-    const events = snapshotJobValue(response.events, "CLIENT.PROTOCOL_ERROR", response);
+    const events = snapshotReceiptField(response, "events");
     if (!Array.isArray(events) || events.length > limit || !validEventCursor(response.cursor) ||
         !events.every(event => !!event && typeof event === "object" && !Array.isArray(event) &&
           validEventCursor((event as any).cursor) && Object.hasOwn(event, "payload"))) {
@@ -336,7 +345,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       const delayMs = options.delayMs ?? 0;
       if (!validRequestKey(key) || !Number.isSafeInteger(delayMs) || delayMs < 0 || delayMs > 86_400_000) throw error("WIRE.BAD_VALUE", "job key 또는 delayMs 형식이 잘못되었습니다");
       const response = await send<Record<string, unknown>>("/jobs/enqueue", { operation, input: snapshot, key, delayMs });
-      const run = response.run;
+      const run = snapshotReceiptField(response, "run");
       validateStatus(run, response);
       if (run.operation !== operation) throw failure("CLIENT.PROTOCOL_ERROR", "응답 operation이 요청과 다릅니다", response);
       return deepFreeze({ id: run.id, status: jobStatus(run), ...(run.error ? { error: run.error } : {}) });
@@ -349,7 +358,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       if (operations[operation].lifetime !== "durable") throw error("CLIENT.NOT_DURABLE", "durable로 선언되지 않은 operation입니다");
       const response = await send<Record<string, unknown>>("/jobs/result", { id });
       if (response.id !== id || response.operation !== operation || !Object.hasOwn(response, "output")) throw failure("CLIENT.PROTOCOL_ERROR", "job 결과 응답이 잘못되었습니다", response);
-      const output = snapshotJobValue(response.output, "CLIENT.PROTOCOL_ERROR", response);
+      const output = snapshotReceiptField(response, "output");
       try { validateJobRecord(output, operations[operation].output, wire, "CLIENT.PROTOCOL_ERROR"); }
       catch (cause) {
         throw failure("CLIENT.PROTOCOL_ERROR", "job 결과가 생성 계약과 다릅니다", response);
@@ -364,16 +373,16 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
         }
         const size = bytes.byteLength;
         const response = await send<Record<string, unknown>>("/files/put", { bucket, name, mediaType, base64: encodeBase64(bytes) });
-        const file = response.file as Record<string, unknown> | undefined;
+        const file = snapshotReceiptField(response, "file") as Record<string, unknown> | undefined;
         if (!file || !validText(file.id) || file.bucket !== bucket || file.name !== name || file.mediaType !== mediaType || file.size !== size) throw failure("CLIENT.PROTOCOL_ERROR", "파일 응답 메타데이터가 잘못되었습니다", response);
         return deepFreeze({ id: file.id, bucket, name, mediaType, size });
       },
       async get(id: string): Promise<RetrievedFile> {
         if (!validText(id)) throw error("WIRE.BAD_VALUE", "파일 id 형식이 잘못되었습니다");
         const response = await send<Record<string, unknown>>("/files/get", { id });
-        const file = response.file as Record<string, unknown> | undefined;
+        const file = snapshotReceiptField(response, "file") as Record<string, unknown> | undefined;
         if (!file || file.id !== id || !validFileComponent(file.bucket) || !validFileComponent(file.name) || !validContentType(file.mediaType)) throw failure("CLIENT.PROTOCOL_ERROR", "파일 메타데이터 응답이 잘못되었습니다", response);
-        const bytes = decodeBase64(response.base64, response);
+        const bytes = decodeBase64(snapshotReceiptField(response, "base64"), response);
         if (file.size !== bytes.byteLength) throw failure("CLIENT.PROTOCOL_ERROR", "파일 크기 metadata와 본문 길이가 다릅니다", response);
         return deepFreeze({ id, bucket: file.bucket, name: file.name, mediaType: file.mediaType, size: bytes.byteLength, bytes });
       },

@@ -13,9 +13,16 @@ export function rememberRequestId(body: unknown, response: unknown): void {
   if (typeof id === "string" && SAFE_ID.exec(id)?.[0] === id) ids.set(body, id);
 }
 
+// Diagnostic metadata is JSON data, never inherited properties or accessors.
+function ownData(body: unknown, key: string): unknown {
+  if (body === null || typeof body !== "object") return undefined;
+  const descriptor = Object.getOwnPropertyDescriptor(body, key);
+  return descriptor && "value" in descriptor ? descriptor.value : undefined;
+}
+
 export function requestIdOf(body: unknown): string | undefined {
   if (body === null || typeof body !== "object") return undefined;
-  const inBody = (body as { requestId?: unknown }).requestId;
+  const inBody = ownData(body, "requestId");
   if (typeof inBody === "string" && SAFE_ID.exec(inBody)?.[0] === inBody) return inBody;
   return ids.get(body);
 }
@@ -27,7 +34,7 @@ const GUIDANCE = new Set<string>(["never", "later", "check-first", "reauthentica
 /** 실패 본문의 재시도 지침. 레지스트리에 없는 값은 믿지 않는다. */
 export function retryOf(body: unknown): RetryGuidance | undefined {
   if (body === null || typeof body !== "object") return undefined;
-  const retry = (body as { retry?: unknown }).retry;
+  const retry = ownData(body, "retry");
   return typeof retry === "string" && GUIDANCE.has(retry) ? (retry as RetryGuidance) : undefined;
 }
 
@@ -42,12 +49,11 @@ export type RequestFailure = Error & { code: string; requestId?: string; retry?:
 /** 서버 응답(`response`)에서 비롯된 실패. 응답이 요청 ID와 재시도 지침을 가졌으면 `requestId`와 `retry`를 싣는다. */
 export function failure(code: string, message: string, response?: unknown): RequestFailure {
   const retry = retryOf(response);
-  const body = response as { ok?: unknown; code?: unknown; appCode?: unknown; msg?: unknown } | null | undefined;
   // Only intentional, validated business refusals carry user-facing text.
   // Never turn arbitrary worker diagnostics or unrelated error messages into appCode.
-  const appCode = body?.appCode;
-  const text = body?.msg;
-  const business = code === "WIRE.EXTENSION_REJECTED" && body?.ok === false && body.code === code &&
+  const appCode = ownData(response, "appCode");
+  const text = ownData(response, "msg");
+  const business = code === "WIRE.EXTENSION_REJECTED" && ownData(response, "ok") === false && ownData(response, "code") === code &&
     typeof appCode === "string" && /^[A-Z][A-Z0-9_]{0,47}$/.exec(appCode)?.[0] === appCode &&
     typeof text === "string" && text.trim().length > 0 && [...text].length <= 200 &&
     !/[\p{Cc}\uD800-\uDFFF\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF\u{E0000}-\u{E007F}]/u.test(text);

@@ -737,3 +737,25 @@ test("job options and injected event payloads retain strict JSON data boundaries
   assert.equal(calls, 1);
   assert.equal(accesses, 0);
 });
+
+test("managed receipt fields and nested metadata refuse accessors before reading", async () => {
+  let reads = 0;
+  const accessor = () => { reads++; throw Error("unexpected getter"); };
+  const run = { id: jobId, operation: "summarize", state: "RUNNING", attempt: 1 };
+  const file = { id: "file-1", bucket: "reports", name: "a.txt", mediaType: "text/plain", size: 1 };
+  const cases: Array<[Record<string, unknown>, (client: any) => Promise<unknown>]> = [
+    [Object.defineProperty(ok(), "run", { enumerable: true, get: accessor }), c => c.status(jobId)],
+    [ok({run: Object.defineProperty({...run}, "id", { enumerable: true, get: accessor })}), c => c.cancel(jobId)],
+    [ok({run: Object.defineProperty({...run}, "operation", { enumerable: true, get: accessor })}), c => c.enqueue("summarize", {text:"hello"}, {key:"receipt"})],
+    [Object.defineProperty(ok({cursor:"next"}), "events", { enumerable: true, get: accessor }), c => c.events.read("notifications")],
+    [Object.defineProperty(ok({id:jobId,operation:"summarize"}), "output", { enumerable: true, get: accessor }), c => c.result(jobId,"summarize")],
+    [ok({file: Object.defineProperty({...file}, "size", { enumerable: true, get: accessor })}), c => c.files.put("reports","a.txt",new Uint8Array([1]),"text/plain")],
+    [Object.defineProperty(ok({file}), "base64", { enumerable: true, get: accessor }), c => c.files.get("file-1")],
+  ];
+  for (const [reply, invoke] of cases) {
+    reply.requestId = "trace-receipt-123";
+    const client = createJobsClient(async () => reply, binding);
+    await assert.rejects(invoke(client), {code:"CLIENT.PROTOCOL_ERROR",requestId:"trace-receipt-123"});
+  }
+  assert.equal(reads, 0);
+});
