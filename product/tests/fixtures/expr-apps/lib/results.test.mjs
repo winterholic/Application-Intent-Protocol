@@ -108,3 +108,14 @@ test("storefront cancellation does not read or return stock after reservation re
   await assert.rejects(cancelAndRestock({ order: "1" }, ctx), /not reserved/);
   assert.deepEqual(calls, [["Order", "cancel"]]);
 });
+
+test("malformed result markers cannot hide failures behind a complete manifest", () => {
+  for (const marker of ["RESULT FAILURE second", "RESULT FAIL", " RESULT FAIL second", "RESULT PASS first extra"]) {
+    const rows = scenarioResults("test", "RESULT PASS first\n" + marker, 0, ["first"]);
+    assert.ok(rows.some(row => row.status === "FAIL" && row.name === "malformed-scenario-result"));
+    assert.ok(!rows.some(row => row.detail.includes(marker)));
+  }
+  for (const required of ["first", [""], ["has space"], [null], [1]]) {
+    assert.throws(() => scenarioResults("test", "RESULT PASS first", 0, required), /invalid required scenario manifest/);
+  }
+});
