@@ -140,6 +140,8 @@ pg_restore --no-owner --dbname "$AIP_DATABASE_URL" pre-upgrade.dump
 
 복원하면 백업 이후 커밋된 쓰기도 사라진다. 클라이언트가 같은 키로 다시 보내면 새 쓰기로 실행되므로(멱등 기록도 함께 되돌아간다) 업그레이드 뒤 트래픽을 받았다면 롤백 전에 그 쓰기를 별도로 확인한다. 이전 binary와 새 schema를 섞어 쓰는 구성은 지원하지 않는다.
 
+2026-12-23 [RC31 app-package drill](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51270011602/job/158372294396) (`d55d1bb93ab454ea32329a04e129662ad705ca86`)에서 실제 PostgreSQL migration 후 row/idempotency 보존, 이전 정의 거부, pre-upgrade dump 복원 후 이전 package read/idempotency 성공을 다시 확인했다. 이 결과는 전용 DB의 package/schema 복구 시험이다. 실제 운영 복원 전에 서비스 정지, 대상 DB/schema와 복원 가능한 백업 확인, 백업 이후 쓰기·외부 효과 대사 및 별도 운영 승인 필요. 이전 릴리스 binary 전체 upgrade gate, MySQL 운영 복구, RPO/RTO 보장은 별도다.
+
 ## 업무 감사 기록
 
 배포 schema로 시작한 서버(`aip service run`)는 commit된 전이마다 감사 행을 하나 남긴다. 정의에 따로 쓸 것은 없다. 전이 UPDATE와 같은 SQL 문장에서 기록하므로 전이가 rollback되면 감사 행도 없고, 감사 기록이 실패하면 전이도 commit되지 않는다. Hibernate Envers·django-auditlog·PaperTrail이 엔티티 변경을 남기는 것과 같은 역할이다.

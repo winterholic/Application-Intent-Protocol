@@ -162,7 +162,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [ ] **RT-10 [P1] RAG 정식 사용 경계 [IN_PROGRESS]** — 기존 RAG 엔진/pg store/provider/SDK 재사용; 권한·tenant·문서 갱신. **수용:** 검색 결과 oracle, 삭제 후 stale 방지, provider 실패 및 비용.
 - [ ] **RT-11 [P2] AI 모델 호출 공통화 [IN_PROGRESS]** — named model provider, typed output, usage budget, HTTP-04/05 연계. **수용:** 취소·token 사용량·오류 및 비밀/데이터 범위.
 - [ ] **RT-12 [P2] MongoDB/Redis 활용 [IN_PROGRESS]** — 기존 managed grant와 adapter, 정식 지원 및 사용 패턴 확인. **수용:** 실 서비스 read/write/권한/key prefix/장애·멱등, DB 간 원자성 과장 금지.
-- [ ] **RT-13 [P1] MySQL 제품 범위 [IN_PROGRESS]** — feature 구현의 read/write/adopt/jobs와 PG 차이, MariaDB 별도 확인. **수용:** 실DB parity matrix, unsupported 기능 fail-closed, release 정책 분리.
+- [x] **RT-13 [P1] MySQL 제품 범위 [DONE]** — feature 구현의 read/write/adopt/jobs와 PG 차이, MariaDB 별도 확인. **수용:** 실DB parity matrix, unsupported 기능 fail-closed, release 정책 분리.
 - [ ] **RT-14 [P3] 기타 DB adapter [IN_PROGRESS]** — SQLite/Oracle/MSSQL의 실제 수요 및 dialect 비용 조사. **수용:** 지원 필요성·최소 adapter 계약·실DB 증거; 무조건 구현하지 않음.
 
 ### OPS. 배포·운영·호환성 (12개)
@@ -170,7 +170,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [ ] **OPS-01 [P0] 계약 버전 공존 [IN_PROGRESS]** — fingerprint 정확성 유지하며 additive compatibility/multi-contract routing 대안. **수용:** 구 SDK+신 서버, 신 SDK+구 서버, breaking 변경 거부; policy downgrade 방지.
 - [ ] **OPS-02 [P1] 문법·IR·ABI 호환 [IN_PROGRESS]** — 기존 5 작성 형식·normalized facts/digest/version 정책. **수용:** 이전 fixture 재컴파일, 동일 의미 fingerprint, breaking 진단.
 - [ ] **OPS-03 [P1] 무중단 migration [IN_PROGRESS]** — expand/backfill/contract, lock budget, chunk progress와 concurrent writes. **수용:** 실DB 대량 fixture, 중단/재시작/호환 기간 및 무손실.
-- [ ] **OPS-04 [P1] Rollback 및 복구 [IN_PROGRESS]** — 자동 역방향이 안전한 변경과 불가 변경, backup/restore 전략 구분. **수용:** 실DB 업그레이드·복원 drill, 데이터 손실·irreversible 경고.
+- [x] **OPS-04 [P1] Rollback 및 복구 [DONE]** — 자동 역방향이 안전한 변경과 불가 변경, backup/restore 전략 구분. **수용:** 실DB 업그레이드·복원 drill, 데이터 손실·irreversible 경고.
 - [ ] **OPS-05 [P1] 기존 DB 채택 [IN_PROGRESS]** — 공유 PK/UUID/외부 schema/제약/권한/인덱스 및 MySQL 기존 경로 재사용. **수용:** 원본 데이터 보존·drift/fence·충돌 탐지, 승인 없는 DDL 금지.
 - [ ] **OPS-06 [P1] TS/Python SDK 기능 동등성 [IN_PROGRESS]** — SDK-01/03과 연결; read/aggregate/create/bundle/compose/jobs/files/events/stream 지원표. **수용:** 동일 fixture·오류·응답·pending recovery 양 언어 parity.
 - [ ] **OPS-07 [P1] 관측·진단 [IN_PROGRESS]** — 기존 metrics/OTLP/audit/trace 확장, 외부 효과/worker/job correlation. **수용:** 실 trace 연결, cardinality/PII 제한, 장애 원인 추적.
@@ -1333,3 +1333,11 @@ RC28 최종 required job 158356529020도 failure로 확정: 19 success / 5 failu
 2026-12-23 RC29 final: 20 success, 4 failure (required aggregate included), 1 permitted skip. V24–V28 link exact executed evidence; 69/107 audit rows now have partial execution evidence, 38 unverified. RC30 [run 51267920389](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51267920389) on `a419584e689be3b727c730c9e3ca11c863c0cf85` is pending. No acceptance promotion or main merge.
 
 RC30: [DB job 158365457052](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51267920389/job/158365457052) success including previously blocked message handler and managed file test. [Worker job 158365456867](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51267920389/job/158365456867) success including strengthened signed webhook effect journal checks. V29/V30 record exact SHA `a419584e689be3b727c730c9e3ca11c863c0cf85`. RT-13, JOB-08/10, SEC-05, OPS-05, EXEC-08/11 have additional execution evidence; full MariaDB service scope, main integration and complete acceptance are not inferred. Core/head-fast/SDK/semantic failures are all the same already-corrected format hunks at observation; release gate still running. 24/126 DONE unchanged.
+
+### 2026-12-23 RC31 개발 main 반영 및 수용 판정
+
+실행 SHA `d55d1bb93ab454ea32329a04e129662ad705ca86`를 main에 fast-forward한 뒤 기록. [RC31](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51270011602) 관측 시 개별 21개 success, Core/Release Gate 2개 실행 중, 허용 skip 1개, required 미생성. 이 기록은 출시 승인·전체 gate 통과가 아니다.
+
+- **RT-13 DONE**: [DB contracts](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51270011602/job/158372294170) 전체 통과. MySQL 8.4 feature 실제 HTTP read 1/write 20, 외부 채택 3, durable store 12, auth store 6, service job/store 10; MariaDB 11.4 durable store 12/auth store 6 및 fence/capability 검사 성공. MariaDB 서비스 profile의 명시적 거부, 복합 PK/FK 채택 및 legacy deployment 거부, DDL drift와 불완전한 fence 거부를 실제 fixture에서 확인했다. [PG semantic](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51270011602/job/158372295055), [SDK PG17](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51270011602/job/158372294989), [PG worker](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51270011602/job/158372294364)의 동일 범주 증거와 [adapter 범위표](../porting/MYSQL-ADAPTER-CONTRACT.md)를 연결하고 infrastructure의 오래된 read-only 문구를 정정했다. 기능별 범위 대조 완료이지 모든 PG 기능과 MySQL의 완전 동등성이나 1.0 지원 확대가 아니다. MariaDB 전체 serve는 계속 미지원, 기본 release bundle은 mysql feature 제외.
+- **OPS-04 DONE**: [app packages](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51270011602/job/158372294396)에서 실제 PostgreSQL 패키지 init, 읽기/쓰기, 재시작, 잘못된 digest 거부, migration 후 row/idempotency 보존, 이전 정의 거부, 업그레이드 전 dump 복원 및 이전 package read/idempotency 성공. [OPERATIONS](../../product/OPERATIONS.md#릴리스-업그레이드와-롤백)는 역방향 migration 미지원, backup 이후 커밋/멱등 기록 유실 및 재실행 위험을 분리한다. 승인된 PostgreSQL 복구 절차의 수용 완료이며 무손실/자동 역migration/운영 DR 또는 이전 릴리스 binary 전체 gate의 완료가 아니다.
+- 나머지 98개 미완료 중 위 2개만 완료로 승격. SEC-08은 provider session recovery 전 범위, OPS-05는 PG 공유 PK/UUID·외부 채택 전체 조건, EXEC-08/EXEC-11 및 G-02는 전체 Core 회귀/세부 조건, OPS-10은 전체 release upgrade 검증이 남아 있어 보류한다. 승인 필요한 4개 정책 항목 유지. **26/126 DONE (20.63%), 96 IN_PROGRESS, 4 BLOCKED_DECISION. RELEASE_BLOCKED.**

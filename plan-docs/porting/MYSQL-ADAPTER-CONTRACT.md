@@ -2,7 +2,23 @@
 
 2026-10-15 조사에서 시작한 구현 작업의 현재 기록이다. 원본 앱이 MySQL에서 실행되는 것과 AIP가 MySQL을 지원하는 것은 다른 판정이다.
 
-**현재 상태(2026-10-21): MySQL 8.4 읽기·쓰기, relational worker bridge, `/jobs/*` HTTP·supervisor·관리 데이터 effect journal, 트리거(`schedules`·`webhooks`·`outbox_handlers`), 외부 HTTP capability, 이벤트 스트림(`/events/read`), 메시지 큐(`/messages/*`)와 `message_handlers`, 관리 파일 저장소(`/files/put·get·delete`)가 연결되어 있다. main `a0daf81`의 Linux CI 8종이 success이며 WBS 7.2.1과 하위 7.2.1.3은 done이다. 아래 항목은 연결하지 않았고 후속 WBS에서 추적한다: SSE/WebSocket 이벤트 구독과 `events_days` 보존 정리(7.2.6 실시간·7.2.10), `file_mounts`·`/files/mount-get`·`objects` 객체 저장소(7.2.10 파일/UI 전환), 명시 handler owner 변형과 일부 실DB 경계 시험(각 기능을 쓰는 7.2.x 항목과 7.2.11 게이트에서 대조), MariaDB 서비스 읽기·쓰기(`LATERAL`·`FOR SHARE OF` 부재로 계속 거부하며 MariaDB 11.4에서는 DB 계약 시험만 실행, 7.2.11 미포팅 게이트에서 추적). 인증(7.2.2)은 외부 IdP JWT 검증만 있고 비밀번호 로그인·재발급·로그아웃 발급 경로는 아직 없다.**
+## 2026-12-23 고정 SHA 제품 범위 대조 (RT-13)
+
+실행 SHA `d55d1bb93ab454ea32329a04e129662ad705ca86` — [MySQL/MariaDB DB contracts](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51270011602/job/158372294170), [PostgreSQL semantic conformance](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51270011602/job/158372295055), [PostgreSQL 17 SDK](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51270011602/job/158372294989), [PG worker](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51270011602/job/158372294364). 아래는 동일 기능 범주의 실행 증거와 차이를 기록한 표이며 SQL dialect 완전 동등성이나 공식 지원 확대가 아니다.
+
+| 기능 범주 | PostgreSQL 17 | MySQL 8.4 (`mysql` feature) | MariaDB 11.4 |
+| --- | --- | --- | --- |
+| 읽기·행/필드 정책·관계·집계 | semantic service-flow 및 생성 SDK 실HTTP 통과 | `mysql_read_http` 1/1, 실제 scalar·keyset·policy·fence; 모든 PG 집계 조합과 동일하다는 주장은 아님 | service profile 거부 |
+| 쓰기·원자성·멱등·compose | PG17 SDK 및 worker 실제 HTTP | `mysql_write_http` 20/20, UUID·Decimal·시간·공유 reference·rollback·commit 분류 등 명시 fixture | service profile 거부 |
+| 외부 schema 채택·DDL drift | PG service 계약과 최소권한 fixture; 외부 채택 전수 판정은 OPS-05 별도 | CLI adoption 3/3, plan/apply digest·원본 업무 DDL 없음·복합 PK/FK 및 drift 거부 | 서비스 채택 미지원 |
+| DB fence/권한 | PG SCRAM 최소권한 실제 서비스 | live DDL/fence·DML-only·interrupted meta migration | 양 엔진 live fence 및 capability profile 검증; 서비스 지원 아님 |
+| Durable job·retry·outbox | 실제 Node/Python worker 및 job/trigger 시험 | live store 12/12 + service job/store 10/10, HTTP unknown·external replay·message/managed file | live store 12/12, full HTTP/worker serve 미검증·미지원 |
+| 인증·세션 저장 | PG JWT 서비스 및 Keycloak fixture | 실제 JWT adoption/serve와 auth store 6/6 | auth store 6/6; 제품 로그인/serve 지원 주장 금지 |
+| 실시간 push·RAG·object/broker | 각 기능의 별도 제품 검증 범위 | 미지원 설정·호출은 기존 gate로 거부. 별도 feature/adapter 범위 확대 없음 | 서비스 profile 거부 |
+
+특히 `mariadb_is_refused_for_the_capabilities_it_really_lacks`, `the_job_store_profile_admits_mariadb_which_the_service_profile_refuses`, composite PK/FK legacy deployment refusal을 실행 로그에서 확인했다. `mysql` 없는 기본 release는 MySQL/MariaDB 설정을 `DB_ADAPTER_FEATURE_DISABLED`로 거부하는 기존 정책 유지. MySQL 8.4도 기본 1.0 지원 범위 밖이다. 아래 날짜별 상태와 한계는 역사 기록이며, 최신 범위와 공식 지원은 이 표 및 [SUPPORT](../../product/SUPPORT.md)를 따른다.
+
+**당시 상태(2026-10-21): MySQL 8.4 읽기·쓰기, relational worker bridge, `/jobs/*` HTTP·supervisor·관리 데이터 effect journal, 트리거(`schedules`·`webhooks`·`outbox_handlers`), 외부 HTTP capability, 이벤트 스트림(`/events/read`), 메시지 큐(`/messages/*`)와 `message_handlers`, 관리 파일 저장소(`/files/put·get·delete`)가 연결되어 있다. main `a0daf81`의 Linux CI 8종이 success이며 WBS 7.2.1과 하위 7.2.1.3은 done이다. 아래 항목은 연결하지 않았고 후속 WBS에서 추적한다: SSE/WebSocket 이벤트 구독과 `events_days` 보존 정리(7.2.6 실시간·7.2.10), `file_mounts`·`/files/mount-get`·`objects` 객체 저장소(7.2.10 파일/UI 전환), 명시 handler owner 변형과 일부 실DB 경계 시험(각 기능을 쓰는 7.2.x 항목과 7.2.11 게이트에서 대조), MariaDB 서비스 읽기·쓰기(`LATERAL`·`FOR SHARE OF` 부재로 계속 거부하며 MariaDB 11.4에서는 DB 계약 시험만 실행, 7.2.11 미포팅 게이트에서 추적). 인증(7.2.2)은 외부 IdP JWT 검증만 있고 비밀번호 로그인·재발급·로그아웃 발급 경로는 아직 없다.**
 
 이전 요약(2026-10-20, 이력으로 보존):
 
