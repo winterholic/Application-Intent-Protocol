@@ -1426,7 +1426,17 @@ fn explain_write(facts: &Value, request: &Value, wire: Wire) -> Result<Value, Va
 // error text, which may include an unexpected field or value.
 fn read_author_request(path: &Path) -> Result<Value, Value> {
     let source = read_bounded(path, spike_v6_transport::MAX_BODY, "REQUEST_IO")?;
-    serde_json::from_str(&source).map_err(|_| error("BAD_REQUEST", "Request JSON is invalid"))
+    serde_json::from_str(&source).map_err(|e| {
+        // Class and coordinates are sufficient to locate malformed JSON.
+        // Never format the parser's message: it can contain caller data.
+        let reason = match e.classify() {
+            serde_json::error::Category::Io => "IO",
+            serde_json::error::Category::Syntax => "SYNTAX",
+            serde_json::error::Category::Data => "DATA",
+            serde_json::error::Category::Eof => "EOF",
+        };
+        error_with_reason("BAD_REQUEST", reason, &format!("Request JSON is invalid (line {}, column {})", e.line(), e.column()))
+    })
 }
 
 fn explain_operation(facts: &Value, name: &str, wire: Wire, input: Option<&Value>) -> Result<Value, Value> {
@@ -3853,6 +3863,14 @@ mod binding_generation_tests {
         fs::write(&path, "{\"private-marker\":invalid}").unwrap();
         let rejected = read_author_request(&path).unwrap_err();
         assert_eq!(rejected["code"], "BAD_REQUEST");
+        assert!(!rejected.to_string().contains("private-marker"));
+        assert_eq!(rejected["reason"], "SYNTAX");
+        assert!(rejected["message"].as_str().unwrap().contains("line 1, column"));
+        fs::write(&path, "{\n  \"private-marker\":").unwrap();
+        let rejected = read_author_request(&path).unwrap_err();
+        assert_eq!(rejected["code"], "BAD_REQUEST");
+        assert_eq!(rejected["reason"], "EOF");
+        assert!(rejected["message"].as_str().unwrap().contains("line 2, column"));
         assert!(!rejected.to_string().contains("private-marker"));
         fs::write(&path, vec![b'x'; spike_v6_transport::MAX_BODY + 1]).unwrap();
         assert_eq!(read_author_request(&path).unwrap_err()["code"], "INPUT_TOO_LARGE");
