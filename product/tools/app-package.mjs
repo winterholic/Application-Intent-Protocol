@@ -113,6 +113,28 @@ function validateNodeDependencyMetadata(pkg, lock) {
   }
 }
 
+// Preserve the existing local-path rejection, and inspect dependency-specific
+// fields for bare relative specs and lock entries that represent local links.
+function rejectLocalNodeDependencies(pkg, lock) {
+  const reject = () => fail("DEPENDENCY_LOCAL_PATH", "로컬 경로 의존성은 재배치 패키지에 포함할 수 없습니다", "dependencies");
+  if (/"(?:file:|link:|workspace:|\/|[A-Za-z]:\\)/u.test(JSON.stringify([pkg, lock]))) reject();
+  const local = value => typeof value === "string" &&
+    /^(?:\.\.?(?:[\\/]|$)|~[\\/]|file:|link:|workspace:|[\\/]|[A-Za-z]:)/iu.test(value.trim());
+  for (const [path, item] of Object.entries(lock.packages)) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      fail("DEPENDENCY_FORMAT", "npm lockfile의 패키지 항목이 객체여야 합니다", "dependencies");
+    }
+    if (item.link === true || (path !== "" && local(path)) || local(item.resolved) || local(item.version)) reject();
+    for (const field of ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"]) {
+      if (Object.hasOwn(item, field) && item[field] && typeof item[field] === "object" &&
+          Object.values(item[field]).some(local)) reject();
+    }
+  }
+  for (const field of ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"]) {
+    if (Object.values(pkg[field] ?? {}).some(local)) reject();
+  }
+}
+
 async function validateDependencies(contract, appRoot) {
   const node = contract.app.dependencies?.node;
   if (node) {
@@ -127,8 +149,7 @@ async function validateDependencies(contract, appRoot) {
       lock = JSON.parse(decoder.decode(await readFile(join(appRoot, node.lockfile))));
     } catch { fail("DEPENDENCY_FORMAT", "npm 의존성 JSON을 읽을 수 없습니다", "dependencies"); }
     validateNodeDependencyMetadata(pkg, lock);
-    const text = JSON.stringify([pkg, lock]);
-    if (/"(?:file:|link:|workspace:|\/|[A-Za-z]:\\)/u.test(text)) fail("DEPENDENCY_LOCAL_PATH", "로컬 경로 의존성은 재배치 패키지에 포함할 수 없습니다", "dependencies");
+    rejectLocalNodeDependencies(pkg, lock);
   }
   const python = contract.app.dependencies?.python;
   if (python) {

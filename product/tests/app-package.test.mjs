@@ -300,6 +300,21 @@ for (const [label, packageValue, lockValue, code] of [
   assert.equal(existsSync(f.out), false);
 });
 
+for (const [label, pkg, lock] of [
+  ["bare relative dependency", {dependencies:{local:"../local"}}, {packages:{"":{dependencies:{local:"../local"}}}}],
+  ["dot relative dependency", {dependencies:{local:"./local"}}, {packages:{"":{dependencies:{local:"./local"}}}}],
+  ["local lock link", {}, {packages:{"node_modules/local":{resolved:"packages/local",link:true}}}],
+  ["relative transitive resolution", {}, {packages:{"node_modules/local":{resolved:"../local.tgz",version:"1.0.0"}}}],
+  ["relative transitive dependency", {}, {packages:{"node_modules/parent":{dependencies:{local:"../local"}}}}],
+]) test("dependency preflight rejects " + label, async t => {
+  const f = fixture(t);
+  f.put(join(f.app,"package.json"), JSON.stringify(pkg));
+  f.put(join(f.app,"package-lock.json"), JSON.stringify({lockfileVersion:3,...lock}));
+  await assert.rejects(build(f), {code:"DEPENDENCY_LOCAL_PATH"});
+  assert.equal(f.commands.some(c => c.stage === "engine-build"), false);
+  assert.equal(existsSync(f.out), false);
+});
+
 test("dependency preflight rejects malformed UTF-8 before engine build", async t => {
   const f = fixture(t);
   f.put(join(f.app,"package.json"), Buffer.concat([Buffer.from('{"name":"'), Buffer.from([0xff]), Buffer.from('"}')]));
