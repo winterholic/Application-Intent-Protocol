@@ -37,18 +37,51 @@ mod imp {
     }
 
     fn descendants(root: i32, parent_of: &HashMap<i32, i32>) -> Vec<i32> {
+        // Index the process snapshot once. Repeated whole-table scans
+        // during cleanup can stall unrelated work on a busy host.
+        let mut children: HashMap<i32, Vec<i32>> = HashMap::new();
+        for (&pid, &ppid) in parent_of {
+            children.entry(ppid).or_default().push(pid);
+        }
         let mut found = Vec::new();
         let mut seen: HashSet<i32> = HashSet::from([root]);
         let mut frontier = vec![root];
         while let Some(parent) = frontier.pop() {
-            for (&pid, &ppid) in parent_of {
-                if ppid == parent && seen.insert(pid) {
-                    found.push(pid);
-                    frontier.push(pid);
+            if let Some(branch) = children.get(&parent) {
+                for &pid in branch {
+                    if seen.insert(pid) {
+                        found.push(pid);
+                        frontier.push(pid);
+                    }
                 }
             }
         }
         found
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn indexed_tree_walk_visits_only_reachable_processes_once() {
+            let table = HashMap::from([(2, 3), (3, 2), (4, 2), (5, 4), (6, 1), (7, 6)]);
+            let mut found = descendants(2, &table);
+            found.sort_unstable();
+            assert_eq!(found, vec![3, 4, 5]);
+            assert!(descendants(99, &table).is_empty());
+        }
+
+        #[test]
+        fn indexed_tree_walk_handles_deep_and_wide_process_snapshots() {
+            let mut table: HashMap<i32, i32> = (3..=4096).map(|pid| (pid, pid - 1)).collect();
+            table.extend((4097..=8192).map(|pid| (pid, 2)));
+            table.extend((8193..=12288).map(|pid| (pid, 1)));
+            let found = descendants(2, &table);
+            assert_eq!(found.len(), 8190);
+            assert_eq!(found.iter().copied().collect::<HashSet<_>>().len(), 8190);
+            assert!(found.iter().all(|pid| (3..=8192).contains(pid)));
+        }
     }
 
     /// Signals `root`, its process group, and every descendant reachable through parent links.
@@ -62,12 +95,13 @@ mod imp {
             let table = process_table();
             let mut victims = descendants(root, &table);
             victims.push(root);
+            let known: HashSet<i32> = victims.iter().copied().collect();
             // Freeze first so a process cannot fork between the scan and the kill.
             for pid in &victims {
                 unsafe { libc::kill(*pid, libc::SIGSTOP) };
             }
             let late = descendants(root, &process_table());
-            for pid in late.iter().filter(|pid| !victims.contains(pid)) {
+            for pid in late.iter().filter(|pid| !known.contains(*pid)) {
                 unsafe { libc::kill(*pid, libc::SIGSTOP) };
             }
             unsafe { libc::killpg(root, libc::SIGKILL) };
