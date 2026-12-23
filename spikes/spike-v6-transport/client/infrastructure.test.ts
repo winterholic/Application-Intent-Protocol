@@ -539,3 +539,36 @@ test("infrastructure malformed receipts retain request identity across object an
   }
   assert.throws(()=>createInfrastructureClient(async()=>ok(),fingerprint+"\n"),{code:"CLIENT.PROTOCOL_ERROR"});
 });
+
+test("transport rejects accessor requests before session preflight or write registration", async () => {
+  const { connect } = await import("./transport.ts");
+  let callbacks = 0;
+  let requests = 0;
+  const client = connect("https://aip.invalid", "old", async () => {
+    requests++;
+    throw new Error("must not dispatch");
+  });
+  const input = { get read() { callbacks++; return "Order"; } };
+  await assert.rejects(client.read(input), {code:"WIRE.BAD_VALUE"});
+  await assert.rejects(client.apply(input), {code:"WIRE.BAD_VALUE"});
+  await assert.rejects(client.callOperation("inspect", input), {code:"WIRE.BAD_VALUE"});
+  assert.deepEqual(client.pending(), []);
+  assert.equal(callbacks, 0);
+  assert.equal(requests, 0);
+});
+
+test("invalid response rejection does not wait indefinitely for custom body cancellation", { timeout: 2000 }, async () => {
+  const { connect } = await import("./transport.ts");
+  for (const headers of [
+    {"content-type":"text/html"},
+    {"content-type":"application/json","content-length":"10000000"},
+  ]) {
+    let cancelled = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      cancel() { cancelled++; return new Promise<void>(() => {}); },
+    });
+    const client = connect("https://aip.invalid", null, async () => new Response(stream, {headers}), {maxResponseBytes:1024});
+    await assert.rejects(client.post("/read", {}), {code:"CLIENT.PROTOCOL_ERROR"});
+    assert.equal(cancelled, 1);
+  }
+});
