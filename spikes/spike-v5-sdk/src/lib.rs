@@ -769,17 +769,31 @@ pub fn read_descriptors(facts: &Value) -> Value {
     Value::Object(resources)
 }
 
+// The three public callable families share scalar field encoding. Only
+// operations carry range metadata today; preserve that existing distinction
+// because generated descriptor bytes participate in the SDK fingerprint.
+fn callable_fields(facts: &Value, fields: &[Value], include_range: bool) -> Value {
+    Value::Object(
+        fields
+            .iter()
+            .map(|field| {
+                let mut descriptor = scalar_descriptor(facts, field[1].as_str().unwrap(), false);
+                if include_range && !field[2].is_null() {
+                    descriptor["range"] = field[2].clone();
+                }
+                (field[0].as_str().unwrap().to_owned(), descriptor)
+            })
+            .collect(),
+    )
+}
+
 /// The read-extension descriptor used in generated bindings and local author tools.
 pub fn extension_descriptors(facts: &Value) -> Value {
     let mut items = serde_json::Map::new();
     for (name, ext) in read_extensions(facts) {
         let mut records = serde_json::Map::new();
         for side in ["input", "output"] {
-            let mut fields = serde_json::Map::new();
-            for field in ext[side].as_array().into_iter().flatten() {
-                fields.insert(field[0].as_str().unwrap().into(), scalar_descriptor(facts, field[1].as_str().unwrap(), false));
-            }
-            records.insert(side.into(), Value::Object(fields));
+            records.insert(side.into(), callable_fields(facts, ext[side].as_array().map(Vec::as_slice).unwrap_or_default(), false));
         }
         items.insert(name, Value::Object(records));
     }
@@ -891,13 +905,7 @@ pub fn write_extension_descriptors(facts: &Value) -> Value {
     for (name, extension) in extensions {
         let mut descriptor = serde_json::Map::new();
         for side in ["input", "output"] {
-            let fields: serde_json::Map<String, Value> = extension[side]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|field| (field[0].as_str().unwrap().into(), scalar_descriptor(facts, field[1].as_str().unwrap(), false)))
-                .collect();
-            descriptor.insert(side.into(), Value::Object(fields));
+            descriptor.insert(side.into(), callable_fields(facts, extension[side].as_array().unwrap(), false));
         }
         descriptor.insert("access".into(), serde_json::json!(extension["access"].as_object().unwrap().keys().collect::<Vec<_>>()));
         descriptors.insert(name, Value::Object(descriptor));
@@ -962,22 +970,38 @@ pub fn operation_descriptors(facts: &Value) -> Value {
     for (name, operation) in facts["operations"].as_object().into_iter().flatten() {
         let mut descriptor = serde_json::json!({"lifetime":if operation["kind"] == "job" { "durable" } else { "sync" },"effect":operation["effect"],"deadlineMs":operation["deadlineMs"],"dependencies":operation["dependencies"]});
         for side in ["input", "output"] {
-            descriptor[side] = Value::Object(
-                operation[side]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|field| {
-                        let mut descriptor = scalar_descriptor(facts, field[1].as_str().unwrap(), false);
-                        if !field[2].is_null() {
-                            descriptor["range"] = field[2].clone();
-                        }
-                        (field[0].as_str().unwrap().to_string(), descriptor)
-                    })
-                    .collect(),
-            );
+            descriptor[side] = callable_fields(facts, operation[side].as_array().unwrap(), true);
         }
         descriptors.insert(name.clone(), descriptor);
     }
     Value::Object(descriptors)
+}
+
+
+#[cfg(test)]
+mod callable_descriptor_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn callable_families_preserve_existing_descriptor_shapes() {
+        let fields = json!([["name","Text",[1,20]],["count","Int?",null],["enabled","Bool",null]]);
+        let facts = json!({
+            "resources":{"Item":{"extensions":{
+                "inspect":{"kind":"read","effect":"none","input":fields,"output":[]},
+                "change":{"kind":"write","effect":"db","input":fields,"output":[],"access":{"Item.mark":true}},
+                "hidden":{"kind":"read","effect":"none","internal":true,"input":[],"output":[]}
+            }}},
+            "operations":{"collect":{"kind":"job","effect":"managed","deadlineMs":1000,"input":fields,"output":[],"dependencies":{"worker":[]}}}
+        });
+        let plain = json!({"name":{"type":"Text","nullable":false},"count":{"type":"Int","nullable":true},"enabled":{"type":"Bool","nullable":false}});
+        let read = extension_descriptors(&facts);
+        let write = write_extension_descriptors(&facts);
+        let ops = operation_descriptors(&facts);
+        assert_eq!(read, json!({"Item.inspect":{"input":plain,"output":{}}}));
+        assert_eq!(write, json!({"Item.change":{"input":plain,"output":{},"access":["Item.mark"]}}));
+        let mut ranged = plain;
+        ranged["name"]["range"] = json!([1,20]);
+        assert_eq!(ops, json!({"collect":{"lifetime":"durable","effect":"managed","deadlineMs":1000,"dependencies":{"worker":[]},"input":ranged,"output":{}}}));
+    }
 }
