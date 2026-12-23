@@ -670,3 +670,54 @@ test("bundle builder closes after callback and rejects asynchronous partial bund
   assert.throws(() => builder.create("Line", {}), {code:"CLIENT.PROTOCOL_ERROR"});
   assert.equal(requests, 0);
 });
+
+test("bundle snapshots each admitted operation and preserves valid same-builder references", async () => {
+  const { connect } = await import("../../../product/sdk/index.ts");
+  let dispatched: unknown;
+  const client = connect("https://aip.invalid", "old", readBinding, async (url, init) => {
+    if (new URL(String(url)).pathname === "/session") return sessionReply();
+    dispatched = JSON.parse(String(init?.body));
+    return new Response(JSON.stringify({ok:false,code:"WIRE.INVALID_STATE"}));
+  }) as any;
+  const values = {qty:1};
+  let builder: any;
+  const result = await client.bundle((b: any) => {
+    builder = b;
+    const order = b.create("Order", values);
+    values.qty = 2;
+    b.create("Line", {qty:2}, {order});
+    b.apply({apply:"Order.confirm", target:order});
+  }, {key:"bundle-snapshot",retries:0});
+  assert.equal(result.ok, false);
+  assert.deepEqual(dispatched, {key:"bundle-snapshot",request:{atomic:[
+    {create:"Order",values:{qty:1}},
+    {create:"Line",values:{qty:2},refs:{order:{created:0}}},
+    {apply:"Order.confirm",target:{created:0}},
+  ]}});
+  assert.throws(() => builder.create("Line", {}), {code:"CLIENT.PROTOCOL_ERROR"});
+});
+
+test("typed write receipt freezes compose spans and rejects unsafe write options", async () => {
+  const { connect } = await import("./transport.ts");
+  let calls = 0;
+  let accesses = 0;
+  const client = connect("https://aip.invalid", "old", async url => {
+    calls++;
+    if (new URL(String(url)).pathname === "/session") return sessionReply();
+    return new Response(JSON.stringify({ok:true,tags:[],applied:[{changed:[11],unchanged:[]}],
+      created:[{resource:"Order",id:10}],ops:[
+        {kind:"create",applied:[0,0],created:[0,1]},
+        {kind:"compose",applied:[0,1],created:[1,1]},
+      ]}));
+  }, {idWire:"safe-number-v13"});
+  const request = {atomic:[{create:"Order",values:{}},{compose:"Order",targets:{ids:[11]},steps:[{transition:"confirm"}]}]};
+  await assert.rejects(client.apply(request,{get key(){accesses++;return "k";}}),{code:"WIRE.BAD_VALUE"});
+  await assert.rejects(client.apply(request,{dropResponse:"yes"} as any),{code:"WIRE.BAD_VALUE"});
+  assert.equal(accesses,0);
+  assert.equal(calls,0);
+  assert.deepEqual(client.pending(),[]);
+  const result = await client.apply(request,{key:"span",retries:0});
+  assert.equal(result.ok,true);
+  assert.ok(Object.isFrozen(result.ops) && Object.isFrozen(result.ops[0]) &&
+    Object.isFrozen(result.ops[0].applied) && Object.isFrozen(result.ops[1].created));
+});
