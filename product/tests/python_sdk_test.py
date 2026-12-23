@@ -66,6 +66,29 @@ class PythonSdkTest(unittest.TestCase):
             self.assertEqual(server.calls, [])
         self.assertEqual(calls, [])
 
+    def test_read_and_write_helpers_validate_original_json_before_copy(self):
+        callbacks = []
+
+        class Custom:
+            def __deepcopy__(self, memo):
+                callbacks.append("deepcopy")
+                return {"coerced": True}
+
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        for value in (Custom(), {"nested": Custom()}):
+            for invoke in (
+                lambda: client.read({"read": "Task", "value": value}),
+                lambda: client.create("Task", {"value": value}, key="create"),
+                lambda: client.write_extension("Task.update", {"value": value}, key="extension"),
+            ):
+                with self.assertRaises(AipError) as caught:
+                    invoke()
+                self.assertEqual(caught.exception.code, "WIRE.BAD_VALUE")
+        self.assertEqual(callbacks, [])
+        self.assertEqual(server.calls, [])
+        self.assertEqual(client.pending(), [])
+
     def test_public_output_validator_rejects_custom_containers_without_callbacks(self):
         from aip_sdk import validate_operation_output
         calls = []
@@ -151,7 +174,7 @@ class PythonSdkTest(unittest.TestCase):
                     call()
                 self.assertEqual(caught.exception.code, "WIRE.BAD_VALUE")
             self.assertEqual(client.pending(), [])
-        self.assertEqual([call[0] for call in server.calls], ["/session"])
+        self.assertEqual(server.calls, [])
         shared = {"x": [1]}
         server.script("/read", {"ok": True, "contractFingerprint": FP, "rows": []})
         self.assertEqual(client.read({"read": "Event", "a": shared, "b": shared}), [])
@@ -1391,11 +1414,11 @@ class PythonSdkTest(unittest.TestCase):
         ]
         for route, fields, invoke in cases:
             with self.subTest(route=route):
-                server.script(route, {"ok": True, "contractFingerprint": FP, "requestId": "trace-managed-123", **fields})
+                server.script(route, {"ok": True, "contractFingerprint": FP, "requestId": "trace-managed-123", "retry": "check-first", **fields})
                 with self.assertRaises(AipError) as caught:
                     invoke()
-                self.assertEqual((caught.exception.code, caught.exception.request_id),
-                                 ("CLIENT.PROTOCOL_ERROR", "trace-managed-123"))
+                self.assertEqual((caught.exception.code, caught.exception.request_id, caught.exception.retry),
+                                 ("CLIENT.PROTOCOL_ERROR", "trace-managed-123", "check-first"))
                 self.assertEqual(sum(path == route for path, _, _ in server.calls), 1)
 
     def test_job_malformed_receipts_preserve_safe_recovery_guidance(self):
@@ -1852,6 +1875,34 @@ class RequestIdTest(unittest.TestCase):
                 client.apply({"apply": "A.b"}, key="bad-json", retries=0)
             self.assertEqual(caught.exception.request_id, self.ID)
             self.assertEqual(client.pending(), ["bad-json"])
+
+    def test_malformed_transport_tuple_is_protocol_error_and_keeps_write_pending(self):
+        for raw in ((), (b'{}',), (b'{}', {}, None), (b'{}', 42), (b'{}', ["invalid"])):
+            with self.subTest(raw=raw):
+                calls = []
+                recovered = False
+
+                def transport(url, headers, body, timeout):
+                    if url.endswith("/session"):
+                        return json.dumps({"ok": True, "principal": {"actorId": "42"}, "remainingMs": 1000}).encode()
+                    calls.append((url.rsplit("/", 1)[-1], json.loads(body)))
+                    if recovered:
+                        return json.dumps({"ok": True, "tags": [], "changed": [], "unchanged": []}).encode()
+                    return raw
+
+                client = connect("http://aip", "t1", FP, transport=transport)
+                with self.assertRaises(AipError) as caught:
+                    client.read({"read": "Event"})
+                self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR")
+                with self.assertRaises(WriteUnsettled):
+                    client.apply({"apply": "A.b"}, key="stable", retries=0)
+                self.assertEqual(client.pending(), ["stable"])
+                recovered = True
+                self.assertTrue(client.apply({"apply": "A.b"}, key="stable", retries=0)["ok"])
+                self.assertEqual(client.pending(), [])
+                writes = [body for route, body in calls if route == "apply"]
+                self.assertEqual(len(writes), 2)
+                self.assertEqual(writes[0], writes[1])
 
     def test_the_body_requestId_and_retry_win_over_the_header_and_reach_the_error(self):
         body_id = "req_aaaaaaaaaaaaaaaaaaaaaaaa"

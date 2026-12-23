@@ -666,10 +666,10 @@ class Client:
             headers["x-aip-contract"] = self.contract_fingerprint
         raw = self._transport(self._base + path, headers, _encode_request(body), self._timeout)
         request_id = None
-        if isinstance(raw, tuple):
-            raw, headers_in = raw
-            request_id = _reply_request_id(headers_in)
         try:
+            if isinstance(raw, tuple):
+                raw, headers_in = raw
+                request_id = _reply_request_id(headers_in)
             if isinstance(raw, (bytes, bytearray)):
                 if len(raw) > _MAX_RESPONSE_BYTES:
                     raise ValueError("Response exceeded byte limit")
@@ -808,7 +808,8 @@ class Client:
     # -- data ---------------------------------------------------------------------------------
     def read(self, query: dict) -> list:
         generation = self._session_generation
-        response = self._managed_read("/read", {"query": copy.deepcopy(query)}, generation)
+        snapshot = json.loads(_encode_request(query))
+        response = self._managed_read("/read", {"query": snapshot}, generation)
         if not isinstance(response.get("rows"), list):
             raise AipError("CLIENT.PROTOCOL_ERROR", "읽기 응답 계약 오류", _request_id(response))
         return response["rows"]
@@ -898,7 +899,7 @@ class Client:
         The key, lost-response recovery and `WriteUnsettled` work as for `apply`: send the same key again to get the stored result."""
         if not isinstance(name, str) or not re.fullmatch(r"[A-Z][A-Za-z0-9]*\.[a-z][A-Za-z0-9]*", name):
             raise AipError("WIRE.BAD_REQUEST", "확장 이름은 Resource.name 형식이어야 함")
-        return self.apply({"extension": name, "input": copy.deepcopy(input)}, key=key, retries=retries)
+        return self.apply({"extension": name, "input": input}, key=key, retries=retries)
 
     def create(self, resource: str, values: dict, key: Optional[str] = None, retries: int = 2) -> dict:
         """Creates one row of an exposed create (`expose create`) as a one-operation atomic bundle. The result is
@@ -906,7 +907,7 @@ class Client:
         Use `bundle()` to create or change several rows in one atomic request."""
         if not isinstance(resource, str) or not resource:
             raise AipError("WIRE.BAD_REQUEST", "create에는 resource 이름이 필요함")
-        return self.bundle([{"create": resource, "values": copy.deepcopy(values)}], key=key, retries=retries)
+        return self.bundle([{"create": resource, "values": values}], key=key, retries=retries)
 
     def bundle(self, operations: list, key: Optional[str] = None, retries: int = 2) -> dict:
         """Runs exposed transitions (`{"apply": "R.t", "target": {...}}`) and exposed creates
@@ -1247,7 +1248,7 @@ def _file_metadata(value: Any, reply: Any = None) -> dict:
             or not _file_component(value.get("bucket")) or not _file_component(value.get("name"))
             or not _file_media_type(value.get("mediaType")) or type(value.get("size")) is not int
             or not 0 <= value["size"] <= _MAX_MANAGED_FILE_BYTES):
-        raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid managed file metadata", _request_id(reply))
+        raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid managed file metadata", _request_id(reply), _retry(reply))
     return value
 
 
@@ -1263,7 +1264,7 @@ class _Files:
         reply = self._client._managed("/files/put", body)
         file = _file_metadata(reply.get("file"), reply)
         if (file["bucket"], file["name"], file["mediaType"], file["size"]) != (bucket, name, media_type, len(data)):
-            raise AipError("CLIENT.PROTOCOL_ERROR", "Managed file response does not match upload", _request_id(reply))
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Managed file response does not match upload", _request_id(reply), _retry(reply))
         return file
 
     def get(self, id: str) -> bytes:
@@ -1273,13 +1274,13 @@ class _Files:
         file = _file_metadata(reply.get("file"), reply)
         encoded = reply.get("base64")
         if file["id"] != id or not isinstance(encoded, str) or len(encoded) > ((_MAX_MANAGED_FILE_BYTES + 2) // 3) * 4:
-            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid managed file response", _request_id(reply))
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid managed file response", _request_id(reply), _retry(reply))
         try:
             data = base64.b64decode(encoded, validate=True)
         except (ValueError, TypeError):
-            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid managed file base64", _request_id(reply)) from None
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid managed file base64", _request_id(reply), _retry(reply)) from None
         if len(data) != file["size"] or base64.b64encode(data).decode("ascii") != encoded:
-            raise AipError("CLIENT.PROTOCOL_ERROR", "Managed file body does not match metadata", _request_id(reply))
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Managed file body does not match metadata", _request_id(reply), _retry(reply))
         return data
 
     def delete(self, id: str) -> bool:
@@ -1287,7 +1288,7 @@ class _Files:
             raise AipError("WIRE.BAD_VALUE", "Invalid managed file id")
         reply = self._client._managed("/files/delete", {"id": id})
         if reply.get("deleted") is not True:
-            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid managed file delete response", _request_id(reply))
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid managed file delete response", _request_id(reply), _retry(reply))
         return True
 
 
@@ -1313,16 +1314,16 @@ class _Events:
         if (not isinstance(events, list) or len(events) > limit or not _event_cursor(cursor)
                 or any(not isinstance(event, dict) or not _event_cursor(event.get("cursor"))
                        or "payload" not in event for event in events)):
-            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid event page", _request_id(response))
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid event page", _request_id(response), _retry(response))
         # Opaque tokens need no numeric ordering to detect a repeated event
         # or a page that returns to its starting/earlier cursor.
         seen = {after}
         for event in events:
             if event["cursor"] in seen:
-                raise AipError("CLIENT.PROTOCOL_ERROR", "Duplicate event cursor", _request_id(response))
+                raise AipError("CLIENT.PROTOCOL_ERROR", "Duplicate event cursor", _request_id(response), _retry(response))
             seen.add(event["cursor"])
         if events and cursor in seen and cursor != events[-1]["cursor"]:
-            raise AipError("CLIENT.PROTOCOL_ERROR", "Nonprogressing event page", _request_id(response))
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Nonprogressing event page", _request_id(response), _retry(response))
         return {"events": events, "cursor": cursor}
 
     def watch(self, stream: str, after: str = "0", interval: float = 1.0) -> Iterator[dict]:
