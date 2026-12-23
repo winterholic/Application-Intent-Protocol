@@ -23,6 +23,10 @@ bash tools/verify.sh
 
 ## DB 없는 빠른 개발 preflight (후속 고도화)
 
+`bash tools/verify.sh --portable`은 Node/Python만 준비된 전체 checkout에서 실행할 수 있는 좁은 회귀 모드다. JSON 경계·WebSocket·cache/lifetime·앱 evidence·worker fixture·backlog 구조 검사를 실행하며, 기존 full gate와 동일한 10개 Node 테스트 파일 목록 및 Python job fixture 명령을 공유한다. 두 언어는 독립적으로 실행하고 실패 시 첫 nonzero 상태를 반환한다. Rust/DB/설치 SDK·전체 transport 계약 검증이나 clean SHA 증명은 하지 않는다. Node 26 권장(격리 테스트는 Node 22의 type stripping으로도 실행 확인). 다음 contract preflight는 더 넓은 SDK 계약 및 컴파일 검증용이며, release gate를 대체하지 않는다.
+
+
+
 `tools/verify-contract-preflight.sh`는 기존 full gate에 앞서 독립적인 compile 및 SDK 실패를 한 번에 수집하기 위한 로컬 명령이다. Node.js 26 및 Python 환경, compile 모드에는 Rust toolchain과 잠긴 Cargo 의존성이 필요하다. DB DSN을 읽거나 DB를 기동하지 않는다.
 
 ```sh
