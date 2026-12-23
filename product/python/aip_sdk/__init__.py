@@ -677,10 +677,15 @@ class Client:
             elif isinstance(raw, str) and len(raw.encode("utf-8")) > _MAX_RESPONSE_BYTES:
                 raise ValueError("Response exceeded byte limit")
             parsed = json.loads(raw, parse_constant=_reject_json_constant, parse_float=_finite_json_float)
-            if not _valid_json(parsed):
-                raise ValueError("Invalid JSON response")
         except (ValueError, TypeError, RecursionError):
             raise AipError("CLIENT.PROTOCOL_ERROR", "JSON 응답이 아님", request_id) from None
+        if not _valid_json(parsed):
+            # Reject the entire malformed payload; preserve only independently
+            # validated diagnostic metadata, never its values or business text.
+            body_id = parsed.get("requestId") if type(parsed) is dict else None
+            if type(body_id) is str and _SAFE_REQUEST_ID.fullmatch(body_id):
+                request_id = body_id
+            raise AipError("CLIENT.PROTOCOL_ERROR", "JSON 응답이 아님", request_id, _retry(parsed))
         if not isinstance(parsed, dict):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid response envelope", request_id)
         parsed = _Body(parsed)

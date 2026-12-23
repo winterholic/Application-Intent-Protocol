@@ -444,7 +444,8 @@ test("TypeScript SDK on PG17: nullable, Decimal, Uuid, input arithmetic, refs, c
   assert.deepEqual(r["f01 read"], { threw: "WIRE.CONTRACT_MISMATCH", retry: "never", requestId: "<req>" });
   for (const step of ["f02 apply", "f03 bundle", "f04 compose"]) assert.deepEqual(r[step], drifted(), step);
   assert.equal(r["f05 write extension"].code, "WIRE.CONTRACT_MISMATCH");
-  assert.deepEqual(r["r06 a handle from another bundle"].code, "WIRE.BAD_VALUE");
+  // The typed TS builder refuses a foreign handle locally, before dispatch.
+  assert.deepEqual(r["r06 a handle from another bundle"], { threw: "CLIENT.PROTOCOL_ERROR" });
   assert.deepEqual(r["r07 an empty builder"], { threw: "CLIENT.PROTOCOL_ERROR" });
   // DB가 최종 근거다.
   assert.equal(tsRun.f.sql("SELECT stock FROM ${S}.product WHERE id=1"), "1", "10 - 3 - 2 - 1 (compose bundle) - 1 - 1 - 1");
@@ -485,7 +486,7 @@ test("Python SDK on PG17: the same journey gives the same results", { timeout: 3
 test("both SDKs agree step by step except where the languages differ by design", () => {
   assert.ok(tsRun && pyRun, "the two language tests above ran first");
   // 설계상 표현이 다른 단계: 빈 묶음(TS는 CLIENT 오류, Python은 WIRE.BAD_REQUEST), 확장 입력 검사(TS는 전송 전, Python은 서버), 확장 응답의 지문 필드와 타입 있는 거절 객체.
-  const BY_DESIGN = new Set(["r07 an empty builder", "x01 adjust", "x04 invalid Decimal input", "x05 typed refusal", "n01 create without the optional memo"]);
+  const BY_DESIGN = new Set(["r06 a handle from another bundle", "r07 an empty builder", "x01 adjust", "x04 invalid Decimal input", "x05 typed refusal", "n01 create without the optional memo"]);
   const different = Object.keys(tsRun.results).filter((step) => !BY_DESIGN.has(step) && JSON.stringify(tsRun.results[step]) !== JSON.stringify(pyRun.results[step]));
   assert.deepEqual(different.map((step) => [step, tsRun.results[step], pyRun.results[step]]), []);
   assert.equal(Object.keys(tsRun.results).filter((step) => !BY_DESIGN.has(step) && !(step in pyRun.results)).length, 0);

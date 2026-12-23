@@ -1030,7 +1030,7 @@ class PythonSdkTest(unittest.TestCase):
             with self.subTest(stage=stage):
                 server = FakeServer()
                 catalog = {"ok": True, "contractFingerprint": FP,
-                           "operations": {"inspect": {"input": {}, "output": {"value": {"type": "String"}}}}}
+                           "operations": {"inspect": {"input": {}, "output": {"value": {"type": "Text", "nullable": False}}}}}
                 server.script("/capabilities", catalog, catalog)
                 server.script("/operation",
                               {"ok": True, "contractFingerprint": FP, "output": {"value": "old"}},
@@ -2099,7 +2099,14 @@ class ExtensionAndTokenTest(unittest.TestCase):
                     client.operation("probe", {})
                 self.assertNotIsInstance(raised.exception, ExtensionRejected)
                 self.assertIsNone(raised.exception.app_code)
-                self.assertEqual(str(raised.exception), "WIRE.EXTENSION_REJECTED")
+                if body["msg"] == "\ud800":
+                    # An invalid Unicode scalar fails the JSON boundary, before
+                    # interpreting any application-level refusal.
+                    self.assertEqual(raised.exception.code, "CLIENT.PROTOCOL_ERROR")
+                    self.assertEqual(raised.exception.request_id, good["requestId"])
+                    self.assertEqual(raised.exception.retry, "never")
+                else:
+                    self.assertEqual(str(raised.exception), "WIRE.EXTENSION_REJECTED")
         with self.assertRaises(ExtensionRejected) as raised:
             client.operation("probe", {})
         self.assertEqual(str(raised.exception), "😀" * 200)
@@ -2315,7 +2322,7 @@ class GeneratedSdkTest(unittest.TestCase):
             consumer = directory / "consumer.py"
             consumer.write_text('from aip_sdk import Client\nfrom binding import call_length, principalId\n'
                                 'def use(client: Client) -> int:\n'
-                                '    return call_length(client, {"text": "hello", "owner": principalId("1")})["length"]\n')
+                                '    return call_length(client, {"text": "hello", "owner": principalId("1"), "optional": None})["length"]\n')
             env = dict(os.environ, MYPYPATH=os.pathsep.join([str(directory), str(repo_root / "product/python")]))
             args = command + ["--warn-return-any", "--follow-imports=silent", "--no-incremental", str(consumer)]
             good = subprocess.run(args, env=env, capture_output=True, text=True)

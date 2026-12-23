@@ -103,8 +103,18 @@ test("build emits a private self-contained JS and declaration package that packs
   assert.ok(files.includes("prototype/sdk/index.d.ts"));
   const javascriptFiles = files.filter((file) => file.endsWith(".js"));
   const declarationFiles = files.filter((file) => file.endsWith(".d.ts"));
-  assert.equal(javascriptFiles.length, 9, "the runtime closure contains the compiled SDK modules");
-  assert.equal(declarationFiles.length, 9, "the type closure contains the SDK declarations");
+  // Assert the exact transitive module closure, not just its cardinality.
+  const modules = [
+    "prototype/sdk/index",
+    "spikes/spike-v5-sdk/sdk/cache",
+    "spikes/spike-v5-sdk/sdk/generic",
+    ...["infrastructure", "jobs", "json-validation", "rag", "request-id", "transport", "typed"]
+      .map((name) => `spikes/spike-v6-transport/client/${name}`),
+  ];
+  const runtime = modules.map((name) => `${name}.js`).sort();
+  const declarations = modules.map((name) => `${name}.d.ts`).sort();
+  assert.deepEqual(javascriptFiles.sort(), runtime, "the runtime closure contains exactly the compiled SDK modules");
+  assert.deepEqual(declarationFiles.sort(), declarations, "the type closure contains exactly the SDK declarations");
 
   for (const file of files.filter((name) => name.endsWith(".js") || name.endsWith(".d.ts"))) {
     const contents = readFileSync(join(packageDir, file), "utf8");
@@ -128,8 +138,8 @@ test("build emits a private self-contained JS and declaration package that packs
     }
   }
 
-  assert.equal(packedFiles.filter((file) => file.endsWith(".js")).length, 9);
-  assert.equal(packedFiles.filter((file) => file.endsWith(".d.ts")).length, 9);
+  assert.deepEqual(packedFiles.filter((file) => file.endsWith(".js")).sort(), runtime);
+  assert.deepEqual(packedFiles.filter((file) => file.endsWith(".d.ts")).sort(), declarations);
   assert.ok(packedFiles.some((file) => file.endsWith("prototype/sdk/index.js")));
   assert.ok(packedFiles.some((file) => file.endsWith("prototype/sdk/index.d.ts")));
   assert.ok(readFileSync(tarballPath).byteLength > 0, "npm pack writes the package tarball");
