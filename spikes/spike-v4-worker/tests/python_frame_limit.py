@@ -214,8 +214,8 @@ async def recover(input, ctx):
                         worker.wait(timeout=5)
 
 
-class PythonWorkerCancellationTest(unittest.TestCase):
-    def test_cancelled_invocation_reports_error_and_worker_remains_usable(self):
+class PythonWorkerLifecycleTest(unittest.TestCase):
+    def test_failed_invocation_reports_error_and_worker_remains_usable(self):
         source = """
 import asyncio
 async def cancel_explicit(input, ctx):
@@ -223,6 +223,22 @@ async def cancel_explicit(input, ctx):
 async def cancel_self(input, ctx):
     asyncio.current_task().cancel()
     await asyncio.sleep(0)
+async def recursive_error(input, ctx):
+    error = ctx.reject("VALID", "bad")
+    message = []
+    for _ in range(1500):
+        message = [message]
+    error.message = message
+    raise error
+async def malformed_error(input, ctx):
+    error = ctx.reject("VALID", "bad")
+    class Bad(str):
+        def __eq__(self, other):
+            raise RuntimeError("bad comparison")
+    error.code = Bad("WIRE.EXTENSION_REJECTED")
+    raise error
+async def valid_reject(input, ctx):
+    raise ctx.reject("VALID", "한글😀")
 def valid(input, ctx):
     return {"value": 1}
 """
@@ -240,11 +256,13 @@ def valid(input, ctx):
                     return json.loads(line)
 
                 try:
-                    for seq, name in enumerate(("cancel_explicit", "cancel_self"), start=1):
+                    for seq, name in enumerate(("cancel_explicit", "cancel_self", "recursive_error", "malformed_error"), start=1):
                         self.assertEqual(invoke(seq, name), {"type": "done", "invoke": seq, "error": {
                             "code": "WIRE.EXTENSION_ERROR", "message": "extension exception"}})
                         self.assertEqual(invoke(seq + 10, "valid"), {"type": "done", "invoke": seq + 10,
                                                                    "output": {"value": 1}})
+                    self.assertEqual(invoke(20, "valid_reject"), {"type": "done", "invoke": 20, "error": {
+                        "code": "WIRE.EXTENSION_REJECTED", "appCode": "VALID", "message": "한글😀"}})
                 finally:
                     worker.kill()
                     worker.wait(timeout=5)

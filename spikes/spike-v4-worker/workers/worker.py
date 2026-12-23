@@ -26,7 +26,7 @@ def send_error(invoke, error):
     # Fall back only for serialization, never retry an uncertain pipe write.
     try:
         frame = encode({"type": "done", "invoke": invoke, "error": error})
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError, OverflowError):
         frame = encode({"type": "done", "invoke": invoke,
                         "error": {"code": "WIRE.EXTENSION_ERROR", "message": "extension exception"}})
     write_frame(frame)
@@ -241,16 +241,25 @@ async def run_invoke(m):
         # Report a generic failure; the host still decides the effect outcome.
         send_error(m["invoke"], {"code": "WIRE.EXTENSION_ERROR", "message": "extension exception"})
     except AipError as e:
-        code = e.code
-        if not isinstance(code, str):
-            send_error(m["invoke"], {"code": "WIRE.EXTENSION_ERROR", "message": "extension exception"})
-            return
-        error = {"code": code, "message": code}
-        if code == "WIRE.EXTENSION_REJECTED":
-            error["appCode"] = e.app_code
-            error["message"] = e.message
-        if code == "WIRE.RETRY_LATER" and isinstance(e.after_ms, int) and not isinstance(e.after_ms, bool) and 0 <= e.after_ms <= 9007199254740991:
-            error["afterMs"] = e.after_ms
+        # Only native scalar metadata belongs in the error envelope. A
+        # malformed exception must not escape this handler or delay the host.
+        try:
+            code = e.code
+            if type(code) is not str:
+                raise ValueError("invalid error code")
+            error = {"code": code, "message": code}
+            if code == "WIRE.EXTENSION_REJECTED":
+                app_code, message = e.app_code, e.message
+                if type(app_code) is not str or type(message) is not str:
+                    raise ValueError("invalid rejection metadata")
+                error["appCode"] = app_code
+                error["message"] = message
+            if code == "WIRE.RETRY_LATER":
+                after_ms = e.after_ms
+                if type(after_ms) is int and 0 <= after_ms <= 9007199254740991:
+                    error["afterMs"] = after_ms
+        except (Exception, asyncio.CancelledError):
+            error = {"code": "WIRE.EXTENSION_ERROR", "message": "extension exception"}
         send_error(m["invoke"], error)
     except Exception as e:  # noqa: BLE001 확장 코드의 모든 실패를 서버에 보고한다
         try:
