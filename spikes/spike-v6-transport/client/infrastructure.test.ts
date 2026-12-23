@@ -562,7 +562,7 @@ test("invalid response rejection does not wait indefinitely for custom body canc
   for (const headers of [
     {"content-type":"text/html"},
     {"content-type":"application/json","content-length":"10000000"},
-  ]) {
+  ] as Record<string, string>[]) {
     let cancelled = 0;
     const stream = new ReadableStream<Uint8Array>({
       cancel() { cancelled++; return new Promise<void>(() => {}); },
