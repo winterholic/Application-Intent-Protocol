@@ -103,8 +103,15 @@ test("build emits a private self-contained JS and declaration package that packs
   assert.ok(files.includes("prototype/sdk/index.d.ts"));
   const javascriptFiles = files.filter((file) => file.endsWith(".js"));
   const declarationFiles = files.filter((file) => file.endsWith(".d.ts"));
-  assert.equal(javascriptFiles.length, 9, "the runtime closure contains the compiled SDK modules");
-  assert.equal(declarationFiles.length, 9, "the type closure contains the SDK declarations");
+  const expectedModules = [
+    "prototype/sdk/index",
+    "spikes/spike-v5-sdk/sdk/cache",
+    "spikes/spike-v5-sdk/sdk/generic",
+    ...["infrastructure", "jobs", "json-validation", "rag", "request-id", "transport", "typed"]
+      .map((name) => `spikes/spike-v6-transport/client/${name}`),
+  ].sort();
+  assert.deepEqual(javascriptFiles.sort(), expectedModules.map((name) => `${name}.js`), "the runtime closure contains exactly the compiled SDK modules");
+  assert.deepEqual(declarationFiles.sort(), expectedModules.map((name) => `${name}.d.ts`), "the type closure contains exactly the SDK declarations");
 
   for (const file of files.filter((name) => name.endsWith(".js") || name.endsWith(".d.ts"))) {
     const contents = readFileSync(join(packageDir, file), "utf8");

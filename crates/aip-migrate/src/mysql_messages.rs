@@ -133,7 +133,7 @@ impl MysqlMessageStore {
                     after("?"),
                     after("?")
                 ),
-                vec![
+                mysql_async::Params::Positional(vec![
                     id.clone().into(),
                     new.owner.clone().into(),
                     new.queue.clone().into(),
@@ -143,7 +143,7 @@ impl MysqlMessageStore {
                     new.max_deliveries.into(),
                     new.delay_ms.into(),
                     new.ttl_ms.into(),
-                ],
+                ]),
             )
             .await
         {

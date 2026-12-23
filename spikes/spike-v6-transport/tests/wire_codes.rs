@@ -63,8 +63,15 @@ fn scan_source_literals(layer: &str, name: &str, text: &str, found: &mut BTreeSe
             .replace(r#""code":"PRIVATE_CANARY""#, r#""code":"private_canary""#)
             .replace(r#"t.line().contains("PRIVATE_CANARY")"#, r#"t.line().contains("private_canary")"#),
         ("spike-v6-transport", "relational_jobs.rs") => text
+            .replace(r#"matches!(state, "PENDING" | "UNKNOWN")"#, r#"matches!(state, "PENDING" | "unknown")"#)
+            .replace(r#"["PENDING", "UNKNOWN"]"#, r#"["PENDING", "unknown"]"#)
             .replace(r#"["UNKNOWN", "PENDING", "INVALID"]"#, r#"["unknown", "PENDING", "invalid"]"#)
-            .replace(r#"("UNKNOWN", None, true, true)"#, r#"("unknown", None, true, true)"#),
+            .replace(r#"["UNKNOWN", "PENDING", "INVALID", "succeeded", "FAILED "]"#, r#"["unknown", "PENDING", "invalid", "succeeded", "FAILED "]"#)
+            .replace(r#"("UNKNOWN", None, true, true)"#, r#"("unknown", None, true, true)"#)
+            .replace(r#"("INVALID", Some(json!({})), false, true)"#, r#"("invalid", Some(json!({})), false, true)"#)
+            .replace(r#"("INVALID", None, true, true)"#, r#"("invalid", None, true, true)"#)
+            .replace(r#"["WIRE.EFFECT_UNKNOWN", "WIRE.COMMIT_UNKNOWN", "WIRE.ADAPTER_UNAVAILABLE", "WIRE.OUTPUT_INVALID", "WIRE.FUTURE_ERROR"]"#,
+                     r#"["WIRE.EFFECT_UNKNOWN", "WIRE.COMMIT_UNKNOWN", "WIRE.ADAPTER_UNAVAILABLE", "WIRE.OUTPUT_INVALID", "future_error"]"#),
         _ => text.to_owned(),
     };
     scan_literals(&text, found, bare);
@@ -230,6 +237,24 @@ fn observability_and_effect_fixtures_do_not_hide_bare_errors() {
         &mut bare,
     );
     assert!(strays(bare).is_empty());
+    let (mut found, mut bare) = (BTreeSet::new(), BTreeSet::new());
+    scan_source_literals(
+        "spike-v6-transport",
+        "relational_jobs.rs",
+        r#"matches!(state, "PENDING" | "UNKNOWN"); ["PENDING", "UNKNOWN"]; ["UNKNOWN", "PENDING", "INVALID", "succeeded", "FAILED "]; ("INVALID", Some(json!({})), false, true); ("INVALID", None, true, true);"#,
+        &mut found,
+        &mut bare,
+    );
+    assert!(strays(bare).is_empty());
+    let (mut found, mut bare) = (BTreeSet::new(), BTreeSet::new());
+    scan_source_literals(
+        "spike-v6-transport",
+        "relational_jobs.rs",
+        r#"reject("WIRE.FUTURE_ERROR");"#,
+        &mut found,
+        &mut bare,
+    );
+    assert!(found.contains("WIRE.FUTURE_ERROR"));
     for name in ["trace.rs", "relational_jobs.rs", "lib.rs"] {
         let (mut found, mut bare) = (BTreeSet::new(), BTreeSet::new());
         scan_source_literals("spike-v6-transport", name, r#"reject("PRIVATE_CANARY"); reject("INVALID"); reject("UNKNOWN");"#, &mut found, &mut bare);

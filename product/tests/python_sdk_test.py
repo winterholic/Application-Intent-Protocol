@@ -1030,7 +1030,7 @@ class PythonSdkTest(unittest.TestCase):
             with self.subTest(stage=stage):
                 server = FakeServer()
                 catalog = {"ok": True, "contractFingerprint": FP,
-                           "operations": {"inspect": {"input": {}, "output": {"value": {"type": "String"}}}}}
+                           "operations": {"inspect": {"input": {}, "output": {"value": {"type": "Text", "nullable": False}}}}}
                 server.script("/capabilities", catalog, catalog)
                 server.script("/operation",
                               {"ok": True, "contractFingerprint": FP, "output": {"value": "old"}},
