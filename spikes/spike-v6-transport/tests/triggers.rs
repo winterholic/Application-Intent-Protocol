@@ -199,11 +199,33 @@ async fn schedules_and_signed_webhooks_run_jobs_as_the_bound_service_principal()
             raw(addr, "/jobs/status", &[("authorization", "Bearer svc-cron".into()), ("x-aip-contract", fp.clone())], &json!({"id":id}).to_string())
                 .await;
         assert_eq!(hidden["code"], "WIRE.NOT_FOUND", "{lang:?}: {hidden}");
+        // A valid provider signature authenticates the delivery, not ownership
+        // of the target row. The bound service principal cannot pay member 2.
+        let foreign = r#"{"order":99}"#;
+        let (code, accepted) = raw(addr, "/hooks/orders", &[("x-hub-signature-256", signed(foreign))], foreign).await;
+        assert_eq!(code, 202, "{lang:?}: {accepted}");
+        let foreign_id = accepted["id"].as_str().unwrap();
+        let refused = status(addr, "svc-hooks", &fp, foreign_id).await;
+        assert_eq!(refused["run"]["state"], "FAILED", "{lang:?}: {refused}");
+        assert_eq!(refused["run"]["error"], "WIRE.MISSING_TARGET", "{lang:?}: {refused}");
+        let paid: bool = db.query_one(&format!("SELECT paid FROM {schema}.\"order\" WHERE id=99"), &[]).await.unwrap().get(0);
+        assert!(!paid);
+        let (code, replay) = raw(addr, "/hooks/orders", &[("x-hub-signature-256", signed(foreign))], foreign).await;
+        assert_eq!((code, replay["id"].as_str()), (202, Some(foreign_id)));
         // Disabling the bound principal stops intake with a retryable status.
         db.batch_execute(&format!("UPDATE {schema}.aip_principals SET enabled=false WHERE subject='svc-hooks'")).await.unwrap();
         let fresh = r#"{"order":12}"#;
         let (code, unavailable) = raw(addr, "/hooks/orders", &[("x-hub-signature-256", signed(fresh))], fresh).await;
         assert_eq!((code, unavailable["code"].as_str()), (503, Some("WIRE.PRINCIPAL_UNAVAILABLE")), "{lang:?}: {unavailable}");
+        // Even a previously accepted delivery must not bypass current
+        // principal admission through its retained idempotency receipt.
+        let (code, denied_replay) = raw(addr, "/hooks/orders", &headers, body).await;
+        assert_eq!((code, denied_replay["code"].as_str()), (503, Some("WIRE.PRINCIPAL_UNAVAILABLE")));
+        let jobs: i64 = db.query_one(&format!("SELECT count(*) FROM {schema}.aip_jobs"), &[]).await.unwrap().get(0);
+        assert_eq!(jobs, 2, "neither disabled delivery creates a job");
+        let paid: bool = db.query_one(&format!("SELECT paid FROM {schema}.\"order\" WHERE id=12"), &[]).await.unwrap().get(0);
+        assert!(!paid, "disabled intake does not mutate the new order");
+
         server.shutdown().await.unwrap();
 
         // Two instances evaluate the same schedule; the per-slot key yields one job per slot.
