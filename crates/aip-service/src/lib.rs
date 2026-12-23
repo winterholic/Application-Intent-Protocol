@@ -1140,10 +1140,19 @@ fn definition_catalog(facts: &Value, wire: Wire) -> Value {
 }
 
 fn named_changes(before: &Value, after: &Value) -> Value {
+    named_changes_except(before, after, &[])
+}
+
+// Excluding top-level sections does not require copying their entire facts
+// trees (which include all policy expressions and operation definitions).
+fn named_changes_except(before: &Value, after: &Value, excluded: &[&str]) -> Value {
     let mut added = Vec::new();
     let mut removed = Vec::new();
     let mut changed = Vec::new();
     for (name, value) in before.as_object().into_iter().flatten() {
+        if excluded.contains(&name.as_str()) {
+            continue;
+        }
         match after.get(name) {
             None => removed.push(name),
             Some(other) if value != other => changed.push(name),
@@ -1151,7 +1160,7 @@ fn named_changes(before: &Value, after: &Value) -> Value {
         }
     }
     for (name, _) in after.as_object().into_iter().flatten() {
-        if before.get(name).is_none() {
+        if !excluded.contains(&name.as_str()) && before.get(name).is_none() {
             added.push(name);
         }
     }
@@ -1272,14 +1281,6 @@ fn definition_diff(before: &Value, after: &Value, wire: Wire) -> Value {
     let after_fingerprint = &after_catalog["contractFingerprint"];
     let before_read_only = &before_catalog["readOnlyContractFingerprint"];
     let after_read_only = &after_catalog["readOnlyContractFingerprint"];
-    let other = |value: &Value| {
-        let mut value = value.clone();
-        if let Some(map) = value.as_object_mut() {
-            map.remove("resources");
-            map.remove("operations");
-        }
-        value
-    };
     json!({
         "ok":true,"reportVersion":"aip-definition-diff/1","idWire":wire.id_wire().label(),
         "executionChanged":before_digest != after_digest,
@@ -1301,7 +1302,7 @@ fn definition_diff(before: &Value, after: &Value, wire: Wire) -> Value {
         "aggregateContractDetails":descriptor_change_details(&before_catalog["aggregateContractDescriptors"], &after_catalog["aggregateContractDescriptors"], &["output"]),
         "extensionContractDetails":descriptor_change_details(&before_catalog["extensionDescriptors"], &after_catalog["extensionDescriptors"], &["input", "output"]),
         "writeExtensionContractDetails":descriptor_change_details(&before_catalog["writeExtensionDescriptors"], &after_catalog["writeExtensionDescriptors"], &["input", "output"]),
-        "otherSections":named_changes(&other(before), &other(after)),
+        "otherSections":named_changes_except(before, after, &["resources", "operations"]),
         "compatibilityAssessed":false,"migrationAssessed":false,
         "deploymentChecked":false
     })
@@ -3527,6 +3528,17 @@ mod binding_generation_tests {
         assert_eq!(diff["otherSections"]["added"], json!(["offline_diff_test"]));
         assert_eq!(diff["compatibilityAssessed"], false);
         assert_eq!(diff["impact"], "requires-review");
+    }
+
+    #[test]
+    fn local_diff_excludes_resource_and_operation_facts_from_other_sections() {
+        let before = json!({"resources":{"secret":"old-private"},"operations":{"secret":"old-private"},"actor":"Member","old":true});
+        let after = json!({"resources":{"secret":"new-private"},"operations":{"secret":"new-private"},"actor":"Account","new":true});
+        let result = named_changes_except(&before, &after, &["resources", "operations"]);
+        assert_eq!(result, json!({"added":["new"],"removed":["old"],"changed":["actor"]}));
+        assert!(!result.to_string().contains("private"));
+        assert_eq!(named_changes_except(&json!({}), &after, &["resources", "operations"])["added"], json!(["actor","new"]));
+        assert_eq!(named_changes_except(&before, &json!({}), &["resources", "operations"])["removed"], json!(["actor","old"]));
     }
 
     #[test]
