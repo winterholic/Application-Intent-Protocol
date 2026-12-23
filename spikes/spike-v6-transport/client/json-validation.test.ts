@@ -22,3 +22,20 @@ test("strict snapshot preserves JSON values and shared subtrees without aliases"
   assert.throws(() => snapshotJsonValue("한", 4));
   assert.equal(snapshotJsonValue("한", 5), "한");
 });
+
+test("strict snapshot never executes getters or hidden toJSON hooks", () => {
+  let calls = 0;
+  const getter = { get value() { calls++; return 1; } };
+  const hook = Object.defineProperty({ value: 1 }, "toJSON", {
+    value: () => { calls++; return { changed: true }; },
+  });
+  const array = [1];
+  Object.defineProperty(array, "0", { enumerable: true, get() { calls++; return 2; } });
+  for (const value of [getter, hook, array, new (class extends Array {})()]) {
+    assert.equal(validJson(value), false);
+    assert.throws(() => snapshotJsonValue(value, 4096));
+  }
+  assert.equal(calls, 0);
+  const literal = JSON.parse('{"__proto__":{"x":1},"toJSON":"data","constructor":2}');
+  assert.deepEqual(snapshotJsonValue(literal, 4096), literal);
+});
