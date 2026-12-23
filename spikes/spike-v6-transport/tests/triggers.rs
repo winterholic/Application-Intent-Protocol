@@ -213,6 +213,15 @@ async fn schedules_and_signed_webhooks_run_jobs_as_the_bound_service_principal()
         assert_eq!(refused["run"]["error"], "WIRE.EXTENSION_ERROR", "{lang:?}: {refused}");
         assert_eq!(refused["run"]["attempt"], 1, "{lang:?}: {refused}");
         assert!(refused["run"]["output"].is_null(), "{lang:?}: {refused}");
+        // The generic public error must not erase the trusted host's rejection
+        // evidence or turn an unauthorized effect into a successful receipt.
+        let effects = db
+            .query(&format!("SELECT state,result->>'code' FROM {schema}.aip_effects WHERE run_id=$1::text::uuid"), &[&foreign_id])
+            .await
+            .unwrap();
+        assert_eq!(effects.len(), 1, "{lang:?}: foreign webhook effect receipt");
+        assert_eq!(effects[0].get::<_, String>(0), "FAILED");
+        assert_eq!(effects[0].get::<_, String>(1), "WIRE.MISSING_TARGET");
         let paid: bool = db.query_one(&format!("SELECT paid FROM {schema}.\"order\" WHERE id=99"), &[]).await.unwrap().get(0);
         assert!(!paid);
         let (code, replay) = raw(addr, "/hooks/orders", &[("x-hub-signature-256", signed(foreign))], foreign).await;

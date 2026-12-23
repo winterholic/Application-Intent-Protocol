@@ -1317,3 +1317,5 @@ Review at 921917ee, using the unchanged section 3 acceptance conditions and prev
 | OPS-04, OPS-12, APP-10 | app packages, independent consumers, FlaskBB native-order success | original release upgrade/rollback 및 독립 release review 미완 |
 
 [RC29](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51265094197) SHA `409090340efd0679115968660121b8a644db6726`는 네 실패 Job에 대응하는 수정(Worker uncaught refusal 기대값, MySQL login-fence module 이동, disabled outbox principal error 및 무생성 단언)을 포함한다. 현재 실행 중이며 새 SHA의 성공을 선취하지 않는다. 상세 증거: [RC 기록](../../product/RC-2026-12-23.md). main 미통합, release/공식 지원 미승인. 체크박스는 변경하지 않았다.
+
+RC28 최종 required job 158356529020도 failure로 확정: 19 success / 5 failure(집계 포함) / 1 허용 skip. EXEC-08/JOB-01/07/SEC-04 관련 후속은 public EXTENSION_ERROR와 신뢰된 내부 FAILED/MISSING_TARGET journal, rollback된 CONFLICT 무효과, 명시적 EXTENSION_REJECTED 무효과를 별도로 검사한다. 두 언어 공통 PG regression source만 추가했고 실제 실행은 미확인이다. 체크리스트 상태 유지.
