@@ -307,3 +307,30 @@ async fn durable_jobs_read_and_apply_business_data_with_principal_policies_and_a
         server.shutdown().await.unwrap();
     }
 }
+
+#[test]
+fn actor_only_document_definition_has_no_business_resource_dependencies() {
+    // This still needs a Member principal and durable infrastructure; it is
+    // not a claim that the product runs without a database or actor resource.
+    let source = r#"
+resource Member { fields { id: Id } }
+actor Member
+operation job normalizeDocument {
+  input { text: Text(1..4096) }
+  output { fileId: Text; cursor: Text; bytes: Int }
+  allow actor != null
+  access files.documents, events.documentReady
+  effect managed
+  deadline 10s
+  implementation "data.normalizeDocument"
+}
+"#;
+    let facts = load_str(source, Form::A).unwrap().execution;
+    let resources = facts["resources"].as_object().unwrap();
+    assert_eq!(resources.len(), 1);
+    assert!(resources.contains_key("Member"));
+    let operation = &facts["operations"]["normalizeDocument"];
+    assert_eq!(operation["access"], json!({"files.documents":true,"events.documentReady":true}));
+    let descriptors = spike_v5_sdk::operation_descriptors(&facts);
+    assert_eq!(descriptors["normalizeDocument"]["lifetime"], "durable");
+}
