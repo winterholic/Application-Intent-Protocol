@@ -39,7 +39,8 @@ export const requiredScenarios = {
     "filter-sort-cursor-feed",
     "offset-pagination-on-comments",
     "budget-and-cursor-guard-negatives",
-    "board-published-count-aggregate"
+    "board-published-count-aggregate",
+    "moderation-revokes-public-comment-paths-and-restores-visible-only"
   ],
   "community/py": [
     "draft-publish-hide-restore-lifecycle",
