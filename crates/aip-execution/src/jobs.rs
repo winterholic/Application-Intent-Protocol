@@ -19,6 +19,18 @@ pub enum Error {
     Database(String),
 }
 
+impl Error {
+    /// Terminal output refusals from the job store's finish operation.
+    /// Database and lease failures must not be converted into a worker outcome.
+    pub fn output_failure_code(&self) -> Option<&'static str> {
+        match self {
+            Self::PayloadTooLarge => Some("WIRE.OUTPUT_TOO_LARGE"),
+            Self::InvalidRun => Some("WIRE.OUTPUT_INVALID"),
+            _ => None,
+        }
+    }
+}
+
 impl From<tokio_postgres::Error> for Error {
     fn from(error: tokio_postgres::Error) -> Self {
         Self::Database(format!("{error:?}"))
@@ -187,13 +199,15 @@ impl Store {
         Ok(changed == 1)
     }
 
-    /// Settle a completed invocation. A deterministic storage limit violation is
+    /// Settle a completed invocation. A deterministic output refusal is
     /// terminal, not a database outage that should consume another attempt.
     pub async fn finish_or_fail_oversized(&self, client: &impl GenericClient, lease: &Lease, output: Value) -> Result<Option<&'static str>, Error> {
         match self.finish(client, lease, output).await {
             Ok(changed) => Ok(changed.then_some("SUCCEEDED")),
-            Err(Error::PayloadTooLarge) => self.fail(client, lease, "WIRE.OUTPUT_TOO_LARGE").await.map(|changed| changed.then_some("FAILED")),
-            Err(error) => Err(error),
+            Err(error) => match error.output_failure_code() {
+                Some(code) => self.fail(client, lease, code).await.map(|changed| changed.then_some("FAILED")),
+                None => Err(error),
+            },
         }
     }
 
@@ -508,7 +522,16 @@ const STATES: [&str; 6] = [JOB_STATE_QUEUED, "RUNNING", "CANCEL_REQUESTED", "SUC
 
 #[cfg(test)]
 mod state_tests {
-    use super::{JOB_STATE_QUEUED, STATES};
+    use super::{Error, JOB_STATE_QUEUED, STATES};
+
+    #[test]
+    fn deterministic_output_failures_do_not_classify_database_errors_as_terminal() {
+        assert_eq!(Error::InvalidRun.output_failure_code(), Some("WIRE.OUTPUT_INVALID"));
+        assert_eq!(Error::PayloadTooLarge.output_failure_code(), Some("WIRE.OUTPUT_TOO_LARGE"));
+        assert_eq!(Error::Database("unavailable".into()).output_failure_code(), None);
+        assert_eq!(Error::InvalidSchema.output_failure_code(), None);
+        assert_eq!(Error::IdempotencyConflict.output_failure_code(), None);
+    }
 
     /// The compiled state values are the public wire contract of `JobRun.state`; the generated Python and TypeScript types
     /// (`spikes/spike-v5-sdk/tests/operations.rs`) are checked against this same list.

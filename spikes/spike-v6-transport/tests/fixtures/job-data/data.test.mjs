@@ -94,3 +94,48 @@ test("a failed file capability never publishes a completion event", async () => 
   };
   await assert.rejects(normalizeDocument({ text: "x" }, ctx), error => error === failure);
 });
+
+test("document event ACK loss replays identical file and event effects", async () => {
+  const lost = Object.assign(new Error("event acknowledgement lost"), { code: "WIRE.COMMIT_UNKNOWN" });
+  const calls = [];
+  const ctx = {
+    job: { attempt: 1 },
+    files: { put: async (...args) => { calls.push(structuredClone(args)); return { id: "file-1" }; } },
+    events: { publish: async (...args) => {
+      calls.push(structuredClone(args));
+      if (ctx.job.attempt === 1) throw lost;
+      return { cursor: "event-1" };
+    } },
+  };
+  const input = { text: "한\r\n😀" };
+  await assert.rejects(normalizeDocument(input, ctx), error => error === lost);
+  ctx.job.attempt = 2;
+  assert.deepEqual(await normalizeDocument(input, ctx), { fileId: "file-1", cursor: "event-1", bytes: 8 });
+  assert.deepEqual(calls.slice(2), calls.slice(0, 2));
+});
+
+test("resumed document propagates permission refusal before publishing", async () => {
+  const denied = Object.assign(new Error("permission revoked"), { code: "WIRE.ACCESS_DENIED" });
+  let puts = 0;
+  const ctx = {
+    job: { attempt: 2 },
+    files: { put: async () => { puts++; throw denied; } },
+    events: { publish: async () => assert.fail("refused file cannot produce event") },
+  };
+  await assert.rejects(normalizeDocument({ text: "x" }, ctx), error => error === denied);
+  assert.equal(puts, 1);
+});
+
+test("hidden or stale checkpoint never produces a fabricated completion receipt", async () => {
+  const input = { checkpoint: 21, version: 0, cursor: 20, collected: 20 };
+  for (const [rows, code] of [[[], "WIRE.MISSING_TARGET"], [[{ id: 21, cursor: 40, collected: 35, version: 2 }], "WIRE.CONFLICT"]]) {
+    const failure = Object.assign(new Error(code), { code });
+    const calls = [];
+    const ctx = { data: {
+      read: async () => ({ rows }),
+      apply: async (...args) => { calls.push(args); throw failure; },
+    } };
+    await assert.rejects(collectWindow(input, ctx), error => error === failure);
+    assert.deepEqual(calls, [["CollectionCursor", "advance", [21], "advance-window", { cursor: 20, collected: 20 }, { version: 0 }]]);
+  }
+});

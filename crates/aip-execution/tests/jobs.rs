@@ -460,6 +460,29 @@ async fn oversized_completed_invocation_is_terminal_without_another_attempt() {
 }
 
 #[tokio::test]
+async fn invalid_completed_output_is_terminal_only_for_the_live_lease() {
+    let db = Db::new().await;
+    let store = db.store();
+    for (key, output) in [("nul-value", json!({"nested":["bad\0value"]})), ("nul-key", json!({"bad\0key":1}))] {
+        let run = store.enqueue(&db.client, new_run(key, json!({}))).await.unwrap();
+        let lease = store.claim(&db.client, "worker-a").await.unwrap().unwrap();
+        let mut stale = lease.clone();
+        stale.epoch -= 1;
+        assert_eq!(store.finish_or_fail_oversized(&db.client, &stale, output.clone()).await.unwrap(), None);
+        assert!(store.check_lease(&db.client, &lease).await.unwrap());
+        assert_eq!(store.finish_or_fail_oversized(&db.client, &lease, output.clone()).await.unwrap(), Some("FAILED"));
+        let terminal = store.status(&db.client, &run.id, OWNER).await.unwrap().unwrap();
+        assert_eq!(terminal.state, "FAILED");
+        assert_eq!(terminal.error.as_deref(), Some("WIRE.OUTPUT_INVALID"));
+        assert_eq!(terminal.attempt, 1);
+        assert!(terminal.output.is_none());
+        assert!(store.result(&db.client, &run.id, OWNER).await.unwrap().is_none());
+        assert_eq!(store.finish_or_fail_oversized(&db.client, &lease, output).await.unwrap(), None);
+        assert!(store.claim(&db.client, "worker-b").await.unwrap().is_none());
+    }
+}
+
+#[tokio::test]
 async fn operator_lists_without_payloads_and_redrives_a_failed_run_as_the_same_fenced_run() {
     let db = Db::new().await;
     let store = db.store();

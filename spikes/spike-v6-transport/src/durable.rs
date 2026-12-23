@@ -1878,13 +1878,15 @@ async fn settle_attempt(
     let mut expected_output = settled.as_ref().ok().cloned();
     let updated = match settled {
         Ok(out) => match store.finish(&tx, lease, out).await {
-            Err(error @ (aip_execution::Error::PayloadTooLarge | aip_execution::Error::InvalidRun)) => {
-                let code = if error == aip_execution::Error::PayloadTooLarge { "WIRE.OUTPUT_TOO_LARGE" } else { "WIRE.OUTPUT_INVALID" };
-                job_state = "FAILED";
-                job_code = Some(code);
-                expected_output = None;
-                store.fail(&tx, lease, code).await
-            }
+            Err(error) => match error.output_failure_code() {
+                Some(code) => {
+                    job_state = "FAILED";
+                    job_code = Some(code);
+                    expected_output = None;
+                    store.fail(&tx, lease, code).await
+                }
+                None => Err(error),
+            },
             outcome => outcome,
         },
         Err(code) if retryable(rt, &lease.operation, code) => store.retry_after_state(&tx, lease, code, retry_after_ms).await.map(|state| {

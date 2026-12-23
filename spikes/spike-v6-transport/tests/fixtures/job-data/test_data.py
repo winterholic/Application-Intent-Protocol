@@ -113,3 +113,72 @@ class FixtureRecoveryTest(unittest.TestCase):
             self.assertIs(rejected.exception, failure)
 
         asyncio.run(run())
+
+    def test_document_event_ack_loss_replays_identical_effects(self):
+        async def run():
+            lost = RuntimeError("event acknowledgement lost")
+            calls = []
+
+            async def put(*args):
+                calls.append(copy.deepcopy(args))
+                return {"id": "file-1"}
+
+            async def publish(*args):
+                calls.append(copy.deepcopy(args))
+                if ctx.job["attempt"] == 1:
+                    raise lost
+                return {"cursor": "event-1"}
+
+            ctx = SimpleNamespace(job={"attempt": 1}, files=SimpleNamespace(put=put), events=SimpleNamespace(publish=publish))
+            request = {"text": "한\r\n😀"}
+            with self.assertRaises(RuntimeError) as rejected:
+                await normalizeDocument(request, ctx)
+            self.assertIs(rejected.exception, lost)
+            ctx.job["attempt"] = 2
+            self.assertEqual(await normalizeDocument(request, ctx), {"fileId": "file-1", "cursor": "event-1", "bytes": 8})
+            self.assertEqual(calls[2:], calls[:2])
+
+        asyncio.run(run())
+
+    def test_resumed_document_propagates_permission_refusal(self):
+        async def run():
+            denied = RuntimeError("WIRE.ACCESS_DENIED")
+            puts = []
+
+            async def put(*args):
+                puts.append(args)
+                raise denied
+
+            async def publish(*_args):
+                self.fail("refused file cannot produce event")
+
+            ctx = SimpleNamespace(job={"attempt": 2}, files=SimpleNamespace(put=put), events=SimpleNamespace(publish=publish))
+            with self.assertRaises(RuntimeError) as rejected:
+                await normalizeDocument({"text": "x"}, ctx)
+            self.assertIs(rejected.exception, denied)
+            self.assertEqual(len(puts), 1)
+
+        asyncio.run(run())
+
+    def test_hidden_or_stale_checkpoint_cannot_report_completion(self):
+        async def run():
+            request = {"checkpoint": 21, "version": 0, "cursor": 20, "collected": 20}
+            for rows, code in (([], "WIRE.MISSING_TARGET"), ([{"id": 21, "cursor": 40, "collected": 35, "version": 2}], "WIRE.CONFLICT")):
+                failure = RuntimeError(code)
+                calls = []
+
+                async def read(_query):
+                    return {"rows": rows}
+
+                async def apply(*args, **kwargs):
+                    calls.append((args, kwargs))
+                    raise failure
+
+                ctx = SimpleNamespace(data=SimpleNamespace(read=read, apply=apply))
+                with self.assertRaises(RuntimeError) as rejected:
+                    await collectWindow(request, ctx)
+                self.assertIs(rejected.exception, failure)
+                self.assertEqual(calls, [(("CollectionCursor", "advance", [21], "advance-window"),
+                                          {"values": {"cursor": 20, "collected": 20}, "expect": {"version": 0}})])
+
+        asyncio.run(run())
