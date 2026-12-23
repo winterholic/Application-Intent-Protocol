@@ -59,31 +59,6 @@ mod imp {
         found
     }
 
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn indexed_tree_walk_visits_only_reachable_processes_once() {
-            let table = HashMap::from([(2, 3), (3, 2), (4, 2), (5, 4), (6, 1), (7, 6)]);
-            let mut found = descendants(2, &table);
-            found.sort_unstable();
-            assert_eq!(found, vec![3, 4, 5]);
-            assert!(descendants(99, &table).is_empty());
-        }
-
-        #[test]
-        fn indexed_tree_walk_handles_deep_and_wide_process_snapshots() {
-            let mut table: HashMap<i32, i32> = (3..=4096).map(|pid| (pid, pid - 1)).collect();
-            table.extend((4097..=8192).map(|pid| (pid, 2)));
-            table.extend((8193..=12288).map(|pid| (pid, 1)));
-            let found = descendants(2, &table);
-            assert_eq!(found.len(), 8190);
-            assert_eq!(found.iter().copied().collect::<HashSet<_>>().len(), 8190);
-            assert!(found.iter().all(|pid| (3..=8192).contains(pid)));
-        }
-    }
-
     /// Signals `root`, its process group, and every descendant reachable through parent links.
     /// `root` must be an unreaped process-group leader created with `process_group(0)`.
     pub(crate) fn kill_tree(root: u32) {
@@ -111,6 +86,31 @@ mod imp {
             if descendants(root, &process_table()).is_empty() {
                 break;
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn indexed_tree_walk_visits_only_reachable_processes_once() {
+            let table = HashMap::from([(2, 3), (3, 2), (4, 2), (5, 4), (6, 1), (7, 6)]);
+            let mut found = descendants(2, &table);
+            found.sort_unstable();
+            assert_eq!(found, vec![3, 4, 5]);
+            assert!(descendants(99, &table).is_empty());
+        }
+
+        #[test]
+        fn indexed_tree_walk_handles_deep_and_wide_process_snapshots() {
+            let mut table: HashMap<i32, i32> = (3..=4096).map(|pid| (pid, pid - 1)).collect();
+            table.extend((4097..=8192).map(|pid| (pid, 2)));
+            table.extend((8193..=12288).map(|pid| (pid, 1)));
+            let found = descendants(2, &table);
+            assert_eq!(found.len(), 8190);
+            assert_eq!(found.iter().copied().collect::<HashSet<_>>().len(), 8190);
+            assert!(found.iter().all(|pid| (3..=8192).contains(pid)));
         }
     }
 }
