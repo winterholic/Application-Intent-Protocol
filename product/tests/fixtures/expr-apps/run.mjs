@@ -255,7 +255,7 @@ try {
   if (!existsSync(binary)) run("cargo", ["build", "-p", "aip-cli", "--bin", "aip"], { timeout: 600_000 });
   assert.ok(existsSync(tsc), `${tsc} 없음: npm ci --prefix spikes/spike-0-ts --ignore-scripts 필요`);
   const revision = run("git", ["rev-parse", "HEAD"]);
-  const dirty = Boolean(run("git", ["status", "--porcelain"]));
+  const dirty = Boolean(run("git", ["status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"]));
   const binarySha256 = await fileSha256(binary);
   const binaryVersion = run(binary, ["--version"]);
   const binaryBuild = run(binary, ["--version", "--verbose"]);
@@ -301,7 +301,7 @@ if (report) {
   let endRevision = null, endDirty = null, endBinarySha256 = null;
   try {
     endRevision = run("git", ["rev-parse", "HEAD"]);
-    endDirty = Boolean(run("git", ["status", "--porcelain"]));
+    endDirty = Boolean(run("git", ["status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"]));
     endBinarySha256 = await fileSha256(reportBinary);
   } catch {
     console.error("Could not verify final checkout/binary state");

@@ -92,6 +92,35 @@ elif [[ "$name" == "${FAIL_TOOL:-none}" ]]; then exit 7; fi
         self.assertEqual(result.returncode, 2)
         self.assertEqual(calls, "")
 
+    def test_explicit_empty_mode_stops_before_tools(self):
+        result, calls = self.run_mode("")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(calls, "")
+
+    def test_provenance_status_ignores_local_git_display_preferences(self):
+        result, calls = self.run_mode("sdk")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        statuses = [line for line in calls.splitlines() if line.startswith("git status ")]
+        self.assertEqual(statuses, ["git status --porcelain=v1 --untracked-files=all --ignore-submodules=none"] * 2)
+
+    def test_real_git_hidden_untracked_file_is_dirty(self):
+        (self.bin / "git").unlink()
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
+        git("init", "-q")
+        git("config", "status.showUntrackedFiles", "no")
+        (self.root / ".gitignore").write_text("/bin/\n/calls*\n")
+        git("add", ".gitignore", "tools/verify-contract-preflight.sh")
+        git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "-c", "commit.gpgsign=false", "commit", "-qm", "fixture")
+        clean, _ = self.run_mode("sdk")
+        self.assertEqual(clean.returncode, 0, clean.stderr)
+        (self.root / "untracked.txt").write_text("not committed")
+        self.assertEqual(git("status", "--porcelain"), "")
+        dirty, _ = self.run_mode("sdk")
+        self.assertEqual(dirty.returncode, 1, dirty.stderr)
+        self.assertIn("NOT fixed-SHA evidence", dirty.stderr)
+
     def test_extra_argument_stops_before_tools(self):
         result, calls = self.run_mode("sdk", "extra")
         self.assertEqual(result.returncode, 2)

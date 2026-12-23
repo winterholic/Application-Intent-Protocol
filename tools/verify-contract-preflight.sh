@@ -3,8 +3,8 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-case "${1:-all}" in
-  all|sdk|compile) mode="${1:-all}" ;;
+case "${1-all}" in
+  all|sdk|compile) mode="${1-all}" ;;
   *) printf 'Usage: bash tools/verify-contract-preflight.sh [all|sdk|compile]\n' >&2; exit 2 ;;
 esac
 if (( $# > 1 )); then
@@ -12,7 +12,7 @@ if (( $# > 1 )); then
   exit 2
 fi
 source_sha=$(git rev-parse HEAD)
-source_dirty=$(git status --porcelain)
+source_dirty=$(git status --porcelain=v1 --untracked-files=all --ignore-submodules=none)
 printf 'Preflight source SHA: %s\n' "$source_sha"
 if [[ -n "$source_dirty" ]]; then
   printf 'Working tree is dirty: results are not fixed-SHA evidence.\n' >&2
@@ -77,7 +77,7 @@ if [[ "$mode" != compile ]]; then
     product.tests.python_sdk_test.ExtensionAndTokenTest
 fi
 end_sha=$(git rev-parse HEAD)
-end_dirty=$(git status --porcelain)
+end_dirty=$(git status --porcelain=v1 --untracked-files=all --ignore-submodules=none)
 printf '\nPreflight stages: %s passed, %s failed.\n' "$passed" "$failures"
 if [[ "$source_sha" != "$end_sha" || -n "$source_dirty" || -n "$end_dirty" ]]; then
   printf 'Preflight provenance: NOT fixed-SHA evidence (start=%s end=%s).\n' "$source_sha" "$end_sha" >&2
