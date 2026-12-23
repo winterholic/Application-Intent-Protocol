@@ -220,7 +220,7 @@ async fn durable_jobs_read_and_apply_business_data_with_principal_policies_and_a
         assert_eq!(status["run"]["attempt"], 2, "{lang:?}: {status}");
         let result = post(addr, "/jobs/result", &fp, json!({"id":collection_id})).await;
         assert_eq!(result["output"], json!({"changed":1,"cursor":20,"collected":20,"version":1}), "{lang:?}: {result}");
-        let duplicate = post(addr, "/jobs/enqueue", &fp, request).await;
+        let duplicate = post(addr, "/jobs/enqueue", &fp, request.clone()).await;
         assert_eq!(duplicate["run"]["id"], collection_id);
         let stale = post(addr, "/jobs/enqueue", &fp, json!({"operation":"collectWindow","input":{"checkpoint":21,"version":0,"cursor":5,"collected":5},"key":format!("collect-stale-{label}"),"delayMs":0})).await;
         let stale_id = stale["run"]["id"].as_str().unwrap();
@@ -240,12 +240,36 @@ async fn durable_jobs_read_and_apply_business_data_with_principal_policies_and_a
         let receipt_count: i64 = db.query_one(&format!("SELECT count(*) FROM {schema}.aip_effects WHERE run_id=$1::text::uuid AND state='SUCCEEDED'"), &[&collection_id])
             .await.unwrap().get(0);
         assert_eq!(receipt_count, 1, "checkpoint advancement must retain one successful effect receipt");
+        // A later collection window must not change the earlier job receipt.
+        let next = post(addr, "/jobs/enqueue", &fp, json!({"operation":"collectWindow","input":{"checkpoint":21,"version":1,"cursor":40,"collected":35},"key":format!("collect-next-{label}"),"delayMs":0})).await;
+        let next_id = next["run"]["id"].as_str().unwrap_or_else(|| panic!("{next}"));
+        let status = settle(addr, &fp, next_id).await;
+        assert_eq!(status["run"]["state"], "SUCCEEDED", "{status}");
+        assert_eq!(status["run"]["attempt"], 2, "{status}");
+        let result = post(addr, "/jobs/result", &fp, json!({"id":next_id})).await;
+        assert_eq!(result["output"], json!({"changed":1,"cursor":40,"collected":35,"version":2}));
+        let replay = post(addr, "/jobs/enqueue", &fp, request).await;
+        assert_eq!(replay["run"]["id"], collection_id);
+        let earlier = post(addr, "/jobs/result", &fp, json!({"id":collection_id})).await;
+        assert_eq!(earlier["output"], json!({"changed":1,"cursor":20,"collected":20,"version":1}));
+        let row = db.query_one(
+            &format!("SELECT cursor,collected,version FROM {schema}.collection_cursor WHERE id=21"),
+            &[],
+        ).await.unwrap();
+        assert_eq!((row.get::<_, i64>(0), row.get::<_, i64>(1), row.get::<_, i64>(2)), (40, 35, 2));
+        let count: i64 = db.query_one(
+            &format!("SELECT count(*) FROM {schema}.aip_effects WHERE run_id=$1::text::uuid AND state='SUCCEEDED'"),
+            &[&next_id],
+        ).await.unwrap().get(0);
+        assert_eq!(count, 1, "the later window commits exactly one effect");
+
         // SQL-free document conversion: file and ready event are individually
         // journaled, so a worker exit after both commits must not duplicate either.
         let before = post(addr, "/events/read", &fp, json!({"stream":"documentReady","after":"0","limit":100})).await;
         assert_eq!(before["ok"], true, "{before}");
         let after = before["cursor"].as_str().unwrap();
-        let queued = post(addr, "/jobs/enqueue", &fp, json!({"operation":"normalizeDocument","input":{"text":"one\r\ntwo\rthree"},"key":format!("document-{label}"),"delayMs":0})).await;
+        let document_request = json!({"operation":"normalizeDocument","input":{"text":"one\r\ntwo\rthree"},"key":format!("document-{label}"),"delayMs":0});
+        let queued = post(addr, "/jobs/enqueue", &fp, document_request.clone()).await;
         let document_id = queued["run"]["id"].as_str().unwrap_or_else(|| panic!("{queued}")).to_owned();
         let status = settle(addr, &fp, &document_id).await;
         assert_eq!(status["run"]["state"], "SUCCEEDED", "{lang:?}: {status}");
@@ -269,6 +293,17 @@ async fn durable_jobs_read_and_apply_business_data_with_principal_policies_and_a
         assert_eq!(resumed["cursor"], page["cursor"]);
         let receipts: i64 = db.query_one(&format!("SELECT count(*) FROM {schema}.aip_effects WHERE run_id=$1::text::uuid AND state='SUCCEEDED'"), &[&document_id]).await.unwrap().get(0);
         assert_eq!(receipts, 2, "one file and one completion event receipt");
+        // Re-submission after the completion event was consumed must replay the
+        // original file and cursor, not publish a second completion event.
+        let replay = post(addr, "/jobs/enqueue", &fp, document_request).await;
+        assert_eq!(replay["run"]["id"], document_id);
+        let replay = post(addr, "/jobs/result", &fp, json!({"id":document_id})).await;
+        assert_eq!(replay["output"], *output);
+        let empty = post(addr, "/events/read", &fp, json!({"stream":"documentReady","after":page["cursor"],"limit":100})).await;
+        assert_eq!(empty["ok"], true);
+        assert_eq!(empty["events"], json!([]));
+        assert_eq!(empty["cursor"], page["cursor"]);
+
         server.shutdown().await.unwrap();
     }
 }
