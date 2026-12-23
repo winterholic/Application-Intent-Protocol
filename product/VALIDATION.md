@@ -37,6 +37,8 @@ bash tools/verify-contract-preflight.sh           # 두 묶음 모두
 
 시작·종료 SHA와 dirty 상태를 확인한다. 시작/종료에 dirty tree가 있거나 SHA가 달라지면 각 단계 결과를 남기되 fixed-SHA 근거로 사용할 수 없음을 알리고 nonzero로 종료한다. 중간 변경 후 복원을 검출하는 격리 실행은 아니므로 출시 증거는 여전히 새 checkout이 필요하다. 각 독립 단계는 실패해도 다음 단계를 실행하며 통과/실패 단계 수를 요약하고, 하나라도 실패하면 명령 전체가 nonzero다. compile은 root 및 제품에 연결된 7개 독립 엔진의 fmt, workspace와 선택 feature의 library/binary compile을 확인한다. sdk는 TS의 14개 transport 회귀 파일과 Python의 5개 injected-transport 테스트 클래스를 실행한다. 오케스트레이션 자체 회귀는 `python3 -m unittest discover -s tools -p 'test_contract_preflight.py'`로 검증하며 가짜 명령의 통과를 실제 SDK나 Rust 성공으로 세지 않는다. 테스트 바이너리의 compile, 생성 SDK·설치 smoke, 독립 엔진 전체 suite, 실제 DB/worker/broker/socket 검증은 포함하지 않는다. 기존 `tools/verify.sh` 및 release-candidate 17개 workflow를 대체하지 않으며 자동 CI를 추가하지 않는다.
 
+앱 패키징의 의존성 preflight는 manifest에서 고정한 SHA-256과 실제 읽은 package.json/lockfile/requirements bytes를 비교한다. 입력이 바뀌거나 앱 외부를 가리키면 빌드 전에 거부하며, 실제 복사에서도 같은 검사를 반복한다. 기존 로컬 의존성 금지 범위에 bare 상대 경로 및 npm lock link를 포함한다. Python requirements는 주석도 올바른 UTF-8이어야 한다. 이 검사는 의존성 설치·공급망 서명·취약점 검사 또는 모든 파일시스템 race에 대한 격리 보장이 아니다.
+
 ## 개발 중 CI 실행 정책 (2026-12-12)
 
 - 일반 main push/PR은 원격 CI를 자동 실행하지 않는다. 변경 단위의 좁은 회귀·관련 통합 검사와 독립적으로 완결된 커밋/푸시는 유지한다.
