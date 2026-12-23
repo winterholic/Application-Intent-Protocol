@@ -85,3 +85,13 @@ async fn io_failure_is_reported_once_then_the_stream_is_discarded() {
     assert_eq!(lines.next_line().await.unwrap_err().kind(), ErrorKind::BrokenPipe);
     assert_invalid_data(lines.next_line().await);
 }
+
+#[tokio::test]
+async fn discarded_partial_frame_releases_its_allocation() {
+    let input = Cursor::new(vec![b'x'; 4097]);
+    let mut lines = BoundedLines::new(BufReader::with_capacity(128, input), 4096);
+    assert_invalid_data(lines.next_line().await);
+    assert!(lines.is_failed());
+    assert_eq!(lines.buffer.capacity(), 0);
+    assert_invalid_data(lines.next_line().await);
+}
