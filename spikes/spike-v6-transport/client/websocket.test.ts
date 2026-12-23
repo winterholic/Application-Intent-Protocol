@@ -433,3 +433,44 @@ test("abort during native socket construction closes without sending credentials
   assert.equal(connection.lastCursor, "41");
   connection.close();
 });
+
+test("browser websocket validates and sends the same accessor-backed credentials and subscription", () => {
+  let tokenReads = 0, cursorReads = 0, streamReads = 0, fingerprintReads = 0;
+  const connection = connectEventWebSocket({
+    ...options,
+    get token() { return ++tokenReads === 1 ? options.token : "unexpected-token"; },
+    subscription: {
+      get stream() { return ++streamReads === 1 ? options.subscription.stream : "unexpected-stream"; },
+      get after() { return ++cursorReads === 1 ? options.subscription.after : "999"; },
+      get contractFingerprint() { return ++fingerprintReads === 1 ? options.subscription.contractFingerprint : "invalid"; },
+    },
+  });
+  const socket = FakeWebSocket.instances.at(-1)!;
+  try {
+    socket.open();
+    socket.message(JSON.stringify({ type: "authenticated" }));
+    assert.deepEqual(socket.sent.map(frame => JSON.parse(frame)), [
+      { type: "auth", token: options.token },
+      { type: "subscribe", ...options.subscription },
+    ]);
+    assert.deepEqual([tokenReads, cursorReads, streamReads, fingerprintReads], [1, 1, 1, 1]);
+  } finally { connection.close(); }
+});
+
+test("browser websocket refuses unsolicited authentication acknowledgement before the open frame", () => {
+  const errors: string[] = [];
+  const received: string[] = [];
+  const connection = connectEventWebSocket({
+    ...options, onError: error => errors.push(error.code), onEvent: event => received.push(event.cursor),
+  });
+  const socket = FakeWebSocket.instances.at(-1)!;
+  try {
+    socket.message(JSON.stringify({ type: "authenticated" }));
+    socket.open();
+    socket.message(JSON.stringify({ type: "event", cursor: "42", payload: null }));
+    assert.deepEqual(errors, ["CLIENT.PROTOCOL_ERROR"]);
+    assert.deepEqual(received, []);
+    assert.deepEqual(socket.sent, []);
+    assert.equal(connection.lastCursor, "41");
+  } finally { connection.close(); }
+});
