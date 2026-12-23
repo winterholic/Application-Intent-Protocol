@@ -389,10 +389,10 @@ async fn mysql_message_handlers_turn_messages_into_jobs_and_ack_with_the_accepta
     let jobs = |sql: &str| format!("SELECT COUNT(*) FROM `{meta}`.aip_jobs WHERE {sql}");
     let state = |id: &str| format!("SELECT COUNT(*) FROM `{meta}`.aip_message_queue WHERE id='{id}' AND state='ACKED'");
 
-    // An unbound service principal accepts nothing: the message is not even claimed.
-    fixture.runtime.relay_messages("test-relay", 0).await.unwrap();
+    // An unbound service principal accepts nothing and reports the failed route.
+    assert_eq!(fixture.runtime.relay_messages("test-relay", 0).await, Err("WIRE.PRINCIPAL_UNAVAILABLE"));
     assert_eq!(fixture.count(jobs("1=1")).await, 0);
-    assert_eq!(fixture.count(format!("SELECT deliveries FROM `{meta}`.aip_message_queue WHERE id='{}'", sent.id)).await, 0);
+    assert_eq!(fixture.count(format!("SELECT COUNT(*) FROM `{meta}`.aip_message_queue WHERE id='{}' AND state='READY' AND deliveries=0", sent.id)).await, 1);
 
     // A bound principal turns its own scope's message into one job, and the ack commits with it.
     fixture
@@ -432,9 +432,9 @@ async fn mysql_message_handlers_turn_messages_into_jobs_and_ack_with_the_accepta
     // A disabled principal stops future messages without a restart, and they stay ready for when it is bound again.
     let later = store.enqueue(&mut conn, new(&svc_owner, "o-3")).await.unwrap();
     fixture.setup.query_drop(format!("UPDATE `{meta}`.aip_principals SET enabled=0 WHERE subject='svc'")).await.unwrap();
-    fixture.runtime.relay_messages("test-relay", 0).await.unwrap();
+    assert_eq!(fixture.runtime.relay_messages("test-relay", 0).await, Err("WIRE.PRINCIPAL_UNAVAILABLE"));
     assert_eq!(fixture.count(jobs("operation='handleMessage'")).await, 1);
-    assert_eq!(fixture.count(format!("SELECT deliveries FROM `{meta}`.aip_message_queue WHERE id='{}'", later.id)).await, 0);
+    assert_eq!(fixture.count(format!("SELECT COUNT(*) FROM `{meta}`.aip_message_queue WHERE id='{}' AND state='READY' AND deliveries=0", later.id)).await, 1);
 
     // A job another consumer already owns cannot be acked by a stale lease: the acceptance rolls back.
     fixture.setup.query_drop(format!("UPDATE `{meta}`.aip_principals SET enabled=1 WHERE subject='svc'")).await.unwrap();
