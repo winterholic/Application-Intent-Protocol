@@ -7,7 +7,7 @@ const TERMINAL_JOB_STATES = new Set(["SUCCEEDED", "FAILED", "CANCELLED"]);
 import { createCache, ScopeChanged } from "../../spike-v5-sdk/sdk/cache.ts";
 import type { IdWireKind, ScalarDescriptor } from "../../spike-v5-sdk/sdk/generic.ts";
 import { readSse } from "./infrastructure.ts";
-import { encodeRequestJson, unicodeScalarText, validJson } from "./json-validation.ts";
+import { encodeRequestJson, freezeDataTree, unicodeScalarText, validJson } from "./json-validation.ts";
 import { failure, rememberRequestId, requestIdOf, retryOf, type RetryGuidance } from "./request-id.ts";
 
 export type ApplyOptions = { key?: string; dropResponse?: boolean; retries?: number };
@@ -476,14 +476,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     // Responses are already parsed, validated JSON. Freeze all nested receipt
     // fields, including compose spans and write-extension Record/Json output,
     // before sharing the outcome with another pending caller.
-    const freeze = (value: unknown): void => {
-      if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
-        for (const child of Object.values(value)) freeze(child);
-        Object.freeze(value);
-      }
-    };
-    freeze(res);
-    return res;
+    return freezeDataTree(res);
   }
   async function postWithToken(path: string, body: unknown, credential: string | null, extra: Record<string, string> = {}, signal?: AbortSignal) {
     const headers: Record<string, string> = { "content-type": "application/json", ...extra };
@@ -838,7 +831,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
             // carries no read dependency tags. Invalidate instead of seeding
             // cache entries or letting an older in-flight read store stale rows.
             cache.invalidate();
-            yield Object.freeze({ type: expectedType, rows: Object.freeze(value.rows as unknown[]) });
+            yield freezeDataTree({ type: expectedType, rows: value.rows as unknown[] });
           }
           controller.signal.throwIfAborted();
           if (lastDigest === undefined) throw failure("CLIENT.PROTOCOL_ERROR", "읽기 구독 snapshot 누락");

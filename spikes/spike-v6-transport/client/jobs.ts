@@ -1,7 +1,7 @@
 import { isIdWire, validateRecord, validRequestKey } from "./transport.ts";
 import { failure, retryOf } from "./request-id.ts";
 import { validContentType } from "./infrastructure.ts";
-import { encodeRequestJson, snapshotJsonValue } from "./json-validation.ts";
+import { encodeRequestJson, freezeDataTree, snapshotJsonValue } from "./json-validation.ts";
 import type { DeepReadonly, ExtensionContractShape, IdWireKind, OperationDescriptors, ScalarDescriptor } from "../../spike-v5-sdk/sdk/generic.ts";
 
 export type JobsTransport = (route: string, body: unknown, signal?: AbortSignal) => Promise<unknown>;
@@ -62,11 +62,7 @@ function retryableEventError(value: unknown): boolean {
 }
 
 function deepFreeze<T>(value: T): DeepReadonly<T> {
-  if (value && typeof value === "object" && !ArrayBuffer.isView(value) && !Object.isFrozen(value)) {
-    for (const child of Object.values(value as Record<string, unknown>)) deepFreeze(child);
-    Object.freeze(value);
-  }
-  return value as DeepReadonly<T>;
+  return freezeDataTree(value) as DeepReadonly<T>;
 }
 
 function validateJobRecord(value: unknown, fields: Readonly<Record<string, ScalarDescriptor>>, wire: IdWireKind, code: string): asserts value is Record<string, unknown> {

@@ -315,6 +315,9 @@ test("product subscribeRead sends a query and fingerprint and validates whole sn
   const frames = [];
   for await (const frame of client.subscribeRead(readQuery as any)) frames.push(frame);
   assert.deepEqual(frames, [{ type: "snapshot", rows: [{ id: 1 }] }, { type: "changed", rows: [{ id: 2 }] }]);
+  for (const frame of frames) {
+    assert.ok(Object.isFrozen(frame) && Object.isFrozen(frame.rows) && Object.isFrozen(frame.rows[0]));
+  }
 });
 
 test("product subscribeRead refuses malformed rows, out-of-order snapshots and wire errors", async () => {

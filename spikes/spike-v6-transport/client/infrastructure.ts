@@ -1,5 +1,5 @@
 import { failure } from "./request-id.ts";
-import { snapshotJsonValue } from "./json-validation.ts";
+import { freezeDataTree as deepFreeze, snapshotJsonValue } from "./json-validation.ts";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_OBJECT_BYTES = 5 * 1024 * 1024 * 1024;
 const MAX_PAYLOAD_BYTES = 512 << 10;
@@ -272,14 +272,6 @@ function validateHeaders(value: unknown, response: unknown): Readonly<Record<str
     headers[lower] = header;
   }
   return Object.freeze(headers);
-}
-
-function deepFreeze<T>(value: T): T {
-  if (value && typeof value === "object" && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    for (const child of Object.values(value as Record<string, unknown>)) deepFreeze(child);
-  }
-  return value;
 }
 
 function snapshotJson(value: unknown, maxBytes: number, receipt = false, response?: unknown): unknown {

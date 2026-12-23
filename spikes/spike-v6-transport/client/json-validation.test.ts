@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { encodeRequestJson, snapshotJsonValue, unicodeScalarText, validJson } from "./json-validation.ts";
+import { encodeRequestJson, freezeDataTree, snapshotJsonValue, unicodeScalarText, validJson } from "./json-validation.ts";
 
 test("strict JSON rejects coercions, cycles, sparse arrays and isolated surrogates", () => {
   const cycle: unknown[] = [];
@@ -49,4 +49,24 @@ test("request JSON preserves optional omission without coercing arrays or invoki
   const custom = Object.defineProperty({a:1}, "toJSON", {value: () => { calls++; return {}; }});
   assert.throws(() => encodeRequestJson(custom), /invalid JSON/);
   assert.equal(calls, 0);
+});
+
+test("owned data freeze traverses shallow-frozen parents and preserves byte copies", () => {
+  const leaf = { count: 1 };
+  const bytes = new Uint8Array([1, 2]);
+  const value = Object.freeze({ nested: Object.freeze([leaf]), shared: leaf, bytes });
+  assert.equal(freezeDataTree(value), value);
+  assert.ok(Object.isFrozen(leaf));
+  assert.equal(value.shared, leaf);
+  assert.throws(() => { leaf.count = 2; }, TypeError);
+  bytes[0] = 9;
+  assert.equal(value.bytes[0], 9);
+});
+
+test("owned data freeze does not recurse through the JavaScript call stack", () => {
+  let root: { child?: object } = {};
+  const leaf = root;
+  for (let i = 0; i < 20_000; i++) root = { child: root };
+  assert.equal(freezeDataTree(root), root);
+  assert.ok(Object.isFrozen(root) && Object.isFrozen(leaf));
 });
