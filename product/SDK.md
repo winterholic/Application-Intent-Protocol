@@ -168,7 +168,7 @@ composed = client.compose("Project", ["11"], [{"transition": "archive"},
 
 ### 앞에서 만든 행 사용
 
-TypeScript에서는 `client.bundle((b) => { ... }, { key })`의 `b.create(resource, values)`가 만든 행의 핸들을 돌려준다. 뒤 create의 세 번째 인자에 `{ field: handle }`을 전달한다. 예를 들어 `b.create("OrderLine", values, { order })`는 앞에서 만든 Order의 ID를 `order` 필드에 넣는다. 직접 연산 배열을 구성하면 create에 `refs: { order: { created: 0 } }`를, ID를 대상으로 여는 전이에 `target: { created: 0 }`를 쓴다. 번호는 결과 `created` 배열이 아니라 0부터 시작하는 요청의 연산 위치다.
+TypeScript에서는 `client.bundle((b) => { ... }, { key })`의 `b.create(resource, values)`가 만든 행의 핸들을 돌려준다. 뒤 create의 세 번째 인자에 `{ field: handle }`을 전달한다. 예를 들어 `b.create("OrderLine", values, { order })`는 앞에서 만든 Order의 ID를 `order` 필드에 넣는다. 직접 연산 배열을 구성하면 create에 `refs: { order: { created: 0 } }`를, ID를 대상으로 여는 전이에 `target: { created: 0 }`를 쓴다. 번호는 결과 `created` 배열이 아니라 0부터 시작하는 요청의 연산 위치다. 콜백 빌더는 동기적으로 끝내야 하며, 각 연산의 입력은 빌더 메서드 호출 시점에 스냅샷된다. 콜백이 끝나면 빌더는 닫힌다. 콜백 내부 `refs` 및 `target.created`에는 현재 빌더의 실제 핸들만 사용하며 전이 대상 resource도 확인한다. `refs` 필드의 대상 resource·권한·스키마 및 트랜잭션 검증은 서버가 담당한다. 숫자 참조를 직접 구성하려면 원시 `atomic` 배열을 사용한다. 생성 SDK의 성공 쓰기 응답은 중첩 output과 compose 구간 배열을 포함해 불변으로 반환된다.
 
 Python에서는 `from aip_sdk import created`로 가져온 `created(0)`을 같은 위치에 넣을 수 있다. 두 경로 모두 앞의 공개 create만 참조하며 필드·전이의 리소스 타입과 행 가시성은 서버가 검사한다. 같은 키로 결과를 재생하면 처음에 만든 ID를 돌려준다.
 
