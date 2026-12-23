@@ -3645,6 +3645,25 @@ operation job notifyJob {
         assert_eq!(page["status"], 200);
         assert_eq!(host.dispatch("http", "videos", &ask).await.unwrap(), page, "a finished query is replayed");
         assert_eq!(requests.load(Ordering::SeqCst), before + 2);
+        // A contradictory receipt is not permission to repeat even a query.
+        let page_path = format!("http.videos:{}", spike_v1_fixture::digest(&json!("page-1")));
+        let page_effect = spike_v1_fixture::digest(&json!(page_path));
+        for state in ["PENDING", "UNKNOWN"] {
+            for malformed in ["null", "{}", r#"{"code":"WIRE.ADAPTER_UNAVAILABLE","retryableNativeUnknown":true}"#] {
+                setup.exec_drop(
+                    format!("UPDATE `{meta}`.aip_effects SET state=?,result=CAST(? AS JSON) WHERE run_id=? AND effect_key=?"),
+                    (state, malformed, lease.run_id.to_string(), &page_effect),
+                ).await.unwrap();
+                assert_eq!(host.dispatch("http", "videos", &ask).await.unwrap_err(), "WIRE.EFFECT_UNKNOWN");
+                assert_eq!(requests.load(Ordering::SeqCst), before + 2);
+            }
+        }
+        setup.exec_drop(
+            format!("UPDATE `{meta}`.aip_effects SET state='SUCCEEDED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=?"),
+            (page.to_string(), lease.run_id.to_string(), &page_effect),
+        ).await.unwrap();
+        assert_eq!(host.dispatch("http", "videos", &ask).await.unwrap(), page);
+        assert_eq!(requests.load(Ordering::SeqCst), before + 2);
         assert_eq!(host.dispatch("http", "videos", &json!({"key":"page-2","input":{"regionCode":"KR"}})).await.unwrap_err(), "WIRE.BAD_VALUE");
         assert_eq!(requests.load(Ordering::SeqCst), before + 2, "a parameter the endpoint does not allow never leaves");
 
