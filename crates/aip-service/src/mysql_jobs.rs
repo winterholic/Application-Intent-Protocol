@@ -3298,21 +3298,28 @@ operation job onView {
         assert_eq!(jobs.submit_service(&stranger, "hook", &json!({"body":"x"}), "webhook:hook:d4").await.unwrap_err(), "WIRE.PRINCIPAL_UNAVAILABLE");
         setup.query_drop(format!("UPDATE {} SET enabled=0 WHERE subject='svc'", table("aip_principals"))).await.unwrap();
         assert_eq!(jobs.submit_service(&service, "hook", &json!({"body":"x"}), "webhook:hook:d4").await.unwrap_err(), "WIRE.PRINCIPAL_UNAVAILABLE");
+        // A failed schedule submission must reach the supervisor observation,
+        // not count as a successfully completed sweep.
+        assert_eq!(runtime.fire_schedules(0).await, Err("WIRE.PRINCIPAL_UNAVAILABLE"));
+        assert_eq!(scalar(format!("SELECT COUNT(*) FROM {} WHERE idempotency_key LIKE 'schedule:%'", table("aip_jobs"))).await, 0);
         setup.query_drop(format!("UPDATE {} SET enabled=1 WHERE subject='svc'", table("aip_principals"))).await.unwrap();
         assert!(jobs.submit_service(&service, "hook", &json!({"body":"x"}), "webhook:hook:d4").await.is_ok());
 
         // One run per schedule slot, however often the slot is evaluated. Retry when a minute boundary falls inside the check.
         let schedule = &infra.triggers.schedules[0];
-        loop {
-            let slot = schedule.due_slot();
-            runtime.fire_schedules(0).await.unwrap();
-            runtime.fire_schedules(0).await.unwrap();
-            if let Some(slot) = slot.filter(|slot| Some(*slot) == schedule.due_slot()) {
-                let key = spike_v6_transport::triggers::schedule_key("tick", slot);
-                assert_eq!(scalar(format!("SELECT COUNT(*) FROM {} WHERE idempotency_key='{key}'", table("aip_jobs"))).await, 1);
-                break;
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let slot = schedule.due_slot();
+                runtime.fire_schedules(0).await.unwrap();
+                runtime.fire_schedules(0).await.unwrap();
+                if let Some(slot) = slot.filter(|slot| Some(*slot) == schedule.due_slot()) {
+                    let key = spike_v6_transport::triggers::schedule_key("tick", slot);
+                    assert_eq!(scalar(format!("SELECT COUNT(*) FROM {} WHERE idempotency_key='{key}'", table("aip_jobs"))).await, 1);
+                    break;
+                }
+                tokio::task::yield_now().await;
             }
-        }
+        }).await.expect("schedule dedupe check did not converge");
 
         // Outbox rows become one job each and one receipt each, even with two relays racing. Other topics stay untouched.
         for topic in ["video.viewed", "video.viewed", "video.viewed", "other.topic"] {
