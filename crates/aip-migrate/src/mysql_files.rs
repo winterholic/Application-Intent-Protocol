@@ -264,6 +264,18 @@ fn checked_usage(count: i64, bytes: i64, existing: i64) -> Result<(i64, i64, boo
     Ok((count, bytes, existing == 1))
 }
 
+fn valid_owner(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 255 && !value.chars().any(char::is_control)
+}
+
+fn valid_component(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && value != "."
+        && value != ".."
+        && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
 #[cfg(test)]
 mod usage_tests {
     use super::*;
@@ -276,16 +288,4 @@ mod usage_tests {
             assert!(checked_usage(count, bytes, existing).is_err());
         }
     }
-}
-
-fn valid_owner(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 255 && !value.chars().any(char::is_control)
-}
-
-fn valid_component(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 128
-        && value != "."
-        && value != ".."
-        && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
