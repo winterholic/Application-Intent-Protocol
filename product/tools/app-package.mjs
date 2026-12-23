@@ -135,18 +135,40 @@ function rejectLocalNodeDependencies(pkg, lock) {
   }
 }
 
-async function validateDependencies(contract, appRoot) {
+// Validate the same manifest-pinned bytes that the copy step will ship.
+// A lockfile that changes after manifest discovery cannot pass preflight
+// using temporary clean contents and then be restored before packaging.
+async function readVerifiedAppInput(appRoot, appReal, file) {
+  let source, bytes;
+  try { source = await realpath(join(appRoot, file.path)); }
+  catch { fail("SOURCE_CHANGED", "앱 입력의 실제 경로를 확인할 수 없습니다", "source-manifest"); }
+  const relativeSource = relative(appReal, source);
+  if (relativeSource === ".." || relativeSource.startsWith(`..${sep}`) || isAbsolute(relativeSource)) fail("SOURCE_CHANGED", "앱 입력의 실제 경로가 변경됐습니다", "source-manifest");
+  try { bytes = await readFile(source); }
+  catch { fail("SOURCE_CHANGED", "앱 입력을 읽을 수 없습니다", "source-manifest"); }
+  if (hash(bytes) !== file.sha256) fail("SOURCE_CHANGED", `앱 입력이 변경됐습니다: ${file.path}`, "source-manifest");
+  return bytes;
+}
+
+async function validateDependencies(contract, appRoot, appReal) {
+  const readDependency = path => {
+    const file = contract.files.find(file => file.path === path);
+    if (!file) fail("SOURCE_CHANGED", "manifest에 의존성 입력이 없습니다", "source-manifest");
+    return readVerifiedAppInput(appRoot, appReal, file);
+  };
   const node = contract.app.dependencies?.node;
   if (node) {
     if (!node.package_json || !node.lockfile) fail("DEPENDENCY_UNLOCKED", "Node 의존성에는 package.json과 package-lock.json이 함께 필요합니다", "dependencies");
     if (basename(node.package_json) !== "package.json" || basename(node.lockfile) !== "package-lock.json" || dirname(node.package_json) !== dirname(node.lockfile)) {
       fail("DEPENDENCY_FORMAT", "동일 디렉터리의 npm package.json/package-lock.json만 지원합니다", "dependencies");
     }
+    const pkgBytes = await readDependency(node.package_json);
+    const lockBytes = await readDependency(node.lockfile);
     let pkg, lock;
     try {
       const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-      pkg = JSON.parse(decoder.decode(await readFile(join(appRoot, node.package_json))));
-      lock = JSON.parse(decoder.decode(await readFile(join(appRoot, node.lockfile))));
+      pkg = JSON.parse(decoder.decode(pkgBytes));
+      lock = JSON.parse(decoder.decode(lockBytes));
     } catch { fail("DEPENDENCY_FORMAT", "npm 의존성 JSON을 읽을 수 없습니다", "dependencies"); }
     validateNodeDependencyMetadata(pkg, lock);
     rejectLocalNodeDependencies(pkg, lock);
@@ -154,7 +176,11 @@ async function validateDependencies(contract, appRoot) {
   const python = contract.app.dependencies?.python;
   if (python) {
     for (const path of [python.requirements, python.lockfile].filter(Boolean)) {
-      const lines = (await readFile(join(appRoot, path), "utf8")).split(/\r?\n/u).map(line => line.trim()).filter(line => line && !line.startsWith("#"));
+      const bytes = await readDependency(path);
+      let text;
+      try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+      catch { fail("DEPENDENCY_FORMAT", "Python 의존성 파일이 UTF-8이 아닙니다", "dependencies"); }
+      const lines = text.split(/\r?\n/u).map(line => line.trim()).filter(line => line && !line.startsWith("#"));
       if (lines.some(line => !/^[A-Za-z0-9_.-]+(?:\[[A-Za-z0-9_,.-]+\])?==[A-Za-z0-9_.+!-]+(?:\s*;[^\r\n]+)?$/u.test(line))) {
         fail("DEPENDENCY_UNLOCKED", "Python은 로컬 경로 없는 name==version 형식의 고정 requirements만 지원합니다", "dependencies");
       }
@@ -197,7 +223,7 @@ export async function packageApplication({ manifest, out, profile = "release" },
   const featureSection = cargoManifest.match(/^\[features\]\s*\n([\s\S]*?)(?=^\[|(?![\s\S]))/mu)?.[1] ?? "";
   const allowedFeatures = [...featureSection.matchAll(/^([A-Za-z0-9_-]+)\s*=/gmu)].map(match => match[1]).filter(name => name !== "default");
   if (features.some(feature => !allowedFeatures.includes(feature))) fail("UNSUPPORTED_FEATURE", `허용 feature: ${allowedFeatures.join(", ")}`, "features");
-  await validateDependencies(contract, appRoot);
+  await validateDependencies(contract, appRoot, appReal);
   // Checksum file names must be unambiguous on both macOS and Linux.
   if (contract.files.some(file => /[\\\r\n\0]/u.test(file.path))) fail("UNSAFE_FILENAME", "이스케이프가 필요한 파일 이름은 패키징할 수 없습니다", "security");
   const sources = await sourceSnapshot(root);
@@ -222,11 +248,7 @@ export async function packageApplication({ manifest, out, profile = "release" },
     for (const file of contract.files) {
       // Internal aliases are supported, but never read an alias that moved
       // outside the validated app root while the engine was building.
-      const source = await realpath(join(appRoot, file.path));
-      const relativeSource = relative(appReal, source);
-      if (relativeSource === ".." || relativeSource.startsWith(`..${sep}`) || isAbsolute(relativeSource)) fail("SOURCE_CHANGED", "앱 입력의 실제 경로가 변경됐습니다", "source-manifest");
-      const bytes = await readFile(source);
-      if (hash(bytes) !== file.sha256) fail("SOURCE_CHANGED", `앱 입력이 변경됐습니다: ${file.path}`, "source-manifest");
+      const bytes = await readVerifiedAppInput(appRoot, appReal, file);
       if (/-----BEGIN (?:[A-Z ]*PRIVATE KEY)-----/u.test(bytes.toString("utf8")) || /[a-zA-Z0-9+.-]+:\/\/[^\s/:]+:[^\s@]+@/u.test(bytes.toString("utf8"))) fail("CREDENTIAL_LEAK", `앱 입력에 자격 증명이 있습니다: ${file.path}`, "security");
       await write(`app/${file.path}`, bytes);
     }

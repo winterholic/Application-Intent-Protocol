@@ -315,6 +315,23 @@ for (const [label, pkg, lock] of [
   assert.equal(existsSync(f.out), false);
 });
 
+test("dependency preflight checks the exact manifest-pinned bytes before engine build", async t => {
+  const f = fixture(t);
+  await assert.rejects(build(f, (program,args,stage) => {
+    if (stage === "toolchain") f.put(join(f.app,"package-lock.json"), '{"lockfileVersion":3,"packages":{}}');
+    return f.run(program,args,stage);
+  }), {code:"SOURCE_CHANGED"});
+  assert.equal(f.commands.some(c => c.stage === "engine-build"), false);
+  assert.equal(existsSync(f.out), false);
+});
+
+test("Python requirements reject malformed UTF-8 even inside a comment", async t => {
+  const f = fixture(t, { dependencies: { python: { requirements: "requirements.txt" } } });
+  f.put(join(f.app,"requirements.txt"), Buffer.concat([Buffer.from("# "),Buffer.from([0xff]),Buffer.from("\nrequests==2.0\n")]));
+  await assert.rejects(build(f), {code:"DEPENDENCY_FORMAT"});
+  assert.equal(f.commands.some(c => c.stage === "engine-build"), false);
+});
+
 test("dependency preflight rejects malformed UTF-8 before engine build", async t => {
   const f = fixture(t);
   f.put(join(f.app,"package.json"), Buffer.concat([Buffer.from('{"name":"'), Buffer.from([0xff]), Buffer.from('"}')]));
