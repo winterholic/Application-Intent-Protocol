@@ -26,8 +26,8 @@ export function stopService(child, graceMs = 2000) {
 export async function startServiceProcess(binary, args, options, timeoutMs = 20_000) {
   const child = spawn(binary, args, { ...options, stdio: ["ignore", "pipe", "pipe"] });
   let stderr = "";
-  let prefix = "";
-  child.stdout.setEncoding("utf8");
+  const prefix = Buffer.alloc(LOG_LIMIT);
+  let prefixLength = 0;
   child.stderr.setEncoding("utf8");
   child.stderr.on("data", chunk => { stderr = tail(stderr, chunk); });
   try {
@@ -40,12 +40,14 @@ export async function startServiceProcess(binary, args, options, timeoutMs = 20_
       };
       const onExit = code => finish(new Error(`service exited before readiness: ${code}`));
       const onData = chunk => {
-        prefix += chunk;
-        const newline = prefix.indexOf("\n");
-        if (newline < 0 && prefix.length <= LOG_LIMIT) return;
-        if (newline < 0 || newline > LOG_LIMIT) return finish(new Error("oversized service readiness record"));
+        const newline = chunk.indexOf(0x0a);
+        const length = newline < 0 ? chunk.length : newline;
+        if (prefixLength + length > LOG_LIMIT) return finish(new Error("oversized service readiness record"));
+        chunk.copy(prefix, prefixLength, 0, length);
+        prefixLength += length;
+        if (newline < 0) return;
         try {
-          const message = JSON.parse(prefix.slice(0, newline));
+          const message = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(prefix.subarray(0, prefixLength)));
           const port = typeof message?.address === "string" && /^127\.0\.0\.1:([1-9][0-9]{0,4})$/u.exec(message.address);
           if (message?.ok !== true || message.event !== "listening" || !port || port[0] !== message.address || Number(port[1]) > 65535
               || typeof message.fingerprint !== "string" || message.fingerprint.length !== 64 || !/^[a-f0-9]{64}$/u.test(message.fingerprint)

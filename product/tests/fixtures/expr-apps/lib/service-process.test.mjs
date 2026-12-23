@@ -50,3 +50,28 @@ test("readiness refuses invalid addresses and incomplete contract identity", asy
                          /invalid or refused service readiness record/);
   }
 });
+
+async function startBytes(bytes) {
+  const code = `process.stdout.write(Buffer.from(${JSON.stringify(bytes.toString('base64'))}, 'base64')); setInterval(()=>{},1000)`;
+  return startServiceProcess(process.execPath, ["-e", code], {}, 1500);
+}
+async function refuses(bytes, pattern) {
+  let service;
+  try { await assert.rejects(async () => { service = await startBytes(bytes); }, pattern); }
+  finally { if (service) await stopService(service.child, 100); }
+}
+test("readiness bounds are measured in UTF-8 bytes", async () => {
+  await refuses(Buffer.from(JSON.stringify({...ready, note: "한".repeat(6000)}) + "\n"), /oversized service readiness record/);
+});
+test("readiness rejects invalid UTF-8 instead of replacement-decoding it", async () => {
+  const bytes = Buffer.concat([Buffer.from(JSON.stringify({...ready, note: ""}).slice(0,-2)), Buffer.from([0xff]), Buffer.from('"}\n')]);
+  await refuses(bytes, /invalid or refused service readiness record/);
+});
+test("readiness accepts a valid split multibyte record at the exact byte limit and drains the suffix", async () => {
+  const prefix = Buffer.from(JSON.stringify({...ready, note: "한"}).slice(0,-2));
+  const bytes = Buffer.concat([prefix, Buffer.from("x".repeat(16*1024 - prefix.length - 2) + '"}')]);
+  assert.equal(bytes.length, 16*1024);
+  const code = `const bytes=Buffer.from(${JSON.stringify(bytes.toString('base64'))},'base64'); const cut=bytes.indexOf(0xed)+1; process.stdout.write(bytes.subarray(0,cut)); setTimeout(()=>{process.stdout.write(bytes.subarray(cut));process.stdout.write("\\n"+"x".repeat(100000));},20);setInterval(()=>{},1000)`;
+  const service = await startServiceProcess(process.execPath,["-e",code],{},1500);
+  try { assert.ok(service.message.note.startsWith("한")); } finally { await stopService(service.child,100); }
+});
