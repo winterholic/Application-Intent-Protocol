@@ -18,7 +18,12 @@ const lines = () => count("order_line");
 const payments = () => count("payment");
 const orderState = (id: string) => sql(`SELECT state||'/'||total||'/'||paid FROM ${schema}."order" WHERE id=${id}`);
 const code = (r: any) => (r.ok ? "OK" : r.appCode ? `${r.code}:${r.appCode}` : (r.code ?? "?"));
-const snapshot = () => ({ orders: orders(), lines: lines(), payments: payments(), stock: sql(`SELECT string_agg(sku||'='||stock, ',' ORDER BY id) FROM ${schema}.product`) });
+// Full row oracles: counts alone miss state, price or ownership mutations.
+const rowsSnapshot = (table: string) => sql(`SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY id), '[]'::jsonb)::text FROM ${schema}.${table} t`);
+const snapshot = () => ({
+  orders: rowsSnapshot('"order"'), lines: rowsSnapshot("order_line"),
+  payments: rowsSnapshot("payment"), stock: rowsSnapshot("product"),
+});
 
 const rawApply = async (who: string, request: unknown, key: string): Promise<any> => {
   const response = await fetch(`${baseUrl}/apply`, {
@@ -82,23 +87,25 @@ await scenario("S1-checkout-multi-line-server-total-and-exact-stock", async () =
 await scenario("S2-input-validation-leaves-no-trace", async () => {
   const before = snapshot();
   const A = P.A;
-  const bad: Array<[string, Record<string, unknown>]> = [
-    ["qty 0", { ...slots(OLGA, [{ product: A, qty: 1 }]), qty1: 0 }],
-    ["qty 1001", { ...slots(OLGA, [{ product: A, qty: 1 }]), qty1: 1001 }],
-    ["qty 1.5", { ...slots(OLGA, [{ product: A, qty: 1 }]), qty1: 1.5 }],
-    ["qty as string", { ...slots(OLGA, [{ product: A, qty: 1 }]), qty1: "2" }],
-    ["qty negative", { ...slots(OLGA, [{ product: A, qty: 1 }]), qty1: -3 }],
-    ["slot 2 product without qty", { ...slots(OLGA, [{ product: A, qty: 1 }]), product2: P.B }],
-    ["slot 2 qty without product", { ...slots(OLGA, [{ product: A, qty: 1 }]), qty2: 1 }],
-    ["gap: slot 3 without slot 2", { ...slots(OLGA, [{ product: A, qty: 1 }]), product3: P.B, qty3: 1 }],
-    ["duplicate product", slots(OLGA, [{ product: A, qty: 1 }, { product: A, qty: 1 }])],
-    ["unknown product", slots(OLGA, [{ product: "9999", qty: 1 }])],
+  const bad: Array<[string, Record<string, unknown>, string?]> = [
+    ["qty 0", { ...slots(OLGA, [{ product: A, qty: 1 }]), qty1: 0 }, "WIRE.BAD_VALUE"],
+    ["qty 1001", { ...slots(OLGA, [{ product: A, qty: 1 }]), qty1: 1001 }, "WIRE.BAD_VALUE"],
+    ["qty 1.5", { ...slots(OLGA, [{ product: A, qty: 1 }]), qty1: 1.5 }, "WIRE.BAD_VALUE"],
+    ["qty as string", { ...slots(OLGA, [{ product: A, qty: 1 }]), qty1: "2" }, "WIRE.BAD_VALUE"],
+    ["qty negative", { ...slots(OLGA, [{ product: A, qty: 1 }]), qty1: -3 }, "WIRE.BAD_VALUE"],
+    ["slot 2 product without qty", { ...slots(OLGA, [{ product: A, qty: 1 }]), product2: P.B }, "WIRE.EXTENSION_REJECTED:BAD_ITEMS"],
+    ["slot 2 qty without product", { ...slots(OLGA, [{ product: A, qty: 1 }]), qty2: 1 }, "WIRE.EXTENSION_REJECTED:BAD_ITEMS"],
+    ["gap: slot 3 without slot 2", { ...slots(OLGA, [{ product: A, qty: 1 }]), product3: P.B, qty3: 1 }, "WIRE.EXTENSION_REJECTED:BAD_ITEMS"],
+    ["duplicate product", slots(OLGA, [{ product: A, qty: 1 }, { product: A, qty: 1 }]), "WIRE.EXTENSION_REJECTED:DUPLICATE_PRODUCT"],
+    ["unknown product", slots(OLGA, [{ product: "9999", qty: 1 }]), "WIRE.EXTENSION_REJECTED:NO_SUCH_PRODUCT"],
     ["owner forged", slots(PAVEL, [{ product: A, qty: 1 }])],
   ];
   const codes: string[] = [];
-  for (const [name, input] of bad) {
-    const r = await checkoutRaw("olga", input, `sf-bad-${name}`);
+  for (const [index, [name, input, expected]] of bad.entries()) {
+    const r = await checkoutRaw("olga", input, `sf-bad-${index}`);
     assert.equal(r.ok, false, `${name}: ${JSON.stringify(r)}`);
+    if (expected) assert.equal(code(r), expected, name);
+    assert.deepEqual(snapshot(), before, `${name} must not change any business row`);
     codes.push(`${name}=${code(r)}`);
   }
   console.log(`INFO S2-codes: ${codes.join(" | ")}`);
@@ -322,4 +329,26 @@ await scenario("S11-unreserved-lines-cannot-mint-stock-and-zero-total-checkout-i
   assert.equal(cancelled.output.restored, 1);
   assert.equal(stock("G"), g0);
   assert.equal(stock("A"), a0);
+});
+
+await scenario("S12-cancelled-order-late-payment-is-atomic-and-private", async () => {
+  const g0 = stock("G"), a0 = stock("A"), p0 = payments();
+  const made = await checkout("olga", OLGA, [{ product: P.G, qty: 1 }, { product: P.A, qty: 1 }], "sf-late-pay-create");
+  assert.equal(made.ok, true, JSON.stringify(made));
+  const id = made.output.id;
+  assert.equal(made.output.total, 200);
+  assert.equal((await cancel(olga(), id, "sf-late-pay-cancel")).ok, true);
+  assert.equal(orderState(id), "CANCELLED/200/0");
+  assert.equal(stock("G"), g0);
+  assert.equal(stock("A"), a0);
+  const before = snapshot();
+  const late = await webhook(id, 200, "fake-late-cancelled", "sf-late-pay");
+  assert.equal(code(late), "WIRE.INVALID_STATE");
+  const replay = await webhook(id, 200, "fake-late-cancelled", "sf-late-pay");
+  assert.equal(code(replay), "WIRE.INVALID_STATE");
+  assert.equal(payments(), p0);
+  assert.deepEqual(snapshot(), before, "the rejected payment bundle must not leave a ledger row or mutate the order");
+  assert.equal((await pavel().read({ read: "Order", select: ["id"], filter: [{ field: "id", op: "eq", value: id }] })).rows.length, 0);
+  assert.equal((await pavel().read({ read: "OrderLine", select: ["id"], filter: [{ field: "order", op: "eq", value: id }] })).rows.length, 0);
+  assert.equal((await olga().read({ read: "OrderLine", select: ["id"], filter: [{ field: "order", op: "eq", value: id }] })).rows.length, 2);
 });
