@@ -3,7 +3,7 @@ import { createJobsClient } from "./jobs.ts";
 import { createInfrastructureClient } from "./infrastructure.ts";
 import { createRagClient } from "./rag.ts";
 import { encodeRequestJson, snapshotJsonValue } from "./json-validation.ts";
-import type { ContractBinding, ContractShape, Root, SelectItem, CheckSel, FilterItem, SortItem, Row, DeepReadonly, ApplyBinding, ApplyContractShape, ApplyRequest, ApplyResult, PendingResult, IdWireKind, WriteBinding, CreateContractShape, ComposeContractShape, BundleRequest, BundleBuilder, Created, BundleResult, ComposeRequest, ComposeResult, PendingWrite, ExtensionContractShape, ExtensionDescriptors, OperationDescriptors, ScalarDescriptor, ReadDescriptors, WriteExtensionDescriptors, WriteExtensionResult, OffsetOpt, CursorOpt, ReportRoot, ReportRow, ReportOptions, FilterOpt } from "../../spike-v5-sdk/sdk/generic.ts";
+import type { ContractBinding, ContractShape, Root, SelectItem, CheckSel, FilterItem, SortItem, Row, DeepReadonly, ApplyBinding, ApplyContractShape, ApplyRequest, ApplyResult, PendingResult, IdWireKind, WriteBinding, CreateContractShape, ComposeContractShape, BundleRequest, BundleBuilder, BundleResult, ComposeRequest, ComposeResult, PendingWrite, ExtensionContractShape, ExtensionDescriptors, OperationDescriptors, ScalarDescriptor, ReadDescriptors, WriteExtensionDescriptors, WriteExtensionResult, OffsetOpt, CursorOpt, ReportRoot, ReportRow, ReportOptions, FilterOpt } from "../../spike-v5-sdk/sdk/generic.ts";
 
 function requestSnapshot<T>(input: T, strict = false): T {
   try {
@@ -68,32 +68,75 @@ function applyFacade<C extends ContractShape<C>, A extends ApplyContractShape<A>
 /** 빌더가 쌓은 연산을 원시 묶음 요청으로 만든다. 핸들은 `{ created: 연산번호 }`로 직렬화되고 이 빌더가 만든 것만 받는다. */
 function buildBundle<A extends ApplyContractShape<A>, Cr extends CreateContractShape<Cr>, Cp extends ComposeContractShape<Cp>>(build: (builder: BundleBuilder<A, Cr, Cp>) => void): BundleRequest<A, Cr, Cp> {
   const ops: unknown[] = [];
-  const mine = new WeakSet<object>();
-  const wire = (handle: unknown): { created: number } => {
-    if (typeof handle !== "object" || handle === null || !mine.has(handle)) {
-      throw Object.assign(new Error("묶음 빌더가 만든 핸들만 참조로 쓸 수 있다"), { code: "CLIENT.PROTOCOL_ERROR" });
+  const mine = new WeakMap<object, { index: number; resource: string }>();
+  let open = true;
+  const fail = (message: string): never => { throw Object.assign(new Error(message), { code: "CLIENT.PROTOCOL_ERROR" }); };
+  const requireOpen = () => { if (!open) fail("Bundle builder is closed"); };
+  // Inspect own data descriptors before reading reference identities or
+  // copying request properties. JSON round-tripping would erase handle identity.
+  const data = (value: unknown): Record<string, unknown> => {
+    if (!value || typeof value !== "object" || Array.isArray(value) ||
+        ![null, Object.prototype].includes(Object.getPrototypeOf(value)) ||
+        Object.getOwnPropertySymbols(value).length !== 0) {
+      return fail("Bundle builder expects a data object");
     }
-    return { created: (handle as Created).created };
+    const entries: [string, unknown][] = [];
+    for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(value))) {
+      if (!descriptor.enumerable) {
+        if (key === "toJSON") fail("Bundle builder rejects serialization hooks");
+        continue;
+      }
+      if (!("value" in descriptor)) fail("Bundle builder rejects accessors");
+      entries.push([key, descriptor.value]);
+    }
+    return Object.fromEntries(entries);
+  };
+  const wire = (handle: unknown, resource?: string): { created: number } => {
+    const entry = typeof handle === "object" && handle !== null ? mine.get(handle) : undefined;
+    if (!entry || (resource !== undefined && entry.resource !== resource)) {
+      return fail("Bundle reference must be a matching handle from this builder");
+    }
+    return { created: entry.index };
   };
   const builder = {
     create(resource: string, values: object, refs?: Record<string, unknown>) {
-      const wired = refs === undefined ? {} : Object.fromEntries(Object.entries(refs).map(([field, handle]) => [field, wire(handle)]));
-      ops.push({ create: resource, values, ...(Object.keys(wired).length === 0 ? {} : { refs: wired }) });
-      const handle = Object.freeze({ created: ops.length - 1 });
-      mine.add(handle);
+      requireOpen();
+      if (typeof resource !== "string") fail("Invalid bundle resource");
+      const wired = refs === undefined ? {} : Object.fromEntries(Object.entries(data(refs)).map(([field, handle]) => [field, wire(handle)]));
+      const op = requestSnapshot({ create: resource, values, ...(Object.keys(wired).length === 0 ? {} : { refs: wired }) });
+      const handle = Object.freeze({ created: ops.length });
+      mine.set(handle, { index: ops.length, resource });
+      ops.push(op);
       return handle;
     },
     apply(request: { readonly target: unknown }) {
-      const target = request.target;
-      const isHandle = typeof target === "object" && target !== null && mine.has(target);
-      ops.push(isHandle ? { ...request, target: wire(target) } : request);
+      requireOpen();
+      const record = data(request);
+      const target = record.target;
+      if (typeof target === "object" && target !== null && (mine.has(target) || Object.hasOwn(target, "created"))) {
+        if (typeof record.apply !== "string") fail("Invalid bundle transition");
+        const name = record.apply as string;
+        record.target = wire(target, name.split(".")[0]);
+      }
+      ops.push(requestSnapshot(record));
     },
     compose(request: object) {
-      ops.push(request);
+      requireOpen();
+      ops.push(requestSnapshot(request));
     },
   };
-  build(builder as unknown as BundleBuilder<A, Cr, Cp>);
-  if (ops.length === 0) throw Object.assign(new Error("묶음에 연산이 하나는 있어야 한다"), { code: "CLIENT.PROTOCOL_ERROR" });
+  try {
+    const result: unknown = build(builder as unknown as BundleBuilder<A, Cr, Cp>);
+    // A void callback can still be async in TypeScript. Reject it instead of
+    // sending only the synchronous prefix; observe a later rejection.
+    if (result instanceof Promise) {
+      void result.catch(() => {});
+      fail("Bundle builder callback must be synchronous");
+    }
+    if (ops.length === 0) fail("묶음에 연산이 하나는 있어야 한다");
+  } finally {
+    open = false;
+  }
   return { atomic: ops } as unknown as BundleRequest<A, Cr, Cp>;
 }
 
