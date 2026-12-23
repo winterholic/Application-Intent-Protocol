@@ -1907,7 +1907,12 @@ impl JobHost {
             } else {
                 // A nested job reruns its steps; a webhook dedupes and a query only reads.
                 // Other uncertain writes cannot be repeated under this contract.
-                let resendable = op == "jobs" || webhook || query || native_uncertain_resendable(&state, result.as_deref(), op, input);
+                let empty = match result.as_deref() {
+                    None => spike_v6_transport::relational_jobs::empty_unresolved_receipt(&state, None),
+                    Some(_) => false,
+                };
+                let resendable = empty && (op == "jobs" || webhook || query)
+                    || native_uncertain_resendable(&state, result.as_deref(), op, input);
                 if !resendable {
                     return Err("WIRE.EFFECT_UNKNOWN");
                 }
