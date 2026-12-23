@@ -293,7 +293,16 @@ async fn mysql_message_queues_publish_from_jobs_and_serve_the_client_routes() {
     let dead = call("/messages/dead", json!({"queue":"orders"})).await;
     assert_eq!((dead["items"][0]["last_error"].clone(), dead["items"][0]["payload"].clone()), (json!("BROKEN"), json!({"c":1})), "{dead}");
     let id = dead["items"][0]["id"].as_str().unwrap().to_string();
+    // The legacy ASCII PAD SPACE collation may accept a trailing-space
+    // state through the CHECK constraint. It is not a valid DLQ receipt.
+    let corrupt = fixture.setup.query_drop(format!("UPDATE `{meta}`.aip_message_queue SET state='DEAD ' WHERE id='{id}'")).await;
+    if corrupt.is_ok() {
+        assert_eq!(call("/messages/dead", json!({"queue":"orders"})).await["items"], json!([]));
+        assert_eq!(call("/messages/redrive", json!({"queue":"orders","id":id,"maxDeliveries":2})).await["redriven"], false);
+        fixture.setup.query_drop(format!("UPDATE `{meta}`.aip_message_queue SET state='DEAD' WHERE id='{id}'")).await.unwrap();
+    }
     assert_eq!(call("/messages/redrive", json!({"queue":"orders","id":id,"maxDeliveries":2})).await["redriven"], true);
+    assert_eq!(call("/messages/redrive", json!({"queue":"orders","id":id,"maxDeliveries":2})).await["redriven"], false);
     assert_eq!(call("/messages/claim", json!({"queue":"orders","worker":"w3"})).await["lease"]["max_deliveries"], json!(2));
 
     // Only a queue a job declares is reachable, and the body must have the documented shape.
