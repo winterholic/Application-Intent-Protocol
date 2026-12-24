@@ -40,8 +40,35 @@ function safePath(root, name) {
   if (typeof name !== "string" || !name || /[\\\r\n\0]/u.test(name) || isAbsolute(name) || name.split("/").some(part => !part || part === "." || part === "..")) fail("PACKAGE_PATH", "패키지 상대 경로가 올바르지 않습니다");
   return join(root, name);
 }
+// Keep the same strict, object-local decoded-key check as app-manifest.mjs.
+// This deployment helper is deliberately shipped as one standalone module, so
+// it cannot import the author-side parser from a source checkout. Validate raw
+// operator config before handing the same file to the engine, and do not let
+// duplicate keys turn checksummed package metadata into an ambiguous contract.
+function parseUniqueJsonInput(bytes) {
+  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  const value = JSON.parse(text);
+  const containers = [];
+  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}\[\]]/gu)) {
+    const token = match[0];
+    if (token === "{") containers.push(new Set());
+    else if (token === "[") containers.push(null);
+    else if (token === "}" || token === "]") containers.pop();
+    else {
+      const keys = containers.at(-1);
+      if (!keys) continue;
+      let next = match.index + token.length;
+      while (text[next] === " " || text[next] === "\t" || text[next] === "\r" || text[next] === "\n") next++;
+      if (text[next] !== ":") continue;
+      const key = JSON.parse(token);
+      if (keys.has(key)) throw new Error("duplicate JSON object key");
+      keys.add(key);
+    }
+  }
+  return { text, value };
+}
 async function json(path) {
-  try { return JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await readFile(path))); }
+  try { return parseUniqueJsonInput(await readFile(path)).value; }
   catch { fail("BAD_JSON", "필수 JSON 파일을 읽을 수 없습니다"); }
 }
 async function inventory(root, prefix = "") {

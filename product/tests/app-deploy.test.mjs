@@ -298,3 +298,38 @@ test("worker entrypoints must resolve inside the declared directory to inventori
   await reseal("./event.mjs");
   assert.equal((await module.verifyPackage(f.root)).contract.app.extensions.entrypoints[0], "./event.mjs");
 });
+
+for (const [label, configSource] of [
+  ["overwritten plaintext credential", f => '{"password":"PRIVATE_MARKER","passw\\u006frd":"",' + JSON.stringify(f.config).slice(1)],
+  ["ambiguous schema", f => '{"schema":"public","sch\\u0065ma":"aip_fixture",' + JSON.stringify(Object.fromEntries(Object.entries(f.config).filter(([key]) => key !== "schema"))).slice(1)],
+  ["ambiguous worker write grant", f => JSON.stringify(f.config).replace('"enable_writes":true', '"enable_writes":false,"enable_writ\\u0065s":true')],
+]) test('operator config refuses duplicate decoded keys: ' + label, async t => {
+  const f = await fixture(t);
+  await writeFile(f.configPath, configSource(f));
+  // Planning needs no runtime executable; a successful result would hand the
+  // exact ambiguous raw file to the engine as its operational config.
+  await assert.rejects(module.prepareCommand({ root: f.root, action: "plan", config: f.configPath }, f.environment),
+    e => e.code === "BAD_JSON" && !e.message.includes("PRIVATE_MARKER"));
+});
+
+for (const [file, source] of [
+  ["BUILD.json", f => '{"format":9,' + JSON.stringify(f.build).slice(1)],
+  ["APP_CONTRACT.json", f => '{"contractDigest":"PRIVATE_MARKER",' + JSON.stringify(f.contract).slice(1)],
+]) test('resealed package rejects duplicate decoded keys in ' + file, async t => {
+  const f = await fixture(t);
+  await f.put(file, source(f));
+  await f.seal();
+  await assert.rejects(module.verifyPackage(f.root), e => e.code === "BAD_JSON" && !e.message.includes("PRIVATE_MARKER"));
+  const out = join(f.base, "duplicate-install");
+  await assert.rejects(module.installPackage(f.root, out), { code: "BAD_JSON" });
+  await assert.rejects(readFile(join(out, "BUILD.json")), { code: "ENOENT" });
+});
+
+test("operator and package JSON accept identical names in distinct objects and quoted punctuation", async t => {
+  const f = await fixture(t);
+  f.config.auth.example = [{ label: "한글🙂" }, { label: 'literal quote:"{}[]:' }];
+  await writeFile(f.configPath, JSON.stringify(f.config));
+  const prepared = await module.prepareCommand({ root: f.root, action: "plan", config: f.configPath }, f.environment);
+  assert.deepEqual(prepared.args, ["service", "migrate", join(f.root, "app/app.aip"), "--config", f.configPath]);
+  assert.equal((await module.verifyPackage(f.root)).contract.app.name, "fixture");
+});
