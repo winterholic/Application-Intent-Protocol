@@ -41,7 +41,7 @@ export async function createGoogleStorageProvider(options) {
 function scopedAdapter({ storage, bucket, maxBytes, uploadTimeoutMs, prefix }) {
   return Object.freeze({
     forOwner(owner) {
-      if (typeof owner !== "string" || owner.length === 0 || owner.length > 2048 || /[\u0000-\u001f\u007f]/.test(owner)) {
+      if (typeof owner !== "string" || owner.length === 0 || owner.length > 2048 || /[\u0000-\u001f\u007f\uD800-\uDFFF]/u.test(owner)) {
         throw new TypeError("invalid owner");
       }
       const namespace = createHash("sha256").update(owner, "utf8").digest("hex");

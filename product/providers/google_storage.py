@@ -52,7 +52,7 @@ class _ScopedAdapter:
         self._prefix = prefix
 
     def for_owner(self, owner):
-        if not isinstance(owner, str) or not owner or len(owner) > 2048 or any(ord(char) < 32 or ord(char) == 127 for char in owner):
+        if not isinstance(owner, str) or not owner or len(owner) > 2048 or any(ord(char) < 32 or ord(char) == 127 or 0xD800 <= ord(char) <= 0xDFFF for char in owner):
             raise ValueError("invalid owner")
         namespace = hashlib.sha256(owner.encode("utf-8")).hexdigest()
         return _ScopedAdapter(self._storage, self._bucket, self._max_bytes, self._timeout, f"{self._prefix}{namespace}/")
@@ -69,6 +69,9 @@ class _ScopedAdapter:
         blob = self._storage.bucket(self._bucket).blob(name)
         blob.chunk_size = CHUNK_BYTES
         counted = _CountedReader(source, size)
+        # A size-driven SDK may never invoke read() for a zero-byte object.
+        if size == 0:
+            counted.verify_eof()
         blob.upload_from_file(
             counted,
             size=size,
@@ -124,16 +127,38 @@ class _CountedReader:
         self._source = source
         self._expected = expected
         self.bytes_read = 0
+        self._eof_verified = False
 
-    def read(self, size=-1):
-        remaining = self._expected - self.bytes_read
-        request_size = size if size is not None and size >= 0 else remaining + 1
-        chunk = self._source.read(min(request_size, remaining + 1))
+    def _read_bytes(self, size):
+        chunk = self._source.read(size)
         if not isinstance(chunk, (bytes, bytearray, memoryview)):
             raise TypeError("object stream must contain bytes")
+        return bytes(chunk)
+
+    def verify_eof(self):
+        # Check before handing the final declared bytes to the SDK, which may
+        # finalize the remote upload without another read once size is reached.
+        if not self._eof_verified:
+            if self._read_bytes(1):
+                raise ValueError("stream size exceeds declared size")
+            self._eof_verified = True
+
+    def read(self, size=-1):
+        if size == 0:
+            return b""
+        remaining = self._expected - self.bytes_read
+        if remaining == 0:
+            self.verify_eof()
+            return b""
+        request_size = size if size is not None and size >= 0 else remaining + 1
+        chunk = self._read_bytes(min(request_size, remaining + 1))
+        if not chunk:
+            raise ValueError("stream size differs from declared size")
         self.bytes_read += len(chunk)
         if self.bytes_read > self._expected:
             raise ValueError("stream size exceeds declared size")
+        if self.bytes_read == self._expected:
+            self.verify_eof()
         return chunk
 
 

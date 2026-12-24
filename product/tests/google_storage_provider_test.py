@@ -101,6 +101,45 @@ class GoogleStorageProviderTest(unittest.TestCase):
             provider.upload("7de0de57-f817-43f6-9de0-715e92310acd", io.BytesIO(b"x"), size=1, content_type="text/plain\r\n")
 
 
+    def test_exact_size_sdk_reader_must_detect_extra_source_before_commit(self):
+        # A size-driven SDK may consume exactly the advertised length, not read EOF.
+        def size_driven_upload(blob, source, *, size, rewind, content_type, if_generation_match, checksum, timeout):
+            chunks = []
+            remaining = size
+            while remaining:
+                chunk = source.read(min(remaining, 2))
+                if not chunk:
+                    raise ValueError("short source")
+                chunks.append(chunk)
+                remaining -= len(chunk)
+            blob.storage.objects[blob.name] = {
+                "data": b"".join(chunks), "content_type": content_type, "generation": "7", "etag": "etag-7",
+            }
+            blob.reload()
+
+        object_id = "7de0de57-f817-43f6-9de0-715e92310acd"
+        storage = FakeStorage()
+        provider = create_google_storage_adapter(storage=storage, bucket="bucket-a")
+        with mock.patch.object(FakeBlob, "upload_from_file", size_driven_upload):
+            for payload, size in ((b"abcX", 3), (b"x", 0), (b"x", 3)):
+                with self.subTest(payload=payload, size=size):
+                    with self.assertRaisesRegex(ValueError, "size|short"):
+                        provider.upload(object_id, io.BytesIO(payload), size=size, content_type="text/plain")
+                    self.assertEqual(storage.objects, {})
+            result = provider.upload(object_id, io.BytesIO(b"abc"), size=3, content_type="text/plain")
+            self.assertEqual(result["size"], 3)
+            storage.objects.clear()
+            result = provider.upload(object_id, io.BytesIO(b""), size=0, content_type="text/plain")
+            self.assertEqual(result["size"], 0)
+
+    def test_owner_requires_scalar_unicode(self):
+        storage = FakeStorage()
+        provider = create_google_storage_adapter(storage=storage, bucket="bucket-a")
+        for malformed in ("tenant\ud800", "tenant\udfff"):
+            with self.assertRaisesRegex(ValueError, "invalid owner"):
+                provider.for_owner(malformed)
+        self.assertEqual(storage.names, [])
+
     def test_missing_official_sdk_reports_the_optional_package(self):
         with mock.patch.dict(sys.modules, {"google": None, "google.cloud": None}):
             with self.assertRaisesRegex(RuntimeError, "PROVIDER_PACKAGE_MISSING.*google-cloud-storage"):

@@ -95,3 +95,22 @@ test("a missing official SDK reports the optional package instead of a raw modul
   if (installed) return t.skip("official SDK is installed");
   await assert.rejects(createGoogleStorageProvider({ bucket: "bucket-a" }), { code: "PROVIDER_PACKAGE_MISSING" });
 });
+
+test("rejects malformed namespace scalars and full-string metadata before SDK calls", async () => {
+  const storage = fakeStorage();
+  assert.throws(() => createGoogleStorageAdapter({ storage, bucket: "bucket-a\n" }), /bucket/);
+  const provider = createGoogleStorageAdapter({ storage, bucket: "bucket-a" });
+  for (const malformed of ["tenant\ud800", "tenant\udfff"]) {
+    assert.throws(() => provider.forOwner(malformed), /owner/);
+  }
+  await assert.rejects(provider.head(uuid + "\n"), /object id/);
+  await assert.rejects(provider.upload(uuid, Readable.from([Buffer.from("x")]), {
+    size: 1, contentType: "text/plain\n",
+  }), /content type/);
+  assert.equal(storage.selected.length, 0);
+  const first = provider.forOwner("tenant\ufffd");
+  const second = provider.forOwner("tenant🙂");
+  await first.upload(uuid, Readable.from([Buffer.from("x")]), { size: 1, contentType: "text/plain" });
+  await second.upload(uuid, Readable.from([Buffer.from("x")]), { size: 1, contentType: "text/plain" });
+  assert.equal(storage.objects.size, 2);
+});
