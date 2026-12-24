@@ -40,3 +40,15 @@
 ## 진행 장부 자동 집계
 
 저장소 루트에서 `node plan-docs/backend-capability/status-report.mjs`를 실행하면 105개 역사적 기능과 126개 작업을 별도 분모로 유지한 JSON을 얻는다. `totals`, `byGroup`, `byPriority`는 전체·분야·우선순위별 상태 집계이며 `closed`는 DONE과 RESOLVED_BY_DESIGN의 합이다. `remaining`은 나머지 모든 상태(설계/환경 차단 포함)를 센다. 정식 제품 지원율 또는 실제 실행 성공률이 아니다. `node --test plan-docs/backend-capability/check-crosswalk.test.mjs plan-docs/backend-capability/status-report.test.mjs`는 이름/ID 매핑, 분모, 상태 및 집계 정합성을 검증한다.
+
+### 수용·감사·증거 통합 조회 (G-07)
+
+`node plan-docs/backend-capability/coverage-evidence-report.mjs`는 위의 기존 두 집계기를 재사용해 역사적 CSV 105개(A–J), 현재 감사 107개(A–K), 체크리스트 126개를 세 가지 분모로 분리한 JSON을 만든다. 역사적/목표 Level, 원본 및 현재 감사 연결(차이가 있는 ID 별도 표시), 상태와 부분 증거, 실행 SHA/run/job/test/한계를 연결한다. K01/K02는 원본 CSV에 없으므로 메타데이터가 null이다. 여러 감사 항목을 통해 같은 증거에 닿는 경우 중복 없이 표시하지만, 그 연결은 작업 수용 증거가 아니다. CSV의 인용 및 열/ID/이름 드리프트와 기존 ledger 참조·상태 오류는 fail-closed 처리한다.
+
+기준 `027da49bbb7a34e68d7685a61c9664d869aea949`: 29/126 DONE, 81/107 부분 실행 증거 연결, 26 미검증, 36 실행 증거 그룹, 원본 대응과 현재 대응이 다른 ID 50개. 마지막 수치는 두 감사 시점의 연결 차이를 드러낸 것이며 그 자체로 오류나 기능 부족 판정이 아니다. 실제 현재 Native/Declarative/Extension 분모, adapters/SDK 및 제품 구현 판정은 별도 수용 조건이다. 기존 수용/지원/출시 상태를 변경하지 않는다.
+
+`node --test plan-docs/backend-capability/check-crosswalk.test.mjs plan-docs/backend-capability/status-report.test.mjs plan-docs/backend-capability/coverage-evidence-report.test.mjs` 16/16 PASS 및 `node plan-docs/backend-capability/checklist-progress.mjs --self-test` 24 PASS (Node 24.24.0). 이 체크포인트는 G-07 정적 집계 개선만 입증하고 실DB/SDK/provider 검증은 NOT RUN이다.
+
+### 확장 중복 후보 조회 (DX-06)
+
+[2026-12-24 실행 근거](dx06-projection-reuse-evidence-2026-12-24.md)는 실제 FaceReview 읽기/Job projection 중복 제거 및 FlaskBB 효과 순서의 부정 대조를 기록한다. 범위를 고정한 Python AST 후보 보고서와 offline 회귀를 추가했으며 생산성 및 공식 제품 지원은 추정하지 않는다.

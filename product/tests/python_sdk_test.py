@@ -1220,6 +1220,96 @@ class PythonSdkTest(unittest.TestCase):
         self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
         self.assertEqual(client._operations, {})
 
+    def test_job_lookup_recovers_catalog_after_failed_refresh_before_receipt(self):
+        for route in ("/jobs/status", "/jobs/cancel"):
+            for refresh in ({"ok": False, "code": "WIRE.DB_UNAVAILABLE"},
+                            {"ok": True, "contractFingerprint": FP, "operations": []}):
+                with self.subTest(route=route, refresh=refresh):
+                    server = FakeServer()
+                    catalog = {"ok": True, "contractFingerprint": FP, "operations": {
+                        "report": {"input": {}, "output": {}, "lifetime": "durable"},
+                    }}
+                    server.script("/capabilities", catalog, refresh, catalog)
+                    server.script(route, {"ok": True, "contractFingerprint": FP,
+                                          "requestId": "job-receipt-1", "retry": "check-first",
+                                          "run": {"id": "j1", "state": "SUCCEEDED"}})
+                    client = connect("http://aip", "t1", FP, transport=server)
+                    client.discover()
+                    with self.assertRaises(AipError):
+                        client.discover()
+                    method = client.jobs.status if route == "/jobs/status" else client.jobs.cancel
+                    with self.assertRaises(AipError) as failure:
+                        method("j1")
+                    self.assertEqual((failure.exception.code, failure.exception.request_id, failure.exception.retry),
+                                     ("CLIENT.PROTOCOL_ERROR", "job-receipt-1", "check-first"))
+                    self.assertEqual([c[0] for c in server.calls if c[0] != "/session"],
+                                     ["/capabilities", "/capabilities", "/capabilities", route])
+
+    def test_job_lookup_does_not_dispatch_when_catalog_refresh_still_fails(self):
+        for route in ("/jobs/status", "/jobs/cancel"):
+            with self.subTest(route=route):
+                server = FakeServer()
+                catalog = {"ok": True, "contractFingerprint": FP, "operations": {
+                    "report": {"input": {}, "output": {}, "lifetime": "durable"},
+                }}
+                unavailable = {"ok": False, "code": "WIRE.DB_UNAVAILABLE"}
+                server.script("/capabilities", catalog, unavailable, unavailable)
+                server.script(route, {"ok": True, "contractFingerprint": FP,
+                                      "run": {"id": "j1", "status": "SUCCEEDED"}})
+                client = connect("http://aip", "t1", FP, transport=server)
+                client.discover()
+                with self.assertRaises(AipError):
+                    client.discover()
+                method = client.jobs.status if route == "/jobs/status" else client.jobs.cancel
+                with self.assertRaises(AipError) as failure:
+                    method("j1")
+                self.assertEqual(failure.exception.code, "WIRE.DB_UNAVAILABLE")
+                self.assertFalse(any(c[0] == route for c in server.calls))
+
+    def test_job_lookup_refreshes_previous_typed_catalog_on_session_renewal(self):
+        server = FakeServer()
+        catalog = {"ok": True, "contractFingerprint": FP, "operations": {
+            "report": {"input": {}, "output": {}, "lifetime": "durable"},
+        }}
+        server.script("/capabilities", catalog, catalog)
+        server.script("/jobs/status", {"ok": True, "contractFingerprint": FP,
+                                       "run": {"id": "j1", "state": "SUCCEEDED"}})
+        client = connect("http://aip", "t1", FP, transport=server)
+        client.discover()
+        self.assertEqual(client.replace_session("t2"), [])
+        with self.assertRaises(AipError) as failure:
+            client.jobs.status("j1")
+        self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+        self.assertEqual([c[1]["authorization"] for c in server.calls if c[0] == "/capabilities"],
+                         ["Bearer t1", "Bearer t2"])
+        self.assertEqual([c[1]["authorization"] for c in server.calls if c[0] == "/jobs/status"],
+                         ["Bearer t2"])
+
+    def test_job_lookup_reentrant_during_catalog_refresh_refuses_without_dispatch(self):
+        server = FakeServer()
+        catalog = {"ok": True, "contractFingerprint": FP, "operations": {
+            "report": {"input": {}, "output": {}, "lifetime": "durable"},
+        }}
+        server.script("/capabilities", catalog, catalog)
+        server.script("/jobs/status", {"ok": True, "contractFingerprint": FP,
+                                       "run": {"id": "j1", "state": "SUCCEEDED"}})
+        reentered = False
+
+        def transport(url, headers, body, timeout):
+            nonlocal reentered
+            reply = server(url, headers, body, timeout)
+            if url.endswith("/capabilities") and reentered:
+                with self.assertRaises(AipError) as failure:
+                    client.jobs.status("j1")
+                self.assertEqual(failure.exception.code, "CLIENT.PROTOCOL_ERROR")
+            return reply
+
+        client = connect("http://aip", "t1", FP, transport=transport)
+        client.discover()
+        reentered = True
+        client.discover()
+        self.assertFalse(any(c[0] == "/jobs/status" for c in server.calls))
+
     def test_legacy_job_lookup_rejects_malformed_optional_operation(self):
         server = FakeServer()
         client = connect("http://aip", "t1", FP, transport=server)

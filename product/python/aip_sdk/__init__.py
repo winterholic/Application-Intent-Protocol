@@ -651,6 +651,11 @@ class Client:
         self._active_writes: set[str] = set()
         self._operations: dict[str, dict] = {}
         self._capabilities_loaded = False
+        # Pinned clients that have never requested discovery retain the older
+        # untyped job receipt path. Once discovery is requested, an invalidated
+        # catalog must not be mistaken for that legacy mode.
+        self._capabilities_requested = False
+        self._capabilities_discovering: Optional[int] = None
         self._id_wire = "legacy"
         self.jobs = _Jobs(self)
         self.files = _Files(self)
@@ -767,6 +772,19 @@ class Client:
     def discover(self) -> dict:
         """Authenticated capability catalog. Without a pinned fingerprint, adopts the server's."""
         generation = self._session_generation
+        if self._capabilities_discovering == generation:
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Operation catalog refresh already in progress")
+        self._capabilities_requested = True
+        self._capabilities_discovering = generation
+        try:
+            return self._discover_capabilities(generation)
+        finally:
+            # Reentrant session renewal can begin a new-generation discovery.
+            # An older invocation must not clear that invocation's loading flag.
+            if self._capabilities_discovering == generation:
+                self._capabilities_discovering = None
+
+    def _discover_capabilities(self, generation: int) -> dict:
         credential = self._token
         self._operations = {}
         self._capabilities_loaded = False
@@ -1134,6 +1152,9 @@ class _Jobs:
             self._client._check_scope(started)
             self._client._ensure_contract()
             self._client._check_scope(started)
+            if self._client._capabilities_requested:
+                self._client._ensure_operations()
+                self._client._check_scope(started)
             # Discovery and renewal replace the catalog, never mutate it in
             # place. Preserve the dispatch-time validation for cancel receipts.
             operations = self._client._operations
@@ -1144,6 +1165,9 @@ class _Jobs:
             self._client._check_scope(generation)
             self._client._ensure_contract()
             self._client._check_scope(generation)
+            if self._client._capabilities_requested:
+                self._client._ensure_operations()
+                self._client._check_scope(generation)
             operations = self._client._operations
             reply = self._client._managed_read(path, {"id": id}, generation)
         run = _job_run(reply, expected_id=id)

@@ -4,8 +4,9 @@
 // Only DONE counts toward the displayed completion percentage. Never infer
 // implementation completion from evidence-ledger prose or commit counts.
 import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 
-function summarize(source) {
+export function summarize(source) {
   const lines=source.split(/\r?\n/);
   const start=lines.findIndex(line=>line.startsWith("## 3. "));
   const end=lines.findIndex((line,i)=>i>start&&/^## /.test(line));
@@ -63,7 +64,7 @@ function expandWorkIds(value,known){
   return [...result];
 }
 
-function summarizeAudit(source,items){
+export function summarizeAudit(source,items){
   const lines=source.split(/\r?\n/);
   const start=lines.findIndex(line=>line.startsWith("## 4-A. "));
   const evidenceStart=lines.findIndex((line,i)=>i>start&&line.startsWith("### 4-A-1. "));
@@ -158,6 +159,7 @@ function selfTest(){
   return 9;
 }
 
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
 try {
   const args=process.argv.slice(2);
   if(args.length>1||args.some(arg=>!["--json","--self-test"].includes(arg)))throw new Error("Usage: checklist-progress.mjs [--json | --self-test]");
@@ -178,3 +180,4 @@ try {
     }
   }
 }catch(error){console.error(error.message);process.exitCode=1;}
+}

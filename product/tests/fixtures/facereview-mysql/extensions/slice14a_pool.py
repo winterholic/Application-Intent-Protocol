@@ -30,7 +30,6 @@ def _load(name):
     return module
 
 
-_lists = _load("slice13b_lists")
 _pool = _load("recommendation_pool_builder")
 _rec = _load("slice13d_recommend")
 
@@ -39,12 +38,8 @@ CACHE_TTL = 7200
 
 
 async def _videos(ctx):
-    rows = await _lists._read_all(ctx, {
-        "read": "Video", "select": ["id", "youtube_url", "title", "category", "view_count", "created_at", "likeCount"], "sort": _rec.BY_ID,
-    }, cap=MAX_VIDEOS, cursor=True)
-    videos = [{"video_id": row["id"], "youtube_url": row["youtube_url"], "title": row["title"], "category": row["category"],
-               "view_count": row["view_count"], "created_at": row["created_at"], "is_deleted": 0} for row in rows]
-    return videos, {row["id"]: row["likeCount"] for row in rows}
+    # Shared read/projection only; keep this job's own cap, context and effect journal.
+    return await _rec._active_videos(ctx, cap=MAX_VIDEOS)
 
 
 async def _write_cache(ctx, pool, categories):

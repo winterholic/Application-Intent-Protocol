@@ -19,9 +19,29 @@ portable_node_tests=(
   plan-docs/backend-capability/status-report.test.mjs
 )
 verify_portable_python() {
-  local status=0 rc
-  python3 -m unittest discover -s spikes/spike-v6-transport/tests/fixtures/job-data -p 'test_data.py' || status=$?
-  python3 -W error::ResourceWarning spikes/spike-v4-worker/tests/python_frame_limit.py -v || { rc=$?; if (( status == 0 )); then status=$rc; fi; }
+  local status=0 rc first_stage='' first_command=''
+  local -a data_command=(python3 -m unittest discover -s spikes/spike-v6-transport/tests/fixtures/job-data -p 'test_data.py')
+  local -a worker_command=(python3 -W error::ResourceWarning spikes/spike-v4-worker/tests/python_frame_limit.py -v)
+  # Portable mode has no locator dependency; the full gate has sourced it.
+  if declare -F aip_verify_stage >/dev/null; then aip_verify_stage "portable Python job-data fixtures"; fi
+  if "${data_command[@]}"; then :; else
+    status=$?
+    first_stage="portable Python job-data fixtures"
+    printf -v first_command '%q ' "${data_command[@]}"
+  fi
+  if declare -F aip_verify_stage >/dev/null; then aip_verify_stage "portable Python worker frame and lifecycle tests"; fi
+  if "${worker_command[@]}"; then :; else
+    rc=$?
+    if (( status == 0 )); then
+      status=$rc
+      first_stage="portable Python worker frame and lifecycle tests"
+      printf -v first_command '%q ' "${worker_command[@]}"
+    fi
+  fi
+  if (( status != 0 )) && declare -F aip_verify_stage >/dev/null; then
+    aip_verify_stage "$first_stage"
+    aip_verify_fail "$status" "$first_command"
+  fi
   return "$status"
 }
 
@@ -129,18 +149,24 @@ if (( first_check_status != 0 )); then
 fi
 # The Socket.IO-compatible transport (WBS 7.2.6) is also run with the real socket.io-client the FaceReview player locks
 # (4.8.3, pinned by package-lock.json). Lifecycle scripts stay off: only the library files are installed.
+aip_verify_stage "install Socket.IO integration fixture"
 npm ci --ignore-scripts --no-audit --no-fund --prefix spikes/spike-v6-transport/tests/socketio-client
+aip_verify_stage "Socket.IO live transport tests"
 cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test socketio_transport -- --ignored
 # Pure-Python checks of the FaceReview extensions (the first-frame session setup of WBS 7.2.6 has no server in this step).
+aip_verify_stage "FaceReview Python extension fixtures"
 python3 -m unittest discover -s product/tests/fixtures/facereview-mysql/extensions -p 'test_*.py'
 verify_portable_python
 # The legacy prototype imports the shared generator and must export every binding type it emits.
 # Keep its CLI and committed lock file in the product gate so an SDK change cannot silently break it.
+aip_verify_stage "prototype CLI binding compatibility"
 cargo test --manifest-path prototype/Cargo.toml --test cli --locked --target-dir target
 # The update smoke executes the product CLI; rebuild before its installed-SDK test.
+aip_verify_stage "product CLI build for SDK contracts"
 cargo build -p aip-cli --locked
 # Reuse the prototype CLI just built above, including when its standalone target is absent.
 export AIP_PROTOTYPE_BINARY="$PWD/target/debug/aip-prototype"
+aip_verify_stage "Node SDK, app and transport regression"
 node --test \
   "${portable_node_tests[@]}" \
   porting/facereview/ui-overlay/tests/adminAdapter.test.ts \
@@ -191,15 +217,21 @@ node --test \
   product/tests/google-storage-provider.test.mjs \
   spikes/spike-v6-transport/client/uuid.test.ts \
   spikes/spike-v6-transport/client/extension-rejection.test.ts
+aip_verify_stage "Python SDK, release and product regression"
 python3 -W error::ResourceWarning -m unittest product.tests.google_storage_provider_test product.tests.password_auth_test product.tests.python_sdk_test product.tests.python_sdk_contract_test product.tests.dedicated_db_test product.tests.test_facereview_ui_browser_evidence product.tests.test_facereview_write_deployments product.tests.test_facereview_e2e_suites product.tests.test_rust_lint_gate product.tests.test_release_candidate_required
+aip_verify_stage "FlaskBB post-order manifest"
 python3 -W error::ResourceWarning -m unittest porting.flaskbb.tests.test_post_order_manifest
 # Repository tooling tests that no gate ran before (F-05): FaceReview/Infisical inventories and the storage evidence finisher.
+aip_verify_stage "repository tool regressions"
 python3 -W error::ResourceWarning -m unittest discover -s tools -p 'test_*.py'
+aip_verify_stage "repository script regressions"
 python3 -W error::ResourceWarning -m unittest discover -s scripts -p 'test_*.py'
 
 # Test feature combinations can replace target/debug/aip; rebuild the product last.
+aip_verify_stage "final product CLI build"
 cargo build -p aip-cli --locked
 # Run only the guaranteed-refusal regression contracts. The same file also contains owner-decision residual probes,
 # which are intentionally outside this required verification path.
+aip_verify_stage "guaranteed policy refusal regressions"
 AIP_BIN=target/debug/aip node --test --test-name-pattern='^(a transition the caller may not make|a create the caller may not make)' product/tests/policy-residual-paths.test.mjs
 printf 'AIP core verification passed.\n'

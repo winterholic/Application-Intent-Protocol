@@ -103,6 +103,12 @@ class PythonWorkerFrameLimitTest(unittest.TestCase):
         self.assertEqual(output, b"")
         self.assertIn(b"ValueError", error)
 
+    def test_malformed_host_reply_aborts_without_invocation_completion(self):
+        status, output, error = self.exchange(b"{not-json}\n")
+        self.assertNotEqual(status, 0)
+        self.assertEqual(output, b"")
+        self.assertIn(b"JSONDecodeError", error)
+
 
 class WorkerJsonParityTest(unittest.TestCase):
     def test_invalid_values_and_exceptions_do_not_poison_next_invocation(self):

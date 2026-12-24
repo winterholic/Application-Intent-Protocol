@@ -6,6 +6,7 @@ MAX_FRAME_BYTES = 1024 * 1024
 ext_dir = sys.argv[1]
 pending = {}
 seq = 0
+protocol_failed = False
 
 
 def encode(m):
@@ -14,6 +15,11 @@ def encode(m):
 
 
 def write_frame(frame):
+    # Once the host protocol has failed, asyncio.run cancels pending invocations
+    # during shutdown. Those cancellations are not extension outcomes: the host
+    # must observe the worker failure rather than a synthetic completion frame.
+    if protocol_failed:
+        return
     sys.stdout.buffer.write(frame)
     sys.stdout.buffer.flush()
 
@@ -270,23 +276,30 @@ async def run_invoke(m):
 
 
 async def main():
+    global protocol_failed
     loop = asyncio.get_running_loop()
     # StreamReader's limit counts bytes before `\n`; the host frame cap includes it.
     reader = asyncio.StreamReader(limit=MAX_FRAME_BYTES - 1)
     await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)
-    while line := await reader.readline():
-        m = json.loads(line)
-        if m["type"] == "reply":
-            fut = pending.pop(m["call"], None)
-            # 확장이 기다리던 ctx 작업을 취소했으면 응답을 버린다(r6 F04). 서버 쪽 작업은 이미 끝났다.
-            if fut is None or fut.done():
-                continue
-            if m.get("error"):
-                fut.set_exception(AipError(m["error"]["code"]))
-            else:
-                fut.set_result(m["value"])
-        elif m["type"] == "invoke":
-            asyncio.create_task(run_invoke(m))
+    try:
+        while line := await reader.readline():
+            m = json.loads(line)
+            if m["type"] == "reply":
+                fut = pending.pop(m["call"], None)
+                # 확장이 기다리던 ctx 작업을 취소했으면 응답을 버린다(r6 F04). 서버 쪽 작업은 이미 끝났다.
+                if fut is None or fut.done():
+                    continue
+                if m.get("error"):
+                    fut.set_exception(AipError(m["error"]["code"]))
+                else:
+                    fut.set_result(m["value"])
+            elif m["type"] == "invoke":
+                asyncio.create_task(run_invoke(m))
+    except Exception:
+        # Record a fatal protocol error before asyncio.run tears down tasks.
+        # A self-cancelled extension in an open session still reports failure.
+        protocol_failed = True
+        raise
 
 
 asyncio.run(main())

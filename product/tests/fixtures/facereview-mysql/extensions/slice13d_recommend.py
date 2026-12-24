@@ -52,11 +52,12 @@ def _text(items):
     return json.dumps(items, ensure_ascii=False, separators=(",", ":"))
 
 
-async def _active_videos(ctx):
+async def _active_videos(ctx, *, cap=MAX_POOL_VIDEOS):
+    # Keep the caller's explicit bound: requests default to 5000, the durable job passes 15000.
     # Video.query.filter_by(is_deleted=0).all(): the row policy is exactly that predicate (and refuses an inactive caller).
     rows = await _lists._read_all(ctx, {
         "read": "Video", "select": ["id", "youtube_url", "title", "category", "view_count", "created_at", "likeCount"], "sort": BY_ID,
-    }, cap=MAX_POOL_VIDEOS, cursor=True)
+    }, cap=cap, cursor=True)
     videos = [{"video_id": row["id"], "youtube_url": row["youtube_url"], "title": row["title"], "category": row["category"],
                "view_count": row["view_count"], "created_at": row["created_at"], "is_deleted": 0} for row in rows]
     return videos, {row["id"]: row["likeCount"] for row in rows}

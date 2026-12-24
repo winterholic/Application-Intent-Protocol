@@ -14,7 +14,7 @@ ENGINES = [f"spike-v{number}-{name}" for number, name in
 
 
 class RustLintGateTest(unittest.TestCase):
-    def run_gate(self, fail=(), locator_enabled=True, runtime_stop=True, through_sdk=False):
+    def run_gate(self, fail=(), locator_enabled=True, runtime_stop=True, through_sdk=False, fail_python=""):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for name in ("tools", "scripts", "bin", "spikes/spike-0-ts/node_modules/.bin"):
@@ -55,6 +55,14 @@ if stage == "runtime" and os.environ["RUNTIME_STOP"] == "1":
                 program = root / "bin" / name
                 program.write_text("#!/bin/sh\nexit 0\n")
                 program.chmod(0o755)
+            (root / "bin/python3").write_text(f'''#!{sys.executable}
+import os, sys
+target = os.environ["FAIL_PYTHON_SUBSTR"]
+if target:
+    print("fixture-python: " + " ".join(sys.argv[1:]), file=sys.stderr)
+    if target in " ".join(sys.argv[1:]):
+        sys.exit(89)
+''')
             (root / "bin/npm").write_text(
                 '#!/bin/sh\ntouch "$NONCARGO_RECEIPT"\n' + ("exit 0\n" if through_sdk else "exit 67\n"))
             (root / "bin/node").write_text(f'''#!{sys.executable}
@@ -65,7 +73,7 @@ with open(os.environ["SDK_RECEIPT"], "a") as receipt:
 ''')
             (root / "spikes/spike-0-ts/node_modules/.bin/tsc").touch(mode=0o755)
             env = {**os.environ, "PATH": str(root / "bin") + os.pathsep + os.environ["PATH"],
-                   "FAIL_STAGES": json.dumps(fail), "RECEIPT": str(root / "receipt"),
+                   "FAIL_STAGES": json.dumps(fail), "FAIL_PYTHON_SUBSTR": fail_python, "RECEIPT": str(root / "receipt"),
                    "RUNTIME_STOP": "1" if runtime_stop else "0", "NONCARGO_RECEIPT": str(root / "noncargo"),
                    "SDK_RECEIPT": str(root / "sdk-receipt"),
                    "AIP_VERIFY_FAILURE_FILE": str(root / "failure"), "AIP_TEST_DATABASE_URL": "fixture"}
@@ -166,6 +174,21 @@ with open(os.environ["SDK_RECEIPT"], "a") as receipt:
         self.assertEqual(result.returncode, 67, result.stderr)
         self.assert_all_runtime_suites_ran(calls)
         self.assertEqual(calls[-1], ["npm-boundary"])
+
+    def test_portable_python_failure_preserves_exact_post_rust_stage(self):
+        for target, stage in [("test_data.py", "portable Python job-data fixtures"),
+                              ("python_frame_limit.py", "portable Python worker frame and lifecycle tests")]:
+            with self.subTest(target=target):
+                result, calls, locator = self.run_gate(runtime_stop=False, through_sdk=True, fail_python=target)
+                self.assertEqual(result.returncode, 89, result.stderr)
+                self.assertIn("stage=" + stage + "\n", locator)
+                self.assertIn("exit_status=89", locator)
+                self.assertIn("command=python3 ", locator)
+                self.assertIn(target, locator)
+                # The independent sibling suite still ran, but the next SDK gate did not.
+                self.assertIn("fixture-python: -m unittest discover -s spikes/spike-v6-transport", result.stderr)
+                self.assertIn("fixture-python: -W error::ResourceWarning spikes/spike-v4-worker/tests/python_frame_limit.py", result.stderr)
+                self.assertFalse(any(call[0] == "node" for call in calls))
 
     def test_database_guard_failure_still_stops_before_lints(self):
         result, calls, locator = self.run_gate(("guard",))
