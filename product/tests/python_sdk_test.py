@@ -89,6 +89,127 @@ class PythonSdkTest(unittest.TestCase):
         self.assertEqual(server.calls, [])
         self.assertEqual(client.pending(), [])
 
+    def test_bundle_compose_reject_custom_sequences_before_callbacks_or_transport(self):
+        callbacks = []
+        operation = {"apply": "Project.archive", "target": {"ids": ["10"]}}
+        step = {"transition": "archive"}
+
+        class CustomList(list):
+            def __iter__(self):
+                callbacks.append("list iter")
+                return super().__iter__()
+
+            def __len__(self):
+                callbacks.append("list len")
+                return super().__len__()
+
+        class CustomTuple(tuple):
+            def __iter__(self):
+                callbacks.append("tuple iter")
+                return super().__iter__()
+
+            def __len__(self):
+                callbacks.append("tuple len")
+                return super().__len__()
+
+        class CustomIterable:
+            def __iter__(self):
+                callbacks.append("arbitrary iter")
+                return iter(["11"])
+
+        for label, call in (
+            ("bundle list subclass", lambda c: c.bundle(CustomList([operation]), key="b")),
+            ("bundle tuple subclass", lambda c: c.bundle(CustomTuple((operation,)), key="b")),
+            ("compose steps list subclass", lambda c: c.compose("Project", ["11"], CustomList([step]), key="c")),
+            ("compose steps tuple subclass", lambda c: c.compose("Project", ["11"], CustomTuple((step,)), key="c")),
+            ("compose ids list subclass", lambda c: c.compose("Project", CustomList(["11"]), [step], key="c")),
+            ("compose ids tuple subclass", lambda c: c.compose("Project", CustomTuple(("11",)), [step], key="c")),
+            ("compose ids arbitrary iterable", lambda c: c.compose("Project", CustomIterable(), [step], key="c")),
+            ("compose ids string", lambda c: c.compose("Project", "11", [step], key="c")),
+            ("compose ids mapping", lambda c: c.compose("Project", {"11": "other"}, [step], key="c")),
+        ):
+            with self.subTest(label=label):
+                callbacks.clear()
+                server = FakeServer()
+                server.script("/apply", {"ok": False, "code": "WIRE.INVALID_STATE"})
+                client = connect("http://aip", "t1", FP, transport=server)
+                with self.assertRaises(AipError) as failure:
+                    call(client)
+                self.assertEqual(failure.exception.code, "WIRE.BAD_REQUEST")
+                self.assertEqual(callbacks, [])
+                self.assertEqual(server.calls, [])
+                self.assertEqual(client.pending(), [])
+
+    def test_sequence_type_admission_does_not_compare_custom_metaclasses(self):
+        callbacks = []
+
+        class CallbackMeta(type):
+            def __eq__(self, other):
+                callbacks.append("type equality")
+                return False
+
+        class CustomList(list, metaclass=CallbackMeta):
+            def __iter__(self):
+                callbacks.append("iter")
+                return super().__iter__()
+
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        custom = CustomList([1])
+        with self.assertRaises(AipError) as failure:
+            client.apply({"apply": "Project.archive", "input": {"value": custom}}, key="raw")
+        self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+        self.assertEqual(callbacks, [])
+        self.assertEqual(server.calls, [])
+        self.assertEqual(client.pending(), [])
+
+    def test_json_admission_does_not_consult_custom_class_property(self):
+        callbacks = []
+
+        class FalseDict:
+            @property
+            def __class__(self):
+                callbacks.append("class property")
+                return dict
+
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        for invoke in (lambda: client.apply(FalseDict(), key="a"),
+                       lambda: client.status(FalseDict(), key="a"),
+                       lambda: client.operation("inspect", FalseDict()),
+                       lambda: client.jobs.enqueue("inspect", FalseDict(), key="j")):
+            with self.assertRaises(AipError) as failure:
+                invoke()
+            self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+        self.assertEqual(callbacks, [])
+        self.assertEqual(server.calls, [])
+        self.assertEqual(client.pending(), [])
+
+    def test_bundle_compose_native_tuple_convenience_and_nested_json_validation(self):
+        operation = {"apply": "Project.archive", "target": {"ids": ["10"]}}
+        step = {"transition": "archive"}
+        server = FakeServer()
+        stored = {"ok": True, "applied": [{"changed": ["10"], "unchanged": []}], "created": [], "tags": ["Project"]}
+        server.script("/apply", stored, {**stored, "applied": [{"changed": ["11"], "unchanged": []}]})
+        client = connect("http://aip", "t1", FP, transport=server)
+        self.assertTrue(client.bundle((operation,), key="b")["ok"])
+        self.assertTrue(client.compose("Project", ("11",), (step,), key="c")["ok"])
+        self.assertEqual([c[2]["request"] for c in server.calls if c[0] == "/apply"], [
+            {"atomic": [operation]},
+            {"compose": "Project", "targets": {"ids": ["11"]}, "steps": [step]},
+        ])
+        self.assertEqual(client.pending(), [])
+        before = list(server.calls)
+        # Native tuple is allowed only as the helper's explicitly documented
+        # outer sequence, not silently converted at arbitrary JSON nesting.
+        for invoke in (lambda: client.bundle(({"apply": "Project.archive", "target": {"ids": ("10",)}},), key="bad"),
+                       lambda: client.compose("Project", ("11",), ({"transition": "archive", "input": {"x": (1, 2)}},), key="bad")):
+            with self.assertRaises(AipError) as failure:
+                invoke()
+            self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+        self.assertEqual(server.calls, before)
+        self.assertEqual(client.pending(), [])
+
     def test_public_output_validator_rejects_custom_containers_without_callbacks(self):
         from aip_sdk import validate_operation_output
         calls = []

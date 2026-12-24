@@ -171,7 +171,7 @@ def _valid_json(value: object) -> bool:
             if not _unicode_scalar_text(item):
                 return False
             continue
-        if item is None or type(item) in (bool, int):
+        if item is None or type(item) is bool or type(item) is int:
             continue
         if type(item) is float and math.isfinite(item):
             continue
@@ -844,7 +844,7 @@ class Client:
             raise AipError("WIRE.BAD_VALUE", "Invalid write retry count")
         try:
             # Use JSON identity, not Python equality (True == 1).
-            if not isinstance(request, dict) or not _valid_json(request):
+            if type(request) is not dict or not _valid_json(request):
                 raise ValueError("Invalid write request JSON")
             encoded = json.dumps(request, sort_keys=True, allow_nan=False)
             snapshot = json.loads(encoded)
@@ -940,15 +940,23 @@ class Client:
         also carries `"ops": [{"kind", "applied": [start, end], "created": [start, end]}...]`, the slice of `applied` and `created`
         that belongs to each operation (a compose adds one `applied` per step). The result is
         `{"ok": True, "applied": [{"changed", "unchanged"}...], "created": [{"resource", "id"}...], "tags"}` or a
-        rejection. The key, lost-response recovery and `WriteUnsettled` work as for `apply`."""
-        if not isinstance(operations, (list, tuple)) or not operations:
+        rejection. The key, lost-response recovery and `WriteUnsettled` work as for `apply`.
+        The outer operations sequence may be a native list or tuple; nested values must be native JSON."""
+        # The outer tuple is a documented convenience only. Do not invoke
+        # caller-controlled __len__/__iter__ before common JSON validation.
+        if (type(operations) is not list and type(operations) is not tuple) or not operations:
             raise AipError("WIRE.BAD_REQUEST", "묶음에는 연산이 하나 이상 있어야 함")
         return self.apply({"atomic": list(operations)}, key=key, retries=retries)
 
     def compose(self, resource: str, ids: list, steps: list, key: Optional[str] = None, retries: int = 2) -> dict:
         """Runs an exposed compose: the steps (`{"transition": "t"}` or `{"create": "R", "values": {field: {"item":
-        "path"} | {"const": value}}}`) apply to every target id. Values come from the target row the server reads."""
-        if not isinstance(steps, (list, tuple)) or not steps:
+        "path"} | {"const": value}}}`) apply to every target id. Values come from the target row the server reads.
+        The outer ids and steps sequences may be native lists or tuples; nested values must be native JSON."""
+        # Unlike list(arbitrary_iterable), these native sequence conversions
+        # cannot run caller-defined callbacks or split a string into IDs.
+        if type(ids) is not list and type(ids) is not tuple:
+            raise AipError("WIRE.BAD_REQUEST", "조합에는 대상 ID 목록이 필요함")
+        if (type(steps) is not list and type(steps) is not tuple) or not steps:
             raise AipError("WIRE.BAD_REQUEST", "조합에는 단계가 하나 이상 있어야 함")
         return self.apply({"compose": resource, "targets": {"ids": list(ids)}, "steps": list(steps)}, key=key, retries=retries)
 
@@ -957,7 +965,7 @@ class Client:
         if not _valid_request_key(key):
             raise AipError("WIRE.BAD_REQUEST", "Invalid write key")
         try:
-            if not isinstance(request, dict) or not _valid_json(request):
+            if type(request) is not dict or not _valid_json(request):
                 raise ValueError("Invalid write request JSON")
             snapshot = json.loads(json.dumps(request, allow_nan=False))
             if not isinstance(snapshot, dict) or not _valid_json(snapshot):
@@ -1018,7 +1026,7 @@ class Client:
     # -- operations ---------------------------------------------------------------------------
     def operation(self, name: str, input: dict) -> Any:
         generation = self._session_generation
-        if not _job_text(name) or not isinstance(input, dict):
+        if not _job_text(name) or type(input) is not dict:
             raise AipError("WIRE.BAD_VALUE", "Invalid operation name or input")
         # Freeze the request before authentication/discovery can reenter caller
         # code, just as durable submission does. Invalid JSON never dispatches.
@@ -1121,7 +1129,7 @@ class _Jobs:
     def enqueue(self, operation: str, input: dict, key: str, delay_ms: int = 0) -> dict:
         if not _valid_request_key(key) or type(delay_ms) is not int or not 0 <= delay_ms <= 86_400_000:
             raise AipError("WIRE.BAD_VALUE", "Invalid job key or delay")
-        if not _job_text(operation) or not isinstance(input, dict):
+        if not _job_text(operation) or type(input) is not dict:
             raise AipError("WIRE.BAD_VALUE", "Invalid job operation or input")
         # Validate and snapshot before any authentication or discovery request.
         snapshot = json.loads(_encode_request(input))
