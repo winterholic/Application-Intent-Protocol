@@ -105,13 +105,11 @@ fn expect_failure_shape(
             return;
         }
     };
-    let request_id_valid = body["requestId"].as_str().is_some_and(|id| {
-        id.starts_with("req_") && id.len() == 28 && id[4..].bytes().all(|c| c.is_ascii_hexdigit())
-    });
+    let request_id_valid =
+        body["requestId"].as_str().is_some_and(|id| id.starts_with("req_") && id.len() == 28 && id[4..].bytes().all(|c| c.is_ascii_hexdigit()));
     let expected_keys = if business.is_some() { 6 } else { 5 };
     let keys_valid = body.as_object().is_some_and(|object| {
-        object.len() == expected_keys
-            && object.keys().all(|key| matches!(key.as_str(), "ok" | "code" | "msg" | "retry" | "requestId" | "appCode"))
+        object.len() == expected_keys && object.keys().all(|key| matches!(key.as_str(), "ok" | "code" | "msg" | "retry" | "requestId" | "appCode"))
     });
     let detail_valid = match business {
         Some((code, message)) => body["appCode"] == code && body["msg"] == message,
@@ -322,14 +320,9 @@ async fn read_extensions_cross_http_auth_contract_wire_and_worker_boundaries() {
                     failure_facts["resources"]["Recruitment"]["extensions"][name] = declaration;
                 }
                 let failure_contract = contract_fingerprint_with_extensions(&failure_facts, wire);
-                let failure_server = start_server(
-                    failure_facts,
-                    wire,
-                    "127.0.0.1:0".parse().unwrap(),
-                    aip_test_support::test_database_url!(),
-                    Some(config.clone()),
-                )
-                .await;
+                let failure_server =
+                    start_server(failure_facts, wire, "127.0.0.1:0".parse().unwrap(), aip_test_support::test_database_url!(), Some(config.clone()))
+                        .await;
                 match failure_server {
                     Ok(server) => {
                         let token = server.keys.issue(1, 600);
