@@ -406,7 +406,14 @@ async function readJsonBounded(response: Response, limit: number, signal?: Abort
     if (signal?.aborted) abort();
     while (reader) {
       signal?.throwIfAborted();
-      const { done, value } = await reader.read();
+      const { done, value } = await reader.read().catch(cause => {
+        // Fetch reports an incomplete response body as a TypeError. Keep the
+        // safe response-header request ID and stable network classification,
+        // but do not disguise explicit cancellation or other reader errors.
+        signal?.throwIfAborted();
+        if (cause instanceof TypeError) throw failure("CLIENT.NETWORK_ERROR", "응답 본문 수신 실패", context);
+        throw cause;
+      });
       signal?.throwIfAborted();
       if (done) break;
       total += value.byteLength;

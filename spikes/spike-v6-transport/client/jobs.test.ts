@@ -784,3 +784,86 @@ test("managed envelope and remaining receipt scalars reject accessors and inheri
   }
   assert.equal(reads,0);
 });
+
+// A valid JSON prefix is not a complete fixed-length HTTP response. Use
+// the default fetch transport, not an injected Response, against loopback.
+test("real HTTP incomplete fixed-length event and write receipts fail closed", { timeout: 10000 }, async () => {
+  const { createServer } = await import("node:http");
+  const { connect } = await import("./transport.ts");
+  const events: string[] = [];
+  const writes: string[] = [];
+  const eventReply = (cursor: string) => ok({events: [{cursor, payload: {n: 1}}], cursor});
+  let mode: "short" | "fixed" | "chunked" | "eof" = "short";
+  const server = createServer(async (req, res) => {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    const input = JSON.parse(raw);
+    let content: unknown;
+    const route = req.url;
+    if (route === "/session") content = {ok: true, principal: {actorId: "42"}, remainingMs: 10000};
+    else if (route === "/events/read") {
+      events.push(input.after);
+      content = eventReply(mode === "short" ? "poison" : "confirmed");
+    } else if (route === "/apply") {
+      writes.push(raw);
+      content = ok({changed: [1], unchanged: [], tags: [], replayed: mode !== "short"});
+    } else { res.writeHead(404).end(); return; }
+    const body = JSON.stringify(content);
+    res.setHeader("content-type", "application/json");
+    res.setHeader("x-request-id", "req_synthetic_framing");
+    res.setHeader("connection", "close");
+    if (route === "/session" || mode === "fixed" || mode === "short") {
+      res.setHeader("content-length", Buffer.byteLength(body) + (route !== "/session" && mode === "short" ? 17 : 0));
+    } else if (mode === "chunked") {
+      res.setHeader("transfer-encoding", "chunked");
+    } else {
+      res.useChunkedEncodingByDefault = false;
+    }
+    res.flushHeaders();
+    res.end(body);
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  try {
+    const raw = connect("http://127.0.0.1:" + address.port, "fixture-token", undefined, {contractFingerprint: fingerprint});
+    const client = createJobsClient(raw.callManaged, binding, raw.eventScope);
+    await assert.rejects(client.events.read("notifications", {after: "checkpoint"}), {code: "CLIENT.NETWORK_ERROR", requestId: "req_synthetic_framing"});
+    assert.deepEqual(events, ["checkpoint"]);
+    const request = {apply: "MemberAlarm.read", target: {ids: [1]}};
+    await assert.rejects(raw.apply(request, {key: "framing-key", retries: 0}), {code: "CLIENT.WRITE_UNSETTLED", requestId: "req_synthetic_framing"});
+    assert.deepEqual(raw.pending(), ["framing-key"]);
+    mode = "fixed";
+    const recovered = await raw.retryPending();
+    assert.equal(recovered.length, 1);
+    assert.equal(recovered[0].ok, true);
+    assert.deepEqual(raw.pending(), []);
+    assert.equal(writes.length, 2);
+    assert.equal(writes[0], writes[1]);
+    for (const framing of ["fixed", "chunked", "eof"] as const) {
+      mode = framing;
+      const page = await client.events.read("notifications", {after: "checkpoint"});
+      assert.equal(page.cursor, "confirmed");
+      assert.equal(page.events[0].cursor, "confirmed");
+    }
+    assert.deepEqual(events, Array(4).fill("checkpoint"));
+    mode = "short";
+    const watch = client.events.watch("notifications", {after: "checkpoint", intervalMs: 50});
+    const pending = watch.next();
+    // Wait for the first request to be observed, then return a normal frame on
+    // retry. No partial event/cursor from the first reply may be delivered.
+    const deadline = Date.now() + 3000;
+    while (events.length < 5 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(events.length, 5);
+    mode = "fixed";
+    assert.deepEqual(await pending, {done: false, value: {cursor: "confirmed", payload: {n: 1}}});
+    assert.deepEqual(events.slice(4), ["checkpoint", "checkpoint"]);
+    await watch.return();
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});

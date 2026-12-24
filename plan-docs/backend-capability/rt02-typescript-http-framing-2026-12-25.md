@@ -1,0 +1,9 @@
+# TypeScript default Fetch real loopback framing parity, not RT02 DONE
+
+Base ae3251ebfecc010a7f7aa6ffd557ed3d04047343 tree4442deb302c1541e6b360f97508e4145571ea404. 5d021371 to this base only two evidence docs changed; previously verified 16 source pins unchanged. Exact additional tests request-id, recovery, session, extension-rejection, json-validation were fetched/pinned at base. Two modified source files only. Node 24.24.0, actual HTTP server 127.0.0.1 ephemeral port. No real product service or provider.
+
+Baseline real default Fetch rejected fixed-length truncated valid JSON prefix with Undici TypeError terminated / ResponseContentLengthMismatchError; no false delivery observed, but event code and request ID lost. Separate baseline probe adjusted the event assertion to accept original TypeError (no source change); write remained unsettled but last response request ID lost. Both original red logs retained. Candidate catches only TypeError from reader.read, explicit abort signal takes priority; other reader errors rethrown, size cap, response parse, headers, redirects, credentials, retry policy unchanged. Existing stable CLIENT.NETWORK_ERROR with safe request header context; no body logging or payload data in error.
+
+Real regression proves event refusal and safe diagnostic, write pending plus exact key/body retry and successful settlement, fixed-length/chunked/EOF controls, actual watch skips truncated event and retries same opaque checkpoint before valid delivery. Focused 1/1 green. Full nine exact SDK portable targets 172/172 green, no skips. Native service/browser/provider not run; no release or WBS completion. No new public code. Whitespace check clean.
+
+Integration base 44d9b6feecd53e2d0e0b4cbb64c710deedba4d46 adds only DX04 evidence relative to test base. All 21 exact original source/test pins remain identical, and the two tested candidate blobs are integrated unchanged.
