@@ -212,3 +212,7 @@ kill %1 && psql "$AIP_DATABASE_URL" -c 'DROP SCHEMA aip_demo CASCADE'
 - 서버 확장(Node·Python), durable job, 파일, 이벤트: [관리형 실행](MANAGED-EXECUTION.md)과 [서버 인프라](INFRASTRUCTURE.md).
 - 운영 인증과 TLS: [IdP 운영](IDP-RUNBOOK.md), [제품 서비스 실행](OPERATIONS.md#tls-reverse-proxy-검증).
 - 새 릴리스로 올리기와 되돌리기: [릴리스 업그레이드와 롤백](OPERATIONS.md#릴리스-업그레이드와-롤백).
+
+### 실행 전 검증·설명 수용 근거 (2026-12-24)
+
+[RC31 개별 Core 시험](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51270011602/job/158372294271) (실행 SHA `d55d1bb93ab454ea32329a04e129662ad705ca86`): 다섯 작성 형식에서 devChecks on/off가 실행 facts와 계약을 바꾸지 않음, 필수 타입/정책 및 row/depth/cost 제한 거절 유지, 설명의 executed/authorizationChecked/costMeasured=false, 입력·바인딩 값 비노출, CLI 잘못된 입력 거절을 확인했다. read/aggregate 추정은 실제 DB 실행·실측이 아니며 write/compose의 상한은 실제 영향 행 수가 아니다. durable job 설명은 선언 및 입력 검증이며 해당 단위 시험은 synthetic durable facts를 사용했다. 전체 Core와 출시 gate에는 별도 실패가 있었으므로 이 항목의 성공을 전체 검증 통과로 해석하지 않는다.
