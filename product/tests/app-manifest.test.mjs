@@ -813,3 +813,46 @@ test("config template checks decoded credentials and private keys without echoin
   assert.equal(invalid.status, 1);
   assert.equal(JSON.parse(invalid.stderr).code, "BAD_MANIFEST");
 });
+
+test("ambiguous manifest/config duplicate decoded keys and malformed manifest UTF-8 fail without leaking input", async t => {
+  const root = mkdtempSync(join(tmpdir(), "aip-manifest-test-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const app = createFixtureApp1(root);
+  const path = join(app, "aip.app.json");
+  const original = readFileSync(path, "utf8");
+  const config = join(app, JSON.parse(original).config_template);
+  function reject(expectedStage) {
+    const result = runCommand(process.execPath, [manifestScript, path]);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    const error = JSON.parse(result.stderr);
+    assert.equal(error.code, "BAD_MANIFEST");
+    assert.equal(error.stage, expectedStage);
+    assert.ok(!result.stderr.includes("PRIVATE_MARKER"));
+  }
+  await t.test("duplicate decoded manifest key", () => {
+    writeFileSync(path, original.replace('"name": "event-app"', '"name": "PRIVATE_MARKER", "n\\u0061me": "event-app"'));
+    reject("syntax");
+  });
+  await t.test("malformed bytes within manifest description", () => {
+    // The invalid byte is inside an otherwise structurally valid JSON string.
+    writeFileSync(path, Buffer.concat([Buffer.from(original.split("Event Management App on AIP")[0]), Buffer.from([0xff]), Buffer.from(original.split("Event Management App on AIP")[1])]));
+    reject("syntax");
+  });
+  writeFileSync(path, original);
+  const duplicates = [
+    '{"password":"PRIVATE_MARKER","password":""}',
+    '{"nested":[{"password":"PRIVATE_MARKER","passw\\u006frd":""}]}',
+    '{"safe":{"private":"PRIVATE_MARKER","priv\\u0061te":""}}',
+  ];
+  for (let index = 0; index < duplicates.length; index++) {
+    await t.test(`duplicate config key case ${index + 1}`, () => {
+      writeFileSync(config, duplicates[index]);
+      reject("config");
+    });
+  }
+  // Same key in distinct objects and punctuation within quoted strings are not duplicates.
+  writeFileSync(config, '{"nested":[{"key":"value"},{"key":"literal \\"{ key: }\\""}],"safe":{"key":"other"}}');
+  const valid = runCommand(process.execPath, [manifestScript, path]);
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.equal(JSON.parse(valid.stdout).ok, true);
+});

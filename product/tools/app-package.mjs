@@ -4,7 +4,7 @@ import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, wr
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadAndValidateAppManifest, ManifestFailure } from "./app-manifest.mjs";
+import { loadAndValidateAppManifest, ManifestFailure, parseUniqueJsonInput } from "./app-manifest.mjs";
 import { npmTarballName, releaseConfig, workspaceVersion } from "./version.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -166,9 +166,8 @@ async function validateDependencies(contract, appRoot, appReal) {
     const lockBytes = await readDependency(node.lockfile);
     let pkg, lock;
     try {
-      const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-      pkg = JSON.parse(decoder.decode(pkgBytes));
-      lock = JSON.parse(decoder.decode(lockBytes));
+      pkg = parseUniqueJsonInput(pkgBytes).value;
+      lock = parseUniqueJsonInput(lockBytes).value;
     } catch { fail("DEPENDENCY_FORMAT", "npm 의존성 JSON을 읽을 수 없습니다", "dependencies"); }
     validateNodeDependencyMetadata(pkg, lock);
     rejectLocalNodeDependencies(pkg, lock);

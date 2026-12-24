@@ -113,6 +113,33 @@ async function fileDigest(filePath) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
+// JSON.parse silently collapses duplicate keys, while packaging ships the original
+// bytes. Reject ambiguity before any credential/path/dependency validation.
+// JSON.parse first establishes grammar; the token pass only tracks object-local
+// decoded key names, including equivalent escaped names, never string values.
+export function parseUniqueJsonInput(bytes) {
+  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  const value = JSON.parse(text);
+  const containers = [];
+  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}\[\]]/gu)) {
+    const token = match[0];
+    if (token === "{") containers.push(new Set());
+    else if (token === "[") containers.push(null);
+    else if (token === "}" || token === "]") containers.pop();
+    else {
+      const keys = containers.at(-1);
+      if (!keys) continue;
+      let next = match.index + token.length;
+      while (text[next] === " " || text[next] === "\t" || text[next] === "\r" || text[next] === "\n") next++;
+      if (text[next] !== ":") continue;
+      const key = JSON.parse(token);
+      if (keys.has(key)) throw new Error("duplicate JSON object key");
+      keys.add(key);
+    }
+  }
+  return { text, value };
+}
+
 function validateConfigTemplate(configObj, configText) {
   const reject = () => fail("CREDENTIAL_LEAK", "config_template에 자격 증명이 포함되어 있습니다. 환경 변수 이름을 사용하십시오.", "security");
   if (CREDENTIAL_URL_PATTERN.test(configText) || PRIVATE_KEY_PATTERN.test(configText)) reject();
@@ -165,13 +192,13 @@ export async function loadAndValidateAppManifest(targetPath) {
   checkDisallowedName(relative(appDir, manifestPath), "매니페스트 파일");
   checkDisallowedName(relManifestFromRealApp, "매니페스트 파일");
 
-  const rawManifestText = await readFile(manifestPath, "utf8").catch(() => {
+  const manifestBytes = await readFile(manifestPath).catch(() => {
     fail("MANIFEST_MISSING", `매니페스트 파일을 읽을 수 없습니다: ${manifestPath}`, "input");
   });
 
   let manifest;
   try {
-    manifest = JSON.parse(rawManifestText);
+    manifest = parseUniqueJsonInput(manifestBytes).value;
   } catch {
     // JSON.parse diagnostics may quote an arbitrary portion of the input.
     fail("BAD_MANIFEST", "매니페스트 파일의 JSON 형식이 올바르지 않습니다", "syntax");
@@ -210,7 +237,7 @@ export async function loadAndValidateAppManifest(targetPath) {
   }
 
   const filesToTrack = [];
-  const manifestDigest = createHash("sha256").update(rawManifestText).digest("hex");
+  const manifestDigest = createHash("sha256").update(manifestBytes).digest("hex");
   filesToTrack.push({
     role: "manifest",
     path: relative(appDir, manifestPath).split(sep).join("/"),
@@ -536,8 +563,7 @@ export async function loadAndValidateAppManifest(targetPath) {
     const configBytes = await readFile(configInfo.resolved);
     let configRaw, configObj;
     try {
-      configRaw = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(configBytes);
-      configObj = JSON.parse(configRaw);
+      ({ text: configRaw, value: configObj } = parseUniqueJsonInput(configBytes));
     } catch {
       fail("BAD_MANIFEST", "config_template 파일의 JSON 형식이 올바르지 않습니다", "config");
     }

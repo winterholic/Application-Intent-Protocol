@@ -364,3 +364,26 @@ test("a symlink cannot impersonate the expected SDK tarball", async t => {
   }), {code:"PACKAGE_IDENTITY"});
   assert.equal(existsSync(f.out), false);
 });
+
+test("duplicate decoded package and lockfile keys fail before engine build", async t => {
+  for (const [file, contents] of [
+    ["package.json", '{"name":"PRIVATE_MARKER","n\\u0061me":"app-worker"}'],
+    ["package-lock.json", '{"lockfileVersion":3,"packages":{"":{"dependencies":{}},"":{}}}'],
+  ]) {
+    await t.test(file, async child => {
+      const f = fixture(child);
+      f.put(join(f.app, file), contents);
+      await assert.rejects(build(f), e => e.code === "DEPENDENCY_FORMAT" && e.stage === "dependencies");
+      assert.equal(f.commands.some(command => command.program === "cargo"), false);
+      assert.equal(existsSync(f.out), false);
+    });
+  }
+});
+
+test("overwritten plaintext config credentials never reach packaging", async t => {
+  const f = fixture(t, { config_template: "config.example.json" });
+  f.put(join(f.app, "config.example.json"), '{"password":"PRIVATE_MARKER","password":""}');
+  await assert.rejects(build(f), e => e.code === "BAD_MANIFEST" && e.stage === "config" && !e.message.includes("PRIVATE_MARKER"));
+  assert.equal(f.commands.length, 0, "ambiguous config is rejected before toolchain or build");
+  assert.equal(existsSync(f.out), false);
+});
