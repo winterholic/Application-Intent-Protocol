@@ -610,14 +610,25 @@ def _read_bounded_response(response: Any) -> bytes:
     if media not in ("", "application/json", "text/plain") and not media.endswith("+json"):
         raise AipError("CLIENT.PROTOCOL_ERROR", "Response is not JSON", request_id)
     declared = response.headers.get("content-length")
+    declared_bytes = None
     if declared is not None and declared.isascii() and declared.isdigit():
         # Avoid converting attacker-controlled arbitrarily long integers.
         digits = declared.lstrip("0") or "0"
         if len(digits) > len(str(_MAX_RESPONSE_BYTES)) or int(digits) > _MAX_RESPONSE_BYTES:
             raise AipError("CLIENT.PROTOCOL_ERROR", "Response exceeded byte limit", request_id)
+        declared_bytes = int(digits)
     data = response.read(_MAX_RESPONSE_BYTES + 1)
     if len(data) > _MAX_RESPONSE_BYTES:
         raise AipError("CLIENT.PROTOCOL_ERROR", "Response exceeded byte limit", request_id)
+    # HTTPResponse.read(n) can return early on EOF without raising. Even a
+    # syntactically complete JSON prefix is not a complete fixed-length reply.
+    # Match urllib/http.client's chunked and bodyless status semantics; keep
+    # invalid or absent Content-Length on the existing parser path.
+    status = getattr(response, "status", None)
+    bodyless = status in (204, 304) or (isinstance(status, int) and 100 <= status < 200)
+    chunked = (response.headers.get("transfer-encoding") or "").lower() == "chunked"
+    if declared_bytes is not None and not chunked and not bodyless and len(data) < declared_bytes:
+        raise AipError("CLIENT.NETWORK_ERROR", "Response ended before its declared length", request_id)
     return data
 
 

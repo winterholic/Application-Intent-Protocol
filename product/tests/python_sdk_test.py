@@ -548,6 +548,14 @@ class PythonSdkTest(unittest.TestCase):
 
         with patch("aip_sdk._MAX_RESPONSE_BYTES", 8):
             self.assertEqual(_read_bounded_response(Reply(b'{}', {"content-type": "application/json"})), b'{}')
+            chunked = Reply(b'{}', {"content-length": "4", "transfer-encoding": "chunked"})
+            self.assertEqual(_read_bounded_response(chunked), b'{}')
+            bodyless = Reply(b'', {"content-length": "4"})
+            bodyless.status = 304
+            self.assertEqual(_read_bounded_response(bodyless), b'')
+            with self.assertRaises(AipError) as truncated:
+                _read_bounded_response(Reply(b'{}', {"content-length": "4"}))
+            self.assertEqual(truncated.exception.code, "CLIENT.NETWORK_ERROR")
             for body, headers in ((b'{}', {"content-type": "text/html"}),
                                   (b'{}', {"content-length": "9"}),
                                   (b'{}', {"content-length": "9" * 5000}),
@@ -2169,6 +2177,118 @@ if __name__ == "__main__":
 
 
 class TransportBoundaryTest(unittest.TestCase):
+    def _loopback_frames(self, frames):
+        # Use the public SDK's default urllib transport, not an injected
+        # transport or a real application/DB. Every response is synthetic.
+        seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+                if self.path == "/session":
+                    kind, status, value = "length", 200, {
+                        "ok": True, "principal": {"actorId": "42"}, "remainingMs": 1000,
+                    }
+                else:
+                    seen.append((self.path, body, self.headers.get("authorization"),
+                                 self.headers.get("x-aip-contract")))
+                    if not frames:
+                        kind, status, value = "length", 500, {"ok": False, "code": "WIRE.INTERNAL", "retry": "never"}
+                    else:
+                        kind, status, value = frames.pop(0)
+                self.close_connection = True
+                if kind == "disconnect":
+                    return  # actual TCP EOF before any response headers
+                data = json.dumps(value).encode("utf-8")
+                self.send_response(status)
+                self.send_header("content-type", "application/json")
+                self.send_header("connection", "close")
+                self.send_header("x-request-id", "req_0123456789abcdef01234567")
+                if kind == "truncated":
+                    self.send_header("content-length", str(len(data) + 20))
+                elif kind in ("length", "duplicate-length"):
+                    self.send_header("content-length", str(len(data)))
+                    if kind == "duplicate-length":
+                        self.send_header("content-length", str(len(data)))
+                elif kind == "invalid-length":
+                    self.send_header("content-length", "not-a-length")
+                elif kind == "chunked":
+                    self.send_header("transfer-encoding", "chunked")
+                self.end_headers()
+                if kind == "chunked":
+                    self.wfile.write(f"{len(data):x}\r\n".encode("ascii") + data + b"\r\n0\r\n\r\n")
+                else:
+                    self.wfile.write(data)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 2)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return connect(f"http://127.0.0.1:{server.server_port}", "t1", FP, timeout=2), seen
+
+    def test_real_event_watch_retries_truncated_json_frame_and_disconnect_without_advancing(self):
+        from unittest.mock import patch
+
+        unsafe = {"cursor": "premature", "payload": "must not be yielded"}
+        good = {"cursor": "event-one", "payload": {"n": 1}}
+        frames = [
+            ("truncated", 200, {"ok": True, "contractFingerprint": FP,
+                                "events": [unsafe], "cursor": "premature-page"}),
+            ("disconnect", 200, None),
+            ("chunked", 200, {"ok": True, "contractFingerprint": FP,
+                              "events": [good], "cursor": "opaque:page-one"}),
+            ("eof", 410, {"ok": False, "code": "WIRE.CURSOR_EXPIRED", "retry": "never"}),
+        ]
+        client, seen = self._loopback_frames(frames)
+        watch = client.events.watch("notifications", after="opaque:start", interval=0.05)
+        with patch("time.sleep") as sleep:
+            self.assertEqual(next(watch), good)
+            self.assertEqual([call.args[0] for call in sleep.call_args_list], [0.05, 0.1])
+            with self.assertRaises(AipError) as failure:
+                next(watch)
+            self.assertEqual((failure.exception.code, failure.exception.retry, failure.exception.request_id),
+                             ("WIRE.CURSOR_EXPIRED", "never", "req_0123456789abcdef01234567"))
+        self.assertEqual([body["after"] for _, body, _, _ in seen],
+                         ["opaque:start", "opaque:start", "opaque:start", "opaque:page-one"])
+        self.assertTrue(all(path == "/events/read" and token == "Bearer t1" and fingerprint == FP
+                            for path, _, token, fingerprint in seen))
+        self.assertEqual(frames, [])
+
+    def test_real_truncated_write_success_never_settles_pending_key(self):
+        good = {"ok": True, "contractFingerprint": FP, "changed": ["1"], "unchanged": [], "tags": ["Event"]}
+        frames = [("truncated", 200, good), ("length", 200, good)]
+        client, seen = self._loopback_frames(frames)
+        request = {"apply": "Event.mark", "target": {"ids": ["1"]}}
+        with self.assertRaises(WriteUnsettled) as failure:
+            client.apply(request, key="same-key", retries=0)
+        self.assertEqual(failure.exception.key, "same-key")
+        self.assertEqual(failure.exception.request_id, "req_0123456789abcdef01234567")
+        self.assertEqual(client.pending(), ["same-key"])
+        outcome = client.apply(request, key="same-key", retries=0)
+        self.assertEqual(outcome, {**good, "recovered": True})
+        self.assertEqual(client.pending(), [])
+        self.assertEqual(seen[0], seen[1])
+        self.assertEqual(frames, [])
+
+    def test_real_valid_content_length_chunked_and_eof_event_pages_are_accepted(self):
+        good = {"ok": True, "contractFingerprint": FP, "events": [], "cursor": "same"}
+        # Preserve urllib's existing framing decisions, including duplicate
+        # equal lengths and invalid nonnumeric length interpreted as EOF.
+        kinds = ("length", "chunked", "eof", "duplicate-length", "invalid-length")
+        frames = [(kind, 200, good) for kind in kinds]
+        client, seen = self._loopback_frames(frames)
+        for _ in kinds:
+            self.assertEqual(client.events.read("notifications", after="same"), {"events": [], "cursor": "same"})
+        self.assertEqual(len(seen), len(kinds))
+        self.assertEqual(frames, [])
+
     def test_refuses_clear_text_remote_and_non_http_schemes(self):
         for base in ("http://example.com", "ftp://example.com", "file:///etc/passwd"):
             client = connect(base, "t1", FP)
