@@ -115,7 +115,7 @@ async fn operator_lists_failed_jobs_without_payloads_and_redrives_only_safe_ones
     // A valid UUID with a rejected UPDATE is a database failure, not a
     // malformed identifier. The failure is precommit and leaves the row intact.
     db.batch_execute(&format!(
-        "CREATE FUNCTION {schema}.reject_redrive() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN RAISE EXCEPTION 'private fixture rejection'; END; $; \
+        "CREATE FUNCTION {schema}.reject_redrive() RETURNS trigger LANGUAGE plpgsql AS $fixture$ BEGIN RAISE EXCEPTION 'private fixture rejection'; END; $fixture$; \
          CREATE TRIGGER reject_redrive BEFORE UPDATE ON {schema}.aip_jobs FOR EACH ROW EXECUTE FUNCTION {schema}.reject_redrive()"
     ))
     .await
