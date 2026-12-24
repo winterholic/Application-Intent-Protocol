@@ -25,7 +25,8 @@ fn generated_helpers_reject_outputs_outside_their_declared_contract() {
     let facts = load_str(SOURCE, Form::A).expect("operation output definition").execution;
     for wire in [IdWire::SafeNumber, IdWire::DecimalString] {
         let generated = spike_v5_sdk::contract_module_python(&facts, wire);
-        assert!(generated.contains("\"text\": NotRequired[Optional[str]]"));
+        assert!(generated.contains("\"text\": Optional[str]"));
+        assert!(!generated.contains("\"text\": NotRequired"));
         assert!(generated.contains("\"note\": Optional[str]"));
         assert!(!generated.contains("\"note\": NotRequired"));
         let script = r#"
@@ -39,12 +40,13 @@ class Stub:
     def __init__(self, output): self.output = output
     def operation(self, name, values):
         assert name == 'inspect'
+        assert values == {'text': None}
         return self.output
 valid = dict(length=-1, label='가😀', enabled=True, state='READY', note=None,
              owner=1 if scope['ID_WIRE']=='safe-number-v13' else '1',
              document='12345678-1234-1234-1234-123456789abc', amount='-12.34',
              date='2024-02-29', at='2024-02-29T23:59:60Z', email='a@example.test')
-assert call(Stub(valid), {}) == valid
+assert call(Stub(valid), {'text': None}) == valid
 bad_outputs = [[], None, {k:v for k,v in valid.items() if k!='note'}, dict(valid, extra='field')]
 for key, value in [('length', True), ('length', 1001), ('length', -1001), ('length', 1.5),
                    ('label', ''), ('label', 'abcdef'), ('label', 'nul\0'), ('enabled', 1),
@@ -55,7 +57,7 @@ for key, value in [('length', True), ('length', 1001), ('length', -1001), ('leng
     bad_outputs.append(dict(valid, **{key:value}))
 for output in bad_outputs:
     try:
-        call(Stub(output), {})
+        call(Stub(output), {'text': None})
     except AipError as error:
         assert error.code == 'CLIENT.PROTOCOL_ERROR', error.code
     else:

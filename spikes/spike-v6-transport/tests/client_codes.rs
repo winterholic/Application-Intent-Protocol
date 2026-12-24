@@ -97,6 +97,10 @@ fn the_shared_codes_are_raised_by_both_sdks() {
     }
     assert!(literals("jobs.ts").contains("CLIENT.NOT_DURABLE"));
     assert!(python.contains("CLIENT.NOT_DURABLE"));
+    assert!(literals("websocket.ts").contains("CLIENT.CONSUMER_ERROR"));
+    assert!(!python.contains("CLIENT.CONSUMER_ERROR"));
+    assert!(python.contains("CLIENT.SCOPE_CHANGED"));
+    assert!(!sources.iter().any(|(name, text)| name.ends_with(".ts") && client_literals(text).contains("CLIENT.SCOPE_CHANGED")));
     // Python watch recognizes transport-adapter errors without generating them.
     // Exclude only that exact classification set, not every occurrence of the codes.
     let source = sources.iter().find(|(name, _)| name == "aip_sdk/__init__.py").unwrap().1.as_str();

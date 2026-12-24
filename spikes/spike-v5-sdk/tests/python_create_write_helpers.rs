@@ -43,12 +43,13 @@ fn create_and_write_extension_helpers_are_generated_and_delegate_to_the_client()
             "\"note\": NotRequired[Optional[str]]",
             "def create_log(client: Client, values: LogCreateValues, *, key: str | None = None) -> dict:",
             "LogTouchAllWriteInput = TypedDict(\"LogTouchAllWriteInput\"",
-            "\"reason\": NotRequired[Optional[str]]",
+            "\"reason\": Optional[str]",
             "LogTouchAllWriteOutput = TypedDict(\"LogTouchAllWriteOutput\"",
             "def write_log_touch_all(client: Client, input: LogTouchAllWriteInput, *, key: str | None = None) -> dict:",
         ] {
             assert!(generated.contains(expected), "{wire:?}: missing {expected}\n{generated}");
         }
+        assert!(!generated.contains("\"reason\": NotRequired"));
         assert!(!generated.contains("LogHidden") && !generated.contains("Log.hidden"), "an internal extension is not part of the caller contract");
         let script = r#"
 import sys
@@ -61,8 +62,8 @@ class Stub:
     def write_extension(self, name, input, key=None): self.calls.append(("write_extension", name, input, key)); return {"ok": True}
 stub = Stub()
 scope["create_log"](stub, {"owner": "1", "name": "n", "touched": False}, key="c1")
-scope["write_log_touch_all"](stub, {"id": "9"}, key="w1")
-assert stub.calls == [("create", "Log", {"owner": "1", "name": "n", "touched": False}, "c1"), ("write_extension", "Log.touchAll", {"id": "9"}, "w1")], stub.calls
+scope["write_log_touch_all"](stub, {"id": "9", "reason": None}, key="w1")
+assert stub.calls == [("create", "Log", {"owner": "1", "name": "n", "touched": False}, "c1"), ("write_extension", "Log.touchAll", {"id": "9", "reason": None}, "w1")], stub.calls
 "#;
         let sdk = concat!(env!("CARGO_MANIFEST_DIR"), "/../../product/python");
         let mut child = Command::new("python3").args(["-c", script, sdk]).stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("python3");
