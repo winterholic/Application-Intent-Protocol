@@ -5,8 +5,9 @@
 //! Retires old DEKs only when a full verification pass proves zero remaining cells (`final 0`).
 //!
 //! Stale writers and concurrent rekey workers are locked out via epoch verification and lease
-//! timeouts. Stale row mutations during rekey are safely detected via CAS (`WHERE col = <old_frame>`)
-//! and handled through bounded multi-pass re-scans.
+//! timeouts. Stale row mutations during rekey are detected via the old-frame CAS and, for
+//! reference scopes, the declaration-derived reference-column predicate. The full verification
+//! scan still proves that no old frame remains, even after an out-of-band reference change.
 
 use crate::encryption::{CellLocation, Dek, DekStore, Error as StoreError, Scope, WriteDek};
 use aip_crypto::cell;
@@ -30,6 +31,7 @@ pub struct RekeyTarget {
     pub resource: String,
     pub field: String,
     pub scope: Scope,
+    ref_column: Option<String>,
 }
 
 impl RekeyTarget {
@@ -41,13 +43,46 @@ impl RekeyTarget {
         field: impl Into<String>,
         scope: Scope,
     ) -> Self {
-        Self { table: table.into(), column: column.into(), id_column: id_column.into(), resource: resource.into(), field: field.into(), scope }
+        Self {
+            table: table.into(),
+            column: column.into(),
+            id_column: id_column.into(),
+            resource: resource.into(),
+            field: field.into(),
+            scope,
+            ref_column: None,
+        }
+    }
+
+    /// Bind a reference-scoped target to its declaration-derived physical column.
+    /// Reference targets without this binding are refused before acquiring a lease.
+    pub fn with_ref_column(mut self, column: impl Into<String>) -> Self {
+        self.ref_column = Some(column.into());
+        self
+    }
+
+    pub fn ref_column(&self) -> Option<&str> {
+        self.ref_column.as_deref()
+    }
+
+    fn validate_ref_column(&self) -> Result<(), StoreError> {
+        match (self.scope.kind(), self.ref_column()) {
+            ("service", None) => Ok(()),
+            (kind, Some(column)) if kind.starts_with("ref:") && !column.is_empty() && !column.contains('\0') => Ok(()),
+            _ => Err(StoreError::InvalidInput),
+        }
     }
 
     pub fn target_key(&self) -> String {
-        let parts = [self.scope.kind(), self.scope.id(), &self.table, &self.column, &self.id_column, &self.resource, &self.field];
+        let mut parts = vec![self.scope.kind(), self.scope.id(), &self.table, &self.column, &self.id_column, &self.resource, &self.field];
+        let version = if let Some(column) = self.ref_column() {
+            parts.push(column);
+            "v3"
+        } else {
+            "v2"
+        };
         let identity = parts.iter().map(|part| format!("{}:{part}", part.len())).collect::<Vec<_>>().join(":");
-        format!("rekey-target-v2:{identity}")
+        format!("rekey-target-{version}:{identity}")
     }
 }
 
@@ -346,6 +381,7 @@ pub async fn rekey_target_column(
     ctx: &RekeyContext<'_>,
     target: &RekeyTarget,
 ) -> Result<RekeyTargetReport, StoreError> {
+    target.validate_ref_column()?;
     let mut report = RekeyTargetReport { table: target.table.clone(), column: target.column.clone(), ..Default::default() };
     let target_key = target.target_key();
     let infra = ctx.store.infrastructure_schema();
@@ -371,18 +407,28 @@ pub async fn rekey_target_column(
     let table = format!("{}.{}", quote_ident(ctx.store.deployment_schema()), quote_ident(&target.table));
     let column = quote_ident(&target.column);
     let id_column = quote_ident(&target.id_column);
+    let ref_column = target.ref_column().map(quote_ident);
     loop {
         if !RekeyLease::renew(db, &identity, DEFAULT_LEASE_TTL_SECS).await? {
             return Err(StoreError::StaleWriter);
         }
 
-        let select_sql = format!(
-            "SELECT {id_column}::text, {column} FROM {table} WHERE {column} IS NOT NULL AND {id_column}::text > $1 ORDER BY {id_column}::text ASC LIMIT $2"
-        );
-        let rows = db
-            .query(&select_sql, &[&checkpoint.cursor_id, &(REKEY_BATCH_SIZE as i64)])
-            .await
-            .map_err(|error| rekey_database_error("target_page_query", error))?;
+        let page_limit = REKEY_BATCH_SIZE as i64;
+        // Scope the write sweep to the declared reference. Verification retains
+        // the full old-frame inventory: an out-of-band ref move can leave a
+        // frame using this old DEK in a different ref, which must block retirement.
+        let rows = if checkpoint.phase == "sweep" && let Some(ref_column) = &ref_column {
+            let select_sql = format!(
+                "SELECT {id_column}::text, {column} FROM {table} WHERE {column} IS NOT NULL AND {id_column}::text > $1 AND {ref_column}::text = $3 ORDER BY {id_column}::text ASC LIMIT $2"
+            );
+            db.query(&select_sql, &[&checkpoint.cursor_id, &page_limit, &target.scope.id()]).await
+        } else {
+            let select_sql = format!(
+                "SELECT {id_column}::text, {column} FROM {table} WHERE {column} IS NOT NULL AND {id_column}::text > $1 ORDER BY {id_column}::text ASC LIMIT $2"
+            );
+            db.query(&select_sql, &[&checkpoint.cursor_id, &page_limit]).await
+        }
+        .map_err(|error| rekey_database_error("target_page_query", error))?;
         if !rows.is_empty() {
             for row in &rows {
                 let id: String = row.try_get(0)?;
@@ -450,11 +496,16 @@ pub async fn rekey_target_column(
                     .seal_in(&tx, &mut reservation, &location, &plaintext, ctx.provider)
                     .await
                     .map_err(|error| rekey_store_error("seal_new_cell", error))?;
-                let update_sql = format!("UPDATE {table} SET {column}=$1 WHERE {id_column}::text=$2 AND {column}=$3");
-                let updated = tx
-                    .execute(&update_sql, &[&sealed_frame, &id, &frame])
-                    .await
-                    .map_err(|error| rekey_database_error("compare_and_swap_cell", error))?;
+                // PostgreSQL rechecks the predicate after waiting for a
+                // concurrent row update; an out-of-band ref move is a CAS miss.
+                let updated = if let Some(ref_column) = &ref_column {
+                    let update_sql = format!("UPDATE {table} SET {column}=$1 WHERE {id_column}::text=$2 AND {column}=$3 AND {ref_column}::text=$4");
+                    tx.execute(&update_sql, &[&sealed_frame, &id, &frame, &target.scope.id()]).await
+                } else {
+                    let update_sql = format!("UPDATE {table} SET {column}=$1 WHERE {id_column}::text=$2 AND {column}=$3");
+                    tx.execute(&update_sql, &[&sealed_frame, &id, &frame]).await
+                }
+                .map_err(|error| rekey_database_error("compare_and_swap_cell", error))?;
                 RekeyLease::checkpoint(&tx, &identity, &checkpoint, DEFAULT_LEASE_TTL_SECS).await?;
                 tx.commit().await.map_err(|error| rekey_database_error("commit_rekey_transaction", error))?;
                 if updated == 1 {

@@ -2,7 +2,7 @@
 use aip_crypto::provider::LocalProvider;
 use aip_execution::{
     encryption::{CellLocation, DekStore, Scope},
-    rekey::{RekeyContext, RekeyReport, RekeyTarget, RekeyTargetReport, rekey_target_column},
+    rekey::{RekeyContext, RekeyReport, RekeyTarget, RekeyTargetReport, rekey_scope, rekey_target_column},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::{
@@ -121,7 +121,14 @@ fn rekey_target_metadata_and_key_formation() {
 
     let ref_scope = Scope::reference("Organization", "12345").unwrap();
     let ref_target = RekeyTarget::new("secrets", "api_key", "secret_id", "Secret", "apiKey", ref_scope);
-    assert_eq!(ref_target.target_key(), "rekey-target-v2:16:ref:Organization:5:12345:7:secrets:7:api_key:9:secret_id:6:Secret:6:apiKey");
+    let bound = ref_target.clone().with_ref_column("organization_id");
+    assert_eq!(bound.ref_column(), Some("organization_id"));
+    assert_eq!(
+        bound.target_key(),
+        "rekey-target-v3:16:ref:Organization:5:12345:7:secrets:7:api_key:9:secret_id:6:Secret:6:apiKey:15:organization_id"
+    );
+    assert_ne!(ref_target.target_key(), bound.target_key(), "a legacy unscoped checkpoint cannot be resumed");
+    assert_ne!(bound.target_key(), ref_target.with_ref_column("other_ref_id").target_key(), "selector must bind cursor identity");
 }
 
 #[test]
@@ -421,7 +428,7 @@ async fn ref_scope_fixture(store: DekStore) -> (RekeyFixture, Scope) {
 }
 
 /// Rows of another ref that are validly sealed under that ref's own DEK are neither rewritten nor counted as failures.
-/// The report may still count them as scanned: `RekeyTarget` has no ref column, so the scan cannot be narrowed to Team 42.
+/// The write sweep is scoped; the final old-frame inventory remains global to block retirement after an out-of-band move.
 #[tokio::test]
 async fn rekey_ref_scope_leaves_validly_sealed_rows_of_other_refs_untouched() {
     let store = rekey_store("ref_scope");
@@ -439,7 +446,7 @@ async fn rekey_ref_scope_leaves_validly_sealed_rows_of_other_refs_untouched() {
             .await
             .unwrap();
         let active = fixture.promote().await;
-        let target = RekeyTarget::new("secrets", "value", "id", "Secret", "value", scope.clone());
+        let target = RekeyTarget::new("secrets", "value", "id", "Secret", "value", scope.clone()).with_ref_column("team_id");
         let context = RekeyContext {
             store: &store,
             old_dek: &fixture.old_dek,
@@ -472,11 +479,10 @@ async fn rekey_ref_scope_leaves_validly_sealed_rows_of_other_refs_untouched() {
     .await;
 }
 
-/// A frame that does not parse cannot be attributed to a ref without the ref column, so rekey fails closed: it reports the
-/// row and keeps the old DEK from retiring, but never changes the bytes. Once `RekeyTarget` binds a ref column, rows of other
-/// refs fall out of the scan and this test must be replaced by one that expects `failed_count == 0`.
+/// A malformed frame belonging to an unrelated declared ref is not opened,
+/// rewritten or attributed as a failure to this scope. Bytes remain unchanged.
 #[tokio::test]
-async fn rekey_ref_scope_malformed_frame_of_another_ref_fails_closed_without_changing_bytes() {
+async fn rekey_ref_scope_malformed_frame_of_another_ref_is_skipped_without_changing_bytes() {
     let store = rekey_store("ref_malformed");
     with_rekey_cleanup(store.clone(), vec![], move |store| async move {
         let (mut fixture, scope) = ref_scope_fixture(store.clone()).await;
@@ -491,7 +497,7 @@ async fn rekey_ref_scope_malformed_frame_of_another_ref_fails_closed_without_cha
             .await
             .unwrap();
         let active = fixture.promote().await;
-        let target = RekeyTarget::new("secrets", "value", "id", "Secret", "value", scope.clone());
+        let target = RekeyTarget::new("secrets", "value", "id", "Secret", "value", scope.clone()).with_ref_column("team_id");
         let context = RekeyContext {
             store: &store,
             old_dek: &fixture.old_dek,
@@ -505,12 +511,9 @@ async fn rekey_ref_scope_malformed_frame_of_another_ref_fails_closed_without_cha
         let after_99: String = rows[1].get(1);
         let after_null: Option<String> = rows[2].get(1);
         assert_eq!(report.rekeyed, 1, "{report:?}");
-        // Each pass re-reports the row, so the id may repeat; only that one id may appear.
-        assert!(
-            !report.failed_ids.is_empty() && report.failed_ids.iter().all(|id| id == "2"),
-            "the unattributable row is reported, not skipped: {report:?}"
-        );
-        assert!(report.failed_count > 0, "failure must keep the old DEK from retiring: {report:?}");
+        assert!(report.failed_ids.is_empty(), "unrelated ref must not be reported as this scope's failure: {report:?}");
+        assert_eq!(report.failed_count, 0, "{report:?}");
+        assert_eq!(report.remaining_old, 0, "{report:?}");
         assert!(aip_crypto::cell::parse_header(&after_42).is_ok_and(|h| h.dek_id == active.dek().id()), "Team 42 frame was not rekeyed");
         assert_eq!(after_99, malformed_team99, "malformed frame bytes must be preserved");
         assert!(after_null.is_none(), "NULL must stay NULL");
@@ -519,15 +522,13 @@ async fn rekey_ref_scope_malformed_frame_of_another_ref_fails_closed_without_cha
     .await;
 }
 
-/// Known gap, not a regression: the CAS compares only the id and the old frame, so a row whose ref column was changed by
-/// direct SQL between the page SELECT and the UPDATE is still rewritten under the old ref's DEK. The runtime never changes a
-/// ref field (docs/design/13-field-encryption.md, ref field row), so this needs an out-of-band writer. Fixing it needs a ref
-/// column on `RekeyTarget` (plan-docs/hardening-1.0/crypto-rekey.md). Run with `--ignored` to see the counterexample.
+/// The CAS must refuse a row whose declared reference changed after page SELECT,
+/// even if the old frame is unchanged. This requires an out-of-band writer
+/// since runtime ref fields are immutable. Keep the old DEK's frame inventoried.
 ///
 /// The race is forced with a row lock instead of a hook in the rekey loop: the ref change is made but not committed, so the
 /// page SELECT still sees Team 42 and the CAS UPDATE queues behind the lock until the change commits.
 #[tokio::test]
-#[ignore = "known gap: RekeyTarget has no ref column, see plan-docs/hardening-1.0/crypto-rekey.md"]
 async fn rekey_ref_change_after_select_is_rejected_by_cas_scope() {
     let store = rekey_store("ref_cas");
     let deployment_schema = store.deployment_schema().to_owned();
@@ -536,7 +537,7 @@ async fn rekey_ref_change_after_select_is_rejected_by_cas_scope() {
         let old_frame = fixture.seal("1", b"scope-race-secret").await;
         fixture.db.execute(&format!("INSERT INTO {}.secrets VALUES(1,42,$1)", store.deployment_schema()), &[&old_frame]).await.unwrap();
         let active = fixture.promote().await;
-        let target = RekeyTarget::new("secrets", "value", "id", "Secret", "value", scope.clone());
+        let target = RekeyTarget::new("secrets", "value", "id", "Secret", "value", scope.clone()).with_ref_column("team_id");
 
         let mover = connect().await;
         let mover_pid: i32 = mover.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
@@ -579,6 +580,7 @@ async fn rekey_ref_change_after_select_is_rejected_by_cas_scope() {
             (team_id == 99, "the ref change did not commit"),
             (frame == old_frame, "CAS changed the frame after its selected ref changed"),
             (report.raced == 1, "stale selected row was not reported as raced"),
+            (report.remaining_old == 1, "the moved old frame must block DEK retirement"),
         ]
         .into_iter()
         .filter_map(|(ok, message)| (!ok).then_some(message))
@@ -596,18 +598,94 @@ async fn rekey_ref_change_after_select_is_rejected_by_cas_scope() {
 #[test]
 fn rekey_checkpoint_identity_does_not_bind_deployment_schema() {
     let scope = Scope::reference("Team", "42").unwrap();
-    let target_a = RekeyTarget::new("secrets", "value", "id", "Secret", "value", scope.clone());
-    let target_b = RekeyTarget::new("secrets", "value", "id", "Secret", "value", scope);
+    let target_a = RekeyTarget::new("secrets", "value", "id", "Secret", "value", scope.clone()).with_ref_column("team_id");
+    let target_b = RekeyTarget::new("secrets", "value", "id", "Secret", "value", scope).with_ref_column("team_id");
     let store_a = DekStore::new("aip_rekey_identity_a").unwrap();
     let store_b = DekStore::new("aip_rekey_identity_b").unwrap();
     assert_ne!(store_a.deployment_schema(), store_b.deployment_schema());
     assert_eq!(target_a.target_key(), target_b.target_key(), "existing target identity has no deployment schema input");
 }
 
-#[test]
-fn rekey_existing_api_accepts_ref_scope_without_a_ref_column_selector() {
-    let scope = Scope::reference("Team", "42").unwrap();
-    let target = RekeyTarget::new("secrets", "value", "id", "Secret", "value", scope);
-    assert_eq!(target.id_column, "id");
-    assert!(target.target_key().starts_with("rekey-target-v2:"));
+#[tokio::test]
+async fn rekey_missing_ref_selector_is_refused_before_lease_or_row_update() {
+    let store = rekey_store("ref_unbound");
+    with_rekey_cleanup(store.clone(), vec![], move |store| async move {
+        let (mut fixture, scope) = ref_scope_fixture(store.clone()).await;
+        let old_frame = fixture.seal("1", b"unbound-ref-secret").await;
+        fixture.db.execute(&format!("INSERT INTO {}.secrets VALUES(1,42,$1)", store.deployment_schema()), &[&old_frame]).await.unwrap();
+        let active = fixture.promote().await;
+        let context = RekeyContext {
+            store: &store,
+            old_dek: &fixture.old_dek,
+            active_dek: &active,
+            holder_id: "unbound-ref-worker",
+            provider: &fixture.new_provider,
+        };
+        let target = RekeyTarget::new("secrets", "value", "id", "Secret", "value", scope);
+        for invalid in [target.clone(), target.clone().with_ref_column(""), target.with_ref_column("team_id\0")] {
+            assert!(matches!(
+                rekey_target_column(&mut fixture.db, &mut fixture.budget, &context, &invalid).await,
+                Err(aip_execution::encryption::Error::InvalidInput)
+            ));
+        }
+        let row = fixture.db.query_one(&format!("SELECT value FROM {}.secrets WHERE id=1", store.deployment_schema()), &[]).await.unwrap();
+        assert_eq!(row.get::<_, String>(0), old_frame);
+        let leases = fixture.db.query_one(&format!("SELECT count(*) FROM {}.aip_rekey_leases", store.infrastructure_schema()), &[]).await.unwrap();
+        assert_eq!(leases.get::<_, i64>(0), 0);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn rekey_ref_malformed_same_scope_blocks_retirement() {
+    let store = rekey_store("ref_bad_owned");
+    with_rekey_cleanup(store.clone(), vec![], move |store| async move {
+        let (mut fixture, scope) = ref_scope_fixture(store.clone()).await;
+        let old_frame = fixture.seal("1", b"valid-secret").await;
+        let bad_frame = "malformed-owned-frame";
+        fixture
+            .db
+            .execute(&format!("INSERT INTO {}.secrets VALUES(1,42,$1),(2,42,$2)", store.deployment_schema()), &[&old_frame, &bad_frame])
+            .await
+            .unwrap();
+        fixture.promote().await;
+        let target = RekeyTarget::new("secrets", "value", "id", "Secret", "value", scope.clone()).with_ref_column("team_id");
+        let reports = rekey_scope(&mut fixture.db, &mut fixture.budget, &store, &scope, &[target], "bad-owned-ref-worker", &fixture.new_provider)
+            .await
+            .unwrap();
+        assert_eq!(reports.len(), 1);
+        assert!(!reports[0].fully_retired);
+        assert!(reports[0].target_reports[0].failed_count > 0);
+        assert!(reports[0].target_reports[0].failed_ids.iter().all(|id| id == "2"));
+        let frame: String =
+            fixture.db.query_one(&format!("SELECT value FROM {}.secrets WHERE id=2", store.deployment_schema()), &[]).await.unwrap().get(0);
+        assert_eq!(frame, bad_frame);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn rekey_ref_old_frame_outside_scope_blocks_retirement_without_rewrite() {
+    let store = rekey_store("ref_moved");
+    with_rekey_cleanup(store.clone(), vec![], move |store| async move {
+        let (mut fixture, scope) = ref_scope_fixture(store.clone()).await;
+        let old_frame = fixture.seal("1", b"moved-ref-secret").await;
+        fixture.db.execute(&format!("INSERT INTO {}.secrets VALUES(1,99,$1)", store.deployment_schema()), &[&old_frame]).await.unwrap();
+        fixture.promote().await;
+        let target = RekeyTarget::new("secrets", "value", "id", "Secret", "value", scope.clone()).with_ref_column("team_id");
+        let reports =
+            rekey_scope(&mut fixture.db, &mut fixture.budget, &store, &scope, &[target], "moved-ref-worker", &fixture.new_provider).await.unwrap();
+        assert_eq!(reports.len(), 1);
+        assert!(!reports[0].fully_retired);
+        assert_eq!(reports[0].target_reports[0].remaining_old, 1);
+        assert_eq!(reports[0].target_reports[0].rekeyed, 0);
+        let row = fixture.db.query_one(&format!("SELECT team_id,value FROM {}.secrets WHERE id=1", store.deployment_schema()), &[]).await.unwrap();
+        assert_eq!(row.get::<_, i64>(0), 99);
+        assert_eq!(row.get::<_, String>(1), old_frame);
+        let tx = fixture.db.transaction().await.unwrap();
+        let readable = store.list_readable_in(&tx, &scope).await.unwrap();
+        assert!(readable.iter().any(|dek| dek.id() == fixture.old_dek.id()));
+        tx.rollback().await.unwrap();
+    })
+    .await;
 }

@@ -310,7 +310,13 @@ pub async fn verify_rekey_inventory(db: &Client, schema: &str, options: &RekeyOp
                 Scope::reference(target, &options.scope_id).map_err(|error| Error::InvalidConfig(format!("선언 ref scope 오류: {error:?}")))?
             }
         };
-        derived.push(RekeyTarget::new(table, &column.column, "id", &column.resource, &column.field, scope));
+        let target = RekeyTarget::new(table, &column.column, "id", &column.resource, &column.field, scope);
+        // The scope column was derived from the persisted facts and checked
+        // against the actual PostgreSQL column and foreign key above.
+        derived.push(match &column.scope {
+            aip_migrate::verify::ScopeSpec::Ref { column: scope_column, .. } => target.with_ref_column(scope_column),
+            aip_migrate::verify::ScopeSpec::Service => target,
+        });
     }
     derived.sort_by(|a, b| (&a.table, &a.column, &a.resource, &a.field).cmp(&(&b.table, &b.column, &b.resource, &b.field)));
     let mut actual = options.targets.clone();

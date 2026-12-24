@@ -359,6 +359,8 @@ async fn metadata_inventory_accepts_all_declared_columns_across_multiple_resourc
     assert_eq!(inventory.targets.len(), 3);
     assert_eq!(inventory.scope.kind(), "ref:Team");
     assert_eq!(inventory.scope.id(), "42");
+    assert!(inventory.targets.iter().all(|target| target.ref_column() == Some("team_id")));
+    assert!(inventory.targets.iter().all(|target| target.target_key().starts_with("rekey-target-v3:")));
     drop_inventory_fixture(&db, &schema).await;
 }
 
