@@ -2,6 +2,7 @@ import asyncio
 import json
 import pathlib
 import unittest
+from unittest.mock import patch
 
 from product.providers.password_auth import (
     check_password_hash,
@@ -50,6 +51,25 @@ class PasswordAuthTest(unittest.TestCase):
         ]:
             with self.subTest(stored=stored):
                 self.assertFalse(check_password_hash(stored, "secret"))
+
+    def test_invalid_digest_never_runs_kdf_or_raises(self):
+        with patch("product.providers.password_auth.hashlib.pbkdf2_hmac", return_value=bytes(32)) as kdf:
+            for digest in ("한글", "é" * 64, "0" * 63, "g" * 64, "0" * 65, "A" * 64):
+                with self.subTest(digest=digest):
+                    stored = f"pbkdf2:sha256:1000$salt${digest}"
+                    self.assertFalse(check_password_hash(stored, "pw"))
+                    self.assertEqual(asyncio.run(verify_password({"hash": stored, "password": "pw"}, None)),
+                                     {"ok": False, "rehash": False})
+            kdf.assert_not_called()
+
+    def test_rehash_decision_does_not_execute_kdf(self):
+        with patch("product.providers.password_auth.hashlib.scrypt") as scrypt, \
+             patch("product.providers.password_auth.hashlib.pbkdf2_hmac") as pbkdf2:
+            self.assertFalse(needs_rehash("scrypt:32768:8:1$salt$" + "0" * 128))
+            self.assertTrue(needs_rehash("pbkdf2:sha256:1000$salt$" + "0" * 64))
+            self.assertTrue(needs_rehash("scrypt:3:8:1$salt$" + "0" * 128))
+            scrypt.assert_not_called()
+            pbkdf2.assert_not_called()
 
     def test_non_text_inputs_are_rejected_not_raised(self):
         stored = generate_password_hash("pw-pw-pw-pw", "pbkdf2:sha256:1000")

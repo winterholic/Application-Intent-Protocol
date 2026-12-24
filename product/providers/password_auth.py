@@ -23,21 +23,16 @@ _MAX_PASSWORD_BYTES = 4096
 _MAX_SALT_BYTES = 128
 
 
-def _digest(method, salt, password):
-    """Returns (hex digest, canonical method) or raises ValueError for anything outside the supported bounds."""
+def _parse_method(method):
+    """Returns canonical method, validated KDF parameters and expected hex length without hashing."""
     name, *args = method.split(":")
-    salt_bytes, secret = salt.encode(), password.encode()
-    if not 0 < len(salt_bytes) <= _MAX_SALT_BYTES or len(secret) > _MAX_PASSWORD_BYTES:
-        raise ValueError("size")
     if name == "scrypt":
         if args and len(args) != 3:
             raise ValueError("arity")
         n, r, p = map(int, args) if args else (2**15, 8, 1)
         if not (_SCRYPT_N[0] <= n <= _SCRYPT_N[1] and n & (n - 1) == 0 and _SCRYPT_R[0] <= r <= _SCRYPT_R[1] and _SCRYPT_P[0] <= p <= _SCRYPT_P[1]):
             raise ValueError("scrypt bounds")
-        # Same headroom Werkzeug asks for; hashlib needs a little more than 128 * n * r.
-        digest = hashlib.scrypt(secret, salt=salt_bytes, n=n, r=r, p=p, maxmem=132 * n * r * p)
-        return digest.hex(), f"scrypt:{n}:{r}:{p}"
+        return f"scrypt:{n}:{r}:{p}", (n, r, p), 128
     if name == "pbkdf2":
         if len(args) > 2:
             raise ValueError("arity")
@@ -45,13 +40,26 @@ def _digest(method, salt, password):
         iterations = int(args[1]) if len(args) == 2 else DEFAULT_PBKDF2_ITERATIONS
         if hash_name not in _PBKDF2_HASHES or not _PBKDF2_ITERATIONS[0] <= iterations <= _PBKDF2_ITERATIONS[1]:
             raise ValueError("pbkdf2 bounds")
-        return hashlib.pbkdf2_hmac(hash_name, secret, salt_bytes, iterations).hex(), f"pbkdf2:{hash_name}:{iterations}"
+        return f"pbkdf2:{hash_name}:{iterations}", (hash_name, iterations), {"sha1": 40, "sha256": 64, "sha512": 128}[hash_name]
     raise ValueError("method")
 
 
+def _digest(canonical, parameters, salt, password):
+    salt_bytes, secret = salt.encode(), password.encode()
+    if not 0 < len(salt_bytes) <= _MAX_SALT_BYTES or len(secret) > _MAX_PASSWORD_BYTES:
+        raise ValueError("size")
+    if canonical.startswith("scrypt:"):
+        n, r, p = parameters
+        # Same headroom Werkzeug asks for; hashlib needs a little more than 128 * n * r.
+        return hashlib.scrypt(secret, salt=salt_bytes, n=n, r=r, p=p, maxmem=132 * n * r * p).hex()
+    hash_name, iterations = parameters
+    return hashlib.pbkdf2_hmac(hash_name, secret, salt_bytes, iterations).hex()
+
+
 def generate_password_hash(password, method=DEFAULT_METHOD, salt_length=16):
+    canonical, parameters, _ = _parse_method(method)
     salt = "".join(secrets.choice(SALT_CHARS) for _ in range(salt_length))
-    digest, canonical = _digest(method, salt, password)
+    digest = _digest(canonical, parameters, salt, password)
     return f"{canonical}${salt}${digest}"
 
 
@@ -60,18 +68,23 @@ def check_password_hash(stored, password):
         return False
     try:
         method, salt, expected = stored.split("$", 2)
-        actual, _ = _digest(method, salt, password)
+        canonical, parameters, hex_length = _parse_method(method)
+        # A malformed persisted digest is not a credential, and must neither
+        # trigger expensive hashing nor reach compare_digest's ASCII-only path.
+        if len(expected) != hex_length or any(c not in "0123456789abcdef" for c in expected):
+            return False
+        actual = _digest(canonical, parameters, salt, password)
     except (ValueError, UnicodeError, OverflowError, MemoryError):
         return False
     return hmac.compare_digest(actual, expected)
 
 
 def needs_rehash(stored):
-    """True when `stored` is not the current default method, so a successful login should rewrite it."""
+    """True when the stored method is not current; inspect metadata without repeating the KDF."""
     try:
         method = stored.split("$", 1)[0]
-        _, canonical = _digest(method, "x", "x")
-    except (ValueError, AttributeError, MemoryError):
+        canonical, _, _ = _parse_method(method)
+    except (ValueError, AttributeError, TypeError, MemoryError):
         return True
     return canonical != DEFAULT_METHOD
 
