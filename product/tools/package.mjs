@@ -41,12 +41,20 @@ function parseArgs(args) {
   let profile;
   let manifest;
   let validateOnly = false;
+  const seen = new Set();
+  const usage = () => new PackageFailure("BAD_ARGS", "usage: node product/tools/package.mjs [--out <fresh-directory>] [--profile debug|release] [--manifest <aip.app.json>] [--validate-only]", "arguments");
+  const validPath = value => Boolean(value?.trim()) && !value.startsWith("-");
   for (let index = 0; index < args.length; index++) {
-    if (args[index] === "--out" && args[index + 1]?.trim()) out = resolve(args[++index]);
-    else if (args[index] === "--profile" && ["debug", "release"].includes(args[index + 1])) profile = args[++index];
-    else if (args[index] === "--manifest" && args[index + 1]?.trim()) manifest = resolve(args[++index]);
-    else if (args[index] === "--validate-only" || args[index] === "--check-only") validateOnly = true;
-    else throw new PackageFailure("BAD_ARGS", "usage: node product/tools/package.mjs [--out <fresh-directory>] [--profile debug|release] [--manifest <aip.app.json>] [--validate-only]", "arguments");
+    const option = args[index];
+    const identity = option === "--check-only" ? "--validate-only" : option;
+    // Repeated options must not silently change the selected app or destination.
+    if (seen.has(identity)) throw usage();
+    seen.add(identity);
+    if (option === "--out" && validPath(args[index + 1])) out = resolve(args[++index]);
+    else if (option === "--profile" && ["debug", "release"].includes(args[index + 1])) profile = args[++index];
+    else if (option === "--manifest" && validPath(args[index + 1])) manifest = resolve(args[++index]);
+    else if (identity === "--validate-only") validateOnly = true;
+    else throw usage();
   }
   if (validateOnly && !manifest) {
     throw new PackageFailure("BAD_ARGS", "--validate-only는 --manifest와 함께 지정해야 합니다", "arguments");

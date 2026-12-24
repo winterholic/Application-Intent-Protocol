@@ -640,13 +640,20 @@ export async function loadAndValidateAppManifest(targetPath) {
 
 // CLI entry point
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
-  const args = process.argv.slice(2).filter((arg) => arg !== "--check");
-  if (args.length === 0) {
-    console.error(JSON.stringify({ ok: false, code: "BAD_ARGS", stage: "arguments", message: "사용법: node product/tools/app-manifest.mjs <app-dir-or-manifest-path>" }));
+  let input;
+  let checkSeen = false;
+  let invalid = false;
+  for (const arg of process.argv.slice(2)) {
+    if (arg === "--check" && !checkSeen) checkSeen = true;
+    else if (input === undefined && arg.trim() && !arg.startsWith("-")) input = arg;
+    else { invalid = true; break; }
+  }
+  if (invalid || input === undefined) {
+    console.error(JSON.stringify({ ok: false, code: "BAD_ARGS", stage: "arguments", message: "사용법: node product/tools/app-manifest.mjs <app-dir-or-manifest-path> [--check]" }));
     process.exitCode = 1;
   } else {
     try {
-      const contract = await loadAndValidateAppManifest(args[0]);
+      const contract = await loadAndValidateAppManifest(input);
       console.log(JSON.stringify(contract, null, 2));
     } catch (error) {
       const failure = error instanceof ManifestFailure ? error : new ManifestFailure("INTERNAL_ERROR", "매니페스트 입출력 실패 (민감한 값은 출력하지 않음)", "manifest");

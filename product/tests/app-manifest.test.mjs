@@ -474,6 +474,72 @@ test("Negative / contrast checks: field changes alter contract digest and valida
   assert.notEqual(mutContract.contractDigest, defMutContract.contractDigest);
 });
 
+const firstExample = join(repoDir, "product/examples/event-checkin");
+const secondExample = join(repoDir, "product/examples/folder-notes");
+
+for (const [label, script, args] of [
+  ["manifest unknown flag", manifestScript, [firstExample, "--private-marker-typo"]],
+  ["manifest duplicate path", manifestScript, [firstExample, secondExample]],
+  ["manifest repeated --check", manifestScript, [firstExample, "--check", "--check"]],
+  ["package duplicate manifest", packageScript, ["--manifest", firstExample, "--manifest", secondExample, "--validate-only"]],
+  ["package option as output value", packageScript, ["--manifest", firstExample, "--out", "--private-marker-typo", "--validate-only"]],
+  ["package duplicate validation aliases", packageScript, ["--manifest", firstExample, "--validate-only", "--check-only"]],
+  ["package repeated output", packageScript, ["--manifest", firstExample, "--out", "one", "--out", "two", "--validate-only"]],
+  ["package repeated profiles", packageScript, ["--manifest", firstExample, "--profile", "debug", "--profile", "release", "--validate-only"]],
+  ["package flag as manifest value", packageScript, ["--manifest", "--private-marker-typo", "--validate-only"]],
+]) {
+  test(`CLI admission rejects ${label} without output`, () => {
+    const run = runCommand(process.execPath, [script, ...args]);
+    assert.ifError(run.error);
+    assert.equal(run.status, 1);
+    assert.equal(run.stdout, "");
+    const error = JSON.parse(run.stderr);
+    assert.deepEqual([error.ok, error.code, error.stage], [false, "BAD_ARGS", "arguments"]);
+    assert.equal(run.stderr.includes("private-marker-typo"), false);
+  });
+}
+
+test("real named cookbook examples share the exact independent and package preflight contract", () => {
+  for (const [dir, name] of [[firstExample, "event-checkin"], [secondExample, "folder-notes"]]) {
+    const expected = runCommand(process.execPath, [manifestScript, dir]);
+    assert.equal(expected.status, 0, expected.stderr);
+    const contract = JSON.parse(expected.stdout);
+    assert.equal(contract.app.name, name);
+    assert.equal(contract.app.definition, "app.aip");
+    assert.equal(contract.app.extensions, undefined);
+    assert.equal(contract.app.dependencies, undefined);
+    assert.match(contract.contractDigest, /^[a-f0-9]{64}$/u);
+    assert.deepEqual(contract.files.map(file => [file.path, file.role]), [["aip.app.json", "manifest"], ["app.aip", "definition"]]);
+    for (const [script, args] of [
+      [manifestScript, ["--check", dir]], [manifestScript, [dir, "--check"]],
+      [packageScript, ["--manifest", dir, "--validate-only"]],
+      [packageScript, ["--check-only", "--manifest", join(dir, "aip.app.json")]],
+    ]) {
+      const run = runCommand(process.execPath, [script, ...args]);
+      assert.equal(run.status, 0, run.stderr);
+      assert.deepEqual(JSON.parse(run.stdout), contract);
+    }
+  }
+});
+
+test("explicit relative hyphen paths remain valid and preflight writes no output", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "aip-manifest-hyphen-"));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  const app = join(root, "-app");
+  mkdirSync(app);
+  writeFileSync(join(app, "aip.app.json"), readFileSync(join(firstExample, "aip.app.json")));
+  writeFileSync(join(app, "app.aip"), readFileSync(join(firstExample, "app.aip")));
+  for (const [script, args] of [
+    [manifestScript, ["./-app", "--check"]],
+    [packageScript, ["--manifest", "./-app", "--out", "./-output", "--validate-only"]],
+  ]) {
+    const run = runCommand(process.execPath, [script, ...args], {cwd: root});
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(JSON.parse(run.stdout).app.name, "event-checkin");
+    assert.equal(existsSync(join(root, "-output")), false);
+  }
+});
+
 test("package.mjs CLI integration: accepts --manifest and --validate-only", (t) => {
   const root = mkdtempSync(join(tmpdir(), "aip-manifest-test-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));

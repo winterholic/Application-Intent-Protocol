@@ -36,7 +36,7 @@ node product/tools/package.mjs --out ./artifact --profile release          # 새
 이제 저장소를 떠나 빈 디렉터리에서 시작한다.
 
 ```sh
-export AIP_HOME=/path/to/묶음 디렉터리            # 방법 1은 푼 디렉터리, 방법 2는 <저장소>/artifact
+export AIP_HOME="/path/to/묶음 디렉터리"            # 방법 1은 푼 디렉터리, 방법 2는 <저장소>/artifact
 export PATH="$AIP_HOME/bin:$PATH"
 export AIP_DATABASE_URL='postgres://user:password@127.0.0.1:5432/aip_demo'   # 비밀번호는 셸에만 둔다. 파일에 쓰지 않는다
 mkdir demo && cd demo && cp "$AIP_HOME/example.aip" app.aip
