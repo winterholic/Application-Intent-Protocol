@@ -1,6 +1,6 @@
 //! A constant backfill must not rewrite or update existing rows, must quote hostile values, and a migration
 //! that cannot get its lock must fail within the lock timeout and be safe to retry.
-use aip_migrate::{apply, init, plan};
+use aip_migrate::{apply, init, plan, preflight};
 use serde_json::json;
 use spike_v1_fixture::{Form, load_str};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -132,4 +132,115 @@ async fn a_blocked_migration_gives_up_at_the_lock_timeout_changes_nothing_and_ca
     apply(DB, &schema.0, &after, &migration, &digest).await.unwrap();
     let value: i64 = db.query_one(&format!("SELECT score FROM {}.member WHERE id=1", schema.0), &[]).await.unwrap().get(0);
     assert_eq!(value, 7, "the same acknowledged plan applies once the lock is free");
+}
+
+/// Real connection interruption while the migration holds its transaction and waits for a managed
+/// table lock. Current `apply` takes all managed table locks before DDL, so this is deliberately not
+/// a claim of interruption after a partially executed DDL sequence or of background chunk recovery.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn terminated_migration_backend_releases_locks_and_retries_acknowledged_plan() {
+    // Unlike ordinary test reads, termination requires the explicit loopback-only guard as well.
+    // Never terminate another test, remote database connection, or any backend picked by name alone.
+    aip_test_support::validate_admin_url(DB).expect("backend interruption requires a dedicated loopback fixture");
+    let schema = OwnedSchema::new();
+    let mut before = facts();
+    before["resources"]["Member"]["fields"]["note"] = json!({"ty":"Text?"});
+    init(DB, &schema.0, &before).await.unwrap();
+    let db = client().await;
+    let endpoint = db.query_one("SELECT host(inet_server_addr()), inet_server_port(), current_database()::text", &[]).await.unwrap();
+    assert!(matches!(endpoint.get::<_, String>(0).as_str(), "127.0.0.1" | "::1"));
+    assert_eq!(endpoint.get::<_, i32>(1), i32::from(aip_test_support::explicit_port(DB).unwrap()));
+    assert!(endpoint.get::<_, String>(2).starts_with("aip_test_"));
+    db.batch_execute(&format!("INSERT INTO {}.member(id,note) VALUES(1,'first'),(2,NULL)", schema.0)).await.unwrap();
+    let snapshot_sql = format!("SELECT id,note FROM {}.member ORDER BY id", schema.0);
+    let before_rows = vec![(1_i64, Some("first".to_owned())), (2, None)];
+    let marker_sql = format!("SELECT facts_digest,structure_digest FROM {}.aip_migrate_meta WHERE singleton=true", schema.0);
+    let old_marker = db.query_one(&marker_sql, &[]).await.unwrap();
+    let old_marker = (old_marker.get::<_, String>(0), old_marker.get::<_, String>(1));
+    let journal_sql = format!("SELECT count(*) FROM {}.aip_migrate_journal", schema.0);
+    let journal_before: i64 = db.query_one(&journal_sql, &[]).await.unwrap().get(0);
+    let mut after = before.clone();
+    after["resources"]["Member"]["fields"]["score"] = json!({"ty":"Int"});
+    let migration = Some(json!({"backfill":[{"resource":"Member","field":"score","value":7}]}));
+    let acknowledged = plan(DB, &schema.0, &after, &migration).await.unwrap();
+    let digest = acknowledged["digest"].as_str().unwrap().to_owned();
+
+    let reader = client().await;
+    let reader_pid: i32 = reader.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
+    reader.batch_execute(&format!("BEGIN; SELECT count(*) FROM {}.member", schema.0)).await.unwrap();
+    let application = format!("{}_interrupt", schema.0);
+    let tagged_url = aip_test_support::database_url_with_option(DB, "application_name", &application);
+    let (name, next_facts, directives, ack) = (schema.0.clone(), after.clone(), migration.clone(), digest.clone());
+    let attempt = tokio::spawn(async move { apply(&tagged_url, &name, &next_facts, &directives, &ack).await });
+
+    // Observe the actual target waiting behind this exact reader before the 2s lock timeout.
+    let waiting = tokio::time::timeout(Duration::from_millis(1500), async {
+        loop {
+            if let Some(row) = db.query_opt("SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND application_name=$1 AND $2=ANY(pg_blocking_pids(pid)) AND wait_event_type='Lock'", &[&application, &reader_pid]).await.unwrap() {
+                break Some(row.get::<_, i32>(0));
+            }
+            if attempt.is_finished() { break None; }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.ok().flatten();
+    let terminated = if let Some(pid) = waiting {
+        // Recheck all ownership and lock predicates in the termination statement itself;
+        // wait for actual exit, not just acknowledgement that a signal was sent.
+        db.query_opt("SELECT pg_terminate_backend(pid,1000) FROM pg_stat_activity WHERE pid=$1 AND datname=current_database() AND application_name=$2 AND $3=ANY(pg_blocking_pids(pid)) AND wait_event_type='Lock'", &[&pid, &application, &reader_pid]).await.unwrap().is_some_and(|row| row.get::<_, bool>(0))
+    } else {
+        false
+    };
+    let outcome = tokio::time::timeout(Duration::from_secs(6), attempt).await;
+    reader.batch_execute("ROLLBACK").await.unwrap();
+    assert!(
+        terminated,
+        "the explicitly marked migration backend was not terminated while blocked; ordinary lock timeout is not interruption evidence"
+    );
+    let error = outcome.expect("interrupted migration did not return").unwrap().unwrap_err();
+    assert_eq!(error["code"], "DB_LOCK", "the managed-table lock transaction was interrupted: {error}");
+    let remaining_backend: i64 = db
+        .query_one("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND application_name=$1", &[&application])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(remaining_backend, 0, "the terminated connection cannot keep its transaction or locks");
+    let columns: i64 = db
+        .query_one(
+            "SELECT count(*) FROM information_schema.columns WHERE table_schema=$1 AND table_name='member' AND column_name='score'",
+            &[&schema.0],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(columns, 0, "no partial DDL survives the interrupted transaction");
+    let actual_rows =
+        db.query(&snapshot_sql, &[]).await.unwrap().into_iter().map(|row| (row.get(0), row.get(1))).collect::<Vec<(i64, Option<String>)>>();
+    assert_eq!(actual_rows, before_rows, "no row/value changes survive interruption");
+    let marker = db.query_one(&marker_sql, &[]).await.unwrap();
+    assert_eq!((marker.get::<_, String>(0), marker.get::<_, String>(1)), old_marker);
+    assert_eq!(db.query_one(&journal_sql, &[]).await.unwrap().get::<_, i64>(0), journal_before);
+    preflight(DB, &schema.0, &before).await.unwrap();
+
+    // The old schema is still usable after the interrupted connection. An independent write
+    // must survive the fresh acknowledged-plan retry, rather than being overwritten or lost.
+    db.batch_execute(&format!("INSERT INTO {}.member(id,note) VALUES(3,'after interruption')", schema.0)).await.unwrap();
+    assert_eq!(plan(DB, &schema.0, &after, &migration).await.unwrap()["digest"], digest);
+    let retried = apply(DB, &schema.0, &after, &migration, &digest).await.unwrap();
+    assert_eq!(retried["ok"], true);
+    let expected_rows = vec![(1_i64, Some("first".to_owned()), 7_i64), (2, None, 7), (3, Some("after interruption".to_owned()), 7)];
+    let actual = db
+        .query(&format!("SELECT id,note,score FROM {}.member ORDER BY id", schema.0), &[])
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.get(0), row.get(1), row.get(2)))
+        .collect::<Vec<(i64, Option<String>, i64)>>();
+    assert_eq!(actual, expected_rows, "fresh retry preserves every original value and independent old-schema write");
+    preflight(DB, &schema.0, &after).await.unwrap();
+    assert_eq!(db.query_one(&journal_sql, &[]).await.unwrap().get::<_, i64>(0), journal_before + 1);
+    assert_eq!(apply(DB, &schema.0, &after, &migration, &digest).await.unwrap()["alreadyApplied"], true, "another retry replays the committed plan");
+    assert_eq!(db.query_one(&journal_sql, &[]).await.unwrap().get::<_, i64>(0), journal_before + 1, "journal replay creates no duplicate entry");
+    // Current contract drops the temporary backfill default. This is not proof of an old/new
+    // writer compatibility window: after commit an old writer without score must fail.
+    assert!(db.execute(&format!("INSERT INTO {}.member(id,note) VALUES(4,'old writer')", schema.0), &[]).await.is_err());
 }
