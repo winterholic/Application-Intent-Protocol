@@ -1,0 +1,3387 @@
+{
+  "base": "eebed503cea0d0c0e705e2223def1820eaefd445",
+  "tree": "bf8aea2cbc628d9a4276fd09d96cb0a853c5ac97",
+  "source": "review-only scope sidecar",
+  "sources": {
+    "CHECK": {
+      "path": "plan-docs/backend-capability/framework-completeness-checklist-2026-12-06.md",
+      "blob": "9cb94d9d57b4ccc9ace733135ad437d237def4f6"
+    },
+    "MATRIX": {
+      "path": "plan-docs/backend-capability/capability-matrix.csv",
+      "blob": "11af40dc405d796d741d611d0835bfb3f6bc6a5a"
+    },
+    "CROSS": {
+      "path": "plan-docs/backend-capability/capability-crosswalk-2026-12-08.md",
+      "blob": "44b4c230ca4a26acc75ea29475f0728313c51f5c"
+    },
+    "REPORT": {
+      "path": "plan-docs/backend-capability/coverage-evidence-report.mjs",
+      "blob": "d4da6f64fca8c40e0f8ff9318462a23a714ed5e8"
+    },
+    "README": {
+      "path": "plan-docs/backend-capability/README.md",
+      "blob": "3bfcd9c7a51eb5c1f40e029c98936f75fded60af"
+    },
+    "SUP": {
+      "path": "product/SUPPORT.md",
+      "blob": "ede6cb619f5e61f176c19922fde7bbb166c401ef"
+    },
+    "LIMIT": {
+      "path": "product/LIMITS.md",
+      "blob": "062b9a1d9324fc9d455e406765d18b48f50d288e"
+    },
+    "SDK": {
+      "path": "product/SDK.md",
+      "blob": "ef4139c65f25a283c7a8915878f7c3f4f98028d3"
+    },
+    "ME": {
+      "path": "product/MANAGED-EXECUTION.md",
+      "blob": "cc3919faf632a0e100ac39d68dc361c80e3815ae"
+    },
+    "INFRA": {
+      "path": "product/INFRASTRUCTURE.md",
+      "blob": "efbc7e02f9b0e02e8541fa5973f9b88145b18d67"
+    },
+    "EXEC": {
+      "path": "product/EXECUTION.md",
+      "blob": "8ead71d65861083d8aba2de79c834421e023adb0"
+    },
+    "MYSQL": {
+      "path": "plan-docs/porting/MYSQL-ADAPTER-CONTRACT.md",
+      "blob": "67222eb304ea090b5f072b4344330349a0a376f3"
+    },
+    "OPS": {
+      "path": "product/OPERATIONS.md",
+      "blob": "2df97bd678e0057dd3d500bd562bfaef71d13914"
+    },
+    "LEVEL": {
+      "path": "plan-docs/backend-capability/execution-model-proposal.md",
+      "blob": "206c988de9614e82568043ef21f339e8ee97e810"
+    },
+    "SEC04": {
+      "path": "plan-docs/backend-capability/sec04-native-transport-acceptance-2026-12-25.md",
+      "blob": "d317a646f8c2c867bb4fe6324b17594f33a2f32f"
+    },
+    "SEC09": {
+      "path": "plan-docs/backend-capability/sec09-reference-rekey-cas-2026-12-25.md",
+      "blob": "ffca6dc09633cddc2fbd0a142930c6c83152c810"
+    },
+    "OPS03": {
+      "path": "plan-docs/backend-capability/ops03-strengthened-native-acceptance-2026-12-25.md",
+      "blob": "967f17f80d0b66afeff48526f7f2a1f4c07b6c0a"
+    },
+    "DX08": {
+      "path": "plan-docs/backend-capability/dx08-native-author-acceptance-2026-12-25.md",
+      "blob": "93fc40934c995c05428597122985e4da4ab0b252"
+    },
+    "DX06": {
+      "path": "plan-docs/backend-capability/dx06-projection-reuse-evidence-2026-12-24.md",
+      "blob": "1fa1caa6fc5b6a66f7c48fbb3533a4bde31d51ab"
+    },
+    "PYWHEEL": {
+      "path": "plan-docs/backend-capability/dx08-isolated-python-distribution-2026-12-25.md",
+      "blob": "0460ba8bc55624f05f771cf92cf25cd91fa7f056"
+    },
+    "GCS": {
+      "path": "plan-docs/backend-capability/gcs-adc-boundary-evidence-2026-12-24.md",
+      "blob": "1c58884dfd0351504d0f2456a346b16a9491c11b"
+    },
+    "CRYPTO": {
+      "path": "docs/design/13-field-encryption.md",
+      "blob": "888206ffa517183a2454731a6cccf383bc8ac24a"
+    },
+    "PYJSON": {
+      "path": "plan-docs/backend-capability/python-sdk-native-admission-evidence-2026-12-24.md",
+      "blob": "709d12fc510039d316d074154465c70e2a8a1e40"
+    },
+    "NATIVE": {
+      "path": "plan-docs/backend-capability/native-security-migration-batch-2026-12-24.md",
+      "blob": "db2a367022c9227276df3de04271f6c978bbed35"
+    },
+    "SEC04REVIEW": {
+      "path": "plan-docs/backend-capability/sec04-bounded-reference-acceptance-2026-12-25.md",
+      "blob": "72c772986efaeb6ad33c203d2c74f5d860b737a6"
+    },
+    "MATRIX_MD": {
+      "path": "plan-docs/backend-capability/capability-matrix.md",
+      "blob": "b24b78dc8f75203366261bcf99f4880004dd4546"
+    }
+  },
+  "rows": [
+    {
+      "id": "A01",
+      "feature": "CRUD",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "CRUD through declared native read/create/apply/delete; protected delete and installed apps V14/16/20; MySQL V29",
+      "limitations": "No generic upsert or arbitrary bulk",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT",
+        "Python": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT"
+      },
+      "ledgerEvidenceIds": [
+        "V14",
+        "V16",
+        "V20"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "LIMIT",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "A02",
+      "feature": "관계 조회",
+      "levelOfBoundedPath": [
+        "L1",
+        "L2"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG relation visibility/filter/sort V21/22 and SEC04 native; MySQL bounded read V23 only",
+      "limitations": "No adapter depth parity, arbitrary graph",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT",
+        "Python": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT"
+      },
+      "ledgerEvidenceIds": [
+        "V21",
+        "V22"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "LIMIT",
+        "SDK",
+        "MYSQL",
+        "SEC04",
+        "NATIVE",
+        "SEC04REVIEW"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "A03",
+      "feature": "조건·집계",
+      "levelOfBoundedPath": [
+        "L1",
+        "L2"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG Decimal and policy V21/22; bounded report/aggregate DATA acceptance",
+      "limitations": "Public count distinct disclosure; no generic windows; MySQL reports unknown",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT",
+        "Python": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT"
+      },
+      "ledgerEvidenceIds": [
+        "V21",
+        "V22"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "LIMIT",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "A04",
+      "feature": "검색·필터",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG token search V18 and V21; MySQL V23 bounded filters only",
+      "limitations": "Not MySQL fullText parity",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT",
+        "Python": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT"
+      },
+      "ledgerEvidenceIds": [
+        "V18"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "LIMIT",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "A05",
+      "feature": "정렬·페이지",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V21/22 pagination; MySQL V23 decimal tie keyset",
+      "limitations": "Not arbitrary relation cursor",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT",
+        "Python": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT"
+      },
+      "ledgerEvidenceIds": [
+        "V21",
+        "V22",
+        "V23"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "LIMIT",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "A06",
+      "feature": "Bulk",
+      "levelOfBoundedPath": [
+        "L2"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "Atomic bundle/compose PG V11/18/20, feature MySQL V29",
+      "limitations": "Partial success and arbitrary bulk absent",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT",
+        "Python": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT"
+      },
+      "ledgerEvidenceIds": [
+        "V11",
+        "V18",
+        "V20"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "LIMIT",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "A07",
+      "feature": "검증·변환",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG typed nullable/Decimal V21 and MySQL invalid cursor V23",
+      "limitations": "No Float, generic transform unknown",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT",
+        "Python": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT"
+      },
+      "ledgerEvidenceIds": [
+        "V21",
+        "V23"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "LIMIT",
+        "SDK",
+        "MYSQL",
+        "PYJSON"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "A08",
+      "feature": "트랜잭션",
+      "levelOfBoundedPath": [
+        "L1",
+        "L2"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG fault rollback V08/11/18/20, MySQL transaction/fence V01/29; MariaDB store fences only",
+      "limitations": "Single DB, no cross-store ACID",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT",
+        "Python": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT"
+      },
+      "ledgerEvidenceIds": [
+        "V01",
+        "V08",
+        "V11",
+        "V18",
+        "V20"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "LIMIT",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "A09",
+      "feature": "잠금·CAS",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG serializable ref lock SEC04, V18; MySQL/Maria lease V02/29 and MySQL ref race RC33",
+      "limitations": "No caller raw-lock API",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V02",
+        "V09",
+        "V18"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "LIMIT",
+        "SDK",
+        "MYSQL",
+        "SEC04",
+        "NATIVE",
+        "SEC04REVIEW"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "A10",
+      "feature": "캐시",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "TS SDK read cache V14/16 only; server cache not accepted",
+      "limitations": "Python has no read cache, DATA22 decision",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "ACTUAL_SDK_CACHE",
+        "Python": "NO_READ_CACHE"
+      },
+      "ledgerEvidenceIds": [
+        "V14",
+        "V16"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "LIMIT",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "A11",
+      "feature": "Migration",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG migration restore V12/20 + OPS03; MySQL adoption/fence V29",
+      "limitations": "MariaDB service adoption denied, online compatibility window unproved",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V01",
+        "V12",
+        "V14",
+        "V17",
+        "V20"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "LIMIT",
+        "SDK",
+        "MYSQL",
+        "OPS03"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "A12",
+      "feature": "DB별 차이",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG17 default; MySQL8.4 feature V29; MariaDB11.4 only store/fence/auth",
+      "limitations": "MySQL/MariaDB excluded from default release; SDK parity unknown",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V01",
+        "V02",
+        "V29"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "LIMIT",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "B01",
+      "feature": "인증·인가",
+      "levelOfBoundedPath": [
+        "L1",
+        "L2"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG RS256/JWT, policy V08/13/19/24; MySQL JWT and auth store V29; Maria auth stores only",
+      "limitations": "No all real IdP accounts/session recovery",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT",
+        "Python": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT"
+      },
+      "ledgerEvidenceIds": [
+        "V08",
+        "V13",
+        "V14",
+        "V19",
+        "V24"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "OPS",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "B02",
+      "feature": "RBAC/ABAC",
+      "levelOfBoundedPath": [
+        "L2",
+        "L3"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG explicit group/moderator policy V17; native reusable role system not proven",
+      "limitations": "Generic RBAC/ABAC not implied",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V17"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "OPS",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "B03",
+      "feature": "테넌트 격리",
+      "levelOfBoundedPath": [],
+      "classification": "EXPLICITLY_EXCLUDED_GENERIC_SCOPE",
+      "currentScope": "Automatic tenant isolation explicitly excluded; explicit row predicates conditional",
+      "limitations": "Core PoC not product",
+      "adapters": {
+        "postgres17": "EXCLUDED_SCOPE",
+        "mysql84Feature": "EXCLUDED_PATH",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "NO_GENERIC_SURFACE",
+        "Python": "NO_GENERIC_SURFACE"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "OPS",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "B04",
+      "feature": "리소스 정책",
+      "levelOfBoundedPath": [
+        "L2"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V08/14/22 + SEC04; MySQL V23/29 and RC33 reference race",
+      "limitations": "Public scalar count doesn't inherit row policy; no automatic tenant",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT",
+        "Python": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT"
+      },
+      "ledgerEvidenceIds": [
+        "V08",
+        "V14"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "OPS",
+        "SDK",
+        "MYSQL",
+        "SEC04",
+        "SEC04REVIEW"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "B05",
+      "feature": "세션·토큰",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG bearer/JWKS/revoke V08/19/24; MySQL/Maria auth stores V03/25/29",
+      "limitations": "No provider/browser session recovery completeness",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V03",
+        "V08",
+        "V19",
+        "V24",
+        "V25",
+        "V29"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "OPS",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "B06",
+      "feature": "API Key",
+      "levelOfBoundedPath": [],
+      "classification": "UNVERIFIED",
+      "currentScope": "API-key issuance/scope/rotation unknown; bearer JWT not API key",
+      "limitations": "SEC06 open",
+      "adapters": {
+        "postgres17": "NOT_ESTABLISHED",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "NOT_ESTABLISHED",
+        "Python": "NOT_ESTABLISHED"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "OPS",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "B07",
+      "feature": "위임 접근",
+      "levelOfBoundedPath": [],
+      "classification": "UNVERIFIED",
+      "currentScope": "Domain delegated transitions SEC04 not generic impersonation; generic actor-subject grant unknown",
+      "limitations": "SEC07 open",
+      "adapters": {
+        "postgres17": "NOT_ESTABLISHED",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "NOT_ESTABLISHED",
+        "Python": "NOT_ESTABLISHED"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "OPS",
+        "SDK",
+        "MYSQL",
+        "SEC04",
+        "SEC04REVIEW"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "B08",
+      "feature": "Rate Limiting",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V15 same principal/route admission",
+      "limitations": "Distributed dynamic quota unproved",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V15"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "OPS",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "B09",
+      "feature": "Audit Logging",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG CLI audit V14",
+      "limitations": "Full redaction and all effect scopes unknown",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V14"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "OPS",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "B10",
+      "feature": "민감 정보",
+      "levelOfBoundedPath": [],
+      "classification": "CANDIDATE_OR_TOOL_ONLY",
+      "currentScope": "PG crypto candidate V07 and SEC09 isolated 64 native tests; listener/operational rekey closed",
+      "limitations": "Not activated encryption or legal lifecycle",
+      "adapters": {
+        "postgres17": "ENGINE_OR_PLANNER_ONLY",
+        "mysql84Feature": "EXCLUDED_PATH",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "NO_GENERIC_SURFACE",
+        "Python": "NO_GENERIC_SURFACE"
+      },
+      "ledgerEvidenceIds": [
+        "V07"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "OPS",
+        "SDK",
+        "MYSQL",
+        "SEC09",
+        "CRYPTO",
+        "NATIVE"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "B11",
+      "feature": "비밀 관리",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "DOCUMENTED_PATH_NOT_COMPLETE_EXECUTION",
+      "currentScope": "Env/file config and V26 redaction narrow only",
+      "limitations": "No Vault/KMS/provider rotation proof",
+      "adapters": {
+        "postgres17": "DOCUMENTED_PG_PATH",
+        "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V26"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "OPS",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "C01",
+      "feature": "분기",
+      "levelOfBoundedPath": [
+        "L3",
+        "L4"
+      ],
+      "classification": "DOCUMENTED_PATH_NOT_COMPLETE_EXECUTION",
+      "currentScope": "Bounded named operation worker branching documented",
+      "limitations": "No arbitrary conditional graph DSL",
+      "adapters": {
+        "postgres17": "DOCUMENTED_PG_PATH",
+        "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "EXEC",
+        "ME",
+        "LIMIT",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "C02",
+      "feature": "반복",
+      "levelOfBoundedPath": [
+        "L4"
+      ],
+      "classification": "DOCUMENTED_PATH_NOT_COMPLETE_EXECUTION",
+      "currentScope": "Restricted worker algorithm loops documented",
+      "limitations": "No arbitrary loop DSL",
+      "adapters": {
+        "postgres17": "DOCUMENTED_PG_PATH",
+        "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "EXEC",
+        "ME",
+        "LIMIT",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "C03",
+      "feature": "데이터 변환",
+      "levelOfBoundedPath": [
+        "L4"
+      ],
+      "classification": "DOCUMENTED_PATH_NOT_COMPLETE_EXECUTION",
+      "currentScope": "Declared typed extension transform path documented",
+      "limitations": "No general ETL engine",
+      "adapters": {
+        "postgres17": "DOCUMENTED_PG_PATH",
+        "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "EXEC",
+        "ME",
+        "LIMIT",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "C04",
+      "feature": "다단계 업무",
+      "levelOfBoundedPath": [
+        "L2",
+        "L3"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V17 atomic native publish/topic move; MySQL V29 atomic compose",
+      "limitations": "No distributed DAG",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT",
+        "Python": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT"
+      },
+      "ledgerEvidenceIds": [
+        "V17"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "EXEC",
+        "ME",
+        "LIMIT",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "C05",
+      "feature": "상태 머신",
+      "levelOfBoundedPath": [
+        "L2"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V17 transition; MySQL V29 typed transitions",
+      "limitations": "Not arbitrary state-machine orchestration",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT",
+        "Python": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT"
+      },
+      "ledgerEvidenceIds": [
+        "V17"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "EXEC",
+        "ME",
+        "LIMIT",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "C06",
+      "feature": "업무 규칙",
+      "levelOfBoundedPath": [
+        "L2",
+        "L3"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V17 explicit business rules; MySQL V29 transition slices",
+      "limitations": "Domain-specific invariants must be declared",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V17"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "EXEC",
+        "ME",
+        "LIMIT",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "C07",
+      "feature": "유효성 검사",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V18/19 bounded search/JWT and V21 types; MySQL V23 invalid inputs",
+      "limitations": "Not arbitrary cross-field algorithms",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT",
+        "Python": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT"
+      },
+      "ledgerEvidenceIds": [
+        "V18",
+        "V19"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "EXEC",
+        "ME",
+        "LIMIT",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "C08",
+      "feature": "승인·반려",
+      "levelOfBoundedPath": [
+        "L2",
+        "L3"
+      ],
+      "classification": "DOCUMENTED_PATH_NOT_COMPLETE_EXECUTION",
+      "currentScope": "Declared transition/job can model approval; no complete actual lifecycle",
+      "limitations": "No generic human approval engine",
+      "adapters": {
+        "postgres17": "DOCUMENTED_PG_PATH",
+        "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "EXEC",
+        "ME",
+        "LIMIT",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "C09",
+      "feature": "재시도",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V04 retry; MySQL/Maria V02/29 store, MySQL service",
+      "limitations": "Unknown external effect cannot be blindly retried",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V02",
+        "V04",
+        "V29"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "EXEC",
+        "ME",
+        "LIMIT",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "C10",
+      "feature": "보상 작업",
+      "levelOfBoundedPath": [
+        "L3",
+        "L4"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG compensation host V31",
+      "limitations": "No real payment provider or cross-provider atomicity",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V31"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "EXEC",
+        "ME",
+        "LIMIT",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "C11",
+      "feature": "멱등성",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V11/18/20 replay; MySQL V25/29 HTTP unknown, Maria store; Python wheel injected recovery",
+      "limitations": "No external exactly once",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT",
+        "Python": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT"
+      },
+      "ledgerEvidenceIds": [
+        "V02",
+        "V05",
+        "V11",
+        "V18",
+        "V20",
+        "V25",
+        "V27"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "EXEC",
+        "ME",
+        "LIMIT",
+        "SDK",
+        "MYSQL",
+        "PYWHEEL",
+        "SEC04"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "C12",
+      "feature": "복합 트랜잭션",
+      "levelOfBoundedPath": [
+        "L2"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V08/11 same DB, MySQL V29 atomic",
+      "limitations": "No distributed transaction",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT",
+        "Python": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT"
+      },
+      "ledgerEvidenceIds": [
+        "V08",
+        "V11"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "EXEC",
+        "ME",
+        "LIMIT",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "C13",
+      "feature": "예외 처리",
+      "levelOfBoundedPath": [
+        "L1",
+        "L3"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V04/11 classified errors and V21 SDK; MySQL V25/29 managed unknown",
+      "limitations": "EXEC08 full worker error matrix remains open",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT",
+        "Python": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT"
+      },
+      "ledgerEvidenceIds": [
+        "V04",
+        "V11"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "EXEC",
+        "ME",
+        "LIMIT",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "D01",
+      "feature": "Job Queue",
+      "levelOfBoundedPath": [
+        "L1",
+        "L3"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG durable job V05/27; MySQL/Maria store V02/29, MySQL service V29",
+      "limitations": "Full distributed DAG not verified",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V02",
+        "V25",
+        "V29"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "D02",
+      "feature": "Scheduler",
+      "levelOfBoundedPath": [
+        "L1",
+        "L3"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG schedule V05/32; MySQL trigger documented, Maria store only",
+      "limitations": "No generalized scheduler",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V05"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "D03",
+      "feature": "Cron",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG timezone DST V32",
+      "limitations": "MySQL cron parity unknown; full restart scenario separate",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V32"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "D04",
+      "feature": "지연 실행",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG initial/delayed claim V32, MySQL/Maria store V02/29",
+      "limitations": "Not general external scheduler",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V32"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "D05",
+      "feature": "장기 실행",
+      "levelOfBoundedPath": [
+        "L3"
+      ],
+      "classification": "DOCUMENTED_PATH_NOT_COMPLETE_EXECUTION",
+      "currentScope": "Durable job contract PG/MySQL feature; long-running scenario not proven",
+      "limitations": "No days-long distributed graph claim",
+      "adapters": {
+        "postgres17": "DOCUMENTED_PG_PATH",
+        "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "D06",
+      "feature": "상태 조회",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG lifecycle V27 and job contract; MySQL/Maria V02/29; MySQL service",
+      "limitations": "Owner-scoped status, expiry",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V02"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "D07",
+      "feature": "취소",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V08 write cancellation cleanup; MySQL/Maria store lifecycle V02/29",
+      "limitations": "Cancel requested not confirmed undo",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V02",
+        "V08"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "D08",
+      "feature": "Retry/Backoff",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V04/27 JOB08; MySQL/Maria V02/29",
+      "limitations": "Attempt budgets, unknown outcome fence",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V02",
+        "V04"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "D09",
+      "feature": "DLQ",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG JOB08 RC33 DLQ/redrive; MySQL/Maria V02/25/29",
+      "limitations": "Operator CLI, no SDK arbitrary redrive",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V02",
+        "V25",
+        "V29"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "D10",
+      "feature": "작업 의존성",
+      "levelOfBoundedPath": [],
+      "classification": "CANDIDATE_OR_TOOL_ONLY",
+      "currentScope": "V33 graph planner only",
+      "limitations": "No actual dependency DAG runtime",
+      "adapters": {
+        "postgres17": "ENGINE_OR_PLANNER_ONLY",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "NOT_ESTABLISHED",
+        "Python": "NOT_ESTABLISHED"
+      },
+      "ledgerEvidenceIds": [
+        "V33"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "D11",
+      "feature": "병렬 실행",
+      "levelOfBoundedPath": [],
+      "classification": "CANDIDATE_OR_TOOL_ONLY",
+      "currentScope": "V33 fan-out/join planner only",
+      "limitations": "Independent queue claims not DAG",
+      "adapters": {
+        "postgres17": "ENGINE_OR_PLANNER_ONLY",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "NOT_ESTABLISHED",
+        "Python": "NOT_ESTABLISHED"
+      },
+      "ledgerEvidenceIds": [
+        "V33"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "D12",
+      "feature": "분산 작업",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V05 multi-instance outbox and JOB08; MySQL/Maria claims V02/29",
+      "limitations": "No arbitrary distributed topology",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V02",
+        "V05"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "E01",
+      "feature": "Domain Event",
+      "levelOfBoundedPath": [
+        "L1",
+        "L3"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V05 notify/outbox; MySQL/Maria V02 event store, MySQL V25 publish",
+      "limitations": "No universal event bus",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V02",
+        "V05",
+        "V25"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "E02",
+      "feature": "Event Handler",
+      "levelOfBoundedPath": [
+        "L3"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V05 and JOB08 handler; MySQL V29 handler ACK, Maria store only",
+      "limitations": "Configured declared handler only",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V05",
+        "V29"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "E03",
+      "feature": "Pub/Sub",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "DOCUMENTED_PATH_NOT_COMPLETE_EXECUTION",
+      "currentScope": "Owner events/query subscription documented; MySQL event read not SSE/WS",
+      "limitations": "No generic pub/sub group ACL",
+      "adapters": {
+        "postgres17": "DOCUMENTED_PG_PATH",
+        "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "E04",
+      "feature": "메시지 브로커",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG external-brokers feature V10/26 actual Kafka/RabbitMQ",
+      "limitations": "Feature excluded default release, no arbitrary topology",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "EXCLUDED_PATH",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V10",
+        "V26"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "E05",
+      "feature": "Webhook",
+      "levelOfBoundedPath": [
+        "L3"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V05/27/30 signed handler; MySQL trigger documented",
+      "limitations": "No provider parity or arbitrary webhook",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V05",
+        "V27",
+        "V30"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "E06",
+      "feature": "이벤트 기반 후속 작업",
+      "levelOfBoundedPath": [
+        "L3"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V05/27 bound jobs; MySQL V25/29 handler",
+      "limitations": "No generic event graph",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V05",
+        "V25",
+        "V27",
+        "V29"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "E07",
+      "feature": "Outbox",
+      "levelOfBoundedPath": [
+        "L1",
+        "L3"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V05/27 JOB08 outbox, MySQL/Maria store V02/29; MySQL service",
+      "limitations": "No provider exactly once",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V02",
+        "V05",
+        "V25",
+        "V27",
+        "V29"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "E08",
+      "feature": "중복 처리",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V05/08 dedup; MySQL/Maria V02/29",
+      "limitations": "No global exactly-once",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V02",
+        "V05",
+        "V08"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "E09",
+      "feature": "순서 보장",
+      "levelOfBoundedPath": [],
+      "classification": "EXPLICITLY_EXCLUDED_GENERIC_SCOPE",
+      "currentScope": "Store stream cursor order only, no universal ordering",
+      "limitations": "SDK opaque cursors not globally ordered",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V02"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "F01",
+      "feature": "HTTP API 호출",
+      "levelOfBoundedPath": [
+        "L3",
+        "L4"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V27 named HTTP; MySQL V25/29 uncertain effects",
+      "limitations": "Client SDK no outbound HTTP; server named ctx only",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V25",
+        "V27"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "F02",
+      "feature": "OAuth 외부 연동",
+      "levelOfBoundedPath": [],
+      "classification": "UNVERIFIED",
+      "currentScope": "Generic external OAuth bridge unknown; IdP JWT distinct",
+      "limitations": "No provider integration inferred",
+      "adapters": {
+        "postgres17": "NOT_ESTABLISHED",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "NOT_ESTABLISHED",
+        "Python": "NOT_ESTABLISHED"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "F03",
+      "feature": "결제",
+      "levelOfBoundedPath": [
+        "L4"
+      ],
+      "classification": "DOCUMENTED_PATH_NOT_COMPLETE_EXECUTION",
+      "currentScope": "Named HTTP/compensation extension can implement payments",
+      "limitations": "No actual payment provider proof",
+      "adapters": {
+        "postgres17": "DOCUMENTED_PG_PATH",
+        "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "F04",
+      "feature": "이메일",
+      "levelOfBoundedPath": [
+        "L4"
+      ],
+      "classification": "DOCUMENTED_PATH_NOT_COMPLETE_EXECUTION",
+      "currentScope": "Named HTTP/mail fixture; MySQL credential email config",
+      "limitations": "No actual external provider delivery acceptance",
+      "adapters": {
+        "postgres17": "DOCUMENTED_PG_PATH",
+        "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "F05",
+      "feature": "SMS",
+      "levelOfBoundedPath": [],
+      "classification": "UNVERIFIED",
+      "currentScope": "Specific SMS adapter unknown",
+      "limitations": "Named HTTP is not SMS support",
+      "adapters": {
+        "postgres17": "NOT_ESTABLISHED",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "NOT_ESTABLISHED",
+        "Python": "NOT_ESTABLISHED"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "F06",
+      "feature": "Push",
+      "levelOfBoundedPath": [],
+      "classification": "UNVERIFIED",
+      "currentScope": "Specific push adapter unknown",
+      "limitations": "Named HTTP is not push delivery",
+      "adapters": {
+        "postgres17": "NOT_ESTABLISHED",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "NOT_ESTABLISHED",
+        "Python": "NOT_ESTABLISHED"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "F07",
+      "feature": "파일 업·다운로드",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V34 managed file owner; MySQL V29 managed file, Maria store only",
+      "limitations": "No arbitrary object provider/MIME/virus scan",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V02",
+        "V09",
+        "V29"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "F08",
+      "feature": "Object Storage",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG/MinIO object ledger/multipart V09",
+      "limitations": "AWS/GCS live provider unverified, MySQL object unsupported",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "EXCLUDED_PATH",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "NOT_ESTABLISHED",
+        "Python": "NOT_ESTABLISHED"
+      },
+      "ledgerEvidenceIds": [
+        "V09"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "F09",
+      "feature": "외부 데이터 동기화",
+      "levelOfBoundedPath": [
+        "L3",
+        "L4"
+      ],
+      "classification": "DOCUMENTED_PATH_NOT_COMPLETE_EXECUTION",
+      "currentScope": "Named HTTP/jobs can synchronize data; full sync oracle absent",
+      "limitations": "No generic CDC",
+      "adapters": {
+        "postgres17": "DOCUMENTED_PG_PATH",
+        "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "F10",
+      "feature": "외부 실패 처리",
+      "levelOfBoundedPath": [
+        "L1",
+        "L3"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V04/27 unknown refusal; MySQL V25/29 repeatable-only effects",
+      "limitations": "No blind retry uncertain provider",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V04",
+        "V25",
+        "V27"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "F11",
+      "feature": "Timeout/Circuit Breaker",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V04/08/27 deadline and breaker; MySQL V29 effect refusal",
+      "limitations": "No universal breaker provider policy",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V04",
+        "V08",
+        "V26",
+        "V27"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "G01",
+      "feature": "파일 검증",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V34 size/metadata/owner; MySQL V29 quota/file",
+      "limitations": "No MIME sniff, archive bomb or malware scanner",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V34"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "G02",
+      "feature": "이미지 처리",
+      "levelOfBoundedPath": [],
+      "classification": "UNVERIFIED",
+      "currentScope": "Image-specific processor unknown; worker algorithm primitive only",
+      "limitations": "No special image API proved",
+      "adapters": {
+        "postgres17": "NOT_ESTABLISHED",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "NOT_ESTABLISHED",
+        "Python": "NOT_ESTABLISHED"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "G03",
+      "feature": "문서 변환",
+      "levelOfBoundedPath": [],
+      "classification": "UNVERIFIED",
+      "currentScope": "Document conversion unknown",
+      "limitations": "No office/PDF provider proof",
+      "adapters": {
+        "postgres17": "NOT_ESTABLISHED",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "NOT_ESTABLISHED",
+        "Python": "NOT_ESTABLISHED"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "G04",
+      "feature": "CSV/Excel",
+      "levelOfBoundedPath": [],
+      "classification": "UNVERIFIED",
+      "currentScope": "CSV/Excel workflow unknown",
+      "limitations": "No generalized import/export",
+      "adapters": {
+        "postgres17": "NOT_ESTABLISHED",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "NOT_ESTABLISHED",
+        "Python": "NOT_ESTABLISHED"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "G05",
+      "feature": "대용량 파일",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V09 MinIO multipart/V34 managed limits; MySQL V29 managed file only",
+      "limitations": "Not unlimited streaming, MySQL object unsupported",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V09"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "G06",
+      "feature": "Streaming",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG SSE V19/V35; MySQL SSE/WS unsupported",
+      "limitations": "Not arbitrary request/response streaming",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "EXCLUDED_PATH",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "QUERY_SSE_DOCUMENTED",
+        "Python": "NO_QUERY_SSE_OR_WS_HELPER"
+      },
+      "ledgerEvidenceIds": [
+        "V19"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "G07",
+      "feature": "파일 메타데이터",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V34 file metadata; V09 ledger; MySQL/Maria V02/29 store and MySQL service",
+      "limitations": "Metadata not verified MIME truth",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V02",
+        "V09",
+        "V29"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "G08",
+      "feature": "파일 접근 제어",
+      "levelOfBoundedPath": [
+        "L2"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V34 owner/private mount and V09 ledger; MySQL V29 file owner",
+      "limitations": "No general group/tenant ACL",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V02",
+        "V08",
+        "V09",
+        "V29"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "G09",
+      "feature": "저장소 추상화",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG MinIO V09 and GCS synthetic bridge; MySQL managed file store only",
+      "limitations": "No cloud-provider parity",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V09",
+        "V29"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "ME",
+        "INFRA",
+        "SDK",
+        "MYSQL",
+        "GCS"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "H01",
+      "feature": "WebSocket",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V19 WS auth and V35 snapshots/events",
+      "limitations": "Python no helper, TS query WS helper absent; no arbitrary messaging",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "EXCLUDED_PATH",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "NO_QUERY_WEBSOCKET_HELPER",
+        "Python": "NO_SSE_OR_WEBSOCKET_HELPER"
+      },
+      "ledgerEvidenceIds": [
+        "V19"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SDK",
+        "ME",
+        "INFRA",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "H02",
+      "feature": "SSE",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V19 SSE and V35 data/event changes",
+      "limitations": "No automatic retry; Python no SSE",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "EXCLUDED_PATH",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "QUERY_SSE_DOCUMENTED",
+        "Python": "NO_QUERY_SSE_OR_WS_HELPER"
+      },
+      "ledgerEvidenceIds": [
+        "V19"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SDK",
+        "ME",
+        "INFRA",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "H03",
+      "feature": "실시간 알림",
+      "levelOfBoundedPath": [
+        "L3"
+      ],
+      "classification": "DOCUMENTED_PATH_NOT_COMPLETE_EXECUTION",
+      "currentScope": "Configured owner events; broad realtime notification acceptance absent",
+      "limitations": "Polling not push; MySQL read only",
+      "adapters": {
+        "postgres17": "DOCUMENTED_PG_PATH",
+        "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "SDK",
+        "ME",
+        "INFRA",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "H04",
+      "feature": "데이터 변경 전달",
+      "levelOfBoundedPath": [
+        "L1",
+        "L2"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V35 snapshot then changed result, hidden/identical suppressed",
+      "limitations": "Not CDC; TS only query helper",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "EXCLUDED_PATH",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "QUERY_SSE_DOCUMENTED",
+        "Python": "NO_QUERY_SSE_OR_WS_HELPER"
+      },
+      "ledgerEvidenceIds": [
+        "V35"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SDK",
+        "ME",
+        "INFRA",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "H05",
+      "feature": "구독·해제",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V35 auth and invalid subscriptions",
+      "limitations": "TS cancel API documented, full reconnect unknown",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "EXCLUDED_PATH",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "QUERY_SSE_DOCUMENTED",
+        "Python": "NO_QUERY_SSE_OR_WS_HELPER"
+      },
+      "ledgerEvidenceIds": [
+        "V35"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SDK",
+        "ME",
+        "INFRA",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "H06",
+      "feature": "사용자별 전달",
+      "levelOfBoundedPath": [
+        "L2"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V35 owner event replay; MySQL event store, no realtime push",
+      "limitations": "No group/channel ACL",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V35"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SDK",
+        "ME",
+        "INFRA",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "H07",
+      "feature": "재연결",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "DOCUMENTED_PATH_NOT_COMPLETE_EXECUTION",
+      "currentScope": "Polling explicit cursor and retry docs; complete reconnect scenario unknown",
+      "limitations": "Expired/unauthorized cursor no auto recovery",
+      "adapters": {
+        "postgres17": "DOCUMENTED_PG_PATH",
+        "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "SDK",
+        "ME",
+        "INFRA",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "I01",
+      "feature": "Logging",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V19 request IDs, MySQL distinct runtime log documentation",
+      "limitations": "Not full PII/logging completeness",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V19"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "OPS",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "I02",
+      "feature": "Metrics",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V27 correlated OTLP mock metrics; MySQL pool metric docs",
+      "limitations": "No production collector/dashboard/SLO",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V27"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "OPS",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "I03",
+      "feature": "Tracing",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V06/27 request/job spans mock collector",
+      "limitations": "No complete tracing parity",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V06",
+        "V27"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "OPS",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "I04",
+      "feature": "Health Check",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG actual TLS health V19; MySQL documented readiness",
+      "limitations": "Not every provider/adapter health",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V19"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "OPS",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "I05",
+      "feature": "Configuration",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG issuer/trigger V24/27, V26 broker config; MySQL config docs",
+      "limitations": "No general environment rollout",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V24",
+        "V26",
+        "V27"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "OPS",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "I06",
+      "feature": "Feature Flag",
+      "levelOfBoundedPath": [],
+      "classification": "UNVERIFIED",
+      "currentScope": "Feature flag system unknown",
+      "limitations": "Configuration not feature flag support",
+      "adapters": {
+        "postgres17": "NOT_ESTABLISHED",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "NOT_ESTABLISHED",
+        "Python": "NOT_ESTABLISHED"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "OPS",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "I07",
+      "feature": "장애 복구",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V20 restore/crash and accepted OPS04, MySQL V01/29 fence/store; Maria stores",
+      "limitations": "No prod DR/RTO or external effects undo",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT",
+        "Python": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT"
+      },
+      "ledgerEvidenceIds": [
+        "V01",
+        "V04",
+        "V10",
+        "V12",
+        "V20"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "OPS",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "I08",
+      "feature": "실행 비용 제한",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V08/15 budgets; local DX03/05 explain, MySQL documented",
+      "limitations": "Static estimate not real scan cost",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V08",
+        "V15"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "OPS",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "I09",
+      "feature": "Resource Quota",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V09/15 quota; MySQL V29 file quota, Maria store",
+      "limitations": "No hard quota for untracked prior objects",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V09",
+        "V15"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "OPS",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "I10",
+      "feature": "운영 진단",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V24/26 diagnostics and local explain; MySQL V23/29 fence",
+      "limitations": "No complete ops diagnosis",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V24",
+        "V26"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "OPS",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "I11",
+      "feature": "버전·호환성",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "PG V20 migration old binding refused and rollback; MySQL adoption fence V29",
+      "limitations": "No old/new coexistence or auto reverse migration",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT",
+        "Python": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT"
+      },
+      "ledgerEvidenceIds": [
+        "V20"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "OPS",
+        "SUP",
+        "SDK",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "J01",
+      "feature": "계약 탐색",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "V36 local catalog and bounded HTTP discovery; MySQL V23 capability auth only",
+      "limitations": "Not universal runtime discovery",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V36"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SDK",
+        "SUP",
+        "EXEC",
+        "README"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "J02",
+      "feature": "기능 카탈로그",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "V36 local catalog and infrastructure descriptors",
+      "limitations": "Full runtime catalog not proven",
+      "adapters": {
+        "postgres17": "AUTHOR_LOCAL_NO_DB_CLAIM",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V36"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SDK",
+        "SUP",
+        "EXEC",
+        "README"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "J03",
+      "feature": "선언 메타데이터",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "V21 generated metadata and contract headers; V36 local catalog",
+      "limitations": "Not all operation/resource descriptors",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT",
+        "Python": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT"
+      },
+      "ledgerEvidenceIds": [
+        "V21"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SDK",
+        "SUP",
+        "EXEC",
+        "README"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "J04",
+      "feature": "타입 호출 검증",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "Actual 80 installed TS+Py assertions V20/28; V14/16",
+      "limitations": "Not full SDK/adapter parity",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT",
+        "Python": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT"
+      },
+      "ledgerEvidenceIds": [
+        "V14",
+        "V16",
+        "V20",
+        "V28"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SDK",
+        "SUP",
+        "EXEC",
+        "README"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "J05",
+      "feature": "자동 발견",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "V36 bounded operation discovery, excludes private metadata; MySQL capability V23",
+      "limitations": "Not arbitrary endpoint discovery",
+      "adapters": {
+        "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
+        "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [
+        "V36"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SDK",
+        "SUP",
+        "EXEC",
+        "README"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "J06",
+      "feature": "선택 최소화",
+      "levelOfBoundedPath": [],
+      "classification": "UNVERIFIED",
+      "currentScope": "No proof reduced agent choices; actual DX08 author examples only",
+      "limitations": "DX07 independent multiagent metric absent",
+      "adapters": {
+        "postgres17": "AUTHOR_LOCAL_NO_DB_CLAIM",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "NOT_ESTABLISHED",
+        "Python": "NOT_ESTABLISHED"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "SDK",
+        "SUP",
+        "EXEC",
+        "README",
+        "DX08"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "J07",
+      "feature": "선택적 정적 분석",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "V17 parser diagnostics; DX03/05 local optional advice",
+      "limitations": "No runtime authorization or cost guarantee",
+      "adapters": {
+        "postgres17": "AUTHOR_LOCAL_NO_DB_CLAIM",
+        "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [
+        "V17"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SDK",
+        "SUP",
+        "EXEC",
+        "README",
+        "DX08"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "J08",
+      "feature": "선언 일관성",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "BOUNDED_EXECUTED",
+      "currentScope": "V11 registry/V16 types; DX08 native docs",
+      "limitations": "No broad forward compatibility",
+      "adapters": {
+        "postgres17": "AUTHOR_LOCAL_NO_DB_CLAIM",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT",
+        "Python": "ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT"
+      },
+      "ledgerEvidenceIds": [
+        "V11",
+        "V16"
+      ],
+      "sourceRefs": [
+        "CHECK",
+        "SDK",
+        "SUP",
+        "EXEC",
+        "README",
+        "DX08"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "J09",
+      "feature": "중복 구현 탐지",
+      "levelOfBoundedPath": [],
+      "classification": "CANDIDATE_OR_TOOL_ONLY",
+      "currentScope": "DX06 actual Python AST candidate report and mocked reuse, not runtime feature",
+      "limitations": "Generalized JS/Python duplication false-positive proof absent",
+      "adapters": {
+        "postgres17": "AUTHOR_LOCAL_NO_DB_CLAIM",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM",
+        "Python": "SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "SDK",
+        "SUP",
+        "EXEC",
+        "README",
+        "DX06"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "J10",
+      "feature": "AI 생성 로직 검증",
+      "levelOfBoundedPath": [
+        "L1"
+      ],
+      "classification": "DOCUMENTED_PATH_NOT_COMPLETE_EXECUTION",
+      "currentScope": "CLI check/gen, DX08 actual native doc and shipped PG flows",
+      "limitations": "Multiagent/human study not executed",
+      "adapters": {
+        "postgres17": "AUTHOR_LOCAL_NO_DB_CLAIM",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "SDK",
+        "SUP",
+        "EXEC",
+        "README",
+        "DX08",
+        "PYWHEEL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "K01",
+      "feature": "본인 확인 및 계정 수명",
+      "levelOfBoundedPath": [
+        "L3",
+        "L4"
+      ],
+      "classification": "DOCUMENTED_PATH_NOT_COMPLETE_EXECUTION",
+      "currentScope": "External IdP PG; MySQL credential paths and actual auth store V29, Maria store",
+      "limitations": "No generic OTP/identity account lifecycle or real delivery acceptance",
+      "adapters": {
+        "postgres17": "DOCUMENTED_PG_PATH",
+        "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
+        "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      },
+      "sdk": {
+        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "OPS",
+        "ME",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    },
+    {
+      "id": "K02",
+      "feature": "동의 및 개인 데이터 수명",
+      "levelOfBoundedPath": [],
+      "classification": "EXPLICITLY_EXCLUDED_GENERIC_SCOPE",
+      "currentScope": "Core consent PoC not product lifecycle; authorization/job/file primitives only",
+      "limitations": "No automatic export/erase/consent system or legal compliance",
+      "adapters": {
+        "postgres17": "EXCLUDED_SCOPE",
+        "mysql84Feature": "NOT_ESTABLISHED",
+        "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
+      },
+      "sdk": {
+        "TypeScript": "NO_GENERIC_SURFACE",
+        "Python": "NO_GENERIC_SURFACE"
+      },
+      "ledgerEvidenceIds": [],
+      "sourceRefs": [
+        "CHECK",
+        "SUP",
+        "OPS",
+        "ME",
+        "MYSQL"
+      ],
+      "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
+    }
+  ]
+}
