@@ -70,3 +70,21 @@ async def probeDb(input, ctx):
 
 async def roleOut(input, ctx):
     return {"approvedApplicants": "ADMIN"}
+
+
+async def statsBusinessRefusal(input, ctx):
+    await ctx.data.aggregate("Apply", "approvedCount", {"clubId": input["clubId"]})
+    raise ctx.reject("NOT_READY", "아직 준비되지 않았습니다")
+
+
+def statsInvalidRefusal(input, ctx):
+    raise ctx.reject("PRIVATE.INVALID", "private-read-invalid-refusal")
+
+
+def statsUncaughtException(input, ctx):
+    raise RuntimeError("private-read-exception-message")
+
+
+def statsWorkerExit(input, ctx):
+    print("private-read-worker-stderr", file=sys.stderr, flush=True)
+    os._exit(1)

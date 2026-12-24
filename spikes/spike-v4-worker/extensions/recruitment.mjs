@@ -59,3 +59,18 @@ export async function probeDb() {
 export async function roleOut() {
   return { approvedApplicants: "ADMIN" };
 }
+
+export async function statsBusinessRefusal(input, ctx) {
+  await ctx.data.aggregate("Apply", "approvedCount", { clubId: input.clubId });
+  throw ctx.reject("NOT_READY", "아직 준비되지 않았습니다");
+}
+export function statsInvalidRefusal(_input, ctx) {
+  throw ctx.reject("PRIVATE.INVALID", "private-read-invalid-refusal");
+}
+export function statsUncaughtException() {
+  throw Object.assign(new Error("private-read-exception-message"), { code: "private-read-exception-code" });
+}
+export async function statsWorkerExit() {
+  await new Promise((resolve) => process.stderr.write("private-read-worker-stderr\n", resolve));
+  process.exit(1);
+}
