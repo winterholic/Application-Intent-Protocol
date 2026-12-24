@@ -253,21 +253,21 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 | C07 | 유효성 검사 | 부분 | DATA-23 | 부분 실행 증거: V18/V19 — bounded search and JWT validation |
 | C08 | 승인·반려 | 부분 | JOB-05 | 미검증 |
 | C09 | 재시도 | 지원 | JOB-08 | 부분 실행 증거: V02/V04 — retry budget and unknown refusal; V29 — live store redrive |
-| C10 | 보상 작업 | 확장 | JOB-06 | 미검증 |
+| C10 | 보상 작업 | 확장 | JOB-06 | 부분 실행 증거: V31 — compensable effect rollback and failed compensation; payment-provider scenario remains open |
 | C11 | 멱등성 | 지원 | JOB-01/07 | 부분 실행 증거: V02/V05/V11 — message replay, outbox and commit faults; V18/V20 — same key and crash replay; V25/V27 — live replay and unknown HTTP effects |
 | C12 | 복합 트랜잭션 | 부분 | EXEC-07, JOB-06/07 | 부분 실행 증거: V08/V11 — same-DB transaction only |
 | C13 | 예외 처리 | 부분 | EXEC-08 | 부분 실행 증거: V04/V11 — known/unknown and registry |
 | D01 | Job Queue | 지원 | JOB-01/12 | 부분 실행 증거: V02 — both store engines; V25 — durable leases and message queue; V29 — leases and durable store |
 | D02 | Scheduler | 지원 | JOB-09 | 부분 실행 증거: V05 — configured schedule trigger |
-| D03 | Cron | 지원 | JOB-09 | 미검증 |
-| D04 | 지연 실행 | 지원 | JOB-09 | 미검증 |
+| D03 | Cron | 지원 | JOB-09 | 부분 실행 증거: V32 — cron timezone/DST and signed trigger fixture |
+| D04 | 지연 실행 | 지원 | JOB-09 | 부분 실행 증거: V32 — actual initial delay and message claim delay |
 | D05 | 장기 실행 | 지원 | JOB-04 | 미검증 |
 | D06 | 상태 조회 | 지원 | JOB-08/12 | 부분 실행 증거: V02 — job lifecycle |
 | D07 | 취소 | 지원 | EXEC-11, JOB-04 | 부분 실행 증거: V02/V08 — lifecycle and write cancellation cleanup |
 | D08 | Retry/Backoff | 지원 | JOB-08 | 부분 실행 증거: V02/V04 — retries |
 | D09 | DLQ | 지원 | JOB-08 | 부분 실행 증거: V02 — dead-letter and redrive; V25 — live redrive and queue DLQ; V29 — redrive and queue DLQ |
-| D10 | 작업 의존성 | 확장 | JOB-02 | 미검증 |
-| D11 | 병렬 실행 | 확장 | JOB-03 | 미검증 |
+| D10 | 작업 의존성 | 확장 | JOB-02 | 부분 실행 증거: V33 — bounded graph planner dependency and failure tests only |
+| D11 | 병렬 실행 | 확장 | JOB-03 | 부분 실행 증거: V33 — bounded graph planner fan-out/join only |
 | D12 | 분산 작업 | 부분 | JOB-12 | 부분 실행 증거: V02/V05 — concurrent claim and multi-instance outbox |
 | E01 | Domain Event | 부분 | JOB-10 | 부분 실행 증거: V02/V05 — event store and committed notify; V25 — MySQL event publish/replay |
 | E02 | Event Handler | 지원 | JOB-10 | 부분 실행 증거: V05 — handler dispatch; V29 — message handler acceptance and ACK |
@@ -289,7 +289,7 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 | F09 | 외부 데이터 동기화 | 확장 | APP-05, HTTP-11 | 미검증 |
 | F10 | 외부 실패 처리 | 지원 | HTTP-11, JOB-07 | 부분 실행 증거: V04 — refusal and lost reply; V25/V27 — unknown outcome refusal |
 | F11 | Timeout/Circuit Breaker | 지원 | HTTP-11, EXEC-11 | 부분 실행 증거: V04/V08 — breaker and deadline; V26/V27 — bounded broker lookup and HTTP breaker |
-| G01 | 파일 검증 | 부분 | RT-05 | 미검증 |
+| G01 | 파일 검증 | 부분 | RT-05 | 부분 실행 증거: V34 — managed file size/metadata/owner checks; MIME and quarantine not established |
 | G02 | 이미지 처리 | 확장 | RT-06 | 미검증 |
 | G03 | 문서 변환 | 확장 | RT-06 | 미검증 |
 | G04 | CSV/Excel | 확장 | RT-07 | 미검증 |
@@ -301,9 +301,9 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 | H01 | WebSocket | 지원 | RT-01/04 | 부분 실행 증거: V19 — WS Origin/upgrade/first-frame auth |
 | H02 | SSE | 지원 | RT-01 | 부분 실행 증거: V19 — real proxied SSE |
 | H03 | 실시간 알림 | 부분 | RT-03/04 | 미검증 |
-| H04 | 데이터 변경 전달 | 부분 | RT-01 | 미검증 |
-| H05 | 구독·해제 | 부분 | RT-01/02/03 | 미검증 |
-| H06 | 사용자별 전달 | 부분 | RT-03 | 미검증 |
+| H04 | 데이터 변경 전달 | 부분 | RT-01 | 부분 실행 증거: V35 — actual snapshot and changed result, hidden/identical changes suppressed |
+| H05 | 구독·해제 | 부분 | RT-01/02/03 | 부분 실행 증거: V35 — authenticated subscriptions and malformed subscription refusal |
+| H06 | 사용자별 전달 | 부분 | RT-03 | 부분 실행 증거: V35 — owner-scoped event replay; no group ACL claim |
 | H07 | 재연결 | 부분 | RT-02 | 미검증 |
 | I01 | Logging | 부분 | OPS-07 | 부분 실행 증거: V19 — preserved/generated request ID, not logging completeness |
 | I02 | Metrics | 부분 | OPS-07/08 | 부분 실행 증거: V27 — correlated OTLP metrics to fixture exporter; no dashboard or production SLO claim |
@@ -316,11 +316,11 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 | I09 | Resource Quota | 부분 | SEC-12, RT-09 | 부분 실행 증거: V09/V15 — reservations and route quota |
 | I10 | 운영 진단 | 부분 | OPS-07/08, DX-03 | 부분 실행 증거: V24/V26 — named settings/causes without secret values; not complete operational diagnostics |
 | I11 | 버전·호환성 | 부분 | OPS-01/02 | 부분 실행 증거: V20 — old SDK rejected after migration and package rollback; coexistence unverified |
-| J01 | 계약 탐색 | 부분 | DX-01/02 | 미검증 |
-| J02 | 기능 카탈로그 | 부분 | DX-01 | 미검증 |
+| J01 | 계약 탐색 | 부분 | DX-01/02 | 부분 실행 증거: V36 — local catalog plus operation discovery |
+| J02 | 기능 카탈로그 | 부분 | DX-01 | 부분 실행 증거: V36 — runtime infrastructure and operation descriptors, not full runtime capability catalog |
 | J03 | 선언 메타데이터 | 부분 | DX-02 | 부분 실행 증거: V21 — generated SDK contracts and exact contract-header behavior; not full catalog |
 | J04 | 타입 호출 검증 | 지원 | OPS-06, DX-02 | 부분 실행 증거: V14/V16 — installed typed SDK; V20 — installed TS/Python 80 assertions; V28 — installed independent TS/Python clients |
-| J05 | 자동 발견 | 부분 | DX-01 | 미검증 |
+| J05 | 자동 발견 | 부분 | DX-01 | 부분 실행 증거: V36 — bounded discovery and private metadata exclusion |
 | J06 | 선택 최소화 | 부분 | DX-07/08 | 미검증 |
 | J07 | 선택적 정적 분석 | 지원 | DX-05 | 부분 실행 증거: V17 — parser diagnostics and accepted syntax examples |
 | J08 | 선언 일관성 | 부분 | OPS-02, DX-02 | 부분 실행 증거: V11/V16 — registry and generated types |
@@ -368,6 +368,13 @@ Backend Code Reduction은 동일 기능·검증 수준의 기존 구현과 AIP �
 RC29 source-specific evidence extends the mapped audit to 69/107 partial evidence rows; 38 remain unverified. All entries are partial, not DONE or current main proof.
 | V29 | `a419584e689be3b727c730c9e3ca11c863c0cf85` | [158365457052](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51267920389/job/158365457052) | database-contracts MySQL/MariaDB, mysql_job_stores_tests | Both engines durable store 12/12 each and auth sessions 6/6 each; MySQL HTTP reads 1/1 and writes 20/20; adoption 3/3; all ten service job/store tests including message handlers and managed file quota pass; whole job success | MySQL served product; MariaDB store/fence/auth fixtures only; no full MariaDB product-support claim. |
 | V30 | `a419584e689be3b727c730c9e3ca11c863c0cf85` | [158365456867](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51267920389/job/158365456867) | worker-jobs-linux; triggers.rs | Whole job success; signed webhook/schedule test passes with additional trusted FAILED journal and exact MISSING_TARGET assertion, Node/Python; Bubblewrap isolation 22/22 | Collection job_data test not selected in this workflow; full core blocked on formatting. |
+
+| V31 | `d55d1bb93ab454ea32329a04e129662ad705ca86` | [158372294271](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51270011602/job/158372294271) | worker external compensation tests | rollback_undoes_compensable_steps_newest_first_and_logs_each_stage; failed_immediate_compensation_survives_rollback_and_is_not_repeated; an_unknown_commit_keeps_the_effects_and_says_so; without_a_saga_log_a_compensable_effect_does_not_happen | Host/saga tests, not real payment/refund provider. |
+| V32 | `d55d1bb93ab454ea32329a04e129662ad705ca86` | [158372294271](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51270011602/job/158372294271) | durable store, schedule and trigger tests | initial_delay_defers_first_claim; delayed_message_is_not_claimed_early; uses_the_configured_zone_and_dst_rules; schedule_misfire_survives_a_local_date_rollback; schedules_and_signed_webhooks_run_jobs_as_the_bound_service_principal | Executed scheduler and DB fixture; restart/multi-instance scenario needs exact acceptance comparison. |
+| V33 | `d55d1bb93ab454ea32329a04e129662ad705ca86` | [158372294271](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51270011602/job/158372294271) | workflow_plan | fan_out_then_join_respects_capacity_and_success_dependencies; failure_blocks_descendants_but_unknown_does_not_become_failure; collection_and_agent_evidence_join_requires_confirmed_completion_after_restart; graph_limits_accept_exact_bounds_and_reject_one_extra_edge | Planner tests; not executed distributed DAG or days-long workflow. |
+| V34 | `d55d1bb93ab454ea32329a04e129662ad705ca86` | [158372294271](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51270011602/job/158372294271) | managed file store and live service tests | managed_file_rejects_oversize_and_invalid_metadata; managed_file_round_trip_uses_opaque_handle_and_owner_scope; managed_files_enforce_total_quota_and_reclaim_expired_content; managed_file_mount_serves_owner_bucket_bytes_with_private_headers_and_rechecks_revocation | No MIME sniffing, archive bomb, malware scanner or cloud provider proof. |
+| V35 | `d55d1bb93ab454ea32329a04e129662ad705ca86` | [158372294271](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51270011602/job/158372294271) | live PG realtime tests | a_subscriber_gets_a_snapshot_then_a_changed_result_after_a_write_and_nothing_for_invisible_or_identical_results; a_websocket_subscriber_gets_the_same_snapshot_and_changes; a_write_made_by_a_durable_job_wakes_a_subscription_too; sse_and_websocket_replay_the_same_owner_scoped_event; a_malformed_or_overreaching_data_subscription_is_refused_before_any_data_is_sent | Server fixture; full TS/Python reconnect, channel membership and resume acceptance remains separate. |
+| V36 | `d55d1bb93ab454ea32329a04e129662ad705ca86` | [158372294271](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51270011602/job/158372294271) | local catalog, SDK and infrastructure descriptor tests | local_catalog_excludes_internal_actions_and_uses_sdk_fingerprint; write_and_aggregate_catalog_tracks_declared_members_and_nested_changes; operation_contracts_are_typed_discoverable_and_exclude_private_policy_and_implementation; catalog_describes_runtime_choices_without_host_paths_or_environment | Local author catalog and bounded HTTP discovery are distinct; no claim that all capabilities are discoverable at runtime. |
 
 ## 5. 진행·증거 장부
 
@@ -1352,3 +1359,7 @@ RC30: [DB job 158365457052](https://github.com/winterholic/Application-Intent-Pr
 - **DX-05 DONE**: `required_definition_type_errors_fail_with_development_checks_off_or_on`, `all_five_forms_default_to_off_and_preserve_v1_and_v5_outputs`, `raw_read_rejections_are_identical_with_development_checks_off_or_on`, `service_check_rejects_the_caller_filter_count_oracle_with_or_without_dev_checks`, `plan::cost_tests::cost_overflow_cannot_wrap_or_saturate_into_an_allowed_budget` 성공. 5개 작성 형식의 facts/TS 계약 동일, 8개 raw read 거절 사례(devChecks on/off) 및 runtime devChecks 옵션 거절, 필수 보안 검사의 우회 불가, 비용 추정과 costMeasured:false 및 실제 실행 여부 구분. 기존 의도적 public count 정책의 변경은 SEC-01 별도 결정으로 유지. 개발 조언의 전체 보안 보장이나 런타임 비용 실측으로 과장하지 않는다.
 
 **29/126 DONE (23.02%), 93 IN_PROGRESS, 4 BLOCKED_DECISION.** RC33은 `b6e1d3a59c495b2a364023bc74a9f21baa1864ac`를 검증 중이며 이 문서-only 수용 변경은 새 런타임 검증 대상과 구분한다. RELEASE_BLOCKED 유지.
+
+### 2026-12-24 미연결 실행 증거 추가 대조
+
+V31–V36는 RC31 Core에서 실제 통과한 개별 test target의 근거다. 전체 Core는 다른 네 target 실패로 nonzero였다. 12개 감사 행의 미검증 상태를 부분 실행 증거로 갱신하여 81/107(75.70%) 확보, 26개 미검증. DAG·보상·파일·실시간·발견 기능의 미충족 조건은 해당 근거 행에 명시했으며 DONE으로 승격하지 않는다. JOB-08의 store redrive/DLQ/unknown 효과는 통과했으나 operator CLI의 corrected fixture는 RC33 결과 대기; EXEC-08은 write HTTP와 durable job_data의 실제 통과 및 read 경로의 공통 rejection source 확인, read rejection HTTP 증거 추가 필요. OPS-05는 PG adoption과 MySQL 3/3 확인, 모든 외부 schema 수용 범위 대조 필요. **29/126 DONE, 93 IN_PROGRESS, 4 BLOCKED_DECISION.** RC33 [51580236477](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51580236477) 실행 SHA `b6e1d3a59c495b2a364023bc74a9f21baa1864ac` 기준 14 success, 7 running, 2 queued, 1 permitted skip, 0 failures at observation. 문서 갱신은 CI 재실행하지 않는다. RELEASE_BLOCKED 유지.
