@@ -1,0 +1,32 @@
+// Fictitious bounded time-series read only, no financial data/trading/provider.
+resource Member { fields { id: Id } }
+actor Member
+access ownerAggregate(a: Member) = true
+resource Reading {
+ fields { id: Id; owner: Member; symbol: Text(1..30); title: Text(1..80); day: Date; observedAt: Time; value: Decimal(12,2); privateNote: Text(1..80) }
+ rows read when owner = actor
+ expose read {
+  select id, symbol, title, day, observedAt, value
+  filter id.eq, symbol.eq, symbol.prefix, title.contains, day.gte, day.lte, observedAt.gte, observedAt.lte, value.gte
+  sort observedAt, day, id
+  budget { rows 500; depth 1; deadline 2s; cost 1000; offset 10000; cursor }
+ }
+ aggregate total: Decimal(18,2) {
+  source Reading
+  sourceAccess ownerAggregate(actor)
+  where owner = actor
+  callerFilter read
+  rowOutput none
+  release sum(value)
+ }
+ aggregate count: Int {
+  source Reading
+  sourceAccess ownerAggregate(actor)
+  where owner = actor
+  callerFilter read
+  rowOutput none
+  release count
+ }
+ expose aggregate total
+ expose aggregate count
+}
