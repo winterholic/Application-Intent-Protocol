@@ -507,3 +507,107 @@ async fn invalid_jsonb_payload_does_not_poison_queue_or_consume_key() {
     assert_eq!(lease.deliveries, 1);
     assert!(store.ack(&db.client, &lease).await.unwrap());
 }
+
+#[tokio::test]
+async fn consumer_reconnect_redelivers_unacked_message_and_requires_application_dedupe_without_global_order() {
+    let db = Db::new().await;
+    let producer = db.store();
+    let consumer = db.store();
+    // An application-owned fixture receipt is not part of MessageStore.
+    // It models the consumer's explicit idempotency responsibility.
+    db.client
+        .batch_execute(&format!("CREATE TABLE {}.fixture_consumer_receipts(message_id uuid PRIMARY KEY, sequence int NOT NULL)", db.schema))
+        .await
+        .unwrap();
+    let receipt_sql = format!(
+        "INSERT INTO {}.fixture_consumer_receipts(message_id,sequence) VALUES($1::text::uuid,$2) ON CONFLICT(message_id) DO NOTHING",
+        db.schema
+    );
+    let queue = "fixture-delivery";
+    let first = producer.enqueue(&db.client, message(queue, "a", json!({"sequence":1}))).await.unwrap();
+    let mut old_connection = Db::second_client().await;
+    let first_lease = consumer.claim(&old_connection, OWNER, queue, "consumer-before", 30_000).await.unwrap().unwrap();
+    assert_eq!(first_lease.id, first.id);
+    assert_eq!(first_lease.deliveries, 1);
+    // Persist the synthetic business receipt in a separate application transaction,
+    // then lose the consumer connection before it can acknowledge the message.
+    let tx = old_connection.transaction().await.unwrap();
+    assert_eq!(tx.execute(&receipt_sql, &[&first.id, &1]).await.unwrap(), 1);
+    tx.commit().await.unwrap();
+    drop(old_connection);
+
+    let later = producer.enqueue(&db.client, message(queue, "b", json!({"sequence":2}))).await.unwrap();
+    let mut poison_input = message(queue, "poison", json!({"sequence":3}));
+    poison_input.max_deliveries = 2;
+    let poison = producer.enqueue(&db.client, poison_input).await.unwrap();
+    let healthy = producer.enqueue(&db.client, message(queue, "c", json!({"sequence":4}))).await.unwrap();
+    let mut reconnected = Db::second_client().await;
+
+    let later_lease = consumer.claim(&reconnected, OWNER, queue, "consumer-after", 30_000).await.unwrap().unwrap();
+    assert_eq!(later_lease.id, later.id);
+    assert_eq!(reconnected.execute(&receipt_sql, &[&later.id, &2]).await.unwrap(), 1);
+    assert!(consumer.ack(&reconnected, &later_lease).await.unwrap());
+    let poison_lease = consumer.claim(&reconnected, OWNER, queue, "consumer-after", 30_000).await.unwrap().unwrap();
+    assert_eq!(poison_lease.id, poison.id);
+    assert!(consumer.nack_after(&reconnected, &poison_lease, "FIXTURE_POISON", 30_000).await.unwrap());
+    let healthy_lease = consumer.claim(&reconnected, OWNER, queue, "consumer-after", 30_000).await.unwrap().unwrap();
+    assert_eq!(healthy_lease.id, healthy.id);
+    assert_eq!(reconnected.execute(&receipt_sql, &[&healthy.id, &4]).await.unwrap(), 1);
+    assert!(consumer.ack(&reconnected, &healthy_lease).await.unwrap());
+    assert!(consumer.claim(&reconnected, OWNER, queue, "consumer-after", 30_000).await.unwrap().is_none());
+
+    // Deterministic lease-clock fault injection in this disposable schema only:
+    // advance the expired lease boundary after subsequent messages have settled.
+    db.client
+        .execute(&format!("UPDATE {}.aip_messages SET lease_until=clock_timestamp()-interval '1 second' WHERE id::text=$1", db.schema), &[&first.id])
+        .await
+        .unwrap();
+    assert!(!consumer.ack(&reconnected, &first_lease).await.unwrap());
+    let redelivery = consumer.claim(&reconnected, OWNER, queue, "consumer-after", 30_000).await.unwrap().unwrap();
+    assert_eq!(redelivery.id, first.id);
+    assert_eq!(redelivery.payload, first_lease.payload);
+    assert_eq!(redelivery.deliveries, 2);
+    assert!(redelivery.epoch > first_lease.epoch);
+    assert_ne!(redelivery.token, first_lease.token);
+    assert!(!consumer.ack(&reconnected, &first_lease).await.unwrap());
+    assert!(!consumer.nack_after(&reconnected, &first_lease, "STALE", 0).await.unwrap());
+    // The app chooses to dedupe under its own unique message ID; the Store still
+    // genuinely delivered the message twice, and no exactly-once claim follows.
+    let tx = reconnected.transaction().await.unwrap();
+    assert_eq!(tx.execute(&receipt_sql, &[&redelivery.id, &1]).await.unwrap(), 0);
+    assert!(consumer.ack(&tx, &redelivery).await.unwrap());
+    tx.commit().await.unwrap();
+    assert!(!consumer.ack(&reconnected, &redelivery).await.unwrap());
+
+    // Advance the separate poison retry boundary, then verify terminal refusal
+    // without blocking the later healthy events. No external broker is involved.
+    db.client
+        .execute(&format!("UPDATE {}.aip_messages SET available_at=clock_timestamp() WHERE id::text=$1", db.schema), &[&poison.id])
+        .await
+        .unwrap();
+    let poison_retry = consumer.claim(&reconnected, OWNER, queue, "consumer-after", 30_000).await.unwrap().unwrap();
+    assert_eq!(poison_retry.id, poison.id);
+    assert_eq!(poison_retry.deliveries, 2);
+    assert!(consumer.nack_after(&reconnected, &poison_retry, "FIXTURE_POISON", 0).await.unwrap());
+    assert!(!consumer.ack(&reconnected, &poison_retry).await.unwrap());
+    let dead = consumer.dead_letters(&reconnected, OWNER, queue, 10).await.unwrap();
+    assert_eq!(dead.len(), 1);
+    assert_eq!(dead[0].id, poison.id);
+    assert_eq!(dead[0].last_error.as_deref(), Some("FIXTURE_POISON"));
+    assert!(consumer.claim(&reconnected, OWNER, queue, "consumer-after", 30_000).await.unwrap().is_none());
+
+    let receipts: Vec<(String, i32)> = db
+        .client
+        .query(&format!("SELECT message_id::text,sequence FROM {}.fixture_consumer_receipts ORDER BY sequence", db.schema), &[])
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| (row.get(0), row.get(1)))
+        .collect();
+    assert_eq!(receipts, [(first.id.clone(), 1), (later.id.clone(), 2), (healthy.id.clone(), 4)]);
+    for (input, expected_state, expected_deliveries) in [(first, "ACKED", 2), (later, "ACKED", 1), (poison, "DEAD", 2), (healthy, "ACKED", 1)] {
+        let row =
+            db.client.query_one(&format!("SELECT state,deliveries FROM {}.aip_messages WHERE id::text=$1", db.schema), &[&input.id]).await.unwrap();
+        assert_eq!((row.get::<_, String>(0).as_str(), row.get::<_, i32>(1)), (expected_state, expected_deliveries));
+    }
+}

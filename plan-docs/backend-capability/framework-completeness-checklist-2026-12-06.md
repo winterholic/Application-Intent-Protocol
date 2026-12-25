@@ -128,14 +128,14 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [ ] **JOB-06 [P1] Saga·보상 [IN_PROGRESS]** — 확장 직접 구현을 비교하여 재사용 가능한 보상 계약 도출. **수용:** 결제 실패/재고 복구/중복 보상/보상 실패를 안전하게 복구.
 - [ ] **JOB-07 [P0] 외부 효과 대사 [IN_PROGRESS]** — RUN-10/11 연결; provider idempotency key/status/reconciliation 및 unknown 분리. **수용:** 전송 전후 disconnect/ACK 유실; 불명 mutation 자동 재전송 금지.
 - [x] **JOB-08 [P1] Retry·DLQ 운영 [DONE]** — 현재 retry/backoff/jobs list/retry 및 outbox poison 경계 검증. **수용:** 독립 topic 진행, 실패 재처리/격리, unknown 효과 보호.
-- [ ] **JOB-09 [P2] 스케줄 고도화 [IN_PROGRESS]** — cron/timezone/DST/misfire/긴 지연·중복 방지 정책. **수용:** 다중 instance 및 재시작·시계 변화.
-- [ ] **JOB-10 [P1] 이벤트 전달 계약 [IN_PROGRESS]** — outbox/event/message handler의 순서·at-least-once·consumer dedupe·retention. **수용:** 중복/순서 역전/poison/재연결 시험; exactly-once 과장 금지.
+- [x] **JOB-09 [P2] 스케줄 고도화 [DONE]** — cron/timezone/DST/misfire/긴 지연·중복 방지 정책. **수용:** 다중 instance 및 재시작·시계 변화.
+- [x] **JOB-10 [P1] 이벤트 전달 계약 [DONE]** — outbox/event/message handler의 순서·at-least-once·consumer dedupe·retention. **수용:** 중복/순서 역전/poison/재연결 시험; exactly-once 과장 금지.
 - [ ] **JOB-11 [P2] Kafka/RabbitMQ 정식 경로 [IN_PROGRESS]** — 기존 external-brokers feature 재사용·패키징·인증·운영 검증. **수용:** 실 broker 및 restart/redelivery/DLQ, 지원 범위 승인 전 표기 구분.
 - [ ] **JOB-12 [P2] 분산 Job 운영 [IN_PROGRESS]** — priority/queue routing/worker pool/tenant fairness 및 수평 확장. **수용:** 다중 worker lease 경쟁/고장/자원 고갈 및 지표.
 
 ### HTTP. HTTP·외부 연동 (12개)
 
-- [ ] **HTTP-01 [P1] Ingress adapter [IN_PROGRESS]** — 기존 고정 AIP protocol 유지, 외부 REST route/method/path/query/header 매핑 대안. **수용:** 기존 클라이언트 계약을 보존하며 정책·validation·budget·journal 통과.
+- [x] **HTTP-01 [P1] Ingress adapter [DONE]** — 기존 고정 AIP protocol 유지, 외부 REST route/method/path/query/header 매핑 대안. **수용:** 기존 클라이언트 계약을 보존하며 정책·validation·budget·journal 통과.
 - [ ] **HTTP-02 [P1] 응답 adapter [IN_PROGRESS]** — status/header/content-type/typed JSON 및 오류 mapping. **수용:** FastAPI/NestJS식 호환 응답 사례, 민감 header·오류 누출 금지.
 - [ ] **HTTP-03 [P1] Multipart·binary 처리 [IN_PROGRESS]** — 관리형 파일 API 재사용, form metadata/streaming binary 안전한 매핑. **수용:** 크기·MIME·중단·quota·임시 파일 회수.
 - [ ] **HTTP-04 [P1] Outbound streaming [IN_PROGRESS]** — 관리형 HTTP의 JSON 1MiB 제한과 별도 stream capability 검토. **수용:** chunk backpressure, timeout/cancel, SSRF/allowlist 및 quota.
@@ -1578,3 +1578,27 @@ G-01의 각 기존 ID별 최신 소스·테스트 SHA 재판정(26개 historical
 - Compared existing framework hook placement (official FastAPI/Django/Nest/Spring primary docs and exact synthetic source) with current mandatory pipeline. Failure boundary explicit: parser/auth/contract/transaction checks refuse without false commit or audit; durable outcome/replay retained. Optional typed deterministic pure prevalidation or redacted post-commit observation remains DESIGN ONLY and requires specific future need, isolation/ordering/failure/receipt proofs; observer failure must not falsely roll back committed work. No arbitrary hook bypass, current actual custom hook execution, managed worker, SEC05 in-flight race, provider or formal support claim. This closes the bounded alternative assessment, not a generic lifecycle hook feature.
 
 **49/126 DONE (38.89%), 73 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+
+### 2026-12-25 HTTP-01 실제 수용 판정 (bounded local gateway alternative)
+
+**HTTP-01 DONE** — 원래 행의 고정 AIP protocol 유지와 외부 REST route/method/path/query/header mapping 대안 검토 및 기존 client 정책·validation·budget·journal 보존에 한정한다. [실제 local gateway fixture](http01-ingress-fixture/RESULT.md), [test-only bridge](http01-ingress-fixture/bridge.py). Actual exact cd1 native and four exact current SDK source pins, PG17.12 isolated synthetic same SaaS. This is original option-A external application gateway sample, not a new product/API route or production deployment.
+- Actual32/32 independent native assertions: 29 gateway calls, 17 native forwards (7 success/masked reads/write/replay, 10 native refusal), 12 local syntax refusals with zero upstream; direct existing SDK and corresponding gateway retained contract and data. Fixed GET/PATCH path, query/header mapping, omitted vs explicit null, no wrapper auth/synthesized fingerprint/key/actor, no redirect or auto retry. Native actor, scope, contract, bounds, version and altered-key-content refusals preserved; HTTP200 native JSON errors preserved.
+- Two legitimate actual mutations and gateway→SDK / SDK→gateway replay same principal/key/request; exactly two native receipts and two before/after business audits. Other30/30 whole business/receipt/audit snapshots unchanged. Portable route mapping 4 positive +22 refusal tests. Local fixture not hardened/deployed; generic server route/path precedence, real provider/worker/production TLS/auth/limits remain separate. Existing formal fixed API support unchanged.
+
+**50/126 DONE (39.68%), 72 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+
+### 2026-12-25 JOB-09 실제 수용 판정 (bounded schedule and durable Store primitives)
+
+**JOB-09 DONE** — 원래 cron/timezone/DST/misfire/긴 지연·중복 방지 정책, 다중 instance·재시작·시계 변화 수용을 기존 정확한 scheduler clock/key/Store primitives 테스트에 한정한다. [실제 schedule/due 및 두 프로세스 durable Store](job09-schedule-store-native-2026-12-25.md). Exact accepted cd1 source linked immutable actual compiled library. Original unmodified calendar8/8 and due-slot3/3, actual fixed UTC/local clock examples incl leap-century, DST gap/fold, midnight rollback, grace and coalescing stable key. No host clock changes.
+- New config/store 3 methods 34 assertions and independent real SQL14/14. Actual two connections simultaneous same slot enqueue one stable ID, changed input conflict; real two separate processes same local PG through service restart boundary, claim one winner, stable same-key replay after completion, actual DB clock 5s delay initially not claimed then claim,24h accepted and >24h refused; exact final three rows, two succeeded synthetic direct finish, one long queued, attempts/epochs1/1/0. This tests persistence primitives and existing initial delay independently, not a live configured scheduler dispatch.
+- Exact current call-path maintenance/fire_schedules→due_slot_at + schedule_key→service guard/authorization→same Store::enqueue, supervisor same Store::claim source correspondence only. Actual configured scheduler tick authorization and managed worker completion/cross-adapter runtime not executed; no ubiquitous recurring guarantees. Bounded existing schedule policy and durable substrate verified, no new advanced scheduler/support change.
+
+**51/126 DONE (40.48%), 71 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+
+### 2026-12-25 JOB-10 실제 수용 판정 (bounded at-least-once delivery contract)
+
+**JOB-10 DONE** — 원래 outbox/event/message handler 순서·at-least-once·consumer dedupe·retention contract, duplicate/out-of-order/poison/reconnect 수용을 실제 durable primitives 한정으로 검증했다. [현재 actual MessageStore combined redelivery test](job10-message-delivery-native-2026-12-25.md), [owner event actual Store](app07-owner-event-store-native-2026-12-25.md), 기존 JOB08 actual topic/quarantine/receipt evidence 별도.
+- Exact current native PostgreSQL MessageStore baseline23/23; additive candidate24/24, focused repeat1/1; actual app-owned synthetic dedupe receipt commit then DB consumer connection disconnect before ACK (ACK not sent). Later healthy messages settle first, poison same queue backs off then DLQ; expired claim redelivery same ID/payload delivery2 new epoch/token, stale ACK/NACK and repeated ACK refused. App fixture unique receipt suppresses repeat effect, active ACK commits; exact three app receipts and queue states ACKED2/ACKED1/DEAD2/ACKED1. Lease/deadline advancement was deterministic own fixture, not live external broker time.
+- Actual owner event Store baseline19/19 candidate20/20, concurrent distinct append order/cursor dedupe/owner separation/bounded replay/reconnected DB consumer and retention expiry; earlier exact JOB08 topic quarantine/redrive separate. Explicit at-least-once means actual redelivery occurs; application-owned dedupe is not automatic exactly-once. No guarantee of global ordering. Actual managed handler/worker, full E2E external outbox/provider or network reconnect/dead-letter integration remain separate and NOT_RUN. No support/release expansion.
+
+**52/126 DONE (41.27%), 70 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
