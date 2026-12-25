@@ -1278,3 +1278,190 @@ mod outbound_boundary_tests {
         assert_eq!(seen, ["GET /original HTTP/1.1"]);
     }
 }
+
+// Independent HTTP-04 tests; production module bytes above are unchanged.
+#[cfg(test)]
+mod outbound_terminal_boundary_tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::thread;
+
+    fn listen() -> (SocketAddr, TcpListener) {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        l.set_nonblocking(true).unwrap();
+        (addr,l)
+    }
+    fn accept(l:&TcpListener) -> TcpStream {
+        let deadline=Instant::now()+Duration::from_secs(5);
+        loop {
+            match l.accept() {
+                Ok((mut s,addr)) => {
+                    assert!(addr.ip().is_loopback());
+                    s.set_nonblocking(false).unwrap();
+                    s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+                    s.set_write_timeout(Some(Duration::from_secs(3))).unwrap();
+                    // One exact JSON request, bounded local fixture reader.
+                    let mut buf=Vec::new();let mut tmp=[0_u8;4096];
+                    loop {
+                        let n=s.read(&mut tmp).unwrap();assert!(n>0);
+                        buf.extend_from_slice(&tmp[..n]);assert!(buf.len()<16*1024);
+                        if let Some(i)=buf.windows(4).position(|v|v==b"\r\n\r\n") {
+                            let header=std::str::from_utf8(&buf[..i]).unwrap();
+                            assert!(header.starts_with("POST /fixture HTTP/1.1\r\n"));
+                            let len=header.lines().find_map(|line|line.split_once(':').filter(|(k,_)|k.eq_ignore_ascii_case("Content-Length")).map(|(_,v)|v.trim().parse::<usize>().unwrap())).unwrap();
+                            if buf.len()>=i+4+len {
+                                assert_eq!(serde_json::from_slice::<Value>(&buf[i+4..i+4+len]).unwrap(),serde_json::json!({"q":"fixture"}));
+                                return s;
+                            }
+                        }
+                    }
+                }
+                Err(e) if e.kind()==std::io::ErrorKind::WouldBlock && Instant::now()<deadline => thread::sleep(Duration::from_millis(5)),
+                Err(e)=>panic!("fixture accept: {e}"),
+            }
+        }
+    }
+    fn broker(addr:SocketAddr, cap:usize, timeout:Duration)->Broker {
+        Broker::new(vec![EndpointConfig {
+            name:"synthetic".into(),url:format!("http://{addr}/fixture"),method:"POST".into(),timeout,
+            max_request_bytes:128,max_response_bytes:cap,secret_header:None,resolved:vec![addr],
+            allow_loopback:true,allow_private_networks:false,circuit_breaker:None,oauth:None,query:None
+        }]).unwrap()
+    }
+    fn headers(s:&mut TcpStream) {
+        s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n").unwrap();
+    }
+    fn chunk(s:&mut TcpStream,data:&[u8]) {
+        assert!(!data.is_empty());
+        write!(s,"{:x}\r\n",data.len()).unwrap();s.write_all(data).unwrap();s.write_all(b"\r\n").unwrap();s.flush().unwrap();
+    }
+    fn finish(s:&mut TcpStream) {s.write_all(b"0\r\n\r\n").unwrap();s.flush().unwrap();}
+    fn closed(s:&mut TcpStream) {
+        let mut b=[0_u8;1];
+        match s.read(&mut b) {
+            Ok(0)=>(),
+            Err(e) if matches!(e.kind(),std::io::ErrorKind::ConnectionReset|std::io::ErrorKind::BrokenPipe)=>(),
+            other=>panic!("expected prompt peer close/drop, got {other:?}"),
+        }
+    }
+    fn input()->Value {serde_json::json!({"q":"fixture"})}
+    async fn one(b:&Broker)->Result<IntegrationResponse,Error>{b.call("synthetic",&input()).await}
+    fn assert_single_request(l:TcpListener) {
+        thread::sleep(Duration::from_millis(50));assert_eq!(l.accept().unwrap_err().kind(),std::io::ErrorKind::WouldBlock,"no retry or extra provider attempt");
+    }
+
+    #[tokio::test]
+    async fn complete_json_in_fragments_is_not_exposed_before_chunked_terminal() {
+        let (a,l)=listen();
+        let (ready,seen)=tokio::sync::oneshot::channel();
+        let (release,wait)=std::sync::mpsc::channel();
+        let server=thread::spawn(move||{
+            let mut s=accept(&l);headers(&mut s);
+            let bytes="{\"text\":\"가😀\"}".as_bytes();
+            for part in bytes.chunks(2){chunk(&mut s,part);}
+            ready.send(()).unwrap();
+            wait.recv_timeout(Duration::from_secs(3)).unwrap();
+            finish(&mut s);
+            drop(s);assert_single_request(l);
+        });
+        let b=Arc::new(broker(a,128,Duration::from_secs(2)));let running=b.clone();
+        let mut task=tokio::spawn(async move{one(&running).await});
+        tokio::time::timeout(Duration::from_secs(2),seen).await.unwrap().unwrap();
+        assert!(tokio::time::timeout(Duration::from_millis(100),&mut task).await.is_err(),"even valid complete JSON waits for HTTP terminal");
+        release.send(()).unwrap();
+        let result=tokio::time::timeout(Duration::from_secs(2),task).await.unwrap().unwrap().unwrap();
+        assert_eq!(result.body,serde_json::json!({"text":"가😀"}));assert_eq!(result.status,200);
+        tokio::task::spawn_blocking(move || server.join().unwrap()).await.unwrap();
+        println!("fragmented UTF-8 complete JSON withheld until final chunk; exactly one POST");
+    }
+
+    #[tokio::test]
+    async fn actual_global_one_mib_json_limit_accepts_exact_and_closes_on_one_more() {
+        for extra in [0usize,1] {
+            let (a,l)=listen();
+            let server=thread::spawn(move||{
+                let mut s=accept(&l);headers(&mut s);
+                let mut value=vec![b'x';MAX_BODY_BYTES+extra];value[0]=b'"';let len=value.len();value[len-1]=b'"';
+                for bytes in value.chunks(16384){chunk(&mut s,bytes);}
+                if extra==0 {finish(&mut s);}else{closed(&mut s);}
+                drop(s);assert_single_request(l);
+            });
+            let b=broker(a,MAX_BODY_BYTES,Duration::from_secs(3));
+            let result=tokio::time::timeout(Duration::from_secs(4),one(&b)).await.unwrap();
+            if extra==0{assert_eq!(result.unwrap().body.as_str().unwrap().len(),MAX_BODY_BYTES-2);}
+            else{assert_eq!(result.unwrap_err(),Error::ResponseTooLarge);}
+            tokio::task::spawn_blocking(move || server.join().unwrap()).await.unwrap();
+        }
+        println!("actual decoded bytes 1048576 accepted, 1048577 rejected before terminal; peer closed");
+    }
+
+    #[tokio::test]
+    async fn oversized_declared_length_refuses_before_body_and_closes_peer() {
+        let(a,l)=listen();
+        let server=thread::spawn(move||{
+            let mut s=accept(&l);
+            write!(s,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n",MAX_BODY_BYTES+1).unwrap();
+            s.flush().unwrap();closed(&mut s);drop(s);assert_single_request(l);
+        });
+        let b=broker(a,MAX_BODY_BYTES,Duration::from_secs(2));
+        assert_eq!(tokio::time::timeout(Duration::from_secs(1),one(&b)).await.unwrap().unwrap_err(),Error::ResponseTooLarge);
+        tokio::task::spawn_blocking(move || server.join().unwrap()).await.unwrap();
+        println!("declared oversized response rejected without waiting for body");
+    }
+
+    #[tokio::test]
+    async fn stalled_after_valid_json_times_out_without_terminal_success_and_closes_peer() {
+        let(a,l)=listen();
+        let server=thread::spawn(move||{
+            let mut s=accept(&l);headers(&mut s);chunk(&mut s,b"{\"ok\":true}");closed(&mut s);drop(s);assert_single_request(l);
+        });
+        let b=broker(a,128,Duration::from_millis(300));
+        let t=Instant::now();
+        let err=tokio::time::timeout(Duration::from_secs(2),one(&b)).await.unwrap().unwrap_err();
+        assert_eq!(err,Error::Transport("HTTP transport failed".into()));
+        assert!(t.elapsed()>=Duration::from_millis(200));
+        tokio::task::spawn_blocking(move || server.join().unwrap()).await.unwrap();
+        println!("stalled terminal timed out after dispatch as uncertain transport, peer closed");
+    }
+
+    #[tokio::test]
+    async fn aborting_inflight_broker_future_releases_socket_and_allows_explicit_followup() {
+        let(a,l)=listen();
+        let (ready,seen)=tokio::sync::oneshot::channel();
+        let (closed_tx,closed_rx)=tokio::sync::oneshot::channel();
+        let server=thread::spawn(move||{
+            let mut s=accept(&l);headers(&mut s);chunk(&mut s,b"{\"result\":1}");
+            ready.send(()).unwrap();closed(&mut s);drop(s);closed_tx.send(()).unwrap();
+            let mut s=accept(&l);headers(&mut s);chunk(&mut s,b"{\"result\":2}");finish(&mut s);drop(s);assert_single_request(l);
+        });
+        let b=Arc::new(broker(a,128,Duration::from_secs(3)));let running=b.clone();
+        let task=tokio::spawn(async move{one(&running).await});
+        tokio::time::timeout(Duration::from_secs(2),seen).await.unwrap().unwrap();task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        tokio::time::timeout(Duration::from_secs(2),closed_rx).await.unwrap().unwrap();
+        assert_eq!(tokio::time::timeout(Duration::from_secs(2),one(&b)).await.unwrap().unwrap().body,serde_json::json!({"result":2}));
+        tokio::task::spawn_blocking(move || server.join().unwrap()).await.unwrap();
+        println!("aborted broker future closed first connection; exactly one explicit follow-up POST succeeded");
+    }
+
+    #[tokio::test]
+    async fn truncated_or_sse_provider_payload_is_never_a_json_success() {
+        for mode in ["chunk","fixed","sse"] {
+            let(a,l)=listen();
+            let server=thread::spawn(move||{
+                let mut s=accept(&l);
+                if mode=="chunk"{headers(&mut s);chunk(&mut s,b"{\"ok\":true}");}
+                else if mode=="fixed"{s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 50\r\nConnection: close\r\n\r\n{\"ok\":true}").unwrap();}
+                else{let data=b"event: token\ndata: {\"text\":\"partial\"}\n\nevent: end\ndata: {}\n\n";write!(s,"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",data.len()).unwrap();s.write_all(data).unwrap();}
+                s.flush().unwrap();drop(s);assert_single_request(l);
+            });
+            let b=broker(a,128,Duration::from_secs(2));
+            let err=one(&b).await.unwrap_err();
+            assert_eq!(err,if mode=="sse"{Error::InvalidJsonResponse}else{Error::Transport("HTTP transport failed".into())});
+            tokio::task::spawn_blocking(move || server.join().unwrap()).await.unwrap();
+        }
+        println!("fixed/chunk truncated valid prefix and actual SSE event data do not settle JSON response");
+    }
+}
