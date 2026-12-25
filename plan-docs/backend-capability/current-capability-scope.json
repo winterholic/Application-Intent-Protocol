@@ -1,11 +1,11 @@
 {
-  "base": "eebed503cea0d0c0e705e2223def1820eaefd445",
-  "tree": "bf8aea2cbc628d9a4276fd09d96cb0a853c5ac97",
-  "source": "review-only scope sidecar",
+  "base": "0847a4522ad636d79d047750b722f623b53ce24a",
+  "tree": "5b65d7e5ec5f92c1a05bcfd8cdda0841f0f3b2f2",
+  "source": "review-only scope sidecar; 107-row dispositions retained from eebed503cea0d0c0e705e2223def1820eaefd445; bounded refresh of actual OPS-05 acceptance and G-03 executable product/PoC classification guard; prospective canonical WBS accepted with its exact CHECK pin in the same change relative to the stated pre-change base/tree, not a new full runtime audit",
   "sources": {
     "CHECK": {
       "path": "plan-docs/backend-capability/framework-completeness-checklist-2026-12-06.md",
-      "blob": "9cb94d9d57b4ccc9ace733135ad437d237def4f6"
+      "blob": "476cb6e62660d9fbfaec0925aa2edb9cee759f4b"
     },
     "MATRIX": {
       "path": "plan-docs/backend-capability/capability-matrix.csv",
@@ -106,6 +106,10 @@
     "MATRIX_MD": {
       "path": "plan-docs/backend-capability/capability-matrix.md",
       "blob": "b24b78dc8f75203366261bcf99f4880004dd4546"
+    },
+    "OPS05": {
+      "path": "plan-docs/backend-capability/ops05-external-shared-uuid-native-2026-12-25.md",
+      "blob": "830900d5ed96d8dd418b1e8a908741de0c7dbfb3"
     }
   },
   "rows": [
@@ -442,8 +446,8 @@
         "L1"
       ],
       "classification": "BOUNDED_EXECUTED",
-      "currentScope": "PG migration restore V12/20 + OPS03; MySQL adoption/fence V29",
-      "limitations": "MariaDB service adoption denied, online compatibility window unproved",
+      "currentScope": "PG migration restore V12/20 + OPS03; actual OPS05 PG17 external shared-UUID adoption, concurrent preservation, post-adoption installed TS/Python caller scope and COMMIT-loss replay; RC33 MySQL8.4 feature adoption 3/3 with relevant paths unchanged",
+      "limitations": "MariaDB service adoption denied; no current MySQL binary rerun or full SDK/worker/provider parity; product resumable chunk and old/new AIP runtime compatibility window unproved",
       "adapters": {
         "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
         "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
@@ -466,7 +470,8 @@
         "LIMIT",
         "SDK",
         "MYSQL",
-        "OPS03"
+        "OPS03",
+        "OPS05"
       ],
       "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
     },

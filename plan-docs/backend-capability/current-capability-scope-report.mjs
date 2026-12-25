@@ -49,7 +49,8 @@ const expectedSourcePaths = Object.freeze({
   "PYJSON": "plan-docs/backend-capability/python-sdk-native-admission-evidence-2026-12-24.md",
   "NATIVE": "plan-docs/backend-capability/native-security-migration-batch-2026-12-24.md",
   "SEC04REVIEW": "plan-docs/backend-capability/sec04-bounded-reference-acceptance-2026-12-25.md",
-  "MATRIX_MD": "plan-docs/backend-capability/capability-matrix.md"
+  "MATRIX_MD": "plan-docs/backend-capability/capability-matrix.md",
+  "OPS05": "plan-docs/backend-capability/ops05-external-shared-uuid-native-2026-12-25.md"
 });
 
 function canonicalRelativePath(path) {
@@ -143,6 +144,18 @@ export function joinReview(base, review) {
       if (!codes.sdk.has(value)) throw new Error("Invalid SDK scope: "+row.id+"/"+sdk);
       inc(bySdk[sdk],value);
     }
+    // A tool, planner or unverified scope can have source/author evidence,
+    // but cannot inflate the actual runtime/client counters. Excluded generic
+    // scope may still have bounded lower-level paths (e.g. E09 ordering),
+    // which is a distinct disposition rather than a full support claim.
+    if (["UNVERIFIED","CANDIDATE_OR_TOOL_ONLY"].includes(row.classification)) {
+      const actualAdapter = [
+        "ACTUAL_PG17_BOUNDED_PATH","MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL","MARIADB_11_4_STORE_OR_FENCE_ONLY"
+      ].some(value=>Object.values(row.adapters).includes(value));
+      const actualSdk = ["ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT","ACTUAL_SDK_CACHE"]
+        .some(value=>Object.values(row.sdk).includes(value));
+      if (actualAdapter || actualSdk) throw new Error("Non-runtime disposition claims actual product execution: "+row.id);
+    }
     inc(byDisposition,row.classification);
     inc(exclusiveLevelShape,row.levelOfBoundedPath.length===0 ? "NO_LEVEL" : row.levelOfBoundedPath.length===1 ? row.levelOfBoundedPath[0] : "MIXED");
     for(const level of row.levelOfBoundedPath) inc(levelMembership,level);
@@ -150,7 +163,7 @@ export function joinReview(base, review) {
   }
   if (seen.size !== expected.size) throw new Error("Missing one or more current audit IDs");
   return {
-    reviewBase:review.base, reviewTree:review.tree, sources:review.sources,
+    reviewBase:review.base, reviewTree:review.tree, reviewScope:review.source, sources:review.sources,
     canonicalCounts:base.counts,
     // Formal support is a distinct historic audit, not recomputed by this review.
     officialSupportAudit:{source:review.sources.SUP.path, date:"2026-11-21",postgres17Only:true,total:19,supported:11,conditional:7,excluded:1,note:"Current official scope unchanged; this historic support audit is not the 107-row review."},
