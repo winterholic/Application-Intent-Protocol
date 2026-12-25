@@ -435,11 +435,19 @@ export async function readJsonBounded(response: Response, limit: number, signal?
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
+  let parsed: any;
   try {
-    return parseFiniteJson(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    parsed = parseFiniteJson(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {
     throw failure("CLIENT.PROTOCOL_ERROR", "응답 본문이 JSON이 아님", context);
   }
+  // A proxy/error status can carry an AIP refusal, but cannot certify a
+  // successful read, event page or write receipt. Retain header correlation
+  // without trusting a contradictory success envelope.
+  if (parsed?.ok === true && (response.status < 200 || response.status >= 300)) {
+    throw failure("CLIENT.PROTOCOL_ERROR", "HTTP 오류 상태의 성공 응답 거부", context);
+  }
+  return parsed;
 }
 
 /** 빈 문자열은 "토큰 없음"이 아니다. 서버는 이를 세션 오류로 답해 원인이 가려지므로 먼저 이름 붙여 거절한다. */

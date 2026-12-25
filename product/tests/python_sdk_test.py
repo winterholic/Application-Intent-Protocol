@@ -2260,6 +2260,72 @@ class TransportBoundaryTest(unittest.TestCase):
         self.addCleanup(server.shutdown)
         return connect(f"http://127.0.0.1:{server.server_port}", "t1", FP, timeout=2), seen
 
+    def test_real_error_status_success_cannot_settle_read(self):
+        good = {"ok": True, "contractFingerprint": FP, "rows": [{"id": "1"}], "deps": ["Event"]}
+        for status in (401, 429, 502, 307):
+            with self.subTest(status=status):
+                frames = [("redirect-json" if status == 307 else "length", status, good), ("length", 201, good)]
+                client, seen = self._loopback_frames(frames)
+                request = {"read": "Event", "select": ["id"]}
+                with self.assertRaises(AipError) as failure:
+                    client.read(request)
+                self.assertEqual((failure.exception.code, failure.exception.request_id, failure.exception.retry),
+                                 ("CLIENT.PROTOCOL_ERROR", "req_0123456789abcdef01234567", None))
+                self.assertEqual(len(seen), 1)
+                self.assertEqual(client.read(request), good["rows"])
+                self.assertEqual(len(seen), 2)
+                self.assertEqual(frames, [])
+
+    def test_real_error_status_negative_envelopes_keep_wire_diagnostics(self):
+        codes = ((401, "WIRE.UNAUTHENTICATED", "reauthenticate"),
+                 (429, "WIRE.RATE_LIMITED", "later"), (500, "WIRE.INTERNAL", "never"))
+        frames = [("length", status, {"ok": False, "code": code, "retry": retry})
+                  for status, code, retry in codes]
+        client, seen = self._loopback_frames(frames)
+        for _, code, retry in codes:
+            with self.assertRaises(AipError) as failure:
+                client.read({"read": "Event", "select": ["id"]})
+            self.assertEqual((failure.exception.code, failure.exception.retry, failure.exception.request_id),
+                             (code, retry, "req_0123456789abcdef01234567"))
+        self.assertEqual(len(seen), 3)
+        self.assertEqual(frames, [])
+
+    def test_real_error_status_success_never_settles_pending_key(self):
+        good = {"ok": True, "contractFingerprint": FP, "changed": ["1"], "unchanged": [], "tags": ["Event"]}
+        request = {"apply": "Event.mark", "target": {"ids": ["1"]}}
+        for status in (429, 502, 307):
+            with self.subTest(status=status):
+                frames = [("redirect-json" if status == 307 else "length", status, good), ("length", 200, good)]
+                client, seen = self._loopback_frames(frames)
+                with self.assertRaises(WriteUnsettled) as failure:
+                    client.apply(request, key="same-key", retries=0)
+                self.assertEqual((failure.exception.key, failure.exception.request_id),
+                                 ("same-key", "req_0123456789abcdef01234567"))
+                self.assertEqual(client.pending(), ["same-key"])
+                self.assertEqual(len(seen), 1, "no automatic resend")
+                self.assertEqual(client.apply(request, key="same-key", retries=0), {**good, "recovered": True})
+                self.assertEqual(client.pending(), [])
+                self.assertEqual(len(seen), 2)
+                self.assertEqual(seen[0], seen[1])
+                self.assertEqual(frames, [])
+
+    def test_real_error_status_success_default_retries_keep_same_implicit_key_and_body(self):
+        good = {"ok": True, "contractFingerprint": FP, "changed": ["1"], "unchanged": [], "tags": ["Event"]}
+        request = {"apply": "Event.mark", "target": {"ids": ["1"]}}
+        frames = [("length", status, good) for status in (429, 502, 500, 200)]
+        client, seen = self._loopback_frames(frames)
+        with self.assertRaises(WriteUnsettled) as failure:
+            client.apply(request)
+        key = failure.exception.key
+        self.assertTrue(key)
+        self.assertEqual(failure.exception.request_id, "req_0123456789abcdef01234567")
+        self.assertEqual(client.pending(), [key])
+        self.assertEqual(seen, [("/apply", {"request": request, "key": key}, "Bearer t1", FP)] * 3)
+        self.assertEqual(client.apply(request, retries=0), {**good, "recovered": True})
+        self.assertEqual(client.pending(), [])
+        self.assertEqual(seen, [seen[0]] * 4)
+        self.assertEqual(frames, [])
+
     def test_real_managed_file_upload_rejects_oversize_hidden_by_length_override(self):
         class MisreportedBytes(bytes):
             def __len__(self):

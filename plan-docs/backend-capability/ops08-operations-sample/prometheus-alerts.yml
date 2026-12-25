@@ -1,0 +1,23 @@
+groups:
+  - name: aip-investigation-signals
+    rules:
+      - alert: AIPPoolAcquireTimeoutObserved
+        expr: sum(increase(aip_db_pool_operations_total{phase="acquire",result="timeout"}[5m])) > 0
+        labels: {severity: investigation}
+        annotations:
+          summary: "AIP PostgreSQL checkout timeout observed; check DB/pool contention."
+      - alert: AIPTelemetryExportFailureObserved
+        expr: sum(increase(aip_otlp_export_failures_total[5m])) > 0
+        labels: {severity: investigation}
+        annotations:
+          summary: "OTLP batch failures observed; inspect collector and transport."
+      - alert: AIPJobSettlementUnknownObserved
+        expr: sum(increase(aip_job_settlement_events_total{event=~"ack_unknown|abandoned_unknown"}[5m])) > 0
+        labels: {severity: investigation}
+        annotations:
+          summary: "Settlement uncertainty observed; inspect receipt/journal; do not retry with a new key."
+      - alert: AIPScrapeUnavailable
+        expr: up{job="aip"} == 0
+        labels: {severity: investigation}
+        annotations:
+          summary: "Prometheus could not scrape configured AIP target."

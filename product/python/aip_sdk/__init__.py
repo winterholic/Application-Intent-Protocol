@@ -658,7 +658,7 @@ def _read_bounded_response(response: Any) -> bytes:
     return data
 
 
-def _urllib_transport(url: str, headers: dict, body: bytes, timeout: float, *, strict_success: bool = False) -> Any:
+def _urllib_transport(url: str, headers: dict, body: bytes, timeout: float) -> Any:
     _check_url(url)
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
@@ -672,15 +672,15 @@ def _urllib_transport(url: str, headers: dict, body: bytes, timeout: float, *, s
                 raise AipError("CLIENT.PROTOCOL_ERROR", "Service redirect refused", _reply_request_id(error.headers))
             # Non-redirect HTTP errors may carry an ordinary AIP JSON envelope.
             raw = _read_bounded_response(error)
-            if strict_success:
-                # A compatibility operation cannot succeed over HTTP error
-                # status, even if a proxy supplies a JSON success envelope.
-                try:
-                    parsed = json.loads(raw)
-                except (ValueError, TypeError, RecursionError):
-                    parsed = None
-                if isinstance(parsed, dict) and parsed.get("ok") is True:
-                    raise AipError("CLIENT.PROTOCOL_ERROR", "Compatibility success over HTTP error refused", _reply_request_id(error.headers))
+            # A proxy/error status can carry an explicit AIP refusal, but
+            # cannot certify a successful read, event page or write receipt.
+            # Do not trust diagnostics from a contradictory success body.
+            try:
+                parsed = json.loads(raw)
+            except (ValueError, TypeError, RecursionError):
+                parsed = None
+            if isinstance(parsed, dict) and parsed.get("ok") is True:
+                raise AipError("CLIENT.PROTOCOL_ERROR", "Success over HTTP error refused", _reply_request_id(error.headers))
             return raw, {"x-request-id": error.headers.get("x-request-id")}
 
 
@@ -1617,7 +1617,7 @@ class CompatibilityReadClient:
         # Reuse the existing JSON, diagnostic, redirect and bounded transport
         # code; do not expose this internal client's mutable/write methods.
         self._client = Client(base_url, token, contract_fingerprint, timeout=timeout,
-                              transport=transport or (lambda url, headers, body, seconds: _urllib_transport(url, headers, body, seconds, strict_success=True)))
+                              transport=transport)
 
     def _post(self, path: str, body: dict) -> dict:
         if path not in ("/capabilities", "/operation"):

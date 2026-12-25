@@ -1,0 +1,26 @@
+# OPS-11 configuration and narrow startup policy evidence — 2026-12-25
+
+Canonical WBS OPS-11 [P2] IN_PROGRESS — 설정·Feature Flag, 환경별 설정 검증·안전한 변경·feature rollout 요구. 수용: 비밀 분리, 잘못된 설정 fail-closed, 정책 우회 없음. I05 is partial configuration support; I06 Feature Flag explicitly unsupported. No generic release-time flag mechanism inferred from PoC grammar. Actual native config rejection of unknown feature_flags proves no accepted generic config field at this source.
+
+Checked current main 4528506abfb44bce46d6ededb9686058c94dbce7, retained current-compatible CLI source d0088adde91d7bcf629fe1287ba9f261b3ab5436 native version 1.0.0 SHA256 943990adb92189ec3b8cb8ca149ee5f40028ee693f4e647adb29216eb180bce5. 637/639 current Rust/Cargo pins match; unrelated object staging cleanup source and test differ. Seven focused actual source pins match current source exactly. Exact s06 canonical approval definition Git blob 56f5d742f0d846224b74cb89abd8be265bae6b2e matches remote, used only as known-valid no-worker org-scope synthetic config anchor. No app source modifications.
+
+## Actual portable native preconnection config result: 33/33 exact refusals
+Invoked actual retained executable with isolated temp config, explicit clean child environment, no real DB/provider/secret and no listener started. All errors expected exact wire-independent CLI code and synthetic value marker absent from stdout/stderr:
+- unknown generic feature_flags and auth.enabled rejected; malformed JSON and invalid value types; schema restriction; non-loopback listener; wildcard/insecure/path/trailing slash disallowed origin.
+- raw DB URLs where env variable names mandated rejected, unsupported adapter names, invalid adapter env and explicit env/config mismatch.
+- unsupported DB scheme, malformed PostgreSQL keyword DSN, mixed PG runtime and MySQL migration including :// within synthetic keyword password, explicit adapter/URI mismatch rejected generically without DSN or synthetic marker echo.
+- default missing and empty runtime env fail DB_CONFIG even when .env contains a dummy local DSN; valid keyword runtime classification with missing migration env also DB_CONFIG.
+- explicit synthetic worker secret and DB variable names forbidden WORKER_ENVIRONMENT, Redis session namespace config refused and Mongo URI environment forwarding refused, malformed enable_writes type rejected. No worker launched or provider contacted.
+- invalid DB pool and rate policy zero limit/window rejected INFRASTRUCTURE_CONFIG.
+Raw exact results and CLI statuses included. First two selected canonical fixtures were negative by definition (nullable cursor sort, unsupported relation filter syntax) so six later-stage tests initially rejected definition before targeted config stage; corrected harness to prechecked known-valid exact s06 fixture. Initial logs retained; final actual config assertions unchanged. Not a new product defect or source change.
+
+## Actual positive/default-vs-explicit configuration: 6/6 TAP (5 subchecks + parent)
+Synthetic PG17.12 loopback port55494 separate DB, UTF8, fsync/synchronous_commit on, Node24.24, local ephemeral signed JWT/JWKS file. Own PG stopped and data removed.
+- Omitted database_url_env reads AIP_DATABASE_URL, omitted wire uses decimal string IDs, relative local JWKS file resolves. Explicit loopback ephemeral port configured (default 8080 only documented, not exercised). Service ready with exact accepted emitted fingerprint. Two signed bound principals see only declared own-org rows; signed unbound subject with synthetic username/email/email_verified is not provisioned, guest no visible rows, member/principal counts and all business rows stable.
+- Default foreign browser origin refused WIRE.ORIGIN_NOT_ALLOWED, no allow-origin header; same-origin accepted. Wrong issuer/audience, expired and forged authentication refused.
+- Native restart with explicit equivalent decimal wire/env name plus configured allowed origin and developer_diagnostics=true leaves same fingerprint, ready and exact owner/other rows. Only allowed browser origin receives CORS, foreign still refused, unknown principal/incorrect credentials still no visible rows, wrong contract WIRE.CONTRACT_MISMATCH. No inference about actual write-extension diagnostic redaction (worker absent).
+- Against an actual DRAFT target, same allowed browser origin and diagnostics do not bypass writes: unbound/wrong audience/forged WIRE.UNAUTHENTICATED; valid other tenant WIRE.MISSING_TARGET; valid owner wrong fingerprint WIRE.CONTRACT_MISMATCH. DRAFT and whole independent business/principal state unchanged.
+- After safe config changes, startup configured stored-wire mismatch rejected exactly WIRE_MODE_MISMATCH and missing local JWKS exactly AUTH_CONFIG, no listener, DB unchanged.
+
+## Remaining acceptance
+This verifies narrow current config parsing/admission, secret value separation and denied forwarding, default auth/provisioning/wire/origin and safe config restart boundaries. Feature flags/rollout, environment rollout orchestration, live credential rotation/secrets from providers, actual worker isolation/extension diagnostic behavior, external service config and release/deployment checks remain separate. Default rate600/min and default listen8080 are source docs, not runtime stress validation. No WBS/remote/product change, no release claim.
