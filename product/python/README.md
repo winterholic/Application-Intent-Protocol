@@ -119,3 +119,40 @@ reads.operation("existing", {"text": "abc"})
 ```
 
 쓰기, job, pending key, token 교체 API가 없습니다. 실제 서버는 현재 권한과 배포 fence를 반드시 검증해야 합니다.
+
+
+### 실험적 event WebSocket 재연결 (명시적 opt-in)
+
+`client.events.consume_websocket`은 기존 event stream의 canonical decimal cursor 전용이다.
+REST `events.watch`의 polling 기본값, query `subscribe_read_websocket`의 fresh snapshot
+동작은 변경되지 않는다. query digest로 resume할 수 없다.
+
+```python
+from aip_sdk import EventReconnectPolicy, EventResumeError
+
+try:
+    checkpoint = client.events.consume_websocket(
+        "notifications", persisted_cursor, origin=origin,
+        socket_factory=caller_supplied_factory,
+        on_event=lambda event: persist_idempotently(event["cursor"], event["payload"]),
+        reconnect=EventReconnectPolicy(max_reconnects=3, initial_delay_ms=200, max_delay_ms=1000),
+        cancelled=is_cancelled,
+    )
+except EventResumeError as error:
+    # error.code, error.last_cursor; no automatic resync
+    handle_terminal_refusal(error.code, error.last_cursor)
+```
+
+기존 명시적 `ReadWebSocketFactory`를 재사용하며 기본 SDK는 stdlib-only다.
+adapter는 기존 URL/Origin/TLS/redirect 거부·할당 전 256KiB 메시지 상한·유한 I/O timeout 계약
+외에도 종료를 분류해야 한다. 정상/going-away 종료만 None, 실제 재시도 가능한 전송 장애만
+OSError, 권한·프로토콜·기타 미분류 종료는 typed `AipError`로 전달한다.
+callback은 동기적으로 완료해야 한다. callback 예외 또는 awaitable 반환은 불확정 효과로
+간주하여 재연결하지 않는다. 전체 최대 1~5회, 50~5000ms 지수 backoff만 허용하며
+매 재연결 시 기존 credential/session generation·actor와 원래 token lifetime을 확인한다.
+취소는 동기 I/O/대기 경계에서 검사하고 마지막 소비 cursor를 반환한다.
+`WIRE.CURSOR_EXPIRED`·권한·세션 만료/교체·계약/배포·프로토콜 오류는 terminal이며
+0/latest fallback은 없다. 앱이 독립적으로 상태를 재조회하고 일관성 있는 새 checkpoint를
+확인한 뒤 새 구독을 시작해야 한다. 멱등 소비는 앱의 책임이다; exactly-once 또는 원격
+부작용 취소를 보장하지 않는다. 실제 preinstalled 테스트 전용 WebSocket adapter의 TCP
+합성 peer 및 stdlib mock 증거이며 worker-enabled AIP 서비스 통합 검증은 별도다.

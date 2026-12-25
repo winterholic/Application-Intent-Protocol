@@ -62,7 +62,8 @@ const expectedSourcePaths = Object.freeze({
   "TSQUERYWS": "plan-docs/backend-capability/typescript-query-websocket-native-2026-12-25.md",
   "PYQUERYWS": "plan-docs/backend-capability/python-query-websocket-adapter-native-2026-12-25.md",
   "OPS07TRACE": "plan-docs/backend-capability/ops07-trace-otlp-direct-native-2026-12-25.md",
-  "RT02REVIEW": "plan-docs/backend-capability/rt02-event-reconnect-portable-2026-12-25.md"
+  "RT02REVIEW": "plan-docs/backend-capability/rt02-event-reconnect-portable-2026-12-25.md",
+  "PYEVREVIEW": "plan-docs/backend-capability/rt02-python-event-websocket-portable-2026-12-25.md"
 });
 
 function canonicalRelativePath(path) {

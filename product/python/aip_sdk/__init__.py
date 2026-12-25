@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import copy
+from dataclasses import dataclass
 import http.client
 import json
 import re
@@ -23,7 +24,7 @@ from typing import Any, Callable, Generator, Iterator, Optional, Protocol
 __all__ = [
     "connect", "Client", "AipError", "ExtensionRejected", "WriteUnsettled", "ScopeConflict", "extension_rejection", "validate_operation_output", "PROTOCOL",
     "SDK_IDENTITY", "created", "AipProtocolWarning", "connect_compatibility_reads", "CompatibilityReadClient",
-    "ReadWebSocketAdapter", "ReadWebSocketFactory",
+    "ReadWebSocketAdapter", "ReadWebSocketFactory", "EventReconnectPolicy", "EventResumeError",
 ]
 __version__ = "1.0.0"
 # 이 SDK가 말하는 wire protocol. 호환 경계는 major다. scripts/sync-version.mjs가 crates/aip-contract의 PROTOCOL_VERSION에서 쓴다.
@@ -81,6 +82,23 @@ class AipError(Exception):
         self.retry = retry
         # The validated business code a synchronous extension chose with ctx.reject; None for other failures.
         self.app_code = app_code
+
+
+class EventResumeError(AipError):
+    """Terminal event WebSocket refusal and the last committed consumption cursor."""
+
+    def __init__(self, error: AipError, last_cursor: str):
+        super().__init__(error.code, error.code, error.request_id, error.retry, error.app_code)
+        self.last_cursor = last_cursor
+
+
+@dataclass(frozen=True)
+class EventReconnectPolicy:
+    """Explicit total reconnect budget; milliseconds, not seconds."""
+
+    max_reconnects: int
+    initial_delay_ms: int
+    max_delay_ms: int
 
 
 class ExtensionRejected(AipError):
@@ -673,7 +691,11 @@ class ReadWebSocketAdapter(Protocol):
     TLS, enforce max frame/message bytes before allocation, and bound every
     operation by the supplied timeout. receive returns None only on clean
     closure, raises TimeoutError on timeout and OSError on connection failure.
-    close must be bounded and idempotent.
+    close must be bounded and idempotent. The opt-in events.consume_websocket
+    additionally requires closure classification: None only for normal or
+    going-away closure, OSError only for genuine retryable transport loss;
+    a nonretryable policy/protocol/unknown closure must raise a typed
+    AipError (e.g. CLIENT.PROTOCOL_ERROR). No automatic adapter fallback.
     """
     @property
     def url(self) -> str: ...
@@ -1492,6 +1514,21 @@ class _Events:
         if events and cursor in seen and cursor != events[-1]["cursor"]:
             raise AipError("CLIENT.PROTOCOL_ERROR", "Nonprogressing event page", _request_id(response), _retry(response))
         return {"events": events, "cursor": cursor}
+
+    def consume_websocket(self, stream: str, after: str, *, origin: str,
+                          socket_factory: ReadWebSocketFactory, on_event: Callable[[dict], None],
+                          reconnect: EventReconnectPolicy,
+                          cancelled: Optional[Callable[[], bool]] = None) -> str:
+        """Explicit synchronous event stream reconnect; not a query snapshot.
+
+        Requires an injected WebSocket adapter with classified closure errors,
+        a pinned contract and an explicit bounded reconnect policy. A callback
+        must finish synchronously; an uncertain effect is never auto-replayed.
+        Returns the last consumed cursor on cooperative cancellation; terminal
+        EventResumeError carries last_cursor. Retention expiry is not reset.
+        """
+        from ._event_ws import consume
+        return consume(self._client, stream, after, origin, socket_factory, on_event, reconnect, cancelled)
 
     def watch(self, stream: str, after: str = "0", interval: float = 1.0) -> Iterator[dict]:
         # Bind the session when the iterator is created, not on its first next().

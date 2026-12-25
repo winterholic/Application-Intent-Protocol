@@ -2955,6 +2955,7 @@ class PackageSmokeTest(unittest.TestCase):
             with zipfile.ZipFile(wheel_file) as zf:
                 metadata = zf.read(metadata_member).decode("utf-8")
             self.assertIn("aip_sdk/_read_ws.py", wheel_members)
+            self.assertIn("aip_sdk/_event_ws.py", wheel_members)
             self.assertNotRegex(metadata, r"(?m)^Requires-Dist:", "default SDK remains dependency-free")
             self.assertIn("License-Expression: MIT", metadata)
             self.assertIn("Description-Content-Type: text/markdown", metadata)
@@ -2976,6 +2977,8 @@ class PackageSmokeTest(unittest.TestCase):
                 "import aip_sdk, importlib.metadata as metadata\n"
                 "assert hasattr(aip_sdk, 'connect')\nassert hasattr(aip_sdk, 'Client')\n"
                 "assert hasattr(aip_sdk.Client, 'subscribe_read_websocket')\nassert hasattr(aip_sdk, 'ReadWebSocketAdapter')\n"
+                "assert hasattr(aip_sdk, 'EventReconnectPolicy')\nassert hasattr(aip_sdk, 'EventResumeError')\n"
+                "assert hasattr(aip_sdk.connect('https://example.invalid', None).events, 'consume_websocket')\n"
                 f"assert metadata.version({distribution!r}) == aip_sdk.__version__, (metadata.version({distribution!r}), aip_sdk.__version__)\n"
                 "assert aip_sdk.PROTOCOL.startswith('aip-protocol/'), aip_sdk.PROTOCOL\n"
                 "print('smoke_ok', aip_sdk.__file__)"
