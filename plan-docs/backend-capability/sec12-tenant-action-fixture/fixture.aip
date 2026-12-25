@@ -1,0 +1,28 @@
+// Synthetic tenant/application action-unit accounting, not product HTTP rate limiting.
+enum Role { USER, ADMIN }
+enum Action { REVIEW, EXPORT }
+resource Tenant { fields { id: Id } }
+resource Member {
+ fields { id: Id; role: Role; tenant: Tenant; active: Bool }
+ rows read when tenant = actor.tenant and (id = actor or actor.role = ADMIN)
+ transition revoke {
+   from active = true
+   allow actor.role = ADMIN and actor.tenant = tenant and actor.active = true
+   to active = false
+ }
+ expose apply revoke { target id; bulk maxRows 1 }
+}
+actor Member
+resource ActionQuota {
+ fields { id: Id; tenant: Tenant; action: Action; used: Int(0..10) }
+ unique tenant, action
+ rows read when actor.tenant = tenant
+ transition consume {
+   input { units: Int(1..10) }
+   from true
+   allow actor.active = true and actor.tenant = tenant and actor.role = USER
+   to used = used + input.units
+ }
+ expose read { select id, action, used; sort id; budget { rows 30; depth 1; cost 100; deadline 2s } }
+ expose apply consume { target id; bulk maxRows 1 }
+}
