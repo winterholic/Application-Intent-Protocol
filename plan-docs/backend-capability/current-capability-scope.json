@@ -1,11 +1,11 @@
 {
-  "base": "4f7074c663a90f9009f5982f01d9b6ae956d2ab8",
-  "tree": "bb21ff7e1ef063cd334b56cb5f88deca40212a35",
-  "source": "review-only scope sidecar; 107-row dispositions retained from eebed503cea0d0c0e705e2223def1820eaefd445; retains bounded OPS05/G03/A11 operator-chunk refresh; prospective canonical SEC08 WBS acceptance exact CHECK pin at pre-change base/tree; bounded signed single real Keycloak direct PG session recovery plus source-compatible historical RC33 auth/JWKS evidence, not new full runtime audit or official support expansion; G04 bounded product documentation consistency corrections refreshed SUP/LIMIT/SDK/INFRA pins only; no change to capability classifications, evidence or canonical WBS.; G04 final summary E8 and Python read-subscription precision, LIMIT/INFRA pins refreshed only; README clarified without changing formal policy.; G04 scoped canonical documentation-consistency acceptance, prospective exact CHECK pin at pre-change base/tree; no official support expansion or new runtime evidence.; G01 bounded actual two-agent author study and DX06 current detector receipt: J06/J09/J10 prose only; dispositions and official support unchanged.; scoped OPS03 actual physical old writer/new expanded API compatibility and large resumable chunk acceptance, prospective CHECK pin; no formal support or dual AIP contract promotion.; G01 exact 107 per-ID historical/current reconciliation and scoped acceptance, prospective canonical CHECK pin; all dispositions unchanged.; DX04 operator-only exact diff and PG plan structural advisory scoped acceptance, prospective CHECK pin; all classifications unchanged.; scoped scenario-linked reusable G07 measurement acceptance prospective CHECK pin; classifications and original V links unchanged.; bounded actual Python caller-validator read SSE (retained exact product path) and SDK/INFRA documentation refresh, no disposition/support/WBS change.",
+  "base": "3bce9c5d5de10e2a77661a1c7b1c0de5fb17bd39",
+  "tree": "518abc4600748b7bce04f9afcc7a7f0d2d0803e8",
+  "source": "review-only scope sidecar; 107-row dispositions retained from eebed503cea0d0c0e705e2223def1820eaefd445; retains bounded OPS05/G03/A11 operator-chunk refresh; prospective canonical SEC08 WBS acceptance exact CHECK pin at pre-change base/tree; bounded signed single real Keycloak direct PG session recovery plus source-compatible historical RC33 auth/JWKS evidence, not new full runtime audit or official support expansion; G04 bounded product documentation consistency corrections refreshed SUP/LIMIT/SDK/INFRA pins only; no change to capability classifications, evidence or canonical WBS.; G04 final summary E8 and Python read-subscription precision, LIMIT/INFRA pins refreshed only; README clarified without changing formal policy.; G04 scoped canonical documentation-consistency acceptance, prospective exact CHECK pin at pre-change base/tree; no official support expansion or new runtime evidence.; G01 bounded actual two-agent author study and DX06 current detector receipt: J06/J09/J10 prose only; dispositions and official support unchanged.; scoped OPS03 actual physical old writer/new expanded API compatibility and large resumable chunk acceptance, prospective CHECK pin; no formal support or dual AIP contract promotion.; G01 exact 107 per-ID historical/current reconciliation and scoped acceptance, prospective canonical CHECK pin; all dispositions unchanged.; DX04 operator-only exact diff and PG plan structural advisory scoped acceptance, prospective CHECK pin; all classifications unchanged.; scoped scenario-linked reusable G07 measurement acceptance prospective CHECK pin; classifications and original V links unchanged.; bounded actual Python caller-validator read SSE (retained exact product path) and SDK/INFRA documentation refresh, no disposition/support/WBS change.; actual prior/current five author forms and declared ABI OPS02 scoped acceptance prospective CHECK pin, no official support or disposition change.",
   "sources": {
     "CHECK": {
       "path": "plan-docs/backend-capability/framework-completeness-checklist-2026-12-06.md",
-      "blob": "0c5b4cb2166772242eee1044e0412562decf3e35"
+      "blob": "5ed52ae7ce566d763d39545f07d2807610e20f68"
     },
     "MATRIX": {
       "path": "plan-docs/backend-capability/capability-matrix.csv",
@@ -138,6 +138,10 @@
     "PYREADSSE": {
       "path": "plan-docs/backend-capability/python-read-sse-native-2026-12-25.md",
       "blob": "09fbacf79de90600ae87c44e35bddb38631f516c"
+    },
+    "OPS02REVIEW": {
+      "path": "plan-docs/backend-capability/ops02-author-format-compatibility-2026-12-25.md",
+      "blob": "87cb95b49ba16dd69aebb2d94a1f9dd05349154a"
     }
   },
   "rows": [

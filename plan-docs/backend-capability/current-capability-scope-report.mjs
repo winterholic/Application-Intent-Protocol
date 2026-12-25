@@ -57,7 +57,8 @@ const expectedSourcePaths = Object.freeze({
   "G01REVIEW": "plan-docs/backend-capability/g01-review-63f80f64/README.md",
   "DX04REVIEW": "plan-docs/backend-capability/dx04-operator-impact-advisory-2026-12-25.md",
   "G07REVIEW": "plan-docs/backend-capability/g07-scenario-measurement-2026-12-25.md",
-  "PYREADSSE": "plan-docs/backend-capability/python-read-sse-native-2026-12-25.md"
+  "PYREADSSE": "plan-docs/backend-capability/python-read-sse-native-2026-12-25.md",
+  "OPS02REVIEW": "plan-docs/backend-capability/ops02-author-format-compatibility-2026-12-25.md"
 });
 
 function canonicalRelativePath(path) {
