@@ -455,7 +455,9 @@ async fn receipt(db: &impl GenericClient, name: &str, ack: &str, key: &str) -> R
     let result: Value = row.get(1);
     let max_rows = result["maxRows"].as_i64().ok_or_else(bad_sidecar)?;
     let updated_rows = result["updatedRows"].as_i64().ok_or_else(bad_sidecar)?;
-    let total = result["totalUpdatedRows"].as_str().and_then(|s| s.parse::<i64>().ok()).ok_or_else(bad_sidecar)?;
+    let total_text = result["totalUpdatedRows"].as_str().ok_or_else(bad_sidecar)?;
+    let total = total_text.parse::<i64>().map_err(|_| bad_sidecar())?;
+    let canonical_total = total.to_string();
     if result.as_object().is_none_or(|o| o.len() != 8)
         || result["digest"] != ack
         || result["stepKey"] != key
@@ -464,7 +466,7 @@ async fn receipt(db: &impl GenericClient, name: &str, ack: &str, key: &str) -> R
         || !(1..=MAX_ROWS).contains(&max_rows)
         || !(0..=max_rows).contains(&updated_rows)
         || total < updated_rows
-        || result["totalUpdatedRows"] != total.to_string()
+        || total_text != canonical_total.as_str()
         || (if updated_rows == max_rows { !result["remainingNullsObserved"].is_null() } else { !result["remainingNullsObserved"].is_boolean() })
         || step_request_digest(ack, key, max_rows) != request_digest
     {

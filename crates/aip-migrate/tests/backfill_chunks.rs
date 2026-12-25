@@ -295,6 +295,47 @@ async fn lost_progress_sidecar_cannot_reuse_an_old_execution_approval_or_step_ke
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn receipt_requires_canonical_decimal_string_and_keeps_committed_rows() {
+    let mut fixture = Fixture::new();
+    let schema = fixture.schema.clone();
+    let facts = facts("Int?");
+    init(DB, &schema, &facts).await.unwrap();
+    let db = client(DB).await;
+    db.batch_execute(&format!("INSERT INTO {schema}.member(id,note) VALUES(1,'one'),(2,'two')")).await.unwrap();
+    let mut req = request();
+    req.max_rows = 1;
+    let provision = chunk::plan(DB, &schema, &facts, &req).await.unwrap();
+    let sidecar = fixture.remember(&provision);
+    chunk::start(DB, &schema, &facts, &req, provision["digest"].as_str().unwrap()).await.unwrap();
+    let execution = chunk::plan(DB, &schema, &facts, &req).await.unwrap();
+    let ack = execution["digest"].as_str().unwrap();
+    chunk::start(DB, &schema, &facts, &req, ack).await.unwrap();
+    let committed = chunk::step(DB, &schema, &facts, ack, "one", None).await.unwrap();
+    assert_eq!(committed["totalUpdatedRows"], "1");
+    let original_rows = rows(&db, &schema).await;
+    let original_journal = journal(&db, &schema).await;
+    for malformed in [json!("01"), json!("+1"), json!("1 "), json!(1)] {
+        db.execute(
+            &format!(
+                "UPDATE {sidecar}.receipts SET result=jsonb_set(result, '{{totalUpdatedRows}}', $1::jsonb) WHERE plan_digest=$2 AND step_key='one'"
+            ),
+            &[&malformed, &ack],
+        )
+        .await
+        .unwrap();
+        assert_eq!(chunk::status(DB, &schema, &facts, ack, Some("one")).await.unwrap_err()["code"], "BACKFILL_METADATA_MISMATCH");
+        assert_eq!(chunk::step(DB, &schema, &facts, ack, "one", None).await.unwrap_err()["code"], "BACKFILL_METADATA_MISMATCH");
+        assert_eq!(rows(&db, &schema).await, original_rows);
+        assert_eq!(journal(&db, &schema).await, original_journal);
+        assert_eq!(db.query_one(&format!("SELECT updated_rows FROM {sidecar}.jobs WHERE digest=$1"), &[&ack]).await.unwrap().get::<_, i64>(0), 1);
+    }
+    db.execute(&format!("UPDATE {sidecar}.receipts SET result=$1 WHERE plan_digest=$2 AND step_key='one'"), &[&committed, &ack]).await.unwrap();
+    assert_eq!(chunk::status(DB, &schema, &facts, ack, Some("one")).await.unwrap()["receipt"], committed);
+    assert_eq!(chunk::step(DB, &schema, &facts, ack, "one", None).await.unwrap(), committed);
+    assert_eq!(rows(&db, &schema).await, original_rows);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn actual_backend_interruption_rolls_back_rows_job_and_receipt_then_same_key_retries() {
     aip_test_support::validate_admin_url(DB).expect("termination requires dedicated explicit loopback test DB");
     let mut fixture = Fixture::new();

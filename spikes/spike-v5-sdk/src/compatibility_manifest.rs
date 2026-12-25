@@ -62,6 +62,15 @@ pub struct CompatibilityAdmission {
     peers: BTreeMap<String, ApprovedPair>,
 }
 
+/// Internal server context. Only construct from the verified current database
+/// marker while the normal request deployment fence is held. Not an auth token.
+pub struct FencedDeployment<'a> {
+    pub schema: &'a str,
+    pub marker_digest: &'a str,
+    pub fingerprint: &'a str,
+    pub wire: IdWire,
+}
+
 impl CompatibilityAdmission {
     /// `operator_json` must come from a trusted private deployment configuration,
     /// never a request, SDK, database row or untrusted remote service. `preflight`
@@ -158,17 +167,14 @@ impl CompatibilityAdmission {
         path: &str,
         body: &Value,
         client_fingerprint: &'a str,
-        current_schema: &str,
-        current_marker_digest: &str,
-        current_fingerprint: &str,
-        wire: IdWire,
+        current: &FencedDeployment<'_>,
     ) -> Option<&'a str> {
         if method != "POST"
             || path != "/operation"
-            || current_schema != self.schema
-            || current_marker_digest != self.deployed_digest
-            || current_fingerprint != self.deployed_fingerprint
-            || wire != self.wire
+            || current.schema != self.schema
+            || current.marker_digest != self.deployed_digest
+            || current.fingerprint != self.deployed_fingerprint
+            || current.wire != self.wire
         {
             return None;
         }
@@ -176,7 +182,7 @@ impl CompatibilityAdmission {
         let operation = request.get("operation")?.as_str()?;
         let pair = self.peers.get(client_fingerprint)?;
         if pair.allowed.contains(operation)
-            && pair.eligibility.shared_read_candidate(client_fingerprint, current_fingerprint, current_marker_digest, wire, operation)
+            && pair.eligibility.shared_read_candidate(client_fingerprint, current.fingerprint, current.marker_digest, current.wire, operation)
         {
             Some(client_fingerprint)
         } else {
@@ -234,29 +240,42 @@ operation job background { input {} output {} allow actor != null effect none de
             let server_fp = e[server].as_str().expect("server fp");
             let peer_fp = e[peer].as_str().expect("peer fp");
             let marker = digest(&deployed);
-            let select = |name| a.select_operation("POST", "/operation", &body(name), peer_fp, SCHEMA, &marker, server_fp, WIRE);
+            let current = FencedDeployment { schema: SCHEMA, marker_digest: &marker, fingerprint: server_fp, wire: WIRE };
+            let select = |name| a.select_operation("POST", "/operation", &body(name), peer_fp, &current);
             assert_eq!(select("existing"), Some(peer_fp));
             for name in ["unlisted", "added", "background", "unknown", ""] {
                 assert_eq!(select(name), None);
             }
             for path in ["/read", "/apply", "/status", "/capabilities", "/jobs/enqueue", "/operation/", "/events/read"] {
-                assert_eq!(a.select_operation("POST", path, &body("existing"), peer_fp, SCHEMA, &marker, server_fp, WIRE), None);
+                assert_eq!(a.select_operation("POST", path, &body("existing"), peer_fp, &current), None);
             }
-            assert_eq!(a.select_operation("GET", "/operation", &body("existing"), peer_fp, SCHEMA, &marker, server_fp, WIRE), None);
+            assert_eq!(a.select_operation("GET", "/operation", &body("existing"), peer_fp, &current), None);
             for bad in [
                 json!({"operation":"existing"}),
                 json!({"operation":"existing","input":[]}),
                 json!({"operation":"existing","input":{},"key":"bad"}),
                 json!({"operation":7,"input":{}}),
             ] {
-                assert_eq!(a.select_operation("POST", "/operation", &bad, peer_fp, SCHEMA, &marker, server_fp, WIRE), None);
+                assert_eq!(a.select_operation("POST", "/operation", &bad, peer_fp, &current), None);
             }
-            assert_eq!(a.select_operation("POST", "/operation", &body("existing"), peer_fp, "aip_wrong", &marker, server_fp, WIRE), None);
-            assert_eq!(a.select_operation("POST", "/operation", &body("existing"), peer_fp, SCHEMA, "stale", server_fp, WIRE), None);
-            assert_eq!(a.select_operation("POST", "/operation", &body("existing"), peer_fp, SCHEMA, &marker, "stale", WIRE), None);
-            assert_eq!(a.select_operation("POST", "/operation", &body("existing"), "forged", SCHEMA, &marker, server_fp, WIRE), None);
-            assert_eq!(a.select_operation("POST", "/operation", &body("existing"), server_fp, SCHEMA, &marker, server_fp, WIRE), None);
-            assert_eq!(a.select_operation("POST", "/operation", &body("existing"), peer_fp, SCHEMA, &marker, server_fp, IdWire::SafeNumber), None);
+            assert_eq!(
+                a.select_operation("POST", "/operation", &body("existing"), peer_fp, &FencedDeployment { schema: "aip_wrong", ..current }),
+                None
+            );
+            assert_eq!(
+                a.select_operation("POST", "/operation", &body("existing"), peer_fp, &FencedDeployment { marker_digest: "stale", ..current }),
+                None
+            );
+            assert_eq!(
+                a.select_operation("POST", "/operation", &body("existing"), peer_fp, &FencedDeployment { fingerprint: "stale", ..current }),
+                None
+            );
+            assert_eq!(a.select_operation("POST", "/operation", &body("existing"), "forged", &current), None);
+            assert_eq!(a.select_operation("POST", "/operation", &body("existing"), server_fp, &current), None);
+            assert_eq!(
+                a.select_operation("POST", "/operation", &body("existing"), peer_fp, &FencedDeployment { wire: IdWire::SafeNumber, ..current }),
+                None
+            );
         }
     }
 
