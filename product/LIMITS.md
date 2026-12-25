@@ -164,9 +164,9 @@ transition setStock { allow actor != null; from true; patch stock; expect stock 
 
 주문·재고의 [확장 예제](tests/fixtures/expr-apps/orders/extensions/shopb.mjs)는 서버에서 합계를 계산한 뒤 주문과 줄 생성, 재고 차감, 합계 확정을 한 호출에서 처리한다. [실행 기록](../plan-docs/expressiveness-1.0/consumer-apps.md).
 
-## E8. 확장 입력에 배열 타입이 없다
+## E8. 확장 입력의 배열은 선언된 bounded List로 제한된다
 
-확장의 `input`에는 `List<Int>`나 `Int[]` 같은 배열 타입을 쓸 수 없다(`output`은 확인하지 않았다). 정의 검사가 파싱 오류로 거부한다. 한 호출에서 주문 줄 여러 개를 받으려면 `Json` 필드로 받고 확장이 모양과 값을 직접 검증해야 한다(`Json`은 서버가 내용을 검사하지 않는다). 주문·재고 [확장 예제](tests/fixtures/expr-apps/orders/extensions/shopb.mjs)(변형 B)는 이 때문에 한 호출에 상품 하나만 받는다. 여러 줄이 필요하면 E1의 `bundle`(`refs`)로 줄을 연산마다 만드는 쪽이 선언만으로 된다. 근거는 [소비자 앱 실행 기록 F14](../plan-docs/expressiveness-1.0/consumer-apps.md)다.
+일반 배열 문법인 `List<Int>`나 `Int[]`는 여전히 지원하지 않는다. 별도 main 후보 계약은 확장 입출력에 `List(Int,32)`처럼 Text·Int·Bool의 한정된 primitive List(최대 1~64개)를 허용하며, 구조화 타입의 실제 worker/HTTP/SDK 검증은 DATA-17/18/19 근거를 따른다. 중첩 배열·참조 원소·일반 저장 필드는 지원하지 않는다. 일반 주문 줄 객체 배열처럼 bounded primitive List로 표현할 수 없는 형태는 `Json` 필드를 사용하고 확장이 모양과 값을 직접 검증해야 한다(`Json`은 서버가 내용을 검사하지 않는다). 주문·재고 [확장 예제](tests/fixtures/expr-apps/orders/extensions/shopb.mjs)(변형 B)는 당시 이 제한 때문에 한 호출에 상품 하나만 받도록 작성했다. 여러 줄이 필요하면 E1의 `bundle`(`refs`)로 줄을 연산마다 만드는 쪽이 선언만으로 된다. 근거는 [소비자 앱 실행 기록 F14](../plan-docs/expressiveness-1.0/consumer-apps.md)다.
 
 ## E9. `target.where`·효과가 잠그는 행은 연산 순서가 잠금 순서다
 
@@ -187,7 +187,7 @@ transition setStock { allow actor != null; from true; patch stock; expect stock 
 
 ## E11. `Int`의 정확한 범위는 JavaScript 안전 정수까지다
 
-범위를 쓰지 않은 `Int`는 int64 값을 저장하고 서버는 정확히 돌려주지만, TypeScript SDK는 안전 정수(±(2^53-1))를 넘는 값을 `CLIENT.PROTOCOL_ERROR`로 거부하고 쓰기로도 정확히 보낼 수 없다. Python SDK의 일반 `read`는 정확한 정수를 보존하지만 생성 계약을 검증하는 operation/extension의 Int는 JavaScript 안전 정수 범위로 제한된다. `aip service check --dev-checks`는 명시한 Int 범위가 안전 정수를 벗어나면 `DEF.ADVISORY_INT_JS_PRECISION`을 안내한다(정의와 wire는 변경하지 않는다). 앱 전체에서 큰 정수를 쓰려면 안전 정수 범위를 선언하거나 정확한 문자열 타입을 검토한다. int64 전용 wire/SDK 타입은 결정 대기: D-DEC-1.
+범위를 쓰지 않은 `Int`는 int64 값을 저장하고 서버는 정확히 돌려주지만, TypeScript SDK는 안전 정수(±(2^53-1))를 넘는 값을 `CLIENT.PROTOCOL_ERROR`로 거부하고 쓰기로도 정확히 보낼 수 없다. Python SDK의 일반 `read`는 정확한 정수를 보존하지만 생성 계약을 검증하는 operation/extension의 Int는 JavaScript 안전 정수 범위로 제한된다. `aip service check --dev-checks`는 명시한 Int 범위가 안전 정수를 벗어나면 `DEF.ADVISORY_INT_JS_PRECISION`을 안내한다(정의와 wire는 변경하지 않는다). 앱 전체에서 큰 정수를 쓰려면 안전 정수 범위를 선언하거나 정확한 문자열 타입을 검토한다. 일반 저장 필드의 int64 전용 wire/SDK 타입과 기존 Int 변경은 별도 결정 대기다. 제한된 확장 I/O·operation output의 `Int64` 정규 십진 문자열과 유한 binary64 `Float` 근사 숫자 계약은 main 후보로 존재하며, 실제 worker/HTTP/SDK 근거는 DATA-17/18/19와 [정의 문법](../spec/definition-syntax.md)을 따른다. 저장 필드나 일반 정책 입력으로 확장하지 않는다.
 
 ## 구분자 규칙(자주 틀리는 점)
 
@@ -197,4 +197,4 @@ transition setStock { allow actor != null; from true; patch stock; expect stock 
 - 효과 블록(`create`, `update`의 중괄호) 안은 **세미콜론**이다: `update Member where id = author { score = 5; level = 2 }`.
 - Decimal 리터럴은 따옴표 문자열이다(`"0.00"`). `0`, `0.00`은 `DEF.BAD_VALUE`로 거부되고 올바른 형식을 안내한다.
 
-그 밖의 알려진 제한(단독 nullable `avg` 미지원, 관련 필드의 정렬·필터 제한, 다중 `groupKey` 없음)은 [지원 범위](SUPPORT.md) 4번과 [정의 문법](../spec/definition-syntax.md)을 본다.
+그 밖의 알려진 제한(단독 nullable `avg` 미지원, 관계 필터·정렬은 명시된 PostgreSQL 루트 read의 제한된 to-one scalar 경로와 to-many 가시 자식 eq/sameChild에 한정, 정렬은 opt-in nullableCursor 가능, 일반 중첩/all/negation·MySQL 관계 조건·다중 `groupKey` 미지원)은 [지원 범위](SUPPORT.md) 4번과 [정의 문법](../spec/definition-syntax.md)을 본다.

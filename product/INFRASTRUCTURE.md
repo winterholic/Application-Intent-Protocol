@@ -212,7 +212,7 @@ macOS `MacSandbox`는 deny 목록 방식이라 시스템 경로 읽기는 열려
 
 `aip-cli`의 의존 crate 수는 기본 빌드 293개, `external-brokers` 392개, `poc-runtime` 358개, 둘 다 켜면 450개다(`cargo tree -p aip-cli --locked -e normal --prefix none --features <목록> | sort -u | wc -l`, 2026-10-13 측정). 기본 빌드에는 mysql 의존성이 전혀 포함되지 않는다(`cargo tree -p aip-cli -e normal | grep -i mysql` 0건).
 
-Python 공급 경로도 같은 구조다. 호출자 SDK는 TypeScript `@aip/sdk` 하나이며 Python SDK 패키지는 없다. Python은 서버 extension 언어이고, 그 worker 스크립트(`spikes/spike-v4-worker/workers/worker.py`)는 `asyncio`, `json` 등 표준 라이브러리만 쓰며 Rust 바이너리에 포함된다. extension이 필요로 하는 서드파티 패키지는 배포자가 venv에 설치하고 `workers.runtime_executable`, `workers.environment`의 `PYTHONPATH`, `read_only_paths`로 지정한다. 선택 어댑터(`product/providers/google_storage.py`)는 공식 SDK를 호출 시점에 import하며 없으면 `PROVIDER_PACKAGE_MISSING`이다. `pyproject.toml`이나 pip extras는 만들지 않았다. 배포 가능한 Python 패키지가 생기는 시점에 다시 정한다.
+Python 공급 경로도 같은 구조다. 호출자 SDK는 TypeScript `@aip/sdk`와 별도 Python SDK wheel(`application-intent-protocol-sdk`, import `aip_sdk`)이다. 실제 로컬 wheel 설치·소비 경로는 [SDK](SDK.md)와 [DX-08 검증](../plan-docs/backend-capability/dx08-native-author-acceptance-2026-12-25.md)을 참조한다. 공개 registry 배포나 정식 지원 확대를 뜻하지 않는다. Python은 서버 extension 언어이고, 그 worker 스크립트(`spikes/spike-v4-worker/workers/worker.py`)는 `asyncio`, `json` 등 표준 라이브러리만 쓰며 Rust 바이너리에 포함된다. extension이 필요로 하는 서드파티 패키지는 배포자가 venv에 설치하고 `workers.runtime_executable`, `workers.environment`의 `PYTHONPATH`, `read_only_paths`로 지정한다. 선택 어댑터(`product/providers/google_storage.py`)는 공식 SDK를 호출 시점에 import하며 없으면 `PROVIDER_PACKAGE_MISSING`이다. worker 자체의 실행 의존성은 호출자 SDK wheel과 별개이며, adapter extras가 자동 설치되는 계약은 아니다.
 
 ### DB 어댑터 선택 구조와 PostgreSQL 분리 제안
 

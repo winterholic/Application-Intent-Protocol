@@ -25,9 +25,9 @@ Core의 자동 tenant 격리, consent 및 Core 전용 publishable/search/subscri
 | # | 기능 | 판정 | 조건과 한계 |
 | --- | --- | --- | --- |
 | 1 | 정의 검사(`aip service check`) | 지원 | 다섯 작성 형식(`.aip`, `.e.ts`, `.e.py`, `.h.ts`, `.h.py`). 기본 검사는 정의를 검증하고 대상 초기화는 선택하지 않는다. PostgreSQL 관리형 init 호환성은 `--for-postgres-init`으로 DB 연결 없이 검사한다. 외부 PostgreSQL 채택과 MySQL은 각 대상 경로에서 별도 확인한다. 선택적 개발 조언 `--dev-checks`는 조건부 |
-| 2 | 스키마·타입 | 지원 | Int, Text, Bool, Id/Uuid, Decimal(p,s), Time, Date, Email, Url, enum, Json. **Float 없음.** |
-| 3 | resource·relation·constraint | 조건부 | 관계 읽기만 제품 HTTP 시험이 있다. FK 거부, unique, limit, invariant의 실DB 근거는 엔진 단위 시험이다 |
-| 4 | 선언형 읽기·표준 쓰기 | 지원 | 필터 허용 목록, 정렬, cursor·offset 페이지, to-one·to-many 관계, `count`/`sum`/`min`/`max`. PostgreSQL의 `sum`은 단일 Decimal 필드를 지원한다. 결과의 scale은 원본과 같고 precision은 원본 이상이어야 한다. 2026-12-06 main에 행별 `avg`, `countDistinct`, Decimal `min`/`max`, 두 필드 계산 집계 `sumProduct` 구현을 추가했다. 12월 8일 집중 PG 회귀에서 countDistinct/sumProduct 및 별도 opt-in `report`/`reportSum`의 다중 차원 보고서가 통과했다([고정 SHA 증거](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/48010999078)). 제한된 구현 범위의 체크리스트 검토를 종결했으나 정식 지원 판정은 변경하지 않는다. 별도 `relationFilter`/`relationSort`로 명시된 to-one 경로의 PostgreSQL 루트 read 후보를 추가했다(실행 검증 대기). 단독 nullable 평균, to-many·다단계 관계 검색, 관계 cursor, 다중 `groupKey`는 제한된다([표현력 한계](LIMITS.md)) |
+| 2 | 스키마·타입 | 지원 | Int, Text, Bool, Id/Uuid, Decimal(p,s), Time, Date, Email, Url, enum, Json. **저장 필드에 Float·Int64 없음.** 제한된 확장 I/O 및 operation output의 Float·Int64는 별도 main 후보 계약이며, 실제 Node/Python worker와 HTTP/generated SDK 회귀에서 확인했다([DATA-17/18/19 실제 SDK 회귀](https://github.com/winterholic/Application-Intent-Protocol/actions/jobs/149592303744)). 정식 지원 판정은 그대로다. |
+| 3 | resource·relation·constraint | 조건부 | 11월 21일 감사 시 관계 읽기만 제품 HTTP 시험이 있었고 FK 거부, unique, limit, invariant의 실DB 근거는 엔진 단위 시험이었다. 이후 제한된 참조 경로/FK·권한 부정 대조의 실제 PostgreSQL 및 HTTP 회귀는 [SEC-04 검증](../plan-docs/backend-capability/sec04-native-transport-acceptance-2026-12-25.md)을 참조한다. 전체 제약·어댑터의 지원 판정은 확대하지 않는다 |
+| 4 | 선언형 읽기·표준 쓰기 | 지원 | 필터 허용 목록, 정렬, cursor·offset 페이지, to-one·to-many 관계, `count`/`sum`/`min`/`max`. PostgreSQL의 `sum`은 단일 Decimal 필드를 지원한다. 결과의 scale은 원본과 같고 precision은 원본 이상이어야 한다. 2026-12-06 main에 행별 `avg`, `countDistinct`, Decimal `min`/`max`, 두 필드 계산 집계 `sumProduct` 구현을 추가했다. 12월 8일 집중 PG 회귀에서 countDistinct/sumProduct 및 별도 opt-in `report`/`reportSum`의 다중 차원 보고서가 통과했다([고정 SHA 증거](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/48010999078)). 제한된 구현 범위의 체크리스트 검토를 종결했으나 정식 지원 판정은 변경하지 않는다. 명시된 PostgreSQL 루트 read의 제한된 to-one scalar 필터·정렬과 opt-in nullable 관계 cursor, to-many 가시 자식 eq/명시적 sameChild AND는 실제 인증 HTTP 및 generated SDK 회귀 통과([DATA-08/09 실제 SDK 회귀](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/48724889768/job/149779914437)). 단독 nullable 평균, 일반 to-many 정렬·중첩 또는 all/negation 관계 조건, MySQL 관계 필터·정렬, 다중 `groupKey`는 미지원; 다중 차원 report는 별도 opt-in 경로다([표현력 한계](LIMITS.md)) |
 | 5 | partial update(null과 누락 구분) | 지원 | `patch`와 `expect`. 선언한 필드만 고칠 수 있다 |
 | 6 | 계약 HTTP | 지원 | `/read`, `/apply`, `/status`, `/capabilities`, 오류 코드 [`spec/wire-errors.md`](../spec/wire-errors.md). 헤더 오류 코드는 아래 "계약 헤더 오류 코드" |
 | 7 | 생성 binding(TypeScript, Python) | 지원 | `aip service gen`. Python 생성 타입은 공개 apply 입력과 helper가 중심이다 |
@@ -50,7 +50,7 @@ Core의 자동 tenant 격리, consent 및 Core 전용 publishable/search/subscri
 
 1.0의 모든 지원 판정은 **PostgreSQL 17**에서 확인했다. 다른 버전은 확인하지 않았다.
 
-- MySQL과 MariaDB는 1.0 지원 범위 밖이다. 출시 묶음(`bin/aip`)은 `--features mysql` 없이 빌드된다. MySQL 연결 문자열이나 어댑터 설정으로 기동하면 `aip service init`과 `serve`가 `DB_ADAPTER_FEATURE_DISABLED`로 거부한다(`MySQL/MariaDB adapter를 사용하려면 mysql feature로 빌드해야 함`). 이 문구는 소스 빌드 안내이며 출시 묶음에서 해결할 수 없다. MariaDB는 job store만 별도 시험이 있고 읽기·쓰기는 제품 경로에서 거부된다.
+- MySQL과 MariaDB는 1.0 지원 범위 밖이다. 출시 묶음(`bin/aip`)은 `--features mysql` 없이 빌드된다. MySQL 연결 문자열이나 어댑터 설정으로 기동하면 `aip service init`과 `serve`가 `DB_ADAPTER_FEATURE_DISABLED`로 거부한다(`MySQL/MariaDB adapter를 사용하려면 mysql feature로 빌드해야 함`). 이 문구는 소스 빌드 안내이며 출시 묶음에서 해결할 수 없다. MariaDB는 제한된 catalog/fence 및 job/auth store 별도 시험이 있고 전체 serve/adopt와 제품 업무 읽기·쓰기는 거부된다. MySQL 8.4 feature의 제한된 실DB 경로와 MariaDB store 시험은 [adapter 범위표](../plan-docs/porting/MYSQL-ADAPTER-CONTRACT.md)에서 따로 확인한다.
 - 외부 broker(Kafka, RabbitMQ)는 `external-brokers` feature가 필요해 출시 묶음에 없다.
 - 객체 저장소(S3·GCS)와 quota는 MinIO에서만 확인했다. 1.0이 보장하는 기능으로 쓰지 않는다.
 - 암호화 필드의 선언·sealer/opener·인벤토리 및 rekey 엔진 후보가 존재하지만 제품 활성화와 운영 rekey gate는 닫혀 있다. 엔진 테스트 성공을 실제 제품 활성화로 합산하지 않는다.
@@ -88,7 +88,7 @@ Core의 자동 tenant 격리, consent 및 Core 전용 publishable/search/subscri
 | Windows | 지원 target은 Linux x86_64·arm64(glibc 2.34 이상)와 macOS arm64·x86_64다 |
 | 구버전 클라이언트 동시 지원 | 없다. 정의를 바꿔 배포하면 이전 binding의 호출은 `WIRE.CONTRACT_MISMATCH`로 거부된다([OPERATIONS](OPERATIONS.md#변경-배포와-기존-데이터-이관)) |
 | 자동 역방향 migration, 자동 롤백 | 없다. 롤백은 백업 복원이다([릴리스 업그레이드와 롤백](OPERATIONS.md#릴리스-업그레이드와-롤백)) |
-| 로그인, 가입, refresh | 외부 IdP가 한다. `aip service`는 토큰을 발급하지 않는다 |
+| 로그인, 가입, refresh | 기본 출시 묶음의 정식 경로에서는 외부 IdP가 처리한다. 별도 MySQL feature에는 선택적 password/mailbox 기반 `/auth/*` 경로와 auth store 회귀가 있으나, 이 표의 정식 지원 범위 밖이다. [RC33 실제 MySQL/MariaDB auth-store 회귀](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51580236477/job/159420232866)는 digest·single use 및 refresh 회전을 검증했으며, 실제 외부 mailbox delivery 또는 범용 인증 서버 지원을 뜻하지 않는다 |
 | 공개 Docker 이미지 | 없다. 앱 단위로 직접 빌드한다([DOCKER](DOCKER.md)) |
 
 ## 이 표의 한계
