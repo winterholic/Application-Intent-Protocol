@@ -185,6 +185,29 @@ function validFileComponent(value: unknown): value is string {
   return typeof value === "string" && value.length <= 128 && value !== "." && value !== ".." && /^[A-Za-z0-9_.-]+$/.exec(value)?.[0] === value;
 }
 
+// Read genuine typed-array slots, not user-overridable accessors or methods.
+// A fixed-length view bounds the copy even if a shared buffer can grow.
+const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype);
+const byteLengthOf = Object.getOwnPropertyDescriptor(typedArrayPrototype, "byteLength")!.get!;
+const byteOffsetOf = Object.getOwnPropertyDescriptor(typedArrayPrototype, "byteOffset")!.get!;
+const bufferOf = Object.getOwnPropertyDescriptor(typedArrayPrototype, "buffer")!.get!;
+const typedArrayTagOf = Object.getOwnPropertyDescriptor(typedArrayPrototype, Symbol.toStringTag)!.get!;
+
+function snapshotFileBytes(value: unknown): Uint8Array {
+  try {
+    if (!ArrayBuffer.isView(value) || !(value instanceof Uint8Array) || typedArrayTagOf.call(value) !== "Uint8Array") throw new Error();
+    // An out-of-bounds or detached view reports zero length. Validate its
+    // availability before accepting legitimate zero-byte files.
+    Uint8Array.prototype.values.call(value);
+    const length = byteLengthOf.call(value);
+    if (length > MAX_FILE_BYTES) throw new Error();
+    const bounded = new Uint8Array(bufferOf.call(value), byteOffsetOf.call(value), length);
+    return new Uint8Array(bounded);
+  } catch {
+    throw error("WIRE.BAD_VALUE", "파일 정보가 유효하지 않거나 업로드 크기가 허용 범위를 초과했습니다");
+  }
+}
+
 function encodeBase64(bytes: Uint8Array): string {
   let binary = "";
   for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
@@ -379,11 +402,12 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     events: { read: (stream: string, options?: { readonly after?: string; readonly limit?: number }) => readEvents(stream, options), watch: watchEvents },
     files: {
       async put(bucket: string, name: string, bytes: Uint8Array, mediaType: string): Promise<FileMetadata> {
-        if (!validFileComponent(bucket) || !validFileComponent(name) || !validContentType(mediaType) || !(bytes instanceof Uint8Array) || bytes.byteLength > MAX_FILE_BYTES) {
+        if (!validFileComponent(bucket) || !validFileComponent(name) || !validContentType(mediaType)) {
           throw error("WIRE.BAD_VALUE", "파일 정보가 유효하지 않거나 업로드 크기가 허용 범위를 초과했습니다");
         }
-        const size = bytes.byteLength;
-        const response = await send<Record<string, unknown>>("/files/put", { bucket, name, mediaType, base64: encodeBase64(bytes) });
+        const snapshot = snapshotFileBytes(bytes);
+        const size = snapshot.byteLength;
+        const response = await send<Record<string, unknown>>("/files/put", { bucket, name, mediaType, base64: encodeBase64(snapshot) });
         const file = snapshotReceiptField(response, "file") as Record<string, unknown> | undefined;
         if (!file || !validText(file.id) || file.bucket !== bucket || file.name !== name || file.mediaType !== mediaType || file.size !== size) throw failure("CLIENT.PROTOCOL_ERROR", "파일 응답 메타데이터가 잘못되었습니다", response);
         return deepFreeze({ id: file.id, bucket, name, mediaType, size });

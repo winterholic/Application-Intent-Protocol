@@ -867,3 +867,97 @@ test("real HTTP incomplete fixed-length event and write receipts fail closed", {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
 });
+
+// Use the default product HTTP transport. The server fixture enforces the
+// native 767 KiB wire limit and acknowledges the actual decoded body.
+test("real product managed-file uploads use bounded intrinsic bytes, not shadowed properties", { timeout: 20000 }, async (t) => {
+  const { createServer } = await import("node:http");
+  const { connect } = await import("../../../product/sdk/index.ts");
+  const max = 768 * 1024 - 1024;
+  const requestId = "req_file_upload_bound";
+  const uploads: { body: Record<string, any>; size: number; auth: unknown; contract: unknown; sdk: unknown; method: unknown }[] = [];
+  const server = createServer(async (req, res) => {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    const body = JSON.parse(raw);
+    let reply: unknown;
+    if (req.url === "/session") reply = { ok: true, principal: { actorId: "42" }, remainingMs: 60000 };
+    else if (req.url === "/files/put") {
+      const size = Buffer.from(body.base64, "base64").length;
+      uploads.push({body, size, auth: req.headers.authorization, contract: req.headers["x-aip-contract"],
+        sdk: req.headers["x-aip-sdk"], method: req.method});
+      reply = size > max
+        ? { ok: false, code: "WIRE.PAYLOAD_TOO_LARGE", requestId }
+        : ok({ file: { id: jobId, bucket: body.bucket, name: body.name, mediaType: body.mediaType, size } });
+    } else { res.writeHead(404).end(); return; }
+    const payload = JSON.stringify(reply);
+    res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(payload),
+      "x-request-id": requestId, connection: "close" });
+    res.end(payload);
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const client = connect("http://127.0.0.1:" + address.port, "fixture-token",
+    { ...binding, readDescriptors: {}, extensions: {} } as any);
+  try {
+    await t.test("actual oversized input cannot evade the preflight with a shadow byteLength", async () => {
+      const large = new Uint8Array(max + 1);
+      Object.defineProperty(large, "byteLength", { value: 1 });
+      const before = uploads.length;
+      await assert.rejects(client.files.put("reports", "large.bin", large, "application/octet-stream"), { code: "WIRE.BAD_VALUE" });
+      assert.equal(uploads.length, before, "the oversized bytes must never reach the HTTP server");
+    });
+    await t.test("caller-controlled subarray and byteLength accessors cannot substitute or hide the actual bytes", async () => {
+      const view = new Uint8Array([1, 2]);
+      let callbacks = 0;
+      Object.defineProperty(view, "subarray", { value: () => { callbacks++; return new Uint8Array([9, 9]); } });
+      Object.defineProperty(view, "byteLength", { get: () => { callbacks++; return 2; } });
+      const receipt = await client.files.put("reports", "actual.bin", view, "application/octet-stream");
+      assert.equal(receipt.size, 2);
+      assert.deepEqual({ callbacks, base64: uploads.at(-1)?.body.base64 }, { callbacks: 0, base64: "AQI=" });
+    });
+    await t.test("detached input fails closed rather than uploading an empty file", async () => {
+      const detached = new Uint8Array(2);
+      structuredClone(detached.buffer, { transfer: [detached.buffer] });
+      const before = uploads.length;
+      await assert.rejects(client.files.put("reports", "detached.bin", detached, "application/octet-stream"), { code: "WIRE.BAD_VALUE" });
+      assert.equal(uploads.length, before);
+    });
+    await t.test("out-of-bounds resizable-buffer view fails closed rather than uploading an empty file", async () => {
+      const resizable = new ArrayBuffer(4, { maxByteLength: 8 });
+      const view = new Uint8Array(resizable, 2, 2);
+      resizable.resize(1);
+      const before = uploads.length;
+      await assert.rejects(client.files.put("reports", "out-of-bounds.bin", view, "application/octet-stream"), { code: "WIRE.BAD_VALUE" });
+      assert.equal(uploads.length, before);
+    });
+    await t.test("valid empty, offset, Buffer and exact native sized uploads keep the wire contract", async () => {
+      for (const [name, data, expected] of [
+        ["empty.bin", new Uint8Array(0), ""],
+        ["offset.bin", new Uint8Array(new Uint8Array([8, 1, 2, 8]).buffer, 1, 2), "AQI="],
+        ["buffer.bin", Buffer.from([3, 4]), "AwQ="],
+        ["max.bin", new Uint8Array(max).fill(127), Buffer.alloc(max, 127).toString("base64")],
+      ] as const) {
+        const receipt = await client.files.put("reports", name, data, "application/octet-stream");
+        assert.deepEqual(receipt, { id: jobId, bucket: "reports", name, mediaType: "application/octet-stream", size: data.byteLength });
+        assert.ok(Object.isFrozen(receipt));
+        const sent = uploads.at(-1)!;
+        assert.deepEqual(sent.body, {bucket: "reports", name, mediaType: "application/octet-stream", base64: expected});
+        assert.equal(sent.size, data.byteLength);
+      }
+      for (const sent of uploads) {
+        assert.equal(sent.auth, "Bearer fixture-token");
+        assert.equal(sent.contract, fingerprint);
+        assert.match(String(sent.sdk), /^typescript\//);
+        assert.equal(sent.method, "POST");
+      }
+    });
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
