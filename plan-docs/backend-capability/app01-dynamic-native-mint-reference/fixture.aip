@@ -1,0 +1,35 @@
+// Synthetic private app-owned dynamic ticket boundary; no production provider/session.
+enum Role { GUEST, GATEWAY, OWNER }
+resource Member { fields { id: Id; role: Role; guestHash: Text(64..64) }
+ rows read when id = actor or actor.role = GATEWAY
+ expose read { select id, role, guestHash; filter guestHash.eq; sort id; budget { rows 10; depth 1; cost 100; deadline 2s } }
+}
+actor Member
+resource Universe {
+ fields { id: Id; owner: Member; slug: Text(10..24); sharing: Bool }
+ unique slug
+ rows read when owner = actor or actor.role = GATEWAY
+ transition stopShare { allow owner = actor; from sharing = true; to sharing = false }
+ expose apply stopShare { target id; bulk maxRows 1 }
+ expose read { select id, slug, sharing; filter id.eq,slug.eq; sort id; budget { rows 10; depth 1; cost 100; deadline 2s } }
+}
+resource Ticket {
+ fields { id: Id; universe: Universe; guest: Member; slug: Text(10..24); guestHash: Text(64..64); nonce: Text(24..24); issuedAt: Time; readyAt: Time; expiresAt: Time; consumed: Bool }
+ unique nonce
+ rows read when guest = actor or actor.role = GATEWAY
+ expose create { allow actor.role = GATEWAY and guest.role = GUEST and guestHash = guest.guestHash and slug = universe.slug and universe.sharing = true and consumed = false and issuedAt <= now and readyAt >= issuedAt and expiresAt > readyAt and expiresAt > now; fields universe, guest, slug, guestHash, nonce, issuedAt, readyAt, expiresAt, consumed }
+ transition redeem {
+  allow actor.role = GATEWAY
+  from consumed = false and universe.sharing = true and readyAt <= now and expiresAt > now
+  to consumed = true
+  create Visit { ticket = this.id; universe = universe; guest = guest; nonce = nonce }
+ }
+ expose apply redeem { target id; bulk maxRows 1 }
+ expose read { select id, universe, guest, slug, guestHash, nonce, issuedAt, readyAt, expiresAt, consumed; filter id.eq,nonce.eq; sort id; budget { rows 10; depth 1; cost 100; deadline 2s } }
+}
+resource Visit {
+ fields { id: Id; ticket: Ticket; universe: Universe; guest: Member; nonce: Text(24..24) }
+ unique ticket
+ unique nonce
+ rows read when guest = actor or actor.role = GATEWAY
+}
