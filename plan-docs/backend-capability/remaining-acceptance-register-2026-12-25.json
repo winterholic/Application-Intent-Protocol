@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "reviewedMain": "c59334fe496fb73f45143a50029933bd43a557cb",
+  "reviewedMain": "242ab281af893ac5a767ff750a2b5349e8d7fd84",
   "canonicalWbsBlob": "56b6addf6082c68fed8bca873c2185a7c8634997",
   "canonicalWbsPath": "framework-completeness-checklist-2026-12-06.md",
   "counts": {
@@ -18,7 +18,7 @@
     "HUMAN": 3,
     "DECISION": 4
   },
-  "notes": "Dependencies overlap. A missing implementation is work to do, not an environment block. This register is not completion, support or release approval. Exact WBS remains authoritative. Scoped refresh after OPS-08 sample acceptance; original scopes and dependency tags retained apart from removing the completed row; selected reference evidence updated. Scoped APP01/APP03 representative acceptance reconciled; removed these two completed rows while retaining separate product/provider/managed gates in their original rows. Scoped APP02/04/05 representative acceptance reconciled; separate fresh managed, production migration/provider/real market, true scheduler and support gates remain. Scoped APP06 representative acceptance reconciled; actual AI model/provider, managed job/file and production gates remain separate. Scoped APP09 matched framework measurement acceptance reconciled; actual managed76 unverified, no wider productivity/support claim. Updated bounded portable SDK/worker refusal and actual static rolling restart evidence, no acceptance status changes.",
+  "notes": "Dependencies overlap. A missing implementation is work to do, not an environment block. This register is not completion, support or release approval. Exact WBS remains authoritative. Scoped refresh after OPS-08 sample acceptance; original scopes and dependency tags retained apart from removing the completed row; selected reference evidence updated. Scoped APP01/APP03 representative acceptance reconciled; removed these two completed rows while retaining separate product/provider/managed gates in their original rows. Scoped APP02/04/05 representative acceptance reconciled; separate fresh managed, production migration/provider/real market, true scheduler and support gates remain. Scoped APP06 representative acceptance reconciled; actual AI model/provider, managed job/file and production gates remain separate. Scoped APP09 matched framework measurement acceptance reconciled; actual managed76 unverified, no wider productivity/support claim. Updated bounded portable SDK/worker refusal and actual static rolling restart evidence, no acceptance status changes. Updated bounded actual native typed verifier, declared operation, installed SDK, CLI archive and release compatibility guard evidence. All original statuses/dependencies unchanged.",
   "tasks": {
     "G-02": {
       "title": "오늘 안정화 10묶음 검증",
@@ -83,7 +83,7 @@
         "REAL_ADAPTER",
         "NATIVE_TEST"
       ],
-      "verifiedBoundary": "Native encrypted CRUD/rekey/logical-delete/backup bounded; encrypted search deliberately refused.",
+      "verifiedBoundary": "Native encrypted CRUD, scoped rekey, backup/restore, logical deletion. Actual typed verifier keyset fix over 1,002 cells (29/29); activation gate closed, encrypted-value search deliberately unsupported.",
       "nextEvidence": "Supported field/adapter/key lifecycle and activation contract, real backing store/restore/key-rotation regression; state unsupported combinations."
     },
     "SEC-10": {
@@ -523,7 +523,7 @@
       "dependencies": [
         "MANAGED_RUNTIME"
       ],
-      "verifiedBoundary": "Same-fixture direct TS/Python safe/decimal and SSE, new HTTP status parity fix; broad selected portable SDK 566/566 twice; managed no-worker file gate remains.",
+      "verifiedBoundary": "Same-fixture direct TS/Python and corrected SSE status/correlation; selected 365 Node/181 Python regression and strict TS; all 3 clean local SDK consumer installs verified. Managed positive still required.",
       "nextEvidence": "Positive shared fixture managed files/jobs/events/stream response, errors and pending recovery parity both SDKs."
     },
     "OPS-07": {
@@ -561,7 +561,7 @@
         "REAL_ADAPTER",
         "MANAGED_RUNTIME"
       ],
-      "verifiedBoundary": "Historical and local packaging/install proof bounded.",
+      "verifiedBoundary": "Actual local archive switch/revert two retained 1.0.0 engine revisions 54/54 and independent raw 30/30. Existing release glibc ceiling rejected both incompatible debug binaries 2/2; compliant release artifact/native matrix not verified.",
       "nextEvidence": "Actual supported Linux/macOS architecture fresh/upgrade and sandbox/dependency matrix; distinct Windows policy."
     },
     "OPS-11": {
@@ -600,7 +600,7 @@
         "IMPLEMENTATION",
         "MANAGED_RUNTIME"
       ],
-      "verifiedBoundary": "Offline versioned direct-family projection, CLI+TS32 and Python AST22 including hidden sources.",
+      "verifiedBoundary": "Offline versioned direct-family projection32+22; actual CLI/TS/Python/HTTP declared operation descriptors and configured unavailable gate 35/35, root25/25, private metadata excluded. Runtime direct-family projection remains unimplemented.",
       "nextEvidence": "Reviewed online public scope and complete operation/live HTTP/SDK authorization parity."
     },
     "DX-02": {
@@ -614,7 +614,7 @@
         "MANAGED_RUNTIME",
         "NATIVE_TEST"
       ],
-      "verifiedBoundary": "Offline direct projection32+22 and current native error/auth; existing operation metadata.",
+      "verifiedBoundary": "Offline direct projection32+22 and prior native error/auth; actual declared unavailable operation parity CLI/generated TS/Python and HTTP35/35, root25/25. Full runtime semantic matrix remains.",
       "nextEvidence": "Full reviewed public grammar/constraints/effect/lifetime/availability/auth and live CLI/HTTP/TS/Python parity."
     },
     "DX-07": {
@@ -639,7 +639,7 @@
         "HUMAN",
         "MANAGED_RUNTIME"
       ],
-      "verifiedBoundary": "AI-side installed example execution; human walkthrough not done.",
+      "verifiedBoundary": "Prior actual moved native installed consumer examples; fresh offline SDK consumers3/3 and local CLI archive switch/revert54/54. Independent human fresh walk-through and actual managed templates remain.",
       "nextEvidence": "Independent human fresh setup/run plus stale examples with supported managed templates; no routine intermediate approval."
     },
     "APP-08": {
@@ -664,7 +664,7 @@
         "MANAGED_RUNTIME",
         "NATIVE_TEST"
       ],
-      "verifiedBoundary": "Numerous isolated/native representative fixtures and prior exact build; latest selected portable tests 566/566 twice, new worker-frame 10/10 twice; managed representative matrix still unrun.",
+      "verifiedBoundary": "Prior representative native fixtures/build, latest portable selected566/566 twice, worker frame10/10, SDK semantic fixes365/181/strict1, local package consumers3/3. Same-SHA managed matrix remains unrun.",
       "nextEvidence": "Immutable same-SHA full representative execution matrix, positive worker cases and independent exact raw evidence review."
     },
     "DATA-14": {
