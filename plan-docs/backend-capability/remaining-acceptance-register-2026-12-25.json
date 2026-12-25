@@ -1,24 +1,24 @@
 {
   "schemaVersion": 1,
-  "reviewedMain": "40340a92e0391e37e1646d933d54936e89b1a39e",
-  "canonicalWbsBlob": "75149600a1f384e17d096942402304c63c596fec",
+  "reviewedMain": "092c2b72f34059346dd1d4091b0edb3af8005f9c",
+  "canonicalWbsBlob": "931f56de065f174de3dbbea129fa07ab85a84edd",
   "canonicalWbsPath": "framework-completeness-checklist-2026-12-06.md",
   "counts": {
-    "done": 67,
-    "inProgress": 55,
+    "done": 70,
+    "inProgress": 52,
     "blockedDecision": 4,
     "total": 126,
     "release": "RELEASE_BLOCKED"
   },
   "dependencyCounts": {
-    "MANAGED_RUNTIME": 50,
-    "NATIVE_TEST": 9,
-    "IMPLEMENTATION": 28,
-    "REAL_ADAPTER": 21,
+    "MANAGED_RUNTIME": 47,
+    "NATIVE_TEST": 8,
+    "IMPLEMENTATION": 26,
+    "REAL_ADAPTER": 18,
     "HUMAN": 3,
     "DECISION": 4
   },
-  "notes": "Dependencies overlap. A missing implementation is work to do, not an environment block. This register is not completion, support or release approval. Exact WBS remains authoritative. Scoped refresh after OPS-08 sample acceptance; original scopes and dependency tags retained apart from removing the completed row; selected reference evidence updated. Scoped APP01/APP03 representative acceptance reconciled; removed these two completed rows while retaining separate product/provider/managed gates in their original rows.",
+  "notes": "Dependencies overlap. A missing implementation is work to do, not an environment block. This register is not completion, support or release approval. Exact WBS remains authoritative. Scoped refresh after OPS-08 sample acceptance; original scopes and dependency tags retained apart from removing the completed row; selected reference evidence updated. Scoped APP01/APP03 representative acceptance reconciled; removed these two completed rows while retaining separate product/provider/managed gates in their original rows. Scoped APP02/04/05 representative acceptance reconciled; separate fresh managed, production migration/provider/real market, true scheduler and support gates remain.",
   "tasks": {
     "G-02": {
       "title": "오늘 안정화 10묶음 검증",
@@ -641,48 +641,6 @@
       ],
       "verifiedBoundary": "AI-side installed example execution; human walkthrough not done.",
       "nextEvidence": "Independent human fresh setup/run plus stale examples with supported managed templates; no routine intermediate approval."
-    },
-    "APP-02": {
-      "title": "FaceReview 유형",
-      "priority": "P1",
-      "officialStatus": "IN_PROGRESS",
-      "originalScope": "가입/프로필/평가/추천/랭킹/관리자 및 기존 데이터 이관.",
-      "originalAcceptance": "기존 FaceReview 검증 자산 재사용, 실제 범위·미도달 흐름 분리.",
-      "dependencies": [
-        "IMPLEMENTATION",
-        "REAL_ADAPTER",
-        "MANAGED_RUNTIME"
-      ],
-      "verifiedBoundary": "Actual native comments/profile/rank/admin and exact L4 ranking comparator.",
-      "nextEvidence": "Actual source signup/provider, personalized managed recommendations and original synthetic MySQL migration/authorization parity."
-    },
-    "APP-04": {
-      "title": "업무 승인·멀티테넌트 SaaS",
-      "priority": "P1",
-      "officialStatus": "IN_PROGRESS",
-      "originalScope": "초대/역할/조직/승인/사용량/요금제.",
-      "originalAcceptance": "타 tenant 공격, 장기 승인·재개·권한 변경.",
-      "dependencies": [
-        "IMPLEMENTATION",
-        "MANAGED_RUNTIME",
-        "REAL_ADAPTER"
-      ],
-      "verifiedBoundary": "Actual explicit invite/role/org/plan/usage and direct durable approval restart.",
-      "nextEvidence": "Long managed approval wait/recheck, real authorized delivery/opaque lifecycle and subscription/billing comparison; no auto tenant assumption."
-    },
-    "APP-05": {
-      "title": "Stock-gosu 유형",
-      "priority": "P1",
-      "officialStatus": "IN_PROGRESS",
-      "originalScope": "주기 수집/시계열·계산 집계/검색/대량 조회.",
-      "originalAcceptance": "실제 DB 집계 oracle, Job 재시도·중복 수집·비용.",
-      "dependencies": [
-        "MANAGED_RUNTIME",
-        "REAL_ADAPTER",
-        "NATIVE_TEST"
-      ],
-      "verifiedBoundary": "Actual synthetic collector atomic bundle/checkpoint/retry/dedup/budget and direct UTC report oracle.",
-      "nextEvidence": "Supported scheduled job retry/dedup/cost, actual approved data source/scope and representative large query latency."
     },
     "APP-06": {
       "title": "따까리 유형",
