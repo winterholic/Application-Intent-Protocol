@@ -1,24 +1,24 @@
 {
   "schemaVersion": 1,
-  "reviewedMain": "7d093c0e9e61b733b730888b8c25a6bdf005182c",
-  "canonicalWbsBlob": "341a7da82e447863ef3703a62d6c991bca413008",
+  "reviewedMain": "1ba871935fb76c5f84251dd4b70088c0cdaf63eb",
+  "canonicalWbsBlob": "f6099e7d202dabdd82e32f7f79765c39dcd212b3",
   "canonicalWbsPath": "framework-completeness-checklist-2026-12-06.md",
   "counts": {
-    "done": 64,
-    "inProgress": 58,
+    "done": 65,
+    "inProgress": 57,
     "blockedDecision": 4,
     "total": 126,
     "release": "RELEASE_BLOCKED"
   },
   "dependencyCounts": {
-    "MANAGED_RUNTIME": 52,
-    "NATIVE_TEST": 11,
-    "IMPLEMENTATION": 31,
+    "MANAGED_RUNTIME": 51,
+    "NATIVE_TEST": 10,
+    "IMPLEMENTATION": 30,
     "REAL_ADAPTER": 22,
     "HUMAN": 3,
     "DECISION": 4
   },
-  "notes": "Dependencies overlap. A missing implementation is work to do, not an environment block. This register is not completion, support or release approval. Exact WBS remains authoritative.",
+  "notes": "Dependencies overlap. A missing implementation is work to do, not an environment block. This register is not completion, support or release approval. Exact WBS remains authoritative. Scoped refresh after OPS-08 sample acceptance; original scopes and dependency tags retained apart from removing the completed row; selected reference evidence updated.",
   "tasks": {
     "G-02": {
       "title": "오늘 안정화 10묶음 검증",
@@ -262,8 +262,8 @@
         "IMPLEMENTATION",
         "MANAGED_RUNTIME"
       ],
-      "verifiedBoundary": "Graph/planner dependency checks portable and bounded.",
-      "nextEvidence": "Supported persisted DAG execution with typed branch/join, cycle/duplicate/cancel/restart behavior."
+      "verifiedBoundary": "Native Store/planner evidence plus offline durable graph9 and40 real process races; typed dependency/fences/crash.",
+      "nextEvidence": "Supported native persisted DAG, managed auth/dispatch/typed results, cancel/restart/effect safety."
     },
     "JOB-03": {
       "title": "Fan-out/Fan-in",
@@ -275,8 +275,8 @@
         "IMPLEMENTATION",
         "MANAGED_RUNTIME"
       ],
-      "verifiedBoundary": "Bounded planner/Store evidence.",
-      "nextEvidence": "Actual managed fan-out/fan-in order, concurrency cap, partial failure, duplicate/recovery."
+      "verifiedBoundary": "Offline durable reference per-instance cap including unknown, deterministic fan-in/transaction fences; native Store pieces separate.",
+      "nextEvidence": "Managed fanout/fanin, actual worker/effect partial policy and recovery."
     },
     "JOB-04": {
       "title": "장기 지속 Workflow",
@@ -288,8 +288,8 @@
         "IMPLEMENTATION",
         "MANAGED_RUNTIME"
       ],
-      "verifiedBoundary": "Explicit app approval/storage and bounded restart, not generic durable wait.",
-      "nextEvidence": "Product persisted wait/signal across simulated multi-day approval/redeploy without holding worker, retain existing 1h job limits."
+      "verifiedBoundary": "Existing explicit app approval/1h boundary; offline durable wait/signal11+100 real process races across synthetic days.",
+      "nextEvidence": "Reviewed product wait/signal authority/redeploy/managed continuation; no widened worker limit."
     },
     "JOB-07": {
       "title": "외부 효과 대사",
@@ -367,8 +367,8 @@
         "IMPLEMENTATION",
         "REAL_ADAPTER"
       ],
-      "verifiedBoundary": "Actual local Keycloak user code/PKCE external reference26; existing product broker machine-only.",
-      "nextEvidence": "Product delegated OAuth linkage/callback/state/secret storage/refresh CAS and actual approved provider lifecycle."
+      "verifiedBoundary": "Actual local Keycloak user code26; isolated vault110, callback125, combined synthetic lifecycle63; product broker machine-only.",
+      "nextEvidence": "Product delegated contract and actual integrated authorized provider/identity/revoke/KMS/multi-host."
     },
     "HTTP-09": {
       "title": "결제 연동 모듈",
@@ -538,20 +538,6 @@
       "verifiedBoundary": "Direct diagnostic/cardinality/redaction controls bounded.",
       "nextEvidence": "Actual job/worker/external effect trace and failure correlation with PII/cardinality bounds."
     },
-    "OPS-08": {
-      "title": "운영 대시보드 및 SLO",
-      "priority": "P2",
-      "officialStatus": "IN_PROGRESS",
-      "originalScope": "기존 지표 활용, 표준 대시보드/알림 샘플·runbook.",
-      "originalAcceptance": "latency/error/queue/pool 등 재현 가능한 측정, 외부 도구 재사용.",
-      "dependencies": [
-        "IMPLEMENTATION",
-        "NATIVE_TEST",
-        "MANAGED_RUNTIME"
-      ],
-      "verifiedBoundary": "Operational metric/runbook examples, direct metric snapshots.",
-      "nextEvidence": "Representative mixed workload SLO baseline and actual evaluator/dashboard alert import incl queue/pool/worker metrics."
-    },
     "OPS-09": {
       "title": "장시간 부하·회복력",
       "priority": "P1",
@@ -588,8 +574,8 @@
         "IMPLEMENTATION",
         "MANAGED_RUNTIME"
       ],
-      "verifiedBoundary": "Static safe config/restart controls, dynamic flag rollout not present.",
-      "nextEvidence": "Explicit version/cohort policy with fail-closed invalid config, rollback and in-flight job version continuity."
+      "verifiedBoundary": "Static configs/restart, offline rollout10 and10k cohort, exact rollback/pin controls.",
+      "nextEvidence": "Authorized distributed config publication, multi-instance policy invariance, durable in-flight pin/recovery."
     },
     "OPS-12": {
       "title": "운영 문서 및 지원 게이트",
@@ -614,8 +600,8 @@
         "IMPLEMENTATION",
         "MANAGED_RUNTIME"
       ],
-      "verifiedBoundary": "Current local catalog and public capabilities protective omissions, direct parity.",
-      "nextEvidence": "Versioned public-only projection for missing families, avoid internal metadata, actual managed SDK contract parity."
+      "verifiedBoundary": "Offline versioned direct-family projection, CLI+TS32 and Python AST22 including hidden sources.",
+      "nextEvidence": "Reviewed online public scope and complete operation/live HTTP/SDK authorization parity."
     },
     "DX-02": {
       "title": "머신 판독 가능한 계약",
@@ -628,8 +614,8 @@
         "MANAGED_RUNTIME",
         "NATIVE_TEST"
       ],
-      "verifiedBoundary": "Machine registry/error-envelope SDK direct parity plus exact current native error_body2/2; no full public semantic projection.",
-      "nextEvidence": "Reviewed normalized constraints/effect/lifetime/budget/auth semantics and all-family CLI/HTTP/TS/Python parity across actual managed routes."
+      "verifiedBoundary": "Offline direct projection32+22 and current native error/auth; existing operation metadata.",
+      "nextEvidence": "Full reviewed public grammar/constraints/effect/lifetime/availability/auth and live CLI/HTTP/TS/Python parity."
     },
     "DX-07": {
       "title": "AI 작성·수정 루프",
@@ -666,8 +652,8 @@
         "IMPLEMENTATION",
         "NATIVE_TEST"
       ],
-      "verifiedBoundary": "Actual source-derived Merrivoo public ranking and owner delete/prebound ticket case; generic community/bookmark.",
-      "nextEvidence": "Source-specific guest auth/TTL/HMAC/replay response, layout/scoring and real handler/DB/error parity, L4 and escape inventory."
+      "verifiedBoundary": "Actual original domain67/67, literal PG replay/delete28+120, native dynamic ticket62+54, original guest helper48+38 and community/ranking/bookmark.",
+      "nextEvidence": "Actual original-domain calculated values and native CAS/read-back, full original handler/auth/DB/privacy/error parity, L4/escape inventory."
     },
     "APP-02": {
       "title": "FaceReview 유형",
@@ -824,4 +810,3 @@
   },
   "canonicalRowsValidated": 62
 }
-
