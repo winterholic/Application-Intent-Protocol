@@ -1,0 +1,827 @@
+{
+  "schemaVersion": 1,
+  "reviewedMain": "7d093c0e9e61b733b730888b8c25a6bdf005182c",
+  "canonicalWbsBlob": "341a7da82e447863ef3703a62d6c991bca413008",
+  "canonicalWbsPath": "framework-completeness-checklist-2026-12-06.md",
+  "counts": {
+    "done": 64,
+    "inProgress": 58,
+    "blockedDecision": 4,
+    "total": 126,
+    "release": "RELEASE_BLOCKED"
+  },
+  "dependencyCounts": {
+    "MANAGED_RUNTIME": 52,
+    "NATIVE_TEST": 11,
+    "IMPLEMENTATION": 31,
+    "REAL_ADAPTER": 22,
+    "HUMAN": 3,
+    "DECISION": 4
+  },
+  "notes": "Dependencies overlap. A missing implementation is work to do, not an environment block. This register is not completion, support or release approval. Exact WBS remains authoritative.",
+  "tasks": {
+    "G-02": {
+      "title": "오늘 안정화 10묶음 검증",
+      "priority": "P0",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "enhancement-20261206.md의 CORE/SEC/RUN/SDK/DX 잔여를 해당 정본에서 해결; formatting, build, lint, 회귀 실패부터 복구.",
+      "originalAcceptance": "고정 SHA의 fmt/build/clippy 및 해당 Rust/TS/Python/PG 회귀 결과; 실패·미실행 분리.",
+      "dependencies": [
+        "MANAGED_RUNTIME",
+        "NATIVE_TEST"
+      ],
+      "verifiedBoundary": "Exact full source format/build and all13 static stages green, current native direct CORE PG, exact current 2 error-envelope +13 JWT/durable; portable tests green.",
+      "nextEvidence": "Positive targeted managed nested worker authorization, durable effect/job uncertain commit, and relevant current managed matrix in supported isolation."
+    },
+    "SEC-02": {
+      "title": "테넌트 자동 격리",
+      "priority": "P0",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "현재 명시적 predicate와 PoC를 대조; actor/tenant membership 및 활성 테넌트 모델 설계.",
+      "originalAcceptance": "read/create/apply/bundle/compose/aggregate/job/extension/events 전 경로의 교차 tenant 공격 테스트.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Explicit app tenant predicates and private prototype only.",
+      "nextEvidence": "Versioned active-tenant membership contract and cross-tenant attacks through every named read/write/job/extension/event route; no implicit activation."
+    },
+    "SEC-05": {
+      "title": "재인가 원자성",
+      "priority": "P0",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "SEC-12/14/15 정본과 연결; snapshot/lease/결과 반환 경계 대안.",
+      "originalAcceptance": "권한 변경·token revoke·deploy 변경 중 조회/효과 실DB 동시 시험.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Direct read recheck bounded; write/managed effect reauthorization not accepted.",
+      "nextEvidence": "Reviewed atomic revocation/deploy fence for writes/effects and real concurrent transaction tests under supported worker."
+    },
+    "SEC-07": {
+      "title": "관리자 대리·위임 접근",
+      "priority": "P2",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "PoC와 제품 차이, 제한된 delegation과 audit 모델.",
+      "originalAcceptance": "actor/subject 구분·권한 상승 방지·만료 및 추적.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "App-owned actor/subject delegation boundary, not first-class generalized delegation.",
+      "nextEvidence": "Scoped expiring actor/subject grants, anti-escalation and auditable managed access, with versioned authority semantics."
+    },
+    "SEC-09": {
+      "title": "저장 암호화",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "기존 aip-crypto/encryption 구현 재사용, 활성화 게이트와 key rotation 검증.",
+      "originalAcceptance": "암호화 필드 CRUD/검색/백업/재키/권한 및 실제 DB; 미지원 조합 명시.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "REAL_ADAPTER",
+        "NATIVE_TEST"
+      ],
+      "verifiedBoundary": "Native encrypted CRUD/rekey/logical-delete/backup bounded; encrypted search deliberately refused.",
+      "nextEvidence": "Supported field/adapter/key lifecycle and activation contract, real backing store/restore/key-rotation regression; state unsupported combinations."
+    },
+    "SEC-10": {
+      "title": "비밀 관리",
+      "priority": "P2",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "env 외 secret provider/Vault/KMS 어댑터 검토.",
+      "originalAcceptance": "worker 및 로그 비밀 노출 차단, rotation·provider 장애.",
+      "dependencies": [
+        "REAL_ADAPTER",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Static config/secret handling, negative redaction bounded.",
+      "nextEvidence": "Authorized Vault/KMS/provider rotation/outage plus live worker/log denial and recovery."
+    },
+    "SEC-11": {
+      "title": "감사 범위",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "전이·확장·job·보상·관리자·외부 효과의 audit 연결.",
+      "originalAcceptance": "민감 값 redaction, actor/trace/key, rollback 후 허위 기록 방지.",
+      "dependencies": [
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Direct mutations/compensation redaction and audit bounded.",
+      "nextEvidence": "Actual managed effects/jobs/administrator correlation and rollback/no-false-audit with actor/trace/key."
+    },
+    "SEC-12": {
+      "title": "Rate limit·quota 확장",
+      "priority": "P2",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "기존 fixed window 기준, tenant/route/action·분산 정책.",
+      "originalAcceptance": "다중 instance·race·revoke, 비용 상한; DDoS는 proxy 책임.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Fixed shared route/principal rate and explicit app-owned tenant/action quota actual.",
+      "nextEvidence": "Generic tenant/action/window policy, distributed revocation/race/cost enforcement; proxy handles DDoS."
+    },
+    "SEC-13": {
+      "title": "본인 확인 및 계정 수명 (K01)",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "기존 JWT/IdP, ariari PoC와 제품 경로를 대조하고 일회용 확인 코드·초대/계정 연결의 반복 구현을 검토한다.",
+      "originalAcceptance": "목적/주체/대상 바인딩, 만료·단일 소진·재전송·실패 시도 보존·계정 열거 방지 및 외부 발송의 효과 경계 검증; 자체 IdP 구현을 전제하지 않음.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "REAL_ADAPTER"
+      ],
+      "verifiedBoundary": "Existing JWT/IdP and bounded prototype/account lifecycle evidence; original feature admission refusal separate.",
+      "nextEvidence": "Purpose/subject/target, expiry/consume/resend, enumeration/attempt policy and authorized actual external delivery; no custom IdP presumed."
+    },
+    "SEC-14": {
+      "title": "동의 및 개인 데이터 수명 (K02)",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "기존 CMS/ariari PoC와 제품 권한·Job·파일 경계를 대조해 동의 버전/철회, 본인 export/erase 및 retention을 검토한다.",
+      "originalAcceptance": "대리·tenant 접근 차단, export 파일 만료·erase 참조/감사 충돌·외부 저장소 부분 실패와 복구 검증; 법률 적합성 보장 주장 금지.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "MANAGED_RUNTIME",
+        "REAL_ADAPTER"
+      ],
+      "verifiedBoundary": "Bounded native owner/expiry/delete rollback, logical deletion only.",
+      "nextEvidence": "Product consent/export/erase lifecycle, cross-tenant/references/audit and real external storage partial failure/recovery."
+    },
+    "EXEC-01": {
+      "title": "확장 ABI 안정화",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "Node/TS/Python 공식 ABI, 입력·출력·capability·오류·version 및 호환 계약.",
+      "originalAcceptance": "동일 fixture 양 언어 실행, 구버전 호환 및 부정 호출 검증.",
+      "dependencies": [
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Scoped current ABI and portable dual-language checks.",
+      "nextEvidence": "Positive old/new compatible Node/Python managed extension execution and negative capability calls."
+    },
+    "EXEC-03": {
+      "title": "확장 접근 능력",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "ctx.data.read/aggregate/create/apply 및 각 adapter 차이, pagination/stream 필요성.",
+      "originalAcceptance": "공개와 internal grant 및 actor 정책 보존, 트랜잭션 중 실패 rollback.",
+      "dependencies": [
+        "MANAGED_RUNTIME",
+        "REAL_ADAPTER"
+      ],
+      "verifiedBoundary": "Direct typed read/write and capability refusal bounded.",
+      "nextEvidence": "Actual extension internal/public grant, actor policy, pagination and transaction rollback per adapter."
+    },
+    "EXEC-06": {
+      "title": "업무 규칙 재사용",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "predicate/check/invariant/state machine의 재사용성과 cross-resource rule 검토.",
+      "originalAcceptance": "같은 규칙을 읽기/쓰기/job 경로에 복붙하지 않고 검증.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Declared rule and direct read/write evaluation bounded.",
+      "nextEvidence": "Same exact rule reused across read/write/job with managed authorization and no duplicate rule logic."
+    },
+    "EXEC-08": {
+      "title": "업무 오류 계약",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "ctx.reject가 read/write/job에서 일관되게 동작하는 범위 확인 및 개선.",
+      "originalAcceptance": "업무 거절/worker 오류/인프라 오류 구분, 내부 정보 비노출.",
+      "dependencies": [
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Native/SDK narrow refusal/envelope and earlier source-only worker regression.",
+      "nextEvidence": "Actual managed read/write/job business rejection vs worker vs infrastructure, sanitized error correlation."
+    },
+    "EXEC-09": {
+      "title": "재사용 확장 모듈",
+      "priority": "P2",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "버전 고정·의존성·허용 capability·패키지 무결성.",
+      "originalAcceptance": "두 앱에서 같은 모듈 재사용, 권한 확대·dependency 오류 검출.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Two portable example modules/version and dependency controls.",
+      "nextEvidence": "Actual managed two-app shared module execution, pinned package integrity and privilege/dependency negatives."
+    },
+    "EXEC-11": {
+      "title": "확장 실행 리소스",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "RUN-09/12/13과 연결; deadline/cancel/IPC/cgroup/Seatbelt/pool 회수.",
+      "originalAcceptance": "장애 주입 시 orphan/connection/slot leak 및 committed outcome 손실 없음.",
+      "dependencies": [
+        "MANAGED_RUNTIME",
+        "REAL_ADAPTER"
+      ],
+      "verifiedBoundary": "Trusted local execution bounds and direct resource/fault controls.",
+      "nextEvidence": "Supported sandbox/cgroup/Seatbelt, actual timeout/cancel and orphan/pool/slot cleanup with preserved commit outcome."
+    },
+    "EXEC-12": {
+      "title": "특수 알고리즘 escape hatch",
+      "priority": "P2",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "이미지/추천/ML/수치 계산용 라이브러리와 sandbox 자원 요구 검토.",
+      "originalAcceptance": "대표 패키지 실행 및 비용/파일/네트워크 권한 검증; 무제한 호스트 접근 금지.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Representative algorithm candidate and local typed guards; not integrated or managed.",
+      "nextEvidence": "Actual authorized isolated representative package, cost/file/network restrictions; no unrestricted host access."
+    },
+    "JOB-01": {
+      "title": "중첩 Job 복구",
+      "priority": "P0",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "RUN-10/11 최신 journal/retryable marker 및 lease 작업 재사용.",
+      "originalAcceptance": "fresh launch 실패, pending 재개, key mismatch, COMMIT ACK 유실 실DB 회귀.",
+      "dependencies": [
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Native Store/classifier/wire fault bounded checks.",
+      "nextEvidence": "Positive nested job launch/restart/pending digest/ACK loss through supported managed runtime."
+    },
+    "JOB-02": {
+      "title": "Job DAG 의존성",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "순차/분기/조인 및 cycle 검출, typed 결과 전달.",
+      "originalAcceptance": "의존 실패/취소/재시작/중복 enqueue 테스트.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Graph/planner dependency checks portable and bounded.",
+      "nextEvidence": "Supported persisted DAG execution with typed branch/join, cycle/duplicate/cancel/restart behavior."
+    },
+    "JOB-03": {
+      "title": "Fan-out/Fan-in",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "bounded parallel execution 및 부분 실패 정책.",
+      "originalAcceptance": "동시성 한도·결과 순서/취소·중복 실행 방지.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Bounded planner/Store evidence.",
+      "nextEvidence": "Actual managed fan-out/fan-in order, concurrency cap, partial failure, duplicate/recovery."
+    },
+    "JOB-04": {
+      "title": "장기 지속 Workflow",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "worker를 유지하지 않는 단계별 durable 상태, sleep/wait/signal.",
+      "originalAcceptance": "수일 승인/결제 모사, 재배포/재시작 후 재개; 기존 1h job 경계 보존.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Explicit app approval/storage and bounded restart, not generic durable wait.",
+      "nextEvidence": "Product persisted wait/signal across simulated multi-day approval/redeploy without holding worker, retain existing 1h job limits."
+    },
+    "JOB-07": {
+      "title": "외부 효과 대사",
+      "priority": "P0",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "RUN-10/11 연결; provider idempotency key/status/reconciliation 및 unknown 분리.",
+      "originalAcceptance": "전송 전후 disconnect/ACK 유실; 불명 mutation 자동 재전송 금지.",
+      "dependencies": [
+        "MANAGED_RUNTIME",
+        "REAL_ADAPTER"
+      ],
+      "verifiedBoundary": "Broker and explicit local compensation/unknown evidence.",
+      "nextEvidence": "Provider-specific identity/status/reconciliation and managed journal before/after send/ACK loss; no automatic replay of unknown mutation."
+    },
+    "JOB-11": {
+      "title": "Kafka/RabbitMQ 정식 경로",
+      "priority": "P2",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "기존 external-brokers feature 재사용·패키징·인증·운영 검증.",
+      "originalAcceptance": "실 broker 및 restart/redelivery/DLQ, 지원 범위 승인 전 표기 구분.",
+      "dependencies": [
+        "REAL_ADAPTER",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Broker transport/historical real broker slices separate.",
+      "nextEvidence": "Current supported real Kafka/RabbitMQ authentication/package, restart/redelivery/DLQ and managed path."
+    },
+    "JOB-12": {
+      "title": "분산 Job 운영",
+      "priority": "P2",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "priority/queue routing/worker pool/tenant fairness 및 수평 확장.",
+      "originalAcceptance": "다중 worker lease 경쟁/고장/자원 고갈 및 지표.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "MANAGED_RUNTIME",
+        "NATIVE_TEST"
+      ],
+      "verifiedBoundary": "Bounded direct shared pool/lease primitives.",
+      "nextEvidence": "Actual distributed managed worker routing/priority/fairness, lease fault/resource exhaustion and metrics."
+    },
+    "HTTP-04": {
+      "title": "Outbound streaming",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "관리형 HTTP의 JSON 1MiB 제한과 별도 stream capability 검토.",
+      "originalAcceptance": "chunk backpressure, timeout/cancel, SSRF/allowlist 및 quota.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Current named JSON broker buffered max1MiB, terminal response/abort controls actual.",
+      "nextEvidence": "Separate typed outbound streaming contract with caller backpressure, cancellation/timeout, quota/allowlist and managed journal."
+    },
+    "HTTP-05": {
+      "title": "Streaming operation",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "LLM token/점진 응답의 입력·출력·종료·오류 계약.",
+      "originalAcceptance": "중간 취소·권한 폐기·연결 종료·buffer 제한 및 TS/Python SDK.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Current query streams and L4 synthetic app streaming separate.",
+      "nextEvidence": "Actual generic streaming-operation terminal/error/cancel/revoke limit and TS/Python support."
+    },
+    "HTTP-06": {
+      "title": "사용자 OAuth authorization code",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "client credentials와 구별; callback/state/PKCE/token refresh/revoke 및 비밀 저장.",
+      "originalAcceptance": "사용자별 동시 연동·CSRF·만료·provider 장애.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "REAL_ADAPTER"
+      ],
+      "verifiedBoundary": "Actual local Keycloak user code/PKCE external reference26; existing product broker machine-only.",
+      "nextEvidence": "Product delegated OAuth linkage/callback/state/secret storage/refresh CAS and actual approved provider lifecycle."
+    },
+    "HTTP-09": {
+      "title": "결제 연동 모듈",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "provider별 결제 요청·서명 webhook·대사·환불 경계 표준화.",
+      "originalAcceptance": "중복 결제 방지 및 timeout/unknown/환불 장애 시나리오.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "REAL_ADAPTER",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Actual synthetic signed checkout/callback/compensation; no real provider.",
+      "nextEvidence": "Provider-authenticated capture/refund/settlement, idempotency/reconciliation under unknown outcome and managed effect closure."
+    },
+    "HTTP-10": {
+      "title": "메일·SMS·Push 모듈",
+      "priority": "P2",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "named integration 기반 template/provider adapter와 retry.",
+      "originalAcceptance": "수신자 권한·중복 발송·provider 장애·비밀 보호.",
+      "dependencies": [
+        "REAL_ADAPTER",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Portable/local helper payload, stable keys and secret/error refusal.",
+      "nextEvidence": "Approved real mail/SMS/push provider delivery semantics, authorized recipient, duplicate/unknown/secret outage in managed path."
+    },
+    "HTTP-11": {
+      "title": "외부 HTTP 안전성",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "기존 circuit breaker/timeout/SSRF/redirect/response limit 검증 및 필요한 개선.",
+      "originalAcceptance": "DNS 변경·redirect·악성 응답·rate limit·장애 시 journal 일관성.",
+      "dependencies": [
+        "MANAGED_RUNTIME",
+        "REAL_ADAPTER"
+      ],
+      "verifiedBoundary": "Actual buffered broker local pin/redirect/circuit/response boundary.",
+      "nextEvidence": "Real allowed resolver change/redirect/fault and rate, managed journal consistency (no real external abuse)."
+    },
+    "HTTP-12": {
+      "title": "Webhook 호환·운영",
+      "priority": "P2",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "기존 서명 검증/발송/구독 관리 기능의 provider 차이와 관측.",
+      "originalAcceptance": "replay·rotation·signature mismatch·중복 전달 및 subscription 폐기.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "MANAGED_RUNTIME",
+        "REAL_ADAPTER",
+        "NATIVE_TEST"
+      ],
+      "verifiedBoundary": "Native disable/replay, pure verifier and actual L4 loopback delivery55+39: signed rotation, duplicate/ACK loss, restart lookup and controlled no-send after inactive.",
+      "nextEvidence": "Actual managed provider/delivery compatibility, full operational subscription lifecycle and cross-runtime effect observability; no native cross-store atomic revoke claim."
+    },
+    "RT-02": {
+      "title": "재연결·resume",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "event cursor와 조회 snapshot을 구분, backoff·만료 cursor 복구.",
+      "originalAcceptance": "disconnect/중복/보존 만료/권한 폐기 후 상태 일치.",
+      "dependencies": [
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Actual no-worker retained event read/SSE returns NOT_AVAILABLE; query snapshots separate.",
+      "nextEvidence": "Positive retained event disconnect/duplicate/pruning/expired cursor/revoke with supported worker and both SDKs."
+    },
+    "RT-05": {
+      "title": "파일 검증",
+      "priority": "P2",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "MIME sniffing·크기·metadata·검역/스캔 adapter.",
+      "originalAcceptance": "위조 확장자·경로 순회·압축 폭탄 제한 및 권한.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Actual restricted external quarantine/sample, file size/type bounds.",
+      "nextEvidence": "Integrated managed quarantine/scanner and MIME/path/archive bomb/authorization tests without untrusted execution."
+    },
+    "RT-06": {
+      "title": "이미지·문서 변환",
+      "priority": "P2",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "반복적인 thumbnail/문서 변환을 관리형 job/모듈로 제공할지 검토.",
+      "originalAcceptance": "실제 fixture 변환 및 sandbox·CPU/메모리·파일 제한.",
+      "dependencies": [
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Actual trusted local document/image conversion and owner object round trip.",
+      "nextEvidence": "Actual managed converter package, sandbox CPU/memory/file/timeout cleanup with durable outputs."
+    },
+    "RT-08": {
+      "title": "S3/GCS 운영 지원",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "MinIO 검증과 실제 AWS/GCS IAM/CORS/multipart/권한 차이 분리.",
+      "originalAcceptance": "실 provider 증거, 만료/실패/중단 처리; 계정 없으면 검증 대기.",
+      "dependencies": [
+        "REAL_ADAPTER"
+      ],
+      "verifiedBoundary": "Historical/local S3-compatible evidence only; real cloud provider unverified.",
+      "nextEvidence": "Approved disposable AWS S3/GCS IAM/CORS/expiry/multipart interruption/cleanup and exact provider receipt."
+    },
+    "RT-11": {
+      "title": "AI 모델 호출 공통화",
+      "priority": "P2",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "named model provider, typed output, usage budget, HTTP-04/05 연계.",
+      "originalAcceptance": "취소·token 사용량·오류 및 비밀/데이터 범위.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "REAL_ADAPTER",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Native RAG and local synthetic model/stream controls, no actual billed token.",
+      "nextEvidence": "Named real provider typed stream/cancel/usage token measurement, credential/data scope and budget."
+    },
+    "RT-12": {
+      "title": "MongoDB/Redis 활용",
+      "priority": "P2",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "기존 managed grant와 adapter, 정식 지원 및 사용 패턴 확인.",
+      "originalAcceptance": "실 서비스 read/write/권한/key prefix/장애·멱등, DB 간 원자성 과장 금지.",
+      "dependencies": [
+        "REAL_ADAPTER",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Historical/portable adapter grants and prefix limits only.",
+      "nextEvidence": "Real current Redis/Mongo read/write, ACL/prefix/duplicate/fault and managed adapter path."
+    },
+    "OPS-01": {
+      "title": "계약 버전 공존",
+      "priority": "P0",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "fingerprint 정확성 유지하며 additive compatibility/multi-contract routing 대안.",
+      "originalAcceptance": "구 SDK+신 서버, 신 SDK+구 서버, breaking 변경 거부; policy downgrade 방지.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Candidate native compatibility route and SDK refusal evidence, not accepted runtime.",
+      "nextEvidence": "Versioned opt-in contract routing both old/new SDK directions, breaking rejection, no downgrade on real managed routes."
+    },
+    "OPS-06": {
+      "title": "TS/Python SDK 기능 동등성",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "SDK-01/03과 연결; read/aggregate/create/bundle/compose/jobs/files/events/stream 지원표.",
+      "originalAcceptance": "동일 fixture·오류·응답·pending recovery 양 언어 parity.",
+      "dependencies": [
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Same-fixture direct TS/Python safe/decimal and query SSE parity actual, no-worker file gate.",
+      "nextEvidence": "Positive shared fixture managed files/jobs/events/stream response, errors and pending recovery parity both SDKs."
+    },
+    "OPS-07": {
+      "title": "관측·진단",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "기존 metrics/OTLP/audit/trace 확장, 외부 효과/worker/job correlation.",
+      "originalAcceptance": "실 trace 연결, cardinality/PII 제한, 장애 원인 추적.",
+      "dependencies": [
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Direct diagnostic/cardinality/redaction controls bounded.",
+      "nextEvidence": "Actual job/worker/external effect trace and failure correlation with PII/cardinality bounds."
+    },
+    "OPS-08": {
+      "title": "운영 대시보드 및 SLO",
+      "priority": "P2",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "기존 지표 활용, 표준 대시보드/알림 샘플·runbook.",
+      "originalAcceptance": "latency/error/queue/pool 등 재현 가능한 측정, 외부 도구 재사용.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "NATIVE_TEST",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Operational metric/runbook examples, direct metric snapshots.",
+      "nextEvidence": "Representative mixed workload SLO baseline and actual evaluator/dashboard alert import incl queue/pool/worker metrics."
+    },
+    "OPS-09": {
+      "title": "장시간 부하·회복력",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "대표 혼합 workload와 동시성, 메모리·pool·worker·DB 부하, soak/fault injection.",
+      "originalAcceptance": "기준 대비 p50/p95/p99·throughput·자원·누수 결과; 목표는 측정 후 결정.",
+      "dependencies": [
+        "NATIVE_TEST",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Direct native load/soak and limited recovery bounded.",
+      "nextEvidence": "Current mixed managed worker+DB workload latency percentiles, throughput/pool/heap/leaks/failure recovery."
+    },
+    "OPS-10": {
+      "title": "배포·플랫폼",
+      "priority": "P2",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "Linux/macOS 아키텍처/패키지/컨테이너 설치 검증, Windows 수요 검토.",
+      "originalAcceptance": "fresh install, upgrade, sandbox·dependency matrix; 지원 정책 분리.",
+      "dependencies": [
+        "REAL_ADAPTER",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Historical and local packaging/install proof bounded.",
+      "nextEvidence": "Actual supported Linux/macOS architecture fresh/upgrade and sandbox/dependency matrix; distinct Windows policy."
+    },
+    "OPS-11": {
+      "title": "설정·Feature Flag",
+      "priority": "P2",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "환경별 설정 검증·안전한 변경·feature rollout 요구.",
+      "originalAcceptance": "비밀 분리, 잘못된 설정 fail-closed, 정책 우회 없음.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Static safe config/restart controls, dynamic flag rollout not present.",
+      "nextEvidence": "Explicit version/cohort policy with fail-closed invalid config, rollback and in-flight job version continuity."
+    },
+    "OPS-12": {
+      "title": "운영 문서 및 지원 게이트",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "공식 support matrix와 실제 artifact/CI SHA 일치, release blocked 유지.",
+      "originalAcceptance": "기능별 제품 실행 증거, 지원/조건부/제외 구분; 출시 실행 금지.",
+      "dependencies": [
+        "MANAGED_RUNTIME",
+        "HUMAN"
+      ],
+      "verifiedBoundary": "Exact source/static build proof and capability artifact accounting, release still blocked.",
+      "nextEvidence": "Current full required runtime CI/artifact/digest support review; release approval separately, do not publish."
+    },
+    "DX-01": {
+      "title": "전체 기능 카탈로그",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "오늘 추가된 service catalog와 /capabilities를 재사용; read/apply/create/aggregate/compose/operation 공개 범위.",
+      "originalAcceptance": "internal/권한 민감 metadata 누출 없이 SDK·계약과 일치.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Current local catalog and public capabilities protective omissions, direct parity.",
+      "nextEvidence": "Versioned public-only projection for missing families, avoid internal metadata, actual managed SDK contract parity."
+    },
+    "DX-02": {
+      "title": "머신 판독 가능한 계약",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "타입/제약/효과/실행 수명/budget/권한 실패/호환성의 정본 생성.",
+      "originalAcceptance": "CLI/HTTP/TS/Python 간 semantic parity.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "MANAGED_RUNTIME",
+        "NATIVE_TEST"
+      ],
+      "verifiedBoundary": "Machine registry/error-envelope SDK direct parity plus exact current native error_body2/2; no full public semantic projection.",
+      "nextEvidence": "Reviewed normalized constraints/effect/lifetime/budget/auth semantics and all-family CLI/HTTP/TS/Python parity across actual managed routes."
+    },
+    "DX-07": {
+      "title": "AI 작성·수정 루프",
+      "priority": "P2",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "정의→check/gen→호출→diagnostics→수정의 작은 피드백 사이클.",
+      "originalAcceptance": "동일 과제를 여러 에이전트로 실행하고 성공/수정 횟수/토큰 측정.",
+      "dependencies": [
+        "HUMAN"
+      ],
+      "verifiedBoundary": "Two actual agent arms and success/edit counts, metered tokens unavailable.",
+      "nextEvidence": "Actual comparable measured token usage alongside task success/correction count, not estimated token metrics."
+    },
+    "DX-08": {
+      "title": "시작 템플릿·문서",
+      "priority": "P2",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "실행 가능한 소형 예제와 기능별 cookbook/공식 SDK 계약 연결.",
+      "originalAcceptance": "fresh checkout에서 사람이 및 AI가 예제 실행, stale 예제 탐지.",
+      "dependencies": [
+        "HUMAN",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "AI-side installed example execution; human walkthrough not done.",
+      "nextEvidence": "Independent human fresh setup/run plus stale examples with supported managed templates; no routine intermediate approval."
+    },
+    "APP-01": {
+      "title": "커뮤니티/Merrivoo 유형",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "CRUD·댓글·좋아요·북마크·랭킹·공개 권한·삭제·검색.",
+      "originalAcceptance": "기존 동작과 DB/권한/오류 비교; 앱별 L4 코드와 우회 수 기록.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "NATIVE_TEST"
+      ],
+      "verifiedBoundary": "Actual source-derived Merrivoo public ranking and owner delete/prebound ticket case; generic community/bookmark.",
+      "nextEvidence": "Source-specific guest auth/TTL/HMAC/replay response, layout/scoring and real handler/DB/error parity, L4 and escape inventory."
+    },
+    "APP-02": {
+      "title": "FaceReview 유형",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "가입/프로필/평가/추천/랭킹/관리자 및 기존 데이터 이관.",
+      "originalAcceptance": "기존 FaceReview 검증 자산 재사용, 실제 범위·미도달 흐름 분리.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "REAL_ADAPTER",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Actual native comments/profile/rank/admin and exact L4 ranking comparator.",
+      "nextEvidence": "Actual source signup/provider, personalized managed recommendations and original synthetic MySQL migration/authorization parity."
+    },
+    "APP-03": {
+      "title": "전자상거래",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "주문/재고/결제/webhook/환불/정산/통계.",
+      "originalAcceptance": "동시 구매·중복 결제·보상 실패·결과 불명 비교.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "REAL_ADAPTER",
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Actual synthetic checkout/callback/stock/compensation and direct stats; native quote arithmetic refusal.",
+      "nextEvidence": "Supported secure multiline checkout and provider-bound payment/unknown/refund/settlement with real managed Storefront and SQL oracle."
+    },
+    "APP-04": {
+      "title": "업무 승인·멀티테넌트 SaaS",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "초대/역할/조직/승인/사용량/요금제.",
+      "originalAcceptance": "타 tenant 공격, 장기 승인·재개·권한 변경.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "MANAGED_RUNTIME",
+        "REAL_ADAPTER"
+      ],
+      "verifiedBoundary": "Actual explicit invite/role/org/plan/usage and direct durable approval restart.",
+      "nextEvidence": "Long managed approval wait/recheck, real authorized delivery/opaque lifecycle and subscription/billing comparison; no auto tenant assumption."
+    },
+    "APP-05": {
+      "title": "Stock-gosu 유형",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "주기 수집/시계열·계산 집계/검색/대량 조회.",
+      "originalAcceptance": "실제 DB 집계 oracle, Job 재시도·중복 수집·비용.",
+      "dependencies": [
+        "MANAGED_RUNTIME",
+        "REAL_ADAPTER",
+        "NATIVE_TEST"
+      ],
+      "verifiedBoundary": "Actual synthetic collector atomic bundle/checkpoint/retry/dedup/budget and direct UTC report oracle.",
+      "nextEvidence": "Supported scheduled job retry/dedup/cost, actual approved data source/scope and representative large query latency."
+    },
+    "APP-06": {
+      "title": "따까리 유형",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "AI streaming/지속 job/RAG/세션/파일/외부 API.",
+      "originalAcceptance": "장애·취소·재개·장기 상태·비밀 접근 검증.",
+      "dependencies": [
+        "IMPLEMENTATION",
+        "MANAGED_RUNTIME",
+        "REAL_ADAPTER"
+      ],
+      "verifiedBoundary": "Actual native Store persistence, RAG and synthetic L4 observed stream.",
+      "nextEvidence": "Real managed model/stream and full app task/session/file/external API lifecycle with actual provider cost, no false evidence."
+    },
+    "APP-08": {
+      "title": "SQL 없는 업무",
+      "priority": "P2",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "이미지/CSV/문서 처리·외부 호출 및 결과 전달.",
+      "originalAcceptance": "업무 resource가 없어도 관리형 계약 및 비용·권한 유지.",
+      "dependencies": [
+        "MANAGED_RUNTIME"
+      ],
+      "verifiedBoundary": "Actual resource-free direct definition/test and portable/SQL-free sample response controls.",
+      "nextEvidence": "Actual managed resource-free converter/parser/provider job, cost and grant/cleanup across retry."
+    },
+    "APP-09": {
+      "title": "생산성 측정",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "동일 시나리오의 일반 프레임워크 대비 L1/L2/L3/L4/불가 분류 및 코드량 비교.",
+      "originalAcceptance": "업무 단위 분모 고정, backend glue/정의/확장/중복 DTO 및 별도 서버 요구를 각각 집계.",
+      "dependencies": [
+        "MANAGED_RUNTIME",
+        "NATIVE_TEST"
+      ],
+      "verifiedBoundary": "Matched source inventory and direct scenario measurement; managed Storefront sample missing.",
+      "nextEvidence": "Fixed same scenario corpus actual managed and conventional reference rows, LOC/glue/L4/bypass/DTO/server denominator."
+    },
+    "APP-10": {
+      "title": "통합 회귀·독립 리뷰",
+      "priority": "P1",
+      "officialStatus": "IN_PROGRESS",
+      "originalScope": "기존 6 시나리오와 신규 사례를 고정 fixture로 유지, 다른 에이전트 교차 검토.",
+      "originalAcceptance": "실행 SHA/명령/결과/환경/한계, 부정 테스트 및 기존 지원 기능 회귀.",
+      "dependencies": [
+        "MANAGED_RUNTIME",
+        "NATIVE_TEST"
+      ],
+      "verifiedBoundary": "Numerous actual isolated/native fixtures, current exact build and independent review.",
+      "nextEvidence": "Immutable same-SHA full representative execution matrix, positive worker cases and independent exact raw evidence review."
+    },
+    "DATA-14": {
+      "title": "Window function",
+      "priority": "P2",
+      "officialStatus": "BLOCKED_DECISION",
+      "originalScope": "순위/이동 평균/누적 합 등 반복 수요 우선; 무제한 SQL 노출 금지.",
+      "originalAcceptance": "partition/order/frame 결과 및 비용 oracle.",
+      "dependencies": [
+        "DECISION"
+      ],
+      "nextEvidence": "Choose explicit server-declared window dimensions/order/frame and bounded cost only when recurring use justifies it; no caller SQL."
+    },
+    "DATA-21": {
+      "title": "복합 upsert 및 uniqueness",
+      "priority": "P1",
+      "officialStatus": "BLOCKED_DECISION",
+      "originalScope": "기존 create/transition으로 처리 가능한지 먼저 검증; conflict target·인가 계약.",
+      "originalAcceptance": "동시 요청, 타 테넌트 충돌, 중복 생성 방지.",
+      "dependencies": [
+        "DECISION"
+      ],
+      "nextEvidence": "Decide explicit conflict target and actor/tenant-safe authorization semantics for native upsert vs existing declared create/transition; test collisions before activation."
+    },
+    "DATA-22": {
+      "title": "조회 캐시",
+      "priority": "P2",
+      "officialStatus": "BLOCKED_DECISION",
+      "originalScope": "SDK 캐시와 별개로 서버 캐시 필요성, invalidation·권한 scope·TTL.",
+      "originalAcceptance": "쓰기/권한 변경/배포 이후 stale 및 다른 actor 유출 방지.",
+      "dependencies": [
+        "DECISION"
+      ],
+      "nextEvidence": "Decide server-side scoped cache/invalidation TTL vs existing SDK caching, including revoke/deploy/different-actor staleness; no implicit global cache."
+    },
+    "SEC-01": {
+      "title": "공개 count 가시성",
+      "priority": "P0",
+      "officialStatus": "BLOCKED_DECISION",
+      "originalScope": "현재 의도적 public count 계약과 row policy의 차이 검토; 명시 공개/호환 정책 대안.",
+      "originalAcceptance": "숨은 행 추론 및 caller filter 반례; 기존 공개 의미 변경 승인 필요.",
+      "dependencies": [
+        "DECISION"
+      ],
+      "nextEvidence": "Decide public count visibility policy vs existing compatibility, including hidden-row inference. Do not change intentional public behavior without approval."
+    }
+  },
+  "canonicalRowsValidated": 62
+}
+
