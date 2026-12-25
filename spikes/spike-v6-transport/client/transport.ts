@@ -834,6 +834,15 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
             void response.body?.cancel().catch(() => {});
             controller.signal.throwIfAborted();
           }
+          // A successful query subscription is a full HTTP 200 response.
+          // A partial or other 2xx response is not an authorized snapshot,
+          // even if its body looks like SSE or a JSON admission refusal.
+          if (response.ok && response.status !== 200) {
+            const context = {};
+            rememberRequestId(context, response);
+            void response.body?.cancel().catch(() => {});
+            throw failure("CLIENT.PROTOCOL_ERROR", "읽기 구독 응답 오류", context);
+          }
           // AIP admission errors are ordinary explicit false JSON
           // envelopes, including HTTP 200. JSON success cannot be a read
           // subscription and remains a protocol error. Other media still

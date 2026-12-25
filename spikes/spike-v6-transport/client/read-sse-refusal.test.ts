@@ -44,3 +44,27 @@ test("TS SSE never accepts JSON success, malformed media or malformed/truncated 
     await assert.rejects(client.subscribeRead(query).next(), { code });
   }
 });
+
+test("query SSE refuses unexpected successful HTTP status without consuming its body", async () => {
+  for (const [status, media, id] of [
+    [206, "text/event-stream", "req_partial206"],
+    [201, "text/event-stream", "req_created201"],
+    [206, "application/json", "req_partial_json"],
+    [206, "text/event-stream", "invalid id"],
+  ] as const) {
+    let cancelled = 0;
+    const bytes = new TextEncoder().encode(media === "application/json" ? JSON.stringify(refusal) :
+      'id: ' + "b".repeat(64) + '\ndata: {"type":"snapshot","rows":[{"id":1}]}\n\n');
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(bytes); },
+      cancel() { cancelled++; },
+    });
+    const response = new Response(body, { status, headers: { "content-type": media, "x-request-id": id } });
+    const client = connect("https://aip.invalid", "old", binding, async url =>
+      new URL(String(url)).pathname === "/session" ? session() : response);
+    await assert.rejects(client.subscribeRead(query).next(), (error: any) =>
+      error.code === "CLIENT.PROTOCOL_ERROR" &&
+      error.requestId === (id === "invalid id" ? undefined : id));
+    assert.equal(cancelled, 1, "unexpected successful-status body is canceled");
+  }
+});
