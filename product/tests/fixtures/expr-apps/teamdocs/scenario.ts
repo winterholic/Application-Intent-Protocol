@@ -196,7 +196,10 @@ await scenario("D9-org-removal-revokes-grants-without-affecting-other-org-admin"
   // Eve is Beta MEMBER and Acme ADMIN after D2. Dan is Beta OWNER only.
   const made = await create(dan, { org: BETA, owner: DAN, title: "beta-revocation", body: "private", internalNote: "beta-only", state: "DRAFT", version: 0 }, "td-beta-revoke-create");
   ok(made, "Beta draft");
-  const id = made.created[0]!.id;
+  assert.equal(made.created.length, 1, "exactly one Doc created");
+  const created = made.created[0];
+  assert.ok(created && created.resource === "Doc", "created effect must identify the Doc resource");
+  const id = created.id;
   const shared = await dan().bundle({ atomic: [{ create: "DocShare", values: { doc: id, grantee: EVE, grant: "EDIT" } }] }, { key: "td-beta-revoke-share" });
   ok(shared, "Beta EDIT grant");
   const readDoc = (who: () => ReturnType<typeof as>) => who().read({ read: "Doc", select: ["id", "title", "internalNote"], filter: [{ field: "id", op: "eq", value: id }] });
@@ -220,7 +223,10 @@ await scenario("D9-org-removal-revokes-grants-without-affecting-other-org-admin"
 await scenario("D10-share-downgrade-removes-write-but-preserves-read", async () => {
   const made = await create(dan, { org: BETA, owner: DAN, title: "beta-downgrade", body: "private", internalNote: "secret", state: "DRAFT", version: 0 }, "td-downgrade-create");
   ok(made, "Beta draft");
-  const id = made.created[0]!.id;
+  assert.equal(made.created.length, 1, "exactly one Doc created");
+  const created = made.created[0];
+  assert.ok(created && created.resource === "Doc", "created effect must identify the Doc resource");
+  const id = created.id;
   const grant = await dan().bundle({ atomic: [{ create: "DocShare", values: { doc: id, grantee: ANN, grant: "EDIT" } }] }, { key: "td-downgrade-grant" });
   ok(grant, "EDIT share");
   const grantId = grant.created[0]!.id;

@@ -22,7 +22,7 @@
     "product/tests/fixtures/expr-apps/saas/workspace.aip": "6fb0b40cb5bbc85204293cbd31b1d78e93ca07a7",
     "product/tests/fixtures/expr-apps/storefront/scenario.ts": "c41dfcf091fa7e8acdc92ffccdc27e07f2152468",
     "product/tests/fixtures/expr-apps/storefront/storefront.aip": "4b96eeaa5703dcc7210e8a8f664cda7eb82908d4",
-    "product/tests/fixtures/expr-apps/teamdocs/scenario.ts": "d50b7b88a96480d75ab14d87b27245ed27cf79dc",
+    "product/tests/fixtures/expr-apps/teamdocs/scenario.ts": "c2e4e92a295bed3e39926b61644ae0b9b3649a61",
     "product/tests/fixtures/expr-apps/teamdocs/teamdocs.aip": "9fd5c875f444f7fb0212f055f1b25dfd3151c0ce"
   },
   "historicalScenarios": [
