@@ -1,0 +1,1054 @@
+{
+  "schemaVersion": 1,
+  "reviewBasis": "79800b758e9bb0debb8df08228f45cf73778f93e",
+  "pins": {
+    "plan-docs/backend-capability/g01-review-63f80f64/batch-provenance.json": "23fa466ad5feab59042ff26272e721acada3a442",
+    "plan-docs/backend-capability/g01-review-63f80f64/group-provenance.json": "58b0490dd828285a789fd03cdaec90f7fc628daf",
+    "plan-docs/backend-capability/g01-review-63f80f64/per-id-map.json": "2b365e789b8ca92012de7378bfd1b62d7a5fe4fb",
+    "plan-docs/backend-capability/scenarios.md": "cdd6b1d35e8e445831007686f75d6abbb2b7ba55",
+    "product/tests/fixtures/expr-apps/community/community.aip": "751c8d9351b6e88d75772f78d80a9934a0966a22",
+    "product/tests/fixtures/expr-apps/community/scenario.py": "9c788d54ab1a977eaf92086a40de300c9df00de2",
+    "product/tests/fixtures/expr-apps/community/scenario.ts": "cb9d6f68184bd05ef94ab5cb34259c96fc6f11d6",
+    "product/tests/fixtures/expr-apps/lib/required-scenarios.mjs": "74f13b15b9a06c70861243096400a7c23fdc5e9d",
+    "product/tests/fixtures/expr-apps/orders/orders.current.aip": "69289251ffcc398e1d95e6db0dcb6e693d1577b0",
+    "product/tests/fixtures/expr-apps/orders/orders.target-b.aip": "769c03bccc12c755abbad1b4d8c08e8e1d7ad70a",
+    "product/tests/fixtures/expr-apps/orders/orders.target.aip": "280393b7c988a3a7f2439df29c4d7cb789f80c99",
+    "product/tests/fixtures/expr-apps/orders/scenario.current.ts": "1fc9a2a302ea218ecae9b3693390d4a0420977b5",
+    "product/tests/fixtures/expr-apps/orders/scenario.target-a.ts": "d0bddb0612c70ab89703dbba05147763233f53b8",
+    "product/tests/fixtures/expr-apps/orders/scenario.target-b.ts": "6bc7d4e540db6d8f53f20c845a8e56564a4e83a2",
+    "product/tests/fixtures/expr-apps/run.mjs": "7a88c3a62562b2b0979033a214672df9d805134d",
+    "product/tests/fixtures/expr-apps/saas/scenario.py": "ad5aa1d2eb99fa5a00c706b6b87ed65e55ec356b",
+    "product/tests/fixtures/expr-apps/saas/scenario.ts": "9859129462cbc51ae3f89a6c399f6502e31ddb19",
+    "product/tests/fixtures/expr-apps/saas/workspace.aip": "6fb0b40cb5bbc85204293cbd31b1d78e93ca07a7",
+    "product/tests/fixtures/expr-apps/storefront/scenario.ts": "c41dfcf091fa7e8acdc92ffccdc27e07f2152468",
+    "product/tests/fixtures/expr-apps/storefront/storefront.aip": "4b96eeaa5703dcc7210e8a8f664cda7eb82908d4",
+    "product/tests/fixtures/expr-apps/teamdocs/scenario.ts": "d50b7b88a96480d75ab14d87b27245ed27cf79dc",
+    "product/tests/fixtures/expr-apps/teamdocs/teamdocs.aip": "9fd5c875f444f7fb0212f055f1b25dfd3151c0ce"
+  },
+  "historicalScenarios": [
+    {
+      "id": "A",
+      "heading": "전자상거래",
+      "relevantCapabilityIds": [
+        "A01",
+        "A02",
+        "A07",
+        "A08",
+        "A09",
+        "B04",
+        "C04",
+        "C05",
+        "C06",
+        "C07",
+        "C10",
+        "C11",
+        "C12",
+        "E05",
+        "E07",
+        "E08",
+        "F03",
+        "F04",
+        "F10",
+        "F11"
+      ],
+      "limitations": "The historical source distinguishes bounded product activation and shop PoC from actual PSP settlement/refund and delivery."
+    },
+    {
+      "id": "B",
+      "heading": "업무 승인",
+      "relevantCapabilityIds": [
+        "B02",
+        "B04",
+        "B09",
+        "C04",
+        "C05",
+        "C06",
+        "C08",
+        "C11",
+        "D02",
+        "D04",
+        "E01",
+        "F04"
+      ],
+      "limitations": "Simple transitions and PoC quorum/expiry are distinct from product multi-stage approval, scheduling and delivery."
+    },
+    {
+      "id": "C",
+      "heading": "SaaS 멀티테넌트",
+      "relevantCapabilityIds": [
+        "A02",
+        "A03",
+        "A05",
+        "A08",
+        "A10",
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B08",
+        "B09",
+        "C11",
+        "D01",
+        "F03",
+        "F04",
+        "F08",
+        "G08",
+        "I09",
+        "K01"
+      ],
+      "limitations": "Product predicates and app-specific membership do not prove automatic tenant pin across executors, quota, invitation or billing."
+    },
+    {
+      "id": "D",
+      "heading": "외부 서비스 연동",
+      "relevantCapabilityIds": [
+        "A07",
+        "A08",
+        "B11",
+        "C03",
+        "C09",
+        "C11",
+        "D02",
+        "D08",
+        "E05",
+        "E07",
+        "E08",
+        "F01",
+        "F02",
+        "F09",
+        "F10",
+        "F11"
+      ],
+      "limitations": "Historical proposal and PoC outbound evidence are not full OAuth/provider sync or current product acceptance."
+    },
+    {
+      "id": "E",
+      "heading": "실시간 협업",
+      "relevantCapabilityIds": [
+        "A01",
+        "A02",
+        "A10",
+        "B01",
+        "B04",
+        "B05",
+        "E01",
+        "E03",
+        "E09",
+        "H01",
+        "H02",
+        "H03",
+        "H04",
+        "H05",
+        "H06",
+        "H07",
+        "I09"
+      ],
+      "limitations": "Historical subscription PoC is not durable replay, no-gap delivery or CRDT/OT editing."
+    },
+    {
+      "id": "F",
+      "heading": "업무 SQL 없는 파일·계산 Job",
+      "relevantCapabilityIds": [
+        "B04",
+        "C03",
+        "C07",
+        "C11",
+        "D01",
+        "D05",
+        "D06",
+        "D07",
+        "D08",
+        "E01",
+        "E08",
+        "F07",
+        "F08",
+        "G01",
+        "G02",
+        "G03",
+        "G04",
+        "G05",
+        "G06",
+        "G07",
+        "G08",
+        "G09",
+        "I08",
+        "I09"
+      ],
+      "limitations": "Historical text calculation only; not real conversion, durable file completion or database-free product runtime."
+    }
+  ],
+  "fixtureUnits": [
+    {
+      "label": "saas/ts",
+      "definition": "product/tests/fixtures/expr-apps/saas/workspace.aip",
+      "scenarioSource": "product/tests/fixtures/expr-apps/saas/scenario.ts",
+      "historicalScenarioIds": [
+        "C"
+      ],
+      "limitations": "App-specific explicit role and tenant rules; not generic tenant isolation.",
+      "invocations": [
+        {
+          "name": "session-actor-binding",
+          "relevantCapabilityIds": [
+            "B01",
+            "B05"
+          ]
+        },
+        {
+          "name": "tenant-read-isolation",
+          "relevantCapabilityIds": [
+            "A01",
+            "B03",
+            "B04"
+          ]
+        },
+        {
+          "name": "field-policy-email",
+          "relevantCapabilityIds": [
+            "B04"
+          ]
+        },
+        {
+          "name": "admin-creates-project-member-cannot",
+          "relevantCapabilityIds": [
+            "A01",
+            "B02",
+            "B04"
+          ]
+        },
+        {
+          "name": "member-creates-task-with-relations",
+          "relevantCapabilityIds": [
+            "A01",
+            "A02",
+            "B04"
+          ]
+        },
+        {
+          "name": "partial-update-keeps-omitted-fields",
+          "relevantCapabilityIds": [
+            "A01",
+            "A09"
+          ]
+        },
+        {
+          "name": "optimistic-lock-conflict-then-retry",
+          "relevantCapabilityIds": [
+            "A09"
+          ]
+        },
+        {
+          "name": "idempotent-replay-single-effect",
+          "relevantCapabilityIds": [
+            "A01",
+            "C11"
+          ]
+        },
+        {
+          "name": "state-transitions-and-role-guards",
+          "relevantCapabilityIds": [
+            "B02",
+            "C05"
+          ]
+        },
+        {
+          "name": "role-negatives",
+          "relevantCapabilityIds": [
+            "B02",
+            "B04"
+          ]
+        },
+        {
+          "name": "cross-tenant-negatives",
+          "relevantCapabilityIds": [
+            "B03",
+            "B04"
+          ]
+        },
+        {
+          "name": "one-to-many-traverse-and-aggregate-count",
+          "relevantCapabilityIds": [
+            "A02",
+            "A03"
+          ]
+        },
+        {
+          "name": "cursor-pagination-with-filter-and-sort",
+          "relevantCapabilityIds": [
+            "A04",
+            "A05"
+          ]
+        },
+        {
+          "name": "archive-cascade-and-state-guard",
+          "relevantCapabilityIds": [
+            "C05",
+            "A06"
+          ]
+        },
+        {
+          "name": "delete-transition-admin-only",
+          "relevantCapabilityIds": [
+            "A01",
+            "B02"
+          ]
+        },
+        {
+          "name": "stored-tenant-columns-consistent",
+          "relevantCapabilityIds": [
+            "B03",
+            "A01"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "saas/py",
+      "definition": "product/tests/fixtures/expr-apps/saas/workspace.aip",
+      "scenarioSource": "product/tests/fixtures/expr-apps/saas/scenario.py",
+      "historicalScenarioIds": [
+        "C"
+      ],
+      "limitations": "Python fixture names are separate invocations; not independent business capabilities or generic tenant proof.",
+      "invocations": [
+        {
+          "name": "tenant-read-isolation+field-policy",
+          "relevantCapabilityIds": [
+            "A01",
+            "B03",
+            "B04"
+          ]
+        },
+        {
+          "name": "create-relations-and-role-guard",
+          "relevantCapabilityIds": [
+            "A01",
+            "A02",
+            "B02"
+          ]
+        },
+        {
+          "name": "partial-update-optimistic-lock",
+          "relevantCapabilityIds": [
+            "A01",
+            "A09"
+          ]
+        },
+        {
+          "name": "idempotent-replay-single-effect",
+          "relevantCapabilityIds": [
+            "C11",
+            "A01"
+          ]
+        },
+        {
+          "name": "transitions-and-role-guards",
+          "relevantCapabilityIds": [
+            "C05",
+            "B02"
+          ]
+        },
+        {
+          "name": "cross-tenant-negatives",
+          "relevantCapabilityIds": [
+            "B03",
+            "B04"
+          ]
+        },
+        {
+          "name": "aggregate-cursor-delete-cascade",
+          "relevantCapabilityIds": [
+            "A03",
+            "A05",
+            "A01"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "community/ts",
+      "definition": "product/tests/fixtures/expr-apps/community/community.aip",
+      "scenarioSource": "product/tests/fixtures/expr-apps/community/scenario.ts",
+      "historicalScenarioIds": [],
+      "limitations": "Community feed/moderation is a distinct expression fixture; not one of the historical six complete scenarios.",
+      "invocations": [
+        {
+          "name": "draft-visibility-author-only",
+          "relevantCapabilityIds": [
+            "B04",
+            "A01"
+          ]
+        },
+        {
+          "name": "draft-to-published-bulk-transition",
+          "relevantCapabilityIds": [
+            "A06",
+            "C05"
+          ]
+        },
+        {
+          "name": "moderation-hide-restore",
+          "relevantCapabilityIds": [
+            "C05",
+            "B04"
+          ]
+        },
+        {
+          "name": "edit-optimistic-lock-on-post",
+          "relevantCapabilityIds": [
+            "A09"
+          ]
+        },
+        {
+          "name": "views-counter-replay",
+          "relevantCapabilityIds": [
+            "C11",
+            "C06"
+          ]
+        },
+        {
+          "name": "comments-relations-and-count",
+          "relevantCapabilityIds": [
+            "A02",
+            "A03"
+          ]
+        },
+        {
+          "name": "count-vs-sum-visibility-contract",
+          "relevantCapabilityIds": [
+            "A03",
+            "B04"
+          ]
+        },
+        {
+          "name": "filter-sort-cursor-feed",
+          "relevantCapabilityIds": [
+            "A04",
+            "A05"
+          ]
+        },
+        {
+          "name": "offset-pagination-on-comments",
+          "relevantCapabilityIds": [
+            "A05",
+            "A02"
+          ]
+        },
+        {
+          "name": "budget-and-cursor-guard-negatives",
+          "relevantCapabilityIds": [
+            "I08",
+            "A05"
+          ]
+        },
+        {
+          "name": "board-published-count-aggregate",
+          "relevantCapabilityIds": [
+            "A03"
+          ]
+        },
+        {
+          "name": "moderation-revokes-public-comment-paths-and-restores-visible-only",
+          "relevantCapabilityIds": [
+            "B04",
+            "A02",
+            "C05"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "community/py",
+      "definition": "product/tests/fixtures/expr-apps/community/community.aip",
+      "scenarioSource": "product/tests/fixtures/expr-apps/community/scenario.py",
+      "historicalScenarioIds": [],
+      "limitations": "Community feed/moderation is a distinct expression fixture; not one of the historical six complete scenarios.",
+      "invocations": [
+        {
+          "name": "draft-publish-hide-restore-lifecycle",
+          "relevantCapabilityIds": [
+            "C05",
+            "B04"
+          ]
+        },
+        {
+          "name": "views-counter-and-cursor-feed",
+          "relevantCapabilityIds": [
+            "C11",
+            "A05"
+          ]
+        },
+        {
+          "name": "comments-offset-aggregates-count-vs-sum",
+          "relevantCapabilityIds": [
+            "A02",
+            "A03",
+            "A05",
+            "B04"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "orders/ts",
+      "definition": "product/tests/fixtures/expr-apps/orders/orders.current.aip",
+      "scenarioSource": "product/tests/fixtures/expr-apps/orders/scenario.current.ts",
+      "historicalScenarioIds": [
+        "A"
+      ],
+      "limitations": "Current-order workaround intentionally leaves gaps; passing a limitation-reproduction is not closure.",
+      "invocations": [
+        {
+          "name": "declarative-fixed-decrement-takeOne",
+          "relevantCapabilityIds": [
+            "C06",
+            "C11",
+            "B04"
+          ]
+        },
+        {
+          "name": "workaround-place-order-and-lines-then-confirm",
+          "relevantCapabilityIds": [
+            "C04",
+            "C12"
+          ]
+        },
+        {
+          "name": "workaround-idempotent-replay-no-double-decrement",
+          "relevantCapabilityIds": [
+            "C11"
+          ]
+        },
+        {
+          "name": "workaround-insufficient-stock-rolls-back-all-lines",
+          "relevantCapabilityIds": [
+            "A08",
+            "C12"
+          ]
+        },
+        {
+          "name": "workaround-empty-order-rejected-and-orphan-left",
+          "relevantCapabilityIds": [
+            "C04",
+            "A08"
+          ],
+          "limitation": "Explicit orphan limitation reproduction, not evidence of orphan prevention."
+        },
+        {
+          "name": "ownership-other-buyer-cannot-place",
+          "relevantCapabilityIds": [
+            "B04"
+          ]
+        },
+        {
+          "name": "workaround-concurrent-orders-never-oversell",
+          "relevantCapabilityIds": [
+            "A09",
+            "C06"
+          ]
+        },
+        {
+          "name": "workaround-price-forgery-is-accepted",
+          "relevantCapabilityIds": [
+            "C07",
+            "C06"
+          ],
+          "limitation": "Explicit price-forgery limitation reproduction; do not count it as validation or authority support."
+        }
+      ]
+    },
+    {
+      "label": "orders/target-a",
+      "definition": "product/tests/fixtures/expr-apps/orders/orders.target.aip",
+      "scenarioSource": "product/tests/fixtures/expr-apps/orders/scenario.target-a.ts",
+      "historicalScenarioIds": [
+        "A"
+      ],
+      "limitations": "Declarative target-A fixture; total-price authority remains client-asserted in the named limitation case.",
+      "invocations": [
+        {
+          "name": "A1-bundle-refs-atomic-order-lines-and-input-take",
+          "relevantCapabilityIds": [
+            "A02",
+            "A08",
+            "C12"
+          ]
+        },
+        {
+          "name": "A2-insufficient-stock-rolls-back-order-lines-and-earlier-take",
+          "relevantCapabilityIds": [
+            "A08",
+            "C12"
+          ]
+        },
+        {
+          "name": "A3-ref-to-missing-product-leaves-no-orphan-order",
+          "relevantCapabilityIds": [
+            "A02",
+            "A08",
+            "B04"
+          ]
+        },
+        {
+          "name": "A4-replay-returns-created-ids-and-decrements-once",
+          "relevantCapabilityIds": [
+            "C11",
+            "A08"
+          ]
+        },
+        {
+          "name": "A5-input-validation-before-and-inside-transaction",
+          "relevantCapabilityIds": [
+            "A07",
+            "C07",
+            "A08"
+          ]
+        },
+        {
+          "name": "A6-price-forgery-unit-price-blocked-total-still-client-asserted",
+          "relevantCapabilityIds": [
+            "C07",
+            "C06"
+          ],
+          "limitation": "Partial closed unit-price path, but client-asserted total remains a known limitation."
+        },
+        {
+          "name": "A7a-concurrent-orders-lines-first-exact-success-count",
+          "relevantCapabilityIds": [
+            "A09",
+            "A08"
+          ]
+        },
+        {
+          "name": "A7b-concurrent-orders-take-first-exact-success-count",
+          "relevantCapabilityIds": [
+            "A09",
+            "A08"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "teamdocs/ts",
+      "definition": "product/tests/fixtures/expr-apps/teamdocs/teamdocs.aip",
+      "scenarioSource": "product/tests/fixtures/expr-apps/teamdocs/scenario.ts",
+      "historicalScenarioIds": [
+        "C",
+        "E"
+      ],
+      "limitations": "Membership/sharing and visibility slices only; no automatic tenant pin, realtime replay or live editing claim.",
+      "invocations": [
+        {
+          "name": "D1-orgs-visible-by-membership-not-by-actor-column",
+          "relevantCapabilityIds": [
+            "B02",
+            "B03",
+            "B04"
+          ]
+        },
+        {
+          "name": "D2-membership-admin-adds-member-only-owner-promotes",
+          "relevantCapabilityIds": [
+            "B02",
+            "B04"
+          ]
+        },
+        {
+          "name": "D3-draft-visibility-owner-admin-only-published-to-members",
+          "relevantCapabilityIds": [
+            "B04",
+            "C05"
+          ]
+        },
+        {
+          "name": "D4-multi-org-user-role-is-per-org",
+          "relevantCapabilityIds": [
+            "B02",
+            "B03"
+          ]
+        },
+        {
+          "name": "D5-share-view-edit-revoke-and-no-cross-org-share",
+          "relevantCapabilityIds": [
+            "B04",
+            "B03"
+          ]
+        },
+        {
+          "name": "D6-field-restriction-note-and-email",
+          "relevantCapabilityIds": [
+            "B04"
+          ]
+        },
+        {
+          "name": "D7-relation-read-and-aggregate-respect-visibility",
+          "relevantCapabilityIds": [
+            "A02",
+            "A03",
+            "B04"
+          ]
+        },
+        {
+          "name": "D8-leave-and-remove-membership-revokes-access",
+          "relevantCapabilityIds": [
+            "B04",
+            "B02"
+          ]
+        },
+        {
+          "name": "D9-org-removal-revokes-grants-without-affecting-other-org-admin",
+          "relevantCapabilityIds": [
+            "B04",
+            "B03",
+            "B02"
+          ]
+        },
+        {
+          "name": "D10-share-downgrade-removes-write-but-preserves-read",
+          "relevantCapabilityIds": [
+            "B04",
+            "B02"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "storefront/ts",
+      "definition": "product/tests/fixtures/expr-apps/storefront/storefront.aip",
+      "scenarioSource": "product/tests/fixtures/expr-apps/storefront/scenario.ts",
+      "historicalScenarioIds": [
+        "A"
+      ],
+      "limitations": "Payment gateway test double, not real provider settlement, reconciliation or refunds.",
+      "invocations": [
+        {
+          "name": "S0-json-extension-input-round-trip",
+          "relevantCapabilityIds": [
+            "A07"
+          ]
+        },
+        {
+          "name": "S1-checkout-multi-line-server-total-and-exact-stock",
+          "relevantCapabilityIds": [
+            "A08",
+            "C06",
+            "C12"
+          ]
+        },
+        {
+          "name": "S2-input-validation-leaves-no-trace",
+          "relevantCapabilityIds": [
+            "A07",
+            "C07",
+            "A08"
+          ]
+        },
+        {
+          "name": "S3-insufficient-stock-on-second-line-rolls-back-everything",
+          "relevantCapabilityIds": [
+            "A08",
+            "C12"
+          ]
+        },
+        {
+          "name": "S4-same-key-replay-decrements-once",
+          "relevantCapabilityIds": [
+            "C11",
+            "A08"
+          ]
+        },
+        {
+          "name": "S5-payment-double-confirm-amount-match-and-atomic-ledger",
+          "relevantCapabilityIds": [
+            "C11",
+            "A08",
+            "F03"
+          ],
+          "limitation": "Gateway test double; no actual provider settlement."
+        },
+        {
+          "name": "S6-state-machine-roles-and-visibility",
+          "relevantCapabilityIds": [
+            "C05",
+            "B02",
+            "B04"
+          ]
+        },
+        {
+          "name": "S7-cancel-restores-stock-exactly-once-and-only-before-shipping",
+          "relevantCapabilityIds": [
+            "C05",
+            "C10",
+            "C11"
+          ]
+        },
+        {
+          "name": "S8a-concurrent-checkouts-never-oversell",
+          "relevantCapabilityIds": [
+            "A09",
+            "A08"
+          ]
+        },
+        {
+          "name": "S8b-concurrent-double-cancel-restores-once",
+          "relevantCapabilityIds": [
+            "A09",
+            "C11",
+            "C10"
+          ]
+        },
+        {
+          "name": "S8c-concurrent-duplicate-payment-callback-pays-once",
+          "relevantCapabilityIds": [
+            "A09",
+            "C11",
+            "F03"
+          ],
+          "limitation": "Gateway test double; no actual provider replay guarantee."
+        },
+        {
+          "name": "S9-field-limits-and-staff-only-restock",
+          "relevantCapabilityIds": [
+            "B04",
+            "C07"
+          ]
+        },
+        {
+          "name": "S10-direct-create-cannot-forge-total-paid-state-or-lines",
+          "relevantCapabilityIds": [
+            "B04",
+            "C07",
+            "C06"
+          ]
+        },
+        {
+          "name": "S11-unreserved-lines-cannot-mint-stock-and-zero-total-checkout-is-sealed",
+          "relevantCapabilityIds": [
+            "C07",
+            "C06",
+            "C10"
+          ]
+        },
+        {
+          "name": "S12-cancelled-order-late-payment-is-atomic-and-private",
+          "relevantCapabilityIds": [
+            "A08",
+            "C05",
+            "B04",
+            "F03"
+          ],
+          "limitation": "Gateway test double; no actual external reconciliation."
+        }
+      ]
+    },
+    {
+      "label": "orders/target-b",
+      "definition": "product/tests/fixtures/expr-apps/orders/orders.target-b.aip",
+      "scenarioSource": "product/tests/fixtures/expr-apps/orders/scenario.target-b.ts",
+      "historicalScenarioIds": [
+        "A"
+      ],
+      "limitations": "Extension-backed server-pricing fixture; not actual PSP or all checkout paths.",
+      "invocations": [
+        {
+          "name": "B1-server-priced-total-and-atomic-create-take",
+          "relevantCapabilityIds": [
+            "C06",
+            "A08",
+            "C12"
+          ]
+        },
+        {
+          "name": "B2-insufficient-stock-rejected-nothing-left",
+          "relevantCapabilityIds": [
+            "A08",
+            "C12"
+          ]
+        },
+        {
+          "name": "B3-forgery-paths-closed",
+          "relevantCapabilityIds": [
+            "B04",
+            "C07",
+            "C06"
+          ]
+        },
+        {
+          "name": "B4-replay-same-key-one-order",
+          "relevantCapabilityIds": [
+            "C11"
+          ]
+        },
+        {
+          "name": "B5a-two-concurrent-extension-orders-invariants",
+          "relevantCapabilityIds": [
+            "A09",
+            "C12"
+          ]
+        },
+        {
+          "name": "B5b-six-concurrent-extension-orders-invariants",
+          "relevantCapabilityIds": [
+            "A09",
+            "C12"
+          ]
+        }
+      ]
+    }
+  ],
+  "unlinkedCapabilityScenarios": [
+    {
+      "id": "A11",
+      "reason": "Migration and deployment evolution are cross-cutting; require an explicit upgrade window fixture rather than infer it from app operations."
+    },
+    {
+      "id": "A12",
+      "reason": "Adapter parity requires matched engine fixtures; the historical six do not define matched cross-engine behavior."
+    },
+    {
+      "id": "B06",
+      "reason": "API-key lifecycle not an explicitly named scenario requirement; require issuance, rotation, expiry and revocation cases."
+    },
+    {
+      "id": "B07",
+      "reason": "Delegation is not explicit actor-membership authorization; require delegated/expired/revoked scope cases."
+    },
+    {
+      "id": "B10",
+      "reason": "Encrypted-field retention, backup/restore and access handling need their own fixture; no such linked scenario reviewed."
+    },
+    {
+      "id": "C01",
+      "reason": "Branching as a reusable execution surface is not independently specified by these scenario sources."
+    },
+    {
+      "id": "C02",
+      "reason": "Loop semantics/bounds need an explicit workload; do not infer generic repetition from fixture implementation loops."
+    },
+    {
+      "id": "C13",
+      "reason": "Exception/diagnostic contract is cross-cutting; failure assertions in other rows do not establish generic exception semantics."
+    },
+    {
+      "id": "D03",
+      "reason": "Cron expression parsing and calendar semantics are not the same as historical scheduling; require a dedicated cron fixture."
+    },
+    {
+      "id": "D09",
+      "reason": "DLQ redrive and poison-effect behavior are not explicitly linked to a named expression-app invocation."
+    },
+    {
+      "id": "D10",
+      "reason": "Dependency graph semantics require a distinct workflow fixture; scenario phase ordering is not evidence."
+    },
+    {
+      "id": "D11",
+      "reason": "Parallel executor semantics require independent worker scheduling and ordering assertions, not concurrent client requests."
+    },
+    {
+      "id": "D12",
+      "reason": "Distributed job leases/recovery require multi-instance fixtures; source-level application invocations are not that workload."
+    },
+    {
+      "id": "E02",
+      "reason": "Event-handler registration and dispatch require explicit event lifecycle assertions not reviewed in these fixture cases."
+    },
+    {
+      "id": "E04",
+      "reason": "Message broker-specific durability/ordering requires a broker fixture, not conceptual event publication."
+    },
+    {
+      "id": "E06",
+      "reason": "Event-triggered follow-up job dispatch needs a dedicated trigger fixture rather than inference from outbox."
+    },
+    {
+      "id": "F05",
+      "reason": "SMS provider delivery is not named in the historical scenario table; real or accepted test-provider receipt remains distinct."
+    },
+    {
+      "id": "F06",
+      "reason": "Push notification delivery is not named in the historical six; subscription or notification intent is not actual push."
+    },
+    {
+      "id": "I01",
+      "reason": "Logging scope and redaction need an observability fixture; not a business invocation result claim."
+    },
+    {
+      "id": "I02",
+      "reason": "Metrics counters/cardinality require separate runtime measurement; scenario relevance is not metric proof."
+    },
+    {
+      "id": "I03",
+      "reason": "Trace propagation and correlation require explicit trace IDs and boundary checks not present in reviewed fixture links."
+    },
+    {
+      "id": "I04",
+      "reason": "Readiness/health behavior needs a service lifecycle fixture; no business scenario equivalence implied."
+    },
+    {
+      "id": "I05",
+      "reason": "Configuration and environment validation need a dedicated startup fixture, separate from application invocation links."
+    },
+    {
+      "id": "I06",
+      "reason": "Feature flag lifecycle/context is not defined by these scenarios; require a specific feature flag case."
+    },
+    {
+      "id": "I07",
+      "reason": "Operational crash/restore recovery needs a service/process/storage fixture, rather than infer from operation-level rollback."
+    },
+    {
+      "id": "I10",
+      "reason": "Operator explain/diagnostics should have a separate explicit operator workload; not a business scenario name."
+    },
+    {
+      "id": "I11",
+      "reason": "Cross-version compatibility needs an old/new contract fixture; no such expression-app case named."
+    },
+    {
+      "id": "J01",
+      "reason": "Contract discovery is an author/SDK tool task; a named app invocation does not measure discovery."
+    },
+    {
+      "id": "J02",
+      "reason": "Catalog exposure and metadata redaction require a direct catalog fixture, not inferred support from calls."
+    },
+    {
+      "id": "J03",
+      "reason": "Declaration metadata is a compiler/tooling surface; not a linked business invocation requirement."
+    },
+    {
+      "id": "J04",
+      "reason": "Typed rejection/compiler checks need explicit generated-binding tests, not assume type parity from runtime calls."
+    },
+    {
+      "id": "J05",
+      "reason": "Automatic discovery requires a direct discovery definition/fixture; absent from reviewed app case declarations."
+    },
+    {
+      "id": "J06",
+      "reason": "Choice reduction needs a matched author study and metrics, not a business scenario count."
+    },
+    {
+      "id": "J07",
+      "reason": "Static analysis requires analysis-specific fixtures and false-positive controls, separate from runtime scenarios."
+    },
+    {
+      "id": "J08",
+      "reason": "Declaration consistency across forms needs differential compiler work, not a business invocation name."
+    },
+    {
+      "id": "J09",
+      "reason": "Duplication detection is an operator tool; candidate reuse output is not business scenario proof."
+    },
+    {
+      "id": "J10",
+      "reason": "AI generation/validation requires bounded author tasks and repair oracle, not generic application execution."
+    },
+    {
+      "id": "K02",
+      "reason": "Consent and personal-data lifetime policy require explicit retention/revocation/deletion workflows; delegation from membership cases would overclaim."
+    }
+  ]
+}

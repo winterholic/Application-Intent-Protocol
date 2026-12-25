@@ -56,7 +56,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [x] **G-04 [P0] 기능 지원 문서 최신화 [DONE]** — SUPPORT/LIMITS/README/COMPATIBILITY/SDK/INFRASTRUCTURE 사이의 오래된 판정 및 상충 문구 확인. **수용:** 실제 실행 증거와 지원 정책이 일치; 정식 지원 확대는 별도 승인.
 - [x] **G-05 [P0] 제품 CI 검증 기준 [DONE]** — 수동 개발 검증(이전 rolling main 포함)과 고정 후보의 증거 분리, 필요한 workflow와 feature matrix 확인. **수용:** 동일 SHA에 결과를 연결하고 실패·취소·대기·미실행을 통과로 세지 않음.
 - [ ] **G-06 [P1] 비교 기준선 구축 [IN_PROGRESS]** — Spring Boot+JPA/QueryDSL, Django ORM, FastAPI, NestJS 등 공식 문서와 실제 앱의 동일 업무를 비교; 공식 모듈과 서드파티 구분. **수용:** 시나리오마다 입력·기대 출력·권한·DB 효과·실패 조건 및 출처 고정.
-- [ ] **G-07 [P1] 지원 매트릭스와 측정 자동화 [IN_PROGRESS]** — 기존 matrix 재사용, ID별 구현 위치/Level/adapter/SDK/증거/상태와 시나리오 연결. **수용:** 누락·중복 ID를 검출하고 native/declarative/extension/unsupported 분모 공개.
+- [x] **G-07 [P1] 지원 매트릭스와 측정 자동화 [DONE]** — 기존 matrix 재사용, ID별 구현 위치/Level/adapter/SDK/증거/상태와 시나리오 연결. **수용:** 누락·중복 ID를 검출하고 native/declarative/extension/unsupported 분모 공개.
 
 ### DATA. 데이터 표현력·영속성 (24개)
 
@@ -1480,3 +1480,12 @@ G-01의 각 기존 ID별 최신 소스·테스트 SHA 재판정(26개 historical
 - root reviewer가 동일 digest·count에서 다른 DDL target을 additive로 잘못 판정하는 초기 결함을 식별했다. 실제 기존 후보 RED 5개, 수정된 후보 실제 18/18 PASS 및 root 재실행 18/18. 실제 8개 native report pair 판정은 동일. 기존 정본 diff/migrate plan semantics, 명시 승인, compatibility routing(OPS01), 임의 SQL/변환 및 공개 support·release gate는 별개다.
 
 **38/126 DONE (30.16%), 84 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+
+### 2026-12-25 G-07 실제 수용 판정 (scenario-linked capability measurement automation)
+
+**G-07 DONE** — [측정 자동화 도구와 시나리오 링크 근거](g07-scenario-measurement-2026-12-25.md); 기준 main `579dfeb36877ae0f628e32d1f4794cfa9ad68d08` (4447d8e 이후 native build evidence 문서만 추가). 기존 107개 audit와 G01 exact 제품/테스트 위치·historical V 근거, 현재 canonical WBS·Level·adapter·SDK·source pins를 연결하며 실제 scenario 실행과 source-declared relevance를 분리한다.
+- 실제 reusable report: 107개 disjoint denominator = native-only bounded 51 / 최고 관찰 declarative-spec 23 / extension 2 / documented incomplete 14 / candidate/tool 4 / explicit generic excluded 3 / unverified 10. 실제 bounded 76개에 한정된 관찰 Level shape이며 모든 기능 지원/최소 필요 Level을 단정하지 않는다. 중첩 Level membership 66/15/20/9 별도. 공식 PG17 19(11/7/1), 정본/기존 evidence IDs와 WBS 분모는 독립이다.
+- 실제 historical 6개 시나리오와 fixture 9 units, 85 literal invocation names를 독립 required manifest·실제 source pin과 비교하고 69개 capability의 reviewed relevance link를 기록했다. 직접 근거 없는 38개는 개별 gap reason을 명시하고 누락·중복·잘못된 fixture linkage·source drift·허위 pass/unsupported 분모 변형을 거부한다. Fixture 실행·지원/성능·APP10/11 수용은 주장하지 않는다.
+- 실제 새로운 20/20와 기존 포함 46/46, checklist24/24, 반복 report byte-identical; 37과 38 canonical WBS 반영을 실제 각각 확인했다. Root prospective CHECK39 및 source pin 갱신 후 동일한 automation을 재실행한다. 지원 범위, 기존 V-link 및 출시 gate 유지.
+
+**39/126 DONE (30.95%), 83 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.

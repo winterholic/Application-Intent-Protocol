@@ -11,7 +11,7 @@ const base=await loadPinnedReport(read, review);
 const fresh = () => structuredClone(review);
 test("entire exact three denominators + current review remain independent", () => {
   const result = joinReview(base,review);
-  assert.deepEqual([result.canonicalCounts.historicalCapabilities,result.canonicalCounts.extendedAuditCapabilities,result.canonicalCounts.backlogTasks,result.canonicalCounts.acceptedBacklogTasks],[105,107,126,38]);
+  assert.deepEqual([result.canonicalCounts.historicalCapabilities,result.canonicalCounts.extendedAuditCapabilities,result.canonicalCounts.backlogTasks,result.canonicalCounts.acceptedBacklogTasks],[105,107,126,39]);
   assert.equal(result.currentReviewCounts.total,107);
   assert.match(result.reviewScope,/107-row dispositions retained/);
   const a11=result.capabilities.find(r=>r.id==="A11").currentScopeReview;
@@ -78,14 +78,14 @@ test("stale input blob fails before report join", async () => {
   await assert.rejects(()=>loadPinnedReport(file=>file===review.sources.MATRIX.path?Buffer.from("tampered"):read(file),review),/pin mismatch/);
 });
 
-test("all 32 exact source blobs are read, not only inputs to the old report", () => {
+test("all 33 exact source blobs are read, not only inputs to the old report", () => {
   const seen=[];
   const pins=readPinnedSources(file=>{seen.push(file);return read(file);},review);
-  assert.equal(pins.size,32);
+  assert.equal(pins.size,33);
   assert.deepEqual([...seen].sort(),Object.values(review.sources).map(s=>s.path).sort());
 });
 test("stale non-matrix support, limits, SDK, receipts and report fail closed", async () => {
-  for (const id of ["SUP","LIMIT","SDK","SEC09","REPORT","CHECK","OPS05","SEC08","DX07REVIEW","OPS03WINDOW","G01REVIEW","DX04REVIEW"]) {
+  for (const id of ["SUP","LIMIT","SDK","SEC09","REPORT","CHECK","OPS05","SEC08","DX07REVIEW","OPS03WINDOW","G01REVIEW","DX04REVIEW","G07REVIEW"]) {
     const target=review.sources[id].path;
     await assert.rejects(()=>loadPinnedReport(path=>path===target?Buffer.concat([read(path),Buffer.from("\nchanged")]):read(path),review),error=>error.message==="Exact source pin mismatch: "+target);
   }
