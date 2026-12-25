@@ -294,10 +294,10 @@ fn http03_abrupt_process_exit_reclaims_only_generated_stage_after_lock_release()
     let mut guard = ChildGuard(child);
     let deadline = Instant::now() + Duration::from_secs(5);
     let id = loop {
-        if let Ok(value) = std::fs::read_to_string(&ready) {
-            if let Ok(id) = ObjectKey::parse(&value) {
-                break id;
-            }
+        if let Ok(value) = std::fs::read_to_string(&ready)
+            && let Ok(id) = ObjectKey::parse(&value)
+        {
+            break id;
         }
         assert!(guard.0.try_wait().unwrap().is_none(), "child stopped before staging");
         assert!(Instant::now() < deadline, "child did not stage before deadline");
