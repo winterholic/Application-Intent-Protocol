@@ -1,0 +1,5 @@
+# Bounded external quarantine example (test-only)
+
+See [actual RT-05 receipt](../rt05-external-quarantine-authorization-2026-12-25.md). This opt-in tiny-image fixture is deliberately restricted to synthetic PNG/JPEG, rejects all archives before parsing, and validates image format only. It is **not** an antivirus or production managed-file scanner, not a general image/document parser, not safe arbitrary archive extraction, and not atomic revocation fencing. Do not deploy as a production upload service. The product opaque storage default is unchanged.
+
+The local example uses Python 3.12.16 and existing Pillow 13.0.0, actual subprocess caps, private temporary storage and opaque handles. Run `python controls.py` in this fixture directory for local synthetic controls only. The real signed AIP owner authorization tie-in and raw receipts are in the separately retained exact audit archive SHA256 `40296926b3f63bbfd10d3cb95ff34b316be025b0654a53a41c740c10a2b755e7`. No live customer data or credentials included. Actual integrated managed file adapter/provider/persistence and generic scanner remain open.
