@@ -207,7 +207,12 @@ class Ctx:
     # WIRE.EXTENSION_REJECTED와 이 코드·메시지를 돌려준다. 코드는 대문자·숫자·밑줄 48자 이하, 메시지는 200자 이하(서버가 검사한다).
     # 코드 버그로 난 예외는 이 경로가 아니고 WIRE.EXTENSION_ERROR로 남는다.
     def reject(self, app_code, message=None):
-        return AipError("WIRE.EXTENSION_REJECTED", app_code=str(app_code), message=str(message if message is not None else app_code))
+        text = app_code if message is None else message
+        # Do not invoke application conversion callbacks or turn arbitrary
+        # object contents into user-facing business rejection metadata.
+        if type(app_code) is not str or type(text) is not str:
+            return AipError("WIRE.EXTENSION_ERROR")
+        return AipError("WIRE.EXTENSION_REJECTED", app_code=app_code, message=text)
 
     async def call(self, op, name, inp, **extra):
         global seq

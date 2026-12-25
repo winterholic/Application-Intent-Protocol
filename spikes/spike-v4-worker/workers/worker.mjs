@@ -25,9 +25,13 @@ function errorFrame(error) {
     const code = typeof rawCode === "string" ? rawCode : "WIRE.EXTENSION_ERROR";
     const rawAfterMs = code === "WIRE.RETRY_LATER" ? error?.afterMs : undefined;
     const afterMs = Number.isSafeInteger(rawAfterMs) && rawAfterMs >= 0 ? rawAfterMs : undefined;
-    const rawAppCode = code === "WIRE.EXTENSION_REJECTED" ? error?.appCode : undefined;
-    const appCode = typeof rawAppCode === "string" ? rawAppCode : undefined;
-    return { code, message: String(error?.message ?? error), afterMs, appCode };
+    if (code === "WIRE.EXTENSION_REJECTED") {
+      const appCode = error?.appCode, message = error?.message;
+      // Do not coerce malformed business metadata into caller-visible text.
+      if (typeof appCode !== "string" || typeof message !== "string") return genericError();
+      return { code, message, appCode };
+    }
+    return { code, message: String(error?.message ?? error), afterMs };
   } catch {
     // Even a thrown null, primitive or object with throwing getters must
     // finish this invocation without taking down the persistent worker.
@@ -156,7 +160,11 @@ function makeCtx(token, job) {
     // 쓰기 확장: `throw ctx.reject("INSUFFICIENT_STOCK", "재고가 부족합니다")`는 업무상 거절이다. 서버가 쓴 것을 모두 되돌리고 호출자에게
     // WIRE.EXTENSION_REJECTED와 이 코드·메시지를 돌려준다. 코드는 대문자·숫자·밑줄 48자 이하, 메시지는 200자 이하(서버가 검사한다).
     // 코드 버그로 던진 예외는 이 경로가 아니고 WIRE.EXTENSION_ERROR로 남는다.
-    reject: (appCode, message) => Object.assign(new Error(String(message ?? appCode)), { code: "WIRE.EXTENSION_REJECTED", appCode: String(appCode) }),
+    reject: (appCode, message) => {
+      const text = message ?? appCode;
+      if (typeof appCode !== "string" || typeof text !== "string") return new Error("extension exception");
+      return Object.assign(new Error(text), { code: "WIRE.EXTENSION_REJECTED", appCode });
+    },
     // 시험용: 서버가 허용하지 않은 원시 요청을 보내 본다.
     _raw: (m) => request({ ...m, token }),
   };

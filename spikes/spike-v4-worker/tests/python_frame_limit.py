@@ -274,5 +274,91 @@ def valid(input, ctx):
                     worker.wait(timeout=5)
 
 
+class WorkerBusinessRejectionMetadataTest(unittest.TestCase):
+    def test_only_native_string_rejection_metadata_crosses_worker_boundary(self):
+        fixtures = {
+            "mjs": """
+let conversions = 0;
+const argument = value => ({ toString() { conversions++; return value; } });
+export function malformed_code(input, ctx) { throw ctx.reject(argument("VALID"), "public"); }
+export function malformed_message(input, ctx) { throw ctx.reject("VALID", argument("synthetic-private-marker")); }
+export function numeric_message(input, ctx) { throw ctx.reject("VALID", 123); }
+export function tampered_message(input, ctx) {
+  const error = ctx.reject("VALID", "public");
+  error.message = argument("synthetic-private-marker");
+  throw error;
+}
+export function tampered_code(input, ctx) {
+  const error = ctx.reject("VALID", "public");
+  error.appCode = argument("VALID");
+  throw error;
+}
+export function omitted(input, ctx) { throw ctx.reject("VALID"); }
+export function explicit_null(input, ctx) { throw ctx.reject("VALID", null); }
+export function valid(input, ctx) { throw ctx.reject("VALID", "한글😀"); }
+export function recovery() { return { conversions }; }
+""",
+            "py": """
+conversions = 0
+class Argument:
+    def __init__(self, value): self.value = value
+    def __str__(self):
+        global conversions
+        conversions += 1
+        return self.value
+def malformed_code(input, ctx): raise ctx.reject(Argument("VALID"), "public")
+def malformed_message(input, ctx): raise ctx.reject("VALID", Argument("synthetic-private-marker"))
+def numeric_message(input, ctx): raise ctx.reject("VALID", 123)
+def tampered_message(input, ctx):
+    error = ctx.reject("VALID", "public")
+    error.message = Argument("synthetic-private-marker")
+    raise error
+def tampered_code(input, ctx):
+    error = ctx.reject("VALID", "public")
+    error.app_code = Argument("VALID")
+    raise error
+def omitted(input, ctx): raise ctx.reject("VALID")
+def explicit_null(input, ctx): raise ctx.reject("VALID", None)
+def valid(input, ctx): raise ctx.reject("VALID", "한글😀")
+def recovery(input, ctx): return {"conversions": conversions}
+""",
+        }
+        for lang, source in fixtures.items():
+            with self.subTest(lang=lang), tempfile.TemporaryDirectory(prefix="aip-worker-reject-") as directory:
+                Path(directory, f"probe.{lang}").write_text(source, encoding="utf-8")
+                bootstrap = (ROOT / "workers" / f"worker.{lang}").read_text(encoding="utf-8")
+                argv = (["node", "--input-type=module", "-e", bootstrap, "--", directory] if lang == "mjs"
+                        else [sys.executable, "-P", "-c", bootstrap, directory])
+                with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                      bufsize=0) as worker:
+                    def invoke(seq, name):
+                        frame = {"type": "invoke", "invoke": seq, "impl": f"probe.{name}", "input": {}, "token": "test"}
+                        worker.stdin.write((json.dumps(frame) + "\n").encode())
+                        worker.stdin.flush()
+                        self.assertTrue(select.select([worker.stdout], [], [], 5)[0], "worker reply timed out")
+                        line = worker.stdout.readline()
+                        self.assertTrue(line, "worker stopped before replying")
+                        return json.loads(line)
+
+                    try:
+                        for seq, name in enumerate(("malformed_code", "malformed_message", "numeric_message",
+                                                    "tampered_message", "tampered_code"), start=1):
+                            with self.subTest(lang=lang, case=name):
+                                result = invoke(seq, name)
+                                self.assertEqual((result["type"], result["invoke"]), ("done", seq))
+                                self.assertNotIn("synthetic-private-marker", json.dumps(result))
+                                self.assertEqual(result["error"]["code"], "WIRE.EXTENSION_ERROR")
+                                self.assertNotIn("appCode", result["error"])
+                        for seq, (name, msg) in enumerate((("omitted", "VALID"), ("explicit_null", "VALID"),
+                                                           ("valid", "한글😀")), start=6):
+                            with self.subTest(lang=lang, case=name):
+                                self.assertEqual(invoke(seq, name), {"type": "done", "invoke": seq, "error": {
+                                    "code": "WIRE.EXTENSION_REJECTED", "appCode": "VALID", "message": msg}})
+                        self.assertEqual(invoke(9, "recovery"), {"type": "done", "invoke": 9, "output": {"conversions": 0}})
+                    finally:
+                        worker.kill()
+                        worker.wait(timeout=5)
+
+
 if __name__ == "__main__":
     unittest.main()
