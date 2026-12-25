@@ -112,5 +112,80 @@ class MailJobTests(unittest.TestCase):
         self.assertEqual(ctx.http.calls, [])
 
 
+    def test_provider_status_acceptance_is_not_delivery_and_errors_omit_response_body(self):
+        # Host status is a typed HTTP integer. A 2xx accepted receipt is not
+        # a delivery receipt; arbitrary provider JSON never reaches the result.
+        marker = "DUMMY_PRIVATE_PROVIDER_BODY"
+        data = {"email": "fixture@example.test", "username": "fixture-user", "token": "fixture-token"}
+
+        class ReplyHttp(FakeHttp):
+            async def call(self, name, payload, key):
+                self.calls.append((name, payload, key))
+                return {"status": self.status, "body": {"private": marker, "accepted": False}}
+
+        for send in (flaskbb_mail.send_activation_email, flaskbb_mail.send_password_reset_email):
+            for status in (*range(200, 300), 100, 199, 300, 301, 400, 401, 403, 408, 409, 429, 500, 503, 599):
+                with self.subTest(operation=send.__name__, status=status):
+                    ctx = FakeCtx()
+                    ctx.http = ReplyHttp(status)
+                    if 200 <= status < 300:
+                        self.assertEqual(asyncio.run(send(data, ctx)), {"accepted": True})
+                    else:
+                        with self.assertRaises(RuntimeError) as rejected:
+                            asyncio.run(send(data, ctx))
+                        self.assertEqual(str(rejected.exception), f"mail provider rejected the message with status {status}")
+                        self.assertNotIn(marker, str(rejected.exception))
+                    self.assertEqual(len(ctx.http.calls), 1)
+                    self.assertEqual(ctx.http.calls[0][0], "mail")
+
+    def test_distinct_mail_kind_recipient_and_token_produce_distinct_effect_keys(self):
+        # Direct helper operates on already-authorized fixture values. No
+        # recipient authorization or persistent journal is simulated here.
+        sender = {"email": "fixture-one@example.test", "username": "fixture-one", "token": "fixture-token-one"}
+        changed_recipient = {**sender, "email": "fixture-two@example.test", "username": "fixture-two"}
+        changed_token = {**sender, "token": "fixture-token-two"}
+        calls = []
+        for send, data in (
+            (flaskbb_mail.send_activation_email, sender),
+            (flaskbb_mail.send_activation_email, changed_recipient),
+            (flaskbb_mail.send_activation_email, changed_token),
+            (flaskbb_mail.send_password_reset_email, sender),
+        ):
+            ctx = FakeCtx()
+            self.assertEqual(asyncio.run(send(data, ctx)), {"accepted": True})
+            self.assertEqual(asyncio.run(send(data, ctx)), {"accepted": True})
+            self.assertEqual(ctx.http.calls[0], ctx.http.calls[1])
+            route, payload, key = ctx.http.calls[0]
+            self.assertEqual(route, "mail")
+            self.assertEqual(payload["To"], [{"Email": data["email"], "Name": data["username"]}])
+            self.assertNotIn(data["email"], key)
+            self.assertNotIn(data["token"], key)
+            calls.append(key)
+        self.assertEqual(len(set(calls)), 4)
+
+    def test_host_refusal_or_unknown_effect_propagates_without_automatic_resend(self):
+        # These synthetic exceptions represent classifications already made by
+        # the host. This test asserts the app helper never retries/reclassifies;
+        # it does not assert actual host journal or external-provider behaviour.
+        data = {"email": "fixture@example.test", "username": "fixture-user", "token": "fixture-token"}
+        for send in (flaskbb_mail.send_activation_email, flaskbb_mail.send_password_reset_email):
+            for code in ("WIRE.ACCESS_DENIED", "WIRE.DELIVERY_FAILED", "WIRE.INTEGRATION_AUTH_FAILED", "WIRE.CIRCUIT_OPEN", "WIRE.EFFECT_UNKNOWN"):
+                with self.subTest(operation=send.__name__, code=code):
+                    failure = RuntimeError(code)
+
+                    class RefusalHttp(FakeHttp):
+                        async def call(self, name, payload, key):
+                            self.calls.append((name, payload, key))
+                            raise failure
+
+                    ctx = FakeCtx()
+                    ctx.http = RefusalHttp()
+                    with self.assertRaises(RuntimeError) as rejected:
+                        asyncio.run(send(data, ctx))
+                    self.assertIs(rejected.exception, failure)
+                    self.assertEqual(len(ctx.http.calls), 1)
+                    self.assertEqual(ctx.http.calls[0][0], "mail")
+
+
 if __name__ == "__main__":
     unittest.main()
