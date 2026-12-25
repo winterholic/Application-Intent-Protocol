@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "reviewedMain": "cb98b90e9f03f83b6b829caa04930b94caab511c",
+  "reviewedMain": "c59334fe496fb73f45143a50029933bd43a557cb",
   "canonicalWbsBlob": "56b6addf6082c68fed8bca873c2185a7c8634997",
   "canonicalWbsPath": "framework-completeness-checklist-2026-12-06.md",
   "counts": {
@@ -18,7 +18,7 @@
     "HUMAN": 3,
     "DECISION": 4
   },
-  "notes": "Dependencies overlap. A missing implementation is work to do, not an environment block. This register is not completion, support or release approval. Exact WBS remains authoritative. Scoped refresh after OPS-08 sample acceptance; original scopes and dependency tags retained apart from removing the completed row; selected reference evidence updated. Scoped APP01/APP03 representative acceptance reconciled; removed these two completed rows while retaining separate product/provider/managed gates in their original rows. Scoped APP02/04/05 representative acceptance reconciled; separate fresh managed, production migration/provider/real market, true scheduler and support gates remain. Scoped APP06 representative acceptance reconciled; actual AI model/provider, managed job/file and production gates remain separate. Scoped APP09 matched framework measurement acceptance reconciled; actual managed76 unverified, no wider productivity/support claim.",
+  "notes": "Dependencies overlap. A missing implementation is work to do, not an environment block. This register is not completion, support or release approval. Exact WBS remains authoritative. Scoped refresh after OPS-08 sample acceptance; original scopes and dependency tags retained apart from removing the completed row; selected reference evidence updated. Scoped APP01/APP03 representative acceptance reconciled; removed these two completed rows while retaining separate product/provider/managed gates in their original rows. Scoped APP02/04/05 representative acceptance reconciled; separate fresh managed, production migration/provider/real market, true scheduler and support gates remain. Scoped APP06 representative acceptance reconciled; actual AI model/provider, managed job/file and production gates remain separate. Scoped APP09 matched framework measurement acceptance reconciled; actual managed76 unverified, no wider productivity/support claim. Updated bounded portable SDK/worker refusal and actual static rolling restart evidence, no acceptance status changes.",
   "tasks": {
     "G-02": {
       "title": "오늘 안정화 10묶음 검증",
@@ -30,7 +30,7 @@
         "MANAGED_RUNTIME",
         "NATIVE_TEST"
       ],
-      "verifiedBoundary": "Exact full source format/build and all13 static stages green, current native direct CORE PG, exact current 2 error-envelope +13 JWT/durable; portable tests green.",
+      "verifiedBoundary": "Prior exact full source format/build and all 13 static stages green, native direct CORE PG plus auth/error tests; latest selected portable SDK regression 566/566 twice (retained compatible codegen).",
       "nextEvidence": "Positive targeted managed nested worker authorization, durable effect/job uncertain commit, and relevant current managed matrix in supported isolation."
     },
     "SEC-02": {
@@ -198,7 +198,7 @@
       "dependencies": [
         "MANAGED_RUNTIME"
       ],
-      "verifiedBoundary": "Native/SDK narrow refusal/envelope and earlier source-only worker regression.",
+      "verifiedBoundary": "Native/SDK narrow refusal/envelope; actual Node ordinary exception refusal-origin defect fixed, direct portable worker 10/10 twice. PR #24 remains draft; managed positive gate unrun.",
       "nextEvidence": "Actual managed read/write/job business rejection vs worker vs infrastructure, sanitized error correlation."
     },
     "EXEC-09": {
@@ -523,7 +523,7 @@
       "dependencies": [
         "MANAGED_RUNTIME"
       ],
-      "verifiedBoundary": "Same-fixture direct TS/Python safe/decimal and query SSE parity actual, no-worker file gate.",
+      "verifiedBoundary": "Same-fixture direct TS/Python safe/decimal and SSE, new HTTP status parity fix; broad selected portable SDK 566/566 twice; managed no-worker file gate remains.",
       "nextEvidence": "Positive shared fixture managed files/jobs/events/stream response, errors and pending recovery parity both SDKs."
     },
     "OPS-07": {
@@ -574,8 +574,8 @@
         "IMPLEMENTATION",
         "MANAGED_RUNTIME"
       ],
-      "verifiedBoundary": "Static configs/restart, offline rollout10 and10k cohort, exact rollback/pin controls.",
-      "nextEvidence": "Authorized distributed config publication, multi-instance policy invariance, durable in-flight pin/recovery."
+      "verifiedBoundary": "Static fail-closed/restart, offline rollout reference; actual two native processes, six generations, 213/213 and independent raw 186/186, invalid configs rejected, CORS change/rollback and exact policy/SQL. Retained focused source-compatible native executable; no continuous uptime or dynamic publication claim.",
+      "nextEvidence": "Authorized distributed config publication, dynamic multi-instance policy invariance and durable in-flight configuration pin/recovery."
     },
     "OPS-12": {
       "title": "운영 문서 및 지원 게이트",
@@ -664,7 +664,7 @@
         "MANAGED_RUNTIME",
         "NATIVE_TEST"
       ],
-      "verifiedBoundary": "Numerous actual isolated/native fixtures, current exact build and independent review.",
+      "verifiedBoundary": "Numerous isolated/native representative fixtures and prior exact build; latest selected portable tests 566/566 twice, new worker-frame 10/10 twice; managed representative matrix still unrun.",
       "nextEvidence": "Immutable same-SHA full representative execution matrix, positive worker cases and independent exact raw evidence review."
     },
     "DATA-14": {
