@@ -163,7 +163,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [ ] **RT-11 [P2] AI 모델 호출 공통화 [IN_PROGRESS]** — named model provider, typed output, usage budget, HTTP-04/05 연계. **수용:** 취소·token 사용량·오류 및 비밀/데이터 범위.
 - [ ] **RT-12 [P2] MongoDB/Redis 활용 [IN_PROGRESS]** — 기존 managed grant와 adapter, 정식 지원 및 사용 패턴 확인. **수용:** 실 서비스 read/write/권한/key prefix/장애·멱등, DB 간 원자성 과장 금지.
 - [x] **RT-13 [P1] MySQL 제품 범위 [DONE]** — feature 구현의 read/write/adopt/jobs와 PG 차이, MariaDB 별도 확인. **수용:** 실DB parity matrix, unsupported 기능 fail-closed, release 정책 분리.
-- [ ] **RT-14 [P3] 기타 DB adapter [IN_PROGRESS]** — SQLite/Oracle/MSSQL의 실제 수요 및 dialect 비용 조사. **수용:** 지원 필요성·최소 adapter 계약·실DB 증거; 무조건 구현하지 않음.
+- [x] **RT-14 [P3] 기타 DB adapter [DONE]** — SQLite/Oracle/MSSQL의 실제 수요 및 dialect 비용 조사. **수용:** 지원 필요성·최소 adapter 계약·실DB 증거; 무조건 구현하지 않음.
 
 ### OPS. 배포·운영·호환성 (12개)
 
@@ -1552,3 +1552,12 @@ G-01의 각 기존 ID별 최신 소스·테스트 SHA 재판정(26개 historical
 - Same exact synthetic domain rule slice 14 nonblank declarative vs 29 independently implemented imperative model lines (25 if model copy/index setup excluded); no schema/UI/API/runtime/whole-app LOC or productivity percent claim. Existing native scoped outcomes and branch reuse verified. Prefer declared conditional scoped effect over generic caller arbitrary loop; isolated algorithmic L4 worker CPU nontermination/teardown/adapter generality remain separate original tasks. Official support/dispositions unchanged.
 
 **46/126 DONE (36.51%), 76 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+
+### 2026-12-25 RT-14 수용 판정 (conditional adapter demand/cost investigation; defer)
+
+**RT-14 DONE** — 원래 행의 SQLite/Oracle/MSSQL 실제 수요 및 dialect 비용 조사, 최소 adapter 계약과 실DB 근거를 바탕으로 한 조건부 결정에 한정한다. [실제 selector 차단·SQLite dialect 및 Oracle/SQL Server 공식 문서 비용 조사](rt14-other-db-defer-decision-2026-12-25.md). Pinned app/porting/WBS inventory identifies actual MySQL need for FaceReview and PG17 current use; no documented specific SQLite, Oracle or MSSQL app requirement found in reviewed scope (not universal zero customer demand). No unconditional adapter implementation authorized by this row.
+- Actual native default CLI54/54 unsupported adapter/scheme/runtime/migrate/introspect nonconnection refusal, no listener/output/file, synthetic sentinel redacted. Supported-family compiler/optional-feature controls explicit; not new DB support. Actual standalone SQLite3.55.0 local engine dialect8/8: NULL ordering, literal parameter binding, rollback identity reuse, type affinity/STRICT, per-connection FK, rollback, disjoint writer SQLITE_BUSY, unsupported PG lock primitives.
+- Oracle19c and SQL Server exact official documentation review compares NULL/empty value, pagination/identity, DDL/transaction/locking costs; actual Oracle/MSSQL engine execution NOT_RUN. No actual user demand or supported target version identified, so engineering decision is defer rather than invent coverage. Minimum read-only vs separately justified full managed contract documented (adapter/version, binding/type/visibility, catalog/drift/fence, isolation, durable receipts, independent actual engine oracles).
+- This closes the conditional investigation only; no SQLite/Oracle/MSSQL adapter support, no new driver, no external engine access and no claim of dialect parity. A specific future app requirement warrants separately authorized actual engine/driver evaluation. PG/MySQL/MariaDB and Mongo/Redis existing separate capability decisions unchanged, formal support and 107 product dispositions unchanged.
+
+**47/126 DONE (37.30%), 75 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
