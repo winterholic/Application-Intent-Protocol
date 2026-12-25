@@ -293,27 +293,44 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
     rows.length > Math.min(request.limit ?? resource.maxRows, resource.maxRows)) reject();
   const maxDepth = resource.traverseDepth ?? 2;
   if (maxDepth !== 2 && maxDepth !== 3 && maxDepth !== 4) reject();
-  // Validate the entire declared selection even when a relation is null in the response.
-  function checkToOneSelection(description: ReadDescription, selection: unknown[], allowed: readonly string[], remaining: number) {
+  // A successful empty result attests the same projection as a populated
+  // result. Validate the full selection independently of row cardinality,
+  // including null to-one/missing to-many child rows, before cache or yield.
+  function checkSelection(description: ReadDescription, selection: unknown[], allowed: readonly string[] | undefined, remaining: number) {
     const seen = new Set<string>();
     for (const item of selection) {
       const key = typeof item === "string" ? item : item && typeof item === "object" && !Array.isArray(item) && Object.keys(item).length === 1 ? Object.keys(item)[0] : reject();
-      if (!allowed.includes(key) || seen.has(key)) reject();
+      if ((allowed && !allowed.includes(key)) || seen.has(key)) reject();
       seen.add(key);
       if (typeof item === "string") {
         if (!Object.hasOwn(description.fields, key)) reject();
         continue;
       }
-      if (remaining < 1 || !Object.hasOwn(description.traverse, key)) reject();
-      const relation = description.traverse[key];
-      const target = Object.hasOwn(descriptors, relation.target) ? descriptors[relation.target] : undefined;
+      if (remaining < 1) reject();
       const sub = (item as Record<string, unknown>)[key];
-      if (!target || !sub || typeof sub !== "object" || Array.isArray(sub) || Object.keys(sub).length !== 1 || !Object.hasOwn(sub, "select")) reject();
+      if (!sub || typeof sub !== "object" || Array.isArray(sub) || !Object.hasOwn(sub, "select")) reject();
       const fields = (sub as {select: unknown}).select;
       if (!Array.isArray(fields)) reject();
-      checkToOneSelection(target, fields, relation.select, remaining - 1);
+      if (Object.hasOwn(description.traverse, key)) {
+        const relation = description.traverse[key];
+        const target = Object.hasOwn(descriptors, relation.target) ? descriptors[relation.target] : undefined;
+        if (!target || Object.keys(sub).length !== 1) reject();
+        checkSelection(target, fields, relation.select, remaining - 1);
+      } else {
+        // Collection traversal is a root-only bounded scalar projection.
+        const relations = description.traverseMany;
+        if (allowed || !relations || !Object.hasOwn(relations, key)) reject();
+        const relation = relations[key];
+        const target = Object.hasOwn(descriptors, relation.target) ? descriptors[relation.target] : undefined;
+        if (!target || fields.length === 0 || !Number.isSafeInteger(relation.maxLimit) || relation.maxLimit < 1 ||
+            Object.keys(sub).some(k => k !== "select" && k !== "limit")) reject();
+        const limit = (sub as {limit?: unknown}).limit ?? relation.maxLimit;
+        if (!Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > relation.maxLimit) reject();
+        checkSelection(target, fields, relation.select, 0);
+      }
     }
   }
+  checkSelection(resource, request.select, undefined, maxDepth - 1);
   function record(value: unknown, description: ReadDescription, selection: unknown[], allowed?: readonly string[], remaining = maxDepth - 1) {
     if (!value || typeof value !== "object" || Array.isArray(value)) reject();
     const row = value as Record<string, unknown>;
@@ -340,7 +357,7 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
           const relation = description.traverse[key];
           const target = Object.hasOwn(descriptors, relation.target) ? descriptors[relation.target] : undefined;
           if (Object.keys(sub).length !== 1 || !target) reject();
-          checkToOneSelection(target, fields, relation.select, remaining - 1);
+          checkSelection(target, fields, relation.select, remaining - 1);
           if (row[key] !== null) record(row[key], target, fields, relation.select, remaining - 1);
         } else {
           const relations = description.traverseMany;
