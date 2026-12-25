@@ -1,15 +1,15 @@
 # Remaining acceptance register — 2026-12-25
 
-Exact reviewed main 092c2b72f34059346dd1d4091b0edb3af8005f9c, canonical WBS blob 931f56de065f174de3dbbea129fa07ab85a84edd. The [existing checklist](framework-completeness-checklist-2026-12-06.md) remains authoritative: **70/126 DONE (55.56%), 52 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**. This companion register does not change any score, support classification or release decision. All 56 remaining original rows are preserved in the [machine-readable map](remaining-acceptance-register-2026-12-25.json), keyed by original task ID with scope, acceptance, concrete boundary and next proof.
+Exact reviewed main cfbc69956ef3e980532188fb42648aed7620cdd0, canonical WBS blob 9531d4f96879630bc40e2f3bc3923b037841d9b1. The [existing checklist](framework-completeness-checklist-2026-12-06.md) remains authoritative: **71/126 DONE (56.35%), 51 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**. This companion register does not change any score, support classification or release decision. All 55 remaining original rows are preserved in the [machine-readable map](remaining-acceptance-register-2026-12-25.json), keyed by original task ID with scope, acceptance, concrete boundary and next proof.
 
 ## What is actually needed next
 
 Dependency tags overlap; a row needing a managed-runtime test may also require implementation. Counts are not exclusive blockers or estimates of work completed. In particular, missing implementation means work remains, not that the owner must intervene.
 
-- **supported managed runtime**: 47 rows.
+- **supported managed runtime**: 46 rows.
 - **distinct native/operational test**: 8 rows.
-- **product contract/implementation**: 26 rows.
-- **real authorized provider/adapter/device**: 18 rows.
+- **product contract/implementation**: 25 rows.
+- **real authorized provider/adapter/device**: 17 rows.
 - **human/meter/review**: 3 rows.
 - **original policy decision**: 4 rows.
 
@@ -70,7 +70,6 @@ Dependency tags overlap; a row needing a managed-runtime test may also require i
 | DX-02 | 머신 판독 가능한 계약 | product contract/implementation; supported managed runtime; distinct native/operational test | Offline direct projection32+22 and current native error/auth; existing operation metadata. | Full reviewed public grammar/constraints/effect/lifetime/availability/auth and live CLI/HTTP/TS/Python parity. |
 | DX-07 | AI 작성·수정 루프 | human/meter/review | Two actual agent arms and success/edit counts, metered tokens unavailable. | Actual comparable measured token usage alongside task success/correction count, not estimated token metrics. |
 | DX-08 | 시작 템플릿·문서 | human/meter/review; supported managed runtime | AI-side installed example execution; human walkthrough not done. | Independent human fresh setup/run plus stale examples with supported managed templates; no routine intermediate approval. |
-| APP-06 | 따까리 유형 | product contract/implementation; supported managed runtime; real authorized provider/adapter/device | Actual native Store persistence, RAG and synthetic L4 observed stream. | Real managed model/stream and full app task/session/file/external API lifecycle with actual provider cost, no false evidence. |
 | APP-08 | SQL 없는 업무 | supported managed runtime | Actual resource-free direct definition/test and portable/SQL-free sample response controls. | Actual managed resource-free converter/parser/provider job, cost and grant/cleanup across retry. |
 | APP-09 | 생산성 측정 | supported managed runtime; distinct native/operational test | Matched source inventory and direct scenario measurement; managed Storefront sample missing. | Fixed same scenario corpus actual managed and conventional reference rows, LOC/glue/L4/bypass/DTO/server denominator. |
 | APP-10 | 통합 회귀·독립 리뷰 | supported managed runtime; distinct native/operational test | Numerous actual isolated/native fixtures, current exact build and independent review. | Immutable same-SHA full representative execution matrix, positive worker cases and independent exact raw evidence review. |
