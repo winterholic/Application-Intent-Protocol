@@ -10,6 +10,7 @@ license = "MIT"
 
 [dependencies]
 spike-v1-fixture = { path = "../spike-v1-fixture" }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.151"
 sha2 = "0.10.9"
 spike-v2-read = { path = "../spike-v2-read" }

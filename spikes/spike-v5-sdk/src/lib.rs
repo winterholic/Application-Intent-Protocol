@@ -4,6 +4,7 @@ use sha2::{Digest, Sha256};
 use spike_v2_read::id_wire::IdWire;
 use std::fmt::Write;
 pub mod compatibility;
+pub mod compatibility_manifest;
 mod python;
 pub use python::contract_module_python;
 
