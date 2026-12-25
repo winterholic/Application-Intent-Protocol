@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.request
 import uuid
 import warnings
-from typing import Any, Callable, Iterator, Optional
+from typing import Any, Callable, Generator, Iterator, Optional
 
 __all__ = [
     "connect", "Client", "AipError", "ExtensionRejected", "WriteUnsettled", "ScopeConflict", "extension_rejection", "validate_operation_output", "PROTOCOL",
@@ -868,6 +868,32 @@ class Client:
         if not isinstance(response.get("rows"), list):
             raise AipError("CLIENT.PROTOCOL_ERROR", "읽기 응답 계약 오류", _request_id(response))
         return response["rows"]
+
+    def subscribe_read(self, query: dict, *, validate_rows: Callable[[dict, list], bool],
+                       cancelled: Optional[Callable[[], bool]] = None) -> Generator[dict, None, None]:
+        """Open one synchronous query SSE subscription on the existing server route.
+
+        Requires an explicitly pinned fingerprint, the default HTTP transport,
+        and a caller-provided row validator returning exactly True. Every
+        yielded snapshot/changed frame is a full replacement, never a diff.
+        Close the iterator when no longer needed. A cancellation callback is
+        checked between synchronous I/O operations; timeout bounds blocked I/O.
+        Reopening starts a fresh snapshot and never automatically retries.
+        """
+        if not self._pinned or not isinstance(self.contract_fingerprint, str) or not _FINGERPRINT.fullmatch(self.contract_fingerprint):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Read SSE requires a pinned contract")
+        if self._transport is not _urllib_transport:
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Read SSE requires the default streaming transport")
+        if not callable(validate_rows) or (cancelled is not None and not callable(cancelled)):
+            raise AipError("WIRE.BAD_VALUE", "Read SSE requires a callable row validator")
+        if type(query) is not dict:
+            raise AipError("WIRE.BAD_VALUE", "Read SSE query must be an object")
+        snapshot = json.loads(_encode_request(query))
+        # Capture the credential and session at iterator creation, including
+        # dormant iterators that have not yet requested their first frame.
+        from ._read_sse import subscribe
+        return subscribe(self, snapshot, self.contract_fingerprint, self._token,
+                         self._session_generation, validate_rows, cancelled)
 
     def apply(self, request: dict, key: Optional[str] = None, retries: int = 2) -> dict:
         """Runs an exposed transition or write extension. A lost or unconfirmed response is resent with

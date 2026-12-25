@@ -28,6 +28,40 @@ rows = client.read({"read": "Event", "select": ["id", "checked"]})
 
 전체 설명은 저장소의 `product/SDK.md`를 보십시오.
 
+## 실험적 읽기 SSE helper
+
+기존 서버의 `POST /events/subscribe`를 사용합니다. 명시적으로 고정한 계약 지문,
+기본 HTTP transport와 호출자가 정의한 row validator가 필요합니다.
+아래는 decimal-string ID와 `Event.checked`가 선언된 앱의 예입니다.
+
+```python
+def valid_rows(query, rows):
+    return all(set(row) == {"id", "checked"}
+               and type(row["id"]) is str
+               and type(row["checked"]) is bool
+               for row in rows)
+
+stream = client.subscribe_read({"read": "Event", "select": ["id", "checked"]},
+                               validate_rows=valid_rows)
+try:
+    for update in stream:
+        render(update["rows"])  # snapshot/changed 모두 전체 결과로 교체
+finally:
+    stream.close()
+```
+
+validator는 정확히 `True`를 반환해야 하며, Python 생성 binding의 runtime row descriptor가
+아니므로 앱의 선택 필드, 타입 및 nullable 여부를 실제로 검사하는 validator를 제공해야 합니다.
+`cancelled` 콜백을 선택적으로 넘기면 동기 I/O 전후의 반복 경계에서 종료합니다.
+진행 중인 socket I/O는 client timeout을 따르며 다른 스레드에서 즉시 중단하는 API가 아닙니다.
+세션 변경 후 이전 iterator는 결과를 전달하지 않습니다. 재연결은 호출자가 새 iterator를
+열어 새 snapshot을 받는 방식이며 자동 retry나 cursor resume은 없습니다.
+line 64 KiB/event 256 KiB 상한, 정상 빈 줄로 끝난 frame만 전달, 권한/계약 오류를 예외로 반환합니다.
+기존 `events.watch`는 REST polling이며 이 helper와 별개입니다.
+loopback wire와 SDK 회귀 검증에 더해 고정된 기존 서버 후보에서 실제 PostgreSQL17.12·서명 bearer
+구독, 권한 폐기, 만료 및 배포 변경을 검증했습니다. 최신 전체 서버 재빌드와
+정식 지원 판정은 별도입니다. Query WebSocket helper는 제공하지 않습니다.
+
 ## 호환
 
 `aip_sdk.PROTOCOL`이 이 SDK가 말하는 protocol입니다. 엔진, SDK, protocol 버전의 대응은 저장소의 `COMPATIBILITY.md`가 정본입니다.

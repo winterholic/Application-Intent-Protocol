@@ -1,7 +1,7 @@
 {
-  "base": "579dfeb36877ae0f628e32d1f4794cfa9ad68d08",
-  "tree": "e175f989181b70485e242a257952bb0818e53bcb",
-  "source": "review-only scope sidecar; 107-row dispositions retained from eebed503cea0d0c0e705e2223def1820eaefd445; retains bounded OPS05/G03/A11 operator-chunk refresh; prospective canonical SEC08 WBS acceptance exact CHECK pin at pre-change base/tree; bounded signed single real Keycloak direct PG session recovery plus source-compatible historical RC33 auth/JWKS evidence, not new full runtime audit or official support expansion; G04 bounded product documentation consistency corrections refreshed SUP/LIMIT/SDK/INFRA pins only; no change to capability classifications, evidence or canonical WBS.; G04 final summary E8 and Python read-subscription precision, LIMIT/INFRA pins refreshed only; README clarified without changing formal policy.; G04 scoped canonical documentation-consistency acceptance, prospective exact CHECK pin at pre-change base/tree; no official support expansion or new runtime evidence.; G01 bounded actual two-agent author study and DX06 current detector receipt: J06/J09/J10 prose only; dispositions and official support unchanged.; scoped OPS03 actual physical old writer/new expanded API compatibility and large resumable chunk acceptance, prospective CHECK pin; no formal support or dual AIP contract promotion.; G01 exact 107 per-ID historical/current reconciliation and scoped acceptance, prospective canonical CHECK pin; all dispositions unchanged.; DX04 operator-only exact diff and PG plan structural advisory scoped acceptance, prospective CHECK pin; all classifications unchanged.; scoped scenario-linked reusable G07 measurement acceptance prospective CHECK pin; classifications and original V links unchanged.",
+  "base": "4f7074c663a90f9009f5982f01d9b6ae956d2ab8",
+  "tree": "bb21ff7e1ef063cd334b56cb5f88deca40212a35",
+  "source": "review-only scope sidecar; 107-row dispositions retained from eebed503cea0d0c0e705e2223def1820eaefd445; retains bounded OPS05/G03/A11 operator-chunk refresh; prospective canonical SEC08 WBS acceptance exact CHECK pin at pre-change base/tree; bounded signed single real Keycloak direct PG session recovery plus source-compatible historical RC33 auth/JWKS evidence, not new full runtime audit or official support expansion; G04 bounded product documentation consistency corrections refreshed SUP/LIMIT/SDK/INFRA pins only; no change to capability classifications, evidence or canonical WBS.; G04 final summary E8 and Python read-subscription precision, LIMIT/INFRA pins refreshed only; README clarified without changing formal policy.; G04 scoped canonical documentation-consistency acceptance, prospective exact CHECK pin at pre-change base/tree; no official support expansion or new runtime evidence.; G01 bounded actual two-agent author study and DX06 current detector receipt: J06/J09/J10 prose only; dispositions and official support unchanged.; scoped OPS03 actual physical old writer/new expanded API compatibility and large resumable chunk acceptance, prospective CHECK pin; no formal support or dual AIP contract promotion.; G01 exact 107 per-ID historical/current reconciliation and scoped acceptance, prospective canonical CHECK pin; all dispositions unchanged.; DX04 operator-only exact diff and PG plan structural advisory scoped acceptance, prospective CHECK pin; all classifications unchanged.; scoped scenario-linked reusable G07 measurement acceptance prospective CHECK pin; classifications and original V links unchanged.; bounded actual Python caller-validator read SSE (retained exact product path) and SDK/INFRA documentation refresh, no disposition/support/WBS change.",
   "sources": {
     "CHECK": {
       "path": "plan-docs/backend-capability/framework-completeness-checklist-2026-12-06.md",
@@ -33,7 +33,7 @@
     },
     "SDK": {
       "path": "product/SDK.md",
-      "blob": "4451c7b931d2de9000f4a26b224e8003c8cecb1f"
+      "blob": "7955bf4ff49d02c557f992d5e454c54d617c6f60"
     },
     "ME": {
       "path": "product/MANAGED-EXECUTION.md",
@@ -41,7 +41,7 @@
     },
     "INFRA": {
       "path": "product/INFRASTRUCTURE.md",
-      "blob": "d039aa56318bd21079afbfd47d099a12ed8d0546"
+      "blob": "e2bd7fc74eb637a6372eaaec051c3d45b4991c82"
     },
     "EXEC": {
       "path": "product/EXECUTION.md",
@@ -134,6 +134,10 @@
     "G07REVIEW": {
       "path": "plan-docs/backend-capability/g07-scenario-measurement-2026-12-25.md",
       "blob": "dcb4048374819db6a7a26d30a0cb47804e57bc34"
+    },
+    "PYREADSSE": {
+      "path": "plan-docs/backend-capability/python-read-sse-native-2026-12-25.md",
+      "blob": "09fbacf79de90600ae87c44e35bddb38631f516c"
     }
   },
   "rows": [
@@ -2397,8 +2401,8 @@
         "L1"
       ],
       "classification": "BOUNDED_EXECUTED",
-      "currentScope": "PG SSE V19/V35; MySQL SSE/WS unsupported",
-      "limitations": "Not arbitrary request/response streaming",
+      "currentScope": "PG SSE V19/V35; MySQL SSE/WS unsupported; actual bounded Python read SSE against retained exact PG product path",
+      "limitations": "Not arbitrary request/response streaming; Python bounded query-read SSE only, not query WS",
       "adapters": {
         "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
         "mysql84Feature": "EXCLUDED_PATH",
@@ -2406,7 +2410,7 @@
       },
       "sdk": {
         "TypeScript": "QUERY_SSE_DOCUMENTED",
-        "Python": "NO_QUERY_SSE_OR_WS_HELPER"
+        "Python": "QUERY_SSE_BOUNDED_NATIVE_CALLER_VALIDATOR"
       },
       "ledgerEvidenceIds": [
         "V19"
@@ -2416,7 +2420,8 @@
         "ME",
         "INFRA",
         "SDK",
-        "MYSQL"
+        "MYSQL",
+        "PYREADSSE"
       ],
       "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
     },
@@ -2525,7 +2530,7 @@
       ],
       "classification": "BOUNDED_EXECUTED",
       "currentScope": "PG V19 WS auth and V35 snapshots/events",
-      "limitations": "Python no helper, TS query WS helper absent; no arbitrary messaging",
+      "limitations": "Python no WebSocket helper, TS query WS helper absent; no arbitrary messaging. Python query SSE is separate H02.",
       "adapters": {
         "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
         "mysql84Feature": "EXCLUDED_PATH",
@@ -2533,7 +2538,7 @@
       },
       "sdk": {
         "TypeScript": "NO_QUERY_WEBSOCKET_HELPER",
-        "Python": "NO_SSE_OR_WEBSOCKET_HELPER"
+        "Python": "NO_QUERY_WEBSOCKET_HELPER"
       },
       "ledgerEvidenceIds": [
         "V19"
@@ -2543,7 +2548,8 @@
         "SDK",
         "ME",
         "INFRA",
-        "MYSQL"
+        "MYSQL",
+        "PYREADSSE"
       ],
       "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
     },
@@ -2554,8 +2560,8 @@
         "L1"
       ],
       "classification": "BOUNDED_EXECUTED",
-      "currentScope": "PG V19 SSE and V35 data/event changes",
-      "limitations": "No automatic retry; Python no SSE",
+      "currentScope": "PG V19 SSE and V35 data/event changes; actual bounded Python read SSE against retained exact PG product path",
+      "limitations": "No automatic retry/cursor resume; Python caller-validator only, no query WS or full latest release parity",
       "adapters": {
         "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
         "mysql84Feature": "EXCLUDED_PATH",
@@ -2563,7 +2569,7 @@
       },
       "sdk": {
         "TypeScript": "QUERY_SSE_DOCUMENTED",
-        "Python": "NO_QUERY_SSE_OR_WS_HELPER"
+        "Python": "QUERY_SSE_BOUNDED_NATIVE_CALLER_VALIDATOR"
       },
       "ledgerEvidenceIds": [
         "V19"
@@ -2573,7 +2579,8 @@
         "SDK",
         "ME",
         "INFRA",
-        "MYSQL"
+        "MYSQL",
+        "PYREADSSE"
       ],
       "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
     },
@@ -2613,8 +2620,8 @@
         "L2"
       ],
       "classification": "BOUNDED_EXECUTED",
-      "currentScope": "PG V35 snapshot then changed result, hidden/identical suppressed",
-      "limitations": "Not CDC; TS only query helper",
+      "currentScope": "PG V35 snapshot then changed result, hidden/identical suppressed; actual bounded Python read SSE against retained exact PG product path",
+      "limitations": "Not CDC; TypeScript and bounded actual Python query snapshot/changed only",
       "adapters": {
         "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
         "mysql84Feature": "EXCLUDED_PATH",
@@ -2622,7 +2629,7 @@
       },
       "sdk": {
         "TypeScript": "QUERY_SSE_DOCUMENTED",
-        "Python": "NO_QUERY_SSE_OR_WS_HELPER"
+        "Python": "QUERY_SSE_BOUNDED_NATIVE_CALLER_VALIDATOR"
       },
       "ledgerEvidenceIds": [
         "V35"
@@ -2632,7 +2639,8 @@
         "SDK",
         "ME",
         "INFRA",
-        "MYSQL"
+        "MYSQL",
+        "PYREADSSE"
       ],
       "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
     },
@@ -2643,8 +2651,8 @@
         "L1"
       ],
       "classification": "BOUNDED_EXECUTED",
-      "currentScope": "PG V35 auth and invalid subscriptions",
-      "limitations": "TS cancel API documented, full reconnect unknown",
+      "currentScope": "PG V35 auth and invalid subscriptions; actual bounded Python read SSE against retained exact PG product path",
+      "limitations": "TS cancel API documented; Python synchronous cooperative cancel and fresh reopen actual, not full automatic reconnect or WS",
       "adapters": {
         "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
         "mysql84Feature": "EXCLUDED_PATH",
@@ -2652,7 +2660,7 @@
       },
       "sdk": {
         "TypeScript": "QUERY_SSE_DOCUMENTED",
-        "Python": "NO_QUERY_SSE_OR_WS_HELPER"
+        "Python": "QUERY_SSE_BOUNDED_NATIVE_CALLER_VALIDATOR"
       },
       "ledgerEvidenceIds": [
         "V35"
@@ -2662,7 +2670,8 @@
         "SDK",
         "ME",
         "INFRA",
-        "MYSQL"
+        "MYSQL",
+        "PYREADSSE"
       ],
       "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
     },
