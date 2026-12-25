@@ -1,24 +1,24 @@
 {
   "schemaVersion": 1,
-  "reviewedMain": "cfbc69956ef3e980532188fb42648aed7620cdd0",
-  "canonicalWbsBlob": "9531d4f96879630bc40e2f3bc3923b037841d9b1",
+  "reviewedMain": "cb98b90e9f03f83b6b829caa04930b94caab511c",
+  "canonicalWbsBlob": "56b6addf6082c68fed8bca873c2185a7c8634997",
   "canonicalWbsPath": "framework-completeness-checklist-2026-12-06.md",
   "counts": {
-    "done": 71,
-    "inProgress": 51,
+    "done": 72,
+    "inProgress": 50,
     "blockedDecision": 4,
     "total": 126,
     "release": "RELEASE_BLOCKED"
   },
   "dependencyCounts": {
-    "MANAGED_RUNTIME": 46,
-    "NATIVE_TEST": 8,
+    "MANAGED_RUNTIME": 45,
+    "NATIVE_TEST": 7,
     "IMPLEMENTATION": 25,
     "REAL_ADAPTER": 17,
     "HUMAN": 3,
     "DECISION": 4
   },
-  "notes": "Dependencies overlap. A missing implementation is work to do, not an environment block. This register is not completion, support or release approval. Exact WBS remains authoritative. Scoped refresh after OPS-08 sample acceptance; original scopes and dependency tags retained apart from removing the completed row; selected reference evidence updated. Scoped APP01/APP03 representative acceptance reconciled; removed these two completed rows while retaining separate product/provider/managed gates in their original rows. Scoped APP02/04/05 representative acceptance reconciled; separate fresh managed, production migration/provider/real market, true scheduler and support gates remain. Scoped APP06 representative acceptance reconciled; actual AI model/provider, managed job/file and production gates remain separate.",
+  "notes": "Dependencies overlap. A missing implementation is work to do, not an environment block. This register is not completion, support or release approval. Exact WBS remains authoritative. Scoped refresh after OPS-08 sample acceptance; original scopes and dependency tags retained apart from removing the completed row; selected reference evidence updated. Scoped APP01/APP03 representative acceptance reconciled; removed these two completed rows while retaining separate product/provider/managed gates in their original rows. Scoped APP02/04/05 representative acceptance reconciled; separate fresh managed, production migration/provider/real market, true scheduler and support gates remain. Scoped APP06 representative acceptance reconciled; actual AI model/provider, managed job/file and production gates remain separate. Scoped APP09 matched framework measurement acceptance reconciled; actual managed76 unverified, no wider productivity/support claim.",
   "tasks": {
     "G-02": {
       "title": "오늘 안정화 10묶음 검증",
@@ -653,19 +653,6 @@
       ],
       "verifiedBoundary": "Actual resource-free direct definition/test and portable/SQL-free sample response controls.",
       "nextEvidence": "Actual managed resource-free converter/parser/provider job, cost and grant/cleanup across retry."
-    },
-    "APP-09": {
-      "title": "생산성 측정",
-      "priority": "P1",
-      "officialStatus": "IN_PROGRESS",
-      "originalScope": "동일 시나리오의 일반 프레임워크 대비 L1/L2/L3/L4/불가 분류 및 코드량 비교.",
-      "originalAcceptance": "업무 단위 분모 고정, backend glue/정의/확장/중복 DTO 및 별도 서버 요구를 각각 집계.",
-      "dependencies": [
-        "MANAGED_RUNTIME",
-        "NATIVE_TEST"
-      ],
-      "verifiedBoundary": "Matched source inventory and direct scenario measurement; managed Storefront sample missing.",
-      "nextEvidence": "Fixed same scenario corpus actual managed and conventional reference rows, LOC/glue/L4/bypass/DTO/server denominator."
     },
     "APP-10": {
       "title": "통합 회귀·독립 리뷰",
