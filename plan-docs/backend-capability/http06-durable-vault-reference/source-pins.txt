@@ -1,0 +1,6 @@
+Current AIP main observed ccc75848b4e0bdb1f2f4382c73f0541b752297a0
+plan-docs/backend-capability/http06-real-user-code-pkce-reference-2026-12-25.md 43c0bb6fe676c21bea337b58180d71bb54e63486
+plan-docs/backend-capability/http06-user-oauth-boundary-2026-12-25.md 62993784267bf608fb1b333b08792b74cd720906
+plan-docs/backend-capability/framework-completeness-checklist-2026-12-06.md 341a7da82e447863ef3703a62d6c991bca413008
+product/MANAGED-EXECUTION.md 9444372319703d152f4d6690db15d241d2a159bf
+Original user auth code reference 26/26 actual; product explicitly does not support user OAuth authorization-code and token refresh. This opt-in reference is not a product integration.
