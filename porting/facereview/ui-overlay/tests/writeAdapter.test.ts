@@ -10,6 +10,10 @@ function fakeClient(initialRows: Record<string, unknown>[] = []) {
       calls.push({ kind: 'read', value: query });
       return { ok: true, rows };
     },
+    async readFresh(query) {
+      calls.push({ kind: 'readFresh', value: query });
+      return { ok: true, rows };
+    },
     async apply(request, options) {
       calls.push({ kind: 'apply', value: request, key: options?.key });
       if ('apply' in request && request.apply === 'VideoBookmark.remove') rows = [];
@@ -95,7 +99,7 @@ test('profile update bundles the member row patch and favorite genre replacement
   await api.updateProfile({ name: '새 이름', profile_image_id: 12, favorite_genres: ['eating', 'horror'] });
 
   assert.deepEqual(calls, [
-    { kind: 'read', value: { read: 'UserFavoriteGenre', select: ['id', 'genre'], limit: 50 } },
+    { kind: 'readFresh', value: { read: 'UserFavoriteGenre', select: ['id', 'genre'], limit: 50 } },
     {
       kind: 'bundle', key: 'write-1', value: { atomic: [
         { apply: 'User.updateProfile', target: { ids: ['member-1'] }, values: { name: '새 이름', profile_image_id: 12 } },
@@ -115,4 +119,20 @@ test('withdrawal applies the server-owned transition to the signed-in member onl
   assert.deepEqual(calls, [{ kind: 'apply', key: 'write-1', value: { apply: 'User.withdraw', target: { ids: ['member-1'] } } }]);
   const anonymous = createWriteApi(client, { userId: () => '', newKey: keyFactory() });
   await assert.rejects(anonymous.withdraw(), (error: { code?: string }) => error.code === 'WIRE.UNAUTHENTICATED');
+});
+
+test('profile fresh read refusal prevents stale reconciliation and any business write', async () => {
+  const { client, calls } = fakeClient();
+  client.readFresh=async()=>{throw Object.assign(new Error('scope changed'),{code:'CLIENT.SCOPE_CONFLICT'});};
+  const api=createWriteApi(client,{userId:()=> 'member-1'});
+  await assert.rejects(api.updateProfile({name:'new',favorite_genres:[]}),{code:'CLIENT.SCOPE_CONFLICT'});
+  assert.deepEqual(calls,[]);
+});
+test('profile refuses a different user after fresh read and does not bundle', async () => {
+  let member='member-1';
+  const {client,calls}=fakeClient();
+  client.readFresh=async()=>{member='member-2';return {ok:true,rows:[{id:'genre-1',genre:'music'}]};};
+  const api=createWriteApi(client,{userId:()=>member});
+  await assert.rejects(api.updateProfile({favorite_genres:[]}),{code:'CLIENT.SCOPE_CONFLICT'});
+  assert.deepEqual(calls,[]);
 });

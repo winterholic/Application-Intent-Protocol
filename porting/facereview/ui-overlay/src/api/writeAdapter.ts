@@ -1,5 +1,7 @@
 export interface WriteClient {
   read(query: Record<string, unknown>): Promise<{ ok: true; rows: Record<string, unknown>[] }>;
+  /** Bypass this session client's cached read only for a write reconciliation decision. */
+  readFresh(query: Record<string, unknown>): Promise<{ ok: true; rows: Record<string, unknown>[] }>;
   apply(request: Record<string, unknown>, options?: { key?: string }): Promise<{
     ok: boolean; code?: string; created?: Array<{ resource: string; id: string | number | null }>;
   }>;
@@ -65,7 +67,8 @@ export function createWriteApi(client: WriteClient, options: WriteOptions) {
         operations.push({ apply: 'User.updateProfile', target: { ids: [userId] }, values: changes });
       }
       if (props.favorite_genres !== undefined) {
-        const current = await client.read({ read: 'UserFavoriteGenre', select: ['id', 'genre'], limit: 50 });
+        const current = await client.readFresh({ read: 'UserFavoriteGenre', select: ['id', 'genre'], limit: 50 });
+        if (member() !== userId) return failure('authentication scope changed', 'CLIENT.SCOPE_CONFLICT');
         const desired = new Set(props.favorite_genres);
         for (const row of current.rows) {
           if (typeof row.genre === 'string' && !desired.has(row.genre)) {

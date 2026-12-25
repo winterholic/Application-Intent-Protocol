@@ -14,7 +14,7 @@ import { createWriteApi, type WriteClient } from './writeAdapter';
 // The AIP service's address. It is the AIP server, not a path of the original REST API.
 const BASE_URL: string = import.meta.env.VITE_AIP_URL ?? '/aip';
 
-type SdkClient = AipClient & WriteClient & { replaceSession(token: string): Promise<unknown>; pending(): readonly string[] };
+type SdkClient = AipClient & Omit<WriteClient, 'readFresh'> & { replaceSession(token: string): Promise<unknown>; pending(): readonly string[] };
 export const authTransport = createAuthTransport({
   baseUrl: BASE_URL,
   state: {
@@ -34,6 +34,7 @@ const client = sessions.client;
 
 export const aipClient: AipClient & WriteClient = {
   read: async (query) => (await client()).read(query) as Promise<{ ok: true; rows: Record<string, unknown>[] }>,
+  readFresh: async (query) => sessions.freshRead((fresh) => fresh.read(query)) as Promise<{ ok: true; rows: Record<string, unknown>[] }>,
   extension: async (name, input) => (await client()).extension(name, input),
   writeExtension: async (name, input, options) => (await client()).writeExtension(name, input, options),
   apply: async (request, options) => (await client()).apply(request, options),

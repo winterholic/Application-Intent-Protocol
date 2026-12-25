@@ -139,3 +139,42 @@ test('a delayed same-user replacement never hands the old SDK to a later account
   await assert.rejects(stale, { code: 'CLIENT.SCOPE_CONFLICT' });
   assert.equal(next.credential, token);
 });
+
+test('fresh reads use a transient credential-bound client and do not replace the pending writer', async()=>{
+  const token=tokenFor('member-1'), pending=['unsettled-key'];
+  let created=0;
+  const replaced:string[]=[];
+  const provider=createSessionClientProvider({
+    getToken:()=>token,getScope:()=>1,
+    connectWith:(credential)=>({serial:++created,credential,pending:()=>pending,async replaceSession(next:string){replaced.push(next);}}),
+  });
+  const writer=await provider.client();
+  const first=await provider.freshRead(async c=>({serial:c.serial,credential:c.credential}));
+  const second=await provider.freshRead(async c=>c.serial);
+  assert.equal(first.credential,token);
+  assert.notEqual(first.serial,writer.serial);assert.notEqual(second,first.serial);
+  assert.equal(await provider.client(),writer);
+  assert.deepEqual(writer.pending(),pending);assert.deepEqual(replaced,[]);
+});
+test('fresh read rejects an account, logout, or explicit same-member scope change during I/O',async()=>{
+  for(const nextToken of [tokenFor('member-2'),'','not-a-jwt',tokenFor('member-1','2')]){
+    let token=tokenFor('member-1'),scope=1;
+    const provider=createSessionClientProvider({getToken:()=>token,getScope:()=>scope,connectWith:()=>({async replaceSession(){}})});
+    const result=provider.freshRead(async()=>{token=nextToken;scope++;return ['sensitive'];});
+    await assert.rejects(result,{code:'CLIENT.SCOPE_CONFLICT'});
+  }
+});
+test('fresh read refuses anonymous and malformed credentials before opening a client',async()=>{
+  for(const token of ['', 'not-a-jwt']){
+    let built=0;
+    const provider=createSessionClientProvider({getToken:()=>token,connectWith:()=>{built++;return {async replaceSession(){}}}});
+    await assert.rejects(provider.freshRead(async()=>[]),{code:'WIRE.UNAUTHENTICATED'});
+    assert.equal(built,0);
+  }
+});
+
+test('fresh read accepts same-principal refresh in the same auth scope',async()=>{
+  let token=tokenFor('member-1','1');
+  const provider=createSessionClientProvider({getToken:()=>token,getScope:()=>1,connectWith:()=>({async replaceSession(){}})});
+  assert.deepEqual(await provider.freshRead(async()=>{token=tokenFor('member-1','2');return [1];}),[1]);
+});

@@ -24,6 +24,28 @@ export function createSessionClientProvider<C extends SessionSdk>(options: {
   let ready: Promise<void> = Promise.resolve();
 
   return {
+    /** A write decision must not use a previously cached read. A transient client
+     * owns only this read; the shared client and its pending writes stay intact. */
+    async freshRead<T>(read: (client: C) => Promise<T>): Promise<T> {
+      const scope = options.getScope?.();
+      const token = options.getToken();
+      if (!token) throw Object.assign(new Error('a signed-in user is required'), { code: 'WIRE.UNAUTHENTICATED' });
+      let subject: string;
+      try {
+        subject = subjectOf(token);
+      } catch {
+        throw Object.assign(new Error('access token has no usable subject'), { code: 'WIRE.UNAUTHENTICATED' });
+      }
+      const fresh = options.connectWith(token);
+      const result = await read(fresh);
+      const latest = options.getToken();
+      let latestSubject: string | undefined;
+      try { if (latest) latestSubject = subjectOf(latest); } catch { /* refuse malformed replacement below */ }
+      if (options.getScope?.() !== scope || latestSubject !== subject) {
+        throw Object.assign(new Error('authentication scope changed'), { code: 'CLIENT.SCOPE_CONFLICT' });
+      }
+      return result;
+    },
     async client(): Promise<C> {
       const scope = options.getScope?.();
       const token = options.getToken();
