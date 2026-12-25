@@ -652,4 +652,108 @@ mod tests {
         assert_eq!(decode_secret(&hook.signature, "MDEy"), None);
         assert!(webhook_key("hook", &hex(&Sha256::digest(b"x"))).len() <= 100);
     }
+    #[test]
+    fn generic_hmac_matches_independent_hex_and_base64_vectors() {
+        // A harmless fixed vector computed independently with Python's
+        // hmac.new(..., hashlib.sha256). The exact raw trailing LF is signed.
+        let body = b"{\"event\":\"fixture\"}\n";
+        let expected_hex = "d38efe4283cc80bc9ba593a05c3ec9774f2ce59a8717392981b84732321bb331";
+        let expected_b64 = "047+QoPMgLybpZOgXD7Jd08s5ZqHFzkpgbhHMjIbszE=";
+        for (name, prefix, base64, signature) in
+            [("x-hub-signature-256", "sha256=", false, expected_hex), ("x-shopify-hmac-sha256", "", true, expected_b64)]
+        {
+            let mut hook = webhook(Signature::HmacSha256 { header: name.into(), prefix: prefix.into(), base64 });
+            hook.secret = b"fixture-webhook-old-key-01".to_vec();
+            let signed = headers(&[(name, format!("{prefix}{signature}"))]);
+            let delivery = verify(&hook, &signed, body, 1000).unwrap();
+            assert_eq!(delivery, hex(&Sha256::digest(body)));
+            // Unsigned delivery headers and server time cannot mint a new
+            // identity for a timestamp-less signed body.
+            let mut redelivery = signed.clone();
+            redelivery.push(("x-fixture-delivery".into(), "different".into()));
+            assert_eq!(verify(&hook, &redelivery, body, 2000).unwrap(), delivery);
+            assert_eq!(verify(&hook, &signed, b"{\"event\":\"fixture\"}", 1000), Err(Rejection::Signature));
+            let mut altered = hook.secret.clone();
+            altered[0] ^= 1;
+            hook.secret = altered;
+            assert_eq!(verify(&hook, &signed, body, 1000), Err(Rejection::Signature));
+        }
+    }
+
+    #[test]
+    fn stripe_two_signing_keys_preserve_body_identity_across_provider_redelivery() {
+        let mut old = webhook(Signature::Stripe { tolerance: Duration::from_secs(300) });
+        let mut new = webhook(Signature::Stripe { tolerance: Duration::from_secs(300) });
+        old.secret = b"fixture-webhook-old-key-01".to_vec();
+        new.secret = b"fixture-webhook-new-key-02".to_vec();
+        let body = br#"{"event":"fixture"}"#;
+        let expected = hex(&Sha256::digest(body));
+        for timestamp in [1000, 1100] {
+            let prefix = format!("{timestamp}.");
+            let old_sig = hex(&sign(&old.secret, &[prefix.as_bytes(), body]));
+            let new_sig = hex(&sign(&new.secret, &[prefix.as_bytes(), body]));
+            for (first, second) in [(&old_sig, &new_sig), (&new_sig, &old_sig)] {
+                let signed = headers(&[("Stripe-Signature", format!("t={timestamp},v1={first},v1={second}"))]);
+                for hook in [&old, &new] {
+                    let delivery = verify(hook, &signed, body, 1200).unwrap();
+                    assert_eq!(delivery, expected);
+                    assert_eq!(webhook_key("fixture", &delivery), webhook_key("fixture", &expected));
+                    assert!(verify(hook, &signed, body, timestamp + 300).is_ok());
+                    assert!(verify(hook, &signed, body, timestamp - 300).is_ok());
+                    assert_eq!(verify(hook, &signed, body, timestamp + 301), Err(Rejection::Stale));
+                    assert_eq!(verify(hook, &signed, body, timestamp - 301), Err(Rejection::Stale));
+                    assert_eq!(verify(hook, &signed, b"{}", timestamp), Err(Rejection::Signature));
+                }
+            }
+            let old_only = headers(&[("stripe-signature", format!("t={timestamp},v1={old_sig}"))]);
+            let new_only = headers(&[("stripe-signature", format!("t={timestamp},v1={new_sig}"))]);
+            assert!(verify(&old, &old_only, body, timestamp).is_ok());
+            assert!(verify(&new, &new_only, body, timestamp).is_ok());
+            assert_eq!(verify(&new, &old_only, body, timestamp), Err(Rejection::Signature));
+            assert_eq!(verify(&old, &new_only, body, timestamp), Err(Rejection::Signature));
+        }
+    }
+
+    #[test]
+    fn standard_webhook_outbound_signature_matches_inbound_rotation_and_delivery_key() {
+        use aip_execution::integrations::standard_webhook_signature;
+        let mut old = webhook(Signature::StandardWebhooks { tolerance: Duration::from_secs(300) });
+        let mut new = webhook(Signature::StandardWebhooks { tolerance: Duration::from_secs(300) });
+        old.secret = b"fixture-webhook-old-key-01".to_vec();
+        new.secret = b"fixture-webhook-new-key-02".to_vec();
+        let body = br#"{"event":"fixture"}"#;
+        let id = "fixture-msg";
+        let expected = hex(&Sha256::digest(id.as_bytes()));
+        for timestamp in [1000, 1100] {
+            let old_sig = standard_webhook_signature(&old.secret, id, timestamp as u64, body);
+            let new_sig = standard_webhook_signature(&new.secret, id, timestamp as u64, body);
+            let signed_headers =
+                |signature| headers(&[("Webhook-ID", id.into()), ("Webhook-Timestamp", timestamp.to_string()), ("Webhook-Signature", signature)]);
+            for (first, second) in [(&old_sig, &new_sig), (&new_sig, &old_sig)] {
+                let signed = signed_headers(format!("v1,{first} v1,{second}"));
+                for hook in [&old, &new] {
+                    let delivery = verify(hook, &signed, body, 1200).unwrap();
+                    assert_eq!(delivery, expected);
+                    assert_eq!(webhook_key("fixture", &delivery), webhook_key("fixture", &expected));
+                    assert!(verify(hook, &signed, body, timestamp + 300).is_ok());
+                    assert!(verify(hook, &signed, body, timestamp - 300).is_ok());
+                    assert_eq!(verify(hook, &signed, body, timestamp + 301), Err(Rejection::Stale));
+                    assert_eq!(verify(hook, &signed, body, timestamp - 301), Err(Rejection::Stale));
+                    assert_eq!(verify(hook, &signed, b"{}", timestamp), Err(Rejection::Signature));
+                    let mut duplicate = signed.clone();
+                    duplicate.push(("webhook-signature".into(), format!("v1,{first}")));
+                    assert_eq!(verify(hook, &duplicate, body, timestamp), Err(Rejection::Signature));
+                }
+            }
+            assert_eq!(verify(&new, &signed_headers(format!("v1,{old_sig}")), body, timestamp), Err(Rejection::Signature));
+            assert_eq!(verify(&old, &signed_headers(format!("v1,{new_sig}")), body, timestamp), Err(Rejection::Signature));
+        }
+        // Distinct, newly signed body paired with same delivery ID still maps
+        // to the same key. The caller's job journal, not this verifier, owns
+        // the body-conflict decision (the documented 409).
+        let changed = b"{}";
+        let sig = standard_webhook_signature(&new.secret, id, 1200, changed);
+        let signed = headers(&[("webhook-id", id.into()), ("webhook-timestamp", "1200".into()), ("webhook-signature", format!("v1,{sig}"))]);
+        assert_eq!(verify(&new, &signed, changed, 1200).unwrap(), expected);
+    }
 }
