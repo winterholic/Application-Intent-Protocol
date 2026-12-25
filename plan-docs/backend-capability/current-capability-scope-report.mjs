@@ -54,7 +54,8 @@ const expectedSourcePaths = Object.freeze({
   "SEC08": "plan-docs/backend-capability/sec08-real-keycloak-session-acceptance-2026-12-25.md",
   "DX07REVIEW": "plan-docs/backend-capability/g01-author-tooling-reconciliation-2026-12-25.md",
   "OPS03WINDOW": "plan-docs/backend-capability/ops03-live-compatibility-window-2026-12-25.md",
-  "G01REVIEW": "plan-docs/backend-capability/g01-review-63f80f64/README.md"
+  "G01REVIEW": "plan-docs/backend-capability/g01-review-63f80f64/README.md",
+  "DX04REVIEW": "plan-docs/backend-capability/dx04-operator-impact-advisory-2026-12-25.md"
 });
 
 function canonicalRelativePath(path) {

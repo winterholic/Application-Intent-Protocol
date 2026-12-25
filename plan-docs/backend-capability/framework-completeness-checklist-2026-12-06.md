@@ -185,7 +185,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [ ] **DX-01 [P1] 전체 기능 카탈로그 [IN_PROGRESS]** — 오늘 추가된 service catalog와 /capabilities를 재사용; read/apply/create/aggregate/compose/operation 공개 범위. **수용:** internal/권한 민감 metadata 누출 없이 SDK·계약과 일치.
 - [ ] **DX-02 [P1] 머신 판독 가능한 계약 [IN_PROGRESS]** — 타입/제약/효과/실행 수명/budget/권한 실패/호환성의 정본 생성. **수용:** CLI/HTTP/TS/Python 간 semantic parity.
 - [x] **DX-03 [P1] 실행 설명 [DONE]** — 기존 explain-read에 aggregate/write/compose/job 설명을 단계적으로 확장. **수용:** 정적 설명과 실제 실행 분리, 비밀/SQL parameter 미노출.
-- [ ] **DX-04 [P1] 변경 영향 분석 [IN_PROGRESS]** — 기존 diff resourceDetails에 SDK/DDL/호환·정책 영향 평가 연계. **수용:** additive/breaking/unknown 구분, 실제 migration 계획과 비교.
+- [x] **DX-04 [P1] 변경 영향 분석 [DONE]** — 기존 diff resourceDetails에 SDK/DDL/호환·정책 영향 평가 연계. **수용:** additive/breaking/unknown 구분, 실제 migration 계획과 비교.
 - [x] **DX-05 [P1] 실행 전 검증 [DONE]** — 필수 validation과 선택적 dev advice를 유지하며 예상 비용·실패 원인 설명. **수용:** 필수 보안 검사를 끌 수 없고, 실행 여부·실제 비용과 추정치 구분.
 - [ ] **DX-06 [P2] 반복 확장 탐지 [IN_PROGRESS]** — 실제 앱의 JS/Python 확장 중 L1~3으로 대체 가능한 패턴 식별. **수용:** 최소 2개 앱의 실제 코드 비교, 오탐 및 중복 감소 측정.
 - [ ] **DX-07 [P2] AI 작성·수정 루프 [IN_PROGRESS]** — 정의→check/gen→호출→diagnostics→수정의 작은 피드백 사이클. **수용:** 동일 과제를 여러 에이전트로 실행하고 성공/수정 횟수/토큰 측정.
@@ -1471,3 +1471,12 @@ G-01의 각 기존 ID별 최신 소스·테스트 SHA 재판정(26개 historical
 - 실제 39 exact closure source blobs, 공식 report/crosswalk/status 26/26, checklist24/24, 동일 보고서 결정성, 새 per-ID generator positive/negative 10/10. 기존 107 disposition, official PG17 19개(11/7/1), adapter/SDK 및 release gate 불변. 역사적 81/26 분류와 G07 측정·시나리오 연결, 실제 worker/provider 및 다른 WBS 완료는 별개다.
 
 **37/126 DONE (29.37%), 85 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+
+### 2026-12-25 DX-04 실제 수용 판정 (bounded operator change-impact advisory)
+
+**DX-04 DONE** — 원래 additive/breaking/unknown 분류와 실제 migration plan 비교를 기존 service diff와 migrate plan의 정본 실행 지문에 연결하는 [operator-only advisory 및 실제 수용 근거](dx04-operator-impact-advisory-2026-12-25.md). 판정 기준 main `79800b758e9bb0debb8df08228f45cf73778f93e`. 기존 CLI/wire 응답과 승인 절차는 변경하지 않는다.
+- 실제 PostgreSQL17.12의 독립 8개 변경 plan: identical 1, nullable exposed/private Safe additive 2, exposure removal/type/drop breaking 3, policy-only/required populated-field blocked unknown 2. 별도의 실제 safe-number-v13 생성 SDK 지문 차이와 row policy-only 실행 지문 차이/SDK 지문 유지. 각 실제 plan 후 DB catalog/marker/journal/rows unchanged, apply 없음.
+- `scripts/inspect-change-impact.py`는 기존 exact diff + 선택적 matched migrate plan을 사용하여 SDK/fingerprint, DDL class 및 정책 review 여부를 표시한다. 입력 진위/배포 검사/compatibility grants/migration approval 모두 false. 대응하는 검토된 nullable scalar add의 제한된 ASCII naming, 정확한 physical table/column set과 logical reason multiset, 단일 schema, 중복 없음이 확인되어야만 additive. 그 외 unsupported, required add, policy changes 등은 unknown 또는 명시적 제거/Breaking/Destructive 구조로만 breaking. Raw SQL/이유/값을 보고서에 노출하지 않는다.
+- root reviewer가 동일 digest·count에서 다른 DDL target을 additive로 잘못 판정하는 초기 결함을 식별했다. 실제 기존 후보 RED 5개, 수정된 후보 실제 18/18 PASS 및 root 재실행 18/18. 실제 8개 native report pair 판정은 동일. 기존 정본 diff/migrate plan semantics, 명시 승인, compatibility routing(OPS01), 임의 SQL/변환 및 공개 support·release gate는 별개다.
+
+**38/126 DONE (30.16%), 84 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
