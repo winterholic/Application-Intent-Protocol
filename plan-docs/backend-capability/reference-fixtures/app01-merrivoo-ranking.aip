@@ -1,0 +1,38 @@
+enum Visibility { PUBLIC, LINK }
+enum VisitStatus { VISIBLE, HIDDEN }
+enum Rarity { COMMON, RARE, LEGENDARY }
+
+access rankedTreeVisits = totalOfVisible(RankedTree)
+access seasonTrees = totalOfVisible(RankingSeason)
+
+resource RankingSeason {
+  fields { id: Id; season: Int }
+  rows read when season = 2026
+  aggregate total: Int { source RankedTree; sourceAccess seasonTrees; groupKey rankSeason; where visibility = PUBLIC and sharing = true and season = 2026; callerFilter none; rowOutput none; release count }
+  expose read { select total; budget { rows 1; depth 1; deadline 1s; cost 100 } }
+}
+
+resource RankedTree {
+  fields {
+    id: Id; rankSeason: RankingSeason; slug: Text(1..100); displayName: Text(1..100); worldId: Text(1..100); treeId: Text(1..100);
+    season: Int; visibility: Visibility; sharing: Bool; giftTotal: Int; giftCount: Int; createdAt: Time;
+  }
+  rows read when visibility = PUBLIC and sharing = true and season = 2026
+  aggregate rareCount: Int { source Visit; sourceAccess rankedTreeVisits; groupKey tree; where status = VISIBLE and (rarity = RARE or rarity = LEGENDARY); callerFilter none; rowOutput none; release count }
+  expose read {
+    select slug, displayName, worldId, treeId, giftTotal, giftCount, rareCount
+    sort giftTotal, giftCount, createdAt, id
+    budget { rows 50; depth 1; deadline 1s; cost 1000; offset 100 }
+  }
+}
+
+resource Visit {
+  fields { id: Id; tree: RankedTree; status: VisitStatus; rarity: Rarity; counted: Bool; giftScore: Int; message: Text }
+  rows read when status = VISIBLE and tree.visibility = PUBLIC and tree.sharing = true and tree.season = 2026
+}
+
+resource Member {
+  fields { id: Id }
+  rows read when id = actor.id
+}
+actor Member
