@@ -1,0 +1,48 @@
+enum Rarity { COMMON, SPECIAL, RARE, LEGENDARY }
+enum VisitStatus { VISIBLE, HIDDEN }
+enum Zone { NONE, HANG, GROUND, TOPPER }
+resource Member { fields { id: Id } }
+actor Member
+access ownVisits = totalOfVisible(Universe)
+resource Universe {
+ fields { id: Id; owner: Member; worldId: Text(1..100); treeId: Text(1..100); revision: Int(0..100); visitCount: Int(0..2) }
+ rows read when owner = actor
+ aggregate giftCount: Int { source Visit; sourceAccess ownVisits; groupKey universe; where status = VISIBLE; callerFilter none; rowOutput none; release count }
+ aggregate giftTotal: Int? { source Visit; sourceAccess ownVisits; groupKey universe; where status = VISIBLE and counted = true; callerFilter none; rowOutput none; release sum(giftScore) }
+ transition admitFirst {
+  input {
+   sourceKey: Text(1..80); ornamentId: Text(1..100); score: Int(8..99); giftScore: Int(11..53); rarity: Rarity; counted: Bool; status: VisitStatus; messagePrivate: Bool; resultLine: Text(1..200); createdAt: Time;
+   zone: Zone; u: Int(-10000..20000); v: Int(-10000..20000); w: Int(0..10000); rotate: Int(-10000..10000); z: Int(0..9999); anchorX: Int(0..10000); anchorY: Int(0..10000)
+  }
+  allow owner = actor
+  from visitCount = 0
+  expect revision
+  to revision = revision + 1, visitCount = visitCount + 1
+  create Visit { universe = this.id; sourceKey = input.sourceKey; ornamentId = input.ornamentId; score = input.score; giftScore = input.giftScore; rarity = input.rarity; counted = input.counted; status = input.status; messagePrivate = input.messagePrivate; resultLine = input.resultLine; createdAt = input.createdAt; placementVersion = 4; layoutRevision = revision; zone = input.zone; u = input.u; v = input.v; w = input.w; rotate = input.rotate; z = input.z; anchorX = input.anchorX; anchorY = input.anchorY }
+ }
+ transition admitSecond {
+  input {
+   existing: Visit; oldZone: Zone; oldU: Int(-10000..20000); oldV: Int(-10000..20000); oldW: Int(0..10000); oldRotate: Int(-10000..10000); oldZ: Int(0..9999); oldAnchorX: Int(0..10000); oldAnchorY: Int(0..10000);
+   sourceKey: Text(1..80); ornamentId: Text(1..100); score: Int(8..99); giftScore: Int(11..53); rarity: Rarity; counted: Bool; status: VisitStatus; messagePrivate: Bool; resultLine: Text(1..200); createdAt: Time;
+   zone: Zone; u: Int(-10000..20000); v: Int(-10000..20000); w: Int(0..10000); rotate: Int(-10000..10000); z: Int(0..9999); anchorX: Int(0..10000); anchorY: Int(0..10000)
+  }
+  allow owner = actor and input.existing.universe = id
+  from visitCount = 1
+  expect revision
+  to revision = revision + 1, visitCount = visitCount + 1
+  update Visit where id = input.existing { placementVersion = 4; layoutRevision = this.revision; zone = input.oldZone; u = input.oldU; v = input.oldV; w = input.oldW; rotate = input.oldRotate; z = input.oldZ; anchorX = input.oldAnchorX; anchorY = input.oldAnchorY }
+  create Visit { universe = this.id; sourceKey = input.sourceKey; ornamentId = input.ornamentId; score = input.score; giftScore = input.giftScore; rarity = input.rarity; counted = input.counted; status = input.status; messagePrivate = input.messagePrivate; resultLine = input.resultLine; createdAt = input.createdAt; placementVersion = 4; layoutRevision = revision; zone = input.zone; u = input.u; v = input.v; w = input.w; rotate = input.rotate; z = input.z; anchorX = input.anchorX; anchorY = input.anchorY }
+ }
+ expose apply admitFirst { target id; bulk maxRows 1 }
+ expose apply admitSecond { target id; bulk maxRows 1 }
+ expose read { select id, worldId, treeId, revision, visitCount, giftCount, giftTotal; filter id.eq; sort id; budget { rows 10; depth 1; deadline 2s; cost 1000 } }
+}
+resource Visit {
+ fields {
+  id: Id; universe: Universe; sourceKey: Text(1..80); ornamentId: Text(1..100); score: Int(8..99); giftScore: Int(11..53); rarity: Rarity; counted: Bool; status: VisitStatus; messagePrivate: Bool; resultLine: Text(1..200); createdAt: Time;
+  placementVersion: Int(1..4); layoutRevision: Int(0..100); zone: Zone; u: Int(-10000..20000); v: Int(-10000..20000); w: Int(0..10000); rotate: Int(-10000..10000); z: Int(0..9999); anchorX: Int(0..10000); anchorY: Int(0..10000)
+ }
+ unique sourceKey
+ rows read when universe.owner = actor
+ expose read { select id,universe,sourceKey,ornamentId,score,giftScore,rarity,counted,status,messagePrivate,resultLine,createdAt,placementVersion,layoutRevision,zone,u,v,w,rotate,z,anchorX,anchorY; filter universe.eq; sort id; budget { rows 10; depth 1; deadline 2s; cost 1000 } }
+}
