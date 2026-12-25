@@ -6,6 +6,12 @@ export type RagHit = Readonly<{ text: string; score: number; citation: RagCitati
 export type RagAnswer = Readonly<{ answer: string; citations: readonly RagCitation[] }>;
 export type RagSearchOptions = Readonly<{ topK?: number; minScore?: number }>;
 
+// Absolute native RAG engine bounds, independent of each deployment's
+// configured corpus size and chunk length. Rust counts Unicode scalars,
+// not UTF-16 code units or rendered graphemes.
+const MAX_CHUNK_SCALARS = 2048;
+const MAX_CORPUS_CHUNKS = 100_000;
+
 function fail(code: string, response?: unknown): never { throw failure(code, code, response); }
 function record(value: unknown): value is Record<string, unknown> { return value !== null && typeof value === "object" && !Array.isArray(value); }
 function text(value: unknown, max: number): value is string {
@@ -27,7 +33,7 @@ function resultArray(value: unknown, max: number, response: unknown): unknown[] 
 }
 function citation(value: unknown, response: unknown): RagCitation {
   if (!record(value) || !text(value.sourceId,256) || !text(value.documentId,256) || !text(value.source,2048) ||
-    !Number.isSafeInteger(value.chunkIndex) || (value.chunkIndex as number) < 0) fail("CLIENT.PROTOCOL_ERROR", response);
+    !Number.isSafeInteger(value.chunkIndex) || (value.chunkIndex as number) < 0 || (value.chunkIndex as number) >= MAX_CORPUS_CHUNKS) fail("CLIENT.PROTOCOL_ERROR", response);
   return Object.freeze({sourceId:value.sourceId,documentId:value.documentId,source:value.source,chunkIndex:value.chunkIndex as number});
 }
 function citations(values: readonly unknown[], response: unknown): readonly RagCitation[] {
@@ -72,7 +78,7 @@ export function createRagClient(send: ManagedSend, fingerprint: string) {
       const values = resultArray(result.hits, opts.topK ?? 5, result);
       let previous = Infinity;
       const hits = values.map((hit: unknown)=>{
-        if (!record(hit) || !text(hit.text,8192) || typeof hit.score !== "number" || !Number.isFinite(hit.score) || Math.abs(hit.score)>1 ||
+        if (!record(hit) || !text(hit.text,8192) || [...hit.text].length > MAX_CHUNK_SCALARS || typeof hit.score !== "number" || !Number.isFinite(hit.score) || Math.abs(hit.score)>1 ||
             Math.fround(hit.score)>Math.fround(previous) ||
             (opts.minScore !== undefined && Math.fround(hit.score)<Math.fround(opts.minScore))) fail("CLIENT.PROTOCOL_ERROR", result);
         previous = hit.score;
@@ -91,13 +97,13 @@ export function createRagClient(send: ManagedSend, fingerprint: string) {
     async index(corpus: string, documentId: string, source: string, content: string): Promise<number> {
       if (!text(documentId,256) || !text(source,2048) || !text(content,900*1024) || !content.trim()) fail("WIRE.BAD_VALUE");
       const result=await call("/rag/index",{corpus,documentId,source,text:content});
-      if (!Number.isSafeInteger(result.chunks) || (result.chunks as number)<1 || (result.chunks as number)>100_000) fail("CLIENT.PROTOCOL_ERROR", result);
+      if (!Number.isSafeInteger(result.chunks) || (result.chunks as number)<1 || (result.chunks as number)>MAX_CORPUS_CHUNKS) fail("CLIENT.PROTOCOL_ERROR", result);
       return result.chunks as number;
     },
     async delete(corpus: string, documentId: string): Promise<number> {
       if (!text(documentId,256)) fail("WIRE.BAD_VALUE");
       const result=await call("/rag/delete",{corpus,documentId});
-      if (!Number.isSafeInteger(result.deleted) || (result.deleted as number)<0 || (result.deleted as number)>100_000) fail("CLIENT.PROTOCOL_ERROR", result);
+      if (!Number.isSafeInteger(result.deleted) || (result.deleted as number)<0 || (result.deleted as number)>MAX_CORPUS_CHUNKS) fail("CLIENT.PROTOCOL_ERROR", result);
       return result.deleted as number;
     },
   });

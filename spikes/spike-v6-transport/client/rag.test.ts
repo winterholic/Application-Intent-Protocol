@@ -121,3 +121,69 @@ test("RAG refuses sparse and accessor result arrays without invoking element get
   assert.deepEqual(await good.search("manuals","query"),[hit]);
   assert.deepEqual(await good.answer("manuals","query"),{answer:"answer",citations:[citation]});
 });
+
+// The product SDK must not accept successful-looking JSON containing chunk
+// identities or sizes that the native engine refuses before ranking.
+test("real product RAG HTTP responses enforce native absolute chunk bounds", {timeout: 10000}, async (t) => {
+  const {createServer} = await import("node:http");
+  const {connect} = await import("../../../product/sdk/index.ts");
+  const requestId = "req_rag_native_bounds";
+  const citation = (chunkIndex: number) => ({sourceId:"S1", documentId:"doc", chunkIndex, source:"manual"});
+  const hit = (text: string, chunkIndex: number) => ({text,score:1,citation:citation(chunkIndex)});
+  const seen: {path:string | undefined; method:string | undefined; body:unknown; token:unknown; fingerprint:unknown; sdk:unknown}[] = [];
+  let reply: unknown;
+  const server = createServer(async (req,res) => {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    const body = JSON.parse(raw);
+    if (req.url !== "/session") seen.push({path:req.url, method:req.method, body,
+      token:req.headers.authorization, fingerprint:req.headers["x-aip-contract"], sdk:req.headers["x-aip-sdk"]});
+    const response = req.url === "/session" ? {ok:true,principal:{actorId:"42"},remainingMs:60000} : reply;
+    const payload = JSON.stringify(response);
+    res.writeHead(200,{"content-type":"application/json","content-length":Buffer.byteLength(payload),
+      "x-request-id":requestId,"connection":"close"});
+    res.end(payload);
+  });
+  await new Promise<void>((resolve,reject)=>{server.once("error",reject);server.listen(0,"127.0.0.1",resolve);});
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const client = connect("http://127.0.0.1:"+address.port,"fixture-token",
+    {fingerprint,idWire:"safe-number-v13",readDescriptors:{}} as any);
+  const ok = (fields: object) => ({ok:true,contractFingerprint:fingerprint,...fields});
+  try {
+    for (const [name, payload, invoke] of [
+      ["ASCII chunk 2049 scalars within 8192 bytes", ok({hits:[hit("a".repeat(2049),0)]}), ()=>client.rag.search("manuals","q",{topK:1})],
+      ["combining marks count as scalars, not graphemes", ok({hits:[hit("a\u0301".repeat(1025),0)]}), ()=>client.rag.search("manuals","q",{topK:1})],
+      ["search citation outside maximum native chunk identity", ok({hits:[hit("text",100000)]}), ()=>client.rag.search("manuals","q",{topK:1})],
+      ["answer citation outside maximum native chunk identity", ok({answer:"text",citations:[citation(100000)]}), ()=>client.rag.answer("manuals","q",{topK:1})],
+    ] as const) {
+      await t.test(name, async () => {
+        reply = payload;
+        await assert.rejects(invoke(), {code:"CLIENT.PROTOCOL_ERROR",requestId});
+      });
+    }
+    // Exact native upper bounds: 2048 supplementary Unicode scalars use
+    // 4096 UTF-16 code units and 8192 UTF-8 bytes; both are legitimate.
+    reply = ok({hits:[hit("😀".repeat(2048),99999)]});
+    const hits = await client.rag.search("manuals","q",{topK:1});
+    assert.equal([...hits[0].text].length,2048);
+    assert.deepEqual(hits[0].citation,citation(99999));
+    assert(Object.isFrozen(hits[0]) && Object.isFrozen(hits[0].citation));
+    reply = ok({answer:"answer",citations:[citation(99999)]});
+    assert.deepEqual(await client.rag.answer("manuals","q",{topK:1}),{answer:"answer",citations:[citation(99999)]});
+    reply = ok({hits:[]});
+    assert.deepEqual(await client.rag.search("manuals","q",{topK:1}), []);
+    assert.equal(seen.length,7);
+    for (const request of seen) {
+      assert.equal(request.method,"POST");
+      assert.equal(request.token,"Bearer fixture-token");
+      assert.equal(request.fingerprint,fingerprint);
+      assert.match(String(request.sdk),/^typescript\//);
+      assert.deepEqual(request.body,request.path==="/rag/search"
+        ? {corpus:"manuals",query:"q",topK:1}
+        : {corpus:"manuals",question:"q",topK:1});
+    }
+  } finally {
+    await new Promise<void>(resolve => server.close(()=>resolve()));
+  }
+});
