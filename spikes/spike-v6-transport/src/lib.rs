@@ -68,7 +68,7 @@ fn capability_available(
 // Describe route availability, not permission, dependency health or every
 // feature within an operation. The generated definition fingerprint is kept
 // separate from this deployment-specific metadata.
-fn capability_catalog(facts: &Value, runtime: &server::Runtime) -> Value {
+fn capability_catalog(facts: &Value, runtime: &server::Runtime, wire: IdWire) -> Value {
     let relational = runtime.infrastructure.relational.as_ref();
     let durable_configured =
         if relational.is_some() { runtime.infrastructure.relational_jobs.is_some() } else { runtime.deployment.is_some() && durable::enabled(facts) };
@@ -85,6 +85,7 @@ fn capability_catalog(facts: &Value, runtime: &server::Runtime) -> Value {
     }
     let mut catalog = json!({
         "ok":true,"catalogVersion":"aip-capabilities/1","operations":operations,
+        "idWire":wire.label(),
         "infrastructure":runtime.infrastructure.catalog(),
         "adapter":relational.map_or("postgres", |backend| backend.adapter()),
         "availabilityScope":"configured-route",
@@ -2241,7 +2242,7 @@ async fn serve_request(
             if session.as_ref().is_some_and(|session| session.remaining_ms() == 0) {
                 return reply(&mut w, &err("WIRE.TOKEN_EXPIRED", "capability session expired")).await;
             }
-            let mut result = capability_catalog(&facts, &runtime);
+            let mut result = capability_catalog(&facts, &runtime, wire);
             if let Some(fingerprint) = contract_fingerprint.as_ref() {
                 result["contractFingerprint"] = json!(&**fingerprint);
             }
@@ -2465,7 +2466,7 @@ async fn serve_request(
     } else if managed {
         durable::handle(&mut db, &runtime, &facts, wire, &path, &body, session.as_ref().unwrap().durable.as_ref().unwrap()).await
     } else if path == "/capabilities" {
-        capability_catalog(&facts, &runtime)
+        capability_catalog(&facts, &runtime, wire)
     } else if path == "/operation" {
         let operation_deadline =
             std::time::Duration::from_millis(facts["operations"][body["operation"].as_str().unwrap()]["deadlineMs"].as_u64().unwrap());

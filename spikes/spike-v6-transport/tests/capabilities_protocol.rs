@@ -39,11 +39,26 @@ async fn capabilities_reports_the_protocol_only_after_the_host_sets_it() {
 
     let before = capabilities(server.address, &token).await;
     assert_eq!(before["ok"], true, "{before}");
+    assert_eq!(before["idWire"], "safe-number-v13", "{before}");
     assert!(before.get("protocol").is_none(), "an engine that was not told its protocol must not invent one: {before}");
 
     spike_v6_transport::set_protocol_version("aip-protocol/1.0");
     let after = capabilities(server.address, &token).await;
     assert_eq!(after["protocol"], json!("aip-protocol/1.0"), "{after}");
     assert_eq!(after["catalogVersion"], "aip-capabilities/1");
+    assert_eq!(after["idWire"], "safe-number-v13", "{after}");
+    server.shutdown().await.unwrap();
+
+    // Sequentially exercise the other deployed Id wire, with the same optional protocol marker and no configured worker.
+    let facts = load_str(include_str!("fixtures/operations.aip"), Form::A).unwrap().execution;
+    let server =
+        listen_with_extensions(facts, IdWire::DecimalString, "127.0.0.1:0".parse().unwrap(), aip_test_support::test_database_url!().into(), None)
+            .await
+            .unwrap();
+    let token = server.keys.issue(1, 30);
+    let catalog = capabilities(server.address, &token).await;
+    assert_eq!(catalog["ok"], true, "{catalog}");
+    assert_eq!(catalog["catalogVersion"], "aip-capabilities/1");
+    assert_eq!(catalog["idWire"], "decimal-string-v13", "{catalog}");
     server.shutdown().await.unwrap();
 }
