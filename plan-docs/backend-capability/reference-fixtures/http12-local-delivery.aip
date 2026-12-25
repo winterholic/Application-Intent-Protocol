@@ -1,0 +1,35 @@
+// Synthetic application-owned subscription delivery identity/state, not native webhook host.
+enum Role { OWNER, GATEWAY }
+enum DeliveryState { PENDING, INFLIGHT, UNKNOWN, ACKED, STOPPED }
+resource Member { fields { id: Id; role: Role } }
+actor Member
+resource Subscription {
+ fields { id: Id; owner: Member; active: Bool }
+ rows read when owner = actor or actor.role = GATEWAY
+ transition disable { allow owner = actor; from active = true; to active = false }
+ expose apply disable { target id; bulk maxRows 1 }
+ expose read { select id, active; filter id.eq; sort id; budget { rows 10; depth 1; cost 100; deadline 2s } }
+}
+resource Delivery {
+ fields { id: Id; subscription: Subscription; event: Int(1..999999); reference: Int(1..999999); state: DeliveryState }
+ unique subscription, event
+ unique reference
+ rows read when subscription.owner = actor or actor.role = GATEWAY
+ expose create { allow actor.role = GATEWAY and subscription.active = true and state = PENDING; fields subscription, event, reference, state }
+ transition claim { allow actor.role = GATEWAY; from state = PENDING and subscription.active = true; to state = INFLIGHT }
+ transition retry { allow actor.role = GATEWAY; from state = UNKNOWN and subscription.active = true; to state = INFLIGHT }
+ transition unknown { allow actor.role = GATEWAY; from state = INFLIGHT; to state = UNKNOWN }
+ transition acknowledge {
+  input { reference: Int(1..999999) }
+  allow actor.role = GATEWAY
+  from (state = INFLIGHT or state = UNKNOWN) and reference = input.reference
+  to state = ACKED
+ }
+ transition stop { allow actor.role = GATEWAY; from (state = PENDING or state = INFLIGHT or state = UNKNOWN) and subscription.active = false; to state = STOPPED }
+ expose apply claim { target id; bulk maxRows 1 }
+ expose apply retry { target id; bulk maxRows 1 }
+ expose apply unknown { target id; bulk maxRows 1 }
+ expose apply acknowledge { target id; bulk maxRows 1 }
+ expose apply stop { target id; bulk maxRows 1 }
+ expose read { select id, subscription, event, reference, state; filter id.eq; sort id; budget { rows 10; depth 1; cost 100; deadline 2s } }
+}
