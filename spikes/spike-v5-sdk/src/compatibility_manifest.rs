@@ -3,11 +3,12 @@
 //! use the real preflight receipt and current marker under the existing DB fence.
 use crate::compatibility::{additive_operation_pair, AdditiveOperationPair, Ineligible};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 use spike_v1_fixture::{digest, Form};
 use spike_v2_read::id_wire::IdWire;
 use std::collections::{BTreeMap, BTreeSet};
 
+pub const COMPATIBILITY_VERSION: &str = "aip-operation-compatibility/1";
 const MAX_MANIFEST_BYTES: usize = 2 * 1024 * 1024;
 const MAX_PAIRS: usize = 8;
 const MAX_READS: usize = 128;
@@ -62,6 +63,45 @@ pub struct CompatibilityAdmission {
     peers: BTreeMap<String, ApprovedPair>,
 }
 
+/// Internal server context. Only construct from the verified current database
+/// marker while the normal request deployment fence is held. Not an auth token.
+pub struct FencedDeployment<'a> {
+    pub schema: &'a str,
+    pub marker_digest: &'a str,
+    pub fingerprint: &'a str,
+    pub wire: IdWire,
+}
+
+/// Immutable selected identity borrowed from the trusted manifest, not from
+/// the caller's header. Must only be used while the same fence is held and
+/// after the normal operation policy/worker/principal checks succeed.
+pub struct SelectedOperation<'a> {
+    selected: &'a str,
+    deployment: &'a CompatibilityAdmission,
+}
+
+impl SelectedOperation<'_> {
+    fn metadata(&self) -> Value {
+        json!({"version": COMPATIBILITY_VERSION, "serverFingerprint": self.deployment.deployed_fingerprint,
+            "serverFactsDigest": self.deployment.deployed_digest})
+    }
+
+    /// Only decorate a successful current-runtime result. Never change errors
+    /// into successes, do not accept missing output, and do not copy metadata
+    /// from a worker or client. The caller must not send the success if this
+    /// method refuses it; the normal authorization/deployment fence still applies.
+    pub fn stamp_success(&self, result: &mut Value) -> bool {
+        if result["ok"] != true || !result.get("output").is_some_and(Value::is_object) {
+            return false;
+        }
+        // The output came from current operation execution. Discard any other
+        // result metadata rather than projecting arbitrary worker fields.
+        *result = json!({"ok":true,"output":result["output"],"contractFingerprint":self.selected,
+            "idWire":self.deployment.wire.label(),"compatibility":self.metadata()});
+        true
+    }
+}
+
 impl CompatibilityAdmission {
     /// `operator_json` must come from a trusted private deployment configuration,
     /// never a request, SDK, database row or untrusted remote service. `preflight`
@@ -89,7 +129,7 @@ impl CompatibilityAdmission {
             return Err(ManifestError::InvalidPreflight);
         }
         let manifest: OperatorManifest = serde_json::from_str(operator_json).map_err(|_| ManifestError::InvalidJson)?;
-        if manifest.manifest_version != "aip-operation-compatibility/1" {
+        if manifest.manifest_version != COMPATIBILITY_VERSION {
             return Err(ManifestError::InvalidVersion);
         }
         if manifest.pairs.is_empty() || manifest.pairs.len() > MAX_PAIRS {
@@ -147,41 +187,110 @@ impl CompatibilityAdmission {
         })
     }
 
-    /// A candidate response fingerprint for a cross-version operation, NOT an
-    /// authorization decision. Call only with the actual current marker digest
-    /// from the same DB transaction holding the ordinary deployment fence.
-    /// Current principal, policy, operation validation, execution and response
-    /// must still follow their normal checks; this method cannot admit writes.
-    pub fn select_operation<'a>(
+    /// Startup consistency check. This does not read a database marker; the
+    /// service must have supplied real preflight and the request fence is still required.
+    pub fn matches_deployment(&self, schema: &str, facts: &Value, expected_marker: &str, fingerprint: &str, wire: IdWire) -> bool {
+        schema == self.schema
+            && expected_marker == self.deployed_digest
+            && digest(facts) == self.deployed_digest
+            && fingerprint == self.deployed_fingerprint
+            && wire == self.wire
+    }
+
+    fn peer<'a>(&'a self, client_fingerprint: &str, current: &FencedDeployment<'_>) -> Option<(&'a String, &'a ApprovedPair)> {
+        if current.schema != self.schema
+            || current.marker_digest != self.deployed_digest
+            || current.fingerprint != self.deployed_fingerprint
+            || current.wire != self.wire
+        {
+            return None;
+        }
+        self.peers.get_key_value(client_fingerprint)
+    }
+
+    /// Exact versioned compatibility discovery. Distinct from the ordinary
+    /// availability catalog; the response contains only current compiled
+    /// descriptors for explicitly approved common read names, with no legacy
+    /// facts, policy expressions, infrastructure or unrelated operations.
+    /// Must execute after normal authentication, admission and live DB fence.
+    pub fn select_discovery(
         &self,
         method: &str,
         path: &str,
         body: &Value,
-        client_fingerprint: &'a str,
+        client_fingerprint: &str,
+        current: &FencedDeployment<'_>,
+        current_facts: &Value,
+    ) -> Option<Value> {
+        if method != "POST"
+            || path != "/capabilities"
+            || *body != json!({"compatibility":COMPATIBILITY_VERSION})
+            || digest(current_facts) != self.deployed_digest
+        {
+            return None;
+        }
+        let (selected, pair) = self.peer(client_fingerprint, current)?;
+        let descriptors = crate::operation_descriptors(current_facts);
+        let mut operations = serde_json::Map::new();
+        for name in &pair.allowed {
+            let descriptor = descriptors.get(name)?;
+            if descriptor["lifetime"] != "sync" || descriptor["effect"] != "none" {
+                return None;
+            }
+            operations.insert(name.clone(), descriptor.clone());
+        }
+        let identity = SelectedOperation { selected, deployment: self };
+        Some(json!({"ok":true,"contractFingerprint":selected,"idWire":self.wire.label(),
+            "compatibility":identity.metadata(),"operations":operations}))
+    }
+
+    /// Selection of a cross-version operation identity, NOT authorization.
+    /// Call only under the ordinary deployment fence, then run the CURRENT
+    /// operation validator, current policy and worker. No write or status route.
+    pub fn select_operation_identity<'a>(
+        &'a self,
+        method: &str,
+        path: &str,
+        body: &Value,
+        client_fingerprint: &str,
+        current: &FencedDeployment<'_>,
+    ) -> Option<SelectedOperation<'a>> {
+        if method != "POST" || path != "/operation" {
+            return None;
+        }
+        let request = body.as_object().filter(|body| body.len() == 2 && body.get("input").is_some_and(Value::is_object))?;
+        let operation = request.get("operation")?.as_str()?;
+        let (selected, pair) = self.peer(client_fingerprint, current)?;
+        if pair.allowed.contains(operation)
+            && pair.eligibility.shared_read_candidate(selected, current.fingerprint, current.marker_digest, current.wire, operation)
+        {
+            Some(SelectedOperation { selected, deployment: self })
+        } else {
+            None
+        }
+    }
+
+    /// Legacy offline predicate retained for callers/tests. Returns the
+    /// manifest-owned selected key rather than a reference to the request.
+    pub fn select_operation<'a>(
+        &'a self,
+        method: &str,
+        path: &str,
+        body: &Value,
+        client_fingerprint: &str,
         current_schema: &str,
         current_marker_digest: &str,
         current_fingerprint: &str,
         wire: IdWire,
     ) -> Option<&'a str> {
-        if method != "POST"
-            || path != "/operation"
-            || current_schema != self.schema
-            || current_marker_digest != self.deployed_digest
-            || current_fingerprint != self.deployed_fingerprint
-            || wire != self.wire
-        {
-            return None;
-        }
-        let request = body.as_object().filter(|body| body.len() == 2 && body.get("input").is_some_and(Value::is_object))?;
-        let operation = request.get("operation")?.as_str()?;
-        let pair = self.peers.get(client_fingerprint)?;
-        if pair.allowed.contains(operation)
-            && pair.eligibility.shared_read_candidate(client_fingerprint, current_fingerprint, current_marker_digest, wire, operation)
-        {
-            Some(client_fingerprint)
-        } else {
-            None
-        }
+        self.select_operation_identity(
+            method,
+            path,
+            body,
+            client_fingerprint,
+            &FencedDeployment { schema: current_schema, marker_digest: current_marker_digest, fingerprint: current_fingerprint, wire },
+        )
+        .map(|selection| selection.selected)
     }
 }
 
@@ -343,5 +452,68 @@ operation job background { input {} output {} allow actor != null effect none de
         assert_error(admission(&manifest(vec![]), &old), ManifestError::InvalidPairCount);
         assert_error(admission(&manifest(vec![e; MAX_PAIRS + 1]), &old), ManifestError::InvalidPairCount);
         assert_error(CompatibilityAdmission::from_operator_json("{}", SCHEMA, &old, &r, IdWire::Legacy), ManifestError::InvalidWire);
+    }
+    #[test]
+    fn explicit_discovery_projects_only_current_allowed_generated_descriptors() {
+        let new = format!("{OLD}\n{ADD}");
+        let entry = entry(OLD, &new);
+        let manifest = manifest(vec![entry.clone()]);
+        for (current, server, peer) in [(facts(OLD), "oldFingerprint", "newFingerprint"), (facts(&new), "newFingerprint", "oldFingerprint")] {
+            let admission = admission(&manifest, &current).expect("approved manifest");
+            let marker = digest(&current);
+            let fp = entry[server].as_str().expect("server fingerprint");
+            let peer = entry[peer].as_str().expect("peer fingerprint");
+            assert!(admission.matches_deployment(SCHEMA, &current, &marker, fp, WIRE));
+            assert!(!admission.matches_deployment(SCHEMA, &current, "stale", fp, WIRE));
+            let fenced = FencedDeployment { schema: SCHEMA, marker_digest: &marker, fingerprint: fp, wire: WIRE };
+            let body = json!({"compatibility":COMPATIBILITY_VERSION});
+            let expected = json!({"ok":true,"contractFingerprint":peer,"idWire":WIRE.label(),"compatibility":{
+                "version":COMPATIBILITY_VERSION,"serverFingerprint":fp,"serverFactsDigest":marker},"operations":{"existing":crate::operation_descriptors(&current)["existing"]}});
+            assert_eq!(admission.select_discovery("POST", "/capabilities", &body, peer, &fenced, &current), Some(expected));
+            for invalid in [json!({}), json!({"compatibility":"unknown"}), json!({"compatibility":COMPATIBILITY_VERSION,"extra":true})] {
+                assert!(admission.select_discovery("POST", "/capabilities", &invalid, peer, &fenced, &current).is_none());
+            }
+            assert!(admission.select_discovery("GET", "/capabilities", &body, peer, &fenced, &current).is_none());
+            assert!(admission.select_discovery("POST", "/operation", &body, peer, &fenced, &current).is_none());
+            assert!(admission.select_discovery("POST", "/capabilities", &body, "forged", &fenced, &current).is_none());
+            assert!(admission.select_discovery("POST", "/capabilities", &body, fp, &fenced, &current).is_none());
+            let stale = FencedDeployment { marker_digest: "stale", ..fenced };
+            assert!(admission.select_discovery("POST", "/capabilities", &body, peer, &stale, &current).is_none());
+        }
+    }
+
+    #[test]
+    fn selected_operation_identity_stamps_only_success_and_never_worker_or_caller_metadata() {
+        let new = format!("{OLD}\n{ADD}");
+        let old = facts(OLD);
+        let entry = entry(OLD, &new);
+        let a = admission(&manifest(vec![entry.clone()]), &old).expect("approved manifest");
+        let marker = digest(&old);
+        let server = entry["oldFingerprint"].as_str().expect("server fingerprint");
+        let peer = entry["newFingerprint"].as_str().expect("peer fingerprint").to_owned();
+        let f = FencedDeployment { schema: SCHEMA, marker_digest: &marker, fingerprint: server, wire: WIRE };
+        let selected = a.select_operation_identity("POST", "/operation", &body("existing"), &peer, &f).expect("listed shared operation");
+        // Selection owns no reference to the incoming header.
+        drop(peer);
+        let mut success = json!({"ok":true,"output":{"length":1},"contractFingerprint":"worker-forged","idWire":"worker-forged","compatibility":{"forged":true},"unrelated":"discard"});
+        assert!(selected.stamp_success(&mut success));
+        assert_eq!(
+            success,
+            json!({"ok":true,"output":{"length":1},"contractFingerprint":entry["newFingerprint"],"idWire":WIRE.label(),
+            "compatibility":{"version":COMPATIBILITY_VERSION,"serverFingerprint":server,"serverFactsDigest":marker}})
+        );
+        for mut failure in [
+            json!({"ok":false,"code":"WIRE.UNAUTHENTICATED"}),
+            json!({"ok":false,"code":"WIRE.DEPLOYMENT_CHANGED"}),
+            json!({"ok":true}),
+            json!({"ok":true,"output":[]}),
+        ] {
+            let unchanged = failure.clone();
+            assert!(!selected.stamp_success(&mut failure));
+            assert_eq!(failure, unchanged);
+        }
+        let peer = entry["newFingerprint"].as_str().expect("peer fingerprint");
+        let stale = FencedDeployment { marker_digest: "stale", ..f };
+        assert!(a.select_operation_identity("POST", "/operation", &body("existing"), peer, &stale).is_none());
     }
 }

@@ -486,6 +486,7 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
         object_reconcile_interval: Duration::from_secs(60),
         object_scan,
         rag: None,
+        operation_compatibility: None,
         rag_client_index: false,
         triggers: Default::default(),
         job_policies: Default::default(),

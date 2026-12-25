@@ -201,6 +201,8 @@ pub struct Infrastructure {
     pub mongo: Option<Arc<dyn spike_v4_worker::MongoCapability>>,
     pub redis: Option<Arc<dyn spike_v4_worker::RedisCapability>>,
     pub retention: Retention,
+    /// Explicit, startup-verified PostgreSQL shared synchronous read pairs. Off by default.
+    pub operation_compatibility: Option<Arc<spike_v5_sdk::compatibility_manifest::CompatibilityAdmission>>,
 }
 
 impl Default for Infrastructure {
@@ -235,6 +237,7 @@ impl Default for Infrastructure {
             mongo: None,
             redis: None,
             retention: Retention::default(),
+            operation_compatibility: None,
         }
     }
 }

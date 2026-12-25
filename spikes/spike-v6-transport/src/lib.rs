@@ -238,7 +238,7 @@ async fn check_deployment_fence(
     facts: &Value,
     fence: &server::DeploymentFence,
     deadline: tokio::time::Instant,
-) -> Result<(), Value> {
+) -> Result<String, Value> {
     let checked = tokio::time::timeout_at(deadline, async {
         db.batch_execute("SET lock_timeout='2s'; SET statement_timeout='5s'").await?;
         db.query_one("SELECT pg_advisory_lock_shared(1095323725,hashtext($1))", &[&fence.schema]).await?;
@@ -250,7 +250,7 @@ async fn check_deployment_fence(
     match checked {
         Ok(Ok(Some(actual))) if actual == fence.expected_digest => {
             match tokio::time::timeout_at(deadline, spike_v2_read::external::matches(db, facts)).await {
-                Ok(Ok(true)) => Ok(()),
+                Ok(Ok(true)) => Ok(actual),
                 Ok(Ok(false)) => Err(json!({"ok":false,"code":"WIRE.DEPLOYMENT_CHANGED","msg":"외부 업무 schema가 배포 뒤에 바뀜"})),
                 // The request is refused either way (fail closed), but a catalog read that failed or ran out of time says nothing about the
                 // schema: it is the retryable outage, not a change the operator has to restart the service for.
@@ -1942,6 +1942,25 @@ async fn serve_request(
             return reply(&mut w, &err(e.code, &e.msg)).await;
         }
     }
+    // A compatibility request is never a generic historical fingerprint alias.
+    // The only candidates are explicit discovery or a mismatched synchronous
+    // operation, and selection still waits for the actual ordinary DB fence.
+    let compatibility_enabled = runtime.infrastructure.operation_compatibility.is_some()
+        && runtime.deployment.is_some()
+        && runtime.authenticator.is_some()
+        && runtime.extensions.is_some()
+        && runtime.infrastructure.relational.is_none()
+        && facts["externalStorage"].is_null();
+    let compatibility_peer = expected_contract.as_deref().filter(|peer| Some(*peer) != contract_fingerprint.as_deref());
+    let compatibility_operation = compatibility_enabled && path == "/operation" && method == "POST" && compatibility_peer.is_some();
+    let compatibility_discovery = compatibility_enabled
+        && path == "/capabilities"
+        && method == "POST"
+        && compatibility_peer.is_some()
+        && body == json!({"compatibility":spike_v5_sdk::compatibility_manifest::COMPATIBILITY_VERSION});
+    if (compatibility_operation || compatibility_discovery) && session.as_ref().and_then(|s| s.durable.as_ref()).is_none() {
+        return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "operation compatibility에는 검증된 제품 principal이 필요함")).await;
+    }
     if path == "/operation" {
         if runtime.extensions.is_none() {
             return reply(&mut w, &err("WIRE.NOT_FOUND", "operation은 서버 worker 설정이 필요함")).await;
@@ -1949,22 +1968,24 @@ async fn serve_request(
         if session.is_none() {
             return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "operation은 검증된 세션이 필요함")).await;
         }
-        if expected_contract.is_none() || expected_contract.as_deref() != contract_fingerprint.as_deref() {
+        if !compatibility_operation && (expected_contract.is_none() || expected_contract.as_deref() != contract_fingerprint.as_deref()) {
             return reply(&mut w, &err("WIRE.CONTRACT_MISMATCH", "생성 operation 계약 지문이 필요함")).await;
         }
         let exact = body.as_object().is_some_and(|body| body.len() == 2 && body.contains_key("operation") && body.contains_key("input"));
         let Some(name) = body["operation"].as_str().filter(|_| exact) else {
             return reply(&mut w, &err("WIRE.BAD_REQUEST", "operation 본문은 operation/input만 허용함")).await;
         };
-        if let Err(error) = spike_v4_worker::validate_operation(&facts, name, &body["input"], wire) {
-            return reply(&mut w, &err(error.code, &error.msg)).await;
+        if !compatibility_operation {
+            if let Err(error) = spike_v4_worker::validate_operation(&facts, name, &body["input"], wire) {
+                return reply(&mut w, &err(error.code, &error.msg)).await;
+            }
         }
     }
     if path == "/capabilities" {
         if session.is_none() {
             return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "capability 탐색은 검증된 세션이 필요함")).await;
         }
-        if !body.as_object().is_some_and(|body| body.is_empty()) {
+        if !compatibility_discovery && !body.as_object().is_some_and(|body| body.is_empty()) {
             return reply(&mut w, &err("WIRE.BAD_REQUEST", "capabilities 본문은 빈 객체")).await;
         }
     }
@@ -2397,14 +2418,68 @@ async fn serve_request(
             Err(_) => return reply(&mut w, &err("WIRE.DB_UNAVAILABLE", "DB 연결 또는 pool checkout 기한 초과")).await,
         },
     };
+    let mut verified_marker = None;
     if !early_write_fence_checked {
         if let Some(fence) = &runtime.deployment {
-            if let Err(result) = check_deployment_fence(&db, &facts, fence, deadline).await {
-                std::mem::drop(db);
-                return reply(&mut w, &result.to_string()).await;
+            match check_deployment_fence(&db, &facts, fence, deadline).await {
+                Ok(marker) => verified_marker = Some(marker),
+                Err(result) => {
+                    std::mem::drop(db);
+                    return reply(&mut w, &result.to_string()).await;
+                }
             }
         }
     }
+    let compatibility_selection = if compatibility_operation || compatibility_discovery {
+        // No fallback if an actual current marker was not obtained on this
+        // connection while the shared deployment lock is held.
+        let (Some(admission), Some(fence), Some(marker), Some(fp), Some(peer)) = (
+            &runtime.infrastructure.operation_compatibility,
+            &runtime.deployment,
+            verified_marker.as_deref(),
+            contract_fingerprint.as_deref(),
+            compatibility_peer,
+        ) else {
+            std::mem::drop(db);
+            return reply(&mut w, &err("WIRE.CONTRACT_MISMATCH", "operation compatibility 배포 검증 필요")).await;
+        };
+        let current = spike_v5_sdk::compatibility_manifest::FencedDeployment { schema: &fence.schema, marker_digest: marker, fingerprint: fp, wire };
+        if compatibility_discovery {
+            let Some(catalog) = admission.select_discovery(&method, &path, &body, peer, &current, &facts) else {
+                std::mem::drop(db);
+                return reply(&mut w, &err("WIRE.CONTRACT_MISMATCH", "operation compatibility 계약 불일치")).await;
+            };
+            if let Err((code, message)) =
+                recheck_read_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await
+            {
+                std::mem::drop(db);
+                return reply(&mut w, &err(code, message)).await;
+            }
+            if session.as_ref().is_some_and(|session| session.remaining_ms() == 0) {
+                std::mem::drop(db);
+                return reply(&mut w, &err("WIRE.TOKEN_EXPIRED", "읽는 동안 세션 만료")).await;
+            }
+            let out = catalog.to_string();
+            let _ = db.release().await;
+            return reply(&mut w, &out).await;
+        }
+        let Some(selection) = admission.select_operation_identity(&method, &path, &body, peer, &current) else {
+            std::mem::drop(db);
+            return reply(&mut w, &err("WIRE.CONTRACT_MISMATCH", "operation compatibility 계약 불일치")).await;
+        };
+        // Validate only the CURRENT operation after the approved name is selected.
+        let Some(name) = body["operation"].as_str() else {
+            std::mem::drop(db);
+            return reply(&mut w, &err("WIRE.BAD_REQUEST", "operation 이름 필요")).await;
+        };
+        if let Err(error) = spike_v4_worker::validate_operation(&facts, name, &body["input"], wire) {
+            std::mem::drop(db);
+            return reply(&mut w, &err(error.code, &error.msg)).await;
+        }
+        Some(selection)
+    } else {
+        None
+    };
     let now = match tokio::time::timeout(server::DB_PREFLIGHT_TIMEOUT, db.query_one("SELECT clock_timestamp()::text", &[])).await {
         Ok(Ok(row)) => row.get::<_, String>(0),
         Ok(Err(_)) | Err(_) => {
@@ -2580,11 +2655,31 @@ async fn serve_request(
             return reply(&mut w, &err(code, message)).await;
         }
     }
+    if compatibility_selection.is_some() && result["code"] == "WIRE.EXTENSION_REJECTED" {
+        if let Err((code, message)) = recheck_read_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await
+        {
+            std::mem::drop(db);
+            return reply(&mut w, &err(code, message)).await;
+        }
+    }
     let write_status = path == "/status" && body["request"].get("extension").is_some();
     if (["/read", "/extension", "/operation", "/capabilities"].contains(&path.as_str()) || write_extension || write_status || managed)
         && result["ok"] == true
     {
-        if let Some(fingerprint) = contract_fingerprint {
+        if let Some(selection) = compatibility_selection {
+            // Cross-version reads are still current-runtime reads. Recheck the
+            // durable principal at result boundary before the selected metadata.
+            if let Err((code, message)) =
+                recheck_read_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await
+            {
+                std::mem::drop(db);
+                return reply(&mut w, &err(code, message)).await;
+            }
+            if !selection.stamp_success(&mut result) {
+                std::mem::drop(db);
+                return reply(&mut w, &err("WIRE.INTERNAL", "operation compatibility 응답 형식 오류")).await;
+            }
+        } else if let Some(fingerprint) = contract_fingerprint {
             result["contractFingerprint"] = json!(&*fingerprint);
         }
         // 커밋된 결과를 인증 거부로 바꾸면 클라이언트가 실제 쓰기 효과를 놓친다.

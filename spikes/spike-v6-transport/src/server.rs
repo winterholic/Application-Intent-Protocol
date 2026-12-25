@@ -233,6 +233,24 @@ pub(crate) async fn listen_with_fingerprint(
     if !address.ip().is_loopback() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "prototype server requires loopback"));
     }
+    if let Some(admission) = &runtime.infrastructure.operation_compatibility {
+        let valid = runtime
+            .deployment
+            .as_ref()
+            .zip(fingerprint.as_deref())
+            .is_some_and(|(fence, fp)| admission.matches_deployment(&fence.schema, &facts, &fence.expected_digest, fp, wire));
+        if !valid
+            || runtime.authenticator.is_none()
+            || runtime.extensions.is_none()
+            || runtime.infrastructure.relational.is_some()
+            || !facts["externalStorage"].is_null()
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "operation compatibility requires matching managed PostgreSQL deployment, authentication and workers",
+            ));
+        }
+    }
     if let Some(otlp_cfg) = &runtime.infrastructure.otlp {
         let exporter = crate::otlp::OtlpExporter::start(otlp_cfg.clone())?;
         runtime.infrastructure.otlp_exporter = Some(exporter.clone());

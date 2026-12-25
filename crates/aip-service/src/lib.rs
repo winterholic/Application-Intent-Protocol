@@ -389,6 +389,9 @@ pub struct Config {
     /// JSON physical table/column mapping for external business storage.
     #[serde(default)]
     pub external_mapping: Option<PathBuf>,
+    /// Private operator-owned compatibility manifest; PostgreSQL managed definitions only.
+    #[serde(default)]
+    pub operation_compatibility_manifest: Option<PathBuf>,
     #[serde(default = "default_env")]
     pub database_url_env: String,
     /// Name of the environment variable that holds the DB URL of the migration role, used by `init`, `migrate`, `adopt` and
@@ -685,6 +688,11 @@ fn configuration_with_mode(path: &Path, gate: Gate) -> Result<Config, Value> {
         && mapping.is_relative()
     {
         *mapping = path.parent().unwrap_or(Path::new(".")).join(&*mapping);
+    }
+    if let Some(manifest) = &mut config.operation_compatibility_manifest
+        && manifest.is_relative()
+    {
+        *manifest = path.parent().unwrap_or(Path::new(".")).join(&*manifest);
     }
     aip_migrate::configure_schema(&config.schema)?;
     if !config.listen.ip().is_loopback() {
@@ -2290,6 +2298,9 @@ fn require_built_features_mode(config: &Config, gate: Gate) -> Result<(), Value>
 
     // Resolution already checked both configured connection strings.
     let wants_mysql = adapter == "mysql" || adapter == "mariadb";
+    if config.operation_compatibility_manifest.is_some() && (wants_mysql || config.external_mapping.is_some()) {
+        return Err(error("BAD_CONFIG", "operation compatibility는 PostgreSQL managed schema만 지원함"));
+    }
 
     #[cfg(not(feature = "mysql"))]
     {
@@ -2360,7 +2371,22 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     let outbound_webhooks = config.workers.as_ref().map(|workers| workers.outbound_webhooks.as_slice()).unwrap_or_default();
     let broker = build_broker_with_webhooks(integrations, outbound_webhooks).await?;
     let db_url = database_url(&config)?;
-    aip_migrate::preflight(&db_url, &config.schema, &facts).await?;
+    let preflight = aip_migrate::preflight(&db_url, &config.schema, &facts).await?;
+    if let Some(path) = &config.operation_compatibility_manifest {
+        if config.workers.is_none() {
+            return Err(error("BAD_CONFIG", "operation compatibility에는 worker 설정이 필요함"));
+        }
+        let manifest = read_bounded(path, 2 * 1024 * 1024, "BAD_CONFIG")?;
+        let admission = spike_v5_sdk::compatibility_manifest::CompatibilityAdmission::from_operator_json(
+            &manifest,
+            &config.schema,
+            &facts,
+            &preflight,
+            config.wire.id_wire(),
+        )
+        .map_err(|_| error("BAD_CONFIG", "operation compatibility manifest가 검증된 배포와 일치하지 않음"))?;
+        infrastructure.operation_compatibility = Some(Arc::new(admission));
+    }
     aip_migrate::bind_wire(&db_url, &config.schema, config.wire.deployment_label()).await?;
     if let Some(rag_config) = &config.rag {
         let (engine, client_index) =
