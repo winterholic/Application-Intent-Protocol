@@ -142,7 +142,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [ ] **HTTP-05 [P1] Streaming operation [IN_PROGRESS]** — LLM token/점진 응답의 입력·출력·종료·오류 계약. **수용:** 중간 취소·권한 폐기·연결 종료·buffer 제한 및 TS/Python SDK.
 - [ ] **HTTP-06 [P1] 사용자 OAuth authorization code [IN_PROGRESS]** — client credentials와 구별; callback/state/PKCE/token refresh/revoke 및 비밀 저장. **수용:** 사용자별 동시 연동·CSRF·만료·provider 장애.
 - [ ] **HTTP-07 [P2] OpenAPI 호환 [IN_PROGRESS]** — AIP 정본에서 외부 adapter의 스키마·오류 명세 생성. **수용:** 생성 문서와 실제 호출 일치; 별도 계약 중복 금지.
-- [ ] **HTTP-08 [P2] gRPC/외부 protocol [IN_PROGRESS]** — 실제 필요 사례를 먼저 확인; protocol adapter/기존 gateway 대안. **수용:** 필요시 typed request/stream/auth/budget parity; 불필요하면 근거로 종료.
+- [x] **HTTP-08 [P2] gRPC/외부 protocol [DONE]** — 실제 필요 사례를 먼저 확인; protocol adapter/기존 gateway 대안. **수용:** 필요시 typed request/stream/auth/budget parity; 불필요하면 근거로 종료.
 - [ ] **HTTP-09 [P1] 결제 연동 모듈 [IN_PROGRESS]** — provider별 결제 요청·서명 webhook·대사·환불 경계 표준화. **수용:** 중복 결제 방지 및 timeout/unknown/환불 장애 시나리오.
 - [ ] **HTTP-10 [P2] 메일·SMS·Push 모듈 [IN_PROGRESS]** — named integration 기반 template/provider adapter와 retry. **수용:** 수신자 권한·중복 발송·provider 장애·비밀 보호.
 - [ ] **HTTP-11 [P1] 외부 HTTP 안전성 [IN_PROGRESS]** — 기존 circuit breaker/timeout/SSRF/redirect/response limit 검증 및 필요한 개선. **수용:** DNS 변경·redirect·악성 응답·rate limit·장애 시 journal 일관성.
@@ -1561,3 +1561,12 @@ G-01의 각 기존 ID별 최신 소스·테스트 SHA 재판정(26개 historical
 - This closes the conditional investigation only; no SQLite/Oracle/MSSQL adapter support, no new driver, no external engine access and no claim of dialect parity. A specific future app requirement warrants separately authorized actual engine/driver evaluation. PG/MySQL/MariaDB and Mongo/Redis existing separate capability decisions unchanged, formal support and 107 product dispositions unchanged.
 
 **47/126 DONE (37.30%), 75 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+
+### 2026-12-25 HTTP-08 수용 판정 (conditional gRPC demand decision; defer)
+
+**HTTP-08 DONE** — 원래 행은 실제 수요 우선, protocol adapter 및 기존 gateway 대안 검토, 불필요하면 근거로 종료하는 조건부 조사다. [실제 typed/refusal 및 공식 gRPC/Protobuf 기반 대안 검토](http08-grpc-defer-decision-2026-12-25.md). Current repo complete tree 3,345 entries has no .proto/gRPC-Protobuf source, exact lock/transport fixed HTTP/1.1 JSON contract, pinned current source and original app fixture inventory; no specific gRPC consumer found in reviewed approved scope (not universal absence of demand). Existing source review explicitly prefers existing SDK gateway for one-off need and concrete consumer before second transport.
+- Actual retained native offline40/40, both safe/decimal: 12 positive/28 refusal for explicit nullable key presence, typed ID/qty, declared limits and strict unsupported protocol config; initial nullable optional-key expectation failure retained and corrected against exact canonical source. These are CLI structural/typed checks, not actual gRPC wire or live route execution.
+- Official gRPC/Protobuf primary docs comparison: field presence vs explicit JSON null, generated version/fingerprint, stream flow/deadline/cancel and verified actor scope, stable WIRE error/retry/unknown outcome and bounded request/response/stream budgets. If a named consumer arises, prefer narrow separately deployed gateway preserving SDK auth, idempotency and canonical schema before support evaluation; no generic second wire or arbitrary worker socket. Actual real-client/DB/stream interoperability remains required if justified later.
+- Decision: defer a new core gRPC/external protocol absent concrete demand. Actual gRPC provider/engine NOT_RUN, no new route, no support or release expansion; existing 107 dispositions and official 19-scope audit retained.
+
+**48/126 DONE (38.10%), 74 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.

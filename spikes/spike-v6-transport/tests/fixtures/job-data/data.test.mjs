@@ -139,3 +139,36 @@ test("hidden or stale checkpoint never produces a fabricated completion receipt"
     assert.deepEqual(calls, [["CollectionCursor", "advance", [21], "advance-window", { cursor: 20, collected: 20 }, { version: 0 }]]);
   }
 });
+
+test("declared-size plain text normalization preserves exact Unicode bytes and completion metadata", async () => {
+  // These are valid declared Text(1..4096) inputs, not a test of the ingress
+  // validator or actual managed storage. No arbitrary document parser is used.
+  const cases = [
+    ["x", "x"],
+    ["\r", "\n"],
+    ["\n", "\n"],
+    ["\r\n\r\r\n", "\n\n\n"],
+    ["가\r\n😀\re\u0301\u2028끝", "가\n😀\ne\u0301\u2028끝"],
+    ["x".repeat(4096), "x".repeat(4096)],
+    ["😀".repeat(4096), "😀".repeat(4096)],
+    ["\r\n".repeat(2048), "\n".repeat(2048)],
+    ["가😀\r\n".repeat(1024), "가😀\n".repeat(1024)],
+  ];
+  for (const [text, expected] of cases) {
+    assert.ok([...text].length >= 1 && [...text].length <= 4096);
+    const bytes = Buffer.from(expected, "utf8");
+    const calls = [];
+    const ctx = {
+      job: { attempt: 2 },
+      files: { put: async (...args) => { calls.push(structuredClone(args)); return { id: "fixture-file" }; } },
+      events: { publish: async (...args) => { calls.push(structuredClone(args)); return { cursor: "fixture-cursor" }; } },
+    };
+    assert.deepEqual(await normalizeDocument({ text }, ctx), {
+      fileId: "fixture-file", cursor: "fixture-cursor", bytes: bytes.length,
+    });
+    assert.deepEqual(calls, [
+      ["documents", { name: "normalized.txt", mediaType: "text/plain", base64: bytes.toString("base64") }, "document-v1"],
+      ["documentReady", "ready-v1", { fileId: "fixture-file", bytes: bytes.length }],
+    ]);
+  }
+});

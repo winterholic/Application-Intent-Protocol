@@ -182,3 +182,42 @@ class FixtureRecoveryTest(unittest.TestCase):
                                           {"values": {"cursor": 20, "collected": 20}, "expect": {"version": 0}})])
 
         asyncio.run(run())
+
+    def test_declared_size_plain_text_normalization_preserves_exact_unicode_bytes(self):
+        async def run():
+            # Valid declared Text(1..4096) only; capability doubles do not
+            # exercise ingress validation, managed storage or worker isolation.
+            cases = [
+                ("x", "x"),
+                ("\r", "\n"),
+                ("\n", "\n"),
+                ("\r\n\r\r\n", "\n\n\n"),
+                ("가\r\n😀\re\u0301\u2028끝", "가\n😀\ne\u0301\u2028끝"),
+                ("x" * 4096, "x" * 4096),
+                ("😀" * 4096, "😀" * 4096),
+                ("\r\n" * 2048, "\n" * 2048),
+                ("가😀\r\n" * 1024, "가😀\n" * 1024),
+            ]
+            for text, expected in cases:
+                self.assertTrue(1 <= len(text) <= 4096)
+                data = expected.encode("utf-8")
+                calls = []
+
+                async def put(*args):
+                    calls.append(copy.deepcopy(args))
+                    return {"id": "fixture-file"}
+
+                async def publish(*args):
+                    calls.append(copy.deepcopy(args))
+                    return {"cursor": "fixture-cursor"}
+
+                ctx = SimpleNamespace(job={"attempt": 2}, files=SimpleNamespace(put=put), events=SimpleNamespace(publish=publish))
+                self.assertEqual(await normalizeDocument({"text": text}, ctx),
+                                 {"fileId": "fixture-file", "cursor": "fixture-cursor", "bytes": len(data)})
+                self.assertEqual(calls, [
+                    ("documents", {"name": "normalized.txt", "mediaType": "text/plain",
+                                   "base64": base64.b64encode(data).decode("ascii")}, "document-v1"),
+                    ("documentReady", "ready-v1", {"fileId": "fixture-file", "bytes": len(data)}),
+                ])
+
+        asyncio.run(run())

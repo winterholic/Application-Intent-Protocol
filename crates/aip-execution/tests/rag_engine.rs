@@ -643,3 +643,155 @@ async fn query_embedding_profile_change_cannot_publish_search_or_answer() {
         assert!(answerer.0.lock().unwrap().is_empty());
     }
 }
+
+// An independent full-sort cosine oracle over synthetic axes/diagonals; the
+// engine under test uses normalized persisted vectors and bounded top-k insertion.
+const ORACLE_VECTORS: [[i32; 2]; 9] = [[1, 0], [0, 1], [-1, 0], [0, -1], [3, 4], [-3, 4], [-3, -4], [3, -4], [4, 3]];
+
+struct OracleEmbedder;
+
+impl EmbeddingProvider for OracleEmbedder {
+    fn profile_id(&self) -> String {
+        "oracle-fixture-v1".into()
+    }
+
+    fn max_batch_items(&self) -> usize {
+        16
+    }
+
+    fn embed<'a>(&'a self, texts: &'a [String]) -> RagFuture<'a, Vec<Vec<f32>>> {
+        Box::pin(async move {
+            texts
+                .iter()
+                .map(|text| {
+                    let index = text.strip_prefix("fixture-").and_then(|s| s.parse::<usize>().ok()).ok_or(RagError::Provider)?;
+                    let [x, y] = *ORACLE_VECTORS.get(index).ok_or(RagError::Provider)?;
+                    Ok(vec![x as f32, y as f32])
+                })
+                .collect()
+        })
+    }
+}
+
+fn oracle_cosine(a: [i32; 2], b: [i32; 2]) -> f64 {
+    let dot = a[0] * b[0] + a[1] * b[1];
+    let len_sq = (a[0] * a[0] + a[1] * a[1]) * (b[0] * b[0] + b[1] * b[1]);
+    f64::from(dot) / f64::from(len_sq).sqrt()
+}
+
+#[tokio::test]
+async fn bounded_ranker_matches_independent_full_sort_oracle_across_query_threshold_and_top_k() {
+    let embeddings = std::collections::HashMap::from([("keyword".to_owned(), Arc::new(OracleEmbedder) as Arc<dyn EmbeddingProvider>)]);
+    let main = CorpusSpec { answer_provider: None, ..corpus() };
+    let other = CorpusSpec { name: "other".into(), ..main.clone() };
+    let engine = RagEngine::new(
+        vec![main, other],
+        embeddings,
+        std::collections::HashMap::new(),
+        Arc::new(MemoryVectorStore::default()),
+        Arc::new(OwnerAuthorizer),
+    )
+    .unwrap();
+    // Reversed insertion order and deterministic permutation distinguish tie-order
+    // and top-k selection from insertion/fixture order. Owner and corpus decoys
+    // include stronger scores and a lexically earlier document id.
+    let mut documents = Vec::new();
+    for number in (0..72).rev() {
+        let index = (number * 5 + 2) % ORACLE_VECTORS.len();
+        let id = format!("doc-{number:02}");
+        let text = format!("fixture-{index}");
+        let source = format!("fixture-source-{number}");
+        assert_eq!(engine.index_document("alice", "manuals", "alice", &id, &source, &text).await.unwrap(), 1);
+        documents.push((id, index, source));
+    }
+    engine.index_document("bob", "manuals", "bob", "aaa-owner-decoy", "decoy", "fixture-0").await.unwrap();
+    engine.index_document("alice", "other", "alice", "aaa-corpus-decoy", "decoy", "fixture-0").await.unwrap();
+
+    let mut compared = 0;
+    for query_index in [0, 1, 2, 3, 4] {
+        let query = format!("fixture-{query_index}");
+        for threshold in [None, Some(-0.55), Some(0.0), Some(0.55), Some(0.89)] {
+            let mut expected: Vec<_> = documents
+                .iter()
+                .map(|(id, index, source)| (oracle_cosine(ORACLE_VECTORS[query_index], ORACLE_VECTORS[*index]), id, index, source))
+                .filter(|(score, _, _, _)| threshold.is_none_or(|min: f32| *score >= f64::from(min)))
+                .collect();
+            expected.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+            for top_k in [1, 2, 7, 8] {
+                let actual =
+                    engine.search(SearchRequest { principal: "alice", corpus: "manuals", query: &query, top_k, min_score: threshold }).await.unwrap();
+                let expected = &expected[..expected.len().min(top_k)];
+                assert_eq!(actual.len(), expected.len());
+                for (rank, (hit, (score, id, index, source))) in actual.iter().zip(expected).enumerate() {
+                    assert_eq!(&hit.citation.document_id, *id, "query={query} threshold={threshold:?} rank={rank}");
+                    assert_eq!(hit.citation.source_id, format!("S{}", rank + 1));
+                    assert_eq!(hit.citation.chunk_index, 0);
+                    assert_eq!(&hit.citation.source, *source);
+                    assert_eq!(hit.text, format!("fixture-{index}"));
+                    assert!((f64::from(hit.score) - score).abs() < 1e-6);
+                    compared += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(compared, 450);
+}
+
+#[derive(Default)]
+struct FailSecondBatchEmbedder(Mutex<Vec<String>>);
+
+impl EmbeddingProvider for FailSecondBatchEmbedder {
+    fn profile_id(&self) -> String {
+        "reindex-fixture-v1".into()
+    }
+
+    fn embed<'a>(&'a self, texts: &'a [String]) -> RagFuture<'a, Vec<Vec<f32>>> {
+        Box::pin(async move {
+            texts
+                .iter()
+                .map(|text| {
+                    self.0.lock().unwrap().push(text.clone());
+                    match text.as_str() {
+                        "old-old!" | "old-query" => Ok(vec![1.0, 0.0]),
+                        "new-new!" | "goodgood" | "new-query" => Ok(vec![0.0, 1.0]),
+                        "bad-bad!" => Err(RagError::Provider),
+                        _ => Err(RagError::InvalidInput),
+                    }
+                })
+                .collect()
+        })
+    }
+}
+
+#[tokio::test]
+async fn failed_later_embedding_batch_preserves_old_document_until_successful_replace_and_delete() {
+    let provider = Arc::new(FailSecondBatchEmbedder::default());
+    let embeddings = std::collections::HashMap::from([("keyword".to_owned(), provider.clone() as Arc<dyn EmbeddingProvider>)]);
+    let spec = CorpusSpec { chunk_chars: 8, overlap_chars: 0, answer_provider: None, ..corpus() };
+    let store = Arc::new(MemoryVectorStore::default());
+    let engine = RagEngine::new(vec![spec], embeddings, std::collections::HashMap::new(), store.clone(), Arc::new(OwnerAuthorizer)).unwrap();
+    let query = |text| SearchRequest { principal: "alice", corpus: "manuals", query: text, top_k: 1, min_score: Some(0.99) };
+    engine.index_document("alice", "manuals", "alice", "doc", "old-source", "old-old!").await.unwrap();
+    assert_eq!(engine.search(query("old-query")).await.unwrap()[0].text, "old-old!");
+    provider.0.lock().unwrap().clear();
+    // Second of three would-be calls fails; third must not dispatch, and old
+    // document remains intact. No billable provider or token accounting involved.
+    assert_eq!(engine.index_document("alice", "manuals", "alice", "doc", "new-source", "goodgoodbad-bad!new-new!").await, Err(RagError::Provider));
+    assert_eq!(provider.0.lock().unwrap().as_slice(), ["goodgood", "bad-bad!"]);
+    let rows = store.scan_owner("manuals", "alice", 100).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].source, "old-source");
+    assert_eq!(rows[0].text, "old-old!");
+    assert!(engine.search(query("new-query")).await.unwrap().is_empty());
+    assert_eq!(engine.search(query("old-query")).await.unwrap()[0].text, "old-old!");
+
+    assert_eq!(engine.index_document("alice", "manuals", "alice", "doc", "new-source", "new-new!").await.unwrap(), 1);
+    assert!(engine.search(query("old-query")).await.unwrap().is_empty());
+    let new = engine.search(query("new-query")).await.unwrap();
+    assert_eq!(new[0].text, "new-new!");
+    assert_eq!(new[0].citation.source, "new-source");
+    assert_eq!(engine.delete_document("alice", "manuals", "alice", "doc").await.unwrap(), 1);
+    assert_eq!(engine.delete_document("alice", "manuals", "alice", "doc").await.unwrap(), 0);
+    assert!(engine.search(query("new-query")).await.unwrap().is_empty());
+    assert!(store.scan_owner("manuals", "alice", 100).await.unwrap().is_empty());
+}
