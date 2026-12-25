@@ -1,0 +1,37 @@
+enum Status { VISIBLE, HIDDEN }
+resource Member { fields { id: Id } }
+actor Member
+access ownVisits = totalOfVisible(Universe)
+resource Universe {
+ fields { id: Id; owner: Member; visitCount: Int(0..500); sharing: Bool }
+ rows read when owner = actor
+ aggregate giftCount: Int { source Visit; sourceAccess ownVisits; groupKey universe; where status = VISIBLE; callerFilter none; rowOutput none; release count }
+ aggregate giftTotal: Int? { source Visit; sourceAccess ownVisits; groupKey universe; where status = VISIBLE and counted = true; callerFilter none; rowOutput none; release sum(giftScore) }
+ expose read { select id, visitCount, giftCount, giftTotal; filter id.eq; sort id; budget { rows 10; depth 1; deadline 1s; cost 100 } }
+}
+resource Visit {
+ fields { id: Id; universe: Universe; guest: Member; ticketNonce: Text(1..80); status: Status; counted: Bool; giftScore: Int(0..1000) }
+ unique ticketNonce
+ rows read when universe.owner = actor
+ transition remove {
+  allow universe.owner = actor
+  from true
+  delete
+  update Universe when this.universe.visitCount > 0 where id = this.universe { visitCount = visitCount - 1 }
+ }
+ expose apply remove { target id; bulk maxRows 1 }
+}
+resource Ticket {
+ fields { id: Id; universe: Universe; guest: Member; nonce: Text(1..80); used: Bool; status: Status; counted: Bool; giftScore: Int(0..1000) }
+ unique nonce
+ rows read when guest = actor
+ transition redeem {
+   allow guest = actor
+   from used = false and universe.sharing = true and universe.visitCount < 500
+   to used = true
+   create Visit { universe = universe; guest = guest; ticketNonce = nonce; status = status; counted = counted; giftScore = giftScore }
+   update Universe where id = this.universe { visitCount = visitCount + 1 }
+ }
+ expose apply redeem { target id; bulk maxRows 1 }
+ expose read { select id, used; filter id.eq; sort id; budget { rows 20; depth 1; cost 100; deadline 1s } }
+}
