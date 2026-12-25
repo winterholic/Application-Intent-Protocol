@@ -203,7 +203,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [ ] **APP-08 [P2] SQL 없는 업무 [IN_PROGRESS]** — 이미지/CSV/문서 처리·외부 호출 및 결과 전달. **수용:** 업무 resource가 없어도 관리형 계약 및 비용·권한 유지.
 - [ ] **APP-09 [P1] 생산성 측정 [IN_PROGRESS]** — 동일 시나리오의 일반 프레임워크 대비 L1/L2/L3/L4/불가 분류 및 코드량 비교. **수용:** 업무 단위 분모 고정, backend glue/정의/확장/중복 DTO 및 별도 서버 요구를 각각 집계.
 - [ ] **APP-10 [P1] 통합 회귀·독립 리뷰 [IN_PROGRESS]** — 기존 6 시나리오와 신규 사례를 고정 fixture로 유지, 다른 에이전트 교차 검토. **수용:** 실행 SHA/명령/결과/환경/한계, 부정 테스트 및 기존 지원 기능 회귀.
-- [ ] **APP-11 [P1] 최종 포괄성 판정 [IN_PROGRESS]** — 모든 체크 항목의 구현/검증/설계 제외와 기존 105개 ID 연결. **수용:** 미검증·미지원·별도 서버 필요 항목 공개, 정식 출시 승인과 분리.
+- [x] **APP-11 [P1] 최종 포괄성 판정 [DONE]** — 모든 체크 항목의 구현/검증/설계 제외와 기존 105개 ID 연결. **수용:** 미검증·미지원·별도 서버 필요 항목 공개, 정식 출시 승인과 분리.
 
 ## 4. 측정 방법 및 종료 기준
 
@@ -1602,3 +1602,9 @@ G-01의 각 기존 ID별 최신 소스·테스트 SHA 재판정(26개 historical
 - Actual owner event Store baseline19/19 candidate20/20, concurrent distinct append order/cursor dedupe/owner separation/bounded replay/reconnected DB consumer and retention expiry; earlier exact JOB08 topic quarantine/redrive separate. Explicit at-least-once means actual redelivery occurs; application-owned dedupe is not automatic exactly-once. No guarantee of global ordering. Actual managed handler/worker, full E2E external outbox/provider or network reconnect/dead-letter integration remain separate and NOT_RUN. No support/release expansion.
 
 **52/126 DONE (41.27%), 70 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+
+### 2026-12-25 APP-11 scope disposition acceptance (not release authorization)
+
+APP-11 DONE for the original classification/disposition criterion, not implementation of all remaining tasks. Independent as-of-main f7b6b6e3d196b7cfa4230d39893446a91539bbc3 audit [report](app11-final-comprehensiveness-disposition-2026-12-25.md), [126-task snapshot](app11-final-tasks-126-2026-12-25.csv), [107-capability snapshot](app11-final-capabilities-107-2026-12-25.csv), [19 formal support rows](app11-final-support-19-2026-12-25.csv), and [exact evidence document index](app11-final-evidence-2026-12-25.csv) explicitly retain original 105 legacy IDs + K01/K02, all 126 acceptance criteria and 74 previously unaccepted row-specific gates. Source-only original report/checklist/coverage and structural verification 21/21 PASS; 205 exact distinct source blobs, 174 related evidence documents, 40/40 manifest source pins independently matched. Raw attested audit archive 1,512,620 bytes SHA256 e1a33f6c18a115b19b5918703ef6315d33fe2234bfb5d52e047fdba993be67ab. Historical snapshot counts 52/126 before this single disposition approval; current status below supersedes only APP-11. The 107 scoped classifications (76 bounded executed/14 documented incomplete/4 candidate or tool/3 generic exclusions/10 unverified), 36 historical evidence groups and official PG17 support 19 (11 supported/7 conditional/1 excluded) unchanged. PoC, MySQL feature, MariaDB store-only, external providers, unsupported generic middleware and separate L4/server paths remain explicitly distinct. No runtime support expansion or assertion of full task completion. EXEC12 candidate not on main, DX07 actual metered tokens unavailable, RT03 explicit-policy scenario still separately pending; none accepted here. Release approval remains separate, namesApprovedByOwner=false, full exact workflow gates not established.
+
+**53/126 DONE (42.06%), 69 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
