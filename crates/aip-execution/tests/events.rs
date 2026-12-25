@@ -345,3 +345,97 @@ async fn impossible_retention_floor_is_not_reported_as_a_normal_expiry_or_repair
     assert_eq!(store.scan(&db.client, "owner", "chat", "0", 10).await.unwrap().events.len(), 1);
     assert_eq!(store.publish(&mut db.client, "owner", "chat", "k2", json!({"n":2})).await.unwrap(), "2");
 }
+
+#[tokio::test]
+async fn owner_message_stream_concurrent_publishers_deduplicate_and_delayed_reader_resumes_in_cursor_order() {
+    use aip_execution::events::Error;
+    let mut db = Db::new().await;
+    // Separate store handles and independent DB connections model competing
+    // appenders/readers. This is intentionally not a room ACL or network push test.
+    let publisher_a = db.store();
+    let publisher_b = db.store();
+    let reader = db.store();
+    let mut other = Db::second_client().await;
+    let mut reader_conn = Db::second_client().await;
+    let initial = json!({"message":"fixture first","client":"a","sequence":0});
+    let (first, replay) = tokio::join!(
+        publisher_a.publish(&mut db.client, "fixture-owner-a", "chat", "shared-key", initial.clone()),
+        publisher_b.publish(&mut other, "fixture-owner-a", "chat", "shared-key", initial.clone())
+    );
+    assert_eq!(first.unwrap(), "1");
+    assert_eq!(replay.unwrap(), "1");
+    let saved = reader.scan(&reader_conn, "fixture-owner-a", "chat", "0", 1).await.unwrap();
+    assert_eq!(saved.next_cursor, "1");
+    assert_eq!(saved.events[0].payload, initial);
+
+    let (left, right) = tokio::join!(
+        async {
+            let mut receipts = Vec::new();
+            for sequence in 1..=24 {
+                let key = format!("a-{sequence:02}");
+                let payload = json!({"message":format!("fixture A {sequence}"),"client":"a","sequence":sequence});
+                let cursor = publisher_a.publish(&mut db.client, "fixture-owner-a", "chat", &key, payload.clone()).await.unwrap();
+                receipts.push((cursor, key, payload));
+            }
+            receipts
+        },
+        async {
+            let mut receipts = Vec::new();
+            for sequence in 1..=24 {
+                let key = format!("b-{sequence:02}");
+                let payload = json!({"message":format!("fixture B {sequence}"),"client":"b","sequence":sequence});
+                let cursor = publisher_b.publish(&mut other, "fixture-owner-a", "chat", &key, payload.clone()).await.unwrap();
+                receipts.push((cursor, key, payload));
+            }
+            receipts
+        }
+    );
+    for receipts in [&left, &right] {
+        assert!(receipts.windows(2).all(|pair| pair[0].0.parse::<u64>().unwrap() < pair[1].0.parse::<u64>().unwrap()));
+    }
+    let mut expected = left.into_iter().chain(right).collect::<Vec<_>>();
+    expected.sort_by_key(|item| item.0.parse::<u64>().unwrap());
+    assert_eq!(expected.iter().map(|item| item.0.parse::<u64>().unwrap()).collect::<Vec<_>>(), (2..=49).collect::<Vec<_>>());
+    assert_eq!(
+        publisher_b.publish(&mut other, "fixture-owner-a", "chat", "shared-key", json!({"message":"different fixture"})).await.unwrap_err(),
+        Error::IdempotencyConflict
+    );
+    for (owner, stream, message) in [("fixture-owner-b", "chat", "other owner"), ("fixture-owner-a", "other", "other stream")] {
+        assert_eq!(publisher_b.publish(&mut other, owner, stream, "shared-key", json!({"message":message})).await.unwrap(), "1");
+        let page = reader.scan(&reader_conn, owner, stream, "0", 10).await.unwrap();
+        assert_eq!(page.events.len(), 1);
+        assert_eq!(page.events[0].payload["message"], message);
+    }
+
+    // The consumer reconnects on a fresh connection and fetches bounded pages.
+    // An explicit retry from the same cursor is identical; never infer ordering
+    // from message text, timestamps, or wall-clock scheduling of the publishers.
+    drop(reader_conn);
+    reader_conn = Db::second_client().await;
+    let mut after = saved.next_cursor.clone();
+    let mut observed = Vec::new();
+    let mut pages = 0;
+    loop {
+        let page = reader.scan(&reader_conn, "fixture-owner-a", "chat", &after, 5).await.unwrap();
+        assert_eq!(page, reader.scan(&reader_conn, "fixture-owner-a", "chat", &after, 5).await.unwrap());
+        assert!(page.events.len() <= 5);
+        if page.events.is_empty() {
+            assert_eq!(page.next_cursor, after);
+            break;
+        }
+        pages += 1;
+        after = page.next_cursor;
+        observed.extend(page.events.into_iter().map(|event| (event.cursor, event.idempotency_key, event.payload)));
+    }
+    assert_eq!(pages, 10);
+    assert_eq!(after, "49");
+    assert_eq!(observed, expected);
+    // Explicit retention expiration must reject a stale reader rather than
+    // silently skipping the first nine unavailable messages.
+    publisher_a.prune(&mut db.client, "fixture-owner-a", "chat", "10").await.unwrap();
+    assert_eq!(reader.scan(&reader_conn, "fixture-owner-a", "chat", &saved.next_cursor, 5).await.unwrap_err(), Error::CursorExpired);
+    let recovered = reader.scan(&reader_conn, "fixture-owner-a", "chat", "10", 5).await.unwrap();
+    assert_eq!(recovered.events[0].cursor, "11");
+    assert_eq!(publisher_b.publish(&mut other, "fixture-owner-a", "chat", "shared-key", initial).await.unwrap(), "1");
+    assert_eq!(reader.scan(&reader_conn, "fixture-owner-a", "chat", "49", 5).await.unwrap().events.len(), 0);
+}

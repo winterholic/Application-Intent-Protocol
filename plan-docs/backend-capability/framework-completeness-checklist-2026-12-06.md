@@ -114,7 +114,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [x] **EXEC-07 [P2] 트랜잭션 세부 제어 [DONE]** — savepoint/전파/격리 수준 필요성과 단일 원자성 원칙 비교. **수용:** 동시성 및 부분 실패 oracle; 위험한 임의 tx 접근 금지.
 - [ ] **EXEC-08 [P1] 업무 오류 계약 [IN_PROGRESS]** — ctx.reject가 read/write/job에서 일관되게 동작하는 범위 확인 및 개선. **수용:** 업무 거절/worker 오류/인프라 오류 구분, 내부 정보 비노출.
 - [ ] **EXEC-09 [P2] 재사용 확장 모듈 [IN_PROGRESS]** — 버전 고정·의존성·허용 capability·패키지 무결성. **수용:** 두 앱에서 같은 모듈 재사용, 권한 확대·dependency 오류 검출.
-- [ ] **EXEC-10 [P2] Middleware/Interceptor 대안 [IN_PROGRESS]** — 인증·로깅·변환·검증 등 반복 요구를 제한된 lifecycle hook으로 해결할지 검토. **수용:** hook이 정책/멱등/감사를 우회하지 않으며 실패 경계 명확.
+- [x] **EXEC-10 [P2] Middleware/Interceptor 대안 [DONE]** — 인증·로깅·변환·검증 등 반복 요구를 제한된 lifecycle hook으로 해결할지 검토. **수용:** hook이 정책/멱등/감사를 우회하지 않으며 실패 경계 명확.
 - [ ] **EXEC-11 [P1] 확장 실행 리소스 [IN_PROGRESS]** — RUN-09/12/13과 연결; deadline/cancel/IPC/cgroup/Seatbelt/pool 회수. **수용:** 장애 주입 시 orphan/connection/slot leak 및 committed outcome 손실 없음.
 - [ ] **EXEC-12 [P2] 특수 알고리즘 escape hatch [IN_PROGRESS]** — 이미지/추천/ML/수치 계산용 라이브러리와 sandbox 자원 요구 검토. **수용:** 대표 패키지 실행 및 비용/파일/네트워크 권한 검증; 무제한 호스트 접근 금지.
 
@@ -1570,3 +1570,11 @@ G-01의 각 기존 ID별 최신 소스·테스트 SHA 재판정(26개 historical
 - Decision: defer a new core gRPC/external protocol absent concrete demand. Actual gRPC provider/engine NOT_RUN, no new route, no support or release expansion; existing 107 dispositions and official 19-scope audit retained.
 
 **48/126 DONE (38.10%), 74 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+
+### 2026-12-25 EXEC-10 실제 수용 판정 (mandatory pipeline alternative; no generic hook)
+
+**EXEC-10 DONE** — 원래 행은 반복 인증·로깅·변환·검증 요구를 제한된 lifecycle hook으로 처리할지 검토하며 정책/멱등/감사 우회 금지 및 실패 경계를 수용한다. [기존 mandatory native pipeline 실제 대안 비교](exec10-mandatory-pipeline-native-2026-12-25.md). Existing exact accepted cd1 native CLI and relevant compiled/current source pins, actual own synthetic SaaS PostgreSQL17.12. Built-in declarative policy/validation, shared auth, typed extensions, trace/error registry and journal/audit are preferred; arbitrary generic middleware rejected. No new actual hook claimed.
+- Actual22/22 signed/anonymous controls: 10 nested unknown caller middleware/interceptor/skip flags/actor rejected WIRE.UNKNOWN_KEY; extra outer fields are intentionally inert, NOT universally rejected. Cross-tenant/anonymous read empty, unauthorized write missing target, missing/wrong fingerprint and missing key refused. 21 non-mutating cases including replay exact all business/audit/receipt rows unchanged. One legitimate actor4 write despite inert outer flags commits exactly one expected title/version mutation and exact actor/key/canonical request/result receipt & before/after audit; same-key replay varying inert extras no extra effect, changed body refused.
+- Compared existing framework hook placement (official FastAPI/Django/Nest/Spring primary docs and exact synthetic source) with current mandatory pipeline. Failure boundary explicit: parser/auth/contract/transaction checks refuse without false commit or audit; durable outcome/replay retained. Optional typed deterministic pure prevalidation or redacted post-commit observation remains DESIGN ONLY and requires specific future need, isolation/ordering/failure/receipt proofs; observer failure must not falsely roll back committed work. No arbitrary hook bypass, current actual custom hook execution, managed worker, SEC05 in-flight race, provider or formal support claim. This closes the bounded alternative assessment, not a generic lifecycle hook feature.
+
+**49/126 DONE (38.89%), 73 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
