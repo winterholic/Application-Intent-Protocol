@@ -1,11 +1,11 @@
 {
-  "base": "2ef3cf9ed9571c390c2b45a42c5c30563018b589",
-  "tree": "0d2b04fe6f0562675c0e7b7c91992b17b69299d8",
-  "source": "review-only scope sidecar; 107-row dispositions retained from eebed503cea0d0c0e705e2223def1820eaefd445; retains bounded OPS05/G03/A11 operator-chunk refresh; prospective canonical SEC08 WBS acceptance exact CHECK pin at pre-change base/tree; bounded signed single real Keycloak direct PG session recovery plus source-compatible historical RC33 auth/JWKS evidence, not new full runtime audit or official support expansion; G04 bounded product documentation consistency corrections refreshed SUP/LIMIT/SDK/INFRA pins only; no change to capability classifications, evidence or canonical WBS.",
+  "base": "842271c8343475cc023dfe2bb8ba48e2bd835316",
+  "tree": "284fbbdbefd8d663efa9749623bca352953534b5",
+  "source": "review-only scope sidecar; 107-row dispositions retained from eebed503cea0d0c0e705e2223def1820eaefd445; retains bounded OPS05/G03/A11 operator-chunk refresh; prospective canonical SEC08 WBS acceptance exact CHECK pin at pre-change base/tree; bounded signed single real Keycloak direct PG session recovery plus source-compatible historical RC33 auth/JWKS evidence, not new full runtime audit or official support expansion; G04 bounded product documentation consistency corrections refreshed SUP/LIMIT/SDK/INFRA pins only; no change to capability classifications, evidence or canonical WBS.; G04 final summary E8 and Python read-subscription precision, LIMIT/INFRA pins refreshed only; README clarified without changing formal policy.; G04 scoped canonical documentation-consistency acceptance, prospective exact CHECK pin at pre-change base/tree; no official support expansion or new runtime evidence.",
   "sources": {
     "CHECK": {
       "path": "plan-docs/backend-capability/framework-completeness-checklist-2026-12-06.md",
-      "blob": "0b909e3848a392ac3fcc93353ac9ba2ca9c2fa42"
+      "blob": "b9ec7bfa13dde8a6698fb53ff8c7e024bd2d1b92"
     },
     "MATRIX": {
       "path": "plan-docs/backend-capability/capability-matrix.csv",
@@ -29,7 +29,7 @@
     },
     "LIMIT": {
       "path": "product/LIMITS.md",
-      "blob": "cf09e81c8fffff086637449ca2cc3d696c2b44a7"
+      "blob": "2a54530d9878feb3f9a3d636d2291c89505bad04"
     },
     "SDK": {
       "path": "product/SDK.md",
@@ -41,7 +41,7 @@
     },
     "INFRA": {
       "path": "product/INFRASTRUCTURE.md",
-      "blob": "bf2a2f7b9bc45e9236deaa2b9f41765ced3da5e4"
+      "blob": "d039aa56318bd21079afbfd47d099a12ed8d0546"
     },
     "EXEC": {
       "path": "product/EXECUTION.md",

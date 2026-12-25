@@ -13,7 +13,7 @@ AIP 1.0의 선언(`.aip`)은 읽기, 필터·정렬·페이지, 관계, 행·필
 | E5 | 기존 cursor는 nullable 정렬을 거부; main 후보 `cursor; nullableCursor` 추가 | offset 또는 신규 opt-in | 기존 실행 확인; opt-in PG 전체 페이지 순회 회귀 통과(12/8) |
 | E6 | 전이의 `from`은 필수다 | `from true` | check |
 | E7 | PostgreSQL 쓰기 확장의 원자 생성 | `access create.<Resource>`와 `ctx.data.create` | HTTP·PostgreSQL |
-| E8 | 확장 입력에 배열 타입이 없다 | `Json`으로 받고 확장이 모양을 검증한다 | 실행(오류), 소비자 앱 변형 B |
+| E8 | 일반 배열·저장 배열은 미지원; 확장 입출력은 제한된 primitive List만 추가 | `List(Int,32)` 등 선언된 한정 목록; 그 밖의 형태는 `Json`과 확장 검증 | 기존 일반 배열 거부 및 소비자 앱 변형 B 실행; DATA-17/18/19 실제 제한된 worker/HTTP/SDK 회귀 |
 | E9 | `target.where`·효과가 잠그는 행은 연산 순서가 잠금 순서다 | `target.ids`·compose 대상은 서버가 순서를 정리하므로 그대로 둔다. `where` 대상은 모든 호출자가 같은 순서로 쓴다 | PostgreSQL 동시 시험 |
 
 ## 우회에 쓰는 확장의 모양

@@ -21,20 +21,20 @@ AIP는 백엔드 서버를 없애려는 것이 아니다. 기능마다 반복되
 
 - [1.0 지원 범위](product/SUPPORT.md): 지원 11, 조건부 7, 제외 1과 PostgreSQL 17 한정, 공개 count, 계약 헤더 오류 코드.
 - [시작 가이드](product/GETTING-STARTED.md): 빈 디렉터리에서 정의 하나를 배포하고 인증된 읽기·쓰기를 실행하기까지. 명령은 실제 실행해 확인했다.
-- [표현력 한계와 확장 우회](product/LIMITS.md): 선언만으로 안 되는 일곱 가지와 확장으로 푸는 예시.
+- [표현력 한계와 확장 우회](product/LIMITS.md): 앱에서 확인한 E1~E9 표현력 제약, 개선된 제품 경로와 남은 확장 우회 예시.
 - [앱 패키지 설치·변경배포](product/APP-DEPLOY.md), [Docker·네이티브 서비스](product/DOCKER.md), [독립 앱 예제 두 개](product/examples/README.md): 앱별 release 산출물에서 기존 제품 엔진을 실행한다.
 - [제품 서비스](crates/aip-service/README.md): check/gen/init/adopt/migrate/serve/principal, 운영 설정과 실행 절차.
 - [운영 인증](crates/aip-auth/README.md): RS256 API access token, 공개 JWKS, 서버의 지속 actor 연결과 폐기.
 - [일반 마이그레이션](crates/aip-migrate/README.md): 변경 계획, 정형 backfill/convert, 실제 DDL 트랜잭션과 배포 저널. [기존 데이터 이관](crates/aip-migrate/ADOPTION.md)은 prototype 구조 marker를 검증한다.
 - [설치 안내](product/INSTALL.md)와 [호환 표](COMPATIBILITY.md), [1.0.0 릴리스 노트 초안](product/RELEASE-NOTES-1.0.0.md): CLI 아카이브, npm, PyPI 설치와 지원 플랫폼, glibc 하한, protocol 대응. 공개 전 초안이다.
-- [설치 SDK](product/SDK.md): 기존 TypeScript 엔진을 `@aip/sdk`로 offline 설치하고 생성 binding과 함께 사용한다.
+- [설치 SDK](product/SDK.md): 기존 TypeScript 엔진의 `@aip/sdk` tarball과 Python 호출자 SDK wheel(`application-intent-protocol-sdk`)을 로컬 설치하고 생성 binding/helper와 함께 사용한다. 공개 registry 배포·정식 지원 확대와는 구분한다.
 - [검증 절차와 보완 목록](product/VALIDATION.md): 새 checkout 준비, 반복 검증 명령, 자동 검증 범위와 남은 확인 항목.
 - [1.0 릴리스 게이트 증거](product/RELEASE-GATE.md): 새 clone 전체 회귀, 묶음 smoke, 이전 릴리스 업그레이드·롤백 실행 기록과 한계.
 - [제품 검증 결과](product/VERIFICATION.md)와 [최신 macOS 실행 묶음](product/dist/2026-10-06T11-19-25-091Z/README.md): 실제 JWT·PostgreSQL·설치 SDK·두 wire·Node/Python 확장 실행.
 - [정의 한계](spikes/spike-v1-fixture/PRODUCTION-LIMITS.md)와 [정책 실행 한계](spikes/spike-v2-read/PRODUCTION-RUNTIME.md): 입력·AST·predicate 확장·SQL·복제 payload의 상한을 함께 검사한다.
 - [제품 문법 보완](plan-docs/reviews/2026-10-07-syntax-completion.md): 다섯 작성 형식의 선언 일치, Date·Email·정밀 Decimal, 정원 제약과 공식 SDK 연결. [공개 백엔드 규칙 대조](plan-docs/reviews/2026-10-07-oss-pattern-survey.md#실제-소스에서-추출한-규칙의-실행-대조)는 실행한 범위와 남은 제약을 구분한다.
-- [백엔드 기능 포괄성 감사 기준](plan-docs/sources/founder-backend-capability-directive-2026-10-09.md): SQL 외 비동기·이벤트·외부 연동·파일·실시간·운영까지 후속 보완의 원문 기준. 현재 단계는 분석·고도화 제안이며, 기존 PoC 기능을 제품 지원으로 합산하지 않는다.
-- [백엔드 기능 포괄성 감사 A~F](plan-docs/backend-capability/README.md): 105개 최소 항목·SQL 밖 여섯 시나리오·독립 상호 검토·실행 반례. 현재 단계는 분석과 고도화 제안이다.
+- [백엔드 기능 포괄성 감사 기준](plan-docs/sources/founder-backend-capability-directive-2026-10-09.md): SQL 외 비동기·이벤트·외부 연동·파일·실시간·운영까지 후속 보완의 원문 기준. 최초 감사·고도화 계획의 기준이며, 이후 제한된 구현과 실제 검증은 현재 범위 보고를 따른다. 기존 PoC 기능을 제품 지원으로 합산하지 않는다.
+- [백엔드 기능 포괄성 감사 A~F](plan-docs/backend-capability/README.md): 105개 최소 항목·SQL 밖 여섯 시나리오·독립 상호 검토·실행 반례. 최초 분석·고도화 제안과 현재 126개 작업의 진행·실행 증거를 구분한다. [현재 범위 보고](plan-docs/backend-capability/current-capability-scope.json)는 정식 지원 확대를 뜻하지 않는다.
 
 Core 검증은 GitHub Actions의 Ubuntu workflow와 macOS platform-tests workflow에서 실행한다. Linux worker 격리와 durable job smoke는 Bubblewrap을 적용해 확인했고([검증 결과](product/VERIFICATION.md#linux-격리-workerjob-smoke-2026-10-14)), macOS workflow는 Seatbelt profile, Node/Python 네트워크 차단, operation-only service, macOS 전용 worker lifetime/sandbox 시험을 실행한다. Run `44985825145`는 원격 main SHA `c86d69021284d19ebf769d8f53ad41e2d2f89bb3`에서 성공했다. 이 실행은 2026-11-21 감사 당시의 미실행 기록을 소급 변경하지 않으며, 후보 `c781dbf7`이나 최종 Core SHA를 검증한 결과도 아니다. 외부 IdP 계정과 TLS reverse proxy의 실제 배포 검증은 별도 환경이 필요하다. 로컬 제품 실행 검증은 macOS의 실제 PostgreSQL과 통제된 HTTPS/JWT fixture를 사용한다. 대형 테이블 무중단 변경, 자동 역방향 migration, 최종 Id 표현·쓰기 조합 선택은 범위 밖이다.
 

@@ -53,7 +53,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [ ] **G-01 [P0] 기준선 고정 및 기존 105개 갭 재판정 [IN_PROGRESS]** — 10월 matrix 105개+additional-capabilities 전체를 최신 제품 호출 경로에 매핑하고 중복·누락·지원 증거를 기록; 물리 삭제처럼 이미 구현된 것은 재구현 금지. **수용:** 각 기존 ID의 새 ID 또는 유지 사유와 제품 소스·테스트 SHA가 존재.
 - [ ] **G-02 [P0] 오늘 안정화 10묶음 검증 [IN_PROGRESS]** — enhancement-20261206.md의 CORE/SEC/RUN/SDK/DX 잔여를 해당 정본에서 해결; formatting, build, lint, 회귀 실패부터 복구. **수용:** 고정 SHA의 fmt/build/clippy 및 해당 Rust/TS/Python/PG 회귀 결과; 실패·미실행 분리.
 - [x] **G-03 [P0] 제품 경로와 PoC 분리 [DONE]** — aip service에서 CLI→compiler→runtime→SDK→DB까지 연결된 기능과 .aipoc/feature 전용을 분류. **수용:** PoC 성공을 제품 지원으로 합산하지 않는 실행 가능한 지원표.
-- [ ] **G-04 [P0] 기능 지원 문서 최신화 [IN_PROGRESS]** — SUPPORT/LIMITS/README/COMPATIBILITY/SDK/INFRASTRUCTURE 사이의 오래된 판정 및 상충 문구 확인. **수용:** 실제 실행 증거와 지원 정책이 일치; 정식 지원 확대는 별도 승인.
+- [x] **G-04 [P0] 기능 지원 문서 최신화 [DONE]** — SUPPORT/LIMITS/README/COMPATIBILITY/SDK/INFRASTRUCTURE 사이의 오래된 판정 및 상충 문구 확인. **수용:** 실제 실행 증거와 지원 정책이 일치; 정식 지원 확대는 별도 승인.
 - [x] **G-05 [P0] 제품 CI 검증 기준 [DONE]** — 수동 개발 검증(이전 rolling main 포함)과 고정 후보의 증거 분리, 필요한 workflow와 feature matrix 확인. **수용:** 동일 SHA에 결과를 연결하고 실패·취소·대기·미실행을 통과로 세지 않음.
 - [ ] **G-06 [P1] 비교 기준선 구축 [IN_PROGRESS]** — Spring Boot+JPA/QueryDSL, Django ORM, FastAPI, NestJS 등 공식 문서와 실제 앱의 동일 업무를 비교; 공식 모듈과 서드파티 구분. **수용:** 시나리오마다 입력·기대 출력·권한·DB 효과·실패 조건 및 출처 고정.
 - [ ] **G-07 [P1] 지원 매트릭스와 측정 자동화 [IN_PROGRESS]** — 기존 matrix 재사용, ID별 구현 위치/Level/adapter/SDK/증거/상태와 시나리오 연결. **수용:** 누락·중복 ID를 검출하고 native/declarative/extension/unsupported 분모 공개.
@@ -1441,3 +1441,14 @@ G-01의 각 기존 ID별 최신 소스·테스트 SHA 재판정(26개 historical
 - 전체 worker fixture는 별도 실제 partial 실패(SERVER_CONFIG / bwrap NETLINK_ROUTE), 우회 없이 보존한다. 한정된 실제 IdP 수용 조건 충족이며 모든 provider/계정 수명·worker/adapter matrix 또는 자체 로그인 서버·범용 인증 서비스·공식 지원 확대를 뜻하지 않는다. RC33 전체 release gate 실패 및 별도 출시 조건은 유지한다.
 
 **34/126 DONE (26.98%), 88 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+
+
+### 2026-12-25 G-04 실제 수용 판정 (지원 문서 정합성)
+
+**G-04 DONE** — 판정 기준 main `842271c8343475cc023dfe2bb8ba48e2bd835316`에서 원래 명시된 SUPPORT/LIMITS/README/COMPATIBILITY/SDK/INFRASTRUCTURE 전체를 실제 검증 근거와 대조했다. [문서 감사](g04-support-doc-consistency-2026-12-25.md), [실제 생성 문법 카드 검증](g04-generated-syntax-card-2026-12-25.md), 최종 문서 정합성 검증 원본을 근거로 제한된 표현을 바로잡았다.
+- 실제 PG bounded relation filter/sort와 다중 그룹 보고서, Node/Python worker 구조화 결과 및 생성 TS/Python SDK의 이전 실제 경쟁·정확한 경계 자료를 대조했다. 미검증 전 범위 runtime을 지원으로 확대하지 않는다. 저장 필드의 Float/Int64 미지원과 제한된 operation/worker I/O를 구분하고 bounded primitive List와 임의 배열 제한을 일치시켰다.
+- 실제 로컬 설치 Python wheel/SDK 읽기·이벤트 polling을 확인한 근거와 SSE read subscription/읽기 WebSocket helper 미지원, 공개 registry·지원 확대 없는 상태를 구분한다. README의 역사적 제안 단계를 현재 진행 근거와 일치시켰다. COMPATIBILITY 역사적 변경 기록과 엄격한 cross-fingerprint 제한을 유지한다.
+- 실제 문서 정합성 baseline stale 5건 재현 후 최종12/12, 이전 보완10/10 및 실제 native CLI 문서5/5·완전한11예제, 공식 Rust 렌더러에서 stale golden red/재생성 green2/2와 결정성 확인. 전체 Cargo diagnostics/runtime 성공은 주장하지 않는다. 최종 CHECK pin 및 scope 보고서 실제 26/26, 체크리스트24/24와 28 source pins, 동일 입력의 보고서 동일 바이트를 함께 검증한다.
+- 공식 SUPPORT의 기존 PG17 19개 판정(11 supported / 7 conditional / 1 excluded)과 전체 107개 감사 분류 및 adapter·SDK·historical evidence 분모 유지. 원래 G04의 문서 정합성 수용만 완료하며 새로운 제품 지원·백엔드·전체 런타임·릴리스 승인을 의미하지 않는다. G01/G02/G07 별도 미완료.
+
+**35/126 DONE (27.78%), 87 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
