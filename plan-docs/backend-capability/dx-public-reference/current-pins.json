@@ -1,0 +1,9 @@
+{
+  "crates/aip-service/src/lib.rs": "918381d91b9469d7b60302a060c696e312e1d136",
+  "spikes/spike-v5-sdk/src/lib.rs": "32b94f8cc28987a82802b5d48b72c2af92b9ef56",
+  "spikes/spike-v6-transport/src/lib.rs": "ae416ddf3d491385cf51ecae7ec96a2ce2b405e1",
+  "product/SDK.md": "b6dad7443f8d51c4dc0f442d6ee5ca39f40a267f",
+  "plan-docs/backend-capability/framework-completeness-checklist-2026-12-06.md": "341a7da82e447863ef3703a62d6c991bca413008",
+  "spikes/spike-v6-transport/fixture/v16.aip": "fb180a5896aa8fffafd3bc9f207427f6834f0f3f",
+  "product/tests/fixtures/sdk-semantics/app.aip": "8b96b2961713f15df1f566d845bf564c331b89e6"
+}
