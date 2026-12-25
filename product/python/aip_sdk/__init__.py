@@ -646,8 +646,12 @@ def _urllib_transport(url: str, headers: dict, body: bytes, timeout: float) -> A
         with _OPENER.open(request, timeout=timeout) as response:
             return _read_bounded_response(response), {"x-request-id": response.headers.get("x-request-id")}
     except urllib.error.HTTPError as error:
-        # Webhook-style status codes still carry the JSON envelope. A refused redirect has no JSON and ends as PROTOCOL_ERROR.
         with error:
+            # Redirects are forbidden even if their body happens to contain
+            # valid AIP JSON. A redirect receipt cannot prove a write outcome.
+            if 300 <= error.code < 400:
+                raise AipError("CLIENT.PROTOCOL_ERROR", "Service redirect refused", _reply_request_id(error.headers))
+            # Non-redirect HTTP errors may carry an ordinary AIP JSON envelope.
             return _read_bounded_response(error), {"x-request-id": error.headers.get("x-request-id")}
 
 

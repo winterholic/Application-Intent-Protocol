@@ -2206,7 +2206,10 @@ class TransportBoundaryTest(unittest.TestCase):
                 self.send_header("content-type", "application/json")
                 self.send_header("connection", "close")
                 self.send_header("x-request-id", "req_0123456789abcdef01234567")
-                if kind == "truncated":
+                if kind == "redirect-json":
+                    self.send_header("location", f"http://127.0.0.1:{self.server.server_port}/forbidden")
+                    self.send_header("content-length", str(len(data)))
+                elif kind == "truncated":
                     self.send_header("content-length", str(len(data) + 20))
                 elif kind in ("length", "duplicate-length"):
                     self.send_header("content-length", str(len(data)))
@@ -2227,6 +2230,12 @@ class TransportBoundaryTest(unittest.TestCase):
                     self.wfile.write(f"{len(data):x}\r\n".encode("ascii") + data + b"\r\ninvalid\r\n")
                 else:
                     self.wfile.write(data)
+
+            def do_GET(self):
+                seen.append((self.path, None, self.headers.get("authorization"),
+                             self.headers.get("x-aip-contract")))
+                self.send_error(500, "Unexpected redirect follow")
+                self.close_connection = True
 
             def log_message(self, *args):
                 pass
@@ -2353,6 +2362,44 @@ class TransportBoundaryTest(unittest.TestCase):
         for _ in kinds:
             self.assertEqual(client.events.read("notifications", after="same"), {"events": [], "cursor": "same"})
         self.assertEqual(len(seen), len(kinds))
+        self.assertEqual(frames, [])
+
+    def test_real_redirect_json_is_never_an_event_page(self):
+        unsafe = {"ok": True, "contractFingerprint": FP,
+                  "events": [{"cursor": "premature", "payload": "must not be yielded"}],
+                  "cursor": "premature-page"}
+        redirects = (301, 302, 303, 307, 308)
+        frames = [("redirect-json", status, unsafe) for status in redirects]
+        frames.append(("length", 200, {"ok": True, "contractFingerprint": FP,
+                                      "events": [], "cursor": "same"}))
+        client, seen = self._loopback_frames(frames)
+        for status in redirects:
+            with self.subTest(status=status):
+                with self.assertRaises(AipError) as failure:
+                    client.events.read("notifications", after="same")
+                self.assertEqual((failure.exception.code, failure.exception.request_id),
+                                 ("CLIENT.PROTOCOL_ERROR", "req_0123456789abcdef01234567"))
+        self.assertEqual(client.events.read("notifications", after="same"), {"events": [], "cursor": "same"})
+        self.assertEqual(len(seen), len(redirects) + 1)
+        self.assertTrue(all(path == "/events/read" and body["after"] == "same"
+                            and token == "Bearer t1" and fingerprint == FP
+                            for path, body, token, fingerprint in seen))
+        self.assertEqual(frames, [])
+
+    def test_real_redirect_receipt_never_settles_write_until_complete_replay(self):
+        good = {"ok": True, "contractFingerprint": FP, "changed": ["1"], "unchanged": [], "tags": ["Event"]}
+        fake_rejection = {"ok": False, "code": "WIRE.EXTENSION_REJECTED", "retry": "never"}
+        frames = [("redirect-json", 307, good), ("redirect-json", 302, fake_rejection), ("length", 200, good)]
+        client, seen = self._loopback_frames(frames)
+        request = {"apply": "Event.mark", "target": {"ids": ["1"]}}
+        with self.assertRaises(WriteUnsettled) as failure:
+            client.apply(request, key="same-key", retries=1)
+        self.assertEqual(failure.exception.key, "same-key")
+        self.assertEqual(failure.exception.request_id, "req_0123456789abcdef01234567")
+        self.assertEqual(client.pending(), ["same-key"])
+        self.assertEqual(client.apply(request, key="same-key", retries=0), {**good, "recovered": True})
+        self.assertEqual(client.pending(), [])
+        self.assertEqual(seen, [seen[0]] * 3)
         self.assertEqual(frames, [])
 
     def test_refuses_clear_text_remote_and_non_http_schemes(self):
