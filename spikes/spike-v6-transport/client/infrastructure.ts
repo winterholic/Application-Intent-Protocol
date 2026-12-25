@@ -1,4 +1,4 @@
-import { failure } from "./request-id.ts";
+import { failure, rememberRequestId } from "./request-id.ts";
 import { freezeDataTree as deepFreeze, snapshotJsonValue } from "./json-validation.ts";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_OBJECT_BYTES = 5 * 1024 * 1024 * 1024;
@@ -101,7 +101,9 @@ function protocolError(response?: unknown): never {
 
 /** Parse a `text/event-stream` response incrementally with bounded line and event buffers. */
 export async function* readSse(response: Response, signal?: AbortSignal): AsyncGenerator<SseEvent, void, unknown> {
-  if (!(response instanceof Response) || !response.ok || !response.body || !/^text\/event-stream(?:\s*;|$)/i.test(response.headers.get("content-type") ?? "")) protocolError();
+  const context = {};
+  if (response instanceof Response) rememberRequestId(context, response);
+  if (!(response instanceof Response) || !response.ok || !response.body || !/^text\/event-stream(?:\s*;|$)/i.test(response.headers.get("content-type") ?? "")) protocolError(context);
   if (signal?.aborted) throw signal.reason ?? new DOMException("SSE 읽기가 취소되었습니다", "AbortError");
   const reader = response.body.getReader();
   const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -133,7 +135,7 @@ export async function* readSse(response: Response, signal?: AbortSignal): AsyncG
 
   const parseLine = (rawLine: string): SseEvent | undefined => {
     const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
-    if (new TextEncoder().encode(line).byteLength > MAX_SSE_LINE_BYTES) protocolError();
+    if (new TextEncoder().encode(line).byteLength > MAX_SSE_LINE_BYTES) protocolError(context);
     if (line === "") return dispatch();
     if (line.startsWith(":")) return undefined;
     const colon = line.indexOf(":");
@@ -142,7 +144,7 @@ export async function* readSse(response: Response, signal?: AbortSignal): AsyncG
     switch (field) {
       case "data": {
         eventBytes += new TextEncoder().encode(value).byteLength + (data.length === 0 ? 0 : 1);
-        if (eventBytes > MAX_SSE_EVENT_BYTES) protocolError();
+        if (eventBytes > MAX_SSE_EVENT_BYTES) protocolError(context);
         data.push(value);
         break;
       }
@@ -186,7 +188,13 @@ export async function* readSse(response: Response, signal?: AbortSignal): AsyncG
   try {
     while (true) {
       if (signal?.aborted) throw signal.reason ?? new DOMException("SSE 읽기가 취소되었습니다", "AbortError");
-      const { value, done } = await reader.read();
+      const { value, done } = await reader.read().catch(cause => {
+        // Keep transport failure semantics aligned with the bounded JSON reader.
+        // Cancellation remains authoritative, and clean EOF is not an error.
+        if (signal?.aborted) throw signal.reason ?? new DOMException("SSE 읽기가 취소되었습니다", "AbortError");
+        if (cause instanceof TypeError) throw failure("CLIENT.NETWORK_ERROR", "SSE 응답 본문 수신 실패", context);
+        throw cause;
+      });
       if (signal?.aborted) throw signal.reason ?? new DOMException("SSE 읽기가 취소되었습니다", "AbortError");
       if (done) break;
       for (let offset = 0; offset < value.byteLength; offset += 16 * 1024) {
@@ -194,7 +202,7 @@ export async function* readSse(response: Response, signal?: AbortSignal): AsyncG
         try {
           decoded = decoder.decode(value.subarray(offset, Math.min(value.byteLength, offset + 16 * 1024)), { stream: true });
         } catch {
-          protocolError();
+          protocolError(context);
         }
         pending += decoded!;
         for (const event of drainLines()) {
@@ -203,14 +211,14 @@ export async function* readSse(response: Response, signal?: AbortSignal): AsyncG
         }
         // A trailing CR is a held delimiter, not part of the line's byte budget.
         const unfinishedLine = pending.endsWith("\r") ? pending.slice(0, -1) : pending;
-        if (new TextEncoder().encode(unfinishedLine).byteLength > MAX_SSE_LINE_BYTES) protocolError();
+        if (new TextEncoder().encode(unfinishedLine).byteLength > MAX_SSE_LINE_BYTES) protocolError(context);
       }
     }
     let tail: string;
     try {
       tail = decoder.decode();
     } catch {
-      protocolError();
+      protocolError(context);
     }
     pending += tail!;
     for (const event of drainLines(true)) {

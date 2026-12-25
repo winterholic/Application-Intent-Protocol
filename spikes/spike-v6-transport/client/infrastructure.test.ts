@@ -746,3 +746,96 @@ test("typed write receipt freezes compose spans and rejects unsafe write options
   assert.ok(Object.isFrozen(result.ops) && Object.isFrozen(result.ops[0]) &&
     Object.isFrozen(result.ops[0].applied) && Object.isFrozen(result.ops[1].created));
 });
+
+test("real product SSE disconnect exposes bounded transport error without yielding a partial change", async () => {
+  const { createServer } = await import("node:http");
+  const { connect } = await import("../../../product/sdk/index.ts");
+  const paths: string[] = [];
+  let mode: "short" | "invalid-id" | "eof" | "complete" = "short";
+  let releaseFrame!: () => void;
+  const first = readFrame("snapshot", [{ id: 1 }]);
+  const incomplete = readFrame("changed", [{ id: 2 }], "c").slice(0, -1);
+  const server = createServer(async (req, res) => {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    paths.push(req.url ?? "");
+    if (req.url === "/session") {
+      res.writeHead(200, { "content-type": "application/json", connection: "close" }).end(
+        JSON.stringify({ ok: true, principal: { actorId: "1" }, remainingMs: 60_000 }),
+      );
+      return;
+    }
+    assert.equal(req.url, "/events/subscribe");
+    assert.equal(req.method, "POST");
+    assert.equal(req.headers.authorization, "Bearer fixture-token");
+    assert.equal(req.headers["x-aip-contract"], fingerprint);
+    assert.deepEqual(JSON.parse(raw), { query: readQuery, contractFingerprint: fingerprint });
+    const body = mode === "complete" ? first + readFrame("changed", [{ id: 3 }], "d") : first + incomplete;
+    res.setHeader("content-type", "text/event-stream");
+    res.setHeader("x-request-id", mode === "invalid-id" ? "not a valid id" : "req_synthetic_sse_disconnect");
+    res.setHeader("connection", "close");
+    if (mode === "short" || mode === "invalid-id") {
+      res.setHeader("content-length", Buffer.byteLength(body) + 17);
+    } else {
+      res.useChunkedEncodingByDefault = false;
+    }
+    // Do not terminate the transport until the client consumes its first
+    // complete snapshot; this test must not depend on scheduling or sleeps.
+    releaseFrame = () => { res.end(body.slice(first.length)); };
+    res.flushHeaders();
+    res.write(first);
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  try {
+    const client = connect("http://127.0.0.1:" + address.port, "fixture-token", readBinding);
+    for (const nextMode of ["short", "invalid-id", "eof", "complete"] as const) {
+      mode = nextMode;
+      const stream = client.subscribeRead(readQuery as any);
+      assert.deepEqual((await stream.next()).value, { type: "snapshot", rows: [{ id: 1 }] });
+      releaseFrame();
+      if (mode === "short" || mode === "invalid-id") {
+        await assert.rejects(stream.next(), (error: any) =>
+          error.code === "CLIENT.NETWORK_ERROR" &&
+          error.requestId === (mode === "short" ? "req_synthetic_sse_disconnect" : undefined));
+      } else if (mode === "eof") {
+        assert.equal((await stream.next()).done, true);
+      } else {
+        assert.deepEqual((await stream.next()).value, { type: "changed", rows: [{ id: 3 }] });
+        assert.equal((await stream.next()).done, true);
+      }
+    }
+    assert.deepEqual(paths, ["/session", "/events/subscribe", "/events/subscribe", "/events/subscribe", "/events/subscribe"]);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+test("SSE parser diagnostics keep only safe response header IDs and preserve explicit cancellation", async () => {
+  await assert.rejects(readSse(new Response("data: x\n\n", {
+    headers: { "content-type": "application/json", "x-request-id": "req_bad_sse_media" },
+  })).next(), { code: "CLIENT.PROTOCOL_ERROR", requestId: "req_bad_sse_media" });
+  const invalid = Uint8Array.from([0xff]);
+  for (const id of ["req_bad_sse_utf8", "invalid id"]) {
+    await assert.rejects(readSse(new Response(invalid, {
+      headers: { "content-type": "text/event-stream", "x-request-id": id },
+    })).next(), (error: any) => error.code === "CLIENT.PROTOCOL_ERROR" &&
+      error.requestId === (id === "invalid id" ? undefined : id));
+  }
+  const controller = new AbortController();
+  const reason = new TypeError("explicit cancel reason");
+  let started!: () => void;
+  const entering = new Promise<void>(resolve => { started = resolve; });
+  const body = new ReadableStream<Uint8Array>({
+    pull() { started(); },
+  });
+  const pending = readSse(new Response(body, { headers: { "content-type": "text/event-stream" } }), controller.signal).next();
+  await entering;
+  controller.abort(reason);
+  await assert.rejects(pending, error => error === reason);
+});
