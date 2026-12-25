@@ -296,7 +296,14 @@ impl LocalStore {
             if name == ".quota-lock" {
                 continue;
             }
-            if name.starts_with(".stage-") {
+            if let Some(suffix) = name.strip_prefix(".stage-") {
+                // Only begin_upload's exact generated staging namespace may be
+                // reclaimed. A different prefix-shaped directory is not proof
+                // of an interrupted upload and must be left for the operator.
+                let id = Uuid::parse_str(suffix).map_err(|_| Error::UnsafeObjectPath)?;
+                if id.to_string() != suffix || id.get_version_num() != 4 || id.get_variant() != uuid::Variant::RFC4122 {
+                    return Err(Error::UnsafeObjectPath);
+                }
                 unlink_directory_at(&self.root_dir, &name)?;
                 continue;
             }

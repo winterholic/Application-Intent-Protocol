@@ -211,3 +211,173 @@ fn local_store_rejects_a_second_same_namespace_upload_without_blocking() {
     drop(next);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+// HTTP-03 local staging: actual reader failure and abrupt child termination.
+// No network/provider or database is used. Only unique temporary fixture dirs.
+struct InterruptedReader {
+    sent_prefix: bool,
+}
+impl Read for InterruptedReader {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if self.sent_prefix {
+            return Err(io::Error::new(io::ErrorKind::ConnectionReset, "synthetic interrupted form body"));
+        }
+        self.sent_prefix = true;
+        let n = out.len().min(2);
+        out[..n].copy_from_slice(&b"xx"[..n]);
+        Ok(n)
+    }
+}
+
+#[test]
+fn http03_reader_interruption_reclaims_staging_and_quota() {
+    let dir = temp_dir();
+    let store = LocalStore::new(LocalConfig::new(&dir).with_owner_quota(4, 1)).unwrap();
+    assert!(
+        matches!(store.put(InterruptedReader { sent_prefix: false }, "application/octet-stream"), Err(Error::Io(e)) if e.kind() == io::ErrorKind::ConnectionReset)
+    );
+    assert_eq!(object_entries(&dir), 0);
+    let (id, meta) = store.put(&b"1234"[..], "application/octet-stream").unwrap();
+    assert_eq!(meta.size, 4);
+    assert_eq!(object_entries(&dir), 1);
+    assert!(store.delete(&id).unwrap());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn http03_child_stage_helper() {
+    // Normal test run is a no-op; only the parent test provides these two
+    // private paths to this exact re-executed test binary.
+    let Some(root) = std::env::var_os("AIP_HTTP03_TEST_CHILD_ROOT") else { return };
+    let ready = std::path::PathBuf::from(std::env::var_os("AIP_HTTP03_TEST_CHILD_READY").unwrap());
+    let root = std::path::PathBuf::from(root);
+    assert_eq!(ready.parent(), root.parent());
+    let store = LocalStore::new(LocalConfig::new(root).with_owner_quota(8, 2)).unwrap();
+    let mut upload = store.begin_upload("application/octet-stream").unwrap();
+    upload.write_chunk(b"pend").unwrap();
+    std::fs::write(ready, upload.key().as_str()).unwrap();
+    // Keep the upload and OS quota lock live until the parent kills only this
+    // child process. Normal Drop is intentionally not exercised.
+    std::thread::sleep(std::time::Duration::from_secs(30));
+    drop(upload);
+}
+
+#[test]
+#[cfg(unix)]
+fn http03_abrupt_process_exit_reclaims_only_generated_stage_after_lock_release() {
+    use std::process::{Child, Command, Stdio};
+    use std::time::{Duration, Instant};
+    struct ChildGuard(Child);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let dir = temp_dir();
+    let root = dir.join("objects");
+    let ready = dir.join("ready");
+    let store = LocalStore::new(LocalConfig::new(&root).with_owner_quota(8, 2)).unwrap();
+    let (committed, old) = store.put(&b"keep"[..], "text/plain").unwrap();
+
+    let exe = std::env::current_exe().unwrap();
+    let child = Command::new(exe)
+        .args(["--exact", "http03_child_stage_helper", "--nocapture"])
+        .env("AIP_HTTP03_TEST_CHILD_ROOT", &root)
+        .env("AIP_HTTP03_TEST_CHILD_READY", &ready)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut guard = ChildGuard(child);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let id = loop {
+        if let Ok(value) = std::fs::read_to_string(&ready) {
+            if let Ok(id) = ObjectKey::parse(&value) {
+                break id;
+            }
+        }
+        assert!(guard.0.try_wait().unwrap().is_none(), "child stopped before staging");
+        assert!(Instant::now() < deadline, "child did not stage before deadline");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let stages = || std::fs::read_dir(&root).unwrap().map(|e| e.unwrap()).filter(|e| e.file_name().to_string_lossy().starts_with(".stage-")).count();
+    assert_eq!(stages(), 1);
+    assert_eq!(store.stat(&id).unwrap(), None);
+    assert!(matches!(store.begin_upload("text/plain"), Err(Error::Capacity)));
+    assert_eq!(stages(), 1, "active owner stage must not be reaped");
+
+    guard.0.kill().unwrap();
+    assert!(!guard.0.wait().unwrap().success());
+    assert_eq!(stages(), 1, "no Drop after abrupt child termination");
+    assert_eq!(store.stat(&id).unwrap(), None, "interrupted bytes are not an object");
+    // The next same-owner upload obtains the released lock, reclaims the
+    // unpublished stage, and uses the remaining exact quota without leakage.
+    let (next, metadata) = store.put(&b"okay"[..], "text/plain").unwrap();
+    assert_eq!(metadata.size, 4);
+    assert_eq!(stages(), 0);
+    assert_eq!(object_entries(&root), 2);
+    assert_eq!(store.stat(&committed).unwrap().unwrap(), old);
+    let mut bytes = Vec::new();
+    store.get(&committed, &mut bytes).unwrap();
+    assert_eq!(bytes, b"keep");
+    bytes.clear();
+    store.get(&next, &mut bytes).unwrap();
+    assert_eq!(bytes, b"okay");
+    assert!(matches!(store.begin_upload("text/plain"), Err(Error::QuotaExceeded)));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn http03_reclaim_refuses_unrecognized_staging_name_without_deleting_contents() {
+    let dir = temp_dir();
+    let root = dir.join("objects");
+    let store = LocalStore::new(LocalConfig::new(&root)).unwrap();
+    let (committed, metadata) = store.put(&b"keep"[..], "text/plain").unwrap();
+    // Not in the generated v4/lowercase RFC UUID namespace. Even though the
+    // folder lies inside this synthetic service store, it is not a known stage.
+    let invalid_names = [
+        ".stage-not-generated",
+        ".stage-00000000-0000-1000-8000-000000000001",
+        ".stage-00000000-0000-4000-0000-000000000001",
+        ".stage-ABCDEF00-0000-4000-8000-000000000001",
+    ];
+    for name in invalid_names {
+        let path = root.join(name);
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("data"), b"not-a-generated-stage").unwrap();
+        std::fs::write(path.join("metadata.json"), b"{}").unwrap();
+        let reply = store.begin_upload("text/plain");
+        assert!(matches!(reply, Err(Error::UnsafeObjectPath)), "unknown stage name must fail closed: {name}");
+        assert_eq!(std::fs::read(path.join("data")).unwrap(), b"not-a-generated-stage");
+        assert_eq!(std::fs::read(path.join("metadata.json")).unwrap(), b"{}");
+        assert_eq!(store.stat(&committed).unwrap().unwrap(), metadata);
+        // Fixture owner explicitly removes only its own synthetic directory.
+        std::fs::remove_dir_all(path).unwrap();
+    }
+    let (next, _) = store.put(&b"okay"[..], "text/plain").unwrap();
+    assert!(store.stat(&next).unwrap().is_some());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn http03_mime_and_size_boundary_never_treat_form_data_as_parsed_parts() {
+    let dir = temp_dir();
+    let store = LocalStore::new(LocalConfig::new(&dir).with_max_bytes(4).with_owner_quota(4, 1)).unwrap();
+    // Existing Content-Type syntax is exactly bare media/type. No parser
+    // interprets multipart/form-data; a boundary parameter is refused.
+    assert!(matches!(store.put(&b"x"[..], "multipart/form-data; boundary=b"), Err(Error::InvalidMetadata)));
+    assert!(matches!(store.put(&b"x"[..], "application/octet-stream\r\nX-A: b"), Err(Error::InvalidMetadata)));
+    assert_eq!(object_entries(&dir), 0);
+    // Bare multipart/form-data is opaque bytes only, not parsed or indexed.
+    let (id, metadata) = store.put(&b"--b-"[..], "multipart/form-data").unwrap();
+    assert_eq!(metadata.content_type, "multipart/form-data");
+    let mut bytes = Vec::new();
+    store.get(&id, &mut bytes).unwrap();
+    assert_eq!(bytes, b"--b-");
+    assert!(store.delete(&id).unwrap());
+    assert_eq!(object_entries(&dir), 0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
