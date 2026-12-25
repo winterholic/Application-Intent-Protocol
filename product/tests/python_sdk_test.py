@@ -2198,6 +2198,18 @@ class TransportBoundaryTest(unittest.TestCase):
                         kind, status, value = "length", 500, {"ok": False, "code": "WIRE.INTERNAL", "retry": "never"}
                     else:
                         kind, status, value = frames.pop(0)
+                        if kind == "file-receipt":
+                            # Follow the native route's decoded byte bound and
+                            # actual stored-byte receipt in this isolated fixture.
+                            import base64
+                            data = base64.b64decode(body["base64"], validate=True)
+                            kind = "length"
+                            if len(data) > 768 * 1024 - 1024 or base64.b64encode(data).decode("ascii") != body["base64"]:
+                                status, value = 413, {"ok": False, "code": "WIRE.PAYLOAD_TOO_LARGE", "retry": "never"}
+                            else:
+                                status, value = 200, {"ok": True, "contractFingerprint": FP,
+                                    "file": {"id": "file-1", "bucket": body["bucket"], "name": body["name"],
+                                             "mediaType": body["mediaType"], "size": len(data)}}
                 self.close_connection = True
                 if kind == "disconnect":
                     return  # actual TCP EOF before any response headers
@@ -2247,6 +2259,108 @@ class TransportBoundaryTest(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         return connect(f"http://127.0.0.1:{server.server_port}", "t1", FP, timeout=2), seen
+
+    def test_real_managed_file_upload_rejects_oversize_hidden_by_length_override(self):
+        class MisreportedBytes(bytes):
+            def __len__(self):
+                return 1
+
+        frames = [("file-receipt", 200, None)]
+        client, seen = self._loopback_frames(frames)
+        data = MisreportedBytes(b"x" * (768 * 1024 - 1024 + 1))
+        with self.assertRaises(AipError) as failure:
+            client.files.put("reports", "a.txt", data, "text/plain")
+        self.assertEqual((failure.exception.code, len(seen), len(frames)), ("WIRE.BAD_VALUE", 0, 1))
+
+    def test_real_managed_file_upload_uses_intrinsic_immutable_bytes_without_callbacks(self):
+        callbacks = []
+
+        class CallbackBytes(bytes):
+            def __len__(self):
+                callbacks.append("len")
+                return 4
+
+            def __bytes__(self):
+                callbacks.append("bytes")
+                return b"WXYZ"
+
+            def __buffer__(self, flags):
+                callbacks.append("buffer")
+                return memoryview(b"ZZZZ")
+
+            def __getitem__(self, key):
+                callbacks.append("getitem")
+                return b"YYYY"
+
+            def __iter__(self):
+                callbacks.append("iter")
+                return iter(b"RRRR")
+
+        frames = [("file-receipt", 200, None)]
+        client, seen = self._loopback_frames(frames)
+        receipt = client.files.put("reports", "a.txt", CallbackBytes(b"ABCD"), "text/plain")
+        self.assertEqual((receipt["size"], callbacks, seen, frames), (4, [], [
+            ("/files/put", {"bucket": "reports", "name": "a.txt", "mediaType": "text/plain",
+                            "base64": "QUJDRA=="}, "Bearer t1", FP)
+        ], []))
+
+    def test_real_managed_file_upload_measures_valid_subclass_from_actual_bytes(self):
+        class MisreportedBytes(bytes):
+            def __len__(self):
+                return 1
+
+        frames = [("file-receipt", 200, None)]
+        client, seen = self._loopback_frames(frames)
+        receipt = client.files.put("reports", "a.txt", MisreportedBytes(b"ABCD"), "text/plain")
+        self.assertEqual(receipt["size"], 4)
+        self.assertEqual(seen, [("/files/put", {"bucket": "reports", "name": "a.txt",
+            "mediaType": "text/plain", "base64": "QUJDRA=="}, "Bearer t1", FP)])
+        self.assertEqual(frames, [])
+
+    def test_real_managed_file_upload_rejects_bytes_class_spoof_and_non_bytes(self):
+        callbacks = []
+
+        class Spoof:
+            @property
+            def __class__(self):
+                callbacks.append("class")
+                return bytes
+
+            def __len__(self):
+                callbacks.append("len")
+                return 1
+
+            def __buffer__(self, flags):
+                callbacks.append("buffer")
+                return memoryview(b"a")
+
+        frames = [("file-receipt", 200, None)]
+        client, seen = self._loopback_frames(frames)
+        for data in (bytearray(b"a"), memoryview(b"a"), "a", Spoof()):
+            with self.subTest(actual_type=type(data).__name__):
+                with self.assertRaises(AipError) as failure:
+                    client.files.put("reports", "a.txt", data, "text/plain")
+                self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+        self.assertEqual((seen, callbacks, len(frames)), ([], [], 1))
+
+    def test_real_managed_file_upload_preserves_empty_and_actual_limit_controls(self):
+        import base64
+
+        class PlainSubclass(bytes):
+            pass
+
+        samples = [b"", b"\x00\x80\xff", PlainSubclass(b"abc"), b"x" * (768 * 1024 - 1024)]
+        frames = [("file-receipt", 200, None) for _ in samples]
+        client, seen = self._loopback_frames(frames)
+        for sample in samples:
+            receipt = client.files.put("reports", "a.txt", sample, "text/plain")
+            self.assertEqual(receipt["size"], len(sample))
+        self.assertEqual(seen, [
+            ("/files/put", {"bucket": "reports", "name": "a.txt", "mediaType": "text/plain",
+                            "base64": base64.b64encode(sample).decode("ascii")}, "Bearer t1", FP)
+            for sample in samples
+        ])
+        self.assertEqual(frames, [])
 
     def test_real_event_watch_retries_truncated_json_frame_and_disconnect_without_advancing(self):
         from unittest.mock import patch

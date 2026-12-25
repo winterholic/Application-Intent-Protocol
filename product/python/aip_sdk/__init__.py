@@ -1317,12 +1317,17 @@ class _Files:
 
     def put(self, bucket: str, name: str, data: bytes, media_type: str) -> dict:
         if (not _file_component(bucket) or not _file_component(name) or not _file_media_type(media_type)
-                or not isinstance(data, bytes) or len(data) > _MAX_MANAGED_FILE_BYTES):
+                or not issubclass(type(data), bytes) or bytes.__len__(data) > _MAX_MANAGED_FILE_BYTES):
             raise AipError("WIRE.BAD_VALUE", "Invalid managed file input")
-        body = {"bucket": bucket, "name": name, "mediaType": media_type, "base64": base64.b64encode(data).decode("ascii")}
+        # Read the intrinsic immutable bytes, not a subclass's __len__,
+        # __bytes__, __getitem__ or (Python 3.12+) __buffer__ callbacks.
+        # Bound before copying; the same plain snapshot supplies the body
+        # and the expected receipt size.
+        snapshot = bytes.__getitem__(data, slice(None))
+        body = {"bucket": bucket, "name": name, "mediaType": media_type, "base64": base64.b64encode(snapshot).decode("ascii")}
         reply = self._client._managed("/files/put", body)
         file = _file_metadata(reply.get("file"), reply)
-        if (file["bucket"], file["name"], file["mediaType"], file["size"]) != (bucket, name, media_type, len(data)):
+        if (file["bucket"], file["name"], file["mediaType"], file["size"]) != (bucket, name, media_type, len(snapshot)):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Managed file response does not match upload", _request_id(reply), _retry(reply))
         return file
 
