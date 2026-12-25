@@ -5,6 +5,9 @@ import path from "node:path";
 
 const extDir = process.argv[1];
 const pending = new Map();
+// Only an error constructed by ctx.reject is an intentional business refusal.
+// Ordinary library errors can carry the same property names; do not expose them.
+const businessRefusals = new WeakSet();
 let seq = 0;
 // JSON.stringify silently converts NaN and Infinity into null. They are not
 // nullable AIP values, and Python's JSON encoder must reject them as well.
@@ -26,6 +29,7 @@ function errorFrame(error) {
     const rawAfterMs = code === "WIRE.RETRY_LATER" ? error?.afterMs : undefined;
     const afterMs = Number.isSafeInteger(rawAfterMs) && rawAfterMs >= 0 ? rawAfterMs : undefined;
     if (code === "WIRE.EXTENSION_REJECTED") {
+      if (!businessRefusals.has(error)) return genericError();
       const appCode = error?.appCode, message = error?.message;
       // Do not coerce malformed business metadata into caller-visible text.
       if (typeof appCode !== "string" || typeof message !== "string") return genericError();
@@ -163,7 +167,9 @@ function makeCtx(token, job) {
     reject: (appCode, message) => {
       const text = message ?? appCode;
       if (typeof appCode !== "string" || typeof text !== "string") return new Error("extension exception");
-      return Object.assign(new Error(text), { code: "WIRE.EXTENSION_REJECTED", appCode });
+      const error = Object.assign(new Error(text), { code: "WIRE.EXTENSION_REJECTED", appCode });
+      businessRefusals.add(error);
+      return error;
     },
     // 시험용: 서버가 허용하지 않은 원시 요청을 보내 본다.
     _raw: (m) => request({ ...m, token }),

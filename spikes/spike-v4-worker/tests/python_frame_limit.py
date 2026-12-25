@@ -514,5 +514,106 @@ async def fallback(input, ctx):
                                 worker.wait(timeout=5)
 
 
+
+class WorkerBusinessRefusalOriginTest(unittest.TestCase):
+    def test_only_ctx_reject_is_intentional_business_metadata(self):
+        """Ordinary exceptions must not accidentally opt into public appCode/msg."""
+        fixtures = {
+            "mjs": """
+let reads = 0;
+export function ordinary() {
+  throw Object.assign(new Error("synthetic-private-ordinary"), {
+    code: "WIRE.EXTENSION_REJECTED", appCode: "VALID"
+  });
+}
+export function copied(input, ctx) {
+  const original = ctx.reject("VALID", "public");
+  throw Object.assign(new Error("synthetic-private-copy"), {
+    code: original.code, appCode: original.appCode
+  });
+}
+export function getters() {
+  throw { code: "WIRE.EXTENSION_REJECTED",
+    get appCode() { reads++; return "VALID"; },
+    get message() { reads++; return "synthetic-private-getter"; } };
+}
+export function intentional(input, ctx) { throw ctx.reject("VALID", "한글😀"); }
+export function fallback(input, ctx) { throw ctx.reject("VALID"); }
+export function retry(input, ctx) { throw ctx.retryLater("wait", {afterMs: 2500}); }
+export function recovery() { return {reads}; }
+""",
+            "py": """
+reads = 0
+def ordinary(input, ctx):
+    error = RuntimeError("synthetic-private-ordinary")
+    error.code = "WIRE.EXTENSION_REJECTED"
+    error.app_code = "VALID"
+    error.message = "synthetic-private-ordinary"
+    raise error
+def copied(input, ctx):
+    original = ctx.reject("VALID", "public")
+    error = RuntimeError("synthetic-private-copy")
+    error.code = original.code
+    error.app_code = original.app_code
+    error.message = "synthetic-private-copy"
+    raise error
+class OrdinaryError(RuntimeError):
+    code = "WIRE.EXTENSION_REJECTED"
+    @property
+    def app_code(self):
+        global reads
+        reads += 1
+        return "VALID"
+    @property
+    def message(self):
+        global reads
+        reads += 1
+        return "synthetic-private-getter"
+def getters(input, ctx): raise OrdinaryError("synthetic-private-getter")
+def intentional(input, ctx): raise ctx.reject("VALID", "한글😀")
+def fallback(input, ctx): raise ctx.reject("VALID")
+def retry(input, ctx): raise ctx.retry_later("wait", after_ms=2500)
+def recovery(input, ctx): return {"reads": reads}
+""",
+        }
+        for lang, source in fixtures.items():
+            with self.subTest(lang=lang), tempfile.TemporaryDirectory(prefix="aip-worker-origin-") as directory:
+                Path(directory, f"probe.{lang}").write_text(source, encoding="utf-8")
+                bootstrap = (ROOT / "workers" / f"worker.{lang}").read_text(encoding="utf-8")
+                argv = (["node", "--input-type=module", "-e", bootstrap, "--", directory] if lang == "mjs"
+                        else [sys.executable, "-P", "-c", bootstrap, directory])
+                with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                      bufsize=0) as worker:
+                    def invoke(seq, name):
+                        frame = {"type":"invoke", "invoke":seq, "impl":f"probe.{name}", "input":{}, "token":"test"}
+                        worker.stdin.write((json.dumps(frame)+"\n").encode())
+                        worker.stdin.flush()
+                        self.assertTrue(select.select([worker.stdout], [], [], 5)[0], "worker reply timed out")
+                        return json.loads(worker.stdout.readline())
+
+                    try:
+                        for seq, name in enumerate(("ordinary", "copied", "getters"), start=1):
+                            with self.subTest(lang=lang, case=name):
+                                result = invoke(seq, name)
+                                self.assertEqual((result["type"], result["invoke"]), ("done", seq))
+                                self.assertEqual(result["error"]["code"], "WIRE.EXTENSION_ERROR")
+                                self.assertNotIn("appCode", result["error"])
+                                # Python's existing generic internal diagnostic may
+                                # retain ordinary text; this test is not public HTTP.
+                                if lang == "mjs":
+                                    self.assertNotIn("synthetic-private-", json.dumps(result))
+                        for seq, name, message in ((4,"intentional","한글😀"), (5,"fallback","VALID")):
+                            with self.subTest(lang=lang, case=name):
+                                self.assertEqual(invoke(seq, name), {"type":"done", "invoke":seq, "error":{
+                                    "code":"WIRE.EXTENSION_REJECTED", "appCode":"VALID", "message":message}})
+                        retry = invoke(6, "retry")
+                        self.assertEqual(retry["error"]["code"], "WIRE.RETRY_LATER")
+                        self.assertEqual(retry["error"]["afterMs"], 2500)
+                        self.assertEqual(invoke(7, "recovery"), {"type":"done", "invoke":7, "output":{"reads":0}})
+                    finally:
+                        worker.kill()
+                        worker.wait(timeout=5)
+
+
 if __name__ == "__main__":
     unittest.main()
