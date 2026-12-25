@@ -224,12 +224,26 @@ async fn run_job(engine: &Engine, plan: &Job, job: &Claimed) -> Result<(), Strin
     Ok(())
 }
 
+fn csv_formula_prefix(cell: &str) -> bool {
+    // These control prefixes need literal treatment even without punctuation.
+    // For formula detection only, look past whitespace/control and common
+    // invisible formatting marks; keep the original cell contents intact.
+    cell.starts_with(['\t', '\r', '\n'])
+        || cell
+            .trim_start_matches(|c: char| {
+                c.is_whitespace() || c.is_control() || matches!(c, '\u{feff}' | '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{2060}')
+            })
+            .starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠'])
+}
+
 fn csv_line(cells: &[String]) -> String {
     let mut out = cells
         .iter()
         .map(|c| {
-            // A cell that starts like a formula runs in Excel and Sheets when the export is opened; a leading quote keeps it text.
-            let c = if c.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{c}") } else { c.clone() };
+            // Prefix potentially formula-like cells before CSV escaping.
+            // This is conservative text neutralization, not a guarantee
+            // about every spreadsheet application's import settings.
+            let c = if csv_formula_prefix(c) { format!("'{c}") } else { c.clone() };
             if c.contains([',', '"', '\n', '\r']) { format!("\"{}\"", c.replace('"', "\"\"")) } else { c }
         })
         .collect::<Vec<_>>()
@@ -240,6 +254,25 @@ fn csv_line(cells: &[String]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn csv_formula_prefixes_after_leading_whitespace_and_format_marks() {
+        for text in [" =1+1", "  +1", " -1", " @A1", "\u{feff}=1+1", "\u{200b}=1+1", "＝1+1", "＋1", "－1", "＠A1"] {
+            assert_eq!(super::csv_line(&[text.into()]), format!("'{text}\r\n"));
+        }
+        assert_eq!(super::csv_line(&["\n=1+1".into()]), "\"'\n=1+1\"\r\n");
+        assert_eq!(super::csv_line(&["\t=1+1".into()]), "'\t=1+1\r\n");
+        assert_eq!(super::csv_line(&["\r=1+1".into()]), "\"'\r=1+1\"\r\n");
+    }
+
+    #[test]
+    fn csv_literal_text_quoting_and_existing_apostrophe_are_preserved() {
+        assert_eq!(
+            super::csv_line(&[" plain".into(), "'=1+1".into(), "".into(), "한글😀".into(), "abc=1".into(), "\u{feff}normal".into()]),
+            " plain,'=1+1,,한글😀,abc=1,\u{feff}normal\r\n"
+        );
+        assert_eq!(super::csv_line(&["a,b".into(), "a\"b".into(), "a\nb".into()]), "\"a,b\",\"a\"\"b\",\"a\nb\"\r\n");
+    }
+
     #[test]
     fn csv_quoting() {
         assert_eq!(super::csv_line(&["a".into(), "b,c".into(), "say \"hi\"".into()]), "a,\"b,c\",\"say \"\"hi\"\"\"\r\n");

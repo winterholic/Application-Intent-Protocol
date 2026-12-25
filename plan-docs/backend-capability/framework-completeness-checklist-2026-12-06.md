@@ -89,7 +89,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 
 - [ ] **SEC-01 [P0] 공개 count 가시성 [BLOCKED_DECISION]** — 현재 의도적 public count 계약과 row policy의 차이 검토; 명시 공개/호환 정책 대안. **수용:** 숨은 행 추론 및 caller filter 반례; 기존 공개 의미 변경 승인 필요.
 - [ ] **SEC-02 [P0] 테넌트 자동 격리 [IN_PROGRESS]** — 현재 명시적 predicate와 PoC를 대조; actor/tenant membership 및 활성 테넌트 모델 설계. **수용:** read/create/apply/bundle/compose/aggregate/job/extension/events 전 경로의 교차 tenant 공격 테스트.
-- [ ] **SEC-03 [P1] 재사용 RBAC/ABAC [IN_PROGRESS]** — 역할/권한/조직 membership의 반복 정책을 단일 정의로 재사용. **수용:** 역할 폐기·권한 변경·동일 정책 다중 경로 검증.
+- [x] **SEC-03 [P1] 재사용 RBAC/ABAC [DONE]** — 역할/권한/조직 membership의 반복 정책을 단일 정의로 재사용. **수용:** 역할 폐기·권한 변경·동일 정책 다중 경로 검증.
 - [x] **SEC-04 [P0] 참조·위임 권한 [DONE]** — SEC-11/13 정본과 연결; literal/delegated ref, internal 전이 grant. **수용:** 권한 없는 FK 주입, 복사된 값, 관계 경로 및 race 회귀.
 - [ ] **SEC-05 [P0] 재인가 원자성 [IN_PROGRESS]** — SEC-12/14/15 정본과 연결; snapshot/lease/결과 반환 경계 대안. **수용:** 권한 변경·token revoke·deploy 변경 중 조회/효과 실DB 동시 시험.
 - [ ] **SEC-06 [P1] API Key 및 기계 인증 [IN_PROGRESS]** — 기존 credential_auth와 IdP client credentials 지원 확인; key scope·rotation·revocation 필요성. **수용:** 키 유출 범위·만료·폐기·rate limit 및 기존 JWT 회귀.
@@ -1517,3 +1517,12 @@ G-01의 각 기존 ID별 최신 소스·테스트 SHA 재판정(26개 historical
 - 현재 detector patch는 코드 자동 치환이나 업무 source 변경을 하지 않는다. 일반 JS/TS whole-program effect 분석, 실제 배포된 원래/재사용 앱의 HTTP/cache/DB 동등성, 자동 safe rewrite 및 managed worker runtime은 이 행의 bounded source 수용과 별도다. J09는 기존 도구/후보 분류와 공식 지원 정책을 변경하지 않는다.
 
 **42/126 DONE (33.33%), 80 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+
+### 2026-12-25 SEC-03 실제 수용 판정 (existing reusable declared predicates)
+
+**SEC-03 DONE** — 원래 행의 기존 선언형 역할·속성·membership 정책 재사용, 역할 폐기와 권한 변경, 동일 정책 다중 경로 검증에 한정한다. [실제 직결 서비스·정책별 수용 근거](sec03-reusable-policy-native-2026-12-25.md). 기준 current main `97dd2915d2600af1030b7489b3b12490358ef9cd`의 세 정본 fixture SHA 재확인; 실제 native CLI `02b3f04ece3e9f94682b09e540eb7ba2bd8ecfbf`의 해당 서버 소스 호환 기록.
+- 실제 서명 JWT·PostgreSQL17.12 SaaS, Community, Teamdocs 세 원본 정의 59/59 및 실제 compiler 진단 8/8. 이름 있는 정책 reuse source count: workspace isAdmin8/canWrite5, Community isModerator4, Teamdocs isAdminOf13/isMember6 등. SQL operator-only fixture role 변경은 실제 신규 역할 API로 간주하지 않는다.
+- SaaS/Community 기존 JWT에서 DB role 변경으로 읽기/필드/수정/모더레이션 권한이 실제 변경되고 거절된 모든 업무 행의 SQL snapshot이 전과 같음; 권한 재부여 후 허용과 own-comment ABAC 분기를 검증. Teamdocs는 실제 선언된 Membership.promote와 Membership.leave로 동일 token의 공개/초안 문서와 internalNote 접근, direct annotate·share-create bundle 권한 획득 및 폐기, 마지막 거절의 DB 불변과 다른 공유 보존을 확인.
+- 범용 role registry, 자동 tenant scope, client-cache revocation, 모든 adapter/managed worker 또는 새 policy DSL/공식 지원의 확대는 이 범위가 아니다. 기존 107-row disposition과 formal support audit는 그대로 유지한다.
+
+**43/126 DONE (34.13%), 79 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
