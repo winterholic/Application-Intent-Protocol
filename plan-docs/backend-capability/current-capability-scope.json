@@ -1,11 +1,11 @@
 {
-  "base": "0847a4522ad636d79d047750b722f623b53ce24a",
-  "tree": "5b65d7e5ec5f92c1a05bcfd8cdda0841f0f3b2f2",
-  "source": "review-only scope sidecar; 107-row dispositions retained from eebed503cea0d0c0e705e2223def1820eaefd445; bounded refresh of actual OPS-05 acceptance and G-03 executable product/PoC classification guard; prospective canonical WBS accepted with its exact CHECK pin in the same change relative to the stated pre-change base/tree, not a new full runtime audit; narrowly refresh A11 bounded operator nullable-Int chunk and OPS pin for the independently verified OPS03 candidate 48acf59, retaining official support and WBS counts",
+  "base": "13b9d194cb0a0661db957925a7a6a491b889c42b",
+  "tree": "54ff81a471854fefe481aacacbdb36df2539533f",
+  "source": "review-only scope sidecar; 107-row dispositions retained from eebed503cea0d0c0e705e2223def1820eaefd445; retains bounded OPS05/G03/A11 operator-chunk refresh; prospective canonical SEC08 WBS acceptance exact CHECK pin at pre-change base/tree; bounded signed single real Keycloak direct PG session recovery plus source-compatible historical RC33 auth/JWKS evidence, not new full runtime audit or official support expansion",
   "sources": {
     "CHECK": {
       "path": "plan-docs/backend-capability/framework-completeness-checklist-2026-12-06.md",
-      "blob": "476cb6e62660d9fbfaec0925aa2edb9cee759f4b"
+      "blob": "0b909e3848a392ac3fcc93353ac9ba2ca9c2fa42"
     },
     "MATRIX": {
       "path": "plan-docs/backend-capability/capability-matrix.csv",
@@ -110,6 +110,10 @@
     "OPS05": {
       "path": "plan-docs/backend-capability/ops05-external-shared-uuid-native-2026-12-25.md",
       "blob": "830900d5ed96d8dd418b1e8a908741de0c7dbfb3"
+    },
+    "SEC08": {
+      "path": "plan-docs/backend-capability/sec08-real-keycloak-session-acceptance-2026-12-25.md",
+      "blob": "aba5d8725437072a888095c5d0a4854c5632e878"
     }
   },
   "rows": [
@@ -516,8 +520,8 @@
         "L2"
       ],
       "classification": "BOUNDED_EXECUTED",
-      "currentScope": "PG RS256/JWT, policy V08/13/19/24; MySQL JWT and auth store V29; Maria auth stores only",
-      "limitations": "No all real IdP accounts/session recovery",
+      "currentScope": "PG RS256/JWT, policy V08/13/19/24; MySQL JWT and auth store V29; Maria auth stores only; signed real Keycloak 26.2.5 direct PG session recovery (exact same-actor refresh/replay, revocation); historical RC33 bearer/JWKS rotation/TLS",
+      "limitations": "No all-provider or all-account/session matrix, full current worker/provider rerun, or formal support expansion",
       "adapters": {
         "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
         "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
@@ -539,7 +543,8 @@
         "SUP",
         "OPS",
         "SDK",
-        "MYSQL"
+        "MYSQL",
+        "SEC08"
       ],
       "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
     },
@@ -3342,8 +3347,8 @@
         "L4"
       ],
       "classification": "DOCUMENTED_PATH_NOT_COMPLETE_EXECUTION",
-      "currentScope": "External IdP PG; MySQL credential paths and actual auth store V29, Maria store",
-      "limitations": "No generic OTP/identity account lifecycle or real delivery acceptance",
+      "currentScope": "External IdP PG; MySQL credential paths and actual auth store V29, Maria store; bounded signed Keycloak direct PG account credential/session proof only",
+      "limitations": "No generic OTP/identity account lifecycle, broader real delivery acceptance or standalone login server",
       "adapters": {
         "postgres17": "DOCUMENTED_PG_PATH",
         "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
@@ -3359,7 +3364,8 @@
         "SUP",
         "OPS",
         "ME",
-        "MYSQL"
+        "MYSQL",
+        "SEC08"
       ],
       "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
     },

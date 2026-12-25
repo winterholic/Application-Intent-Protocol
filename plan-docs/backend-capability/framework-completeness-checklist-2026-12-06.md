@@ -94,7 +94,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [ ] **SEC-05 [P0] 재인가 원자성 [IN_PROGRESS]** — SEC-12/14/15 정본과 연결; snapshot/lease/결과 반환 경계 대안. **수용:** 권한 변경·token revoke·deploy 변경 중 조회/효과 실DB 동시 시험.
 - [ ] **SEC-06 [P1] API Key 및 기계 인증 [IN_PROGRESS]** — 기존 credential_auth와 IdP client credentials 지원 확인; key scope·rotation·revocation 필요성. **수용:** 키 유출 범위·만료·폐기·rate limit 및 기존 JWT 회귀.
 - [ ] **SEC-07 [P2] 관리자 대리·위임 접근 [IN_PROGRESS]** — PoC와 제품 차이, 제한된 delegation과 audit 모델. **수용:** actor/subject 구분·권한 상승 방지·만료 및 추적.
-- [ ] **SEC-08 [P1] 외부 IdP 호환 [IN_PROGRESS]** — 실계정 OIDC/JWT·issuer/JWKS rotation·audience 및 세션 복구. **수용:** 실 provider 또는 명시 fixture 증거, 실패 닫힘; 자체 로그인 서버는 목표 아님.
+- [x] **SEC-08 [P1] 외부 IdP 호환 [DONE]** — 실계정 OIDC/JWT·issuer/JWKS rotation·audience 및 세션 복구. **수용:** 실 provider 또는 명시 fixture 증거, 실패 닫힘; 자체 로그인 서버는 목표 아님.
 - [ ] **SEC-09 [P1] 저장 암호화 [IN_PROGRESS]** — 기존 aip-crypto/encryption 구현 재사용, 활성화 게이트와 key rotation 검증. **수용:** 암호화 필드 CRUD/검색/백업/재키/권한 및 실제 DB; 미지원 조합 명시.
 - [ ] **SEC-10 [P2] 비밀 관리 [IN_PROGRESS]** — env 외 secret provider/Vault/KMS 어댑터 검토. **수용:** worker 및 로그 비밀 노출 차단, rotation·provider 장애.
 - [ ] **SEC-11 [P1] 감사 범위 [IN_PROGRESS]** — 전이·확장·job·보상·관리자·외부 효과의 audit 연결. **수용:** 민감 값 redaction, actor/trace/key, rollback 후 허위 기록 방지.
@@ -1431,3 +1431,13 @@ FaceReview 실제 sessionClient module은 설치 SDK와 서비스에서 검증�
 - 고정 native CLI `0c3dfd233620aba511a70ff77fe3f419f25a2dde`, SHA256 `b3badba9b541d935a69f8701921bd026d9365e02bbf86a11d98f4faa69c9a77a`에서 실제 21/21 CLI 분기 검사 통과. Product .aip check, PoC .aipoc check, 양방향 교차 거부, default에서 PoC runtime/MySQL/MariaDB/broker init·serve 거부, 실제 catalog 및 TS/Python decimal/safe gen을 확인했다. 전체 비절단 소스 트리 비교와 17 관련 경로 핀으로 native 입력 동일성 확인; 이 실행은 DB 없이 이루어진 경계 검사이며 이전 실제 PG/SDK/worker 증거는 각각 제한적 범위로만 재사용한다.
 
 G-01의 각 기존 ID별 최신 소스·테스트 SHA 재판정(26개 historical raw evidence unlinked 포함), G-04 전체 문서 정합성, G-07 시나리오 연결·측정 매트릭스, 실제 runtime/provider/worker/릴리스 전체 수용은 별도 미완료다. 제품 지원 확대나 릴리스 승인 없음. **33/126 DONE (26.19%), 89 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+
+
+### 2026-12-25 SEC-08 실제 수용 판정 (외부 IdP 호환)
+
+**SEC-08 DONE** — 기존 실계정 OIDC/JWT·issuer/JWKS rotation·audience 및 세션 복구, fail-closed 조건을 변경하지 않고 독립 검토했다. 판정 기준 main `13b9d194cb0a0661db957925a7a6a491b889c42b`, [실제 서명 검증된 Keycloak 26.2.5·PostgreSQL17.12 direct session 증거](sec08-real-keycloak-session-acceptance-2026-12-25.md).
+- 실제 provider 28/28: TLS HTTPS, JWT issuer/audience·actor 식별, 다른 actor 및 잘못된 audience·issuer·refresh 거부, 첫 쓰기 커밋 후 응답 유실에서 실제 refresh token으로 같은 actor의 access token 갱신, 동일 key·raw request bytes replay, DB 성공 receipt 1개, token revoke 후 원본·갱신 token 모두 거부, 별도 actor 정상 동작.
+- [RC33 실제 deploy-checks 159420233197](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51580236477/job/159420233197): auth 45, TLS 16, HTTPS mock IdP 18, 실제 Keycloak 15, restart 없는 새 JWKS key 인식·폐기된 key 및 stale reload, TLS hostname/trust/redirect 실패 닫힘. 원본 실행 로그와 해당 31 source/test pins 및 93 native fixture pins 확인. 5275b079 이후 13b9d194의 operator backfill 신규 dispatch/모듈은 기존 serve/auth 경로를 수정하지 않는다. 최신 binary로 provider를 재실행했다고 주장하지 않는다.
+- 전체 worker fixture는 별도 실제 partial 실패(SERVER_CONFIG / bwrap NETLINK_ROUTE), 우회 없이 보존한다. 한정된 실제 IdP 수용 조건 충족이며 모든 provider/계정 수명·worker/adapter matrix 또는 자체 로그인 서버·범용 인증 서비스·공식 지원 확대를 뜻하지 않는다. RC33 전체 release gate 실패 및 별도 출시 조건은 유지한다.
+
+**34/126 DONE (26.98%), 88 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.

@@ -50,7 +50,8 @@ const expectedSourcePaths = Object.freeze({
   "NATIVE": "plan-docs/backend-capability/native-security-migration-batch-2026-12-24.md",
   "SEC04REVIEW": "plan-docs/backend-capability/sec04-bounded-reference-acceptance-2026-12-25.md",
   "MATRIX_MD": "plan-docs/backend-capability/capability-matrix.md",
-  "OPS05": "plan-docs/backend-capability/ops05-external-shared-uuid-native-2026-12-25.md"
+  "OPS05": "plan-docs/backend-capability/ops05-external-shared-uuid-native-2026-12-25.md",
+  "SEC08": "plan-docs/backend-capability/sec08-real-keycloak-session-acceptance-2026-12-25.md"
 });
 
 function canonicalRelativePath(path) {
