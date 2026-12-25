@@ -387,3 +387,45 @@ test("overwritten plaintext config credentials never reach packaging", async t =
   assert.equal(f.commands.length, 0, "ambiguous config is rejected before toolchain or build");
   assert.equal(existsSync(f.out), false);
 });
+
+const requiredRootCases = [
+  ["missing required direct dependency", {dependencies:{missing:"1.0.0"}}, {}],
+  ["missing required scoped dev dependency", {devDependencies:{"@fixture/test-tool":"2.0.0"}}, {}],
+  ["present direct lock entry without resolved version", {dependencies:{missing:"1.0.0"}}, {"node_modules/missing":{}}],
+  ["exact direct dependency version contradicts lock", {dependencies:{missing:"1.0.0"}}, {"node_modules/missing":{version:"2.0.0"}}],
+];
+
+for (const [label, declarations, lockedEntries] of requiredRootCases) test("required root lock rejects " + label, async t => {
+  const f = fixture(t);
+  f.put(join(f.app,"package.json"), JSON.stringify({name:"app-worker",version:"1.0.0",...declarations}));
+  f.put(join(f.app,"package-lock.json"), JSON.stringify({lockfileVersion:3,packages:{"":declarations,...lockedEntries}}));
+  await assert.rejects(build(f), e => e.code === "DEPENDENCY_UNLOCKED" && e.stage === "dependencies");
+  assert.equal(f.commands.some(c => c.stage === "engine-build"), false);
+  assert.equal(existsSync(f.out), false);
+});
+
+for (const [label, declarations, lockedEntries] of [
+  ["valid exact and scoped range entries", {dependencies:{core:"1.0.0","@fixture/child":"^2.0.0"}}, {"node_modules/core":{version:"1.0.0"},"node_modules/@fixture/child":{version:"2.3.0"}}],
+  ["optional override may lack local lock entry", {dependencies:{optional:"1.0.0"},optionalDependencies:{optional:"1.0.0"}}, {}],
+  ["optional peer and optional dependency may lack entries", {peerDependencies:{peer:"^1.0.0"},peerDependenciesMeta:{peer:{optional:true}},optionalDependencies:{optional:"1.0.0"}}, {}],
+  ["required npm alias resolves a concrete version", {dependencies:{alias:"npm:actual@1.0.0"}}, {"node_modules/alias":{name:"actual",version:"1.0.0"}}],
+]) test("required root lock accepts " + label, async t => {
+  const f = fixture(t);
+  f.put(join(f.app,"package.json"), JSON.stringify({name:"app-worker",version:"1.0.0",...declarations}));
+  f.put(join(f.app,"package-lock.json"), JSON.stringify({lockfileVersion:3,packages:{"":declarations,...lockedEntries}}));
+  assert.equal((await build(f)).ok, true);
+  verifySums(f.out,"SHA256SUMS");
+});
+
+test("required root lock accepts lockfile v2 exact version with build metadata", async t => {
+  const f = fixture(t);
+  const declarations = {devDependencies:{"@fixture/test-tool":"2.0.0"}};
+  f.put(join(f.app,"package.json"), JSON.stringify({name:"app-worker",version:"1.0.0",...declarations}));
+  f.put(join(f.app,"package-lock.json"), JSON.stringify({
+    lockfileVersion:2,
+    packages:{"":declarations,"node_modules/@fixture/test-tool":{version:"2.0.0+fixture"}},
+    dependencies:{"@fixture/test-tool":{version:"2.0.0+fixture"}},
+  }));
+  assert.equal((await build(f)).ok,true);
+  verifySums(f.out,"SHA256SUMS");
+});

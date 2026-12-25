@@ -135,6 +135,37 @@ function rejectLocalNodeDependencies(pkg, lock) {
   }
 }
 
+// Root declaration equality alone does not establish a lock: npm's packages map
+// must contain the real installed location for each required direct dependency.
+// Optional overrides may legitimately omit a lock entry, and peers/aliases/ranges
+// have npm-specific resolution semantics. Do not pretend to implement npm's full
+// semver or transitive resolver here.
+function validateRequiredDirectNodeLocks(pkg, lock) {
+  const dependencies = pkg.dependencies ?? {};
+  const devDependencies = pkg.devDependencies ?? {};
+  const optional = pkg.optionalDependencies ?? {};
+  const required = new Set([...Object.keys(dependencies), ...Object.keys(devDependencies)]);
+  const exactVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u;
+  const failUnlocked = () => fail("DEPENDENCY_UNLOCKED", "필수 직접 npm 의존성의 lockfile 패키지 항목 또는 고정 버전이 다릅니다", "dependencies");
+  for (const name of required) {
+    if (Object.hasOwn(optional, name)) continue;
+    const location = `node_modules/${name}`;
+    if (!Object.hasOwn(lock.packages, location)) failUnlocked();
+    const version = lock.packages[location].version;
+    if (typeof version !== "string" || !version.trim()) failUnlocked();
+    const specs = new Set([dependencies, devDependencies].filter(source => Object.hasOwn(source, name)).map(source => source[name]));
+    // An unambiguous literal X.Y.Z can be checked without a semver dependency.
+    // Semver build metadata does not change the version's precedence/equality.
+    if (specs.size === 1) {
+      const [spec] = specs;
+      if (exactVersion.test(spec)) {
+        const locked = version.match(/^([0-9]+\.[0-9]+\.[0-9]+)(?:\+[0-9A-Za-z.-]+)?$/u)?.[1];
+        if (locked !== spec) failUnlocked();
+      }
+    }
+  }
+}
+
 // Validate the same manifest-pinned bytes that the copy step will ship.
 // A lockfile that changes after manifest discovery cannot pass preflight
 // using temporary clean contents and then be restored before packaging.
@@ -171,6 +202,7 @@ async function validateDependencies(contract, appRoot, appReal) {
     } catch { fail("DEPENDENCY_FORMAT", "npm 의존성 JSON을 읽을 수 없습니다", "dependencies"); }
     validateNodeDependencyMetadata(pkg, lock);
     rejectLocalNodeDependencies(pkg, lock);
+    validateRequiredDirectNodeLocks(pkg, lock);
   }
   const python = contract.app.dependencies?.python;
   if (python) {
