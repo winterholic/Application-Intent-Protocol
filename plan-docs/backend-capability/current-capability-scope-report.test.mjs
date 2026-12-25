@@ -58,6 +58,7 @@ test("false MariaDB service or Python realtime claims are not silently accepted"
   assert.equal(h.sdk.Python,"QUERY_SSE_BOUNDED_NATIVE_CALLER_VALIDATOR");
   assert.ok(h.sourceRefs.includes("PYREADSSE"));
   assert.equal(joinReview(base,review).capabilities.find(r=>r.id==="H01").currentScopeReview.sdk.Python,"NO_QUERY_WEBSOCKET_HELPER");
+  assert.equal(joinReview(base,review).capabilities.find(r=>r.id==="H01").currentScopeReview.sdk.TypeScript,"QUERY_WS_BOUNDED_NATIVE_GENERATED_CLIENT");
   assert.equal(h.adapters.mysql84Feature,"EXCLUDED_PATH");
 });
 test("planner/tool or unverified rows cannot inflate actual runtime or SDK counts", () => {
@@ -67,7 +68,8 @@ test("planner/tool or unverified rows cannot inflate actual runtime or SDK count
     ["B10", r=>{r.adapters.mariadb114="MARIADB_11_4_STORE_OR_FENCE_ONLY";}],
     ["B06", r=>{r.sdk.TypeScript="ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT";}],
     ["J09", r=>{r.sdk.Python="ACTUAL_SDK_CACHE";}],
-    ["J09", r=>{r.sdk.Python="QUERY_SSE_BOUNDED_NATIVE_CALLER_VALIDATOR";}]
+    ["J09", r=>{r.sdk.Python="QUERY_SSE_BOUNDED_NATIVE_CALLER_VALIDATOR";}],
+    ["J09", r=>{r.sdk.TypeScript="QUERY_WS_BOUNDED_NATIVE_GENERATED_CLIENT";}]
   ]) {
     const v=fresh(); mutate(v.rows.find(r=>r.id===id));
     assert.throws(()=>joinReview(base,v),/Non-runtime disposition claims actual product execution/);
@@ -81,14 +83,14 @@ test("stale input blob fails before report join", async () => {
   await assert.rejects(()=>loadPinnedReport(file=>file===review.sources.MATRIX.path?Buffer.from("tampered"):read(file),review),/pin mismatch/);
 });
 
-test("all 35 exact source blobs are read, not only inputs to the old report", () => {
+test("all 36 exact source blobs are read, not only inputs to the old report", () => {
   const seen=[];
   const pins=readPinnedSources(file=>{seen.push(file);return read(file);},review);
-  assert.equal(pins.size,35);
+  assert.equal(pins.size,36);
   assert.deepEqual([...seen].sort(),Object.values(review.sources).map(s=>s.path).sort());
 });
 test("stale non-matrix support, limits, SDK, receipts and report fail closed", async () => {
-  for (const id of ["SUP","LIMIT","SDK","SEC09","REPORT","CHECK","OPS05","SEC08","DX07REVIEW","OPS03WINDOW","G01REVIEW","DX04REVIEW","G07REVIEW","PYREADSSE","OPS02REVIEW"]) {
+  for (const id of ["SUP","LIMIT","SDK","SEC09","REPORT","CHECK","OPS05","SEC08","DX07REVIEW","OPS03WINDOW","G01REVIEW","DX04REVIEW","G07REVIEW","PYREADSSE","OPS02REVIEW","TSQUERYWS"]) {
     const target=review.sources[id].path;
     await assert.rejects(()=>loadPinnedReport(path=>path===target?Buffer.concat([read(path),Buffer.from("\nchanged")]):read(path),review),error=>error.message==="Exact source pin mismatch: "+target);
   }

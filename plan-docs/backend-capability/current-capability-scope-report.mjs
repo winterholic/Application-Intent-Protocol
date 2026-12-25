@@ -10,7 +10,7 @@ const codes = {
   postgres17: new Set(["ACTUAL_PG17_BOUNDED_PATH","DOCUMENTED_PG_PATH","ENGINE_OR_PLANNER_ONLY","AUTHOR_LOCAL_NO_DB_CLAIM","EXCLUDED_SCOPE","NOT_ESTABLISHED"]),
   mysql84Feature: new Set(["MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL","MYSQL_FEATURE_DOCUMENTED_ONLY","EXCLUDED_PATH","NOT_ESTABLISHED"]),
   mariadb114: new Set(["MARIADB_11_4_STORE_OR_FENCE_ONLY","NO_MARIADB_SERVICE_CLAIM"]),
-  sdk: new Set(["ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT","DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E","ACTUAL_SDK_CACHE","NO_READ_CACHE","QUERY_SSE_DOCUMENTED","QUERY_SSE_BOUNDED_NATIVE_CALLER_VALIDATOR","NO_QUERY_SSE_OR_WS_HELPER","NO_QUERY_WEBSOCKET_HELPER","NO_SSE_OR_WEBSOCKET_HELPER","SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM","NO_GENERIC_SURFACE","NOT_ESTABLISHED"]),
+  sdk: new Set(["ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT","DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E","ACTUAL_SDK_CACHE","NO_READ_CACHE","QUERY_SSE_DOCUMENTED","QUERY_SSE_BOUNDED_NATIVE_CALLER_VALIDATOR","QUERY_WS_BOUNDED_NATIVE_GENERATED_CLIENT","NO_QUERY_SSE_OR_WS_HELPER","NO_QUERY_WEBSOCKET_HELPER","NO_SSE_OR_WEBSOCKET_HELPER","SERVER_OR_OPERATOR_PATH_NO_DIRECT_CLIENT_API_CLAIM","NO_GENERIC_SURFACE","NOT_ESTABLISHED"]),
 };
 const inc = (map,key) => { map[key] = (map[key] ?? 0) + 1; };
 const same = (a,b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
@@ -58,7 +58,8 @@ const expectedSourcePaths = Object.freeze({
   "DX04REVIEW": "plan-docs/backend-capability/dx04-operator-impact-advisory-2026-12-25.md",
   "G07REVIEW": "plan-docs/backend-capability/g07-scenario-measurement-2026-12-25.md",
   "PYREADSSE": "plan-docs/backend-capability/python-read-sse-native-2026-12-25.md",
-  "OPS02REVIEW": "plan-docs/backend-capability/ops02-author-format-compatibility-2026-12-25.md"
+  "OPS02REVIEW": "plan-docs/backend-capability/ops02-author-format-compatibility-2026-12-25.md",
+  "TSQUERYWS": "plan-docs/backend-capability/typescript-query-websocket-native-2026-12-25.md"
 });
 
 function canonicalRelativePath(path) {
@@ -160,7 +161,7 @@ export function joinReview(base, review) {
       const actualAdapter = [
         "ACTUAL_PG17_BOUNDED_PATH","MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL","MARIADB_11_4_STORE_OR_FENCE_ONLY"
       ].some(value=>Object.values(row.adapters).includes(value));
-      const actualSdk = ["ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT","ACTUAL_SDK_CACHE","QUERY_SSE_BOUNDED_NATIVE_CALLER_VALIDATOR"]
+      const actualSdk = ["ACTUAL_BOUNDED_GENERATED_OR_INSTALLED_CLIENT","ACTUAL_SDK_CACHE","QUERY_SSE_BOUNDED_NATIVE_CALLER_VALIDATOR","QUERY_WS_BOUNDED_NATIVE_GENERATED_CLIENT"]
         .some(value=>Object.values(row.sdk).includes(value));
       if (actualAdapter || actualSdk) throw new Error("Non-runtime disposition claims actual product execution: "+row.id);
     }

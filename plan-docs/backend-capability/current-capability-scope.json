@@ -1,7 +1,7 @@
 {
-  "base": "3bce9c5d5de10e2a77661a1c7b1c0de5fb17bd39",
-  "tree": "518abc4600748b7bce04f9afcc7a7f0d2d0803e8",
-  "source": "review-only scope sidecar; 107-row dispositions retained from eebed503cea0d0c0e705e2223def1820eaefd445; retains bounded OPS05/G03/A11 operator-chunk refresh; prospective canonical SEC08 WBS acceptance exact CHECK pin at pre-change base/tree; bounded signed single real Keycloak direct PG session recovery plus source-compatible historical RC33 auth/JWKS evidence, not new full runtime audit or official support expansion; G04 bounded product documentation consistency corrections refreshed SUP/LIMIT/SDK/INFRA pins only; no change to capability classifications, evidence or canonical WBS.; G04 final summary E8 and Python read-subscription precision, LIMIT/INFRA pins refreshed only; README clarified without changing formal policy.; G04 scoped canonical documentation-consistency acceptance, prospective exact CHECK pin at pre-change base/tree; no official support expansion or new runtime evidence.; G01 bounded actual two-agent author study and DX06 current detector receipt: J06/J09/J10 prose only; dispositions and official support unchanged.; scoped OPS03 actual physical old writer/new expanded API compatibility and large resumable chunk acceptance, prospective CHECK pin; no formal support or dual AIP contract promotion.; G01 exact 107 per-ID historical/current reconciliation and scoped acceptance, prospective canonical CHECK pin; all dispositions unchanged.; DX04 operator-only exact diff and PG plan structural advisory scoped acceptance, prospective CHECK pin; all classifications unchanged.; scoped scenario-linked reusable G07 measurement acceptance prospective CHECK pin; classifications and original V links unchanged.; bounded actual Python caller-validator read SSE (retained exact product path) and SDK/INFRA documentation refresh, no disposition/support/WBS change.; actual prior/current five author forms and declared ABI OPS02 scoped acceptance prospective CHECK pin, no official support or disposition change.",
+  "base": "6b9e533ae2760cce27388409a089aaf1c313ef2c",
+  "tree": "3b311bce3ba4633abaa399a64f5692908949085c",
+  "source": "review-only scope sidecar; 107-row dispositions retained from eebed503cea0d0c0e705e2223def1820eaefd445; retains bounded OPS05/G03/A11 operator-chunk refresh; prospective canonical SEC08 WBS acceptance exact CHECK pin at pre-change base/tree; bounded signed single real Keycloak direct PG session recovery plus source-compatible historical RC33 auth/JWKS evidence, not new full runtime audit or official support expansion; G04 bounded product documentation consistency corrections refreshed SUP/LIMIT/SDK/INFRA pins only; no change to capability classifications, evidence or canonical WBS.; G04 final summary E8 and Python read-subscription precision, LIMIT/INFRA pins refreshed only; README clarified without changing formal policy.; G04 scoped canonical documentation-consistency acceptance, prospective exact CHECK pin at pre-change base/tree; no official support expansion or new runtime evidence.; G01 bounded actual two-agent author study and DX06 current detector receipt: J06/J09/J10 prose only; dispositions and official support unchanged.; scoped OPS03 actual physical old writer/new expanded API compatibility and large resumable chunk acceptance, prospective CHECK pin; no formal support or dual AIP contract promotion.; G01 exact 107 per-ID historical/current reconciliation and scoped acceptance, prospective canonical CHECK pin; all dispositions unchanged.; DX04 operator-only exact diff and PG plan structural advisory scoped acceptance, prospective CHECK pin; all classifications unchanged.; scoped scenario-linked reusable G07 measurement acceptance prospective CHECK pin; classifications and original V links unchanged.; bounded actual Python caller-validator read SSE (retained exact product path) and SDK/INFRA documentation refresh, no disposition/support/WBS change.; actual prior/current five author forms and declared ABI OPS02 scoped acceptance prospective CHECK pin, no official support or disposition change.; bounded actual generated TypeScript query WebSocket, SSE explicit denial correction, SDK/INFRA refresh; no disposition/support/WBS change.",
   "sources": {
     "CHECK": {
       "path": "plan-docs/backend-capability/framework-completeness-checklist-2026-12-06.md",
@@ -33,7 +33,7 @@
     },
     "SDK": {
       "path": "product/SDK.md",
-      "blob": "7955bf4ff49d02c557f992d5e454c54d617c6f60"
+      "blob": "5f73a6ef33a78b9e3389bf914876baa3f7f204f0"
     },
     "ME": {
       "path": "product/MANAGED-EXECUTION.md",
@@ -41,7 +41,7 @@
     },
     "INFRA": {
       "path": "product/INFRASTRUCTURE.md",
-      "blob": "e2bd7fc74eb637a6372eaaec051c3d45b4991c82"
+      "blob": "a9684ee831ea3f99bb9cb74b60468d79a734850a"
     },
     "EXEC": {
       "path": "product/EXECUTION.md",
@@ -142,6 +142,10 @@
     "OPS02REVIEW": {
       "path": "plan-docs/backend-capability/ops02-author-format-compatibility-2026-12-25.md",
       "blob": "87cb95b49ba16dd69aebb2d94a1f9dd05349154a"
+    },
+    "TSQUERYWS": {
+      "path": "plan-docs/backend-capability/typescript-query-websocket-native-2026-12-25.md",
+      "blob": "e8d2d26d79e357fd6858d19e66aae7c2f69815ab"
     }
   },
   "rows": [
@@ -2405,15 +2409,15 @@
         "L1"
       ],
       "classification": "BOUNDED_EXECUTED",
-      "currentScope": "PG SSE V19/V35; MySQL SSE/WS unsupported; actual bounded Python read SSE against retained exact PG product path",
-      "limitations": "Not arbitrary request/response streaming; Python bounded query-read SSE only, not query WS",
+      "currentScope": "PG SSE V19/V35; MySQL SSE/WS unsupported; actual bounded Python read SSE against retained exact PG product path; actual bounded TypeScript generated query WebSocket against retained exact PG product path",
+      "limitations": "Not arbitrary request/response streaming; bounded TS query SSE/WS and Python read SSE only",
       "adapters": {
         "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
         "mysql84Feature": "EXCLUDED_PATH",
         "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
       },
       "sdk": {
-        "TypeScript": "QUERY_SSE_DOCUMENTED",
+        "TypeScript": "QUERY_WS_BOUNDED_NATIVE_GENERATED_CLIENT",
         "Python": "QUERY_SSE_BOUNDED_NATIVE_CALLER_VALIDATOR"
       },
       "ledgerEvidenceIds": [
@@ -2425,7 +2429,8 @@
         "INFRA",
         "SDK",
         "MYSQL",
-        "PYREADSSE"
+        "PYREADSSE",
+        "TSQUERYWS"
       ],
       "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
     },
@@ -2533,15 +2538,15 @@
         "L1"
       ],
       "classification": "BOUNDED_EXECUTED",
-      "currentScope": "PG V19 WS auth and V35 snapshots/events",
-      "limitations": "Python no WebSocket helper, TS query WS helper absent; no arbitrary messaging. Python query SSE is separate H02.",
+      "currentScope": "PG V19 WS auth and V35 snapshots/events; actual bounded TypeScript generated query WebSocket against retained exact PG product path",
+      "limitations": "Python no WebSocket helper; actual TS read query WS, no arbitrary messaging or event resume. Python query SSE is separate H02.",
       "adapters": {
         "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
         "mysql84Feature": "EXCLUDED_PATH",
         "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
       },
       "sdk": {
-        "TypeScript": "NO_QUERY_WEBSOCKET_HELPER",
+        "TypeScript": "QUERY_WS_BOUNDED_NATIVE_GENERATED_CLIENT",
         "Python": "NO_QUERY_WEBSOCKET_HELPER"
       },
       "ledgerEvidenceIds": [
@@ -2553,7 +2558,8 @@
         "ME",
         "INFRA",
         "MYSQL",
-        "PYREADSSE"
+        "PYREADSSE",
+        "TSQUERYWS"
       ],
       "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
     },
@@ -2564,7 +2570,7 @@
         "L1"
       ],
       "classification": "BOUNDED_EXECUTED",
-      "currentScope": "PG V19 SSE and V35 data/event changes; actual bounded Python read SSE against retained exact PG product path",
+      "currentScope": "PG V19 SSE and V35 data/event changes; actual bounded Python read SSE against retained exact PG product path; actual TS SSE HTTP200 explicit refusal normalization",
       "limitations": "No automatic retry/cursor resume; Python caller-validator only, no query WS or full latest release parity",
       "adapters": {
         "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
@@ -2584,7 +2590,8 @@
         "ME",
         "INFRA",
         "MYSQL",
-        "PYREADSSE"
+        "PYREADSSE",
+        "TSQUERYWS"
       ],
       "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
     },
@@ -2624,15 +2631,15 @@
         "L2"
       ],
       "classification": "BOUNDED_EXECUTED",
-      "currentScope": "PG V35 snapshot then changed result, hidden/identical suppressed; actual bounded Python read SSE against retained exact PG product path",
-      "limitations": "Not CDC; TypeScript and bounded actual Python query snapshot/changed only",
+      "currentScope": "PG V35 snapshot then changed result, hidden/identical suppressed; actual bounded Python read SSE against retained exact PG product path; actual bounded TypeScript generated query WebSocket against retained exact PG product path",
+      "limitations": "Not CDC; generated TS query WS and documented query SSE, bounded actual Python query SSE snapshot/changed only",
       "adapters": {
         "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
         "mysql84Feature": "EXCLUDED_PATH",
         "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
       },
       "sdk": {
-        "TypeScript": "QUERY_SSE_DOCUMENTED",
+        "TypeScript": "QUERY_WS_BOUNDED_NATIVE_GENERATED_CLIENT",
         "Python": "QUERY_SSE_BOUNDED_NATIVE_CALLER_VALIDATOR"
       },
       "ledgerEvidenceIds": [
@@ -2644,7 +2651,8 @@
         "ME",
         "INFRA",
         "MYSQL",
-        "PYREADSSE"
+        "PYREADSSE",
+        "TSQUERYWS"
       ],
       "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
     },
@@ -2655,15 +2663,15 @@
         "L1"
       ],
       "classification": "BOUNDED_EXECUTED",
-      "currentScope": "PG V35 auth and invalid subscriptions; actual bounded Python read SSE against retained exact PG product path",
-      "limitations": "TS cancel API documented; Python synchronous cooperative cancel and fresh reopen actual, not full automatic reconnect or WS",
+      "currentScope": "PG V35 auth and invalid subscriptions; actual bounded Python read SSE against retained exact PG product path; actual bounded TypeScript generated query WebSocket against retained exact PG product path",
+      "limitations": "TS query WS scoped cancel/fresh reopen actual; Python synchronous cooperative SSE cancel/reopen actual, no automated reconnect or Python WS",
       "adapters": {
         "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
         "mysql84Feature": "EXCLUDED_PATH",
         "mariadb114": "NO_MARIADB_SERVICE_CLAIM"
       },
       "sdk": {
-        "TypeScript": "QUERY_SSE_DOCUMENTED",
+        "TypeScript": "QUERY_WS_BOUNDED_NATIVE_GENERATED_CLIENT",
         "Python": "QUERY_SSE_BOUNDED_NATIVE_CALLER_VALIDATOR"
       },
       "ledgerEvidenceIds": [
@@ -2675,7 +2683,8 @@
         "ME",
         "INFRA",
         "MYSQL",
-        "PYREADSSE"
+        "PYREADSSE",
+        "TSQUERYWS"
       ],
       "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
     },

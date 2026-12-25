@@ -31,6 +31,7 @@ export const connect: typeof connectTypedExtensions = (base, token, binding, fet
   connectTypedExtensions(base, token, binding, declareSdk(fetchImpl));
 export { createInfrastructureClient, readSse } from "../../spikes/spike-v6-transport/client/infrastructure.ts";
 export { connectEventWebSocket } from "../../spikes/spike-v6-transport/client/websocket.ts";
+export type { ReadWebSocketOptions } from "../../spikes/spike-v6-transport/client/query-websocket.ts";
 export { createRagClient } from "../../spikes/spike-v6-transport/client/rag.ts";
 export type { RagCitation, RagHit, RagAnswer, RagSearchOptions } from "../../spikes/spike-v6-transport/client/rag.ts";
 export type { BrowserEventSocket, BrowserEventSocketOptions, EventSubscription, RealtimeEvent } from "../../spikes/spike-v6-transport/client/websocket.ts";

@@ -25,6 +25,32 @@ const client = connect("https://api.example.com", accessToken, contract);
 
 전체 설명은 저장소의 `product/SDK.md`를 보십시오.
 
+## 실험적 query WebSocket 읽기 구독
+
+기존 query SSE와 별개로 SDK의 `subscribeReadWebSocket`은 브라우저의 기존 인증
+frame과 query 구독을 사용하며 생성 row descriptor를 재사용합니다.
+
+```ts
+const controller = new AbortController();
+try {
+  for await (const update of client.subscribeReadWebSocket(
+    { read: "Event", select: ["id", "title"] }, { signal: controller.signal },
+  )) {
+    render(update.rows); // snapshot/changed 모두 전체 결과로 교체
+  }
+} finally {
+  controller.abort(); // 대기 중인 연결/다음 frame도 종료
+}
+```
+
+인증/만료·세션 변경·계약·권한 오류는 실패로 전달하며 새 연결은 새 snapshot입니다.
+이벤트 cursor resume, 자동 재연결, 임의 송신이나 원본 socket API는 제공하지 않습니다.
+대기 중 iterator는 signal로 취소하고, 유휴 iterator는 return()으로 닫을 수 있습니다.
+브라우저 WebSocket의 Origin은 운영 서버 설정에 따라 허용되어야 합니다.
+고정 기존 서버 PostgreSQL17.12 및 native Node24 WebSocket/Origin loopback,
+브라우저형 mock과 portable SDK 시험을 검증했습니다. 실제 브라우저 실행 및
+최신 전체 서버 재빌드와 정식 지원 판정은 별도입니다.
+
 ## 호환
 
 이 패키지가 말하는 protocol은 `package.json`의 `aip.protocol` 필드에 있습니다. 엔진, SDK, protocol 버전의 대응은 저장소의 `COMPATIBILITY.md`가 정본입니다.

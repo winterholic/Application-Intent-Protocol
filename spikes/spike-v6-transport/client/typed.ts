@@ -1,5 +1,6 @@
 import { connect, isIdWire, validResultId, validTime, validDecimal, validScalar, validateRecord, type ApplyOptions } from "./transport.ts";
 import { createJobsClient } from "./jobs.ts";
+import type { ReadWebSocketOptions } from "./query-websocket.ts";
 import { createInfrastructureClient } from "./infrastructure.ts";
 import { createRagClient } from "./rag.ts";
 import { encodeRequestJson, freezeDataTree, snapshotJsonValue } from "./json-validation.ts";
@@ -220,6 +221,20 @@ function typedClient<C extends ContractShape<C>>(base: string, token: string | n
       readonly rows: readonly DeepReadonly<Row<C, R, S>>[];
     }, void, unknown> {
       return client.subscribeRead(query, signal) as AsyncGenerator<{
+        readonly type: "snapshot" | "changed";
+        readonly rows: readonly DeepReadonly<Row<C, R, S>>[];
+      }, void, unknown>;
+    },
+    subscribeReadWebSocket<R extends Root<C>, const S extends readonly SelectItem<C, R>[]>(query: {
+      readonly read: R;
+      readonly select: S & CheckSel<S>;
+      readonly sort?: readonly SortItem<C, R>[];
+      readonly limit?: number;
+    } & OffsetOpt<C, R> & CursorOpt<C, R> & FilterOpt<C, R>, options?: ReadWebSocketOptions): AsyncGenerator<{
+      readonly type: "snapshot" | "changed";
+      readonly rows: readonly DeepReadonly<Row<C, R, S>>[];
+    }, void, unknown> {
+      return client.subscribeReadWebSocket(query, options) as AsyncGenerator<{
         readonly type: "snapshot" | "changed";
         readonly rows: readonly DeepReadonly<Row<C, R, S>>[];
       }, void, unknown>;

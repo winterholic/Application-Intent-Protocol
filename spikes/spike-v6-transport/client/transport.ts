@@ -7,6 +7,7 @@ const TERMINAL_JOB_STATES = new Set(["SUCCEEDED", "FAILED", "CANCELLED"]);
 import { createCache, ScopeChanged } from "../../spike-v5-sdk/sdk/cache.ts";
 import type { IdWireKind, ScalarDescriptor } from "../../spike-v5-sdk/sdk/generic.ts";
 import { readSse } from "./infrastructure.ts";
+import { querySocketUrl, readQueryWebSocket, type ReadWebSocketOptions } from "./query-websocket.ts";
 import { encodeRequestJson, freezeDataTree, unicodeScalarText, validJson } from "./json-validation.ts";
 import { failure, rememberRequestId, requestIdOf, retryOf, type RetryGuidance } from "./request-id.ts";
 
@@ -813,7 +814,12 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
             void response.body?.cancel().catch(() => {});
             controller.signal.throwIfAborted();
           }
-          if (!response.ok) {
+          // AIP admission errors are ordinary explicit false JSON
+          // envelopes, including HTTP 200. JSON success cannot be a read
+          // subscription and remains a protocol error. Other media still
+          // pass through the existing strict SSE parser.
+          const media = (response.headers.get("content-type") ?? "").split(";", 1)[0].trim().toLowerCase();
+          if (!response.ok || media === "application/json" || media.endsWith("+json")) {
             const rejected = await readJsonBounded(response, maxResponseBytes, controller.signal);
             rememberRequestId(rejected, response);
             controller.signal.throwIfAborted();
@@ -845,6 +851,77 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
         } catch (cause) {
           // A previous session's canceled stream must not invalidate the new
           // session's cache. Other terminal stream errors are not fresh data.
+          if (subscriptionGeneration === generation && !controller.signal.aborted) cache.invalidate();
+          throw cause;
+        } finally {
+          scope.removeEventListener("abort", cancelScope);
+          signal?.removeEventListener("abort", cancelCaller);
+          controller.abort();
+        }
+      })();
+    },
+    /** One browser query WebSocket: generated rows, fresh snapshots, no event cursor. */
+    subscribeReadWebSocket(query: unknown, options: ReadWebSocketOptions = {}): AsyncGenerator<{
+      readonly type: "snapshot" | "changed"; readonly rows: readonly unknown[];
+    }, void, unknown> {
+      const snapshot = JSON.parse(encodeRequest(query));
+      if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot) ||
+          typeof snapshot.read !== "string" || !Array.isArray(snapshot.select)) {
+        throw failure("WIRE.BAD_VALUE", "Query WebSocket requires a read selection");
+      }
+      if (!options || typeof options !== "object") throw failure("WIRE.BAD_VALUE", "Invalid query WebSocket options");
+      const signal = options.signal;
+      const Constructor = options.WebSocket ?? globalThis.WebSocket;
+      const authTimeoutMs = options.authTimeoutMs ?? 5_000;
+      const scope = streamScope.signal;
+      const subscriptionGeneration = generation;
+      const credential = token;
+      const url = querySocketUrl(base);
+      return (async function* () {
+        if (!expectedFingerprint || !validateRead) throw failure("CLIENT.PROTOCOL_ERROR", "Query WebSocket requires a generated contract");
+        if (credential === null) throw failure("WIRE.UNAUTHENTICATED", "Query WebSocket requires an authenticated principal");
+        if (credential.length > 4096 || /[\s\p{Cc}\uD800-\uDFFF]/u.test(credential)) {
+          throw failure("WIRE.BAD_VALUE", "Invalid query WebSocket token");
+        }
+        if (new TextEncoder().encode(JSON.stringify({ type: "subscribe", query: snapshot, contractFingerprint: expectedFingerprint })).byteLength > 16 * 1024) {
+          throw failure("WIRE.PAYLOAD_TOO_LARGE", "Query WebSocket subscription exceeds the wire limit");
+        }
+        if (typeof Constructor !== "function") throw failure("WIRE.NOT_AVAILABLE", "WebSocket unavailable");
+        if (!Number.isSafeInteger(authTimeoutMs) || authTimeoutMs < 100 || authTimeoutMs > 30_000) {
+          throw failure("WIRE.BAD_VALUE", "Invalid query WebSocket authentication timeout");
+        }
+        const controller = new AbortController();
+        const cancelScope = () => controller.abort(scope.reason);
+        const cancelCaller = () => controller.abort(signal?.reason);
+        scope.addEventListener("abort", cancelScope, { once: true });
+        signal?.addEventListener("abort", cancelCaller, { once: true });
+        if (scope.aborted) cancelScope();
+        if (signal?.aborted) cancelCaller();
+        try {
+          controller.signal.throwIfAborted();
+          const actor = await waitForSignal(ensurePrincipal(), controller.signal);
+          controller.signal.throwIfAborted();
+          // An old principal cache is not a new token lifetime. Ask the
+          // server for a fresh bound session and match the existing actor.
+          const started = Date.now();
+          const session = await postWithToken("/session", {}, credential, {}, controller.signal);
+          controller.signal.throwIfAborted();
+          if (session?.ok === false && typeof session.code === "string") throw failure(session.code, session.code, session);
+          const remaining = session?.remainingMs;
+          const expiry = started + Math.floor(remaining);
+          if (session?.ok !== true || !canonicalActor(session?.principal?.actorId) ||
+              !Number.isFinite(remaining) || remaining <= 0 || !Number.isSafeInteger(expiry)) {
+            throw failure("CLIENT.PROTOCOL_ERROR", "Invalid query WebSocket session", session);
+          }
+          if (session.principal.actorId !== actor) throw failure("WIRE.UNAUTHENTICATED", "Query WebSocket principal changed", session);
+          for await (const update of readQueryWebSocket(url, credential, expiry, expectedFingerprint, snapshot,
+            controller.signal, Constructor, authTimeoutMs, rows => validateRead(snapshot, rows))) {
+            controller.signal.throwIfAborted();
+            cache.invalidate();
+            yield freezeDataTree({ type: update.type, rows: update.rows });
+          }
+          controller.signal.throwIfAborted();
+        } catch (cause) {
           if (subscriptionGeneration === generation && !controller.signal.aborted) cache.invalidate();
           throw cause;
         } finally {

@@ -154,6 +154,7 @@ const fetchMock = async (url, init) => {
   return new Response(JSON.stringify({ ok: true, rows: [{ id: "1", title: "cached" }], deps: ["Event"], maxAgeMs: 5_000, contractFingerprint: fingerprint }), { status: 200 });
 };
 const client = connect("http://aip.test", "production-access-token", binding, fetchMock);
+assert.equal(typeof client.subscribeReadWebSocket, "function");
 assert.deepEqual(await client.session(), { actorId: "17" });
 const query = { read: "Event", select: ["id", "title"] };
 const first = await client.read(query);
@@ -208,6 +209,17 @@ void invalidRetry;
 async function check() {
   const result = await client.read({ read: "Event", select: ["title"] as const });
   const title: string = result.rows[0].title;
+  for await (const update of client.subscribeReadWebSocket({ read: "Event", select: ["title"] as const })) {
+    const wsTitle: string = update.rows[0].title;
+    void wsTitle;
+    // @ts-expect-error query WS row shape excludes unselected fields
+    void update.rows[0].id;
+    // @ts-expect-error query WS result is deeply readonly
+    update.rows[0].title = "mutate";
+    break;
+  }
+  // @ts-expect-error query WS selection excludes hidden fields
+  client.subscribeReadWebSocket({ read: "Event", select: ["hidden"] as const });
   const many = await client.read({ read: "Event", select: ["id", { comments: { select: ["body"], limit: 2 } }], offset: 20 });
   await client.read({ read: "Event", select: ["id"], after: { id: "1" } });
   await client.read({ read: "Event", select: ["id"], sort: [{ field: "id" }], after: { id: "1" } });
