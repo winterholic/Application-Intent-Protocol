@@ -78,3 +78,7 @@ pub fn digest(v: &Value) -> String {
     let s = serde_json::to_string(v).unwrap();
     Sha256::digest(s.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
+
+// Prospective SEC-02 private validation only. No production parser, facts or admission change.
+#[cfg(test)]
+mod tenant_model;
