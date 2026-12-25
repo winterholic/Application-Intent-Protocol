@@ -1,0 +1,68 @@
+actor User
+predicate isAdmin(a: User) = a.role in ("ADMIN", "SUPER_ADMIN") and a.is_deleted = false
+predicate active(a: User) = a.is_deleted = false
+access activeUserOrGuest(a: User) = true
+resource User {
+ fields { id: Uuid; name: Text(1..50); role: Text(1..20); is_deleted: Bool? }
+ rows read when (id = actor and active(actor)) or isAdmin(actor)
+ expose read { select id,name,role; filter id.eq; sort id; budget { rows 100; depth 1; cost 1000; deadline 2s } }
+}
+resource Video {
+ fields { id: Uuid; title: Text(1..255); is_deleted: Bool?; updated_at: Time default database }
+ rows read when is_deleted = false and (actor = null or active(actor))
+ transition remove { allow isAdmin(actor); from true; to is_deleted = true, updated_at = now; repeat unchanged }
+ expose apply remove { target id; bulk maxRows 1 }
+ expose read { select id,title,likeCount; filter id.eq; sort id; budget { rows 100; depth 1; cost 1000; deadline 2s } }
+  aggregate likeCount: Int {
+    source VideoLike
+    sourceAccess activeUserOrGuest(actor)
+    groupKey video
+    callerFilter none
+    rowOutput none
+    release count
+  }
+}
+resource VideoLike {
+  fields { id: Uuid; video: Video; user: User; created_at: Time default database }
+  rows read when user = actor and active(actor)
+  expose create {
+    fields video, user
+    allow user = actor and active(actor) and video.is_deleted = false
+  }
+  transition remove {
+    allow user = actor and active(actor)
+    from true
+    delete
+  }
+  expose apply remove { target id; bulk maxRows 1 }
+  expose read {
+    select id, video, user, created_at
+    refIds video, user
+    filter video.eq
+    sort created_at, id
+    budget { rows 100; depth 1; cost 1000; deadline 2s; offset 100000 }
+  }
+}
+
+resource VideoBookmark {
+  fields { id: Uuid; video: Video; user: User; created_at: Time default database }
+  rows read when user = actor and active(actor)
+  expose create {
+    fields video, user
+    allow user = actor and active(actor) and video.is_deleted = false
+  }
+  transition remove {
+    allow user = actor and active(actor)
+    from true
+    delete
+  }
+  expose apply remove { target id; bulk maxRows 1 }
+  expose read {
+    select id, video, user, created_at
+    refIds video, user
+    filter video.eq, video.in
+    sort created_at, id
+    budget { rows 100; depth 1; cost 1000; deadline 2s; offset 100000 }
+  }
+}
+
