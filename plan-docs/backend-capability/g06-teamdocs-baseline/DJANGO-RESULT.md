@@ -1,0 +1,15 @@
+# G06 Teamdocs Django ORM actual 84-case reference
+Exact unchanged common Teamdocs contract.py blob2b6c3ea802283e854e9b42197814de55950487f9, cases.json blob2562cae19a6cb6c2431fe54b22ed228180145b05. Native canonical review basis3af20bff90e8e179f794501f7a6ae7682d868e06 pins teamdocs.aip9fd5c875f444f7fb0212f055f1b25dfd3151c0ce, scenario.ts d50b7b88a96480d75ab14d87b27245ed27cf79dc, seed.sql57d896b20fb02d58a5e1cb5f57ceb3c4a8fabf9a. Existing exact normalized FastAPI84/84 libfile_013692c3000481919dfc0fb96b4fc2c3. Native AIP canonical strict RED reproduced and scenario-only resource-discriminant candidate green (strict + D1–D10 actual PG17.12, 5/5 full business table final rows) in libfile_55d4397ca51c8191a84a6f2f8927e973; distinct denominator and candidate fixture evidence, not native 84-case run. 
+Actual Django5.2.20 LTS (Python3.12.16, SQLite3.55.0), same exact prior SaaS & Community wheel hashes incl asgiref3.14.0/sqlparse0.6.1. Standard authorized PyPI registry returned initial timeout and retried normally; hash-locked install and pip check succeeded. Guarded separate /tmp tmpfs disposable venv, workspace≥1.5GiB/tmpfs≥2GiB, actual memory available ~9GB, no global/project dependency changes. Temporary venv auto removed.
+Actual Django Client in-process HTTP, independent ORM models and QuerySets for organization membership, role, owner/share checks, F conditional optimistic updates, aggregate editor count, Case email mask, transactions atomic; SQLite IMMEDIATE, quoted grant field and foreign keys/unique constraints. 84/84 unchanged HTTP status+JSON+exact complete ordered DB table state from raw SQL, PRAGMA FK=1 and foreign_key_check empty, omission guard. 2/2 actual unittest methods, 0 failures/skips. No changed expected values or cases, first actual run green.
+Coverage D1–D10 same normalized corpus: per-org membership visibility, admin/owner distinctions, draft/publish/unpublish, unrelated org restrictions, VIEW/EDIT/revoke, stale version, internalNote and email masking/annotation, relation vs total editor count, membership leave and owner remove preserve stored shares but revoke permissions, other org authority retained, downgrade preserves read and denies write. Explicit synthetic trusted actor map and app policy checks; not claims these policies are inherent Django. 
+Primary docs verified same Django5.2 LTS:
+- https://docs.djangoproject.com/en/5.2/topics/db/transactions/
+- https://docs.djangoproject.com/en/5.2/ref/models/expressions/
+- https://docs.djangoproject.com/en/5.2/ref/models/querysets/
+- https://docs.djangoproject.com/en/5.2/topics/testing/tools/
+Not full AIP wire/integrated SDK, no production/real auth, network or PG concurrency/crash equivalence, no performance/LOC, no all-framework actual Teamdocs (Nest and Spring NOT_RUN). G06 remains IN_PROGRESS.
+Reproduce in disposable venv:
+ python3 -m venv .venv
+ .venv/bin/python -m pip install --only-binary=:all: --require-hashes -r ../g06-saas-baseline/django-lts/requirements.hashes
+ .venv/bin/python -B test_django_teamdocs.py

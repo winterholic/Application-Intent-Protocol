@@ -38,6 +38,51 @@ def _dict(node):
     return dict(zip(keys, node.values))
 
 
+_NESTED_SCOPE = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+
+
+def _body_nodes(fn):
+    """Do not attribute nested lexical bodies or function defaults to their containing worker."""
+    pending = list(reversed(fn.body))
+    while pending:
+        node = pending.pop()
+        if isinstance(node, _NESTED_SCOPE):
+            continue
+        yield node
+        pending.extend(reversed(list(ast.iter_child_nodes(node))))
+
+
+def _context_escapes(fn, nodes):
+    """Known direct call shapes only. Any other ctx use is candidate-unsafe.
+
+    This is not call-graph resolution. In particular, a helper named _read_all
+    may still have a hidden implementation; its recognition is a syntax label.
+    """
+    parents = {child: parent for parent in nodes for child in ast.iter_child_nodes(parent)}
+    for node in nodes:
+        if not isinstance(node, ast.Name) or node.id != "ctx":
+            continue
+        if not isinstance(node.ctx, ast.Load):
+            return True
+        outer = node
+        while isinstance(parents.get(outer), ast.Attribute):
+            outer = parents[outer]
+        parent = parents.get(outer)
+        if isinstance(parent, ast.Call):
+            if parent.func is outer and _name(outer) in ("ctx.data.read", "ctx.reject"):
+                continue
+            if outer is node and parent.args and parent.args[0] is node and _name(parent.func).split(".")[-1] == "_read_all":
+                continue
+        return True
+    # Nested helpers closing over ctx may be invoked indirectly. Refuse a
+    # candidate in the parent instead of pretending its effect scope is known.
+    for nested in ast.walk(fn):
+        if nested is not fn and isinstance(nested, _NESTED_SCOPE):
+            if any(isinstance(n, ast.Name) and n.id == "ctx" for n in ast.walk(nested)):
+                return True
+    return False
+
+
 def scan_source(path, source):
     tree = ast.parse(source, filename=path)
     candidates, excluded = [], []
@@ -46,7 +91,8 @@ def scan_source(path, source):
     for fn in tree.body:
         if not isinstance(fn, ast.AsyncFunctionDef):
             continue
-        calls = [node for node in ast.walk(fn) if isinstance(node, ast.Call)]
+        nodes = list(_body_nodes(fn))
+        calls = [node for node in nodes if isinstance(node, ast.Call)]
         # Never recommend a projection extraction from mixed-effect code. The
         # retained labels are names only (no input/payload/secret values).
         operations = sorted({name for call in calls if (name := _name(call.func)).startswith("ctx.")})
@@ -55,6 +101,7 @@ def scan_source(path, source):
             excluded.append({"path": path, "function": fn.name, "operations": effects,
                              "reason": "mixed-or-unknown-context-effects"})
             continue
+        found = []
         for call in calls:
             if _name(call.func).split(".")[-1] != "_read_all" or len(call.args) != 2:
                 continue
@@ -83,11 +130,16 @@ def scan_source(path, source):
             sort = query["sort"]
             # Report the expression rather than presuming identical symbolic
             # names from different modules resolve to identical values.
-            candidates.append({"path": path, "function": fn.name, "line": call.lineno,
+            found.append({"path": path, "function": fn.name, "line": call.lineno,
                                "read": read, "fields": fields,
                                "cursor": True, "sortExpression": ast.unparse(sort),
                                "capExpression": ast.unparse(cap),
                                "kind": "candidate-only"})
+        if found and _context_escapes(fn, nodes):
+            excluded.append({"path": path, "function": fn.name, "operations": [],
+                             "reason": "unresolved-context-use"})
+        else:
+            candidates.extend(found)
     return candidates, excluded
 
 

@@ -187,7 +187,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [x] **DX-03 [P1] 실행 설명 [DONE]** — 기존 explain-read에 aggregate/write/compose/job 설명을 단계적으로 확장. **수용:** 정적 설명과 실제 실행 분리, 비밀/SQL parameter 미노출.
 - [x] **DX-04 [P1] 변경 영향 분석 [DONE]** — 기존 diff resourceDetails에 SDK/DDL/호환·정책 영향 평가 연계. **수용:** additive/breaking/unknown 구분, 실제 migration 계획과 비교.
 - [x] **DX-05 [P1] 실행 전 검증 [DONE]** — 필수 validation과 선택적 dev advice를 유지하며 예상 비용·실패 원인 설명. **수용:** 필수 보안 검사를 끌 수 없고, 실행 여부·실제 비용과 추정치 구분.
-- [ ] **DX-06 [P2] 반복 확장 탐지 [IN_PROGRESS]** — 실제 앱의 JS/Python 확장 중 L1~3으로 대체 가능한 패턴 식별. **수용:** 최소 2개 앱의 실제 코드 비교, 오탐 및 중복 감소 측정.
+- [x] **DX-06 [P2] 반복 확장 탐지 [DONE]** — 실제 앱의 JS/Python 확장 중 L1~3으로 대체 가능한 패턴 식별. **수용:** 최소 2개 앱의 실제 코드 비교, 오탐 및 중복 감소 측정.
 - [ ] **DX-07 [P2] AI 작성·수정 루프 [IN_PROGRESS]** — 정의→check/gen→호출→diagnostics→수정의 작은 피드백 사이클. **수용:** 동일 과제를 여러 에이전트로 실행하고 성공/수정 횟수/토큰 측정.
 - [ ] **DX-08 [P2] 시작 템플릿·문서 [IN_PROGRESS]** — 실행 가능한 소형 예제와 기능별 cookbook/공식 SDK 계약 연결. **수용:** fresh checkout에서 사람이 및 AI가 예제 실행, stale 예제 탐지.
 
@@ -1508,3 +1508,12 @@ G-01의 각 기존 ID별 최신 소스·테스트 SHA 재판정(26개 historical
 - Query reconnect는 새 snapshot만, event cursor resume/retention/backoff/자동 reconnect는 RT02 별도다. Python WS 기본 socket 구현 또는 자동 dependency 추가, 실제 브라우저 전체 E2E, arbitrary messaging/streaming, 모든 adapter/latest build 및 OPS06 전체 동등성은 해당 판정에 합산하지 않는다.
 
 **41/126 DONE (32.54%), 81 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+
+### 2026-12-25 DX-06 실제 수용 판정 (bounded source detector)
+
+**DX-06 DONE** — 원래 행의 실제 JS/Python 확장 반복 패턴 탐지, 최소 두 앱 비교 및 오탐·중복 감소 측정 기준에 한정한다. [실측·소스 핀 및 제한](dx06-detector-actual-source-2026-12-25.md). 기준 main `9a363aa304c931a19fb78770b8cb86b4262edb60`의 detector/test와 이전·현재 actual source pin 확인.
+- 실제 20개 Python 파일의 전체 report는 보수적 수정 전후 byte 동일(현재 1 candidate, 0 group, 18 mixed-effect exclusions). FaceReview 및 FlaskBB 실제 코드 비교, 25 case 독립 label에서 false positive 10→0/false negative 0; 실제 detector 6/6 및 context double 8/8. 간접 ctx 사용/alias/nested lexical scope를 보수적으로 제외하며 runtime authorization/effect equivalence로 간주하지 않는다.
+- FaceReview의 기존 실제 이전→현재 helper는 projection 2→1, repeat group 1→0, 주석·빈 줄 제외 helper LOC 14→9. 실제 Orders/Storefront JS source literal AST 검사 12/12, 공통 Product[id,price,stock] 구조는 filter 차이를 유지하고 기존 Product.take 참조를 식별; 모든 mixed-effect flow는 nonreplacement로 남긴다.
+- 현재 detector patch는 코드 자동 치환이나 업무 source 변경을 하지 않는다. 일반 JS/TS whole-program effect 분석, 실제 배포된 원래/재사용 앱의 HTTP/cache/DB 동등성, 자동 safe rewrite 및 managed worker runtime은 이 행의 bounded source 수용과 별도다. J09는 기존 도구/후보 분류와 공식 지원 정책을 변경하지 않는다.
+
+**42/126 DONE (33.33%), 80 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.

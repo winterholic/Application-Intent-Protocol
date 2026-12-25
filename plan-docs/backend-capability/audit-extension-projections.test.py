@@ -55,6 +55,30 @@ class ProjectionAuditTest(unittest.TestCase):
         self.assertEqual(report["repeatedProjectionGroups"], [])
         self.assertIn("ctx.data.apply", report["excludedContextEffects"][0]["operations"])
 
+    def test_unresolved_context_and_nested_scope_are_not_candidates(self):
+        base = candidate()
+        cases = [
+            base.replace("    return rows", "    await mutate(ctx)\n    return rows"),
+            base.replace("    return rows", "    alias = ctx\n    await alias.data.apply('Video', 'delete', [])\n    return rows"),
+            base.replace("    return rows", "    fn = ctx.data.apply\n    await fn('Video', 'delete', [])\n    return rows"),
+            base.replace("    return rows", "    await mutate(value=ctx)\n    return rows"),
+            base.replace("    return rows", "    await mutate([ctx])\n    return rows"),
+            base.replace("    return rows", "    ctx = other\n    return rows"),
+            base.replace("    return rows", "    async def deferred():\n        await ctx.data.apply('Video', 'delete', [])\n    return rows"),
+        ]
+        for source in cases:
+            with self.subTest(source=source):
+                report = AUDIT.audit([("mixed.py", source), ("safe.py", candidate())])
+                self.assertEqual(report["candidateCalls"], 1)
+                self.assertEqual(report["repeatedProjectionGroups"], [])
+                self.assertIn("unresolved-context-use", [r["reason"] for r in report["excludedContextEffects"]])
+        nested_only = "async def parent(ctx):\n" + "\n".join("    " + line for line in base.strip().splitlines()) + "\n"
+        self.assertEqual(AUDIT.audit([("nested.py", nested_only)])["candidateCalls"], 0)
+
+    def test_direct_read_and_reject_and_unrelated_nested_helper_still_candidates(self):
+        source = candidate().replace("    return rows", "    await ctx.data.read({})\n    if not rows: raise ctx.reject('EMPTY', 'empty')\n    def identity(x):\n        return x\n    return rows")
+        self.assertEqual(AUDIT.audit([("safe.py", source)])["candidateCalls"], 1)
+
     def test_actual_facereview_projection_and_flaskbb_false_positive(self):
         paths = [EXT / "slice13d_recommend.py", EXT / "slice14a_pool.py", TOPIC]
         report = AUDIT.audit((str(path.relative_to(ROOT)), path.read_text(encoding="utf-8")) for path in paths)

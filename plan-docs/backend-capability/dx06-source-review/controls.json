@@ -1,0 +1,47 @@
+{
+  "readCalls": [
+    {
+      "file": "controls.mjs",
+      "function": "controls",
+      "line": 4,
+      "read": "Product",
+      "fields": [
+        "id",
+        "price",
+        "stock"
+      ],
+      "filterShape": [
+        {
+          "field": "id",
+          "op": "eq"
+        }
+      ],
+      "mixedEffects": true,
+      "kind": "candidate-structural-only",
+      "replacementEligible": false
+    }
+  ],
+  "transitionCalls": [
+    {
+      "file": "controls.mjs",
+      "function": "controls",
+      "line": 5,
+      "resource": "Product",
+      "transition": "take",
+      "kind": "existing-declared-transition-use",
+      "replacementEligible": false
+    }
+  ],
+  "structuralReadGroups": [],
+  "existingTransitionReuseGroups": [],
+  "mixedEffectFunctions": [
+    {
+      "file": "controls.mjs",
+      "function": "controls",
+      "effects": [
+        "ctx.data.apply"
+      ]
+    }
+  ],
+  "note": "Source labels only, never a safe replacement. Dynamic filters, ordering, grants, mixed and indirect effects are not equivalence."
+}
