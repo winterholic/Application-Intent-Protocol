@@ -1,11 +1,11 @@
 {
-  "base": "842271c8343475cc023dfe2bb8ba48e2bd835316",
-  "tree": "284fbbdbefd8d663efa9749623bca352953534b5",
-  "source": "review-only scope sidecar; 107-row dispositions retained from eebed503cea0d0c0e705e2223def1820eaefd445; retains bounded OPS05/G03/A11 operator-chunk refresh; prospective canonical SEC08 WBS acceptance exact CHECK pin at pre-change base/tree; bounded signed single real Keycloak direct PG session recovery plus source-compatible historical RC33 auth/JWKS evidence, not new full runtime audit or official support expansion; G04 bounded product documentation consistency corrections refreshed SUP/LIMIT/SDK/INFRA pins only; no change to capability classifications, evidence or canonical WBS.; G04 final summary E8 and Python read-subscription precision, LIMIT/INFRA pins refreshed only; README clarified without changing formal policy.; G04 scoped canonical documentation-consistency acceptance, prospective exact CHECK pin at pre-change base/tree; no official support expansion or new runtime evidence.",
+  "base": "1881192dc1a7ddddf75e8b4e61b5f7fa464f5645",
+  "tree": "b581204c091504ac2d097f3175585a16b6aab0f7",
+  "source": "review-only scope sidecar; 107-row dispositions retained from eebed503cea0d0c0e705e2223def1820eaefd445; retains bounded OPS05/G03/A11 operator-chunk refresh; prospective canonical SEC08 WBS acceptance exact CHECK pin at pre-change base/tree; bounded signed single real Keycloak direct PG session recovery plus source-compatible historical RC33 auth/JWKS evidence, not new full runtime audit or official support expansion; G04 bounded product documentation consistency corrections refreshed SUP/LIMIT/SDK/INFRA pins only; no change to capability classifications, evidence or canonical WBS.; G04 final summary E8 and Python read-subscription precision, LIMIT/INFRA pins refreshed only; README clarified without changing formal policy.; G04 scoped canonical documentation-consistency acceptance, prospective exact CHECK pin at pre-change base/tree; no official support expansion or new runtime evidence.; G01 bounded actual two-agent author study and DX06 current detector receipt: J06/J09/J10 prose only; dispositions and official support unchanged.; scoped OPS03 actual physical old writer/new expanded API compatibility and large resumable chunk acceptance, prospective CHECK pin; no formal support or dual AIP contract promotion.",
   "sources": {
     "CHECK": {
       "path": "plan-docs/backend-capability/framework-completeness-checklist-2026-12-06.md",
-      "blob": "b9ec7bfa13dde8a6698fb53ff8c7e024bd2d1b92"
+      "blob": "5c8bcfb5e5abaaaeedf8f9e1b4171a12e8439ccc"
     },
     "MATRIX": {
       "path": "plan-docs/backend-capability/capability-matrix.csv",
@@ -114,6 +114,14 @@
     "SEC08": {
       "path": "plan-docs/backend-capability/sec08-real-keycloak-session-acceptance-2026-12-25.md",
       "blob": "aba5d8725437072a888095c5d0a4854c5632e878"
+    },
+    "DX07REVIEW": {
+      "path": "plan-docs/backend-capability/g01-author-tooling-reconciliation-2026-12-25.md",
+      "blob": "8ff83dcf1cfb7f3ed25181573412041267a28659"
+    },
+    "OPS03WINDOW": {
+      "path": "plan-docs/backend-capability/ops03-live-compatibility-window-2026-12-25.md",
+      "blob": "c2daf7a46fc11c2ad7e5210d987888da5ed44e89"
     }
   },
   "rows": [
@@ -450,8 +458,8 @@
         "L1"
       ],
       "classification": "BOUNDED_EXECUTED",
-      "currentScope": "PG migration restore V12/20 + OPS03; actual OPS05 PG17 external shared-UUID adoption, concurrent preservation, post-adoption installed TS/Python caller scope and COMMIT-loss replay; RC33 MySQL8.4 feature adoption 3/3 with relevant paths unchanged; actual bounded PG17.12 owned existing nullable Int operator chunk: separate provision and generation-bound execution approvals, same-step replay and post-COMMIT ACK loss recovery",
-      "limitations": "MariaDB service adoption denied; no current MySQL binary rerun or full SDK/worker/provider parity; bounded nullable Int operator chunk only, not arbitrary/batch conversion, wider online migration, large fixture performance or old/new AIP runtime compatibility window",
+      "currentScope": "PG migration restore V12/20 + OPS03; actual OPS05 PG17 external shared-UUID adoption, concurrent preservation, post-adoption installed TS/Python caller scope and COMMIT-loss replay; RC33 MySQL8.4 feature adoption 3/3 with relevant paths unchanged; actual bounded PG17.12 owned existing nullable Int operator chunk: separate provision and generation-bound execution approvals, same-step replay and post-COMMIT ACK loss recovery; actual PG17.12 resumable 100,003-row chunk and live expanded API with old SQL shape, lock-budget rollback and same reviewed contraction replay",
+      "limitations": "MariaDB service adoption denied; no current MySQL binary rerun or full SDK/worker/provider parity; bounded nullable Int operator chunk and physical writer window only, not arbitrary/batch conversion, all migration types, no-unavailability SLA, or old/new AIP runtime contract coexistence",
       "adapters": {
         "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
         "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
@@ -476,7 +484,8 @@
         "MYSQL",
         "OPS",
         "OPS03",
-        "OPS05"
+        "OPS05",
+        "OPS03WINDOW"
       ],
       "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
     },
@@ -3197,8 +3206,8 @@
       "feature": "선택 최소화",
       "levelOfBoundedPath": [],
       "classification": "UNVERIFIED",
-      "currentScope": "No proof reduced agent choices; actual DX08 author examples only",
-      "limitations": "DX07 independent multiagent metric absent",
+      "currentScope": "Actual DX08 author examples and bounded historical DX07 two-agent task: both 12/18 to 18/18 with one submitted change each",
+      "limitations": "No causal choice-reduction comparison, actual model-token metric unavailable, and independent human walkthrough not run",
       "adapters": {
         "postgres17": "AUTHOR_LOCAL_NO_DB_CLAIM",
         "mysql84Feature": "NOT_ESTABLISHED",
@@ -3215,7 +3224,8 @@
         "SUP",
         "EXEC",
         "README",
-        "DX08"
+        "DX08",
+        "DX07REVIEW"
       ],
       "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
     },
@@ -3287,8 +3297,8 @@
       "feature": "중복 구현 탐지",
       "levelOfBoundedPath": [],
       "classification": "CANDIDATE_OR_TOOL_ONLY",
-      "currentScope": "DX06 actual Python AST candidate report and mocked reuse, not runtime feature",
-      "limitations": "Generalized JS/Python duplication false-positive proof absent",
+      "currentScope": "DX06 actual Python AST candidate report (historical baseline 2 calls/1 group to current 1/0), fixture context doubles; not runtime feature",
+      "limitations": "Generalized JS/Python duplication false-positive proof absent; indirect effects remain candidate only",
       "adapters": {
         "postgres17": "AUTHOR_LOCAL_NO_DB_CLAIM",
         "mysql84Feature": "NOT_ESTABLISHED",
@@ -3305,7 +3315,8 @@
         "SUP",
         "EXEC",
         "README",
-        "DX06"
+        "DX06",
+        "DX07REVIEW"
       ],
       "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
     },
@@ -3316,8 +3327,8 @@
         "L1"
       ],
       "classification": "DOCUMENTED_PATH_NOT_COMPLETE_EXECUTION",
-      "currentScope": "CLI check/gen, DX08 actual native doc and shipped PG flows",
-      "limitations": "Multiagent/human study not executed",
+      "currentScope": "CLI check/gen, DX08 actual native doc and shipped PG flows; bounded historical DX07 two-agent author study both 18/18",
+      "limitations": "Whole current APP10 regression, actual model-token metric and independent human study not executed or unavailable",
       "adapters": {
         "postgres17": "AUTHOR_LOCAL_NO_DB_CLAIM",
         "mysql84Feature": "NOT_ESTABLISHED",
@@ -3335,7 +3346,8 @@
         "EXEC",
         "README",
         "DX08",
-        "PYWHEEL"
+        "PYWHEEL",
+        "DX07REVIEW"
       ],
       "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
     },

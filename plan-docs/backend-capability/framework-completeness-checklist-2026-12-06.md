@@ -169,7 +169,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 
 - [ ] **OPS-01 [P0] 계약 버전 공존 [IN_PROGRESS]** — fingerprint 정확성 유지하며 additive compatibility/multi-contract routing 대안. **수용:** 구 SDK+신 서버, 신 SDK+구 서버, breaking 변경 거부; policy downgrade 방지.
 - [ ] **OPS-02 [P1] 문법·IR·ABI 호환 [IN_PROGRESS]** — 기존 5 작성 형식·normalized facts/digest/version 정책. **수용:** 이전 fixture 재컴파일, 동일 의미 fingerprint, breaking 진단.
-- [ ] **OPS-03 [P1] 무중단 migration [IN_PROGRESS]** — expand/backfill/contract, lock budget, chunk progress와 concurrent writes. **수용:** 실DB 대량 fixture, 중단/재시작/호환 기간 및 무손실.
+- [x] **OPS-03 [P1] 무중단 migration [DONE]** — expand/backfill/contract, lock budget, chunk progress와 concurrent writes. **수용:** 실DB 대량 fixture, 중단/재시작/호환 기간 및 무손실.
 - [x] **OPS-04 [P1] Rollback 및 복구 [DONE]** — 자동 역방향이 안전한 변경과 불가 변경, backup/restore 전략 구분. **수용:** 실DB 업그레이드·복원 drill, 데이터 손실·irreversible 경고.
 - [x] **OPS-05 [P1] 기존 DB 채택 [DONE]** — 공유 PK/UUID/외부 schema/제약/권한/인덱스 및 MySQL 기존 경로 재사용. **수용:** 원본 데이터 보존·drift/fence·충돌 탐지, 승인 없는 DDL 금지.
 - [ ] **OPS-06 [P1] TS/Python SDK 기능 동등성 [IN_PROGRESS]** — SDK-01/03과 연결; read/aggregate/create/bundle/compose/jobs/files/events/stream 지원표. **수용:** 동일 fixture·오류·응답·pending recovery 양 언어 parity.
@@ -1452,3 +1452,13 @@ G-01의 각 기존 ID별 최신 소스·테스트 SHA 재판정(26개 historical
 - 공식 SUPPORT의 기존 PG17 19개 판정(11 supported / 7 conditional / 1 excluded)과 전체 107개 감사 분류 및 adapter·SDK·historical evidence 분모 유지. 원래 G04의 문서 정합성 수용만 완료하며 새로운 제품 지원·백엔드·전체 런타임·릴리스 승인을 의미하지 않는다. G01/G02/G07 별도 미완료.
 
 **35/126 DONE (27.78%), 87 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+
+### 2026-12-25 OPS-03 실제 수용 판정 (bounded PostgreSQL expand/backfill/contract)
+
+**OPS-03 DONE** — 기존 수용 조건인 실제 대량 DB fixture, 중단/재시작, 호환 기간 및 무손실을 한정된 managed PostgreSQL nullable Int 열 경로에서 충족했다. 판정 기준 main `1881192dc1a7ddddf75e8b4e61b5f7fa464f5645`; [기존 대량·중단 근거](ops03-strengthened-native-acceptance-2026-12-25.md), [실제 호환 기간 및 lock rollback 근거](ops03-live-compatibility-window-2026-12-25.md). 기존 원칙과 공식 지원표는 변경하지 않는다.
+- 실제 2,000,000행 Text→Int 변환 값 불일치 0 및 별도 필수 기본값 backfill. 기존 migration backend 중단은 DDL 이전 대기 경계였으며 mid-DDL crash를 증명하지 않는다.
+- 실제 제품 영속적 bounded chunk V1 PostgreSQL17.12 100,003행: 99,001개 NULL 채움, 기존 1,000개와 신규 동시 쓰기 2개 값 보존; 101개 exact step receipt; 잠긴 행 건너뛰기, 50,000행 이후 물리 재시작·재개, 늦은 NULL 잡기 및 contraction fence. 별도 실제 COMMIT ACK 유실에서 같은 step 재실행이 영수증·데이터를 중복 생성하지 않는다.
+- 실제 새 expanded API 읽기·쓰기와 기존 SQL shape의 열린 작성 트랜잭션 및 chunk 동시 수행. actual AccessExclusive 대기 관찰 후 2,027ms DB_LOCK 실패, marker/journal/41행/4 receipts 보존, 새 API 계속 쓰기 성공. 같은 검토 digest 재시도 성공, 41행 독립 오라클, 3 journal·4 receipt 유지, retired old SQL 23502, 새 contracted API 정상. 원본 exact 48acf59 binary와 분리된 현재 auth/SDK 변경을 구별하며 최신 전체 실행이라고 주장하지 않는다.
+- original operations plan의 dual-compatible writes는 기존 물리 SQL 작성자와 새 API의 호환 창에서 확인했다. 과거 AIP runtime과 old fingerprint는 fail-closed; 동시 old/new AIP 계약 버전 라우팅(OPS-01 및 별도 DD-12 결정), 모든 변환 형태, 일반 rolling deployment, 무중단 SLA 또는 전체 릴리스 인증은 별도다.
+
+**36/126 DONE (28.57%), 86 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.

@@ -11,11 +11,14 @@ const base=await loadPinnedReport(read, review);
 const fresh = () => structuredClone(review);
 test("entire exact three denominators + current review remain independent", () => {
   const result = joinReview(base,review);
-  assert.deepEqual([result.canonicalCounts.historicalCapabilities,result.canonicalCounts.extendedAuditCapabilities,result.canonicalCounts.backlogTasks,result.canonicalCounts.acceptedBacklogTasks],[105,107,126,35]);
+  assert.deepEqual([result.canonicalCounts.historicalCapabilities,result.canonicalCounts.extendedAuditCapabilities,result.canonicalCounts.backlogTasks,result.canonicalCounts.acceptedBacklogTasks],[105,107,126,36]);
   assert.equal(result.currentReviewCounts.total,107);
   assert.match(result.reviewScope,/107-row dispositions retained/);
   const a11=result.capabilities.find(r=>r.id==="A11").currentScopeReview;
   assert.ok(a11.sourceRefs.includes("OPS05"));
+  assert.ok(a11.sourceRefs.includes("OPS03WINDOW"));
+  assert.match(a11.currentScope,/100,003-row chunk/);
+  assert.match(a11.limitations,/old\/new AIP runtime contract coexistence/);
   assert.match(a11.limitations,/no current MySQL binary rerun/);
   assert.equal(a11.adapters.mariadb114,"NO_MARIADB_SERVICE_CLAIM");
   const b01=result.capabilities.find(r=>r.id==="B01").currentScopeReview;
@@ -26,6 +29,12 @@ test("entire exact three denominators + current review remain independent", () =
   assert.ok(k01.sourceRefs.includes("SEC08"));
   assert.match(k01.limitations,/No generic OTP/);
   assert.equal(k01.classification,"DOCUMENTED_PATH_NOT_COMPLETE_EXECUTION");
+  for (const [id,classification] of [["J06","UNVERIFIED"],["J09","CANDIDATE_OR_TOOL_ONLY"],["J10","DOCUMENTED_PATH_NOT_COMPLETE_EXECUTION"]]) {
+    const row=result.capabilities.find(r=>r.id===id).currentScopeReview;
+    assert.equal(row.classification,classification); assert.ok(row.sourceRefs.includes("DX07REVIEW")); assert.deepEqual(row.ledgerEvidenceIds,[]);
+  }
+  assert.match(result.capabilities.find(r=>r.id==="J06").currentScopeReview.limitations,/model-token metric unavailable/);
+  assert.match(result.capabilities.find(r=>r.id==="J10").currentScopeReview.currentScope,/two-agent author study both 18\/18/);
   assert.deepEqual(result.currentReviewCounts.byDisposition,{BOUNDED_EXECUTED:76,EXPLICITLY_EXCLUDED_GENERIC_SCOPE:3,UNVERIFIED:10,CANDIDATE_OR_TOOL_ONLY:4,DOCUMENTED_PATH_NOT_COMPLETE_EXECUTION:14});
   assert.ok(result.capabilities.every(r=>r.productSupport==="not_assessed_by_this_report"));
   assert.deepEqual(result.tasks,base.tasks);
@@ -69,14 +78,14 @@ test("stale input blob fails before report join", async () => {
   await assert.rejects(()=>loadPinnedReport(file=>file===review.sources.MATRIX.path?Buffer.from("tampered"):read(file),review),/pin mismatch/);
 });
 
-test("all 28 exact source blobs are read, not only inputs to the old report", () => {
+test("all 30 exact source blobs are read, not only inputs to the old report", () => {
   const seen=[];
   const pins=readPinnedSources(file=>{seen.push(file);return read(file);},review);
-  assert.equal(pins.size,28);
+  assert.equal(pins.size,30);
   assert.deepEqual([...seen].sort(),Object.values(review.sources).map(s=>s.path).sort());
 });
 test("stale non-matrix support, limits, SDK, receipts and report fail closed", async () => {
-  for (const id of ["SUP","LIMIT","SDK","SEC09","REPORT","CHECK","OPS05","SEC08"]) {
+  for (const id of ["SUP","LIMIT","SDK","SEC09","REPORT","CHECK","OPS05","SEC08","DX07REVIEW","OPS03WINDOW"]) {
     const target=review.sources[id].path;
     await assert.rejects(()=>loadPinnedReport(path=>path===target?Buffer.concat([read(path),Buffer.from("\nchanged")]):read(path),review),error=>error.message==="Exact source pin mismatch: "+target);
   }
