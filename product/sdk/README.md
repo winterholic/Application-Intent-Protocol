@@ -75,3 +75,34 @@ await reads.operation("existing", { text: "abc" });
 ```
 
 쓰기, job, pending key, token 교체 API가 없습니다. 서버의 현재 권한과 배포 fence는 항상 별도로 검증되어야 합니다.
+
+
+## 실험적 event WebSocket 재연결 (명시적 opt-in)
+
+`consumeEventWebSocket`은 **event stream** 전용이다. 기존 단일 연결
+`connectEventWebSocket`과 REST `events.watch`의 기본 동작은 바뀌지 않는다.
+query snapshot/changed의 digest를 event resume cursor로 사용하면 안 된다.
+
+```ts
+import { consumeEventWebSocket } from "@aip/sdk";
+
+const checkpoint = await consumeEventWebSocket({
+  url: socketUrl, token, sessionExpiresAtMs,
+  subscription: { stream: "notifications", after: persistedCursor, contractFingerprint },
+  signal: sessionAbort.signal,
+  reconnect: { maxReconnects: 3, initialDelayMs: 200, maxDelayMs: 1000 },
+  onEvent: event => persistIdempotently(event.cursor, event.payload),
+});
+```
+
+호출자는 세션 교체 시 signal을 취소하고 별도 새 구독을 시작해야 한다.
+전체 실행에서 최대 1~5회만 재연결하며 50~5000ms 지수 backoff를 적용한다.
+성공적으로 소비한 마지막 checkpoint에서만 다시 연결한다. 비동기 소비 중
+연결이 끊겨 효과가 불확정이면 재연결하지 않고 `CLIENT.CONSUMER_ERROR`로
+종료한다. 예외의 `code`와 `lastCursor`를 확인하라.
+`WIRE.CURSOR_EXPIRED`는 자동으로 0/latest로 이동하지 않는다. 앱이 독립적으로
+최신 상태를 다시 조회하고 새 checkpoint의 일관성을 명시적으로 확인한 뒤
+새 구독을 시작해야 한다. 권한/만료/배포/계약/프로토콜 오류는 재시도하지
+않는다. exactly-once 전달이나 원격 부작용 취소를 보장하지 않는다.
+실제 TCP loopback 합성 peer 및 mock 증거이며 실제 worker-enabled AIP 서비스
+재연결 검증 및 지원 판정은 별도다.

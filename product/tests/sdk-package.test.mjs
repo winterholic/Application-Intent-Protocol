@@ -125,9 +125,10 @@ test("an offline-installed consumer forwards the JWT and reuses the shared read 
   const runtimePath = join(consumerDir, "runtime.mjs");
   writeFileSync(runtimePath, `
 import assert from "node:assert/strict";
-import { connect, WriteUnsettled, SDK_VERSION, SDK_IDENTITY, SDK_PROTOCOL, protocolWarning } from "@aip/sdk";
+import { connect, consumeEventWebSocket, WriteUnsettled, SDK_VERSION, SDK_IDENTITY, SDK_PROTOCOL, protocolWarning } from "@aip/sdk";
 
 assert.equal(typeof WriteUnsettled, "function");
+assert.equal(typeof consumeEventWebSocket, "function");
 assert.equal(SDK_VERSION, ${JSON.stringify(workspaceVersion())});
 assert.equal(SDK_IDENTITY, "typescript/" + SDK_VERSION);
 assert.equal(SDK_PROTOCOL, ${JSON.stringify(protocolVersion())});
@@ -178,7 +179,7 @@ test("the installed declarations preserve strict typed reads and reject hidden f
   assertCommandOk(run("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", tarballPath], { cwd: consumerDir }), "offline type consumer npm install");
 
   const source = `
-import { connect, type ContractBinding, type ApplyResult, type BundleResult, type ComposeResult, type WriteExtensionResult } from "@aip/sdk";
+import { connect, consumeEventWebSocket, type EventReconnectPolicy, type EventResumeError, type ContractBinding, type ApplyResult, type BundleResult, type ComposeResult, type WriteExtensionResult } from "@aip/sdk";
 const contract = {
   Event: { root: true, fields: { id: "" as string, title: "" as string }, traverse: {}, traverseMany: { comments: { target: "Comment", select: "body", maxLimit: 3 } }, filterFields: {}, filter: "", sort: "id" as "id" | "title", maxRows: 10, maxOffset: 20, cursor: true },
   Comment: { root: false, fields: { body: "" as string }, traverse: {}, filterFields: {}, filter: "", sort: "", maxRows: 0 },
@@ -206,6 +207,18 @@ void retryGuidance;
 // @ts-expect-error retry is the four-value server guidance, not an arbitrary string
 const invalidRetry: ApplyResult<number> = { ok: false, code: "WIRE.BAD_VALUE", retry: "sometimes" };
 void invalidRetry;
+const reconnect: EventReconnectPolicy = { maxReconnects: 2, initialDelayMs: 100, maxDelayMs: 500 };
+function eventResume(error: EventResumeError): string { return error.lastCursor; }
+void eventResume;
+const streamOptions = { url: "wss://aip.test/events/socket", token: "jwt-access-token", sessionExpiresAtMs: 123,
+  subscription: { stream: "notifications", after: "0", contractFingerprint: binding.fingerprint }, onEvent: () => undefined };
+function eventConsume() {
+  const checkpoint: Promise<string> = consumeEventWebSocket({ ...streamOptions, reconnect });
+  // @ts-expect-error reconnect is explicitly required, not a silent default
+  consumeEventWebSocket(streamOptions);
+  return checkpoint;
+}
+void eventConsume;
 async function check() {
   const result = await client.read({ read: "Event", select: ["title"] as const });
   const title: string = result.rows[0].title;

@@ -30,11 +30,11 @@ export function protocolWarning(serverProtocol: unknown, sdkProtocol: string = S
 export const connect: typeof connectTypedExtensions = (base, token, binding, fetchImpl = fetch) =>
   connectTypedExtensions(base, token, binding, declareSdk(fetchImpl));
 export { createInfrastructureClient, readSse } from "../../spikes/spike-v6-transport/client/infrastructure.ts";
-export { connectEventWebSocket } from "../../spikes/spike-v6-transport/client/websocket.ts";
+export { connectEventWebSocket, consumeEventWebSocket } from "../../spikes/spike-v6-transport/client/websocket.ts";
 export type { ReadWebSocketOptions } from "../../spikes/spike-v6-transport/client/query-websocket.ts";
 export { createRagClient } from "../../spikes/spike-v6-transport/client/rag.ts";
 export type { RagCitation, RagHit, RagAnswer, RagSearchOptions } from "../../spikes/spike-v6-transport/client/rag.ts";
-export type { BrowserEventSocket, BrowserEventSocketOptions, EventSubscription, RealtimeEvent } from "../../spikes/spike-v6-transport/client/websocket.ts";
+export type { BrowserEventSocket, BrowserEventSocketOptions, EventSubscription, RealtimeEvent, EventReconnectPolicy, ResumingEventSocketOptions, EventResumeError } from "../../spikes/spike-v6-transport/client/websocket.ts";
 export type {
   DeadLetter, DeadLetterPage, InfrastructureClient, ManagedSend, Message, MessageLease, MultipartPart, MultipartUpload,
   ObjectMethod, SignedObject, SignedPart, SseEvent,

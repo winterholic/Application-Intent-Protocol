@@ -244,3 +244,97 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
   active();
   return Object.freeze({ socket, get lastCursor() { return cursor; }, close });
 }
+
+/** Explicit, total (not per-event) reconnect budget. The default one-shot
+ * helper remains unchanged. Only the existing event stream accepts resume. */
+export type EventReconnectPolicy = Readonly<{
+  maxReconnects: number;
+  initialDelayMs: number;
+  maxDelayMs: number;
+}>;
+export type ResumingEventSocketOptions = Readonly<
+  Omit<BrowserEventSocketOptions, "onEvent" | "onError" | "onSessionStale"> & {
+    onEvent: (event: RealtimeEvent) => unknown;
+    reconnect: EventReconnectPolicy;
+  }
+>;
+export type EventResumeError = Error & { readonly code: string; readonly lastCursor: string };
+
+const RESUME_TRANSIENT = new Set(["CLIENT.NETWORK_ERROR", "WIRE.DB_UNAVAILABLE", "WIRE.SERVER_BUSY"]);
+
+/** Consume one owner event stream with explicitly enabled bounded reconnect.
+ * The caller must abort on session replacement and persist its own idempotent
+ * consumption/checkpoint. Retention expiry requires application-state resync;
+ * there is deliberately no guessed cursor or automatic resync. */
+export async function consumeEventWebSocket(options: ResumingEventSocketOptions): Promise<string> {
+  if (!options || typeof options !== "object") throw clientError("WIRE.BAD_VALUE");
+  const { url, token, sessionExpiresAtMs, signal, WebSocket: Constructor, authTimeoutMs, onEvent } = options;
+  const source = options.subscription;
+  const policy = options.reconnect;
+  if (!source || typeof source !== "object" || !policy || typeof policy !== "object" || typeof onEvent !== "function") {
+    throw clientError("WIRE.BAD_VALUE", "Explicit event subscription, consumption and reconnect policy required");
+  }
+  const subscription = Object.freeze({ stream: source.stream, after: source.after, contractFingerprint: source.contractFingerprint });
+  const { maxReconnects, initialDelayMs, maxDelayMs } = policy;
+  if (!validCursor(subscription.after) || !Number.isSafeInteger(maxReconnects) || maxReconnects < 1 || maxReconnects > 5
+      || !Number.isSafeInteger(initialDelayMs) || initialDelayMs < 50
+      || !Number.isSafeInteger(maxDelayMs) || maxDelayMs < initialDelayMs || maxDelayMs > 5000) {
+    throw clientError("WIRE.BAD_VALUE", "Invalid event cursor or reconnect policy");
+  }
+  let cursor = subscription.after;
+  const errorAt = (code: string): EventResumeError => Object.assign(clientError(code), { lastCursor: cursor });
+  const delay = (ms: number) => new Promise<void>(resolve => {
+    const finish = () => { clearTimeout(timer); signal?.removeEventListener("abort", finish); resolve(); };
+    const timer = setTimeout(finish, ms);
+    signal?.addEventListener("abort", finish, { once: true });
+    if (signal?.aborted) finish();
+  });
+  for (let attempt = 0; ; attempt++) {
+    if (signal?.aborted) return cursor;
+    if (sessionExpiresAtMs <= Date.now()) throw errorAt("WIRE.TOKEN_EXPIRED");
+    const outcome = await new Promise<{ code: string; unsettled: boolean }>(resolve => {
+      let connection: BrowserEventSocket | undefined;
+      let settled = false;
+      let pendingCursor: string | undefined;
+      const finish = (code: string) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener("abort", onAbort);
+        connection?.socket.removeEventListener("close", onClose);
+        cursor = connection?.lastCursor ?? cursor;
+        const unsettled = pendingCursor !== undefined && pendingCursor !== cursor;
+        connection?.close();
+        resolve({ code, unsettled });
+      };
+      const onAbort = () => finish("ABORTED");
+      const onClose = (event: CloseEvent) => {
+        // Lifetime/going-away/abrupt network close can reopen only within
+        // the selected policy. Policy/protocol/unknown closure fails closed.
+        finish([1000, 1001, 1006].includes(event.code) ? "CLIENT.NETWORK_ERROR" : "CLIENT.PROTOCOL_ERROR");
+      };
+      try {
+        connection = connectEventWebSocket({
+          url, token, sessionExpiresAtMs, signal, WebSocket: Constructor, authTimeoutMs,
+          subscription: { ...subscription, after: cursor },
+          onEvent: event => { pendingCursor = event.cursor; return onEvent(event); },
+          onError: error => finish(error.code),
+          onSessionStale: finish,
+        });
+        connection.socket.addEventListener("close", onClose, { once: true });
+        signal?.addEventListener("abort", onAbort, { once: true });
+        if (signal?.aborted) onAbort();
+      } catch (error) {
+        finish(signal?.aborted ? "ABORTED" : (typeof error === "object" && error !== null && "code" in error
+          && typeof error.code === "string" ? error.code : "CLIENT.PROTOCOL_ERROR"));
+      }
+    });
+    if (signal?.aborted || outcome.code === "ABORTED") return cursor;
+    // A delivered callback may have committed an effect without the socket's
+    // consumption checkpoint advancing. Never automatically replay it.
+    if (RESUME_TRANSIENT.has(outcome.code) && outcome.unsettled) throw errorAt("CLIENT.CONSUMER_ERROR");
+    if (!RESUME_TRANSIENT.has(outcome.code) || attempt >= maxReconnects) throw errorAt(outcome.code);
+    const remaining = sessionExpiresAtMs - Date.now();
+    if (remaining <= 0) throw errorAt("WIRE.TOKEN_EXPIRED");
+    await delay(Math.min(remaining, maxDelayMs, initialDelayMs * 2 ** attempt));
+  }
+}

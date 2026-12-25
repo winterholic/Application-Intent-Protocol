@@ -1,7 +1,7 @@
 {
-  "base": "4d775f8471c26c4dce23e1b82256d2602a607156",
-  "tree": "7f2ed7528f8a4f029aa130e9c8142d387bcb79dc",
-  "source": "review-only scope sidecar; 107-row dispositions retained from eebed503cea0d0c0e705e2223def1820eaefd445; retains bounded OPS05/G03/A11 operator-chunk refresh; prospective canonical SEC08 WBS acceptance exact CHECK pin at pre-change base/tree; bounded signed single real Keycloak direct PG session recovery plus source-compatible historical RC33 auth/JWKS evidence, not new full runtime audit or official support expansion; G04 bounded product documentation consistency corrections refreshed SUP/LIMIT/SDK/INFRA pins only; no change to capability classifications, evidence or canonical WBS.; G04 final summary E8 and Python read-subscription precision, LIMIT/INFRA pins refreshed only; README clarified without changing formal policy.; G04 scoped canonical documentation-consistency acceptance, prospective exact CHECK pin at pre-change base/tree; no official support expansion or new runtime evidence.; G01 bounded actual two-agent author study and DX06 current detector receipt: J06/J09/J10 prose only; dispositions and official support unchanged.; scoped OPS03 actual physical old writer/new expanded API compatibility and large resumable chunk acceptance, prospective CHECK pin; no formal support or dual AIP contract promotion.; G01 exact 107 per-ID historical/current reconciliation and scoped acceptance, prospective canonical CHECK pin; all dispositions unchanged.; DX04 operator-only exact diff and PG plan structural advisory scoped acceptance, prospective CHECK pin; all classifications unchanged.; scoped scenario-linked reusable G07 measurement acceptance prospective CHECK pin; classifications and original V links unchanged.; bounded actual Python caller-validator read SSE (retained exact product path) and SDK/INFRA documentation refresh, no disposition/support/WBS change.; actual prior/current five author forms and declared ABI OPS02 scoped acceptance prospective CHECK pin, no official support or disposition change.; bounded actual generated TypeScript query WebSocket, SSE explicit denial correction, SDK/INFRA refresh; no disposition/support/WBS change.; scoped RT01 actual TS and explicit Python adapter query SSE/WS and prospective CHECK pin; INFRA exact direct OTLP partial-success document correction, no official support or disposition change.",
+  "base": "050767acf7d2a3bda9200aad0027b4344d3ab72c",
+  "tree": "b963c0376d65e3540a55112c7dcafa5b9413d453",
+  "source": "review-only scope sidecar; 107-row dispositions retained from eebed503cea0d0c0e705e2223def1820eaefd445; retains bounded OPS05/G03/A11 operator-chunk refresh; prospective canonical SEC08 WBS acceptance exact CHECK pin at pre-change base/tree; bounded signed single real Keycloak direct PG session recovery plus source-compatible historical RC33 auth/JWKS evidence, not new full runtime audit or official support expansion; G04 bounded product documentation consistency corrections refreshed SUP/LIMIT/SDK/INFRA pins only; no change to capability classifications, evidence or canonical WBS.; G04 final summary E8 and Python read-subscription precision, LIMIT/INFRA pins refreshed only; README clarified without changing formal policy.; G04 scoped canonical documentation-consistency acceptance, prospective exact CHECK pin at pre-change base/tree; no official support expansion or new runtime evidence.; G01 bounded actual two-agent author study and DX06 current detector receipt: J06/J09/J10 prose only; dispositions and official support unchanged.; scoped OPS03 actual physical old writer/new expanded API compatibility and large resumable chunk acceptance, prospective CHECK pin; no formal support or dual AIP contract promotion.; G01 exact 107 per-ID historical/current reconciliation and scoped acceptance, prospective canonical CHECK pin; all dispositions unchanged.; DX04 operator-only exact diff and PG plan structural advisory scoped acceptance, prospective CHECK pin; all classifications unchanged.; scoped scenario-linked reusable G07 measurement acceptance prospective CHECK pin; classifications and original V links unchanged.; bounded actual Python caller-validator read SSE (retained exact product path) and SDK/INFRA documentation refresh, no disposition/support/WBS change.; actual prior/current five author forms and declared ABI OPS02 scoped acceptance prospective CHECK pin, no official support or disposition change.; bounded actual generated TypeScript query WebSocket, SSE explicit denial correction, SDK/INFRA refresh; no disposition/support/WBS change.; scoped RT01 actual TS and explicit Python adapter query SSE/WS and prospective CHECK pin; INFRA exact direct OTLP partial-success document correction, no official support or disposition change.; explicit opt-in bounded TS event reconnect actual portable TCP peer and source gate, no native worker retention/full runtime or WBS disposition change.",
   "sources": {
     "CHECK": {
       "path": "plan-docs/backend-capability/framework-completeness-checklist-2026-12-06.md",
@@ -33,7 +33,7 @@
     },
     "SDK": {
       "path": "product/SDK.md",
-      "blob": "444485337e1de27815d63d5386b5a6508c286d0e"
+      "blob": "c05452b14ff61f32f098db50994b33d3df09e164"
     },
     "ME": {
       "path": "product/MANAGED-EXECUTION.md",
@@ -41,7 +41,7 @@
     },
     "INFRA": {
       "path": "product/INFRASTRUCTURE.md",
-      "blob": "132eadde251ac66e204772ebeefaa4600a6e2788"
+      "blob": "8d8d7b463c16b7c0c93e9d5fec9489add2d63ecb"
     },
     "EXEC": {
       "path": "product/EXECUTION.md",
@@ -154,6 +154,10 @@
     "OPS07TRACE": {
       "path": "plan-docs/backend-capability/ops07-trace-otlp-direct-native-2026-12-25.md",
       "blob": "705cd29d4d69dd7fed57e1f3469c3f5d18b86306"
+    },
+    "RT02REVIEW": {
+      "path": "plan-docs/backend-capability/rt02-event-reconnect-portable-2026-12-25.md",
+      "blob": "0275ec90791520b7632d9dd60d4e2f8319d1a30b"
     }
   },
   "rows": [
@@ -2738,15 +2742,15 @@
         "L1"
       ],
       "classification": "DOCUMENTED_PATH_NOT_COMPLETE_EXECUTION",
-      "currentScope": "Polling explicit cursor and retry docs; complete reconnect scenario unknown",
-      "limitations": "Expired/unauthorized cursor no auto recovery",
+      "currentScope": "Polling explicit cursor and bounded retries retained; actual opt-in TS event WS reconnect from consumed cursor via synthetic native TCP peer",
+      "limitations": "Expired/unauthorized cursor no automatic resync; worker-enabled AIP native reconnect/retention/revoke not run; query digest is not resumable",
       "adapters": {
         "postgres17": "DOCUMENTED_PG_PATH",
         "mysql84Feature": "MYSQL_FEATURE_DOCUMENTED_ONLY",
         "mariadb114": "MARIADB_11_4_STORE_OR_FENCE_ONLY"
       },
       "sdk": {
-        "TypeScript": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E",
+        "TypeScript": "EVENT_RECONNECT_OPT_IN_PORTABLE",
         "Python": "DOCUMENTED_APPLICABLE_SURFACE_NOT_ROW_E2E"
       },
       "ledgerEvidenceIds": [],
@@ -2755,7 +2759,8 @@
         "SDK",
         "ME",
         "INFRA",
-        "MYSQL"
+        "MYSQL",
+        "RT02REVIEW"
       ],
       "note": "Row scope only; do not infer complete capability, current exact SHA execution, or 1.0 release support."
     },
