@@ -38,6 +38,7 @@ pub enum Error {
 }
 
 const DNS_TIMEOUT: Duration = Duration::from_secs(2);
+const MAX_RESOLVED_ADDRESSES: usize = 32;
 
 /// An outbound webhook sender: the server signs and sends events to subscriber URLs from business data.
 pub struct WebhookSenderConfig {
@@ -395,11 +396,11 @@ impl Broker {
             .await
             .map_err(|_| Error::DestinationRejected)?
             .map_err(|_| Error::DestinationRejected)?
-            .take(33)
+            .take(MAX_RESOLVED_ADDRESSES + 1)
             .collect(),
             None => return Err(Error::DestinationRejected),
         };
-        if resolved.len() > 32 {
+        if resolved.len() > MAX_RESOLVED_ADDRESSES {
             return Err(Error::DestinationRejected);
         }
         // Same rules as a configured endpoint, but private networks are never allowed for subscriber URLs.
@@ -733,7 +734,14 @@ fn vet_destination(raw: &str, resolved: &[SocketAddr], allow_loopback: bool, all
     let (literal, loopback_url) = validate_destination_url(&url, allow_loopback)?;
     let scheme = url.scheme();
     let port = url.port_or_known_default().ok_or(Error::InvalidConfiguration)?;
+    // The service resolver deduplicates fixed endpoint answers before its
+    // 32-address cap. Enforce the same distinct-address bound here for direct
+    // broker configuration without truncating or skipping disallowed answers.
+    let mut distinct = std::collections::BTreeSet::new();
     for address in resolved {
+        if distinct.insert(*address) && distinct.len() > MAX_RESOLVED_ADDRESSES {
+            return Err(Error::InvalidConfiguration);
+        }
         if address.port() != port {
             return Err(Error::InvalidConfiguration);
         }
@@ -1122,5 +1130,151 @@ mod breaker_tests {
         assert!(oauth.cached.lock().unwrap().is_some());
         oauth.invalidate(&Arc::clone(&reissued));
         assert!(oauth.cached.lock().unwrap().is_none());
+    }
+}
+
+#[cfg(test)]
+mod outbound_boundary_tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::{Ipv4Addr, TcpListener};
+
+    #[test]
+    fn supplied_destination_addresses_obey_existing_dns_bound_without_truncation() {
+        // In-memory loopback addresses under the existing development-only
+        // policy. Nothing is contacted by this destination-vetting test.
+        let addresses: Vec<SocketAddr> = (1..=33).map(|octet| SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, octet)), 80)).collect();
+        assert!(vet_destination("http://localhost/", &addresses[..1], true, false).is_ok());
+        assert!(vet_destination("http://localhost/", &addresses[..32], true, false).is_ok());
+        assert_eq!(vet_destination("http://localhost/", &addresses, true, false), Err(Error::InvalidConfiguration));
+        let repeated = [addresses[0]; 33];
+        assert!(vet_destination("http://localhost/", &repeated, true, false).is_ok());
+        let mut duplicated = addresses[..32].to_vec();
+        duplicated.push(addresses[0]);
+        assert!(vet_destination("http://localhost/", &duplicated, true, false).is_ok());
+        duplicated.push(addresses[32]);
+        assert_eq!(vet_destination("http://localhost/", &duplicated, true, false), Err(Error::InvalidConfiguration));
+        let mut mixed = repeated.to_vec();
+        mixed.push(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 80));
+        assert_eq!(vet_destination("http://localhost/", &mixed, true, false), Err(Error::InvalidConfiguration));
+        let wrong_port = SocketAddr::new(addresses[0].ip(), 81);
+        assert_eq!(vet_destination("http://localhost/", &[wrong_port], true, false), Err(Error::InvalidConfiguration));
+        assert_eq!(vet_destination("http://localhost/", &addresses[..1], false, false), Err(Error::InvalidConfiguration));
+        let https_loopback = SocketAddr::new(addresses[0].ip(), 443);
+        assert_eq!(vet_destination("https://fixture.invalid/", &[https_loopback], false, false), Err(Error::InvalidConfiguration));
+    }
+
+    #[test]
+    fn broker_and_token_endpoint_reject_over_limit_supplied_addresses_at_construction() {
+        // Synthetic, explicitly enabled loopback endpoints; constructing the
+        // broker never sends an API request or retrieves an OAuth token.
+        let addresses: Vec<SocketAddr> = (1..=33).map(|octet| SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, octet)), 80)).collect();
+        let config = |resolved| EndpointConfig {
+            name: "fixture".into(),
+            url: "http://localhost/".into(),
+            method: "GET".into(),
+            timeout: Duration::from_secs(1),
+            max_request_bytes: 8,
+            max_response_bytes: 8,
+            secret_header: None,
+            resolved,
+            allow_loopback: true,
+            allow_private_networks: false,
+            circuit_breaker: None,
+            oauth: None,
+            query: None,
+        };
+        assert!(Broker::new(vec![config(addresses[..32].to_vec())]).is_ok());
+        assert!(matches!(Broker::new(vec![config(addresses.clone())]), Err(Error::InvalidConfiguration)));
+        for len in [32, 33] {
+            let mut endpoint = config(addresses[..1].to_vec());
+            endpoint.oauth = Some(OAuthConfig {
+                token_url: "http://localhost/token".into(),
+                resolved: addresses[..len].to_vec(),
+                client_id: "fixture-client".into(),
+                client_secret: "dummy-fixture-value".into(),
+                scope: None,
+                basic_auth: false,
+            });
+            let result = Broker::new(vec![endpoint]);
+            if len == 32 {
+                assert!(result.is_ok());
+            } else {
+                assert!(matches!(result, Err(Error::InvalidConfiguration)));
+            }
+        }
+    }
+
+    // The only real socket in these tests is on a dedicated loopback address.
+    // Supply the vetted loopback address explicitly to the actual pinned
+    // client. A relative redirect could only reach the same test listener.
+    fn local_fixture(response: &'static [u8]) -> (SocketAddr, std::thread::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.2:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let handle = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            let mut deadline = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < deadline {
+                match listener.accept() {
+                    Ok((mut socket, _)) => {
+                        socket.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+                        socket.set_write_timeout(Some(Duration::from_secs(1))).unwrap();
+                        let mut request = Vec::new();
+                        let mut buf = [0; 256];
+                        while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                            let n = socket.read(&mut buf).unwrap();
+                            assert!(n > 0);
+                            request.extend_from_slice(&buf[..n]);
+                            assert!(request.len() <= 4096);
+                        }
+                        let line = std::str::from_utf8(&request).unwrap().lines().next().unwrap().to_string();
+                        seen.push(line);
+                        let payload = if seen.len() == 1 { response } else { b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}" };
+                        socket.write_all(payload).unwrap();
+                        if seen.len() > 1 {
+                            break;
+                        }
+                        deadline = Instant::now() + Duration::from_millis(200);
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(5)),
+                    Err(e) => panic!("loopback fixture failed: {e}"),
+                }
+            }
+            seen
+        });
+        (address, handle)
+    }
+
+    async fn fixture_response(response: &'static [u8], limit: usize) -> (u16, Result<Vec<u8>, Error>, Vec<String>) {
+        let (address, server) = local_fixture(response);
+        let url = vet_destination(&format!("http://localhost:{}/original", address.port()), &[address], true, false).unwrap();
+        let client = pinned_client(&url, &[address], Duration::from_secs(1)).unwrap();
+        let reply = client.get(url).send().await.unwrap();
+        let status = reply.status().as_u16();
+        let body = read_bounded(reply, limit).await;
+        (status, body, server.join().unwrap())
+    }
+
+    #[tokio::test]
+    async fn actual_pinned_loopback_response_does_not_follow_redirect() {
+        let (status, body, seen) =
+            fixture_response(b"HTTP/1.1 302 Found\r\nLocation: /forbidden\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}", 8).await;
+        assert_eq!(status, 302);
+        assert_eq!(body.unwrap(), b"{}");
+        assert_eq!(seen, ["GET /original HTTP/1.1"]);
+    }
+
+    #[tokio::test]
+    async fn actual_pinned_loopback_chunked_response_obeys_cumulative_byte_limit() {
+        let response = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nabcd\r\n4\r\nefgh\r\n0\r\n\r\n";
+        let (status, body, seen) = fixture_response(response, 8).await;
+        assert_eq!(status, 200);
+        assert_eq!(body.unwrap(), b"abcdefgh");
+        assert_eq!(seen, ["GET /original HTTP/1.1"]);
+        let (status, body, seen) = fixture_response(response, 7).await;
+        assert_eq!(status, 200);
+        assert_eq!(body, Err(Error::ResponseTooLarge));
+        assert_eq!(seen, ["GET /original HTTP/1.1"]);
     }
 }

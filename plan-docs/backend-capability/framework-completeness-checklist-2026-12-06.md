@@ -109,7 +109,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [x] **EXEC-02 [P1] 확장 타입 계약 [DONE]** — DATA-17/18과 연결; 배열/객체/union 필요성 및 SDK 생성. **수용:** Json 임의 검증 반복 감소, 서버와 worker 오류 경계 동일.
 - [ ] **EXEC-03 [P1] 확장 접근 능력 [IN_PROGRESS]** — ctx.data.read/aggregate/create/apply 및 각 adapter 차이, pagination/stream 필요성. **수용:** 공개와 internal grant 및 actor 정책 보존, 트랜잭션 중 실패 rollback.
 - [x] **EXEC-04 [P1] 중간 결과 조합 [DONE]** — bundle/compose의 typed refs와 조건부 단계 결과 전달 확대. **수용:** 선행 결과 타입/소유권·미실행/rollback·멱등성 검사.
-- [ ] **EXEC-05 [P1] 조건 분기·반복 [IN_PROGRESS]** — 자주 반복되는 조건/ bounded iteration을 L2/L3로 처리할지 비교. **수용:** 정원/승인/재고 사례에서 코드 감소, 비용 상한 및 무한 실행 방지.
+- [x] **EXEC-05 [P1] 조건 분기·반복 [DONE]** — 자주 반복되는 조건/ bounded iteration을 L2/L3로 처리할지 비교. **수용:** 정원/승인/재고 사례에서 코드 감소, 비용 상한 및 무한 실행 방지.
 - [ ] **EXEC-06 [P1] 업무 규칙 재사용 [IN_PROGRESS]** — predicate/check/invariant/state machine의 재사용성과 cross-resource rule 검토. **수용:** 같은 규칙을 읽기/쓰기/job 경로에 복붙하지 않고 검증.
 - [x] **EXEC-07 [P2] 트랜잭션 세부 제어 [DONE]** — savepoint/전파/격리 수준 필요성과 단일 원자성 원칙 비교. **수용:** 동시성 및 부분 실패 oracle; 위험한 임의 tx 접근 금지.
 - [ ] **EXEC-08 [P1] 업무 오류 계약 [IN_PROGRESS]** — ctx.reject가 read/write/job에서 일관되게 동작하는 범위 확인 및 개선. **수용:** 업무 거절/worker 오류/인프라 오류 구분, 내부 정보 비노출.
@@ -1543,3 +1543,12 @@ G-01의 각 기존 ID별 최신 소스·테스트 SHA 재판정(26개 historical
 - No general savepoint/propagation API, worker transaction execution, distributed ACID, external effects, all adapter support or production isolation/SLA claim. Broader existing managed worker/adapter gates remain on original acceptance rows, official support/dispositions unchanged.
 
 **45/126 DONE (35.71%), 77 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+
+### 2026-12-25 EXEC-05 실제 수용 판정 (bounded declared L2/L3 branch/iteration)
+
+**EXEC-05 DONE** — 원래 행의 반복 조건 및 bounded iteration을 L2/L3로 처리하는 제한된 정원·승인·재고 사례에서 코드량 비교, 실제 비용 상한·무한 선언 방지 수용에 한정한다. [실제 결합 조건·bound 및 독립 모델](exec05-bounded-branch-native-2026-12-25.md). Actual retained02b3 and selected current source102 exact relevant Rust pins. No managed worker/remote provider.
+- 실제 직접 서명 native PostgreSQL45/45, 독립 모델/raw/compiler48/48. Capacity 2, pending approval and conditional reserve release; true branch releases held rows, false branch skips only that effect. Same declared rule reused direct/atomic/compose. Actual exactly3 targets allowed, 4 single/aggregate across parents refuses and rolls back all business/audit/idem. Actual three concurrent pending requests for one seat across two processes -> one wins, two invariant refusals; only winner releases allocation.
+- Parent bulk3 cap, atomic21>20, compose11>10 actual refusal, 5 vs6 estimate cost acceptance/refusal; independent state unchanged on rejection. Compiler zero/1001 cap, missing cap, unscoped update and recursive predicate refused. These are bounded declaration/compiler and estimated read-cost limits, not measured universal scanned rows/CPU/managed worker termination.
+- Same exact synthetic domain rule slice 14 nonblank declarative vs 29 independently implemented imperative model lines (25 if model copy/index setup excluded); no schema/UI/API/runtime/whole-app LOC or productivity percent claim. Existing native scoped outcomes and branch reuse verified. Prefer declared conditional scoped effect over generic caller arbitrary loop; isolated algorithmic L4 worker CPU nontermination/teardown/adapter generality remain separate original tasks. Official support/dispositions unchanged.
+
+**46/126 DONE (36.51%), 76 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.

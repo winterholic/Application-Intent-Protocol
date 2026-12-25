@@ -1,0 +1,555 @@
+[
+  {
+    "path": "inputs/frameworks/storefront/fastapi_storefront.py",
+    "framework": "FastAPI",
+    "sha256": "df33738393527d0d459629a07cdf924cb64b55e69e5d87facc6af983170a3a1e",
+    "git_blob": "a1716decc386b2878ad866f26bd33b6bca6d5b64",
+    "ranges": [
+      [
+        1,
+        11,
+        "backend_glue"
+      ],
+      [
+        12,
+        28,
+        "explicit_input_dto"
+      ],
+      [
+        29,
+        32,
+        "backend_glue"
+      ],
+      [
+        33,
+        38,
+        "data_model_schema"
+      ],
+      [
+        39,
+        41,
+        "fixture_setup_seed"
+      ],
+      [
+        42,
+        67,
+        "backend_glue"
+      ],
+      [
+        68,
+        175,
+        "mixed_policy_data_handler"
+      ],
+      [
+        176,
+        182,
+        "fixture_only_local_control"
+      ],
+      [
+        183,
+        189,
+        "fixture_state_oracle"
+      ]
+    ],
+    "counts": {
+      "backend_glue": 41,
+      "explicit_input_dto": 16,
+      "data_model_schema": 6,
+      "fixture_setup_seed": 3,
+      "mixed_policy_data_handler": 108,
+      "fixture_only_local_control": 7,
+      "fixture_state_oracle": 7
+    }
+  },
+  {
+    "path": "inputs/frameworks/storefront/django_storefront.py",
+    "framework": "Django",
+    "sha256": "9d5fe4e6b204486c1edd4030cdfc82f172b5b2f66ebfe303754d12c6c84915c9",
+    "git_blob": "47e3649ba2bd21532417c5ef392953e64dcde221",
+    "ranges": [
+      [
+        1,
+        3,
+        "backend_glue"
+      ],
+      [
+        4,
+        7,
+        "configuration_dependency_manifest"
+      ],
+      [
+        8,
+        12,
+        "backend_glue"
+      ],
+      [
+        13,
+        52,
+        "data_model_schema"
+      ],
+      [
+        53,
+        61,
+        "fixture_setup_seed"
+      ],
+      [
+        62,
+        100,
+        "backend_glue"
+      ],
+      [
+        101,
+        210,
+        "mixed_policy_data_handler"
+      ],
+      [
+        211,
+        215,
+        "fixture_only_local_control"
+      ],
+      [
+        216,
+        221,
+        "backend_glue"
+      ],
+      [
+        222,
+        230,
+        "fixture_state_oracle"
+      ]
+    ],
+    "counts": {
+      "backend_glue": 53,
+      "configuration_dependency_manifest": 4,
+      "data_model_schema": 39,
+      "fixture_setup_seed": 9,
+      "mixed_policy_data_handler": 110,
+      "fixture_only_local_control": 5,
+      "fixture_state_oracle": 9
+    }
+  },
+  {
+    "path": "inputs/frameworks/storefront/nest_storefront.cjs",
+    "framework": "Nest",
+    "sha256": "34df90fc7ff6a395c78e16b4be719eb1581be23665760dfdf90a4b24eb769254",
+    "git_blob": "6d8340edda83015811fa8b5b54d156e3fed020c9",
+    "ranges": [
+      [
+        1,
+        14,
+        "backend_glue"
+      ],
+      [
+        15,
+        20,
+        "data_model_schema"
+      ],
+      [
+        21,
+        23,
+        "fixture_setup_seed"
+      ],
+      [
+        24,
+        63,
+        "backend_glue"
+      ],
+      [
+        64,
+        70,
+        "mixed_policy_data_handler"
+      ],
+      [
+        71,
+        77,
+        "backend_glue"
+      ],
+      [
+        78,
+        180,
+        "mixed_policy_data_handler"
+      ],
+      [
+        181,
+        185,
+        "fixture_only_local_control"
+      ],
+      [
+        186,
+        205,
+        "backend_glue"
+      ]
+    ],
+    "counts": {
+      "backend_glue": 81,
+      "data_model_schema": 6,
+      "fixture_setup_seed": 3,
+      "mixed_policy_data_handler": 110,
+      "fixture_only_local_control": 5
+    }
+  },
+  {
+    "path": "inputs/frameworks/storefront/spring/src/main/java/g06/storefront/StorefrontApp.java",
+    "framework": "Spring",
+    "sha256": "9c34fe7ae6309ab5f0cfa126af2d834c832a24b97e3f356f8b8ff383a4abdfa0",
+    "git_blob": "714010fbc3414d503290fdfbb5ab0c6731cf2137",
+    "ranges": [
+      [
+        1,
+        7,
+        "backend_glue"
+      ]
+    ],
+    "counts": {
+      "backend_glue": 7
+    }
+  },
+  {
+    "path": "inputs/frameworks/storefront/spring/src/main/java/g06/storefront/StorefrontController.java",
+    "framework": "Spring",
+    "sha256": "2b8b4f051fde276f779c7fbd569fd8b3af71775d137cbab1da20c72791a23efb",
+    "git_blob": "e90eae821a310dae9fae0fa8a9c206b3587b2665",
+    "ranges": [
+      [
+        1,
+        21,
+        "backend_glue"
+      ],
+      [
+        22,
+        22,
+        "fixture_only_local_control"
+      ],
+      [
+        23,
+        24,
+        "backend_glue"
+      ]
+    ],
+    "counts": {
+      "backend_glue": 23,
+      "fixture_only_local_control": 1
+    }
+  },
+  {
+    "path": "inputs/frameworks/storefront/spring/src/main/java/g06/storefront/Entities.java",
+    "framework": "Spring",
+    "sha256": "b5f91e847212a465c919af6a77e7020953ed06036d09883d366f8544fd9cb20c",
+    "git_blob": "8fd21b52c87dc5f02093eb6aff717230b318c401",
+    "ranges": [
+      [
+        1,
+        22,
+        "data_model_schema"
+      ]
+    ],
+    "counts": {
+      "data_model_schema": 22
+    }
+  },
+  {
+    "path": "inputs/frameworks/storefront/spring/src/main/java/g06/storefront/StorefrontService.java",
+    "framework": "Spring",
+    "sha256": "739f2b0693eaf63b78abbb5b9e42eac7b27bf70b3b63cf41d6e0c07c5a2e3054",
+    "git_blob": "843742b1ef47a4d66a96d68acceb68bf656ea6be",
+    "ranges": [
+      [
+        1,
+        48,
+        "backend_glue"
+      ],
+      [
+        49,
+        166,
+        "mixed_policy_data_handler"
+      ],
+      [
+        167,
+        171,
+        "fixture_only_local_control"
+      ],
+      [
+        172,
+        172,
+        "mixed_policy_data_handler"
+      ]
+    ],
+    "counts": {
+      "backend_glue": 48,
+      "mixed_policy_data_handler": 119,
+      "fixture_only_local_control": 5
+    }
+  },
+  {
+    "path": "inputs/frameworks/storefront/spring/src/main/resources/schema.sql",
+    "framework": "Spring",
+    "sha256": "0e6c000f6e41dc07594361266be4369726c57475c49c8b29e5836a6eace8a1da",
+    "git_blob": "ab109ffec20ae2fc5f8271ead5b275602f3bb727",
+    "ranges": [
+      [
+        1,
+        7,
+        "data_model_schema"
+      ]
+    ],
+    "counts": {
+      "data_model_schema": 7
+    }
+  },
+  {
+    "path": "inputs/frameworks/storefront/spring/src/main/resources/data.sql",
+    "framework": "Spring",
+    "sha256": "4f036509d60c985f4ee9f804bf478070fb3925ef34ad5c95cb36b01bfc4ee656",
+    "git_blob": "ef49208964cc576a4734db907c8f603ef4e6ab4d",
+    "ranges": [
+      [
+        1,
+        3,
+        "fixture_setup_seed"
+      ]
+    ],
+    "counts": {
+      "fixture_setup_seed": 3
+    }
+  },
+  {
+    "path": "inputs/frameworks/storefront/spring/src/main/resources/application.properties",
+    "framework": "Spring",
+    "sha256": "4bb24e9979b09fe94a80b8d6757c8ca9891c8349745caa9294d30179fbda3eac",
+    "git_blob": "7af4753d54e8b903fca463a6384d6f95d14c19b3",
+    "ranges": [
+      [
+        1,
+        9,
+        "configuration_dependency_manifest"
+      ]
+    ],
+    "counts": {
+      "configuration_dependency_manifest": 9
+    }
+  },
+  {
+    "path": "inputs/frameworks/storefront/spring/pom.xml",
+    "framework": "Spring",
+    "sha256": "4cea4a5ea803e807196d349e49520b0523843101d32feb35ab43a6d04aa7c8c5",
+    "git_blob": "e99ff1481effd8dbc5bf7b7659a423589c74e3db",
+    "ranges": [
+      [
+        1,
+        17,
+        "configuration_dependency_manifest"
+      ]
+    ],
+    "counts": {
+      "configuration_dependency_manifest": 17
+    }
+  },
+  {
+    "path": "inputs/frameworks/storefront/spring/generate_expected.py",
+    "framework": "Spring",
+    "sha256": "fbbb60683ab622a238212fd0dbaeaca3c12710c624b79d58106dc77ec75e96ba",
+    "git_blob": "0a89bac001e5699c85ce25ffcf6d0d7271440d21",
+    "ranges": [
+      [
+        1,
+        40,
+        "test_scenario"
+      ]
+    ],
+    "counts": {
+      "test_scenario": 40
+    }
+  },
+  {
+    "path": "inputs/frameworks/storefront/spring/src/test/java/g06/storefront/StorefrontTest.java",
+    "framework": "Spring",
+    "sha256": "be965fe690a430dccce529bd90c385058f230eea0439fd966a6f4b273f65122e",
+    "git_blob": "3d11d00707f6f9eee5083aa546bd3c6204e40f62",
+    "ranges": [
+      [
+        1,
+        98,
+        "test_scenario"
+      ]
+    ],
+    "counts": {
+      "test_scenario": 98
+    }
+  },
+  {
+    "path": "inputs/frameworks/storefront/test_storefront.py",
+    "framework": "FastAPI",
+    "sha256": "0a889a5ec3c25532831f8c813bc3a165d92a458db7328b32eb23524d4bfdeb6d",
+    "git_blob": "6706cfa459f9d0eb51fbe3a1215edaed810bfa34",
+    "ranges": [
+      [
+        1,
+        104,
+        "test_scenario"
+      ]
+    ],
+    "counts": {
+      "test_scenario": 103
+    }
+  },
+  {
+    "path": "inputs/frameworks/storefront/test_django_storefront.py",
+    "framework": "Django",
+    "sha256": "16f1a6301c4cb1a79df5880ed25f9b83e7377a5d3a15b35a29d91dbc479682a6",
+    "git_blob": "114396dd1a73e5fb622f6074da91df0c9169e465",
+    "ranges": [
+      [
+        1,
+        106,
+        "test_scenario"
+      ]
+    ],
+    "counts": {
+      "test_scenario": 105
+    }
+  },
+  {
+    "path": "inputs/frameworks/storefront/test_nest_storefront.py",
+    "framework": "Nest",
+    "sha256": "c1af6fa84b7bd9d9f873f5dcdd240a1a1941bddd474dcca7dc6a197109deda83",
+    "git_blob": "27946fc887b2c31a5c6bf95c514ad62e65931c7e",
+    "ranges": [
+      [
+        1,
+        123,
+        "test_scenario"
+      ]
+    ],
+    "counts": {
+      "test_scenario": 122
+    }
+  },
+  {
+    "path": "inputs/frameworks/storefront/contract.py",
+    "framework": "normalized_shared",
+    "sha256": "fb7b3a4861bd6f30079364ad121ffd53ef296b948f650cb1afc875b84be857a1",
+    "git_blob": "0d08462c8a2420a5e31701439a8f27caf7dd6807",
+    "ranges": [
+      [
+        1,
+        127,
+        "test_scenario"
+      ]
+    ],
+    "counts": {
+      "test_scenario": 127
+    }
+  },
+  {
+    "path": "inputs/frameworks/django-lts/requirements.hashes",
+    "framework": "shared_dependencies",
+    "sha256": "d4f76ce78f71610152cc66ae8f25710c99bd6df8aa990295ed209ef7d87b0ad3",
+    "git_blob": "d399423b963617b2d0125766f1139e56daa5f6a4",
+    "ranges": [
+      [
+        1,
+        3,
+        "dependency_lock"
+      ]
+    ],
+    "counts": {
+      "dependency_lock": 3
+    }
+  },
+  {
+    "path": "inputs/frameworks/nest/package.json",
+    "framework": "shared_dependencies",
+    "sha256": "71752392b51e87c625f75bbca1f5e96a426e7bab9fdf1a6146c854d9d4e5fdcf",
+    "git_blob": "67eb48f0876d586c5feb7244c9e4da54a19d15a7",
+    "ranges": [
+      [
+        1,
+        12,
+        "configuration_dependency_manifest"
+      ]
+    ],
+    "counts": {
+      "configuration_dependency_manifest": 12
+    }
+  },
+  {
+    "path": "inputs/frameworks/nest/package-lock.json",
+    "framework": "shared_dependencies",
+    "sha256": "6797c6c1b057bcdd73c862bce5f21c20f8377bced7625797b3ecb929df47024c",
+    "git_blob": "9fe82cd1f3432eaddf2420c0ed4aae5295dbc695",
+    "ranges": [
+      [
+        1,
+        1276,
+        "dependency_lock"
+      ]
+    ],
+    "counts": {
+      "dependency_lock": 1276
+    }
+  },
+  {
+    "path": "inputs/aip/product/tests/fixtures/expr-apps/storefront/storefront.aip",
+    "framework": "AIP",
+    "sha256": "4a433463f1e675effcaef880d7abdf1354bae322a647d889e607e730624177c2",
+    "git_blob": "4b96eeaa5703dcc7210e8a8f664cda7eb82908d4",
+    "ranges": [
+      [
+        1,
+        90,
+        "aip_definition"
+      ]
+    ],
+    "counts": {
+      "aip_definition": 84
+    }
+  },
+  {
+    "path": "inputs/aip/product/tests/fixtures/expr-apps/storefront/extensions/storefront.mjs",
+    "framework": "AIP",
+    "sha256": "ae0eccc2584cf44c983266e39613441dbf19a843f44148529af6836d0c6cde7e",
+    "git_blob": "6a534a191e6d1548066a2922331458e100d9329c",
+    "ranges": [
+      [
+        1,
+        68,
+        "extension"
+      ]
+    ],
+    "counts": {
+      "extension": 64
+    }
+  },
+  {
+    "path": "inputs/aip/product/tests/fixtures/expr-apps/storefront/scenario.ts",
+    "framework": "AIP",
+    "sha256": "7e640386298e1d47fb2bc5572f2e25a6bd5a91fdaf7b0df8aed7134eda10c826",
+    "git_blob": "c41dfcf091fa7e8acdc92ffccdc27e07f2152468",
+    "ranges": [
+      [
+        1,
+        353,
+        "test_scenario"
+      ]
+    ],
+    "counts": {
+      "test_scenario": 334
+    }
+  },
+  {
+    "path": "inputs/aip/product/tests/fixtures/expr-apps/storefront/seed.sql",
+    "framework": "AIP",
+    "sha256": "53ef93bce6350c340f02a8534d17ab023f63f646b85c39c9ea07962382dcf2dd",
+    "git_blob": "215edca9cedc96d1befcb3dd35f794078f6cf802",
+    "ranges": [
+      [
+        1,
+        4,
+        "fixture_setup_seed"
+      ]
+    ],
+    "counts": {
+      "fixture_setup_seed": 4
+    }
+  }
+]

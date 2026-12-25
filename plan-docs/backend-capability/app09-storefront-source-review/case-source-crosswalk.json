@@ -1,0 +1,686 @@
+[
+  {
+    "id": "json-0",
+    "source": "S0",
+    "method": "POST",
+    "path": "/probe-json",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.probeJson",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "json-1",
+    "source": "S0",
+    "method": "POST",
+    "path": "/probe-json",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.probeJson",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "json-2",
+    "source": "S0",
+    "method": "POST",
+    "path": "/probe-json",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.probeJson",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "json-3",
+    "source": "S0",
+    "method": "POST",
+    "path": "/probe-json",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.probeJson",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "json-4",
+    "source": "S0",
+    "method": "POST",
+    "path": "/probe-json",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.probeJson",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "json-5",
+    "source": "S0",
+    "method": "POST",
+    "path": "/probe-json",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.probeJson",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "json-omitted",
+    "source": "S0",
+    "method": "POST",
+    "path": "/probe-json",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.probeJson",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "checkout-multiline",
+    "source": "S1",
+    "method": "POST",
+    "path": "/checkout",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.checkout",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "qty-zero",
+    "source": "S2",
+    "method": "POST",
+    "path": "/checkout",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.checkout",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "qty-large",
+    "source": "S2",
+    "method": "POST",
+    "path": "/checkout",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.checkout",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "qty-fraction",
+    "source": "S2",
+    "method": "POST",
+    "path": "/checkout",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.checkout",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "qty-string",
+    "source": "S2",
+    "method": "POST",
+    "path": "/checkout",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.checkout",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "qty-negative",
+    "source": "S2",
+    "method": "POST",
+    "path": "/checkout",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.checkout",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "product-no-qty",
+    "source": "S2",
+    "method": "POST",
+    "path": "/checkout",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.checkout",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "qty-no-product",
+    "source": "S2",
+    "method": "POST",
+    "path": "/checkout",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.checkout",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "slot-gap",
+    "source": "S2",
+    "method": "POST",
+    "path": "/checkout",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.checkout",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "duplicate-product",
+    "source": "S2",
+    "method": "POST",
+    "path": "/checkout",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.checkout",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "missing-product",
+    "source": "S2",
+    "method": "POST",
+    "path": "/checkout",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.checkout",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "forged-owner",
+    "source": "S2",
+    "method": "POST",
+    "path": "/checkout",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.checkout",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "insufficient-second-line",
+    "source": "S3",
+    "method": "POST",
+    "path": "/checkout",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.checkout",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "checkout-replay-first",
+    "source": "S4",
+    "method": "POST",
+    "path": "/checkout",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.checkout",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "checkout-replay",
+    "source": "S4",
+    "method": "POST",
+    "path": "/checkout",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.checkout",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "checkout-key-mismatch",
+    "source": "S4",
+    "method": "POST",
+    "path": "/checkout",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.checkout",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "customer-callback",
+    "source": "S5",
+    "method": "POST",
+    "path": "/payment-callback",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "Payment.create + Order.pay bundle",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "customer-selfpay",
+    "source": "S5",
+    "method": "POST",
+    "path": "/orders/1/pay",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "pay-ledger-rollback",
+    "source": "S5",
+    "method": "POST",
+    "path": "/payment-callback",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "Payment.create + Order.pay bundle",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "wrong-ledger-amount",
+    "source": "S5",
+    "method": "POST",
+    "path": "/payment-callback",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "Payment.create + Order.pay bundle",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "payment-callback",
+    "source": "S5",
+    "method": "POST",
+    "path": "/payment-callback",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "Payment.create + Order.pay bundle",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "callback-replay",
+    "source": "S5",
+    "method": "POST",
+    "path": "/payment-callback",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "Payment.create + Order.pay bundle",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "duplicate-provider-ref",
+    "source": "S5",
+    "method": "POST",
+    "path": "/payment-callback",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "Payment.create + Order.pay bundle",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "already-paid",
+    "source": "S5",
+    "method": "POST",
+    "path": "/payment-callback",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "Payment.create + Order.pay bundle",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "checkout-unpaid",
+    "source": "S6",
+    "method": "POST",
+    "path": "/checkout",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.checkout",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "customer-ship",
+    "source": "S6",
+    "method": "POST",
+    "path": "/orders/1/ship",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "unpaid-ship",
+    "source": "S6",
+    "method": "POST",
+    "path": "/orders/3/ship",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "staff-ship",
+    "source": "S6",
+    "method": "POST",
+    "path": "/orders/1/ship",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "pay-shipped",
+    "source": "S6",
+    "method": "POST",
+    "path": "/payment-callback",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "Payment.create + Order.pay bundle",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "foreign-order-hidden",
+    "source": "S6",
+    "method": "GET",
+    "path": "/orders?id=1",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "staff-visible-order",
+    "source": "S6",
+    "method": "GET",
+    "path": "/orders?id=1",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "owner-lines",
+    "source": "S6",
+    "method": "GET",
+    "path": "/lines?order=1",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "cancel-shipped",
+    "source": "S7",
+    "method": "POST",
+    "path": "/orders/1/cancel",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.cancelAndRestock",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "checkout-paid-cancel",
+    "source": "S7",
+    "method": "POST",
+    "path": "/checkout",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.checkout",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "paid-before-cancel",
+    "source": "S7",
+    "method": "POST",
+    "path": "/payment-callback",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "Payment.create + Order.pay bundle",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "cancel-paid",
+    "source": "S7",
+    "method": "POST",
+    "path": "/orders/4/cancel",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.cancelAndRestock",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "cancel-replay",
+    "source": "S7",
+    "method": "POST",
+    "path": "/orders/4/cancel",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.cancelAndRestock",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "cancel-new-key",
+    "source": "S7",
+    "method": "POST",
+    "path": "/orders/4/cancel",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.cancelAndRestock",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "foreign-cancel",
+    "source": "S7",
+    "method": "POST",
+    "path": "/orders/3/cancel",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.cancelAndRestock",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "staff-cancel-placed",
+    "source": "S7",
+    "method": "POST",
+    "path": "/orders/3/cancel",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.cancelAndRestock",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "direct-giveback",
+    "source": "S7",
+    "method": "POST",
+    "path": "/internal/giveBack",
+    "source_level": "L2_SOURCE_ONLY_INTERNAL_REFUSAL",
+    "declared_path": "declared internal transition not publicly exposed",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "direct-cancel",
+    "source": "S7",
+    "method": "POST",
+    "path": "/internal/cancel",
+    "source_level": "L2_SOURCE_ONLY_INTERNAL_REFUSAL",
+    "declared_path": "declared internal transition not publicly exposed",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "customer-receive",
+    "source": "S9",
+    "method": "POST",
+    "path": "/products/1/receive",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "customer-cost-mask",
+    "source": "S9",
+    "method": "GET",
+    "path": "/products?id=1",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "staff-cost-visible",
+    "source": "S9",
+    "method": "GET",
+    "path": "/products?id=1",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "staff-receive",
+    "source": "S9",
+    "method": "POST",
+    "path": "/products/1/receive",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "receive-zero",
+    "source": "S9",
+    "method": "POST",
+    "path": "/products/1/receive",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "forge-total",
+    "source": "S10",
+    "method": "POST",
+    "path": "/orders",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "forge-paid",
+    "source": "S10",
+    "method": "POST",
+    "path": "/orders",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "forge-state",
+    "source": "S10",
+    "method": "POST",
+    "path": "/orders",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "forge-reserved",
+    "source": "S10",
+    "method": "POST",
+    "path": "/orders",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "forge-owner",
+    "source": "S10",
+    "method": "POST",
+    "path": "/orders",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "shipped-late-line",
+    "source": "S10",
+    "method": "POST",
+    "path": "/lines",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "direct-set-total",
+    "source": "S10",
+    "method": "POST",
+    "path": "/internal/setTotal",
+    "source_level": "L2_SOURCE_ONLY_INTERNAL_REFUSAL",
+    "declared_path": "declared internal transition not publicly exposed",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "empty-unreserved",
+    "source": "S10",
+    "method": "POST",
+    "path": "/orders",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "empty-pay",
+    "source": "S10",
+    "method": "POST",
+    "path": "/payment-callback",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "Payment.create + Order.pay bundle",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "unreserved-draft",
+    "source": "S11",
+    "method": "POST",
+    "path": "/orders",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "unreserved-line",
+    "source": "S11",
+    "method": "POST",
+    "path": "/lines",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "unreserved-no-restock",
+    "source": "S11",
+    "method": "POST",
+    "path": "/orders/6/cancel",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.cancelAndRestock",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "free-reserved-checkout",
+    "source": "S11",
+    "method": "POST",
+    "path": "/checkout",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.checkout",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "zero-total-finalized-line",
+    "source": "S11",
+    "method": "POST",
+    "path": "/lines",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "free-restock",
+    "source": "S11",
+    "method": "POST",
+    "path": "/orders/7/cancel",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.cancelAndRestock",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "late-payment-order",
+    "source": "S12",
+    "method": "POST",
+    "path": "/checkout",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.checkout",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "late-payment-cancel",
+    "source": "S12",
+    "method": "POST",
+    "path": "/orders/8/cancel",
+    "source_level": "L4_SOURCE_ONLY",
+    "declared_path": "Order.cancelAndRestock",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "cancelled-late-payment",
+    "source": "S12",
+    "method": "POST",
+    "path": "/payment-callback",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "Payment.create + Order.pay bundle",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "cancelled-late-payment-repeat",
+    "source": "S12",
+    "method": "POST",
+    "path": "/payment-callback",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "Payment.create + Order.pay bundle",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "foreign-cancelled-order",
+    "source": "S12",
+    "method": "GET",
+    "path": "/orders?id=8",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "foreign-cancelled-lines",
+    "source": "S12",
+    "method": "GET",
+    "path": "/lines?order=8",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  },
+  {
+    "id": "owner-cancelled-lines",
+    "source": "S12",
+    "method": "GET",
+    "path": "/lines?order=8",
+    "source_level": "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE",
+    "declared_path": "declared read/create/policy/transition",
+    "actual_native_status": "NOT_RUN_MANAGED_WORKER_GATE"
+  }
+]

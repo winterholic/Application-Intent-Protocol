@@ -1,0 +1,81 @@
+{
+  "current_main": "cfdd8f2c3788c17e110f670cdc30785e686e9d27",
+  "storefront_unique_cases": 76,
+  "framework_markers": {
+    "FastAPI": 76,
+    "Django": 76,
+    "Nest": 76,
+    "Spring": 76
+  },
+  "source_classes": {
+    "L4_SOURCE_ONLY": 36,
+    "L2_SOURCE_ONLY_DEPENDS_ON_MANAGED_PREVIOUS_STATE": 37,
+    "L2_SOURCE_ONLY_INTERNAL_REFUSAL": 3
+  },
+  "direct_worker_required": true,
+  "managed_worker_count_observed": null,
+  "native_storefront_executed": 0,
+  "native_storefront_same_case_result": null,
+  "prior_direct_unique_cases": 192,
+  "all_five_unique_cases": 268,
+  "all_five_prior_framework_marker_assertions": 1072,
+  "source_roles": {
+    "FastAPI": {
+      "backend_glue": 41,
+      "explicit_input_dto": 16,
+      "data_model_schema": 6,
+      "fixture_setup_seed": 3,
+      "mixed_policy_data_handler": 108,
+      "fixture_only_local_control": 7,
+      "fixture_state_oracle": 7,
+      "test_scenario": 103
+    },
+    "Django": {
+      "backend_glue": 53,
+      "configuration_dependency_manifest": 4,
+      "data_model_schema": 39,
+      "fixture_setup_seed": 9,
+      "mixed_policy_data_handler": 110,
+      "fixture_only_local_control": 5,
+      "fixture_state_oracle": 9,
+      "test_scenario": 105
+    },
+    "Nest": {
+      "backend_glue": 81,
+      "data_model_schema": 6,
+      "fixture_setup_seed": 3,
+      "mixed_policy_data_handler": 110,
+      "fixture_only_local_control": 5,
+      "test_scenario": 122
+    },
+    "Spring": {
+      "backend_glue": 78,
+      "fixture_only_local_control": 6,
+      "data_model_schema": 29,
+      "mixed_policy_data_handler": 119,
+      "fixture_setup_seed": 3,
+      "configuration_dependency_manifest": 26,
+      "test_scenario": 138
+    },
+    "normalized_shared": {
+      "test_scenario": 127
+    },
+    "shared_dependencies": {
+      "dependency_lock": 1279,
+      "configuration_dependency_manifest": 12
+    },
+    "AIP": {
+      "aip_definition": 84,
+      "extension": 64,
+      "test_scenario": 334,
+      "fixture_setup_seed": 4
+    }
+  },
+  "explicit_repeat": {
+    "FastAPI.Order-family.Checkout_vs_Empty": [
+      "owner"
+    ],
+    "other_frameworks": "inline/map DTO repetition not separately measurable"
+  },
+  "scope": "source-only Storefront; no worker runtime or provider; no inferred parity, timing/token, productivity percentage or WBS update"
+}
