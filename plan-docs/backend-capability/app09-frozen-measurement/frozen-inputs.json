@@ -1,0 +1,1728 @@
+{
+  "framework_receipts": {
+    "SaaS": {
+      "FastAPI": {
+        "path": "inputs/g06/RESULT.md",
+        "sha256": "b581734a21eef466f94736255828b3b368d353bfe3a1bd85f17be0aeead0876c",
+        "git_blob": "3b1f0945d7df34db9117d65c9b6956e38348e072",
+        "physical_lines": 57
+      },
+      "Django": {
+        "path": "inputs/g06/django-lts/DJANGO-RESULT.md",
+        "sha256": "1c803451b0f2f9449fc6cf65de06d2f2bb5caf4453e2ff94a82d000f3db0f566",
+        "git_blob": "e4ce11672705d06d472bdfc532cab9210bcb4e16",
+        "physical_lines": 20
+      },
+      "Nest": {
+        "path": "inputs/g06/nest/NEST-RESULT.md",
+        "sha256": "81df92e0e188338e09ce1ec74ba708669d76c5faaf940ee0606bd59bd8b7fcd8",
+        "git_blob": "672c7a0f6e95bc132fecd40ea30c0483d5f15fe6",
+        "physical_lines": 15
+      },
+      "Spring": {
+        "path": "inputs/g06/spring/SPRING-RESULT.md",
+        "sha256": "34caf6ef3cd4acd27faeb4f16d12df63f1b7cb1827ae84fdb1d8f0c4985b6556",
+        "git_blob": "b07a2bf30717a57ba16189edf0c5c58542829cf2",
+        "physical_lines": 21
+      }
+    },
+    "Community": {
+      "FastAPI": {
+        "path": "inputs/g06/community/RESULT.md",
+        "sha256": "d0ec03581f944229d9443efd4bd22395dd7095926dd89b99d0d6ddc41aaf12e4",
+        "git_blob": "108dd9530ab098e57c58b16ac4a65c87e1f45692",
+        "physical_lines": 12
+      },
+      "Django": {
+        "path": "inputs/g06/community/DJANGO-RESULT.md",
+        "sha256": "bf66a2f7898cfb761308c0fe59cfba79d8b66d33f733c863aaec1ffa180efd42",
+        "git_blob": "c105be016a41a5d52e78afae3d3dee08a58d32d5",
+        "physical_lines": 16
+      },
+      "Nest": {
+        "path": "inputs/g06/community/NEST-RESULT.md",
+        "sha256": "7dd9660ba719ad1e79e693630670bdaff1d373c4b04018b18293ad9ac43038ae",
+        "git_blob": "56c6f71448686c85f3fc34bc5f5da0e48326b612",
+        "physical_lines": 18
+      },
+      "Spring": {
+        "path": "inputs/g06/community/spring/RESULT.md",
+        "sha256": "07989987419289b860b9dfa21edc2d841ee12dd6c7642ab0919e93372ae84434",
+        "git_blob": "0b58f5ec2db690958f16f7caa5a3d5f97a05e1a4",
+        "physical_lines": 17
+      }
+    },
+    "Teamdocs": {
+      "FastAPI": {
+        "path": "inputs/g06/teamdocs/RESULT.md",
+        "sha256": "e7d388c78fe6689df731127a97d7d6a68eaeb4181b1a5a45b5ca478d6eabe792",
+        "git_blob": "e8533ba6ad6157fe3e6f328506c8d12a93a1c9c7",
+        "physical_lines": 7
+      },
+      "Django": {
+        "path": "inputs/g06/teamdocs/DJANGO-RESULT.md",
+        "sha256": "c69907eac1b11f5596a2da8963874aa7cb67b1df70e2b0beccfde4b3a3394aa1",
+        "git_blob": "1e39c9d87a0d3fe1c315cd3b024355296ef7dfaa",
+        "physical_lines": 15
+      },
+      "Nest": {
+        "path": "inputs/g06/teamdocs/NEST-RESULT.md",
+        "sha256": "c31f654163e2230c53d0115ecfc692654f3d5f0ffd1a54e886d2340eb30bffc0",
+        "git_blob": "bf5ff6fada4fd366745cee8f6248346370fe7d13",
+        "physical_lines": 13
+      },
+      "Spring": {
+        "path": "inputs/g06/teamdocs/spring/RESULT.md",
+        "sha256": "64ac97dd31196151395461e9a8d13c4d04d3d1b7b5ab71f463c616686303345b",
+        "git_blob": "c7b091409e0491a3ac2dd1a136de6e9c8398f2d9",
+        "physical_lines": 8
+      }
+    }
+  },
+  "basis": "3af20bff90e8e179f794501f7a6ae7682d868e06",
+  "latest_checked": "003c2e755a979123fd132fb0efdb76ee06c3d5e9",
+  "files": [
+    {
+      "path": "inputs/g06/fastapi_baseline.py",
+      "sha256": "a767ec489a3997576925e1d38d920a3bd0321ee0692d67ed1ca59d106a270a7e",
+      "git_blob": "d1514d1bf25175b3ff165279de68d880ef30b867",
+      "physical_lines": 148,
+      "workload": "SaaS",
+      "framework": "FastAPI",
+      "ranges": [
+        [
+          1,
+          11,
+          "backend_glue"
+        ],
+        [
+          12,
+          13,
+          "mixed_policy_data_handler"
+        ],
+        [
+          14,
+          17,
+          "backend_glue"
+        ],
+        [
+          18,
+          44,
+          "explicit_input_dto"
+        ],
+        [
+          45,
+          52,
+          "backend_glue"
+        ],
+        [
+          53,
+          57,
+          "data_model_schema"
+        ],
+        [
+          58,
+          61,
+          "fixture_setup_seed"
+        ],
+        [
+          62,
+          82,
+          "backend_glue"
+        ],
+        [
+          83,
+          138,
+          "mixed_policy_data_handler"
+        ],
+        [
+          139,
+          148,
+          "fixture_state_oracle"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/community/fastapi_community.py",
+      "sha256": "91aa655c2c9f5f77f452fc4d91efb062236398219fd7fec8773b4369d441dd1f",
+      "git_blob": "6b29ca20eb4ec774dcc4bccf8d6ab7889e0e77f7",
+      "physical_lines": 156,
+      "workload": "Community",
+      "framework": "FastAPI",
+      "ranges": [
+        [
+          1,
+          10,
+          "backend_glue"
+        ],
+        [
+          11,
+          20,
+          "explicit_input_dto"
+        ],
+        [
+          21,
+          26,
+          "backend_glue"
+        ],
+        [
+          27,
+          34,
+          "data_model_schema"
+        ],
+        [
+          35,
+          36,
+          "fixture_setup_seed"
+        ],
+        [
+          37,
+          52,
+          "backend_glue"
+        ],
+        [
+          53,
+          148,
+          "mixed_policy_data_handler"
+        ],
+        [
+          149,
+          156,
+          "fixture_state_oracle"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/teamdocs/fastapi_teamdocs.py",
+      "sha256": "a64bb597a891e87784ee7dff6623f3a2dadc186790c2477ee4f1c949ddd89a35",
+      "git_blob": "5ca31bcb6956543662ff4f97adf8eed5ba2b99d2",
+      "physical_lines": 190,
+      "workload": "Teamdocs",
+      "framework": "FastAPI",
+      "ranges": [
+        [
+          1,
+          9,
+          "backend_glue"
+        ],
+        [
+          10,
+          26,
+          "explicit_input_dto"
+        ],
+        [
+          27,
+          31,
+          "backend_glue"
+        ],
+        [
+          32,
+          36,
+          "data_model_schema"
+        ],
+        [
+          37,
+          40,
+          "fixture_setup_seed"
+        ],
+        [
+          41,
+          53,
+          "backend_glue"
+        ],
+        [
+          54,
+          185,
+          "mixed_policy_data_handler"
+        ],
+        [
+          186,
+          190,
+          "fixture_state_oracle"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/django_baseline.py",
+      "sha256": "3640c1c301db29d6b810e2daa00fd6e930f5481581f847ce534a2b88a56a72b3",
+      "git_blob": "1b8b55692059905b280945791041c6ea27123f5e",
+      "physical_lines": 226,
+      "workload": "SaaS",
+      "framework": "Django",
+      "ranges": [
+        [
+          1,
+          5,
+          "backend_glue"
+        ],
+        [
+          6,
+          17,
+          "configuration_dependency_manifest"
+        ],
+        [
+          18,
+          22,
+          "backend_glue"
+        ],
+        [
+          23,
+          24,
+          "mixed_policy_data_handler"
+        ],
+        [
+          25,
+          26,
+          "backend_glue"
+        ],
+        [
+          27,
+          76,
+          "data_model_schema"
+        ],
+        [
+          77,
+          94,
+          "fixture_setup_seed"
+        ],
+        [
+          95,
+          107,
+          "backend_glue"
+        ],
+        [
+          108,
+          113,
+          "mixed_policy_data_handler"
+        ],
+        [
+          114,
+          133,
+          "backend_glue"
+        ],
+        [
+          134,
+          206,
+          "mixed_policy_data_handler"
+        ],
+        [
+          207,
+          215,
+          "backend_glue"
+        ],
+        [
+          216,
+          226,
+          "fixture_state_oracle"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/community/django_community.py",
+      "sha256": "f30a918412706267efd7a9a4975dc4f38aeade0ee30952330372c07f593decaf",
+      "git_blob": "25ca318da1b57744b68169805d346d57c28396e3",
+      "physical_lines": 232,
+      "workload": "Community",
+      "framework": "Django",
+      "ranges": [
+        [
+          1,
+          3,
+          "backend_glue"
+        ],
+        [
+          4,
+          8,
+          "configuration_dependency_manifest"
+        ],
+        [
+          9,
+          14,
+          "backend_glue"
+        ],
+        [
+          15,
+          64,
+          "data_model_schema"
+        ],
+        [
+          65,
+          74,
+          "fixture_setup_seed"
+        ],
+        [
+          75,
+          86,
+          "backend_glue"
+        ],
+        [
+          87,
+          91,
+          "mixed_policy_data_handler"
+        ],
+        [
+          92,
+          107,
+          "backend_glue"
+        ],
+        [
+          108,
+          215,
+          "mixed_policy_data_handler"
+        ],
+        [
+          216,
+          222,
+          "backend_glue"
+        ],
+        [
+          223,
+          232,
+          "fixture_state_oracle"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/teamdocs/django_teamdocs.py",
+      "sha256": "f442cc226397371a7fc76e807e8f77924e4bdd518f3c8ff8e04abe7456500bb3",
+      "git_blob": "bed8cf2cab21d0122b578a277e711a0a2852a057",
+      "physical_lines": 241,
+      "workload": "Teamdocs",
+      "framework": "Django",
+      "ranges": [
+        [
+          1,
+          3,
+          "backend_glue"
+        ],
+        [
+          4,
+          7,
+          "configuration_dependency_manifest"
+        ],
+        [
+          8,
+          13,
+          "backend_glue"
+        ],
+        [
+          14,
+          53,
+          "data_model_schema"
+        ],
+        [
+          54,
+          65,
+          "fixture_setup_seed"
+        ],
+        [
+          66,
+          72,
+          "backend_glue"
+        ],
+        [
+          73,
+          85,
+          "mixed_policy_data_handler"
+        ],
+        [
+          86,
+          105,
+          "backend_glue"
+        ],
+        [
+          106,
+          226,
+          "mixed_policy_data_handler"
+        ],
+        [
+          227,
+          232,
+          "backend_glue"
+        ],
+        [
+          233,
+          241,
+          "fixture_state_oracle"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/nest/baseline.cjs",
+      "sha256": "351bb44575ad6c42f5f8debc975b528666f5952b56c41966a86014851e30bbf6",
+      "git_blob": "7f12d3eaeef52b0f31d3efa0a7926a814046ad50",
+      "physical_lines": 132,
+      "workload": "SaaS",
+      "framework": "Nest",
+      "ranges": [
+        [
+          1,
+          14,
+          "backend_glue"
+        ],
+        [
+          15,
+          19,
+          "data_model_schema"
+        ],
+        [
+          20,
+          23,
+          "fixture_setup_seed"
+        ],
+        [
+          24,
+          25,
+          "backend_glue"
+        ],
+        [
+          26,
+          26,
+          "mixed_policy_data_handler"
+        ],
+        [
+          27,
+          27,
+          "backend_glue"
+        ],
+        [
+          28,
+          29,
+          "mixed_policy_data_handler"
+        ],
+        [
+          30,
+          51,
+          "backend_glue"
+        ],
+        [
+          52,
+          112,
+          "mixed_policy_data_handler"
+        ],
+        [
+          113,
+          132,
+          "backend_glue"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/community/nest_community.cjs",
+      "sha256": "661bf79b5e65621e8a17ee7ba420859c1066406084831c9f6cf77dc43b712f4b",
+      "git_blob": "9ff0f8a95a581ee03c772a24e29b70463c033ffb",
+      "physical_lines": 183,
+      "workload": "Community",
+      "framework": "Nest",
+      "ranges": [
+        [
+          1,
+          13,
+          "backend_glue"
+        ],
+        [
+          14,
+          19,
+          "data_model_schema"
+        ],
+        [
+          20,
+          21,
+          "fixture_setup_seed"
+        ],
+        [
+          22,
+          31,
+          "backend_glue"
+        ],
+        [
+          32,
+          33,
+          "mixed_policy_data_handler"
+        ],
+        [
+          34,
+          54,
+          "backend_glue"
+        ],
+        [
+          55,
+          163,
+          "mixed_policy_data_handler"
+        ],
+        [
+          164,
+          183,
+          "backend_glue"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/teamdocs/nest_teamdocs.cjs",
+      "sha256": "94582d3663131ab3d4ca9a11d2a7fc2b893c6fc707c0bf01a74544998a05e558",
+      "git_blob": "4113249d391f9cef221086fa72c81819a7f03ed9",
+      "physical_lines": 190,
+      "workload": "Teamdocs",
+      "framework": "Nest",
+      "ranges": [
+        [
+          1,
+          13,
+          "backend_glue"
+        ],
+        [
+          14,
+          18,
+          "data_model_schema"
+        ],
+        [
+          19,
+          22,
+          "fixture_setup_seed"
+        ],
+        [
+          23,
+          26,
+          "backend_glue"
+        ],
+        [
+          27,
+          36,
+          "mixed_policy_data_handler"
+        ],
+        [
+          37,
+          63,
+          "backend_glue"
+        ],
+        [
+          64,
+          171,
+          "mixed_policy_data_handler"
+        ],
+        [
+          172,
+          190,
+          "backend_glue"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/spring/src/main/java/g06/fixture/FixtureApp.java",
+      "sha256": "dbde460c542efde10677355dcbb974c55fe38d9016a271acc124acb8058f43e2",
+      "git_blob": "4cfad41275c96b541b983dbe961c3a44ff7c9843",
+      "physical_lines": 7,
+      "workload": "SaaS",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          7,
+          "backend_glue"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/spring/src/main/java/g06/fixture/FixtureController.java",
+      "sha256": "7dc689b78ff2f705b3f0950291600f26ccdade3bee4aa55623129d31d38e1648",
+      "git_blob": "06a05f7968dd9556027cf4a93b48e02e889630fc",
+      "physical_lines": 16,
+      "workload": "SaaS",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          16,
+          "backend_glue"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/spring/src/main/java/g06/fixture/Entities.java",
+      "sha256": "6d79e42dd668723659baf051cede2e7e196b31ccfc4d5c70cb420fe1ec29b7d8",
+      "git_blob": "72f6b3c801fe10ee552aa60fd796d3fd6ae23084",
+      "physical_lines": 40,
+      "workload": "SaaS",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          40,
+          "data_model_schema"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/spring/src/main/java/g06/fixture/FixtureService.java",
+      "sha256": "79059990fdc222ec5a2da7cc9092ddf256390d51fa276367ec660dd935c44866",
+      "git_blob": "0d4333b56490c8a6163d01bc904811ea63929351",
+      "physical_lines": 86,
+      "workload": "SaaS",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          19,
+          "backend_glue"
+        ],
+        [
+          20,
+          22,
+          "mixed_policy_data_handler"
+        ],
+        [
+          23,
+          33,
+          "backend_glue"
+        ],
+        [
+          34,
+          86,
+          "mixed_policy_data_handler"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/spring/src/main/resources/schema.sql",
+      "sha256": "36d543ab8c21a9f12ea80fdc3f29987fe90d1c08a84585c43c5c52709a3eb95d",
+      "git_blob": "71f8fdc3551b7170ffae3d3b30d6dd9f30bda973",
+      "physical_lines": 5,
+      "workload": "SaaS",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          5,
+          "data_model_schema"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/spring/src/main/resources/data.sql",
+      "sha256": "60eb57e4783993ebdbf4df07c88e32a5f7dd3e8440e13e02ce07e91c534a3d98",
+      "git_blob": "a5154002443c2dc559193cd4354fc63f8470f4e1",
+      "physical_lines": 4,
+      "workload": "SaaS",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          4,
+          "fixture_setup_seed"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/spring/src/main/resources/application.properties",
+      "sha256": "f31d6f223f8e3c89c5ebfac811796b3a3dbf5248ab67ea0f7adec6a784aadfab",
+      "git_blob": "d91deae58d7fda0f3e343efa35c7395630651be5",
+      "physical_lines": 9,
+      "workload": "SaaS",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          9,
+          "configuration_dependency_manifest"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/spring/src/test/java/g06/fixture/ContractTest.java",
+      "sha256": "28ea91ed5322f77a7a83fb520fc89f0fcbeafe67c14c6dcf7e4684c8db316665",
+      "git_blob": "44d60db09c0675eacd28b13377179bd2c20f7c05",
+      "physical_lines": 49,
+      "workload": "SaaS",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          49,
+          "test_scenario"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/spring/pom.xml",
+      "sha256": "4cea4a5ea803e807196d349e49520b0523843101d32feb35ab43a6d04aa7c8c5",
+      "git_blob": "e99ff1481effd8dbc5bf7b7659a423589c74e3db",
+      "physical_lines": 17,
+      "workload": "SaaS",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          17,
+          "configuration_dependency_manifest"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/spring/pom.javac.xml",
+      "sha256": "885200bfc6c1a3a3bcb82473ec94a5e18eb35372c8ba4f051dfc0c53cf777b16",
+      "git_blob": "4300ed16c0fa0c1896fec9eacaf2749d2195ae31",
+      "physical_lines": 12,
+      "workload": "SaaS",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          12,
+          "alternate_config_not_used"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/community/spring/src/main/java/g06/community/CommunityApp.java",
+      "sha256": "d7e040f1b141940419113a65cdfe59ac955f8e6897e4c7fe2570cd001852a690",
+      "git_blob": "51e38cd29a717e9c86a1b44ad89bf77c543966aa",
+      "physical_lines": 7,
+      "workload": "Community",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          7,
+          "backend_glue"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/community/spring/src/main/java/g06/community/CommunityController.java",
+      "sha256": "aca9e94eec7f60abeddef6cc6e830d26de462587a58f9deed2c6978dc2ec8e3c",
+      "git_blob": "1b994b5a20f16cac0170d7d8b9ca604c43c47694",
+      "physical_lines": 24,
+      "workload": "Community",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          24,
+          "backend_glue"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/community/spring/src/main/java/g06/community/Entities.java",
+      "sha256": "09572206c5d2fd62111b908f953036deb4e8934576dfd745b4f743d54d73c866",
+      "git_blob": "39c37e74adae3a50e0ac929e4056f0af29d68a84",
+      "physical_lines": 42,
+      "workload": "Community",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          42,
+          "data_model_schema"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/community/spring/src/main/java/g06/community/CommunityService.java",
+      "sha256": "6914cf31a06435a9ab3ff8f6f7a11a0b9739b5068ef243e8b2a1c71d573d3905",
+      "git_blob": "cc98667a0b858f3ccac9e16a806d3414282978bb",
+      "physical_lines": 136,
+      "workload": "Community",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          16,
+          "backend_glue"
+        ],
+        [
+          17,
+          21,
+          "mixed_policy_data_handler"
+        ],
+        [
+          22,
+          31,
+          "backend_glue"
+        ],
+        [
+          32,
+          136,
+          "mixed_policy_data_handler"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/community/spring/src/main/resources/schema.sql",
+      "sha256": "717e9233a699cfb84b592c59fd117705c63cb1f8eee13773a01a4a950fae5b9f",
+      "git_blob": "bc98fcff7f7e4944987fc5540c7fb03025a997ac",
+      "physical_lines": 6,
+      "workload": "Community",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          6,
+          "data_model_schema"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/community/spring/src/main/resources/data.sql",
+      "sha256": "c6855f9914b3f9132d28d63bfdd5fdf6caca9ea47e9649dac95cf65ebcc98c89",
+      "git_blob": "056ab7a50e731a24e60762e8b8416fe293330c29",
+      "physical_lines": 2,
+      "workload": "Community",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          2,
+          "fixture_setup_seed"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/community/spring/src/main/resources/application.properties",
+      "sha256": "57c2c0331e676ffe1bb0fbe1999d70bb100b01eda1cf4cee46ebaa057cf47c07",
+      "git_blob": "473c3b22e641eedf7730a2580bcccd9a6c6d30d7",
+      "physical_lines": 9,
+      "workload": "Community",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          9,
+          "configuration_dependency_manifest"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/community/spring/src/test/java/g06/community/CommunityTest.java",
+      "sha256": "c223033dd4050bd1a3f4a0489fc3ca4297b4ed1e84914053d85fcd4ef5ea5a9b",
+      "git_blob": "f175a9c70b5b5125c7279408fd6bca9ad6992f64",
+      "physical_lines": 52,
+      "workload": "Community",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          52,
+          "test_scenario"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/community/spring/pom.xml",
+      "sha256": "4cea4a5ea803e807196d349e49520b0523843101d32feb35ab43a6d04aa7c8c5",
+      "git_blob": "e99ff1481effd8dbc5bf7b7659a423589c74e3db",
+      "physical_lines": 17,
+      "workload": "Community",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          17,
+          "configuration_dependency_manifest"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/teamdocs/spring/src/main/java/g06/teamdocs/TeamdocsApp.java",
+      "sha256": "bdc7a6c358dfe0436ef8182975f6a8d56cd6cf3e9f3ede1d309b6535c316d038",
+      "git_blob": "484d4812dad7138e58feb2dc04587883991b7e1a",
+      "physical_lines": 7,
+      "workload": "Teamdocs",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          7,
+          "backend_glue"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/teamdocs/spring/src/main/java/g06/teamdocs/TeamdocsController.java",
+      "sha256": "85468aaad962a1064ff0ecfed2767272589214674b6784bb6201ef29c849eef6",
+      "git_blob": "a4eb9d340bb15c3e90c5615d63e500956fe5f1de",
+      "physical_lines": 21,
+      "workload": "Teamdocs",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          21,
+          "backend_glue"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/teamdocs/spring/src/main/java/g06/teamdocs/Entities.java",
+      "sha256": "d48a7bed77825ae1e48873fd764fb59a064573ac7eaba2d049f80b228368dc20",
+      "git_blob": "887d964a2df4fc377c1772dbb87fb7eff75571dd",
+      "physical_lines": 35,
+      "workload": "Teamdocs",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          35,
+          "data_model_schema"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/teamdocs/spring/src/main/java/g06/teamdocs/TeamdocsService.java",
+      "sha256": "25bb8761757977759b0554b1581ed3d4a4e74c97e26c7adb8b1467492364aff5",
+      "git_blob": "d6d4fe56200589478890202aba83ad6a6f19be5f",
+      "physical_lines": 140,
+      "workload": "Teamdocs",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          15,
+          "backend_glue"
+        ],
+        [
+          16,
+          24,
+          "mixed_policy_data_handler"
+        ],
+        [
+          25,
+          39,
+          "backend_glue"
+        ],
+        [
+          40,
+          140,
+          "mixed_policy_data_handler"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/teamdocs/spring/src/main/resources/schema.sql",
+      "sha256": "0174c911c9580b74fa5fd8ac9e849e6c0e6bafc550cb5d165d93bcbe9baf6883",
+      "git_blob": "8f42525e572c70c041745473627e7d6e788201d3",
+      "physical_lines": 5,
+      "workload": "Teamdocs",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          5,
+          "data_model_schema"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/teamdocs/spring/src/main/resources/data.sql",
+      "sha256": "c75277ebd1e69cb07ca44a784277995ef709228be1e3d08c10df7e79e3af9461",
+      "git_blob": "342bb09900d4f4bc73af2a2a1d1a0fc0c84145ce",
+      "physical_lines": 4,
+      "workload": "Teamdocs",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          4,
+          "fixture_setup_seed"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/teamdocs/spring/src/main/resources/application.properties",
+      "sha256": "eb7f27ae4f6d5636e334b7c4fe49389a00c4950923547158c34cf5ad97988598",
+      "git_blob": "e40e5895e5632976cde73d8f631c46efe3aa2c7e",
+      "physical_lines": 9,
+      "workload": "Teamdocs",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          9,
+          "configuration_dependency_manifest"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/teamdocs/spring/src/test/java/g06/teamdocs/TeamdocsTest.java",
+      "sha256": "5e838312e10a5f2acea597c674986e20f6a35c0ce9eb4ccfd555f9ab3d5b59ba",
+      "git_blob": "10678c641fe317e748c07c7601c2aafb4a6078e3",
+      "physical_lines": 48,
+      "workload": "Teamdocs",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          48,
+          "test_scenario"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/teamdocs/spring/pom.xml",
+      "sha256": "4cea4a5ea803e807196d349e49520b0523843101d32feb35ab43a6d04aa7c8c5",
+      "git_blob": "e99ff1481effd8dbc5bf7b7659a423589c74e3db",
+      "physical_lines": 17,
+      "workload": "Teamdocs",
+      "framework": "Spring",
+      "ranges": [
+        [
+          1,
+          17,
+          "configuration_dependency_manifest"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/contract_runner.py",
+      "sha256": "aad6342730226ddb36aec5a0b24fb4d1ca16144bbe4c765a20706d141475f262",
+      "git_blob": "bbe57151dd31cb523c51e69b58d34eccbb681f81",
+      "physical_lines": 42,
+      "workload": "SHARED",
+      "framework": "normalized",
+      "ranges": [
+        [
+          1,
+          42,
+          "test_scenario"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/nest/package.json",
+      "sha256": "71752392b51e87c625f75bbca1f5e96a426e7bab9fdf1a6146c854d9d4e5fdcf",
+      "git_blob": "67eb48f0876d586c5feb7244c9e4da54a19d15a7",
+      "physical_lines": 12,
+      "workload": "SHARED",
+      "framework": "normalized",
+      "ranges": [
+        [
+          1,
+          12,
+          "configuration_dependency_manifest"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/nest/package-lock.json",
+      "sha256": "6797c6c1b057bcdd73c862bce5f21c20f8377bced7625797b3ecb929df47024c",
+      "git_blob": "9fe82cd1f3432eaddf2420c0ed4aae5295dbc695",
+      "physical_lines": 1276,
+      "workload": "SHARED",
+      "framework": "normalized",
+      "ranges": [
+        [
+          1,
+          1276,
+          "dependency_lock"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/django-lts/requirements.lock",
+      "sha256": "990e3ae487935cda1a2ef9190309eec3bb117f048a646dc3f3beb050d6b97b8d",
+      "git_blob": "5b6f2675fb72163d7b89f476f79fc6ee5a464c94",
+      "physical_lines": 3,
+      "workload": "SHARED",
+      "framework": "normalized",
+      "ranges": [
+        [
+          1,
+          3,
+          "dependency_lock"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/django-lts/requirements.hashes",
+      "sha256": "d4f76ce78f71610152cc66ae8f25710c99bd6df8aa990295ed209ef7d87b0ad3",
+      "git_blob": "d399423b963617b2d0125766f1139e56daa5f6a4",
+      "physical_lines": 3,
+      "workload": "SHARED",
+      "framework": "normalized",
+      "ranges": [
+        [
+          1,
+          3,
+          "dependency_lock"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/test_baseline.py",
+      "sha256": "e96b7cfd9c93c28a000974208676ad0b29e47fc90c1230d72e0e666d2db5f38b",
+      "git_blob": "ab7986235e2acb4df5427b68cf1690f9adc8a835",
+      "physical_lines": 28,
+      "workload": "SaaS",
+      "framework": "FastAPI",
+      "ranges": [
+        [
+          1,
+          28,
+          "test_scenario"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/test_django_baseline.py",
+      "sha256": "29b63485eec2938daeeb4853e8497555e6ab1bb82d3144dea50bff503462ea76",
+      "git_blob": "fa065aacc2066f3f6ddf25084db3d7dae3e88cfd",
+      "physical_lines": 61,
+      "workload": "SaaS",
+      "framework": "Django",
+      "ranges": [
+        [
+          1,
+          61,
+          "test_scenario"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/nest/test_nest.py",
+      "sha256": "fd16b0a21290a3aa58cbcde66aec1cd419f044595a1425094ce00c5ebb24293e",
+      "git_blob": "0833d82832d2b1033b1087640f62a54888a1454a",
+      "physical_lines": 69,
+      "workload": "SaaS",
+      "framework": "Nest",
+      "ranges": [
+        [
+          1,
+          69,
+          "test_scenario"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/community/contract.py",
+      "sha256": "2ef4f7e81b8b3f7e5870b5d3e38e14b3c482bfd10924b76e4e39be8aa0fc7469",
+      "git_blob": "687e1cef87a85ebc9be46f77a111b97a2f7a9e75",
+      "physical_lines": 112,
+      "workload": "Community",
+      "framework": "normalized_shared",
+      "ranges": [
+        [
+          1,
+          112,
+          "test_scenario"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/community/test_community.py",
+      "sha256": "4d3b970125b1de0ad659fcbf2e2b646534d9e6216b8d658645c3c267d6554d9e",
+      "git_blob": "1986cdca99cd09df9ed10d02302aa37d27c3874c",
+      "physical_lines": 26,
+      "workload": "Community",
+      "framework": "FastAPI",
+      "ranges": [
+        [
+          1,
+          26,
+          "test_scenario"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/community/test_django_community.py",
+      "sha256": "4afebaec46735a0857a1b2ab4258701902070d1fdbc70ef496275ee7210987fa",
+      "git_blob": "882c2b47a7fe99fe44db1be2ea3e3e0a989d5b1e",
+      "physical_lines": 30,
+      "workload": "Community",
+      "framework": "Django",
+      "ranges": [
+        [
+          1,
+          30,
+          "test_scenario"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/community/test_nest_community.py",
+      "sha256": "30af3b84c2af7d2c26589d21357b44e947cfd8263de12cb9544e97a77b5b4419",
+      "git_blob": "274d241a91ae022680bc767bb8470a3f33c239b1",
+      "physical_lines": 51,
+      "workload": "Community",
+      "framework": "Nest",
+      "ranges": [
+        [
+          1,
+          51,
+          "test_scenario"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/teamdocs/contract.py",
+      "sha256": "d4fc426a65bb16e27e923efd1f821e2c5d7614e4cb5177721acdf729f9a486a3",
+      "git_blob": "2b6c3ea802283e854e9b42197814de55950487f9",
+      "physical_lines": 137,
+      "workload": "Teamdocs",
+      "framework": "normalized_shared",
+      "ranges": [
+        [
+          1,
+          137,
+          "test_scenario"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/teamdocs/test_teamdocs.py",
+      "sha256": "ec3c1b542cad6f2d3df90499e853acdb061c2ee673ede032739e074dac3b8d43",
+      "git_blob": "75c92cc55d23415e833e727b370c0d5f98d2175f",
+      "physical_lines": 25,
+      "workload": "Teamdocs",
+      "framework": "FastAPI",
+      "ranges": [
+        [
+          1,
+          25,
+          "test_scenario"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/teamdocs/test_django_teamdocs.py",
+      "sha256": "e037c4057ecb18b9efc87dc91796a9f219b4db220f0319c4731456f7df0551f5",
+      "git_blob": "f59b4a470bb4883da16083e14c253796fc1b8202",
+      "physical_lines": 29,
+      "workload": "Teamdocs",
+      "framework": "Django",
+      "ranges": [
+        [
+          1,
+          29,
+          "test_scenario"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/teamdocs/test_nest_teamdocs.py",
+      "sha256": "f5063e1dc70aec42cb1e71cd575763be577db7d423e36884a29607d2e5b8915c",
+      "git_blob": "13a7be4f405d25257769b760cae8bd066bcd976c",
+      "physical_lines": 44,
+      "workload": "Teamdocs",
+      "framework": "Nest",
+      "ranges": [
+        [
+          1,
+          44,
+          "test_scenario"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/aip-basis/product/tests/fixtures/expr-apps/saas/workspace.aip",
+      "sha256": "ef9f9be9380901ba856c6b17f506e68ddac960abc4d4093a2a090bc3ede8efed",
+      "git_blob": "6fb0b40cb5bbc85204293cbd31b1d78e93ca07a7",
+      "physical_lines": 94,
+      "workload": "SaaS",
+      "framework": "AIP",
+      "ranges": [
+        [
+          1,
+          94,
+          "aip_definition"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/aip-basis/product/tests/fixtures/expr-apps/saas/scenario.ts",
+      "sha256": "ad4c83ea7b34528a1d72799cf58fa7dc05ceedde9a999a2cfbd72ba811363e81",
+      "git_blob": "9859129462cbc51ae3f89a6c399f6502e31ddb19",
+      "physical_lines": 207,
+      "workload": "SaaS",
+      "framework": "AIP",
+      "ranges": [
+        [
+          1,
+          207,
+          "test_scenario"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/aip-basis/product/tests/fixtures/expr-apps/saas/scenario.py",
+      "sha256": "969bf509a781ca663ce418eafeaf59eac3281d4d8eab3bbb99a5da2407eb1e97",
+      "git_blob": "ad5aa1d2eb99fa5a00c706b6b87ed65e55ec356b",
+      "physical_lines": 138,
+      "workload": "SaaS",
+      "framework": "AIP",
+      "ranges": [
+        [
+          1,
+          138,
+          "test_scenario"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/aip-basis/product/tests/fixtures/expr-apps/saas/seed.sql",
+      "sha256": "996050e257144571af6f15250628b8a0f011c542011abb5bc1b3c01f4fc62546",
+      "git_blob": "9f87e3ae46e8aa133e9583eb9e617c55c5505d1d",
+      "physical_lines": 12,
+      "workload": "SaaS",
+      "framework": "AIP",
+      "ranges": [
+        [
+          1,
+          12,
+          "fixture_setup_seed"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/aip-basis/product/tests/fixtures/expr-apps/community/community.aip",
+      "sha256": "08ef1551cd41c76f986ea1b64a0da33e509a3d97e7e374a372fa863bd4aac925",
+      "git_blob": "751c8d9351b6e88d75772f78d80a9934a0966a22",
+      "physical_lines": 69,
+      "workload": "Community",
+      "framework": "AIP",
+      "ranges": [
+        [
+          1,
+          69,
+          "aip_definition"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/aip-basis/product/tests/fixtures/expr-apps/community/scenario.ts",
+      "sha256": "7abcd2f760564b5e44462ad854f6b3eec4c101936d93b21e721488a14632ca79",
+      "git_blob": "cb9d6f68184bd05ef94ab5cb34259c96fc6f11d6",
+      "physical_lines": 222,
+      "workload": "Community",
+      "framework": "AIP",
+      "ranges": [
+        [
+          1,
+          222,
+          "test_scenario"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/aip-basis/product/tests/fixtures/expr-apps/community/scenario.py",
+      "sha256": "3125d3e8aebfbed22064b0708511052de39c8830e54c6864f2ec6849088914bb",
+      "git_blob": "9c788d54ab1a977eaf92086a40de300c9df00de2",
+      "physical_lines": 88,
+      "workload": "Community",
+      "framework": "AIP",
+      "ranges": [
+        [
+          1,
+          88,
+          "test_scenario"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/aip-basis/product/tests/fixtures/expr-apps/community/seed.sql",
+      "sha256": "5068917cc14addfc4f6c068c01e85411953f6664ea2474f5b77b54b2ee130aad",
+      "git_blob": "86a7d4d4f61834373bac8bb8d980466b4d5cd4df",
+      "physical_lines": 2,
+      "workload": "Community",
+      "framework": "AIP",
+      "ranges": [
+        [
+          1,
+          2,
+          "fixture_setup_seed"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/aip-basis/product/tests/fixtures/expr-apps/teamdocs/teamdocs.aip",
+      "sha256": "450995c3878c3eeed1e3ce6ee56dc5ffaf86cca5ab39d9ef14b6c89392d8d2f2",
+      "git_blob": "9fd5c875f444f7fb0212f055f1b25dfd3151c0ce",
+      "physical_lines": 84,
+      "workload": "Teamdocs",
+      "framework": "AIP",
+      "ranges": [
+        [
+          1,
+          84,
+          "aip_definition"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/aip-basis/product/tests/fixtures/expr-apps/teamdocs/scenario.ts",
+      "sha256": "a96f9f2313a2a3ac64026654560e605ce6bbc82374166b792d3361b2434fd21d",
+      "git_blob": "d50b7b88a96480d75ab14d87b27245ed27cf79dc",
+      "physical_lines": 237,
+      "workload": "Teamdocs",
+      "framework": "AIP",
+      "ranges": [
+        [
+          1,
+          237,
+          "test_scenario"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/aip-basis/product/tests/fixtures/expr-apps/teamdocs/seed.sql",
+      "sha256": "7d0e2d93d74af830b908e02710701ac32c556e83b765f9d2eea458b93c615d69",
+      "git_blob": "57d896b20fb02d58a5e1cb5f57ceb3c4a8fabf9a",
+      "physical_lines": 12,
+      "workload": "Teamdocs",
+      "framework": "AIP",
+      "ranges": [
+        [
+          1,
+          12,
+          "fixture_setup_seed"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/teamdocs-native/scenario.candidate.ts",
+      "sha256": "83b676aa8f992d88b56baf0a38f653a8f595350ff7472e9821f15fc94c10cd0c",
+      "git_blob": "c2e4e92a295bed3e39926b61644ae0b9b3649a61",
+      "physical_lines": 243,
+      "workload": "Teamdocs",
+      "framework": "AIP",
+      "ranges": [
+        [
+          1,
+          243,
+          "current_scenario_test_supersedes_basis"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/aip-current/binding.ts",
+      "sha256": "50064470b4be6855bfcf6bc91a6b2aa42b1ddf2a7960ff4615905fa7937c29a9",
+      "git_blob": "08b0f594e085dbf516756be768beb01979e3a444",
+      "physical_lines": 195,
+      "workload": "SaaS",
+      "framework": "AIP",
+      "ranges": [
+        [
+          1,
+          195,
+          "generated_binding"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/aip-current/binding.py",
+      "sha256": "31485d5c4dca0ecf6f8cc504593b14f0d8e42127a564d79ddaa93d752a173416",
+      "git_blob": "0bea44ea09cfefe2cdc608c56aafbef6adf2a336",
+      "physical_lines": 217,
+      "workload": "SaaS",
+      "framework": "AIP",
+      "ranges": [
+        [
+          1,
+          217,
+          "generated_binding"
+        ]
+      ]
+    },
+    {
+      "path": "inputs/g06/teamdocs-native/binding.ts",
+      "sha256": "093a3e56f57406ec363479f27cac6391da3b10e16a026aefdf1347efb766ed0d",
+      "git_blob": "81ecda0e5869c5d28280a72461b87219790c4846",
+      "physical_lines": 210,
+      "workload": "Teamdocs",
+      "framework": "AIP",
+      "ranges": [
+        [
+          1,
+          210,
+          "generated_binding"
+        ]
+      ]
+    }
+  ],
+  "workloads": {
+    "SaaS": {
+      "path": "inputs/g06/cases.json",
+      "sha256": "7610cf4bef5ca86d16a3817281097fe72176fa61e605244a640668b367a3274a",
+      "git_blob": "97e02e7c7049ff9308dee55a14141976f96c0b23",
+      "physical_lines": 33,
+      "expected_count": 19
+    },
+    "Community": {
+      "path": "inputs/g06/community/cases.json",
+      "sha256": "89d876fd2de34302dc67c95fc67e78fff90974d6e2ef7a8b72b7213e760e1da6",
+      "git_blob": "2734c2dbe48d107e7d638c2d90ebbfb45d6c93e5",
+      "physical_lines": 1659,
+      "expected_count": 68
+    },
+    "Teamdocs": {
+      "path": "inputs/g06/teamdocs/cases.json",
+      "sha256": "c8feb1e0848736e7c0872b92059389db19424d4fe66951862885941d22ea9c71",
+      "git_blob": "2562cae19a6cb6c2431fe54b22ed228180145b05",
+      "physical_lines": 1660,
+      "expected_count": 84
+    }
+  },
+  "logs": {
+    "SaaS": {
+      "FastAPI": {
+        "path": "inputs/g06/run.log",
+        "sha256": "6feb79dda7e09c15e5bdad8be7e577c5a1104fbab37617ea23fac1fb2ded4081",
+        "git_blob": "8f832035721433142db36842189ff06e3c9c3025",
+        "physical_lines": 29
+      },
+      "Django": {
+        "path": "inputs/g06/django-lts/run.log",
+        "sha256": "9ca3435d7cc4bf48c06055c0804c7cd7088d1f719abc7e8bf08568addb00e53e",
+        "git_blob": "d55289cd2629ba961b9b975965c3dfc71ab4340b",
+        "physical_lines": 27
+      },
+      "Nest": {
+        "path": "inputs/g06/nest/run.log",
+        "sha256": "5eb1925c38353723b1d1d292734a92a5f1977fe6cb4a23a5518fd8297d0e8068",
+        "git_blob": "8c686d75f0e25db4a0cf5bdecfe38b88995f367a",
+        "physical_lines": 27
+      },
+      "Spring": {
+        "path": "inputs/g06/spring/ecj-run2.log",
+        "sha256": "a018eb2f8bff4292e4b1c55db12175efcdc9153528771a68631779c96312a386",
+        "git_blob": "0f159ca241ce52bde197544b7e2737408c1e4997",
+        "physical_lines": 139
+      }
+    },
+    "Community": {
+      "FastAPI": {
+        "path": "inputs/g06/community/run.log",
+        "sha256": "6eeb06ca6b5ca325278a8af0c2f8cd61e70063beb7b64e3b10a211f03f34c8f9",
+        "git_blob": "464a88c08cea20affc447509ec5663de2fa8eef7",
+        "physical_lines": 78
+      },
+      "Django": {
+        "path": "inputs/g06/community/django-first-run.log",
+        "sha256": "464df7ddbc6bf7d733022e0960b0b559ff127bbbae4f72b6d026f5e475689964",
+        "git_blob": "508fcac67604f720e1d1e6afcd0253727da780d8",
+        "physical_lines": 76
+      },
+      "Nest": {
+        "path": "inputs/g06/community/nest-first-run.log",
+        "sha256": "f8b3770c674512e250d5f7dd8648229aef6880c0d034d2d41a9ef7bad0d5131c",
+        "git_blob": "6f9198425f91757c3e07744d4955d37758650a11",
+        "physical_lines": 76
+      },
+      "Spring": {
+        "path": "inputs/g06/community/spring/first-run.log",
+        "sha256": "56b92800de2e1ac3ca94dd44308e043b24dac47389d552a3da222d4b1d576197",
+        "git_blob": "3cbb9faaaf780d1772097e53e490acb2011f62ab",
+        "physical_lines": 996
+      }
+    },
+    "Teamdocs": {
+      "FastAPI": {
+        "path": "inputs/g06/teamdocs/run.log",
+        "sha256": "9ce3b8737048f77aa0dc2c3cf63812274f79989e3fabace098b709844cef0289",
+        "git_blob": "abc830b485a693f2c867e42f488a562647dd9cf1",
+        "physical_lines": 94
+      },
+      "Django": {
+        "path": "inputs/g06/teamdocs/django-first-run.log",
+        "sha256": "27974edcf131cda21da1234bf8e1145a519d056404b300e4ec9b2003bfba8c3a",
+        "git_blob": "d26604b085ffbba14c049653591c97abda61ce7f",
+        "physical_lines": 92
+      },
+      "Nest": {
+        "path": "inputs/g06/teamdocs/nest-first-run.log",
+        "sha256": "02366bc7daf9ab63a216129cd40f0bb604645eb67f72dabfc9752c970f52a8aa",
+        "git_blob": "275b92c5c49fe8d2b4cbbbcc8ded3c2de070a7fa",
+        "physical_lines": 92
+      },
+      "Spring": {
+        "path": "inputs/g06/teamdocs/spring/first-run.log",
+        "sha256": "f4a046a2a7ba2e03c4b932af4768670293aed34f79f3f2620b5f9ff95504310e",
+        "git_blob": "08cdb5170372b227d6bc8335211d4aee14195872",
+        "physical_lines": 1012
+      }
+    }
+  },
+  "allowed_log_extras": {
+    "SaaS": {
+      "Nest": [
+        "local-real-receipt-abort"
+      ]
+    }
+  },
+  "aip_native_evidence": {
+    "SaaS": {
+      "receipt": {
+        "path": "inputs/native/SaaS/RESULT.md",
+        "sha256": "b581734a21eef466f94736255828b3b368d353bfe3a1bd85f17be0aeead0876c",
+        "git_blob": "3b1f0945d7df34db9117d65c9b6956e38348e072",
+        "physical_lines": 57
+      },
+      "results": {
+        "path": "inputs/native/SaaS/aip-result.json",
+        "sha256": "aad2c958302bd426d99c7ca473ad2689aad4ddebb453487be62b1f6ece480c4c",
+        "git_blob": "0eb1a909d9a227269c3a580587a06cd420762b48",
+        "physical_lines": 23
+      }
+    },
+    "Community": {
+      "receipt": {
+        "path": "inputs/native/Community/RESULT.md",
+        "sha256": "7c729458b87b59f6ca621f8cf9298228aff1d454bf17a4dc9a5548f7315d6a25",
+        "git_blob": "eb9b5320eb36b6b69246ef702e3dd925c69e44d5",
+        "physical_lines": 17
+      },
+      "results": {
+        "path": "inputs/native/Community/canonical.json",
+        "sha256": "4b5f9e38f2ac901085fb2ae4a69b1c5d52c8e2135cd2e001668b6bc8a0f647c0",
+        "git_blob": "a7c32c9875c6c91acba846a60ecbf80cef7c20ae",
+        "physical_lines": 152
+      }
+    },
+    "Teamdocs": {
+      "receipt": {
+        "path": "inputs/native/Teamdocs/RESULT.md",
+        "sha256": "0ea2a30e64897efc8d512daf1ccd5154cafccd5ed6e18c9247a36e6754cf7857",
+        "git_blob": "93b78ec02b0958524b5f553dde0f900876fc4ef0",
+        "physical_lines": 5
+      },
+      "results": {
+        "path": "inputs/native/Teamdocs/canonical.json",
+        "sha256": "67fad2908a68e5350b0d22e5e39820d5ae5b3b01a6fce0fa3b9fafaf1bd855a6",
+        "git_blob": "111b80c92a9da204d5e6560212972b349a064ce5",
+        "physical_lines": 108
+      }
+    }
+  },
+  "topology": {
+    "AIP": {
+      "execution": "native AIP service process over synthetic loopback HTTP, signed fixture JWT",
+      "data": "separate PostgreSQL17.12 instance in prior receiver runs",
+      "app_specific_extension_process": 0,
+      "app_specific_additional_server": 0,
+      "fixture/auth": "local synthetic key/fixture; real IdP not exercised"
+    },
+    "FastAPI": {
+      "execution": "in-process ASGI TestClient, not network listener",
+      "data": "SQLite in-process",
+      "app_specific_additional_server": 0,
+      "fixture/auth": "synthetic opaque principal map"
+    },
+    "Django": {
+      "execution": "in-process Django test client/ORM",
+      "data": "SQLite in-memory",
+      "app_specific_additional_server": 0,
+      "fixture/auth": "synthetic principal map"
+    },
+    "Nest": {
+      "execution": "standalone Nest/Express child process over loopback HTTP",
+      "data": "Node built-in SQLite file",
+      "app_specific_additional_server": 0,
+      "fixture/auth": "synthetic principal map; no TypeORM"
+    },
+    "Spring": {
+      "execution": "Spring Boot Web MVC/Tomcat actual loopback HTTP",
+      "data": "H2 in-memory/JPA EntityManager",
+      "app_specific_additional_server": 0,
+      "fixture/auth": "synthetic principal map; no QueryDSL or Spring Security"
+    }
+  }
+}
