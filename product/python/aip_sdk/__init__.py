@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import http.client
 import json
 import re
 import urllib.error
@@ -617,7 +618,13 @@ def _read_bounded_response(response: Any) -> bytes:
         if len(digits) > len(str(_MAX_RESPONSE_BYTES)) or int(digits) > _MAX_RESPONSE_BYTES:
             raise AipError("CLIENT.PROTOCOL_ERROR", "Response exceeded byte limit", request_id)
         declared_bytes = int(digits)
-    data = response.read(_MAX_RESPONSE_BYTES + 1)
+    try:
+        data = response.read(_MAX_RESPONSE_BYTES + 1)
+    except http.client.IncompleteRead:
+        # An incomplete chunked body raises HTTPException, not OSError.
+        # Do not expose its partial payload or bypass the SDK's existing
+        # event retry and unsettled-write handling.
+        raise AipError("CLIENT.NETWORK_ERROR", "Response HTTP framing incomplete", request_id) from None
     if len(data) > _MAX_RESPONSE_BYTES:
         raise AipError("CLIENT.PROTOCOL_ERROR", "Response exceeded byte limit", request_id)
     # HTTPResponse.read(n) can return early on EOF without raising. Even a

@@ -2214,11 +2214,17 @@ class TransportBoundaryTest(unittest.TestCase):
                         self.send_header("content-length", str(len(data)))
                 elif kind == "invalid-length":
                     self.send_header("content-length", "not-a-length")
-                elif kind == "chunked":
+                elif kind in ("chunked", "chunk-truncated-data", "chunk-truncated-end", "chunk-invalid-size"):
                     self.send_header("transfer-encoding", "chunked")
                 self.end_headers()
                 if kind == "chunked":
                     self.wfile.write(f"{len(data):x}\r\n".encode("ascii") + data + b"\r\n0\r\n\r\n")
+                elif kind == "chunk-truncated-data":
+                    self.wfile.write(f"{len(data) + 20:x}\r\n".encode("ascii") + data)
+                elif kind == "chunk-truncated-end":
+                    self.wfile.write(f"{len(data):x}\r\n".encode("ascii") + data + b"\r\n")
+                elif kind == "chunk-invalid-size":
+                    self.wfile.write(f"{len(data):x}\r\n".encode("ascii") + data + b"\r\ninvalid\r\n")
                 else:
                     self.wfile.write(data)
 
@@ -2275,6 +2281,66 @@ class TransportBoundaryTest(unittest.TestCase):
         self.assertEqual(outcome, {**good, "recovered": True})
         self.assertEqual(client.pending(), [])
         self.assertEqual(seen[0], seen[1])
+        self.assertEqual(frames, [])
+
+    def test_real_incomplete_chunked_event_pages_retry_without_advancing(self):
+        from unittest.mock import patch
+
+        unsafe = {"cursor": "premature", "payload": "must not be yielded"}
+        good = {"cursor": "event-one", "payload": {"n": 1}}
+        frames = [
+            ("chunk-truncated-end", 200, {"ok": True, "contractFingerprint": FP,
+                                         "events": [unsafe], "cursor": "premature-page"}),
+            ("chunk-truncated-data", 200, {"ok": True, "contractFingerprint": FP,
+                                          "events": [unsafe], "cursor": "premature-page"}),
+            ("chunked", 200, {"ok": True, "contractFingerprint": FP,
+                              "events": [good], "cursor": "opaque:page-one"}),
+            ("chunked", 410, {"ok": False, "code": "WIRE.CURSOR_EXPIRED", "retry": "never"}),
+        ]
+        client, seen = self._loopback_frames(frames)
+        watch = client.events.watch("notifications", after="opaque:start", interval=0.05)
+        with patch("time.sleep") as sleep:
+            self.assertEqual(next(watch), good)
+            self.assertEqual([call.args[0] for call in sleep.call_args_list], [0.05, 0.1])
+            with self.assertRaises(AipError) as failure:
+                next(watch)
+        self.assertEqual((failure.exception.code, failure.exception.retry, failure.exception.request_id),
+                         ("WIRE.CURSOR_EXPIRED", "never", "req_0123456789abcdef01234567"))
+        self.assertEqual([body["after"] for _, body, _, _ in seen],
+                         ["opaque:start", "opaque:start", "opaque:start", "opaque:page-one"])
+        self.assertTrue(all(path == "/events/read" and token == "Bearer t1" and fingerprint == FP
+                            for path, _, token, fingerprint in seen))
+        self.assertEqual(frames, [])
+
+    def test_real_incomplete_chunked_write_keeps_pending_key_until_complete_replay(self):
+        good = {"ok": True, "contractFingerprint": FP, "changed": ["1"], "unchanged": [], "tags": ["Event"]}
+        frames = [("chunk-truncated-data", 200, good), ("chunk-truncated-end", 200, good), ("chunked", 200, good)]
+        client, seen = self._loopback_frames(frames)
+        request = {"apply": "Event.mark", "target": {"ids": ["1"]}}
+        with self.assertRaises(WriteUnsettled) as failure:
+            client.apply(request, key="same-key", retries=1)
+        self.assertEqual(failure.exception.key, "same-key")
+        self.assertEqual(failure.exception.request_id, "req_0123456789abcdef01234567")
+        self.assertEqual(client.pending(), ["same-key"])
+        self.assertEqual(client.apply(request, key="same-key", retries=0), {**good, "recovered": True})
+        self.assertEqual(client.pending(), [])
+        self.assertEqual(seen, [seen[0]] * 3)
+        self.assertEqual(frames, [])
+
+    def test_real_invalid_chunk_framing_reports_network_error_and_request_id(self):
+        frames = [
+            ("chunk-invalid-size", 200, {"ok": True, "contractFingerprint": FP, "events": [], "cursor": "same"}),
+            ("chunk-truncated-end", 410, {"ok": False, "code": "WIRE.CURSOR_EXPIRED", "retry": "never"}),
+            ("chunked", 200, {"ok": True, "contractFingerprint": FP, "events": [], "cursor": "same"}),
+        ]
+        client, seen = self._loopback_frames(frames)
+        for _ in range(2):
+            with self.assertRaises(AipError) as failure:
+                client.events.read("notifications", after="same")
+            self.assertEqual((failure.exception.code, failure.exception.request_id, failure.exception.retry),
+                             ("CLIENT.NETWORK_ERROR", "req_0123456789abcdef01234567", None))
+        self.assertEqual(client.events.read("notifications", after="same"), {"events": [], "cursor": "same"})
+        self.assertEqual(len(seen), 3)
         self.assertEqual(frames, [])
 
     def test_real_valid_content_length_chunked_and_eof_event_pages_are_accepted(self):
