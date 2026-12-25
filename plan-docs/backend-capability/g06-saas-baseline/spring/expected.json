@@ -1,0 +1,2149 @@
+{
+  "initial": {
+    "orgs": [
+      {
+        "id": 1,
+        "name": "Acme"
+      },
+      {
+        "id": 2,
+        "name": "Globex"
+      }
+    ],
+    "users": [
+      {
+        "id": 1,
+        "org": 1,
+        "name": "Alice",
+        "email": "alice@acme.test",
+        "role": "OWNER"
+      },
+      {
+        "id": 2,
+        "org": 1,
+        "name": "Bob",
+        "email": "bob@acme.test",
+        "role": "MEMBER"
+      },
+      {
+        "id": 3,
+        "org": 1,
+        "name": "Vera",
+        "email": "vera@acme.test",
+        "role": "VIEWER"
+      },
+      {
+        "id": 4,
+        "org": 2,
+        "name": "Carol",
+        "email": "carol@globex.test",
+        "role": "ADMIN"
+      },
+      {
+        "id": 5,
+        "org": 2,
+        "name": "Dave",
+        "email": "dave@globex.test",
+        "role": "MEMBER"
+      }
+    ],
+    "projects": [
+      {
+        "id": 1,
+        "org": 2,
+        "name": "Globex roadmap",
+        "status": "ACTIVE",
+        "owner": 4,
+        "version": 0
+      }
+    ],
+    "tasks": [
+      {
+        "id": 1,
+        "org": 2,
+        "project": 1,
+        "title": "globex-secret-task",
+        "description": "confidential",
+        "assignee": 5,
+        "creator": 4,
+        "status": "TODO",
+        "priority": 3,
+        "version": 0
+      }
+    ],
+    "receipts": 0
+  },
+  "cases": [
+    {
+      "request": {
+        "id": "scope-org",
+        "source": "tenant-read-isolation+field-policy",
+        "actor": "alice",
+        "method": "GET",
+        "path": "/orgs",
+        "status": 200,
+        "body": [
+          {
+            "id": 1,
+            "name": "Acme"
+          }
+        ],
+        "effect": "none"
+      },
+      "state": {
+        "orgs": [
+          {
+            "id": 1,
+            "name": "Acme"
+          },
+          {
+            "id": 2,
+            "name": "Globex"
+          }
+        ],
+        "users": [
+          {
+            "id": 1,
+            "org": 1,
+            "name": "Alice",
+            "email": "alice@acme.test",
+            "role": "OWNER"
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Bob",
+            "email": "bob@acme.test",
+            "role": "MEMBER"
+          },
+          {
+            "id": 3,
+            "org": 1,
+            "name": "Vera",
+            "email": "vera@acme.test",
+            "role": "VIEWER"
+          },
+          {
+            "id": 4,
+            "org": 2,
+            "name": "Carol",
+            "email": "carol@globex.test",
+            "role": "ADMIN"
+          },
+          {
+            "id": 5,
+            "org": 2,
+            "name": "Dave",
+            "email": "dave@globex.test",
+            "role": "MEMBER"
+          }
+        ],
+        "projects": [
+          {
+            "id": 1,
+            "org": 2,
+            "name": "Globex roadmap",
+            "status": "ACTIVE",
+            "owner": 4,
+            "version": 0
+          }
+        ],
+        "tasks": [
+          {
+            "id": 1,
+            "org": 2,
+            "project": 1,
+            "title": "globex-secret-task",
+            "description": "confidential",
+            "assignee": 5,
+            "creator": 4,
+            "status": "TODO",
+            "priority": 3,
+            "version": 0
+          }
+        ],
+        "receipts": 0
+      }
+    },
+    {
+      "request": {
+        "id": "scope-masked",
+        "source": "tenant-read-isolation+field-policy",
+        "actor": "bob",
+        "method": "GET",
+        "path": "/users",
+        "status": 200,
+        "body": [
+          {
+            "id": 1,
+            "name": "Alice",
+            "email": null
+          },
+          {
+            "id": 2,
+            "name": "Bob",
+            "email": "bob@acme.test"
+          },
+          {
+            "id": 3,
+            "name": "Vera",
+            "email": null
+          }
+        ],
+        "effect": "none"
+      },
+      "state": {
+        "orgs": [
+          {
+            "id": 1,
+            "name": "Acme"
+          },
+          {
+            "id": 2,
+            "name": "Globex"
+          }
+        ],
+        "users": [
+          {
+            "id": 1,
+            "org": 1,
+            "name": "Alice",
+            "email": "alice@acme.test",
+            "role": "OWNER"
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Bob",
+            "email": "bob@acme.test",
+            "role": "MEMBER"
+          },
+          {
+            "id": 3,
+            "org": 1,
+            "name": "Vera",
+            "email": "vera@acme.test",
+            "role": "VIEWER"
+          },
+          {
+            "id": 4,
+            "org": 2,
+            "name": "Carol",
+            "email": "carol@globex.test",
+            "role": "ADMIN"
+          },
+          {
+            "id": 5,
+            "org": 2,
+            "name": "Dave",
+            "email": "dave@globex.test",
+            "role": "MEMBER"
+          }
+        ],
+        "projects": [
+          {
+            "id": 1,
+            "org": 2,
+            "name": "Globex roadmap",
+            "status": "ACTIVE",
+            "owner": 4,
+            "version": 0
+          }
+        ],
+        "tasks": [
+          {
+            "id": 1,
+            "org": 2,
+            "project": 1,
+            "title": "globex-secret-task",
+            "description": "confidential",
+            "assignee": 5,
+            "creator": 4,
+            "status": "TODO",
+            "priority": 3,
+            "version": 0
+          }
+        ],
+        "receipts": 0
+      }
+    },
+    {
+      "request": {
+        "id": "scope-no-foreign",
+        "source": "tenant-read-isolation+field-policy",
+        "actor": "alice",
+        "method": "GET",
+        "path": "/tasks",
+        "status": 200,
+        "body": [],
+        "effect": "none"
+      },
+      "state": {
+        "orgs": [
+          {
+            "id": 1,
+            "name": "Acme"
+          },
+          {
+            "id": 2,
+            "name": "Globex"
+          }
+        ],
+        "users": [
+          {
+            "id": 1,
+            "org": 1,
+            "name": "Alice",
+            "email": "alice@acme.test",
+            "role": "OWNER"
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Bob",
+            "email": "bob@acme.test",
+            "role": "MEMBER"
+          },
+          {
+            "id": 3,
+            "org": 1,
+            "name": "Vera",
+            "email": "vera@acme.test",
+            "role": "VIEWER"
+          },
+          {
+            "id": 4,
+            "org": 2,
+            "name": "Carol",
+            "email": "carol@globex.test",
+            "role": "ADMIN"
+          },
+          {
+            "id": 5,
+            "org": 2,
+            "name": "Dave",
+            "email": "dave@globex.test",
+            "role": "MEMBER"
+          }
+        ],
+        "projects": [
+          {
+            "id": 1,
+            "org": 2,
+            "name": "Globex roadmap",
+            "status": "ACTIVE",
+            "owner": 4,
+            "version": 0
+          }
+        ],
+        "tasks": [
+          {
+            "id": 1,
+            "org": 2,
+            "project": 1,
+            "title": "globex-secret-task",
+            "description": "confidential",
+            "assignee": 5,
+            "creator": 4,
+            "status": "TODO",
+            "priority": 3,
+            "version": 0
+          }
+        ],
+        "receipts": 0
+      }
+    },
+    {
+      "request": {
+        "id": "scope-own",
+        "source": "tenant-read-isolation+field-policy",
+        "actor": "carol",
+        "method": "GET",
+        "path": "/tasks",
+        "status": 200,
+        "body": [
+          {
+            "id": 1,
+            "title": "globex-secret-task",
+            "description": "confidential",
+            "assignee": 5,
+            "priority": 3,
+            "version": 0
+          }
+        ],
+        "effect": "none"
+      },
+      "state": {
+        "orgs": [
+          {
+            "id": 1,
+            "name": "Acme"
+          },
+          {
+            "id": 2,
+            "name": "Globex"
+          }
+        ],
+        "users": [
+          {
+            "id": 1,
+            "org": 1,
+            "name": "Alice",
+            "email": "alice@acme.test",
+            "role": "OWNER"
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Bob",
+            "email": "bob@acme.test",
+            "role": "MEMBER"
+          },
+          {
+            "id": 3,
+            "org": 1,
+            "name": "Vera",
+            "email": "vera@acme.test",
+            "role": "VIEWER"
+          },
+          {
+            "id": 4,
+            "org": 2,
+            "name": "Carol",
+            "email": "carol@globex.test",
+            "role": "ADMIN"
+          },
+          {
+            "id": 5,
+            "org": 2,
+            "name": "Dave",
+            "email": "dave@globex.test",
+            "role": "MEMBER"
+          }
+        ],
+        "projects": [
+          {
+            "id": 1,
+            "org": 2,
+            "name": "Globex roadmap",
+            "status": "ACTIVE",
+            "owner": 4,
+            "version": 0
+          }
+        ],
+        "tasks": [
+          {
+            "id": 1,
+            "org": 2,
+            "project": 1,
+            "title": "globex-secret-task",
+            "description": "confidential",
+            "assignee": 5,
+            "creator": 4,
+            "status": "TODO",
+            "priority": 3,
+            "version": 0
+          }
+        ],
+        "receipts": 0
+      }
+    },
+    {
+      "request": {
+        "id": "admin-project",
+        "source": "create-relations-and-role-guard",
+        "actor": "alice",
+        "method": "POST",
+        "path": "/projects",
+        "json": {
+          "org": 1,
+          "name": "Launch",
+          "status": "ACTIVE",
+          "owner": 1,
+          "version": 0
+        },
+        "status": 200,
+        "body": {
+          "id": 2
+        },
+        "effect": "project"
+      },
+      "state": {
+        "orgs": [
+          {
+            "id": 1,
+            "name": "Acme"
+          },
+          {
+            "id": 2,
+            "name": "Globex"
+          }
+        ],
+        "users": [
+          {
+            "id": 1,
+            "org": 1,
+            "name": "Alice",
+            "email": "alice@acme.test",
+            "role": "OWNER"
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Bob",
+            "email": "bob@acme.test",
+            "role": "MEMBER"
+          },
+          {
+            "id": 3,
+            "org": 1,
+            "name": "Vera",
+            "email": "vera@acme.test",
+            "role": "VIEWER"
+          },
+          {
+            "id": 4,
+            "org": 2,
+            "name": "Carol",
+            "email": "carol@globex.test",
+            "role": "ADMIN"
+          },
+          {
+            "id": 5,
+            "org": 2,
+            "name": "Dave",
+            "email": "dave@globex.test",
+            "role": "MEMBER"
+          }
+        ],
+        "projects": [
+          {
+            "id": 1,
+            "org": 2,
+            "name": "Globex roadmap",
+            "status": "ACTIVE",
+            "owner": 4,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Launch",
+            "status": "ACTIVE",
+            "owner": 1,
+            "version": 0
+          }
+        ],
+        "tasks": [
+          {
+            "id": 1,
+            "org": 2,
+            "project": 1,
+            "title": "globex-secret-task",
+            "description": "confidential",
+            "assignee": 5,
+            "creator": 4,
+            "status": "TODO",
+            "priority": 3,
+            "version": 0
+          }
+        ],
+        "receipts": 0
+      }
+    },
+    {
+      "request": {
+        "id": "member-project-denied",
+        "source": "create-relations-and-role-guard",
+        "actor": "bob",
+        "method": "POST",
+        "path": "/projects",
+        "json": {
+          "org": 1,
+          "name": "Rogue",
+          "status": "ACTIVE",
+          "owner": 2,
+          "version": 0
+        },
+        "status": 403,
+        "body": {
+          "detail": {
+            "code": "FORBIDDEN"
+          }
+        },
+        "effect": "none"
+      },
+      "state": {
+        "orgs": [
+          {
+            "id": 1,
+            "name": "Acme"
+          },
+          {
+            "id": 2,
+            "name": "Globex"
+          }
+        ],
+        "users": [
+          {
+            "id": 1,
+            "org": 1,
+            "name": "Alice",
+            "email": "alice@acme.test",
+            "role": "OWNER"
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Bob",
+            "email": "bob@acme.test",
+            "role": "MEMBER"
+          },
+          {
+            "id": 3,
+            "org": 1,
+            "name": "Vera",
+            "email": "vera@acme.test",
+            "role": "VIEWER"
+          },
+          {
+            "id": 4,
+            "org": 2,
+            "name": "Carol",
+            "email": "carol@globex.test",
+            "role": "ADMIN"
+          },
+          {
+            "id": 5,
+            "org": 2,
+            "name": "Dave",
+            "email": "dave@globex.test",
+            "role": "MEMBER"
+          }
+        ],
+        "projects": [
+          {
+            "id": 1,
+            "org": 2,
+            "name": "Globex roadmap",
+            "status": "ACTIVE",
+            "owner": 4,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Launch",
+            "status": "ACTIVE",
+            "owner": 1,
+            "version": 0
+          }
+        ],
+        "tasks": [
+          {
+            "id": 1,
+            "org": 2,
+            "project": 1,
+            "title": "globex-secret-task",
+            "description": "confidential",
+            "assignee": 5,
+            "creator": 4,
+            "status": "TODO",
+            "priority": 3,
+            "version": 0
+          }
+        ],
+        "receipts": 0
+      }
+    },
+    {
+      "request": {
+        "id": "member-task",
+        "source": "create-relations-and-role-guard",
+        "actor": "bob",
+        "method": "POST",
+        "path": "/tasks",
+        "json": {
+          "org": 1,
+          "project": 2,
+          "title": "write spec",
+          "description": "first draft",
+          "assignee": 2,
+          "creator": 2,
+          "status": "TODO",
+          "priority": 1,
+          "version": 0
+        },
+        "status": 200,
+        "body": {
+          "id": 2
+        },
+        "effect": "task"
+      },
+      "state": {
+        "orgs": [
+          {
+            "id": 1,
+            "name": "Acme"
+          },
+          {
+            "id": 2,
+            "name": "Globex"
+          }
+        ],
+        "users": [
+          {
+            "id": 1,
+            "org": 1,
+            "name": "Alice",
+            "email": "alice@acme.test",
+            "role": "OWNER"
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Bob",
+            "email": "bob@acme.test",
+            "role": "MEMBER"
+          },
+          {
+            "id": 3,
+            "org": 1,
+            "name": "Vera",
+            "email": "vera@acme.test",
+            "role": "VIEWER"
+          },
+          {
+            "id": 4,
+            "org": 2,
+            "name": "Carol",
+            "email": "carol@globex.test",
+            "role": "ADMIN"
+          },
+          {
+            "id": 5,
+            "org": 2,
+            "name": "Dave",
+            "email": "dave@globex.test",
+            "role": "MEMBER"
+          }
+        ],
+        "projects": [
+          {
+            "id": 1,
+            "org": 2,
+            "name": "Globex roadmap",
+            "status": "ACTIVE",
+            "owner": 4,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Launch",
+            "status": "ACTIVE",
+            "owner": 1,
+            "version": 0
+          }
+        ],
+        "tasks": [
+          {
+            "id": 1,
+            "org": 2,
+            "project": 1,
+            "title": "globex-secret-task",
+            "description": "confidential",
+            "assignee": 5,
+            "creator": 4,
+            "status": "TODO",
+            "priority": 3,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "project": 2,
+            "title": "write spec",
+            "description": "first draft",
+            "assignee": 2,
+            "creator": 2,
+            "status": "TODO",
+            "priority": 1,
+            "version": 0
+          }
+        ],
+        "receipts": 0
+      }
+    },
+    {
+      "request": {
+        "id": "partial",
+        "source": "partial-update-optimistic-lock",
+        "actor": "bob",
+        "method": "PATCH",
+        "path": "/tasks/2",
+        "json": {
+          "version": 0,
+          "title": "v2"
+        },
+        "status": 200,
+        "body": {
+          "id": 2,
+          "version": 1,
+          "replayed": false
+        },
+        "effect": "edit-1"
+      },
+      "state": {
+        "orgs": [
+          {
+            "id": 1,
+            "name": "Acme"
+          },
+          {
+            "id": 2,
+            "name": "Globex"
+          }
+        ],
+        "users": [
+          {
+            "id": 1,
+            "org": 1,
+            "name": "Alice",
+            "email": "alice@acme.test",
+            "role": "OWNER"
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Bob",
+            "email": "bob@acme.test",
+            "role": "MEMBER"
+          },
+          {
+            "id": 3,
+            "org": 1,
+            "name": "Vera",
+            "email": "vera@acme.test",
+            "role": "VIEWER"
+          },
+          {
+            "id": 4,
+            "org": 2,
+            "name": "Carol",
+            "email": "carol@globex.test",
+            "role": "ADMIN"
+          },
+          {
+            "id": 5,
+            "org": 2,
+            "name": "Dave",
+            "email": "dave@globex.test",
+            "role": "MEMBER"
+          }
+        ],
+        "projects": [
+          {
+            "id": 1,
+            "org": 2,
+            "name": "Globex roadmap",
+            "status": "ACTIVE",
+            "owner": 4,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Launch",
+            "status": "ACTIVE",
+            "owner": 1,
+            "version": 0
+          }
+        ],
+        "tasks": [
+          {
+            "id": 1,
+            "org": 2,
+            "project": 1,
+            "title": "globex-secret-task",
+            "description": "confidential",
+            "assignee": 5,
+            "creator": 4,
+            "status": "TODO",
+            "priority": 3,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "project": 2,
+            "title": "v2",
+            "description": "first draft",
+            "assignee": 2,
+            "creator": 2,
+            "status": "TODO",
+            "priority": 1,
+            "version": 1
+          }
+        ],
+        "receipts": 0
+      }
+    },
+    {
+      "request": {
+        "id": "stale",
+        "source": "partial-update-optimistic-lock",
+        "actor": "alice",
+        "method": "PATCH",
+        "path": "/tasks/2",
+        "json": {
+          "version": 0,
+          "priority": 5
+        },
+        "status": 409,
+        "body": {
+          "detail": {
+            "code": "CONFLICT"
+          }
+        },
+        "effect": "none"
+      },
+      "state": {
+        "orgs": [
+          {
+            "id": 1,
+            "name": "Acme"
+          },
+          {
+            "id": 2,
+            "name": "Globex"
+          }
+        ],
+        "users": [
+          {
+            "id": 1,
+            "org": 1,
+            "name": "Alice",
+            "email": "alice@acme.test",
+            "role": "OWNER"
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Bob",
+            "email": "bob@acme.test",
+            "role": "MEMBER"
+          },
+          {
+            "id": 3,
+            "org": 1,
+            "name": "Vera",
+            "email": "vera@acme.test",
+            "role": "VIEWER"
+          },
+          {
+            "id": 4,
+            "org": 2,
+            "name": "Carol",
+            "email": "carol@globex.test",
+            "role": "ADMIN"
+          },
+          {
+            "id": 5,
+            "org": 2,
+            "name": "Dave",
+            "email": "dave@globex.test",
+            "role": "MEMBER"
+          }
+        ],
+        "projects": [
+          {
+            "id": 1,
+            "org": 2,
+            "name": "Globex roadmap",
+            "status": "ACTIVE",
+            "owner": 4,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Launch",
+            "status": "ACTIVE",
+            "owner": 1,
+            "version": 0
+          }
+        ],
+        "tasks": [
+          {
+            "id": 1,
+            "org": 2,
+            "project": 1,
+            "title": "globex-secret-task",
+            "description": "confidential",
+            "assignee": 5,
+            "creator": 4,
+            "status": "TODO",
+            "priority": 3,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "project": 2,
+            "title": "v2",
+            "description": "first draft",
+            "assignee": 2,
+            "creator": 2,
+            "status": "TODO",
+            "priority": 1,
+            "version": 1
+          }
+        ],
+        "receipts": 0
+      }
+    },
+    {
+      "request": {
+        "id": "fresh-null",
+        "source": "partial-update-optimistic-lock",
+        "actor": "alice",
+        "method": "PATCH",
+        "path": "/tasks/2",
+        "json": {
+          "version": 1,
+          "priority": 5,
+          "assignee": null
+        },
+        "status": 200,
+        "body": {
+          "id": 2,
+          "version": 2,
+          "replayed": false
+        },
+        "effect": "edit-2"
+      },
+      "state": {
+        "orgs": [
+          {
+            "id": 1,
+            "name": "Acme"
+          },
+          {
+            "id": 2,
+            "name": "Globex"
+          }
+        ],
+        "users": [
+          {
+            "id": 1,
+            "org": 1,
+            "name": "Alice",
+            "email": "alice@acme.test",
+            "role": "OWNER"
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Bob",
+            "email": "bob@acme.test",
+            "role": "MEMBER"
+          },
+          {
+            "id": 3,
+            "org": 1,
+            "name": "Vera",
+            "email": "vera@acme.test",
+            "role": "VIEWER"
+          },
+          {
+            "id": 4,
+            "org": 2,
+            "name": "Carol",
+            "email": "carol@globex.test",
+            "role": "ADMIN"
+          },
+          {
+            "id": 5,
+            "org": 2,
+            "name": "Dave",
+            "email": "dave@globex.test",
+            "role": "MEMBER"
+          }
+        ],
+        "projects": [
+          {
+            "id": 1,
+            "org": 2,
+            "name": "Globex roadmap",
+            "status": "ACTIVE",
+            "owner": 4,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Launch",
+            "status": "ACTIVE",
+            "owner": 1,
+            "version": 0
+          }
+        ],
+        "tasks": [
+          {
+            "id": 1,
+            "org": 2,
+            "project": 1,
+            "title": "globex-secret-task",
+            "description": "confidential",
+            "assignee": 5,
+            "creator": 4,
+            "status": "TODO",
+            "priority": 3,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "project": 2,
+            "title": "v2",
+            "description": "first draft",
+            "assignee": null,
+            "creator": 2,
+            "status": "TODO",
+            "priority": 5,
+            "version": 2
+          }
+        ],
+        "receipts": 0
+      }
+    },
+    {
+      "request": {
+        "id": "replay-first",
+        "source": "idempotent-replay-single-effect",
+        "actor": "alice",
+        "method": "PATCH",
+        "path": "/tasks/2",
+        "key": "py-replay",
+        "json": {
+          "version": 2,
+          "description": "replayed"
+        },
+        "status": 200,
+        "body": {
+          "id": 2,
+          "version": 3,
+          "replayed": false
+        },
+        "effect": "edit-receipt"
+      },
+      "state": {
+        "orgs": [
+          {
+            "id": 1,
+            "name": "Acme"
+          },
+          {
+            "id": 2,
+            "name": "Globex"
+          }
+        ],
+        "users": [
+          {
+            "id": 1,
+            "org": 1,
+            "name": "Alice",
+            "email": "alice@acme.test",
+            "role": "OWNER"
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Bob",
+            "email": "bob@acme.test",
+            "role": "MEMBER"
+          },
+          {
+            "id": 3,
+            "org": 1,
+            "name": "Vera",
+            "email": "vera@acme.test",
+            "role": "VIEWER"
+          },
+          {
+            "id": 4,
+            "org": 2,
+            "name": "Carol",
+            "email": "carol@globex.test",
+            "role": "ADMIN"
+          },
+          {
+            "id": 5,
+            "org": 2,
+            "name": "Dave",
+            "email": "dave@globex.test",
+            "role": "MEMBER"
+          }
+        ],
+        "projects": [
+          {
+            "id": 1,
+            "org": 2,
+            "name": "Globex roadmap",
+            "status": "ACTIVE",
+            "owner": 4,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Launch",
+            "status": "ACTIVE",
+            "owner": 1,
+            "version": 0
+          }
+        ],
+        "tasks": [
+          {
+            "id": 1,
+            "org": 2,
+            "project": 1,
+            "title": "globex-secret-task",
+            "description": "confidential",
+            "assignee": 5,
+            "creator": 4,
+            "status": "TODO",
+            "priority": 3,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "project": 2,
+            "title": "v2",
+            "description": "replayed",
+            "assignee": null,
+            "creator": 2,
+            "status": "TODO",
+            "priority": 5,
+            "version": 3
+          }
+        ],
+        "receipts": 1
+      }
+    },
+    {
+      "request": {
+        "id": "replay-repeat",
+        "source": "idempotent-replay-single-effect",
+        "actor": "alice",
+        "method": "PATCH",
+        "path": "/tasks/2",
+        "key": "py-replay",
+        "json": {
+          "version": 2,
+          "description": "replayed"
+        },
+        "status": 200,
+        "body": {
+          "id": 2,
+          "version": 3,
+          "replayed": true
+        },
+        "effect": "none"
+      },
+      "state": {
+        "orgs": [
+          {
+            "id": 1,
+            "name": "Acme"
+          },
+          {
+            "id": 2,
+            "name": "Globex"
+          }
+        ],
+        "users": [
+          {
+            "id": 1,
+            "org": 1,
+            "name": "Alice",
+            "email": "alice@acme.test",
+            "role": "OWNER"
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Bob",
+            "email": "bob@acme.test",
+            "role": "MEMBER"
+          },
+          {
+            "id": 3,
+            "org": 1,
+            "name": "Vera",
+            "email": "vera@acme.test",
+            "role": "VIEWER"
+          },
+          {
+            "id": 4,
+            "org": 2,
+            "name": "Carol",
+            "email": "carol@globex.test",
+            "role": "ADMIN"
+          },
+          {
+            "id": 5,
+            "org": 2,
+            "name": "Dave",
+            "email": "dave@globex.test",
+            "role": "MEMBER"
+          }
+        ],
+        "projects": [
+          {
+            "id": 1,
+            "org": 2,
+            "name": "Globex roadmap",
+            "status": "ACTIVE",
+            "owner": 4,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Launch",
+            "status": "ACTIVE",
+            "owner": 1,
+            "version": 0
+          }
+        ],
+        "tasks": [
+          {
+            "id": 1,
+            "org": 2,
+            "project": 1,
+            "title": "globex-secret-task",
+            "description": "confidential",
+            "assignee": 5,
+            "creator": 4,
+            "status": "TODO",
+            "priority": 3,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "project": 2,
+            "title": "v2",
+            "description": "replayed",
+            "assignee": null,
+            "creator": 2,
+            "status": "TODO",
+            "priority": 5,
+            "version": 3
+          }
+        ],
+        "receipts": 1
+      }
+    },
+    {
+      "request": {
+        "id": "edit-cross",
+        "source": "cross-tenant-negatives",
+        "actor": "carol",
+        "method": "PATCH",
+        "path": "/tasks/2",
+        "json": {
+          "version": 0,
+          "title": "pwn"
+        },
+        "status": 404,
+        "body": {
+          "detail": {
+            "code": "MISSING_TARGET"
+          }
+        },
+        "effect": "none"
+      },
+      "state": {
+        "orgs": [
+          {
+            "id": 1,
+            "name": "Acme"
+          },
+          {
+            "id": 2,
+            "name": "Globex"
+          }
+        ],
+        "users": [
+          {
+            "id": 1,
+            "org": 1,
+            "name": "Alice",
+            "email": "alice@acme.test",
+            "role": "OWNER"
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Bob",
+            "email": "bob@acme.test",
+            "role": "MEMBER"
+          },
+          {
+            "id": 3,
+            "org": 1,
+            "name": "Vera",
+            "email": "vera@acme.test",
+            "role": "VIEWER"
+          },
+          {
+            "id": 4,
+            "org": 2,
+            "name": "Carol",
+            "email": "carol@globex.test",
+            "role": "ADMIN"
+          },
+          {
+            "id": 5,
+            "org": 2,
+            "name": "Dave",
+            "email": "dave@globex.test",
+            "role": "MEMBER"
+          }
+        ],
+        "projects": [
+          {
+            "id": 1,
+            "org": 2,
+            "name": "Globex roadmap",
+            "status": "ACTIVE",
+            "owner": 4,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Launch",
+            "status": "ACTIVE",
+            "owner": 1,
+            "version": 0
+          }
+        ],
+        "tasks": [
+          {
+            "id": 1,
+            "org": 2,
+            "project": 1,
+            "title": "globex-secret-task",
+            "description": "confidential",
+            "assignee": 5,
+            "creator": 4,
+            "status": "TODO",
+            "priority": 3,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "project": 2,
+            "title": "v2",
+            "description": "replayed",
+            "assignee": null,
+            "creator": 2,
+            "status": "TODO",
+            "priority": 5,
+            "version": 3
+          }
+        ],
+        "receipts": 1
+      }
+    },
+    {
+      "request": {
+        "id": "edit-cross-reverse",
+        "source": "cross-tenant-negatives",
+        "actor": "alice",
+        "method": "PATCH",
+        "path": "/tasks/1",
+        "json": {
+          "version": 0,
+          "title": "pwn"
+        },
+        "status": 404,
+        "body": {
+          "detail": {
+            "code": "MISSING_TARGET"
+          }
+        },
+        "effect": "none"
+      },
+      "state": {
+        "orgs": [
+          {
+            "id": 1,
+            "name": "Acme"
+          },
+          {
+            "id": 2,
+            "name": "Globex"
+          }
+        ],
+        "users": [
+          {
+            "id": 1,
+            "org": 1,
+            "name": "Alice",
+            "email": "alice@acme.test",
+            "role": "OWNER"
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Bob",
+            "email": "bob@acme.test",
+            "role": "MEMBER"
+          },
+          {
+            "id": 3,
+            "org": 1,
+            "name": "Vera",
+            "email": "vera@acme.test",
+            "role": "VIEWER"
+          },
+          {
+            "id": 4,
+            "org": 2,
+            "name": "Carol",
+            "email": "carol@globex.test",
+            "role": "ADMIN"
+          },
+          {
+            "id": 5,
+            "org": 2,
+            "name": "Dave",
+            "email": "dave@globex.test",
+            "role": "MEMBER"
+          }
+        ],
+        "projects": [
+          {
+            "id": 1,
+            "org": 2,
+            "name": "Globex roadmap",
+            "status": "ACTIVE",
+            "owner": 4,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Launch",
+            "status": "ACTIVE",
+            "owner": 1,
+            "version": 0
+          }
+        ],
+        "tasks": [
+          {
+            "id": 1,
+            "org": 2,
+            "project": 1,
+            "title": "globex-secret-task",
+            "description": "confidential",
+            "assignee": 5,
+            "creator": 4,
+            "status": "TODO",
+            "priority": 3,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "project": 2,
+            "title": "v2",
+            "description": "replayed",
+            "assignee": null,
+            "creator": 2,
+            "status": "TODO",
+            "priority": 5,
+            "version": 3
+          }
+        ],
+        "receipts": 1
+      }
+    },
+    {
+      "request": {
+        "id": "read-cross",
+        "source": "cross-tenant-negatives",
+        "actor": "carol",
+        "method": "GET",
+        "path": "/tasks?task_id=2",
+        "status": 200,
+        "body": [],
+        "effect": "none"
+      },
+      "state": {
+        "orgs": [
+          {
+            "id": 1,
+            "name": "Acme"
+          },
+          {
+            "id": 2,
+            "name": "Globex"
+          }
+        ],
+        "users": [
+          {
+            "id": 1,
+            "org": 1,
+            "name": "Alice",
+            "email": "alice@acme.test",
+            "role": "OWNER"
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Bob",
+            "email": "bob@acme.test",
+            "role": "MEMBER"
+          },
+          {
+            "id": 3,
+            "org": 1,
+            "name": "Vera",
+            "email": "vera@acme.test",
+            "role": "VIEWER"
+          },
+          {
+            "id": 4,
+            "org": 2,
+            "name": "Carol",
+            "email": "carol@globex.test",
+            "role": "ADMIN"
+          },
+          {
+            "id": 5,
+            "org": 2,
+            "name": "Dave",
+            "email": "dave@globex.test",
+            "role": "MEMBER"
+          }
+        ],
+        "projects": [
+          {
+            "id": 1,
+            "org": 2,
+            "name": "Globex roadmap",
+            "status": "ACTIVE",
+            "owner": 4,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Launch",
+            "status": "ACTIVE",
+            "owner": 1,
+            "version": 0
+          }
+        ],
+        "tasks": [
+          {
+            "id": 1,
+            "org": 2,
+            "project": 1,
+            "title": "globex-secret-task",
+            "description": "confidential",
+            "assignee": 5,
+            "creator": 4,
+            "status": "TODO",
+            "priority": 3,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "project": 2,
+            "title": "v2",
+            "description": "replayed",
+            "assignee": null,
+            "creator": 2,
+            "status": "TODO",
+            "priority": 5,
+            "version": 3
+          }
+        ],
+        "receipts": 1
+      }
+    },
+    {
+      "request": {
+        "id": "create-cross",
+        "source": "cross-tenant-negatives",
+        "actor": "bob",
+        "method": "POST",
+        "path": "/tasks",
+        "json": {
+          "org": 1,
+          "project": 1,
+          "title": "into globex",
+          "creator": 2,
+          "status": "TODO",
+          "priority": 1,
+          "version": 0
+        },
+        "status": 404,
+        "body": {
+          "detail": {
+            "code": "MISSING_TARGET"
+          }
+        },
+        "effect": "none"
+      },
+      "state": {
+        "orgs": [
+          {
+            "id": 1,
+            "name": "Acme"
+          },
+          {
+            "id": 2,
+            "name": "Globex"
+          }
+        ],
+        "users": [
+          {
+            "id": 1,
+            "org": 1,
+            "name": "Alice",
+            "email": "alice@acme.test",
+            "role": "OWNER"
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Bob",
+            "email": "bob@acme.test",
+            "role": "MEMBER"
+          },
+          {
+            "id": 3,
+            "org": 1,
+            "name": "Vera",
+            "email": "vera@acme.test",
+            "role": "VIEWER"
+          },
+          {
+            "id": 4,
+            "org": 2,
+            "name": "Carol",
+            "email": "carol@globex.test",
+            "role": "ADMIN"
+          },
+          {
+            "id": 5,
+            "org": 2,
+            "name": "Dave",
+            "email": "dave@globex.test",
+            "role": "MEMBER"
+          }
+        ],
+        "projects": [
+          {
+            "id": 1,
+            "org": 2,
+            "name": "Globex roadmap",
+            "status": "ACTIVE",
+            "owner": 4,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Launch",
+            "status": "ACTIVE",
+            "owner": 1,
+            "version": 0
+          }
+        ],
+        "tasks": [
+          {
+            "id": 1,
+            "org": 2,
+            "project": 1,
+            "title": "globex-secret-task",
+            "description": "confidential",
+            "assignee": 5,
+            "creator": 4,
+            "status": "TODO",
+            "priority": 3,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "project": 2,
+            "title": "v2",
+            "description": "replayed",
+            "assignee": null,
+            "creator": 2,
+            "status": "TODO",
+            "priority": 5,
+            "version": 3
+          }
+        ],
+        "receipts": 1
+      }
+    },
+    {
+      "request": {
+        "id": "viewer-create",
+        "source": "transitions-and-role-guards",
+        "actor": "vera",
+        "method": "POST",
+        "path": "/tasks",
+        "json": {
+          "org": 1,
+          "project": 2,
+          "title": "v",
+          "creator": 3,
+          "status": "TODO",
+          "priority": 1,
+          "version": 0
+        },
+        "status": 403,
+        "body": {
+          "detail": {
+            "code": "FORBIDDEN"
+          }
+        },
+        "effect": "none"
+      },
+      "state": {
+        "orgs": [
+          {
+            "id": 1,
+            "name": "Acme"
+          },
+          {
+            "id": 2,
+            "name": "Globex"
+          }
+        ],
+        "users": [
+          {
+            "id": 1,
+            "org": 1,
+            "name": "Alice",
+            "email": "alice@acme.test",
+            "role": "OWNER"
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Bob",
+            "email": "bob@acme.test",
+            "role": "MEMBER"
+          },
+          {
+            "id": 3,
+            "org": 1,
+            "name": "Vera",
+            "email": "vera@acme.test",
+            "role": "VIEWER"
+          },
+          {
+            "id": 4,
+            "org": 2,
+            "name": "Carol",
+            "email": "carol@globex.test",
+            "role": "ADMIN"
+          },
+          {
+            "id": 5,
+            "org": 2,
+            "name": "Dave",
+            "email": "dave@globex.test",
+            "role": "MEMBER"
+          }
+        ],
+        "projects": [
+          {
+            "id": 1,
+            "org": 2,
+            "name": "Globex roadmap",
+            "status": "ACTIVE",
+            "owner": 4,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Launch",
+            "status": "ACTIVE",
+            "owner": 1,
+            "version": 0
+          }
+        ],
+        "tasks": [
+          {
+            "id": 1,
+            "org": 2,
+            "project": 1,
+            "title": "globex-secret-task",
+            "description": "confidential",
+            "assignee": 5,
+            "creator": 4,
+            "status": "TODO",
+            "priority": 3,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "project": 2,
+            "title": "v2",
+            "description": "replayed",
+            "assignee": null,
+            "creator": 2,
+            "status": "TODO",
+            "priority": 5,
+            "version": 3
+          }
+        ],
+        "receipts": 1
+      }
+    },
+    {
+      "request": {
+        "id": "local-control-key-mismatch",
+        "source": "local-negative-control",
+        "actor": "alice",
+        "method": "PATCH",
+        "path": "/tasks/2",
+        "key": "py-replay",
+        "json": {
+          "version": 2,
+          "description": "wrong"
+        },
+        "status": 409,
+        "body": {
+          "detail": {
+            "code": "KEY_CONFLICT"
+          }
+        },
+        "effect": "none"
+      },
+      "state": {
+        "orgs": [
+          {
+            "id": 1,
+            "name": "Acme"
+          },
+          {
+            "id": 2,
+            "name": "Globex"
+          }
+        ],
+        "users": [
+          {
+            "id": 1,
+            "org": 1,
+            "name": "Alice",
+            "email": "alice@acme.test",
+            "role": "OWNER"
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Bob",
+            "email": "bob@acme.test",
+            "role": "MEMBER"
+          },
+          {
+            "id": 3,
+            "org": 1,
+            "name": "Vera",
+            "email": "vera@acme.test",
+            "role": "VIEWER"
+          },
+          {
+            "id": 4,
+            "org": 2,
+            "name": "Carol",
+            "email": "carol@globex.test",
+            "role": "ADMIN"
+          },
+          {
+            "id": 5,
+            "org": 2,
+            "name": "Dave",
+            "email": "dave@globex.test",
+            "role": "MEMBER"
+          }
+        ],
+        "projects": [
+          {
+            "id": 1,
+            "org": 2,
+            "name": "Globex roadmap",
+            "status": "ACTIVE",
+            "owner": 4,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Launch",
+            "status": "ACTIVE",
+            "owner": 1,
+            "version": 0
+          }
+        ],
+        "tasks": [
+          {
+            "id": 1,
+            "org": 2,
+            "project": 1,
+            "title": "globex-secret-task",
+            "description": "confidential",
+            "assignee": 5,
+            "creator": 4,
+            "status": "TODO",
+            "priority": 3,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "project": 2,
+            "title": "v2",
+            "description": "replayed",
+            "assignee": null,
+            "creator": 2,
+            "status": "TODO",
+            "priority": 5,
+            "version": 3
+          }
+        ],
+        "receipts": 1
+      }
+    },
+    {
+      "request": {
+        "id": "local-control-unauthenticated",
+        "source": "local-negative-control",
+        "actor": null,
+        "method": "GET",
+        "path": "/users",
+        "status": 401,
+        "body": {
+          "detail": {
+            "code": "UNAUTHENTICATED"
+          }
+        },
+        "effect": "none"
+      },
+      "state": {
+        "orgs": [
+          {
+            "id": 1,
+            "name": "Acme"
+          },
+          {
+            "id": 2,
+            "name": "Globex"
+          }
+        ],
+        "users": [
+          {
+            "id": 1,
+            "org": 1,
+            "name": "Alice",
+            "email": "alice@acme.test",
+            "role": "OWNER"
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Bob",
+            "email": "bob@acme.test",
+            "role": "MEMBER"
+          },
+          {
+            "id": 3,
+            "org": 1,
+            "name": "Vera",
+            "email": "vera@acme.test",
+            "role": "VIEWER"
+          },
+          {
+            "id": 4,
+            "org": 2,
+            "name": "Carol",
+            "email": "carol@globex.test",
+            "role": "ADMIN"
+          },
+          {
+            "id": 5,
+            "org": 2,
+            "name": "Dave",
+            "email": "dave@globex.test",
+            "role": "MEMBER"
+          }
+        ],
+        "projects": [
+          {
+            "id": 1,
+            "org": 2,
+            "name": "Globex roadmap",
+            "status": "ACTIVE",
+            "owner": 4,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "name": "Launch",
+            "status": "ACTIVE",
+            "owner": 1,
+            "version": 0
+          }
+        ],
+        "tasks": [
+          {
+            "id": 1,
+            "org": 2,
+            "project": 1,
+            "title": "globex-secret-task",
+            "description": "confidential",
+            "assignee": 5,
+            "creator": 4,
+            "status": "TODO",
+            "priority": 3,
+            "version": 0
+          },
+          {
+            "id": 2,
+            "org": 1,
+            "project": 2,
+            "title": "v2",
+            "description": "replayed",
+            "assignee": null,
+            "creator": 2,
+            "status": "TODO",
+            "priority": 5,
+            "version": 3
+          }
+        ],
+        "receipts": 1
+      }
+    }
+  ]
+}
