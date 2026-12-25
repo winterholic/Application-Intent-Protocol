@@ -855,19 +855,31 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
             if (rejected?.ok === false && typeof rejected.code === "string") throw failure(rejected.code, rejected.code, rejected);
             throw failure("CLIENT.PROTOCOL_ERROR", "읽기 구독 응답 오류", rejected);
           }
+          // Stream frames do not carry a request identity. Correlate semantic
+          // failures to the safe HTTP response-header ID, never frame data.
+          const streamContext = {};
+          rememberRequestId(streamContext, response);
           let lastDigest: string | undefined;
           for await (const event of readSse(response, controller.signal)) {
             controller.signal.throwIfAborted();
             let value: any;
             try { value = parseFiniteJson(event.data); }
-            catch { throw failure("CLIENT.PROTOCOL_ERROR", "읽기 구독 JSON 오류"); }
-            if (event.event === "error" && typeof value?.code === "string") throw failure(value.code, value.code);
+            catch { throw failure("CLIENT.PROTOCOL_ERROR", "읽기 구독 JSON 오류", streamContext); }
+            if (event.event === "error" && typeof value?.code === "string") throw failure(value.code, value.code, streamContext);
             const expectedType = lastDigest === undefined ? "snapshot" : "changed";
             if (event.event !== "message" || typeof event.id !== "string" || /^[a-f0-9]{64}$/.exec(event.id)?.[0] !== event.id ||
                 event.id === lastDigest || value?.type !== expectedType || !Array.isArray(value.rows)) {
-              throw failure("CLIENT.PROTOCOL_ERROR", "읽기 구독 응답 계약 오류");
+              throw failure("CLIENT.PROTOCOL_ERROR", "읽기 구독 응답 계약 오류", streamContext);
             }
-            validateRead(snapshot, value.rows);
+            try { validateRead(snapshot, value.rows); }
+            catch (cause) {
+              // Generated row-value contract errors have no response context.
+              // Preserve unrelated custom-validator failures unchanged.
+              if (cause instanceof Error && Object.getOwnPropertyDescriptor(cause, "code")?.value === "CLIENT.PROTOCOL_ERROR") {
+                throw failure("CLIENT.PROTOCOL_ERROR", cause.message, streamContext);
+              }
+              throw cause;
+            }
             lastDigest = event.id;
             // The subscription has observed a newer server snapshot, but it
             // carries no read dependency tags. Invalidate instead of seeding
@@ -876,7 +888,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
             yield freezeDataTree({ type: expectedType, rows: value.rows as unknown[] });
           }
           controller.signal.throwIfAborted();
-          if (lastDigest === undefined) throw failure("CLIENT.PROTOCOL_ERROR", "읽기 구독 snapshot 누락");
+          if (lastDigest === undefined) throw failure("CLIENT.PROTOCOL_ERROR", "읽기 구독 snapshot 누락", streamContext);
         } catch (cause) {
           // A previous session's canceled stream must not invalidate the new
           // session's cache. Other terminal stream errors are not fresh data.

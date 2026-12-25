@@ -68,3 +68,25 @@ test("query SSE refuses unexpected successful HTTP status without consuming its 
     assert.equal(cancelled, 1, "unexpected successful-status body is canceled");
   }
 });
+
+test("query SSE semantic failures correlate only the safe response-header request ID", async () => {
+  const digest = "b".repeat(64);
+  const snapshot = 'id: ' + digest + '\ndata: {"type":"snapshot","rows":[{"id":1}]}\n\n';
+  const tail = 'event: error\ndata: {"code":"WIRE.UNAUTHENTICATED","requestId":"req_frame_fake","retry":"later"}\n\n';
+  for (const [body, code, id, hasSnapshot] of [
+    [snapshot + tail, "WIRE.UNAUTHENTICATED", "req_semantic_error", true],
+    [snapshot + 'id: ' + digest + '\ndata: {"type":"changed","rows":[{"id":2}]}\n\n', "CLIENT.PROTOCOL_ERROR", "req_digest_repeat", true],
+    [snapshot + 'data: {"type":\n\n', "CLIENT.PROTOCOL_ERROR", "req_bad_frame_json", true],
+    [snapshot + 'id: ' + "c".repeat(64) + '\ndata: {"type":"changed","rows":[{"id":"2"}]}\n\n', "CLIENT.PROTOCOL_ERROR", "req_bad_frame_row", true],
+    [': keepalive\n\n', "CLIENT.PROTOCOL_ERROR", "req_missing_snapshot", false],
+    [snapshot + tail, "WIRE.UNAUTHENTICATED", "invalid id", true],
+  ] as const) {
+    const client = connect("https://aip.invalid", "old", binding, async url =>
+      new URL(String(url)).pathname === "/session" ? session() :
+      new Response(body, { headers: { "content-type": "text/event-stream", "x-request-id": id } }));
+    const iterator = client.subscribeRead(query);
+    if (hasSnapshot) assert.deepEqual((await iterator.next()).value, { type: "snapshot", rows: [{ id: 1 }] });
+    await assert.rejects(iterator.next(), (error: any) =>
+      error.code === code && error.requestId === (id === "invalid id" ? undefined : id) && error.retry === undefined);
+  }
+});
