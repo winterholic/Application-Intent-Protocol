@@ -839,3 +839,53 @@ test("SSE parser diagnostics keep only safe response header IDs and preserve exp
   controller.abort(reason);
   await assert.rejects(pending, error => error === reason);
 });
+
+test("object upload metadata cannot execute accessors or change after local admission", async () => {
+  const calls: unknown[][] = [];
+  let accesses = 0;
+  const client = createInfrastructureClient(async (route, body) => {
+    calls.push([route, body]);
+    return { ok: false, code: "WIRE.BAD_VALUE" };
+  }, fingerprint);
+  let mimeReads = 0, sizeReads = 0, startReads = 0, partReads = 0;
+  await assert.rejects(client.objects.sign({
+    method: "PUT", size: 1,
+    get contentType() { accesses++; return ++mimeReads === 1 ? "text/plain" : "text/plain; charset=utf-8"; },
+  }), { code: "WIRE.BAD_VALUE" });
+  await assert.rejects(client.objects.sign({
+    method: "PUT", contentType: "text/plain",
+    get size() { accesses++; return ++sizeReads <= 3 ? 1 : -1; },
+  }), { code: "WIRE.BAD_VALUE" });
+  await assert.rejects(client.objects.multipartStart({
+    get contentType() { accesses++; return ++startReads === 1 ? "text/plain" : "text/plain/extra"; },
+  }), { code: "WIRE.BAD_VALUE" });
+  await assert.rejects(client.objects.part({
+    id, uploadId: "opaque-upload", partNumber: 1,
+    get size() { accesses++; return ++partReads <= 3 ? 1 : -1; },
+  }), { code: "WIRE.BAD_VALUE" });
+  assert.deepEqual(calls, [], "invalid post-validation metadata must never dispatch");
+  assert.equal(accesses, 0);
+});
+
+test("ordinary one-byte object upload metadata and omitted/undefined optional id remain supported", async () => {
+  const calls: unknown[][] = [];
+  const client = createInfrastructureClient(async (route, body) => {
+    calls.push([route, body]);
+    if (route === "/objects/sign") return ok({
+      id, method: "PUT", url: "https://synthetic.invalid/upload",
+      headers: { "content-type": "text/plain", "content-length": "1" }, expiresIn: 300,
+    });
+    if (route === "/objects/multipart/start") return ok({ id, uploadId: "opaque-upload" });
+    return ok({ id, partNumber: 1, method: "PUT", url: "https://synthetic.invalid/part",
+      headers: { "content-length": "1" }, expiresIn: 300 });
+  }, fingerprint);
+  const signed = await client.objects.sign({ method: "PUT", size: 1, contentType: "text/plain", id: undefined });
+  assert.equal(signed.headers["content-length"], "1");
+  const started = await client.objects.multipartStart({ contentType: "text/plain" });
+  assert.equal((await client.objects.part({ ...started, partNumber: 1, size: 1 })).size, 1);
+  assert.deepEqual(calls, [
+    ["/objects/sign", { method: "PUT", size: 1, contentType: "text/plain" }],
+    ["/objects/multipart/start", { contentType: "text/plain" }],
+    ["/objects/multipart/part", { id, uploadId: "opaque-upload", partNumber: 1, size: 1 }],
+  ]);
+});

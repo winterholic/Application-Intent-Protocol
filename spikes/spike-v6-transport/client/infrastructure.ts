@@ -240,6 +240,26 @@ function plainRecord(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
+// Object upload admission accepts scalar data fields. Read each own field
+// descriptor once, before validation or dispatch, without invoking getters.
+// Optional explicit undefined remains equivalent to omission; unrelated
+// properties are not sent. The scalar validators still enforce the bounds.
+function objectUploadInput<T extends object>(input: T, keys: readonly (keyof T)[]): T {
+  try {
+    if (!plainRecord(input)) badValue();
+    const snapshot = Object.create(null);
+    for (const key of keys) {
+      const descriptor = Object.getOwnPropertyDescriptor(input, key);
+      if (!descriptor) continue;
+      if (!("value" in descriptor)) badValue();
+      snapshot[key] = descriptor.value;
+    }
+    return snapshot;
+  } catch {
+    badValue();
+  }
+}
+
 function isUuid(value: unknown): value is string {
   return typeof value === "string" && UUID.exec(value)?.[0] === value;
 }
@@ -378,6 +398,7 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
       return deepFreeze({ id, size: response.size as number });
     },
     async sign(input: { readonly method: ObjectMethod; readonly size?: number; readonly contentType?: string; readonly id?: string }): Promise<SignedObject> {
+      input = objectUploadInput(input, ["method", "size", "contentType", "id"]);
       if (!input || !["PUT", "GET", "HEAD", "DELETE"].includes(input.method)) badValue();
       if (input.method === "PUT") {
         if (!Number.isSafeInteger(input.size) || (input.size as number) < 0 || (input.size as number) > MAX_OBJECT_BYTES || !validContentType(input.contentType)) badValue();
@@ -399,6 +420,7 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
     },
 
     async multipartStart(input: { readonly contentType: string }): Promise<MultipartUpload> {
+      input = objectUploadInput(input, ["contentType"]);
       if (!input || !validContentType(input.contentType)) badValue();
       const response = await call("/objects/multipart/start", { contentType: input.contentType });
       if (!isUuid(response.id) || !isBoundedText(response.uploadId, MAX_UPLOAD_ID_LENGTH)) protocolError(response);
@@ -406,6 +428,7 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
     },
 
     async part(input: { readonly id: string; readonly uploadId: string; readonly partNumber: number; readonly size: number }): Promise<SignedPart> {
+      input = objectUploadInput(input, ["id", "uploadId", "partNumber", "size"]);
       if (!input || !isUuid(input.id) || !isBoundedText(input.uploadId, MAX_UPLOAD_ID_LENGTH) ||
           !Number.isSafeInteger(input.partNumber) || input.partNumber < 1 || input.partNumber > 10_000 ||
           !Number.isSafeInteger(input.size) || input.size < 1 || input.size > MAX_OBJECT_BYTES) badValue();

@@ -2326,6 +2326,69 @@ class TransportBoundaryTest(unittest.TestCase):
         self.assertEqual(seen, [seen[0]] * 4)
         self.assertEqual(frames, [])
 
+    def test_real_managed_file_metadata_rejects_non_native_strings_without_callbacks(self):
+        callbacks = []
+        class CallbackText(str):
+            def __len__(self):
+                callbacks.append("len")
+                raise RuntimeError("must not execute")
+            def __eq__(self, other):
+                callbacks.append("eq")
+                raise RuntimeError("must not execute")
+            def __contains__(self, other):
+                callbacks.append("contains")
+                raise RuntimeError("must not execute")
+            def encode(self, *args, **kwargs):
+                callbacks.append("encode")
+                raise RuntimeError("must not execute")
+        class Spoof:
+            @property
+            def __class__(self):
+                callbacks.append("class")
+                return str
+
+        frames = [("file-receipt", 200, None)]
+        client, seen = self._loopback_frames(frames)
+        for invoke in (
+            lambda: client.files.put(CallbackText("reports"), "a.txt", b"x", "text/plain"),
+            lambda: client.files.put("reports", CallbackText("a.txt"), b"x", "text/plain"),
+            lambda: client.files.put("reports", "a.txt", b"x", CallbackText("text/plain")),
+            lambda: client.files.get(CallbackText("file-1")),
+            lambda: client.files.delete(CallbackText("file-1")),
+            lambda: client.files.put(Spoof(), "a.txt", b"x", "text/plain"),
+        ):
+            with self.subTest(invoke=invoke):
+                with self.assertRaises(AipError) as failure:
+                    invoke()
+                self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+        self.assertEqual((callbacks, seen, len(frames)), ([], [], 1))
+
+    def test_real_tiny_file_metadata_path_mime_and_opaque_handle_controls(self):
+        frames = [("file-receipt", 200, None), ("file-receipt", 200, None)]
+        client, seen = self._loopback_frames(frames)
+        for path in (".", "..", "a/b", "a\\b", "../a", " a", "a ", "é", "x" * 129):
+            with self.subTest(path=path):
+                with self.assertRaises(AipError) as failure:
+                    client.files.put("reports", path, b"x", "text/plain")
+                self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+        for mime in ("text/plain; charset=utf-8", "text/plain/extra", "text//plain", "text/" + "x" * 123):
+            with self.subTest(mime=mime):
+                with self.assertRaises(AipError) as failure:
+                    client.files.put("reports", "a.txt", b"x", mime)
+                self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+        self.assertEqual(seen, [])
+        # The established contract checks metadata, not bytes or extension.
+        # Harmless one-byte text with a declared mismatched bare MIME remains
+        # a valid metadata-only SDK input; this synthetic peer is not a scanner.
+        entry = client.files.put("reports", "note.txt", b"x", "application/pdf")
+        self.assertEqual((entry["id"], entry["mediaType"], entry["size"]), ("file-1", "application/pdf", 1))
+        name = "x" * 128
+        media = "text/" + "x" * 122
+        entry = client.files.put("reports", name, b"x", media)
+        self.assertEqual((entry["name"], entry["mediaType"], entry["size"]), (name, media, 1))
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(frames, [])
+
     def test_real_managed_file_upload_rejects_oversize_hidden_by_length_override(self):
         class MisreportedBytes(bytes):
             def __len__(self):

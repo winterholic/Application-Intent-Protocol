@@ -1415,15 +1415,17 @@ _MAX_MANAGED_FILE_BYTES = 768 * 1024 - 1024
 
 
 def _file_component(value: Any) -> bool:
-    return isinstance(value, str) and len(value) <= 128 and value not in (".", "..") and re.fullmatch(r"[A-Za-z0-9_.-]+", value) is not None
+    # Native JSON text only, matching the encoder and TypeScript primitive
+    # strings. Avoid subclass length/equality/encoding or class spoof hooks.
+    return type(value) is str and len(value) <= 128 and value not in (".", "..") and re.fullmatch(r"[A-Za-z0-9_.-]+", value) is not None
 
 
 def _file_media_type(value: Any) -> bool:
-    return isinstance(value, str) and len(value) <= 127 and re.fullmatch(r"[A-Za-z0-9.+-]+/[A-Za-z0-9.+-]+", value) is not None
+    return type(value) is str and len(value) <= 127 and re.fullmatch(r"[A-Za-z0-9.+-]+/[A-Za-z0-9.+-]+", value) is not None
 
 
 def _file_id(value: Any) -> bool:
-    return (isinstance(value, str) and bool(value) and "\x00" not in value
+    return (type(value) is str and bool(value) and "\x00" not in value
             and _unicode_scalar_text(value) and len(value.encode("utf-16-le")) <= 1024)
 
 
