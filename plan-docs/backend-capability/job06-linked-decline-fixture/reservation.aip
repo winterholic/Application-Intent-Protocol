@@ -1,0 +1,45 @@
+enum Role { BUYER, OPERATOR, GATEWAY }
+enum ReservationState { NEW, RESERVED, DECLINED, RELEASED }
+enum ReceiptKind { HOLD, RELEASE }
+resource Member { fields { id: Id; role: Role } }
+actor Member
+resource Stock {
+ fields { id: Id; available: Int(0..10) }
+ rows read when actor != null
+ transition reconcileStock { from true; allow actor.role = OPERATOR; patch available }
+ expose apply reconcileStock { target id; bulk maxRows 1 }
+}
+resource Reservation {
+ fields { id: Id; buyer: Member; stock: Stock; qty: Int(1..5); state: ReservationState; fixtureRef: Int(1..999999) }
+ unique fixtureRef
+ rows read when buyer = actor or actor.role = GATEWAY
+ transition reserve {
+    from state = NEW
+    allow buyer = actor
+    to state = RESERVED
+    update Stock where id = this.stock { available = available - this.qty }
+    create InventoryReceipt { reservation = this.id; kind = HOLD; qty = qty }
+ }
+ transition markDeclined {
+    input { observedRef: Int(1..999999) }
+    from state = RESERVED
+    allow actor.role = GATEWAY and fixtureRef = input.observedRef
+    to state = DECLINED
+ }
+ transition compensate {
+    from state = DECLINED
+    allow buyer = actor
+    to state = RELEASED
+    update Stock where id = this.stock { available = available + this.qty }
+    create InventoryReceipt { reservation = this.id; kind = RELEASE; qty = qty }
+ }
+ expose apply reserve { target id; bulk maxRows 1 }
+ expose apply markDeclined { target id; bulk maxRows 1 }
+ expose apply compensate { target id; bulk maxRows 1 }
+ expose read { select id, fixtureRef, qty, state; filter id.eq; sort id; budget { rows 20; depth 1; cost 100; deadline 2s } }
+}
+resource InventoryReceipt {
+ fields { id: Id; reservation: Reservation; kind: ReceiptKind; qty: Int(1..5) }
+ unique reservation, kind
+ rows read when reservation.buyer = actor
+}
