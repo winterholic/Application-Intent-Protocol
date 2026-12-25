@@ -1,0 +1,7 @@
+# G-02 exact current all-target auth, migrate and service Clippy
+
+Exact complete checked source main 0beaa6cc04ffb3708262b838d9d5e4e1b325fad1 Git tree independently verified before and after as d45f800dd58e4cafb4d70cf6bb29ecec6f89af17; current later commits are evidence docs only. Original first attempt cargo clippy -p aip-auth -p aip-migrate -p aip-service --all-targets --locked --offline -- -D warnings refused the test-support build because explicit dedicated test DSNs missing (exit101). This is correct test safety guard; actual red preserved, not a business-case failure or weakened guard.
+
+Fresh dedicated test-only PG17.12 loopback55497 database aip_test_g02_clippy, explicit admin/database DSNs, fsync and synchronous_commit on, no default production connection, no AIP_TEST_NO_DB override or worker. Repeated exact selected all-target lint command with normal test admission, **exit0, 56.17s**. This compiles/lints tests, not executes them; no managed worker or provider action. Own PG data stopped and removed, guard healthy. Exact tree unchanged. Earlier exact full workspace lib/bin Clippy, fmt, CLI build, direct core PG and SDK portable proof separate.
+
+Archive 2,807 bytes SHA256 46958a4514f9019e1c806fbcadfa65f735d34daf7e8452e5b51e8a4c8ba81c2c with initial refusal, actual final lint and PG proof, stop/guard. Original G02 still IN_PROGRESS pending its targeted positive managed worker and remaining required feature-specific regressions; no release promotion.
