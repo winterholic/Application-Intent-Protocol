@@ -27,6 +27,16 @@
 
 목표 구조 검증은 임시 schema의 catalog에서 물리 열 순서를 제외하고 schema 이름을 치환한 뒤 실제 schema와 비교한다. 이 이름 치환은 SQL 파서가 아닌 catalog 문자열 치환이므로, schema 이름이 SQL 문자열 리터럴이나 함수 본문에 등장하는 특수 정의는 의미가 같아도 검증이 실패할 수 있다. 임시 schema 이름이 facts와 겹치면 적용을 거부한다. 검증 실패는 전체 트랜잭션을 취소하며, 임시 schema 이름은 소유를 확인한 트랜잭션 안에서만 삭제한다.
 
+## 제한된 운영자용 nullable Int 청크 backfill (OPS-03 v1)
+
+기존 단일 트랜잭션 `migrate`와 별개인 청크 경로다. 이미 확장된 소유 PostgreSQL schema의 nullable `Int?` 필드, 명시적 자기 bigint PK, 정수 값과 1–1000행 상한만 받는다. UUID/shared PK, 외부 schema, 범위·기본값·복합 제약·RLS·트리거·정책/불변식 의존이 있는 대상은 보수적으로 거부한다. 임의 SQL, 데이터 변환, 일반 배치 변환이나 구버전 AIP 클라이언트 공존은 지원 범위에 포함하지 않는다.
+
+`backfill-plan`은 읽기 전용이며 현재 컴파일 facts, DDL/structure/runtime-wire marker, 최신 migration journal 및 DB/schema/owner/물리 table identity, typed 값, 상한과 별도 progress schema의 정확한 DDL을 digest에 묶는다. `phase=provision`의 `backfill-start --apply <provision-digest>`만 해당 DDL을 실행하고 아직 job은 만들지 않는다. 별도의 읽기 전용 `phase=execution` 계획은 실제 schema/table/index OID와 PostgreSQL이 생성한 UUID generation을 묶은 새 digest를 반환하며 `backfill-start --apply <execution-digest>`가 job을 만든다. 존재하는 임의 schema를 채택하거나 자동 수리하지 않는다. progress schema 분실·재생성은 새로운 generation이므로 이전 execution digest/key를 재사용할 수 없다. 이전 영수증은 원본 복구 없이는 추론하지 않는다. 별도 schema에는 소유자 전용 binding/job/receipt 테이블만 있으며 binding과 실제 OID, catalog 및 ACL을 대조한다. 관리 schema의 생성/비교/marker/저널은 그대로 유지한다. 운영 DB 소유자는 이미 신뢰 경계에 있으므로 digest는 인증을 대신하지 않는다.
+
+각 `backfill-step`은 기존 migration lock의 shared 모드로 진행 중 migration을 배제하고, 해당 job row를 `FOR UPDATE`로 직렬화하며 대상 테이블의 `SHARE UPDATE EXCLUSIVE` 잠금을 사용한다. 일반 AIP 요청의 shared lock 및 PostgreSQL의 일반 DML row-exclusives는 호환된다. 임의 DDL 운영자는 기존과 같이 같은 migration advisory lock을 준수해야 한다. NULL인 행만 PK 순서로 `FOR UPDATE SKIP LOCKED LIMIT` 후 정형 bound value로 갱신한다. 행 갱신·누적 카운터·step key의 요청 digest/결과가 한 트랜잭션에 저장된다. 최대 2초 lock/5초 statement/15초 step 기한이다. 큰 테이블에서 남은 NULL 탐색이 길어지면 실패할 수 있고 장시간 성능/일반 배치 변환은 별도 검증 대상이다.
+
+같은 step key와 동일 행 상한은 이미 커밋된 정확한 영수증만 재생하며 다른 상한은 거부한다. `backfill-status`에서 현재 정의를 제시하면 과거 phase의 영수증도 소유자로 조회할 수 있다. 이전 phase의 동일 키 영수증만 읽기 재생할 수 있으며 새 키는 거부한다. 커밋 미확정/timeout은 같은 키로 조회/재시도하며 새 키를 임의로 발행하지 않는다. 누적 행 수는 decimal string, `remainingNullsObserved`는 짧은 배치의 당시 NULL 존재 관측(가득 찬 배치에서는 null)이다. `completionCertified:false`는 항상 유지된다. 잠긴 행·늦은 NULL 쓰기를 다시 탐색하고 기존 별도 `migrate` 검토/적용으로 NOT NULL을 검증해야 한다. 기존 AIP fingerprint fence는 변경하지 않는다.
+
 ## 외부 schema와 UUID
 
 `external::{introspect,plan_external,adopt_external}`은 원본 테이블을 소유하지 않는다. 실제 타입/nullable/PK/FK/기본값과 매핑을 확인하고, AIP schema의 security-invoker view와 metadata만 만든다. 원본 snapshot drift를 자동 재기준화하지 않으며 explicit plan이 필요하다. 같은 매핑의 정책 업데이트·같은 최신 plan 재조회는 신원/멱등 기록을 보존한다. 외부 marker에는 일반 owned DDL migration을 허용하지 않는다. UUID 종류 변경은 identity/FK 이관 의미가 없어 Unsupported다. [설계·범위](../../plan-docs/uuid-adoption/DESIGN.md)를 참고한다.

@@ -1,5 +1,6 @@
 //! PostgreSQL deployment of the V1 execution facts. All database changes are explicit CLI operations.
 pub mod adopt;
+pub mod backfill_chunks;
 pub mod external;
 #[cfg(feature = "mysql")]
 pub mod mysql_adopt;

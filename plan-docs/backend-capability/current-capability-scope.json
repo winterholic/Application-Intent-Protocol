@@ -1,7 +1,7 @@
 {
   "base": "0847a4522ad636d79d047750b722f623b53ce24a",
   "tree": "5b65d7e5ec5f92c1a05bcfd8cdda0841f0f3b2f2",
-  "source": "review-only scope sidecar; 107-row dispositions retained from eebed503cea0d0c0e705e2223def1820eaefd445; bounded refresh of actual OPS-05 acceptance and G-03 executable product/PoC classification guard; prospective canonical WBS accepted with its exact CHECK pin in the same change relative to the stated pre-change base/tree, not a new full runtime audit",
+  "source": "review-only scope sidecar; 107-row dispositions retained from eebed503cea0d0c0e705e2223def1820eaefd445; bounded refresh of actual OPS-05 acceptance and G-03 executable product/PoC classification guard; prospective canonical WBS accepted with its exact CHECK pin in the same change relative to the stated pre-change base/tree, not a new full runtime audit; narrowly refresh A11 bounded operator nullable-Int chunk and OPS pin for the independently verified OPS03 candidate 48acf59, retaining official support and WBS counts",
   "sources": {
     "CHECK": {
       "path": "plan-docs/backend-capability/framework-completeness-checklist-2026-12-06.md",
@@ -53,7 +53,7 @@
     },
     "OPS": {
       "path": "product/OPERATIONS.md",
-      "blob": "2df97bd678e0057dd3d500bd562bfaef71d13914"
+      "blob": "81391b59c103e5f60ed881a4f5f2890d807c4be8"
     },
     "LEVEL": {
       "path": "plan-docs/backend-capability/execution-model-proposal.md",
@@ -446,8 +446,8 @@
         "L1"
       ],
       "classification": "BOUNDED_EXECUTED",
-      "currentScope": "PG migration restore V12/20 + OPS03; actual OPS05 PG17 external shared-UUID adoption, concurrent preservation, post-adoption installed TS/Python caller scope and COMMIT-loss replay; RC33 MySQL8.4 feature adoption 3/3 with relevant paths unchanged",
-      "limitations": "MariaDB service adoption denied; no current MySQL binary rerun or full SDK/worker/provider parity; product resumable chunk and old/new AIP runtime compatibility window unproved",
+      "currentScope": "PG migration restore V12/20 + OPS03; actual OPS05 PG17 external shared-UUID adoption, concurrent preservation, post-adoption installed TS/Python caller scope and COMMIT-loss replay; RC33 MySQL8.4 feature adoption 3/3 with relevant paths unchanged; actual bounded PG17.12 owned existing nullable Int operator chunk: separate provision and generation-bound execution approvals, same-step replay and post-COMMIT ACK loss recovery",
+      "limitations": "MariaDB service adoption denied; no current MySQL binary rerun or full SDK/worker/provider parity; bounded nullable Int operator chunk only, not arbitrary/batch conversion, wider online migration, large fixture performance or old/new AIP runtime compatibility window",
       "adapters": {
         "postgres17": "ACTUAL_PG17_BOUNDED_PATH",
         "mysql84Feature": "MYSQL_8_4_FEATURE_BOUNDED_PATH_ACTUAL",
@@ -470,6 +470,7 @@
         "LIMIT",
         "SDK",
         "MYSQL",
+        "OPS",
         "OPS03",
         "OPS05"
       ],

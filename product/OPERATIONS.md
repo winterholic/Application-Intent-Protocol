@@ -100,6 +100,25 @@ PostgreSQL 읽기의 선언 기한이 2초 이하이면 해당 읽기 트랜잭�
 
 요청의 실제 SQL 연결은 배포 shared advisory lock을 유지한다. 마이그레이션은 같은 키의 exclusive lock을 사용하므로 진행 중 요청과 직렬화한다. 적용 뒤 이전 정의를 가진 listener는 `WIRE.DEPLOYMENT_CHANGED`로 작업을 거부한다. 새 정의로 서버를 재시작하고 생성 binding을 갱신한다. 구버전 클라이언트를 동시에 지원하는 프로토콜은 이번 구현에 포함하지 않는다.
 
+### 기존 nullable Int의 제한된 청크 backfill (OPS-03 v1)
+
+먼저 기존 `migrate`로 소유 PostgreSQL schema를 nullable 필드까지 확장한 다음 새 정의를 기동한다. 현재 정의와 migration 역할을 사용하여 다음을 실행한다.
+
+```sh
+aip service backfill-plan expanded.aip --config service.json --resource Member --field score --value 7 --max-rows 100
+# phase=provision인 경우 정확한 progress schema DDL 검토 및 인프라 승인 (job 생성 없음)
+aip service backfill-start expanded.aip --config service.json --resource Member --field score --value 7 --max-rows 100 --apply <provision-digest>
+# phase=execution인 실제 sidecar generation의 별도 계획/승인
+aip service backfill-plan expanded.aip --config service.json --resource Member --field score --value 7 --max-rows 100
+aip service backfill-start expanded.aip --config service.json --resource Member --field score --value 7 --max-rows 100 --apply <execution-digest>
+aip service backfill-step expanded.aip --config service.json --apply <execution-digest> --step-key batch-0001
+aip service backfill-status expanded.aip --config service.json --apply <execution-digest> --step-key batch-0001
+```
+
+이미 안전하게 provision된 경우 첫 승인은 생략된다. execution digest는 실제 sidecar OID와 PostgreSQL 생성 무작위 UUID generation에 묶인다. progress schema를 분실하면 이전 execution digest/key로 복구하거나 재실행할 수 없다. 원본 영수증 복구를 검토하고 별도 새 generation 계획/승인을 해야 한다. 반환된 영수증을 확인하고 실제 다음 batch에 새 고유 key를 사용한다. 동일 key 재시도 시 동일 `--max-rows`(생략이면 승인 상한)를 사용한다. 커밋 응답 유실 시 우선 status, 같은 key replay로 판정한다. `remainingNullsObserved:false`나 0행 결과가 완료 증명은 아니다. 늦은 NULL 쓰기를 정리·재탐색한 뒤 기존 `migrate contract.aip` 계획과 승인으로 NOT NULL 적용을 결정한다. 일반 SQL DML과 shared runtime 요청을 허용하되, migration/start와 배타인 shared advisory lock 및 2초 lock/5초 statement/15초 step 한도가 적용된다. 기존 AIP 정의 fingerprint fence와 보안 정책은 변경되지 않는다.
+
+지원 대상/제약과 영수증 형식은 [마이그레이션 계약](../crates/aip-migrate/README.md#제한된-운영자용-nullable-int-청크-backfill-ops-03-v1)를 참고한다. 이 제한된 경로는 일반 batch conversion, dual-version AIP 호환 window, 장시간 대형 fixture/성능을 대체하지 않는다. 자동 역변환이나 cleanup을 하지 않는다. 백업/보관 정책에는 반환되는 private `progressSchema`도 포함하되 runtime 역할에 권한을 주지 않는다. 논리 dump/복구로 namespace나 table OID가 바뀌면 기존 진행 기록을 자동 채택하지 않으며 별도 복구 검토가 필요하다.
+
 현재 prototype의 구조 지문 marker가 있는 schema는 다음처럼 명시적으로 이관한다.
 
 ```sh

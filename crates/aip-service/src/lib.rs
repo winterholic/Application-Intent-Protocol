@@ -162,6 +162,47 @@ pub enum Command {
         #[arg(long)]
         apply: Option<String>,
     },
+    /// Review an operator-only PostgreSQL bounded nullable Int backfill and its progress-infrastructure DDL
+    BackfillPlan {
+        file: PathBuf,
+        #[arg(long)]
+        config: PathBuf,
+        #[command(flatten)]
+        request: BackfillRequest,
+    },
+    /// Start exactly the approved backfill plan (including explicitly reviewed progress metadata, if absent)
+    BackfillStart {
+        file: PathBuf,
+        #[arg(long)]
+        config: PathBuf,
+        #[command(flatten)]
+        request: BackfillRequest,
+        #[arg(long)]
+        apply: String,
+    },
+    /// Execute one bounded, idempotently keyed chunk of an approved started backfill
+    BackfillStep {
+        file: PathBuf,
+        #[arg(long)]
+        config: PathBuf,
+        #[arg(long)]
+        apply: String,
+        #[arg(long)]
+        step_key: String,
+        /// Optional count no larger than the reviewed chunk bound
+        #[arg(long)]
+        max_rows: Option<i64>,
+    },
+    /// Read a backfill job and optionally recover one committed step receipt
+    BackfillStatus {
+        file: PathBuf,
+        #[arg(long)]
+        config: PathBuf,
+        #[arg(long)]
+        apply: String,
+        #[arg(long)]
+        step_key: Option<String>,
+    },
     /// Adopt a verified prototype schema while preserving rows and idempotency records
     Adopt {
         file: PathBuf,
@@ -210,6 +251,24 @@ pub enum Command {
         #[command(subcommand)]
         command: Audit,
     },
+}
+
+#[derive(clap::Args)]
+pub struct BackfillRequest {
+    #[arg(long)]
+    resource: String,
+    #[arg(long)]
+    field: String,
+    #[arg(long, allow_negative_numbers = true)]
+    value: i64,
+    #[arg(long, default_value_t = 1000)]
+    max_rows: i64,
+}
+
+impl From<BackfillRequest> for aip_migrate::backfill_chunks::Request {
+    fn from(request: BackfillRequest) -> Self {
+        Self { resource: request.resource, field: request.field, value: request.value, max_rows: request.max_rows }
+    }
 }
 
 #[derive(Subcommand)]
@@ -1632,6 +1691,30 @@ pub async fn run(command: Command) -> Result<Value, Value> {
                 Some(hash) => aip_migrate::apply(&migrate_database_url(&c)?, &c.schema, &facts, &migration, &hash).await,
                 None => aip_migrate::plan(&migrate_database_url(&c)?, &c.schema, &facts, &migration).await,
             }
+        }
+        Command::BackfillPlan { file, config, request } => {
+            let c = configuration(&config)?;
+            reject_external_ddl(&c)?;
+            let facts = load(&file, false)?.output.execution;
+            aip_migrate::backfill_chunks::plan(&migrate_database_url(&c)?, &c.schema, &facts, &request.into()).await
+        }
+        Command::BackfillStart { file, config, request, apply } => {
+            let c = configuration(&config)?;
+            reject_external_ddl(&c)?;
+            let facts = load(&file, false)?.output.execution;
+            aip_migrate::backfill_chunks::start(&migrate_database_url(&c)?, &c.schema, &facts, &request.into(), &apply).await
+        }
+        Command::BackfillStep { file, config, apply, step_key, max_rows } => {
+            let c = configuration(&config)?;
+            reject_external_ddl(&c)?;
+            let facts = load(&file, false)?.output.execution;
+            aip_migrate::backfill_chunks::step(&migrate_database_url(&c)?, &c.schema, &facts, &apply, &step_key, max_rows).await
+        }
+        Command::BackfillStatus { file, config, apply, step_key } => {
+            let c = configuration(&config)?;
+            reject_external_ddl(&c)?;
+            let facts = load(&file, false)?.output.execution;
+            aip_migrate::backfill_chunks::status(&migrate_database_url(&c)?, &c.schema, &facts, &apply, step_key.as_deref()).await
         }
         Command::Adopt { file, config, apply } => {
             let c = configuration(&config)?;

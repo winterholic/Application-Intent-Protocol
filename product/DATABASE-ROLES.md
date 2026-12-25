@@ -4,7 +4,7 @@
 
 | 역할 | 하는 일 | 쓰는 명령 |
 | --- | --- | --- |
-| migration 역할 | 앱 schema와 인프라 schema(`aip_infra_<digest>`)를 만들고 소유한다 | `init`, `migrate`, `adopt`, `provision` |
+| migration 역할 | 앱 schema와 인프라 schema(`aip_infra_<digest>`)를 만들고 소유한다 | `init`, `migrate`, `adopt`, `provision`, `backfill-plan/start/step/status` |
 | runtime 역할 | 데이터를 읽고 쓴다. 구조는 바꾸지 못한다 | `serve`, `principal`, `jobs`, `audit` |
 
 ## 설정
@@ -49,6 +49,8 @@ REVOKE UPDATE, DELETE, TRUNCATE ON <infra>.aip_audit FROM <runtime>;   -- 감사
 ```
 
 `migrate`로 테이블이 늘거나 `provision`으로 새 테이블이 생기면 `GRANT ... ON ALL TABLES`를 다시 실행한다. 자동으로 주려면 migration 역할에 `ALTER DEFAULT PRIVILEGES IN SCHEMA <app> GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO <runtime>`를 설정한다. 인프라 schema도 같게 하되 `aip_audit`의 REVOKE는 테이블이 생긴 뒤 한 번 더 필요하다.
+
+제한된 PostgreSQL 청크 backfill은 별도 provision 승인을 받은 `backfill-start`에서 private progress schema를 생성하고 실제 generation을 검토한 별도 execution 승인으로 job을 시작한다. 이름은 계획의 `progressSchema`이고 migration 소유자만 접근할 수 있어야 한다. 위의 runtime GRANT를 이 schema에 적용하지 않는다. runtime 역할은 owner 멤버십·superuser·pg_read_all_data/pg_write_all_data 등 포괄 권한도 갖지 않아야 한다. DB default privileges가 별도 역할에 접근권을 자동 부여하면 backfill은 fail closed 한다. 임의 schema 채택·ACL 수리 없이 운영자가 별도 권한 설정을 검토해야 한다. 역할 하나로 운영하면 기존과 마찬가지로 runtime process도 소유자 권한을 가지므로 역할 분리를 권장한다.
 
 주지 않는 권한: `CREATE`(DB·schema), 테이블 소유권, `TRUNCATE`, `REFERENCES`, `TRIGGER`, superuser, `BYPASSRLS`. 이 저장소의 `crates/aip-cli/tests/least_privilege.rs`가 위 권한만 가진 역할로 `serve`, `/read`, `/apply`, `principal bind`가 동작하고 DROP·ALTER·CREATE·TRUNCATE와 감사 행의 UPDATE·DELETE가 거부되는 것을 실제 PostgreSQL에서 실행한다.
 
