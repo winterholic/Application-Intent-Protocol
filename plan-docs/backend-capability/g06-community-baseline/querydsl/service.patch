@@ -1,0 +1,103 @@
+--- ../spring/src/main/java/g06/community/CommunityService.java	2026-12-25 16:26:37.407962375 +0900
++++ src/main/java/g06/community/CommunityService.java	2026-12-25 17:00:07.698663144 +0900
+@@ -1,5 +1,11 @@
+ package g06.community;
+ import jakarta.persistence.*;
++import com.querydsl.core.BooleanBuilder;
++import com.querydsl.core.Tuple;
++import com.querydsl.core.types.dsl.*;
++import com.querydsl.jpa.JPAExpressions;
++import com.querydsl.jpa.JPQLTemplates;
++import com.querydsl.jpa.impl.JPAQueryFactory;
+ import org.springframework.stereotype.Service;
+ import org.springframework.transaction.annotation.Transactional;
+ import java.util.*;
+@@ -8,6 +14,18 @@
+ @Transactional
+ public class CommunityService {
+  @PersistenceContext EntityManager em;
++ // Typed, explicitly maintained paths; no annotation processing in this JRE-only fixture.
++ private final PathBuilder<Post> pp=new PathBuilder<>(Post.class,"p");
++ private final NumberPath<Integer> pid=pp.getNumber("id",Integer.class), pboard=pp.getNumber("board",Integer.class), pauthor=pp.getNumber("author",Integer.class), pviews=pp.getNumber("views",Integer.class);
++ private final StringPath pstatus=pp.getString("status");
++ private final PathBuilder<Comment> cc=new PathBuilder<>(Comment.class,"c");
++ private final NumberPath<Integer> cid=cc.getNumber("id",Integer.class), cpost=cc.getNumber("post",Integer.class), chidden=cc.getNumber("hidden",Integer.class);
++ private final PathBuilder<Reaction> rr=new PathBuilder<>(Reaction.class,"r");
++ private final NumberPath<Integer> rpost=rr.getNumber("post",Integer.class), rmember=rr.getNumber("member",Integer.class), rscore=rr.getNumber("score",Integer.class);
++ private final PathBuilder<Board> bb=new PathBuilder<>(Board.class,"b");
++ private final NumberPath<Integer> bid=bb.getNumber("id",Integer.class);
++ private JPAQueryFactory queries(){return new JPAQueryFactory(JPQLTemplates.DEFAULT,em);}
++
+  private static final Map<String,Integer> PRINCIPALS=Map.of("Bearer fixture:mia",1,"Bearer fixture:noah",2,"Bearer fixture:mod",3);
+  static class Refusal extends RuntimeException{private static final long serialVersionUID=1L;final int status;final String code;Refusal(int s,String c){status=s;code=c;}}
+  static void fail(int s,String c){throw new Refusal(s,c);}
+@@ -34,20 +52,16 @@
+   if(limit<1||limit>20)fail(422,"BUDGET");
+   if(!Set.of("id","views").contains(sort))fail(422,"INVALID");
+   if((av==null)!=(aid==null)||(aid!=null&&!sort.equals("views")))fail(422,"BAD_CURSOR");
+-  StringBuilder jpql=new StringBuilder("select p from Post p where (p.status='PUBLISHED'");
+-  if(mod(a))jpql.append(" or 1=1");
+-  else if(a!=null)jpql.append(" or p.author=:actor");
+-  jpql.append(")");
+-  if(id!=null)jpql.append(" and p.id=:id");
+-  if(board!=null)jpql.append(" and p.board=:board");
+-  if(minViews!=null)jpql.append(" and p.views>=:minViews");
+-  if(aid!=null)jpql.append(" and (p.views<:av or (p.views=:av and p.id>:aid))");
+-  jpql.append(sort.equals("views")?" order by p.views desc,p.id asc":" order by p.id");
+-  var q=em.createQuery(jpql.toString(),Post.class);
+-  if(a!=null&&!mod(a))q.setParameter("actor",a.id);
+-  if(id!=null)q.setParameter("id",id);if(board!=null)q.setParameter("board",board);if(minViews!=null)q.setParameter("minViews",minViews);
+-  if(aid!=null)q.setParameter("av",av).setParameter("aid",aid);
+-  return q.setMaxResults(limit).getResultList().stream().map(p->map("id",p.id,"status",p.status,"views",p.views)).toList();
++  BooleanBuilder scope=new BooleanBuilder();
++  if(!mod(a)){scope.and(pstatus.eq("PUBLISHED"));if(a!=null)scope.or(pauthor.eq(a.id));}
++  BooleanBuilder where=new BooleanBuilder(scope);
++  if(id!=null)where.and(pid.eq(id));
++  if(board!=null)where.and(pboard.eq(board));
++  if(minViews!=null)where.and(pviews.goe(minViews));
++  if(aid!=null)where.and(pviews.lt(av).or(pviews.eq(av).and(pid.gt(aid))));
++  var q=queries().selectFrom(pp).where(where);
++  if(sort.equals("views"))q.orderBy(pviews.desc(),pid.asc());else q.orderBy(pid.asc());
++  return q.limit(limit).fetch().stream().map(p->map("id",p.id,"status",p.status,"views",p.views)).toList();
+  }
+  public Map<String,Object> createPost(String auth,Map<String,Object>b){
+   Member a=actor(auth);require(a);
+@@ -89,8 +103,9 @@
+  }
+  public List<Map<String,Object>> comments(String auth,Integer post,Integer limit,Integer offset){
+   actor(auth);if(post==null)fail(422,"INVALID");if(limit<1||limit>100||offset<0||offset>200)fail(422,"BUDGET");
+-  return em.createQuery("select c from Comment c where c.post=:post and c.hidden=0 and exists (select p.id from Post p where p.id=c.post and p.status='PUBLISHED') order by c.id",Comment.class)
+-   .setParameter("post",post).setFirstResult(offset).setMaxResults(limit).getResultList().stream().map(c->map("id",c.id,"body",c.body)).toList();
++  return queries().selectFrom(cc).where(cpost.eq(post),chidden.eq(0),
++    JPAExpressions.selectOne().from(pp).where(pid.eq(cpost),pstatus.eq("PUBLISHED")).exists())
++    .orderBy(cid.asc()).offset(offset).limit(limit).fetch().stream().map(c->map("id",c.id,"body",c.body)).toList();
+  }
+  public Map<String,Object> createComment(String auth,Map<String,Object>b){
+   Member a=actor(auth);require(a);
+@@ -117,12 +132,12 @@
+  }
+  public Map<String,Object> detail(String auth,Integer id){
+   Member a=actor(auth);Post p=visiblePost(id,a);
+-  Long commentCount=em.createQuery("select count(c) from Comment c where c.post=:post and c.hidden=0",Long.class).setParameter("post",id).getSingleResult();
++  Long commentCount=queries().select(cc.count()).from(cc).where(cpost.eq(id),chidden.eq(0)).fetchOne();
+   long reactionCount=0;Long score=null;List<Map<String,Object>> children=List.of();
+   if(p.status.equals("PUBLISHED")){
+-   reactionCount=em.createQuery("select count(r) from Reaction r where r.post=:post",Long.class).setParameter("post",id).getSingleResult();
+-   if(a!=null)score=em.createQuery("select sum(r.score) from Reaction r where r.post=:post and r.member=:member",Long.class).setParameter("post",id).setParameter("member",a.id).getSingleResult();
+-   children=em.createQuery("select c from Comment c where c.post=:post and c.hidden=0 order by c.id",Comment.class).setParameter("post",id).setMaxResults(3).getResultList().stream().map(c->map("id",c.id)).toList();
++   reactionCount=queries().select(rr.count()).from(rr).where(rpost.eq(id)).fetchOne();
++   if(a!=null)score=queries().select(rscore.longValue().sum()).from(rr).where(rpost.eq(id),rmember.eq(a.id)).fetchOne();
++   children=queries().selectFrom(cc).where(cpost.eq(id),chidden.eq(0)).orderBy(cid.asc()).limit(3).fetch().stream().map(c->map("id",c.id)).toList();
+   }
+   Member author=em.find(Member.class,p.author);
+   return map("id",id,"status",p.status,"commentCount",commentCount,"reactionCount",reactionCount,"scoreSum",score,"author",map("id",author.id,"name",author.name),"comments",children);
+@@ -130,7 +145,7 @@
+  public List<Map<String,Object>> boards(String auth){
+   actor(auth);
+   Map<Integer,Long> counts=new HashMap<>();
+-  for(Object[] r:em.createQuery("select p.board,count(p) from Post p where p.status='PUBLISHED' group by p.board",Object[].class).getResultList())counts.put((Integer)r[0],(Long)r[1]);
+-  return em.createQuery("select b from Board b order by b.id",Board.class).getResultList().stream().map(b->map("id",b.id,"publishedCount",counts.getOrDefault(b.id,0L))).toList();
++  for(Tuple r:queries().select(pboard,pp.count()).from(pp).where(pstatus.eq("PUBLISHED")).groupBy(pboard).fetch())counts.put(r.get(pboard),r.get(pp.count()));
++  return queries().selectFrom(bb).orderBy(bid.asc()).fetch().stream().map(b->map("id",b.id,"publishedCount",counts.getOrDefault(b.id,0L))).toList();
+  }
+ }

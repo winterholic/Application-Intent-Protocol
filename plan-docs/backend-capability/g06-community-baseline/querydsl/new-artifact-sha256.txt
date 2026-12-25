@@ -1,0 +1,10 @@
+dbbdd6816b33d3bead50f4d217825fcf568d50a43af881df5cdd01468c2b6efe  ./com/mysema/commons/mysema-commons-lang/0.2.4/mysema-commons-lang-0.2.4.jar
+4d1a9238263cd5e75c2e87fca227ce58ed42b7291b8505e132f30763302d0ef8  ./com/mysema/commons/mysema-commons-lang/0.2.4/mysema-commons-lang-0.2.4.pom
+476cc500ff2ecd672c85c28d637f8d7589ccd197b9571609220236b43f6611f7  ./com/mysema/home/mysema-source/0.3.0/mysema-source-0.3.0.pom
+57a3033ddbb4d928552b33443be7195bc3caba6fa85cd9a492bc874a5ef98c8e  ./com/querydsl/querydsl-core/5.1.0/querydsl-core-5.1.0.jar
+2e22e4852a0371becb5e612ec3589dc8c5c08646bc99925a34913ec0a1b1f635  ./com/querydsl/querydsl-core/5.1.0/querydsl-core-5.1.0.pom
+01b064b511e093ceff2a8698829354b4fb1dc08f576e405dd6dfa8ab35736ca2  ./com/querydsl/querydsl-jpa/5.1.0/querydsl-jpa-5.1.0-jakarta.jar
+9acb0c99de557398f72cca534971d6c85ff3384613f383ab189000c358c59149  ./com/querydsl/querydsl-jpa/5.1.0/querydsl-jpa-5.1.0.pom
+ce1374231eb34e1b0bef3a9ea34521079ec52c73865885ef92d49eabc8b2bcd7  ./com/querydsl/querydsl-parent/0.1.0/querydsl-parent-0.1.0.pom
+450cc02e4c2a2719de2afe138b609d11ce9b9184c8fe62c3c886fb4d2ca76be3  ./com/querydsl/querydsl-root/5.1.0/querydsl-root-5.1.0.pom
+d082d5f6887fda666edf17872aa2a40872eb5c0a012333a6288ac96ae6c1f6a6  ./org/jetbrains/kotlin/kotlin-bom/1.7.20/kotlin-bom-1.7.20.pom

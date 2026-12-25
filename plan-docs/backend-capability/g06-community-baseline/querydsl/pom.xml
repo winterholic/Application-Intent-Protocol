@@ -1,0 +1,18 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+ <modelVersion>4.0.0</modelVersion>
+ <parent><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-parent</artifactId><version>4.0.10</version><relativePath/></parent>
+ <groupId>g06.fixture</groupId><artifactId>spring-reference</artifactId><version>0.0.0</version>
+ <properties><java.version>21</java.version></properties>
+ <dependencies>
+  <dependency><groupId>com.querydsl</groupId><artifactId>querydsl-jpa</artifactId><version>5.1.0</version><classifier>jakarta</classifier></dependency>
+  <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-webmvc</artifactId></dependency>
+  <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-data-jpa</artifactId></dependency>
+  <dependency><groupId>com.h2database</groupId><artifactId>h2</artifactId><scope>runtime</scope></dependency>
+  <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
+ </dependencies>
+<build><plugins><plugin>
+ <groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.14.1</version>
+ <configuration><compilerId>eclipse</compilerId></configuration>
+ <dependencies><dependency><groupId>org.codehaus.plexus</groupId><artifactId>plexus-compiler-eclipse</artifactId><version>2.15.0</version></dependency></dependencies>
+ </plugin></plugins></build>
+</project>

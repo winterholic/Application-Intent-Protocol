@@ -55,7 +55,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [x] **G-03 [P0] 제품 경로와 PoC 분리 [DONE]** — aip service에서 CLI→compiler→runtime→SDK→DB까지 연결된 기능과 .aipoc/feature 전용을 분류. **수용:** PoC 성공을 제품 지원으로 합산하지 않는 실행 가능한 지원표.
 - [x] **G-04 [P0] 기능 지원 문서 최신화 [DONE]** — SUPPORT/LIMITS/README/COMPATIBILITY/SDK/INFRASTRUCTURE 사이의 오래된 판정 및 상충 문구 확인. **수용:** 실제 실행 증거와 지원 정책이 일치; 정식 지원 확대는 별도 승인.
 - [x] **G-05 [P0] 제품 CI 검증 기준 [DONE]** — 수동 개발 검증(이전 rolling main 포함)과 고정 후보의 증거 분리, 필요한 workflow와 feature matrix 확인. **수용:** 동일 SHA에 결과를 연결하고 실패·취소·대기·미실행을 통과로 세지 않음.
-- [ ] **G-06 [P1] 비교 기준선 구축 [IN_PROGRESS]** — Spring Boot+JPA/QueryDSL, Django ORM, FastAPI, NestJS 등 공식 문서와 실제 앱의 동일 업무를 비교; 공식 모듈과 서드파티 구분. **수용:** 시나리오마다 입력·기대 출력·권한·DB 효과·실패 조건 및 출처 고정.
+- [x] **G-06 [P1] 비교 기준선 구축 [DONE]** — Spring Boot+JPA/QueryDSL, Django ORM, FastAPI, NestJS 등 공식 문서와 실제 앱의 동일 업무를 비교; 공식 모듈과 서드파티 구분. **수용:** 시나리오마다 입력·기대 출력·권한·DB 효과·실패 조건 및 출처 고정.
 - [x] **G-07 [P1] 지원 매트릭스와 측정 자동화 [DONE]** — 기존 matrix 재사용, ID별 구현 위치/Level/adapter/SDK/증거/상태와 시나리오 연결. **수용:** 누락·중복 ID를 검출하고 native/declarative/extension/unsupported 분모 공개.
 
 ### DATA. 데이터 표현력·영속성 (24개)
@@ -111,7 +111,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [x] **EXEC-04 [P1] 중간 결과 조합 [DONE]** — bundle/compose의 typed refs와 조건부 단계 결과 전달 확대. **수용:** 선행 결과 타입/소유권·미실행/rollback·멱등성 검사.
 - [ ] **EXEC-05 [P1] 조건 분기·반복 [IN_PROGRESS]** — 자주 반복되는 조건/ bounded iteration을 L2/L3로 처리할지 비교. **수용:** 정원/승인/재고 사례에서 코드 감소, 비용 상한 및 무한 실행 방지.
 - [ ] **EXEC-06 [P1] 업무 규칙 재사용 [IN_PROGRESS]** — predicate/check/invariant/state machine의 재사용성과 cross-resource rule 검토. **수용:** 같은 규칙을 읽기/쓰기/job 경로에 복붙하지 않고 검증.
-- [ ] **EXEC-07 [P2] 트랜잭션 세부 제어 [IN_PROGRESS]** — savepoint/전파/격리 수준 필요성과 단일 원자성 원칙 비교. **수용:** 동시성 및 부분 실패 oracle; 위험한 임의 tx 접근 금지.
+- [x] **EXEC-07 [P2] 트랜잭션 세부 제어 [DONE]** — savepoint/전파/격리 수준 필요성과 단일 원자성 원칙 비교. **수용:** 동시성 및 부분 실패 oracle; 위험한 임의 tx 접근 금지.
 - [ ] **EXEC-08 [P1] 업무 오류 계약 [IN_PROGRESS]** — ctx.reject가 read/write/job에서 일관되게 동작하는 범위 확인 및 개선. **수용:** 업무 거절/worker 오류/인프라 오류 구분, 내부 정보 비노출.
 - [ ] **EXEC-09 [P2] 재사용 확장 모듈 [IN_PROGRESS]** — 버전 고정·의존성·허용 capability·패키지 무결성. **수용:** 두 앱에서 같은 모듈 재사용, 권한 확대·dependency 오류 검출.
 - [ ] **EXEC-10 [P2] Middleware/Interceptor 대안 [IN_PROGRESS]** — 인증·로깅·변환·검증 등 반복 요구를 제한된 lifecycle hook으로 해결할지 검토. **수용:** hook이 정책/멱등/감사를 우회하지 않으며 실패 경계 명확.
@@ -1526,3 +1526,20 @@ G-01의 각 기존 ID별 최신 소스·테스트 SHA 재판정(26개 historical
 - 범용 role registry, 자동 tenant scope, client-cache revocation, 모든 adapter/managed worker 또는 새 policy DSL/공식 지원의 확대는 이 범위가 아니다. 기존 107-row disposition과 formal support audit는 그대로 유지한다.
 
 **43/126 DONE (34.13%), 79 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+
+### 2026-12-25 G-06 실제 비교 기준선 수용 판정 (bounded five normalized workloads)
+
+**G-06 DONE** — 원래 행의 비교 기준선 구축 및 사례별 입력·기대 출력·권한·DB 효과·실패 조건·출처 고정 기준에 한정한다. [실제 20-cell 감사](g06-acceptance-review/G06-acceptance-audit.md), [실제 QueryDSL 동일 Community 추가 변형](g06-community-baseline/querydsl/RESULT.md). 기존 네 프레임워크에서 SaaS19/Community68/Teamdocs84/Orders21/Storefront76의 동일 정규화 case manifest와 independent whole-state oracle을 실제 실행했다. 각 268/268, 1,072 framework-case invocations, 268 distinct normalized cases; 동시 요청·실패·로컬 lost-ack 추가 검증은 별도이며, 단일 앱 또는 실제 업무 1,072건을 뜻하지 않는다. 원본 source/digest와 actual archive/log 20/20 독립 일치 확인.
+- 공식 프레임워크/ORM, 선택적 통합 및 third-party 구분을 고정했다. Spring Boot/JPA 원형 유지, upstream third-party QueryDSL 5.1.0 Jakarta를 실제 사용한 Community 동일68/68 최초 및 hash-verified clean offline68/68 재실행; actor scope, 필터/keyset/order, EXISTS/offset, count/sum 및 nested limit. 동일 독립 JDBC oracle, 쓰기와 기존 baseline unchanged; 434 artifact SHA 확인 중 424 기존 일치·10 신규. QuerydslPredicateExecutor/Q-generator/TypeORM이나 나머지 QueryDSL 4개 workload 실행을 주장하지 않는다.
+- 실제 native AIP 동일 비교 추가: [SaaS19](app09-saas-matched-native-2026-12-25.md), [Community68](app09-community-matched-native-2026-12-25.md), [Teamdocs84](app09-teamdocs-matched-native-2026-12-25.md); latest 165/171 normalized status/body matches, whole business/effects171/171, six semantic differences visible, no forced auth or aggregate equivalence. Direct Orders native receipts and full actual same-case evidence independently tracked. Storefront managed target-B actual AIP execution is NOT_RUN; reference synthetic payment double is not provider/worker parity. G06 is the measured reference baseline, not APP09 final productivity ratio, all-app production parity, real JWT/identical DB concurrency or formal product support. All 107 capability dispositions and 19 official PG support audit unchanged; unresolved application/worker/adapter requirements stay on their original rows.
+
+**44/126 DONE (34.92%), 78 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+
+### 2026-12-25 EXEC-07 실제 수용 판정 (bounded direct relational atomic transaction)
+
+**EXEC-07 DONE** — 기존 원자적 관계형 write의 동시성·부분 실패 oracle, 임의 savepoint/propagation/isolation/SQL 접근 금지 및 원자성 원칙 비교라는 원래 행의 수용에 한정한다. [실제 PostgreSQL 동시성 및 세부 제어 비교](exec07-detailed-transaction-native-2026-12-25.md). Actual retained exact native02b3 and current selected service/write/compiler source pins verified; two normal local signed service instances.
+- 실제 six-request direct optimistic version race와 six-request two-row atomic bundle race에서 각각 one success/five WIRE.CONFLICT. 정확한 DB row version, 3 relational effects·3 audit, 2 successful idem receipts, 성공 key replay unchanged. 먼저 유효한 변경이 포함된 late stale version/row invariant 거절 시 전체 업무 행/효과/audit/idem 불변. Actual 50/50 and independent raw16/16.
+- Caller isolation/savepoint/propagation/partial/mode/SQL 등의 임의 controls 8/8 WIRE.UNKNOWN_KEY, 전체 DB unchanged. 기존 single declared atomicity와 savepoint/부분 수용의 별도 receipt 의미, local propagation와 durable external operation 분리, present/read-committed vs absence/serializable policy 비교; actual explain-write output is planner evidence only, not live DB isolation measurement. Unsupported arbitrary tx controls were not exposed.
+- No general savepoint/propagation API, worker transaction execution, distributed ACID, external effects, all adapter support or production isolation/SLA claim. Broader existing managed worker/adapter gates remain on original acceptance rows, official support/dispositions unchanged.
+
+**45/126 DONE (35.71%), 77 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
