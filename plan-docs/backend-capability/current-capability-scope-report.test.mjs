@@ -11,7 +11,7 @@ const base=await loadPinnedReport(read, review);
 const fresh = () => structuredClone(review);
 test("entire exact three denominators + current review remain independent", () => {
   const result = joinReview(base,review);
-  assert.deepEqual([result.canonicalCounts.historicalCapabilities,result.canonicalCounts.extendedAuditCapabilities,result.canonicalCounts.backlogTasks,result.canonicalCounts.acceptedBacklogTasks],[105,107,126,71]);
+  assert.deepEqual([result.canonicalCounts.historicalCapabilities,result.canonicalCounts.extendedAuditCapabilities,result.canonicalCounts.backlogTasks,result.canonicalCounts.acceptedBacklogTasks],[105,107,126,72]);
   assert.equal(result.currentReviewCounts.total,107);
   assert.match(result.reviewScope,/107-row dispositions retained/);
   const a11=result.capabilities.find(r=>r.id==="A11").currentScopeReview;
