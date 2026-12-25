@@ -89,9 +89,9 @@ async fn verify_column(tx: &Transaction<'_>, column: &CellColumn, opener: &dyn R
     let mut count = 0usize;
     loop {
         let (sql, params): (String, Vec<&(dyn ToSql + Sync)>) = match &last {
-            None => (format!("SELECT id::text, {scope_select}{cell} FROM {table} ORDER BY id LIMIT {PAGE_ROWS}"), vec![]),
+            None => (format!("SELECT id::text, {scope_select}{cell} FROM {table} AS source ORDER BY source.id LIMIT {PAGE_ROWS}"), vec![]),
             Some(id) => (
-                format!("SELECT id::text, {scope_select}{cell} FROM {table} WHERE id > $1::text::{} ORDER BY id LIMIT {PAGE_ROWS}", column.id_kind),
+                format!("SELECT id::text, {scope_select}{cell} FROM {table} AS source WHERE source.id > $1::text::{} ORDER BY source.id LIMIT {PAGE_ROWS}", column.id_kind),
                 vec![id],
             ),
         };
