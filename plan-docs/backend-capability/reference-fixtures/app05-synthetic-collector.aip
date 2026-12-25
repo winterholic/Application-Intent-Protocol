@@ -1,0 +1,26 @@
+resource Collector { fields { id: Id } }
+actor Collector
+resource Reading {
+  fields { id: Id; owner: Collector; source: Text(1..20); series: Text(1..20); period: Text(1..20); slot: Int(1..3); reading: Int(0..1000000) }
+  unique owner, source, series, period, slot
+  rows read when owner = actor
+  expose read {
+    select id, source, series, period, slot, reading
+    filter source.eq, series.eq, period.eq
+    sort slot, id
+    budget { rows 20; depth 1; deadline 1s; cost 400 }
+  }
+  expose create { allow owner = actor; fields owner, source, series, period, slot, reading }
+}
+resource CollectionReceipt {
+  fields { id: Id; owner: Collector; source: Text(1..20); series: Text(1..20); period: Text(1..20); rowCount: Int(1..3) }
+  unique owner, source, series, period
+  rows read when owner = actor
+  expose read {
+    select id, source, series, period, rowCount
+    filter source.eq, series.eq, period.eq
+    sort id
+    budget { rows 8; depth 1; deadline 1s; cost 100 }
+  }
+  expose create { allow owner = actor; fields owner, source, series, period, rowCount }
+}

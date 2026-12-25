@@ -1,0 +1,26 @@
+enum WorkStatus { READY, RUNNING, FAILED, CANCELLED, COMPLETE }
+resource Member { fields { id: Id; name: Text(1..30) } rows read when id = actor }
+actor Member
+resource Work {
+ fields { id: Id; owner: Member; status: WorkStatus; cursor: Int(0..16); totalBytes: Int(0..256); attempts: Int(0..16); resultCode: Text(1..32) }
+ rows read when owner = actor
+ expose read { select id,status,cursor,totalBytes,attempts,resultCode; filter id.eq; sort id; budget { rows 20; depth 1; deadline 1s; cost 100 } }
+ transition start { allow owner = actor; from status = READY or status = FAILED; to status = RUNNING, attempts = attempts + 1, resultCode = "RUNNING" }
+ transition advance { input { size: Int(1..256) }; allow owner = actor; from status = RUNNING and cursor < 16; expect cursor; to cursor = cursor + 1, totalBytes = totalBytes + input.size }
+ transition fail { allow owner = actor; from status = RUNNING; patch resultCode; to status = FAILED }
+ transition cancel { allow owner = actor; from status = RUNNING; to status = CANCELLED, resultCode = "CANCELLED" }
+ transition complete { allow owner = actor; from status = RUNNING and cursor > 0; expect cursor; to status = COMPLETE, resultCode = "COMPLETE" }
+ expose apply start { target id; bulk maxRows 1 }
+ expose apply advance { target id; bulk maxRows 1 }
+ expose apply fail { target id; bulk maxRows 1 }
+ expose apply cancel { target id; bulk maxRows 1 }
+ expose apply complete { target id; bulk maxRows 1 }
+}
+resource Observation {
+ fields { id: Id; work: Work; sequence: Int(1..16); evidenceId: Text(1..64); digest: Text(1..64); size: Int(1..256) }
+ unique work, sequence
+ unique evidenceId
+ rows read when work.owner = actor
+ expose read { select id,work,sequence,evidenceId,digest,size; filter work.eq; sort id; budget { rows 20; depth 1; deadline 1s; cost 150 } }
+ expose create { allow work.owner = actor and work.status = RUNNING and sequence = work.cursor; fields work, sequence, evidenceId, digest, size }
+}
