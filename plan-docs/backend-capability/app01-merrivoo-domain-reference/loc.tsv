@@ -1,0 +1,16 @@
+physical_lines	nonblank_noncomment_proxy	path
+168	119	src/domain/universe.ts
+97	75	src/domain/compat.ts
+51	24	src/domain/gifts.ts
+93	73	src/domain/profile.ts
+97	82	src/domain/persona.ts
+101	85	src/domain/questions.ts
+86	81	src/domain/copy.ts
+8	6	src/domain/josa.ts
+36	30	src/catalog/index.ts
+32	21	src/types/domain.ts
+265	226	vendor/merrivoo-design-system/engine/placement.mjs
+35	32	vendor/merrivoo-design-system/engine/mask.mjs
+16	15	vendor/merrivoo-design-system/engine/prng.mjs
+25	23	vendor/merrivoo-design-system/engine/compat.mjs
+1110	892	TOTAL
