@@ -438,8 +438,7 @@ export function connectTypedExtensions<C extends ContractShape<C>, A extends App
       const descriptor = descriptors[name];
       const snapshot = requestSnapshot(input, true);
       validateRecord(snapshot, descriptor.input, wire, "WIRE.BAD_VALUE");
-      const output = await callExtension(name, snapshot);
-      validateRecord(output, descriptor.output, wire, "CLIENT.PROTOCOL_ERROR");
+      const output = await callExtension(name, snapshot, value => validateRecord(value, descriptor.output, wire, "CLIENT.PROTOCOL_ERROR"));
       return freezeDataTree(output) as DeepReadonly<E[K]["output"]>;
     },
     async operation<const K extends keyof O & string>(name: K, input: O[K]["input"]): Promise<DeepReadonly<O[K]["output"]>> {
@@ -447,8 +446,7 @@ export function connectTypedExtensions<C extends ContractShape<C>, A extends App
       const descriptor = operations[name];
       const snapshot = requestSnapshot(input, true);
       validateRecord(snapshot, descriptor.input, wire, "WIRE.BAD_VALUE");
-      const output = await callOperation(name, snapshot);
-      validateRecord(output, descriptor.output, wire, "CLIENT.PROTOCOL_ERROR");
+      const output = await callOperation(name, snapshot, value => validateRecord(value, descriptor.output, wire, "CLIENT.PROTOCOL_ERROR"));
       return freezeDataTree(output) as DeepReadonly<O[K]["output"]>;
     },
     async writeExtension<const K extends keyof W & string>(name: K, input: W[K]["input"], options?: ApplyOptions): Promise<WriteExtensionResult<W[K]["output"]>> {

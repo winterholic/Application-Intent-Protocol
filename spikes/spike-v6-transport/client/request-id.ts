@@ -20,6 +20,12 @@ function ownData(body: unknown, key: string): unknown {
   return descriptor && "value" in descriptor ? descriptor.value : undefined;
 }
 
+// A malformed nominally successful response is not a trustworthy source of
+// caller diagnostics in its body; use only independently validated transport metadata.
+export function headerRequestIdOf(body: unknown): string | undefined {
+  return body !== null && typeof body === "object" ? ids.get(body) : undefined;
+}
+
 export function requestIdOf(body: unknown): string | undefined {
   if (body === null || typeof body !== "object") return undefined;
   const inBody = ownData(body, "requestId");

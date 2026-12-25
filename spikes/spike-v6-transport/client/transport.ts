@@ -9,7 +9,7 @@ import type { IdWireKind, ScalarDescriptor } from "../../spike-v5-sdk/sdk/generi
 import { readSse } from "./infrastructure.ts";
 import { querySocketUrl, readQueryWebSocket, type ReadWebSocketOptions } from "./query-websocket.ts";
 import { encodeRequestJson, freezeDataTree, unicodeScalarText, validJson } from "./json-validation.ts";
-import { failure, rememberRequestId, requestIdOf, retryOf, type RetryGuidance } from "./request-id.ts";
+import { failure, headerRequestIdOf, rememberRequestId, requestIdOf, retryOf, type RetryGuidance } from "./request-id.ts";
 
 export type ApplyOptions = { key?: string; dropResponse?: boolean; retries?: number };
 export function isIdWire(value: unknown): value is IdWireKind {
@@ -679,7 +679,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     renewalQueue = operation.catch(() => {});
     return operation;
   }
-  async function callPure(path: "/extension" | "/operation", field: "extension" | "operation", name: string, input: unknown): Promise<unknown> {
+  async function callPure(path: "/extension" | "/operation", field: "extension" | "operation", name: string, input: unknown, validateOutput?: (output: unknown) => void): Promise<unknown> {
       const snapshot = JSON.parse(encodeRequest(input));
       const startedGeneration = generation;
       await ensurePrincipal();
@@ -697,6 +697,18 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
         throw failure("WIRE.CONTRACT_MISMATCH", "생성 확장 계약과 서버 계약이 다름", r);
       }
       if (!Object.hasOwn(r, "output")) throw failure("CLIENT.PROTOCOL_ERROR", "확장 출력 누락", r);
+      // Validate the generated result while the envelope's transport metadata is
+      // still available. Do not trust diagnostics in the malformed success body.
+      if (validateOutput) {
+        try { validateOutput(r.output); }
+        catch (error) {
+          const id = headerRequestIdOf(r);
+          if (id !== undefined && error instanceof Error && (error as Error & {code?: string}).code === "CLIENT.PROTOCOL_ERROR") {
+            throw Object.assign(error, {requestId:id});
+          }
+          throw error;
+        }
+      }
       return r.output as unknown;
   }
   async function callManaged(path: string, body: unknown, signal?: AbortSignal): Promise<unknown> {
@@ -939,8 +951,8 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
         }
       })();
     },
-    callExtension: (name: string, input: unknown) => callPure("/extension", "extension", name, input),
-    callOperation: (name: string, input: unknown) => callPure("/operation", "operation", name, input),
+    callExtension: (name: string, input: unknown, validateOutput?: (output: unknown) => void) => callPure("/extension", "extension", name, input, validateOutput),
+    callOperation: (name: string, input: unknown, validateOutput?: (output: unknown) => void) => callPure("/operation", "operation", name, input, validateOutput),
     callManaged,
     eventScope: () => streamScope.signal,
     apply,

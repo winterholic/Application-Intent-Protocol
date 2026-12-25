@@ -151,3 +151,31 @@ test("read operations and extensions preserve only validated business refusals",
     });
   }
 });
+
+test("generated read operation and extension output failures preserve only validated response-header correlation", async () => {
+  const readBinding = {...binding, extensions: {"Item.probe": {input: {}, output: {length:{type:"Int",nullable:false}}}}} as
+    OperationBinding<{}, {}, {}, WriteExtensions, Operations> & {extensions:any};
+  const safeId = "req_12345678abcdef";
+  for (const header of [safeId, "short", null]) {
+    for (const status of [200, 403]) {
+      const calls: string[] = [];
+      const client = connectTypedExtensions("http://operation.invalid", "token", readBinding, async (url) => {
+        const path = new URL(String(url)).pathname;
+        if (path === "/session") return response({ok:true,principal:{actorId:"1"},remainingMs:60000});
+        calls.push(path);
+        return new Response(JSON.stringify({ok:true,contractFingerprint:fingerprint,
+          requestId:"req_body_forged",retry:"later",output:{length:"three",requestId:"req_nested_forged"}}),
+          {status,headers:header === null ? {} : {"x-request-id":header}});
+      });
+      const denied = (error:any) => {
+        assert.equal(error.code,"CLIENT.PROTOCOL_ERROR");
+        assert.equal(error.requestId,header === safeId ? safeId : undefined);
+        assert.equal(error.retry,undefined);
+        return true;
+      };
+      await assert.rejects(client.operation("length",{text:"a"}),denied);
+      await assert.rejects((client.extension as any)("Item.probe",{}),denied);
+      assert.deepEqual(calls,["/operation","/extension"]);
+    }
+  }
+});

@@ -734,3 +734,129 @@ async fn postgres_incompatible_job_input_and_output_are_deterministic_refusals()
     assert_eq!(terminal.error.as_deref(), Some("WIRE.OUTPUT_INVALID"));
     assert_eq!(terminal.attempt, 1);
 }
+
+#[tokio::test]
+async fn observed_job_chain_reconstruction_blocks_failed_or_cancelled_dependencies_and_reuses_step_keys() {
+    use aip_execution::workflow_plan::{Error as PlanError, Plan, State, Step};
+    use std::collections::BTreeMap;
+
+    async fn reconnect() -> Client {
+        let (client, connection) = tokio_postgres::connect(DB, NoTls).await.unwrap();
+        tokio::spawn(async move {
+            let _ = connection.await;
+        });
+        client
+    }
+
+    fn graph() -> Plan {
+        Plan::new(
+            &[
+                Step { id: "root".into(), after: vec![] },
+                Step { id: "middle".into(), after: vec!["root".into()] },
+                Step { id: "leaf".into(), after: vec!["middle".into()] },
+            ],
+            1,
+        )
+        .unwrap()
+    }
+
+    // Fixture observation mapping, not a new persisted workflow state or adapter.
+    // A running cancellation request is unresolved until the worker acknowledges.
+    fn observed(run: &aip_execution::Run) -> State {
+        match run.state.as_str() {
+            "RUNNING" => State::Running,
+            "CANCEL_REQUESTED" => State::Unknown,
+            "SUCCEEDED" => State::Succeeded,
+            "FAILED" => State::Failed,
+            "CANCELLED" => State::Cancelled,
+            state => panic!("fixture expected claimed or terminal run, got {state}"),
+        }
+    }
+
+    for outcome in ["success", "failure", "cancel"] {
+        let db = Db::new().await;
+        let store = db.store();
+        let plan = graph();
+        let mut snapshot = BTreeMap::from([("root".into(), State::Pending), ("middle".into(), State::Pending), ("leaf".into(), State::Pending)]);
+        assert_eq!(plan.decide(&snapshot).unwrap().ready, ["root"]);
+        assert_eq!(plan.validate_batch(&snapshot, &["middle"]), Err(PlanError::InvalidState));
+        let caller = reconnect().await;
+        // The fixture caller explicitly chooses when to enqueue through the normal
+        // JobStore. No dependency rows, automatic dispatcher or claim fence added.
+        let root = store.enqueue(&caller, new_run("chain-root", json!({"value":1}))).await.unwrap();
+        let root_lease = store.claim(&caller, "root-fixture").await.unwrap().unwrap();
+        snapshot.insert("root".into(), observed(&store.status(&caller, &root.id, OWNER).await.unwrap().unwrap()));
+        assert_eq!(plan.validate_batch(&snapshot, &["root"]), Err(PlanError::InvalidState));
+        assert_eq!(plan.validate_batch(&snapshot, &["middle"]), Err(PlanError::InvalidState));
+        assert!(store.finish(&caller, &root_lease, json!({"value":2})).await.unwrap());
+        drop(caller);
+
+        // A fresh connection and freshly built Plan observe the actual persisted
+        // result. This is caller reconstruction, not actual DAG persistence.
+        let caller = reconnect().await;
+        let plan = graph();
+        snapshot.insert("root".into(), observed(&store.status(&caller, &root.id, OWNER).await.unwrap().unwrap()));
+        assert_eq!(plan.decide(&snapshot).unwrap().ready, ["middle"]);
+        assert_eq!(plan.validate_batch(&snapshot, &["root"]), Err(PlanError::InvalidState));
+        assert_eq!(plan.validate_batch(&snapshot, &["middle", "middle"]), Err(PlanError::InvalidState));
+        assert_eq!(plan.validate_batch(&snapshot, &["leaf"]), Err(PlanError::InvalidState));
+        assert_eq!(store.enqueue(&caller, new_run("chain-root", json!({"value":1}))).await.unwrap().id, root.id);
+        assert_eq!(store.enqueue(&caller, new_run("chain-root", json!({"value":99}))).await.unwrap_err(), Error::IdempotencyConflict);
+        let root_value = store.result(&caller, &root.id, OWNER).await.unwrap().unwrap().output["value"].as_i64().unwrap();
+        assert_eq!(root_value, 2);
+        let middle_run = new_run("chain-middle", json!({"value":root_value}));
+        let middle = store.enqueue(&caller, middle_run.clone()).await.unwrap();
+        let middle_lease = store.claim(&caller, "middle-fixture").await.unwrap().unwrap();
+        assert_eq!(middle_lease.input, json!({"value":2}));
+        assert_eq!(store.enqueue(&caller, middle_run).await.unwrap().id, middle.id);
+        snapshot.insert("middle".into(), observed(&store.status(&caller, &middle.id, OWNER).await.unwrap().unwrap()));
+        assert_eq!(plan.validate_batch(&snapshot, &["leaf"]), Err(PlanError::InvalidState));
+        match outcome {
+            "success" => assert!(store.finish(&caller, &middle_lease, json!({"value":3})).await.unwrap()),
+            "failure" => assert!(store.fail(&caller, &middle_lease, "WIRE.EXTENSION_ERROR").await.unwrap()),
+            "cancel" => {
+                let cancel = store.cancel(&caller, &middle.id, OWNER).await.unwrap().unwrap();
+                assert_eq!(cancel.state, "CANCEL_REQUESTED");
+                snapshot.insert("middle".into(), observed(&cancel));
+                let progress = plan.inspect(&snapshot).unwrap();
+                assert_eq!(progress.unknown, ["middle"]);
+                assert_eq!(progress.waiting_on_unknown, ["leaf"]);
+                assert!(!progress.quiescent);
+                assert_eq!(plan.validate_batch(&snapshot, &["leaf"]), Err(PlanError::InvalidState));
+                assert!(store.acknowledge_cancel(&caller, &middle_lease).await.unwrap());
+            }
+            _ => unreachable!(),
+        }
+        drop(caller);
+
+        let caller = reconnect().await;
+        let plan = graph();
+        snapshot.insert("root".into(), observed(&store.status(&caller, &root.id, OWNER).await.unwrap().unwrap()));
+        snapshot.insert("middle".into(), observed(&store.status(&caller, &middle.id, OWNER).await.unwrap().unwrap()));
+        if outcome == "success" {
+            assert_eq!(plan.decide(&snapshot).unwrap().ready, ["leaf"]);
+            assert!(plan.validate_batch(&snapshot, &["leaf"]).is_ok());
+            let middle_value = store.result(&caller, &middle.id, OWNER).await.unwrap().unwrap().output["value"].as_i64().unwrap();
+            assert_eq!(middle_value, 3);
+            let leaf_run = new_run("chain-leaf", json!({"value":middle_value}));
+            let leaf = store.enqueue(&caller, leaf_run.clone()).await.unwrap();
+            assert_eq!(store.enqueue(&caller, leaf_run).await.unwrap().id, leaf.id);
+            assert_eq!(store.enqueue(&caller, new_run("chain-leaf", json!({"value":99}))).await.unwrap_err(), Error::IdempotencyConflict);
+            let lease = store.claim(&caller, "leaf-fixture").await.unwrap().unwrap();
+            assert_eq!(lease.input, json!({"value":3}));
+            assert!(store.finish(&caller, &lease, json!({"value":4})).await.unwrap());
+            snapshot.insert("leaf".into(), observed(&store.status(&caller, &leaf.id, OWNER).await.unwrap().unwrap()));
+            assert!(plan.inspect(&snapshot).unwrap().all_succeeded);
+            assert_eq!(store.result(&caller, &leaf.id, OWNER).await.unwrap().unwrap().output, json!({"value":4}));
+        } else {
+            assert!(store.result(&caller, &middle.id, OWNER).await.unwrap().is_none());
+            let progress = plan.inspect(&snapshot).unwrap();
+            assert_eq!(progress.decision.blocked, ["leaf"]);
+            assert!(progress.decision.ready.is_empty() && progress.quiescent && !progress.all_succeeded);
+            assert_eq!(plan.validate_batch(&snapshot, &["leaf"]), Err(PlanError::InvalidState));
+        }
+        assert!(store.claim(&caller, "empty-fixture").await.unwrap().is_none());
+        let count: i64 = caller.query_one(&format!("SELECT count(*) FROM {}.aip_jobs", db.schema), &[]).await.unwrap().get(0);
+        assert_eq!(count, if outcome == "success" { 3 } else { 2 });
+    }
+}
