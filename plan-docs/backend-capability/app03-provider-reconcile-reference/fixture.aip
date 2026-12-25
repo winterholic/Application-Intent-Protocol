@@ -1,0 +1,52 @@
+// All IDs and quantities fictitious, no monetary values/provider/external network.
+enum Role { OWNER, GATEWAY, ADMIN }
+enum Status { BOUND, CAPTURED, REFUNDED, SETTLED }
+enum Kind { CAPTURE, REFUND, SETTLEMENT }
+resource Member { fields { id: Id; role: Role }; rows read when id = actor or actor.role = GATEWAY }
+actor Member
+resource Stock {
+ fields { id: Id; available: Int(0..10) }
+ rows read when actor != null
+ transition reconcile { from true; allow actor.role = ADMIN; patch available }
+ expose apply reconcile { target id; bulk maxRows 1 }
+}
+resource OrderUnit {
+ fields { id: Id; owner: Member; stock: Stock; qty: Int(1..5); state: Status; captureRef: Int(1..999999); refundRef: Int(1..999999); settleRef: Int(1..999999) }
+ unique captureRef
+ unique refundRef
+ unique settleRef
+ rows read when owner = actor or actor.role = GATEWAY
+ transition capture {
+   input { reference: Int(1..999999) }
+   from state = BOUND and captureRef = input.reference
+   allow actor.role = GATEWAY
+   to state = CAPTURED
+   update Stock where id = this.stock { available = available - this.qty }
+   create Ledger { orderUnit = this.id; kind = CAPTURE; reference = captureRef; qty = qty }
+ }
+ transition refund {
+   input { reference: Int(1..999999) }
+   from state = CAPTURED and refundRef = input.reference
+   allow actor.role = GATEWAY
+   to state = REFUNDED
+   update Stock where id = this.stock { available = available + this.qty }
+   create Ledger { orderUnit = this.id; kind = REFUND; reference = refundRef; qty = qty }
+ }
+ transition settle {
+   input { reference: Int(1..999999) }
+   from state = CAPTURED and settleRef = input.reference
+   allow actor.role = GATEWAY
+   to state = SETTLED
+   create Ledger { orderUnit = this.id; kind = SETTLEMENT; reference = settleRef; qty = qty }
+ }
+ expose apply capture { target id; bulk maxRows 1 }
+ expose apply refund { target id; bulk maxRows 1 }
+ expose apply settle { target id; bulk maxRows 1 }
+ expose read { select id, owner, stock, qty, state, captureRef, refundRef, settleRef; filter id.eq; sort id; budget { rows 10; depth 1; cost 100; deadline 2s } }
+}
+resource Ledger {
+ fields { id: Id; orderUnit: OrderUnit; kind: Kind; reference: Int(1..999999); qty: Int(1..5) }
+ unique reference
+ unique orderUnit, kind
+ rows read when orderUnit.owner = actor or actor.role = GATEWAY
+}
