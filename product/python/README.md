@@ -62,6 +62,41 @@ loopback wire와 SDK 회귀 검증에 더해 고정된 기존 서버 후보에�
 구독, 권한 폐기, 만료 및 배포 변경을 검증했습니다. 최신 전체 서버 재빌드와
 정식 지원 판정은 별도입니다. Query WebSocket helper는 제공하지 않습니다.
 
+## 실험적 읽기 WebSocket helper (명시적 외부 adapter)
+
+기본 SDK는 계속 표준 라이브러리만 사용합니다. WebSocket 전송은 SDK가 선택하거나 설치하지 않습니다.
+호출자가 제공하는 동기 `ReadWebSocketFactory`를 명시적으로 넘겨 기존 query WebSocket 프로토콜을
+사용할 수 있습니다. 아래의 `your_socket_factory`는 호출자가 작성한 adapter입니다.
+
+```python
+stream = client.subscribe_read_websocket(
+    {"read": "Event", "select": ["id", "checked"]},
+    origin="https://your-app.example", socket_factory=your_socket_factory,
+    validate_rows=valid_rows,
+)
+try:
+    for update in stream:
+        render(update["rows"])
+finally:
+    stream.close()
+```
+
+Factory 인자는 `(url, origin, connect_timeout_seconds, max_message_bytes)`이며, bearer를
+받지 않습니다. 연결은 요청된 URL/Origin을 그대로 유지하고 리디렉션을 거부하며 TLS를 검증해야 합니다.
+입력 메시지 상한(256 KiB)은 할당 전에 적용해야 합니다. 반환 adapter는 `url`, 
+`send(text, *, timeout)`, `receive(*, timeout)`, `close()`를 제공해야 합니다.
+`receive`는 완전한 text message, 정상 종료에만 None, 시간 초과에는 TimeoutError,
+연결 실패에는 OSError를 반환/발생시키며 send/receive/close가 문서화된 유한 시간 안에 끝나야 합니다.
+SDK는 URL을 다시 검사한 뒤 기존 첫 auth frame으로만 bearer를 보내며, 원본 socket이나
+임의 메시지 송신을 노출하지 않습니다. 연결에 필요한 네이티브 WebSocket 구현과 그 전송 보장은
+명시적으로 선택한 adapter 제공자의 책임입니다.
+
+계약 지문 고정, 기본 HTTP 세션 preflight, 명시적 row validator, snapshot/changed 전체 결과,
+세션 세대·권한·만료·배포 fence, 취소 및 새 연결의 fresh snapshot 규칙은 읽기 SSE helper와 같습니다.
+자동 retry나 이벤트 cursor resume이 없으며 동기 I/O 전후에 취소를 확인합니다.
+기존 설치된 테스트 adapter를 사용해 고정 서버 PostgreSQL17.12의 서명 bearer 구독을 실제 검증했습니다.
+기본 패키지의 새로운 WebSocket 의존성, provider 통합, 최신 전체 서버 재빌드 및 정식 지원 판정은 별도입니다.
+
 ## 호환
 
 `aip_sdk.PROTOCOL`이 이 SDK가 말하는 protocol입니다. 엔진, SDK, protocol 버전의 대응은 저장소의 `COMPATIBILITY.md`가 정본입니다.

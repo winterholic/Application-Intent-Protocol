@@ -150,7 +150,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 
 ### RT. 실시간·파일·AI·인프라 (14개)
 
-- [ ] **RT-01 [P1] 실시간 조회 SDK [IN_PROGRESS]** — 기존 snapshot/changed SSE/WS를 TS/Python 계약에 연결. **수용:** 필터/정렬/권한/취소/재연결 및 배포 변경 테스트.
+- [x] **RT-01 [P1] 실시간 조회 SDK [DONE]** — 기존 snapshot/changed SSE/WS를 TS/Python 계약에 연결. **수용:** 필터/정렬/권한/취소/재연결 및 배포 변경 테스트.
 - [ ] **RT-02 [P1] 재연결·resume [IN_PROGRESS]** — event cursor와 조회 snapshot을 구분, backoff·만료 cursor 복구. **수용:** disconnect/중복/보존 만료/권한 폐기 후 상태 일치.
 - [ ] **RT-03 [P1] 그룹·테넌트 채널 [IN_PROGRESS]** — owner stream에서 조직/채팅방 broadcast·구독 ACL로 확장 검토. **수용:** 교차 조직 유출 금지, membership revoke 및 다중 인스턴스 전달.
 - [ ] **RT-04 [P2] 양방향 실시간 동작 [IN_PROGRESS]** — 메시지 send/receive·presence/typing 등 공통 계약. **수용:** 인증·backpressure·slow consumer·재연결·rate limit.
@@ -1498,3 +1498,13 @@ G-01의 각 기존 ID별 최신 소스·테스트 SHA 재판정(26개 historical
 - 실제 exact current compiler Rust 6개 원본 harness 27/27 통과 (normalized execution+metadata digest, host read/write/constraint parity, declared operation ABI shapes, BOM). 잘못된 초기 synthetic wrapper 기록 및 fixture-only correction 보존. 기존 grammar/meaning/worker policy 무단 변경 없음. 실제 격리 worker runtime ABI, old/new 계약 routing OPS01, 다른 adapter 전체 및 release readiness는 별도다.
 
 **40/126 DONE (31.75%), 82 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+
+### 2026-12-25 RT-01 실제 수용 판정 (bounded TS/Python query-read SSE/WS)
+
+**RT-01 DONE** — 기존 query snapshot/changed SSE/WS wire를 TS/Python SDK에 연결하고 원래 filter/sort/권한/cancel/reconnect/deployment 수용 조건을 실제 독립 PostgreSQL 서버 경로에서 확인했다. [Python SSE](python-read-sse-native-2026-12-25.md), [TS query WS 및 SSE admission](typescript-query-websocket-native-2026-12-25.md), [Python 명시 주입 WS adapter](python-query-websocket-adapter-native-2026-12-25.md). 판정 기준 main `4d775f8471c26c4dce23e1b82256d2602a607156`; 실제 retained e06e750 exact relevant server source 12개를 검증한 scope이며 최신 전체 서버 재빌드를 뜻하지 않는다.
+- Python SSE actual159/159 portable, 41/41 실제 서명된 AIP/PostgreSQL17.12; HTTP200 JSON false refusal을 실제 재현하여 typed error로 수정. TS generated query WS와 SSE refusal actual182/182 broad+5/5 package, 실제 native signed Node24/Origin WS+SSE44/44. 기존 TS event WebSocket과 cursor untouched.
+- Python query WS 명시적 주입 adapter actual167/167 focused portable, native 실제 서명 서버40/40 (기존 설치된 websockets16.0은 테스트 adapter일 뿐). SDK 기본 dependency는 비어 있고 새 provider/fallback/transport wire 없음. 호출자가 URL/Origin/TLS/redirect/메시지 할당 상한/유한 timeout 책임, row validator 명시; 실제 auth 첫 frame만 token, 원본 socket 노출 없음.
+- 실제 filter/sort/전체 snapshot, 다른 주체 숨은 변경 비노출, 독립 DB mutation/권한 withdrawal/principal revoke/expiry, active 및 dormant 세션 변경, cancel/fresh snapshot reconnect, 실제 신규 노출 nullable 열 migration old active DEPLOYMENT_CHANGED, old fingerprint CONTRACT_MISMATCH, 새 snapshot 및 기존 SQL 데이터 보존 확인. 원래 SDK 계약·서버 wire와 공식 support 범위는 변경하지 않는다.
+- Query reconnect는 새 snapshot만, event cursor resume/retention/backoff/자동 reconnect는 RT02 별도다. Python WS 기본 socket 구현 또는 자동 dependency 추가, 실제 브라우저 전체 E2E, arbitrary messaging/streaming, 모든 adapter/latest build 및 OPS06 전체 동등성은 해당 판정에 합산하지 않는다.
+
+**41/126 DONE (32.54%), 81 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.

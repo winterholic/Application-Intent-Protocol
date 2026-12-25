@@ -18,11 +18,12 @@ import urllib.parse
 import urllib.request
 import uuid
 import warnings
-from typing import Any, Callable, Generator, Iterator, Optional
+from typing import Any, Callable, Generator, Iterator, Optional, Protocol
 
 __all__ = [
     "connect", "Client", "AipError", "ExtensionRejected", "WriteUnsettled", "ScopeConflict", "extension_rejection", "validate_operation_output", "PROTOCOL",
     "SDK_IDENTITY", "created", "AipProtocolWarning", "connect_compatibility_reads", "CompatibilityReadClient",
+    "ReadWebSocketAdapter", "ReadWebSocketFactory",
 ]
 __version__ = "1.0.0"
 # 이 SDK가 말하는 wire protocol. 호환 경계는 major다. scripts/sync-version.mjs가 crates/aip-contract의 PROTOCOL_VERSION에서 쓴다.
@@ -665,6 +666,26 @@ def _urllib_transport(url: str, headers: dict, body: bytes, timeout: float, *, s
             return raw, {"x-request-id": error.headers.get("x-request-id")}
 
 
+class ReadWebSocketAdapter(Protocol):
+    """Caller-injected synchronous text WebSocket; no SDK dependency.
+
+    The adapter must preserve requested URL/Origin, refuse redirects, verify
+    TLS, enforce max frame/message bytes before allocation, and bound every
+    operation by the supplied timeout. receive returns None only on clean
+    closure, raises TimeoutError on timeout and OSError on connection failure.
+    close must be bounded and idempotent.
+    """
+    @property
+    def url(self) -> str: ...
+    def send(self, text: str, *, timeout: float) -> None: ...
+    def receive(self, *, timeout: float) -> Optional[str]: ...
+    def close(self) -> None: ...
+
+
+# url, origin, connect timeout (seconds), maximum inbound message bytes
+ReadWebSocketFactory = Callable[[str, str, float, int], ReadWebSocketAdapter]
+
+
 class Client:
     def __init__(self, base_url: str, token: Optional[str], contract_fingerprint: Optional[str] = None,
                  timeout: float = 30.0, transport: Optional[Transport] = None):
@@ -894,6 +915,52 @@ class Client:
         from ._read_sse import subscribe
         return subscribe(self, snapshot, self.contract_fingerprint, self._token,
                          self._session_generation, validate_rows, cancelled)
+
+    def subscribe_read_websocket(self, query: dict, *, origin: str, socket_factory: ReadWebSocketFactory,
+                                 validate_rows: Callable[[dict, list], bool],
+                                 cancelled: Optional[Callable[[], bool]] = None) -> Generator[dict, None, None]:
+        """Explicit opt-in read query WebSocket via a user-supplied adapter.
+
+        No third-party transport is loaded by the SDK. Requires a pinned
+        fingerprint, default HTTP session transport and explicit validator.
+        The adapter receives no credential; the bearer is sent only as the
+        existing first auth frame after validating the reported URL.
+        Each fresh iterator starts a full snapshot; no cursor/auto retry.
+        Cancellation is cooperative between bounded synchronous I/O calls.
+        """
+        import math
+        from ._read_ws import MAX_SUBSCRIPTION_BYTES, socket_url, subscribe
+        if not self._pinned or not isinstance(self.contract_fingerprint, str) or not _FINGERPRINT.fullmatch(self.contract_fingerprint):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Read WebSocket requires a pinned contract")
+        if self._transport is not _urllib_transport:
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Read WebSocket requires the default HTTP session transport")
+        credential = self._token
+        if credential is None:
+            raise AipError("WIRE.UNAUTHENTICATED", "Read WebSocket requires an authenticated token")
+        if (not _unicode_scalar_text(credential) or len(credential.encode("utf-8")) > 4096
+                or re.search(r"[\s\x00-\x1f\x7f-\x9f]", credential)):
+            raise AipError("WIRE.BAD_VALUE", "Invalid read WebSocket token")
+        if (not callable(socket_factory) or not callable(validate_rows)
+                or (cancelled is not None and not callable(cancelled)) or type(origin) is not str
+                or type(self._timeout) not in (int, float)):
+            raise AipError("WIRE.BAD_VALUE", "Invalid explicit read WebSocket options")
+        try:
+            valid_timeout = math.isfinite(self._timeout) and self._timeout > 0
+        except OverflowError:
+            valid_timeout = False
+        if not valid_timeout:
+            raise AipError("WIRE.BAD_VALUE", "Invalid read WebSocket timeout")
+        if type(query) is not dict:
+            raise AipError("WIRE.BAD_VALUE", "Read WebSocket query must be an object")
+        snapshot = json.loads(_encode_request(query))
+        if type(snapshot.get("read")) is not str or type(snapshot.get("select")) is not list:
+            raise AipError("WIRE.BAD_VALUE", "Read WebSocket requires a read selection")
+        fingerprint = self.contract_fingerprint
+        if len(_encode_request({"type": "subscribe", "query": snapshot, "contractFingerprint": fingerprint})) > MAX_SUBSCRIPTION_BYTES:
+            raise AipError("WIRE.PAYLOAD_TOO_LARGE", "Read WebSocket subscription too large")
+        url = socket_url(self._base, origin)
+        return subscribe(self, snapshot, fingerprint, credential, self._session_generation, url, origin,
+                         socket_factory, validate_rows, cancelled)
 
     def apply(self, request: dict, key: Optional[str] = None, retries: int = 2) -> dict:
         """Runs an exposed transition or write extension. A lost or unconfirmed response is resent with
