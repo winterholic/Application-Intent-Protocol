@@ -294,7 +294,15 @@ async def main():
                 # 확장이 기다리던 ctx 작업을 취소했으면 응답을 버린다(r6 F04). 서버 쪽 작업은 이미 끝났다.
                 if fut is None or fut.done():
                     continue
-                if m.get("error"):
+                # A matched host reply has a present value (including
+                # JSON null) or an error with a nonempty native code. Do not
+                # turn malformed/contradictory replies into catchable outcomes.
+                has_value, has_error = "value" in m, "error" in m
+                if has_value == has_error or (has_error and (
+                        type(m["error"]) is not dict or type(m["error"].get("code")) is not str
+                        or not m["error"]["code"])):
+                    raise ValueError("invalid matched host reply")
+                if has_error:
                     fut.set_exception(AipError(m["error"]["code"]))
                 else:
                     fut.set_result(m["value"])

@@ -360,5 +360,159 @@ def recovery(input, ctx): return {"conversions": conversions}
                         worker.wait(timeout=5)
 
 
+class WorkerAbiParityTest(unittest.TestCase):
+    # Same semantic fixture in each language. Only the worker subprocess and
+    # a synthetic code-only host peer run; no capability/provider is executed.
+    fixtures = {
+        "mjs": """
+export async function common(input, ctx) {
+  const aggregate = await ctx.data.aggregate("R", "count", {value: input.text});
+  const oldApply = await ctx.data.apply("R", "mark", ["1", 2]);
+  const patch = await ctx.data.apply("R", "patch", ["3"], "patch-key", {name:"new"}, {name:"old"}, {delta:2});
+  const read = await ctx.data.read({read:"R",select:["id"]});
+  const created = await ctx.data.create("R", {name:"new"}, "create-key");
+  const file = await ctx.files.get("docs", "opaque-file");
+  const child = await ctx.jobs.run("child", {n:1}, "child-key");
+  let refusal;
+  try { await ctx.data.aggregate("R", "denied", {}); } catch (error) { refusal = error.code; }
+  const value = await ctx.data.aggregate("R", "nullable", {});
+  return {aggregate,oldApply,patch,read,created,file,child,refusal,value,job:ctx.job};
+}
+export function no_job(input, ctx) { return {job:ctx.job}; }
+export function unsupported(input, ctx) { return ctx.nonexistent(); }
+export async function fallback(input, ctx) {
+  try {
+    const value = await ctx.data.aggregate("R", "nullable", {});
+    return {value: value ?? "fallback"};
+  } catch (error) { return {caught: error.code ?? "missing-code"}; }
+}
+""",
+        "py": """
+async def common(input, ctx):
+    aggregate = await ctx.data.aggregate("R", "count", {"value": input["text"]})
+    old_apply = await ctx.data.apply("R", "mark", ["1", 2])
+    patch = await ctx.data.apply("R", "patch", ["3"], "patch-key", {"name":"new"}, {"name":"old"}, {"delta":2})
+    read = await ctx.data.read({"read":"R","select":["id"]})
+    created = await ctx.data.create("R", {"name":"new"}, "create-key")
+    file = await ctx.files.get("docs", "opaque-file")
+    child = await ctx.jobs.run("child", {"n":1}, "child-key")
+    try:
+        await ctx.data.aggregate("R", "denied", {})
+        refusal = None
+    except Exception as error:
+        refusal = error.code
+    value = await ctx.data.aggregate("R", "nullable", {})
+    return dict(aggregate=aggregate,oldApply=old_apply,patch=patch,read=read,created=created,file=file,
+                child=child,refusal=refusal,value=value,job=ctx.job)
+def no_job(input, ctx): return {"job":ctx.job}
+def unsupported(input, ctx): return ctx.nonexistent()
+async def fallback(input, ctx):
+    try:
+        value = await ctx.data.aggregate("R", "nullable", {})
+        return {"value": "fallback" if value is None else value}
+    except Exception as error:
+        return {"caught": getattr(error, "code", None)}
+""",
+    }
+
+    def _worker(self, lang, directory):
+        Path(directory, f"probe.{lang}").write_text(self.fixtures[lang], encoding="utf-8")
+        bootstrap = (ROOT / "workers" / f"worker.{lang}").read_text(encoding="utf-8")
+        argv = (["node", "--input-type=module", "-e", bootstrap, "--", directory] if lang == "mjs"
+                else [sys.executable, "-P", "-c", bootstrap, directory])
+        return subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+
+    @staticmethod
+    def _send(worker, frame):
+        worker.stdin.write((json.dumps(frame) + "\n").encode())
+        worker.stdin.flush()
+
+    def _receive(self, worker):
+        self.assertTrue(select.select([worker.stdout], [], [], 5)[0], "worker reply timed out")
+        line = worker.stdout.readline()
+        self.assertTrue(line, "worker stopped before replying")
+        return json.loads(line)
+
+    def _invoke(self, worker, seq, name, **extra):
+        self._send(worker, {"type": "invoke", "invoke": seq, "impl": f"probe.{name}",
+                            "input": {"text": "가😀"}, "token": "test-token", **extra})
+
+    def test_common_capability_frames_and_explicit_null_across_worker_languages(self):
+        old_result = {"changed": ["1"], "unchanged": ["2"]}
+        patch_result = {"changed": ["3"], "unchanged": []}
+        read_result = {"rows": [{"id":"3"}]}
+        file_result = {"id":"opaque-file","base64":"eA=="}
+        fixtures = [
+            ("aggregate", "R.count", {"value":"가😀"}, {"value":7}),
+            ("apply", "R.mark", {"ids":["1","2"]}, {"value":old_result}),
+            ("apply", "R.patch", {"ids":["3"],"key":"patch-key","values":{"name":"new"},
+                                  "expect":{"name":"old"},"input":{"delta":2}}, {"value":patch_result}),
+            ("read", "R", {"read":"R","select":["id"]}, {"value":read_result}),
+            ("create", "R", {"values":{"name":"new"},"key":"create-key"}, {"value":{"created":[{"id":"4"}]}}),
+            ("files", "docs", {"action":"get","id":"opaque-file"}, {"value":file_result}),
+            ("jobs", "child", {"input":{"n":1},"key":"child-key"}, {"value":{"run":"synthetic"}}),
+            ("aggregate", "R.denied", {}, {"error":{"code":"WIRE.ACCESS_NOT_DECLARED"}}),
+            ("aggregate", "R.nullable", {}, {"value":None}),
+        ]
+        job = {"id":"fixture-run","attempt":2}
+        for lang in self.fixtures:
+            with self.subTest(lang=lang), tempfile.TemporaryDirectory(prefix="aip-worker-abi-") as directory:
+                with self._worker(lang, directory) as worker:
+                    try:
+                        # Late/unmatched replies cannot settle an invocation,
+                        # even when malformed. Keep existing ignore behavior.
+                        self._send(worker, {"type":"reply","call":999,"value":None})
+                        self._send(worker, {"type":"reply","call":999})
+                        self._invoke(worker, 1, "common", job=job)
+                        for seq, (op, name, inp, reply) in enumerate(fixtures, start=1):
+                            self.assertEqual(self._receive(worker), {
+                                "type":"call","call":seq,"token":"test-token","op":op,"name":name,"input":inp})
+                            frame = {"type":"reply","call":seq,**reply}
+                            self._send(worker, frame)
+                            if seq == 1:
+                                self._send(worker, frame)  # duplicate must remain ignored
+                                self._send(worker, {"type":"reply","call":seq})
+                        self.assertEqual(self._receive(worker), {"type":"done","invoke":1,"output":{
+                            "aggregate":7,"oldApply":old_result,"patch":patch_result,"read":read_result,
+                            "created":"4","file":file_result,"child":{"run":"synthetic"},
+                            "refusal":"WIRE.ACCESS_NOT_DECLARED","value":None,"job":job}})
+                        self._invoke(worker, 2, "no_job")
+                        self.assertEqual(self._receive(worker), {"type":"done","invoke":2,"output":{"job":None}})
+                        self._invoke(worker, 3, "unsupported")
+                        result = self._receive(worker)
+                        self.assertEqual((result["type"],result["invoke"],result["error"]["code"]),
+                                         ("done",3,"WIRE.EXTENSION_ERROR"))
+                        self._invoke(worker, 4, "fallback")
+                        self.assertEqual(self._receive(worker), {"type":"call","call":10,"token":"test-token",
+                                                                "op":"aggregate","name":"R.nullable","input":{}})
+                        self._send(worker, {"type":"reply","call":10,"value":None})
+                        self.assertEqual(self._receive(worker), {"type":"done","invoke":4,"output":{"value":"fallback"}})
+                    finally:
+                        worker.kill()
+                        worker.wait(timeout=5)
+
+    def test_malformed_matched_replies_abort_without_synthetic_completion(self):
+        malformed = ({}, {"value":None,"error":{"code":"WIRE.ACCESS_NOT_DECLARED"}},
+                     {"error":{}}, {"error":{"code":None}}, {"error":{"code":""}})
+        for lang in self.fixtures:
+            for body in malformed:
+                with self.subTest(lang=lang, body=body), tempfile.TemporaryDirectory(prefix="aip-worker-abi-bad-") as directory:
+                    with self._worker(lang, directory) as worker:
+                        try:
+                            self._invoke(worker, 1, "fallback")
+                            self.assertEqual(self._receive(worker), {"type":"call","call":1,"token":"test-token",
+                                                                    "op":"aggregate","name":"R.nullable","input":{}})
+                            self._send(worker, {"type":"reply","call":1,**body})
+                            worker.stdin.close()
+                            status = worker.wait(timeout=5)
+                            output = worker.stdout.read()
+                            self.assertEqual((status == 0, output), (False, b""),
+                                             "invalid matched reply must be fatal without a synthetic completion")
+                        finally:
+                            if worker.poll() is None:
+                                worker.kill()
+                                worker.wait(timeout=5)
+
+
 if __name__ == "__main__":
     unittest.main()

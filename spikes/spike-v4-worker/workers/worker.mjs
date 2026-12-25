@@ -177,7 +177,18 @@ rl.on("line", async (line) => {
     const p = pending.get(m.call);
     pending.delete(m.call);
     if (!p) return;
-    if (m.error) p.reject(Object.assign(new Error(m.error.code), { code: m.error.code }));
+    // A matched host reply is either a present value (including JSON null)
+    // or a code-only refusal. Never resolve missing/contradictory metadata
+    // into application fallback output. Late unmatched replies stay ignored.
+    const hasValue = Object.hasOwn(m, "value"), hasError = Object.hasOwn(m, "error");
+    if (hasValue === hasError || (hasError && (
+      m.error === null || typeof m.error !== "object" || Array.isArray(m.error) ||
+      typeof m.error.code !== "string" || m.error.code.length === 0
+    ))) {
+      process.stderr.write("invalid matched host reply\n");
+      process.exit(1);
+    }
+    if (hasError) p.reject(Object.assign(new Error(m.error.code), { code: m.error.code }));
     else p.resolve(m.value);
     return;
   }
