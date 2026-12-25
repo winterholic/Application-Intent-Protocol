@@ -1,0 +1,43 @@
+// Fictitious nonfinancial fulfillment status; no actual provider or money.
+enum Role { OWNER, GATEWAY }
+enum Status { NEW, BOUND, CAPTURED, REFUNDED }
+enum Kind { CAPTURE, REFUND }
+resource Member { fields { id: Id; role: Role } }
+actor Member
+resource WorkOrder {
+ fields { id: Id; owner: Member; state: Status; captureRef: Int(1..999999); refundRef: Int(1..999999) }
+ unique captureRef
+ unique refundRef
+ rows read when owner = actor or actor.role = GATEWAY
+ transition bind {
+   from state = NEW
+   allow actor.role = GATEWAY
+   patch captureRef, refundRef
+   to state = BOUND
+ }
+ transition capture {
+   input { reference: Int(1..999999) }
+   from state = BOUND and captureRef = input.reference
+   allow actor.role = GATEWAY
+   to state = CAPTURED
+   create Ledger { workOrder = this.id; kind = CAPTURE; reference = captureRef }
+ }
+ transition refund {
+   input { reference: Int(1..999999) }
+   from state = CAPTURED and refundRef = input.reference
+   allow actor.role = GATEWAY
+   to state = REFUNDED
+   create Ledger { workOrder = this.id; kind = REFUND; reference = refundRef }
+ }
+ expose read { select id, state, captureRef, refundRef; sort id; budget { rows 30; depth 1; cost 100; deadline 2s } }
+ expose apply bind { target id; bulk maxRows 1 }
+ expose apply capture { target id; bulk maxRows 1 }
+ expose apply refund { target id; bulk maxRows 1 }
+}
+resource Ledger {
+ fields { id: Id; workOrder: WorkOrder; kind: Kind; reference: Int(1..999999) }
+ unique reference
+ unique workOrder, kind
+ rows read when workOrder.owner = actor or actor.role = GATEWAY
+ expose read { select id, workOrder, kind, reference; sort id; budget { rows 30; depth 1; cost 100; deadline 2s } }
+}
