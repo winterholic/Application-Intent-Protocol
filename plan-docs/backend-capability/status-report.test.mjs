@@ -17,7 +17,9 @@ test("real ledger reports separate denominators without inferring product suppor
 });
 
 test("a checked task without DONE or RESOLVED_BY_DESIGN fails closed", () => {
-  assert.throws(() => summarize(matrix, backlog.replace("- [ ] **G-01", "- [x] **G-01"), crosswalk), /checkbox\/status mismatch/);
+  const checkedWithoutState = backlog.replace("- [ ] **G-02", "- [x] **G-02");
+  assert.notEqual(checkedWithoutState, backlog);
+  assert.throws(() => summarize(matrix, checkedWithoutState, crosswalk), /checkbox\/status mismatch/);
 });
 
 test("an unknown status fails closed", () => {
@@ -45,7 +47,7 @@ test("group and priority breakdowns reconcile every state with canonical totals"
 });
 
 test("a design resolution is closed but remains distinct from DONE", () => {
-  const changed = backlog.replace(/^- \[ \] \*\*G-01 (.*?) \[IN_PROGRESS\]\*\*/m, "- [x] **G-01 $1 [RESOLVED_BY_DESIGN]**");
+  const changed = backlog.replace(/^- \[ \] \*\*G-02 (.*?) \[IN_PROGRESS\]\*\*/m, "- [x] **G-02 $1 [RESOLVED_BY_DESIGN]**");
   assert.notEqual(changed, backlog);
   const before = summarize(matrix, backlog, crosswalk);
   const after = summarize(matrix, changed, crosswalk);

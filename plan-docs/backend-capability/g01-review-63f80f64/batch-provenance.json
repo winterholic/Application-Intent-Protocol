@@ -1,0 +1,100 @@
+{
+  "identity": {
+    "key": "identity",
+    "ids": [
+      "B03",
+      "B06",
+      "B07",
+      "K01",
+      "K02"
+    ],
+    "reviewed": "5275b079af8e7cfad9103bf8d4443aa9a8132f0a",
+    "localBlob": "185bb25fb870be3c3c4325aba132da213bd9c825",
+    "path": "plan-docs/backend-capability/g01-identity-security-reconciliation-2026-12-25.md",
+    "archive": "libfile_bb6f68a2d84481918bfe41c091429f11",
+    "sha256": "1a74015835a36d2694d871dd70bf09801fed08a2b6051fd6ee66e723cd038cce",
+    "integratedBlob": "200615bc286ec54f6c040155e4d5c459af92edd8",
+    "delivery": "present at latest index basis; no V links added"
+  },
+  "realtime": {
+    "key": "realtime",
+    "ids": [
+      "D05",
+      "E03",
+      "H03",
+      "H07"
+    ],
+    "reviewed": "2c9003e502c1687684288332584cf5a7401af919",
+    "localBlob": "7e02e26db849657f10d56757fe43acc484a26c3a",
+    "path": "plan-docs/backend-capability/g01-durable-realtime-reconciliation-2026-12-25.md",
+    "archive": "libfile_49ee522592348191bf6edcc8eb699c20",
+    "sha256": "57272f03e5cc837b38542920664a0c6735da8209cca7a561a1cd80c0c6ef5522",
+    "integratedBlob": "f72feb1c8dcf6ca4ddcb5b10f04126ca2d3522f9",
+    "delivery": "present at latest index basis; no V links added"
+  },
+  "external": {
+    "key": "external",
+    "ids": [
+      "F02",
+      "F03",
+      "F04",
+      "F05",
+      "F06",
+      "F09"
+    ],
+    "reviewed": "842271c8343475cc023dfe2bb8ba48e2bd835316",
+    "localBlob": "7717cd07a27b276fac63b7c8cfb2f2151f087f13",
+    "path": "plan-docs/backend-capability/g01-external-provider-reconciliation-2026-12-25.md",
+    "archive": "libfile_73bbda76c1dc81918ab89a8f20a7c0bd",
+    "sha256": "6f3e6efe9e7d7a7d934fd6c3700bc04737bd548a6aa8e483ad4a3111ad92023b",
+    "integratedBlob": "150f661d4d4e825265e6eebe4d48a55160fe9054",
+    "delivery": "present at latest index basis; no V links added"
+  },
+  "control": {
+    "key": "control",
+    "ids": [
+      "C01",
+      "C02",
+      "C03",
+      "C08"
+    ],
+    "reviewed": "3306da69dc1bae761cf9f8dd64b302a683b88ec7",
+    "localBlob": "de9b40ea5ddf555aa079bd83f156667bda0ba8ed",
+    "path": "plan-docs/backend-capability/g01-control-transform-approval-reconciliation-2026-12-25.md",
+    "archive": "libfile_8011e3135ef88191bb610ad03bbf575d",
+    "sha256": "9250a0194213b5dfb0e5b67309a5f04fd508446ec673b5713637ee6fd8711481",
+    "integratedBlob": "25a95cd8c6336df416de87bfaa08fdc7bfdee54b",
+    "delivery": "present at latest index basis; no V links added"
+  },
+  "storage": {
+    "key": "storage",
+    "ids": [
+      "G02",
+      "G03",
+      "G04",
+      "I06"
+    ],
+    "reviewed": "06f05361eec92d713529d243e07dd2c7a4224bad",
+    "localBlob": "6bc8fcb2c97f3411930075caf18b535484c45e2c",
+    "path": "plan-docs/backend-capability/g01-storage-export-flags-reconciliation-2026-12-25.md",
+    "archive": "libfile_670316d0253c8191978b5944e71f93cd",
+    "sha256": "fa38654b8d7b6ebc1ed07a590ccd4202533b4031d4f1e7269b6284a7fe44d7e9",
+    "integratedBlob": "899d44209f03862670da039d627517de7cdad4d7",
+    "delivery": "present at latest index basis; no V links added"
+  },
+  "author": {
+    "key": "author",
+    "ids": [
+      "J06",
+      "J09",
+      "J10"
+    ],
+    "reviewed": "f570b1beabc128c0b0bda27530c467661929a106",
+    "localBlob": "d7204382555958402ed4e969973b3c0604ea2af2",
+    "path": "plan-docs/backend-capability/g01-author-tooling-reconciliation-2026-12-25.md",
+    "archive": "libfile_e2a75c72497881918f7bf5c549762d92",
+    "sha256": "4d60e1fef5962815be89ade0fc6fe7f42bb67fe0bd243d5b9b02a1149a4165d9",
+    "integratedBlob": "8ff83dcf1cfb7f3ed25181573412041267a28659",
+    "delivery": "present at latest index basis; no V links added"
+  }
+}

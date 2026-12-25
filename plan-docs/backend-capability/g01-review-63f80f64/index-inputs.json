@@ -1,0 +1,673 @@
+{
+  "ref": "1881192dc1a7ddddf75e8b4e61b5f7fa464f5645",
+  "tree": "b581204c091504ac2d097f3175585a16b6aab0f7",
+  "latestRef": "63f80f646d8297700225e2152f16dac30a797ed0",
+  "latestTree": "cb7a720a8c2ce91f76980f890e18347aa1051f28",
+  "batches": [
+    {
+      "key": "identity",
+      "ids": [
+        "B03",
+        "B06",
+        "B07",
+        "K01",
+        "K02"
+      ],
+      "reviewed": "5275b079af8e7cfad9103bf8d4443aa9a8132f0a",
+      "localBlob": "185bb25fb870be3c3c4325aba132da213bd9c825",
+      "path": "plan-docs/backend-capability/g01-identity-security-reconciliation-2026-12-25.md",
+      "archive": "libfile_bb6f68a2d84481918bfe41c091429f11",
+      "sha256": "1a74015835a36d2694d871dd70bf09801fed08a2b6051fd6ee66e723cd038cce",
+      "integratedBlob": "200615bc286ec54f6c040155e4d5c459af92edd8",
+      "delivery": "present at index baseline; no V links added"
+    },
+    {
+      "key": "realtime",
+      "ids": [
+        "D05",
+        "E03",
+        "H03",
+        "H07"
+      ],
+      "reviewed": "2c9003e502c1687684288332584cf5a7401af919",
+      "localBlob": "7e02e26db849657f10d56757fe43acc484a26c3a",
+      "path": "plan-docs/backend-capability/g01-durable-realtime-reconciliation-2026-12-25.md",
+      "archive": "libfile_49ee522592348191bf6edcc8eb699c20",
+      "sha256": "57272f03e5cc837b38542920664a0c6735da8209cca7a561a1cd80c0c6ef5522",
+      "integratedBlob": "f72feb1c8dcf6ca4ddcb5b10f04126ca2d3522f9",
+      "delivery": "present at index baseline; no V links added"
+    },
+    {
+      "key": "external",
+      "ids": [
+        "F02",
+        "F03",
+        "F04",
+        "F05",
+        "F06",
+        "F09"
+      ],
+      "reviewed": "842271c8343475cc023dfe2bb8ba48e2bd835316",
+      "localBlob": "7717cd07a27b276fac63b7c8cfb2f2151f087f13",
+      "path": "plan-docs/backend-capability/g01-external-provider-reconciliation-2026-12-25.md",
+      "archive": "libfile_73bbda76c1dc81918ab89a8f20a7c0bd",
+      "sha256": "6f3e6efe9e7d7a7d934fd6c3700bc04737bd548a6aa8e483ad4a3111ad92023b",
+      "integratedBlob": "150f661d4d4e825265e6eebe4d48a55160fe9054",
+      "delivery": "present at index baseline; no V links added"
+    },
+    {
+      "key": "control",
+      "ids": [
+        "C01",
+        "C02",
+        "C03",
+        "C08"
+      ],
+      "reviewed": "3306da69dc1bae761cf9f8dd64b302a683b88ec7",
+      "localBlob": "de9b40ea5ddf555aa079bd83f156667bda0ba8ed",
+      "path": "plan-docs/backend-capability/g01-control-transform-approval-reconciliation-2026-12-25.md",
+      "archive": "libfile_8011e3135ef88191bb610ad03bbf575d",
+      "sha256": "9250a0194213b5dfb0e5b67309a5f04fd508446ec673b5713637ee6fd8711481",
+      "integratedBlob": "25a95cd8c6336df416de87bfaa08fdc7bfdee54b",
+      "delivery": "present at index baseline; no V links added"
+    },
+    {
+      "key": "storage",
+      "ids": [
+        "G02",
+        "G03",
+        "G04",
+        "I06"
+      ],
+      "reviewed": "06f05361eec92d713529d243e07dd2c7a4224bad",
+      "localBlob": "6bc8fcb2c97f3411930075caf18b535484c45e2c",
+      "path": "plan-docs/backend-capability/g01-storage-export-flags-reconciliation-2026-12-25.md",
+      "archive": "libfile_670316d0253c8191978b5944e71f93cd",
+      "sha256": "fa38654b8d7b6ebc1ed07a590ccd4202533b4031d4f1e7269b6284a7fe44d7e9",
+      "integratedBlob": "899d44209f03862670da039d627517de7cdad4d7",
+      "delivery": "present at index baseline; no V links added"
+    },
+    {
+      "key": "author",
+      "ids": [
+        "J06",
+        "J09",
+        "J10"
+      ],
+      "reviewed": "f570b1beabc128c0b0bda27530c467661929a106",
+      "localBlob": "d7204382555958402ed4e969973b3c0604ea2af2",
+      "path": "plan-docs/backend-capability/g01-author-tooling-reconciliation-2026-12-25.md",
+      "archive": "libfile_e2a75c72497881918f7bf5c549762d92",
+      "sha256": "4d60e1fef5962815be89ade0fc6fe7f42bb67fe0bd243d5b9b02a1149a4165d9",
+      "integratedBlob": null,
+      "delivery": "local durable + Library, root integration pending at baseline"
+    }
+  ],
+  "unlinkedPaths": {
+    "B03": [
+      {
+        "path": "spikes/spike-v1-fixture/src/policy_advice.rs",
+        "current": "cf47c8a8b1c555b6e0893de87aa7e17c0cd5bb7e",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "spikes/spike-v1-fixture/tests/tenant_advice_matrix.rs",
+        "current": "290f03544a55de3f2044b4405c73928e58b177ed",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "spikes/spike-v2-read/src/plan.rs",
+        "current": "c701b2159014d7c4795d3666eb316c41042b0e98",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "B06": [
+      {
+        "path": "spikes/spike-v6-transport/src/lib.rs",
+        "current": "4f577bc568971b954cab6ed03b9b4b81d38395ec",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "spikes/spike-v6-transport/src/auth.rs",
+        "current": "2288868b5033e827ef3473a9b2659908d5d2da9b",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/product_auth.rs",
+        "current": "3fe56567f0b2535ef5ded61a4ba2986ccbd57bf4",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "crates/aip-auth/tests/jwt.rs",
+        "current": "57a99700f0a939954722687061992bf4cf417218",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "B07": [
+      {
+        "path": "crates/aip-cli/tests/cms_e2e.rs",
+        "current": "91ee1d0591f84c7eef130fe6734be3977539e3d3",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "crates/aip-runtime/src/auth.rs",
+        "current": "3bf9d2d94b14e41e090b84164e33d5362ad2ee10",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "crates/aip-cli/Cargo.toml",
+        "current": "32cd0c07cfdb1e9aca6049c655f9eb32e7f6f5d7",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "K01": [
+      {
+        "path": "crates/aip-service/src/mysql_auth.rs",
+        "current": "5e68592dbb7da1e13a41aee4a28065e3c3a9e818",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "crates/aip-migrate/src/mysql_auth_sessions.rs",
+        "current": "0845dc22654b692410398f9aae991899271180fb",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "crates/aip-migrate/tests/mysql_auth_sessions.rs",
+        "current": "98aa29be89ed2bc612e4250268d4e68dc592d8b7",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "crates/aip-cli/tests/mysql_facereview_auth.rs",
+        "current": "521594c7ae3f40354aa468c0c377880637896b1c",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "K02": [
+      {
+        "path": "crates/aip-cli/tests/cms_e2e.rs",
+        "current": "91ee1d0591f84c7eef130fe6734be3977539e3d3",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "crates/aip-cli/tests/ariari_e2e.rs",
+        "current": "4dff07d1a00fc2120f27a77cdf020d219f3cfdef",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "spikes/spike-v3-write/tests/encrypted_delete.rs",
+        "current": "7beb6a24bb38d472e0e02e28699311e9fd46f582",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "C01": [
+      {
+        "path": "crates/aip-execution/src/workflow_plan.rs",
+        "current": "3809e6fb543b8e85a2709073d18c8eb38f6f171a",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "product/tests/fixtures/expr-apps/storefront/extensions/storefront.mjs",
+        "current": "6a534a191e6d1548066a2922331458e100d9329c",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "product/tests/fixtures/expr-apps/lib/results.test.mjs",
+        "current": "ae2bd55d0e35b279a6c23d83f2d96b7ec1e6b046",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "spikes/spike-v3-write/tests/expr_arith.rs",
+        "current": "f06c560fc62065f5bccb722e966f0495ac6e3b03",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "C02": [
+      {
+        "path": "crates/aip-execution/src/workflow_plan.rs",
+        "current": "3809e6fb543b8e85a2709073d18c8eb38f6f171a",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "product/tests/fixtures/expr-apps/storefront/extensions/storefront.mjs",
+        "current": "6a534a191e6d1548066a2922331458e100d9329c",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "spikes/spike-v4-worker/tests/ctx_deadline.rs",
+        "current": "61a1a5d97d296b01fccd6dfe4cd88bc8240f8c67",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "C03": [
+      {
+        "path": "spikes/spike-v2-read/src/scalar.rs",
+        "current": "8cd56ce7d5a1041d28df89f999c8e2f521158ff8",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "product/tests/sdk-contract-semantics.test.mjs",
+        "current": "78010db925d1a3fb7c8d6316f300c3825f7dd4ea",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "spikes/spike-v4-worker/tests/value_boundary.rs",
+        "current": "73265e566c9cb42a7fe185c695d4cdb000f59c62",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "C08": [
+      {
+        "path": "plan-docs/expressiveness-1.0/fixtures/s06_approval_flow.aip",
+        "current": "56f5d742f0d846224b74cb89abd8be265bae6b2e",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "product/tests/fixtures/facereview-mysql/extensions/slice14d_approve.py",
+        "current": "4de60ac50a319d47ef6c6ddd7ce2f65257cf3cbc",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "crates/aip-cli/tests/mysql_facereview_trending_job.rs",
+        "current": "d640357ae91e459ba5d53013acec5777776c0b33",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "crates/aip-cli/tests/ariari_e2e.rs",
+        "current": "4dff07d1a00fc2120f27a77cdf020d219f3cfdef",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "D05": [
+      {
+        "path": "crates/aip-execution/src/jobs.rs",
+        "current": "7fca2f12842ae7976e82994cb225caec4c0d03d9",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/outbox.rs",
+        "current": "1c1c00d9db25aedc3a1f2db5549b2d1f15c21504",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/triggers.rs",
+        "current": "257fb063fca3d92295a1db63435b2e4fb029baf7",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "crates/aip-execution/src/workflow_plan.rs",
+        "current": "3809e6fb543b8e85a2709073d18c8eb38f6f171a",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "E03": [
+      {
+        "path": "crates/aip-execution/src/events.rs",
+        "current": "981bfa5e6d14acb06bef8d9c0d45cc92768c90bb",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "crates/aip-migrate/tests/mysql_jobs.rs",
+        "current": "7d6c750572c989c06f58b4caa8150ad766105eda",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "spikes/spike-v6-transport/src/realtime.rs",
+        "current": "4ba1ff8dfcbbdb4e0d0e36053a99f31948dab12b",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/realtime.rs",
+        "current": "d113ea21429cd62a4e9d82b65f9497c75f19e678",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "H03": [
+      {
+        "path": "spikes/spike-v6-transport/src/realtime.rs",
+        "current": "4ba1ff8dfcbbdb4e0d0e36053a99f31948dab12b",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/data_subscription.rs",
+        "current": "113f50fa94194fd86a9dc50df4b4c01c363789b1",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/realtime.rs",
+        "current": "d113ea21429cd62a4e9d82b65f9497c75f19e678",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "spikes/spike-v6-transport/client/infrastructure.test.ts",
+        "current": "5640f8cc84ed7cbc4c56e4819c68aedb2cce67df",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "H07": [
+      {
+        "path": "spikes/spike-v6-transport/client/infrastructure.test.ts",
+        "current": "5640f8cc84ed7cbc4c56e4819c68aedb2cce67df",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "spikes/spike-v6-transport/client/websocket.test.ts",
+        "current": "b1a4be5b66cd5f367f45fcf829d5fe4ad8569bc5",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "product/tests/python_sdk_test.py",
+        "current": "37e97c58b4b927f7cf3ce488b1f03addf96e4474",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/realtime.rs",
+        "current": "d113ea21429cd62a4e9d82b65f9497c75f19e678",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "F02": [
+      {
+        "path": "crates/aip-execution/src/integrations.rs",
+        "current": "e8a7cb361ddca3fb9c2771d3c3aa5ce04187fa02",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "crates/aip-execution/tests/integrations.rs",
+        "current": "ddd8c04eb56a22479a9dfc70b0e9ddd210002103",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "crates/aip-auth/tests/jwt.rs",
+        "current": "57a99700f0a939954722687061992bf4cf417218",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "conformance/keycloak/smoke-check.mjs",
+        "current": "3da599d537b11b810323f7760cf9a773acb564ec",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "F03": [
+      {
+        "path": "spikes/spike-v6-transport/tests/job_breaker.rs",
+        "current": "5b0aef71c09b126a065dda2695a0b100132f95ae",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "crates/aip-service/src/mysql_jobs/mysql_job_stores_tests.rs",
+        "current": "30b73258ddf400e540e57948c3fd14508d1f589f",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "product/tests/fixtures/expr-apps/storefront/scenario.ts",
+        "current": "c41dfcf091fa7e8acdc92ffccdc27e07f2152468",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "F04": [
+      {
+        "path": "porting/flaskbb/mail/flaskbb_mail.py",
+        "current": "f1ec25fe354dd63a3e5076f96b25051723df91aa",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "porting/flaskbb/tests/mail-jobs.test.mjs",
+        "current": "ada75d131a39d3f4e6301661689517cb525dabe5",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "porting/flaskbb/tests/test_mail_jobs.py",
+        "current": "1680fc688b2995edc8ee219f4ec1db8e2c62dcc1",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "crates/aip-migrate/tests/mysql_auth_sessions.rs",
+        "current": "98aa29be89ed2bc612e4250268d4e68dc592d8b7",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "F05": [
+      {
+        "path": "crates/aip-execution/src/integrations.rs",
+        "current": "e8a7cb361ddca3fb9c2771d3c3aa5ce04187fa02",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "crates/aip-execution/tests/integrations.rs",
+        "current": "ddd8c04eb56a22479a9dfc70b0e9ddd210002103",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "plan-docs/backend-capability/http-adapter-contract-review-2026-12-08.md",
+        "current": "48b850c59362ada2bb85a65ebadc68b2e00338d6",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "F06": [
+      {
+        "path": "crates/aip-execution/src/integrations.rs",
+        "current": "e8a7cb361ddca3fb9c2771d3c3aa5ce04187fa02",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "spikes/spike-v6-transport/src/realtime.rs",
+        "current": "4ba1ff8dfcbbdb4e0d0e36053a99f31948dab12b",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "plan-docs/backend-capability/http-adapter-contract-review-2026-12-08.md",
+        "current": "48b850c59362ada2bb85a65ebadc68b2e00338d6",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "F09": [
+      {
+        "path": "spikes/spike-v6-transport/tests/fixtures/job-data/data.mjs",
+        "current": "3c5896210d211c4cf9d1abd6670478fcad719849",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/fixtures/job-data/test_data.py",
+        "current": "cac8a09877f1332ddb5cc5a6e01e492fabab1920",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "verification/1.0-consumers/run.py",
+        "current": "1a86af253022dd314e1496e8502490626839e091",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "G02": [
+      {
+        "path": "crates/aip-execution/tests/object_ledger.rs",
+        "current": "3ad7d2dc4cb1da29e4365e714e774a9de471e006",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "crates/aip-execution/tests/cloud_storage.rs",
+        "current": "9fef471143f39212326eeed18a3a9af516fe52fb",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "spikes/spike-v4-worker/src/isolation.rs",
+        "current": "88b512a8208190c71b372f42543dc9b9082e3852",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "plan-docs/backend-capability/file-storage-contract-review-2026-12-08.md",
+        "current": "da9c4da3fa7ba4ade070402fbffb791bbeee7cad",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "G03": [
+      {
+        "path": "spikes/spike-v6-transport/tests/fixtures/job-data/data.mjs",
+        "current": "3c5896210d211c4cf9d1abd6670478fcad719849",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/fixtures/job-data/data.py",
+        "current": "d7d3f4a3cc5a08c681fc96acea1f1ad3e64d0c12",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "spikes/spike-v6-transport/tests/job_data.rs",
+        "current": "c6936825f95d7a751fa46dfedf36ce0b9d1df972",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "G04": [
+      {
+        "path": "crates/aip-runtime/src/jobs.rs",
+        "current": "babd483fccb18a5b23f846198579fb3950b0a4fa",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "crates/aip-cli/tests/ariari_e2e.rs",
+        "current": "4dff07d1a00fc2120f27a77cdf020d219f3cfdef",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "crates/aip-execution/tests/files.rs",
+        "current": "8b37c99ab0f3a2526abd695b82f71c6c0ed47bc2",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "I06": [
+      {
+        "path": "crates/aip-service/src/lib.rs",
+        "current": "918381d91b9469d7b60302a060c696e312e1d136",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "product/OPERATIONS-RUNBOOK.md",
+        "current": "9e167acac24f14a5831336412acdbdb7ee7c867b",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "plan-docs/backend-capability/capability-matrix.md",
+        "current": "b24b78dc8f75203366261bcf99f4880004dd4546",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "J06": [
+      {
+        "path": "product/DEVELOPER-WORKFLOW.md",
+        "current": "c1743793342404dbef0be9d8f45f0ce881c290d5",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "plan-docs/backend-capability/dx07-bounded-two-agent-author-experiment-2026-12-25.md",
+        "current": "69db2446b707f42c5c3ff7be3597a6dc90245c5c",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "plan-docs/backend-capability/dx08-human-walkthrough-2026-12-25.md",
+        "current": "201362c3600230bc70f3a6e9f18d93b87996c11d",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "J09": [
+      {
+        "path": "plan-docs/backend-capability/audit-extension-projections.py",
+        "current": "e340cb5de52b36c6ec720cfd1b67b2799b035389",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "plan-docs/backend-capability/audit-extension-projections.test.py",
+        "current": "557a9abe2fc8e4410c70be2059ee692ecbbbb9d0",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "product/tests/extension_reuse_test.py",
+        "current": "c738517f7f3ade7dca009362a4402084f22c36bd",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ],
+    "J10": [
+      {
+        "path": "product/tests/doc-aip-examples.test.mjs",
+        "current": "3e00e3af0825b7b4fd81503b753f16a52de38052",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "product/tests/author-workflow.test.mjs",
+        "current": "c9fd5c196e9b4003333a475cf0801e27b0d5557b",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      },
+      {
+        "path": "plan-docs/backend-capability/dx07-bounded-two-agent-author-experiment-2026-12-25.md",
+        "current": "69db2446b707f42c5c3ff7be3597a6dc90245c5c",
+        "role": "current exact source/test boundary; see scoped batch for historical execution and pin differences"
+      }
+    ]
+  },
+  "unlinkedGaps": {
+    "B03": "Actual CLI advisory and planner only, explicit tenant predicates conditional; automatic tenant isolation excluded; run cross-tenant attack matrix all supported paths.",
+    "B06": "Bearer/JWT product auth actual; generic API-key issuance/scope/rotation absent/unverified; prove credential lifecycle separately.",
+    "B07": "Historical Core delegated/impersonation tests not default product; generic actor-subject grant/revocation and scope unknown.",
+    "K01": "MySQL/Maria fixed mailbox store challenge and session lifecycle actual; no actual external provider delivery or generic verification-code domain contract.",
+    "K02": "Historical Core consent/delete/export, bounded PG logical deletion; no current generic consent, export, erasure or compliance.",
+    "C01": "Planner and bounded worker branch, actual prior native guard/stock effect; no public branching DSL or representative code-reduction/runtime cost comparison.",
+    "C02": "Bounded loop fixture and planner only, no arbitrary loop DSL; actual nontermination/teardown/deadline and cost acceptance.",
+    "C03": "DATA23 narrow DONE and structured operation real worker; EXEC12 special package sandbox/cost/negative acceptance missing, not arbitrary ETL.",
+    "C08": "Current approval definition check, older native FaceReview and PoC; later BAD_VALUE failure, current multi-level/quorum/expiry/restart real lifecycle absent.",
+    "D05": "Native configured outbox restart, no persistent multi-day wait/signal or generic workflow; preserve 1h job boundary.",
+    "E03": "Native owner event and outbox, not group ACL/pubsub; membership revoke multi-instance and generic bidirectional contract absent.",
+    "H03": "Configured owner snapshots/replay only, no broad realtime group/OS push; multi-instance, slow consumer and revocation acceptance.",
+    "H07": "Current portable real HTTP and fake WS resume tests, historical native owner replay; full native reconnect/retention revocation, Python/query push parity missing.",
+    "F02": "Machine client_credentials source, actual separate IdP JWT; user OAuth authorization code/state/PKCE/per-user refresh/revoke storage absent.",
+    "F03": "Native HTTP uncertain refusal and webhook fixtures, storefront source; actual synthetic PSP capture/refund/reconciliation and duplicate/ACK loss oracle missing.",
+    "F04": "Local Mailpit actual, not production delivery; general provider status/recipient/auth/ambiguous ACK acceptance.",
+    "F05": "Generic named HTTP/queue not SMS; no dedicated provider adapter or synthetic SMS recipient/receipt/retry oracle.",
+    "F06": "Owner SSE/WS notifications not device push; device token ownership/provider fixture/status/retry missing.",
+    "F09": "Actual synthetic Stockdesk and collection doubles, no generic CDC; real data source snapshot/delta/checkpoint, corrections and quotas.",
+    "G02": "Opaque files/object storage not image processor; actual image decode/thumbnail fixture and sandbox bounds absent.",
+    "G03": "Plain text UTF8 LF normalization doubles only, not PDF/Office; malformed document/conversion and cleanup/limits absent.",
+    "G04": "Historical PoC CSV export and quoting only, whitespace prefix limitation; product CSV/XLSX parsing/export and formula/streaming/atomic failures.",
+    "I06": "Static config fail-closed, not dynamic feature flag system; cohort/version/rollback/multi-instance/policy invariance absent.",
+    "J06": "Two agents actual bounded repair 2/2, not comparative choice reduction; model tokens null, human trial absent.",
+    "J09": "Candidate Python AST 2/1\u21921/0, actual doubles; broader JS/TS indirect effects/false-positive/live oracle absent.",
+    "J10": "Two agents actual narrow behavior proof + author docs, APP10 full cross-review/fixture regression, model tokens null and human study absent."
+  },
+  "integratedPrefixes": [
+    {
+      "path": "plan-docs/backend-capability/g01-identity-security-reconciliation-2026-12-25.md",
+      "sha": "200615bc286ec54f6c040155e4d5c459af92edd8",
+      "localLength": 5118,
+      "remoteLength": 5345,
+      "localExactPrefix": true,
+      "remoteSuffix": "\nRoot independently verified raw archive SHA256 `1a74015835a36d2694d871dd70bf09801fed08a2b6051fd6ee66e723cd038cce` (16,272 bytes). This evidence is scoped to the stated exact source and does not promote WBS or support/release.\n"
+    },
+    {
+      "path": "plan-docs/backend-capability/g01-durable-realtime-reconciliation-2026-12-25.md",
+      "sha": "f72feb1c8dcf6ca4ddcb5b10f04126ca2d3522f9",
+      "localLength": 9436,
+      "remoteLength": 9709,
+      "localExactPrefix": true,
+      "remoteSuffix": "\nRoot verified raw archive SHA256 `57272f03e5cc837b38542920664a0c6735da8209cca7a561a1cd80c0c6ef5522` (28,336 bytes). Later scoped G04 reconciliation raised official count to35; this exact historical evidence remains four-row bounded, not a new V-link or support promotion.\n"
+    },
+    {
+      "path": "plan-docs/backend-capability/g01-external-provider-reconciliation-2026-12-25.md",
+      "sha": "150f661d4d4e825265e6eebe4d48a55160fe9054",
+      "localLength": 10879,
+      "remoteLength": 11142,
+      "localExactPrefix": true,
+      "remoteSuffix": "\nRoot verified raw archive SHA256 `6f3e6efe9e7d7a7d934fd6c3700bc04737bd548a6aa8e483ad4a3111ad92023b` (21,567 bytes). Later G04 scope raised official count to35; this historical six-row reconciliation is not a support, provider-delivery, WBS or release promotion.\n"
+    },
+    {
+      "path": "plan-docs/backend-capability/g01-control-transform-approval-reconciliation-2026-12-25.md",
+      "sha": "25a95cd8c6336df416de87bfaa08fdc7bfdee54b",
+      "localLength": 9639,
+      "remoteLength": 9783,
+      "localExactPrefix": true,
+      "remoteSuffix": "\nRaw archive: libfile_8011e3135ef88191bb610ad03bbf575d (21,682 bytes, SHA-256 9250a0194213b5dfb0e5b67309a5f04fd508446ec673b5713637ee6fd8711481)."
+    },
+    {
+      "path": "plan-docs/backend-capability/g01-storage-export-flags-reconciliation-2026-12-25.md",
+      "sha": "899d44209f03862670da039d627517de7cdad4d7",
+      "localExactPrefix": true,
+      "remoteSuffix": "\nRaw archive libfile_670316d0253c8191978b5944e71f93cd (27,754 bytes, SHA-256 fa38654b8d7b6ebc1ed07a590ccd4202533b4031d4f1e7269b6284a7fe44d7e9).\n"
+    }
+  ]
+}

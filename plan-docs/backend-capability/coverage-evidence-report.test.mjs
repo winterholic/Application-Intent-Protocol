@@ -78,5 +78,7 @@ test("historical CSV duplicate, missing, renamed, and ragged rows fail closed", 
 test("malformed current evidence references and checkbox status fail closed", () => {
   const invalidAudit = data.backlog.replace(/부분 실행 증거: V\d+/, "부분 실행 증거: V9999");
   assert.throws(() => buildReport({...data, backlog: invalidAudit}), /Unknown evidence reference/);
-  assert.throws(() => buildReport({...data, backlog: data.backlog.replace("- [ ] **G-01", "- [x] **G-01")}), /mismatch/);
+  const checkedWithoutState = data.backlog.replace("- [ ] **G-02", "- [x] **G-02");
+  assert.notEqual(checkedWithoutState, data.backlog);
+  assert.throws(() => buildReport({...data, backlog: checkedWithoutState}), /mismatch/);
 });

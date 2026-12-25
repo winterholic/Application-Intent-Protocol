@@ -50,7 +50,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 
 ### G. 기준선·통합 검증 (P0) (7개)
 
-- [ ] **G-01 [P0] 기준선 고정 및 기존 105개 갭 재판정 [IN_PROGRESS]** — 10월 matrix 105개+additional-capabilities 전체를 최신 제품 호출 경로에 매핑하고 중복·누락·지원 증거를 기록; 물리 삭제처럼 이미 구현된 것은 재구현 금지. **수용:** 각 기존 ID의 새 ID 또는 유지 사유와 제품 소스·테스트 SHA가 존재.
+- [x] **G-01 [P0] 기준선 고정 및 기존 105개 갭 재판정 [DONE]** — 10월 matrix 105개+additional-capabilities 전체를 최신 제품 호출 경로에 매핑하고 중복·누락·지원 증거를 기록; 물리 삭제처럼 이미 구현된 것은 재구현 금지. **수용:** 각 기존 ID의 새 ID 또는 유지 사유와 제품 소스·테스트 SHA가 존재.
 - [ ] **G-02 [P0] 오늘 안정화 10묶음 검증 [IN_PROGRESS]** — enhancement-20261206.md의 CORE/SEC/RUN/SDK/DX 잔여를 해당 정본에서 해결; formatting, build, lint, 회귀 실패부터 복구. **수용:** 고정 SHA의 fmt/build/clippy 및 해당 Rust/TS/Python/PG 회귀 결과; 실패·미실행 분리.
 - [x] **G-03 [P0] 제품 경로와 PoC 분리 [DONE]** — aip service에서 CLI→compiler→runtime→SDK→DB까지 연결된 기능과 .aipoc/feature 전용을 분류. **수용:** PoC 성공을 제품 지원으로 합산하지 않는 실행 가능한 지원표.
 - [x] **G-04 [P0] 기능 지원 문서 최신화 [DONE]** — SUPPORT/LIMITS/README/COMPATIBILITY/SDK/INFRASTRUCTURE 사이의 오래된 판정 및 상충 문구 확인. **수용:** 실제 실행 증거와 지원 정책이 일치; 정식 지원 확대는 별도 승인.
@@ -1462,3 +1462,12 @@ G-01의 각 기존 ID별 최신 소스·테스트 SHA 재판정(26개 historical
 - original operations plan의 dual-compatible writes는 기존 물리 SQL 작성자와 새 API의 호환 창에서 확인했다. 과거 AIP runtime과 old fingerprint는 fail-closed; 동시 old/new AIP 계약 버전 라우팅(OPS-01 및 별도 DD-12 결정), 모든 변환 형태, 일반 rolling deployment, 무중단 SLA 또는 전체 릴리스 인증은 별도다.
 
 **36/126 DONE (28.57%), 86 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+
+### 2026-12-25 G-01 실제 수용 판정 (107개 per-ID 기준선 및 재판정)
+
+**G-01 DONE** — 최초 105개와 추가 K01/K02 총 107개를 현재 정본 WBS, 제품 경로 및 기존 증거에 연결했다. [고정 review snapshot](g01-review-63f80f64/README.md), 기준 main `63f80f646d8297700225e2152f16dac30a797ed0`, tree `cb7a720a8c2ce91f76980f890e18347aa1051f28`. 원래 수용 조건은 이 재판정이며, 107개 기능의 전부 구현/지원과 다르다.
+- 107/107 unique per-ID JSON/CSV, 기존 105개 및 추가 2개, 누락·중복 0, 50개 원래 crosswalk/current WBS 차이의 기존 ID 보존·현재 매핑 사유와 명시적 미충족 수용 조건. 기존 partial V-links 81개와 원래 unlinked 26개 구별, 26개 모두 6개 독립 bounded receipt로 재판정했으나 신규 V-link 생성 없음.
+- 기존 36개 evidence group에 exact historical/current product/test/workflow 경로 104 pin(83 unchanged/21 drift; 명시 경로와 contextual source 식별 구분, raw 재조회 불가 명시). 각 ID의 current source-ref SHA, test SHA 또는 실제 unverified 경계와 다음 수용 조건 기록. 이전 성공을 최근 exact runtime 전체 성공으로 승격하지 않는다.
+- 실제 39 exact closure source blobs, 공식 report/crosswalk/status 26/26, checklist24/24, 동일 보고서 결정성, 새 per-ID generator positive/negative 10/10. 기존 107 disposition, official PG17 19개(11/7/1), adapter/SDK 및 release gate 불변. 역사적 81/26 분류와 G07 측정·시나리오 연결, 실제 worker/provider 및 다른 WBS 완료는 별개다.
+
+**37/126 DONE (29.37%), 85 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.

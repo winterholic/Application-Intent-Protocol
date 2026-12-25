@@ -1,11 +1,11 @@
 {
-  "base": "1881192dc1a7ddddf75e8b4e61b5f7fa464f5645",
-  "tree": "b581204c091504ac2d097f3175585a16b6aab0f7",
-  "source": "review-only scope sidecar; 107-row dispositions retained from eebed503cea0d0c0e705e2223def1820eaefd445; retains bounded OPS05/G03/A11 operator-chunk refresh; prospective canonical SEC08 WBS acceptance exact CHECK pin at pre-change base/tree; bounded signed single real Keycloak direct PG session recovery plus source-compatible historical RC33 auth/JWKS evidence, not new full runtime audit or official support expansion; G04 bounded product documentation consistency corrections refreshed SUP/LIMIT/SDK/INFRA pins only; no change to capability classifications, evidence or canonical WBS.; G04 final summary E8 and Python read-subscription precision, LIMIT/INFRA pins refreshed only; README clarified without changing formal policy.; G04 scoped canonical documentation-consistency acceptance, prospective exact CHECK pin at pre-change base/tree; no official support expansion or new runtime evidence.; G01 bounded actual two-agent author study and DX06 current detector receipt: J06/J09/J10 prose only; dispositions and official support unchanged.; scoped OPS03 actual physical old writer/new expanded API compatibility and large resumable chunk acceptance, prospective CHECK pin; no formal support or dual AIP contract promotion.",
+  "base": "95bbb107f3981d4bd2c43990b0f0ca0385fbd9ea",
+  "tree": "f490ae8154d9034ab64212d4be130cb9ee7a0b45",
+  "source": "review-only scope sidecar; 107-row dispositions retained from eebed503cea0d0c0e705e2223def1820eaefd445; retains bounded OPS05/G03/A11 operator-chunk refresh; prospective canonical SEC08 WBS acceptance exact CHECK pin at pre-change base/tree; bounded signed single real Keycloak direct PG session recovery plus source-compatible historical RC33 auth/JWKS evidence, not new full runtime audit or official support expansion; G04 bounded product documentation consistency corrections refreshed SUP/LIMIT/SDK/INFRA pins only; no change to capability classifications, evidence or canonical WBS.; G04 final summary E8 and Python read-subscription precision, LIMIT/INFRA pins refreshed only; README clarified without changing formal policy.; G04 scoped canonical documentation-consistency acceptance, prospective exact CHECK pin at pre-change base/tree; no official support expansion or new runtime evidence.; G01 bounded actual two-agent author study and DX06 current detector receipt: J06/J09/J10 prose only; dispositions and official support unchanged.; scoped OPS03 actual physical old writer/new expanded API compatibility and large resumable chunk acceptance, prospective CHECK pin; no formal support or dual AIP contract promotion.; G01 exact 107 per-ID historical/current reconciliation and scoped acceptance, prospective canonical CHECK pin; all dispositions unchanged.",
   "sources": {
     "CHECK": {
       "path": "plan-docs/backend-capability/framework-completeness-checklist-2026-12-06.md",
-      "blob": "5c8bcfb5e5abaaaeedf8f9e1b4171a12e8439ccc"
+      "blob": "94a93dcd2103dabc692e3136559f51100db819f2"
     },
     "MATRIX": {
       "path": "plan-docs/backend-capability/capability-matrix.csv",
@@ -122,6 +122,10 @@
     "OPS03WINDOW": {
       "path": "plan-docs/backend-capability/ops03-live-compatibility-window-2026-12-25.md",
       "blob": "c2daf7a46fc11c2ad7e5210d987888da5ed44e89"
+    },
+    "G01REVIEW": {
+      "path": "plan-docs/backend-capability/g01-review-63f80f64/README.md",
+      "blob": "e92863431122b3ab13cccd0fb766592c9e99a6ed"
     }
   },
   "rows": [

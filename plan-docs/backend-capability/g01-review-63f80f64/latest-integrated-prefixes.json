@@ -1,0 +1,46 @@
+[
+  {
+    "path": "plan-docs/backend-capability/g01-identity-security-reconciliation-2026-12-25.md",
+    "sha": "200615bc286ec54f6c040155e4d5c459af92edd8",
+    "localLength": 5118,
+    "remoteLength": 5345,
+    "localExactPrefix": true,
+    "remoteSuffix": "\nRoot independently verified raw archive SHA256 `1a74015835a36d2694d871dd70bf09801fed08a2b6051fd6ee66e723cd038cce` (16,272 bytes). This evidence is scoped to the stated exact source and does not promote WBS or support/release.\n"
+  },
+  {
+    "path": "plan-docs/backend-capability/g01-durable-realtime-reconciliation-2026-12-25.md",
+    "sha": "f72feb1c8dcf6ca4ddcb5b10f04126ca2d3522f9",
+    "localLength": 9436,
+    "remoteLength": 9709,
+    "localExactPrefix": true,
+    "remoteSuffix": "\nRoot verified raw archive SHA256 `57272f03e5cc837b38542920664a0c6735da8209cca7a561a1cd80c0c6ef5522` (28,336 bytes). Later scoped G04 reconciliation raised official count to35; this exact historical evidence remains four-row bounded, not a new V-link or support promotion.\n"
+  },
+  {
+    "path": "plan-docs/backend-capability/g01-external-provider-reconciliation-2026-12-25.md",
+    "sha": "150f661d4d4e825265e6eebe4d48a55160fe9054",
+    "localLength": 10879,
+    "remoteLength": 11142,
+    "localExactPrefix": true,
+    "remoteSuffix": "\nRoot verified raw archive SHA256 `6f3e6efe9e7d7a7d934fd6c3700bc04737bd548a6aa8e483ad4a3111ad92023b` (21,567 bytes). Later G04 scope raised official count to35; this historical six-row reconciliation is not a support, provider-delivery, WBS or release promotion.\n"
+  },
+  {
+    "path": "plan-docs/backend-capability/g01-control-transform-approval-reconciliation-2026-12-25.md",
+    "sha": "25a95cd8c6336df416de87bfaa08fdc7bfdee54b",
+    "localLength": 9639,
+    "remoteLength": 9783,
+    "localExactPrefix": true,
+    "remoteSuffix": "\nRaw archive: libfile_8011e3135ef88191bb610ad03bbf575d (21,682 bytes, SHA-256 9250a0194213b5dfb0e5b67309a5f04fd508446ec673b5713637ee6fd8711481)."
+  },
+  {
+    "path": "plan-docs/backend-capability/g01-storage-export-flags-reconciliation-2026-12-25.md",
+    "sha": "899d44209f03862670da039d627517de7cdad4d7",
+    "localExactPrefix": true,
+    "remoteSuffix": "\nRaw archive libfile_670316d0253c8191978b5944e71f93cd (27,754 bytes, SHA-256 fa38654b8d7b6ebc1ed07a590ccd4202533b4031d4f1e7269b6284a7fe44d7e9).\n"
+  },
+  {
+    "path": "plan-docs/backend-capability/g01-author-tooling-reconciliation-2026-12-25.md",
+    "sha": "8ff83dcf1cfb7f3ed25181573412041267a28659",
+    "localExactPrefix": true,
+    "remoteSuffix": "\nRaw archive libfile_e2a75c72497881918f7bf5c549762d92 (23,634 bytes, SHA-256 4d60e1fef5962815be89ade0fc6fe7f42bb67fe0bd243d5b9b02a1149a4165d9).\n"
+  }
+]
