@@ -712,8 +712,12 @@ impl AuthenticatorImpl {
     }
 
     pub async fn session_for(&self, token: &str) -> Result<spike_v6_transport::auth::Session, AuthError> {
+        self.session_for_with_pool(token, true).await
+    }
+
+    async fn session_for_with_pool(&self, token: &str, shared_pool: bool) -> Result<spike_v6_transport::auth::Session, AuthError> {
         let claims = self.verify_token(token).await?;
-        let lookup = self.lookup_connection(true).await?;
+        let lookup = self.lookup_connection(shared_pool).await?;
         let db = lookup.client();
         let extra = self.actor_resource_sql.as_ref().map_or(String::new(), |sql| format!(", ({sql})"));
         let sql = format!("SELECT actor_id, enabled, min_iat{extra} FROM \"{}\".aip_principals p WHERE issuer=$1 AND subject=$2", self.schema);
@@ -1042,6 +1046,19 @@ impl spike_v6_transport::auth::Authenticator for AuthenticatorImpl {
     ) -> Pin<Box<dyn Future<Output = Result<spike_v6_transport::auth::Session, spike_v6_transport::auth::AuthError>> + Send + 'a>> {
         Box::pin(async move {
             self.session_for(token).await.map_err(|error| match error {
+                AuthError::Invalid => spike_v6_transport::auth::AuthError::BadSignature,
+                AuthError::Expired => spike_v6_transport::auth::AuthError::Expired,
+                AuthError::Unavailable => spike_v6_transport::auth::AuthError::Unavailable,
+            })
+        })
+    }
+
+    fn verify_session_for_result<'a>(
+        &'a self,
+        token: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<spike_v6_transport::auth::Session, spike_v6_transport::auth::AuthError>> + Send + 'a>> {
+        Box::pin(async move {
+            self.session_for_with_pool(token, false).await.map_err(|error| match error {
                 AuthError::Invalid => spike_v6_transport::auth::AuthError::BadSignature,
                 AuthError::Expired => spike_v6_transport::auth::AuthError::Expired,
                 AuthError::Unavailable => spike_v6_transport::auth::AuthError::Unavailable,

@@ -27,6 +27,16 @@ pub enum AuthError {
 pub trait Authenticator: Send + Sync {
     fn verify_session<'a>(&'a self, token: &'a str) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Session, AuthError>> + Send + 'a>>;
 
+    /// Revalidate a token before returning a read result. Implementations that
+    /// share the business connection pool must avoid waiting for a second
+    /// pooled connection while the caller holds the deployment fence.
+    fn verify_session_for_result<'a>(
+        &'a self,
+        token: &'a str,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Session, AuthError>> + Send + 'a>> {
+        self.verify_session(token)
+    }
+
     fn provision_or_verify_session<'a>(
         &'a self,
         token: &'a str,

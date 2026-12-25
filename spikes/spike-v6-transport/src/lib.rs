@@ -1177,6 +1177,34 @@ async fn recheck_execution_principal(
     token: &str,
     deadline: tokio::time::Instant,
 ) -> Result<(), (&'static str, &'static str)> {
+    recheck_principal(runtime, keys, original, token, deadline, false).await
+}
+
+/// The read-result check cannot be replaced by expiry alone. A durable
+/// principal may have been revoked while the SQL result was being produced.
+async fn recheck_read_principal(
+    runtime: &server::Runtime,
+    keys: Option<&auth::Keyring>,
+    original: Option<&auth::Session>,
+    token: &str,
+    deadline: tokio::time::Instant,
+) -> Result<(), (&'static str, &'static str)> {
+    // Public/anonymous and non-durable development callers keep their existing
+    // semantics. The durable case must still name the same verified actor.
+    if !original.is_some_and(|session| session.durable.is_some()) {
+        return Ok(());
+    }
+    recheck_principal(runtime, keys, original, token, deadline, true).await
+}
+
+async fn recheck_principal(
+    runtime: &server::Runtime,
+    keys: Option<&auth::Keyring>,
+    original: Option<&auth::Session>,
+    token: &str,
+    deadline: tokio::time::Instant,
+    result_boundary: bool,
+) -> Result<(), (&'static str, &'static str)> {
     let Some(original) = original else {
         return Err(("WIRE.UNAUTHENTICATED", "principal 재검증 실패"));
     };
@@ -1188,10 +1216,13 @@ async fn recheck_execution_principal(
     }
     let verify_deadline = deadline.min(tokio::time::Instant::now() + server::DB_PREFLIGHT_TIMEOUT);
     let current = match &runtime.authenticator {
-        Some(provider) => match tokio::time::timeout_at(verify_deadline, provider.verify_session(token)).await {
-            Ok(result) => result,
-            Err(_) => return Err(("WIRE.DB_UNAVAILABLE", "principal 재검증 기한 초과")),
-        },
+        Some(provider) => {
+            let verification = if result_boundary { provider.verify_session_for_result(token) } else { provider.verify_session(token) };
+            match tokio::time::timeout_at(verify_deadline, verification).await {
+                Ok(result) => result,
+                Err(_) => return Err(("WIRE.DB_UNAVAILABLE", "principal 재검증 기한 초과")),
+            }
+        }
         None => match keys {
             Some(keys) => keys.verify_session(token),
             None => return Err(("WIRE.DB_UNAVAILABLE", "principal 재검증 실패")),
@@ -2338,6 +2369,11 @@ async fn serve_request(
             }
         }
         if path == "/read" && result["ok"] == true {
+            if let Err((code, message)) =
+                recheck_read_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await
+            {
+                return reply(&mut w, &err(code, message)).await;
+            }
             if let Some(fingerprint) = contract_fingerprint {
                 result["contractFingerprint"] = json!(&*fingerprint);
             }
@@ -2529,6 +2565,16 @@ async fn serve_request(
     if result["ok"] == true && session.is_some() && (path == "/status" || path == "/apply" && !write_extension && result["replayed"] == true) {
         if let Err((code, message)) =
             recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await
+        {
+            std::mem::drop(db);
+            return reply(&mut w, &err(code, message)).await;
+        }
+    }
+    // Successful direct reads carry content and cache metadata, not a
+    // committed effect. Recheck their durable principal before either leaves
+    // the server, using a bounded independent lookup while the fence is held.
+    if path == "/read" && result["ok"] == true {
+        if let Err((code, message)) = recheck_read_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline).await
         {
             std::mem::drop(db);
             return reply(&mut w, &err(code, message)).await;
