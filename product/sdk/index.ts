@@ -46,3 +46,5 @@ export type {
   OperationBinding, OperationDescriptors, ReportRoot, ReportRow, ReportOptions,
   WriteBinding, CreateContractShape, ComposeContractShape, BundleRequest, BundleResult, ComposeRequest, ComposeResult, CreatedRow, PendingWrite,
 } from "../../spikes/spike-v5-sdk/sdk/generic.ts";
+export { connectCompatibilityReads } from "./compatibility.ts";
+export type { CompatibilityReadSelection } from "./compatibility.ts";

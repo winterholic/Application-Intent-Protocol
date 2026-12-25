@@ -35,3 +35,18 @@ rows = client.read({"read": "Event", "select": ["id", "checked"]})
 ## 라이선스
 
 MIT
+
+## 실험적 계약 공존 읽기 클라이언트 (서버 미연결)
+
+별도 `connect_compatibility_reads`는 운영자가 승인한 두 계약의 공통 sync/none operation만 호출합니다. 기존 `connect`의 계약 검증 및 미확정 쓰기 처리는 변경되지 않습니다. 서버 라우팅이 아직 연결되지 않았으므로 현재 서버에서는 실패하며 자동 fallback을 하지 않습니다.
+
+```python
+from aip_sdk import connect_compatibility_reads
+# Exact local operation descriptors are from `aip service catalog <local-definition>`.
+reads = connect_compatibility_reads(base, access_token, local_contract_fingerprint, local_id_wire,
+    local_operation_descriptors, server_fingerprint=operator_peer_fingerprint,
+    server_facts_digest=operator_peer_facts_digest, allowed_operations=["existing"])
+reads.operation("existing", {"text": "abc"})
+```
+
+쓰기, job, pending key, token 교체 API가 없습니다. 실제 서버는 현재 권한과 배포 fence를 반드시 검증해야 합니다.

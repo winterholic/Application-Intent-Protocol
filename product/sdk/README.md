@@ -32,3 +32,20 @@ const client = connect("https://api.example.com", accessToken, contract);
 ## 라이선스
 
 MIT
+
+## 실험적 계약 공존 읽기 클라이언트 (서버 미연결)
+
+기존 `connect`의 정확한 계약 검증과 미확정 쓰기 복구는 그대로입니다. 별도 `connectCompatibilityReads`는 운영자가 승인한 서로 다른 두 계약의 **공통 sync/none operation 전용** 클라이언트입니다. 실제 호환 서버 라우팅이 구현된 뒤에만 사용할 수 있습니다. 현재 서버에는 이 기능이 연결되지 않았으므로 요청은 실패하며 일반 호출로 자동 전환하지 않습니다.
+
+```ts
+import { connectCompatibilityReads } from "@aip/sdk";
+const reads = connectCompatibilityReads(base, accessToken, contract, {
+  serverFingerprint: operatorPeerFingerprint,
+  serverFactsDigest: operatorPeerFactsDigest,
+  allowedOperations: ["existing"],
+});
+// `contract` is the local generated binding. Every call rechecks the explicit catalog.
+await reads.operation("existing", { text: "abc" });
+```
+
+쓰기, job, pending key, token 교체 API가 없습니다. 서버의 현재 권한과 배포 fence는 항상 별도로 검증되어야 합니다.

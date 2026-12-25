@@ -22,7 +22,7 @@ from typing import Any, Callable, Iterator, Optional
 
 __all__ = [
     "connect", "Client", "AipError", "ExtensionRejected", "WriteUnsettled", "ScopeConflict", "extension_rejection", "validate_operation_output", "PROTOCOL",
-    "SDK_IDENTITY", "created", "AipProtocolWarning",
+    "SDK_IDENTITY", "created", "AipProtocolWarning", "connect_compatibility_reads", "CompatibilityReadClient",
 ]
 __version__ = "1.0.0"
 # 이 SDK가 말하는 wire protocol. 호환 경계는 major다. scripts/sync-version.mjs가 crates/aip-contract의 PROTOCOL_VERSION에서 쓴다.
@@ -639,7 +639,7 @@ def _read_bounded_response(response: Any) -> bytes:
     return data
 
 
-def _urllib_transport(url: str, headers: dict, body: bytes, timeout: float) -> Any:
+def _urllib_transport(url: str, headers: dict, body: bytes, timeout: float, *, strict_success: bool = False) -> Any:
     _check_url(url)
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
@@ -652,7 +652,17 @@ def _urllib_transport(url: str, headers: dict, body: bytes, timeout: float) -> A
             if 300 <= error.code < 400:
                 raise AipError("CLIENT.PROTOCOL_ERROR", "Service redirect refused", _reply_request_id(error.headers))
             # Non-redirect HTTP errors may carry an ordinary AIP JSON envelope.
-            return _read_bounded_response(error), {"x-request-id": error.headers.get("x-request-id")}
+            raw = _read_bounded_response(error)
+            if strict_success:
+                # A compatibility operation cannot succeed over HTTP error
+                # status, even if a proxy supplies a JSON success envelope.
+                try:
+                    parsed = json.loads(raw)
+                except (ValueError, TypeError, RecursionError):
+                    parsed = None
+                if isinstance(parsed, dict) and parsed.get("ok") is True:
+                    raise AipError("CLIENT.PROTOCOL_ERROR", "Compatibility success over HTTP error refused", _reply_request_id(error.headers))
+            return raw, {"x-request-id": error.headers.get("x-request-id")}
 
 
 class Client:
@@ -689,7 +699,7 @@ class Client:
         headers = {"content-type": "application/json", "x-aip-sdk": SDK_IDENTITY}
         if credential:
             headers["authorization"] = f"Bearer {credential}"
-        if contract and self.contract_fingerprint and (path in _CONTRACT_PATHS or path.startswith(_MANAGED_PREFIXES)):
+        if contract and self.contract_fingerprint and (path == "/capabilities" or path in _CONTRACT_PATHS or path.startswith(_MANAGED_PREFIXES)):
             headers["x-aip-contract"] = self.contract_fingerprint
         raw = self._transport(self._base + path, headers, _encode_request(body), self._timeout)
         request_id = None
@@ -1434,3 +1444,86 @@ def connect(base_url: str, token: Optional[str], contract_fingerprint: Optional[
     """Pin `contract_fingerprint` (from `aip service gen` output or a reviewed deployment) to detect drift;
     without it the client adopts the fingerprint reported by `/capabilities`."""
     return Client(base_url, token, contract_fingerprint, **options)
+
+
+_COMPATIBILITY_VERSION = "aip-operation-compatibility/1"
+
+
+def _compatibility_canonical(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+
+
+class CompatibilityReadClient:
+    """Fixed-credential, explicit read-only compatibility client; no writes,
+    key migration, retries of pending writes, or default discovery fallback.
+    Local descriptors and peer pins must come from trusted operator config.
+    """
+
+    def __init__(self, base_url: str, token: str, contract_fingerprint: str, id_wire: str,
+                 operation_descriptors: dict, *, server_fingerprint: str, server_facts_digest: str,
+                 allowed_operations: list[str], timeout: float = 30.0, transport: Optional[Transport] = None):
+        _check_token(token)
+        if not isinstance(token, str):
+            raise AipError("CLIENT.INVALID_TOKEN", "Compatibility reads require an authenticated token")
+        if (not all(type(pin) is str and _FINGERPRINT.fullmatch(pin) for pin in (contract_fingerprint, server_fingerprint, server_facts_digest))
+                or contract_fingerprint == server_fingerprint or id_wire not in ("decimal-string-v13", "safe-number-v13")):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid compatibility selection")
+        self._selected = contract_fingerprint
+        self._wire = id_wire
+        self._identity = {"version": _COMPATIBILITY_VERSION, "serverFingerprint": server_fingerprint,
+                          "serverFactsDigest": server_facts_digest}
+        local = json.loads(_encode_request(operation_descriptors))
+        names = json.loads(_encode_request(allowed_operations))
+        if (type(local) is not dict or type(names) is not list or not 1 <= len(names) <= 128
+                or not all(type(name) is str and 0 < len(name) <= 128 for name in names) or len(set(names)) != len(names)):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid compatibility allowlist")
+        for name in names:
+            descriptor = local.get(name)
+            if (type(descriptor) is not dict or descriptor.get("lifetime") != "sync" or descriptor.get("effect") != "none"
+                    or type(descriptor.get("input")) is not dict or type(descriptor.get("output")) is not dict):
+                raise AipError("WIRE.NOT_EXPOSED", "Not a locally declared synchronous read operation")
+        self._local = local
+        self._allowed = frozenset(names)
+        # Reuse the existing JSON, diagnostic, redirect and bounded transport
+        # code; do not expose this internal client's mutable/write methods.
+        self._client = Client(base_url, token, contract_fingerprint, timeout=timeout,
+                              transport=transport or (lambda url, headers, body, seconds: _urllib_transport(url, headers, body, seconds, strict_success=True)))
+
+    def _post(self, path: str, body: dict) -> dict:
+        if path not in ("/capabilities", "/operation"):
+            raise AipError("WIRE.NOT_EXPOSED", "Compatibility client only supports discovery and synchronous reads")
+        reply = self._client._checked(self._client._post(path, body), expect_contract=True, fingerprint=self._selected)
+        if (reply.get("idWire") != self._wire or type(reply.get("compatibility")) is not dict
+                or _compatibility_canonical(reply["compatibility"]) != _compatibility_canonical(self._identity)):
+            raise AipError("WIRE.CONTRACT_MISMATCH", "Explicit compatibility identity was not matched", _request_id(reply))
+        return reply
+
+    def discover(self) -> dict:
+        reply = self._post("/capabilities", {"compatibility": _COMPATIBILITY_VERSION})
+        operations = reply.get("operations")
+        if (type(operations) is not dict or operations.keys() != self._allowed
+                or any(_compatibility_canonical(descriptor) != _compatibility_canonical(self._local[name]) for name, descriptor in operations.items())):
+            raise AipError("WIRE.CONTRACT_MISMATCH", "Compatibility operation catalog differs from explicit local allowlist", _request_id(reply))
+        return copy.deepcopy(reply)
+
+    def operation(self, name: str, input: dict) -> Any:
+        if type(name) is not str or name not in self._allowed:
+            raise AipError("WIRE.NOT_EXPOSED", "Operation is outside compatibility allowlist")
+        snapshot = json.loads(_encode_request(input))
+        descriptor = self._local[name]
+        declared = descriptor["input"]
+        if (type(snapshot) is not dict or snapshot.keys() != declared.keys()
+                or not all(_operation_scalar(snapshot[field], kind, self._wire) for field, kind in declared.items())):
+            raise AipError("WIRE.BAD_VALUE", "Operation input does not match the declared contract")
+        self.discover()
+        reply = self._post("/operation", {"operation": name, "input": snapshot})
+        try:
+            return validate_operation_output(reply.get("output"), descriptor["output"], self._wire)
+        except AipError as error:
+            raise AipError(error.code, str(error), _request_id(reply)) from error
+
+
+def connect_compatibility_reads(base_url: str, token: str, contract_fingerprint: str, id_wire: str,
+                                operation_descriptors: dict, **options: Any) -> CompatibilityReadClient:
+    """Opt in explicitly using the local generated/catalog descriptor and operator peer pins."""
+    return CompatibilityReadClient(base_url, token, contract_fingerprint, id_wire, operation_descriptors, **options)

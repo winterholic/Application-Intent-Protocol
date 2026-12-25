@@ -379,7 +379,7 @@ async function fetchWithSignal(fetcher: typeof fetch, url: string, init: Request
   });
 }
 
-async function readJsonBounded(response: Response, limit: number, signal?: AbortSignal): Promise<any> {
+export async function readJsonBounded(response: Response, limit: number, signal?: AbortSignal): Promise<any> {
   if (signal?.aborted) {
     void response.body?.cancel().catch(() => {});
     signal.throwIfAborted();
