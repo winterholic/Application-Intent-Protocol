@@ -1,0 +1,62 @@
+{
+  "role_counts": {
+    "schema/model": 6,
+    "DTO common/imports": 3,
+    "owner/request DTO": 6,
+    "fixture gateway quote DTO": 13,
+    "backend glue synthetic auth": 7,
+    "backend glue imports": 2,
+    "measurement marker": 4,
+    "backend glue transaction/error": 19,
+    "measurement markers": 6,
+    "business policy/data": 46,
+    "fixture-only late failure branch": 1,
+    "backend glue": 12,
+    "fixture hook import": 1,
+    "business orchestration": 5,
+    "fixture hook call": 1,
+    "fixture-only gateway route": 3,
+    "conventional fixture synchronization": 11,
+    "fixture seed/setup": 5,
+    "AIP declared definition": 39,
+    "trusted L4 transport glue": 16,
+    "trusted L4 quote/bundle logic": 5,
+    "trusted L4 transport/input glue": 10,
+    "trusted L4 auth/quote logic": 9,
+    "AIP fixture synchronization": 6
+  },
+  "explicit_dto_fields": {
+    "Strict": [],
+    "RequestIn": [
+      "owner",
+      "stock",
+      "qty"
+    ],
+    "CheckoutIn": [
+      "request"
+    ],
+    "QuoteIn": [
+      "request",
+      "owner",
+      "stock",
+      "qty",
+      "unitQuote",
+      "quoteTotal",
+      "expectedAvailable",
+      "expectedRevision"
+    ],
+    "BundleIn": [
+      "key",
+      "quote",
+      "late"
+    ]
+  },
+  "duplicate_explicit_field_declarations_beyond_first": {
+    "owner": 1,
+    "stock": 1,
+    "qty": 1,
+    "request": 1
+  },
+  "duplicate_count_total": 4,
+  "notes": "No generated bindings, test harness, seed or oracle counted as app business; fixture-only DTO and route separately identified. DTO repeated fields are not necessarily redundant. Native adapter field lists/maps are not explicit DTO classes; not an inferred zero equivalent duplicate count."
+}

@@ -1,0 +1,35 @@
+file,start_line,end_line,role,nonblank,sha256
+schema.sql,1,6,schema/model,6,2619dd6377b3a71d2fda84e2b0fdaf3fdf34677fb0a966142356796143e00e7b
+dto.py,1,3,DTO common/imports,3,1495b72f08152e8d2d9d98028a99e4331ad5db70934b21272df33e5c84490407
+dto.py,4,9,owner/request DTO,6,1495b72f08152e8d2d9d98028a99e4331ad5db70934b21272df33e5c84490407
+dto.py,10,22,fixture gateway quote DTO,13,1495b72f08152e8d2d9d98028a99e4331ad5db70934b21272df33e5c84490407
+auth.py,1,7,backend glue synthetic auth,7,255dc5244f776ca9ccf33eb391001315794b2d1db255828737e433bf11fd8c11
+store.py,1,2,backend glue imports,2,5643acdb9420f7cfa663964ac2327a4a29d9d0cd61cc06f33a894de872c5a4f6
+store.py,3,3,measurement marker,1,5643acdb9420f7cfa663964ac2327a4a29d9d0cd61cc06f33a894de872c5a4f6
+store.py,4,22,backend glue transaction/error,19,5643acdb9420f7cfa663964ac2327a4a29d9d0cd61cc06f33a894de872c5a4f6
+store.py,23,24,measurement markers,2,5643acdb9420f7cfa663964ac2327a4a29d9d0cd61cc06f33a894de872c5a4f6
+store.py,25,67,business policy/data,43,5643acdb9420f7cfa663964ac2327a4a29d9d0cd61cc06f33a894de872c5a4f6
+store.py,68,68,fixture-only late failure branch,1,5643acdb9420f7cfa663964ac2327a4a29d9d0cd61cc06f33a894de872c5a4f6
+store.py,69,71,business policy/data,3,5643acdb9420f7cfa663964ac2327a4a29d9d0cd61cc06f33a894de872c5a4f6
+store.py,72,72,measurement marker,1,5643acdb9420f7cfa663964ac2327a4a29d9d0cd61cc06f33a894de872c5a4f6
+app.py,1,1,measurement marker,1,fb465c73f052f65cbd4544698d31cc871d01b8df39e3296caaae87a76dd7d350
+app.py,2,6,backend glue,5,fb465c73f052f65cbd4544698d31cc871d01b8df39e3296caaae87a76dd7d350
+app.py,7,7,fixture hook import,1,fb465c73f052f65cbd4544698d31cc871d01b8df39e3296caaae87a76dd7d350
+app.py,8,14,backend glue,7,fb465c73f052f65cbd4544698d31cc871d01b8df39e3296caaae87a76dd7d350
+app.py,15,16,measurement markers,2,fb465c73f052f65cbd4544698d31cc871d01b8df39e3296caaae87a76dd7d350
+app.py,17,19,business orchestration,3,fb465c73f052f65cbd4544698d31cc871d01b8df39e3296caaae87a76dd7d350
+app.py,20,20,fixture hook call,1,fb465c73f052f65cbd4544698d31cc871d01b8df39e3296caaae87a76dd7d350
+app.py,21,22,business orchestration,2,fb465c73f052f65cbd4544698d31cc871d01b8df39e3296caaae87a76dd7d350
+app.py,23,24,measurement markers,2,fb465c73f052f65cbd4544698d31cc871d01b8df39e3296caaae87a76dd7d350
+app.py,25,27,fixture-only gateway route,3,fb465c73f052f65cbd4544698d31cc871d01b8df39e3296caaae87a76dd7d350
+app.py,28,28,measurement marker,1,fb465c73f052f65cbd4544698d31cc871d01b8df39e3296caaae87a76dd7d350
+test_hook.py,1,11,conventional fixture synchronization,11,0a1fefa9d632b919b0c82eaae5ef423e59ab4f389f6151202342fc9141ceec36
+seed.py,1,5,fixture seed/setup,5,235601b8f469b8d63b53f20935bb5e2df1be264f4a293f8511b4b406f7242161
+native/fixture.aip,1,39,AIP declared definition,39,3dbaa1140ff82229b16496816498a396ebbec53b2a7a4165e1c51b99d03bc90b
+native/adapter.py,1,13,trusted L4 transport glue,13,d3eae2dc6bbb47256d0add76fbe048261e545545999f3a3b020ba1d7a1ddcb2d
+native/adapter.py,14,16,trusted L4 quote/bundle logic,3,d3eae2dc6bbb47256d0add76fbe048261e545545999f3a3b020ba1d7a1ddcb2d
+native/adapter.py,17,26,trusted L4 transport/input glue,10,d3eae2dc6bbb47256d0add76fbe048261e545545999f3a3b020ba1d7a1ddcb2d
+native/adapter.py,27,35,trusted L4 auth/quote logic,9,d3eae2dc6bbb47256d0add76fbe048261e545545999f3a3b020ba1d7a1ddcb2d
+native/adapter.py,36,41,AIP fixture synchronization,6,d3eae2dc6bbb47256d0add76fbe048261e545545999f3a3b020ba1d7a1ddcb2d
+native/adapter.py,42,43,trusted L4 quote/bundle logic,2,d3eae2dc6bbb47256d0add76fbe048261e545545999f3a3b020ba1d7a1ddcb2d
+native/adapter.py,44,46,trusted L4 transport glue,3,d3eae2dc6bbb47256d0add76fbe048261e545545999f3a3b020ba1d7a1ddcb2d
