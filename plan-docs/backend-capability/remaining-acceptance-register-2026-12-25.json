@@ -1,24 +1,24 @@
 {
   "schemaVersion": 1,
-  "reviewedMain": "1ba871935fb76c5f84251dd4b70088c0cdaf63eb",
-  "canonicalWbsBlob": "f6099e7d202dabdd82e32f7f79765c39dcd212b3",
+  "reviewedMain": "40340a92e0391e37e1646d933d54936e89b1a39e",
+  "canonicalWbsBlob": "75149600a1f384e17d096942402304c63c596fec",
   "canonicalWbsPath": "framework-completeness-checklist-2026-12-06.md",
   "counts": {
-    "done": 65,
-    "inProgress": 57,
+    "done": 67,
+    "inProgress": 55,
     "blockedDecision": 4,
     "total": 126,
     "release": "RELEASE_BLOCKED"
   },
   "dependencyCounts": {
-    "MANAGED_RUNTIME": 51,
-    "NATIVE_TEST": 10,
-    "IMPLEMENTATION": 30,
-    "REAL_ADAPTER": 22,
+    "MANAGED_RUNTIME": 50,
+    "NATIVE_TEST": 9,
+    "IMPLEMENTATION": 28,
+    "REAL_ADAPTER": 21,
     "HUMAN": 3,
     "DECISION": 4
   },
-  "notes": "Dependencies overlap. A missing implementation is work to do, not an environment block. This register is not completion, support or release approval. Exact WBS remains authoritative. Scoped refresh after OPS-08 sample acceptance; original scopes and dependency tags retained apart from removing the completed row; selected reference evidence updated.",
+  "notes": "Dependencies overlap. A missing implementation is work to do, not an environment block. This register is not completion, support or release approval. Exact WBS remains authoritative. Scoped refresh after OPS-08 sample acceptance; original scopes and dependency tags retained apart from removing the completed row; selected reference evidence updated. Scoped APP01/APP03 representative acceptance reconciled; removed these two completed rows while retaining separate product/provider/managed gates in their original rows.",
   "tasks": {
     "G-02": {
       "title": "오늘 안정화 10묶음 검증",
@@ -642,19 +642,6 @@
       "verifiedBoundary": "AI-side installed example execution; human walkthrough not done.",
       "nextEvidence": "Independent human fresh setup/run plus stale examples with supported managed templates; no routine intermediate approval."
     },
-    "APP-01": {
-      "title": "커뮤니티/Merrivoo 유형",
-      "priority": "P1",
-      "officialStatus": "IN_PROGRESS",
-      "originalScope": "CRUD·댓글·좋아요·북마크·랭킹·공개 권한·삭제·검색.",
-      "originalAcceptance": "기존 동작과 DB/권한/오류 비교; 앱별 L4 코드와 우회 수 기록.",
-      "dependencies": [
-        "IMPLEMENTATION",
-        "NATIVE_TEST"
-      ],
-      "verifiedBoundary": "Actual original domain67/67, literal PG replay/delete28+120, native dynamic ticket62+54, original guest helper48+38 and community/ranking/bookmark.",
-      "nextEvidence": "Actual original-domain calculated values and native CAS/read-back, full original handler/auth/DB/privacy/error parity, L4/escape inventory."
-    },
     "APP-02": {
       "title": "FaceReview 유형",
       "priority": "P1",
@@ -668,20 +655,6 @@
       ],
       "verifiedBoundary": "Actual native comments/profile/rank/admin and exact L4 ranking comparator.",
       "nextEvidence": "Actual source signup/provider, personalized managed recommendations and original synthetic MySQL migration/authorization parity."
-    },
-    "APP-03": {
-      "title": "전자상거래",
-      "priority": "P1",
-      "officialStatus": "IN_PROGRESS",
-      "originalScope": "주문/재고/결제/webhook/환불/정산/통계.",
-      "originalAcceptance": "동시 구매·중복 결제·보상 실패·결과 불명 비교.",
-      "dependencies": [
-        "IMPLEMENTATION",
-        "REAL_ADAPTER",
-        "MANAGED_RUNTIME"
-      ],
-      "verifiedBoundary": "Actual synthetic checkout/callback/stock/compensation and direct stats; native quote arithmetic refusal.",
-      "nextEvidence": "Supported secure multiline checkout and provider-bound payment/unknown/refund/settlement with real managed Storefront and SQL oracle."
     },
     "APP-04": {
       "title": "업무 승인·멀티테넌트 SaaS",

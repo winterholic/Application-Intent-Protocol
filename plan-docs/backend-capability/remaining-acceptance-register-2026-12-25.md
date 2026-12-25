@@ -1,15 +1,15 @@
 # Remaining acceptance register — 2026-12-25
 
-Exact reviewed main 1ba871935fb76c5f84251dd4b70088c0cdaf63eb, canonical WBS blob f6099e7d202dabdd82e32f7f79765c39dcd212b3. The [existing checklist](framework-completeness-checklist-2026-12-06.md) remains authoritative: **65/126 DONE (51.59%), 57 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**. This companion register does not change any score, support classification or release decision. All 61 remaining original rows are preserved in the [machine-readable map](remaining-acceptance-register-2026-12-25.json), keyed by original task ID with scope, acceptance, concrete boundary and next proof.
+Exact reviewed main 40340a92e0391e37e1646d933d54936e89b1a39e, canonical WBS blob 75149600a1f384e17d096942402304c63c596fec. The [existing checklist](framework-completeness-checklist-2026-12-06.md) remains authoritative: **67/126 DONE (53.17%), 55 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**. This companion register does not change any score, support classification or release decision. All 59 remaining original rows are preserved in the [machine-readable map](remaining-acceptance-register-2026-12-25.json), keyed by original task ID with scope, acceptance, concrete boundary and next proof.
 
 ## What is actually needed next
 
 Dependency tags overlap; a row needing a managed-runtime test may also require implementation. Counts are not exclusive blockers or estimates of work completed. In particular, missing implementation means work remains, not that the owner must intervene.
 
-- **supported managed runtime**: 51 rows.
-- **distinct native/operational test**: 10 rows.
-- **product contract/implementation**: 30 rows.
-- **real authorized provider/adapter/device**: 22 rows.
+- **supported managed runtime**: 50 rows.
+- **distinct native/operational test**: 9 rows.
+- **product contract/implementation**: 28 rows.
+- **real authorized provider/adapter/device**: 21 rows.
 - **human/meter/review**: 3 rows.
 - **original policy decision**: 4 rows.
 
@@ -70,9 +70,7 @@ Dependency tags overlap; a row needing a managed-runtime test may also require i
 | DX-02 | 머신 판독 가능한 계약 | product contract/implementation; supported managed runtime; distinct native/operational test | Offline direct projection32+22 and current native error/auth; existing operation metadata. | Full reviewed public grammar/constraints/effect/lifetime/availability/auth and live CLI/HTTP/TS/Python parity. |
 | DX-07 | AI 작성·수정 루프 | human/meter/review | Two actual agent arms and success/edit counts, metered tokens unavailable. | Actual comparable measured token usage alongside task success/correction count, not estimated token metrics. |
 | DX-08 | 시작 템플릿·문서 | human/meter/review; supported managed runtime | AI-side installed example execution; human walkthrough not done. | Independent human fresh setup/run plus stale examples with supported managed templates; no routine intermediate approval. |
-| APP-01 | 커뮤니티/Merrivoo 유형 | product contract/implementation; distinct native/operational test | Actual original domain67/67, literal PG replay/delete28+120, native dynamic ticket62+54, original guest helper48+38 and community/ranking/bookmark. | Actual original-domain calculated values and native CAS/read-back, full original handler/auth/DB/privacy/error parity, L4/escape inventory. |
 | APP-02 | FaceReview 유형 | product contract/implementation; real authorized provider/adapter/device; supported managed runtime | Actual native comments/profile/rank/admin and exact L4 ranking comparator. | Actual source signup/provider, personalized managed recommendations and original synthetic MySQL migration/authorization parity. |
-| APP-03 | 전자상거래 | product contract/implementation; real authorized provider/adapter/device; supported managed runtime | Actual synthetic checkout/callback/stock/compensation and direct stats; native quote arithmetic refusal. | Supported secure multiline checkout and provider-bound payment/unknown/refund/settlement with real managed Storefront and SQL oracle. |
 | APP-04 | 업무 승인·멀티테넌트 SaaS | product contract/implementation; supported managed runtime; real authorized provider/adapter/device | Actual explicit invite/role/org/plan/usage and direct durable approval restart. | Long managed approval wait/recheck, real authorized delivery/opaque lifecycle and subscription/billing comparison; no auto tenant assumption. |
 | APP-05 | Stock-gosu 유형 | supported managed runtime; real authorized provider/adapter/device; distinct native/operational test | Actual synthetic collector atomic bundle/checkpoint/retry/dedup/budget and direct UTC report oracle. | Supported scheduled job retry/dedup/cost, actual approved data source/scope and representative large query latency. |
 | APP-06 | 따까리 유형 | product contract/implementation; supported managed runtime; real authorized provider/adapter/device | Actual native Store persistence, RAG and synthetic L4 observed stream. | Real managed model/stream and full app task/session/file/external API lifecycle with actual provider cost, no false evidence. |
