@@ -318,6 +318,10 @@ pub(crate) async fn listen_with_fingerprint(
                         io::ErrorKind::InvalidInput,
                         format!("stored data keys are wrapped under key ids this deployment's key source does not supply: {}", ids.join(", ")),
                     ),
+                    BoundaryError::WrongKeks(ids) => io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("stored data keys wrapped under these key ids do not unwrap with the supplied key material: {}", ids.join(", ")),
+                    ),
                     BoundaryError::NotProvisioned => io::Error::new(io::ErrorKind::InvalidInput, "encryption metadata tables are missing"),
                     _ => io::Error::other("encryption readiness check failed"),
                 }

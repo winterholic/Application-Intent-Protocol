@@ -449,6 +449,31 @@ impl DekStore {
         key.open(&self.cell_context(scope, location), frame).map_err(|_| Error::Corrupted)
     }
 
+    /// Startup probe: unwraps one stored data key per wrapping KEK id and returns the KEK ids whose key did not unwrap. A key source
+    /// that supplies the right id with the wrong key material (a restore next to a different KEK, a typo in a rotated key) is found
+    /// here, before any request, instead of as a corrupted read.
+    pub async fn probe_keys(&self, client: &impl GenericClient, provider: &dyn KekProvider) -> Result<Vec<String>, Error> {
+        let rows = client
+            .query(
+                &format!(
+                    "SELECT DISTINCT ON (kek_id) scope_kind,scope_id,dek_id,version,kek_id,wrapped_dek FROM {}.aip_encryption_deks WHERE state IN ('ACTIVE','READABLE') ORDER BY kek_id, version DESC",
+                    self.infra
+                ),
+                &[],
+            )
+            .await?;
+        let mut failed = Vec::new();
+        for row in rows {
+            let (kind, id): (String, String) = (row.try_get("scope_kind")?, row.try_get("scope_id")?);
+            let scope = resolve_scope(&kind, &id)?;
+            let dek = Dek::from_row(row)?;
+            if self.unwrap_key(&scope, &dek, provider).await.is_err() {
+                failed.push(dek.wrapped.kek_id.clone());
+            }
+        }
+        Ok(failed)
+    }
+
     /// Start a new data-key generation, leaving the previous key READABLE for durable rekey.
     /// Takes an exclusive scope fence, waiting for all current writers, then increments epoch
     /// and version atomically with the ACTIVE switch. This does not retire keys or claim rekey

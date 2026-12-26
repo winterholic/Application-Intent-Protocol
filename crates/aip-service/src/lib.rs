@@ -1328,6 +1328,29 @@ fn encryption_boundary(
         .map_err(|(code, message)| error(code, &message))
 }
 
+/// Before the listener binds: every KEK id that wraps a stored data key must be supplied, with the right key material. A restore next
+/// to the wrong or an absent key source stops here with the key ids (labels, not secrets) instead of failing request by request.
+/// A database without the encryption tables yet is left to the listener, which installs or rejects them itself.
+async fn verify_encryption_ready(db_url: &str, boundary: &aip_execution::encryption_boundary::EncryptionBoundary) -> Result<(), Value> {
+    use aip_execution::encryption_boundary::BoundaryError;
+    let db = tokio::time::timeout(std::time::Duration::from_secs(5), spike_v2_read::connect_owned_with_url(db_url))
+        .await
+        .map_err(|_| error("DB_CONNECT", "DB 연결 기한 초과"))?
+        .map_err(|_| error("DB_CONNECT", "DB 연결 실패"))?;
+    match boundary.verify_ready(&db).await {
+        Ok(()) | Err(BoundaryError::NotProvisioned) => Ok(()),
+        Err(BoundaryError::MissingKeks(ids)) => Err(error(
+            "ENCRYPTION_KEY_MISSING",
+            &format!("저장된 데이터 키를 감싼 KEK({})가 키 출처에 없음. 백업 복원은 키 출처도 함께 복원해야 함", ids.join(", ")),
+        )),
+        Err(BoundaryError::WrongKeks(ids)) => Err(error(
+            "ENCRYPTION_KEY_MISMATCH",
+            &format!("KEK({}) 식별자는 있으나 키 값으로 저장된 데이터 키를 열 수 없음", ids.join(", ")),
+        )),
+        Err(_) => Err(error("ENCRYPTION_READINESS_FAILED", "암호화 준비 상태를 확인하지 못함(DB 연결과 권한 확인)")),
+    }
+}
+
 /// `init`/`migrate` of a deployment with encrypted fields: refuse an incomplete configuration, prove the key source loads, then let
 /// the migration library accept the facts. Returns the provider so the caller can create the first data key.
 fn allow_encrypted_migration(config: &Config, facts: &Value) -> Result<Option<aip_crypto::provider::LocalProvider>, Value> {
@@ -3565,6 +3588,9 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     }
     let mut facts = load(file, false)?.output.execution;
     let boundary = encryption_boundary(&config, &facts, &database_url(&config)?)?;
+    if let Some(boundary) = &boundary {
+        verify_encryption_ready(&database_url(&config)?, boundary).await?;
+    }
     if boundary.is_some() {
         // The boundary exists, so the deployment fence of the migration library no longer needs to refuse its encrypted facts.
         aip_migrate::allow_encrypted_facts();

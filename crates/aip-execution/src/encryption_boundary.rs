@@ -27,6 +27,8 @@ pub enum BoundaryError {
     NotProvisioned,
     /// Stored data keys name KEKs the key source no longer supplies.
     MissingKeks(Vec<String>),
+    /// Stored data keys wrapped under these KEK ids do not unwrap with the supplied key material.
+    WrongKeks(Vec<String>),
     Database,
 }
 
@@ -113,6 +115,10 @@ impl EncryptionBoundary {
         let missing: Vec<String> = rows.iter().map(|row| row.get::<_, String>(0)).filter(|id| !self.provider.has_key(id)).collect();
         if !missing.is_empty() {
             return Err(BoundaryError::MissingKeks(missing));
+        }
+        let wrong = self.store.probe_keys(db, self.provider.as_ref()).await.map_err(|_| BoundaryError::Database)?;
+        if !wrong.is_empty() {
+            return Err(BoundaryError::WrongKeks(wrong));
         }
         Ok(())
     }
