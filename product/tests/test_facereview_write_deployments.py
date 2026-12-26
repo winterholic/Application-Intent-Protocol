@@ -41,8 +41,24 @@ def needs_write_flag(rs_source: str, script_source_of) -> bool:
     return any(script_tags_write(script_source_of(name)) for name in invoked_scripts(rs_source))
 
 
+# Suites built on the shared MySQL worker harness inherit the harness's worker
+# config, so the flag is checked once in the harness rather than per file.
+HARNESS_DIR = "mysql_worker_harness"
+HARNESS_USE = re.compile(r"\bmod\s+mysql_worker_harness\b|\bmysql_worker_harness::")
+
+
 def has_write_flag(rs_source: str) -> bool:
     return FLAG_TRUE.search(rs_source) is not None
+
+
+def harness_has_write_flag() -> bool:
+    return has_write_flag((TESTS_DIR / HARNESS_DIR / "mod.rs").read_text())
+
+
+def deployment_has_write_flag(rs_source: str) -> bool:
+    if has_write_flag(rs_source):
+        return True
+    return HARNESS_USE.search(rs_source) is not None and harness_has_write_flag()
 
 
 def read_script(name: str) -> str:
@@ -86,11 +102,16 @@ class WriteDeploymentAuditTest(unittest.TestCase):
                 self.assertTrue((SCRIPTS_DIR / name).is_file(), f"{path.name} invokes missing {name}")
             if path.name in PINNED_WRITE_DEPLOYMENTS or needs_write_flag(source, read_script):
                 checked.append(path.name)
-                if not has_write_flag(source):
+                if not deployment_has_write_flag(source):
                     failures.append(path.name)
         self.assertIn("mysql_facereview_auth.rs", checked)
         self.assertIn("mysql_worker_write_e2e.rs", checked)
         self.assertEqual(failures, [], f"write-serving deployments without enable_writes: {failures}")
+
+    def test_harness_inheritance_requires_the_harness_flag(self):
+        self.assertTrue(harness_has_write_flag())
+        self.assertTrue(deployment_has_write_flag("mod mysql_worker_harness;\n"))
+        self.assertFalse(deployment_has_write_flag("fn main() {}\n"))
 
     def test_guard_detects_the_original_auth_omission(self):
         auth = (TESTS_DIR / "mysql_facereview_auth.rs").read_text()
