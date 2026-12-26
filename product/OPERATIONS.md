@@ -418,6 +418,8 @@ CI 시간 안에서 도는 시험 둘이 서비스의 부하·복원 성질을 �
 
 `AIP_SOAK_SECONDS`(기본 20, 최대 300)와 `AIP_SOAK_LANES`로 길이를 조절한다. 오래 도는 수동 측정은 `ops09_mixed_soak.rs`(`-- --ignored`)다.
 
+수 시간 soak는 `.github/workflows/long-soak.yml`(수동 dispatch 전용)이 `product/tools/long-soak/soak.mjs`로 실행한다. PostgreSQL 17 job과 MySQL 8.4 job이 병렬로 돌고, 각각 Node worker deployment(인스턴스 둘, 하나는 재시작 대상)와 Python worker deployment(인스턴스 하나)를 실제 `aip service serve`로 띄워 읽기, key가 있는 쓰기, bundle, durable job(count, hold, 생성+이벤트), 이벤트 읽기를 섞어 보낸다. 5분마다 worker SIGKILL, DB 연결 강제 종료, 인스턴스 재시작(SIGTERM과 프로세스 그룹 SIGKILL), toxiproxy 분리(blackhole, reset, 닫힘)를 번갈아 주입하고, 1분마다 RSS, fd, DB 연결, 큐 깊이, 지연, 오류 코드별 횟수를 `metrics.jsonl`로 남긴다. 끝나면 새는 프로세스·fd·연결, 재시작하지 않는 인스턴스의 메모리 증가, 예상 밖 오류 코드, 지연 상한, 모든 job의 단일 정산과 효과·이벤트의 정확히 한 번(DB 장부 대조)을 단정한다. `mode: self-test`는 5분짜리 하네스 검증이고, 판정 로직은 `product/tests/long-soak-lib.test.mjs`가 음성 통제(누수, 중복 효과, 예상 밖 코드가 각각 실패해야 함)까지 시험한다. 한 deployment는 worker 언어가 하나이다. 구현 digest가 언어를 묶으므로 다른 언어 인스턴스가 받은 job은 `WIRE.IMPLEMENTATION_CHANGED`로 끝나는 것이 설계이다.
+
 ## 요청·operation·job metrics
 
 `{"metrics":{"token_env":"AIP_METRICS_TOKEN"}}`을 설정하면 `GET /metrics`가 Prometheus text 형식(0.0.4)으로 열린다. 설정이 없으면 이 경로는 없는 경로와 같다. scrape는 그 환경 변수 값을 `Authorization: Bearer`로 보내야 하며, 값은 공백 없는 ASCII 32~256자여야 시작된다. 별도 무거운 exporter 라이브러리 없이 표준 HTTP 계측으로 동작한다.
