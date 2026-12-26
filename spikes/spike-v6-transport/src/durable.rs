@@ -1428,6 +1428,65 @@ fn export_job_execution_span(
     }
 }
 
+/// Host capability kinds a worker can request. Anything else is reported as `other`, so a worker cannot mint span names.
+const EFFECT_SPAN_KINDS: [&str; 8] = ["read", "aggregate", "apply", "create", "messages", "files", "events", "http"];
+
+/// One managed effect of a running job step as an OTLP child span of that step.
+///
+/// Bounded on purpose: the kind comes from a fixed list, the capability name is included only when the definition declared it,
+/// and the idempotency key, the input, results and provider error text are never attached. Failure is the stable AIP code.
+fn effect_span_data(
+    context: &aip_execution::trace_context::TraceContext,
+    run_id: &str,
+    op: &str,
+    declared_name: Option<&str>,
+    depth: usize,
+    failure: Option<&str>,
+    started: std::time::Instant,
+) -> crate::otlp::SpanData {
+    let kind = EFFECT_SPAN_KINDS.iter().find(|known| **known == op).copied().unwrap_or("other");
+    let end_time_nanos = crate::otlp::now_nanos();
+    let duration_nanos = (started.elapsed().as_nanos() as u64).min(end_time_nanos);
+    let mut attributes = vec![
+        ("job.id".to_string(), serde_json::Value::String(run_id.to_owned())),
+        ("job.depth".to_string(), serde_json::json!(depth)),
+        ("aip.effect.kind".to_string(), serde_json::Value::String(kind.to_owned())),
+    ];
+    if let Some(name) = declared_name.filter(|_| kind != "other") {
+        attributes.push(("aip.effect.name".to_string(), serde_json::Value::String(name.to_owned())));
+    }
+    if let Some(code) = failure {
+        attributes.push(("aip.code".to_string(), serde_json::Value::String(code.to_owned())));
+    }
+    crate::otlp::SpanData {
+        trace_id: context.trace_id().to_string(),
+        span_id: crate::otlp::random_span_id(),
+        parent_span_id: context.span_id().or_else(|| context.parent_span_id()).map(str::to_owned),
+        name: format!("EFFECT {kind}"),
+        kind: 1,
+        start_time_nanos: end_time_nanos.saturating_sub(duration_nanos),
+        end_time_nanos,
+        attributes,
+        status_code: if failure.is_some() { crate::otlp::SpanStatusCode::Error } else { crate::otlp::SpanStatusCode::Ok },
+        status_message: failure.map(ToString::to_string),
+    }
+}
+
+fn export_effect_span(
+    rt: &Runtime,
+    lease: &Lease,
+    op: &str,
+    declared_name: Option<&str>,
+    depth: usize,
+    failure: Option<&str>,
+    started: std::time::Instant,
+) {
+    if let Some(otlp) = &rt.infrastructure.otlp_exporter {
+        let context = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
+        otlp.export_span(effect_span_data(&context, &lease.run_id.to_string(), op, declared_name, depth, failure, started));
+    }
+}
+
 async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease: Lease) {
     let started = std::time::Instant::now();
     let Ok(store) = schema(&rt).and_then(|s| Store::new(s).map_err(store_error)) else { return };
@@ -1980,7 +2039,16 @@ impl spike_v4_worker::JobHost for Host {
         name: &'a str,
         input: &'a Value,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = std::result::Result<Value, Reject>> + Send + 'a>> {
-        Box::pin(async move { self.dispatch(op, name, input).await.map_err(|code| Reject { code, msg: "managed capability 호출 거부".into() }) })
+        Box::pin(async move {
+            let started = std::time::Instant::now();
+            let result = self.dispatch(op, name, input).await;
+            // A nested job step is exported as its own job span; every other managed effect becomes a child span of the active step.
+            if op != "jobs" {
+                let declared = self.capabilities.contains(&spike_v4_worker::job_capability(op, name));
+                export_effect_span(&self.rt, &self.lease, op, declared.then_some(name), self.depth, result.as_ref().err().copied(), started);
+            }
+            result.map_err(|code| Reject { code, msg: "managed capability 호출 거부".into() })
+        })
     }
     fn job(&self) -> Value {
         json!({"id": self.lease.run_id.to_string(), "attempt": self.lease.attempt})
@@ -2684,6 +2752,27 @@ async fn data_read(
 #[cfg(test)]
 mod safety_tests {
     use super::*;
+
+    #[test]
+    fn effect_spans_are_children_of_the_active_step_and_carry_only_bounded_labels() {
+        let step = aip_execution::trace_context::TraceContext::from_trace_id("4bf92f3577b34da6a3ce929d0e0e4738").with_span_id("00f067aa0ba902b7");
+        let started = std::time::Instant::now();
+        let ok = effect_span_data(&step, "run-1", "files", Some("reports"), 0, None, started);
+        assert_eq!((ok.name.as_str(), ok.trace_id.as_str()), ("EFFECT files", "4bf92f3577b34da6a3ce929d0e0e4738"));
+        assert_eq!(ok.parent_span_id.as_deref(), Some("00f067aa0ba902b7"));
+        assert_ne!(Some(ok.span_id.as_str()), step.span_id());
+        assert_eq!(ok.status_code, crate::otlp::SpanStatusCode::Ok);
+        assert!(ok.attributes.iter().any(|(k, v)| k == "aip.effect.name" && v == "reports"));
+        // A worker-chosen kind or an undeclared name never becomes a span name or label.
+        let rogue =
+            effect_span_data(&step, "run-1", "pii-9f3a@example.test", Some("pii-9f3a@example.test"), 1, Some("WIRE.ACCESS_NOT_DECLARED"), started);
+        assert_eq!(rogue.name, "EFFECT other");
+        assert_eq!(rogue.status_code, crate::otlp::SpanStatusCode::Error);
+        assert_eq!(rogue.status_message.as_deref(), Some("WIRE.ACCESS_NOT_DECLARED"));
+        assert!(!serde_json::to_string(&rogue.attributes).unwrap().contains("pii-9f3a"), "{:?}", rogue.attributes);
+        let undeclared = effect_span_data(&step, "run-1", "http", None, 0, Some("WIRE.ACCESS_NOT_DECLARED"), started);
+        assert!(undeclared.attributes.iter().all(|(k, _)| k != "aip.effect.name"));
+    }
 
     #[test]
     fn unsealed_job_writes_cannot_reach_encrypted_resource_or_effect_target() {

@@ -989,3 +989,95 @@ async fn mock_collector_reassembles_a_fragmented_json_body() {
     assert!(response.starts_with(b"HTTP/1.1 200"));
     assert_eq!(collector.received_traces.lock().unwrap().len(), 1);
 }
+
+/// OPS-07: the managed effects a worker performs inside a job (file put, event publish) appear in the same trace as children of that job's
+/// span, next to the nested step, so a failed or slow effect is attributable to one request and one job run. Labels stay bounded: no
+/// idempotency key, file name, event name, payload or caller text reaches the collector.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn managed_effects_of_a_job_are_child_spans_without_payload_or_key_labels() {
+    let _gate = SCHEMA_GATE.lock().await;
+    for (label, lang, trace_id) in
+        [("node", WorkerLang::Node, "4bf92f3577b34da6a3ce929d0e0e4750"), ("python", WorkerLang::Python, "4bf92f3577b34da6a3ce929d0e0e4751")]
+    {
+        let collector = MockCollector::start().await;
+        let schema = format!("aip_otlp_job_{}", std::process::id());
+        let _cleanup = DropSchema(schema.clone());
+        sqlgen::set_schema(&schema);
+        let facts = load_str(include_str!("fixtures/jobs.aip"), Form::A).unwrap().execution;
+        aip_migrate::init(aip_test_support::test_database_url!(), &schema, &facts).await.unwrap();
+        let db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+        db.batch_execute(&format!(
+            "INSERT INTO {schema}.aip_actors VALUES(1); INSERT INTO {schema}.aip_principals(issuer,subject,actor_id) VALUES('test','owner',1)"
+        ))
+        .await
+        .unwrap();
+        let iat: i64 = db.query_one("SELECT floor(extract(epoch from clock_timestamp()))::bigint", &[]).await.unwrap().get(0);
+        let fingerprint = spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, IdWire::DecimalString);
+        let server = listen_with_infrastructure(
+            facts.clone(),
+            IdWire::DecimalString,
+            "127.0.0.1:0".parse().unwrap(),
+            aip_test_support::test_database_url!().into(),
+            Some(ReadExtensions { lang, dir: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/jobs").into() }),
+            ServerOptions::default(),
+            false,
+            Arc::new(DbAuth { schema: schema.clone(), iat }),
+            Some(DeploymentFence::new(schema.clone(), spike_v1_fixture::digest(&facts)).unwrap()),
+            None,
+            false,
+            Infrastructure {
+                otlp: Some(OtlpConfig { endpoint: format!("http://{}", collector.addr), headers: HashMap::new(), timeout_ms: 3000 }),
+                ..Infrastructure::default()
+            },
+        )
+        .await
+        .unwrap();
+        let caller_span = "00f067aa0ba902b7";
+        let traceparent = format!("00-{trace_id}-{caller_span}-01");
+        let submitted = call(
+            server.address,
+            "/jobs/enqueue",
+            &fingerprint,
+            &[("traceparent", &traceparent)],
+            json!({"operation":"report","input":{"text":"EFFECT_PAYLOAD_CANARY"},"key":"effect-trace-key-canary","delayMs":0}),
+        )
+        .await;
+        assert_eq!(submitted["ok"], true, "{label}: {submitted}");
+        let job_id = submitted["run"]["id"].as_str().unwrap();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            let status = call(server.address, "/jobs/status", &fingerprint, &[], json!({"id":job_id})).await;
+            if status["run"]["state"] == "SUCCEEDED" {
+                break;
+            }
+            assert_ne!(status["run"]["state"], "FAILED", "{label}: {status}");
+            assert!(tokio::time::Instant::now() < deadline, "{label}: {status}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let spans = loop {
+            let spans = spans_of(&collector, trace_id);
+            if ["JOB report", "JOB length", "EFFECT files", "EFFECT events"].iter().all(|name| spans.iter().any(|span| span["name"] == *name)) {
+                break spans;
+            }
+            assert!(tokio::time::Instant::now() < deadline, "{label}: missing effect spans: {spans:?}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        };
+        let find = |name: &str| spans.iter().find(|span| span["name"] == name).unwrap();
+        let attribute = |span: &Value, key: &str| span["attributes"].as_array().unwrap().iter().find(|a| a["key"] == key).map(|a| a["value"].clone());
+        let job = find("JOB report");
+        for (name, bucket) in [("EFFECT files", "reports"), ("EFFECT events", "notifications")] {
+            let effect = find(name);
+            assert_eq!(effect["parentSpanId"], job["spanId"], "{label}: {name} hangs under the job step");
+            assert_eq!(effect["status"]["code"], 1, "{label}: {name}");
+            assert_eq!(attribute(effect, "job.id"), Some(json!({"stringValue": job_id})), "{label}");
+            assert_eq!(attribute(effect, "aip.effect.name"), Some(json!({"stringValue": bucket})), "{label}");
+        }
+        assert_eq!(find("JOB length")["parentSpanId"], job["spanId"], "{label}");
+        let exported = serde_json::to_string(&spans).unwrap();
+        for canary in ["EFFECT_PAYLOAD_CANARY", "effect-trace-key-canary", "report.txt", "report-ready", "report-file"] {
+            assert!(!exported.contains(canary), "{label}: {canary} leaked into exported spans");
+        }
+        server.shutdown().await.unwrap();
+    }
+}
