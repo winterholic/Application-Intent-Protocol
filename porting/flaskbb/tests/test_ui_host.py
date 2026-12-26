@@ -8,11 +8,102 @@ from unittest.mock import Mock
 UI_ROOT = Path(__file__).resolve().parents[1] / "ui"
 sys.path.insert(0, str(UI_ROOT))
 
-from app import create_app  # noqa: E402
+from app import AipError, create_app  # noqa: E402
 import read_tracking  # noqa: E402
 
 
 class UiHostTests(unittest.TestCase):
+    def test_post_delete_uses_native_metadata_for_single_target_and_preserves_guards(self):
+        for first_post, forum_id in ((True, "forum-1"), (False, None)):
+            with self.subTest(first_post=first_post):
+                client_api = Mock()
+                client_api.operation.return_value = {
+                    "topicId": "topic-1", "firstPost": first_post, "forumId": forum_id,
+                }
+                client_api.read.side_effect = lambda query: {
+                    "Post": [{"id": "post-1", "topic": "topic-1"}],
+                    "TopicFirstPost": [{"id": "relation-1"}] if first_post else [],
+                    "Topic": [{"id": "topic-1", "forum": "forum-1"}] if first_post else [],
+                }[query["read"]]
+                client_api.bundle.return_value = {"ok": True}
+                sdk_factory = Mock(return_value=client_api)
+                app = create_app(
+                    {"TESTING": True, "SECRET_KEY": "test-only-secret", "AIP_URL": "http://aip.test"},
+                    sdk_factory=sdk_factory,
+                    sessions={"delete-session": {"access_token": "test-only-token", "csrf_token": "csrf"}},
+                )
+                browser = app.test_client()
+
+                unauthenticated = browser.post("/post/post-1/delete", data={"csrf_token": "csrf"})
+                self.assertEqual(unauthenticated.status_code, 401)
+                sdk_factory.assert_not_called()
+
+                browser.set_cookie("aip_session", "delete-session")
+                csrf_denied = browser.post("/post/post-1/delete", data={"csrf_token": "wrong"})
+                self.assertEqual(csrf_denied.status_code, 403)
+                client_api.operation.assert_not_called()
+                client_api.bundle.assert_not_called()
+
+                response = browser.post("/post/post-1/delete", data={"csrf_token": "csrf"})
+
+                self.assertEqual(response.status_code, 303)
+                client_api.operation.assert_called_once_with("deletePostTarget", {"postId": "post-1"})
+                client_api.read.assert_not_called()
+                expected = {"apply": "Topic.delete", "target": {"ids": ["topic-1"]}} if first_post else {"apply": "Post.delete", "target": {"ids": ["post-1"]}}
+                client_api.bundle.assert_called_once_with([expected], key="flaskbb-delete-post-post-1")
+                self.assertEqual(response.headers["Location"], "/forum/forum-1" if first_post else "/topic/topic-1")
+
+    def test_post_delete_metadata_access_denial_never_runs_bundle(self):
+        client_api = Mock()
+        client_api.operation.side_effect = AipError("WIRE.ACCESS_DENIED")
+        client_api.read.side_effect = lambda query: {
+            "Post": [{"id": "post-1", "topic": "topic-1"}],
+            "TopicFirstPost": [{"id": "relation-1"}],
+            "Topic": [{"id": "topic-1", "forum": "forum-1"}],
+        }[query["read"]]
+        app = create_app(
+            {"TESTING": True, "SECRET_KEY": "test-only-secret", "AIP_URL": "http://aip.test"},
+            sdk_factory=Mock(return_value=client_api),
+            sessions={"delete-session": {"access_token": "test-only-token", "csrf_token": "csrf"}},
+        )
+        browser = app.test_client()
+        browser.set_cookie("aip_session", "delete-session")
+
+        response = browser.post("/post/post-1/delete", data={"csrf_token": "csrf"})
+
+        self.assertEqual(response.status_code, 503)
+        client_api.operation.assert_called_once_with("deletePostTarget", {"postId": "post-1"})
+        client_api.read.assert_not_called()
+        client_api.bundle.assert_not_called()
+
+    def test_post_delete_bundle_access_denial_is_returned_without_success_redirect(self):
+        client_api = Mock()
+        client_api.operation.return_value = {"topicId": "topic-1", "firstPost": True, "forumId": "forum-1"}
+        client_api.read.side_effect = lambda query: {
+            "Post": [{"id": "post-1", "topic": "topic-1"}],
+            "TopicFirstPost": [{"id": "relation-1"}],
+            "Topic": [{"id": "topic-1", "forum": "forum-1"}],
+        }[query["read"]]
+        client_api.bundle.return_value = {"ok": False, "code": "WIRE.ACCESS_DENIED"}
+        app = create_app(
+            {"TESTING": True, "SECRET_KEY": "test-only-secret", "AIP_URL": "http://aip.test"},
+            sdk_factory=Mock(return_value=client_api),
+            sessions={"delete-session": {"access_token": "test-only-token", "csrf_token": "csrf"}},
+        )
+        browser = app.test_client()
+        browser.set_cookie("aip_session", "delete-session")
+
+        response = browser.post("/post/post-1/delete", data={"csrf_token": "csrf"})
+
+        self.assertEqual(response.status_code, 403)
+        client_api.operation.assert_called_once_with("deletePostTarget", {"postId": "post-1"})
+        client_api.read.assert_not_called()
+        client_api.bundle.assert_called_once_with(
+            [{"apply": "Topic.delete", "target": {"ids": ["topic-1"]}}],
+            key="flaskbb-delete-post-post-1",
+        )
+        self.assertNotIn("Location", response.headers)
+
     def test_forum_topics_request_sticky_then_recent_order_from_aip(self):
         client_api = Mock()
         client_api.discover.return_value = {"ok": True}

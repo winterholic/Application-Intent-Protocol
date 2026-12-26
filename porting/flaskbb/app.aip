@@ -25,6 +25,7 @@ predicate hasOtherEarlierMessage(targetMessage: Message) = exists Message where 
 predicate canDeleteFirstPost(viewer: User?, targetTopic: Topic) = canUseAccount(viewer) and exists TopicFirstPost where topic = targetTopic and canDeletePost(viewer, post)
 // Delete guards recheck first-post metadata completeness: a Topic without its TopicFirstPost row cannot be routed to the right delete path.
 predicate firstPostMetadataReady(targetTopic: Topic) = exists TopicFirstPost where topic = targetTopic and post.topic = targetTopic
+predicate isDeleteFirstPost(targetPost: Post) = exists TopicFirstPost where topic = targetPost.topic and post = targetPost
 predicate isFirstPost(targetPost: Post) = exists TopicFirstPost where post = targetPost
 predicate hasNewerAuthoredPost(targetTopic: Topic, viewer: User?) = exists Post where topic = targetTopic and user = viewer and published and date_created > targetTopic.last_updated
 predicate userPurgeable(targetUser: User?) = targetUser != null and not (exists Post where user = targetUser) and not (exists Post where hidden_by = targetUser) and not (exists Topic where user = targetUser) and not (exists Topic where hidden_by = targetUser) and not (exists Forum where last_post_user = targetUser) and not (exists Report where reporter = targetUser) and not (exists Report where zapped_by = targetUser) and not (exists Conversation where user = targetUser) and not (exists Conversation where from_user = targetUser) and not (exists Conversation where to_user = targetUser) and not (exists Message where user = targetUser)
@@ -855,4 +856,20 @@ operation job sendPasswordResetEmail {
   effect managed
   deadline 30s
   implementation "flaskbb_mail.send_password_reset_email"
+}
+
+// Narrow routing metadata for a delete request. Ordinary Post/Topic reads remain hidden;
+// the keyed native plan rechecks canDeletePost and pointer readiness on the server.
+operation read deletePostTarget {
+  input { postId: Post.Id }
+  output { topicId: Topic.Id; firstPost: Bool; forumId: Forum.Id? }
+  allow canDeletePost(actor, this) and firstPostMetadataReady(this.topic)
+  effect none
+  deadline 2s
+  native keyed Post {
+    key postId = id
+    path topicId = topic.id
+    predicate firstPost = isDeleteFirstPost
+    path forumId = topic.forum.id when firstPost
+  }
 }

@@ -54,6 +54,23 @@ test('only the activation Setting row becomes readable to session actors', () =>
   assert.match(setting, /rows read when actor\.primary_group\.admin or actor\.primary_group\.super_mod or \(this\.key = "activate_account" and actor != null\)/);
 });
 
+test('only keyed Post and Topic deletion opt into allow access and recheck complete first-post readiness', () => {
+  const readiness = appAip.match(/^predicate firstPostMetadataReady\([^\n]+$/m)?.[0] ?? '';
+  assert.match(readiness, /exists TopicFirstPost where topic = targetTopic and post\.topic = targetTopic/);
+  const firstDelete = appAip.match(/^predicate isDeleteFirstPost\([^\n]+$/m)?.[0] ?? '';
+  assert.match(firstDelete, /exists TopicFirstPost where topic = targetPost\.topic and post = targetPost/);
+
+  const topic = resource(appAip, 'Topic');
+  const post = resource(appAip, 'Post');
+  assert.match(topic, /transition delete \{[\s\S]*?firstPostMetadataReady\(this\)[\s\S]*?\n  \}/);
+  assert.match(post, /transition delete \{[\s\S]*?firstPostMetadataReady\(this\.topic\)[\s\S]*?isFirstPost\(this\)[\s\S]*?\n  \}/);
+  assert.match(topic, /expose apply delete \{ target id; bulk maxRows 1; targetAccess allow \}/);
+  assert.match(post, /expose apply delete \{ target id; bulk maxRows 1; targetAccess allow \}/);
+  assert.equal((appAip.match(/targetAccess allow/g) ?? []).length, 2);
+  assert.match(appAip, /predicate isFirstPost\(targetPost: Post\) = exists TopicFirstPost where post = targetPost/,
+    'shared first-post behavior outside delete remains intact');
+});
+
 test('UI checks the session actor and existing User through one narrow Setting read', () => {
   assert.match(ui, /from activation import can_use_account/);
   assert.match(ui, /def _can_use_account\(client, user\):/);
