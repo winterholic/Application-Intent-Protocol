@@ -1448,8 +1448,10 @@ const EFFECT_SPAN_KINDS: [&str; 8] = ["read", "aggregate", "apply", "create", "m
 ///
 /// Bounded on purpose: the kind comes from a fixed list, the capability name is included only when the definition declared it,
 /// and the idempotency key, the input, results and provider error text are never attached. Failure is the stable AIP code.
+#[allow(clippy::too_many_arguments)]
 fn effect_span_data(
     context: &aip_execution::trace_context::TraceContext,
+    span_id: String,
     run_id: &str,
     op: &str,
     declared_name: Option<&str>,
@@ -1473,7 +1475,7 @@ fn effect_span_data(
     }
     crate::otlp::SpanData {
         trace_id: context.trace_id().to_string(),
-        span_id: crate::otlp::random_span_id(),
+        span_id,
         parent_span_id: context.span_id().or_else(|| context.parent_span_id()).map(str::to_owned),
         name: format!("EFFECT {kind}"),
         kind: 1,
@@ -1485,9 +1487,54 @@ fn effect_span_data(
     }
 }
 
+/// The outbound provider request of an `http` effect, as a CLIENT child of that effect's span.
+///
+/// It covers only the network exchange with the provider (not the journal, authorization and settlement transactions around it), so a
+/// slow provider and a slow database are told apart. Same bounds as the effect span: the integration name only because the definition
+/// declared it, a fixed `call`/`webhook` mode, the stable AIP code on failure; never the URL, the idempotency or webhook id, the
+/// request or response body, or provider error text.
+#[allow(clippy::too_many_arguments)]
+fn provider_span_data(
+    context: &aip_execution::trace_context::TraceContext,
+    effect_span_id: &str,
+    run_id: &str,
+    declared_name: &str,
+    webhook: bool,
+    depth: usize,
+    failure: Option<&str>,
+    started: std::time::Instant,
+) -> crate::otlp::SpanData {
+    let end_time_nanos = crate::otlp::now_nanos();
+    let duration_nanos = (started.elapsed().as_nanos() as u64).min(end_time_nanos);
+    let mut attributes = vec![
+        ("job.id".to_string(), serde_json::Value::String(run_id.to_owned())),
+        ("job.depth".to_string(), serde_json::json!(depth)),
+        ("aip.effect.kind".to_string(), serde_json::Value::String("http".to_owned())),
+        ("aip.effect.name".to_string(), serde_json::Value::String(declared_name.to_owned())),
+        ("aip.provider.mode".to_string(), serde_json::Value::String(if webhook { "webhook" } else { "call" }.to_owned())),
+    ];
+    if let Some(code) = failure {
+        attributes.push(("aip.code".to_string(), serde_json::Value::String(code.to_owned())));
+    }
+    crate::otlp::SpanData {
+        trace_id: context.trace_id().to_string(),
+        span_id: crate::otlp::random_span_id(),
+        parent_span_id: Some(effect_span_id.to_owned()),
+        name: "HTTP provider".to_owned(),
+        kind: 3,
+        start_time_nanos: end_time_nanos.saturating_sub(duration_nanos),
+        end_time_nanos,
+        attributes,
+        status_code: if failure.is_some() { crate::otlp::SpanStatusCode::Error } else { crate::otlp::SpanStatusCode::Ok },
+        status_message: failure.map(ToString::to_string),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn export_effect_span(
     rt: &Runtime,
     lease: &Lease,
+    span_id: String,
     op: &str,
     declared_name: Option<&str>,
     depth: usize,
@@ -1496,7 +1543,7 @@ fn export_effect_span(
 ) {
     if let Some(otlp) = &rt.infrastructure.otlp_exporter {
         let context = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
-        otlp.export_span(effect_span_data(&context, &lease.run_id.to_string(), op, declared_name, depth, failure, started));
+        otlp.export_span(effect_span_data(&context, span_id, &lease.run_id.to_string(), op, declared_name, depth, failure, started));
     }
 }
 
@@ -1582,6 +1629,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
             .map(|(name, _)| name.clone())
             .collect(),
         nested_authorizations: Vec::new(),
+        effect_span_id: String::new(),
     };
     // The wait `ctx.retryLater(reason, {afterMs})` asked for; the store bounds it.
     let mut retry_after_ms: Option<i64> = None;
@@ -2059,6 +2107,8 @@ struct Host {
     // The lease belongs to the root, not the current nested invocation. Keep the
     // actual child inputs so every subsequent effect rechecks all active policies.
     nested_authorizations: Vec<(String, Value)>,
+    /// Span id of the managed effect being dispatched, so the provider request inside it can name it as parent.
+    effect_span_id: String,
 }
 impl spike_v4_worker::JobHost for Host {
     fn call<'a>(
@@ -2069,11 +2119,13 @@ impl spike_v4_worker::JobHost for Host {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = std::result::Result<Value, Reject>> + Send + 'a>> {
         Box::pin(async move {
             let started = std::time::Instant::now();
+            self.effect_span_id = crate::otlp::random_span_id();
             let result = self.dispatch(op, name, input).await;
             // A nested job step is exported as its own job span; every other managed effect becomes a child span of the active step.
             if op != "jobs" {
                 let declared = self.capabilities.contains(&spike_v4_worker::job_capability(op, name));
-                export_effect_span(&self.rt, &self.lease, op, declared.then_some(name), self.depth, result.as_ref().err().copied(), started);
+                let span_id = std::mem::take(&mut self.effect_span_id);
+                export_effect_span(&self.rt, &self.lease, span_id, op, declared.then_some(name), self.depth, result.as_ref().err().copied(), started);
             }
             result.map_err(|code| Reject { code, msg: "managed capability 호출 거부".into() })
         })
@@ -2491,6 +2543,7 @@ impl Host {
                 commit_active_effect(tx, &s, &self.lease).await?;
                 let _ = db.release().await;
                 // Err(Some(code)) is a certain not-sent (or safely resendable) outcome; Err(None) is unknown.
+                let provider_started = std::time::Instant::now();
                 let response: std::result::Result<Value, Option<&'static str>> = if let Some(url) = webhook {
                     // Stable across attempts, so the subscriber's dedupe on webhook-id absorbs a resend.
                     let id = format!("msg_{}", spike_v1_fixture::digest(&json!([self.lease.run_id.to_string(), effect_key])));
@@ -2499,6 +2552,21 @@ impl Host {
                     let key = crate::relational_jobs::job_http_provider_key(&self.lease.run_id.to_string(), &effect_key);
                     crate::relational_jobs::http_effect_outcome(broker.call_with_key(name, &input["input"], Some(&key)).await, query)
                 };
+                if let Some(otlp) = &self.rt.infrastructure.otlp_exporter {
+                    // An unknown outcome is reported with the same code the effect span will carry.
+                    let failure = response.as_ref().err().map(|code| code.unwrap_or("WIRE.EFFECT_UNKNOWN"));
+                    let context = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
+                    otlp.export_span(provider_span_data(
+                        &context,
+                        &self.effect_span_id,
+                        &self.lease.run_id.to_string(),
+                        name,
+                        webhook.is_some(),
+                        self.depth,
+                        failure,
+                        provider_started,
+                    ));
+                }
                 let mut db = connect(&self.rt).await?;
                 let tx = db.transaction().await.map_err(db_error)?;
                 guard(&tx, &self.rt, &self.grant).await?;
@@ -2583,6 +2651,7 @@ impl Host {
                     budget: self.budget.clone(),
                     capabilities: child_caps,
                     nested_authorizations,
+                    effect_span_id: String::new(),
                 };
                 let parent = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
                 let child_trace = parent.child(crate::otlp::random_span_id());
@@ -2812,21 +2881,45 @@ mod safety_tests {
     fn effect_spans_are_children_of_the_active_step_and_carry_only_bounded_labels() {
         let step = aip_execution::trace_context::TraceContext::from_trace_id("4bf92f3577b34da6a3ce929d0e0e4738").with_span_id("00f067aa0ba902b7");
         let started = std::time::Instant::now();
-        let ok = effect_span_data(&step, "run-1", "files", Some("reports"), 0, None, started);
+        let ok = effect_span_data(&step, "e0e0e0e0e0e0e0e0".into(), "run-1", "files", Some("reports"), 0, None, started);
         assert_eq!((ok.name.as_str(), ok.trace_id.as_str()), ("EFFECT files", "4bf92f3577b34da6a3ce929d0e0e4738"));
         assert_eq!(ok.parent_span_id.as_deref(), Some("00f067aa0ba902b7"));
+        assert_eq!(ok.span_id, "e0e0e0e0e0e0e0e0", "the caller chooses the id, so a child can name it as parent");
         assert_ne!(Some(ok.span_id.as_str()), step.span_id());
         assert_eq!(ok.status_code, crate::otlp::SpanStatusCode::Ok);
         assert!(ok.attributes.iter().any(|(k, v)| k == "aip.effect.name" && v == "reports"));
         // A worker-chosen kind or an undeclared name never becomes a span name or label.
-        let rogue =
-            effect_span_data(&step, "run-1", "pii-9f3a@example.test", Some("pii-9f3a@example.test"), 1, Some("WIRE.ACCESS_NOT_DECLARED"), started);
+        let rogue = effect_span_data(
+            &step,
+            "e1e1e1e1e1e1e1e1".into(),
+            "run-1",
+            "pii-9f3a@example.test",
+            Some("pii-9f3a@example.test"),
+            1,
+            Some("WIRE.ACCESS_NOT_DECLARED"),
+            started,
+        );
         assert_eq!(rogue.name, "EFFECT other");
         assert_eq!(rogue.status_code, crate::otlp::SpanStatusCode::Error);
         assert_eq!(rogue.status_message.as_deref(), Some("WIRE.ACCESS_NOT_DECLARED"));
         assert!(!serde_json::to_string(&rogue.attributes).unwrap().contains("pii-9f3a"), "{:?}", rogue.attributes);
-        let undeclared = effect_span_data(&step, "run-1", "http", None, 0, Some("WIRE.ACCESS_NOT_DECLARED"), started);
+        let undeclared = effect_span_data(&step, "e2e2e2e2e2e2e2e2".into(), "run-1", "http", None, 0, Some("WIRE.ACCESS_NOT_DECLARED"), started);
         assert!(undeclared.attributes.iter().all(|(k, _)| k != "aip.effect.name"));
+    }
+
+    #[test]
+    fn provider_spans_are_client_children_of_the_effect_and_carry_only_the_declared_name_and_a_code() {
+        let step = aip_execution::trace_context::TraceContext::from_trace_id("4bf92f3577b34da6a3ce929d0e0e4738").with_span_id("00f067aa0ba902b7");
+        let started = std::time::Instant::now();
+        let ok = provider_span_data(&step, "e0e0e0e0e0e0e0e0", "run-1", "crm", false, 0, None, started);
+        assert_eq!((ok.name.as_str(), ok.kind, ok.parent_span_id.as_deref()), ("HTTP provider", 3, Some("e0e0e0e0e0e0e0e0")));
+        assert_eq!(ok.status_code, crate::otlp::SpanStatusCode::Ok);
+        assert!(ok.attributes.iter().any(|(k, v)| k == "aip.provider.mode" && v == "call"));
+        let failed = provider_span_data(&step, "e0e0e0e0e0e0e0e0", "run-1", "crm", true, 2, Some("WIRE.EFFECT_UNKNOWN"), started);
+        assert!(failed.attributes.iter().any(|(k, v)| k == "aip.provider.mode" && v == "webhook"));
+        assert_eq!((failed.status_code, failed.status_message.as_deref()), (crate::otlp::SpanStatusCode::Error, Some("WIRE.EFFECT_UNKNOWN")));
+        let keys: Vec<&str> = failed.attributes.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, ["job.id", "job.depth", "aip.effect.kind", "aip.effect.name", "aip.provider.mode", "aip.code"]);
     }
 
     #[test]

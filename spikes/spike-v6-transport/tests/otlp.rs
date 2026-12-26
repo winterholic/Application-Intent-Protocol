@@ -1081,3 +1081,147 @@ async fn managed_effects_of_a_job_are_child_spans_without_payload_or_key_labels(
         server.shutdown().await.unwrap();
     }
 }
+
+/// OPS-07: the outbound provider request of an `http` effect is its own CLIENT span under the effect span, so provider latency is told
+/// apart from the journal and settlement transactions around it. A refused call (open circuit) is still one span with the stable code;
+/// a replayed journal entry reaches no provider and has no provider span. No URL, key, request or response text is exported.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn provider_calls_of_a_job_are_client_spans_under_the_effect_without_url_or_provider_text() {
+    use aip_execution::integrations::{Broker, CircuitBreaker, EndpointConfig};
+    let _gate = SCHEMA_GATE.lock().await;
+    for (label, lang, trace_id) in
+        [("node", WorkerLang::Node, "4bf92f3577b34da6a3ce929d0e0e4760"), ("python", WorkerLang::Python, "4bf92f3577b34da6a3ce929d0e0e4761")]
+    {
+        let collector = MockCollector::start().await;
+        // The process-wide schema name is fixed once, so every job test of this binary shares it (the gate serializes them).
+        let schema = format!("aip_otlp_job_{}", std::process::id());
+        let _cleanup = DropSchema(schema.clone());
+        sqlgen::set_schema(&schema);
+        let facts = load_str(include_str!("fixtures/job-breaker.aip"), Form::A).unwrap().execution;
+        aip_migrate::init_with_wire(aip_test_support::test_database_url!(), &schema, &facts, "safe").await.unwrap();
+        let db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+        db.batch_execute(&format!(
+            "INSERT INTO {schema}.member(id) VALUES(1); INSERT INTO {schema}.aip_principals(issuer,subject,actor_id) VALUES('test','owner',1)"
+        ))
+        .await
+        .unwrap();
+        let iat: i64 = db.query_one("SELECT floor(extract(epoch from clock_timestamp()))::bigint", &[]).await.unwrap().get(0);
+        let fingerprint = spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, IdWire::SafeNumber);
+
+        let provider = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = provider.local_addr().unwrap();
+        let provider_requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = provider_requests.clone();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = provider.accept().await {
+                let mut buffer = [0_u8; 4096];
+                let _ = stream.read(&mut buffer).await;
+                seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let body = r#"{"detail":"PROVIDER_TEXT_CANARY"}"#;
+                let _ = stream
+                    .write_all(
+                        format!("HTTP/1.1 503 Service Unavailable\r\ncontent-type: application/json\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}", body.len())
+                            .as_bytes(),
+                    )
+                    .await;
+            }
+        });
+        // One 503 opens the circuit, so the second call is refused locally and the third replays the first from the journal.
+        let broker = Broker::new(vec![EndpointConfig {
+            name: "crm".into(),
+            url: format!("http://127.0.0.1:{}/provider-path-canary", address.port()),
+            method: "POST".into(),
+            timeout: Duration::from_secs(2),
+            max_request_bytes: 4096,
+            max_response_bytes: 4096,
+            secret_header: None,
+            resolved: vec![address],
+            allow_loopback: true,
+            allow_private_networks: false,
+            circuit_breaker: Some(CircuitBreaker { failure_threshold: 1, open_for: Duration::from_secs(60) }),
+            oauth: None,
+            query: None,
+        }])
+        .unwrap();
+        let server = listen_with_infrastructure(
+            facts.clone(),
+            IdWire::SafeNumber,
+            "127.0.0.1:0".parse().unwrap(),
+            aip_test_support::test_database_url!().into(),
+            Some(ReadExtensions { lang, dir: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/job-retry").into() }),
+            ServerOptions::default(),
+            false,
+            Arc::new(DbAuth { schema: schema.clone(), iat }),
+            Some(DeploymentFence::new(schema.clone(), spike_v1_fixture::digest(&facts)).unwrap()),
+            Some(Arc::new(broker)),
+            false,
+            Infrastructure {
+                otlp: Some(OtlpConfig { endpoint: format!("http://{}", collector.addr), headers: HashMap::new(), timeout_ms: 3000 }),
+                ..Infrastructure::default()
+            },
+        )
+        .await
+        .unwrap();
+        let traceparent = format!("00-{trace_id}-00f067aa0ba902b7-01");
+        let submitted = call(
+            server.address,
+            "/jobs/enqueue",
+            &fingerprint,
+            &[("traceparent", &traceparent)],
+            json!({"operation":"callout","input":{},"key":"provider-trace-key-canary","delayMs":0}),
+        )
+        .await;
+        assert_eq!(submitted["ok"], true, "{label}: {submitted}");
+        let job_id = submitted["run"]["id"].as_str().unwrap();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            let status = call(server.address, "/jobs/status", &fingerprint, &[], json!({"id":job_id})).await;
+            if status["run"]["state"] == "SUCCEEDED" {
+                break;
+            }
+            assert_ne!(status["run"]["state"], "FAILED", "{label}: {status}");
+            assert!(tokio::time::Instant::now() < deadline, "{label}: {status}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(provider_requests.load(std::sync::atomic::Ordering::SeqCst), 1, "{label}: only the first call reaches the provider");
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            let spans = spans_of(&collector, trace_id);
+            let providers = spans.iter().filter(|span| span["name"] == "HTTP provider").count();
+            if providers >= 2 && spans.iter().filter(|span| span["name"] == "EFFECT http").count() >= 3 {
+                break;
+            }
+            assert!(tokio::time::Instant::now() < deadline, "{label}: missing provider spans: {spans:?}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        // The collector is idle once both provider spans arrived; nothing more may appear for the replayed effect.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let spans = spans_of(&collector, trace_id);
+        let attribute = |span: &Value, key: &str| span["attributes"].as_array().unwrap().iter().find(|a| a["key"] == key).map(|a| a["value"].clone());
+        let effects: Vec<&Value> = spans.iter().filter(|span| span["name"] == "EFFECT http").collect();
+        let providers: Vec<&Value> = spans.iter().filter(|span| span["name"] == "HTTP provider").collect();
+        assert_eq!((effects.len(), providers.len()), (3, 2), "{label}: the journal replay has an effect span but no provider span: {spans:?}");
+        for provider in &providers {
+            let parent = effects.iter().find(|effect| effect["spanId"] == provider["parentSpanId"]).unwrap_or_else(|| panic!("{label}: {provider}"));
+            assert_eq!(provider["kind"], 3, "{label}: CLIENT");
+            assert_eq!(provider["traceId"], parent["traceId"], "{label}");
+            assert_eq!(attribute(provider, "aip.code"), attribute(parent, "aip.code"), "{label}: provider and effect agree on the code");
+            assert_eq!(provider["status"]["code"], parent["status"]["code"], "{label}");
+            let mut keys: Vec<String> = provider["attributes"].as_array().unwrap().iter().map(|a| a["key"].as_str().unwrap().to_owned()).collect();
+            keys.retain(|key| key != "aip.code");
+            keys.sort();
+            assert_eq!(keys, ["aip.effect.kind", "aip.effect.name", "aip.provider.mode", "job.depth", "job.id"], "{label}: bounded label set");
+            assert_eq!(attribute(provider, "aip.effect.name"), Some(json!({"stringValue":"crm"})), "{label}");
+            assert_eq!(attribute(provider, "aip.provider.mode"), Some(json!({"stringValue":"call"})), "{label}");
+            assert_eq!(attribute(provider, "job.id"), Some(json!({"stringValue": job_id})), "{label}");
+        }
+        let codes: Vec<Option<Value>> = providers.iter().map(|provider| attribute(provider, "aip.code")).collect();
+        assert!(codes.contains(&None), "{label}: the acknowledged 503 is a completed exchange");
+        assert!(codes.contains(&Some(json!({"stringValue":"WIRE.CIRCUIT_OPEN"}))), "{label}: the refused call carries the stable code: {codes:?}");
+        let exported = serde_json::to_string(&spans).unwrap();
+        for canary in ["provider-path-canary", "PROVIDER_TEXT_CANARY", "provider-trace-key-canary", &address.port().to_string()] {
+            assert!(!exported.contains(canary), "{label}: {canary} leaked into exported spans");
+        }
+        server.shutdown().await.unwrap();
+    }
+}
