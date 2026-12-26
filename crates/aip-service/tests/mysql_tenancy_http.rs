@@ -44,6 +44,8 @@ resource Note {
   expose aggregate howMany
   transition close { from closed = false; allow true; to closed = true }
   expose apply close { target id; bulk maxRows 5 }
+  transition seal { from closed = false; allow true; to closed = true; notify owner "note.sealed" }
+  expose apply seal { target id; bulk maxRows 5 }
   expose create { allow owner = actor; fields org, owner, title, seq, closed }
   expose compose { bulk maxRows 5; transitions close }
 }
@@ -55,6 +57,42 @@ operation job tenantProbe {
   effect managed
   deadline 10s
   implementation "data.tenantProbe"
+}
+operation job drainOrders {
+  input {}
+  output { n: Int }
+  allow actor != null
+  access messages.orders
+  effect managed
+  deadline 10s
+  implementation "data.drainOrders"
+}
+operation job consumeOrder {
+  input { message: Text }
+  output { seen: Int }
+  allow actor != null
+  access read.Note, messages.orders, events.documentReady
+  effect managed
+  deadline 10s
+  implementation "data.consumeOrder"
+}
+operation job onSealed {
+  input { event: Text(1..4096) }
+  output { seen: Int }
+  allow actor != null
+  access read.Note, events.documentReady
+  effect managed
+  deadline 10s
+  implementation "data.onSealed"
+}
+operation job tick {
+  input {}
+  output { seen: Int }
+  allow actor != null
+  access read.Note, events.documentReady
+  effect managed
+  deadline 10s
+  implementation "data.tick"
 }
 resource Tag {
   fields { id: Id; org: Org; note: Note; label: Text(1..20) }
@@ -100,10 +138,14 @@ async fn start_with(infrastructure: Infrastructure) -> Fixture {
     principals(Fixture::start_tenant(Options { infrastructure, ..options() }, declaration()).await).await
 }
 
-/// The same deployment with the durable-job adapter and the Node workers of the PostgreSQL tenancy fixture.
+/// The same deployment with the durable-job adapter and the Node workers of the PostgreSQL surfaces fixture.
 async fn start_jobs() -> Fixture {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spikes/spike-v6-transport/tests/fixtures/tenancy").into();
-    principals(Fixture::start_tenant_jobs(options(), declaration(), dir).await).await
+    start_jobs_with(Infrastructure::default()).await
+}
+
+async fn start_jobs_with(infrastructure: Infrastructure) -> Fixture {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spikes/spike-v6-transport/tests/fixtures/tenancy-surfaces").into();
+    principals(Fixture::start_tenant_jobs(Options { infrastructure, ..options() }, declaration(), dir).await).await
 }
 
 async fn principals(f: Fixture) -> Fixture {
@@ -428,5 +470,202 @@ async fn jobs_files_and_events_belong_to_the_tenant_they_were_made_under() {
     assert_eq!(events(None).await["events"], json!([]));
     f.sql(&format!("UPDATE `{SOURCE}`.membership SET active = 0 WHERE user_id = 3 AND org_id = 1")).await;
     assert_eq!(call(&f, 3, Some("1"), "/jobs/status", &json!({"id": a_id})).await["code"], "WIRE.TENANT_FORBIDDEN");
+    f.server.shutdown().await.unwrap();
+}
+
+fn messaging() -> Infrastructure {
+    Infrastructure { messaging: true, client_publish: true, client_consume: true, ..Infrastructure::default() }
+}
+
+/// An attack on `/messages/*` from every side: another tenant, no tenant, a stranger, a foreign lease, a member who left.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires a run-owned MySQL 8.4 fixture on AIP_TEST_MYSQL_URL and node"]
+async fn messages_published_in_one_tenant_are_invisible_to_every_other_tenant_and_to_no_tenant() {
+    let _serial = SERIAL.lock().await;
+    let f = start_jobs_with(messaging()).await;
+    let enqueue = |tenant: &'static str, key: &'static str, order: i64| {
+        let f = &f;
+        async move { call(f, 3, Some(tenant), "/messages/enqueue", &json!({"queue": "orders", "key": key, "payload": {"order": order}})).await }
+    };
+    let (a, b) = (enqueue("1", "k1", 1).await, enqueue("2", "k1", 2).await);
+    assert_eq!((a["ok"].clone(), b["ok"].clone()), (json!(true), json!(true)), "{a} {b}");
+    assert_ne!(a["message"]["id"], b["message"]["id"], "the same key in another tenant is another message: {a} {b}");
+    let claim = |tenant: Option<&'static str>| {
+        let f = &f;
+        async move { call(f, 3, tenant, "/messages/claim", &json!({"queue": "orders", "worker": "w1", "leaseMs": 30000})).await }
+    };
+    assert_eq!(claim(None).await["lease"], Value::Null, "no active tenant, no message");
+    let stranger = call(&f, 1, Some("2"), "/messages/claim", &json!({"queue": "orders", "worker": "w1"})).await;
+    assert_eq!(stranger["code"], "WIRE.TENANT_FORBIDDEN", "{stranger}");
+    let lease_a = claim(Some("1")).await;
+    assert_eq!(lease_a["lease"]["payload"], json!({"order": 1}), "{lease_a}");
+    let lease_b = claim(Some("2")).await;
+    assert_eq!(lease_b["lease"]["payload"], json!({"order": 2}), "{lease_b}");
+    assert_eq!(claim(Some("1")).await["lease"], Value::Null);
+    assert_eq!(claim(Some("2")).await["lease"], Value::Null);
+    // A lease of tenant 1 settles nothing when presented from tenant 2 or from no tenant.
+    for tenant in [Some("2"), None] {
+        let ack = call(&f, 3, tenant, "/messages/ack", &json!({"queue": "orders", "lease": lease_a["lease"]})).await;
+        assert_eq!(ack["acknowledged"], false, "{tenant:?}: {ack}");
+        let nack = call(&f, 3, tenant, "/messages/nack", &json!({"queue": "orders", "lease": lease_a["lease"]})).await;
+        assert_eq!(nack["released"], false, "{tenant:?}: {nack}");
+    }
+    assert_eq!(call(&f, 3, Some("1"), "/messages/ack", &json!({"queue": "orders", "lease": lease_a["lease"]})).await["acknowledged"], true);
+    let nacked = call(&f, 3, Some("2"), "/messages/nack", &json!({"queue": "orders", "lease": lease_b["lease"], "error": "x"})).await;
+    assert_eq!(nacked["released"], true, "{nacked}");
+    for tenant in [Some("1"), None] {
+        let dead = call(&f, 3, tenant, "/messages/dead", &json!({"queue": "orders"})).await;
+        assert_eq!(dead["ok"], true, "{dead}");
+        assert_eq!(dead["messages"].as_array().map(Vec::len).unwrap_or(0) + dead["dead"].as_array().map(Vec::len).unwrap_or(0), 0, "{dead}");
+    }
+    f.sql(&format!("UPDATE `{SOURCE}`.membership SET active = 0 WHERE user_id = 3 AND org_id = 2")).await;
+    let gone = call(&f, 3, Some("2"), "/messages/claim", &json!({"queue": "orders", "worker": "w1"})).await;
+    assert_eq!(gone["code"], "WIRE.TENANT_FORBIDDEN", "{gone}");
+    f.server.shutdown().await.unwrap();
+}
+
+/// Surfaces a MySQL deployment does not have keep their documented refusal under tenancy: never `WIRE.TENANT_UNSUPPORTED` (that is the
+/// header on a deployment without a tenant model), and never an answer from a store that sits outside the fence.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires a run-owned MySQL 8.4 fixture on AIP_TEST_MYSQL_URL"]
+async fn surfaces_a_mysql_deployment_does_not_have_keep_their_adapter_refusal_under_tenancy() {
+    let _serial = SERIAL.lock().await;
+    let f = start().await;
+    for path in
+        ["/objects/sign", "/rag/search", "/rag/index", "/privacy/export", "/privacy/erase", "/verify/start", "/operation/stream", "/events/subscribe"]
+    {
+        let tenant = call(&f, 3, Some("1"), path, &json!({})).await;
+        let plain = call(&f, 3, None, path, &json!({})).await;
+        assert_ne!(tenant["code"], "WIRE.TENANT_UNSUPPORTED", "{path}: {tenant}");
+        assert_eq!(tenant["ok"], false, "{path} must not answer: {tenant}");
+        // The refusal is the adapter's own and does not depend on the tenant.
+        assert_eq!(tenant["code"], plain["code"], "{path}: {tenant} / {plain}");
+    }
+    f.server.shutdown().await.unwrap();
+}
+
+fn principal(subject: &str, tenant: &str) -> spike_v6_transport::triggers::ServicePrincipal {
+    spike_v6_transport::triggers::ServicePrincipal { issuer: "https://issuer.test".into(), subject: subject.into(), tenant: Some(tenant.into()) }
+}
+
+/// What a handler's job saw, from the events it left in the tenant it ran in (read as the principal itself, `user-N`, through `tN`).
+async fn handler_events(f: &Fixture, actor: i64, tenant: &str) -> Vec<(String, Vec<i64>)> {
+    try_handler_events(f, actor, tenant).await.unwrap_or_else(|page| panic!("{page}"))
+}
+
+async fn try_handler_events(f: &Fixture, actor: i64, tenant: &str) -> Result<Vec<(String, Vec<i64>)>, Value> {
+    let page = call(f, actor, Some(tenant), "/events/read", &json!({"stream": "documentReady", "after": "0", "limit": 100})).await;
+    if page["events"].as_array().is_none() {
+        return Err(page);
+    }
+    let mut seen: Vec<(String, Vec<i64>)> = page["events"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{page}"))
+        .iter()
+        .map(|e| {
+            let ids = e["payload"]["ids"]
+                .as_array()
+                .map(|a| a.iter().map(|v| v.as_str().map_or_else(|| v.as_i64().unwrap(), |s| s.parse().unwrap())).collect())
+                .unwrap_or_default();
+            let source = e["payload"]["source"].as_str().unwrap_or(if e["payload"]["order"].is_null() { "" } else { "message" });
+            (source.to_owned(), ids)
+        })
+        .collect();
+    seen.sort();
+    Ok(seen)
+}
+
+async fn wait_for_events(f: &Fixture, actor: i64, tenant: &str, count: usize) -> Vec<(String, Vec<i64>)> {
+    let mut last = None;
+    for _ in 0..200 {
+        // A read that is refused or fails while the deployment is still settling is retried; the last answer is reported on timeout.
+        match try_handler_events(f, actor, tenant).await {
+            Ok(seen) if seen.len() >= count => return seen,
+            other => last = Some(format!("{other:?}")),
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("no {count} event(s) for actor {actor} in tenant {tenant}: {last:?}");
+}
+
+/// Schedules, outbox handlers and message handlers run as a service principal bound to one tenant each: inside its fence, only while
+/// the principal is an active member, and an outbox row goes to the handler of the tenant whose row caused it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires a run-owned MySQL 8.4 fixture on AIP_TEST_MYSQL_URL and node"]
+async fn triggers_run_in_their_tenant_and_fail_closed_without_the_membership() {
+    use spike_v6_transport::triggers::{MessageHandler, OutboxHandler, Schedule, Triggers};
+    let _serial = SERIAL.lock().await;
+    let outbox = |tenant: &str| OutboxHandler { topic: "note.sealed".into(), operation: "onSealed".into(), principal: principal("user-3", tenant) };
+    let messages = |tenant: &str| MessageHandler {
+        queue: "orders".into(),
+        operation: "consumeOrder".into(),
+        principal: principal("user-3", tenant),
+        owner: None,
+    };
+    let triggers = Triggers {
+        schedules: vec![Schedule {
+            name: "tick".into(),
+            operation: "tick".into(),
+            cron: spike_v6_transport::schedule::Cron::parse("* * * * *", "Asia/Seoul").unwrap(),
+            input: json!({}),
+            principal: principal("user-1", "1"),
+            misfire_grace: std::time::Duration::from_secs(120),
+        }],
+        outbox: vec![outbox("1"), outbox("2")],
+        messages: vec![messages("1"), messages("2")],
+        ..Triggers::default()
+    };
+    let f = start_jobs_with(Infrastructure { triggers: std::sync::Arc::new(triggers), ..messaging() }).await;
+    // The schedule's principal is member 1 of tenant 1: the firing saw tenant 1's notes and left its event there.
+    let tick = wait_for_events(&f, 1, "1", 1).await;
+    assert_eq!(tick, vec![("schedule".to_owned(), vec![11, 12])], "{tick:?}");
+    // Each tenant's member seals one of its own notes: each handler gets its own tenant's row only.
+    for (actor, tenant, id, key) in [(1, "1", 11, "s1"), (2, "2", 21, "s2")] {
+        let sealed =
+            call(&f, actor, Some(tenant), "/apply", &json!({"key": key, "request": {"apply": "Note.seal", "target": {"ids": [id.to_string()]}}}))
+                .await;
+        assert_eq!(sealed["ok"], true, "{sealed}");
+    }
+    assert_eq!(wait_for_events(&f, 3, "1", 1).await, vec![("outbox".to_owned(), vec![11, 12])]);
+    assert_eq!(wait_for_events(&f, 3, "2", 1).await, vec![("outbox".to_owned(), vec![21, 22])]);
+    // The service principal publishes into its own scope of each tenant; each tenant's handler consumes only its own message.
+    for (tenant, key, order) in [("1", "o1", 1), ("2", "o2", 2)] {
+        let sent = call(&f, 3, Some(tenant), "/messages/enqueue", &json!({"queue": "orders", "key": key, "payload": {"order": order}})).await;
+        assert_eq!(sent["ok"], true, "{sent}");
+    }
+    assert_eq!(wait_for_events(&f, 3, "1", 2).await, vec![("message".to_owned(), vec![11, 12]), ("outbox".to_owned(), vec![11, 12])]);
+    assert_eq!(wait_for_events(&f, 3, "2", 2).await, vec![("message".to_owned(), vec![21, 22]), ("outbox".to_owned(), vec![21, 22])]);
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    assert_eq!(handler_events(&f, 3, "1").await.len(), 2, "no handler took a foreign tenant's row or message");
+    assert_eq!(handler_events(&f, 3, "2").await.len(), 2);
+    // A job a trigger started carries its tenant in its owner.
+    let owners = f.sql(&format!("SELECT DISTINCT owner FROM `{META}`.aip_jobs")).await;
+    assert!(owners.iter().all(|row| row[0].as_deref().is_some_and(|o| o.contains("|tenant="))), "{owners:?}");
+    // The principal leaves tenant 2. What it has in tenant 2's scope waits, because the handler fails closed; tenant 1 is unaffected.
+    f.sql(&format!("UPDATE `{SOURCE}`.membership SET active = 0 WHERE user_id = 3 AND org_id = 2")).await;
+    let owner = spike_v1_fixture::digest(&json!(["https://issuer.test", "user-3", 3, 0]));
+    let waiting = aip_migrate::mysql_messages::MysqlMessageStore::new(META).unwrap();
+    let mut conn = f.admin.pool().get_conn().await.unwrap();
+    waiting
+        .enqueue(
+            &mut conn,
+            aip_execution::messages::NewMessage {
+                owner: format!("{owner}|tenant=2|actor=3"),
+                queue: "orders".into(),
+                key: "o3".into(),
+                payload: json!({"order": 3}),
+                max_deliveries: 3,
+                ttl_ms: 600_000,
+                delay_ms: 0,
+            },
+        )
+        .await
+        .unwrap();
+    drop(conn);
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    let undelivered = f
+        .count(&format!("SELECT COUNT(*) FROM `{META}`.aip_message_queue WHERE CAST(payload AS CHAR) LIKE '%\"order\": 3%' AND deliveries = 0"))
+        .await;
+    assert_eq!(undelivered, 1, "a message of the tenant the handler's principal left was not delivered to a job");
     f.server.shutdown().await.unwrap();
 }

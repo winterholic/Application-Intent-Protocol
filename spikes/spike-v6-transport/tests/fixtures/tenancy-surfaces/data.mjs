@@ -33,3 +33,11 @@ export async function ticker(input, ctx) {
   }
   return { count: 100000 };
 }
+
+// The same probe as tests/fixtures/tenancy: a run reads inside its tenant and leaves a file and an event that belong to it only.
+export async function tenantProbe(input, ctx) {
+  const page = await ctx.data.read({ read: "Note", select: ["id"] });
+  const file = await ctx.files.put("documents", { name: "probe.txt", mediaType: "text/plain", base64: Buffer.from("probe").toString("base64") }, "probe-v1");
+  const receipt = await ctx.events.publish("documentReady", "probe-v1", { seen: page.rows.length });
+  return { seen: page.rows.length, fileId: file.id, cursor: receipt.cursor };
+}

@@ -231,6 +231,7 @@ jobs:
         run: |
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --lib tenancy
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test tenancy_http -- --test-threads=1
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test tenancy_surfaces_http -- --test-threads=1
           cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --no-fail-fast --test principal_lease -- --test-threads=1
           cargo test -p aip-service --locked --no-fail-fast --test tenancy_cli --test rate_policy_config --test encryption_gate_matrix -- --test-threads=1
           cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --no-fail-fast --test encrypted_sealed --test encrypted_opened --test encrypted_delete -- --test-threads=1
@@ -423,11 +424,13 @@ jobs:
         run: |
           cargo test -p aip-migrate --features mysql --test mysql_workflows --test mysql_jobs --locked -- --ignored --test-threads=1
           cargo test -p aip-cli --features mysql --test mysql_workflow_e2e --locked -- --ignored --nocapture --test-threads=1
-      - name: Verify MySQL tenant-bound durable jobs, files and events with a real Node worker (SEC-02)
+      - name: Verify MySQL tenant-bound durable jobs, files, events, messages and triggers with a real Node worker (SEC-02)
         timeout-minutes: 10
         run: >-
           cargo test -p aip-service --features mysql --test mysql_tenancy_http --locked
           -- --ignored --nocapture --test-threads=1 jobs_files_and_events_belong_to_the_tenant_they_were_made_under
+          messages_published_in_one_tenant_are_invisible_to_every_other_tenant_and_to_no_tenant
+          triggers_run_in_their_tenant_and_fail_closed_without_the_membership
       - name: Verify MySQL job ctx.data paging, aggregate, named rule and check refusals with real workers
         timeout-minutes: 10
         run: >-

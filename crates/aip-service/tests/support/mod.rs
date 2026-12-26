@@ -12,7 +12,7 @@ use spike_v2_read::id_wire::IdWire;
 use spike_v2_read::sqlgen;
 use spike_v6_transport::auth::{AuthError, Authenticator, DurablePrincipal, Session};
 use spike_v6_transport::infrastructure::Infrastructure;
-use spike_v6_transport::server::{ServerOptions, listen_relational};
+use spike_v6_transport::server::ServerOptions;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -293,6 +293,9 @@ impl Fixture {
         if infrastructure.rate_limit.is_some() || !infrastructure.rate_policies.is_empty() {
             infrastructure.rate_store = Some(Arc::new(aip_migrate::mysql_rate::MysqlRateStore::new(runtime.clone(), meta).unwrap()));
         }
+        // A trigger needs the same worker configuration the served binary hands the listener.
+        let extensions =
+            jobs_dir.clone().map(|dir| spike_v6_transport::server::ReadExtensions { lang: spike_v6_transport::server::WorkerLang::Node, dir });
         if let Some(dir) = jobs_dir {
             aip_service::mysql_tenancy::attach_jobs_for_tests(
                 &mut infrastructure,
@@ -308,11 +311,12 @@ impl Fixture {
             .await
             .unwrap_or_else(|e| panic!("jobs: {e}"));
         }
-        let server = listen_relational(
+        let server = spike_v6_transport::server::listen_relational_with_extensions(
             deployed.clone(),
             wire,
             "127.0.0.1:0".parse().unwrap(),
             backend.clone(),
+            extensions,
             ServerOptions::default(),
             infrastructure,
             Some(auth.clone()),

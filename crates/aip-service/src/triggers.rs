@@ -279,6 +279,38 @@ mod tests {
     }
 
     #[test]
+    fn every_trigger_kind_carries_the_tenant_it_acts_for_into_its_service_principal() {
+        // SEC-02: the tenant is the trigger's configuration; whether it is required is decided at start, against the deployment.
+        let schedules: Vec<ScheduleConfig> = serde_json::from_value(serde_json::json!([
+            {"name":"a","operation":"sweep","cron":"0 3 * * *","principal":"svc","tenant":"7"},
+            {"name":"b","operation":"sweep","cron":"0 4 * * *","principal":"svc"}
+        ]))
+        .expect("config");
+        let webhooks: Vec<WebhookConfig> = serde_json::from_value(serde_json::json!([{
+            "name":"w","path":"/hooks/w","operation":"receive","principal":"svc","tenant":"8","secret_env":"S",
+            "signature":{"kind":"hmac-sha256","header":"X-Sig","prefix":"sha256="}
+        }]))
+        .expect("config");
+        let outbox: Vec<OutboxHandlerConfig> =
+            serde_json::from_value(serde_json::json!([{"topic":"t","operation":"o","principal":"svc","tenant":"9"}])).expect("config");
+        let built = build(&schedules, &webhooks, &outbox, "issuer", &|_| Some("0123456789abcdef0123".into())).expect("triggers");
+        let tenants = (
+            built.schedules.iter().map(|s| s.principal.tenant.clone()).collect::<Vec<_>>(),
+            built.webhooks[0].principal.tenant.clone(),
+            built.outbox[0].principal.tenant.clone(),
+        );
+        assert_eq!(tenants, (vec![Some("7".to_string()), None], Some("8".to_string()), Some("9".to_string())));
+        let messages: Vec<MessageHandlerConfig> =
+            serde_json::from_value(serde_json::json!([{"queue":"q","operation":"o","principal":"svc","tenant":"10"}])).expect("config");
+        assert_eq!(build_message_handlers(&messages, "issuer")[0].principal.tenant.as_deref(), Some("10"));
+        // A misspelt key is refused, not ignored: a trigger that silently loses its tenant would be refused at start anyway, but late.
+        assert!(
+            serde_json::from_value::<Vec<MessageHandlerConfig>>(serde_json::json!([{"queue":"q","operation":"o","principal":"p","tennant":"1"}]))
+                .is_err()
+        );
+    }
+
+    #[test]
     fn previous_secrets_are_read_from_their_own_variables_and_a_missing_one_fails_startup() {
         let webhooks: Vec<WebhookConfig> = serde_json::from_value(serde_json::json!([{
             "name":"github","path":"/hooks/github","operation":"receive","principal":"svc","secret_env":"HOOK_NEW",

@@ -85,6 +85,15 @@ impl TenantFence {
         let active = quote(physical(mapping, &m.resource, &m.active)?);
         let fn_actor = format!("{}.{}()", quote(meta_schema), quote(ACTOR_FUNCTION));
         let fn_tenant = format!("{}.{}()", quote(meta_schema), quote(TENANT_FUNCTION));
+        if !self.numeric_tenant {
+            // MySQL 8.4 answers an EXISTS whose subquery compares a CHAR(36) tenant column with the tenant function (a semijoin
+            // against the scoped table) with an empty result for every tenant but the first one in index order, although the member
+            // exists. A row-constructor IN is planned as a materialised semijoin and answers correctly, so UUID tenants use it.
+            return Ok(format!(
+                "({fn_actor}, {fn_tenant}) IN (SELECT CAST(aip_m.{actor} AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_bin, \
+                 CAST(aip_m.{tenant} AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_bin FROM {table} aip_m WHERE aip_m.{active} <> 0)"
+            ));
+        }
         Ok(format!(
             "EXISTS (SELECT 1 FROM {table} aip_m WHERE CAST(aip_m.{actor} AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_bin = {fn_actor} \
              AND CAST(aip_m.{tenant} AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_bin = {fn_tenant} AND aip_m.{active} <> 0)"

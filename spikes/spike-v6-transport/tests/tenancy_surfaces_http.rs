@@ -166,9 +166,11 @@ fn declaration() -> TenancyConfig {
 }
 
 /// What a test configures: the infrastructure the surface under test needs, and a plain deployment for the negative cases.
+type Configure = Box<dyn FnOnce(&mut Infrastructure, &str) + Send>;
+
 struct Setup {
     tenancy: bool,
-    configure: Box<dyn FnOnce(&mut Infrastructure, &str) + Send>,
+    configure: Configure,
 }
 
 impl Setup {
@@ -211,7 +213,8 @@ async fn start(setup: Setup) -> std::io::Result<Fixture> {
         .batch_execute(&format!(
             "CREATE ROLE {role} LOGIN; GRANT USAGE ON SCHEMA {schema} TO {role}; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {schema} TO {role}; \
              GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {schema} TO {role}; GRANT USAGE ON SCHEMA {infra} TO {role}; \
-             GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {infra} TO {role}; GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {infra} TO {role}"
+             GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {infra} TO {role}; GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {infra} TO {role}; \
+             GRANT EXECUTE ON FUNCTION {infra}.aip_privacy_erase_consent(bigint,bigint), {infra}.aip_privacy_redact_audit(bigint,bigint,text,text[],text[]) TO {role}"
         ))
         .await
         .unwrap();
@@ -238,7 +241,7 @@ async fn start(setup: Setup) -> std::io::Result<Fixture> {
         Arc::new(Auth { schema: schema.clone(), iat }),
         Some(DeploymentFence::new(schema.clone(), digest).unwrap()),
         None,
-        false,
+        true,
         infrastructure,
     )
     .await?;
@@ -544,10 +547,24 @@ async fn a_message_handler_consumes_only_its_tenants_messages_and_waits_out_a_re
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(handler_events(&f, "svc3", "1").await.len(), 1, "tenant 1's handler never took tenant 2's message");
     assert_eq!(handler_events(&f, "svc3", "2").await.len(), 1);
-    // A message published in tenant 2 that arrives after the principal left it stays queued: the handler fails closed.
-    let queued = f.call("svc3", "/messages/enqueue", json!({"queue": "orders", "key": "o3", "payload": {"order": 3}}), Some("2")).await;
-    assert_eq!(queued["ok"], true, "{queued}");
+    // A message in tenant 2's scope that is there after the principal left tenant 2 stays queued: the handler fails closed. It is
+    // written straight into the store after the revocation, so no handler can have taken it before the membership was gone.
     f.revoke(3, 2).await;
+    {
+        use aip_execution::messages::{MessageStore, NewMessage};
+        let owner = format!("{}|tenant=2|actor=3", spike_v1_fixture::digest(&json!(["test", "svc3", 3, 0])));
+        let db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+        let message = NewMessage {
+            owner,
+            queue: "orders".into(),
+            key: "o3".into(),
+            payload: json!({"order": 3}),
+            max_deliveries: 3,
+            ttl_ms: 600_000,
+            delay_ms: 0,
+        };
+        MessageStore::new(&f.schema).unwrap().enqueue(&*db, message).await.unwrap();
+    }
     tokio::time::sleep(Duration::from_secs(2)).await;
     let waiting: i64 = f
         .owner
@@ -556,5 +573,567 @@ async fn a_message_handler_consumes_only_its_tenants_messages_and_waits_out_a_re
         .unwrap()
         .get(0);
     assert_eq!(waiting, 1, "the message of a tenant whose member left was not delivered to a job");
+    f.server.shutdown().await.unwrap();
+}
+
+// ----------------------------------------------------------------------------------------------------------------------------
+// realtime and operation streams
+// ----------------------------------------------------------------------------------------------------------------------------
+
+/// An open event stream and the frames read from it.
+struct Frames {
+    reader: tokio::io::BufReader<TcpStream>,
+}
+
+impl Frames {
+    /// `Err` is the JSON refusal of a request the server answered without opening a stream.
+    async fn open(addr: SocketAddr, path: &str, token: &str, fp: Option<&str>, tenant: Option<&str>, body: Value) -> Result<Self, Value> {
+        use tokio::io::AsyncBufReadExt;
+        let mut socket = TcpStream::connect(addr).await.unwrap();
+        let body = body.to_string();
+        let mut head = format!("POST {path} HTTP/1.1\r\nhost: {addr}\r\nauthorization: Bearer {token}\r\naccept: text/event-stream\r\ncontent-type: application/json\r\n");
+        if let Some(fp) = fp {
+            head.push_str(&format!("x-aip-contract: {fp}\r\n"));
+        }
+        if let Some(tenant) = tenant {
+            head.push_str(&format!("x-aip-tenant: {tenant}\r\n"));
+        }
+        head.push_str(&format!("content-length: {}\r\n\r\n{body}", body.len()));
+        socket.write_all(head.as_bytes()).await.unwrap();
+        let mut reader = tokio::io::BufReader::new(socket);
+        let mut line = String::new();
+        reader.read_line(&mut line).await.unwrap();
+        let (mut streaming, mut length) = (false, None);
+        loop {
+            line.clear();
+            reader.read_line(&mut line).await.unwrap();
+            if line == "\r\n" {
+                break;
+            }
+            let lower = line.to_ascii_lowercase();
+            streaming |= lower.starts_with("content-type: text/event-stream");
+            if let Some(value) = lower.strip_prefix("content-length:") {
+                length = value.trim().parse::<usize>().ok();
+            }
+        }
+        if streaming {
+            return Ok(Self { reader });
+        }
+        let mut body = vec![0u8; length.expect("a JSON refusal states its length")];
+        reader.read_exact(&mut body).await.unwrap();
+        Err(serde_json::from_slice(&body).unwrap())
+    }
+
+    /// The next `event`/`data` frame, `None` at the end of the stream or when nothing arrives in `within`.
+    async fn next(&mut self, within: Duration) -> Option<(String, Value)> {
+        use tokio::io::AsyncBufReadExt;
+        let deadline = tokio::time::Instant::now() + within;
+        let (mut event, mut data) = (String::from("message"), String::new());
+        loop {
+            let mut line = String::new();
+            match tokio::time::timeout_at(deadline, self.reader.read_line(&mut line)).await {
+                Err(_) | Ok(Ok(0)) | Ok(Err(_)) => return None,
+                Ok(Ok(_)) => {}
+            }
+            let line = line.trim_end();
+            if let Some(name) = line.strip_prefix("event: ") {
+                event = name.to_owned();
+            } else if let Some(text) = line.strip_prefix("data: ") {
+                data.push_str(text);
+            } else if line.is_empty() && !data.is_empty() {
+                return Some((event, serde_json::from_str(&data).unwrap_or(Value::Null)));
+            }
+        }
+    }
+}
+
+/// Puts an event into the stream a member of `tenant` would read: the same owner string the server builds for that member.
+async fn publish_event(f: &Fixture, token: &str, actor: i64, tenant: &str, key: &str, payload: Value) {
+    let owner = format!("{}|tenant={tenant}|actor={actor}", spike_v1_fixture::digest(&json!(["test", token, actor, 0])));
+    let mut db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+    aip_execution::events::Store::new(&f.schema).unwrap().publish(&mut db, &owner, "documentReady", key, payload).await.unwrap();
+}
+
+fn subscription(f: &Fixture, after: &str) -> Value {
+    json!({"stream": "documentReady", "after": after, "contractFingerprint": f.fp})
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_event_subscription_follows_only_the_active_tenant_and_ends_when_the_member_leaves() {
+    let f = start(Setup::with(|_, _| {})).await.unwrap();
+    publish_event(&f, "u3", 3, "1", "e1", json!({"t": 1})).await;
+    publish_event(&f, "u3", 3, "2", "e2", json!({"t": 2})).await;
+    let open = |token: &'static str, tenant: Option<&'static str>| {
+        let body = subscription(&f, "0");
+        let addr = f.addr;
+        async move { Frames::open(addr, "/events/subscribe", token, None, tenant, body).await }
+    };
+    for (tenant, expected) in [("1", 1), ("2", 2)] {
+        let mut stream = open("u3", Some(tenant)).await.expect("a member's subscription opens");
+        let (event, data) = stream.next(Duration::from_secs(5)).await.expect("the tenant's own event");
+        assert_eq!((event.as_str(), data["t"].clone()), ("message", json!(expected)), "{data}");
+        assert!(stream.next(Duration::from_millis(700)).await.is_none(), "the other tenant's event is never delivered");
+    }
+    // No active tenant: the subscription may open (the member has no tenant data), but it carries nothing of either tenant.
+    if let Ok(mut stream) = open("u3", None).await {
+        let frame = stream.next(Duration::from_millis(800)).await;
+        assert!(frame.as_ref().is_none_or(|(event, _)| event != "message"), "{frame:?}");
+    }
+    // A stranger naming the tenant is refused before any stream opens, in the one voice of every route.
+    let refused = open("u1", Some("2")).await.err().expect("refused");
+    assert_eq!(refused["code"], "WIRE.TENANT_FORBIDDEN", "{refused}");
+
+    // Mid-stream revocation: the member leaves tenant 1 while subscribed. The next event is not delivered; the stream ends with a reason.
+    let mut stream = open("u3", Some("1")).await.expect("opens");
+    assert_eq!(stream.next(Duration::from_secs(5)).await.expect("first event").1["t"], 1);
+    f.revoke(3, 1).await;
+    publish_event(&f, "u3", 3, "1", "e3", json!({"t": 11})).await;
+    let mut delivered_after_revocation = false;
+    let mut ended_with = None;
+    while let Some((event, data)) = stream.next(Duration::from_secs(5)).await {
+        if event == "message" {
+            delivered_after_revocation |= data["t"] == 11;
+        } else {
+            ended_with = Some(data["code"].clone());
+            break;
+        }
+    }
+    assert!(!delivered_after_revocation, "an event written after the revocation reached the revoked member");
+    assert_eq!(ended_with, Some(json!("WIRE.TENANT_FORBIDDEN")), "the stream ends with the tenant refusal");
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_data_subscription_shows_only_the_active_tenants_rows_and_ends_when_the_member_leaves() {
+    let f = start(Setup::with(|infrastructure, _| infrastructure.realtime.query_poll_interval = Duration::from_millis(300))).await.unwrap();
+    let query = json!({"read": "Note", "select": ["id", "title"], "sort": [{"field": "id"}]});
+    let body = json!({"query": query, "contractFingerprint": f.fp});
+    let ids = |frame: &Value| -> Vec<i64> { frame["rows"].as_array().unwrap().iter().map(|r| r["id"].as_i64().unwrap()).collect() };
+    let mut a = Frames::open(f.addr, "/events/subscribe", "u3", None, Some("1"), body.clone()).await.unwrap();
+    let mut b = Frames::open(f.addr, "/events/subscribe", "u3", None, Some("2"), body.clone()).await.unwrap();
+    let first_a = a.next(Duration::from_secs(5)).await.unwrap().1;
+    let first_b = b.next(Duration::from_secs(5)).await.unwrap().1;
+    assert_eq!((ids(&first_a), ids(&first_b)), (vec![11, 12, 13], vec![21, 22, 23]), "{first_a} {first_b}");
+    // A write in tenant 2 changes tenant 2's subscription and is invisible to tenant 1's: no changed frame, not even an identical one.
+    let created = f.call("u2", "/apply", json!({"key": "c1", "request": {"apply": "Note.close", "target": {"ids": [21]}}}), Some("2")).await;
+    assert_eq!(created["ok"], true, "{created}");
+    f.owner
+        .batch_execute(&format!("INSERT INTO {}.note(id,org_id,owner_id,title,seq,closed) VALUES (24,2,2,'late',1,false)", f.schema))
+        .await
+        .unwrap();
+    let changed = b.next(Duration::from_secs(5)).await.expect("tenant 2 sees its own change").1;
+    assert!(ids(&changed).contains(&24), "{changed}");
+    assert!(a.next(Duration::from_millis(900)).await.is_none(), "tenant 1's subscriber is not told about tenant 2's change");
+    // Revocation mid-stream.
+    f.revoke(3, 1).await;
+    let end = a.next(Duration::from_secs(5)).await.expect("the stream says why it ends");
+    assert_eq!((end.0.as_str(), end.1["code"].clone()), ("error", json!("WIRE.TENANT_FORBIDDEN")), "{end:?}");
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn websocket_subscriptions_bind_a_tenant_in_the_header_or_the_auth_frame_and_stop_on_revocation() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
+    let f = start(Setup::with(|_, _| {})).await.unwrap();
+    publish_event(&f, "u3", 3, "1", "e1", json!({"t": 1})).await;
+    publish_event(&f, "u3", 3, "2", "e2", json!({"t": 2})).await;
+    let request = |token: Option<&str>, tenant: Option<&str>| {
+        let mut request = format!("ws://{}/events/socket", f.addr).into_client_request().unwrap();
+        request.headers_mut().insert("origin", format!("http://{}", f.addr).parse().unwrap());
+        if let Some(token) = token {
+            request.headers_mut().insert("authorization", format!("Bearer {token}").parse().unwrap());
+        }
+        if let Some(tenant) = tenant {
+            request.headers_mut().insert("x-aip-tenant", tenant.parse().unwrap());
+        }
+        request
+    };
+    let subscribe = json!({"stream": "documentReady", "after": "0", "contractFingerprint": f.fp}).to_string();
+    async fn next(socket: &mut tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>) -> Option<Value> {
+        match tokio::time::timeout(Duration::from_secs(5), socket.next()).await {
+            Ok(Some(Ok(Message::Text(text)))) => Some(serde_json::from_str::<Value>(&text).unwrap()),
+            _ => None,
+        }
+    }
+    // Header auth: the tenant header of the upgrade request binds the connection.
+    let (mut socket, _) = tokio_tungstenite::connect_async(request(Some("u3"), Some("2"))).await.unwrap();
+    socket.send(Message::Text(subscribe.clone().into())).await.unwrap();
+    let frame = next(&mut socket).await.expect("an event");
+    assert_eq!(frame["payload"]["t"], 2, "{frame}");
+    assert!(tokio::time::timeout(Duration::from_millis(600), socket.next()).await.is_err(), "tenant 1's event never arrives on tenant 2's socket");
+    drop(socket);
+
+    // Browser auth: no headers can be sent, so the first frame names the token and the tenant.
+    let browser = |tenant: Option<&'static str>, token: &'static str| {
+        let subscribe = json!({"type": "subscribe", "stream": "documentReady", "after": "0", "contractFingerprint": f.fp}).to_string();
+        let request = request(None, None);
+        async move {
+            let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+            let auth = match tenant {
+                Some(tenant) => json!({"type": "auth", "token": token, "tenant": tenant}),
+                None => json!({"type": "auth", "token": token}),
+            };
+            socket.send(Message::Text(auth.to_string().into())).await.unwrap();
+            let ack = match tokio::time::timeout(Duration::from_secs(5), socket.next()).await {
+                Ok(Some(Ok(Message::Text(text)))) => serde_json::from_str::<Value>(&text).unwrap(),
+                other => json!({"closed": format!("{other:?}")}),
+            };
+            if ack["type"] == "authenticated" {
+                socket.send(Message::Text(subscribe.into())).await.unwrap();
+            }
+            (socket, ack)
+        }
+    };
+    let (mut one, ack) = browser(Some("1"), "u3").await;
+    assert_eq!(ack, json!({"type": "authenticated"}), "{ack}");
+    let frame = next(&mut one).await.expect("an event");
+    assert_eq!(frame["payload"]["t"], 1, "{frame}");
+    let (_stranger, refusal) = browser(Some("2"), "u1").await;
+    assert_ne!(refusal["type"], "authenticated", "a stranger is not authenticated into tenant 2: {refusal}");
+    assert!(refusal.to_string().contains("WIRE.TENANT_FORBIDDEN"), "{refusal}");
+    let (mut none, ack) = browser(None, "u3").await;
+    assert_eq!(ack, json!({"type": "authenticated"}), "{ack}");
+    assert!(tokio::time::timeout(Duration::from_millis(700), none.next()).await.is_err(), "no tenant, no tenant events");
+
+    // The member leaves tenant 1 while the browser socket is open: the next poll ends it with the refusal.
+    f.revoke(3, 1).await;
+    publish_event(&f, "u3", 3, "1", "e3", json!({"t": 11})).await;
+    let mut reason = None;
+    while let Some(frame) = next(&mut one).await {
+        assert_ne!(frame["payload"]["t"], 11, "an event after the revocation reached the revoked member: {frame}");
+        if frame["type"] == "error" {
+            reason = Some(frame["code"].clone());
+            break;
+        }
+    }
+    assert_eq!(reason, Some(json!("WIRE.TENANT_FORBIDDEN")));
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_operation_stream_runs_for_a_member_and_ends_with_the_refusal_when_the_member_leaves() {
+    let f = start(Setup::with(|_, _| {})).await.unwrap();
+    let body = json!({"operation": "ticker", "input": {}});
+    let stranger = Frames::open(f.addr, "/operation/stream", "u1", Some(&f.fp), Some("2"), body.clone()).await.err().expect("refused");
+    assert_eq!(stranger["code"], "WIRE.TENANT_FORBIDDEN", "{stranger}");
+    let mut stream = Frames::open(f.addr, "/operation/stream", "u3", Some(&f.fp), Some("1"), body.clone()).await.expect("a member's stream opens");
+    let (event, _) = stream.next(Duration::from_secs(10)).await.expect("a chunk");
+    assert_eq!(event, "chunk");
+    f.revoke(3, 1).await;
+    let mut ended = None;
+    while let Some((event, data)) = stream.next(Duration::from_secs(8)).await {
+        if event == "error" || event == "done" {
+            ended = Some((event, data["code"].clone()));
+            break;
+        }
+    }
+    assert_eq!(ended, Some(("error".to_owned(), json!("WIRE.TENANT_FORBIDDEN"))), "the stream ends with the tenant refusal, never as `done`");
+    // The same call under the tenant that still has the member is unaffected.
+    let mut other = Frames::open(f.addr, "/operation/stream", "u3", Some(&f.fp), Some("2"), body).await.expect("tenant 2 still serves");
+    assert_eq!(other.next(Duration::from_secs(10)).await.expect("a chunk").0, "chunk");
+    f.server.shutdown().await.unwrap();
+}
+
+// ----------------------------------------------------------------------------------------------------------------------------
+// objects, RAG, file mounts
+// ----------------------------------------------------------------------------------------------------------------------------
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn durable_objects_belong_to_the_tenant_that_stored_them() {
+    use aip_execution::objects::{LocalConfig, LocalStore};
+    let root = std::env::temp_dir().join(format!("ten2-tsurf-objects-{}", std::process::id()));
+    let store = LocalStore::new(LocalConfig::new(&root).with_max_bytes(1024 * 1024).with_owner_quota(4 * 1024 * 1024, 8)).unwrap();
+    let f = start(Setup::with(move |infrastructure, _| {
+        infrastructure.objects = Some(spike_v6_transport::infrastructure::ObjectStorage::Local(Arc::new(store)));
+    }))
+    .await
+    .unwrap();
+    let object = |method: &'static str, id: String, token: &'static str, tenant: Option<&'static str>| {
+        let (addr, fp) = (f.addr, f.fp.clone());
+        async move { http(addr, method, &format!("/objects/{id}"), token, Some(&fp), tenant, &[], &[]).await }
+    };
+    let put = |token: &'static str, tenant: Option<&'static str>, bytes: &'static [u8]| {
+        let (addr, fp) = (f.addr, f.fp.clone());
+        async move { http(addr, "POST", "/objects/put", token, Some(&fp), tenant, &[("content-type", "application/octet-stream".into())], bytes).await }
+    };
+    let (status, _, body) = put("u3", Some("1"), b"tenant one secret").await;
+    assert_eq!(status, 201, "{}", String::from_utf8_lossy(&body));
+    let id_a = serde_json::from_slice::<Value>(&body).unwrap()["id"].as_str().unwrap().to_owned();
+    // The same bytes under tenant 2 are another object, in another place.
+    let (status, _, body) = put("u3", Some("2"), b"tenant two secret").await;
+    assert_eq!(status, 201, "{}", String::from_utf8_lossy(&body));
+    let id_b = serde_json::from_slice::<Value>(&body).unwrap()["id"].as_str().unwrap().to_owned();
+    // Without an active tenant a member of both stores into no tenant's space (its own tenant-less space).
+    let (status, _, body) = put("u3", None, b"no tenant").await;
+    assert_eq!(status, 201, "{}", String::from_utf8_lossy(&body));
+    let id_none = serde_json::from_slice::<Value>(&body).unwrap()["id"].as_str().unwrap().to_owned();
+
+    // Read, head, delete and list across tenants: every one of them is "not found", the answer of an unknown id.
+    let (status, _, bytes) = object("GET", id_a.clone(), "u3", Some("1")).await;
+    assert_eq!((status, bytes.as_slice()), (200, b"tenant one secret".as_slice()));
+    for (tenant, label) in [(Some("2"), "tenant 2"), (None, "no tenant")] {
+        for method in ["GET", "HEAD", "DELETE"] {
+            let (status, _, body) = object(method, id_a.clone(), "u3", tenant).await;
+            assert_eq!(status, 404, "{method} of tenant 1's object from {label}: {}", String::from_utf8_lossy(&body));
+        }
+    }
+    let (status, _, bytes) = object("GET", id_b.clone(), "u3", Some("2")).await;
+    assert_eq!((status, bytes.as_slice()), (200, b"tenant two secret".as_slice()));
+    assert_eq!(object("GET", id_none.clone(), "u3", Some("1")).await.0, 404, "a tenant-less object is not a tenant's");
+    assert_eq!(object("GET", id_none.clone(), "u3", None).await.0, 200);
+    // Tenant 1's object survived every foreign delete.
+    assert_eq!(object("HEAD", id_a.clone(), "u3", Some("1")).await.0, 200);
+
+    // A stranger naming the tenant never reaches the store; the body is the one refusal every route gives.
+    let (_, _, body) = object("GET", id_a.clone(), "u1", Some("2")).await;
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["code"], "WIRE.TENANT_FORBIDDEN");
+    let (_, _, body) = put("u1", Some("2"), b"x").await;
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["code"], "WIRE.TENANT_FORBIDDEN");
+
+    // The member leaves tenant 1: the object is no longer reachable by anyone who names tenant 1 for them, bytes included.
+    f.revoke(3, 1).await;
+    let (_, _, body) = object("GET", id_a.clone(), "u3", Some("1")).await;
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["code"], "WIRE.TENANT_FORBIDDEN", "{}", String::from_utf8_lossy(&body));
+    let (_, _, body) = put("u3", Some("1"), b"after").await;
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["code"], "WIRE.TENANT_FORBIDDEN");
+    assert_eq!(object("GET", id_b, "u3", Some("2")).await.0, 200, "tenant 2 is unaffected");
+    f.server.shutdown().await.unwrap();
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn rag_corpora_are_per_tenant_for_index_search_and_delete() {
+    use aip_execution::rag::{CorpusSpec, EmbeddingProvider, MemoryVectorStore, OwnerAuthorizer, RagEngine, RagFuture};
+    struct Embed;
+    impl EmbeddingProvider for Embed {
+        fn profile_id(&self) -> String {
+            "test-v1".into()
+        }
+        fn embed<'a>(&'a self, inputs: &'a [String]) -> RagFuture<'a, Vec<Vec<f32>>> {
+            Box::pin(async move { Ok(inputs.iter().map(|_| vec![1.0, 0.0]).collect()) })
+        }
+    }
+    let engine = RagEngine::new(
+        vec![CorpusSpec {
+            name: "manuals".into(),
+            embedding_provider: "embed".into(),
+            answer_provider: None,
+            dimensions: 2,
+            chunk_chars: 128,
+            overlap_chars: 0,
+            max_document_bytes: 1024,
+            max_document_chunks: 10,
+            max_corpus_chunks: 100,
+            max_owner_chunks: None,
+            max_top_k: 10,
+            max_context_chars: 1024,
+            max_prompt_tokens: 4096,
+            max_answer_tokens: 128,
+            timeout_ms: 1000,
+        }],
+        std::collections::HashMap::from([("embed".to_owned(), Arc::new(Embed) as Arc<dyn EmbeddingProvider>)]),
+        std::collections::HashMap::new(),
+        Arc::new(MemoryVectorStore::default()),
+        Arc::new(OwnerAuthorizer),
+    )
+    .unwrap();
+    let f = start(Setup::with(move |infrastructure, _| {
+        infrastructure.rag = Some(Arc::new(engine));
+        infrastructure.rag_client_index = true;
+    }))
+    .await
+    .unwrap();
+    let index = |tenant: Option<&'static str>, text: &'static str| {
+        f.call("u3", "/rag/index", json!({"corpus": "manuals", "documentId": "doc", "source": "manual", "text": text}), tenant)
+    };
+    let search =
+        |token: &'static str, tenant: Option<&'static str>| f.call(token, "/rag/search", json!({"corpus": "manuals", "query": "operations"}), tenant);
+    let texts =
+        |reply: &Value| -> Vec<String> { reply["hits"].as_array().unwrap_or_else(|| panic!("{reply}")).iter().map(|h| h.to_string()).collect() };
+    assert_eq!(index(Some("1"), "tenant one backend operations").await["chunks"], 1);
+    // Another tenant (and no tenant) searching the same corpus finds nothing of tenant 1's.
+    for tenant in [Some("2"), None] {
+        let reply = search("u3", tenant).await;
+        assert!(texts(&reply).is_empty(), "{tenant:?} must not hit tenant 1's document: {reply}");
+    }
+    let own = search("u3", Some("1")).await;
+    assert_eq!(texts(&own).len(), 1, "{own}");
+    assert!(texts(&own)[0].contains("tenant one"), "{own}");
+    // The same document id in tenant 2 is a different document: indexing it neither replaces nor reveals tenant 1's.
+    assert_eq!(index(Some("2"), "tenant two backend operations").await["chunks"], 1);
+    assert!(texts(&search("u3", Some("2")).await)[0].contains("tenant two"));
+    assert!(texts(&search("u3", Some("1")).await)[0].contains("tenant one"));
+    // Deleting "doc" from tenant 2 touches only tenant 2's.
+    let deleted = f.call("u3", "/rag/delete", json!({"corpus": "manuals", "documentId": "doc"}), Some("2")).await;
+    assert_eq!(deleted["ok"], true, "{deleted}");
+    assert!(texts(&search("u3", Some("2")).await).is_empty());
+    assert_eq!(texts(&search("u3", Some("1")).await).len(), 1, "tenant 1's document survived tenant 2's delete");
+    // A stranger, then a revoked member.
+    assert_eq!(search("u1", Some("2")).await["code"], "WIRE.TENANT_FORBIDDEN");
+    f.revoke(3, 1).await;
+    let gone = search("u3", Some("1")).await;
+    assert_eq!(gone["code"], "WIRE.TENANT_FORBIDDEN", "{gone}");
+    assert_eq!(index(Some("1"), "after").await["code"], "WIRE.TENANT_FORBIDDEN");
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_managed_file_mount_serves_a_file_only_to_the_tenant_that_stored_it() {
+    let f = start(Setup::with(|infrastructure, _| {
+        infrastructure.file_mounts.push(spike_v6_transport::hosting::ManagedFileMount::new("/docs".into(), "documents".into()).unwrap());
+    }))
+    .await
+    .unwrap();
+    let put = |tenant: Option<&'static str>, name: &'static str, base64: &'static str| {
+        f.call("u3", "/files/put", json!({"bucket": "documents", "name": name, "mediaType": "text/plain", "base64": base64}), tenant)
+    };
+    let a = put(Some("1"), "a.txt", "dGVuYW50IG9uZQ==").await;
+    let b = put(Some("2"), "b.txt", "dGVuYW50IHR3bw==").await;
+    let (id_a, id_b) =
+        (a["file"]["id"].as_str().unwrap_or_else(|| panic!("{a}")).to_owned(), b["file"]["id"].as_str().unwrap_or_else(|| panic!("{b}")).to_owned());
+    let get = |id: &str, token: &'static str, tenant: Option<&'static str>| {
+        let (addr, fp, path) = (f.addr, f.fp.clone(), format!("/docs/{id}"));
+        async move { http(addr, "GET", &path, token, Some(&fp), tenant, &[], &[]).await }
+    };
+    let (status, _, bytes) = get(&id_a, "u3", Some("1")).await;
+    assert_eq!((status, bytes.as_slice()), (200, b"tenant one".as_slice()));
+    // A mount answers an unknown file with the JSON `WIRE.NOT_FOUND` (and never the bytes).
+    let not_found = |reply: (u16, String, Vec<u8>)| serde_json::from_slice::<Value>(&reply.2).is_ok_and(|v| v["code"] == "WIRE.NOT_FOUND");
+    for tenant in [Some("2"), None] {
+        assert!(not_found(get(&id_a, "u3", tenant).await), "{tenant:?}");
+    }
+    assert!(not_found(get(&id_b, "u3", Some("1")).await));
+    let (status, _, bytes) = get(&id_b, "u3", Some("2")).await;
+    assert_eq!((status, bytes.as_slice()), (200, b"tenant two".as_slice()));
+    let (_, _, body) = get(&id_a, "u1", Some("2")).await;
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["code"], "WIRE.TENANT_FORBIDDEN");
+    f.revoke(3, 1).await;
+    let (_, _, body) = get(&id_a, "u3", Some("1")).await;
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["code"], "WIRE.TENANT_FORBIDDEN", "{}", String::from_utf8_lossy(&body));
+    f.server.shutdown().await.unwrap();
+}
+
+// ----------------------------------------------------------------------------------------------------------------------------
+// privacy
+// ----------------------------------------------------------------------------------------------------------------------------
+
+fn privacy_config(infrastructure: &mut Infrastructure, _: &str) {
+    let config: spike_v6_transport::privacy::PrivacyConfig = serde_json::from_value(json!({
+        "export": {"ttl_secs": 3600, "reads": [{"name": "notes", "query": {"read": "Note", "select": ["id", "title"], "sort": [{"field": "id"}]}}]},
+        "erase": {"resources": [{"resource": "Note", "owner_field": "owner", "disposition": "delete"}]}
+    }))
+    .unwrap();
+    config.validate().unwrap();
+    infrastructure.privacy = Some(Arc::new(spike_v6_transport::privacy::PrivacyRuntime { config, delivery_secret: None }));
+}
+
+async fn note_ids(f: &Fixture) -> Vec<i64> {
+    f.owner.query(&format!("SELECT id FROM {}.note ORDER BY id", f.schema), &[]).await.unwrap().iter().map(|r| r.get(0)).collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_privacy_export_collects_the_accounts_rows_per_active_tenant_and_never_a_tenant_it_left() {
+    let f = start(Setup::with(privacy_config)).await.unwrap();
+    // Exporting is an account-level request: it names no tenant, and reads every tenant the account is an active member of.
+    let made = f.call("u3", "/privacy/export", json!({}), None).await;
+    assert_eq!(made["ok"], true, "{made}");
+    let id = made["id"].as_str().or(made["export"]["id"].as_str()).unwrap_or_else(|| panic!("{made}")).to_owned();
+    let got = f.call("u3", "/privacy/export/get", json!({"id": id}), None).await;
+    let tenants = &got["export"]["tenants"];
+    let ids = |tenant: &str| -> Vec<i64> {
+        tenants[tenant]["notes"].as_array().unwrap_or_else(|| panic!("{got}")).iter().map(|r| r["id"].as_i64().unwrap()).collect()
+    };
+    assert_eq!((ids("1"), ids("2")), (vec![11, 12, 13], vec![21, 22, 23]), "{got}");
+    assert!(got["export"]["data"].get("notes").is_none(), "a tenant-scoped read is never filed as tenant-less data: {got}");
+    // A member of one tenant exports that tenant only.
+    let made = f.call("u1", "/privacy/export", json!({}), None).await;
+    let id = made["id"].as_str().or(made["export"]["id"].as_str()).unwrap_or_else(|| panic!("{made}")).to_owned();
+    let got = f.call("u1", "/privacy/export/get", json!({"id": id}), None).await;
+    assert_eq!(got["export"]["tenants"].as_object().unwrap().keys().collect::<Vec<_>>(), vec!["1"], "{got}");
+    // The member leaves tenant 2 after the export was made: reading the artifact again no longer hands out tenant 2's rows,
+    // and a new export lists the tenant as unreachable instead of dropping it silently.
+    let made = f.call("u3", "/privacy/export", json!({}), None).await;
+    let id = made["id"].as_str().or(made["export"]["id"].as_str()).unwrap().to_owned();
+    f.revoke(3, 2).await;
+    let got = f.call("u3", "/privacy/export/get", json!({"id": id}), None).await;
+    assert_eq!(got["export"]["tenants"].as_object().unwrap().keys().collect::<Vec<_>>(), vec!["1"], "{got}");
+    let again = f.call("u3", "/privacy/export", json!({}), None).await;
+    let id = again["id"].as_str().or(again["export"]["id"].as_str()).unwrap().to_owned();
+    let got = f.call("u3", "/privacy/export/get", json!({"id": id}), None).await;
+    assert_eq!(got["export"]["unreachableTenants"], json!(["2"]), "{got}");
+    assert_eq!(got["export"]["tenants"].as_object().unwrap().keys().collect::<Vec<_>>(), vec!["1"], "{got}");
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_privacy_erase_reaches_every_tenant_of_the_account_and_says_so_when_it_cannot() {
+    let f = start(Setup::with(privacy_config)).await.unwrap();
+    assert_eq!(note_ids(&f).await, vec![11, 12, 13, 21, 22, 23]);
+    // The account's rows in both tenants go; everybody else's stay, and so does the data of a tenant the account never belonged to.
+    let done = f.call("u3", "/privacy/erase", json!({"confirm": "erase-my-data"}), None).await;
+    assert_eq!(done["request"]["state"], "DONE", "{done}");
+    assert_eq!(note_ids(&f).await, vec![11, 12, 21, 22]);
+
+    // Another account (user 4: active in tenant 2, departed from tenant 1): tenant 2 is erased, tenant 1 is reported unreachable.
+    f.owner
+        .batch_execute(&format!(
+            "INSERT INTO {s}.note(id,org_id,owner_id,title,seq,closed) VALUES (14,1,4,'again-a',1,false),(24,2,4,'again-b',1,false)",
+            s = f.schema
+        ))
+        .await
+        .unwrap();
+    let partial = f.call("u4", "/privacy/erase", json!({"confirm": "erase-my-data"}), None).await;
+    assert_eq!(partial["request"]["state"], "FAILED", "{partial}");
+    let targets: Vec<(String, String, Option<String>)> = partial["request"]["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| (t["target"].as_str().unwrap().to_owned(), t["state"].as_str().unwrap().to_owned(), t["code"].as_str().map(str::to_owned)))
+        .collect();
+    assert!(targets.contains(&("tenant:2:resource:Note".into(), "DONE".into(), None)), "{targets:?}");
+    assert!(targets.contains(&("tenant:1:resource:Note".into(), "FAILED".into(), Some("WIRE.ERASE_TENANT_UNREACHABLE".into()))), "{targets:?}");
+    assert_eq!(note_ids(&f).await, vec![11, 12, 14, 21, 22], "the tenant the account left was not touched, and not claimed erased");
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_socketio_connect_binds_its_tenant_in_the_auth_packet_and_refuses_a_stranger() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
+    let f = start(Setup::with(|infrastructure, _| {
+        infrastructure.socketio =
+            Some(spike_v6_transport::socketio::SocketIoOptions { connect_timeout: Duration::from_secs(3), ..Default::default() });
+    }))
+    .await
+    .unwrap();
+    let connect = |auth: Value| {
+        let addr = f.addr;
+        async move {
+            let mut request = format!("ws://{addr}/socket.io/?EIO=4&transport=websocket").into_client_request().unwrap();
+            request.headers_mut().insert("origin", format!("http://{addr}").parse().unwrap());
+            let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+            let open = socket.next().await.unwrap().unwrap().into_text().unwrap();
+            assert!(open.starts_with("0{"), "{open}");
+            socket.send(Message::Text(format!("40{auth}").into())).await.unwrap();
+            match tokio::time::timeout(Duration::from_secs(5), socket.next()).await {
+                Ok(Some(Ok(Message::Text(text)))) => text.to_string(),
+                other => format!("{other:?}"),
+            }
+        }
+    };
+    // A member naming a tenant it belongs to connects; so does a member naming none (it will simply see no tenant data).
+    assert!(connect(json!({"token": "u3", "tenant": "1"})).await.starts_with("40{\"sid\""));
+    assert!(connect(json!({"token": "u3"})).await.starts_with("40{\"sid\""));
+    // A stranger, an unknown tenant and a revoked member are refused with the one tenant code, before any frame is accepted.
+    for (token, tenant) in [("u1", "2"), ("u3", "99"), ("u4", "1")] {
+        let answer = connect(json!({"token": token, "tenant": tenant})).await;
+        assert!(answer.starts_with("44") && answer.contains("WIRE.TENANT_FORBIDDEN"), "{token}/{tenant}: {answer}");
+    }
+    // A malformed intent never reaches the membership check.
+    for tenant in [json!(7), json!(""), json!("x".repeat(65))] {
+        let answer = connect(json!({"token": "u3", "tenant": tenant})).await;
+        assert!(answer.starts_with("44") && answer.contains("WIRE.BAD_REQUEST"), "{answer}");
+    }
     f.server.shutdown().await.unwrap();
 }
