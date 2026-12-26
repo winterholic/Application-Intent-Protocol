@@ -160,7 +160,9 @@ impl ExternalEffects {
                 },
             };
         }
-        let command = input.get("command").and_then(Value::as_str).unwrap_or("?").to_string();
+        // The adapter validates the original input below. The journal must
+        // not copy an arbitrary, unrecognized command string into its labels.
+        let command = if crate::is_external_write(kind, input) { input["command"].as_str().unwrap_or("unknown") } else { "unknown" };
         let announced = input.get("compensate") == Some(&Value::Bool(true));
         let index = self.steps.len();
         self.steps.push(Step {
@@ -661,6 +663,11 @@ mod tests {
         let failure = effects.call("mongo", "youtube_watching_data", &json!({"command": "boom", "compensate": true})).await.unwrap_err();
         assert_eq!(failure.code, "WIRE.ADAPTER_UNAVAILABLE");
         let log = last_log(&script);
+        assert_eq!(log["steps"][0]["name"], "redis.k:1.set_nx_ex");
+        assert_eq!(log["steps"][1]["name"], "mongo.youtube_watching_data.unknown");
+        for recorded in script.journal.lock().unwrap().iter() {
+            assert!(!recorded.to_string().contains("boom"), "unrecognized command leaked into journal");
+        }
         assert_eq!(log["steps"][1]["status"], "failed");
         assert_eq!(log["steps"][1]["error_message"], "WIRE.ADAPTER_UNAVAILABLE");
         effects.complete().await;
