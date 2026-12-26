@@ -1,0 +1,37 @@
+name: Operations gaps (OPS-01/06/09/10/11)
+
+on:
+  # Development validation is dispatched explicitly; nothing here runs automatically.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ops-gaps-${{ github.run_id }}-${{ github.run_attempt }}
+  cancel-in-progress: false
+
+jobs:
+  sdk-parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '26'
+      - name: TypeScript and Python SDK parity matrix and wire parity (OPS-06)
+        run: |
+          set -euo pipefail
+          python3 --version
+          node --test product/tests/sdk-parity-matrix.test.mjs product/tests/sdk-parity-wire.test.mjs spikes/spike-v6-transport/client/status-wait.test.ts
+          python3 -W error::ResourceWarning -m unittest product.tests.python_sdk_infrastructure_test product.tests.python_sdk_test product.tests.python_sdk_contract_test -v 2>&1 | tail -5
+      - name: Strict type check of the SDK entry point and the new TypeScript tests
+        run: |
+          set -euo pipefail
+          npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
+          spikes/spike-0-ts/node_modules/.bin/tsc --noEmit --strict --target esnext --module nodenext --moduleResolution nodenext \
+            --allowImportingTsExtensions --skipLibCheck --types node --typeRoots spikes/spike-0-ts/node_modules/@types \
+            product/sdk/index.ts spikes/spike-v6-transport/client/status-wait.test.ts
