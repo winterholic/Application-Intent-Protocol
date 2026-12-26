@@ -77,7 +77,9 @@ jobs:
           retention-days: 7
   core:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The workspace step alone takes about 40 minutes on a 2-vCPU runner (run 52021844330: 39.5 min), so 45 left the MySQL worker journey
+    # that follows it cancelled. This is a budget for the suites that exist, not a relaxed check; every step still has to pass.
+    timeout-minutes: 90
     env:
       # This disposable job builds several workspaces/features into one target.
       # Avoid retaining incremental state/debug tables after runner disk exhaustion.
