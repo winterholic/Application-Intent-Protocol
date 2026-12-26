@@ -83,5 +83,18 @@ rotation, interoperability, counters and subscription deactivation races", succe
 
 ## Final verification run
 
-RT-06 landed after the runs above, so `worker-jobs-linux.yml` was dispatched again on main: see the section at the end of
-this file (filled in after the run).
+`worker-jobs-linux.yml` run 52014630003 on main ee72ad44 (contains RT-06 commit b8f255c8), conclusion failure for reasons outside
+these items. Steps that belong to these items, all success:
+
+- job `worker-jobs`: "RT-05 managed file content policy ...", "RT-05 quarantine and asynchronous scan with a real ClamAV ...",
+  "RT-06 convert module (JPEG, GIF, WebP and PDF against libjpeg, libwebp and constructed references, Node/Python pixel parity,
+  live conversion with hostile inputs)" (includes `check_references.py` against the Ubuntu libjpeg and libwebp),
+  "HTTP-12 webhook secret rotation, interoperability, counters and subscription deactivation races".
+- job `mysql-managed-workers` (conclusion success): "Verify MySQL webhooks (HTTP-12 ...)", "Verify MySQL file quarantine with a real
+  ClamAV (RT-05 ...)", "Verify MySQL user OAuth (HTTP-06 ...)".
+
+Failing steps in that run, not touched by these items: "SEC-02 tenant fence, SEC-05 reauthorization, SEC-12 policies ..."
+(`crates/aip-execution/tests/rate_limit.rs:235`, `a_second_burst_inside_one_window_is_refused_whatever_the_clock_boundary`) and
+"Verify Infisical port" (`test_encryption_contract.py`, `ENCRYPTION_CONFIG_REQUIRED` instead of `BAD_FACTS`). They belong to the SEC
+workers' commits. Also noted: `crates/aip-cli/tests/mysql_adoption_flow.rs:427` fails locally after the SEC-12 `rate_limit`
+removal (not mine).
