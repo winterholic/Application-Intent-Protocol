@@ -372,6 +372,12 @@ jobs:
         run: >-
           cargo test -p aip-cli --features mysql --test mysql_webhooks --locked
           -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL user OAuth (HTTP-06 OIDC ID token and nonce, per-user job tokens, oauth list/rekey/unlink)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: >-
+          cargo test -p aip-cli --features mysql --test mysql_user_oauth_jobs --locked
+          -- --ignored --nocapture --test-threads=1
       - name: Verify MySQL job trace export of Redis and MongoDB effects with real stores and a mock collector
         env:
           AIP_TEST_REDIS_URL: redis://127.0.0.1:34394/

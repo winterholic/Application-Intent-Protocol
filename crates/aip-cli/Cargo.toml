@@ -45,6 +45,14 @@ name = "mysql_facereview_watch"
 required-features = ["mysql"]
 
 [[test]]
+name = "mysql_user_oauth_jobs"
+required-features = ["mysql"]
+
+[[test]]
+name = "mysql_webhooks"
+required-features = ["mysql"]
+
+[[test]]
 name = "mysql_external_effects"
 required-features = ["mysql"]
 

@@ -14,7 +14,10 @@ mod mysql_worker_harness;
 use mysql_worker_harness::{Harness, Server, Spec};
 use serde_json::{Value, json};
 use std::{
-    sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use tokio::{
@@ -159,10 +162,12 @@ fn outbound(text: &str, outcome: &str) -> u64 {
     counter(text, &format!("aip_webhook_outbound_total{{outcome=\"{outcome}\"}} "))
 }
 
+type Seen = (String, Vec<(String, String)>, String);
+
 /// A subscriber that records every request (target and its `webhook-*` headers) and answers 204, or 500 while `refuse` is set.
 struct Subscriber {
     port: u16,
-    seen: Arc<Mutex<Vec<(String, Vec<(String, String)>, String)>>>,
+    seen: Arc<Mutex<Vec<Seen>>>,
     refuse: Arc<AtomicBool>,
 }
 
@@ -195,11 +200,8 @@ async fn subscriber() -> Subscriber {
             }
             let text = String::from_utf8_lossy(&raw).to_string();
             if let Some((head, body)) = text.split_once("\r\n\r\n") {
-                let headers: Vec<(String, String)> = head
-                    .lines()
-                    .skip(1)
-                    .filter_map(|line| line.split_once(": ").map(|(k, v)| (k.to_ascii_lowercase(), v.to_string())))
-                    .collect();
+                let headers: Vec<(String, String)> =
+                    head.lines().skip(1).filter_map(|line| line.split_once(": ").map(|(k, v)| (k.to_ascii_lowercase(), v.to_string()))).collect();
                 log.lock().unwrap().push((head.lines().next().unwrap_or("").to_string(), headers, body.to_string()));
             }
             let status = if refusing.load(Ordering::SeqCst) { "500 Internal Server Error" } else { "204 No Content" };
@@ -210,13 +212,17 @@ async fn subscriber() -> Subscriber {
 }
 
 /// How many `v1,` entries of a Standard Webhooks header verify under each of the two subscriber secrets.
-fn verify_entries(entry: &(String, Vec<(String, String)>, String)) -> Vec<(bool, bool)> {
+fn verify_entries(entry: &Seen) -> Vec<(bool, bool)> {
     let header = |name: &str| entry.1.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone());
     let (Some(id), Some(timestamp), Some(value)) = (header("webhook-id"), header("webhook-timestamp"), header("webhook-signature")) else {
         return vec![];
     };
     let sign = |secret: &str| external("node", "std", secret.as_bytes(), &id, timestamp.parse().unwrap(), &entry.2);
-    value.split(' ').filter_map(|part| part.strip_prefix("v1,")).map(|signature| (format!("v1,{signature}") == sign(SEND_OLD), format!("v1,{signature}") == sign(SEND_NEW))).collect()
+    value
+        .split(' ')
+        .filter_map(|part| part.strip_prefix("v1,"))
+        .map(|signature| (format!("v1,{signature}") == sign(SEND_OLD), format!("v1,{signature}") == sign(SEND_NEW)))
+        .collect()
 }
 
 fn service_config(previous: bool, subscriber_port: u16) -> Value {

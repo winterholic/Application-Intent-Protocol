@@ -218,6 +218,52 @@ impl Store for MysqlUserOAuthStore {
         }))
     }
 
+    fn list_links<'a>(
+        &'a self,
+        provider: Option<&'a str>,
+        owner: Option<&'a str>,
+        after: Option<(&'a str, &'a str)>,
+        limit: usize,
+    ) -> StoreFuture<'a, Vec<LinkRow>> {
+        Box::pin(within(BUDGET, async move {
+            let mut conn = self.conn().await?;
+            let mut sql = format!("SELECT {LINK_COLUMNS} FROM {} WHERE 1=1", self.links);
+            let mut params: Vec<mysql_async::Value> = Vec::new();
+            if let Some(provider) = provider {
+                sql.push_str(" AND provider=?");
+                params.push(provider.into());
+            }
+            if let Some(owner) = owner {
+                sql.push_str(" AND owner=?");
+                params.push(owner.into());
+            }
+            if let Some((after_owner, after_provider)) = after {
+                sql.push_str(" AND (owner>? OR (owner=? AND provider>?))");
+                params.extend([after_owner.into(), after_owner.into(), after_provider.into()]);
+            }
+            sql.push_str(" ORDER BY owner,provider LIMIT ?");
+            params.push((limit as u64).into());
+            let rows: Vec<LinkTuple> = conn.exec(sql, params).await.map_err(|_| Error::Storage)?;
+            Ok(rows.into_iter().map(link_from).collect())
+        }))
+    }
+
+    fn replace_frames<'a>(&'a self, old: &'a LinkRow, access: Option<String>, refresh: Option<String>, now: i64) -> StoreFuture<'a, bool> {
+        Box::pin(within(BUDGET, async move {
+            let mut conn = self.conn().await?;
+            conn.exec_drop(
+                format!(
+                    "UPDATE {} SET access_token=?, refresh_token=?, updated_at=? WHERE owner=? AND provider=? AND access_token <=> ? AND refresh_token <=> ?",
+                    self.links
+                ),
+                (&access, &refresh, now, &old.owner, &old.provider, &old.access_sealed, &old.refresh_sealed),
+            )
+            .await
+            .map_err(|_| Error::Storage)?;
+            Ok(conn.affected_rows() == 1)
+        }))
+    }
+
     fn refresh_locked<'a>(
         &'a self,
         owner: &'a str,

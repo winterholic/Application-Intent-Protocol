@@ -11,9 +11,9 @@ type Mutation = Box<dyn Fn(&mut ProviderConfig)>;
 /// In-memory store with the same atomicity the SQL stores provide: one lock around each statement and a per-link async lock
 /// held across the refresh step, like a row lock.
 #[derive(Default)]
-struct MemoryStore {
-    flows: Mutex<HashMap<String, (NewFlow, i64)>>,
-    links: Mutex<HashMap<(String, String), LinkRow>>,
+pub(super) struct MemoryStore {
+    pub(super) flows: Mutex<HashMap<String, (NewFlow, i64)>>,
+    pub(super) links: Mutex<HashMap<(String, String), LinkRow>>,
     locks: LinkLocks,
 }
 
@@ -51,6 +51,38 @@ impl Store for MemoryStore {
     }
     fn delete_link<'a>(&'a self, owner: &'a str, provider: &'a str) -> StoreFuture<'a, Option<LinkRow>> {
         Box::pin(async move { Ok(self.links.lock().unwrap().remove(&(owner.to_owned(), provider.to_owned()))) })
+    }
+    fn list_links<'a>(
+        &'a self,
+        provider: Option<&'a str>,
+        owner: Option<&'a str>,
+        after: Option<(&'a str, &'a str)>,
+        limit: usize,
+    ) -> StoreFuture<'a, Vec<LinkRow>> {
+        Box::pin(async move {
+            let links = self.links.lock().unwrap();
+            let mut rows: Vec<LinkRow> = links
+                .values()
+                .filter(|row| provider.is_none_or(|p| row.provider == p) && owner.is_none_or(|o| row.owner == o))
+                .filter(|row| after.is_none_or(|(o, p)| (row.owner.as_str(), row.provider.as_str()) > (o, p)))
+                .cloned()
+                .collect();
+            rows.sort_by(|a, b| (&a.owner, &a.provider).cmp(&(&b.owner, &b.provider)));
+            rows.truncate(limit);
+            Ok(rows)
+        })
+    }
+    fn replace_frames<'a>(&'a self, old: &'a LinkRow, access: Option<String>, refresh: Option<String>, _now: i64) -> StoreFuture<'a, bool> {
+        Box::pin(async move {
+            let mut links = self.links.lock().unwrap();
+            let Some(row) = links.get_mut(&(old.owner.clone(), old.provider.clone())) else { return Ok(false) };
+            if row.access_sealed != old.access_sealed || row.refresh_sealed != old.refresh_sealed {
+                return Ok(false);
+            }
+            row.access_sealed = access;
+            row.refresh_sealed = refresh;
+            Ok(true)
+        })
     }
     fn refresh_locked<'a>(
         &'a self,
@@ -181,6 +213,8 @@ fn config(fake: &Fake) -> ProviderConfig {
         allow_private_networks: false,
         timeout: Duration::from_secs(3),
         flow_ttl: Duration::from_secs(120),
+        id_token: None,
+        dns_refresh: Duration::ZERO,
     }
 }
 

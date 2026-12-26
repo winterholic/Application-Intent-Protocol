@@ -274,6 +274,8 @@ fn user_oauth_service(idp: std::net::SocketAddr) -> Arc<UserOAuth> {
         allow_private_networks: false,
         timeout: Duration::from_secs(3),
         flow_ttl: Duration::from_secs(120),
+        id_token: None,
+        dns_refresh: Duration::ZERO,
     };
     let key = aip_crypto::cell::DataKey::new("user-oauth", 1, [9u8; 32]).unwrap();
     Arc::new(UserOAuth::new(vec![config], key, "unused").unwrap())
@@ -645,6 +647,13 @@ async fn keycloak_authorization_code_with_rotating_refresh_tokens_for_two_users(
         allow_private_networks: false,
         timeout: Duration::from_secs(10),
         flow_ttl: Duration::from_secs(300),
+        // Keycloak signs ID tokens with RS256; its issuer is the realm URL as the client reached it.
+        id_token: Some(aip_execution::user_oauth::id_token::IdTokenConfig::new(
+            &format!("{keycloak}/realms/aip"),
+            &format!("{realm}/certs"),
+            vec![keycloak_addr],
+        )),
+        dns_refresh: Duration::ZERO,
     };
     let service = Arc::new(UserOAuth::new(vec![provider], aip_crypto::cell::DataKey::new("user-oauth", 1, [5u8; 32]).unwrap(), "unused").unwrap());
     let mut endpoint = drive_endpoint(keycloak_addr);
@@ -688,7 +697,8 @@ async fn keycloak_authorization_code_with_rotating_refresh_tokens_for_two_users(
             let url = begun["authorizeUrl"].as_str().unwrap().to_owned();
             assert!(
                 url.starts_with(&format!("{realm_prefix}/auth?", realm_prefix = url.split("/auth?").next().unwrap()))
-                    && url.contains("code_challenge_method=S256"),
+                    && url.contains("code_challenge_method=S256")
+                    && url.contains("nonce="),
                 "{url}"
             );
             let (code, state) = keycloak_browser(url, who).await;

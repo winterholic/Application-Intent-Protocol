@@ -66,11 +66,13 @@ jobs:
             sudo apparmor_parser -r /etc/apparmor.d/aip-ci-bwrap
             echo "$sandbox_bin" >> "$GITHUB_PATH"
           fi
-      - name: Protocol unit tests (state, PKCE, replay, refresh single flight, rotation, revoke, configuration)
-        run: cargo test -p aip-execution --lib --locked -- user_oauth::tests
+      - name: Protocol unit tests (state, PKCE, replay, refresh single flight, rotation, revoke, configuration, ID token and nonce attacks, JWKS rotation, key rotation and rekey, DNS refresh)
+        run: cargo test -p aip-execution --lib --locked -- user_oauth::
+      - name: Operator tools on PostgreSQL (aip service oauth list, rekey after a key rotation, unlink)
+        run: cargo test -p aip-service --locked --test oauth_cli
       - name: User OAuth through the product server with a loopback provider fixture (two users, attacks, refresh, revoke)
         run: cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --test user_oauth -- --nocapture users_link
-      - name: User OAuth against a real Keycloak container (login page, S256 enforcement, rotating refresh tokens, revocation)
+      - name: User OAuth against a real Keycloak container (login page, S256 enforcement, nonce and RS256 ID token validation, rotating refresh tokens, revocation)
         run: scripts/test-keycloak-user-oauth.sh
       - name: SDK calls (TypeScript and Python)
         run: |

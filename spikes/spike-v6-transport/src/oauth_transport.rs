@@ -22,7 +22,7 @@ pub fn wire_code(error: Error) -> &'static str {
     match error {
         Error::UnknownProvider => "WIRE.NOT_EXPOSED",
         Error::InvalidState => "WIRE.OAUTH_STATE_INVALID",
-        Error::ProviderRejected => "WIRE.OAUTH_EXCHANGE_FAILED",
+        Error::ProviderRejected | Error::IdTokenInvalid => "WIRE.OAUTH_EXCHANGE_FAILED",
         Error::ProviderUnavailable => "WIRE.OAUTH_PROVIDER_UNAVAILABLE",
         Error::NotLinked | Error::ReauthRequired => "WIRE.USER_AUTHORIZATION_REQUIRED",
         Error::TooManyFlows => "WIRE.QUOTA_EXCEEDED",

@@ -794,6 +794,8 @@ async fn mysql_user_oauth_links_are_per_principal_single_use_and_refreshed_once(
         allow_private_networks: false,
         timeout: std::time::Duration::from_secs(3),
         flow_ttl: std::time::Duration::from_secs(120),
+        id_token: None,
+        dns_refresh: std::time::Duration::ZERO,
     };
     let key = aip_crypto::cell::DataKey::new("user-oauth", 1, [3u8; 32]).unwrap();
     let service = Arc::new(UserOAuth::new(vec![provider], key, "aip_t_user_oauth").unwrap());

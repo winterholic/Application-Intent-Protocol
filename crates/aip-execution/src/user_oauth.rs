@@ -21,7 +21,7 @@
 //!
 //! Tokens appear only inside this module and in the `Authorization` header of the outbound call; errors, `Debug` output and
 //! logs carry no token, code, state, verifier or provider response text.
-use crate::integrations::{pinned_client, read_bounded, vet_destination};
+use crate::integrations::{DnsRefresh, DnsRefreshReport, Pinned, Resolver, pinned_client, read_bounded, refresh_pin, vet_destination};
 use aip_crypto::cell::{Context, DataKey};
 use base64::Engine as _;
 use reqwest::Url;
@@ -32,15 +32,22 @@ use std::{
     future::Future,
     net::SocketAddr,
     pin::Pin,
-    sync::{Arc, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
+
+pub mod id_token;
+use id_token::{IdTokenConfig, IdTokenVerifier};
 
 pub const MIN_FLOW_TTL: Duration = Duration::from_secs(30);
 pub const MAX_FLOW_TTL: Duration = Duration::from_secs(3600);
 pub const DEFAULT_FLOW_TTL: Duration = Duration::from_secs(600);
 /// Pending authorizations one principal may hold; the oldest expire on their own, further ones are refused.
 pub const MAX_PENDING_FLOWS: usize = 10;
+/// Default period of the background re-resolution of a provider's token, revocation and JWKS hosts (HTTP-11 mechanism).
+pub const DEFAULT_DNS_REFRESH: Duration = Duration::from_secs(300);
+/// Links per page when the operator tools walk the table.
+pub const ADMIN_PAGE: usize = 100;
 /// A token that expires within this many seconds is refreshed before use.
 pub const REFRESH_MARGIN_SECONDS: i64 = 60;
 const MAX_TOKEN_RESPONSE_BYTES: usize = 64 * 1024;
@@ -64,6 +71,9 @@ pub enum Error {
     ReauthRequired,
     /// The principal already has the maximum number of pending authorizations.
     TooManyFlows,
+    /// The token response had no ID token, or it failed validation (signature, issuer, audience, nonce, expiry, `at_hash`).
+    /// Nothing is stored and the tokens the provider just issued are revoked when the provider has a revocation endpoint.
+    IdTokenInvalid,
     Storage,
     Crypto,
     InvalidInput,
@@ -90,6 +100,10 @@ pub struct ProviderConfig {
     pub allow_private_networks: bool,
     pub timeout: Duration,
     pub flow_ttl: Duration,
+    /// OpenID Connect: when set, the `openid` scope is required, a `nonce` is sent and a valid ID token is required.
+    pub id_token: Option<IdTokenConfig>,
+    /// Period of the background re-resolution of this provider's hosts; zero disables it.
+    pub dns_refresh: Duration,
 }
 
 impl std::fmt::Debug for ProviderConfig {
@@ -102,8 +116,15 @@ struct Provider {
     config: ProviderConfig,
     authorize: Url,
     token_url: Url,
-    token_client: reqwest::Client,
-    revoke: Option<(Url, reqwest::Client)>,
+    token: Mutex<Pinned>,
+    revoke: Option<(Url, Mutex<Pinned>)>,
+    id_token: Option<IdTokenVerifier>,
+}
+
+impl Provider {
+    fn token_client(&self) -> reqwest::Client {
+        self.token.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).client.clone()
+    }
 }
 
 /// What an application may learn about a link. Never a token.
@@ -113,6 +134,38 @@ pub struct LinkInfo {
     pub scopes: Vec<String>,
     pub expires_at: i64,
     pub needs_reauthorization: bool,
+}
+
+/// What an operator may learn about a stored link: no token, no key material, and the owner only as the stored digest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkSummary {
+    pub owner: String,
+    pub provider: String,
+    pub scopes: Vec<String>,
+    pub expires_at: i64,
+    pub needs_reauthorization: bool,
+    pub has_refresh_token: bool,
+    /// `id:version` of the key the access token frame names, `None` when no access token is stored, `unreadable` for a frame
+    /// that is not a well-formed cell.
+    pub key: Option<String>,
+    /// Whether the stored frames open under a configured key.
+    pub readable: bool,
+}
+
+/// Result of one re-encryption pass.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RekeyReport {
+    pub scanned: u64,
+    /// Rows whose frames were rewritten under the active key (or would be, in a dry run).
+    pub rewritten: u64,
+    /// Rows already sealed under the active key.
+    pub current: u64,
+    /// Rows with no token to re-encrypt (waiting for re-authorization).
+    pub empty: u64,
+    /// Rows with a frame no configured key opens: left untouched, the user must link again.
+    pub unreadable: u64,
+    /// Rows another instance changed between the read and the compare-and-set; run the tool again.
+    pub raced: u64,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -179,6 +232,17 @@ pub trait Store: Send + Sync {
     fn save_link(&self, link: LinkRow, now: i64) -> StoreFuture<'_, ()>;
     fn load_link<'a>(&'a self, owner: &'a str, provider: &'a str) -> StoreFuture<'a, Option<LinkRow>>;
     fn delete_link<'a>(&'a self, owner: &'a str, provider: &'a str) -> StoreFuture<'a, Option<LinkRow>>;
+    /// Links ordered by (owner, provider), optionally filtered, strictly after the keyset cursor, at most `limit`.
+    fn list_links<'a>(
+        &'a self,
+        provider: Option<&'a str>,
+        owner: Option<&'a str>,
+        after: Option<(&'a str, &'a str)>,
+        limit: usize,
+    ) -> StoreFuture<'a, Vec<LinkRow>>;
+    /// Compare-and-set of the two sealed columns: stores `access` and `refresh` only if the row still holds exactly the frames of
+    /// `old`. Returns whether it did. Nothing else on the row changes.
+    fn replace_frames<'a>(&'a self, old: &'a LinkRow, access: Option<String>, refresh: Option<String>, now: i64) -> StoreFuture<'a, bool>;
     /// Locks the link row, re-reads it and, when it still expires within `margin` seconds of `now`, calls `step` while the
     /// lock is held and stores a refreshed row or marks the link as needing re-authorization.
     fn refresh_locked<'a>(
@@ -193,9 +257,21 @@ pub trait Store: Send + Sync {
 
 pub struct UserOAuth {
     providers: HashMap<String, Provider>,
+    /// Seals every new frame.
     key: DataKey,
+    /// Keys that may still open stored frames (a rotation in progress). They never seal.
+    previous: Vec<DataKey>,
     store: OnceLock<Arc<dyn Store>>,
     schema: String,
+    refresh_tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
+}
+
+impl Drop for UserOAuth {
+    fn drop(&mut self) {
+        for task in self.refresh_tasks.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).drain(..) {
+            task.abort();
+        }
+    }
 }
 
 fn sha256_hex(value: &str) -> String {
@@ -246,6 +322,9 @@ impl UserOAuth {
                 || !(MIN_FLOW_TTL..=MAX_FLOW_TTL).contains(&config.flow_ttl)
                 || config.timeout.is_zero()
                 || config.timeout > Duration::from_secs(60)
+                || config.dns_refresh > Duration::from_secs(86_400)
+                // An OpenID Provider is only usable with the `openid` scope, or it would never return an ID token.
+                || (config.id_token.is_some() && !config.scopes.iter().any(|scope| scope == "openid"))
             {
                 return Err(Error::InvalidInput);
             }
@@ -271,21 +350,49 @@ impl UserOAuth {
             let token_url = vet_destination(&config.token_url, &config.token_resolved, config.allow_loopback, config.allow_private_networks)
                 .map_err(|_| Error::InvalidInput)?;
             let token_client = pinned_client(&token_url, &config.token_resolved, config.timeout).map_err(|_| Error::InvalidInput)?;
+            let token = Mutex::new(Pinned::new(token_client, config.token_resolved.clone()));
             let revoke = match &config.revoke_url {
                 Some(raw) => {
                     let url = vet_destination(raw, &config.revoke_resolved, config.allow_loopback, config.allow_private_networks)
                         .map_err(|_| Error::InvalidInput)?;
                     let client = pinned_client(&url, &config.revoke_resolved, config.timeout).map_err(|_| Error::InvalidInput)?;
-                    Some((url, client))
+                    Some((url, Mutex::new(Pinned::new(client, config.revoke_resolved.clone()))))
                 }
                 None => None,
             };
+            let id_token = match &config.id_token {
+                Some(oidc) => Some(
+                    IdTokenVerifier::new(oidc.clone(), config.timeout, config.allow_loopback, config.allow_private_networks)
+                        .map_err(|_| Error::InvalidInput)?,
+                ),
+                None => None,
+            };
             let name = config.name.clone();
-            if map.insert(name, Provider { config, authorize, token_url, token_client, revoke }).is_some() {
+            if map.insert(name, Provider { config, authorize, token_url, token, revoke, id_token }).is_some() {
                 return Err(Error::InvalidInput);
             }
         }
-        Ok(Self { providers: map, key, store: OnceLock::new(), schema: schema.to_owned() })
+        Ok(Self {
+            providers: map,
+            key,
+            previous: Vec::new(),
+            store: OnceLock::new(),
+            schema: schema.to_owned(),
+            refresh_tasks: Mutex::new(Vec::new()),
+        })
+    }
+
+    /// Keys that still open frames sealed before a rotation. New frames are always sealed with the active key; once
+    /// `rekey` reports nothing readable under an old key the operator removes it. A key whose id and version equal another
+    /// configured key is refused, because a frame header could then not name its key.
+    pub fn with_previous_keys(mut self, previous: Vec<DataKey>) -> Result<Self, Error> {
+        let mut named = std::collections::HashSet::new();
+        named.insert((self.key.id().to_owned(), self.key.version()));
+        if previous.len() > 8 || !previous.iter().all(|key| named.insert((key.id().to_owned(), key.version()))) {
+            return Err(Error::InvalidInput);
+        }
+        self.previous = previous;
+        Ok(self)
     }
 
     pub fn install_store(&self, store: Arc<dyn Store>) {
@@ -328,8 +435,15 @@ impl UserOAuth {
         self.key.seal(&self.context(field, row), plaintext.as_bytes()).map_err(|_| Error::Crypto)
     }
 
+    /// The configured key a frame header names: the active key or a previous one.
+    fn key_for_frame(&self, frame: &str) -> Option<&DataKey> {
+        let header = aip_crypto::cell::parse_header(frame).ok()?;
+        std::iter::once(&self.key).chain(&self.previous).find(|key| key.id() == header.dek_id && key.version() == header.version)
+    }
+
     fn open(&self, field: &str, row: &str, frame: &str) -> Result<String, Error> {
-        let bytes = self.key.open(&self.context(field, row), frame).map_err(|_| Error::Crypto)?;
+        let key = self.key_for_frame(frame).ok_or(Error::Crypto)?;
+        let bytes = key.open(&self.context(field, row), frame).map_err(|_| Error::Crypto)?;
         String::from_utf8(bytes.to_vec()).map_err(|_| Error::Crypto)
     }
 
@@ -360,6 +474,9 @@ impl UserOAuth {
                 pairs.append_pair("scope", &provider.config.scopes.join(" "));
             }
             pairs.append_pair("state", &state);
+            if provider.id_token.is_some() {
+                pairs.append_pair("nonce", &id_token::nonce_for_state(&state));
+            }
             pairs.append_pair("code_challenge", &challenge);
             pairs.append_pair("code_challenge_method", "S256");
         }
@@ -393,6 +510,19 @@ impl UserOAuth {
             )
             .await?;
         let row_id = Self::row_id(owner, &flow.provider);
+        if let Some(verifier) = &provider.id_token {
+            let verdict = match granted.id_token.as_deref() {
+                Some(token) => {
+                    verifier.verify(token, &provider.config.client_id, &id_token::nonce_for_state(state), &granted.access_token).await.map(|_| ())
+                }
+                None => Err(id_token::Refusal::Malformed),
+            };
+            if verdict.is_err() {
+                // The provider already issued tokens for a grant the platform refuses to keep: end that grant.
+                self.revoke_remote(provider, Some(&granted.access_token), granted.refresh_token.as_deref()).await;
+                return Err(Error::IdTokenInvalid);
+            }
+        }
         let access = granted.access_token;
         let link = LinkRow {
             owner: owner.to_owned(),
@@ -425,25 +555,196 @@ impl UserOAuth {
     /// Deletes the local link, then asks the provider to revoke. Returns whether the provider confirmed the revocation
     /// (`None`: no revocation endpoint or nothing was stored). The local tokens are gone either way.
     pub async fn unlink(&self, owner: &str, provider_name: &str) -> Result<(bool, Option<bool>), Error> {
+        self.unlink_with(owner, provider_name, true).await
+    }
+
+    /// As `unlink`; `revoke_at_provider = false` is the operator purge that only deletes the stored row (a provider that is
+    /// gone or an owner whose tokens must not be sent anywhere).
+    pub async fn unlink_with(&self, owner: &str, provider_name: &str, revoke_at_provider: bool) -> Result<(bool, Option<bool>), Error> {
         let provider = self.provider(provider_name)?;
         let Some(link) = self.store()?.delete_link(owner, provider_name).await? else { return Ok((false, None)) };
-        let Some((url, client)) = &provider.revoke else { return Ok((true, None)) };
+        if !revoke_at_provider || provider.revoke.is_none() {
+            return Ok((true, None));
+        }
         let row_id = Self::row_id(owner, provider_name);
-        // Prefer the refresh token: revoking it ends the whole grant at most providers.
-        let (token, hint) = match (&link.refresh_sealed, &link.access_sealed) {
-            (Some(frame), _) => (self.open("refresh", &row_id, frame).ok(), "refresh_token"),
-            (None, Some(frame)) => (self.open("access", &row_id, frame).ok(), "access_token"),
-            _ => (None, "access_token"),
+        let access = link.access_sealed.as_deref().and_then(|frame| self.open("access", &row_id, frame).ok());
+        let refresh = link.refresh_sealed.as_deref().and_then(|frame| self.open("refresh", &row_id, frame).ok());
+        Ok((true, self.revoke_remote(provider, access.as_deref(), refresh.as_deref()).await.or(Some(false))))
+    }
+
+    /// RFC 7009 revocation at the provider. Prefers the refresh token: revoking it ends the whole grant at most providers.
+    /// `None` when the provider has no revocation endpoint; `Some(false)` when there was no token to send or the provider did
+    /// not confirm.
+    async fn revoke_remote(&self, provider: &Provider, access: Option<&str>, refresh: Option<&str>) -> Option<bool> {
+        let (url, pinned) = provider.revoke.as_ref()?;
+        let client = pinned.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).client.clone();
+        let (token, hint) = match (refresh, access) {
+            (Some(token), _) => (token, "refresh_token"),
+            (None, Some(token)) => (token, "access_token"),
+            _ => return Some(false),
         };
-        let Some(token) = token else { return Ok((true, Some(false))) };
-        let mut form = vec![("token", token.as_str()), ("token_type_hint", hint)];
+        let mut form = vec![("token", token), ("token_type_hint", hint)];
         let mut request = client.post(url.clone());
         request = self.authenticate(provider, request, &mut form);
-        let revoked = match request.form(&form).send().await {
+        Some(match request.form(&form).send().await {
             Ok(response) => response.status().is_success(),
             Err(_) => false,
+        })
+    }
+
+    /// Operator view of the stored links, one page: no token, no key. `owner` is the stored digest.
+    pub async fn list_links(
+        &self,
+        provider: Option<&str>,
+        owner: Option<&str>,
+        after: Option<(&str, &str)>,
+        limit: usize,
+    ) -> Result<Vec<LinkSummary>, Error> {
+        if provider.is_some_and(|name| !valid_provider_name(name)) || limit == 0 || limit > 1000 {
+            return Err(Error::InvalidInput);
+        }
+        let rows = self.store()?.list_links(provider, owner, after, limit).await?;
+        Ok(rows.iter().map(|row| self.summary(row)).collect())
+    }
+
+    fn summary(&self, row: &LinkRow) -> LinkSummary {
+        let row_id = Self::row_id(&row.owner, &row.provider);
+        let frames = [("access", &row.access_sealed), ("refresh", &row.refresh_sealed)];
+        let readable = frames.iter().all(|(field, frame)| frame.as_deref().is_none_or(|frame| self.open(field, &row_id, frame).is_ok()));
+        let key = row.access_sealed.as_deref().or(row.refresh_sealed.as_deref()).map(|frame| match aip_crypto::cell::parse_header(frame) {
+            Ok(header) => format!("{}:{}", header.dek_id, header.version),
+            Err(_) => "unreadable".to_owned(),
+        });
+        LinkSummary {
+            owner: row.owner.clone(),
+            provider: row.provider.clone(),
+            scopes: row.scopes.split(' ').filter(|scope| !scope.is_empty()).map(str::to_owned).collect(),
+            expires_at: row.expires_at,
+            needs_reauthorization: row.needs_reauthorization,
+            has_refresh_token: row.refresh_sealed.is_some(),
+            key,
+            readable,
+        }
+    }
+
+    /// Re-encrypts every stored token under the active key without relinking. Each row is opened with whichever configured
+    /// key its frames name and sealed again under the active key (same associated data: the row identity does not change),
+    /// then stored by compare-and-set on the old frames, so a refresh that runs meanwhile wins and the row is reported
+    /// `raced` instead of being overwritten. A row no configured key opens is left as it is. `dry_run` changes nothing.
+    pub async fn rekey(&self, dry_run: bool) -> Result<RekeyReport, Error> {
+        let store = self.store()?;
+        let mut report = RekeyReport::default();
+        let mut cursor: Option<(String, String)> = None;
+        loop {
+            let page = store.list_links(None, None, cursor.as_ref().map(|(owner, provider)| (owner.as_str(), provider.as_str())), ADMIN_PAGE).await?;
+            let Some(last) = page.last() else { break };
+            cursor = Some((last.owner.clone(), last.provider.clone()));
+            for row in &page {
+                report.scanned += 1;
+                if row.access_sealed.is_none() && row.refresh_sealed.is_none() {
+                    report.empty += 1;
+                    continue;
+                }
+                let row_id = Self::row_id(&row.owner, &row.provider);
+                let reseal = |field: &str, frame: &Option<String>| -> Result<(Option<String>, bool), Error> {
+                    let Some(frame) = frame else { return Ok((None, false)) };
+                    let header = aip_crypto::cell::parse_header(frame).map_err(|_| Error::Crypto)?;
+                    let active = header.dek_id == self.key.id() && header.version == self.key.version();
+                    let plaintext = self.open(field, &row_id, frame)?;
+                    if active { Ok((Some(frame.clone()), false)) } else { Ok((Some(self.seal(field, &row_id, &plaintext)?), true)) }
+                };
+                let (Ok((access, access_changed)), Ok((refresh, refresh_changed))) =
+                    (reseal("access", &row.access_sealed), reseal("refresh", &row.refresh_sealed))
+                else {
+                    report.unreadable += 1;
+                    continue;
+                };
+                if !access_changed && !refresh_changed {
+                    report.current += 1;
+                } else if dry_run || store.replace_frames(row, access, refresh, unix_now()).await? {
+                    report.rewritten += 1;
+                } else {
+                    report.raced += 1;
+                }
+            }
+            if page.len() < ADMIN_PAGE {
+                break;
+            }
+        }
+        Ok(report)
+    }
+
+    /// Re-resolves the token, revocation and JWKS hosts of every provider, vetting each answer set exactly like startup
+    /// (HTTP-11). An in-flight request keeps the client it started with. Nothing is swapped on a failed or rejected answer.
+    pub async fn refresh_dns(&self, resolver: &dyn Resolver) -> Vec<DnsRefreshReport> {
+        let mut reports = Vec::new();
+        for name in self.provider_names() {
+            reports.extend(self.refresh_provider_dns(&name, resolver).await);
+        }
+        reports
+    }
+
+    /// As `refresh_dns`, for one provider. Empty for an unknown name.
+    pub async fn refresh_provider_dns(&self, name: &str, resolver: &dyn Resolver) -> Vec<DnsRefreshReport> {
+        let Some(provider) = self.providers.get(name) else { return Vec::new() };
+        let config = &provider.config;
+        let report = |target: &'static str, outcome: DnsRefresh| DnsRefreshReport { endpoint: name.to_owned(), target, outcome };
+        let mut reports = vec![report(
+            "token_url",
+            refresh_pin(resolver, &provider.token_url, &provider.token, config.timeout, config.allow_loopback, config.allow_private_networks).await,
+        )];
+        if let Some((url, pinned)) = &provider.revoke {
+            reports.push(report(
+                "revoke_url",
+                refresh_pin(resolver, url, pinned, config.timeout, config.allow_loopback, config.allow_private_networks).await,
+            ));
+        }
+        if let Some(verifier) = &provider.id_token {
+            reports.push(report("jwks_url", verifier.refresh_dns(resolver).await));
+        }
+        reports
+    }
+
+    /// The addresses currently pinned for `target` (`token_url`, `revoke_url` or `jwks_url`) of a provider.
+    pub fn pinned_addresses(&self, provider: &str, target: &str) -> Option<(Vec<SocketAddr>, DnsRefresh)> {
+        let provider = self.providers.get(provider)?;
+        let pinned = match target {
+            "token_url" => &provider.token,
+            "revoke_url" => &provider.revoke.as_ref()?.1,
+            "jwks_url" => &provider.id_token.as_ref()?.pinned,
+            _ => return None,
         };
-        Ok((true, Some(revoked)))
+        let state = pinned.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        Some((state.addresses.clone(), state.last))
+    }
+
+    /// Starts one background task per provider that re-resolves its hosts every `dns_refresh` until this service is dropped.
+    /// Providers whose hosts are all IP literals, or with `dns_refresh` zero, start nothing. Call it inside a Tokio runtime.
+    pub fn start_dns_refresh(self: &Arc<Self>, resolver: Arc<dyn Resolver>) -> usize {
+        let mut started = 0;
+        for (name, provider) in &self.providers {
+            let interval = provider.config.dns_refresh;
+            let names_host = provider.token_url.domain().is_some()
+                || provider.revoke.as_ref().is_some_and(|(url, _)| url.domain().is_some())
+                || provider.id_token.as_ref().is_some_and(|verifier| verifier.url.domain().is_some());
+            if interval.is_zero() || !names_host {
+                continue;
+            }
+            let (weak, name, resolver) = (Arc::downgrade(self), name.clone(), resolver.clone());
+            let task = tokio::spawn(async move {
+                let mut ticker = tokio::time::interval(interval);
+                ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                ticker.tick().await;
+                loop {
+                    ticker.tick().await;
+                    let Some(service) = weak.upgrade() else { return };
+                    let _ = service.refresh_provider_dns(&name, resolver.as_ref()).await;
+                }
+            });
+            self.refresh_tasks.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(task);
+            started += 1;
+        }
+        started
     }
 
     /// The `Authorization` header value for a call made on behalf of `owner`, refreshed when it is about to expire.
@@ -533,7 +834,7 @@ impl UserOAuth {
 
     async fn token_request(&self, provider: &Provider, params: &[(&str, &str)]) -> Result<Granted, Error> {
         let mut form: Vec<(&str, &str)> = params.to_vec();
-        let request = provider.token_client.post(provider.token_url.clone()).header(reqwest::header::ACCEPT, "application/json");
+        let request = provider.token_client().post(provider.token_url.clone()).header(reqwest::header::ACCEPT, "application/json");
         let request = self.authenticate(provider, request, &mut form);
         let response = tokio::time::timeout(provider.config.timeout, request.form(&form).send())
             .await
@@ -565,6 +866,7 @@ fn is_loopback_host(url: &Url) -> bool {
 }
 
 struct Granted {
+    id_token: Option<String>,
     access_token: String,
     refresh_token: Option<String>,
     lifetime: i64,
@@ -584,6 +886,8 @@ struct TokenFields {
     _e: Option<serde::de::IgnoredAny>,
     #[serde(rename = "scope")]
     _s: Option<serde::de::IgnoredAny>,
+    #[serde(rename = "id_token")]
+    _i: Option<serde::de::IgnoredAny>,
 }
 
 fn parse_token_response(body: &[u8]) -> Result<Granted, Error> {
@@ -613,8 +917,18 @@ fn parse_token_response(body: &[u8]) -> Result<Granted, Error> {
         }
         Some(_) => return Err(Error::ProviderUnavailable),
     };
-    Ok(Granted { access_token: access.to_owned(), refresh_token: refresh, lifetime, scope })
+    let id_token = match value.get("id_token") {
+        None | Some(Value::Null) => None,
+        // Any bounded string: a malformed ID token is a refusal of this grant (and revokes it), not an unusable response.
+        Some(Value::String(token)) if token.len() <= id_token::MAX_ID_TOKEN_BYTES => Some(token.clone()),
+        Some(_) => return Err(Error::ProviderUnavailable),
+    };
+    Ok(Granted { id_token, access_token: access.to_owned(), refresh_token: refresh, lifetime, scope })
 }
 
 #[cfg(test)]
+mod oidc_keys;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_oidc;

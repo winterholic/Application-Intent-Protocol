@@ -163,6 +163,58 @@ impl Store for PgUserOAuthStore {
         }))
     }
 
+    fn list_links<'a>(
+        &'a self,
+        provider: Option<&'a str>,
+        owner: Option<&'a str>,
+        after: Option<(&'a str, &'a str)>,
+        limit: usize,
+    ) -> StoreFuture<'a, Vec<LinkRow>> {
+        Box::pin(self.with_connection(BUDGET, move |db| async move {
+            use tokio_postgres::types::ToSql;
+            let mut sql = format!("SELECT * FROM {} WHERE true", self.links);
+            let mut owned: Vec<Box<dyn ToSql + Sync + Send>> = Vec::new();
+            let mut bind = |value: Box<dyn ToSql + Sync + Send>| {
+                owned.push(value);
+                format!("${}", owned.len())
+            };
+            if let Some(provider) = provider {
+                sql.push_str(&format!(" AND provider={}", bind(Box::new(provider.to_owned()))));
+            }
+            if let Some(owner) = owner {
+                sql.push_str(&format!(" AND owner={}", bind(Box::new(owner.to_owned()))));
+            }
+            if let Some((after_owner, after_provider)) = after {
+                let (a, b) = (bind(Box::new(after_owner.to_owned())), bind(Box::new(after_provider.to_owned())));
+                sql.push_str(&format!(" AND (owner>{a} OR (owner={a} AND provider>{b}))"));
+            }
+            sql.push_str(&format!(" ORDER BY owner,provider LIMIT {}", bind(Box::new(limit as i64))));
+            let params: Vec<&(dyn ToSql + Sync)> = owned.iter().map(|value| value.as_ref() as &(dyn ToSql + Sync)).collect();
+            let rows = db.query(&sql, &params).await.map_err(|_| Error::Storage)?;
+            let links = rows.iter().map(row_to_link).collect::<Result<Vec<_>, _>>()?;
+            db.release().await.map_err(|_| Error::Storage)?;
+            Ok(links)
+        }))
+    }
+
+    fn replace_frames<'a>(&'a self, old: &'a LinkRow, access: Option<String>, refresh: Option<String>, now: i64) -> StoreFuture<'a, bool> {
+        Box::pin(self.with_connection(BUDGET, move |db| async move {
+            let changed = db
+                .execute(
+                    &format!(
+                        "UPDATE {} SET access=$3, refresh=$4, updated_at=$5 WHERE owner=$1 AND provider=$2 \
+                         AND access IS NOT DISTINCT FROM $6 AND refresh IS NOT DISTINCT FROM $7",
+                        self.links
+                    ),
+                    &[&old.owner, &old.provider, &access, &refresh, &now, &old.access_sealed, &old.refresh_sealed],
+                )
+                .await
+                .map_err(|_| Error::Storage)?;
+            db.release().await.map_err(|_| Error::Storage)?;
+            Ok(changed == 1)
+        }))
+    }
+
     fn refresh_locked<'a>(
         &'a self,
         owner: &'a str,

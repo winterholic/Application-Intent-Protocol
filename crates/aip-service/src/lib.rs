@@ -4,6 +4,7 @@ mod delegation;
 mod diagnostics;
 pub mod encryption_runtime;
 mod infrastructure;
+mod oauth_cli;
 mod objects_cli;
 mod privacy_cli;
 mod rag;
@@ -288,6 +289,13 @@ pub enum Command {
         #[command(subcommand)]
         command: Delegation,
     },
+    /// Operator tools for the stored user OAuth links (HTTP-06): list, unlink, re-encrypt after a key rotation
+    Oauth {
+        #[arg(long)]
+        config: PathBuf,
+        #[command(subcommand)]
+        command: OauthCommand,
+    },
     /// Operator checks of the configured S3/GCS object provider (RT-08)
     Objects {
         #[arg(long)]
@@ -396,6 +404,54 @@ pub enum PrivacyCommand {
     },
     /// Remove expired challenges and exports now
     Purge,
+}
+
+#[derive(Subcommand)]
+pub enum OauthCommand {
+    /// List stored links, one page ordered by owner and provider. Prints owner digests, scopes, expiry and which key sealed the
+    /// tokens; never a token. `next` is the cursor for `--after-owner` and `--after-provider`.
+    List {
+        #[arg(long)]
+        provider: Option<String>,
+        /// The stored owner digest as printed by `list`
+        #[arg(long)]
+        owner: Option<String>,
+        /// Alternatively the principal: `--subject` with `--actor` (and `--issuer`, default the configured issuer)
+        #[arg(long)]
+        subject: Option<String>,
+        #[arg(long)]
+        actor: Option<String>,
+        #[arg(long)]
+        issuer: Option<String>,
+        #[arg(long, default_value_t = 100)]
+        limit: usize,
+        #[arg(long)]
+        after_owner: Option<String>,
+        #[arg(long)]
+        after_provider: Option<String>,
+    },
+    /// Delete one user's link and revoke it at the provider (RFC 7009) when the provider has a revocation endpoint
+    Unlink {
+        #[arg(long)]
+        provider: String,
+        #[arg(long)]
+        owner: Option<String>,
+        #[arg(long)]
+        subject: Option<String>,
+        #[arg(long)]
+        actor: Option<String>,
+        #[arg(long)]
+        issuer: Option<String>,
+        /// Delete the stored row only; do not contact the provider
+        #[arg(long)]
+        no_revoke: bool,
+    },
+    /// Re-encrypt every stored token under the active key (`encryption_key_env`), reading old frames with `previous_keys`.
+    /// Safe to repeat and to run while the service serves; exit status is non-zero when a row was unreadable or raced.
+    Rekey {
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -2534,6 +2590,9 @@ async fn run_command(command: Command) -> Result<Value, Value> {
         Command::Jobs { config, command } => jobs(configuration(&config)?, command).await,
         Command::Audit { config, command } => audit(configuration(&config)?, command).await,
         Command::Delegation { config, command } => delegation::run(configuration(&config)?, command).await,
+        #[cfg(feature = "mysql")]
+        Command::Oauth { config, command } if mysql_selected(&config)? => oauth_cli::run_mysql(configuration_for_runtime(&config)?, command).await,
+        Command::Oauth { config, command } => oauth_cli::run(configuration(&config)?, command).await,
         Command::Objects { config, command } => objects_cli::run(configuration(&config)?, command).await,
         Command::Privacy { config, command } => privacy_cli::run(configuration(&config)?, command).await,
         #[cfg(feature = "mysql")]

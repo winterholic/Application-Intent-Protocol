@@ -249,6 +249,11 @@ impl Harness {
         harness
     }
 
+    /// Runs another `aip service` subcommand against this deployment (`oauth ...` takes its `--config` first, like `principal`).
+    pub async fn service_cli(&self, args: &[&str], config: &Path) -> Result<Value, Value> {
+        self.cli(args, config, None).output_json().await
+    }
+
     /// Environment variables the next `start` passes to the service (replaces the previous set).
     pub fn set_env(&self, vars: &[(&str, &str)]) {
         *self.extra_env.lock().unwrap() = vars.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect();
@@ -307,8 +312,8 @@ impl Harness {
     fn cli(&self, args: &[&str], config: &Path, runtime_url: Option<&str>) -> Cli {
         let mut command = Command::new(&self.binary);
         command.arg("service");
-        if args.first() == Some(&"principal") {
-            command.arg("principal").arg("--config").arg(config).args(&args[1..]);
+        if matches!(args.first(), Some(&"principal") | Some(&"oauth")) {
+            command.arg(args[0]).arg("--config").arg(config).args(&args[1..]);
         } else {
             command.args(args).arg("--config").arg(config);
         }

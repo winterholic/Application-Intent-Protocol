@@ -341,11 +341,17 @@ impl Drop for Broker {
 
 /// One vetted DNS answer set and the HTTP client pinned to it. Cloning the client keeps an in-flight call on the set it
 /// started with, even when a refresh swaps the endpoint's set meanwhile.
-struct Pinned {
-    client: Client,
-    addresses: Vec<SocketAddr>,
+pub(crate) struct Pinned {
+    pub(crate) client: Client,
+    pub(crate) addresses: Vec<SocketAddr>,
     /// Last refresh result, for operators; the initial resolution counts as `Updated`.
-    last: DnsRefresh,
+    pub(crate) last: DnsRefresh,
+}
+
+impl Pinned {
+    pub(crate) fn new(client: Client, addresses: Vec<SocketAddr>) -> Self {
+        Self { client, addresses, last: DnsRefresh::Updated }
+    }
 }
 
 /// How the periodic re-resolution of a pinned endpoint ended.
@@ -802,7 +808,7 @@ fn sorted_distinct(mut addresses: Vec<SocketAddr>) -> Vec<SocketAddr> {
 /// Re-resolve one destination and swap its pinned set when the answer is new and passes the startup rules.
 /// Nothing is swapped on any failure: the last vetted set keeps serving, so a hostile or broken answer can only
 /// leave the destination as it was.
-async fn refresh_pin(
+pub(crate) async fn refresh_pin(
     resolver: &dyn Resolver,
     url: &Url,
     pinned: &Mutex<Pinned>,

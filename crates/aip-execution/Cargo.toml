@@ -26,6 +26,8 @@ uuid = { version = "1", features = ["v4"] }
 libc = "0.2"
 miniz_oxide = "0.9"
 unicode-normalization = "0.1"
+# ID token signature verification (HTTP-06 OIDC). Same backend and feature set as aip-auth, so no new native dependency.
+jsonwebtoken = { version = "11.1", default-features = false, features = ["aws_lc_rs"] }
 
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 futures-util = { version = "0.3", optional = true }
