@@ -8,6 +8,7 @@ The earlier evidence (`ops07-trace-otlp-direct-native-2026-12-25.md`) states tha
 ## Change
 - `spikes/spike-v6-transport/src/durable.rs`: `JobHost::call` times every non-`jobs` dispatch and exports an `EFFECT <kind>` span. The parent is the active step span (job run or nested step), the trace id is the job's, status is OK or ERROR with the stable AIP code only.
 - Bounds: `aip.effect.kind` comes from a fixed list of eight, anything else is `other`; `aip.effect.name` is attached only when the definition declared the capability; idempotency keys, inputs, results, file and event names, and provider text are never attached; labels are `job.id`, `job.depth`, `aip.effect.kind`, `aip.effect.name`, `aip.code`.
+- Failure correlation in logs: the job-scoped operator events `job_settlement_abandoned`, `job_cancel_update_rejected` and `job_outcome_commit_unknown` now carry `traceId` (the stored trace id, or 32 zeros when missing or malformed; unit test `job_log_lines_carry_only_a_well_formed_stored_trace_id`), so an abandoned or commit-unknown settlement can be joined to the request and job spans.
 - Docs: `product/INFRASTRUCTURE.md` and `product/OPERATIONS.md` (span sources and label list).
 
 ## Verification (commands run, local macOS, own PostgreSQL 17 on 127.0.0.1:55615)

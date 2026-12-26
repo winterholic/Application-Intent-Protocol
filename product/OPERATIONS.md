@@ -230,6 +230,8 @@ W3C `traceparent`가 유효한 헤더 하나로 들어오면 요청 로그의 `t
 
 풀 결과 및 요청 로그 유실 카운터는 Prometheus와 OTLP 양쪽에 같은 이름으로 누적 노출된다. PostgreSQL 풀 결과와 MySQL 획득 결과는 별도 지표이며 프로세스 전체 합계다. MySQL의 URL `connect_timeout`은 초 단위 1~30(기본 5)만 허용하고 중복·잘못된 값은 거부한다. MySQL driver의 내부 반환/rollback/reset, 현재 사용량, 실제 대기 시간과 DB 연결 시간의 개별 원인은 아직 계측하지 않는다.
 
+durable job의 정산 포기·취소 갱신 거절·결과 커밋 불명 로그(`job_settlement_abandoned`, `job_cancel_update_rejected`, `job_outcome_commit_unknown`)에는 저장된 trace id가 `traceId`로 붙는다. 값이 없거나 형식이 틀리면 32자리 0이며 임의 문자열은 로그에 들어가지 않는다.
+
 OTLP 큐가 가득 차 버린 span은 `aip_otlp_spans_dropped_total` 누적 counter로 확인한다.
 Prometheus `/metrics`에 항상 노출하고, 1건 이상이면 OTLP `/v1/metrics`에도 monotonic cumulative sum으로 보낸다.
 이 값은 큐 포화로 인한 드롭만 세며 process 재시작 때 0이 된다. 주기적 `otlp_spans_dropped` 로그의 배치 카운터가 초기화되어도 누적 값은 유지된다.

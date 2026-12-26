@@ -1428,6 +1428,19 @@ fn export_job_execution_span(
     }
 }
 
+/// The trace id an operator finds in the collector for this run, from the stored value (`<trace>` or `<trace>-<span>`). A missing or
+/// malformed value logs all zeros, which is never a valid id, so a corrupt row cannot put free text or a made-up trace in a log line.
+fn lease_trace_id(lease: &Lease) -> String {
+    let stored = lease.trace_id.as_deref().unwrap_or_default();
+    let trace = stored.split_once('-').map_or(stored, |(trace, _)| trace);
+    let valid = trace.len() == 32 && trace.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) && trace.bytes().any(|b| b != b'0');
+    if valid {
+        trace.to_owned()
+    } else {
+        "0".repeat(32)
+    }
+}
+
 /// Host capability kinds a worker can request. Anything else is reported as `other`, so a worker cannot mint span names.
 const EFFECT_SPAN_KINDS: [&str; 8] = ["read", "aggregate", "apply", "create", "messages", "files", "events", "http"];
 
@@ -1687,7 +1700,12 @@ async fn settle_stopped_run(
         // The lease still guards the run: it expires and the run is claimed again or failed by the usual recovery.
         None => {
             observe_abandoned_settlement(backend, outcome_unknown.is_some());
-            eprintln!("{{\"event\":\"job_settlement_abandoned\",\"id\":\"{}\",\"epoch\":{},\"step\":\"{last_failure}\"}}", lease.run_id, lease.epoch)
+            eprintln!(
+                "{{\"event\":\"job_settlement_abandoned\",\"id\":\"{}\",\"epoch\":{},\"traceId\":\"{}\",\"step\":\"{last_failure}\"}}",
+                lease.run_id,
+                lease.epoch,
+                lease_trace_id(lease)
+            )
         }
     }
 }
@@ -1885,7 +1903,12 @@ async fn settle_attempt(
         match updated {
             Ok(true) => {}
             Ok(false) => {
-                eprintln!("{{\"event\":\"job_cancel_update_rejected\",\"id\":\"{}\",\"epoch\":{}}}", lease.run_id, lease.epoch);
+                eprintln!(
+                    "{{\"event\":\"job_cancel_update_rejected\",\"id\":\"{}\",\"epoch\":{},\"traceId\":\"{}\"}}",
+                    lease.run_id,
+                    lease.epoch,
+                    lease_trace_id(lease)
+                );
                 return Settlement::Transient("cancel update rejected");
             }
             Err(_) => return Settlement::Transient("cancel update"),
@@ -2011,7 +2034,12 @@ async fn settle_attempt(
     }
     *attempted_outcome = Some(OutcomeExpectation::new(job_state, job_code, expected_output.clone()));
     if !settlement_acknowledged(tx.commit(), SETTLE_COMMIT_ACK_TIMEOUT).await {
-        eprintln!("{{\"event\":\"job_outcome_commit_unknown\",\"id\":\"{}\",\"epoch\":{}}}", lease.run_id, lease.epoch);
+        eprintln!(
+            "{{\"event\":\"job_outcome_commit_unknown\",\"id\":\"{}\",\"epoch\":{},\"traceId\":\"{}\"}}",
+            lease.run_id,
+            lease.epoch,
+            lease_trace_id(lease)
+        );
         return Settlement::AckUnknown(OutcomeExpectation::new(job_state, job_code, expected_output));
     }
     let _ = db.release().await;
@@ -2752,6 +2780,33 @@ async fn data_read(
 #[cfg(test)]
 mod safety_tests {
     use super::*;
+
+    #[test]
+    fn job_log_lines_carry_only_a_well_formed_stored_trace_id() {
+        let lease = |trace: Option<&str>| Lease {
+            run_id: uuid::Uuid::nil(),
+            epoch: 1,
+            worker: "w".into(),
+            owner: "o".into(),
+            actor: 1,
+            grant: json!({}),
+            operation: "op".into(),
+            contract: "c".into(),
+            deployment: "d".into(),
+            implementation: "i".into(),
+            input: json!({}),
+            attempt: 1,
+            run_deadline: "x".into(),
+            trace_id: trace.map(str::to_owned),
+        };
+        let trace = "4bf92f3577b34da6a3ce929d0e0e4738";
+        assert_eq!(lease_trace_id(&lease(Some(trace))), trace);
+        assert_eq!(lease_trace_id(&lease(Some(&format!("{trace}-00f067aa0ba902b7")))), trace);
+        for bad in [None, Some(""), Some("not a trace\n{\"event\":\"forged\"}"), Some("4BF92F3577B34DA6A3CE929D0E0E4738"), Some(&"0".repeat(32)[..])]
+        {
+            assert_eq!(lease_trace_id(&lease(bad)), "0".repeat(32), "{bad:?}");
+        }
+    }
 
     #[test]
     fn effect_spans_are_children_of_the_active_step_and_carry_only_bounded_labels() {
