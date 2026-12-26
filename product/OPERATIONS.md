@@ -171,7 +171,9 @@ pg_restore --no-owner --dbname "$AIP_DATABASE_URL" pre-upgrade.dump
 |---|---|
 | `recorded_at` | 전이 transaction 시각 |
 | `actor_id` | 전이를 실행한 주체의 actor. job은 job 주체, schedule·webhook은 서비스 주체 |
-| `via` | `apply`(호출자 `/apply`), `extension`(쓰기 확장 `ctx.data.apply`), `job`(durable job `ctx.data.apply`) |
+| `via` | `apply`(호출자 `/apply`), `extension`(쓰기 확장 `ctx.data.apply`), `job`(durable job `ctx.data.apply`), `operator`(운영자 유지보수 명령: `aip service rekey`, `backfill-start`·`backfill-step`) |
+| `trace_id` | 그 변경을 만든 요청이나 job의 W3C trace id(32자리 소문자 16진수). 호출자가 유효한 `traceparent`를 하나 보냈으면 그 trace id, 아니면 서버가 요청마다 시작한 trace다(잘못되거나 둘 이상인 헤더는 믿지 않는다). durable job은 enqueue한 요청의 trace를 이어받는다. 같은 id가 요청 로그 줄의 `traceId`와 OTLP span의 `traceId`이므로 span에서 감사 행으로, 감사 행에서 span으로 id 하나로 건너간다. 이 열이 생기기 전에 쓴 행은 `NULL`이다(PostgreSQL과 MySQL 모두 `aip service provision`·adopt 재실행이 열을 추가하며, 서버는 열이 없고 테이블을 바꿀 권한도 없으면 시작을 거부한다) |
+| `operator` | `via = operator` 행만 있다. `AIP_OPERATOR`(없으면 로그인 이름)가 선언한 운영자 이름이다. 선언은 인증이 아니므로 DB가 인증한 역할은 `after.dbRole`에 함께 남는다. 이 행들은 `actor_id`와 `target_id`가 `NULL`이다(운영자는 응용의 주체가 아니고 행 하나를 바꾸지 않는다) |
 | `request_key` | `apply`는 호출자의 멱등 key, `job`은 `<run id>:<effect key>`로 `aip_effects`와 조인된다. `extension`은 그 쓰기 확장을 실행한 `/apply`의 멱등 key다(PostgreSQL. 이전에는 비어 있었다) |
 | `resource`, `transition`, `target_id` | 바뀐 행 하나 |
 | 생성 행 | `transition`이 `$create`이고 `before`는 JSON `null`, `after`는 새 행의 모든 필드다(암호화 필드는 값 대신 `$encrypted` 표지와 키 버전만). `/apply`의 create·묶음·compose, 쓰기 확장과 job의 `ctx.data.create`, 내부 upsert의 삽입이 같은 문장에서 기록하고, 거절·rollback·키 충돌로 삽입되지 않은 행은 기록하지 않는다. `id` 열이 없는 비공개 관계 테이블 행은 대상 이름이 없어 기록하지 않는다. MySQL 어댑터(기존 업무 DB 채택 배포의 create)도 같은 형태로 기록한다. 삽입과 정책 검사를 통과한 뒤 같은 transaction의 `aip_audit`에 쓰므로 거절·rollback된 create는 행도 감사 행도 없다. 암호화 필드는 설정 여부만 `$encrypted` 표지로 남기고 `keyVersion`은 `null`이다. MySQL에는 내부 upsert 삽입 경로가 없고 전이 효과가 만든 행(`create` 효과)은 PostgreSQL과 같이 기록하지 않는다. 근거 테스트는 `crates/aip-service/tests/mysql_write_http.rs`의 `mysql_created_rows_are_audited_and_refused_or_rolled_back_creates_are_not`다 |
@@ -187,7 +189,11 @@ aip service audit --config service.json list --before-id 3411                  #
 ```
 
 
-필터는 `--resource`, `--target-id`, `--actor`, `--via apply|extension|job`, `--request-key`, `--subject`, `--since`(RFC 3339), `--before-id`이고 모두 AND다. 최신 id 순이며 `--limit`은 1~500(기본 50)이다. 출력은 `{"ok":true,"audit":[{id, recordedAt, actorId, via, requestKey, resource, transition, targetId, before, after, subjectId, delegationId}],"nextBeforeId":다음 쪽이 있으면 그 커서, 없으면 null}`이다. 읽기 전용이고 DB 접근 권한이 있는 운영자 도구라 호출자 인증이 없으며, 값이 bind 매개변수로만 들어가 SQL을 조립하지 않는다. 서버가 한 번도 시작되지 않아 테이블이 없으면 `AUDIT_UNAVAILABLE`, 필터 값이 틀리면 `BAD_AUDIT_QUERY`다.
+필터는 `--resource`, `--target-id`, `--actor`, `--via apply|extension|job|operator`, `--trace-id`, `--request-key`, `--subject`, `--since`(RFC 3339), `--before-id`이고 모두 AND다. 최신 id 순이며 `--limit`은 1~500(기본 50)이다. 출력은 `{"ok":true,"audit":[{id, recordedAt, actorId, via, requestKey, resource, transition, targetId, before, after, subjectId, delegationId, traceId, operator}],"nextBeforeId":다음 쪽이 있으면 그 커서, 없으면 null}`이다. 읽기 전용이고 DB 접근 권한이 있는 운영자 도구라 호출자 인증이 없으며, 값이 bind 매개변수로만 들어가 SQL을 조립하지 않는다. 서버가 한 번도 시작되지 않아 테이블이 없으면 `AUDIT_UNAVAILABLE`, 필터 값이 틀리면 `BAD_AUDIT_QUERY`다.
+
+#### 운영자 유지보수 쓰기의 감사와 trace(SEC-11)
+
+`aip service rekey`와 `backfill-start`·`backfill-step`은 요청 밖에서 migration role로 돌지만 감사에 남는다. `rekey`는 실행 전에 `$rekey.begin`, 끝난 뒤(실패해도) `$rekey.end` 행을 쓴다. 시작 행을 쓸 수 없으면(테이블은 있는데 운영자 열이 없다) 배포를 건드리지 않고 `AUDIT_FAILED`로 멈춘다. `backfill`은 provisioning(`$backfill.provision`), 실행 시작(`$backfill.start`, 이미 시작된 같은 승인 재실행은 기록하지 않는다), 각 chunk(`$backfill.step`, `request_key`는 step key, 영수증 재생은 기록하지 않는다)를 데이터를 바꾸는 같은 transaction에서 기록한다. rollback된 chunk는 감사 행도 없다. `after`에는 개수·digest·scope 종류만 있고 키, 비밀, 행 값은 없다. 명령의 trace id는 환경 변수 `TRACEPARENT`가 유효하면 그것, 아니면 새로 만든 id이고 `rekey` 출력의 `traceId`로 나온다. 감사 테이블이 아직 없는 배포(서버가 한 번도 시작되지 않았고 `provision`도 안 한 배포)에서는 기록할 곳이 없으므로 명령이 그대로 실행되고 `rekey` 출력은 `"audited": false`다. MySQL은 `rekey`와 `backfill`을 지원하지 않으므로 운영자 행이 없다. MySQL의 감사 행은 요청·job의 `trace_id`만 갖는다. 근거 테스트: `spikes/spike-v6-transport/tests/audit_trace.rs`, `crates/aip-cli/tests/operator_audit_cli.rs`, `product/tests/encryption-served.test.mjs`(rekey), MySQL `mysql_audit_rows_carry_the_trace_of_the_request_that_wrote_them`와 `mysql_audit_table_made_before_the_trace_column_gains_it_on_adopt`.
 
 #### 위임 접근(SEC-07)
 

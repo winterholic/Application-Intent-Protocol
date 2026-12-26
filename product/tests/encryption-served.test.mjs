@@ -282,7 +282,9 @@ const rekeyOptions = (f, options) => {
   writeFileSync(path, JSON.stringify({ holder_id: "operator-1", ...options }));
   return path;
 };
-const rekey = (f, options, env) => JSON.parse(cli(f, ["rekey", "--config", f.configPath, "--options", rekeyOptions(f, options)], env));
+const OPERATOR = "ops-alice";
+const rekey = (f, options, env) =>
+  JSON.parse(cli(f, ["rekey", "--config", f.configPath, "--options", rekeyOptions(f, options)], { AIP_OPERATOR: OPERATOR, ...env }));
 const service = (action) => ({ action, scope_kind: "service", scope_id: "global", targets: serviceTargets });
 const refs = (action) => ({ action, scope_kind: "ref", scope_resource: "Project", scope_id: "*", targets: refTargets });
 
@@ -350,6 +352,15 @@ test("key lifecycle while serving: data-key promotion and sweep, KEK rewrap, ind
   const flipped = rekey(f, { action: "flip" }, { [KEK]: ring });
   assert.equal(flipped.outcome.columns[0].rows, 5, JSON.stringify(flipped));
   await expectAll("after the flip while next is still configured");
+  // SEC-11: every maintenance command so far is in the business audit, recorded before it ran and again with its outcome, under the
+  // operator that ran it and one trace id per command (the id the command printed), with no actor and no row value.
+  const operatorRows = f.sql(`SELECT string_agg(transition || ':' || operator || ':' || coalesce(actor_id::text, '-'), ',' ORDER BY id) FROM ${infra(f)}.aip_audit WHERE via = 'operator'`);
+  const pair = () => `$rekey.begin:${OPERATOR}:-,$rekey.end:${OPERATOR}:-`;
+  assert.equal(operatorRows, [1, 2, 3, 4, 5, 6, 7].map(pair).join(","), operatorRows);
+  assert.match(promoted.traceId, /^[0-9a-f]{32}$/);
+  assert.equal(f.sql(`SELECT string_agg(transition || ':' || (after->>'action'), ',' ORDER BY id) FROM ${infra(f)}.aip_audit WHERE trace_id = '${promoted.traceId}'`), "$rekey.begin:promote,$rekey.end:promote");
+  assert.equal(f.sql(`SELECT after->>'dbRole' IS NOT NULL AND after::text NOT LIKE '%tok-%' FROM ${infra(f)}.aip_audit WHERE trace_id = '${promoted.traceId}' AND transition = '$rekey.end'`), "t");
+  assert.equal(JSON.parse(cli(f, ["audit", "--config", f.configPath, "list", "--via", "operator", "--trace-id", promoted.traceId])).audit.length, 2);
   await restart(f, { env: { [KEK]: ring }, config: { encryption_index: { key: "k2" } } });
   assert.equal(f.sql("SELECT string_agg(DISTINCT split_part(token__bidx, ':', 2), ',') FROM ${S}.secret"), "k2");
   await expectAll("after the index key moved to k2");

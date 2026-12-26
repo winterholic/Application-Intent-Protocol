@@ -31,6 +31,7 @@ pub mod workflow;
 pub mod brokers;
 
 pub mod gcs;
+pub mod operator_audit;
 pub mod rag;
 pub mod rate_limit;
 pub mod secret_provider;

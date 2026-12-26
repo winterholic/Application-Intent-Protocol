@@ -122,13 +122,21 @@ fn ddl_for(facts: &Value) -> Vec<String> {
 }
 
 async fn post(addr: std::net::SocketAddr, path: &str, token: Option<&str>, fingerprint: &str, body: &Value) -> Value {
+    post_with(addr, path, token, fingerprint, &[], body).await
+}
+
+async fn post_with(addr: std::net::SocketAddr, path: &str, token: Option<&str>, fingerprint: &str, headers: &[&str], body: &Value) -> Value {
+    let extra: String = headers.iter().map(|header| format!("{header}\r\n")).collect();
     let body = body.to_string();
     let auth = token.map(|token| format!("authorization: Bearer {token}\r\n")).unwrap_or_default();
     let mut stream = TcpStream::connect(addr).await.unwrap();
     stream
         .write_all(
-            format!("POST {path} HTTP/1.1\r\nhost: localhost\r\n{auth}x-aip-contract: {fingerprint}\r\ncontent-length: {}\r\n\r\n{body}", body.len())
-                .as_bytes(),
+            format!(
+                "POST {path} HTTP/1.1\r\nhost: localhost\r\n{auth}x-aip-contract: {fingerprint}\r\n{extra}content-length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .as_bytes(),
         )
         .await
         .unwrap();
@@ -1906,6 +1914,38 @@ resource Draft {
             .await,
         0
     );
+}
+
+/// SEC-11: a MySQL audit row names the W3C trace of the request that wrote it (the caller's `traceparent`, or the trace the server
+/// started), the same id the request log line and the OTLP span carry.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
+async fn mysql_audit_rows_carry_the_trace_of_the_request_that_wrote_them() {
+    let _turn = SERIAL.lock().await;
+    let h = harness().await;
+    let trace_rows =
+        || async { h.sql(&format!("SELECT request_key, trace_id FROM `{META}`.`aip_audit` WHERE transition <> '$create' ORDER BY id")).await };
+    let caller = "4bf92f3577b34da6a3ce929d0e0e4b01";
+    let parent = format!("traceparent: 00-{caller}-00f067aa0ba902b7-01");
+    let request = |key: &str, id: &str| json!({"key": key, "request": {"apply":"Note.finish","target":{"ids":[id]}}});
+    let done = post_with(h.addr, "/apply", Some(&h.owner), &h.contract, &[&parent], &request("trace-caller", "10")).await;
+    assert_eq!(done["ok"], true, "{done}");
+    // Without a traceparent the server's own trace id is recorded, never an empty value.
+    let done = post(h.addr, "/apply", Some(&h.owner), &h.contract, &request("trace-generated", "11")).await;
+    assert_eq!(done["ok"], true, "{done}");
+    // A malformed header is not copied into the table.
+    h.sql(&format!("UPDATE `{SOURCE}`.`note` SET done = 0 WHERE id IN (10, 11)")).await;
+    let done = post_with(h.addr, "/apply", Some(&h.owner), &h.contract, &["traceparent: 00-short-01"], &request("trace-bad", "10")).await;
+    assert_eq!(done["ok"], true, "{done}");
+    let rows = trace_rows().await;
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert_eq!(rows[0], [Some("trace-caller".into()), Some(caller.into())]);
+    for row in &rows[1..] {
+        let trace = row[1].as_deref().expect("a request without a valid traceparent still has a generated trace id");
+        assert!(trace.len() == 32 && trace.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()), "{row:?}");
+        assert_ne!(trace, caller);
+    }
+    assert_ne!(rows[1][1], rows[2][1], "each request starts its own trace");
 }
 
 /// A managed job's `ctx.data.apply` / `ctx.data.create` run `apply_job_effect_in` in the job's own fenced transaction. A declared `check`

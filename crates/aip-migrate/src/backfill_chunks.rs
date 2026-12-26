@@ -485,6 +485,23 @@ async fn bounded_write(db: &impl GenericClient) -> Result<(), Value> {
         .map_err(|_| err("DB_BACKFILL", "backfill transaction setup failed"))
 }
 
+/// SEC-11: records an operator maintenance write in the business audit table inside the transaction that makes it. A deployment
+/// without the audit table (no server ever started on it) is not audited; a table without the operator columns refuses the write.
+async fn audit_operator(
+    tx: &tokio_postgres::Transaction<'_>,
+    schema: &str,
+    resource: &str,
+    transition: &str,
+    key: &str,
+    detail: Value,
+) -> Result<(), Value> {
+    let trace = aip_execution::operator_audit::command_trace();
+    aip_execution::operator_audit::record(tx, schema, resource, transition, Some(key), &detail, trace.trace_id())
+        .await
+        .map(|_| ())
+        .map_err(|why| err("AUDIT_FAILED", &format!("operator audit row could not be recorded; transaction rolled back: {why}")))
+}
+
 pub async fn plan(db_url: &str, schema: &str, facts: &Value, request: &Request) -> Result<Value, Value> {
     tokio::time::timeout(std::time::Duration::from_secs(12), plan_inner(db_url, schema, facts, request))
         .await
@@ -542,6 +559,8 @@ async fn start_inner(db_url: &str, schema: &str, facts: &Value, request: &Reques
         } else {
             provision(&tx, name, &base["deployment"]).await?;
         }
+        audit_operator(&tx, schema, &request.resource, "$backfill.provision", ack, json!({"field": request.field, "alreadyProvisioned": exists}))
+            .await?;
         tx.commit()
             .await
             .map_err(|_| err("COMMIT_UNSETTLED", "backfill provisioning acknowledgement lost; review or replay provisioning approval"))?;
@@ -572,6 +591,15 @@ async fn start_inner(db_url: &str, schema: &str, facts: &Value, request: &Reques
         tx.execute(&format!("INSERT INTO {name}.jobs(digest,descriptor,updated_rows) VALUES($1,$2,0)"), &[&ack, &desc])
             .await
             .map_err(|_| bad_sidecar())?;
+        audit_operator(
+            &tx,
+            schema,
+            &request.resource,
+            "$backfill.start",
+            ack,
+            json!({"field": request.field, "value": request.value, "maxRows": request.max_rows}),
+        )
+        .await?;
     }
     tx.commit().await.map_err(|_| err("COMMIT_UNSETTLED", "backfill start acknowledgement lost; replay same approved execution plan"))?;
     Ok(json!({"ok":true,"phase":"execution","digest":ack,"alreadyStarted":already_started,"progressSchema":name,"completionCertified":false}))
@@ -670,6 +698,16 @@ async fn step_inner(db_url: &str, schema: &str, facts: &Value, ack: &str, key: &
     )
     .await
     .map_err(|_| bad_sidecar())?;
+    // The audit row commits with the chunk it describes: a rolled back chunk leaves none, a committed one always has it.
+    audit_operator(
+        &tx,
+        schema,
+        &request.resource,
+        "$backfill.step",
+        key,
+        json!({"digest": ack, "field": request.field, "updatedRows": changed, "totalUpdatedRows": total.to_string(), "maxRows": limit}),
+    )
+    .await?;
     // A second guard catches detectable out-of-band drift before publication.
     // Other DDL operators must still honor the shared migration advisory lock.
     if execution_descriptor(&descriptor(&tx, schema, facts, &request).await?, &progress) != desc {

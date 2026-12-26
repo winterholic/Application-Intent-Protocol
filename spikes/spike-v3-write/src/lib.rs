@@ -81,16 +81,41 @@ pub fn audit_ddl(schema: &str) -> String {
     format!(
         "BEGIN; SELECT pg_advisory_xact_lock(hashtext('{schema}.aip_audit')); \
          CREATE TABLE IF NOT EXISTS {schema}.aip_audit(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, recorded_at timestamptz NOT NULL DEFAULT now(), \
-         actor_id bigint, via text NOT NULL, request_key text, resource text NOT NULL, transition text NOT NULL, target_id bigint NOT NULL, \
-         before jsonb NOT NULL, after jsonb NOT NULL, subject_id text, delegation_id bigint, redacted_at timestamptz, redaction_request bigint); \
+         actor_id bigint, via text NOT NULL, request_key text, resource text NOT NULL, transition text NOT NULL, target_id bigint, \
+         before jsonb NOT NULL, after jsonb NOT NULL, subject_id text, delegation_id bigint, redacted_at timestamptz, redaction_request bigint, \
+         trace_id text, operator text); \
+         ALTER TABLE {schema}.aip_audit ADD COLUMN IF NOT EXISTS trace_id text; \
+         ALTER TABLE {schema}.aip_audit ADD COLUMN IF NOT EXISTS operator text; \
+         ALTER TABLE {schema}.aip_audit ALTER COLUMN target_id DROP NOT NULL; \
          CREATE INDEX IF NOT EXISTS aip_audit_target ON {schema}.aip_audit(resource, target_id, id); \
          CREATE OR REPLACE FUNCTION {schema}.aip_audit_append_only() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN \
          IF current_setting('aip.audit_redaction', true) = 'on' AND NEW.id = OLD.id AND NEW.recorded_at = OLD.recorded_at AND NEW.via = OLD.via \
          AND NEW.resource = OLD.resource AND NEW.transition = OLD.transition AND NEW.target_id IS NOT DISTINCT FROM OLD.target_id \
-         AND NEW.request_key IS NOT DISTINCT FROM OLD.request_key AND OLD.redacted_at IS NULL AND NEW.redacted_at IS NOT NULL THEN RETURN NEW; END IF; \
+         AND NEW.request_key IS NOT DISTINCT FROM OLD.request_key AND NEW.trace_id IS NOT DISTINCT FROM OLD.trace_id AND NEW.operator IS NOT DISTINCT FROM OLD.operator AND OLD.redacted_at IS NULL AND NEW.redacted_at IS NOT NULL THEN RETURN NEW; END IF; \
          RAISE EXCEPTION 'aip_audit rows are append-only' USING ERRCODE='42501'; END $$; \
          CREATE OR REPLACE TRIGGER aip_audit_append_only BEFORE UPDATE ON {schema}.aip_audit FOR EACH ROW EXECUTE FUNCTION {schema}.aip_audit_append_only(); COMMIT"
     )
+}
+
+/// The trace id every audit row carries: the W3C trace of the request or job that made the change (the caller's `traceparent`
+/// when it sent a valid one, otherwise the trace the server started for the request), so an audit row joins the OTLP spans of
+/// the same trace. Outside a traced task (a library caller, an operator command) a fresh trace id is generated, never empty.
+pub fn audit_trace_id() -> String {
+    aip_execution::trace_context::current_trace_id().unwrap_or_else(|| aip_execution::trace_context::TraceContext::generate().trace_id().to_string())
+}
+
+/// Audit columns an insert adds beyond the fixed ones: the delegation columns when a subject is named, and always the trace id.
+fn audit_columns(
+    delegation: Option<&delegation::DelegationCtx>,
+    resource: &str,
+    operation: &str,
+    mut bind: impl FnMut(Option<String>, &'static str) -> String,
+) -> (String, String) {
+    let (mut columns, mut values) = delegation::audit_columns(delegation, resource, operation, &mut bind);
+    let trace = bind(Some(audit_trace_id()), "text");
+    columns.push_str(", trace_id");
+    values.push_str(&format!(", {trace}"));
+    (columns, values)
 }
 
 /// 커밋 직전 남은 기한이 이보다 적으면 커밋하지 않고 rollback한다. 커밋을 보낸 뒤의 기한 초과와 구분하기 위해서다(R3-05).
@@ -879,7 +904,7 @@ async fn update(
             let key = cx.params.bind(knobs.audit_key.clone(), "text");
             let resource = cx.params.bind(Some(res.to_string()), "text");
             let transition = cx.params.bind(Some(tr.to_string()), "text");
-            let (acols, avals) = delegation::audit_columns(knobs.delegation.as_ref(), res, tr, |v, ty| cx.params.bind(v, ty));
+            let (acols, avals) = audit_columns(knobs.delegation.as_ref(), res, tr, |v, ty| cx.params.bind(v, ty));
             format!(
                 "WITH changed AS (UPDATE {table} t SET {sets} FROM {table} aip_p \
                  WHERE t.id = aip_p.id AND t.id = ANY({ip}) AND {from} RETURNING t.id, {out_of_range} AS out_of_range, {before} AS before, {after} AS after), \
@@ -954,7 +979,7 @@ async fn delete_rows(
             let key = cx.params.bind(knobs.audit_key.clone(), "text");
             let resource = cx.params.bind(Some(res.to_string()), "text");
             let transition = cx.params.bind(Some(tr.to_string()), "text");
-            let (acols, avals) = delegation::audit_columns(knobs.delegation.as_ref(), res, tr, |v, ty| cx.params.bind(v, ty));
+            let (acols, avals) = audit_columns(knobs.delegation.as_ref(), res, tr, |v, ty| cx.params.bind(v, ty));
             format!(
                 "WITH deleted AS (DELETE FROM {table} t WHERE t.id = ANY({ip}) AND {from} RETURNING t.id, {snapshot} AS before), \
                  recorded AS (INSERT INTO {audit}(actor_id, via, request_key, resource, transition, target_id, before, after{acols}) \
@@ -1296,7 +1321,7 @@ async fn effects(
                 let key = del_cx.params.bind(knobs.audit_key.clone(), "text");
                 let resource = del_cx.params.bind(Some(target.to_string()), "text");
                 let transition = del_cx.params.bind(Some(format!("{tr}:delete")), "text");
-                let (acols, avals) = delegation::audit_columns(knobs.delegation.as_ref(), res, tr, |v, ty| del_cx.params.bind(v, ty));
+                let (acols, avals) = audit_columns(knobs.delegation.as_ref(), res, tr, |v, ty| del_cx.params.bind(v, ty));
                 let params = del_cx.params.values.clone();
                 let audit_id = if id_kind(facts, target) == "uuid" { "id::text" } else { "id" };
                 let sql = format!(
@@ -1553,7 +1578,7 @@ fn create_audit_clause(facts: &Value, target: &str, caller: &Caller, knobs: &Kno
     let key = cx.params.bind(knobs.audit_key.clone(), "text");
     let resource = cx.params.bind(Some(target.to_string()), "text");
     let transition = cx.params.bind(Some(AUDIT_CREATE_TRANSITION.to_string()), "text");
-    let (acols, avals) = delegation::audit_columns(knobs.delegation.as_ref(), target, delegation::CREATE_OPERATION, |v, ty| cx.params.bind(v, ty));
+    let (acols, avals) = audit_columns(knobs.delegation.as_ref(), target, delegation::CREATE_OPERATION, |v, ty| cx.params.bind(v, ty));
     Ok(CreateAudit {
         returning: format!(", {snapshot} AS aip_after"),
         recorded: format!(

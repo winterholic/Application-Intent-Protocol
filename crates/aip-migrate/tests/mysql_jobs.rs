@@ -1052,6 +1052,44 @@ async fn mysql_job_store_claims_by_priority_then_fair_share_then_age() {
     assert_eq!(h.store.claim_with_priorities(&mut c, "worker", &[("x".into(), 3)]).await.unwrap_err(), Error::InvalidRun);
 }
 
+/// SEC-11: an `aip_audit` table made before the `trace_id` column existed gains it on adopt (and a re-run changes nothing), and the rows it
+/// already holds keep a NULL trace instead of an invented one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "live: needs a dedicated MySQL 8.4 or MariaDB 11.4 container"]
+async fn mysql_audit_table_made_before_the_trace_column_gains_it_on_adopt() {
+    let h = Harness::new().await;
+    let audit = format!("`{META}`.`aip_audit`");
+    h.sql(format!("ALTER TABLE {audit} DROP COLUMN trace_id")).await;
+    h.sql(format!(
+        "INSERT INTO {audit} (actor_id, via, request_key, resource, transition, target_id, before_values, after_values) VALUES (1,'apply','old','Order','pay','7','null','{{}}')"
+    ))
+    .await;
+    let trace_columns = || async {
+        h.conn()
+            .await
+            .query::<String, _>(format!(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema='{META}' AND table_name='aip_audit' AND column_name = 'trace_id'"
+            ))
+            .await
+            .unwrap()
+    };
+    assert!(trace_columns().await.is_empty());
+    for _ in 0..2 {
+        h.driver.ensure_meta_schema_bootstrap(META, SOURCE, FACTS).await.expect("adopt re-run upgrades the audit table");
+        assert_eq!(trace_columns().await, vec!["trace_id".to_owned()]);
+    }
+    let kept: Option<(Option<String>,)> =
+        h.conn().await.query_first(format!("SELECT trace_id FROM {audit} WHERE request_key = 'old'")).await.unwrap();
+    assert_eq!(kept, Some((None,)), "an old row has no trace");
+    h.sql(format!(
+        "INSERT INTO {audit} (actor_id, via, request_key, resource, transition, target_id, before_values, after_values, trace_id) VALUES (1,'apply','new','Order','pay','8','null','{{}}','{}')",
+        "a".repeat(32)
+    ))
+    .await;
+    // Append-only still holds with the new column.
+    assert!(h.conn().await.query_drop(format!("UPDATE {audit} SET trace_id = NULL")).await.is_err());
+}
+
 /// EXEC-08 residual: the business reason of `ctx.reject` is part of a failed run's status, bounded again on read, hidden once the result
 /// window ends, removed by payload expiry and redrive, and an `aip_jobs` table made before the columns existed gains them on adopt.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

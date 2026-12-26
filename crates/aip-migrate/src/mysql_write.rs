@@ -976,11 +976,13 @@ impl Session<'_> {
         }
         let via = self.knobs.audit_via.unwrap_or("apply").to_string();
         let key = self.knobs.audit_key.clone();
+        // SEC-11: the W3C trace of the request or job, so the audit row joins the OTLP spans of the same trace.
+        let trace = spike_v3_write::audit_trace_id();
         let mut params: Vec<Option<String>> = vec![];
         let mut tuples = vec![];
         for (id, after_values) in after {
             let before_values = before.get(id).cloned().unwrap_or(Value::Null);
-            tuples.push("(?, ?, ?, ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON))");
+            tuples.push("(?, ?, ?, ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), ?)");
             params.extend([
                 caller.actor_id.map(|a| a.to_string()),
                 Some(via.clone()),
@@ -990,10 +992,11 @@ impl Session<'_> {
                 Some(id.to_string()),
                 Some(before_values.to_string()),
                 Some(after_values.to_string()),
+                Some(trace.clone()),
             ]);
         }
         let sql = format!(
-            "INSERT INTO {} (actor_id, via, request_key, resource, transition, target_id, before_values, after_values) VALUES {}",
+            "INSERT INTO {} (actor_id, via, request_key, resource, transition, target_id, before_values, after_values, trace_id) VALUES {}",
             meta_table("aip_audit"),
             tuples.join(", ")
         );

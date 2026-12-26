@@ -643,9 +643,12 @@ pub struct AuditQuery {
     /// The actor that ran the transition
     #[arg(long)]
     pub actor: Option<i64>,
-    /// apply, extension or job
+    /// apply, extension, job or operator (a maintenance command such as rekey or backfill)
     #[arg(long)]
     pub via: Option<String>,
+    /// The 32-hex W3C trace id of the request or job that made the change (SEC-11); the same id the OTLP spans carry
+    #[arg(long)]
+    pub trace_id: Option<String>,
     /// The caller's idempotency key, or `<run id>:<effect key>` for a job
     #[arg(long)]
     pub request_key: Option<String>,
@@ -664,7 +667,18 @@ pub struct AuditQuery {
 
 impl Default for AuditQuery {
     fn default() -> Self {
-        Self { resource: None, target_id: None, actor: None, via: None, request_key: None, subject: None, since: None, before_id: None, limit: 50 }
+        Self {
+            resource: None,
+            target_id: None,
+            actor: None,
+            via: None,
+            trace_id: None,
+            request_key: None,
+            subject: None,
+            since: None,
+            before_id: None,
+            limit: 50,
+        }
     }
 }
 
@@ -2921,26 +2935,66 @@ async fn rekey_cli(config: Config, options_path: PathBuf) -> Result<Value, Value
         .map_err(|_| error("DB_CONNECT", "예산 DB 연결 기한 초과"))?
         .map_err(|e| error("DB_CONNECT", &format!("예산 DB 연결 실패: {e}")))?;
 
+    // SEC-11: the command is recorded before it runs (a deployment whose audit cannot be written is not touched) and again with its
+    // outcome, both under the operator identity and one trace id.
+    let trace = aip_execution::operator_audit::command_trace();
+    let trace_id = trace.trace_id().to_string();
+    let resource = options.scope_resource.clone().unwrap_or_else(|| "$encryption".to_string());
+    let action = options.action.label();
+    let audit_error = |what: String| error("AUDIT_FAILED", &format!("감사 기록 실패: {what}"));
+    let audited = aip_execution::operator_audit::record(
+        &*db,
+        &config.schema,
+        &resource,
+        "$rekey.begin",
+        None,
+        &json!({"action": action, "scopeKind": options.scope_kind}),
+        &trace_id,
+    )
+    .await
+    .map_err(audit_error)?;
     if !options.action.needs_scope_public() {
-        let outcome =
-            encryption_runtime::execute_index_rotation(&mut db, &config.schema, kek_config, config.encryption_index.as_ref(), options.action)
+        let result =
+            encryption_runtime::execute_index_rotation(&mut db, &config.schema, kek_config, config.encryption_index.as_ref(), options.action).await;
+        let detail = match &result {
+            Ok(outcome) => {
+                json!({"action": action, "result": "ok", "columns": outcome.columns.iter().map(|c| json!({"table": c.table, "column": c.column, "rows": c.rows})).collect::<Vec<_>>()})
+            }
+            Err(_) => json!({"action": action, "result": "failed"}),
+        };
+        if audited {
+            aip_execution::operator_audit::record(&*db, &config.schema, &resource, "$rekey.end", None, &detail, &trace_id)
                 .await
-                .map_err(|e| error("REKEY_FAILED", &e.to_string()))?;
-        return Ok(json!({"ok": true, "schema": config.schema, "outcome": outcome}));
+                .map_err(audit_error)?;
+        }
+        let outcome = result.map_err(|e| error("REKEY_FAILED", &e.to_string()))?;
+        return Ok(json!({"ok": true, "schema": config.schema, "outcome": outcome, "audited": audited, "traceId": trace_id}));
     }
-    let outcome = encryption_runtime::execute_rekey(&mut db, &mut budget, &config.schema, kek_config, &options)
-        .await
-        .map_err(|e| error("REKEY_FAILED", &e.to_string()))?;
+    let result = encryption_runtime::execute_rekey(&mut db, &mut budget, &config.schema, kek_config, &options).await;
+    let detail = match &result {
+        Ok(outcome) => json!({
+            "action": action, "result": "ok", "scopeKind": options.scope_kind, "scopes": outcome.scopes.len(),
+            "promoted": outcome.promoted, "rewrapped": outcome.rewrapped, "reports": outcome.reports.len(),
+            "fullyRetired": outcome.reports.iter().all(|r| r.fully_retired),
+        }),
+        Err(_) => json!({"action": action, "result": "failed", "scopeKind": options.scope_kind}),
+    };
+    if audited {
+        aip_execution::operator_audit::record(&*db, &config.schema, &resource, "$rekey.end", None, &detail, &trace_id).await.map_err(audit_error)?;
+    }
+    let outcome = result.map_err(|e| error("REKEY_FAILED", &e.to_string()))?;
 
     Ok(json!({
         "ok": true,
         "schema": config.schema,
         "scope_kind": options.scope_kind,
         "outcome": outcome,
+        "audited": audited,
+        "traceId": trace_id,
     }))
 }
 
-const AUDIT_BAD_QUERY: &str = "via는 apply·extension·job, limit은 1에서 500, since는 RFC 3339 시각(예: 2026-10-01T00:00:00Z)이어야 함";
+const AUDIT_BAD_QUERY: &str = "via는 apply·extension·job·operator, trace-id는 32자리 소문자 16진수, limit은 1에서 500, since는 RFC 3339 시각(예: 2026-10-01T00:00:00Z)이어야 함";
 
 /// The shape `YYYY-MM-DDTHH:MM:SS[.fraction](Z|+HH:MM|-HH:MM)`. PostgreSQL also accepts words such as `yesterday`, and a
 /// filter whose meaning depends on the server's clock and settings is not one an operator can reproduce; the ranges of
@@ -2972,9 +3026,10 @@ fn looks_like_rfc3339(value: &str) -> bool {
 /// Reads the business audit table the server installs in the infrastructure schema. The table only grows, so the
 /// read needs no lock; a page is cut by id so that rows recorded while the operator pages are never repeated.
 async fn audit(config: Config, command: Audit) -> Result<Value, Value> {
-    let Audit::List(AuditQuery { resource, target_id, actor, via, request_key, subject, since, before_id, limit }) = command;
+    let Audit::List(AuditQuery { resource, target_id, actor, via, trace_id, request_key, subject, since, before_id, limit }) = command;
     if !(1..=500).contains(&limit)
-        || via.as_deref().is_some_and(|v| !["apply", "extension", "job"].contains(&v))
+        || via.as_deref().is_some_and(|v| !["apply", "extension", "job", "operator"].contains(&v))
+        || trace_id.as_deref().is_some_and(|v| v.len() != 32 || !v.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
         || since.as_deref().is_some_and(|v| !looks_like_rfc3339(v))
     {
         return Err(error("BAD_AUDIT_QUERY", AUDIT_BAD_QUERY));
@@ -3015,6 +3070,10 @@ async fn audit(config: Config, command: Audit) -> Result<Value, Value> {
     if let Some(value) = request_key {
         add("request_key = ?", Box::new(value));
     }
+    if let Some(value) = trace_id {
+        // Rows recorded before the trace column existed have none; before the column is added no row can match.
+        add("to_jsonb(aip_audit) ->> 'trace_id' = ?", Box::new(value));
+    }
     if let Some(value) = subject {
         // The column exists only after `delegation enable`; before that no row has a subject, so a filter matches nothing.
         add("to_jsonb(aip_audit) ->> 'subject_id' = ?", Box::new(value));
@@ -3037,6 +3096,15 @@ async fn audit(config: Config, command: Audit) -> Result<Value, Value> {
         .map_err(|_| error("AUDIT_FAILED", "감사 테이블 확인 실패"))?
         .get(0);
     let subject_select = if delegated { ", subject_id, delegation_id" } else { ", NULL::text, NULL::bigint" };
+    let traced: bool = db
+        .query_one(
+            "SELECT count(*) = 2 FROM pg_catalog.pg_attribute WHERE attrelid = $1::text::regclass AND attname IN ('trace_id','operator') AND NOT attisdropped",
+            &[&format!("{infra}.aip_audit")],
+        )
+        .await
+        .map_err(|_| error("AUDIT_FAILED", "감사 테이블 확인 실패"))?
+        .get(0);
+    let subject_select = if traced { format!("{subject_select}, trace_id, operator") } else { format!("{subject_select}, NULL::text, NULL::text") };
     let sql = format!(
         "SELECT id, to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), actor_id, via, request_key, resource, transition, target_id::text, before, after{subject_select} \
          FROM {infra}.aip_audit {filter} ORDER BY id DESC LIMIT {}",
@@ -3061,7 +3129,7 @@ async fn audit(config: Config, command: Audit) -> Result<Value, Value> {
         .take(limit as usize)
         .map(|row| {
             let invalid = |_| error("AUDIT_FAILED", "감사 기록 형식 오류");
-            let id: String = row.try_get(7).map_err(invalid)?;
+            let id: Option<String> = row.try_get(7).map_err(invalid)?;
             Ok(json!({
                 "id": row.try_get::<_, i64>(0).map_err(invalid)?,
                 "recordedAt": row.try_get::<_, String>(1).map_err(invalid)?,
@@ -3070,11 +3138,13 @@ async fn audit(config: Config, command: Audit) -> Result<Value, Value> {
                 "requestKey": row.try_get::<_, Option<String>>(4).map_err(invalid)?,
                 "resource": row.try_get::<_, String>(5).map_err(invalid)?,
                 "transition": row.try_get::<_, String>(6).map_err(invalid)?,
-                "targetId": id.parse::<i64>().map_or_else(|_| json!(id), |id| json!(id)),
+                "targetId": id.map_or(Value::Null, |id| id.parse::<i64>().map_or_else(|_| json!(id), |id| json!(id))),
                 "before": row.try_get::<_, Value>(8).map_err(invalid)?,
                 "after": row.try_get::<_, Value>(9).map_err(invalid)?,
                 "subjectId": row.try_get::<_, Option<String>>(10).map_err(invalid)?,
                 "delegationId": row.try_get::<_, Option<i64>>(11).map_err(invalid)?,
+                "traceId": row.try_get::<_, Option<String>>(12).map_err(invalid)?,
+                "operator": row.try_get::<_, Option<String>>(13).map_err(invalid)?,
             }))
         })
         .collect::<Result<Vec<_>, Value>>()?;

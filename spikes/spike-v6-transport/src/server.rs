@@ -499,6 +499,20 @@ pub(crate) async fn listen_with_fingerprint(
                 audit_ddl(&infra)
             };
             install_or_accept_provisioned(&db, &audit, &format!("{infra}.aip_audit"), "audit").await?;
+            // SEC-11: every audit row names its trace. A table that a migration role provisioned before the trace column existed
+            // cannot be used by a runtime role that may not alter it, and writing without the column would silently drop the
+            // correlation, so the server refuses to start instead.
+            let columns: i64 = db
+                .query_one(
+                    "SELECT count(*) FROM pg_catalog.pg_attribute WHERE attrelid=$1::text::regclass AND attname IN ('trace_id','operator') AND NOT attisdropped",
+                    &[&format!("{infra}.aip_audit")],
+                )
+                .await
+                .map_err(io::Error::other)?
+                .get(0);
+            if columns != 2 {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "the audit table lacks its trace columns and this database role may not alter it; run `aip service provision` with the migration role"));
+            }
             if facts["resources"].as_object().is_some_and(|rs|rs.values().any(|r|r["idKind"]=="uuid")) {
                 let text:bool=db.query_one("SELECT a.atttypid='pg_catalog.text'::regtype FROM pg_catalog.pg_attribute a WHERE a.attrelid=$1::text::regclass AND a.attname='target_id'",&[&format!("{infra}.aip_audit")]).await.map_err(io::Error::other)?.get(0);
                 if !text{return Err(io::Error::new(io::ErrorKind::InvalidInput,"UUID audit requires service provision with the migration role"));}

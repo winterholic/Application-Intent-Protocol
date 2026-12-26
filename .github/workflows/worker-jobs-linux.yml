@@ -196,8 +196,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --no-fail-fast --test delegation --test delegation_owner --test consent_gate --test audit_create -- --test-threads=1
-          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test delegation_http --test privacy_http --test audit --test audit_scope --test wire_codes --test client_codes -- --test-threads=1
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test delegation_http --test privacy_http --test audit --test audit_scope --test audit_trace --test wire_codes --test client_codes -- --test-threads=1
           cargo test -p aip-service --locked --no-fail-fast --test delegation_cli --test privacy_cli --test audit_cli -- --test-threads=1
+          cargo test -p aip-cli --locked --no-fail-fast --test operator_audit_cli -- --test-threads=1
           cargo test -p aip-execution --locked --no-fail-fast --test objects -- --test-threads=1
       - name: SEC-02 tenant fence, SEC-05 reauthorization, SEC-12 policies and SDK tenant headers on PostgreSQL
         if: ${{ !cancelled() }}

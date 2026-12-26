@@ -584,7 +584,8 @@ pub(crate) async fn create_meta_tables<Q: Queryable>(conn: &mut Q, meta_schema: 
            id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, recorded_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), \
            actor_id BIGINT NULL, via VARCHAR(16) NOT NULL, request_key VARCHAR(100) NULL, resource VARCHAR(128) NOT NULL, \
            transition VARCHAR(128) NOT NULL, target_id VARCHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, \
-           before_values JSON NOT NULL, after_values JSON NOT NULL, KEY aip_audit_target (resource, target_id, id)) ENGINE=InnoDB"
+           before_values JSON NOT NULL, after_values JSON NOT NULL, trace_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL, \
+           KEY aip_audit_target (resource, target_id, id), KEY aip_audit_trace (trace_id)) ENGINE=InnoDB"
     ));
     statements.push(format!(
         "CREATE TABLE IF NOT EXISTS `{meta_schema}`.`aip_outbox` (\
@@ -672,7 +673,29 @@ pub(crate) async fn create_meta_tables<Q: Queryable>(conn: &mut Q, meta_schema: 
     for statement in statements {
         conn.query_drop(statement).await.map_err(|err| CatalogError::new(format!("meta table creation failed: {err}")))?;
     }
-    upgrade_job_columns(conn, meta_schema).await
+    upgrade_job_columns(conn, meta_schema).await?;
+    upgrade_audit_columns(conn, meta_schema).await
+}
+
+/// SEC-11: `aip_audit.trace_id` joined the table after deployments may have created it; same look-up-then-add scheme as
+/// [`upgrade_job_columns`]. Rows written before the column existed keep NULL. The append-only triggers block UPDATE and DELETE only,
+/// so adding a nullable column and its index is allowed.
+pub(crate) async fn upgrade_audit_columns<Q: Queryable>(conn: &mut Q, meta_schema: &str) -> Result<(), CatalogError> {
+    let present: Option<u64> = conn
+        .exec_first(
+            "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = ? AND table_name = 'aip_audit' AND column_name = 'trace_id'",
+            (meta_schema,),
+        )
+        .await
+        .map_err(|err| CatalogError::new(format!("audit column lookup failed: {err}")))?;
+    if present.unwrap_or(0) == 0 {
+        conn.query_drop(format!(
+            "ALTER TABLE `{meta_schema}`.`aip_audit` ADD COLUMN trace_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL, ADD KEY aip_audit_trace (trace_id)"
+        ))
+        .await
+        .map_err(|err| CatalogError::new(format!("audit column upgrade failed: {err}")))?;
+    }
+    Ok(())
 }
 
 /// Columns added to `aip_jobs` after a deployment may have created it. `CREATE TABLE IF NOT EXISTS` leaves an older table untouched, and
