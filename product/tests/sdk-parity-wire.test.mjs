@@ -130,8 +130,9 @@ const ts = {
     return { put, get: [...got.bytes], delete: await c.files.delete("file-1") };
   },
   events: async n => {
-    const page = await clientFor(n).events.read("notifications", { after: "cursor/x", limit: 10 });
-    return { cursor: page.cursor, events: page.events };
+    const c = clientFor(n);
+    const page = await c.events.read("notifications", { after: "cursor/x", limit: 10 });
+    return { cursor: page.cursor, events: page.events, head: await c.events.head("notifications") };
   },
   privacy: async n => {
     const p = clientFor(n).privacy;

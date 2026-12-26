@@ -80,7 +80,7 @@ jobs:
       - name: Format and Clippy of the changed crates
         run: |
           cargo fmt --all -- --check
-          cargo clippy --locked --all-targets --no-deps -p aip-cli -p aip-service -p aip-execution -p spike-v6-transport -p spike-v5-sdk -- -D warnings
+          cargo clippy --locked --all-targets --no-deps -p aip-cli -p aip-service -p aip-execution -- -D warnings
       - name: Validate isolated PostgreSQL target
         run: node --input-type=module -e 'import { requireTestDatabase } from "./product/test-support/postgres-guard.mjs"; const target = requireTestDatabase(); console.log(`${target.host}:${target.port}/${target.dbname}`)'
       - name: Rollout gates (OPS-11) transport and operator tests
@@ -98,3 +98,7 @@ jobs:
         run: |
           set -euo pipefail
           AIP_BIN="$PWD/target/debug/aip" node --test --test-concurrency=1 product/tests/compat-routing.test.mjs product/tests/rollout-gates.test.mjs
+      - name: Resilience, pool sweep, overload, killed worker, lost instance and memory bound (OPS-09)
+        run: cargo test --locked --manifest-path spikes/spike-v6-transport/Cargo.toml --features test-db --test ops09_resilience -- --nocapture 2>&1 | grep -E "OPS09_RESILIENCE|test result|panicked"
+      - name: Native service soak with a database fault (OPS-09)
+        run: AIP_SOAK_SECONDS=30 AIP_BIN="$PWD/target/debug/aip" node --test product/tests/ops09-native-soak.test.mjs

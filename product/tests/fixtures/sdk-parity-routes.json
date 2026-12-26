@@ -75,7 +75,8 @@
       "/files/delete": [{ "ok": true, "deleted": true, "contractFingerprint": "$FP" }]
     },
     "events": {
-      "/events/read": [{ "ok": true, "events": [{ "cursor": "opaque:cursor", "payload": { "n": 1 } }], "cursor": "opaque:next", "contractFingerprint": "$FP" }]
+      "/events/read": [{ "ok": true, "events": [{ "cursor": "opaque:cursor", "payload": { "n": 1 } }], "cursor": "opaque:next", "contractFingerprint": "$FP" }],
+      "/events/head": [{ "ok": true, "cursor": "opaque:head", "contractFingerprint": "$FP" }]
     },
     "privacy": {
       "/verify/start": [{ "ok": true, "accepted": true, "expiresInSecs": 600, "contractFingerprint": "$FP" }],

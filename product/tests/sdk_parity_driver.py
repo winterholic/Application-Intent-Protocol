@@ -120,8 +120,9 @@ def s_files(base):
 
 
 def s_events(base):
-    page = client(base).events.read("notifications", after="cursor/x", limit=10)
-    return {"cursor": page["cursor"], "events": page["events"]}
+    c = client(base)
+    page = c.events.read("notifications", after="cursor/x", limit=10)
+    return {"cursor": page["cursor"], "events": page["events"], "head": c.events.head("notifications")}
 
 
 def s_privacy(base):
