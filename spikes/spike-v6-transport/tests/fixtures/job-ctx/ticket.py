@@ -72,3 +72,10 @@ async def unkeyed(input, ctx):
     except Exception as error:
         caught = getattr(error, "code", "UNKNOWN")
     return {"caught": caught}
+
+
+async def renameTicket(input, ctx):
+    async def rename():
+        await ctx.data.apply("Ticket", "rename", [input["id"]], input["key"], {"title": input["title"]})
+
+    return {"outcome": await _code_of(rename)}

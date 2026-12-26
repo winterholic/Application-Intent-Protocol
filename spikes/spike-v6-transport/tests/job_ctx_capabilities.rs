@@ -200,6 +200,49 @@ async fn job_ctx_data_obeys_grants_budgets_and_the_shared_named_rule() {
         let still_open: i64 = db.query_one(&format!("SELECT count(*) FROM {schema}.ticket WHERE closed"), &[]).await.unwrap().get(0);
         assert_eq!(still_open, 1, "{lang:?}: a refused run closed nothing");
 
+        // A declared `check` guards the transition identically for a direct /apply and for the job's ctx.data.apply: the same refusal
+        // code, nothing written, and the job (which may catch it) still succeeds. A legal value goes through both paths.
+        let direct = post(
+            addr,
+            "a1",
+            "/apply",
+            &fp,
+            json!({"key":format!("rename-direct-{label}"),"request":{"apply":"Ticket.rename","target":{"ids":[103]},"values":{"title":"blocked"}}}),
+        )
+        .await;
+        let refusal = direct["code"].as_str().unwrap_or_else(|| panic!("{lang:?}: the check did not refuse a direct apply: {direct}")).to_string();
+        let title = |id: i64| {
+            let db = &db;
+            let schema = &schema;
+            async move { db.query_one(&format!("SELECT title FROM {schema}.ticket WHERE id=$1"), &[&id]).await.unwrap().get::<_, String>(0) }
+        };
+        assert_eq!(title(103).await, "t103", "{lang:?}: the refused direct apply wrote nothing");
+        for (suffix, new_title, expected) in [("blocked", "blocked", refusal.as_str()), ("legal", "renamed", "none")] {
+            let queued = post(
+                addr,
+                "a1",
+                "/jobs/enqueue",
+                &fp,
+                json!({"operation":"renameTicket","input":{"id":103,"title":new_title,"key":format!("rename-{suffix}")},"key":format!("rename-job-{suffix}-{label}"),"delayMs":0}),
+            )
+            .await;
+            let run = queued["run"]["id"].as_str().unwrap_or_else(|| panic!("{lang:?}: {queued}")).to_string();
+            let status = settle(addr, "a1", &fp, &run).await;
+            assert_eq!(status["run"]["state"], "SUCCEEDED", "{lang:?} {suffix}: {status}");
+            let result = post(addr, "a1", "/jobs/result", &fp, json!({"id":run})).await;
+            assert_eq!(result["output"]["outcome"], expected, "{lang:?} {suffix}: {result}");
+            assert_eq!(title(103).await, if suffix == "legal" { "renamed" } else { "t103" }, "{lang:?} {suffix}");
+        }
+        let direct_legal = post(
+            addr,
+            "a1",
+            "/apply",
+            &fp,
+            json!({"key":format!("rename-direct-legal-{label}"),"request":{"apply":"Ticket.rename","target":{"ids":[104]},"values":{"title":"renamed"}}}),
+        )
+        .await;
+        assert_eq!(direct_legal["changed"], json!([104]), "{lang:?}: {direct_legal}");
+
         // One named rule, five paths. A suspended actor is refused everywhere (the row policy hides the data, the allow-based paths
         // deny) and the same database flip admits it on every path at once. The Python worker's `measure` runs the real operation.
         for (round, suspended) in [true, false, true].into_iter().enumerate() {

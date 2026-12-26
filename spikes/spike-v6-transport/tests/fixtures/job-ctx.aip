@@ -25,6 +25,9 @@ resource Ticket {
   expose aggregate openSeq
   transition close { allow working(actor) and owner = actor; from closed = false; to closed = true }
   expose apply close { target id; bulk maxRows 5 }
+  transition rename { allow working(actor) and owner = actor; from true; patch title }
+  expose apply rename { target id; bulk maxRows 1 }
+  check notBlocked when title != "blocked"
 }
 resource Secret {
   fields { id: Id; owner: Member; body: Text(1..20) }
@@ -66,4 +69,13 @@ operation job unkeyed {
   effect managed
   deadline 10s
   implementation "ticket.unkeyed"
+}
+operation job renameTicket {
+  input { id: Ticket.Id; title: Text(1..20); key: Text(1..40) }
+  output { outcome: Text }
+  allow working(actor)
+  access Ticket.rename
+  effect managed
+  deadline 10s
+  implementation "ticket.renameTicket"
 }

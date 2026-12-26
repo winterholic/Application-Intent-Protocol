@@ -61,3 +61,8 @@ export async function unkeyed(input, ctx) {
   }
   return { caught };
 }
+
+// The declared `check` on Ticket decides this transition exactly as it does for a direct /apply.
+export async function renameTicket(input, ctx) {
+  return { outcome: await codeOf(() => ctx.data.apply("Ticket", "rename", [input.id], input.key, { title: input.title })) };
+}
