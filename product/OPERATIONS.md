@@ -364,6 +364,17 @@ aip service secrets --config service.json check    # 각 이름이 어느 KV 버
 | 외부(채택한) 업무 DB와 MySQL의 암호화 필드 | 지원 범위 밖. 거절을 고정하는 별도 시험은 아직 없음(위 `serve`·`init` 거절은 PostgreSQL 관리형 경로의 것) | |
 | 키 provider | env/file KEK 봉투. 클라우드 KMS 어댑터는 없음. KEK 값을 Vault에서 가져오려면 SEC-10 `secrets`로 KEK 환경 변수 이름을 매핑 | |
 
+## 부하와 장애 복원 시험(OPS-09)
+
+CI 시간 안에서 도는 시험 둘이 서비스의 부하·복원 성질을 구조적으로 확인한다. 수치(p50/p95/p99, 처리량, RSS)는 그 실행 머신의 측정이며 서비스 수준 약속이 아니다.
+
+| 시험 | 확인하는 것 |
+| --- | --- |
+| `spikes/spike-v6-transport/tests/ops09_resilience.rs` | DB pool 크기 1·4·16에서 동시 클라이언트 8개가 모두 완료되고 동시 SQL이 pool 크기를 넘지 않음. worker 한도(2)를 넘는 24개 동시 요청은 `WIRE.WORKER_BUSY`로 빠르게 거부되고 멈추는 요청이 없으며 이후 정상 복귀. 실행 중 worker 프로세스를 SIGKILL하면 run이 멈추지 않고 다음 시도에서 끝나며 이후 job이 정상 실행. 두 인스턴스가 한 schema를 공유하다 한 쪽을 잃어도 job이 유실·중복 행 없이 끝나고, 잃은 인스턴스에서 실행 중이던 run만 lease 이후 2번째 시도로 넘어감(at-least-once). 워밍업 뒤 2000회 요청에서 프로세스 메모리 증가가 64 MiB 미만. 끝난 뒤 worker 프로세스와 미정산 job이 없음 |
+| `product/tests/ops09-native-soak.test.mjs` | 실제 `aip service serve`(JWT)에 worker 기반 operation과 직접 read를 4개 lane으로 보내는 도중 모든 idle DB 연결을 한 번 끊음. 복구 창 이후 실패 0, 전체 실패 5% 이하, worker 한도 초과분은 `WIRE.WORKER_BUSY` 거부로 따로 센다. 서버 프로세스 RSS 증가(결함 이후), 남은 worker 자식과 DB 연결을 확인 |
+
+`AIP_SOAK_SECONDS`(기본 20, 최대 300)와 `AIP_SOAK_LANES`로 길이를 조절한다. 오래 도는 수동 측정은 `ops09_mixed_soak.rs`(`-- --ignored`)다.
+
 ## 요청·operation·job metrics
 
 `{"metrics":{"token_env":"AIP_METRICS_TOKEN"}}`을 설정하면 `GET /metrics`가 Prometheus text 형식(0.0.4)으로 열린다. 설정이 없으면 이 경로는 없는 경로와 같다. scrape는 그 환경 변수 값을 `Authorization: Bearer`로 보내야 하며, 값은 공백 없는 ASCII 32~256자여야 시작된다. 별도 무거운 exporter 라이브러리 없이 표준 HTTP 계측으로 동작한다.
