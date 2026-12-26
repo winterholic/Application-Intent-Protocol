@@ -26,6 +26,12 @@ client = connect("https://api.example.com", access_token, contract_fingerprint)
 rows = client.read({"read": "Event", "select": ["id", "checked"]})
 ```
 
+`connect(..., timeout=30.0)`의 timeout은 초 단위 I/O 제한입니다. 일반 HTTP 요청과
+스트리밍 및 명시적 계약 공존 읽기 클라이언트에 동일하게 적용됩니다.
+유한한 양의 `int` 또는 `float`만 허용하며 플랫폼의 `threading.TIMEOUT_MAX`를
+초과할 수 없습니다. `None`, 불리언, 0, 음수, NaN, 무한대 및 상한 초과는
+클라이언트 생성 시 `WIRE.BAD_VALUE`로 거부됩니다. 요청 전체의 마감 시간은 아닙니다.
+
 전체 설명은 저장소의 `product/SDK.md`를 보십시오.
 
 ## 실험적 읽기 SSE helper
