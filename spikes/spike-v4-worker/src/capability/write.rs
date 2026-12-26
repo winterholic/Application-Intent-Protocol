@@ -614,6 +614,20 @@ fn redis_preimage_record(value: Option<String>, pttl: i64) -> Result<Value, Reje
     Ok(record)
 }
 
+// SET returns the RESP status OK, or nil only when an NX condition was not met.
+// A malformed receipt cannot prove whether the write actually happened.
+fn redis_set_receipt(reply: redis::Value, conditional: bool) -> Result<bool, Reject> {
+    let mut reply = &reply;
+    while let redis::Value::Attribute { data, .. } = reply {
+        reply = data;
+    }
+    match reply {
+        redis::Value::Okay => Ok(true),
+        redis::Value::Nil if conditional => Ok(false),
+        _ => Err(reject("WIRE.ADAPTER_UNAVAILABLE", "Redis SET 응답 형식 오류")),
+    }
+}
+
 fn bounded_ttl(input: &Value) -> Result<u64, Reject> {
     match input.get("ttl_seconds").and_then(Value::as_u64) {
         Some(ttl) if (1..=MAX_REDIS_TTL_SECONDS).contains(&ttl) => Ok(ttl),
@@ -678,14 +692,16 @@ impl RedisDriverCapability {
                 "set_ex" => {
                     let (value, ttl) = (redis_value(input)?, bounded_ttl(input)?);
                     let previous = if compensate { Some(preimage(&mut con).await?) } else { None };
-                    redis::cmd("SET").arg(key).arg(value).arg("EX").arg(ttl).exec_async(&mut con).await.map_err(unavailable)?;
+                    let receipt: redis::Value =
+                        redis::cmd("SET").arg(key).arg(value).arg("EX").arg(ttl).query_async(&mut con).await.map_err(unavailable)?;
+                    redis_set_receipt(receipt, false)?;
                     Ok(EffectOutcome { value: json!({"set": true}), compensation: previous })
                 }
                 "set_nx_ex" => {
                     let (value, ttl) = (redis_value(input)?, bounded_ttl(input)?);
-                    let set: Option<String> =
+                    let receipt: redis::Value =
                         redis::cmd("SET").arg(key).arg(value).arg("NX").arg("EX").arg(ttl).query_async(&mut con).await.map_err(unavailable)?;
-                    let created = set.is_some();
+                    let created = redis_set_receipt(receipt, true)?;
                     // The key did not exist, so the way back is to delete it (only when this call created it).
                     Ok(EffectOutcome {
                         value: json!({"set": created}),
@@ -807,6 +823,20 @@ impl RedisDriverCapability {
 #[cfg(test)]
 mod recovery_tests {
     use super::*;
+
+    #[test]
+    fn redis_set_receipt_rejects_ambiguous_acknowledgements() {
+        use redis::Value as Reply;
+        for conditional in [false, true] {
+            assert!(redis_set_receipt(Reply::Okay, conditional).unwrap());
+            assert!(redis_set_receipt(Reply::Attribute { data: Box::new(Reply::Okay), attributes: vec![] }, conditional).unwrap());
+            for malformed in [Reply::SimpleString("unexpected".into()), Reply::BulkString(b"OK".to_vec()), Reply::Int(1), Reply::Array(vec![])] {
+                assert_eq!(redis_set_receipt(malformed, conditional).unwrap_err().code, "WIRE.ADAPTER_UNAVAILABLE");
+            }
+        }
+        assert!(!redis_set_receipt(Reply::Nil, true).unwrap());
+        assert_eq!(redis_set_receipt(Reply::Nil, false).unwrap_err().code, "WIRE.ADAPTER_UNAVAILABLE");
+    }
 
     #[test]
     fn mongo_undo_requires_present_scalar_identity_and_bounded_image() {
