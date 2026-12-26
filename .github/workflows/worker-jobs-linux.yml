@@ -183,6 +183,71 @@ jobs:
           porting/flaskbb/tests/unread-cutoff.test.mjs
           porting/flaskbb/tests/features.test.mjs
 
+  # MySQL 8.4 managed workers: the real `aip service serve` binary with Node and Python workers under Bubblewrap on a
+  # run-owned mysql:8.4 service. Nested job recovery, two service instances on one meta schema and the job ctx.data matrix.
+  mysql-managed-workers:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.crypto_repair_only != true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      # aip-test-support's build script requires the PostgreSQL variables to be set; no PostgreSQL is used by these tests.
+      AIP_TEST_DATABASE_URL: host=127.0.0.1 port=55473 dbname=aip_test_ci user=runner
+      AIP_TEST_ADMIN_URL: host=127.0.0.1 port=55473 dbname=postgres user=runner
+      AIP_TEST_MYSQL_URL: mysql://root:ci_fixture_admin@127.0.0.1:34393/aip_test_admin
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci_fixture_admin
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: aip_test_admin
+        ports:
+          - '127.0.0.1:34393:3306'
+        options: >-
+          --health-cmd "mysqladmin ping -h127.0.0.1 -uroot -pci_fixture_admin"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26'
+      - name: Install Bubblewrap and stable Rust
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap apparmor python3-venv
+          rustup update stable
+          rustup default stable
+      - name: Configure scoped Bubblewrap user namespace profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] && [[ $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 ]]; then
+            sandbox_bin="$RUNNER_TEMP/aip-ci-bwrap"
+            mkdir -p "$sandbox_bin"
+            cp "$(command -v bwrap)" "$sandbox_bin/bwrap"
+            sudo tee /etc/apparmor.d/aip-ci-bwrap >/dev/null <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile aip-ci-bwrap "$sandbox_bin/bwrap" flags=(unconfined) {
+            userns,
+          }
+          EOF
+            sudo apparmor_parser -r /etc/apparmor.d/aip-ci-bwrap
+            echo "$sandbox_bin" >> "$GITHUB_PATH"
+          fi
+      - name: Verify MySQL nested job recovery and two service instances with real Node and Python workers
+        run: >-
+          cargo test -p aip-cli --features mysql --test mysql_managed_jobs --locked
+          -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL job ctx.data paging, aggregate, named rule and check refusals with real workers
+        run: >-
+          cargo test -p aip-cli --features mysql --test mysql_job_ctx_capabilities --locked
+          -- --ignored --nocapture --test-threads=1
+
   crypto-compile-repair:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.crypto_repair_only == true }}
     runs-on: ubuntu-24.04

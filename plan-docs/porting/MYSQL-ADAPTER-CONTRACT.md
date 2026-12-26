@@ -160,7 +160,7 @@
 
 COMMIT은 보낸 시점으로 가른다. COMMIT 전 연결 단절은 `WIRE.DB_UNAVAILABLE`(커밋 없음, 같은 키 재전송 안전), COMMIT을 보낸 뒤 연결이 끊기면 `WIRE.COMMIT_UNKNOWN`, 서버가 거절한 COMMIT(교착 등)은 확정 코드다. `innodb_lock_wait_timeout`은 쓰기 기한(2초)에 맞추고 초과는 `WIRE.DEADLINE_EXCEEDED`다.
 
-**거절하는 것(2026-10-20 정정).** `compose`(`WIRE.ADAPTER_UNSUPPORTED`), 소유 schema의 create(채택 배포만), 정책이 변경 대상 테이블을 하위 조회로 읽는 전이(MySQL 오류 1093을 그대로 `WIRE.ADAPTER_UNSUPPORTED`로 알림, 다시 쓰는 변환을 추측하지 않음). 확장 쓰기는 후속 `1c10788`에서 MySQL의 같은 fenced transaction에 연결됐으며 `workers.enable_writes`를 명시한다. 런타임 계정에 업무 테이블 `SELECT·INSERT·UPDATE·DELETE`가 없으면 `FOR UPDATE`가 1142로 실패하고 응답이 필요한 권한을 말한다. view를 거친 쓰기는 view가 `SQL SECURITY INVOKER`라 권한이 올라가지 않는다. 운영 참고: GRANT는 이미 열린 연결의 데이터베이스 권한에 즉시 반영되지 않는다(`USE` 이후).
+**거절하는 것(2026-10-20 정정).** 동기 `operation read`를 부르는 `/operation`(`WIRE.ADAPTER_UNSUPPORTED`, 모든 호출자에게 이름으로 거절하며 대체 응답을 만들지 않는다. 실제 MySQL 시험 `mysql_job_ctx_capabilities`가 확인), `compose`(`WIRE.ADAPTER_UNSUPPORTED`), 소유 schema의 create(채택 배포만), 정책이 변경 대상 테이블을 하위 조회로 읽는 전이(MySQL 오류 1093을 그대로 `WIRE.ADAPTER_UNSUPPORTED`로 알림, 다시 쓰는 변환을 추측하지 않음). 확장 쓰기는 후속 `1c10788`에서 MySQL의 같은 fenced transaction에 연결됐으며 `workers.enable_writes`를 명시한다. 런타임 계정에 업무 테이블 `SELECT·INSERT·UPDATE·DELETE`가 없으면 `FOR UPDATE`가 1142로 실패하고 응답이 필요한 권한을 말한다. view를 거친 쓰기는 view가 `SQL SECURITY INVOKER`라 권한이 올라가지 않는다. 운영 참고: GRANT는 이미 열린 연결의 데이터베이스 권한에 즉시 반영되지 않는다(`USE` 이후).
 
 | 이번 확인 | 결과 |
 |---|---|

@@ -1839,14 +1839,40 @@ impl JobHost {
         let mut prior_webhook_uncertain = false;
         let mut prior_external_uncertain = false;
         let mut prior_nested_uncertain = false;
-        let prior: Option<(String, String, Option<String>)> = tx
-            .exec_first(
+        // Record the intent before reading it back. This transaction is SERIALIZABLE, so a read of a missing key first takes a
+        // shared next-key lock on the gap, and two jobs doing so at once deadlock on their following INSERTs (MySQL kills one
+        // and the job loses an attempt to WIRE.DB_UNAVAILABLE). Insert-first takes only insert-intention locks, which never
+        // conflict with each other. Only a duplicate key (1062) is absorbed, and it means the row exists: it is then read as
+        // before. Any other error fails the call, so this is not an ignored insert.
+        let inserted = match tx
+            .exec_drop(
+                format!("INSERT INTO {}(run_id,effect_key,request_digest,state) VALUES(?,?,?,'PENDING')", rt.table("aip_effects")),
+                (self.lease.run_id.to_string(), &effect, &digest),
+            )
+            .await
+        {
+            Ok(()) => {
+                if tx.query_first::<i64, _>("SELECT ROW_COUNT()").await.map_err(db)? != Some(1) {
+                    return Err("WIRE.EFFECT_UNKNOWN");
+                }
+                true
+            }
+            Err(mysql_async::Error::Server(error)) if error.code == 1062 => false,
+            Err(error) => return Err(db(error)),
+        };
+        let prior: Option<(String, String, Option<String>)> = if inserted {
+            None
+        } else {
+            tx.exec_first(
                 format!("SELECT request_digest,state,CAST(result AS CHAR) FROM {} WHERE run_id=? AND effect_key=?", rt.table("aip_effects")),
                 (self.lease.run_id.to_string(), &effect),
             )
             .await
-            .map_err(db)?;
-        let has_prior = prior.is_some();
+            .map_err(db)?
+        };
+        if !inserted && prior.is_none() {
+            return Err("WIRE.EFFECT_UNKNOWN");
+        }
         if let Some((request, state, result)) = prior {
             if request != digest {
                 return Err("WIRE.IDEMPOTENCY_MISMATCH");
@@ -1913,19 +1939,6 @@ impl JobHost {
                         return Err("WIRE.EFFECT_UNKNOWN");
                     }
                 }
-            }
-        }
-        if !has_prior {
-            // No INSERT IGNORE: an ignored constraint/conversion error cannot
-            // be evidence of a durable intent before an outbound call.
-            tx.exec_drop(
-                format!("INSERT INTO {}(run_id,effect_key,request_digest,state) VALUES(?,?,?,'PENDING')", rt.table("aip_effects")),
-                (self.lease.run_id.to_string(), &effect, &digest),
-            )
-            .await
-            .map_err(db)?;
-            if tx.query_first::<i64, _>("SELECT ROW_COUNT()").await.map_err(db)? != Some(1) {
-                return Err("WIRE.EFFECT_UNKNOWN");
             }
         }
         if op == "apply" || op == "create" {
