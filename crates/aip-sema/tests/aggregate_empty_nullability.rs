@@ -47,7 +47,7 @@ fn grouped_min_output_shape_is_nullable_for_empty_input() {
     let aip_ir::Intent::Query(query) = &core.intents["MinimumByAccount"] else { panic!("expected query intent") };
     let Shape::List { of, .. } = &query.output else { panic!("expected list output") };
     let Shape::Object { fields, .. } = of.as_ref() else { panic!("expected object rows") };
-    let minimum = fields.iter().find(|(name, _)| name == "minimum").unwrap().1.clone();
+    let minimum = fields.iter().find(|(name, _)| name == "minimum").expect("minimum field in grouped output").1.clone();
     assert!(
         matches!(minimum, Shape::Value { nullable: true, .. }),
         "grouped min can be NULL when a group's input is empty, output shape must mark it nullable: {minimum:?}"
@@ -127,14 +127,14 @@ query AggregateByAccount() {
 
     for name in ["minimum", "maximum", "average"] {
         assert!(
-            matches!(fields.iter().find(|(field, _)| field == name).unwrap().1, Shape::Value { nullable: true, .. }),
+            matches!(fields.iter().find(|(field, _)| field == name).expect("declared aggregate field").1, Shape::Value { nullable: true, .. }),
             "empty-set {name} must be nullable: {:?}",
             fields
         );
     }
     for name in ["total", "count"] {
         assert!(
-            matches!(fields.iter().find(|(field, _)| field == name).unwrap().1, Shape::Value { nullable: false, .. }),
+            matches!(fields.iter().find(|(field, _)| field == name).expect("declared aggregate field").1, Shape::Value { nullable: false, .. }),
             "empty-set {name} uses the established zero contract: {:?}",
             fields
         );
