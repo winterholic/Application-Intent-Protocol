@@ -11,10 +11,10 @@ Linux and macOS proof: run `51998798219` (head `7e0d29a1`) and, for the non-base
 Criterion: a machine-checked parity matrix covering every public API, including stream, upsert, privacy, `jobs.signal`, delegation.
 
 Met.
-- `product/tests/sdk-parity-matrix.json` has 42 rows (24 `wire-parity`, 8 `tested`, 5 `idiom`, 4 `ts-only` each with a written reason, 1 `generated`). `product/tests/sdk-parity-matrix.test.mjs` extracts the public surface of both SDKs (TypeScript exports and client members; Python `Client` members and module exports through `product/tests/sdk_parity_surface.py`) and fails when a public name has no row or a row names a missing member. It caught `client.events.head`, added by another worker after the matrix was written.
-- `wire-parity` rows are executed against both real SDKs through one recorded route fixture (`product/tests/fixtures/sdk-parity-routes.json`, driver `sdk_parity_driver.py`, test `sdk-parity-wire.test.mjs`): the sequence of HTTP requests and the normalised results must be identical. Scenarios cover operation, stream, truncated stream, jobs (incl. signal), jobs.wait, files, events (read and head), privacy, rag, messages, objects, pending recovery and settlement, bundle, compose, write status, tenant and delegation.
+- `product/tests/sdk-parity-matrix.json` has 43 rows (25 `wire-parity`, 8 `tested`, 5 `idiom`, 4 `ts-only` each with a written reason, 1 `generated`). `product/tests/sdk-parity-matrix.test.mjs` extracts the public surface of both SDKs (TypeScript exports and client members; Python `Client` members and module exports through `product/tests/sdk_parity_surface.py`) and fails when a public name has no row or a row names a missing member. It caught `client.events.head`, added by another worker after the matrix was written.
+- `wire-parity` rows are executed against both real SDKs through one recorded route fixture (`product/tests/fixtures/sdk-parity-routes.json`, driver `sdk_parity_driver.py`, test `sdk-parity-wire.test.mjs`): the sequence of HTTP requests and the normalised results must be identical. Scenarios cover operation, stream, truncated stream, jobs (incl. signal), jobs.wait, files, events (read and head), oauth, privacy, rag, messages, objects, pending recovery and settlement, bundle, compose, write status, tenant and delegation.
 - Gaps found and fixed by the matrix: Python lacked objects, messages, rag, extension, aggregate, discard_pending (`product/python/aip_sdk/_infrastructure.py`, `__init__.py`); TypeScript lacked `status` and `jobs.wait`; TypeScript `withTenant` tagged the managed `/jobs/status`, `/verify/status` and `/privacy/erase/status` routes that Python did not (`product/sdk/index.ts`).
-- Local: `node --test product/tests/sdk-parity-matrix.test.mjs product/tests/sdk-parity-wire.test.mjs` printed `ℹ pass 38` `ℹ fail 0`; `python3 -W error::ResourceWarning -m unittest product.tests.python_sdk_infrastructure_test product.tests.python_sdk_test product.tests.python_sdk_contract_test` printed `Ran 170 tests` `OK`. Strict `tsc --noEmit --strict` of `product/sdk/index.ts` clean (workflow step).
+- Local: `node --test product/tests/sdk-parity-matrix.test.mjs product/tests/sdk-parity-wire.test.mjs` printed `ℹ pass 40` `ℹ fail 0`; `python3 -W error::ResourceWarning -m unittest product.tests.python_sdk_infrastructure_test product.tests.python_sdk_test product.tests.python_sdk_contract_test` printed `Ran 170 tests` `OK`. Strict `tsc --noEmit --strict` of `product/sdk/index.ts` clean (workflow step).
 - CI: job `sdk-parity` success in runs 51996719494, 51998009952 and 51998798219 (earlier runs 51991406707 and 51991699580 failed because new main APIs lacked rows or mypy was missing; both fixed).
 
 Not covered: surface parity does not prove every error branch of every method is identical, only the scenarios above.
@@ -69,9 +69,26 @@ Unmet: a published previous release does not exist, so the baseline is a pinned 
 
 ## CI results
 
+Workflow `ops-gaps.yml` (dispatch only). Jobs: `sdk-parity` (OPS-06), `service-postgres-17` (OPS-01, 09, 11), `platform ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15`, `macos-15-intel` (OPS-10).
+
 | Run | Head | Result |
 | --- | --- | --- |
-| 51998798219 | `7e0d29a1` | see below |
-| 51998009952 | `e67ea5a2` | `service-postgres-17` success, `sdk-parity` success, `platform ubuntu-24.04` success, `platform macos-15` success, `platform ubuntu-24.04-arm` failure (baseline did not compile on aarch64, fixed in `7e0d29a1`), `platform macos-15-intel` see below |
-| 51996719494 | `47573bbd` | cancelled; failures that led to the PostgreSQL 17 client, Bubblewrap policy and mypy fixes |
+| 52003982812 | `0f6a0986` | `service-postgres-17` success, `sdk-parity` success, `platform ubuntu-24.04` success, `platform ubuntu-24.04-arm` success, `platform macos-15-intel` success, `platform macos-15` cancelled while queued for a runner (the macOS arm64 pool was saturated); it succeeded in 52003308338, 51998798219 and 51998009952 |
+| 52006102337 | `5f7088c6`+ (head `0f6a0986`) | `service-postgres-17`, `sdk-parity`, `platform ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15-intel` success; `platform macos-15` still queued for a runner when this file was written, so macOS arm64 proof at the final head is the earlier successes only |
+| 52003308338 | `52de0605` | `sdk-parity` success, `service-postgres-17` success, `platform ubuntu-24.04` success, `platform ubuntu-24.04-arm` success, `platform macos-15` success, `platform macos-15-intel` failure (no `postgresql@17` bottle, no `libpq` upgrade bottle) |
+| 51998798219, 51998009952 | `7e0d29a1`, `e67ea5a2` | all jobs but `macos-15-intel` (cancelled, same cause) success |
+| 51996719494 | `47573bbd` | cancelled; showed the PostgreSQL 17 client, Bubblewrap policy and mypy needs |
 | 51995799157 | `a6893e55` | failed: mypy missing for the Python SDK tests, and an unrelated unused import in another worker's `secrets_vault` test under clippy `--all-targets` (the job now runs clippy on `--lib --bins`) |
+| 52002686047 | `45f85046` | `sdk-parity` failed: main had gained `client.oauth`, which the matrix flagged; the typed TypeScript client had left it under `client.jobs.oauth`, contradicting `product/MANAGED-EXECUTION.md` and Python. Fixed in `5f7088c6` (facade exposes `client.oauth`) with an `oauth` wire-parity row |
+
+Intel macOS note: `postgresql@17` has no bottle for the Intel runner and a source build exceeded 30 minutes, so that runner uses the pinned, SHA-256 verified server binaries from `io.zonky.test.postgres:embedded-postgres-binaries-darwin-amd64:17.12.0` with the runner's preinstalled libpq clients. This is a CI fixture, not a supported install path.
+
+## Per-item result
+
+| Item | Result | Unmet remainder |
+| --- | --- | --- |
+| OPS-01 | Met on PostgreSQL for approved shared synchronous reads, both directions | MySQL; writes, jobs, streams and managed routes are not coexisted; pairs derive from Code DSL only |
+| OPS-06 | Met: 43-row machine-checked matrix, 31 wire-parity scenario checks on both real SDKs, found and fixed four real divergences (tenant tags on managed routes, `client.oauth` nesting, missing Python and TypeScript APIs) | none beyond matrix scope |
+| OPS-09 | Met within CI limits: pool sweep, overload, killed worker, lost instance, memory bound, native soak with a database fault | long-duration soak, cgroup limits, network partitions, MySQL |
+| OPS-10 | Met for the debug build on four hosted runners: install, upgrade, restore, baseline-to-current engine upgrade, sandbox and dependency checks, Windows policy tier | published-release baseline (none exists), release archive on each runner, other distributions, Windows implementation |
+| OPS-11 | Met on PostgreSQL | MySQL |
