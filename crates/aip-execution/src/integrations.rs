@@ -1257,7 +1257,9 @@ mod outbound_boundary_tests {
     // Supply the vetted loopback address explicitly to the actual pinned
     // client. A relative redirect could only reach the same test listener.
     fn local_fixture(response: &'static [u8]) -> (SocketAddr, std::thread::JoinHandle<Vec<String>>) {
-        let listener = TcpListener::bind("127.0.0.2:0").unwrap();
+        // Linux routes all of 127.0.0.0/8 to loopback; macOS only binds 127.0.0.1. The fixture is a single
+        // ephemeral listener either way, so fall back instead of failing on developer machines.
+        let listener = TcpListener::bind("127.0.0.2:0").or_else(|_| TcpListener::bind("127.0.0.1:0")).unwrap();
         let address = listener.local_addr().unwrap();
         listener.set_nonblocking(true).unwrap();
         let handle = std::thread::spawn(move || {
