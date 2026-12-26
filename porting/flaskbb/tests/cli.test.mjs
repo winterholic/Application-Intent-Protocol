@@ -48,7 +48,7 @@ test('FlaskBB CLI lifecycle: init, install seed, bind, serve, migrate, audit, re
     const topics = (await admin.read({read: 'Topic', select: ['id', 'title', 'post_count']})).rows;
     assert.deepEqual(topics.map(t => [t.title, String(t.post_count)]), [['Welcome!', '1']]);
 
-    // --- business audit records committed transitions (not creates): who changed which row, before and after
+    // --- business audit records both committed creates and transitions: who changed which row, before and after
     const created = await admin.bundle({atomic: [{create: 'Category', values: {title: 'CLI Category', description: 'audit probe', position: 9}}]}, {key: 'cli-category'});
     assert.equal(created.ok, true, JSON.stringify(created));
     const categoryId = String(created.created[0].id);
@@ -56,12 +56,18 @@ test('FlaskBB CLI lifecycle: init, install seed, bind, serve, migrate, audit, re
     assert.equal(edited.ok, true, JSON.stringify(edited));
     const audit = JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--resource', 'Category', '--target-id', categoryId]));
     assert.equal(audit.ok, true, JSON.stringify(audit));
-    assert.equal(audit.audit.length, 1);
-    const [entry] = audit.audit;
-    assert.deepEqual([entry.via, entry.transition, String(entry.targetId)], ['apply', 'edit', categoryId]);
-    assert.equal(String(entry.actorId), '1');
+    assert.equal(audit.audit.length, 2);
+    const [entry, creation] = audit.audit; // newest audit id first
+    assert.deepEqual(audit.audit.map(row => [row.via, row.transition, String(row.targetId), String(row.actorId), row.requestKey]), [
+      ['apply', 'edit', categoryId, '1', 'cli-category-edit'],
+      ['apply', '$create', categoryId, '1', 'cli-category'],
+    ]);
     assert.equal(entry.before.title, 'CLI Category');
     assert.equal(entry.after.title, 'CLI Category Renamed');
+    assert.equal(creation.before, null);
+    assert.deepEqual({...creation.after, id: String(creation.after.id)}, {
+      id: categoryId, title: 'CLI Category', description: 'audit probe', position: 9,
+    });
 
     // --- `flaskbb db upgrade`: planned, acknowledged migration that keeps the data
     const unchanged = JSON.parse(run(binary, ['service', 'migrate', definition, '--config', config]));
