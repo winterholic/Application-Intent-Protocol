@@ -183,16 +183,21 @@ pub struct Fixture {
 
 impl Fixture {
     pub async fn start(options: Options) -> Self {
-        Self::start_inner(options, None).await
+        Self::start_inner(options, None, None).await
     }
 
     /// The same deployment with the SEC-02 tenant fence installed by `aip service tenancy enable` (the migration role) and served
     /// with the tenant context on every connection. The runtime role gets what the operator guide asks for: EXECUTE and SHOW VIEW.
     pub async fn start_tenant(options: Options, declaration: Value) -> Self {
-        Self::start_inner(options, Some(declaration)).await
+        Self::start_inner(options, Some(declaration), None).await
     }
 
-    async fn start_inner(options: Options, tenancy: Option<Value>) -> Self {
+    /// `start_tenant` with the durable-job adapter and its Node workers from `dir`.
+    pub async fn start_tenant_jobs(options: Options, declaration: Value, dir: std::path::PathBuf) -> Self {
+        Self::start_inner(options, Some(declaration), Some(dir)).await
+    }
+
+    async fn start_inner(options: Options, tenancy: Option<Value>, jobs_dir: Option<std::path::PathBuf>) -> Self {
         let (meta, source) = (options.meta, options.source);
         let admin_url = std::env::var("AIP_TEST_MYSQL_URL").expect("set AIP_TEST_MYSQL_URL to a run-owned MySQL 8.4 container");
         aip_test_support::validate_mysql_admin_url(&admin_url).unwrap_or_else(|reason| panic!("AIP_TEST_MYSQL_URL is unsafe: {reason}"));
@@ -269,7 +274,11 @@ impl Fixture {
         backend.check_server_profile().await.expect("MySQL 8.4 strict profile");
         let wire = IdWire::DecimalString;
         let deployed = deployment.facts;
-        let contract = spike_v5_sdk::contract_fingerprint_with_apply(&deployed, wire);
+        let contract = if jobs_dir.is_some() {
+            spike_v5_sdk::contract_fingerprint_with_all_extensions(&deployed, wire)
+        } else {
+            spike_v5_sdk::contract_fingerprint_with_apply(&deployed, wire)
+        };
         let auth = Arc::new(StubAuth::default());
         let mut infrastructure = options.infrastructure;
         if let Some(declaration) = &tenancy {
@@ -283,6 +292,21 @@ impl Fixture {
         }
         if infrastructure.rate_limit.is_some() || !infrastructure.rate_policies.is_empty() {
             infrastructure.rate_store = Some(Arc::new(aip_migrate::mysql_rate::MysqlRateStore::new(runtime.clone(), meta).unwrap()));
+        }
+        if let Some(dir) = jobs_dir {
+            aip_service::mysql_tenancy::attach_jobs_for_tests(
+                &mut infrastructure,
+                runtime.clone(),
+                fence.clone(),
+                meta,
+                deployment.facts_digest.clone(),
+                &deployed,
+                wire,
+                backend.clone(),
+                dir,
+            )
+            .await
+            .unwrap_or_else(|e| panic!("jobs: {e}"));
         }
         let server = listen_relational(
             deployed.clone(),

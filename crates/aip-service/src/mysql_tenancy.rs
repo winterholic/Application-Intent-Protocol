@@ -243,3 +243,36 @@ pub(crate) async fn run(config: Config, command: TenancyCommand) -> Result<Value
     };
     tokio::time::timeout(Duration::from_secs(30) + DB_TIMEOUT, work).await.map_err(|_| error("TENANCY_FAILED", "tenancy 작업 기한 초과"))?
 }
+
+/// Attaches the MySQL durable-job adapter to a test server (the adapter itself is crate-private). Worker files come from `dir`.
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub async fn attach_jobs_for_tests(
+    infrastructure: &mut spike_v6_transport::infrastructure::Infrastructure,
+    driver: MysqlDriver,
+    fence: aip_migrate::mysql_driver::MysqlDeploymentFence,
+    meta: &str,
+    facts_digest: String,
+    facts: &Value,
+    wire: spike_v2_read::id_wire::IdWire,
+    backend: std::sync::Arc<aip_migrate::mysql_backend::MysqlBackend>,
+    dir: std::path::PathBuf,
+) -> Result<(), Value> {
+    let workers = spike_v6_transport::server::ReadExtensions { lang: spike_v6_transport::server::WorkerLang::Node, dir };
+    let jobs = super::mysql_jobs::MysqlJobs::new(
+        driver,
+        fence,
+        meta.to_owned(),
+        facts_digest,
+        std::sync::Arc::new(facts.clone()),
+        wire,
+        backend,
+        workers,
+        None,
+        infrastructure,
+    )?
+    .with_file_uploads(true);
+    jobs.check_storage().await.map_err(|_| error("JOB_STORAGE_NOT_READY", "MySQL job 저장소 미준비"))?;
+    infrastructure.relational_jobs = Some(std::sync::Arc::new(jobs));
+    Ok(())
+}

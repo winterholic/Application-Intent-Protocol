@@ -47,6 +47,15 @@ resource Note {
   expose create { allow owner = actor; fields org, owner, title, seq, closed }
   expose compose { bulk maxRows 5; transitions close }
 }
+operation job tenantProbe {
+  input {}
+  output { seen: Int; fileId: Text; cursor: Text }
+  allow actor != null
+  access read.Note, files.documents, events.documentReady
+  effect managed
+  deadline 10s
+  implementation "data.tenantProbe"
+}
 resource Tag {
   fields { id: Id; org: Org; note: Note; label: Text(1..20) }
   rows read when true
@@ -84,7 +93,20 @@ fn options() -> Options {
 }
 
 async fn start() -> Fixture {
-    let f = Fixture::start_tenant(options(), declaration()).await;
+    start_with(Infrastructure::default()).await
+}
+
+async fn start_with(infrastructure: Infrastructure) -> Fixture {
+    principals(Fixture::start_tenant(Options { infrastructure, ..options() }, declaration()).await).await
+}
+
+/// The same deployment with the durable-job adapter and the Node workers of the PostgreSQL tenancy fixture.
+async fn start_jobs() -> Fixture {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spikes/spike-v6-transport/tests/fixtures/tenancy").into();
+    principals(Fixture::start_tenant_jobs(options(), declaration(), dir).await).await
+}
+
+async fn principals(f: Fixture) -> Fixture {
     f.sql(&format!(
         "INSERT INTO `{META}`.aip_principals (issuer, subject, actor_id, enabled, min_iat) VALUES \
          ('https://issuer.test','user-1',1,1,0), ('https://issuer.test','user-2',2,1,0), ('https://issuer.test','user-3',3,1,0), \
@@ -326,5 +348,85 @@ async fn a_tenant_header_sent_to_a_server_without_tenancy_is_refused_not_ignored
     let reply = call(&f, 1, Some("1"), "/read", &read_notes()).await;
     assert_eq!(reply["code"], "WIRE.TENANT_UNSUPPORTED", "{reply}");
     assert_eq!(ids(&call(&f, 1, None, "/read", &read_notes()).await), vec![11, 12, 21, 22]);
+    f.server.shutdown().await.unwrap();
+}
+
+/// SEC-12 x SEC-02 on MySQL: a `tenant` policy counts the active tenant's requests across its members, and a request the tenant fence
+/// refuses never reaches admission, so it cannot spend the tenant's window.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires a run-owned MySQL 8.4 fixture on AIP_TEST_MYSQL_URL"]
+async fn a_tenant_rate_policy_is_shared_by_its_members_and_not_by_other_tenants() {
+    let _serial = SERIAL.lock().await;
+    let policy: spike_v6_transport::admission::RatePolicy =
+        serde_json::from_value(json!({"name": "tenant-reads", "scope": "tenant", "routes": ["read"], "actions": [], "limit": 4, "window_ms": 60000}))
+            .unwrap();
+    let f = start_with(Infrastructure { rate_policies: vec![policy], ..Default::default() }).await;
+    for actor in [1, 3, 3, 1] {
+        assert_eq!(ids(&call(&f, actor, Some("1"), "/read", &read_notes()).await), vec![11, 12]);
+    }
+    for actor in [1, 3] {
+        let refused = call(&f, actor, Some("1"), "/read", &read_notes()).await;
+        assert_eq!(refused["code"], "WIRE.RATE_LIMITED", "{refused}");
+    }
+    // Another tenant has its own window, also for a caller who is a member of the exhausted one.
+    assert_eq!(ids(&call(&f, 3, Some("2"), "/read", &read_notes()).await), vec![21, 22]);
+    assert_eq!(ids(&call(&f, 2, Some("2"), "/read", &read_notes()).await), vec![21, 22]);
+    let spent = f.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_rate_limits")).await;
+    let forged = call(&f, 2, Some("1"), "/read", &read_notes()).await;
+    assert_eq!(forged["code"], "WIRE.TENANT_FORBIDDEN", "{forged}");
+    assert_eq!(f.count(&format!("SELECT COUNT(*) FROM `{META}`.aip_rate_limits")).await, spent);
+    f.server.shutdown().await.unwrap();
+}
+
+async fn settled(f: &Fixture, id: &str, tenant: &str) -> Value {
+    for _ in 0..300 {
+        let status = call(f, 3, Some(tenant), "/jobs/status", &json!({"id": id})).await;
+        if !["QUEUED", "RUNNING", "CANCEL_REQUESTED"].contains(&status["run"]["state"].as_str().unwrap_or("")) {
+            return status;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("job did not settle");
+}
+
+/// A queued run executes inside the fence of its own tenant, and what it leaves (result, file, event) belongs to that tenant only.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires a run-owned MySQL 8.4 fixture on AIP_TEST_MYSQL_URL and node"]
+async fn jobs_files_and_events_belong_to_the_tenant_they_were_made_under() {
+    let _serial = SERIAL.lock().await;
+    let f = start_jobs().await;
+    let probe = |key: &str| json!({"operation": "tenantProbe", "input": {}, "key": key, "delayMs": 0});
+    let (a, b) = (call(&f, 3, Some("1"), "/jobs/enqueue", &probe("p1")).await, call(&f, 3, Some("2"), "/jobs/enqueue", &probe("p1")).await);
+    let id = |reply: &Value| reply["run"]["id"].as_str().unwrap_or_else(|| panic!("{reply}")).to_owned();
+    let (a_id, b_id) = (id(&a), id(&b));
+    assert_ne!(a_id, b_id, "the same key under another tenant is a separate run");
+    assert_eq!(settled(&f, &a_id, "1").await["run"]["state"], "SUCCEEDED");
+    assert_eq!(settled(&f, &b_id, "2").await["run"]["state"], "SUCCEEDED");
+    let result_a = call(&f, 3, Some("1"), "/jobs/result", &json!({"id": a_id})).await;
+    let result_b = call(&f, 3, Some("2"), "/jobs/result", &json!({"id": b_id})).await;
+    assert_eq!((result_a["output"]["seen"].clone(), result_b["output"]["seen"].clone()), (json!(2), json!(2)), "{result_a} {result_b}");
+    let unknown = call(&f, 3, Some("1"), "/jobs/status", &json!({"id": "00000000-0000-4000-8000-000000000000"})).await;
+    for (path, tenant) in [("/jobs/status", Some("2")), ("/jobs/result", Some("2")), ("/jobs/cancel", Some("2")), ("/jobs/status", None)] {
+        let reply = call(&f, 3, tenant, path, &json!({"id": a_id})).await;
+        assert_eq!((reply["ok"].clone(), reply["code"].clone()), (json!(false), unknown["code"].clone()), "{path} {tenant:?}: {reply}");
+    }
+    let file_a = result_a["output"]["fileId"].as_str().unwrap().to_owned();
+    assert_eq!(call(&f, 3, Some("1"), "/files/get", &json!({"id": file_a})).await["ok"], true);
+    for tenant in [Some("2"), None] {
+        let foreign = call(&f, 3, tenant, "/files/get", &json!({"id": file_a})).await;
+        assert_eq!((foreign["ok"].clone(), foreign["code"].clone()), (json!(false), json!("WIRE.NOT_FOUND")), "{tenant:?}: {foreign}");
+    }
+    let events = |tenant: Option<&'static str>| {
+        let f = &f;
+        async move { call(f, 3, tenant, "/events/read", &json!({"stream": "documentReady", "after": "0", "limit": 100})).await }
+    };
+    for tenant in ["1", "2"] {
+        let page = events(Some(tenant)).await;
+        assert_eq!(page["events"].as_array().map(Vec::len), Some(1), "{tenant}: {page}");
+        assert_eq!(page["events"][0]["payload"], json!({"seen": 2}));
+    }
+    assert_eq!(events(None).await["events"], json!([]));
+    f.sql(&format!("UPDATE `{SOURCE}`.membership SET active = 0 WHERE user_id = 3 AND org_id = 1")).await;
+    assert_eq!(call(&f, 3, Some("1"), "/jobs/status", &json!({"id": a_id})).await["code"], "WIRE.TENANT_FORBIDDEN");
     f.server.shutdown().await.unwrap();
 }
