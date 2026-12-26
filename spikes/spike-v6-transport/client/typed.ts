@@ -27,7 +27,7 @@ type PendingOf<A extends ApplyContractShape<A>, Cr extends CreateContractShape<C
 
 // 전이 하나(apply), 공개 동작 묶음(bundle), 대상 목록 조합(compose)은 같은 /apply 경로와 같은 멱등 키·재확정 규칙을 쓴다.
 function applyFacade<C extends ContractShape<C>, A extends ApplyContractShape<A>, Cr extends CreateContractShape<Cr> = {}, Cp extends ComposeContractShape<Cp> = {}>(client: ReturnType<typeof typedClient<C>>) {
-  const { callManaged, eventScope, ...publicClient } = client;
+  const { callManaged, eventScope, invalidateMutationReceipt, ...publicClient } = client;
   return {
     ...publicClient,
     apply<const K extends keyof A & string>(request: ApplyRequest<A, K> & { readonly apply: K }, options?: ApplyOptions): Promise<ApplyResult<A[K]["idOutput"]>> {
@@ -156,6 +156,7 @@ function typedClient<C extends ContractShape<C>>(base: string, token: string | n
   return {
     ...client,
     cache: { size: client.cache.size },
+    invalidateMutationReceipt: () => client.cache.invalidate(),
     /** Grouped report over server-declared dimensions and measures. */
     async report<R extends ReportRoot<C>>(resource: R, options: ReportOptions<C, R> = {}): Promise<ReadEnvelope<ReportRow<C, R>>> {
       const descriptor = descriptors && Object.hasOwn(descriptors, resource) ? descriptors[resource].report : undefined;
@@ -425,7 +426,7 @@ export function connectTypedExtensions<C extends ContractShape<C>, A extends App
   const managed = hasDurableOperations
     ? createJobsClient((path, body, signal) => raw.callManaged(path, body, signal), {
       fingerprint, idWire: wire, operations: operations as OperationDescriptors<O>,
-    }, raw.eventScope)
+    }, raw.eventScope, raw.invalidateMutationReceipt)
     : undefined;
   const managedApi = managed ? (({ files, events, ...jobs }) => ({ jobs, files, events }))(managed) : undefined;
   return {

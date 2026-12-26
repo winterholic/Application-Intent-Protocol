@@ -1,4 +1,4 @@
-import { isIdWire, validateRecord, validRequestKey } from "./transport.ts";
+import { isCachePreservingJobState, isIdWire, validateRecord, validRequestKey } from "./transport.ts";
 import { failure, retryOf } from "./request-id.ts";
 import { validContentType } from "./infrastructure.ts";
 import { encodeRequestJson, freezeDataTree, snapshotJsonValue } from "./json-validation.ts";
@@ -228,7 +228,7 @@ function decodeBase64(value: unknown, response: unknown): Uint8Array {
 }
 
 /** Create a typed client for durable jobs and the accompanying event and file routes. */
-export function createJobsClient<O extends ExtensionContractShape<O>>(post: JobsTransport, binding: JobsBinding<O>, eventScope?: () => AbortSignal) {
+export function createJobsClient<O extends ExtensionContractShape<O>>(post: JobsTransport, binding: JobsBinding<O>, eventScope?: () => AbortSignal, invalidateMutationReceipt?: () => void) {
   if (!binding || typeof binding.fingerprint !== "string" || /^[a-f0-9]{64}$/.exec(binding.fingerprint)?.[0] !== binding.fingerprint || !isIdWire(binding.idWire) ||
       !binding.operations || typeof binding.operations !== "object" || Array.isArray(binding.operations)) {
     throw error("CLIENT.PROTOCOL_ERROR", "생성 jobs 계약 형식이 잘못되었습니다");
@@ -238,6 +238,27 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
   const operations = structuredClone(binding.operations);
   async function send<T extends Record<string, unknown>>(route: string, body: unknown, signal?: AbortSignal): Promise<T> {
     return contractResponse<T>(await (signal ? post(route, body, signal) : post(route, body)), fingerprint);
+  }
+
+  async function mutationReceipt(route: string, body: unknown, check: (run: JobRun, response: unknown) => void): Promise<JobReceipt> {
+    const scope = eventScope?.();
+    const response = await send<Record<string, unknown>>(route, body);
+    const original = receiptData(response, "run");
+    const state = original && typeof original === "object" ? receiptData(original as Record<string, unknown>, "state") : undefined;
+    const status = original && typeof original === "object" ? receiptData(original as Record<string, unknown>, "status") : undefined;
+    const cachePreserved = isCachePreservingJobState(state, status);
+    try {
+      const run = snapshotReceiptField(response, "run");
+      validateStatus(run, response);
+      check(run, response);
+      return deepFreeze({ id: run.id, status: jobStatus(run), ...(run.error ? { error: run.error } : {}) });
+    } catch (cause) {
+      // The raw transport already invalidates uncertain or terminal states.
+      // Rejecting an otherwise nonterminal typed receipt also makes the cache
+      // uncertain, but must never affect a replacement session.
+      if (cachePreserved && !scope?.aborted) invalidateMutationReceipt?.();
+      throw cause;
+    }
   }
 
   async function status(id: string): Promise<JobReceipt> {
@@ -251,11 +272,9 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
 
   async function cancel(id: string): Promise<JobReceipt> {
     if (!validJobId(id)) throw error("WIRE.BAD_VALUE", "job id 형식이 잘못되었습니다");
-    const response = await send<Record<string, unknown>>("/jobs/cancel", { id });
-    const run = snapshotReceiptField(response, "run");
-    validateStatus(run, response);
-    if (run.id !== id || !Object.hasOwn(operations, run.operation) || operations[run.operation as keyof O].lifetime !== "durable") throw failure("CLIENT.PROTOCOL_ERROR", "응답 job id 또는 operation이 요청과 다릅니다", response);
-    return deepFreeze({ id, status: jobStatus(run), ...(run.error ? { error: run.error } : {}) });
+    return mutationReceipt("/jobs/cancel", { id }, (run, response) => {
+      if (run.id !== id || !Object.hasOwn(operations, run.operation) || operations[run.operation as keyof O].lifetime !== "durable") throw failure("CLIENT.PROTOCOL_ERROR", "응답 job id 또는 operation이 요청과 다릅니다", response);
+    });
   }
 
   async function readEvents(stream: string, options: { readonly after?: string; readonly limit?: number } = {}, signal?: AbortSignal): Promise<EventPage> {
@@ -378,11 +397,9 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       const key = options.key;
       const delayMs = options.delayMs ?? 0;
       if (!validRequestKey(key) || !Number.isSafeInteger(delayMs) || delayMs < 0 || delayMs > 86_400_000) throw error("WIRE.BAD_VALUE", "job key 또는 delayMs 형식이 잘못되었습니다");
-      const response = await send<Record<string, unknown>>("/jobs/enqueue", { operation, input: snapshot, key, delayMs });
-      const run = snapshotReceiptField(response, "run");
-      validateStatus(run, response);
-      if (run.operation !== operation) throw failure("CLIENT.PROTOCOL_ERROR", "응답 operation이 요청과 다릅니다", response);
-      return deepFreeze({ id: run.id, status: jobStatus(run), ...(run.error ? { error: run.error } : {}) });
+      return mutationReceipt("/jobs/enqueue", { operation, input: snapshot, key, delayMs }, (run, response) => {
+        if (run.operation !== operation) throw failure("CLIENT.PROTOCOL_ERROR", "응답 operation이 요청과 다릅니다", response);
+      });
     },
     status,
     cancel,

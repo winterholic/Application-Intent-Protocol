@@ -961,3 +961,102 @@ test("real product managed-file uploads use bounded intrinsic bytes, not shadowe
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
 });
+
+test("malformed nonterminal job mutation receipt invalidates the same session's cached reads", async () => {
+  const typedBinding = { ...binding, readDescriptors: { Item: { root: true, maxRows: 10, fields: { label: { type: "Text" } }, traverse: {} } } } as any;
+  const query = { read: "Item", select: ["label"] };
+  for (const route of ["/jobs/enqueue", "/jobs/cancel"]) {
+    for (const change of [{ id: "bad-id" }, { operation: "other" }, { attempt: -1 },
+      { state: "RUNNING" }, { state: "CANCEL_REQUESTED" }, { state: "FAILED", error: "WIRE.EFFECT_UNKNOWN" },
+      { state: "SUCCEEDED" }, {}]) {
+      let reads = 0, mutations = 0;
+      const client = connectTypedExtensions("http://jobs.invalid", null, typedBinding, async url => {
+        const path = new URL(String(url)).pathname;
+        if (path === "/session") return new Response(JSON.stringify({ ok: true, principal: { actorId: null }, remainingMs: null }));
+        if (path === "/read") return new Response(JSON.stringify(ok({ rows: [{ label: String(++reads) }], deps: ["Item"], maxAgeMs: 60000 })));
+        assert.equal(path, route);
+        mutations++;
+        return new Response(JSON.stringify(ok({ run: { id: jobId, operation: "summarize", state: "QUEUED", attempt: 0, ...change } })));
+      }) as any;
+      await client.read(query);
+      assert.equal((await client.read(query)).cached, true);
+      const pending = route === "/jobs/enqueue" ? client.jobs.enqueue("summarize", { text: "hello" }, { key: "same" }) : client.jobs.cancel(jobId);
+      const invalid = ["id", "operation", "attempt"].some(key => Object.hasOwn(change, key));
+      if (invalid) await assert.rejects(pending, { code: "CLIENT.PROTOCOL_ERROR" });
+      else {
+        const receipt = await pending;
+        if (change.error) assert.equal(receipt.error, change.error);
+      }
+      const expectedCached = !invalid && !["FAILED", "SUCCEEDED"].includes(change.state ?? "");
+      assert.equal((await client.read(query)).cached, expectedCached, JSON.stringify({ route, change }));
+      assert.equal(reads, expectedCached ? 1 : 2);
+      assert.equal(mutations, 1);
+    }
+  }
+});
+
+test("job mutation preflight and late old-session receipt leave the current read cache alone", async () => {
+  const typedBinding = { ...binding, readDescriptors: { Item: { root: true, maxRows: 10, fields: { label: { type: "Text" } }, traverse: {} } } } as any;
+  const query = { read: "Item", select: ["label"] };
+  for (const route of ["/jobs/enqueue", "/jobs/cancel"]) {
+    let reads = 0, mutations = 0;
+    let release!: (response: Response) => void;
+    const client = connectTypedExtensions("http://jobs.invalid", "old-token", typedBinding, async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      if (path === "/session") {
+        const token = new Headers(init?.headers).get("authorization");
+        return new Response(JSON.stringify({ ok: true, principal: { actorId: token === "Bearer different-actor" ? "2" : "1" }, remainingMs: 60000 }));
+      }
+      if (path === "/read") return new Response(JSON.stringify(ok({ rows: [{ label: String(++reads) }], deps: ["Item"], maxAgeMs: 60000 })));
+      assert.equal(path, route);
+      mutations++;
+      return new Promise(resolve => { release = resolve; });
+    }) as any;
+    assert.equal(client.invalidateMutationReceipt, undefined);
+    await client.read(query);
+    const bad = route === "/jobs/enqueue" ? client.jobs.enqueue("summarize", { text: "" }, { key: "same" }) : client.jobs.cancel("bad-id");
+    await assert.rejects(bad, { code: "WIRE.BAD_VALUE" });
+    assert.equal(mutations, 0);
+    assert.equal((await client.read(query)).cached, true);
+    await assert.rejects(client.replaceSession("different-actor"), { code: "CLIENT.SCOPE_CONFLICT" });
+    const pending = route === "/jobs/enqueue" ? client.jobs.enqueue("summarize", { text: "hello" }, { key: "same" }) : client.jobs.cancel(jobId);
+    const rejected = assert.rejects(pending);
+    while (!release) await new Promise(resolve => setImmediate(resolve));
+    await client.replaceSession("new-token");
+    await client.read(query);
+    assert.equal((await client.read(query)).cached, true);
+    release(new Response(JSON.stringify(ok({ run: { id: "bad-id", operation: "summarize", state: "QUEUED", attempt: 0 } }))));
+    await rejected;
+    assert.equal((await client.read(query)).cached, true);
+    assert.equal(reads, 2);
+    assert.equal(mutations, 1);
+  }
+});
+
+test("only malformed cache-preserving job states call the extra receipt invalidation hook", async () => {
+  for (const route of ["/jobs/enqueue", "/jobs/cancel"]) {
+    for (const [change, expected] of [
+      [{ state: "QUEUED" }, 1], [{ state: "RUNNING" }, 1], [{ state: "CANCEL_REQUESTED" }, 1],
+      [{ state: "FAILED" }, 0], [{ state: "SUCCEEDED" }, 0], [{ state: "CANCELLED" }, 0],
+      [{ state: "UNRECOGNIZED" }, 0], [{ state: "RUNNING", status: "SUCCEEDED" }, 0],
+    ] as const) {
+      let calls = 0, invalidations = 0;
+      const client = createJobsClient(async path => {
+        assert.equal(path, route);
+        calls++;
+        return ok({ run: { id: "bad-id", operation: "summarize", attempt: 0, ...change } });
+      }, binding, () => new AbortController().signal, () => { invalidations++; });
+      await assert.rejects(route === "/jobs/enqueue" ? client.enqueue("summarize", { text: "hello" }, { key: "same" }) : client.cancel(jobId), { code: "CLIENT.PROTOCOL_ERROR" });
+      assert.equal(invalidations, expected);
+      assert.equal(calls, 1);
+    }
+  }
+  const controller = new AbortController();
+  let invalidations = 0;
+  const client = createJobsClient(async () => {
+    controller.abort();
+    return ok({ run: { id: "bad-id", operation: "summarize", state: "QUEUED", attempt: 0 } });
+  }, binding, () => controller.signal, () => { invalidations++; });
+  await assert.rejects(client.enqueue("summarize", { text: "hello" }, { key: "same" }), { code: "CLIENT.PROTOCOL_ERROR" });
+  assert.equal(invalidations, 0);
+});
