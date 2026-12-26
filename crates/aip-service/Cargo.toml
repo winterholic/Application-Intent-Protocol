@@ -37,3 +37,5 @@ libc = "0.2"
 
 [dev-dependencies]
 aip-test-support = { path = "../aip-test-support", features = ["strict-db"] }
+hmac = "0.12.1"
+sha2 = "0.10.9"

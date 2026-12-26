@@ -299,6 +299,10 @@ endpoint마다 `circuit_breaker`를 설정하면 Resilience4j·opossum과 같은
 - `open_ms`가 지나면 요청 하나만 시험으로 보낸다(half-open). 성공하면 닫고, 실패하면 다시 연다. 시험의 만료는 `open_ms`와 OAuth+API 요청 기한(`timeout_ms`의 두 배) 중 큰 값이다. 전송 전 취소·토큰 발급 실패는 해당 시험을 해제하고, 전송 후 취소는 반개방 회로를 다시 연다. 이미 이전 세대로 넘어간 시험의 결과는 새 상태를 덮지 않는다. 취소는 원격 부작용의 취소를 보장하지 않는다.
 - 상태는 서버 process마다 따로 둔다. 여러 instance가 상태를 공유하지 않는다. 설정값은 요청의 의미를 바꾸지 않으므로 implementation fingerprint에 넣지 않는다.
 
+### 알림과 결제 모듈
+
+메일·SMS·푸시 알림과 결제(checkout, 콜백 확인, 환불, 대사)는 `product/modules/`의 Node·Python 모듈로 제공한다. 위 named HTTP integration, effect journal, 서명 웹훅 수신, `ctx.data.read/apply`만 쓰므로 DSL·wire·fingerprint는 바뀌지 않는다. 앱이 파일을 worker 디렉터리(`lib/`)에 복사하면 재귀 digest가 고정한다. 수신자와 주문은 호출자가 주소나 금액으로 넘기지 않고 행 id로 넘기며, job 주체의 `rows read` 정책이 소유권 검사다. 응답을 잃은 호출은 `WIRE.EFFECT_UNKNOWN`으로 끝나고 운영자가 `jobs effects settle`로 해소한다. 사용법과 증명 범위는 [modules/README.md](modules/README.md)에 있다. 실제 SMS·푸시·결제 제공자로 증명한 것은 없다.
+
 ### OAuth client credentials
 
 endpoint가 OAuth 2.0 access token을 요구하면 `oauth2`를 설정한다. Spring OAuth2 Client의 `client_credentials` 등록, authlib `OAuth2Session`에 해당한다. 서버가 token을 받아 캐시하고 `Authorization: Bearer` header로 붙인다. 확장은 token을 보지 못한다.

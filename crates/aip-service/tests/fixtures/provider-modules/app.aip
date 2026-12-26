@@ -1,0 +1,74 @@
+// A small app that uses the notify and payment modules unchanged. Row policies are the ownership authorization.
+resource Member { fields { id: Id; service: Bool; staff: Bool } }
+actor Member
+
+resource ContactPoint {
+  fields { id: Id; owner: Member; channel: Text(1..8); address: Text(1..200); verified: Bool; optIn: Bool }
+  rows read when owner = actor
+  expose read { select id, channel, address, verified, optIn; filter id.eq; sort id; budget { rows 5; depth 1; deadline 1s; cost 100 } }
+}
+
+resource Order {
+  fields { id: Id; owner: Member; amountMinor: Int(1..100000000); currency: Text(3..3); state: Text(1..20); sessionId: Text(1..128)? }
+  rows read when owner = actor or actor.service or actor.staff
+  expose read {
+    select id, amountMinor, currency, state, sessionId
+    filter id.eq, sessionId.eq
+    sort id
+    budget { rows 5; depth 1; deadline 1s; cost 100 }
+  }
+  transition startPayment { allow owner = actor; from state = "OPEN"; patch sessionId; to state = "PENDING" }
+  expose apply startPayment { target id; bulk maxRows 1; internal }
+  transition markPaid { allow actor.service; from state = "PENDING"; to state = "PAID" }
+  expose apply markPaid { target id; bulk maxRows 1; internal }
+  transition requestRefund { allow actor.staff; from state = "PAID"; to state = "REFUND_PENDING" }
+  expose apply requestRefund { target id; bulk maxRows 1; internal }
+  transition markRefunded { allow actor.staff; from state = "REFUND_PENDING"; to state = "REFUNDED" }
+  expose apply markRefunded { target id; bulk maxRows 1; internal }
+}
+
+operation job notify {
+  input { contact: ContactPoint.Id; template: Text(1..40); vars: Json; key: Text(1..120) }
+  output { accepted: Bool; channel: Text; status: Int }
+  allow actor != null
+  access read.ContactPoint, http.mail, http.sms, http.push
+  effect managed
+  deadline 10s
+  implementation "app.notify"
+}
+operation job checkout {
+  input { order: Order.Id }
+  output { sessionId: Text; url: Text?; already: Bool }
+  allow actor != null
+  access read.Order, Order.startPayment, http.pay
+  effect managed
+  deadline 10s
+  implementation "app.checkout"
+}
+operation job callback {
+  input { body: Text(1..4096) }
+  output { state: Text; confirmed: Bool; already: Bool; provider: Text? }
+  allow actor != null
+  access read.Order, Order.markPaid, http.pay_status
+  effect managed
+  deadline 10s
+  implementation "app.callback"
+}
+operation job reconcile {
+  input { order: Order.Id }
+  output { state: Text; confirmed: Bool; already: Bool; provider: Text? }
+  allow actor != null
+  access read.Order, Order.markPaid, http.pay_status
+  effect managed
+  deadline 10s
+  implementation "app.reconcile"
+}
+operation job refund {
+  input { order: Order.Id }
+  output { state: Text; already: Bool; refund: Text }
+  allow actor != null
+  access read.Order, Order.requestRefund, Order.markRefunded, http.pay_refund
+  effect managed
+  deadline 10s
+  implementation "app.refund"
+}
