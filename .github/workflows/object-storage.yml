@@ -81,6 +81,12 @@ jobs:
           python3 scripts/run-storage-check.py --dir "$AIP_STORAGE_EVIDENCE_DIR" --label pg-principal-seed -- cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --test object_ledger_s3 a_valid_principal_is_seeded_for_list_scan_before_any_ledger_row_exists --locked -- --nocapture
           python3 scripts/run-storage-check.py --dir "$AIP_STORAGE_EVIDENCE_DIR" --label tls-minio-list-scan -- scripts/test-minio-object-storage.sh
           python3 scripts/finish-storage-evidence.py "$AIP_STORAGE_EVIDENCE_DIR/results.json"
+      - name: Verify SEC-14 erase against the TLS MinIO fixture and PostgreSQL
+        if: ${{ !cancelled() }}
+        env:
+          AIP_MINIO_ONLY: erase
+          AIP_STORAGE_EVIDENCE_DIR: ${{ runner.temp }}/storage-erase-evidence
+        run: scripts/test-minio-object-storage.sh
       - name: Upload exact command, stdout, stderr and result evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
