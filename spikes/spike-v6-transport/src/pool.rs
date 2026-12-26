@@ -153,6 +153,7 @@ impl ConnectionPool {
             let Some(idle) = idle else { break };
             if !idle.connection.is_closed() && Instant::now().duration_since(idle.since) < self.0.options.idle_timeout {
                 self.check_checkout_deadline(deadline)?;
+                crate::tenancy::apply_to(&idle.connection).await.map_err(|_| PoolError::Connect)?;
                 return Ok(PooledConnection { connection: Some(idle.connection), pool: self.0.clone(), permit: Some(permit) });
             }
             drop(idle);
@@ -166,6 +167,8 @@ impl ConnectionPool {
         // timeout_at can return a ready result at its deadline. Do not
         // hand out a newly opened connection after the caller's budget.
         self.check_checkout_deadline(deadline)?;
+        // SEC-02: the request's tenant context travels with every connection the request leases.
+        crate::tenancy::apply_to(&connection).await.map_err(|_| PoolError::Connect)?;
         Ok(PooledConnection { connection: Some(connection), pool: self.0.clone(), permit: Some(permit) })
     }
 

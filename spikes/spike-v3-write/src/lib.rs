@@ -1032,6 +1032,10 @@ fn write_err(stage: &str, e: tokio_postgres::Error) -> Reject {
         Some("23502") => Reject { code: "WIRE.BAD_VALUE", msg: format!("{stage}: 필수 값 누락") },
         Some("22003") => Reject { code: "WIRE.BAD_VALUE", msg: format!("{stage}: 숫자 범위 초과") },
         Some("22012") => Reject { code: "WIRE.BAD_VALUE", msg: format!("{stage}: 0으로 나눌 수 없음") },
+        // SEC-02: the tenant fence refused a row (foreign owner, owner change, reference into another tenant).
+        Some("42501") if e.as_db_error().is_some_and(|d| d.message().contains("row-level security") || d.message().contains("aip tenant owner")) => {
+            Reject { code: "WIRE.TENANT_FORBIDDEN", msg: format!("{stage}: tenant 경계 위반") }
+        }
         _ => db_err(stage, e),
     }
 }

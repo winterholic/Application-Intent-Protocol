@@ -566,6 +566,7 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
         redis: None,
         streams: Default::default(),
         privacy: config.privacy.as_ref().map(|p| privacy_runtime(p, lookup)).transpose()?,
+        tenancy: None,
         retention: spike_v6_transport::infrastructure::Retention {
             outbox_dispatched_days: config.retention.outbox_dispatched_days,
             outbox_unhandled_days: config.retention.outbox_unhandled_days,

@@ -40,6 +40,7 @@ pub mod server;
 pub(crate) mod slots;
 pub mod socketio;
 pub mod stream_transport;
+pub mod tenancy;
 pub mod trace;
 pub mod triggers;
 pub mod wire_codes;
@@ -275,7 +276,9 @@ async fn check_deployment_fence(
 }
 
 fn principal_key(actor: Option<i64>, wire: IdWire) -> String {
-    let principal = actor.map_or_else(|| "anonymous".to_string(), |id| format!("actor:{id}"));
+    let mut principal = actor.map_or_else(|| "anonymous".to_string(), |id| format!("actor:{id}"));
+    // SEC-02: a receipt of one active tenant must never replay under another.
+    principal.push_str(&tenancy::namespace());
     if wire == IdWire::Legacy {
         principal
     } else {
@@ -1023,6 +1026,40 @@ async fn reply_with_status(w: &mut Response<impl AsyncWriteExt + Unpin>, status:
     }
 }
 
+/// Binds `(actor, tenant)` to the request when the caller named an active tenant and holds an active membership of it. Unknown tenant,
+/// revoked member and stranger all answer `WIRE.TENANT_FORBIDDEN`, so a caller cannot probe which tenants exist.
+async fn resolve_tenant(
+    runtime: &server::Runtime,
+    session: Option<&auth::Session>,
+    header: Option<&str>,
+    deadline: tokio::time::Instant,
+) -> Result<(), &'static str> {
+    let tenancy = runtime.infrastructure.tenancy.as_ref();
+    let (Some(raw), Some(tenancy)) = (header, tenancy) else {
+        // An intent sent to a server that has no tenant model is not silently dropped: the caller would read unfenced data.
+        return if header.is_some() { Err("WIRE.TENANT_UNSUPPORTED") } else { Ok(()) };
+    };
+    let Some(session) = session else { return Err("WIRE.TENANT_FORBIDDEN") };
+    let Some(tenant) = tenancy::canonical_tenant(tenancy.model.root_kind(), raw) else { return Err("WIRE.BAD_REQUEST") };
+    let actor = session.actor_resource_id.clone().unwrap_or_else(|| session.actor_id.to_string());
+    let Some(pool) = runtime.db_pool.as_ref() else { return Err("WIRE.DB_UNAVAILABLE") };
+    let member = tokio::time::timeout_at(deadline, async {
+        let db = pool.acquire_until(deadline).await.map_err(|_| "WIRE.DB_UNAVAILABLE")?;
+        let member = tenancy::is_member(&tenancy.model, &db, &tenancy.schema, &actor, &tenant).await.map_err(|_| "WIRE.DB_UNAVAILABLE");
+        db.release().await.map_err(|_| "WIRE.DB_UNAVAILABLE")?;
+        member
+    })
+    .await
+    .map_err(|_| "WIRE.DB_UNAVAILABLE")??;
+    if !member {
+        return Err("WIRE.TENANT_FORBIDDEN");
+    }
+    if !tenancy::bind(tenancy::TenantContext { actor, tenant }) {
+        return Err("WIRE.INTERNAL");
+    }
+    Ok(())
+}
+
 async fn enforce_admission(
     w: &mut Response<impl AsyncWriteExt + Unpin>,
     runtime: &server::Runtime,
@@ -1557,7 +1594,7 @@ async fn serve_conn(
     runtime: Arc<server::Runtime>,
     deadline: tokio::time::Instant,
 ) {
-    serve_request(&mut sock, facts, keys, contract_fingerprint, wire, runtime, deadline).await;
+    tenancy::with_request_cell(serve_request(&mut sock, facts, keys, contract_fingerprint, wire, runtime, deadline)).await;
     // Closing with unread request bytes resets TCP on macOS/Linux and can erase the
     // error reply at a reverse proxy. Send FIN first, then discard a bounded tail.
     // The peer sees the reply immediately, even when it never sends its body.
@@ -1603,6 +1640,7 @@ async fn serve_request(
     let mut header_values = Vec::<(String, String)>::new();
     let mut expected_contract: Option<String> = None;
     let mut on_behalf_of: Option<String> = None;
+    let mut tenant_header: Option<String> = None;
     let mut bad: Option<&str> = None;
     let mut invalid_browser_headers = false;
     let mut header_bytes = line.len();
@@ -1687,6 +1725,14 @@ async fn serve_request(
                     bad = Some("잘못되거나 중복된 위임 대상");
                 } else {
                     on_behalf_of = Some(v);
+                }
+            }
+            // SEC-02: the active tenant is an intent. It becomes a context only after the server finds an active membership.
+            tenancy::HEADER => {
+                if tenant_header.is_some() || v.is_empty() || v.len() > 64 {
+                    bad = Some("잘못되거나 중복된 tenant 헤더");
+                } else {
+                    tenant_header = Some(v);
                 }
             }
             "x-request-id" => w.trace.accept_inbound(&v),
@@ -1782,6 +1828,9 @@ async fn serve_request(
     {
         return reply(&mut w, &err("WIRE.NOT_FOUND", "알 수 없는 경로")).await;
     }
+    if runtime.infrastructure.tenancy.is_some() && method != "OPTIONS" && (tenancy::unsupported_path(&path) || file_mount.is_some()) {
+        return reply(&mut w, &err("WIRE.TENANT_UNSUPPORTED", "tenant 격리 모드에서 아직 지원하지 않는 경로")).await;
+    }
     if method == "OPTIONS" {
         let Some(requested_method) = request_method.as_deref() else {
             return reply(&mut w, &err("WIRE.BAD_REQUEST", "잘못된 preflight")).await;
@@ -1797,7 +1846,7 @@ async fn serve_request(
         // The origin was matched exactly against the allow-list above, so credentials may be allowed for it. Only the cookie routes need that.
         let credentials = if credential_path { "access-control-allow-credentials: true\r\n" } else { "" };
         let extra = format!(
-            "vary: Origin, Access-Control-Request-Method, Access-Control-Request-Headers\r\naccess-control-allow-methods: {methods}\r\naccess-control-allow-headers: authorization, content-type, x-aip-contract, x-aip-sdk\r\n{credentials}"
+            "vary: Origin, Access-Control-Request-Method, Access-Control-Request-Headers\r\naccess-control-allow-methods: {methods}\r\naccess-control-allow-headers: authorization, content-type, x-aip-contract, x-aip-sdk, x-aip-tenant\r\n{credentials}"
         );
         return reply_with_headers(&mut w, &json!({"ok":true}).to_string(), &extra).await;
     }
@@ -1950,6 +1999,11 @@ async fn serve_request(
         Some(Err(auth::AuthError::Unavailable)) => return reply(&mut w, &err("WIRE.DB_UNAVAILABLE", "인증 제공자 또는 사용자 연결 조회 실패")).await,
         Some(Err(_)) => return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "토큰 검증 실패")).await,
     };
+    // SEC-02: resolve the active tenant before any database work. An intent without an active membership is one bounded refusal.
+    match resolve_tenant(&runtime, session.as_ref(), tenant_header.as_deref(), deadline).await {
+        Ok(()) => {}
+        Err(code) => return reply(&mut w, &err(code, "tenant를 사용할 수 없음")).await,
+    }
     if !(websocket && token.is_none()) {
         let route = if file_mount.is_some() { admission::Route::ManagedFiles } else { admission::Route::from_request(&path, &method) };
         if enforce_admission(&mut w, &runtime, session.as_ref(), route, deadline).await {

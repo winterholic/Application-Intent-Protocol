@@ -6,6 +6,7 @@ pub mod encryption_runtime;
 mod infrastructure;
 mod privacy_cli;
 mod rag;
+mod tenancy_cli;
 mod triggers;
 use clap::{Subcommand, ValueEnum};
 #[cfg(test)]
@@ -267,6 +268,24 @@ pub enum Command {
         #[command(subcommand)]
         command: PrivacyCommand,
     },
+    /// Operator-only installation of the automatic tenant isolation fence (SEC-02)
+    Tenancy {
+        #[arg(long)]
+        config: PathBuf,
+        #[command(subcommand)]
+        command: TenancyCommand,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum TenancyCommand {
+    /// Install the row-level-security fence on every scoped table (migration role). A server configured with `tenancy` refuses to start
+    /// without it, and refuses a database role that could bypass it. Run again after changing the declaration.
+    Enable,
+    /// Check the installed fence against the declaration, as the role of the configured connection
+    Status,
+    /// Remove the fence and the owner-immutability triggers; rows are untouched
+    Disable,
 }
 
 #[derive(Subcommand)]
@@ -671,6 +690,9 @@ pub struct Config {
     /// Identity verification, consent, export and erase routes (PostgreSQL only). See `spike_v6_transport::privacy::PrivacyConfig`.
     #[serde(default)]
     pub privacy: Option<spike_v6_transport::privacy::PrivacyConfig>,
+    /// Automatic tenant isolation (PostgreSQL only). See `spike_v6_transport::tenancy`.
+    #[serde(default)]
+    pub tenancy: Option<spike_v6_transport::tenancy::TenancyConfig>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2249,6 +2271,7 @@ pub async fn run(command: Command) -> Result<Value, Value> {
         Command::Audit { config, command } => audit(configuration(&config)?, command).await,
         Command::Delegation { config, command } => delegation::run(configuration(&config)?, command).await,
         Command::Privacy { config, command } => privacy_cli::run(configuration(&config)?, command).await,
+        Command::Tenancy { config, command } => tenancy_cli::run(configuration(&config)?, command).await,
     }
 }
 
@@ -3103,6 +3126,9 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     if let Some(privacy) = &config.privacy {
         privacy.validate().map_err(|e| error("BAD_CONFIG", &format!("privacy 설정 오류: {e}")))?;
     }
+    if config.tenancy.is_some() && adapter != "postgres" {
+        return Err(error("TENANCY_UNSUPPORTED", "tenancy(자동 tenant 격리)는 PostgreSQL 배포에서만 지원함"));
+    }
     if adapter == "mysql" || adapter == "mariadb" {
         return Err(error(
             "DB_ADAPTER_UNSUPPORTED",
@@ -3115,6 +3141,10 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
         facts = aip_migrate::external::deployment_facts(&database_url(&config)?, &config.schema, &facts, &mapping).await?;
     }
     let mut infrastructure = infrastructure::build(&config)?;
+    if config.tenancy.is_some() {
+        let model = tenancy_cli::model(&config, &facts)?;
+        infrastructure.tenancy = Some(Arc::new(spike_v6_transport::tenancy::TenancyRuntime { model, schema: config.schema.clone() }));
+    }
     let mut built =
         triggers::build(&config.schedules, &config.webhooks, &config.outbox_handlers, &config.auth.issuer, &|name| std::env::var(name).ok())
             .map_err(|message| error("TRIGGER_CONFIG", message))?;

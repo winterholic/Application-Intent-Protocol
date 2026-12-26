@@ -42,6 +42,9 @@ fn reject_unsupported_infrastructure(config: &Config) -> Result<(), Value> {
     if config.privacy.is_some() {
         return Err(error("PRIVACY_UNSUPPORTED", "privacy(본인 확인·동의·export·erase)는 PostgreSQL 배포에서만 지원함"));
     }
+    if config.tenancy.is_some() {
+        return Err(error("TENANCY_UNSUPPORTED", "tenancy(자동 tenant 격리)는 PostgreSQL 배포에서만 지원함"));
+    }
     let checks: [(&str, bool, &str); 6] = [
         ("objects", config.objects.is_some(), "객체 저장소 metadata가 PostgreSQL에 있음"),
         ("broker", config.broker.is_some(), "broker offset·outbox가 PostgreSQL에 있음"),

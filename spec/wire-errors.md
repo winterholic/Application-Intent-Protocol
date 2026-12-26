@@ -817,6 +817,20 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 - 원인: The kind of target (`id` or `where`) is not in the exposure's `target` list.
 - 수정: Use a target kind the exposure lists.
 
+### `WIRE.TENANT_FORBIDDEN`
+
+`class` authorization, `retry` never
+
+- 원인: The request named an active tenant (`x-aip-tenant`) the caller holds no active membership of, or a write tried to place or move a row outside the active tenant. The answer is the same for an unknown tenant, a revoked member and a stranger.
+- 수정: Send a tenant the caller is an active member of, or none; do not put rows into another tenant.
+
+### `WIRE.TENANT_UNSUPPORTED`
+
+`class` request, `retry` never
+
+- 원인: The route, or the `x-aip-tenant` header, is not served by this deployment: a tenant-isolated deployment refuses routes that cannot run inside the tenant fence, and a deployment without a tenant model refuses the header.
+- 수정: Use a route the deployment supports, or drop the header.
+
 ### `WIRE.TOKEN_EXPIRED`
 
 `class` authentication, `retry` reauthenticate

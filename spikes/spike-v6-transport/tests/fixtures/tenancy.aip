@@ -1,0 +1,39 @@
+// SEC-02: policies say `rows read when true`; the tenant fence is the only isolation.
+resource User { fields { id: Id } }
+actor User
+access anyone(a: User) = true
+resource Org {
+  fields { id: Id; name: Text(1..40) }
+  rows read when true
+}
+resource Membership {
+  fields { id: Id; user: User; org: Org; active: Bool }
+  unique user, org
+  rows read when user = actor
+  expose read { select id, org, active; sort id; budget { rows 20; depth 1; deadline 1s; cost 100 } }
+}
+resource Note {
+  fields { id: Id; org: Org; owner: User; title: Text(1..40); seq: Int(0..1000); closed: Bool }
+  unique org, title
+  rows read when true
+  expose read {
+    select id, org, title, seq, closed
+    filter id.eq, title.eq
+    sort id
+    budget { rows 20; depth 1; deadline 1s; cost 100 }
+  }
+  aggregate total: Int { source Note; sourceAccess anyone(actor); callerFilter none; rowOutput none; release sum(seq) }
+  aggregate howMany: Int { source Note; sourceAccess anyone(actor); callerFilter none; rowOutput none; release count public }
+  expose aggregate total
+  expose aggregate howMany
+  transition close { from closed = false; allow true; to closed = true }
+  expose apply close { target id; bulk maxRows 5 }
+  expose create { allow owner = actor; fields org, owner, title, seq, closed }
+  expose compose { bulk maxRows 5; transitions close }
+}
+resource Tag {
+  fields { id: Id; org: Org; note: Note; label: Text(1..20) }
+  rows read when true
+  expose read { select id, org, note, label; sort id; budget { rows 20; depth 1; deadline 1s; cost 100 } }
+  expose create { allow true; fields org, note, label }
+}

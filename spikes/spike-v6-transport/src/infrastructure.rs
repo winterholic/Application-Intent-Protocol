@@ -205,6 +205,9 @@ pub struct Infrastructure {
     pub privacy: Option<Arc<crate::privacy::PrivacyRuntime>>,
     /// `operation stream` delivery: revocation re-check cadence, keepalive and the slow-reader bound.
     pub streams: crate::stream_transport::StreamOptions,
+    /// Automatic tenant isolation (SEC-02). When set, the server refuses to start unless the row-level-security fence is installed and
+    /// the database role cannot bypass it.
+    pub tenancy: Option<Arc<crate::tenancy::TenancyRuntime>>,
 }
 
 impl Default for Infrastructure {
@@ -241,6 +244,7 @@ impl Default for Infrastructure {
             retention: Retention::default(),
             privacy: None,
             streams: Default::default(),
+            tenancy: None,
         }
     }
 }

@@ -1,0 +1,533 @@
+//! SEC-02 automatic tenant isolation over real HTTP and a real PostgreSQL. The definition's own policies say `rows read when true`:
+//! the row-level-security fence installed by `Model::enable` is the only thing that separates the tenants, so every path below is an
+//! attack on that fence (read, create, apply, bundle, compose, aggregate, extension-free replay, revocation, startup).
+use serde_json::{json, Value};
+use spike_v1_fixture::{load_str, Form};
+use spike_v2_read::{id_wire::IdWire, sqlgen};
+use spike_v6_transport::{
+    auth::{AuthError, Authenticator, DurablePrincipal, Session},
+    infrastructure::Infrastructure,
+    server::{listen_with_infrastructure, DeploymentFence, ServerOptions},
+    tenancy::{TenancyConfig, TenancyRuntime},
+};
+use std::{sync::Arc, time::Duration};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpStream,
+};
+
+const SOURCE: &str = include_str!("fixtures/tenancy.aip");
+
+struct SchemaCleanup(Vec<String>, String);
+impl Drop for SchemaCleanup {
+    fn drop(&mut self) {
+        let (schemas, role) = (self.0.clone(), self.1.clone());
+        let cleanup = std::thread::spawn(move || {
+            let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
+            runtime.block_on(async move {
+                if let Ok(db) = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await {
+                    for schema in schemas {
+                        let _ = db.batch_execute(&format!("DROP SCHEMA IF EXISTS {schema} CASCADE")).await;
+                    }
+                    let _ = db.batch_execute(&format!("DROP ROLE IF EXISTS {role}")).await;
+                }
+            });
+        });
+        let _ = cleanup.join();
+    }
+}
+
+/// A token is the subject of a bound principal; the actor comes from the principal table.
+struct Auth {
+    schema: String,
+    iat: i64,
+}
+impl Authenticator for Auth {
+    fn verify_session<'a>(&'a self, token: &'a str) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Session, AuthError>> + Send + 'a>> {
+        Box::pin(async move {
+            let db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.map_err(|_| AuthError::Unavailable)?;
+            let row = db
+                .query_opt(&format!("SELECT actor_id,min_iat FROM {}.aip_principals WHERE issuer='test' AND subject=$1", self.schema), &[&token])
+                .await
+                .map_err(|_| AuthError::Unavailable)?
+                .ok_or(AuthError::BadSignature)?;
+            let grant =
+                DurablePrincipal { issuer: "test".into(), subject: token.into(), actor_id: row.get(0), issued_at: self.iat, min_iat: row.get(1) };
+            self.verify_durable(&grant).await?;
+            Session::new_durable(grant, self.iat + 600)
+        })
+    }
+    fn verify_durable<'a>(
+        &'a self,
+        g: &'a DurablePrincipal,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), AuthError>> + Send + 'a>> {
+        Box::pin(async move {
+            let db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.map_err(|_| AuthError::Unavailable)?;
+            let row = db
+                .query_opt(
+                    &format!("SELECT enabled,min_iat FROM {}.aip_principals WHERE issuer=$1 AND subject=$2 AND actor_id=$3", self.schema),
+                    &[&g.issuer, &g.subject, &g.actor_id],
+                )
+                .await
+                .map_err(|_| AuthError::Unavailable)?;
+            if row.is_some_and(|r| r.get::<_, bool>(0) && r.get::<_, i64>(1) == g.min_iat) {
+                Ok(())
+            } else {
+                Err(AuthError::BadSignature)
+            }
+        })
+    }
+}
+
+async fn post_as(addr: std::net::SocketAddr, token: &str, path: &str, fp: &str, body: Value, tenant: Option<&str>) -> Value {
+    let extra = tenant.map(|t| format!("x-aip-tenant: {t}\r\n")).unwrap_or_default();
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let body = body.to_string();
+    stream
+        .write_all(
+            format!(
+                "POST {path} HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer {token}\r\nx-aip-contract: {fp}\r\n{extra}content-length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    let mut out = Vec::new();
+    tokio::time::timeout(Duration::from_secs(10), stream.read_to_end(&mut out)).await.unwrap().unwrap();
+    serde_json::from_str(String::from_utf8(out).unwrap().split_once("\r\n\r\n").unwrap().1).unwrap()
+}
+
+static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+struct Fixture {
+    schema: String,
+    infra: String,
+    role: String,
+    owner: spike_v2_read::OwnedConnection,
+    fp: String,
+    addr: std::net::SocketAddr,
+    server: spike_v6_transport::server::Server,
+    _cleanup: SchemaCleanup,
+    _serial: tokio::sync::MutexGuard<'static, ()>,
+}
+
+fn declaration() -> TenancyConfig {
+    serde_json::from_value(json!({
+        "root": "Org",
+        "membership": {"resource": "Membership", "actor": "user", "tenant": "org", "active": "active"},
+        "scoped": {"Note": "org", "Tag": "org"},
+        "global": []
+    }))
+    .unwrap()
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Role {
+    /// An unprivileged runtime role: the fence applies.
+    Runtime,
+    /// The test connection's own superuser role: row-level security does not apply, so the server must refuse to start.
+    Superuser,
+}
+
+struct Setup {
+    role: Role,
+    install: bool,
+    /// Loosen the installed policy by hand before the server starts.
+    tamper: bool,
+    /// A deployment with no tenant model at all.
+    plain: bool,
+}
+
+async fn start(setup: Setup) -> std::io::Result<Fixture> {
+    let guard = SERIAL.lock().await;
+    let schema = format!("aip_tenancy_{}", std::process::id());
+    let role = format!("aip_tenancy_rt_{}", std::process::id());
+    sqlgen::try_set_schema(&schema).unwrap();
+    let infra = aip_execution::infrastructure_schema(&schema).unwrap();
+    let cleanup = SchemaCleanup(vec![schema.clone(), infra.clone()], role.clone());
+    let facts = load_str(SOURCE, Form::A).unwrap().execution;
+    aip_migrate::init_with_wire(aip_test_support::test_database_url!(), &schema, &facts, "safe").await.unwrap();
+    let mut owner = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+    owner
+        .batch_execute(&format!(
+            "CREATE SCHEMA IF NOT EXISTS {infra}; {audit}; \
+             INSERT INTO {schema}.\"user\"(id) VALUES (1),(2),(3),(4),(5); \
+             INSERT INTO {schema}.org(id,name) VALUES (1,'alpha'),(2,'beta'); \
+             INSERT INTO {schema}.membership(id,user_id,org_id,active) VALUES (1,1,1,true),(2,2,2,true),(3,3,1,true),(4,3,2,true),(5,4,1,false),(6,4,2,true); \
+             INSERT INTO {schema}.note(id,org_id,owner_id,title,seq,closed) VALUES \
+               (11,1,1,'shared',5,false),(12,1,1,'a-only',7,false),(21,2,2,'shared',100,false),(22,2,2,'b-secret',200,false); \
+             INSERT INTO {schema}.tag(id,org_id,note_id,label) VALUES (31,1,11,'a-tag'),(41,2,21,'b-tag'); \
+             INSERT INTO {schema}.aip_principals(issuer,subject,actor_id) VALUES ('test','u1',1),('test','u2',2),('test','u3',3),('test','u4',4),('test','u5',5)",
+            audit = spike_v3_write::audit_ddl(&infra)
+        ))
+        .await
+        .unwrap();
+    let model = declaration().validate(&facts).unwrap();
+    if setup.install {
+        model.enable(&mut owner, &schema, &infra).await.unwrap();
+    }
+    if setup.tamper {
+        owner
+            .batch_execute(&format!(
+                "DROP POLICY aip_tenant_fence ON {schema}.note; CREATE POLICY aip_tenant_fence ON {schema}.note AS RESTRICTIVE FOR ALL USING (true)"
+            ))
+            .await
+            .unwrap();
+    }
+    owner.batch_execute(&format!("DROP ROLE IF EXISTS {role}")).await.ok();
+    owner
+        .batch_execute(&format!(
+            "CREATE ROLE {role} LOGIN; GRANT USAGE ON SCHEMA {schema} TO {role}; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {schema} TO {role}; \
+             GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {schema} TO {role}; GRANT USAGE ON SCHEMA {infra} TO {role}; \
+             GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {infra} TO {role}"
+        ))
+        .await
+        .unwrap();
+    let server_url = match setup.role {
+        Role::Runtime => aip_test_support::test_database_url!().replace("user=runner", &format!("user={role}")),
+        Role::Superuser => aip_test_support::test_database_url!().to_string(),
+    };
+    let iat = owner.query_one("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint", &[]).await.unwrap().get(0);
+    let auth = Arc::new(Auth { schema: schema.clone(), iat });
+    let digest = spike_v1_fixture::digest(&facts);
+    let fp = spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, IdWire::SafeNumber);
+    let infrastructure =
+        Infrastructure { tenancy: (!setup.plain).then(|| Arc::new(TenancyRuntime { model, schema: schema.clone() })), ..Infrastructure::default() };
+    let server = listen_with_infrastructure(
+        facts,
+        IdWire::SafeNumber,
+        "127.0.0.1:0".parse().unwrap(),
+        server_url,
+        None,
+        ServerOptions::default(),
+        false,
+        auth,
+        Some(DeploymentFence::new(schema.clone(), digest).unwrap()),
+        None,
+        false,
+        infrastructure,
+    )
+    .await?;
+    let addr = server.address;
+    Ok(Fixture { schema, infra, role, owner, fp, addr, server, _cleanup: cleanup, _serial: guard })
+}
+
+fn read_notes() -> Value {
+    json!({"query": {"read": "Note", "select": ["id", "org", "title", "seq"], "sort": [{"field": "id"}]}})
+}
+
+fn ids(reply: &Value) -> Vec<i64> {
+    reply["rows"].as_array().unwrap_or_else(|| panic!("{reply}")).iter().map(|r| r["id"].as_i64().unwrap()).collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn reads_see_only_the_active_tenant_even_for_a_member_of_both() {
+    let f = start(Setup { role: Role::Runtime, install: true, tamper: false, plain: false }).await.unwrap();
+    let (addr, fp) = (f.addr, f.fp.clone());
+    let read = |token: &'static str, tenant: Option<&'static str>| {
+        let fp = fp.clone();
+        async move { post_as(addr, token, "/read", &fp, read_notes(), tenant).await }
+    };
+    // Same definition policy (`true`), different active tenant: the fence is the only difference.
+    assert_eq!(ids(&read("u1", Some("1")).await), vec![11, 12]);
+    assert_eq!(ids(&read("u2", Some("2")).await), vec![21, 22]);
+    // A member of both tenants sees exactly one of them per request, never the union.
+    assert_eq!(ids(&read("u3", Some("1")).await), vec![11, 12]);
+    assert_eq!(ids(&read("u3", Some("2")).await), vec![21, 22]);
+    // No active tenant: no scoped row at all (fail closed), not a fallback to a first tenant.
+    assert_eq!(ids(&read("u3", None).await), Vec::<i64>::new());
+    // A filter that would match the other tenant's natural key matches only the active tenant's row.
+    let by_title = post_as(
+        addr,
+        "u3",
+        "/read",
+        &fp,
+        json!({"query": {"read": "Note", "select": ["id", "org"], "filter": [{"field": "title", "op": "eq", "value": "shared"}], "sort": [{"field": "id"}]}}),
+        Some("2"),
+    )
+    .await;
+    assert_eq!(ids(&by_title), vec![21], "{by_title}");
+    // A scoped reference to another tenant's row resolves to nothing, not to the foreign id.
+    let tags =
+        post_as(addr, "u3", "/read", &fp, json!({"query": {"read": "Tag", "select": ["id", "note"], "sort": [{"field": "id"}]}}), Some("1")).await;
+    assert_eq!(ids(&tags), vec![31], "{tags}");
+
+    // Unknown tenant, a tenant the caller never joined, a revoked membership and an anonymous caller are one and the same refusal.
+    let refusals = [
+        read("u1", Some("2")).await,
+        read("u1", Some("99")).await,
+        read("u4", Some("1")).await,
+        read("u5", Some("1")).await,
+        post_as(addr, "nobody", "/read", &fp, read_notes(), Some("1")).await,
+    ];
+    for refusal in &refusals[..4] {
+        assert_eq!((refusal["ok"].clone(), refusal["code"].clone()), (json!(false), json!("WIRE.TENANT_FORBIDDEN")), "{refusal}");
+        let strip = |v: &Value| {
+            let mut v = v.clone();
+            v.as_object_mut().unwrap().remove("requestId");
+            v
+        };
+        assert_eq!(strip(refusal), strip(&refusals[0]), "refusals differ");
+    }
+    assert_eq!(refusals[4]["ok"], false);
+    // A malformed intent is rejected as a request error, never reaching a query.
+    for bad in ["0", "01", "-1", "1;DROP", "x", "99999999999999999999"] {
+        let reply = read("u1", Some(bad)).await;
+        assert_eq!(reply["code"], "WIRE.BAD_REQUEST", "{bad}: {reply}");
+    }
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn aggregates_count_only_the_active_tenant_and_do_not_move_when_the_other_tenant_changes() {
+    let f = start(Setup { role: Role::Runtime, install: true, tamper: false, plain: false }).await.unwrap();
+    let (addr, fp) = (f.addr, f.fp.clone());
+    let agg = |name: &'static str, tenant: &'static str| {
+        let fp = fp.clone();
+        async move { post_as(addr, "u3", "/read", &fp, json!({"query": {"aggregate": format!("Note.{name}")}}), Some(tenant)).await }
+    };
+    let (total_a, count_a) = (agg("total", "1").await, agg("howMany", "1").await);
+    assert_eq!((total_a["rows"][0].clone(), count_a["rows"][0].clone()), (json!(12), json!(2)), "{total_a} {count_a}");
+    let (total_b, count_b) = (agg("total", "2").await, agg("howMany", "2").await);
+    assert_eq!((total_b["rows"][0].clone(), count_b["rows"][0].clone()), (json!(300), json!(2)), "{total_b} {count_b}");
+    // The public count is the legacy "count every row" contract, so without the fence tenant B's inserts would move tenant A's number.
+    f.owner
+        .batch_execute(&format!("INSERT INTO {}.note(id,org_id,owner_id,title,seq,closed) VALUES (23,2,2,'more',1,false)", f.schema))
+        .await
+        .unwrap();
+    assert_eq!(agg("howMany", "1").await["rows"][0], json!(2));
+    assert_eq!(agg("howMany", "2").await["rows"][0], json!(3));
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn writes_cannot_place_move_or_reference_rows_across_tenants() {
+    let f = start(Setup { role: Role::Runtime, install: true, tamper: false, plain: false }).await.unwrap();
+    let (addr, fp) = (f.addr, f.fp.clone());
+    let count = |sql: String| {
+        let owner = &f.owner;
+        async move { owner.query_one(&sql, &[]).await.unwrap().get::<_, i64>(0) }
+    };
+    let create = |key: &'static str, org: i64, title: &'static str, tenant: &'static str| {
+        let fp = fp.clone();
+        async move {
+            post_as(
+                addr,
+                "u3",
+                "/apply",
+                &fp,
+                json!({"key": key, "request": {"atomic": [{"create": "Note", "values": {"org": org, "owner": 3, "title": title, "seq": 1, "closed": false}}]}}),
+                Some(tenant),
+            )
+            .await
+        }
+    };
+    // Active A may create in A, and may reuse a title another tenant already has (uniqueness is per tenant).
+    let own = create("c1", 1, "shared", "1").await;
+    assert_eq!(own["ok"], false, "title `shared` already exists in A: {own}");
+    let fresh = create("c2", 1, "fresh", "1").await;
+    assert_eq!(fresh["ok"], true, "{fresh}");
+    let other_title = create("c3", 2, "a-only", "2").await;
+    assert_eq!(other_title["ok"], true, "tenant B may have the title tenant A has: {other_title}");
+    // Active A cannot place a row into B, even though the caller is a member of B.
+    let foreign = create("c4", 2, "planted", "1").await;
+    assert_eq!((foreign["ok"].clone(), foreign["code"].clone()), (json!(false), json!("WIRE.TENANT_FORBIDDEN")), "{foreign}");
+    assert_eq!(count(format!("SELECT count(*) FROM {}.note WHERE title='planted'", f.schema)).await, 0);
+    // No active tenant: nothing can be created in any tenant.
+    let none = post_as(
+        addr,
+        "u3",
+        "/apply",
+        &fp,
+        json!({"key": "c5", "request": {"atomic": [{"create": "Note", "values": {"org": 1, "owner": 3, "title": "nowhere", "seq": 1, "closed": false}}]}}),
+        None,
+    )
+    .await;
+    assert_eq!(none["code"], "WIRE.TENANT_FORBIDDEN", "{none}");
+    // A scoped row may not reference a row of another tenant (the foreign key alone would accept it).
+    let cross_ref = post_as(
+        addr,
+        "u3",
+        "/apply",
+        &fp,
+        json!({"key": "c6", "request": {"atomic": [{"create": "Tag", "values": {"org": 1, "note": 21, "label": "cross"}}]}}),
+        Some("1"),
+    )
+    .await;
+    // The reference check of the write path already sees no such row (the foreign row is invisible), the same answer as an absent id.
+    assert_eq!(cross_ref["code"], "WIRE.MISSING_TARGET", "{cross_ref}");
+    assert_eq!(count(format!("SELECT count(*) FROM {}.tag WHERE label='cross'", f.schema)).await, 0);
+    let same_ref = post_as(
+        addr,
+        "u3",
+        "/apply",
+        &fp,
+        json!({"key": "c7", "request": {"atomic": [{"create": "Tag", "values": {"org": 1, "note": 11, "label": "ok"}}]}}),
+        Some("1"),
+    )
+    .await;
+    assert_eq!(same_ref["ok"], true, "{same_ref}");
+
+    // apply: the other tenant's row is missing for the caller, and an absent id answers the same, so ids cannot be probed.
+    let close = |key: &'static str, id: i64, tenant: &'static str| {
+        let fp = fp.clone();
+        async move {
+            post_as(addr, "u3", "/apply", &fp, json!({"key": key, "request": {"apply": "Note.close", "target": {"ids": [id]}}}), Some(tenant)).await
+        }
+    };
+    let foreign_target = close("a1", 22, "1").await;
+    let absent_target = close("a2", 9999, "1").await;
+    assert_eq!(foreign_target["ok"], false, "{foreign_target}");
+    assert_eq!((foreign_target["ok"].clone(), foreign_target["code"].clone()), (absent_target["ok"].clone(), absent_target["code"].clone()));
+    assert_eq!(foreign_target["msg"], absent_target["msg"]);
+    assert_eq!(count(format!("SELECT count(*) FROM {}.note WHERE id=22 AND closed", f.schema)).await, 0);
+    assert_eq!(close("a3", 12, "1").await["ok"], true);
+    // The same idempotency key under another active tenant is a different request: no receipt crosses tenants.
+    let replay_other_tenant = close("a3", 22, "2").await;
+    assert_eq!(replay_other_tenant["ok"], true, "{replay_other_tenant}");
+    assert_eq!(replay_other_tenant.get("replayed"), None, "{replay_other_tenant}");
+    assert_eq!(count(format!("SELECT count(*) FROM {}.note WHERE id IN (12,22) AND closed", f.schema)).await, 2);
+
+    // bundle: a foreign step rolls the whole bundle back, including the valid step before it.
+    let bundle = post_as(
+        addr,
+        "u3",
+        "/apply",
+        &fp,
+        json!({"key": "b1", "request": {"atomic": [
+            {"create": "Note", "values": {"org": 1, "owner": 3, "title": "bundle-ok", "seq": 1, "closed": false}},
+            {"create": "Note", "values": {"org": 2, "owner": 3, "title": "bundle-foreign", "seq": 1, "closed": false}}
+        ]}}),
+        Some("1"),
+    )
+    .await;
+    assert_eq!((bundle["ok"].clone(), bundle["code"].clone()), (json!(false), json!("WIRE.TENANT_FORBIDDEN")), "{bundle}");
+    assert_eq!(count(format!("SELECT count(*) FROM {}.note WHERE title LIKE 'bundle-%'", f.schema)).await, 0);
+    let foreign_apply_in_bundle = post_as(
+        addr,
+        "u3",
+        "/apply",
+        &fp,
+        json!({"key": "b2", "request": {"atomic": [
+            {"apply": "Note.close", "target": {"ids": [11]}},
+            {"apply": "Note.close", "target": {"ids": [21]}}
+        ]}}),
+        Some("1"),
+    )
+    .await;
+    assert_eq!(foreign_apply_in_bundle["ok"], false, "{foreign_apply_in_bundle}");
+    assert_eq!(count(format!("SELECT count(*) FROM {}.note WHERE id IN (11,21) AND closed", f.schema)).await, 0);
+
+    // compose: a target of the other tenant is missing for the caller, nothing of the valid target stays.
+    let compose = post_as(
+        addr,
+        "u3",
+        "/apply",
+        &fp,
+        json!({"key": "m1", "request": {"atomic": [{"compose": "Note", "targets": {"ids": [11, 21]}, "steps": [{"transition": "close"}]}]}}),
+        Some("1"),
+    )
+    .await;
+    assert_eq!(compose["ok"], false, "{compose}");
+    assert_eq!(count(format!("SELECT count(*) FROM {}.note WHERE id IN (11,21) AND closed", f.schema)).await, 0);
+    let compose_ok = post_as(
+        addr,
+        "u3",
+        "/apply",
+        &fp,
+        json!({"key": "m2", "request": {"atomic": [{"compose": "Note", "targets": {"ids": [11]}, "steps": [{"transition": "close"}]}]}}),
+        Some("1"),
+    )
+    .await;
+    assert_eq!(compose_ok["ok"], true, "{compose_ok}");
+
+    // The owner column cannot move a row to another tenant by any statement (trigger), whoever runs it.
+    let rt_url = aip_test_support::test_database_url!().replace("user=runner", &format!("user={}", f.role));
+    let rt = spike_v2_read::connect_owned_with_url(&rt_url).await.unwrap();
+    rt.batch_execute("SELECT set_config('aip.tenant','1',false), set_config('aip.actor','3',false)").await.unwrap();
+    let moved = rt.batch_execute(&format!("UPDATE {}.note SET org_id = 2 WHERE id = 11", f.schema)).await.unwrap_err();
+    assert_eq!(moved.code().map(|c| c.code()), Some("42501"), "{moved}");
+    // Even a statement that skips the planners cannot reference the other tenant's row, because the fence itself checks the reference.
+    let direct = rt.batch_execute(&format!("INSERT INTO {}.tag(id,org_id,note_id,label) VALUES (99,1,21,'direct')", f.schema)).await.unwrap_err();
+    assert_eq!(direct.code().map(|c| c.code()), Some("42501"), "{direct}");
+    let planted = rt
+        .batch_execute(&format!("INSERT INTO {}.note(id,org_id,owner_id,title,seq,closed) VALUES (98,2,3,'direct',1,false)", f.schema))
+        .await
+        .unwrap_err();
+    assert_eq!(planted.code().map(|c| c.code()), Some("42501"), "{planted}");
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn revocation_is_seen_by_the_very_next_statement_of_an_open_transaction() {
+    let f = start(Setup { role: Role::Runtime, install: true, tamper: false, plain: false }).await.unwrap();
+    let rt_url = aip_test_support::test_database_url!().replace("user=runner", &format!("user={}", f.role));
+    let mut rt = spike_v2_read::connect_owned_with_url(&rt_url).await.unwrap();
+    rt.batch_execute("SELECT set_config('aip.tenant','1',false), set_config('aip.actor','3',false)").await.unwrap();
+    let tx = rt.transaction().await.unwrap();
+    let visible = |sql: String| {
+        let tx = &tx;
+        async move { tx.query_one(&sql, &[]).await.unwrap().get::<_, i64>(0) }
+    };
+    let sql = format!("SELECT count(*) FROM {}.note", f.schema);
+    assert_eq!(visible(sql.clone()).await, 2);
+    // Another session revokes the membership and commits while the transaction is still open.
+    f.owner.batch_execute(&format!("UPDATE {}.membership SET active=false WHERE user_id=3 AND org_id=1", f.schema)).await.unwrap();
+    assert_eq!(visible(sql).await, 0, "the revocation must be seen by the next statement, not at the next request");
+    assert_eq!(
+        tx.execute(&format!("UPDATE {}.note SET title='x' WHERE id = 11", f.schema), &[]).await.unwrap(),
+        0,
+        "a write after the revocation touches nothing"
+    );
+    drop(tx);
+    // And at the wire: the same actor is refused as soon as the membership is gone.
+    let reply = post_as(f.addr, "u3", "/read", &f.fp, read_notes(), Some("1")).await;
+    assert_eq!(reply["code"], "WIRE.TENANT_FORBIDDEN", "{reply}");
+    assert_eq!(ids(&post_as(f.addr, "u3", "/read", &f.fp, read_notes(), Some("2")).await), vec![21, 22]);
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_server_that_cannot_enforce_the_fence_refuses_to_start() {
+    // The role bypasses row-level security: starting would silently serve every tenant to every caller.
+    let error = match start(Setup { role: Role::Superuser, install: true, tamper: false, plain: false }).await {
+        Ok(f) => {
+            f.server.shutdown().await.unwrap();
+            panic!("a superuser role must be refused");
+        }
+        Err(e) => e,
+    };
+    assert!(error.to_string().contains("BYPASSRLS") || error.to_string().contains("superuser"), "{error}");
+    // The fence was never installed.
+    let error = match start(Setup { role: Role::Runtime, install: false, tamper: false, plain: false }).await {
+        Ok(f) => {
+            f.server.shutdown().await.unwrap();
+            panic!("a missing fence must be refused");
+        }
+        Err(e) => e,
+    };
+    assert!(error.to_string().contains("tenancy"), "{error}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_policy_changed_after_installation_is_detected_at_start() {
+    let error = match start(Setup { role: Role::Runtime, install: true, tamper: true, plain: false }).await {
+        Ok(f) => {
+            f.server.shutdown().await.unwrap();
+            panic!("a loosened fence must be refused");
+        }
+        Err(e) => e,
+    };
+    assert!(error.to_string().contains("tenancy"), "{error}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_header_sent_to_a_server_without_tenancy_is_refused_not_ignored() {
+    let f = start(Setup { role: Role::Superuser, install: false, tamper: false, plain: true }).await.unwrap();
+    let reply = post_as(f.addr, "u1", "/read", &f.fp, read_notes(), Some("1")).await;
+    assert_eq!(reply["code"], "WIRE.TENANT_UNSUPPORTED", "{reply}");
+    // Without the header the same server answers as a legacy deployment does.
+    assert_eq!(ids(&post_as(f.addr, "u1", "/read", &f.fp, read_notes(), None).await), vec![11, 12, 21, 22]);
+    f.server.shutdown().await.unwrap();
+}
