@@ -190,13 +190,25 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          # A bottle is required: a source build on the Intel runner takes longer than the whole job budget.
-          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ANALYTICS=1 brew install --force-bottle postgresql@17
-          pgbin="$(brew --prefix postgresql@17)/bin"
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ANALYTICS=1
+          if brew install --force-bottle postgresql@17; then
+            pgbin="$(brew --prefix postgresql@17)/bin"
+          else
+            # No postgresql@17 bottle on the Intel runner and a source build exceeds the job budget: use the pinned server binaries
+            # (checksum-verified, test fixture only) and the bottled libpq client tools (psql, pg_dump, pg_restore).
+            jar="$RUNNER_TEMP/pg.jar"
+            curl -fsSL -o "$jar" https://repo1.maven.org/maven2/io/zonky/test/postgres/embedded-postgres-binaries-darwin-amd64/17.12.0/embedded-postgres-binaries-darwin-amd64-17.12.0.jar
+            echo "aa639f96ffc1358a6191364835d93a8739289cee01d95ff1eab54ffe365625a8  $jar" | shasum -a 256 -c -
+            mkdir -p "$RUNNER_TEMP/pgroot"
+            unzip -p "$jar" postgres-darwin-x86_64.txz | tar -xJ -C "$RUNNER_TEMP/pgroot"
+            brew install --force-bottle libpq
+            pgbin="$RUNNER_TEMP/pgroot/bin"
+            echo "$(brew --prefix libpq)/bin" >> "$GITHUB_PATH"
+          fi
           echo "$pgbin" >> "$GITHUB_PATH"
           "$pgbin/initdb" -D "$RUNNER_TEMP/pgdata" -U runner --auth=trust >/dev/null
           "$pgbin/pg_ctl" -D "$RUNNER_TEMP/pgdata" -o "-h 127.0.0.1 -p 5433 -k $RUNNER_TEMP" -l "$RUNNER_TEMP/pg.log" -w start
-          "$pgbin/createdb" -h 127.0.0.1 -p 5433 -U runner aip_test_ops
+          PATH="$(brew --prefix libpq)/bin:$PATH" createdb -h 127.0.0.1 -p 5433 -U runner aip_test_ops 2>/dev/null || "$pgbin/createdb" -h 127.0.0.1 -p 5433 -U runner aip_test_ops
       - name: Build the service CLI for this target
         run: cargo build --locked -p aip-cli
       - name: Host facts
