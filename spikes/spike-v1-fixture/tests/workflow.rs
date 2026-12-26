@@ -130,7 +130,8 @@ fn rejected(edit: impl Fn(&str) -> String) -> String {
 
 #[test]
 fn malformed_workflows_are_refused_with_a_reason() {
-    let cases: Vec<(&str, Box<dyn Fn(&str) -> String>, &str)> = vec![
+    type Edit = Box<dyn Fn(&str) -> String>;
+    let cases: Vec<(&str, Edit, &str)> = vec![
         (
             "forward or unknown dependency (also rules out cycles)",
             Box::new(|s| s.replace("after fetch\n      operation mergePages", "after approval\n      operation mergePages")),
