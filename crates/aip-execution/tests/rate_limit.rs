@@ -90,3 +90,32 @@ async fn concurrent_first_hits_for_one_scope_share_the_same_quota_at_capacity() 
     task.abort();
     other_task.abort();
 }
+
+#[tokio::test]
+async fn scope_waiting_for_row_lock_renews_one_coherent_window() {
+    let (mut db, driver) = tokio_postgres::connect(aip_test_support::test_database_url!(), tokio_postgres::NoTls).await.unwrap();
+    let task = tokio::spawn(driver);
+    let (mut other, other_driver) = tokio_postgres::connect(aip_test_support::test_database_url!(), tokio_postgres::NoTls).await.unwrap();
+    let other_task = tokio::spawn(other_driver);
+    let schema = format!("aip_rate_boundary_{}", std::process::id());
+    db.batch_execute(&format!("CREATE SCHEMA {schema}")).await.unwrap();
+    let limiter = RateLimiter::new(&schema).unwrap();
+    limiter.install(&db).await.unwrap();
+    let policy = Policy { limit: 1, window: Duration::from_secs(3) };
+    assert_eq!(limiter.check(&mut db, "boundary-principal", "read", policy).await.unwrap(), Decision::Allowed);
+    let tx = db.transaction().await.unwrap();
+    tx.batch_execute(&format!("UPDATE {schema}.aip_rate_limits SET reset_at=clock_timestamp()-interval '1 second'")).await.unwrap();
+    let (verdict, committed) = tokio::join!(limiter.check(&mut other, "boundary-principal", "read", policy), async {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        tx.commit().await
+    });
+    committed.unwrap();
+    assert_eq!(verdict.unwrap(), Decision::Allowed);
+    let row = db.query_one(&format!("SELECT used, reset_at>clock_timestamp() FROM {schema}.aip_rate_limits"), &[]).await.unwrap();
+    assert_eq!(row.get::<_, i64>(0), 1);
+    assert!(row.get::<_, bool>(1));
+    assert!(matches!(limiter.check(&mut other, "boundary-principal", "read", policy).await.unwrap(), Decision::Limited { .. }));
+    db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
+    task.abort();
+    other_task.abort();
+}

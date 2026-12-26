@@ -24,6 +24,15 @@ pub enum Decision {
 /// Rows kept in `aip_rate_limits`; beyond it the oldest scopes are evicted.
 const MAX_SCOPES: i64 = 100_000;
 
+// The scope lock is acquired before this statement. All decisions and the
+// renewed deadline must use the same PostgreSQL statement time, even if the
+// wall clock crosses the window boundary while evaluating the UPSERT.
+fn admission_sql(table: &str) -> String {
+    format!(
+        "INSERT INTO {table} AS current(scope,used,reset_at) VALUES($1,1,statement_timestamp()+$2::bigint*interval '1 millisecond') ON CONFLICT(scope) DO UPDATE SET used=CASE WHEN current.reset_at<=statement_timestamp() THEN 1 ELSE current.used+1 END, reset_at=CASE WHEN current.reset_at<=statement_timestamp() THEN statement_timestamp()+$2::bigint*interval '1 millisecond' ELSE current.reset_at END WHERE current.reset_at<=statement_timestamp() OR current.used<$3 RETURNING used"
+    )
+}
+
 #[derive(Clone)]
 pub struct RateLimiter {
     schema: String,
@@ -88,7 +97,7 @@ impl RateLimiter {
                 }
             }
         }
-        let admitted = tx.query_opt(&format!("INSERT INTO {table} AS current(scope,used,reset_at) VALUES($1,1,clock_timestamp()+$2::bigint*interval '1 millisecond') ON CONFLICT(scope) DO UPDATE SET used=CASE WHEN current.reset_at<=clock_timestamp() THEN 1 ELSE current.used+1 END, reset_at=CASE WHEN current.reset_at<=clock_timestamp() THEN clock_timestamp()+$2::bigint*interval '1 millisecond' ELSE current.reset_at END WHERE current.reset_at<=clock_timestamp() OR current.used<$3 RETURNING used"), &[&scope, &window, &limit]).await.map_err(|_| "rate storage unavailable")?.is_some();
+        let admitted = tx.query_opt(&admission_sql(&table), &[&scope, &window, &limit]).await.map_err(|_| "rate storage unavailable")?.is_some();
         let decision = if admitted {
             Decision::Allowed
         } else {
@@ -104,5 +113,19 @@ impl RateLimiter {
         };
         tx.commit().await.map_err(|_| "rate storage unavailable")?;
         Ok(decision)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::admission_sql;
+
+    #[test]
+    fn admission_upsert_uses_one_stable_statement_clock() {
+        let sql = admission_sql("aip_test.aip_rate_limits");
+        assert!(!sql.contains("clock_timestamp()"));
+        assert_eq!(sql.matches("statement_timestamp()").count(), 5);
+        assert_eq!(sql.matches("current.reset_at<=statement_timestamp()").count(), 3);
+        assert_eq!(sql.matches("statement_timestamp()+$2::bigint*interval '1 millisecond'").count(), 2);
     }
 }
