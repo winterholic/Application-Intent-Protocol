@@ -55,7 +55,10 @@ add() { PLAN+=("$1|$2|$3"); }
 
 add fast scripts-syntax "for f in tools/verify.sh scripts/*.sh; do bash -n \"\$f\"; done && python3 -m py_compile scripts/release-candidate-required.py"
 add fast workflow-structure "python3 -W error::ResourceWarning -m unittest product.tests.test_release_candidate_required product.tests.test_rust_lint_gate"
-add fast tooling-tests "python3 -W error::ResourceWarning -m unittest discover -s tools -p 'test_*.py' && python3 -W error::ResourceWarning -m unittest discover -s scripts -p 'test_*.py'"
+# Script discovery includes the real-CLI OpenAPI projection tests. Build the current
+# checkout first (including on a clean CI runner); their executable path is
+# CARGO_TARGET_DIR/debug/aip, or target/debug/aip by default.
+add fast tooling-tests "python3 -W error::ResourceWarning -m unittest discover -s tools -p 'test_*.py' && cargo build --locked -p aip-cli --bin aip --target-dir \"\${CARGO_TARGET_DIR:-target}\" && python3 -W error::ResourceWarning -m unittest discover -s scripts -p 'test_*.py'"
 add fast versions "node scripts/check-versions.mjs"
 add fast capability-audit "node plan-docs/backend-capability/checklist-progress.mjs --self-test && node plan-docs/backend-capability/checklist-progress.mjs --json"
 add fast rust-format "cargo fmt --all --check"
