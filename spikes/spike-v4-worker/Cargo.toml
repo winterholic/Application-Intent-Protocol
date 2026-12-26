@@ -18,7 +18,8 @@ libc = "0.2"
 tokio = { version = "1.53.1", features = ["rt", "rt-multi-thread", "macros", "time", "process", "io-util", "sync"] }
 tokio-postgres = "0.7.18"
 mongodb = { version = "3.9.1", default-features = false, features = ["bson-3", "compat-3-3-0", "rustls-tls", "dns-resolver"] }
-redis = { version = "1.7.1", default-features = false, features = ["tokio-comp", "connection-manager"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+redis = { version = "1.7.1", default-features = false, features = ["tokio-comp", "tokio-rustls-comp", "connection-manager"] }
 spike-v3-write = { path = "../spike-v3-write" }
 
 [dev-dependencies]

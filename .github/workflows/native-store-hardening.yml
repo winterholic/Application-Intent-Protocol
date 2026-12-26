@@ -21,6 +21,8 @@ jobs:
       AIP_TEST_REDIS_ADMIN_URL: redis://:fixture-admin-only@127.0.0.1:35442/
       AIP_TEST_REDIS_ACL_URL: redis://aipcap:fixture-cap-only@127.0.0.1:35442/
       AIP_TEST_MONGO_RS_URL: mongodb://127.0.0.1:35441/
+      AIP_TEST_REDIS_TLS_PORT: '35443'
+      AIP_TEST_REDIS_TLS_DIR: ${{ runner.temp }}/redis-tls
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -33,6 +35,13 @@ jobs:
           docker exec aip-nsh-redis redis-cli -a fixture-admin-only --no-auth-warning ACL SETUSER aipcap reset on '>fixture-cap-only' '~rtacl:*' \
             -@all +ping +get +set +del +getdel +exists +expire +incr +rpush +lpush +ltrim +hset +hgetall +lrange +mget +eval +eval_ro +evalsha +evalsha_ro \
             +multi +exec +strlen +pttl +ttl +unlink +hdel +type +hlen +hkeys +hget '+script|load'
+      - name: Start a TLS-only Redis with a throwaway CA (RT-12)
+        run: |
+          mkdir -p "$AIP_TEST_REDIS_TLS_DIR"
+          spikes/spike-v4-worker/tests/fixtures/redis-tls/make-certs.sh "$AIP_TEST_REDIS_TLS_DIR"
+          docker run -d --name aip-nsh-redis-tls -p 127.0.0.1:35443:6380 -v "$AIP_TEST_REDIS_TLS_DIR":/tls:ro redis:7.4 redis-server --port 0 --tls-port 6380 \
+            --tls-cert-file /tls/server.crt --tls-key-file /tls/server.key --tls-ca-cert-file /tls/ca.crt --tls-auth-clients no --requirepass fixture-tls-only --appendonly no
+          for _ in $(seq 1 30); do docker exec aip-nsh-redis-tls redis-cli --tls --cacert /tls/ca.crt --no-auth-warning -a fixture-tls-only -p 6380 ping >/dev/null 2>&1 && break; sleep 1; done
       - name: Start a single-node MongoDB replica set
         run: |
           docker run -d --name aip-nsh-mongors -p 127.0.0.1:35441:35441 mongo:7.0 mongod --replSet rs0 --port 35441 --bind_ip_all
@@ -44,3 +53,6 @@ jobs:
           rustup update stable
           rustup default stable
           cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --test redis_acl_user --test mongo_replica_set_retry -- --ignored --test-threads=1
+          # RT-12: rediss:// with a private CA connects; an unrelated CA, no CA, a host name outside the certificate and plaintext are refused.
+          cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --test redis_tls -- --ignored --test-threads=1
+          cargo test --manifest-path Cargo.toml --locked -p aip-service --features mysql --lib redis_tls -- --include-ignored --test-threads=1

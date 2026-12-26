@@ -700,6 +700,11 @@ pub struct RedisStoreConfig {
     pub timeout_ms: u64,
     #[serde(default = "default_redis_in_flight")]
     pub max_in_flight: u32,
+    /// PEM file of the private CA that signed the server certificate of a `rediss://` address (the only CA trusted then; without it
+    /// the platform trust store is used). Relative to the configuration file. Only valid with `rediss://`: TLS verification of the
+    /// certificate and host name cannot be switched off, and a TLS address never falls back to plaintext.
+    #[serde(default)]
+    pub tls_ca_file: Option<PathBuf>,
 }
 fn default_capability_pool() -> u32 {
     8
@@ -1045,6 +1050,11 @@ fn configuration_with_mode(path: &Path, gate: Gate) -> Result<Config, Value> {
         && worker.directory.is_relative()
     {
         worker.directory = parent.join(&worker.directory);
+    }
+    if let Some(path) = config.workers.as_mut().and_then(|worker| worker.redis.as_mut()).and_then(|redis| redis.tls_ca_file.as_mut())
+        && path.is_relative()
+    {
+        *path = parent.join(&*path);
     }
     if let Some(credentials) = &mut config.credentials
         && credentials.signing_key_file.is_relative()

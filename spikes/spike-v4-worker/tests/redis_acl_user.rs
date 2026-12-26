@@ -97,13 +97,21 @@ async fn a_restricted_acl_user_runs_every_driver_command_and_fails_closed_outsid
     }
 }
 
-/// TLS Redis (`rediss://`) is not a supported transport of this build: the `redis` dependency is compiled without a TLS feature, so
-/// the URI is refused at configuration time instead of connecting in plaintext or skipping certificate checks. Enabling it is a
-/// dependency and support-claim decision (memo in the RT-12 follow-up evidence), not something this test grants.
+/// `rediss://` is a supported transport (RT-12, live proof in `redis_tls.rs`), but never a weaker one: the certificate check cannot be
+/// switched off and an unreachable TLS address is unavailable, not retried in plaintext. These need no server.
 #[tokio::test]
-async fn a_rediss_uri_is_refused_instead_of_downgrading_to_plaintext() {
+async fn a_rediss_uri_never_downgrades_to_plaintext_or_skips_verification() {
     let refused = RedisDriverCapability::connect("rediss://:pw@127.0.0.1:1/", vec!["rtacl:".into()], Duration::from_millis(500)).await;
     assert_eq!(refused.err().map(|e| e.code), Some("WIRE.ADAPTER_UNAVAILABLE"));
-    let direct = redis::Client::open("rediss://:pw@127.0.0.1:1/");
-    assert!(direct.is_err(), "the client itself must refuse TLS here, so no later code path can connect without verification");
+    let insecure = RedisDriverCapability::connect("rediss://:pw@127.0.0.1:1/#insecure", vec!["rtacl:".into()], Duration::from_millis(500)).await;
+    assert_eq!(insecure.err().map(|e| e.code), Some("WIRE.BAD_CONFIG"), "#insecure would skip certificate verification");
+    let stray_ca = RedisDriverCapability::connect_with_tls(
+        "redis://:pw@127.0.0.1:1/",
+        Some(b"-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n"),
+        vec!["rtacl:".into()],
+        Duration::from_millis(500),
+        8,
+    )
+    .await;
+    assert_eq!(stray_ca.err().map(|e| e.code), Some("WIRE.BAD_CONFIG"), "a CA for a plaintext address is a configuration mistake, not ignored");
 }

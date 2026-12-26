@@ -1515,6 +1515,24 @@ impl MongoCapability for MongoDriverCapability {
     }
 }
 
+/// The only way this build opens a Redis client. TLS is on exactly when the address says `rediss://`.
+fn open_redis_client(uri: &str, ca_pem: Option<&[u8]>) -> Result<redis::Client, Reject> {
+    use redis::{ConnectionAddr, IntoConnectionInfo};
+    let unreadable = |_| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis 설정을 읽지 못함");
+    let info = uri.into_connection_info().map_err(unreadable)?;
+    match info.addr() {
+        ConnectionAddr::TcpTls { insecure: true, .. } => Err(reject("WIRE.BAD_CONFIG", "Redis TLS 인증서 검증을 끌 수 없음(#insecure 불가)")),
+        ConnectionAddr::TcpTls { .. } => {
+            // rustls needs a process-wide crypto provider; the workspace uses ring everywhere. Already installed is fine.
+            let _ = rustls::crypto::ring::default_provider().install_default();
+            redis::Client::build_with_tls(info, redis::TlsCertificates { client_tls: None, root_cert: ca_pem.map(<[u8]>::to_vec) })
+                .map_err(unreadable)
+        }
+        _ if ca_pem.is_some() => Err(reject("WIRE.BAD_CONFIG", "Redis tls_ca_file은 rediss:// 주소에서만 쓸 수 있음")),
+        _ => redis::Client::open(info).map_err(unreadable),
+    }
+}
+
 /// Real Redis read-only capability with a reconnecting bounded single connection manager.
 #[derive(Clone)]
 pub struct RedisDriverCapability {
@@ -1529,6 +1547,18 @@ impl RedisDriverCapability {
         Self::connect_with_limit(uri, prefixes, timeout, 32).await
     }
     pub async fn connect_with_limit(uri: &str, prefixes: Vec<String>, timeout: Duration, max_in_flight: u32) -> Result<Self, Reject> {
+        Self::connect_with_tls(uri, None, prefixes, timeout, max_in_flight).await
+    }
+    /// `rediss://` connects over TLS and verifies the server certificate and host name (RT-12). `ca_pem` is the only CA then trusted
+    /// (a private CA); without it the platform trust store is used. There is no plaintext fallback and no way to skip verification:
+    /// `#insecure` is refused, a CA given for a `redis://` address is refused, and a handshake failure is `ADAPTER_UNAVAILABLE`.
+    pub async fn connect_with_tls(
+        uri: &str,
+        ca_pem: Option<&[u8]>,
+        prefixes: Vec<String>,
+        timeout: Duration,
+        max_in_flight: u32,
+    ) -> Result<Self, Reject> {
         if prefixes.is_empty()
             || prefixes.iter().any(String::is_empty)
             || timeout.is_zero()
@@ -1537,7 +1567,7 @@ impl RedisDriverCapability {
         {
             return Err(reject("WIRE.BAD_CONFIG", "Redis capability 설정 범위 오류"));
         }
-        let client = redis::Client::open(uri).map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis 설정을 읽지 못함"))?;
+        let client = open_redis_client(uri, ca_pem)?;
         let manager = tokio::time::timeout(timeout, client.get_connection_manager())
             .await
             .map_err(|_| reject("WIRE.ADAPTER_UNAVAILABLE", "Redis readiness timeout"))?

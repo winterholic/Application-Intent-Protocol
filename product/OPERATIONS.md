@@ -85,7 +85,7 @@ PostgreSQL 읽기의 선언 기한이 2초 이하이면 해당 읽기 트랜잭�
 
 응답은 `cache-control: no-store`이며 digest·버전·DB 주소·오류 원문을 포함하지 않는다. readiness 검사는 2초로 제한한다. 인증 없는 probe가 요청 pool을 고갈시키지 않도록 process당 동시에 하나의 readiness 검사만 DB 연결을 사용한다. 검사가 진행 중일 때 들어온 probe는 줄을 서지 않고 직전 응답(최대 10초 전까지)을 바로 돌려받으므로 probe flood가 load balancer의 probe를 막지 못한다. 한가할 때는 매번 새로 검사한다. 공개 proxy에 두지 않고 내부 listener에서만 probe를 열려면 proxy에서 `/health`·`/ready` 경로를 외부로 노출하지 않는다. probe 경로는 webhook 경로로 설정할 수 없다. readiness가 worker 확장 import나 외부 provider 연결까지 보증하지는 않는다.
 
-선택형 Mongo/Redis read adapter 상태는 MySQL `service serve`의 `listening` JSON과 `POST /capabilities`의 infrastructure catalog에서 확인한다. `configured:false, status:"unavailable"`은 해당 adapter가 설정되지 않았음을 뜻하며 서비스 전체를 unready로 만들지 않는다. 설정된 adapter의 연결/readiness 실패는 listening 전에 startup 오류로 반환된다. 전체 probe 의미는 위 `/ready` 계약 그대로다.
+Redis를 TLS로 연결하려면 `workers.redis.uri_env`의 값을 `rediss://` 주소로 두고, 사설 CA는 `workers.redis.tls_ca_file`(설정 파일 기준 상대 경로, 최대 64KiB PEM)로 준다. 인증서와 호스트명을 항상 검증하며 끌 수 없다(`#insecure`는 `REDIS_CAPABILITY_CONFIG`). CA를 읽을 수 없으면 `REDIS_CA_IO`, 신뢰할 수 없는 인증서·호스트명 불일치·연결 실패는 listening 전에 `REDIS_CAPABILITY_UNAVAILABLE`이다. 평문으로 내려가지 않는다. 선택형 Mongo/Redis read adapter 상태는 MySQL `service serve`의 `listening` JSON과 `POST /capabilities`의 infrastructure catalog에서 확인한다. `configured:false, status:"unavailable"`은 해당 adapter가 설정되지 않았음을 뜻하며 서비스 전체를 unready로 만들지 않는다. 설정된 adapter의 연결/readiness 실패는 listening 전에 startup 오류로 반환된다. 전체 probe 의미는 위 `/ready` 계약 그대로다.
 
 ### 서비스 주체와 trigger
 

@@ -90,14 +90,22 @@ async fn configure_optional_read_adapters(
     }
     if let Some(store) = &workers.redis {
         let uri = uri_for(&store.uri_env).ok_or_else(|| error("REDIS_CAPABILITY_CONFIG", "Redis URI 환경 변수가 설정되지 않음"))?;
-        let driver = spike_v4_worker::RedisDriverCapability::connect_with_limit(
+        let ca = store.tls_ca_file.as_deref().map(|path| read_bounded(path, CONFIG_BYTES, "REDIS_CA_IO")).transpose()?;
+        let driver = spike_v4_worker::RedisDriverCapability::connect_with_tls(
             &uri,
+            ca.as_deref().map(str::as_bytes),
             store.prefixes.clone(),
             std::time::Duration::from_millis(store.timeout_ms),
             store.max_in_flight,
         )
         .await
-        .map_err(|_| error("REDIS_CAPABILITY_UNAVAILABLE", "Redis 연결/readiness를 확인할 수 없음"))?;
+        .map_err(|rejected| match rejected.code {
+            "WIRE.BAD_CONFIG" => error(
+                "REDIS_CAPABILITY_CONFIG",
+                "Redis 주소·TLS 설정이 유효하지 않음(rediss://만 TLS, 인증서 검증은 끌 수 없음, tls_ca_file은 rediss://에서만)",
+            ),
+            _ => error("REDIS_CAPABILITY_UNAVAILABLE", "Redis 연결/readiness를 확인할 수 없음"),
+        })?;
         infrastructure.redis = Some(Arc::new(driver));
     }
     Ok(())
@@ -707,6 +715,58 @@ mod tests {
             assert!(!err.to_string().contains(unavailable));
             assert_eq!(infrastructure.catalog()["readAdapters"]["mongo"]["configured"], false);
             assert_eq!(infrastructure.catalog()["readAdapters"]["redis"]["configured"], false);
+        }
+    }
+
+    fn tls_worker_config(ca: Option<&Path>, timeout_ms: u64) -> Workers {
+        let mut workers = read_worker_config(false, true, timeout_ms);
+        workers.redis.as_mut().unwrap().tls_ca_file = ca.map(Path::to_path_buf);
+        workers
+    }
+
+    async fn configure_redis_tls(workers: &Workers, uri: &str) -> Result<Value, Value> {
+        let mut infrastructure = spike_v6_transport::infrastructure::Infrastructure::default();
+        configure_optional_read_adapters(&mut infrastructure, Some(workers), |name| (name == "TEST_REDIS_URI").then(|| uri.to_owned()))
+            .await
+            .map(|()| infrastructure.catalog())
+    }
+
+    /// RT-12 configuration errors, no server needed: a CA that cannot be read, a CA on a plaintext address and `#insecure` all stop
+    /// startup with a code of their own, and none of them leaks the address.
+    #[tokio::test]
+    async fn redis_tls_configuration_mistakes_fail_startup_with_their_own_code() {
+        let missing = std::env::temp_dir().join("fu2-no-such-redis-ca.pem");
+        let err = configure_redis_tls(&tls_worker_config(Some(&missing), 200), "rediss://:pw@127.0.0.1:1/").await.unwrap_err();
+        assert_eq!(err["code"], "REDIS_CA_IO", "{err}");
+        let dir = std::env::temp_dir().join(format!("fu2-redis-ca-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ca = dir.join("ca.pem");
+        std::fs::write(&ca, "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n").unwrap();
+        for uri in ["redis://:pw@127.0.0.1:1/", "rediss://:pw@127.0.0.1:1/#insecure"] {
+            let workers = tls_worker_config(Some(&ca), 200);
+            let err = configure_redis_tls(&workers, uri).await.unwrap_err();
+            assert_eq!(err["code"], "REDIS_CAPABILITY_CONFIG", "{uri}: {err}");
+            assert!(!err.to_string().contains("pw@"), "{err}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// RT-12 against a TLS-only Redis (`AIP_TEST_REDIS_TLS_PORT`, CA files in `AIP_TEST_REDIS_TLS_DIR`): the configured private CA
+    /// brings the adapter to `ready`; another CA, or none, stops startup as unavailable.
+    #[tokio::test]
+    #[ignore = "needs the TLS-only Redis fixture of native-store-hardening.yml"]
+    async fn redis_tls_adapter_is_ready_with_the_private_ca_and_refused_without_it() {
+        let port = std::env::var("AIP_TEST_REDIS_TLS_PORT").expect("TLS Redis port");
+        let dir = PathBuf::from(std::env::var("AIP_TEST_REDIS_TLS_DIR").expect("TLS Redis certificate directory"));
+        let uri = format!("rediss://:fixture-tls-only@localhost:{port}/");
+        let ready = configure_redis_tls(&tls_worker_config(Some(&dir.join("ca.crt")), 3_000), &uri).await.expect("trusted CA");
+        let catalog = ready;
+        assert_eq!(catalog["readAdapters"]["redis"], json!({"configured":true,"status":"ready"}));
+        assert!(!catalog.to_string().contains("fixture-tls-only"));
+        for ca in [Some(dir.join("other.crt")), None] {
+            let err = configure_redis_tls(&tls_worker_config(ca.as_deref(), 3_000), &uri).await.unwrap_err();
+            assert_eq!(err["code"], "REDIS_CAPABILITY_UNAVAILABLE", "{err}");
+            assert!(!err.to_string().contains("fixture-tls-only"));
         }
     }
 
