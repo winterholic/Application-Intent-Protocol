@@ -136,6 +136,11 @@ const ts = {
     const got = await c.files.get("file-1");
     return { put, get: [...got.bytes], delete: await c.files.delete("file-1") };
   },
+  oauth: async n => {
+    const c = clientFor(n);
+    const state = "A".repeat(43);
+    return { begin: await c.oauth.begin("acme"), complete: await c.oauth.complete(state, "code-1"), status: await c.oauth.status("acme"), unlink: await c.oauth.unlink("acme") };
+  },
   events: async n => {
     const c = clientFor(n);
     const page = await c.events.read("notifications", { after: "cursor/x", limit: 10 });

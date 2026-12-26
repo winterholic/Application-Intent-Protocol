@@ -131,6 +131,12 @@ def s_files(base):
     return {"put": meta, "get": list(data), "delete": c.files.delete("file-1")}
 
 
+def s_oauth(base):
+    c = client(base)
+    state = "A" * 43
+    return {"begin": c.oauth.begin("acme"), "complete": c.oauth.complete(state, "code-1"), "status": c.oauth.status("acme"), "unlink": c.oauth.unlink("acme")}
+
+
 def s_events(base):
     c = client(base)
     page = c.events.read("notifications", after="cursor/x", limit=10)
@@ -248,7 +254,7 @@ SCENARIOS = {
     "session": s_session, "read": s_read, "read-refused": s_read_refused, "read-contract-mismatch": s_read_contract_mismatch,
     "aggregate": s_aggregate, "aggregate-decimal": s_aggregate_decimal, "extension": s_extension, "apply": s_apply,
     "apply-rejected": s_apply_rejected, "create": s_create, "upsert": s_upsert, "operation": s_operation, "stream": s_stream,
-    "stream-truncated": s_stream_truncated, "jobs": s_jobs, "jobs-rejection": s_jobs_rejection, "files": s_files, "events": s_events, "privacy": s_privacy, "rag": s_rag,
+    "stream-truncated": s_stream_truncated, "jobs": s_jobs, "jobs-rejection": s_jobs_rejection, "files": s_files, "events": s_events, "oauth": s_oauth, "privacy": s_privacy, "rag": s_rag,
     "messages": s_messages, "objects": s_objects, "pending-recovery": s_pending_recovery, "pending-unsettled": s_pending_unsettled,
     "bundle": s_bundle, "compose": s_compose, "write-status": s_write_status, "jobs-wait": s_jobs_wait, "tenant": s_tenant, "delegation": s_delegation,
 }

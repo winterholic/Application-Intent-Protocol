@@ -74,6 +74,12 @@
       "/files/get": [{ "ok": true, "file": { "id": "file-1", "bucket": "reports", "name": "a.txt", "mediaType": "text/plain", "size": 5 }, "base64": "aGVsbG8=", "contractFingerprint": "$FP" }],
       "/files/delete": [{ "ok": true, "deleted": true, "contractFingerprint": "$FP" }]
     },
+    "oauth": {
+      "/oauth/begin": [{ "ok": true, "authorizeUrl": "https://idp.example/authorize?state=x", "expiresInSeconds": 600, "contractFingerprint": "$FP" }],
+      "/oauth/complete": [{ "ok": true, "link": { "provider": "acme", "scopes": ["read"], "expiresAt": 1900000000, "needsReauthorization": false }, "contractFingerprint": "$FP" }],
+      "/oauth/status": [{ "ok": true, "link": { "provider": "acme", "scopes": ["read"], "expiresAt": 1900000000, "needsReauthorization": false }, "contractFingerprint": "$FP" }],
+      "/oauth/unlink": [{ "ok": true, "unlinked": true, "revoked": null, "contractFingerprint": "$FP" }]
+    },
     "events": {
       "/events/read": [{ "ok": true, "events": [{ "cursor": "opaque:cursor", "payload": { "n": 1 } }], "cursor": "opaque:next", "contractFingerprint": "$FP" }],
       "/events/head": [{ "ok": true, "cursor": "opaque:head", "contractFingerprint": "$FP" }]

@@ -509,7 +509,7 @@ export function connectTypedExtensions<C extends ContractShape<C>, A extends App
       fingerprint, idWire: wire, operations: operations as OperationDescriptors<O>,
     }, raw.eventScope, raw.invalidateMutationReceipt)
     : undefined;
-  const managedApi = managed ? (({ files, events, ...jobs }) => ({ jobs, files, events }))(managed) : undefined;
+  const managedApi = managed ? (({ files, events, oauth, ...jobs }) => ({ jobs, files, events, oauth }))(managed) : undefined;
   return {
     ...client,
     ...createInfrastructureClient((route, body) => raw.callManaged(route, body), fingerprint),
