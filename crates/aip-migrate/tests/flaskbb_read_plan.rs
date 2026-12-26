@@ -7,6 +7,12 @@ use tokio_postgres::types::{ToSql, Type};
 
 const DB: &str = aip_test_support::test_database_url!();
 
+#[test]
+fn flaskbb_definition_parses_with_current_v1_grammar() {
+    load_str(include_str!("../../../porting/flaskbb/app.aip"), Form::A)
+        .unwrap_or_else(|errors| panic!("FlaskBB definition must parse: {errors:?}"));
+}
+
 #[tokio::test]
 async fn explain_seeded_flaskbb_count_with_and_without_jit() {
     let schema = format!("aip_flaskbb_plan_{}", std::process::id());
