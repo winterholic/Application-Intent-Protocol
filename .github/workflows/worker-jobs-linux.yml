@@ -68,6 +68,8 @@ jobs:
         image: axllent/mailpit:v1.31.6
         ports:
           - '127.0.0.1:55473:8025'
+          # SMTP, for the SEC-13 reference delivery gateway.
+          - '127.0.0.1:55474:1025'
       # RT-05: a real ClamAV clamd (signatures are downloaded at start; the health check waits until clamd answers PING).
       clamav:
         image: clamav/clamav:stable
@@ -197,10 +199,33 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --no-fail-fast --test delegation --test delegation_owner --test consent_gate --test audit_create -- --test-threads=1
-          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test delegation_http --test privacy_http --test audit --test audit_scope --test audit_trace --test wire_codes --test client_codes -- --test-threads=1
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test delegation_http --test privacy_http --test audit --test audit_scope --test audit_trace --test wire_codes --test client_codes -- --test-threads=1 --skip verification_paths_take_the_same_time --skip verification_answers_never_come_back --skip a_slowed_real_path --skip a_verification_code_reaches
           cargo test -p aip-service --locked --no-fail-fast --test delegation_cli --test privacy_cli --test audit_cli -- --test-threads=1
           cargo test -p aip-cli --locked --no-fail-fast --test operator_audit_cli -- --test-threads=1
           cargo test -p aip-execution --locked --no-fail-fast --test objects -- --test-threads=1
+      # SEC-13: the enumeration timing channel is measured alone (nothing else of this job runs while it does), with many interleaved rounds,
+      # a bootstrap interval on every pairwise median difference, and a negative control that slows one real path by 80 ms and must be
+      # flagged. The delivery proof sends the code through the signed gateway and SMTP into the Mailpit service and confirms with it.
+      - name: SEC-13 enumeration timing measurement with slowed control, and delivery through a signed gateway and SMTP into Mailpit
+        if: ${{ !cancelled() }}
+        env:
+          AIP_TIMING_ROUNDS: '200'
+          AIP_TIMING_EVIDENCE_DIR: ${{ github.workspace }}/sec13-timing-evidence
+          AIP_MAILPIT_URL: ${{ env.AIP_FLASKBB_TEST_MAILPIT_URL }}
+          AIP_MAILPIT_SMTP: 127.0.0.1:55474
+          AIP_REQUIRE_MAILPIT: '1'
+        run: |
+          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 --max-time 5 "$AIP_MAILPIT_URL/api/v1/info" >/dev/null
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test privacy_http -- --test-threads=1 --nocapture verification_paths_take_the_same_time verification_answers_never_come_back a_slowed_real_path the_latency_comparison a_verification_code_reaches
+          python3 tools/sec13_timing_summary.py "$AIP_TIMING_EVIDENCE_DIR" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload SEC-13 timing evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sec13-timing-evidence-${{ github.run_id }}
+          path: sec13-timing-evidence/
+          if-no-files-found: warn
+          retention-days: 30
       - name: SEC-02 tenant fence, SEC-05 reauthorization, SEC-12 policies and SDK tenant headers on PostgreSQL
         if: ${{ !cancelled() }}
         run: |

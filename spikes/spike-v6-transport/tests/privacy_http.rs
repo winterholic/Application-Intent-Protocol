@@ -106,6 +106,71 @@ struct Gateway {
     bad_signatures: Arc<std::sync::atomic::AtomicUsize>,
 }
 async fn gateway() -> (Gateway, u16) {
+    gateway_with(None).await
+}
+
+/// A minimal SMTP client: one message to one recipient, the way a delivery adapter hands mail to a relay. Every reply code is
+/// checked, so a relay that refuses at any step is an error and the gateway answers 502 instead of pretending it delivered.
+async fn smtp_send(relay: std::net::SocketAddr, from: &str, to: &str, subject: &str, text: &str) -> Result<(), String> {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    let stream = tokio::time::timeout(Duration::from_secs(5), tokio::net::TcpStream::connect(relay))
+        .await
+        .map_err(|_| "connect timeout")?
+        .map_err(|e| e.to_string())?;
+    let (read, mut write) = stream.into_split();
+    let mut read = BufReader::new(read);
+    async fn reply(read: &mut BufReader<tokio::net::tcp::OwnedReadHalf>) -> Result<u16, String> {
+        loop {
+            let mut line = String::new();
+            let n = tokio::time::timeout(Duration::from_secs(5), read.read_line(&mut line))
+                .await
+                .map_err(|_| "read timeout")?
+                .map_err(|e| e.to_string())?;
+            if n == 0 {
+                return Err("relay closed the connection".into());
+            }
+            // "250-" continues a multi-line reply, "250 " ends it.
+            if line.len() >= 4 && line.as_bytes()[3] == b' ' {
+                return line[..3].parse().map_err(|_| format!("bad reply {line:?}"));
+            }
+        }
+    }
+    async fn step(
+        read: &mut BufReader<tokio::net::tcp::OwnedReadHalf>,
+        write: &mut tokio::net::tcp::OwnedWriteHalf,
+        command: &str,
+        expect: u16,
+    ) -> Result<(), String> {
+        if !command.is_empty() {
+            write.write_all(command.as_bytes()).await.map_err(|e| e.to_string())?;
+        }
+        let code = reply(read).await?;
+        if code == expect {
+            Ok(())
+        } else {
+            Err(format!("{} -> {code}", command.trim_end()))
+        }
+    }
+    step(&mut read, &mut write, "", 220).await?;
+    step(&mut read, &mut write, "EHLO aip-gateway.test\r\n", 250).await?;
+    step(&mut read, &mut write, &format!("MAIL FROM:<{from}>\r\n"), 250).await?;
+    step(&mut read, &mut write, &format!("RCPT TO:<{to}>\r\n"), 250).await?;
+    step(&mut read, &mut write, "DATA\r\n", 354).await?;
+    let body = text.replace("\r\n", "\n").replace('\n', "\r\n");
+    step(
+        &mut read,
+        &mut write,
+        &format!("From: {from}\r\nTo: {to}\r\nSubject: {subject}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{body}\r\n.\r\n"),
+        250,
+    )
+    .await?;
+    let _ = write.write_all(b"QUIT\r\n").await;
+    Ok(())
+}
+
+/// The reference delivery gateway: verifies the Standard Webhooks signature, then hands the code to an SMTP relay. With `relay` set a
+/// refusal by the relay turns into a 502 so the server records the delivery as failed, not delivered.
+async fn gateway_with(relay: Option<std::net::SocketAddr>) -> (Gateway, u16) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let gw = Gateway { status: Arc::new(200.into()), received: Arc::default(), bad_signatures: Arc::default() };
@@ -144,12 +209,25 @@ async fn gateway() -> (Gateway, u16) {
                 let expected = id.as_ref().zip(ts.as_ref()).map(|(i, t)| {
                     format!("v1,{}", aip_execution::integrations::standard_webhook_signature(SECRET, i, t.parse().unwrap(), body.as_bytes()))
                 });
+                let mut status = state.status.load(std::sync::atomic::Ordering::SeqCst);
                 if sig.is_some() && sig == expected {
-                    state.received.lock().unwrap().push(serde_json::from_str(body).unwrap());
+                    let message: Value = serde_json::from_str(body).unwrap();
+                    state.received.lock().unwrap().push(message.clone());
+                    if let Some(relay) = relay {
+                        let code = message["code"].as_str().unwrap_or_default();
+                        let target = message["target"].as_str().unwrap_or_default();
+                        let text = format!(
+                            "Your verification code is {code}. It expires in {} minutes.",
+                            message["expiresInSecs"].as_i64().unwrap_or(600) / 60
+                        );
+                        if let Err(reason) = smtp_send(relay, "no-reply@aip.test", target, "Your verification code", &text).await {
+                            eprintln!("gateway: the SMTP relay refused the message: {reason}");
+                            status = 502;
+                        }
+                    }
                 } else {
                     state.bad_signatures.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 }
-                let status = state.status.load(std::sync::atomic::Ordering::SeqCst);
                 let _ = stream.write_all(format!("HTTP/1.1 {status} X\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").as_bytes()).await;
             });
         }
@@ -187,6 +265,8 @@ struct Setup {
     /// Runs the server as a role holding exactly the grants of `product/DATABASE-ROLES.md` (plus EXECUTE on the privacy functions).
     least_privilege: bool,
     install: Install,
+    /// An SMTP relay the fixture's delivery gateway hands the code to (a local Mailpit in CI).
+    mail_relay: Option<std::net::SocketAddr>,
 }
 
 /// How much of the privacy DDL exists when the server starts.
@@ -210,6 +290,7 @@ impl Default for Setup {
             objects: None,
             least_privilege: false,
             install: Install::Full,
+            mail_relay: None,
         }
     }
 }
@@ -244,7 +325,7 @@ async fn try_fixture_with(setup: Setup) -> std::io::Result<Fixture> {
         .await
         .unwrap();
     }
-    let (gateway, port) = gateway().await;
+    let (gateway, port) = gateway_with(setup.mail_relay).await;
     let purpose = |floor: u32| format!(r#"{{"ttl_secs":600,"max_attempts":3,"resend_floor_secs":{floor},"code_digits":6}}"#);
     let config_value: Value = setup.config.clone().unwrap_or_else(|| json!({
         "verification": {"purposes": {"contact_email": serde_json::from_str::<Value>(&purpose(2)).unwrap(), "contact_phone": serde_json::from_str::<Value>(&purpose(0)).unwrap()},
@@ -1084,14 +1165,112 @@ fn median(samples: &mut [Duration]) -> Duration {
     samples[samples.len() / 2]
 }
 
-/// Compares what an observer can time. With `floor_ms` 0 this is the equal-path property: a fresh destination, a destination another
-/// account already verified, and a request inside the resend floor run the same statements, so their medians agree within noise.
+/// How many interleaved rounds each timing test runs. The default keeps a local run short; the dedicated CI step sets
+/// `AIP_TIMING_ROUNDS` high enough for the bootstrap interval below to mean something.
+fn timing_rounds() -> usize {
+    std::env::var("AIP_TIMING_ROUNDS").ok().and_then(|v| v.parse().ok()).map_or(30, |n: usize| n.clamp(10, 2000))
+}
+
+/// Below this many rounds the interval is reported but not enforced: with few samples it is wider than any useful tolerance.
+const ENFORCED_INTERVAL_ROUNDS: usize = 100;
+
+fn ms(d: Duration) -> f64 {
+    d.as_secs_f64() * 1000.0
+}
+
+fn percentile(sorted: &[f64], q: f64) -> f64 {
+    sorted[((sorted.len() - 1) as f64 * q).round() as usize]
+}
+
+/// 99% bootstrap interval of `median(a) - median(b)`, in milliseconds. A fixed seed makes the same samples give the same interval.
+fn bootstrap_median_difference(a: &[f64], b: &[f64]) -> (f64, f64) {
+    let mut state = 0x9E37_79B9_7F4A_7C15_u64 ^ (a.len() as u64) << 20 ^ b.len() as u64;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let resample = |source: &[f64], next: &mut dyn FnMut() -> u64| {
+        let mut sample: Vec<f64> = (0..source.len()).map(|_| source[(next() % source.len() as u64) as usize]).collect();
+        sample.sort_by(f64::total_cmp);
+        sample[sample.len() / 2]
+    };
+    let mut differences: Vec<f64> = (0..2000).map(|_| resample(a, &mut next) - resample(b, &mut next)).collect();
+    differences.sort_by(f64::total_cmp);
+    (percentile(&differences, 0.005), percentile(&differences, 0.995))
+}
+
+/// What the timing comparison saw, kept so a CI run can record it.
+struct Assessment {
+    label: String,
+    rounds: usize,
+    tolerance_ms: f64,
+    groups: Vec<Value>,
+    pairs: Vec<Value>,
+    passed: bool,
+    failure: Option<String>,
+}
+
+/// Compares what an observer can time. The groups are the paths an enumerating caller would compare. They are indistinguishable when
+/// the medians agree within `max(12 ms, 35% of the slowest)` and, with enough rounds, the 99% bootstrap interval of every pairwise median
+/// difference also stays inside that band, so a difference that is merely not yet visible in a noisy sample does not pass.
+fn assess(label: &str, groups: &mut [(&str, Vec<Duration>)]) -> Assessment {
+    let rounds = groups.iter().map(|(_, samples)| samples.len()).min().unwrap_or(0);
+    let medians: Vec<(String, f64)> = groups.iter_mut().map(|(name, samples)| (name.to_string(), ms(median(samples)))).collect();
+    let (slowest, fastest) = (medians.iter().map(|m| m.1).fold(f64::MIN, f64::max), medians.iter().map(|m| m.1).fold(f64::MAX, f64::min));
+    let tolerance_ms = 12.0_f64.max(slowest * 0.35);
+    let samples: Vec<(String, Vec<f64>)> = groups.iter().map(|(name, s)| (name.to_string(), s.iter().map(|d| ms(*d)).collect())).collect();
+    let group_stats = samples
+        .iter()
+        .map(|(name, values)| {
+            let mut sorted = values.clone();
+            sorted.sort_by(f64::total_cmp);
+            json!({"path": name, "n": sorted.len(), "medianMs": percentile(&sorted, 0.5), "p10Ms": percentile(&sorted, 0.1), "p90Ms": percentile(&sorted, 0.9), "minMs": sorted[0], "maxMs": sorted[sorted.len() - 1]})
+        })
+        .collect();
+    let enforce_interval = rounds >= ENFORCED_INTERVAL_ROUNDS;
+    let mut pairs = vec![];
+    let mut failure = None;
+    for i in 0..samples.len() {
+        for j in i + 1..samples.len() {
+            let (lo, hi) = bootstrap_median_difference(&samples[i].1, &samples[j].1);
+            let point = medians[i].1 - medians[j].1;
+            let inside = lo >= -tolerance_ms && hi <= tolerance_ms;
+            pairs.push(json!({"a": samples[i].0, "b": samples[j].0, "medianDifferenceMs": point, "ci99Ms": [lo, hi], "ciInsideTolerance": inside}));
+            if enforce_interval && !inside && failure.is_none() {
+                failure = Some(format!(
+                    "{label}: the 99% interval of {} - {} is [{lo:.1}, {hi:.1}] ms, outside +-{tolerance_ms:.1} ms",
+                    samples[i].0, samples[j].0
+                ));
+            }
+        }
+    }
+    if slowest - fastest > tolerance_ms && failure.is_none() {
+        failure = Some(format!("{label}: a request's path can be read from its latency: {medians:?}"));
+    }
+    Assessment { label: label.to_string(), rounds, tolerance_ms, groups: group_stats, pairs, passed: failure.is_none(), failure }
+}
+
+/// Writes the assessment next to the other CI evidence when `AIP_TIMING_EVIDENCE_DIR` is set; always prints it.
+fn record(assessment: &Assessment, extra: Value) {
+    let document = json!({
+        "label": assessment.label, "rounds": assessment.rounds, "toleranceMs": assessment.tolerance_ms, "intervalEnforced": assessment.rounds >= ENFORCED_INTERVAL_ROUNDS,
+        "passed": assessment.passed, "failure": assessment.failure, "groups": assessment.groups, "pairs": assessment.pairs, "extra": extra,
+        "runner": {"os": std::env::consts::OS, "arch": std::env::consts::ARCH, "cpus": std::thread::available_parallelism().map_or(0, |n| n.get())},
+    });
+    eprintln!("timing-evidence {}", document);
+    if let Ok(dir) = std::env::var("AIP_TIMING_EVIDENCE_DIR") {
+        std::fs::create_dir_all(&dir).unwrap();
+        let name: String = assessment.label.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+        std::fs::write(format!("{dir}/{name}.json"), serde_json::to_string_pretty(&document).unwrap()).unwrap();
+    }
+}
+
 fn assert_indistinguishable(label: &str, groups: &mut [(&str, Vec<Duration>)]) {
-    let medians: Vec<(String, Duration)> = groups.iter_mut().map(|(name, samples)| (name.to_string(), median(samples))).collect();
-    eprintln!("{label}: {medians:?}");
-    let (slowest, fastest) = (medians.iter().map(|m| m.1).max().unwrap(), medians.iter().map(|m| m.1).min().unwrap());
-    let tolerance = Duration::from_millis(12).max(slowest.mul_f64(0.35));
-    assert!(slowest - fastest <= tolerance, "{label}: a request's path can be read from its latency: {medians:?}");
+    let assessment = assess(label, groups);
+    record(&assessment, json!({}));
+    assert!(assessment.passed, "{}", assessment.failure.unwrap_or_default());
 }
 
 fn verification_setup(floor_ms: u64) -> Setup {
@@ -1113,28 +1292,27 @@ async fn timed(addr: std::net::SocketAddr, token: &str, path: &str, fp: &str, bo
     (started.elapsed(), answer)
 }
 
-/// SEC-13: the answer of start and confirm is identical on every path, and so is how long it takes. The paths an enumerating caller
-/// would compare are timed interleaved against one server: a destination nobody holds (a code is queued), a destination another account
-/// already verified (nothing is sent), and a repeat inside the resend floor; and for confirm a wrong code, a locked challenge and no
-/// challenge at all.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn verification_paths_take_the_same_time_whatever_the_destination_or_the_state() {
-    let f = fixture_with(verification_setup(0)).await;
+/// Another account verifies a phone (so that destination is taken) and `owner` holds one e-mail challenge (so its next starts are
+/// inside the resend floor). The code comes from the signed gateway message.
+async fn prepare_start_paths(f: &Fixture) {
     let (addr, fp) = (f.addr, f.fp.clone());
-    // Another account verifies a phone, so that destination is taken. Its code comes from the signed gateway message.
     let started = post_as(addr, "other", "/verify/start", &fp, json!({"purpose":"contact_phone","target":"+821099990000"}), &[]).await;
     assert_eq!(started["accepted"], true, "{started}");
     wait_for("delivery", || !f.gateway.received.lock().unwrap().is_empty()).await;
     let code = f.gateway.received.lock().unwrap()[0]["code"].as_str().unwrap().to_string();
     let done = post_as(addr, "other", "/verify/confirm", &fp, json!({"purpose":"contact_phone","target":"+821099990000","code":code}), &[]).await;
     assert_eq!(done["verified"], true, "{done}");
-    // `owner` has one challenge for e-mail so that its next starts are inside the resend floor.
     post_as(addr, "owner", "/verify/start", &fp, json!({"purpose":"contact_email","target":"first@example.com"}), &[]).await;
+}
 
-    let rounds = 30;
+/// The three start paths an enumerating caller compares, interleaved round by round so drift hits all of them alike: a destination
+/// nobody holds (a code is queued), a destination another account verified, and a repeat inside the resend floor. `first` keeps the fresh
+/// destinations distinct across calls.
+async fn measure_start(f: &Fixture, rounds: usize, first: usize) -> (Vec<Duration>, Vec<Duration>, Vec<Duration>, Vec<Value>) {
+    let (addr, fp) = (f.addr, f.fp.clone());
     let (mut fresh, mut taken, mut throttled) = (vec![], vec![], vec![]);
     let mut bodies = vec![];
-    for i in 0..rounds {
+    for i in first..first + rounds {
         let (t, a) = timed(addr, "third", "/verify/start", &fp, json!({"purpose":"contact_phone","target":format!("+8210111{i:05}")})).await;
         fresh.push(t);
         bodies.push(a);
@@ -1145,30 +1323,46 @@ async fn verification_paths_take_the_same_time_whatever_the_destination_or_the_s
         throttled.push(t);
         bodies.push(a);
     }
+    (fresh, taken, throttled, bodies)
+}
+
+/// SEC-13: the answer of start and confirm is identical on every path, and so is how long it takes. The paths an enumerating caller
+/// would compare are timed interleaved against one server: a destination nobody holds (a code is queued), a destination another account
+/// already verified (nothing is sent), and a repeat inside the resend floor; and for confirm a wrong code, a locked challenge and no
+/// challenge at all.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn verification_paths_take_the_same_time_whatever_the_destination_or_the_state() {
+    let f = fixture_with(verification_setup(0)).await;
+    let (addr, fp) = (f.addr, f.fp.clone());
+    prepare_start_paths(&f).await;
+    let rounds = timing_rounds();
+    let (fresh, taken, throttled, bodies) = measure_start(&f, rounds, 0).await;
     assert!(bodies.iter().all(|b| b["accepted"] == true && b["expiresInSecs"] == 600), "start answers one way on every path");
     assert_indistinguishable("start", &mut [("fresh", fresh), ("taken", taken), ("throttled", throttled)]);
 
-    // Confirm: the same three rows of the table for `owner`'s e-mail challenge, then no challenge at all for the phone purpose.
+    // Confirm: a wrong code against a live challenge, against a challenge whose guess budget is spent, and no challenge at all (the phone
+    // purpose has none for `owner`). The budget is a column, so the rounds set it directly and the guesses stay interleaved without
+    // the real budget of 10 ending the measurement.
     let (mut wrong, mut locked, mut absent) = (vec![], vec![], vec![]);
     let mut verdicts = vec![];
-    for i in 0..8 {
+    let attempts = |n: i32| {
+        let db = &f.db;
+        let sql = format!("UPDATE {}.aip_verification_challenges SET attempts=$1 WHERE purpose='contact_email'", f.infra);
+        async move { db.execute(&sql, &[&n]).await.unwrap() }
+    };
+    for _ in 0..rounds {
+        attempts(0).await;
         let (t, a) =
-            timed(addr, "owner", "/verify/confirm", &fp, json!({"purpose":"contact_email","target":"first@example.com","code":format!("11111{i}")}))
-                .await;
+            timed(addr, "owner", "/verify/confirm", &fp, json!({"purpose":"contact_email","target":"first@example.com","code":"111111"})).await;
         wrong.push(t);
         verdicts.push(a);
-        let (t, a) = timed(addr, "owner", "/verify/confirm", &fp, json!({"purpose":"contact_phone","target":"+821055550000","code":"111111"})).await;
-        absent.push(t);
-        verdicts.push(a);
-    }
-    // Two more wrong guesses reach the budget of 10, after which every guess meets a locked challenge.
-    for _ in 0..2 {
-        post_as(addr, "owner", "/verify/confirm", &fp, json!({"purpose":"contact_email","target":"first@example.com","code":"222222"}), &[]).await;
-    }
-    for _ in 0..8 {
+        attempts(10).await;
         let (t, a) =
             timed(addr, "owner", "/verify/confirm", &fp, json!({"purpose":"contact_email","target":"first@example.com","code":"333333"})).await;
         locked.push(t);
+        verdicts.push(a);
+        let (t, a) = timed(addr, "owner", "/verify/confirm", &fp, json!({"purpose":"contact_phone","target":"+821055550000","code":"111111"})).await;
+        absent.push(t);
         verdicts.push(a);
     }
     assert!(
@@ -1205,5 +1399,141 @@ async fn verification_answers_never_come_back_faster_than_the_configured_floor()
 #[should_panic(expected = "a request's path can be read from its latency")]
 fn the_latency_comparison_detects_a_slower_path() {
     let ms = |n: u64| (0..9).map(|_| Duration::from_millis(n)).collect::<Vec<_>>();
-    assert_indistinguishable("control", &mut [("fast", ms(30)), ("also fast", ms(31)), ("slow", ms(70))]);
+    assert_indistinguishable("synthetic-slower-path", &mut [("fast", ms(30)), ("also fast", ms(31)), ("slow", ms(70))]);
+}
+
+/// The measurement is not vacuous on the real stack. A deferred constraint trigger on the delivery table sleeps 80 ms, and only a request
+/// that really commits a delivery fires it: the destination nobody holds. The two suppressed paths roll their savepoint back, so their
+/// queued trigger event is dropped, exactly the kind of asymmetry the equal-path design exists to prevent. The comparison that passes on
+/// the untouched server must flag this one, and pass again once the trigger is gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_slowed_real_path_is_flagged_by_the_same_measurement_and_clears_when_the_slowdown_is_removed() {
+    let f = fixture_with(verification_setup(0)).await;
+    prepare_start_paths(&f).await;
+    let rounds = timing_rounds().min(60);
+    let infra = &f.infra;
+    f.db.batch_execute(&format!(
+        "CREATE FUNCTION {infra}.slow_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.08); RETURN NULL; END $$; \
+         CREATE CONSTRAINT TRIGGER slow_commit AFTER INSERT ON {infra}.aip_verification_deliveries DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION {infra}.slow_commit();"
+    ))
+    .await
+    .unwrap();
+    let (fresh, taken, throttled, _) = measure_start(&f, rounds, 10_000).await;
+    let slowed = assess("start-with-slowed-fresh-path", &mut [("fresh", fresh.clone()), ("taken", taken), ("throttled", throttled)]);
+    let (mut fresh_sorted, mut other) = (fresh, vec![]);
+    other.extend(slowed.groups.iter().filter(|g| g["path"] != "fresh").map(|g| g["medianMs"].as_f64().unwrap()));
+    let fresh_median = ms(median(&mut fresh_sorted));
+    record(&slowed, json!({"control": "slowed", "injectedMs": 80, "freshMedianMs": fresh_median, "otherMediansMs": other}));
+    assert!(!slowed.passed, "an 80 ms slowdown of one path went unnoticed: {:?}", slowed.groups);
+    assert!(
+        other.iter().all(|m| fresh_median - m >= 60.0),
+        "the slowdown landed on the fresh path only: fresh {fresh_median:.1} ms, others {other:?}"
+    );
+    f.db.batch_execute(&format!("DROP TRIGGER slow_commit ON {infra}.aip_verification_deliveries; DROP FUNCTION {infra}.slow_commit();"))
+        .await
+        .unwrap();
+    let (fresh, taken, throttled, _) = measure_start(&f, rounds, 20_000).await;
+    let cleared = assess("start-after-the-slowdown-is-removed", &mut [("fresh", fresh), ("taken", taken), ("throttled", throttled)]);
+    record(&cleared, json!({"control": "removed"}));
+    assert!(cleared.passed, "{:?}", cleared.failure);
+    f.server.shutdown().await.unwrap();
+}
+
+/// The local Mailpit of CI (or of a developer's container): its HTTP API address and its SMTP relay. CI sets `AIP_REQUIRE_MAILPIT`, so a
+/// missing sink fails there instead of skipping the proof.
+fn mailpit() -> Option<(String, std::net::SocketAddr)> {
+    match (std::env::var("AIP_MAILPIT_URL"), std::env::var("AIP_MAILPIT_SMTP")) {
+        (Ok(http), Ok(smtp)) => Some((http.trim_end_matches('/').to_string(), smtp.parse().expect("AIP_MAILPIT_SMTP is host:port"))),
+        _ => {
+            assert!(std::env::var_os("AIP_REQUIRE_MAILPIT").is_none(), "AIP_REQUIRE_MAILPIT is set but AIP_MAILPIT_URL and AIP_MAILPIT_SMTP are not");
+            eprintln!("AIP_MAILPIT_URL / AIP_MAILPIT_SMTP not set: Mailpit delivery proof skipped");
+            None
+        }
+    }
+}
+
+async fn mailpit_messages_to(http: &str, address: &str) -> Vec<Value> {
+    let client = reqwest::Client::new();
+    let found: Value =
+        client.get(format!("{http}/api/v1/search")).query(&[("query", format!("to:\"{address}\""))]).send().await.unwrap().json().await.unwrap();
+    let mut out = vec![];
+    for summary in found["messages"].as_array().cloned().unwrap_or_default() {
+        let id = summary["ID"].as_str().unwrap();
+        out.push(client.get(format!("{http}/api/v1/message/{id}")).send().await.unwrap().json::<Value>().await.unwrap());
+    }
+    out
+}
+
+/// SEC-13 delivery through the strongest substitute for a real provider: the code leaves the server in a Standard-Webhooks-signed POST,
+/// the reference gateway verifies the signature and hands it over SMTP to a real Mailpit, and the test reads it from the mailbox through
+/// Mailpit's API, the way a person reads their mail, and confirms with it. A relay that refuses makes the delivery UNKNOWN (so the operator
+/// can retry it), never delivered, and the start answer stays the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_verification_code_reaches_a_mailbox_over_smtp_and_confirms_and_a_refusing_relay_is_not_a_delivery() {
+    let Some((http, smtp)) = mailpit() else { return };
+    let address = format!(
+        "res3-{}-{}@example.test",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    );
+    {
+        let f = fixture_with(Setup { mail_relay: Some(smtp), ..verification_setup(0) }).await;
+        let started = post_as(f.addr, "owner", "/verify/start", &f.fp, json!({"purpose":"contact_email","target":address}), &[]).await;
+        assert_eq!(started["accepted"], true, "{started}");
+        assert!(!started.to_string().contains("code\":\""), "the start answer never carries the code: {started}");
+        let mut mail = vec![];
+        for _ in 0..80 {
+            mail = mailpit_messages_to(&http, &address).await;
+            if !mail.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        assert_eq!(mail.len(), 1, "exactly one message reached the mailbox of {address}");
+        let message = &mail[0];
+        assert_eq!(message["Subject"], "Your verification code");
+        assert_eq!(message["From"]["Address"], "no-reply@aip.test");
+        assert_eq!(message["To"][0]["Address"], address);
+        let text = message["Text"].as_str().unwrap();
+        let code: String = text.split("code is ").nth(1).expect("the mail names the code").chars().take_while(char::is_ascii_digit).collect();
+        assert_eq!(code.len(), 6, "{text}");
+        assert_eq!(f.gateway.received.lock().unwrap()[0]["code"], code.as_str(), "the mailbox holds the code the server issued");
+        assert_eq!(f.gateway.bad_signatures.load(std::sync::atomic::Ordering::SeqCst), 0);
+        let confirmed =
+            post_as(f.addr, "owner", "/verify/confirm", &f.fp, json!({"purpose":"contact_email","target":address,"code":code}), &[]).await;
+        assert_eq!(confirmed["verified"], true, "the code read from the mailbox verifies the destination: {confirmed}");
+        let mut state = String::new();
+        for _ in 0..50 {
+            state =
+                f.db.query_one(&format!("SELECT state FROM {}.aip_verification_deliveries ORDER BY id LIMIT 1", f.infra), &[]).await.unwrap().get(0);
+            if state == "SENT" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(state, "SENT");
+        f.server.shutdown().await.unwrap();
+    }
+
+    // A relay that is not there: the gateway cannot hand the mail over and answers 502, which is not a definite refusal, so the delivery
+    // is UNKNOWN for the operator to resolve. The caller still sees the same accepted answer.
+    let dead = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap()
+    };
+    let nobody = format!("res3-nobody-{}@example.test", std::process::id());
+    let f = fixture_with(Setup { mail_relay: Some(dead), ..verification_setup(0) }).await;
+    let started = post_as(f.addr, "owner", "/verify/start", &f.fp, json!({"purpose":"contact_email","target":nobody}), &[]).await;
+    assert_eq!(started["accepted"], true, "{started}");
+    let mut state = String::new();
+    for _ in 0..80 {
+        state = f.db.query_one(&format!("SELECT state FROM {}.aip_verification_deliveries ORDER BY id LIMIT 1", f.infra), &[]).await.unwrap().get(0);
+        if state == "UNKNOWN" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(state, "UNKNOWN", "a delivery the relay refused is not reported as sent");
+    assert!(mailpit_messages_to(&http, &nobody).await.is_empty(), "nothing reached the mailbox");
+    f.server.shutdown().await.unwrap();
 }
