@@ -174,11 +174,25 @@ jobs:
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test tenancy_http -- --test-threads=1
           cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --no-fail-fast --test principal_lease -- --test-threads=1
           cargo test -p aip-service --locked --no-fail-fast --test tenancy_cli --test rate_policy_config --test encryption_gate_matrix -- --test-threads=1
-          cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --no-fail-fast --test encrypted_sealed --test encrypted_opened --test encrypted_backup_restore --test encrypted_delete -- --test-threads=1
+          cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --no-fail-fast --test encrypted_sealed --test encrypted_opened --test encrypted_delete -- --test-threads=1
           cargo test -p aip-execution --locked --no-fail-fast --test rate_limit -- --test-threads=1
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --lib admission
           node --test product/tests/sdk-tenant.test.ts
           python3 -m unittest product.tests.python_sdk_tenant_test
+      - name: SEC-09 encrypted backup and restore with real pg_dump/pg_restore (two disposable databases)
+        if: ${{ !cancelled() }}
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get install -y postgresql-common ca-certificates
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-17
+          export PATH="/usr/lib/postgresql/17/bin:$PATH"
+          for d in aip_test_encryption_backup_src aip_test_encryption_backup_restore; do
+            psql -h 127.0.0.1 -p 5433 -U runner -d postgres -qc "CREATE DATABASE $d"
+          done
+          AIP_TEST_DATABASE_URL="host=127.0.0.1 port=5433 dbname=aip_test_encryption_backup_src user=runner" \
+            cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --test encrypted_backup_restore -- --ignored
       - name: SEC-10 secret provider (Vault), worker environment and secret redaction
         if: ${{ !cancelled() }}
         run: |
