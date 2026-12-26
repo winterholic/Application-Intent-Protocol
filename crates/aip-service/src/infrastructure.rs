@@ -578,6 +578,9 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
         relational_jobs: None,
         credential_auth: None,
         metrics_token: config.metrics.as_ref().map(|metrics| metrics_token(&metrics.token_env, lookup)).transpose()?,
+        // SEC-10 hot reload: the token and the PostgreSQL URL are read when used if the provider answers their names.
+        metrics_token_source: config.metrics.as_ref().and_then(|metrics| crate::secrets::live_source(&metrics.token_env)),
+        db_url_source: crate::secrets::live_source(&config.database_url_env),
         data_changes: Default::default(),
         otlp,
         otlp_exporter: None,

@@ -5,7 +5,7 @@ use aip_migrate::mysql_adopt;
 use aip_migrate::mysql_backend::MysqlBackend;
 use aip_migrate::mysql_driver::mysql_async::{Row, prelude::Queryable};
 use aip_migrate::mysql_driver::{MysqlDeploymentFence, MysqlDriver};
-use serde_json::{Value, json};
+use serde_json::Value;
 use spike_v1_fixture::{Form, load_str};
 use spike_v2_read::external::{Mapping, Table};
 use spike_v2_read::id_wire::IdWire;

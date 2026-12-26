@@ -2019,7 +2019,14 @@ async fn serve_request(
             return reply_with_status(&mut w, "405 Method Not Allowed", &err("WIRE.BAD_REQUEST", "GET/HEAD만"), "allow: GET, HEAD\r\n").await;
         }
         let authorization = header_values.iter().find(|(key, _)| key == "authorization").map(|(_, value)| value.as_str());
-        if !metrics::token_matches(token, authorization) {
+        let live = runtime.infrastructure.metrics_token_source.as_ref().map(|source| source());
+        // A live source that has no answer authenticates nobody: the baked value is not a fallback for a withdrawn secret.
+        let current = match &live {
+            Some(Some(value)) => Some(value.as_str()),
+            Some(None) => None,
+            None => Some(token),
+        };
+        if !current.is_some_and(|current| metrics::token_matches(current, authorization)) {
             return reply_with_status(&mut w, "401 Unauthorized", &err("WIRE.UNAUTHENTICATED", "metrics token 필요"), "www-authenticate: Bearer\r\n")
                 .await;
         }

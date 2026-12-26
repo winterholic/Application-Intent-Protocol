@@ -288,3 +288,103 @@ async fn denied_missing_and_malformed_secrets_have_their_own_codes_and_leave_not
     let plain_remote = check(&config(&env, "http://vault.example.com:8200", mapped(), json!({}))).await.unwrap_err();
     assert_eq!(plain_remote["code"], "BAD_CONFIG", "a non-loopback provider must use https: {plain_remote}");
 }
+
+async fn scrape(port: u16, token: &str) -> u16 {
+    use tokio::io::AsyncReadExt;
+    let Ok(Ok(mut stream)) = tokio::time::timeout(std::time::Duration::from_secs(2), TcpStream::connect(("127.0.0.1", port))).await else {
+        return 0;
+    };
+    let request = format!("GET /metrics HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer {token}\r\nconnection: close\r\n\r\n");
+    if stream.write_all(request.as_bytes()).await.is_err() {
+        return 0;
+    }
+    let mut reply = Vec::new();
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(3), stream.read_to_end(&mut reply)).await;
+    let text = String::from_utf8_lossy(&reply);
+    text.split_whitespace().nth(1).and_then(|status| status.parse().ok()).unwrap_or(0)
+}
+
+async fn eventually(what: &str, within: std::time::Duration, mut check: impl AsyncFnMut() -> bool) {
+    let started = std::time::Instant::now();
+    while started.elapsed() < within {
+        if check().await {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    panic!("not within {within:?}: {what}");
+}
+
+const METRICS_NAME: &str = "AIP_SECGAP_METRICS_TOKEN";
+
+#[tokio::test]
+#[ignore = "needs a Vault-compatible server: AIP_TEST_VAULT_ADDR and AIP_TEST_VAULT_TOKEN"]
+async fn a_serving_process_picks_up_a_rotated_secret_without_a_restart_and_fails_closed_after_the_grace() {
+    use std::time::Duration;
+    let _serial = SERIAL.lock().await;
+    let env = env();
+    let upstream: SocketAddr = vault_addr().trim_start_matches("http://").parse().unwrap();
+    let (first, second, third) = ("a".repeat(40), "b".repeat(40), "c".repeat(40));
+    put("aip/secgap/database", json!({"url": DB})).await;
+    put("aip/secgap/metrics", json!({"token": first})).await;
+    // The provider sits behind a forwarder the test can take down.
+    let proxy = Proxy::start(upstream, None, false).await;
+    let port = {
+        let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        probe.local_addr().unwrap().port()
+    };
+    // A public key nothing signs with: the listener only needs a well-formed key set to start.
+    std::fs::write(
+        env.dir.join("jwks.json"),
+        json!({"keys": [{"kty": "RSA", "kid": "k", "alg": "RS256", "use": "sig", "n": "7iuaLf1yhsECutx4jGxnTOo4HAKfaZsPmRo7GjagLFi3l4V1uJFVjF-9_4twaQujqOwVbE8OHVl7dsOt3fwMh5EvlG0KbQiHWRKeXElu0JGmpCUaKms4VVkmHqnC3RgIBgeeD9odMmVUWYDdEYvKmUF_sr_U4ljL-gXpL4uURsOk6oDCoxtFmFTZ4KIxvwH4kTdkjX8MK0A8DNDae5MS6j7cJKWcWvdSKSGWM6pKsrGc27-LK75IpdbtKwfeWGrGLwlEro4mn7vPlzGvgSBR5iX6sTL2SwKtDFh8evORv_Lhf-a5boXVuHOKY7TsFv7-dAdQ6cA_oM25roOpj09rgw", "e": "AQAB"}]}).to_string(),
+    )
+    .unwrap();
+    let mut map = mapped();
+    map[METRICS_NAME] = json!({"path": "aip/secgap/metrics", "key": "token"});
+    let service = config(&env, &proxy.url(), map, json!({"listen": format!("127.0.0.1:{port}"), "metrics": {"token_env": METRICS_NAME}}));
+    let mut document: Value = serde_json::from_str(&std::fs::read_to_string(&service).unwrap()).unwrap();
+    document["auth"]["issuer"] = json!("https://issuer.example");
+    document["secrets"]["refresh"] = json!({"interval_seconds": 1, "max_stale_seconds": 5});
+    std::fs::write(&service, document.to_string()).unwrap();
+
+    let init = aip_service::run(Command::Init { file: env.definition.clone(), config: service.clone() }).await.unwrap();
+    assert_eq!(init["ok"], true, "{init}");
+    let mut serving = {
+        let (file, config) = (env.definition.clone(), service.clone());
+        tokio::spawn(async move { aip_service::run(Command::Serve { file, config }).await })
+    };
+    eventually("the service answers with the first token", Duration::from_secs(20), async || {
+        if serving.is_finished() {
+            panic!("serve ended: {:?}", (&mut serving).await);
+        }
+        scrape(port, &first).await == 200
+    })
+    .await;
+    assert_eq!(scrape(port, &second).await, 401, "a token the provider does not hold is refused");
+
+    // Rotation: a new version in the provider, no restart. The next refresh replaces the token atomically.
+    put("aip/secgap/metrics", json!({"token": second})).await;
+    eventually("the rotated token is accepted", Duration::from_secs(8), async || scrape(port, &second).await == 200).await;
+    assert_eq!(scrape(port, &first).await, 401, "the superseded token stops working once the new version is read");
+
+    // Provider outage: the last good value keeps answering inside the grace.
+    let down_at = std::time::Instant::now();
+    let port_of_proxy = proxy.stop().await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(scrape(port, &second).await, 200, "inside max_stale_seconds the last good value still answers");
+    // ...and past it the name has no value at all: closed, not open, and the environment is not consulted.
+    eventually("closed after the grace", Duration::from_secs(12), async || scrape(port, &second).await == 401).await;
+    assert!(down_at.elapsed() >= Duration::from_secs(4), "it must not close before the grace ran out: {:?}", down_at.elapsed());
+    // SAFETY: serialised, see `env`; the environment holds a working value that must stay unused.
+    unsafe { std::env::set_var(METRICS_NAME, &second) };
+    assert_eq!(scrape(port, &second).await, 401, "the environment is no fallback for a mapped name");
+
+    // Recovery is automatic, and a rotation made during the outage arrives with it.
+    put("aip/secgap/metrics", json!({"token": third})).await;
+    let proxy = Proxy::start(upstream, Some(port_of_proxy), false).await;
+    eventually("recovered with the version written during the outage", Duration::from_secs(10), async || scrape(port, &third).await == 200).await;
+    assert_eq!(scrape(port, &second).await, 401);
+    unsafe { std::env::remove_var(METRICS_NAME) };
+    serving.abort();
+    proxy.stop().await;
+}

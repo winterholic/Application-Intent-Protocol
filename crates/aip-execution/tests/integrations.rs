@@ -748,3 +748,134 @@ async fn an_unbounded_response_header_block_is_refused_without_hanging() {
     assert!(started.elapsed() < Duration::from_secs(2));
     server.join().unwrap();
 }
+
+/// A source whose answer the test changes between calls.
+fn switch(initial: Option<&str>) -> (std::sync::Arc<std::sync::Mutex<Option<String>>>, aip_execution::integrations::SecretSource) {
+    let cell = std::sync::Arc::new(std::sync::Mutex::new(initial.map(str::to_owned)));
+    let reader = cell.clone();
+    (cell, std::sync::Arc::new(move || reader.lock().unwrap().clone()))
+}
+
+#[tokio::test]
+async fn a_rotated_secret_header_applies_to_the_next_call_and_a_missing_one_sends_nothing() {
+    use aip_execution::integrations::{EndpointSecretSources, Error};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let request = read_request(&mut stream);
+            let key = request.lines().find(|line| line.to_ascii_lowercase().starts_with("x-api-key:")).unwrap_or("").to_owned();
+            log.lock().unwrap().push(key);
+            let body = br#"{"ok":true}"#;
+            let _ =
+                write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = stream.write_all(body);
+        }
+    });
+    let (cell, source) = switch(Some("rotated-v1"));
+    let broker = Broker::new(vec![config(format!("http://{address}/t"), vec![address], true)])
+        .unwrap()
+        .with_secret_sources(vec![("crm.createTicket".into(), EndpointSecretSources { header: Some(source), ..Default::default() })])
+        .unwrap();
+    let fingerprint = broker.fingerprint().to_owned();
+    broker.call("crm.createTicket", &json!({})).await.unwrap();
+    *cell.lock().unwrap() = Some("rotated-v2".into());
+    broker.call("crm.createTicket", &json!({})).await.unwrap();
+    assert_eq!(*seen.lock().unwrap(), ["x-api-key: rotated-v1", "x-api-key: rotated-v2"], "the baked value is no longer sent");
+    assert_eq!(broker.fingerprint(), fingerprint, "a rotation does not change what the endpoint means");
+
+    // A withdrawn secret, an empty one and an oversized one all stop the call before anything leaves the process.
+    for bad in [None, Some(""), Some(&*"x".repeat(8193)), Some("line\nbreak")] {
+        *cell.lock().unwrap() = bad.map(str::to_owned);
+        assert_eq!(broker.call("crm.createTicket", &json!({})).await, Err(Error::NotSent), "{bad:?}");
+    }
+    assert_eq!(seen.lock().unwrap().len(), 2, "nothing was sent while the secret was unavailable");
+    *cell.lock().unwrap() = Some("rotated-v3".into());
+    broker.call("crm.createTicket", &json!({})).await.unwrap();
+    assert_eq!(seen.lock().unwrap().last().unwrap(), "x-api-key: rotated-v3", "recovery needs nothing but a value");
+
+    // A source can only be bound to a secret the endpoint has, and only on a known endpoint.
+    let (_, source) = switch(Some("x"));
+    let none = Broker::new(vec![query_config(format!("http://{address}/q"), address, &["q"], None)]).unwrap();
+    assert!(
+        none.with_secret_sources(vec![("crm.createTicket".into(), EndpointSecretSources { header: Some(source.clone()), ..Default::default() })])
+            .is_err()
+    );
+    let unknown = Broker::new(vec![config(format!("http://{address}/t"), vec![address], true)]).unwrap();
+    assert!(unknown.with_secret_sources(vec![("nope".into(), EndpointSecretSources { header: Some(source), ..Default::default() })]).is_err());
+}
+
+#[tokio::test]
+async fn a_rotated_query_secret_and_oauth_client_secret_apply_to_the_next_request() {
+    use aip_execution::integrations::{EndpointSecretSources, Error, OAuthConfig};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let log = requests.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let request = read_request(&mut stream);
+            let body =
+                if request.starts_with("POST /token") { r#"{"access_token":"tok","token_type":"Bearer","expires_in":1}"# } else { r#"{"ok":true}"# };
+            log.lock().unwrap().push(request.lines().next().unwrap_or("").to_owned() + "\n" + request.rsplit("\r\n\r\n").next().unwrap_or(""));
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    // Query secret.
+    let (cell, source) = switch(Some("key-v1"));
+    let broker = Broker::new(vec![query_config(format!("http://{address}/q"), address, &["q"], Some(("key", "baked-key")))])
+        .unwrap()
+        .with_secret_sources(vec![("crm.createTicket".into(), EndpointSecretSources { query: Some(source), ..Default::default() })])
+        .unwrap();
+    broker.call("crm.createTicket", &json!({"q": "a"})).await.unwrap();
+    *cell.lock().unwrap() = Some("key-v2".into());
+    broker.call("crm.createTicket", &json!({"q": "a"})).await.unwrap();
+    *cell.lock().unwrap() = None;
+    assert_eq!(broker.call("crm.createTicket", &json!({"q": "a"})).await, Err(Error::NotSent));
+    {
+        let seen = requests.lock().unwrap();
+        assert!(seen[0].contains("key=key-v1") && seen[1].contains("key=key-v2"), "{seen:?}");
+        assert!(seen.iter().all(|request| !request.contains("baked-key")) && seen.len() == 2, "{seen:?}");
+        drop(seen);
+    }
+    requests.lock().unwrap().clear();
+
+    // OAuth client secret: the token that expires after one second is re-issued with the secret current at that moment.
+    let mut endpoint = config(format!("http://127.0.0.1:{}/api", address.port()), vec![address], true);
+    endpoint.secret_header = None;
+    endpoint.oauth = Some(OAuthConfig {
+        token_url: format!("http://127.0.0.1:{}/token", address.port()),
+        resolved: vec![address],
+        client_id: "client-a".into(),
+        client_secret: "baked-secret".into(),
+        scope: None,
+        basic_auth: false,
+    });
+    let (cell, source) = switch(Some("client-secret-v1"));
+    let broker = Broker::new(vec![endpoint])
+        .unwrap()
+        .with_secret_sources(vec![("crm.createTicket".into(), EndpointSecretSources { oauth_client_secret: Some(source), ..Default::default() })])
+        .unwrap();
+    broker.call("crm.createTicket", &json!({})).await.unwrap();
+    *cell.lock().unwrap() = Some("client-secret-v2".into());
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    broker.call("crm.createTicket", &json!({})).await.unwrap();
+    let tokens: Vec<String> = requests.lock().unwrap().iter().filter(|request| request.starts_with("POST /token")).cloned().collect();
+    assert_eq!(tokens.len(), 2, "{tokens:?}");
+    assert!(tokens[0].contains("client_secret=client-secret-v1") && tokens[1].contains("client_secret=client-secret-v2"), "{tokens:?}");
+    assert!(tokens.iter().all(|token| !token.contains("baked-secret")), "{tokens:?}");
+    // No secret, no token request, nothing sent.
+    *cell.lock().unwrap() = None;
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    let before = requests.lock().unwrap().len();
+    assert_eq!(broker.call("crm.createTicket", &json!({})).await, Err(Error::TokenUnavailable));
+    assert_eq!(requests.lock().unwrap().len(), before);
+}

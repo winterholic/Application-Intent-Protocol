@@ -81,8 +81,12 @@ struct IdleConnection {
     connection: OwnedConnection,
 }
 
+/// Supplies the connection URL at the moment a new connection is opened (SEC-10 hot reload). `None` fails the connect.
+pub type UrlSource = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+
 struct PoolInner {
     url: Arc<str>,
+    url_source: Option<UrlSource>,
     options: PoolOptions,
     checkouts: Arc<Semaphore>,
     idle: Mutex<VecDeque<IdleConnection>>,
@@ -97,11 +101,34 @@ impl ConnectionPool {
         let options = options.validate().map_err(|_| PoolError::InvalidOptions)?;
         Ok(Self(Arc::new(PoolInner {
             url: url.into(),
+            url_source: None,
             options,
             checkouts: Arc::new(Semaphore::new(options.max_size)),
             idle: Mutex::new(VecDeque::new()),
             closed: AtomicBool::new(false),
         })))
+    }
+
+    /// A pool whose new connections use the URL `source` answers at that moment, so a rotated database credential applies to every
+    /// connection opened after the rotation without a restart. Connections already open keep working until they are recycled by the
+    /// idle timeout. A source that has no value fails the connect (fail closed) instead of reusing a stale URL.
+    pub fn with_url_source(url: impl Into<Arc<str>>, options: PoolOptions, source: UrlSource) -> Result<Self, PoolError> {
+        let options = options.validate().map_err(|_| PoolError::InvalidOptions)?;
+        Ok(Self(Arc::new(PoolInner {
+            url: url.into(),
+            url_source: Some(source),
+            options,
+            checkouts: Arc::new(Semaphore::new(options.max_size)),
+            idle: Mutex::new(VecDeque::new()),
+            closed: AtomicBool::new(false),
+        })))
+    }
+
+    fn connect_url(&self) -> Result<String, PoolError> {
+        match &self.0.url_source {
+            Some(source) => source().filter(|url| !url.trim().is_empty()).ok_or(PoolError::Connect),
+            None => Ok(self.0.url.to_string()),
+        }
     }
 
     pub async fn acquire(&self) -> Result<PooledConnection, PoolError> {
@@ -160,7 +187,8 @@ impl ConnectionPool {
         }
 
         self.check_checkout_deadline(deadline)?;
-        let connection = tokio::time::timeout_at(deadline, spike_v2_read::connect_owned_with_url(&self.0.url))
+        let url = self.connect_url()?;
+        let connection = tokio::time::timeout_at(deadline, spike_v2_read::connect_owned_with_url(&url))
             .await
             .map_err(|_| PoolError::Timeout)?
             .map_err(|_| PoolError::Connect)?;
@@ -385,6 +413,30 @@ mod tests {
     async fn warm(pool: &ConnectionPool) {
         let connection = spike_v2_read::connect_owned_with_url(&pool.0.url).await.unwrap();
         pool.0.idle.lock().unwrap().push_back(IdleConnection { since: Instant::now(), connection });
+    }
+
+    #[tokio::test]
+    async fn new_connections_use_the_url_the_source_answers_at_that_moment_and_no_answer_closes_the_pool() {
+        let answer = Arc::new(Mutex::new(Some("host=127.0.0.1 port=1 dbname=withdrawn user=nobody connect_timeout=1".to_owned())));
+        let reader = answer.clone();
+        let pool = ConnectionPool::with_url_source(
+            "host=127.0.0.1 port=1 dbname=baked user=nobody connect_timeout=1",
+            PoolOptions { max_size: 2, ..PoolOptions::default() },
+            Arc::new(move || reader.lock().unwrap().clone()),
+        )
+        .unwrap();
+        // The baked URL and the first answer are both unusable; only a later answer works, so the success proves the source is read
+        // when a connection is opened and not once at construction.
+        assert!(matches!(pool.acquire().await, Err(PoolError::Connect)));
+        *answer.lock().unwrap() = Some(aip_test_support::test_database_url!().to_owned());
+        let first = pool.acquire().await.unwrap();
+        assert_eq!(first.query_one("SELECT 1", &[]).await.unwrap().get::<_, i32>(0), 1);
+        first.release().await.unwrap();
+        // A source with no value (the secret was withdrawn) opens nothing new, and does not fall back to the baked URL.
+        *answer.lock().unwrap() = None;
+        let reused = pool.acquire().await.expect("the idle connection opened before the withdrawal is still usable");
+        assert!(matches!(pool.acquire().await, Err(PoolError::Connect)), "a second lease needs a new connection, which needs a URL");
+        reused.release().await.unwrap();
     }
 
     #[tokio::test]

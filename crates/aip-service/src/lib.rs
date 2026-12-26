@@ -1875,6 +1875,20 @@ async fn build_broker_with_webhooks(
     let broker = broker.with_webhooks(senders).map_err(|_| {
         error("WEBHOOK_CONFIG", "발신 webhook 설정 검증 실패: name은 외부 연동과 겹치지 않는 1~128자, 서명 secret은 16바이트 이상, timeout_ms는 1~30000, max_request_bytes는 1~1048576이어야 함")
     })?;
+    // SEC-10 hot reload: a secret the provider answers is read when a request is made, so a rotation applies without a restart.
+    let live = configs
+        .iter()
+        .filter_map(|config| {
+            let sources = aip_execution::integrations::EndpointSecretSources {
+                header: config.secret_header_env.as_ref().and_then(|secret| secrets::live_source(&secret.env)),
+                query: config.secret_query_env.as_ref().and_then(|secret| secrets::live_source(&secret.env)),
+                oauth_client_secret: config.oauth2.as_ref().and_then(|oauth| secrets::live_source(&oauth.client_secret_env)),
+            };
+            (sources.header.is_some() || sources.query.is_some() || sources.oauth_client_secret.is_some()).then(|| (config.name.clone(), sources))
+        })
+        .collect::<Vec<_>>();
+    let broker =
+        broker.with_secret_sources(live).map_err(|_| error("INTEGRATION_CONFIG", "외부 연동 설정 검증 실패: secret 갱신 소스를 연결하지 못함"))?;
     let broker = Arc::new(broker);
     // One periodic re-resolution per hostname endpoint. The system resolver's answers pass the same vetting as startup.
     let resolver: Arc<dyn aip_execution::integrations::Resolver> = Arc::new(aip_execution::integrations::SystemResolver);

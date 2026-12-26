@@ -297,8 +297,11 @@ pub(crate) async fn listen_with_fingerprint(
         }
     }
     if runtime.db_pool.is_none() && runtime.infrastructure.relational.is_none() {
-        let pool = crate::pool::ConnectionPool::new(runtime.db_url.clone(), runtime.infrastructure.db_pool)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid database pool options"))?;
+        let pool = match runtime.infrastructure.db_url_source.clone() {
+            Some(source) => crate::pool::ConnectionPool::with_url_source(runtime.db_url.clone(), runtime.infrastructure.db_pool, source),
+            None => crate::pool::ConnectionPool::new(runtime.db_url.clone(), runtime.infrastructure.db_pool),
+        }
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid database pool options"))?;
         runtime.db_pool = Some(Arc::new(pool));
     }
     if let (Some(authenticator), Some(pool)) = (&runtime.authenticator, &runtime.db_pool) {

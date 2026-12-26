@@ -10,6 +10,12 @@
 //! with a stable code, never with the value of the same name in the environment (fail closed). Rotation is a new version in the
 //! provider followed by a restart of the service, and `aip service secrets check` shows which version each name resolves to
 //! without printing a value. Design: plan-docs/decisions/SEC-10-secret-provider-2026-12-26-claude.md.
+//!
+//! Hot reload (`secrets.refresh`, opt in): `serve` re-reads the whole mapped set every `interval_seconds` and replaces the resolved
+//! set atomically only when every name answered. A failed refresh keeps the last good values for at most `max_stale_seconds`
+//! after the last success; after that every mapped name has no value at all (never the environment's), so each consumer that reads
+//! at use time fails closed. Which consumers read at use time is listed in the decision file
+//! plan-docs/decisions/SEC-10-hot-reload-2026-12-26-claude.md; the others keep the value they were built with until a restart.
 use super::{Command, error};
 use aip_execution::secret_provider::{SecretError, SecretRef, VaultConfig};
 use serde::Deserialize;
@@ -17,7 +23,8 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 
 #[derive(Clone, Debug, Deserialize)]
@@ -26,6 +33,31 @@ pub struct SecretsConfig {
     pub provider: ProviderConfig,
     /// Environment-variable names the provider answers, and where each value is stored.
     pub map: BTreeMap<String, SecretRef>,
+    /// Hot reload while serving. Absent: values are read once and rotation needs a restart.
+    #[serde(default)]
+    pub refresh: Option<RefreshConfig>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RefreshConfig {
+    /// How often the mapped set is re-read, 1..=3600 seconds.
+    pub interval_seconds: u64,
+    /// How long the last good values stay usable after the last successful read, from `interval_seconds` to 86400. Past it every
+    /// mapped name resolves to nothing until a read succeeds again.
+    pub max_stale_seconds: u64,
+}
+
+impl RefreshConfig {
+    fn validate(&self) -> Result<(), String> {
+        if !(1..=3600).contains(&self.interval_seconds) {
+            return Err("secrets.refresh.interval_seconds must be 1..=3600".into());
+        }
+        if self.max_stale_seconds < self.interval_seconds || self.max_stale_seconds > 86_400 {
+            return Err("secrets.refresh.max_stale_seconds must be at least interval_seconds and at most 86400".into());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -92,6 +124,9 @@ impl SecretsConfig {
             (None, Some(_)) => {}
             _ => return Err("secrets.provider needs exactly one of token_env and token_file".into()),
         }
+        if let Some(refresh) = &self.refresh {
+            refresh.validate()?;
+        }
         self.vault().validate()
     }
 
@@ -127,18 +162,65 @@ impl SecretsConfig {
 struct Resolved {
     values: HashMap<String, String>,
     versions: BTreeMap<String, u64>,
+    /// When the whole set last resolved successfully.
+    fetched: Instant,
+    /// Set when hot reload is on: the values stop answering this long after `fetched`.
+    max_stale: Option<Duration>,
+}
+
+impl Resolved {
+    fn expired(&self, now: Instant) -> bool {
+        self.max_stale.is_some_and(|limit| now.saturating_duration_since(self.fetched) > limit)
+    }
 }
 
 static RESOLVED: Mutex<Option<Resolved>> = Mutex::new(None);
 
-/// The value of a configured secret name: the provider's when the name is mapped, otherwise the process environment.
+/// The value of a configured secret name: the provider's when the name is mapped, otherwise the process environment. A mapped name
+/// whose last good value outlived `max_stale_seconds` has no value: the environment is never a fallback for a mapped name.
 pub(crate) fn var(name: &str) -> Result<String, std::env::VarError> {
     if let Some(resolved) = RESOLVED.lock().ok().as_deref().and_then(Option::as_ref)
         && let Some(value) = resolved.values.get(name)
     {
-        return Ok(value.clone());
+        return if resolved.expired(Instant::now()) { Err(std::env::VarError::NotPresent) } else { Ok(value.clone()) };
     }
     std::env::var(name)
+}
+
+/// Whether the name is answered by the provider (so its value can change while serving when hot reload is on).
+pub(crate) fn is_live(name: &str) -> bool {
+    RESOLVED
+        .lock()
+        .ok()
+        .as_deref()
+        .and_then(Option::as_ref)
+        .is_some_and(|resolved| resolved.max_stale.is_some() && resolved.values.contains_key(name))
+}
+
+/// A use-time reader of one secret name, for consumers that outlive a rotation. `None` when the name is not live, so a consumer keeps
+/// the value it was built with unless hot reload is on and the provider answers this name.
+pub(crate) fn live_source(name: &str) -> Option<Arc<dyn Fn() -> Option<String> + Send + Sync>> {
+    if !is_live(name) {
+        return None;
+    }
+    let name = name.to_owned();
+    Some(Arc::new(move || var(&name).ok()))
+}
+
+/// What the refresh loop did last, for `/metrics`-less diagnostics and tests.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RefreshStats {
+    pub successes: u64,
+    pub failures: u64,
+    pub changed: u64,
+}
+
+static STATS: Mutex<RefreshStats> = Mutex::new(RefreshStats { successes: 0, failures: 0, changed: 0 });
+static REFRESHER: Mutex<Option<tokio::task::JoinHandle<()>>> = Mutex::new(None);
+
+#[allow(dead_code)]
+pub(crate) fn refresh_stats() -> RefreshStats {
+    STATS.lock().map(|stats| *stats).unwrap_or_default()
 }
 
 fn provider_failure(error_kind: SecretError, name: &str) -> Value {
@@ -154,9 +236,8 @@ fn provider_failure(error_kind: SecretError, name: &str) -> Value {
     value
 }
 
-/// Resolves every mapped name once and replaces the resolved set only when all of them succeeded.
-pub(crate) async fn install(config: &SecretsConfig) -> Result<(), Value> {
-    config.validate().map_err(|why| error("BAD_CONFIG", &format!("secrets 설정 오류: {why}")))?;
+/// One read of the whole mapped set; nothing is installed here.
+async fn fetch_all(config: &SecretsConfig) -> Result<(HashMap<String, String>, BTreeMap<String, u64>), Value> {
     let token = config.token()?;
     let vault = config.vault();
     let mut tasks = tokio::task::JoinSet::new();
@@ -179,15 +260,83 @@ pub(crate) async fn install(config: &SecretsConfig) -> Result<(), Value> {
             Err(_) => {}
         }
     }
-    if let Some((name, kind)) = failure {
-        *RESOLVED.lock().map_err(|_| error("SECRET_PROVIDER_UNAVAILABLE", "내부 상태 오류"))? = None;
-        return Err(provider_failure(kind, &name));
+    match failure {
+        Some((name, kind)) => Err(provider_failure(kind, &name)),
+        None => Ok((values, versions)),
     }
-    *RESOLVED.lock().map_err(|_| error("SECRET_PROVIDER_UNAVAILABLE", "내부 상태 오류"))? = Some(Resolved { values, versions });
-    Ok(())
+}
+
+/// Resolves every mapped name once and replaces the resolved set only when all of them succeeded.
+///
+/// `serving` is true only for `serve`: hot reload (and with it the staleness limit) belongs to a long-running listener, never to a
+/// one-shot command that resolves once and exits.
+pub(crate) async fn install(config: &SecretsConfig, serving: bool) -> Result<(), Value> {
+    config.validate().map_err(|why| error("BAD_CONFIG", &format!("secrets 설정 오류: {why}")))?;
+    stop_refresher();
+    match fetch_all(config).await {
+        Ok((values, versions)) => {
+            let max_stale = config.refresh.filter(|_| serving).map(|refresh| Duration::from_secs(refresh.max_stale_seconds));
+            *RESOLVED.lock().map_err(|_| error("SECRET_PROVIDER_UNAVAILABLE", "내부 상태 오류"))? =
+                Some(Resolved { values, versions, fetched: Instant::now(), max_stale });
+            Ok(())
+        }
+        Err(failure) => {
+            *RESOLVED.lock().map_err(|_| error("SECRET_PROVIDER_UNAVAILABLE", "내부 상태 오류"))? = None;
+            Err(failure)
+        }
+    }
+}
+
+/// Starts the bounded refresh loop of a serving process. A refresh that fails leaves the last good set in place, and the set stops
+/// answering `max_stale_seconds` after its last success (see [`Resolved::expired`]); a refresh that succeeds replaces the whole set at
+/// once, so a consumer never sees a mix of old and new values of one read.
+pub(crate) fn start_refresh(config: &SecretsConfig) {
+    let Some(refresh) = config.refresh else { return };
+    stop_refresher();
+    let config = config.clone();
+    let handle = tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(Duration::from_secs(refresh.interval_seconds));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        ticker.tick().await; // the first tick is immediate; install() just read the set
+        loop {
+            ticker.tick().await;
+            // A hung provider must not stall the loop past the next interval.
+            let outcome = tokio::time::timeout(Duration::from_secs(refresh.interval_seconds.max(1) + 5), fetch_all(&config)).await;
+            let mut stats = STATS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            match outcome {
+                Ok(Ok((values, versions))) => {
+                    stats.successes += 1;
+                    if let Ok(mut resolved) = RESOLVED.lock() {
+                        if resolved.as_ref().is_none_or(|current| current.versions != versions) {
+                            stats.changed += 1;
+                        }
+                        *resolved = Some(Resolved {
+                            values,
+                            versions,
+                            fetched: Instant::now(),
+                            max_stale: Some(Duration::from_secs(refresh.max_stale_seconds)),
+                        });
+                    }
+                }
+                Ok(Err(_)) | Err(_) => stats.failures += 1,
+            }
+        }
+    });
+    if let Ok(mut slot) = REFRESHER.lock() {
+        *slot = Some(handle);
+    }
+}
+
+fn stop_refresher() {
+    if let Ok(mut slot) = REFRESHER.lock()
+        && let Some(handle) = slot.take()
+    {
+        handle.abort();
+    }
 }
 
 fn clear() {
+    stop_refresher();
     if let Ok(mut resolved) = RESOLVED.lock() {
         *resolved = None;
     }
@@ -242,7 +391,12 @@ pub(crate) async fn prepare(command: &Command) -> Result<(), Value> {
         Some(section) => {
             let config: SecretsConfig =
                 serde_json::from_value(section.clone()).map_err(|e| super::json_error("BAD_CONFIG", "secrets 설정 형식 오류", &e))?;
-            install(&config).await
+            let serving = matches!(command, Command::Serve { .. });
+            install(&config, serving).await?;
+            if serving {
+                start_refresh(&config);
+            }
+            Ok(())
         }
     }
 }
@@ -254,14 +408,22 @@ pub(crate) fn report(config: &super::Config) -> Result<Value, Value> {
     }
     let resolved = RESOLVED.lock().map_err(|_| error("SECRET_PROVIDER_UNAVAILABLE", "내부 상태 오류"))?;
     let resolved = resolved.as_ref().ok_or_else(|| error("SECRET_PROVIDER_UNAVAILABLE", "해석된 secret이 없음"))?;
+    let hot_reload = config
+        .secrets
+        .as_ref()
+        .and_then(|secrets| secrets.refresh)
+        .map(|refresh| json!({"interval_seconds": refresh.interval_seconds, "max_stale_seconds": refresh.max_stale_seconds}));
     Ok(
-        json!({"ok":true,"provider":"vault","secrets":resolved.versions.iter().map(|(name, version)| (name.clone(), json!({"version": version}))).collect::<serde_json::Map<_, _>>()}),
+        json!({"ok":true,"provider":"vault","hot_reload":hot_reload,"secrets":resolved.versions.iter().map(|(name, version)| (name.clone(), json!({"version": version}))).collect::<serde_json::Map<_, _>>()}),
     )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The resolved set is process-wide; tests that install one take turns.
+    static TURN: Mutex<()> = Mutex::new(());
 
     fn config(extra: Value) -> Result<SecretsConfig, serde_json::Error> {
         let mut base = json!({
@@ -295,6 +457,7 @@ mod tests {
 
     #[test]
     fn mapped_names_come_from_the_provider_and_everything_else_from_the_environment() {
+        let _turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         // SAFETY: the only test of this binary that touches these two variables.
         unsafe {
             std::env::set_var("AIP_SECRETS_UNIT_MAPPED", "from-the-environment");
@@ -302,12 +465,52 @@ mod tests {
         }
         let mut values = HashMap::new();
         values.insert("AIP_SECRETS_UNIT_MAPPED".to_owned(), "from-the-provider".to_owned());
-        *RESOLVED.lock().unwrap() = Some(Resolved { values, versions: BTreeMap::new() });
+        *RESOLVED.lock().unwrap() = Some(Resolved { values, versions: BTreeMap::new(), fetched: Instant::now(), max_stale: None });
         assert_eq!(var("AIP_SECRETS_UNIT_MAPPED").unwrap(), "from-the-provider");
         assert_eq!(var("AIP_SECRETS_UNIT_PLAIN").unwrap(), "plain");
         assert!(var("AIP_SECRETS_UNIT_ABSENT").is_err());
         clear();
         assert_eq!(var("AIP_SECRETS_UNIT_MAPPED").unwrap(), "from-the-environment");
+    }
+
+    #[test]
+    fn the_refresh_declaration_is_bounded_and_a_stale_set_answers_nothing() {
+        let valid =
+            |interval: u64, stale: u64| config(json!({"refresh": {"interval_seconds": interval, "max_stale_seconds": stale}})).unwrap().validate();
+        assert!(valid(30, 300).is_ok() && valid(1, 1).is_ok() && valid(3600, 86_400).is_ok());
+        for (interval, stale, why) in [
+            (0, 10, "no interval"),
+            (3601, 4000, "interval past an hour"),
+            (30, 29, "grace shorter than the interval"),
+            (30, 86_401, "grace past a day"),
+        ] {
+            assert!(valid(interval, stale).is_err(), "{why}");
+        }
+        assert!(config(json!({"refresh": {"interval_seconds": 5}})).is_err(), "the grace must be explicit");
+        assert!(config(json!({"refresh": {"interval_seconds": 5, "max_stale_seconds": 9, "x": 1}})).is_err());
+
+        let started = Instant::now();
+        let set = |max_stale| Resolved { values: HashMap::new(), versions: BTreeMap::new(), fetched: started, max_stale };
+        let hot = set(Some(Duration::from_secs(10)));
+        assert!(!hot.expired(started) && !hot.expired(started + Duration::from_secs(10)));
+        assert!(hot.expired(started + Duration::from_secs(11)), "one tick past the grace the set is closed");
+        assert!(!set(None).expired(started + Duration::from_secs(10_000)), "without hot reload a value never goes stale");
+    }
+
+    #[test]
+    fn an_expired_mapped_name_is_closed_not_read_from_the_environment() {
+        let _turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        // SAFETY: the only test of this binary that touches this variable.
+        unsafe { std::env::set_var("AIP_SECRETS_UNIT_EXPIRED", "from-the-environment") };
+        let mut values = HashMap::new();
+        values.insert("AIP_SECRETS_UNIT_EXPIRED".to_owned(), "from-the-provider".to_owned());
+        let long_ago = Instant::now().checked_sub(Duration::from_secs(120)).unwrap();
+        *RESOLVED.lock().unwrap() = Some(Resolved { values, versions: BTreeMap::new(), fetched: long_ago, max_stale: Some(Duration::from_secs(60)) });
+        assert!(var("AIP_SECRETS_UNIT_EXPIRED").is_err(), "a withdrawn mapped name has no value at all");
+        assert!(live_source("AIP_SECRETS_UNIT_EXPIRED").is_some_and(|source| source().is_none()));
+        assert!(live_source("AIP_SECRETS_UNIT_OTHER").is_none(), "an unmapped name is never live");
+        clear();
+        assert_eq!(var("AIP_SECRETS_UNIT_EXPIRED").unwrap(), "from-the-environment");
     }
 
     #[test]

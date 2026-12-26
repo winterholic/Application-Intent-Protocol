@@ -28,6 +28,9 @@ pub fn rate_limit_ddl(meta_schema: &str) -> String {
     )
 }
 
+/// `(head, bucket_ms, counts, used)` as stored; the first three are NULL on a row written before the sliding window.
+type StoredRow = (Option<i64>, Option<i64>, Option<String>, i64);
+
 #[derive(Clone)]
 pub struct MysqlRateStore {
     driver: MysqlDriver,
@@ -104,7 +107,7 @@ impl MysqlRateStore {
                 .await
                 .map_err(unavailable)?
                 .ok_or("rate storage unavailable")?;
-            let row: Option<(Option<i64>, Option<i64>, Option<String>, i64)> = tx
+            let row: Option<StoredRow> = tx
                 .exec_first(
                     format!("SELECT head,bucket_ms,counts,CAST(ROUND(UNIX_TIMESTAMP(reset_at)*1000) AS SIGNED) FROM {} WHERE scope=?", self.table),
                     (scope,),

@@ -194,6 +194,11 @@ pub struct Infrastructure {
     pub user_oauth: Option<Arc<aip_execution::user_oauth::UserOAuth>>,
     /// Bearer token for `GET /metrics`. Without one the path is not served.
     pub metrics_token: Option<String>,
+    /// Live source of the metrics token (SEC-10): when set it is read per request and replaces `metrics_token`'s value; a source with
+    /// no answer refuses the request.
+    pub metrics_token_source: Option<Arc<dyn Fn() -> Option<String> + Send + Sync>>,
+    /// Live source of the PostgreSQL URL (SEC-10): new pool connections use its current answer.
+    pub db_url_source: Option<crate::pool::UrlSource>,
     /// Wakes data subscriptions after a commit; see [`DataChanges`].
     pub data_changes: DataChanges,
     pub otlp: Option<crate::otlp::OtlpConfig>,
@@ -251,6 +256,8 @@ impl Default for Infrastructure {
             file_policies: Default::default(),
             user_oauth: None,
             metrics_token: None,
+            metrics_token_source: None,
+            db_url_source: None,
             data_changes: DataChanges::default(),
             otlp: None,
             otlp_exporter: None,

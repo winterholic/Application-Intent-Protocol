@@ -212,6 +212,8 @@ jobs:
           cargo test -p aip-execution --locked --no-fail-fast --lib secret_provider
           cargo test -p aip-service --locked --no-fail-fast --lib secrets
           cargo test -p aip-service --locked --no-fail-fast --test secrets_vault -- --ignored --test-threads=1
+          cargo test -p aip-execution --locked --no-fail-fast --test integrations rotated
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --lib new_connections_use_the_url_the_source_answers
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test tenancy_http a_worker_sees_only -- --test-threads=1
       - name: Run extension capability, shared-module and failure-shape tests under Bubblewrap
         if: ${{ !cancelled() }}

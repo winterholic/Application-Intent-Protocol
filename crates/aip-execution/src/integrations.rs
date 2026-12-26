@@ -126,7 +126,21 @@ impl std::fmt::Debug for OAuthConfig {
     }
 }
 
+/// A secret read at the moment of use (SEC-10 hot reload): `None` means the value is unavailable right now and the call must fail
+/// before anything is sent, never that a stale or default value may be used.
+pub type SecretSource = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+
+/// Live sources of the secrets an endpoint was built with. A source replaces the value baked into `EndpointConfig` for every request
+/// (and for every new OAuth token request) made after it answers; the baked value stays what the fingerprint was computed from.
+#[derive(Clone, Default)]
+pub struct EndpointSecretSources {
+    pub header: Option<SecretSource>,
+    pub query: Option<SecretSource>,
+    pub oauth_client_secret: Option<SecretSource>,
+}
+
 struct OAuthClient {
+    secret_source: Option<SecretSource>,
     config: OAuthConfig,
     token_url: Url,
     client: Mutex<Pinned>,
@@ -311,6 +325,7 @@ struct Endpoint {
     breaker: Option<Breaker>,
     oauth: Option<OAuthClient>,
     query: Option<EndpointQuery>,
+    sources: Option<EndpointSecretSources>,
 }
 
 pub struct Broker {
@@ -437,6 +452,31 @@ impl Broker {
             {
                 return Err(Error::InvalidConfiguration);
             }
+        }
+        Ok(self)
+    }
+
+    /// Reads the named endpoints' secrets from live sources instead of the values baked in at build time, so a rotated secret
+    /// applies to the next request without a restart (SEC-10). A source can only be bound to a secret the endpoint declares; an
+    /// unknown endpoint or a source without its secret is a configuration error. An unavailable source fails the call before
+    /// anything is sent.
+    pub fn with_secret_sources(mut self, sources: Vec<(String, EndpointSecretSources)>) -> Result<Self, Error> {
+        for (name, bound) in sources {
+            let endpoint = match self.endpoints.get_mut(&name) {
+                Some(endpoint) => endpoint,
+                None => &mut self.streams.get_mut(&name).ok_or(Error::InvalidConfiguration)?.endpoint,
+            };
+            if bound.header.is_some() && endpoint.secret_header.is_none()
+                || bound.query.is_some() && endpoint.query.as_ref().is_none_or(|query| query.secret.is_none())
+            {
+                return Err(Error::InvalidConfiguration);
+            }
+            match (&mut endpoint.oauth, &bound.oauth_client_secret) {
+                (Some(oauth), source) => oauth.secret_source = source.clone(),
+                (None, Some(_)) => return Err(Error::InvalidConfiguration),
+                (None, None) => {}
+            }
+            endpoint.sources = Some(bound);
         }
         Ok(self)
     }
@@ -765,8 +805,11 @@ fn endpoint_request(
                     }
                     pairs.append_pair(name, &text);
                 }
-                if let Some((name, value)) = &query.secret {
-                    pairs.append_pair(name, value);
+                if let Some((name, baked)) = &query.secret {
+                    match endpoint.sources.as_ref().and_then(|sources| sources.query.as_ref()) {
+                        Some(source) => pairs.append_pair(name, &live_secret(source)?),
+                        None => pairs.append_pair(name, baked),
+                    };
                 }
             }
             client.request(endpoint.method.clone(), url).timeout(timeout)
@@ -777,8 +820,15 @@ fn endpoint_request(
             .header(CONTENT_TYPE, "application/json")
             .body(body),
     };
-    if let Some((name, value)) = &endpoint.secret_header {
-        request = request.header(name, value.clone());
+    if let Some((name, baked)) = &endpoint.secret_header {
+        match endpoint.sources.as_ref().and_then(|sources| sources.header.as_ref()) {
+            Some(source) => {
+                let mut value = HeaderValue::from_bytes(live_secret(source)?.as_bytes()).map_err(|_| Error::NotSent)?;
+                value.set_sensitive(true);
+                request = request.header(name, value);
+            }
+            None => request = request.header(name, baked.clone()),
+        }
     }
     if let Some(key) = key {
         request = request.header("Idempotency-Key", effect_key(name, key));
@@ -925,6 +975,11 @@ impl Broker {
     }
 }
 
+/// A live secret must be 1..=8192 bytes like the baked one; anything else means the call is not made (nothing was sent).
+fn live_secret(source: &SecretSource) -> Result<String, Error> {
+    source().filter(|value| !value.is_empty() && value.len() <= 8192).ok_or(Error::NotSent)
+}
+
 // Building a request never dispatches it. Do not make a local builder
 // failure look like an ambiguous provider outcome or expose a secret URL.
 fn build_outbound_request(request: reqwest::RequestBuilder) -> Result<reqwest::Request, Error> {
@@ -1050,6 +1105,7 @@ fn build_endpoint(config: EndpointConfig) -> Result<(String, Endpoint), Error> {
             // The token endpoint passes the same destination rules as the API it authorizes.
             let token_url = vet_destination(&oauth.token_url, &oauth.resolved, config.allow_loopback, config.allow_private_networks)?;
             Ok(OAuthClient {
+                secret_source: None,
                 client: Mutex::new(Pinned {
                     client: pinned_client(&token_url, &oauth.resolved, config.timeout)?,
                     addresses: sorted_distinct(oauth.resolved.clone()),
@@ -1090,6 +1146,7 @@ fn build_endpoint(config: EndpointConfig) -> Result<(String, Endpoint), Error> {
             breaker,
             oauth,
             query,
+            sources: None,
         },
     ))
 }
@@ -1198,15 +1255,20 @@ impl OAuthClient {
         }
         let client = self.client.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).client.clone();
         let mut request = client.post(self.token_url.clone()).header(ACCEPT, "application/json");
+        // A rotated client secret applies to the next token request; tokens already issued live out their own lifetime.
+        let client_secret = match &self.secret_source {
+            Some(source) => live_secret(source).map_err(|_| Error::TokenUnavailable)?,
+            None => self.config.client_secret.clone(),
+        };
         if self.config.basic_auth {
             // RFC 6749 section 2.3.1: form-encode each credential before
             // joining them with the HTTP Basic separator.
             let id: String = url::form_urlencoded::byte_serialize(self.config.client_id.as_bytes()).collect();
-            let secret: String = url::form_urlencoded::byte_serialize(self.config.client_secret.as_bytes()).collect();
+            let secret: String = url::form_urlencoded::byte_serialize(client_secret.as_bytes()).collect();
             request = request.basic_auth(id, Some(secret));
         } else {
             form.push(("client_id", &self.config.client_id));
-            form.push(("client_secret", &self.config.client_secret));
+            form.push(("client_secret", &client_secret));
         }
         let requested_at = Instant::now();
         let response = request.form(&form).send().await.map_err(|_| Error::TokenUnavailable)?;
@@ -1549,6 +1611,7 @@ mod breaker_tests {
     #[test]
     fn old_unauthorized_response_cannot_evict_a_new_token() {
         let oauth = OAuthClient {
+            secret_source: None,
             config: OAuthConfig {
                 token_url: "https://auth.example/token".into(),
                 resolved: vec!["1.1.1.1:443".parse().unwrap()],
