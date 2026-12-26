@@ -583,7 +583,6 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
         otlp_exporter: None,
         relational: None,
         rate_store: None,
-        encryption: None,
         mongo: None,
         redis: None,
         streams: Default::default(),
