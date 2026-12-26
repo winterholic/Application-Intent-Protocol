@@ -8,7 +8,7 @@
 1. **템플릿은 실행되는 앱이다.** 디렉터리 하나에 `app.aip`, `aip.app.json`, `seed.sql`, (필요하면) worker 모듈, `template.json`(제목, 요약, 기능 id, 문서 링크, 행위자, 시나리오 단계)을 둔다. 여섯 개: `private-notes`(read/create/apply/filter), `stock-ledger`(입력 있는 전이, 낙관적 동시성, 멱등 key 재생), `visit-counter`(upsert), `ranked-trades`(window), `order-compose`(compose 롤백), `order-extension`(Node 쓰기 확장과 db 보장).
 2. **문서는 생성물이다.** 템플릿 README, `product/COOKBOOK.md`, `templates.lock.json`을 같은 입력에서 만든다. 손으로 쓴 설명이 코드와 어긋날 수 없다. 읽는 쪽이 복사하는 명령(check, manifest, gen, run)도 README 안에 생성돼 있다.
 3. **오래된 예제는 세 겹으로 잡는다.** (a) 정적: 입력 해시와 실행 digest를 잠금 파일에 고정해, 의도 없는 변경과 재생성 누락을 `check`가 실패시킨다. (b) 링크: 문서 링크 대상과 기능 id를 파일 시스템과 `aip service catalog --public`의 레지스트리(DX-01)에 대조한다. (c) 동적: 단계를 실제 서버에 실행해, 컴파일은 되지만 의미가 달라진 정의(예: 재고 계산식 변경)를 잡는다. 시험은 각 경우를 변형한 사본으로 증명한다.
-4. **fresh checkout은 새 clone으로 증명한다.** `tools/fresh-checkout-walkthrough.mjs`는 현재 저장소의 커밋된 HEAD를 새로 clone하고 README의 sh 블록 명령을 문자 그대로 실행한다. PATH에는 `aip`만 심볼릭 링크로 있다. 작업 트리에만 있는 파일이나 바뀐 경로를 잡는다. verify.sh에 단계로 들어 있어 CI에서 검증 후보 커밋마다 실행된다.
+4. **fresh checkout은 새 clone으로 증명한다.** `tools/fresh-checkout-walkthrough.mjs`는 현재 저장소의 커밋된 HEAD를 새로 clone하고 README의 sh 블록 명령을 문자 그대로 실행한다. PATH에는 `aip`만 심볼릭 링크로 있다. 작업 트리에만 있는 파일이나 바뀐 경로를 잡는다. verify.sh의 Node 시험 목록(`product/tests/fresh-checkout.test.mjs`)에 들어 있어 CI가 검증 후보 커밋마다 실행한다.
 5. **커버리지는 숨기지 않는다.** 쿡북은 기능 카탈로그 id 중 템플릿이 있는 것과 없는 것을 둘 다 적는다. 없는 것은 provider, 브로커, Mongo/Redis, 모델 엔드포인트 같은 외부 기반이 필요하거나 전용 통합 시험이 있는 기능이다.
 
 ## 기각한 대안
