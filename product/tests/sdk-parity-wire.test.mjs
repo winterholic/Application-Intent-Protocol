@@ -9,7 +9,7 @@ import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
-import { connect, onBehalfOf, WriteUnsettled } from "../sdk/index.ts";
+import { connect, onBehalfOf, withTenant, WriteUnsettled } from "../sdk/index.ts";
 
 const root = resolve(import.meta.dirname, "../..");
 const fixture = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures/sdk-parity-routes.json"), "utf8").replaceAll("$FP", "a".repeat(64)));
@@ -59,7 +59,7 @@ before(async () => {
       log.push({
         route, method: req.method,
         headers: {
-          authorization: pick("authorization"), "x-aip-contract": pick("x-aip-contract"), "x-aip-on-behalf-of": pick("x-aip-on-behalf-of"),
+          authorization: pick("authorization"), "x-aip-contract": pick("x-aip-contract"), "x-aip-on-behalf-of": pick("x-aip-on-behalf-of"), "x-aip-tenant": pick("x-aip-tenant"),
           "content-type": pick("content-type")?.split(";")[0].trim(), accept: pick("accept") === "*/*" ? undefined : pick("accept"),
           // The SDK names itself ("typescript/x" or "python/x"); only the version must agree.
           "x-aip-sdk-version": pick("x-aip-sdk")?.split("/")[1],
@@ -202,6 +202,15 @@ const ts = {
     const receipt = await clientFor(n).jobs.wait(JOB, { timeoutMs: 5000, intervalMs: 10 });
     return { id: receipt.id, status: receipt.status };
   },
+  tenant: async n => {
+    const c = connect(`${base}/ts/${n}`, TOKEN, binding, withTenant("42"));
+    await c.read({ read: "Item", select: ["id"] });
+    await c.apply({ apply: "Item.archive", target: { ids: [1] } }, { key: "k-ten" });
+    await c.extension("Item.score", { n: 3 });
+    await c.operation("length", { text: "hello" });
+    await c.jobs.status(JOB);
+    return { done: true };
+  },
   delegation: async n => {
     const c = connect(`${base}/ts/${n}`, TOKEN, binding, onBehalfOf("member-42"));
     await c.read({ read: "Item", select: ["id"] });
@@ -256,6 +265,12 @@ for (const name of Object.keys(fixture.scenarios)) {
 test("every shared scenario exists on both sides", () => {
   assert.deepEqual(Object.keys(ts).sort(), Object.keys(fixture.scenarios).sort());
   assert.deepEqual(Object.keys(pyOutcome).sort(), Object.keys(fixture.scenarios).sort());
+});
+
+test("tenant: the header is sent on exactly the data routes", () => {
+  const routes = new Map(recorded.get("ts/tenant").map(call => [call.route, call.headers["x-aip-tenant"]]));
+  for (const tenanted of ["/read", "/apply", "/extension", "/operation"]) assert.equal(routes.get(tenanted), "42", tenanted);
+  for (const other of ["/session", "/jobs/status"]) assert.equal(routes.get(other), undefined, other);
 });
 
 test("delegation: the header is sent on exactly the delegated routes", () => {

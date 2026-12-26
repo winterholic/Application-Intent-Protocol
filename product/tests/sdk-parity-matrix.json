@@ -9,6 +9,11 @@
       { "file": "product/tests/python_sdk_test.py", "contains": "replace_session" } ] },
     { "id": "transport-options", "area": "session", "ts": [], "python": ["option:transport", "option:timeout"], "status": "idiom", "reason": "TypeScript takes the fetch implementation as the fourth connect argument and per-call AbortSignals; Python takes an injectable transport callable and one client timeout. Both bound the response size (32 MiB) and refuse redirects." },
     { "id": "delegation", "area": "authorization", "ts": ["export:onBehalfOf"], "python": ["option:on_behalf_of"], "status": "wire-parity", "scenarios": ["delegation"], "note": "x-aip-on-behalf-of goes to exactly /read, /apply, /extension and /jobs/enqueue in both" },
+    { "id": "tenant", "area": "authorization", "ts": ["export:withTenant"], "python": ["option:tenant"], "status": "wire-parity", "scenarios": ["tenant"], "note": "x-aip-tenant goes to exactly /read, /apply, /status, /extension and /operation in both" },
+    { "id": "declarations", "area": "contract", "ts": ["export:fetchDeclarations", "export:validateDeclarations", "export:DECLARATIONS_VERSION"], "python": ["client.declarations", "export:validate_declarations", "export:DECLARATIONS_VERSION"], "status": "tested", "proof": [
+      { "file": "product/tests/public-declarations-parity.test.mjs", "contains": "declarations" },
+      { "file": "spikes/spike-v6-transport/client/declarations.test.ts", "contains": "validateDeclarations" },
+      { "file": "product/tests/python_sdk_declarations_test.py", "contains": "declarations" } ] },
     { "id": "discovery", "area": "contract", "ts": [], "python": ["client.discover", "client.contract_fingerprint"], "status": "idiom", "reason": "TypeScript receives the contract, operation catalog and descriptors in the generated binding; the dynamic Python client may fetch /capabilities once (the single sanctioned wire difference, asserted by the wire test) and pins the fingerprint it adopts." },
     { "id": "protocol-check", "area": "contract", "ts": ["export:protocolWarning"], "python": ["export:AipProtocolWarning"], "status": "tested", "proof": [
       { "file": "product/tests/sdk-package.test.mjs", "contains": "protocolWarning(SDK_PROTOCOL)" },

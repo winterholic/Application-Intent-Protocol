@@ -141,6 +141,13 @@
         { "ok": true, "run": { "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "operation": "notify", "state": "SUCCEEDED", "attempt": 1 }, "contractFingerprint": "$FP" }
       ]
     },
+    "tenant": {
+      "/read": [{ "ok": true, "rows": [], "deps": ["Item"], "maxAgeMs": 1000, "contractFingerprint": "$FP" }],
+      "/apply": [{ "ok": true, "changed": [1], "unchanged": [], "tags": ["Item"], "contractFingerprint": "$FP" }],
+      "/extension": [{ "ok": true, "output": { "v": 3 }, "contractFingerprint": "$FP" }],
+      "/operation": [{ "ok": true, "output": { "length": 5 }, "contractFingerprint": "$FP" }],
+      "/jobs/status": [{ "ok": true, "run": { "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "operation": "notify", "state": "RUNNING", "attempt": 1 }, "contractFingerprint": "$FP" }]
+    },
     "delegation": {
       "/read": [{ "ok": true, "rows": [], "deps": ["Item"], "maxAgeMs": 1000, "contractFingerprint": "$FP" }],
       "/apply": [{ "ok": true, "changed": [1], "unchanged": [], "tags": ["Item"], "contractFingerprint": "$FP" }],

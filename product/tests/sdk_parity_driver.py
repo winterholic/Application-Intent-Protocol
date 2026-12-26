@@ -211,6 +211,16 @@ def s_jobs_wait(base):
     return {"id": run["id"], "status": run.get("state", run.get("status"))}
 
 
+def s_tenant(base):
+    c = client(base, tenant="42")
+    c.read({"read": "Item", "select": ["id"]})
+    c.apply({"apply": "Item.archive", "target": {"ids": [1]}}, key="k-ten")
+    c.extension("Item.score", {"n": 3})
+    c.operation("length", {"text": "hello"})
+    c.jobs.status(JOB)
+    return {"done": True}
+
+
 def s_delegation(base):
     c = client(base, on_behalf_of="member-42")
     c.read({"read": "Item", "select": ["id"]})
@@ -227,7 +237,7 @@ SCENARIOS = {
     "apply-rejected": s_apply_rejected, "create": s_create, "upsert": s_upsert, "operation": s_operation, "stream": s_stream,
     "stream-truncated": s_stream_truncated, "jobs": s_jobs, "files": s_files, "events": s_events, "privacy": s_privacy, "rag": s_rag,
     "messages": s_messages, "objects": s_objects, "pending-recovery": s_pending_recovery, "pending-unsettled": s_pending_unsettled,
-    "bundle": s_bundle, "compose": s_compose, "write-status": s_write_status, "jobs-wait": s_jobs_wait, "delegation": s_delegation,
+    "bundle": s_bundle, "compose": s_compose, "write-status": s_write_status, "jobs-wait": s_jobs_wait, "tenant": s_tenant, "delegation": s_delegation,
 }
 
 

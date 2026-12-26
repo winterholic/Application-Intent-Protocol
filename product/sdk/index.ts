@@ -42,6 +42,9 @@ export function onBehalfOf(subject: string, fetchImpl: typeof fetch = fetch): ty
 }
 
 const TENANT_PATHS = ["/read", "/apply", "/status", "/extension", "/operation"];
+// Managed routes whose last segment collides with a data route (`/jobs/status`, `/verify/status`, `/privacy/erase/status`): the
+// server resolves a tenant only on the data routes, and the Python SDK never sends the header on these.
+const MANAGED_ROUTE = /\/(?:jobs|verify|erase|events|privacy|messages|files|objects|rag)\/[^/]+$/u;
 
 /**
  * Active tenant (SEC-02). Returns a `fetch` that names `tenant` in `x-aip-tenant` on the data routes (`/read`, `/apply`, `/status`,
@@ -60,7 +63,7 @@ export function withTenant(tenant: string | number | bigint, fetchImpl: typeof f
     }
     const path = new URL(String(input)).pathname;
     // `/events/read` ends in `/read` but is another route.
-    if (path.endsWith("/events/read") || !TENANT_PATHS.some((route) => path.endsWith(route))) return fetchImpl(input, init);
+    if (MANAGED_ROUTE.test(path) || !TENANT_PATHS.some((route) => path.endsWith(route))) return fetchImpl(input, init);
     const headers = new Headers(init?.headers);
     headers.set("x-aip-tenant", value);
     return fetchImpl(input, { ...init, headers: Object.fromEntries(headers.entries()) });
