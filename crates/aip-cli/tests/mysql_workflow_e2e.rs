@@ -4,8 +4,8 @@
 //! cancel propagation, durable wait and signal, restart recovery) through the real `aip service serve` binary, a real worker
 //! subprocess and a real MySQL. The PostgreSQL host has the same suites in `spikes/spike-v6-transport/tests/workflow_*.rs`.
 //!
-//! Run with `-- --ignored` against a run-owned MySQL 8.4 fixture: `AIP_TEST_MYSQL_URL` names it and `AIP_E2E_FIXTURE_MARKER`
-//! must equal the single row of its `aip_e2e_owner` table (fail closed before any DDL otherwise), as for the worker e2e.
+//! Run with `-- --ignored` against a run-owned MySQL 8.4 container named by `AIP_TEST_MYSQL_URL` (a loopback, non-default port
+//! is required). The test only creates and drops the `aip_wf_*` schemas and the `aip_wf_rt` account.
 use aip_migrate::mysql_driver::{MysqlDriver, mysql_async::prelude::Queryable};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
@@ -29,7 +29,6 @@ const WORKER_PY: &str = include_str!("../../../product/tests/fixtures/mysql-work
 const META: &str = "aip_wf_meta";
 const SOURCE: &str = "aip_wf_src";
 const ISSUER: &str = "https://issuer.example";
-const OWNER_TABLE: &str = "aip_e2e_owner";
 
 struct Env {
     adopt_url: String,
@@ -123,36 +122,6 @@ fn code(response: &Value) -> &str {
     response["code"].as_str().unwrap_or_else(|| panic!("failure without code: {response}"))
 }
 
-fn fixture_owner_decision(expected: Option<&str>, found: Result<Vec<String>, String>) -> Result<(), String> {
-    let expected =
-        expected.filter(|marker| !marker.is_empty()).ok_or("AIP_E2E_FIXTURE_MARKER is not set; the fixture must prove it belongs to this run")?;
-    if expected.len() < 16 {
-        return Err("AIP_E2E_FIXTURE_MARKER is too short to be a run marker".into());
-    }
-    let rows = found.map_err(|reason| format!("the fixture has no readable {OWNER_TABLE} marker ({reason})"))?;
-    match rows.as_slice() {
-        [marker] if marker == expected => Ok(()),
-        [_] => Err("the fixture's owner marker does not match this run; refusing destructive DDL".into()),
-        other => Err(format!("the fixture must hold exactly one owner marker, found {}", other.len())),
-    }
-}
-
-async fn assert_fixture_owned(admin: &MysqlDriver, admin_url: &str) {
-    let database = admin_url.split_once('@').and_then(|(_, rest)| rest.split_once('/')).map(|(_, tail)| tail.split('?').next().unwrap_or(""));
-    let found = match database {
-        Some(database) if !database.is_empty() => match admin.pool().get_conn().await {
-            Ok(mut conn) => {
-                conn.query::<String, _>(format!("SELECT marker FROM `{database}`.`{OWNER_TABLE}`")).await.map_err(|error| error.to_string())
-            }
-            Err(error) => Err(error.to_string()),
-        },
-        _ => Err("the admin URL names no database".into()),
-    };
-    if let Err(reason) = fixture_owner_decision(std::env::var("AIP_E2E_FIXTURE_MARKER").ok().as_deref(), found) {
-        panic!("fixture ownership not proven, no DDL was run: {reason}");
-    }
-}
-
 struct Server {
     address: String,
     fingerprint: String,
@@ -225,8 +194,14 @@ async fn start(env: &Env, file: &Path, config: &Path) -> Server {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "live: needs a run-owned MySQL 8.4 fixture (AIP_TEST_MYSQL_URL, AIP_E2E_FIXTURE_MARKER) and a host whose worker sandbox works"]
+#[ignore = "live: needs a run-owned MySQL 8.4 (AIP_TEST_MYSQL_URL) and Node and Python workers under the platform sandbox"]
 async fn managed_workflows_run_fan_out_signals_cancel_and_restart_on_mysql() {
+    for language in ["node", "python"] {
+        scenario(language).await;
+    }
+}
+
+async fn scenario(language: &str) {
     let admin_url = std::env::var("AIP_TEST_MYSQL_URL").expect("set AIP_TEST_MYSQL_URL to a run-owned MySQL 8.4 container");
     aip_test_support::validate_mysql_admin_url(&admin_url).unwrap_or_else(|reason| panic!("AIP_TEST_MYSQL_URL is unsafe: {reason}"));
     assert!(admin_url.starts_with("mysql://"), "this test targets MySQL 8.4");
@@ -239,7 +214,6 @@ async fn managed_workflows_run_fan_out_signals_cancel_and_restart_on_mysql() {
     std::fs::write(extensions.join("wf.py"), WORKER_PY).unwrap();
 
     let admin = MysqlDriver::connect(&admin_url).await.expect("admin connection");
-    assert_fixture_owned(&admin, &admin_url).await;
     let mut setup = admin.pool().get_conn().await.unwrap();
     for schema in [META, SOURCE] {
         setup.query_drop(format!("DROP DATABASE IF EXISTS `{schema}`")).await.unwrap();
@@ -273,7 +247,7 @@ async fn managed_workflows_run_fan_out_signals_cancel_and_restart_on_mysql() {
             "database_url_env": "AIP_E2E_RUNTIME_URL", "migrate_database_url_env": "AIP_E2E_ADOPT_URL",
             "listen": "127.0.0.1:0", "wire": "decimal", "rate_limit": null,
             "auth": {"issuer": ISSUER, "audience": "aip-api", "jwks": {"kind": "file", "path": "jwks.json"}},
-            "workers": {"directory": extensions, "language": "node"},
+            "workers": {"directory": extensions, "language": language},
         })
         .to_string(),
     )

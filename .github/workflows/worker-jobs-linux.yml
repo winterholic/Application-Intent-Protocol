@@ -116,6 +116,18 @@ jobs:
       - name: Run durable worker, retry, schedule, webhook and outbox jobs
         if: ${{ !cancelled() }}
         run: cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test job_retry --test job_breaker --test job_effect_faults --test durable_nested_recovery --test durable_multi_instance --test triggers --test outbox --test otlp --test audit_scope --test egress_limit --test job_convert --test encryption_gate --test encryption_e2e --test bundle_http
+      - name: Run managed workflows (fan-out, fan-in, failure policy, wait and signal), claim fairness and priority
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --manifest-path spikes/spike-v1-fixture/Cargo.toml --locked --target-dir target --test workflow
+          cargo test -p aip-execution --locked --no-fail-fast --lib workflow::
+          cargo test -p aip-execution --locked --no-fail-fast --test workflow_store --test job_fairness
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test workflow_jobs --test workflow_signals --test job_claim_order
+      - name: Run workflow signal SDK tests with Node and Python
+        if: ${{ !cancelled() }}
+        run: |
+          node --test spikes/spike-v6-transport/client/jobs.test.ts
+          python3 -W error::ResourceWarning -m unittest product.tests.python_sdk_test
       - name: Run streaming operations, outbound streams and model calls with Node and Python workers
         if: ${{ !cancelled() }}
         run: |
@@ -258,6 +270,10 @@ jobs:
         run: >-
           cargo test -p aip-cli --features mysql --test mysql_managed_jobs --locked
           -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL managed workflows (store contract, then fan-out, signals, cancel and restart with real Node and Python workers)
+        run: |
+          cargo test -p aip-migrate --features mysql --test mysql_workflows --test mysql_jobs --locked -- --ignored --test-threads=1
+          cargo test -p aip-cli --features mysql --test mysql_workflow_e2e --locked -- --ignored --nocapture --test-threads=1
       - name: Verify MySQL job ctx.data paging, aggregate, named rule and check refusals with real workers
         timeout-minutes: 10
         run: >-
