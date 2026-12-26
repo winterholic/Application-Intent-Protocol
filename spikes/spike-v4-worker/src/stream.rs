@@ -197,6 +197,9 @@ pub async fn invoke_stream(
                     break Err(deadline_error());
                 }
                 if let Some(error) = m.get("error") {
+                    if let Some(refusal) = write::abi_refusal(error) {
+                        break Err(refusal);
+                    }
                     if error["code"] == "WIRE.EXTENSION_REJECTED" {
                         break Err(write::rejection(error));
                     }

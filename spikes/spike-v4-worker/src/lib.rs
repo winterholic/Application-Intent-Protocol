@@ -178,6 +178,10 @@ struct Grant {
     active: bool,
 }
 
+/// The extension ABI major the official workers implement. A module states the one it needs with `aipAbi` / `AIP_ABI`; one that needs a
+/// newer major is refused with `WIRE.EXTENSION_ABI_UNSUPPORTED` before its code runs. Both worker sources are part of `worker_abi_digest`.
+pub const EXTENSION_ABI: u32 = 1;
+
 const RETRY_LATER_MESSAGE: &str = "확장이 job 재시도를 요청함";
 const RETRY_AFTER_KEY: &str = "afterMs=";
 
@@ -919,6 +923,9 @@ async fn invoke_contract(
                     break rej("WIRE.DEADLINE_EXCEEDED", format!("확장이 {}ms 안에 끝나지 않음", deadline.as_millis()));
                 }
                 if let Some(e) = m.get("error") {
+                    if let Some(refusal) = write::abi_refusal(e) {
+                        break Err(refusal);
+                    }
                     if e["code"] == "WIRE.EXTENSION_REJECTED" {
                         break Err(write::rejection(e));
                     }

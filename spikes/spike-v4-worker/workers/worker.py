@@ -2,6 +2,10 @@
 import asyncio, importlib.util, inspect, json, os, sys
 
 MAX_FRAME_BYTES = 1024 * 1024
+# Extension ABI major this worker implements (product/MANAGED-EXECUTION.md "확장 ABI"). A module may declare the ABI it needs with
+# `AIP_ABI = 1`; a module without the declaration was written for ABI 1. Within one major the surface only grows.
+ABI = 1
+ABI_UNSUPPORTED = "WIRE.EXTENSION_ABI_UNSUPPORTED"
 
 ext_dir = sys.argv[1]
 pending = {}
@@ -45,6 +49,10 @@ class AipError(Exception):
         self.after_ms = after_ms
         self.app_code = app_code
         self.message = message
+
+
+class AbiUnsupported(Exception):
+    """Raised by the worker itself; an extension raising an AipError with the same code is an ordinary error."""
 
 
 class Data:
@@ -237,6 +245,8 @@ class Redis:
 class Ctx:
     def __init__(self, token, job=None):
         self.token = token
+        # 이 worker가 구현한 확장 ABI major. 확장은 `ctx.abi`로 기능을 가려 쓸 수 있다.
+        self.abi = ABI
         # durable job 전용: 실행 id와 몇 번째 시도인지(1부터). job이 아니면 None이다.
         self.job = job
         self.data = Data(self)
@@ -296,7 +306,13 @@ def load(mod):
 async def run_invoke(m):
     mod, fn = m["impl"].split(".")
     try:
-        out = getattr(load(mod), fn)(m["input"], Ctx(m["token"], m.get("job")))
+        module = load(mod)
+        # Fail closed before the function runs: a module that asks for a newer ABI (or declares a malformed one) must not execute.
+        if hasattr(module, "AIP_ABI"):
+            declared = module.AIP_ABI
+            if type(declared) is not int or declared < 1 or declared > ABI:
+                raise AbiUnsupported()
+        out = getattr(module, fn)(m["input"], Ctx(m["token"], m.get("job")))
         if inspect.isawaitable(out):
             out = await out
         send({"type": "done", "invoke": m["invoke"], "output": out})
@@ -304,12 +320,14 @@ async def run_invoke(m):
         # A self-cancelled extension is not a confirmed job cancellation.
         # Report a generic failure; the host still decides the effect outcome.
         send_error(m["invoke"], {"code": "WIRE.EXTENSION_ERROR", "message": "extension exception"})
+    except AbiUnsupported:
+        send_error(m["invoke"], {"code": ABI_UNSUPPORTED, "message": "extension ABI unsupported"})
     except AipError as e:
         # Only native scalar metadata belongs in the error envelope. A
         # malformed exception must not escape this handler or delay the host.
         try:
             code = e.code
-            if type(code) is not str:
+            if type(code) is not str or code == ABI_UNSUPPORTED:
                 raise ValueError("invalid error code")
             error = {"code": code, "message": code}
             if code == "WIRE.EXTENSION_REJECTED":

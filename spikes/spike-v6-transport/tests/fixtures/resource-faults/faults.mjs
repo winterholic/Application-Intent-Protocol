@@ -17,10 +17,14 @@ export async function fault(input, ctx) {
       const threads = [];
       let online = 0;
       for (let i = 0; i < 200; i++) {
-        const thread = new Worker("setTimeout(() => {}, 60000)", { eval: true });
-        thread.on("error", () => {});
-        thread.on("online", () => { online += 1; });
-        threads.push(thread);
+        try {
+          const thread = new Worker("setTimeout(() => {}, 60000)", { eval: true });
+          thread.on("error", () => {});
+          thread.on("online", () => { online += 1; });
+          threads.push(thread);
+        } catch {
+          break;
+        }
       }
       await new Promise((resolve) => setTimeout(resolve, 1500));
       const started = online;

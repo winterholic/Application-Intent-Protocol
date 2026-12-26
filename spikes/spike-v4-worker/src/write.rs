@@ -112,6 +112,13 @@ pub fn split_detail(text: &str) -> (Option<&str>, &str) {
     }
 }
 
+/// The worker refused to run a module whose declared ABI (`aipAbi` / `AIP_ABI`) is newer than the one it implements. Only this fixed text
+/// leaves the server: neither the module name nor the declared value is echoed.
+pub(crate) fn abi_refusal(error: &Value) -> Option<Reject> {
+    (error["code"] == "WIRE.EXTENSION_ABI_UNSUPPORTED")
+        .then(|| Reject { code: "WIRE.EXTENSION_ABI_UNSUPPORTED", msg: "확장이 이 서버가 구현하지 않은 ABI를 요구함".into() })
+}
+
 /// `ctx.reject(code, message)` of the worker: a refusal on business grounds. A code or text outside the limits is a bug of the extension.
 pub(crate) fn rejection(error: &Value) -> Reject {
     match (error["appCode"].as_str(), error["message"].as_str()) {
@@ -446,6 +453,9 @@ pub async fn invoke_write_action(
                 if Instant::now() > expires {
                     break rej("WIRE.DEADLINE_EXCEEDED", "기한 뒤 완료");
                 }
+                if let Some(refusal) = message.get("error").and_then(abi_refusal) {
+                    break Err(refusal);
+                }
                 if let Some(error) = passed_on_refusal(poisoned, message["error"]["code"].as_str()) {
                     break Err(error);
                 }
@@ -750,6 +760,9 @@ async fn run_write_in(
             Some("done") if m["invoke"] == json!(invoke_id) => {
                 if Instant::now() > expires {
                     break rej("WIRE.DEADLINE_EXCEEDED", "기한 뒤 완료");
+                }
+                if let Some(refusal) = m.get("error").and_then(abi_refusal) {
+                    break Err(refusal);
                 }
                 if poisoned == Some("WIRE.DB_UNAVAILABLE") {
                     break Err(lost_before_commit());

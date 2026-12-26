@@ -4,10 +4,16 @@ import { pathToFileURL } from "node:url";
 import path from "node:path";
 
 const extDir = process.argv[1];
+// Extension ABI major this worker implements (product/MANAGED-EXECUTION.md "확장 ABI"). A module may declare the ABI it needs with
+// `export const aipAbi = 1`; a module without the declaration was written for ABI 1. Within one major the surface only grows.
+const ABI = 1;
 const pending = new Map();
 // Only an error constructed by ctx.reject is an intentional business refusal.
 // Ordinary library errors can carry the same property names; do not expose them.
 const businessRefusals = new WeakSet();
+// Only the worker itself may report an unsupported ABI; an extension throwing the same code is an ordinary error.
+const abiRefusals = new WeakSet();
+const ABI_UNSUPPORTED = "WIRE.EXTENSION_ABI_UNSUPPORTED";
 let seq = 0;
 // JSON.stringify silently converts NaN and Infinity into null. They are not
 // nullable AIP values, and Python's JSON encoder must reject them as well.
@@ -28,6 +34,7 @@ function errorFrame(error) {
     const code = typeof rawCode === "string" ? rawCode : "WIRE.EXTENSION_ERROR";
     const rawAfterMs = code === "WIRE.RETRY_LATER" ? error?.afterMs : undefined;
     const afterMs = Number.isSafeInteger(rawAfterMs) && rawAfterMs >= 0 ? rawAfterMs : undefined;
+    if (code === ABI_UNSUPPORTED) return abiRefusals.has(error) ? { code, message: "extension ABI unsupported" } : genericError();
     if (code === "WIRE.EXTENSION_REJECTED") {
       if (!businessRefusals.has(error)) return genericError();
       const appCode = error?.appCode, message = error?.message;
@@ -186,6 +193,8 @@ function makeCtx(token, job) {
       pushTrimExpire: (key, value, maxLen, ttlSeconds, opts) =>
         call("redis", key, flag({ command: "push_trim_expire", value, max_len: maxLen, ttl_seconds: ttlSeconds }, opts)),
     },
+    // 이 worker가 구현한 확장 ABI major. 확장은 `ctx.abi`로 기능을 가려 쓸 수 있다.
+    abi: ABI,
     // durable job 전용: 실행 id와 몇 번째 시도인지(1부터). job이 아니면 null이다.
     job: job ?? null,
     // durable job 전용: `throw ctx.retryLater("이유")`로 같은 job을 backoff 뒤 다시 시도하게 한다.
@@ -232,6 +241,12 @@ rl.on("line", async (line) => {
     const [mod, fn] = m.impl.split(".");
     try {
       const ext = await import(pathToFileURL(path.join(extDir, `${mod}.mjs`)).href);
+      // Fail closed before the function runs: a module that asks for a newer ABI (or declares a malformed one) must not execute.
+      if (Object.hasOwn(ext, "aipAbi") && !(Number.isSafeInteger(ext.aipAbi) && ext.aipAbi >= 1 && ext.aipAbi <= ABI)) {
+        const refusal = Object.assign(new Error("extension ABI unsupported"), { code: ABI_UNSUPPORTED });
+        abiRefusals.add(refusal);
+        throw refusal;
+      }
       const out = await ext[fn](m.input, makeCtx(m.token, m.job));
       send({ type: "done", invoke: m.invoke, output: out });
     } catch (e) {

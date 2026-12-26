@@ -148,6 +148,10 @@ class Stream(Protocol):
 
 
 class Ctx(Protocol):
+    # The extension ABI major this server implements (1). A module may state the ABI it needs with a module-level `AIP_ABI = 1`;
+    # the server then refuses to run it (`WIRE.EXTENSION_ABI_UNSUPPORTED`, no retry) when it needs a newer major. A module without
+    # the declaration is ABI 1. Within one major the surface only grows, so `ctx.abi` is for feature detection across majors.
+    abi: int
     data: Data
     mongo: Mongo
     redis: Redis

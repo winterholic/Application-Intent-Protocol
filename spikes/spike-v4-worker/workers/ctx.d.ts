@@ -150,6 +150,12 @@ export interface HostStream<Chunk = unknown> extends AsyncGenerator<Chunk, void,
 }
 
 export interface Ctx {
+  /**
+   * The extension ABI major this server implements (1). A module may state the ABI it needs with `export const aipAbi = 1;`; the
+   * server then refuses to run it (`WIRE.EXTENSION_ABI_UNSUPPORTED`, no retry) when it needs a newer major. A module without the
+   * declaration is ABI 1. Within one major the surface only grows, so `ctx.abi` is for feature detection across majors.
+   */
+  readonly abi: number;
   readonly data: Data;
   readonly mongo: Mongo;
   readonly redis: Redis;

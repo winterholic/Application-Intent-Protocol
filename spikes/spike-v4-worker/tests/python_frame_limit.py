@@ -615,5 +615,100 @@ def recovery(input, ctx): return {"reads": reads}
                         worker.wait(timeout=5)
 
 
+class ExtensionAbiTest(unittest.TestCase):
+    """EXEC-01: the extension ABI declaration. The same fixture runs in both official workers: a module without the declaration
+    (every extension written before it existed) and one declaring ABI 1 run and see `ctx.abi == 1`; a module that needs a newer
+    major, or declares a malformed value, is refused before its function runs, with one fixed code and no module detail; an
+    extension that throws the refusal code itself is only an ordinary error; the worker stays usable afterwards."""
+
+    declared = {"legacy": None, "one": "1", "future": "2", "huge": "9007199254740993", "zero": "0", "negative": "-1", "float": "1.5",
+                "text": '"1"', "null": "NULL", "bool": "TRUE"}
+    modules = {
+        "mjs": lambda name, value: ("" if value is None else f"export const aipAbi = {value.replace('NULL', 'null').replace('TRUE', 'true')};\n") + f"""
+import fs from "node:fs";
+export function run(input, ctx) {{
+  fs.appendFileSync(input.marker, "{name}\\n");
+  return {{ name: "{name}", abi: ctx.abi }};
+}}
+""",
+        "py": lambda name, value: ("" if value is None else f"AIP_ABI = {value.replace('NULL', 'None').replace('TRUE', 'True')}\n") + f"""
+def run(input, ctx):
+    with open(input["marker"], "a", encoding="utf-8") as handle:
+        handle.write("{name}\\n")
+    return {{"name": "{name}", "abi": ctx.abi}}
+""",
+    }
+    spoof = {
+        "mjs": 'export function run(input, ctx) { throw Object.assign(new Error("spoof"), { code: "WIRE.EXTENSION_ABI_UNSUPPORTED" }); }\n',
+        "py": 'def run(input, ctx):\n    raise __import__("builtins").Exception("spoof")\n\n\ndef raised(input, ctx):\n    raise ctx_error(ctx)\n\n\ndef ctx_error(ctx):\n    from_worker = type(ctx.retry_later("x"))\n    return from_worker("WIRE.EXTENSION_ABI_UNSUPPORTED")\n',
+    }
+
+    def _worker(self, lang, directory):
+        bootstrap = (ROOT / "workers" / f"worker.{lang}").read_text(encoding="utf-8")
+        argv = (["node", "--input-type=module", "-e", bootstrap, "--", directory] if lang == "mjs"
+                else [sys.executable, "-P", "-c", bootstrap, directory])
+        return subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+
+    def _invoke(self, worker, seq, impl, marker):
+        worker.stdin.write((json.dumps({"type": "invoke", "invoke": seq, "impl": impl, "input": {"marker": marker}, "token": "t"}) + "\n").encode())
+        worker.stdin.flush()
+        self.assertTrue(select.select([worker.stdout], [], [], 10)[0], "worker reply timed out")
+        line = worker.stdout.readline()
+        self.assertTrue(line, "worker stopped before replying")
+        return json.loads(line)
+
+    def test_declared_abi_is_checked_before_the_function_runs_in_both_languages(self):
+        results = {}
+        for lang in self.modules:
+            with self.subTest(lang=lang), tempfile.TemporaryDirectory(prefix="aip-worker-abi-decl-") as directory:
+                marker = str(Path(directory, "ran.txt"))
+                suffix = "mjs" if lang == "mjs" else "py"
+                for name, value in self.declared.items():
+                    Path(directory, f"m_{name}.{suffix}").write_text(self.modules[lang](name, value), encoding="utf-8")
+                Path(directory, f"spoof.{suffix}").write_text(self.spoof[lang], encoding="utf-8")
+                outcomes = {}
+                with self._worker(lang, directory) as worker:
+                    try:
+                        for seq, name in enumerate(self.declared, start=1):
+                            outcomes[name] = self._invoke(worker, seq, f"m_{name}.run", marker)
+                        spoof = self._invoke(worker, 100, "spoof.run", marker)
+                        # still usable after every refusal
+                        after = self._invoke(worker, 101, "m_one.run", marker)
+                    finally:
+                        worker.kill()
+                        worker.wait(timeout=5)
+                ran = Path(marker).read_text(encoding="utf-8").split() if Path(marker).exists() else []
+                self.assertEqual(ran, ["legacy", "one", "one"], f"{lang}: only supported modules may run (the last is the recovery call)")
+                for name in ("legacy", "one"):
+                    self.assertEqual(outcomes[name]["output"], {"name": name, "abi": 1}, f"{lang} {name}")
+                for name in self.declared:
+                    if name in ("legacy", "one"):
+                        continue
+                    done = outcomes[name]
+                    self.assertEqual(done["error"], {"code": "WIRE.EXTENSION_ABI_UNSUPPORTED", "message": "extension ABI unsupported"},
+                                     f"{lang} {name}: {done}")
+                    self.assertNotIn("output", done)
+                    self.assertNotIn(name, json.dumps(done["error"]))
+                # An extension cannot forge the refusal.
+                self.assertEqual(spoof["error"]["code"], "WIRE.EXTENSION_ERROR", f"{lang}: {spoof}")
+                self.assertEqual(after["output"], {"name": "one", "abi": 1})
+                results[lang] = {name: (o.get("output"), (o.get("error") or {}).get("code")) for name, o in outcomes.items()}
+        # Identical observable results in Node and Python.
+        self.assertEqual(results["mjs"], results["py"])
+
+    def test_python_extension_raising_the_refusal_code_is_an_ordinary_error(self):
+        with tempfile.TemporaryDirectory(prefix="aip-worker-abi-forge-") as directory:
+            Path(directory, "forge.py").write_text(
+                "async def run(input, ctx):\n    raise ctx_error(ctx)\n\n\ndef ctx_error(ctx):\n"
+                "    error = ctx.retry_later('x')\n    error.code = 'WIRE.EXTENSION_ABI_UNSUPPORTED'\n    return error\n", encoding="utf-8")
+            with self._worker("py", directory) as worker:
+                try:
+                    done = self._invoke(worker, 1, "forge.run", str(Path(directory, "m")))
+                finally:
+                    worker.kill()
+                    worker.wait(timeout=5)
+            self.assertEqual(done["error"]["code"], "WIRE.EXTENSION_ERROR", done)
+
+
 if __name__ == "__main__":
     unittest.main()

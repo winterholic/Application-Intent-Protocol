@@ -432,6 +432,13 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 - 원인: An extension raised an error, or a call it made to its context was refused and execution ended anyway. A transactional write extension rolls back its relational transaction; durable jobs can have earlier committed effects. The public response does not expose arbitrary worker diagnostics. For write extensions, the request log carries `cause` (for example `ctx.read.filter_not_exposed`, `ctx.apply.access_not_declared`, `ctx.apply.key_format`, `extension.exception`); development mode (`developer_diagnostics`) may also return `cause` and `detail`.
 - 수정: Operator or extension author: use the `x-request-id` to inspect server diagnostics and correct the extension or definition. Check committed job effects before attempting another run. An intentional business refusal uses `ctx.reject` and is classified as `WIRE.EXTENSION_REJECTED`.
 
+### `WIRE.EXTENSION_ABI_UNSUPPORTED`
+
+`class` server, `retry` never
+
+- 원인: The extension module declares (`export const aipAbi = N` in Node, `AIP_ABI = N` in Python) that it needs an extension ABI major newer than the one this server implements, or the declaration is not a positive integer. The worker refuses before running the function, so nothing the module would do has happened. A module without the declaration was written for ABI 1 and is never refused for this reason. The response carries no module name or declared value.
+- 수정: Operator: deploy a server that implements the module's ABI major, or the extension author: lower or remove the declaration. The same call fails the same way, so a job is not retried.
+
 ### `WIRE.EXTENSION_REJECTED`
 
 `class` request, `retry` never
