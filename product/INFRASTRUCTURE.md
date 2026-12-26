@@ -233,6 +233,17 @@ Spring처럼 PostgreSQL과 MySQL 모두 선택한 라이브러리 의존성으�
 
 새 직접 의존성의 로컬 Cargo package metadata를 확인했다: `tokio-tungstenite 0.30.0`은 MIT, `futures-util 0.3.34`와 `libc 0.2.189`는 MIT OR Apache-2.0이다. 선택 broker 의존성의 locked metadata는 `lapin 4.12.1`, `rdkafka 0.39.0`, `rdkafka-sys 4.10.0+2.12.1`이 MIT이며 `cmake 0.1.58`은 MIT OR Apache-2.0이다. 전체 transitive 의존성의 별도 특허 검토를 끝냈다는 뜻은 아니다.
 
+## 스트리밍과 model 호출의 저장소
+
+`operation stream`은 새 영구 상태를 만들지 않는다. outbound stream(`access http.<name>`)과 model 호출(`access model.<name>`)이 있는 서버는 기동할 때 infrastructure schema에 두 표를 설치하거나, 미리 `provision`된 표를 받아들인다(deployment fence 필요).
+
+| 표 | 내용 |
+| --- | --- |
+| `aip_stream_effects` | outbound stream 한 호출당 한 행: `PENDING`(provider 호출 전에 커밋), `SUCCEEDED`, `FAILED`(확실한 미전송), `UNKNOWN`. key는 actor·operation·endpoint·호출자 key의 해시 |
+| `aip_model_usage` | `(owner, model, window_start)`별 `charged_tokens`, `input_tokens`, `output_tokens`, `calls`. 예약과 정산이 같은 행을 갱신한다 |
+
+stream 서버 옵션(`recheck_interval` 1초, `keepalive_interval` 15초, `write_timeout` 5초)은 현재 코드 기본값이며 서비스 설정 파일로는 노출하지 않았다. 설정은 [관리형 실행](MANAGED-EXECUTION.md#스트리밍-operation-outbound-stream-model-호출)의 `integrations[].stream`과 `models[]`다.
+
 ## 확인된 미해결 운영 경계
 
 다중 프로세스 schema 분리, 운영 tracing/metrics, tenant 전체 broadcast는 후속 검증·구현 대상이다. S3 owner quota와 만료 정리는 [위](#파일과-대용량-객체) 장부로 구현했고 실제 MinIO(TLS)로 검증했으며, AWS·GCS 실계정 검증은 미실행이다. 현재 동시 quota·lease 경쟁·부분 요청 disconnect·느린 WebSocket 소비자·pool 취소를 검사하지만, 실제 운영 트래픽의 장시간 부하나 가용성 SLO를 보증하지 않는다. 기존 HTTP listener는 loopback TLS reverse proxy 뒤에 두는 모델을 유지한다.

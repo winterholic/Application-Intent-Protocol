@@ -233,6 +233,26 @@ try {
 
 `JobReceipt.error`는 선택 필드다. 실행 중 cancel은 우선 `CANCEL_REQUESTED`이며, unresolved HTTP effect가 남으면 `FAILED`와 `WIRE.CANCELLATION_UNCONFIRMED`로 표시한다. status 응답에 `WIRE.EFFECT_UNKNOWN`이 있으면 외부 provider 처리 여부가 불확실한 상태다. 현재 owner ACL과 권한 변경의 효과는 [managed execution 경계](MANAGED-EXECUTION.md)에 설명했다.
 
+## 스트리밍 operation (`client.stream`)
+
+`operation stream`은 호출자에게 타입이 있는 chunk를 순서대로 보내고, 마지막에 선언한 `output`을 담은 종료 frame 하나(`done`) 또는 `error` frame 하나로 끝나는 operation이다. wire는 `POST /operation/stream`(SSE)이고 PostgreSQL 어댑터 전용이다. MySQL 어댑터에서는 `WIRE.ADAPTER_UNSUPPORTED`이며 capability catalog의 `available`이 `false`다. 선언은 `.aip`, `.e.ts`, `.e.py`, `.h.ts`, `.h.py`에서 같은 fact가 된다(`chunk { … }`, `maxChunks`, `maxBytes`, `deadline` 최대 10분).
+
+```ts
+const reply = client.stream("answer", { prompt: "안녕" }, { signal });
+for await (const chunk of reply) render(chunk.text); // chunk는 선언한 chunk 타입
+const done = await reply.result;                      // 선언한 output, 종료 frame이 있어야 resolve
+reply.cancel();                                       // 일찍 나가거나 abort하면 서버가 worker를 중단한다
+```
+
+```python
+stream = client.stream("answer", {"prompt": "안녕"})  # 동기. 비동기는 client.astream, 생성 binding은 stream_answer/astream_answer
+for chunk in stream:
+    render(chunk["text"])
+output = stream.result                                # 종료 frame 전에 읽으면 CLIENT.STREAM_UNFINISHED
+```
+
+SDK는 seq 순서, `maxChunks`, chunk와 output 타입, 계약 지문을 검사한다. 종료 frame 없이 연결이 끝나면 `CLIENT.STREAM_TRUNCATED`다. `operation()`에 stream 이름을 주면 `CLIENT.STREAM_ONLY`, `stream()`에 일반 operation을 주면 `CLIENT.NOT_STREAM`이다. 자세한 서버 계약과 outbound stream, model 호출은 [관리형 실행](MANAGED-EXECUTION.md#스트리밍-operation-outbound-stream-model-호출)을 본다.
+
 ## Python 호출 SDK
 
 `product/python/aip_sdk`는 Python 백엔드·배치·AI agent가 AIP 서비스를 호출하는 공식 SDK다. 표준 라이브러리만 쓰며 Python 3.9 이상에서 동작한다. 서버 쪽 Python 확장(worker의 `ctx`)과는 다른 패키지다.

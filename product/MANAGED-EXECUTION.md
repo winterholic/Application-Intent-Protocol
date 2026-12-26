@@ -321,6 +321,79 @@ endpoint가 OAuth 2.0 access token을 요구하면 `oauth2`를 설정한다. Spr
 - `oauth2`를 쓰는 endpoint는 `secret_header_env`로 `authorization` header를 설정할 수 없다. token endpoint·client id·secret digest·scope는 implementation fingerprint에 들어간다. 어느 계정으로 호출하는지가 바뀌기 때문이다.
 - authorization code 흐름(사용자별 token 저장과 refresh)은 지원하지 않는다. 사용자 계정 연동은 앱이 token을 업무 데이터로 저장하고 확장에서 쓰는 방식이 필요하며, 저장 암호화는 아직 제품 기능이 아니다.
 
+## 스트리밍 operation, outbound stream, model 호출
+
+### 스트리밍 operation (`operation stream`)
+
+```aip
+operation stream answer {
+  input { prompt: Text(1..2000); key: Text(1..50) }
+  chunk { type: Text(1..10); text: Text(0..2000) }
+  output { chars: Int(0..1000000) }
+  allow actor != null
+  access model.assistant      // 또는 http.<name>; effect managed가 필요하다
+  effect managed
+  deadline 20s
+  maxChunks 1000              // 기본 1024, 상한 100000
+  maxBytes 1000000            // 기본 1MiB, 상한 16MiB
+  implementation "streams.answer"
+}
+```
+
+- 호출은 `POST /operation/stream`이다. 계약·세션·입력·정책·용량 거절은 첫 바이트 전에 일반 JSON으로 답한다. 시작 후에는 `event: chunk`(`{"seq","chunk"}`)가 0개 이상, 그 뒤에 `event: done`(`{"ok":true,"output","chunks","bytes","contractFingerprint"}`) 또는 `event: error`(`{"ok":false,"code","msg"}`) 하나로 끝난다. 유휴 연결은 `: keepalive` 주석으로 유지한다.
+- 확장은 `ctx.stream.emit(chunk)`로 chunk를 보낸다. emit은 호출자의 연결이 frame을 받아 flush한 뒤에야 돌아오므로 느린 호출자는 확장을 멈춰 세운다(backpressure). chunk는 선언한 타입으로 검증하고 어긋나면 `WIRE.STREAM_CHUNK_INVALID`, 개수와 바이트 상한을 넘으면 `WIRE.STREAM_LIMIT`, 호출자가 끊었거나 느려서 write timeout(5초)에 걸리면 worker를 중단하고 `WIRE.STREAM_CANCELLED`다. deadline은 `WIRE.DEADLINE_EXCEEDED`다.
+- 권한은 시작할 때 `allow`로 검사하고, 실행 중에는 `recheck_interval`(기본 1초)마다 그리고 종료 frame 직전에 주체와 정책을 다시 평가한다. 철회된 주체나 거짓이 된 정책은 `error` frame으로 끝나며, 접근을 잃은 호출자에게 `done`을 보내지 않는다.
+- 동시 stream은 principal별 worker 슬롯을 쓴다. 한 연결이 끝나면 worker를 정지하고 슬롯을 돌려준다.
+
+### outbound stream (`ctx.http.stream`)
+
+`access http.<name>`을 가진 `effect managed` stream의 확장은 서버가 설정한 streaming integration의 응답을 frame 단위로 읽는다.
+
+```js
+const frames = ctx.http.stream("provider", { prompt }, input.key);   // key는 필수, 호출자가 정한 안정적인 값
+for await (const frame of frames) await ctx.stream.emit({ text: frame.t });
+frames.summary                                                         // {status, frames, bytes}
+```
+
+서버 설정은 기존 integration에 `stream`을 더한다(`workers.integrations[]`).
+
+```json
+{"name":"provider","url":"https://api.example/v1/stream","method":"POST","timeout_ms":5000,"max_request_bytes":65536,
+ "max_response_bytes":8388608,"secret_header_env":{"name":"x-api-key","env":"PROVIDER_KEY"},
+ "stream":{"format":"sse","max_frame_bytes":65536,"max_frames":10000,"timeout_ms":120000}}
+```
+
+- `format`은 `sse`(`data:` event, `[DONE]` 종료) 또는 `ndjson`이다. `timeout_ms`는 연결과 응답 헤더, `stream.timeout_ms`(최대 600초)는 응답 전체, `max_response_bytes`는 모든 frame 합계(stream은 최대 64MiB)다. 목적지 allowlist, DNS 고정, secret header, OAuth, circuit breaker는 고정 endpoint와 같은 코드 경로를 쓰고 설정 값은 integration fingerprint에 들어간다.
+- 읽기는 pull 방식이다. 확장이 다음 frame을 요청할 때만 소켓을 읽으므로 호출자가 느리면 TCP 흐름 제어가 provider를 늦추고 서버에 버퍼가 쌓이지 않는다. 호출자 취소, 철회, deadline은 provider 요청을 닫는다.
+- 모든 outbound stream은 provider를 호출하기 전에 `aip_stream_effects`(infrastructure schema)에 `PENDING`을 커밋한다. 응답이 끝까지 정상이면 `SUCCEEDED`, 요청이 나가지 않았음이 확실하면(`FAILED`: not_sent, circuit_open, token_unavailable, bad_request) 같은 key로 다시 쓸 수 있다. 응답이 끊기거나 취소되거나 회수되면 `UNKNOWN`이고, `SUCCEEDED`/`UNKNOWN`/crash로 남은 `PENDING` key는 다시 보내지 않는다(`WIRE.STREAM_EFFECT_SETTLED`, `WIRE.EFFECT_UNKNOWN`). 같은 key를 다른 요청에 쓰면 `WIRE.IDEMPOTENCY_MISMATCH`다. journal key는 `(actor, operation, endpoint, key)`로 범위를 정하고 원본 key는 저장하지 않는다. 한 stream이 동시에 열 수 있는 outbound stream은 4개다.
+- 기동 시 `access http.<name>`은 stream endpoint여야 하고(고정 endpoint와 섞이면 거부), stream operation의 outbound access는 `effect managed`여야 한다. journal 설치에는 deployment fence가 필요하다.
+- durable job의 `ctx.http.call`은 그대로 버퍼 방식이다. 진행 상황을 전달해야 하는 job은 기존 `ctx.events.publish`와 `client.events.watch`(재개 가능한 cursor, 구독자별 권한 재검사)를 쓴다. job 안의 `ctx.http.stream`은 지원하지 않는다.
+
+### model 호출 (`ctx.model.stream`)
+
+`access model.<name>`을 가진 `effect managed` stream은 provider 중립 typed model 호출을 쓴다. 서버 설정(`workers.models[]`):
+
+```json
+{"name":"assistant","integration":"llm","provider_model":"gpt-x","max_input_bytes":65536,"max_output_tokens":1024,
+ "allow_system_messages":false,"budget":{"tokens":200000,"window_seconds":86400}}
+```
+
+```js
+const reply = ctx.model.stream("assistant", { messages: [{ role: "user", content: prompt }], maxTokens: 512 }, input.key);
+for await (const part of reply) await ctx.stream.emit(part);   // part = {type:"text", text}
+reply.summary  // {status, frames, bytes, finishReason, usage:{inputTokens, outputTokens, chargedTokens, reported}}
+```
+
+- credential scope: `integration`은 `stream.format`이 `sse`인 streaming integration이고 model 하나 전용이다. 그 integration의 URL과 secret은 서버 설정과 환경 변수에만 있고 확장·호출자에게 가지 않으며, `http.<integration>`으로는 접근할 수 없다(기동 시 거부).
+- data scope: 확장은 `messages`(`user`/`assistant`, `allow_system_messages`일 때 `system`, 텍스트만, 최대 64개), `maxTokens`(≤ `max_output_tokens`), `temperature`(0~2)만 줄 수 있다. 다른 키(도구, provider 파라미터, 모델 이름 변경)는 `WIRE.BAD_VALUE`, system 메시지는 `WIRE.ACCESS_DENIED`, 입력 바이트가 `max_input_bytes`를 넘으면 `WIRE.STREAM_LIMIT`이며 어느 경우도 provider와 예산에 닿지 않는다. 호출자 토큰과 key는 provider로 가지 않는다(provider 멱등 key는 서버가 만든다).
+- 프로토콜은 chat-completions 호환 SSE(`choices[0].delta.content`, `finish_reason`, `include_usage`의 마지막 `usage`)다. provider가 stream 안에 `error`를 보내거나 형식이 어긋나면 호출은 `UNKNOWN`(`WIRE.EFFECT_UNKNOWN`)이다.
+- 사용량: provider 호출 전에 최악의 비용(입력 바이트 + 출력 한도)을 actor·model·고정 window 단위로 원자적으로 예약한다(`aip_model_usage`). 예산을 넘으면 `WIRE.COST_EXCEEDED`이고 provider를 부르지 않으며 journal 행은 `FAILED`(budget)라 같은 key를 다시 쓸 수 있다. 정상 종료하면 예약을 provider가 보고한 사용량으로 바꿔 차액을 돌려준다. 사용량 보고가 없거나, 취소·철회·끊김·crash면 예약 전액을 청구된 것으로 남긴다(fail closed). 예산 설정이 없으면 하루 단위로 기록만 하고 제한하지 않는다. 사용량은 actor 단위이며 principal(토큰)별이 아니다.
+- 실제 provider 증명은 아직 없다. 이 경로는 local synthetic chat-completions provider로만 검증했다.
+
+### 한계
+
+stream과 `/operation`은 PostgreSQL 전용이다(MySQL은 `WIRE.ADAPTER_UNSUPPORTED`). WebSocket wire는 만들지 않았다(SSE만). stream 호출은 재개하지 않는다. 끊긴 호출은 새 호출이고 outbound journal key가 중복 provider 호출을 막는다.
+
 ## 스케줄과 웹훅 수신
 
 요청한 사용자가 없는 작업(정기 정산, 외부 서비스 webhook 처리)은 서비스 설정의 `schedules`, `webhooks`로 선언한다. 둘 다 별도 controller 없이 durable job을 수락하며, 운영자가 `aip service principal bind`로 등록한 **서비스 주체**로 실행한다. job은 사용자가 수락한 job과 같은 배포 fence, 주체 활성 검사, operation `allow`, capability 선언, 비용 상한을 거친다. 서비스 주체를 `revoke`하거나 비활성화하면 다음 trigger부터 수락하지 않는다.
