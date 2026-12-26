@@ -128,6 +128,18 @@ async fn minio_https_actual_object_and_multipart_contract() {
     store.abort_multipart(&pending).await.unwrap();
     assert_eq!(client.delete(store.presign_delete(&key, 300).unwrap()).send().await.unwrap().status(), StatusCode::NO_CONTENT);
     assert_eq!(client.get(store.presign_get(&key, 300).unwrap()).send().await.unwrap().status(), StatusCode::NOT_FOUND);
+
+    // SEC-14: the server-side delete the erase engine uses. It removes the object, reports a repeat as already absent, and stays inside
+    // the owner's prefix.
+    let erased = ObjectKey::generate();
+    let url = store.presign_put_sized(&erased, "application/octet-stream", 3, 300).unwrap();
+    assert_eq!(put(&client, &url, vec![7; 3], Some("application/octet-stream")).await.unwrap().status(), StatusCode::OK);
+    let other = base.for_owner(&format!("minio-integration-other-{}", uuid::Uuid::new_v4())).unwrap();
+    assert_eq!(other.delete_object(&erased).await.unwrap(), false, "another owner's view cannot see this owner's key");
+    assert_eq!(store.head_object(&erased).await.unwrap(), Some(3));
+    assert!(store.delete_object(&erased).await.unwrap());
+    assert_eq!(store.head_object(&erased).await.unwrap(), None);
+    assert!(!store.delete_object(&erased).await.unwrap(), "a repeated delete is absent, not an error");
 }
 
 #[tokio::test]

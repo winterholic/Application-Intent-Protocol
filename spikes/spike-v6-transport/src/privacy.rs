@@ -258,6 +258,13 @@ pub fn privacy_ddl(infra: &str) -> String {
          CREATE INDEX IF NOT EXISTS aip_consent_events_actor ON {infra}.aip_consent_events(actor_id, purpose, id); \
          CREATE OR REPLACE FUNCTION {infra}.aip_consent_append_only() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'aip_consent_events rows are append-only' USING ERRCODE='42501'; END $$; \
          CREATE OR REPLACE TRIGGER aip_consent_append_only BEFORE UPDATE ON {infra}.aip_consent_events FOR EACH ROW EXECUTE FUNCTION {infra}.aip_consent_append_only(); \
+         CREATE OR REPLACE FUNCTION {infra}.aip_consent_erase_only() RETURNS trigger LANGUAGE plpgsql AS $fn$ BEGIN \
+           IF TG_OP = 'DELETE' THEN \
+             IF current_setting('aip.privacy_erase', true) = 'on' AND EXISTS (SELECT 1 FROM {infra}.aip_erase_requests r WHERE r.actor_id = OLD.actor_id AND r.completed_at IS NULL) THEN RETURN OLD; END IF; \
+           END IF; \
+           RAISE EXCEPTION 'aip_consent_events rows are removed only by the erase path of an open erase request' USING ERRCODE='42501'; END $fn$; \
+         CREATE OR REPLACE TRIGGER aip_consent_erase_only BEFORE DELETE ON {infra}.aip_consent_events FOR EACH ROW EXECUTE FUNCTION {infra}.aip_consent_erase_only(); \
+         CREATE OR REPLACE TRIGGER aip_consent_no_truncate BEFORE TRUNCATE ON {infra}.aip_consent_events FOR EACH STATEMENT EXECUTE FUNCTION {infra}.aip_consent_erase_only(); \
          CREATE TABLE IF NOT EXISTS {infra}.aip_privacy_exports(id uuid PRIMARY KEY, actor_id bigint NOT NULL, created_at timestamptz NOT NULL DEFAULT clock_timestamp(), \
            expires_at timestamptz NOT NULL, content jsonb NOT NULL, bytes integer NOT NULL); \
          CREATE INDEX IF NOT EXISTS aip_privacy_exports_actor ON {infra}.aip_privacy_exports(actor_id, expires_at); \
@@ -267,8 +274,38 @@ pub fn privacy_ddl(infra: &str) -> String {
          CREATE TABLE IF NOT EXISTS {infra}.aip_erase_targets(request_id bigint NOT NULL REFERENCES {infra}.aip_erase_requests(id), target text NOT NULL, \
            state text NOT NULL CHECK (state IN ('PENDING','DONE','FAILED')), attempts integer NOT NULL DEFAULT 0, code text, ord integer NOT NULL, \
            updated_at timestamptz NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY(request_id, target)); \
+         ALTER TABLE {infra}.aip_audit ADD COLUMN IF NOT EXISTS subject_id text; \
+         ALTER TABLE {infra}.aip_audit ADD COLUMN IF NOT EXISTS delegation_id bigint; \
          ALTER TABLE {infra}.aip_audit ADD COLUMN IF NOT EXISTS redacted_at timestamptz; \
          ALTER TABLE {infra}.aip_audit ADD COLUMN IF NOT EXISTS redaction_request bigint; \
+         CREATE OR REPLACE FUNCTION {infra}.aip_privacy_erase_consent(p_request bigint, p_actor bigint) RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$ \
+         DECLARE n bigint; BEGIN \
+           IF NOT EXISTS (SELECT 1 FROM {infra}.aip_erase_requests r WHERE r.id = p_request AND r.actor_id = p_actor AND r.completed_at IS NULL) THEN \
+             RAISE EXCEPTION 'no open erase request for this account' USING ERRCODE='42501'; END IF; \
+           PERFORM set_config('aip.privacy_erase', 'on', true); \
+           DELETE FROM {infra}.aip_consent_events WHERE actor_id = p_actor; \
+           GET DIAGNOSTICS n = ROW_COUNT; \
+           PERFORM set_config('aip.privacy_erase', 'off', true); \
+           RETURN n; END $fn$; \
+         CREATE OR REPLACE FUNCTION {infra}.aip_privacy_redact_audit(p_request bigint, p_actor bigint, p_resource text, p_target_ids text[], p_keep text[]) RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$ \
+         DECLARE n bigint; BEGIN \
+           IF NOT EXISTS (SELECT 1 FROM {infra}.aip_erase_requests r WHERE r.id = p_request AND r.actor_id = p_actor AND r.completed_at IS NULL) THEN \
+             RAISE EXCEPTION 'no open erase request for this account' USING ERRCODE='42501'; END IF; \
+           PERFORM set_config('aip.audit_redaction', 'on', true); \
+           UPDATE {infra}.aip_audit a SET \
+             before = CASE WHEN a.resource = ANY(coalesce(p_keep, '{{}}'::text[])) THEN a.before WHEN jsonb_typeof(a.before)='object' THEN jsonb_build_object('$erased', jsonb_build_object('request', p_request, 'fields', (SELECT coalesce(jsonb_agg(k ORDER BY k),'[]'::jsonb) FROM jsonb_object_keys(a.before) k))) ELSE a.before END, \
+             after = CASE WHEN a.resource = ANY(coalesce(p_keep, '{{}}'::text[])) THEN a.after WHEN jsonb_typeof(a.after)='object' THEN jsonb_build_object('$erased', jsonb_build_object('request', p_request, 'fields', (SELECT coalesce(jsonb_agg(k ORDER BY k),'[]'::jsonb) FROM jsonb_object_keys(a.after) k))) ELSE a.after END, \
+             redacted_at = clock_timestamp(), redaction_request = p_request, \
+             actor_id = CASE WHEN a.actor_id = p_actor THEN NULL ELSE a.actor_id END, \
+             subject_id = CASE WHEN a.subject_id = p_actor::text THEN NULL ELSE a.subject_id END \
+           WHERE a.redacted_at IS NULL AND ( \
+             (p_resource IS NOT NULL AND a.resource = p_resource AND a.target_id::text = ANY(p_target_ids)) \
+             OR (p_resource IS NULL AND (a.actor_id = p_actor OR a.subject_id = p_actor::text))); \
+           GET DIAGNOSTICS n = ROW_COUNT; \
+           PERFORM set_config('aip.audit_redaction', 'off', true); \
+           RETURN n; END $fn$; \
+         REVOKE ALL ON FUNCTION {infra}.aip_privacy_erase_consent(bigint, bigint) FROM PUBLIC; \
+         REVOKE ALL ON FUNCTION {infra}.aip_privacy_redact_audit(bigint, bigint, text, text[], text[]) FROM PUBLIC; \
          COMMIT"
     )
 }
@@ -706,6 +743,8 @@ pub struct EraseContext<'a> {
     pub infra: &'a str,
     pub facts: &'a Value,
     pub config: &'a PrivacyConfig,
+    /// The object store of this deployment, when it has one. Without it the `objects` target cannot reach external bytes and says so.
+    pub objects: Option<&'a crate::infrastructure::ObjectStorage>,
 }
 
 fn table_exists_sql() -> &'static str {
@@ -824,14 +863,138 @@ pub async fn erase_status(db: &impl GenericClient, infra: &str, request_id: i64)
     )
 }
 
-const REDACT: &str = "SET LOCAL aip.audit_redaction = 'on'";
+/// Whether the SECURITY DEFINER erase functions are installed. They are the only way the erase path touches `aip_audit` and
+/// `aip_consent_events`, so a runtime role needs `EXECUTE` on them and no `UPDATE`/`DELETE` on those tables.
+pub async fn erase_functions_installed(db: &impl GenericClient, infra: &str) -> R<bool> {
+    Ok(db
+        .query_one(
+            "SELECT to_regprocedure($1) IS NOT NULL AND to_regprocedure($2) IS NOT NULL",
+            &[
+                &format!("{infra}.aip_privacy_erase_consent(bigint,bigint)"),
+                &format!("{infra}.aip_privacy_redact_audit(bigint,bigint,text,text[],text[])"),
+            ],
+        )
+        .await
+        .map_err(db_error)?
+        .get(0))
+}
 
-fn redaction_assignments() -> String {
-    // The marker keeps field names (which field changed is not personal) and drops every value.
-    "before = CASE WHEN jsonb_typeof(before)='object' THEN jsonb_build_object('$erased', jsonb_build_object('request', $2::bigint, 'fields', (SELECT coalesce(jsonb_agg(k ORDER BY k),'[]'::jsonb) FROM jsonb_object_keys(before) k))) ELSE before END, \
-     after = CASE WHEN jsonb_typeof(after)='object' THEN jsonb_build_object('$erased', jsonb_build_object('request', $2::bigint, 'fields', (SELECT coalesce(jsonb_agg(k ORDER BY k),'[]'::jsonb) FROM jsonb_object_keys(after) k))) ELSE after END, \
-     redacted_at = clock_timestamp(), redaction_request = $2::bigint"
-        .to_string()
+const OBJECT_PAGE_KEYS: u16 = 1000;
+/// A single erase attempt walks at most this many listing pages (a million keys); the rest is left to a retry.
+const OBJECT_MAX_PAGES: usize = 1000;
+
+/// Deletes every external object of `owner`. Order matters for honesty: open multipart uploads are aborted, every key under the
+/// owner's prefix is deleted through the store (not only those the ledger knows), and only then are the ledger rows dropped. A presigned
+/// upload that is still valid could recreate an object after the sweep, so the target stays FAILED (retry later) until the last
+/// reservation of the owner has expired.
+async fn erase_objects(db: &mut Client, ctx: &EraseContext<'_>, owner: &str) -> Result<Option<String>, &'static str> {
+    use crate::infrastructure::ObjectStorage;
+    let ledger = format!("{}.aip_object_ledger", ctx.infra);
+    let ledger_present = exists(&*db, &ledger).await?;
+    let store = match ctx.objects {
+        None => {
+            if ledger_present {
+                let held: i64 = db.query_one(&format!("SELECT count(*) FROM {ledger} WHERE owner=$1"), &[&owner]).await.map_err(db_error)?.get(0);
+                if held > 0 {
+                    return Err("WIRE.ERASE_EXTERNAL_OBJECTS_UNSUPPORTED");
+                }
+            }
+            return Ok(None);
+        }
+        Some(ObjectStorage::Local(local)) => {
+            let (local, owner) = (local.clone(), owner.to_string());
+            let removed = tokio::task::spawn_blocking(move || local.erase_owner(&owner))
+                .await
+                .map_err(|_| "WIRE.ERASE_OBJECTS_FAILED")?
+                .map_err(|_| "WIRE.ERASE_OBJECTS_FAILED")?;
+            return Ok(Some(format!("OBJECTS_REMOVED:{removed}")));
+        }
+        Some(ObjectStorage::S3(s3)) => s3.for_owner(owner).map_err(|_| "WIRE.ERASE_OBJECTS_FAILED")?,
+        Some(ObjectStorage::GcsHmac(gcs)) => gcs.for_owner(owner).map_err(|_| "WIRE.ERASE_OBJECTS_FAILED")?.s3_compatible_store().clone(),
+    };
+    let failed = |_: aip_execution::objects::Error| "WIRE.ERASE_OBJECTS_FAILED";
+    if ledger_present {
+        let uploads = db
+            .query(&format!("SELECT object_id, upload_id FROM {ledger} WHERE owner=$1 AND kind='MULTIPART' AND upload_id IS NOT NULL"), &[&owner])
+            .await
+            .map_err(db_error)?;
+        for row in &uploads {
+            let key = aip_execution::objects::ObjectKey::parse(&row.get::<_, String>(0)).map_err(failed)?;
+            let upload = aip_execution::objects::MultipartUpload { key, upload_id: row.get(1) };
+            match store.abort_multipart(&upload).await {
+                Ok(()) | Err(aip_execution::objects::Error::NotFound) => {}
+                Err(error) => return Err(failed(error)),
+            }
+        }
+    }
+    let mut token: Option<String> = None;
+    let mut removed = 0usize;
+    let mut finished = false;
+    for _ in 0..OBJECT_MAX_PAGES {
+        let page = store.list_objects_v2(OBJECT_PAGE_KEYS, token.as_deref()).await.map_err(failed)?;
+        for (key, _) in &page.items {
+            if store.delete_object(key).await.map_err(failed)? {
+                removed += 1;
+            }
+        }
+        match page.next_token {
+            Some(next) => token = Some(next),
+            None => {
+                finished = true;
+                break;
+            }
+        }
+    }
+    if !finished {
+        return Err("WIRE.ERASE_OBJECTS_FAILED");
+    }
+    if ledger_present {
+        let in_flight: i64 = db
+            .query_one(
+                &format!("SELECT count(*) FROM {ledger} WHERE owner=$1 AND kind='PUT' AND state='PENDING' AND expires_at > clock_timestamp()"),
+                &[&owner],
+            )
+            .await
+            .map_err(db_error)?
+            .get(0);
+        if in_flight > 0 {
+            return Err("WIRE.ERASE_UPLOADS_IN_FLIGHT");
+        }
+        let tx = db.transaction().await.map_err(db_error)?;
+        let infra = ctx.infra;
+        for table in ["aip_object_parts", "aip_object_ledger", "aip_object_owners"] {
+            if exists(&tx, &format!("{infra}.{table}")).await? {
+                tx.execute(&format!("DELETE FROM {infra}.{table} WHERE owner=$1"), &[&owner]).await.map_err(db_error)?;
+            }
+        }
+        tx.commit().await.map_err(db_error)?;
+    }
+    Ok(Some(format!("OBJECTS_REMOVED:{removed}")))
+}
+
+/// Redacts audit rows through the definer function: of the given resource's rows with these target ids, or (resource `None`) every
+/// row where the account is the actor or the subject. Rows of a `retain` resource keep their snapshots (the row itself is retained, so
+/// its history is too) and lose only the erased person's identity.
+async fn redact_audit(
+    tx: &impl GenericClient,
+    ctx: &EraseContext<'_>,
+    request_id: i64,
+    actor_id: i64,
+    resource: Option<&str>,
+    ids: Option<&[String]>,
+) -> R<()> {
+    let keep: Vec<String> = ctx
+        .config
+        .erase
+        .iter()
+        .flat_map(|e| e.resources.iter())
+        .filter(|r| r.disposition == Disposition::Retain)
+        .map(|r| r.resource.clone())
+        .collect();
+    tx.query_one(&format!("SELECT {}.aip_privacy_redact_audit($1,$2,$3,$4,$5)", ctx.infra), &[&request_id, &actor_id, &resource, &ids, &keep])
+        .await
+        .map_err(map_erase_error)?;
+    Ok(())
 }
 
 async fn erase_target(
@@ -843,28 +1006,15 @@ async fn erase_target(
     target: &str,
 ) -> Result<Option<String>, &'static str> {
     let (schema, infra) = (ctx.schema, ctx.infra);
+    if target == "objects" {
+        return erase_objects(db, ctx, owner).await;
+    }
+    if !erase_functions_installed(&*db, infra).await? {
+        return Err("WIRE.ERASE_NOT_INSTALLED");
+    }
     let audit = format!("{infra}.aip_audit");
     let audit_present = exists(&*db, &audit).await?;
-    let audit_has_columns: bool = audit_present
-        && db
-            .query_one(
-                "SELECT count(*)=2 FROM pg_catalog.pg_attribute WHERE attrelid=$1::text::regclass AND attname IN ('redacted_at','redaction_request') AND NOT attisdropped",
-                &[&audit],
-            )
-            .await
-            .map_err(db_error)?
-            .get(0);
-    let audit_has_subject: bool = audit_present
-        && db
-            .query_one(
-                "SELECT count(*)=1 FROM pg_catalog.pg_attribute WHERE attrelid=$1::text::regclass AND attname='subject_id' AND NOT attisdropped",
-                &[&audit],
-            )
-            .await
-            .map_err(db_error)?
-            .get(0);
     let tx = db.transaction().await.map_err(db_error)?;
-    let actor_text = actor_id.to_string();
     let note = match target {
         t if t.starts_with("resource:") => {
             let name = &t["resource:".len()..];
@@ -872,19 +1022,17 @@ async fn erase_target(
             let table = spike_v2_read::sqlgen::table(name);
             let owner_col = spike_v2_read::sqlgen::column(ctx.facts, name, &cfg.owner_field).ok_or("WIRE.ERASE_TARGET_UNKNOWN")?;
             let has_id = spike_v2_read::sqlgen::column(ctx.facts, name, "id").is_some();
-            if audit_present && audit_has_columns && has_id {
-                tx.batch_execute(REDACT).await.map_err(db_error)?;
+            if audit_present && has_id && cfg.disposition != Disposition::Retain {
                 // The row's own history goes, and so does the erased person's identity on it (as actor, or as the subject of a delegation).
-                let subject_assign = if audit_has_subject { ", subject_id = CASE WHEN subject_id=$4 THEN NULL ELSE subject_id END" } else { "" };
-                let sql = format!(
-                    "UPDATE {audit} SET {}, actor_id = CASE WHEN actor_id=$3 THEN NULL ELSE actor_id END{subject_assign} \
-                     WHERE resource=$1 AND redacted_at IS NULL AND target_id::text IN (SELECT id::text FROM {table} WHERE {owner_col}=$3)",
-                    redaction_assignments()
-                );
-                if audit_has_subject {
-                    tx.execute(&sql, &[&name, &request_id, &actor_id, &actor_text]).await.map_err(db_error)?;
-                } else {
-                    tx.execute(&sql, &[&name, &request_id, &actor_id]).await.map_err(db_error)?;
+                let ids: Vec<String> = tx
+                    .query(&format!("SELECT id::text FROM {table} WHERE {owner_col}=$1"), &[&actor_id])
+                    .await
+                    .map_err(db_error)?
+                    .iter()
+                    .map(|r| r.get(0))
+                    .collect();
+                if !ids.is_empty() {
+                    redact_audit(&tx, ctx, request_id, actor_id, Some(name), Some(&ids)).await?;
                 }
             }
             match cfg.disposition {
@@ -935,18 +1083,6 @@ async fn erase_target(
             }
             None
         }
-        "objects" => {
-            // Bytes in an external object store are not reachable from here. Say so instead of reporting a completed erase.
-            let ledger = format!("{infra}.aip_object_ledger");
-            if exists(&tx, &ledger).await? {
-                let held: i64 = tx.query_one(&format!("SELECT count(*) FROM {ledger} WHERE owner=$1"), &[&owner]).await.map_err(db_error)?.get(0);
-                if held > 0 {
-                    tx.rollback().await.ok();
-                    return Err("WIRE.ERASE_EXTERNAL_OBJECTS_UNSUPPORTED");
-                }
-            }
-            None
-        }
         "exports" => {
             tx.execute(&format!("DELETE FROM {infra}.aip_privacy_exports WHERE actor_id=$1"), &[&actor_id]).await.map_err(db_error)?;
             None
@@ -964,29 +1100,12 @@ async fn erase_target(
             None
         }
         "consent" => {
-            tx.execute(&format!("DELETE FROM {infra}.aip_consent_events WHERE actor_id=$1"), &[&actor_id]).await.map_err(db_error)?;
+            tx.query_one(&format!("SELECT {infra}.aip_privacy_erase_consent($1,$2)"), &[&request_id, &actor_id]).await.map_err(map_erase_error)?;
             None
         }
         "audit" => {
-            if audit_present && audit_has_columns {
-                tx.batch_execute(REDACT).await.map_err(db_error)?;
-                let has_subject: bool = tx
-                    .query_one("SELECT count(*)=1 FROM pg_catalog.pg_attribute WHERE attrelid=$1::text::regclass AND attname='subject_id' AND NOT attisdropped", &[&audit])
-                    .await
-                    .map_err(db_error)?
-                    .get(0);
-                let subject_clause = if has_subject { " OR subject_id=$3" } else { "" };
-                let subject_assign = if has_subject { ", subject_id = CASE WHEN subject_id=$3 THEN NULL ELSE subject_id END" } else { "" };
-                let sql = format!(
-                    "UPDATE {audit} SET {}, actor_id = CASE WHEN actor_id=$1 THEN NULL ELSE actor_id END{subject_assign} \
-                     WHERE (actor_id=$1{subject_clause}) AND redacted_at IS NULL",
-                    redaction_assignments()
-                );
-                if has_subject {
-                    tx.execute(&sql, &[&actor_id, &request_id, &actor_text]).await.map_err(db_error)?;
-                } else {
-                    tx.execute(&sql, &[&actor_id, &request_id]).await.map_err(db_error)?;
-                }
+            if audit_present {
+                redact_audit(&tx, ctx, request_id, actor_id, None, None).await?;
             }
             None
         }
@@ -1010,6 +1129,7 @@ fn map_erase_error(e: tokio_postgres::Error) -> &'static str {
     match e.code().map(|c| c.code()) {
         Some("23503") => "WIRE.ERASE_BLOCKED_BY_REFERENCE",
         Some("23502") | Some("23514") => "WIRE.ERASE_ANONYMIZE_INVALID",
+        Some("42501") => "WIRE.ERASE_NOT_PERMITTED",
         _ => "WIRE.DB_UNAVAILABLE",
     }
 }
@@ -1041,6 +1161,7 @@ pub struct Handler<'a> {
     pub wire: spike_v2_read::id_wire::IdWire,
     pub actor_id: i64,
     pub owner: &'a str,
+    pub objects: Option<&'a crate::infrastructure::ObjectStorage>,
 }
 
 impl Handler<'_> {
@@ -1188,7 +1309,7 @@ impl Handler<'_> {
             }
             "/privacy/erase" | "/privacy/erase/status" => {
                 cfg.erase.as_ref().ok_or("WIRE.NOT_FOUND")?;
-                let ctx = EraseContext { schema: self.schema, infra, facts: self.facts, config: cfg };
+                let ctx = EraseContext { schema: self.schema, infra, facts: self.facts, config: cfg, objects: self.objects };
                 if path == "/privacy/erase/status" {
                     if !exact(body, &[]) {
                         return Err("WIRE.BAD_REQUEST");

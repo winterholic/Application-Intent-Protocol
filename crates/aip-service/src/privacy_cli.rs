@@ -21,6 +21,10 @@ pub(crate) async fn run(config: Config, command: PrivacyCommand) -> Result<Value
         if !audit {
             return Err(error("PRIVACY_UNAVAILABLE", "감사 테이블이 없음: aip service provision 또는 서버 시작이 먼저 필요함"));
         }
+        // Refreshes the audit trigger too (idempotent), so a table made by an earlier build accepts the redaction the erase functions do.
+        db.batch_execute(&spike_v3_write::audit_ddl(&infra))
+            .await
+            .map_err(|_| error("PRIVACY_FAILED", "audit trigger 갱신 실패(migration 역할 확인)"))?;
         db.batch_execute(&privacy::privacy_ddl(&infra))
             .await
             .map_err(|_| error("PRIVACY_FAILED", "privacy 테이블 생성 실패(migration 역할의 CREATE 권한 확인)"))?;
@@ -57,7 +61,10 @@ pub(crate) async fn run(config: Config, command: PrivacyCommand) -> Result<Value
                 .await
                 .map_err(|_| error("PRIVACY_FAILED", "배포 facts 읽기 실패"))?
                 .get(0);
-            let ctx = privacy::EraseContext { schema: &config.schema, infra: &infra, facts: &facts, config: privacy_config };
+            // The same store the server uses, so an erase retried by the operator reaches the external objects too.
+            let objects = crate::infrastructure::build_objects(&config, &|name| std::env::var(name).ok())?;
+            let ctx =
+                privacy::EraseContext { schema: &config.schema, infra: &infra, facts: &facts, config: privacy_config, objects: objects.as_ref() };
             let status = privacy::run_erase(&mut db, &ctx, request).await.map_err(|c| error("ERASE_STATUS_FAILED", c))?;
             Ok(json!({"ok": true, "complete": status["state"] == "DONE", "request": status}))
         }

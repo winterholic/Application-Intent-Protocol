@@ -172,6 +172,42 @@ fn local_upload_drop_discards_staging_and_owner_namespaces_are_isolated() {
 }
 
 #[test]
+fn erase_owner_removes_only_that_owners_objects_and_staging_and_is_repeatable() {
+    let dir = temp_dir();
+    let base = LocalStore::new(LocalConfig::new(&dir)).unwrap();
+    let alice = base.for_owner("issuer|alice").unwrap();
+    let bob = base.for_owner("issuer|bob").unwrap();
+    let (a1, _) = alice.put(&b"alice one"[..], "text/plain").unwrap();
+    let (a2, _) = alice.put(&b"alice two"[..], "text/plain").unwrap();
+    let (b1, _) = bob.put(&b"bob"[..], "text/plain").unwrap();
+    // An interrupted upload leaves a staging directory in the owner's namespace.
+    let stage = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| path.join(a1.as_str()).exists())
+        .expect("the alice namespace directory");
+    let staged = stage.join(format!(".stage-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&staged).unwrap();
+    std::fs::write(staged.join("data"), b"partial").unwrap();
+
+    assert_eq!(base.erase_owner("issuer|alice").unwrap(), 2);
+    assert_eq!(alice.stat(&a1).unwrap(), None);
+    assert_eq!(alice.stat(&a2).unwrap(), None);
+    assert!(!staged.exists(), "an unpublished upload of the erased owner is removed too");
+    assert!(bob.stat(&b1).unwrap().is_some(), "another owner's object is untouched");
+    assert_eq!(base.erase_owner("issuer|alice").unwrap(), 0, "a repeated erase finds nothing and is not an error");
+    assert_eq!(base.erase_owner("issuer|nobody").unwrap(), 0, "an owner that never stored anything is not an error");
+    assert!(matches!(base.erase_owner(""), Err(Error::InvalidConfig)));
+
+    // An entry this store did not create is reported, not guessed at or deleted.
+    std::fs::write(stage.join("unexpected-file"), b"x").unwrap();
+    assert!(matches!(base.erase_owner("issuer|alice"), Err(Error::UnsafeObjectPath)));
+    assert!(stage.join("unexpected-file").exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn local_upload_writer_enforces_limit_and_cleans_failed_staging() {
     let dir = temp_dir();
     let store = LocalStore::new(LocalConfig::new(&dir).with_max_bytes(3)).unwrap();

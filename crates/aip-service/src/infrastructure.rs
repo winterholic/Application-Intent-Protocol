@@ -399,30 +399,10 @@ pub fn build(config: &super::Config) -> Result<Infrastructure, Value> {
     build_with_environment(config, &|name| std::env::var(name).ok())
 }
 
-pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&str) -> Option<String>) -> Result<Infrastructure, Value> {
-    let mounts = config
-        .static_mounts
-        .iter()
-        .map(|m| {
-            StaticMount::new(
-                m.prefix.clone(),
-                m.directory.clone(),
-                match m.access {
-                    Access::Public => MountAccess::Public,
-                    Access::Authenticated => MountAccess::Authenticated,
-                },
-            )
-            .and_then(|mount| mount.with_timeouts(Duration::from_millis(m.timeout_ms), Duration::from_millis(m.max_lifetime_ms)))
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| configuration_error())?;
-    let file_mounts = config
-        .file_mounts
-        .iter()
-        .map(|mount| spike_v6_transport::hosting::ManagedFileMount::new(mount.prefix.clone(), mount.bucket.clone()))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| configuration_error())?;
-    let objects = match &config.objects {
+/// The configured object store, built from the environment. Shared with `aip service privacy erase-retry`, which has to reach the same
+/// store the server wrote to.
+pub(super) fn build_objects(config: &super::Config, lookup: &impl Fn(&str) -> Option<String>) -> Result<Option<ObjectStorage>, Value> {
+    Ok(match &config.objects {
         None => None,
         Some(ObjectsConfig::Local { directory, max_bytes, max_total_bytes, max_objects }) => {
             if *max_bytes == 0 || *max_bytes > 5 * 1024 * 1024 * 1024 * 1024 || *max_total_bytes == 0 || *max_objects == 0 || *max_objects > 100_000 {
@@ -462,7 +442,33 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
                 .with_owner_quota(*max_total_bytes, *max_objects);
             Some(ObjectStorage::GcsHmac(Arc::new(aip_execution::gcs::GcsStore::new(config).map_err(|_| configuration_error())?)))
         }
-    };
+    })
+}
+
+pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&str) -> Option<String>) -> Result<Infrastructure, Value> {
+    let mounts = config
+        .static_mounts
+        .iter()
+        .map(|m| {
+            StaticMount::new(
+                m.prefix.clone(),
+                m.directory.clone(),
+                match m.access {
+                    Access::Public => MountAccess::Public,
+                    Access::Authenticated => MountAccess::Authenticated,
+                },
+            )
+            .and_then(|mount| mount.with_timeouts(Duration::from_millis(m.timeout_ms), Duration::from_millis(m.max_lifetime_ms)))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| configuration_error())?;
+    let file_mounts = config
+        .file_mounts
+        .iter()
+        .map(|mount| spike_v6_transport::hosting::ManagedFileMount::new(mount.prefix.clone(), mount.bucket.clone()))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| configuration_error())?;
+    let objects = build_objects(config, lookup)?;
     let object_scan = match &config.objects {
         Some(
             ObjectsConfig::S3 { scan_interval_secs, scan_page_keys, scan_max_pages_per_tick, scan_lease_secs, .. }

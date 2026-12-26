@@ -2152,6 +2152,7 @@ async fn serve_request(
             wire,
             actor_id: session.actor_id,
             owner: &owner,
+            objects: runtime.infrastructure.objects.as_ref(),
         };
         match tokio::time::timeout_at(deadline, handler.handle(&mut db, &path, &body)).await {
             Ok(mut result) => {

@@ -1,0 +1,23 @@
+resource Member { fields { id: Id } }
+actor Member
+resource Order {
+ fields { id: Id; member: Member; paid: Bool }
+ rows read when member = actor
+ transition pay { allow member = actor; from paid = false; to paid = true }
+ expose read { select id, paid; sort id; budget { rows 10; depth 1; deadline 1s; cost 100 } }
+ expose apply pay { target id; bulk maxRows 5 }
+}
+resource Profile {
+ fields { id: Id; member: Member; nickname: Text(1..20)?; city: Text(1..20); visible: Bool }
+ rows read when member = actor
+ transition hide { allow member = actor; from visible = true; to visible = false }
+ expose read { select id, nickname, city, visible; sort id; budget { rows 10; depth 1; deadline 1s; cost 100 } }
+ expose apply hide { target id; bulk maxRows 5 }
+}
+resource Invoice {
+ fields { id: Id; member: Member; amount: Int(0..1000000); paid: Bool }
+ rows read when member = actor
+ transition settle { allow member = actor; from paid = false; to paid = true }
+ expose read { select id, amount, paid; sort id; budget { rows 10; depth 1; deadline 1s; cost 100 } }
+ expose apply settle { target id; bulk maxRows 5 }
+}

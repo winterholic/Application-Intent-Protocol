@@ -289,6 +289,47 @@ impl LocalStore {
         self.root_dir.sync_all()?;
         Ok(true)
     }
+    /// Removes every object and every abandoned staging directory of one owner (SEC-14 erase). Returns how many objects were removed.
+    /// The owner's namespace directory itself stays: it is a hash and holds nothing personal once emptied. An entry that is neither an
+    /// object nor this store's own staging directory stops the erase with `UnsafeObjectPath` instead of being guessed at.
+    pub fn erase_owner(&self, owner: &str) -> Result<usize, Error> {
+        if owner.is_empty() || owner.len() > 2048 || owner.chars().any(char::is_control) {
+            return Err(Error::InvalidConfig);
+        }
+        let namespace = hex(&Sha256::digest(owner.as_bytes()));
+        let directory = match open_directory_at(&self.root_dir, &namespace) {
+            Ok(directory) => directory,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
+            Err(error) if error.kind() == io::ErrorKind::NotADirectory || error.raw_os_error() == Some(libc::ELOOP) => {
+                return Err(Error::UnsafeObjectPath);
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let scoped = Self {
+            root: self.root.join(&namespace),
+            root_dir: std::sync::Arc::new(directory),
+            max_bytes: self.max_bytes,
+            max_owner_bytes: self.max_owner_bytes,
+            max_objects: self.max_objects,
+        };
+        let mut removed = 0;
+        for name in directory_names(&scoped.root_dir, usize::MAX)? {
+            if name == ".quota-lock" {
+                continue;
+            }
+            if name.starts_with(".stage-") {
+                let _quota_lock = acquire_quota_lock(&scoped.root_dir)?;
+                unlink_directory_at(&scoped.root_dir, &name)?;
+                continue;
+            }
+            let key = ObjectKey::parse(&name).map_err(|_| Error::UnsafeObjectPath)?;
+            if scoped.delete(&key)? {
+                removed += 1;
+            }
+        }
+        Ok(removed)
+    }
+
     fn scan_usage(&self) -> Result<Usage, Error> {
         let mut usage = Usage::default();
         let names = directory_names(&self.root_dir, self.max_objects.saturating_add(16))?;
@@ -680,6 +721,18 @@ impl S3Store {
         url.query_pairs_mut().append_pair("uploadId", &upload.upload_id);
         let response = self.signed_request_any_status(Method::DELETE, url, Vec::new(), Vec::new()).await?;
         validate_abort_status(response.status())
+    }
+
+    /// Deletes one object of this (owner-scoped) view. `true` when the store removed it, `false` when it was already absent, so a
+    /// repeated erase is not an error. Any other status is reported and nothing is assumed deleted.
+    pub async fn delete_object(&self, key: &ObjectKey) -> Result<bool, Error> {
+        let url = self.object_url(key)?;
+        let response = self.signed_request_any_status(Method::DELETE, url, Vec::new(), Vec::new()).await?;
+        match response.status() {
+            reqwest::StatusCode::OK | reqwest::StatusCode::NO_CONTENT => Ok(true),
+            reqwest::StatusCode::NOT_FOUND => Ok(false),
+            status => Err(Error::Http(format!("object store returned {status}"))),
+        }
     }
 
     /// Size of a stored object, or `None` when the store has no such object. Used to reconcile what a presigned

@@ -27,6 +27,7 @@ impl Drop for SchemaCleanup {
                     for schema in schemas {
                         let _ = db.batch_execute(&format!("DROP SCHEMA IF EXISTS {schema} CASCADE")).await;
                     }
+                    let _ = db.batch_execute(&format!("DROP ROLE IF EXISTS aip_priv_rt_{}", std::process::id())).await;
                 }
             });
         });
@@ -172,19 +173,47 @@ struct Fixture {
 static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 async fn fixture(_name: &str) -> Fixture {
+    fixture_with(Setup::default()).await
+}
+
+/// What differs between the tests: the definition, the rows, the privacy configuration, the object store and the database role the
+/// server runs as.
+struct Setup {
+    source: &'static str,
+    extensions: bool,
+    seed: &'static str,
+    config: Option<Value>,
+    objects: Option<spike_v6_transport::infrastructure::ObjectStorage>,
+    /// Runs the server as a role holding exactly the grants of `product/DATABASE-ROLES.md` (plus EXECUTE on the privacy functions).
+    least_privilege: bool,
+}
+impl Default for Setup {
+    fn default() -> Self {
+        Self {
+            source: include_str!("fixtures/audit.aip"),
+            extensions: true,
+            seed: "INSERT INTO {schema}.member(id) VALUES(1),(2),(3); \
+                   INSERT INTO {schema}.aip_principals(issuer,subject,actor_id) VALUES('test','owner',1),('test','other',2),('test','third',3); \
+                   INSERT INTO {schema}.\"order\"(id,member_id,paid) VALUES(11,1,false),(21,2,false),(22,2,false),(31,3,false);",
+            config: None,
+            objects: None,
+            least_privilege: false,
+        }
+    }
+}
+
+async fn fixture_with(setup: Setup) -> Fixture {
     let guard = SERIAL.lock().await;
     let schema = format!("aip_priv_{}", std::process::id());
     sqlgen::try_set_schema(&schema).unwrap();
     let infra = aip_execution::infrastructure_schema(&schema).unwrap();
     let cleanup = SchemaCleanup(vec![schema.clone(), infra.clone()]);
-    let facts = load_str(include_str!("fixtures/audit.aip"), Form::A).unwrap().execution;
+    let facts = load_str(setup.source, Form::A).unwrap().execution;
     aip_migrate::init_with_wire(aip_test_support::test_database_url!(), &schema, &facts, "safe").await.unwrap();
     let db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
     db.batch_execute(&format!(
-        "INSERT INTO {schema}.member(id) VALUES(1),(2),(3); \
-         INSERT INTO {schema}.aip_principals(issuer,subject,actor_id) VALUES('test','owner',1),('test','other',2),('test','third',3); \
-         INSERT INTO {schema}.\"order\"(id,member_id,paid) VALUES(11,1,false),(21,2,false),(22,2,false),(31,3,false); \
-         CREATE SCHEMA IF NOT EXISTS {infra}; {}",
+        "{} CREATE SCHEMA IF NOT EXISTS {infra}; {}",
+        setup.seed.replace("{schema}", &schema),
         spike_v3_write::audit_ddl(&infra)
     ))
     .await
@@ -192,27 +221,50 @@ async fn fixture(_name: &str) -> Fixture {
     db.batch_execute(&privacy::privacy_ddl(&infra)).await.unwrap();
     let (gateway, port) = gateway().await;
     let purpose = |floor: u32| format!(r#"{{"ttl_secs":600,"max_attempts":3,"resend_floor_secs":{floor},"code_digits":6}}"#);
-    let config: PrivacyConfig = serde_json::from_value(json!({
+    let config: PrivacyConfig = serde_json::from_value(setup.config.clone().unwrap_or_else(|| json!({
         "verification": {"purposes": {"contact_email": serde_json::from_str::<Value>(&purpose(2)).unwrap(), "contact_phone": serde_json::from_str::<Value>(&purpose(0)).unwrap()},
                          "delivery": {"url": format!("http://127.0.0.1:{port}/hook"), "secret_env": "UNUSED_IN_TEST", "timeout_ms": 2000, "max_attempts": 3}},
         "consent": {"purposes": {"marketing": {"versions": ["v1", "v2"]}}},
         "export": {"ttl_secs": 3600, "reads": [{"name": "orders", "query": {"read": "Order", "select": ["id", "paid"]}}]},
         "erase": {"resources": [{"resource": "Order", "owner_field": "member", "disposition": "delete"}]}
-    }))
+    })))
     .unwrap();
     config.validate().unwrap();
+    // The server connects as this role; sessions and fixtures keep using the owner connection.
+    let mut server_url = aip_test_support::test_database_url!().to_string();
+    if setup.least_privilege {
+        let role = format!("aip_priv_rt_{}", std::process::id());
+        db.batch_execute(&format!("DROP ROLE IF EXISTS {role}")).await.ok();
+        db.batch_execute(&format!(
+            "CREATE ROLE {role} LOGIN; \
+             GRANT USAGE ON SCHEMA {schema} TO {role}; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {schema} TO {role}; \
+             GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {schema} TO {role}; \
+             GRANT USAGE ON SCHEMA {infra} TO {role}; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {infra} TO {role}; \
+             GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {infra} TO {role}; \
+             REVOKE UPDATE, DELETE, TRUNCATE ON {infra}.aip_audit FROM {role}; \
+             REVOKE DELETE, TRUNCATE ON {infra}.aip_consent_events FROM {role}; \
+             GRANT EXECUTE ON FUNCTION {infra}.aip_privacy_erase_consent(bigint,bigint), {infra}.aip_privacy_redact_audit(bigint,bigint,text,text[],text[]) TO {role}"
+        ))
+        .await
+        .unwrap();
+        server_url = server_url.replace("user=runner", &format!("user={role}"));
+        assert!(server_url.contains(&role), "the test database URL must name the runner user: {server_url}");
+    }
     let iat = db.query_one("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint", &[]).await.unwrap().get(0);
     let auth = Arc::new(Auth { schema: schema.clone(), iat });
     let digest = spike_v1_fixture::digest(&facts);
     let fp = spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, IdWire::SafeNumber);
-    let infrastructure =
-        Infrastructure { privacy: Some(Arc::new(PrivacyRuntime { config, delivery_secret: Some(SECRET.to_vec()) })), ..Infrastructure::default() };
+    let infrastructure = Infrastructure {
+        privacy: Some(Arc::new(PrivacyRuntime { config, delivery_secret: Some(SECRET.to_vec()) })),
+        objects: setup.objects.clone(),
+        ..Infrastructure::default()
+    };
     let server = listen_with_infrastructure(
         facts,
         IdWire::SafeNumber,
         "127.0.0.1:0".parse().unwrap(),
-        aip_test_support::test_database_url!().into(),
-        Some(ReadExtensions { lang: WorkerLang::Node, dir: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/audit").into() }),
+        server_url,
+        setup.extensions.then(|| ReadExtensions { lang: WorkerLang::Node, dir: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/audit").into() }),
         ServerOptions::default(),
         true,
         auth,
@@ -533,7 +585,7 @@ async fn erase_runs_per_target_redacts_audit_snapshots_and_reports_a_partial_fai
     let facts: Value = f.db.query_one(&format!("SELECT facts FROM {schema}.aip_migrate_meta WHERE singleton"), &[]).await.unwrap().get(0);
     let config: PrivacyConfig =
         serde_json::from_value(json!({"erase": {"resources": [{"resource":"Order","owner_field":"member","disposition":"delete"}]}})).unwrap();
-    let ctx = privacy::EraseContext { schema, infra, facts: &facts, config: &config };
+    let ctx = privacy::EraseContext { schema, infra, facts: &facts, config: &config, objects: None };
     let retried = privacy::run_erase(&mut db2, &ctx, request_id).await.unwrap();
     assert_eq!(retried["state"], "DONE", "{retried}");
     let attempts: std::collections::BTreeMap<String, i64> =
@@ -544,4 +596,278 @@ async fn erase_runs_per_target_redacts_audit_snapshots_and_reports_a_partial_fai
         f.db.query(&format!("SELECT id FROM {schema}.\"order\" ORDER BY id"), &[]).await.unwrap().iter().map(|r| r.get(0)).collect();
     assert_eq!(orders, vec![31]);
     f.server.shutdown().await.unwrap();
+}
+
+fn targets_of(response: &Value) -> std::collections::BTreeMap<String, (String, Option<String>, i64)> {
+    response["request"]["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| {
+            (
+                t["target"].as_str().unwrap().into(),
+                (t["state"].as_str().unwrap().into(), t["code"].as_str().map(String::from), t["attempts"].as_i64().unwrap()),
+            )
+        })
+        .collect()
+}
+
+fn dispositions_setup(erase_resources: Value) -> Setup {
+    Setup {
+        source: include_str!("fixtures/privacy_dispositions.aip"),
+        seed: "INSERT INTO {schema}.member(id) VALUES(1),(2),(3); \
+               INSERT INTO {schema}.aip_principals(issuer,subject,actor_id) VALUES('test','owner',1),('test','other',2),('test','third',3); \
+               INSERT INTO {schema}.\"order\"(id,member_id,paid) VALUES(11,1,false),(21,2,false); \
+               INSERT INTO {schema}.profile(id,member_id,nickname,city,visible) VALUES(41,1,'one','Seoul',true),(42,2,'two','Busan',true),(43,3,'three','Daegu',true); \
+               INSERT INTO {schema}.invoice(id,member_id,amount,paid) VALUES(51,1,100,false),(52,2,250,false);",
+        config: Some(json!({"erase": {"resources": erase_resources}})),
+        ..Setup::default()
+    }
+}
+
+/// `anonymize` clears the listed fields and keeps the row, `retain` keeps the row and its history, and a row that something still
+/// references is reported as blocked instead of being claimed erased. Every outcome is visible per target.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn erase_dispositions_anonymize_retain_and_blocked_by_reference_are_honest_per_target() {
+    let f = fixture_with(dispositions_setup(json!([
+        {"resource": "Order", "owner_field": "member", "disposition": "delete"},
+        {"resource": "Profile", "owner_field": "member", "disposition": "anonymize", "anonymize": ["nickname"]},
+        {"resource": "Invoice", "owner_field": "member", "disposition": "retain"},
+        {"resource": "Member", "owner_field": "id", "disposition": "delete"}
+    ])))
+    .await;
+    let (addr, fp) = (f.addr, f.fp.clone());
+    let (infra, schema) = (&f.infra, &f.schema);
+    for (key, apply, id) in [("o", "Order.pay", 21), ("p", "Profile.hide", 42), ("i", "Invoice.settle", 52)] {
+        let done = post_as(addr, "other", "/apply", &fp, json!({"key":key,"request":{"apply":apply,"target":{"ids":[id]}}}), &[]).await;
+        assert_eq!(done["changed"], json!([id]), "{done}");
+    }
+    // A retained invoice is changed by actor 1 as well, so the audit holds an unrelated person's row that must stay whole.
+    assert_eq!(
+        post_as(addr, "owner", "/apply", &fp, json!({"key":"i1","request":{"apply":"Invoice.settle","target":{"ids":[51]}}}), &[]).await["changed"],
+        json!([51])
+    );
+
+    let answer = post_as(addr, "other", "/privacy/erase", &fp, json!({"confirm":"erase-my-data"}), &[]).await;
+    assert_eq!((answer["ok"].clone(), answer["complete"].clone()), (json!(true), json!(false)), "{answer}");
+    assert_eq!(answer["request"]["state"], "FAILED");
+    let by = targets_of(&answer);
+    assert_eq!(by["resource:Order"].0, "DONE");
+    assert_eq!(by["resource:Profile"], ("DONE".to_string(), None, 1));
+    assert_eq!(
+        by["resource:Invoice"],
+        ("DONE".to_string(), Some("RETAINED".to_string()), 1),
+        "a retained resource is reported as retained, not erased"
+    );
+    assert_eq!(by["resource:Member"], ("FAILED".to_string(), Some("WIRE.ERASE_BLOCKED_BY_REFERENCE".to_string()), 1), "{by:?}");
+    assert!(
+        by.iter().filter(|(k, _)| k.as_str() != "resource:Member").all(|(_, v)| v.0 == "DONE"),
+        "one blocked target does not stop the others: {by:?}"
+    );
+
+    // Rows: the order is gone, the profile is kept with the nickname cleared (the other column untouched), the invoice and the person's
+    // own row stay (the row is still referenced), and nobody else's data moved.
+    let ids = |sql: String| {
+        let db = &f.db;
+        async move { db.query(&sql, &[]).await.unwrap().iter().map(|r| r.get::<_, i64>(0)).collect::<Vec<_>>() }
+    };
+    assert_eq!(ids(format!("SELECT id FROM {schema}.\"order\" ORDER BY id")).await, vec![11]);
+    assert_eq!(ids(format!("SELECT id FROM {schema}.invoice ORDER BY id")).await, vec![51, 52]);
+    assert_eq!(ids(format!("SELECT id FROM {schema}.member ORDER BY id")).await, vec![1, 2, 3]);
+    let profiles: Vec<(i64, Option<String>, String)> =
+        f.db.query(&format!("SELECT id, nickname, city FROM {schema}.profile ORDER BY id"), &[])
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| (r.get(0), r.get(1), r.get(2)))
+            .collect();
+    assert_eq!(profiles, vec![(41, Some("one".into()), "Seoul".into()), (42, None, "Busan".into()), (43, Some("three".into()), "Daegu".into())]);
+    let invoice: (i64, bool) = {
+        let row = f.db.query_one(&format!("SELECT amount, paid FROM {schema}.invoice WHERE id=52"), &[]).await.unwrap();
+        (row.get(0), row.get(1))
+    };
+    assert_eq!(invoice, (250, true), "a retained row keeps its data");
+
+    // Audit: anonymized and deleted rows lose their snapshots, the retained invoice keeps its history and loses only the identity, and
+    // actor 1's rows are untouched.
+    let audit = |resource: &'static str, target: i64| {
+        let db = &f.db;
+        let sql = format!(
+            "SELECT actor_id, before, redacted_at IS NOT NULL FROM {infra}.aip_audit WHERE resource='{resource}' AND target_id::bigint={target}"
+        );
+        async move {
+            let row = db.query_one(&sql, &[]).await.unwrap();
+            (row.get::<_, Option<i64>>(0), row.get::<_, Value>(1), row.get::<_, bool>(2))
+        }
+    };
+    let request = answer["request"]["id"].clone();
+    assert_eq!(audit("Order", 21).await, (None, json!({"$erased":{"request":request,"fields":["paid"]}}), true));
+    assert_eq!(audit("Profile", 42).await, (None, json!({"$erased":{"request":request,"fields":["visible"]}}), true));
+    assert_eq!(audit("Invoice", 52).await, (None, json!({"paid": false}), true), "retained history keeps its snapshot, the identity is gone");
+    assert_eq!(audit("Invoice", 51).await, (Some(1), json!({"paid": false}), false), "another person's row is untouched");
+
+    // Retrying does not pretend: the reference is still there, the target fails again with a second attempt, the rest are not rerun.
+    let facts: Value = f.db.query_one(&format!("SELECT facts FROM {schema}.aip_migrate_meta WHERE singleton"), &[]).await.unwrap().get(0);
+    let config: PrivacyConfig = serde_json::from_value(json!({"erase": {"resources": [
+        {"resource": "Order", "owner_field": "member", "disposition": "delete"},
+        {"resource": "Profile", "owner_field": "member", "disposition": "anonymize", "anonymize": ["nickname"]},
+        {"resource": "Invoice", "owner_field": "member", "disposition": "retain"},
+        {"resource": "Member", "owner_field": "id", "disposition": "delete"}]}}))
+    .unwrap();
+    let mut db2 = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+    let ctx = privacy::EraseContext { schema, infra, facts: &facts, config: &config, objects: None };
+    let retried = privacy::run_erase(&mut db2, &ctx, answer["request"]["id"].as_i64().unwrap()).await.unwrap();
+    assert_eq!(retried["state"], "FAILED");
+    let again = targets_of(&json!({"request": retried}));
+    assert_eq!(again["resource:Member"], ("FAILED".to_string(), Some("WIRE.ERASE_BLOCKED_BY_REFERENCE".to_string()), 2));
+    assert_eq!(again["resource:Order"].2, 1, "a target that is DONE is not run again");
+
+    // `anonymize` on a column that is required fails the target with its own code and changes nothing (actor 3's profile keeps its city).
+    let bad: PrivacyConfig = serde_json::from_value(
+        json!({"erase": {"resources": [{"resource": "Profile", "owner_field": "member", "disposition": "anonymize", "anonymize": ["city"]}]}}),
+    )
+    .unwrap();
+    bad.validate().unwrap();
+    let ctx = privacy::EraseContext { schema, infra, facts: &facts, config: &bad, objects: None };
+    let owner = spike_v1_fixture::digest(&json!(["test", "third", 3, 0]));
+    let request_id = privacy::request_erase(&mut db2, &ctx, 3, &owner).await.unwrap();
+    let invalid = privacy::run_erase(&mut db2, &ctx, request_id).await.unwrap();
+    let invalid = targets_of(&json!({"request": invalid}));
+    assert_eq!(invalid["resource:Profile"], ("FAILED".to_string(), Some("WIRE.ERASE_ANONYMIZE_INVALID".to_string()), 1), "{invalid:?}");
+    let city: String = f.db.query_one(&format!("SELECT city FROM {schema}.profile WHERE id=43"), &[]).await.unwrap().get(0);
+    assert_eq!(city, "Daegu");
+    f.server.shutdown().await.unwrap();
+}
+
+/// The consent ledger and the audit table are changed only by the erase functions: a role without the table privileges still completes an
+/// erase, and the same role (and the table owner) cannot reach the rows any other way.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn only_the_erase_path_can_remove_consent_or_redact_audit_even_for_a_least_privilege_runtime_role() {
+    let f = fixture_with(Setup { least_privilege: true, ..Setup::default() }).await;
+    let (addr, fp) = (f.addr, f.fp.clone());
+    let (infra, schema) = (&f.infra, &f.schema);
+    post_as(addr, "other", "/apply", &fp, json!({"key":"pay-21","request":{"apply":"Order.pay","target":{"ids":[21]}}}), &[]).await;
+    for token in ["other", "owner"] {
+        let given = post_as(addr, token, "/privacy/consent", &fp, json!({"purpose":"marketing","version":"v1","action":"give"}), &[]).await;
+        assert_eq!(given["ok"], true, "{given}");
+    }
+    let role_url = aip_test_support::test_database_url!().replace("user=runner", &format!("user=aip_priv_rt_{}", std::process::id()));
+    let rt = spike_v2_read::connect_owned_with_url(&role_url).await.unwrap();
+    let code = |e: tokio_postgres::Error| e.code().map(|c| c.code().to_string());
+    // Before any erase: the runtime role has no way to remove consent or touch the audit.
+    for sql in [
+        format!("DELETE FROM {infra}.aip_consent_events"),
+        format!("TRUNCATE {infra}.aip_consent_events"),
+        format!("UPDATE {infra}.aip_audit SET via='x'"),
+        format!("DELETE FROM {infra}.aip_audit"),
+    ] {
+        assert_eq!(code(rt.batch_execute(&sql).await.unwrap_err()).as_deref(), Some("42501"), "{sql}");
+    }
+    // The functions refuse an account that has no open erase request, so they are not a general delete.
+    assert_eq!(code(rt.query_one(&format!("SELECT {infra}.aip_privacy_erase_consent(1, 1)"), &[]).await.unwrap_err()).as_deref(), Some("42501"));
+    assert_eq!(
+        code(rt.query_one(&format!("SELECT {infra}.aip_privacy_redact_audit(1, 2, NULL, NULL, NULL)"), &[]).await.unwrap_err()).as_deref(),
+        Some("42501")
+    );
+
+    // The table owner is also stopped by the triggers: it needs the erase flag AND an open request for that very actor.
+    let delete_consent = |flag: bool, actor: i64| {
+        let db = &f.db;
+        async move {
+            db.batch_execute("BEGIN").await.unwrap();
+            if flag {
+                db.batch_execute("SET LOCAL aip.privacy_erase = 'on'").await.unwrap();
+            }
+            let result = db.execute(&format!("DELETE FROM {infra}.aip_consent_events WHERE actor_id=$1"), &[&actor]).await;
+            db.batch_execute("ROLLBACK").await.unwrap();
+            result.map_err(|e| e.code().map(|c| c.code().to_string()))
+        }
+    };
+    assert_eq!(delete_consent(false, 1).await, Err(Some("42501".into())), "no flag, no request");
+    assert_eq!(delete_consent(true, 1).await, Err(Some("42501".into())), "the flag alone is not enough: there is no open erase request for actor 1");
+    assert_eq!(code(f.db.batch_execute(&format!("TRUNCATE {infra}.aip_consent_events")).await.unwrap_err()).as_deref(), Some("42501"));
+
+    // The erase of actor 2 runs as the restricted role through the definer functions and completes.
+    let done = post_as(addr, "other", "/privacy/erase", &fp, json!({"confirm":"erase-my-data"}), &[]).await;
+    assert_eq!((done["ok"].clone(), done["complete"].clone()), (json!(true), json!(true)), "{done}");
+    let consent: Vec<i64> =
+        f.db.query(&format!("SELECT actor_id FROM {infra}.aip_consent_events ORDER BY actor_id"), &[])
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| r.get(0))
+            .collect();
+    assert_eq!(consent, vec![1], "only the erased account's consent is gone");
+    let redacted: i64 =
+        f.db.query_one(&format!("SELECT count(*) FROM {infra}.aip_audit WHERE redacted_at IS NOT NULL AND actor_id IS NULL"), &[])
+            .await
+            .unwrap()
+            .get(0);
+    assert_eq!(redacted, 1);
+    // Actor 2's request is now completed, so even the same account cannot use the functions again, and actor 1 still has no request.
+    let completed: i64 = f.db.query_one(&format!("SELECT id FROM {infra}.aip_erase_requests WHERE actor_id=2"), &[]).await.unwrap().get(0);
+    assert_eq!(
+        code(rt.query_one(&format!("SELECT {infra}.aip_privacy_erase_consent({completed}, 2)"), &[]).await.unwrap_err()).as_deref(),
+        Some("42501")
+    );
+    // Both conditions together are the erase path itself (the table owner can do what the functions do; the guard is a stop for the
+    // application role and for mistakes, not a defense against the database owner).
+    let mut db2 = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+    let facts: Value = f.db.query_one(&format!("SELECT facts FROM {schema}.aip_migrate_meta WHERE singleton"), &[]).await.unwrap().get(0);
+    let config: PrivacyConfig = serde_json::from_value(json!({"erase": {"resources": []}})).unwrap();
+    let ctx = privacy::EraseContext { schema, infra, facts: &facts, config: &config, objects: None };
+    privacy::request_erase(&mut db2, &ctx, 1, "owner-digest").await.unwrap();
+    assert_eq!(delete_consent(false, 1).await, Err(Some("42501".into())), "an open request without the flag is still refused");
+    assert_eq!(delete_consent(true, 1).await, Ok(1), "flag plus an open request for that actor is the erase path");
+    f.server.shutdown().await.unwrap();
+}
+
+/// The `objects` target deletes the account's bytes from the configured store (here the local store through its owner namespace), leaves
+/// other accounts alone, and reports honestly when the process cannot reach a store that the ledger says holds objects.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn erase_removes_the_accounts_objects_from_the_local_store_and_is_honest_when_no_store_is_reachable() {
+    let dir = std::env::temp_dir().join(format!("aip-priv-objects-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let local = Arc::new(aip_execution::objects::LocalStore::new(aip_execution::objects::LocalConfig::new(&dir)).unwrap());
+    let f = fixture_with(Setup { objects: Some(spike_v6_transport::infrastructure::ObjectStorage::Local(local.clone())), ..Setup::default() }).await;
+    let (addr, fp) = (f.addr, f.fp.clone());
+    let owner_of = |subject: &str, actor: i64| spike_v1_fixture::digest(&json!(["test", subject, actor, 0]));
+    let (erased, kept) = (owner_of("other", 2), owner_of("owner", 1));
+    let (mine1, _) = local.for_owner(&erased).unwrap().put(&b"first"[..], "text/plain").unwrap();
+    let (mine2, _) = local.for_owner(&erased).unwrap().put(&b"second"[..], "text/plain").unwrap();
+    let (theirs, _) = local.for_owner(&kept).unwrap().put(&b"someone else"[..], "text/plain").unwrap();
+
+    let done = post_as(addr, "other", "/privacy/erase", &fp, json!({"confirm":"erase-my-data"}), &[]).await;
+    assert_eq!((done["ok"].clone(), done["complete"].clone()), (json!(true), json!(true)), "{done}");
+    let by = targets_of(&done);
+    assert_eq!(by["objects"], ("DONE".to_string(), Some("OBJECTS_REMOVED:2".to_string()), 1), "{by:?}");
+    assert_eq!(local.for_owner(&erased).unwrap().stat(&mine1).unwrap(), None);
+    assert_eq!(local.for_owner(&erased).unwrap().stat(&mine2).unwrap(), None);
+    assert!(local.for_owner(&kept).unwrap().stat(&theirs).unwrap().is_some(), "another account's object is untouched");
+
+    // A process without a store cannot erase what the ledger says is in one: the target fails with the stable code and the ledger row stays.
+    let infra = &f.infra;
+    f.db.batch_execute(&aip_execution::object_ledger::ObjectLedger::ddl(infra).unwrap()).await.unwrap();
+    let kept_owner = kept.clone();
+    f.db.execute(
+        &format!(
+            "INSERT INTO {infra}.aip_object_ledger(owner, object_id, kind, state, bytes) VALUES($1, '{}', 'PUT', 'COMPLETE', 5)",
+            uuid::Uuid::new_v4()
+        ),
+        &[&kept_owner],
+    )
+    .await
+    .unwrap();
+    let facts: Value = f.db.query_one(&format!("SELECT facts FROM {}.aip_migrate_meta WHERE singleton", f.schema), &[]).await.unwrap().get(0);
+    let config: PrivacyConfig = serde_json::from_value(json!({"erase": {"resources": []}})).unwrap();
+    let mut db2 = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+    let ctx = privacy::EraseContext { schema: &f.schema, infra, facts: &facts, config: &config, objects: None };
+    let request_id = privacy::request_erase(&mut db2, &ctx, 1, &kept).await.unwrap();
+    let status = privacy::run_erase(&mut db2, &ctx, request_id).await.unwrap();
+    let by = targets_of(&json!({"request": status}));
+    assert_eq!(by["objects"], ("FAILED".to_string(), Some("WIRE.ERASE_EXTERNAL_OBJECTS_UNSUPPORTED".to_string()), 1), "{by:?}");
+    assert_eq!(status["state"], "FAILED");
+    f.server.shutdown().await.unwrap();
+    let _ = std::fs::remove_dir_all(dir);
 }

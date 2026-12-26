@@ -383,12 +383,40 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 - 원인: The account still has jobs that have not finished.
 - 수정: Wait for or cancel the jobs, then retry the request.
 
+### `WIRE.ERASE_NOT_INSTALLED`
+
+`class` contract, `retry` never
+
+- 원인: The privacy erase functions are not installed in the database.
+- 수정: Operator: run `aip service privacy enable` again with the migration role, then retry the request.
+
+### `WIRE.ERASE_NOT_PERMITTED`
+
+`class` contract, `retry` never
+
+- 원인: The database role of the server may not run an erase function (EXECUTE on the privacy functions is missing, or no erase request is open for the account).
+- 수정: Operator: grant EXECUTE on the privacy functions of the infrastructure schema to the runtime role, then retry the request.
+
+### `WIRE.ERASE_OBJECTS_FAILED`
+
+`class` availability, `retry` later
+
+- 원인: The object store did not finish deleting the account's objects.
+- 수정: Retry the request; if it keeps failing the operator checks the object store.
+
 ### `WIRE.ERASE_TARGET_UNKNOWN`
 
 `class` contract, `retry` never
 
 - 원인: An erase target names a resource or field the deployed definition does not have.
 - 수정: Operator: correct the erase configuration, then retry the request.
+
+### `WIRE.ERASE_UPLOADS_IN_FLIGHT`
+
+`class` availability, `retry` later
+
+- 원인: The account still has signed uploads that have not expired and could recreate an object after the erase.
+- 수정: Retry the request after the signed uploads expire.
 
 ### `WIRE.EXPORT_READ_FAILED`
 
