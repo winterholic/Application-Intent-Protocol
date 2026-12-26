@@ -75,3 +75,26 @@ async def relay(input, ctx):
         frames += 1
         await ctx.stream.emit({"text": frame["t"]})
     return {"frames": frames, "status": frame_stream.summary["status"]}
+
+
+async def ask(input, ctx):
+    request = {"messages": [{"role": "user", "content": input["prompt"]}], "maxTokens": 100}
+    if input["mode"] == "system":
+        request["messages"].insert(0, {"role": "system", "content": "x"})
+    if input["mode"] == "extra":
+        request["tools"] = []
+    if input["mode"] == "tokens":
+        request["maxTokens"] = 101
+    reply = ctx.model.stream("assistant", request, input["key"])
+    chars = 0
+    async for part in reply:
+        await ctx.stream.emit({"type": part["type"], "text": part["text"]})
+        chars += len(part["text"])
+    usage = reply.summary["usage"]
+    return {
+        "chars": chars,
+        "charged": usage["chargedTokens"],
+        "input": usage["inputTokens"] if usage["reported"] else -1,
+        "output": usage["outputTokens"] if usage["reported"] else -1,
+        "finish": reply.summary.get("finishReason") or "",
+    }

@@ -111,6 +111,7 @@ pub async fn provision_infrastructure(db_url: &str, deployment_schema: &str) -> 
         (encryption, "encryption metadata"),
         (aip_execution::effect_settlement::install_sql(&infra), "effect settlement"),
         (aip_execution::stream_effects::install_sql(&infra), "stream effects"),
+        (aip_execution::model_usage::install_sql(&infra), "model usage"),
     ] {
         tokio::time::timeout(DB_PREFLIGHT_TIMEOUT, db.batch_execute(&ddl))
             .await
@@ -404,7 +405,9 @@ pub(crate) async fn listen_with_fingerprint(
     }
     let outbound_streams = facts["operations"].as_object().into_iter().flatten().any(|(_, operation)| {
         operation["kind"] == "stream"
-            && operation["access"].as_object().is_some_and(|access| access.keys().any(|capability| capability.starts_with("http.")))
+            && operation["access"]
+                .as_object()
+                .is_some_and(|access| access.keys().any(|capability| capability.starts_with("http.") || capability.starts_with("model.")))
     });
     if outbound_streams {
         let deployment = runtime
@@ -422,6 +425,8 @@ pub(crate) async fn listen_with_fingerprint(
                 "stream effects",
             )
             .await?;
+            install_or_accept_provisioned(&db, &aip_execution::model_usage::install_sql(&infra), &format!("{infra}.aip_model_usage"), "model usage")
+                .await?;
             db.release().await.map_err(|_| io::Error::other("stream journal connection reset failed"))
         })
         .await
@@ -785,20 +790,38 @@ fn validate_job_broker(facts: &Value, workers_configured: bool, broker: Option<&
     }
     let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "durable job references an unconfigured HTTP integration");
     for operation in facts["operations"].as_object().into_iter().flatten().map(|(_, operation)| operation) {
-        if operation["kind"] != "job" && operation["kind"] != "stream" {
+        let stream = operation["kind"] == "stream";
+        if operation["kind"] != "job" && !stream {
             continue;
         }
         for capability in operation["access"].as_object().into_iter().flatten().map(|(capability, _)| capability) {
+            if let Some(name) = capability.strip_prefix("model.") {
+                // A model call is a managed effect of a stream: it spends budget and reaches a provider.
+                if !stream || operation["effect"] != "managed" || !broker.is_some_and(|configured| configured.model(name).is_some()) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "model access needs a configured model and an `effect managed` operation stream",
+                    ));
+                }
+                continue;
+            }
             let Some(name) = capability.strip_prefix("http.") else { continue };
             if !broker.is_some_and(|configured| configured.contains(name)) {
                 return Err(invalid());
             }
+            if stream && operation["effect"] != "managed" {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "outbound access in an operation stream needs `effect managed`"));
+            }
             // A stream reads a streaming endpoint; a job calls a fixed one. Mixing them would fail at the first call, so refuse at startup.
-            if broker.is_some_and(|configured| configured.is_stream(name)) != (operation["kind"] == "stream") {
+            if broker.is_some_and(|configured| configured.is_stream(name)) != stream {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     "operation references an HTTP integration of the other kind (stream vs fixed)",
                 ));
+            }
+            // The endpoint of a model carries that model's credential and is reachable only as `model.<name>`.
+            if broker.is_some_and(|configured| configured.is_model_endpoint(name)) {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "an HTTP integration that backs a model is reachable only as model.<name>"));
             }
         }
     }
@@ -1155,6 +1178,63 @@ mod extension_config_tests {
         .unwrap();
         assert!(validate_job_broker(&facts, true, Some(&broker)).is_ok());
     }
+    #[test]
+    fn stream_access_needs_matching_integrations_managed_effect_and_exclusive_model_credentials() {
+        use aip_execution::integrations::{Broker, EndpointConfig, ModelConfig, ModelProtocol, StreamEndpointConfig, StreamFormat};
+        let addr: std::net::SocketAddr = "127.0.0.1:9000".parse().unwrap();
+        let endpoint = |name: &str| EndpointConfig {
+            name: name.into(),
+            url: "http://127.0.0.1:9000/call".into(),
+            method: "POST".into(),
+            timeout: std::time::Duration::from_secs(1),
+            max_request_bytes: 1024,
+            max_response_bytes: 1024,
+            secret_header: None,
+            resolved: vec![addr],
+            allow_loopback: true,
+            allow_private_networks: false,
+            circuit_breaker: None,
+            oauth: None,
+            query: None,
+        };
+        let stream = |name: &str| StreamEndpointConfig {
+            endpoint: endpoint(name),
+            format: StreamFormat::Sse,
+            max_frame_bytes: 512,
+            max_frames: 100,
+            stream_timeout: std::time::Duration::from_secs(5),
+        };
+        let model = ModelConfig {
+            name: "assistant".into(),
+            endpoint: "llm".into(),
+            protocol: ModelProtocol::ChatCompletions,
+            provider_model: "m".into(),
+            max_input_bytes: 100,
+            max_output_tokens: 10,
+            allow_system_messages: false,
+            budget: None,
+        };
+        let broker = Broker::new(vec![endpoint("fixed")])
+            .unwrap()
+            .with_streams(vec![stream("feed"), stream("llm")])
+            .unwrap()
+            .with_models(vec![model])
+            .unwrap();
+        let facts = |access: Value, kind: &str, effect: &str| json!({"operations":{"op":{"kind":kind,"effect":effect,"access":access}}});
+        let check = |facts: Value| validate_job_broker(&facts, true, Some(&broker));
+        assert!(check(facts(json!({"http.feed":true}), "stream", "managed")).is_ok());
+        assert!(check(facts(json!({"model.assistant":true}), "stream", "managed")).is_ok());
+        assert!(check(facts(json!({"http.feed":true,"model.assistant":true}), "stream", "managed")).is_ok());
+        assert!(check(facts(json!({"http.feed":true}), "stream", "none")).is_err(), "outbound access is a managed effect");
+        assert!(check(facts(json!({"model.assistant":true}), "stream", "none")).is_err(), "a model call is a managed effect");
+        assert!(check(facts(json!({"model.missing":true}), "stream", "managed")).is_err(), "an unconfigured model");
+        assert!(check(facts(json!({"model.assistant":true}), "job", "managed")).is_err(), "only a stream may call a model");
+        assert!(check(facts(json!({"http.fixed":true}), "stream", "managed")).is_err(), "a stream cannot use a fixed endpoint");
+        assert!(check(facts(json!({"http.feed":true}), "job", "managed")).is_err(), "a job cannot use a streaming endpoint");
+        assert!(check(facts(json!({"http.llm":true}), "stream", "managed")).is_err(), "a model's credential is reachable only as model.<name>");
+        assert!(validate_job_broker(&facts(json!({"model.assistant":true}), "stream", "managed"), true, None).is_err());
+    }
+
     #[test]
     fn rejects_an_extension_module_symlink_outside_its_directory() {
         use std::os::unix::fs::symlink;

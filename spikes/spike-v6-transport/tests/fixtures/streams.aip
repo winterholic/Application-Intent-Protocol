@@ -123,3 +123,14 @@ operation stream relayUndeclared {
   deadline 5s
   implementation "streams.relay"
 }
+operation stream ask {
+  input { prompt: Text(1..2000); key: Text(1..50); mode: Text(1..20) }
+  chunk { type: Text(1..10); text: Text(0..2000) }
+  output { chars: Int(0..1000000); charged: Int(0..10000000); input: Int(-1..10000000); output: Int(-1..10000000); finish: Text(0..50) }
+  allow actor != null
+  access model.assistant
+  effect managed
+  deadline 20s
+  maxChunks 1000
+  implementation "streams.ask"
+}

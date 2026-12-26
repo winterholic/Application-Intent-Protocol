@@ -61,7 +61,8 @@ impl Drop for SchemaCleanup {
             let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
             runtime.block_on(async move {
                 if let Ok(db) = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await {
-                    let _ = db.batch_execute(&format!("DROP SCHEMA IF EXISTS {schema} CASCADE")).await;
+                    let infra = aip_execution::infrastructure_schema(&schema).unwrap();
+                    let _ = db.batch_execute(&format!("DROP SCHEMA IF EXISTS {schema} CASCADE; DROP SCHEMA IF EXISTS {infra} CASCADE")).await;
                 }
             });
         });
@@ -85,30 +86,50 @@ async fn start(lang: WorkerLang, configure: impl FnOnce(&mut Infrastructure)) ->
 }
 
 fn provider_broker(addr: SocketAddr, stream_secs: u64) -> Arc<aip_execution::integrations::Broker> {
-    use aip_execution::integrations::{Broker, EndpointConfig, StreamEndpointConfig, StreamFormat};
-    let endpoint = EndpointConfig {
-        name: "provider".into(),
-        url: format!("http://{addr}/v1/stream"),
-        method: "POST".into(),
-        timeout: Duration::from_secs(2),
-        max_request_bytes: 4096,
-        max_response_bytes: 8 * 1024 * 1024,
-        secret_header: Some(("x-api-key".into(), "provider-secret-value".into())),
-        resolved: vec![addr],
-        allow_loopback: true,
-        allow_private_networks: false,
-        circuit_breaker: None,
-        oauth: None,
-        query: None,
-    };
-    let config = StreamEndpointConfig {
-        endpoint,
+    model_broker(addr, stream_secs, "127.0.0.1:9".parse().unwrap(), None)
+}
+
+/// The `provider` stream endpoint plus the `assistant` model on its own `llm` stream endpoint (up to 100 output tokens, 1000 input bytes).
+fn model_broker(
+    addr: SocketAddr,
+    stream_secs: u64,
+    llm: SocketAddr,
+    budget: Option<aip_execution::integrations::ModelBudget>,
+) -> Arc<aip_execution::integrations::Broker> {
+    use aip_execution::integrations::{Broker, EndpointConfig, ModelConfig, ModelProtocol, StreamEndpointConfig, StreamFormat};
+    let stream = |name: &str, addr: SocketAddr, secret: (&str, &str)| StreamEndpointConfig {
+        endpoint: EndpointConfig {
+            name: name.into(),
+            url: format!("http://{addr}/v1/stream"),
+            method: "POST".into(),
+            timeout: Duration::from_secs(2),
+            max_request_bytes: 4096,
+            max_response_bytes: 8 * 1024 * 1024,
+            secret_header: Some((secret.0.into(), secret.1.into())),
+            resolved: vec![addr],
+            allow_loopback: true,
+            allow_private_networks: false,
+            circuit_breaker: None,
+            oauth: None,
+            query: None,
+        },
         format: StreamFormat::Sse,
         max_frame_bytes: 4096,
         max_frames: 100_000,
         stream_timeout: Duration::from_secs(stream_secs),
     };
-    Arc::new(Broker::new(vec![]).unwrap().with_streams(vec![config]).unwrap())
+    let model = ModelConfig {
+        name: "assistant".into(),
+        endpoint: "llm".into(),
+        protocol: ModelProtocol::ChatCompletions,
+        provider_model: "local-1".into(),
+        max_input_bytes: 1000,
+        max_output_tokens: 100,
+        allow_system_messages: false,
+        budget,
+    };
+    let streams = vec![stream("provider", addr, ("x-api-key", "provider-secret-value")), stream("llm", llm, ("x-api-key", "llm-secret-value"))];
+    Arc::new(Broker::new(vec![]).unwrap().with_streams(streams).unwrap().with_models(vec![model]).unwrap())
 }
 
 /// A local synthetic provider: what it sends after the request head, and what it saw.
@@ -842,5 +863,185 @@ async fn a_key_whose_provider_call_certainly_never_left_may_be_used_again() {
         assert_eq!(effect_row(&f, "never-sent").await.unwrap().0, "SUCCEEDED");
         assert_eq!(provider.requests.lock().unwrap().len(), 1);
     }
+    f.finish().await;
+}
+
+// ---- model calls (`ctx.model.stream`) against a local synthetic chat-completions provider ----------------------------------------------
+
+/// Chat-completion events as an OpenAI-compatible provider sends them: text deltas, a finish reason and an optional usage frame.
+fn chat(texts: &[&str], usage: Option<(u64, u64)>) -> Vec<&'static str> {
+    let mut frames: Vec<String> =
+        texts.iter().map(|text| json!({"choices":[{"index":0,"delta":{"content":text},"finish_reason":null}]}).to_string()).collect();
+    frames.push(json!({"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}).to_string());
+    if let Some((input, output)) = usage {
+        frames.push(json!({"choices":[],"usage":{"prompt_tokens":input,"completion_tokens":output}}).to_string());
+    }
+    frames.push("[DONE]".to_owned());
+    frames.into_iter().map(|frame| &*Box::leak(frame.into_boxed_str())).collect()
+}
+
+fn budget(tokens: u64) -> Option<aip_execution::integrations::ModelBudget> {
+    Some(aip_execution::integrations::ModelBudget { tokens, window: Duration::from_secs(3600) })
+}
+
+async fn usage_row(f: &Fixture) -> Option<(i64, i64, i64, i64)> {
+    let infra = aip_execution::infrastructure_schema(&f.schema).unwrap();
+    f.db.query_opt(
+        &format!("SELECT charged_tokens,input_tokens,output_tokens,calls FROM {infra}.aip_model_usage WHERE owner='actor:1' AND model='assistant'"),
+        &[],
+    )
+    .await
+    .unwrap()
+    .map(|row| (row.get(0), row.get(1), row.get(2), row.get(3)))
+}
+
+async fn model_effect(f: &Fixture, key: &str) -> Option<(String, Option<String>)> {
+    let infra = aip_execution::infrastructure_schema(&f.schema).unwrap();
+    let effect = aip_execution::stream_effects::effect_key("actor:1", "ask", "model.assistant", key);
+    f.db.query_opt(&format!("SELECT state,code FROM {infra}.aip_stream_effects WHERE effect_key=$1"), &[&effect])
+        .await
+        .unwrap()
+        .map(|row| (row.get(0), row.get(1)))
+}
+
+fn ask(prompt: &str, key: &str, mode: &str) -> Value {
+    json!({"prompt":prompt,"key":key,"mode":mode})
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_model_call_streams_typed_text_and_accounts_the_providers_usage() {
+    let _lock = SCHEMA_LOCK.lock().await;
+    for lang in langs() {
+        let key = format!("ask-ok-{lang:?}");
+        let llm = provider(Script::Frames(chat(&["안", "녕", "!"], Some((7, 3))))).await;
+        let broker = model_broker("127.0.0.1:9".parse().unwrap(), 5, llm.addr, budget(1000));
+        let f = start_with(lang, Some(broker), |_| {}).await.unwrap();
+        let frames = stream(&f, "owner", "ask", ask("hello", &key, "plain")).await.all().await;
+        let kinds: Vec<_> = frames.iter().map(|(kind, _)| kind.as_str()).collect();
+        assert_eq!(kinds, ["chunk", "chunk", "chunk", "done"], "{lang:?}: {frames:?}");
+        assert_eq!(frames[1].1["chunk"], json!({"type":"text","text":"녕"}));
+        assert_eq!(frames[3].1["output"], json!({"chars":3,"charged":10,"input":7,"output":3,"finish":"stop"}), "{lang:?}");
+        // The reservation (input bytes + 100 output tokens) was replaced by the provider's usage.
+        assert_eq!(usage_row(&f).await, Some((10, 7, 3, 1)), "{lang:?}");
+        assert_eq!(model_effect(&f, &key).await, Some(("SUCCEEDED".into(), None)), "{lang:?}");
+        let requests = llm.requests.lock().unwrap().clone();
+        assert_eq!(requests.len(), 1);
+        let lower = requests[0].to_ascii_lowercase();
+        assert!(lower.contains("x-api-key: llm-secret-value"), "the server's credential reaches the provider: {lower}");
+        let body: Value = serde_json::from_str(requests[0].split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(body["model"], "local-1");
+        assert_eq!(body["messages"], json!([{"role":"user","content":"hello"}]));
+        assert_eq!((body["stream"].clone(), body["max_tokens"].clone()), (json!(true), json!(100)));
+        assert!(!lower.contains("authorization") && !lower.contains(&key), "no caller token or key reaches the provider: {lower}");
+        let wire = format!("{frames:?}");
+        assert!(!wire.contains("llm-secret-value"), "the credential never reaches the caller");
+        f.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_budget_is_reserved_before_the_provider_is_called_and_refuses_when_spent() {
+    let _lock = SCHEMA_LOCK.lock().await;
+    // A budget of 250 tokens per window; each call reports 100+100 tokens and reserves 102 first.
+    let llm = provider(Script::Frames(chat(&["a"], Some((100, 100))))).await;
+    let broker = model_broker("127.0.0.1:9".parse().unwrap(), 5, llm.addr, budget(250));
+    let f = start_with(WorkerLang::Node, Some(broker), |_| {}).await.unwrap();
+    let first = stream(&f, "owner", "ask", ask("hi", "budget-1", "plain")).await.all().await;
+    assert_eq!(first.last().unwrap().0, "done", "{first:?}");
+    assert_eq!(usage_row(&f).await, Some((200, 100, 100, 1)));
+    let second = stream(&f, "owner", "ask", ask("hi", "budget-2", "plain")).await.all().await;
+    assert_eq!(second.last().unwrap().1["code"], "WIRE.COST_EXCEEDED", "{second:?}");
+    assert_eq!(llm.requests.lock().unwrap().len(), 1, "a refused call never reaches the provider");
+    assert_eq!(usage_row(&f).await, Some((200, 100, 100, 1)), "a refused call is not charged");
+    assert_eq!(model_effect(&f, "budget-2").await, Some(("FAILED".into(), Some("budget".into()))));
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_provider_without_usage_is_charged_the_whole_reservation() {
+    let _lock = SCHEMA_LOCK.lock().await;
+    for lang in langs() {
+        let key = format!("ask-nousage-{lang:?}");
+        let llm = provider(Script::Frames(chat(&["x"], None))).await;
+        let broker = model_broker("127.0.0.1:9".parse().unwrap(), 5, llm.addr, budget(1000));
+        let f = start_with(lang, Some(broker), |_| {}).await.unwrap();
+        let frames = stream(&f, "owner", "ask", ask("hello", &key, "plain")).await.all().await;
+        let done = &frames.last().unwrap().1["output"];
+        assert_eq!(
+            (done["charged"].clone(), done["input"].clone(), done["output"].clone()),
+            (json!(105), json!(-1), json!(-1)),
+            "{lang:?}: {frames:?}"
+        );
+        assert_eq!(usage_row(&f).await.map(|row| row.0), Some(105), "5 input bytes + 100 output tokens");
+        f.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_request_outside_the_models_data_scope_never_reaches_the_provider_or_the_budget() {
+    let _lock = SCHEMA_LOCK.lock().await;
+    for lang in langs() {
+        let llm = provider(Script::Frames(chat(&["x"], Some((1, 1))))).await;
+        let broker = model_broker("127.0.0.1:9".parse().unwrap(), 5, llm.addr, budget(1000));
+        let f = start_with(lang, Some(broker), |_| {}).await.unwrap();
+        let big = "x".repeat(1500);
+        for (case, prompt, mode, code) in [
+            ("system message not allowed", "hi", "system", Some("WIRE.ACCESS_DENIED")),
+            ("input over the model's cap", big.as_str(), "plain", Some("WIRE.STREAM_LIMIT")),
+            ("provider parameter smuggled in", "hi", "extra", None),
+            ("output cap raised", "hi", "tokens", None),
+        ] {
+            let key = format!("scope-{case}-{lang:?}").replace(' ', "-");
+            let frames = stream(&f, "owner", "ask", ask(prompt, &key[..key.len().min(50)], mode)).await.all().await;
+            let last = &frames.last().unwrap();
+            assert_eq!(last.0, "error", "{lang:?} {case}: {frames:?}");
+            if let Some(code) = code {
+                assert_eq!(last.1["code"], code, "{lang:?} {case}");
+            }
+        }
+        assert!(llm.requests.lock().unwrap().is_empty(), "{lang:?}: nothing outside the data scope reached the provider");
+        assert_eq!(usage_row(&f).await, None, "{lang:?}: nothing was reserved");
+        f.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cancelling_a_model_call_closes_the_provider_request_and_keeps_the_reservation() {
+    use std::sync::atomic::Ordering;
+    let _lock = SCHEMA_LOCK.lock().await;
+    let llm = provider(Script::Endless { millis: 20 }).await;
+    let broker = model_broker("127.0.0.1:9".parse().unwrap(), 30, llm.addr, budget(1000));
+    let f = start_with(WorkerLang::Node, Some(broker), |_| {}).await.unwrap();
+    let mut events = stream(&f, "owner", "ask", ask("hi", "ask-cancel", "plain")).await;
+    // The endless provider sends frames that are not chat completions, so read until the model call fails or the client leaves.
+    let _ = events.next(Duration::from_secs(10)).await;
+    drop(events);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while llm.closed.load(Ordering::SeqCst) == 0 && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(llm.closed.load(Ordering::SeqCst), 1, "the provider saw its connection close");
+    let row = usage_row(&f).await.expect("the call reserved its cost");
+    assert_eq!((row.0, row.3), (102, 1), "2 input bytes + 100 output tokens stay charged: the provider may have billed them");
+    let effect = model_effect(&f, "ask-cancel").await.unwrap();
+    assert_eq!(effect.0, "UNKNOWN");
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_provider_error_inside_the_stream_ends_the_call_unknown_and_the_key_is_not_resent() {
+    let _lock = SCHEMA_LOCK.lock().await;
+    let llm =
+        provider(Script::Frames(vec![r#"{"choices":[{"delta":{"content":"par"},"finish_reason":null}]}"#, r#"{"error":{"message":"overloaded"}}"#]))
+            .await;
+    let broker = model_broker("127.0.0.1:9".parse().unwrap(), 5, llm.addr, budget(1000));
+    let f = start_with(WorkerLang::Node, Some(broker), |_| {}).await.unwrap();
+    let frames = stream(&f, "owner", "ask", ask("hi", "ask-error", "plain")).await.all().await;
+    assert_eq!(frames.last().unwrap().1["code"], "WIRE.EFFECT_UNKNOWN", "{frames:?}");
+    assert_eq!(model_effect(&f, "ask-error").await, Some(("UNKNOWN".into(), Some("provider_frame".into()))));
+    assert_eq!(usage_row(&f).await.map(|row| row.0), Some(102), "the reservation stays charged");
+    let retry = stream(&f, "owner", "ask", ask("hi", "ask-error", "plain")).await.all().await;
+    assert_eq!(retry.last().unwrap().1["code"], "WIRE.EFFECT_UNKNOWN");
+    assert_eq!(llm.requests.lock().unwrap().len(), 1);
     f.finish().await;
 }

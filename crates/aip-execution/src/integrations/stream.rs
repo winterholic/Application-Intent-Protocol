@@ -50,6 +50,12 @@ pub(super) struct StreamEndpoint {
     stream_timeout: Duration,
 }
 
+impl StreamEndpoint {
+    pub(super) fn format(&self) -> StreamFormat {
+        self.format
+    }
+}
+
 impl Broker {
     /// Adds streaming endpoints. Their names share the endpoint namespace (`access http.<name>`), and their configuration joins the
     /// fingerprint, so a changed destination, secret, format or limit fences old durable work like any other endpoint change.

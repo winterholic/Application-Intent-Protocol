@@ -62,3 +62,24 @@ export async function relay(input, ctx) {
   }
   return { frames, status: frame_stream.summary.status };
 }
+
+export async function ask(input, ctx) {
+  const request = { messages: [{ role: "user", content: input.prompt }], maxTokens: 100 };
+  if (input.mode === "system") request.messages.unshift({ role: "system", content: "x" });
+  if (input.mode === "extra") request.tools = [];
+  if (input.mode === "tokens") request.maxTokens = 101;
+  const reply = ctx.model.stream("assistant", request, input.key);
+  let chars = 0;
+  for await (const part of reply) {
+    await ctx.stream.emit({ type: part.type, text: part.text });
+    chars += [...part.text].length;
+  }
+  const usage = reply.summary.usage;
+  return {
+    chars,
+    charged: usage.chargedTokens,
+    input: usage.reported ? usage.inputTokens : -1,
+    output: usage.reported ? usage.outputTokens : -1,
+    finish: reply.summary.finishReason ?? "",
+  };
+}

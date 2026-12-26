@@ -66,6 +66,7 @@ pub(crate) struct OutboundHost {
     owner: String,
     operation: String,
     journal: aip_execution::stream_effects::Journal,
+    usage: aip_execution::model_usage::Ledger,
     handles: std::collections::HashMap<u64, OpenStream>,
     next_handle: u64,
 }
@@ -73,6 +74,18 @@ pub(crate) struct OutboundHost {
 struct OpenStream {
     stream: aip_execution::integrations::StreamResponse,
     effect_key: String,
+    model: Option<ModelMeta>,
+}
+
+/// What a model call carries besides its provider stream: the budget reservation and what the provider reported so far.
+struct ModelMeta {
+    name: String,
+    reserve: u64,
+    #[allow(dead_code)]
+    input_bytes: u64,
+    reservation: Option<aip_execution::model_usage::Reservation>,
+    usage: Option<(u64, u64)>,
+    finish: Option<String>,
 }
 
 const MAX_OPEN_STREAMS: usize = 4;
@@ -85,7 +98,11 @@ impl OutboundHost {
         let Some(journal) = journal else {
             return Err(Reject { code: "WIRE.NOT_EXPOSED", msg: "outbound stream에는 배포 fence가 필요함".into() });
         };
-        Ok(Self { runtime, owner, operation, journal, handles: Default::default(), next_handle: 0 })
+        let usage = infra.as_deref().and_then(|infra| aip_execution::model_usage::Ledger::new(infra).ok());
+        let Some(usage) = usage else {
+            return Err(Reject { code: "WIRE.NOT_EXPOSED", msg: "outbound stream에는 배포 fence가 필요함".into() });
+        };
+        Ok(Self { runtime, owner, operation, journal, usage, handles: Default::default(), next_handle: 0 })
     }
 
     async fn journal_db(&self) -> Result<crate::pool::PooledConnection, Reject> {
@@ -118,32 +135,77 @@ impl OutboundHost {
         }
     }
 
-    async fn open(&mut self, name: &str, input: &Value) -> Result<Value, Reject> {
+    /// `ctx.http.stream`: the request is the extension's own input for the named streaming endpoint.
+    async fn open_http(&mut self, name: &str, input: &Value) -> Result<Value, Reject> {
+        let broker = self.runtime.broker.clone().ok_or(Reject { code: "WIRE.NOT_EXPOSED", msg: "HTTP integration 설정 없음".into() })?;
+        // A model's endpoint carries that model's credential and is reachable only as `model.<name>`.
+        if !broker.is_stream(name) || broker.is_model_endpoint(name) {
+            return Err(Reject { code: "WIRE.NOT_EXPOSED", msg: "streaming integration이 아님".into() });
+        }
+        let (key, request) = Self::open_shape(input, "input")?;
+        self.begin_and_open(name, name, key, request.clone(), json!({"endpoint": name, "input": request}), None).await
+    }
+
+    /// `ctx.model.stream`: a typed model request, checked against the model's data scope and its budget before the provider is called.
+    async fn open_model(&mut self, name: &str, input: &Value) -> Result<Value, Reject> {
+        use aip_execution::integrations::RequestProblem;
+        let broker = self.runtime.broker.clone().ok_or(Reject { code: "WIRE.NOT_EXPOSED", msg: "model 설정 없음".into() })?;
+        let Some(model) = broker.model(name) else {
+            return Err(Reject { code: "WIRE.NOT_EXPOSED", msg: "설정된 model이 아님".into() });
+        };
+        let (key, request) = Self::open_shape(input, "request")?;
+        let call = model.build_call(request).map_err(|problem| match problem {
+            RequestProblem::TooLarge => Reject { code: "WIRE.STREAM_LIMIT", msg: "model 입력이 허용 크기를 넘음".into() },
+            RequestProblem::Role => Reject { code: "WIRE.ACCESS_DENIED", msg: "이 model은 system message를 받지 않음".into() },
+            RequestProblem::Tokens | RequestProblem::Shape => Reject { code: "WIRE.BAD_VALUE", msg: "model request 형식 오류".into() },
+        })?;
+        let meta = ModelMeta {
+            name: name.to_owned(),
+            reserve: model.reserve_tokens(&call),
+            input_bytes: call.input_bytes,
+            reservation: None,
+            usage: None,
+            finish: None,
+        };
+        let endpoint = model.endpoint.clone();
+        let digest_input = json!({"model": name, "request": request});
+        self.begin_and_open(&endpoint, &format!("model.{name}"), key, call.body, digest_input, Some(meta)).await
+    }
+
+    fn open_shape<'a>(input: &'a Value, field: &str) -> Result<(&'a str, &'a Value), Reject> {
+        let key = input["key"].as_str().filter(|key| crate::valid_key(key));
+        let object = input.as_object();
+        if object
+            .is_none_or(|object| object.len() != 3 || !object.contains_key("action") || !object.contains_key("key") || !object.contains_key(field))
+            || key.is_none()
+        {
+            return Err(Reject { code: "WIRE.BAD_VALUE", msg: format!("stream open은 {field}와 안정적인 key가 필요함") });
+        }
+        Ok((key.unwrap_or_default(), &input[field]))
+    }
+
+    async fn begin_and_open(
+        &mut self,
+        endpoint: &str,
+        journal_name: &str,
+        key: &str,
+        body: Value,
+        digest_input: Value,
+        mut model: Option<ModelMeta>,
+    ) -> Result<Value, Reject> {
         use aip_execution::{
             integrations::Error as E,
             stream_effects::{Begin, State},
         };
         let broker = self.runtime.broker.clone().ok_or(Reject { code: "WIRE.NOT_EXPOSED", msg: "HTTP integration 설정 없음".into() })?;
-        if !broker.is_stream(name) {
-            return Err(Reject { code: "WIRE.NOT_EXPOSED", msg: "streaming integration이 아님".into() });
-        }
-        let allowed = ["action", "input", "key"];
-        let key = input["key"].as_str().filter(|key| crate::valid_key(key));
-        if input.as_object().is_none_or(|object| object.keys().any(|k| !allowed.contains(&k.as_str())))
-            || key.is_none()
-            || input.get("input").is_none()
-        {
-            return Err(Reject { code: "WIRE.BAD_VALUE", msg: "http_stream open은 input과 안정적인 key가 필요함".into() });
-        }
-        let (key, request) = (key.unwrap_or_default(), &input["input"]);
         if self.handles.len() >= MAX_OPEN_STREAMS {
             return Err(Reject { code: "WIRE.COST_EXCEEDED", msg: "동시에 열 수 있는 outbound stream 상한".into() });
         }
-        let effect_key = aip_execution::stream_effects::effect_key(&self.owner, &self.operation, name, key);
-        let digest = spike_v1_fixture::digest(&json!({"endpoint": name, "input": request}));
+        let effect_key = aip_execution::stream_effects::effect_key(&self.owner, &self.operation, journal_name, key);
+        let digest = spike_v1_fixture::digest(&digest_input);
         let begun = {
             let db = self.journal_db().await?;
-            let begun = self.journal.begin(&db, &effect_key, name, &self.owner, &digest).await;
+            let begun = self.journal.begin(&db, &effect_key, journal_name, &self.owner, &digest).await;
             let _ = db.release().await;
             begun.map_err(|_| Reject { code: "WIRE.DB_UNAVAILABLE", msg: "stream journal 기록 실패".into() })?
         };
@@ -161,13 +223,42 @@ impl OutboundHost {
                 })
             }
         }
+        if let Some(meta) = model.as_mut() {
+            // The budget is spent before the provider is called; the journal row of a refused call is a certain not-sent outcome.
+            let (window, limit) = broker
+                .model(&meta.name)
+                .map(|model| match &model.budget {
+                    Some(budget) => (budget.window.as_secs(), budget.tokens),
+                    None => (aip_execution::integrations::DEFAULT_ACCOUNTING_WINDOW.as_secs(), i64::MAX as u64),
+                })
+                .unwrap_or((0, 0));
+            let reserved = match self.usage_db().await {
+                Ok(db) => {
+                    let reserved = self.usage.reserve(&db, &self.owner, &meta.name, window, meta.reserve, limit).await;
+                    let _ = db.release().await;
+                    reserved
+                }
+                Err(_) => Err(aip_execution::model_usage::Error::Database),
+            };
+            match reserved {
+                Ok(Some(reservation)) => meta.reservation = Some(reservation),
+                Ok(None) => {
+                    self.settle(&effect_key, State::Failed, 0, 0, Some("budget"), None).await;
+                    return Err(Reject { code: "WIRE.COST_EXCEEDED", msg: "model 사용 예산을 넘음".into() });
+                }
+                Err(_) => {
+                    self.settle(&effect_key, State::Failed, 0, 0, Some("budget_unavailable"), None).await;
+                    return Err(Reject { code: "WIRE.DB_UNAVAILABLE", msg: "model 사용량 기록 실패".into() });
+                }
+            }
+        }
         let provider_key = format!("{}:{}", self.operation, effect_key);
-        match broker.open_stream(name, request, Some(&provider_key)).await {
+        match broker.open_stream(endpoint, &body, Some(&provider_key)).await {
             Ok(stream) => {
                 self.next_handle += 1;
                 let handle = self.next_handle;
                 let status = stream.status();
-                self.handles.insert(handle, OpenStream { stream, effect_key });
+                self.handles.insert(handle, OpenStream { stream, effect_key, model });
                 Ok(json!({"handle": handle, "status": status}))
             }
             Err(error) => {
@@ -180,41 +271,98 @@ impl OutboundHost {
                     // The request may have reached the provider.
                     _ => (State::Unknown, "open_failed", "WIRE.EFFECT_UNKNOWN"),
                 };
+                if state == State::Failed {
+                    if let Some(reservation) = model.as_ref().and_then(|meta| meta.reservation.as_ref()) {
+                        if let Ok(db) = self.usage_db().await {
+                            let _ =
+                                self.usage.refund(&db, &self.owner, &model.as_ref().map(|m| m.name.clone()).unwrap_or_default(), reservation).await;
+                            let _ = db.release().await;
+                        }
+                    }
+                }
                 self.settle(&effect_key, state, 0, 0, Some(code), None).await;
                 Err(Reject { code: wire, msg: "outbound stream을 열지 못함".into() })
             }
         }
     }
 
+    async fn usage_db(&self) -> Result<crate::pool::PooledConnection, Reject> {
+        self.journal_db().await
+    }
+
     async fn next(&mut self, input: &Value) -> Result<Value, Reject> {
         use aip_execution::stream_effects::State;
         let handle = input["handle"].as_u64().filter(|_| input.as_object().is_some_and(|object| object.len() == 2));
-        let Some(open) = handle.and_then(|handle| self.handles.get_mut(&handle)) else {
+        if handle.is_none_or(|handle| !self.handles.contains_key(&handle)) {
             return Err(Reject { code: "WIRE.BAD_VALUE", msg: "알 수 없는 stream handle".into() });
-        };
-        match open.stream.next().await {
-            Ok(Some(frame)) => Ok(json!({"chunk": frame})),
-            Ok(None) => {
-                let open = self.handles.remove(&handle.unwrap_or_default()).expect("handle checked");
-                let summary = open.stream.summary();
-                let (frames, bytes) = (open.stream.frames() as u64, open.stream.bytes() as u64);
-                if !self.settle(&open.effect_key, State::Succeeded, frames, bytes, None, Some(&summary)).await {
-                    return Err(Reject { code: "WIRE.EFFECT_UNKNOWN", msg: "stream journal을 확정하지 못함".into() });
+        }
+        let handle = handle.unwrap_or_default();
+        loop {
+            let open = self.handles.get_mut(&handle).expect("handle checked");
+            match open.stream.next().await {
+                Ok(Some(frame)) => {
+                    let Some(meta) = open.model.as_mut() else { return Ok(json!({"chunk": frame})) };
+                    // A model frame is a typed chunk (text), usage or the finish reason; frames without text are not forwarded.
+                    match aip_execution::integrations::read_frame(&frame) {
+                        Ok(meaning) => {
+                            if meaning.usage.is_some() {
+                                meta.usage = meaning.usage;
+                            }
+                            if meaning.finish_reason.is_some() {
+                                meta.finish = meaning.finish_reason;
+                            }
+                            if let Some(text) = meaning.text {
+                                return Ok(json!({"chunk": {"type": "text", "text": text}}));
+                            }
+                        }
+                        Err(_) => return self.broken(handle, "provider_frame").await,
+                    }
                 }
-                Ok(json!({"done": true, "summary": summary}))
-            }
-            Err(error) => {
-                let open = self.handles.remove(&handle.unwrap_or_default()).expect("handle checked");
-                let (frames, bytes) = (open.stream.frames() as u64, open.stream.bytes() as u64);
-                let code = match error {
-                    aip_execution::integrations::Error::ResponseTooLarge => "too_large",
-                    aip_execution::integrations::Error::InvalidJsonResponse => "invalid_frame",
-                    _ => "broken",
-                };
-                self.settle(&open.effect_key, State::Unknown, frames, bytes, Some(code), None).await;
-                Err(Reject { code: "WIRE.EFFECT_UNKNOWN", msg: "provider 응답이 끊기거나 형식을 벗어남".into() })
+                Ok(None) => {
+                    let open = self.handles.remove(&handle).expect("handle checked");
+                    let mut summary = open.stream.summary();
+                    let (frames, bytes) = (open.stream.frames() as u64, open.stream.bytes() as u64);
+                    if let Some(meta) = &open.model {
+                        let name = meta.name.clone();
+                        let (charged, input_tokens, output_tokens, reported) = match meta.usage {
+                            Some((input, output)) => (input.saturating_add(output), input, output, true),
+                            // A provider that reports no usage is charged the whole reservation.
+                            None => (meta.reserve, 0, 0, false),
+                        };
+                        if let (Some(reservation), Ok(db)) = (&meta.reservation, self.usage_db().await) {
+                            let _ = self.usage.settle(&db, &self.owner, &name, reservation, charged, input_tokens, output_tokens).await;
+                            let _ = db.release().await;
+                        }
+                        summary["finishReason"] = json!(meta.finish);
+                        summary["usage"] = if reported {
+                            json!({"inputTokens": input_tokens, "outputTokens": output_tokens, "chargedTokens": charged, "reported": true})
+                        } else {
+                            json!({"inputTokens": null, "outputTokens": null, "chargedTokens": charged, "reported": false})
+                        };
+                    }
+                    if !self.settle(&open.effect_key, State::Succeeded, frames, bytes, None, Some(&summary)).await {
+                        return Err(Reject { code: "WIRE.EFFECT_UNKNOWN", msg: "stream journal을 확정하지 못함".into() });
+                    }
+                    return Ok(json!({"done": true, "summary": summary}));
+                }
+                Err(error) => {
+                    let code = match error {
+                        aip_execution::integrations::Error::ResponseTooLarge => "too_large",
+                        aip_execution::integrations::Error::InvalidJsonResponse => "invalid_frame",
+                        _ => "broken",
+                    };
+                    return self.broken(handle, code).await;
+                }
             }
         }
+    }
+
+    /// The provider's response ended badly after the request was sent: the call is unknown, and a model call keeps its reservation.
+    async fn broken(&mut self, handle: u64, code: &str) -> Result<Value, Reject> {
+        let open = self.handles.remove(&handle).expect("handle checked");
+        let (frames, bytes) = (open.stream.frames() as u64, open.stream.bytes() as u64);
+        self.settle(&open.effect_key, aip_execution::stream_effects::State::Unknown, frames, bytes, Some(code), None).await;
+        Err(Reject { code: "WIRE.EFFECT_UNKNOWN", msg: "provider 응답이 끊기거나 형식을 벗어남".into() })
     }
 
     async fn close(&mut self, input: &Value) -> Result<Value, Reject> {
@@ -235,11 +383,12 @@ impl StreamHost for OutboundHost {
         input: &'a Value,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, Reject>> + Send + 'a>> {
         Box::pin(async move {
-            if operation != "http_stream" {
+            if operation != "http_stream" && operation != "model_stream" {
                 return Err(Reject { code: "WIRE.ACCESS_NOT_DECLARED", msg: "이 stream은 해당 capability를 지원하지 않음".into() });
             }
             match input["action"].as_str() {
-                Some("open") => self.open(name, input).await,
+                Some("open") if operation == "http_stream" => self.open_http(name, input).await,
+                Some("open") => self.open_model(name, input).await,
                 Some("next") => self.next(input).await,
                 Some("close") => self.close(input).await,
                 _ => Err(Reject { code: "WIRE.BAD_VALUE", msg: "알 수 없는 stream action".into() }),
@@ -369,7 +518,9 @@ where
     };
     // An operation that declared `effect managed` with outbound access gets the host that serves it; everything else has none.
     let outbound = operation["effect"] == "managed"
-        && operation["access"].as_object().is_some_and(|access| access.keys().any(|capability| capability.starts_with("http.")));
+        && operation["access"]
+            .as_object()
+            .is_some_and(|access| access.keys().any(|capability| capability.starts_with("http.") || capability.starts_with("model.")));
     let mut host = if outbound {
         match OutboundHost::new(call.runtime.clone(), format!("actor:{}", call.session.actor_id), call.name.to_owned()) {
             Ok(host) => Some(host),

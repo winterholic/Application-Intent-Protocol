@@ -604,6 +604,9 @@ pub struct Workers {
     pub integrations: Vec<IntegrationConfig>,
     #[serde(default)]
     pub outbound_webhooks: Vec<OutboundWebhookConfig>,
+    /// Typed model calls (`access model.<name>` in an `operation stream`), each bound to its own streaming integration.
+    #[serde(default)]
+    pub models: Vec<ModelServiceConfig>,
     pub runtime_executable: Option<PathBuf>,
     #[serde(default)]
     pub read_only_paths: Vec<PathBuf>,
@@ -696,6 +699,29 @@ pub struct IntegrationConfig {
     /// `max_response_bytes` all frame bytes together (up to 64 MiB for a stream). A streaming endpoint cannot be called as a fixed one.
     #[serde(default)]
     pub stream: Option<IntegrationStreamConfig>,
+}
+/// A model an `operation stream` may call. `integration` names a streaming (`sse`) integration that carries the provider URL and
+/// credential; the integration is exclusive to this model and cannot also be used as `http.<integration>`. The provider must speak
+/// the chat-completions event format.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelServiceConfig {
+    pub name: String,
+    pub integration: String,
+    pub provider_model: String,
+    pub max_input_bytes: usize,
+    pub max_output_tokens: u32,
+    #[serde(default)]
+    pub allow_system_messages: bool,
+    /// Tokens per principal and window. Without it usage is recorded per day and not limited.
+    #[serde(default)]
+    pub budget: Option<ModelBudgetConfig>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelBudgetConfig {
+    pub tokens: u64,
+    pub window_seconds: u64,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -917,6 +943,7 @@ fn configuration_with_mode(path: &Path, gate: Gate) -> Result<Config, Value> {
     }
     if let Some(worker) = &config.workers {
         validate_integrations_shape(&worker.integrations)?;
+        validate_models_shape(&worker.models, &worker.integrations)?;
         if let Some(mongo) = &worker.mongo
             && (!valid_env_name(&mongo.uri_env)
                 || mongo.database.is_empty()
@@ -1037,6 +1064,48 @@ fn integration_shape_problem(item: &IntegrationConfig) -> Option<String> {
         }
     }
     None
+}
+
+fn model_config(item: &ModelServiceConfig) -> aip_execution::integrations::ModelConfig {
+    aip_execution::integrations::ModelConfig {
+        name: item.name.clone(),
+        endpoint: item.integration.clone(),
+        protocol: aip_execution::integrations::ModelProtocol::ChatCompletions,
+        provider_model: item.provider_model.clone(),
+        max_input_bytes: item.max_input_bytes,
+        max_output_tokens: item.max_output_tokens,
+        allow_system_messages: item.allow_system_messages,
+        budget: item.budget.as_ref().map(|budget| aip_execution::integrations::ModelBudget {
+            tokens: budget.tokens,
+            window: std::time::Duration::from_secs(budget.window_seconds),
+        }),
+    }
+}
+
+/// Model settings are checked before anything is resolved: names, limits and that every model has its own streaming endpoint.
+fn validate_models_shape(models: &[ModelServiceConfig], integrations: &[IntegrationConfig]) -> Result<(), Value> {
+    let fail = |problem: String| Err(error("MODEL_CONFIG", &format!("model 설정 형식 오류: {problem}")));
+    if models.len() > 32 {
+        return fail(format!("models는 32개 이하여야 함(받은 수 {})", models.len()));
+    }
+    for (index, item) in models.iter().enumerate() {
+        let name = &item.name;
+        if models[..index].iter().any(|other| other.name == item.name || other.integration == item.integration) {
+            return fail(format!("'{name}': name과 integration은 model마다 달라야 함(integration은 한 model 전용)"));
+        }
+        let backing = integrations.iter().find(|integration| integration.name == item.integration);
+        if !backing.is_some_and(|integration| integration.stream.as_ref().is_some_and(|stream| stream.format == IntegrationStreamFormat::Sse)) {
+            return fail(format!("'{name}': integration은 stream.format이 sse인 integration이어야 함"));
+        }
+        if !model_config(item).valid_for_service() {
+            return fail(format!(
+                "'{name}': name·provider_model, max_input_bytes(1~{}), max_output_tokens(1~{}), budget(window 60초~31일, tokens는 max_output_tokens 이상)를 확인",
+                aip_execution::integrations::MAX_MODEL_INPUT_BYTES,
+                aip_execution::integrations::MAX_MODEL_OUTPUT_TOKENS
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn validate_integrations_shape(configs: &[IntegrationConfig]) -> Result<(), Value> {
@@ -1183,12 +1252,13 @@ async fn resolve_destination(name: &str, field: &str, raw: &str) -> Result<Vec<S
 
 #[cfg(test)]
 async fn build_broker(configs: &[IntegrationConfig]) -> Result<Option<Arc<aip_execution::integrations::Broker>>, Value> {
-    build_broker_with_webhooks(configs, &[]).await
+    build_broker_with_webhooks(configs, &[], &[]).await
 }
 
 async fn build_broker_with_webhooks(
     configs: &[IntegrationConfig],
     webhooks: &[OutboundWebhookConfig],
+    models: &[ModelServiceConfig],
 ) -> Result<Option<Arc<aip_execution::integrations::Broker>>, Value> {
     if configs.is_empty() && webhooks.is_empty() {
         return Ok(None);
@@ -1223,6 +1293,9 @@ async fn build_broker_with_webhooks(
     })?;
     let broker = broker.with_streams(streams).map_err(|_| {
         error("INTEGRATION_CONFIG", "외부 연동 설정 검증 실패: stream endpoint의 이름·한도(max_frame_bytes, max_frames, timeout_ms, max_response_bytes)가 올바르지 않거나 다른 endpoint와 겹침")
+    })?;
+    let broker = broker.with_models(models.iter().map(model_config).collect()).map_err(|_| {
+        error("MODEL_CONFIG", "model 설정 검증 실패: integration은 sse stream endpoint이고 model마다 달라야 하며 name·한도·budget이 올바라야 함")
     })?;
     let broker = broker.with_webhooks(senders).map_err(|_| {
         error("WEBHOOK_CONFIG", "발신 webhook 설정 검증 실패: name은 외부 연동과 겹치지 않는 1~128자, 서명 secret은 16바이트 이상, timeout_ms는 1~30000, max_request_bytes는 1~1048576이어야 함")
@@ -2588,7 +2661,8 @@ pub(crate) async fn effect_status_lookup_for(
         applied_values: lookup.applied_values.clone(),
         not_applied_statuses: lookup.not_applied_statuses.clone(),
     };
-    let broker = build_broker_with_webhooks(integrations, &[]).await?.ok_or_else(|| error("LOOKUP_UNAVAILABLE", "integration이 설정되지 않음"))?;
+    let broker =
+        build_broker_with_webhooks(integrations, &[], &[]).await?.ok_or_else(|| error("LOOKUP_UNAVAILABLE", "integration이 설정되지 않음"))?;
     // The provider received the digest of this exact key as its Idempotency-Key header; the lookup names the same request.
     let provider_key =
         aip_execution::integrations::provider_idempotency_key(endpoint, &spike_v6_transport::relational_jobs::job_http_provider_key(run, key));
@@ -2875,7 +2949,8 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     infrastructure.job_policies = triggers::build_job_policies(&config.job_policies).map_err(|message| error("JOB_POLICY_CONFIG", message))?;
     let integrations = config.workers.as_ref().map(|workers| workers.integrations.as_slice()).unwrap_or_default();
     let outbound_webhooks = config.workers.as_ref().map(|workers| workers.outbound_webhooks.as_slice()).unwrap_or_default();
-    let broker = build_broker_with_webhooks(integrations, outbound_webhooks).await?;
+    let models = config.workers.as_ref().map(|workers| workers.models.as_slice()).unwrap_or_default();
+    let broker = build_broker_with_webhooks(integrations, outbound_webhooks, models).await?;
     let db_url = database_url(&config)?;
     aip_migrate::preflight(&db_url, &config.schema, &facts).await?;
     aip_migrate::bind_wire(&db_url, &config.schema, config.wire.deployment_label()).await?;
@@ -3103,6 +3178,69 @@ mod managed_config_tests {
         secret.secret_query_env = Some(SecretHeaderEnv { name: "key".into(), env: "lower".into() });
         let message = validate_integrations_shape(&[secret]).unwrap_err()["message"].as_str().unwrap().to_string();
         assert!(message.contains("secret_query_env"), "{message}");
+    }
+
+    #[test]
+    fn a_model_needs_its_own_sse_stream_integration_and_sane_limits() {
+        let integration = |name: &str, format: Option<IntegrationStreamFormat>| IntegrationConfig {
+            name: name.into(),
+            url: "https://api.example/v1/chat".into(),
+            method: "POST".into(),
+            timeout_ms: 2000,
+            max_request_bytes: 1024,
+            max_response_bytes: 1024 * 1024,
+            secret_header_env: None,
+            allow_loopback: false,
+            allow_private_networks: false,
+            circuit_breaker: None,
+            oauth2: None,
+            query_params: Vec::new(),
+            secret_query_env: None,
+            dns_refresh_seconds: 300,
+            status_lookup: None,
+            stream: format.map(|format| IntegrationStreamConfig { format, max_frame_bytes: 4096, max_frames: 1000, timeout_ms: 60_000 }),
+        };
+        let model = |name: &str, integration: &str| ModelServiceConfig {
+            name: name.into(),
+            integration: integration.into(),
+            provider_model: "m-1".into(),
+            max_input_bytes: 4096,
+            max_output_tokens: 256,
+            allow_system_messages: false,
+            budget: Some(ModelBudgetConfig { tokens: 10_000, window_seconds: 3600 }),
+        };
+        let sse = vec![integration("llm", Some(IntegrationStreamFormat::Sse)), integration("llm2", Some(IntegrationStreamFormat::Sse))];
+        assert!(validate_models_shape(&[model("a", "llm")], &sse).is_ok());
+        assert!(validate_models_shape(&[model("a", "llm"), model("b", "llm2")], &sse).is_ok());
+        for (case, models, integrations) in [
+            ("two models share a credential", vec![model("a", "llm"), model("b", "llm")], sse.iter().collect::<Vec<_>>()),
+            ("duplicate name", vec![model("a", "llm"), model("a", "llm2")], sse.iter().collect()),
+            ("unknown integration", vec![model("a", "missing")], sse.iter().collect()),
+        ] {
+            let integrations: Vec<IntegrationConfig> =
+                integrations.into_iter().map(|i| integration(&i.name, Some(IntegrationStreamFormat::Sse))).collect();
+            assert!(validate_models_shape(&models, &integrations).is_err(), "{case}");
+        }
+        assert!(
+            validate_models_shape(&[model("a", "llm")], &[integration("llm", Some(IntegrationStreamFormat::Ndjson))]).is_err(),
+            "ndjson is not a chat stream"
+        );
+        assert!(validate_models_shape(&[model("a", "llm")], &[integration("llm", None)]).is_err(), "a fixed integration is not a stream");
+        let mut tiny_budget = model("a", "llm");
+        tiny_budget.budget = Some(ModelBudgetConfig { tokens: 100, window_seconds: 3600 });
+        assert!(validate_models_shape(&[tiny_budget], &sse).is_err(), "one call must fit the budget");
+        let mut fast_window = model("a", "llm");
+        fast_window.budget = Some(ModelBudgetConfig { tokens: 10_000, window_seconds: 5 });
+        assert!(validate_models_shape(&[fast_window], &sse).is_err());
+        let mut zero_input = model("a", "llm");
+        zero_input.max_input_bytes = 0;
+        assert!(validate_models_shape(&[zero_input], &sse).is_err());
+        assert!(
+            serde_json::from_value::<ModelServiceConfig>(json!({
+                "name":"a","integration":"llm","provider_model":"m","max_input_bytes":10,"max_output_tokens":5,"api_key":"nope"
+            }))
+            .is_err()
+        );
     }
 
     #[test]

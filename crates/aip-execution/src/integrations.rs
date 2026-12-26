@@ -14,7 +14,12 @@ pub const MAX_BODY_BYTES: usize = 1024 * 1024;
 pub const MAX_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_RETRY_AFTER_SECONDS: u64 = 3600;
 // v2: the fingerprint names hosts, not the addresses they currently resolve to (periodic DNS refresh changes those).
+mod model;
 mod stream;
+pub use model::{
+    DEFAULT_ACCOUNTING_WINDOW, FrameMeaning, FrameProblem, MAX_BUDGET_WINDOW, MAX_MODEL_INPUT_BYTES, MAX_MODEL_MESSAGES, MAX_MODEL_OUTPUT_TOKENS,
+    MIN_BUDGET_WINDOW, ModelBudget, ModelCall, ModelConfig, ModelProtocol, RequestProblem, read_frame,
+};
 pub use stream::{MAX_STREAM_BYTES, MAX_STREAM_FRAMES, MAX_STREAM_TIMEOUT, StreamEndpointConfig, StreamFormat, StreamResponse};
 
 const BROKER_ABI: &str = "aip-http-broker-v2";
@@ -295,6 +300,7 @@ pub struct Broker {
     fingerprint: String,
     webhooks: HashMap<String, WebhookSender>,
     streams: HashMap<String, stream::StreamEndpoint>,
+    models: HashMap<String, ModelConfig>,
     refresh_tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
@@ -373,7 +379,14 @@ impl Broker {
                 return Err(Error::InvalidConfiguration);
             }
         }
-        Ok(Self { endpoints, fingerprint, webhooks: HashMap::new(), streams: HashMap::new(), refresh_tasks: Mutex::new(Vec::new()) })
+        Ok(Self {
+            endpoints,
+            fingerprint,
+            webhooks: HashMap::new(),
+            streams: HashMap::new(),
+            models: HashMap::new(),
+            refresh_tasks: Mutex::new(Vec::new()),
+        })
     }
 
     /// Stable digest of the effective server-side endpoint configuration.
