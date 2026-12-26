@@ -327,11 +327,11 @@ impl MysqlDriver {
             let _ = tx.rollback().await;
             return Err(err);
         }
-        if self.tenant_fence {
-            if let Err(err) = apply_tenant_context(&mut tx).await {
-                let _ = tx.rollback().await;
-                return Err(err);
-            }
+        if self.tenant_fence
+            && let Err(err) = apply_tenant_context(&mut tx).await
+        {
+            let _ = tx.rollback().await;
+            return Err(err);
         }
 
         // Disable stats caching for immediate I_S accuracy (MySQL 8.4; ignore on MariaDB)

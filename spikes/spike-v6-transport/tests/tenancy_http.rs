@@ -1,14 +1,14 @@
 //! SEC-02 automatic tenant isolation over real HTTP and a real PostgreSQL. The definition's own policies say `rows read when true`:
 //! the row-level-security fence installed by `Model::enable` is the only thing that separates the tenants, so every path below is an
 //! attack on that fence (read, create, apply, bundle, compose, aggregate, extension-free replay, revocation, startup).
-use serde_json::{json, Value};
-use spike_v1_fixture::{load_str, Form};
+use serde_json::{Value, json};
+use spike_v1_fixture::{Form, load_str};
 use spike_v2_read::{id_wire::IdWire, sqlgen};
 use spike_v6_transport::{
     admission::{PolicyScope, PolicyUnit, RatePolicy},
     auth::{AuthError, Authenticator, DurablePrincipal, Session},
     infrastructure::Infrastructure,
-    server::{listen_with_infrastructure, DeploymentFence, ServerOptions},
+    server::{DeploymentFence, ServerOptions, listen_with_infrastructure},
     tenancy::{TenancyConfig, TenancyRuntime},
 };
 use std::{sync::Arc, time::Duration};
@@ -71,11 +71,7 @@ impl Authenticator for Auth {
                 )
                 .await
                 .map_err(|_| AuthError::Unavailable)?;
-            if row.is_some_and(|r| r.get::<_, bool>(0) && r.get::<_, i64>(1) == g.min_iat) {
-                Ok(())
-            } else {
-                Err(AuthError::BadSignature)
-            }
+            if row.is_some_and(|r| r.get::<_, bool>(0) && r.get::<_, i64>(1) == g.min_iat) { Ok(()) } else { Err(AuthError::BadSignature) }
         })
     }
 }
@@ -593,7 +589,8 @@ async fn jobs_files_and_events_belong_to_the_tenant_they_were_made_under() {
     };
     // One principal, a member of both tenants. The same key under each tenant is a separate run.
     let (a, b) = (enqueue("p1", Some("1")).await, enqueue("p1", Some("2")).await);
-    let (a_id, b_id) = (a["run"]["id"].as_str().unwrap_or_else(|| panic!("{a}")).to_owned(), b["run"]["id"].as_str().unwrap_or_else(|| panic!("{b}")).to_owned());
+    let (a_id, b_id) =
+        (a["run"]["id"].as_str().unwrap_or_else(|| panic!("{a}")).to_owned(), b["run"]["id"].as_str().unwrap_or_else(|| panic!("{b}")).to_owned());
     assert_ne!(a_id, b_id, "a run of tenant 1 must not be the replay of tenant 2's");
     assert_eq!(settled(addr, &fp, &a_id, "1").await["run"]["state"], "SUCCEEDED");
     assert_eq!(settled(addr, &fp, &b_id, "2").await["run"]["state"], "SUCCEEDED");
