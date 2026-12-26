@@ -1053,6 +1053,29 @@ impl spike_v6_transport::auth::Authenticator for AuthenticatorImpl {
         })
     }
 
+    fn actor_resource<'a>(
+        &'a self,
+        grant: &'a spike_v6_transport::auth::DurablePrincipal,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<String>, spike_v6_transport::auth::AuthError>> + Send + 'a>> {
+        Box::pin(async move {
+            let unavailable = || spike_v6_transport::auth::AuthError::Unavailable;
+            let Some(sql) = self.actor_resource_sql.as_ref() else { return Ok(None) };
+            let lookup = self.lookup_connection(true).await.map_err(|_| unavailable())?;
+            let query = format!("SELECT ({sql}) FROM \"{}\".aip_principals p WHERE issuer=$1 AND subject=$2", self.schema);
+            let row = tokio::time::timeout(DB_TIMEOUT, lookup.client().query_opt(&query, &[&grant.issuer, &grant.subject]))
+                .await
+                .map_err(|_| unavailable())?
+                .map_err(|_| unavailable());
+            lookup.finish().await;
+            // A bound principal whose actor row is gone has no resource id: the caller refuses it.
+            row?.ok_or(spike_v6_transport::auth::AuthError::BadSignature)?
+                .try_get::<_, Option<String>>(0)
+                .map_err(|_| unavailable())?
+                .map(Some)
+                .ok_or(spike_v6_transport::auth::AuthError::BadSignature)
+        })
+    }
+
     fn verify_session_for_result<'a>(
         &'a self,
         token: &'a str,

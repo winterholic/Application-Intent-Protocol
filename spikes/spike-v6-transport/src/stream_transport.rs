@@ -444,6 +444,8 @@ async fn write_frame<W: AsyncWriteExt + Unpin>(writer: &mut W, text: &str, timeo
 async fn still_authorized(call: &StreamCall<'_>) -> Result<(), (&'static str, &'static str)> {
     let deadline = tokio::time::Instant::now() + crate::server::DB_PREFLIGHT_TIMEOUT;
     crate::recheck_execution_principal(call.runtime, Some(call.keys), Some(call.session), call.token, deadline).await?;
+    // SEC-02: a stream of a tenant ends when the tenant no longer has this member, even if the extension is silent.
+    crate::recheck_tenant(call.runtime, deadline).await.map_err(|code| (code, "tenant 멤버십이 폐기됨"))?;
     let Some(pool) = call.runtime.db_pool.as_ref() else { return Err(("WIRE.DB_UNAVAILABLE", "DB pool 설정 없음")) };
     let db = pool.acquire_until(deadline).await.map_err(|_| ("WIRE.DB_UNAVAILABLE", "정책 재평가 연결 실패"))?;
     let now = tokio::time::timeout_at(deadline, db.query_one("SELECT clock_timestamp()::text", &[]))
@@ -534,7 +536,11 @@ where
             .as_object()
             .is_some_and(|access| access.keys().any(|capability| capability.starts_with("http.") || capability.starts_with("model.")));
     let mut host = if outbound {
-        match OutboundHost::new(call.runtime.clone(), format!("actor:{}", call.session.actor_id), call.name.to_owned()) {
+        match OutboundHost::new(
+            call.runtime.clone(),
+            spike_v3_write::tenant_ctx::bind_owner(format!("actor:{}", call.session.actor_id)),
+            call.name.to_owned(),
+        ) {
             Ok(host) => Some(host),
             Err(error) => return crate::reply(w, &reply_json(failure(error.code, &error.msg))).await,
         }

@@ -411,6 +411,13 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 - 원인: The object store did not finish deleting the account's objects.
 - 수정: Retry the request; if it keeps failing the operator checks the object store.
 
+### `WIRE.ERASE_TENANT_UNREACHABLE`
+
+`class` contract, `retry` never
+
+- 원인: A tenant-isolated deployment could not erase the account's data in one tenant because the account no longer holds an active membership of it: that tenant's rows and durable objects are reachable only inside its fence. The erase is reported incomplete, not done.
+- 수정: Operator: reactivate the membership (or erase that tenant's data as the tenant), then retry the request.
+
 ### `WIRE.ERASE_TARGET_UNKNOWN`
 
 `class` contract, `retry` never
@@ -891,8 +898,8 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 
 `class` request, `retry` never
 
-- 원인: The route, or the `x-aip-tenant` header, is not served by this deployment: a tenant-isolated deployment refuses routes that cannot run inside the tenant fence, and a deployment without a tenant model refuses the header.
-- 수정: Use a route the deployment supports, or drop the header.
+- 원인: The `x-aip-tenant` header is not served by this deployment: a deployment without a tenant model refuses the header instead of ignoring it.
+- 수정: Drop the header, or use a deployment that is tenant-isolated.
 
 ### `WIRE.TOKEN_EXPIRED`
 

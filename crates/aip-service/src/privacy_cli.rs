@@ -96,8 +96,25 @@ pub(crate) async fn run(config: Config, command: PrivacyCommand) -> Result<Value
                 .get(0);
             // The same store the server uses, so an erase retried by the operator reaches the external objects too.
             let objects = crate::infrastructure::build_objects(&config, &|name| crate::secrets::var(name).ok())?;
-            let ctx =
-                privacy::EraseContext { schema: &config.schema, infra: &infra, facts: &facts, config: privacy_config, objects: objects.as_ref() };
+            // SEC-02: under tenancy the retry also visits every tenant the account belongs to. The operator has no session, so the account
+            // is named the way the membership table spells a numeric actor; an account whose actors are UUID resources cannot be entered
+            // this way, and its tenant targets stay FAILED (`WIRE.ERASE_TENANT_UNREACHABLE`) until the member retries through the server.
+            let tenant_model = if config.tenancy.is_some() { Some(crate::tenancy_cli::model(&config, &facts)?) } else { None };
+            let actor_ref: String = db
+                .query_opt(&format!("SELECT actor_id::text FROM {infra}.aip_erase_requests WHERE id=$1"), &[&request])
+                .await
+                .map_err(|_| error("PRIVACY_FAILED", "erase 요청 조회 실패"))?
+                .map(|row| row.get(0))
+                .unwrap_or_default();
+            let ctx = privacy::EraseContext {
+                schema: &config.schema,
+                infra: &infra,
+                facts: &facts,
+                config: privacy_config,
+                objects: objects.as_ref(),
+                tenancy: tenant_model.as_ref(),
+                actor_ref: &actor_ref,
+            };
             let status = privacy::run_erase(&mut db, &ctx, request).await.map_err(|c| error("ERASE_STATUS_FAILED", c))?;
             Ok(json!({"ok": true, "complete": status["state"] == "DONE", "request": status}))
         }

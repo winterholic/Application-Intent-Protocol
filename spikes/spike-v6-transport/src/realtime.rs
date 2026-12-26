@@ -318,6 +318,9 @@ struct BrowserAuthFrame {
     #[serde(rename = "type")]
     kind: String,
     token: String,
+    /// SEC-02: a browser cannot set `x-aip-tenant` on a WebSocket handshake, so the active tenant is named here, next to the token.
+    #[serde(default)]
+    tenant: Option<String>,
 }
 
 pub(crate) async fn serve_ws<S, A, F>(
@@ -331,7 +334,7 @@ pub(crate) async fn serve_ws<S, A, F>(
 ) -> Result<(), tokio_tungstenite::tungstenite::Error>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
-    A: FnMut(&str) -> AuthFuture,
+    A: FnMut(&str, Option<&str>) -> AuthFuture,
     F: FnMut(&Subscription, &str, &str) -> PollFuture,
 {
     let mut config = WebSocketConfig::default();
@@ -362,7 +365,7 @@ where
             close_ws(&mut socket, "authentication required").await?;
             return Ok(());
         }
-        match tokio::time::timeout_at(browser_deadline, authenticate(&auth.token)).await {
+        match tokio::time::timeout_at(browser_deadline, authenticate(&auth.token, auth.tenant.as_deref())).await {
             Ok(Ok(remaining)) if tokio::time::Instant::now() < browser_deadline => {
                 deadline = deadline.min(tokio::time::Instant::now() + lifetime_with_token(options.max_lifetime, Some(remaining)));
             }
@@ -498,10 +501,15 @@ where
     let header_remaining = admitted.as_ref().map(|session| Duration::from_millis(session.remaining_ms()));
     let admitted = Arc::new(std::sync::Mutex::new(admitted.map(Arc::new)));
     let auth_admitted = admitted.clone();
-    let mut authenticate = move |token: &str| -> AuthFuture {
-        let (token, runtime, slots, admitted) = (token.to_owned(), auth_runtime.clone(), slots.clone(), auth_admitted.clone());
+    let mut authenticate = move |token: &str, tenant: Option<&str>| -> AuthFuture {
+        let (token, tenant, runtime, slots, admitted) =
+            (token.to_owned(), tenant.map(str::to_owned), auth_runtime.clone(), slots.clone(), auth_admitted.clone());
         Box::pin(async move {
             let session = admit_browser_session(&runtime, slots.as_deref(), &token).await?;
+            // SEC-02: the tenant is bound to the connection once, here, after the membership was checked. Every later poll of this
+            // connection runs inside that fence and re-asks the question (`poll_events`).
+            crate::resolve_tenant(&runtime, Some(&session), tenant.as_deref(), tokio::time::Instant::now() + crate::server::DB_PREFLIGHT_TIMEOUT)
+                .await?;
             let remaining = Duration::from_millis(session.remaining_ms());
             *admitted.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::new(session));
             Ok(remaining)
@@ -605,6 +613,9 @@ async fn poll_events(
     if !crate::same_write_principal(&admitted, &session) {
         return Err("WIRE.UNAUTHENTICATED");
     }
+    // SEC-02: a connection bound to a tenant ends, with a reason, when that tenant no longer has this member. The fence alone would
+    // keep the stream open and merely answer with nothing.
+    crate::recheck_tenant(&runtime, tokio::time::Instant::now() + crate::server::DB_PREFLIGHT_TIMEOUT).await?;
     if let Some(query) = &subscription.query {
         let batch = poll_query(&runtime, &facts, wire, &session, query, &after).await?;
         if admitted.remaining_ms() == 0 || session.remaining_ms() == 0 {

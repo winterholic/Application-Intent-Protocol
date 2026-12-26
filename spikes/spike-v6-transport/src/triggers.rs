@@ -13,6 +13,10 @@ use std::time::Duration;
 pub struct ServicePrincipal {
     pub issuer: String,
     pub subject: String,
+    /// SEC-02: the tenant this trigger acts for. A tenant-isolated deployment requires one (checked at start), and every firing runs
+    /// inside that tenant's fence with the job owner bound to it, only while the principal holds an active membership of it.
+    /// Without tenancy it must be `None`.
+    pub tenant: Option<String>,
 }
 
 pub struct Schedule {
@@ -147,6 +151,16 @@ impl Triggers {
         self.schedules.is_empty() && self.webhooks.is_empty() && self.outbox.is_empty() && self.messages.is_empty()
     }
 
+    /// Every service principal a trigger runs as, with the tenant it acts for.
+    pub fn principals(&self) -> impl Iterator<Item = &ServicePrincipal> {
+        self.schedules
+            .iter()
+            .map(|trigger| &trigger.principal)
+            .chain(self.webhooks.iter().map(|trigger| &trigger.principal))
+            .chain(self.outbox.iter().map(|trigger| &trigger.principal))
+            .chain(self.messages.iter().map(|trigger| &trigger.principal))
+    }
+
     /// Whether a configured trigger starts this operation. Such an operation takes its input from a source the server verified
     /// (signed webhook body, configured schedule input, committed outbox row, consumed message), so users may not enqueue it.
     pub fn targets_operation(&self, operation: &str) -> bool {
@@ -178,7 +192,8 @@ impl Triggers {
             if handler.topic.is_empty()
                 || handler.topic.len() > 200
                 || handler.topic.chars().any(char::is_control)
-                || !topics.insert(handler.topic.clone())
+                // One handler per topic, or one per tenant on a tenant-isolated deployment (each sees the rows its tenant's fence shows).
+                || !topics.insert((handler.topic.clone(), handler.principal.tenant.clone()))
             {
                 return Err("outbox handler topic must be unique, non-empty and at most 200 bytes");
             }
@@ -197,8 +212,13 @@ impl Triggers {
             // An explicit owner identifies the consumed queue regardless of the
             // principal performing the job. Implicit owners use the full identity.
             let scope = match &handler.owner {
-                Some(owner) => (handler.queue.as_str(), Some(owner.as_str()), None),
-                None => (handler.queue.as_str(), None, Some((handler.principal.issuer.as_str(), handler.principal.subject.as_str()))),
+                Some(owner) => (handler.queue.as_str(), Some(owner.as_str()), None, handler.principal.tenant.as_deref()),
+                None => (
+                    handler.queue.as_str(),
+                    None,
+                    Some((handler.principal.issuer.as_str(), handler.principal.subject.as_str())),
+                    handler.principal.tenant.as_deref(),
+                ),
             };
             if !scopes.insert(scope) {
                 return Err("message handler must consume each queue and owner scope once");
@@ -455,7 +475,7 @@ mod tests {
             name: "hook".into(),
             path: "/hooks/test".into(),
             operation: "receive".into(),
-            principal: ServicePrincipal { issuer: "i".into(), subject: "svc".into() },
+            principal: ServicePrincipal { issuer: "i".into(), subject: "svc".into(), tenant: None },
             secret: b"0123456789abcdef-secret".to_vec(),
             previous_secrets: vec![],
             signature,
@@ -477,7 +497,7 @@ mod tests {
         let handler = |issuer: &str, subject: &str, owner: Option<&str>| MessageHandler {
             queue: "orders".into(),
             operation: "consume".into(),
-            principal: ServicePrincipal { issuer: issuer.into(), subject: subject.into() },
+            principal: ServicePrincipal { issuer: issuer.into(), subject: subject.into(), tenant: None },
             owner: owner.map(str::to_owned),
         };
         let mut triggers = Triggers::default();
@@ -607,7 +627,7 @@ mod tests {
             operation: "job".into(),
             cron: crate::schedule::Cron::parse("0 0 * * *", "Asia/Seoul").unwrap(),
             input: json!({}),
-            principal: ServicePrincipal { issuer: "issuer".into(), subject: "service".into() },
+            principal: ServicePrincipal { issuer: "issuer".into(), subject: "service".into(), tenant: None },
             misfire_grace: Duration::from_secs(60),
         };
         let at = |text: &str| chrono::DateTime::parse_from_rfc3339(text).unwrap().with_timezone(&chrono::Utc);
@@ -626,7 +646,7 @@ mod tests {
             operation: "collectWindow".into(),
             cron: crate::schedule::Cron::parse("*/15 9-15 * * mon-fri", "Asia/Seoul").unwrap(),
             input: json!({}),
-            principal: ServicePrincipal { issuer: "issuer".into(), subject: "collector".into() },
+            principal: ServicePrincipal { issuer: "issuer".into(), subject: "collector".into(), tenant: None },
             misfire_grace: Duration::from_secs(3600),
         };
         let at = |text: &str| chrono::DateTime::parse_from_rfc3339(text).unwrap().with_timezone(&chrono::Utc);
@@ -650,7 +670,7 @@ mod tests {
             operation: "job".into(),
             cron: crate::schedule::Cron::parse("0 0 * * *", "America/Goose_Bay").unwrap(),
             input: json!({}),
-            principal: ServicePrincipal { issuer: "issuer".into(), subject: "service".into() },
+            principal: ServicePrincipal { issuer: "issuer".into(), subject: "service".into(), tenant: None },
             misfire_grace: Duration::from_secs(300),
         };
         let at = |text: &str| chrono::DateTime::parse_from_rfc3339(text).unwrap().with_timezone(&chrono::Utc);

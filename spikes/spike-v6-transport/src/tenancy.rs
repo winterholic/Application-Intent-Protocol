@@ -268,6 +268,10 @@ impl Model {
     pub fn root_kind(&self) -> &'static str {
         self.root_kind
     }
+    pub fn is_scoped(&self, resource: &str) -> bool {
+        self.scoped.contains_key(resource)
+    }
+
     pub fn scoped_resources(&self) -> impl Iterator<Item = &String> {
         self.scoped.keys()
     }
@@ -480,6 +484,30 @@ pub async fn apply_to(connection: &Client) -> Result<(), tokio_postgres::Error> 
     Ok(())
 }
 
+/// Puts a connection under `context`'s fence by hand, for a step that visits several tenants over one connection (privacy export and
+/// erase of an account that belongs to more than one). The pool does the same for a request when it hands a connection out.
+pub async fn enter(connection: &Client, context: &TenantContext) -> Result<(), tokio_postgres::Error> {
+    connection
+        .query_one("SELECT set_config('aip.tenant', $1, false), set_config('aip.actor', $2, false)", &[&context.tenant, &context.actor])
+        .await
+        .map(|_| ())
+}
+
+/// Takes the connection back out of any tenant: no active tenant means no scoped row.
+pub async fn leave(connection: &Client) -> Result<(), tokio_postgres::Error> {
+    connection.query_one("SELECT set_config('aip.tenant', '', false), set_config('aip.actor', '', false)", &[]).await.map(|_| ())
+}
+
+/// Every tenant `actor` has a membership row for, with whether it is active now (a departed member still has the row).
+pub async fn member_tenants(model: &Model, db: &Client, schema: &str, actor: &str) -> Result<Vec<(String, bool)>, tokio_postgres::Error> {
+    let table = tbl(schema, &model.membership_table);
+    let sql = format!(
+        "SELECT {}::text, COALESCE({}, false) FROM {table} WHERE {}::text = $1 ORDER BY 1",
+        model.tenant_col, model.active_col, model.actor_col
+    );
+    Ok(db.query(&sql, &[&actor]).await?.iter().map(|row| (row.get::<_, String>(0), row.get::<_, bool>(1))).collect())
+}
+
 /// Whether `actor` holds an active membership of `tenant` right now. The same answer for an unknown tenant, a revoked member and a
 /// stranger: the caller learns nothing about which tenants exist.
 pub async fn is_member(model: &Model, db: &Client, schema: &str, actor: &str, tenant: &str) -> Result<bool, tokio_postgres::Error> {
@@ -505,18 +533,16 @@ pub struct TenancyRuntime {
     pub schema: String,
 }
 
-/// Paths a tenant-mode server does not serve yet. They refuse before any effect (`WIRE.TENANT_UNSUPPORTED`) instead of running
-/// outside the fence.
-pub fn unsupported_path(path: &str) -> bool {
-    // Jobs, managed files, event reads and messages are keyed by an owner that carries the active tenant (`tenant_ctx::bind_owner`).
-    path.starts_with("/objects/")
-        || path.starts_with("/rag")
-        || path == "/events/subscribe"
-        || path == "/events/socket"
-        || path == "/operation/stream"
-        || path.starts_with("/verify/")
-        || path.starts_with("/privacy/")
-        || path.starts_with("/socket.io")
+/// The tenant a trigger (schedule, webhook, outbox handler, message handler) acts for, in canonical form. A trigger has no request
+/// header: its tenant is its configuration, and the operator must name one on a tenant-isolated deployment (`Ok(None)` is only the
+/// answer of a deployment without tenancy, where naming one is a configuration error).
+pub fn trigger_tenant(root_kind: Option<&str>, tenant: Option<&str>) -> Result<Option<String>, &'static str> {
+    match (root_kind, tenant) {
+        (None, None) => Ok(None),
+        (None, Some(_)) => Err("a trigger names a tenant but the deployment has no tenancy"),
+        (Some(_), None) => Err("a trigger of a tenant-isolated deployment must name the tenant it acts for"),
+        (Some(kind), Some(raw)) => canonical_tenant(kind, raw).map(Some).ok_or("a trigger's tenant is not a valid id of the tenant root"),
+    }
 }
 
 #[cfg(test)]

@@ -107,7 +107,7 @@ async fn a_body_that_cannot_become_a_job_is_a_permanent_failure_not_a_retry_requ
                     name: "orders".into(),
                     path: "/hooks/orders".into(),
                     operation: "receive".into(),
-                    principal: ServicePrincipal { issuer: "test".into(), subject: "svc-hooks".into() },
+                    principal: ServicePrincipal { issuer: "test".into(), subject: "svc-hooks".into(), tenant: None },
                     secret: SECRET.to_vec(),
                     previous_secrets: vec![],
                     signature: Signature::HmacSha256 { header: "x-hub-signature-256".into(), prefix: "sha256=".into(), base64: false },

@@ -635,18 +635,27 @@ pub(crate) async fn listen_with_fingerprint(
         }))
         .map_err(io::Error::other)?;
     }
+    if runtime.infrastructure.tenancy.is_none() {
+        for principal in runtime.infrastructure.triggers.principals() {
+            crate::tenancy::trigger_tenant(None, principal.tenant.as_deref())
+                .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, format!("trigger of `{}`: {message}", principal.subject)))?;
+        }
+    }
     if let Some(tenancy) = runtime.infrastructure.tenancy.clone() {
         let infra = &runtime.infrastructure;
         // Every route that would run outside the fence is refused at start, not at the first request.
         let outside = [
             // A relational adapter brings its own fence and its own membership answer, checked by the adapter before it listens.
             (infra.relational.is_some() && infra.tenant_membership.is_none(), "a non-PostgreSQL adapter without its own tenant fence"),
-            (infra.privacy.is_some(), "privacy"),
-            (!infra.triggers.schedules.is_empty() || !infra.triggers.webhooks.is_empty() || !infra.triggers.outbox.is_empty(), "triggers"),
             (infra.mongo.is_some() || infra.redis.is_some(), "Mongo/Redis capabilities"),
         ];
         if let Some((_, what)) = outside.iter().find(|(on, _)| *on) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("tenancy is configured but {what} would run outside the tenant fence")));
+        }
+        // A trigger has no request header: the tenant it acts for is its configuration, and a firing runs inside that tenant's fence.
+        for principal in infra.triggers.principals() {
+            crate::tenancy::trigger_tenant(Some(tenancy.model.root_kind()), principal.tenant.as_deref())
+                .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, format!("trigger of `{}`: {message}", principal.subject)))?;
         }
         if infra.relational.is_none() {
             let pool = runtime.db_pool.as_ref().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "tenancy requires the PostgreSQL pool"))?;

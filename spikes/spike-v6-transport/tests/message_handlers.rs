@@ -107,7 +107,7 @@ async fn queue_messages_become_jobs_once_and_failed_dispatch_reaches_the_dead_le
     // The service principal's own message scope, the same key its jobs publish under.
     let svc_owner = spike_v1_fixture::digest(&json!(["test", "svc-consumer", 1, 0]));
     let store = MessageStore::new(&schema).unwrap();
-    let principal = |subject: &str| ServicePrincipal { issuer: "test".into(), subject: subject.into() };
+    let principal = |subject: &str| ServicePrincipal { issuer: "test".into(), subject: subject.into(), tenant: None };
     let triggers = Arc::new(Triggers {
         messages: vec![
             MessageHandler { queue: "orders".into(), operation: "consume".into(), principal: principal("svc-consumer"), owner: None },

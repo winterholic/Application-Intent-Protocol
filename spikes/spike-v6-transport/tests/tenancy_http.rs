@@ -562,12 +562,17 @@ async fn a_worker_extension_reads_and_writes_only_inside_the_active_tenant() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn routes_that_would_run_outside_the_fence_are_refused_before_any_effect() {
+async fn every_route_names_its_tenant_the_same_way_and_none_answers_unsupported() {
     let f = start(Setup { role: Role::Runtime, install: true, tamper: false, plain: false }).await.unwrap();
     let (addr, fp) = (f.addr, f.fp.clone());
-    for path in ["/events/subscribe", "/rag/search", "/operation/stream", "/objects/sign"] {
-        let reply = post_as(addr, "u1", path, &fp, json!({}), Some("1")).await;
-        assert_eq!(reply["code"], "WIRE.TENANT_UNSUPPORTED", "{path}: {reply}");
+    // SEC-02 (surfaces): objects, RAG, realtime, operation streams and privacy are inside the fence now. A caller that names a tenant it
+    // does not belong to is refused with the one code every other route uses, wherever the route would have led.
+    for path in ["/events/subscribe", "/rag/search", "/operation/stream", "/objects/sign", "/privacy/export/request", "/messages/claim"] {
+        let stranger = post_as(addr, "u1", path, &fp, json!({}), Some("2")).await;
+        assert_ne!(stranger["code"], "WIRE.TENANT_UNSUPPORTED", "{path}: {stranger}");
+        // A route may refuse the empty request or a missing capability first; what it never does is run for the stranger.
+        let code = stranger["code"].as_str().unwrap_or("");
+        assert!(["WIRE.TENANT_FORBIDDEN", "WIRE.BAD_REQUEST", "WIRE.NOT_FOUND", "WIRE.NOT_EXPOSED"].contains(&code), "{path}: {stranger}");
     }
     f.server.shutdown().await.unwrap();
 }

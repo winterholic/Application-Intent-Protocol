@@ -89,12 +89,12 @@ fn handlers(subject: &str) -> Arc<Triggers> {
             OutboxHandler {
                 topic: "order.deferred".into(),
                 operation: "fulfil".into(),
-                principal: ServicePrincipal { issuer: "test".into(), subject: "svc-blocked".into() },
+                principal: ServicePrincipal { issuer: "test".into(), subject: "svc-blocked".into(), tenant: None },
             },
             OutboxHandler {
                 topic: "order.paid".into(),
                 operation: "fulfil".into(),
-                principal: ServicePrincipal { issuer: "test".into(), subject: subject.into() },
+                principal: ServicePrincipal { issuer: "test".into(), subject: subject.into(), tenant: None },
             },
         ],
         ..Default::default()
@@ -273,7 +273,7 @@ async fn outbox_handlers_require_a_declared_topic_and_event_input() {
             outbox: vec![OutboxHandler {
                 topic: topic.into(),
                 operation: operation.into(),
-                principal: ServicePrincipal { issuer: "test".into(), subject: "svc".into() },
+                principal: ServicePrincipal { issuer: "test".into(), subject: "svc".into(), tenant: None },
             }],
             ..Default::default()
         }

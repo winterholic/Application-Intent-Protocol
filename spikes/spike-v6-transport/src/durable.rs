@@ -620,6 +620,60 @@ async fn submit(
         .map_err(store_error)
 }
 
+/// SEC-02: runs one firing of a trigger inside the tenant it acts for. The tenant is the trigger's configuration (it has no request
+/// header); the firing proceeds only while the bound service principal holds an active membership of it, checked now, and then runs in a
+/// request cell of its own: the fence applies to every connection it takes, and the owner of everything it queues carries the tenant
+/// and the principal's actor (`tenant_ctx::bind_owner`), exactly as if that member had made the request. Without tenancy this is the
+/// identity. Steps of one firing nest: a step that already runs in this tenant does not ask again.
+pub(crate) async fn in_trigger_tenant<T, F>(rt: &Runtime, principal: &crate::triggers::ServicePrincipal, work: F) -> Result<T>
+where
+    F: std::future::Future<Output = Result<T>>,
+{
+    let Some(tenancy) = rt.infrastructure.tenancy.as_ref() else { return work.await };
+    let tenant =
+        crate::tenancy::trigger_tenant(Some(tenancy.model.root_kind()), principal.tenant.as_deref()).ok().flatten().ok_or("WIRE.TENANT_FORBIDDEN")?;
+    if crate::tenancy::current().is_some_and(|context| context.tenant == tenant) {
+        return work.await;
+    }
+    let s = schema(rt)?.to_string();
+    let deadline = tokio::time::Instant::now() + crate::server::DB_PREFLIGHT_TIMEOUT;
+    let db = connect(rt).await?;
+    let grant = service_grant(&*db, &s, principal).await;
+    db.release().await.map_err(db_error)?;
+    let grant = grant?;
+    let provider = rt.authenticator.as_ref().ok_or("WIRE.UNAUTHENTICATED")?;
+    let resource = tokio::time::timeout_at(deadline, provider.actor_resource(&grant))
+        .await
+        .map_err(|_| "WIRE.DB_UNAVAILABLE")?
+        .map_err(|_| "WIRE.PRINCIPAL_UNAVAILABLE")?;
+    let actor = resource.unwrap_or_else(|| grant.actor_id.to_string());
+    if !crate::tenant_is_member(rt, &actor, &tenant, deadline).await? {
+        return Err("WIRE.TENANT_FORBIDDEN");
+    }
+    // Boxed with its callers' bodies: these are polled by the relay loops, whose futures a debug build would otherwise inflate.
+    Box::pin(spike_v3_write::tenant_ctx::run_in(Some(crate::tenancy::TenantContext { actor, tenant }), work)).await
+}
+
+/// The part of an outbox scan that keeps a tenant's handler to its own rows. A `notify` row names the row that caused it (`source`,
+/// `source_id`); under tenancy a row is this handler's when that source row is visible through the handler's fence (its tenant, its
+/// member), and a row whose source is not a scoped resource is nobody's tenant data and stays visible to every handler.
+fn outbox_visibility(rt: &Runtime) -> String {
+    let Some(tenancy) = rt.infrastructure.tenancy.as_ref() else { return String::new() };
+    let scoped: Vec<&String> = tenancy.model.scoped_resources().filter(|name| name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')).collect();
+    let mut any: Vec<String> = scoped
+        .iter()
+        .map(|name| {
+            format!(
+                "(o.source='{name}' AND EXISTS (SELECT 1 FROM {table} aip_t WHERE aip_t.id::text=o.source_id::text))",
+                table = spike_v2_read::sqlgen::table(name)
+            )
+        })
+        .collect();
+    let names: Vec<String> = scoped.iter().map(|name| format!("'{name}'")).collect();
+    any.push(if names.is_empty() { "true".to_owned() } else { format!("o.source NOT IN ({})", names.join(",")) });
+    format!(" AND ({})", any.join(" OR "))
+}
+
 /// Enqueues a job for a server trigger as an operator-bound principal. The principal row is read at
 /// submission time, so revoking or disabling it stops future triggers without a restart.
 #[allow(clippy::too_many_arguments)]
@@ -675,6 +729,20 @@ async fn service_grant(db: &impl GenericClient, s: &str, principal: &crate::trig
 
 #[allow(clippy::too_many_arguments)]
 async fn submit_as_service_marked(
+    rt: &Runtime,
+    facts: &Value,
+    wire: IdWire,
+    principal: &crate::triggers::ServicePrincipal,
+    name: &str,
+    input: &Value,
+    key: &str,
+    marker: Marker<'_>,
+) -> Result<aip_execution::Run> {
+    in_trigger_tenant(rt, principal, Box::pin(submit_as_service_in_tenant(rt, facts, wire, principal, name, input, key, marker))).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn submit_as_service_in_tenant(
     rt: &Runtime,
     facts: &Value,
     wire: IdWire,
@@ -756,14 +824,15 @@ async fn relay_outbox(rt: &Runtime, facts: &Value, wire: IdWire, start: usize) -
     let infra = aip_execution::infrastructure_schema(&s).map_err(|_| "WIRE.BAD_CONFIGURATION")?;
     let mut first_error = None;
     for handler in crate::relational_jobs::sweep_order(&rt.infrastructure.triggers.outbox, start) {
-        let route_result: Result<()> = async {
+        let route_result: Result<()> = in_trigger_tenant(rt, &handler.principal, Box::pin(async {
             let db = connect(rt).await?;
             let rows = db
                 .query(
                     &format!(
                         "SELECT o.id,o.source,o.source_id::text,o.recipient_id::text,o.created_at::text,(extract(epoch FROM o.created_at)*1000000)::bigint FROM {s}.aip_outbox o \
-                         WHERE o.topic=$1 AND NOT EXISTS (SELECT 1 FROM {infra}.aip_outbox_dispatch d WHERE d.outbox_id=o.id AND d.outbox_created_at=o.created_at) \
-                         ORDER BY o.id LIMIT 50"
+                         WHERE o.topic=$1 AND NOT EXISTS (SELECT 1 FROM {infra}.aip_outbox_dispatch d WHERE d.outbox_id=o.id AND d.outbox_created_at=o.created_at){visible} \
+                         ORDER BY o.id LIMIT 50",
+                        visible = outbox_visibility(rt)
                     ),
                     &[&handler.topic],
                 )
@@ -791,7 +860,7 @@ async fn relay_outbox(rt: &Runtime, facts: &Value, wire: IdWire, start: usize) -
                 }
             }
             Ok(())
-        }.await;
+        })).await;
         if let Err(code) = route_result {
             crate::log_line!("{}", json!({"event":"outbox_route_failed","topic":handler.topic,"code":code}));
         }
@@ -808,49 +877,55 @@ async fn relay_messages(rt: &Runtime, facts: &Value, wire: IdWire, worker: &str,
     let store = aip_execution::messages::MessageStore::new(&s).map_err(db_error)?;
     let mut first_error = None;
     for handler in crate::relational_jobs::sweep_order(&rt.infrastructure.triggers.messages, start) {
-        let route_result: Result<()> = async {
-            let owner = match &handler.owner {
-                Some(owner) => owner.clone(),
-                None => {
-                    let db = connect(rt).await?;
-                    let grant = service_grant(&*db, &s, &handler.principal).await;
-                    db.release().await.map_err(db_error)?;
-                    match grant {
-                        Ok(grant) => self::owner(&grant),
-                        Err(code) => {
-                            crate::log_line!("{}", json!({"event":"message_relay_failed","queue":handler.queue,"code":code}));
-                            return Err(code);
+        let route_result: Result<()> = in_trigger_tenant(
+            rt,
+            &handler.principal,
+            Box::pin(async {
+                let owner = match &handler.owner {
+                    // Under tenancy an explicit scope is still the tenant's own: an unbound publisher's messages are not consumed here.
+                    Some(owner) => spike_v3_write::tenant_ctx::bind_owner(owner.clone()),
+                    None => {
+                        let db = connect(rt).await?;
+                        let grant = service_grant(&*db, &s, &handler.principal).await;
+                        db.release().await.map_err(db_error)?;
+                        match grant {
+                            Ok(grant) => self::owner(&grant),
+                            Err(code) => {
+                                crate::log_line!("{}", json!({"event":"message_relay_failed","queue":handler.queue,"code":code}));
+                                return Err(code);
+                            }
                         }
                     }
-                }
-            };
-            for _ in 0..MESSAGES_PER_TICK {
-                let db = connect(rt).await?;
-                let lease = store.claim(&*db, &owner, &handler.queue, worker, MESSAGE_LEASE_MS).await.map_err(db_error)?;
-                db.release().await.map_err(db_error)?;
-                let Some(lease) = lease else { break };
-                let message = json!({"id":lease.id,"queue":lease.queue,"payload":lease.payload,"deliveries":lease.deliveries});
-                let input = json!({"message": message.to_string()});
-                let key = crate::triggers::message_key(&lease.id);
-                let accepted =
-                    submit_as_service_marked(rt, facts, wire, &handler.principal, &handler.operation, &input, &key, Marker::Message(&lease)).await;
-                if let Err(code) = accepted {
-                    // Legacy acceptance may predate the atomic enqueue/ACK path.
-                    // A new delivery count changes the input digest, not the message.
-                    if code == "WIRE.IDEMPOTENCY_MISMATCH"
-                        && recover_message_ack(rt, facts, wire, &handler.principal, &handler.operation, &key, &lease).await?
-                    {
-                        continue;
-                    }
-                    crate::log_line!("{}", json!({"event":"message_dispatch_failed","queue":handler.queue,"code":code}));
+                };
+                for _ in 0..MESSAGES_PER_TICK {
                     let db = connect(rt).await?;
-                    let _ = store.nack(&*db, &lease, code).await;
+                    let lease = store.claim(&*db, &owner, &handler.queue, worker, MESSAGE_LEASE_MS).await.map_err(db_error)?;
                     db.release().await.map_err(db_error)?;
-                    return Err(code);
+                    let Some(lease) = lease else { break };
+                    let message = json!({"id":lease.id,"queue":lease.queue,"payload":lease.payload,"deliveries":lease.deliveries});
+                    let input = json!({"message": message.to_string()});
+                    let key = crate::triggers::message_key(&lease.id);
+                    let accepted =
+                        submit_as_service_marked(rt, facts, wire, &handler.principal, &handler.operation, &input, &key, Marker::Message(&lease))
+                            .await;
+                    if let Err(code) = accepted {
+                        // Legacy acceptance may predate the atomic enqueue/ACK path.
+                        // A new delivery count changes the input digest, not the message.
+                        if code == "WIRE.IDEMPOTENCY_MISMATCH"
+                            && recover_message_ack(rt, facts, wire, &handler.principal, &handler.operation, &key, &lease).await?
+                        {
+                            continue;
+                        }
+                        crate::log_line!("{}", json!({"event":"message_dispatch_failed","queue":handler.queue,"code":code}));
+                        let db = connect(rt).await?;
+                        let _ = store.nack(&*db, &lease, code).await;
+                        db.release().await.map_err(db_error)?;
+                        return Err(code);
+                    }
                 }
-            }
-            Ok(())
-        }
+                Ok(())
+            }),
+        )
         .await;
         if let Err(code) = route_result {
             crate::log_line!("{}", json!({"event":"message_route_failed","queue":handler.queue,"code":code}));
@@ -916,6 +991,10 @@ pub(crate) async fn validate_principal(rt: &Runtime, _facts: &Value, _wire: IdWi
     if session.remaining_ms() == 0 {
         return Err("WIRE.TOKEN_EXPIRED");
     }
+    // SEC-02: the owner carries the active tenant, so every check of the owner (before, during and after an object transfer, a RAG
+    // call or a privacy step) also asks whether the tenant still has this member. A membership revoked meanwhile ends the work with
+    // `WIRE.TENANT_FORBIDDEN` and no result is delivered to a member who just left.
+    crate::recheck_tenant(rt, tokio::time::Instant::now() + crate::server::DB_PREFLIGHT_TIMEOUT).await?;
     Ok(owner(grant))
 }
 

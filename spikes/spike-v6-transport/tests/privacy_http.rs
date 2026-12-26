@@ -692,7 +692,7 @@ async fn erase_runs_per_target_redacts_audit_snapshots_and_reports_a_partial_fai
     let facts: Value = f.db.query_one(&format!("SELECT facts FROM {schema}.aip_migrate_meta WHERE singleton"), &[]).await.unwrap().get(0);
     let config: PrivacyConfig =
         serde_json::from_value(json!({"erase": {"resources": [{"resource":"Order","owner_field":"member","disposition":"delete"}]}})).unwrap();
-    let ctx = privacy::EraseContext { schema, infra, facts: &facts, config: &config, objects: None };
+    let ctx = privacy::EraseContext { schema, infra, facts: &facts, config: &config, objects: None, tenancy: None, actor_ref: "" };
     let retried = privacy::run_erase(&mut db2, &ctx, request_id).await.unwrap();
     assert_eq!(retried["state"], "DONE", "{retried}");
     let attempts: std::collections::BTreeMap<String, i64> =
@@ -822,7 +822,7 @@ async fn erase_dispositions_anonymize_retain_and_blocked_by_reference_are_honest
         {"resource": "Member", "owner_field": "id", "disposition": "delete"}]}}))
     .unwrap();
     let mut db2 = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
-    let ctx = privacy::EraseContext { schema, infra, facts: &facts, config: &config, objects: None };
+    let ctx = privacy::EraseContext { schema, infra, facts: &facts, config: &config, objects: None, tenancy: None, actor_ref: "" };
     let retried = privacy::run_erase(&mut db2, &ctx, answer["request"]["id"].as_i64().unwrap()).await.unwrap();
     assert_eq!(retried["state"], "FAILED");
     let again = targets_of(&json!({"request": retried}));
@@ -835,7 +835,7 @@ async fn erase_dispositions_anonymize_retain_and_blocked_by_reference_are_honest
     )
     .unwrap();
     bad.validate().unwrap();
-    let ctx = privacy::EraseContext { schema, infra, facts: &facts, config: &bad, objects: None };
+    let ctx = privacy::EraseContext { schema, infra, facts: &facts, config: &bad, objects: None, tenancy: None, actor_ref: "" };
     let owner = spike_v1_fixture::digest(&json!(["test", "third", 3, 0]));
     let request_id = privacy::request_erase(&mut db2, &ctx, 3, &owner).await.unwrap();
     let invalid = privacy::run_erase(&mut db2, &ctx, request_id).await.unwrap();
@@ -922,7 +922,7 @@ async fn only_the_erase_path_can_remove_consent_or_redact_audit_even_for_a_least
     let mut db2 = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
     let facts: Value = f.db.query_one(&format!("SELECT facts FROM {schema}.aip_migrate_meta WHERE singleton"), &[]).await.unwrap().get(0);
     let config: PrivacyConfig = serde_json::from_value(json!({"erase": {"resources": []}})).unwrap();
-    let ctx = privacy::EraseContext { schema, infra, facts: &facts, config: &config, objects: None };
+    let ctx = privacy::EraseContext { schema, infra, facts: &facts, config: &config, objects: None, tenancy: None, actor_ref: "" };
     privacy::request_erase(&mut db2, &ctx, 1, "owner-digest").await.unwrap();
     assert_eq!(delete_consent(false, 1).await, Err(Some("42501".into())), "an open request without the flag is still refused");
     assert_eq!(delete_consent(true, 1).await, Ok(1), "flag plus an open request for that actor is the erase path");
@@ -969,7 +969,7 @@ async fn erase_removes_the_accounts_objects_from_the_local_store_and_is_honest_w
     let facts: Value = f.db.query_one(&format!("SELECT facts FROM {}.aip_migrate_meta WHERE singleton", f.schema), &[]).await.unwrap().get(0);
     let config: PrivacyConfig = serde_json::from_value(json!({"erase": {"resources": []}})).unwrap();
     let mut db2 = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
-    let ctx = privacy::EraseContext { schema: &f.schema, infra, facts: &facts, config: &config, objects: None };
+    let ctx = privacy::EraseContext { schema: &f.schema, infra, facts: &facts, config: &config, objects: None, tenancy: None, actor_ref: "" };
     let request_id = privacy::request_erase(&mut db2, &ctx, 1, &kept).await.unwrap();
     let status = privacy::run_erase(&mut db2, &ctx, request_id).await.unwrap();
     let by = targets_of(&json!({"request": status}));
@@ -1063,7 +1063,15 @@ async fn live_erase_removes_the_accounts_objects_from_minio_and_waits_for_upload
     let config: PrivacyConfig = serde_json::from_value(json!({"erase": {"resources": []}})).unwrap();
     let objects = spike_v6_transport::infrastructure::ObjectStorage::S3(Arc::new(base.clone()));
     let mut db2 = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
-    let ctx = privacy::EraseContext { schema: &f.schema, infra: &infra, facts: &facts, config: &config, objects: Some(&objects) };
+    let ctx = privacy::EraseContext {
+        schema: &f.schema,
+        infra: &infra,
+        facts: &facts,
+        config: &config,
+        objects: Some(&objects),
+        tenancy: None,
+        actor_ref: "",
+    };
     let status = privacy::run_erase(&mut db2, &ctx, request_id).await.unwrap();
     let by = targets_of(&json!({"request": status}));
     assert_eq!(by["objects"].0, "DONE", "{by:?}");

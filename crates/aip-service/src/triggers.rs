@@ -38,6 +38,9 @@ pub struct ScheduleConfig {
     #[serde(default = "empty_input")]
     pub input: Value,
     pub principal: String,
+    /// Tenant the trigger acts for (SEC-02). Required with `tenancy`, refused without it.
+    #[serde(default)]
+    pub tenant: Option<String>,
     #[serde(default = "default_grace_ms")]
     pub misfire_grace_ms: u64,
 }
@@ -48,6 +51,9 @@ pub struct OutboxHandlerConfig {
     pub topic: String,
     pub operation: String,
     pub principal: String,
+    /// Tenant the trigger acts for (SEC-02). Required with `tenancy`, refused without it.
+    #[serde(default)]
+    pub tenant: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -56,6 +62,9 @@ pub struct MessageHandlerConfig {
     pub queue: String,
     pub operation: String,
     pub principal: String,
+    /// Tenant the trigger acts for (SEC-02). Required with `tenancy`, refused without it.
+    #[serde(default)]
+    pub tenant: Option<String>,
     /// Owner key of the consumed scope; defaults to the service principal's own messages.
     #[serde(default)]
     pub owner: Option<String>,
@@ -67,7 +76,7 @@ pub fn build_message_handlers(configs: &[MessageHandlerConfig], issuer: &str) ->
         .map(|config| MessageHandler {
             queue: config.queue.clone(),
             operation: config.operation.clone(),
-            principal: ServicePrincipal { issuer: issuer.to_string(), subject: config.principal.clone() },
+            principal: ServicePrincipal { issuer: issuer.to_string(), subject: config.principal.clone(), tenant: config.tenant.clone() },
             owner: config.owner.clone(),
         })
         .collect()
@@ -121,6 +130,9 @@ pub struct WebhookConfig {
     pub path: String,
     pub operation: String,
     pub principal: String,
+    /// Tenant the trigger acts for (SEC-02). Required with `tenancy`, refused without it.
+    #[serde(default)]
+    pub tenant: Option<String>,
     pub secret_env: String,
     /// Retired secrets that still authenticate during a provider-side rotation (at most 2). Each name must resolve, so a typo
     /// fails startup instead of silently dropping the old secret. Remove the entry to retire the secret.
@@ -143,7 +155,11 @@ pub fn build(
     issuer: &str,
     environment: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Triggers, &'static str> {
-    let principal = |subject: &str| ServicePrincipal { issuer: issuer.to_string(), subject: subject.to_string() };
+    let principal = |subject: &str, tenant: &Option<String>| ServicePrincipal {
+        issuer: issuer.to_string(),
+        subject: subject.to_string(),
+        tenant: tenant.clone(),
+    };
     let mut triggers = Triggers::default();
     for schedule in schedules {
         let misfire_grace = Duration::from_millis(schedule.misfire_grace_ms);
@@ -156,7 +172,7 @@ pub fn build(
             cron: spike_v6_transport::schedule::Cron::parse(&schedule.cron, &schedule.timezone)
                 .map_err(|_| "schedule cron or timezone is invalid or never fires")?,
             input: schedule.input.clone(),
-            principal: principal(&schedule.principal),
+            principal: principal(&schedule.principal, &schedule.tenant),
             misfire_grace,
         });
     }
@@ -183,7 +199,7 @@ pub fn build(
             name: webhook.name.clone(),
             path: webhook.path.clone(),
             operation: webhook.operation.clone(),
-            principal: principal(&webhook.principal),
+            principal: principal(&webhook.principal, &webhook.tenant),
             secret,
             previous_secrets,
             signature,
@@ -194,7 +210,7 @@ pub fn build(
         triggers.outbox.push(OutboxHandler {
             topic: handler.topic.clone(),
             operation: handler.operation.clone(),
-            principal: principal(&handler.principal),
+            principal: principal(&handler.principal, &handler.tenant),
         });
     }
     Ok(triggers)

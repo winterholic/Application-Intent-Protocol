@@ -50,6 +50,9 @@ pub(crate) struct MysqlJobs {
     triggers: Arc<spike_v6_transport::triggers::Triggers>,
     /// The pools this instance runs, one claim loop per queue it serves (JOB-12).
     pools: Vec<spike_v6_transport::job_pools::Pool>,
+    /// SEC-02: the tenant model and the membership answer a trigger firing is bound to (both set together, or neither).
+    tenancy: Option<Arc<spike_v6_transport::tenancy::TenancyRuntime>>,
+    membership: Option<Arc<dyn spike_v6_transport::tenancy::Membership>>,
     /// ctx calls one job run may make, across its nested jobs.
     job_calls: usize,
     /// The server's OTLP exporter, installed after the listener has started it. Absent means no spans, never a different outcome.
@@ -259,6 +262,8 @@ impl MysqlJobs {
             policies: infrastructure.job_policies.clone(),
             triggers: infrastructure.triggers.clone(),
             pools,
+            tenancy: infrastructure.tenancy.clone(),
+            membership: infrastructure.tenant_membership.clone(),
             job_calls: infrastructure.resource_limits.job_calls,
             otlp: std::sync::OnceLock::new(),
         })
@@ -1020,9 +1025,81 @@ impl MysqlJobs {
         Ok(DurablePrincipal { issuer: principal.issuer.clone(), subject: principal.subject.clone(), actor_id, min_iat, issued_at })
     }
 
+    /// SEC-02: runs one firing of a trigger inside the tenant it acts for (see `durable::in_trigger_tenant`, the PostgreSQL twin): the
+    /// tenant is the trigger's configuration, the firing proceeds only while the bound service principal holds an active membership of
+    /// it, checked now, and it runs in a request cell of its own, so every connection it takes carries the fence and everything it
+    /// queues is owned by that tenant and actor. Without tenancy this is the identity; steps of one firing nest.
+    async fn in_trigger_tenant<T>(
+        &self,
+        principal: &spike_v6_transport::triggers::ServicePrincipal,
+        work: impl std::future::Future<Output = Result<T>>,
+    ) -> Result<T> {
+        use spike_v3_write::tenant_ctx::{TenantContext, current, run_in};
+        let Some(tenancy) = self.tenancy.as_ref() else { return work.await };
+        let tenant = spike_v6_transport::tenancy::trigger_tenant(Some(tenancy.model.root_kind()), principal.tenant.as_deref())
+            .ok()
+            .flatten()
+            .ok_or("WIRE.TENANT_FORBIDDEN")?;
+        if current().is_some_and(|context| context.tenant == tenant) {
+            return work.await;
+        }
+        let grant = self.service_grant(principal).await?;
+        let actor = match self.facts["actorMode"] == "principal"
+            || spike_v2_read::id_wire::id_kind(&self.facts, self.facts["actor"].as_str().unwrap_or_default()) != "uuid"
+        {
+            true => grant.actor_id.to_string(),
+            false => {
+                let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
+                let found: Option<String> = conn
+                    .exec_first(format!("SELECT i.resource_id FROM {} i WHERE i.id=?", self.table("aip_actor_identities")), (grant.actor_id,))
+                    .await
+                    .map_err(db)?;
+                found.ok_or("WIRE.PRINCIPAL_UNAVAILABLE")?
+            }
+        };
+        let membership = self.membership.as_ref().ok_or("WIRE.TENANT_FORBIDDEN")?;
+        match membership.is_member(&actor, &tenant, tokio::time::Instant::now() + std::time::Duration::from_secs(5)).await {
+            Ok(true) => {}
+            Ok(false) => return Err("WIRE.TENANT_FORBIDDEN"),
+            Err(()) => return Err("WIRE.DB_UNAVAILABLE"),
+        }
+        run_in(Some(TenantContext { actor, tenant }), work).await
+    }
+
+    /// The part of an outbox scan that keeps a tenant's handler to its own rows: a `notify` row is this handler's when the row that
+    /// caused it is visible through the handler's fence. A row whose source is not a scoped resource stays visible to every handler.
+    fn outbox_visibility(&self) -> String {
+        let Some(tenancy) = self.tenancy.as_ref() else { return String::new() };
+        let scoped: Vec<&String> =
+            tenancy.model.scoped_resources().filter(|name| name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')).collect();
+        let mut any: Vec<String> = scoped
+            .iter()
+            .map(|name| {
+                format!(
+                    "(o.source='{name}' AND EXISTS (SELECT 1 FROM {table} aip_t WHERE CAST(aip_t.id AS CHAR) COLLATE utf8mb4_bin = CAST(o.source_id AS CHAR) COLLATE utf8mb4_bin))",
+                    table = self.table(&sqlgen::snake(name))
+                )
+            })
+            .collect();
+        let names: Vec<String> = scoped.iter().map(|name| format!("'{name}'")).collect();
+        any.push(if names.is_empty() { "TRUE".to_owned() } else { format!("o.source NOT IN ({})", names.join(",")) });
+        format!(" AND ({})", any.join(" OR "))
+    }
+
     /// One trigger submission in its own fenced transaction. `begin` re-reads the principal under a shared lock, so a binding
     /// revoked after `service_grant` is still refused.
     async fn submit_trigger(
+        &self,
+        principal: &spike_v6_transport::triggers::ServicePrincipal,
+        name: &str,
+        input: &Value,
+        key: &str,
+        trigger: Trigger,
+    ) -> Result<aip_execution::Run> {
+        self.in_trigger_tenant(principal, self.submit_trigger_in_tenant(principal, name, input, key, trigger)).await
+    }
+
+    async fn submit_trigger_in_tenant(
         &self,
         principal: &spike_v6_transport::triggers::ServicePrincipal,
         name: &str,
@@ -1044,46 +1121,51 @@ impl MysqlJobs {
     async fn relay_messages(&self, worker: &str, start: usize) -> Result<()> {
         let mut first_error = None;
         for handler in spike_v6_transport::relational_jobs::sweep_order(&self.triggers.messages, start) {
-            let route_result: Result<()> = async {
-                let owner = match &handler.owner {
-                    Some(owner) => owner.clone(),
-                    None => match self.service_grant(&handler.principal).await {
-                        Ok(grant) => owner(&grant),
-                        Err(code) => {
-                            spike_v6_transport::log_line!("{}", json!({"event":"message_relay_failed","queue":handler.queue,"code":code}));
+            let route_result: Result<()> = self
+                .in_trigger_tenant(&handler.principal, async {
+                    let owner = match &handler.owner {
+                        // Under tenancy an explicit scope is still the tenant's own: an unbound publisher's messages are not consumed here.
+                        Some(owner) => spike_v3_write::tenant_ctx::bind_owner(owner.clone()),
+                        None => match self.service_grant(&handler.principal).await {
+                            Ok(grant) => owner(&grant),
+                            Err(code) => {
+                                spike_v6_transport::log_line!("{}", json!({"event":"message_relay_failed","queue":handler.queue,"code":code}));
+                                return Err(code);
+                            }
+                        },
+                    };
+                    for _ in 0..MESSAGES_PER_TICK {
+                        let lease = {
+                            let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
+                            self.messages()?
+                                .claim_autocommit(&mut conn, &owner, &handler.queue, worker, MESSAGE_LEASE_MS)
+                                .await
+                                .map_err(message_error)?
+                        };
+                        let Some(lease) = lease else { break };
+                        let message = json!({"id":lease.id,"queue":lease.queue,"payload":lease.payload,"deliveries":lease.deliveries});
+                        let key = spike_v6_transport::triggers::message_key(&lease.id);
+                        let trigger = Trigger { outbox_id: None, message: Some(lease.clone()) };
+                        if let Err(code) =
+                            self.submit_trigger(&handler.principal, &handler.operation, &json!({"message":message.to_string()}), &key, trigger).await
+                        {
+                            // Older deliveries may have recorded a different delivery count.
+                            // Recover only a verified matching message in a fenced transaction,
+                            // not any job that happens to occupy the key.
+                            if code == "WIRE.IDEMPOTENCY_MISMATCH"
+                                && self.recover_message_ack(&handler.principal, &handler.operation, &key, &lease).await?
+                            {
+                                continue;
+                            }
+                            let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
+                            spike_v6_transport::log_line!("{}", json!({"event":"message_dispatch_failed","queue":handler.queue,"code":code}));
+                            let _ = self.messages()?.nack(&mut conn, &lease, code).await;
                             return Err(code);
                         }
-                    },
-                };
-                for _ in 0..MESSAGES_PER_TICK {
-                    let lease = {
-                        let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
-                        self.messages()?.claim_autocommit(&mut conn, &owner, &handler.queue, worker, MESSAGE_LEASE_MS).await.map_err(message_error)?
-                    };
-                    let Some(lease) = lease else { break };
-                    let message = json!({"id":lease.id,"queue":lease.queue,"payload":lease.payload,"deliveries":lease.deliveries});
-                    let key = spike_v6_transport::triggers::message_key(&lease.id);
-                    let trigger = Trigger { outbox_id: None, message: Some(lease.clone()) };
-                    if let Err(code) =
-                        self.submit_trigger(&handler.principal, &handler.operation, &json!({"message":message.to_string()}), &key, trigger).await
-                    {
-                        // Older deliveries may have recorded a different delivery count.
-                        // Recover only a verified matching message in a fenced transaction,
-                        // not any job that happens to occupy the key.
-                        if code == "WIRE.IDEMPOTENCY_MISMATCH"
-                            && self.recover_message_ack(&handler.principal, &handler.operation, &key, &lease).await?
-                        {
-                            continue;
-                        }
-                        let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
-                        spike_v6_transport::log_line!("{}", json!({"event":"message_dispatch_failed","queue":handler.queue,"code":code}));
-                        let _ = self.messages()?.nack(&mut conn, &lease, code).await;
-                        return Err(code);
                     }
-                }
-                Ok(())
-            }
-            .await;
+                    Ok(())
+                })
+                .await;
             if let Err(code) = route_result {
                 spike_v6_transport::log_line!("{}", json!({"event":"message_route_failed","queue":handler.queue,"code":code}));
             }
@@ -1155,7 +1237,7 @@ impl MysqlJobs {
     async fn relay_outbox(&self, start: usize) -> Result<()> {
         let mut first_error = None;
         for handler in spike_v6_transport::relational_jobs::sweep_order(&self.triggers.outbox, start) {
-            let route_result: Result<()> = async {
+            let route_result: Result<()> = self.in_trigger_tenant(&handler.principal, async {
                 let rows: Vec<OutboxRow> = {
                     let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
                     conn.query_drop("SET SESSION time_zone = '+00:00'").await.map_err(db)?;
@@ -1163,9 +1245,10 @@ impl MysqlJobs {
                         format!(
                             "SELECT o.id, o.source, o.source_id, o.recipient_id, DATE_FORMAT(o.created_at, '%Y-%m-%dT%H:%i:%s.%fZ'), \
                              CAST(TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', o.created_at) AS SIGNED) FROM {} o \
-                             WHERE o.topic=? AND CAST(o.topic AS BINARY)=CAST(? AS BINARY) AND NOT EXISTS (SELECT 1 FROM {} d WHERE d.outbox_id=o.id AND d.outbox_created_at=o.created_at) ORDER BY o.id LIMIT 50",
+                             WHERE o.topic=? AND CAST(o.topic AS BINARY)=CAST(? AS BINARY) AND NOT EXISTS (SELECT 1 FROM {} d WHERE d.outbox_id=o.id AND d.outbox_created_at=o.created_at){} ORDER BY o.id LIMIT 50",
                             self.table("aip_outbox"),
-                            self.table("aip_outbox_dispatch")
+                            self.table("aip_outbox_dispatch"),
+                            self.outbox_visibility()
                         ),
                         (&handler.topic, &handler.topic),
                     )
@@ -1191,7 +1274,7 @@ impl MysqlJobs {
                     }
                 }
                 Ok(())
-            }.await;
+            }).await;
             if let Err(code) = route_result {
                 spike_v6_transport::log_line!("{}", json!({"event":"outbox_route_failed","topic":handler.topic,"code":code}));
             }
@@ -3561,7 +3644,7 @@ operation job onView {
         std::fs::create_dir_all(&dir.0).unwrap();
         std::fs::write(dir.0.join("worker.py"), "async def jobView(input, ctx):\n return {'count': 1}\n").unwrap();
         let workers = ReadExtensions { lang: spike_v6_transport::server::WorkerLang::Python, dir: dir.0.clone() };
-        let service = ServicePrincipal { issuer: "https://test.example".into(), subject: "svc".into() };
+        let service = ServicePrincipal { issuer: "https://test.example".into(), subject: "svc".into(), tenant: None };
         let mut triggers = Triggers::default();
         triggers.schedules.push(Schedule {
             name: "tick".into(),
@@ -3639,7 +3722,7 @@ operation job onView {
         assert_eq!(enqueue("incrementJob", "ordinary", json!({"id":"10"})).await["ok"], true);
 
         // An unbound or disabled service principal accepts nothing, and takes effect without a restart.
-        let stranger = ServicePrincipal { issuer: "https://test.example".into(), subject: "nobody".into() };
+        let stranger = ServicePrincipal { issuer: "https://test.example".into(), subject: "nobody".into(), tenant: None };
         assert_eq!(jobs.submit_service(&stranger, "hook", &json!({"body":"x"}), "webhook:hook:d4").await.unwrap_err(), "WIRE.PRINCIPAL_UNAVAILABLE");
         setup.query_drop(format!("UPDATE {} SET enabled=0 WHERE subject='svc'", table("aip_principals"))).await.unwrap();
         assert_eq!(jobs.submit_service(&service, "hook", &json!({"body":"x"}), "webhook:hook:d4").await.unwrap_err(), "WIRE.PRINCIPAL_UNAVAILABLE");

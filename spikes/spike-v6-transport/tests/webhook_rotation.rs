@@ -165,7 +165,7 @@ async fn inbound_secret_rotation_interop_replay_and_counters() {
     let auth = Arc::new(Auth { schema: schema.clone(), iat });
     let digest = spike_v1_fixture::digest(&facts);
     let fp = spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, IdWire::SafeNumber);
-    let principal = || ServicePrincipal { issuer: "test".into(), subject: "svc-hooks".into() };
+    let principal = || ServicePrincipal { issuer: "test".into(), subject: "svc-hooks".into(), tenant: None };
     let triggers = |previous: bool| {
         Arc::new(Triggers {
             schedules: vec![],

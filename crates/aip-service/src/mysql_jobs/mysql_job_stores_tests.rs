@@ -930,7 +930,7 @@ async fn mysql_job_runtime_requires_exact_grant_lease_and_replay_identity() {
     ] {
         let denied = rt.handle("/jobs/status", &json!({"id":host.lease.run_id.to_string()}), &alias).await;
         assert_eq!(denied["code"], "WIRE.UNAUTHENTICATED", "{denied}");
-        let service = spike_v6_transport::triggers::ServicePrincipal { issuer: alias.issuer, subject: alias.subject };
+        let service = spike_v6_transport::triggers::ServicePrincipal { issuer: alias.issuer, subject: alias.subject, tenant: None };
         assert!(matches!(rt.service_grant(&service).await, Err("WIRE.PRINCIPAL_UNAVAILABLE")));
     }
 

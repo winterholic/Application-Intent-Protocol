@@ -1246,7 +1246,7 @@ async fn reply_with_status(w: &mut Response<impl AsyncWriteExt + Unpin>, status:
 
 /// Binds `(actor, tenant)` to the request when the caller named an active tenant and holds an active membership of it. Unknown tenant,
 /// revoked member and stranger all answer `WIRE.TENANT_FORBIDDEN`, so a caller cannot probe which tenants exist.
-async fn resolve_tenant(
+pub(crate) async fn resolve_tenant(
     runtime: &server::Runtime,
     session: Option<&auth::Session>,
     header: Option<&str>,
@@ -1260,30 +1260,56 @@ async fn resolve_tenant(
     let Some(session) = session else { return Err("WIRE.TENANT_FORBIDDEN") };
     let Some(tenant) = tenancy::canonical_tenant(tenancy.model.root_kind(), raw) else { return Err("WIRE.BAD_REQUEST") };
     let actor = session.actor_resource_id.clone().unwrap_or_else(|| session.actor_id.to_string());
-    let member = if let Some(membership) = runtime.infrastructure.tenant_membership.as_ref() {
-        // An adapter with its own database (MySQL) answers from it.
-        tokio::time::timeout_at(deadline, membership.is_member(&actor, &tenant, deadline))
-            .await
-            .map_err(|_| "WIRE.DB_UNAVAILABLE")?
-            .map_err(|_| "WIRE.DB_UNAVAILABLE")?
-    } else {
-        let Some(pool) = runtime.db_pool.as_ref() else { return Err("WIRE.DB_UNAVAILABLE") };
-        tokio::time::timeout_at(deadline, async {
-            let db = pool.acquire_until(deadline).await.map_err(|_| "WIRE.DB_UNAVAILABLE")?;
-            let member = tenancy::is_member(&tenancy.model, &db, &tenancy.schema, &actor, &tenant).await.map_err(|_| "WIRE.DB_UNAVAILABLE");
-            db.release().await.map_err(|_| "WIRE.DB_UNAVAILABLE")?;
-            member
-        })
-        .await
-        .map_err(|_| "WIRE.DB_UNAVAILABLE")??
-    };
-    if !member {
+    // Boxed: `serve_request` is one very large future, and a debug build would otherwise carry this one's frame on the worker stack.
+    if !Box::pin(tenant_is_member(runtime, &actor, &tenant, deadline)).await? {
         return Err("WIRE.TENANT_FORBIDDEN");
     }
-    if !tenancy::bind(tenancy::TenantContext { actor, tenant }) {
-        return Err("WIRE.INTERNAL");
+    let context = tenancy::TenantContext { actor, tenant };
+    // Naming the same tenant again (a path that resolved it early) is fine; a different one never replaces the first.
+    if tenancy::current().as_ref() == Some(&context) || tenancy::bind(context) {
+        Ok(())
+    } else {
+        Err("WIRE.INTERNAL")
     }
-    Ok(())
+}
+
+/// Whether `actor` holds an active membership of `tenant` right now, answered by the adapter's own database. `Err` is a bounded
+/// "could not tell" (fail closed).
+pub(crate) async fn tenant_is_member(
+    runtime: &server::Runtime,
+    actor: &str,
+    tenant: &str,
+    deadline: tokio::time::Instant,
+) -> Result<bool, &'static str> {
+    let tenancy = runtime.infrastructure.tenancy.as_ref().ok_or("WIRE.TENANT_UNSUPPORTED")?;
+    if let Some(membership) = runtime.infrastructure.tenant_membership.as_ref() {
+        // An adapter with its own database (MySQL) answers from it.
+        return tokio::time::timeout_at(deadline, membership.is_member(actor, tenant, deadline))
+            .await
+            .map_err(|_| "WIRE.DB_UNAVAILABLE")?
+            .map_err(|_| "WIRE.DB_UNAVAILABLE");
+    }
+    let Some(pool) = runtime.db_pool.as_ref() else { return Err("WIRE.DB_UNAVAILABLE") };
+    tokio::time::timeout_at(deadline, async {
+        let db = pool.acquire_until(deadline).await.map_err(|_| "WIRE.DB_UNAVAILABLE")?;
+        let member = tenancy::is_member(&tenancy.model, &db, &tenancy.schema, actor, tenant).await.map_err(|_| "WIRE.DB_UNAVAILABLE");
+        db.release().await.map_err(|_| "WIRE.DB_UNAVAILABLE")?;
+        member
+    })
+    .await
+    .map_err(|_| "WIRE.DB_UNAVAILABLE")?
+}
+
+/// Re-asks the question for the tenant the request or connection is bound to: a long-lived step (a stream poll, an object transfer, a
+/// stream run) calls this between units of work so a membership revoked meanwhile ends it with `WIRE.TENANT_FORBIDDEN`, instead of
+/// relying on the fence alone to return empty answers. A request without an active tenant has nothing to re-check.
+pub(crate) async fn recheck_tenant(runtime: &server::Runtime, deadline: tokio::time::Instant) -> Result<(), &'static str> {
+    let Some(context) = tenancy::current() else { return Ok(()) };
+    if tenant_is_member(runtime, &context.actor, &context.tenant, deadline).await? {
+        Ok(())
+    } else {
+        Err("WIRE.TENANT_FORBIDDEN")
+    }
 }
 
 /// The named actions of a data request, as the policies spell them: a read resource (`Note`) or aggregate (`Note.total`), a
@@ -1850,6 +1876,8 @@ async fn start_watch_session(
     if !same_write_principal(admitted, &session) {
         return Err("WIRE.UNAUTHENTICATED");
     }
+    // SEC-02: every frame re-asks whether the tenant the connection was bound to at CONNECT still has this member.
+    recheck_tenant(runtime, deadline).await?;
     let principal = admission::principal(Some(&session));
     if let Some(admission) = runtime.admission.as_ref() {
         match admission.check(&principal, admission::Route::Realtime, deadline).await {
@@ -2171,9 +2199,6 @@ async fn serve_request(
     {
         return reply(&mut w, &err("WIRE.NOT_FOUND", "알 수 없는 경로")).await;
     }
-    if runtime.infrastructure.tenancy.is_some() && method != "OPTIONS" && (tenancy::unsupported_path(&path) || file_mount.is_some()) {
-        return reply(&mut w, &err("WIRE.TENANT_UNSUPPORTED", "tenant 격리 모드에서 아직 지원하지 않는 경로")).await;
-    }
     if method == "OPTIONS" {
         let Some(requested_method) = request_method.as_deref() else {
             return reply(&mut w, &err("WIRE.BAD_REQUEST", "잘못된 preflight")).await;
@@ -2229,6 +2254,12 @@ async fn serve_request(
             }
             Err(_) => return reply_object(&mut w, &err("WIRE.UNAUTHENTICATED", "토큰 검증 실패")).await,
         };
+        // SEC-02: the raw transfer path authenticates on its own, so it names its tenant here, before any ledger or store is touched.
+        // The object owner (`durable::owner`) then carries the tenant, so the local store directory, the ledger rows and the S3
+        // prefix of one tenant are never those of another.
+        if let Err(code) = Box::pin(resolve_tenant(&runtime, session.as_ref(), tenant_header.as_deref(), deadline)).await {
+            return reply_object(&mut w, &err(code, "tenant를 사용할 수 없음")).await;
+        }
         if enforce_admission(&mut w, &runtime, session.as_ref(), admission::Route::Objects, deadline).await {
             return;
         }
@@ -2607,6 +2638,7 @@ async fn serve_request(
             Ok(db) => db,
             Err(_) => return reply(&mut w, &err("WIRE.DB_UNAVAILABLE", "DB 연결 기한 초과")).await,
         };
+        let actor_ref = session.actor_resource_id.clone().unwrap_or_else(|| session.actor_id.to_string());
         let handler = privacy::Handler {
             runtime: privacy_runtime,
             schema: &deployment.schema,
@@ -2616,6 +2648,8 @@ async fn serve_request(
             actor_id: session.actor_id,
             owner: &owner,
             objects: runtime.infrastructure.objects.as_ref(),
+            tenancy: runtime.infrastructure.tenancy.as_ref().map(|tenancy| &tenancy.model),
+            actor_ref: &actor_ref,
         };
         match tokio::time::timeout_at(deadline, handler.handle(&mut db, &path, &body)).await {
             Ok(mut result) => {
@@ -2649,6 +2683,7 @@ async fn serve_request(
             Ok(Err("WIRE.UNAUTHENTICATED" | "WIRE.TOKEN_EXPIRED")) => {
                 return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "RAG 제품 principal 검증 실패")).await
             }
+            Ok(Err("WIRE.TENANT_FORBIDDEN")) => return reply(&mut w, &err("WIRE.TENANT_FORBIDDEN", "tenant를 사용할 수 없음")).await,
             Ok(Err(_)) | Err(_) => return reply(&mut w, &err("WIRE.DB_UNAVAILABLE", "RAG 제품 principal 검증 실패")).await,
         };
         let fingerprint = contract_fingerprint.as_deref().unwrap_or_default();
@@ -2667,6 +2702,7 @@ async fn serve_request(
                 Ok(Err("WIRE.UNAUTHENTICATED" | "WIRE.TOKEN_EXPIRED")) => {
                     return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "RAG 처리 중 신원 폐기 또는 만료")).await
                 }
+                Ok(Err("WIRE.TENANT_FORBIDDEN")) => return reply(&mut w, &err("WIRE.TENANT_FORBIDDEN", "RAG 처리 중 tenant 멤버십 폐기")).await,
                 _ => return reply(&mut w, &err("WIRE.DB_UNAVAILABLE", "RAG 반환 전 신원 검증 실패")).await,
             }
         }
@@ -2743,11 +2779,14 @@ async fn serve_request(
             let _ = socketio::serve_with_handler(
                 io,
                 &options,
-                move |token: &str| -> socketio::AdmitFuture {
-                    let (token, runtime, slots, admitted) =
-                        (token.to_owned(), admit_runtime.clone(), browser_slots.clone(), connect_admitted.clone());
+                move |token: &str, tenant: Option<&str>| -> socketio::AdmitFuture {
+                    let (token, tenant, runtime, slots, admitted) =
+                        (token.to_owned(), tenant.map(str::to_owned), admit_runtime.clone(), browser_slots.clone(), connect_admitted.clone());
                     Box::pin(async move {
                         let current = realtime::admit_browser_session(&runtime, slots.as_deref(), &token).await?;
+                        // SEC-02: bind the connection to the tenant it named, after the membership check, once.
+                        resolve_tenant(&runtime, Some(&current), tenant.as_deref(), tokio::time::Instant::now() + server::DB_PREFLIGHT_TIMEOUT)
+                            .await?;
                         let mut pinned = admitted.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                         if pinned.as_ref().is_some_and(|original| !same_write_principal(original, &current)) {
                             return Err("WIRE.UNAUTHENTICATED");

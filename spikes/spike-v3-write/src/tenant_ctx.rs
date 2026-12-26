@@ -42,9 +42,20 @@ pub fn namespace() -> String {
 /// The suffix also lets a background run recover the tenant and actor it was queued under.
 pub fn bind_owner(base: String) -> String {
     match current() {
-        Some(context) => format!("{base}|tenant={}|actor={}", context.tenant, context.actor),
+        Some(context) => owner_in(&base, &context.tenant, &context.actor),
         None => base,
     }
+}
+
+/// The owner string of `base` under a given tenant and actor, for a step that reaches into a tenant it is not itself running in (an
+/// erase of every tenant an account belongs to).
+pub fn owner_in(base: &str, tenant: &str, actor: &str) -> String {
+    format!("{base}|tenant={tenant}|actor={actor}")
+}
+
+/// The owner of a principal outside any tenant: the part before the tenant suffix.
+pub fn base_of_owner(owner: &str) -> &str {
+    owner.split_once("|tenant=").map_or(owner, |(base, _)| base)
 }
 
 /// The tenant and actor an owner string was made under, `None` for an owner made without a tenant.
@@ -57,7 +68,12 @@ pub fn context_of_owner(owner: &str) -> Option<TenantContext> {
 /// Runs a background step (a job run) under the tenant its owner was queued with, so every database connection it takes carries the
 /// same fence a request of that tenant has. An owner without a tenant runs with none (and sees no scoped row where a fence exists).
 pub async fn run_as_owner<F: std::future::Future>(owner: &str, future: F) -> F::Output {
-    let context = context_of_owner(owner);
+    run_in(context_of_owner(owner), future).await
+}
+
+/// Runs a step under exactly this context (or none), in a cell of its own: a trigger firing, whose tenant is its configuration and not
+/// a request header. The caller has already checked the membership. An enclosing context is shadowed, never extended.
+pub async fn run_in<F: std::future::Future>(context: Option<TenantContext>, future: F) -> F::Output {
     with_request_cell(async move {
         if let Some(context) = context {
             bind(context);

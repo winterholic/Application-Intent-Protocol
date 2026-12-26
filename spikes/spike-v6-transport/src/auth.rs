@@ -62,6 +62,15 @@ pub trait Authenticator: Send + Sync {
         self.verify_durable(grant)
     }
 
+    /// The public actor-resource id a session of this bound principal carries (`Session::actor_resource_id`), for the steps that act as
+    /// a principal without a token (a trigger firing). `None` means the numeric actor id is the resource id, which is also the default.
+    fn actor_resource<'a>(
+        &'a self,
+        _grant: &'a DurablePrincipal,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<String>, AuthError>> + Send + 'a>> {
+        Box::pin(async { Ok(None) })
+    }
+
     /// Called once when the server builds its database pool. An authenticator that looks principals up in the
     /// database should use it so those lookups share the pool's size limit and acquire deadline.
     fn use_pool(&self, _pool: std::sync::Arc<crate::pool::ConnectionPool>) {}

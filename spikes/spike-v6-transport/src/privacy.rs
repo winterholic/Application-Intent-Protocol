@@ -759,6 +759,11 @@ pub struct EraseContext<'a> {
     pub config: &'a PrivacyConfig,
     /// The object store of this deployment, when it has one. Without it the `objects` target cannot reach external bytes and says so.
     pub objects: Option<&'a crate::infrastructure::ObjectStorage>,
+    /// SEC-02: the tenant model of a tenant-isolated deployment. Scoped data and the durable objects of a tenant can only be reached
+    /// through that tenant's fence, so an erase visits every tenant the account belongs to (see `erase_targets`).
+    pub tenancy: Option<&'a crate::tenancy::Model>,
+    /// The account's identity as the membership table spells it (the actor resource id), used to enter a tenant's fence.
+    pub actor_ref: &'a str,
 }
 
 fn table_exists_sql() -> &'static str {
@@ -769,18 +774,43 @@ async fn exists(db: &impl GenericClient, name: &str) -> R<bool> {
     Ok(db.query_one(table_exists_sql(), &[&name]).await.map_err(db_error)?.get(0))
 }
 
-fn erase_targets(config: &PrivacyConfig) -> Vec<String> {
+/// The targets of an erase. Without tenancy: every configured resource, then the account's jobs, files, objects and the rest. Under
+/// tenancy a target that touches tenant data is repeated for each tenant the account has a membership row for
+/// (`tenant:<id>:<target>`), because a tenant's rows and the durable objects owned in it are reachable only inside its fence; the plain
+/// jobs, files and objects targets stay for what was made before tenancy was turned on. The account-wide targets are never per tenant.
+fn erase_targets(config: &PrivacyConfig, scope: Option<(&crate::tenancy::Model, &[String])>) -> Vec<String> {
+    let tenants: &[String] = scope.map_or(&[], |(_, tenants)| tenants);
     let mut t: Vec<String> = Vec::new();
     if let Some(e) = &config.erase {
-        t.extend(e.resources.iter().map(|r| format!("resource:{}", r.resource)));
+        for r in &e.resources {
+            match scope {
+                Some((model, _)) if model.is_scoped(&r.resource) => {
+                    t.extend(tenants.iter().map(|tenant| format!("tenant:{tenant}:resource:{}", r.resource)))
+                }
+                _ => t.push(format!("resource:{}", r.resource)),
+            }
+        }
     }
-    t.extend(["jobs", "files", "objects", "exports", "verification", "consent", "audit", "account"].map(String::from));
+    for target in ["jobs", "files", "objects"] {
+        t.push(target.to_owned());
+        t.extend(tenants.iter().map(|tenant| format!("tenant:{tenant}:{target}")));
+    }
+    t.extend(["exports", "verification", "consent", "audit", "account"].map(String::from));
     t
 }
 
 /// Records an erase request and its targets. At most one request per account is open; asking again returns it.
 pub async fn request_erase(db: &mut Client, ctx: &EraseContext<'_>, actor_id: i64, owner: &str) -> R<i64> {
     let infra = ctx.infra;
+    let tenants: Vec<String> = match ctx.tenancy {
+        Some(model) => crate::tenancy::member_tenants(model, db, ctx.schema, ctx.actor_ref)
+            .await
+            .map_err(db_error)?
+            .into_iter()
+            .map(|(tenant, _)| tenant)
+            .collect(),
+        None => Vec::new(),
+    };
     let tx = db.transaction().await.map_err(db_error)?;
     if let Some(open) = tx
         .query_opt(&format!("SELECT id FROM {infra}.aip_erase_requests WHERE actor_id=$1 AND completed_at IS NULL"), &[&actor_id])
@@ -795,7 +825,8 @@ pub async fn request_erase(db: &mut Client, ctx: &EraseContext<'_>, actor_id: i6
         .await
         .map_err(db_error)?
         .get(0);
-    for (ord, target) in erase_targets(ctx.config).iter().enumerate() {
+    let scope = ctx.tenancy.map(|model| (model, tenants.as_slice()));
+    for (ord, target) in erase_targets(ctx.config, scope).iter().enumerate() {
         tx.execute(
             &format!("INSERT INTO {infra}.aip_erase_targets(request_id,target,state,ord) VALUES($1,$2,'PENDING',$3)"),
             &[&id, target, &(ord as i32)],
@@ -1019,6 +1050,35 @@ async fn erase_target(
     owner: &str,
     target: &str,
 ) -> Result<Option<String>, &'static str> {
+    let Some(rest) = target.strip_prefix("tenant:") else {
+        // Not a tenant's target: what an erase reaches without a fence, owned by the account's own (tenant-less) owner.
+        let base = spike_v3_write::tenant_ctx::base_of_owner(owner);
+        return erase_target_in(db, ctx, request_id, actor_id, base, target).await;
+    };
+    // A tenant's target runs inside that tenant's fence, over this connection, and only while the account is still an active member:
+    // a departed member's rows cannot be reached, which is said (`WIRE.ERASE_TENANT_UNREACHABLE`) instead of reported as erased.
+    let (tenant, inner) = rest.split_once(':').ok_or("WIRE.ERASE_TARGET_UNKNOWN")?;
+    let model = ctx.tenancy.ok_or("WIRE.ERASE_TARGET_UNKNOWN")?;
+    if !crate::tenancy::is_member(model, db, ctx.schema, ctx.actor_ref, tenant).await.map_err(db_error)? {
+        return Err("WIRE.ERASE_TENANT_UNREACHABLE");
+    }
+    let context = crate::tenancy::TenantContext { actor: ctx.actor_ref.to_owned(), tenant: tenant.to_owned() };
+    crate::tenancy::enter(db, &context).await.map_err(db_error)?;
+    let tenant_owner = spike_v3_write::tenant_ctx::owner_in(spike_v3_write::tenant_ctx::base_of_owner(owner), tenant, ctx.actor_ref);
+    let result = erase_target_in(db, ctx, request_id, actor_id, &tenant_owner, inner).await;
+    // A connection that cannot leave the tenant is not handed back to anything else: its release resets the session.
+    crate::tenancy::leave(db).await.map_err(db_error)?;
+    result
+}
+
+async fn erase_target_in(
+    db: &mut Client,
+    ctx: &EraseContext<'_>,
+    request_id: i64,
+    actor_id: i64,
+    owner: &str,
+    target: &str,
+) -> Result<Option<String>, &'static str> {
     let (schema, infra) = (ctx.schema, ctx.infra);
     if target == "objects" {
         return erase_objects(db, ctx, owner).await;
@@ -1176,6 +1236,9 @@ pub struct Handler<'a> {
     pub actor_id: i64,
     pub owner: &'a str,
     pub objects: Option<&'a crate::infrastructure::ObjectStorage>,
+    /// SEC-02: the tenant model of a tenant-isolated deployment, and the account's identity as the membership table spells it.
+    pub tenancy: Option<&'a crate::tenancy::Model>,
+    pub actor_ref: &'a str,
 }
 
 impl Handler<'_> {
@@ -1327,11 +1390,31 @@ impl Handler<'_> {
                     .await
                     .map_err(db_error)?
                     .ok_or("WIRE.NOT_FOUND")?;
-                Ok(json!({"ok": true, "export": row.get::<_, Value>(0), "expiresAt": row.get::<_, String>(1)}))
+                let mut export: Value = row.get(0);
+                if let (Some(model), Some(tenants)) = (self.tenancy, export["tenants"].as_object_mut()) {
+                    // The artifact was made while the account was a member of these tenants. Reading it later must not hand out the data of a
+                    // tenant the account has left since.
+                    let active: std::collections::BTreeSet<String> = crate::tenancy::member_tenants(model, db, self.schema, self.actor_ref)
+                        .await
+                        .map_err(db_error)?
+                        .into_iter()
+                        .filter_map(|(tenant, active)| active.then_some(tenant))
+                        .collect();
+                    tenants.retain(|tenant, _| active.contains(tenant));
+                }
+                Ok(json!({"ok": true, "export": export, "expiresAt": row.get::<_, String>(1)}))
             }
             "/privacy/erase" | "/privacy/erase/status" => {
                 cfg.erase.as_ref().ok_or("WIRE.NOT_FOUND")?;
-                let ctx = EraseContext { schema: self.schema, infra, facts: self.facts, config: cfg, objects: self.objects };
+                let ctx = EraseContext {
+                    schema: self.schema,
+                    infra,
+                    facts: self.facts,
+                    config: cfg,
+                    objects: self.objects,
+                    tenancy: self.tenancy,
+                    actor_ref: self.actor_ref,
+                };
                 if path == "/privacy/erase/status" {
                     if !exact(body, &[]) {
                         return Err("WIRE.BAD_REQUEST");
@@ -1401,17 +1484,53 @@ impl Handler<'_> {
         let caller = spike_v2_read::plan::Caller { actor_id: Some(a), now: now.clone() };
         // Application data: each configured read runs as the requester under their own `rows read` policy.
         let mut data = serde_json::Map::new();
-        for read in &e.reads {
-            let result = crate::handle(db, self.facts, "/read", &json!({"query": read.query}), &caller, self.wire).await;
-            if result["ok"] != true {
-                return Err("WIRE.EXPORT_READ_FAILED");
+        // SEC-02: a read of a tenant-scoped resource only answers inside a tenant's fence, so it runs once per tenant the account is an
+        // active member of and lands under `tenants.<id>`; the reads of everything else stay in `data`. A tenant the account belongs to
+        // no longer cannot be entered and is listed as unreachable instead of being left out silently.
+        let mut tenants = serde_json::Map::new();
+        let (mut active, mut unreachable): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+        if let Some(model) = self.tenancy {
+            for (tenant, is_active) in crate::tenancy::member_tenants(model, db, self.schema, self.actor_ref).await.map_err(db_error)? {
+                if is_active {
+                    active.push(tenant)
+                } else {
+                    unreachable.push(tenant)
+                }
             }
-            data.insert(read.name.clone(), result["rows"].clone());
         }
-        Ok(
-            json!({"generatedAt": now, "actorId": a, "account": {"state": state, "verifiedContacts": contacts}, "consents": consents, "audit": audit, "data": data,
-                  "notice": "This export is produced by the service for the signed-in account; it makes no statement about legal completeness."}),
-        )
+        for read in &e.reads {
+            let resource = read.query["read"].as_str().or_else(|| read.query["aggregate"].as_str().and_then(|name| name.split('.').next()));
+            let scoped = self.tenancy.zip(resource).is_some_and(|(model, resource)| model.is_scoped(resource));
+            if !scoped {
+                let result = crate::handle(db, self.facts, "/read", &json!({"query": read.query}), &caller, self.wire).await;
+                if result["ok"] != true {
+                    return Err("WIRE.EXPORT_READ_FAILED");
+                }
+                data.insert(read.name.clone(), result["rows"].clone());
+                continue;
+            }
+            for tenant in &active {
+                let context = crate::tenancy::TenantContext { actor: self.actor_ref.to_owned(), tenant: tenant.clone() };
+                crate::tenancy::enter(db, &context).await.map_err(db_error)?;
+                let result = crate::handle(db, self.facts, "/read", &json!({"query": read.query}), &caller, self.wire).await;
+                crate::tenancy::leave(db).await.map_err(db_error)?;
+                if result["ok"] != true {
+                    return Err("WIRE.EXPORT_READ_FAILED");
+                }
+                tenants
+                    .entry(tenant.clone())
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+                    .map(|rows| rows.insert(read.name.clone(), result["rows"].clone()));
+            }
+        }
+        let mut content = json!({"generatedAt": now, "actorId": a, "account": {"state": state, "verifiedContacts": contacts}, "consents": consents, "audit": audit, "data": data,
+                  "notice": "This export is produced by the service for the signed-in account; it makes no statement about legal completeness."});
+        if self.tenancy.is_some() {
+            content["tenants"] = Value::Object(tenants);
+            content["unreachableTenants"] = json!(unreachable);
+        }
+        Ok(content)
     }
 }
 

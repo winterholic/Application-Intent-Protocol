@@ -239,14 +239,14 @@ async fn pending_until(at: Option<tokio::time::Instant>) {
 
 /// Runs one Socket.IO connection on an already upgraded WebSocket until either side ends it.
 ///
-/// `authenticate` checks the `auth.token` of the CONNECT packet and answers how long the token still lives. It runs once:
+/// `authenticate` checks the `auth.token` (and the optional `auth.tenant`) of the CONNECT packet and answers how long the token still lives. It runs once:
 /// the connection ends when that time is over, and a disconnect does nothing but close the transport.
 /// The callback receives only the CONNECT token, the server-minted Socket.IO sid, and a validated frame. It must revalidate
 /// the token before any write and derive owner ids from that verified session, never from the frame payload.
 pub(crate) async fn serve_with_handler<S, A, H>(io: S, options: &SocketIoOptions, mut authenticate: A, mut handle_frame: H) -> Result<(), WsError>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
-    A: FnMut(&str) -> AdmitFuture,
+    A: FnMut(&str, Option<&str>) -> AdmitFuture,
     H: FnMut(String, String, WatchFrame) -> FrameFuture,
 {
     use tokio::time::Instant;
@@ -374,7 +374,18 @@ where
                     close(&mut socket, CloseCode::Policy, "WIRE.UNAUTHENTICATED").await;
                     return Ok(());
                 };
-                let verdict = match tokio::time::timeout_at(connect_limit.min(life_by), authenticate(token)).await {
+                // SEC-02: a Socket.IO client cannot set a header on the upgrade either, so the active tenant rides in the CONNECT
+                // payload next to the token. A tenant that is present but not a short string is refused, never ignored.
+                let tenant = match auth.as_ref().and_then(|auth| auth.get("tenant")) {
+                    None | Some(Value::Null) => None,
+                    Some(Value::String(tenant)) if !tenant.is_empty() && tenant.len() <= 64 => Some(tenant.as_str()),
+                    Some(_) => {
+                        send_text(&mut socket, connect_error("WIRE.BAD_REQUEST")).await?;
+                        close(&mut socket, CloseCode::Policy, "WIRE.BAD_REQUEST").await;
+                        return Ok(());
+                    }
+                };
+                let verdict = match tokio::time::timeout_at(connect_limit.min(life_by), authenticate(token, tenant)).await {
                     Ok(verdict) => verdict,
                     Err(_) => Err("WIRE.DB_UNAVAILABLE"),
                 };
@@ -514,7 +525,7 @@ mod tests {
             serve_with_handler(
                 server_io,
                 &options,
-                move |token: &str| {
+                move |token: &str, _tenant: Option<&str>| {
                     seen.lock().unwrap().push(token.to_owned());
                     count.fetch_add(1, Ordering::SeqCst);
                     Box::pin(async move { verdict })
@@ -607,7 +618,7 @@ mod tests {
             serve_with_handler(
                 server_io,
                 &options,
-                |_| Box::pin(async { Ok(Duration::from_millis(500)) }),
+                |_, _| Box::pin(async { Ok(Duration::from_millis(500)) }),
                 move |_, _, _| {
                     let entered = entered.take();
                     let observed = observed.clone();
@@ -928,7 +939,7 @@ mod tests {
             serve_with_handler(
                 server_io,
                 &options(),
-                |_: &str| -> AdmitFuture { Box::pin(async { Ok(Duration::from_secs(60)) }) },
+                |_: &str, _: Option<&str>| -> AdmitFuture { Box::pin(async { Ok(Duration::from_secs(60)) }) },
                 |_, _, _| -> FrameFuture { Box::pin(async { Err("WIRE.TOKEN_EXPIRED") }) },
             )
             .await
@@ -1050,7 +1061,7 @@ mod tests {
             serve_with_handler(
                 server_io,
                 &options(),
-                |_: &str| -> AdmitFuture { Box::pin(std::future::pending()) },
+                |_: &str, _: Option<&str>| -> AdmitFuture { Box::pin(std::future::pending()) },
                 |_, _, _| -> FrameFuture { Box::pin(std::future::pending()) },
             )
             .await
