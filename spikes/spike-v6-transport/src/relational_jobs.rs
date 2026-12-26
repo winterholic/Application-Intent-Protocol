@@ -297,13 +297,20 @@ pub fn http_effect_outcome(
 pub fn webhook_effect_outcome(response: Result<u16, aip_execution::integrations::Error>, id: &str) -> Result<Value, Option<&'static str>> {
     use aip_execution::integrations::Error as E;
     use serde_json::json;
-    match response {
+    let outcome = match response {
         Ok(status) if (200..300).contains(&status) => Ok(json!({"status":status,"id":id})),
         Ok(_) | Err(E::NotSent) => Err(Some("WIRE.DELIVERY_FAILED")),
         Err(E::DestinationRejected) => Err(Some("WIRE.DESTINATION_REJECTED")),
         Err(E::RequestTooLarge) => Err(Some("WIRE.BAD_VALUE")),
         Err(_) => Err(None),
-    }
+    };
+    // One count per attempt that reached the sender, for both relational adapters. A replay from the effect journal never gets here.
+    crate::metrics::observe_webhook_outbound(match &outcome {
+        Ok(_) => "delivered",
+        Err(Some(_)) => "failed",
+        Err(None) => "unknown",
+    });
+    outcome
 }
 
 /// Match only native adapter codes that establish a refusal, rather than

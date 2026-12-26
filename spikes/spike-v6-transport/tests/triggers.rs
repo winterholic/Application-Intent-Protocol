@@ -139,6 +139,7 @@ async fn schedules_and_signed_webhooks_run_jobs_as_the_bound_service_principal()
                 operation: "receive".into(),
                 principal: ServicePrincipal { issuer: "test".into(), subject: "svc-hooks".into() },
                 secret: SECRET.to_vec(),
+                previous_secrets: vec![],
                 signature: Signature::HmacSha256 { header: "x-hub-signature-256".into(), prefix: "sha256=".into(), base64: false },
                 max_body_bytes: 4096,
             }],
@@ -295,6 +296,7 @@ async fn trigger_configuration_is_rejected_before_listening() {
         operation: "receive".into(),
         principal: ServicePrincipal { issuer: "test".into(), subject: "svc".into() },
         secret: SECRET.to_vec(),
+        previous_secrets: vec![],
         signature: Signature::Stripe { tolerance: Duration::from_secs(300) },
         max_body_bytes: 4096,
     };
@@ -341,6 +343,7 @@ fn triggers_report_every_operation_they_target() {
             operation: "hook_op".into(),
             principal: principal(),
             secret: SECRET.to_vec(),
+            previous_secrets: vec![],
             signature: Signature::Stripe { tolerance: Duration::from_secs(300) },
             max_body_bytes: 4096,
         }],

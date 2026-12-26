@@ -3419,6 +3419,7 @@ operation job onView {
             operation: "hook".into(),
             principal: service.clone(),
             secret: b"test-webhook-secret-0123456789".to_vec(),
+            previous_secrets: vec![],
             signature: Signature::HmacSha256 { header: "x-signature".into(), prefix: String::new(), base64: false },
             max_body_bytes: 4096,
         });

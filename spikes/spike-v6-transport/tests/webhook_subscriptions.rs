@@ -182,6 +182,7 @@ async fn a_subscription_is_disabled_after_consecutive_failures_and_a_success_res
             .with_webhooks(vec![WebhookSenderConfig {
                 name: "subscribers".into(),
                 secret: SECRET.to_vec(),
+                previous_secrets: vec![],
                 timeout: Duration::from_secs(2),
                 max_request_bytes: 4096,
                 allow_loopback: true,

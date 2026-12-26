@@ -19,6 +19,33 @@ static OTLP_SPANS_DROPPED: AtomicU64 = AtomicU64::new(0);
 static OTLP_EXPORT_FAILURES: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 static REQUEST_LOG_DROPPED: AtomicU64 = AtomicU64::new(0);
 
+/// Inbound webhook outcomes by configured webhook name (operator-defined, so bounded) and a fixed outcome class, plus which
+/// secret authenticated. Never a path, header, delivery id or body.
+static WEBHOOK_INBOUND: Mutex<BTreeMap<(String, &'static str), u64>> = Mutex::new(BTreeMap::new());
+const WEBHOOK_OUTBOUND_OUTCOMES: [&str; 3] = ["delivered", "failed", "unknown"];
+static WEBHOOK_OUTBOUND: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+
+/// `outcome` is one of: accepted, bad_signature, stale, conflict, too_large, bad_request, quota, unavailable.
+/// A redelivery of an accepted delivery id counts as accepted again and maps to the same job, which the job metrics show once.
+pub(crate) fn observe_webhook_inbound(webhook: &str, outcome: &'static str) {
+    if let Ok(mut counts) = WEBHOOK_INBOUND.lock() {
+        count_bounded(&mut counts, (sanitize_label(webhook), outcome), ("overflow".to_owned(), outcome));
+    }
+}
+
+/// Which secret authenticated an accepted delivery: `current`, or `previous` while a provider is still rotating.
+pub(crate) fn observe_webhook_secret(webhook: &str, previous: bool) {
+    observe_webhook_inbound(webhook, if previous { "secret_previous" } else { "secret_current" });
+}
+
+/// An outbound delivery attempt. `delivered` is a 2xx receipt, `failed` a refusal or non-2xx that is known not to be accepted,
+/// `unknown` a lost answer (the effect may have happened). The destination is never a label.
+pub(crate) fn observe_webhook_outbound(outcome: &str) {
+    if let Some(index) = WEBHOOK_OUTBOUND_OUTCOMES.iter().position(|name| *name == outcome) {
+        WEBHOOK_OUTBOUND[index].fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 /// Fixed outcome classes: no database URL, principal, query or error text becomes a label.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum PoolOutcome {
@@ -399,6 +426,16 @@ pub(crate) fn render() -> String {
     let mut out = String::new();
     out.push_str("# HELP aip_request_log_dropped_total Request log lines dropped from the bounded writer queue.\n# TYPE aip_request_log_dropped_total counter\n");
     out.push_str(&format!("aip_request_log_dropped_total {}\n", REQUEST_LOG_DROPPED.load(Ordering::Relaxed)));
+    out.push_str("# HELP aip_webhook_inbound_total Inbound webhook deliveries by configured webhook and outcome (secret_current and secret_previous show rotation progress).\n# TYPE aip_webhook_inbound_total counter\n");
+    if let Ok(counts) = WEBHOOK_INBOUND.lock() {
+        for ((webhook, outcome), count) in counts.iter() {
+            out.push_str(&format!("aip_webhook_inbound_total{{webhook=\"{webhook}\",outcome=\"{outcome}\"}} {count}\n"));
+        }
+    }
+    out.push_str("# HELP aip_webhook_outbound_total Outbound webhook delivery attempts: delivered, failed (known refusal) or unknown (lost answer).\n# TYPE aip_webhook_outbound_total counter\n");
+    for (name, count) in WEBHOOK_OUTBOUND_OUTCOMES.iter().zip(&WEBHOOK_OUTBOUND) {
+        out.push_str(&format!("aip_webhook_outbound_total{{outcome=\"{name}\"}} {}\n", count.load(Ordering::Relaxed)));
+    }
     crate::rollout::render_metrics(&mut out);
     out.push_str("# HELP aip_db_pool_operations_total PostgreSQL pool lifecycle outcomes.\n# TYPE aip_db_pool_operations_total counter\n");
     for ((phase, result), count) in pool_counts() {
@@ -522,6 +559,22 @@ pub(crate) fn token_matches(expected: &str, authorization: Option<&str>) -> bool
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn webhook_counters_use_fixed_outcomes_and_a_sanitized_configured_name() {
+        observe_webhook_inbound("orders", "accepted");
+        observe_webhook_inbound("orders", "bad_signature");
+        observe_webhook_secret("orders", true);
+        observe_webhook_inbound("evil\"name{}\n", "stale");
+        observe_webhook_outbound("delivered");
+        observe_webhook_outbound("unknown");
+        observe_webhook_outbound("https://subscriber.example/hook");
+        let text = render();
+        assert!(text.contains("aip_webhook_inbound_total{webhook=\"orders\",outcome=\"accepted\"}"), "{text}");
+        assert!(text.contains("aip_webhook_inbound_total{webhook=\"orders\",outcome=\"secret_previous\"}"));
+        assert!(text.contains("aip_webhook_outbound_total{outcome=\"unknown\"}"));
+        assert!(!text.contains("subscriber.example") && !text.contains("evil\""), "no free text becomes a label");
+    }
 
     #[test]
     fn histogram_buckets_are_cumulative_and_codes_stay_labels() {

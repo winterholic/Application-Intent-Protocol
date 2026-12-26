@@ -122,6 +122,10 @@ pub struct WebhookConfig {
     pub operation: String,
     pub principal: String,
     pub secret_env: String,
+    /// Retired secrets that still authenticate during a provider-side rotation (at most 2). Each name must resolve, so a typo
+    /// fails startup instead of silently dropping the old secret. Remove the entry to retire the secret.
+    #[serde(default)]
+    pub previous_secret_envs: Vec<String>,
     pub signature: SignatureConfig,
     #[serde(default = "default_body")]
     pub max_body_bytes: usize,
@@ -170,12 +174,18 @@ pub fn build(
         };
         let raw = environment(&webhook.secret_env).ok_or("webhook secret environment variable is missing")?;
         let secret = decode_secret(&signature, &raw).ok_or("webhook secret has the wrong format")?;
+        let mut previous_secrets = Vec::new();
+        for name in &webhook.previous_secret_envs {
+            let old = environment(name).ok_or("webhook previous secret environment variable is missing")?;
+            previous_secrets.push(decode_secret(&signature, &old).ok_or("webhook previous secret has the wrong format")?);
+        }
         triggers.webhooks.push(Webhook {
             name: webhook.name.clone(),
             path: webhook.path.clone(),
             operation: webhook.operation.clone(),
             principal: principal(&webhook.principal),
             secret,
+            previous_secrets,
             signature,
             max_body_bytes: webhook.max_body_bytes,
         });
@@ -250,5 +260,35 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn previous_secrets_are_read_from_their_own_variables_and_a_missing_one_fails_startup() {
+        let webhooks: Vec<WebhookConfig> = serde_json::from_value(serde_json::json!([{
+            "name":"github","path":"/hooks/github","operation":"receive","principal":"svc","secret_env":"HOOK_NEW",
+            "previous_secret_envs":["HOOK_OLD"],
+            "signature":{"kind":"hmac-sha256","header":"X-Hub-Signature-256","prefix":"sha256="}
+        }]))
+        .expect("config");
+        let env = |name: &str| match name {
+            "HOOK_NEW" => Some("new-secret-0123456789".to_string()),
+            "HOOK_OLD" => Some("old-secret-0123456789".to_string()),
+            _ => None,
+        };
+        let built = build(&[], &webhooks, &[], "issuer", &env).expect("triggers");
+        assert_eq!(
+            (built.webhooks[0].secret.as_slice(), built.webhooks[0].previous_secrets.as_slice()),
+            (&b"new-secret-0123456789"[..], &[b"old-secret-0123456789".to_vec()][..])
+        );
+        // A typo in the retired variable must not silently drop the old secret: that would reject deliveries mid-rotation.
+        let only_new = |name: &str| (name == "HOOK_NEW").then(|| "new-secret-0123456789".to_string());
+        assert!(build(&[], &webhooks, &[], "issuer", &only_new).is_err());
+        // Absent entry means no retired secrets, the existing behaviour.
+        let plain: Vec<WebhookConfig> = serde_json::from_value(serde_json::json!([{
+            "name":"github","path":"/hooks/github","operation":"receive","principal":"svc","secret_env":"HOOK_NEW",
+            "signature":{"kind":"hmac-sha256","header":"X-Hub-Signature-256"}
+        }]))
+        .expect("config");
+        assert!(build(&[], &plain, &[], "issuer", &env).expect("triggers").webhooks[0].previous_secrets.is_empty());
     }
 }

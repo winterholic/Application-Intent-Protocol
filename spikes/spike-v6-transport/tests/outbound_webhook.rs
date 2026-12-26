@@ -166,6 +166,7 @@ async fn jobs_deliver_signed_webhooks_to_public_subscribers_and_can_resend_failu
             .with_webhooks(vec![WebhookSenderConfig {
                 name: "subscribers".into(),
                 secret: SECRET.to_vec(),
+                previous_secrets: vec![],
                 timeout: Duration::from_secs(2),
                 max_request_bytes: 4096,
                 allow_loopback: true,

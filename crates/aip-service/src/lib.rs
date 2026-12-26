@@ -1111,6 +1111,10 @@ pub enum OAuthClientAuth {
 pub struct OutboundWebhookConfig {
     pub name: String,
     pub signing_secret_env: String,
+    /// Retired signing secrets (at most 2) still used to sign every delivery next to the current one during a rotation, so
+    /// subscribers that have not switched keep verifying. Each name must resolve; remove the entry to retire the secret.
+    #[serde(default)]
+    pub previous_signing_secret_envs: Vec<String>,
     #[serde(default = "default_webhook_timeout_ms")]
     pub timeout_ms: u64,
     #[serde(default = "default_webhook_body")]
@@ -1663,13 +1667,23 @@ fn webhook_sender(config: &OutboundWebhookConfig) -> Result<aip_execution::integ
     let raw =
         std::env::var(&config.signing_secret_env).map_err(|_| fail("signing_secret_env가 가리키는 환경 변수가 없음(변수 이름은 출력하지 않음)"))?;
     // Standard Webhooks secrets are written whsec_<base64>; anything else is used as raw key bytes.
-    let secret = match raw.strip_prefix("whsec_") {
-        Some(encoded) => base64::engine::general_purpose::STANDARD.decode(encoded).map_err(|_| fail("whsec_ secret의 base64가 올바르지 않음"))?,
-        None => raw.into_bytes(),
+    let decode = |raw: String| match raw.strip_prefix("whsec_") {
+        Some(encoded) => base64::engine::general_purpose::STANDARD.decode(encoded).map_err(|_| fail("whsec_ secret의 base64가 올바르지 않음")),
+        None => Ok(raw.into_bytes()),
     };
+    let secret = decode(raw)?;
+    let mut previous_secrets = Vec::new();
+    for name in &config.previous_signing_secret_envs {
+        if !valid_env_name(name) {
+            return Err(fail("previous_signing_secret_envs는 대문자·숫자·'_'로 된 환경 변수 이름이어야 함"));
+        }
+        let old = std::env::var(name).map_err(|_| fail("previous_signing_secret_envs가 가리키는 환경 변수가 없음(변수 이름은 출력하지 않음)"))?;
+        previous_secrets.push(decode(old)?);
+    }
     Ok(aip_execution::integrations::WebhookSenderConfig {
         name: config.name.clone(),
         secret,
+        previous_secrets,
         timeout: std::time::Duration::from_millis(config.timeout_ms),
         max_request_bytes: config.max_request_bytes,
         allow_loopback: config.allow_loopback,
@@ -5351,5 +5365,31 @@ fn reject_external_ddl(config: &Config) -> Result<(), Value> {
         Err(error("EXTERNAL_DDL_FORBIDDEN", "외부 업무 테이블에 AIP DDL을 실행하지 않음; adopt-external을 사용"))
     } else {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod outbound_webhook_rotation_tests {
+    use super::{OutboundWebhookConfig, webhook_sender};
+
+    #[test]
+    fn previous_signing_secrets_default_to_none_and_a_bad_or_missing_variable_refuses_the_sender() {
+        let plain: OutboundWebhookConfig =
+            serde_json::from_value(serde_json::json!({"name":"subscribers","signing_secret_env":"AIP_TEST_NO_SUCH_SECRET"})).expect("config");
+        assert!(plain.previous_signing_secret_envs.is_empty());
+        let rotating: OutboundWebhookConfig = serde_json::from_value(serde_json::json!({
+            "name":"subscribers","signing_secret_env":"AIP_TEST_NO_SUCH_SECRET","previous_signing_secret_envs":["lower-case"]
+        }))
+        .expect("config");
+        assert_eq!(rotating.previous_signing_secret_envs, vec!["lower-case".to_string()]);
+        // Neither resolves a variable, so both fail closed at startup instead of signing with fewer keys than configured.
+        assert!(webhook_sender(&plain).is_err());
+        assert!(webhook_sender(&rotating).is_err());
+        assert!(
+            serde_json::from_value::<OutboundWebhookConfig>(
+                serde_json::json!({"name":"s","signing_secret_env":"X","previous_signing_secrets":["a"]})
+            )
+            .is_err()
+        );
     }
 }

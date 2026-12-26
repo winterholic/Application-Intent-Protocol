@@ -1376,6 +1376,7 @@ async fn serve_webhook<R: tokio::io::AsyncRead + Unpin>(
     }
     let Some(len) = len else { return reply_with_status(w, "411 Length Required", &fail("WIRE.BAD_REQUEST"), "").await };
     if len > webhook.max_body_bytes {
+        metrics::observe_webhook_inbound(&webhook.name, "too_large");
         return reply_with_status(w, "413 Payload Too Large", &fail("WIRE.PAYLOAD_TOO_LARGE"), "").await;
     }
     let mut body = vec![0; len];
@@ -1385,12 +1386,25 @@ async fn serve_webhook<R: tokio::io::AsyncRead + Unpin>(
         Ok(Ok(_)) => {}
     }
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-    let delivery = match triggers::verify(webhook, headers, &body, now) {
-        Ok(delivery) => delivery,
-        Err(triggers::Rejection::Stale) => return reply_with_status(w, "401 Unauthorized", &fail("WIRE.SIGNATURE_EXPIRED"), "").await,
-        Err(triggers::Rejection::Signature) => return reply_with_status(w, "401 Unauthorized", &fail("WIRE.SIGNATURE_INVALID"), "").await,
+    let observe = |outcome: &'static str| metrics::observe_webhook_inbound(&webhook.name, outcome);
+    let delivery = match triggers::verify_keyed(webhook, headers, &body, now) {
+        Ok((delivery, key)) => {
+            metrics::observe_webhook_secret(&webhook.name, key > 0);
+            delivery
+        }
+        Err(triggers::Rejection::Stale) => {
+            observe("stale");
+            return reply_with_status(w, "401 Unauthorized", &fail("WIRE.SIGNATURE_EXPIRED"), "").await;
+        }
+        Err(triggers::Rejection::Signature) => {
+            observe("bad_signature");
+            return reply_with_status(w, "401 Unauthorized", &fail("WIRE.SIGNATURE_INVALID"), "").await;
+        }
     };
-    let Ok(text) = String::from_utf8(body) else { return reply_with_status(w, "400 Bad Request", &fail("WIRE.BAD_VALUE"), "").await };
+    let Ok(text) = String::from_utf8(body) else {
+        observe("bad_request");
+        return reply_with_status(w, "400 Bad Request", &fail("WIRE.BAD_VALUE"), "").await;
+    };
     let key = triggers::webhook_key(&webhook.name, &delivery);
     let input = json!({"body":text});
     // A relational adapter owns its job storage; the PostgreSQL path accepts the job itself.
@@ -1408,13 +1422,31 @@ async fn serve_webhook<R: tokio::io::AsyncRead + Unpin>(
         Err(_) => Err("WIRE.COMMIT_UNKNOWN"),
     };
     match submitted {
-        Ok(run) => reply_with_status(w, "202 Accepted", &json!({"ok":true,"id":run.id,"state":run.state}).to_string(), "").await,
-        Err("WIRE.IDEMPOTENCY_MISMATCH") => reply_with_status(w, "409 Conflict", &fail("WIRE.IDEMPOTENCY_MISMATCH"), "").await,
-        Err("WIRE.BAD_VALUE") => reply_with_status(w, "400 Bad Request", &fail("WIRE.BAD_VALUE"), "").await,
+        Ok(run) => {
+            observe("accepted");
+            reply_with_status(w, "202 Accepted", &json!({"ok":true,"id":run.id,"state":run.state}).to_string(), "").await
+        }
+        Err("WIRE.IDEMPOTENCY_MISMATCH") => {
+            observe("conflict");
+            reply_with_status(w, "409 Conflict", &fail("WIRE.IDEMPOTENCY_MISMATCH"), "").await
+        }
+        Err("WIRE.BAD_VALUE") => {
+            observe("bad_request");
+            reply_with_status(w, "400 Bad Request", &fail("WIRE.BAD_VALUE"), "").await
+        }
         // The delivery fits the body limit but not the job input limit once JSON escaping is applied; retrying cannot help.
-        Err("WIRE.PAYLOAD_TOO_LARGE") => reply_with_status(w, "413 Payload Too Large", &fail("WIRE.PAYLOAD_TOO_LARGE"), "").await,
-        Err("WIRE.QUOTA_EXCEEDED") => reply_with_status(w, "429 Too Many Requests", &fail("WIRE.QUOTA_EXCEEDED"), "retry-after: 60\r\n").await,
-        Err(code) => reply_with_status(w, "503 Service Unavailable", &fail(code), "retry-after: 30\r\n").await,
+        Err("WIRE.PAYLOAD_TOO_LARGE") => {
+            observe("too_large");
+            reply_with_status(w, "413 Payload Too Large", &fail("WIRE.PAYLOAD_TOO_LARGE"), "").await
+        }
+        Err("WIRE.QUOTA_EXCEEDED") => {
+            observe("quota");
+            reply_with_status(w, "429 Too Many Requests", &fail("WIRE.QUOTA_EXCEEDED"), "retry-after: 60\r\n").await
+        }
+        Err(code) => {
+            observe("unavailable");
+            reply_with_status(w, "503 Service Unavailable", &fail(code), "retry-after: 30\r\n").await
+        }
     }
 }
 

@@ -487,6 +487,18 @@ stream과 `/operation`은 PostgreSQL 전용이다(MySQL은 `WIRE.ADAPTER_UNSUPPO
 
 `workers.outbound_webhooks`에 `{"name":"subscribers","signing_secret_env":"...","timeout_ms":5000,"max_request_bytes":65536}`을 두고 job에 `access http.subscribers`를 선언하면 `ctx.webhooks.deliver(name, url, payload, key)`로 업무 데이터에 저장된 구독자 URL에 보낸다. 요청은 Standard Webhooks 형식(`webhook-id`·`webhook-timestamp`·`webhook-signature: v1,<base64>`)으로 서명하고, 송수신 모두 ID는 1~256바이트의 printable ASCII이며 양끝 공백을 허용하지 않는다(HTTP 헤더 정규화로 서명과 실제 ID가 달라지는 것을 방지). `webhook-id`는 run과 effect key에서 만들어 재시도에도 같다. URL은 매번 DNS를 해석해 공개 주소만 허용하며 사설 주소는 설정으로도 열 수 없다(`allow_loopback`은 개발용). DNS 전에 URL의 scheme·userinfo·fragment 및 payload 크기를 검사한다. DNS 결과가 32개를 초과하면 일부만 선택하지 않고 거부한다. HTTP 전송 오류 상세에는 원본 URL, secret query 또는 caller query를 포함하지 않는다. 로컬 HTTP client/request 준비 단계 실패는 확정 미전송으로 분류하고, 전송 이후 응답 유실과 구분한다. 등록 endpoint도 같은 request 준비/전송 분류를 사용한다. 2xx 상태 헤더는 응답 본문을 기다리지 않고 journal에 기록하며 같은 key는 재전송하지 않는다. 거부(`WIRE.DESTINATION_REJECTED`)·비2xx·확정 미전송(`WIRE.DELIVERY_FAILED`)은 동일 요청 digest를 보존한 재시도 가능 실패로 기록하고 오류를 돌려주므로 확장이 잡거나 `ctx.retryLater()`로 같은 key 및 입력을 다시 보낼 수 있다. 응답을 받지 못한 전송은 `WIRE.EFFECT_UNKNOWN`이며 자동 재시도로 무조건 반복하지 않는다. 이전 전송 결과가 불확실한 intent는 후속 실패만으로 확정하지 않으며 `WIRE.EFFECT_UNKNOWN`을 유지한다. 수신자는 `webhook-id`로 중복을 걸러야 한다. 구독 관리 resource와 자동 비활성화 정책은 앱 선언으로 두고, 아래 정책 예제를 따른다.
 
+### 웹훅 secret 회전, 상호 운용 검증, 지표
+
+**수신 회전.** `webhooks[].previous_secret_envs`(최대 2개)에 이전 secret의 환경 변수 이름을 두면 현재 secret을 먼저, 이전 secret을 뒤에 시도한다. provider가 새 secret으로 전환하는 동안의 재전송과 아직 옛 secret으로 서명하는 전송이 모두 통과한다. job key는 secret이 아니라 본문 SHA-256 또는 `webhook-id`에서 만들므로 같은 delivery가 두 secret으로 도착해도 같은 job으로 수렴한다. 이전 secret의 환경 변수가 없거나 형식이 틀리면 시작을 거부한다. 오타로 옛 secret이 조용히 빠져 회전 중 전송이 거부되는 일을 막기 위해서다. 이전 secret은 16바이트 이상이어야 하고 현재 secret 및 서로와 달라야 한다. 폐기는 설정에서 항목을 지우는 것이며 만료 시각 같은 암묵 규칙은 없다. 지우면 그 secret의 서명은 즉시 401이다.
+
+**발신 회전.** `outbound_webhooks[].previous_signing_secret_envs`(최대 2개)를 두면 모든 전달이 새 secret의 `v1,<서명>` 뒤에 이전 secret마다 `v1,<서명>`을 공백으로 이어 붙인 `webhook-signature`를 보낸다(Standard Webhooks 규격의 다중 서명). 새 secret만 아는 구독자와 옛 secret만 아는 구독자가 같은 전달을 검증한다. 이전 secret이 설정에 있는 동안 sender 설정 지문에 포함되므로 job fence가 회전 시작과 종료에 한 번씩 갱신된다. 이전 secret이 없으면 지문은 기존과 같다. 모든 구독자의 전환을 확인한 뒤 항목을 지운다. 지운 뒤에도 옛 secret만 쥔 구독자는 검증에 실패하고 `failed` 지표로 드러난다.
+
+**상호 운용.** GitHub 문서의 공개 시험 벡터(`It's a Secret to Everybody` / `Hello, World!`)와 Standard Webhooks 규격의 참조 데이터가 단위 시험에서 수신 검증기와 발신 서명기 양쪽을 통과한다. 통합 시험 `webhook_rotation`은 Node `crypto`와 Python `hmac`이 만든 서명을 실제 HTTP 경로로 받는다(공유 코드 없음).
+
+**지표.** `/metrics`에 두 계열이 추가된다. `aip_webhook_inbound_total{webhook,outcome}`의 outcome은 `accepted`, `bad_signature`, `stale`, `conflict`, `too_large`, `bad_request`, `quota`, `unavailable`이고, 인증에 쓰인 secret을 `secret_current`·`secret_previous`로 센다. `secret_previous`가 0으로 가라앉으면 회전을 마쳐도 된다는 신호다. 재전송은 다시 `accepted`로 세지만 같은 job으로 수렴하므로 job 지표에는 한 번만 나타난다. `aip_webhook_outbound_total{outcome}`은 `delivered`(2xx), `failed`(알려진 거부·비 2xx), `unknown`(응답 유실)이다. 목적지 URL, delivery id, 본문, secret은 label이나 값으로 나오지 않는다. 계열 수는 설정한 webhook 이름과 고정 outcome으로 제한된다.
+
+**구독 해제와 전송의 경합.** 목록을 한 번 읽고 보내는 fan-out(`fanoutListed`)은 목록을 읽은 뒤 커밋된 비활성화를 보지 못해 해제 직후 한 번 더 보낼 수 있다. 보내기 직전에 그 행을 다시 읽는 방식(`fanoutChecked`)은 그 창을 재읽기와 전송 사이로 줄이고, 이미 나간 전송은 어느 쪽도 회수하지 못한다. 구독자는 `webhook-id`로 중복을 거른다. 두 방식과 해제된 구독자가 이후 이벤트를 받지 않는 것을 `webhook_lifecycle` 시험이 Node·Python worker로 고정한다. 플랫폼이 전송 시점 검사를 강제하지 않는 이유는 구독 정책이 앱 소유이기 때문이다(아래 절).
+
 ### 구독 관리와 연속 실패 자동 비활성화
 
 구독자 URL은 업무 데이터이고 실패를 어떻게 셀지는 업무 판단이라 플랫폼이 비활성화를 대신하지 않는다. 대신 이미 있는 것(전이, `ctx.data`, `ctx.webhooks.deliver`의 오류 코드)만으로 같은 정책을 쓰는 방법을 정하고 시험으로 고정했다. 정의에 구독 행이 연속 실패 수를 세고, 확장이 전달 결과에 따라 전이를 부른다.

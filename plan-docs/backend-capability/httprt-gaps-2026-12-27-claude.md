@@ -42,3 +42,25 @@ Commands: `cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --loc
 `node --test spikes/spike-v6-transport/client/websocket.test.ts` (35 pass), `python3 -m unittest product.tests.python_sdk_event_ws_test`
 (11 OK), `cargo test -p aip-service --features mysql --locked mysql_event_streams -- --ignored` (1 passed).
 CI: `worker-jobs-linux.yml` step "RT-02 event socket reconnect ..." and `database-contracts.yml` (existing MySQL event step).
+
+## HTTP-12 webhook compatibility and operations
+
+Design: [HTTP-12 decision](../decisions/HTTP-12-webhook-rotation-ops-2026-12-26-claude.md).
+
+| Criterion | Status | Evidence |
+| --- | --- | --- |
+| Inbound secret rotation without dropping deliveries (generic HMAC, Stripe, Standard Webhooks) | met | `spikes/spike-v6-transport/src/triggers.rs` unit tests `a_retired_secret_still_authenticates_and_reports_which_key_matched`, `rotation_works_for_stripe_and_standard_webhooks_schemes`, `previous_secret_limits_are_enforced_by_validation`; live `tests/webhook_rotation.rs::inbound_secret_rotation_interop_replay_and_counters` |
+| Replay/dedupe across a rotation (same delivery signed by old then new secret gives the same job) | met | same live test (`first["id"] == retried["id"]`, Standard Webhooks `webhook-id` dedupe with both signatures) |
+| Retirement takes effect at once; config typos fail closed | met | live test (old secret 401 after restart without previous entries); `crates/aip-service/src/triggers.rs::previous_secrets_are_read_from_their_own_variables_and_a_missing_one_fails_startup` |
+| Outbound dual-signature rotation, subscribers on either secret verify | met | `tests/webhook_lifecycle.rs::outbound_secret_rotation_signs_twice_and_a_deactivation_race_is_bounded` (Node and Python workers); `aip-service` unit `previous_signing_secrets_default_to_none_...` |
+| External interoperability | met for vectors and independent signers | GitHub docs vector and Standard Webhooks reference vector (`github_documented_vector_...`, `standard_webhooks_reference_vector_...`); Node `crypto` and Python `hmac` signatures accepted over HTTP. Not exercised: live GitHub, Stripe or Svix services (no accounts) |
+| Operator-visible counters for inbound accepted/rejected/stale/conflict and rotation progress | met | `aip_webhook_inbound_total`, test deltas in `webhook_rotation.rs`; unit `webhook_counters_use_fixed_outcomes_...` |
+| Outbound delivered/failed/unknown counters | met | `aip_webhook_outbound_total`, `webhook_lifecycle.rs` (delivered +2, failed increases after retirement); both relational adapters share `webhook_effect_outcome` |
+| Subscription removal race after deactivation | met, with documented residual | `webhook_lifecycle.rs`: listed fan-out sends once after the deactivation committed (documented), re-reading fan-out sends none, later events never reach the subscriber |
+| Distinguishing a replayed delivery from a first one in counters | unmet | a replay is counted as `accepted` again and converges on one job; per-instance memory of seen keys would be unreliable across instances |
+| Live MySQL run of the webhook paths | unmet | the inbound route and `webhook_effect_outcome` are adapter-independent and unchanged in behavior, but no MySQL-specific webhook test was added |
+
+Commands: `cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --test webhook_rotation --test webhook_lifecycle
+--test webhook_subscriptions --test outbound_webhook --test triggers --test webhook_oversize --test trigger_guard` (all ok),
+`cargo test -p aip-execution --locked --test integrations` (22 passed), `cargo test -p aip-service --locked --lib -- triggers::
+outbound_webhook_rotation` (5 passed). CI: `worker-jobs-linux.yml` step "HTTP-12 webhook secret rotation ...".

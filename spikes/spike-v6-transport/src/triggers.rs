@@ -57,8 +57,20 @@ pub struct Webhook {
     pub operation: String,
     pub principal: ServicePrincipal,
     pub secret: Vec<u8>,
+    /// Retired secrets that still authenticate while a provider finishes rotating (at most `MAX_PREVIOUS_SECRETS`). The current
+    /// secret is always tried first. Removing an entry from configuration retires it; nothing here expires on its own.
+    pub previous_secrets: Vec<Vec<u8>>,
     pub signature: Signature,
     pub max_body_bytes: usize,
+}
+
+pub const MAX_PREVIOUS_SECRETS: usize = 2;
+
+impl Webhook {
+    /// Current secret first, then retired ones, so an index of 0 means the provider already uses the new secret.
+    fn keys(&self) -> impl Iterator<Item = &[u8]> {
+        std::iter::once(self.secret.as_slice()).chain(self.previous_secrets.iter().map(Vec::as_slice))
+    }
 }
 
 /// Delivers committed `notify` outbox rows of one topic to a durable job.
@@ -206,6 +218,14 @@ impl Triggers {
         }
         let mut paths = std::collections::HashSet::new();
         for webhook in &self.webhooks {
+            if webhook.previous_secrets.len() > MAX_PREVIOUS_SECRETS
+                || webhook.previous_secrets.iter().any(|old| old.len() < 16)
+                || webhook.keys().enumerate().any(|(i, key)| webhook.keys().skip(i + 1).any(|other| other == key))
+            {
+                return Err(
+                    "webhook previous secrets must be at most 2, at least 16 bytes each, and distinct from the current secret and each other",
+                );
+            }
             if !valid_name(&webhook.name) || !names.insert(format!("w:{}", webhook.name)) {
                 return Err("webhook name must be a unique ASCII identifier of at most 40 bytes");
             }
@@ -311,6 +331,12 @@ pub enum Rejection {
 /// Verifies the request signature and returns the delivery identity used for the job idempotency key.
 /// `now_unix` comes from the server clock and bounds replay of captured requests for timestamped schemes.
 pub fn verify(webhook: &Webhook, headers: &[(String, String)], body: &[u8], now_unix: i64) -> Result<String, Rejection> {
+    verify_keyed(webhook, headers, body, now_unix).map(|(delivery, _)| delivery)
+}
+
+/// Like `verify`, also reporting which secret authenticated the request: 0 is the current secret, 1 and up the retired ones.
+/// The delivery identity never depends on the secret, so a provider that switches secrets mid-retry still dedupes.
+pub fn verify_keyed(webhook: &Webhook, headers: &[(String, String)], body: &[u8], now_unix: i64) -> Result<(String, usize), Rejection> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     if body.len() > webhook.max_body_bytes || webhook.max_body_bytes > MAX_WEBHOOK_BODY {
         return Err(Rejection::Signature);
@@ -335,8 +361,8 @@ pub fn verify(webhook: &Webhook, headers: &[(String, String)], body: &[u8], now_
             }
             let encoded = value.strip_prefix(prefix.as_str()).ok_or(Rejection::Signature)?;
             let expected = if *base64 { STANDARD.decode(encoded).ok() } else { unhex(encoded) }.ok_or(Rejection::Signature)?;
-            mac(&webhook.secret, &[body]).verify_slice(&expected).map_err(|_| Rejection::Signature)?;
-            Ok(body_digest())
+            let key = webhook.keys().position(|key| mac(key, &[body]).verify_slice(&expected).is_ok()).ok_or(Rejection::Signature)?;
+            Ok((body_digest(), key))
         }
         Signature::Stripe { tolerance } => {
             let value = header(headers, "stripe-signature").ok_or(Rejection::Signature)?;
@@ -355,13 +381,17 @@ pub fn verify(webhook: &Webhook, headers: &[(String, String)], body: &[u8], now_
                 }
             }
             let timestamp = timestamp.ok_or(Rejection::Signature)?;
-            let signed = mac(&webhook.secret, &[timestamp.as_bytes(), b".", body]);
-            // Stripe sends one v1 per active secret during rotation; any match authenticates.
-            if !candidates.iter().filter_map(|c| unhex(c)).any(|expected| signed.clone().verify_slice(&expected).is_ok()) {
-                return Err(Rejection::Signature);
-            }
+            // Stripe sends one v1 per active secret during rotation; any match against any configured secret authenticates.
+            let expected: Vec<Vec<u8>> = candidates.iter().filter_map(|c| unhex(c)).collect();
+            let key = webhook
+                .keys()
+                .position(|key| {
+                    let signed = mac(key, &[timestamp.as_bytes(), b".", body]);
+                    expected.iter().any(|expected| signed.clone().verify_slice(expected).is_ok())
+                })
+                .ok_or(Rejection::Signature)?;
             within(timestamp, tolerance)?;
-            Ok(body_digest())
+            Ok((body_digest(), key))
         }
         Signature::StandardWebhooks { tolerance } => {
             let id = header(headers, "webhook-id").ok_or(Rejection::Signature)?;
@@ -373,17 +403,17 @@ pub fn verify(webhook: &Webhook, headers: &[(String, String)], body: &[u8], now_
             {
                 return Err(Rejection::Signature);
             }
-            let signed = mac(&webhook.secret, &[id.as_bytes(), b".", timestamp.as_bytes(), b".", body]);
-            let matched = value
-                .split(' ')
-                .filter_map(|item| item.strip_prefix("v1,"))
-                .filter_map(|encoded| STANDARD.decode(encoded).ok())
-                .any(|expected| signed.clone().verify_slice(&expected).is_ok());
-            if !matched {
-                return Err(Rejection::Signature);
-            }
+            let expected: Vec<Vec<u8>> =
+                value.split(' ').filter_map(|item| item.strip_prefix("v1,")).filter_map(|encoded| STANDARD.decode(encoded).ok()).collect();
+            let key = webhook
+                .keys()
+                .position(|key| {
+                    let signed = mac(key, &[id.as_bytes(), b".", timestamp.as_bytes(), b".", body]);
+                    expected.iter().any(|expected| signed.clone().verify_slice(expected).is_ok())
+                })
+                .ok_or(Rejection::Signature)?;
             within(timestamp, tolerance)?;
-            Ok(hex(&Sha256::digest(id.as_bytes())))
+            Ok((hex(&Sha256::digest(id.as_bytes())), key))
         }
     }
 }
@@ -427,6 +457,7 @@ mod tests {
             operation: "receive".into(),
             principal: ServicePrincipal { issuer: "i".into(), subject: "svc".into() },
             secret: b"0123456789abcdef-secret".to_vec(),
+            previous_secrets: vec![],
             signature,
             max_body_bytes: 1024,
         }
@@ -755,5 +786,86 @@ mod tests {
         let sig = standard_webhook_signature(&new.secret, id, 1200, changed);
         let signed = headers(&[("webhook-id", id.into()), ("webhook-timestamp", "1200".into()), ("webhook-signature", format!("v1,{sig}"))]);
         assert_eq!(verify(&new, &signed, changed, 1200).unwrap(), expected);
+    }
+
+    // Published vectors, not produced by this crate: they pin the exact byte layout the providers use.
+    #[test]
+    fn github_documented_vector_verifies_and_a_one_byte_change_does_not() {
+        let mut hook = webhook(Signature::HmacSha256 { header: "x-hub-signature-256".into(), prefix: "sha256=".into(), base64: false });
+        // GitHub docs, "Validating webhook deliveries".
+        hook.secret = b"It's a Secret to Everybody".to_vec();
+        let signed = headers(&[("X-Hub-Signature-256", "sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17".into())]);
+        assert!(verify(&hook, &signed, b"Hello, World!", 0).is_ok());
+        assert_eq!(verify(&hook, &signed, b"Hello, World?", 0), Err(Rejection::Signature));
+        assert_eq!(verify(&hook, &headers(&[("X-Hub-Signature-256", "sha1=757107ea".into())]), b"Hello, World!", 0), Err(Rejection::Signature));
+    }
+
+    #[test]
+    fn standard_webhooks_reference_vector_matches_inbound_and_outbound() {
+        use aip_execution::integrations::standard_webhook_signature;
+        // The Standard Webhooks specification's reference test data (standard-webhooks repository, libraries tests).
+        let mut hook = webhook(Signature::StandardWebhooks { tolerance: Duration::from_secs(300) });
+        hook.secret = decode_secret(&hook.signature, "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw").unwrap();
+        let (id, timestamp, body) = ("msg_p5jXN8AQM9LWM0D4loKWxJek", 1614265330, br#"{"test": 2432232314}"#.as_slice());
+        let expected = "g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=";
+        assert_eq!(standard_webhook_signature(&hook.secret, id, timestamp, body), expected, "outbound signer");
+        let signed =
+            headers(&[("webhook-id", id.into()), ("webhook-timestamp", timestamp.to_string()), ("webhook-signature", format!("v1,{expected}"))]);
+        assert!(verify(&hook, &signed, body, timestamp as i64).is_ok(), "inbound verifier");
+        assert_eq!(verify(&hook, &signed, br#"{"test": 2432232315}"#, timestamp as i64), Err(Rejection::Signature));
+    }
+
+    #[test]
+    fn a_retired_secret_still_authenticates_and_reports_which_key_matched() {
+        let mut hook = webhook(Signature::HmacSha256 { header: "x-sig".into(), prefix: "sha256=".into(), base64: false });
+        let (old, new, other) =
+            (b"fixture-webhook-old-key-01".to_vec(), b"fixture-webhook-new-key-02".to_vec(), b"fixture-webhook-else-key3".to_vec());
+        hook.secret = new.clone();
+        hook.previous_secrets = vec![old.clone()];
+        let body = br#"{"event":"fixture"}"#;
+        let with = |key: &[u8]| headers(&[("x-sig", format!("sha256={}", hex(&sign(key, &[body]))))]);
+        assert_eq!(verify_keyed(&hook, &with(&new), body, 0).map(|(_, key)| key), Ok(0));
+        assert_eq!(verify_keyed(&hook, &with(&old), body, 0).map(|(_, key)| key), Ok(1));
+        assert_eq!(verify_keyed(&hook, &with(&other), body, 0), Err(Rejection::Signature));
+        // The job key does not depend on the secret, so a provider that flips secrets mid-retry still dedupes.
+        assert_eq!(verify(&hook, &with(&new), body, 0), verify(&hook, &with(&old), body, 0));
+        // Once the entry is removed the retired secret no longer authenticates.
+        hook.previous_secrets.clear();
+        assert_eq!(verify_keyed(&hook, &with(&old), body, 0), Err(Rejection::Signature));
+    }
+
+    #[test]
+    fn rotation_works_for_stripe_and_standard_webhooks_schemes() {
+        let (old, new) = (b"fixture-webhook-old-key-01".to_vec(), b"fixture-webhook-new-key-02".to_vec());
+        let body = br#"{"event":"fixture"}"#;
+        let mut stripe = webhook(Signature::Stripe { tolerance: Duration::from_secs(300) });
+        stripe.secret = new.clone();
+        stripe.previous_secrets = vec![old.clone()];
+        let only_old = headers(&[("stripe-signature", format!("t=1000,v1={}", hex(&sign(&old, &[b"1000.", body]))))]);
+        assert_eq!(verify_keyed(&stripe, &only_old, body, 1000).map(|(_, key)| key), Ok(1));
+        let mut standard = webhook(Signature::StandardWebhooks { tolerance: Duration::from_secs(300) });
+        standard.secret = new;
+        standard.previous_secrets = vec![old.clone()];
+        let sig = aip_execution::integrations::standard_webhook_signature(&old, "m1", 1000, body);
+        let only_old = headers(&[("webhook-id", "m1".into()), ("webhook-timestamp", "1000".into()), ("webhook-signature", format!("v1,{sig}"))]);
+        assert_eq!(verify_keyed(&standard, &only_old, body, 1000).map(|(_, key)| key), Ok(1));
+    }
+
+    #[test]
+    fn previous_secret_limits_are_enforced_by_validation() {
+        let facts = serde_json::json!({"operations":{}});
+        let check = |previous: Vec<Vec<u8>>| {
+            let mut hook = webhook(Signature::HmacSha256 { header: "x-sig".into(), prefix: String::new(), base64: false });
+            hook.previous_secrets = previous;
+            Triggers { webhooks: vec![hook], ..Default::default() }.validate(&facts, IdWire::SafeNumber, &[])
+        };
+        // The operation fixture is absent, so every outcome is an error; the previous-secret rule must be the one named.
+        let message = |previous| check(previous).err().unwrap_or_default();
+        let rule = "webhook previous secrets";
+        assert!(message(vec![b"short".to_vec()]).starts_with(rule));
+        assert!(message(vec![b"0123456789abcdef-secret".to_vec()]).starts_with(rule), "equal to the current secret");
+        assert!(message(vec![b"fixture-webhook-old-key-01".to_vec(), b"fixture-webhook-old-key-01".to_vec()]).starts_with(rule));
+        assert!(message(vec![vec![1; 16], vec![2; 16], vec![3; 16]]).starts_with(rule), "at most two");
+        assert!(!message(vec![vec![1; 16], vec![2; 16]]).starts_with(rule));
     }
 }

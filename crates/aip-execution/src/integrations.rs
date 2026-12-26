@@ -63,11 +63,17 @@ pub struct WebhookSenderConfig {
     pub name: String,
     /// Raw signing key bytes (a `whsec_` secret already base64-decoded).
     pub secret: Vec<u8>,
+    /// Retired signing keys (at most `MAX_PREVIOUS_WEBHOOK_SECRETS`). While present every delivery carries one `v1,` signature
+    /// per key, newest first, space separated as the Standard Webhooks spec describes, so subscribers that have not yet switched
+    /// to the new secret keep verifying. Remove them once all subscribers use the new secret.
+    pub previous_secrets: Vec<Vec<u8>>,
     pub timeout: Duration,
     pub max_request_bytes: usize,
     /// Test/development-only escape hatch for loopback HTTP subscribers.
     pub allow_loopback: bool,
 }
+
+pub const MAX_PREVIOUS_WEBHOOK_SECRETS: usize = 2;
 
 struct WebhookSender {
     config: WebhookSenderConfig,
@@ -462,6 +468,13 @@ impl Broker {
                 || self.endpoints.contains_key(&sender.name)
                 || self.streams.contains_key(&sender.name)
                 || sender.secret.len() < 16
+                || sender.previous_secrets.len() > MAX_PREVIOUS_WEBHOOK_SECRETS
+                || sender.previous_secrets.iter().any(|old| old.len() < 16)
+                || sender
+                    .previous_secrets
+                    .iter()
+                    .enumerate()
+                    .any(|(i, old)| *old == sender.secret || sender.previous_secrets.iter().skip(i + 1).any(|other| other == old))
                 || sender.timeout.is_zero()
                 || sender.timeout > MAX_TIMEOUT
                 || sender.max_request_bytes == 0
@@ -470,7 +483,14 @@ impl Broker {
                 return Err(Error::InvalidConfiguration);
             }
             let secret = Sha256::digest(&sender.secret).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-            entries.push(serde_json::json!([sender.name, secret, sender.timeout.as_millis(), sender.max_request_bytes, sender.allow_loopback]));
+            let mut entry = serde_json::json!([sender.name, secret, sender.timeout.as_millis(), sender.max_request_bytes, sender.allow_loopback]);
+            // Only when present, so a deployment without rotation keeps its fingerprint.
+            if !sender.previous_secrets.is_empty() {
+                let previous: Vec<String> =
+                    sender.previous_secrets.iter().map(|old| Sha256::digest(old).iter().map(|byte| format!("{byte:02x}")).collect()).collect();
+                entry.as_array_mut().expect("array").push(serde_json::json!(previous));
+            }
+            entries.push(entry);
             let name = sender.name.clone();
             if self.webhooks.insert(name, WebhookSender { config: sender }).is_some() {
                 return Err(Error::InvalidConfiguration);
@@ -537,7 +557,11 @@ impl Broker {
         // Same rules as a configured endpoint, but private networks are never allowed for subscriber URLs.
         let destination = vet_destination(url, &resolved, config.allow_loopback, false).map_err(|_| Error::DestinationRejected)?;
         let timestamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| Error::InvalidConfiguration)?.as_secs();
-        let signature = standard_webhook_signature(&config.secret, id, timestamp, &body);
+        let signature = std::iter::once(&config.secret)
+            .chain(&config.previous_secrets)
+            .map(|key| format!("v1,{}", standard_webhook_signature(key, id, timestamp, &body)))
+            .collect::<Vec<_>>()
+            .join(" ");
         // Building a local client cannot send the signed request.
         let client = pinned_client(&destination, &resolved, config.timeout).map_err(|_| Error::NotSent)?;
         let remaining = remaining_webhook_budget(config.timeout, started.elapsed())?;
@@ -548,7 +572,7 @@ impl Broker {
                 .header(CONTENT_TYPE, "application/json")
                 .header("webhook-id", id_header)
                 .header("webhook-timestamp", timestamp.to_string())
-                .header("webhook-signature", format!("v1,{signature}"))
+                .header("webhook-signature", signature)
                 .body(body),
         )?;
         let response = client.execute(request).await.map_err(dispatch_error)?;

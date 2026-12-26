@@ -115,6 +115,7 @@ async fn trigger_target_operations_cannot_be_enqueued_directly_by_users() {
             operation: "receive".into(),
             principal: ServicePrincipal { issuer: "test".into(), subject: "svc-hooks".into() },
             secret: SECRET.to_vec(),
+            previous_secrets: vec![],
             signature: Signature::HmacSha256 { header: "x-hub-signature-256".into(), prefix: "sha256=".into(), base64: false },
             max_body_bytes: 4096,
         }],

@@ -134,6 +134,11 @@ jobs:
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test event_resume -- --nocapture
           node --test spikes/spike-v6-transport/client/websocket.test.ts spikes/spike-v6-transport/client/jobs.test.ts
           python3 -W error::ResourceWarning -m unittest product.tests.python_sdk_event_ws_test -v
+      - name: HTTP-12 webhook secret rotation, interoperability, counters and subscription deactivation races
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test webhook_rotation --test webhook_lifecycle --test webhook_subscriptions --test outbound_webhook --test triggers
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --lib -- triggers:: metrics::
       - name: Run streaming operations, outbound streams and model calls with Node and Python workers
         if: ${{ !cancelled() }}
         run: |

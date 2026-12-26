@@ -523,6 +523,7 @@ async fn outbound_webhook_rejects_invalid_delivery_id_before_network() {
         .with_webhooks(vec![WebhookSenderConfig {
             name: "subscriber".into(),
             secret: vec![1; 32],
+            previous_secrets: vec![],
             timeout: Duration::from_secs(1),
             max_request_bytes: 1024,
             allow_loopback: true,
@@ -575,6 +576,7 @@ async fn outbound_webhook_distinguishes_not_sent_from_lost_acknowledgement() {
         .with_webhooks(vec![WebhookSenderConfig {
             name: "subscriber".into(),
             secret: vec![1; 32],
+            previous_secrets: vec![],
             timeout: Duration::from_secs(2),
             max_request_bytes: 1024,
             allow_loopback: true,
@@ -652,6 +654,7 @@ async fn webhook_status_receipt_does_not_wait_for_subscriber_body() {
         .with_webhooks(vec![WebhookSenderConfig {
             name: "subscriber".into(),
             secret: vec![7; 32],
+            previous_secrets: vec![],
             timeout: Duration::from_secs(2),
             max_request_bytes: 1024,
             allow_loopback: true,
