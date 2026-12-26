@@ -195,7 +195,7 @@ impl OtlpExporter {
 
                     let d = dropped_bg.swap(0, Ordering::Relaxed);
                     if d > 0 {
-                        eprintln!("{{\"event\":\"otlp_spans_dropped\",\"count\":{d}}}");
+                        crate::log_line!("{{\"event\":\"otlp_spans_dropped\",\"count\":{d}}}");
                     }
                 }
             };

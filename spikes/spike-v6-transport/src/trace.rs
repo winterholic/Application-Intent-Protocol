@@ -34,9 +34,9 @@ fn sink() -> Option<&'static SyncSender<String>> {
                 for line in rx {
                     let dropped = DROPPED.swap(0, Ordering::Relaxed);
                     if dropped > 0 {
-                        eprintln!("{{\"event\":\"request_log_dropped\",\"count\":{dropped}}}");
+                        crate::log_line!("{{\"event\":\"request_log_dropped\",\"count\":{dropped}}}");
                     }
-                    eprintln!("{line}");
+                    crate::log_line!("{line}");
                 }
             })
             .ok()?;

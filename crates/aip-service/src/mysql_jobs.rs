@@ -1010,7 +1010,7 @@ impl MysqlJobs {
                     None => match self.service_grant(&handler.principal).await {
                         Ok(grant) => owner(&grant),
                         Err(code) => {
-                            eprintln!("{}", json!({"event":"message_relay_failed","queue":handler.queue,"code":code}));
+                            spike_v6_transport::log_line!("{}", json!({"event":"message_relay_failed","queue":handler.queue,"code":code}));
                             return Err(code);
                         }
                     },
@@ -1036,7 +1036,7 @@ impl MysqlJobs {
                             continue;
                         }
                         let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
-                        eprintln!("{}", json!({"event":"message_dispatch_failed","queue":handler.queue,"code":code}));
+                        spike_v6_transport::log_line!("{}", json!({"event":"message_dispatch_failed","queue":handler.queue,"code":code}));
                         let _ = self.messages()?.nack(&mut conn, &lease, code).await;
                         return Err(code);
                     }
@@ -1045,7 +1045,7 @@ impl MysqlJobs {
             }
             .await;
             if let Err(code) = route_result {
-                eprintln!("{}", json!({"event":"message_route_failed","queue":handler.queue,"code":code}));
+                spike_v6_transport::log_line!("{}", json!({"event":"message_route_failed","queue":handler.queue,"code":code}));
             }
             spike_v6_transport::relational_jobs::remember_route_failure(&mut first_error, route_result);
         }
@@ -1103,7 +1103,7 @@ impl MysqlJobs {
             let Some(slot) = schedule.due_slot() else { continue };
             let key = spike_v6_transport::triggers::schedule_key(&schedule.name, slot);
             if let Err(code) = self.submit_trigger(&schedule.principal, &schedule.operation, &schedule.input, &key, Trigger::default()).await {
-                eprintln!("{}", json!({"event":"schedule_submit_failed","schedule":schedule.name,"code":code}));
+                spike_v6_transport::log_line!("{}", json!({"event":"schedule_submit_failed","schedule":schedule.name,"code":code}));
                 first_error.get_or_insert(code);
             }
         }
@@ -1146,14 +1146,14 @@ impl MysqlJobs {
                         )
                         .await
                     {
-                        eprintln!("{}", json!({"event":"outbox_dispatch_failed","topic":handler.topic,"code":code}));
+                        spike_v6_transport::log_line!("{}", json!({"event":"outbox_dispatch_failed","topic":handler.topic,"code":code}));
                         return Err(code);
                     }
                 }
                 Ok(())
             }.await;
             if let Err(code) = route_result {
-                eprintln!("{}", json!({"event":"outbox_route_failed","topic":handler.topic,"code":code}));
+                spike_v6_transport::log_line!("{}", json!({"event":"outbox_route_failed","topic":handler.topic,"code":code}));
             }
             spike_v6_transport::relational_jobs::remember_route_failure(&mut first_error, route_result);
         }
@@ -1374,7 +1374,7 @@ impl MysqlJobs {
         };
         let settled = self.settle(&lease, result, retry, after, admitted_public_id.as_deref()).await;
         if let Err(code) = settled {
-            eprintln!("{}", json!({"event":"mysql_job_outcome_rejected","id":lease.run_id.to_string(),"code":code}));
+            spike_v6_transport::log_line!("{}", json!({"event":"mysql_job_outcome_rejected","id":lease.run_id.to_string(),"code":code}));
         }
         if let Some(exporter) = self.otlp.get() {
             // A settlement that could not be confirmed has no decided state; say so with its code rather than claiming the attempt's.
@@ -1394,7 +1394,7 @@ impl MysqlJobs {
                 started,
             ));
         }
-        eprintln!(
+        spike_v6_transport::log_line!(
             "{}",
             json!({"event":"mysql_job_attempt_finished","id":lease.run_id.to_string(),"attempt":lease.attempt,
             "elapsedMs":started.elapsed().as_millis(),"code":code})
@@ -1584,7 +1584,7 @@ impl MysqlJobs {
                     observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Message, self.relay_messages(worker, start)).await
                 };
                 if let Err(code) = result {
-                    eprintln!("{}", json!({"event":"message_relay_failed","code":code}));
+                    spike_v6_transport::log_line!("{}", json!({"event":"message_relay_failed","code":code}));
                 }
                 tokio::time::sleep(OUTBOX_TICK).await;
             }
@@ -1599,7 +1599,7 @@ impl MysqlJobs {
                     observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Outbox, self.relay_outbox(start)).await
                 };
                 if let Err(code) = result {
-                    eprintln!("{}", json!({"event":"outbox_relay_failed","code":code}));
+                    spike_v6_transport::log_line!("{}", json!({"event":"outbox_relay_failed","code":code}));
                 }
                 tokio::time::sleep(OUTBOX_TICK).await;
             }
@@ -1613,7 +1613,7 @@ impl MysqlJobs {
                         .await
                         .is_err()
                 {
-                    eprintln!("{{\"event\":\"schedule_sweep_failed\"}}");
+                    spike_v6_transport::log_line!("{{\"event\":\"schedule_sweep_failed\"}}");
                 }
                 tokio::time::sleep(SCHEDULE_TICK).await;
             }
@@ -1645,7 +1645,7 @@ impl MysqlJobs {
                 })
                 .await;
                 if let Err(code) = sweep {
-                    eprintln!("{}", json!({"event":"mysql_job_gc_failed","code":code}));
+                    spike_v6_transport::log_line!("{}", json!({"event":"mysql_job_gc_failed","code":code}));
                 }
             }
         };
@@ -1654,7 +1654,7 @@ impl MysqlJobs {
                 if self.workflows_declared()
                     && let Err(code) = observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Workflow, self.workflow_sweep()).await
                 {
-                    eprintln!("{}", json!({"event":"workflow_sweep_failed","code":code}));
+                    spike_v6_transport::log_line!("{}", json!({"event":"workflow_sweep_failed","code":code}));
                 }
                 tokio::time::sleep(Duration::from_millis(500)).await;
             }
@@ -1703,16 +1703,16 @@ impl MysqlJobs {
                     }
                     Ok(None) => break,
                     Err(code) => {
-                        eprintln!("{}", json!({"event":"mysql_job_claim_failed","code":code}));
+                        spike_v6_transport::log_line!("{}", json!({"event":"mysql_job_claim_failed","code":code}));
                         break;
                     }
                 }
             }
             tokio::select! {
                 _=tokio::time::sleep(Duration::from_millis(100))=>{},
-                Some(result)=tasks.join_next(),if !tasks.is_empty()=>{if result.is_err(){eprintln!("{{\"event\":\"mysql_job_task_failed\"}}");}},
+                Some(result)=tasks.join_next(),if !tasks.is_empty()=>{if result.is_err(){spike_v6_transport::log_line!("{{\"event\":\"mysql_job_task_failed\"}}");}},
                 _=maintenance_tasks.join_next()=> {
-                    eprintln!("{{\"event\":\"mysql_job_maintenance_task_failed\"}}");
+                    spike_v6_transport::log_line!("{{\"event\":\"mysql_job_maintenance_task_failed\"}}");
                     return;
                 },
             }

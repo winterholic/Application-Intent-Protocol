@@ -547,7 +547,7 @@ where
 
     // From here on the response is an event stream.
     if let Err(error) = crate::realtime::send_sse_headers(&mut crate::trace::HeadTap::new(&mut w.writer, &mut w.trace), w.origin.as_deref()).await {
-        eprintln!("{{\"event\":\"stream_write_failed\",\"transport\":\"sse\",\"kind\":\"{:?}\"}}", error.kind());
+        crate::log_line!("{{\"event\":\"stream_write_failed\",\"transport\":\"sse\",\"kind\":\"{:?}\"}}", error.kind());
         worker.stop().await;
         return;
     }

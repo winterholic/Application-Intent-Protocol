@@ -51,7 +51,7 @@ async fn pass(rt: &Runtime, facts: &Value, wire: IdWire) -> Result<bool> {
         }
     };
     if let Err(code) = &outcome {
-        eprintln!("{}", json!({"event":"workflow_pass_failed","code":code}));
+        crate::log_line!("{}", json!({"event":"workflow_pass_failed","code":code}));
         // The pass rolled back, so the instance is exactly as before. Back off instead of retrying at once.
         if let Ok(tx) = db.transaction().await {
             let _ = tx

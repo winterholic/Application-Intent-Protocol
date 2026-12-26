@@ -698,7 +698,7 @@ async fn fire_schedules(rt: &Runtime, facts: &Value, wire: IdWire, start: usize)
         let Some(slot) = schedule.due_slot() else { continue };
         let key = crate::triggers::schedule_key(&schedule.name, slot);
         if let Err(code) = submit_as_service(rt, facts, wire, &schedule.principal, &schedule.operation, &schedule.input, &key, None).await {
-            eprintln!("{}", json!({"event":"schedule_submit_failed","schedule":schedule.name,"code":code}));
+            crate::log_line!("{}", json!({"event":"schedule_submit_failed","schedule":schedule.name,"code":code}));
             first_error.get_or_insert(code);
         }
     }
@@ -752,14 +752,14 @@ async fn relay_outbox(rt: &Runtime, facts: &Value, wire: IdWire, start: usize) -
                 if let Err(code) =
                     submit_as_service(rt, facts, wire, &handler.principal, &handler.operation, &input, &key, Some((&infra, id, created_us))).await
                 {
-                    eprintln!("{}", json!({"event":"outbox_dispatch_failed","topic":handler.topic,"code":code}));
+                    crate::log_line!("{}", json!({"event":"outbox_dispatch_failed","topic":handler.topic,"code":code}));
                     return Err(code);
                 }
             }
             Ok(())
         }.await;
         if let Err(code) = route_result {
-            eprintln!("{}", json!({"event":"outbox_route_failed","topic":handler.topic,"code":code}));
+            crate::log_line!("{}", json!({"event":"outbox_route_failed","topic":handler.topic,"code":code}));
         }
         crate::relational_jobs::remember_route_failure(&mut first_error, route_result);
     }
@@ -784,7 +784,7 @@ async fn relay_messages(rt: &Runtime, facts: &Value, wire: IdWire, worker: &str,
                     match grant {
                         Ok(grant) => self::owner(&grant),
                         Err(code) => {
-                            eprintln!("{}", json!({"event":"message_relay_failed","queue":handler.queue,"code":code}));
+                            crate::log_line!("{}", json!({"event":"message_relay_failed","queue":handler.queue,"code":code}));
                             return Err(code);
                         }
                     }
@@ -808,7 +808,7 @@ async fn relay_messages(rt: &Runtime, facts: &Value, wire: IdWire, worker: &str,
                     {
                         continue;
                     }
-                    eprintln!("{}", json!({"event":"message_dispatch_failed","queue":handler.queue,"code":code}));
+                    crate::log_line!("{}", json!({"event":"message_dispatch_failed","queue":handler.queue,"code":code}));
                     let db = connect(rt).await?;
                     let _ = store.nack(&*db, &lease, code).await;
                     db.release().await.map_err(db_error)?;
@@ -819,7 +819,7 @@ async fn relay_messages(rt: &Runtime, facts: &Value, wire: IdWire, worker: &str,
         }
         .await;
         if let Err(code) = route_result {
-            eprintln!("{}", json!({"event":"message_route_failed","queue":handler.queue,"code":code}));
+            crate::log_line!("{}", json!({"event":"message_route_failed","queue":handler.queue,"code":code}));
         }
         crate::relational_jobs::remember_route_failure(&mut first_error, route_result);
     }
@@ -1317,7 +1317,7 @@ async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: 
                 .await
                 .is_err()
             {
-                eprintln!("{{\"event\":\"schedule_sweep_failed\"}}");
+                crate::log_line!("{{\"event\":\"schedule_sweep_failed\"}}");
             }
             tokio::time::sleep(SCHEDULE_TICK).await;
         }
@@ -1330,7 +1330,7 @@ async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: 
                 if let Err(code) =
                     observed_maintenance(MaintenanceBackend::Postgres, MaintenanceLane::Outbox, relay_outbox(&rt, &facts, wire, start)).await
                 {
-                    eprintln!("{}", json!({"event":"outbox_relay_failed","code":code}));
+                    crate::log_line!("{}", json!({"event":"outbox_relay_failed","code":code}));
                 }
             }
             tokio::time::sleep(OUTBOX_TICK).await;
@@ -1345,7 +1345,7 @@ async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: 
                     observed_maintenance(MaintenanceBackend::Postgres, MaintenanceLane::Message, relay_messages(&rt, &facts, wire, &worker, start))
                         .await
                 {
-                    eprintln!("{}", json!({"event":"message_relay_failed","code":code}));
+                    crate::log_line!("{}", json!({"event":"message_relay_failed","code":code}));
                 }
             }
             tokio::time::sleep(OUTBOX_TICK).await;
@@ -1378,7 +1378,7 @@ async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: 
                     events_swept = Some(tokio::time::Instant::now());
                 }
             } else {
-                eprintln!("{{\"event\":\"job_gc_failed\"}}");
+                crate::log_line!("{{\"event\":\"job_gc_failed\"}}");
             }
         }
     };
@@ -1388,7 +1388,7 @@ async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: 
                 if let Err(code) =
                     observed_maintenance(MaintenanceBackend::Postgres, MaintenanceLane::Workflow, workflows::sweep(&rt, &facts, wire)).await
                 {
-                    eprintln!("{}", json!({"event":"workflow_sweep_failed","code":code}));
+                    crate::log_line!("{}", json!({"event":"workflow_sweep_failed","code":code}));
                 }
             }
             tokio::time::sleep(Duration::from_millis(500)).await;
@@ -1437,9 +1437,9 @@ pub(crate) async fn supervisor(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire
         }
         tokio::select! {
             _=tokio::time::sleep(Duration::from_millis(100))=>{},
-            Some(result)=tasks.join_next(),if !tasks.is_empty()=> {if result.is_err(){eprintln!("{{\"event\":\"job_task_failed\"}}");}},
+            Some(result)=tasks.join_next(),if !tasks.is_empty()=> {if result.is_err(){crate::log_line!("{{\"event\":\"job_task_failed\"}}");}},
             _=maintenance_tasks.join_next()=> {
-                eprintln!("{{\"event\":\"job_maintenance_task_failed\"}}");
+                crate::log_line!("{{\"event\":\"job_maintenance_task_failed\"}}");
                 return;
             },
         }
@@ -1715,7 +1715,7 @@ async fn settle_stopped_run(
             export_job_span(rt, lease, state, code, started);
             // One line per decided attempt: the run id a caller already holds, the attempt's state and platform code. Never input, output,
             // worker text or a business message, so an operator can correlate a failed run without the log becoming a data store.
-            eprintln!(
+            crate::log_line!(
                 "{}",
                 json!({"event":"job_attempt_finished","id":lease.run_id.to_string(),"attempt":lease.attempt,"state":state,"code":code,
                 "elapsedMs":started.elapsed().as_millis(),"traceId":lease_trace_id(lease)})
@@ -1724,7 +1724,7 @@ async fn settle_stopped_run(
         // The lease still guards the run: it expires and the run is claimed again or failed by the usual recovery.
         None => {
             observe_abandoned_settlement(backend, outcome_unknown.is_some());
-            eprintln!(
+            crate::log_line!(
                 "{{\"event\":\"job_settlement_abandoned\",\"id\":\"{}\",\"epoch\":{},\"traceId\":\"{}\",\"step\":\"{last_failure}\"}}",
                 lease.run_id,
                 lease.epoch,
@@ -1927,7 +1927,7 @@ async fn settle_attempt(
         match updated {
             Ok(true) => {}
             Ok(false) => {
-                eprintln!(
+                crate::log_line!(
                     "{{\"event\":\"job_cancel_update_rejected\",\"id\":\"{}\",\"epoch\":{},\"traceId\":\"{}\"}}",
                     lease.run_id,
                     lease.epoch,
@@ -2047,7 +2047,7 @@ async fn settle_attempt(
                 Ok(None) => json!({"missing":true}),
                 Err(_) => json!({"unavailable":true}),
             };
-            eprintln!(
+            crate::log_line!(
                 "{}",
                 json!({"event":"job_outcome_update_rejected","id":lease.run_id.to_string(),"epoch":lease.epoch,"desiredState":job_state,"code":job_code,"lifecycle":lifecycle})
             );
@@ -2058,7 +2058,7 @@ async fn settle_attempt(
     }
     *attempted_outcome = Some(OutcomeExpectation::new(job_state, job_code, expected_output.clone()));
     if !settlement_acknowledged(tx.commit(), SETTLE_COMMIT_ACK_TIMEOUT).await {
-        eprintln!(
+        crate::log_line!(
             "{{\"event\":\"job_outcome_commit_unknown\",\"id\":\"{}\",\"epoch\":{},\"traceId\":\"{}\"}}",
             lease.run_id,
             lease.epoch,

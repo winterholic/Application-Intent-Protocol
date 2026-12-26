@@ -404,7 +404,7 @@ async fn run_provider(
                 Ok(connected) => connection = Some(connected),
                 Err(_) => {
                     retry_ms = retry_ms.saturating_mul(2).min(30_000);
-                    eprintln!("aip broker provider reconnect failed; provider={provider_name} retry_in_ms={retry_ms}");
+                    spike_v6_transport::log_line!("aip broker provider reconnect failed; provider={provider_name} retry_in_ms={retry_ms}");
                     continue;
                 }
             }
@@ -436,7 +436,7 @@ async fn run_provider(
             Err(error) => {
                 connection.take();
                 retry_ms = retry_ms.saturating_mul(2).min(30_000);
-                eprintln!("aip broker provider disconnected; provider={provider_name} reason={error:?} retry_in_ms={retry_ms}");
+                spike_v6_transport::log_line!("aip broker provider disconnected; provider={provider_name} reason={error:?} retry_in_ms={retry_ms}");
             }
         }
     }

@@ -325,7 +325,7 @@ pub(crate) async fn control(rt: &Runtime, facts: &Value, wire: IdWire, session: 
             let cleanup =
                 multipart_abort_with_ledger(rt, &ledger, &owner, &store, &json!({"id":response["id"],"uploadId":response["uploadId"]})).await;
             if cleanup["ok"] != true {
-                eprintln!("{}", json!({"event":"object_multipart_postflight_cleanup_failed","code":cleanup["code"]}));
+                crate::log_line!("{}", json!({"event":"object_multipart_postflight_cleanup_failed","code":cleanup["code"]}));
             }
         }
         return failure(code);
@@ -453,7 +453,7 @@ async fn multipart_start_with_ledger(rt: &Runtime, ledger: &ObjectLedger, owner:
             // succeeded but recording failed, compensate the known receipt.
             if let Some(upload) = created {
                 if !matches!(store.abort_multipart(&upload).await, Ok(()) | Err(ObjectError::NotFound)) {
-                    eprintln!("{}", json!({"event":"object_multipart_start_compensation_failed","code":code}));
+                    crate::log_line!("{}", json!({"event":"object_multipart_start_compensation_failed","code":code}));
                 }
             }
             failure(code)
@@ -671,18 +671,18 @@ pub(crate) async fn reconcile_loop(rt: Arc<Runtime>) {
     loop {
         tokio::time::sleep(rt.infrastructure.object_reconcile_interval).await;
         if let Err(code) = reconcile_once(&rt).await {
-            eprintln!("{}", json!({"event":"object_reconcile_failed","code":code}));
+            crate::log_line!("{}", json!({"event":"object_reconcile_failed","code":code}));
         }
         if rt.infrastructure.object_scan.is_some() {
             match scan_once(&rt).await {
-                Ok(tick) if tick.pages > 0 => eprintln!(
+                Ok(tick) if tick.pages > 0 => crate::log_line!(
                     "{}",
                     json!({"event":"object_scan","pages":tick.pages,"ownersCompleted":tick.owners_completed,"ownersFailed":tick.owners_failed,
                            "adopted":tick.rows.adopted,"unchanged":tick.rows.unchanged,"skippedMultipart":tick.rows.skipped_multipart,
                            "skippedFenced":tick.rows.skipped_fenced,"skippedKeys":tick.skipped_keys})
                 ),
                 Ok(_) => {}
-                Err(code) => eprintln!("{}", json!({"event":"object_scan_failed","code":code})),
+                Err(code) => crate::log_line!("{}", json!({"event":"object_scan_failed","code":code})),
             }
         }
     }

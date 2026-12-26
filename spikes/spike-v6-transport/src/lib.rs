@@ -5,6 +5,16 @@
 //! POST /session {}                    → 서버가 검증한 principal과 남은 수명. 토큰 발급은 하지 않는다.
 //! actor는 `authorization: Bearer <서명 토큰>`에서만 온다(V8, auth.rs). 토큰이 없으면 익명, 있는데 틀리면 거부.
 //! `x-spike-drop-response: 1`이면 커밋 뒤 응답 없이 연결을 끊는다(시험용).
+/// One structured log line on stderr that can never take the service down. `eprintln!` panics when stderr is a closed pipe
+/// (a log shipper that exited, a supervisor that dropped the read end), and a panic in a job settle path or in the task
+/// supervisor then stops the whole server. A log line that cannot be written is dropped.
+#[macro_export]
+macro_rules! log_line {
+    ($($arg:tt)*) => {{
+        use ::std::io::Write as _;
+        let _ = ::std::writeln!(::std::io::stderr(), $($arg)*);
+    }};
+}
 pub mod admission;
 static PROTOCOL_VERSION: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
 
@@ -2599,7 +2609,7 @@ async fn serve_request(
         };
         if sse {
             if let Err(error) = realtime::send_sse_headers(&mut trace::HeadTap::new(&mut w.writer, &mut w.trace), w.origin.as_deref()).await {
-                eprintln!("{{\"event\":\"realtime_write_failed\",\"transport\":\"sse\",\"kind\":\"{:?}\"}}", error.kind());
+                crate::log_line!("{{\"event\":\"realtime_write_failed\",\"transport\":\"sse\",\"kind\":\"{:?}\"}}", error.kind());
                 return;
             }
             let (Some(token), Some(admitted)) = (token, session) else { return };

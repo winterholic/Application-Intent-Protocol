@@ -64,7 +64,7 @@ impl MysqlJobs {
                 Ok(worked)
             }
             Err(code) => {
-                eprintln!("{}", json!({"event":"workflow_pass_failed","code":code}));
+                spike_v6_transport::log_line!("{}", json!({"event":"workflow_pass_failed","code":code}));
                 // The pass rolled back, so the instance is exactly as before. Back off instead of retrying at once.
                 let _ = fenced.rollback().await;
                 if let (Some(run_id), Ok(mut conn)) = (run_id, self.driver.get_conn_with_timeout().await) {
