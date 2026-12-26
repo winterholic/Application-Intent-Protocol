@@ -1,4 +1,5 @@
 import {dbUrl, seedNativePostOrders} from './harness.mjs';
+import {requireCurrentCliBinary} from './cli-env.mjs';
 import {stopOwnedProcess} from './mail-fixture.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
@@ -13,7 +14,7 @@ import {spawn, spawnSync} from 'node:child_process';
 
 const track = resolve(new URL('..', import.meta.url).pathname);
 const root = resolve(track, '../..');
-const binary = process.env.AIP_BINARY || join(root, 'target/debug/aip');
+const binary = requireCurrentCliBinary();
 const file = join(track, 'app.aip');
 const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 

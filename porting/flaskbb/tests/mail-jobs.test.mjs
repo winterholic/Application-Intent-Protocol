@@ -9,6 +9,7 @@ import {createInterface} from 'node:readline';
 import {pathToFileURL} from 'node:url';
 import {spawn, spawnSync} from 'node:child_process';
 import {GROUPS_SQL, dbUrl, startFixture} from './harness.mjs';
+import {requireCurrentCliBinary} from './cli-env.mjs';
 import {mailpitUrl, reserveRefusedPort, startMailpitProxy, stopOwnedProcess} from './mail-fixture.mjs';
 
 // 7.5.3 F14: account mail jobs through `aip service serve` with the real worker
@@ -16,7 +17,7 @@ import {mailpitUrl, reserveRefusedPort, startMailpitProxy, stopOwnedProcess} fro
 // outbound HTTP broker endpoint `mail`, pointed at an isolated Mailpit.
 const track = resolve(new URL('..', import.meta.url).pathname);
 const root = resolve(track, '../..');
-const binary = process.env.AIP_BINARY || join(root, 'target/debug/aip');
+const binary = requireCurrentCliBinary();
 const file = join(track, 'app.aip');
 const mailpit = mailpitUrl();
 const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');

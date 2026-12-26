@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {spawnSync} from 'node:child_process';
+import {requireCurrentCliBinary} from './cli-env.mjs';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -8,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 const track = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const root = resolve(track, '../..');
 const definition = resolve(track, 'app.aip');
-const binary = resolve(root, 'target/debug/aip');
+const binary = requireCurrentCliBinary();
 
 test('FlaskBB port contract parses and retains the full source workflow denominator', () => {
   const checked = spawnSync(binary, ['service', 'check', definition], {encoding: 'utf8'});

@@ -1,5 +1,9 @@
 # FlaskBB 전체 포팅 상태
 
+## 2026-12-26 forum topic pagination·테스트 바이너리 가드 이식 — 로컬 단위 검증
+
+중단됐던 로컬 작업(2026-11-01)에서 두 가지를 현재 main에 이식했다. (1) `/forum/<id>?page=N`이 원본 `paginate()`의 10건 기본 페이지 의미를 따라 AIP `Topic` read에 `limit=11`(다음 페이지 판정용)과 `(N-1)*10` offset을 전달하고 이전/다음 링크를 렌더링한다. 페이지가 1 미만이거나 정수가 아니면 400이고, `Topic` read 예산(offset 2000)을 넘는 페이지(202 이상)는 AIP 호출 없이 404이며, 마지막 페이지 뒤는 404다. 다른 list read의 offset paging은 계속 open이다. (2) 모든 `app.aip` 파싱 스위트가 `AIP_BINARY`를 필수로 요구한다(`tests/cli-env.mjs`). 오래된 `target/debug/aip`로 조용히 대체되지 않으며 worker-jobs-linux 잡 환경에 `AIP_BINARY`를 지정했다. 실DB와 원본 서버 E2E는 이번 이식에서 실행하지 않았다.
+
 ## 2026-11-17 PR #11 predicate latest 교정 — 기존 exists 비교 형태
 
 Run `44046989694` / job `133915030158`(HEAD `22a1726d`)에서 ORM 13건과 source stale 5필드 보존 JSON은 성공했으나 HTTP fixture-init이 `topicMoveForumKeepsProjection`의 predicate 내부 `latest` 때문에 `DEF.UNSUPPORTED_EFFECT`로 중단됐다. 기존 바이너리 `target/debug/aip service check porting/flaskbb/app.aip`가 로컬에서 같은 오류(line 51)를 재현했다.

@@ -11,12 +11,13 @@ import {once} from 'node:events';
 import {createInterface} from 'node:readline';
 import {pathToFileURL} from 'node:url';
 import {spawn, spawnSync} from 'node:child_process';
+import {requireCurrentCliBinary} from './cli-env.mjs';
 
 const track = resolve(new URL('..', import.meta.url).pathname);
 export const root = resolve(track, '../..');
-export const binary = process.env.AIP_BINARY || join(root, 'target/debug/aip');
 export const definition = join(track, 'app.aip');
 export const dbUrl = requireTestDatabase().raw;
+export const binary = requireCurrentCliBinary();
 if (process.env.AIP_FLASKBB_TEST_DATABASE_URL && process.env.AIP_FLASKBB_TEST_DATABASE_URL !== dbUrl) {
   throw new Error('AIP_FLASKBB_TEST_DATABASE_URL must match AIP_TEST_DATABASE_URL');
 }
