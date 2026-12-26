@@ -96,3 +96,14 @@ async fn a_restricted_acl_user_runs_every_driver_command_and_fails_closed_outsid
         let _: i64 = redis::cmd("DEL").arg(key).query_async(&mut root).await.unwrap();
     }
 }
+
+/// TLS Redis (`rediss://`) is not a supported transport of this build: the `redis` dependency is compiled without a TLS feature, so
+/// the URI is refused at configuration time instead of connecting in plaintext or skipping certificate checks. Enabling it is a
+/// dependency and support-claim decision (memo in the RT-12 follow-up evidence), not something this test grants.
+#[tokio::test]
+async fn a_rediss_uri_is_refused_instead_of_downgrading_to_plaintext() {
+    let refused = RedisDriverCapability::connect("rediss://:pw@127.0.0.1:1/", vec!["rtacl:".into()], Duration::from_millis(500)).await;
+    assert_eq!(refused.err().map(|e| e.code), Some("WIRE.ADAPTER_UNAVAILABLE"));
+    let direct = redis::Client::open("rediss://:pw@127.0.0.1:1/");
+    assert!(direct.is_err(), "the client itself must refuse TLS here, so no later code path can connect without verification");
+}
