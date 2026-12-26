@@ -198,3 +198,8 @@ jobs:
           cargo test -p aip-service --features mysql --lib --locked
           mysql_jobs::mysql_job_stores_tests::mysql_bucket_file_policy_refuses_forged_and_unsafe_files_for_clients_and_jobs
           -- --ignored --exact --nocapture
+      - name: Verify MySQL user OAuth links are per principal, single use, refreshed once and revoked on unlink (HTTP-06)
+        run: >-
+          cargo test -p aip-service --features mysql --lib --locked
+          mysql_jobs::mysql_job_stores_tests::mysql_user_oauth_links_are_per_principal_single_use_and_refreshed_once
+          -- --ignored --exact --nocapture

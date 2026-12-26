@@ -30,6 +30,10 @@ export type EventPage = DeepReadonly<{
 }>;
 export type JobEvent = DeepReadonly<{ cursor: string; payload: unknown }>;
 export type EventWatchOptions = { readonly after?: string; readonly signal?: AbortSignal; readonly intervalMs?: number };
+/** A principal's own link to an external OAuth provider (HTTP-06). Never carries a token. */
+export type OAuthLink = DeepReadonly<{ provider: string; scopes: readonly string[]; expiresAt: number; needsReauthorization: boolean }>;
+export type OAuthBegin = DeepReadonly<{ authorizeUrl: string; expiresInSeconds: number }>;
+export type OAuthUnlink = DeepReadonly<{ unlinked: boolean; revoked: boolean | null }>;
 export type FileMetadata = DeepReadonly<{ id: string; bucket: string; name: string; mediaType: string; size: number }>;
 export type RetrievedFile = DeepReadonly<{ id: string; bucket: string; name: string; mediaType: string; size: number; bytes: Uint8Array }>;
 type JobRun = { id: string; state?: JobStatus; status?: JobStatus; operation: string; attempt: number; error?: string | null; rejection?: { appCode: string; message: string } };
@@ -158,6 +162,30 @@ function validJobId(value: unknown): value is string {
 
 function validEventStream(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z][A-Za-z0-9_.-]{0,127}$/.exec(value)?.[0] === value;
+}
+
+function validOAuthProvider(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value);
+}
+
+/** `state` is 32 random bytes in unpadded base64url. */
+function validOAuthState(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{43}$/.test(value);
+}
+
+function validOAuthCode(value: unknown): value is string {
+  return typeof value === "string" && /^[\x21-\x7e]{1,2048}$/.test(value);
+}
+
+function oauthLink(value: unknown, response: Record<string, unknown>, expectedProvider?: string): OAuthLink {
+  const link = value as Record<string, unknown> | null;
+  if (!link || typeof link !== "object" || Array.isArray(link) || Object.keys(link).sort().join() !== "expiresAt,needsReauthorization,provider,scopes"
+    || !validOAuthProvider(link.provider) || (expectedProvider !== undefined && link.provider !== expectedProvider)
+    || !Number.isSafeInteger(link.expiresAt) || typeof link.needsReauthorization !== "boolean"
+    || !Array.isArray(link.scopes) || link.scopes.length > 32 || !link.scopes.every(scope => typeof scope === "string" && scope.length <= 128)) {
+    throw failure("CLIENT.PROTOCOL_ERROR", "OAuth 연결 응답이 잘못되었습니다", response);
+  }
+  return deepFreeze(link) as OAuthLink;
 }
 
 function validEventCursor(value: unknown): value is string {
@@ -510,6 +538,43 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       return deepFreeze(output) as JobResult<O, K>;
     },
     events: { read: (stream: string, options?: { readonly after?: string; readonly limit?: number }) => readEvents(stream, options), head: (stream: string) => eventsHead(stream), watch: watchEvents },
+    /** User OAuth (HTTP-06): the signed-in principal links its own account at a provider the operator configured. `begin` returns the
+     * provider page to open in the user's browser; the redirect URI is the operator's, and the page that receives it calls `complete`
+     * with the `state` and `code` it was given, in the same signed-in session. Jobs of this principal then call integrations that
+     * name the provider with this user's token; no token ever reaches the client or the job. */
+    oauth: {
+      async begin(provider: string): Promise<OAuthBegin> {
+        if (!validOAuthProvider(provider)) throw error("WIRE.BAD_VALUE", "OAuth provider 이름이 잘못되었습니다");
+        const response = await send<Record<string, unknown>>("/oauth/begin", { provider });
+        const url = receiptData(response, "authorizeUrl");
+        const ttl = receiptData(response, "expiresInSeconds");
+        if (typeof url !== "string" || !/^https?:\/\/[^\s]+$/.test(url) || url.length > 4096 || !Number.isSafeInteger(ttl) || (ttl as number) <= 0) {
+          throw failure("CLIENT.PROTOCOL_ERROR", "OAuth begin 응답이 잘못되었습니다", response);
+        }
+        return deepFreeze({ authorizeUrl: url, expiresInSeconds: ttl as number });
+      },
+      async complete(state: string, code: string): Promise<OAuthLink> {
+        if (!validOAuthState(state) || !validOAuthCode(code)) throw error("WIRE.BAD_VALUE", "OAuth state 또는 code 형식이 잘못되었습니다");
+        const response = await send<Record<string, unknown>>("/oauth/complete", { state, code });
+        return oauthLink(receiptData(response, "link"), response);
+      },
+      async status(provider: string): Promise<OAuthLink | null> {
+        if (!validOAuthProvider(provider)) throw error("WIRE.BAD_VALUE", "OAuth provider 이름이 잘못되었습니다");
+        const response = await send<Record<string, unknown>>("/oauth/status", { provider });
+        const link = receiptData(response, "link");
+        return link === null ? null : oauthLink(link, response, provider);
+      },
+      async unlink(provider: string): Promise<OAuthUnlink> {
+        if (!validOAuthProvider(provider)) throw error("WIRE.BAD_VALUE", "OAuth provider 이름이 잘못되었습니다");
+        const response = await send<Record<string, unknown>>("/oauth/unlink", { provider });
+        const unlinked = receiptData(response, "unlinked");
+        const revoked = receiptData(response, "revoked");
+        if (typeof unlinked !== "boolean" || (revoked !== null && typeof revoked !== "boolean")) {
+          throw failure("CLIENT.PROTOCOL_ERROR", "OAuth unlink 응답이 잘못되었습니다", response);
+        }
+        return deepFreeze({ unlinked, revoked: revoked as boolean | null });
+      },
+    },
     files: {
       async put(bucket: string, name: string, bytes: Uint8Array, mediaType: string): Promise<FileMetadata> {
         if (!validFileComponent(bucket) || !validFileComponent(name) || !validContentType(mediaType)) {

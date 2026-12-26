@@ -650,6 +650,268 @@ async fn mysql_bucket_file_policy_refuses_forged_and_unsafe_files_for_clients_an
     fixture.finish("file_policy").await;
 }
 
+/// Loopback OAuth provider on blocking threads: single-use codes, rotating refresh tokens, a counter per grant type.
+mod oauth_idp {
+    use serde_json::{Value, json};
+    use std::{
+        collections::HashMap,
+        io::{Read, Write},
+        net::TcpListener,
+        sync::{Arc, Mutex},
+    };
+
+    #[derive(Default)]
+    pub struct State {
+        pub next: u32,
+        pub codes: HashMap<String, (String, bool)>,
+        pub current: HashMap<String, (String, String)>,
+        pub refreshes: usize,
+        pub exchanges: usize,
+        pub revoked: Vec<String>,
+        pub down: bool,
+        pub reject_refresh: bool,
+        pub access_ttl: i64,
+    }
+
+    fn form(body: &str) -> HashMap<String, String> {
+        url::form_urlencoded::parse(body.as_bytes()).map(|(k, v)| (k.into_owned(), v.into_owned())).collect()
+    }
+
+    fn reply(status: &str, body: Value) -> String {
+        let body = body.to_string();
+        format!("HTTP/1.1 {status}\r\ncontent-type: application/json\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}", body.len())
+    }
+
+    pub fn start(state: Arc<Mutex<State>>) -> std::net::SocketAddr {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let state = state.clone();
+                std::thread::spawn(move || {
+                    let (mut data, mut chunk) = (Vec::new(), [0u8; 4096]);
+                    let (head, body) = loop {
+                        let n = stream.read(&mut chunk).unwrap_or(0);
+                        if n == 0 {
+                            return;
+                        }
+                        data.extend_from_slice(&chunk[..n]);
+                        if let Some(at) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+                            let head = String::from_utf8_lossy(&data[..at]).to_string();
+                            let length: usize = head
+                                .to_ascii_lowercase()
+                                .split("content-length:")
+                                .nth(1)
+                                .and_then(|rest| rest.split("\r\n").next())
+                                .and_then(|value| value.trim().parse().ok())
+                                .unwrap_or(0);
+                            if data.len() >= at + 4 + length {
+                                break (head, String::from_utf8_lossy(&data[at + 4..at + 4 + length]).to_string());
+                            }
+                        }
+                    };
+                    let path = head.lines().next().unwrap_or("").split(' ').nth(1).unwrap_or("").to_owned();
+                    let mut st = state.lock().unwrap();
+                    let fields = form(&body);
+                    let out = if path == "/api" {
+                        let bearer = head
+                            .lines()
+                            .find_map(|l| l.to_ascii_lowercase().starts_with("authorization: bearer ").then(|| l[22..].to_owned()))
+                            .unwrap_or_default();
+                        match st.current.iter().find(|(_, (access, _))| *access == bearer) {
+                            Some((user, _)) => reply("200 OK", json!({"user":user})),
+                            None => reply("401 Unauthorized", json!({})),
+                        }
+                    } else if st.down {
+                        reply("503 Service Unavailable", json!({}))
+                    } else if path == "/revoke" {
+                        st.revoked.push(fields.get("token").cloned().unwrap_or_default());
+                        reply("200 OK", json!({}))
+                    } else {
+                        let grant = fields.get("grant_type").cloned().unwrap_or_default();
+                        let user = if grant == "authorization_code" {
+                            st.exchanges += 1;
+                            let code = fields.get("code").cloned().unwrap_or_default();
+                            match st.codes.get_mut(&code) {
+                                Some((user, used)) if !*used && fields.contains_key("code_verifier") => {
+                                    *used = true;
+                                    Some(user.clone())
+                                }
+                                _ => None,
+                            }
+                        } else {
+                            st.refreshes += 1;
+                            let presented = fields.get("refresh_token").cloned().unwrap_or_default();
+                            st.current
+                                .iter()
+                                .find(|(_, (_, refresh))| *refresh == presented)
+                                .map(|(user, _)| user.clone())
+                                .filter(|_| !st.reject_refresh)
+                        };
+                        match user {
+                            None => reply("400 Bad Request", json!({"error":"invalid_grant"})),
+                            Some(user) => {
+                                st.next += 1;
+                                let (access, refresh) = (format!("at-{user}-{}", st.next), format!("rt-{user}-{}", st.next));
+                                st.current.insert(user, (access.clone(), refresh.clone()));
+                                reply(
+                                    "200 OK",
+                                    json!({"access_token":access,"token_type":"Bearer","expires_in":st.access_ttl,"refresh_token":refresh}),
+                                )
+                            }
+                        }
+                    };
+                    drop(st);
+                    let _ = stream.write_all(out.as_bytes());
+                });
+            }
+        });
+        address
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires a run-owned MySQL 8.4 fixture; HTTP-06 user OAuth links, refresh and revocation on the MySQL store"]
+async fn mysql_user_oauth_links_are_per_principal_single_use_and_refreshed_once() {
+    use aip_execution::user_oauth::{ProviderConfig, UserOAuth};
+    let idp_state = Arc::new(std::sync::Mutex::new(oauth_idp::State { access_ttl: 3600, ..Default::default() }));
+    let idp = oauth_idp::start(idp_state.clone());
+    let base = format!("http://127.0.0.1:{}", idp.port());
+    let provider = ProviderConfig {
+        name: "acme".into(),
+        authorize_url: "http://127.0.0.1:9/authorize".into(),
+        token_url: format!("{base}/token"),
+        token_resolved: vec![idp],
+        revoke_url: Some(format!("{base}/revoke")),
+        revoke_resolved: vec![idp],
+        client_id: "aip-client".into(),
+        client_secret: "client-secret-value".into(),
+        scopes: vec!["read".into()],
+        redirect_uri: "http://127.0.0.1:9/callback".into(),
+        basic_auth: true,
+        allow_loopback: true,
+        allow_private_networks: false,
+        timeout: std::time::Duration::from_secs(3),
+        flow_ttl: std::time::Duration::from_secs(120),
+    };
+    let key = aip_crypto::cell::DataKey::new("user-oauth", 1, [3u8; 32]).unwrap();
+    let service = Arc::new(UserOAuth::new(vec![provider], key, "aip_t_user_oauth").unwrap());
+    let configured = service.clone();
+    let fixture = Fixture::start_full("user_oauth", "files.docs", "", false, |infra| infra.user_oauth = Some(configured)).await;
+    let meta = fixture.meta.clone();
+    let run = |sql: String| {
+        let driver = fixture.driver.clone();
+        async move { driver.pool().get_conn().await.unwrap().query_drop(sql).await.unwrap() }
+    };
+    let first = |sql: String| {
+        let driver = fixture.driver.clone();
+        async move { driver.pool().get_conn().await.unwrap().query_first::<String, _>(sql).await.unwrap().unwrap() }
+    };
+    service.install_store(Arc::new(aip_migrate::mysql_user_oauth::MysqlUserOAuthStore::new(fixture.driver.clone(), &meta).unwrap()));
+    run(format!(
+        "INSERT INTO `{meta}`.aip_principals(issuer,subject,actor_id) VALUES('https://test.example','user-2',1),('https://test.example','user-3',1)"
+    ))
+    .await;
+    let principal = |n: i64| DurablePrincipal { subject: format!("user-{n}"), ..grant(1) };
+    let call = |who: i64, path: &'static str, body: Value| {
+        let runtime = fixture.runtime.clone();
+        async move { runtime.handle(path, &body, &principal(who)).await }
+    };
+    let browser = |url: &str, user: &str| {
+        let q: std::collections::HashMap<String, String> =
+            url::Url::parse(url).unwrap().query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
+        assert_eq!((q["client_id"].as_str(), q["code_challenge_method"].as_str()), ("aip-client", "S256"));
+        let mut st = idp_state.lock().unwrap();
+        st.next += 1;
+        let code = format!("code-{user}-{}", st.next);
+        st.codes.insert(code.clone(), (user.to_owned(), false));
+        (code, q["state"].clone())
+    };
+    let link = |who: i64| {
+        let (runtime, idp_state) = (fixture.runtime.clone(), idp_state.clone());
+        let browser = &browser;
+        async move {
+            let begun = runtime.handle("/oauth/begin", &json!({"provider":"acme"}), &principal(who)).await;
+            assert_eq!(begun["ok"], true, "{begun}");
+            let (code, state) = browser(begun["authorizeUrl"].as_str().unwrap(), &format!("u{who}"));
+            let done = runtime.handle("/oauth/complete", &json!({"state":state,"code":code}), &principal(who)).await;
+            let _ = &idp_state;
+            (done, code, state)
+        }
+    };
+
+    // Two principals link concurrently.
+    let ((done_1, code_1, state_1), (done_2, _, _)) = tokio::join!(link(1), link(2));
+    assert_eq!((done_1["ok"].as_bool(), done_2["ok"].as_bool()), (Some(true), Some(true)), "{done_1} {done_2}");
+    let stored = first(format!("SELECT GROUP_CONCAT(CONCAT_WS('|',access_token,refresh_token)) FROM `{meta}`.aip_oauth_links")).await;
+    assert!(!stored.contains("at-u") && !stored.contains("rt-u"), "tokens are stored sealed: {stored}");
+    assert_eq!(fixture.count(format!("SELECT COUNT(*) FROM `{meta}`.aip_oauth_flows")).await, 0, "consumed states leave nothing");
+
+    // Replay, foreign principal, malformed.
+    let exchanges = idp_state.lock().unwrap().exchanges;
+    assert_eq!(call(1, "/oauth/complete", json!({"state":state_1,"code":code_1})).await["code"], "WIRE.OAUTH_STATE_INVALID");
+    let begun = call(1, "/oauth/begin", json!({"provider":"acme"})).await;
+    let (code, state) = browser(begun["authorizeUrl"].as_str().unwrap(), "u1");
+    assert_eq!(call(3, "/oauth/complete", json!({"state":state,"code":"stolen"})).await["code"], "WIRE.OAUTH_STATE_INVALID");
+    assert_eq!(call(1, "/oauth/complete", json!({"state":"short","code":"x"})).await["code"], "WIRE.OAUTH_STATE_INVALID");
+    assert_eq!(call(1, "/oauth/complete", json!({"state":state})).await["code"], "WIRE.BAD_REQUEST");
+    assert_eq!(idp_state.lock().unwrap().exchanges, exchanges, "no refused callback reached the provider");
+    assert_eq!(call(1, "/oauth/complete", json!({"state":state,"code":code})).await["ok"], true, "the owner's flow survived the foreign attempt");
+    // An expired flow is refused.
+    let begun = call(2, "/oauth/begin", json!({"provider":"acme"})).await;
+    let (code, state) = browser(begun["authorizeUrl"].as_str().unwrap(), "u2");
+    run(format!("UPDATE `{meta}`.aip_oauth_flows SET expires_at=expires_at-100000")).await;
+    assert_eq!(call(2, "/oauth/complete", json!({"state":state,"code":code})).await["code"], "WIRE.OAUTH_STATE_INVALID");
+    // Pending cap.
+    let mut last = Value::Null;
+    for _ in 0..12 {
+        last = call(3, "/oauth/begin", json!({"provider":"acme"})).await;
+    }
+    assert_eq!(last["code"], "WIRE.QUOTA_EXCEEDED", "{last}");
+
+    // Refresh: both expire; eight concurrent bearers for user 1 cost one refresh, user 2's link is untouched.
+    run(format!("UPDATE `{meta}`.aip_oauth_links SET expires_at=UNIX_TIMESTAMP()+5")).await;
+    let owner_1 = owner(&principal(1));
+    let bearers: Vec<_> = (0..8)
+        .map(|_| {
+            let (service, owner_1) = (service.clone(), owner_1.clone());
+            tokio::spawn(async move { service.bearer(&owner_1, "acme").await })
+        })
+        .collect();
+    for bearer in bearers {
+        assert!(bearer.await.unwrap().unwrap().starts_with("Bearer at-u1-"));
+    }
+    assert_eq!(idp_state.lock().unwrap().refreshes, 1, "one refresh for eight concurrent callers");
+    // Outage keeps the stored row identical; a refused refresh requires re-authorization and does not touch the other user.
+    let snapshot = |who: &str| {
+        let sql =
+            format!("SELECT CONCAT_WS('|',access_token,refresh_token,expires_at,needs_reauth) FROM `{meta}`.aip_oauth_links WHERE owner='{who}'");
+        first(sql)
+    };
+    let owner_2 = owner(&principal(2));
+    let before = snapshot(&owner_2).await;
+    idp_state.lock().unwrap().down = true;
+    assert!(service.bearer(&owner_2, "acme").await.is_err());
+    idp_state.lock().unwrap().down = false;
+    assert_eq!(snapshot(&owner_2).await, before, "an outage changes nothing");
+    idp_state.lock().unwrap().reject_refresh = true;
+    assert_eq!(service.bearer(&owner_2, "acme").await, Err(aip_execution::user_oauth::Error::ReauthRequired));
+    let status = call(2, "/oauth/status", json!({"provider":"acme"})).await;
+    assert_eq!(status["link"]["needsReauthorization"], true, "{status}");
+    idp_state.lock().unwrap().reject_refresh = false;
+    assert!(service.bearer(&owner_1, "acme").await.is_ok(), "user 1 is unaffected");
+
+    // Unlink revokes at the provider and deletes locally.
+    let refresh_1 = idp_state.lock().unwrap().current["u1"].1.clone();
+    let unlinked = call(1, "/oauth/unlink", json!({"provider":"acme"})).await;
+    assert_eq!((unlinked["unlinked"].as_bool(), unlinked["revoked"].as_bool()), (Some(true), Some(true)), "{unlinked}");
+    assert_eq!(idp_state.lock().unwrap().revoked, vec![refresh_1]);
+    assert_eq!(service.bearer(&owner_1, "acme").await, Err(aip_execution::user_oauth::Error::NotLinked));
+    assert_eq!(fixture.count(format!("SELECT COUNT(*) FROM `{meta}`.aip_oauth_links")).await, 1);
+    fixture.finish("user_oauth").await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires a run-owned MySQL 8.4 fixture; job identity, lease and replay quota"]
 async fn mysql_job_runtime_requires_exact_grant_lease_and_replay_identity() {

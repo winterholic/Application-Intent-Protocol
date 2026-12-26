@@ -68,7 +68,7 @@ _NOT_EXECUTED = {
     "WIRE.RATE_LIMITED", "WIRE.SERVER_BUSY", "WIRE.CIRCUIT_OPEN", "WIRE.DEPLOYMENT_CHANGED", "WIRE.SCHEMA_MISMATCH", "WIRE.ENCRYPTION_UNAVAILABLE",
 }
 _CONTRACT_PATHS = {"/read", "/apply", "/status", "/extension", "/operation", "/operation/stream"}
-_MANAGED_PREFIXES = ("/jobs/", "/files/", "/events/read", "/events/head", "/messages/", "/rag/", "/objects/", "/verify/", "/privacy/")
+_MANAGED_PREFIXES = ("/jobs/", "/files/", "/events/read", "/events/head", "/oauth/", "/messages/", "/rag/", "/objects/", "/verify/", "/privacy/")
 # Routes that honor `x-aip-on-behalf-of` (SEC-07). Every other route is sent without it.
 _DELEGATED_PATHS = {"/read", "/apply", "/extension", "/jobs/enqueue"}
 _SUBJECT = re.compile(r"[A-Za-z0-9-]{1,64}")
@@ -847,6 +847,7 @@ class Client:
         self.privacy = _Privacy(self)
         self.files = _Files(self)
         self.events = _Events(self)
+        self.oauth = _OAuth(self)
         self.objects = _Objects(self)
         self.messages = _Messages(self)
         self.rag = _Rag(self)
@@ -1843,6 +1844,72 @@ def _event_cursor(value: Any) -> bool:
     # Cursors are opaque strings. Measure UTF-16 units to match the TS SDK bound.
     return (isinstance(value, str) and _unicode_scalar_text(value)
             and len(value.encode("utf-16-le")) <= 2048)
+
+
+_OAUTH_PROVIDER = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_OAUTH_STATE = re.compile(r"[A-Za-z0-9_-]{43}")
+_OAUTH_CODE = re.compile(r"[\x21-\x7e]{1,2048}")
+
+
+class _OAuth:
+    """User OAuth (HTTP-06): the signed-in principal links its own account at a provider the operator configured.
+
+    `begin` returns the provider page to open in the user's browser. The redirect URI belongs to the operator; the page that
+    receives it calls `complete` with the `state` and `code` it was given, in the same signed-in session. Jobs of this principal
+    then call integrations that name the provider with this user's token. No token reaches the client or the job."""
+
+    def __init__(self, client: Client):
+        self._client = client
+
+    @staticmethod
+    def _provider(provider: str) -> None:
+        if not isinstance(provider, str) or _OAUTH_PROVIDER.fullmatch(provider) is None:
+            raise AipError("WIRE.BAD_VALUE", "Invalid OAuth provider")
+
+    def _post(self, path: str, body: dict) -> dict:
+        return self._client._managed_read(path, body, self._client._session_generation)
+
+    @staticmethod
+    def _link(value, response: dict, provider: Optional[str] = None) -> dict:
+        ok = (isinstance(value, dict) and set(value) == {"provider", "scopes", "expiresAt", "needsReauthorization"}
+              and isinstance(value["provider"], str) and _OAUTH_PROVIDER.fullmatch(value["provider"]) is not None
+              and (provider is None or value["provider"] == provider)
+              and type(value["expiresAt"]) is int and type(value["needsReauthorization"]) is bool
+              and isinstance(value["scopes"], list) and len(value["scopes"]) <= 32
+              and all(isinstance(scope, str) and len(scope) <= 128 for scope in value["scopes"]))
+        if not ok:
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid OAuth link", _request_id(response), _retry(response))
+        return value
+
+    def begin(self, provider: str) -> dict:
+        self._provider(provider)
+        response = self._post("/oauth/begin", {"provider": provider})
+        url, ttl = response.get("authorizeUrl"), response.get("expiresInSeconds")
+        if (not isinstance(url, str) or re.fullmatch(r"https?://\S+", url) is None or len(url) > 4096
+                or type(ttl) is not int or ttl <= 0):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid OAuth begin response", _request_id(response), _retry(response))
+        return {"authorizeUrl": url, "expiresInSeconds": ttl}
+
+    def complete(self, state: str, code: str) -> dict:
+        if (not isinstance(state, str) or _OAUTH_STATE.fullmatch(state) is None
+                or not isinstance(code, str) or _OAUTH_CODE.fullmatch(code) is None):
+            raise AipError("WIRE.BAD_VALUE", "Invalid OAuth state or code")
+        response = self._post("/oauth/complete", {"state": state, "code": code})
+        return self._link(response.get("link"), response)
+
+    def status(self, provider: str) -> Optional[dict]:
+        self._provider(provider)
+        response = self._post("/oauth/status", {"provider": provider})
+        link = response.get("link")
+        return None if link is None else self._link(link, response, provider)
+
+    def unlink(self, provider: str) -> dict:
+        self._provider(provider)
+        response = self._post("/oauth/unlink", {"provider": provider})
+        unlinked, revoked = response.get("unlinked"), response.get("revoked")
+        if type(unlinked) is not bool or (revoked is not None and type(revoked) is not bool):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid OAuth unlink response", _request_id(response), _retry(response))
+        return {"unlinked": unlinked, "revoked": revoked}
 
 
 class _Events:

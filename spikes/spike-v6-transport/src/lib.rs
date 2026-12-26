@@ -2479,6 +2479,10 @@ async fn serve_request(
         || sse
         || websocket;
     if managed {
+        // A link to an external account belongs to the signed-in principal itself; a delegation is never honored for it.
+        if path.starts_with("/oauth/") && on_behalf_of.is_some() {
+            return reply(&mut w, &err("WIRE.FORBIDDEN", "위임 권한 없음")).await;
+        }
         if !browser_ws && session.as_ref().and_then(|s| s.durable.as_ref()).is_none() {
             return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "관리 실행은 제품 principal 세션이 필요함")).await;
         }

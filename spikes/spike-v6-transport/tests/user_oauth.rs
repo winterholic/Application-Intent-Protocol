@@ -478,6 +478,25 @@ async fn users_link_their_own_account_and_jobs_call_the_provider_as_that_user() 
     idp_state.lock().unwrap().down = false;
     assert_eq!(down["code"], "WIRE.OAUTH_PROVIDER_UNAVAILABLE", "{down}");
     assert!(call!("carol", "/oauth/status", json!({"provider":"acme"}))["link"].is_null());
+    // 3e2. A delegation never links or unlinks someone else's account: the header is refused outright.
+    let delegated = {
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+        let body = json!({"provider":"acme"}).to_string();
+        stream
+            .write_all(
+                format!(
+                    "POST /oauth/begin HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer mallory\r\nx-aip-contract: {fp}\r\nx-aip-on-behalf-of: alice\r\ncontent-length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+        let mut out = Vec::new();
+        stream.read_to_end(&mut out).await.unwrap();
+        String::from_utf8(out).unwrap()
+    };
+    assert!(delegated.contains("WIRE.FORBIDDEN"), "{delegated}");
     // 3f. Too many pending authorizations for one principal.
     let mut last = Value::Null;
     for _ in 0..12 {
@@ -562,5 +581,165 @@ async fn users_link_their_own_account_and_jobs_call_the_provider_as_that_user() 
     for secret in ["at-alice", "at-bob", "rt-alice", "rt-bob", CLIENT_SECRET, "code_verifier"] {
         assert!(!all.contains(secret), "{secret} leaked into a response");
     }
+    server.shutdown().await.unwrap();
+}
+
+// ------------------------------------------------------------ real provider: Keycloak
+
+/// The user's browser against Keycloak's login page, played by `fixtures/keycloak/browser.py`.
+async fn keycloak_browser(url: String, user: &'static str) -> (String, String) {
+    let output = tokio::task::spawn_blocking(move || {
+        std::process::Command::new("python3")
+            .args(["-I", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/keycloak/browser.py"), &url, user, &format!("{user}-fixture-pw")])
+            .output()
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout).to_string();
+    let parsed: Value =
+        serde_json::from_str(text.trim()).unwrap_or_else(|_| panic!("browser helper: {text} {}", String::from_utf8_lossy(&output.stderr)));
+    assert!(output.status.success(), "{parsed}");
+    assert_eq!(parsed["redirect"], "http://127.0.0.1:9/callback", "Keycloak redirects only to the registered URI");
+    (parsed["code"].as_str().unwrap().to_owned(), parsed["state"].as_str().unwrap().to_owned())
+}
+
+/// Authorization code with PKCE against a real Keycloak (`AIP_TEST_KEYCLOAK_URL`, realm `aip` from `fixtures/keycloak/aip-realm.json`):
+/// real login page, real PKCE and redirect-URI enforcement, a refresh token that rotates on every use, and revocation.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires a Keycloak 26 container with fixtures/keycloak/aip-realm.json (scripts/test-keycloak-user-oauth.sh)"]
+async fn keycloak_authorization_code_with_rotating_refresh_tokens_for_two_users() {
+    use aip_execution::integrations::Broker;
+    let keycloak = std::env::var("AIP_TEST_KEYCLOAK_URL").expect("AIP_TEST_KEYCLOAK_URL names the Keycloak base URL, e.g. http://127.0.0.1:9645");
+    let keycloak_addr: std::net::SocketAddr = keycloak.trim_start_matches("http://").parse().unwrap();
+    let schema = format!("aip_user_oauth_kc_{}", std::process::id());
+    sqlgen::try_set_schema(&schema).unwrap();
+    let _cleanup = SchemaCleanup(schema.clone());
+    let facts = load_str(include_str!("fixtures/user-oauth.aip"), Form::A).unwrap().execution;
+    aip_migrate::init_with_wire(aip_test_support::test_database_url!(), &schema, &facts, "safe").await.unwrap();
+    let db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+    db.batch_execute(&format!(
+        "INSERT INTO {schema}.aip_actors VALUES(1); INSERT INTO {schema}.aip_principals(issuer,subject,actor_id) VALUES('test','alice',1),('test','bob',1)"
+    ))
+    .await
+    .unwrap();
+    let iat = db.query_one("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint", &[]).await.unwrap().get(0);
+    let auth = Arc::new(Auth { schema: schema.clone(), iat });
+    let digest = spike_v1_fixture::digest(&facts);
+    let fp = spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, IdWire::SafeNumber);
+    let infra_schema = aip_execution::infrastructure_schema(&schema).unwrap();
+    let realm = format!("{keycloak}/realms/aip/protocol/openid-connect");
+    let provider = ProviderConfig {
+        name: "keycloak".into(),
+        authorize_url: format!("{realm}/auth"),
+        token_url: format!("{realm}/token"),
+        token_resolved: vec![keycloak_addr],
+        revoke_url: Some(format!("{realm}/revoke")),
+        revoke_resolved: vec![keycloak_addr],
+        client_id: "aip-client".into(),
+        client_secret: "keycloak-fixture-client-secret".into(),
+        scopes: vec!["openid".into(), "profile".into()],
+        redirect_uri: "http://127.0.0.1:9/callback".into(),
+        basic_auth: true,
+        allow_loopback: true,
+        allow_private_networks: false,
+        timeout: Duration::from_secs(10),
+        flow_ttl: Duration::from_secs(300),
+    };
+    let service = Arc::new(UserOAuth::new(vec![provider], aip_crypto::cell::DataKey::new("user-oauth", 1, [5u8; 32]).unwrap(), "unused").unwrap());
+    let mut endpoint = drive_endpoint(keycloak_addr);
+    endpoint.url = format!("{realm}/userinfo");
+    endpoint.timeout = Duration::from_secs(10);
+    endpoint.max_response_bytes = 16 * 1024;
+    let broker = Broker::new(vec![endpoint]).unwrap().with_user_oauth(vec![("drive".into(), "keycloak".into())]).unwrap();
+    let server = listen_with_infrastructure(
+        facts.clone(),
+        IdWire::SafeNumber,
+        "127.0.0.1:0".parse().unwrap(),
+        aip_test_support::test_database_url!().into(),
+        Some(ReadExtensions { lang: WorkerLang::Node, dir: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/user-oauth").into() }),
+        ServerOptions::default(),
+        false,
+        auth.clone(),
+        Some(DeploymentFence::new(schema.clone(), digest.clone()).unwrap()),
+        Some(Arc::new(broker)),
+        true,
+        Infrastructure { user_oauth: Some(service), ..Default::default() },
+    )
+    .await
+    .unwrap();
+    let addr = server.address;
+    let whoami = |who: &'static str, n: i64| {
+        let fp = fp.clone();
+        async move {
+            let queued =
+                post(addr, who, "/jobs/enqueue", &fp, json!({"operation":"whoami","input":{"n":n},"key":format!("{who}-{n}"),"delayMs":0})).await;
+            let id = queued["run"]["id"].as_str().unwrap_or_else(|| panic!("{queued}")).to_owned();
+            let done = settle(addr, who, &fp, &id).await;
+            assert_eq!(done["run"]["state"], "SUCCEEDED", "{done}");
+            post(addr, who, "/jobs/result", &fp, json!({"id":id})).await["output"].clone()
+        }
+    };
+    let link = |who: &'static str| {
+        let fp = fp.clone();
+        async move {
+            let begun = post(addr, who, "/oauth/begin", &fp, json!({"provider":"keycloak"})).await;
+            assert_eq!(begun["ok"], true, "{begun}");
+            let url = begun["authorizeUrl"].as_str().unwrap().to_owned();
+            assert!(
+                url.starts_with(&format!("{realm_prefix}/auth?", realm_prefix = url.split("/auth?").next().unwrap()))
+                    && url.contains("code_challenge_method=S256"),
+                "{url}"
+            );
+            let (code, state) = keycloak_browser(url, who).await;
+            let done = post(addr, who, "/oauth/complete", &fp, json!({"state":state,"code":code})).await;
+            (done, code, state)
+        }
+    };
+
+    // Two users sign in at Keycloak's real login page and link at the same time.
+    let ((done_a, code_a, state_a), (done_b, _, _)) = tokio::join!(link("alice"), link("bob"));
+    assert_eq!((done_a["ok"].as_bool(), done_b["ok"].as_bool()), (Some(true), Some(true)), "{done_a} {done_b}");
+    let granted: Vec<&str> = done_a["link"]["scopes"].as_array().unwrap().iter().map(|scope| scope.as_str().unwrap()).collect();
+    assert!(
+        granted.contains(&"openid") && granted.contains(&"profile"),
+        "the scopes Keycloak actually granted are what the link reports: {granted:?}"
+    );
+    assert_eq!(whoami("alice", 1).await["who"], "alice");
+    assert_eq!(whoami("bob", 2).await["who"], "bob");
+    // The callback cannot be replayed (and Keycloak would refuse the used code as well).
+    let replay = post(addr, "alice", "/oauth/complete", &fp, json!({"state":state_a,"code":code_a})).await;
+    assert_eq!(replay["code"], "WIRE.OAUTH_STATE_INVALID", "{replay}");
+    // Keycloak itself refuses a code that was never issued for this client; the state is spent and nothing is linked for mallory-like input.
+    let begun = post(addr, "alice", "/oauth/begin", &fp, json!({"provider":"keycloak"})).await;
+    let state = url::Url::parse(begun["authorizeUrl"].as_str().unwrap()).unwrap().query_pairs().find(|(k, _)| k == "state").unwrap().1.into_owned();
+    let refused = post(addr, "alice", "/oauth/complete", &fp, json!({"state":state,"code":"not-a-keycloak-code"})).await;
+    assert_eq!(refused["code"], "WIRE.OAUTH_EXCHANGE_FAILED", "{refused}");
+    assert_eq!(whoami("alice", 3).await["who"], "alice", "a refused callback does not disturb the existing link");
+
+    // Refresh tokens rotate on every use (revokeRefreshToken): eight concurrent jobs of one user need exactly one refresh to
+    // succeed, and the stored refresh token must be the new one the next time.
+    for round in 0..2 {
+        db.execute(&format!("UPDATE {infra_schema}.aip_oauth_links SET expires_at = extract(epoch FROM clock_timestamp())::bigint + 5"), &[])
+            .await
+            .unwrap();
+        let before: String =
+            db.query_one(&format!("SELECT string_agg(refresh, '|' ORDER BY owner) FROM {infra_schema}.aip_oauth_links"), &[]).await.unwrap().get(0);
+        let jobs: Vec<_> = (0..8).map(|n| tokio::spawn(whoami(if n % 2 == 0 { "alice" } else { "bob" }, 100 + round * 10 + n))).collect();
+        for (n, job) in jobs.into_iter().enumerate() {
+            let output = job.await.unwrap();
+            assert_eq!(output["who"], if n % 2 == 0 { "alice" } else { "bob" }, "round {round}: {output}");
+            assert_eq!(output["code"], "", "{output}");
+        }
+        let after: String =
+            db.query_one(&format!("SELECT string_agg(refresh, '|' ORDER BY owner) FROM {infra_schema}.aip_oauth_links"), &[]).await.unwrap().get(0);
+        assert_ne!(before, after, "round {round}: the rotated refresh tokens were stored");
+    }
+
+    // Unlinking revokes at Keycloak and deletes locally; the other user keeps working.
+    let unlinked = post(addr, "bob", "/oauth/unlink", &fp, json!({"provider":"keycloak"})).await;
+    assert_eq!((unlinked["unlinked"].as_bool(), unlinked["revoked"].as_bool()), (Some(true), Some(true)), "{unlinked}");
+    assert_eq!(whoami("bob", 200).await["code"], "WIRE.USER_AUTHORIZATION_REQUIRED");
+    assert_eq!(whoami("alice", 201).await["who"], "alice");
     server.shutdown().await.unwrap();
 }

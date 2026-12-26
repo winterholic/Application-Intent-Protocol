@@ -959,6 +959,50 @@ class PythonSdkTest(unittest.TestCase):
             client.events.head("notifications")
         self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR")
 
+    def test_user_oauth_calls_send_only_the_provider_name_or_the_callback_values_and_never_surface_tokens(self):
+        server = FakeServer()
+        state = "A" * 43
+        link = {"provider": "acme", "scopes": ["read"], "expiresAt": 1900000000, "needsReauthorization": False}
+        server.script("/capabilities", {"ok": True, "contractFingerprint": FP, "operations": {}})
+        server.script("/oauth/begin", {"ok": True, "authorizeUrl": "https://idp.example/authorize?state=" + state, "expiresInSeconds": 600, "contractFingerprint": FP})
+        server.script("/oauth/complete", {"ok": True, "link": link, "contractFingerprint": FP})
+        server.script("/oauth/status", {"ok": True, "link": link, "contractFingerprint": FP})
+        server.script("/oauth/unlink", {"ok": True, "unlinked": True, "revoked": None, "contractFingerprint": FP})
+        client = connect("http://aip", "t1", FP, transport=server)
+        self.assertEqual(client.oauth.begin("acme")["expiresInSeconds"], 600)
+        self.assertEqual(client.oauth.complete(state, "code-1"), link)
+        self.assertEqual(client.oauth.status("acme"), link)
+        self.assertEqual(client.oauth.unlink("acme"), {"unlinked": True, "revoked": None})
+        sent = {c[0]: c[2] for c in server.calls if c[0].startswith("/oauth/")}
+        self.assertEqual(sent, {"/oauth/begin": {"provider": "acme"}, "/oauth/complete": {"state": state, "code": "code-1"},
+                                "/oauth/status": {"provider": "acme"}, "/oauth/unlink": {"provider": "acme"}})
+        self.assertTrue(all(c[1]["x-aip-contract"] == FP for c in server.calls if c[0].startswith("/oauth/")))
+        calls = len(server.calls)
+        for bad in (lambda: client.oauth.begin("bad provider"), lambda: client.oauth.begin(5), lambda: client.oauth.status(""),
+                    lambda: client.oauth.complete("short", "c"), lambda: client.oauth.complete(state, ""),
+                    lambda: client.oauth.complete(state, "has space"), lambda: client.oauth.unlink("a/b")):
+            with self.assertRaises(AipError) as caught:
+                bad()
+            self.assertEqual(caught.exception.code, "WIRE.BAD_VALUE")
+        self.assertEqual(len(server.calls), calls, "malformed input never reaches the server")
+        server.script("/oauth/status", {"ok": True, "link": None, "contractFingerprint": FP})
+        self.assertIsNone(client.oauth.status("acme"))
+        # A link for another provider, extra fields (a token) or a javascript: URL are protocol errors.
+        for path, reply, call in (
+            ("/oauth/status", {"ok": True, "link": {**link, "provider": "other"}, "contractFingerprint": FP}, lambda: client.oauth.status("acme")),
+            ("/oauth/complete", {"ok": True, "link": {**link, "accessToken": "at-1"}, "contractFingerprint": FP}, lambda: client.oauth.complete(state, "c")),
+            ("/oauth/begin", {"ok": True, "authorizeUrl": "javascript:alert(1)", "expiresInSeconds": 5, "contractFingerprint": FP}, lambda: client.oauth.begin("acme")),
+        ):
+            server.script(path, reply)
+            with self.assertRaises(AipError) as caught:
+                call()
+            self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR")
+        server.script("/oauth/complete", {"ok": False, "code": "WIRE.OAUTH_STATE_INVALID", "retry": "never", "requestId": "req_oauth"})
+        with self.assertRaises(AipError) as caught:
+            client.oauth.complete(state, "c")
+        self.assertEqual((caught.exception.code, caught.exception.request_id), ("WIRE.OAUTH_STATE_INVALID", "req_oauth"))
+        self.assertEqual([c[0] for c in server.calls].count("/oauth/complete"), 3, "one call per attempt: a refused callback is never retried")
+
     def test_a_refused_upload_surfaces_file_rejected_with_its_request_id_and_is_not_retried(self):
         server = FakeServer()
         server.script("/capabilities", {"ok": True, "contractFingerprint": FP, "operations": {}})

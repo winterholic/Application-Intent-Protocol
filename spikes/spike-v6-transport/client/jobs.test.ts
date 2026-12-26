@@ -40,6 +40,37 @@ test("enqueue snapshots typed input and sends the declared operation with defaul
   assert.ok(Object.isFrozen(job));
 });
 
+test("oauth sends only the provider or the callback values, validates input and responses, and never returns a token", async () => {
+  const calls: unknown[][] = [];
+  const state = "A".repeat(43);
+  const link = { provider: "acme", scopes: ["read"], expiresAt: 1900000000, needsReauthorization: false };
+  let reply: Record<string, unknown> = { authorizeUrl: `https://idp.example/authorize?state=${state}`, expiresInSeconds: 600 };
+  const client = createJobsClient(async (route, body) => { calls.push([route, body]); return ok(reply); }, binding);
+  assert.deepEqual(await client.oauth.begin("acme"), reply);
+  reply = { link };
+  assert.deepEqual(await client.oauth.complete(state, "code-1"), link);
+  assert.deepEqual(await client.oauth.status("acme"), link);
+  reply = { unlinked: true, revoked: null };
+  assert.deepEqual(await client.oauth.unlink("acme"), { unlinked: true, revoked: null });
+  assert.deepEqual(calls, [["/oauth/begin", { provider: "acme" }], ["/oauth/complete", { state, code: "code-1" }], ["/oauth/status", { provider: "acme" }], ["/oauth/unlink", { provider: "acme" }]]);
+  const sent = calls.length;
+  for (const bad of [() => client.oauth.begin("bad provider"), () => client.oauth.status(""), () => client.oauth.complete("short", "c"), () => client.oauth.complete(state, ""), () => client.oauth.complete(state, "has space"), () => client.oauth.unlink("a/b")]) {
+    await assert.rejects(bad(), (error: any) => error.code === "WIRE.BAD_VALUE");
+  }
+  assert.equal(calls.length, sent, "malformed input never reaches the server");
+  reply = { link: null };
+  assert.equal(await client.oauth.status("acme"), null);
+  for (const [response, run] of [
+    [{ link: { ...link, provider: "other" } }, () => client.oauth.status("acme")],
+    [{ link: { ...link, accessToken: "at-1" } }, () => client.oauth.complete(state, "c")],
+    [{ authorizeUrl: "javascript:alert(1)", expiresInSeconds: 5 }, () => client.oauth.begin("acme")],
+    [{ unlinked: "yes", revoked: null }, () => client.oauth.unlink("acme")],
+  ] as const) {
+    reply = response as Record<string, unknown>;
+    await assert.rejects(run(), (error: any) => error.code === "CLIENT.PROTOCOL_ERROR");
+  }
+});
+
 test("events.head sends the stream only, returns the cursor and rejects malformed streams and responses", async () => {
   const calls: unknown[][] = [];
   let reply: unknown = "41";

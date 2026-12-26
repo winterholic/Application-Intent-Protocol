@@ -114,3 +114,29 @@ section "Convert module".
 Commands: `node --test product/modules/tests/convert.test.mjs` (7 pass), `python3 -m unittest product/modules/tests/test_convert.py`
 (4 OK), `cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --offline --test job_convert_module` (1 passed, 18.00s).
 CI: `worker-jobs-linux.yml` step "RT-06 convert module ...", cgroup case in `exec-resources.yml` through `job-cgroup-v2-ci.sh`.
+
+## HTTP-06 user OAuth authorization code
+
+Design: [HTTP-06 decision](../decisions/HTTP-06-user-oauth-code-pkce-2026-12-26-claude.md). Operator docs: `product/MANAGED-EXECUTION.md`
+section "사용자 OAuth". Boundary conditions came from `http06-user-oauth-boundary-2026-12-25.md`.
+
+| Criterion (boundary note) | Status | Evidence |
+| --- | --- | --- |
+| Named provider and exact redirect URI from server config only | met | `user_oauth` config; extra request fields are `WIRE.BAD_REQUEST`, a delegation header `WIRE.FORBIDDEN`; live test steps 3c, 3e2; Keycloak refuses any other redirect |
+| Principal-bound, short-lived, single-use state and PKCE (S256) | met | unit `begin_issues_a_pkce_authorization_url_and_keeps_only_hashes_and_ciphertext`, `complete_exchanges_the_code_with_the_verifier...`; live provider checks the verifier against the challenge; Keycloak has `pkce.code.challenge.method=S256` enforced |
+| Replay, CSRF (foreign principal), mismatch, expired, malformed refusal before any exchange | met | unit `a_state_is_refused_before_any_exchange_when_replayed_foreign_expired_or_malformed`; live 3a-3c count provider token requests before and after; PG and MySQL (`mysql_user_oauth_links_are_per_principal_single_use_and_refreshed_once`) |
+| Per-user isolated concurrent links | met | live step 1 (two principals link concurrently), step 2 (job as alice sees alice, job as bob sees bob, carol without a link never reaches the provider); Keycloak test with two real users |
+| Protected token storage: encryption, rotation, revoke, retention, redaction | met | AES-256-GCM with row-bound associated data (unit: a copied row cannot be opened); table dump contains no token (live step 1); rotated refresh token stored (live step 4, Keycloak `revokeRefreshToken=true` rounds); revoke on unlink (live step 7, Keycloak); responses and transcript never contain tokens (live step 8). Retention: tokens live until unlink or reauthorization (dead tokens are deleted) |
+| Provider refusal, outage, timeout, unknown response | met | unit `provider_refusals_and_outages_never_produce_a_link`, `token_response_parsing_is_strict`; live 3d (refused code), 3e (outage), step 5 (outage while refreshing leaves rows byte-identical) |
+| Bounded refresh concurrency | met | live step 4: 8 concurrent jobs, 1 provider refresh; unit 8 concurrent `bearer` calls, 1 request; MySQL test same; Keycloak rotation rounds with 8 concurrent jobs |
+| Two-principal contract tests, revocation | met | live steps 6 and 7; `a_rejected_refresh_requires_reauthorization_and_an_outage_changes_nothing` |
+| Both relational adapters | met | PostgreSQL `tests/user_oauth.rs`; MySQL `mysql_user_oauth_links_are_per_principal_single_use_and_refreshed_once` (protocol through `/oauth/*`; the job-to-provider call is the shared broker path proven on PostgreSQL) |
+| TS and Python SDK | met | `jobs.test.ts` "oauth sends only the provider or the callback values...", `python_sdk_test.py::test_user_oauth_calls_send_only...` |
+| Real provider interoperability | met for Keycloak 26.0 | `keycloak_authorization_code_with_rotating_refresh_tokens_for_two_users` through `scripts/test-keycloak-user-oauth.sh` (real login page, S256, rotating refresh tokens, revoke) |
+| Real SaaS provider (Google, GitHub), ID token/nonce validation, device code | unmet | forbidden (no external accounts) or out of scope; the link is an authorization, not a login |
+| Key rotation without relinking (re-encryption tool), operator CLI to list/purge links, DNS refresh of the token endpoint | unmet | documented limits |
+| MySQL end-to-end job call with a user token | partly met | the broker path is shared and covered on PostgreSQL; the MySQL test exercises the store through the routes and `UserOAuth::bearer` |
+
+Commands: `cargo test -p aip-execution --lib user_oauth::` (9 passed), `cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml
+--test user_oauth` (1 passed), `scripts/test-keycloak-user-oauth.sh` (1 passed), MySQL test with `--features mysql -- --ignored --exact`
+(1 passed). CI: `.github/workflows/user-oauth.yml`, `database-contracts.yml` step "Verify MySQL user OAuth links ...".

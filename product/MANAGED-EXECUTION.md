@@ -373,7 +373,39 @@ endpoint가 OAuth 2.0 access token을 요구하면 `oauth2`를 설정한다. Spr
 - token 응답은 Bearer token 문법을 검사한다. `token_type`이 있으면 대소문자 무관 Bearer여야 하고, `expires_in`이 있으면 양의 정수 초여야 한다. 생략 시 기존 기본값(5분)을 유지하며 최대 24시간으로 제한한다. 만료 전 최대 30초(짧은 수명은 절반)에 갱신한다. 수명은 토큰 요청 시작 시점부터 보수적으로 계산하여 늦게 도착한 토큰이 사용 가능 시간을 늘리지 못하게 한다. 잘못된 token 응답은 API 전송 전 `WIRE.INTEGRATION_AUTH_FAILED`로 거부한다. API의 401 응답 헤더를 받으면 본문 읽기 전 해당 발급 세대의 token만 캐시에서 버린다. 동일 token 문자열을 다시 발급받았더라도 이전 요청의 지연된 401이 새 발급 세대를 제거하지 않는다. 정상적으로 해석된 401 응답 자체는 확장에 그대로 돌려준다. client_secret_basic은 OAuth form encoding 후 HTTP Basic으로 전송한다.
 - token을 받지 못하면 API 요청을 보내지 않고 `WIRE.INTEGRATION_AUTH_FAILED`를 던진다. `WIRE.CIRCUIT_OPEN`처럼 확정 미전송이므로 동일 digest를 보존하는 재시도 가능 실패로 기록하고 같은 key 및 입력으로 다시 보낼 수 있다.
 - `oauth2`를 쓰는 endpoint는 `secret_header_env`로 `authorization` header를 설정할 수 없다. token endpoint·client id·secret digest·scope는 implementation fingerprint에 들어간다. 어느 계정으로 호출하는지가 바뀌기 때문이다.
-- authorization code 흐름(사용자별 token 저장과 refresh)은 지원하지 않는다. 사용자 계정 연동은 앱이 token을 업무 데이터로 저장하고 확장에서 쓰는 방식이 필요하며, 저장 암호화는 아직 제품 기능이 아니다.
+- 사용자별 token(authorization code)은 아래 "사용자 OAuth"를 쓴다. `oauth2`는 서버 전체가 한 계정으로 호출하는 client credentials 전용이다.
+
+### 사용자 OAuth (authorization code + PKCE)
+
+Gmail, Google Drive, GitHub처럼 사용자 본인의 계정으로 외부 API를 호출해야 하면 `user_oauth`를 설정한다. Spring Security OAuth2 Client의 `authorization_code` 등록과 `OAuth2AuthorizedClientService`, authlib `OAuth2Session`의 `fetch_token`·`refresh_token`에 해당하는 일을 제품이 맡는다. 앱이 token을 업무 데이터로 저장하거나 확장에 token을 넘기지 않는다. 지원하는 저장소는 PostgreSQL과 MySQL이다. MySQL은 job 서비스(`workers`)가 켜져 있어야 `/oauth/*` 경로가 열린다.
+
+```json
+{"user_oauth":{"encryption_key_env":"AIP_USER_OAUTH_KEY",
+  "providers":[{"name":"google","authorize_url":"https://accounts.google.com/o/oauth2/v2/auth",
+    "token_url":"https://oauth2.googleapis.com/token","revoke_url":"https://oauth2.googleapis.com/revoke",
+    "client_id_env":"GOOGLE_CLIENT_ID","client_secret_env":"GOOGLE_CLIENT_SECRET",
+    "scopes":["https://www.googleapis.com/auth/drive.readonly"],
+    "redirect_uri":"https://app.example/oauth/callback"}]},
+ "workers":{"integrations":[{"name":"drive","url":"https://www.googleapis.com/drive/v3/about","method":"POST",
+    "timeout_ms":5000,"max_request_bytes":4096,"max_response_bytes":65536,"user_oauth":"google"}]}}
+```
+
+흐름은 로그인한 사용자(principal 세션 + 계약 fingerprint)가 부르는 네 경로다. SDK는 TypeScript `client.oauth.begin/complete/status/unlink`, Python `client.oauth.begin/complete/status/unlink`다.
+
+1. `oauth.begin(provider)`는 `{authorizeUrl, expiresInSeconds}`를 준다. 앱은 사용자의 브라우저를 `authorizeUrl`로 보낸다. 서버가 32바이트 난수 `state`와 PKCE S256 verifier를 만들고, state의 SHA-256과 암호화한 verifier만 저장한다. state는 이 principal과 provider에 묶이고 `flow_ttl_seconds`(기본 600, 30~3600) 동안만 유효하며 한 번만 쓸 수 있다. 한 principal은 동시에 최대 10개까지 진행할 수 있고 넘으면 `WIRE.QUOTA_EXCEEDED`다.
+2. provider가 `redirect_uri`로 돌려보낸 페이지는 받은 `state`와 `code`로 같은 로그인 세션에서 `oauth.complete(state, code)`를 부른다. state가 없거나 이미 쓰였거나 만료됐거나 다른 principal의 것이거나 모양이 틀리면 토큰 교환 전에 `WIRE.OAUTH_STATE_INVALID`로 거부하고 provider에 요청하지 않는다(이유는 구분해서 알려주지 않는다). 다른 principal이 시도해도 원래 principal의 state는 소모되지 않는다. provider가 code를 거절하면 `WIRE.OAUTH_EXCHANGE_FAILED`, provider가 응답하지 않거나 5xx/429/잘못된 응답이면 `WIRE.OAUTH_PROVIDER_UNAVAILABLE`이며 둘 다 아무 link도 만들지 않는다.
+3. 이후 이 principal의 job이 `user_oauth`를 지정한 integration을 `ctx.http.call`로 부르면 서버가 그 사용자의 access token을 `Authorization: Bearer`로 붙인다. 호출자 principal이 없거나(서비스 주체) link가 없으면 보내지 않고 `WIRE.USER_AUTHORIZATION_REQUIRED`를 던진다. 서버 credential로 대신 호출하지 않는다. 확정 미전송이므로 같은 key로 다시 보낼 수 있다.
+4. `oauth.status(provider)`는 `{provider, scopes, expiresAt, needsReauthorization}` 또는 null이다(token은 없다). `oauth.unlink(provider)`는 로컬 token을 먼저 지우고 `revoke_url`이 있으면 RFC 7009로 refresh token을 폐기한다. `{unlinked, revoked}`에서 revoked는 provider가 확인했으면 true, 폐기에 실패했으면 false, 폐기 endpoint가 없으면 null이다. 로컬 삭제는 revoke 결과와 무관하게 끝난다.
+
+보장과 한계:
+
+- provider, client secret, 정확한 redirect URI, endpoint는 모두 서버 설정이다. 요청으로 바꿀 수 없고(추가 필드는 `WIRE.BAD_REQUEST`), `x-aip-on-behalf-of` 위임은 `WIRE.FORBIDDEN`으로 거부한다. authorize URL과 redirect URI는 https여야 한다(`allow_loopback`일 때만 loopback http). token·revoke endpoint는 integration과 같은 목적지 규칙(HTTPS, 시작 시 DNS 고정, 사설 주소 금지, redirect 불가)을 거친다. 이 endpoint들은 DNS를 주기적으로 다시 조회하지 않으므로 provider 주소가 바뀌면 재시작한다.
+- token은 AES-256-GCM 프레임으로 저장한다. associated data가 배포 schema, principal, provider를 묶어서 행을 다른 principal로 복사해도 열리지 않는다. 키는 `encryption_key_env`(base64 32바이트)이고 `key_id`·`key_version`은 프레임 헤더에 들어간다. 키를 바꾸면 저장된 token을 열 수 없으므로 사용자가 다시 연동해야 한다(재암호화 도구는 없다).
+- access token이 60초 안에 만료되면 호출 전에 refresh한다. 같은 link의 refresh는 DB 행 잠금 아래에서 한 번만 일어난다(서버 인스턴스가 여러 개여도 동시 호출 8개가 provider 요청 1개). 잠금을 얻은 뒤 행을 다시 읽어 다른 인스턴스가 이미 갱신했으면 provider를 부르지 않는다. provider가 새 refresh token을 주면(rotation) 바꿔 저장하고 안 주면 기존 것을 유지한다.
+- refresh가 거절되면(`invalid_grant` 등) token을 지우고 link를 `needsReauthorization`로 표시한다. 이후 호출은 provider에 묻지 않고 `WIRE.USER_AUTHORIZATION_REQUIRED`이며, 사용자가 다시 `begin`/`complete`하면 풀린다. provider 장애는 저장된 값을 바꾸지 않고 `WIRE.INTEGRATION_AUTH_FAILED`(확정 미전송, 재시도 가능)다.
+- 응답, 오류, 로그, `Debug` 출력에는 token, code, state, verifier, client secret, provider 응답 본문이 나오지 않는다.
+- `user_oauth`는 고정 endpoint에만 쓴다. `oauth2`, stream, `authorization` secret header와 함께 쓸 수 없고(시작 시 거부), 지정한 provider가 `user_oauth.providers`에 없으면 서버가 시작하지 않는다. integration fingerprint에 들어간다.
+- 증명 범위: loopback provider fixture(단일 사용 code, S256, 정확한 redirect, Basic 인증, rotation, 장애 주입)와 실제 Keycloak 컨테이너(로그인 페이지, S256 강제, rotation하는 refresh token, 폐기)다. Google·GitHub 같은 실제 SaaS provider, OpenID Connect ID token 검증, device code 흐름, 사용자 동의 화면 UX는 증명하지 않았고 제공하지 않는다.
 
 ## 스트리밍 operation, outbound stream, model 호출
 
