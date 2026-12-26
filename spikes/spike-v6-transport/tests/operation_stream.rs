@@ -93,9 +93,11 @@ async fn start(lang: WorkerLang, configure: impl FnOnce(&mut Infrastructure)) ->
     .unwrap();
     let iat: i64 = db.query_one("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint", &[]).await.unwrap().get(0);
     let fingerprint = spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, IdWire::SafeNumber);
-    let mut infrastructure = Infrastructure::default();
-    infrastructure.worker_launch = WorkerLaunchConfig { isolation: Isolation::None, ..WorkerLaunchConfig::default() };
-    infrastructure.streams = StreamOptions { recheck_interval: Duration::from_millis(200), ..StreamOptions::default() };
+    let mut infrastructure = Infrastructure {
+        worker_launch: WorkerLaunchConfig { isolation: Isolation::None, ..WorkerLaunchConfig::default() },
+        streams: StreamOptions { recheck_interval: Duration::from_millis(200), ..StreamOptions::default() },
+        ..Infrastructure::default()
+    };
     configure(&mut infrastructure);
     let server = listen_with_infrastructure(
         facts.clone(),

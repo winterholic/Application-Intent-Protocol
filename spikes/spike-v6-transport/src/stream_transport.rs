@@ -94,14 +94,14 @@ async fn still_authorized(call: &StreamCall<'_>) -> Result<(), (&'static str, &'
     let deadline = tokio::time::Instant::now() + crate::server::DB_PREFLIGHT_TIMEOUT;
     crate::recheck_execution_principal(call.runtime, Some(call.keys), Some(call.session), call.token, deadline).await?;
     let Some(pool) = call.runtime.db_pool.as_ref() else { return Err(("WIRE.DB_UNAVAILABLE", "DB pool 설정 없음")) };
-    let mut db = pool.acquire_until(deadline).await.map_err(|_| ("WIRE.DB_UNAVAILABLE", "정책 재평가 연결 실패"))?;
+    let db = pool.acquire_until(deadline).await.map_err(|_| ("WIRE.DB_UNAVAILABLE", "정책 재평가 연결 실패"))?;
     let now = tokio::time::timeout_at(deadline, db.query_one("SELECT clock_timestamp()::text", &[]))
         .await
         .map_err(|_| ("WIRE.DB_UNAVAILABLE", "정책 재평가 기한 초과"))?
         .map_err(|_| ("WIRE.DB_UNAVAILABLE", "정책 재평가 실패"))?
         .get::<_, String>(0);
     let caller = Caller { actor_id: Some(call.session.actor_id), now };
-    let result = crate::operation::authorize(&mut db, call.facts, call.name, call.input, &caller, call.wire).await;
+    let result = crate::operation::authorize(&db, call.facts, call.name, call.input, &caller, call.wire).await;
     let _ = db.release().await;
     match result {
         Ok(()) => Ok(()),
@@ -112,8 +112,11 @@ async fn still_authorized(call: &StreamCall<'_>) -> Result<(), (&'static str, &'
 
 /// What the worker side sees as the caller's connection: a chunk resolves only after the frame was written and flushed.
 struct ChannelSink {
-    frames: tokio::sync::mpsc::Sender<(u64, Value, tokio::sync::oneshot::Sender<Result<(), Reject>>)>,
+    frames: tokio::sync::mpsc::Sender<Frame>,
 }
+
+/// A chunk with its sequence number and the acknowledgement the writer sends once the frame was flushed.
+type Frame = (u64, Value, tokio::sync::oneshot::Sender<Result<(), Reject>>);
 
 impl StreamSink for ChannelSink {
     fn chunk<'a>(&'a mut self, seq: u64, chunk: &'a Value) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), Reject>> + Send + 'a>> {
@@ -150,7 +153,7 @@ where
     let Some(pool) = call.runtime.db_pool.as_ref() else {
         return crate::reply(w, &reply_json(failure("WIRE.DB_UNAVAILABLE", "DB pool 설정 없음"))).await;
     };
-    let mut db = match pool.acquire_until(setup_deadline).await {
+    let db = match pool.acquire_until(setup_deadline).await {
         Ok(db) => db,
         Err(_) => return crate::reply(w, &reply_json(failure("WIRE.DB_UNAVAILABLE", "DB 연결 또는 pool checkout 기한 초과"))).await,
     };
@@ -165,7 +168,7 @@ where
         _ => return crate::reply(w, &reply_json(failure("WIRE.DB_UNAVAILABLE", "실행 전 DB 조회 실패"))).await,
     };
     let caller = Caller { actor_id: Some(call.session.actor_id), now };
-    if let Err(error) = crate::operation::authorize(&mut db, call.facts, call.name, call.input, &caller, call.wire).await {
+    if let Err(error) = crate::operation::authorize(&db, call.facts, call.name, call.input, &caller, call.wire).await {
         let _ = db.release().await;
         crate::metrics::observe_operation(call.name, 400, Some(error.code), started.elapsed());
         return crate::reply(w, &reply_json(failure(error.code, &error.msg))).await;
