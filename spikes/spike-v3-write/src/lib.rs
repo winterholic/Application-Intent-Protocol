@@ -3142,3 +3142,107 @@ mod compose_reauthorization_boundary_tests {
         assert!(ensure_rejudged_targets_locked(&[a], &[b]).is_err());
     }
 }
+
+#[cfg(test)]
+mod named_predicate_cross_path_tests {
+    use super::*;
+    use spike_v1_fixture::{load_str, Form};
+    use spike_v2_read::{
+        plan::{plan_operation_authorization_in, plan_read_in},
+        sqlgen::Dialect,
+    };
+
+    const SOURCE: &str = r#"
+resource Member { fields { id: Id; suspended: Bool? } }
+actor Member
+predicate suspended(m: Member) = m.suspended
+predicate nested(m: Member) = suspended(m)
+resource Note {
+ fields { id: Id; body: Text; archived: Bool }
+ rows read when RULE
+ transition archive { allow RULE from not archived to archived = true }
+ expose read { select id, body; sort id; budget { rows 10; depth 1; deadline 2s; cost 1000 } }
+ expose apply archive { target id; bulk maxRows 1 }
+}
+operation job inspect {
+ input { text: Text }
+ output { length: Int }
+ allow RULE
+ effect none
+ deadline 10s
+ implementation "jobs.inspect"
+}
+"#;
+    fn check_path(which: &str) {
+        for actor_id in [None, Some(1)] {
+            let caller = Caller { actor_id, now: "2026-10-13T00:00:00Z".into() };
+            let mut reads = vec![];
+            let mut jobs = vec![];
+            let mut writes = vec![];
+            for policy in ["not actor.suspended", "not suspended(actor)", "not nested(actor)"] {
+                let facts = load_str(&SOURCE.replace("RULE", policy), Form::A).unwrap_or_else(|e| panic!("{policy}: {e:?}")).execution;
+                for dialect in [Dialect::Postgres, Dialect::MySql] {
+                    let read = plan_read_in(
+                        dialect,
+                        &facts,
+                        &json!({"read":"Note","select":["id","body"],"sort":[{"field":"id"}]}),
+                        &caller,
+                        IdWire::Legacy,
+                    )
+                    .unwrap();
+                    let job =
+                        plan_operation_authorization_in(dialect, &facts, "inspect", &json!({"text":"fixture"}), &caller, IdWire::Legacy).unwrap();
+                    reads.push((read.sql, read.params, read.deps));
+                    jobs.push((job.sql, job.params, job.deps));
+                }
+                for locked in [false, true] {
+                    let (sql, params) = judge_query(
+                        &facts,
+                        "Note",
+                        "archive",
+                        &TargetSpec::Ids(vec![EntityId::Number(10)]),
+                        1,
+                        &Value::Null,
+                        actor_id,
+                        &caller.now,
+                        locked,
+                        &Knobs::default(),
+                        None,
+                    )
+                    .unwrap();
+                    writes.push((sql, params));
+                }
+            }
+            for (path, modes) in [("read", &reads), ("job", &jobs)] {
+                if which != path {
+                    continue;
+                }
+                for offset in [0, 1] {
+                    assert!(modes[offset].0.contains(" IS FALSE)"));
+                    assert_eq!(modes[offset], modes[offset + 2]);
+                    assert_eq!(modes[offset], modes[offset + 4]);
+                }
+            }
+            if which != "write" {
+                continue;
+            }
+            for offset in [0, 1] {
+                assert_eq!(writes[offset].0.matches(" IS FALSE)").count(), 3);
+                assert_eq!(writes[offset], writes[offset + 2]);
+                assert_eq!(writes[offset], writes[offset + 4]);
+            }
+        }
+    }
+    #[test]
+    fn read_plan_preserves_alias_policy() {
+        check_path("read");
+    }
+    #[test]
+    fn job_auth_plan_preserves_alias_policy() {
+        check_path("job");
+    }
+    #[test]
+    fn write_judgment_preserves_alias_policy() {
+        check_path("write");
+    }
+}
