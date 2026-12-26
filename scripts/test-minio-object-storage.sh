@@ -106,4 +106,7 @@ run_test pg-minio-ledger cargo test --manifest-path spikes/spike-v6-transport/Ca
 # Independent WBS 8.20 probe: real PG ledger and TLS MinIO listing boundary.
 run_test pg-minio-list-scan cargo test -p aip-execution --test object_ledger_scan_minio --locked -- --ignored --nocapture
 
+# SEC-14: erase removes an account's objects and unfinished multipart uploads from the real store and waits out signed uploads in flight.
+run_test pg-minio-erase cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --test privacy_http live_erase --locked -- --ignored --nocapture
+
 exit "$failed"

@@ -898,6 +898,102 @@ async fn erase_removes_the_accounts_objects_from_the_local_store_and_is_honest_w
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Live against the TLS MinIO fixture of `scripts/test-minio-object-storage.sh` (ignored otherwise): erase removes every object under the
+/// account's prefix, aborts its unfinished multipart upload, leaves another account's objects, and refuses to call the target done while
+/// a signed upload could still land (`WIRE.ERASE_UPLOADS_IN_FLIGHT`) until that reservation has lapsed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "run through scripts/test-minio-object-storage.sh with the pinned MinIO server"]
+async fn live_erase_removes_the_accounts_objects_from_minio_and_waits_for_uploads_in_flight() {
+    use aip_execution::objects::{ObjectKey, S3Config, S3Store};
+    let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("required live-test variable {name} is missing"));
+    let ca = std::fs::read(var("AIP_MINIO_CA_PEM")).expect("read MinIO test CA");
+    let base = S3Store::new(
+        S3Config::new(var("AIP_MINIO_ENDPOINT"), var("AIP_MINIO_BUCKET"), "us-east-1", var("AIP_MINIO_ACCESS_KEY"), var("AIP_MINIO_SECRET_KEY"))
+            .with_root_certificate_pem(&ca),
+    )
+    .unwrap();
+    let client =
+        reqwest::Client::builder().https_only(true).no_proxy().add_root_certificate(reqwest::Certificate::from_pem(&ca).unwrap()).build().unwrap();
+    let f = fixture_with(Setup { objects: Some(spike_v6_transport::infrastructure::ObjectStorage::S3(Arc::new(base.clone()))), ..Setup::default() })
+        .await;
+    let infra = f.infra.clone();
+    f.db.batch_execute(&aip_execution::object_ledger::ObjectLedger::ddl(&infra).unwrap()).await.unwrap();
+    // The server derives the owner from the principal. The fixture bucket is created per run, so no earlier run's objects exist.
+    let real_owner = |subject: &str, actor: i64| spike_v1_fixture::digest(&json!(["test", subject, actor, 0]));
+    let (erased, kept) = (real_owner("other", 2), real_owner("owner", 1));
+    let (mine, theirs) = (base.for_owner(&erased).unwrap(), base.for_owner(&kept).unwrap());
+    let upload = |store: &S3Store, bytes: Vec<u8>| {
+        let (store, client) = (store.clone(), client.clone());
+        async move {
+            let key = ObjectKey::generate();
+            let url = store.presign_put_sized(&key, "application/octet-stream", bytes.len() as u64, 300).unwrap();
+            let status = client.put(url).header("content-type", "application/octet-stream").body(bytes).send().await.unwrap().status();
+            assert_eq!(status, reqwest::StatusCode::OK);
+            key
+        }
+    };
+    let (a, b) = (upload(&mine, vec![1; 1024]).await, upload(&mine, vec![2; 2048]).await);
+    let other = upload(&theirs, vec![3; 512]).await;
+    let unfinished = mine.create_multipart("application/octet-stream").await.unwrap();
+    for (owner, key) in [(&erased, &a), (&erased, &b), (&kept, &other)] {
+        f.db.execute(
+            &format!("INSERT INTO {infra}.aip_object_ledger(owner, object_id, kind, state, bytes) VALUES($1,$2,'PUT','COMPLETE',1)"),
+            &[owner, &key.to_string()],
+        )
+        .await
+        .unwrap();
+    }
+    f.db.execute(
+        &format!("INSERT INTO {infra}.aip_object_ledger(owner, object_id, kind, upload_id, state, bytes, expires_at) VALUES($1,$2,'MULTIPART',$3,'PENDING',1,clock_timestamp()+interval '1 hour')"),
+        &[&erased, &unfinished.key.to_string(), &unfinished.upload_id],
+    )
+    .await
+    .unwrap();
+    // A signed upload that has been handed out and has not lapsed: the account could still create an object after the sweep.
+    let racing = ObjectKey::generate();
+    f.db.execute(
+        &format!("INSERT INTO {infra}.aip_object_ledger(owner, object_id, kind, state, bytes, expires_at) VALUES($1,$2,'PUT','PENDING',1,clock_timestamp()+interval '1 hour')"),
+        &[&erased, &racing.to_string()],
+    )
+    .await
+    .unwrap();
+
+    let first = post_as(f.addr, "other", "/privacy/erase", &f.fp, json!({"confirm":"erase-my-data"}), &[]).await;
+    let by = targets_of(&first);
+    assert_eq!(by["objects"].0, "FAILED", "{first}");
+    assert_eq!(by["objects"].1.as_deref(), Some("WIRE.ERASE_UPLOADS_IN_FLIGHT"), "{first}");
+    assert_eq!(first["complete"], json!(false), "{first}");
+    // The sweep itself already ran: the objects and the unfinished upload are gone, the other account's object is not.
+    assert_eq!(mine.head_object(&a).await.unwrap(), None);
+    assert_eq!(mine.head_object(&b).await.unwrap(), None);
+    assert_eq!(theirs.head_object(&other).await.unwrap(), Some(512));
+    let late_part = mine.presign_part(&unfinished.key, &unfinished.upload_id, 1, 300).unwrap();
+    let late = client.put(late_part).body(vec![9u8; 1024]).send().await.unwrap().status();
+    assert_eq!(late, reqwest::StatusCode::NOT_FOUND, "the unfinished upload was aborted in the store");
+
+    // Once the reservation lapses the retry finishes, and the ledger rows of the account are gone with the objects.
+    f.db.batch_execute(&format!(
+        "UPDATE {infra}.aip_object_ledger SET expires_at=clock_timestamp()-interval '1 second' WHERE owner='{erased}' AND expires_at IS NOT NULL"
+    ))
+    .await
+    .unwrap();
+    let request_id: i64 = f.db.query_one(&format!("SELECT max(id) FROM {infra}.aip_erase_requests"), &[]).await.unwrap().get(0);
+    let facts: Value = f.db.query_one(&format!("SELECT facts FROM {}.aip_migrate_meta WHERE singleton", f.schema), &[]).await.unwrap().get(0);
+    let config: PrivacyConfig = serde_json::from_value(json!({"erase": {"resources": []}})).unwrap();
+    let objects = spike_v6_transport::infrastructure::ObjectStorage::S3(Arc::new(base.clone()));
+    let mut db2 = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+    let ctx = privacy::EraseContext { schema: &f.schema, infra: &infra, facts: &facts, config: &config, objects: Some(&objects) };
+    let status = privacy::run_erase(&mut db2, &ctx, request_id).await.unwrap();
+    let by = targets_of(&json!({"request": status}));
+    assert_eq!(by["objects"].0, "DONE", "{by:?}");
+    let left: i64 = f.db.query_one(&format!("SELECT count(*) FROM {infra}.aip_object_ledger WHERE owner=$1"), &[&erased]).await.unwrap().get(0);
+    assert_eq!(left, 0);
+    let kept_rows: i64 = f.db.query_one(&format!("SELECT count(*) FROM {infra}.aip_object_ledger WHERE owner=$1"), &[&kept]).await.unwrap().get(0);
+    assert_eq!(kept_rows, 1, "another account's ledger row is untouched");
+    assert!(theirs.delete_object(&other).await.unwrap());
+    f.server.shutdown().await.unwrap();
+}
+
 /// A server configured for `privacy` refuses to start when the database was never prepared, or was prepared by a build that has no erase
 /// functions, and says what to run. It never starts half-working with routes that would fail on the first request.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

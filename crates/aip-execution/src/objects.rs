@@ -723,8 +723,9 @@ impl S3Store {
         validate_abort_status(response.status())
     }
 
-    /// Deletes one object of this (owner-scoped) view. `true` when the store removed it, `false` when it was already absent, so a
-    /// repeated erase is not an error. Any other status is reported and nothing is assumed deleted.
+    /// Deletes one object of this (owner-scoped) view. S3 answers 204 for an absent key (MinIO does), so `true` means "no longer
+    /// there", not "was there"; `false` is only for a store that answers 404. A repeated erase is therefore not an error. Any other
+    /// status is reported and nothing is assumed deleted. Callers that need a count list the keys first.
     pub async fn delete_object(&self, key: &ObjectKey) -> Result<bool, Error> {
         let url = self.object_url(key)?;
         let response = self.signed_request_any_status(Method::DELETE, url, Vec::new(), Vec::new()).await?;
