@@ -189,5 +189,41 @@ class PaymentTests(unittest.TestCase):
         self.assertEqual(ctx.calls[0]["input"], {"session": "cs_1", "amount": 5000, "currency": "USD", "reference": "7"})
 
 
+    def test_refund_provider_refusals_never_mark_the_order_refunded(self):
+        for reply in ({"status": 422, "body": {}}, {"status": 503, "body": {}}, {"status": 200, "body": {"state": "failed"}}):
+            ctx = Ctx(rows=[order(state="PAID")], reply=reply)
+            self.assertEqual(refusal(PAYMENTS.refund()({"order": 7}, ctx)), "PAYMENT_PROVIDER_REJECTED")
+            self.assertEqual([a[1] for a in ctx.applied], ["requestRefund"])
+            self.assertEqual(len(ctx.calls), 1)
+
+    def test_refund_lost_provider_reply_is_propagated_without_marking_completion_or_sending_again(self):
+        class Lost(Exception):
+            pass
+
+        ctx = Ctx(rows=[order(state="REFUND_PENDING")])
+        lost = Lost("synthetic refund transport result unavailable")
+
+        async def unavailable(name, input, key):
+            ctx.calls.append({"name": name, "input": input, "key": key})
+            raise lost
+
+        ctx.http.call = unavailable
+        with self.assertRaises(Lost) as raised:
+            run(PAYMENTS.refund()({"order": 7}, ctx))
+        self.assertIs(raised.exception, lost)
+        self.assertEqual(ctx.applied, [])
+        self.assertEqual(len(ctx.calls), 1)
+
+    def test_refund_pending_is_not_completion_and_already_completed_refund_calls_nothing(self):
+        pending = Ctx(rows=[order(state="REFUND_PENDING")], reply={"status": 200, "body": {"state": "pending"}})
+        self.assertEqual(run(PAYMENTS.refund()({"order": 7}, pending)), {"state": "REFUND_PENDING", "already": False, "refund": "pending"})
+        self.assertEqual(pending.applied, [])
+        self.assertEqual(len(pending.calls), 1)
+        completed = Ctx(rows=[order(state="REFUNDED")])
+        self.assertEqual(run(PAYMENTS.refund()({"order": 7}, completed)), {"state": "REFUNDED", "already": True, "refund": "refunded"})
+        self.assertEqual(completed.applied, [])
+        self.assertEqual(completed.calls, [])
+
+
 if __name__ == "__main__":
     unittest.main()
