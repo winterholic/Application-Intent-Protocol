@@ -4,7 +4,7 @@ import type { ReadWebSocketOptions } from "./query-websocket.ts";
 import { createInfrastructureClient } from "./infrastructure.ts";
 import { createRagClient } from "./rag.ts";
 import { encodeRequestJson, freezeDataTree, snapshotJsonValue } from "./json-validation.ts";
-import type { ContractBinding, ContractShape, Root, SelectItem, CheckSel, FilterItem, SortItem, Row, DeepReadonly, ApplyBinding, ApplyContractShape, ApplyRequest, ApplyResult, PendingResult, IdWireKind, WriteBinding, CreateContractShape, ComposeContractShape, BundleRequest, BundleBuilder, BundleResult, ComposeRequest, ComposeResult, PendingWrite, ExtensionContractShape, ExtensionDescriptors, OperationDescriptors, StreamOperationNames, ScalarDescriptor, ReadDescriptors, WriteExtensionDescriptors, WriteExtensionResult, OffsetOpt, CursorOpt, ReportRoot, ReportRow, ReportOptions, WindowRoot, WindowName, WindowField, WindowOptions, WindowRow, FilterOpt } from "../../spike-v5-sdk/sdk/generic.ts";
+import type { ContractBinding, ContractShape, Root, SelectItem, CheckSel, FilterItem, SortItem, Row, DeepReadonly, ApplyBinding, ApplyContractShape, ApplyRequest, ApplyResult, PendingResult, IdWireKind, WriteBinding, CreateContractShape, ComposeContractShape, BundleRequest, BundleBuilder, BundleResult, ComposeRequest, ComposeResult, UpsertRoot, UpsertRequest, UpsertResult, PendingWrite, ExtensionContractShape, ExtensionDescriptors, OperationDescriptors, StreamOperationNames, ScalarDescriptor, ReadDescriptors, WriteExtensionDescriptors, WriteExtensionResult, OffsetOpt, CursorOpt, ReportRoot, ReportRow, ReportOptions, WindowRoot, WindowName, WindowField, WindowOptions, WindowRow, FilterOpt } from "../../spike-v5-sdk/sdk/generic.ts";
 
 function requestSnapshot<T>(input: T, strict = false): T {
   try {
@@ -46,6 +46,13 @@ function applyFacade<C extends ContractShape<C>, A extends ApplyContractShape<A>
         return Promise.reject(error);
       }
       return client.apply(body, options) as Promise<BundleResult<A, Cr, Cp>>;
+    },
+    /**
+     * 서버가 공개한 자연키 쓰기(`expose upsert`): 같은 키의 행이 없으면 `values`로 만들고, 호출자에게 보이는 행이 있으면 선언한
+     * 전이를 `update` 입력으로 적용한다. 충돌 키와 전이는 서버 정의가 정하며 호출자가 보내지 않는다. 같은 멱등 키·재확정 규칙을 쓴다.
+     */
+    upsert<const K extends UpsertRoot<Cr>>(request: UpsertRequest<A, Cr, K>, options?: ApplyOptions): Promise<UpsertResult<Cr[K]["idOutput"]>> {
+      return client.apply(request, options) as unknown as Promise<UpsertResult<Cr[K]["idOutput"]>>;
     },
     /** 서버가 공개한 조합(`expose compose`): 대상 목록에 허용된 전이·생성 단계를 조합한다. */
     compose<const K extends keyof Cp & string>(request: ComposeRequest<Cp, K> & { readonly compose: K }, options?: ApplyOptions): Promise<ComposeResult<Cp, K>> {

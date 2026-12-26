@@ -1718,7 +1718,7 @@ fn allow_terms_not_reading_omitted(allow: &Value, omitted: &[&str]) -> Value {
 
 /// allow(facts)가 `omitted` 필드(생략한 필드)를 읽는지. `this` 전체를 술어에 넘기면 본문을 보지 않고 읽는 것으로 본다.
 /// exists 안쪽의 `this`는 안쪽 행이라 새 행의 필드가 아니다.
-fn allow_reads_omitted(v: &Value, omitted: &[&str]) -> bool {
+pub fn allow_reads_omitted(v: &Value, omitted: &[&str]) -> bool {
     if omitted.is_empty() {
         return false;
     }

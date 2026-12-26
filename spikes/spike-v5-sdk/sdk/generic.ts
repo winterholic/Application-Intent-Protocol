@@ -99,11 +99,28 @@ export type PendingResult<A extends ApplyContractShape<A>> = ApplyResult<A[keyof
 export type WriteBinding<Cr = {}, Cp = {}> = { readonly __create?: Cr; readonly __compose?: Cp };
 
 /** `expose create`: 호출자가 줄 수 있는 필드. `optional`은 null을 받는 필드라 비워 둘 수 있다. */
-export type CreateShape = { readonly idOutput: unknown; readonly fields: Record<string, unknown>; readonly optional: string };
+export type CreateShape = { readonly idOutput: unknown; readonly fields: Record<string, unknown>; readonly optional: string; readonly upsert?: { readonly onConflict: string } };
 export type CreateContractShape<Cr> = { [K in keyof Cr]: CreateShape };
 export type CreateValues<S extends CreateShape> =
   & { readonly [F in Exclude<keyof S["fields"] & string, S["optional"]>]: S["fields"][F] }
   & { readonly [F in S["optional"] & keyof S["fields"] & string]?: S["fields"][F] };
+/** Resources whose definition declares `expose upsert` (natural-key create-or-update). */
+export type UpsertRoot<Cr extends CreateContractShape<Cr>> = {
+  [K in keyof Cr & string]: Cr[K] extends { readonly upsert: object } ? K : never
+}[keyof Cr & string];
+/**
+ * Natural-key write: `values` is the candidate new row, `update` is the input of the declared conflict transition.
+ * The caller cannot name the conflict key or the transition; the server reads both from its definition.
+ */
+export type UpsertRequest<A extends ApplyContractShape<A>, Cr extends CreateContractShape<Cr>, K extends UpsertRoot<Cr> = UpsertRoot<Cr>> = {
+  [N in K]: Cr[N] extends { readonly upsert: { readonly onConflict: infer T extends keyof A & string } }
+    ? { readonly upsert: N; readonly values: CreateValues<Cr[N]>; readonly update?: ApplyInput<A[T]> }
+    : never
+}[K];
+export type UpsertResult<I> =
+  | { readonly ok: true; readonly outcome: "created"; readonly id: I; readonly created: I; readonly tags: readonly string[]; readonly replayed?: boolean; readonly recovered?: boolean }
+  | { readonly ok: true; readonly outcome: "updated"; readonly id: I; readonly changed: readonly I[]; readonly unchanged: readonly I[]; readonly tags: readonly string[]; readonly replayed?: boolean; readonly recovered?: boolean }
+  | { readonly ok: false; readonly code: string; readonly msg?: string; readonly recovered?: boolean; readonly requestId?: string; readonly retry?: RetryGuidance };
 export type CreateOp<Cr extends CreateContractShape<Cr>, K extends keyof Cr & string = keyof Cr & string> = {
   [N in K]: { readonly create: N; readonly values: CreateValues<Cr[N]> }
 }[K];

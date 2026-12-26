@@ -1320,6 +1320,7 @@ fn definition_catalog(facts: &Value, wire: Wire) -> Value {
     let mut applies = Vec::new();
     let mut creates = Vec::new();
     let mut composes = Vec::new();
+    let mut upserts = Vec::new();
     let mut aggregates = Vec::new();
     let mut extensions = Vec::new();
     for (resource, body) in facts["resources"].as_object().into_iter().flatten() {
@@ -1353,6 +1354,9 @@ fn definition_catalog(facts: &Value, wire: Wire) -> Value {
         if body["exposeCompose"].is_object() {
             composes.push(resource);
         }
+        if body["exposeUpsert"].is_object() {
+            upserts.push(json!({"name":resource,"key":body["exposeUpsert"]["key"],"onConflict":body["exposeUpsert"]["onConflict"]}));
+        }
         for name in body["exposeAggregates"].as_array().into_iter().flatten().filter_map(Value::as_str) {
             aggregates.push(format!("{resource}.{name}"));
         }
@@ -1364,7 +1368,7 @@ fn definition_catalog(facts: &Value, wire: Wire) -> Value {
             }
         }
     }
-    json!({
+    let mut catalog = json!({
         "ok":true, "catalogVersion":"aip-definition-catalog/1", "scope":"local-definition",
         "authorization":"checked-at-runtime", "deploymentChecked":false,
         "availabilityScope":"declared-only", "adapterChecked":false, "dependenciesChecked":false,
@@ -1381,7 +1385,12 @@ fn definition_catalog(facts: &Value, wire: Wire) -> Value {
         "extensionDescriptors":spike_v5_sdk::extension_descriptors(facts),
         "writeExtensionDescriptors":spike_v5_sdk::write_extension_descriptors(facts),
         "operations":spike_v5_sdk::operation_descriptors(facts)
-    })
+    });
+    // Present only for definitions that declare `expose upsert`, so every other catalog keeps its exact shape.
+    if !upserts.is_empty() {
+        catalog["upsert"] = json!(upserts);
+    }
+    catalog
 }
 
 fn named_changes(before: &Value, after: &Value) -> Value {
@@ -1500,6 +1509,9 @@ fn public_surface_changes(before: &Value, after: &Value) -> Value {
     let mut changes = serde_json::Map::new();
     for section in ["apply", "create", "compose", "aggregate", "extensions"] {
         changes.insert(section.to_owned(), surface_name_changes(&before[section], &after[section]));
+    }
+    if before["upsert"].is_array() || after["upsert"].is_array() {
+        changes.insert("upsert".to_owned(), surface_name_changes(&before["upsert"], &after["upsert"]));
     }
     for section in [
         "read",
@@ -4316,6 +4328,41 @@ mod binding_generation_tests {
         let mut internal = facts.clone();
         internal["resources"]["Item"]["exposeApply"]["inc"]["internal"] = json!(true);
         assert_eq!(explain_write(&internal, &request, Wire::Decimal).unwrap_err()["code"], "WIRE.NOT_EXPOSED");
+    }
+
+    #[test]
+    fn local_upsert_explanation_and_catalog_follow_the_declaration() {
+        let source = "resource Member { fields { id: Id } } actor Member \
+            resource Counter { fields { id: Id; owner: Member; code: Text(1..20); hits: Int(0..100) } rows read when owner = actor unique owner, code \
+            expose create { allow owner = actor; fields owner, code, hits } transition bump { from true; allow owner = actor; to hits = hits + 1 } \
+            expose apply bump { target id; bulk maxRows 1 } expose upsert { key owner, code; onConflict bump } }";
+        let facts = spike_v1_fixture::load_str(source, spike_v1_fixture::Form::A).unwrap().execution;
+        let request = json!({"upsert":"Counter","values":{"owner":"1","code":"private-marker","hits":0}});
+        let report = explain_write(&facts, &request, Wire::Decimal).unwrap();
+        assert_eq!(report["plan"]["kind"], "upsert");
+        assert_eq!(report["plan"]["key"], json!(["owner", "code"]));
+        assert_eq!(report["plan"]["onConflict"], "bump");
+        assert_eq!(report["plan"]["isolation"], "serializable");
+        assert_eq!(report["plan"]["cacheInvalidationTags"], json!(["Counter"]));
+        assert!(!report.to_string().contains("private-marker"));
+        for invalid in [
+            json!({"upsert":"Counter","values":{"owner":"1","hits":0}}),
+            json!({"upsert":"Counter","values":{"owner":"1","code":"x","hits":0},"key":["code"]}),
+            json!({"upsert":"Member","values":{}}),
+        ] {
+            assert!(explain_write(&facts, &invalid, Wire::Decimal).is_err(), "{invalid}");
+        }
+        let catalog = definition_catalog(&facts, Wire::Decimal);
+        assert_eq!(catalog["upsert"], json!([{"name":"Counter","key":["owner","code"],"onConflict":"bump"}]));
+        let plain = spike_v1_fixture::load_str(&source.replace(" expose upsert { key owner, code; onConflict bump }", ""), spike_v1_fixture::Form::A)
+            .unwrap()
+            .execution;
+        assert!(definition_catalog(&plain, Wire::Decimal).get("upsert").is_none());
+        let changes = public_surface_changes(&definition_catalog(&plain, Wire::Decimal), &catalog);
+        assert_eq!(changes["upsert"]["added"], json!(["Counter"]));
+        assert!(
+            public_surface_changes(&definition_catalog(&plain, Wire::Decimal), &definition_catalog(&plain, Wire::Decimal)).get("upsert").is_none()
+        );
     }
 
     #[test]

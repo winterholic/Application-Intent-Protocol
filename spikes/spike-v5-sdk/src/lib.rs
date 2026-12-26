@@ -289,9 +289,14 @@ fn push_write_contract(s: &mut String, facts: &Value, wire: IdWire) {
             let allowed = create_fields(rf);
             // 비워 둘 수 있는 것은 null을 받는 필드뿐이다. 필수 필드를 빼면 서버가 BAD_VALUE로 거절한다.
             let optional = optional_create_fields(rf, &allowed);
+            // Only a resource that declares `expose upsert` carries the member, so other contracts keep their exact text.
+            let upsert = rf["exposeUpsert"]["onConflict"]
+                .as_str()
+                .map(|transition| format!("; upsert: {{ onConflict: \"{res}.{transition}\" }}"))
+                .unwrap_or_default();
             writeln!(
                 s,
-                "  \"{res}\": {{ idOutput: {}; fields: {{ {} }}; optional: {} }};",
+                "  \"{res}\": {{ idOutput: {}; fields: {{ {} }}; optional: {}{upsert} }};",
                 id_out(res),
                 fields_of(res, &allowed),
                 union_of(optional)

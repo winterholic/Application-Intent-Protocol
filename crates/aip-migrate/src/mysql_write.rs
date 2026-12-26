@@ -1729,6 +1729,15 @@ impl Session<'_> {
     /// Insert one row. The adopted table keeps its own defaults, so `allow` is checked against the stored row afterwards; a
     /// refusal rolls the whole transaction back.
     async fn create_row(&mut self, target: &str, values: &[(String, Src)], caller: &Caller) -> Result<Option<EntityId>, Reject> {
+        match self.create_row_inner(target, values, caller, false).await? {
+            MysqlCreate::Created(id) => Ok(id),
+            MysqlCreate::Conflict => Err(internal("create reported a unique conflict outside an upsert")),
+        }
+    }
+
+    /// `conflict_ok`: a duplicate-key refusal of the INSERT itself (not of any later statement) is returned as `Conflict`
+    /// so a natural-key upsert can look the winner up. The statement fails without a partial row, so the transaction stays usable.
+    async fn create_row_inner(&mut self, target: &str, values: &[(String, Src)], caller: &Caller, conflict_ok: bool) -> Result<MysqlCreate, Reject> {
         let facts = self.facts;
         if facts["externalStorage"].is_null() {
             return rej("WIRE.ADAPTER_UNSUPPORTED", "MySQL 어댑터는 기존 업무 DB 채택 배포의 create만 지원함");
@@ -1805,7 +1814,11 @@ impl Session<'_> {
             format!("INSERT INTO {} ({}) VALUES ({})", cx.table(target), cols.join(", "), exprs.join(", "))
         };
         let (sql, params) = cx.params.finish_checked(sql)?;
-        let (inserted, last) = self.run("생성", &sql, &params).await?;
+        let (inserted, last) = match self.run("생성", &sql, &params).await {
+            Ok(done) => done,
+            Err(error) if conflict_ok && error.code == "WIRE.ALREADY_EXISTS" => return Ok(MysqlCreate::Conflict),
+            Err(error) => return Err(error),
+        };
         if inserted != 1 {
             return rej("WIRE.FORBIDDEN", format!("`{target}` 생성 권한 없음"));
         }
@@ -1844,7 +1857,7 @@ impl Session<'_> {
             self.audit_created(target, id, caller).await?;
         }
         self.touch(target, [id]);
-        Ok(Some(id))
+        Ok(MysqlCreate::Created(Some(id)))
     }
 
     /// One `$create` audit row for a row this transaction inserted: `before` is JSON null, `after` holds every stored field.
@@ -1881,6 +1894,11 @@ impl Session<'_> {
         self.record_audit(target, spike_v3_write::AUDIT_CREATE_TRANSITION, caller, &BTreeMap::new(), &BTreeMap::from([(id, Value::Object(after))]))
             .await
     }
+}
+
+enum MysqlCreate {
+    Created(Option<EntityId>),
+    Conflict,
 }
 
 fn require_compose_identities(expected: &[EntityId], selected: &[EntityId]) -> Result<(), Reject> {
@@ -2060,6 +2078,124 @@ fn plan_bundle<'a>(facts: &'a Value, req: &'a Value, knobs: &Knobs, wire: IdWire
 }
 
 impl Session<'_> {
+    /// Natural-key upsert (DATA-21) over an adopted MySQL schema. Resource, key and transition come from the definition.
+    /// The create `allow` is decided on the candidate row before any INSERT, so a caller who may not create can never tell a
+    /// hidden conflicting row (ALREADY_EXISTS) from a refusal, and the update path is authorized by the transition itself.
+    async fn upsert(&mut self, req: &Value, caller: &Caller, wire: IdWire) -> Result<Value, Reject> {
+        let facts = self.facts;
+        let up = spike_v3_write::conflict::parse_public_upsert(facts, req)?;
+        let res = up.resource.as_str();
+        let key: Vec<&str> = up.key.iter().map(String::as_str).collect();
+        let ec = &facts["resources"][res]["exposeCreate"];
+        if facts["externalStorage"].is_null() || ec.is_null() {
+            return rej("WIRE.ADAPTER_UNSUPPORTED", "upsert requires an adopted MySQL schema with a declared create");
+        }
+        spike_v3_write::conflict::conflict_values(facts, res, &key, &up.candidate, wire)?;
+        let allowed: Vec<&str> = ec["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        let mut row = vec![];
+        for (field, value) in &up.candidate {
+            if !allowed.contains(&field.as_str()) {
+                return rej("WIRE.FIELD_NOT_EXPOSED", format!("`{res}.{field}`는 생성 계약에 없음"));
+            }
+            row.push((field.clone(), spike_v3_write::literal(facts, res, field, value, wire)?));
+        }
+        let name = format!("{res}.{}", up.transition);
+        let (_, tr, ex) = spike_v3_write::exposed(facts, &name)?;
+        spike_v3_write::keys(&up.update, &["values", "expect", "input"], "upsert update")?;
+        spike_v3_write::apply_input(facts, res, tr, &up.update, wire)?;
+        validate_conditional_update_effects(facts, res, tr)?;
+        refuse_limited_arithmetic(facts, res, tr)?;
+        if ex["internal"] == true || !ex["target"].as_array().is_some_and(|forms| forms.iter().any(|form| form == "id")) {
+            return rej("WIRE.UNSUPPORTED", "upsert transition must be public and target an id");
+        }
+        self.ensure_refs_readable(res, &row, caller).await?;
+        self.candidate_allowed(res, &row, caller).await?;
+        match self.create_row_inner(res, &row, caller, true).await? {
+            MysqlCreate::Created(Some(id)) => {
+                let id = emit_entity_id(id, wire)?;
+                return Ok(json!({"ok":true,"outcome":"created","id":id,"created":id,"tags":[res]}));
+            }
+            MysqlCreate::Created(None) => return Err(internal("upsert created a row without id")),
+            MysqlCreate::Conflict => {}
+        }
+        let id = self.visible_conflict(res, &key, &row, caller).await?;
+        let mut request = up.update.clone();
+        request.insert("apply".into(), json!(name));
+        let target_id = if wire == IdWire::Legacy { json!(id.to_string()) } else { emit_entity_id(id, wire)? };
+        request.insert("target".into(), json!({"ids":[target_id]}));
+        let applied = self.apply_op(&request, caller, wire).await?;
+        let shown = emit_entity_id(id, wire)?;
+        Ok(json!({
+            "ok":true,"outcome":"updated","id":shown,
+            "changed":emit_all(applied.changed, wire)?,"unchanged":emit_all(applied.unchanged, wire)?,"tags":[res]
+        }))
+    }
+
+    /// `allow` of `expose create` over the candidate row, evaluated before INSERT. An `allow` that reads a field the request
+    /// omits (a database default) cannot be decided yet; the upsert refuses instead of guessing.
+    async fn candidate_allowed(&mut self, res: &str, row: &[(String, Src)], caller: &Caller) -> Result<(), Reject> {
+        let facts = self.facts;
+        let allow = &facts["resources"][res]["exposeCreate"]["allow"];
+        let omitted: Vec<&str> = facts["resources"][res]["fields"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(field, _)| field.as_str())
+            .filter(|field| *field != "id" && !row.iter().any(|(given, _)| given == field))
+            .collect();
+        let reads_id = spike_v3_write::allow_reads_omitted(allow, &["id"]);
+        if reads_id || spike_v3_write::allow_reads_omitted(allow, &omitted) {
+            return rej("WIRE.UNSUPPORTED", format!("`{res}` upsert의 create allow가 요청에 없는 필드를 읽음. 그 필드를 값으로 보내야 함"));
+        }
+        let mut cx = self.ctx(caller.actor_id, &caller.now, !self.knobs.skip_policy_lock);
+        let mut columns = vec![];
+        for (field, src) in row {
+            let col = column(facts, res, field).ok_or_else(|| internal("열 누락"))?;
+            let expr = match src {
+                Src::Lit(value, cast) => cx.params.bind(Some(value.clone()), cast),
+                Src::Null => "NULL".to_string(),
+                Src::Item { .. } => return rej("WIRE.ADAPTER_UNSUPPORTED", "upsert values must be literals"),
+            };
+            columns.push(format!("{expr} AS {}", ident(&col)));
+        }
+        if columns.is_empty() {
+            columns.push("1 AS `aip_unused`".into());
+        }
+        let env = Env { this: Some(("t".into(), res.to_string())), ..Default::default() };
+        let condition = cx.cond(allow, &env).map_err(internal)?;
+        let sql = format!("SELECT 1 FROM (SELECT {}) t WHERE {condition}", columns.join(", "));
+        let (sql, params) = cx.params.finish_checked(sql)?;
+        if self.rows("upsert 후보 인가", &sql, &params).await?.is_empty() {
+            return rej("WIRE.FORBIDDEN", format!("`{res}` 생성 권한 없음"));
+        }
+        Ok(())
+    }
+
+    /// The row with the declared key that the caller may read, locked for update. A conflicting row the caller cannot read is
+    /// reported exactly like a unique violation of `create`: the caller learns nothing and nothing is changed.
+    async fn visible_conflict(&mut self, res: &str, key: &[&str], row: &[(String, Src)], caller: &Caller) -> Result<EntityId, Reject> {
+        let facts = self.facts;
+        let mut cx = self.ctx(caller.actor_id, &caller.now, !self.knobs.skip_policy_lock);
+        let env = Env { this: Some(("t".into(), res.to_string())), ..Default::default() };
+        let mut conditions = vec![cx.cond(&facts["resources"][res]["rowRead"], &env).map_err(internal)?];
+        for field in key {
+            let (_, src) = row.iter().find(|(given, _)| given == field).ok_or_else(|| internal("upsert key value missing"))?;
+            let Src::Lit(value, cast) = src else { return rej("WIRE.BAD_VALUE", "upsert key must be a literal") };
+            let col = column(facts, res, field).ok_or_else(|| internal("열 누락"))?;
+            let bound = cx.params.bind(Some(value.clone()), cast);
+            conditions.push(format!("{} = {bound}", cx.qualified("t", &col)));
+        }
+        let id_col = cx.qualified("t", "id");
+        let sql = format!("SELECT {id_col} FROM {} t WHERE {} LIMIT 2 FOR UPDATE", cx.table(res), conditions.join(" AND "));
+        let (sql, params) = cx.params.finish_checked(sql)?;
+        let rows = self.rows("upsert 충돌 조회", &sql, &params).await?;
+        match rows.as_slice() {
+            [] => rej("WIRE.ALREADY_EXISTS", "unique constraint conflict"),
+            [found] => entity(facts, res, found.as_ref(0)),
+            _ => rej("WIRE.INTERNAL", "declared upsert key is not unique"),
+        }
+    }
+
     async fn apply_op(&mut self, o: &Map<String, Value>, caller: &Caller, wire: IdWire) -> Result<Applied, Reject> {
         let plan = plan_apply(self.facts, o, &self.knobs, wire, None)?;
         self.execute_apply(plan, caller, &[]).await
@@ -2698,6 +2834,9 @@ fn emit_all(ids: Vec<EntityId>, wire: IdWire) -> Result<Vec<Value>, Reject> {
 /// The response of one write. Bundles report per-operation results and the created rows.
 async fn run_write(session: &mut Session<'_>, req: &Value, caller: &Caller, wire: IdWire) -> Result<Value, Reject> {
     let facts = session.facts;
+    if req.get("upsert").is_some() {
+        return session.upsert(req, caller, wire).await;
+    }
     if req.get("atomic").is_some() || req.get("compose").is_some() {
         let out = if req.get("atomic").is_some() {
             session.bundle(req, caller, wire).await?

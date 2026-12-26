@@ -572,6 +572,14 @@ def _well_formed_write_success(response: dict, request: dict) -> bool:
         return _well_formed_bundle_result(response, request)
     if isinstance(request.get("extension"), str):
         return isinstance(response.get("output"), dict)
+    if isinstance(request.get("upsert"), str):
+        # created: the new row's id only; updated: the one conflicting row, in changed or unchanged.
+        if any(field in response for field in ("applied", "ops")) or not _valid_untyped_result_id(response.get("id")):
+            return False
+        if response.get("outcome") == "created":
+            return response.get("created") == response["id"] and "changed" not in response and "unchanged" not in response
+        return (response.get("outcome") == "updated" and "created" not in response
+                and _well_formed_applied_ids(response, [response["id"]], 1))
     if isinstance(request.get("apply"), str):
         # Bundle-only fields cannot attest a standalone apply result.
         if any(field in response for field in ("applied", "created", "ops")):
@@ -1115,6 +1123,19 @@ class Client:
         if not isinstance(resource, str) or not resource:
             raise AipError("WIRE.BAD_REQUEST", "create에는 resource 이름이 필요함")
         return self.bundle([{"create": resource, "values": values}], key=key, retries=retries)
+
+    def upsert(self, resource: str, values: dict, update: Optional[dict] = None, key: Optional[str] = None, retries: int = 2) -> dict:
+        """Natural-key write of an exposed upsert (`expose upsert`): creates the row from `values`, or, when a row with the
+        same key is visible to the caller, applies the conflict transition the definition names with `update` as its input
+        (`{"values": .., "expect": .., "input": ..}`). The key and the transition are the server's, never the caller's.
+        The result is `{"ok": True, "outcome": "created" | "updated", "id", ...}`; a conflict with a row the caller cannot
+        read is the same `WIRE.ALREADY_EXISTS` a create gives. The key and the lost-response recovery work as for `apply`."""
+        if not isinstance(resource, str) or not resource:
+            raise AipError("WIRE.BAD_REQUEST", "upsert에는 resource 이름이 필요함")
+        request: dict = {"upsert": resource, "values": values}
+        if update is not None:
+            request["update"] = update
+        return self.apply(request, key=key, retries=retries)
 
     def bundle(self, operations: list, key: Optional[str] = None, retries: int = 2) -> dict:
         """Runs exposed transitions (`{"apply": "R.t", "target": {...}}`) and exposed creates

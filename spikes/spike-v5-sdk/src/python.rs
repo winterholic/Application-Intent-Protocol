@@ -438,6 +438,14 @@ fn push_create_and_write_helpers(s: &mut String, facts: &Value) {
                 .collect::<Vec<_>>()
                 .join("\n");
             writeln!(s, "\n{res}CreateValues = TypedDict(\"{res}CreateValues\", {{\n{fields}\n}})").unwrap();
+            if rf["exposeUpsert"]["onConflict"].is_string() {
+                writeln!(
+                    s,
+                    "\ndef upsert_{}(client: Client, values: {res}CreateValues, update: dict | None = None, *, key: str | None = None) -> dict:\n    \"\"\"Natural-key write of `{res}`: creates the row, or applies the declared conflict transition with `update` to the visible row with the same key. `result[\"outcome\"]` is `created` or `updated`.\"\"\"\n    return client.upsert({res:?}, dict(values), None if update is None else dict(update), key=key)\n",
+                    snake(res)
+                )
+                .unwrap();
+            }
             writeln!(
                 s,
                 "\ndef create_{}(client: Client, values: {res}CreateValues, *, key: str | None = None) -> dict:\n    \"\"\"One row of the exposed create `{res}`; the new id is `result[\"created\"][0][\"id\"]`.\"\"\"\n    return client.create({res:?}, dict(values), key=key)\n",

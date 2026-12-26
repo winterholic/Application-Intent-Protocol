@@ -236,6 +236,12 @@ function validWriteResponse(res: any, wire?: IdWireKind, extensionWrite = false,
     (wire === undefined || res.msg === undefined || typeof res.msg === "string");
   if (res?.ok !== true || !Array.isArray(res.tags) || !res.tags.every((tag: unknown) => typeof tag === "string")) return false;
   if (extensionWrite) return res.output !== null && typeof res.output === "object" && !Array.isArray(res.output);
+  if (typeof request?.upsert === "string") {
+    // created: exactly the new row's id; updated: the one conflicting row, in changed or unchanged.
+    if (res.applied !== undefined || res.ops !== undefined || !valid(res.id, request.upsert)) return false;
+    if (res.outcome === "created") return res.created === res.id && res.changed === undefined && res.unchanged === undefined;
+    return res.outcome === "updated" && res.created === undefined && appliedIds(res, request.upsert, [res.id], 1);
+  }
   const atomic = Array.isArray(request?.atomic);
   const composed = typeof request?.compose === "string";
   // A successful bundle/compose has a different result shape from an apply.

@@ -2916,6 +2916,43 @@ class ExtensionAndTokenTest(unittest.TestCase):
         with self.assertRaises(AipError):
             client.create("", {})
 
+    def test_upsert_sends_only_values_and_update_and_checks_the_receipt(self):
+        server = FakeServer()
+        server.script(
+            "/apply",
+            {"ok": True, "outcome": "created", "id": "5", "created": "5", "tags": ["Counter"], "contractFingerprint": FP},
+            {"ok": True, "outcome": "updated", "id": "5", "changed": ["5"], "unchanged": [], "tags": ["Counter"], "contractFingerprint": FP},
+        )
+        client = connect("http://aip", "t1", FP, transport=server)
+        first = client.upsert("Counter", {"owner": "1", "code": "sku", "hits": 0}, key="u1")
+        self.assertEqual((first["outcome"], first["id"]), ("created", "5"))
+        second = client.upsert("Counter", {"owner": "1", "code": "sku", "hits": 0}, {"input": {"qty": 1}}, key="u2")
+        self.assertEqual((second["outcome"], second["changed"]), ("updated", ["5"]))
+        sent = [c[2] for c in server.calls if c[0] == "/apply"]
+        self.assertEqual(sent[0], {"request": {"upsert": "Counter", "values": {"owner": "1", "code": "sku", "hits": 0}}, "key": "u1"})
+        self.assertEqual(sent[1]["request"]["update"], {"input": {"qty": 1}})
+        with self.assertRaises(AipError):
+            client.upsert("", {})
+
+    def test_a_malformed_upsert_receipt_is_not_trusted_and_the_key_stays_pending(self):
+        for bad in (
+            {"ok": True, "outcome": "created", "id": "5", "created": "6", "tags": ["Counter"]},
+            {"ok": True, "outcome": "created", "id": "5", "created": "5", "changed": ["5"], "unchanged": [], "tags": ["Counter"]},
+            {"ok": True, "outcome": "updated", "id": "5", "changed": ["6"], "unchanged": [], "tags": ["Counter"]},
+            {"ok": True, "outcome": "updated", "id": "5", "changed": ["5"], "unchanged": ["5"], "tags": ["Counter"]},
+            {"ok": True, "outcome": "updated", "id": "5", "created": "5", "changed": ["5"], "unchanged": [], "tags": ["Counter"]},
+            {"ok": True, "outcome": "merged", "id": "5", "changed": ["5"], "unchanged": [], "tags": ["Counter"]},
+            {"ok": True, "id": "5", "changed": ["5"], "unchanged": [], "tags": ["Counter"]},
+            {"ok": True, "outcome": "created", "id": 5.5, "created": 5.5, "tags": ["Counter"]},
+            {"ok": True, "outcome": "created", "id": "5", "created": "5", "applied": [], "tags": ["Counter"]},
+        ):
+            with self.subTest(bad=bad):
+                server = FakeServer()
+                server.script("/apply", bad, bad, bad)
+                client = connect("http://aip", "t1", FP, transport=server)
+                with self.assertRaises(WriteUnsettled):
+                    client.upsert("Counter", {"owner": "1", "code": "sku", "hits": 0}, key="bad", retries=1)
+
 
 class GeneratedSdkTest(unittest.TestCase):
     """Verifies that generated python bindings provide typed ReadResult, ApplyInput, and Operation types,
