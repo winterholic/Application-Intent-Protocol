@@ -41,6 +41,32 @@ export function onBehalfOf(subject: string, fetchImpl: typeof fetch = fetch): ty
   };
 }
 
+const TENANT_PATHS = ["/read", "/apply", "/status", "/extension", "/operation"];
+
+/**
+ * Active tenant (SEC-02). Returns a `fetch` that names `tenant` in `x-aip-tenant` on the data routes (`/read`, `/apply`, `/status`,
+ * `/extension`, `/operation`); pass it as the `fetchImpl` of `connect`. The header is only an intent: the server resolves it against
+ * the caller's active membership and answers one `WIRE.TENANT_FORBIDDEN` when there is none. A client is bound to one tenant for its
+ * whole life; make a second client to act in another tenant, so a cached read of one tenant is never served to the other.
+ */
+export function withTenant(tenant: string | number | bigint, fetchImpl: typeof fetch = fetch): typeof fetch {
+  const value = String(tenant);
+  if (!/^(?:[1-9][0-9]{0,18}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/u.test(value)) {
+    throw Object.assign(new Error("tenant 형식 오류"), { code: "WIRE.BAD_VALUE" });
+  }
+  return (input, init) => {
+    if (typeof input !== "string" && !(input instanceof URL)) {
+      throw Object.assign(new Error("withTenant는 문자열 또는 URL 요청만 지원"), { code: "WIRE.BAD_VALUE" });
+    }
+    const path = new URL(String(input)).pathname;
+    // `/events/read` ends in `/read` but is another route.
+    if (path.endsWith("/events/read") || !TENANT_PATHS.some((route) => path.endsWith(route))) return fetchImpl(input, init);
+    const headers = new Headers(init?.headers);
+    headers.set("x-aip-tenant", value);
+    return fetchImpl(input, { ...init, headers: Object.fromEntries(headers.entries()) });
+  };
+}
+
 /**
  * Compares the `protocol` a server reports (the `protocol` field of `/capabilities` or of the contract document) with the
  * protocol this SDK speaks. Returns a warning text when the majors differ and `undefined` otherwise, including when the server

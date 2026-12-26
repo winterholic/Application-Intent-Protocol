@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.request
 import uuid
 import warnings
-from typing import Any, Callable, Generator, Iterator, Optional, Protocol
+from typing import Any, Callable, Generator, Iterator, Optional, Protocol, Union
 
 __all__ = [
     "connect", "Client", "AipError", "ExtensionRejected", "WriteUnsettled", "ScopeConflict", "extension_rejection", "validate_operation_output", "PROTOCOL",
@@ -71,6 +71,9 @@ _MANAGED_PREFIXES = ("/jobs/", "/files/", "/events/read", "/messages/", "/rag/",
 # Routes that honor `x-aip-on-behalf-of` (SEC-07). Every other route is sent without it.
 _DELEGATED_PATHS = {"/read", "/apply", "/extension", "/jobs/enqueue"}
 _SUBJECT = re.compile(r"[A-Za-z0-9-]{1,64}")
+# Routes that carry the active tenant (SEC-02). Every other route is sent without `x-aip-tenant`.
+_TENANT_PATHS = {"/read", "/apply", "/status", "/extension", "/operation"}
+_TENANT = re.compile(r"[1-9][0-9]{0,18}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
 class AipError(Exception):
@@ -803,8 +806,14 @@ def validate_declarations(response: Any, pinned: Optional[str] = None) -> dict:
 
 class Client:
     def __init__(self, base_url: str, token: Optional[str], contract_fingerprint: Optional[str] = None,
-                 timeout: float = 30.0, transport: Optional[Transport] = None, on_behalf_of: Optional[str] = None):
+                 timeout: float = 30.0, transport: Optional[Transport] = None, on_behalf_of: Optional[str] = None,
+                 tenant: Union[str, int, None] = None):
         _check_token(token)
+        # Active tenant (SEC-02): an intent the server resolves against the caller's active membership (one WIRE.TENANT_FORBIDDEN
+        # otherwise). A client is bound to one tenant for its life; create a second client to act in another tenant.
+        if tenant is not None and (isinstance(tenant, bool) or not isinstance(tenant, (str, int)) or not _TENANT.fullmatch(str(tenant))):
+            raise AipError("WIRE.BAD_VALUE", "tenant 형식 오류")
+        self._tenant = None if tenant is None else str(tenant)
         # Delegated administrator access: names the subject on /read, /apply, /extension and /jobs/enqueue. The server still needs an
         # operator-created, unexpired, unrevoked grant for exactly this administrator, subject and operation, and refuses everything
         # else with one WIRE.FORBIDDEN. The request runs as the signed-in administrator under their own policies.
@@ -848,6 +857,8 @@ class Client:
             headers["x-aip-contract"] = self.contract_fingerprint
         if self._on_behalf_of is not None and path in _DELEGATED_PATHS:
             headers["x-aip-on-behalf-of"] = self._on_behalf_of
+        if self._tenant is not None and path in _TENANT_PATHS:
+            headers["x-aip-tenant"] = self._tenant
         raw = self._transport(self._base + path, headers, _encode_request(body), self._timeout)
         request_id = None
         try:

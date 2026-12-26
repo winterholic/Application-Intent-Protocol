@@ -199,9 +199,12 @@ async fn start(setup: Setup) -> std::io::Result<Fixture> {
         IdWire::SafeNumber,
         "127.0.0.1:0".parse().unwrap(),
         server_url,
-        None,
+        Some(spike_v6_transport::server::ReadExtensions {
+            lang: spike_v6_transport::server::WorkerLang::Node,
+            dir: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tenancy").into(),
+        }),
         ServerOptions::default(),
-        false,
+        true,
         auth,
         Some(DeploymentFence::new(schema.clone(), digest).unwrap()),
         None,
@@ -485,6 +488,48 @@ async fn revocation_is_seen_by_the_very_next_statement_of_an_open_transaction() 
     let reply = post_as(f.addr, "u3", "/read", &f.fp, read_notes(), Some("1")).await;
     assert_eq!(reply["code"], "WIRE.TENANT_FORBIDDEN", "{reply}");
     assert_eq!(ids(&post_as(f.addr, "u3", "/read", &f.fp, read_notes(), Some("2")).await), vec![21, 22]);
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_worker_extension_reads_and_writes_only_inside_the_active_tenant() {
+    let f = start(Setup { role: Role::Runtime, install: true, tamper: false, plain: false }).await.unwrap();
+    let (addr, fp) = (f.addr, f.fp.clone());
+    let run = |key: &'static str, id: i64, tenant: Option<&'static str>| {
+        let fp = fp.clone();
+        async move {
+            post_as(addr, "u3", "/apply", &fp, json!({"key": key, "request": {"extension": "Note.closeNow", "input": {"id": id}}}), tenant).await
+        }
+    };
+    let own = run("e1", 11, Some("1")).await;
+    assert_eq!(own["ok"], true, "{own}");
+    assert_eq!(own["output"]["seen"], 2, "the worker's ctx.data.read saw only tenant A: {own}");
+    // The worker is not a way around the fence: the other tenant's row is as missing for ctx.data.apply as for the caller.
+    let foreign = run("e2", 22, Some("1")).await;
+    assert_eq!(foreign["ok"], false, "{foreign}");
+    let closed: i64 = f.owner.query_one(&format!("SELECT count(*) FROM {}.note WHERE id = 22 AND closed", f.schema), &[]).await.unwrap().get(0);
+    assert_eq!(closed, 0);
+    // Without an active tenant the worker sees nothing and can change nothing.
+    let none = run("e3", 12, None).await;
+    assert_eq!(none["ok"], false, "{none}");
+    // The same key under the other tenant is a new request, not a replay of tenant A's receipt.
+    let other = run("e1", 22, Some("2")).await;
+    assert_eq!(other["ok"], true, "{other}");
+    assert_eq!(other.get("replayed"), None, "{other}");
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn routes_that_would_run_outside_the_fence_are_refused_before_any_effect() {
+    let f = start(Setup { role: Role::Runtime, install: true, tamper: false, plain: false }).await.unwrap();
+    let (addr, fp) = (f.addr, f.fp.clone());
+    for path in
+        ["/jobs/enqueue", "/jobs/status", "/files/get", "/events/read", "/events/subscribe", "/rag/search", "/messages/publish", "/operation/stream"]
+    {
+        let reply = post_as(addr, "u1", path, &fp, json!({}), Some("1")).await;
+        assert_eq!(reply["code"], "WIRE.TENANT_UNSUPPORTED", "{path}: {reply}");
+    }
+    // A durable job is queued by one request and run by the background supervisor, which has no active tenant: `/jobs/*` is refused.
     f.server.shutdown().await.unwrap();
 }
 

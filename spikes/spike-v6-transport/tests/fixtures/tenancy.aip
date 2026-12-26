@@ -30,6 +30,14 @@ resource Note {
   expose apply close { target id; bulk maxRows 5 }
   expose create { allow owner = actor; fields org, owner, title, seq, closed }
   expose compose { bulk maxRows 5; transitions close }
+  extension write closeNow {
+    input { id: Note.Id }
+    output { id: Note.Id; seen: Int }
+    access read.Note, Note.close
+    effect db
+    deadline 2s
+    implementation "data.closeNow"
+  }
 }
 resource Tag {
   fields { id: Id; org: Org; note: Note; label: Text(1..20) }
