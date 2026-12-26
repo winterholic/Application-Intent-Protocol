@@ -295,6 +295,11 @@ jobs:
         run: >-
           cargo test -p aip-cli --features mysql --test mysql_job_ctx_capabilities --locked
           -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL extension access (internal grants, actor policy, rollback versus per-effect commit) and error classes with real workers
+        timeout-minutes: 10
+        run: >-
+          cargo test -p aip-cli --features mysql --test mysql_exec_contracts --locked
+          -- --ignored --nocapture --test-threads=1
       - name: Verify MySQL job trace export of Redis and MongoDB effects with real stores and a mock collector
         env:
           AIP_TEST_REDIS_URL: redis://127.0.0.1:34394/
