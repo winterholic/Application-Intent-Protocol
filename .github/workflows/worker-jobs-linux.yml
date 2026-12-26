@@ -280,6 +280,16 @@ jobs:
         run: >-
           cargo test -p aip-cli --features mysql --test mysql_job_ctx_capabilities --locked
           -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL job trace export of Redis and MongoDB effects with real stores and a mock collector
+        env:
+          AIP_TEST_REDIS_URL: redis://127.0.0.1:34394/
+          AIP_TEST_MONGO_URL: mongodb://127.0.0.1:34395/
+        run: |
+          docker run -d --name aip-wjl-redis -p 127.0.0.1:34394:6379 redis:7.4 redis-server --appendonly no
+          docker run -d --name aip-wjl-mongo -p 127.0.0.1:34395:27017 mongo:7.0
+          for _ in $(seq 1 30); do docker exec aip-wjl-redis redis-cli ping >/dev/null 2>&1 && break; sleep 1; done
+          for _ in $(seq 1 60); do docker exec aip-wjl-mongo mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' >/dev/null 2>&1 && break; sleep 1; done
+          cargo test -p aip-cli --features mysql --test mysql_job_native_spans --locked -- --ignored --nocapture --test-threads=1
 
   crypto-compile-repair:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.crypto_repair_only == true }}

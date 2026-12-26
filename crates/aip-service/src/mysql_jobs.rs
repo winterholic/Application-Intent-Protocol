@@ -47,6 +47,13 @@ pub(crate) struct MysqlJobs {
     concurrency: usize,
     /// ctx calls one job run may make, across its nested jobs.
     job_calls: usize,
+    /// The server's OTLP exporter, installed after the listener has started it. Absent means no spans, never a different outcome.
+    otlp: std::sync::OnceLock<Arc<spike_v6_transport::otlp::OtlpExporter>>,
+}
+
+tokio::task_local! {
+    /// Span id of the managed effect being dispatched, so the store or provider exchange inside it names it as parent.
+    static EFFECT_SPAN: String;
 }
 
 /// What a server trigger adds to a job submission.
@@ -231,6 +238,7 @@ impl MysqlJobs {
             triggers: infrastructure.triggers.clone(),
             concurrency: infrastructure.resource_limits.jobs,
             job_calls: infrastructure.resource_limits.job_calls,
+            otlp: std::sync::OnceLock::new(),
         })
     }
 
@@ -1191,6 +1199,9 @@ impl RelationalJobs for MysqlJobs {
             }
         })
     }
+    fn install_otlp(&self, exporter: Arc<spike_v6_transport::otlp::OtlpExporter>) {
+        let _ = self.otlp.set(exporter);
+    }
     fn supervise(self: Arc<Self>) -> BackendFuture<'static, ()> {
         Box::pin(async move { self.run().await })
     }
@@ -1339,8 +1350,35 @@ impl MysqlJobs {
             matches!(code, "WIRE.DB_UNAVAILABLE" | "WIRE.WORKER_FAILED" | "WIRE.RETRY_LATER")
                 || code == "WIRE.EXTENSION_ERROR" && self.policy(&lease.operation).retry_uncaught
         });
-        if let Err(code) = self.settle(&lease, result, retry, after, admitted_public_id.as_deref()).await {
+        // The attempt's own outcome, as the PostgreSQL path exports it: success, a retry (unset status) or a failure.
+        let state = if code.is_none() {
+            "SUCCEEDED"
+        } else if retry {
+            "RETRY"
+        } else {
+            "FAILED"
+        };
+        let settled = self.settle(&lease, result, retry, after, admitted_public_id.as_deref()).await;
+        if let Err(code) = settled {
             eprintln!("{}", json!({"event":"mysql_job_outcome_rejected","id":lease.run_id.to_string(),"code":code}));
+        }
+        if let Some(exporter) = self.otlp.get() {
+            // A settlement that could not be confirmed has no decided state; say so with its code rather than claiming the attempt's.
+            let (state, code) = match settled {
+                Ok(()) => (state, code),
+                Err(rejected) => ("UNSETTLED", Some(rejected)),
+            };
+            let context = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
+            exporter.export_span(spike_v6_transport::job_spans::job_span_data(
+                &context,
+                &lease.operation,
+                &lease.run_id.to_string(),
+                lease.epoch,
+                0,
+                state,
+                code,
+                started,
+            ));
         }
         eprintln!(
             "{}",
@@ -1639,7 +1677,9 @@ impl MysqlJobs {
                                 .trace_id
                                 .as_ref()
                                 .map(|value| aip_execution::trace_context::TraceContext::from_job_value(value))
-                                .unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
+                                .unwrap_or_else(aip_execution::trace_context::TraceContext::generate)
+                                // The run has its own active span: the enqueuing request is its parent, its effects are its children.
+                                .with_span_id(spike_v6_transport::otlp::random_span_id());
                             aip_execution::trace_context::scope(async move {
                                 aip_execution::trace_context::set(context);
                                 runtime.execute(lease).await;
@@ -1681,7 +1721,32 @@ struct JobHost {
 }
 impl spike_v4_worker::JobHost for JobHost {
     fn call<'a>(&'a mut self, op: &'a str, name: &'a str, input: &'a Value) -> BackendFuture<'a, std::result::Result<Value, Reject>> {
-        Box::pin(async move { self.dispatch(op, name, input).await.map_err(|code| Reject { code, msg: "MySQL managed capability 거부".into() }) })
+        Box::pin(async move {
+            let result = match self.runtime.otlp.get().cloned() {
+                None => self.dispatch(op, name, input).await,
+                Some(exporter) => {
+                    // Same shape as the PostgreSQL job path: every managed effect except a nested job step is a child span of the step.
+                    let (started, span_id) = (std::time::Instant::now(), spike_v6_transport::otlp::random_span_id());
+                    let result = EFFECT_SPAN.scope(span_id.clone(), self.dispatch(op, name, input)).await;
+                    if op != "jobs" {
+                        let context = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
+                        let declared = spike_v6_transport::job_spans::declared_effect_name(&self.capabilities, op, name);
+                        exporter.export_span(spike_v6_transport::job_spans::effect_span_data(
+                            &context,
+                            span_id,
+                            &self.lease.run_id.to_string(),
+                            op,
+                            declared.as_deref(),
+                            self.depth,
+                            result.as_ref().err().copied(),
+                            started,
+                        ));
+                    }
+                    result
+                }
+            };
+            result.map_err(|code| Reject { code, msg: "MySQL managed capability 거부".into() })
+        })
     }
     fn job(&self) -> Value {
         json!({"id":self.lease.run_id.to_string(),"attempt":self.lease.attempt})
@@ -1786,6 +1851,7 @@ impl JobHost {
         write: bool,
     ) -> Result<Value> {
         let rt = &self.runtime;
+        let started = std::time::Instant::now();
         // The capability bounds every call with its configured timeout; the job's own deadline still ends the invocation.
         let result = match (op, write) {
             ("mongo", false) => rt.mongo.as_ref().ok_or("WIRE.NOT_EXPOSED")?.call(principal, name, input).await,
@@ -1793,7 +1859,23 @@ impl JobHost {
             ("mongo", true) => rt.mongo.as_ref().ok_or("WIRE.NOT_EXPOSED")?.write(principal, name, input).await.map(|outcome| outcome.value),
             _ => rt.redis.as_ref().ok_or("WIRE.NOT_EXPOSED")?.write(principal, name, input).await.map(|outcome| outcome.value),
         };
-        result.map_err(|error| error.code)
+        let result = result.map_err(|error| error.code);
+        if let (Some(exporter), Ok(effect_span)) = (rt.otlp.get(), EFFECT_SPAN.try_with(Clone::clone)) {
+            let context = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
+            let declared = spike_v6_transport::job_spans::declared_effect_name(&self.capabilities, op, name);
+            exporter.export_span(spike_v6_transport::job_spans::store_span_data(
+                &context,
+                &effect_span,
+                &self.lease.run_id.to_string(),
+                op,
+                declared.as_deref(),
+                write,
+                self.depth,
+                result.as_ref().err().copied(),
+                started,
+            ));
+        }
+        result
     }
 
     async fn dispatch(&mut self, op: &str, name: &str, input: &Value) -> Result<Value> {
@@ -2206,6 +2288,7 @@ impl JobHost {
             // The intent commits before the call leaves, so a crash after sending leaves a PENDING row instead of a silent repeat.
             self.commit_active(fenced).await?;
             // Err(Some(code)) is a certain not-sent (or safely resendable) outcome; Err(None) is unknown.
+            let provider_started = std::time::Instant::now();
             let response: std::result::Result<Value, Option<&'static str>> = if let Some(url) = webhook {
                 // Stable across attempts, so the subscriber's dedupe on webhook-id absorbs a resend.
                 let id = format!("msg_{}", spike_v1_fixture::digest(&json!([self.lease.run_id.to_string(), effect])));
@@ -2217,6 +2300,21 @@ impl JobHost {
                     query,
                 )
             };
+            if let (Some(exporter), Ok(effect_span)) = (rt.otlp.get(), EFFECT_SPAN.try_with(Clone::clone)) {
+                // An unknown outcome is reported with the same code the effect span will carry.
+                let failure = response.as_ref().err().map(|code| code.unwrap_or("WIRE.EFFECT_UNKNOWN"));
+                let context = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
+                exporter.export_span(spike_v6_transport::job_spans::provider_span_data(
+                    &context,
+                    &effect_span,
+                    &self.lease.run_id.to_string(),
+                    name,
+                    webhook.is_some(),
+                    self.depth,
+                    failure,
+                    provider_started,
+                ));
+            }
             let mut fenced = rt.begin(&self.grant).await?;
             let tx = fenced.as_mut().map_err(db)?;
             rt.locked_lease(tx, &self.lease).await?;

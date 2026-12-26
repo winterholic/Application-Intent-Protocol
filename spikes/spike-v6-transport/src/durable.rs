@@ -1,3 +1,4 @@
+use crate::job_spans::{effect_span_data, job_span_data, provider_span_data};
 use crate::{auth::DurablePrincipal, server::Runtime};
 use aip_execution::{Lease, NewRun, Store};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
@@ -1457,35 +1458,9 @@ fn export_job_execution_span(
     started: std::time::Instant,
 ) {
     if let Some(otlp) = &rt.infrastructure.otlp_exporter {
-        let end_time_nanos = crate::otlp::now_nanos();
-        let duration_nanos = (started.elapsed().as_nanos() as u64).min(end_time_nanos);
-        let start_time_nanos = end_time_nanos.saturating_sub(duration_nanos);
-        let status_code = crate::otlp::SpanStatusCode::from_job_state(state);
-        let mut attributes = vec![
-            ("job.operation".to_string(), serde_json::Value::String(operation.to_owned())),
-            ("job.id".to_string(), serde_json::Value::String(lease.run_id.to_string())),
-            ("job.depth".to_string(), serde_json::json!(depth)),
-            ("job.epoch".to_string(), serde_json::json!(lease.epoch)),
-            ("job.state".to_string(), serde_json::Value::String(state.to_string())),
-        ];
-        if let Some(c) = code {
-            attributes.push(("aip.code".to_string(), serde_json::Value::String(c.to_string())));
-        }
         // The active execution scope holds this span and its actual parent: an HTTP request or a containing job step.
         let context = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
-        let span = crate::otlp::SpanData {
-            trace_id: context.trace_id().to_string(),
-            span_id: context.span_id().map_or_else(crate::otlp::random_span_id, str::to_owned),
-            parent_span_id: context.parent_span_id().map(str::to_owned),
-            name: format!("JOB {operation}"),
-            kind: 1,
-            start_time_nanos,
-            end_time_nanos,
-            attributes,
-            status_code,
-            status_message: code.map(ToString::to_string),
-        };
-        otlp.export_span(span);
+        otlp.export_span(job_span_data(&context, operation, &lease.run_id.to_string(), lease.epoch, depth, state, code, started));
     }
 }
 
@@ -1499,95 +1474,6 @@ fn lease_trace_id(lease: &Lease) -> String {
         trace.to_owned()
     } else {
         "0".repeat(32)
-    }
-}
-
-/// Host capability kinds a worker can request. Anything else is reported as `other`, so a worker cannot mint span names.
-const EFFECT_SPAN_KINDS: [&str; 8] = ["read", "aggregate", "apply", "create", "messages", "files", "events", "http"];
-
-/// One managed effect of a running job step as an OTLP child span of that step.
-///
-/// Bounded on purpose: the kind comes from a fixed list, the capability name is included only when the definition declared it,
-/// and the idempotency key, the input, results and provider error text are never attached. Failure is the stable AIP code.
-#[allow(clippy::too_many_arguments)]
-fn effect_span_data(
-    context: &aip_execution::trace_context::TraceContext,
-    span_id: String,
-    run_id: &str,
-    op: &str,
-    declared_name: Option<&str>,
-    depth: usize,
-    failure: Option<&str>,
-    started: std::time::Instant,
-) -> crate::otlp::SpanData {
-    let kind = EFFECT_SPAN_KINDS.iter().find(|known| **known == op).copied().unwrap_or("other");
-    let end_time_nanos = crate::otlp::now_nanos();
-    let duration_nanos = (started.elapsed().as_nanos() as u64).min(end_time_nanos);
-    let mut attributes = vec![
-        ("job.id".to_string(), serde_json::Value::String(run_id.to_owned())),
-        ("job.depth".to_string(), serde_json::json!(depth)),
-        ("aip.effect.kind".to_string(), serde_json::Value::String(kind.to_owned())),
-    ];
-    if let Some(name) = declared_name.filter(|_| kind != "other") {
-        attributes.push(("aip.effect.name".to_string(), serde_json::Value::String(name.to_owned())));
-    }
-    if let Some(code) = failure {
-        attributes.push(("aip.code".to_string(), serde_json::Value::String(code.to_owned())));
-    }
-    crate::otlp::SpanData {
-        trace_id: context.trace_id().to_string(),
-        span_id,
-        parent_span_id: context.span_id().or_else(|| context.parent_span_id()).map(str::to_owned),
-        name: format!("EFFECT {kind}"),
-        kind: 1,
-        start_time_nanos: end_time_nanos.saturating_sub(duration_nanos),
-        end_time_nanos,
-        attributes,
-        status_code: if failure.is_some() { crate::otlp::SpanStatusCode::Error } else { crate::otlp::SpanStatusCode::Ok },
-        status_message: failure.map(ToString::to_string),
-    }
-}
-
-/// The outbound provider request of an `http` effect, as a CLIENT child of that effect's span.
-///
-/// It covers only the network exchange with the provider (not the journal, authorization and settlement transactions around it), so a
-/// slow provider and a slow database are told apart. Same bounds as the effect span: the integration name only because the definition
-/// declared it, a fixed `call`/`webhook` mode, the stable AIP code on failure; never the URL, the idempotency or webhook id, the
-/// request or response body, or provider error text.
-#[allow(clippy::too_many_arguments)]
-fn provider_span_data(
-    context: &aip_execution::trace_context::TraceContext,
-    effect_span_id: &str,
-    run_id: &str,
-    declared_name: &str,
-    webhook: bool,
-    depth: usize,
-    failure: Option<&str>,
-    started: std::time::Instant,
-) -> crate::otlp::SpanData {
-    let end_time_nanos = crate::otlp::now_nanos();
-    let duration_nanos = (started.elapsed().as_nanos() as u64).min(end_time_nanos);
-    let mut attributes = vec![
-        ("job.id".to_string(), serde_json::Value::String(run_id.to_owned())),
-        ("job.depth".to_string(), serde_json::json!(depth)),
-        ("aip.effect.kind".to_string(), serde_json::Value::String("http".to_owned())),
-        ("aip.effect.name".to_string(), serde_json::Value::String(declared_name.to_owned())),
-        ("aip.provider.mode".to_string(), serde_json::Value::String(if webhook { "webhook" } else { "call" }.to_owned())),
-    ];
-    if let Some(code) = failure {
-        attributes.push(("aip.code".to_string(), serde_json::Value::String(code.to_owned())));
-    }
-    crate::otlp::SpanData {
-        trace_id: context.trace_id().to_string(),
-        span_id: crate::otlp::random_span_id(),
-        parent_span_id: Some(effect_span_id.to_owned()),
-        name: "HTTP provider".to_owned(),
-        kind: 3,
-        start_time_nanos: end_time_nanos.saturating_sub(duration_nanos),
-        end_time_nanos,
-        attributes,
-        status_code: if failure.is_some() { crate::otlp::SpanStatusCode::Error } else { crate::otlp::SpanStatusCode::Ok },
-        status_message: failure.map(ToString::to_string),
     }
 }
 

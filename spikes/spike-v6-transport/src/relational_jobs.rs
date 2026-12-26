@@ -875,6 +875,11 @@ pub trait RelationalJobs: Send + Sync {
     fn handle<'a>(&'a self, path: &'a str, body: &'a Value, grant: &'a DurablePrincipal) -> BackendFuture<'a, Value>;
     /// Dropping this future must also stop its workers. The server owns and cancels it on shutdown.
     fn supervise(self: Arc<Self>) -> BackendFuture<'static, ()>;
+    /// Hands the adapter the server's OTLP exporter once it has started (the adapter is built before the listener). Spans are only
+    /// observability: an adapter that does not export keeps the default, and a missing exporter never changes a job's behaviour.
+    fn install_otlp(&self, exporter: Arc<crate::otlp::OtlpExporter>) {
+        let _ = exporter;
+    }
     /// Accepts a job for a server trigger (inbound webhook) as the operator-bound service principal. The adapter reads the
     /// principal binding at submission time, so a revoked or disabled principal stops future triggers without a restart.
     fn submit_service<'a>(

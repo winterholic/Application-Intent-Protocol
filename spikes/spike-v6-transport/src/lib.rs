@@ -23,6 +23,7 @@ pub mod encryption;
 mod health;
 pub mod hosting;
 pub mod infrastructure;
+pub mod job_spans;
 mod messaging_transport;
 mod metrics;
 mod object_transport;

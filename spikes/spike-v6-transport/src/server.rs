@@ -239,6 +239,9 @@ pub(crate) async fn listen_with_fingerprint(
     if let Some(otlp_cfg) = &runtime.infrastructure.otlp {
         let exporter = crate::otlp::OtlpExporter::start(otlp_cfg.clone())?;
         runtime.infrastructure.otlp_exporter = Some(exporter.clone());
+        if let Some(jobs) = &runtime.infrastructure.relational_jobs {
+            jobs.install_otlp(exporter.clone());
+        }
         runtime.otlp = Some(exporter);
     }
     if let Some(extensions) = &runtime.extensions {
