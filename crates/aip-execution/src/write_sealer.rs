@@ -75,10 +75,10 @@ impl StoreSealer {
         if slot.as_ref().is_some_and(Client::is_closed) {
             *slot = None;
         }
-        if slot.is_none() {
-            if let Some(connector) = &self.connector {
-                *slot = connector().await;
-            }
+        if slot.is_none()
+            && let Some(connector) = &self.connector
+        {
+            *slot = connector().await;
         }
         slot.as_mut().ok_or_else(|| Self::map(StoreError::Database, "사용량 연결"))
     }

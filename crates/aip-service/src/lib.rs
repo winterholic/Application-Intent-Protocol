@@ -1347,10 +1347,9 @@ async fn verify_encryption_ready(db_url: &str, boundary: &aip_execution::encrypt
             "ENCRYPTION_KEY_MISSING",
             &format!("저장된 데이터 키를 감싼 KEK({})가 키 출처에 없음. 백업 복원은 키 출처도 함께 복원해야 함", ids.join(", ")),
         )),
-        Err(BoundaryError::WrongKeks(ids)) => Err(error(
-            "ENCRYPTION_KEY_MISMATCH",
-            &format!("KEK({}) 식별자는 있으나 키 값으로 저장된 데이터 키를 열 수 없음", ids.join(", ")),
-        )),
+        Err(BoundaryError::WrongKeks(ids)) => {
+            Err(error("ENCRYPTION_KEY_MISMATCH", &format!("KEK({}) 식별자는 있으나 키 값으로 저장된 데이터 키를 열 수 없음", ids.join(", "))))
+        }
         Err(_) => Err(error("ENCRYPTION_READINESS_FAILED", "암호화 준비 상태를 확인하지 못함(DB 연결과 권한 확인)")),
     }
 }
