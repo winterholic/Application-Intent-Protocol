@@ -891,14 +891,14 @@ test("ordinary one-byte object upload metadata and omitted/undefined optional id
 });
 
 {
-  
+
   const fp = "a".repeat(64);
   const id = "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d";
   const uploadId = "opaque-upload";
   const own = { id, uploadId };
   const part = { number: 1, etag: '"part-one"' };
   type Client = ReturnType<typeof createInfrastructureClient>;
-  
+
   for (const [name, invoke] of [
     ["confirm own id", (c: Client, a: (v: unknown) => PropertyDescriptor) => c.objects.confirm(Object.defineProperty({}, "id", a(id)) as any)],
     ["abort own upload id", (c: Client, a: (v: unknown) => PropertyDescriptor) => c.objects.abort(Object.defineProperty({ id }, "uploadId", a(uploadId)) as any)],
@@ -920,7 +920,7 @@ test("ordinary one-byte object upload metadata and omitted/undefined optional id
       assert.deepEqual(calls, [], "malformed input must not dispatch");
     });
   }
-  
+
   test("object lifecycle ordinary data and completed fields stay compatible", async () => {
     const calls: unknown[] = [];
     const client = createInfrastructureClient(async (route, body) => {
@@ -932,7 +932,7 @@ test("ordinary one-byte object upload metadata and omitted/undefined optional id
     assert.deepEqual(await client.objects.abort({ ...own }), { id, aborted: true });
     assert.deepEqual(calls, [["/objects/confirm", { id }], ["/objects/multipart/complete", { ...own, parts: [part] }], ["/objects/multipart/abort", own]]);
   });
-  
+
   test("multipart completion snapshots its own part data before awaiting transport", async () => {
     let sent: unknown;
     let release!: (v: unknown) => void;

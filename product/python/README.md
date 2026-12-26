@@ -89,7 +89,7 @@ finally:
 
 Factory 인자는 `(url, origin, connect_timeout_seconds, max_message_bytes)`이며, bearer를
 받지 않습니다. 연결은 요청된 URL/Origin을 그대로 유지하고 리디렉션을 거부하며 TLS를 검증해야 합니다.
-입력 메시지 상한(256 KiB)은 할당 전에 적용해야 합니다. 반환 adapter는 `url`, 
+입력 메시지 상한(256 KiB)은 할당 전에 적용해야 합니다. 반환 adapter는 `url`,
 `send(text, *, timeout)`, `receive(*, timeout)`, `close()`를 제공해야 합니다.
 `receive`는 완전한 text message, 정상 종료에만 None, 시간 초과에는 TimeoutError,
 연결 실패에는 OSError를 반환/발생시키며 send/receive/close가 문서화된 유한 시간 안에 끝나야 합니다.
