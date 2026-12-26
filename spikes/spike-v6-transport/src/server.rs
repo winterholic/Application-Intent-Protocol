@@ -363,9 +363,43 @@ pub(crate) async fn listen_with_fingerprint(
         .await
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "audit installation timed out"))??;
         spike_v3_write::set_audit_table(Some(format!("{infra}.aip_audit"))).map_err(io::Error::other)?;
+        // SEC-07: delegation is opt-in. The operator creates the tables (`aip service delegation enable`); the server never does,
+        // so a deployment without them behaves exactly as before and a request naming a subject is refused.
+        let pool = runtime.db_pool.as_ref().expect("pool initialized");
+        let tables = tokio::time::timeout(DB_PREFLIGHT_TIMEOUT, async {
+            let db = pool.acquire().await.map_err(|_| io::Error::other("delegation database unavailable"))?;
+            let present: bool = db
+                .query_one("SELECT to_regclass($1) IS NOT NULL AND to_regclass($2) IS NOT NULL", &[&format!("{infra}.aip_delegations"), &format!("{infra}.aip_delegation_required")])
+                .await
+                .map_err(io::Error::other)?
+                .get(0);
+            if present {
+                let columns: i64 = db
+                    .query_one(
+                        "SELECT count(*) FROM pg_catalog.pg_attribute WHERE attrelid=$1::text::regclass AND attname IN ('subject_id','delegation_id') AND NOT attisdropped",
+                        &[&format!("{infra}.aip_audit")],
+                    )
+                    .await
+                    .map_err(io::Error::other)?
+                    .get(0);
+                if columns != 2 {
+                    return Err(io::Error::new(io::ErrorKind::InvalidInput, "delegation tables exist but the audit table lacks its columns; run `aip service delegation enable`"));
+                }
+            }
+            db.release().await.map_err(|_| io::Error::other("delegation connection reset failed"))?;
+            Ok::<bool, io::Error>(present)
+        })
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "delegation check timed out"))??;
+        spike_v3_write::delegation::set_delegation_tables(tables.then(|| spike_v3_write::delegation::DelegationTables {
+            grants: format!("{infra}.aip_delegations"),
+            required: format!("{infra}.aip_delegation_required"),
+        }))
+        .map_err(io::Error::other)?;
     } else {
         // 같은 process에서 먼저 뜬 배포 서버의 감사 테이블을 배포 없는 서버가 물려받지 않게 한다.
         spike_v3_write::set_audit_table(None).map_err(io::Error::other)?;
+        spike_v3_write::delegation::set_delegation_tables(None).map_err(io::Error::other)?;
     }
     let listener = TcpListener::bind(address).await?;
     let address = listener.local_addr()?;

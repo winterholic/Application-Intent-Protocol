@@ -746,7 +746,13 @@ async fn prepare_apply_attempt(
             _ => err(classify_write_error("멱등 선점", error)),
         });
     }
-    let knobs = Knobs { audit_via: Some("apply"), audit_key: Some(key.to_string()), fresh_now_after_lock: true, ..Knobs::default() };
+    let knobs = Knobs {
+        audit_via: Some("apply"),
+        audit_key: Some(key.to_string()),
+        fresh_now_after_lock: true,
+        delegation: spike_v3_write::delegation::current(caller.actor_id, "apply"),
+        ..Knobs::default()
+    };
     let mut write_req = req.clone();
     if let Some(crypto) = encryption::get_runtime_crypto() {
         if let Err(e) = encryption::resolve_row_ids_for_create(tx, facts, &mut write_req).await {
@@ -773,6 +779,10 @@ async fn prepare_apply_attempt(
         return Break(err(error));
     }
     if let Err(e) = checks_in(tx, facts, caller, &knobs).await {
+        return Break(err(spike_v3_write::before_commit_rejection(tx, e)));
+    }
+    // SEC-07: a grant the write relied on must still be valid at the moment of commit.
+    if let Err(e) = spike_v3_write::delegation::recheck_before_commit(tx, knobs.delegation.as_ref()).await {
         return Break(err(spike_v3_write::before_commit_rejection(tx, e)));
     }
     if let Err(error) = spike_v3_write::refresh_write_timeout(tx, started).await {
@@ -1589,6 +1599,7 @@ async fn serve_request(
     let (mut len, mut token, mut drop) = (None::<usize>, None::<String>, false);
     let mut header_values = Vec::<(String, String)>::new();
     let mut expected_contract: Option<String> = None;
+    let mut on_behalf_of: Option<String> = None;
     let mut bad: Option<&str> = None;
     let mut invalid_browser_headers = false;
     let mut header_bytes = line.len();
@@ -1665,6 +1676,14 @@ async fn serve_request(
                     bad = Some("잘못되거나 중복된 계약 식별값");
                 } else {
                     expected_contract = Some(v);
+                }
+            }
+            // SEC-07: the subject a delegated request names. Never an authority by itself: the server needs an active grant.
+            "x-aip-on-behalf-of" => {
+                if on_behalf_of.is_some() || !spike_v3_write::delegation::valid_subject(&v) {
+                    bad = Some("잘못되거나 중복된 위임 대상");
+                } else {
+                    on_behalf_of = Some(v);
                 }
             }
             "x-request-id" => w.trace.accept_inbound(&v),
@@ -2264,7 +2283,8 @@ async fn serve_request(
     let mut early_write_db = None;
     let mut early_write_result = None;
     let mut early_write_fence_checked = false;
-    if write_extension && runtime.infrastructure.relational.is_none() {
+    // SEC-07: a delegated request is admitted (grant checked) before anything is answered, so it skips the early journal replay.
+    if write_extension && runtime.infrastructure.relational.is_none() && on_behalf_of.is_none() {
         if let Some(pool) = runtime.db_pool.as_ref() {
             let mut db = match pool.acquire_until(early_deadline).await {
                 Ok(db) => db,
@@ -2355,6 +2375,10 @@ async fn serve_request(
         return;
     }
     if let Some(backend) = runtime.infrastructure.relational.clone() {
+        // Delegation is a PostgreSQL product feature; fail closed instead of ignoring the header.
+        if on_behalf_of.is_some() {
+            return reply(&mut w, &err("WIRE.FORBIDDEN", "위임 권한 없음")).await;
+        }
         if path == "/capabilities" {
             // A configured adapter must pass its own deployment/readiness
             // fence, not fall through to PostgreSQL or a fake read result.
@@ -2538,6 +2562,34 @@ async fn serve_request(
         }
     };
     let caller = Caller { actor_id: session.as_ref().map(|s| s.actor_id), now };
+    // SEC-07: admission of a delegated (or delegation-required) read, extension or operation. Writes and jobs are gated inside their transaction.
+    {
+        use spike_v3_write::delegation;
+        let target: Option<(&str, String, String)> = if path == "/read" {
+            let q = &body["query"];
+            q["read"]
+                .as_str()
+                .or_else(|| q["aggregate"].as_str().and_then(|a| a.split_once('.').map(|x| x.0)))
+                .map(|r| ("read", r.to_string(), delegation::READ_OPERATION.to_string()))
+        } else if path == "/extension" || write_extension {
+            let name = if write_extension { body["request"]["extension"].as_str() } else { body["extension"].as_str() };
+            name.and_then(|n| n.split_once('.')).map(|(r, e)| ("extension", r.to_string(), e.to_string()))
+        } else {
+            None
+        };
+        let supported = target.is_some() || path == "/apply" || path == "/jobs/enqueue";
+        if on_behalf_of.is_some() && !supported {
+            std::mem::drop(db);
+            return reply(&mut w, &err("WIRE.FORBIDDEN", "위임 권한 없음")).await;
+        }
+        if let Some((audience, resource, operation)) = target {
+            if let Err(refused) = delegation::admission(&*db, caller.actor_id, on_behalf_of.as_deref(), audience, &resource, &operation).await {
+                std::mem::drop(db);
+                return reply(&mut w, &err(refused.code, &refused.msg)).await;
+            }
+        }
+    }
+    let delegated = on_behalf_of.clone();
     if let Some(mount) = file_mount {
         let Ok(id) = managed_file_id(mount, &path) else {
             return reply_object(&mut w, &err("WIRE.NOT_FOUND", "관리 파일 경로가 올바르지 않음").to_string()).await;
@@ -2588,7 +2640,11 @@ async fn serve_request(
             result
         }
     } else if managed {
-        durable::handle(&mut db, &runtime, &facts, wire, &path, &body, session.as_ref().unwrap().durable.as_ref().unwrap()).await
+        spike_v3_write::delegation::scope(
+            delegated.clone(),
+            durable::handle(&mut db, &runtime, &facts, wire, &path, &body, session.as_ref().unwrap().durable.as_ref().unwrap()),
+        )
+        .await
     } else if path == "/capabilities" {
         capability_catalog(&facts, &runtime, wire)
     } else if path == "/operation" {
@@ -2623,19 +2679,22 @@ async fn serve_request(
             Err(_) => json!({"ok":false,"code":"WIRE.DEADLINE_EXCEEDED"}),
         }
     } else if write_extension {
-        let mut result = write_extension::apply_with_launch_authorized(
-            &mut db,
-            &facts,
-            &body,
-            &caller,
-            wire,
-            runtime.extensions.as_ref().unwrap(),
-            &runtime.infrastructure.worker_launch,
-            || async {
-                recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline)
-                    .await
-                    .map_err(|(code, _)| code)
-            },
+        let mut result = spike_v3_write::delegation::scope(
+            delegated.clone(),
+            write_extension::apply_with_launch_authorized(
+                &mut db,
+                &facts,
+                &body,
+                &caller,
+                wire,
+                runtime.extensions.as_ref().unwrap(),
+                &runtime.infrastructure.worker_launch,
+                || async {
+                    recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline)
+                        .await
+                        .map_err(|(code, _)| code)
+                },
+            ),
         )
         .await;
         if let Some(cause) = shape_extension_failure(&mut result, runtime.options.developer_diagnostics) {
@@ -2676,7 +2735,7 @@ async fn serve_request(
             Err(_) => json!({"ok":false,"code":"WIRE.DEADLINE_EXCEEDED","msg":"공식 읽기 확장 기한 초과"}),
         }
     } else {
-        handle(&mut db, &facts, &path, &body, &caller, wire).await
+        spike_v3_write::delegation::scope(delegated.clone(), handle(&mut db, &facts, &path, &body, &caller, wire)).await
     };
     // Read extensions expose worker output and intentional business rejection
     // to the authenticated subject. Unlike a committed write, neither should

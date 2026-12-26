@@ -528,7 +528,13 @@ async fn submit(
             NewRun {
                 owner,
                 actor: grant.actor_id,
-                grant: serde_json::to_value(grant).map_err(db_error)?,
+                grant: {
+                    let mut stored = serde_json::to_value(grant).map_err(db_error)?;
+                    if let Some(binding) = spike_v3_write::delegation::job_binding_json() {
+                        stored["delegation"] = binding;
+                    }
+                    stored
+                },
                 operation: name.into(),
                 contract: spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire),
                 deployment: rt.deployment.as_ref().unwrap().expected_digest.clone(),
@@ -939,17 +945,33 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
                 if !exact(body, &["operation", "input", "key", "delayMs"]) {
                     return Err("WIRE.BAD_REQUEST");
                 }
-                let mut run = submit(
+                // SEC-07: a delegated enqueue needs an active `job` grant; the lease then carries it and every effect re-resolves it.
+                let subject = spike_v3_write::delegation::current_subject();
+                let admitted = spike_v3_write::delegation::admission(
                     &tx,
-                    rt,
-                    facts,
-                    wire,
-                    grant,
+                    Some(grant.actor_id),
+                    subject.as_deref(),
+                    "job",
+                    spike_v3_write::delegation::JOB_RESOURCE,
                     text(body, "operation")?,
-                    &body["input"],
-                    text(body, "key")?,
-                    body["delayMs"].as_i64().ok_or("WIRE.BAD_REQUEST")?,
-                    false,
+                )
+                .await
+                .map_err(|e| e.code)?;
+                let binding = subject.zip(admitted);
+                let mut run = spike_v3_write::delegation::job_scope(
+                    binding,
+                    submit(
+                        &tx,
+                        rt,
+                        facts,
+                        wire,
+                        grant,
+                        text(body, "operation")?,
+                        &body["input"],
+                        text(body, "key")?,
+                        body["delayMs"].as_i64().ok_or("WIRE.BAD_REQUEST")?,
+                        false,
+                    ),
                 )
                 .await?;
                 // An idempotent enqueue may return an existing terminal run.
@@ -1540,6 +1562,13 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
         let mut db = connect(&rt).await?;
         let tx = db.transaction().await.map_err(db_error)?;
         guard(&tx, &rt, &grant).await?;
+        // SEC-07: a delegated job runs only while its grant is valid (checked FOR SHARE, so a revocation waits for this transaction).
+        if let Some(d) = spike_v3_write::delegation::from_job_grant(&lease.grant, lease.actor) {
+            let id = d.grant_id.unwrap_or(0);
+            if !spike_v3_write::delegation::grant_still_active(&tx, id, d.grantee, &d.subject).await.map_err(|e| e.code)? {
+                return Err("WIRE.FORBIDDEN");
+            }
+        }
         locked_lease(&tx, &rt, &lease).await?;
         if lease.deployment != rt.deployment.as_ref().unwrap().expected_digest
             || lease.contract != spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, wire)
@@ -2421,6 +2450,7 @@ impl Host {
                     audit_key: Some(format!("{}:{effect_key}", self.lease.run_id)),
                     fresh_now_after_lock: true,
                     internal: true,
+                    delegation: spike_v3_write::delegation::from_job_grant(&self.lease.grant, self.lease.actor),
                     ..spike_v3_write::Knobs::default()
                 };
                 // The transition, deferred checks and the effect journal commit in one transaction.
@@ -2449,6 +2479,7 @@ impl Host {
                     audit_via: Some("job"),
                     audit_key: Some(format!("{}:{effect_key}", self.lease.run_id)),
                     fresh_now_after_lock: true,
+                    delegation: spike_v3_write::delegation::from_job_grant(&self.lease.grant, self.lease.actor),
                     ..spike_v3_write::Knobs::default()
                 };
                 let created = match spike_v3_write::bundle_in(&tx, &self.facts, request, &caller, &knobs, self.wire).await {

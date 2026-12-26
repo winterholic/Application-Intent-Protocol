@@ -8,6 +8,7 @@ use std::time::Duration;
 use tokio_postgres::{types::ToSql, Client, Transaction};
 
 pub mod conflict;
+pub mod delegation;
 mod sealed;
 
 /// Return a PostgreSQL-safe identifier for a mapped field. V2 read plans quote
@@ -39,6 +40,8 @@ pub struct Knobs {
     /// 감사 행에 남길 쓰기 경로(`apply`, `extension`, `job`)와 요청 키. 감사 테이블이 설정된 때만 쓰인다.
     pub audit_via: Option<&'static str>,
     pub audit_key: Option<String>,
+    /// SEC-07: the delegation the request carries (`x-aip-on-behalf-of`). `None` leaves every write exactly as before.
+    pub delegation: Option<delegation::DelegationCtx>,
     /// The write comes from an extension or a job that listed the transition in its `access`: only then an `expose apply ... internal`
     /// transition may run. /apply and its atomic bundles leave this off.
     pub internal: bool,
@@ -71,7 +74,7 @@ pub fn audit_ddl(schema: &str) -> String {
         "BEGIN; SELECT pg_advisory_xact_lock(hashtext('{schema}.aip_audit')); \
          CREATE TABLE IF NOT EXISTS {schema}.aip_audit(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, recorded_at timestamptz NOT NULL DEFAULT now(), \
          actor_id bigint, via text NOT NULL, request_key text, resource text NOT NULL, transition text NOT NULL, target_id bigint NOT NULL, \
-         before jsonb NOT NULL, after jsonb NOT NULL); \
+         before jsonb NOT NULL, after jsonb NOT NULL, subject_id text, delegation_id bigint); \
          CREATE INDEX IF NOT EXISTS aip_audit_target ON {schema}.aip_audit(resource, target_id, id); \
          CREATE OR REPLACE FUNCTION {schema}.aip_audit_append_only() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'aip_audit rows are append-only' USING ERRCODE='42501'; END $$; \
          CREATE OR REPLACE TRIGGER aip_audit_append_only BEFORE UPDATE ON {schema}.aip_audit FOR EACH ROW EXECUTE FUNCTION {schema}.aip_audit_append_only(); COMMIT"
@@ -363,6 +366,10 @@ where
 }
 
 async fn commit(tx: Transaction<'_>, ctl: &Ctl, knobs: &Knobs) -> Result<(), Reject> {
+    if let Err(e) = delegation::recheck_before_commit(&tx, knobs.delegation.as_ref()).await {
+        tx.rollback().await.ok();
+        return Err(e);
+    }
     if knobs.pause_before_commit_ms > 0 {
         tokio::time::sleep(Duration::from_millis(knobs.pause_before_commit_ms)).await;
     }
@@ -851,11 +858,12 @@ async fn update(
             let key = cx.params.bind(knobs.audit_key.clone(), "text");
             let resource = cx.params.bind(Some(res.to_string()), "text");
             let transition = cx.params.bind(Some(tr.to_string()), "text");
+            let (acols, avals) = delegation::audit_columns(knobs.delegation.as_ref(), res, tr, |v, ty| cx.params.bind(v, ty));
             format!(
                 "WITH changed AS (UPDATE {table} t SET {sets} FROM {table} aip_p \
                  WHERE t.id = aip_p.id AND t.id = ANY({ip}) AND {from} RETURNING t.id, {out_of_range} AS out_of_range, {before} AS before, {after} AS after), \
-                 recorded AS (INSERT INTO {audit}(actor_id, via, request_key, resource, transition, target_id, before, after) \
-                 SELECT {actor}, {via}, {key}, {resource}, {transition}, id, before, after FROM changed) \
+                 recorded AS (INSERT INTO {audit}(actor_id, via, request_key, resource, transition, target_id, before, after{acols}) \
+                 SELECT {actor}, {via}, {key}, {resource}, {transition}, id, before, after{avals} FROM changed) \
                  SELECT id, out_of_range FROM changed",
                 table = table(res),
                 sets = sets.join(", "),
@@ -925,10 +933,11 @@ async fn delete_rows(
             let key = cx.params.bind(knobs.audit_key.clone(), "text");
             let resource = cx.params.bind(Some(res.to_string()), "text");
             let transition = cx.params.bind(Some(tr.to_string()), "text");
+            let (acols, avals) = delegation::audit_columns(knobs.delegation.as_ref(), res, tr, |v, ty| cx.params.bind(v, ty));
             format!(
                 "WITH deleted AS (DELETE FROM {table} t WHERE t.id = ANY({ip}) AND {from} RETURNING t.id, {snapshot} AS before), \
-                 recorded AS (INSERT INTO {audit}(actor_id, via, request_key, resource, transition, target_id, before, after) \
-                 SELECT {actor}, {via}, {key}, {resource}, {transition}, id, before, 'null'::jsonb FROM deleted) \
+                 recorded AS (INSERT INTO {audit}(actor_id, via, request_key, resource, transition, target_id, before, after{acols}) \
+                 SELECT {actor}, {via}, {key}, {resource}, {transition}, id, before, 'null'::jsonb{avals} FROM deleted) \
                  SELECT id FROM deleted",
                 table = table(res),
             )
@@ -1262,12 +1271,13 @@ async fn effects(
                 let key = del_cx.params.bind(knobs.audit_key.clone(), "text");
                 let resource = del_cx.params.bind(Some(target.to_string()), "text");
                 let transition = del_cx.params.bind(Some(format!("{tr}:delete")), "text");
+                let (acols, avals) = delegation::audit_columns(knobs.delegation.as_ref(), res, tr, |v, ty| del_cx.params.bind(v, ty));
                 let params = del_cx.params.values.clone();
                 let audit_id = if id_kind(facts, target) == "uuid" { "id::text" } else { "id" };
                 let sql = format!(
                     "WITH deleted AS (DELETE FROM {} u WHERE u.id = ANY({child_ids}) RETURNING u.id AS id, {snapshot} AS before), \
-                     recorded AS (INSERT INTO {audit}(actor_id, via, request_key, resource, transition, target_id, before, after) \
-                     SELECT {actor}, {via}, {key}, {resource}, {transition}, {audit_id}, before, 'null'::jsonb FROM deleted RETURNING target_id::text AS id_text) \
+                     recorded AS (INSERT INTO {audit}(actor_id, via, request_key, resource, transition, target_id, before, after{acols}) \
+                     SELECT {actor}, {via}, {key}, {resource}, {transition}, {audit_id}, before, 'null'::jsonb{avals} FROM deleted RETURNING target_id::text AS id_text) \
                      SELECT id_text FROM recorded",
                     table(target)
                 );
@@ -1517,11 +1527,12 @@ fn create_audit_clause(facts: &Value, target: &str, caller: &Caller, knobs: &Kno
     let key = cx.params.bind(knobs.audit_key.clone(), "text");
     let resource = cx.params.bind(Some(target.to_string()), "text");
     let transition = cx.params.bind(Some(AUDIT_CREATE_TRANSITION.to_string()), "text");
+    let (acols, avals) = delegation::audit_columns(knobs.delegation.as_ref(), target, delegation::CREATE_OPERATION, |v, ty| cx.params.bind(v, ty));
     Ok(CreateAudit {
         returning: format!(", {snapshot} AS aip_after"),
         recorded: format!(
-            ", recorded AS (INSERT INTO {audit}(actor_id, via, request_key, resource, transition, target_id, before, after) \
-             SELECT {actor}, {via}, {key}, {resource}, {transition}, id, 'null'::jsonb, aip_after FROM inserted)"
+            ", recorded AS (INSERT INTO {audit}(actor_id, via, request_key, resource, transition, target_id, before, after{acols}) \
+             SELECT {actor}, {via}, {key}, {resource}, {transition}, id, 'null'::jsonb, aip_after{avals} FROM inserted)"
         ),
     })
 }
@@ -1549,6 +1560,7 @@ async fn create_row_with_conflict(
     knobs: &Knobs,
     conflict_key: Option<&[&str]>,
 ) -> Result<CreateAttempt, Reject> {
+    delegation::gate(tx, knobs.delegation.as_ref(), target, delegation::CREATE_OPERATION).await?;
     let ec = &facts["resources"][target]["exposeCreate"];
     let mut cx = Ctx::new(facts, caller.actor_id, &caller.now);
     cx.lock_reads = !knobs.skip_policy_lock;
@@ -2218,6 +2230,7 @@ async fn execute_prepared_apply(
 ) -> Result<Applied, Reject> {
     let PreparedApply { res, tr, ex, input, target_access_allow } = prepared;
     let (res, tr) = (*res, *tr);
+    delegation::gate(tx, knobs.delegation.as_ref(), res, tr).await?;
     let j = judge(
         tx,
         facts,

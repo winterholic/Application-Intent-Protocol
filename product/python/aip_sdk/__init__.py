@@ -68,6 +68,9 @@ _NOT_EXECUTED = {
 }
 _CONTRACT_PATHS = {"/read", "/apply", "/status", "/extension", "/operation", "/operation/stream"}
 _MANAGED_PREFIXES = ("/jobs/", "/files/", "/events/read", "/messages/", "/rag/", "/objects/")
+# Routes that honor `x-aip-on-behalf-of` (SEC-07). Every other route is sent without it.
+_DELEGATED_PATHS = {"/read", "/apply", "/extension", "/jobs/enqueue"}
+_SUBJECT = re.compile(r"[A-Za-z0-9-]{1,64}")
 
 
 class AipError(Exception):
@@ -730,8 +733,14 @@ def _valid_stream_timeout(value: Any) -> bool:
 
 class Client:
     def __init__(self, base_url: str, token: Optional[str], contract_fingerprint: Optional[str] = None,
-                 timeout: float = 30.0, transport: Optional[Transport] = None):
+                 timeout: float = 30.0, transport: Optional[Transport] = None, on_behalf_of: Optional[str] = None):
         _check_token(token)
+        # Delegated administrator access: names the subject on /read, /apply, /extension and /jobs/enqueue. The server still needs an
+        # operator-created, unexpired, unrevoked grant for exactly this administrator, subject and operation, and refuses everything
+        # else with one WIRE.FORBIDDEN. The request runs as the signed-in administrator under their own policies.
+        if on_behalf_of is not None and (not isinstance(on_behalf_of, str) or not _SUBJECT.fullmatch(on_behalf_of)):
+            raise AipError("WIRE.BAD_VALUE", "위임 대상 형식 오류")
+        self._on_behalf_of = on_behalf_of
         if contract_fingerprint is not None and (not isinstance(contract_fingerprint, str) or not _FINGERPRINT.fullmatch(contract_fingerprint)):
             raise AipError("CLIENT.PROTOCOL_ERROR", "계약 식별값 형식 오류")
         self._base = base_url.rstrip("/")
@@ -766,6 +775,8 @@ class Client:
             headers["authorization"] = f"Bearer {credential}"
         if contract and self.contract_fingerprint and (path == "/capabilities" or path in _CONTRACT_PATHS or path.startswith(_MANAGED_PREFIXES)):
             headers["x-aip-contract"] = self.contract_fingerprint
+        if self._on_behalf_of is not None and path in _DELEGATED_PATHS:
+            headers["x-aip-on-behalf-of"] = self._on_behalf_of
         raw = self._transport(self._base + path, headers, _encode_request(body), self._timeout)
         request_id = None
         try:

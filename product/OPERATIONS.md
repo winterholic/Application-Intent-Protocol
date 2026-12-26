@@ -184,7 +184,23 @@ aip service audit --config service.json list --request-key 'k-1'               #
 aip service audit --config service.json list --before-id 3411                  # 이전 쪽의 nextBeforeId부터 이어서
 ```
 
-필터는 `--resource`, `--target-id`, `--actor`, `--via apply|extension|job`, `--request-key`, `--since`(RFC 3339), `--before-id`이고 모두 AND다. 최신 id 순이며 `--limit`은 1~500(기본 50)이다. 출력은 `{"ok":true,"audit":[{id, recordedAt, actorId, via, requestKey, resource, transition, targetId, before, after}],"nextBeforeId":다음 쪽이 있으면 그 커서, 없으면 null}`이다. 읽기 전용이고 DB 접근 권한이 있는 운영자 도구라 호출자 인증이 없으며, 값이 bind 매개변수로만 들어가 SQL을 조립하지 않는다. 서버가 한 번도 시작되지 않아 테이블이 없으면 `AUDIT_UNAVAILABLE`, 필터 값이 틀리면 `BAD_AUDIT_QUERY`다.
+
+필터는 `--resource`, `--target-id`, `--actor`, `--via apply|extension|job`, `--request-key`, `--subject`, `--since`(RFC 3339), `--before-id`이고 모두 AND다. 최신 id 순이며 `--limit`은 1~500(기본 50)이다. 출력은 `{"ok":true,"audit":[{id, recordedAt, actorId, via, requestKey, resource, transition, targetId, before, after, subjectId, delegationId}],"nextBeforeId":다음 쪽이 있으면 그 커서, 없으면 null}`이다. 읽기 전용이고 DB 접근 권한이 있는 운영자 도구라 호출자 인증이 없으며, 값이 bind 매개변수로만 들어가 SQL을 조립하지 않는다. 서버가 한 번도 시작되지 않아 테이블이 없으면 `AUDIT_UNAVAILABLE`, 필터 값이 틀리면 `BAD_AUDIT_QUERY`다.
+
+#### 위임 접근(SEC-07)
+
+관리자가 사용자 대신 일할 때를 위한 서버 소유 grant다. 요청은 계속 로그인한 관리자(grantee)의 정책으로 실행되고 grant는 권한을 더하지 않는다. 대신 (1) 대상을 밝힌 요청은 grantee·subject·audience·resource·operation이 정확히 맞는 유효한 grant가 있어야 하고, (2) 운영자가 `require`로 표시한 전이·create는 대상 없는 요청을 거절하며, (3) 감사 행이 원래 행위자와 대상을 함께 남긴다. grant는 운영자만 만든다(migration role). 어떤 요청 경로도 grant를 만들거나 늘리지 못하므로 위임을 다시 위임할 수 없다.
+
+```bash
+aip service delegation --config service.json enable      # 위임 테이블과 감사 컬럼 설치. 서버를 다시 시작해야 켜짐
+aip service delegation --config service.json grant --grantee 1 --subject 42 --audience apply --resource Order --operation pay --valid-for-secs 3600
+aip service delegation --config service.json require --resource Order --operation refund   # 위임 없이는 refund 불가
+aip service delegation --config service.json revoke --id 7
+aip service delegation --config service.json list
+aip service audit --config service.json list --subject 42
+```
+
+audience는 `apply`(전이·create·묶음·compose), `read`(operation `$read`), `extension`(확장 호출과 확장이 하는 각 전이), `job`(resource `$job`, operation은 job 이름)이다. 요청은 `x-aip-on-behalf-of: <subject>` 헤더로 대상을 밝힌다(TypeScript `onBehalfOf(subject, fetch)`, Python `Client(..., on_behalf_of=subject)`). 헤더가 있는 요청이 실패하는 이유는 모두 같은 `WIRE.FORBIDDEN`이라 대상 존재 여부를 오류 차이로 알아낼 수 없다. 유효 기간은 최대 30일이다. 해제는 grant 행을 쥔 transaction이 끝난 뒤 다음 transaction부터 적용되고, 큐에 있는 job은 lease마다 그리고 효과마다 같은 grant를 다시 확인해 해제·만료 시 효과 없이 실패한다. 브라우저 origin에는 이 헤더를 허용하지 않는다(CORS). 한계: 대상은 행 소유자와 대조하지 않고 감사 귀속과 기한에만 쓰이며, MySQL 어댑터는 위임을 지원하지 않아 헤더를 `WIRE.FORBIDDEN`으로 거절한다. 설계와 위협 모델은 `plan-docs/decisions/SEC-07-delegated-access-2026-12-26-claude.md`다.
 
 ## 요청·operation·job metrics
 

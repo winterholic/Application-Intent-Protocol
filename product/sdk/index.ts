@@ -13,6 +13,34 @@ function declareSdk(fetchImpl: typeof fetch): typeof fetch {
   };
 }
 
+const DELEGATED_PATHS = new Set(["/read", "/apply", "/extension", "/jobs/enqueue"]);
+
+/**
+ * Delegated administrator access (SEC-07). Returns a `fetch` that names `subject` in `x-aip-on-behalf-of` on the routes that honor it
+ * (`/read`, `/apply`, `/extension`, `/jobs/enqueue`); pass it as the `fetchImpl` of `connect`. The header is only a request: the server
+ * needs an operator-created, unexpired, unrevoked grant for exactly this administrator, subject and operation, and refuses everything
+ * else with one `WIRE.FORBIDDEN`. The request still runs as the signed-in administrator under their own policies. Other routes are sent
+ * without the header. The header is meant for backend or admin tools: the server does not allow it from a browser origin (CORS).
+ */
+export function onBehalfOf(subject: string, fetchImpl: typeof fetch = fetch): typeof fetch {
+  if (typeof subject !== "string" || !/^[A-Za-z0-9-]{1,64}$/u.test(subject)) {
+    throw Object.assign(new Error("위임 대상 형식 오류"), { code: "WIRE.BAD_VALUE" });
+  }
+  return (input, init) => {
+    if (typeof input !== "string" && !(input instanceof URL)) {
+      throw Object.assign(new Error("onBehalfOf는 문자열 또는 URL 요청만 지원"), { code: "WIRE.BAD_VALUE" });
+    }
+    // The base URL may carry a path prefix, so match the route at the end of the path (`/events/read` is another route).
+    const path = new URL(String(input)).pathname;
+    if (path.endsWith("/events/read") || ![...DELEGATED_PATHS].some((route) => path.endsWith(route))) {
+      return fetchImpl(input, init);
+    }
+    const headers = new Headers(init?.headers);
+    headers.set("x-aip-on-behalf-of", subject);
+    return fetchImpl(input, { ...init, headers: Object.fromEntries(headers.entries()) });
+  };
+}
+
 /**
  * Compares the `protocol` a server reports (the `protocol` field of `/capabilities` or of the contract document) with the
  * protocol this SDK speaks. Returns a warning text when the majors differ and `undefined` otherwise, including when the server

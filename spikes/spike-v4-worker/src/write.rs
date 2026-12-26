@@ -649,7 +649,15 @@ async fn run_write_in(
     let mut poisoned: Option<&'static str> = None;
     let mut poison: Option<Poison> = None;
     let mut calls = 0usize;
-    let knobs = Knobs { audit_via: Some("extension"), audit_key, fresh_now_after_lock: true, internal: true, ..Knobs::default() };
+    let knobs = Knobs {
+        audit_via: Some("extension"),
+        audit_key,
+        fresh_now_after_lock: true,
+        internal: true,
+        // The extension call needs its own grant; each transition it performs needs an `extension` grant of its own (no hidden amplification).
+        delegation: spike_v3_write::delegation::current(caller.actor_id, "extension"),
+        ..Knobs::default()
+    };
     let result: Result<Value, Reject> = loop {
         if Instant::now() >= expires {
             break rej("WIRE.DEADLINE_EXCEEDED", "쓰기 worker 기한 초과");
@@ -783,6 +791,8 @@ async fn run_write_in(
         Ok(result) => result?,
         Err(_) => return rej("WIRE.DEADLINE_EXCEEDED", "커밋 검사가 기한 안에 끝나지 않음"),
     }
+    // SEC-07: a grant the extension's writes relied on must still be valid at commit.
+    spike_v3_write::delegation::recheck_before_commit(tx, knobs.delegation.as_ref()).await?;
     Ok(PreparedWrite { output, expires })
 }
 

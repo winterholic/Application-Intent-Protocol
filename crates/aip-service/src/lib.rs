@@ -1,5 +1,6 @@
 //! Product assembly reuses the validated definition, authorization, SQL and SDK engines.
 mod brokers;
+mod delegation;
 mod diagnostics;
 pub mod encryption_runtime;
 mod infrastructure;
@@ -251,6 +252,67 @@ pub enum Command {
         #[command(subcommand)]
         command: Audit,
     },
+    /// Operator-only administration of delegated access grants (SEC-07). No wire route creates or extends a grant.
+    Delegation {
+        #[arg(long)]
+        config: PathBuf,
+        #[command(subcommand)]
+        command: Delegation,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum Delegation {
+    /// Install the delegation tables and the audit columns (migration role). Without this, a request naming a subject is refused.
+    Enable,
+    /// Grant `grantee` the right to act on `subject` for exactly one audience/resource/operation, for a bounded time
+    Grant(DelegationGrant),
+    /// Revoke a grant. Takes effect for the next transaction; a transaction already holding the grant finishes first
+    Revoke {
+        #[arg(long)]
+        id: i64,
+    },
+    /// Mark (or with --remove unmark) a transition/create as delegation-only: a request naming no subject is refused
+    Require {
+        #[arg(long)]
+        resource: String,
+        /// Transition name, or `$create`
+        #[arg(long)]
+        operation: String,
+        #[arg(long)]
+        remove: bool,
+    },
+    /// List grants newest first
+    List {
+        #[arg(long, default_value_t = 50)]
+        limit: i64,
+    },
+}
+
+#[derive(clap::Args)]
+pub struct DelegationGrant {
+    /// The acting administrator (actor id). Audit rows keep this as the original actor.
+    #[arg(long)]
+    pub grantee: i64,
+    /// The actor whose data the grantee may act on (an actor id or UUID)
+    #[arg(long)]
+    pub subject: String,
+    /// apply, read, extension or job
+    #[arg(long)]
+    pub audience: String,
+    #[arg(long)]
+    pub resource: String,
+    /// Transition or extension name; `$create` for a create; `$read` for a read; `$job` for a job enqueue
+    #[arg(long)]
+    pub operation: String,
+    /// Validity in seconds (at most 30 days)
+    #[arg(long)]
+    pub valid_for_secs: i64,
+    #[arg(long, default_value_t = 0)]
+    pub not_before_in_secs: i64,
+    /// Who approved this grant, for the record
+    #[arg(long, default_value = "operator")]
+    pub created_by: String,
 }
 
 #[derive(clap::Args)]
@@ -294,6 +356,9 @@ pub struct AuditQuery {
     /// The caller's idempotency key, or `<run id>:<effect key>` for a job
     #[arg(long)]
     pub request_key: Option<String>,
+    /// The subject a delegated write acted for (SEC-07)
+    #[arg(long)]
+    pub subject: Option<String>,
     /// Only rows recorded at or after this RFC 3339 time
     #[arg(long)]
     pub since: Option<String>,
@@ -306,7 +371,7 @@ pub struct AuditQuery {
 
 impl Default for AuditQuery {
     fn default() -> Self {
-        Self { resource: None, target_id: None, actor: None, via: None, request_key: None, since: None, before_id: None, limit: 50 }
+        Self { resource: None, target_id: None, actor: None, via: None, request_key: None, subject: None, since: None, before_id: None, limit: 50 }
     }
 }
 
@@ -1861,6 +1926,7 @@ pub async fn run(command: Command) -> Result<Value, Value> {
         Command::Jobs { config, command: Jobs::Effects { command } } => job_effects(configuration(&config)?, command).await,
         Command::Jobs { config, command } => jobs(configuration(&config)?, command).await,
         Command::Audit { config, command } => audit(configuration(&config)?, command).await,
+        Command::Delegation { config, command } => delegation::run(configuration(&config)?, command).await,
     }
 }
 
@@ -1970,7 +2036,7 @@ fn looks_like_rfc3339(value: &str) -> bool {
 /// Reads the business audit table the server installs in the infrastructure schema. The table only grows, so the
 /// read needs no lock; a page is cut by id so that rows recorded while the operator pages are never repeated.
 async fn audit(config: Config, command: Audit) -> Result<Value, Value> {
-    let Audit::List(AuditQuery { resource, target_id, actor, via, request_key, since, before_id, limit }) = command;
+    let Audit::List(AuditQuery { resource, target_id, actor, via, request_key, subject, since, before_id, limit }) = command;
     if !(1..=500).contains(&limit)
         || via.as_deref().is_some_and(|v| !["apply", "extension", "job"].contains(&v))
         || since.as_deref().is_some_and(|v| !looks_like_rfc3339(v))
@@ -2013,6 +2079,10 @@ async fn audit(config: Config, command: Audit) -> Result<Value, Value> {
     if let Some(value) = request_key {
         add("request_key = ?", Box::new(value));
     }
+    if let Some(value) = subject {
+        // The column exists only after `delegation enable`; before that no row has a subject, so a filter matches nothing.
+        add("to_jsonb(aip_audit) ->> 'subject_id' = ?", Box::new(value));
+    }
     if let Some(value) = since {
         add("recorded_at >= ?::text::timestamptz", Box::new(value));
     }
@@ -2021,11 +2091,22 @@ async fn audit(config: Config, command: Audit) -> Result<Value, Value> {
     }
     let filter = if clauses.is_empty() { String::new() } else { format!("WHERE {}", clauses.join(" AND ")) };
     // One more row than the page tells whether another page exists.
+    // Tables installed before SEC-07 have no delegation columns: read them only when present.
+    let delegated: bool = db
+        .query_one(
+            "SELECT count(*) = 2 FROM pg_catalog.pg_attribute WHERE attrelid = $1::text::regclass AND attname IN ('subject_id','delegation_id') AND NOT attisdropped",
+            &[&format!("{infra}.aip_audit")],
+        )
+        .await
+        .map_err(|_| error("AUDIT_FAILED", "감사 테이블 확인 실패"))?
+        .get(0);
+    let subject_select = if delegated { ", subject_id, delegation_id" } else { ", NULL::text, NULL::bigint" };
     let sql = format!(
-        "SELECT id, to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), actor_id, via, request_key, resource, transition, target_id::text, before, after \
+        "SELECT id, to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), actor_id, via, request_key, resource, transition, target_id::text, before, after{subject_select} \
          FROM {infra}.aip_audit {filter} ORDER BY id DESC LIMIT {}",
         limit + 1
     );
+
     let refs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = params.iter().map(|p| &**p as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
     let rows = tokio::time::timeout(std::time::Duration::from_secs(10), db.query(&sql, &refs))
         .await
@@ -2056,6 +2137,8 @@ async fn audit(config: Config, command: Audit) -> Result<Value, Value> {
                 "targetId": id.parse::<i64>().map_or_else(|_| json!(id), |id| json!(id)),
                 "before": row.try_get::<_, Value>(8).map_err(invalid)?,
                 "after": row.try_get::<_, Value>(9).map_err(invalid)?,
+                "subjectId": row.try_get::<_, Option<String>>(10).map_err(invalid)?,
+                "delegationId": row.try_get::<_, Option<i64>>(11).map_err(invalid)?,
             }))
         })
         .collect::<Result<Vec<_>, Value>>()?;
