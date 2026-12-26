@@ -253,6 +253,7 @@ impl RelationalWorkerWrite for MysqlWorkerWrite {
             let receipt = [Some(self.principal.clone()), Some(self.key.clone()), Some(self.request_text.clone()), Some(result.to_string())];
             tokio::time::timeout_at(prepare_deadline, async {
                 session.run_checks(&self.caller).await?;
+                session.principal_lease().await?;
                 session
                     .run(
                         "worker 멱등 기록",
@@ -600,6 +601,41 @@ impl<'a> Session<'a> {
         let kind = id_kind(self.facts, res);
         let marks: Vec<String> = ids.iter().map(|id| cx.params.bind(Some(id.to_string()), kind)).collect();
         format!("({})", marks.join(", "))
+    }
+
+    /// SEC-05: the authenticated durable principal of the request holds a shared row lock on its own `aip_principals` row (and, for an
+    /// actor that is a resource, on the actor's row) from here to COMMIT. A revocation or an actor deletion that committed earlier is
+    /// seen by the locking read and the write is refused; one that arrives later waits for this transaction, so it is ordered after
+    /// the write. InnoDB locking reads see the latest committed row at every isolation level, so there is no snapshot case.
+    /// Without a bound principal (anonymous, development token, jobs that carry their own lease) this is a no-op.
+    async fn principal_lease(&mut self) -> Result<(), Reject> {
+        let Some(lease) = spike_v3_write::lease::current() else { return Ok(()) };
+        let gone = || Reject { code: "WIRE.UNAUTHENTICATED", msg: "principal이 더 이상 유효하지 않음".into() };
+        let rows = self
+            .rows(
+                "principal 확인",
+                &format!("SELECT actor_id, enabled, min_iat FROM {} WHERE issuer = ? AND subject = ? FOR SHARE", meta_table("aip_principals")),
+                &[Some(lease.issuer.clone()), Some(lease.subject.clone())],
+            )
+            .await?;
+        let Some(row) = rows.first() else { return Err(gone()) };
+        let (actor, enabled, min_iat) = (vint(row.as_ref(0)), vint(row.as_ref(1)), vint(row.as_ref(2)));
+        if actor != Some(lease.actor_id) || enabled != Some(1) || min_iat != Some(lease.min_iat) || lease.issued_at < lease.min_iat {
+            return Err(gone());
+        }
+        if let Some(actor) = &lease.actor_resource {
+            let schema = ident(sqlgen::schema());
+            let view = ident(&actor.table);
+            let handle =
+                if actor.uuid { format!("(SELECT resource_id FROM {} WHERE id = ?)", meta_table("aip_actor_identities")) } else { "?".to_owned() };
+            let found = self
+                .rows("actor 확인", &format!("SELECT 1 FROM {schema}.{view} WHERE id = {handle} FOR SHARE"), &[Some(lease.actor_id.to_string())])
+                .await?;
+            if found.is_empty() {
+                return Err(gone());
+            }
+        }
+        Ok(())
     }
 
     /// Take the row lock of `name`'s bucket; it is released with the transaction.
@@ -2959,6 +2995,10 @@ async fn attempt(
             Err(e) => return err(e),
         };
         if let Err(e) = session.run_checks(caller).await {
+            return err(e);
+        }
+        // The lease comes before the receipt so everything after it in the transaction is ordered after the principal check.
+        if let Err(e) = session.principal_lease().await {
             return err(e);
         }
         let insert = format!("INSERT INTO {} (principal, idem_key, request, result) VALUES (?, ?, ?, CAST(? AS JSON))", meta_table("aip_idem"));

@@ -2265,6 +2265,7 @@ async fn serve_request(
             actor_id: grant.actor_id,
             issued_at: grant.issued_at,
             min_iat: grant.min_iat,
+            actor_resource: spike_v3_write::lease::actor_resource(&facts),
         };
         if !spike_v3_write::lease::bind(lease) {
             return reply(&mut w, &err("WIRE.INTERNAL", "principal 바인딩 실패")).await;

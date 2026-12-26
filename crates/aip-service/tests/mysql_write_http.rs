@@ -2207,3 +2207,103 @@ resource ClockLog {
     assert_eq!(h.sql(&log_sql).await, log);
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.clock_log")).await, 1);
 }
+
+/// SEC-05 on the worker write path: the extension's transaction takes the lease of the principal that started it right before its
+/// receipt, so a revocation that committed while the extension ran refuses the commit with nothing stored, and one that arrives
+/// during the commit waits for it.
+#[tokio::test]
+#[ignore = "requires a run-owned MySQL 8.4 fixture on AIP_TEST_MYSQL_URL"]
+async fn a_worker_write_commits_only_while_the_principal_that_started_it_is_valid() {
+    use spike_v3_write::lease::{self, PrincipalLease};
+    let _turn = SERIAL.lock().await;
+    let harness = harness_with(
+        WORKER_ACTION,
+        &[
+            "INSERT INTO `{SOURCE}`.`member` (id) VALUES (1), (2)".into(),
+            "INSERT INTO `{SOURCE}`.`video` (id, owner_id, views) VALUES (10, 1, 0), (11, 2, 0)".into(),
+        ],
+        "SELECT, INSERT, UPDATE, DELETE",
+        None,
+    )
+    .await;
+    harness
+        .sql(&format!(
+            "INSERT INTO `{META}`.aip_principals (issuer, subject, actor_id, enabled, min_iat) VALUES ('https://issuer.test','user-1',1,1,0)"
+        ))
+        .await;
+    let wire = IdWire::DecimalString;
+    let now = harness.backend.now().await.unwrap();
+    let caller = Caller { actor_id: Some(1), now: now.clone() };
+    let request = json!({"extension":"Video.view","input":{"id":"10"}});
+    let transition = json!({"apply":"Video.increment","target":{"ids":["10"]}});
+    let principal = PrincipalLease {
+        issuer: "https://issuer.test".into(),
+        subject: "user-1".into(),
+        actor_id: 1,
+        issued_at: 1,
+        min_iat: 0,
+        actor_resource: lease::actor_resource(&harness.facts),
+    };
+    assert!(principal.actor_resource.is_some(), "this deployment's actor is a resource, so its row is leased too");
+    let h = &harness;
+    let views = move || async move { h.count(&format!("SELECT views FROM `{SOURCE}`.`video` WHERE id=10")).await };
+    let receipts =
+        move |key: &'static str| async move { h.count(&format!("SELECT COUNT(*) FROM `{META}`.`aip_idem` WHERE idem_key = '{key}'")).await };
+    let begin = |key: &'static str| {
+        let (backend, facts, request, now) = (harness.backend.clone(), harness.facts.clone(), request.clone(), now.clone());
+        async move {
+            let caller = Caller { actor_id: Some(1), now };
+            match backend.begin_worker_write(&facts, key, &request, &caller, wire).await.unwrap() {
+                spike_v2_read::backend::RelationalWorkerWriteStart::New(session) => session,
+                _ => panic!("a new key starts a transaction"),
+            }
+        }
+    };
+    lease::scope(async {
+        assert!(lease::bind(principal));
+        // 1. Revoked while the extension runs: the commit is refused, the business row and the receipt are not stored.
+        let mut session = begin("lease-revoked").await;
+        session.apply("Video.increment", &transition, &caller, wire).await.unwrap();
+        harness.sql(&format!("UPDATE `{META}`.aip_principals SET enabled = 0 WHERE actor_id = 1")).await;
+        let refused = session.commit(json!({"ok":true,"output":{"count":1},"tags":[]})).await.unwrap_err();
+        assert_eq!(refused.code, "WIRE.UNAUTHENTICATED");
+        assert_eq!((views().await, receipts("lease-revoked").await), (0, 0), "nothing of a refused worker write is stored");
+        harness.sql(&format!("UPDATE `{META}`.aip_principals SET enabled = 1 WHERE actor_id = 1")).await;
+        // 2. Control: valid again, the same kind of write commits.
+        let mut session = begin("lease-valid").await;
+        session.apply("Video.increment", &transition, &caller, wire).await.unwrap();
+        session.commit(json!({"ok":true,"output":{"count":1},"tags":[]})).await.unwrap();
+        assert_eq!((views().await, receipts("lease-valid").await), (1, 1));
+        // 3. A revocation that arrives during the commit waits for it and is ordered after the write.
+        harness
+            .sql(&format!("CREATE TRIGGER `{META}`.aip_test_hold BEFORE INSERT ON `{META}`.aip_idem FOR EACH ROW SET @aip_hold = SLEEP(1.5)"))
+            .await;
+        let mut session = begin("lease-race").await;
+        session.apply("Video.increment", &transition, &caller, wire).await.unwrap();
+        let started = Instant::now();
+        let revoker = async {
+            // The commit is inside its trigger once a statement is sleeping.
+            for _ in 0..200 {
+                if harness.count("SELECT COUNT(*) FROM information_schema.processlist WHERE state LIKE '%User sleep%'").await > 0 {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+            harness.sql(&format!("UPDATE `{META}`.aip_principals SET enabled = 0 WHERE actor_id = 1")).await;
+            Instant::now()
+        };
+        let (committed, revoked_at) = tokio::join!(session.commit(json!({"ok":true,"output":{"count":1},"tags":[]})), revoker);
+        let committed_at = Instant::now();
+        committed.expect("the write was ordered before the revocation");
+        assert!(revoked_at >= committed_at - std::time::Duration::from_millis(100), "the revocation completed after the commit");
+        assert!(started.elapsed() >= std::time::Duration::from_millis(1_000), "the commit really sat in the trigger");
+        assert_eq!(views().await, 2);
+        harness.sql(&format!("DROP TRIGGER `{META}`.aip_test_hold")).await;
+        // 4. The revocation holds for every later write.
+        let mut session = begin("lease-after").await;
+        session.apply("Video.increment", &transition, &caller, wire).await.unwrap();
+        assert_eq!(session.commit(json!({"ok":true,"output":{"count":1},"tags":[]})).await.unwrap_err().code, "WIRE.UNAUTHENTICATED");
+        assert_eq!(views().await, 2);
+    })
+    .await;
+}
