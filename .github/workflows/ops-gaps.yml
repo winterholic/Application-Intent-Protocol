@@ -186,11 +186,12 @@ jobs:
           fi
       - name: PostgreSQL 17 (macOS)
         if: runner.os == 'macOS'
+        timeout-minutes: 20
         shell: bash
         run: |
           set -Eeuo pipefail
           # A bottle is required: a source build on the Intel runner takes longer than the whole job budget.
-          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ANALYTICS=1 timeout 900 brew install --force-bottle postgresql@17
+          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ANALYTICS=1 brew install --force-bottle postgresql@17
           pgbin="$(brew --prefix postgresql@17)/bin"
           echo "$pgbin" >> "$GITHUB_PATH"
           "$pgbin/initdb" -D "$RUNNER_TEMP/pgdata" -U runner --auth=trust >/dev/null
