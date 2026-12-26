@@ -47,7 +47,7 @@ jobs:
           rustup update stable
           rustup default stable
       - name: Protocol unit tests (state, PKCE, replay, refresh single flight, rotation, revoke, configuration)
-        run: cargo test -p aip-execution --lib --locked user_oauth::
+        run: cargo test -p aip-execution --lib --locked -- user_oauth::tests
       - name: User OAuth through the product server with a loopback provider fixture (two users, attacks, refresh, revoke)
         run: cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --test user_oauth -- --nocapture users_link
       - name: User OAuth against a real Keycloak container (login page, S256 enforcement, rotating refresh tokens, revocation)
