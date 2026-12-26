@@ -660,12 +660,26 @@ impl<'a> Ctx<'a> {
     }
 
     pub fn cond(&mut self, e: &Value, env: &Env) -> R<String> {
+        self.cond_with_negation(e, env, false)
+    }
+
+    fn cond_with_negation(&mut self, e: &Value, env: &Env, negated: bool) -> R<String> {
         self.charge_work(1)?;
         if self.depth >= MAX_POLICY_DEPTH {
             return Err("정책 식 중첩 한도 초과".into());
         }
         self.depth += 1;
-        let result = self.cond_inner(e, env);
+        let result = if negated {
+            if e.get("path").is_some() && e["ty"].as_str().is_some_and(|t| t.trim_end_matches('?') == "Bool") {
+                self.value(e, env).map(|sql| format!("({sql} IS FALSE)"))
+            } else if let Some(name) = e.get("call").and_then(Value::as_str) {
+                self.predicate_call(e, env, name, true)
+            } else {
+                self.cond_inner(e, env).map(|sql| format!("(NOT {sql})"))
+            }
+        } else {
+            self.cond_inner(e, env)
+        };
         self.depth -= 1;
         let sql = result?;
         self.charge_sql_work(sql.len())?;
@@ -696,6 +710,11 @@ impl<'a> Ctx<'a> {
             // `allow not actor.suspended`가 열리므로, 명백히 FALSE일 때만 참으로 본다(DDL 부분 인덱스 조건은 기존 의미를 유지한다).
             if !self.inline && x.get("path").is_some() && x["ty"].as_str().is_some_and(|t| t.trim_end_matches('?') == "Bool") {
                 return Ok(format!("({} IS FALSE)", self.value(x, env)?));
+            }
+            // Named predicates that are aliases of Boolean paths preserve the
+            // same runtime negation as the direct path, including absent rows.
+            if !self.inline && x.get("call").and_then(Value::as_str).is_some() {
+                return self.cond_with_negation(x, env, true);
             }
             return Ok(format!("(NOT {})", self.cond(x, env)?));
         }
@@ -729,26 +748,7 @@ impl<'a> Ctx<'a> {
             return Ok(format!("({lv} IN ({}))", items.join(", ")));
         }
         if let Some(name) = e.get("call").and_then(Value::as_str) {
-            let pred = &self.facts["predicates"][name];
-            let params = pred["params"].as_array().ok_or(format!("predicate {name} 없음"))?;
-            let args = e["args"].as_array().ok_or("args")?;
-            let mut inner = Env { this: None, vars: HashMap::new(), input: HashMap::new() };
-            for (p, a) in params.iter().zip(args) {
-                let h = self.handle(a, env)?;
-                inner.vars.insert(p[0].as_str().unwrap().to_string(), h);
-            }
-            let body_ref = &pred["body"];
-            let body_bytes = if let Some(&bytes) = self.predicate_body_bytes.get(name) {
-                bytes
-            } else {
-                let bytes = payload_bytes(body_ref);
-                self.charge_data_bytes(name.len())?;
-                self.predicate_body_bytes.insert(name.to_string(), bytes);
-                bytes
-            };
-            self.charge_data_bytes(body_bytes)?;
-            let body = body_ref.clone();
-            return self.cond(&body, &inner);
+            return self.predicate_call(e, env, name, false);
         }
         if let Some(r) = e.get("exists").and_then(Value::as_str) {
             let a = self.alias("x");
@@ -759,6 +759,29 @@ impl<'a> Ctx<'a> {
             return Ok(format!("EXISTS (SELECT 1 FROM {} {a} WHERE {c}{lock})", self.table(r)));
         }
         Err(format!("조건으로 쓸 수 없는 식 {e}"))
+    }
+
+    fn predicate_call(&mut self, e: &Value, env: &Env, name: &str, negated: bool) -> R<String> {
+        let pred = &self.facts["predicates"][name];
+        let params = pred["params"].as_array().ok_or(format!("predicate {name} 없음"))?;
+        let args = e["args"].as_array().ok_or("args")?;
+        let mut inner = Env { this: None, vars: HashMap::new(), input: HashMap::new() };
+        for (p, a) in params.iter().zip(args) {
+            let h = self.handle(a, env)?;
+            inner.vars.insert(p[0].as_str().unwrap().to_string(), h);
+        }
+        let body_ref = &pred["body"];
+        let body_bytes = if let Some(&bytes) = self.predicate_body_bytes.get(name) {
+            bytes
+        } else {
+            let bytes = payload_bytes(body_ref);
+            self.charge_data_bytes(name.len())?;
+            self.predicate_body_bytes.insert(name.to_string(), bytes);
+            bytes
+        };
+        self.charge_data_bytes(body_bytes)?;
+        let body = body_ref.clone();
+        self.cond_with_negation(&body, &inner, negated)
     }
 
     pub fn handle(&mut self, e: &Value, env: &Env) -> R<Handle> {
