@@ -1,0 +1,47 @@
+// RT-06: an actor-only app that converts uploaded files with the reusable convert module (product/modules/convert).
+actor principal
+operation job thumbnail {
+  input { fileId: Text(1..64); maxSide: Int(1..1024) }
+  output { fileId: Text; width: Int; height: Int; sourceWidth: Int; sourceHeight: Int; bytes: Int }
+  allow actor != null
+  access files.uploads, files.thumbnails
+  effect managed
+  deadline 20s
+  implementation "app.thumbnail"
+}
+operation job normalize {
+  input { fileId: Text(1..64) }
+  output { fileId: Text; bytes: Int; lines: Int }
+  allow actor != null
+  access files.uploads, files.documents
+  effect managed
+  deadline 10s
+  implementation "app.normalize"
+}
+operation job summarize {
+  input { fileId: Text(1..64) }
+  output { rows: Int; columns: Int; total: Int }
+  allow actor != null
+  access files.uploads
+  effect managed
+  deadline 10s
+  implementation "app.summarize"
+}
+operation job spin {
+  input { fileId: Text(1..64) }
+  output { done: Bool }
+  allow actor != null
+  access files.uploads
+  effect managed
+  deadline 2s
+  implementation "app.spin"
+}
+operation job hog {
+  input { fileId: Text(1..64) }
+  output { done: Bool }
+  allow actor != null
+  access files.uploads
+  effect managed
+  deadline 10s
+  implementation "app.hog"
+}

@@ -1,4 +1,4 @@
-# AIP provider modules: notify (mail, SMS, push) and payment
+# AIP modules: notify (mail, SMS, push), payment and convert (image, text, CSV)
 
 Provider-neutral extension modules over named HTTP integrations (`workers.integrations`). They are plain Node and Python
 files that an application copies into its worker directory (for example under `lib/`) and imports from its own job
@@ -10,6 +10,33 @@ accepted fails that job with `WIRE.IMPLEMENTATION_CHANGED`).
 Files: `notify/aip-notify.mjs`, `notify/aip_notify.py`, `payment/aip-payment.mjs`, `payment/aip_payment.py`. A complete app
 that uses all four, as Node and as Python, is `crates/aip-service/tests/fixtures/provider-modules/` (`app.aip`, `app.mjs`,
 `app.py`). Python loads a sibling file with `importlib.util.spec_from_file_location` because workers run with `-P`.
+
+## Convert module (RT-06)
+
+`convert/aip-convert.mjs` and `convert/aip_convert.py` convert files that are already managed files. They are not provider
+modules (no integration, no network): a job reads the source with `ctx.files.get`, converts in memory and writes the result
+with `ctx.files.put`, so owner scoping, quota, the bucket `file_policies` and the effect journal apply unchanged and a retry of
+the same run replays the stored output. Copy the file into the worker directory (`lib/`) like the others; the extension digest
+pins it. A complete app is `spikes/spike-v6-transport/tests/fixtures/convert-module*`.
+
+- `createConverter({source, output, limits})` (Node) / `create_converter(source, output, **limits)` (Python) returns
+  `thumbnail(ctx, fileId, {maxSide, name, key})`, `normalizeText(...)` / `normalize_text(...)` and `summarizeCsv(...)` /
+  `summarize_csv(..., sum_column)`. Declare `access files.<source>, files.<output>` on the job.
+- Thumbnail: non-interlaced 8-bit PNG (gray, RGB, palette, gray+alpha, RGBA; all scanline filters), box-filtered to fit
+  `maxSide` without upscaling, written as a fresh RGB or RGBA PNG. Ancillary chunks (text, EXIF-like and colour profile data,
+  including location strings) are dropped. Both languages use integer arithmetic and produce byte-identical files.
+- Text: strict UTF-8, one leading BOM removed, CRLF and CR to LF, control characters refused. CSV: RFC 4180 quoting,
+  consistent column count, optional integer column sum.
+- Bounds, checked from the header before any large allocation: input bytes (1 MiB), pixels (1,000,000), `maxSide` (1024),
+  chunk count, CSV rows and field size. The inflated size must equal the size the header implies exactly, and inflation is cut
+  at that size plus one byte, so a small file claiming a huge image or inflating to gigabytes is refused after its header.
+- Refusals are `ctx.reject` (a job fails with `WIRE.EXTENSION_REJECTED`, nothing is published): `NOT_A_PNG`, `CORRUPT_PNG`,
+  `UNSUPPORTED_PNG`, `IMAGE_TOO_LARGE`, `INPUT_TOO_LARGE`, `NOT_UTF8_TEXT`, `MALFORMED_CSV`, `BAD_OPTION`.
+- CPU, memory and wall time are the worker's: `workers.resource_limits` with a cgroup root on Linux and the job `deadline`
+  everywhere. The live test proves a converter that never returns is stopped at its deadline and, under cgroup v2, one that
+  allocates without bound is killed by the memory limit with no process or cgroup directory left.
+- Not provided: JPEG, WebP, GIF, SVG, PDF or Office conversion (needs a codec or a native tool; run one as a package under
+  `workers` and keep the same job shape), animated or 16-bit or interlaced PNG, colour management, EXIF orientation.
 
 ## Authorization model
 

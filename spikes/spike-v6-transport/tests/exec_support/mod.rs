@@ -176,6 +176,19 @@ impl Env {
 
     /// Same as `start` with an explicit database URL, for a fault proxy between the server and PostgreSQL.
     pub async fn start_via(&self, lang: WorkerLang, dir: PathBuf, write: bool, infrastructure: Infrastructure, db_url: String) -> Server {
+        self.start_full(lang, dir, write, false, infrastructure, db_url).await
+    }
+
+    /// `uploads` enables client `/files/put` (jobs may always write the buckets they declare).
+    pub async fn start_full(
+        &self,
+        lang: WorkerLang,
+        dir: PathBuf,
+        write: bool,
+        uploads: bool,
+        infrastructure: Infrastructure,
+        db_url: String,
+    ) -> Server {
         listen_with_infrastructure(
             self.facts.clone(),
             IdWire::SafeNumber,
@@ -187,7 +200,7 @@ impl Env {
             self.auth.clone(),
             Some(DeploymentFence::new(self.schema.clone(), spike_v1_fixture::digest(&self.facts)).unwrap()),
             None,
-            false,
+            uploads,
             infrastructure,
         )
         .await

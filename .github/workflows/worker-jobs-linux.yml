@@ -152,6 +152,12 @@ jobs:
           cargo test -p aip-execution --locked --lib file_policy::
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test file_policy
           cargo test -p aip-service --locked --lib file_policy_config
+      - name: RT-06 convert module (unit refusals, Node/Python byte parity, live conversion with hostile inputs)
+        if: ${{ !cancelled() }}
+        run: |
+          node --test product/modules/tests/convert.test.mjs
+          python3 -m unittest product/modules/tests/test_convert.py
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test job_convert_module
       - name: HTTP-12 webhook secret rotation, interoperability, counters and subscription deactivation races
         if: ${{ !cancelled() }}
         run: |

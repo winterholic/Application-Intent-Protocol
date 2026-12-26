@@ -91,3 +91,26 @@ Commands: `cargo test -p aip-execution --lib file_policy::` (10 passed), `cargo 
 spikes/spike-v6-transport/Cargo.toml --offline --test file_policy` (1 passed), `AIP_TEST_MYSQL_URL=... cargo test -p aip-service
 --features mysql --lib mysql_bucket_file_policy -- --ignored` (1 passed). CI steps: `worker-jobs-linux.yml` "RT-05 ...",
 `database-contracts.yml` "Verify MySQL bucket file policy ...".
+
+## RT-06 image and document conversion
+
+Design: [RT-06 decision](../decisions/RT-06-convert-module-2026-12-26-claude.md). Operator docs: `product/modules/README.md`
+section "Convert module".
+
+| Criterion | Status | Evidence |
+| --- | --- | --- |
+| Reusable managed converter (not only test fixtures), Node and Python | met | `product/modules/convert/aip-convert.mjs`, `aip_convert.py`; app fixture `spikes/spike-v6-transport/tests/fixtures/convert-module*` |
+| Real fixture conversion (image) | met | `tests/job_convert_module.rs`: independent Python writer makes a 64x32 PNG using all five scanline filters; the job's 16x8 thumbnail is verified by an independent decoder; Node and Python outputs are byte-identical |
+| Real fixture conversion (documents) | met for text and CSV | same test (BOM/CRLF/CR text normalised, quoted-field CSV summarised, ragged CSV refused with no output); unit suites `product/modules/tests/convert.test.mjs` (7), `test_convert.py` (4) |
+| All PNG colour types and filters, metadata stripping, option validation | met | unit `every colour type and every scanline filter decodes to the same pixels`, `ancillary metadata chunks are dropped` |
+| Memory/CPU bounds in the converter | met | 60 MiB decompression bomb behind a 1000x1000 header, 40000x40000 header, bad CRC, truncated, interlaced, 16-bit, unknown critical chunk: refused with stable codes before large allocation (unit and live) |
+| File limits | met | input 1 MiB, pixels, managed file 1 MiB output cap (`job_convert.rs` oversize case), quota, RT-05 bucket policy refuses a forged image before any job exists |
+| Sandbox timeout and cleanup | met | spinning converter stopped by the 2 s deadline in both languages; no worker process remains after shutdown (`no_process_mentions`); other principal cannot convert or read the owner's file |
+| Sandbox CPU/memory limits (cgroup) | implemented, Linux-only proof pending CI | the live test applies `workers.resource_limits` (256 MiB, pids 64, 1 CPU) when `AIP_TEST_CGROUP_V2_ROOT` is set and kills an allocating converter; wired into `job-cgroup-v2-ci.sh` (exec-resources.yml). Not run on this macOS host, see CI run ids below |
+| Durable outputs, replay | met (inherited) | outputs are `ctx.files.put` with a stable key; `job_convert.rs` replay case |
+| JPEG, WebP, GIF, SVG, PDF, Office conversion | unmet | would need a codec or native tool; out of scope, documented as a package-based extension |
+| Large-image performance in Python | unmet | pure Python; limits are configurable and bounded by the job deadline |
+
+Commands: `node --test product/modules/tests/convert.test.mjs` (7 pass), `python3 -m unittest product/modules/tests/test_convert.py`
+(4 OK), `cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --offline --test job_convert_module` (1 passed, 18.00s).
+CI: `worker-jobs-linux.yml` step "RT-06 convert module ...", cgroup case in `exec-resources.yml` through `job-cgroup-v2-ci.sh`.

@@ -26,5 +26,5 @@ systemd-run --quiet --scope --collect --unit="${unit}" \
     export AIP_TEST_CGROUP_V2_ROOT="${cgroup_root}"
     export AIP_TEST_REQUIRE_CGROUP=1
     "${AIP_CARGO_BIN:-cargo}" test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast \
-      --test job_resource_faults --test job_package_isolation -- --test-threads=1 --nocapture
+      --test job_resource_faults --test job_package_isolation --test job_convert_module -- --test-threads=1 --nocapture
   '
