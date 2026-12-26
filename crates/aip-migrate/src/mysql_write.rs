@@ -1838,8 +1838,48 @@ impl Session<'_> {
                 verify_temporal_literal(facts, target, field, src, actual)?;
             }
         }
+        // The audit row is written in the same transaction as the insert, after the stored row passed `allow`: a refused create or a
+        // bundle that rolls back later leaves neither the row nor its audit row.
+        if has_id {
+            self.audit_created(target, id, caller).await?;
+        }
         self.touch(target, [id]);
         Ok(Some(id))
+    }
+
+    /// One `$create` audit row for a row this transaction inserted: `before` is JSON null, `after` holds every stored field.
+    /// An encrypted cell is never copied into the audit row, only whether it is set (`$encrypted` marker, like PostgreSQL).
+    async fn audit_created(&mut self, target: &str, id: EntityId, caller: &Caller) -> Result<(), Reject> {
+        let facts = self.facts;
+        let fields = facts["resources"][target]["fields"].as_object().ok_or_else(|| internal("생성 대상 필드 누락"))?;
+        let (sealed, plain): (Vec<&String>, Vec<&String>) = fields.keys().partition(|field| fields[field.as_str()].get("encrypted").is_some());
+        let plain: Vec<String> = plain.into_iter().cloned().collect();
+        let mut stored = self.snapshot(target, &plain, &[id], caller.actor_id, &caller.now).await?;
+        let mut after = match stored.remove(&id) {
+            Some(Value::Object(map)) => map,
+            _ => return Err(internal("생성 감사 스냅숏 누락")),
+        };
+        if !sealed.is_empty() {
+            let mut cx = self.ctx(caller.actor_id, &caller.now, false);
+            let mut presence = vec![];
+            for field in &sealed {
+                let col = column(facts, target, field).ok_or_else(|| internal("열 누락"))?;
+                presence.push(format!("{} IS NOT NULL", cx.qualified("t", &col)));
+            }
+            let list = self.ids(&mut cx, target, &[id]);
+            let id_col = cx.qualified("t", "id");
+            let sql = format!("SELECT {} FROM {} t WHERE {id_col} IN {list}", presence.join(", "), cx.table(target));
+            let (sql, params) = cx.params.finish_checked(sql)?;
+            let rows = self.rows("생성 감사 암호화 필드", &sql, &params).await?;
+            let [row] = rows.as_slice() else { return Err(internal("생성 감사 암호화 필드 행 누락")) };
+            for (index, field) in sealed.iter().enumerate() {
+                let marker =
+                    if vint(row.as_ref(index)) == Some(1) { json!({"$encrypted": true, "changed": true, "keyVersion": null}) } else { Value::Null };
+                after.insert((*field).clone(), marker);
+            }
+        }
+        self.record_audit(target, spike_v3_write::AUDIT_CREATE_TRANSITION, caller, &BTreeMap::new(), &BTreeMap::from([(id, Value::Object(after))]))
+            .await
     }
 }
 

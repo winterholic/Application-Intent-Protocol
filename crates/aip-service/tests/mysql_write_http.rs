@@ -1796,6 +1796,115 @@ resource Receipt {
     assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.receipt WHERE label='accepted'")).await, 2);
 }
 
+/// A created row leaves a `$create` audit row in the same transaction as the insert, like PostgreSQL (`spike-v3-write` `audit_create`).
+/// A refused create, a bundle that rolls back and an extension run that never commits leave neither the row nor an audit row.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
+async fn mysql_created_rows_are_audited_and_refused_or_rolled_back_creates_are_not() {
+    let _turn = SERIAL.lock().await;
+    let definition = r#"
+resource Member { fields { id: Id } }
+actor Member
+resource Note {
+  fields { id: Id; owner: Member; title: Text(1..20); pinned: Bool? }
+  rows read when owner = actor
+  expose create { allow owner = actor and title != "denied"; fields owner, title, pinned }
+  extension write make {
+    input { title: Text(1..20) }
+    output { count: Int(0..10) }
+    access create.Note
+    effect db
+    deadline 3s
+    implementation "worker.make"
+  }
+}
+resource Draft {
+  fields { id: Id; owner: Member; title: Text(1..20) }
+  rows read when owner = actor
+  expose compose { bulk maxRows 1; create Note from owner, title }
+}
+"#;
+    let seed = [
+        "INSERT INTO `{SOURCE}`.`member` (id) VALUES (1),(2)".to_string(),
+        "INSERT INTO `{SOURCE}`.`draft` (id,owner_id,title) VALUES (10,1,'composed'),(11,2,'foreign')".to_string(),
+    ];
+    let h = harness_with(definition, &seed, "SELECT, INSERT, UPDATE, DELETE", None).await;
+    let audit_sql = format!(
+        "SELECT actor_id, via, request_key, resource, transition, target_id, CAST(before_values AS CHAR), CAST(after_values AS CHAR) FROM `{META}`.`aip_audit` ORDER BY id"
+    );
+    let create = |title: &str| json!({"create":"Note","values":{"owner":"1","title":title,"pinned":true}});
+
+    // A direct create records who made which row, through which path and key, with the stored values.
+    let made = h.apply(&h.owner, "k-create", json!({"atomic":[create("first")]})).await;
+    assert_eq!(made["ok"], true, "{made}");
+    let first = made["created"][0]["id"].as_str().unwrap().to_string();
+    // Refused creates (allow is false, or the owner is someone else) and a bundle whose second create is refused leave nothing at all.
+    let denied = h.apply(&h.owner, "k-denied", json!({"atomic":[create("denied")]})).await;
+    assert_eq!(denied["code"], "WIRE.FORBIDDEN", "{denied}");
+    let foreign = h.apply(&h.owner, "k-foreign", json!({"atomic":[{"create":"Note","values":{"owner":"2","title":"foreign"}}]})).await;
+    assert!(["WIRE.FORBIDDEN", "WIRE.MISSING_TARGET"].contains(&foreign["code"].as_str().unwrap()), "{foreign}");
+    let rolled_back = h.apply(&h.owner, "k-rollback", json!({"atomic":[create("rolled back"), create("denied")]})).await;
+    assert_eq!(rolled_back["code"], "WIRE.FORBIDDEN", "{rolled_back}");
+    // An idempotent replay writes nothing, so it audits nothing either.
+    assert_eq!(h.apply(&h.owner, "k-create", json!({"atomic":[create("first")]})).await["replayed"], true);
+    // A composed create is audited too.
+    let composed = h
+        .apply(
+            &h.owner,
+            "k-compose",
+            json!({"compose":"Draft","targets":{"ids":["10"]},"steps":[{"create":"Note","values":{"owner":{"item":"owner"},"title":{"item":"title"}}}]}),
+        )
+        .await;
+    assert_eq!(composed["ok"], true, "{composed}");
+    let composed_id = composed["created"][0]["id"].as_str().unwrap().to_string();
+
+    // `ctx.data.create` of a write extension: audited as `extension` under the /apply key once the extension commits.
+    let wire = IdWire::DecimalString;
+    let caller = Caller { actor_id: Some(1), now: h.backend.now().await.unwrap() };
+    let request = json!({"extension":"Note.make","input":{"title":"from-ext"}});
+    let ext_create = |title: &str| json!({"atomic":[{"create":"Note","values":{"owner":"1","title":title}}]});
+    let start = h.backend.begin_worker_write(&h.facts, "k-ext", &request, &caller, wire).await.unwrap();
+    let spike_v2_read::backend::RelationalWorkerWriteStart::New(mut session) = start else { panic!("new key must start a transaction") };
+    let created = session.apply("create.Note", &ext_create("from-ext"), &caller, wire).await.unwrap();
+    assert_eq!(created["created"].as_array().map(Vec::len), Some(1), "{created}");
+    session.commit(json!({"ok":true,"output":{"count":1},"tags":["Note"]})).await.unwrap();
+    // A refused `ctx.data.create` poisons the session; dropping it undoes the earlier create and its audit row.
+    let start = h.backend.begin_worker_write(&h.facts, "k-ext-poison", &request, &caller, wire).await.unwrap();
+    let spike_v2_read::backend::RelationalWorkerWriteStart::New(mut session) = start else { panic!("new key must start a transaction") };
+    session.apply("create.Note", &ext_create("undone"), &caller, wire).await.unwrap();
+    assert_eq!(session.apply("create.Note", &ext_create("denied"), &caller, wire).await.unwrap_err().code, "WIRE.FORBIDDEN");
+    drop(session);
+
+    let stored = h.sql(&format!("SELECT id, title FROM `{SOURCE}`.`note` ORDER BY id")).await;
+    assert_eq!(
+        stored.iter().map(|row| row[1].clone().unwrap()).collect::<Vec<_>>(),
+        ["first", "composed", "from-ext"],
+        "refused, rolled-back and never-committed creates left no rows"
+    );
+    let rows = h.sql(&audit_sql).await;
+    assert_eq!(rows.len(), 3, "one audit row per row actually created: {rows:?}");
+    // The audit row holds the stored values: this test DDL gives the unset nullable Bool column its database default 0.
+    let expect = |index: usize, via: &str, key: &str, id: &str, title: &str, pinned: Value| {
+        let row = &rows[index];
+        assert_eq!(
+            &row[..6],
+            &[Some("1".into()), Some(via.into()), Some(key.into()), Some("Note".into()), Some("$create".into()), Some(id.into())],
+            "{row:?}"
+        );
+        assert_eq!(serde_json::from_str::<Value>(row[6].as_ref().unwrap()).unwrap(), Value::Null, "before of a create is JSON null");
+        let after: Value = serde_json::from_str(row[7].as_ref().unwrap()).unwrap();
+        assert_eq!(after, json!({"id": id.parse::<i64>().unwrap(), "owner": 1, "title": title, "pinned": pinned}), "{row:?}");
+    };
+    expect(0, "apply", "k-create", &first, "first", json!(true));
+    expect(1, "apply", "k-compose", &composed_id, "composed", json!(false));
+    expect(2, "extension", "k-ext", stored[2][0].as_ref().unwrap(), "from-ext", json!(false));
+    assert_eq!(
+        h.count(&format!("SELECT COUNT(*) FROM `{META}`.`aip_audit` WHERE request_key IN ('k-denied','k-foreign','k-rollback','k-ext-poison')"))
+            .await,
+        0
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
 async fn mysql_opposite_order_compose_bundles_preserve_counts_and_journal() {
