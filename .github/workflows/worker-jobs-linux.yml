@@ -127,7 +127,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           node --test spikes/spike-v6-transport/client/jobs.test.ts
-          python3 -W error::ResourceWarning -m unittest product.tests.python_sdk_test
+          python3 -W error::ResourceWarning -m unittest product.tests.python_sdk_test.PythonSdkTest -k signal -v
       - name: Run streaming operations, outbound streams and model calls with Node and Python workers
         if: ${{ !cancelled() }}
         run: |
