@@ -1,0 +1,63 @@
+{
+  "version": "aip-author-loop-ledger/1",
+  "task": "stock-ledger",
+  "agent": "haiku",
+  "startedAt": "2026-12-26T18:42:46.279Z",
+  "startSha256": "868d38311bd099ea1a68c315513af44312578cc292a1cee4342e6d1735c66d3b",
+  "rounds": [
+    {
+      "n": 1,
+      "at": "2026-12-26T18:43:38.859Z",
+      "sha256": "02187f11a6fc8557035f72a59a1d2c96b9f04e47dd59ce7588b64307dcc550d9",
+      "edit": {
+        "added": 22,
+        "removed": 0
+      },
+      "stage": "scenarios",
+      "scenarios": {
+        "passed": 7,
+        "total": 7,
+        "results": [
+          {
+            "name": "reserve lowers the stock",
+            "ok": true
+          },
+          {
+            "name": "reserve above the stock is refused",
+            "ok": true
+          },
+          {
+            "name": "reserve with an invalid quantity is refused",
+            "ok": true
+          },
+          {
+            "name": "restock raises the stock and stops at the field limit",
+            "ok": true
+          },
+          {
+            "name": "rename needs the current version and bumps it",
+            "ok": true
+          },
+          {
+            "name": "somebody else's item cannot be changed",
+            "ok": true
+          },
+          {
+            "name": "the same key applies a reservation once",
+            "ok": true
+          }
+        ]
+      },
+      "ok": true,
+      "diagnostics": [],
+      "durationMs": 855
+    }
+  ],
+  "usage": {
+    "inputTokens": null,
+    "outputTokens": null,
+    "totalTokens": 69419,
+    "source": "Agent tool result usage field subagent_tokens (runtime metered, total only)",
+    "measured": true
+  }
+}

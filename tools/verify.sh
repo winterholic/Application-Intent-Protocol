@@ -216,6 +216,7 @@ node --test \
   product/tests/doc-aip-examples.test.mjs \
   product/tests/author-workflow.test.mjs \
   product/tests/public-declarations-parity.test.mjs \
+  product/tests/author-loop.test.mjs \
   product/tests/failure-contract-parity.test.mjs \
   product/tests/dev-jwt.test.mjs \
   product/tests/external-create-order.test.mjs \

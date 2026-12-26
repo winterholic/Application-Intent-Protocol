@@ -1,0 +1,55 @@
+{
+  "version": "aip-author-loop-ledger/1",
+  "task": "tickets-create",
+  "agent": "sonnet-a",
+  "startedAt": "2026-12-26T18:41:35.485Z",
+  "startSha256": "ada20ca5be2af80b93c4fdbcd89446d0e9ad3f1593bd1ba0fce192b38c2ba844",
+  "rounds": [
+    {
+      "n": 1,
+      "at": "2026-12-26T18:42:08.943Z",
+      "sha256": "43dbc72e7fcd5781e3b098bedf7ecff0d734be290031ec102818f01bcfae800d",
+      "edit": {
+        "added": 1,
+        "removed": 0
+      },
+      "stage": "scenarios",
+      "scenarios": {
+        "passed": 5,
+        "total": 5,
+        "results": [
+          {
+            "name": "the existing read still shows only the caller's tickets",
+            "ok": true
+          },
+          {
+            "name": "a member creates a ticket for themselves and reads it back",
+            "ok": true
+          },
+          {
+            "name": "a ticket owned by somebody else is refused and adds nothing",
+            "ok": true
+          },
+          {
+            "name": "an empty or oversized title is refused and adds nothing",
+            "ok": true
+          },
+          {
+            "name": "an anonymous caller cannot create",
+            "ok": true
+          }
+        ]
+      },
+      "ok": true,
+      "diagnostics": [],
+      "durationMs": 361
+    }
+  ],
+  "usage": {
+    "inputTokens": null,
+    "outputTokens": null,
+    "totalTokens": 67407,
+    "source": "Agent tool result usage field subagent_tokens (runtime metered, total only)",
+    "measured": true
+  }
+}

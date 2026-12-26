@@ -1,0 +1,11 @@
+actor Member
+resource Member { fields { id: Id } }
+resource Note {
+  fields { id: Id; owner: Member; title: Text(1..80); body: Text(0..2000); archived: Bool }
+  rows read when owner = actor
+  expose read {
+    select id, title, body, archived
+    sort id
+    budget { rows 50; depth 1; deadline 1s; cost 100 }
+  }
+}

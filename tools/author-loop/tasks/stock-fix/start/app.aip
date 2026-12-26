@@ -1,0 +1,17 @@
+actor Member
+resource Member { fields { id: Id } }
+resource Item {
+  fields { id: Id; owner: Member; title: Text(1..20); stock: Int(0..1000); version: Int(0..100000) }
+  rows read when owner = actor
+  transition reserve { input { qty: Int(1..50) }; allow owner = actor; from stock > input.qty; to stock = stock - input.qty }
+  transition restock { input { qty: Int(1..50) }; allow owner = actor; from true; to stock = stock + input.qty }
+  // restock added by a colleague
+  transition rename { allow owner = actor; from true; patch title; expect versions; to version = version + 1 }
+  expose read {
+    select id, title, stock, version
+    sort id
+    budget { rows 50; depth 1; deadline 1s; cost 100 }
+  }
+  expose apply reserve { target id; bulk maxRows 1 }
+  expose apply restock { target id; bulk maxRows 1 }
+}

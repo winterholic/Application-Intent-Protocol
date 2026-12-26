@@ -63,6 +63,21 @@ node --test product/tests/fixtures/expr-apps/lib/evidence.test.mjs product/tests
 
 오프라인 작성 흐름은 제품 CLI를 빌드한 후 `node --test product/tests/author-workflow.test.mjs`로 확인할 수 있다. 기존 `tools/verify.sh`의 Node 시험 목록에도 포함한다. decimal/safe wire 각각에서 check/catalog/diff, read/write/operation/extension 설명, TS/Python 전체 계약 및 TS read-only 지문, 잘못된 입력의 비밀값 미출력까지 확인한다. 실행 환경은 서비스 설정과 DB URL을 상속하지 않으며 임시 출력은 삭제한다. 이 시험은 SDK 호출·실제 인가·배포·DB 실행 또는 AI 에이전트 성과 측정이 아니다. fresh-checkout 실제 실행 증거는 검증 후보의 결과를 따로 확인한다.
 
+### 작성·수정 루프 하네스 (`tools/author-loop`)
+
+AI(또는 사람)가 `app.aip` 하나를 고치고 같은 명령으로 평가받는 반복 루프다. 평가 한 번은 `aip service check`(실패하면 진단 코드·줄·`fix:` 도움말을 그대로 돌려준다), 통과하면 격리 PostgreSQL의 실제 `aip service serve`에 대한 task별 시나리오 실행이다. 모든 평가는 workspace의 `.author-loop/ledger.json`에 한 줄로 남는다: 시작 대비 변경 줄 수, 단계(check/scenarios), 진단 코드, 통과한 시나리오 수, 후보의 sha256.
+
+```sh
+node tools/author-loop/eval.mjs init stock-fix /absolute/new-workspace --agent my-agent
+node tools/author-loop/eval.mjs evaluate /absolute/new-workspace          # 에이전트가 반복 호출한다. 통과하면 종료 코드 0
+node tools/author-loop/eval.mjs record-usage /absolute/new-workspace --total 51031 --source "<측정한 곳>"
+node tools/author-loop/eval.mjs report /absolute/ws-a /absolute/ws-b --markdown
+```
+
+환경은 `AIP_BIN`(빌드한 `aip`), `AIP_TEST_DATABASE_URL`, `psql`이다. task는 `tools/author-loop/tasks/<이름>/`에 `TASK.md`(에이전트가 읽는 명세), `start/app.aip`, `reference/app.aip`(정답, 시험이 통과를 확인), `oracle.mjs`(시나리오)로 있다. 현재 task: `notes-archive`(전이+filter), `tickets-create`(create+소유자 검증), `stock-ledger`(입력 있는 전이·낙관적 동시성·멱등 key), `stock-fix`(같은 명세에 결함 세 개가 든 정의를 고치는 수정 task).
+
+토큰은 런타임이 잰 값만 `record-usage`로 넣을 수 있다(`--total` 또는 `--input`과 `--output`, 그리고 값을 가져온 곳 `--source`). 값이 없으면 보고서에 `unavailable`로 나오며 추정하지 않는다. 하네스 자체는 `product/tests/author-loop.test.mjs`가 검증한다: 모든 task가 시작 상태에서 실패하고 정답에서 통과하는지, 일부러 약하게 만든 정답과 오타 정의를 시나리오·진단이 거르는지, 요약이 성공·수정 횟수·토큰 없음을 정직하게 보고하는지. 2026-12-27의 에이전트 측정 결과(모델 둘, 같은 task 네 개, 열두 번의 실행)는 [dxgap 증거](../plan-docs/backend-capability/dxgap-gaps-2026-12-27-claude.md)와 `plan-docs/backend-capability/dxgap-evidence/author-loop-*.json`에 있다.
+
 ### 호출자에게 보이는 선언 카탈로그 (`aip-public-declarations/1`)
 
 `aip service catalog FILE --public`은 호출자가 요청을 만들 때 필요한 선언만 출력한다: 노출한 read/apply/create/compose/upsert/aggregate/extension의 이름·타입·범위·budget, operation의 수명(`sync`/`durable`/`stream`)·입력/출력/chunk·기한·효과·`priority`·workflow 모양(step, fan-out, signal과 payload), 정의가 쓰는 기능 id(`featuresInUse`)다. 실행 digest, read-only fingerprint, 정책·기본값 식, `implementation` 이름, `access` 권한의 이름(종류만 `accessKinds`로), 노출하지 않은 resource, 내부 전이, report·window의 계산 정의, compose 출처 맵은 구조적으로 빠진다. 허용 목록으로 만들며 작성자용 전체 카탈로그에서 지우는 방식이 아니다. 스키마: [`spec/public-declarations.schema.json`](../spec/public-declarations.schema.json), [`spec/feature-catalog.schema.json`](../spec/feature-catalog.schema.json).
