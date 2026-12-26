@@ -24,6 +24,7 @@ pub mod mysql_jobs;
 pub mod mysql_messages;
 #[cfg(feature = "mysql")]
 pub mod mysql_outbox;
+#[cfg(feature = "mysql")]
 pub mod mysql_rate;
 #[cfg(feature = "mysql")]
 pub mod mysql_user_oauth;
