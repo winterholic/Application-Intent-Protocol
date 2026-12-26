@@ -114,6 +114,12 @@ jobs:
         run: >-
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target
           --test upsert_public --test internal_upsert_journal -- --test-threads=1
+      - name: SEC-07 delegated access, SEC-13 verification and SEC-14 consent/erase on PostgreSQL
+        if: success() || failure()
+        run: |
+          cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --test delegation --test audit_create -- --test-threads=1
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test delegation_http --test privacy_http --test audit --test wire_codes --test client_codes -- --test-threads=1
+          cargo test -p aip-service --locked --test delegation_cli --test privacy_cli --test audit_cli -- --test-threads=1
       - name: DATA-22 no server query cache (freshness, actor isolation, no-store replies)
         if: success() || failure()
         run: |
