@@ -1133,7 +1133,7 @@ impl Handler<'_> {
                 )
                 .await
                 .map_err(db_error)?;
-                return Ok(json!({"ok": true, "purpose": purpose, "version": version, "given": action == "GIVE"}));
+                Ok(json!({"ok": true, "purpose": purpose, "version": version, "given": action == "GIVE"}))
             }
             "/privacy/export" => {
                 let e = cfg.export.as_ref().ok_or("WIRE.NOT_FOUND")?;
@@ -1167,7 +1167,7 @@ impl Handler<'_> {
                     )
                     .await
                     .map_err(db_error)?;
-                return Ok(json!({"ok": true, "id": id, "expiresAt": row.get::<_, String>(0), "bytes": text.len()}));
+                Ok(json!({"ok": true, "id": id, "expiresAt": row.get::<_, String>(0), "bytes": text.len()}))
             }
             "/privacy/export/get" => {
                 cfg.export.as_ref().ok_or("WIRE.NOT_FOUND")?;
@@ -1184,7 +1184,7 @@ impl Handler<'_> {
                     .await
                     .map_err(db_error)?
                     .ok_or("WIRE.NOT_FOUND")?;
-                return Ok(json!({"ok": true, "export": row.get::<_, Value>(0), "expiresAt": row.get::<_, String>(1)}));
+                Ok(json!({"ok": true, "export": row.get::<_, Value>(0), "expiresAt": row.get::<_, String>(1)}))
             }
             "/privacy/erase" | "/privacy/erase/status" => {
                 cfg.erase.as_ref().ok_or("WIRE.NOT_FOUND")?;
@@ -1212,7 +1212,7 @@ impl Handler<'_> {
                 let id = request_erase(db, &ctx, self.actor_id, self.owner).await?;
                 let status = run_erase(db, &ctx, id).await?;
                 // A partial result is stated, never hidden: `complete` is true only when every target is DONE.
-                return Ok(json!({"ok": true, "complete": status["state"] == "DONE", "request": status}));
+                Ok(json!({"ok": true, "complete": status["state"] == "DONE", "request": status}))
             }
             _ => Err("WIRE.NOT_FOUND"),
         }
@@ -1292,7 +1292,7 @@ pub(crate) async fn supervise(runtime: std::sync::Arc<crate::server::Runtime>) {
         if let (Some(cfg), Some(secret), Some(http)) = (&delivery, privacy.delivery_secret.as_deref(), http.as_ref()) {
             let _ = deliver_due(&mut db, &infra, cfg, secret, http).await;
         }
-        if tick % 120 == 0 {
+        if tick.is_multiple_of(120) {
             let _ = purge(&db, &infra).await;
         }
         let _ = db.release().await;
