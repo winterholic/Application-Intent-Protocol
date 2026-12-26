@@ -90,6 +90,47 @@ fn expect_code(failures: &mut Vec<String>, label: &str, result: Result<Value, St
     }
 }
 
+fn expect_failure_shape(
+    failures: &mut Vec<String>,
+    label: &str,
+    result: Result<Value, String>,
+    expected: &str,
+    retry: &str,
+    business: Option<(&str, &str)>,
+) {
+    let body = match result {
+        Ok(body) => body,
+        Err(error) => {
+            failures.push(format!("{label}: {error}"));
+            return;
+        }
+    };
+    let request_id_valid =
+        body["requestId"].as_str().is_some_and(|id| id.starts_with("req_") && id.len() == 28 && id[4..].bytes().all(|c| c.is_ascii_hexdigit()));
+    let expected_keys = if business.is_some() { 6 } else { 5 };
+    let keys_valid = body.as_object().is_some_and(|object| {
+        object.len() == expected_keys && object.keys().all(|key| matches!(key.as_str(), "ok" | "code" | "msg" | "retry" | "requestId" | "appCode"))
+    });
+    let detail_valid = match business {
+        Some((code, message)) => body["appCode"] == code && body["msg"] == message,
+        None => body.get("appCode").is_none() && body["msg"].as_str().is_some_and(|msg| !msg.is_empty()),
+    };
+    if body["ok"] != false
+        || body["code"] != expected
+        || body["retry"] != retry
+        || !request_id_valid
+        || !keys_valid
+        || !detail_valid
+        || body.to_string().contains("private-read-")
+        || body.to_string().contains("PRIVATE.INVALID")
+        || body.to_string().contains("recruitment.mjs")
+        || body.to_string().contains("recruitment.py")
+        || body.to_string().contains("Traceback")
+    {
+        failures.push(format!("{label}: unexpected or non-redacted failure envelope: {body}"));
+    }
+}
+
 async fn start_server(
     facts: Value,
     wire: IdWire,
@@ -210,11 +251,13 @@ async fn read_extensions_cross_http_auth_contract_wire_and_worker_boundaries() {
                             post(server.address, Some(&token), Some(&contract), &body("Recruitment.stats", wrong_wire_id(wire))).await,
                             "WIRE.BAD_VALUE",
                         );
-                        expect_code(
+                        expect_failure_shape(
                             &mut failures,
                             &format!("{wire_name}/{lang_name} valid request with unavailable DB"),
                             post(server.address, Some(&token), Some(&contract), &extension_input).await,
                             "WIRE.DB_UNAVAILABLE",
+                            "later",
+                            None,
                         );
                         if let Err(error) = server.shutdown().await {
                             failures.push(format!("preflight server shutdown failed: {:?}", error.kind()));
@@ -247,17 +290,65 @@ async fn read_extensions_cross_http_auth_contract_wire_and_worker_boundaries() {
                             Err(error) => failures.push(format!("{wire_name}/{lang_name} valid read: {error}")),
                         }
                         let other_token = server.keys.issue(2, 600);
-                        expect_code(
+                        expect_failure_shape(
                             &mut failures,
                             &format!("{wire_name}/{lang_name} unauthorized actor ctx"),
                             post(server.address, Some(&other_token), Some(&contract), &extension_input).await,
                             "WIRE.EXTENSION_ERROR",
+                            "never",
+                            None,
                         );
                         if let Err(error) = server.shutdown().await {
                             failures.push(format!("live server shutdown failed: {:?}", error.kind()));
                         }
                     }
                     Err(error) => failures.push(format!("{wire_name}/{lang_name} live server startup failed: {:?}", error.kind())),
+                }
+
+                // One server per wire/language: the same read declaration and input type,
+                // with four implementations separating business, code and infrastructure failures.
+                let mut failure_facts = base_facts.clone();
+                let cases = [
+                    ("statsBusinessRefusal", "WIRE.EXTENSION_REJECTED", "never", Some(("NOT_READY", "아직 준비되지 않았습니다"))),
+                    ("statsInvalidRefusal", "WIRE.EXTENSION_ERROR", "never", None),
+                    ("statsUncaughtException", "WIRE.EXTENSION_ERROR", "never", None),
+                    ("statsWorkerExit", "WIRE.WORKER_FAILED", "later", None),
+                ];
+                for &(name, _, _, _) in &cases {
+                    let mut declaration = base_facts["resources"]["Recruitment"]["extensions"]["stats"].clone();
+                    declaration["implementation"] = json!(format!("recruitment.{name}"));
+                    failure_facts["resources"]["Recruitment"]["extensions"][name] = declaration;
+                }
+                let failure_contract = contract_fingerprint_with_extensions(&failure_facts, wire);
+                let failure_server =
+                    start_server(failure_facts, wire, "127.0.0.1:0".parse().unwrap(), aip_test_support::test_database_url!(), Some(config.clone()))
+                        .await;
+                match failure_server {
+                    Ok(server) => {
+                        let token = server.keys.issue(1, 600);
+                        for &(name, code, retry, business) in &cases {
+                            let input = body(&format!("Recruitment.{name}"), wire_id(wire));
+                            expect_failure_shape(
+                                &mut failures,
+                                &format!("{wire_name}/{lang_name} {name}"),
+                                post(server.address, Some(&token), Some(&failure_contract), &input).await,
+                                code,
+                                retry,
+                                business,
+                            );
+                        }
+                        // A worker process exit must not poison subsequent successful reads.
+                        let recovered = post(server.address, Some(&token), Some(&failure_contract), &extension_input).await;
+                        match recovered {
+                            Ok(body) if body["ok"] == true && body["output"] == json!({"approvedApplicants": 1}) => {}
+                            Ok(body) => failures.push(format!("{wire_name}/{lang_name} read after worker exit: {body}")),
+                            Err(error) => failures.push(format!("{wire_name}/{lang_name} read after worker exit: {error}")),
+                        }
+                        if let Err(error) = server.shutdown().await {
+                            failures.push(format!("failure server shutdown failed: {:?}", error.kind()));
+                        }
+                    }
+                    Err(error) => failures.push(format!("{wire_name}/{lang_name} failure server startup failed: {:?}", error.kind())),
                 }
 
                 let bad_output_facts = facts("recruitment.statsBadOutput");
