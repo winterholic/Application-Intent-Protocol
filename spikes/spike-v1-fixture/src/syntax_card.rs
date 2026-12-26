@@ -46,7 +46,7 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
     (
         "resource",
         "expose",
-        "expose read {..} | expose apply T {..} | expose create {..} | expose compose {..} | expose aggregate name",
+        "expose read {..} | expose apply T {..} | expose create {..} | expose compose {..} | expose upsert {..} | expose aggregate name",
         "호출자에게 여는 것. 쓰지 않은 것은 열리지 않는다",
     ),
     ("resource", "aggregate", "aggregate name: Int { source R; sourceAccess a; groupKey ref; release count }", "행별 또는 단독 집계"),
@@ -220,6 +220,18 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
     ("expose compose", "transitions", "transitions a, b", "허용하는 전이 단계"),
     ("expose compose", "selfRow", "selfRow actorRef by scopeField", "대상과 같은 범위의 요청자 자신의 행"),
     ("expose compose", "create", "create R from source, ...", "값을 서버가 읽은 행에서 가져와 만드는 행"),
+    (
+        "expose upsert",
+        "key",
+        "key a, b",
+        "자연키로 만들거나 바꾸는 쓰기의 충돌 대상. 선언한 `unique`와 같은 필드를 같은 순서로 쓰고 null이 아닌 Text·Int·참조여야 하며 암호화하거나 field read 정책으로 가릴 수 없다. expose create fields에 있어야 한다. resource에는 expose create(삽입 경로 allow)가 필요하다. 요청은 `{upsert:\"R\", values:{새 행 값}, update:{values,expect,input}}`이고 응답은 `outcome`이 created 또는 updated다",
+    ),
+    (
+        "expose upsert",
+        "onConflict",
+        "onConflict transition",
+        "같은 key의 행이 호출자에게 보일 때 그 행에 적용하는 전이. `expose apply T { target id }`로 공개된 전이여야 하며 delete·effect가 없고 key 필드를 바꾸지 않는다. 삽입은 expose create의 allow, 갱신은 전이 자신의 policy로 각각 인가한다. 호출자에게 보이지 않는 행과 충돌하면 만들기와 같은 WIRE.ALREADY_EXISTS이고 행을 바꾸지 않는다. PostgreSQL은 관리형 저장소, MySQL은 채택한 업무 DB에서만 쓴다(SERIALIZABLE, 동시 요청은 한 쪽만 만들고 나머지는 갱신)",
+    ),
     ("docs", "summary", "summary \"...\"", "한 줄 설명"),
     ("docs", "visibility", "visibility internal", "문서 노출 범위 표시"),
 ];

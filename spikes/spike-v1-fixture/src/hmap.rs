@@ -157,6 +157,7 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
             "exposeApply",
             "exposeCreate",
             "exposeCompose",
+            "exposeUpsert",
         ],
         "resource",
     )?;
@@ -329,6 +330,15 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
             transitions: get(eo, "transitions").map(|(v, vs)| strs(v, vs, "transitions")).transpose()?.unwrap_or_default(),
             creates,
             self_row,
+            span: xs,
+        });
+    }
+    if let Some((x, xs)) = get(o, "exposeUpsert") {
+        let eo = obj(x, xs, "exposeUpsert")?;
+        keys(eo, &["key", "onConflict"], "exposeUpsert")?;
+        r.expose_upsert = Some(ExposeUpsert {
+            key: get(eo, "key").map(|(v, vs)| strs(v, vs, "key")).transpose()?.unwrap_or_default(),
+            on_conflict: get(eo, "onConflict").map(|(v, vs)| s(v, vs, "onConflict").map(|name| (name.to_owned(), vs))).transpose()?,
             span: xs,
         });
     }

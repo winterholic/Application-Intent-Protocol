@@ -45,7 +45,7 @@
 | `fields` | `fields { id: Id; name: Text(1..100); owner: Member? }` | 열. id: Uuid는 UUID 기본키, id: Member는 Member.id를 공유하는 1:1 기본키/외래 키다. 공유 기본키는 참조 대상의 UUID/숫자 identity와 같은 wire 형식을 쓰며 null일 수 없다. Json은 JSON 값을 읽기 위한 타입이다. 외부 schema의 기본값 필드는 타입 뒤 default database로 선언한다(읽기 nullable은 유지, create 입력은 생략 가능). ?는 null 허용. owner: Member는 외래 키가 있는 참조(조인·traverse 가능). fields 안에서 `X.Id`는 쓸 수 없고 오류다(DEF.ID_FIELD_NEEDS_REFERENCE). 참조 `X`를 쓴다. resource마다 한 번 |
 | `rows` | `rows read when condition` | 호출자가 읽을 수 있는 행. 쓰지 않으면 읽을 수 있는 행이 없다 |
 | `field` | `field name read when condition` | 필드별 읽기 조건. 조건이 거짓인 행에서 select하면 null이고 출력 타입은 nullable이다(열이 필수여도). 이 필드는 filter·sort·집계에 쓸 수 없다 |
-| `expose` | `expose read {..} \| expose apply T {..} \| expose create {..} \| expose compose {..} \| expose aggregate name` | 호출자에게 여는 것. 쓰지 않은 것은 열리지 않는다 |
+| `expose` | `expose read {..} \| expose apply T {..} \| expose create {..} \| expose compose {..} \| expose upsert {..} \| expose aggregate name` | 호출자에게 여는 것. 쓰지 않은 것은 열리지 않는다 |
 | `aggregate` | `aggregate name: Int { source R; sourceAccess a; groupKey ref; release count }` | 행별 또는 단독 집계 |
 | `transition` | `transition name { from cond; to f = v, g = w; allow cond }  \|  transition name { from cond; delete; allow cond }` | 상태 전이. from·allow는 항상 필수이고 to, patch, delete 중 하나가 필요하다. 숫자는 `f = f + 1`, `f = f - input.qty`, `f = f + this.g`처럼 자기 필드에 양의 항 하나를 적용한다. main 후보로 PostgreSQL에서 Int·Decimal에 양의 Int 곱셈, Int끼리 나눗셈(0 방향 절삭), Decimal을 양의 Int로 정확히 나누는 연산(선언 scale에서 나머지가 있으면 WIRE.BAD_VALUE 및 전체 롤백, 반올림 없음)을 허용한다. 자기 필드에서 시작하는 덧셈·뺄셈은 양의 항 2~4개까지 왼쪽부터 계산하며 각 중간 결과의 물리 숫자 범위를 검증한다. Decimal 나눗셈의 Decimal 항, 복합 곱셈·나눗셈, 오른쪽 중첩 산식은 미지원 |
 | `unique` | `unique a, b` | 유일 제약 |
@@ -191,6 +191,13 @@
 | `transitions` | `transitions a, b` | 허용하는 전이 단계 |
 | `selfRow` | `selfRow actorRef by scopeField` | 대상과 같은 범위의 요청자 자신의 행 |
 | `create` | `create R from source, ...` | 값을 서버가 읽은 행에서 가져와 만드는 행 |
+
+### expose upsert
+
+| 키 | 형태 | 뜻 |
+|---|---|---|
+| `key` | `key a, b` | 자연키로 만들거나 바꾸는 쓰기의 충돌 대상. 선언한 `unique`와 같은 필드를 같은 순서로 쓰고 null이 아닌 Text·Int·참조여야 하며 암호화하거나 field read 정책으로 가릴 수 없다. expose create fields에 있어야 한다. resource에는 expose create(삽입 경로 allow)가 필요하다. 요청은 `{upsert:"R", values:{새 행 값}, update:{values,expect,input}}`이고 응답은 `outcome`이 created 또는 updated다 |
+| `onConflict` | `onConflict transition` | 같은 key의 행이 호출자에게 보일 때 그 행에 적용하는 전이. `expose apply T { target id }`로 공개된 전이여야 하며 delete·effect가 없고 key 필드를 바꾸지 않는다. 삽입은 expose create의 allow, 갱신은 전이 자신의 policy로 각각 인가한다. 호출자에게 보이지 않는 행과 충돌하면 만들기와 같은 WIRE.ALREADY_EXISTS이고 행을 바꾸지 않는다. PostgreSQL은 관리형 저장소, MySQL은 채택한 업무 DB에서만 쓴다(SERIALIZABLE, 동시 요청은 한 쪽만 만들고 나머지는 갱신) |
 
 ### docs
 

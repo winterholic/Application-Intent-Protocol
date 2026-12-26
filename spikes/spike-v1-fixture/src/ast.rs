@@ -227,6 +227,15 @@ pub struct ExposeCreate {
     pub span: Span,
 }
 
+/// DATA-21: an explicit natural-key upsert. `key` must equal one declared `unique` (same order); on a visible conflict
+/// the named transition is applied to the existing row. Both the create `allow` and the transition's own policy apply.
+#[derive(Debug, Clone)]
+pub struct ExposeUpsert {
+    pub key: Vec<(String, Span)>,
+    pub on_conflict: Option<(String, Span)>,
+    pub span: Span,
+}
+
 /// W1 실험: 호출자가 항목별 단계를 조합하되, 허용 단계와 값 출처는 서버가 선언한다.
 #[derive(Debug, Clone)]
 pub struct ExposeCompose {
@@ -305,6 +314,7 @@ pub struct Resource {
     pub expose_apply: Vec<ExposeApply>,
     pub expose_create: Option<ExposeCreate>,
     pub expose_compose: Option<ExposeCompose>,
+    pub expose_upsert: Option<ExposeUpsert>,
     pub uniques: Vec<(Vec<(String, Span)>, Span)>,
     pub checks: Vec<(String, Expr, Span)>,
     pub aggregates: Vec<Aggregate>,

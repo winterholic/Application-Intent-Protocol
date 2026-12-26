@@ -320,7 +320,13 @@ fn invisible_format(c: char) -> bool {
 pub fn public_write_preflight(facts: &Value, req: &Value, wire: IdWire) -> Result<Value, Reject> {
     use spike_v3_write::{apply_input, bundle_ops, bundle_plan_with_bound, compose_plan, exposed, keys, parse_target, refuse_internal, TargetSpec};
     let knobs = Knobs::default();
-    let mut summary = if req.get("atomic").is_some() {
+    let mut summary = if req.get("upsert").is_some() {
+        let upsert = spike_v3_write::conflict::parse_public_upsert(facts, req)?;
+        let key: Vec<&str> = upsert.key.iter().map(String::as_str).collect();
+        spike_v3_write::conflict::conflict_values(facts, &upsert.resource, &key, &upsert.candidate, wire)?;
+        spike_v3_write::keys(&upsert.update, &["values", "expect", "input"], "upsert update")?;
+        json!({"kind":"upsert","key":upsert.key,"onConflict":upsert.transition,"targetRowUpperBound":1})
+    } else if req.get("atomic").is_some() {
         let ops = bundle_ops(req)?;
         let (plan, row_bound) = bundle_plan_with_bound(facts, ops, &knobs, wire)?;
         let mut kinds = Vec::with_capacity(plan.len());
@@ -359,7 +365,9 @@ pub fn public_write_preflight(facts: &Value, req: &Value, wire: IdWire) -> Resul
     summary["isolation"] = json!(if spike_v3_write::write_needs_serializable(facts, req) { "serializable" } else { "read committed" });
     summary["writeDeadlineMs"] = json!(spike_v3_write::WRITE_DEADLINE_MS);
     // Match the runtime response's cache invalidation hints, not observed DB writes.
-    let tags = if req.get("atomic").is_some() || req.get("compose").is_some() {
+    let tags = if let Some(resource) = req["upsert"].as_str() {
+        vec![resource.to_string()]
+    } else if req.get("atomic").is_some() || req.get("compose").is_some() {
         bundle_tags(facts, req)
     } else {
         write_tags(facts, req["apply"].as_str().unwrap_or(""))
@@ -379,6 +387,9 @@ async fn run_write(
     knobs: &Knobs,
     wire: IdWire,
 ) -> Result<Value, Reject> {
+    if req.get("upsert").is_some() {
+        return run_public_upsert(tx, facts, req, caller, knobs, wire).await;
+    }
     let emit_all = |ids: Vec<spike_v2_read::id_wire::EntityId>| ids.into_iter().map(|id| emit_entity_id(id, wire)).collect::<Result<Vec<_>, _>>();
     if req.get("atomic").is_some() || req.get("compose").is_some() {
         let out = if req.get("atomic").is_some() {
@@ -424,16 +435,57 @@ async fn run_internal_upsert(
     knobs: &Knobs,
     wire: IdWire,
 ) -> Result<Value, Reject> {
-    use spike_v3_write::conflict::{upsert_in_with_knobs, UpsertOutcome};
     let candidate = req["candidate"].as_object().ok_or_else(|| Reject { code: "WIRE.BAD_REQUEST", msg: "candidate required".into() })?;
     let update = req["update"].as_object().ok_or_else(|| Reject { code: "WIRE.BAD_REQUEST", msg: "update required".into() })?;
+    upsert_response(tx, facts, spec, candidate, update, caller, knobs, wire).await
+}
+
+/// Public `{"upsert": ..}` request. Resource, key and transition are read from the definition, never from the request.
+async fn run_public_upsert(
+    tx: &tokio_postgres::Transaction<'_>,
+    facts: &Value,
+    req: &Value,
+    caller: &Caller,
+    knobs: &Knobs,
+    wire: IdWire,
+) -> Result<Value, Reject> {
+    let upsert = spike_v3_write::conflict::parse_public_upsert(facts, req)?;
+    let key: Vec<&str> = upsert.key.iter().map(String::as_str).collect();
+    let spec = spike_v3_write::conflict::UpsertSpec { resource: &upsert.resource, key: &key, transition: &upsert.transition };
+    upsert_response(tx, facts, &spec, &upsert.candidate, &upsert.update, caller, knobs, wire).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn upsert_response(
+    tx: &tokio_postgres::Transaction<'_>,
+    facts: &Value,
+    spec: &spike_v3_write::conflict::UpsertSpec<'_>,
+    candidate: &serde_json::Map<String, Value>,
+    update: &serde_json::Map<String, Value>,
+    caller: &Caller,
+    knobs: &Knobs,
+    wire: IdWire,
+) -> Result<Value, Reject> {
+    use spike_v3_write::conflict::{upsert_in_with_knobs, UpsertOutcome};
     let outcome = upsert_in_with_knobs(tx, facts, spec, candidate, update, caller, wire, knobs).await?;
     let tags = [spec.resource];
     let emit_all = |ids: Vec<spike_v2_read::id_wire::EntityId>| ids.into_iter().map(|id| emit_entity_id(id, wire)).collect::<Result<Vec<_>, _>>();
     match outcome {
-        UpsertOutcome::Created(id) => Ok(json!({"ok":true,"created":emit_entity_id(id, wire)?,"tags":tags})),
+        UpsertOutcome::Created(id) => {
+            let id = emit_entity_id(id, wire)?;
+            Ok(json!({"ok":true,"outcome":"created","id":id,"created":id,"tags":tags}))
+        }
         UpsertOutcome::Updated(applied) => {
-            Ok(json!({"ok":true,"changed":emit_all(applied.changed)?,"unchanged":emit_all(applied.unchanged)?,"tags":tags}))
+            let id = applied
+                .changed
+                .first()
+                .or(applied.unchanged.first())
+                .copied()
+                .ok_or_else(|| Reject { code: "WIRE.INTERNAL", msg: "upsert update targeted no row".into() })?;
+            let id = emit_entity_id(id, wire)?;
+            Ok(
+                json!({"ok":true,"outcome":"updated","id":id,"changed":emit_all(applied.changed)?,"unchanged":emit_all(applied.unchanged)?,"tags":tags}),
+            )
         }
     }
 }
@@ -516,6 +568,12 @@ async fn handle_sql_write(db: &mut Client, facts: &Value, body: &Value, caller: 
         return json!({ "ok": false, "code": "WIRE.BAD_REQUEST", "msg": "key 필요" });
     };
     let req = &body["request"];
+    // Sealed columns and the journal's encrypted request form are not modelled by the upsert path: refuse instead of guessing.
+    if req.get("upsert").is_some()
+        && (!facts["externalStorage"].is_null() || encryption::needs_crypto(facts) || encryption::get_runtime_crypto().is_some())
+    {
+        return json!({"ok":false,"code":"WIRE.ADAPTER_UNSUPPORTED","msg":"upsert requires managed unencrypted PostgreSQL storage"});
+    }
     let principal = match action {
         SqlWrite::Standard => principal_key(caller.actor_id, wire),
         SqlWrite::InternalUpsert(_) => format!("internal-upsert:{}", principal_key(caller.actor_id, wire)),

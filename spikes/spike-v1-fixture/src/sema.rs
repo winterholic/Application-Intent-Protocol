@@ -2105,6 +2105,14 @@ impl<'a> Ctx<'a> {
         }
         o.insert("unique".into(), Value::Array(uq));
 
+        // DATA-21: an explicit natural-key upsert. Only a fully declared, ordered unique key can arbitrate concurrent inserts, so
+        // the checker refuses anything the runtime would have to guess (nullable, encrypted, hidden or unexposed key fields).
+        // Absent unless declared, so the facts and digest of every existing definition stay unchanged.
+        if let Some(u) = &r.expose_upsert {
+            let eu = self.upsert_facts(r, u);
+            o.insert("exposeUpsert".into(), eu);
+        }
+
         // 커밋 검사: 이 트랜잭션에서 만들거나 바꾼 행이 커밋 전에 만족해야 하는 조건.
         let mut ck = Map::new();
         for (n, e, sp) in &r.checks {
@@ -4088,6 +4096,88 @@ fn span_of(e: &Expr) -> Span {
         Expr::Not(x) => span_of(x),
         Expr::Cmp(_, l, _) | Expr::In(l, _) => span_of(l),
         Expr::Null(s) | Expr::Now(s) | Expr::Int(_, s) | Expr::Bool(_, s) | Expr::Str(_, s) => *s,
+    }
+}
+
+impl Ctx<'_> {
+    /// Facts of `expose upsert`: `{key:[..], onConflict:"transition"}`; every refusal is a definition diagnostic.
+    fn upsert_facts(&mut self, r: &Resource, u: &ExposeUpsert) -> Value {
+        let mut ok = true;
+        let mut refuse = |this: &mut Self, code: &'static str, msg: String, span: Span| {
+            this.d(code, msg, span);
+            ok = false;
+        };
+        let Some(create) = &r.expose_create else {
+            refuse(self, "DEF.MISSING_ITEM", "expose upsert에는 같은 resource의 expose create가 필요함(삽입 경로의 allow)".into(), u.span);
+            return Value::Null;
+        };
+        if u.key.is_empty() {
+            refuse(self, "DEF.MISSING_ITEM", "expose upsert에 key 필요".into(), u.span);
+        }
+        let Some((transition, transition_span)) = &u.on_conflict else {
+            refuse(self, "DEF.MISSING_ITEM", "expose upsert에 onConflict 전이 필요".into(), u.span);
+            return Value::Null;
+        };
+        if !r.fields.iter().any(|f| f.name == "id") {
+            refuse(self, "DEF.MISSING_ITEM", "expose upsert에는 `id` 필드가 필요함".into(), u.span);
+        }
+        if r.fields.iter().any(|f| f.ty.encrypted.is_some()) {
+            refuse(self, "DEF.UNSUPPORTED", "암호화 필드가 있는 resource에는 expose upsert를 쓸 수 없음".into(), u.span);
+        }
+        let mut seen = BTreeSet::new();
+        for (name, span) in &u.key {
+            if !seen.insert(name.as_str()) {
+                refuse(self, "DEF.DUPLICATE", format!("upsert key 필드 `{name}` 중복"), *span);
+                continue;
+            }
+            let Some(field) = r.fields.iter().find(|f| &f.name == name) else {
+                refuse(self, "DEF.UNKNOWN_FIELD", format!("upsert key 필드 `{name}` 없음"), *span);
+                continue;
+            };
+            let tt = self.field_tt(&r.name, name);
+            if field.ty.nullable || !matches!(tt.map(|t| t.ty), Some(Ty::Text | Ty::Int | Ty::Ref(_))) {
+                refuse(self, "DEF.UNSUPPORTED", format!("upsert key `{name}`은 null이 아닌 Text, Int 또는 참조여야 함"), *span);
+            }
+            if field.ty.encrypted.is_some() || r.field_read.iter().any(|(f, _, _)| f == name) {
+                refuse(self, "DEF.UNSUPPORTED", format!("upsert key `{name}`는 암호화하거나 field read 정책으로 가릴 수 없음"), *span);
+            }
+            if !create.fields.iter().any(|(f, _)| f == name) {
+                refuse(self, "DEF.MISSING_ITEM", format!("upsert key `{name}`가 expose create fields에 없음"), *span);
+            }
+        }
+        if r.field_read.iter().any(|(f, _, _)| f == "id") {
+            refuse(self, "DEF.UNSUPPORTED", "expose upsert는 `id`를 field read 정책으로 가릴 수 없음".into(), u.span);
+        }
+        let ordered: Vec<&str> = u.key.iter().map(|(name, _)| name.as_str()).collect();
+        if !u.key.is_empty() && !r.uniques.iter().any(|(cols, _)| cols.iter().map(|(name, _)| name.as_str()).eq(ordered.iter().copied())) {
+            refuse(self, "DEF.UNSUPPORTED", "upsert key는 선언된 unique와 같은 필드를 같은 순서로 가져야 함".into(), u.span);
+        }
+        match r.transitions.iter().find(|t| &t.name == transition) {
+            None => refuse(self, "DEF.UNKNOWN_SYMBOL", format!("onConflict 전이 `{transition}` 없음"), *transition_span),
+            Some(t) => {
+                match r.expose_apply.iter().find(|x| &x.transition == transition) {
+                    Some(x) if !x.internal && x.targets.iter().any(|(target, _)| target == "id") => {}
+                    _ => refuse(
+                        self,
+                        "DEF.MISSING_ITEM",
+                        format!("onConflict 전이 `{transition}`는 `expose apply {transition} {{ target id }}`로 공개돼야 함(internal 불가)"),
+                        *transition_span,
+                    ),
+                }
+                if t.delete || !t.effects.is_empty() {
+                    refuse(self, "DEF.UNSUPPORTED", format!("onConflict 전이 `{transition}`는 delete나 effect를 가질 수 없음"), *transition_span);
+                }
+                let writes_key =
+                    u.key.iter().any(|(name, _)| t.to.iter().any(|(field, _)| field == name) || t.patch.iter().any(|(field, _)| field == name));
+                if writes_key {
+                    refuse(self, "DEF.UNSUPPORTED", format!("onConflict 전이 `{transition}`는 key 필드를 바꿀 수 없음"), *transition_span);
+                }
+            }
+        }
+        if !ok {
+            return Value::Null;
+        }
+        json!({ "key": ordered, "onConflict": transition })
     }
 }
 

@@ -576,6 +576,32 @@ impl Parser {
                             }
                         }
                         r.expose_compose = Some(ec);
+                    } else if self.is_kw("upsert") {
+                        self.next();
+                        if r.expose_upsert.is_some() {
+                            return Err(Diag::new("DEF.DUPLICATE", "expose upsert 중복", sp));
+                        }
+                        let mut eu = ExposeUpsert { key: vec![], on_conflict: None, span: sp };
+                        let mut useen = BTreeSet::new();
+                        self.expect_sym("{")?;
+                        loop {
+                            self.semis();
+                            if self.eat_sym("}") {
+                                break;
+                            }
+                            let ksp = self.span();
+                            let key = self.ident()?;
+                            once(&mut useen, &key, ksp, "expose upsert")?;
+                            match key.as_str() {
+                                "key" => eu.key = self.ident_list()?,
+                                "onConflict" => {
+                                    let name_span = self.span();
+                                    eu.on_conflict = Some((self.ident()?, name_span));
+                                }
+                                o => return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("expose upsert 안 알 수 없는 키 `{o}`"), ksp)),
+                            }
+                        }
+                        r.expose_upsert = Some(eu);
                     } else if self.is_kw("aggregate") {
                         self.next();
                         let asp = self.span();

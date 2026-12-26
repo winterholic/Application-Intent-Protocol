@@ -141,6 +141,7 @@ pub const BLOCK_KEYS: &[(&str, &[&str])] = &[
     ("expose apply", &["target", "bulk", "targetAccess", "sameScope", "internal"]),
     ("expose create", &["allow", "fields"]),
     ("expose compose", &["bulk", "sameScope", "transitions", "selfRow", "create"]),
+    ("expose upsert", &["key", "onConflict"]),
     ("docs", &["summary", "visibility"]),
 ];
 

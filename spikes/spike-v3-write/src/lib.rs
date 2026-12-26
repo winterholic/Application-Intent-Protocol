@@ -1885,7 +1885,10 @@ pub fn bundle_needs_serializable(facts: &Value, req: &Value) -> bool {
 
 /// `/apply` 요청 하나(전이, 묶음, 조합)가 SERIALIZABLE을 요구하는지.
 pub fn write_needs_serializable(facts: &Value, req: &Value) -> bool {
-    if req.get("atomic").is_some() {
+    // The natural-key upsert arbitrates concurrent inserts with the unique key and then reads the winner: always serializable.
+    if req.get("upsert").is_some() {
+        true
+    } else if req.get("atomic").is_some() {
         bundle_needs_serializable(facts, req)
     } else if req.get("compose").is_some() {
         compose_needs_serializable(facts, req)

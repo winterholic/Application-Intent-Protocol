@@ -1,4 +1,5 @@
-//! Internal preflight for a future opt-in natural-key write. Not a public wire operation.
+//! Natural-key upsert (DATA-21). The conflict target, the update transition and the resource are always read from the
+//! definition facts (`exposeUpsert`); a request only supplies the candidate row and the update input.
 use super::{
     apply_in_with_wire, apply_input, column, create_literals, create_row_with_conflict, ensure_refs_readable, exposed, internal, keys, literal, rej,
     typed_query, write_err, Applied, CreateAttempt, Knobs, Src,
@@ -99,6 +100,40 @@ pub async fn lock_visible_conflict(
         [row] => Ok(Some(row.get(0))),
         _ => rej("WIRE.INTERNAL", "declared conflict key is not unique"),
     }
+}
+
+/// A validated public upsert request. `key` and `transition` come from the definition, never from the request.
+#[derive(Debug)]
+pub struct PublicUpsert {
+    pub resource: String,
+    pub key: Vec<String>,
+    pub transition: String,
+    pub candidate: Map<String, Value>,
+    pub update: Map<String, Value>,
+}
+
+/// Parse `{"upsert":"Resource","values":{..},"update":{..}}`. Only resources that declare `expose upsert` accept it.
+pub fn parse_public_upsert(facts: &Value, req: &Value) -> Result<PublicUpsert, Reject> {
+    let object = req.as_object().ok_or_else(|| Reject { code: "WIRE.BAD_REQUEST", msg: "request must be an object".into() })?;
+    keys(object, &["upsert", "values", "update"], "upsert request")?;
+    let resource =
+        object.get("upsert").and_then(Value::as_str).ok_or_else(|| Reject { code: "WIRE.BAD_REQUEST", msg: "upsert resource required".into() })?;
+    let declared = &facts["resources"][resource]["exposeUpsert"];
+    let (Some(key), Some(transition)) = (declared["key"].as_array(), declared["onConflict"].as_str()) else {
+        return rej("WIRE.NOT_EXPOSED", format!("upsert is not exposed for `{resource}`"));
+    };
+    let key =
+        key.iter().map(|field| field.as_str().map(str::to_string).ok_or_else(|| internal("upsert key facts"))).collect::<Result<Vec<_>, _>>()?;
+    let candidate = match object.get("values") {
+        Some(Value::Object(values)) => values.clone(),
+        _ => return rej("WIRE.BAD_VALUE", "upsert `values` must be an object"),
+    };
+    let update = match object.get("update") {
+        None => Map::new(),
+        Some(Value::Object(update)) => update.clone(),
+        Some(_) => return rej("WIRE.BAD_VALUE", "upsert `update` must be an object"),
+    };
+    Ok(PublicUpsert { resource: resource.to_string(), key, transition: transition.to_string(), candidate, update })
 }
 
 /// A server-owned definition binding; never construct it from caller-provided
