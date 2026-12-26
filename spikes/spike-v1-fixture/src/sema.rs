@@ -217,6 +217,13 @@ struct Scope {
 }
 
 const UNRESOLVED: &str = "DEF.UNRESOLVED_NAME";
+/// A workflow that does not say `expire` lives one day; the most it may ask for is seven.
+const DEFAULT_WORKFLOW_EXPIRE_MS: u64 = 86_400_000;
+const MAX_WORKFLOW_EXPIRE_MS: u64 = 7 * 86_400_000;
+const MAX_WORKFLOW_STEPS: usize = 32;
+/// Upper bound of step instances one workflow can ever create (each fan-out counts its list bound).
+const MAX_WORKFLOW_INSTANCES: usize = 256;
+const MAX_WORKFLOW_PARALLEL: i64 = 16;
 /// `expose apply`가 한 요청에서 다룰 수 있는 행 수의 상한.
 const MAX_BULK_ROWS: i64 = 10_000;
 /// 전이 하나가 받는 `input` 매개변수의 상한.
@@ -3309,6 +3316,26 @@ impl<'a> Ctx<'a> {
                 }
             }
         }
+        let workflow = operation.workflow.as_ref();
+        if let Some((level, at)) = &operation.priority {
+            if !job || workflow.is_some() {
+                self.d("DEF.UNSUPPORTED", "priority는 worker가 실행하는 operation job에만 선언한다", *at);
+            } else if !matches!(level.as_str(), "low" | "normal" | "high") {
+                self.d("DEF.BAD_VALUE", format!("priority `{level}`는 low, normal, high 중 하나여야 함"), *at);
+            }
+        }
+        if let Some(w) = workflow {
+            if !job || operation.effect != "none" || !operation.access.is_empty() || !operation.implementation.is_empty() || operation.internal {
+                self.d(
+                    "DEF.UNSUPPORTED",
+                    "workflow operation은 `operation job`에 effect none으로만 선언하며 access·implementation·internal을 가질 수 없음(각 step이 독립 job)",
+                    w.span,
+                );
+            }
+            if operation.deadline_ms.is_some() {
+                self.d("DEF.UNSUPPORTED", "workflow operation의 시간 한도는 `workflow { expire ... }`로 정한다(deadline 없음)", operation.span);
+            }
+        }
         let max_deadline = if job {
             3_600_000
         } else if stream {
@@ -3316,7 +3343,7 @@ impl<'a> Ctx<'a> {
         } else {
             30_000
         };
-        if !operation.deadline_ms.is_some_and(|deadline| deadline > 0 && deadline <= max_deadline) {
+        if workflow.is_none() && !operation.deadline_ms.is_some_and(|deadline| deadline > 0 && deadline <= max_deadline) {
             self.d("DEF.BAD_BUDGET", "operation deadline은 read 30s, stream 10m, job 1h 이내의 양수여야 함", operation.span);
         }
         for (_, ty) in operation.input.iter().chain(&operation.output).chain(&operation.chunk) {
@@ -3324,7 +3351,9 @@ impl<'a> Ctx<'a> {
                 self.d("DEF.BAD_RANGE", "operation 범위 경계는 JavaScript 안전 정수로 표현 가능해야 함", ty.span);
             }
         }
-        let (input, _) = self.params(&operation.input);
+        // Only a job may take a list. `allow` cannot read it (a list has no row-policy meaning), so it stays out of the scope.
+        let (mut input, _) = self.params_with_lists(&operation.input, job);
+        input.retain(|(_, tt)| !matches!(tt.ty, Ty::List(..) | Ty::Record(_)));
         let mut scope = self.base_scope();
         scope.input = input;
         let allow = match &operation.allow {
@@ -3346,6 +3375,11 @@ impl<'a> Ctx<'a> {
         base.kind = "read".into();
         base.effect = "none".into();
         base.access.clear();
+        if let Some(w) = workflow {
+            // The shared extension contract wants a deadline and an implementation; a workflow has neither of its own.
+            base.deadline_ms = Some(w.expire_ms.unwrap_or(DEFAULT_WORKFLOW_EXPIRE_MS));
+            base.implementation = "workflow".into();
+        }
         let mut value = self.extension(&base)?;
         value["kind"] = json!(operation.kind);
         value["effect"] = json!(operation.effect);
@@ -3354,6 +3388,13 @@ impl<'a> Ctx<'a> {
             value["chunk"] = chunk;
             value["maxChunks"] = json!(operation.max_chunks.unwrap_or(STREAM_DEFAULT_MAX_CHUNKS));
             value["maxBytes"] = json!(operation.max_bytes.unwrap_or(STREAM_DEFAULT_MAX_BYTES));
+        }
+        if let Some((level, _)) = &operation.priority {
+            value["priority"] = json!(level);
+        }
+        if let Some(w) = workflow {
+            value["implementation"] = json!("");
+            value["workflow"] = self.workflow_facts(operation, w, allow.as_ref())?;
         }
         if managed {
             let mut capabilities = Map::new();
@@ -3425,9 +3466,17 @@ impl<'a> Ctx<'a> {
                     self.d("DEF.BAD_CAPABILITY", format!("메시지 queue 이름 `{name}`은 ASCII 식별자여야 함"), operation.span);
                 }
                 if domain == "jobs"
-                    && !self.spec.operations.iter().any(|target| target.name == *name && matches!(target.kind.as_str(), "read" | "job"))
+                    && !self
+                        .spec
+                        .operations
+                        .iter()
+                        .any(|target| target.name == *name && matches!(target.kind.as_str(), "read" | "job") && target.workflow.is_none())
                 {
-                    self.d("DEF.UNKNOWN_SYMBOL", format!("managed jobs 대상 operation `{name}`이 없거나 read/job이 아님"), operation.span);
+                    self.d(
+                        "DEF.UNKNOWN_SYMBOL",
+                        format!("managed jobs 대상 operation `{name}`이 없거나 read/job이 아니거나 workflow임(workflow는 ctx.jobs.run으로 부를 수 없음)"),
+                        operation.span,
+                    );
                 }
                 if capabilities.insert(format!("{domain}.{name}"), json!(true)).is_some() {
                     self.d("DEF.DUPLICATE", "managed capability 중복", operation.span);
@@ -3443,6 +3492,298 @@ impl<'a> Ctx<'a> {
             value["dependencies"] = json!({"worker":[],"authorization":["database","principal","deployment"]});
         }
         Some(value)
+    }
+
+    /// Output fields of a job operation, typed as its own output contract declares them. The operation is analysed in its own
+    /// pass; re-deriving the types here must not report its mistakes a second time.
+    fn operation_types(&mut self, name: &str, output: bool) -> Option<Vec<(String, TT)>> {
+        let target = self.spec.operations.iter().find(|candidate| candidate.name == name)?;
+        let params = if output { &target.output } else { &target.input };
+        let mark = self.diags.len();
+        let (types, _) = self.params_with_lists(params, true);
+        self.diags.truncate(mark);
+        Some(types)
+    }
+
+    fn workflow_facts(&mut self, operation: &Extension, w: &Workflow, allow: Option<&Value>) -> Option<Value> {
+        let before = self.diags.len();
+        let mark = self.diags.len();
+        let (input_types, input_json) = self.params_with_lists(&operation.input, true);
+        let (output_types, _) = self.params_with_lists(&operation.output, true);
+        self.diags.truncate(mark);
+        let _ = allow;
+        let expire_ms = w.expire_ms.unwrap_or(DEFAULT_WORKFLOW_EXPIRE_MS);
+        if expire_ms < 1000 || expire_ms > MAX_WORKFLOW_EXPIRE_MS {
+            self.d("DEF.BAD_BUDGET", "workflow expire는 1초 이상 7 days 이하여야 함", w.span);
+        }
+        let failure = match &w.failure {
+            None => "failFast",
+            Some((value, _)) if value == "failFast" || value == "collect" => value.as_str(),
+            Some((value, at)) => {
+                self.d("DEF.BAD_VALUE", format!("workflow failure `{value}`는 failFast 또는 collect여야 함"), *at);
+                "failFast"
+            }
+        };
+        if w.steps.is_empty() || w.steps.len() > MAX_WORKFLOW_STEPS {
+            self.d("DEF.BAD_BUDGET", format!("workflow step은 1..={MAX_WORKFLOW_STEPS}개여야 함"), w.span);
+        }
+        let mut infos: BTreeMap<String, WorkflowStepTypes> = BTreeMap::new();
+        let mut ancestors: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let mut steps_json = vec![];
+        let mut instances = 0usize;
+        let mut signals = BTreeSet::new();
+        for step in &w.steps {
+            let at = step.span;
+            self.reserved_name(&step.name, at);
+            if step.name == "input" || step.name.len() > 64 {
+                self.d("DEF.RESERVED_NAME", format!("workflow step 이름 `{}`은 쓸 수 없음(`input` 예약, 64자 이하)", step.name), at);
+            }
+            // Ancestors: declared earlier only, so the graph is acyclic by construction.
+            let mut visible = BTreeSet::new();
+            let mut after = vec![];
+            for (dependency, dep_span) in &step.after {
+                match infos.get(dependency) {
+                    Some(_) => {
+                        visible.extend(ancestors.get(dependency).into_iter().flatten().cloned());
+                        visible.insert(dependency.clone());
+                        if after.contains(dependency) {
+                            self.d("DEF.DUPLICATE", format!("step `{}`의 after `{dependency}` 중복", step.name), *dep_span);
+                        }
+                        after.push(dependency.clone());
+                    }
+                    None => self.d("DEF.UNKNOWN_SYMBOL", format!("step `{}`의 after `{dependency}`는 앞서 선언한 step이어야 함", step.name), *dep_span),
+                }
+            }
+            let mut fan = None;
+            let mut each_var: Option<(String, TT)> = None;
+            let mut step_json = json!({"name": step.name, "after": after});
+            if let Some(each) = &step.each {
+                if step.operation.is_none() {
+                    self.d("DEF.UNSUPPORTED", "each는 operation step에만 쓸 수 있음", each.span);
+                }
+                if !(1..=MAX_WORKFLOW_PARALLEL).contains(&each.max) {
+                    self.d("DEF.BAD_BUDGET", format!("each max(동시 실행 상한)는 1..={MAX_WORKFLOW_PARALLEL}"), each.span);
+                }
+                let over = self.workflow_binding(&each.over, &input_types, &visible, &infos, None, &step.name);
+                match over {
+                    Some((fact, TT { ty: Ty::List(element, max), nullable: false })) => {
+                        fan = Some(max);
+                        let element_ty = match element.as_str() {
+                            "Int" => Ty::Int,
+                            "Bool" => Ty::Bool,
+                            _ => Ty::Text,
+                        };
+                        if each.var == "input" || infos.contains_key(&each.var) || w.steps.iter().any(|other| other.name == each.var) {
+                            self.d("DEF.DUPLICATE", format!("each 변수 `{}`가 입력·step 이름과 겹침", each.var), each.span);
+                        }
+                        self.reserved_name(&each.var, each.span);
+                        each_var = Some((each.var.clone(), TT::new(element_ty)));
+                        step_json["each"] = json!({"over": fact, "as": each.var, "max": each.max});
+                    }
+                    Some(_) => self.d("DEF.TYPE_MISMATCH", "each 대상은 null이 아닌 List 값이어야 함", each.span),
+                    None => {}
+                }
+            }
+            let mut outputs: Vec<(String, TT)> = vec![];
+            match (&step.operation, &step.wait) {
+                (Some((target_name, target_span)), None) => {
+                    if !step.payload.is_empty() || step.allow.is_some() {
+                        self.d("DEF.UNSUPPORTED", "payload·allow는 wait step에만 쓸 수 있음", at);
+                    }
+                    let target = self.spec.operations.iter().find(|candidate| &candidate.name == target_name);
+                    match target {
+                        Some(target) if target.kind == "job" && target.workflow.is_none() && target.name != operation.name => {}
+                        Some(_) => self.d("DEF.UNSUPPORTED", format!("step `{}`의 operation `{target_name}`는 workflow가 아닌 다른 job이어야 함", step.name), *target_span),
+                        None => self.d("DEF.UNKNOWN_SYMBOL", format!("step `{}`의 operation `{target_name}` 없음", step.name), *target_span),
+                    }
+                    let child_inputs = self.operation_types(target_name, false).unwrap_or_default();
+                    outputs = self.operation_types(target_name, true).unwrap_or_default();
+                    let mut bound = serde_json::Map::new();
+                    for (field, binding) in &step.with {
+                        let Some((_, want)) = child_inputs.iter().find(|(name, _)| name == field) else {
+                            self.d("DEF.UNKNOWN_SYMBOL", format!("step `{}`: operation `{target_name}`에 입력 `{field}`가 없음", step.name), binding.span());
+                            continue;
+                        };
+                        let want = want.clone();
+                        if let Some((fact, got)) = self.workflow_binding(binding, &input_types, &visible, &infos, each_var.as_ref(), &step.name) {
+                            if !workflow_compatible(&got, &want) {
+                                self.d(
+                                    "DEF.TYPE_MISMATCH",
+                                    format!("step `{}`의 `{field}`: {}를 {}에 넣을 수 없음", step.name, got.show(), want.show()),
+                                    binding.span(),
+                                );
+                            }
+                            bound.insert(field.clone(), fact);
+                        }
+                    }
+                    for (field, _) in &child_inputs {
+                        if !step.with.iter().any(|(name, _)| name == field) {
+                            self.d("DEF.MISSING_ITEM", format!("step `{}`: operation `{target_name}`의 입력 `{field}`를 with에서 채워야 함", step.name), at);
+                        }
+                    }
+                    step_json["operation"] = json!(target_name);
+                    step_json["with"] = Value::Object(bound);
+                }
+                (None, Some(wait)) => {
+                    if step.each.is_some() || !step.with.is_empty() {
+                        self.d("DEF.UNSUPPORTED", "wait step은 each·with를 가질 수 없음(payload로 신호 내용을 선언)", wait.span);
+                    }
+                    if wait.timeout_ms < 1000 || wait.timeout_ms > expire_ms {
+                        self.d("DEF.BAD_BUDGET", "wait timeout은 1초 이상 workflow expire 이하여야 함", wait.span);
+                    }
+                    if !signals.insert(wait.signal.clone()) {
+                        self.d("DEF.DUPLICATE", format!("signal 이름 `{}` 중복", wait.signal), wait.span);
+                    }
+                    self.reserved_name(&wait.signal, wait.span);
+                    let mark = self.diags.len();
+                    let (payload_types, payload_json) = self.params(&step.payload);
+                    // Payload and workflow input are one namespace for the signer policy.
+                    let mut merged_types = input_types.clone();
+                    let mut merged_json = input_json.as_array().cloned().unwrap_or_default();
+                    for (name, ty) in &payload_types {
+                        if input_types.iter().any(|(existing, _)| existing == name) {
+                            self.d("DEF.DUPLICATE", format!("signal payload `{name}`가 workflow 입력과 이름이 겹침"), wait.span);
+                        }
+                        merged_types.push((name.clone(), ty.clone()));
+                    }
+                    merged_json.extend(payload_json.as_array().cloned().unwrap_or_default());
+                    let _ = mark;
+                    let signer_allow = match &step.allow {
+                        Some(expression) => {
+                            let mut scope = self.base_scope();
+                            scope.input = merged_types.iter().filter(|(_, tt)| !matches!(tt.ty, Ty::List(..) | Ty::Record(_))).cloned().collect();
+                            let result = self.bool_of(expression, &scope);
+                            let compiled = self.run(result);
+                            if let Some(compiled) = &compiled {
+                                self.reject_hidden_input_compare(compiled, "", &format!("workflow step `{}`의 signer allow", step.name), at, false);
+                            }
+                            compiled
+                        }
+                        None => {
+                            self.d("DEF.MISSING_ITEM", format!("wait step `{}`에 signer allow 정책 필요(없으면 누구도 신호를 보낼 수 없음)", step.name), at);
+                            None
+                        }
+                    };
+                    outputs = payload_types.clone();
+                    step_json["wait"] = json!({"signal": wait.signal, "timeoutMs": wait.timeout_ms});
+                    step_json["payload"] = payload_json;
+                    if let Some(compiled) = signer_allow {
+                        step_json["signal"] = json!({"input": merged_json, "allow": compiled});
+                    }
+                }
+                (Some(_), Some(_)) => self.d("DEF.UNSUPPORTED", format!("step `{}`은 operation과 wait 중 하나만 가진다", step.name), at),
+                (None, None) => self.d("DEF.MISSING_ITEM", format!("step `{}`에 operation 또는 wait 필요", step.name), at),
+            }
+            instances += fan.map_or(1, usize::from);
+            if let Some(max) = fan {
+                step_json["each"]["bound"] = json!(max);
+            }
+            ancestors.insert(step.name.clone(), visible);
+            infos.insert(step.name.clone(), WorkflowStepTypes { outputs, fan });
+            steps_json.push(step_json);
+        }
+        if instances > MAX_WORKFLOW_INSTANCES {
+            self.d("DEF.BAD_BUDGET", format!("workflow의 step 인스턴스 상한 {MAX_WORKFLOW_INSTANCES}개를 넘음"), w.span);
+        }
+        // The result maps exactly the declared output fields.
+        let all_steps: BTreeSet<String> = infos.keys().cloned().collect();
+        let mut result = serde_json::Map::new();
+        for (field, binding) in &w.result {
+            let Some((_, want)) = output_types.iter().find(|(name, _)| name == field) else {
+                self.d("DEF.UNKNOWN_SYMBOL", format!("workflow result `{field}`는 operation output에 없음"), binding.span());
+                continue;
+            };
+            let want = want.clone();
+            if let Some((fact, got)) = self.workflow_binding(binding, &input_types, &all_steps, &infos, None, "result") {
+                if !workflow_compatible(&got, &want) {
+                    self.d("DEF.TYPE_MISMATCH", format!("workflow result `{field}`: {}를 {}에 넣을 수 없음", got.show(), want.show()), binding.span());
+                }
+                result.insert(field.clone(), fact);
+            }
+        }
+        for (field, _) in &output_types {
+            if !w.result.iter().any(|(name, _)| name == field) {
+                self.d("DEF.MISSING_ITEM", format!("workflow result에 output `{field}`가 없음"), w.span);
+            }
+        }
+        if self.diags.len() > before {
+            return None;
+        }
+        Some(json!({"expireMs": expire_ms, "failure": failure, "steps": steps_json, "result": result}))
+    }
+
+    /// Resolves one value source of a workflow to its fact form and its type. `visible` is the set of steps whose outputs may be read here.
+    fn workflow_binding(
+        &mut self,
+        binding: &Binding,
+        input: &[(String, TT)],
+        visible: &BTreeSet<String>,
+        steps: &BTreeMap<String, WorkflowStepTypes>,
+        each_var: Option<&(String, TT)>,
+        owner: &str,
+    ) -> Option<(Value, TT)> {
+        match binding {
+            Binding::Text(value, _) => Some((json!({"literal": value}), TT::new(Ty::Text))),
+            Binding::Int(value, at) => {
+                if value.abs() > 9_007_199_254_740_991 {
+                    self.d("DEF.BAD_RANGE", "workflow 리터럴은 JavaScript 안전 정수여야 함", *at);
+                    return None;
+                }
+                Some((json!({"literal": value}), TT::new(Ty::Int)))
+            }
+            Binding::Bool(value, _) => Some((json!({"literal": value}), TT::new(Ty::Bool))),
+            Binding::Path(path, at) => match path.as_slice() {
+                [root, field] if root == "input" => match input.iter().find(|(name, _)| name == field) {
+                    Some((_, tt)) => Some((json!({"path": ["input", field]}), tt.clone())),
+                    None => {
+                        self.d("DEF.UNKNOWN_SYMBOL", format!("`{owner}`: workflow 입력에 `{field}`가 없음"), *at);
+                        None
+                    }
+                },
+                [name] if each_var.is_some_and(|(var, _)| var == name) => Some((json!({"path": [name]}), each_var?.1.clone())),
+                [step, field] => {
+                    if !visible.contains(step) {
+                        self.d("DEF.UNKNOWN_SYMBOL", format!("`{owner}`: step `{step}`의 출력은 after로 이어진 앞선 step만 읽을 수 있음"), *at);
+                        return None;
+                    }
+                    let info = steps.get(step)?;
+                    if let Some(max) = info.fan {
+                        if field == "failed" || field == "succeeded" {
+                            return Some((json!({"path": [step, field]}), TT::new(Ty::Int)));
+                        }
+                        let Some((_, tt)) = info.outputs.iter().find(|(name, _)| name == field) else {
+                            self.d("DEF.UNKNOWN_SYMBOL", format!("`{owner}`: step `{step}`에 출력 `{field}`가 없음"), *at);
+                            return None;
+                        };
+                        let element = match &tt.ty {
+                            Ty::Text => "Text",
+                            Ty::Int => "Int",
+                            Ty::Bool => "Bool",
+                            _ => {
+                                self.d("DEF.TYPE_MISMATCH", format!("`{owner}`: fan-out 결과 `{step}.{field}`는 Text·Int·Bool 필드만 목록으로 모을 수 있음"), *at);
+                                return None;
+                            }
+                        };
+                        if tt.nullable {
+                            self.d("DEF.TYPE_MISMATCH", format!("`{owner}`: nullable 필드 `{step}.{field}`는 목록으로 모을 수 없음"), *at);
+                            return None;
+                        }
+                        return Some((json!({"path": [step, field]}), TT::new(Ty::List(element.into(), max))));
+                    }
+                    match info.outputs.iter().find(|(name, _)| name == field) {
+                        Some((_, tt)) => Some((json!({"path": [step, field]}), tt.clone())),
+                        None => {
+                            self.d("DEF.UNKNOWN_SYMBOL", format!("`{owner}`: step `{step}`에 출력 `{field}`가 없음"), *at);
+                            None
+                        }
+                    }
+                }
+                _ => {
+                    self.d("DEF.UNKNOWN_SYMBOL", format!("`{owner}`: 값 출처 `{}`는 input.x, step.field, each 변수 또는 리터럴이어야 함", path.join(".")), *at);
+                    None
+                }
+            },
+        }
     }
 
     fn native_operation(&mut self, operation: &Extension, native: &NativeKeyed) -> Option<Value> {
@@ -3717,6 +4058,23 @@ impl<'a> Ctx<'a> {
             contract["reads"] = json!(reads);
         }
         Some(contract)
+    }
+}
+
+/// What the workflow binding resolver needs to know about an earlier step.
+struct WorkflowStepTypes {
+    outputs: Vec<(String, TT)>,
+    fan: Option<u8>,
+}
+
+/// A value of type `got` may fill a slot of type `want`: same type, not null into a required slot, a shorter list into a longer bound.
+fn workflow_compatible(got: &TT, want: &TT) -> bool {
+    if got.nullable && !want.nullable {
+        return false;
+    }
+    match (&got.ty, &want.ty) {
+        (Ty::List(a, a_max), Ty::List(b, b_max)) => a == b && a_max <= b_max,
+        (a, b) => a == b,
     }
 }
 

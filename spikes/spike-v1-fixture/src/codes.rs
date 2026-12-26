@@ -133,8 +133,13 @@ pub const BLOCK_KEYS: &[(&str, &[&str])] = &[
     ("extension", &["input", "output", "access", "effect", "deadline", "implementation", "internal"]),
     (
         "operation",
-        &["input", "output", "chunk", "maxChunks", "maxBytes", "allow", "access", "effect", "deadline", "implementation", "internal", "native"],
+        &[
+            "input", "output", "chunk", "maxChunks", "maxBytes", "allow", "access", "effect", "deadline", "implementation", "internal", "native", "priority",
+            "workflow",
+        ],
     ),
+    ("workflow", &["expire", "failure", "step", "result"]),
+    ("workflow step", &["after", "operation", "each", "with", "wait", "payload", "allow"]),
     ("native keyed", &["key", "path", "predicate"]),
     ("transition", &["from", "to", "delete", "input", "patch", "expect", "allow", "repeat"]),
     ("transition effect", &["create", "update", "delete", "notify"]),

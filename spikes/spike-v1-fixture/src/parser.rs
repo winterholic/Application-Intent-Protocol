@@ -56,6 +56,22 @@ pub fn parse_window_str(name: &str, src: &str, span: Span) -> R<WindowDecl> {
     Ok(w)
 }
 
+/// H-form workflow duration: the same `90m` or `3 days` spelling as the text form.
+pub fn parse_workflow_duration_str(src: &str, span: Span) -> R<u64> {
+    let mut p = Parser::from_str(src, span)?;
+    let ms = p.workflow_duration()?;
+    p.expect_eof()?;
+    Ok(ms)
+}
+
+/// H-form value source: the same `input.x`, `step.field`, `"text"`, `42`, `true` spelling as the text form.
+pub fn parse_binding_str(src: &str, span: Span) -> R<Binding> {
+    let mut p = Parser::from_str(src, span)?;
+    let b = p.binding()?;
+    p.expect_eof()?;
+    Ok(b)
+}
+
 pub fn parse_duration_str(src: &str, span: Span) -> R<u64> {
     let mut p = Parser::from_str(src, span)?;
     let t = p.next();
@@ -1099,6 +1115,8 @@ impl Parser {
             chunk: vec![],
             max_chunks: None,
             max_bytes: None,
+            priority: None,
+            workflow: None,
             span,
         };
         let mut xseen = BTreeSet::new();
@@ -1145,7 +1163,170 @@ impl Parser {
                 "deadline" => x.deadline_ms = Some(self.dur()?),
                 "implementation" => x.implementation = self.string()?,
                 "internal" => x.internal = true,
+                "priority" | "workflow" if !operation => {
+                    return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("{block} 안 알 수 없는 키 `{key}`"), sp));
+                }
+                "priority" => x.priority = Some((self.ident()?, sp)),
+                "workflow" => x.workflow = Some(self.workflow(sp)?),
                 o => return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("{block} 안 알 수 없는 키 `{o}`"), sp)),
+            }
+        }
+    }
+
+    /// Lifetime or wait bound of a workflow: a duration token (`90m`, `30s`) or a whole number of `hours` / `days`.
+    /// The ordinary duration lexer stops at minutes on purpose; days are only meaningful here.
+    fn workflow_duration(&mut self) -> R<u64> {
+        let sp = self.span();
+        match self.peek().clone() {
+            Tok::Dur(n) => {
+                self.next();
+                Ok(n)
+            }
+            Tok::Int(n) => {
+                self.next();
+                let unit = self.ident()?;
+                let factor: u64 = match unit.as_str() {
+                    "hour" | "hours" => 3_600_000,
+                    "day" | "days" => 86_400_000,
+                    _ => return Err(Diag::new("DEF.LEX_BAD_DURATION", format!("알 수 없는 시간 단위 `{unit}` (workflow: hours, days)"), sp)),
+                };
+                u64::try_from(n)
+                    .ok()
+                    .and_then(|n| n.checked_mul(factor))
+                    .ok_or_else(|| Diag::new("DEF.LEX_DURATION_RANGE", "시간이 millisecond 지원 범위를 벗어남", sp))
+            }
+            _ => self.err("시간 값(예: 90m, 3 days)"),
+        }
+    }
+
+    pub fn binding(&mut self) -> R<Binding> {
+        let sp = self.span();
+        match self.peek().clone() {
+            Tok::Str(s) => {
+                self.next();
+                Ok(Binding::Text(s, sp))
+            }
+            Tok::Int(n) => {
+                self.next();
+                Ok(Binding::Int(n, sp))
+            }
+            Tok::Sym("-") => {
+                self.next();
+                Ok(Binding::Int(-self.int()?, sp))
+            }
+            Tok::Ident(w) if w == "true" || w == "false" => {
+                self.next();
+                Ok(Binding::Bool(w == "true", sp))
+            }
+            Tok::Ident(first) => {
+                self.next();
+                let mut path = vec![first];
+                while self.eat_sym(".") {
+                    path.push(self.ident()?);
+                }
+                Ok(Binding::Path(path, sp))
+            }
+            _ => self.err("값 출처(입력 경로, step 출력 또는 리터럴)"),
+        }
+    }
+
+    fn binding_block(&mut self, what: &str) -> R<Vec<(String, Binding)>> {
+        self.expect_sym("{")?;
+        let mut v = vec![];
+        let mut seen = BTreeSet::new();
+        loop {
+            self.semis();
+            if self.eat_sym("}") {
+                return Ok(v);
+            }
+            let sp = self.span();
+            let name = self.ident()?;
+            once(&mut seen, &name, sp, what)?;
+            self.expect_sym(":")?;
+            v.push((name, self.binding()?));
+        }
+    }
+
+    fn workflow(&mut self, span: Span) -> R<Workflow> {
+        let mut w = Workflow { expire_ms: None, failure: None, steps: vec![], result: vec![], span };
+        let mut seen = BTreeSet::new();
+        let mut names = BTreeSet::new();
+        self.expect_sym("{")?;
+        loop {
+            self.semis();
+            if self.eat_sym("}") {
+                return Ok(w);
+            }
+            let sp = self.span();
+            let key = self.ident()?;
+            match key.as_str() {
+                "expire" => {
+                    once(&mut seen, &key, sp, "workflow")?;
+                    w.expire_ms = Some(self.workflow_duration()?);
+                }
+                "failure" => {
+                    once(&mut seen, &key, sp, "workflow")?;
+                    let value_span = self.span();
+                    w.failure = Some((self.ident()?, value_span));
+                }
+                "result" => {
+                    once(&mut seen, &key, sp, "workflow")?;
+                    w.result = self.binding_block("workflow result")?;
+                }
+                "step" => {
+                    let name = self.ident()?;
+                    once(&mut names, &name, sp, "workflow step")?;
+                    w.steps.push(self.workflow_step(name, sp)?);
+                }
+                o => return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("workflow 안 알 수 없는 키 `{o}`"), sp)),
+            }
+        }
+    }
+
+    fn workflow_step(&mut self, name: String, span: Span) -> R<WorkflowStep> {
+        let mut step = WorkflowStep {
+            name,
+            after: vec![],
+            operation: None,
+            each: None,
+            with: vec![],
+            wait: None,
+            payload: vec![],
+            allow: None,
+            span,
+        };
+        let mut seen = BTreeSet::new();
+        self.expect_sym("{")?;
+        loop {
+            self.semis();
+            if self.eat_sym("}") {
+                return Ok(step);
+            }
+            let sp = self.span();
+            let key = self.ident()?;
+            once(&mut seen, &key, sp, "workflow step")?;
+            match key.as_str() {
+                "after" => step.after = self.ident_list()?,
+                "operation" => {
+                    let value_span = self.span();
+                    step.operation = Some((self.ident()?, value_span));
+                }
+                "each" => {
+                    let over = self.binding()?;
+                    self.expect_kw("as")?;
+                    let var = self.ident()?;
+                    self.expect_kw("max")?;
+                    step.each = Some(WorkflowEach { over, var, max: self.int()?, span: sp });
+                }
+                "with" => step.with = self.binding_block("workflow step with")?,
+                "wait" => {
+                    let signal = self.ident()?;
+                    self.expect_kw("timeout")?;
+                    step.wait = Some(WorkflowWait { signal, timeout_ms: self.workflow_duration()?, span: sp });
+                }
+                "payload" => step.payload = self.params_block()?,
+                "allow" => step.allow = Some(self.expr()?),
+                o => return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("workflow step 안 알 수 없는 키 `{o}`"), sp)),
             }
         }
     }

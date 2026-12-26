@@ -277,7 +277,69 @@ pub struct Extension {
     pub chunk: Params,
     pub max_chunks: Option<u64>,
     pub max_bytes: Option<u64>,
+    /// `priority low|normal|high` on an `operation job`: claim order between declared levels.
+    pub priority: Option<(String, Span)>,
+    /// `workflow { ... }` on an `operation job`: a server-owned graph of independent durable jobs and signal waits.
+    pub workflow: Option<Workflow>,
     pub span: Span,
+}
+
+/// A server-owned workflow declared on an `operation job`. Every step runs as an independent durable job (or waits for a
+/// signal); the parent has no worker of its own.
+#[derive(Debug, Clone)]
+pub struct Workflow {
+    /// Lifetime of the whole instance in milliseconds.
+    pub expire_ms: Option<u64>,
+    /// `failFast` (default) or `collect`.
+    pub failure: Option<(String, Span)>,
+    pub steps: Vec<WorkflowStep>,
+    pub result: Vec<(String, Binding)>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct WorkflowStep {
+    pub name: String,
+    pub after: Vec<(String, Span)>,
+    pub operation: Option<(String, Span)>,
+    pub each: Option<WorkflowEach>,
+    pub with: Vec<(String, Binding)>,
+    pub wait: Option<WorkflowWait>,
+    pub payload: Params,
+    pub allow: Option<Expr>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct WorkflowEach {
+    pub over: Binding,
+    pub var: String,
+    pub max: i64,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct WorkflowWait {
+    pub signal: String,
+    pub timeout_ms: u64,
+    pub span: Span,
+}
+
+/// A value source inside a workflow: `input.x`, `step.field`, the `each` variable, or a literal.
+#[derive(Debug, Clone)]
+pub enum Binding {
+    Path(Vec<String>, Span),
+    Text(String, Span),
+    Int(i64, Span),
+    Bool(bool, Span),
+}
+
+impl Binding {
+    pub fn span(&self) -> Span {
+        match self {
+            Binding::Path(_, s) | Binding::Text(_, s) | Binding::Int(_, s) | Binding::Bool(_, s) => *s,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

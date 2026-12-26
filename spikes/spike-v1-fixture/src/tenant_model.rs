@@ -491,6 +491,8 @@ resource Comment { fields { id: Id; org: Org; note: Note; body: Text } rows read
             chunk: vec![],
             max_chunks: None,
             max_bytes: None,
+            priority: None,
+            workflow: None,
             span: sp,
         });
         assert_eq!(validate(&s, &model()), Err(Refusal::UnsupportedWorker("operations".into())));

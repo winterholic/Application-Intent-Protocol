@@ -36,7 +36,7 @@
 | `access` | `access name = totalOfVisible(R)  \|  access name(a: Actor, c: X.Id) = condition` | 집계·확장 결과를 누구에게 줄지 정하는 guard |
 | `limit` | `limit name on R = atMost N where condition` | 조건에 맞는 행 수의 상한. resource가 invariant로 per 필드마다 건다 |
 | `resource` | `resource Name { ... }` | 테이블 하나와 그 테이블을 여는 방식 |
-| `operation` | `operation read\|job\|stream name { input; output; chunk; allow; effect; deadline; implementation; native keyed ... }` | resource 없는 연산. 확장 구현을 부르거나, 하나의 typed key로 제한된 native metadata projection을 실행한다. `stream`은 호출자에게 typed chunk를 SSE로 흘리고 마지막에 output 하나(또는 오류) 프레임으로 끝나는 동기 연산이다. main 후보 List·Record·Int64·Float 타입은 operation output에서만 허용(정책 입력은 미지원) |
+| `operation` | `operation read\|job\|stream name { input; output; chunk; allow; effect; deadline; implementation; priority; workflow { ... }; native keyed ... }` | resource 없는 연산. 확장 구현을 부르거나, 하나의 typed key로 제한된 native metadata projection을 실행한다. `stream`은 호출자에게 typed chunk를 SSE로 흘리고 마지막에 output 하나(또는 오류) 프레임으로 끝나는 동기 연산이다. main 후보 List·Record·Int64·Float 타입은 operation output에서만 허용(정책 입력은 미지원) |
 
 ### resource
 
@@ -133,6 +133,29 @@
 | `implementation` | `implementation "module.function"` | worker 실행 구현. native keyed에는 쓸 수 없음 |
 | `internal` | `internal` | server 전용 여부. native keyed에는 허용하지 않음 |
 | `native` | `native keyed Resource { key; path; predicate }` | checked SQL 계획. key 하나, Id/Ref 경로와 Bool 서버 predicate만 허용 |
+| `priority` | `priority low \| normal \| high` | worker가 실행하는 operation job의 claim 순서. 선언한 단계끼리는 엄격하게 높은 것이 먼저이고(낮은 단계는 높은 단계가 비어야 실행된다. 기한 안에 못 돌면 deadline_exceeded), 같은 단계 안에서는 principal(owner)별로 동시에 쥔 job 수가 적은 쪽이 먼저다. 선언하지 않으면 normal. job만 가능하고 read나 workflow에는 쓸 수 없다 |
+| `workflow` | `workflow { expire 3 days; failure failFast\|collect; step name { ... }; result { out: source } }` | operation job을 서버가 소유한 그래프로 만든다. 각 step은 독립 durable job이거나 signal을 기다리는 wait다. 부모에는 worker·implementation·access·deadline이 없고(effect none) 각 job step이 자기 선언대로 실행·인가된다. job 입력에는 List(Text|Int|Bool, 1~64)도 쓸 수 있다(allow는 목록 입력을 읽지 못한다) |
+
+### workflow
+
+| 키 | 형태 | 뜻 |
+|---|---|---|
+| `expire` | `expire 3 days  \|  expire 90m` | 인스턴스 전체 수명(1초~7 days, 기본 1 day). 지나면 남은 step을 취소하고 FAILED deadline_exceeded다. 시간 값은 90m 같은 단위 또는 `N hours`, `N days` |
+| `failure` | `failure failFast \| collect` | failFast(기본)는 첫 실패·취소 때 남은 step을 취소하고 실패한다. collect는 독립 가지를 끝까지 돌리고, 실패한 step에 기대는 step은 건너뛰며, fan-out은 성공한 항목만 모은다. 결과를 못 만들면 FAILED다 |
+| `step` | `step name { after a, b; operation op; with { f: source }; each ...; wait ... }` | 그래프의 한 단계. 이름은 유일하고 `after`는 앞서 선언한 step만 가리킨다(순환이 문법으로 불가능). step은 최대 32개, 인스턴스 합계 256개 |
+| `result` | `result { out: source; ... }` | workflow의 output 필드마다 값 출처를 하나씩 적는다. 빠지거나 타입이 다르면 오류 |
+
+### workflow step
+
+| 키 | 형태 | 뜻 |
+|---|---|---|
+| `after` | `after a, b` | 이 step이 시작하려면 성공해야 하는 앞선 step. 이 step은 이들의 출력만 읽을 수 있다(전이적으로 이어진 step 포함) |
+| `operation` | `operation name` | 독립 durable job으로 실행할 다른 operation job(workflow 아님). 시작 때마다 부모 principal의 allow를 다시 평가하고 그 job의 입력 계약을 검사한다 |
+| `each` | `each input.urls as url max 4` | List 입력 하나(또는 앞선 step의 List 출력)를 원소마다 job으로 펼친다. max는 이 step이 동시에 돌리는 job 수(1~16, 인스턴스 단위 상한). 결과는 `step.field`가 원소 순서대로 모은 List이고 `step.failed`, `step.succeeded`는 Int |
+| `with` | `with { input: input.x; other: stepName.field; n: 7 }` | 대상 operation의 입력을 빠짐없이 채운다. 출처는 `input.<필드>`, 앞선 `step.<필드>`, each 변수, 리터럴("text", 정수, true/false)이며 타입이 호환되어야 한다. 범위·길이 제약은 실행 때 다시 검사한다 |
+| `wait` | `wait signalName timeout 2 days` | job 대신 신호를 기다리는 step. 상태는 DB에 남고 worker를 잡지 않는다. 신호가 오면 payload가 이 step의 출력이 되고 timeout 안에 안 오면 step이 실패한다(wire 코드 WIRE.DEADLINE_EXCEEDED). signal 이름은 workflow 안에서 유일 |
+| `payload` | `payload { approved: Bool }` | 신호가 싣는 값의 계약(스칼라). 이 값들이 wait step의 출력이다 |
+| `allow` | `allow actor != null and input.owner = actor` | 누가 신호를 보낼 수 있는지. wait step에 반드시 쓴다(없으면 정의 오류). 신호를 보내는 호출자가 `actor`이고 workflow 입력과 payload 필드를 `input.*`로 읽는다. 거절·없는 id·모르는 workflow는 같은 WIRE.NOT_FOUND다 |
 
 ### native keyed
 

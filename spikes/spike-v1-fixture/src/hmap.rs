@@ -2,7 +2,9 @@
 use crate::ast::*;
 use crate::diag::{Diag, Span};
 use crate::hlit::Lit;
-use crate::parser::{parse_assignments_str, parse_duration_str, parse_expr_str, parse_type_str, parse_window_str};
+use crate::parser::{
+    parse_assignments_str, parse_binding_str, parse_duration_str, parse_expr_str, parse_type_str, parse_window_str, parse_workflow_duration_str,
+};
 use std::collections::BTreeSet;
 
 type R<T> = Result<T, Diag>;
@@ -534,7 +536,7 @@ fn extension(name: &str, value: &Lit, span: Span, operation: bool) -> R<Extensio
     let eo = obj(value, span, "extension")?;
     let mut allowed = vec!["kind", "input", "output", "access", "effect", "deadline", "implementation", "internal"];
     if operation {
-        allowed.extend(["allow", "native", "chunk", "maxChunks", "maxBytes"]);
+        allowed.extend(["allow", "native", "chunk", "maxChunks", "maxBytes", "priority", "workflow"]);
     }
     keys(eo, &allowed, "extension")?;
     let mut ext = Extension {
@@ -552,6 +554,8 @@ fn extension(name: &str, value: &Lit, span: Span, operation: bool) -> R<Extensio
         chunk: vec![],
         max_chunks: None,
         max_bytes: None,
+        priority: None,
+        workflow: None,
         span,
     };
     if let Some((p, ps)) = get(eo, "input") {
@@ -596,7 +600,90 @@ fn extension(name: &str, value: &Lit, span: Span, operation: bool) -> R<Extensio
     if let Some((value, at)) = get(eo, "internal") {
         ext.internal = boolean(value, at, "internal")?;
     }
+    if let Some((value, at)) = get(eo, "priority") {
+        ext.priority = Some((s(value, at, "priority")?.to_string(), at));
+    }
+    if let Some((value, at)) = get(eo, "workflow") {
+        ext.workflow = Some(workflow(value, at)?);
+    }
     Ok(ext)
+}
+
+fn binding(l: &Lit, sp: Span, what: &str) -> R<Binding> {
+    parse_binding_str(s(l, sp, what)?, inner(sp))
+}
+
+fn bindings(l: &Lit, sp: Span, what: &str) -> R<Vec<(String, Binding)>> {
+    obj(l, sp, what)?.iter().map(|(k, v, vs)| Ok((k.clone(), binding(v, *vs, what)?))).collect()
+}
+
+/// H form of the `workflow { ... }` block. Values that name a source (`input.x`, `step.field`, a quoted text, a number, `true`)
+/// are strings in the text form's own spelling, so both forms share one reader.
+fn workflow(value: &Lit, span: Span) -> R<Workflow> {
+    let wo = obj(value, span, "workflow")?;
+    keys(wo, &["expire", "failure", "steps", "result"], "workflow")?;
+    let mut w = Workflow { expire_ms: None, failure: None, steps: vec![], result: vec![], span };
+    if let Some((v, vs)) = get(wo, "expire") {
+        w.expire_ms = Some(parse_workflow_duration_str(s(v, vs, "expire")?, inner(vs))?);
+    }
+    if let Some((v, vs)) = get(wo, "failure") {
+        w.failure = Some((s(v, vs, "failure")?.to_string(), vs));
+    }
+    let (steps, ss) = req(wo, "steps", span, "workflow")?;
+    for (name, step, st) in obj(steps, ss, "steps")? {
+        let so = obj(step, *st, "workflow step")?;
+        keys(so, &["after", "operation", "each", "with", "wait", "payload", "allow"], "workflow step")?;
+        let mut out = WorkflowStep {
+            name: name.clone(),
+            after: vec![],
+            operation: None,
+            each: None,
+            with: vec![],
+            wait: None,
+            payload: vec![],
+            allow: None,
+            span: *st,
+        };
+        if let Some((v, vs)) = get(so, "after") {
+            out.after = strs(v, vs, "after")?;
+        }
+        if let Some((v, vs)) = get(so, "operation") {
+            out.operation = Some((s(v, vs, "operation")?.to_string(), vs));
+        }
+        if let Some((v, vs)) = get(so, "each") {
+            let eo = obj(v, vs, "each")?;
+            keys(eo, &["over", "as", "max"], "each")?;
+            let (over, os) = req(eo, "over", vs, "each")?;
+            let (var, vars) = req(eo, "as", vs, "each")?;
+            let (max, ms) = req(eo, "max", vs, "each")?;
+            out.each = Some(WorkflowEach { over: binding(over, os, "over")?, var: s(var, vars, "as")?.to_string(), max: int(max, ms, "max")?, span: vs });
+        }
+        if let Some((v, vs)) = get(so, "with") {
+            out.with = bindings(v, vs, "with")?;
+        }
+        if let Some((v, vs)) = get(so, "wait") {
+            let wo = obj(v, vs, "wait")?;
+            keys(wo, &["signal", "timeout"], "wait")?;
+            let (signal, sgs) = req(wo, "signal", vs, "wait")?;
+            let (timeout, ts) = req(wo, "timeout", vs, "wait")?;
+            out.wait = Some(WorkflowWait {
+                signal: s(signal, sgs, "signal")?.to_string(),
+                timeout_ms: parse_workflow_duration_str(s(timeout, ts, "timeout")?, inner(ts))?,
+                span: vs,
+            });
+        }
+        if let Some((v, vs)) = get(so, "payload") {
+            out.payload = params(v, vs)?;
+        }
+        if let Some((v, vs)) = get(so, "allow") {
+            out.allow = Some(expr(v, vs, "allow")?);
+        }
+        w.steps.push(out);
+    }
+    if let Some((v, vs)) = get(wo, "result") {
+        w.result = bindings(v, vs, "result")?;
+    }
+    Ok(w)
 }
 
 fn native_keyed(value: &Lit, span: Span) -> R<NativeKeyed> {
