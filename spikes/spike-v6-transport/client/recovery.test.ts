@@ -229,3 +229,40 @@ test("retryPending skips records discarded or recovered while an earlier retry w
   assert.deepEqual(calls, ["first", "discarded", "recovered", "first", "recovered"]);
   assert.deepEqual(client.pending(), []);
 });
+
+test("malformed write error code keeps the implicit pending key after a lost response", async () => {
+  for (const code of ["", " ", "BAD_VALUE", "CLIENT.PROTOCOL_ERROR", "WIRE.", "WIRE.1BAD", "WIRE.bad",
+    "WIRE.BAD_VALUE\n", "WIRE.BAD VALUE", "WIRE.BAD.VALUE", null, 123]) {
+    const bodies: { request: unknown; key: string }[] = [];
+    const client = connect("http://spike.invalid", "session", async (_url, options) => {
+      bodies.push(JSON.parse(String(options?.body)));
+      if (bodies.length === 1) throw new TypeError("response lost after commit");
+      if (bodies.length === 2) return reply({ ok: false, code });
+      return reply({ ok: true, changed: [1], unchanged: [], tags: ["MemberAlarm"], replayed: true });
+    });
+    await assert.rejects(client.apply(request, { retries: 0 }), WriteUnsettled);
+    const key = bodies[0].key;
+    await assert.rejects(client.apply(request, { retries: 0 }), WriteUnsettled, JSON.stringify(code));
+    assert.deepEqual(client.pending(), [key]);
+    const result = await client.apply(request, { retries: 0 });
+    assert.equal(result.recovered, true);
+    assert.equal(result.replayed, true);
+    assert.deepEqual(client.pending(), []);
+    assert.deepEqual(bodies, Array.from({ length: 3 }, () => ({ request, key })));
+  }
+});
+
+test("valid known and future wire error codes still settle an implicit pending key", async () => {
+  for (const code of ["WIRE.INVALID_STATE", "WIRE.FUTURE_REFUSAL_2"]) {
+    const bodies: { request: unknown; key: string }[] = [];
+    const client = connect("http://spike.invalid", "session", async (_url, options) => {
+      bodies.push(JSON.parse(String(options?.body)));
+      if (bodies.length === 1) throw new TypeError("response lost after commit");
+      return reply({ ok: false, code });
+    });
+    await assert.rejects(client.apply(request, { retries: 0 }), WriteUnsettled);
+    assert.equal((await client.apply(request, { retries: 0 })).code, code);
+    assert.deepEqual(client.pending(), []);
+    assert.deepEqual(bodies, Array.from({ length: 2 }, () => ({ request, key: bodies[0].key })));
+  }
+});
