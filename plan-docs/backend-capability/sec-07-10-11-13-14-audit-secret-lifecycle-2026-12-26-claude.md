@@ -83,3 +83,7 @@ Disposable PostgreSQL 17.11 on 127.0.0.1:55614, `AIP_TEST_DATABASE_URL` set, sha
 - `cargo test -p aip-service --test audit_cli`, `-p aip-cli --test least_privilege --test service_flow --test http_blackbox`: ok (13 passed for service_flow).
 - `cargo test -p aip-auth --lib debug`, `-p aip-execution --lib lease_debug`, `-p aip-migrate --features mysql --lib debug_redaction`: 1 passed each. `cargo check --workspace --all-targets --features aip-service/mysql`: finished; `cargo fmt --check` clean for the workspace and the three touched spikes.
 - Not run: MySQL/MariaDB adapter tests (no MySQL 8.4 locally), Linux managed workflow dispatch (see final report for any run IDs).
+
+## Linux managed run
+
+`focused-recovery.yml` dispatched on main at `ff363f3d101fab55c7afcc9c82b0a60499e570c5` (contains both code commits `6863e072`, `8135c9e1`): run `51921568657`, conclusion success (jobs `data-regressions` and `dependency-candidate` success). Its data job runs the whole spike-v3-write suite with `audit_create` and the updated `uuid_ids`. spike-v6 audit tests were verified locally only.
