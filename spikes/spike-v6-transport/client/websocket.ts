@@ -334,7 +334,10 @@ export async function consumeEventWebSocket(options: ResumingEventSocketOptions)
     if (RESUME_TRANSIENT.has(outcome.code) && outcome.unsettled) throw errorAt("CLIENT.CONSUMER_ERROR");
     if (!RESUME_TRANSIENT.has(outcome.code) || attempt >= maxReconnects) throw errorAt(outcome.code);
     const remaining = sessionExpiresAtMs - Date.now();
-    if (remaining <= 0) throw errorAt("WIRE.TOKEN_EXPIRED");
-    await delay(Math.min(remaining, maxDelayMs, initialDelayMs * 2 ** attempt));
+    const backoff = Math.min(maxDelayMs, initialDelayMs * 2 ** attempt);
+    // A reconnect that would begin at or after expiry never starts. Waiting out the remainder instead left a race
+    // between the backoff timer and the expiry check: a wake-up a millisecond early opened one more socket.
+    if (remaining <= backoff) throw errorAt("WIRE.TOKEN_EXPIRED");
+    await delay(backoff);
   }
 }
