@@ -109,6 +109,7 @@ pub async fn provision_infrastructure(db_url: &str, deployment_schema: &str) -> 
         (object_ledger_ddl(&infra), "object ledger"),
         (audit, "audit"),
         (encryption, "encryption metadata"),
+        (aip_execution::effect_settlement::install_sql(&infra), "effect settlement"),
     ] {
         tokio::time::timeout(DB_PREFLIGHT_TIMEOUT, db.batch_execute(&ddl))
             .await

@@ -326,6 +326,60 @@ pub enum Jobs {
         #[arg(long)]
         id: String,
     },
+    /// Inspect and settle external effects whose outcome is unknown (audited, operator-only)
+    Effects {
+        #[command(subcommand)]
+        command: Effects,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum Effects {
+    /// Unresolved outbound HTTP effects of FAILED runs, without payloads
+    List {
+        #[arg(long)]
+        run: Option<String>,
+        #[arg(long, default_value_t = 50)]
+        limit: i64,
+    },
+    /// The append-only settlement ledger, newest first
+    History {
+        #[arg(long)]
+        run: Option<String>,
+        #[arg(long, default_value_t = 50)]
+        limit: i64,
+    },
+    /// Record that an unknown effect was applied or not applied. Never resends anything; run `jobs retry` afterwards.
+    Settle(SettleEffect),
+}
+
+#[derive(clap::Args, Clone)]
+pub struct SettleEffect {
+    /// The run that owns the effect
+    #[arg(long)]
+    pub run: String,
+    /// The effect journal key, as printed by `effects list`
+    #[arg(long)]
+    pub key: String,
+    /// `applied` (the provider did the work) or `not-applied` (it did not; a retry may resend under the same provider key).
+    /// Omit with --lookup to let the integration's declared provider status lookup decide.
+    #[arg(long)]
+    pub outcome: Option<String>,
+    /// Ask the provider through the integration's `status_lookup`; refuses unless the answer is conclusive
+    #[arg(long, default_value_t = false)]
+    pub lookup: bool,
+    /// Who is recording this. Stored in the ledger as asserted by the invoking operator.
+    #[arg(long)]
+    pub operator: String,
+    /// The evidence behind the decision, free text up to 1000 characters
+    #[arg(long)]
+    pub reason: Option<String>,
+    /// For `applied`: the provider's HTTP status the job will replay
+    #[arg(long)]
+    pub status: Option<u16>,
+    /// For `applied`: the provider's JSON body the job will replay (default null)
+    #[arg(long)]
+    pub body: Option<String>,
 }
 
 #[derive(Subcommand)]
@@ -558,6 +612,28 @@ pub struct IntegrationConfig {
     /// refresh (addresses stay as resolved at startup). Not part of the integration fingerprint.
     #[serde(default = "default_dns_refresh_seconds")]
     pub dns_refresh_seconds: u64,
+    /// How an operator can ask the provider whether a call of this endpoint was applied (JOB-07). Used only by
+    /// `aip service jobs effects settle --lookup`; the server never calls it on its own and never resends because of it.
+    #[serde(default)]
+    pub status_lookup: Option<StatusLookupConfig>,
+}
+/// The provider-side lookup of a prior call, by the idempotency key the provider received. `endpoint` names another
+/// integration that is a GET query endpoint accepting `key_param`; the rules read its answer.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StatusLookupConfig {
+    pub endpoint: String,
+    pub key_param: String,
+    /// The lookup answered one of these statuses (and the JSON pointer check below, when set): the call was applied.
+    #[serde(default)]
+    pub applied_statuses: Vec<u16>,
+    #[serde(default)]
+    pub applied_json_pointer: Option<String>,
+    #[serde(default)]
+    pub applied_values: Vec<Value>,
+    /// The provider answered one of these statuses (for example 404): it has no record of the call.
+    #[serde(default)]
+    pub not_applied_statuses: Vec<u16>,
 }
 fn default_dns_refresh_seconds() -> u64 {
     300
@@ -854,10 +930,35 @@ fn validate_integrations_shape(configs: &[IntegrationConfig]) -> Result<(), Valu
     if configs.len() > 64 {
         return Err(error("INTEGRATION_CONFIG", &format!("외부 연동 설정 형식 오류: integrations는 64개 이하여야 함(받은 수 {})", configs.len())));
     }
-    match configs.iter().find_map(integration_shape_problem) {
+    match configs.iter().find_map(integration_shape_problem).or_else(|| configs.iter().find_map(|item| status_lookup_problem(item, configs))) {
         Some(problem) => Err(error("INTEGRATION_CONFIG", &format!("외부 연동 설정 형식 오류: {problem}"))),
         None => Ok(()),
     }
+}
+
+/// The lookup an integration declares must point at a different, existing GET query endpoint that accepts its key
+/// parameter, and its rules must be able to decide something.
+fn status_lookup_problem(item: &IntegrationConfig, all: &[IntegrationConfig]) -> Option<String> {
+    let lookup = item.status_lookup.as_ref()?;
+    let name = &item.name;
+    let target = all.iter().find(|candidate| candidate.name == lookup.endpoint);
+    if lookup.endpoint == item.name || target.is_none_or(|target| target.query_params.is_empty() || !target.method.eq_ignore_ascii_case("GET")) {
+        return Some(format!("'{name}': status_lookup.endpoint는 다른 integration이고 query_params를 가진 GET endpoint여야 함"));
+    }
+    if target.is_some_and(|target| !target.query_params.contains(&lookup.key_param)) {
+        return Some(format!("'{name}': status_lookup.key_param은 조회 endpoint의 query_params에 있어야 함"));
+    }
+    let valid_status = |status: &u16| (100..=599).contains(status);
+    if lookup.applied_statuses.is_empty() && lookup.not_applied_statuses.is_empty()
+        || !lookup.applied_statuses.iter().chain(&lookup.not_applied_statuses).all(valid_status)
+        || lookup.applied_json_pointer.as_deref().is_some_and(|pointer| !pointer.starts_with('/') || pointer.len() > 256)
+        || lookup.applied_json_pointer.is_some() != !lookup.applied_values.is_empty()
+        || lookup.applied_json_pointer.is_some() && lookup.applied_statuses.is_empty()
+        || lookup.applied_values.len() > 32
+    {
+        return Some(format!("'{name}': status_lookup 규칙은 유효한 상태 코드와, 함께 쓰는 applied_json_pointer·applied_values를 가져야 함"));
+    }
+    None
 }
 
 /// An integration that cannot be resolved, named by its configured name (never by its URL, which may carry a
@@ -1754,6 +1855,7 @@ pub async fn run(command: Command) -> Result<Value, Value> {
             mysql_service::principal(configuration_for_runtime(&config)?, command).await
         }
         Command::Principal { config, command } => principal(configuration(&config)?, command).await,
+        Command::Jobs { config, command: Jobs::Effects { command } } => job_effects(configuration(&config)?, command).await,
         Command::Jobs { config, command } => jobs(configuration(&config)?, command).await,
         Command::Audit { config, command } => audit(configuration(&config)?, command).await,
     }
@@ -2044,6 +2146,7 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
                 }
                 json!({"ok":true,"jobs":out})
             }
+            Jobs::Effects { .. } => return Err(error("JOBS_FAILED", "effects 명령은 별도 경로로 처리됨")),
             Jobs::Retry { id } => {
                 // Separate caller validation from database failures. A failed
                 // row lock or redrive statement is not an invalid UUID.
@@ -2101,6 +2204,203 @@ async fn jobs(config: Config, command: Jobs) -> Result<Value, Value> {
             error("JOBS_FAILED", "job 목록 조회 기한 초과")
         }
     })?
+}
+
+const EFFECT_LEDGER_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
+
+fn settle_error(code: aip_execution::effect_settlement::SettleError) -> Value {
+    use aip_execution::effect_settlement::SettleError as E;
+    match code {
+        E::Invalid(field) => error("BAD_EFFECT_SETTLEMENT", &format!("정산 입력 오류: {field}")),
+        E::JobNotFound => error("JOB_NOT_FOUND", "job이 없음"),
+        E::JobNotFailed => error("JOB_NOT_FAILED", "FAILED 상태의 job의 effect만 정산할 수 있음"),
+        E::EffectNotFound => error("EFFECT_NOT_FOUND", "그 job에 해당 effect key가 없음"),
+        E::EffectNotUnresolved => error("EFFECT_NOT_UNRESOLVED", "결과가 불명확한(PENDING 또는 UNKNOWN, 결과 없음) effect만 정산할 수 있음"),
+        E::NotHttpEffect => error("EFFECT_NOT_SETTLEABLE", "운영자 정산은 외부 HTTP effect(http.<name>:...)에만 쓸 수 있음"),
+        E::Database => error("EFFECTS_FAILED", "effect 정산 DB 작업 실패"),
+    }
+}
+
+/// `jobs effects list|history|settle`. The migration role (or the single configured role) is the operator authority:
+/// it alone may write the settlement ledger. Nothing here resends an effect.
+async fn job_effects(config: Config, command: Effects) -> Result<Value, Value> {
+    use aip_execution::effect_settlement as settlement;
+    let schema = config.schema.clone();
+    let infra = aip_execution::infrastructure_schema(&schema).map_err(|_| error("EFFECTS_FAILED", "schema 이름 오류"))?;
+    let canonical = |run: &Option<String>| -> Result<Option<String>, Value> {
+        run.as_ref().map(|id| uuid::Uuid::parse_str(id).map(|id| id.to_string()).map_err(|_| error("BAD_JOB_ID", "job id는 UUID여야 함"))).transpose()
+    };
+    // The provider lookup runs before any transaction, so no row lock is held across a network call.
+    let mut lookup_decision: Option<(settlement::Outcome, u16, Value, Value)> = None;
+    let settle_args = match &command {
+        Effects::Settle(args) => Some(args.clone()),
+        _ => None,
+    };
+    if let Some(args) = &settle_args {
+        if args.lookup == args.outcome.is_some() {
+            return Err(error("BAD_EFFECT_SETTLEMENT", "--outcome 또는 --lookup 중 정확히 하나를 지정해야 함"));
+        }
+        if args.lookup && (args.status.is_some() || args.body.is_some()) {
+            return Err(error("BAD_EFFECT_SETTLEMENT", "--lookup은 제공자 응답을 영수증으로 쓰므로 --status·--body와 함께 쓸 수 없음"));
+        }
+        if args.lookup {
+            lookup_decision = Some(effect_status_lookup(&config, &canonical(&Some(args.run.clone()))?.unwrap_or_default(), &args.key).await?);
+        }
+    }
+    let url = migrate_database_url(&config)?;
+    let mut db = tokio::time::timeout(std::time::Duration::from_secs(5), spike_v2_read::connect_owned_with_url(&url))
+        .await
+        .map_err(|_| error("DB_CONNECT", "DB 연결 기한 초과"))?
+        .map_err(|_| error("DB_CONNECT", "DB 연결 실패"))?;
+    let mutating = settle_args.is_some();
+    let operation = async {
+        // The ledger is installed on first use by a role that may create it; a restricted role needs `provision` first.
+        if db.batch_execute(&settlement::install_sql(&infra)).await.is_err() {
+            let _ = db.batch_execute("ROLLBACK").await;
+            let present: bool = db
+                .query_one("SELECT to_regclass($1) IS NOT NULL", &[&format!("{infra}.aip_effect_settlements")])
+                .await
+                .and_then(|row| row.try_get(0))
+                .unwrap_or(false);
+            if !present {
+                return Err(error(
+                    "EFFECTS_UNAVAILABLE",
+                    "정산 기록 테이블이 없고 이 DB 역할은 만들 수 없음; migration 역할로 `aip service provision`을 실행해야 함",
+                ));
+            }
+        }
+        let tx = db.transaction().await.map_err(|_| error("EFFECTS_FAILED", "트랜잭션 시작 실패"))?;
+        tx.execute("SELECT pg_advisory_xact_lock_shared(1095323725, hashtext($1))", &[&schema])
+            .await
+            .map_err(|_| error("EFFECTS_FAILED", "배포 잠금 실패"))?;
+        let present: bool = tx
+            .query_one(
+                "SELECT to_regclass($1) IS NOT NULL AND to_regclass($2) IS NOT NULL",
+                &[&format!("{schema}.aip_jobs"), &format!("{schema}.aip_effects")],
+            )
+            .await
+            .and_then(|row| row.try_get(0))
+            .map_err(|_| error("EFFECTS_FAILED", "job 테이블 확인 실패"))?;
+        if !present {
+            return Err(error("JOBS_UNAVAILABLE", "이 배포에는 durable job이 없음"));
+        }
+        let result = match command {
+            Effects::List { run, limit } => {
+                let effects = settlement::list_unresolved(&tx, &schema, canonical(&run)?.as_deref(), limit).await.map_err(settle_error)?;
+                json!({"ok":true,"effects":effects})
+            }
+            Effects::History { run, limit } => {
+                let settlements = settlement::history(&tx, &infra, canonical(&run)?.as_deref(), limit).await.map_err(settle_error)?;
+                json!({"ok":true,"settlements":settlements})
+            }
+            Effects::Settle(args) => {
+                let run = canonical(&Some(args.run.clone()))?.unwrap_or_default();
+                let body = args
+                    .body
+                    .as_deref()
+                    .map(|text| serde_json::from_str::<Value>(text).map_err(|_| error("BAD_EFFECT_SETTLEMENT", "--body는 JSON이어야 함")))
+                    .transpose()?;
+                let (outcome, status, body, evidence, reason) = match lookup_decision.take() {
+                    Some((outcome, status, body, evidence)) => {
+                        let reason = format!(
+                            "provider status lookup: {}{}",
+                            outcome.label(),
+                            args.reason.as_deref().map(|r| format!("; {r}")).unwrap_or_default()
+                        );
+                        (
+                            outcome,
+                            (outcome == settlement::Outcome::Applied).then_some(status),
+                            (outcome == settlement::Outcome::Applied).then_some(body),
+                            Some(evidence),
+                            reason,
+                        )
+                    }
+                    None => {
+                        let outcome = match args.outcome.as_deref() {
+                            Some("applied") => settlement::Outcome::Applied,
+                            Some("not-applied") => settlement::Outcome::NotApplied,
+                            _ => return Err(error("BAD_EFFECT_SETTLEMENT", "--outcome은 applied 또는 not-applied여야 함")),
+                        };
+                        let Some(reason) = args.reason.clone() else {
+                            return Err(error("BAD_EFFECT_SETTLEMENT", "수동 정산에는 --reason(근거)이 필요함"));
+                        };
+                        (outcome, args.status, body, None, reason)
+                    }
+                };
+                let settled = settlement::settle(
+                    &tx,
+                    &schema,
+                    &infra,
+                    &settlement::Settlement {
+                        run_id: &run,
+                        effect_key: &args.key,
+                        outcome,
+                        operator: &args.operator,
+                        reason: &reason,
+                        status,
+                        body,
+                        evidence,
+                    },
+                )
+                .await
+                .map_err(settle_error)?;
+                json!({"ok":true,"settlementId":settled.id,"runId":run,"effectKey":args.key,"outcome":outcome.label(),"priorState":settled.prior_state,
+                       "next":format!("aip service jobs retry --id {run} (nothing was resent)")})
+            }
+        };
+        tx.commit().await.map_err(|_| {
+            if mutating {
+                error("EFFECTS_UNSETTLED", "커밋 결과 불명; `effects history`로 확인 필요")
+            } else {
+                error("EFFECTS_FAILED", "조회 완료 확인 실패")
+            }
+        })?;
+        Ok(result)
+    };
+    tokio::time::timeout(EFFECT_LEDGER_DEADLINE, operation).await.map_err(|_| {
+        if mutating {
+            error("EFFECTS_UNSETTLED", "정산 결과 불명; `effects history`로 확인 필요")
+        } else {
+            error("EFFECTS_FAILED", "조회 기한 초과")
+        }
+    })?
+}
+
+/// Asks the provider about one effect through the integration's declared `status_lookup`. Anything but a conclusive answer
+/// is a refusal that changes nothing.
+async fn effect_status_lookup(
+    config: &Config,
+    run: &str,
+    key: &str,
+) -> Result<(aip_execution::effect_settlement::Outcome, u16, Value, Value), Value> {
+    use aip_execution::effect_settlement as settlement;
+    let endpoint = settlement::http_effect_endpoint(key)
+        .ok_or_else(|| error("EFFECT_NOT_SETTLEABLE", "운영자 정산은 외부 HTTP effect(http.<name>:...)에만 쓸 수 있음"))?;
+    let integrations = config.workers.as_ref().map(|workers| workers.integrations.as_slice()).unwrap_or_default();
+    let lookup = integrations
+        .iter()
+        .find(|item| item.name == endpoint)
+        .and_then(|item| item.status_lookup.as_ref())
+        .ok_or_else(|| error("LOOKUP_NOT_DECLARED", "이 integration은 status_lookup을 선언하지 않음; --outcome으로 직접 정산해야 함"))?;
+    let rules = settlement::LookupRules {
+        applied_statuses: lookup.applied_statuses.clone(),
+        applied_json_pointer: lookup.applied_json_pointer.clone(),
+        applied_values: lookup.applied_values.clone(),
+        not_applied_statuses: lookup.not_applied_statuses.clone(),
+    };
+    let broker = build_broker_with_webhooks(integrations, &[]).await?.ok_or_else(|| error("LOOKUP_UNAVAILABLE", "integration이 설정되지 않음"))?;
+    // The provider received the digest of this exact key as its Idempotency-Key header; the lookup names the same request.
+    let provider_key =
+        aip_execution::integrations::provider_idempotency_key(endpoint, &spike_v6_transport::relational_jobs::job_http_provider_key(run, key));
+    let response = broker
+        .call(&lookup.endpoint, &json!({ lookup.key_param.as_str(): provider_key }))
+        .await
+        .map_err(|_| error("LOOKUP_INCONCLUSIVE", "provider 상태 조회에 실패함; effect는 그대로 미확정"))?;
+    let outcome = rules.classify(response.status, &response.body).ok_or_else(|| {
+        error("LOOKUP_INCONCLUSIVE", &format!("provider 응답(HTTP {})으로 결과를 확정할 수 없음; effect는 그대로 미확정", response.status))
+    })?;
+    let evidence = json!({"lookup":{"endpoint":lookup.endpoint,"status":response.status,"bodySha256":spike_v1_fixture::digest(&response.body)}});
+    Ok((outcome, response.status, response.body, evidence))
 }
 
 async fn principal(config: Config, command: Principal) -> Result<Value, Value> {
@@ -2577,6 +2877,7 @@ mod managed_config_tests {
             query_params: Vec::new(),
             secret_query_env: None,
             dns_refresh_seconds: 300,
+            status_lookup: None,
         };
         let mut slow_refresh = item("crm", 1000);
         slow_refresh.dns_refresh_seconds = 86_401;

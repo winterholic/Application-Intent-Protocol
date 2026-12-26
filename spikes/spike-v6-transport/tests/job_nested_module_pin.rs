@@ -123,7 +123,6 @@ fn copy_dir(from: &std::path::Path, to: &std::path::Path, skip: &[&str]) {
     }
 }
 
-
 async fn run_pinned(lang: WorkerLang, nested: &str, original: &str, changed: &str, schema: &str) {
     let source = include_str!("fixtures/shared-module-app-a.aip");
     let facts = load_str(source, Form::A).unwrap().execution;

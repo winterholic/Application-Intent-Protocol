@@ -1,0 +1,512 @@
+//! JOB-07: `aip service jobs effects` resolves an UNKNOWN external effect without ever resending it. Real server, real
+//! PostgreSQL, real Node and Python workers, a synthetic loopback provider that can stall or answer.
+use aip_execution::integrations::{Broker, EndpointConfig};
+use aip_service::{Command, Effects, Jobs, SettleEffect};
+use serde_json::{Value, json};
+use spike_v1_fixture::{Form, load_str};
+use spike_v2_read::id_wire::IdWire;
+use spike_v6_transport::{
+    auth::{AuthError, Authenticator, DurablePrincipal, Session},
+    infrastructure::Infrastructure,
+    server::{DeploymentFence, ReadExtensions, ServerOptions, WorkerLang, listen_with_infrastructure},
+};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+const DB: &str = aip_test_support::test_database_url!();
+const DB_ENV: &str = "AIP_EFFECTS_CLI_TEST_DATABASE";
+const RESTRICTED_ENV: &str = "AIP_EFFECTS_CLI_TEST_RESTRICTED";
+const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spikes/spike-v6-transport/tests/fixtures");
+
+struct Cleanup {
+    schema: String,
+    infra: String,
+    role: String,
+    config: std::path::PathBuf,
+}
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        let psql = |sql: String| {
+            let _ = std::process::Command::new("psql").args(["-X", "-q", "-d", DB, "-c", &sql]).output();
+        };
+        psql(format!("DROP SCHEMA IF EXISTS {} CASCADE", self.schema));
+        psql(format!("DROP SCHEMA IF EXISTS {} CASCADE", self.infra));
+        psql(format!("DROP ROLE IF EXISTS {}", self.role));
+        let _ = std::fs::remove_file(&self.config);
+    }
+}
+
+struct Auth {
+    schema: String,
+    iat: i64,
+}
+impl Authenticator for Auth {
+    fn verify_session<'a>(&'a self, token: &'a str) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Session, AuthError>> + Send + 'a>> {
+        Box::pin(async move {
+            let grant = DurablePrincipal { issuer: "test".into(), subject: token.into(), actor_id: 1, issued_at: self.iat, min_iat: 0 };
+            self.verify_durable(&grant).await?;
+            Session::new_durable(grant, self.iat + 600)
+        })
+    }
+    fn verify_durable<'a>(
+        &'a self,
+        g: &'a DurablePrincipal,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), AuthError>> + Send + 'a>> {
+        Box::pin(async move {
+            let db = spike_v2_read::connect_owned_with_url(DB).await.map_err(|_| AuthError::Unavailable)?;
+            let row = db
+                .query_opt(
+                    &format!("SELECT enabled,min_iat FROM {}.aip_principals WHERE issuer=$1 AND subject=$2 AND actor_id=$3", self.schema),
+                    &[&g.issuer, &g.subject, &g.actor_id],
+                )
+                .await
+                .map_err(|_| AuthError::Unavailable)?;
+            if row.is_some_and(|r| r.get::<_, bool>(0) && r.get::<_, i64>(1) == g.min_iat) { Ok(()) } else { Err(AuthError::BadSignature) }
+        })
+    }
+}
+
+async fn post(addr: std::net::SocketAddr, path: &str, fp: &str, body: Value) -> Value {
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let body = body.to_string();
+    stream
+        .write_all(
+            format!(
+                "POST {path} HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer owner\r\nx-aip-contract: {fp}\r\ncontent-length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    let mut out = Vec::new();
+    tokio::time::timeout(Duration::from_secs(8), stream.read_to_end(&mut out)).await.unwrap().unwrap();
+    serde_json::from_str(String::from_utf8(out).unwrap().split_once("\r\n\r\n").unwrap().1).unwrap()
+}
+
+async fn settled(addr: std::net::SocketAddr, fp: &str, id: &str) -> Value {
+    for _ in 0..400 {
+        let status = post(addr, "/jobs/status", fp, json!({"id":id})).await;
+        if !["QUEUED", "RUNNING", "CANCEL_REQUESTED"].contains(&status["run"]["state"].as_str().unwrap_or("")) {
+            return status;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("job did not settle");
+}
+
+#[derive(Debug, Clone)]
+struct Seen {
+    method: String,
+    path: String,
+    idempotency_key: Option<String>,
+}
+
+/// `post_mode` 0: a POST is read and then never answered (the caller times out: UNKNOWN). 1: it answers 200.
+/// GET `/status` answers whatever `lookup` holds.
+struct Provider {
+    post_mode: AtomicU8,
+    lookup: Mutex<(u16, Value)>,
+    seen: Mutex<Vec<Seen>>,
+}
+
+async fn serve_provider(listener: tokio::net::TcpListener, state: Arc<Provider>) {
+    while let Ok((mut stream, _)) = listener.accept().await {
+        let state = state.clone();
+        tokio::spawn(async move {
+            let mut request = Vec::new();
+            let mut buffer = [0_u8; 2048];
+            loop {
+                let Ok(Ok(n)) = tokio::time::timeout(Duration::from_secs(3), stream.read(&mut buffer)).await else { return };
+                if n == 0 {
+                    return;
+                }
+                request.extend_from_slice(&buffer[..n]);
+                if let Some(end) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                    let head = String::from_utf8_lossy(&request[..end]).to_string();
+                    let lower = head.to_ascii_lowercase();
+                    let length: usize = lower.lines().find_map(|l| l.strip_prefix("content-length:")).map_or(0, |v| v.trim().parse().unwrap_or(0));
+                    if request.len() >= end + 4 + length {
+                        let first = head.lines().next().unwrap_or_default().to_owned();
+                        let mut parts = first.split(' ');
+                        let (method, path) = (parts.next().unwrap_or_default().to_owned(), parts.next().unwrap_or_default().to_owned());
+                        let key = lower.lines().find_map(|l| l.strip_prefix("idempotency-key:")).map(|v| v.trim().to_owned());
+                        state.seen.lock().unwrap().push(Seen { method: method.clone(), path: path.clone(), idempotency_key: key });
+                        let (status, body) = if method == "GET" {
+                            let lookup = state.lookup.lock().unwrap().clone();
+                            (lookup.0, lookup.1.to_string())
+                        } else if state.post_mode.load(Ordering::SeqCst) == 0 {
+                            tokio::time::sleep(Duration::from_secs(4)).await;
+                            return;
+                        } else {
+                            (200, json!({"id":"ch_live"}).to_string())
+                        };
+                        let _ = stream
+                            .write_all(
+                                format!(
+                                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}",
+                                    body.len()
+                                )
+                                .as_bytes(),
+                            )
+                            .await;
+                        return;
+                    }
+                }
+            }
+        });
+    }
+}
+
+fn sh_digest(text: &str) -> String {
+    use std::fmt::Write;
+    let out = std::process::Command::new("shasum")
+        .args(["-a", "256"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut out = out;
+    std::io::Write::write_all(&mut out.stdin.take().unwrap(), text.as_bytes()).unwrap();
+    let result = out.wait_with_output().unwrap();
+    let mut s = String::new();
+    write!(s, "{}", String::from_utf8_lossy(&result.stdout).split_whitespace().next().unwrap()).unwrap();
+    s
+}
+
+async fn effects(config: &std::path::Path, command: Effects) -> Result<Value, Value> {
+    aip_service::run(Command::Jobs { config: config.to_path_buf(), command: Jobs::Effects { command } }).await
+}
+async fn retry(config: &std::path::Path, id: &str) -> Result<Value, Value> {
+    aip_service::run(Command::Jobs { config: config.to_path_buf(), command: Jobs::Retry { id: id.to_owned() } }).await
+}
+
+fn settle_args(run: &str, key: &str, outcome: Option<&str>, reason: Option<&str>) -> SettleEffect {
+    SettleEffect {
+        run: run.into(),
+        key: key.into(),
+        outcome: outcome.map(Into::into),
+        lookup: false,
+        operator: "ops-alice".into(),
+        reason: reason.map(Into::into),
+        status: None,
+        body: None,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_operator_settles_an_unknown_effect_and_the_job_continues_without_a_blind_resend() {
+    let schema = format!("aip_effects_cli_{}", std::process::id());
+    let infra = aip_execution::infrastructure_schema(&schema).unwrap();
+    let role = format!("aip_effects_rt_{}", std::process::id());
+    let config_path = std::env::temp_dir().join(format!("{schema}.json"));
+    let _cleanup = Cleanup { schema: schema.clone(), infra: infra.clone(), role: role.clone(), config: config_path.clone() };
+    spike_v2_read::sqlgen::try_set_schema(&schema).unwrap();
+    let facts = load_str(include_str!("../../../spikes/spike-v6-transport/tests/fixtures/job-breaker.aip"), Form::A).unwrap().execution;
+    aip_migrate::init_with_wire(DB, &schema, &facts, "safe").await.unwrap();
+    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    db.batch_execute(&format!(
+        "INSERT INTO {schema}.member(id) VALUES(1); INSERT INTO {schema}.aip_principals(issuer,subject,actor_id) VALUES('test','owner',1)"
+    ))
+    .await
+    .unwrap();
+    let iat = db.query_one("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint", &[]).await.unwrap().get(0);
+    let auth = Arc::new(Auth { schema: schema.clone(), iat });
+    let digest = spike_v1_fixture::digest(&facts);
+    let fp = spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, IdWire::SafeNumber);
+    // SAFETY: this test binary sets these variables before any other thread reads them.
+    unsafe {
+        std::env::set_var(DB_ENV, DB);
+    }
+
+    for lang in [WorkerLang::Node, WorkerLang::Python] {
+        let provider = Arc::new(Provider { post_mode: AtomicU8::new(0), lookup: Mutex::new((404, json!({}))), seen: Mutex::new(Vec::new()) });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let provider_task = tokio::spawn(serve_provider(listener, provider.clone()));
+        let integration = |name: &str, path: &str, method: &str, extra: Value| {
+            let mut value = json!({"name":name,"url":format!("http://{address}{path}"),"method":method,"timeout_ms":1000,"max_request_bytes":4096,
+                "max_response_bytes":4096,"allow_loopback":true,"dns_refresh_seconds":0});
+            value.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            value
+        };
+        let config = json!({"schema":schema,"database_url_env":DB_ENV,"migrate_database_url_env":RESTRICTED_ENV,
+            "auth":{"issuer":"test","audience":"aip","jwks":{"kind":"file","path":"jwks.json"}},
+            "workers":{"directory":format!("{FIXTURES}/job-retry"),"language":"node","integrations":[
+                integration("crm","/crm","POST",json!({"status_lookup":{"endpoint":"crm.status","key_param":"key","applied_statuses":[200],
+                    "applied_json_pointer":"/state","applied_values":["captured"],"not_applied_statuses":[404]}})),
+                integration("crm.status","/status","GET",json!({"query_params":["key"]}))]}});
+        std::fs::write(&config_path, config.to_string()).unwrap();
+
+        // The operator role; a restricted role is configured through the same variable for the negative case below.
+        unsafe {
+            std::env::set_var(RESTRICTED_ENV, DB);
+        }
+
+        let broker = Broker::new(vec![EndpointConfig {
+            name: "crm".into(),
+            url: format!("http://{address}/crm"),
+            method: "POST".into(),
+            timeout: Duration::from_secs(1),
+            max_request_bytes: 4096,
+            max_response_bytes: 4096,
+            secret_header: None,
+            resolved: vec![address],
+            allow_loopback: true,
+            allow_private_networks: false,
+            circuit_breaker: None,
+            oauth: None,
+            query: None,
+        }])
+        .unwrap();
+        let server = listen_with_infrastructure(
+            facts.clone(),
+            IdWire::SafeNumber,
+            "127.0.0.1:0".parse().unwrap(),
+            DB.into(),
+            Some(ReadExtensions { lang, dir: format!("{FIXTURES}/job-retry").into() }),
+            ServerOptions::default(),
+            false,
+            auth.clone(),
+            Some(DeploymentFence::new(schema.clone(), digest.clone()).unwrap()),
+            Some(Arc::new(broker)),
+            false,
+            Infrastructure::default(),
+        )
+        .await
+        .unwrap();
+        let addr = server.address;
+        let enqueue = |key: String| {
+            let fp = fp.clone();
+            async move {
+                let queued = post(addr, "/jobs/enqueue", &fp, json!({"operation":"callout","input":{},"key":key,"delayMs":0})).await;
+                queued["run"]["id"].as_str().unwrap_or_else(|| panic!("{queued}")).to_owned()
+            }
+        };
+
+        // A. The first call stalls past the timeout: UNKNOWN, FAILED, never resent.
+        let id = enqueue(format!("settle-applied-{lang:?}")).await;
+        let status = settled(addr, &fp, &id).await;
+        assert_eq!(
+            (status["run"]["state"].as_str(), status["run"]["error"].as_str()),
+            (Some("FAILED"), Some("WIRE.EFFECT_UNKNOWN")),
+            "{lang:?}: {status}"
+        );
+        let listed = effects(&config_path, Effects::List { run: Some(id.clone()), limit: 50 }).await.unwrap();
+        let rows = listed["effects"].as_array().unwrap();
+        assert_eq!(rows.len(), 1, "{listed}");
+        let key = rows[0]["effectKey"].as_str().unwrap().to_owned();
+        assert!(key.starts_with("http.crm:"), "{key}");
+        assert_eq!(
+            (rows[0]["state"].as_str(), rows[0]["settleable"].as_bool(), rows[0]["endpoint"].as_str()),
+            (Some("UNKNOWN"), Some(true), Some("crm")),
+            "{listed}"
+        );
+        assert!(!listed.to_string().contains("business"), "the list carries no payload");
+        assert_eq!(retry(&config_path, &id).await.unwrap_err()["code"], "WIRE.EFFECT_UNKNOWN");
+        let original_key = provider.seen.lock().unwrap().iter().find(|s| s.method == "POST").and_then(|s| s.idempotency_key.clone()).unwrap();
+        assert_eq!(original_key, sh_digest(&format!("aip-effect:crm:{id}:{key}")), "the provider key is derivable from run and effect key");
+        let posts_before = provider.seen.lock().unwrap().iter().filter(|s| s.method == "POST").count();
+        assert_eq!(posts_before, 1);
+
+        // B. Refusals change nothing.
+        let unresolved = || async {
+            db.query_one(
+                &format!("SELECT count(*) FROM {schema}.aip_effects WHERE state='UNKNOWN' AND result IS NULL AND run_id=$1::text::uuid"),
+                &[&id],
+            )
+            .await
+            .unwrap()
+            .get::<_, i64>(0)
+        };
+        let ledger_before: i64 = match db.query_one(&format!("SELECT count(*) FROM {infra}.aip_effect_settlements"), &[]).await {
+            Ok(row) => row.get(0),
+            Err(_) => 0,
+        };
+        let refusals: Vec<(&str, SettleEffect, &str)> = vec![
+            ("no reason", settle_args(&id, &key, Some("applied"), None), "BAD_EFFECT_SETTLEMENT"),
+            (
+                "blank operator",
+                SettleEffect { operator: "  ".into(), status: Some(200), ..settle_args(&id, &key, Some("applied"), Some("seen in dashboard")) },
+                "BAD_EFFECT_SETTLEMENT",
+            ),
+            ("applied without a status", settle_args(&id, &key, Some("applied"), Some("seen in dashboard")), "BAD_EFFECT_SETTLEMENT"),
+            (
+                "not-applied with a receipt",
+                SettleEffect { status: Some(200), ..settle_args(&id, &key, Some("not-applied"), Some("never arrived")) },
+                "BAD_EFFECT_SETTLEMENT",
+            ),
+            ("unknown outcome word", settle_args(&id, &key, Some("maybe"), Some("x")), "BAD_EFFECT_SETTLEMENT"),
+            ("neither outcome nor lookup", settle_args(&id, &key, None, Some("x")), "BAD_EFFECT_SETTLEMENT"),
+            ("both outcome and lookup", SettleEffect { lookup: true, ..settle_args(&id, &key, Some("applied"), Some("x")) }, "BAD_EFFECT_SETTLEMENT"),
+            ("bad run id", SettleEffect { status: Some(200), ..settle_args("nope", &key, Some("applied"), Some("x")) }, "BAD_JOB_ID"),
+            (
+                "other run",
+                SettleEffect { status: Some(200), ..settle_args("00000000-0000-4000-8000-000000000000", &key, Some("applied"), Some("x")) },
+                "JOB_NOT_FOUND",
+            ),
+            (
+                "other key",
+                SettleEffect { status: Some(200), ..settle_args(&id, "http.crm:nonexistent", Some("applied"), Some("x")) },
+                "EFFECT_NOT_FOUND",
+            ),
+            (
+                "a data effect key",
+                SettleEffect { status: Some(200), ..settle_args(&id, "apply.Order:abc", Some("applied"), Some("x")) },
+                "EFFECT_NOT_SETTLEABLE",
+            ),
+        ];
+        for (label, args, code) in refusals {
+            let refused = effects(&config_path, Effects::Settle(args)).await.unwrap_err();
+            assert_eq!(refused["code"], code, "{lang:?} {label}: {refused}");
+            let rows: i64 = db.query_one(&format!("SELECT count(*) FROM {infra}.aip_effect_settlements"), &[]).await.map(|r| r.get(0)).unwrap_or(0);
+            assert_eq!(rows, ledger_before, "{label} left a ledger row");
+        }
+        assert_eq!(unresolved().await, 1);
+
+        // C. Authority: a role that cannot write the ledger cannot settle. Nothing changes.
+        db.batch_execute(&format!(
+            "DROP ROLE IF EXISTS {role}; CREATE ROLE {role} LOGIN; GRANT USAGE ON SCHEMA {schema} TO {role}; GRANT SELECT,UPDATE ON {schema}.aip_effects,{schema}.aip_jobs TO {role}; \
+             GRANT USAGE ON SCHEMA {infra} TO {role}; GRANT SELECT ON {infra}.aip_effect_settlements TO {role}"
+        ))
+        .await
+        .unwrap();
+        unsafe {
+            std::env::set_var(RESTRICTED_ENV, DB.replace("user=runner", &format!("user={role}")));
+        }
+        let denied = effects(
+            &config_path,
+            Effects::Settle(SettleEffect { status: Some(200), ..settle_args(&id, &key, Some("applied"), Some("seen in dashboard")) }),
+        )
+        .await
+        .unwrap_err();
+        assert!(["EFFECTS_FAILED", "EFFECTS_UNAVAILABLE"].contains(&denied["code"].as_str().unwrap()), "{denied}");
+        assert_eq!(unresolved().await, 1, "a role without ledger privileges leaves the effect unresolved");
+        unsafe {
+            std::env::set_var(RESTRICTED_ENV, DB);
+        }
+        db.batch_execute(&format!("REVOKE ALL ON {schema}.aip_effects,{schema}.aip_jobs FROM {role}; REVOKE ALL ON SCHEMA {schema} FROM {role}; REVOKE ALL ON SCHEMA {infra} FROM {role}; REVOKE ALL ON {infra}.aip_effect_settlements FROM {role}; DROP ROLE {role}")).await.unwrap();
+
+        // D. Applied: the operator supplies the provider's receipt. Nothing is sent.
+        let applied = effects(
+            &config_path,
+            Effects::Settle(SettleEffect {
+                status: Some(200),
+                body: Some("{\"id\":\"ch_dashboard\"}".into()),
+                ..settle_args(&id, &key, Some("applied"), Some("charge ch_dashboard visible in the provider dashboard"))
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!((applied["outcome"].as_str(), applied["priorState"].as_str()), (Some("APPLIED"), Some("UNKNOWN")), "{applied}");
+        assert_eq!(provider.seen.lock().unwrap().iter().filter(|s| s.method == "POST").count(), posts_before, "settling sends nothing");
+        let again =
+            effects(&config_path, Effects::Settle(SettleEffect { status: Some(200), ..settle_args(&id, &key, Some("applied"), Some("again")) }))
+                .await
+                .unwrap_err();
+        assert_eq!(again["code"], "EFFECT_NOT_UNRESOLVED", "a settled effect cannot be settled twice: {again}");
+        let history = effects(&config_path, Effects::History { run: Some(id.clone()), limit: 10 }).await.unwrap();
+        let entry = &history["settlements"][0];
+        assert_eq!(entry["operator"], "ops-alice");
+        assert_eq!((entry["outcome"].as_str(), entry["priorState"].as_str()), (Some("APPLIED"), Some("UNKNOWN")));
+        assert_eq!(entry["receipt"], json!({"status":200,"body":{"id":"ch_dashboard"},"retryAfterSeconds":null}));
+        assert_eq!(history["settlements"].as_array().unwrap().len(), 1);
+        let update = db.execute(&format!("UPDATE {infra}.aip_effect_settlements SET reason='x'"), &[]).await;
+        let delete = db.execute(&format!("DELETE FROM {infra}.aip_effect_settlements"), &[]).await;
+        assert!(update.is_err() && delete.is_err(), "the ledger is append-only");
+        let listed = effects(&config_path, Effects::List { run: Some(id.clone()), limit: 50 }).await.unwrap();
+        assert!(listed["effects"].as_array().unwrap().is_empty(), "{listed}");
+
+        // E. Redrive is the operator's explicit second step; the first call replays the receipt, the second goes out once.
+        provider.post_mode.store(1, Ordering::SeqCst);
+        assert_eq!(retry(&config_path, &id).await.unwrap()["state"], "QUEUED");
+        let status = settled(addr, &fp, &id).await;
+        assert_eq!(status["run"]["state"], "SUCCEEDED", "{lang:?}: {status}");
+        let result = post(addr, "/jobs/result", &fp, json!({"id":id})).await;
+        assert_eq!(result["output"], json!({"first":200,"second":"sent","replayed":200}), "{lang:?}: {result}");
+        let posts: Vec<Seen> = provider.seen.lock().unwrap().iter().filter(|s| s.method == "POST").cloned().collect();
+        assert_eq!(posts.len(), posts_before + 1, "{lang:?}: only the never-attempted second call went out: {posts:?}");
+        assert!(posts.iter().skip(1).all(|p| p.idempotency_key.as_deref() != Some(original_key.as_str())), "the applied effect was not resent");
+
+        // F. Not applied: the retry resends the same call under the same provider idempotency key.
+        provider.post_mode.store(0, Ordering::SeqCst);
+        let id2 = enqueue(format!("settle-not-applied-{lang:?}")).await;
+        assert_eq!(settled(addr, &fp, &id2).await["run"]["error"], "WIRE.EFFECT_UNKNOWN");
+        let key2 = effects(&config_path, Effects::List { run: Some(id2.clone()), limit: 5 }).await.unwrap()["effects"][0]["effectKey"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let stalled_key = sh_digest(&format!("aip-effect:crm:{id2}:{key2}"));
+        let not_applied =
+            effects(&config_path, Effects::Settle(settle_args(&id2, &key2, Some("not-applied"), Some("provider confirms no record of the request"))))
+                .await
+                .unwrap();
+        assert_eq!(not_applied["outcome"], "NOT_APPLIED");
+        provider.post_mode.store(1, Ordering::SeqCst);
+        let before = provider.seen.lock().unwrap().iter().filter(|s| s.method == "POST").count();
+        assert_eq!(retry(&config_path, &id2).await.unwrap()["state"], "QUEUED");
+        assert_eq!(settled(addr, &fp, &id2).await["run"]["state"], "SUCCEEDED");
+        let resent: Vec<Seen> = provider.seen.lock().unwrap().iter().filter(|s| s.method == "POST").skip(before).cloned().collect();
+        assert_eq!(resent.len(), 2, "{lang:?}: the not-applied call and the second call: {resent:?}");
+        assert_eq!(resent[0].idempotency_key.as_deref(), Some(stalled_key.as_str()), "{lang:?}: same provider idempotency key on the resend");
+
+        // G. Provider status lookup: conclusive answers settle, inconclusive ones refuse.
+        provider.post_mode.store(0, Ordering::SeqCst);
+        let id3 = enqueue(format!("settle-lookup-{lang:?}")).await;
+        assert_eq!(settled(addr, &fp, &id3).await["run"]["error"], "WIRE.EFFECT_UNKNOWN");
+        let key3 = effects(&config_path, Effects::List { run: Some(id3.clone()), limit: 5 }).await.unwrap()["effects"][0]["effectKey"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let lookup_args = SettleEffect { lookup: true, ..settle_args(&id3, &key3, None, None) };
+        *provider.lookup.lock().unwrap() = (200, json!({"state":"pending"}));
+        let inconclusive = effects(&config_path, Effects::Settle(lookup_args.clone())).await.unwrap_err();
+        assert_eq!(inconclusive["code"], "LOOKUP_INCONCLUSIVE", "{inconclusive}");
+        *provider.lookup.lock().unwrap() = (500, json!({}));
+        assert_eq!(effects(&config_path, Effects::Settle(lookup_args.clone())).await.unwrap_err()["code"], "LOOKUP_INCONCLUSIVE");
+        let still: i64 = db
+            .query_one(&format!("SELECT count(*) FROM {schema}.aip_effects WHERE state='UNKNOWN' AND run_id=$1::text::uuid"), &[&id3])
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(still, 1, "an inconclusive lookup changes nothing");
+        let asked: Vec<Seen> = provider.seen.lock().unwrap().iter().filter(|s| s.method == "GET").cloned().collect();
+        let expected_key = sh_digest(&format!("aip-effect:crm:{id3}:{key3}"));
+        assert!(asked.iter().all(|s| s.path.contains(&format!("key={expected_key}"))), "{asked:?}: the lookup names the exact provider request");
+        *provider.lookup.lock().unwrap() = (200, json!({"state":"captured","id":"ch_found"}));
+        let found = effects(&config_path, Effects::Settle(lookup_args.clone())).await.unwrap();
+        assert_eq!(found["outcome"], "APPLIED", "{found}");
+        let entry = &effects(&config_path, Effects::History { run: Some(id3.clone()), limit: 5 }).await.unwrap()["settlements"][0];
+        assert_eq!(entry["evidence"]["lookup"]["endpoint"], "crm.status");
+        assert_eq!(entry["evidence"]["lookup"]["status"], 200);
+        assert_eq!(entry["receipt"]["body"]["id"], "ch_found");
+        let no_declaration =
+            effects(&config_path, Effects::Settle(SettleEffect { lookup: true, ..settle_args(&id3, "http.other:x", None, None) })).await.unwrap_err();
+        assert_eq!(no_declaration["code"], "LOOKUP_NOT_DECLARED", "{no_declaration}");
+
+        // H. A job that is not FAILED has no settleable effect.
+        db.execute(&format!("UPDATE {schema}.aip_jobs SET state='RUNNING' WHERE id=$1::text::uuid"), &[&id2]).await.unwrap();
+        db.execute(
+            &format!("INSERT INTO {schema}.aip_effects(run_id,effect_key,request_digest,state) VALUES($1::text::uuid,'http.crm:live','d','UNKNOWN')"),
+            &[&id2],
+        )
+        .await
+        .unwrap();
+        let refused = effects(
+            &config_path,
+            Effects::Settle(SettleEffect { status: Some(200), ..settle_args(&id2, "http.crm:live", Some("applied"), Some("x")) }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(refused["code"], "JOB_NOT_FAILED", "{refused}");
+        db.execute(&format!("DELETE FROM {schema}.aip_effects WHERE effect_key='http.crm:live'"), &[]).await.unwrap();
+        db.execute(&format!("UPDATE {schema}.aip_jobs SET state='SUCCEEDED' WHERE id=$1::text::uuid"), &[&id2]).await.unwrap();
+
+        server.shutdown().await.unwrap();
+        provider_task.abort();
+        let _ = provider_task.await;
+    }
+}

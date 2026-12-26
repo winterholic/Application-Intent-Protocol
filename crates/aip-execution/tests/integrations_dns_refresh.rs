@@ -75,7 +75,8 @@ fn serve(listener: TcpListener, who: &'static str) -> Provider {
                     buffer.extend_from_slice(&chunk[..read]);
                     if let Some(end) = buffer.windows(4).position(|w| w == b"\r\n\r\n") {
                         let head = String::from_utf8_lossy(&buffer[..end]).to_ascii_lowercase();
-                        let length = head.lines().find_map(|l| l.strip_prefix("content-length:")).and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(0);
+                        let length =
+                            head.lines().find_map(|l| l.strip_prefix("content-length:")).and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(0);
                         if buffer.len() >= end + 4 + length {
                             break;
                         }
@@ -87,7 +88,8 @@ fn serve(listener: TcpListener, who: &'static str) -> Provider {
                 }
                 let body = format!("{{\"who\":\"{who}\"}}");
                 let _ = stream.write_all(
-                    format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}", body.len()).as_bytes(),
+                    format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}", body.len())
+                        .as_bytes(),
                 );
             });
         }

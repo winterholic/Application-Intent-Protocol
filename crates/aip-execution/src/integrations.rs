@@ -1080,6 +1080,12 @@ fn parse_token_response(body: &Value) -> Result<(HeaderValue, Duration), Error> 
 /// Maximum raw provider-key length, checked before any outbound request.
 pub const MAX_EFFECT_KEY_BYTES: usize = 512;
 
+/// The `Idempotency-Key` header value a provider received for `key` on `endpoint`, so an operator or a provider status
+/// lookup can name exactly that request.
+pub fn provider_idempotency_key(endpoint: &str, key: &str) -> String {
+    effect_key(endpoint, key)
+}
+
 fn effect_key(endpoint: &str, key: &str) -> String {
     let digest = Sha256::digest(format!("aip-effect:{endpoint}:{key}").as_bytes());
     digest.iter().map(|byte| format!("{byte:02x}")).collect()

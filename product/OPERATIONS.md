@@ -281,7 +281,17 @@ aip service jobs --config service.json retry --id 7f3c...
 - `retry`는 새 job을 만들지 않고 **같은 run**을 `QUEUED`로 되돌린다. id·key·owner·effect journal을 유지하므로 이미 기록된 파일·이벤트·메시지·HTTP·데이터 전이는 반복하지 않고 재생한다. 시도 횟수는 0부터 다시 세고 run 기한은 run에 기록된 시도 횟수로 다시 계산한다. lease epoch는 계속 증가하므로 이전 시도의 worker는 결과를 기록하지 못한다.
 - 실행할 때 principal 활성·배포 fence·`allow`를 다시 검사한다. 비활성화한 주체의 job은 재처리해도 다시 실패한다.
 - 관리 HTTP의 연결 단계에서 실패한 호출은 `WIRE.DELIVERY_FAILED`로 거부하며 해당 PENDING intent를 제거한다. redirect·자동 retry·환경 proxy를 끈 단일 요청에서 connect 오류만 이렇게 분류한다. 공급자가 요청을 받은 뒤 응답이 끊기거나 응답 본문을 읽다 실패한 경우는 UNKNOWN을 유지한다. 복구 뒤 같은 run을 재처리하면 기존 효과 key를 사용하며 성공 기록은 재생한다.
-- 거부하는 경우는 네 가지다. `FAILED`가 아니면 `JOB_NOT_FAILED`, 결과 보존 기간(24시간)이 지나 입력이 지워졌으면 `JOB_EXPIRED`, 다른 배포에서 수락했으면 `WIRE.DEPLOYMENT_CHANGED`, 결과를 모르는 외부 효과가 있으면 `WIRE.EFFECT_UNKNOWN`이다. 마지막 경우는 provider에서 실제 결과를 확인한 뒤 새 job으로 처리한다. 미확정 효과를 운영자가 확정하는 명령은 아직 없다.
+- 거부하는 경우는 네 가지다. `FAILED`가 아니면 `JOB_NOT_FAILED`, 결과 보존 기간(24시간)이 지나 입력이 지워졌으면 `JOB_EXPIRED`, 다른 배포에서 수락했으면 `WIRE.DEPLOYMENT_CHANGED`, 결과를 모르는 외부 효과가 있으면 `WIRE.EFFECT_UNKNOWN`이다. 마지막 경우는 provider에서 실제 결과를 확인한 뒤 아래 `effects settle`로 확정하고 `retry`를 다시 실행하거나, 새 job으로 처리한다.
+
+**미확정 외부 효과 정산(JOB-07).** `aip service jobs effects`는 결과를 모르는 외부 HTTP effect(`UNKNOWN`, 또는 worker가 죽어 남은 `PENDING`)를 감사 가능하게 확정하는 유일한 경로다. 아무것도 다시 보내지 않으며, 확정한 뒤 `jobs retry`를 운영자가 따로 실행해야 job이 이어진다.
+
+- `effects list [--run <id>]`: FAILED run의 미확정 effect(run id, effect key, 상태, operation, 정산 가능 여부)를 보여 준다. 입력·출력·owner는 출력하지 않는다.
+- `effects settle --run <id> --key <effect key> --operator <이름> --outcome applied --status 200 [--body '<json>'] --reason '<근거>'`: provider가 처리했다. 이 status·body가 job에 그대로 재생되는 호출 결과가 된다(`{"status","body","retryAfterSeconds":null}`).
+- `effects settle ... --outcome not-applied --reason '<근거>'`: provider에 기록이 없다. 다음 `jobs retry`가 같은 호출을 같은 provider idempotency key(`Idempotency-Key`는 `sha256("aip-effect:<endpoint>:<run id>:<effect key>")`)로 다시 보낸다.
+- `effects settle ... --lookup`: effect가 속한 integration이 `status_lookup`을 선언했을 때만 쓴다(`endpoint`는 같은 설정의 GET query integration, `key_param`은 그 endpoint의 query 파라미터, `applied_statuses`·`applied_json_pointer`·`applied_values`·`not_applied_statuses`는 응답 해석 규칙). 서버는 위 idempotency key로 조회하고, 응답이 한쪽으로 확정될 때만 정산한다(규칙이 겹치거나 provider가 아직 처리 중이면 `LOOKUP_INCONCLUSIVE`로 거부하고 아무것도 바꾸지 않는다). 조회 응답이 영수증이 되므로 조회 endpoint는 원래 호출과 같은 결과 형태를 돌려주는 것이 좋다. 서버가 스스로 조회하거나 조회 때문에 재전송하는 일은 없다.
+- `effects history [--run <id>]`: append-only 정산 기록(operator, 근거, 이전 상태, 영수증, 조회 증거)을 최신순으로 보여 준다.
+
+권한: 정산은 `migrate_database_url_env` 역할(없으면 `database_url_env`)로만 실행하며 그 역할만 정산 기록(`aip_effect_settlements`, infrastructure schema, `aip service provision`이 만든다)에 쓸 수 있다. `--operator`는 호출자가 주장하는 이름이고 인증된 신원이 아니라 DB 역할이 권한 근거다. 같은 transaction에서 job 행과 effect 행을 잠그고 상태 조건(`FAILED` job, `PENDING`/`UNKNOWN`이며 결과가 없는 effect, `http.<name>:` key)을 다시 확인한 뒤 journal 변경과 정산 기록을 함께 커밋한다. 이미 정산했거나 미확정이 아닌 effect, FAILED가 아닌 job, 데이터 effect는 거부한다(`EFFECT_NOT_UNRESOLVED`, `JOB_NOT_FAILED`, `EFFECT_NOT_SETTLEABLE`). 현재 PostgreSQL 배포만 지원한다. MySQL 배포의 상태는 `plan-docs/backend-capability/job07-effect-settlement-impl-2026-12-26-claude.md`를 따른다.
 - 재처리는 owner의 active job 상한(100)을 다시 검사하지 않는다. 대량 재처리는 운영자가 나눠서 실행한다.
 
 ## TLS reverse proxy 검증
