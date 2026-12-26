@@ -21,14 +21,16 @@ fn target_access_allow_is_optional_and_only_changes_opted_in_delete_facts() {
     let old = execution(BASE);
     let opted = execution(&BASE.replace("bulk maxRows 1", "bulk maxRows 1; targetAccess allow"));
     assert_eq!(old["resources"]["Note"]["exposeApply"]["remove"].get("targetAccess"), None);
-    assert_eq!(old["resources"]["Note"]["exposeApply"]["remove"], serde_json::json!({
-        "target": ["id"], "bulkMaxRows": 1, "sameScope": null, "internal": false
-    }));
+    assert_eq!(
+        old["resources"]["Note"]["exposeApply"]["remove"],
+        serde_json::json!({
+            "target": ["id"], "bulkMaxRows": 1, "sameScope": null, "internal": false
+        })
+    );
     assert_eq!(opted["resources"]["Note"]["exposeApply"]["remove"]["targetAccess"], "allow");
 
     let mut normalized = opted;
-    normalized["resources"]["Note"]["exposeApply"]["remove"]
-        .as_object_mut().unwrap().remove("targetAccess");
+    normalized["resources"]["Note"]["exposeApply"]["remove"].as_object_mut().unwrap().remove("targetAccess");
     assert_eq!(normalized, old, "the optional key is the sole facts delta");
 }
 

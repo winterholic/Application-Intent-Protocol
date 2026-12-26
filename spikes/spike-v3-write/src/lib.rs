@@ -669,7 +669,8 @@ async fn judge(
         if clock.get::<_, bool>(1) {
             now_used = clock.get::<_, String>(0);
             let locked: Vec<EntityId> = rows.iter().map(|row| row.get(0)).collect();
-            let (again, again_params) = judge_query(facts, res, tr, target, bulk, scope, caller.actor_id, &now_used, false, target_access_allow, knobs, input)?;
+            let (again, again_params) =
+                judge_query(facts, res, tr, target, bulk, scope, caller.actor_id, &now_used, false, target_access_allow, knobs, input)?;
             let refreshed = typed_query(tx, again.as_str(), &again_params).await.map_err(|e| db_err("대상 재판정", e))?;
             let refreshed_ids: Vec<EntityId> = refreshed.iter().map(|row| row.get(0)).collect();
             ensure_rejudged_targets_locked(&locked, &refreshed_ids)?;
@@ -2142,7 +2143,20 @@ async fn execute_prepared_apply(
 ) -> Result<Applied, Reject> {
     let PreparedApply { res, tr, ex, input, target_access_allow } = prepared;
     let (res, tr) = (*res, *tr);
-    let j = judge(tx, facts, res, tr, target, ex["bulkMaxRows"].as_i64().unwrap_or(1), &ex["sameScope"], caller, *target_access_allow, knobs, Some(input)).await?;
+    let j = judge(
+        tx,
+        facts,
+        res,
+        tr,
+        target,
+        ex["bulkMaxRows"].as_i64().unwrap_or(1),
+        &ex["sameScope"],
+        caller,
+        *target_access_allow,
+        knobs,
+        Some(input),
+    )
+    .await?;
     let decided = Caller { actor_id: caller.actor_id, now: j.now.clone() };
     ensure_refs_readable(tx, facts, res, &input.values, &decided, knobs, |_, _| "").await?;
     let effect_targets = effect_targets_at_transition_start(tx, facts, res, tr, &j.change, &decided, knobs).await?;
@@ -3330,7 +3344,10 @@ mod keyed_target_access_tests {
         )
         .unwrap()
         .0;
-        assert!(legacy_query.contains("WHERE t.id = ANY($2::text::bigint[]) AND FALSE ORDER BY t.id"), "omitting the opt-in keeps rowRead semantics: {legacy_query}");
+        assert!(
+            legacy_query.contains("WHERE t.id = ANY($2::text::bigint[]) AND FALSE ORDER BY t.id"),
+            "omitting the opt-in keeps rowRead semantics: {legacy_query}"
+        );
     }
 
     #[test]
