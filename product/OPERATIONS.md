@@ -43,7 +43,7 @@ Durable job이나 서버 확장이 필요한 경우에만 선택적으로 `worke
 }
 ```
 
-`secret_header_env.env`는 서비스 process environment에서 명시적으로 읽는다. 서비스는 `.env`를 자동 로드하지 않는다. endpoint는 startup에서 DNS 검증·고정하고 설정 불일치는 generic `INTEGRATION_CONFIG` 오류로 보고한다. secret이나 URL은 startup 오류에 기록하지 않는다.
+`secret_header_env.env`는 서비스 process environment에서 명시적으로 읽는다. 서비스는 `.env`를 자동 로드하지 않는다. endpoint는 startup에서 DNS 검증·고정하고 `dns_refresh_seconds`(기본 300초)마다 재조회해 같은 규칙으로 다시 검증하며(규칙을 어긴 답은 버리고 이전 주소를 유지), 설정 불일치는 generic `INTEGRATION_CONFIG` 오류로 보고한다. secret이나 URL은 startup 오류에 기록하지 않는다.
 
 운영 환경에서는 마이그레이션 역할과 서버 실행 역할을 나눈다. `migrate_database_url_env`를 추가하고 `aip service provision`으로 인프라 테이블을 미리 만든다. 서버 역할에 줄 권한은 [DB 역할 분리와 최소 권한](DATABASE-ROLES.md)에 있다. 생략하면 역할 하나가 둘 다 맡으며 그 역할은 앱 schema의 소유자다.
 

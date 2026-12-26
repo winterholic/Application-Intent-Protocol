@@ -553,6 +553,14 @@ pub struct IntegrationConfig {
     /// A query parameter the server adds to every request, for example an API key. Its value comes from the environment.
     #[serde(default)]
     pub secret_query_env: Option<SecretHeaderEnv>,
+    /// Seconds between re-resolutions of the endpoint's DNS name (and its OAuth token endpoint). Every new answer is vetted
+    /// exactly like the startup answer, and a rejected or failed answer keeps the last vetted addresses. 0 disables the
+    /// refresh (addresses stay as resolved at startup). Not part of the integration fingerprint.
+    #[serde(default = "default_dns_refresh_seconds")]
+    pub dns_refresh_seconds: u64,
+}
+fn default_dns_refresh_seconds() -> u64 {
+    300
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -807,6 +815,9 @@ fn integration_shape_problem(item: &IntegrationConfig) -> Option<String> {
     if item.max_response_bytes == 0 || item.max_response_bytes > max_body {
         return Some(format!("'{name}': max_response_bytes는 1~{max_body}이어야 함(받은 값 {})", item.max_response_bytes));
     }
+    if item.dns_refresh_seconds > 86_400 {
+        return Some(format!("'{name}': dns_refresh_seconds는 0(끔) 또는 1~86400이어야 함(받은 값 {})", item.dns_refresh_seconds));
+    }
     if item.secret_header_env.as_ref().is_some_and(|secret| !valid_env_name(&secret.env)) {
         return Some(format!("'{name}': secret_header_env.env는 대문자·숫자·'_'로 된 환경 변수 이름이어야 함"));
     }
@@ -981,7 +992,13 @@ async fn build_broker_with_webhooks(
     let broker = broker.with_webhooks(senders).map_err(|_| {
         error("WEBHOOK_CONFIG", "발신 webhook 설정 검증 실패: name은 외부 연동과 겹치지 않는 1~128자, 서명 secret은 16바이트 이상, timeout_ms는 1~30000, max_request_bytes는 1~1048576이어야 함")
     })?;
-    Ok(Some(Arc::new(broker)))
+    let broker = Arc::new(broker);
+    // One periodic re-resolution per hostname endpoint. The system resolver's answers pass the same vetting as startup.
+    let resolver: Arc<dyn aip_execution::integrations::Resolver> = Arc::new(aip_execution::integrations::SystemResolver);
+    for config in configs.iter().filter(|config| config.dns_refresh_seconds > 0) {
+        broker.start_dns_refresh(&config.name, std::time::Duration::from_secs(config.dns_refresh_seconds), resolver.clone());
+    }
+    Ok(Some(broker))
 }
 
 fn webhook_sender(config: &OutboundWebhookConfig) -> Result<aip_execution::integrations::WebhookSenderConfig, Value> {
@@ -2559,7 +2576,14 @@ mod managed_config_tests {
             oauth2: None,
             query_params: Vec::new(),
             secret_query_env: None,
+            dns_refresh_seconds: 300,
         };
+        let mut slow_refresh = item("crm", 1000);
+        slow_refresh.dns_refresh_seconds = 86_401;
+        assert!(validate_integrations_shape(&[slow_refresh]).unwrap_err()["message"].as_str().unwrap().contains("dns_refresh_seconds"));
+        let mut disabled = item("crm", 1000);
+        disabled.dns_refresh_seconds = 0;
+        assert!(validate_integrations_shape(&[disabled]).is_ok());
         let error = validate_integrations_shape(&[item("crm", 90_000)]).unwrap_err();
         let message = error["message"].as_str().expect("message");
         assert!(message.contains("'crm'") && message.contains("timeout_ms") && message.contains("90000"), "{message}");

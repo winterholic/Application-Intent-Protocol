@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 pub const MAX_BODY_BYTES: usize = 1024 * 1024;
 pub const MAX_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_RETRY_AFTER_SECONDS: u64 = 3600;
-const BROKER_ABI: &str = "aip-http-broker-v1";
+// v2: the fingerprint names hosts, not the addresses they currently resolve to (periodic DNS refresh changes those).
+const BROKER_ABI: &str = "aip-http-broker-v2";
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
@@ -102,7 +103,7 @@ impl std::fmt::Debug for OAuthConfig {
 struct OAuthClient {
     config: OAuthConfig,
     token_url: Url,
-    client: Client,
+    client: Mutex<Pinned>,
     cached: Mutex<Option<Arc<CachedToken>>>,
     refresh: tokio::sync::Mutex<()>,
     timeout: Duration,
@@ -277,7 +278,10 @@ struct Endpoint {
     max_request_bytes: usize,
     max_response_bytes: usize,
     secret_header: Option<(HeaderName, HeaderValue)>,
-    client: Client,
+    /// The vetted address set this endpoint's connections are pinned to; DNS refresh swaps it as a whole.
+    pinned: Mutex<Pinned>,
+    allow_loopback: bool,
+    allow_private_networks: bool,
     breaker: Option<Breaker>,
     oauth: Option<OAuthClient>,
     query: Option<EndpointQuery>,
@@ -287,6 +291,64 @@ pub struct Broker {
     endpoints: HashMap<String, Endpoint>,
     fingerprint: String,
     webhooks: HashMap<String, WebhookSender>,
+    refresh_tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
+}
+
+impl Drop for Broker {
+    fn drop(&mut self) {
+        for task in self.refresh_tasks.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner()).drain(..) {
+            task.abort();
+        }
+    }
+}
+
+/// One vetted DNS answer set and the HTTP client pinned to it. Cloning the client keeps an in-flight call on the set it
+/// started with, even when a refresh swaps the endpoint's set meanwhile.
+struct Pinned {
+    client: Client,
+    addresses: Vec<SocketAddr>,
+    /// Last refresh result, for operators; the initial resolution counts as `Updated`.
+    last: DnsRefresh,
+}
+
+/// How the periodic re-resolution of a pinned endpoint ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DnsRefresh {
+    /// The answer set equals the pinned one.
+    Unchanged,
+    /// The new answer set passed the startup rules and replaced the pinned one for later calls.
+    Updated,
+    /// The resolver failed or timed out. The previously vetted set stays pinned.
+    Unavailable,
+    /// An answer broke the destination rules (private or loopback range without permission, too many or no addresses).
+    /// No part of the answer is used; the previously vetted set stays pinned.
+    Rejected,
+    /// The endpoint URL names an IP literal, so there is nothing to resolve.
+    NotApplicable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DnsRefreshReport {
+    pub endpoint: String,
+    /// `url` or `oauth2.token_url`.
+    pub target: &'static str,
+    pub outcome: DnsRefresh,
+}
+
+type ResolveFuture<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = std::io::Result<Vec<SocketAddr>>> + Send + 'a>>;
+
+/// Name resolution used for refreshes. The system resolver is the product default; tests and operators with a
+/// controlled resolver supply their own.
+pub trait Resolver: Send + Sync {
+    fn resolve<'a>(&'a self, host: &'a str, port: u16) -> ResolveFuture<'a>;
+}
+
+pub struct SystemResolver;
+
+impl Resolver for SystemResolver {
+    fn resolve<'a>(&'a self, host: &'a str, port: u16) -> ResolveFuture<'a> {
+        Box::pin(async move { Ok(tokio::net::lookup_host((host, port)).await?.take(MAX_RESOLVED_ADDRESSES + 1).collect()) })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -307,7 +369,7 @@ impl Broker {
                 return Err(Error::InvalidConfiguration);
             }
         }
-        Ok(Self { endpoints, fingerprint, webhooks: HashMap::new() })
+        Ok(Self { endpoints, fingerprint, webhooks: HashMap::new(), refresh_tasks: Mutex::new(Vec::new()) })
     }
 
     /// Stable digest of the effective server-side endpoint configuration.
@@ -438,6 +500,8 @@ impl Broker {
     /// The raw key is never sent or returned; it is scoped to the endpoint name.
     pub async fn call_with_key(&self, name: &str, input: &Value, key: Option<&str>) -> Result<IntegrationResponse, Error> {
         let endpoint = self.endpoints.get(name).ok_or(Error::UnknownEndpoint)?;
+        // The address set is chosen once per call; a refresh during the call affects only later calls.
+        let client = endpoint.pinned.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).client.clone();
         if key.is_some_and(|value| value.is_empty() || value.len() > MAX_EFFECT_KEY_BYTES || value.chars().any(char::is_control)) {
             return Err(Error::InvalidConfiguration);
         }
@@ -471,10 +535,9 @@ impl Broker {
                         pairs.append_pair(name, value);
                     }
                 }
-                endpoint.client.request(endpoint.method.clone(), url).timeout(endpoint.timeout)
+                client.request(endpoint.method.clone(), url).timeout(endpoint.timeout)
             }
-            None => endpoint
-                .client
+            None => client
                 .request(endpoint.method.clone(), endpoint.url.clone())
                 .timeout(endpoint.timeout)
                 .header(CONTENT_TYPE, "application/json")
@@ -512,7 +575,7 @@ impl Broker {
         let outcome = async {
             // pinned_client disables redirects, proxies and automatic retries. A connect-stage failure therefore
             // precedes the only outbound HTTP attempt; failures after connection stay uncertain.
-            let response = endpoint.client.execute(request).await.map_err(dispatch_error)?;
+            let response = client.execute(request).await.map_err(dispatch_error)?;
             let status = response.status();
             response_status = Some(status.as_u16());
             // Observe rejection as soon as headers arrive. A stalled or
@@ -537,6 +600,127 @@ impl Broker {
     }
 }
 
+fn sorted_distinct(mut addresses: Vec<SocketAddr>) -> Vec<SocketAddr> {
+    addresses.sort_unstable();
+    addresses.dedup();
+    addresses
+}
+
+/// Re-resolve one destination and swap its pinned set when the answer is new and passes the startup rules.
+/// Nothing is swapped on any failure: the last vetted set keeps serving, so a hostile or broken answer can only
+/// leave the destination as it was.
+async fn refresh_pin(
+    resolver: &dyn Resolver,
+    url: &Url,
+    pinned: &Mutex<Pinned>,
+    timeout: Duration,
+    allow_loopback: bool,
+    allow_private_networks: bool,
+) -> DnsRefresh {
+    let (Some(host), Some(port)) = (url.domain(), url.port_or_known_default()) else { return DnsRefresh::NotApplicable };
+    let answer = match tokio::time::timeout(DNS_TIMEOUT, resolver.resolve(host, port)).await {
+        Ok(Ok(answer)) => answer,
+        _ => return record(pinned, DnsRefresh::Unavailable),
+    };
+    let resolved = sorted_distinct(answer);
+    if resolved.is_empty() || resolved.len() > MAX_RESOLVED_ADDRESSES {
+        return record(pinned, DnsRefresh::Rejected);
+    }
+    // The same rules as startup: public addresses, or private/loopback only where this endpoint was allowed them.
+    if vet_destination(url.as_str(), &resolved, allow_loopback, allow_private_networks).is_err() {
+        return record(pinned, DnsRefresh::Rejected);
+    }
+    if pinned.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).addresses == resolved {
+        return record(pinned, DnsRefresh::Unchanged);
+    }
+    let Ok(client) = pinned_client(url, &resolved, timeout) else { return record(pinned, DnsRefresh::Unavailable) };
+    let mut state = pinned.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    *state = Pinned { client, addresses: resolved, last: DnsRefresh::Updated };
+    DnsRefresh::Updated
+}
+
+fn record(pinned: &Mutex<Pinned>, outcome: DnsRefresh) -> DnsRefresh {
+    pinned.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).last = outcome;
+    outcome
+}
+
+impl Broker {
+    /// Re-resolves every fixed endpoint (and its OAuth token endpoint) whose URL names a host, vetting each answer set
+    /// exactly like startup. An in-flight call keeps the set it started with; later calls use the new one.
+    pub async fn refresh_dns(&self, resolver: &dyn Resolver) -> Vec<DnsRefreshReport> {
+        let mut names: Vec<&String> = self.endpoints.keys().collect();
+        names.sort();
+        let mut reports = Vec::new();
+        for name in names {
+            reports.extend(self.refresh_endpoint_dns(name, resolver).await);
+        }
+        reports
+    }
+
+    /// As `refresh_dns`, for one endpoint. Empty for an unknown name.
+    pub async fn refresh_endpoint_dns(&self, name: &str, resolver: &dyn Resolver) -> Vec<DnsRefreshReport> {
+        let Some(endpoint) = self.endpoints.get(name) else { return Vec::new() };
+        let mut reports = vec![DnsRefreshReport {
+            endpoint: name.to_owned(),
+            target: "url",
+            outcome: refresh_pin(
+                resolver,
+                &endpoint.url,
+                &endpoint.pinned,
+                endpoint.timeout,
+                endpoint.allow_loopback,
+                endpoint.allow_private_networks,
+            )
+            .await,
+        }];
+        if let Some(oauth) = &endpoint.oauth {
+            reports.push(DnsRefreshReport {
+                endpoint: name.to_owned(),
+                target: "oauth2.token_url",
+                outcome: refresh_pin(
+                    resolver,
+                    &oauth.token_url,
+                    &oauth.client,
+                    endpoint.timeout,
+                    endpoint.allow_loopback,
+                    endpoint.allow_private_networks,
+                )
+                .await,
+            });
+        }
+        reports
+    }
+
+    /// The addresses currently pinned for an endpoint's API URL, sorted, and how the last refresh ended.
+    pub fn pinned_addresses(&self, name: &str) -> Option<(Vec<SocketAddr>, DnsRefresh)> {
+        let state = self.endpoints.get(name)?.pinned.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        Some((state.addresses.clone(), state.last))
+    }
+
+    /// Starts a background task that re-resolves one endpoint (and its token endpoint) every `interval` until the broker is
+    /// dropped. Returns false, starting nothing, for an unknown endpoint or one whose URLs are all IP literals. Call it from
+    /// inside a Tokio runtime.
+    pub fn start_dns_refresh(self: &Arc<Self>, name: &str, interval: Duration, resolver: Arc<dyn Resolver>) -> bool {
+        let Some(endpoint) = self.endpoints.get(name) else { return false };
+        if interval.is_zero() || (endpoint.url.domain().is_none() && endpoint.oauth.as_ref().is_none_or(|oauth| oauth.token_url.domain().is_none())) {
+            return false;
+        }
+        let (weak, name) = (Arc::downgrade(self), name.to_owned());
+        let task = tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(interval);
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            ticker.tick().await;
+            loop {
+                ticker.tick().await;
+                let Some(broker) = weak.upgrade() else { return };
+                let _ = broker.refresh_endpoint_dns(&name, resolver.as_ref()).await;
+            }
+        });
+        self.refresh_tasks.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(task);
+        true
+    }
+}
+
 // Building a request never dispatches it. Do not make a local builder
 // failure look like an ambiguous provider outcome or expose a secret URL.
 fn build_outbound_request(request: reqwest::RequestBuilder) -> Result<reqwest::Request, Error> {
@@ -552,8 +736,6 @@ fn dispatch_error(error: reqwest::Error) -> Error {
 fn fingerprint(configs: &[EndpointConfig]) -> Result<String, Error> {
     let mut entries = Vec::with_capacity(configs.len());
     for config in configs {
-        let mut resolved = config.resolved.iter().map(ToString::to_string).collect::<Vec<_>>();
-        resolved.sort();
         let secret = config.secret_header.as_ref().map(|(name, value)| {
             let digest = Sha256::digest(value.as_bytes());
             let encoded = digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
@@ -567,7 +749,6 @@ fn fingerprint(configs: &[EndpointConfig]) -> Result<String, Error> {
             "max_request_bytes": config.max_request_bytes,
             "max_response_bytes": config.max_response_bytes,
             "secret": secret,
-            "resolved": resolved,
             "allow_loopback": config.allow_loopback,
             "allow_private_networks": config.allow_private_networks,
             "query": config.query.as_ref().map(|query| {
@@ -581,10 +762,8 @@ fn fingerprint(configs: &[EndpointConfig]) -> Result<String, Error> {
             }),
             // The token identity decides whose account a call acts on, so it is part of the meaning.
             "oauth": config.oauth.as_ref().map(|oauth| {
-                let mut resolved = oauth.resolved.iter().map(ToString::to_string).collect::<Vec<_>>();
-                resolved.sort();
                 let secret = Sha256::digest(oauth.client_secret.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-                serde_json::json!({"token_url":oauth.token_url,"resolved":resolved,"client_id":oauth.client_id,"secret":secret,"scope":oauth.scope,"basic":oauth.basic_auth})
+                serde_json::json!({"token_url":oauth.token_url,"client_id":oauth.client_id,"secret":secret,"scope":oauth.scope,"basic":oauth.basic_auth})
             }),
         }));
     }
@@ -652,6 +831,7 @@ fn build_endpoint(config: EndpointConfig) -> Result<(String, Endpoint), Error> {
         })
         .transpose()?;
     let client = pinned_client(&url, &config.resolved, config.timeout)?;
+    let addresses = sorted_distinct(config.resolved.clone());
     let oauth = config
         .oauth
         .map(|oauth| {
@@ -666,7 +846,11 @@ fn build_endpoint(config: EndpointConfig) -> Result<(String, Endpoint), Error> {
             // The token endpoint passes the same destination rules as the API it authorizes.
             let token_url = vet_destination(&oauth.token_url, &oauth.resolved, config.allow_loopback, config.allow_private_networks)?;
             Ok(OAuthClient {
-                client: pinned_client(&token_url, &oauth.resolved, config.timeout)?,
+                client: Mutex::new(Pinned {
+                    client: pinned_client(&token_url, &oauth.resolved, config.timeout)?,
+                    addresses: sorted_distinct(oauth.resolved.clone()),
+                    last: DnsRefresh::Updated,
+                }),
                 token_url,
                 config: oauth,
                 cached: Mutex::new(None),
@@ -696,7 +880,9 @@ fn build_endpoint(config: EndpointConfig) -> Result<(String, Endpoint), Error> {
             max_request_bytes: config.max_request_bytes,
             max_response_bytes: config.max_response_bytes,
             secret_header,
-            client,
+            pinned: Mutex::new(Pinned { client, addresses, last: DnsRefresh::Updated }),
+            allow_loopback: config.allow_loopback,
+            allow_private_networks: config.allow_private_networks,
             breaker,
             oauth,
             query,
@@ -806,7 +992,8 @@ impl OAuthClient {
         if let Some(scope) = &self.config.scope {
             form.push(("scope", scope));
         }
-        let mut request = self.client.post(self.token_url.clone()).header(ACCEPT, "application/json");
+        let client = self.client.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).client.clone();
+        let mut request = client.post(self.token_url.clone()).header(ACCEPT, "application/json");
         if self.config.basic_auth {
             // RFC 6749 section 2.3.1: form-encode each credential before
             // joining them with the HTTP Basic separator.
@@ -1161,7 +1348,7 @@ mod breaker_tests {
                 basic_auth: true,
             },
             token_url: Url::parse("https://auth.example/token").unwrap(),
-            client: Client::new(),
+            client: Mutex::new(Pinned { client: Client::new(), addresses: Vec::new(), last: DnsRefresh::Updated }),
             cached: Mutex::new(None),
             refresh: tokio::sync::Mutex::new(()),
             timeout: Duration::from_secs(1),
