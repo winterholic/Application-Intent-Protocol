@@ -173,7 +173,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [x] **OPS-04 [P1] Rollback 및 복구 [DONE]** — 자동 역방향이 안전한 변경과 불가 변경, backup/restore 전략 구분. **수용:** 실DB 업그레이드·복원 drill, 데이터 손실·irreversible 경고.
 - [x] **OPS-05 [P1] 기존 DB 채택 [DONE]** — 공유 PK/UUID/외부 schema/제약/권한/인덱스 및 MySQL 기존 경로 재사용. **수용:** 원본 데이터 보존·drift/fence·충돌 탐지, 승인 없는 DDL 금지.
 - [ ] **OPS-06 [P1] TS/Python SDK 기능 동등성 [IN_PROGRESS]** — SDK-01/03과 연결; read/aggregate/create/bundle/compose/jobs/files/events/stream 지원표. **수용:** 동일 fixture·오류·응답·pending recovery 양 언어 parity.
-- [ ] **OPS-07 [P1] 관측·진단 [IN_PROGRESS]** — 기존 metrics/OTLP/audit/trace 확장, 외부 효과/worker/job correlation. **수용:** 실 trace 연결, cardinality/PII 제한, 장애 원인 추적.
+- [x] **OPS-07 [P1] 관측·진단 [DONE]** — 기존 metrics/OTLP/audit/trace 확장, 외부 효과/worker/job correlation. **수용:** 실 trace 연결, cardinality/PII 제한, 장애 원인 추적.
 - [x] **OPS-08 [P2] 운영 대시보드 및 SLO [DONE]** — 기존 지표 활용, 표준 대시보드/알림 샘플·runbook. **수용:** latency/error/queue/pool 등 재현 가능한 측정, 외부 도구 재사용.
 - [ ] **OPS-09 [P1] 장시간 부하·회복력 [IN_PROGRESS]** — 대표 혼합 workload와 동시성, 메모리·pool·worker·DB 부하, soak/fault injection. **수용:** 기준 대비 p50/p95/p99·throughput·자원·누수 결과; 목표는 측정 후 결정.
 - [ ] **OPS-10 [P2] 배포·플랫폼 [IN_PROGRESS]** — Linux/macOS 아키텍처/패키지/컨테이너 설치 검증, Windows 수요 검토. **수용:** fresh install, upgrade, sandbox·dependency matrix; 지원 정책 분리.
@@ -1715,4 +1715,8 @@ Original fixed business-unit denominator, same scenario conventional framework c
 
 [Supplemental independent native receipt](wbs-job02-job03-http05-native-acceptance-2026-12-26-dot.md#http-04-follow-up): exact current unchanged `egress_broker` original 7/7 including configured stream rate-limiter, missing limiter refusal and no-provider-hit negative. Earlier actual native stream 9/9 and hosted PostgreSQL operation_stream 21/21, destination policy and caps retained; no real provider or MySQL stream support claim. Existing literal acceptance met, no scope or release change.
 
-**76/126 DONE (60.32%), 46 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+### 2026-12-26 OPS-07 scoped managed trace and bounded metrics acceptance (DONE)
+
+[Independent executed trace/metrics evidence](ops07-managed-trace-acceptance-2026-12-26-dot.md): actual exact PostgreSQL managed worker OTLP 11/11 and MySQL native trace 1/1 on hosted fixture, owned mock collector and real store/worker effects, independent exact current original metrics module 11/11 including saturation/overflow, fixed labels and counters. Earlier actual local collector and HTTP/log/metric canary coverage distinct. Existing literal representative observability acceptance met; no production collector/SLA, full-current hosted run or release claim.
+
+**77/126 DONE (61.11%), 45 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
