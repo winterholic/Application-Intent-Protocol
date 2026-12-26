@@ -178,31 +178,9 @@ async fn connect(rt: &Runtime) -> Result<crate::pool::PooledConnection> {
 
 pub(crate) fn bundle(rt: &Runtime) -> Result<String> {
     let config = rt.extensions.as_ref().ok_or("WIRE.NOT_AVAILABLE")?;
-    let mut paths = std::fs::read_dir(&config.dir)
-        .map_err(db_error)?
-        .map(|entry| entry.map(|e| e.path()))
-        .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(db_error)?;
-    paths.sort();
-    let mut files = vec![];
-    let mut bytes = 0;
-    for path in paths {
-        if !path.extension().is_some_and(|e| e == "mjs" || e == "py") {
-            continue;
-        }
-        let path = path.canonicalize().map_err(db_error)?;
-        if !path.starts_with(&config.dir) {
-            return Err("WIRE.IMPLEMENTATION_CHANGED");
-        }
-        let content = std::fs::read(&path).map_err(db_error)?;
-        bytes += content.len();
-        if bytes > 32 << 20 {
-            return Err("WIRE.COST_EXCEEDED");
-        }
-        files.push(json!([path.file_name().and_then(|n| n.to_str()).ok_or("WIRE.BAD_CONFIGURATION")?, spike_v1_fixture::digest(&json!(content))]));
-    }
+    let files = crate::relational_jobs::extension_file_digests(&config.dir)?;
     Ok(spike_v1_fixture::digest(&json!([
-        "aip-managed-execution/1",
+        crate::relational_jobs::MANAGED_EXECUTION_SALT,
         format!("{:?}", config.lang),
         spike_v4_worker::worker_abi_digest(),
         files,

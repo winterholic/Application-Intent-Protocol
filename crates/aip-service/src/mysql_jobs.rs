@@ -466,34 +466,9 @@ impl MysqlJobs {
     }
 
     fn bundle(&self) -> Result<String> {
-        let mut paths = std::fs::read_dir(&self.workers.dir)
-            .map_err(db)?
-            .map(|entry| entry.map(|entry| entry.path()))
-            .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(db)?;
-        paths.sort();
-        let mut files = vec![];
-        let mut bytes = 0usize;
-        for path in paths {
-            if !path.extension().is_some_and(|ext| ext == "py" || ext == "mjs") {
-                continue;
-            }
-            let path = path.canonicalize().map_err(db)?;
-            if !path.starts_with(&self.workers.dir) {
-                return Err("WIRE.IMPLEMENTATION_CHANGED");
-            }
-            let content = std::fs::read(&path).map_err(db)?;
-            bytes = bytes.saturating_add(content.len());
-            if bytes > 32 << 20 {
-                return Err("WIRE.COST_EXCEEDED");
-            }
-            files.push(json!([
-                path.file_name().and_then(|name| name.to_str()).ok_or("WIRE.BAD_CONFIGURATION")?,
-                spike_v1_fixture::digest(&json!(content))
-            ]));
-        }
+        let files = spike_v6_transport::relational_jobs::extension_file_digests(&self.workers.dir)?;
         Ok(spike_v1_fixture::digest(&json!([
-            "aip-mysql-managed-execution/1",
+            "aip-mysql-managed-execution/2",
             format!("{:?}", self.workers.lang),
             spike_v4_worker::worker_abi_digest(),
             files,

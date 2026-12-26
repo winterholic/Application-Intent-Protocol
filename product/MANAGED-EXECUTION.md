@@ -482,7 +482,24 @@ job은 다음 경우에만 같은 run을 다시 시도한다. 시도 사이는 1
 - Event는 owner+stream 순서의 append-only cursor를 제공하고 payload는 최대 64KiB, page aggregate는 최대 1MiB다. stream당 최근 1,000개 payload만 재생할 수 있으며 key ledger는 재생 구간 밖의 추가 10,000 cursor까지 중복 발행을 막는다(기본값, 100 event마다 정리). 더 오래된 key가 정리되면 같은 key로 새 event가 생성될 수 있다. 시간만으로 key를 만료시키지는 않으며 비활성 stream은 정리 시점이 도래하지 않을 수 있다. 만료된 cursor에 대해 빈 성공을 반환하지 않는다. 손상된 stream head/floor는 일반적인 cursor 만료와 구분해 거절한다. SSE/WebSocket 전송을 지원한다. 외부 broker relay와 일반 webhook delivery는 아직 없다.
 - Outbound HTTP는 등록 이름으로만 호출한다. 설정 endpoint는 최대 64개다. 요청과 응답은 JSON, 각각 최대 1MiB 및 endpoint별 더 작은 제한을 적용하며 timeout은 최대 30초다. status와 최대 1시간으로 제한한 `Retry-After`를 반환하고 redirect와 HTTP 자동 retry는 하지 않는다. `Retry-After`는 단일 ASCII 숫자 초 값만 사용하며, 중복·잘못된 값·HTTP-date는 힌트 없이 반환한다. 비밀 header는 출력하지 않는다.
 - 외부 provider 요청과 PostgreSQL commit은 하나의 원자적 transaction이 아니다. provider가 처리한 뒤 응답이 유실될 수 있어 결과를 모르는 상태에서는 `WIRE.EFFECT_UNKNOWN`으로 멈추며 다음 자동 재시도로 같은 외부 mutation을 반복하지 않는다. 설정한 provider가 idempotency header를 올바르게 지원하는 경우에도 end-to-end exactly-once를 보장한다고 주장하지 않는다. 앱은 provider의 idempotency·조회 기능에 맞춘 복구 절차를 정해야 한다. PostgreSQL/MySQL 효과 재생 시 완료 상태의 SQL NULL 영수증, 코드가 누락된 실패 영수증, `FAILED` 상태에 `WIRE.EFFECT_UNKNOWN`·`WIRE.COMMIT_UNKNOWN`·`WIRE.CANCELLATION_UNCONFIRMED`가 저장된 모순 영수증은 `WIRE.EFFECT_UNKNOWN`으로 거부한다. 정상적으로 저장된 JSON `null` 출력과는 구별한다. 보존 기한 안의 완료 영수증이 손상되면 worker가 오류를 잡고 성공을 반환하더라도 최종 확정·취소 확인·자동 재시도에서 미확정 효과로 취급한다. MySQL의 제한된 native 재시도 예외는 모든 미확정 행이 허용된 UNKNOWN marker일 때만 적용하며 손상된 완료 영수증은 예외가 아니다. 정상적인 보존 만료로 제거된 정확한 완료 상태(SUCCEEDED/FAILED)의 영수증은 새 손상으로 분류하지 않는다. 알 수 없는 상태(대소문자·공백 변형 포함)는 만료 여부와 무관하게 미확정으로 취급한다. 손상된 영수증을 근거로 provider를 다시 호출하거나 성공으로 확정하지 않으며, 운영자의 원인 조사 및 provider 대사가 필요하다.
-- Node/Python worker의 기본 `auto`는 macOS에서 `MacSandbox`(네트워크·파일 쓰기·사용자 디렉터리 읽기·프로세스 생성 거부), Linux에서 Bubblewrap을 선택한다. macOS 프로파일은 deny 목록 방식이라 시스템 경로 읽기는 열려 있다. 이전의 네트워크 전용 동작은 `isolation: "mac_net_deny"`다. Linux mount·의존성·검증 경계는 [서버 인프라](INFRASTRUCTURE.md)를 따른다. bundle fingerprint는 확장 폴더 최상위 `.mjs`/`.py` 파일을 포함하지만 nested imports와 설치된 package dependency를 해시하지 않는다. 확장 모듈과 의존성은 배포자가 신뢰하고 immutable하게 고정해야 한다.
+- Node/Python worker의 기본 `auto`는 macOS에서 `MacSandbox`(네트워크·파일 쓰기·사용자 디렉터리 읽기·프로세스 생성 거부), Linux에서 Bubblewrap을 선택한다. macOS 프로파일은 deny 목록 방식이라 시스템 경로 읽기는 열려 있다. 이전의 네트워크 전용 동작은 `isolation: "mac_net_deny"`다. Linux mount·의존성·검증 경계는 [서버 인프라](INFRASTRUCTURE.md)를 따른다. bundle fingerprint(구현 digest)는 확장 폴더 아래 모든 깊이의 `.mjs`/`.js`/`.cjs`/`.json`/`.py` 파일을 폴더 상대 경로와 함께 해시한다(salt `aip-managed-execution/2`, MySQL `aip-mysql-managed-execution/2`). 한도는 합계 32 MiB, 4096 파일, 16단계 깊이이고 넘으면 `WIRE.COST_EXCEEDED`다. 폴더 밖을 가리키는 심볼릭 링크는 `WIRE.IMPLEMENTATION_CHANGED`이고 폴더 심볼릭 링크는 따라가지 않는다. `node_modules`, `__pycache__`, 점(.)으로 시작하는 폴더와 다른 확장자 파일은 포함하지 않는다. 설치된 package dependency(`node_modules`, site-packages)는 여전히 해시하지 않으므로 배포자가 신뢰하고 immutable하게 고정해야 한다. 수락 시점과 실행 시점의 구현 digest가 다르면 job은 같은 bytes로 실행되지 않고 `WIRE.IMPLEMENTATION_CHANGED`로 끝난다.
+
+**Upgrade 주의(2026-12-26, salt `/1`에서 `/2`).** digest 계산식이 바뀌므로 업그레이드 시점에 이미 수락된(QUEUED·재시도 대기·RUNNING) durable job은 저장된 구현 digest가 옛 계산식이라 한 번 `WIRE.IMPLEMENTATION_CHANGED`로 FAILED가 된다. 확장 파일이 실제로 바뀌지 않았어도 마찬가지다. 효과 journal은 그대로이므로 operator는 업그레이드 전에 job queue를 비우거나, 업그레이드 뒤 FAILED가 된 job을 `aip service jobs retry`가 아니라 새 idempotency key의 새 job으로 다시 제출한다(같은 key는 저장된 옛 digest와 `WIRE.IDEMPOTENCY_MISMATCH`가 난다)(retry는 같은 run을 같은 저장 digest로 다시 큐에 넣으므로 새 digest와 다시 어긋난다). 이후에는 nested helper 한 줄만 바뀌어도 이미 수락된 job이 다른 코드로 재시도되지 않는다. 검증: `spikes/spike-v6-transport/tests/job_nested_module_pin.rs`(Node, Python).
+
+**Python 형제 모듈 import.** worker는 `python -P`로 실행되므로 확장 폴더가 `sys.path`에 들어가지 않는다. `from helpers import x` 형태는 `EXTENSION_ERROR`로 실패한다. 지원하는 방식은 파일 경로로 직접 로드하는 것이다.
+
+```python
+import importlib.util, os
+_here = os.path.dirname(os.path.abspath(__file__))
+def _load(name, relative):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(_here, relative))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+_helpers = _load("my_ext_helpers", os.path.join("pylib", "helpers.py"))
+```
+
+이 helper 파일은 위 digest에 포함되므로 변경이 detect된다. 폴더를 `sys.path`에 추가하는 방식은 worker ABI를 바꾸므로 도입하지 않았다. 예: `spikes/spike-v6-transport/tests/fixtures/shared-module/shared.py`.
 - Job/file/event/effect 테이블은 durable capability가 있는 정의를 init/migrate할 때 생성된다. SQL 동기 read/write의 기존 요청·transaction 경로는 바뀌지 않는다.
 - Job 실행 관측성과 trace 연결: W3C `traceparent`로 인그레스된 요청의 trace는 job enqueue 시 `aip_jobs.trace_id` 컬럼(text)에 `<32자 trace id>-<16자 span id>` 형식으로 보존된다. 뒤의 span id는 enqueue를 받은 HTTP 요청의 span이며, `traceparent`가 없던 요청은 서버가 새로 시작한 trace와 그 요청의 span을 적는다. 컬럼 구조는 바뀌지 않았고 span 없이 trace id만 적힌 기존 행도 그대로 읽힌다. job 실행의 `JOB <operation>` span은 이 span을 부모(`parentSpanId`)로 내보낸다. 값이 형식에 맞지 않으면 새 trace를 시작한다. worker 실행 시 이 trace 컨텍스트를 복원하여 outbound HTTP 호출 및 후속 자식 job으로 trace가 계속 연결된다. job attempt·retry·완료 시 동일 trace_id의 `JOB <operation>` span을 OTLP exporter로 내보내며, 내부 metrics(`aip_jobs_total`, `aip_job_duration_seconds`)가 상태별·코드별로 기록된다. span 속성에는 `job.operation`, `job.id`, `job.epoch`, `job.state`, `aip.code`만 들어가며 입력/출력 payload나 토큰 등 민감값은 포함하지 않는다.
 

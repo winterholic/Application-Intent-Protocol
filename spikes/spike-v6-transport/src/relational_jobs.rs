@@ -11,6 +11,143 @@ pub fn valid_key(key: &str) -> bool {
     crate::valid_key(key)
 }
 
+/// Salt of the extension bundle digest on both adapters' managed execution. `/2` covers nested module files; see
+/// `extension_file_digests`. A deployment upgraded across this change reports `WIRE.IMPLEMENTATION_CHANGED` once for an
+/// in-flight durable job, because the stored implementation value of every job accepted before the upgrade was computed over
+/// the top-level files only.
+pub const MANAGED_EXECUTION_SALT: &str = "aip-managed-execution/2";
+
+const EXTENSION_BUNDLE_BYTES: usize = 32 << 20;
+const EXTENSION_BUNDLE_FILES: usize = 4096;
+const EXTENSION_BUNDLE_DEPTH: usize = 16;
+
+/// Digest of every module file below the extension directory: `.mjs`, `.js`, `.cjs`, `.json` and `.py` files at any depth,
+/// each named by its path relative to `dir` with `/` separators. `node_modules`, `__pycache__` and dot-directories are not
+/// part of the bundle (installed packages are pinned by the deployer, see MANAGED-EXECUTION.md). A symlink that leaves `dir`
+/// is an implementation change, not a file. The whole walk is bounded: 32 MiB, 4096 files, 16 directory levels
+/// (`WIRE.COST_EXCEEDED`). `dir` must already be canonical.
+pub fn extension_file_digests(dir: &std::path::Path) -> Result<Vec<Value>, &'static str> {
+    fn walk(
+        root: &std::path::Path,
+        dir: &std::path::Path,
+        depth: usize,
+        bytes: &mut usize,
+        out: &mut Vec<(String, Vec<u8>)>,
+    ) -> Result<(), &'static str> {
+        if depth > EXTENSION_BUNDLE_DEPTH {
+            return Err("WIRE.COST_EXCEEDED");
+        }
+        let mut entries = std::fs::read_dir(dir)
+            .map_err(|_| "WIRE.DB_UNAVAILABLE")?
+            .map(|entry| entry.map(|e| e.path()))
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|_| "WIRE.DB_UNAVAILABLE")?;
+        entries.sort();
+        for path in entries {
+            let name = path.file_name().and_then(|n| n.to_str()).ok_or("WIRE.BAD_CONFIGURATION")?.to_owned();
+            let kind = std::fs::symlink_metadata(&path).map_err(|_| "WIRE.DB_UNAVAILABLE")?.file_type();
+            if kind.is_dir() {
+                if name == "node_modules" || name == "__pycache__" || name.starts_with('.') {
+                    continue;
+                }
+                walk(root, &path, depth + 1, bytes, out)?;
+                continue;
+            }
+            let module = path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e, "mjs" | "js" | "cjs" | "json" | "py"));
+            if !module {
+                continue;
+            }
+            // A symlink to a file is followed only when its target stays inside the extension directory.
+            let canonical = path.canonicalize().map_err(|_| "WIRE.DB_UNAVAILABLE")?;
+            if !canonical.starts_with(root) || !canonical.is_file() {
+                return Err("WIRE.IMPLEMENTATION_CHANGED");
+            }
+            let content = std::fs::read(&canonical).map_err(|_| "WIRE.DB_UNAVAILABLE")?;
+            *bytes = bytes.saturating_add(content.len());
+            if *bytes > EXTENSION_BUNDLE_BYTES || out.len() >= EXTENSION_BUNDLE_FILES {
+                return Err("WIRE.COST_EXCEEDED");
+            }
+            let relative = path.strip_prefix(root).map_err(|_| "WIRE.BAD_CONFIGURATION")?;
+            let relative = relative.components().map(|c| c.as_os_str().to_str().ok_or("WIRE.BAD_CONFIGURATION")).collect::<Result<Vec<_>, _>>()?;
+            out.push((relative.join("/"), content));
+        }
+        Ok(())
+    }
+    let mut files = Vec::new();
+    let mut bytes = 0usize;
+    walk(dir, dir, 0, &mut bytes, &mut files)?;
+    Ok(files.into_iter().map(|(name, content)| serde_json::json!([name, spike_v1_fixture::digest(&serde_json::json!(content))])).collect())
+}
+
+#[cfg(test)]
+mod extension_bundle_tests {
+    use super::*;
+
+    fn tree() -> (std::path::PathBuf, std::path::PathBuf) {
+        let base = std::env::temp_dir().join(format!("aip-bundle-{}-{:?}", std::process::id(), std::thread::current().id()).replace(['(', ')'], ""));
+        let _ = std::fs::remove_dir_all(&base);
+        let dir = base.join("ext");
+        std::fs::create_dir_all(dir.join("lib/deep")).unwrap();
+        std::fs::write(dir.join("job.mjs"), "export default 1").unwrap();
+        std::fs::write(dir.join("lib/math.mjs"), "export const a = 1").unwrap();
+        std::fs::write(dir.join("lib/deep/x.py"), "A = 1").unwrap();
+        let dir = dir.canonicalize().unwrap();
+        (base, dir)
+    }
+
+    #[test]
+    fn a_nested_module_change_changes_the_digest_and_unrelated_files_do_not() {
+        let (base, dir) = tree();
+        let before = extension_file_digests(&dir).unwrap();
+        let names: Vec<_> = before.iter().map(|f| f[0].as_str().unwrap().to_owned()).collect();
+        assert_eq!(names, ["job.mjs", "lib/deep/x.py", "lib/math.mjs"]);
+        // Not module files: notes, caches and installed packages are outside the bundle.
+        std::fs::write(dir.join("README.md"), "notes").unwrap();
+        std::fs::create_dir_all(dir.join("node_modules/pkg")).unwrap();
+        std::fs::write(dir.join("node_modules/pkg/index.js"), "x").unwrap();
+        std::fs::create_dir_all(dir.join("__pycache__")).unwrap();
+        std::fs::write(dir.join("__pycache__/m.py"), "x").unwrap();
+        std::fs::create_dir_all(dir.join(".hidden")).unwrap();
+        std::fs::write(dir.join(".hidden/m.py"), "x").unwrap();
+        assert_eq!(extension_file_digests(&dir).unwrap(), before);
+        std::fs::write(dir.join("lib/deep/x.py"), "A = 2").unwrap();
+        assert_ne!(extension_file_digests(&dir).unwrap(), before);
+        std::fs::write(dir.join("lib/deep/x.py"), "A = 1").unwrap();
+        assert_eq!(extension_file_digests(&dir).unwrap(), before);
+        std::fs::write(dir.join("lib/new.mjs"), "x").unwrap();
+        assert_ne!(extension_file_digests(&dir).unwrap(), before);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_leaving_the_directory_is_an_implementation_change_and_directory_links_are_not_followed() {
+        let (base, dir) = tree();
+        std::fs::write(base.join("outside.py"), "SECRET = 1").unwrap();
+        std::os::unix::fs::symlink(base.join("outside.py"), dir.join("lib/escape.py")).unwrap();
+        assert_eq!(extension_file_digests(&dir), Err("WIRE.IMPLEMENTATION_CHANGED"));
+        std::fs::remove_file(dir.join("lib/escape.py")).unwrap();
+        std::os::unix::fs::symlink(&base, dir.join("lib/up")).unwrap();
+        assert!(extension_file_digests(&dir).is_ok(), "a directory symlink is skipped, not walked");
+        std::os::unix::fs::symlink(dir.join("job.mjs"), dir.join("alias.mjs")).unwrap();
+        assert!(extension_file_digests(&dir).unwrap().iter().any(|f| f[0] == "alias.mjs"));
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn the_walk_is_bounded() {
+        let (base, dir) = tree();
+        let mut deep = dir.clone();
+        for level in 0..=EXTENSION_BUNDLE_DEPTH + 1 {
+            deep = deep.join(format!("d{level}"));
+        }
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join("m.py"), "x").unwrap();
+        assert_eq!(extension_file_digests(&dir), Err("WIRE.COST_EXCEEDED"));
+        let _ = std::fs::remove_dir_all(base);
+    }
+}
+
 /// Bind the verified stored grant to the actor and owner of the claimed run.
 /// A valid grant belonging to another principal is not authority for this run.
 pub fn check_job_grant_identity(grant: &DurablePrincipal, actor: i64, owner: &str) -> Result<(), &'static str> {
