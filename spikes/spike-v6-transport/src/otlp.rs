@@ -274,10 +274,29 @@ fn to_otlp_value(val: &Value) -> Value {
 // collector response bodies. OTLP partial success may reject data with HTTP 200.
 const MAX_EXPORT_ACK_BYTES: usize = 64 * 1024;
 
+#[derive(serde::Deserialize)]
+struct AckFields {
+    #[serde(rename = "partialSuccess", alias = "partial_success")]
+    _partial: Option<PartialAckFields>,
+}
+
+#[derive(serde::Deserialize)]
+struct PartialAckFields {
+    #[serde(rename = "rejectedSpans", alias = "rejected_spans")]
+    _spans: Option<Value>,
+    #[serde(rename = "rejectedDataPoints", alias = "rejected_data_points")]
+    _points: Option<Value>,
+}
+
 fn export_acknowledged(body: &[u8], rejected_field: &str, snake_field: &str) -> bool {
     // Preserve compatibility with collectors/proxies returning an empty 2xx.
     if body.is_empty() {
         return true;
+    }
+    // Value collapses duplicate JSON object keys; reject ambiguous recognized
+    // acknowledgement fields before interpreting the bounded response.
+    if serde_json::from_slice::<AckFields>(body).is_err() {
+        return false;
     }
     let Ok(value) = serde_json::from_slice::<Value>(body) else { return false };
     let Some(object) = value.as_object() else { return false };
@@ -915,6 +934,32 @@ mod tests {
         assert_eq!(entries[1]["key"], "service.instance.id");
         let instance = entries[1]["value"]["stringValue"].as_str().unwrap();
         assert_eq!(uuid::Uuid::parse_str(instance).unwrap().get_version_num(), 4);
+    }
+
+    #[test]
+    fn ambiguous_duplicate_ack_fields_fail_closed() {
+        for (field, snake) in [("rejectedSpans", "rejected_spans"), ("rejectedDataPoints", "rejected_data_points")] {
+            for body in [
+                format!(r#"{{"partialSuccess":{{"{field}":1}},"partialSuccess":{{"{field}":0}}}}"#),
+                format!(r#"{{"partialSuccess":{{"{field}":1,"{field}":0}}}}"#),
+                format!(r#"{{"partialSuccess":{{"{field}":null,"{field}":0}}}}"#),
+                format!(r#"{{"partialSuccess":null,"partialSuccess":{{"{field}":0}}}}"#),
+                format!(r#"{{"partial_success":{{"{snake}":1,"{snake}":0}}}}"#),
+            ] {
+                assert!(!export_acknowledged(body.as_bytes(), field, snake), "{body}");
+            }
+            for body in [
+                "",
+                "{}",
+                r#"{"partialSuccess":null}"#,
+                r#"{"partialSuccess":{"errorMessage":"warning"}}"#,
+                r#"{"partialSuccess":{"futureField":123}}"#,
+            ] {
+                assert!(export_acknowledged(body.as_bytes(), field, snake), "{body}");
+            }
+            assert!(export_acknowledged(format!(r#"{{"partialSuccess":{{"{field}":"0"}}}}"#).as_bytes(), field, snake));
+            assert!(!export_acknowledged(format!(r#"{{"partialSuccess":{{"{field}":null}}}}"#).as_bytes(), field, snake));
+        }
     }
 
     #[test]
