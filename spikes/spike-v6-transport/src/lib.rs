@@ -883,15 +883,18 @@ async fn prepare_apply_attempt(
             _ => err(classify_write_error("멱등 선점", error)),
         });
     }
-    let knobs = Knobs {
+    let mut knobs = Knobs {
         audit_via: Some("apply"),
         audit_key: Some(key.to_string()),
         fresh_now_after_lock: true,
         delegation: spike_v3_write::delegation::current(caller.actor_id, "apply"),
         ..Knobs::default()
     };
+    // Sealed path: the writer seals encrypted cells, maintains blind indexes and chooses ids itself, inside this transaction.
+    encryption::seal_knobs(facts, &mut knobs);
     let mut write_req = req.clone();
-    if let Some(crypto) = encryption::get_runtime_crypto() {
+    // The process-local prototype ring only applies when no boundary seals (a deployment with encrypted fields never serves with it).
+    if let (true, Some(crypto)) = (knobs.seal.is_none(), encryption::get_runtime_crypto()) {
         if let Err(e) = encryption::resolve_row_ids_for_create(tx, facts, &mut write_req).await {
             return Break(err(Reject { code: e.code, msg: e.msg }));
         }
@@ -988,7 +991,7 @@ pub async fn handle(db: &mut Client, facts: &Value, path: &str, body: &Value, ca
             match plan_read_with_wire(facts, &query, caller, wire) {
                 Ok(p) => match tokio::time::timeout(std::time::Duration::from_millis(p.deadline_ms), execute(db, &p)).await {
                     Ok(Ok(rows)) => {
-                        let rows = match crypto.finish(facts, rows, &p.output_type, wire, s) {
+                        let rows = match crypto.finish_opened(db, facts, rows, &p, wire, s).await {
                             Ok(rows) => rows,
                             Err(e) => return err(Reject { code: e.code, msg: e.msg }),
                         };

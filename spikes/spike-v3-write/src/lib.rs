@@ -51,6 +51,11 @@ pub struct Knobs {
     /// sealed in the resource transaction after authorization; `None` keeps the prototype
     /// behavior (`v2:` frames pass through, product listeners stay fenced).
     pub seal: Option<std::sync::Arc<dyn WriteCellSealer>>,
+    /// Blind-index tagger for `lookup: eq` fields. Only meaningful together with `seal`; without it a `lookup: eq` write is refused.
+    pub blind: Option<std::sync::Arc<dyn aip_execution::blind_index::BlindTagger>>,
+    /// Sealed mode only: the server, not the caller, chooses the id of a row created in a resource with encrypted fields (the cell's
+    /// authenticated identity binds it), and a caller-supplied `id` or `*__bidx` value is refused unless the contract exposes it.
+    pub generate_ids: bool,
 }
 
 static AUDIT_TABLE: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
@@ -768,8 +773,11 @@ async fn update(
     // Plaintext was validated before the transaction and rows were authorized by the judge;
     // seal encrypted cells now so the same statement stores frames instead of plaintext.
     let sealed_update = match &knobs.seal {
-        Some(sealer) => sealed::sealed_plan_for_update(tx, facts, res, change, input, sealer.as_ref()).await?,
-        None => None,
+        Some(sealer) => sealed::sealed_plan_for_update(tx, facts, res, change, input, sealer.as_ref(), knobs.blind.as_deref()).await?,
+        None => {
+            sealed::refuse_unsealed_plaintext(facts, res, input.map(|i| i.values.as_slice()).unwrap_or_default())?;
+            None
+        }
     };
     let mut sets = vec![];
     let mut term_guards = vec![];
@@ -809,6 +817,7 @@ async fn update(
             }
         }
     }
+    sets.extend(sealed::sealed_index_sets(&mut cx, &sealed_update));
     // Int ranges are enforced by the write engine, not a managed DDL CHECK. Check every
     // declarative assignment, including copied values, not just arithmetic.
     let mut ranged = vec![];
@@ -1425,6 +1434,7 @@ async fn effect_targets_at_transition_start(
 }
 
 /// 생성할 행의 값 출처. 호출자 리터럴(W0) 또는 서버가 읽은 대상 행의 경로(W1).
+#[derive(Clone)]
 pub enum Src {
     Lit(String, &'static str),
     Null,
@@ -1552,6 +1562,22 @@ fn create_audit_clause(facts: &Value, target: &str, caller: &Caller, knobs: &Kno
     })
 }
 
+fn has_encrypted_field(facts: &Value, res: &str) -> bool {
+    facts["resources"][res]["fields"].as_object().is_some_and(|fields| fields.values().any(|field| field.get("encrypted").is_some()))
+}
+
+/// A server-chosen id for a row whose cells are sealed under an authenticated row identity: the next value of the table's own
+/// sequence, or a random uuid for a uuid-keyed resource.
+async fn generated_row_id(tx: &Transaction<'_>, facts: &Value, target: &str) -> Result<Src, Reject> {
+    let cast = id_kind(facts, target);
+    if facts["resources"][target]["idKind"] == "uuid" {
+        return Ok(Src::Lit(aip_execution::encryption_boundary::new_row_uuid(), cast));
+    }
+    let sql = format!("SELECT nextval(pg_get_serial_sequence('{}', 'id'))::text", table(target));
+    let row = tx.query_one(sql.as_str(), &[]).await.map_err(|e| write_err("행 id 할당", e))?;
+    Ok(Src::Lit(row.get::<_, String>(0), cast))
+}
+
 async fn create_row(
     tx: &Transaction<'_>,
     facts: &Value,
@@ -1583,12 +1609,28 @@ async fn create_row_with_conflict(
     cx.lock_reads = !knobs.skip_policy_lock;
     // References were checked readable and values were validated before this insert; seal
     // encrypted cells now so the candidate row carries frames instead of plaintext.
+    let generated;
+    let values = if knobs.seal.is_some() && knobs.generate_ids && has_encrypted_field(facts, target) && !values.iter().any(|(f, _)| f == "id") {
+        generated = [values, &[("id".to_string(), generated_row_id(tx, facts, target).await?)]].concat();
+        generated.as_slice()
+    } else {
+        values
+    };
     let sealed_create = match &knobs.seal {
-        Some(sealer) => sealed::sealed_plan_for_create(tx, facts, target, values, sealer.as_ref()).await?,
-        None => None,
+        Some(sealer) => sealed::sealed_plan_for_create(tx, facts, target, values, sealer.as_ref(), knobs.blind.as_deref()).await?,
+        None => {
+            sealed::refuse_unsealed_plaintext(facts, target, values)?;
+            None
+        }
     };
     let (mut cols, mut exprs) = (vec![], vec![]);
     let mut from = String::new();
+    if let Some(plan) = &sealed_create {
+        for (col, tag) in &plan.index {
+            exprs.push(format!("{} AS {col}", cx.params.bind(Some(tag.clone()), "text")));
+            cols.push(col.clone());
+        }
+    }
     for (f, src) in values {
         let col = column(facts, target, f).unwrap();
         if let Some(frame) = sealed_create.as_ref().and_then(|plan| plan.frames.get(f)) {
@@ -2512,17 +2554,18 @@ pub fn created_ref_fields<'a>(
     Ok(out)
 }
 
-fn create_literals(facts: &Value, res: &str, vals: &Map<String, Value>, wire: IdWire) -> Result<Vec<(String, Src)>, Reject> {
+fn create_literals(facts: &Value, res: &str, vals: &Map<String, Value>, wire: IdWire, sealed: bool) -> Result<Vec<(String, Src)>, Reject> {
     let ec = &facts["resources"][res]["exposeCreate"];
     let allowed: Vec<&str> = ec["fields"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
-    // Preserve the existing fenced encryption prototype's internal payload convention.
-    let encrypted_prototype =
-        facts["resources"][res]["fields"].as_object().is_some_and(|fields| fields.values().any(|field| field.get("encrypted").is_some()));
+    // Preserve the existing fenced encryption prototype's internal payload convention. A sealing writer does not: the id of a row
+    // with encrypted cells and every blind-index value are the server's to choose, never a request field the contract did not expose.
+    let encrypted_prototype = !sealed && has_encrypted_field(facts, res);
     let mut row = vec![];
     for (f, v) in vals {
         let is_allowed = allowed.contains(&f.as_str())
             || (encrypted_prototype && f == "id" && facts["resources"][res]["fields"].get("id").is_some())
-            || (f.ends_with("__bidx")
+            || (!sealed
+                && f.ends_with("__bidx")
                 && facts["resources"][res]["fields"].get(f.strip_suffix("__bidx").unwrap()).and_then(|fd| fd.get("encrypted")).is_some());
         if !is_allowed {
             return rej("WIRE.FIELD_NOT_EXPOSED", format!("`{res}.{f}`는 생성 계약에 없음"));
@@ -2608,7 +2651,7 @@ pub fn bundle_plan_with_bound<'a>(facts: &'a Value, ops: &'a [Value], knobs: &Kn
                 return rej("WIRE.NOT_EXPOSED", format!("`{res}` 생성은 공개되지 않음"));
             }
             let vals = m.get("values").and_then(Value::as_object).ok_or(bad("values 객체 필요"))?;
-            let literals = create_literals(facts, res, vals, wire)?;
+            let literals = create_literals(facts, res, vals, wire, knobs.seal.is_some() && knobs.generate_ids)?;
             let mut create = PreparedCreate { res, literals, refs: vec![] };
             if let Some(refs) = m.get("refs") {
                 create.refs = created_ref_fields(facts, ops, at, res, vals, refs)?;

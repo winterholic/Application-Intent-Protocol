@@ -54,6 +54,24 @@ impl Keys {
         Ok(Self { active: active.into(), entries })
     }
 
+    pub fn active_id(&self) -> &str {
+        &self.active
+    }
+
+    pub fn key_ids(&self) -> Vec<&str> {
+        self.entries.keys().map(String::as_str).collect()
+    }
+
+    /// One blind-index tag under the named retained key. Writers store the active key's tag; readers look for every retained one.
+    pub fn blind_tag(&self, context: &BlindIndexContext<'_>, canonical_value: &[u8], key_id: &str) -> Result<String, Error> {
+        let identity = [context.schema, context.resource, context.field, context.scope_kind, context.scope_id];
+        validate_identity(&identity)?;
+        let fields: Vec<&[u8]> = identity.iter().map(|s| s.as_bytes()).chain(std::iter::once(canonical_value)).collect();
+        let body = Zeroizing::new(encode_fields(b"aip.bidx.value.v1", &fields)?);
+        let tag = self.mac(key_id, b"aip.bidx.v1", &body)?.finalize().into_bytes();
+        Ok(format!("bidx_v1:{key_id}:{}", URL_SAFE_NO_PAD.encode(tag)))
+    }
+
     /// `canonical_value` is the host's validated canonical JSON scalar, not a caller-supplied marker.
     pub fn idem(&self, context: &Context<'_>, canonical_value: &[u8]) -> Result<String, Error> {
         let body = context.body(canonical_value)?;

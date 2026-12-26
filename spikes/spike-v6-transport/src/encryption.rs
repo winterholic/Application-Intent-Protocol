@@ -25,6 +25,61 @@ fn crypto_cell() -> &'static RwLock<Option<Arc<RuntimeCrypto>>> {
     CRYPTO_INSTANCE.get_or_init(|| RwLock::new(None))
 }
 
+/// The product encryption boundary of the served deployment, installed by the server from `Infrastructure::encryption`
+/// (key source, data-key store, sealer, opener and blind index). It is the only thing that lets a deployment with encrypted
+/// fields serve; `RuntimeCrypto` above never does.
+static BOUNDARY: OnceLock<RwLock<Option<Arc<aip_execution::encryption_boundary::EncryptionBoundary>>>> = OnceLock::new();
+
+fn boundary_cell() -> &'static RwLock<Option<Arc<aip_execution::encryption_boundary::EncryptionBoundary>>> {
+    BOUNDARY.get_or_init(|| RwLock::new(None))
+}
+
+pub fn set_boundary(boundary: Option<Arc<aip_execution::encryption_boundary::EncryptionBoundary>>) {
+    spike_v2_read::blind::install(boundary.as_ref().and_then(|b| b.tagger()));
+    *boundary_cell().write().expect("lock boundary") = boundary;
+}
+
+pub fn boundary() -> Option<Arc<aip_execution::encryption_boundary::EncryptionBoundary>> {
+    boundary_cell().read().expect("read boundary").clone()
+}
+
+/// The boundary a request on `facts` must use: only when the deployment actually declares encrypted fields.
+pub(crate) fn boundary_for(facts: &Value) -> Option<Arc<aip_execution::encryption_boundary::EncryptionBoundary>> {
+    if needs_crypto(facts) {
+        boundary()
+    } else {
+        None
+    }
+}
+
+/// Writer knobs of the sealed path: the sealer, the blind-index tagger, and server-chosen ids.
+pub(crate) fn seal_knobs(facts: &Value, knobs: &mut spike_v3_write::Knobs) {
+    if let Some(boundary) = boundary_for(facts) {
+        knobs.seal = Some(boundary.sealer());
+        knobs.blind = boundary.tagger();
+        knobs.generate_ids = true;
+    }
+}
+
+/// Journal keys: the boundary's fingerprint ring when one is installed, otherwise the process-local prototype ring.
+#[derive(Clone)]
+enum JournalKeys {
+    Boundary(Arc<aip_execution::encryption_boundary::EncryptionBoundary>),
+    Legacy(Arc<RuntimeCrypto>),
+}
+
+impl JournalKeys {
+    fn current(facts: &Value) -> Option<Self> {
+        boundary_for(facts).map(Self::Boundary).or_else(|| get_runtime_crypto().map(Self::Legacy))
+    }
+    fn keys(&self) -> &FpKeys {
+        match self {
+            Self::Boundary(boundary) => &boundary.fingerprints,
+            Self::Legacy(crypto) => &crypto.fp_keys,
+        }
+    }
+}
+
 pub fn set_runtime_crypto(crypto: Option<Arc<RuntimeCrypto>>) {
     let cell = crypto_cell();
     let mut guard = cell.write().expect("lock crypto");
@@ -112,9 +167,16 @@ pub fn stored_request_matches(
     principal: &str,
     request_key: &str,
 ) -> Result<bool, Reject> {
-    if let Some(crypto) = get_runtime_crypto() {
+    if let Some(keys) = JournalKeys::current(facts) {
         let stored = serde_json::from_str(stored).map_err(|_| rej("WIRE.ENCRYPTION_CORRUPTED", "저장된 멱등 요청 형식 오류"))?;
-        verify_idempotency_request(facts, &stored, incoming, &crypto, schema, principal, request_key)
+        aip_execution::encrypted_journal::verify(
+            facts,
+            &stored,
+            incoming,
+            keys.keys(),
+            &aip_execution::encrypted_journal::Context { schema, principal, request_key },
+        )
+        .map_err(journal_error)
     } else if needs_crypto(facts) {
         Err(rej("WIRE.ENCRYPTION_UNAVAILABLE", "멱등 지문 키를 사용할 수 없음"))
     } else {
@@ -124,8 +186,15 @@ pub fn stored_request_matches(
 }
 
 pub fn journal_request(facts: &Value, incoming: &Value, schema: &str, principal: &str, request_key: &str) -> Result<String, Reject> {
-    if let Some(crypto) = get_runtime_crypto() {
-        mask_request_for_idempotency(facts, incoming, &crypto, schema, principal, request_key).map(|v| v.to_string())
+    if let Some(keys) = JournalKeys::current(facts) {
+        aip_execution::encrypted_journal::protect(
+            facts,
+            incoming,
+            keys.keys(),
+            &aip_execution::encrypted_journal::Context { schema, principal, request_key },
+        )
+        .map(|v| v.to_string())
+        .map_err(journal_error)
     } else if needs_crypto(facts) {
         Err(rej("WIRE.ENCRYPTION_UNAVAILABLE", "멱등 지문 키를 사용할 수 없음"))
     } else {
@@ -137,11 +206,11 @@ pub fn journal_request(facts: &Value, incoming: &Value, schema: &str, principal:
 /// Callers keep this snapshot for the entire effect, so a process-local key change cannot make
 /// request generation and stored-key verification observe two different rings mid-request.
 pub struct EffectJournal {
-    crypto: Option<Arc<RuntimeCrypto>>,
+    crypto: Option<JournalKeys>,
 }
 impl EffectJournal {
     pub fn new(facts: &Value) -> Result<Self, Reject> {
-        let crypto = get_runtime_crypto();
+        let crypto = JournalKeys::current(facts);
         if crypto.is_none() && needs_crypto(facts) {
             return Err(rej("WIRE.ENCRYPTION_UNAVAILABLE", "효과 지문 키를 사용할 수 없음"));
         }
@@ -153,7 +222,7 @@ impl EffectJournal {
         context: &aip_execution::encrypted_journal::Context<'_>,
     ) -> Result<String, Reject> {
         if let Some(crypto) = &self.crypto {
-            aip_execution::encrypted_journal::effect_marker(effect, &crypto.fp_keys, context).map_err(journal_error)
+            aip_execution::encrypted_journal::effect_marker(effect, crypto.keys(), context).map_err(journal_error)
         } else {
             Ok(spike_v1_fixture::digest(&json!([effect.kind, effect.name, effect.input, effect.implementation])))
         }
@@ -165,7 +234,7 @@ impl EffectJournal {
         stored: &str,
     ) -> Result<bool, Reject> {
         if let Some(crypto) = &self.crypto {
-            aip_execution::encrypted_journal::verify_effect(effect, stored, &crypto.fp_keys, context).map_err(journal_error)
+            aip_execution::encrypted_journal::verify_effect(effect, stored, crypto.keys(), context).map_err(journal_error)
         } else {
             Ok(self.marker(effect, context)? == stored)
         }
@@ -177,10 +246,14 @@ impl EffectJournal {
 /// process has no runtime key. Shared by HTTP, durable jobs and subscriptions.
 pub(crate) struct ReadCrypto {
     crypto: Option<Arc<RuntimeCrypto>>,
+    boundary: Option<Arc<aip_execution::encryption_boundary::EncryptionBoundary>>,
 }
 
 impl ReadCrypto {
     pub(crate) fn new(facts: &Value) -> Result<Self, Reject> {
+        if let Some(boundary) = boundary_for(facts) {
+            return Ok(Self { crypto: None, boundary: Some(boundary) });
+        }
         Self::from_snapshot(facts, get_runtime_crypto())
     }
 
@@ -188,13 +261,32 @@ impl ReadCrypto {
         if crypto.is_none() && needs_crypto(facts) {
             return Err(rej("WIRE.ENCRYPTION_UNAVAILABLE", "읽기 암호화 키를 사용할 수 없음"));
         }
-        Ok(Self { crypto })
+        Ok(Self { crypto, boundary: None })
     }
 
     pub(crate) fn prepare(&self, facts: &Value, query: &mut Value, schema: &str) {
+        // The boundary's tags are produced by the planner (after the filter value is validated and canonicalized).
         if let Some(crypto) = &self.crypto {
             prepare_query_blind_index(facts, query, crypto, schema);
         }
+    }
+
+    /// Opens the encrypted cells of authorized rows with the boundary, then encodes ids for the wire. The legacy ring decodes in
+    /// [`Self::finish`] instead.
+    pub(crate) async fn finish_opened(
+        &self,
+        db: &tokio_postgres::Client,
+        facts: &Value,
+        rows: Vec<Value>,
+        plan: &spike_v2_read::plan::Plan,
+        wire: spike_v2_read::id_wire::IdWire,
+        schema: &str,
+    ) -> Result<Vec<Value>, Reject> {
+        let Some(boundary) = &self.boundary else {
+            return self.finish(facts, rows, &plan.output_type, wire, schema);
+        };
+        let rows = spike_v2_read::opened::open_rows(db, plan, rows, boundary.opener.as_ref()).await.map_err(|e| rej(e.code, e.msg))?;
+        spike_v2_read::id_wire::encode_rows(rows, &plan.output_type, wire).map_err(|error| rej(error.code, error.msg))
     }
 
     pub(crate) fn finish(
@@ -206,6 +298,9 @@ impl ReadCrypto {
         schema: &str,
     ) -> Result<Vec<Value>, Reject> {
         let mut rows = spike_v2_read::id_wire::encode_rows(rows, output_type, wire).map_err(|error| rej(error.code, error.msg))?;
+        if self.boundary.is_some() {
+            return Err(rej("WIRE.INTERNAL", "boundary reads open cells asynchronously"));
+        }
         if let Some(crypto) = &self.crypto {
             decrypt_rows(facts, &mut rows, output_type, crypto, schema)?;
         } else if declares_encrypted_projection(output_type) {

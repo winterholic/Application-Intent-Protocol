@@ -87,6 +87,32 @@ impl LocalProvider {
         Self::from_spec(&spec, active)
     }
 
+    /// The KEK id new envelopes are wrapped under.
+    pub fn active_id(&self) -> &str {
+        &self.active
+    }
+
+    /// Whether the key ring holds a root for `id`. Used at startup to refuse a deployment whose stored envelopes name a KEK the
+    /// operator no longer supplies, before any request can fail halfway.
+    pub fn has_key(&self, id: &str) -> bool {
+        self.keys.contains_key(id)
+    }
+
+    /// Roots for keys that are not envelopes (idempotency fingerprints, blind indexes), derived per retained KEK and per
+    /// `purpose` so they stay independent of the wrapping key and of each other. The ring order is by id.
+    pub fn derive_ring(&self, purpose: &[u8]) -> Result<Vec<(String, Zeroizing<[u8; 32]>)>, Error> {
+        if purpose.is_empty() {
+            return Err(Error::InvalidInput);
+        }
+        let mut ring = Vec::with_capacity(self.keys.len());
+        for (id, root) in &self.keys {
+            let mut key = Zeroizing::new([0_u8; 32]);
+            Hkdf::<Sha256>::new(Some(b"aip.crypto.subkey.v2"), root.as_ref()).expand(purpose, key.as_mut()).map_err(|_| Error::InvalidInput)?;
+            ring.push((id.clone(), key));
+        }
+        Ok(ring)
+    }
+
     fn cipher(&self, id: &str) -> Result<Aes256Gcm, Error> {
         let root = self.keys.get(id).ok_or(Error::Corrupted)?;
         let mut key = Zeroizing::new([0_u8; 32]);

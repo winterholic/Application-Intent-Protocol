@@ -928,7 +928,7 @@ pub(crate) async fn read_as_subscriber(
         .await
         .map_err(|_| "WIRE.DEADLINE_EXCEEDED")?
         .map_err(|e| e.code)?;
-    let rows = crypto.finish(facts, rows, &plan.output_type, wire, s).map_err(|e| e.code)?;
+    let rows = crypto.finish_opened(&db, facts, rows, &plan, wire, s).await.map_err(|e| e.code)?;
     // Do not send a subscription result after the token or durable grant was
     // revoked during a long read. This is a delivery fence, not a shared snapshot.
     if session.remaining_ms() == 0 {
@@ -2861,7 +2861,7 @@ async fn data_read(
     if op == "aggregate" {
         return spike_v4_worker::aggregate_reply(rows).map_err(|error| error.code);
     }
-    let rows = crypto.finish(facts, rows, &plan.output_type, wire, schema).map_err(|e| data_error(e.code))?;
+    let rows = crypto.finish_opened(db, facts, rows, &plan, wire, schema).await.map_err(|e| data_error(e.code))?;
     Ok(json!({"rows": rows}))
 }
 

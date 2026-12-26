@@ -230,10 +230,12 @@ pub(crate) async fn listen_with_fingerprint(
     mut runtime: Runtime,
     fingerprint: Option<Arc<str>>,
 ) -> io::Result<Server> {
-    // A process-local key map does not establish deployment key readiness, scope isolation,
-    // writer fencing, or journal safety. Keep product activation closed until those gates pass.
-    spike_v1_fixture::sema::require_supported_runtime(&facts)
-        .map_err(|_| io::Error::new(io::ErrorKind::Unsupported, "field encryption storage is not enabled in this runtime"))?;
+    // A process-local key map does not establish deployment key readiness, scope isolation, writer fencing, or journal safety.
+    // Only the product boundary built from the operator's key source (`Infrastructure::encryption`) opens a deployment that
+    // declares encrypted fields, and only on PostgreSQL; every other constructor still refuses.
+    if crate::encryption::needs_crypto(&facts) && (runtime.infrastructure.encryption.is_none() || runtime.infrastructure.relational.is_some()) {
+        return Err(io::Error::new(io::ErrorKind::Unsupported, "field encryption storage is not enabled in this runtime"));
+    }
     if !address.ip().is_loopback() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "prototype server requires loopback"));
     }
@@ -301,6 +303,31 @@ pub(crate) async fn listen_with_fingerprint(
     }
     if let (Some(authenticator), Some(pool)) = (&runtime.authenticator, &runtime.db_pool) {
         authenticator.use_pool(pool.clone());
+    }
+    if let (true, Some(boundary)) = (crate::encryption::needs_crypto(&facts), runtime.infrastructure.encryption.clone()) {
+        let pool =
+            runtime.db_pool.as_ref().ok_or_else(|| io::Error::new(io::ErrorKind::Unsupported, "field encryption requires the PostgreSQL pool"))?;
+        let infra = boundary.store.infrastructure_schema().to_owned();
+        tokio::time::timeout(DB_PREFLIGHT_TIMEOUT, async {
+            let db = pool.acquire().await.map_err(|_| io::Error::other("encryption metadata database unavailable"))?;
+            install_or_accept_provisioned(&db, &boundary.store.ddl(), &format!("{infra}.aip_encryption_deks"), "encryption metadata").await?;
+            boundary.verify_ready(&db).await.map_err(|error| {
+                use aip_execution::encryption_boundary::BoundaryError;
+                match error {
+                    BoundaryError::MissingKeks(ids) => io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("stored data keys are wrapped under key ids this deployment's key source does not supply: {}", ids.join(", ")),
+                    ),
+                    BoundaryError::NotProvisioned => io::Error::new(io::ErrorKind::InvalidInput, "encryption metadata tables are missing"),
+                    _ => io::Error::other("encryption readiness check failed"),
+                }
+            })?;
+            db.release().await.map_err(|_| io::Error::other("encryption readiness connection reset failed"))?;
+            Ok::<_, io::Error>(())
+        })
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "encryption readiness check timed out"))??;
+        crate::encryption::set_boundary(Some(boundary));
     }
     if runtime.infrastructure.rate_limit.is_some() || !runtime.infrastructure.rate_policies.is_empty() {
         if runtime.authenticator.is_none() || runtime.deployment.is_none() {

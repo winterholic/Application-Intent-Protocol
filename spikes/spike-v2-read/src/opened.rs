@@ -17,7 +17,13 @@ pub const OPENED_CELLS_MAX: usize = 2000;
 
 /// Runs the authorization SQL, opens encrypted cells, and strips planner hidden keys.
 pub async fn execute_opened(client: &mut Client, plan: &Plan, opener: &dyn ReadCellOpener) -> Result<Vec<Value>, Reject> {
-    let mut rows = execute(client, plan).await?;
+    let rows = execute(client, plan).await?;
+    open_rows(client, plan, rows, opener).await
+}
+
+/// Opens the encrypted cells of rows the authorization SQL already returned, then strips planner hidden keys.
+/// Split from [`execute_opened`] so a caller that post-processes rows (wire id encoding) can open them first.
+pub async fn open_rows(client: &Client, plan: &Plan, mut rows: Vec<Value>, opener: &dyn ReadCellOpener) -> Result<Vec<Value>, Reject> {
     if !has_encrypted_meta(&plan.output_type) {
         return Ok(rows);
     }

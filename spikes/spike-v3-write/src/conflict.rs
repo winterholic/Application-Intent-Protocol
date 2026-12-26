@@ -243,7 +243,7 @@ pub async fn upsert_in_with_knobs(
     }
     keys(update, &["values", "expect", "input"], "upsert update")?;
     apply_input(facts, res, tr, update, wire)?;
-    let row = create_literals(facts, resource, candidate, wire)?;
+    let row = create_literals(facts, resource, candidate, wire, false)?;
     let isolation: String = tx.query_one("SHOW transaction_isolation", &[]).await.map_err(|e| write_err("upsert isolation", e))?.get(0);
     if isolation != "serializable" {
         return rej("WIRE.UNSUPPORTED", "upsert requires serializable transaction");

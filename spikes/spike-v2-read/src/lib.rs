@@ -1,4 +1,5 @@
 pub mod backend;
+pub mod blind;
 pub mod external;
 pub mod id_wire;
 pub mod mysql_rows;

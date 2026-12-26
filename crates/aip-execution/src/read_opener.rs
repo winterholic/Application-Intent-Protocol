@@ -106,9 +106,10 @@ impl StoreOpener {
         prepared: &[(Scope, CellLocation)],
     ) -> Result<Vec<String>, OpenError> {
         let mut out = Vec::with_capacity(cells.len());
+        let mut cache = crate::encryption::KeyCache::new();
         for (index, cell) in cells.iter().enumerate() {
             let (scope, location) = &prepared[index];
-            let bytes = store.open_cell(db, scope, location, &cell.frame, provider).await.map_err(|e| Self::map(e, "셀 열기"))?;
+            let bytes = store.open_cell_cached(db, scope, location, &cell.frame, provider, &mut cache).await.map_err(|e| Self::map(e, "셀 열기"))?;
             out.push(String::from_utf8(bytes.to_vec()).map_err(|_| Self::map(StoreError::Corrupted, "셀 열기"))?);
         }
         Ok(out)

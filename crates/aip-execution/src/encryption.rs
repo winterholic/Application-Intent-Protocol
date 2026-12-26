@@ -59,6 +59,9 @@ impl From<tokio_postgres::Error> for Error {
     }
 }
 
+/// Unwrapped data keys of one operation, keyed by scope and key identity. See [`DekStore::open_cell_cached`].
+pub type KeyCache = std::collections::HashMap<(String, String, Uuid, i32), DataKey>;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Scope {
     kind: String,
@@ -417,6 +420,32 @@ impl DekStore {
         ).await?.ok_or(Error::NotFound)?;
         let dek = Dek::from_row(row)?;
         let key = self.unwrap_key(scope, &dek, provider).await?;
+        key.open(&self.cell_context(scope, location), frame).map_err(|_| Error::Corrupted)
+    }
+
+    /// [`Self::open_cell`] with a caller-owned cache of unwrapped keys, so a response of many cells under few keys reads each
+    /// key row and unwraps each key once. The cache lives for one call and is never shared between requests.
+    pub async fn open_cell_cached(
+        &self,
+        client: &impl GenericClient,
+        scope: &Scope,
+        location: &CellLocation,
+        frame: &str,
+        provider: &dyn KekProvider,
+        cache: &mut KeyCache,
+    ) -> Result<Zeroizing<Vec<u8>>, Error> {
+        let header = cell::parse_header(frame).map_err(|_| Error::Corrupted)?;
+        let (id, version) = checked_identity(header.dek_id, header.version).map_err(|_| Error::Corrupted)?;
+        let slot = (scope.kind.clone(), scope.id.clone(), id, version);
+        if !cache.contains_key(&slot) {
+            let row = client.query_opt(
+                &format!("SELECT dek_id,version,kek_id,wrapped_dek FROM {}.aip_encryption_deks WHERE scope_kind=$1 AND scope_id=$2 AND dek_id=$3 AND version=$4 AND state IN ('ACTIVE','READABLE')",self.infra),
+                &[&scope.kind, &scope.id, &id, &version],
+            ).await?.ok_or(Error::NotFound)?;
+            let dek = Dek::from_row(row)?;
+            cache.insert(slot.clone(), self.unwrap_key(scope, &dek, provider).await?);
+        }
+        let key = cache.get(&slot).ok_or(Error::Corrupted)?;
         key.open(&self.cell_context(scope, location), frame).map_err(|_| Error::Corrupted)
     }
 

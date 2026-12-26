@@ -218,6 +218,9 @@ pub struct Infrastructure {
     pub rollout: Option<Arc<crate::rollout::Rollout>>,
     /// Operator-approved contract pairs for cross-version shared synchronous reads (OPS-01). Off unless configured.
     pub compatibility: Option<Arc<spike_v5_sdk::compatibility_manifest::CompatibilityAdmission>>,
+    /// The encryption boundary (SEC-09): key source, data-key store, sealer, opener and blind index of this deployment. A deployment
+    /// that declares encrypted fields serves only when this is set (PostgreSQL only).
+    pub encryption: Option<Arc<aip_execution::encryption_boundary::EncryptionBoundary>>,
 }
 
 impl Default for Infrastructure {
@@ -260,6 +263,7 @@ impl Default for Infrastructure {
             tenancy: None,
             rollout: None,
             compatibility: None,
+            encryption: None,
         }
     }
 }

@@ -7,11 +7,12 @@
 //! frames pass through and product listeners stay fenced by
 //! `DEF.ENCRYPTION_RUNTIME_UNAVAILABLE` until reads, migration/adopt and durable rekey
 //! are connected on the same boundary.
+use aip_execution::blind_index::{BlindError, BlindTagger};
 use aip_execution::write_sealer::{SealCell, WriteCellSealer};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use spike_v2_read::id_wire::{id_array_cast, id_kind, EntityId};
 use spike_v2_read::plan::Reject;
-use spike_v2_read::sqlgen::{column, table, Ctx};
+use spike_v2_read::sqlgen::{column, table, Ctx, Dialect};
 use std::collections::HashMap;
 use tokio_postgres::Transaction;
 
@@ -94,8 +95,8 @@ fn is_scope_field(facts: &Value, res: &str, field: &str) -> Result<bool, Reject>
 
 /// Resolves the writable scope kind. The `bool` tells whether the scope id must be read
 /// from the row's scope reference instead of using the service singleton.
-fn sealed_scope(meta: &EncMeta, res: &str, field: &str) -> Result<(String, bool), Reject> {
-    if meta.lookup_eq {
+fn sealed_scope(meta: &EncMeta, res: &str, field: &str, blind: Option<&dyn BlindTagger>) -> Result<(String, bool), Reject> {
+    if meta.lookup_eq && blind.is_none() {
         return Err(not_queryable(format!("`{res}.{field}`의 lookup: eq 쓰기는 blind index 연결 전까지 미지원")));
     }
     match meta.kind {
@@ -113,6 +114,8 @@ pub(crate) struct SealedUpdate {
     pub fields: Vec<String>,
     /// frames[row_index][field_index], aligned with `change`.
     pub frames: Vec<Vec<String>>,
+    /// Blind-index writes for patched `lookup: eq` fields, by field name. A NULL value clears its tags.
+    pub index: Vec<(String, IndexWrite)>,
 }
 
 pub(crate) async fn sealed_plan_for_update(
@@ -122,18 +125,26 @@ pub(crate) async fn sealed_plan_for_update(
     change: &[EntityId],
     input: Option<&ApplyInput>,
     sealer: &dyn WriteCellSealer,
+    blind: Option<&dyn BlindTagger>,
 ) -> Result<Option<SealedUpdate>, Reject> {
     let Some(input) = input else { return Ok(None) };
     // (field, plaintext, scope kind, scope field when ref-scoped).
     let mut fields: Vec<(String, Vec<u8>, String, Option<String>)> = vec![];
     let mut scope_fields: Vec<String> = vec![];
+    let mut index: Vec<(String, IndexWrite)> = vec![];
     for (field, src) in &input.values {
         let Some(meta) = enc_meta(facts, res, field)? else { continue };
         match src {
-            Src::Null => continue,
-            Src::Lit(value, _) if value.starts_with("v2:") => continue,
+            Src::Null => {
+                if meta.lookup_eq {
+                    let blind = blind.ok_or_else(|| not_queryable(format!("`{res}.{field}`의 lookup: eq 쓰기는 blind index 연결 전까지 미지원")))?;
+                    index.push((field.clone(), index_for(facts, res, field, None, blind)?));
+                }
+                continue;
+            }
             Src::Lit(value, _) => {
-                let (scope_kind, needs_scope) = sealed_scope(&meta, res, field)?;
+                revalidate(facts, res, field, value)?;
+                let (scope_kind, needs_scope) = sealed_scope(&meta, res, field, blind)?;
                 let scope_field = if needs_scope {
                     let name = meta.field.ok_or_else(|| internal("ref scope field 누락"))?.to_string();
                     if !scope_fields.iter().any(|f| f == &name) {
@@ -143,18 +154,23 @@ pub(crate) async fn sealed_plan_for_update(
                 } else {
                     None
                 };
+                if meta.lookup_eq {
+                    let blind = blind.ok_or_else(|| internal("blind index 없음"))?;
+                    index.push((field.clone(), index_for(facts, res, field, Some(value), blind)?));
+                }
                 fields.push((field.clone(), value.as_bytes().to_vec(), scope_kind, scope_field));
             }
             Src::Item { .. } => return Err(internal("apply input must be a literal")),
         }
     }
     if fields.is_empty() {
-        return Ok(None);
+        return Ok(if index.is_empty() { None } else { Some(SealedUpdate { fields: vec![], frames: vec![], index }) });
     }
     if change.len() * fields.len() > SEALED_CELLS_MAX {
         return Err(rej("WIRE.BULK_LIMIT", format!("봉인 셀 {}개 > 상한 {SEALED_CELLS_MAX}", change.len() * fields.len())));
     }
     let scopes = read_scope_ids(tx, facts, res, change, &scope_fields).await?;
+    let mut needed: Vec<(String, String)> = vec![];
     let mut cells = Vec::with_capacity(change.len() * fields.len());
     for id in change {
         let row_id = id.to_string();
@@ -163,6 +179,9 @@ pub(crate) async fn sealed_plan_for_update(
                 None => "global".to_string(),
                 Some(name) => scopes.get(&(row_id.clone(), name.clone())).cloned().ok_or_else(|| internal("scope 조회 누락"))?,
             };
+            if !needed.iter().any(|(kind, scope)| kind == scope_kind && scope == &scope_id) {
+                needed.push((scope_kind.clone(), scope_id.clone()));
+            }
             cells.push(SealCell {
                 scope_kind: scope_kind.clone(),
                 scope_id,
@@ -173,6 +192,7 @@ pub(crate) async fn sealed_plan_for_update(
             });
         }
     }
+    sealer.ensure_scopes(needed).await.map_err(|e| Reject { code: e.code, msg: e.msg })?;
     let frames = sealer.seal_cells(tx, cells).await.map_err(|e| Reject { code: e.code, msg: e.msg })?;
     if frames.len() != change.len() * fields.len() {
         return Err(internal("sealer가 셀 수와 다른 프레임을 반환"));
@@ -181,7 +201,30 @@ pub(crate) async fn sealed_plan_for_update(
     for chunk in frames.chunks_exact(fields.len()) {
         rows.push(chunk.to_vec());
     }
-    Ok(Some(SealedUpdate { fields: fields.into_iter().map(|(field, _, _, _)| field).collect(), frames: rows }))
+    Ok(Some(SealedUpdate { fields: fields.into_iter().map(|(field, _, _, _)| field).collect(), frames: rows, index }))
+}
+
+/// SET items for the blind-index columns of a sealed update, aligned with the patched fields.
+pub(crate) fn sealed_index_sets(cx: &mut Ctx<'_>, plan: &Option<SealedUpdate>) -> Vec<String> {
+    let Some(plan) = plan else { return vec![] };
+    let mut sets = vec![];
+    for (_, write) in &plan.index {
+        let (col, next_col) = (&write.column, &write.next_column);
+        match &write.tags {
+            None => {
+                sets.push(format!("{col} = NULL"));
+                sets.push(format!("{next_col} = NULL"));
+            }
+            Some((active, next)) => {
+                sets.push(format!("{col} = {}", cx.params.bind(Some(active.clone()), "text")));
+                sets.push(match next {
+                    Some(next) => format!("{next_col} = {}", cx.params.bind(Some(next.clone()), "text")),
+                    None => format!("{next_col} = NULL"),
+                });
+            }
+        }
+    }
+    sets
 }
 
 /// Reads the scope references of already-locked target rows, keyed by
@@ -254,6 +297,8 @@ pub(crate) fn sealed_set_expr(
 
 pub(crate) struct SealedCreate {
     pub frames: HashMap<String, String>,
+    /// (column, value) pairs for the blind-index columns of the created row.
+    pub index: Vec<(String, String)>,
 }
 
 pub(crate) async fn sealed_plan_for_create(
@@ -262,16 +307,27 @@ pub(crate) async fn sealed_plan_for_create(
     target: &str,
     values: &[(String, Src)],
     sealer: &dyn WriteCellSealer,
+    blind: Option<&dyn BlindTagger>,
 ) -> Result<Option<SealedCreate>, Reject> {
     // (field, plaintext, scope kind).
     let mut fields: Vec<(String, Vec<u8>, String)> = vec![];
+    let mut index: Vec<(String, String)> = vec![];
     for (field, src) in values {
         let Some(meta) = enc_meta(facts, target, field)? else { continue };
         match src {
             Src::Null => continue,
-            Src::Lit(value, _) if value.starts_with("v2:") => continue,
             Src::Lit(value, _) => {
-                let (scope_kind, _) = sealed_scope(&meta, target, field)?;
+                revalidate(facts, target, field, value)?;
+                let (scope_kind, _) = sealed_scope(&meta, target, field, blind)?;
+                if meta.lookup_eq {
+                    let write = index_for(facts, target, field, Some(value), blind.ok_or_else(|| internal("blind index 없음"))?)?;
+                    if let Some((active, next)) = write.tags {
+                        index.push((write.column.clone(), active));
+                        if let Some(next) = next {
+                            index.push((write.next_column, next));
+                        }
+                    }
+                }
                 fields.push((field.clone(), value.as_bytes().to_vec(), scope_kind));
             }
             Src::Item { .. } => {
@@ -294,6 +350,7 @@ pub(crate) async fn sealed_plan_for_create(
     if fields.len() > SEALED_CELLS_MAX {
         return Err(rej("WIRE.BULK_LIMIT", format!("봉인 셀 {}개 > 상한 {SEALED_CELLS_MAX}", fields.len())));
     }
+    let mut needed: Vec<(String, String)> = vec![];
     let mut cells = Vec::with_capacity(fields.len());
     for (field, plaintext, scope_kind) in &fields {
         let scope_id = if *scope_kind == "service" {
@@ -301,8 +358,14 @@ pub(crate) async fn sealed_plan_for_create(
         } else {
             let meta = enc_meta(facts, target, field)?.ok_or_else(|| internal("암호화 메타데이터 누락"))?;
             let scope_field = meta.field.ok_or_else(|| internal("ref scope field 누락"))?;
-            scope_literal(values, target, scope_field)?
+            let scope_id = scope_literal(values, target, scope_field)?;
+            // A reference scope names a real row: never mint a key scope for an id that does not exist.
+            require_ref_row(tx, facts, meta.target.ok_or_else(|| internal("ref scope target 누락"))?, &scope_id).await?;
+            scope_id
         };
+        if !needed.iter().any(|(kind, scope)| kind == scope_kind && scope == &scope_id) {
+            needed.push((scope_kind.clone(), scope_id.clone()));
+        }
         cells.push(SealCell {
             scope_kind: scope_kind.clone(),
             scope_id,
@@ -312,11 +375,21 @@ pub(crate) async fn sealed_plan_for_create(
             plaintext: plaintext.clone(),
         });
     }
+    sealer.ensure_scopes(needed).await.map_err(|e| Reject { code: e.code, msg: e.msg })?;
     let frames = sealer.seal_cells(tx, cells).await.map_err(|e| Reject { code: e.code, msg: e.msg })?;
     if frames.len() != fields.len() {
         return Err(internal("sealer가 셀 수와 다른 프레임을 반환"));
     }
-    Ok(Some(SealedCreate { frames: fields.into_iter().map(|(field, _, _)| field).zip(frames).collect() }))
+    Ok(Some(SealedCreate { frames: fields.into_iter().map(|(field, _, _)| field).zip(frames).collect(), index }))
+}
+
+async fn require_ref_row(tx: &Transaction<'_>, facts: &Value, target: &str, id: &str) -> Result<(), Reject> {
+    let sql = format!("SELECT 1 FROM {} t WHERE t.id = $1::text::{}", table(target), id_kind(facts, target));
+    let found = tx.query_opt(sql.as_str(), &[&id]).await.map_err(|e| write_err("scope 대상 조회", e))?;
+    if found.is_none() {
+        return Err(rej("WIRE.BAD_VALUE", format!("암호화 scope 대상 `{target}` 행이 없음")));
+    }
+    Ok(())
 }
 
 /// Ref scope for a created row comes from the caller-supplied reference literal. A value
@@ -334,12 +407,73 @@ fn scope_literal(values: &[(String, Src)], target: &str, scope_field: &str) -> R
     Err(rej("WIRE.BAD_VALUE", format!("`{target}.{scope_field}` scope 참조 리터럴이 필요")))
 }
 
+/// The plaintext of a sealed write is re-checked here against the field's declared type and range. The request validation lets
+/// any `v2:`-prefixed string through unparsed (the pre-sealing prototype stored frames verbatim), and a sealing writer must
+/// treat such text as the caller's value, never as a frame to keep.
+fn revalidate(facts: &Value, res: &str, field: &str, value: &str) -> Result<(), Reject> {
+    if !value.starts_with("v2:") {
+        return Ok(());
+    }
+    let ty = facts["resources"][res]["fields"][field]["ty"].as_str().ok_or_else(|| internal(format!("`{res}.{field}` 타입 없음")))?;
+    let base = ty.trim_end_matches('?');
+    let literal = Value::String(value.to_string());
+    spike_v2_read::scalar::parse(facts, base, &literal)?;
+    spike_v2_read::scalar::validate_range(&json!([field, base, facts["resources"][res]["fields"][field]["range"]]), &literal, "WIRE.BAD_VALUE")
+}
+
+/// The physical column and tags for one `lookup: eq` value (`None` tags for NULL).
+pub(crate) struct IndexWrite {
+    pub column: String,
+    pub next_column: String,
+    pub tags: Option<(String, Option<String>)>,
+}
+
+fn index_for(facts: &Value, res: &str, field: &str, plaintext: Option<&str>, blind: &dyn BlindTagger) -> Result<IndexWrite, Reject> {
+    let base_col = column(facts, res, field).ok_or_else(|| internal(format!("`{res}.{field}` 열 없음")))?;
+    let ty = facts["resources"][res]["fields"][field]["ty"]
+        .as_str()
+        .ok_or_else(|| internal("encrypted 필드 타입 누락"))?
+        .trim_end_matches('?')
+        .to_string();
+    let tags = match plaintext {
+        None => None,
+        Some(text) => {
+            let tags = blind.tags(res, field, &ty, text).map_err(|e| match e {
+                BlindError::Unsupported => not_queryable(format!("`{res}.{field}`({ty})는 동등 검색 색인을 지원하지 않음")),
+                BlindError::Unavailable => rej("WIRE.ENCRYPTION_UNAVAILABLE", "색인 키를 사용할 수 없음"),
+            })?;
+            Some((tags.active, tags.next))
+        }
+    };
+    Ok(IndexWrite {
+        column: Dialect::Postgres.ident(&format!("{base_col}__bidx")),
+        next_column: Dialect::Postgres.ident(&format!("{base_col}__bidx_next")),
+        tags,
+    })
+}
+
 /// Transition effects build raw SQL from server-declared values, so a sealed writer
 /// refuses effects that touch encrypted cells until effects seal through this boundary.
 pub(crate) fn reject_sealed_effect(facts: &Value, target: &str, values: &Map<String, Value>) -> Result<(), Reject> {
     for field in values.keys() {
         if enc_meta(facts, target, field)?.is_some() {
             return Err(not_queryable(format!("전이 효과는 암호화 필드 `{target}.{field}`에 쓸 수 없음")));
+        }
+    }
+    Ok(())
+}
+
+/// Without a sealer, an encrypted cell may only carry a frame that is already sealed (the pre-sealing prototype stores them
+/// verbatim). Any other value would land as plaintext in a column that readers treat as ciphertext, so it is refused.
+pub(crate) fn refuse_unsealed_plaintext(facts: &Value, res: &str, values: &[(String, Src)]) -> Result<(), Reject> {
+    for (field, src) in values {
+        if facts["resources"][res]["fields"][field.as_str()].get("encrypted").is_none() {
+            continue;
+        }
+        match src {
+            Src::Null => {}
+            Src::Lit(value, _) if value.starts_with("v2:") => {}
+            _ => return Err(rej("WIRE.ENCRYPTION_UNAVAILABLE", format!("`{res}.{field}`는 암호화 경계 없이 쓸 수 없음"))),
         }
     }
     Ok(())

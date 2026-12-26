@@ -48,8 +48,10 @@ pub fn infrastructure_schema(deployment_schema: &str) -> Result<String, &'static
     Ok(format!("aip_infra_{}", &hash[..52]))
 }
 
+pub mod blind_index;
 pub mod encrypted_journal;
 pub mod encryption;
+pub mod encryption_boundary;
 pub mod read_opener;
 pub mod rekey;
 pub mod write_sealer;

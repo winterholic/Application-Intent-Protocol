@@ -30,6 +30,16 @@ pub struct SealError {
 /// Key boundary called by the native writer after authorization. Reservations are committed
 /// on the implementation's own budget connection; sealing runs in the resource transaction.
 pub trait WriteCellSealer: Send + Sync {
+    /// Makes sure each named `(scope kind, scope id)` has an active data key, committed on the implementation's own connection
+    /// before the writer seals under it. Called after the writer has established that the scope is real (for a reference scope,
+    /// that the referenced row exists). The default does nothing, for sealers whose scopes are provisioned elsewhere.
+    fn ensure_scopes<'c>(
+        &'c self,
+        _scopes: Vec<(String, String)>,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), SealError>> + Send + 'c>> {
+        Box::pin(async { Ok(()) })
+    }
+
     fn seal_cells<'c>(
         &'c self,
         tx: &'c Transaction<'c>,
@@ -42,12 +52,35 @@ pub trait WriteCellSealer: Send + Sync {
 pub struct StoreSealer {
     store: DekStore,
     provider: Box<dyn KekProvider>,
-    budget: Mutex<Client>,
+    budget: Mutex<Option<Client>>,
+    connector: Option<BudgetConnector>,
 }
+
+/// Opens a fresh budget connection. A long-running service installs one so a lost connection is replaced instead of
+/// refusing every later write.
+pub type BudgetConnector = std::sync::Arc<dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<Client>> + Send>> + Send + Sync>;
 
 impl StoreSealer {
     pub fn new(store: DekStore, provider: impl KekProvider + 'static, budget: Client) -> Self {
-        Self { store, provider: Box::new(provider), budget: Mutex::new(budget) }
+        Self { store, provider: Box::new(provider), budget: Mutex::new(Some(budget)), connector: None }
+    }
+
+    /// The budget connection is opened on first use and again whenever it was lost.
+    pub fn with_connector(store: DekStore, provider: impl KekProvider + 'static, connector: BudgetConnector) -> Self {
+        Self { store, provider: Box::new(provider), budget: Mutex::new(None), connector: Some(connector) }
+    }
+
+    /// The locked budget connection, replaced first when it is gone.
+    async fn live_budget<'a>(&self, slot: &'a mut Option<Client>) -> Result<&'a mut Client, SealError> {
+        if slot.as_ref().is_some_and(Client::is_closed) {
+            *slot = None;
+        }
+        if slot.is_none() {
+            if let Some(connector) = &self.connector {
+                *slot = connector().await;
+            }
+        }
+        slot.as_mut().ok_or_else(|| Self::map(StoreError::Database, "사용량 연결"))
     }
 
     fn map(error: StoreError, what: &'static str) -> SealError {
@@ -63,6 +96,30 @@ impl StoreSealer {
 }
 
 impl WriteCellSealer for StoreSealer {
+    fn ensure_scopes<'c>(
+        &'c self,
+        scopes: Vec<(String, String)>,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), SealError>> + Send + 'c>> {
+        Box::pin(async move {
+            let mut resolved = Vec::new();
+            for (kind, id) in &scopes {
+                let scope = resolve_scope(kind, id).map_err(|e| Self::map(e, "scope 확인"))?;
+                if !resolved.contains(&scope) {
+                    resolved.push(scope);
+                }
+            }
+            let mut slot = self.budget.lock().await;
+            let budget = self.live_budget(&mut slot).await?;
+            for scope in &resolved {
+                // Committed on this connection before the writer's transaction needs the key (reservations read it from here).
+                let tx = budget.transaction().await.map_err(|_| Self::map(StoreError::Database, "scope 키 준비"))?;
+                self.store.ensure_active_in(&tx, scope, self.provider.as_ref()).await.map_err(|e| Self::map(e, "scope 키 준비"))?;
+                tx.commit().await.map_err(|_| Self::map(StoreError::Database, "scope 키 준비"))?;
+            }
+            Ok(())
+        })
+    }
+
     fn seal_cells<'c>(
         &'c self,
         tx: &'c Transaction<'c>,
@@ -93,11 +150,12 @@ impl WriteCellSealer for StoreSealer {
             }
             let mut reservations: BTreeMap<(String, String), SealReservation> = BTreeMap::new();
             {
-                let mut budget = self.budget.lock().await;
+                let mut slot = self.budget.lock().await;
+                let budget = self.live_budget(&mut slot).await?;
                 for (key, members) in &groups {
                     let (scope, _) = &prepared[members[0]];
                     let reservation =
-                        self.store.reserve_for_write(&mut budget, scope, members.len() as u32).await.map_err(|e| Self::map(e, "사용량 예약"))?;
+                        self.store.reserve_for_write(budget, scope, members.len() as u32).await.map_err(|e| Self::map(e, "사용량 예약"))?;
                     reservations.insert(key.clone(), reservation);
                 }
             }

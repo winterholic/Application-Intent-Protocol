@@ -705,8 +705,14 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
         return Ok((key, format!("({expr} {sop} {param})")));
     }
     if let Some(enc) = rf["fields"][field].get("encrypted") {
-        if enc["lookup"] != "eq" || op != "eq" {
-            return rej("WIRE.ENCRYPTED_FIELD_NOT_QUERYABLE", format!("암호화 필드 `{field}`는 lookup: eq 선언과 eq 검색 외에는 질의할 수 없음"));
+        if enc["lookup"] != "eq" || !matches!(op, "eq" | "in" | "isNull") {
+            return rej(
+                "WIRE.ENCRYPTED_FIELD_NOT_QUERYABLE",
+                format!("암호화 필드 `{field}`는 lookup: eq 선언과 eq·in·isNull 검색 외에는 질의할 수 없음"),
+            );
+        }
+        if dialect.is_mysql() {
+            return rej("WIRE.ADAPTER_UNSUPPORTED", "암호화 필드 검색은 PostgreSQL에서만 지원함");
         }
     }
     // 같은 조건을 반복하면 요청 크기만 커진다. 허용 목록 항목당 한 번만 받는다(R2B-03).
@@ -778,15 +784,35 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
         // 같은 값은 한 번만 바인딩한다. 비교는 검사를 거친 정규 문자열 기준이라 `10`과 `"10"`은 같은 값이다.
         let mut seen = std::collections::HashSet::new();
         let mut marks = vec![];
+        let encrypted = rf["fields"][field].get("encrypted").is_some();
+        let mut tags = vec![];
         for item in items {
             let (v, cast) = check_value(facts, fty, item, *wire)?;
+            if encrypted {
+                if let Some(index) = encrypted_tags(res, field, fty, &v)? {
+                    tags.extend(index);
+                    continue;
+                }
+            }
             if seen.insert(v.clone()) {
                 marks.push(cx.params.bind(Some(v), cast));
             }
         }
+        if !tags.is_empty() {
+            tags.sort();
+            tags.dedup();
+            let marks: Vec<String> = tags.into_iter().map(|tag| cx.params.bind(Some(tag), "text")).collect();
+            return Ok((key, tag_match(cx, t, &base_col_of(facts, res, field), &marks)));
+        }
         return Ok((key, and_visible(format!("({tcol} IN ({}))", marks.join(", ")))));
     }
     let (v, cast) = check_value(facts, fty, raw, *wire)?;
+    if op == "eq" && rf["fields"][field].get("encrypted").is_some() {
+        if let Some(tags) = encrypted_tags(res, field, fty, &v)? {
+            let marks: Vec<String> = tags.into_iter().map(|tag| cx.params.bind(Some(tag), "text")).collect();
+            return Ok((key, tag_match(cx, t, &base_col_of(facts, res, field), &marks)));
+        }
+    }
     if op == "fullText" {
         if !*allow_aggregate_filters || dialect.is_mysql() {
             return rej("WIRE.UNSUPPORTED", "fullText is supported only on PostgreSQL root reads");
@@ -855,6 +881,36 @@ fn compile_filter_item(context: &mut FilterContext<'_, '_>, fo: &Map<String, Val
     };
     let p = cx.params.bind(Some(v), cast);
     Ok((key, and_visible(format!("({tcol} {sop} {p})"))))
+}
+
+/// Blind-index tags of a validated filter value for an encrypted `lookup: eq` field, under every configured index key.
+/// `None` when no tagger is installed (the earlier behaviour, unreachable by a product listener).
+fn encrypted_tags(res: &str, field: &str, fty: &str, value: &str) -> Result<Option<Vec<String>>, Reject> {
+    let Some(tagger) = crate::blind::installed() else { return Ok(None) };
+    let base = fty.trim_end_matches('?');
+    match tagger.tags(res, field, base, value) {
+        Ok(tags) => Ok(Some(tags.all)),
+        Err(aip_execution::blind_index::BlindError::Unsupported) => {
+            rej("WIRE.ENCRYPTED_FIELD_NOT_QUERYABLE", format!("`{res}.{field}`({base})는 동등 검색 색인을 지원하지 않음"))
+        }
+        Err(aip_execution::blind_index::BlindError::Unavailable) => rej("WIRE.ENCRYPTION_UNAVAILABLE", "색인 키를 사용할 수 없음"),
+    }
+}
+
+fn base_col_of(facts: &Value, res: &str, field: &str) -> String {
+    column(facts, res, field).unwrap_or_default()
+}
+
+/// Equality on tags. While an index key rotation is staged the same tags are also searched in the staging column.
+fn tag_match(cx: &mut Ctx, t: &str, base_col: &str, marks: &[String]) -> String {
+    let list = marks.join(", ");
+    let primary = cx.qualified(t, &format!("{base_col}__bidx"));
+    if crate::blind::installed().is_some_and(|tagger| tagger.rotating()) {
+        let staged = cx.qualified(t, &format!("{base_col}__bidx_next"));
+        format!("({primary} IN ({list}) OR {staged} IN ({list}))")
+    } else {
+        format!("({primary} IN ({list}))")
+    }
 }
 
 fn compile_same_child(context: &mut FilterContext<'_, '_>, fo: &Map<String, Value>) -> Result<String, Reject> {
