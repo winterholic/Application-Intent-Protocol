@@ -12,14 +12,21 @@ Features (ids of the [feature catalog](../../FEATURE-CATALOG.md)):
 
 ## Run it
 
-From a checkout root with a built `aip` (`cargo build -p aip-cli`) and a disposable PostgreSQL in `AIP_TEST_DATABASE_URL`:
+Prerequisites, from a checkout root:
+
+- a built `aip` on your PATH, for example `cargo build -p aip-cli && export PATH="$PWD/target/debug:$PATH"` (any other build location works; `command -v aip` must print its absolute path);
+- Node.js and `psql`;
+- a disposable PostgreSQL 17 in `AIP_TEST_DATABASE_URL` (keyword form), for example `export AIP_TEST_DATABASE_URL="host=127.0.0.1 port=55432 dbname=aip_test_dev user=postgres"`. The guard requires an explicit dedicated high port (not 5432), a database name starting with `aip_test_`, and no `PG*` environment variables. The runner creates its own schema per template and drops it afterwards;
 
 ```sh
 node product/tools/app-manifest.mjs product/templates/private-notes
+mkdir -p /absolute/new-dir
 aip service check product/templates/private-notes/app.aip
 aip service gen product/templates/private-notes/app.aip --out /absolute/new-dir/binding.ts
-AIP_BIN=target/debug/aip node product/tools/templates.mjs run private-notes
+AIP_BIN="$(command -v aip)" node product/tools/templates.mjs run private-notes
 ```
+
+Replace `/absolute/new-dir` with any directory you like; `gen` writes the TypeScript binding there. A successful `run` prints one `ok` line per step, then `private-notes: N/N steps passed`, and exits 0; any failing step prints `FAIL` with the reason and exits 1.
 
 `run` checks the definition, generates TypeScript and Python bindings, initializes a schema, binds the actors, starts `aip service serve`, executes the steps below against it and drops the schema. To package it, see [APP-MANIFEST](../../APP-MANIFEST.md) and [APP-DEPLOY](../../APP-DEPLOY.md).
 

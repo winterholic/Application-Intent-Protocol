@@ -48,7 +48,7 @@ try {
     if (!block) { console.log(`FAIL ${name}: README has no sh block`); failures += 1; continue; }
     const dir = join(out, name);
     mkdirSync(dir);
-    const commands = block[1].split("\n").filter(Boolean).map((line) => line.replaceAll("/absolute/new-dir", dir).replace(/^AIP_BIN=\S+ /u, ""));
+    const commands = block[1].split("\n").filter(Boolean).map((line) => line.replaceAll("/absolute/new-dir", dir));
     for (const command of commands) {
       const result = sh(command, clone, env);
       const ok = result.status === 0;
