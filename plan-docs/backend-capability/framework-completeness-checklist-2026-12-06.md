@@ -121,8 +121,8 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 ### JOB. 비동기·Workflow·이벤트 (12개)
 
 - [ ] **JOB-01 [P0] 중첩 Job 복구 [IN_PROGRESS]** — RUN-10/11 최신 journal/retryable marker 및 lease 작업 재사용. **수용:** fresh launch 실패, pending 재개, key mismatch, COMMIT ACK 유실 실DB 회귀.
-- [ ] **JOB-02 [P1] Job DAG 의존성 [IN_PROGRESS]** — 순차/분기/조인 및 cycle 검출, typed 결과 전달. **수용:** 의존 실패/취소/재시작/중복 enqueue 테스트.
-- [ ] **JOB-03 [P1] Fan-out/Fan-in [IN_PROGRESS]** — bounded parallel execution 및 부분 실패 정책. **수용:** 동시성 한도·결과 순서/취소·중복 실행 방지.
+- [x] **JOB-02 [P1] Job DAG 의존성 [DONE]** — 순차/분기/조인 및 cycle 검출, typed 결과 전달. **수용:** 의존 실패/취소/재시작/중복 enqueue 테스트.
+- [x] **JOB-03 [P1] Fan-out/Fan-in [DONE]** — bounded parallel execution 및 부분 실패 정책. **수용:** 동시성 한도·결과 순서/취소·중복 실행 방지.
 - [ ] **JOB-04 [P1] 장기 지속 Workflow [IN_PROGRESS]** — worker를 유지하지 않는 단계별 durable 상태, sleep/wait/signal. **수용:** 수일 승인/결제 모사, 재배포/재시작 후 재개; 기존 1h job 경계 보존.
 - [x] **JOB-05 [P1] 승인·반려 패턴 [DONE]** — 다단계 승인, quorum, 기한, 사람 입력의 표준화 검토. **수용:** 권한 없는 승인, 중복 승인, 반려/만료/재개 회귀.
 - [x] **JOB-06 [P1] Saga·보상 [DONE]** — 확장 직접 구현을 비교하여 재사용 가능한 보상 계약 도출. **수용:** 결제 실패/재고 복구/중복 보상/보상 실패를 안전하게 복구.
@@ -139,7 +139,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [x] **HTTP-02 [P1] 응답 adapter [DONE]** — status/header/content-type/typed JSON 및 오류 mapping. **수용:** FastAPI/NestJS식 호환 응답 사례, 민감 header·오류 누출 금지.
 - [x] **HTTP-03 [P1] Multipart·binary 처리 [DONE]** — 관리형 파일 API 재사용, form metadata/streaming binary 안전한 매핑. **수용:** 크기·MIME·중단·quota·임시 파일 회수.
 - [ ] **HTTP-04 [P1] Outbound streaming [IN_PROGRESS]** — 관리형 HTTP의 JSON 1MiB 제한과 별도 stream capability 검토. **수용:** chunk backpressure, timeout/cancel, SSRF/allowlist 및 quota.
-- [ ] **HTTP-05 [P1] Streaming operation [IN_PROGRESS]** — LLM token/점진 응답의 입력·출력·종료·오류 계약. **수용:** 중간 취소·권한 폐기·연결 종료·buffer 제한 및 TS/Python SDK.
+- [x] **HTTP-05 [P1] Streaming operation [DONE]** — LLM token/점진 응답의 입력·출력·종료·오류 계약. **수용:** 중간 취소·권한 폐기·연결 종료·buffer 제한 및 TS/Python SDK.
 - [ ] **HTTP-06 [P1] 사용자 OAuth authorization code [IN_PROGRESS]** — client credentials와 구별; callback/state/PKCE/token refresh/revoke 및 비밀 저장. **수용:** 사용자별 동시 연동·CSRF·만료·provider 장애.
 - [x] **HTTP-07 [P2] OpenAPI 호환 [DONE]** — AIP 정본에서 외부 adapter의 스키마·오류 명세 생성. **수용:** 생성 문서와 실제 호출 일치; 별도 계약 중복 금지.
 - [x] **HTTP-08 [P2] gRPC/외부 protocol [DONE]** — 실제 필요 사례를 먼저 확인; protocol adapter/기존 gateway 대안. **수용:** 필요시 typed request/stream/auth/budget parity; 불필요하면 근거로 종료.
@@ -1707,4 +1707,8 @@ New [joined application-owned session/RAG/Work/file](app06-joined-session-rag-ar
 
 Original fixed business-unit denominator, same scenario conventional framework comparison, L1/L2/L3/L4/UNSUPPORTED/UNVERIFIED classification and separate backend glue/definition/extension/duplicated DTO/additional server tally. [Matched atomic reservation comparison and classification](app09-atomic-comparison-reference/README.md) retains prior historical N=268, 192 actual direct native compared, 76 managed not run, no denominator merging. Explicit one primary class per exact historical case keyed to raw measured result and earlier source-level mapping: 164 L2 where source-reviewed declared composition plus actual same-case logical response and business match; 104 UNVERIFIED (76 managed not run, 5 source-reviewed response divergence, 2 unmatched controls, 21 Orders per-unit level not mapped); actual run status separately retained. No invented unsupported, L1/L3/L4 or product-wide percentage. Separate new scenario N=13 frozen before execution, prior verified native atomic commerce actual45/34, independently run conventional FastAPI/SQLite two loopback processes actual28/28, 13/13 actual normalized semantic response and full before/after business/audit/idem state match including concurrent stale quote, late rollback, re-quote, duplicate/mismatch. Independently rerun raw comparator, original historical per-case reconstruction and exact code span measurement. New primary classes 7 L2 direct declared, 6 UNVERIFIED official level (actual trusted external L4-design/reference, not managed extension). Exact nonblank physical LOC by role: conventional backend glue40, business policy/data46+orchestration5, schema6, explicit common/owner/request DTO9; separate fixture-only DTO/hook/route/sync/seed, AIP definition39 and trusted external adapter40 plus fixture synchronization6; conventional repeated explicit fields4 (distinct semantics; do not assume equivalent native zero), separately actual topology2 conventional processes+SQLite vs2 local adapter+2 native+PG and real HTTP counts. No author/token timing, productivity reduction percentage, equal database concurrency/latency, actual official managed extension or broad framework superiority. Independent reviewer confirmed fixed denominator and per-class accounting including unknown; actual managed76 remains unverified, no new support/release change.
 
-**72/126 DONE (57.14%), 50 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+### 2026-12-26 JOB-02 / JOB-03 / HTTP-05 scoped native acceptance (DONE)
+
+[Independent acceptance evidence](wbs-job02-job03-http05-native-acceptance-2026-12-26-dot.md): exact hosted Linux worker/MySQL jobs at 68ba12bc both successful, independent current native stores and SDK regression proof; current main source audit 431f6af0 and 357f217d test-only registry delta, no runtime drift. Existing literal acceptance covered for the three rows, adapter boundaries preserved; JOB-04, JOB-12 and HTTP-04 remain IN_PROGRESS. No new public-contract decision, provider, release or whole-current-CI claim.
+
+**75/126 DONE (59.52%), 47 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
