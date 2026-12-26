@@ -146,6 +146,12 @@ jobs:
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test event_resume -- --nocapture
           node --test spikes/spike-v6-transport/client/websocket.test.ts spikes/spike-v6-transport/client/jobs.test.ts
           python3 -W error::ResourceWarning -m unittest product.tests.python_sdk_event_ws_test -v
+      - name: RT-05 managed file content policy (type, extension, polyglot and archive attacks; client and job writes)
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test -p aip-execution --locked --lib file_policy::
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test file_policy
+          cargo test -p aip-service --locked --lib file_policy_config
       - name: HTTP-12 webhook secret rotation, interoperability, counters and subscription deactivation races
         if: ${{ !cancelled() }}
         run: |

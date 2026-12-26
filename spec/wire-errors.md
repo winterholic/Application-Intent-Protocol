@@ -446,6 +446,13 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 - 원인: An extension explicitly refused the call on business grounds with `ctx.reject(code, message)`. For a transactional write extension, everything it wrote is rolled back and no successful idempotency record is kept. Read extensions and read operations have no business writes to roll back. Synchronous callers receive `appCode` (upper-case letters, digits and `_`, starts with a letter, at most 48 bytes) and `msg` (nonempty, at most 200 characters, no control or invisible formatting characters). A durable job records only the platform error code in its failed run and nested journal; earlier committed effects are **not** rolled back. Unknown effects, cancellation and authorization failures retain their existing precedence. A job business rejection is not an uncaught-exception retry.
 - 수정: For synchronous calls, switch on `appCode` and show or act on `msg`. For a durable job, inspect its status and any committed effects before deciding whether to queue a corrected job. Do not retry blindly.
 
+### `WIRE.FILE_REJECTED`
+
+`class` request, `retry` never
+
+- 원인: The bucket has a file content policy and the upload does not satisfy it: the type is not allowed, the bytes are not of the declared type, the name or extension is unsafe, or an archive is unsafe.
+- 수정: Send a file of an allowed type whose content, name and extension agree. Operator: the policy is `file_policies` in the service configuration.
+
 ### `WIRE.FIELD_NOT_EXPOSED`
 
 `class` authorization, `retry` never

@@ -64,3 +64,30 @@ Commands: `cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --loc
 --test webhook_subscriptions --test outbound_webhook --test triggers --test webhook_oversize --test trigger_guard` (all ok),
 `cargo test -p aip-execution --locked --test integrations` (22 passed), `cargo test -p aip-service --locked --lib -- triggers::
 outbound_webhook_rotation` (5 passed). CI: `worker-jobs-linux.yml` step "HTTP-12 webhook secret rotation ...".
+
+## RT-05 file validation
+
+Design: [RT-05 decision](../decisions/RT-05-file-content-policy-2026-12-26-claude.md). Operator docs: `product/INFRASTRUCTURE.md`
+section "관리 파일 내용 정책".
+
+| Criterion | Status | Evidence |
+| --- | --- | --- |
+| MIME/type sniffing vs declared type | met (9 detectable types) | `crates/aip-execution/src/file_policy/tests.rs` (`a_declared_type_must_be_allowed_and_must_describe_the_bytes`), live `spikes/spike-v6-transport/tests/file_policy.rs` (script declared as png, png declared as text) |
+| Forged extension / double extension / unsafe names | met | `names_cannot_forge_the_type_or_smuggle_an_executable_extension`; live matrix (`shell.php.png`, `x.txt` as png, no extension) |
+| Polyglot / payload after structural end | met | `a_payload_after_the_structural_end_is_a_refusal_not_a_polyglot` (png+php, jpeg+zip, gif, webp); live "png with payload appended" |
+| Path traversal in archive entry names | met | live zip traversal, absolute path; unit `unsafe_entry_names_encryption_symlinks_and_nesting_are_refused` |
+| Zip bomb / resource limits | met | unit `declared_sizes_are_verified_by_inflating...` (lying header, CRC, ratio, total cap); live Python-`zipfile` bomb, 300-entry flood, nested, encrypted, symlink |
+| Size and metadata checks | met | bucket `max_bytes` (live "over the bucket size cap"), `mediaType` format check unchanged |
+| Rejected uploads leave nothing stored | met | live test counts `aip_files` rows before and after the attack list |
+| Job `ctx.files.put` obeys the same policy | met | live `file_policy.rs` job run FAILED with no new row; MySQL test below |
+| Download authorization | met (unchanged, re-tested) | other principal `/files/get` gives `WIRE.NOT_FOUND`; file mount headers covered by `tests/file_mount.rs` |
+| Startup validation of policy config | met | live test (undeclared bucket, mismatched key, executable extension refuse start); `aip-service` `bucket_policies_are_validated_unique_and_reject_unknown_keys` |
+| PostgreSQL and MySQL parity | met | MySQL: `mysql_jobs::mysql_job_stores_tests::mysql_bucket_file_policy_refuses_forged_and_unsafe_files_for_clients_and_jobs` (1 passed locally on mysql:8.4) |
+| TS and Python SDK parity | met for error surface | SDKs carry the server code unchanged: `jobs.test.ts` "a refused upload surfaces WIRE.FILE_REJECTED...", `python_sdk_test.py::test_a_refused_upload_surfaces_file_rejected...`. No SDK-side content validation was added on purpose (the server is the authority) |
+| Quarantine / asynchronous scan adapter with PENDING, ACCEPTED, REJECTED states | unmet | needs a file state column (schema migration) and a scanner contract; synchronous accept/reject is the implemented state machine. No malware scanning is claimed |
+| Image/PDF content-level exploit detection, SVG/HTML sanitising | unmet | out of scope; those types are not allowed in a policy |
+
+Commands: `cargo test -p aip-execution --lib file_policy::` (10 passed), `cargo test --manifest-path
+spikes/spike-v6-transport/Cargo.toml --offline --test file_policy` (1 passed), `AIP_TEST_MYSQL_URL=... cargo test -p aip-service
+--features mysql --lib mysql_bucket_file_policy -- --ignored` (1 passed). CI steps: `worker-jobs-linux.yml` "RT-05 ...",
+`database-contracts.yml` "Verify MySQL bucket file policy ...".

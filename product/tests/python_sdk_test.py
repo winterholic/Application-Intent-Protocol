@@ -959,6 +959,17 @@ class PythonSdkTest(unittest.TestCase):
             client.events.head("notifications")
         self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR")
 
+    def test_a_refused_upload_surfaces_file_rejected_with_its_request_id_and_is_not_retried(self):
+        server = FakeServer()
+        server.script("/capabilities", {"ok": True, "contractFingerprint": FP, "operations": {}})
+        server.script("/files/put", {"ok": False, "code": "WIRE.FILE_REJECTED", "retry": "never", "requestId": "req_file_policy"})
+        client = connect("http://aip", "t1", FP, transport=server)
+        with self.assertRaises(AipError) as caught:
+            client.files.put("reports", "shell.php.png", b"\x01\x02", "image/png")
+        self.assertEqual(caught.exception.code, "WIRE.FILE_REJECTED")
+        self.assertEqual(caught.exception.request_id, "req_file_policy")
+        self.assertEqual([call[0] for call in server.calls].count("/files/put"), 1)
+
     def test_zero_byte_managed_files_preserve_metadata_and_empty_bytes(self):
         server = FakeServer()
         metadata = {"id": "file-empty", "bucket": "reports", "name": "empty.txt", "mediaType": "text/plain", "size": 0}

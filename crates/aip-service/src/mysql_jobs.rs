@@ -38,6 +38,7 @@ pub(crate) struct MysqlJobs {
     messaging: Messaging,
     /// Clients may put files through `/files/put`; jobs may always put and get the buckets they declare.
     file_uploads: bool,
+    file_policies: std::collections::HashMap<String, aip_execution::file_policy::FilePolicy>,
     /// MongoDB and Redis capabilities a job may use through mongo.<collection> and redis "<key>"; writes are journaled per effect.
     mongo: Option<Arc<dyn spike_v4_worker::MongoCapability>>,
     redis: Option<Arc<dyn spike_v4_worker::RedisCapability>>,
@@ -231,6 +232,7 @@ impl MysqlJobs {
                 client_consume: infrastructure.client_consume,
             },
             file_uploads: false,
+            file_policies: infrastructure.file_policies.clone(),
             mongo: infrastructure.mongo.clone(),
             redis: infrastructure.redis.clone(),
             launch: infrastructure.worker_launch.clone(),
@@ -430,6 +432,9 @@ impl MysqlJobs {
     ) -> Result<aip_execution::files::ManagedFile> {
         let name = text(input, "name")?;
         let bytes = decode_base64(input)?;
+        if let Some(policy) = self.file_policies.get(bucket) {
+            policy.check(name, text(input, "mediaType")?, &bytes).map_err(|_| "WIRE.FILE_REJECTED")?;
+        }
         let object_key = run.map(|run| spike_v1_fixture::digest(&json!([run.run_id.to_string(), key_scope]))).unwrap_or_default();
         self.file_budget(tx, owner, bucket, name, bytes.len() as i64, &object_key).await?;
         let expires = match run {

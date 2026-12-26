@@ -286,6 +286,13 @@ pub(crate) async fn listen_with_fingerprint(
     }
     crate::triggers::validate_job_policies(&runtime.infrastructure.job_policies, &facts)
         .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
+    for (bucket, policy) in &runtime.infrastructure.file_policies {
+        // A policy for a bucket no job declares would silently protect nothing; refuse the typo instead.
+        policy.validate().map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
+        if bucket != &policy.bucket || !crate::durable::bucket_declared(&facts, bucket) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "file policy bucket must be a declared `files` bucket"));
+        }
+    }
     if runtime.db_pool.is_none() && runtime.infrastructure.relational.is_none() {
         let pool = crate::pool::ConnectionPool::new(runtime.db_url.clone(), runtime.infrastructure.db_pool)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid database pool options"))?;

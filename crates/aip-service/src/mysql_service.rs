@@ -538,6 +538,7 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     infrastructure.realtime.enabled = false;
     configure_optional_read_adapters(&mut infrastructure, config.workers.as_ref(), |name| crate::secrets::var(name).ok()).await?;
     infrastructure.job_policies = triggers::build_job_policies(&config.job_policies).map_err(|message| error("JOB_POLICY_CONFIG", message))?;
+    infrastructure.file_policies = crate::build_file_policies(&config.file_policies)?;
     let mut built = triggers::build(&config.schedules, &config.webhooks, &config.outbox_handlers, &issuer, &|name| crate::secrets::var(name).ok())
         .map_err(|message| error("TRIGGER_CONFIG", message))?;
     built.messages = triggers::build_message_handlers(&config.message_handlers, &issuer);

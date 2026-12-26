@@ -24,6 +24,7 @@ tokio = { version = "1", features = ["time", "net", "rt", "sync"] }
 tokio-postgres = { version = "0.7", features = ["with-serde_json-1", "with-uuid-1"] }
 uuid = { version = "1", features = ["v4"] }
 libc = "0.2"
+miniz_oxide = "0.9"
 
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 futures-util = { version = "0.3", optional = true }

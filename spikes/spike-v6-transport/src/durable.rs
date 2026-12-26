@@ -381,6 +381,9 @@ mod lease_budget_tests {
 fn allowed(facts: &Value, domain: &str, name: &str) -> bool {
     facts["operations"].as_object().into_iter().flatten().any(|(_, op)| op["kind"] == "job" && op["access"][format!("{domain}.{name}")] == true)
 }
+pub(crate) fn bucket_declared(facts: &Value, bucket: &str) -> bool {
+    allowed(facts, "files", bucket)
+}
 fn file_json(f: &aip_execution::files::ManagedFile) -> Value {
     json!({"id":f.handle.to_string(),"bucket":f.bucket,"name":f.name,"mediaType":f.media_type,"size":f.bytes.len()})
 }
@@ -412,6 +415,7 @@ fn check_file_quota(count: i64, bytes: i64, replay: Option<bool>, size: i64) -> 
     }
     Ok(())
 }
+#[allow(clippy::too_many_arguments)]
 async fn put_file(
     db: &impl GenericClient,
     s: &str,
@@ -420,9 +424,13 @@ async fn put_file(
     input: &Value,
     run: Option<&Lease>,
     key_scope: &str,
+    policy: Option<&aip_execution::file_policy::FilePolicy>,
 ) -> Result<aip_execution::files::ManagedFile> {
     let name = text(input, "name")?;
     let bytes = decode(input)?;
+    if let Some(policy) = policy {
+        policy.check(name, text(input, "mediaType")?, &bytes).map_err(|_| "WIRE.FILE_REJECTED")?;
+    }
     let object_key = run.map(|r| spike_v1_fixture::digest(&json!([r.run_id.to_string(), key_scope]))).unwrap_or_default();
     file_budget(db, s, owner, bucket, name, bytes.len() as i64, &object_key).await?;
     let expires: i64 = if let Some(lease) = run {
@@ -1080,7 +1088,7 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
                 if !allowed(facts, "files", bucket) {
                     return Err("WIRE.NOT_EXPOSED");
                 }
-                let file = put_file(&tx, s, &owner, bucket, body, None, "").await?;
+                let file = put_file(&tx, s, &owner, bucket, body, None, "", rt.infrastructure.file_policies.get(bucket)).await?;
                 json!({"ok":true,"file":file_json(&file)})
             }
             "/files/get" | "/files/delete" => {
@@ -2492,7 +2500,17 @@ impl Host {
                 let files = aip_execution::files::Store::new(&s).map_err(db_error)?;
                 match text(input, "action")? {
                     "put" => {
-                        let file = put_file(&tx, &s, &self.lease.owner, name, input, Some(&self.lease), &effect_key).await?;
+                        let file = put_file(
+                            &tx,
+                            &s,
+                            &self.lease.owner,
+                            name,
+                            input,
+                            Some(&self.lease),
+                            &effect_key,
+                            self.rt.infrastructure.file_policies.get(name),
+                        )
+                        .await?;
                         file_json(&file)
                     }
                     "get" => {

@@ -2,6 +2,7 @@ mod jobs;
 
 pub use jobs::{Error, JOB_STATE_QUEUED, JobResult, Lease, NewRun, Redrive, Run, RunSummary, Store, ddl};
 
+pub mod file_policy;
 pub mod files;
 
 pub mod events;

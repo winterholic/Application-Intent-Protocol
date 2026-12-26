@@ -193,3 +193,8 @@ jobs:
           cargo test -p aip-service --features mysql --lib --locked
           mysql_jobs::mysql_job_stores_tests::mysql_managed_files_are_put_and_read_by_jobs_and_clients_under_quota
           -- --ignored --exact --nocapture
+      - name: Verify MySQL bucket file policy refuses forged and unsafe files for clients and jobs (RT-05)
+        run: >-
+          cargo test -p aip-service --features mysql --lib --locked
+          mysql_jobs::mysql_job_stores_tests::mysql_bucket_file_policy_refuses_forged_and_unsafe_files_for_clients_and_jobs
+          -- --ignored --exact --nocapture

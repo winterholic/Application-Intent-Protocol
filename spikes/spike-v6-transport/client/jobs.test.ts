@@ -119,6 +119,20 @@ test("file operations encode and decode base64 JSON within the request size limi
   await assert.rejects(client.files.put("reports", "large.bin", new Uint8Array(768 * 1024 - 1024 + 1), "application/octet-stream"), (error: any) => error.code === "WIRE.BAD_VALUE");
 });
 
+test("a refused upload surfaces WIRE.FILE_REJECTED with its request id and does not retry", async () => {
+  let calls = 0;
+  const client = createJobsClient(async (route) => {
+    calls++;
+    assert.equal(route, "/files/put");
+    return { ok: false, code: "WIRE.FILE_REJECTED", retry: "never", requestId: "req_file_policy" };
+  }, binding);
+  await assert.rejects(
+    client.files.put("reports", "shell.php.png", new Uint8Array([1, 2, 3]), "image/png"),
+    (error: any) => error.code === "WIRE.FILE_REJECTED" && error.retry === "never" && error.requestId === "req_file_policy",
+  );
+  assert.equal(calls, 1);
+});
+
 test("zero-byte managed files preserve exact metadata and empty bytes", async () => {
   const calls: unknown[][] = [];
   const metadata = { id: "file-empty", bucket: "reports", name: "empty.txt", mediaType: "text/plain", size: 0 };

@@ -74,6 +74,30 @@ rate limiting과 RAG는 앱 schema 이름의 digest로 파생한 별도 `aip_inf
 | `/objects/sign`, multipart | S3 호환 저장소 | 서버를 거치지 않는 signed transfer |
 | 설정한 mount prefix | 기존 서버 디렉터리 | 배포 assets 또는 인증된 다운로드 |
 
+### 관리 파일 내용 정책 (`file_policies`)
+
+기본 상태에서 관리 파일은 `mediaType`이 `type/subtype` 형식인지만 본다. 선언한 형식과 실제 바이트가 같은지, 파일 이름의 확장자가 형식과 맞는지는 확인하지 않는다. 버킷마다 정책을 두면 `/files/put`과 job의 `ctx.files.put`이 같은 지점에서 내용을 검사하고, 맞지 않으면 아무것도 저장하지 않고 `WIRE.FILE_REJECTED`(재시도 불가)를 돌려준다. 정책이 없는 버킷은 이전과 똑같이 동작한다.
+
+```json
+"file_policies": [{
+  "bucket": "uploads",
+  "types": [
+    {"media_type": "image/png", "extensions": ["png"]},
+    {"media_type": "application/zip", "extensions": ["zip"]},
+    {"media_type": "text/plain", "extensions": ["txt"]}
+  ],
+  "max_bytes": 262144,
+  "archive": {"max_entries": 100, "max_expanded_bytes": 8388608, "max_ratio": 100, "allow_nested": false}
+}]
+```
+
+- 허용 형식은 `image/png`, `image/jpeg`, `image/gif`, `image/webp`, `application/pdf`, `application/zip`, `text/plain`, `text/csv`, `application/json`이다. 이 목록 밖의 형식(`image/svg+xml`, `text/html` 등)은 내용을 확인할 방법이 없으므로 정책에 쓸 수 없고, 정책이 있는 버킷은 거절한다. 설정 오류(없는 버킷, 중복 버킷, 알 수 없는 key, 실행 가능한 확장자, 범위 밖 한도)는 `FILE_POLICY_CONFIG` 또는 시작 거부다. job이 선언하지 않은 버킷의 정책은 아무것도 지키지 못하므로 시작을 거부한다.
+- 검사는 선언한 형식이 허용 목록에 있는지, 바이트가 그 형식인지(magic과 구조적 끝: PNG의 IEND, JPEG의 EOI, GIF의 trailer, WebP의 RIFF 길이, PDF의 `%%EOF`, JSON 파싱, 텍스트는 UTF-8과 제어 문자 없음), 이름이 허용 확장자로 끝나는지, 이름 중간에 실행 가능한 확장자(`shell.php.png`)나 bidi·제어 문자, 앞뒤 점이 없는지를 본다. 끝 뒤에 붙인 payload(이미지 뒤의 PHP, JPEG 뒤의 zip)는 거절한다.
+- zip은 헤더를 믿지 않는다. 중앙 디렉터리를 읽고 항목마다 deflate를 실제로 풀어(한도 + 1바이트에서 중단) 선언한 크기·CRC와 비교한다. 거부 대상은 `..`·절대 경로·`\`·드라이브·제어 문자 이름과 중복 이름, 암호화 항목, Unix symlink 항목, 항목 수 초과, 압축률 초과, 전체 실제 팽창량 초과, 중첩 archive 확장자(`allow_nested`로 허용), zip64·다중 디스크·끝에 데이터가 붙은 archive다. 압축 해제 결과는 저장하지 않으므로 서버는 폭탄을 풀어 둔 상태로 두지 않는다.
+- 다운로드 권한은 바뀌지 않는다. 파일은 계속 owner 범위에서만 읽히고, `file_mounts`는 `private, no-store`, `nosniff`, `attachment`로 내보낸다.
+
+범위 밖이다. 정책은 악성코드 검사기가 아니다. 정상 구조의 PDF나 이미지에 담긴 exploit, `text/plain`에 담긴 HTML 문자열은 막지 않는다(그래서 다운로드는 attachment와 nosniff로만 나간다). 비동기 검사기와 PENDING/ACCEPTED/REJECTED 격리 상태는 만들지 않았다. 외부 scanner가 필요하면 `file_mounts` 대신 job에서 검사한 뒤 별도 버킷에 `ctx.files.put`하는 방식으로 직접 구성한다.
+
 Local object ID는 UUID이며 클라이언트가 저장 경로를 지정하지 않는다. 검증된 principal과 generation으로 owner namespace를 정한다. 로컬 API는 다음과 같다. raw 요청에는 Bearer token과 `x-aip-contract`를 보낸다.
 
 - `POST /objects/put`: Content-Length와 Content-Type, binary body. 응답의 `id`로 조회한다.

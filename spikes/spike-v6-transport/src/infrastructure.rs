@@ -188,6 +188,8 @@ pub struct Infrastructure {
     pub triggers: Arc<crate::triggers::Triggers>,
     /// Retry policy by job operation name. Jobs without an entry use `JobPolicy::default()`.
     pub job_policies: std::collections::HashMap<String, crate::triggers::JobPolicy>,
+    /// Content policy per managed-file bucket (RT-05). A bucket without an entry accepts any well-formed bytes as before.
+    pub file_policies: std::collections::HashMap<String, aip_execution::file_policy::FilePolicy>,
     /// Bearer token for `GET /metrics`. Without one the path is not served.
     pub metrics_token: Option<String>,
     /// Wakes data subscriptions after a commit; see [`DataChanges`].
@@ -239,6 +241,7 @@ impl Default for Infrastructure {
             rag_client_index: false,
             triggers: Arc::default(),
             job_policies: Default::default(),
+            file_policies: Default::default(),
             metrics_token: None,
             data_changes: DataChanges::default(),
             otlp: None,

@@ -802,6 +802,9 @@ pub struct Config {
     pub outbox_handlers: Vec<triggers::OutboxHandlerConfig>,
     #[serde(default)]
     pub job_policies: Vec<triggers::JobPolicyConfig>,
+    /// Content policy per managed-file bucket (RT-05); a bucket without an entry keeps accepting any well-formed bytes.
+    #[serde(default)]
+    pub file_policies: Vec<aip_execution::file_policy::FilePolicy>,
     #[serde(default)]
     pub message_handlers: Vec<triggers::MessageHandlerConfig>,
     pub metrics: Option<infrastructure::MetricsConfig>,
@@ -873,6 +876,20 @@ fn compat_plan(old: &Path, new: &Path, wire: Wire, allow_read: &[String], out: O
     }
     Ok(json!({"ok":true,"manifest":manifest}))
 }
+/// Startup check of the bucket content policies: each is valid, names one bucket once, and the bucket is a declared `files` one.
+pub(crate) fn build_file_policies(
+    policies: &[aip_execution::file_policy::FilePolicy],
+) -> Result<std::collections::HashMap<String, aip_execution::file_policy::FilePolicy>, Value> {
+    let mut by_bucket = std::collections::HashMap::new();
+    for policy in policies {
+        policy.validate().map_err(|message| error("FILE_POLICY_CONFIG", message))?;
+        if by_bucket.insert(policy.bucket.clone(), policy.clone()).is_some() {
+            return Err(error("FILE_POLICY_CONFIG", "file_policies must name each bucket once"));
+        }
+    }
+    Ok(by_bucket)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Workers {
@@ -3379,6 +3396,7 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     built.messages = triggers::build_message_handlers(&config.message_handlers, &config.auth.issuer);
     infrastructure.triggers = Arc::new(built);
     infrastructure.job_policies = triggers::build_job_policies(&config.job_policies).map_err(|message| error("JOB_POLICY_CONFIG", message))?;
+    infrastructure.file_policies = build_file_policies(&config.file_policies)?;
     let integrations = config.workers.as_ref().map(|workers| workers.integrations.as_slice()).unwrap_or_default();
     let outbound_webhooks = config.workers.as_ref().map(|workers| workers.outbound_webhooks.as_slice()).unwrap_or_default();
     let models = config.workers.as_ref().map(|workers| workers.models.as_slice()).unwrap_or_default();
@@ -5416,5 +5434,32 @@ mod outbound_webhook_rotation_tests {
             )
             .is_err()
         );
+    }
+}
+
+#[cfg(test)]
+mod file_policy_config_tests {
+    use super::build_file_policies;
+    use serde_json::json;
+
+    fn policy(value: serde_json::Value) -> aip_execution::file_policy::FilePolicy {
+        serde_json::from_value(value).expect("policy")
+    }
+
+    #[test]
+    fn bucket_policies_are_validated_unique_and_reject_unknown_keys() {
+        let png = json!({"bucket":"avatars","types":[{"media_type":"image/png","extensions":["png"]}]});
+        let built = build_file_policies(&[policy(png.clone())]).expect("valid");
+        assert_eq!(built["avatars"].archive.max_entries, 100, "archive limits default");
+        assert!(build_file_policies(&[policy(png.clone()), policy(png.clone())]).is_err(), "one policy per bucket");
+        assert!(build_file_policies(&[policy(json!({"bucket":"a","types":[{"media_type":"image/png","extensions":["exe"]}]}))]).is_err());
+        assert!(build_file_policies(&[policy(json!({"bucket":"a","types":[]}))]).is_err());
+        for bad in [
+            json!({"bucket":"a","types":[{"media_type":"image/png","extensions":["png"]}],"scan":"clamav"}),
+            json!({"bucket":"a","types":[{"media_type":"image/png","extensions":["png"],"sniff":false}]}),
+            json!({"bucket":"a","types":[{"media_type":"image/png","extensions":["png"]}],"archive":{"max_entries":1,"trust_headers":true}}),
+        ] {
+            assert!(serde_json::from_value::<aip_execution::file_policy::FilePolicy>(bad).is_err(), "unknown keys are refused");
+        }
     }
 }

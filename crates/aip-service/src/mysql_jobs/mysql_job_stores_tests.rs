@@ -598,6 +598,59 @@ async fn mysql_managed_files_are_put_and_read_by_jobs_and_clients_under_quota() 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires a run-owned MySQL 8.4 fixture; the RT-05 bucket content policy on client and job writes"]
+async fn mysql_bucket_file_policy_refuses_forged_and_unsafe_files_for_clients_and_jobs() {
+    use base64::Engine as _;
+    let b64 = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+    let policy: aip_execution::file_policy::FilePolicy = serde_json::from_value(json!({
+        "bucket": "docs",
+        "types": [{"media_type":"text/plain","extensions":["txt"]},{"media_type":"image/png","extensions":["png"]}],
+        "max_bytes": 1024,
+    }))
+    .unwrap();
+    let fixture = Fixture::start_full("file_policy", "files.docs", "", true, |infra| {
+        infra.file_policies.insert("docs".into(), policy.clone());
+    })
+    .await;
+    let meta = fixture.meta.clone();
+    let owner = owner(&grant(1));
+    let stored = || format!("SELECT COUNT(*) FROM `{meta}`.aip_managed_files WHERE owner='{owner}'");
+    let call = |body: Value| {
+        let runtime = fixture.runtime.clone();
+        async move { runtime.handle("/files/put", &body, &grant(1)).await }
+    };
+    let put = |name: &str, media: &str, bytes: &[u8]| json!({"bucket":"docs","name":name,"mediaType":media,"base64":b64(bytes)});
+    let mut png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0];
+    png.extend_from_slice(&[0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xae, 0x42, 0x60, 0x82]);
+
+    assert_eq!(call(put("ok.txt", "text/plain", b"hello")).await["ok"], true);
+    assert_eq!(call(put("ok.png", "image/png", &png)).await["ok"], true);
+    let mut appended = png.clone();
+    appended.extend_from_slice(b"<?php ?>");
+    for (label, body) in [
+        ("script as png", put("x.png", "image/png", b"<script>1</script>")),
+        ("appended payload", put("x.png", "image/png", &appended)),
+        ("double extension", put("x.php.png", "image/png", &png)),
+        ("forged extension", put("x.txt", "image/png", &png)),
+        ("type not allowed", put("x.gif", "image/gif", b"GIF89a;")),
+        ("binary as text", put("x.txt", "text/plain", &png)),
+        ("over the policy cap", put("big.txt", "text/plain", &vec![b'a'; 2000])),
+    ] {
+        assert_eq!(call(body).await["code"], "WIRE.FILE_REJECTED", "{label}");
+    }
+    assert_eq!(fixture.count(stored()).await, 2, "refused uploads store nothing");
+
+    // The job path applies the same policy at `ctx.files.put`.
+    let mut host = fixture.host(&["files.docs"]).await;
+    let bad = json!({"action":"put","key":"p1","name":"j.txt","mediaType":"text/plain","base64":b64(b"\x1b[31mred")});
+    assert_eq!(host.dispatch("files", "docs", &bad).await.unwrap_err(), "WIRE.FILE_REJECTED");
+    let good = json!({"action":"put","key":"p2","name":"j.txt","mediaType":"text/plain","base64":b64(b"fine")});
+    assert_eq!(host.dispatch("files", "docs", &good).await.unwrap()["name"], "j.txt");
+    assert_eq!(fixture.count(stored()).await, 3);
+    fixture.finish("file_policy").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires a run-owned MySQL 8.4 fixture; job identity, lease and replay quota"]
 async fn mysql_job_runtime_requires_exact_grant_lease_and_replay_identity() {
     let mut fixture = Fixture::start("job_exact", "Video.increment").await;
