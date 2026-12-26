@@ -114,6 +114,11 @@ jobs:
         run: >-
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target
           --test upsert_public --test internal_upsert_journal -- --test-threads=1
+      - name: DATA-22 no server query cache (freshness, actor isolation, no-store replies)
+        if: success() || failure()
+        run: |
+          cargo test --manifest-path spikes/spike-v1-fixture/Cargo.toml --locked --target-dir target --test no_server_cache
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test server_cache_none
       - name: DATA-14 window projections through the HTTP read handler
         if: success() || failure()
         run: cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test window_read -- --test-threads=1
