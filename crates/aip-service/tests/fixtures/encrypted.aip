@@ -1,0 +1,24 @@
+// SEC-09: one encrypted field with equality lookup. The product path must refuse to serve, deploy or migrate it until the whole
+// storage boundary is connected; these refusals are what the support matrix promises.
+resource Member {
+  fields { id: Id; name: Text }
+  expose create { allow true; fields name }
+}
+actor Member
+
+resource SecretItem {
+  fields {
+    id: Id
+    owner: Member
+    title: Text
+    secret_body: Text encrypted(scope: service)
+    secret_tag: Text encrypted(scope: service, lookup: eq)
+  }
+  rows read when owner = actor
+  expose create { allow true; fields owner, title, secret_body, secret_tag }
+  expose read {
+    select id, title, secret_body, secret_tag
+    sort id
+    budget { rows 100; depth 1; deadline 2s; cost 100 }
+  }
+}

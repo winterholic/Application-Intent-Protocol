@@ -348,6 +348,22 @@ aip service secrets --config service.json check    # 각 이름이 어느 KV 버
 - rotation: provider에 새 KV 버전을 쓰고 서비스를 다시 시작한다. 다음 시작이 새 값을 쓰고 이전 값은 남지 않는다. 실행 중인 프로세스는 해석한 값을 계속 쓰므로 provider 장애가 실행 중인 요청에 영향을 주지 않고, 장애 중에는 새 프로세스가 시작되지 않는다(이전 프로세스는 계속 동작). 실행 중 자동 갱신은 하지 않는다.
 - 범위 밖: 동적 secret(lease), AppRole·Kubernetes 인증(이 token을 외부에서 발급해 넘긴다), provider 쪽 감사·정책은 Vault의 몫이다. 설계: `plan-docs/decisions/SEC-10-secret-provider-2026-12-26-claude.md`.
 
+### 저장 암호화 지원 범위(SEC-09)
+
+제품 listener는 암호화 필드를 아직 서빙하지 않는다. 아래가 지금 사실이다. 암호화 필드를 평문 컬럼으로 대신 저장하는 우회는 지원 범위가 아니다.
+
+| 항목 | 상태 | 근거 |
+| --- | --- | --- |
+| 정의의 `encrypted(scope, lookup)` 선언, 5개 작성 형식 동일 facts | 지원 | `spikes/spike-v1-fixture/tests/encrypted_types.rs` |
+| `aip service init`/`migrate`/`serve`에 암호화 정의 | 거절. init·migrate는 `BAD_FACTS`, serve는 `DEF.ENCRYPTION_RUNTIME_UNAVAILABLE`이며 어느 경우도 DB를 바꾸지 않음 | `crates/aip-service/tests/encryption_gate_matrix.rs` |
+| 암호화 값의 CRUD(sealer·opener, 같은 transaction의 봉인, 권한 있는 읽기) | 라이브러리 계층만 실제 PostgreSQL에서 검증. 서빙 경로로는 닫힘 | `spikes/spike-v3-write/tests/encrypted_sealed.rs`, `encrypted_opened.rs`, `crates/aip-execution/tests/encryption_*` |
+| 암호화 값 검색 | 서빙 경로에서 지원하지 않음: 값 필터·정렬·집계·범위는 `WIRE.ENCRYPTED_FIELD_NOT_QUERYABLE`. 동등 검색은 `lookup: eq`(blind index)로만 설계했고 활성화하지 않음 | `plan-docs/decisions/SEC-09-encryption-activation-2026-12-26-claude.md` |
+| 논리 백업·복원(키 보존) | 라이브러리 계층에서 실제 PostgreSQL로 검증. PITR·ACL·키 escrow는 범위 밖 | `spikes/spike-v3-write/tests/encrypted_backup_restore.rs` |
+| 논리 삭제 | 라이브러리 계층에서 검증. 저장소의 물리적 소거나 오래된 백업의 파기는 아님 | `spikes/spike-v3-write/tests/encrypted_delete.rs` |
+| KEK 교체(rewrap), DEK rekey | 엔진 검증됨. `aip service rekey`는 암호화 inventory 증명 없이는 열리지 않음 | `crates/aip-execution/tests/encryption_rekey.rs`, `crates/aip-service/tests/encryption_runtime_test.rs` |
+| 외부(채택한) 업무 DB와 MySQL의 암호화 필드 | 지원 범위 밖. 거절을 고정하는 별도 시험은 아직 없음(위 `serve`·`init` 거절은 PostgreSQL 관리형 경로의 것) | |
+| 키 provider | env/file KEK 봉투. 클라우드 KMS 어댑터는 없음. KEK 값을 Vault에서 가져오려면 SEC-10 `secrets`로 KEK 환경 변수 이름을 매핑 | |
+
 ## 요청·operation·job metrics
 
 `{"metrics":{"token_env":"AIP_METRICS_TOKEN"}}`을 설정하면 `GET /metrics`가 Prometheus text 형식(0.0.4)으로 열린다. 설정이 없으면 이 경로는 없는 경로와 같다. scrape는 그 환경 변수 값을 `Authorization: Bearer`로 보내야 하며, 값은 공백 없는 ASCII 32~256자여야 시작된다. 별도 무거운 exporter 라이브러리 없이 표준 HTTP 계측으로 동작한다.

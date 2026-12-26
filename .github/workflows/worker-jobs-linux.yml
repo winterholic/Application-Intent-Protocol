@@ -173,7 +173,8 @@ jobs:
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --lib tenancy
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test tenancy_http -- --test-threads=1
           cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --no-fail-fast --test principal_lease -- --test-threads=1
-          cargo test -p aip-service --locked --no-fail-fast --test tenancy_cli --test rate_policy_config -- --test-threads=1
+          cargo test -p aip-service --locked --no-fail-fast --test tenancy_cli --test rate_policy_config --test encryption_gate_matrix -- --test-threads=1
+          cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --no-fail-fast --test encrypted_sealed --test encrypted_opened --test encrypted_backup_restore --test encrypted_delete -- --test-threads=1
           cargo test -p aip-execution --locked --no-fail-fast --test rate_limit -- --test-threads=1
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --lib admission
           node --test product/tests/sdk-tenant.test.ts

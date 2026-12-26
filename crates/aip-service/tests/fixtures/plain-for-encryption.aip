@@ -1,0 +1,12 @@
+resource Member {
+  fields { id: Id; name: Text }
+  expose create { allow true; fields name }
+}
+actor Member
+
+resource SecretItem {
+  fields { id: Id; owner: Member; title: Text; secret_body: Text }
+  rows read when owner = actor
+  expose create { allow true; fields owner, title, secret_body }
+  expose read { select id, title, secret_body; sort id; budget { rows 100; depth 1; deadline 2s; cost 100 } }
+}
