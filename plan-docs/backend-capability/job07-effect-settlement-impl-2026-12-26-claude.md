@@ -1,0 +1,13 @@
+# JOB-07 settle-effect: implementation evidence (2026-12-26, claude)
+
+Decision: `plan-docs/decisions/JOB-07-effect-settlement-2026-12-26-claude.md`. Sources: `99e7c339` (PostgreSQL), `867940e4` (MySQL 8.4 and webhook guard), both pushed to main.
+
+Implemented: `aip service jobs effects list|history|settle`, append-only ledger, manual and `--lookup` settlement, no automatic replay, `jobs retry` still refuses while unresolved. MySQL: same commands plus `jobs retry`; the effect kind is proven by recomputing the hashed key from `--endpoint`/`--effect-name`.
+
+Executed locally:
+- PostgreSQL 17, real server and Node and Python workers, loopback provider: `cargo test -p aip-service --test job_effects_cli` -> `test result: ok. 1 passed; ... finished in 9.02s`. Covers: refusals leave no ledger row; a role without ledger privileges cannot settle; applied settlement replays the receipt and the redrive sends only the never-attempted second call; not-applied resends under the same provider `Idempotency-Key` (derivable as `sha256("aip-effect:<endpoint>:<run>:<key>")`); lookup conclusive and inconclusive cases (500, pending); ledger UPDATE/DELETE rejected; a non-FAILED job refused.
+- MySQL 8.4.11 (Docker, `aip-claude-modimpl-mysql`): `AIP_TEST_MYSQL_URL=... cargo test -p aip-service --features mysql --test mysql_effects_cli -- --ignored` -> `test result: ok. 1 passed; ... finished in 1.27s`. Covers list, redrive refusal while unresolved, nine refusals leaving the ledger unchanged (missing proof, wrong endpoint or effect name, a data effect passed off as HTTP, no reason, blank operator, missing status, not-applied with a receipt, unknown run), a role without INSERT on the ledger, applied settlement, double settlement refused, history, ledger UPDATE/DELETE rejected by the triggers, redrive to `QUEUED` (same run id) after both effects resolve, not-applied marker, lookup inconclusive/conclusive with evidence, non-FAILED job refused.
+- `cargo test -p aip-service --features mysql --lib operator_settlement_receipts_are_what_the_runtime_replays_and_reopens` -> `ok`: the rows an operator writes decode to what the runtime replays and reopens.
+- `cargo clippy -p aip-service -p aip-execution --all-targets -- -D warnings` (with and without `--features mysql`) clean; `cargo fmt --all --check` clean.
+
+Not proven: a MySQL end-to-end run in which a real worker replays the operator receipt after the redrive (the host-level replay test exists for runtime-written receipts, the settlement receipts are asserted by decoding); MariaDB (not a supported runtime); `jobs list` on MySQL (refused by name).
