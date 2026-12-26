@@ -170,6 +170,26 @@ pub fn explicit_port(raw: &str) -> Result<u16, &'static str> {
     fields.get("port").ok_or("port must be explicit")?.parse().map_err(|_| "port must be explicit and valid")
 }
 
+/// Check the server's own view of a test connection (`inet_server_addr()`, `inet_server_port()`) against the
+/// validated loopback DSN, before a test terminates backends. Directly on the host the server must report a
+/// loopback address and exactly the DSN port. When the fixture is a container whose port is published to
+/// loopback (the CI service container), the server can only report its private container address and its
+/// internal listener port, so a private address is accepted and the port cannot be compared. Anything else
+/// (a unix socket, a public address) is refused. The DSN itself must still pass `validate_admin_url`.
+pub fn server_endpoint_is_dedicated_fixture(server_addr: Option<&str>, server_port: i32, raw: &str) -> Result<(), &'static str> {
+    use std::net::IpAddr;
+    let addr: IpAddr = server_addr.ok_or("server did not report a TCP address")?.parse().map_err(|_| "server address is not an IP address")?;
+    let dsn_port = explicit_port(raw)?;
+    if addr.is_loopback() {
+        return if i32::from(dsn_port) == server_port { Ok(()) } else { Err("server port differs from the DSN port") };
+    }
+    let private = match addr {
+        IpAddr::V4(v4) => v4.is_private(),
+        IpAddr::V6(v6) => v6.is_unique_local(),
+    };
+    if private { Ok(()) } else { Err("server address is neither loopback nor a private container address") }
+}
+
 /// Extract the explicitly supplied database user without consulting PGUSER.
 pub fn explicit_user(raw: &str) -> Result<String, &'static str> {
     let fields = parse_dsn(raw)?;
@@ -487,5 +507,33 @@ mod mysql_tests {
         ] {
             assert!(validate_mysql_admin_url(url).is_err(), "unsafe MySQL URL accepted");
         }
+    }
+}
+
+#[cfg(test)]
+mod endpoint_tests {
+    use super::server_endpoint_is_dedicated_fixture as check;
+    const DSN: &str = "host=127.0.0.1 port=5433 dbname=aip_test_ci user=runner";
+
+    #[test]
+    fn host_local_server_must_report_loopback_and_the_dsn_port() {
+        assert!(check(Some("127.0.0.1"), 5433, DSN).is_ok());
+        assert!(check(Some("::1"), 5433, DSN).is_ok());
+        assert!(check(Some("127.0.0.1"), 5432, DSN).is_err());
+    }
+
+    #[test]
+    fn published_container_reports_its_private_address() {
+        assert!(check(Some("172.17.0.2"), 5432, DSN).is_ok());
+        assert!(check(Some("10.0.0.7"), 5432, DSN).is_ok());
+        assert!(check(Some("fd00::2"), 5432, DSN).is_ok());
+    }
+
+    #[test]
+    fn unix_sockets_and_public_or_malformed_addresses_are_refused() {
+        assert!(check(None, 5433, DSN).is_err());
+        assert!(check(Some("203.0.113.9"), 5433, DSN).is_err());
+        assert!(check(Some("2001:db8::1"), 5433, DSN).is_err());
+        assert!(check(Some("db.example.com"), 5433, DSN).is_err());
     }
 }

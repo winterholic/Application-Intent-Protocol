@@ -66,8 +66,8 @@ async fn terminate_exact_migration_while_rewritten_ddl_is_still_active_then_retr
     let fixture = Fixture::new();
     let db = client().await;
     let endpoint = db.query_one("SELECT host(inet_server_addr()), inet_server_port(), current_database()::text", &[]).await.unwrap();
-    assert!(matches!(endpoint.get::<_, String>(0).as_str(), "127.0.0.1" | "::1"));
-    assert_eq!(endpoint.get::<_, i32>(1), i32::from(aip_test_support::explicit_port(DB).unwrap()));
+    aip_test_support::server_endpoint_is_dedicated_fixture(endpoint.get::<_, Option<String>>(0).as_deref(), endpoint.get::<_, i32>(1), DB)
+        .expect("the connection must reach the dedicated fixture");
     assert_eq!(endpoint.get::<_, String>(2), "aip_test_ops03_midddl", "only the explicitly named disposable database may install this event trigger");
     let schema = &fixture.schema;
     let mut before = load_str(include_str!("../../../prototype/example/app.aip"), Form::A).unwrap().execution;

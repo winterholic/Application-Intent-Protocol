@@ -364,8 +364,8 @@ async fn actual_backend_interruption_rolls_back_rows_job_and_receipt_then_same_k
     init(DB, &schema, &facts).await.unwrap();
     let db = client(DB).await;
     let endpoint = db.query_one("SELECT host(inet_server_addr()),inet_server_port(),current_database()::text", &[]).await.unwrap();
-    assert!(matches!(endpoint.get::<_, String>(0).as_str(), "127.0.0.1" | "::1"));
-    assert_eq!(endpoint.get::<_, i32>(1), i32::from(aip_test_support::explicit_port(DB).unwrap()));
+    aip_test_support::server_endpoint_is_dedicated_fixture(endpoint.get::<_, Option<String>>(0).as_deref(), endpoint.get::<_, i32>(1), DB)
+        .expect("the connection must reach the dedicated fixture");
     assert!(endpoint.get::<_, String>(2).starts_with("aip_test_"));
     db.batch_execute(&format!("INSERT INTO {schema}.member(id,note) VALUES(1,'one'),(2,'two'),(3,'three')")).await.unwrap();
     let original = rows(&db, &schema).await;

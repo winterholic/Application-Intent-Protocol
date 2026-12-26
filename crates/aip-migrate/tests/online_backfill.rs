@@ -148,8 +148,8 @@ async fn terminated_migration_backend_releases_locks_and_retries_acknowledged_pl
     init(DB, &schema.0, &before).await.unwrap();
     let db = client().await;
     let endpoint = db.query_one("SELECT host(inet_server_addr()), inet_server_port(), current_database()::text", &[]).await.unwrap();
-    assert!(matches!(endpoint.get::<_, String>(0).as_str(), "127.0.0.1" | "::1"));
-    assert_eq!(endpoint.get::<_, i32>(1), i32::from(aip_test_support::explicit_port(DB).unwrap()));
+    aip_test_support::server_endpoint_is_dedicated_fixture(endpoint.get::<_, Option<String>>(0).as_deref(), endpoint.get::<_, i32>(1), DB)
+        .expect("the connection must reach the dedicated fixture");
     assert!(endpoint.get::<_, String>(2).starts_with("aip_test_"));
     db.batch_execute(&format!("INSERT INTO {}.member(id,note) VALUES(1,'first'),(2,NULL)", schema.0)).await.unwrap();
     let snapshot_sql = format!("SELECT id,note FROM {}.member ORDER BY id", schema.0);
