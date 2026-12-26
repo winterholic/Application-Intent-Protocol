@@ -4,6 +4,7 @@ import {readFileSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {binary, definition, dbUrl, root, startFixture} from './harness.mjs';
+import {transitionAudit} from './audit-view.mjs';
 
 // 7.5.3 F13: the original CLI lifecycle (install, populate, db upgrade, users,
 // shell/inspection) on a clean AIP-owned schema in real PostgreSQL:
@@ -54,7 +55,7 @@ test('FlaskBB CLI lifecycle: init, install seed, bind, serve, migrate, audit, re
     const categoryId = String(created.created[0].id);
     const edited = await admin.bundle({atomic: [{apply: 'Category.edit', target: {ids: [categoryId]}, values: {title: 'CLI Category Renamed', position: 9}}]}, {key: 'cli-category-edit'});
     assert.equal(edited.ok, true, JSON.stringify(edited));
-    const audit = JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--resource', 'Category', '--target-id', categoryId]));
+    const audit = transitionAudit(JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--resource', 'Category', '--target-id', categoryId])));
     assert.equal(audit.ok, true, JSON.stringify(audit));
     assert.equal(audit.audit.length, 1);
     const [entry] = audit.audit;

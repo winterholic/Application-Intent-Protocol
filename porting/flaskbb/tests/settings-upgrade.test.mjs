@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {join} from 'node:path';
 import {binary, root, startFixture} from './harness.mjs';
+import {transitionAudit} from './audit-view.mjs';
 
 const installer = join(root, 'porting/flaskbb/seed/install.py');
 const upgrader = join(root, 'porting/flaskbb/seed/upgrade_settings.py');
@@ -43,7 +44,7 @@ test('settings fixture upgrade adds missing rows, preserves edits, force overwri
     assert.equal(setting('posts_per_page'), '10');
     assert.equal(sql(`SELECT name FROM ${q}.settings_group WHERE key='general'`), 'General Settings');
     const id = sql(`SELECT id FROM ${q}.setting WHERE key='posts_per_page'`);
-    const audit = JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--resource', 'Setting', '--target-id', id]));
+    const audit = transitionAudit(JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--resource', 'Setting', '--target-id', id])));
     assert.equal(audit.audit.length, 1, JSON.stringify(audit));
     assert.equal(String(audit.audit[0].actorId), '1');
     assert.equal(audit.audit[0].via, 'apply');

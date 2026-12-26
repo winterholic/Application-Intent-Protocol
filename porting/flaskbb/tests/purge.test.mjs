@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {randomUUID} from 'node:crypto';
 import {GROUPS_SQL, USERS_SQL, binary, startFixture} from './harness.mjs';
+import {transitionAudit} from './audit-view.mjs';
 
 // G-11 physical delete. Upstream deletes are real row deletes:
 // DeleteConversation removes the owner's mailbox copy plus its messages
@@ -75,12 +76,12 @@ test('FlaskBB conversation purge deletes the owner mailbox and its messages only
 
     // Both the mailbox delete and the message effect are audited with before
     // snapshots and null after.
-    const convAudit = JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--resource', 'Conversation', '--target-id', aliceConv]));
+    const convAudit = transitionAudit(JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--resource', 'Conversation', '--target-id', aliceConv])));
     assert.equal(convAudit.ok, true, JSON.stringify(convAudit));
     assert.equal(convAudit.audit.length, 1);
     assert.deepEqual([convAudit.audit[0].transition, convAudit.audit[0].after], ['purge', null]);
     assert.equal(convAudit.audit[0].before.subject, 'Purge me');
-    const msgAudit = JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--resource', 'Message', '--target-id', aliceMsg]));
+    const msgAudit = transitionAudit(JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--resource', 'Message', '--target-id', aliceMsg])));
     assert.equal(msgAudit.ok, true, JSON.stringify(msgAudit));
     assert.equal(msgAudit.audit.length, 1);
     assert.equal(msgAudit.audit[0].transition, 'purge:delete');
@@ -141,7 +142,7 @@ test('FlaskBB report purge deletes report rows for moderators, atomically in bul
     assert.equal(mixed.ok, false, JSON.stringify(mixed));
     assert.equal(reports(), 1);
 
-    const audit = JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--resource', 'Report', '--target-id', made[0]]));
+    const audit = transitionAudit(JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--resource', 'Report', '--target-id', made[0]])));
     assert.equal(audit.ok, true, JSON.stringify(audit));
     assert.equal(audit.audit.length, 2);
     assert.deepEqual([audit.audit[0].transition, audit.audit[0].after], ['purge', null]);
@@ -228,12 +229,12 @@ test('FlaskBB user purge deletes an unreferenced account with its memberships, r
     assert.equal(unknown.ok, false, JSON.stringify(unknown));
     assert.equal(users(), 8);
 
-    const audit = JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--resource', 'User', '--target-id', '6']));
+    const audit = transitionAudit(JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--resource', 'User', '--target-id', '6'])));
     assert.equal(audit.ok, true, JSON.stringify(audit));
     assert.equal(audit.audit.length, 1);
     assert.deepEqual([audit.audit[0].transition, audit.audit[0].after], ['purge', null]);
     assert.equal(audit.audit[0].before.username, 'member-carol');
-    const cascade = JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--resource', 'UserGroup', '--target-id', '1']));
+    const cascade = transitionAudit(JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--resource', 'UserGroup', '--target-id', '1'])));
     assert.equal(cascade.ok, true, JSON.stringify(cascade));
     assert.equal(cascade.audit.length, 1);
     assert.equal(cascade.audit[0].transition, 'purge:delete');

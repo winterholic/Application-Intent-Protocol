@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {GROUPS_SQL, USERS_SQL, binary, startFixture} from './harness.mjs';
+import {transitionAudit} from './audit-view.mjs';
 
 // 7.5.3 F13: upstream `flaskbb users delete --username U [--force]`
 // (cli/users.py:67-89) looks the user up by exact username, fails with
@@ -29,7 +30,7 @@ test('FlaskBB users delete maps to username lookup plus User.purge; a bound prin
     const admin = fx.client('admin-sub');
     const users = () => Number(sql(`SELECT count(*) FROM ${q}."user"`));
     const principals = actor => sql(`SELECT enabled FROM ${q}.aip_principals WHERE actor_id = ${actor}`);
-    const audit = id => JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--resource', 'User', '--target-id', id]));
+    const audit = id => transitionAudit(JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--resource', 'User', '--target-id', id])));
     // Upstream `filter_by(username=...)` is an exact match; the declared read
     // offers `username.prefix`, so the exact name is picked from its rows.
     const lookup = async username => (await admin.read({read: 'User', select: ['id', 'username'], filter: [{field: 'username', op: 'prefix', value: username}]}))
