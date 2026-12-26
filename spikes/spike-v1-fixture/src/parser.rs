@@ -478,7 +478,7 @@ impl Parser {
                     if self.is_kw("apply") {
                         self.next();
                         let transition = self.ident()?;
-                        let mut ea = ExposeApply { transition, targets: vec![], bulk: None, same_scope: None, internal: false, span: sp };
+                        let mut ea = ExposeApply { transition, targets: vec![], bulk: None, target_access: None, same_scope: None, internal: false, span: sp };
                         let mut aseen = BTreeSet::new();
                         self.expect_sym("{")?;
                         loop {
@@ -495,6 +495,7 @@ impl Parser {
                                     self.expect_kw("maxRows")?;
                                     ea.bulk = Some(self.int()?);
                                 }
+                                "targetAccess" => ea.target_access = Some(self.ident()?),
                                 "sameScope" => ea.same_scope = Some(self.unary()?),
                                 "internal" => ea.internal = true,
                                 o => return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("expose apply 안 알 수 없는 키 `{o}`"), ksp)),

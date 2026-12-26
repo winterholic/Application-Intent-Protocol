@@ -657,6 +657,13 @@ a budget or bulk size outside its range
 - 원인: Budgets and bulk sizes have no unlimited default: they are positive and bounded.
 - 수정: Use a positive number within the product limit.
 
+### `DEF.BAD_TARGET_ACCESS`
+
+a target access mode outside the keyed delete contract
+
+- 원인: `targetAccess allow` is limited to a delete transition exposed for exactly one `id` target with `bulk maxRows 1`.
+- 수정: Use that exact keyed delete form, or omit `targetAccess` to retain the existing row-read policy.
+
 ### `DEF.BUDGET_DEPTH_TOO_SMALL`
 
 a traverse needs depth 2 or more

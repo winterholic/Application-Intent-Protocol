@@ -133,7 +133,7 @@ pub const BLOCK_KEYS: &[(&str, &[&str])] = &[
     ("extension", &["input", "output", "access", "effect", "deadline", "implementation", "internal"]),
     ("transition", &["from", "to", "delete", "input", "patch", "expect", "allow", "repeat"]),
     ("transition effect", &["create", "update", "delete", "notify"]),
-    ("expose apply", &["target", "bulk", "sameScope", "internal"]),
+    ("expose apply", &["target", "bulk", "targetAccess", "sameScope", "internal"]),
     ("expose create", &["allow", "fields"]),
     ("expose compose", &["bulk", "sameScope", "transitions", "selfRow", "create"]),
     ("docs", &["summary", "visibility"]),
@@ -579,6 +579,13 @@ pub static REGISTRY: &[Info] = &[
         "a budget or bulk size outside its range",
         "Budgets and bulk sizes have no unlimited default: they are positive and bounded.",
         "Use a positive number within the product limit.",
+        "",
+    ),
+    i(
+        "DEF.BAD_TARGET_ACCESS",
+        "a target access mode outside the keyed delete contract",
+        "`targetAccess allow` is limited to a delete transition exposed for exactly one `id` target with `bulk maxRows 1`.",
+        "Use that exact keyed delete form, or omit `targetAccess` to retain the existing row-read policy.",
         "",
     ),
     i(

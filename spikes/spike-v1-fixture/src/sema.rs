@@ -1937,6 +1937,17 @@ impl<'a> Ctx<'a> {
             if targets.is_empty() {
                 self.d("DEF.MISSING_ITEM", "expose apply에 target 필요", ea.span);
             }
+            if let Some(mode) = &ea.target_access {
+                let delete_transition = r.transitions.iter().find(|transition| transition.name == ea.transition).is_some_and(|transition| transition.delete);
+                let only_keyed_id = targets.len() == 1 && targets.contains("id");
+                if mode != "allow" || !delete_transition || !only_keyed_id || ea.bulk != Some(1) {
+                    self.d(
+                        "DEF.BAD_TARGET_ACCESS",
+                        "targetAccess allow는 id 하나와 bulk maxRows 1인 delete 전이에만 쓸 수 있음",
+                        ea.span,
+                    );
+                }
+            }
             // where 대상은 읽기 filter 허용 목록 안에서만 쓴다. 쓰기 조건으로 숨은 값을 추론하지 못하게.
             if targets.contains("where") && r.expose_read.as_ref().is_none_or(|e| e.filter.is_empty()) {
                 self.d("DEF.MISSING_ITEM", "where 대상에는 expose read filter 허용 목록이 필요", ea.span);
@@ -1957,7 +1968,11 @@ impl<'a> Ctx<'a> {
                     v
                 }
             };
-            ap.insert(ea.transition.clone(), json!({ "target": targets, "bulkMaxRows": ea.bulk, "sameScope": scope, "internal": ea.internal }));
+            let mut descriptor = json!({ "target": targets, "bulkMaxRows": ea.bulk, "sameScope": scope, "internal": ea.internal });
+            if let Some(mode) = &ea.target_access {
+                descriptor["targetAccess"] = json!(mode);
+            }
+            ap.insert(ea.transition.clone(), descriptor);
         }
         o.insert("exposeApply".into(), Value::Object(ap));
 
