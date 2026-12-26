@@ -215,6 +215,9 @@ jobs:
         run: |
           set -Eeuo pipefail
           git worktree add --detach "$RUNNER_TEMP/baseline" 4c27040c6d4a2a2931321e1980842be79512bdb0
+          # The pinned baseline predates the aarch64 Linux portability fix of the secure static mount (openat took `*const i8`).
+          # That one-file change does not touch schema or engine behaviour, and is applied on every target so all targets use the same old engine.
+          git -C "$RUNNER_TEMP/baseline" -c user.name=ci -c user.email=ci@example.invalid cherry-pick 761a149b
           (cd "$RUNNER_TEMP/baseline" && cargo build --locked -p aip-cli --target-dir "$RUNNER_TEMP/baseline-target")
       - name: Engine upgrade drill, baseline binary then current binary (schema upgrade, both rollbacks)
         run: node product/tools/upgrade-drill.mjs --old-bin "$RUNNER_TEMP/baseline-target/debug/aip" --new-bin "$PWD/target/debug/aip" --workers node
