@@ -18,6 +18,7 @@ from joserfc.jwt import JWTClaimsRegistry
 
 from aip_sdk import AipError, connect
 
+from activation import can_use_account
 import search_fields
 from read_tracking import forum_is_unread, topic_is_unread
 
@@ -83,6 +84,24 @@ def create_app(config=None, sdk_factory=connect, sessions=None, flows=None):
         if not secrets.compare_digest(request.form.get("csrf_token", ""), identity["csrf_token"]):
             abort(403)
 
+    def _can_use_account(client, user):
+        raw_activated = user.get("activated")
+        if raw_activated is True:
+            return True
+        if raw_activated is not False:
+            return False
+        try:
+            settings = client.read({
+                "read": "Setting",
+                "select": ["id", "key", "value_type", "value_json"],
+                "filter": [{"field": "key", "op": "eq", "value": "activate_account"}],
+                "limit": 1,
+            })
+        except Exception:
+            app.logger.warning("AIP activation setting unavailable; denying account")
+            return False
+        return can_use_account(raw_activated, settings)
+
     def current_aip_user(client):
         session_info = client.session()
         actor_id = session_info.get("actorId")
@@ -94,7 +113,7 @@ def create_app(config=None, sdk_factory=connect, sessions=None, flows=None):
             "filter": [{"field": "id", "op": "eq", "value": actor_id}],
             "limit": 1,
         })
-        if not users or not users[0].get("activated"):
+        if not users or not _can_use_account(client, users[0]):
             abort(403)
         return users[0]
 
@@ -279,13 +298,13 @@ def create_app(config=None, sdk_factory=connect, sessions=None, flows=None):
             if not session_info.get("actorId"):
                 abort(401)
             user_rows = client.read({"read": "User", "select": ["id", "username", "primary_group", "activated"], "filter": [{"field": "id", "op": "eq", "value": session_info["actorId"]}], "limit": 1})
+            if not user_rows or not _can_use_account(client, user_rows[0]):
+                abort(403)
             categories = client.read({"read": "Category", "select": ["id", "title", "description", "position"]})
             forums = client.read({"read": "Forum", "select": ["id", "category", "title", "description", "position", "locked", "topic_count", "post_count", "last_post", "last_post_created"]})
             forum_marks = client.read({"read": "ForumRead", "select": ["forum", "last_read", "cleared"]})
         except AipError as error:
             reject_aip_error(error)
-        if not user_rows or not user_rows[0].get("activated"):
-            abort(403)
         marks_by_forum = {str(row["forum"]): row for row in forum_marks}
         categories_by_id = {str(row["id"]): {**row, "forums": []} for row in categories}
         for forum in forums:

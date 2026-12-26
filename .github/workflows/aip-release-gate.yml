@@ -99,6 +99,8 @@ jobs:
         run: |
           set -Eeuo pipefail
           export PATH="$AIP_PG_BIN_DIR:$PATH"
+          export AIP_VERIFY_FAILURE_FILE="$RUNNER_TEMP/aip-release-gate/verify-failure.txt"
+          mkdir -p "$(dirname "$AIP_VERIFY_FAILURE_FILE")"
           source scripts/verify-safe-locator.sh
           aip_verify_stage "AIP 1.0 release package, install, upgrade and rollback gate"
           bash scripts/release-gate.sh \
@@ -116,6 +118,7 @@ jobs:
           path: |
             ${{ runner.temp }}/aip-release-gate/summary.txt
             ${{ runner.temp }}/aip-release-gate/logs/**
+            ${{ runner.temp }}/aip-release-gate/verify-failure.txt
           if-no-files-found: warn
           retention-days: 7
       - name: Stop native-store test fixtures

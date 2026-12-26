@@ -77,6 +77,11 @@ const failure = (message: string, code: string): never => {
 export function naiveIso(value: string): string {
   const match = /^(\d{4}-\d{2}-\d{2})[Tt](\d{2}:\d{2}:\d{2})(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/.exec(value);
   if (!match) return failure('unexpected time value from the server', 'CLIENT.PROTOCOL_ERROR');
+  const wallClock = `${match[1]}T${match[2]}`;
+  const wallClockInstant = Date.parse(`${wallClock}Z`);
+  if (!Number.isFinite(wallClockInstant) || new Date(wallClockInstant).toISOString().slice(0, 19) !== wallClock) {
+    return failure('unexpected time value from the server', 'CLIENT.PROTOCOL_ERROR');
+  }
   const fraction = (match[3] ?? '').slice(1).padEnd(6, '0').slice(0, 6);
   const suffix = /^0*$/.test(fraction) ? '' : `.${fraction}`;
   if (/^[Zz]$/.test(match[4])) return `${match[1]}T${match[2]}${suffix}`;

@@ -184,13 +184,20 @@ jobs:
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s porting/flaskbb/tests -p test_post_order_import.py -v
       - name: Verify PostOrder manifest duplicates, omissions, conflicts and high-water
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest porting.flaskbb.tests.test_post_order_manifest -v
+      - name: Verify account-activation mode helper and contract
+        id: activation-mode
+        run: |
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest porting.flaskbb.tests.test_activation -v
+          node --test porting/flaskbb/tests/activation-mode-contract.test.mjs
       - name: Verify server-selected effect target contract
+        id: latest-effect-contract
         if: ${{ !cancelled() && steps.product-build.outcome == 'success' }}
         run: cargo test --manifest-path spikes/spike-v1-fixture/Cargo.toml --locked --target-dir target --test latest_effect_match
       - name: Verify generated language reference
         if: ${{ !cancelled() && steps.product-build.outcome == 'success' }}
         run: cargo test --manifest-path spikes/spike-v1-fixture/Cargo.toml --locked --target-dir target --test diagnostics
       - name: Verify selected target transactions
+        id: selected-target
         if: ${{ !cancelled() && steps.product-build.outcome == 'success' }}
         run: cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --test latest_effect_match
       - name: Reject the legacy PostgreSQL write-extension read refusal negative control
@@ -212,6 +219,7 @@ jobs:
           python3 porting/flaskbb/tests/record_command.py --name write-extension-read -- cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --test write_read_in_transaction
           cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --lib ctx_read_tests
       - name: Verify active FlaskBB native ordering and the legacy allocation fence
+        id: active-native-ordering
         if: ${{ !cancelled() && steps.product-build.outcome == 'success' }}
         env:
           AIP_FLASKBB_TEST_PYTHON: ${{ runner.temp }}/flaskbb-ui/bin/python
@@ -229,6 +237,7 @@ jobs:
         continue-on-error: true
         run: node --test --test-concurrency=1 porting/flaskbb/tests/post-unhide-pointer.test.mjs
       - name: Verify FlaskBB UI atomic publish requests
+        id: ui-host
         if: ${{ !cancelled() && steps.product-build.outcome == 'success' }}
         run: PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$GITHUB_WORKSPACE/product/python" "$RUNNER_TEMP/flaskbb-ui/bin/python" -m unittest porting.flaskbb.tests.test_ui_host
       - name: Preserve ORM and fixture failures as a nonzero workflow result
@@ -249,9 +258,15 @@ jobs:
           NEGATIVE_TOPIC_VISIBILITY: ${{ steps.negative-topic-visibility.outcome }}
           SCHEMA_CLEANUP: ${{ steps.oracle-schema-cleanup.outcome }}
           RECORD_COMMAND_TESTS: ${{ steps.record-command-tests.outcome }}
+          PRODUCT_BUILD: ${{ steps.product-build.outcome }}
+          ACTIVATION_MODE: ${{ steps.activation-mode.outcome }}
+          LATEST_EFFECT_CONTRACT: ${{ steps.latest-effect-contract.outcome }}
+          SELECTED_TARGET: ${{ steps.selected-target.outcome }}
+          ACTIVE_NATIVE_ORDERING: ${{ steps.active-native-ordering.outcome }}
+          UI_HOST: ${{ steps.ui-host.outcome }}
         run: >-
           python3 porting/flaskbb/tests/record_command.py --name stage-outcomes --
-          python3 -c 'import os,sys; keys=("RECORD_COMMAND_TESTS","FIXTURE_TOOLS","SETUP_PYTHON","VENV","INSTALLER","REQUIREMENTS","INSTALL","IMPORT","SCHEMA","REGRESSION","TOPIC_MOVE_HTTP","UNHIDE_HTTP","NEGATIVE_DATE","NEGATIVE_TOPIC_VISIBILITY","SCHEMA_CLEANUP"); results={key:os.environ.get(key,"missing") for key in keys}; print("FLASKBB_STAGE_OUTCOMES", results); failed=[key for key,value in results.items() if value != "success"]; sys.exit(1 if failed else 0)'
+          python3 -c 'import os,sys; keys=("RECORD_COMMAND_TESTS","FIXTURE_TOOLS","SETUP_PYTHON","VENV","INSTALLER","REQUIREMENTS","INSTALL","IMPORT","SCHEMA","REGRESSION","TOPIC_MOVE_HTTP","UNHIDE_HTTP","NEGATIVE_DATE","NEGATIVE_TOPIC_VISIBILITY","SCHEMA_CLEANUP","PRODUCT_BUILD","ACTIVATION_MODE","LATEST_EFFECT_CONTRACT","SELECTED_TARGET","ACTIVE_NATIVE_ORDERING","UI_HOST"); results={key:os.environ.get(key,"missing") for key in keys}; print("FLASKBB_STAGE_OUTCOMES", results); failed=[key for key,value in results.items() if value != "success"]; sys.exit(1 if failed else 0)'
       - name: Upload stage-by-stage FlaskBB evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

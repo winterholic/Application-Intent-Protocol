@@ -925,6 +925,61 @@ class BrowserEvidenceTests(unittest.TestCase):
             self.assertIn("stage=inner mysql clippy\ncommand=false\nexit_status=1\n", content)
             self.assertNotIn("outer workflow", content)
 
+    def test_safe_failure_locator_preserves_numeric_child_status_when_parent_normalizes_exit(self):
+        repo = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as tmp:
+            locator = Path(tmp) / "nested-numeric.txt"
+            child = Path(tmp) / "child-numeric.sh"
+            child.write_text(
+                f"set -Eeuo pipefail\nsource '{repo / 'scripts/verify-safe-locator.sh'}'\n"
+                "aip_verify_stage 'inner release test'\n"
+                "aip_verify_fail 23 'cargo test --locked --no-fail-fast'\n"
+            )
+            script = (f"set -Eeuo pipefail; export AIP_VERIFY_FAILURE_FILE='{locator}'; "
+                      f"source '{repo / 'scripts/verify-safe-locator.sh'}'; "
+                      "aip_verify_stage 'outer release workflow'; "
+                      f"bash '{child}' || exit 1")
+            result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(
+                locator.read_text(),
+                "stage=inner release test\ncommand=cargo test --locked --no-fail-fast\nexit_status=23\n",
+            )
+
+    def test_release_gate_prepares_and_exports_safe_receipt_before_sourcing_locator(self):
+        repo = Path(__file__).resolve().parents[2]
+        workflow = (repo / ".github/workflows/aip-release-gate.yml").read_text()
+        gate = workflow.split("      - name: Run the original 1.0 package, install, upgrade and rollback gate\n", 1)[1]
+        run = gate.split("      - name:", 1)[0]
+        export = 'export AIP_VERIFY_FAILURE_FILE="$RUNNER_TEMP/aip-release-gate/verify-failure.txt"'
+        prepare = 'mkdir -p "$(dirname "$AIP_VERIFY_FAILURE_FILE")"'
+        source = "source scripts/verify-safe-locator.sh"
+        self.assertLess(run.index(export), run.index(prepare))
+        self.assertLess(run.index(prepare), run.index(source))
+        self.assertLess(run.index(source), run.index('aip_verify_stage "AIP 1.0 release package, install, upgrade and rollback gate"'))
+        self.assertLess(run.index('aip_verify_stage "AIP 1.0 release package, install, upgrade and rollback gate"'),
+                        run.index("bash scripts/release-gate.sh"))
+        artifact = workflow.split("      - name: Preserve release-gate summary and logs\n", 1)[1]
+        self.assertIn("if: always()", artifact)
+        self.assertIn('path: |\n            ${{ runner.temp }}/aip-release-gate/summary.txt\n            ${{ runner.temp }}/aip-release-gate/logs/**\n            ${{ runner.temp }}/aip-release-gate/verify-failure.txt', artifact)
+        self.assertIn("retention-days: 7", artifact)
+        self.assertIn("bash scripts/release-gate.sh", run)
+        self.assertIn("--baseline 4c27040c6d4a2a2931321e1980842be79512bdb0", run)
+        self.assertIn('--ref "$GITHUB_SHA"', run)
+        self.assertIn('--out "$RUNNER_TEMP/aip-release-gate"', run)
+        self.assertNotIn("continue-on-error", run)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            preflight = run[run.index(export):run.index("bash scripts/release-gate.sh")]
+            script = f"export RUNNER_TEMP='{tmp}'\n{preflight}"
+            result = subprocess.run(["bash", "-Eeuo", "pipefail", "-c", script],
+                                    cwd=repo, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            receipt = Path(tmp) / "aip-release-gate/verify-failure.txt"
+            self.assertEqual(receipt.read_text(),
+                             "stage=AIP 1.0 release package, install, upgrade and rollback gate\n"
+                             "command=pending\nexit_status=pending\n")
+
     def test_safe_failure_locator_new_stage_resets_previous_failure(self):
         repo = Path(__file__).resolve().parents[2]
         with tempfile.TemporaryDirectory() as tmp:
