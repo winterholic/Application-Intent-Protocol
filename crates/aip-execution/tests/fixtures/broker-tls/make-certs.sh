@@ -10,4 +10,4 @@ openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 
 openssl pkcs12 -export -in server.crt -inkey server.key -certfile ca.crt -name broker -passout pass:fixturepw -out server.p12
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=aip-fixture-other-ca" -keyout other.key -out other.crt 2>/dev/null
 # The brokers run as unprivileged users inside their containers.
-chmod 644 ./*
+chmod 644 ./*.crt ./*.key ./*.p12
