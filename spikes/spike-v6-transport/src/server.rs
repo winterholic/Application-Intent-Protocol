@@ -294,7 +294,7 @@ pub(crate) async fn listen_with_fingerprint(
     if let (Some(authenticator), Some(pool)) = (&runtime.authenticator, &runtime.db_pool) {
         authenticator.use_pool(pool.clone());
     }
-    if let Some(policy) = runtime.infrastructure.rate_limit {
+    if runtime.infrastructure.rate_limit.is_some() || !runtime.infrastructure.rate_policies.is_empty() {
         if runtime.authenticator.is_none() || runtime.deployment.is_none() {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "rate limiting requires durable authentication and deployment fencing"));
         }
@@ -302,8 +302,9 @@ pub(crate) async fn listen_with_fingerprint(
         let storage_schema = aip_execution::infrastructure_schema(schema).map_err(|_| io::Error::other("invalid deployment schema"))?;
         let limiter = aip_execution::rate_limit::RateLimiter::new(&storage_schema)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid rate limiter schema"))?;
-        let admission = crate::admission::Admission::new(limiter.clone(), policy)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid rate limiter policy"))?;
+        let admission =
+            crate::admission::Admission::new(limiter.clone(), runtime.infrastructure.rate_limit, runtime.infrastructure.rate_policies.clone())
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid rate limiter policy"))?;
         let pool = runtime.db_pool.as_ref().expect("pool initialized");
         let install = tokio::time::timeout(DB_PREFLIGHT_TIMEOUT, async {
             let db = pool.acquire().await.map_err(|_| io::Error::other("rate limiter database unavailable"))?;
@@ -1033,7 +1034,7 @@ pub async fn listen_relational_with_worker_writes(
     authenticator: Option<Arc<dyn crate::auth::Authenticator>>,
 ) -> io::Result<Server> {
     options.validate()?;
-    if infrastructure.rate_limit.is_some() {
+    if infrastructure.rate_limit.is_some() || !infrastructure.rate_policies.is_empty() {
         // The limiter's counters live in PostgreSQL; serving without them would drop the limit silently.
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "rate limiting is not available for relational adapters"));
     }

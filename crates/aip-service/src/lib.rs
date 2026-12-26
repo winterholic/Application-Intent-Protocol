@@ -695,6 +695,9 @@ pub struct Config {
     /// Absent means the safe default (`infrastructure::default_rate_limit`); an explicit `null` turns the limiter off.
     #[serde(default = "infrastructure::default_rate_limit")]
     pub rate_limit: Option<infrastructure::RateLimitConfig>,
+    /// Tenant, action, global and cost limits in addition to `rate_limit` (SEC-12). PostgreSQL only.
+    #[serde(default)]
+    pub rate_policies: Vec<spike_v6_transport::admission::RatePolicy>,
     #[serde(default)]
     pub limits: Option<infrastructure::ResourceLimitsConfig>,
     #[serde(default = "default_object_transfer_lifetime_ms")]
@@ -3180,6 +3183,14 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     }
     if config.tenancy.is_some() && adapter != "postgres" {
         return Err(error("TENANCY_UNSUPPORTED", "tenancy(자동 tenant 격리)는 PostgreSQL 배포에서만 지원함"));
+    }
+    if !config.rate_policies.is_empty() && adapter != "postgres" {
+        return Err(error("RATE_POLICY_UNSUPPORTED", "rate_policies(tenant·action·cost 한도)는 PostgreSQL 배포에서만 지원함"));
+    }
+    spike_v6_transport::admission::validate_policies(&config.rate_policies)
+        .map_err(|e| error("BAD_CONFIG", &format!("rate_policies 설정 오류: {e}")))?;
+    if config.tenancy.is_none() && config.rate_policies.iter().any(|policy| policy.scope == spike_v6_transport::admission::PolicyScope::Tenant) {
+        return Err(error("BAD_CONFIG", "rate_policies의 tenant scope는 tenancy 설정이 있어야 함"));
     }
     if adapter == "mysql" || adapter == "mariadb" {
         return Err(error(

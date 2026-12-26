@@ -42,6 +42,9 @@ fn reject_unsupported_infrastructure(config: &Config) -> Result<(), Value> {
     if config.privacy.is_some() {
         return Err(error("PRIVACY_UNSUPPORTED", "privacy(본인 확인·동의·export·erase)는 PostgreSQL 배포에서만 지원함"));
     }
+    if !config.rate_policies.is_empty() {
+        return Err(error("RATE_POLICY_UNSUPPORTED", "rate_policies(tenant·action·cost 한도)는 PostgreSQL 배포에서만 지원함"));
+    }
     if config.tenancy.is_some() {
         return Err(error("TENANCY_UNSUPPORTED", "tenancy(자동 tenant 격리)는 PostgreSQL 배포에서만 지원함"));
     }

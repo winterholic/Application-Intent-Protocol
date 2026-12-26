@@ -164,6 +164,8 @@ impl ObjectScan {
 pub struct Infrastructure {
     pub db_pool: crate::pool::PoolOptions,
     pub rate_limit: Option<aip_execution::rate_limit::Policy>,
+    /// Operator-declared tenant, action, global and cost policies on top of `rate_limit` (SEC-12).
+    pub rate_policies: Vec<crate::admission::RatePolicy>,
     pub mounts: Vec<crate::hosting::StaticMount>,
     pub file_mounts: Vec<crate::hosting::ManagedFileMount>,
     pub objects: Option<ObjectStorage>,
@@ -215,6 +217,7 @@ impl Default for Infrastructure {
         Self {
             db_pool: crate::pool::PoolOptions::default(),
             rate_limit: None,
+            rate_policies: Vec::new(),
             mounts: Vec::new(),
             file_mounts: Vec::new(),
             objects: None,
@@ -281,6 +284,7 @@ impl Infrastructure {
         if let Some(policy) = self.rate_limit {
             policy.validate().map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
         }
+        crate::admission::validate_policies(&self.rate_policies).map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
         self.realtime.validate()?;
         self.streams.validate()?;
         if let Some(socketio) = &self.socketio {

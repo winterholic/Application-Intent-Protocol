@@ -554,6 +554,7 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
     let result = Infrastructure {
         db_pool,
         rate_limit,
+        rate_policies: config.rate_policies.clone(),
         mounts,
         file_mounts,
         objects,

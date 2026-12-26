@@ -236,6 +236,51 @@ aip service privacy --config service.json purge
 - DB 보호: 동의 기록의 DELETE·TRUNCATE는 trigger가 `aip.privacy_erase=on`이고 그 계정의 열린 erase 요청이 있을 때만 허용하고, 감사 마스킹과 동의 삭제는 SECURITY DEFINER 함수가 한다. `aip service privacy enable`을 다시 실행해야 하고(서버는 함수가 없으면 시작을 거부), 역할 구성은 `DATABASE-ROLES.md`에 있다.
 - erase는 target별로 실행되고 응답의 `complete`가 true일 때만 모든 target이 DONE이다. 진행 중 job, 참조 제약, 외부 object store 원장이 있으면 해당 target이 FAILED로 남고 안정적인 `WIRE.ERASE_*` 코드를 준다. 계정은 요청 즉시 CLOSED(복구 불가)다. 감사 로그는 사건 뼈대만 남기고 스냅샷과 삭제 대상의 actor/subject를 지운다. 백업·로그·외부 시스템 복제본은 범위 밖이다.
 
+### 자동 tenant 격리(SEC-02)
+
+PostgreSQL 전용이다. 정의의 정책을 바꾸지 않고, 운영자가 선언한 tenant 경계를 데이터베이스의 행 수준 보안(RLS)으로 강제한다. 선언이 없으면 동작은 이전과 같다. MySQL 배포에서 `tenancy`를 설정하면 `TENANCY_UNSUPPORTED`로 시작을 거부한다.
+
+```json
+{"tenancy":{
+  "root":"Org",
+  "membership":{"resource":"Membership","actor":"user","tenant":"org","active":"active"},
+  "scoped":{"Note":"org","Tag":"org"},
+  "global":["Org","User"]
+}}
+```
+
+```bash
+aip service tenancy --config service.json enable    # RLS 정책·owner 불변 trigger 설치(migration 역할). 이후 서버 재시작
+aip service tenancy --config service.json status    # 설치 여부와 runtime 역할이 정책에 묶이는지
+aip service tenancy --config service.json disable
+```
+
+- 모든 resource는 `scoped`(owner 필드 하나가 root를 가리킴) 또는 `global` 중 정확히 하나다. 분류에 빠졌거나, owner가 둘이거나, global이 scoped를 참조하거나, `membership`에 `unique actor,tenant`가 없으면 `enable`이 `BAD_TENANCY`로 거절한다.
+- 호출자는 `x-aip-tenant`(TypeScript `withTenant(tenant, fetch)`, Python `connect(..., tenant=)`)로 활성 tenant를 밝힌다. 헤더는 의도일 뿐이다. 서버가 그 행위자의 활성 membership을 확인하고, 없음·알 수 없음·폐기·타인은 모두 한 가지 `WIRE.TENANT_FORBIDDEN`이다. 헤더가 없으면 활성 tenant가 없어 scoped 행은 읽기·쓰기 모두 보이지 않는다. tenant가 필요 없는 서버에 헤더를 보내면 무시하지 않고 `WIRE.TENANT_UNSUPPORTED`다.
+- 같은 transaction 안에서도 membership 폐기는 다음 문장부터 적용된다(정책이 문장마다 membership을 조회한다). 멱등 key와 receipt는 tenant별이라 한 tenant의 응답이 다른 tenant로 재생되지 않는다.
+- 서버는 `rolsuper` 또는 `rolbypassrls` 역할, 정책이 없거나 설치 뒤 바뀐 정책이면 시작을 거부한다. 그래서 `DATABASE-ROLES.md`의 runtime 역할로만 서빙할 수 있다.
+- 지원하지 않는 조합(시작 또는 요청에서 거절): 관계형 adapter(MySQL), `privacy`, 시간·webhook trigger, Mongo/Redis, 그리고 요청에서 `/jobs/*`, `/files/*`, `/objects/*`, `/messages/*`, `/rag*`, `/events/*`, `/operation/stream`, `/verify/*`, `/privacy/*`, socket.io, 파일 mount는 `WIRE.TENANT_UNSUPPORTED`다. 이 경로는 tenant 경계 밖에서 실행되므로 조용히 허용하지 않는다.
+- 한계: GUC(`aip.tenant`)는 SQL을 직접 실행할 수 있는 역할이면 바꿀 수 있다. 이 격리가 막는 것은 응용 경로의 버그와 cross-tenant 요청이며, runtime 역할을 쥔 공격자의 임의 SQL은 아니다. 업무 unique 제약은 tenant 컬럼을 포함해야 tenant 간 충돌이 없다. membership 자체를 바꾸는 정책은 응용 책임이고, 검증기는 `allow true`인 membership create와 `active`를 뒤집는 전이만 거절한다. 설계: `plan-docs/decisions/SEC-02-tenant-isolation-2026-12-26-claude.md`.
+
+### 요청 한도 정책(SEC-12)
+
+기본 `rate_limit`은 principal·route class별 고정 창이다. `rate_policies`는 그 위에 tenant·전체·action·비용 한도를 더한다. PostgreSQL 전용이며 모든 서버 instance가 같은 창을 쓴다. MySQL 배포에서 설정하면 `RATE_POLICY_UNSUPPORTED`로 시작을 거부한다. `aip service provision` 뒤 `<schema>_infra.aip_rate_limits`가 있어야 한다(기존 `rate_limit`과 같은 표).
+
+```json
+{"rate_limit":{"limit":600,"window_ms":60000},
+ "rate_policies":[
+  {"name":"tenant-reads","scope":"tenant","routes":["read"],"limit":3000,"window_ms":60000},
+  {"name":"close-per-user","scope":"principal","routes":["write"],"actions":["Note.close"],"limit":30,"window_ms":60000},
+  {"name":"read-budget","scope":"principal","routes":["read"],"unit":"cost","limit":2000,"window_ms":60000},
+  {"name":"extension-global","scope":"global","routes":["extension"],"actions":["Note.closeNow"],"limit":100,"window_ms":60000}]}
+```
+
+- `scope`: `principal`(검증된 principal별), `tenant`(활성 tenant별, `tenancy` 설정 필요, tenant 없는 요청은 세지 않음), `global`(배포 전체). `routes`는 route class(`read`, `write`, `extension`, `operation`, `managed`, `session`, `objects`, `messages`, `rag`, `realtime`, `static`, `managed-files`, `other`). 최대 7개.
+- `actions`를 쓰면 요청을 검증한 뒤 그 action만 센다. read는 resource(`Note`)나 집계(`Note.total`), apply는 전이(`Note.close`)·`Resource.$create`·`$compose`·`$upsert`, extension과 operation은 이름이다. 묶음(`atomic`)은 단계마다 1을 쓰므로 남은 한도보다 큰 묶음은 통째로 거절되고 아무것도 실행·소모되지 않는다. `actions`를 생략하면 route 전체를 요청당 1로 센다.
+- `"unit":"cost"`는 read의 계획 비용 추정값(`budget.cost`와 같은 단위)을 쓴다. 한도는 창당 비용 예산이다. 계획에 실패하는 read는 청구할 비용이 없어 자기 오류를 받는다. 한 요청의 비용이 `limit`보다 크면 창을 건드리지 않고 거절한다.
+- 모든 scope는 한 번의 원자적 admission으로 처리되어 하나라도 넘으면 어느 창도 소모하지 않는다. 한도 초과는 `429 WIRE.RATE_LIMITED`와 `Retry-After`, 카운터를 읽지 못하면 닫힌 채 `503 WIRE.DB_UNAVAILABLE`이다. tenant 확인·인증에서 거절된 요청은 admission에 도달하지 않아 창을 쓰지 않는다.
+- 범위 밖: 네트워크 계층 DDoS는 reverse proxy의 몫이다. 창은 고정 창이라 경계에서 최대 2배가 순간 통과할 수 있다. 설계: `plan-docs/decisions/SEC-12-rate-policies-2026-12-26-claude.md`.
+
 ## 요청·operation·job metrics
 
 `{"metrics":{"token_env":"AIP_METRICS_TOKEN"}}`을 설정하면 `GET /metrics`가 Prometheus text 형식(0.0.4)으로 열린다. 설정이 없으면 이 경로는 없는 경로와 같다. scrape는 그 환경 변수 값을 `Authorization: Bearer`로 보내야 하며, 값은 공백 없는 ASCII 32~256자여야 시작된다. 별도 무거운 exporter 라이브러리 없이 표준 HTTP 계측으로 동작한다.

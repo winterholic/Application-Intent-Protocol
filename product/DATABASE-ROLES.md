@@ -62,6 +62,8 @@ GRANT EXECUTE ON FUNCTION <infra>.aip_privacy_erase_consent(bigint, bigint),
 
 제한된 PostgreSQL 청크 backfill은 별도 provision 승인을 받은 `backfill-start`에서 private progress schema를 생성하고 실제 generation을 검토한 별도 execution 승인으로 job을 시작한다. 이름은 계획의 `progressSchema`이고 migration 소유자만 접근할 수 있어야 한다. 위의 runtime GRANT를 이 schema에 적용하지 않는다. runtime 역할은 owner 멤버십·superuser·pg_read_all_data/pg_write_all_data 등 포괄 권한도 갖지 않아야 한다. DB default privileges가 별도 역할에 접근권을 자동 부여하면 backfill은 fail closed 한다. 임의 schema 채택·ACL 수리 없이 운영자가 별도 권한 설정을 검토해야 한다. 역할 하나로 운영하면 기존과 마찬가지로 runtime process도 소유자 권한을 가지므로 역할 분리를 권장한다.
 
+`tenancy`(SEC-02)를 켠 배포는 runtime 역할이 `BYPASSRLS`나 superuser이면 서버가 시작을 거부한다. 테이블은 `FORCE ROW LEVEL SECURITY`라 소유자에게도 정책이 적용되지만 `aip service tenancy enable`은 migration 역할로 실행한다. runtime 역할은 정책을 바꿀 수 없어야 하며(테이블 소유권 없음), 시작할 때 정책 지문이 설치 당시와 같은지 확인한다.
+
 주지 않는 권한: `CREATE`(DB·schema), 테이블 소유권, `TRUNCATE`, `REFERENCES`, `TRIGGER`, superuser, `BYPASSRLS`. 이 저장소의 `crates/aip-cli/tests/least_privilege.rs`가 위 권한만 가진 역할로 `serve`, `/read`, `/apply`, `principal bind`가 동작하고 DROP·ALTER·CREATE·TRUNCATE와 감사 행의 UPDATE·DELETE가 거부되는 것을 실제 PostgreSQL에서 실행한다.
 
 ## 알아둘 점

@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use spike_v1_fixture::{load_str, Form};
 use spike_v2_read::{id_wire::IdWire, sqlgen};
 use spike_v6_transport::{
+    admission::{PolicyScope, PolicyUnit, RatePolicy},
     auth::{AuthError, Authenticator, DurablePrincipal, Session},
     infrastructure::Infrastructure,
     server::{listen_with_infrastructure, DeploymentFence, ServerOptions},
@@ -108,6 +109,7 @@ struct Fixture {
     fp: String,
     addr: std::net::SocketAddr,
     server: spike_v6_transport::server::Server,
+    second: Option<spike_v6_transport::server::Server>,
     _cleanup: SchemaCleanup,
     _serial: tokio::sync::MutexGuard<'static, ()>,
 }
@@ -140,6 +142,53 @@ struct Setup {
 }
 
 async fn start(setup: Setup) -> std::io::Result<Fixture> {
+    start_rate(setup, None, Vec::new(), false).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn listen(
+    facts: Value,
+    schema: &str,
+    server_url: String,
+    iat: i64,
+    model: Option<spike_v6_transport::tenancy::Model>,
+    rate_limit: Option<aip_execution::rate_limit::Policy>,
+    rate_policies: Vec<RatePolicy>,
+) -> std::io::Result<spike_v6_transport::server::Server> {
+    let auth = Arc::new(Auth { schema: schema.to_owned(), iat });
+    let digest = spike_v1_fixture::digest(&facts);
+    let infrastructure = Infrastructure {
+        tenancy: model.map(|model| Arc::new(TenancyRuntime { model, schema: schema.to_owned() })),
+        rate_limit,
+        rate_policies,
+        ..Infrastructure::default()
+    };
+    listen_with_infrastructure(
+        facts,
+        IdWire::SafeNumber,
+        "127.0.0.1:0".parse().unwrap(),
+        server_url,
+        Some(spike_v6_transport::server::ReadExtensions {
+            lang: spike_v6_transport::server::WorkerLang::Node,
+            dir: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tenancy").into(),
+        }),
+        ServerOptions::default(),
+        true,
+        auth,
+        Some(DeploymentFence::new(schema.to_owned(), digest).unwrap()),
+        None,
+        false,
+        infrastructure,
+    )
+    .await
+}
+
+async fn start_rate(
+    setup: Setup,
+    rate_limit: Option<aip_execution::rate_limit::Policy>,
+    rate_policies: Vec<RatePolicy>,
+    second_instance: bool,
+) -> std::io::Result<Fixture> {
     let guard = SERIAL.lock().await;
     let schema = format!("aip_tenancy_{}", std::process::id());
     let role = format!("aip_tenancy_rt_{}", std::process::id());
@@ -175,6 +224,10 @@ async fn start(setup: Setup) -> std::io::Result<Fixture> {
             .await
             .unwrap();
     }
+    if rate_limit.is_some() || !rate_policies.is_empty() {
+        // The runtime role may not create tables: the operator provisions the limiter's counters.
+        owner.batch_execute(&aip_execution::rate_limit::RateLimiter::ddl(&infra).unwrap()).await.unwrap();
+    }
     owner.batch_execute(&format!("DROP ROLE IF EXISTS {role}")).await.ok();
     owner
         .batch_execute(&format!(
@@ -189,31 +242,16 @@ async fn start(setup: Setup) -> std::io::Result<Fixture> {
         Role::Superuser => aip_test_support::test_database_url!().to_string(),
     };
     let iat = owner.query_one("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint", &[]).await.unwrap().get(0);
-    let auth = Arc::new(Auth { schema: schema.clone(), iat });
-    let digest = spike_v1_fixture::digest(&facts);
     let fp = spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, IdWire::SafeNumber);
-    let infrastructure =
-        Infrastructure { tenancy: (!setup.plain).then(|| Arc::new(TenancyRuntime { model, schema: schema.clone() })), ..Infrastructure::default() };
-    let server = listen_with_infrastructure(
-        facts,
-        IdWire::SafeNumber,
-        "127.0.0.1:0".parse().unwrap(),
-        server_url,
-        Some(spike_v6_transport::server::ReadExtensions {
-            lang: spike_v6_transport::server::WorkerLang::Node,
-            dir: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tenancy").into(),
-        }),
-        ServerOptions::default(),
-        true,
-        auth,
-        Some(DeploymentFence::new(schema.clone(), digest).unwrap()),
-        None,
-        false,
-        infrastructure,
-    )
-    .await?;
+    let tenancy_model = (!setup.plain).then(|| model.clone());
+    let second = if second_instance {
+        Some(listen(facts.clone(), &schema, server_url.clone(), iat, tenancy_model.clone(), rate_limit, rate_policies.clone()).await?)
+    } else {
+        None
+    };
+    let server = listen(facts, &schema, server_url, iat, tenancy_model, rate_limit, rate_policies).await?;
     let addr = server.address;
-    Ok(Fixture { schema, infra, role, owner, fp, addr, server, _cleanup: cleanup, _serial: guard })
+    Ok(Fixture { schema, infra, role, owner, fp, addr, server, second, _cleanup: cleanup, _serial: guard })
 }
 
 fn read_notes() -> Value {
@@ -575,4 +613,203 @@ async fn a_header_sent_to_a_server_without_tenancy_is_refused_not_ignored() {
     // Without the header the same server answers as a legacy deployment does.
     assert_eq!(ids(&post_as(f.addr, "u1", "/read", &f.fp, read_notes(), None).await), vec![11, 12, 21, 22]);
     f.server.shutdown().await.unwrap();
+}
+
+// ---- SEC-12: tenant, action, global and cost policies on top of the per-principal route limit ----
+
+fn policy(name: &str, scope: PolicyScope, routes: &[&str], actions: &[&str], unit: PolicyUnit, limit: u32) -> RatePolicy {
+    RatePolicy {
+        name: name.into(),
+        scope,
+        routes: routes.iter().map(|r| r.to_string()).collect(),
+        actions: actions.iter().map(|a| a.to_string()).collect(),
+        unit,
+        limit,
+        window_ms: 60_000,
+    }
+}
+
+fn is_limited(reply: &Value) -> bool {
+    reply["code"] == "WIRE.RATE_LIMITED"
+}
+
+async fn rate_rows(f: &Fixture) -> i64 {
+    f.owner.query_one(&format!("SELECT count(*) FROM {}.aip_rate_limits", f.infra), &[]).await.unwrap().get(0)
+}
+
+fn runtime_setup() -> Setup {
+    Setup { role: Role::Runtime, install: true, tamper: false, plain: false }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_tenant_policy_is_shared_by_its_members_and_instances_but_not_by_other_tenants() {
+    let policies = vec![policy("tenant-reads", PolicyScope::Tenant, &["read"], &[], PolicyUnit::Request, 4)];
+    let f = start_rate(runtime_setup(), None, policies, true).await.unwrap();
+    let (first, second, fp) = (f.addr, f.second.as_ref().unwrap().address, f.fp.clone());
+    // Two members and two server instances spend one window of tenant 1: 2 + 2 requests, then every further one is refused.
+    for (addr, token) in [(first, "u1"), (second, "u3"), (first, "u3"), (second, "u1")] {
+        let reply = post_as(addr, token, "/read", &fp, read_notes(), Some("1")).await;
+        assert_eq!(ids(&reply), vec![11, 12], "{reply}");
+    }
+    for (addr, token) in [(first, "u1"), (second, "u3")] {
+        let refused = post_as(addr, token, "/read", &fp, read_notes(), Some("1")).await;
+        assert!(is_limited(&refused), "{refused}");
+    }
+    // Another tenant has its own window, also for a caller who is a member of the exhausted one.
+    assert_eq!(ids(&post_as(first, "u3", "/read", &fp, read_notes(), Some("2")).await), vec![21, 22]);
+    assert_eq!(ids(&post_as(second, "u2", "/read", &fp, read_notes(), Some("2")).await), vec![21, 22]);
+    // A request that is refused by the tenant fence never reaches admission, so it cannot spend the tenant's window.
+    let spent = rate_rows(&f).await;
+    let forged = post_as(first, "u2", "/read", &fp, read_notes(), Some("1")).await;
+    assert_eq!(forged["code"], "WIRE.TENANT_FORBIDDEN", "{forged}");
+    assert_eq!(rate_rows(&f).await, spent);
+    // The window ends by itself: moving its end into the past admits the tenant again.
+    f.owner.batch_execute(&format!("UPDATE {}.aip_rate_limits SET reset_at = clock_timestamp() - interval '1 second'", f.infra)).await.unwrap();
+    assert_eq!(ids(&post_as(second, "u1", "/read", &fp, read_notes(), Some("1")).await), vec![11, 12]);
+    f.second.unwrap().shutdown().await.unwrap();
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_action_policy_counts_only_its_actions_and_weighs_a_bundle_by_its_steps() {
+    let policies = vec![policy("closes", PolicyScope::Principal, &["write"], &["Note.close"], PolicyUnit::Request, 3)];
+    let f = start_rate(runtime_setup(), None, policies, false).await.unwrap();
+    let (addr, fp) = (f.addr, f.fp.clone());
+    let close = |key: &'static str, id: i64| {
+        let fp = fp.clone();
+        async move {
+            post_as(addr, "u1", "/apply", &fp, json!({"key": key, "request": {"apply": "Note.close", "target": {"ids": [id]}}}), Some("1")).await
+        }
+    };
+    let create = |key: &'static str, title: &'static str| {
+        let fp = fp.clone();
+        async move {
+            post_as(
+                addr,
+                "u1",
+                "/apply",
+                &fp,
+                json!({"key": key, "request": {"atomic": [{"create": "Note", "values": {"org": 1, "owner": 1, "title": title, "seq": 1, "closed": false}}]}}),
+                Some("1"),
+            )
+            .await
+        }
+    };
+    // Other actions of the same route are not counted: five creates never touch the close budget.
+    for (key, title) in [("n1", "t1"), ("n2", "t2"), ("n3", "t3"), ("n4", "t4"), ("n5", "t5")] {
+        assert_eq!(create(key, title).await["ok"], true);
+    }
+    let first = close("k1", 11).await;
+    assert_eq!(first["ok"], true, "{first}");
+    // A bundle of three closes needs weight 3 but only 2 remain: refused as a whole, nothing applied, nothing spent.
+    let bundle = post_as(
+        addr,
+        "u1",
+        "/apply",
+        &fp,
+        json!({"key": "kb", "request": {"atomic": [
+            {"apply": "Note.close", "target": {"ids": [12]}},
+            {"apply": "Note.close", "target": {"ids": [12]}},
+            {"apply": "Note.close", "target": {"ids": [12]}}]}}),
+        Some("1"),
+    )
+    .await;
+    assert!(is_limited(&bundle), "{bundle}");
+    let closed: i64 = f.owner.query_one(&format!("SELECT count(*) FROM {}.note WHERE closed AND org_id=1", f.schema), &[]).await.unwrap().get(0);
+    assert_eq!(closed, 1, "only the first single close ran");
+    assert_eq!(close("k2", 12).await["ok"], true);
+    // A refused attempt still spends: the third close reaches the handler (and fails there, 12 is closed already), the fourth is limited.
+    assert_eq!(close("k3", 12).await["code"], "WIRE.INVALID_STATE");
+    let after = close("k4", 12).await;
+    assert!(is_limited(&after), "the budget of 3 is spent: {after}");
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cost_policy_is_a_budget_in_planned_cost_units() {
+    sqlgen::try_set_schema(&format!("aip_tenancy_{}", std::process::id())).unwrap();
+    let facts = load_str(SOURCE, Form::A).unwrap().execution;
+    let cost = spike_v2_read::plan::plan_read_with_wire(
+        &facts,
+        &read_notes()["query"],
+        &spike_v2_read::plan::Caller { actor_id: Some(1), now: "1970-01-01 00:00:00+00".into() },
+        IdWire::SafeNumber,
+    )
+    .unwrap()
+    .cost;
+    assert!(cost >= 1);
+    // Room for exactly two of this read, however many cheaper ones would have fitted.
+    let policies = vec![policy("budget", PolicyScope::Principal, &["read"], &[], PolicyUnit::Cost, (cost * 2) as u32)];
+    let f = start_rate(runtime_setup(), None, policies, false).await.unwrap();
+    let (addr, fp) = (f.addr, f.fp.clone());
+    for _ in 0..2 {
+        assert_eq!(ids(&post_as(addr, "u1", "/read", &fp, read_notes(), Some("1")).await), vec![11, 12]);
+    }
+    let over = post_as(addr, "u1", "/read", &fp, read_notes(), Some("1")).await;
+    assert!(is_limited(&over), "{over}");
+    // Another principal has its own budget.
+    assert_eq!(ids(&post_as(addr, "u3", "/read", &fp, read_notes(), Some("1")).await), vec![11, 12]);
+    // A malformed read has no cost to charge and gets its own error, not a rate limit.
+    let malformed = post_as(addr, "u3", "/read", &fp, json!({"query": {"read": "Note", "select": ["nope"]}}), Some("1")).await;
+    assert!(!is_limited(&malformed) && malformed["ok"] == false, "{malformed}");
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_requests_across_two_instances_never_exceed_a_global_policy() {
+    let policies = vec![policy("global-reads", PolicyScope::Global, &["read"], &[], PolicyUnit::Request, 7)];
+    let f = start_rate(runtime_setup(), None, policies, true).await.unwrap();
+    let (first, second, fp) = (f.addr, f.second.as_ref().unwrap().address, f.fp.clone());
+    let mut tasks = Vec::new();
+    for n in 0..30 {
+        let fp = fp.clone();
+        tasks.push(tokio::spawn(async move {
+            let (addr, token) = if n % 2 == 0 { (first, "u1") } else { (second, "u3") };
+            post_as(addr, token, "/read", &fp, read_notes(), Some("1")).await
+        }));
+    }
+    let mut allowed = 0;
+    for task in tasks {
+        let reply = task.await.unwrap();
+        if is_limited(&reply) {
+            continue;
+        }
+        assert_eq!(ids(&reply), vec![11, 12], "{reply}");
+        allowed += 1;
+    }
+    assert_eq!(allowed, 7, "exactly the global limit is admitted, whichever instance and caller asked");
+    f.second.unwrap().shutdown().await.unwrap();
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_revoked_principal_gets_no_use_of_the_remaining_quota_and_the_policy_set_is_checked_at_start() {
+    let policies = vec![policy("tenant-reads", PolicyScope::Tenant, &["read"], &[], PolicyUnit::Request, 100)];
+    {
+        let f = start_rate(runtime_setup(), Some(aip_execution::rate_limit::Policy { limit: 50, window: Duration::from_secs(60) }), policies, false)
+            .await
+            .unwrap();
+        let (addr, fp) = (f.addr, f.fp.clone());
+        assert_eq!(ids(&post_as(addr, "u1", "/read", &fp, read_notes(), Some("1")).await), vec![11, 12]);
+        f.owner.batch_execute(&format!("UPDATE {}.aip_principals SET enabled=false WHERE subject='u1'", f.schema)).await.unwrap();
+        let revoked = post_as(addr, "u1", "/read", &fp, read_notes(), Some("1")).await;
+        assert_eq!(revoked["code"], "WIRE.UNAUTHENTICATED", "{revoked}");
+        // Revocation is answered before admission, so it spends nothing from the tenant window either.
+        let used: i64 =
+            f.owner.query_one(&format!("SELECT coalesce(sum(used),0)::bigint FROM {}.aip_rate_limits", f.infra), &[]).await.unwrap().get(0);
+        assert_eq!(used, 2, "one request spent the principal window and the tenant window once each");
+        f.server.shutdown().await.unwrap();
+    }
+
+    // An unusable policy set refuses to start rather than serving unlimited.
+    let mut bad = policy("bad name!", PolicyScope::Global, &["read"], &[], PolicyUnit::Request, 5);
+    let error = match start_rate(runtime_setup(), None, vec![bad.clone()], false).await {
+        Err(error) => error,
+        Ok(_) => panic!("a policy with an invalid name must not start"),
+    };
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput, "{error}");
+    bad.name = "cost-on-writes".into();
+    bad.unit = PolicyUnit::Cost;
+    bad.routes = vec!["write".into()];
+    assert!(start_rate(runtime_setup(), None, vec![bad], false).await.is_err());
 }

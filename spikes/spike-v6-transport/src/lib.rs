@@ -5,7 +5,7 @@
 //! POST /session {}                    → 서버가 검증한 principal과 남은 수명. 토큰 발급은 하지 않는다.
 //! actor는 `authorization: Bearer <서명 토큰>`에서만 온다(V8, auth.rs). 토큰이 없으면 익명, 있는데 틀리면 거부.
 //! `x-spike-drop-response: 1`이면 커밋 뒤 응답 없이 연결을 끊는다(시험용).
-mod admission;
+pub mod admission;
 static PROTOCOL_VERSION: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
 
 /// The wire protocol (`aip-protocol/1.0`) the hosting product speaks. `/capabilities` reports it when set. The first call wins.
@@ -1090,6 +1090,72 @@ async fn resolve_tenant(
     Ok(())
 }
 
+/// The named actions of a data request, as the policies spell them: a read resource (`Note`) or aggregate (`Note.total`), a
+/// transition (`Note.close`), `Resource.$create`, `Resource.$compose`, `Resource.$upsert`, an extension (`Note.closeNow`) or
+/// an operation name. A bundle contributes one entry per step.
+fn request_actions(path: &str, body: &Value) -> Vec<String> {
+    fn collect(op: &Value, out: &mut Vec<String>) {
+        if let Some(name) = op["apply"].as_str() {
+            out.push(name.to_owned());
+        } else if let Some(name) = op["extension"].as_str() {
+            out.push(name.to_owned());
+        } else if let Some(resource) = op["create"].as_str() {
+            out.push(format!("{resource}.$create"));
+        } else if let Some(resource) = op["compose"].as_str() {
+            out.push(format!("{resource}.$compose"));
+        } else if let Some(resource) = op["upsert"].as_str() {
+            out.push(format!("{resource}.$upsert"));
+        }
+    }
+    let mut out = Vec::new();
+    match path {
+        "/read" => {
+            let query = &body["query"];
+            if let Some(name) = query["aggregate"].as_str() {
+                out.push(name.to_owned());
+            } else if let Some(resource) = query["read"].as_str() {
+                out.push(resource.to_owned());
+            }
+        }
+        "/apply" => {
+            let request = &body["request"];
+            match request["atomic"].as_array() {
+                Some(steps) => steps.iter().take(256).for_each(|step| collect(step, &mut out)),
+                None => collect(request, &mut out),
+            }
+        }
+        "/extension" => out.extend(body["extension"].as_str().map(str::to_owned)),
+        "/operation" => out.extend(body["operation"].as_str().map(str::to_owned)),
+        _ => {}
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn enforce_action_admission(
+    w: &mut Response<impl AsyncWriteExt + Unpin>,
+    runtime: &server::Runtime,
+    session: Option<&auth::Session>,
+    route: admission::Route,
+    facts: &Value,
+    path: &str,
+    body: &Value,
+    wire: IdWire,
+    deadline: tokio::time::Instant,
+) -> bool {
+    let (Some(admission), Some(pool)) = (runtime.admission.as_ref(), runtime.db_pool.as_ref()) else { return false };
+    let actions = request_actions(path, body);
+    let cost = if path == "/read" && admission.wants_cost(route) {
+        // The estimate needs only the plan, which the handler computes again; the placeholder `now` never reaches a database.
+        let caller = Caller { actor_id: session.map(|s| s.actor_id), now: "1970-01-01 00:00:00+00".to_owned() };
+        plan_read_with_wire(facts, &body["query"], &caller, wire).ok().map(|plan| plan.cost)
+    } else {
+        None
+    };
+    let outcome = admission.check_actions(pool, &admission::principal(session), route, &actions, cost, deadline).await;
+    reply_admission_outcome(w, outcome).await
+}
+
 async fn enforce_admission(
     w: &mut Response<impl AsyncWriteExt + Unpin>,
     runtime: &server::Runtime,
@@ -1108,7 +1174,15 @@ async fn enforce_admission(
         .await;
         return true;
     };
-    match admission.check(pool, &admission::principal(session), route, deadline).await {
+    let outcome = admission.check(pool, &admission::principal(session), route, deadline).await;
+    reply_admission_outcome(w, outcome).await
+}
+
+async fn reply_admission_outcome(
+    w: &mut Response<impl AsyncWriteExt + Unpin>,
+    outcome: Result<admission::Outcome, admission::AdmissionError>,
+) -> bool {
+    match outcome {
         Ok(admission::Outcome::Allowed) => false,
         Ok(admission::Outcome::Limited { retry_after_ms }) => {
             let retry_after_secs = retry_after_ms.saturating_add(999).saturating_div(1000).max(1);
@@ -2183,6 +2257,14 @@ async fn serve_request(
         }
         if let Err(message) = spike_v5_sdk::public_catalog::projection_request(&body) {
             return reply(&mut w, &err("WIRE.BAD_REQUEST", message)).await;
+        }
+    }
+    // SEC-12: policies that name actions or spend a cost budget need the request, so they are admitted after it is validated and
+    // before any database or worker work.
+    if runtime.admission.as_ref().is_some_and(|admission| admission.wants_actions(admission::Route::from_request(&path, &method))) {
+        let route = admission::Route::from_request(&path, &method);
+        if enforce_action_admission(&mut w, &runtime, session.as_ref(), route, &facts, &path, &body, wire, deadline).await {
+            return;
         }
     }
     let browser_ws = websocket && token.is_none();

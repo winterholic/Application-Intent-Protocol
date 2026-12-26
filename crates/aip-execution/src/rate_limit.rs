@@ -29,7 +29,7 @@ const MAX_SCOPES: i64 = 100_000;
 // wall clock crosses the window boundary while evaluating the UPSERT.
 fn admission_sql(table: &str) -> String {
     format!(
-        "INSERT INTO {table} AS current(scope,used,reset_at) VALUES($1,1,statement_timestamp()+$2::bigint*interval '1 millisecond') ON CONFLICT(scope) DO UPDATE SET used=CASE WHEN current.reset_at<=statement_timestamp() THEN 1 ELSE current.used+1 END, reset_at=CASE WHEN current.reset_at<=statement_timestamp() THEN statement_timestamp()+$2::bigint*interval '1 millisecond' ELSE current.reset_at END WHERE current.reset_at<=statement_timestamp() OR current.used<$3 RETURNING used"
+        "INSERT INTO {table} AS current(scope,used,reset_at) VALUES($1,$4::bigint,statement_timestamp()+$2::bigint*interval '1 millisecond') ON CONFLICT(scope) DO UPDATE SET used=CASE WHEN current.reset_at<=statement_timestamp() THEN $4::bigint ELSE current.used+$4::bigint END, reset_at=CASE WHEN current.reset_at<=statement_timestamp() THEN statement_timestamp()+$2::bigint*interval '1 millisecond' ELSE current.reset_at END WHERE current.reset_at<=statement_timestamp() OR current.used+$4::bigint<=$3 RETURNING used"
     )
 }
 
@@ -58,21 +58,32 @@ impl RateLimiter {
     pub async fn check(&self, db: &mut Client, principal: &str, route: &str, policy: Policy) -> Result<Decision, String> {
         self.check_all(db, &[(principal, route, policy)]).await
     }
+    /// Like [`Self::check_all`], one unit per scope.
+    pub async fn check_all(&self, db: &mut Client, scopes: &[(&str, &str, Policy)]) -> Result<Decision, String> {
+        let weighted: Vec<_> = scopes.iter().map(|(principal, route, policy)| (*principal, *route, *policy, 1_u32)).collect();
+        self.check_weighted(db, &weighted).await
+    }
     /// Admits several scopes in one transaction: every scope counts the hit or none does. A refused scope rolls the
     /// transaction back, so the scopes that would have admitted do not spend quota on a call that is not made. Scopes
     /// are locked in sorted order, which keeps two instances that check the same set from deadlocking.
-    pub async fn check_all(&self, db: &mut Client, scopes: &[(&str, &str, Policy)]) -> Result<Decision, String> {
+    ///
+    /// Every scope spends `weight` units of its window (an estimated query cost, a bundle's step count). A weight above the whole
+    /// limit can never be admitted and is refused without touching the window, so one oversized request cannot lock a scope out.
+    pub async fn check_weighted(&self, db: &mut Client, scopes: &[(&str, &str, Policy, u32)]) -> Result<Decision, String> {
         if scopes.is_empty() || scopes.len() > 8 {
             return Err("invalid server admission scope".into());
         }
         let mut keyed = Vec::with_capacity(scopes.len());
-        for (principal, route, policy) in scopes {
+        for (principal, route, policy, weight) in scopes {
             policy.validate().map_err(str::to_owned)?;
             if principal.is_empty() || principal.len() > 1024 || route.is_empty() || route.len() > 128 {
                 return Err("invalid server admission scope".into());
             }
             let scope = format!("{:x}", Sha256::digest(serde_json::to_vec(&(principal, route)).map_err(|_| "invalid scope")?));
-            keyed.push((scope, *policy));
+            if *weight == 0 {
+                return Err("invalid server admission scope".into());
+            }
+            keyed.push((scope, *policy, *weight));
         }
         keyed.sort_by(|left, right| left.0.cmp(&right.0));
         if keyed.windows(2).any(|pair| pair[0].0 == pair[1].0) {
@@ -85,8 +96,12 @@ impl RateLimiter {
         // them on every check; never accumulate one row per time window.
         tx.execute(&format!("DELETE FROM {table} WHERE scope IN (SELECT scope FROM {table} WHERE reset_at<clock_timestamp() ORDER BY reset_at LIMIT 128 FOR UPDATE SKIP LOCKED)"), &[]).await.map_err(|_| "rate storage unavailable")?;
         let mut limited: Option<u64> = None;
-        for (scope, policy) in &keyed {
-            match self.admit_scope(&tx, &table, scope, *policy).await? {
+        for (scope, policy, weight) in &keyed {
+            if *weight > policy.limit {
+                limited = Some(limited.map_or(policy.window.as_millis() as u64, |current| current.max(policy.window.as_millis() as u64)));
+                continue;
+            }
+            match self.admit_scope(&tx, &table, scope, *policy, *weight).await? {
                 Decision::Allowed => {}
                 Decision::Limited { retry_after_ms } => limited = Some(limited.map_or(retry_after_ms, |current| current.max(retry_after_ms))),
             }
@@ -103,7 +118,14 @@ impl RateLimiter {
             }
         }
     }
-    async fn admit_scope(&self, tx: &tokio_postgres::Transaction<'_>, table: &str, scope: &str, policy: Policy) -> Result<Decision, String> {
+    async fn admit_scope(
+        &self,
+        tx: &tokio_postgres::Transaction<'_>,
+        table: &str,
+        scope: &str,
+        policy: Policy,
+        weight: u32,
+    ) -> Result<Decision, String> {
         let window = policy.window.as_millis() as i64;
         let limit = i64::from(policy.limit);
         // Protect an existing scope from concurrent eviction until the quota
@@ -134,7 +156,9 @@ impl RateLimiter {
                 }
             }
         }
-        let admitted = tx.query_opt(&admission_sql(table), &[&scope, &window, &limit]).await.map_err(|_| "rate storage unavailable")?.is_some();
+        let weight = i64::from(weight);
+        let admitted =
+            tx.query_opt(&admission_sql(table), &[&scope, &window, &limit, &weight]).await.map_err(|_| "rate storage unavailable")?.is_some();
         if admitted {
             return Ok(Decision::Allowed);
         }
@@ -159,6 +183,7 @@ mod tests {
         let sql = admission_sql("aip_test.aip_rate_limits");
         assert!(!sql.contains("clock_timestamp()"));
         assert_eq!(sql.matches("statement_timestamp()").count(), 5);
+        assert!(sql.contains("current.used+$4::bigint<=$3"));
         assert_eq!(sql.matches("current.reset_at<=statement_timestamp()").count(), 3);
         assert_eq!(sql.matches("statement_timestamp()+$2::bigint*interval '1 millisecond'").count(), 2);
     }

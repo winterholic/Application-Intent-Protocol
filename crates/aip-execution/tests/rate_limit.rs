@@ -172,3 +172,39 @@ async fn check_all_counts_every_scope_or_none_and_serializes_racing_connections(
     task.abort();
     one_task.abort();
 }
+
+#[tokio::test]
+async fn weighted_spend_is_atomic_across_scopes_and_an_oversized_weight_never_touches_a_window() {
+    let (mut db, driver) = tokio_postgres::connect(aip_test_support::test_database_url!(), tokio_postgres::NoTls).await.unwrap();
+    let task = tokio::spawn(driver);
+    let schema = format!("aip_rate_weighted_{}", std::process::id());
+    db.batch_execute(&format!("CREATE SCHEMA {schema}")).await.unwrap();
+    let limiter = RateLimiter::new(&schema).unwrap();
+    limiter.install(&db).await.unwrap();
+    let budget = Policy { limit: 100, window: Duration::from_secs(60) };
+    let tight = Policy { limit: 5, window: Duration::from_secs(60) };
+
+    // 60 + 30 fits the budget of 100, a further 11 does not, and the refusal leaves the window at 90.
+    assert_eq!(limiter.check_weighted(&mut db, &[("tenant:1", "cost", budget, 60)]).await.unwrap(), Decision::Allowed);
+    assert_eq!(limiter.check_weighted(&mut db, &[("tenant:1", "cost", budget, 30)]).await.unwrap(), Decision::Allowed);
+    assert!(matches!(limiter.check_weighted(&mut db, &[("tenant:1", "cost", budget, 11)]).await.unwrap(), Decision::Limited { .. }));
+    assert_eq!(used(&db, &schema).await, 90);
+    assert_eq!(limiter.check_weighted(&mut db, &[("tenant:1", "cost", budget, 10)]).await.unwrap(), Decision::Allowed);
+    // Another tenant has its own window.
+    assert_eq!(limiter.check_weighted(&mut db, &[("tenant:2", "cost", budget, 100)]).await.unwrap(), Decision::Allowed);
+    // Two scopes in one call: the tight one refuses, so the roomy one must not keep the spend.
+    let before = used(&db, &schema).await;
+    let both = [("tenant:3", "cost", budget, 40), ("tenant:3", "actions", tight, 6)];
+    assert!(matches!(limiter.check_weighted(&mut db, &both).await.unwrap(), Decision::Limited { .. }));
+    assert_eq!(used(&db, &schema).await, before, "a refused call spends nothing in any scope");
+    // A weight above the whole limit is refused up front and creates no window at all.
+    assert!(matches!(limiter.check_weighted(&mut db, &[("tenant:4", "cost", budget, 101)]).await.unwrap(), Decision::Limited { .. }));
+    assert_eq!(used(&db, &schema).await, before);
+    assert!(limiter.check_weighted(&mut db, &[("tenant:4", "cost", budget, 0)]).await.is_err());
+    db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
+    task.abort();
+}
+
+async fn used(db: &tokio_postgres::Client, schema: &str) -> i64 {
+    db.query_one(&format!("SELECT coalesce(sum(used),0)::bigint FROM {schema}.aip_rate_limits"), &[]).await.unwrap().get(0)
+}

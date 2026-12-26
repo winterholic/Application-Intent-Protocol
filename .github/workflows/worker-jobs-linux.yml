@@ -149,7 +149,9 @@ jobs:
         run: |
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --lib tenancy
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test tenancy_http -- --test-threads=1
-          cargo test -p aip-service --locked --no-fail-fast --test tenancy_cli -- --test-threads=1
+          cargo test -p aip-service --locked --no-fail-fast --test tenancy_cli --test rate_policy_config -- --test-threads=1
+          cargo test -p aip-execution --locked --no-fail-fast --test rate_limit -- --test-threads=1
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --lib admission
           node --test product/tests/sdk-tenant.test.ts
           python3 -m unittest product.tests.python_sdk_tenant_test
       - name: Run extension capability, shared-module and failure-shape tests under Bubblewrap

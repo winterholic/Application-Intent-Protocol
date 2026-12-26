@@ -1,7 +1,8 @@
 use crate::{auth::Session, pool::ConnectionPool};
 use aip_execution::rate_limit::{Decision, Policy, RateLimiter};
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::fmt;
+use std::{fmt, time::Duration};
 use tokio::time::Instant;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -40,7 +41,7 @@ impl Route {
         }
     }
 
-    fn key(self) -> &'static str {
+    pub(crate) fn key(self) -> &'static str {
         match self {
             Self::Read => "read",
             Self::Write => "write",
@@ -57,6 +58,102 @@ impl Route {
             Self::Other => "other",
         }
     }
+}
+
+/// Route classes a rate policy may name, as `Route::key` spells them.
+pub const ROUTE_KEYS: [&str; 13] =
+    ["read", "write", "session", "extension", "operation", "managed", "objects", "messages", "rag", "realtime", "static", "managed-files", "other"];
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum PolicyScope {
+    /// One window per verified principal.
+    Principal,
+    /// One window per active tenant (SEC-02); a request without an active tenant does not count against it.
+    Tenant,
+    /// One window for the whole deployment, shared by every instance.
+    Global,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum PolicyUnit {
+    /// Each admitted request (or each matching action of a bundle) spends one unit.
+    #[default]
+    Request,
+    /// A read spends its planned cost estimate, so the limit is a cost budget per window (reads only).
+    Cost,
+}
+
+/// An operator-declared limit in addition to the per-principal route limit (SEC-12). All instances share its window in PostgreSQL.
+/// Design: plan-docs/decisions/SEC-12-rate-policies-2026-12-26-claude.md.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct RatePolicy {
+    pub name: String,
+    pub scope: PolicyScope,
+    /// Route classes this policy covers (`read`, `write`, `extension`, ...).
+    pub routes: Vec<String>,
+    /// Restricts the policy to named actions: `Resource.transition`, `Resource.$create`, an extension or operation name, a read
+    /// resource (`Note`) or an aggregate (`Note.total`). Empty means every request of the routes.
+    #[serde(default)]
+    pub actions: Vec<String>,
+    #[serde(default)]
+    pub unit: PolicyUnit,
+    pub limit: u32,
+    pub window_ms: u64,
+}
+
+/// At most this many policies; with the principal route limit they must fit one atomic admission (8 scopes).
+pub const MAX_POLICIES: usize = 7;
+
+impl RatePolicy {
+    fn policy(&self) -> Policy {
+        Policy { limit: self.limit, window: Duration::from_millis(self.window_ms) }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        let name_ok = !self.name.is_empty()
+            && self.name.len() <= 48
+            && self.name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_');
+        if !name_ok {
+            return Err(format!("rate policy name `{}`: 1-48 characters of a-z, 0-9, - or _", self.name));
+        }
+        self.policy().validate().map_err(|_| format!("rate policy `{}`: limit 1..=1000000 and window_ms 100..=86400000", self.name))?;
+        if self.routes.is_empty() || self.routes.iter().any(|route| !ROUTE_KEYS.contains(&route.as_str())) {
+            return Err(format!("rate policy `{}`: routes must name route classes ({})", self.name, ROUTE_KEYS.join(", ")));
+        }
+        if self.actions.len() > 64 || self.actions.iter().any(|a| a.is_empty() || a.len() > 128 || a.chars().any(char::is_control)) {
+            return Err(format!("rate policy `{}`: at most 64 well-formed action names", self.name));
+        }
+        if self.unit == PolicyUnit::Cost && self.routes != ["read"] {
+            return Err(format!("rate policy `{}`: unit cost applies to reads only (routes [\"read\"])", self.name));
+        }
+        Ok(())
+    }
+
+    fn covers(&self, route: Route) -> bool {
+        self.routes.iter().any(|r| r == route.key())
+    }
+
+    /// Spent before the request body is read: no action filter and one unit per request.
+    fn is_route_level(&self) -> bool {
+        self.actions.is_empty() && self.unit == PolicyUnit::Request
+    }
+}
+
+pub fn validate_policies(policies: &[RatePolicy]) -> Result<(), String> {
+    if policies.len() > MAX_POLICIES {
+        return Err(format!("at most {MAX_POLICIES} rate policies"));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for policy in policies {
+        policy.validate()?;
+        if !seen.insert(policy.name.as_str()) {
+            return Err(format!("rate policy `{}` is declared twice", policy.name));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -81,31 +178,109 @@ impl fmt::Display for AdmissionError {
 #[derive(Clone)]
 pub(crate) struct Admission {
     limiter: RateLimiter,
-    policy: Policy,
+    base: Option<Policy>,
+    policies: Vec<RatePolicy>,
 }
 
 impl Admission {
-    pub(crate) fn new(limiter: RateLimiter, policy: Policy) -> Result<Self, AdmissionError> {
-        Ok(Self { limiter, policy: policy.validate().map_err(|_| AdmissionError::Unavailable)? })
+    pub(crate) fn new(limiter: RateLimiter, base: Option<Policy>, policies: Vec<RatePolicy>) -> Result<Self, AdmissionError> {
+        let base = base.map(|policy| policy.validate().map_err(|_| AdmissionError::Unavailable)).transpose()?;
+        validate_policies(&policies).map_err(|_| AdmissionError::Unavailable)?;
+        Ok(Self { limiter, base, policies })
     }
 
+    /// Whether any declared policy needs the request body (an action filter or a cost unit) on this route.
+    pub(crate) fn wants_actions(&self, route: Route) -> bool {
+        self.policies.iter().any(|policy| policy.covers(route) && !policy.is_route_level())
+    }
+
+    pub(crate) fn wants_cost(&self, route: Route) -> bool {
+        self.policies.iter().any(|policy| policy.covers(route) && policy.unit == PolicyUnit::Cost)
+    }
+
+    /// The route-level stage: the principal limit and every policy of this route that needs no body, in one atomic admission.
     pub(crate) async fn check(&self, pool: &ConnectionPool, principal: &str, route: Route, deadline: Instant) -> Result<Outcome, AdmissionError> {
-        tokio::time::timeout_at(deadline, async {
-            let mut db = pool.acquire_until(deadline).await.map_err(|_| AdmissionError::Unavailable)?;
-            let result = self.check_on(&mut db, principal, route).await?;
-            db.release().await.map_err(|_| AdmissionError::Unavailable)?;
-            Ok(result)
-        })
-        .await
-        .map_err(|_| AdmissionError::Unavailable)?
+        let mut scopes = Vec::new();
+        if let Some(base) = self.base {
+            scopes.push((principal.to_owned(), route.key().to_owned(), base, 1_u32));
+        }
+        for policy in self.policies.iter().filter(|p| p.covers(route) && p.is_route_level()) {
+            if let Some(scope) = self.scope_of(policy, principal, 1) {
+                scopes.push(scope);
+            }
+        }
+        self.run(pool, scopes, deadline).await
     }
 
+    /// The action stage, after the request is read and validated: policies naming actions or spending cost.
+    pub(crate) async fn check_actions(
+        &self,
+        pool: &ConnectionPool,
+        principal: &str,
+        route: Route,
+        actions: &[String],
+        cost: Option<i64>,
+        deadline: Instant,
+    ) -> Result<Outcome, AdmissionError> {
+        let mut scopes = Vec::new();
+        for policy in self.policies.iter().filter(|p| p.covers(route) && !p.is_route_level()) {
+            let matched = if policy.actions.is_empty() { 1 } else { actions.iter().filter(|a| policy.actions.contains(a)).count() as u32 };
+            if matched == 0 {
+                continue;
+            }
+            let weight = match policy.unit {
+                PolicyUnit::Request => matched,
+                // A read whose cost is unknown (it failed planning) has nothing to charge; the handler reports its own error.
+                PolicyUnit::Cost => match cost {
+                    Some(cost) => u32::try_from(cost.max(1)).unwrap_or(u32::MAX),
+                    None => continue,
+                },
+            };
+            if let Some(scope) = self.scope_of(policy, principal, weight) {
+                scopes.push(scope);
+            }
+        }
+        if scopes.is_empty() {
+            return Ok(Outcome::Allowed);
+        }
+        self.run(pool, scopes, deadline).await
+    }
+
+    #[cfg(test)]
     async fn check_on(&self, db: &mut crate::pool::PooledConnection, principal: &str, route: Route) -> Result<Outcome, AdmissionError> {
-        let decision = self.limiter.check(db, principal, route.key(), self.policy).await.map_err(|_| AdmissionError::Unavailable)?;
+        let base = self.base.ok_or(AdmissionError::Unavailable)?;
+        let decision = self.limiter.check(db, principal, route.key(), base).await.map_err(|_| AdmissionError::Unavailable)?;
         Ok(match decision {
             Decision::Allowed => Outcome::Allowed,
             Decision::Limited { retry_after_ms } => Outcome::Limited { retry_after_ms },
         })
+    }
+
+    fn scope_of(&self, policy: &RatePolicy, principal: &str, weight: u32) -> Option<(String, String, Policy, u32)> {
+        let owner = match policy.scope {
+            PolicyScope::Principal => principal.to_owned(),
+            PolicyScope::Tenant => format!("tenant:{}", crate::tenancy::current()?.tenant),
+            PolicyScope::Global => "global".to_owned(),
+        };
+        Some((owner, format!("policy:{}", policy.name), policy.policy(), weight))
+    }
+
+    async fn run(&self, pool: &ConnectionPool, scopes: Vec<(String, String, Policy, u32)>, deadline: Instant) -> Result<Outcome, AdmissionError> {
+        if scopes.is_empty() {
+            return Ok(Outcome::Allowed);
+        }
+        tokio::time::timeout_at(deadline, async {
+            let mut db = pool.acquire_until(deadline).await.map_err(|_| AdmissionError::Unavailable)?;
+            let borrowed: Vec<(&str, &str, Policy, u32)> = scopes.iter().map(|(a, b, c, d)| (a.as_str(), b.as_str(), *c, *d)).collect();
+            let decision = self.limiter.check_weighted(&mut db, &borrowed).await.map_err(|_| AdmissionError::Unavailable)?;
+            db.release().await.map_err(|_| AdmissionError::Unavailable)?;
+            Ok(match decision {
+                Decision::Allowed => Outcome::Allowed,
+                Decision::Limited { retry_after_ms } => Outcome::Limited { retry_after_ms },
+            })
+        })
+        .await
+        .map_err(|_| AdmissionError::Unavailable)?
     }
 }
 
@@ -148,7 +323,8 @@ mod tests {
         let db = pool.acquire().await.unwrap();
         limiter.install(&*db).await.unwrap();
         db.release().await.unwrap();
-        let admission = Admission::new(limiter, aip_execution::rate_limit::Policy { limit: 3, window: Duration::from_secs(60) }).unwrap();
+        let admission =
+            Admission::new(limiter, Some(aip_execution::rate_limit::Policy { limit: 3, window: Duration::from_secs(60) }), Vec::new()).unwrap();
         (pool, admission, schema)
     }
 
@@ -447,5 +623,38 @@ mod tests {
         let other_account = make_session(1, 43);
         assert_eq!(principal(Some(&current)), principal(Some(&renewed)));
         assert_ne!(principal(Some(&current)), principal(Some(&other_account)));
+    }
+
+    fn rate_policy(extra: serde_json::Value) -> Result<RatePolicy, serde_json::Error> {
+        let mut base = serde_json::json!({"name":"p","scope":"tenant","routes":["read"],"limit":10,"window_ms":1000});
+        base.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        serde_json::from_value(base)
+    }
+
+    #[test]
+    fn rate_policy_declarations_are_validated_before_anything_is_served() {
+        assert!(validate_policies(&[rate_policy(serde_json::json!({})).unwrap()]).is_ok());
+        let cost = rate_policy(serde_json::json!({"unit":"cost","actions":["Note"]})).unwrap();
+        assert!(validate_policies(&[cost]).is_ok(), "a cost budget may name read resources");
+        for (extra, why) in [
+            (serde_json::json!({"name":""}), "empty name"),
+            (serde_json::json!({"name":"Bad Name"}), "characters"),
+            (serde_json::json!({"limit":0}), "zero limit"),
+            (serde_json::json!({"limit":1_000_001}), "limit too large"),
+            (serde_json::json!({"window_ms":99}), "window too short"),
+            (serde_json::json!({"routes":[]}), "no routes"),
+            (serde_json::json!({"routes":["reads"]}), "unknown route class"),
+            (serde_json::json!({"unit":"cost","routes":["write"]}), "cost applies to reads"),
+            (serde_json::json!({"actions":[""]}), "empty action"),
+        ] {
+            assert!(validate_policies(&[rate_policy(extra).unwrap()]).is_err(), "{why}");
+        }
+        for unknown in [serde_json::json!({"scope":"galaxy"}), serde_json::json!({"unit":"bytes"}), serde_json::json!({"burst":3})] {
+            assert!(rate_policy(unknown).is_err(), "unknown scope, unit or key is a parse error, never ignored");
+        }
+        let one = rate_policy(serde_json::json!({})).unwrap();
+        assert!(validate_policies(&[one.clone(), one.clone()]).is_err(), "names are unique");
+        let many: Vec<_> = (0..=MAX_POLICIES).map(|n| RatePolicy { name: format!("p{n}"), ..one.clone() }).collect();
+        assert!(validate_policies(&many).is_err(), "the policies and the principal limit must fit one atomic admission");
     }
 }
