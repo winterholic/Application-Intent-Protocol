@@ -33,6 +33,14 @@ pub struct Reservation {
     pub tokens: u64,
 }
 
+/// What a clean call is charged: the total and its input/output split.
+#[derive(Clone, Copy)]
+pub struct Usage {
+    pub charged: u64,
+    pub input: u64,
+    pub output: u64,
+}
+
 pub struct Ledger {
     table: String,
 }
@@ -80,16 +88,8 @@ impl Ledger {
     }
 
     /// Replaces the reservation with the reported usage (`charged` tokens, split into input and output).
-    pub async fn settle(
-        &self,
-        db: &Client,
-        owner: &str,
-        model: &str,
-        reservation: &Reservation,
-        charged: u64,
-        input: u64,
-        output: u64,
-    ) -> Result<(), Error> {
+    pub async fn settle(&self, db: &Client, owner: &str, model: &str, reservation: &Reservation, usage: Usage) -> Result<(), Error> {
+        let Usage { charged, input, output } = usage;
         let table = &self.table;
         let delta = signed(charged) - signed(reservation.tokens);
         db.execute(

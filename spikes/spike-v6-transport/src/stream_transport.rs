@@ -121,7 +121,7 @@ impl OutboundHost {
         result: Option<&Value>,
     ) -> bool {
         let Ok(db) = self.journal_db().await else { return false };
-        let settled = self.journal.settle(&db, key, state, frames, bytes, code, result).await.is_ok();
+        let settled = self.journal.settle(&db, key, &aip_execution::stream_effects::Outcome { state, frames, bytes, code, result }).await.is_ok();
         let _ = db.release().await;
         settled
     }
@@ -332,7 +332,16 @@ impl OutboundHost {
                             None => (meta.reserve, 0, 0, false),
                         };
                         if let (Some(reservation), Ok(db)) = (&meta.reservation, self.usage_db().await) {
-                            let _ = self.usage.settle(&db, &self.owner, &name, reservation, charged, input_tokens, output_tokens).await;
+                            let _ = self
+                                .usage
+                                .settle(
+                                    &db,
+                                    &self.owner,
+                                    &name,
+                                    reservation,
+                                    aip_execution::model_usage::Usage { charged, input: input_tokens, output: output_tokens },
+                                )
+                                .await;
                             let _ = db.release().await;
                         }
                         summary["finishReason"] = json!(meta.finish);

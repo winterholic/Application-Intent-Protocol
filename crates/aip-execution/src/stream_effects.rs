@@ -82,6 +82,16 @@ pub enum Error {
     Database,
 }
 
+/// How an outbound stream ended.
+#[derive(Clone, Copy)]
+pub struct Outcome<'a> {
+    pub state: State,
+    pub frames: u64,
+    pub bytes: u64,
+    pub code: Option<&'a str>,
+    pub result: Option<&'a Value>,
+}
+
 pub struct Journal {
     table: String,
 }
@@ -130,16 +140,8 @@ impl Journal {
     }
 
     /// Records how the stream ended. Only a `PENDING` row is settled, so a settled outcome is never overwritten.
-    pub async fn settle(
-        &self,
-        db: &Client,
-        key: &str,
-        state: State,
-        frames: u64,
-        bytes: u64,
-        code: Option<&str>,
-        result: Option<&Value>,
-    ) -> Result<bool, Error> {
+    pub async fn settle(&self, db: &Client, key: &str, outcome: &Outcome<'_>) -> Result<bool, Error> {
+        let Outcome { state, frames, bytes, code, result } = *outcome;
         let table = &self.table;
         let (frames, bytes) = (i64::try_from(frames).unwrap_or(i64::MAX), i64::try_from(bytes).unwrap_or(i64::MAX));
         let changed = db
