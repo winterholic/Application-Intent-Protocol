@@ -82,6 +82,14 @@ pub struct VerificationConfig {
     pub purposes: BTreeMap<String, PurposeConfig>,
     #[serde(default)]
     pub delivery: Option<DeliveryConfig>,
+    /// `/verify/start` and `/verify/confirm` take at least this long to answer, so what a request did (sent a code, found the
+    /// destination taken, was throttled, guessed wrong) cannot be read from how long it took. Every path already runs the same
+    /// statements; the floor covers what is left (scheduling, connection and disk jitter). 0 turns it off.
+    #[serde(default = "d_response_floor")]
+    pub min_response_ms: u64,
+}
+fn d_response_floor() -> u64 {
+    150
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -181,6 +189,9 @@ impl PrivacyConfig {
                 {
                     return Err(format!("verification purpose {name} is out of range"));
                 }
+            }
+            if v.min_response_ms > 2000 {
+                return Err("verification.min_response_ms is out of range".into());
             }
             if let Some(d) = &v.delivery {
                 let loopback = d.url.starts_with("http://127.0.0.1") || d.url.starts_with("http://localhost") || d.url.starts_with("http://[::1]");
@@ -371,15 +382,11 @@ pub async fn issue(db: &mut Client, infra: &str, cfg: &PurposeConfig, actor_id: 
     let target = normalize_target(raw_target).ok_or("WIRE.BAD_VALUE")?;
     let subject = subject_of(actor_id);
     let target_digest = digest(&["target", purpose, &target]);
-    let tx = db.transaction().await.map_err(db_error)?;
+    let mut tx = db.transaction().await.map_err(db_error)?;
     let owner = tx
         .query_opt(&format!("SELECT actor_id FROM {infra}.aip_account_contacts WHERE purpose=$1 AND target_digest=$2"), &[&purpose, &target_digest])
         .await
         .map_err(db_error)?;
-    if owner.is_some() {
-        tx.commit().await.map_err(db_error)?;
-        return Ok(Issued::Suppressed);
-    }
     let row = tx
         .query_opt(
             &format!(
@@ -390,22 +397,22 @@ pub async fn issue(db: &mut Client, infra: &str, cfg: &PurposeConfig, actor_id: 
         )
         .await
         .map_err(db_error)?;
-    let (generation, attempts) = match &row {
+    let (generation, attempts, throttled) = match &row {
         Some(r) => {
             let live: bool = r.get(2);
-            let throttled: bool = r.get(3);
-            if throttled {
-                tx.commit().await.map_err(db_error)?;
-                return Ok(Issued::Suppressed);
-            }
-            (r.get::<_, i64>(0) + 1, if live { r.get::<_, i32>(1) } else { 0 })
+            (r.get::<_, i64>(0) + 1, if live { r.get::<_, i32>(1) } else { 0 }, r.get::<_, bool>(3))
         }
-        None => (1, 0),
+        None => (1, 0, false),
     };
+    // A destination another account holds and a request inside the resend floor are answered like any other, and they also run the
+    // same statements as a real issue: the work happens in a savepoint that is rolled back instead of committed. What the caller can
+    // time is therefore the same for all three (SEC-13 enumeration by latency).
+    let suppressed = owner.is_some() || throttled;
+    let work = tx.savepoint("issue").await.map_err(db_error)?;
     let code = random_code(cfg.code_digits)?;
     let code_digest = digest(&["code", purpose, &subject, &target_digest, &generation.to_string(), &code]);
     let (ttl, floor) = (cfg.ttl_secs as f64, cfg.resend_floor_secs as f64);
-    tx.execute(
+    work.execute(
         &format!(
             "INSERT INTO {infra}.aip_verification_challenges(subject,purpose,target_digest,code_digest,generation,attempts,expires_at,resend_after) \
              VALUES($1,$2,$3,$4,$5,$6, clock_timestamp()+make_interval(secs=>$7), clock_timestamp()+make_interval(secs=>$8)) \
@@ -417,7 +424,7 @@ pub async fn issue(db: &mut Client, infra: &str, cfg: &PurposeConfig, actor_id: 
     .await
     .map_err(db_error)?;
     // An older generation can no longer succeed, so its pending delivery must not go out.
-    tx.execute(
+    work.execute(
         &format!(
             "UPDATE {infra}.aip_verification_deliveries SET state='CANCELLED', code=NULL, target=NULL, updated_at=clock_timestamp() \
              WHERE subject=$1 AND purpose=$2 AND state IN ('PENDING','UNKNOWN')"
@@ -426,14 +433,19 @@ pub async fn issue(db: &mut Client, infra: &str, cfg: &PurposeConfig, actor_id: 
     )
     .await
     .map_err(db_error)?;
-    tx.execute(
+    work.execute(
         &format!("INSERT INTO {infra}.aip_verification_deliveries(subject,purpose,generation,target,code,state,ttl_secs) VALUES($1,$2,$3,$4,$5,'PENDING',$6)"),
         &[&subject, &purpose, &generation, &target, &code, &(cfg.ttl_secs as i32)],
     )
     .await
     .map_err(db_error)?;
+    if suppressed {
+        work.rollback().await.map_err(db_error)?;
+    } else {
+        work.commit().await.map_err(db_error)?;
+    }
     tx.commit().await.map_err(db_error)?;
-    Ok(Issued::Queued { generation })
+    Ok(if suppressed { Issued::Suppressed } else { Issued::Queued { generation } })
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -462,12 +474,19 @@ pub async fn redeem(db: &mut Client, infra: &str, cfg: &PurposeConfig, actor_id:
         )
         .await
         .map_err(db_error)?;
+    // Absent, expired, locked and wrong all hash the presented code and write once to the challenge row, so the time they take is the
+    // same (a missing row is hashed against placeholders and touches no row).
+    let touch = format!("UPDATE {infra}.aip_verification_challenges SET attempts=attempts+$3 WHERE subject=$1 AND purpose=$2");
     let Some(row) = row else {
+        let _ = digest(&["code", purpose, &subject, &target_digest, "0", code]);
+        tx.execute(&touch, &[&subject, &purpose, &0_i32]).await.map_err(db_error)?;
         tx.commit().await.map_err(db_error)?;
         return Ok(Verdict::Absent);
     };
     let (stored_target, stored_code, generation, attempts, live): (String, String, i64, i32, bool) =
         (row.get(0), row.get(1), row.get(2), row.get(3), row.get(4));
+    let presented = digest(&["code", purpose, &subject, &stored_target, &generation.to_string(), code]);
+    let right = constant_time_eq(&stored_code, &presented) & constant_time_eq(&stored_target, &target_digest);
     if !live {
         tx.execute(&format!("DELETE FROM {infra}.aip_verification_challenges WHERE subject=$1 AND purpose=$2"), &[&subject, &purpose])
             .await
@@ -476,18 +495,12 @@ pub async fn redeem(db: &mut Client, infra: &str, cfg: &PurposeConfig, actor_id:
         return Ok(Verdict::Absent);
     }
     if attempts >= cfg.max_attempts as i32 {
+        tx.execute(&touch, &[&subject, &purpose, &0_i32]).await.map_err(db_error)?;
         tx.commit().await.map_err(db_error)?;
         return Ok(Verdict::Locked);
     }
-    let presented = digest(&["code", purpose, &subject, &stored_target, &generation.to_string(), code]);
-    let right = constant_time_eq(&stored_code, &presented) && constant_time_eq(&stored_target, &target_digest);
     if !right {
-        tx.execute(
-            &format!("UPDATE {infra}.aip_verification_challenges SET attempts=attempts+1 WHERE subject=$1 AND purpose=$2"),
-            &[&subject, &purpose],
-        )
-        .await
-        .map_err(db_error)?;
+        tx.execute(&touch, &[&subject, &purpose, &1_i32]).await.map_err(db_error)?;
         tx.commit().await.map_err(db_error)?;
         return Ok(Verdict::Wrong);
     }
@@ -1166,10 +1179,18 @@ pub struct Handler<'a> {
 
 impl Handler<'_> {
     pub async fn handle(&self, db: &mut Client, path: &str, body: &Value) -> Value {
-        match self.route(db, path, body).await {
+        let started = tokio::time::Instant::now();
+        let answer = match self.route(db, path, body).await {
             Ok(v) => v,
             Err(code) => fail(code),
+        };
+        // The two routes an enumerating caller times answer no sooner than the configured floor, whatever path they took.
+        if matches!(path, "/verify/start" | "/verify/confirm") {
+            if let Some(v) = &self.runtime.config.verification {
+                tokio::time::sleep_until(started + std::time::Duration::from_millis(v.min_response_ms)).await;
+            }
         }
+        answer
     }
 
     async fn route(&self, db: &mut Client, path: &str, body: &Value) -> R<Value> {

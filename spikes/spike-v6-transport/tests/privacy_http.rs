@@ -186,6 +186,17 @@ struct Setup {
     objects: Option<spike_v6_transport::infrastructure::ObjectStorage>,
     /// Runs the server as a role holding exactly the grants of `product/DATABASE-ROLES.md` (plus EXECUTE on the privacy functions).
     least_privilege: bool,
+    install: Install,
+}
+
+/// How much of the privacy DDL exists when the server starts.
+#[derive(Clone, Copy, PartialEq)]
+enum Install {
+    Full,
+    /// `aip service privacy enable` was never run.
+    Nothing,
+    /// Tables from an earlier build: present, but the erase functions are not.
+    TablesOnly,
 }
 impl Default for Setup {
     fn default() -> Self {
@@ -198,11 +209,16 @@ impl Default for Setup {
             config: None,
             objects: None,
             least_privilege: false,
+            install: Install::Full,
         }
     }
 }
 
 async fn fixture_with(setup: Setup) -> Fixture {
+    try_fixture_with(setup).await.unwrap()
+}
+
+async fn try_fixture_with(setup: Setup) -> std::io::Result<Fixture> {
     let guard = SERIAL.lock().await;
     let schema = format!("aip_priv_{}", std::process::id());
     sqlgen::try_set_schema(&schema).unwrap();
@@ -218,17 +234,28 @@ async fn fixture_with(setup: Setup) -> Fixture {
     ))
     .await
     .unwrap();
-    db.batch_execute(&privacy::privacy_ddl(&infra)).await.unwrap();
+    if setup.install != Install::Nothing {
+        db.batch_execute(&privacy::privacy_ddl(&infra)).await.unwrap();
+    }
+    if setup.install == Install::TablesOnly {
+        db.batch_execute(&format!(
+            "DROP FUNCTION {infra}.aip_privacy_erase_consent(bigint,bigint); DROP FUNCTION {infra}.aip_privacy_redact_audit(bigint,bigint,text,text[],text[])"
+        ))
+        .await
+        .unwrap();
+    }
     let (gateway, port) = gateway().await;
     let purpose = |floor: u32| format!(r#"{{"ttl_secs":600,"max_attempts":3,"resend_floor_secs":{floor},"code_digits":6}}"#);
-    let config: PrivacyConfig = serde_json::from_value(setup.config.clone().unwrap_or_else(|| json!({
+    let config_value: Value = setup.config.clone().unwrap_or_else(|| json!({
         "verification": {"purposes": {"contact_email": serde_json::from_str::<Value>(&purpose(2)).unwrap(), "contact_phone": serde_json::from_str::<Value>(&purpose(0)).unwrap()},
                          "delivery": {"url": format!("http://127.0.0.1:{port}/hook"), "secret_env": "UNUSED_IN_TEST", "timeout_ms": 2000, "max_attempts": 3}},
         "consent": {"purposes": {"marketing": {"versions": ["v1", "v2"]}}},
         "export": {"ttl_secs": 3600, "reads": [{"name": "orders", "query": {"read": "Order", "select": ["id", "paid"]}}]},
         "erase": {"resources": [{"resource": "Order", "owner_field": "member", "disposition": "delete"}]}
-    })))
-    .unwrap();
+    }));
+    // `@GATEWAY@` in a configuration stands for the local signed-webhook receiver of this fixture.
+    let config: PrivacyConfig =
+        serde_json::from_str(&config_value.to_string().replace("@GATEWAY@", &format!("http://127.0.0.1:{port}/hook"))).unwrap();
     config.validate().unwrap();
     // The server connects as this role; sessions and fixtures keep using the owner connection.
     let mut server_url = aip_test_support::test_database_url!().to_string();
@@ -273,10 +300,9 @@ async fn fixture_with(setup: Setup) -> Fixture {
         false,
         infrastructure,
     )
-    .await
-    .unwrap();
+    .await?;
     let addr = server.address;
-    Fixture { schema, infra, db, fp, addr, server, gateway, _cleanup: cleanup, _serial: guard }
+    Ok(Fixture { schema, infra, db, fp, addr, server, gateway, _cleanup: cleanup, _serial: guard })
 }
 
 async fn wait_for<F: Fn() -> bool>(what: &str, f: F) {
@@ -870,4 +896,153 @@ async fn erase_removes_the_accounts_objects_from_the_local_store_and_is_honest_w
     assert_eq!(status["state"], "FAILED");
     f.server.shutdown().await.unwrap();
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A server configured for `privacy` refuses to start when the database was never prepared, or was prepared by a build that has no erase
+/// functions, and says what to run. It never starts half-working with routes that would fail on the first request.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_server_refuses_to_start_when_privacy_is_configured_but_its_database_objects_are_missing() {
+    for install in [Install::Nothing, Install::TablesOnly] {
+        let started = try_fixture_with(Setup { install, ..Setup::default() }).await;
+        let error = started.err().expect("the server must not start");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput, "{error}");
+        assert!(
+            error.to_string().contains("privacy is configured but its tables are missing")
+                && error.to_string().contains("aip service privacy enable"),
+            "{error}"
+        );
+    }
+    // With everything installed the same configuration starts.
+    let f = fixture_with(Setup::default()).await;
+    assert_eq!(post_as(f.addr, "owner", "/verify/status", &f.fp, json!({}), &[]).await["ok"], true);
+    f.server.shutdown().await.unwrap();
+}
+
+fn median(samples: &mut [Duration]) -> Duration {
+    samples.sort();
+    samples[samples.len() / 2]
+}
+
+/// Compares what an observer can time. With `floor_ms` 0 this is the equal-path property: a fresh destination, a destination another
+/// account already verified, and a request inside the resend floor run the same statements, so their medians agree within noise.
+fn assert_indistinguishable(label: &str, groups: &mut [(&str, Vec<Duration>)]) {
+    let medians: Vec<(String, Duration)> = groups.iter_mut().map(|(name, samples)| (name.to_string(), median(samples))).collect();
+    eprintln!("{label}: {medians:?}");
+    let (slowest, fastest) = (medians.iter().map(|m| m.1).max().unwrap(), medians.iter().map(|m| m.1).min().unwrap());
+    let tolerance = Duration::from_millis(12).max(slowest.mul_f64(0.35));
+    assert!(slowest - fastest <= tolerance, "{label}: a request's path can be read from its latency: {medians:?}");
+}
+
+fn verification_setup(floor_ms: u64) -> Setup {
+    Setup {
+        config: Some(json!({"verification": {
+        "min_response_ms": floor_ms,
+        "delivery": {"url": "@GATEWAY@", "secret_env": "UNUSED_IN_TEST", "timeout_ms": 2000, "max_attempts": 3},
+        "purposes": {
+            "contact_email": {"ttl_secs": 600, "max_attempts": 10, "resend_floor_secs": 600, "code_digits": 6},
+            "contact_phone": {"ttl_secs": 600, "max_attempts": 10, "resend_floor_secs": 0, "code_digits": 6}
+        }}})),
+        ..Setup::default()
+    }
+}
+
+async fn timed(addr: std::net::SocketAddr, token: &str, path: &str, fp: &str, body: Value) -> (Duration, Value) {
+    let started = std::time::Instant::now();
+    let answer = post_as(addr, token, path, fp, body, &[]).await;
+    (started.elapsed(), answer)
+}
+
+/// SEC-13: the answer of start and confirm is identical on every path, and so is how long it takes. The paths an enumerating caller
+/// would compare are timed interleaved against one server: a destination nobody holds (a code is queued), a destination another account
+/// already verified (nothing is sent), and a repeat inside the resend floor; and for confirm a wrong code, a locked challenge and no
+/// challenge at all.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn verification_paths_take_the_same_time_whatever_the_destination_or_the_state() {
+    let f = fixture_with(verification_setup(0)).await;
+    let (addr, fp) = (f.addr, f.fp.clone());
+    // Another account verifies a phone, so that destination is taken. Its code comes from the signed gateway message.
+    let started = post_as(addr, "other", "/verify/start", &fp, json!({"purpose":"contact_phone","target":"+821099990000"}), &[]).await;
+    assert_eq!(started["accepted"], true, "{started}");
+    wait_for("delivery", || !f.gateway.received.lock().unwrap().is_empty()).await;
+    let code = f.gateway.received.lock().unwrap()[0]["code"].as_str().unwrap().to_string();
+    let done = post_as(addr, "other", "/verify/confirm", &fp, json!({"purpose":"contact_phone","target":"+821099990000","code":code}), &[]).await;
+    assert_eq!(done["verified"], true, "{done}");
+    // `owner` has one challenge for e-mail so that its next starts are inside the resend floor.
+    post_as(addr, "owner", "/verify/start", &fp, json!({"purpose":"contact_email","target":"first@example.com"}), &[]).await;
+
+    let rounds = 30;
+    let (mut fresh, mut taken, mut throttled) = (vec![], vec![], vec![]);
+    let mut bodies = vec![];
+    for i in 0..rounds {
+        let (t, a) = timed(addr, "third", "/verify/start", &fp, json!({"purpose":"contact_phone","target":format!("+8210111{i:05}")})).await;
+        fresh.push(t);
+        bodies.push(a);
+        let (t, a) = timed(addr, "third", "/verify/start", &fp, json!({"purpose":"contact_phone","target":"+821099990000"})).await;
+        taken.push(t);
+        bodies.push(a);
+        let (t, a) = timed(addr, "owner", "/verify/start", &fp, json!({"purpose":"contact_email","target":"first@example.com"})).await;
+        throttled.push(t);
+        bodies.push(a);
+    }
+    assert!(bodies.iter().all(|b| b["accepted"] == true && b["expiresInSecs"] == 600), "start answers one way on every path");
+    assert_indistinguishable("start", &mut [("fresh", fresh), ("taken", taken), ("throttled", throttled)]);
+
+    // Confirm: the same three rows of the table for `owner`'s e-mail challenge, then no challenge at all for the phone purpose.
+    let (mut wrong, mut locked, mut absent) = (vec![], vec![], vec![]);
+    let mut verdicts = vec![];
+    for i in 0..8 {
+        let (t, a) =
+            timed(addr, "owner", "/verify/confirm", &fp, json!({"purpose":"contact_email","target":"first@example.com","code":format!("11111{i}")}))
+                .await;
+        wrong.push(t);
+        verdicts.push(a);
+        let (t, a) = timed(addr, "owner", "/verify/confirm", &fp, json!({"purpose":"contact_phone","target":"+821055550000","code":"111111"})).await;
+        absent.push(t);
+        verdicts.push(a);
+    }
+    // Two more wrong guesses reach the budget of 10, after which every guess meets a locked challenge.
+    for _ in 0..2 {
+        post_as(addr, "owner", "/verify/confirm", &fp, json!({"purpose":"contact_email","target":"first@example.com","code":"222222"}), &[]).await;
+    }
+    for _ in 0..8 {
+        let (t, a) =
+            timed(addr, "owner", "/verify/confirm", &fp, json!({"purpose":"contact_email","target":"first@example.com","code":"333333"})).await;
+        locked.push(t);
+        verdicts.push(a);
+    }
+    assert!(
+        verdicts.iter().all(|v| v["ok"] == false && v["code"] == "WIRE.VERIFICATION_FAILED" && v["msg"] == verdicts[0]["msg"]),
+        "confirm fails one way"
+    );
+    assert_indistinguishable("confirm", &mut [("wrong", wrong), ("locked", locked), ("absent", absent)]);
+    f.server.shutdown().await.unwrap();
+}
+
+/// With the default floor no request answers faster than it, so what is left of the jitter is hidden under it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn verification_answers_never_come_back_faster_than_the_configured_floor() {
+    let f = fixture_with(verification_setup(200)).await;
+    let (addr, fp) = (f.addr, f.fp.clone());
+    let mut seen = vec![];
+    for (token, purpose, target) in
+        [("owner", "contact_phone", "+821000000001"), ("owner", "contact_phone", "+821000000001"), ("other", "contact_email", "x@example.com")]
+    {
+        seen.push(timed(addr, token, "/verify/start", &fp, json!({"purpose":purpose,"target":target})).await.0);
+    }
+    seen.push(timed(addr, "owner", "/verify/confirm", &fp, json!({"purpose":"contact_phone","target":"+821000000001","code":"000000"})).await.0);
+    seen.push(timed(addr, "owner", "/verify/confirm", &fp, json!({"purpose":"contact_email","target":"none@example.com","code":"000000"})).await.0);
+    assert!(seen.iter().all(|t| *t >= Duration::from_millis(200)), "{seen:?}");
+    assert!(seen.iter().all(|t| *t < Duration::from_millis(1200)), "the floor adds a fixed wait, not an open-ended one: {seen:?}");
+    // Routes that are not part of the enumeration surface are not slowed.
+    let (status, _) = timed(addr, "owner", "/verify/status", &fp, json!({})).await;
+    assert!(status < Duration::from_millis(200), "{status:?}");
+    f.server.shutdown().await.unwrap();
+}
+
+/// The comparison is not vacuous: a path that is 40 ms slower than the others is reported.
+#[test]
+#[should_panic(expected = "a request's path can be read from its latency")]
+fn the_latency_comparison_detects_a_slower_path() {
+    let ms = |n: u64| (0..9).map(|_| Duration::from_millis(n)).collect::<Vec<_>>();
+    assert_indistinguishable("control", &mut [("fast", ms(30)), ("also fast", ms(31)), ("slow", ms(70))]);
 }
