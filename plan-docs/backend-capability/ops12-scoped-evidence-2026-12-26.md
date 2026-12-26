@@ -21,3 +21,22 @@ G-02의 **이전 기준 SHA** [`aa1e7d64a2b763f26a8c404e100fb6f8c3358ea9`](https
 - 네이티브 CLI/SDK·전체 fmt/build/Clippy 재실행은 최신 고정 SHA에서 별도로 필요하다. 실제 isolated PostgreSQL 17.12를 복구한 두 시도는 컴파일 중 실행 환경 초기화로 중단되어 **테스트 결과 없음**. 동일 차단을 성공으로 합산하지 않는다.
 
 OPS-12: `7c27a884`의 정확한 GitHub Actions head 조회에서 push, pull_request, workflow_dispatch, schedule, repository_dispatch 실행 기록 모두 0(2026-12-26 확인). 로컬 실행 증거와 CI 근거를 분리한다. [SUPPORT](../../product/SUPPORT.md)의 역사적 19개 판정(지원 11/조건부 7/제외 1), [RELEASE-GATE](../../product/RELEASE-GATE.md)의 전체 게이트 및 출시 차단을 그대로 유지한다. 7개 관련 작업 모두 원래 수용 조건 전부를 충족했다고 판정하지 않아 상태 변경 없음. 실제 provider·PG·관리형 worker·최신 통합 게이트 및 남은 결정 항목은 기존 조건대로 열린다.
+
+
+## 2026-12-26 후속 실제 PostgreSQL 17.12 원본 회귀
+
+이 절은 위의 초기 PG 실행 중단을 성공으로 소급하지 않는다. 이후 격리된 새 로컬 PostgreSQL 17.12에서 실제 테스트에 성공한 변경별 증거다. 실제 운영 DB/계정 또는 외부 provider는 사용하지 않았고, SCRAM과 명시적 시험 DB 이름/DSN을 유지했다. 실행 fixture는 각 검증 뒤 삭제했다. 원본 테스트 및 관련 모듈·포함 파일의 Git blob SHA를 확인하고 기존 잠금된 third-party fingerprint를 이용한 직접 Rust 컴파일을 수행했다. 전체 현재 Cargo workspace 실행이나 관리형 worker/CI 검증으로 확대하지 않는다.
+
+| 고정 소스 | 실제 원본/회귀 결과 | 판정 경계 |
+|---|---|---|
+| [7b8be7477589c0ffc22ab66a3f42865c968acb56](https://github.com/winterholic/Application-Intent-Protocol/commit/7b8be7477589c0ffc22ab66a3f42865c968acb56) (SEC-12) | rate_limit 7/7: 명령 내 시간이 일관되도록 수정, 구조적 회귀 baseline 실패, 실제 4개 동시 호출 중 허용 2/거부 2 및 lock 대기 중 만료된 window 재개 검증. | 분산 instance/tenant/action/provider 전 경로는 미검증. |
+| 같은 소스 (G-02/OPS-03) | migration_history 3, typed_id_columns 1, identifier_quoting 2, reference_cycles 3, new_resource_references 3; cardinality_and_scalar_migration 5, foreign_shared_uniqueness 1, uuid_migration 1, execution_schema 1, execution_upgrade 1: 21/21 (20 실제 PG + 1 순수). | 각 원본 대상 direct compile, 전체 Cargo/관리형 제품 검증 아님. |
+| 같은 소스 및 [1e164c65fee09349a50ef271806bbf7de6962394](https://github.com/winterholic/Application-Intent-Protocol/commit/1e164c65fee09349a50ef271806bbf7de6962394) (OPS-03) | online_backfill 4/4, backfill_chunks 6/6: 원래 passwordless role fixture가 SCRAM에서 DB_CONNECT (baseline 0/1)로 실패해 제한된 임시 role에 임의 시험 전용 비밀번호와 실제 role/권한 검증을 추가한 테스트-only 변경 후 전부 통과. 청크 중단 롤백·같은 key 재시도/잠금/ACL 검증. | 실제 사용자 DB 인증 완화 없음. 최초 5/5 실행과 후속 6/6의 중복을 합산하지 않음. |
+| 1e164c65 (OPS-03) | mid_ddl_interruption 1/1, large_backfill 2/2, messages_upgrade 2/2 (4 실제 PG + 1 순수). DDL event hook이 새 filenode와 bigint를 관찰하는 동안 ALTER가 활성이고 AccessExclusive를 보유함을 확인, backend 중단 뒤 2,000,000개의 값과 기존 text/filenode 복원, 같은 ack로 재시도 후 bigint, 2,000,001행 및 journal 1건. 별도 2백만 행 변환 2.979초/불일치 0, required backfill 238.056ms·동시 point read 6번 실패 0·최악 126.780ms·잔여 NULL 0. | 물리 rewrite 이후 commit 이전 중단을 확인한 것이며 중간 복사 도중의 중단 또는 전체 호환 기간을 증명하지 않는다. 측정값은 해당 격리 fixture 결과이지 운영 SLA가 아니다. |
+| 1e164c65 (SEC-09) | encryption_cells 8, encryption_deks 7, encryption_fence 2, encryption_journal 6, encryption_rekey 13, encryption_sealer_opener 3: 39/39 (24 실제 PG + 15 순수). 동시 첫 DEK 생성, 예산 및 writer fence, 암호화 실패 시 plaintext fallback 금지, rewrap·재키 cursor 복구, schema shadow/ref scope CAS 및 잘못된/외부 frame의 retirement 거부. | 전체 저장 암호화 활성화·equality search·실 provider·운영 백업 또는 물리 erasure는 검증하지 않음. |
+| 1e164c65 (G-02) | events 18, messages 23, jobs 29, files 6: 76/76 실제 PG. 보존/재생 및 동시 published event, message lease/expiry/DLQ/owner/transaction outbox, job claim/fences/redrive/status/owner/expiry 및 파일 opaque handle/expiry/metadata 검증. | 관리형 worker/실 broker/외부 provider/제품 transport의 positive path와 동일하지 않음. 이전 JOB-01 및 broker 증거를 신규 완료 수에 중복 산입하지 않음. |
+| 1e164c65 (G-02 / RT 검증) | object_ledger 53/53 실제 PG, rag_pg_store 3/3 (실제 PG 2 + memory 1), objects 16/16 local/offline: 72/72 (55 실제 DB + 17 나머지). 예약/owner quota 동시성, stale reconciliation fence, multipart 불확실성 및 CAS, RAG atomic replacement/owner scope, 실제 local staging child 중단 복구; S3 서명 2건은 가짜 key와 offline 예시 endpoint. | 실 S3/GCS/provider·RAG model·관리형 제품 경로 미검증. local child helper의 단독 no-op은 실제 abrupt-exit parent 테스트에서 구동됨. |
+
+위 migration 원본의 중복 제외 36/36(34 실제 DB + 2 순수), 별도 암호화·실행 스토어·object/RAG 원본 187/187(155 실제 DB + 32 순수/로컬/오프라인)이다. 마지막 세 배치는 정확한 1e164c65의 새 aip_crypto/aip_execution/aip_test_support 직접 컴파일과 원본 strict DB build.rs 실행을 포함하며 모든 대상에서 실패·ignored·filtered가 없었다. 원본 출력/ source pins / compiler dependency fingerprint / fixture 판정 자료를 별도 보관했다. 자격 증명과 DB 파일은 포함하지 않는다.
+
+공식 체크리스트는 여전히 DONE 72 / IN_PROGRESS 50 / BLOCKED_DECISION 4 (126), RELEASE_BLOCKED다. 위 원본 회귀 통과는 도달한 실제 범위를 추가로 증명하지만, 기존 제품 support 또는 미충족 owner/managed/provider/CI gate를 해제하거나 WBS를 자동 승격하지 않는다.
