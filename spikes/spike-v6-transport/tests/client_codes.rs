@@ -101,15 +101,17 @@ fn the_shared_codes_are_raised_by_both_sdks() {
     assert!(!python.contains("CLIENT.CONSUMER_ERROR"));
     assert!(python.contains("CLIENT.SCOPE_CHANGED"));
     assert!(!sources.iter().any(|(name, text)| name.ends_with(".ts") && client_literals(text).contains("CLIENT.SCOPE_CHANGED")));
-    // Python watch recognizes transport-adapter errors without generating them.
-    // Exclude only that exact classification set, not every occurrence of the codes.
+    // Python watch recognizes transport-adapter errors as well as its own network error.
+    // Exclude only that exact classification set when checking which codes the SDK raises.
     let source = sources.iter().find(|(name, _)| name == "aip_sdk/__init__.py").unwrap().1.as_str();
     let (prefix, tail) = source.split_once("retryable = {\"WIRE.DB_UNAVAILABLE\",").expect("watch retry set");
     let (retry_set, suffix) = tail.split_once('}').expect("watch retry set end");
     let recognized = client_literals(retry_set);
     let outside = client_literals(&format!("{prefix}{suffix}"));
     assert_eq!(recognized, ["CLIENT.NETWORK_ERROR", "CLIENT.OFFLINE", "CLIENT.SERVICE_UNAVAILABLE"].into_iter().map(str::to_owned).collect());
-    for code in ["CLIENT.AUTH_TIMEOUT", "CLIENT.NETWORK_ERROR", "CLIENT.OFFLINE", "CLIENT.SERVICE_UNAVAILABLE"] {
+    assert!(typescript.contains("CLIENT.NETWORK_ERROR"), "the TypeScript transport does not raise CLIENT.NETWORK_ERROR");
+    assert!(outside.contains("CLIENT.NETWORK_ERROR"), "the Python SDK does not raise CLIENT.NETWORK_ERROR outside the watch retry classification");
+    for code in ["CLIENT.AUTH_TIMEOUT", "CLIENT.OFFLINE", "CLIENT.SERVICE_UNAVAILABLE"] {
         assert!(!outside.contains(code), "{code} is documented as TypeScript only but appears outside Python's retry classification");
     }
 }
