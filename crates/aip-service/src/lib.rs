@@ -2879,7 +2879,7 @@ fn mysql_selected(path: &Path) -> Result<bool, Value> {
 async fn provision(config: Config) -> Result<Value, Value> {
     let db_url = migrate_database_url(&config)?;
     tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        spike_v6_transport::server::provision_infrastructure(&db_url, &config.schema)
+        spike_v6_transport::server::provision_infrastructure_with(&db_url, &config.schema, config.file_scan.is_some())
             .await
             .map_err(|_| error("PROVISION_FAILED", "인프라 테이블 생성 실패(migration 역할의 CREATE 권한과 DB 연결을 확인)"))?;
         let rag = config.rag.is_some();
