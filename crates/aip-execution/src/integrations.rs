@@ -823,8 +823,7 @@ impl OAuthClient {
             return Err(Error::TokenUnavailable);
         }
         let body = read_bounded(response, MAX_TOKEN_RESPONSE_BYTES).await.map_err(|_| Error::TokenUnavailable)?;
-        let body: Value = serde_json::from_slice(&body).map_err(|_| Error::TokenUnavailable)?;
-        let (value, lifetime) = parse_token_response(&body)?;
+        let (value, lifetime) = parse_token_response_bytes(&body)?;
         // Start the lifetime at request admission, not after downloading
         // the token body. Network latency cannot extend usable lifetime.
         let expires = token_cache_deadline(requested_at, lifetime);
@@ -851,6 +850,25 @@ fn token_cache_deadline(requested_at: Instant, lifetime: Duration) -> Instant {
 
 // The legacy omission defaults remain; explicit malformed or expired token
 // metadata cannot authorize an outbound API request.
+// Value silently overwrites duplicate object fields. Reject ambiguous token
+// metadata before interpreting the bounded response; unrelated extension
+// fields remain ignored as before.
+#[derive(serde::Deserialize)]
+struct TokenResponseFields {
+    #[serde(rename = "access_token")]
+    _access_token: Option<serde::de::IgnoredAny>,
+    #[serde(rename = "token_type")]
+    _token_type: Option<serde::de::IgnoredAny>,
+    #[serde(rename = "expires_in")]
+    _expires_in: Option<serde::de::IgnoredAny>,
+}
+
+fn parse_token_response_bytes(body: &[u8]) -> Result<(HeaderValue, Duration), Error> {
+    serde_json::from_slice::<TokenResponseFields>(body).map_err(|_| Error::TokenUnavailable)?;
+    let value: Value = serde_json::from_slice(body).map_err(|_| Error::TokenUnavailable)?;
+    parse_token_response(&value)
+}
+
 fn parse_token_response(body: &Value) -> Result<(HeaderValue, Duration), Error> {
     let token = body["access_token"].as_str().filter(|token| token.len() <= 8192).ok_or(Error::TokenUnavailable)?;
     let core = token.trim_end_matches('=');
@@ -1035,6 +1053,36 @@ mod breaker_tests {
         drop(Admission { breaker: &breaker, generation: next, dispatched: true, finished: false });
         assert!(matches!(breaker.state.lock().unwrap().1, BreakerState::Open { .. }));
         assert!(breaker.admit(budget).is_none());
+    }
+
+    #[test]
+    fn oauth_token_response_rejects_duplicate_recognized_fields() {
+        for body in [
+            r#"{"access_token":"invalid token","access_token":"valid"}"#,
+            r#"{"access_token":"valid","access_token":"valid"}"#,
+            r#"{"access_token":"valid","token_type":"Basic","token_type":"Bearer"}"#,
+            r#"{"access_token":"valid","token_type":null,"token_type":"Bearer"}"#,
+            r#"{"access_token":"valid","expires_in":0,"expires_in":300}"#,
+            r#"{"access_token":"valid","expires_in":null,"expires_in":300}"#,
+        ] {
+            assert_eq!(parse_token_response_bytes(body.as_bytes()).unwrap_err(), Error::TokenUnavailable);
+        }
+        for body in [
+            r#"{"access_token":"valid"}"#,
+            r#"{"access_token":"valid","token_type":"bEaReR","expires_in":1}"#,
+            r#"{"access_token":"valid","future_field":0,"future_field":1}"#,
+        ] {
+            let (header, _) = parse_token_response_bytes(body.as_bytes()).unwrap();
+            assert_eq!(header, HeaderValue::from_static("Bearer valid"));
+            assert!(header.is_sensitive());
+        }
+        for body in [
+            r#"{"access_token":"valid","token_type":null}"#,
+            r#"{"access_token":"valid","expires_in":null}"#,
+            r#"{"access_token":"valid","expires_in":0}"#,
+        ] {
+            assert_eq!(parse_token_response_bytes(body.as_bytes()).unwrap_err(), Error::TokenUnavailable);
+        }
     }
 
     #[test]
