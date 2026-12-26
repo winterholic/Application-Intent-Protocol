@@ -79,9 +79,60 @@ class Data:
         return await self.ctx.call("read", query.get("read") if isinstance(query, dict) else None, query)
 
 
+class HostStream:
+    """Pull-based async iterator over a host-owned outbound stream (op http_stream or model_stream).
+
+    Each step is one ctx call, so the provider connection is read only as fast as the extension consumes it. `summary` is set when the stream
+    ends normally; leaving the loop early (or `await it.aclose()`) closes the provider request."""
+
+    def __init__(self, ctx, op, name, opening):
+        self._ctx, self._op, self._name, self._opening = ctx, op, name, opening
+        self._handle = None
+        self._finished = False
+        self.summary = None
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if self._finished:
+            raise StopAsyncIteration
+        if self._handle is None:
+            self._handle = (await self._ctx.call(self._op, self._name, {"action": "open", **self._opening}))["handle"]
+        step = await self._ctx.call(self._op, self._name, {"action": "next", "handle": self._handle})
+        if step.get("done"):
+            self._finished = True
+            self.summary = step.get("summary")
+            raise StopAsyncIteration
+        return step["chunk"]
+
+    async def aclose(self):
+        if self._handle is not None and not self._finished:
+            self._finished = True
+            try:
+                await self._ctx.call(self._op, self._name, {"action": "close", "handle": self._handle})
+            except AipError:
+                pass
+
+
 class Http:
     def __init__(self, ctx): self.ctx = ctx
     async def call(self, name, inp, key=None): return await self.ctx.call("http", name, {"input": inp, "key": key})
+    # `operation stream` with `access http.<name>`: the named stream endpoint as an async iterator of provider frames.
+    def stream(self, name, inp, key=None): return HostStream(self.ctx, "http_stream", name, {"input": inp, "key": key})
+
+
+class Model:
+    def __init__(self, ctx): self.ctx = ctx
+    # `operation stream` with `access model.<name>`: a typed model call. Yields {"type": "text", "text": ...} frames; `.summary` carries the usage.
+    def stream(self, name, request, key=None): return HostStream(self.ctx, "model_stream", name, {"request": request, "key": key})
+
+
+class Stream:
+    def __init__(self, ctx): self.ctx = ctx
+    # `operation stream`: hand one typed chunk to the caller. Returns when the caller's connection took the frame; raises AipError
+    # (code WIRE.STREAM_CANCELLED, ...) when the caller is gone, the grant was revoked or a limit ended the stream.
+    async def emit(self, chunk): return await self.ctx.call("stream", "emit", {"chunk": chunk})
 
 # durable job 전용: 업무 데이터의 구독자 URL로 서명한 이벤트를 보낸다(access http.<name>, 서버 설정 outbound_webhooks).
 class Webhooks:
@@ -190,6 +241,8 @@ class Ctx:
         self.job = job
         self.data = Data(self)
         self.http = Http(self)
+        self.model = Model(self)
+        self.stream = Stream(self)
         self.webhooks = Webhooks(self)
         self.files = Files(self)
         self.events = Events(self)

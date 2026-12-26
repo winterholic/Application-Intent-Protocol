@@ -90,6 +90,8 @@ class Redis(Protocol):
 
 class Http(Protocol):
     async def call(self, name: str, inp: Any, key: str | None = None) -> Any: ...
+    # `operation stream` only (`access http.<name>`): the named stream endpoint as an async iterator of provider frames.
+    def stream(self, name: str, inp: Any, key: str | None = None) -> "HostStream": ...
 
 
 class Webhooks(Protocol):
@@ -122,11 +124,36 @@ class AipError(Exception):
     message: str | None
 
 
+class HostStream(Protocol):
+    """An outbound stream owned by the host (`ctx.http.stream`, `ctx.model.stream`): an async iterator of provider frames."""
+
+    # Set when the stream ended normally (status, frame and byte counts; for a model call also the usage). None while it runs.
+    summary: Mapping[str, Any] | None
+
+    def __aiter__(self) -> "HostStream": ...
+    async def __anext__(self) -> Any: ...
+    async def aclose(self) -> None: ...
+
+
+class Model(Protocol):
+    # `operation stream` only (`access model.<name>`): a typed model call that yields {"type": "text", "text": ...} frames.
+    def stream(self, name: str, request: Any, key: str | None = None) -> HostStream: ...
+
+
+class Stream(Protocol):
+    # `operation stream` only: hand one chunk, typed by the operation's `chunk` block, to the caller. Returns once the caller's
+    # connection took the frame; raises AipError (WIRE.STREAM_CANCELLED, WIRE.STREAM_LIMIT, ...) when the stream is over. Do not
+    # catch it and continue: the server has already ended the stream.
+    async def emit(self, chunk: Mapping[str, Any]) -> Mapping[str, Any]: ...
+
+
 class Ctx(Protocol):
     data: Data
     mongo: Mongo
     redis: Redis
     http: Http
+    model: Model
+    stream: Stream
     webhooks: Webhooks
     files: Files
     events: Events

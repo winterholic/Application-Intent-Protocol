@@ -143,12 +143,30 @@ export interface RetryLater extends Error {
   readonly afterMs: number | undefined;
 }
 
+/** An outbound stream owned by the host (`ctx.http.stream`, `ctx.model.stream`): an async iterator of provider frames. */
+export interface HostStream<Chunk = unknown> extends AsyncGenerator<Chunk, void, undefined> {
+  /** Set when the stream ended normally (status, frame and byte counts; for a model call also the usage). `undefined` while it runs. */
+  readonly summary: Record<string, unknown> | null | undefined;
+}
+
 export interface Ctx {
   readonly data: Data;
   readonly mongo: Mongo;
   readonly redis: Redis;
   /** Durable job only: an outbound call declared with `access http.<name>`. */
-  readonly http: { call(name: string, input: unknown, key?: string): Promise<unknown> };
+  readonly http: {
+    call(name: string, input: unknown, key?: string): Promise<unknown>;
+    /** `operation stream` only (`access http.<name>`): the named stream endpoint as an async iterator of provider frames. */
+    stream(name: string, input: unknown, key?: string): HostStream;
+  };
+  /** `operation stream` only (`access model.<name>`): a typed model call that yields `{ type: "text", text }` frames. */
+  readonly model: { stream(name: string, request: unknown, key?: string): HostStream };
+  /**
+   * `operation stream` only: `await ctx.stream.emit({ ... })` hands one chunk, typed by the operation's `chunk` block, to the caller. It
+   * resolves once the caller's connection took the frame and rejects (`code` `WIRE.STREAM_CANCELLED`, `WIRE.STREAM_LIMIT`, ...) when the
+   * stream is over; do not catch and continue, the server has already ended it.
+   */
+  readonly stream: { emit(chunk: Record<string, unknown>): Promise<{ readonly seq: number }> };
   /** Durable job only: a signed event to a subscriber URL (`access http.<name>`, server `outbound_webhooks`). */
   readonly webhooks: { deliver(name: string, url: string, payload: unknown, key: string): Promise<unknown> };
   readonly files: {

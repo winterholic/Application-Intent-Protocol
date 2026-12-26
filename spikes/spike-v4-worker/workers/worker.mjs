@@ -77,6 +77,27 @@ const flag = (input, opts) => {
   return out;
 };
 
+// A pull-based async iterator over a host-owned outbound stream (`op` is http_stream or model_stream). Each step is one ctx call, so the
+// provider connection is read only as fast as this extension consumes it; leaving the loop early closes the provider request.
+function hostStream(call, op, name, opening) {
+  const state = { summary: undefined };
+  const iterator = (async function* () {
+    const opened = await call(op, name, { action: "open", ...opening });
+    const handle = opened.handle;
+    try {
+      for (;;) {
+        const step = await call(op, name, { action: "next", handle });
+        if (step.done) { state.summary = step.summary ?? null; return; }
+        yield step.chunk;
+      }
+    } finally {
+      if (state.summary === undefined) await call(op, name, { action: "close", handle }).catch(() => {});
+    }
+  })();
+  Object.defineProperty(iterator, "summary", { get: () => state.summary });
+  return iterator;
+}
+
 function makeCtx(token, job) {
   const call = (op, name, input) => request({ token, op, name, input });
   return {
@@ -96,7 +117,16 @@ function makeCtx(token, job) {
       // durable job과 MySQL 쓰기 확장: 공개된 create(expose create)로 새 행 하나를 만든다. key는 effect 장부에 남는다. 만든 행의 id를 돌려준다.
       create: async (res, values, key) => (await call("create", res, { values, key }))?.created?.[0]?.id,
     },
-    http: { call: (name, input, key) => call("http", name, {input,key}) },
+    http: {
+      call: (name, input, key) => call("http", name, {input,key}),
+      // `operation stream` with `access http.<name>`: the named stream endpoint as an async iterator of provider frames. `.summary` is set when it ends.
+      stream: (name, input, key) => hostStream(call, "http_stream", name, { input, key }),
+    },
+    // `operation stream` with `access model.<name>`: a typed model call. Yields `{type:"text",text}` frames; `.summary` carries the usage.
+    model: { stream: (name, request, key) => hostStream(call, "model_stream", name, { request, key }) },
+    // `operation stream`: `await ctx.stream.emit({...})` hands one typed chunk to the caller. It resolves when the caller's connection took the frame
+    // and rejects (code WIRE.STREAM_CANCELLED, ...) when the caller is gone, the grant was revoked or a limit ended the stream.
+    stream: { emit: (chunk) => call("stream", "emit", { chunk }) },
     // durable job 전용: 업무 데이터의 구독자 URL로 서명한 이벤트를 보낸다(access http.<name>, 서버 설정 outbound_webhooks).
     webhooks: { deliver: (name, url, payload, key) => call("http", name, {input: payload, key, url}) },
     files: { put: (bucket, input, key) => call("files", bucket, {...input,action:"put",key}), get: (bucket, id) => call("files", bucket, {action:"get", id}) },

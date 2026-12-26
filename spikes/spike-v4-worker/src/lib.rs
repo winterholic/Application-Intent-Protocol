@@ -10,7 +10,9 @@ pub mod capability;
 pub mod external;
 pub mod host;
 pub mod outbox;
+mod stream;
 pub mod write;
+pub use stream::{invoke_stream, validate_stream, StreamHost, StreamOutcome, StreamSink};
 
 pub use capability::{
     CapabilityPrincipal, EffectOutcome, MemoryMongoCapability, MemoryRedisCapability, MongoCapability, MongoDriverCapability, RedisCapability,
