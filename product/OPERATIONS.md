@@ -351,19 +351,36 @@ aip service secrets --config service.json check    # 각 이름이 어느 KV 버
 
 ### 저장 암호화 지원 범위(SEC-09)
 
-제품 listener는 암호화 필드를 아직 서빙하지 않는다. 아래가 지금 사실이다. 암호화 필드를 평문 컬럼으로 대신 저장하는 우회는 지원 범위가 아니다.
+PostgreSQL 관리형 경로(`aip service init/migrate/serve/rekey`)는 암호화 필드를 서빙한다. `encryption`(KEK 출처)과 `encryption_index`(blind index 키)를 설정하지 않으면 `init`·`migrate`·`serve`는 DB를 바꾸기 전에 거절한다. 암호화 필드를 평문 컬럼으로 대신 저장하는 우회는 지원 범위가 아니다. 설계와 증거: `plan-docs/decisions/SEC-09-served-encryption-2026-12-27-claude.md`, `plan-docs/backend-capability/sec09-served-2026-12-27-claude.md`.
+
+설정 예(`service.json`):
+
+```json
+{
+  "encryption": { "kind": "env", "name": "AIP_KEK", "active": "k1" },
+  "encryption_index": { "key": "k1" }
+}
+```
+
+`AIP_KEK`는 `k1:<base64 32바이트>`(회전 중에는 `k2:...,k1:...`) 형식이며, SEC-10 `secrets` 매핑으로 Vault에서 가져올 수 있다. 이 경우 값은 설정 파일과 프로세스 환경에 남지 않고, provider 장애 때 환경 변수로 대신하지 않는다. `encryption_index.key`는 활성 KEK와 독립이라 KEK를 바꿔도 index가 무효가 되지 않는다. index에 쓰는 KEK는 키 출처에 남아 있어야 한다.
 
 | 항목 | 상태 | 근거 |
 | --- | --- | --- |
 | 정의의 `encrypted(scope, lookup)` 선언, 5개 작성 형식 동일 facts | 지원 | `spikes/spike-v1-fixture/tests/encrypted_types.rs` |
-| `aip service init`/`migrate`/`serve`에 암호화 정의 | 거절. init·migrate는 `BAD_FACTS`, serve는 `DEF.ENCRYPTION_RUNTIME_UNAVAILABLE`이며 어느 경우도 DB를 바꾸지 않음 | `crates/aip-service/tests/encryption_gate_matrix.rs` |
-| 암호화 값의 CRUD(sealer·opener, 같은 transaction의 봉인, 권한 있는 읽기) | 라이브러리 계층만 실제 PostgreSQL에서 검증. 서빙 경로로는 닫힘 | `spikes/spike-v3-write/tests/encrypted_sealed.rs`, `encrypted_opened.rs`, `crates/aip-execution/tests/encryption_*` |
-| 암호화 값 검색 | 서빙 경로에서 지원하지 않음: 값 필터·정렬·집계·범위는 `WIRE.ENCRYPTED_FIELD_NOT_QUERYABLE`. 동등 검색은 `lookup: eq`(blind index)로만 설계했고 활성화하지 않음 | `plan-docs/decisions/SEC-09-encryption-activation-2026-12-26-claude.md` |
-| 논리 백업·복원(키 보존) | 라이브러리 계층에서 실제 PostgreSQL로 검증. PITR·ACL·키 escrow는 범위 밖 | `spikes/spike-v3-write/tests/encrypted_backup_restore.rs` |
-| 논리 삭제 | 라이브러리 계층에서 검증. 저장소의 물리적 소거나 오래된 백업의 파기는 아님 | `spikes/spike-v3-write/tests/encrypted_delete.rs` |
-| KEK 교체(rewrap), DEK rekey | 엔진 검증됨. `aip service rekey`는 암호화 inventory 증명 없이는 열리지 않음 | `crates/aip-execution/tests/encryption_rekey.rs`, `crates/aip-service/tests/encryption_runtime_test.rs` |
-| 외부(채택한) 업무 DB와 MySQL의 암호화 필드 | 지원 범위 밖. 거절을 고정하는 별도 시험은 아직 없음(위 `serve`·`init` 거절은 PostgreSQL 관리형 경로의 것) | |
-| 키 provider | env/file KEK 봉투. 클라우드 KMS 어댑터는 없음. KEK 값을 Vault에서 가져오려면 SEC-10 `secrets`로 KEK 환경 변수 이름을 매핑 | |
+| `init`/`migrate`/`serve`의 암호화 정의(PostgreSQL) | 지원. 키 출처 설정·키 값·저장된 데이터 키와의 일치를 시작 전에 확인하고, 실패는 `ENCRYPTION_CONFIG_REQUIRED`, `ENCRYPTION_INDEX_KEY_REQUIRED`, `ENCRYPTION_INDEX_KEY_UNKNOWN`, `ENCRYPTION_KEY_UNAVAILABLE`, `ENCRYPTION_KEY_MISSING`, `ENCRYPTION_KEY_MISMATCH`로 닫힘 | `crates/aip-service/tests/encryption_gate_matrix.rs`, `product/tests/encryption-served.test.mjs` |
+| 암호화 값의 create·읽기·patch·삭제·묶음·compose | 지원. 값은 같은 transaction에서 봉인되고 행·필드 정책 뒤에 열림. id는 서버가 정하며 호출자가 id·`*__bidx`·`v2:` 프레임을 정할 수 없음 | `product/tests/encryption-served.test.mjs`, `spikes/spike-v3-write/tests/encrypted_blind_writer.rs` |
+| 암호화 값 동등 검색 | `lookup: eq`로 선언한 필드의 `eq`·`in`·`isNull`만(blind index, `unique` 포함). 그 밖의 필드·연산은 거절 | `spikes/spike-v2-read/tests/blind_filter.rs` |
+| 암호화 값 정렬·범위·집계·`like` | 지원하지 않음. 정의 시점에 `DEF.ENCRYPTED_*`로 거절하고 호출 시점은 `WIRE.ENCRYPTED_FIELD_NOT_QUERYABLE` | `product/tests/encryption-served.test.mjs`(거절 시험) |
+| 감사·멱등 journal | 암호화 필드는 `$encrypted` 표지와 키 버전만 남음. 평문 없음 | 같은 시험 |
+| 논리 백업·복원 | 실제 `pg_dump -Fc`/`pg_restore`로 검증: 백업에는 프레임과 tag뿐이고, 복원본은 키 출처 없이는 시작하지 않음. PITR·ACL·키 escrow는 범위 밖 | 같은 시험, `spikes/spike-v3-write/tests/encrypted_backup_restore.rs` |
+| 논리 삭제 | 지원. 저장소의 물리적 소거나 오래된 백업의 파기는 아님 | `spikes/spike-v3-write/tests/encrypted_delete.rs` |
+| 키 회전: 데이터 키 승격·sweep, KEK rewrap, index 키 회전 | `aip service rekey --options`로 서빙 중 실행. `action`은 `sweep`(기본), `promote`, `rewrap`, `reindex`, `flip`. ref scope는 `scope_id: "*"` 허용 | `product/tests/encryption-served.test.mjs`, `crates/aip-service/tests/encryption_runtime_test.rs` |
+| 외부(채택한) 업무 DB와 MySQL의 암호화 필드 | 지원하지 않음. MySQL 서빙은 시작 시 `ENCRYPTION_ADAPTER_UNSUPPORTED`로 거절 | `crates/aip-service/tests/encryption_mysql_refusal.rs`(`--features mysql`) |
+| `owner` scope | 지원하지 않음. `ENCRYPTION_OWNER_SCOPE_UNSUPPORTED` | `crates/aip-service/tests/encryption_gate_matrix.rs` |
+| durable job과 worker 쓰기 확장이 암호화 resource에 쓰는 평문 | 봉인기를 거치지 않는 쓰기는 `WIRE.ENCRYPTION_UNAVAILABLE`로 거절하고 평문을 저장하지 않음(봉인된 서빙 경로의 `/apply`만 암호화 필드에 씀) | `spikes/spike-v3-write/tests/encrypted_blind_writer.rs` |
+| 키 provider | env 또는 SEC-10 Vault 매핑의 KEK 봉투. 클라우드 KMS 어댑터는 없음 | `product/tests/encryption-served.test.mjs`(Vault 시험은 `AIP_TEST_VAULT_ADDR` 필요) |
+
+알려진 잔여: (1) index 키 회전은 `encryption_index.next`로 이중 기록을 시작하고 `reindex`로 채운 뒤, 쓰기를 멈추고 `flip`한 다음 `key`를 바꿔 재시작한다. 이중 기록 구간에 한쪽 index 서버만 보는 롤링 재시작이 있으면 그 사이의 유일성은 보장하지 않는다. (2) RETIRED 상태의 데이터 키는 rewrap하지 않는다(셀이 남아 있지 않은 세대). (3) 데이터 키를 잃은 백업은 복구할 수 없다.
 
 ## 부하와 장애 복원 시험(OPS-09)
 
