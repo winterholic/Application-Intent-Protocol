@@ -109,3 +109,36 @@ jobs:
         run: |
           cargo test --locked -p aip-execution --features external-brokers --test brokers_restart_live -- --ignored --test-threads=1
           cargo test --locked -p aip-service --features external-brokers broker_worker_reconnects_after -- --ignored
+      - name: Start SASL_SSL Kafka and TLS RabbitMQ fixtures
+        run: |
+          fixture="$RUNNER_TEMP/broker-tls"
+          mkdir -p "$fixture"
+          cp crates/aip-execution/tests/fixtures/broker-tls/{kafka.properties,start.sh,rabbitmq.conf,make-certs.sh} "$fixture/"
+          "$fixture/make-certs.sh" "$fixture"
+          docker run -d --name aip-tls-kafka -p 127.0.0.1:39094:39094 -v "$fixture:/fixture:ro" --entrypoint /fixture/start.sh apache/kafka:4.1.0
+          docker run -d --name aip-tls-rabbit -p 127.0.0.1:35671:35671 -v "$fixture/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro" -v "$fixture:/fixture:ro" rabbitmq:4.2
+          client="--bootstrap-server 127.0.0.1:39094 --command-config /fixture/client-scram.properties"
+          printf 'security.protocol=SASL_SSL\nsasl.mechanism=SCRAM-SHA-512\nsasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required username="aipscram" password="scrampw";\nssl.truststore.type=PEM\nssl.truststore.location=/fixture/ca.crt\n' > "$fixture/client-scram.properties"
+          chmod 644 "$fixture/client-scram.properties"
+          for _ in $(seq 1 60); do docker exec aip-tls-kafka /opt/kafka/bin/kafka-topics.sh $client --list >/dev/null 2>&1 && break; sleep 2; done
+          for topic in aip-tls-out aip-tls-in aip-tls-in-dead; do
+            docker exec aip-tls-kafka /opt/kafka/bin/kafka-topics.sh $client --create --if-not-exists --topic "$topic" --partitions 1
+          done
+          for _ in $(seq 1 60); do docker exec aip-tls-rabbit rabbitmq-diagnostics -q ping >/dev/null 2>&1 && break; sleep 2; done
+          echo "AIP_FIXTURE_TLS_DIR=$fixture" >> "$GITHUB_ENV"
+      - name: Verify SASL_SSL Kafka and TLS RabbitMQ
+        env:
+          AIP_TEST_KAFKA_TLS_BOOTSTRAP: 127.0.0.1:39094
+          AIP_TEST_KAFKA_TLS_CA: ${{ runner.temp }}/broker-tls/ca.crt
+          AIP_TEST_KAFKA_TLS_OTHER_CA: ${{ runner.temp }}/broker-tls/other.crt
+          AIP_TEST_KAFKA_SCRAM_USER: aipscram
+          AIP_TEST_KAFKA_SCRAM_PASSWORD: scrampw
+          AIP_TEST_KAFKA_PLAIN_USER: aipplain
+          AIP_TEST_KAFKA_PLAIN_PASSWORD: plainpw
+          AIP_TEST_KAFKA_TLS_OUT_TOPIC: aip-tls-out
+          AIP_TEST_KAFKA_TLS_IN_TOPIC: aip-tls-in
+          AIP_TEST_RABBITMQ_TLS_URI: amqps://aiptls:tls-fixture-pw@127.0.0.1:35671/%2f
+        run: |
+          # RabbitMQ trust comes from the platform store; the fixture CA is made trusted for the positive run only.
+          cargo test --locked -p aip-execution --features external-brokers --test brokers_tls_live -- --ignored --test-threads=1
+          AIP_TEST_RABBITMQ_TLS_TRUSTED=1 SSL_CERT_FILE="$RUNNER_TEMP/broker-tls/ca.crt" cargo test --locked -p aip-execution --features external-brokers --test brokers_tls_live rabbitmq_tls_round_trips -- --ignored
