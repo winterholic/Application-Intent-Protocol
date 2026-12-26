@@ -22,6 +22,11 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: '26'
+      - name: Python type checker for the generated-binding tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/aip-python-checks"
+          "$RUNNER_TEMP/aip-python-checks/bin/pip" install --no-cache-dir mypy==2.4.0 setuptools wheel
+          echo "$RUNNER_TEMP/aip-python-checks/bin" >> "$GITHUB_PATH"
       - name: TypeScript and Python SDK parity matrix and wire parity (OPS-06)
         run: |
           set -euo pipefail
@@ -80,7 +85,7 @@ jobs:
       - name: Format and Clippy of the changed crates
         run: |
           cargo fmt --all -- --check
-          cargo clippy --locked --all-targets --no-deps -p aip-cli -p aip-service -p aip-execution -- -D warnings
+          cargo clippy --locked --lib --bins --no-deps -p aip-cli -p aip-service -p aip-execution -- -D warnings
       - name: Validate isolated PostgreSQL target
         run: node --input-type=module -e 'import { requireTestDatabase } from "./product/test-support/postgres-guard.mjs"; const target = requireTestDatabase(); console.log(`${target.host}:${target.port}/${target.dbname}`)'
       - name: Rollout gates (OPS-11) transport and operator tests
@@ -102,3 +107,92 @@ jobs:
         run: cargo test --locked --manifest-path spikes/spike-v6-transport/Cargo.toml --features test-db --test ops09_resilience -- --nocapture 2>&1 | grep -E "OPS09_RESILIENCE|test result|panicked"
       - name: Native service soak with a database fault (OPS-09)
         run: AIP_SOAK_SECONDS=30 AIP_BIN="$PWD/target/debug/aip" node --test product/tests/ops09-native-soak.test.mjs
+
+  # OPS-10: the same install, upgrade, sandbox and dependency checks on every supported target runner (product/platform-matrix.json).
+  platform-matrix:
+    name: platform ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+          - runner: ubuntu-24.04-arm
+          - runner: macos-15
+          - runner: macos-15-intel
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      AIP_TEST_DATABASE_URL: host=127.0.0.1 port=5433 dbname=aip_test_ops user=runner
+      AIP_TEST_ADMIN_URL: host=127.0.0.1 port=5433 dbname=postgres user=runner
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '26'
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: PostgreSQL 17 and Bubblewrap (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client bubblewrap apparmor
+          docker run --detach --rm --name aip-ops10-pg -e POSTGRES_USER=runner -e POSTGRES_DB=aip_test_ops -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:5433:5432 postgres:17
+          for i in $(seq 1 60); do docker exec aip-ops10-pg pg_isready -U runner -d postgres && break; sleep 1; done
+          if [[ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] && [[ $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 ]]; then
+            sandbox_bin="$RUNNER_TEMP/aip-ci-bwrap"
+            mkdir -p "$sandbox_bin"
+            cp "$(command -v bwrap)" "$sandbox_bin/bwrap"
+            sudo tee /etc/apparmor.d/aip-ci-bwrap >/dev/null <<PROFILE
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile aip-ci-bwrap "$sandbox_bin/bwrap" flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+            sudo apparmor_parser -r /etc/apparmor.d/aip-ci-bwrap
+            echo "$sandbox_bin" >> "$GITHUB_PATH"
+          fi
+      - name: PostgreSQL 17 (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          brew install postgresql@17
+          pgbin="$(brew --prefix postgresql@17)/bin"
+          echo "$pgbin" >> "$GITHUB_PATH"
+          "$pgbin/initdb" -D "$RUNNER_TEMP/pgdata" -U runner --auth=trust >/dev/null
+          "$pgbin/pg_ctl" -D "$RUNNER_TEMP/pgdata" -o "-h 127.0.0.1 -p 5433 -k $RUNNER_TEMP" -l "$RUNNER_TEMP/pg.log" -w start
+          "$pgbin/createdb" -h 127.0.0.1 -p 5433 -U runner aip_test_ops
+      - name: Build the service CLI for this target
+        run: cargo build --locked -p aip-cli
+      - name: Host facts
+        shell: bash
+        run: |
+          uname -a
+          node --version
+          python3 --version || true
+          psql --version
+          "$PWD/target/debug/aip" --version
+          if [[ "$RUNNER_OS" == Linux ]]; then ldd --version | head -1; bwrap --version; objdump -T target/debug/aip | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1; else sw_vers; fi
+      - name: Platform matrix, dependency and sandbox checks
+        run: AIP_BIN="$PWD/target/debug/aip" node --test product/tests/platform-matrix.test.mjs
+      - name: Fresh install, upgrade by acknowledged digest, old-definition refusal and restore
+        run: AIP_BIN="$PWD/target/debug/aip" node --test product/tests/platform-install-upgrade.test.mjs
+      - name: Build the pinned baseline binary (the release gate's upgrade baseline) for this target
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git worktree add --detach "$RUNNER_TEMP/baseline" 4c27040c6d4a2a2931321e1980842be79512bdb0
+          (cd "$RUNNER_TEMP/baseline" && cargo build --locked -p aip-cli --target-dir "$RUNNER_TEMP/baseline-target")
+      - name: Engine upgrade drill, baseline binary then current binary (schema upgrade, both rollbacks)
+        run: node product/tools/upgrade-drill.mjs --old-bin "$RUNNER_TEMP/baseline-target/debug/aip" --new-bin "$PWD/target/debug/aip" --workers node

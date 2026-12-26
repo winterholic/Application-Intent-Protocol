@@ -1,0 +1,42 @@
+{
+  "version": "aip-platform-matrix/1",
+  "_comment": "Machine-checked by product/tests/platform-matrix.test.mjs. A target is supported only while a CI job on its runner executes the install/upgrade, sandbox and dependency checks named in `proof`. Tiers: ci-proven (all of proof passes on that runner), unsupported (no CI, no promise).",
+  "targets": [
+    {
+      "target": "x86_64-unknown-linux-gnu", "os": "linux", "arch": "x64", "runner": "ubuntu-24.04", "tier": "ci-proven",
+      "glibcFloor": "2.34", "sandbox": "bubblewrap",
+      "dependencies": { "node": ">=22", "python3": ">=3.10 (Python workers and SDK only)", "postgresql": "17 (server), psql client for operators", "bwrap": "required when workers are enabled" },
+      "proof": ["ops-gaps.yml#platform-matrix", "release.yml#build-cli", "worker-jobs-linux.yml"]
+    },
+    {
+      "target": "aarch64-unknown-linux-gnu", "os": "linux", "arch": "arm64", "runner": "ubuntu-24.04-arm", "tier": "ci-proven",
+      "glibcFloor": "2.34", "sandbox": "bubblewrap",
+      "dependencies": { "node": ">=22", "python3": ">=3.10 (Python workers and SDK only)", "postgresql": "17 (server), psql client for operators", "bwrap": "required when workers are enabled" },
+      "proof": ["ops-gaps.yml#platform-matrix", "release.yml#build-cli"]
+    },
+    {
+      "target": "aarch64-apple-darwin", "os": "darwin", "arch": "arm64", "runner": "macos-15", "tier": "ci-proven",
+      "minimumOs": "11", "sandbox": "seatbelt",
+      "dependencies": { "node": ">=22", "python3": ">=3.10 (Python workers and SDK only)", "postgresql": "17 (server), psql client for operators", "sandbox-exec": "required when workers are enabled (ships with macOS)" },
+      "proof": ["ops-gaps.yml#platform-matrix", "release.yml#build-cli", "macos-platform-tests.yml"]
+    },
+    {
+      "target": "x86_64-apple-darwin", "os": "darwin", "arch": "x64", "runner": "macos-15-intel", "tier": "ci-proven",
+      "minimumOs": "11", "sandbox": "seatbelt",
+      "dependencies": { "node": ">=22", "python3": ">=3.10 (Python workers and SDK only)", "postgresql": "17 (server), psql client for operators", "sandbox-exec": "required when workers are enabled (ships with macOS)" },
+      "proof": ["ops-gaps.yml#platform-matrix", "release.yml#build-cli"]
+    }
+  ],
+  "unsupported": [
+    {
+      "platform": "windows", "tier": "unsupported",
+      "reason": "No Windows runner in any workflow, no Windows release target, and no worker isolation backend: the sandbox is Bubblewrap (Linux) or Seatbelt (macOS). Running the Linux binary under WSL2 is not a Windows port and is not verified.",
+      "revisit": "Only on a founder decision that names a Windows worker isolation design (for example a job object plus restricted token) and adds a Windows runner that passes the same install/upgrade and sandbox checks. Interest or an issue alone does not change the tier.",
+      "demandReview": "2026-12-26: no recorded customer or integration requirement; the product path (aip service, PostgreSQL 17, worker sandbox) has no Windows implementation to review."
+    }
+  ],
+  "containers": {
+    "image": "not published in 1.0; apps build their own image from the packaged Dockerfile (product/DOCKER.md)",
+    "proof": ["app-packages.yml (AIP_TEST_APP_DOCKER=1 on ubuntu-24.04)"]
+  }
+}

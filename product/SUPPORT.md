@@ -88,7 +88,7 @@ Core의 자동 tenant 격리, consent 및 Core 전용 publishable/search/subscri
 
 | 항목 | 상태 |
 | --- | --- |
-| Windows | 지원 target은 Linux x86_64·arm64(glibc 2.34 이상)와 macOS arm64·x86_64다 |
+| Windows | Windows는 지원하지 않는다. 지원 target은 Linux x86_64·arm64(glibc 2.34 이상)와 macOS arm64·x86_64 네 개뿐이고, 각 target은 자기 runner에서 설치·업그레이드·sandbox·의존성 검사가 통과하는 동안만 지원이다. 이 목록은 기계가 검사하는 [`platform-matrix.json`](platform-matrix.json)이 원본이며 `product/tests/platform-matrix.test.mjs`가 release 빌드 matrix, INSTALL.md, CI runner와 같은지 확인한다. Windows는 별도 층(`unsupported`)이다. Worker 격리는 Bubblewrap(Linux)과 Seatbelt(macOS)뿐이라 Windows에는 격리 구현이 없고, WSL2에서 Linux 바이너리를 돌리는 것도 검증하지 않았다. 지원 층을 바꾸려면 Windows worker 격리 설계를 정한 창립자 결정과 같은 검사를 통과하는 Windows runner가 필요하다. 요구나 이슈만으로는 바뀌지 않는다 |
 | 구버전 클라이언트 동시 지원 | 없다. 정의를 바꿔 배포하면 이전 binding의 호출은 `WIRE.CONTRACT_MISMATCH`로 거부된다([OPERATIONS](OPERATIONS.md#변경-배포와-기존-데이터-이관)) |
 | 자동 역방향 migration, 자동 롤백 | 없다. 롤백은 백업 복원이다([릴리스 업그레이드와 롤백](OPERATIONS.md#릴리스-업그레이드와-롤백)) |
 | 로그인, 가입, refresh | 기본 출시 묶음의 정식 경로에서는 외부 IdP가 처리한다. 별도 MySQL feature에는 선택적 password/mailbox 기반 `/auth/*` 경로와 auth store 회귀가 있으나, 이 표의 정식 지원 범위 밖이다. [RC33 실제 MySQL/MariaDB auth-store 회귀](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/51580236477/job/159420232866)는 digest·single use 및 refresh 회전을 검증했으며, 실제 외부 mailbox delivery 또는 범용 인증 서버 지원을 뜻하지 않는다 |
