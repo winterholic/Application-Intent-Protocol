@@ -167,6 +167,8 @@ struct WriteInvocation<'a> {
     wire: IdWire,
     deadline: Duration,
     expires: Instant,
+    /// The caller's idempotency key of the whole write; it goes into every audit row the extension's ctx writes leave.
+    audit_key: Option<String>,
 }
 
 fn write_invocation<'a>(facts: &'a Value, name: &str, input: &Value, wire: IdWire) -> Result<WriteInvocation<'a>, Reject> {
@@ -177,7 +179,7 @@ fn write_invocation<'a>(facts: &'a Value, name: &str, input: &Value, wire: IdWir
     }
     check_write_record(facts, &declaration["input"], input, "입력", wire)?;
     let deadline = Duration::from_millis(declaration["deadlineMs"].as_u64().unwrap_or(1000));
-    Ok(WriteInvocation { declaration, wire, deadline, expires: Instant::now() + deadline })
+    Ok(WriteInvocation { declaration, wire, deadline, expires: Instant::now() + deadline, audit_key: None })
 }
 
 /// A write extension may call any declared transition or exposed create, so its transaction must meet the strictest marker in `access`.
@@ -540,9 +542,11 @@ pub async fn prepare_write_in_until(
     caller: &Caller,
     wire: IdWire,
     expires: Instant,
+    audit_key: Option<&str>,
 ) -> Result<PreparedWrite, Reject> {
     let mut invocation = write_invocation(facts, name, input, wire)?;
     invocation.expires = invocation.expires.min(expires);
+    invocation.audit_key = audit_key.map(str::to_owned);
     set_remaining_statement_timeout(tx, invocation.expires, None).await?;
     require_transaction_isolation(tx, write_needs_serializable(facts, name)).await?;
     run_write_in(tx, w, facts, input, caller, invocation).await
@@ -621,7 +625,7 @@ async fn run_write_in(
     caller: &Caller,
     invocation: WriteInvocation<'_>,
 ) -> Result<PreparedWrite, Reject> {
-    let WriteInvocation { declaration: x, wire, deadline, expires } = invocation;
+    let WriteInvocation { declaration: x, wire, deadline, expires, audit_key } = invocation;
     let allowed: Vec<String> = x["access"]
         .as_object()
         .into_iter()
@@ -645,7 +649,7 @@ async fn run_write_in(
     let mut poisoned: Option<&'static str> = None;
     let mut poison: Option<Poison> = None;
     let mut calls = 0usize;
-    let knobs = Knobs { audit_via: Some("extension"), fresh_now_after_lock: true, internal: true, ..Knobs::default() };
+    let knobs = Knobs { audit_via: Some("extension"), audit_key, fresh_now_after_lock: true, internal: true, ..Knobs::default() };
     let result: Result<Value, Reject> = loop {
         if Instant::now() >= expires {
             break rej("WIRE.DEADLINE_EXCEEDED", "쓰기 worker 기한 초과");

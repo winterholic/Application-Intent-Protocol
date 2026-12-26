@@ -1471,6 +1471,61 @@ enum CreateAttempt {
     Conflict,
 }
 
+/// SQL pieces that make an `INSERT ... RETURNING` also write the business audit row of the new row.
+/// Empty when auditing is off or the resource has no `id` to name the row by.
+#[derive(Default)]
+struct CreateAudit {
+    /// Extra RETURNING items (`, <after snapshot> AS aip_after`), starting with a comma.
+    returning: String,
+    /// The data-modifying CTE that records the row (` , recorded AS (...)`), starting with a comma.
+    recorded: String,
+}
+
+/// Transition label of the audit row a create leaves. It is not a valid identifier, so it never collides with a declared transition.
+pub const AUDIT_CREATE_TRANSITION: &str = "$create";
+
+fn create_audit_clause(facts: &Value, target: &str, caller: &Caller, knobs: &Knobs, cx: &mut Ctx) -> Result<CreateAudit, Reject> {
+    let Some(audit) = AUDIT_TABLE.read().map_err(|_| internal("감사 테이블 잠금"))?.clone() else {
+        return Ok(CreateAudit::default());
+    };
+    if facts["resources"][target]["fields"].get("id").is_none() {
+        return Ok(CreateAudit::default());
+    }
+    let pairs: Vec<String> = facts["resources"][target]["fields"]
+        .as_object()
+        .ok_or_else(|| internal("생성 대상 필드 누락"))?
+        .keys()
+        .map(|field| {
+            let key = field.replace('\'', "''");
+            let col = column(facts, target, field).ok_or_else(|| internal("생성 대상 열 누락"))?;
+            // Same rule as update/delete: an encrypted cell is never copied into the audit row, only that it exists and under which key version.
+            Ok(if facts["resources"][target]["fields"][field].get("encrypted").is_some() {
+                format!(
+                    "'{key}', CASE WHEN u.{col} IS NULL THEN 'null'::jsonb \
+                     ELSE jsonb_build_object('$encrypted', true, 'changed', true, 'keyVersion', NULLIF(split_part(u.{col}, ':', 4), '')::int) END"
+                )
+            } else {
+                format!("'{key}', to_jsonb(u.{col})")
+            })
+        })
+        .collect::<Result<_, Reject>>()?;
+    // jsonb_build_object takes at most 100 arguments, so wide resources are built in parts.
+    let parts: Vec<String> = pairs.chunks(50).map(|chunk| format!("jsonb_build_object({})", chunk.join(", "))).collect();
+    let snapshot = if parts.is_empty() { "'{}'::jsonb".to_string() } else { parts.join(" || ") };
+    let actor = cx.params.bind(caller.actor_id.map(|id| id.to_string()), "bigint");
+    let via = cx.params.bind(Some(knobs.audit_via.unwrap_or("apply").to_string()), "text");
+    let key = cx.params.bind(knobs.audit_key.clone(), "text");
+    let resource = cx.params.bind(Some(target.to_string()), "text");
+    let transition = cx.params.bind(Some(AUDIT_CREATE_TRANSITION.to_string()), "text");
+    Ok(CreateAudit {
+        returning: format!(", {snapshot} AS aip_after"),
+        recorded: format!(
+            ", recorded AS (INSERT INTO {audit}(actor_id, via, request_key, resource, transition, target_id, before, after) \
+             SELECT {actor}, {via}, {key}, {resource}, {transition}, id, 'null'::jsonb, aip_after FROM inserted)"
+        ),
+    })
+}
+
 async fn create_row(
     tx: &Transaction<'_>,
     facts: &Value,
@@ -1568,13 +1623,16 @@ async fn create_row_with_conflict(
         let projection = cols.iter().map(|c| format!("v.{c}")).collect::<Vec<_>>().join(", ");
         // Preserve candidate authorization before unique-key arbitration. A missing
         // inserted row is a conflict only when the authorized candidate existed.
+        let audit = create_audit_clause(facts, target, caller, knobs, &mut cx)?;
         let sql = format!(
             "WITH candidate AS MATERIALIZED (SELECT {projection} FROM (SELECT {}{from}) v WHERE {allow}), \
-             inserted AS (INSERT INTO {}{insert_cols}{overriding} SELECT {projection} FROM candidate v WHERE TRUE \
-             ON CONFLICT ({conflict_cols}) DO NOTHING RETURNING id) \
+             inserted AS (INSERT INTO {} AS u{insert_cols}{overriding} SELECT {projection} FROM candidate v WHERE TRUE \
+             ON CONFLICT ({conflict_cols}) DO NOTHING RETURNING u.id{}){} \
              SELECT (SELECT id FROM inserted), EXISTS (SELECT 1 FROM candidate)",
             exprs.join(", "),
-            table(target)
+            table(target),
+            audit.returning,
+            audit.recorded,
         );
         let rows = typed_query(tx, &sql, &cx.params.values).await.map_err(|e| write_err("conflict create", e))?;
         let row = rows.first().ok_or_else(|| internal("conflict create result missing"))?;
@@ -1586,12 +1644,26 @@ async fn create_row_with_conflict(
             None => CreateAttempt::Conflict,
         });
     }
-    let sql = format!(
-        "INSERT INTO {}{insert_cols}{overriding} SELECT {} FROM (SELECT {}{from}) v WHERE {allow} RETURNING {returning}",
-        table(target),
-        cols.iter().map(|c| format!("v.{c}")).collect::<Vec<_>>().join(", "),
-        exprs.join(", ")
-    );
+    let audit = if has_id { create_audit_clause(facts, target, caller, knobs, &mut cx)? } else { CreateAudit::default() };
+    let sql = if audit.recorded.is_empty() {
+        format!(
+            "INSERT INTO {}{insert_cols}{overriding} SELECT {} FROM (SELECT {}{from}) v WHERE {allow} RETURNING {returning}",
+            table(target),
+            cols.iter().map(|c| format!("v.{c}")).collect::<Vec<_>>().join(", "),
+            exprs.join(", ")
+        )
+    } else {
+        // The audit row is written by the same statement as the new row: a rejected or rolled back create leaves neither.
+        format!(
+            "WITH inserted AS (INSERT INTO {} AS u{insert_cols}{overriding} SELECT {} FROM (SELECT {}{from}) v WHERE {allow} RETURNING u.id{}){} \
+             SELECT id FROM inserted",
+            table(target),
+            cols.iter().map(|c| format!("v.{c}")).collect::<Vec<_>>().join(", "),
+            exprs.join(", "),
+            audit.returning,
+            audit.recorded,
+        )
+    };
     let params = cx.params.values.clone();
     let rows = typed_query(tx, sql.as_str(), &params).await.map_err(|e| write_err("생성", e))?;
     if rows.len() != 1 {

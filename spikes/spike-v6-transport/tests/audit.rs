@@ -185,7 +185,8 @@ async fn every_committed_transition_leaves_one_audit_row_in_the_same_transaction
     // A write extension's ctx transition commits with its audit row in the server-owned transaction.
     let extension = post(addr, "/apply", &fp, json!({"key":"now-14","request":{"extension":"Order.payNow","input":{"id":14}}})).await;
     assert_eq!(extension["output"], json!({"id":14}), "{extension}");
-    expected.push(paid("extension", None, 14));
+    // The extension's audit row carries the idempotency key of the /apply that ran it (the join the operator filters by).
+    expected.push(paid("extension", Some("now-14".into()), 14));
     assert_eq!(audit_rows(&db, &audit).await, expected);
 
     // Audit rows are append-only even for the service's own database role.

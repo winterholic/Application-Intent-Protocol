@@ -84,7 +84,8 @@ async fn uuid_default_ref_cursor_and_transition_use_native_pg_uuid() {
     spike_v3_write::set_audit_table(None).unwrap();
     let audit: Vec<String> =
         db.query("SELECT target_id FROM aip_uuid_engine_test.aip_audit ORDER BY id", &[]).await.unwrap().iter().map(|r| r.get(0)).collect();
-    assert_eq!(audit, vec!["42".to_string(), id.clone()]);
+    // The seeded row, then both creates (server-generated and client-supplied UUID, stored as text), then the archive transition.
+    assert_eq!(audit, vec!["42".to_string(), id.clone(), supplied.to_string(), id.clone()]);
 
     let req = json!({"read":"Note","select":["id","title","archived"],"filter":[{"field":"id","op":"eq","value":id}],"limit":10});
     let p = plan_read_with_wire(&facts, &req, &caller, IdWire::DecimalString).unwrap();

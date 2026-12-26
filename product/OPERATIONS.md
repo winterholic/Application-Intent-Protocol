@@ -163,15 +163,16 @@ pg_restore --no-owner --dbname "$AIP_DATABASE_URL" pre-upgrade.dump
 
 ## 업무 감사 기록
 
-배포 schema로 시작한 서버(`aip service run`)는 commit된 전이마다 감사 행을 하나 남긴다. 정의에 따로 쓸 것은 없다. 전이 UPDATE와 같은 SQL 문장에서 기록하므로 전이가 rollback되면 감사 행도 없고, 감사 기록이 실패하면 전이도 commit되지 않는다. Hibernate Envers·django-auditlog·PaperTrail이 엔티티 변경을 남기는 것과 같은 역할이다.
+배포 schema로 시작한 서버(`aip service run`)는 commit된 전이마다, 그리고 새로 만들어진 행마다 감사 행을 하나 남긴다. 정의에 따로 쓸 것은 없다. 전이 UPDATE와 같은 SQL 문장에서 기록하므로 전이가 rollback되면 감사 행도 없고, 감사 기록이 실패하면 전이도 commit되지 않는다. Hibernate Envers·django-auditlog·PaperTrail이 엔티티 변경을 남기는 것과 같은 역할이다.
 
 | 열 | 뜻 |
 |---|---|
 | `recorded_at` | 전이 transaction 시각 |
 | `actor_id` | 전이를 실행한 주체의 actor. job은 job 주체, schedule·webhook은 서비스 주체 |
 | `via` | `apply`(호출자 `/apply`), `extension`(쓰기 확장 `ctx.data.apply`), `job`(durable job `ctx.data.apply`) |
-| `request_key` | `apply`는 호출자의 멱등 key, `job`은 `<run id>:<effect key>`로 `aip_effects`와 조인된다. `extension`은 비어 있다 |
+| `request_key` | `apply`는 호출자의 멱등 key, `job`은 `<run id>:<effect key>`로 `aip_effects`와 조인된다. `extension`은 그 쓰기 확장을 실행한 `/apply`의 멱등 key다(PostgreSQL. 이전에는 비어 있었다) |
 | `resource`, `transition`, `target_id` | 바뀐 행 하나 |
+| 생성 행 | `transition`이 `$create`이고 `before`는 JSON `null`, `after`는 새 행의 모든 필드다(암호화 필드는 값 대신 `$encrypted` 표지와 키 버전만). `/apply`의 create·묶음·compose, 쓰기 확장과 job의 `ctx.data.create`, 내부 upsert의 삽입이 같은 문장에서 기록하고, 거절·rollback·키 충돌로 삽입되지 않은 행은 기록하지 않는다. `id` 열이 없는 비공개 관계 테이블 행은 대상 이름이 없어 기록하지 않는다. MySQL 어댑터는 아직 생성 행을 기록하지 않는다 |
 | `before`, `after` | 전이의 `to`가 바꾸는 필드만 `{필드: 값}`으로. 다른 필드는 남기지 않는다 |
 
 테이블은 배포 schema가 아니라 서버가 시작할 때 만드는 infra schema(`aip_infra_<hash>.aip_audit`)에 있어 기존 배포를 migrate하지 않아도 된다. `UPDATE`는 trigger가 거부한다. 보존 기한 정리는 운영자가 `DELETE`로 한다. 이 trigger는 실수 방지이지 변조 방지가 아니다. 테이블 소유 role은 trigger를 끄거나 행을 지울 수 있으므로, 규제 감사에는 서비스 실행 role과 소유 role을 나누고 외부 보관소로 복제한다. `target_id`와 Ref 값은 내부 bigint id이며 `wire: decimal` 같은 API 표현으로 바꾸지 않는다. 멱등 재생, 안 보이는 대상, 일부 대상 실패로 전체가 취소된 bulk는 아무것도 바꾸지 않았으므로 기록하지 않는다. 전이의 선언 효과(`update`·`create` 효과가 바꾼 다른 행, `notify` outbox 행)는 따로 기록하지 않는다. 호출자가 쓰는 조회 API는 없다. 운영자는 CLI로 읽는다. 근거 테스트는 `spikes/spike-v6-transport/tests/audit.rs`와 `crates/aip-service/tests/audit_cli.rs`다.

@@ -239,7 +239,7 @@ where
         // lock 대기·spawn 시간을 남은 실행 budget에서 빼고 commit을 보내기 전에만 취소한다.
         let prepared = tokio::time::timeout(
             expires.saturating_duration_since(Instant::now()),
-            prepare_write_in_until(&tx, &mut worker, facts, name, &request["input"], caller, wire, expires),
+            prepare_write_in_until(&tx, &mut worker, facts, name, &request["input"], caller, wire, expires, Some(key)),
         )
         .await;
         // A valid output is insufficient if the worker has not been observed
