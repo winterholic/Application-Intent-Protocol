@@ -175,7 +175,8 @@ async fn mixed_worker_and_database_soak_recovers_from_a_backend_fault_without_le
             let mut cycle = 0u64;
             while started.elapsed() < total {
                 cycle += 1;
-                let window = if started.elapsed() < fault_at {
+                // A request already holding a connection when the fault hits fails with the retryable DB_UNAVAILABLE, so the window opens a little early.
+                let window = if started.elapsed() < fault_at.saturating_sub(Duration::from_secs(1)) {
                     "before"
                 } else if started.elapsed() < recovered_after {
                     "fault"
@@ -194,10 +195,14 @@ async fn mixed_worker_and_database_soak_recovers_from_a_backend_fault_without_le
                 )
                 .await;
                 let mut ok = queued["ok"] == true;
+                let mut detail = if ok { Value::Null } else { queued.clone() };
                 if ok {
                     let id = queued["run"]["id"].as_str().unwrap_or_default().to_owned();
                     let status = settle(addr, "owner", &fp, &id).await;
                     ok = status["run"]["state"] == "SUCCEEDED";
+                    if !ok {
+                        detail = status.clone();
+                    }
                     if ok && operation == "report" {
                         let result = post(addr, "owner", "/jobs/result", &fp, json!({"id":id})).await;
                         let file = result["output"]["file"].clone();
@@ -206,6 +211,9 @@ async fn mixed_worker_and_database_soak_recovers_from_a_backend_fault_without_le
                             && post(addr, "owner", "/files/delete", &fp, json!({"id":file})).await["ok"] == true
                             && post(addr, "owner", "/events/read", &fp, json!({"stream":"notifications","after":"0","limit":10})).await["ok"] == true;
                     }
+                }
+                if !ok {
+                    eprintln!("OPS09_FAILURE {operation} {window} {detail}");
                 }
                 samples.lock().unwrap().rows.push((operation, window, t.elapsed().as_secs_f64() * 1000.0, ok));
             }
@@ -261,6 +269,8 @@ async fn mixed_worker_and_database_soak_recovers_from_a_backend_fault_without_le
     assert!(completed > lanes, "the workload made progress: {completed}");
     let failures_after: Vec<_> = rows.iter().filter(|r| r.1 == "after" && !r.3).collect();
     assert!(failures_after.is_empty(), "no request fails after the recovery window: {failures_after:?}");
+    let failures_before: Vec<_> = rows.iter().filter(|r| r.1 == "before" && !r.3).collect();
+    assert!(failures_before.is_empty(), "no request fails before the fault window: {failures_before:?}");
     assert!(rows.iter().any(|r| r.1 == "after" && r.3), "work continued after the fault");
     let failed_total = rows.len() - completed;
     assert!(failed_total * 20 <= rows.len(), "failures during the fault stay within 5%: {failed_total}/{}", rows.len());
