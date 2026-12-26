@@ -663,3 +663,85 @@ async fn webhook_status_receipt_does_not_wait_for_subscriber_body() {
     server.join().unwrap();
     assert_eq!(outcome.unwrap(), Ok(202));
 }
+
+// HTTP-11: hostile response shapes from a provider that is otherwise allowed. Synthetic loopback only.
+#[tokio::test]
+async fn a_slow_drip_response_is_cut_by_the_total_request_timeout() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let _ = read_request(&mut stream);
+        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 400\r\nConnection: close\r\n\r\n").unwrap();
+        // Progress that never completes: each byte arrives well inside any per-read idle limit.
+        for _ in 0..60 {
+            if stream.write_all(b" ").is_err() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    });
+    let mut endpoint = config(format!("http://{address}/drip"), vec![address], true);
+    endpoint.timeout = Duration::from_millis(700);
+    endpoint.max_response_bytes = 4096;
+    let broker = Broker::new(vec![endpoint]).unwrap();
+    let started = std::time::Instant::now();
+    let outcome = broker.call("crm.createTicket", &json!({})).await;
+    assert!(matches!(outcome, Err(aip_execution::integrations::Error::Transport(_))), "{outcome:?}");
+    assert!(started.elapsed() < Duration::from_millis(2500), "a trickling provider must not hold the call past its timeout: {:?}", started.elapsed());
+    server.join().unwrap();
+}
+
+#[tokio::test]
+async fn the_client_never_negotiates_or_decodes_compressed_responses() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let request = read_request(&mut stream).to_ascii_lowercase();
+        // The wire byte limit is the only bound, so a decompression expansion path must not exist.
+        let negotiated = request.lines().filter(|line| line.starts_with("accept-encoding:")).collect::<Vec<_>>();
+        assert!(
+            negotiated.iter().all(|line| !["gzip", "br", "deflate", "zstd"].iter().any(|codec| line.contains(codec))),
+            "compression was offered: {negotiated:?}"
+        );
+        let body = br#"{"plain":true}"#;
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .unwrap();
+        stream.write_all(body).unwrap();
+    });
+    let broker = Broker::new(vec![config(format!("http://{address}/c"), vec![address], true)]).unwrap();
+    let response = broker.call("crm.createTicket", &json!({})).await.unwrap();
+    // A client that honoured Content-Encoding would fail to inflate plain bytes; this one returns them untouched.
+    assert_eq!(response.body, json!({"plain":true}));
+    server.join().unwrap();
+}
+
+#[tokio::test]
+async fn an_unbounded_response_header_block_is_refused_without_hanging() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let _ = read_request(&mut stream);
+        let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nX-Pad: ");
+        let chunk = vec![b'a'; 64 * 1024];
+        // Stop on the first write error: the client closed because the head exceeded its buffer.
+        for _ in 0..64 {
+            if stream.write_all(&chunk).is_err() {
+                return;
+            }
+        }
+        let _ = stream.write_all(b"\r\nContent-Length: 2\r\n\r\n{}");
+    });
+    let broker = Broker::new(vec![config(format!("http://{address}/h"), vec![address], true)]).unwrap();
+    let started = std::time::Instant::now();
+    let outcome = broker.call("crm.createTicket", &json!({})).await;
+    assert!(matches!(outcome, Err(aip_execution::integrations::Error::Transport(_))), "{outcome:?}");
+    assert!(started.elapsed() < Duration::from_secs(2));
+    server.join().unwrap();
+}
