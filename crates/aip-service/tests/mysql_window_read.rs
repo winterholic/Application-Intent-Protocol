@@ -3,6 +3,9 @@
 //! policy-visible rows, hidden rows never move a rank or a running value, and the `windowRows` probe fails the read whole.
 //! The PostgreSQL twin is `spikes/spike-v2-read/tests/window.rs`; both share `window_oracle`.
 //! Run with `-- --ignored` against a run-owned MySQL container (`scripts/mysql-live-fixture.sh`).
+// The oracle file is also compiled by the standalone spike-v2-read crate, whose default rustfmt style differs from
+// this workspace's rustfmt.toml; formatting it from both sides never converges, so only the spike's style owns it.
+#[rustfmt::skip]
 #[path = "../../../spikes/spike-v2-read/tests/window_oracle/mod.rs"]
 mod window_oracle;
 

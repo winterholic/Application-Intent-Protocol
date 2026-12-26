@@ -2,7 +2,7 @@
 //! The PostgreSQL test and the MySQL test both compare their live results with this independent Rust model,
 //! computed from the policy-visible rows only. Decimal math is exact (scaled i128, half away from zero).
 #![allow(dead_code)]
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 pub const DEF: &str = "
 resource Member { fields { id: Id } }
@@ -74,14 +74,22 @@ fn decimal(units: i128, scale: u32) -> String {
     let digits = format!("{digits:0>width$}", width = scale as usize + 1);
     let (whole, fraction) = digits.split_at(digits.len() - scale as usize);
     let body = if scale == 0 { whole.to_string() } else { format!("{whole}.{fraction}") };
-    if negative { format!("-{body}") } else { body }
+    if negative {
+        format!("-{body}")
+    } else {
+        body
+    }
 }
 
 /// Half away from zero, like PostgreSQL `round(numeric)` and MySQL `ROUND(decimal)`.
 fn div_round(numerator: i128, denominator: i128) -> i128 {
     let (n, d) = (numerator.abs(), denominator);
     let q = (2 * n + d) / (2 * d);
-    if numerator < 0 { -q } else { q }
+    if numerator < 0 {
+        -q
+    } else {
+        q
+    }
 }
 
 struct Spec {
@@ -132,7 +140,11 @@ fn ordered(spec: &Spec, a: &Trade, b: &Trade) -> std::cmp::Ordering {
             return o;
         }
     }
-    if spec.id_tiebreak { a.id.cmp(&b.id) } else { std::cmp::Ordering::Equal }
+    if spec.id_tiebreak {
+        a.id.cmp(&b.id)
+    } else {
+        std::cmp::Ordering::Equal
+    }
 }
 
 fn window_value(name: &str, all: &[&Trade], row: &Trade) -> Value {
@@ -154,7 +166,11 @@ fn window_value(name: &str, all: &[&Trade], row: &Trade) -> Value {
         "avg3" => {
             let frame = &part[position.saturating_sub(2)..=position];
             let prices: Vec<i128> = frame.iter().filter_map(|t| t.price.map(i128::from)).collect();
-            if prices.is_empty() { Value::Null } else { json!(decimal(div_round(prices.iter().sum::<i128>() * 10_000, prices.len() as i128), 6)) }
+            if prices.is_empty() {
+                Value::Null
+            } else {
+                json!(decimal(div_round(prices.iter().sum::<i128>() * 10_000, prices.len() as i128), 6))
+            }
         }
         "spread" => {
             let frame = &part[position.saturating_sub(1)..=position];
