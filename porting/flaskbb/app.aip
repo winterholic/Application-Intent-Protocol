@@ -23,6 +23,10 @@ predicate canReadPost(viewer: User?, targetPost: Post?) = targetPost != null and
 predicate canReviewReports(viewer: User?) = canUseAccount(viewer) and (viewer.primary_group.admin or viewer.primary_group.super_mod or viewer.primary_group.mod or exists UserGroup where user = viewer and (group.admin or group.super_mod or group.mod))
 predicate hasFirstPost(targetTopic: Topic, viewer: User?) = exists TopicFirstPost where topic = targetTopic and post.user = viewer and post.published
 predicate hasOtherEarlierMessage(targetMessage: Message) = exists Message where conversation = targetMessage.conversation and id != targetMessage.id and date_created <= targetMessage.date_created
+predicate canDeleteFirstPost(viewer: User?, targetTopic: Topic) = canUseAccount(viewer) and exists TopicFirstPost where topic = targetTopic and canDeletePost(viewer, post)
+// Delete guards recheck first-post metadata completeness: a Topic without its TopicFirstPost row cannot be routed to the right delete path.
+predicate firstPostMetadataReady(targetTopic: Topic) = exists TopicFirstPost where topic = targetTopic and post.topic = targetTopic
+predicate isDeleteFirstPost(targetPost: Post) = exists TopicFirstPost where topic = targetPost.topic and post = targetPost
 predicate isFirstPost(targetPost: Post) = exists TopicFirstPost where post = targetPost
 predicate hasNewerAuthoredPost(targetTopic: Topic, viewer: User?) = exists Post where topic = targetTopic and user = viewer and published and date_created > targetTopic.last_updated
 predicate userPurgeable(targetUser: User?) = targetUser != null and not (exists Post where user = targetUser) and not (exists Post where hidden_by = targetUser) and not (exists Topic where user = targetUser) and not (exists Topic where hidden_by = targetUser) and not (exists Forum where last_post_user = targetUser) and not (exists Report where reporter = targetUser) and not (exists Report where zapped_by = targetUser) and not (exists Conversation where user = targetUser) and not (exists Conversation where from_user = targetUser) and not (exists Conversation where to_user = targetUser) and not (exists Message where user = targetUser)
@@ -206,7 +210,7 @@ resource Forum {
     locked: Bool
     external: Url?
     show_moderators: Bool
-    last_post: Post?
+    last_post: Post? on delete set null
     last_post_user: User?
     last_post_title: Text(1..255)?
     last_post_username: Text(1..255)?
@@ -276,7 +280,7 @@ resource ForumModerator {
 resource Topic {
   fields {
     id: Uuid
-    last_post: Post?
+    last_post: Post? on delete set null
     forum: Forum
     title: Text(1..255)
     user: User?
@@ -366,9 +370,9 @@ resource Topic {
   }
   expose apply unhide { target id; bulk maxRows 1 }
   transition delete {
-    allow canUseAccount(actor) and (canDeleteTopic(actor, this) or (user = actor and not locked and (actor.primary_group.editpost or exists UserGroup where user = actor and group.editpost)))
+    allow firstPostMetadataReady(this) and canDeleteFirstPost(actor, this)
     from deleted = false
-    to deleted = true
+    delete
     update Forum when topicDeleteRecalculatesForum(this) and not topicDeleteKeepsForum(actor, this) where id = this.forum {
       last_post = latest Post candidate where topicDeleteCandidate(actor, this, candidate) order by candidate.date_created select candidate.id
       last_post_user = latest Post candidate where topicDeleteCandidate(actor, this, candidate) order by candidate.date_created select candidate.user
@@ -377,7 +381,7 @@ resource Topic {
       last_post_created = latest Post candidate where topicDeleteCandidate(actor, this, candidate) order by candidate.date_created select candidate.date_created
     }
   }
-  expose apply delete { target id; bulk maxRows 1 }
+  expose apply delete { target id; bulk maxRows 1; targetAccess allow }
   extension write moveToForum {
     input { topic: Topic.Id; destination: Forum.Id }
     output { moved: Bool }
@@ -401,7 +405,7 @@ resource Post {
   fields {
     id: Uuid
     source_order: PostOrder?
-    topic: Topic
+    topic: Topic on delete cascade
     forum: Forum
     user: User?
     username: Text(1..200)
@@ -475,15 +479,15 @@ resource Post {
   }
   expose apply unhide { target id; bulk maxRows 1 }
   transition delete {
-    allow canUseAccount(actor) and published and canDeletePost(actor, this) and (not isFirstPost(this) or topic.deleted) and postOrderKnownForForum(this)
+    allow canUseAccount(actor) and published and canDeletePost(actor, this) and firstPostMetadataReady(this.topic) and (not isFirstPost(this) or topic.deleted) and postOrderKnownForForum(this)
     from deleted = false
-    to deleted = true
+    delete
     update Forum when postIsForumLast(this) where id = this.forum {
-      last_post = latest Post candidate where candidate.forum = this.forum and candidate.published = true and candidate.hidden = false and candidate.deleted = false and not candidate.topic.deleted order by candidate.source_order.id select candidate.id
-      last_post_user = latest Post candidate where candidate.forum = this.forum and candidate.published = true and candidate.hidden = false and candidate.deleted = false and not candidate.topic.deleted order by candidate.source_order.id select candidate.user
-      last_post_title = latest Post candidate where candidate.forum = this.forum and candidate.published = true and candidate.hidden = false and candidate.deleted = false and not candidate.topic.deleted order by candidate.source_order.id select candidate.topic.title
-      last_post_username = latest Post candidate where candidate.forum = this.forum and candidate.published = true and candidate.hidden = false and candidate.deleted = false and not candidate.topic.deleted order by candidate.source_order.id select candidate.username
-      last_post_created = latest Post candidate where candidate.forum = this.forum and candidate.published = true and candidate.hidden = false and candidate.deleted = false and not candidate.topic.deleted order by candidate.source_order.id select candidate.date_created
+      last_post = latest Post candidate where candidate.id != this.id and candidate.forum = this.forum and candidate.published = true and candidate.hidden = false and candidate.deleted = false and not candidate.topic.deleted order by candidate.source_order.id select candidate.id
+      last_post_user = latest Post candidate where candidate.id != this.id and candidate.forum = this.forum and candidate.published = true and candidate.hidden = false and candidate.deleted = false and not candidate.topic.deleted order by candidate.source_order.id select candidate.user
+      last_post_title = latest Post candidate where candidate.id != this.id and candidate.forum = this.forum and candidate.published = true and candidate.hidden = false and candidate.deleted = false and not candidate.topic.deleted order by candidate.source_order.id select candidate.topic.title
+      last_post_username = latest Post candidate where candidate.id != this.id and candidate.forum = this.forum and candidate.published = true and candidate.hidden = false and candidate.deleted = false and not candidate.topic.deleted order by candidate.source_order.id select candidate.username
+      last_post_created = latest Post candidate where candidate.id != this.id and candidate.forum = this.forum and candidate.published = true and candidate.hidden = false and candidate.deleted = false and not candidate.topic.deleted order by candidate.source_order.id select candidate.date_created
     }
     update Topic when postIsTopicLast(this) and topicHasRemainingReply(this) where id = this.topic {
       last_post = latest Post candidate where topicLastCandidate(this, candidate) order by candidate.source_order.id select candidate.id otherwise this.topic.last_post
@@ -494,7 +498,7 @@ resource Post {
       last_updated = latest TopicFirstPost first where first.topic = this.topic order by first.id select first.post.date_created
     }
   }
-  expose apply delete { target id; bulk maxRows 1 }
+  expose apply delete { target id; bulk maxRows 1; targetAccess allow }
   expose read {
     select id, topic, user, username, content, date_created, date_modified, modified_by, hidden, hidden_at, hidden_by, version
     filter id.eq, topic.eq, user.eq, hidden.eq, content.contains, username.contains, modified_by.contains
@@ -509,7 +513,7 @@ resource Post {
 // verified original-ID manifest before any further native allocation is allowed.
 // No public read/create/patch operation can choose or rewrite this order.
 resource PostOrder {
-  fields { id: Id; post: Post }
+  fields { id: Id; post: Post on delete cascade }
   unique post
   rows read when canReadPost(actor, post)
 }
@@ -517,7 +521,7 @@ resource PostOrder {
 // Internal one-to-one relation keeps the source app's special first-post rules
 // without a cyclic Topic↔Post foreign key.
 resource TopicFirstPost {
-  fields { id: Id; topic: Topic; post: Post }
+  fields { id: Id; topic: Topic on delete cascade; post: Post on delete cascade }
   unique topic
   unique post
   rows read when canReadTopic(actor, topic)
@@ -556,7 +560,7 @@ resource ForumRead {
 }
 
 resource TopicRead {
-  fields { id: Id; user: User; topic: Topic; forum: Forum; last_read: Time }
+  fields { id: Id; user: User; topic: Topic on delete cascade; forum: Forum; last_read: Time }
   unique user, topic, forum
   rows read when user = actor
   expose create {
@@ -578,7 +582,7 @@ resource TopicRead {
 }
 
 resource TopicTracker {
-  fields { id: Id; user: User; topic: Topic; active: Bool }
+  fields { id: Id; user: User; topic: Topic on delete cascade; active: Bool }
   unique user, topic
   rows read when user = actor
   expose create {
@@ -598,7 +602,7 @@ resource TopicTracker {
 }
 
 resource Report {
-  fields { id: Id; reporter: User?; reported: Time?; post: Post?; zapped: Time?; zapped_by: User?; reason: Text? }
+  fields { id: Id; reporter: User?; reported: Time?; post: Post? on delete cascade; zapped: Time?; zapped_by: User?; reason: Text? }
   rows read when canReviewReports(actor) or (reporter = actor and reported = null)
   expose create {
     allow canUseAccount(actor) and reporter = actor and post != null and canReadPost(actor, post) and reported = null and zapped = null and zapped_by = null
@@ -853,4 +857,20 @@ operation job sendPasswordResetEmail {
   effect managed
   deadline 30s
   implementation "flaskbb_mail.send_password_reset_email"
+}
+
+// Narrow routing metadata for a delete request. Ordinary Post/Topic reads remain hidden;
+// the keyed native plan rechecks canDeletePost and pointer readiness on the server.
+operation read deletePostTarget {
+  input { postId: Post.Id }
+  output { topicId: Topic.Id; firstPost: Bool; forumId: Forum.Id? }
+  allow canDeletePost(actor, this) and firstPostMetadataReady(this.topic)
+  effect none
+  deadline 2s
+  native keyed Post {
+    key postId = id
+    path topicId = topic.id
+    predicate firstPost = isDeleteFirstPost
+    path forumId = topic.forum.id when firstPost
+  }
 }

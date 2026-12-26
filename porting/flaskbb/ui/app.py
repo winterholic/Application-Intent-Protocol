@@ -417,6 +417,24 @@ def create_app(config=None, sdk_factory=connect, sessions=None, flows=None):
         except AipError as error:
             reject_aip_error(error)
 
+    @app.post("/post/<post_id>/delete")
+    def delete_post(post_id):
+        identity = session_store.get(request.cookies.get("aip_session"))
+        if not identity:
+            abort(401)
+        require_csrf(identity)
+        client = aip_client()
+        try:
+            target = client.operation("deletePostTarget", {"postId": post_id})
+            topic_id = target["topicId"]
+            first_post = target["firstPost"]
+            forum_id = target["forumId"]
+            operation = {"apply": "Topic.delete" if first_post else "Post.delete", "target": {"ids": [topic_id if first_post else post_id]}}
+            destination = lambda: url_for("forum_view", forum_id=forum_id) if first_post else url_for("topic_view", topic_id=topic_id)
+            return submit_bundle(client, [operation], f"flaskbb-delete-post-{post_id}", destination)
+        except AipError as error:
+            reject_aip_error(error)
+
     @app.get("/topic/<topic_id>")
     def topic_view(topic_id):
         client = aip_client()

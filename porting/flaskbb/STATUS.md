@@ -1,5 +1,9 @@
 # FlaskBB 전체 포팅 상태
 
+## 2026-12-26 로컬 보존 라인(2026-11-07) 이식: 활성 모드·삭제 권한·물리 삭제·첫 포인터 복구
+
+보존 브랜치 `backup/local-main-20261107`의 FlaskBB 변경을 현재 main 기준으로 이식했다. 계정 활성 판정은 `canUseAccount`(raw true 또는 정확한 boolean `false`인 `activate_account` 설정)로 통일했고 UI는 그 Setting 한 행만 읽어 실패 시 거부한다. `canDeletePost`는 원본 CanDeletePost(전역 admin·super_mod, 실제 포럼 moderator+editpost, 접근 가능한 미잠금 소유자+editpost)에 맞췄고 Post.delete의 staging `published` 가드는 유지했다. 첫 포인터 전용 `TopicFirstPost` 복구 계획(`--first-posts-only`)과 allocator floor 검사, FaceReview 달력 오류 시각 거부, 릴리스 게이트 실패 영수증, 단계별 결과 게이트도 이식했다. 물리 삭제(`delete` 효과, `on delete` 정책, `targetAccess allow`)와 native keyed `deletePostTarget`은 엔진 문법이 필요해 별도 커밋이며 해당 문법이 main에 들어온 뒤에만 컴파일된다. 보존 라인의 Post.hide/unhide 포인터 구현과 그 시험은 PR #10·#13의 결과가 대체해 가져오지 않았다. 물리 삭제 커밋의 PG 시험은 엔진 브랜치 선행 커밋 위에서 45건 통과했고, native keyed 런타임 시험은 엔진 구현 전이라 미실행이다.
+
 ## 2026-12-26 forum topic pagination·테스트 바이너리 가드 이식 — 로컬 단위 검증
 
 중단됐던 로컬 작업(2026-11-01)에서 두 가지를 현재 main에 이식했다. (1) `/forum/<id>?page=N`이 원본 `paginate()`의 10건 기본 페이지 의미를 따라 AIP `Topic` read에 `limit=11`(다음 페이지 판정용)과 `(N-1)*10` offset을 전달하고 이전/다음 링크를 렌더링한다. 페이지가 1 미만이거나 정수가 아니면 400이고, `Topic` read 예산(offset 2000)을 넘는 페이지(202 이상)는 AIP 호출 없이 404이며, 마지막 페이지 뒤는 404다. 다른 list read의 offset paging은 계속 open이다. (2) 모든 `app.aip` 파싱 스위트가 `AIP_BINARY`를 필수로 요구한다(`tests/cli-env.mjs`). 오래된 `target/debug/aip`로 조용히 대체되지 않으며 worker-jobs-linux 잡 환경에 `AIP_BINARY`를 지정했다. 실DB와 원본 서버 E2E는 이번 이식에서 실행하지 않았다.
