@@ -10,3 +10,5 @@ Executed locally:
 - MySQL job regressions that build the broker pass (see the EXEC-09 evidence file).
 
 Not proven: refresh against a real DNS server or a real provider that rotates addresses; timing of the periodic task under load. The resolver is the system resolver in production and a fake in tests.
+
+Linux CI (GitHub Actions, dispatched on main at `acbfe11f`): `Linux worker jobs` run 51935305362, job `worker-jobs` conclusion success (it includes the new steps for `job_nested_module_pin`, `integrations_dns_refresh`, `job_effects_cli`, `provider_modules` with the Mailpit v1.31.6 service, and the Node and Python module unit tests); the run's separate `mysql-managed-workers` job belongs to another change and was still running when this was written. `Database contracts` run 51935308274 conclusion success, including the new step `mysql_effects_cli` against mysql:8.4. A `Verify` run on main (51936751407, `e626c30f`) failed in clippy for lints in files this work did not touch (`model_usage.rs`, `stream_effects.rs`, `spikes/spike-v6-transport/src/privacy.rs`); no failure points at the changes of this item.
