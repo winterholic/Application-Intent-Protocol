@@ -78,7 +78,7 @@
 | 52016944713 | Linux worker jobs | 2f94bcb9 | **success**(worker-jobs, mysql-managed-workers 모두. Infisical 단계 포함 통과) |
 | 52016933322 | Database contracts | 2f94bcb9 | failure: Node worker가 없는 job에서 `mysql_tenancy_http`의 job 시험이 FAILED(5f50ca68에서 시험을 Node가 있는 worker-jobs-linux 단계로 옮김) |
 | 52017859150 | Database contracts | 5f50ca68 | **success**(`mysql-and-mariadb-fences`, `postgres-runtime-role`) |
-| 52017856331 | Linux worker jobs | 5f50ca68 | worker-jobs **success**(신규 단계 "MySQL tenant-bound durable jobs, files and events with a real Node worker" success). mysql-managed-workers는 무관한 Docker 네트워킹 오류(`failed to set up container networking`, Redis 컨테이너, exit 125)로 failure 후 재실행 요청 |
+| 52017856331 | Linux worker jobs | 5f50ca68 | worker-jobs **success**(신규 단계 "MySQL tenant-bound durable jobs, files and events with a real Node worker" success). mysql-managed-workers는 무관한 Docker 네트워킹 오류(`failed to set up container networking`, Redis 컨테이너, exit 125)로 한 번 failure, 실패한 job만 재실행해 **success**. 전체 conclusion **success** |
 | 52016930329 | Verify | 2f94bcb9 | head-fast success, core failure: `product/tests/test_facereview_write_deployments.py`(다른 작업자의 b6bd22c7 가드)가 `mysql_compat_coexistence.rs`, `mysql_exec_contracts.rs`, `mysql_extension_abi.rs`, `mysql_ops09_resilience.rs`의 `enable_writes` 누락을 지적. 내 변경 파일이 아님 |
 
 - 내 변경과 무관한 실패: Infisical `test_runtime_init_refuses_encrypted_facts_with_bad_facts_error`, `test_runtime_serve_refuses_encrypted_facts_with_unavailable_error`는 다른 작업자의 SEC-09(암호화 `ENCRYPTION_CONFIG_REQUIRED`) 변경 이후의 기대 차이이며 main에서 이미 실패 중이다(내 SHA 이전 run 52011697767에서도 동일).
