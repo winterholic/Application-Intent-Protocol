@@ -258,5 +258,71 @@ class OperationStreamTests(unittest.TestCase):
             asyncio.run(run(url, server))
 
 
+class OperationStreamTerminalTests(unittest.TestCase):
+    def assert_unfinished(self, stream):
+        with self.assertRaises(AipError) as raised:
+            stream.result
+        self.assertEqual(raised.exception.code, "CLIENT.STREAM_UNFINISHED")
+
+    def test_late_frame_cannot_leave_successful_result(self):
+        server = Server([sse(done({"tokens": 0}, 0), chunk(1, "late"))])
+        with server.open() as url:
+            stream = connect(url, "tok", FP).stream("chat", {"prompt": "hi"})
+            with self.assertRaises(AipError) as raised:
+                list(stream)
+            self.assertEqual(raised.exception.code, "CLIENT.PROTOCOL_ERROR")
+            self.assert_unfinished(stream)
+
+    def test_short_framed_body_cannot_leave_successful_result(self):
+        terminal = done({"tokens": 0}, 0)
+        server = Server([(200, {"content-type": "text/event-stream",
+                                "content-length": len(terminal) + 10}, [terminal])])
+        with server.open() as url:
+            stream = connect(url, "tok", FP).stream("chat", {"prompt": "hi"})
+            with self.assertRaises(AipError) as raised:
+                list(stream)
+            self.assertEqual(raised.exception.code, "CLIENT.NETWORK_ERROR")
+            self.assert_unfinished(stream)
+
+    def test_cancel_after_done_before_eof_cannot_leave_successful_result(self):
+        server = Server([sse(chunk(1, "a"), done({"tokens": 1}, 1), "hold")])
+        with server.open() as url:
+            stream = connect(url, "tok", FP).stream("chat", {"prompt": "hi"})
+            self.assertEqual(next(stream), {"text": "a"})
+            timer = threading.Timer(0.2, stream.close)
+            timer.start()
+            started = time.monotonic()
+            try:
+                self.assertEqual(list(stream), [])
+                self.assertLess(time.monotonic() - started, 4)
+                self.assertTrue(server.disconnected.wait(5))
+                self.assert_unfinished(stream)
+            finally:
+                timer.cancel()
+                timer.join()
+
+    def test_boolean_done_chunk_count_is_not_a_number(self):
+        for parts in [[done({"tokens": 0}, False)],
+                      [chunk(1, "a"), done({"tokens": 1}, True)]]:
+            with self.subTest(parts=parts):
+                server = Server([sse(*parts)])
+                with server.open() as url:
+                    stream = connect(url, "tok", FP).stream("chat", {"prompt": "hi"})
+                    with self.assertRaises(AipError) as raised:
+                        list(stream)
+                    self.assertEqual(raised.exception.code, "CLIENT.PROTOCOL_ERROR")
+                    self.assert_unfinished(stream)
+
+    def test_valid_terminal_result_is_available_after_normal_eof(self):
+        for count in (0, 0.0):
+            with self.subTest(count=count):
+                server = Server([sse(done({"tokens": 0}, count))])
+                with server.open() as url:
+                    stream = connect(url, "tok", FP).stream("chat", {"prompt": "hi"})
+                    self.assert_unfinished(stream)
+                    self.assertEqual(list(stream), [])
+                    self.assertEqual(stream.result, {"tokens": 0})
+
+
 if __name__ == "__main__":
     unittest.main()
