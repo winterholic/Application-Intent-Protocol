@@ -170,7 +170,8 @@ impl Store {
                 &format!(
                     "WITH leased AS ( \
                        SELECT owner,count(*)::bigint AS n FROM {table} \
-                       WHERE state IN ('RUNNING','CANCEL_REQUESTED') AND lease_until>clock_timestamp() AND attempt_deadline>clock_timestamp() GROUP BY owner \
+                       WHERE state IN ('RUNNING','CANCEL_REQUESTED') AND lease_until>clock_timestamp() AND attempt_deadline>clock_timestamp() \
+                         AND lease_owner IS DISTINCT FROM '{}' GROUP BY owner \
                      ), candidate AS ( \
                        SELECT j.id FROM {table} j LEFT JOIN leased l ON l.owner=j.owner \
                        WHERE j.run_deadline>clock_timestamp() AND j.attempt<j.max_attempts \
@@ -184,7 +185,8 @@ impl Store {
                        lease_until=LEAST(j.run_deadline,clock_timestamp()+($2::bigint*interval '1 millisecond'),clock_timestamp()+(j.timeout_ms*interval '1 millisecond')) \
                      FROM candidate c WHERE j.id=c.id AND j.run_deadline>clock_timestamp() AND j.attempt<j.max_attempts \
                        AND ((j.state='QUEUED' AND j.next_run_at<=clock_timestamp()) OR (j.state='RUNNING' AND (j.lease_until<=clock_timestamp() OR j.attempt_deadline<=clock_timestamp()))) \
-                     RETURNING j.id,j.lease_epoch,j.lease_owner,j.owner,j.actor_id,j.grant_data,j.operation,j.contract_digest,j.deployment_digest,j.implementation_digest,j.input,j.attempt,j.run_deadline::text,j.trace_id"
+                     RETURNING j.id,j.lease_epoch,j.lease_owner,j.owner,j.actor_id,j.grant_data,j.operation,j.contract_digest,j.deployment_digest,j.implementation_digest,j.input,j.attempt,j.run_deadline::text,j.trace_id",
+                    crate::workflow::LEASE_OWNER
                 ),
                 &[&worker, &LEASE_MS, &operations, &levels],
             )
@@ -478,7 +480,7 @@ impl Store {
             .query_opt(
                 &format!(
                     "SELECT state,deployment_digest,COALESCE(result_expires_at>clock_timestamp(),false) AND jsonb_typeof(grant_data)='object' AND grant_data<>'{{}}'::jsonb, \
-                       timeout_ms,max_attempts,lease_epoch,result_expires_at::text \
+                       timeout_ms,max_attempts,lease_epoch,result_expires_at::text,implementation_digest \
                      FROM {table} WHERE id=$1 FOR UPDATE"
                 ),
                 &[&id],
@@ -487,7 +489,8 @@ impl Store {
         else {
             return Ok(Redrive::NotFound);
         };
-        if row.try_get::<_, String>(0)? != "FAILED" {
+        // A workflow has no worker attempt to repeat; its steps are separate jobs. Start a new run instead.
+        if row.try_get::<_, String>(0)? != "FAILED" || row.try_get::<_, String>(7)? == crate::workflow::IMPLEMENTATION {
             return Ok(Redrive::NotFailed);
         }
         if !row.try_get::<_, bool>(2)? {

@@ -131,15 +131,31 @@ fn rejected(edit: impl Fn(&str) -> String) -> String {
 #[test]
 fn malformed_workflows_are_refused_with_a_reason() {
     let cases: Vec<(&str, Box<dyn Fn(&str) -> String>, &str)> = vec![
-        ("forward or unknown dependency (also rules out cycles)", Box::new(|s| s.replace("after fetch\n      operation mergePages", "after approval\n      operation mergePages")), "after"),
+        (
+            "forward or unknown dependency (also rules out cycles)",
+            Box::new(|s| s.replace("after fetch\n      operation mergePages", "after approval\n      operation mergePages")),
+            "after",
+        ),
         ("unknown operation", Box::new(|s| s.replace("operation mergePages\n      with", "operation nowhere\n      with")), "nowhere"),
-        ("step must not be the workflow itself", Box::new(|s| s.replace("operation mergePages\n      with", "operation ingest\n      with")), "ingest"),
+        (
+            "step must not be the workflow itself",
+            Box::new(|s| s.replace("operation mergePages\n      with", "operation ingest\n      with")),
+            "ingest",
+        ),
         ("child input left unfilled", Box::new(|s| s.replace("with { url: url; tag: input.tag }", "with { url: url }")), "tag"),
-        ("child input that does not exist", Box::new(|s| s.replace("with { url: url; tag: input.tag }", "with { url: url; tag: input.tag; extra: 1 }")), "extra"),
+        (
+            "child input that does not exist",
+            Box::new(|s| s.replace("with { url: url; tag: input.tag }", "with { url: url; tag: input.tag; extra: 1 }")),
+            "extra",
+        ),
         ("type mismatch", Box::new(|s| s.replace("tag: input.tag }", "tag: 7 }")), "Int"),
         ("each over a non-list", Box::new(|s| s.replace("each input.urls as url", "each input.tag as url")), "List"),
         ("each parallelism above the ceiling", Box::new(|s| s.replace("as url max 4", "as url max 17")), "max"),
-        ("reading a step that is not an ancestor", Box::new(|s| s.replace("with { lengths: fetch.length }", "with { lengths: approval.approved }")), "approval"),
+        (
+            "reading a step that is not an ancestor",
+            Box::new(|s| s.replace("with { lengths: fetch.length }", "with { lengths: approval.approved }")),
+            "approval",
+        ),
         ("unknown field of a step", Box::new(|s| s.replace("fetch.length", "fetch.nothing")), "nothing"),
         ("result must cover every output", Box::new(|s| s.replace("; approved: approval.approved }", " }")), "approved"),
         ("result of a wrong type", Box::new(|s| s.replace("total: merge.total;", "total: approval.approved;")), "Bool"),
@@ -148,11 +164,23 @@ fn malformed_workflows_are_refused_with_a_reason() {
         ("expire above seven days", Box::new(|s| s.replace("expire 3 days", "expire 8 days")), "expire"),
         ("unknown failure policy", Box::new(|s| s.replace("failure collect", "failure ignore")), "ignore"),
         ("duplicate step name", Box::new(|s| s.replace("step merge {", "step fetch {")), "fetch"),
-        ("workflow with an implementation", Box::new(|s| s.replace("effect none\n  workflow", "effect none\n  implementation \"x.y\"\n  workflow")), "implementation"),
+        (
+            "workflow with an implementation",
+            Box::new(|s| s.replace("effect none\n  workflow", "effect none\n  implementation \"x.y\"\n  workflow")),
+            "implementation",
+        ),
         ("workflow with a deadline", Box::new(|s| s.replace("effect none\n  workflow", "effect none\n  deadline 5s\n  workflow")), "deadline"),
         ("payload colliding with the input namespace", Box::new(|s| s.replace("payload { approved: Bool }", "payload { tag: Text }")), "tag"),
         ("unknown priority level", Box::new(|s| s.replace("priority high", "priority urgent")), "urgent"),
-        ("step operation that is itself a workflow", Box::new(|s| format!("{s}\noperation job outer {{ input {{ tag: Text(1..20) }} output {{ total: Int }} allow actor != null effect none workflow {{ step only {{ operation ingest }} result {{ total: only.total }} }} }}")), "ingest"),
+        (
+            "step operation that is itself a workflow",
+            Box::new(|s| {
+                format!(
+                    "{s}\noperation job outer {{ input {{ tag: Text(1..20) }} output {{ total: Int }} allow actor != null effect none workflow {{ step only {{ operation ingest }} result {{ total: only.total }} }} }}"
+                )
+            }),
+            "ingest",
+        ),
     ];
     for (label, edit, needle) in cases {
         let reason = rejected(edit);

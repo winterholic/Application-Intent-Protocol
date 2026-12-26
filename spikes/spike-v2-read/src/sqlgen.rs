@@ -1092,6 +1092,13 @@ fn create_ddl_in_mode(namespace: &str, facts: &Value, legacy_shared_id: bool) ->
             let messages = aip_execution::messages::ddl(namespace).map_err(|_| "message schema")?;
             out.extend(messages.split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned));
         }
+        let has_workflows = facts["operations"]
+            .as_object()
+            .is_some_and(|operations| operations.values().any(|operation| operation.get("workflow").is_some_and(|w| !w.is_null())));
+        if has_workflows {
+            let workflows = aip_execution::workflow::ddl(namespace).map_err(|_| "workflow schema")?;
+            out.extend(workflows.split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned));
+        }
         out.push(format!("CREATE TABLE {namespace}.aip_effects (run_id uuid NOT NULL REFERENCES {namespace}.aip_jobs(id), effect_key text NOT NULL, request_digest text NOT NULL, state text NOT NULL CHECK(state IN ('PENDING','SUCCEEDED','UNKNOWN','FAILED')), result jsonb, PRIMARY KEY(run_id,effect_key))"));
     }
     Ok(out)

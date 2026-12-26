@@ -240,7 +240,7 @@ aip service privacy --config service.json purge
 |---|---|---|
 | `aip_db_pool_operations_total` | `phase`, `result` | PostgreSQL 풀 획득/반환 결과 누적 수. 획득: ok/timeout/closed/connect/cancelled; 반환: ok/closed/reset/cancelled/discarded. 취소는 시작된 비동기 작업이 끝나기 전에 drop된 경우. |
 | `aip_mysql_pool_acquisitions_total` | `kind`, `result` | MySQL driver의 connection checkout/transaction start 누적 수: ok/timeout/error/cancelled. |
-| `aip_job_supervisor_waits_total` | `backend`, `lane`, `outcome` | 로컬 durable supervisor 대기 결과 누적 수. backend: postgres/mysql(MySQL·MariaDB 계열), lane: claim/schedule/outbox/message/cleanup, outcome: completed/error/timeout/cancelled. 고정 40개 series. |
+| `aip_job_supervisor_waits_total` | `backend`, `lane`, `outcome` | 로컬 durable supervisor 대기 결과 누적 수. backend: postgres/mysql(MySQL·MariaDB 계열), lane: claim/schedule/outbox/message/cleanup/workflow, outcome: completed/error/timeout/cancelled. 고정 48개 series. workflow lane은 정의에 workflow가 있을 때만 돈다. |
 | `aip_job_settlement_events_total` | `backend`, `event` | 로컬 job 정산 시도 및 중단 이벤트 누적 수. confirmed/precommit_error/ack_unknown/lease_lost/abandoned_unknown/abandoned_other, 고정 12개 series. |
 | `aip_request_log_dropped_total` | 없음 | bounded request log queue가 full/closed여서 버린 로그 누적 수. 로그 writer의 batch 집계 초기화와 독립. |
 | `aip_requests_total` | `route`, `status`, `code` | 끝난 요청 수. `route`는 고정 이름(`read`, `apply`, `jobs` 등, 그 밖은 `other`), `code`는 실패 응답의 AIP 오류 코드 |

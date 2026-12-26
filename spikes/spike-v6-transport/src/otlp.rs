@@ -1076,7 +1076,7 @@ mod tests {
         }
         assert_eq!(metrics[3]["name"], "aip_job_supervisor_waits_total");
         let maintenance_points = metrics[3]["sum"]["dataPoints"].as_array().unwrap();
-        assert_eq!(maintenance_points.len(), 40);
+        assert_eq!(maintenance_points.len(), 48);
         for (point, ((backend, lane, outcome), count)) in maintenance_points.iter().zip(&snap.maintenance_outcomes) {
             assert_eq!(point["attributes"][0]["value"]["stringValue"], backend.as_str());
             assert_eq!(point["attributes"][1]["value"]["stringValue"], lane.as_str());

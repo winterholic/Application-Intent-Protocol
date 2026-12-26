@@ -906,7 +906,8 @@ impl ReadExtensions {
             .as_object()
             .into_iter()
             .flatten()
-            .filter(|(_, operation)| operation["nativePlan"]["kind"] != "keyed")
+            // A workflow runs no code of its own; each of its steps is a job with an implementation that is checked here.
+            .filter(|(_, operation)| operation["nativePlan"]["kind"] != "keyed" && operation.get("workflow").is_none_or(Value::is_null))
             .map(|(name, operation)| (name.as_str(), operation));
         for (name, ext) in resource_extensions.chain(operations) {
             let read = (ext["kind"] == "read" && ext["effect"] == "none")

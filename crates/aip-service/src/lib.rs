@@ -1562,6 +1562,10 @@ fn worker_extensions(facts: &Value) -> Vec<Value> {
     resource_extensions
         .chain(operations)
         .filter_map(|(name, extension)| {
+            // A workflow has no worker code; its steps list their own implementations.
+            if extension.get("workflow").is_some_and(|workflow| !workflow.is_null()) {
+                return None;
+            }
             let implementation = extension["implementation"].as_str()?;
             Some(json!({"name": name, "kind": extension["kind"], "implementation": implementation}))
         })

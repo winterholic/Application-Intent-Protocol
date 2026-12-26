@@ -59,12 +59,13 @@ fn pool_counts() -> Vec<((String, String), u64)> {
 }
 
 const MAINTENANCE_BACKENDS: [(MaintenanceBackend, &str); 2] = [(MaintenanceBackend::Postgres, "postgres"), (MaintenanceBackend::Mysql, "mysql")];
-const MAINTENANCE_LANES: [(MaintenanceLane, &str); 5] = [
+const MAINTENANCE_LANES: [(MaintenanceLane, &str); 6] = [
     (MaintenanceLane::Claim, "claim"),
     (MaintenanceLane::Schedule, "schedule"),
     (MaintenanceLane::Outbox, "outbox"),
     (MaintenanceLane::Message, "message"),
     (MaintenanceLane::Cleanup, "cleanup"),
+    (MaintenanceLane::Workflow, "workflow"),
 ];
 const MAINTENANCE_OUTCOMES: [(MaintenanceOutcome, &str); 4] = [
     (MaintenanceOutcome::Completed, "completed"),

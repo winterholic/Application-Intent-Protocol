@@ -248,7 +248,7 @@ fn declares_notify_topic(facts: &Value, topic: &str) -> bool {
 }
 
 /// Prefixes of the keys below. User-submitted jobs may not use them.
-pub const RESERVED_KEY_PREFIXES: [&str; 4] = ["outbox:", "schedule:", "webhook:", "message:"];
+pub const RESERVED_KEY_PREFIXES: [&str; 5] = ["outbox:", "schedule:", "webhook:", "message:", "wf:"];
 
 /// The job key for one managed message; a redelivery after a crash converges on the same job.
 /// A legacy retry can change the delivery counter but not message identity or payload.

@@ -307,11 +307,13 @@ impl MysqlJobStore {
                 format!(
                     "SELECT j.id FROM {table} j LEFT JOIN ( \
                        SELECT owner, COUNT(*) AS n FROM {table} \
-                       WHERE state IN ('RUNNING', 'CANCEL_REQUESTED') AND lease_until > UTC_TIMESTAMP(6) AND attempt_deadline > UTC_TIMESTAMP(6) GROUP BY owner \
+                       WHERE state IN ('RUNNING', 'CANCEL_REQUESTED') AND lease_until > UTC_TIMESTAMP(6) AND attempt_deadline > UTC_TIMESTAMP(6) \
+                         AND (lease_owner IS NULL OR CAST(lease_owner AS BINARY) <> CAST('{marker}' AS BINARY)) GROUP BY owner \
                      ) l ON l.owner = j.owner \
                      WHERE j.run_deadline > UTC_TIMESTAMP(6) AND j.attempt < j.max_attempts \
                        AND ((j.state = 'QUEUED' AND CAST(j.state AS BINARY) = 'QUEUED' AND j.next_run_at <= UTC_TIMESTAMP(6)) OR (j.state = 'RUNNING' AND CAST(j.state AS BINARY) = 'RUNNING' AND (j.lease_until <= UTC_TIMESTAMP(6) OR j.attempt_deadline <= UTC_TIMESTAMP(6)))) \
-                     ORDER BY {level}COALESCE(l.n, 0), j.next_run_at, j.created_at, j.id LIMIT 8"
+                     ORDER BY {level}COALESCE(l.n, 0), j.next_run_at, j.created_at, j.id LIMIT 8",
+                    marker = aip_execution::workflow::LEASE_OWNER
                 ),
                 params,
             )
@@ -685,7 +687,7 @@ impl MysqlJobStore {
             let row: Option<Row> = tx
                 .exec_first(
                     format!(
-                        "SELECT state, deployment_digest, COALESCE((result_expires_at > UTC_TIMESTAMP(6) AND JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) > 0),false), timeout_ms, max_attempts \
+                        "SELECT state, deployment_digest, COALESCE((result_expires_at > UTC_TIMESTAMP(6) AND JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) > 0),false), timeout_ms, max_attempts, implementation_digest \
                          FROM {table} WHERE id = ? FOR UPDATE"
                     ),
                     (id.as_str(),),
@@ -695,7 +697,8 @@ impl MysqlJobStore {
             let Some(row) = row else { return Ok(Redrive::NotFound) };
             let state =
                 text(row.as_ref(0)).filter(|state| STATES.contains(&state.as_str())).ok_or_else(|| Error::Database("invalid redrive state".into()))?;
-            if state != "FAILED" {
+            // A workflow has no worker attempt to repeat; its steps are separate jobs. Start a new run instead.
+            if state != "FAILED" || text(row.as_ref(5)).as_deref() == Some(aip_execution::workflow::IMPLEMENTATION) {
                 return Ok(Redrive::NotFailed);
             }
             match int(row.as_ref(2)) {

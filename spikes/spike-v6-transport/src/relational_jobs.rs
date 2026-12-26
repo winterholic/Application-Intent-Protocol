@@ -79,6 +79,38 @@ pub fn extension_file_digests(dir: &std::path::Path) -> Result<Vec<Value>, &'sta
     Ok(files.into_iter().map(|(name, content)| serde_json::json!([name, spike_v1_fixture::digest(&serde_json::json!(content))])).collect())
 }
 
+/// The parent's output obeys its declared contract like any job output. A value that does not is a failure, never delivered.
+pub fn checked_workflow_finish(
+    facts: &Value,
+    wire: spike_v2_read::id_wire::IdWire,
+    operation: &str,
+    finish: aip_execution::workflow::Finish,
+) -> aip_execution::workflow::Finish {
+    let aip_execution::workflow::Finish::Succeeded(output) = &finish else { return finish };
+    if serde_json::to_vec(output).map_or(true, |bytes| bytes.len() > 1 << 20) {
+        return aip_execution::workflow::Finish::Failed("WIRE.OUTPUT_TOO_LARGE".into());
+    }
+    match spike_v4_worker::validate_output_record(facts, &facts["operations"][operation]["output"], output, wire) {
+        Ok(()) => finish,
+        Err(_) => aip_execution::workflow::Finish::Failed("WIRE.OUTPUT_INVALID".into()),
+    }
+}
+
+/// Declared `priority` per worker-run operation: low 0, normal 1 (the default, so it is not listed), high 2.
+pub fn claim_priorities(facts: &Value) -> Vec<(String, i32)> {
+    let mut levels = vec![];
+    if let Some(operations) = facts["operations"].as_object() {
+        for (name, operation) in operations {
+            match operation["priority"].as_str() {
+                Some("low") => levels.push((name.clone(), 0)),
+                Some("high") => levels.push((name.clone(), 2)),
+                _ => {}
+            }
+        }
+    }
+    levels
+}
+
 #[cfg(test)]
 mod extension_bundle_tests {
     use super::*;
@@ -673,6 +705,8 @@ pub enum MaintenanceLane {
     Outbox,
     Message,
     Cleanup,
+    /// Advances managed workflow instances (job DAG, fan-out/fan-in, signal waits).
+    Workflow,
 }
 
 /// Settlement events are local observations, not new business outcomes.
@@ -809,7 +843,7 @@ mod maintenance_tests {
         assert!(task.await.unwrap_err().is_cancelled());
 
         let after = crate::metrics::snapshot();
-        assert_eq!(after.maintenance_outcomes.len(), 40);
+        assert_eq!(after.maintenance_outcomes.len(), 48);
         let mut compared = 0;
         for ((labels, old), (next_labels, new)) in before.maintenance_outcomes.iter().zip(&after.maintenance_outcomes) {
             assert_eq!(labels, next_labels);

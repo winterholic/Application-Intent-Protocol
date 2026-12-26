@@ -379,7 +379,19 @@ pub fn plan_operation_authorization_in(
     caller: &Caller,
     wire: crate::id_wire::IdWire,
 ) -> Result<Plan, Reject> {
-    let operation = &facts["operations"][name];
+    plan_operation_authorization_for(dialect, facts, &facts["operations"][name], input, caller, wire)
+}
+
+/// Same plan for an operation-shaped object that is not a registered operation. A workflow's signal contract (`signal.input`
+/// plus `signal.allow`) has this shape: its input is the workflow input merged with the signal payload.
+pub fn plan_operation_authorization_for(
+    dialect: Dialect,
+    facts: &Value,
+    operation: &Value,
+    input: &Value,
+    caller: &Caller,
+    wire: crate::id_wire::IdWire,
+) -> Result<Plan, Reject> {
     let declared = operation["input"].as_array().ok_or(Reject { code: "WIRE.NOT_EXPOSED", msg: "operation 계약 없음".into() })?;
     let given = input.as_object().ok_or(Reject { code: "WIRE.BAD_VALUE", msg: "operation 입력은 객체".into() })?;
     let mut cx = Ctx::new(facts, caller.actor_id, &caller.now).with_dialect(dialect);
@@ -398,6 +410,11 @@ pub fn plan_operation_authorization_in(
             return Err(internal("duplicate operation input descriptor".into()));
         }
         let value = given.get(name).ok_or(Reject { code: "WIRE.BAD_VALUE", msg: "operation 입력 누락".into() })?;
+        // A list is validated by the job's own input check. `allow` cannot read it (the compiler keeps it out of scope), so it
+        // never becomes a SQL parameter.
+        if ty.starts_with("List<") || ty.starts_with("Record<") {
+            continue;
+        }
         crate::scalar::validate_range(field, value, "WIRE.BAD_VALUE")?;
         let bound = if value.is_null() && ty.ends_with('?') {
             "NULL".to_string()

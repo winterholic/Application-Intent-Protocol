@@ -25,6 +25,8 @@ pub mod mysql_messages;
 #[cfg(feature = "mysql")]
 pub mod mysql_outbox;
 #[cfg(feature = "mysql")]
+pub mod mysql_workflows;
+#[cfg(feature = "mysql")]
 pub mod mysql_write;
 mod physical_domain;
 pub mod verify;
@@ -40,7 +42,18 @@ const VERSION: i32 = 1;
 const CATALOG: &str = include_str!("../../../prototype/src/schema_catalog.sql");
 const META: &str = "aip_migrate_meta";
 const JOURNAL: &str = "aip_migrate_journal";
-const EXECUTION_TABLES: &[&str] = &["aip_jobs", "aip_files", "aip_events", "aip_event_streams", "aip_event_keys", "aip_effects", "aip_messages"];
+const EXECUTION_TABLES: &[&str] = &[
+    "aip_jobs",
+    "aip_files",
+    "aip_events",
+    "aip_event_streams",
+    "aip_event_keys",
+    "aip_effects",
+    "aip_messages",
+    "aip_workflows",
+    "aip_workflow_steps",
+    "aip_workflow_signals",
+];
 static NEXT_SHADOW: AtomicU64 = AtomicU64::new(0);
 
 fn err(code: &str, message: &str) -> Value {

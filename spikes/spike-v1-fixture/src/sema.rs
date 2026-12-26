@@ -3474,7 +3474,9 @@ impl<'a> Ctx<'a> {
                 {
                     self.d(
                         "DEF.UNKNOWN_SYMBOL",
-                        format!("managed jobs 대상 operation `{name}`이 없거나 read/job이 아니거나 workflow임(workflow는 ctx.jobs.run으로 부를 수 없음)"),
+                        format!(
+                            "managed jobs 대상 operation `{name}`이 없거나 read/job이 아니거나 workflow임(workflow는 ctx.jobs.run으로 부를 수 없음)"
+                        ),
                         operation.span,
                     );
                 }
@@ -3551,7 +3553,9 @@ impl<'a> Ctx<'a> {
                         }
                         after.push(dependency.clone());
                     }
-                    None => self.d("DEF.UNKNOWN_SYMBOL", format!("step `{}`의 after `{dependency}`는 앞서 선언한 step이어야 함", step.name), *dep_span),
+                    None => {
+                        self.d("DEF.UNKNOWN_SYMBOL", format!("step `{}`의 after `{dependency}`는 앞서 선언한 step이어야 함", step.name), *dep_span)
+                    }
                 }
             }
             let mut fan = None;
@@ -3593,7 +3597,11 @@ impl<'a> Ctx<'a> {
                     let target = self.spec.operations.iter().find(|candidate| &candidate.name == target_name);
                     match target {
                         Some(target) if target.kind == "job" && target.workflow.is_none() && target.name != operation.name => {}
-                        Some(_) => self.d("DEF.UNSUPPORTED", format!("step `{}`의 operation `{target_name}`는 workflow가 아닌 다른 job이어야 함", step.name), *target_span),
+                        Some(_) => self.d(
+                            "DEF.UNSUPPORTED",
+                            format!("step `{}`의 operation `{target_name}`는 workflow가 아닌 다른 job이어야 함", step.name),
+                            *target_span,
+                        ),
                         None => self.d("DEF.UNKNOWN_SYMBOL", format!("step `{}`의 operation `{target_name}` 없음", step.name), *target_span),
                     }
                     let child_inputs = self.operation_types(target_name, false).unwrap_or_default();
@@ -3601,7 +3609,11 @@ impl<'a> Ctx<'a> {
                     let mut bound = serde_json::Map::new();
                     for (field, binding) in &step.with {
                         let Some((_, want)) = child_inputs.iter().find(|(name, _)| name == field) else {
-                            self.d("DEF.UNKNOWN_SYMBOL", format!("step `{}`: operation `{target_name}`에 입력 `{field}`가 없음", step.name), binding.span());
+                            self.d(
+                                "DEF.UNKNOWN_SYMBOL",
+                                format!("step `{}`: operation `{target_name}`에 입력 `{field}`가 없음", step.name),
+                                binding.span(),
+                            );
                             continue;
                         };
                         let want = want.clone();
@@ -3618,7 +3630,11 @@ impl<'a> Ctx<'a> {
                     }
                     for (field, _) in &child_inputs {
                         if !step.with.iter().any(|(name, _)| name == field) {
-                            self.d("DEF.MISSING_ITEM", format!("step `{}`: operation `{target_name}`의 입력 `{field}`를 with에서 채워야 함", step.name), at);
+                            self.d(
+                                "DEF.MISSING_ITEM",
+                                format!("step `{}`: operation `{target_name}`의 입력 `{field}`를 with에서 채워야 함", step.name),
+                                at,
+                            );
                         }
                     }
                     step_json["operation"] = json!(target_name);
@@ -3660,7 +3676,11 @@ impl<'a> Ctx<'a> {
                             compiled
                         }
                         None => {
-                            self.d("DEF.MISSING_ITEM", format!("wait step `{}`에 signer allow 정책 필요(없으면 누구도 신호를 보낼 수 없음)", step.name), at);
+                            self.d(
+                                "DEF.MISSING_ITEM",
+                                format!("wait step `{}`에 signer allow 정책 필요(없으면 누구도 신호를 보낼 수 없음)", step.name),
+                                at,
+                            );
                             None
                         }
                     };
@@ -3696,7 +3716,11 @@ impl<'a> Ctx<'a> {
             let want = want.clone();
             if let Some((fact, got)) = self.workflow_binding(binding, &input_types, &all_steps, &infos, None, "result") {
                 if !workflow_compatible(&got, &want) {
-                    self.d("DEF.TYPE_MISMATCH", format!("workflow result `{field}`: {}를 {}에 넣을 수 없음", got.show(), want.show()), binding.span());
+                    self.d(
+                        "DEF.TYPE_MISMATCH",
+                        format!("workflow result `{field}`: {}를 {}에 넣을 수 없음", got.show(), want.show()),
+                        binding.span(),
+                    );
                 }
                 result.insert(field.clone(), fact);
             }
@@ -3760,7 +3784,11 @@ impl<'a> Ctx<'a> {
                             Ty::Int => "Int",
                             Ty::Bool => "Bool",
                             _ => {
-                                self.d("DEF.TYPE_MISMATCH", format!("`{owner}`: fan-out 결과 `{step}.{field}`는 Text·Int·Bool 필드만 목록으로 모을 수 있음"), *at);
+                                self.d(
+                                    "DEF.TYPE_MISMATCH",
+                                    format!("`{owner}`: fan-out 결과 `{step}.{field}`는 Text·Int·Bool 필드만 목록으로 모을 수 있음"),
+                                    *at,
+                                );
                                 return None;
                             }
                         };
@@ -3779,7 +3807,11 @@ impl<'a> Ctx<'a> {
                     }
                 }
                 _ => {
-                    self.d("DEF.UNKNOWN_SYMBOL", format!("`{owner}`: 값 출처 `{}`는 input.x, step.field, each 변수 또는 리터럴이어야 함", path.join(".")), *at);
+                    self.d(
+                        "DEF.UNKNOWN_SYMBOL",
+                        format!("`{owner}`: 값 출처 `{}`는 input.x, step.field, each 변수 또는 리터럴이어야 함", path.join(".")),
+                        *at,
+                    );
                     None
                 }
             },

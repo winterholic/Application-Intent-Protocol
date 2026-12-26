@@ -1284,17 +1284,8 @@ impl Parser {
     }
 
     fn workflow_step(&mut self, name: String, span: Span) -> R<WorkflowStep> {
-        let mut step = WorkflowStep {
-            name,
-            after: vec![],
-            operation: None,
-            each: None,
-            with: vec![],
-            wait: None,
-            payload: vec![],
-            allow: None,
-            span,
-        };
+        let mut step =
+            WorkflowStep { name, after: vec![], operation: None, each: None, with: vec![], wait: None, payload: vec![], allow: None, span };
         let mut seen = BTreeSet::new();
         self.expect_sym("{")?;
         loop {

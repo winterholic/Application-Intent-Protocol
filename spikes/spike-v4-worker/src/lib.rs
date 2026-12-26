@@ -730,6 +730,16 @@ pub fn validate_job(facts: &Value, name: &str, input: &Value, wire: IdWire) -> R
     check_read_record(facts, &job["input"], input, "입력", wire)
 }
 
+/// Checks a record against a declared field list (an operation input, or a workflow signal payload) with the same rules as a job input.
+pub fn validate_record(facts: &Value, decl: &Value, value: &Value, wire: IdWire) -> Result<(), Reject> {
+    check_read_record(facts, decl, value, "입력", wire)
+}
+
+/// Checks a finished value against a declared output field list.
+pub fn validate_output_record(facts: &Value, decl: &Value, value: &Value, wire: IdWire) -> Result<(), Reject> {
+    check_read_record(facts, decl, value, "출력", wire)
+}
+
 pub async fn invoke_job(
     worker: &mut Worker,
     facts: &Value,

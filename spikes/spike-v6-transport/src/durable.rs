@@ -9,6 +9,8 @@ use spike_v2_read::{
 use std::{sync::Arc, time::Duration};
 use tokio_postgres::{types::ToSql, Client, GenericClient};
 
+mod workflows;
+
 type Result<T> = std::result::Result<T, &'static str>;
 /// Schedules are evaluated at least this often; replays of an already enqueued slot are cheap.
 const SCHEDULE_TICK: Duration = Duration::from_secs(5);
@@ -521,6 +523,36 @@ async fn submit(
     }
     // The trace of the request that enqueues, and that request's span, so the run's span can be its child.
     let trace_id = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate).job_value();
+    if let Some(spec) = workflows::spec_of(facts, name) {
+        // A workflow has no attempt to delay or retry; its steps carry their own policy.
+        if delay != 0 {
+            return Err("WIRE.BAD_VALUE");
+        }
+        return aip_execution::workflow::Store::new(s)
+            .map_err(store_error)?
+            .start(
+                db,
+                NewRun {
+                    owner,
+                    actor: grant.actor_id,
+                    grant: serde_json::to_value(grant).map_err(db_error)?,
+                    operation: name.into(),
+                    contract,
+                    deployment: deployment.clone(),
+                    implementation: aip_execution::workflow::IMPLEMENTATION.into(),
+                    input: input.clone(),
+                    key: key.into(),
+                    timeout_ms: spec.expire_ms,
+                    max_attempts: 1,
+                    ttl_ms: 86_400_000,
+                    delay_ms: 0,
+                    trace_id: Some(trace_id),
+                },
+                &spec,
+            )
+            .await
+            .map_err(store_error);
+    }
     Store::new(s)
         .map_err(store_error)?
         .enqueue(
@@ -1026,10 +1058,15 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
                         }
                         crate::relational_jobs::project_unsettled_run(&mut run, path == "/jobs/cancel");
                     }
+                    if path == "/jobs/cancel" && workflows::declared(facts) {
+                        // A cancelled workflow stops its children at the next look, not after the idle sleep.
+                        aip_execution::workflow::Store::new(s).map_err(store_error)?.wake(&tx, &run.id).await.map_err(store_error)?;
+                    }
                     run.output = None;
                     json!({"ok":true,"run":run})
                 }
             }
+            "/jobs/signal" => workflows::signal(&tx, rt, facts, wire, s, grant, body).await?,
             "/files/put" => {
                 if !rt.enable_file_uploads {
                     return Err("WIRE.NOT_EXPOSED");
@@ -1125,6 +1162,8 @@ struct Sweep<'a> {
     handled_topics: &'a [String],
     /// Event expiry reads the whole events table, so it runs on a slower cadence than the rest of the sweep.
     events: bool,
+    /// The definition declares workflows, so their tables exist.
+    workflows: bool,
 }
 
 async fn collect_expired(db: &mut Client, s: &str, sweep: &Sweep<'_>) -> Result<()> {
@@ -1141,6 +1180,9 @@ async fn collect_expired(db: &mut Client, s: &str, sweep: &Sweep<'_>) -> Result<
         return Ok(());
     }
     Store::new(s).map_err(store_error)?.expire_payloads(&tx).await.map_err(store_error)?;
+    if sweep.workflows {
+        aip_execution::workflow::Store::new(s).map_err(store_error)?.expire_payloads(&tx).await.map_err(store_error)?;
+    }
     // A concurrent redrive may hold the job row while the collector still
     // sees its previously committed, expired result window. Do not redact
     // effect receipts without owning the same job fence as redrive/dispatch.
@@ -1303,7 +1345,13 @@ async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: 
             let result = observed_maintenance(MaintenanceBackend::Postgres, MaintenanceLane::Cleanup, async {
                 let mut db = connect(&rt).await?;
                 let s = schema(&rt)?;
-                let sweep = Sweep { messages: cleanup_messages, retention: rt.infrastructure.retention, handled_topics: &handled_topics, events };
+                let sweep = Sweep {
+                    messages: cleanup_messages,
+                    retention: rt.infrastructure.retention,
+                    handled_topics: &handled_topics,
+                    events,
+                    workflows: workflows::declared(&facts),
+                };
                 collect_expired(&mut db, s, &sweep).await?;
                 let _ = db.release().await;
                 Ok(())
@@ -1318,7 +1366,19 @@ async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: 
             }
         }
     };
-    tokio::join!(schedules, outbox, messages, cleanup);
+    let workflow = async {
+        loop {
+            if workflows::declared(&facts) {
+                if let Err(code) =
+                    observed_maintenance(MaintenanceBackend::Postgres, MaintenanceLane::Workflow, workflows::sweep(&rt, &facts, wire)).await
+                {
+                    eprintln!("{}", json!({"event":"workflow_sweep_failed","code":code}));
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    };
+    tokio::join!(schedules, outbox, messages, cleanup, workflow);
 }
 
 pub(crate) async fn supervisor(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire) {
@@ -1328,6 +1388,7 @@ pub(crate) async fn supervisor(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire
         format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos());
     let mut maintenance_tasks = tokio::task::JoinSet::new();
     maintenance_tasks.spawn(maintenance(rt.clone(), facts.clone(), wire, worker.clone()));
+    let priorities = crate::relational_jobs::claim_priorities(&facts);
     loop {
         while tasks.len() < rt.infrastructure.resource_limits.jobs {
             let claim = observed_maintenance(MaintenanceBackend::Postgres, MaintenanceLane::Claim, async {
@@ -1337,7 +1398,7 @@ pub(crate) async fn supervisor(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire
                 let store = Store::new(s).map_err(store_error)?;
                 tx.batch_execute("SET LOCAL lock_timeout='2s'; SET LOCAL statement_timeout='5s'").await.map_err(db_error)?;
                 tx.query_one("SELECT pg_advisory_xact_lock_shared(1095323725,hashtext($1))", &[&s]).await.map_err(db_error)?;
-                let lease = store.claim(&tx, &worker).await.map_err(store_error)?;
+                let lease = store.claim_with_priorities(&tx, &worker, &priorities).await.map_err(store_error)?;
                 // An unacknowledged claim may be committed, but must not launch
                 // a worker. The durable lease recovers it instead.
                 tx.commit().await.map_err(db_error)?;
@@ -3569,7 +3630,9 @@ mod safety_tests {
         let mut competing = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
         let locked = competing.transaction().await.unwrap();
         locked.query_one(&format!("SELECT id FROM {s}.aip_jobs WHERE idempotency_key='expired' FOR UPDATE"), &[]).await.unwrap();
-        collect_expired(&mut db, &s, &Sweep { messages: false, retention: Default::default(), handled_topics: &[], events: false }).await.unwrap();
+        collect_expired(&mut db, &s, &Sweep { messages: false, retention: Default::default(), handled_topics: &[], events: false, workflows: false })
+            .await
+            .unwrap();
         let retained: Option<Value> = db
             .query_one(&format!("SELECT e.result FROM {s}.aip_effects e JOIN {s}.aip_jobs j ON e.run_id=j.id WHERE j.idempotency_key='expired'"), &[])
             .await
@@ -3578,7 +3641,9 @@ mod safety_tests {
         assert_eq!(retained, Some(json!({"secret":true})), "locked job receipts must survive concurrent cleanup");
         assert_eq!(db.query_one(&format!("SELECT count(*) FROM {s}.aip_messages"), &[]).await.unwrap().get::<_, i64>(0), 1);
         locked.commit().await.unwrap();
-        collect_expired(&mut db, &s, &Sweep { messages: true, retention: Default::default(), handled_topics: &[], events: false }).await.unwrap();
+        collect_expired(&mut db, &s, &Sweep { messages: true, retention: Default::default(), handled_topics: &[], events: false, workflows: false })
+            .await
+            .unwrap();
         assert_eq!(db.query_one(&format!("SELECT count(*) FROM {s}.aip_messages"), &[]).await.unwrap().get::<_, i64>(0), 0);
         let rows =
             db.query(&format!("SELECT idempotency_key,input,grant_data,output FROM {s}.aip_jobs ORDER BY idempotency_key"), &[]).await.unwrap();
@@ -3662,9 +3727,13 @@ mod safety_tests {
         ))
         .await
         .unwrap();
-        collect_expired(&mut db, &s, &Sweep { messages: false, retention: Default::default(), handled_topics: &["t".to_owned()], events: false })
-            .await
-            .unwrap();
+        collect_expired(
+            &mut db,
+            &s,
+            &Sweep { messages: false, retention: Default::default(), handled_topics: &["t".to_owned()], events: false, workflows: false },
+        )
+        .await
+        .unwrap();
         let count = |table: String| {
             let db = &db;
             async move { db.query_one(&format!("SELECT count(*) FROM {table}"), &[]).await.unwrap().get::<_, i64>(0) }
@@ -3754,7 +3823,7 @@ mod retention_tests {
 
         async fn sweep(&mut self, retention: crate::infrastructure::Retention, handled: &[&str], events: bool) {
             let handled: Vec<String> = handled.iter().map(|topic| (*topic).to_owned()).collect();
-            let sweep = Sweep { messages: false, retention, handled_topics: &handled, events };
+            let sweep = Sweep { messages: false, retention, handled_topics: &handled, events, workflows: false };
             collect_expired(&mut self.db, &self.s, &sweep).await.unwrap();
         }
     }

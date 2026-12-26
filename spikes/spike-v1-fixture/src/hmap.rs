@@ -656,7 +656,8 @@ fn workflow(value: &Lit, span: Span) -> R<Workflow> {
             let (over, os) = req(eo, "over", vs, "each")?;
             let (var, vars) = req(eo, "as", vs, "each")?;
             let (max, ms) = req(eo, "max", vs, "each")?;
-            out.each = Some(WorkflowEach { over: binding(over, os, "over")?, var: s(var, vars, "as")?.to_string(), max: int(max, ms, "max")?, span: vs });
+            out.each =
+                Some(WorkflowEach { over: binding(over, os, "over")?, var: s(var, vars, "as")?.to_string(), max: int(max, ms, "max")?, span: vs });
         }
         if let Some((v, vs)) = get(so, "with") {
             out.with = bindings(v, vs, "with")?;

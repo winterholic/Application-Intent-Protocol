@@ -21,6 +21,8 @@ pub mod objects;
 
 pub mod messages;
 
+pub mod workflow;
+
 #[cfg(feature = "external-brokers")]
 pub mod brokers;
 

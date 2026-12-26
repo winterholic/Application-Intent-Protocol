@@ -1758,6 +1758,7 @@ async fn serve_request(
         "/jobs/status",
         "/jobs/result",
         "/jobs/cancel",
+        "/jobs/signal",
         "/files/put",
         "/files/get",
         "/files/delete",
@@ -2458,7 +2459,9 @@ async fn serve_request(
             };
             let mut result = match tokio::time::timeout_at(deadline, jobs.handle(&path, &body, grant)).await {
                 Ok(result) => result,
-                Err(_) if path == "/jobs/enqueue" || path == "/jobs/cancel" => json!({"ok":false,"code":"WIRE.COMMIT_UNKNOWN"}),
+                Err(_) if path == "/jobs/enqueue" || path == "/jobs/cancel" || path == "/jobs/signal" => {
+                    json!({"ok":false,"code":"WIRE.COMMIT_UNKNOWN"})
+                }
                 Err(_) => json!({"ok":false,"code":"WIRE.DB_UNAVAILABLE"}),
             };
             if result["ok"] == true {
