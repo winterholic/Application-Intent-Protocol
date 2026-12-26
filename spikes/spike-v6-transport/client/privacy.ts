@@ -75,6 +75,10 @@ export function createPrivacyClient(send: ManagedSend, fingerprint: string) {
     async erase(): Promise<EraseResult> {
       const r = await call("/privacy/erase", { confirm: "erase-my-data" });
       if (typeof r.complete !== "boolean" || !record(r.request)) fail("CLIENT.PROTOCOL_ERROR", r);
+      if (r.complete && (r.request.state !== "DONE" || !Array.isArray(r.request.targets)
+          || r.request.targets.some((target: unknown) => !record(target) || target.state !== "DONE"))) {
+        fail("CLIENT.PROTOCOL_ERROR", r);
+      }
       return Object.freeze({ complete: r.complete, request: r.request as EraseStatus });
     },
     async eraseStatus(): Promise<EraseStatus> {
