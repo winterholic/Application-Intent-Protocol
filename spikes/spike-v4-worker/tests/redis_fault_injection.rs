@@ -7,91 +7,12 @@ use spike_v4_worker::{CapabilityPrincipal, RedisCapability, RedisDriverCapabilit
 use std::{
     collections::HashSet,
     net::SocketAddr,
-    sync::{
-        atomic::{AtomicU8, Ordering},
-        Arc,
-    },
     time::{Duration, Instant},
 };
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::{TcpListener, TcpStream},
-};
 
-const PASS: u8 = 0;
-/// The next server reply is read and discarded, then both sides are closed (applied, acknowledgement lost). One shot.
-const DROP_NEXT_REPLY: u8 = 1;
-/// New connections are closed immediately and existing ones are closed on the next byte (endpoint down).
-const DOWN: u8 = 2;
-/// Requests are swallowed and nothing is ever answered (a silent endpoint).
-const BLACKHOLE: u8 = 3;
-
-struct Proxy {
-    address: SocketAddr,
-    mode: Arc<AtomicU8>,
-}
-
-impl Proxy {
-    async fn start(backend: SocketAddr) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let mode = Arc::new(AtomicU8::new(PASS));
-        let accept_mode = mode.clone();
-        tokio::spawn(async move {
-            while let Ok((client, _)) = listener.accept().await {
-                if accept_mode.load(Ordering::SeqCst) == DOWN {
-                    drop(client);
-                    continue;
-                }
-                let Ok(server) = TcpStream::connect(backend).await else { continue };
-                tokio::spawn(relay(client, server, accept_mode.clone()));
-            }
-        });
-        Self { address, mode }
-    }
-
-    fn set(&self, mode: u8) {
-        self.mode.store(mode, Ordering::SeqCst);
-    }
-}
-
-async fn relay(client: TcpStream, server: TcpStream, mode: Arc<AtomicU8>) {
-    let (mut client_read, mut client_write) = client.into_split();
-    let (mut server_read, mut server_write) = server.into_split();
-    let upstream_mode = mode.clone();
-    let upstream = tokio::spawn(async move {
-        let mut buffer = vec![0u8; 16 * 1024];
-        loop {
-            let Ok(read) = client_read.read(&mut buffer).await else { break };
-            if read == 0 {
-                break;
-            }
-            match upstream_mode.load(Ordering::SeqCst) {
-                DOWN => break,
-                BLACKHOLE => continue,
-                _ => {}
-            }
-            if server_write.write_all(&buffer[..read]).await.is_err() {
-                break;
-            }
-        }
-    });
-    let mut buffer = vec![0u8; 64 * 1024];
-    loop {
-        let Ok(read) = server_read.read(&mut buffer).await else { break };
-        if read == 0 {
-            break;
-        }
-        if mode.compare_exchange(DROP_NEXT_REPLY, PASS, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
-            break;
-        }
-        if mode.load(Ordering::SeqCst) == DOWN || client_write.write_all(&buffer[..read]).await.is_err() {
-            break;
-        }
-    }
-    upstream.abort();
-    let _ = client_write.shutdown().await;
-}
+#[path = "support/tcp_fault_proxy.rs"]
+mod tcp_fault_proxy;
+use tcp_fault_proxy::{Proxy, BLACKHOLE, DOWN, DROP_NEXT_REPLY, PASS};
 
 fn backend() -> (String, SocketAddr, String) {
     let value = std::env::var("AIP_TEST_REDIS_URL").expect("AIP_TEST_REDIS_URL is required for the run-owned Redis");
