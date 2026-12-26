@@ -55,17 +55,31 @@ fn root_started(events: &[Value]) -> bool {
     events.iter().any(|event| event.get("attempt").is_some())
 }
 
-/// A copy of the node/python launcher that the test can remove while an attempt is running.
+/// A private runtime the test can remove while an attempt is running. Bubblewrap mounts the grandparent directory of a custom
+/// runtime and refuses a broad one such as /tmp, so the runtime lives at `<own dir>/bin/<program>`. Node is a copy of the real
+/// binary on Linux (a symlink would dangle inside the sandbox); Python is a venv, the documented way to name an interpreter.
 fn removable_runtime(language: &str) -> (PathBuf, PathBuf) {
     let program = if language == "node" { "node" } else { "python3" };
-    let real = std::process::Command::new("sh").args(["-c", &format!("command -v {program}")]).output().unwrap();
-    let real = PathBuf::from(String::from_utf8(real.stdout).unwrap().trim());
+    let which = std::process::Command::new("sh").args(["-c", &format!("command -v {program}")]).output().unwrap();
+    let real = PathBuf::from(String::from_utf8(which.stdout).unwrap().trim());
     let dir = std::env::temp_dir().join(format!("aip-mysql-nested-runtime-{}-{program}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let link = dir.join(program);
-    std::os::unix::fs::symlink(real.canonicalize().unwrap(), &link).unwrap();
-    (dir, link)
+    if language == "node" {
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        let real = real.canonicalize().unwrap();
+        if cfg!(target_os = "linux") {
+            std::fs::copy(&real, dir.join("bin").join(program)).unwrap();
+        } else {
+            // A Homebrew node finds its dylibs relative to its real location, so a copy cannot run; the Seatbelt profile has no
+            // mount of its own and follows the link.
+            std::os::unix::fs::symlink(&real, dir.join("bin").join(program)).unwrap();
+        }
+    } else {
+        let status = std::process::Command::new(&real).args(["-m", "venv", "--without-pip"]).arg(&dir).status().unwrap();
+        assert!(status.success(), "python -m venv failed");
+    }
+    let path = dir.join("bin").join(program);
+    (dir, path)
 }
 
 async fn wait_until<F: std::future::Future<Output = bool>>(mut condition: impl FnMut() -> F, tries: usize, pause_ms: u64) -> bool {
