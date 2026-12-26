@@ -561,7 +561,8 @@ mod tests {
     #[test]
     fn every_unsupported_shape_is_refused() {
         let ok = config();
-        let cases: Vec<(&str, Box<dyn Fn(&mut TenancyConfig, &mut Value)>)> = vec![
+        type Mutation = Box<dyn Fn(&mut TenancyConfig, &mut Value)>;
+        let cases: Vec<(&str, Mutation)> = vec![
             ("unclassified", Box::new(|c, _| c.global.clear())),
             ("twice", Box::new(|c, _| c.global.push("Note".into()))),
             ("unknown", Box::new(|c, _| c.global.push("Ghost".into()))),
