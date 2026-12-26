@@ -1432,6 +1432,10 @@ class _Privacy:
         reply = self._client._managed("/privacy/erase", {"confirm": "erase-my-data"})
         if not isinstance(reply.get("complete"), bool) or not isinstance(reply.get("request"), dict):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid erase result", _request_id(reply), _retry(reply))
+        request = reply["request"]
+        if reply["complete"] and (request.get("state") != "DONE" or not isinstance(request.get("targets"), list)
+                or any(not isinstance(target, dict) or target.get("state") != "DONE" for target in request["targets"])):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Inconsistent erase result", _request_id(reply), _retry(reply))
         return {"complete": reply["complete"], "request": reply["request"]}
 
     def erase_status(self) -> dict:
