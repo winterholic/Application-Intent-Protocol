@@ -358,7 +358,8 @@ fn configuration_rules_and_the_fingerprint() {
     let same = base().with_streams(vec![stream_config("s", addr, StreamFormat::Sse)]).unwrap();
     assert_eq!(ok.fingerprint(), same.fingerprint(), "the fingerprint is stable");
 
-    let invalid: Vec<Box<dyn Fn(&mut StreamEndpointConfig)>> = vec![
+    type InvalidConfigChange = Box<dyn Fn(&mut StreamEndpointConfig)>;
+    let invalid: Vec<InvalidConfigChange> = vec![
         Box::new(|c| c.max_frame_bytes = 0),
         Box::new(|c| c.max_frame_bytes = c.endpoint.max_response_bytes + 1),
         Box::new(|c| c.endpoint.max_response_bytes = aip_execution::integrations::MAX_STREAM_BYTES + 1),
