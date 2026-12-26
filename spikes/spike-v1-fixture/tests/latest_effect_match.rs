@@ -77,7 +77,7 @@ resource Topic {
 resource Summary { fields { id: Id; topic: Topic; post: Post?; label: Text? } }
 resource Post { fields { id: Id; topic: Topic; label: Text? } }
 "#;
-    let loaded = load_str(&source, Form::A).unwrap_or_else(|errors| panic!("latest null fallback: {errors:?}"));
+    let loaded = load_str(source, Form::A).unwrap_or_else(|errors| panic!("latest null fallback: {errors:?}"));
     let values = &loaded.execution["resources"]["Topic"]["transitions"]["unhide"]["effects"][0]["values"];
     let post = &values["post"];
     assert_eq!(post["ty"], "Ref<Post>?");
