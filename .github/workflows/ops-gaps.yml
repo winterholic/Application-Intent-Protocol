@@ -27,7 +27,11 @@ jobs:
           set -euo pipefail
           python3 --version
           node --test product/tests/sdk-parity-matrix.test.mjs product/tests/sdk-parity-wire.test.mjs spikes/spike-v6-transport/client/status-wait.test.ts
-          python3 -W error::ResourceWarning -m unittest product.tests.python_sdk_infrastructure_test product.tests.python_sdk_test product.tests.python_sdk_contract_test -v 2>&1 | tail -5
+          if ! python3 -W error::ResourceWarning -m unittest product.tests.python_sdk_infrastructure_test product.tests.python_sdk_test product.tests.python_sdk_contract_test -v > "$RUNNER_TEMP/python-sdk.log" 2>&1; then
+            grep -E "^(FAIL|ERROR):" -A30 "$RUNNER_TEMP/python-sdk.log" | head -150
+            exit 1
+          fi
+          tail -4 "$RUNNER_TEMP/python-sdk.log"
       - name: Strict type check of the SDK entry point and the new TypeScript tests
         run: |
           set -euo pipefail
