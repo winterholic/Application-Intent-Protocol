@@ -1,0 +1,87 @@
+actor Member
+access hiddenAccessName(a: Member) = true
+resource Member { fields { id: Id; org: Text(1..20) } rows read when id = actor
+  expose read { select id; sort id; budget { rows 20; depth 1; deadline 1s; cost 100 } } }
+resource Counter {
+  fields { id: Id; owner: Member; code: Text(1..20); secret: Text?; hits: Int(0..100) }
+  rows read when owner = actor
+  unique owner, code
+  field secret read when owner = actor
+  expose create { allow owner = actor; fields owner, code, secret, hits }
+  transition bump { from true; allow owner = actor; to hits = hits + 1 }
+  transition hidden { from true; allow owner = actor; to hits = hits + 2 }
+  expose apply bump { target id; bulk maxRows 1 }
+  expose apply hidden { target id; bulk maxRows 1; internal }
+  expose upsert { key owner, code; onConflict bump }
+  aggregate tallyCount: Int { source Tally; sourceAccess hiddenAccessName(actor); groupKey counter; callerFilter none; rowOutput none; release count public }
+  expose aggregate tallyCount
+  expose read { select id, code, hits, tallyCount; filter id.eq; sort id; budget { rows 10; depth 1; deadline 2s; cost 100 } }
+}
+resource Tally { fields { id: Id; counter: Counter; owner: Member } rows read when owner = actor }
+resource Trade {
+  fields { id: Id; market: Text; symbol: Text; day: Date; volume: Int }
+  rows read when true
+  expose read {
+    select id, market, symbol, day, volume
+    sort id
+    window top = rank partition market order volume desc
+    budget { rows 10; depth 1; deadline 2s; cost 1000; windowRows 100 }
+  }
+}
+operation stream relay {
+  input { prompt: Text(1..100) }
+  chunk { text: Text(0..200) }
+  output { frames: Int(0..1000) }
+  allow actor != null
+  effect managed
+  access http.billingProviderSecretName
+  deadline 20s
+  implementation "private.relay.implementation"
+}
+operation stream ask {
+  input { prompt: Text(1..100) }
+  chunk { text: Text(0..200) }
+  output { chars: Int(0..1000) }
+  allow actor != null
+  effect managed
+  access model.assistantSecretName
+  deadline 20s
+  implementation "private.ask.implementation"
+}
+operation job fetch {
+  input { url: Text(1..100) }
+  output { length: Int }
+  allow actor != null
+  access events.hiddenTopic
+  effect managed
+  deadline 60s
+  implementation "private.fetch"
+  priority high
+}
+operation job merge {
+  input { lengths: List(Int,16) }
+  output { total: Int }
+  allow actor != null
+  effect none
+  deadline 30s
+  implementation "private.merge"
+}
+operation job pipeline {
+  input { urls: List(Text,8); approver: Text(1..20) }
+  output { total: Int; approved: Bool }
+  allow actor != null
+  effect none
+  workflow {
+    expire 2 days
+    failure collect
+    step fetch { each input.urls as url max 2; operation fetch; with { url: url } }
+    step merge { after fetch; operation merge; with { lengths: fetch.length } }
+    step approval {
+      after merge
+      wait approve timeout 1 days
+      payload { approved: Bool }
+      allow actor != null and input.approver = "boss"
+    }
+    result { total: merge.total; approved: approval.approved }
+  }
+}

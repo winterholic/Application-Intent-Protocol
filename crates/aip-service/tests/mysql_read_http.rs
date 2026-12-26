@@ -366,6 +366,19 @@ async fn mysql_read_path_serves_policy_reads_and_fences_ddl() {
     assert_eq!(anonymous_catalog["code"], "WIRE.UNAUTHENTICATED", "{anonymous_catalog}");
     let bad_catalog = post(addr, "/capabilities", member1.as_deref(), &contract, &json!({"extra": true})).await;
     assert_eq!(bad_catalog["code"], "WIRE.BAD_REQUEST", "{bad_catalog}");
+    // DX-01/DX-02: the opt-in public declaration projection is the same value on the MySQL route, and the default reply is unchanged.
+    assert!(catalog.get("declarations").is_none());
+    let projected = post(addr, "/capabilities", member1.as_deref(), &contract, &json!({"projection":"aip-public-declarations/1"})).await;
+    assert_eq!(projected["ok"], true, "{projected}");
+    assert_eq!(projected["adapter"], "mysql");
+    assert_eq!(projected["declarations"], spike_v5_sdk::public_catalog::public_declarations(&facts, wire), "{projected}");
+    assert_eq!(projected["declarations"]["resources"]["Recruitment"]["read"]["root"], true);
+    assert_eq!(projected["runtime"]["configured"]["operation.stream"], false, "streams are PostgreSQL only");
+    assert_eq!(projected["runtime"]["configured"]["security.consent"], false, "privacy is PostgreSQL only");
+    let bad_projection = post(addr, "/capabilities", member1.as_deref(), &contract, &json!({"projection":"aip-public-declarations/2"})).await;
+    assert_eq!(bad_projection["code"], "WIRE.BAD_REQUEST", "{bad_projection}");
+    let anonymous_projection = post(addr, "/capabilities", None, &contract, &json!({"projection":"aip-public-declarations/1"})).await;
+    assert_eq!(anonymous_projection["code"], "WIRE.UNAUTHENTICATED", "{anonymous_projection}");
 
     // The fence has no cache: DDL on the business schema is rejected on the very next request, and /ready follows.
     let mut ddl = admin.pool().get_conn().await.unwrap();

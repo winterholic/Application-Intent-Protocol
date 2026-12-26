@@ -190,6 +190,7 @@ node --test \
   spikes/spike-v6-transport/client/scalar-validation.test.ts \
   spikes/spike-v6-transport/client/operations.test.ts \
   spikes/spike-v6-transport/client/operation-stream.test.ts \
+  spikes/spike-v6-transport/client/declarations.test.ts \
   spikes/spike-v6-transport/client/bundle-result-ids.test.ts \
   spikes/spike-v6-transport/client/unsettled-codes.test.ts \
   spikes/spike-v6-transport/client/jobs.test.ts \
@@ -214,6 +215,7 @@ node --test \
   product/tests/smoke-options.test.mjs \
   product/tests/doc-aip-examples.test.mjs \
   product/tests/author-workflow.test.mjs \
+  product/tests/public-declarations-parity.test.mjs \
   product/tests/failure-contract-parity.test.mjs \
   product/tests/dev-jwt.test.mjs \
   product/tests/external-create-order.test.mjs \
@@ -222,7 +224,9 @@ node --test \
   spikes/spike-v6-transport/client/uuid.test.ts \
   spikes/spike-v6-transport/client/extension-rejection.test.ts
 aip_verify_stage "Python SDK, release and product regression"
-python3 -W error::ResourceWarning -m unittest product.tests.google_storage_provider_test product.tests.password_auth_test product.tests.python_sdk_test product.tests.python_sdk_operation_stream_test product.tests.python_sdk_contract_test product.tests.dedicated_db_test product.tests.test_facereview_ui_browser_evidence product.tests.test_facereview_write_deployments product.tests.test_facereview_e2e_suites product.tests.test_rust_lint_gate product.tests.test_release_candidate_required
+python3 -W error::ResourceWarning -m unittest product.tests.google_storage_provider_test product.tests.password_auth_test product.tests.python_sdk_test product.tests.python_sdk_operation_stream_test product.tests.python_sdk_declarations_test product.tests.public_declarations_schema_test product.tests.python_sdk_contract_test product.tests.dedicated_db_test product.tests.test_facereview_ui_browser_evidence product.tests.test_facereview_write_deployments product.tests.test_facereview_e2e_suites product.tests.test_rust_lint_gate product.tests.test_release_candidate_required
+aip_verify_stage "feature catalog document is current (DX-01)"
+python3 tools/feature_catalog_doc.py
 aip_verify_stage "FlaskBB post-order manifest"
 python3 -W error::ResourceWarning -m unittest porting.flaskbb.tests.test_post_order_manifest
 # Repository tooling tests that no gate ran before (F-05): FaceReview/Infisical inventories and the storage evidence finisher.

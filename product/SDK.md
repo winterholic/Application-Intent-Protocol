@@ -255,6 +255,22 @@ output = stream.result                                # 종료 frame 전에 읽�
 
 SDK는 seq 순서, `maxChunks`, chunk와 output 타입, 계약 지문을 검사한다. 종료 frame 없이 연결이 끝나면 `CLIENT.STREAM_TRUNCATED`다. `operation()`에 stream 이름을 주면 `CLIENT.STREAM_ONLY`, `stream()`에 일반 operation을 주면 `CLIENT.NOT_STREAM`이다. 자세한 서버 계약과 outbound stream, model 호출은 [관리형 실행](MANAGED-EXECUTION.md#스트리밍-operation-outbound-stream-model-호출)을 본다.
 
+## 선언 카탈로그 (`fetchDeclarations`, `declarations()`)
+
+배포된 서비스가 호출자에게 선언한 것(이름·타입·범위·budget·수명·workflow 모양·사용 기능)을 코드로 읽는다. 타입이 있는 `connect` 클라이언트는 `/capabilities`를 부르지 않으므로 TypeScript는 별도 함수다.
+
+```ts
+import { fetchDeclarations } from "@aip/sdk";
+const { declarations, runtime, contractFingerprint } = await fetchDeclarations(base, token, { contractFingerprint: contract.fingerprint });
+declarations.operations.ask.lifetime; // "stream"
+```
+
+```python
+info = client.declarations()   # {"contractFingerprint", "idWire", "declarations", "runtime"?}
+```
+
+두 SDK는 응답이 `aip-public-declarations/1` 계약과 정확히 같지 않으면 통째로 거절한다(`CLIENT.PROTOCOL_ERROR`). 고정한 지문과 다르면 `WIRE.CONTRACT_MISMATCH`다. 반환값은 TypeScript에서 deep freeze, Python에서 복사본이다. 선언은 권한이 아니며 호출 때 인가한다. 자세한 내용은 [DEVELOPER-WORKFLOW](DEVELOPER-WORKFLOW.md)와 [FEATURE-CATALOG](FEATURE-CATALOG.md).
+
 ## Python 호출 SDK
 
 `product/python/aip_sdk`는 Python 백엔드·배치·AI agent가 AIP 서비스를 호출하는 공식 SDK다. 표준 라이브러리만 쓰며 Python 3.9 이상에서 동작한다. 서버 쪽 Python 확장(worker의 `ctx`)과는 다른 패키지다.

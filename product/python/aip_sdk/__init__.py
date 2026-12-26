@@ -25,7 +25,7 @@ __all__ = [
     "connect", "Client", "AipError", "ExtensionRejected", "WriteUnsettled", "ScopeConflict", "extension_rejection", "validate_operation_output", "PROTOCOL",
     "SDK_IDENTITY", "created", "AipProtocolWarning", "connect_compatibility_reads", "CompatibilityReadClient",
     "ReadWebSocketAdapter", "ReadWebSocketFactory", "EventReconnectPolicy", "EventResumeError",
-    "OperationStream", "AsyncOperationStream",
+    "OperationStream", "AsyncOperationStream", "validate_declarations", "DECLARATIONS_VERSION",
 ]
 __version__ = "1.0.0"
 # 이 SDK가 말하는 wire protocol. 호환 경계는 major다. scripts/sync-version.mjs가 crates/aip-contract의 PROTOCOL_VERSION에서 쓴다.
@@ -739,6 +739,68 @@ def _valid_stream_timeout(value: Any) -> bool:
     return (type(value) is int or type(value) is float) and 0 < value <= TIMEOUT_MAX
 
 
+
+DECLARATIONS_VERSION = "aip-public-declarations/1"
+RUNTIME_FEATURES_VERSION = "aip-runtime-features/1"
+_DECLARATION_ID_WIRES = frozenset({"legacy", "safe-number-v13", "decimal-string-v13"})
+_DECLARATION_LIFETIMES = frozenset({"sync", "durable", "stream"})
+
+
+def validate_declarations(response: Any, pinned: Optional[str] = None) -> dict:
+    """Validates a `/capabilities` projection reply (the same checks as the TypeScript `validateDeclarations`)."""
+    rid = _request_id(response) if isinstance(response, dict) else None
+
+    def bad(why: str) -> "AipError":
+        return AipError("CLIENT.PROTOCOL_ERROR", f"Invalid capability declarations: {why}", rid)
+
+    if not isinstance(response, dict) or response.get("ok") is not True:
+        raise bad("not a successful reply")
+    fingerprint = response.get("contractFingerprint")
+    if not isinstance(fingerprint, str) or not _FINGERPRINT.fullmatch(fingerprint):
+        raise bad("contract fingerprint")
+    if pinned is not None and fingerprint != pinned:
+        raise AipError("WIRE.CONTRACT_MISMATCH", "pinned contract differs from the server contract", rid)
+    id_wire = response.get("idWire", "legacy")
+    if not isinstance(id_wire, str) or id_wire not in _DECLARATION_ID_WIRES:
+        raise bad("id wire")
+    declarations = response.get("declarations")
+    if not isinstance(declarations, dict):
+        raise bad("declarations missing (server does not support the projection)")
+    if (declarations.get("version") != DECLARATIONS_VERSION or declarations.get("scope") != "declared-public"
+            or declarations.get("authorization") != "checked-on-call"):
+        raise bad("version")
+    if declarations.get("idWire") != id_wire:
+        raise bad("declarations id wire differs")
+    resources = declarations.get("resources")
+    if not isinstance(resources, dict) or any(not isinstance(entry, dict) for entry in resources.values()):
+        raise bad("resources")
+    operations = declarations.get("operations")
+    if not isinstance(operations, dict):
+        raise bad("operations")
+    for descriptor in operations.values():
+        if (not isinstance(descriptor, dict) or descriptor.get("lifetime") not in _DECLARATION_LIFETIMES
+                or not isinstance(descriptor.get("input"), dict) or not isinstance(descriptor.get("output"), dict)):
+            raise bad("operation descriptor")
+        if descriptor["lifetime"] == "stream" and (not isinstance(descriptor.get("chunk"), dict) or type(descriptor.get("maxChunks")) is not int):
+            raise bad("stream descriptor")
+    features = declarations.get("featuresInUse")
+    if (not isinstance(features, dict)
+            or any(not isinstance(names, list) or any(not isinstance(name, str) for name in names) for names in features.values())):
+        raise bad("featuresInUse")
+    if not isinstance(declarations.get("featureCatalog"), str):
+        raise bad("featureCatalog")
+    result: dict = {"contractFingerprint": fingerprint, "idWire": id_wire, "declarations": copy.deepcopy(declarations)}
+    if "runtime" in response:
+        runtime = response["runtime"]
+        if (not isinstance(runtime, dict) or runtime.get("version") != RUNTIME_FEATURES_VERSION
+                or not isinstance(runtime.get("configured"), dict)
+                or any(type(on) is not bool for on in runtime["configured"].values())):
+            raise bad("runtime")
+        result["runtime"] = copy.deepcopy(runtime)
+    if isinstance(response.get("protocol"), str):
+        result["protocol"] = response["protocol"]
+    return result
+
 class Client:
     def __init__(self, base_url: str, token: Optional[str], contract_fingerprint: Optional[str] = None,
                  timeout: float = 30.0, transport: Optional[Transport] = None, on_behalf_of: Optional[str] = None):
@@ -947,6 +1009,20 @@ class Client:
         self._operations = copy.deepcopy(operations)
         self._capabilities_loaded = True
         return copy.deepcopy(response)
+
+    def declarations(self) -> dict:
+        """Public declaration catalog (DX-01/DX-02): `POST /capabilities` with the `aip-public-declarations/1` projection.
+
+        Returns `{"contractFingerprint", "idWire", "declarations", ["runtime"], ["protocol"]}`, the same value `aip service
+        catalog --public` prints for the definition. It declares what a caller can form a request from. It is not a
+        permission: every call is authorized when it is made. A pinned fingerprint must match. This reads no session state
+        and does not change the pinned contract or the operation catalog loaded by `discover`.
+        """
+        credential = self._token
+        self._ensure_principal()
+        raw = self._post("/capabilities", {"projection": DECLARATIONS_VERSION}, token=credential, contract=False)
+        response = self._checked(raw, expect_contract=False)
+        return validate_declarations(response, self.contract_fingerprint if self._pinned else None)
 
     # -- data ---------------------------------------------------------------------------------
     def read(self, query: dict) -> list:

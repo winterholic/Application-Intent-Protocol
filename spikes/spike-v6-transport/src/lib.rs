@@ -79,7 +79,7 @@ fn capability_available(
 // Describe route availability, not permission, dependency health or every
 // feature within an operation. The generated definition fingerprint is kept
 // separate from this deployment-specific metadata.
-fn capability_catalog(facts: &Value, runtime: &server::Runtime, wire: IdWire) -> Value {
+fn capability_catalog(facts: &Value, runtime: &server::Runtime, wire: IdWire, declarations: bool) -> Value {
     let relational = runtime.infrastructure.relational.as_ref();
     let durable_configured =
         if relational.is_some() { runtime.infrastructure.relational_jobs.is_some() } else { runtime.deployment.is_some() && durable::enabled(facts) };
@@ -105,7 +105,37 @@ fn capability_catalog(facts: &Value, runtime: &server::Runtime, wire: IdWire) ->
     if let Some(protocol) = PROTOCOL_VERSION.get() {
         catalog["protocol"] = json!(protocol);
     }
+    if declarations {
+        // Opt-in (DX-01/DX-02). The default reply above is byte-for-byte what it was before this member existed.
+        catalog["declarations"] = spike_v5_sdk::public_catalog::public_declarations(facts, wire);
+        catalog["runtime"] = configured_features(runtime, durable_configured, relational.is_some());
+    }
     catalog
+}
+
+/// What this process can observe about the features it serves. A feature that is not listed is not observable from here
+/// (operator-side configuration such as rate limits or provider modules): its absence is not "off".
+fn configured_features(runtime: &server::Runtime, durable_configured: bool, relational: bool) -> Value {
+    let stream = runtime.extensions.is_some() && !relational;
+    let privacy = runtime.infrastructure.privacy.is_some() && !relational;
+    let mut configured = serde_json::Map::new();
+    for (id, on) in [
+        ("operation.stream", stream),
+        ("operation.stream.outbound", stream),
+        ("operation.stream.model", stream),
+        ("operation.job", durable_configured),
+        ("operation.workflow", durable_configured),
+        ("operation.workflow.fan-out", durable_configured),
+        ("operation.workflow.wait", durable_configured),
+        ("operation.priority", durable_configured),
+        ("jobs.signal", durable_configured),
+        ("security.identity-verification", privacy),
+        ("security.consent", privacy),
+        ("security.export-erase", privacy),
+    ] {
+        configured.insert(id.to_owned(), json!(on));
+    }
+    json!({"version":"aip-runtime-features/1","configured":configured})
 }
 
 struct RelationalWriteActionHost {
@@ -2151,8 +2181,8 @@ async fn serve_request(
         if session.is_none() {
             return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "capability 탐색은 검증된 세션이 필요함")).await;
         }
-        if !body.as_object().is_some_and(|body| body.is_empty()) {
-            return reply(&mut w, &err("WIRE.BAD_REQUEST", "capabilities 본문은 빈 객체")).await;
+        if let Err(message) = spike_v5_sdk::public_catalog::projection_request(&body) {
+            return reply(&mut w, &err("WIRE.BAD_REQUEST", message)).await;
         }
     }
     let browser_ws = websocket && token.is_none();
@@ -2500,7 +2530,7 @@ async fn serve_request(
             if session.as_ref().is_some_and(|session| session.remaining_ms() == 0) {
                 return reply(&mut w, &err("WIRE.TOKEN_EXPIRED", "capability session expired")).await;
             }
-            let mut result = capability_catalog(&facts, &runtime, wire);
+            let mut result = capability_catalog(&facts, &runtime, wire, spike_v5_sdk::public_catalog::projection_request(&body) == Ok(true));
             if let Some(fingerprint) = contract_fingerprint.as_ref() {
                 result["contractFingerprint"] = json!(&**fingerprint);
             }
@@ -2758,7 +2788,7 @@ async fn serve_request(
         )
         .await
     } else if path == "/capabilities" {
-        capability_catalog(&facts, &runtime, wire)
+        capability_catalog(&facts, &runtime, wire, spike_v5_sdk::public_catalog::projection_request(&body) == Ok(true))
     } else if path == "/operation" {
         let operation_deadline =
             std::time::Duration::from_millis(facts["operations"][body["operation"].as_str().unwrap()]["deadlineMs"].as_u64().unwrap());

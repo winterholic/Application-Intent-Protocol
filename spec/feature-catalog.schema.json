@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aip:schema:feature-catalog:1",
+  "title": "aip-feature-catalog/1",
+  "description": "The framework feature registry: what this engine can do, not what a deployment enabled. `aip service catalog --public` prints it as featureCatalog.features. A feature missing an adapter is refused there, never emulated. Source: spikes/spike-v5-sdk/src/public_catalog.rs.",
+  "type": "array",
+  "minItems": 1,
+  "uniqueItems": true,
+  "items": {
+    "type": "object",
+    "required": ["id", "area", "source", "adapters", "title", "docs"],
+    "additionalProperties": false,
+    "properties": {
+      "id": { "type": "string", "pattern": "^[a-z][a-z0-9.-]*[a-z0-9]$" },
+      "area": { "enum": ["data", "execution", "communication", "security", "operations"] },
+      "source": { "enum": ["definition", "access", "operator"] },
+      "adapters": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["postgres", "mysql"] } },
+      "title": { "type": "string", "minLength": 1 },
+      "docs": { "type": "string", "pattern": "^(product|spec)/" }
+    }
+  }
+}

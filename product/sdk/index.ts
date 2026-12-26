@@ -79,3 +79,5 @@ export type {
 } from "../../spikes/spike-v5-sdk/sdk/generic.ts";
 export { connectCompatibilityReads } from "./compatibility.ts";
 export type { CompatibilityReadSelection } from "./compatibility.ts";
+export { fetchDeclarations, validateDeclarations, DECLARATIONS_VERSION } from "../../spikes/spike-v6-transport/client/declarations.ts";
+export type { CapabilityDeclarations, PublicDeclarations, OperationDeclaration } from "../../spikes/spike-v6-transport/client/declarations.ts";

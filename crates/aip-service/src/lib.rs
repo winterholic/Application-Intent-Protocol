@@ -57,6 +57,10 @@ pub enum Command {
         file: PathBuf,
         #[arg(long, value_enum, default_value = "decimal")]
         wire: Wire,
+        /// Print only the caller-visible declarations (`aip-public-declarations/1`) and the feature registry: the exact value
+        /// an authenticated `POST /capabilities` returns for the `projection` opt-in and the SDKs expose.
+        #[arg(long)]
+        public: bool,
     },
     /// Compare two local definitions using normalized execution facts and SDK fingerprints
     Diff {
@@ -1713,13 +1717,26 @@ fn definition_catalog(facts: &Value, wire: Wire) -> Value {
         "aggregateContractDescriptors":spike_v5_sdk::aggregate_contract_descriptors(facts),
         "extensionDescriptors":spike_v5_sdk::extension_descriptors(facts),
         "writeExtensionDescriptors":spike_v5_sdk::write_extension_descriptors(facts),
-        "operations":spike_v5_sdk::operation_descriptors(facts)
+        "operations":spike_v5_sdk::operation_descriptors(facts),
+        "publicDeclarations":spike_v5_sdk::public_catalog::public_declarations(facts, wire.id_wire()),
+        "featureCatalog":{"version":spike_v5_sdk::public_catalog::FEATURE_VERSION,"features":spike_v5_sdk::public_catalog::feature_registry()}
     });
     // Present only for definitions that declare `expose upsert`, so every other catalog keeps its exact shape.
     if !upserts.is_empty() {
         catalog["upsert"] = json!(upserts);
     }
     catalog
+}
+
+/// DX-01/DX-02: the author-side twin of the opt-in `/capabilities` projection. Same projector, same bytes.
+fn public_catalog(facts: &Value, wire: Wire) -> Value {
+    json!({
+        "ok":true,"catalogVersion":"aip-public-catalog/1","scope":"local-definition","availabilityScope":"declared-only",
+        "idWire":wire.id_wire().label(),
+        "contractFingerprint":spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire.id_wire()),
+        "declarations":spike_v5_sdk::public_catalog::public_declarations(facts, wire.id_wire()),
+        "featureCatalog":{"version":spike_v5_sdk::public_catalog::FEATURE_VERSION,"features":spike_v5_sdk::public_catalog::feature_registry()}
+    })
 }
 
 fn named_changes(before: &Value, after: &Value) -> Value {
@@ -2122,8 +2139,11 @@ pub async fn run(command: Command) -> Result<Value, Value> {
             let worker_extensions = worker_extensions(&checked.output.execution);
             Ok(check_report(&checked, worker_extensions))
         }
-        Command::Catalog { file, wire } => {
+        Command::Catalog { file, wire, public } => {
             let facts = load(&file, false)?.output.execution;
+            if public {
+                return Ok(public_catalog(&facts, wire));
+            }
             Ok(definition_catalog(&facts, wire))
         }
         Command::Diff { file, against, wire } => {

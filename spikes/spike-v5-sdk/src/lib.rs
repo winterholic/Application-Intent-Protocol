@@ -5,6 +5,7 @@ use spike_v2_read::id_wire::IdWire;
 use std::fmt::Write;
 pub mod compatibility;
 pub mod compatibility_manifest;
+pub mod public_catalog;
 mod python;
 pub use python::contract_module_python;
 
