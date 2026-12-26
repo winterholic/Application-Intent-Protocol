@@ -95,6 +95,9 @@ jobs:
         shell: bash
         run: docker compose --project-name aip-ci-native -f spikes/spike-v4-worker/tests/fixtures/native-stores/compose.yaml up --wait --wait-timeout 120
       - name: Run the original 1.0 package, install, upgrade and rollback gate
+        env:
+          # The nested full regression requires a dedicated direct-loopback migration fixture.
+          AIP_VERIFY_CI_NATIVE_MIGRATION: '1'
         shell: bash
         run: |
           set -Eeuo pipefail
