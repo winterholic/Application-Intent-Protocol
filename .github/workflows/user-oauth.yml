@@ -67,7 +67,7 @@ jobs:
             echo "$sandbox_bin" >> "$GITHUB_PATH"
           fi
       - name: Protocol unit tests (state, PKCE, replay, refresh single flight, rotation, revoke, configuration, ID token and nonce attacks, JWKS rotation, key rotation and rekey, DNS refresh)
-        run: cargo test -p aip-execution --lib --locked -- user_oauth::
+        run: cargo test -p aip-execution --lib --locked -- 'user_oauth::'
       - name: Operator tools on PostgreSQL (aip service oauth list, rekey after a key rotation, unlink)
         run: cargo test -p aip-service --locked --test oauth_cli
       - name: User OAuth through the product server with a loopback provider fixture (two users, attacks, refresh, revoke)
