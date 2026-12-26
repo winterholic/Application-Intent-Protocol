@@ -160,7 +160,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [ ] **RT-08 [P1] S3/GCS 운영 지원 [IN_PROGRESS]** — MinIO 검증과 실제 AWS/GCS IAM/CORS/multipart/권한 차이 분리. **수용:** 실 provider 증거, 만료/실패/중단 처리; 계정 없으면 검증 대기.
 - [x] **RT-09 [P1] 객체 quota·대사 [DONE]** — 기존 reservation ledger와 미계상 객체/늦은 PUT 경계 보완. **수용:** 동시 업로드·만료·직접 쓰기·slow transfer; hard quota 주장 금지.
 - [x] **RT-10 [P1] RAG 정식 사용 경계 [DONE]** — 기존 RAG 엔진/pg store/provider/SDK 재사용; 권한·tenant·문서 갱신. **수용:** 검색 결과 oracle, 삭제 후 stale 방지, provider 실패 및 비용.
-- [ ] **RT-11 [P2] AI 모델 호출 공통화 [IN_PROGRESS]** — named model provider, typed output, usage budget, HTTP-04/05 연계. **수용:** 취소·token 사용량·오류 및 비밀/데이터 범위.
+- [x] **RT-11 [P2] AI 모델 호출 공통화 [DONE]** — named model provider, typed output, usage budget, HTTP-04/05 연계. **수용:** 취소·token 사용량·오류 및 비밀/데이터 범위.
 - [ ] **RT-12 [P2] MongoDB/Redis 활용 [IN_PROGRESS]** — 기존 managed grant와 adapter, 정식 지원 및 사용 패턴 확인. **수용:** 실 서비스 read/write/권한/key prefix/장애·멱등, DB 간 원자성 과장 금지.
 - [x] **RT-13 [P1] MySQL 제품 범위 [DONE]** — feature 구현의 read/write/adopt/jobs와 PG 차이, MariaDB 별도 확인. **수용:** 실DB parity matrix, unsupported 기능 fail-closed, release 정책 분리.
 - [x] **RT-14 [P3] 기타 DB adapter [DONE]** — SQLite/Oracle/MSSQL의 실제 수요 및 dialect 비용 조사. **수용:** 지원 필요성·최소 adapter 계약·실DB 증거; 무조건 구현하지 않음.
@@ -1730,3 +1730,9 @@ Original fixed business-unit denominator, same scenario conventional framework c
 [Executed bounded module reuse and packaging evidence](exec09-managed-module-acceptance-2026-12-26-dot.md): two actual hosted worker runs each shared module across two apps and accepted-version pin 1/1; exact test and fixture pins match current. Root independently reopened retained portable packaging raw archive, 83/83 and focused 9/9. Current full worker/adapter execution, exhaustive installed dependency graph, EXEC-01 compatibility and production release remain separate. No support, runtime or public contract change.
 
 **80/126 DONE (63.49%), 42 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+
+### 2026-12-26 RT-11 representative named model integration acceptance (DONE)
+
+[Actual managed named-model evidence](rt11-named-model-managed-acceptance-2026-12-26-dot.md): two successful hosted worker runs each operation_stream21/21, compiler4/4, integrations_stream9/9 and model units4/4; actual Node/Python managed calls to local mock provider, typed streaming and PostgreSQL usage reconciliation, bounded reservation/cancellation and scoped error/credential handling. Synthetic reported usage is not actual vendor billing; current whole runtime and external provider certification remain separate. No product, support or release decision change.
+
+**81/126 DONE (64.29%), 41 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
