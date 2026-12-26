@@ -723,6 +723,43 @@ class PythonSdkTest(unittest.TestCase):
         self.assertTrue(all(body == bodies[0] and body["key"] == "k1" for body in bodies))
         self.assertEqual(client.pending(), [])
 
+    def test_malformed_write_error_code_keeps_the_implicit_pending_key(self):
+        request = {"apply": "Event.mark", "target": {"ids": ["11"]}}
+        for code in ("", " ", "BAD_VALUE", "CLIENT.PROTOCOL_ERROR", "WIRE.", "WIRE.1BAD", "WIRE.bad",
+                     "WIRE.BAD_VALUE\n", "WIRE.BAD VALUE", "WIRE.BAD.VALUE", None, 123):
+            with self.subTest(code=code):
+                server = FakeServer()
+                server.script("/apply", OSError("response lost after commit"), {"ok": False, "code": code},
+                              {"ok": True, "changed": ["11"], "unchanged": [], "tags": ["Event"], "replayed": True})
+                client = connect("http://aip", "t1", FP, transport=server)
+                with self.assertRaises(WriteUnsettled) as first:
+                    client.apply(request, retries=0)
+                key = first.exception.key
+                with self.assertRaises(WriteUnsettled) as second:
+                    client.apply(request, retries=0)
+                self.assertEqual(second.exception.key, key)
+                self.assertEqual(client.pending(), [key])
+                result = client.apply(request, retries=0)
+                self.assertTrue(result["recovered"] and result["replayed"])
+                self.assertEqual(client.pending(), [])
+                bodies = [c[2] for c in server.calls if c[0] == "/apply"]
+                self.assertEqual(bodies, [{"request": request, "key": key}] * 3)
+
+    def test_valid_write_error_codes_still_settle_implicit_pending_keys(self):
+        request = {"apply": "Event.mark", "target": {"ids": ["11"]}}
+        # The SDK validates the documented wire-code grammar, not a closed list.
+        for code in ("WIRE.INVALID_STATE", "WIRE.FUTURE_REFUSAL_2"):
+            with self.subTest(code=code):
+                server = FakeServer()
+                server.script("/apply", OSError("response lost after commit"), {"ok": False, "code": code})
+                client = connect("http://aip", "t1", FP, transport=server)
+                with self.assertRaises(WriteUnsettled) as first:
+                    client.apply(request, retries=0)
+                self.assertEqual(client.apply(request, retries=0)["code"], code)
+                self.assertEqual(client.pending(), [])
+                bodies = [c[2] for c in server.calls if c[0] == "/apply"]
+                self.assertEqual(bodies, [{"request": request, "key": first.exception.key}] * 2)
+
     def test_pending_write_survives_a_later_preexecution_rejection(self):
         request = {"apply": "Event.mark", "target": {"ids": ["11"]}}
         server = FakeServer()
