@@ -15,9 +15,14 @@ export function deriveLegacyDefinition(source) {
   legacy = legacy.replace(/^predicate (?:postIsTopicLast|postIsForumLast|postUnhideHasOlderVisibleSibling|postRestoresTopicLast|postRestoresForumLast|topicLastCandidate|topicReplyBesides|topicHasRemainingReply).*\n/gm, '');
 
   const deleteStart = legacy.indexOf('  transition delete {', legacy.indexOf('resource Topic {'));
-  const deleteEnd = legacy.indexOf('  expose apply delete { target id; bulk maxRows 1 }', deleteStart);
+  const deleteEnd = legacy.indexOf('  expose apply delete { target id; bulk maxRows 1; targetAccess allow }', deleteStart);
   assert.ok(deleteStart > 0 && deleteEnd > deleteStart);
   legacy = legacy.slice(0, deleteStart) + '  transition delete { allow canDeleteTopic(actor, this); from deleted = false; to deleted = true }\n' + legacy.slice(deleteEnd);
+  // The preceding Topic.delete is the soft tombstone, so it carries no keyed target-access opt-in.
+  const keyedDeleteExpose = '  expose apply delete { target id; bulk maxRows 1; targetAccess allow }';
+  const keyedDeleteAt = legacy.indexOf(keyedDeleteExpose, deleteStart);
+  assert.ok(keyedDeleteAt > deleteStart);
+  legacy = legacy.slice(0, keyedDeleteAt) + '  expose apply delete { target id; bulk maxRows 1 }' + legacy.slice(keyedDeleteAt + keyedDeleteExpose.length);
   const hideStart = legacy.indexOf('  transition hide {', legacy.indexOf('resource Topic {'));
   const hideEnd = legacy.indexOf('  expose apply hide { target id; bulk maxRows 1 }', hideStart);
   assert.ok(hideStart > 0 && hideEnd > hideStart);
@@ -65,7 +70,7 @@ export function deriveLegacyDefinition(source) {
 
   removeOnce('    source_order: PostOrder?\n');
   // This fixture preserves the prior schema, without guessing a historical Topic pointer.
-  const topicFieldAnchor = 'resource Topic {\n  fields {\n    id: Uuid\n    last_post: Post?\n';
+  const topicFieldAnchor = 'resource Topic {\n  fields {\n    id: Uuid\n    last_post: Post? on delete set null\n';
   assert.equal(legacy.split(topicFieldAnchor).length, 2);
   legacy = legacy.replace(topicFieldAnchor, 'resource Topic {\n  fields {\n    id: Uuid\n');
   assert.doesNotMatch(legacy, /\b(?:postUnhideHasOlderVisibleSibling|postRestoresTopicLast|postRestoresForumLast)\b/);
@@ -74,7 +79,7 @@ export function deriveLegacyDefinition(source) {
   removeOnce('  unique source_order\n  check sourceOrderBelongsToPost when source_order = null or source_order.post = this\n');
   removeOnce(' and not (exists Post where published = true and source_order = null)');
   removeOnce('    create PostOrder { post = this }\n    update Post where id = this { source_order = latest PostOrder mapped where mapped.post = this order by mapped.id select mapped.id }\n');
-  removeOnce('resource PostOrder {\n  fields { id: Id; post: Post }\n  unique post\n  rows read when canReadPost(actor, post)\n}\n');
+  removeOnce('resource PostOrder {\n  fields { id: Id; post: Post on delete cascade }\n  unique post\n  rows read when canReadPost(actor, post)\n}\n');
   assert.doesNotMatch(legacy, /\bsource_order\b|sourceOrderBelongsToPost|\bPostOrder\b/, 'legacy fixture must not reference removed PostOrder fields or resource');
   return legacy;
 }

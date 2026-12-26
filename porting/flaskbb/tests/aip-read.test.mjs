@@ -36,6 +36,7 @@ test('AIP server enforces forum group visibility and unique link relations with 
   const bindingPath = join(temp, 'binding.ts');
   let server;
   const uiHosts = [];
+  const physicalDeleteResults = [];
   try {
     const {publicKey, privateKey} = generateKeyPairSync('rsa', {modulusLength: 2048});
     const jwk = {...publicKey.export({format: 'jwk'}), kid: 'flaskbb-fixture', alg: 'RS256', use: 'sig', key_ops: ['verify']};
@@ -197,6 +198,12 @@ test('AIP server enforces forum group visibility and unique link relations with 
     const tracking = await member.bundle({atomic: [{create: 'TopicTracker', values: {user: '2', topic: topicId, active: true}}]}, {key: trackingKey});
     assert.equal(tracking.ok, true, JSON.stringify(tracking));
     const trackerId = tracking.created[0].id;
+    const unrelatedTracking = await member.bundle({atomic: [{create: 'TopicTracker', values: {user: '2', topic: '00000000-0000-4000-8000-000000000002', active: true}}]}, {key: `track-unrelated-${topicId}`});
+    assert.equal(unrelatedTracking.ok, true, JSON.stringify(unrelatedTracking));
+    const readMarker = await member.bundle({atomic: [{create: 'TopicRead', values: {user: '2', topic: topicId, forum: '2', last_read: new Date().toISOString()}}]}, {key: `read-marker-${topicId}`});
+    assert.equal(readMarker.ok, true, JSON.stringify(readMarker));
+    const unrelatedReadMarker = await member.bundle({atomic: [{create: 'TopicRead', values: {user: '2', topic: '00000000-0000-4000-8000-000000000002', forum: '2', last_read: new Date().toISOString()}}]}, {key: `read-marker-unrelated-${topicId}`});
+    assert.equal(unrelatedReadMarker.ok, true, JSON.stringify(unrelatedReadMarker));
     assert.deepEqual((await member.read({read: 'TopicTracker', select: ['id', 'user', 'topic', 'active'], filter: [{field: 'topic', op: 'eq', value: topicId}], limit: 10})).rows.map(row => [row.user, row.topic, row.active]), [['2', topicId, true]]);
     const deniedTracker = await readOnly.bundle({atomic: [{create: 'TopicTracker', values: {user: '2', topic: topicId, active: true}}]}, {key: `deny-track-${topicId}`});
     assert.equal(deniedTracker.code, 'WIRE.FORBIDDEN', JSON.stringify(deniedTracker));
@@ -263,8 +270,22 @@ test('AIP server enforces forum group visibility and unique link relations with 
     assert.equal(memberStats.post_count, 3);
     const firstPostHide = await admin.bundle({atomic: [{apply: 'Post.hide', target: {ids: [firstPostId]}}]}, {key: `hide-first-post-${firstPostId}`});
     assert.equal(firstPostHide.code, 'WIRE.FORBIDDEN', 'first-post hide must use the topic-level operation');
+    const firstPostDeleteSnapshot = () => sql(`SELECT jsonb_build_object(
+      'topic', COALESCE((SELECT jsonb_agg(to_jsonb(t) ORDER BY t.id) FROM ${q}.topic t WHERE t.id='${topicId}'), '[]'::jsonb),
+      'post', COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id) FROM ${q}.post p WHERE p.id='${firstPostId}'), '[]'::jsonb),
+      'topic_first_post', COALESCE((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM ${q}.topic_first_post r WHERE r.topic_id='${topicId}' OR r.post_id='${firstPostId}'), '[]'::jsonb),
+      'post_order', COALESCE((SELECT jsonb_agg(to_jsonb(o) ORDER BY o.id) FROM ${q}.post_order o WHERE o.post_id='${firstPostId}'), '[]'::jsonb),
+      'topic_tracker', COALESCE((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM ${q}.topic_tracker r WHERE r.topic_id='${topicId}'), '[]'::jsonb),
+      'topic_read', COALESCE((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM ${q}.topic_read r WHERE r.topic_id='${topicId}'), '[]'::jsonb),
+      'report', COALESCE((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM ${q}.report r WHERE r.post_id='${firstPostId}'), '[]'::jsonb),
+      'forum_projection', COALESCE((SELECT jsonb_agg(to_jsonb(f) ORDER BY f.id) FROM ${q}.forum f WHERE f.id=2), '[]'::jsonb),
+      'user_projection', COALESCE((SELECT jsonb_agg(to_jsonb(u) ORDER BY u.id) FROM ${q}.user u WHERE u.id=2), '[]'::jsonb)
+    )::text`);
+    const beforeFirstPostDelete = firstPostDeleteSnapshot();
     const firstPostDelete = await member.bundle({atomic: [{apply: 'Post.delete', target: {ids: [firstPostId]}}]}, {key: `delete-first-post-${firstPostId}`});
-    assert.equal(firstPostDelete.code, 'WIRE.FORBIDDEN', 'first-post delete must use the topic-level operation');
+    assert.equal(firstPostDelete.code, 'WIRE.MISSING_TARGET', `targetAccess allow hides a first post that Post.delete policy refuses; result=${JSON.stringify(firstPostDelete)}`);
+    assert.equal(firstPostDeleteSnapshot(), beforeFirstPostDelete, 'refused first-post delete preserves all related fixture database rows');
+    assert.deepEqual(JSON.parse(sql(`SELECT COALESCE(jsonb_agg(jsonb_build_array(topic_id::text, post_id::text) ORDER BY topic_id, post_id), '[]'::jsonb)::text FROM ${q}.topic_first_post WHERE topic_id='${topicId}' AND post_id='${firstPostId}'`)), [[topicId, firstPostId]], 'refused delete preserves the first-post relationship');
     const topicHide = await admin.bundle({atomic: [{apply: 'Topic.hide', target: {ids: [topicId]}}]}, {key: `hide-topic-${topicId}`});
     assert.equal(topicHide.ok, true, JSON.stringify(topicHide));
     assert.equal((await member.read({read: 'Topic', select: ['id'], filter: [{field: 'id', op: 'eq', value: topicId}], limit: 1})).rows.length, 0);
@@ -282,16 +303,28 @@ test('AIP server enforces forum group visibility and unique link relations with 
     const replyDelete = await member.bundle({atomic: [{apply: 'Post.delete', target: {ids: [replyId]}}]}, {key: `delete-post-${replyId}`});
     assert.equal(replyDelete.ok, true, JSON.stringify(replyDelete));
     assert.equal((await member.read({read: 'Post', select: ['id'], filter: [{field: 'id', op: 'eq', value: replyId}], limit: 1})).rows.length, 0);
-    assert.equal(sql(`SELECT deleted FROM ${q}.post WHERE id='${replyId}'`), 't', 'delete is a retained tombstone in the AIP model');
+    physicalDeleteResults.push({kind: 'reply', rows: sql(`SELECT count(*) FROM ${q}.post WHERE id='${replyId}'`)});
+    const replyAudit = JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--resource', 'Post', '--target-id', replyId]));
+    assert.deepEqual([replyAudit.audit[0].transition, replyAudit.audit[0].after], ['delete', null]);
     const readonlyDelete = await readOnly.bundle({atomic: [{apply: 'Topic.delete', target: {ids: [topicId]}}]}, {key: `deny-delete-topic-${topicId}`});
-    assert.equal(readonlyDelete.code, 'WIRE.FORBIDDEN', JSON.stringify(readonlyDelete));
+    assert.equal(readonlyDelete.code, 'WIRE.MISSING_TARGET', JSON.stringify(readonlyDelete));
+    assert.equal(sql(`SELECT count(*) FROM ${q}.topic_tracker WHERE topic_id='${topicId}'`), '1', 'denied delete preserves related tracker rows');
+    assert.equal(sql(`SELECT count(*) FROM ${q}.topic_first_post WHERE topic_id='${topicId}'`), '1', 'denied delete preserves first-post relation');
     const topicDelete = await member.bundle({atomic: [
       {apply: 'Topic.delete', target: {ids: [topicId]}},
-      {apply: 'Post.delete', target: {ids: [firstPostId]}},
     ]}, {key: `delete-topic-${topicId}`});
     assert.equal(topicDelete.ok, true, JSON.stringify(topicDelete));
-    assert.equal(sql(`SELECT deleted FROM ${q}.topic WHERE id='${topicId}'`), 't');
-    assert.equal(sql(`SELECT count(*) FROM ${q}.post WHERE topic_id='${topicId}' AND deleted`), '2', 'topic deletion tombstones its complete post set');
+    physicalDeleteResults.push({kind: 'topic', rows: sql(`SELECT count(*) FROM ${q}.topic WHERE id='${topicId}'`)});
+    physicalDeleteResults.push({kind: 'topic posts', rows: sql(`SELECT count(*) FROM ${q}.post WHERE topic_id='${topicId}'`)});
+    const topicAudit = JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--resource', 'Topic', '--target-id', topicId]));
+    assert.deepEqual([topicAudit.audit[0].transition, topicAudit.audit[0].after], ['delete', null]);
+    assert.equal(sql(`SELECT count(*) FROM ${q}.post_order WHERE post_id='${firstPostId}'`), '0', 'cascaded posts do not leave PostOrder mappings');
+    assert.equal(sql(`SELECT count(*) FROM ${q}.topic_first_post WHERE topic_id='${topicId}'`), '0', 'Topic.delete removes the first-post relation');
+    assert.equal(sql(`SELECT count(*) FROM ${q}.topic_tracker WHERE topic_id='${topicId}'`), '0', 'Topic.delete removes topic trackers');
+    assert.equal(sql(`SELECT count(*) FROM ${q}.topic_read WHERE topic_id='${topicId}'`), '0', 'Topic.delete removes topic read markers');
+    assert.equal(sql(`SELECT count(*) FROM ${q}.topic_read WHERE topic_id='00000000-0000-4000-8000-000000000002'`), '1', 'Topic.delete preserves unrelated topic read markers');
+    assert.equal(sql(`SELECT count(*) FROM ${q}.topic_tracker WHERE topic_id='00000000-0000-4000-8000-000000000002'`), '1', 'Topic.delete preserves unrelated topic tracker rows');
+    assert.equal(sql(`SELECT count(*) FROM ${q}.report WHERE post_id='${firstPostId}'`), '0', 'Topic.delete cascades the upstream first-post report relation');
     assert.equal((await member.read({read: 'Topic', select: ['id'], filter: [{field: 'id', op: 'eq', value: topicId}], limit: 1})).rows.length, 0);
     assert.equal((await member.read({read: 'Post', select: ['id'], filter: [{field: 'id', op: 'eq', value: firstPostId}], limit: 1})).rows.length, 0);
     const countsAfterDelete = (await member.read({read: 'Forum', select: ['topic_count', 'post_count'], filter: [{field: 'id', op: 'eq', value: '2'}], limit: 1})).rows[0];
@@ -324,6 +357,7 @@ test('AIP server enforces forum group visibility and unique link relations with 
     assert.equal(sql(`SELECT count(*) FROM ${q}.post WHERE topic_id='${uiTopicId}' AND content='Reply through AIP SDK' AND published`), '1');
     const uiTopicRows = (await member.read({read: 'Topic', select: ['id', 'title', 'published'], filter: [{field: 'id', op: 'eq', value: uiTopicId}], limit: 1})).rows;
     assert.deepEqual(uiTopicRows.map(row => [row.title, row.published]), [[uiTopicTitle, true]], 'official SDK sees UI-created topic');
+    assert.deepEqual(physicalDeleteResults, [{kind: 'reply', rows: '0'}, {kind: 'topic', rows: '0'}, {kind: 'topic posts', rows: '0'}], 'Post.delete and Topic.delete remove their source rows through the official SDK');
     console.log(JSON.stringify({schema, ...init, memberVisible: memberRows.map(row => row.title), guestVisible: guestRows.map(row => row.title), duplicateLinkRejected: true, uiTopicAndReplyPersisted: true, readonlyUiWriteDenied: true}));
   } finally {
     const stopped = await Promise.allSettled([...uiHosts, server].filter(Boolean).map(child => stopOwnedProcess(child)));

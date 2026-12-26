@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 const track = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const root = resolve(track, '../..');
 const definition = resolve(track, 'app.aip');
-const binary = resolve(root, 'target/debug/aip');
+const binary = process.env.AIP_BINARY || resolve(root, 'target/debug/aip');
 
 test('FlaskBB port contract parses and retains the full source workflow denominator', () => {
   const checked = spawnSync(binary, ['service', 'check', definition], {encoding: 'utf8'});

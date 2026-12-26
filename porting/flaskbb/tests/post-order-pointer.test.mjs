@@ -91,7 +91,9 @@ for (const action of ['hide', 'delete']) test(`Post.${action} updates Topic and 
         // Upstream assigns last_post_id from posts[-2] but last_updated from the stale loaded relationship.
         check(`${item.name} Topic last_updated follows the upstream independent date rule`, () => assert.equal(topic[1], iso(postsById.get(spec.last_updated_post[action]).date_created)));
       }
-      check(`${item.name} target flag`, () => assert.equal(sql(`SELECT ${action === 'hide' ? 'hidden AND hidden_by_id=3 AND hidden_at IS NOT NULL' : 'deleted'} FROM ${q}.post WHERE id='${postId(item.target)}'`), 't'));
+      check(`${item.name} target flag`, () => assert.equal(sql(action === 'hide'
+        ? `SELECT hidden AND hidden_by_id=3 AND hidden_at IS NOT NULL FROM ${q}.post WHERE id='${postId(item.target)}'`
+        : `SELECT count(*)=0 FROM ${q}.post WHERE id='${postId(item.target)}'`), 't'));
       check(`${item.name} sibling Posts`, () => assert.equal(postRows(item, postId(item.target)), siblings));
       check(`${item.name} sibling Topics`, () => assert.deepEqual(JSON.parse(topicRow(item)).filter(row => row[0] !== topicId(item.index, targetTopic.key)), siblingTopics));
       check(`${item.name} unrelated forums`, () => assert.deepEqual({forums: cases.filter(other => other !== item).map(forumRow), topics: cases.filter(other => other !== item).map(topicRow)}, before));
