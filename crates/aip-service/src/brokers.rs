@@ -650,6 +650,66 @@ mod tests {
 
     #[cfg(feature = "external-brokers")]
     #[tokio::test]
+    #[ignore = "requires broker workflow Kafka, PostgreSQL and AIP_TEST_KAFKA_RESTART_COMMAND"]
+    async fn broker_worker_reconnects_after_the_kafka_process_restarts_without_spending_delivery_budget() {
+        use aip_execution::messages::{MessageStore, NewMessage};
+        use std::time::{Duration, Instant};
+        let bootstrap = std::env::var("AIP_TEST_KAFKA_BOOTSTRAP").expect("live Kafka bootstrap required");
+        let topic = std::env::var("AIP_TEST_KAFKA_OUT_TOPIC").expect("live Kafka topic required");
+        let restart = std::env::var("AIP_TEST_KAFKA_RESTART_COMMAND").expect("Kafka restart command required");
+        let database_url = aip_test_support::database_url();
+        let db = spike_v2_read::connect_owned_with_url(&database_url).await.unwrap();
+        let suffix = uuid::Uuid::new_v4().simple().to_string();
+        let schema = format!("aip_relay_restart_{suffix}");
+        db.batch_execute(&format!("CREATE SCHEMA {schema}")).await.unwrap();
+        db.batch_execute(&aip_execution::messages::ddl(&schema).unwrap()).await.unwrap();
+        let config: BrokerConfig = serde_json::from_value(json!({
+            "providers":[{"kind":"kafka","name":"test","bootstrap_servers":[bootstrap],"security":{"kind":"plaintext","allow_insecure_transport":true},"allow_private_networks":true,"timeout_ms":3000}],
+            "outbound":[{"owner":"restart-owner","queue":"outgoing","destination":{"kind":"kafka","provider":"test","topic":topic}}],
+            "poll_ms":50
+        })).unwrap();
+        let mut worker = Worker::start(config, database_url.to_owned(), schema.clone()).await.unwrap();
+        let store = MessageStore::new(&schema).unwrap();
+        let enqueue = |key: &str| NewMessage {
+            owner: "restart-owner".into(),
+            queue: "outgoing".into(),
+            key: key.into(),
+            payload: json!({"key":key}),
+            // One delivery: a transport outage must be refunded, not spent, or the row would be DEAD.
+            max_deliveries: 1,
+            ttl_ms: 120_000,
+            delay_ms: 0,
+        };
+        let wait_acked = |id: String, deadline: Duration| {
+            let db = &db;
+            let schema = schema.clone();
+            async move {
+                let id = uuid::Uuid::parse_str(&id).unwrap();
+                let started = Instant::now();
+                loop {
+                    let state: String = db.query_one(&format!("SELECT state FROM {schema}.aip_messages WHERE id=$1"), &[&id]).await.unwrap().get(0);
+                    if state == "ACKED" {
+                        return;
+                    }
+                    assert_ne!(state, "DEAD", "a broker outage must not exhaust the delivery budget");
+                    assert!(started.elapsed() < deadline, "broker relay did not recover after restart: {state}");
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                }
+            }
+        };
+        let before = store.enqueue(&*db, enqueue("before-restart")).await.unwrap();
+        wait_acked(before.id, Duration::from_secs(30)).await;
+        let status = tokio::task::spawn_blocking(move || std::process::Command::new("sh").args(["-c", &restart]).status()).await.unwrap().unwrap();
+        assert!(status.success(), "Kafka restart command failed: {status}");
+        let after = store.enqueue(&*db, enqueue("after-restart")).await.unwrap();
+        wait_acked(after.id, Duration::from_secs(120)).await;
+        assert!(tokio::time::timeout(Duration::from_millis(20), worker.wait()).await.is_err(), "worker stays alive across the broker restart");
+        worker.shutdown().await.unwrap();
+        db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
+    }
+
+    #[cfg(feature = "external-brokers")]
+    #[tokio::test]
     #[ignore = "requires broker workflow Kafka, RabbitMQ and PostgreSQL fixtures"]
     async fn broker_worker_recovers_independently_when_another_provider_cannot_publish() {
         use aip_execution::messages::{MessageStore, NewMessage};

@@ -102,3 +102,10 @@ jobs:
         run: cargo check --locked -p aip-cli --features external-brokers
       - name: Verify service broker worker recovery and provider isolation
         run: cargo test --locked -p aip-service --features external-brokers broker_worker_recovers -- --ignored
+      - name: Verify broker process restart, redelivery and service reconnect
+        env:
+          AIP_TEST_KAFKA_RESTART_COMMAND: docker restart '${{ job.services.kafka.id }}'
+          AIP_TEST_RABBITMQ_RESTART_COMMAND: docker restart '${{ job.services.rabbitmq.id }}'
+        run: |
+          cargo test --locked -p aip-execution --features external-brokers --test brokers_restart_live -- --ignored --test-threads=1
+          cargo test --locked -p aip-service --features external-brokers broker_worker_reconnects_after -- --ignored
