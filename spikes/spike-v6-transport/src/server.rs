@@ -471,13 +471,18 @@ pub(crate) async fn listen_with_fingerprint(
             let present: bool = db
                 .query_one(
                     "SELECT to_regclass($1) IS NOT NULL AND to_regclass($2) IS NOT NULL AND to_regclass($3) IS NOT NULL",
-                    &[&format!("{infra}.aip_verification_challenges"), &format!("{infra}.aip_erase_targets"), &format!("{infra}.aip_consent_required")],
+                    &[
+                        &format!("{infra}.aip_verification_challenges"),
+                        &format!("{infra}.aip_erase_targets"),
+                        &format!("{infra}.aip_consent_required"),
+                    ],
                 )
                 .await
                 .map_err(io::Error::other)?
                 .get(0);
             // The erase functions arrived after the tables; a database enabled by an earlier build must run `enable` again.
-            let present = present && crate::privacy::erase_functions_installed(&*db, &infra).await.map_err(|_| io::Error::other("privacy function check failed"))?;
+            let present = present
+                && crate::privacy::erase_functions_installed(&*db, &infra).await.map_err(|_| io::Error::other("privacy function check failed"))?;
             db.release().await.map_err(|_| io::Error::other("privacy connection reset failed"))?;
             Ok::<bool, io::Error>(present)
         })
