@@ -227,7 +227,8 @@ python3 -W error::ResourceWarning -m unittest porting.flaskbb.tests.test_post_or
 aip_verify_stage "repository tool regressions"
 python3 -W error::ResourceWarning -m unittest discover -s tools -p 'test_*.py'
 aip_verify_stage "repository script regressions"
-python3 -W error::ResourceWarning -m unittest discover -s scripts -p 'test_*.py'
+# The product CLI is built above, so a missing CLI must fail the real-CLI projection tests, not skip them.
+AIP_REQUIRE_REAL_CLI=1 python3 -W error::ResourceWarning -m unittest discover -s scripts -p 'test_*.py'
 
 # Test feature combinations can replace target/debug/aip; rebuild the product last.
 aip_verify_stage "final product CLI build"

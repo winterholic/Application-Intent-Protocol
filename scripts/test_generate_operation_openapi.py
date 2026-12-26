@@ -1,4 +1,9 @@
-"""Opt-in real-CLI projection regression. Requires built AIP and jsonschema."""
+"""Real-CLI projection regression. Requires built AIP and jsonschema.
+
+Without a built CLI the suite is skipped, so test discovery in the fast stage (no cargo build) stays green.
+tools/verify.sh builds the product CLI first and sets AIP_REQUIRE_REAL_CLI=1, which turns a missing CLI into a failure
+instead of a skip.
+"""
 import json
 import os
 from pathlib import Path
@@ -15,6 +20,7 @@ BIN = (ROOT / os.environ.get("CARGO_TARGET_DIR", "target") / "debug/aip").resolv
 FIX = ROOT / "spikes/spike-v6-transport/tests/fixtures/operations.aip"
 ENV = {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "LANG", "SystemRoot") if k in os.environ}
 ENV["PYTHONDONTWRITEBYTECODE"] = "1"
+REQUIRE_REAL_CLI = os.environ.get("AIP_REQUIRE_REAL_CLI") == "1"
 
 
 def run(argv):
@@ -42,6 +48,7 @@ def doc(wire, name):
     return value
 
 
+@unittest.skipUnless(REQUIRE_REAL_CLI or BIN.is_file(), f"the AIP CLI is not built at {BIN}")
 class ProjectionTest(unittest.TestCase):
     def test_actual_cli_contract_fingerprints_and_request_schemas(self):
         comparisons = 0
