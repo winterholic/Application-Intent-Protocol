@@ -361,6 +361,11 @@ jobs:
         run: >-
           cargo test -p aip-cli --features mysql --test mysql_exec_contracts --locked
           -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL refuses a module that needs a newer extension ABI before it runs (EXEC-01), identically in Node and Python
+        timeout-minutes: 10
+        run: >-
+          cargo test -p aip-cli --features mysql --test mysql_extension_abi --locked
+          -- --ignored --nocapture --test-threads=1
       - name: Verify MySQL job trace export of Redis and MongoDB effects with real stores and a mock collector
         env:
           AIP_TEST_REDIS_URL: redis://127.0.0.1:34394/
