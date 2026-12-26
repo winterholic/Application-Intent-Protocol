@@ -860,3 +860,66 @@ async fn observed_job_chain_reconstruction_blocks_failed_or_cancelled_dependenci
         assert_eq!(count, if outcome == "success" { 3 } else { 2 });
     }
 }
+
+/// EXEC-08 residual: the business reason of `ctx.reject` is part of a failed run's status, bounded again on read, hidden once the result
+/// window ends, removed by payload expiry and redrive. Nothing else a worker said can reach the status.
+#[tokio::test]
+async fn a_business_rejection_is_readable_by_its_owner_only_and_only_for_its_run() {
+    let db = Db::new().await;
+    let store = db.store();
+    let jobs = format!("{}.aip_jobs", db.schema);
+    let reason = aip_execution::Rejection { app_code: "NOT_ALLOWED".into(), message: "business rule refused".into() };
+
+    let rejected = store.enqueue(&db.client, new_run("rejected", json!({"x":1}))).await.unwrap();
+    let lease = store.claim(&db.client, "worker").await.unwrap().unwrap();
+    assert!(store.fail_rejected(&db.client, &lease, "WIRE.EXTENSION_REJECTED", &reason).await.unwrap());
+    let status = store.status(&db.client, &rejected.id, OWNER).await.unwrap().unwrap();
+    assert_eq!((status.state.as_str(), status.error.as_deref()), ("FAILED", Some("WIRE.EXTENSION_REJECTED")));
+    assert_eq!(status.rejection, Some(reason.clone()));
+    assert_eq!(serde_json::to_value(&status).unwrap()["rejection"], json!({"appCode":"NOT_ALLOWED","message":"business rule refused"}));
+    assert!(store.status(&db.client, &rejected.id, "https://issuer.example|other").await.unwrap().is_none());
+    assert!(!store.fail_rejected(&db.client, &lease, "WIRE.EXTENSION_REJECTED", &reason).await.unwrap(), "a settled lease cannot write again");
+
+    // Another failure carries no reason, even if a column was filled by hand; a damaged value is dropped, not passed on.
+    let other = store.enqueue(&db.client, new_run("other", json!({"x":2}))).await.unwrap();
+    let lease = store.claim(&db.client, "worker").await.unwrap().unwrap();
+    assert!(store.fail(&db.client, &lease, "WIRE.EXTENSION_ERROR").await.unwrap());
+    db.client
+        .execute(&format!("UPDATE {jobs} SET reject_code='NOT_ALLOWED',reject_message='worker text' WHERE id=$1::text::uuid"), &[&other.id])
+        .await
+        .unwrap();
+    assert_eq!(store.status(&db.client, &other.id, OWNER).await.unwrap().unwrap().rejection, None);
+    db.client
+        .execute(&format!("UPDATE {jobs} SET reject_code='lower case',reject_message=E'a\\x07' WHERE id=$1::text::uuid"), &[&rejected.id])
+        .await
+        .unwrap();
+    assert_eq!(store.status(&db.client, &rejected.id, OWNER).await.unwrap().unwrap().rejection, None);
+    db.client
+        .execute(
+            &format!("UPDATE {jobs} SET reject_code='NOT_ALLOWED',reject_message='business rule refused' WHERE id=$1::text::uuid"),
+            &[&rejected.id],
+        )
+        .await
+        .unwrap();
+
+    // The result window ends: hidden at once, then removed by payload expiry.
+    db.client
+        .execute(&format!("UPDATE {jobs} SET result_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1::text::uuid"), &[&rejected.id])
+        .await
+        .unwrap();
+    assert_eq!(store.status(&db.client, &rejected.id, OWNER).await.unwrap().unwrap().rejection, None);
+    assert!(store.expire_payloads(&db.client).await.unwrap().iter().any(|id| id.to_string() == rejected.id));
+    let left: Option<String> =
+        db.client.query_one(&format!("SELECT reject_message FROM {jobs} WHERE id=$1::text::uuid"), &[&rejected.id]).await.unwrap().get(0);
+    assert_eq!(left, None);
+
+    // An operator redrive starts the run over without the old reason.
+    let again = store.enqueue(&db.client, new_run("redriven", json!({"x":3}))).await.unwrap();
+    let lease = store.claim(&db.client, "worker").await.unwrap().unwrap();
+    assert!(store.fail_rejected(&db.client, &lease, "WIRE.EXTENSION_REJECTED", &reason).await.unwrap());
+    assert_eq!(store.redrive(&db.client, &again.id, "deployment-a").await.unwrap(), Redrive::Queued);
+    let code: Option<String> =
+        db.client.query_one(&format!("SELECT reject_code FROM {jobs} WHERE id=$1::text::uuid"), &[&again.id]).await.unwrap().get(0);
+    assert_eq!(code, None);
+    assert_eq!(store.status(&db.client, &again.id, OWNER).await.unwrap().unwrap().rejection, None);
+}

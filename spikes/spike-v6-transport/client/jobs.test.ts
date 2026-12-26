@@ -84,6 +84,45 @@ test("status, cancel, and result use job routes and validate operation output", 
   assert.deepEqual(calls.map(([route]) => route), ["/jobs/status", "/jobs/cancel", "/jobs/result"]);
 });
 
+test("status exposes the business reason of a rejected job and refuses a reason it cannot trust", async () => {
+  const failed = { id: jobId, operation: "summarize", state: "FAILED", attempt: 1, error: "WIRE.EXTENSION_REJECTED" };
+  const reason = { appCode: "NOT_ALLOWED", message: "business rule refused" };
+  let run: Record<string, unknown> = { ...failed, rejection: reason };
+  const client = createJobsClient(async () => ok({ run }), binding);
+  const receipt = await client.status(jobId);
+  assert.deepEqual(receipt, { id: jobId, status: "FAILED", error: "WIRE.EXTENSION_REJECTED", rejection: reason });
+  assert.ok(Object.isFrozen(receipt) && Object.isFrozen(receipt.rejection));
+  // The reason is a snapshot: changing the server's object afterwards cannot change what the caller holds.
+  (run.rejection as { message: string }).message = "changed";
+  assert.equal(receipt.rejection?.message, "business rule refused");
+  // The same receipt shape comes back from enqueue and cancel (a replayed failed run).
+  run = { ...failed, rejection: reason };
+  assert.deepEqual((await client.enqueue("summarize", { text: "hello" }, { key: "k" })).rejection, reason);
+  // No reason without one: other failures keep only their platform code.
+  run = { ...failed, error: "WIRE.EXTENSION_ERROR" };
+  assert.equal("rejection" in (await client.status(jobId)), false);
+  for (const bad of [
+    { ...failed, rejection: { appCode: "lower", message: "x" } },
+    { ...failed, rejection: { appCode: "A".repeat(49), message: "x" } },
+    { ...failed, rejection: { appCode: "NOT_ALLOWED", message: "" } },
+    { ...failed, rejection: { appCode: "NOT_ALLOWED", message: "x".repeat(201) } },
+    { ...failed, rejection: { appCode: "NOT_ALLOWED", message: "bad\u0007bell" } },
+    { ...failed, rejection: { appCode: "NOT_ALLOWED", message: "hidden\u200bmark" } },
+    { ...failed, rejection: { appCode: "NOT_ALLOWED", message: "ok", extra: "stack at /srv/app.js:1" } },
+    { ...failed, rejection: { appCode: "NOT_ALLOWED" } },
+    { ...failed, rejection: "NOT_ALLOWED: business rule refused" },
+    { ...failed, rejection: null },
+    { ...failed, state: "SUCCEEDED", error: undefined, rejection: reason },
+    { ...failed, error: "WIRE.EXTENSION_ERROR", rejection: reason },
+  ]) {
+    run = bad;
+    await assert.rejects(client.status(jobId), (error: any) => error.code === "CLIENT.PROTOCOL_ERROR", JSON.stringify(bad));
+  }
+  // The longest allowed reason is accepted, counted in characters, not bytes.
+  run = { ...failed, rejection: { appCode: "A".repeat(48), message: "한".repeat(200) } };
+  assert.equal((await client.status(jobId)).rejection?.message.length, 200);
+});
+
 test("result rejects an output outside the declared descriptor", async () => {
   const client = createJobsClient(async () => ok({ id: jobId, operation: "summarize", output: { length: 21 } }), binding);
   await assert.rejects(client.result(jobId, "summarize"), (error: any) => error.code === "CLIENT.PROTOCOL_ERROR");

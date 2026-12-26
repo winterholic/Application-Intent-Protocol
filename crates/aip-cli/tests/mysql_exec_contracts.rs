@@ -136,15 +136,25 @@ async fn extension_access_and_error_classes_hold_on_mysql() {
         let status = h.settled(&server, "a2", &stranger, 30).await;
         assert_eq!(status["run"]["state"], "FAILED", "{l}: {status}");
         assert_eq!(total(&h, &tally, 12).await, (0, 0), "{l}: a2's job changed a1's row");
-        for (id, mode, code, attempts) in
-            [(13, "throw", "WIRE.EXTENSION_ERROR", 1), (14, "reject", "WIRE.EXTENSION_REJECTED", 1), (16, "exit", "WIRE.WORKER_FAILED", 3)]
-        {
+        for (id, mode, code, attempts) in [
+            (13, "throw", "WIRE.EXTENSION_ERROR", 1),
+            (14, "reject", "WIRE.EXTENSION_REJECTED", 1),
+            (16, "exit", "WIRE.WORKER_FAILED", 3),
+            // A reason outside the limits of `ctx.reject` is an extension defect: it never becomes a business reason.
+            (18, "reject_bad", "WIRE.EXTENSION_ERROR", 1),
+        ] {
             let run = h.enqueue_id(&server, "a1", "bumpJob", json!({"id":id,"amount":5,"version":0,"mode":mode}), &format!("job-{mode}-{l}")).await;
             let status = h.settled(&server, "a1", &run, 60).await;
             assert_eq!(status["run"]["state"], "FAILED", "{l} {mode}: {status}");
             assert_eq!(status["run"]["error"], code, "{l} {mode}: {status}");
             assert_eq!(status["run"]["attempt"], attempts, "{l} {mode}: {status}");
             assert!(!status.to_string().contains(MARKER), "{l} {mode}: {status}");
+            // The caller reads the business reason of a rejection, and only of a rejection (EXEC-08 residual).
+            if mode == "reject" {
+                assert_eq!(status["run"]["rejection"], json!({"appCode":"NOT_ALLOWED","message":"business rule refused"}), "{l} {mode}: {status}");
+            } else {
+                assert!(status["run"].get("rejection").is_none(), "{l} {mode}: no reason without a rejection: {status}");
+            }
             assert_eq!(total(&h, &tally, id).await, (5, 1), "{l} {mode}: the committed effect stays, exactly once");
             let receipts = h.count(&format!("SELECT COUNT(*) FROM {} WHERE run_id='{run}' AND state='SUCCEEDED'", h.meta_table("aip_effects"))).await;
             assert_eq!(receipts, 1, "{l} {mode}");

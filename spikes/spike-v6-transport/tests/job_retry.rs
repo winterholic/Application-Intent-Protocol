@@ -152,12 +152,14 @@ async fn jobs_retry_on_request_within_the_configured_attempts_and_uncaught_error
         assert_eq!(refused["run"]["state"], "FAILED", "{lang:?}: {refused}");
         assert_eq!(refused["run"]["attempt"], 1, "{lang:?}: {refused}");
         assert_eq!(refused["run"]["error"], "WIRE.EXTENSION_REJECTED", "{lang:?}: {refused}");
-        assert!(!refused.to_string().contains("private-detail"), "{refused}");
+        // EXEC-08: the business reason the extension chose is the one thing a rejected run reveals; /jobs/result still carries none.
+        assert_eq!(refused["run"]["rejection"], json!({"appCode":"NOT_READY","message":"private-detail"}), "{lang:?}: {refused}");
         let failed_result = post(addr, "/jobs/result", &fp, json!({"id":refused_id})).await;
         assert_eq!(failed_result["code"], "WIRE.JOB_FAILED", "{failed_result}");
         assert!(!failed_result.to_string().contains("private-detail"), "{failed_result}");
         assert_eq!(invalid_refusal["run"]["state"], "FAILED", "{lang:?}: {invalid_refusal}");
         assert_eq!(invalid_refusal["run"]["error"], "WIRE.EXTENSION_ERROR", "{lang:?}: {invalid_refusal}");
+        assert!(invalid_refusal["run"].get("rejection").is_none() && !invalid_refusal.to_string().contains("private-detail"), "{invalid_refusal}");
 
         // `ctx.retryLater(reason, {afterMs})`: the extension chooses the wait, so the second attempt is not due after the
         // default one second of backoff but after the three seconds it asked for.

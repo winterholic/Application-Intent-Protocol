@@ -125,9 +125,24 @@ async fn scenario() {
             assert_eq!(status["run"]["error"], code, "{label} job {mode}: {status}");
             assert_eq!(status["run"]["attempt"], attempts, "{label} job {mode}: {status}");
             assert!(status["run"]["output"].is_null() && !status.to_string().contains("private-marker-7f3a"), "{label} job {mode}: {status}");
+            // The caller reads the business reason of a rejection, and only of a rejection (EXEC-08 residual).
+            if mode == "reject" {
+                assert_eq!(
+                    status["run"]["rejection"],
+                    json!({"appCode":"NOT_ALLOWED","message":"business rule refused"}),
+                    "{label} job {mode}: {status}"
+                );
+            } else {
+                assert!(status["run"].get("rejection").is_none(), "{label} job {mode}: no reason without a rejection: {status}");
+            }
             let attempts_seen: Vec<Value> = (0..attempts - 1).map(|_| json!(["RETRY", code])).chain([json!(["FAILED", code])]).collect();
             corr(json!({"kind":"job","id":run,"attempts":attempts_seen}));
         }
+        // A reason outside the limits is an extension defect: no appCode and no text reach the status, and the worker's text stays unread.
+        let (_, bad) = env.run(addr, "a1", "bumpJob", json!({"id":16,"amount":5,"version":0,"mode":"reject_bad"}), &format!("j-bad-{label}")).await;
+        assert_eq!(bad["run"]["state"], "FAILED", "{label}: {bad}");
+        assert_eq!(bad["run"]["error"], "WIRE.EXTENSION_ERROR", "{label}: {bad}");
+        assert!(bad["run"].get("rejection").is_none() && !bad.to_string().contains("private-marker-7f3a"), "{label}: {bad}");
         server.shutdown().await.unwrap();
     }
 }

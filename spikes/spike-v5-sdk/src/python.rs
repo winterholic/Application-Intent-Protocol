@@ -168,7 +168,9 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
     }
     writeln!(s, "CONTRACT_FINGERPRINT = {:?}\nID_WIRE = {:?}\n", super::contract_fingerprint_with_all_extensions(facts, wire), wire.label()).unwrap();
     s.push_str("JobState = Literal[\"QUEUED\", \"RUNNING\", \"CANCEL_REQUESTED\", \"SUCCEEDED\", \"FAILED\", \"CANCELLED\"]\n");
-    s.push_str("JobRun = TypedDict(\"JobRun\", {\"id\": str, \"operation\": str, \"state\": JobState}, total=False)\n\n");
+    s.push_str("# The business reason of `ctx.reject(code, message)`: only on a FAILED run whose `error` is WIRE.EXTENSION_REJECTED.\n");
+    s.push_str("JobRejection = TypedDict(\"JobRejection\", {\"appCode\": str, \"message\": str})\n");
+    s.push_str("JobRun = TypedDict(\"JobRun\", {\"id\": str, \"operation\": str, \"state\": JobState, \"attempt\": int, \"error\": str, \"rejection\": JobRejection}, total=False)\n\n");
     let scalar = match wire {
         IdWire::SafeNumber => "int",
         _ => "str",

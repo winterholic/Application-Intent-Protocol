@@ -307,6 +307,22 @@ impl Store {
         Ok(changed == 1)
     }
 
+    /// `fail` for a run whose extension ended with `ctx.reject`: the same state change, plus the business reason the caller may read.
+    pub async fn fail_rejected(&self, client: &impl GenericClient, lease: &Lease, code: &str, rejection: &Rejection) -> Result<bool, Error> {
+        let table = self.table();
+        let changed = client
+            .execute(
+                &format!(
+                    "UPDATE {table} SET state='FAILED',error=$5,reject_code=$6,reject_message=$7,lease_owner=NULL,lease_until=NULL, \
+                     result_expires_at=clock_timestamp()+(result_ttl_ms::text||' milliseconds')::interval \
+                     WHERE id=$1 AND lease_epoch=$2 AND lease_owner=$3 AND owner=$4 AND state='RUNNING' AND lease_until>clock_timestamp() AND attempt_deadline>clock_timestamp() AND run_deadline>clock_timestamp()"
+                ),
+                &[&lease.run_id, &lease.epoch, &lease.worker, &lease.owner, &code, &rejection.app_code, &rejection.message],
+            )
+            .await?;
+        Ok(changed == 1)
+    }
+
     pub async fn check_lease(&self, client: &impl GenericClient, lease: &Lease) -> Result<bool, Error> {
         let table = self.table();
         let row = client
@@ -376,7 +392,9 @@ impl Store {
         let row = client
             .query_opt(
                 &format!(
-                    "SELECT id,operation,state,attempt,CASE WHEN result_expires_at>clock_timestamp() THEN output ELSE NULL END,error,result_expires_at \
+                    "SELECT id,operation,state,attempt,CASE WHEN result_expires_at>clock_timestamp() THEN output ELSE NULL END,error,result_expires_at, \
+                     CASE WHEN result_expires_at>clock_timestamp() THEN reject_code ELSE NULL END, \
+                     CASE WHEN result_expires_at>clock_timestamp() THEN reject_message ELSE NULL END \
                      FROM {table} WHERE id=$1 AND owner=$2"
                 ),
                 &[&id, &owner],
@@ -407,10 +425,10 @@ impl Store {
                     "WITH expired AS ( \
                        SELECT id FROM {table} \
                        WHERE state IN ('SUCCEEDED','FAILED','CANCELLED') AND result_expires_at<=clock_timestamp() \
-                         AND (input<>'{{}}'::jsonb OR grant_data<>'{{}}'::jsonb OR output IS NOT NULL) \
+                         AND (input<>'{{}}'::jsonb OR grant_data<>'{{}}'::jsonb OR output IS NOT NULL OR reject_message IS NOT NULL) \
                        ORDER BY result_expires_at,id LIMIT 1000 FOR UPDATE SKIP LOCKED \
                      ) \
-                     UPDATE {table} j SET input='{{}}'::jsonb,grant_data='{{}}'::jsonb,output=NULL \
+                     UPDATE {table} j SET input='{{}}'::jsonb,grant_data='{{}}'::jsonb,output=NULL,reject_code=NULL,reject_message=NULL \
                      FROM expired e WHERE j.id=e.id RETURNING j.id"
                 ),
                 &[],
@@ -512,7 +530,7 @@ impl Store {
         let changed = client
             .execute(
                 &format!(
-                    "UPDATE {table} SET state='QUEUED',attempt=0,error=NULL,output=NULL,lease_owner=NULL,lease_until=NULL,attempt_deadline=NULL, \
+                    "UPDATE {table} SET state='QUEUED',attempt=0,error=NULL,reject_code=NULL,reject_message=NULL,output=NULL,lease_owner=NULL,lease_until=NULL,attempt_deadline=NULL, \
                        cancel_requested_at=NULL,result_expires_at=NULL,next_run_at=clock_timestamp(), \
                        run_deadline=clock_timestamp()+($2::bigint*interval '1 millisecond') \
                      WHERE id=$1 AND state='FAILED' AND deployment_digest=$3 AND lease_epoch=$4 \
@@ -603,6 +621,36 @@ pub struct Run {
     pub attempt: i32,
     pub output: Option<Value>,
     pub error: Option<String>,
+    /// The business reason an extension gave with `ctx.reject(code, message)`: present only on a run that failed with
+    /// `WIRE.EXTENSION_REJECTED`, and only while the result window is open. Never a stack, a path or worker text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rejection: Option<Rejection>,
+}
+
+/// The caller-visible half of a business rejection of a job. Both parts passed the worker layer's limits before they were stored
+/// (`valid_app_code`: at most 48 bytes of `[A-Z][A-Z0-9_]*`; `valid_reject_message`: 1 to 200 characters, no control characters).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Rejection {
+    #[serde(rename = "appCode")]
+    pub app_code: String,
+    pub message: String,
+}
+
+/// Stored columns are bounded again so that a damaged or hand-edited row cannot put an unbounded text in a status response.
+pub const MAX_REJECT_CODE_BYTES: usize = 48;
+pub const MAX_REJECT_MESSAGE_CHARS: usize = 200;
+
+impl Rejection {
+    /// `None` for anything outside the contract: the run then reports its platform code only.
+    pub fn checked(app_code: Option<String>, message: Option<String>) -> Option<Self> {
+        let (code, message) = (app_code?, message?);
+        let mut chars = code.chars();
+        let code_ok = code.len() <= MAX_REJECT_CODE_BYTES
+            && chars.next().is_some_and(|first| first.is_ascii_uppercase())
+            && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+        let message_ok = !message.trim().is_empty() && message.chars().count() <= MAX_REJECT_MESSAGE_CHARS && !message.chars().any(char::is_control);
+        (code_ok && message_ok).then_some(Self { app_code: code, message })
+    }
 }
 
 impl Run {
@@ -610,12 +658,17 @@ impl Run {
         let id: Uuid = row.try_get(0)?;
         let output: Option<Value> = row.try_get(4)?;
         let error: Option<String> = row.try_get(5)?;
+        let rejection = if error.as_deref() == Some("WIRE.EXTENSION_REJECTED") {
+            Rejection::checked(row.try_get::<_, Option<String>>(7)?, row.try_get::<_, Option<String>>(8)?)
+        } else {
+            None
+        };
         let state: String = row.try_get(2)?;
         let attempt: i32 = row.try_get(3)?;
         if !STATES.contains(&state.as_str()) || !(0..=MAX_ATTEMPTS).contains(&attempt) {
             return Err(Error::Database("invalid persisted job lifecycle".into()));
         }
-        Ok(Self { id: id.to_string(), operation: row.try_get(1)?, state, attempt, output, error })
+        Ok(Self { id: id.to_string(), operation: row.try_get(1)?, state, attempt, output, error, rejection })
     }
 }
 
@@ -689,7 +742,7 @@ pub fn ddl(schema: &str) -> Result<String, Error> {
            timeout_ms bigint NOT NULL CHECK(timeout_ms>0), run_deadline timestamptz NOT NULL, next_run_at timestamptz NOT NULL DEFAULT clock_timestamp(), \
            cancel_requested_at timestamptz, output jsonb, error text, result_ttl_ms bigint NOT NULL CHECK(result_ttl_ms>0), \
            initial_delay_ms bigint NOT NULL CHECK(initial_delay_ms>=0), created_at timestamptz NOT NULL DEFAULT clock_timestamp(), result_expires_at timestamptz, \
-           trace_id text, \
+           trace_id text, reject_code text, reject_message text, \
            UNIQUE(owner,operation,contract_digest,deployment_digest,idempotency_key))"
     ))
 }

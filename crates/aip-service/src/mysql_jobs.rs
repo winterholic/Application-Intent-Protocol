@@ -1295,6 +1295,7 @@ impl MysqlJobs {
         let started = std::time::Instant::now();
         let grant = serde_json::from_value::<DurablePrincipal>(lease.grant.clone());
         let mut after = None;
+        let mut rejection: Option<aip_execution::Rejection> = None;
         let mut admitted_public_id = None;
         let result = async {
             let grant = grant.map_err(|_| "WIRE.UNAUTHENTICATED")?;
@@ -1332,6 +1333,8 @@ impl MysqlJobs {
                         .await
                         .map_err(|error| {
                             after = spike_v4_worker::retry_after_ms(&error);
+                            rejection =
+                                spike_v4_worker::job_rejection(&error).map(|(app_code, message)| aip_execution::Rejection { app_code, message });
                             error.code
                         })
                 });
@@ -1377,7 +1380,7 @@ impl MysqlJobs {
         } else {
             "FAILED"
         };
-        let settled = self.settle(&lease, result, retry, after, admitted_public_id.as_deref()).await;
+        let settled = self.settle(&lease, result, retry, after, rejection.as_ref(), admitted_public_id.as_deref()).await;
         if let Err(code) = settled {
             spike_v6_transport::log_line!("{}", json!({"event":"mysql_job_outcome_rejected","id":lease.run_id.to_string(),"code":code}));
         }
@@ -1412,6 +1415,7 @@ impl MysqlJobs {
         output: Result<Value>,
         retry: bool,
         after: Option<i64>,
+        rejection: Option<&aip_execution::Rejection>,
         admitted_public_id: Option<&str>,
     ) -> Result<()> {
         use spike_v6_transport::relational_jobs::{MaintenanceBackend, SettlementEvent, observe_abandoned_settlement, observe_settlement};
@@ -1425,7 +1429,7 @@ impl MysqlJobs {
             let mut attempted = None;
             let result = tokio::time::timeout(
                 SETTLE_ATTEMPT_TIMEOUT,
-                self.settle_attempt(lease, output.clone(), retry, after, admitted_public_id, expected.as_ref(), &mut attempted),
+                self.settle_attempt(lease, output.clone(), retry, after, rejection, admitted_public_id, expected.as_ref(), &mut attempted),
             )
             .await;
             let possible_new_commit = attempted.is_some();
@@ -1481,6 +1485,7 @@ impl MysqlJobs {
         mut output: Result<Value>,
         retry: bool,
         after: Option<i64>,
+        rejection: Option<&aip_execution::Rejection>,
         admitted_public_id: Option<&str>,
         expected: Option<&SettlementReceipt>,
         attempted: &mut Option<SettlementReceipt>,
@@ -1552,7 +1557,10 @@ impl MysqlJobs {
                 Ok(value) => store.finish_or_fail_oversized(tx, lease, value).await.map(|state| state.is_some()),
                 Err(_) if retry_unresolved => store.retry_after(tx, lease, "WIRE.EFFECT_UNKNOWN", after).await,
                 Err(code) if retry && !pending => store.retry_after(tx, lease, code, after).await,
-                Err(code) => store.fail(tx, lease, code).await,
+                Err(code) => match rejection {
+                    Some(reason) if code == "WIRE.EXTENSION_REJECTED" => store.fail_rejected(tx, lease, code, reason).await,
+                    _ => store.fail(tx, lease, code).await,
+                },
             }
         }
         .map_err(store_error)?;
@@ -3018,7 +3026,7 @@ operation job knownChild {
         let next = store.claim(&mut conn, "test-dispatcher-2").await.unwrap().unwrap();
         assert_eq!(next.epoch, lease.epoch + 1);
         assert_eq!(host.dispatch("apply", "Video.increment", &effect).await.unwrap_err(), "WIRE.LEASE_LOST");
-        assert_eq!(runtime.settle(&lease, Ok(json!({"count":99})), false, None, None).await, Err("WIRE.LEASE_LOST"));
+        assert_eq!(runtime.settle(&lease, Ok(json!({"count":99})), false, None, None, None).await, Err("WIRE.LEASE_LOST"));
         assert_eq!(store.status(&mut conn, &id, &next.owner).await.unwrap().unwrap().state, "RUNNING");
         host.lease = next.clone();
         assert_eq!(host.dispatch("apply", "Video.increment", &effect).await.unwrap(), first, "a recovered attempt replays the committed effect");
@@ -3099,20 +3107,29 @@ operation job knownChild {
         assert_eq!(host.dispatch("apply", "Video.revise", &restore).await.unwrap()["changed"], json!(["10"]));
         let mut receipt = None;
         commit_fault.arm(DROP_COMMIT_ACK);
-        assert_eq!(runtime.settle_attempt(&next, Ok(json!({"count":1})), false, None, None, None, &mut receipt).await, Err("WIRE.COMMIT_UNKNOWN"));
+        assert_eq!(
+            runtime.settle_attempt(&next, Ok(json!({"count":1})), false, None, None, None, None, &mut receipt).await,
+            Err("WIRE.COMMIT_UNKNOWN")
+        );
         commit_fault.confirm(DROP_COMMIT_ACK).await;
         let expected = receipt.unwrap();
         assert_eq!(expected.0, "SUCCEEDED");
         assert!(expected.3.is_none());
         // The real server acknowledged COMMIT, but the client never saw it.
         // Only the exact stored receipt for this attempt can be reconciled.
-        runtime.settle_attempt(&next, Ok(json!({"count":99})), false, None, None, Some(&expected), &mut None).await.unwrap();
+        runtime.settle_attempt(&next, Ok(json!({"count":99})), false, None, None, None, Some(&expected), &mut None).await.unwrap();
         let mut wrong = expected.clone();
         wrong.2 += 1;
-        assert_eq!(runtime.settle_attempt(&next, Ok(json!({"count":99})), false, None, None, Some(&wrong), &mut None).await, Err("WIRE.LEASE_LOST"));
+        assert_eq!(
+            runtime.settle_attempt(&next, Ok(json!({"count":99})), false, None, None, None, Some(&wrong), &mut None).await,
+            Err("WIRE.LEASE_LOST")
+        );
         let mut wrong = expected.clone();
         wrong.4 = Some(r#"{"count":99}"#.to_owned());
-        assert_eq!(runtime.settle_attempt(&next, Ok(json!({"count":99})), false, None, None, Some(&wrong), &mut None).await, Err("WIRE.LEASE_LOST"));
+        assert_eq!(
+            runtime.settle_attempt(&next, Ok(json!({"count":99})), false, None, None, None, Some(&wrong), &mut None).await,
+            Err("WIRE.LEASE_LOST")
+        );
         let status = post(address, "/jobs/status", &contract, Some(1), json!({"id":id})).await;
         assert_eq!(status["run"]["state"], "SUCCEEDED");
         assert!(status["run"]["output"].is_null());
@@ -3126,7 +3143,7 @@ operation job knownChild {
         let withheld_lease = store.claim(&mut conn, "test-dispatcher-withheld").await.unwrap().unwrap();
         assert_eq!(withheld_lease.run_id.to_string(), withheld_id);
         commit_fault.arm(WITHHOLD_COMMIT);
-        runtime.settle(&withheld_lease, Ok(json!({"count":2})), false, None, None).await.unwrap();
+        runtime.settle(&withheld_lease, Ok(json!({"count":2})), false, None, None, None).await.unwrap();
         commit_fault.confirm(WITHHOLD_COMMIT).await;
         let withheld_status = store.status(&mut conn, withheld_id, &withheld_lease.owner).await.unwrap().unwrap();
         assert_eq!(withheld_status.state, "SUCCEEDED");
@@ -3144,7 +3161,7 @@ operation job knownChild {
         assert_eq!(stalled_lease.run_id.to_string(), stalled_id);
         commit_fault.arm(STALL_COMMIT_ACK);
         let started = std::time::Instant::now();
-        tokio::time::timeout(Duration::from_secs(15), runtime.settle(&stalled_lease, Ok(json!({"count":3})), false, None, None))
+        tokio::time::timeout(Duration::from_secs(15), runtime.settle(&stalled_lease, Ok(json!({"count":3})), false, None, None, None))
             .await
             .unwrap()
             .unwrap();
@@ -3170,7 +3187,7 @@ operation job knownChild {
         assert_eq!(cancel_lease.attempt, 2);
         assert_eq!(store.cancel(&mut conn, cancelled_id, &cancel_lease.owner).await.unwrap().unwrap().state, "CANCEL_REQUESTED");
         commit_fault.arm(DROP_COMMIT_ACK);
-        runtime.settle(&cancel_lease, Err("WIRE.WORKER_FAILED"), false, None, None).await.unwrap();
+        runtime.settle(&cancel_lease, Err("WIRE.WORKER_FAILED"), false, None, None, None).await.unwrap();
         commit_fault.confirm(DROP_COMMIT_ACK).await;
         let cancelled_status = store.status(&mut conn, cancelled_id, &cancel_lease.owner).await.unwrap().unwrap();
         assert_eq!(cancelled_status.state, "CANCELLED");
@@ -3188,7 +3205,7 @@ operation job knownChild {
         assert_eq!(identity_lease.run_id.to_string(), identity_id);
         let wrong_actor = Some("00000000-0000-4000-8000-000000000001");
         assert_eq!(runtime.beat(&identity_lease, &grant(1), wrong_actor).await, Err("WIRE.UNAUTHENTICATED"));
-        runtime.settle(&identity_lease, Ok(json!({"count":4})), false, None, wrong_actor).await.unwrap();
+        runtime.settle(&identity_lease, Ok(json!({"count":4})), false, None, None, wrong_actor).await.unwrap();
         let identity_status = store.status(&mut conn, identity_id, &identity_lease.owner).await.unwrap().unwrap();
         assert_eq!(identity_status.state, "FAILED");
         assert_eq!(identity_status.error.as_deref(), Some("WIRE.UNAUTHENTICATED"));
@@ -3202,7 +3219,7 @@ operation job knownChild {
         let retry_id = accepted["run"]["id"].as_str().unwrap();
         let retry_lease = store.claim(&mut conn, "test-dispatcher-retry-identity").await.unwrap().unwrap();
         assert_eq!(retry_lease.run_id.to_string(), retry_id);
-        runtime.settle(&retry_lease, Err("WIRE.WORKER_FAILED"), true, None, wrong_actor).await.unwrap();
+        runtime.settle(&retry_lease, Err("WIRE.WORKER_FAILED"), true, None, None, wrong_actor).await.unwrap();
         let retry_status = store.status(&mut conn, retry_id, &retry_lease.owner).await.unwrap().unwrap();
         assert_eq!(retry_status.state, "FAILED");
         assert_eq!(retry_status.error.as_deref(), Some("WIRE.UNAUTHENTICATED"));
@@ -3214,7 +3231,7 @@ operation job knownChild {
         let stop_lease = store.claim(&mut conn, "test-dispatcher-unconfirmed-stop").await.unwrap().unwrap();
         assert_eq!(stop_lease.run_id.to_string(), stop_id);
         assert_eq!(store.cancel(&mut conn, stop_id, &stop_lease.owner).await.unwrap().unwrap().state, "CANCEL_REQUESTED");
-        runtime.settle(&stop_lease, Err("WIRE.CANCELLATION_UNCONFIRMED"), false, None, None).await.unwrap();
+        runtime.settle(&stop_lease, Err("WIRE.CANCELLATION_UNCONFIRMED"), false, None, None, None).await.unwrap();
         let stopped = store.status(&mut conn, stop_id, &stop_lease.owner).await.unwrap().unwrap();
         assert_eq!(stopped.state, "FAILED");
         assert_eq!(stopped.error.as_deref(), Some("WIRE.CANCELLATION_UNCONFIRMED"));
@@ -3233,7 +3250,7 @@ operation job knownChild {
             ))
             .await
             .unwrap();
-        runtime.settle(&uncertain_lease, Err("WIRE.COMMIT_UNKNOWN"), false, None, None).await.unwrap();
+        runtime.settle(&uncertain_lease, Err("WIRE.COMMIT_UNKNOWN"), false, None, None, None).await.unwrap();
         let uncertain_status = store.status(&mut conn, uncertain_id, &uncertain_lease.owner).await.unwrap().unwrap();
         assert_eq!(uncertain_status.state, "FAILED");
         assert_eq!(uncertain_status.error.as_deref(), Some("WIRE.COMMIT_UNKNOWN"));
@@ -4449,7 +4466,7 @@ operation job cacheJob {
         assert_eq!(host.dispatch("mongo", "docs", &exact_update).await.unwrap_err(), "WIRE.ADAPTER_UNAVAILABLE");
         assert_eq!(count("UNKNOWN").await, 2, "repeatable unavailable writes retain unresolved outcomes");
         // Exercise the actual run-level retry decision, not just dispatch twice under one lease.
-        runtime.settle(&lease, Err("WIRE.RETRY_LATER"), true, None, None).await.unwrap();
+        runtime.settle(&lease, Err("WIRE.RETRY_LATER"), true, None, None, None).await.unwrap();
         let status = jobs.status(&mut conn, &lease.run_id.to_string(), &lease.owner).await.unwrap().unwrap();
         assert_eq!(status.state, "QUEUED", "repeatable unresolved writes must not prevent retry");
         setup.query_drop(format!("UPDATE `{meta}`.aip_jobs SET next_run_at=UTC_TIMESTAMP(6)")).await.unwrap();

@@ -1811,6 +1811,36 @@ class PythonSdkTest(unittest.TestCase):
             server.script("/jobs/status", {"ok": True, "contractFingerprint": FP, "run": valid})
             self.assertEqual(client.jobs.status("j1"), valid)
 
+    def test_job_status_exposes_a_business_rejection_and_refuses_one_it_cannot_trust(self):
+        server = FakeServer()
+        client = connect("http://aip", "t1", FP, transport=server)
+        failed = {"id": "j1", "operation": "report", "state": "FAILED", "attempt": 1, "error": "WIRE.EXTENSION_REJECTED"}
+        reason = {"appCode": "NOT_ALLOWED", "message": "business rule refused"}
+        server.script("/jobs/status", {"ok": True, "contractFingerprint": FP, "run": {**failed, "rejection": reason}})
+        self.assertEqual(client.jobs.status("j1")["rejection"], reason)
+        # The longest allowed reason counts characters, not bytes.
+        longest = {"appCode": "A" * 48, "message": "\ud55c" * 200}
+        server.script("/jobs/status", {"ok": True, "contractFingerprint": FP, "run": {**failed, "rejection": longest}})
+        self.assertEqual(client.jobs.status("j1")["rejection"], longest)
+        # A failure that was not a rejection carries no reason; a run that has none keeps its shape.
+        server.script("/jobs/status", {"ok": True, "contractFingerprint": FP, "run": {**failed, "error": "WIRE.EXTENSION_ERROR"}})
+        self.assertNotIn("rejection", client.jobs.status("j1"))
+        for bad in ({"appCode": "lower", "message": "x"}, {"appCode": "A" * 49, "message": "x"},
+                    {"appCode": "NOT_ALLOWED", "message": ""}, {"appCode": "NOT_ALLOWED", "message": "x" * 201},
+                    {"appCode": "NOT_ALLOWED", "message": "bad\x07bell"}, {"appCode": "NOT_ALLOWED", "message": "hidden\u200bmark"},
+                    {"appCode": "NOT_ALLOWED", "message": "ok", "extra": "stack at /srv/app.py:1"}, {"appCode": "NOT_ALLOWED"},
+                    "NOT_ALLOWED: business rule refused", None):
+            server.script("/jobs/status", {"ok": True, "contractFingerprint": FP, "run": {**failed, "rejection": bad}})
+            with self.assertRaises(AipError) as caught:
+                client.jobs.status("j1")
+            self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR", bad)
+        for contradiction in ({**failed, "state": "SUCCEEDED", "error": None, "rejection": reason},
+                              {**failed, "error": "WIRE.EXTENSION_ERROR", "rejection": reason}):
+            server.script("/jobs/status", {"ok": True, "contractFingerprint": FP, "run": contradiction})
+            with self.assertRaises(AipError) as caught:
+                client.jobs.status("j1")
+            self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR", contradiction)
+
     def test_managed_files_reject_bad_metadata_and_noncanonical_base64(self):
         server = FakeServer()
         client = connect("http://aip", "t1", FP, transport=server)

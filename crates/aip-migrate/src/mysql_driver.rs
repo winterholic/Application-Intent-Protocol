@@ -593,6 +593,7 @@ pub(crate) async fn create_meta_tables<Q: Queryable>(conn: &mut Q, meta_schema: 
            run_deadline DATETIME(6) NOT NULL, next_run_at DATETIME(6) NOT NULL, cancel_requested_at DATETIME(6) NULL, \
            output JSON NULL, error VARCHAR(512) NULL, result_ttl_ms BIGINT NOT NULL, initial_delay_ms BIGINT NOT NULL, \
            created_at DATETIME(6) NOT NULL, result_expires_at DATETIME(6) NULL, trace_id VARCHAR(64) NULL, \
+           reject_code VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL, reject_message VARCHAR(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL, \
            UNIQUE KEY aip_jobs_key (key_digest), KEY aip_jobs_claim (state, next_run_at, created_at), KEY aip_jobs_lease (state, lease_until), \
            CONSTRAINT aip_jobs_state CHECK (state IN ('QUEUED', 'RUNNING', 'CANCEL_REQUESTED', 'SUCCEEDED', 'FAILED', 'CANCELLED')), \
            CONSTRAINT aip_jobs_actor CHECK (actor_id > 0), CONSTRAINT aip_jobs_attempts CHECK (attempt >= 0 AND max_attempts > 0), \
@@ -637,6 +638,31 @@ pub(crate) async fn create_meta_tables<Q: Queryable>(conn: &mut Q, meta_schema: 
     ));
     for statement in statements {
         conn.query_drop(statement).await.map_err(|err| CatalogError::new(format!("meta table creation failed: {err}")))?;
+    }
+    upgrade_job_columns(conn, meta_schema).await
+}
+
+/// Columns added to `aip_jobs` after a deployment may have created it. `CREATE TABLE IF NOT EXISTS` leaves an older table untouched, and
+/// MySQL has no `ADD COLUMN IF NOT EXISTS`, so each one is looked up and added once; re-adopting (`aip service adopt-external --apply`) is safe.
+/// A deployment that skipped the re-run fails closed: the job settle statement names the column and the run stays unsettled.
+pub(crate) async fn upgrade_job_columns<Q: Queryable>(conn: &mut Q, meta_schema: &str) -> Result<(), CatalogError> {
+    const ADDED: [(&str, &str); 2] = [
+        ("reject_code", "VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL"),
+        ("reject_message", "VARCHAR(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL"),
+    ];
+    for (column, definition) in ADDED {
+        let present: Option<u64> = conn
+            .exec_first(
+                "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = ? AND table_name = 'aip_jobs' AND column_name = ?",
+                (meta_schema, column),
+            )
+            .await
+            .map_err(|err| CatalogError::new(format!("job column lookup failed: {err}")))?;
+        if present.unwrap_or(0) == 0 {
+            conn.query_drop(format!("ALTER TABLE `{meta_schema}`.`aip_jobs` ADD COLUMN {column} {definition}"))
+                .await
+                .map_err(|err| CatalogError::new(format!("job column upgrade failed: {err}")))?;
+        }
     }
     Ok(())
 }

@@ -123,6 +123,13 @@ const ts = {
     const result = await c.jobs.result(JOB, "notify");
     return { enqueued: [enqueued.id, enqueued.status], status: status.status, signal: signalled.status, cancel: cancelled.status, result };
   },
+  "jobs-rejection": async n => {
+    const c = clientFor(n);
+    const failed = await c.jobs.status(JOB);
+    // A reason on a run that was not rejected is a protocol error in both SDKs.
+    const untrusted = await thrown(() => c.jobs.status(JOB));
+    return { status: failed.status, error: failed.error, rejection: failed.rejection, untrusted };
+  },
   files: async n => {
     const c = clientFor(n);
     const put = await c.files.put("reports", "a.txt", new TextEncoder().encode("hello"), "text/plain");

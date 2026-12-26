@@ -193,6 +193,17 @@ pub fn retry_after_ms(reject: &Reject) -> Option<i64> {
     reject.msg.split_once(RETRY_AFTER_KEY).and_then(|(_, value)| value.parse::<u64>().ok()).and_then(|value| i64::try_from(value).ok())
 }
 
+/// The business reason of a job that ended with `ctx.reject(code, message)`: the extension's own code and text, which passed the same limits
+/// as a synchronous rejection. `None` for every other failure and for a rejection outside the limits, so no worker text, stack or path can
+/// reach a job status through here.
+pub fn job_rejection(reject: &Reject) -> Option<(String, String)> {
+    if reject.code != "WIRE.EXTENSION_REJECTED" {
+        return None;
+    }
+    let (code, text) = write::untag(&reject.msg)?;
+    (write::valid_app_code(code) && write::valid_reject_message(text)).then(|| (code.to_owned(), text.to_owned()))
+}
+
 pub(crate) fn rej<T>(code: &'static str, msg: impl Into<String>) -> Result<T, Reject> {
     Err(Reject { code, msg: msg.into() })
 }

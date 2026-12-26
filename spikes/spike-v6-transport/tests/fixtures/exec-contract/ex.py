@@ -44,6 +44,9 @@ async def run(input, ctx):
         raise RuntimeError("private-marker-7f3a")
     if mode == "reject":
         raise ctx.reject("NOT_ALLOWED", "business rule refused")
+    if mode == "reject_bad":
+        # Outside the limits of `ctx.reject` (lower case code): the platform must not pass this text on as a business reason.
+        raise ctx.reject("not allowed", "private-marker-7f3a")
     if mode == "exit":
         os._exit(7)
     if mode == "foreign":

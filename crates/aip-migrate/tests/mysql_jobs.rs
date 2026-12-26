@@ -1051,3 +1051,66 @@ async fn mysql_job_store_claims_by_priority_then_fair_share_then_age() {
     assert_eq!(keys, ["a-urgent-0", "b-urgent", "a-urgent-1", "a-plain", "a-batch"]);
     assert_eq!(h.store.claim_with_priorities(&mut c, "worker", &[("x".into(), 3)]).await.unwrap_err(), Error::InvalidRun);
 }
+
+/// EXEC-08 residual: the business reason of `ctx.reject` is part of a failed run's status, bounded again on read, hidden once the result
+/// window ends, removed by payload expiry and redrive, and an `aip_jobs` table made before the columns existed gains them on adopt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "live: needs a dedicated MySQL 8.4 or MariaDB 11.4 container"]
+async fn mysql_job_store_exposes_a_business_rejection_and_upgrades_older_job_tables() {
+    let h = Harness::new().await;
+    let jobs = format!("`{META}`.`aip_jobs`");
+
+    // An older table: the bootstrap adds exactly the two columns, and running it again changes nothing.
+    h.sql(format!("ALTER TABLE {jobs} DROP COLUMN reject_code, DROP COLUMN reject_message")).await;
+    let columns = || async {
+        h.conn()
+            .await
+            .query::<String, _>(format!(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema='{META}' AND table_name='aip_jobs' AND column_name LIKE 'reject%' ORDER BY column_name"
+            ))
+            .await
+            .unwrap()
+    };
+    assert!(columns().await.is_empty());
+    for _ in 0..2 {
+        h.driver.ensure_meta_schema_bootstrap(META, SOURCE, FACTS).await.expect("adopt re-run upgrades the job table");
+        assert_eq!(columns().await, vec!["reject_code".to_owned(), "reject_message".to_owned()]);
+    }
+
+    let mut c = h.conn().await;
+    let reason = aip_execution::Rejection { app_code: "NOT_ALLOWED".into(), message: "business rule refused".into() };
+    let rejected = h.store.enqueue(&mut c, run("rejected")).await.unwrap();
+    let lease = h.store.claim(&mut c, "worker").await.unwrap().unwrap();
+    assert!(h.store.fail_rejected(&mut c, &lease, "WIRE.EXTENSION_REJECTED", &reason).await.unwrap());
+    let status = h.store.status(&mut c, &rejected.id, "owner-1").await.unwrap().unwrap();
+    assert_eq!((status.state.as_str(), status.error.as_deref()), ("FAILED", Some("WIRE.EXTENSION_REJECTED")));
+    assert_eq!(status.rejection, Some(reason.clone()));
+    assert_eq!(serde_json::to_value(&status).unwrap()["rejection"], json!({"appCode":"NOT_ALLOWED","message":"business rule refused"}));
+    // Another owner cannot read it, and a stale lease cannot write it.
+    assert!(h.store.status(&mut c, &rejected.id, "owner-2").await.unwrap().is_none());
+    assert!(!h.store.fail_rejected(&mut c, &lease, "WIRE.EXTENSION_REJECTED", &reason).await.unwrap());
+
+    // A run that failed any other way carries no reason, even if a column was filled by hand; a damaged value is not passed on.
+    let other = h.store.enqueue(&mut c, run("other")).await.unwrap();
+    let lease = h.store.claim(&mut c, "worker").await.unwrap().unwrap();
+    assert!(h.store.fail(&mut c, &lease, "WIRE.EXTENSION_ERROR").await.unwrap());
+    h.sql(format!("UPDATE {jobs} SET reject_code='NOT_ALLOWED',reject_message='worker text' WHERE id='{}'", other.id)).await;
+    assert_eq!(h.store.status(&mut c, &other.id, "owner-1").await.unwrap().unwrap().rejection, None);
+    h.sql(format!("UPDATE {jobs} SET reject_code='lower case',reject_message=CONCAT('a', CHAR(7)) WHERE id='{}'", rejected.id)).await;
+    assert_eq!(h.store.status(&mut c, &rejected.id, "owner-1").await.unwrap().unwrap().rejection, None);
+    h.sql(format!("UPDATE {jobs} SET reject_code='NOT_ALLOWED',reject_message='business rule refused' WHERE id='{}'", rejected.id)).await;
+
+    // After the result window the reason is hidden at once, and payload expiry removes it.
+    h.sql(format!("UPDATE {jobs} SET result_expires_at=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 1 SECOND) WHERE id='{}'", rejected.id)).await;
+    assert_eq!(h.store.status(&mut c, &rejected.id, "owner-1").await.unwrap().unwrap().rejection, None);
+    assert!(h.store.expire_payloads(&mut c).await.unwrap().contains(&rejected.id));
+    assert_eq!(h.cell(format!("SELECT reject_message FROM {jobs} WHERE id='{}'", rejected.id)).await, None);
+
+    // An operator redrive starts the run over without the old reason.
+    let again = h.store.enqueue(&mut c, run("redriven")).await.unwrap();
+    let lease = h.store.claim(&mut c, "worker").await.unwrap().unwrap();
+    assert!(h.store.fail_rejected(&mut c, &lease, "WIRE.EXTENSION_REJECTED", &reason).await.unwrap());
+    assert_eq!(h.store.redrive(&mut c, &again.id, &"d".repeat(64)).await.unwrap(), Redrive::Queued);
+    assert_eq!(h.cell(format!("SELECT reject_code FROM {jobs} WHERE id='{}'", again.id)).await, None);
+    assert_eq!(h.store.status(&mut c, &again.id, "owner-1").await.unwrap().unwrap().rejection, None);
+}

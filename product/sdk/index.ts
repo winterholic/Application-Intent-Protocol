@@ -99,7 +99,7 @@ export type {
   ObjectMethod, SignedObject, SignedPart, SseEvent,
 } from "../../spikes/spike-v6-transport/client/infrastructure.ts";
 export { WriteUnsettled } from "../../spikes/spike-v6-transport/client/transport.ts";
-export type { EnqueueOptions, EventPage, FileMetadata, JobReceipt, JobResult, JobStatus, RetrievedFile } from "../../spikes/spike-v6-transport/client/jobs.ts";
+export type { EnqueueOptions, EventPage, FileMetadata, JobReceipt, JobRejection, JobResult, JobStatus, RetrievedFile } from "../../spikes/spike-v6-transport/client/jobs.ts";
 export type {
   RetryGuidance, ExtensionBinding, ExtensionContractShape, ScalarDescriptor, ApplyBinding, ApplyRequest, ApplyResult, ContractBinding, PendingResult,
   PrototypeBinding, WriteExtensionDescriptors, WriteExtensionResult,

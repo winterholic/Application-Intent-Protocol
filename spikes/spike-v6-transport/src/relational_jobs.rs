@@ -358,6 +358,8 @@ pub fn project_unsettled_run(run: &mut aip_execution::Run, cancelling: bool) {
     run.state = "FAILED".into();
     run.error = Some(unsettled_run_error(run.error.as_deref(), cancellation).into());
     run.output = None;
+    // The projected error is a platform code about an uncertain effect; the extension's reason no longer describes the run.
+    run.rejection = None;
 }
 
 /// Pending intents and ordinary unknown receipts do not carry a result.
@@ -558,8 +560,15 @@ mod effect_receipt_tests {
         for (state, expected) in
             [("CANCELLED", "WIRE.CANCELLATION_UNCONFIRMED"), ("SUCCEEDED", "WIRE.EFFECT_UNKNOWN"), ("FAILED", "WIRE.EFFECT_UNKNOWN")]
         {
-            let mut run =
-                aip_execution::Run { id: "id".into(), operation: "op".into(), state: state.into(), attempt: 1, output: Some(json!(42)), error: None };
+            let mut run = aip_execution::Run {
+                id: "id".into(),
+                operation: "op".into(),
+                state: state.into(),
+                attempt: 1,
+                output: Some(json!(42)),
+                error: None,
+                rejection: None,
+            };
             project_unsettled_run(&mut run, false);
             assert_eq!(run.state, "FAILED");
             assert_eq!(run.error.as_deref(), Some(expected));

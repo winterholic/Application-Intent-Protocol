@@ -10,7 +10,7 @@
 //!   the tuple is stored and unique instead; a duplicate insert (error 1062) means "this key already has a run".
 //! * A lease epoch only grows. A worker whose lease expired and was taken over finds its epoch stale and every later
 //!   heartbeat, finish, retry or fail of its attempt matches no row.
-use aip_execution::{Error, JobResult, Lease, NewRun, Redrive, Run, RunSummary};
+use aip_execution::{Error, JobResult, Lease, NewRun, Redrive, Rejection, Run, RunSummary};
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn, Row, TxOpts, Value as MyValue};
 use serde_json::Value;
@@ -491,6 +491,19 @@ impl MysqlJobStore {
         self.changed(conn, sql, params).await
     }
 
+    /// `fail` for a run whose extension ended with `ctx.reject`: the same state change plus the business reason the caller may read.
+    pub async fn fail_rejected<Q: Queryable>(&self, conn: &mut Q, lease: &Lease, code: &str, rejection: &Rejection) -> Result<bool, Error> {
+        let sql = format!(
+            "UPDATE {} SET state = 'FAILED', error = ?, reject_code = ?, reject_message = ?, lease_owner = NULL, lease_until = NULL, result_expires_at = {} WHERE {}",
+            self.table(),
+            after("result_ttl_ms"),
+            self.live()
+        );
+        let mut params = vec![code.into(), rejection.app_code.as_str().into(), rejection.message.as_str().into()];
+        params.extend(Self::live_params(lease));
+        self.changed(conn, sql, params).await
+    }
+
     pub async fn check_lease<Q: Queryable>(&self, conn: &mut Q, lease: &Lease) -> Result<bool, Error> {
         let sql = format!("SELECT COUNT(*) FROM {} WHERE {}", self.table(), self.live());
         let count: Option<i64> = conn.exec_first(sql, Self::live_params(lease)).await.map_err(db)?;
@@ -546,7 +559,9 @@ impl MysqlJobStore {
         let row: Option<Row> = conn
             .exec_first(
                 format!(
-                    "SELECT id, operation, state, attempt, CASE WHEN result_expires_at > UTC_TIMESTAMP(6) THEN CAST(output AS CHAR) ELSE NULL END, error \
+                    "SELECT id, operation, state, attempt, CASE WHEN result_expires_at > UTC_TIMESTAMP(6) THEN CAST(output AS CHAR) ELSE NULL END, error, \
+                     CASE WHEN result_expires_at > UTC_TIMESTAMP(6) THEN reject_code ELSE NULL END, \
+                     CASE WHEN result_expires_at > UTC_TIMESTAMP(6) THEN reject_message ELSE NULL END \
                      FROM {} WHERE id = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY)",
                     self.table()
                 ),
@@ -564,6 +579,12 @@ impl MysqlJobStore {
                 attempt: attempt(row.as_ref(3))?,
                 output: optional_json(row.as_ref(4), "output")?,
                 error: optional_text(row.as_ref(5), "error")?,
+                rejection: match optional_text(row.as_ref(5), "error")?.as_deref() {
+                    Some("WIRE.EXTENSION_REJECTED") => {
+                        Rejection::checked(optional_text(row.as_ref(6), "reject_code")?, optional_text(row.as_ref(7), "reject_message")?)
+                    }
+                    _ => None,
+                },
             })
         })
         .transpose()
@@ -600,7 +621,7 @@ impl MysqlJobStore {
             .query(format!(
                 "SELECT j.id FROM {table} j WHERE CAST(j.state AS BINARY) IN ('SUCCEEDED', 'FAILED', 'CANCELLED') AND j.result_expires_at <= UTC_TIMESTAMP(6) \
                    AND (NOT (JSON_TYPE(j.input) = 'OBJECT' AND JSON_LENGTH(j.input) = 0) \
-                     OR NOT (JSON_TYPE(j.grant_data) = 'OBJECT' AND JSON_LENGTH(j.grant_data) = 0) OR j.output IS NOT NULL \
+                     OR NOT (JSON_TYPE(j.grant_data) = 'OBJECT' AND JSON_LENGTH(j.grant_data) = 0) OR j.output IS NOT NULL OR j.reject_message IS NOT NULL \
                      OR EXISTS (SELECT 1 FROM `{}`.`aip_effects` e WHERE e.run_id=j.id AND (CAST(e.state AS BINARY) IN ('SUCCEEDED','FAILED') OR e.result IS NOT NULL))) \
                  ORDER BY j.result_expires_at, j.id LIMIT 1000 FOR UPDATE SKIP LOCKED",
                 self.schema
@@ -618,7 +639,7 @@ impl MysqlJobStore {
             .await
             .map_err(db)?;
             tx.exec_drop(format!("UPDATE `{}`.`aip_effects` SET result=NULL WHERE run_id = ?", self.schema), (id.as_str(),)).await.map_err(db)?;
-            tx.exec_drop(format!("UPDATE {table} SET input = JSON_OBJECT(), grant_data = JSON_OBJECT(), output = NULL WHERE id = ?"), (id.as_str(),))
+            tx.exec_drop(format!("UPDATE {table} SET input = JSON_OBJECT(), grant_data = JSON_OBJECT(), output = NULL, reject_code = NULL, reject_message = NULL WHERE id = ?"), (id.as_str(),))
                 .await
                 .map_err(db)?;
         }
@@ -720,7 +741,7 @@ impl MysqlJobStore {
             let budget = run_budget_ms(timeout, attempts, 0);
             tx.exec_drop(
                 format!(
-                    "UPDATE {table} SET state = 'QUEUED', attempt = 0, error = NULL, output = NULL, lease_owner = NULL, lease_until = NULL, \
+                    "UPDATE {table} SET state = 'QUEUED', attempt = 0, error = NULL, reject_code = NULL, reject_message = NULL, output = NULL, lease_owner = NULL, lease_until = NULL, \
                        attempt_deadline = NULL, cancel_requested_at = NULL, result_expires_at = NULL, next_run_at = UTC_TIMESTAMP(6), run_deadline = {} \
                      WHERE id = ? AND state = 'FAILED' AND CAST(state AS BINARY) = 'FAILED' AND result_expires_at > UTC_TIMESTAMP(6) AND JSON_TYPE(grant_data) = 'OBJECT' AND JSON_LENGTH(grant_data) > 0",
                     after("?")

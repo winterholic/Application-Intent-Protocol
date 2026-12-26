@@ -42,6 +42,9 @@ async function run(input, ctx) {
       throw new Error("private-marker-7f3a");
     case "reject":
       throw ctx.reject("NOT_ALLOWED", "business rule refused");
+    case "reject_bad":
+      // Outside the limits of `ctx.reject` (lower case code): the platform must not pass this text on as a business reason.
+      throw ctx.reject("not allowed", "private-marker-7f3a");
     case "exit":
       process.exit(7);
     case "foreign":

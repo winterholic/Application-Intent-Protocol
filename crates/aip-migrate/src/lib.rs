@@ -650,25 +650,32 @@ async fn verified_marker_with_gate(db: &impl GenericClient, schema: &str, fenced
 #[derive(Clone, Copy, Default)]
 struct HistoricalDdl {
     missing_trace: bool,
+    /// `aip_jobs.reject_code` and `reject_message` (the business reason of a rejected job). Always missing when `missing_trace` is.
+    missing_reject: bool,
     missing_shared_pk: bool,
 }
 
 /// Match exact historical DDL fingerprints, not a guessed generator version or a catalog heuristic.
-/// The two historical changes may coexist in a deployment.
+/// The historical changes may coexist in a deployment: the shared primary key and, newest first, the job reject columns and the
+/// job trace column (a schema without the trace column also lacks the reject columns, which were added later).
 fn historical_ddl_kind(schema: &str, facts: &Value, stored: &str) -> Option<HistoricalDdl> {
     let (current, _) = creation(schema, facts).ok()?;
     let shared = sqlgen::create_ddl_before_shared_primary_key(schema, facts).ok()?;
-    if shared != current && digest(&json!(shared)) == stored {
-        return Some(HistoricalDdl { missing_trace: false, missing_shared_pk: true });
-    }
-    if parent_job_ddl_digest(schema, facts).is_ok_and(|parent| parent == stored) {
-        return Some(HistoricalDdl { missing_trace: true, missing_shared_pk: false });
-    }
-    if shared != current
-        && let Ok(before_both) = without_job_trace(schema, shared)
-        && digest(&json!(before_both)) == stored
-    {
-        return Some(HistoricalDdl { missing_trace: true, missing_shared_pk: true });
+    let has_shared_variant = shared != current;
+    for missing_shared_pk in [false, true] {
+        if missing_shared_pk && !has_shared_variant {
+            continue;
+        }
+        let base = if missing_shared_pk { &shared } else { &current };
+        for (missing_reject, missing_trace) in [(false, false), (true, false), (true, true)] {
+            if !missing_shared_pk && !missing_reject {
+                continue; // the current DDL itself
+            }
+            let Ok(ddl) = without_job_columns(schema, base.clone(), missing_reject, missing_trace) else { continue };
+            if digest(&json!(ddl)) == stored {
+                return Some(HistoricalDdl { missing_trace, missing_reject, missing_shared_pk });
+            }
+        }
     }
     None
 }
@@ -688,22 +695,28 @@ async fn verified_marker_for_migration(db: &impl GenericClient, schema: &str) ->
     if m.structure_digest != structure(db, schema).await? {
         return Err(err("WIRE.SCHEMA_MISMATCH", "실제 DB 구조가 journal 구조와 다름"));
     }
-    if historical.missing_trace {
-        let trace_column_exists: bool = db
+    for (missing, column) in
+        [(historical.missing_trace, "trace_id"), (historical.missing_reject, "reject_code"), (historical.missing_reject, "reject_message")]
+    {
+        if !missing {
+            continue;
+        }
+        let column_exists: bool = db
             .query_one(
-                "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=$1 AND table_name='aip_jobs' AND column_name='trace_id')",
-                &[&schema],
+                "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=$1 AND table_name='aip_jobs' AND column_name=$2)",
+                &[&schema, &column],
             )
             .await
             .map_err(|_| err("DB_CATALOG", "durable job catalog 조회 실패"))?
             .get(0);
-        if trace_column_exists {
-            return Err(err("WIRE.SCHEMA_MISMATCH", "이전 durable job DDL marker와 실제 trace_id 구조가 다름"));
+        if column_exists {
+            return Err(err("WIRE.SCHEMA_MISMATCH", "이전 durable job DDL marker와 실제 aip_jobs 열 구조가 다름"));
         }
     }
     Ok((m, historical))
 }
 
+#[cfg(test)]
 fn parent_job_ddl_digest(schema: &str, facts: &Value) -> Result<String, Value> {
     Ok(digest(&json!(parent_job_ddl(schema, facts)?)))
 }
@@ -711,23 +724,40 @@ fn parent_job_ddl_digest(schema: &str, facts: &Value) -> Result<String, Value> {
 /// The creation statements as the version before `aip_jobs.trace_id` generated them. That version wrote
 /// `result_expires_at timestamptz, UNIQUE(...)`, so the column is removed together with its trailing space; leaving the space
 /// behind produced a statement no real deployment ever stored, and the upgrade then refused every genuine old schema.
+#[cfg(test)]
 fn parent_job_ddl(schema: &str, facts: &Value) -> Result<Vec<String>, Value> {
     if !facts["operations"].as_object().is_some_and(|operations| operations.values().any(|operation| operation["kind"] == "job")) {
         return Err(err("WIRE.SCHEMA_MISMATCH", "알 수 없는 migration DDL marker"));
     }
     let (ddl, _) = creation(schema, facts)?;
-    without_job_trace(schema, ddl)
+    without_job_columns(schema, ddl, true, true)
 }
 
-fn without_job_trace(schema: &str, mut ddl: Vec<String>) -> Result<Vec<String>, Value> {
+/// The creation statements as the version before `aip_jobs.reject_code` and `reject_message` generated them (they follow `trace_id`).
+#[cfg(test)]
+fn without_reject_ddl(schema: &str, facts: &Value) -> Result<Vec<String>, Value> {
+    let (ddl, _) = creation(schema, facts)?;
+    without_job_columns(schema, ddl, true, false)
+}
+
+/// Removes the job columns a historical release did not have, each together with its trailing space.
+fn without_job_columns(schema: &str, mut ddl: Vec<String>, reject: bool, trace: bool) -> Result<Vec<String>, Value> {
+    if !reject && !trace {
+        return Ok(ddl);
+    }
     let jobs = ddl
         .iter_mut()
         .find(|statement| statement.starts_with(&format!("CREATE TABLE {schema}.aip_jobs ")))
         .ok_or_else(|| err("WIRE.SCHEMA_MISMATCH", "알 수 없는 migration DDL marker"))?;
-    if jobs.matches("trace_id text, ").count() != 1 {
-        return Err(err("WIRE.SCHEMA_MISMATCH", "durable job DDL이 알려진 이전 버전과 다름"));
+    for (wanted, column) in [(reject, "reject_code text, reject_message text, "), (trace, "trace_id text, ")] {
+        if !wanted {
+            continue;
+        }
+        if jobs.matches(column).count() != 1 {
+            return Err(err("WIRE.SCHEMA_MISMATCH", "durable job DDL이 알려진 이전 버전과 다름"));
+        }
+        *jobs = jobs.replace(column, "");
     }
-    *jobs = jobs.replace("trace_id text, ", "");
     Ok(ddl)
 }
 
@@ -1163,6 +1193,15 @@ async fn derive(db: &impl GenericClient, schema: &str, new_facts: &Value, migrat
             class: "SecurityReview",
             value: None,
             reason: "검증된 이전 durable job schema에 trace_id 컬럼 추가".into(),
+        });
+    }
+    if historical.missing_reject {
+        changes.push(json!({"class":"SecurityReview","reason":"기존 durable job 행을 유지하며 업무 거절 사유 컬럼(reject_code, reject_message)을 nullable로 추가"}));
+        steps.push(Step {
+            sql: format!("ALTER TABLE {schema}.aip_jobs ADD COLUMN IF NOT EXISTS reject_code text, ADD COLUMN IF NOT EXISTS reject_message text"),
+            class: "SecurityReview",
+            value: None,
+            reason: "검증된 이전 durable job schema에 reject_code, reject_message 컬럼 추가".into(),
         });
     }
     let old_resources = old.facts["resources"].as_object().ok_or_else(|| err("BAD_FACTS", "기존 resources 오류"))?;
@@ -1957,6 +1996,72 @@ mod trace_id_upgrade_tests {
         assert_eq!(parent.iter().zip(&current).filter(|(old, new)| old != new).count(), 1, "only the aip_jobs statement differs");
     }
 
+    /// Every deployment made before the job reject columns stored one of these digests. The classifier must name the exact combination,
+    /// because the upgrade plan adds only what that combination lacks.
+    #[test]
+    fn historical_kinds_name_the_exact_missing_job_columns() {
+        let schema = "aip_hist_kinds";
+        let facts = job_facts();
+        let stored = |ddl: Vec<String>| digest(&json!(ddl));
+        let before_reject = historical_ddl_kind(schema, &facts, &stored(without_reject_ddl(schema, &facts).unwrap())).unwrap();
+        assert!(before_reject.missing_reject && !before_reject.missing_trace && !before_reject.missing_shared_pk);
+        let before_trace = historical_ddl_kind(schema, &facts, &parent_job_ddl_digest(schema, &facts).unwrap()).unwrap();
+        assert!(before_trace.missing_reject && before_trace.missing_trace && !before_trace.missing_shared_pk);
+        assert!(historical_ddl_kind(schema, &facts, &creation(schema, &facts).unwrap().1).is_none(), "the current DDL is not historical");
+        let shared = sqlgen::create_ddl_before_shared_primary_key(schema, &facts).unwrap();
+        if shared != creation(schema, &facts).unwrap().0 {
+            let both = historical_ddl_kind(schema, &facts, &stored(without_job_columns(schema, shared, true, false).unwrap())).unwrap();
+            assert!(both.missing_reject && both.missing_shared_pk && !both.missing_trace);
+        }
+        // A stored digest that only resembles history (the reject columns removed from the wrong place) is drift, not an upgrade.
+        let mut tampered = without_reject_ddl(schema, &facts).unwrap();
+        for statement in &mut tampered {
+            if statement.starts_with(&format!("CREATE TABLE {schema}.aip_jobs ")) {
+                *statement = statement.replace("trace_id text, ", "trace_id text, extra text, ");
+            }
+        }
+        assert!(historical_ddl_kind(schema, &facts, &stored(tampered)).is_none());
+    }
+
+    /// A deployment that already runs the release with `trace_id` upgrades by exactly one statement and keeps its rows.
+    #[tokio::test]
+    async fn pre_reject_job_schema_upgrade_adds_only_the_reject_columns() {
+        let db_url = database_url();
+        let schema = format!("aip_reject_up_{}_{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+        let facts = job_facts();
+        init(&db_url, &schema, &facts).await.unwrap();
+        let db = connect(&db_url).await.unwrap();
+        db.batch_execute(&format!("ALTER TABLE {schema}.aip_jobs DROP COLUMN reject_code, DROP COLUMN reject_message")).await.unwrap();
+        db.execute(&format!("INSERT INTO {schema}.aip_actors(id) VALUES(17)"), &[]).await.unwrap();
+        db.execute(
+            &format!("INSERT INTO {schema}.aip_jobs(id,owner,actor_id,grant_data,operation,contract_digest,deployment_digest,implementation_digest,input,input_digest,idempotency_key,state,max_attempts,timeout_ms,run_deadline,result_ttl_ms,initial_delay_ms,trace_id) VALUES('00000000-0000-4000-8000-000000000002','o',17,'{{}}','normalize','c','d','i','{{}}','x','k','QUEUED',3,30000,clock_timestamp()+interval '1 hour',60000,0,'abc')"),
+            &[],
+        )
+        .await
+        .unwrap();
+        let before = digest(&json!(without_reject_ddl(&schema, &facts).unwrap()));
+        let structure_digest = structure(&*db, &schema).await.unwrap();
+        db.execute(&format!("UPDATE {schema}.{META} SET ddl_digest=$1,structure_digest=$2"), &[&before, &structure_digest]).await.unwrap();
+
+        let refused = preflight(&db_url, &schema, &facts).await.unwrap_err();
+        assert!(refused["message"].as_str().unwrap().contains("aip service migrate"), "{refused}");
+        let report = plan(&db_url, &schema, &facts, &None).await.unwrap();
+        assert_eq!(report["blocked"], false, "{report}");
+        let steps = report["steps"].as_array().unwrap();
+        assert_eq!(steps.len(), 1, "{report}");
+        assert!(steps[0]["sql"].as_str().unwrap().contains("reject_code") && !steps[0]["sql"].as_str().unwrap().contains("trace_id"), "{report}");
+        let applied = apply(&db_url, &schema, &facts, &None, report["digest"].as_str().unwrap()).await.unwrap();
+        assert_eq!(applied["ok"], true, "{applied}");
+        assert_eq!(preflight(&db_url, &schema, &facts).await.unwrap()["ok"], true);
+        assert_eq!(plan(&db_url, &schema, &facts, &None).await.unwrap()["steps"], json!([]));
+        let kept: (String, Option<String>) = {
+            let row = db.query_one(&format!("SELECT state,reject_message FROM {schema}.aip_jobs WHERE idempotency_key='k'"), &[]).await.unwrap();
+            (row.get(0), row.get(1))
+        };
+        assert_eq!(kept, ("QUEUED".to_owned(), None), "the existing row survives with the new columns empty");
+        db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
+    }
+
     /// `serve` on a schema the earlier release made must tell the operator what to run, and must not say "drift" for it.
     #[tokio::test]
     async fn serving_a_schema_from_the_earlier_release_names_the_upgrade_command() {
@@ -1982,7 +2087,9 @@ mod trace_id_upgrade_tests {
     async fn make_parent_job_schema(db_url: &str, schema: &str, facts: &Value) {
         init(db_url, schema, facts).await.unwrap();
         let db = connect(db_url).await.unwrap();
-        db.batch_execute(&format!("ALTER TABLE {schema}.aip_jobs DROP COLUMN trace_id")).await.unwrap();
+        db.batch_execute(&format!("ALTER TABLE {schema}.aip_jobs DROP COLUMN trace_id, DROP COLUMN reject_code, DROP COLUMN reject_message"))
+            .await
+            .unwrap();
         let parent_digest = parent_job_ddl_digest(schema, facts).unwrap();
         let structure_digest = structure(&*db, schema).await.unwrap();
         db.execute(&format!("UPDATE {schema}.{META} SET ddl_digest=$1,structure_digest=$2"), &[&parent_digest, &structure_digest]).await.unwrap();
@@ -2020,7 +2127,9 @@ mod trace_id_upgrade_tests {
         let facts = job_facts();
         // Recreate the exact pre-trace column shape and its original DDL/catalog marker as test fixture setup.
         let db = connect(&db_url).await.unwrap();
-        db.batch_execute(&format!("ALTER TABLE {schema}.aip_jobs DROP COLUMN trace_id")).await.unwrap();
+        db.batch_execute(&format!("ALTER TABLE {schema}.aip_jobs DROP COLUMN trace_id, DROP COLUMN reject_code, DROP COLUMN reject_message"))
+            .await
+            .unwrap();
         let parent_digest = parent_job_ddl_digest(&schema, &facts).unwrap();
         let parent_structure = structure(&*db, &schema).await.unwrap();
         db.execute(&format!("UPDATE {schema}.{META} SET ddl_digest=$1,structure_digest=$2"), &[&parent_digest, &parent_structure]).await.unwrap();

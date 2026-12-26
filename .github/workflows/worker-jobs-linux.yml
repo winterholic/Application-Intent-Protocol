@@ -133,7 +133,7 @@ jobs:
         run: |
           cargo test --manifest-path spikes/spike-v1-fixture/Cargo.toml --locked --target-dir target --test workflow
           cargo test -p aip-execution --locked --no-fail-fast --lib workflow::
-          cargo test -p aip-execution --locked --no-fail-fast --test workflow_store --test job_fairness
+          cargo test -p aip-execution --locked --no-fail-fast --test workflow_store --test job_fairness --test jobs
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test workflow_jobs --test workflow_signals --test job_claim_order
       - name: Run workflow signal SDK tests with Node and Python
         if: ${{ !cancelled() }}

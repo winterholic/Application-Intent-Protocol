@@ -12,7 +12,14 @@ export type JobsBinding<O extends ExtensionContractShape<O>> = {
 };
 export type JobStatus = "QUEUED" | "RUNNING" | "CANCEL_REQUESTED" | "SUCCEEDED" | "FAILED" | "CANCELLED";
 export type EnqueueOptions = { readonly key: string; readonly delayMs?: number };
-export type JobReceipt = DeepReadonly<{ id: string; status: JobStatus; error?: string }>;
+/**
+ * The business reason an extension gave with `ctx.reject(code, message)`. Present on a `FAILED` receipt whose `error` is
+ * `WIRE.EXTENSION_REJECTED` and only while the server keeps the result (it is removed with the payloads). `appCode` is the
+ * extension's own code (`[A-Z][A-Z0-9_]*`, at most 48 bytes); `message` is at most 200 characters the author meant the caller to read.
+ * Any other failure of a job is a platform code in `error` and carries no reason.
+ */
+export type JobRejection = DeepReadonly<{ appCode: string; message: string }>;
+export type JobReceipt = DeepReadonly<{ id: string; status: JobStatus; error?: string; rejection?: JobRejection }>;
 /** What a workflow signal returned: `replayed` is true when the same key and payload had already been accepted. */
 export type SignalReceipt = DeepReadonly<{ accepted: true; replayed: boolean }>;
 export type SignalPayload = Readonly<Record<string, string | number | boolean | null>>;
@@ -25,7 +32,7 @@ export type JobEvent = DeepReadonly<{ cursor: string; payload: unknown }>;
 export type EventWatchOptions = { readonly after?: string; readonly signal?: AbortSignal; readonly intervalMs?: number };
 export type FileMetadata = DeepReadonly<{ id: string; bucket: string; name: string; mediaType: string; size: number }>;
 export type RetrievedFile = DeepReadonly<{ id: string; bucket: string; name: string; mediaType: string; size: number; bytes: Uint8Array }>;
-type JobRun = { id: string; state?: JobStatus; status?: JobStatus; operation: string; attempt: number; error?: string | null };
+type JobRun = { id: string; state?: JobStatus; status?: JobStatus; operation: string; attempt: number; error?: string | null; rejection?: { appCode: string; message: string } };
 
 const MAX_FILE_BYTES = 768 * 1024 - 1024;
 const JOB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -171,9 +178,30 @@ function validateStatus(value: unknown, response: unknown): asserts value is Job
       !validText(job.operation) || !job.operation.trim() ||
       (job.error != null && (!validText(job.error, 256) || !job.error.trim())) ||
       (status === "SUCCEEDED" && job.error != null) ||
-      !Number.isSafeInteger(job.attempt) || (job.attempt as number) < 0) {
+      !Number.isSafeInteger(job.attempt) || (job.attempt as number) < 0 ||
+      (job.rejection !== undefined && !(status === "FAILED" && job.error === "WIRE.EXTENSION_REJECTED" && validRejection(job.rejection)))) {
     throw failure("CLIENT.PROTOCOL_ERROR", "job 상태 응답이 잘못되었습니다", response);
   }
+}
+
+/** The limits the server applies before it stores a reason (`valid_app_code`, `valid_reject_message`), checked again on receipt. */
+function validRejection(value: unknown): value is { appCode: string; message: string } {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const keys = Object.keys(value);
+  const { appCode, message } = value as Record<string, unknown>;
+  return keys.length === 2 && keys.includes("appCode") && keys.includes("message") &&
+    typeof appCode === "string" && appCode.length <= 48 && /^[A-Z][A-Z0-9_]*$/.test(appCode) &&
+    typeof message === "string" && message.trim().length > 0 && [...message].length <= 200 &&
+    !/[\p{Cc}\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF\u{E0000}-\u{E007F}]/u.test(message) && validEventCursor(message);
+}
+
+function receiptOf(run: JobRun): JobReceipt {
+  return deepFreeze({
+    id: run.id,
+    status: jobStatus(run),
+    ...(run.error ? { error: run.error } : {}),
+    ...(run.rejection ? { rejection: { appCode: run.rejection.appCode, message: run.rejection.message } } : {}),
+  });
 }
 
 function jobStatus(value: JobRun): JobStatus {
@@ -254,7 +282,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       const run = snapshotReceiptField(response, "run");
       validateStatus(run, response);
       check(run, response);
-      return deepFreeze({ id: run.id, status: jobStatus(run), ...(run.error ? { error: run.error } : {}) });
+      return receiptOf(run);
     } catch (cause) {
       // The raw transport already invalidates uncertain or terminal states.
       // Rejecting an otherwise nonterminal typed receipt also makes the cache
@@ -270,7 +298,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     const run = snapshotReceiptField(response, "run");
     validateStatus(run, response);
     if (run.id !== id || !Object.hasOwn(operations, run.operation) || operations[run.operation as keyof O].lifetime !== "durable") throw failure("CLIENT.PROTOCOL_ERROR", "응답 job id 또는 operation이 요청과 다릅니다", response);
-    return deepFreeze({ id, status: jobStatus(run), ...(run.error ? { error: run.error } : {}) });
+    return receiptOf(run);
   }
 
   const ACTIVE = new Set<JobStatus>(["QUEUED", "RUNNING", "CANCEL_REQUESTED"]);

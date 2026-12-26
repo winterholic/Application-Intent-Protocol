@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import http.client
 import json
 import re
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -1484,6 +1485,23 @@ def _job_text(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip()) and "\0" not in value and _unicode_scalar_text(value)
 
 
+_REJECT_CODE = re.compile(r"[A-Z][A-Z0-9_]*")
+_REJECT_INVISIBLE = re.compile("[\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\U000e0000-\U000e007f]")
+
+
+def _valid_rejection(value: Any) -> bool:
+    """The business reason of a rejected job, under the limits the server applies before it stores one: a code of at most 48 bytes
+    and a message of 1 to 200 characters without control or invisible formatting characters."""
+    if not isinstance(value, dict) or set(value) != {"appCode", "message"}:
+        return False
+    code, message = value["appCode"], value["message"]
+    return (isinstance(code, str) and len(code) <= 48 and _REJECT_CODE.fullmatch(code) is not None
+            and isinstance(message, str) and bool(message.strip()) and len(message) <= 200
+            and _unicode_scalar_text(message)
+            and not any(unicodedata.category(c) == "Cc" for c in message)
+            and _REJECT_INVISIBLE.search(message) is None)
+
+
 def _job_run(reply: dict, expected_id: Optional[str] = None, expected_operation: Optional[str] = None,
              require_state: bool = True, require_typed_receipt: bool = False) -> dict:
     run = reply.get("run")
@@ -1499,6 +1517,8 @@ def _job_run(reply: dict, expected_id: Optional[str] = None, expected_operation:
             or ("state" in run and "status" in run and run["state"] != run["status"])
             or (run.get("error") is not None and (not _job_text(run["error"]) or len(run["error"]) > 256))
             or (state == "SUCCEEDED" and run.get("error") is not None)
+            or ("rejection" in run
+                and not (state == "FAILED" and run.get("error") == "WIRE.EXTENSION_REJECTED" and _valid_rejection(run["rejection"])))
             or ((require_typed_receipt or "attempt" in run)
                 and (type(run.get("attempt")) is not int or not 0 <= run["attempt"] <= (1 << 53) - 1))):
         raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job response", _request_id(reply), _retry(reply))

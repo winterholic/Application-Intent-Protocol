@@ -136,6 +136,12 @@
         { "ok": true, "changed": [1], "unchanged": [], "tags": ["Item"], "replayed": true, "contractFingerprint": "$FP" }
       ]
     },
+    "jobs-rejection": {
+      "/jobs/status": [
+        { "ok": true, "run": { "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "operation": "notify", "state": "FAILED", "attempt": 1, "error": "WIRE.EXTENSION_REJECTED", "rejection": { "appCode": "NOT_ALLOWED", "message": "business rule refused" } }, "contractFingerprint": "$FP" },
+        { "ok": true, "run": { "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "operation": "notify", "state": "FAILED", "attempt": 1, "error": "WIRE.EXTENSION_ERROR", "rejection": { "appCode": "NOT_ALLOWED", "message": "a reason on a run that was not rejected" } }, "contractFingerprint": "$FP" }
+      ]
+    },
     "jobs-wait": {
       "/jobs/status": [
         { "ok": true, "run": { "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "operation": "notify", "state": "RUNNING", "attempt": 1 }, "contractFingerprint": "$FP" },

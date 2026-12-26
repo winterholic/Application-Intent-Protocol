@@ -112,6 +112,18 @@ def s_jobs(base):
             "cancel": cancelled.get("state", cancelled.get("status")), "result": result}
 
 
+def s_jobs_rejection(base):
+    c = client(base)
+    failed = c.jobs.status(JOB)
+    try:
+        c.jobs.status(JOB)
+        untrusted = {"thrown": None}
+    except AipError as exc:
+        untrusted = {"thrown": error_of(exc)}
+    return {"status": failed.get("state", failed.get("status")), "error": failed.get("error"), "rejection": failed.get("rejection"),
+            "untrusted": untrusted}
+
+
 def s_files(base):
     c = client(base)
     meta = c.files.put("reports", "a.txt", b"hello", "text/plain")
@@ -236,7 +248,7 @@ SCENARIOS = {
     "session": s_session, "read": s_read, "read-refused": s_read_refused, "read-contract-mismatch": s_read_contract_mismatch,
     "aggregate": s_aggregate, "aggregate-decimal": s_aggregate_decimal, "extension": s_extension, "apply": s_apply,
     "apply-rejected": s_apply_rejected, "create": s_create, "upsert": s_upsert, "operation": s_operation, "stream": s_stream,
-    "stream-truncated": s_stream_truncated, "jobs": s_jobs, "files": s_files, "events": s_events, "privacy": s_privacy, "rag": s_rag,
+    "stream-truncated": s_stream_truncated, "jobs": s_jobs, "jobs-rejection": s_jobs_rejection, "files": s_files, "events": s_events, "privacy": s_privacy, "rag": s_rag,
     "messages": s_messages, "objects": s_objects, "pending-recovery": s_pending_recovery, "pending-unsettled": s_pending_unsettled,
     "bundle": s_bundle, "compose": s_compose, "write-status": s_write_status, "jobs-wait": s_jobs_wait, "tenant": s_tenant, "delegation": s_delegation,
 }

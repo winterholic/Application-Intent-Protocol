@@ -1523,7 +1523,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
     let grant: DurablePrincipal = match serde_json::from_value(lease.grant.clone()) {
         Ok(g) => g,
         Err(_) => {
-            settle_stopped_run(&rt, &facts, wire, &store, &lease, None, &Err("WIRE.UNAUTHENTICATED"), None, started).await;
+            settle_stopped_run(&rt, &facts, wire, &store, &lease, None, &Err("WIRE.UNAUTHENTICATED"), None, None, started).await;
             return;
         }
     };
@@ -1571,12 +1571,12 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
     let (caller, attempt_deadline) = match admitted {
         Ok(c) => c,
         Err(code) => {
-            settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &Err(code), None, started).await;
+            settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &Err(code), None, None, started).await;
             return;
         }
     };
     if attempt_deadline <= tokio::time::Instant::now() {
-        settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &Err("WIRE.DEADLINE_EXCEEDED"), None, started).await;
+        settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &Err("WIRE.DEADLINE_EXCEEDED"), None, None, started).await;
         return;
     }
     let config = rt.extensions.as_ref().unwrap();
@@ -1585,7 +1585,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
         {
             Ok(w) => w,
             Err(_) => {
-                settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &Err("WIRE.WORKER_FAILED"), None, started).await;
+                settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &Err("WIRE.WORKER_FAILED"), None, None, started).await;
                 return;
             }
         };
@@ -1610,10 +1610,13 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
     };
     // The wait `ctx.retryLater(reason, {afterMs})` asked for; the store bounds it.
     let mut retry_after_ms: Option<i64> = None;
+    // What `ctx.reject(code, message)` said, kept for the run's status. Everything else about the failure stays a platform code.
+    let mut rejection: Option<aip_execution::Rejection> = None;
     let result = {
         let future = crate::relational_jobs::within_attempt_deadline(attempt_deadline, async {
             spike_v4_worker::invoke_job(&mut worker, &facts, &lease.operation, &lease.input, &caller, wire, &mut host).await.map_err(|e| {
                 retry_after_ms = spike_v4_worker::retry_after_ms(&e);
+                rejection = spike_v4_worker::job_rejection(&e).map(|(app_code, message)| aip_execution::Rejection { app_code, message });
                 e.code
             })
         });
@@ -1659,7 +1662,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
         }
     };
     let result = stopped_worker_outcome(result, worker.stop_checked().await.is_ok());
-    settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &result, retry_after_ms, started).await;
+    settle_stopped_run(&rt, &facts, wire, &store, &lease, Some(&grant), &result, retry_after_ms, rejection.as_ref(), started).await;
 }
 
 // Admission and spawn failures have no running worker, but a recovered run
@@ -1675,6 +1678,7 @@ async fn settle_stopped_run(
     grant: Option<&DurablePrincipal>,
     result: &Result<Value>,
     retry_after_ms: Option<i64>,
+    rejection: Option<&aip_execution::Rejection>,
     started: std::time::Instant,
 ) {
     // The worker is gone; what is left is recording how the run ended. A step that fails before the decision changed nothing, so it is
@@ -1692,7 +1696,7 @@ async fn settle_stopped_run(
         let mut attempted_outcome = None;
         let settlement = tokio::time::timeout(
             SETTLE_ATTEMPT_TIMEOUT,
-            settle_attempt(rt, facts, wire, store, lease, grant, result, retry_after_ms, outcome_unknown.as_ref(), &mut attempted_outcome),
+            settle_attempt(rt, facts, wire, store, lease, grant, result, retry_after_ms, rejection, outcome_unknown.as_ref(), &mut attempted_outcome),
         )
         .await;
         match settlement_after_deadline(settlement.ok(), attempted_outcome) {
@@ -1861,6 +1865,7 @@ async fn settle_attempt(
     grant: Option<&DurablePrincipal>,
     result: &Result<Value>,
     retry_after_ms: Option<i64>,
+    rejection: Option<&aip_execution::Rejection>,
     outcome_unknown: Option<&OutcomeExpectation>,
     attempted_outcome: &mut Option<OutcomeExpectation>,
 ) -> Settlement {
@@ -2024,7 +2029,12 @@ async fn settle_attempt(
             }
             state.is_some()
         }),
-        Err(code) => store.fail(&tx, lease, code).await,
+        // The reason is stored only for the code it belongs to: a pending effect, a lost authorization or a changed deployment replaced the
+        // outcome the extension reported, and then its text no longer describes why the run failed.
+        Err(code) => match rejection {
+            Some(reason) if code == "WIRE.EXTENSION_REJECTED" => store.fail_rejected(&tx, lease, code, reason).await,
+            _ => store.fail(&tx, lease, code).await,
+        },
     };
     match updated {
         Ok(true) => {}

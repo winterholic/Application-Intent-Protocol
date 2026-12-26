@@ -669,6 +669,8 @@ async fn install_additive(conn: &mut Conn, meta_schema: &str) -> Result<(), Valu
     for statement in crate::mysql_driver::additive_ddl(meta_schema) {
         conn.query_drop(statement).await.map_err(|_| failure("MySQL job effect journal·event stream·message queue 준비 실패"))?;
     }
+    // Columns a job table made by an earlier release lacks (`CREATE TABLE IF NOT EXISTS` leaves that table as it was).
+    crate::mysql_driver::upgrade_job_columns(conn, meta_schema).await.map_err(|_| failure("MySQL job 테이블 열 준비 실패"))?;
     Ok(())
 }
 
