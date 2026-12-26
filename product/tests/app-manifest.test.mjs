@@ -569,9 +569,24 @@ test("package.mjs CLI: application packaging rejects unknown features before bui
 
   const appDir = createFixtureApp1(root);
   const manifestPath = join(appDir, "aip.app.json");
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  delete manifest.targets;
+  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+  const toolchainDir = join(root, "toolchain");
+  mkdirSync(toolchainDir);
+  const fakeRustc = join(toolchainDir, "rustc");
+  writeFileSync(fakeRustc, "#!/bin/sh\nprintf 'rustc 1.94.0\\nhost: aarch64-apple-darwin\\n'\n");
+  chmodSync(fakeRustc, 0o755);
 
   // --manifest without --validate-only
-  const res1 = runCommand(process.execPath, [packageScript, "--manifest", manifestPath]);
+  const previousPath = process.env.PATH;
+  let res1;
+  try {
+    process.env.PATH = `${toolchainDir}:${previousPath ?? ""}`;
+    res1 = runCommand(process.execPath, [packageScript, "--manifest", manifestPath]);
+  } finally {
+    process.env.PATH = previousPath;
+  }
   assert.equal(res1.status, 1);
   const err1 = JSON.parse(res1.stderr);
   assert.equal(err1.code, "UNSUPPORTED_FEATURE");
