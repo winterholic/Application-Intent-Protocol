@@ -158,7 +158,7 @@ class InfisicalEncryptionContractTests(unittest.TestCase):
         finally:
             pathlib.Path(temp_path).unlink(missing_ok=True)
 
-    def test_runtime_init_refuses_encrypted_facts_with_bad_facts_error(self):
+    def test_runtime_init_refuses_encrypted_facts_without_a_key_source(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             jwks_path = pathlib.Path(tmpdir) / "jwks.json"
             jwks_path.write_text(json.dumps({"keys": []}))
@@ -182,9 +182,9 @@ class InfisicalEncryptionContractTests(unittest.TestCase):
             )
             self.assertNotEqual(proc.returncode, 0)
             combined = f"{proc.stdout} {proc.stderr}"
-            self.assertIn("BAD_FACTS", combined)
+            self.assertIn("ENCRYPTION_CONFIG_REQUIRED", combined)
 
-    def test_runtime_serve_refuses_encrypted_facts_with_unavailable_error(self):
+    def test_runtime_serve_refuses_encrypted_facts_without_a_key_source(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             jwks_path = pathlib.Path(tmpdir) / "jwks.json"
             jwks_path.write_text(json.dumps({"keys": []}))
@@ -208,7 +208,7 @@ class InfisicalEncryptionContractTests(unittest.TestCase):
             )
             self.assertNotEqual(proc.returncode, 0)
             combined = f"{proc.stdout} {proc.stderr}"
-            self.assertIn("DEF.ENCRYPTION_RUNTIME_UNAVAILABLE", combined)
+            self.assertIn("ENCRYPTION_CONFIG_REQUIRED", combined)
 
 
 if __name__ == "__main__":
