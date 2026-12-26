@@ -1,14 +1,14 @@
 //! SEC-02 automatic tenant isolation over real HTTP and a real PostgreSQL. The definition's own policies say `rows read when true`:
 //! the row-level-security fence installed by `Model::enable` is the only thing that separates the tenants, so every path below is an
 //! attack on that fence (read, create, apply, bundle, compose, aggregate, extension-free replay, revocation, startup).
-use serde_json::{Value, json};
-use spike_v1_fixture::{Form, load_str};
+use serde_json::{json, Value};
+use spike_v1_fixture::{load_str, Form};
 use spike_v2_read::{id_wire::IdWire, sqlgen};
 use spike_v6_transport::{
     admission::{PolicyScope, PolicyUnit, RatePolicy},
     auth::{AuthError, Authenticator, DurablePrincipal, Session},
     infrastructure::Infrastructure,
-    server::{DeploymentFence, ServerOptions, listen_with_infrastructure},
+    server::{listen_with_infrastructure, DeploymentFence, ServerOptions},
     tenancy::{TenancyConfig, TenancyRuntime},
 };
 use std::{sync::Arc, time::Duration};
@@ -71,7 +71,11 @@ impl Authenticator for Auth {
                 )
                 .await
                 .map_err(|_| AuthError::Unavailable)?;
-            if row.is_some_and(|r| r.get::<_, bool>(0) && r.get::<_, i64>(1) == g.min_iat) { Ok(()) } else { Err(AuthError::BadSignature) }
+            if row.is_some_and(|r| r.get::<_, bool>(0) && r.get::<_, i64>(1) == g.min_iat) {
+                Ok(())
+            } else {
+                Err(AuthError::BadSignature)
+            }
         })
     }
 }
