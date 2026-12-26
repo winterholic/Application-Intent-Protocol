@@ -117,6 +117,12 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "expose read",
+        "window",
+        "window name = rowNumber|rank|denseRank|sum f|avg f [partition a, b] order c [desc], d [rows N preceding | rows unbounded preceding]",
+        "main 후보. 선언된 window 투영(PostgreSQL·MySQL 8). 정책을 통과한 행에서만 계산하고(숨은 행은 순위·누적에 영향이 없다), 분할·정렬·값 필드는 노출된 비보호 평문 필드여야 한다. 원시 SQL 없이 이름으로만 호출한다. order는 필수이며 ASC NULL 마지막, DESC NULL 처음, 같은 값은 rank·denseRank에서 같은 순위, rowNumber·sum·avg에서는 id 오름차순으로 끊는다. sum·avg에는 명시 ROWS frame(`rows N preceding`은 현재 행 포함 N+1행, `rows unbounded preceding`은 분할 시작부터 누적)이 필요하다. sum은 Decimal(38, 원본 scale), avg는 Decimal(38, 원본 scale+4)로 반올림(0에서 먼 쪽). 요청은 `{read, window: [이름], select, partition: {필드: 값}, rankAtMost: {이름: n}, limit}`이며 정렬은 첫 window의 partition, order, id 순이다. `budget windowRows`(1~100000)가 입력 행 상한이고 넘으면 `WIRE.WINDOW_INPUT_EXCEEDED`. cursor·offset·caller filter 없음",
+    ),
+    (
+        "expose read",
         "filter",
         "filter f.op, g.op",
         "필터 허용 목록. contains는 리터럴 부분일치이며 MySQL은 column collation, PostgreSQL은 대소문자 구분 비교를 쓴다. like는 SQL LIKE 와일드카드(%·_)를 쓰며 MySQL은 column collation, PostgreSQL은 DB locale에 따른 ILIKE(대소문자 무시, 악센트·문자 폭은 구분)로 비교한다. 연산 eq in isNull gte lte gt lt prefix contains like fullText 중 필드 타입이 지원하는 것. 타입별로 쓸 수 있는 연산은 Int·Decimal·Time·Date가 eq gte lte gt lt, Text가 eq in prefix contains like, Email이 eq in, Url·Bool·Json이 eq, enum이 eq in, 참조가 eq in, Id·Uuid가 eq in gte lte gt lt이다. isNull은 위에 더해 nullable 필드에만 쓸 수 있다(Id·Uuid 제외). fullText는 main 후보로 공개된 비암호화·비보호 Text의 루트 read에서만 PostgreSQL simple 설정으로 모든 검색 토큰을 일치시킨다. 공백 검색어 금지, 최대 200자, filterTree·단독 집계·MySQL·랭킹·자동 색인 미지원. 지원하지 않는 조합은 `DEF.OP_TYPE_MISMATCH`다",
@@ -141,6 +147,7 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
     ("budget", "offset", "offset N", "offset 페이징을 허용하고 그 상한을 둔다(선택)"),
     ("budget", "cursor", "cursor", "cursor 페이징을 허용한다(선택). id와 sort 필드가 select에 있어야 한다"),
     ("budget", "nullableCursor", "nullableCursor", "main 후보. cursor와 함께 선언하면 공개 nullable 정렬 필드의 null 경계를 허용한다. ASC NULL 마지막, DESC NULL 처음"),
+    ("budget", "windowRows", "windowRows N", "main 후보. window 호출이 읽을 수 있는 정책 통과 행의 상한(1~100000). window를 선언하면 필수이고 budget cost보다 작아야 한다"),
     ("budget", "booleanFilter", "booleanFilter", "main 후보. 공개 scalar filter의 AND/OR/NOT 트리 opt-in. 기존 filter와 동시 사용 불가, depth 4, leaf 32, node 64"),
     ("traverse", "select", "select a, b", "따라간 행에서 읽을 필드"),
     ("traverse", "sort", "sort a", "1:N traverse의 정렬 필드 하나"),

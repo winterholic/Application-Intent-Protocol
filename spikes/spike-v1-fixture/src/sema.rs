@@ -280,6 +280,10 @@ fn metadata_of(spec: &Spec) -> (Value, Value) {
     (Value::Object(md), Value::Object(spans))
 }
 
+fn b_window_rows(budget: &Option<Budget>) -> Option<i64> {
+    budget.as_ref().and_then(|b| b.window_rows)
+}
+
 impl<'a> Ctx<'a> {
     fn d(&mut self, code: &'static str, msg: impl Into<String>, span: Span) {
         self.diags.push(Diag::new(code, msg, span));
@@ -2725,6 +2729,131 @@ impl<'a> Ctx<'a> {
         matches!(tt.ty, Ty::Text | Ty::Bool | Ty::Int | Ty::Decimal(..) | Ty::Date | Ty::Time).then_some(tt)
     }
 
+    /// 선언한 window 투영의 검사와 facts. 입력 행 상한(`budget windowRows`)이 필수이며, 분할·정렬·값 필드는 모두
+    /// 노출된 비보호 평문 필드여야 한다. 그래야 순위와 이동 평균이 숨은 값을 드러내지 못한다.
+    fn windows(&mut self, r: &Resource, e: &ExposeRead, out: &Value) -> Value {
+        const MAX_WINDOWS: usize = 8;
+        const MAX_KEYS: usize = 4;
+        const MAX_FRAME: i64 = 1000;
+        const MAX_WINDOW_ROWS: i64 = 100_000;
+        let mut facts = Map::new();
+        if e.windows.is_empty() {
+            self.d("DEF.BAD_BUDGET", "windowRows는 window 선언과 함께만 쓸 수 있음", e.span);
+            return Value::Object(facts);
+        }
+        let root = !out["budget"].is_null();
+        if !root {
+            self.d("DEF.BAD_BUDGET", "window requires a root read budget", e.span);
+        }
+        if e.windows.len() > MAX_WINDOWS {
+            self.d("DEF.UNSUPPORTED", format!("window는 read마다 {MAX_WINDOWS}개까지"), e.span);
+        }
+        match b_window_rows(&e.budget) {
+            None => self.d("DEF.MISSING_ITEM", "window에는 budget windowRows(입력 행 상한)가 필요(무제한 기본값 없음)", e.span),
+            Some(n) if !(1..=MAX_WINDOW_ROWS).contains(&n) => self.d("DEF.BAD_BUDGET", format!("windowRows는 1 이상 {MAX_WINDOW_ROWS} 이하"), e.span),
+            Some(n) => {
+                if out["budget"]["cost"].as_i64().is_some_and(|cost| n >= cost) {
+                    self.d("DEF.BAD_BUDGET", "budget cost는 windowRows보다 커야 window를 호출할 수 있음", e.span);
+                }
+            }
+        }
+        let exposed_plain = |this: &Self, field: &str| -> bool {
+            out["select"][field] == "field"
+                && !r.fields.iter().any(|f| f.name == field && f.ty.encrypted.is_some())
+                && this.field_tt(&r.name, field).is_some()
+        };
+        let mut seen = BTreeSet::new();
+        for w in &e.windows {
+            if !seen.insert(w.name.clone()) {
+                self.d("DEF.DUPLICATE", format!("window `{}` 중복", w.name), w.span);
+            }
+            if out["select"].get(&w.name).is_some() {
+                self.d("DEF.DUPLICATE", format!("window `{}`는 노출된 필드·집계 이름과 같을 수 없음", w.name), w.span);
+            }
+            let ranking = matches!(w.func.as_str(), "rowNumber" | "rank" | "denseRank");
+            if !ranking && !matches!(w.func.as_str(), "sum" | "avg") {
+                self.d("DEF.UNSUPPORTED", format!("window 함수 `{}` 없음. rowNumber, rank, denseRank, sum, avg", w.func), w.span);
+            }
+            let mut value = Value::Null;
+            if let Some((field, sp)) = &w.field {
+                let tt = self.field_tt(&r.name, field);
+                let digits_ok = match tt.as_ref().map(|t| &t.ty) {
+                    Some(Ty::Int) => true,
+                    Some(Ty::Decimal(p, _)) => *p <= 33,
+                    _ => false,
+                };
+                if !digits_ok || !exposed_plain(self, field) {
+                    self.d(
+                        "DEF.UNSUPPORTED",
+                        format!("window {} 값 `{field}`는 노출된 비보호 Int 또는 Decimal(정밀도 33 이하) 필드여야 함", w.func),
+                        *sp,
+                    );
+                }
+                value = json!(field);
+            }
+            if w.partition.len() > MAX_KEYS || w.order.len() > MAX_KEYS {
+                self.d("DEF.UNSUPPORTED", format!("window partition·order는 각각 {MAX_KEYS}개까지"), w.span);
+            }
+            let mut keys = BTreeSet::new();
+            let mut partition = vec![];
+            for (field, sp) in &w.partition {
+                if !keys.insert(("p", field.clone())) {
+                    self.d("DEF.DUPLICATE", format!("window partition `{field}` 중복"), *sp);
+                }
+                let ok = matches!(self.field_tt(&r.name, field).map(|t| t.ty), Some(Ty::Int | Ty::Bool | Ty::Text | Ty::Date | Ty::Enum(_)));
+                if !ok || !exposed_plain(self, field) {
+                    self.d("DEF.UNSUPPORTED", format!("window partition `{field}`는 노출된 비보호 Int·Bool·Text·Date·enum 필드여야 함"), *sp);
+                }
+                partition.push(json!(field));
+            }
+            if w.order.is_empty() {
+                self.d("DEF.MISSING_ITEM", format!("window `{}`에는 order가 필요(순서가 정해져야 결과가 결정적)", w.name), w.span);
+            }
+            let mut order = vec![];
+            for (field, desc, sp) in &w.order {
+                if !keys.insert(("o", field.clone())) {
+                    self.d("DEF.DUPLICATE", format!("window order `{field}` 중복"), *sp);
+                }
+                let ok = matches!(
+                    self.field_tt(&r.name, field).map(|t| t.ty),
+                    Some(Ty::Int | Ty::Decimal(..) | Ty::Bool | Ty::Text | Ty::Date | Ty::Time | Ty::Enum(_))
+                );
+                if !ok || !exposed_plain(self, field) {
+                    self.d(
+                        "DEF.UNSUPPORTED",
+                        format!("window order `{field}`는 노출된 비보호 Int·Decimal·Bool·Text·Date·Time·enum 필드여야 함"),
+                        *sp,
+                    );
+                }
+                order.push(json!({"field": field, "desc": desc}));
+            }
+            let frame = match (ranking, w.frame) {
+                (true, Some(_)) => {
+                    self.d("DEF.UNSUPPORTED", format!("{} window에는 frame을 쓰지 않음", w.func), w.span);
+                    Value::Null
+                }
+                (true, None) => Value::Null,
+                (false, None) => {
+                    self.d(
+                        "DEF.MISSING_ITEM",
+                        format!("{} window에는 명시 frame(rows N preceding 또는 rows unbounded preceding)이 필요", w.func),
+                        w.span,
+                    );
+                    Value::Null
+                }
+                (false, Some(None)) => json!({"kind": "rows", "preceding": null}),
+                (false, Some(Some(n))) => {
+                    if !(1..=MAX_FRAME).contains(&n) {
+                        self.d("DEF.BAD_LIMIT", format!("window frame preceding은 1 이상 {MAX_FRAME} 이하"), w.span);
+                    }
+                    json!({"kind": "rows", "preceding": n})
+                }
+            };
+            facts.insert(w.name.clone(), json!({"fn": w.func, "field": value, "partition": partition, "order": order, "frame": frame}));
+        }
+        Value::Object(facts)
+    }
+
     fn expose(&mut self, r: &Resource, e: &ExposeRead) -> Value {
         let mut kinds = Map::new();
         let mut open_ids = BTreeSet::new();
@@ -2990,6 +3119,9 @@ impl<'a> Ctx<'a> {
                 if b.boolean_filter {
                     bj["booleanFilter"] = json!(true);
                 }
+                if let Some(n) = b.window_rows {
+                    bj["windowRows"] = json!(n);
+                }
                 bj
             }
         };
@@ -3119,6 +3251,10 @@ impl<'a> Ctx<'a> {
             };
             // Additive facts only for opt-in definitions; old execution digests stay unchanged.
             out["report"] = json!({"dimensions":dims,"sum":sum});
+        }
+        if !e.windows.is_empty() || b_window_rows(&e.budget).is_some() {
+            let windows = self.windows(r, e, &out);
+            out["windows"] = windows;
         }
         // 1:N traverse는 opt-in이라 선언이 있을 때만 키를 넣는다(기존 facts 호환).
         if !many.is_empty() {

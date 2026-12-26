@@ -4,6 +4,7 @@ use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
 pub mod grouped_report;
+mod window;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reject {
@@ -990,6 +991,9 @@ fn plan_read_inner(dialect: Dialect, facts: &Value, req: &Value, caller: &Caller
             return rej("WIRE.UNSUPPORTED", "grouped reports require PostgreSQL");
         }
         return grouped_report::plan_request(facts, o, caller);
+    }
+    if o.contains_key("window") {
+        return window::plan_request(dialect, facts, o, caller, wire);
     }
     // offset 키는 정의 budget이 opt-in(maxOffset)했을 때만 허용한다. 선언이 없으면 알 수 없는 키다.
     let max_offset = facts["resources"][o.get("read").and_then(Value::as_str).unwrap_or("")]["exposeRead"]["budget"]["maxOffset"].as_i64();

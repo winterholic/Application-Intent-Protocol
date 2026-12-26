@@ -480,6 +480,52 @@ fn report_fields(rf: &Value) -> Option<Vec<(String, String)>> {
     Some(fields)
 }
 
+struct WindowItem {
+    name: String,
+    ranking: bool,
+    partition: Vec<String>,
+    /// Result scalar type; sum and avg are nullable exactly when their source field is.
+    ty: String,
+}
+
+/// Declared window projections (DATA-14): the plain fields a request may select, and each window's result type.
+struct WindowShape {
+    fields: Vec<(String, String)>,
+    windows: Vec<WindowItem>,
+}
+
+fn window_shape(rf: &Value) -> Option<WindowShape> {
+    let ex = &rf["exposeRead"];
+    let declared = ex["windows"].as_object().filter(|w| !w.is_empty())?;
+    let fields = ex["select"]
+        .as_object()?
+        .iter()
+        .filter(|(name, kind)| *kind == "field" && rf["fields"][name.as_str()].get("encrypted").is_none())
+        .filter_map(|(name, _)| Some((name.clone(), rf["fields"][name.as_str()]["ty"].as_str()?.to_string())))
+        .collect();
+    let mut windows = Vec::new();
+    for (name, spec) in declared {
+        let function = spec["fn"].as_str()?;
+        let ranking = matches!(function, "rowNumber" | "rank" | "denseRank");
+        let ty = if ranking {
+            "Int".to_string()
+        } else {
+            let source = rf["fields"][spec["field"].as_str()?]["ty"].as_str()?;
+            let base = source.trim_end_matches('?');
+            let scale = if base == "Int" { 0 } else { spike_v2_read::scalar::decimal_type(base)?.1 };
+            let scale = if function == "avg" { scale + 4 } else { scale };
+            format!("Decimal<38,{scale}>{}", if source.ends_with('?') { "?" } else { "" })
+        };
+        windows.push(WindowItem {
+            name: name.clone(),
+            ranking,
+            partition: spec["partition"].as_array()?.iter().filter_map(|k| k.as_str().map(str::to_string)).collect(),
+            ty,
+        });
+    }
+    Some(WindowShape { fields, windows })
+}
+
 pub fn contract_ts(facts: &Value) -> String {
     generate_contract(facts, IdWire::Legacy)
 }
@@ -601,6 +647,27 @@ fn generate_contract(facts: &Value, wire: IdWire) -> String {
             for (name, ty) in fields {
                 writeln!(s, "      {name}: {};", ts_type(facts, &ty)).unwrap();
             }
+            s.push_str("    };\n");
+        }
+        if let Some(shape) = window_shape(rf) {
+            s.push_str("    window: {\n      fields: {\n");
+            for (name, ty) in &shape.fields {
+                writeln!(s, "        {name}: {};", ts_type(facts, ty)).unwrap();
+            }
+            s.push_str("      };\n      windows: {\n");
+            for w in &shape.windows {
+                writeln!(s, "        {}: {};", w.name, ts_type(facts, &w.ty)).unwrap();
+            }
+            s.push_str("      };\n      partition: {\n");
+            let mut keys: Vec<&String> = shape.windows.iter().flat_map(|w| w.partition.iter()).collect();
+            keys.sort();
+            keys.dedup();
+            for key in keys {
+                let ty = rf["fields"][key.as_str()]["ty"].as_str().unwrap_or("");
+                writeln!(s, "        {key}: {};", ts_type(facts, ty)).unwrap();
+            }
+            let ranking: Vec<String> = shape.windows.iter().filter(|w| w.ranking).map(|w| format!("\"{}\"", w.name)).collect();
+            writeln!(s, "      }};\n      ranking: {};", if ranking.is_empty() { "never".to_string() } else { ranking.join(" | ") }).unwrap();
             s.push_str("    };\n");
         }
         // offset은 opt-in이다. 선언한 resource에만 계약에 나타나 Query 타입이 offset 키를 연다.
@@ -764,6 +831,24 @@ pub fn read_descriptors(facts: &Value) -> Value {
                 "maxRows":ex["budget"]["rows"].as_i64().unwrap_or(0).min(100),
                 "fields":fields,
                 "definition":ex["report"]
+            });
+        }
+        if let Some(shape) = window_shape(rf) {
+            let fields: serde_json::Map<String, Value> =
+                shape.fields.iter().map(|(name, ty)| (name.clone(), scalar_descriptor(facts, ty, false))).collect();
+            let windows: serde_json::Map<String, Value> = shape
+                .windows
+                .iter()
+                .map(|w| {
+                    (w.name.clone(), serde_json::json!({"ranking":w.ranking,"partition":w.partition,"type":scalar_descriptor(facts, &w.ty, false)}))
+                })
+                .collect();
+            descriptor["window"] = serde_json::json!({
+                "maxRows":ex["budget"]["rows"].as_i64().unwrap_or(0),
+                "fields":fields,
+                "windows":windows,
+                // Partition, order and frame change the numbers a caller receives, so they are part of the fingerprint.
+                "definition":ex["windows"]
             });
         }
         resources.insert(resource.clone(), descriptor);

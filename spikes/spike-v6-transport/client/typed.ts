@@ -4,7 +4,7 @@ import type { ReadWebSocketOptions } from "./query-websocket.ts";
 import { createInfrastructureClient } from "./infrastructure.ts";
 import { createRagClient } from "./rag.ts";
 import { encodeRequestJson, freezeDataTree, snapshotJsonValue } from "./json-validation.ts";
-import type { ContractBinding, ContractShape, Root, SelectItem, CheckSel, FilterItem, SortItem, Row, DeepReadonly, ApplyBinding, ApplyContractShape, ApplyRequest, ApplyResult, PendingResult, IdWireKind, WriteBinding, CreateContractShape, ComposeContractShape, BundleRequest, BundleBuilder, BundleResult, ComposeRequest, ComposeResult, PendingWrite, ExtensionContractShape, ExtensionDescriptors, OperationDescriptors, ScalarDescriptor, ReadDescriptors, WriteExtensionDescriptors, WriteExtensionResult, OffsetOpt, CursorOpt, ReportRoot, ReportRow, ReportOptions, FilterOpt } from "../../spike-v5-sdk/sdk/generic.ts";
+import type { ContractBinding, ContractShape, Root, SelectItem, CheckSel, FilterItem, SortItem, Row, DeepReadonly, ApplyBinding, ApplyContractShape, ApplyRequest, ApplyResult, PendingResult, IdWireKind, WriteBinding, CreateContractShape, ComposeContractShape, BundleRequest, BundleBuilder, BundleResult, ComposeRequest, ComposeResult, PendingWrite, ExtensionContractShape, ExtensionDescriptors, OperationDescriptors, ScalarDescriptor, ReadDescriptors, WriteExtensionDescriptors, WriteExtensionResult, OffsetOpt, CursorOpt, ReportRoot, ReportRow, ReportOptions, WindowRoot, WindowName, WindowField, WindowOptions, WindowRow, FilterOpt } from "../../spike-v5-sdk/sdk/generic.ts";
 
 function requestSnapshot<T>(input: T, strict = false): T {
   try {
@@ -171,6 +171,18 @@ function typedClient<C extends ContractShape<C>>(base: string, token: string | n
       const query = {read:resource, report:true, ...options};
       return client.read(query) as Promise<ReadEnvelope<ReportRow<C, R>>>;
     },
+    /** Declared window projections: rank, row number, running or moving aggregates over policy-visible rows, bounded by the definition. */
+    async window<R extends WindowRoot<C>, W extends WindowName<C, R>, S extends WindowField<C, R> = never>(resource: R, options: WindowOptions<C, R, W, S>): Promise<ReadEnvelope<WindowRow<C, R, W, S>>> {
+      const descriptor = descriptors && Object.hasOwn(descriptors, resource) ? descriptors[resource].window : undefined;
+      if (!descriptor) throw Object.assign(new Error("Window is not declared; regenerate the binding"), {code:"WIRE.NOT_EXPOSED"});
+      if (!options || typeof options !== "object" || Array.isArray(options) || Object.keys(options).some(key => !["window", "select", "partition", "rankAtMost", "limit"].includes(key))) {
+        throw Object.assign(new Error("Invalid window options"), {code:"WIRE.BAD_VALUE"});
+      }
+      options = requestSnapshot(options);
+      if (!validWindowOptions(options, descriptor)) throw Object.assign(new Error("Invalid window request"), {code:"WIRE.BAD_VALUE"});
+      const query = {read:resource, ...options, select: options.select ?? []};
+      return client.read(query) as Promise<ReadEnvelope<WindowRow<C, R, W, S>>>;
+    },
     /** One administrator-style aggregate the contract exposes (`expose aggregate`): a total or a count with its own input and filter. */
     async aggregate(request: { readonly aggregate: string; readonly input?: Readonly<Record<string, unknown>>; readonly filter?: readonly unknown[] }): Promise<number | null> {
       request = requestSnapshot(request);
@@ -266,7 +278,41 @@ type ReadDescription = {
   readonly traverse: Readonly<Record<string, {readonly target: string; readonly select: readonly string[]}>>;
   readonly traverseMany?: Readonly<Record<string, {readonly target: string; readonly select: readonly string[]; readonly maxLimit: number}>>;
   readonly report?: ReportDescription;
+  readonly window?: WindowDescription;
 };
+
+type WindowDescription = {
+  readonly maxRows: number;
+  readonly fields: Readonly<Record<string, ScalarDescriptor>>;
+  readonly windows: Readonly<Record<string, {readonly ranking: boolean; readonly partition: readonly string[]; readonly type: ScalarDescriptor}>>;
+};
+const MAX_WINDOWS = 4;
+const MAX_RANK_AT_MOST = 1000;
+function validWindowOptions(request: {window?: unknown; select?: unknown; partition?: unknown; rankAtMost?: unknown; limit?: unknown}, d: WindowDescription): boolean {
+  const names = request.window;
+  if (!Array.isArray(names) || names.length < 1 || names.length > MAX_WINDOWS || new Set(names).size !== names.length ||
+      !names.every(n => typeof n === "string" && Object.hasOwn(d.windows, n))) return false;
+  const select = request.select ?? [];
+  if (!Array.isArray(select) || new Set(select).size !== select.length || !select.every(f => typeof f === "string" && Object.hasOwn(d.fields, f))) return false;
+  if (request.limit !== undefined && !(typeof request.limit === "number" && Number.isSafeInteger(request.limit) && request.limit >= 1 && request.limit <= d.maxRows)) return false;
+  if (request.partition !== undefined) {
+    const p = request.partition;
+    if (!p || typeof p !== "object" || Array.isArray(p)) return false;
+    for (const [key, value] of Object.entries(p)) {
+      if (!Object.hasOwn(d.fields, key) || !(names as string[]).every(n => d.windows[n].partition.includes(key)) ||
+          !(value === null || ["string", "number", "boolean"].includes(typeof value))) return false;
+    }
+  }
+  if (request.rankAtMost !== undefined) {
+    const r = request.rankAtMost;
+    if (!r || typeof r !== "object" || Array.isArray(r)) return false;
+    for (const [key, value] of Object.entries(r)) {
+      if (!(names as string[]).includes(key) || !d.windows[key].ranking ||
+          !(typeof value === "number" && Number.isSafeInteger(value) && value >= 1 && value <= MAX_RANK_AT_MOST)) return false;
+    }
+  }
+  return true;
+}
 
 type ReportDescription = { readonly maxRows: number; readonly fields: Readonly<Record<string, ScalarDescriptor>> };
 function validReportOptions(request: {limit?: unknown; minCount?: unknown; order?: unknown}, descriptor: ReportDescription): boolean {
@@ -289,6 +335,17 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
       validateRecord(row, descriptor.fields, wire, "CLIENT.PROTOCOL_ERROR");
       if (typeof row.count !== "number" || row.count < (request.minCount ?? 1)) reject();
     }
+    return;
+  }
+  if (Object.hasOwn(query, "window")) {
+    const request = query as {read?: unknown; window?: unknown; select?: unknown; partition?: unknown; rankAtMost?: unknown; limit?: number};
+    if (typeof request.read !== "string" || !Object.hasOwn(descriptors, request.read)) reject();
+    const descriptor = descriptors[request.read].window;
+    if (!descriptor || !validWindowOptions(request, descriptor) || rows.length > Math.min(request.limit ?? descriptor.maxRows, descriptor.maxRows)) reject();
+    const fields: Record<string, ScalarDescriptor> = {};
+    for (const name of (request.select as string[] | undefined) ?? []) fields[name] = descriptor.fields[name];
+    for (const name of request.window as string[]) fields[name] = descriptor.windows[name].type;
+    for (const row of rows) validateRecord(row, fields, wire, "CLIENT.PROTOCOL_ERROR");
     return;
   }
   // A standalone aggregate (`expose aggregate`) answers one scalar row; the server decides who may ask and for which input.

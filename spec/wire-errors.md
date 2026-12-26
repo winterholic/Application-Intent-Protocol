@@ -222,6 +222,13 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 - 원인: The estimated cost exceeds the `cost` of the budget.
 - 수정: Select fewer fields, traverse less or use a smaller limit; or raise `cost` in the definition.
 
+### `WIRE.WINDOW_INPUT_EXCEEDED`
+
+`class` limit, `retry` never
+
+- 원인: A window read found more policy-visible rows than the `windowRows` its definition declares. The read failed whole; a rank, running sum or moving average is never computed over a truncated input.
+- 수정: Narrow the request with a declared `partition` value, or raise `windowRows` (and the budget `cost`) in the definition.
+
 ### `WIRE.CURSOR_EXPIRED`
 
 `class` request, `retry` never

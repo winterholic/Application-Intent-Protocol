@@ -148,6 +148,7 @@ pub static REGISTRY: &[Info] = &[
     w("WIRE.CONTRACT_MISMATCH", Co, Never, "The request's `x-aip-contract` fingerprint differs from the server's deployed definition.", "Regenerate the client binding (`aip service gen`) from the deployed definition."),
     w("WIRE.CONTRACT_REQUIRED", Co, Never, "The request has no `x-aip-contract` header on `/read`, `/apply` or `/status`.", "Send the deployed fingerprint from `/capabilities` in `x-aip-contract`; generated clients send it automatically."),
     w("WIRE.COST_EXCEEDED", Li, Never, "The estimated cost exceeds the `cost` of the budget.", "Select fewer fields, traverse less or use a smaller limit; or raise `cost` in the definition."),
+    w("WIRE.WINDOW_INPUT_EXCEEDED", Li, Never, "A window read found more policy-visible rows than the `windowRows` its definition declares. The read failed whole; a rank, running sum or moving average is never computed over a truncated input.", "Narrow the request with a declared `partition` value, or raise `windowRows` (and the budget `cost`) in the definition."),
     w("WIRE.CURSOR_EXPIRED", Rq, Never, "The event cursor is older than the retained events.", "Start from the current position and read the state again."),
     w("WIRE.CURSOR_FIELD_NOT_ALLOWED", Rq, Never, "A cursor boundary field is not selected, is nullable or has a field policy.", "Select the sort fields and `id`, and sort on non-null fields without a field policy."),
     w("WIRE.CURSOR_WITH_OFFSET", Rq, Never, "`after` and `offset` were sent together.", "Use one paging mode."),

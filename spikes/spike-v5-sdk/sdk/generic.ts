@@ -13,6 +13,13 @@ export type ResourceShape = {
   readonly maxRows: number;
   /** Only resources with a declared grouped report have this result shape. */
   readonly report?: Record<string, unknown>;
+  /** Only resources with declared window projections have this shape (fields a request may select, window result types, partition keys). */
+  readonly window?: {
+    readonly fields: Record<string, unknown>;
+    readonly windows: Record<string, unknown>;
+    readonly partition: Record<string, unknown>;
+    readonly ranking: string;
+  };
   /** 정의 budget이 offset을 opt-in했을 때만 있다. */
   readonly maxOffset?: number;
   /** 정의 budget이 cursor를 opt-in했을 때만 있다. */
@@ -31,6 +38,25 @@ export type ReportOptions<C extends ContractShape<C>, R extends keyof C> = {
   readonly minCount?: number;
   readonly order?: "dimensions" | "countDesc" | ("sum" extends keyof ReportRow<C, R> ? "sumDesc" : never);
 };
+export type WindowRoot<C extends ContractShape<C>> = {
+  [R in keyof C & string]: C[R] extends { readonly root: true; readonly window: object } ? R : never
+}[keyof C & string];
+type WindowDef<C extends ContractShape<C>, R extends keyof C> =
+  C[R] extends { readonly window: infer W extends { readonly fields: Record<string, unknown>; readonly windows: Record<string, unknown>; readonly partition: Record<string, unknown>; readonly ranking: string } } ? W : never;
+export type WindowName<C extends ContractShape<C>, R extends keyof C> = keyof WindowDef<C, R>["windows"] & string;
+export type WindowField<C extends ContractShape<C>, R extends keyof C> = keyof WindowDef<C, R>["fields"] & string;
+/** The caller names declared windows; it never sends a partition, order, frame or expression. */
+export type WindowOptions<C extends ContractShape<C>, R extends keyof C, W extends string, S extends string> = {
+  readonly window: readonly [W, ...W[]];
+  readonly select?: readonly S[];
+  /** Narrows whole partitions; each key must be a partition key of every requested window. */
+  readonly partition?: { readonly [K in keyof WindowDef<C, R>["partition"]]?: WindowDef<C, R>["partition"][K] };
+  readonly rankAtMost?: [W & WindowDef<C, R>["ranking"]] extends [never] ? never : { readonly [K in W & WindowDef<C, R>["ranking"]]?: number };
+  readonly limit?: number;
+};
+export type WindowRow<C extends ContractShape<C>, R extends keyof C, W extends string, S extends string> =
+  { readonly [K in S & keyof WindowDef<C, R>["fields"]]: WindowDef<C, R>["fields"][K] } &
+  { readonly [K in W & keyof WindowDef<C, R>["windows"]]: WindowDef<C, R>["windows"][K] };
 export type ContractBinding<C extends ContractShape<C>> = {
   readonly identityKinds?: Readonly<Record<string,"uuid"|"bigint">>;
   readonly fingerprint: string;
@@ -359,5 +385,10 @@ export type ReadDescriptors<C extends ContractShape<C>> = {
     readonly traverse: Readonly<{ [T in keyof C[R]["traverse"]]: { readonly target: string; readonly select: readonly string[] } }>;
     readonly traverseMany?: Readonly<{ [T in keyof TravMany<C, R>]: { readonly target: string; readonly select: readonly string[]; readonly maxLimit: number } }>;
     readonly report?: { readonly maxRows: number; readonly fields: Readonly<Record<string, ScalarDescriptor>> };
+    readonly window?: {
+      readonly maxRows: number;
+      readonly fields: Readonly<Record<string, ScalarDescriptor>>;
+      readonly windows: Readonly<Record<string, { readonly ranking: boolean; readonly partition: readonly string[]; readonly type: ScalarDescriptor }>>;
+    };
   };
 };

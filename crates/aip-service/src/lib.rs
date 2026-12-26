@@ -1272,6 +1272,9 @@ fn definition_catalog(facts: &Value, wire: Wire) -> Value {
             if read["report"].is_object() {
                 entry["report"] = read["report"].clone();
             }
+            if read["windows"].is_object() {
+                entry["windows"] = read["windows"].clone();
+            }
             reads.insert(resource.clone(), entry);
         }
         for (name, exposure) in body["exposeApply"].as_object().into_iter().flatten() {
@@ -1513,7 +1516,7 @@ fn read_index_diagnostics(facts: &Value, request: &Value) -> Value {
     let mut candidates = Vec::new();
     if let Some(resource) = request["read"].as_str() {
         let rf = &facts["resources"][resource];
-        if request.get("report").is_none() {
+        if request.get("report").is_none() && request.get("window").is_none() {
             let eligible_type = |field: &str| {
                 if field.contains('.')
                     || field == "id"

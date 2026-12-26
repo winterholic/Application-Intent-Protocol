@@ -97,6 +97,23 @@ pub struct Budget {
     pub cursor: bool,
     pub nullable_cursor: bool,
     pub boolean_filter: bool,
+    /// opt-in 최대 window 입력 행 수. window 선언이 있으면 필수다.
+    pub window_rows: Option<i64>,
+    pub span: Span,
+}
+
+/// `window name = fn [field] [partition a, b] order c [asc|desc], .. [rows N preceding | rows unbounded preceding]`.
+/// 모든 작성 형식이 같은 구조로 모인다(문자열 형식은 같은 파서를 쓴다).
+#[derive(Debug, Clone)]
+pub struct WindowDecl {
+    pub name: String,
+    pub func: String,
+    pub field: Option<(String, Span)>,
+    pub partition: Vec<(String, Span)>,
+    /// (필드, 내림차순)
+    pub order: Vec<(String, bool, Span)>,
+    /// `None`은 프레임 절 없음, `Some(None)`은 unbounded preceding, `Some(Some(n))`은 n preceding.
+    pub frame: Option<Option<i64>>,
     pub span: Span,
 }
 
@@ -122,6 +139,7 @@ pub struct ExposeRead {
     pub ref_ids: Vec<(String, Span)>,
     pub report: Vec<(String, Span)>,
     pub report_sum: Option<(String, Span)>,
+    pub windows: Vec<WindowDecl>,
     pub relation_filter: Vec<(String, Span)>,
     pub relation_sort: Vec<(String, Span)>,
     pub filter: Vec<(String, String, Span)>,

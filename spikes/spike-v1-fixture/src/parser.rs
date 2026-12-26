@@ -49,6 +49,13 @@ pub fn parse_assignments_str(src: &str, span: Span) -> R<Vec<(String, Expr)>> {
     Ok(values)
 }
 
+pub fn parse_window_str(name: &str, src: &str, span: Span) -> R<WindowDecl> {
+    let mut p = Parser::from_str(src, span)?;
+    let w = p.window_body(name.to_string(), span)?;
+    p.expect_eof()?;
+    Ok(w)
+}
+
 pub fn parse_duration_str(src: &str, span: Span) -> R<u64> {
     let mut p = Parser::from_str(src, span)?;
     let t = p.next();
@@ -783,7 +790,7 @@ impl Parser {
             }
             let sp = self.span();
             let key = self.ident()?;
-            if key != "traverse" {
+            if key != "traverse" && key != "window" {
                 once(&mut eseen, &key, sp, "expose read")?;
             }
             match key.as_str() {
@@ -810,6 +817,11 @@ impl Parser {
                     }
                 },
                 "reportSum" => e.report_sum = Some((self.ident()?, sp)),
+                "window" => {
+                    let name = self.ident()?;
+                    self.expect_sym("=")?;
+                    e.windows.push(self.window_body(name, sp)?);
+                }
                 "relationFilter" | "relationSort" => loop {
                     let fsp = self.span();
                     let rel = self.ident()?;
@@ -864,6 +876,7 @@ impl Parser {
                             "cursor" => b.cursor = true,
                             "nullableCursor" => b.nullable_cursor = true,
                             "booleanFilter" => b.boolean_filter = true,
+                            "windowRows" => b.window_rows = Some(self.int()?),
                             o => return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("budget 안 알 수 없는 키 `{o}`"), sp)),
                         }
                     }
@@ -872,6 +885,59 @@ impl Parser {
                 o => return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("expose read 안 알 수 없는 항목 `{o}`"), sp)),
             }
         }
+    }
+
+    /// `fn [field] [partition a, b] order c [asc|desc], .. [rows N preceding | rows unbounded preceding]` (`=` 이후부터).
+    /// 문자열 형식(`.h.ts`/`.h.py`)도 같은 함수로 읽어 모든 작성 형식의 사실이 같다.
+    fn window_body(&mut self, name: String, span: Span) -> R<WindowDecl> {
+        let fsp = self.span();
+        let func = self.ident()?;
+        if !matches!(func.as_str(), "rowNumber" | "rank" | "denseRank" | "sum" | "avg") {
+            return Err(Diag::new("DEF.UNSUPPORTED", format!("window 함수 `{func}` 없음. rowNumber, rank, denseRank, sum, avg"), fsp));
+        }
+        let takes_field = matches!(func.as_str(), "sum" | "avg");
+        let field = if takes_field {
+            let fsp = self.span();
+            Some((self.ident()?, fsp))
+        } else {
+            None
+        };
+        let mut w = WindowDecl { name, func, field, partition: vec![], order: vec![], frame: None, span };
+        if self.is_kw("partition") {
+            self.next();
+            w.partition = self.ident_list()?;
+        }
+        if self.is_kw("order") {
+            self.next();
+            loop {
+                let osp = self.span();
+                let f = self.ident()?;
+                let desc = if self.is_kw("desc") {
+                    self.next();
+                    true
+                } else {
+                    if self.is_kw("asc") {
+                        self.next();
+                    }
+                    false
+                };
+                w.order.push((f, desc, osp));
+                if !self.eat_sym(",") {
+                    break;
+                }
+            }
+        }
+        if self.is_kw("rows") {
+            self.next();
+            w.frame = Some(if self.is_kw("unbounded") {
+                self.next();
+                None
+            } else {
+                Some(self.int()?)
+            });
+            self.expect_kw("preceding")?;
+        }
+        Ok(w)
     }
 
     /// `traverse <name> via <Child>.<field> { select ..; sort <f> [asc|desc]; limit <n> }` (via 이후부터).

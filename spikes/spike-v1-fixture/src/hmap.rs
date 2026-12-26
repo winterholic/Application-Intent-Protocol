@@ -2,7 +2,7 @@
 use crate::ast::*;
 use crate::diag::{Diag, Span};
 use crate::hlit::Lit;
-use crate::parser::{parse_assignments_str, parse_duration_str, parse_expr_str, parse_type_str};
+use crate::parser::{parse_assignments_str, parse_duration_str, parse_expr_str, parse_type_str, parse_window_str};
 use std::collections::BTreeSet;
 
 type R<T> = Result<T, Diag>;
@@ -176,7 +176,11 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
     }
     if let Some((rd, rds)) = get(o, "read") {
         let ro = obj(rd, rds, "read")?;
-        keys(ro, &["select", "refIds", "filter", "sort", "traverse", "budget", "report", "reportSum", "relationFilter", "relationSort"], "read")?;
+        keys(
+            ro,
+            &["select", "refIds", "filter", "sort", "traverse", "budget", "report", "reportSum", "window", "relationFilter", "relationSort"],
+            "read",
+        )?;
         let mut e = ExposeRead { span: rds, ..Default::default() };
         if let Some((x, xs)) = get(ro, "select") {
             e.select = strs(x, xs, "select")?;
@@ -192,6 +196,11 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
         }
         if let Some((x, xs)) = get(ro, "reportSum") {
             e.report_sum = Some((s(x, xs, "reportSum")?.to_string(), xs));
+        }
+        if let Some((x, xs)) = get(ro, "window") {
+            for (name, v, vs) in obj(x, xs, "window")? {
+                e.windows.push(parse_window_str(name, s(v, *vs, "window")?, inner(*vs))?);
+            }
         }
         if let Some((x, xs)) = get(ro, "relationFilter") {
             e.relation_filter = strs(x, xs, "relationFilter")?;
@@ -231,7 +240,7 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
         }
         if let Some((x, xs)) = get(ro, "budget") {
             let bo = obj(x, xs, "budget")?;
-            keys(bo, &["rows", "depth", "deadline", "cost", "offset", "cursor", "nullableCursor", "booleanFilter"], "budget")?;
+            keys(bo, &["rows", "depth", "deadline", "cost", "offset", "cursor", "nullableCursor", "booleanFilter", "windowRows"], "budget")?;
             let mut b = Budget { span: xs, ..Default::default() };
             if let Some((v, vs)) = get(bo, "rows") {
                 b.rows = Some(int(v, vs, "rows")?);
@@ -256,6 +265,9 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
             }
             if let Some((v, vs)) = get(bo, "booleanFilter") {
                 b.boolean_filter = boolean(v, vs, "booleanFilter")?;
+            }
+            if let Some((v, vs)) = get(bo, "windowRows") {
+                b.window_rows = Some(int(v, vs, "windowRows")?);
             }
             e.budget = Some(b);
         }

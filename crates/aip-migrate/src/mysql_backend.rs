@@ -267,6 +267,8 @@ impl RelationalBackend for MysqlBackend {
                         return Err(match code {
                             // ER_QUERY_TIMEOUT
                             3024 => Reject { code: "WIRE.DEADLINE_EXCEEDED", msg: format!("{}ms 안에 끝나지 않음", plan.deadline_ms) },
+                            // plan::window probes one row past `windowRows` with an invalid JSON cast (ER_INVALID_JSON_TEXT_IN_PARAM).
+                            3141 => reject("WIRE.WINDOW_INPUT_EXCEEDED", "window 입력 행이 선언한 windowRows 상한을 넘음"),
                             // truncated/invalid value, out of range, data too long
                             1292 | 1366 | 1264 | 1265 | 1406 => reject("WIRE.BAD_VALUE", "값 변환 실패"),
                             1146 | 1054 | 1412 => reject("WIRE.DEPLOYMENT_CHANGED", "배포 정의 또는 외부 업무 schema가 바뀜"),

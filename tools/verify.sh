@@ -179,6 +179,7 @@ node --test \
   porting/facereview/ui-overlay/tests/writeAdapter.test.ts \
   spikes/spike-v6-transport/client/aggregate.test.ts \
   spikes/spike-v6-transport/client/grouped-report.test.ts \
+  spikes/spike-v6-transport/client/window.test.ts \
   spikes/spike-v6-transport/client/job-cache.test.ts \
   spikes/spike-v6-transport/client/recovery.test.ts \
   spikes/spike-v6-transport/client/session.test.ts \
