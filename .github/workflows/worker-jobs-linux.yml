@@ -239,6 +239,8 @@ jobs:
           set -Eeuo pipefail
           export PATH="/usr/lib/postgresql/17/bin:$PATH"
           cargo test -p aip-execution --locked --no-fail-fast --lib blind_index
+          cargo test --manifest-path spikes/spike-v2-read/Cargo.toml --locked --target-dir target --test blind_filter
+          cargo test --manifest-path spikes/spike-v3-write/Cargo.toml --locked --target-dir target --test encrypted_blind_writer -- --test-threads=1
           cargo test -p aip-service --locked --no-fail-fast --test encryption_runtime_test
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test encryption_e2e --test encryption_gate -- --test-threads=1
           node --test --test-concurrency=1 product/tests/encryption-served.test.mjs

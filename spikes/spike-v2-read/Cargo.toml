@@ -27,6 +27,7 @@ default = []
 test-db = ["dep:aip-test-support"]
 
 [dev-dependencies]
+aip-crypto = { path = "../../crates/aip-crypto" }
 aip-test-support = { path = "../../crates/aip-test-support", features = ["strict-db"] }
 # 이 crate의 통합 시험이 test-db helper를 쓴다.
 spike-v2-read = { path = ".", features = ["test-db"] }
