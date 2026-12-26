@@ -144,10 +144,10 @@ class OperationStream(Generic[ChunkT, OutputT]):
                     _refusal(response, request_id, guard)
                 if response.status != 200 or media != "text/event-stream" or encoding != "identity":
                     raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid operation stream response", request_id)
-                terminal = False
+                terminal: Optional[dict] = None
                 for event, _event_id, payload in _frames(response, guard, request_id):
                     guard()
-                    if terminal:
+                    if terminal is not None:
                         raise AipError("CLIENT.PROTOCOL_ERROR", "operation stream frame after the terminal frame", request_id)
                     value = _parse_json(payload.decode("utf-8"), request_id)
                     if type(value) is not dict:
@@ -164,22 +164,25 @@ class OperationStream(Generic[ChunkT, OutputT]):
                         self._chunks = value["seq"]
                         yield checked
                     elif event == "done":
-                        if (value.get("ok") is not True or value.get("chunks") != self._chunks
+                        if (value.get("ok") is not True or type(value.get("chunks")) not in (int, float)
+                                or value["chunks"] != self._chunks
                                 or value.get("contractFingerprint") != fingerprint or "output" not in value):
                             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid operation stream terminal frame", request_id)
                         try:
-                            self._output = validate_operation_output(value["output"], descriptor["output"], wire)
+                            terminal = validate_operation_output(value["output"], descriptor["output"], wire)
                         except AipError as error:
                             raise AipError(error.code, "Operation stream output does not match the generated contract", request_id) from None
-                        terminal = True
                     elif event == "error" and value.get("ok") is False and isinstance(value.get("code"), str):
                         # The terminal failure keeps the server's own code; chunks already yielded do not make a result.
                         raise AipError(value["code"], None, request_id, value.get("retry") if isinstance(value.get("retry"), str) else None)
                     else:
                         raise AipError("CLIENT.PROTOCOL_ERROR", "Unknown operation stream frame", request_id)
                 guard()
-                if not terminal:
+                if terminal is None:
                     raise AipError("CLIENT.STREAM_TRUNCATED", "operation stream이 종료 프레임 없이 끝남", request_id)
+            # Publish only after framed EOF and response closure, never after a later failure or cancellation.
+            guard()
+            self._output = terminal
         except _Cancelled:
             return
         except (AttributeError, ValueError):
