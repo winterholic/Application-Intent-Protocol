@@ -41,6 +41,30 @@ function crc32(buffer) {
   for (const b of buffer) c = CRC[(c ^ b) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
+/** A zlib stream of stored (uncompressed) deflate blocks. zlib builds (Node's bundled fork, CPython's system zlib) pick different
+ * matches for the same input, so compressing would break the byte parity with the Python module; stored blocks are the same everywhere. */
+function zlibStored(data) {
+  const parts = [Buffer.from([0x78, 0x01])];
+  let offset = 0;
+  for (;;) {
+    const block = data.subarray(offset, offset + 65535);
+    offset += block.length;
+    const final = offset >= data.length;
+    const header = Buffer.alloc(5);
+    header[0] = final ? 1 : 0;
+    header.writeUInt16LE(block.length, 1);
+    header.writeUInt16LE(block.length ^ 0xffff, 3);
+    parts.push(header, block);
+    if (final) break;
+  }
+  let a = 1, b = 0;
+  for (const byte of data) { a = (a + byte) % 65521; b = (b + a) % 65521; }
+  const adler = Buffer.alloc(4);
+  adler.writeUInt32BE(((b << 16) | a) >>> 0);
+  parts.push(adler);
+  return Buffer.concat(parts);
+}
+
 function chunk(type, data) {
   const head = Buffer.alloc(4);
   head.writeUInt32BE(data.length);
@@ -141,7 +165,7 @@ export function encodePng(width, height, pixels, alpha) {
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) for (let c = 0; c < channels; c++) scan[y * (width * channels + 1) + 1 + x * channels + c] = pixels[(y * width + x) * 4 + c];
   }
-  return Buffer.concat([SIGNATURE, chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(scan, { level: 9 })), chunk("IEND", Buffer.alloc(0))]);
+  return Buffer.concat([SIGNATURE, chunk("IHDR", ihdr), chunk("IDAT", zlibStored(scan)), chunk("IEND", Buffer.alloc(0))]);
 }
 
 /** Box filter to fit `maxSide`. Integer arithmetic with round-half-up so the Python module yields identical bytes. */

@@ -40,6 +40,22 @@ _CONTROL = re.compile("[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]")
 _INTEGER = re.compile(r"^-?[0-9]{1,15}$")
 
 
+def _zlib_stored(data):
+    """A zlib stream of stored (uncompressed) deflate blocks. zlib builds (CPython's system zlib, Node's bundled fork) pick different
+    matches for the same input, so compressing would break the byte parity with the Node module; stored blocks are the same everywhere."""
+    out = bytearray(b"\x78\x01")
+    view = memoryview(data)
+    offset = 0
+    while True:
+        block = view[offset:offset + 65535]
+        offset += len(block)
+        final = offset >= len(view)
+        out += struct.pack("<BHH", 1 if final else 0, len(block), len(block) ^ 0xFFFF) + bytes(block)
+        if final:
+            break
+    return bytes(out) + struct.pack(">I", zlib.adler32(data) & 0xFFFFFFFF)
+
+
 def _chunk(kind, data):
     body = kind + data
     return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
@@ -159,7 +175,7 @@ def encode_png(width, height, pixels, alpha):
             at = (y * width + x) * 4
             scan += pixels[at:at + channels]
     ihdr = struct.pack(">IIBBBBB", width, height, 8, 6 if alpha else 2, 0, 0, 0)
-    return _SIGNATURE + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", zlib.compress(bytes(scan), 9)) + _chunk(b"IEND", b"")
+    return _SIGNATURE + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", _zlib_stored(bytes(scan))) + _chunk(b"IEND", b"")
 
 
 def resize(width, height, pixels, max_side):
