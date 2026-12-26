@@ -44,6 +44,8 @@ fn active_flaskbb_definition_accepts_selected_first_post_and_snapshot_guards() {
     let source = include_str!("../../../porting/flaskbb/app.aip");
     let loaded = load_str(source, Form::A).unwrap_or_else(|errors| panic!("active FlaskBB: {errors:?}"));
     assert_eq!(loaded.execution["resources"]["Topic"]["transitions"]["hide"]["isolation"], "serializable");
+    assert_eq!(loaded.execution["resources"]["Forum"]["fields"]["last_post"]["onDelete"], "SET NULL");
+    assert_eq!(loaded.execution["resources"]["PostOrder"]["fields"]["post"]["onDelete"], "CASCADE");
 }
 
 #[test]
