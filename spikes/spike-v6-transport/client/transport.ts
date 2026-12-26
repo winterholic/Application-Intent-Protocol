@@ -230,7 +230,10 @@ function validWriteResponse(res: any, wire?: IdWireKind, extensionWrite = false,
   };
   const metadata = wire === undefined || (res?.replayed === undefined || typeof res.replayed === "boolean") && (res?.recovered === undefined || typeof res.recovered === "boolean");
   if (!metadata) return false;
-  if (res?.ok === false) return typeof res.code === "string" && (wire === undefined || res.msg === undefined || typeof res.msg === "string");
+  // A malformed failure cannot settle a pending write. Accept future WIRE codes
+  // by documented syntax rather than requiring a closed registry.
+  if (res?.ok === false) return typeof res.code === "string" && /^WIRE\.[A-Z][A-Z0-9_]*$/.exec(res.code)?.[0] === res.code &&
+    (wire === undefined || res.msg === undefined || typeof res.msg === "string");
   if (res?.ok !== true || !Array.isArray(res.tags) || !res.tags.every((tag: unknown) => typeof tag === "string")) return false;
   if (extensionWrite) return res.output !== null && typeof res.output === "object" && !Array.isArray(res.output);
   const atomic = Array.isArray(request?.atomic);
