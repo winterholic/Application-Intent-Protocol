@@ -73,64 +73,64 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [x] **DATA-11 [P1] NULL cursor 페이지 [DONE]** — 정렬 방향 및 null first/last, 복합 keyset. **수용:** 중복·누락 없이 전체 페이지 순회.
 - [x] **DATA-12 [P1] 복합 검색 조건 [DONE]** — 안전한 AND/OR/NOT 및 관련 predicate, 필터 조합 한도. **수용:** 중첩·빈 조건·SQL injection·비용 우회 반례.
 - [x] **DATA-13 [P1] Full-text search [DONE]** — PoC와 제품 격차 조사, 언어·랭킹·색인·검색 권한을 제한 선언으로 제공. **수용:** PG tsvector 등 실제 검색 및 비인가 결과 제외.
-- [ ] **DATA-14 [P2] Window function [BLOCKED_DECISION]** — 순위/이동 평균/누적 합 등 반복 수요 우선; 무제한 SQL 노출 금지. **수용:** partition/order/frame 결과 및 비용 oracle.
+- [x] **DATA-14 [P2] Window function [DONE]** — 순위/이동 평균/누적 합 등 반복 수요 우선; 무제한 SQL 노출 금지. **수용:** partition/order/frame 결과 및 비용 oracle.
 - [x] **DATA-15 [P2] 복잡한 서브쿼리·CTE [DONE]** — 대표 업무에서 필요한 상관 조회와 중간 집합을 안전한 조합으로 제공할지 검토. **수용:** 최소 2개 실제 사례, 정책·budget 적용; 임의 SQL 허용을 전제하지 않음.
 - [x] **DATA-16 [P1] 산술·표현식 [DONE]** — 곱셈·나눗셈·복합 산식·시간 계산의 typed 표현력 검토. **수용:** 0 나누기·overflow·반올림·null·기존 산술 회귀.
 - [x] **DATA-17 [P1] 배열 타입 [DONE]** — typed list, 길이·원소 null·중첩 비용 계약; Json 우회 감소. **수용:** 5개 작성 형식, TS/Python, worker 왕복 및 악성 입력.
 - [x] **DATA-18 [P1] 구조화된 객체 타입 [DONE]** — nested record/optional·nullable 구별과 정형 검증. **수용:** 생성 SDK·서버·worker의 동일 검증, 추가/누락 필드 사례.
 - [x] **DATA-19 [P2] Float 및 큰 정수 [DONE]** — Float/NaN/Infinity와 int64 wire 필요성·Decimal 대안 비교. **수용:** 정밀도 손실·직렬화 테스트; 기존 Id/Int 계약 무단 변경 금지.
 - [x] **DATA-20 [P1] Bulk 작업 [DONE]** — bulk create/update/delete와 성공·원자성·부분 실패 모델 비교. **수용:** 한도, rollback, 중복 key, 항목별 결과 계약.
-- [ ] **DATA-21 [P1] 복합 upsert 및 uniqueness [BLOCKED_DECISION]** — 기존 create/transition으로 처리 가능한지 먼저 검증; conflict target·인가 계약. **수용:** 동시 요청, 타 테넌트 충돌, 중복 생성 방지.
-- [ ] **DATA-22 [P2] 조회 캐시 [BLOCKED_DECISION]** — SDK 캐시와 별개로 서버 캐시 필요성, invalidation·권한 scope·TTL. **수용:** 쓰기/권한 변경/배포 이후 stale 및 다른 actor 유출 방지.
+- [x] **DATA-21 [P1] 복합 upsert 및 uniqueness [DONE]** — 기존 create/transition으로 처리 가능한지 먼저 검증; conflict target·인가 계약. **수용:** 동시 요청, 타 테넌트 충돌, 중복 생성 방지.
+- [x] **DATA-22 [P2] 조회 캐시 [RESOLVED_BY_DESIGN]** — SDK 캐시와 별개로 서버 캐시 필요성, invalidation·권한 scope·TTL. **수용:** 쓰기/권한 변경/배포 이후 stale 및 다른 actor 유출 방지.
 - [x] **DATA-23 [P2] 검증·정규화 [DONE]** — 자주 쓰는 문자열·날짜·입력 변환/교차 필드 제약을 공통화. **수용:** 경계값과 정규화 결과의 compiler/runtime/SDK 정합.
 - [x] **DATA-24 [P2] 인덱스·쿼리 진단 [DONE]** — 기존 migration/index 지원 확인, explain 및 index 제안/관리. **수용:** 실행 계획·마이그레이션·식별자 충돌; 실제 DB 측정.
 
 ### SEC. 인증·인가·정책 (14개)
 
-- [ ] **SEC-01 [P0] 공개 count 가시성 [BLOCKED_DECISION]** — 현재 의도적 public count 계약과 row policy의 차이 검토; 명시 공개/호환 정책 대안. **수용:** 숨은 행 추론 및 caller filter 반례; 기존 공개 의미 변경 승인 필요.
-- [ ] **SEC-02 [P0] 테넌트 자동 격리 [IN_PROGRESS]** — 현재 명시적 predicate와 PoC를 대조; actor/tenant membership 및 활성 테넌트 모델 설계. **수용:** read/create/apply/bundle/compose/aggregate/job/extension/events 전 경로의 교차 tenant 공격 테스트.
+- [ ] **SEC-01 [P0] 공개 count 가시성 [IN_PROGRESS]** — 현재 의도적 public count 계약과 row policy의 차이 검토; 명시 공개/호환 정책 대안. **수용:** 숨은 행 추론 및 caller filter 반례; 기존 공개 의미 변경 승인 필요.
+- [x] **SEC-02 [P0] 테넌트 자동 격리 [DONE]** — 현재 명시적 predicate와 PoC를 대조; actor/tenant membership 및 활성 테넌트 모델 설계. **수용:** read/create/apply/bundle/compose/aggregate/job/extension/events 전 경로의 교차 tenant 공격 테스트.
 - [x] **SEC-03 [P1] 재사용 RBAC/ABAC [DONE]** — 역할/권한/조직 membership의 반복 정책을 단일 정의로 재사용. **수용:** 역할 폐기·권한 변경·동일 정책 다중 경로 검증.
 - [x] **SEC-04 [P0] 참조·위임 권한 [DONE]** — SEC-11/13 정본과 연결; literal/delegated ref, internal 전이 grant. **수용:** 권한 없는 FK 주입, 복사된 값, 관계 경로 및 race 회귀.
-- [ ] **SEC-05 [P0] 재인가 원자성 [IN_PROGRESS]** — SEC-12/14/15 정본과 연결; snapshot/lease/결과 반환 경계 대안. **수용:** 권한 변경·token revoke·deploy 변경 중 조회/효과 실DB 동시 시험.
+- [x] **SEC-05 [P0] 재인가 원자성 [DONE]** — SEC-12/14/15 정본과 연결; snapshot/lease/결과 반환 경계 대안. **수용:** 권한 변경·token revoke·deploy 변경 중 조회/효과 실DB 동시 시험.
 - [x] **SEC-06 [P1] API Key 및 기계 인증 [DONE]** — 기존 credential_auth와 IdP client credentials 지원 확인; key scope·rotation·revocation 필요성. **수용:** 키 유출 범위·만료·폐기·rate limit 및 기존 JWT 회귀.
-- [ ] **SEC-07 [P2] 관리자 대리·위임 접근 [IN_PROGRESS]** — PoC와 제품 차이, 제한된 delegation과 audit 모델. **수용:** actor/subject 구분·권한 상승 방지·만료 및 추적.
+- [x] **SEC-07 [P2] 관리자 대리·위임 접근 [DONE]** — PoC와 제품 차이, 제한된 delegation과 audit 모델. **수용:** actor/subject 구분·권한 상승 방지·만료 및 추적.
 - [x] **SEC-08 [P1] 외부 IdP 호환 [DONE]** — 실계정 OIDC/JWT·issuer/JWKS rotation·audience 및 세션 복구. **수용:** 실 provider 또는 명시 fixture 증거, 실패 닫힘; 자체 로그인 서버는 목표 아님.
-- [ ] **SEC-09 [P1] 저장 암호화 [IN_PROGRESS]** — 기존 aip-crypto/encryption 구현 재사용, 활성화 게이트와 key rotation 검증. **수용:** 암호화 필드 CRUD/검색/백업/재키/권한 및 실제 DB; 미지원 조합 명시.
-- [ ] **SEC-10 [P2] 비밀 관리 [IN_PROGRESS]** — env 외 secret provider/Vault/KMS 어댑터 검토. **수용:** worker 및 로그 비밀 노출 차단, rotation·provider 장애.
+- [x] **SEC-09 [P1] 저장 암호화 [DONE]** — 기존 aip-crypto/encryption 구현 재사용, 활성화 게이트와 key rotation 검증. **수용:** 암호화 필드 CRUD/검색/백업/재키/권한 및 실제 DB; 미지원 조합 명시.
+- [x] **SEC-10 [P2] 비밀 관리 [DONE]** — env 외 secret provider/Vault/KMS 어댑터 검토. **수용:** worker 및 로그 비밀 노출 차단, rotation·provider 장애.
 - [ ] **SEC-11 [P1] 감사 범위 [IN_PROGRESS]** — 전이·확장·job·보상·관리자·외부 효과의 audit 연결. **수용:** 민감 값 redaction, actor/trace/key, rollback 후 허위 기록 방지.
-- [ ] **SEC-12 [P2] Rate limit·quota 확장 [IN_PROGRESS]** — 기존 fixed window 기준, tenant/route/action·분산 정책. **수용:** 다중 instance·race·revoke, 비용 상한; DDoS는 proxy 책임.
+- [x] **SEC-12 [P2] Rate limit·quota 확장 [DONE]** — 기존 fixed window 기준, tenant/route/action·분산 정책. **수용:** 다중 instance·race·revoke, 비용 상한; DDoS는 proxy 책임.
 
 - [ ] **SEC-13 [P1] 본인 확인 및 계정 수명 (K01) [IN_PROGRESS]** — 기존 JWT/IdP, ariari PoC와 제품 경로를 대조하고 일회용 확인 코드·초대/계정 연결의 반복 구현을 검토한다. **수용:** 목적/주체/대상 바인딩, 만료·단일 소진·재전송·실패 시도 보존·계정 열거 방지 및 외부 발송의 효과 경계 검증; 자체 IdP 구현을 전제하지 않음.
-- [ ] **SEC-14 [P1] 동의 및 개인 데이터 수명 (K02) [IN_PROGRESS]** — 기존 CMS/ariari PoC와 제품 권한·Job·파일 경계를 대조해 동의 버전/철회, 본인 export/erase 및 retention을 검토한다. **수용:** 대리·tenant 접근 차단, export 파일 만료·erase 참조/감사 충돌·외부 저장소 부분 실패와 복구 검증; 법률 적합성 보장 주장 금지.
+- [x] **SEC-14 [P1] 동의 및 개인 데이터 수명 (K02) [DONE]** — 기존 CMS/ariari PoC와 제품 권한·Job·파일 경계를 대조해 동의 버전/철회, 본인 export/erase 및 retention을 검토한다. **수용:** 대리·tenant 접근 차단, export 파일 만료·erase 참조/감사 충돌·외부 저장소 부분 실패와 복구 검증; 법률 적합성 보장 주장 금지.
 
 ### EXEC. 관리형 확장·업무 표현력 (12개)
 
-- [ ] **EXEC-01 [P1] 확장 ABI 안정화 [IN_PROGRESS]** — Node/TS/Python 공식 ABI, 입력·출력·capability·오류·version 및 호환 계약. **수용:** 동일 fixture 양 언어 실행, 구버전 호환 및 부정 호출 검증.
+- [x] **EXEC-01 [P1] 확장 ABI 안정화 [DONE]** — Node/TS/Python 공식 ABI, 입력·출력·capability·오류·version 및 호환 계약. **수용:** 동일 fixture 양 언어 실행, 구버전 호환 및 부정 호출 검증.
 - [x] **EXEC-02 [P1] 확장 타입 계약 [DONE]** — DATA-17/18과 연결; 배열/객체/union 필요성 및 SDK 생성. **수용:** Json 임의 검증 반복 감소, 서버와 worker 오류 경계 동일.
-- [ ] **EXEC-03 [P1] 확장 접근 능력 [IN_PROGRESS]** — ctx.data.read/aggregate/create/apply 및 각 adapter 차이, pagination/stream 필요성. **수용:** 공개와 internal grant 및 actor 정책 보존, 트랜잭션 중 실패 rollback.
+- [x] **EXEC-03 [P1] 확장 접근 능력 [DONE]** — ctx.data.read/aggregate/create/apply 및 각 adapter 차이, pagination/stream 필요성. **수용:** 공개와 internal grant 및 actor 정책 보존, 트랜잭션 중 실패 rollback.
 - [x] **EXEC-04 [P1] 중간 결과 조합 [DONE]** — bundle/compose의 typed refs와 조건부 단계 결과 전달 확대. **수용:** 선행 결과 타입/소유권·미실행/rollback·멱등성 검사.
 - [x] **EXEC-05 [P1] 조건 분기·반복 [DONE]** — 자주 반복되는 조건/ bounded iteration을 L2/L3로 처리할지 비교. **수용:** 정원/승인/재고 사례에서 코드 감소, 비용 상한 및 무한 실행 방지.
 - [x] **EXEC-06 [P1] 업무 규칙 재사용 [DONE]** — predicate/check/invariant/state machine의 재사용성과 cross-resource rule 검토. **수용:** 같은 규칙을 읽기/쓰기/job 경로에 복붙하지 않고 검증.
 - [x] **EXEC-07 [P2] 트랜잭션 세부 제어 [DONE]** — savepoint/전파/격리 수준 필요성과 단일 원자성 원칙 비교. **수용:** 동시성 및 부분 실패 oracle; 위험한 임의 tx 접근 금지.
-- [ ] **EXEC-08 [P1] 업무 오류 계약 [IN_PROGRESS]** — ctx.reject가 read/write/job에서 일관되게 동작하는 범위 확인 및 개선. **수용:** 업무 거절/worker 오류/인프라 오류 구분, 내부 정보 비노출.
+- [x] **EXEC-08 [P1] 업무 오류 계약 [DONE]** — ctx.reject가 read/write/job에서 일관되게 동작하는 범위 확인 및 개선. **수용:** 업무 거절/worker 오류/인프라 오류 구분, 내부 정보 비노출.
 - [x] **EXEC-09 [P2] 재사용 확장 모듈 [DONE]** — 버전 고정·의존성·허용 capability·패키지 무결성. **수용:** 두 앱에서 같은 모듈 재사용, 권한 확대·dependency 오류 검출.
 - [x] **EXEC-10 [P2] Middleware/Interceptor 대안 [DONE]** — 인증·로깅·변환·검증 등 반복 요구를 제한된 lifecycle hook으로 해결할지 검토. **수용:** hook이 정책/멱등/감사를 우회하지 않으며 실패 경계 명확.
-- [ ] **EXEC-11 [P1] 확장 실행 리소스 [IN_PROGRESS]** — RUN-09/12/13과 연결; deadline/cancel/IPC/cgroup/Seatbelt/pool 회수. **수용:** 장애 주입 시 orphan/connection/slot leak 및 committed outcome 손실 없음.
-- [ ] **EXEC-12 [P2] 특수 알고리즘 escape hatch [IN_PROGRESS]** — 이미지/추천/ML/수치 계산용 라이브러리와 sandbox 자원 요구 검토. **수용:** 대표 패키지 실행 및 비용/파일/네트워크 권한 검증; 무제한 호스트 접근 금지.
+- [x] **EXEC-11 [P1] 확장 실행 리소스 [DONE]** — RUN-09/12/13과 연결; deadline/cancel/IPC/cgroup/Seatbelt/pool 회수. **수용:** 장애 주입 시 orphan/connection/slot leak 및 committed outcome 손실 없음.
+- [x] **EXEC-12 [P2] 특수 알고리즘 escape hatch [DONE]** — 이미지/추천/ML/수치 계산용 라이브러리와 sandbox 자원 요구 검토. **수용:** 대표 패키지 실행 및 비용/파일/네트워크 권한 검증; 무제한 호스트 접근 금지.
 
 ### JOB. 비동기·Workflow·이벤트 (12개)
 
 - [x] **JOB-01 [P0] 중첩 Job 복구 [DONE]** — RUN-10/11 최신 journal/retryable marker 및 lease 작업 재사용. **수용:** fresh launch 실패, pending 재개, key mismatch, COMMIT ACK 유실 실DB 회귀.
 - [x] **JOB-02 [P1] Job DAG 의존성 [DONE]** — 순차/분기/조인 및 cycle 검출, typed 결과 전달. **수용:** 의존 실패/취소/재시작/중복 enqueue 테스트.
 - [x] **JOB-03 [P1] Fan-out/Fan-in [DONE]** — bounded parallel execution 및 부분 실패 정책. **수용:** 동시성 한도·결과 순서/취소·중복 실행 방지.
-- [ ] **JOB-04 [P1] 장기 지속 Workflow [IN_PROGRESS]** — worker를 유지하지 않는 단계별 durable 상태, sleep/wait/signal. **수용:** 수일 승인/결제 모사, 재배포/재시작 후 재개; 기존 1h job 경계 보존.
+- [x] **JOB-04 [P1] 장기 지속 Workflow [DONE]** — worker를 유지하지 않는 단계별 durable 상태, sleep/wait/signal. **수용:** 수일 승인/결제 모사, 재배포/재시작 후 재개; 기존 1h job 경계 보존.
 - [x] **JOB-05 [P1] 승인·반려 패턴 [DONE]** — 다단계 승인, quorum, 기한, 사람 입력의 표준화 검토. **수용:** 권한 없는 승인, 중복 승인, 반려/만료/재개 회귀.
 - [x] **JOB-06 [P1] Saga·보상 [DONE]** — 확장 직접 구현을 비교하여 재사용 가능한 보상 계약 도출. **수용:** 결제 실패/재고 복구/중복 보상/보상 실패를 안전하게 복구.
-- [ ] **JOB-07 [P0] 외부 효과 대사 [IN_PROGRESS]** — RUN-10/11 연결; provider idempotency key/status/reconciliation 및 unknown 분리. **수용:** 전송 전후 disconnect/ACK 유실; 불명 mutation 자동 재전송 금지.
+- [x] **JOB-07 [P0] 외부 효과 대사 [DONE]** — RUN-10/11 연결; provider idempotency key/status/reconciliation 및 unknown 분리. **수용:** 전송 전후 disconnect/ACK 유실; 불명 mutation 자동 재전송 금지.
 - [x] **JOB-08 [P1] Retry·DLQ 운영 [DONE]** — 현재 retry/backoff/jobs list/retry 및 outbox poison 경계 검증. **수용:** 독립 topic 진행, 실패 재처리/격리, unknown 효과 보호.
 - [x] **JOB-09 [P2] 스케줄 고도화 [DONE]** — cron/timezone/DST/misfire/긴 지연·중복 방지 정책. **수용:** 다중 instance 및 재시작·시계 변화.
 - [x] **JOB-10 [P1] 이벤트 전달 계약 [DONE]** — outbox/event/message handler의 순서·at-least-once·consumer dedupe·retention. **수용:** 중복/순서 역전/poison/재연결 시험; exactly-once 과장 금지.
-- [ ] **JOB-11 [P2] Kafka/RabbitMQ 정식 경로 [IN_PROGRESS]** — 기존 external-brokers feature 재사용·패키징·인증·운영 검증. **수용:** 실 broker 및 restart/redelivery/DLQ, 지원 범위 승인 전 표기 구분.
+- [x] **JOB-11 [P2] Kafka/RabbitMQ 정식 경로 [DONE]** — 기존 external-brokers feature 재사용·패키징·인증·운영 검증. **수용:** 실 broker 및 restart/redelivery/DLQ, 지원 범위 승인 전 표기 구분.
 - [ ] **JOB-12 [P2] 분산 Job 운영 [IN_PROGRESS]** — priority/queue routing/worker pool/tenant fairness 및 수평 확장. **수용:** 다중 worker lease 경쟁/고장/자원 고갈 및 지표.
 
 ### HTTP. HTTP·외부 연동 (12개)
@@ -140,24 +140,24 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [x] **HTTP-03 [P1] Multipart·binary 처리 [DONE]** — 관리형 파일 API 재사용, form metadata/streaming binary 안전한 매핑. **수용:** 크기·MIME·중단·quota·임시 파일 회수.
 - [x] **HTTP-04 [P1] Outbound streaming [DONE]** — 관리형 HTTP의 JSON 1MiB 제한과 별도 stream capability 검토. **수용:** chunk backpressure, timeout/cancel, SSRF/allowlist 및 quota.
 - [x] **HTTP-05 [P1] Streaming operation [DONE]** — LLM token/점진 응답의 입력·출력·종료·오류 계약. **수용:** 중간 취소·권한 폐기·연결 종료·buffer 제한 및 TS/Python SDK.
-- [ ] **HTTP-06 [P1] 사용자 OAuth authorization code [IN_PROGRESS]** — client credentials와 구별; callback/state/PKCE/token refresh/revoke 및 비밀 저장. **수용:** 사용자별 동시 연동·CSRF·만료·provider 장애.
+- [x] **HTTP-06 [P1] 사용자 OAuth authorization code [DONE]** — client credentials와 구별; callback/state/PKCE/token refresh/revoke 및 비밀 저장. **수용:** 사용자별 동시 연동·CSRF·만료·provider 장애.
 - [x] **HTTP-07 [P2] OpenAPI 호환 [DONE]** — AIP 정본에서 외부 adapter의 스키마·오류 명세 생성. **수용:** 생성 문서와 실제 호출 일치; 별도 계약 중복 금지.
 - [x] **HTTP-08 [P2] gRPC/외부 protocol [DONE]** — 실제 필요 사례를 먼저 확인; protocol adapter/기존 gateway 대안. **수용:** 필요시 typed request/stream/auth/budget parity; 불필요하면 근거로 종료.
-- [ ] **HTTP-09 [P1] 결제 연동 모듈 [IN_PROGRESS]** — provider별 결제 요청·서명 webhook·대사·환불 경계 표준화. **수용:** 중복 결제 방지 및 timeout/unknown/환불 장애 시나리오.
+- [x] **HTTP-09 [P1] 결제 연동 모듈 [DONE]** — provider별 결제 요청·서명 webhook·대사·환불 경계 표준화. **수용:** 중복 결제 방지 및 timeout/unknown/환불 장애 시나리오.
 - [x] **HTTP-10 [P2] 메일·SMS·Push 모듈 [DONE]** — named integration 기반 template/provider adapter와 retry. **수용:** 수신자 권한·중복 발송·provider 장애·비밀 보호.
-- [ ] **HTTP-11 [P1] 외부 HTTP 안전성 [IN_PROGRESS]** — 기존 circuit breaker/timeout/SSRF/redirect/response limit 검증 및 필요한 개선. **수용:** DNS 변경·redirect·악성 응답·rate limit·장애 시 journal 일관성.
-- [ ] **HTTP-12 [P2] Webhook 호환·운영 [IN_PROGRESS]** — 기존 서명 검증/발송/구독 관리 기능의 provider 차이와 관측. **수용:** replay·rotation·signature mismatch·중복 전달 및 subscription 폐기.
+- [x] **HTTP-11 [P1] 외부 HTTP 안전성 [DONE]** — 기존 circuit breaker/timeout/SSRF/redirect/response limit 검증 및 필요한 개선. **수용:** DNS 변경·redirect·악성 응답·rate limit·장애 시 journal 일관성.
+- [x] **HTTP-12 [P2] Webhook 호환·운영 [DONE]** — 기존 서명 검증/발송/구독 관리 기능의 provider 차이와 관측. **수용:** replay·rotation·signature mismatch·중복 전달 및 subscription 폐기.
 
 ### RT. 실시간·파일·AI·인프라 (14개)
 
 - [x] **RT-01 [P1] 실시간 조회 SDK [DONE]** — 기존 snapshot/changed SSE/WS를 TS/Python 계약에 연결. **수용:** 필터/정렬/권한/취소/재연결 및 배포 변경 테스트.
-- [ ] **RT-02 [P1] 재연결·resume [IN_PROGRESS]** — event cursor와 조회 snapshot을 구분, backoff·만료 cursor 복구. **수용:** disconnect/중복/보존 만료/권한 폐기 후 상태 일치.
+- [x] **RT-02 [P1] 재연결·resume [DONE]** — event cursor와 조회 snapshot을 구분, backoff·만료 cursor 복구. **수용:** disconnect/중복/보존 만료/권한 폐기 후 상태 일치.
 - [x] **RT-03 [P1] 그룹·테넌트 채널 [DONE]** — owner stream에서 조직/채팅방 broadcast·구독 ACL로 확장 검토. **수용:** 교차 조직 유출 금지, membership revoke 및 다중 인스턴스 전달.
 - [x] **RT-04 [P2] 양방향 실시간 동작 [DONE]** — 메시지 send/receive·presence/typing 등 공통 계약. **수용:** 인증·backpressure·slow consumer·재연결·rate limit.
-- [ ] **RT-05 [P2] 파일 검증 [IN_PROGRESS]** — MIME sniffing·크기·metadata·검역/스캔 adapter. **수용:** 위조 확장자·경로 순회·압축 폭탄 제한 및 권한.
-- [ ] **RT-06 [P2] 이미지·문서 변환 [IN_PROGRESS]** — 반복적인 thumbnail/문서 변환을 관리형 job/모듈로 제공할지 검토. **수용:** 실제 fixture 변환 및 sandbox·CPU/메모리·파일 제한.
+- [x] **RT-05 [P2] 파일 검증 [DONE]** — MIME sniffing·크기·metadata·검역/스캔 adapter. **수용:** 위조 확장자·경로 순회·압축 폭탄 제한 및 권한.
+- [x] **RT-06 [P2] 이미지·문서 변환 [DONE]** — 반복적인 thumbnail/문서 변환을 관리형 job/모듈로 제공할지 검토. **수용:** 실제 fixture 변환 및 sandbox·CPU/메모리·파일 제한.
 - [x] **RT-07 [P2] CSV/Excel import/export [DONE]** — streaming parsing, typed validation, bulk 처리·오류 보고. **수용:** 대량 파일, 잘못된 행, formula injection 및 원자성/부분 실패 계약.
-- [ ] **RT-08 [P1] S3/GCS 운영 지원 [IN_PROGRESS]** — MinIO 검증과 실제 AWS/GCS IAM/CORS/multipart/권한 차이 분리. **수용:** 실 provider 증거, 만료/실패/중단 처리; 계정 없으면 검증 대기.
+- [ ] **RT-08 [P1] S3/GCS 운영 지원 [BLOCKED_ENV]** — MinIO 검증과 실제 AWS/GCS IAM/CORS/multipart/권한 차이 분리. **수용:** 실 provider 증거, 만료/실패/중단 처리; 계정 없으면 검증 대기.
 - [x] **RT-09 [P1] 객체 quota·대사 [DONE]** — 기존 reservation ledger와 미계상 객체/늦은 PUT 경계 보완. **수용:** 동시 업로드·만료·직접 쓰기·slow transfer; hard quota 주장 금지.
 - [x] **RT-10 [P1] RAG 정식 사용 경계 [DONE]** — 기존 RAG 엔진/pg store/provider/SDK 재사용; 권한·tenant·문서 갱신. **수용:** 검색 결과 oracle, 삭제 후 stale 방지, provider 실패 및 비용.
 - [x] **RT-11 [P2] AI 모델 호출 공통화 [DONE]** — named model provider, typed output, usage budget, HTTP-04/05 연계. **수용:** 취소·token 사용량·오류 및 비밀/데이터 범위.
@@ -167,28 +167,28 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 
 ### OPS. 배포·운영·호환성 (12개)
 
-- [ ] **OPS-01 [P0] 계약 버전 공존 [IN_PROGRESS]** — fingerprint 정확성 유지하며 additive compatibility/multi-contract routing 대안. **수용:** 구 SDK+신 서버, 신 SDK+구 서버, breaking 변경 거부; policy downgrade 방지.
+- [x] **OPS-01 [P0] 계약 버전 공존 [DONE]** — fingerprint 정확성 유지하며 additive compatibility/multi-contract routing 대안. **수용:** 구 SDK+신 서버, 신 SDK+구 서버, breaking 변경 거부; policy downgrade 방지.
 - [x] **OPS-02 [P1] 문법·IR·ABI 호환 [DONE]** — 기존 5 작성 형식·normalized facts/digest/version 정책. **수용:** 이전 fixture 재컴파일, 동일 의미 fingerprint, breaking 진단.
 - [x] **OPS-03 [P1] 무중단 migration [DONE]** — expand/backfill/contract, lock budget, chunk progress와 concurrent writes. **수용:** 실DB 대량 fixture, 중단/재시작/호환 기간 및 무손실.
 - [x] **OPS-04 [P1] Rollback 및 복구 [DONE]** — 자동 역방향이 안전한 변경과 불가 변경, backup/restore 전략 구분. **수용:** 실DB 업그레이드·복원 drill, 데이터 손실·irreversible 경고.
 - [x] **OPS-05 [P1] 기존 DB 채택 [DONE]** — 공유 PK/UUID/외부 schema/제약/권한/인덱스 및 MySQL 기존 경로 재사용. **수용:** 원본 데이터 보존·drift/fence·충돌 탐지, 승인 없는 DDL 금지.
-- [ ] **OPS-06 [P1] TS/Python SDK 기능 동등성 [IN_PROGRESS]** — SDK-01/03과 연결; read/aggregate/create/bundle/compose/jobs/files/events/stream 지원표. **수용:** 동일 fixture·오류·응답·pending recovery 양 언어 parity.
+- [x] **OPS-06 [P1] TS/Python SDK 기능 동등성 [DONE]** — SDK-01/03과 연결; read/aggregate/create/bundle/compose/jobs/files/events/stream 지원표. **수용:** 동일 fixture·오류·응답·pending recovery 양 언어 parity.
 - [x] **OPS-07 [P1] 관측·진단 [DONE]** — 기존 metrics/OTLP/audit/trace 확장, 외부 효과/worker/job correlation. **수용:** 실 trace 연결, cardinality/PII 제한, 장애 원인 추적.
 - [x] **OPS-08 [P2] 운영 대시보드 및 SLO [DONE]** — 기존 지표 활용, 표준 대시보드/알림 샘플·runbook. **수용:** latency/error/queue/pool 등 재현 가능한 측정, 외부 도구 재사용.
 - [ ] **OPS-09 [P1] 장시간 부하·회복력 [IN_PROGRESS]** — 대표 혼합 workload와 동시성, 메모리·pool·worker·DB 부하, soak/fault injection. **수용:** 기준 대비 p50/p95/p99·throughput·자원·누수 결과; 목표는 측정 후 결정.
 - [ ] **OPS-10 [P2] 배포·플랫폼 [IN_PROGRESS]** — Linux/macOS 아키텍처/패키지/컨테이너 설치 검증, Windows 수요 검토. **수용:** fresh install, upgrade, sandbox·dependency matrix; 지원 정책 분리.
-- [ ] **OPS-11 [P2] 설정·Feature Flag [IN_PROGRESS]** — 환경별 설정 검증·안전한 변경·feature rollout 요구. **수용:** 비밀 분리, 잘못된 설정 fail-closed, 정책 우회 없음.
+- [x] **OPS-11 [P2] 설정·Feature Flag [DONE]** — 환경별 설정 검증·안전한 변경·feature rollout 요구. **수용:** 비밀 분리, 잘못된 설정 fail-closed, 정책 우회 없음.
 - [ ] **OPS-12 [P1] 운영 문서 및 지원 게이트 [IN_PROGRESS]** — 공식 support matrix와 실제 artifact/CI SHA 일치, release blocked 유지. **수용:** 기능별 제품 실행 증거, 지원/조건부/제외 구분; 출시 실행 금지.
 
 ### DX. AI Native 개발 경험 (8개)
 
-- [ ] **DX-01 [P1] 전체 기능 카탈로그 [IN_PROGRESS]** — 오늘 추가된 service catalog와 /capabilities를 재사용; read/apply/create/aggregate/compose/operation 공개 범위. **수용:** internal/권한 민감 metadata 누출 없이 SDK·계약과 일치.
-- [ ] **DX-02 [P1] 머신 판독 가능한 계약 [IN_PROGRESS]** — 타입/제약/효과/실행 수명/budget/권한 실패/호환성의 정본 생성. **수용:** CLI/HTTP/TS/Python 간 semantic parity.
+- [x] **DX-01 [P1] 전체 기능 카탈로그 [DONE]** — 오늘 추가된 service catalog와 /capabilities를 재사용; read/apply/create/aggregate/compose/operation 공개 범위. **수용:** internal/권한 민감 metadata 누출 없이 SDK·계약과 일치.
+- [x] **DX-02 [P1] 머신 판독 가능한 계약 [DONE]** — 타입/제약/효과/실행 수명/budget/권한 실패/호환성의 정본 생성. **수용:** CLI/HTTP/TS/Python 간 semantic parity.
 - [x] **DX-03 [P1] 실행 설명 [DONE]** — 기존 explain-read에 aggregate/write/compose/job 설명을 단계적으로 확장. **수용:** 정적 설명과 실제 실행 분리, 비밀/SQL parameter 미노출.
 - [x] **DX-04 [P1] 변경 영향 분석 [DONE]** — 기존 diff resourceDetails에 SDK/DDL/호환·정책 영향 평가 연계. **수용:** additive/breaking/unknown 구분, 실제 migration 계획과 비교.
 - [x] **DX-05 [P1] 실행 전 검증 [DONE]** — 필수 validation과 선택적 dev advice를 유지하며 예상 비용·실패 원인 설명. **수용:** 필수 보안 검사를 끌 수 없고, 실행 여부·실제 비용과 추정치 구분.
 - [x] **DX-06 [P2] 반복 확장 탐지 [DONE]** — 실제 앱의 JS/Python 확장 중 L1~3으로 대체 가능한 패턴 식별. **수용:** 최소 2개 앱의 실제 코드 비교, 오탐 및 중복 감소 측정.
-- [ ] **DX-07 [P2] AI 작성·수정 루프 [IN_PROGRESS]** — 정의→check/gen→호출→diagnostics→수정의 작은 피드백 사이클. **수용:** 동일 과제를 여러 에이전트로 실행하고 성공/수정 횟수/토큰 측정.
+- [x] **DX-07 [P2] AI 작성·수정 루프 [DONE]** — 정의→check/gen→호출→diagnostics→수정의 작은 피드백 사이클. **수용:** 동일 과제를 여러 에이전트로 실행하고 성공/수정 횟수/토큰 측정.
 - [ ] **DX-08 [P2] 시작 템플릿·문서 [IN_PROGRESS]** — 실행 가능한 소형 예제와 기능별 cookbook/공식 SDK 계약 연결. **수용:** fresh checkout에서 사람이 및 AI가 예제 실행, stale 예제 탐지.
 
 ### APP. 실서비스 동등성·생산성 검증 (11개)
@@ -200,7 +200,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [x] **APP-05 [P1] Stock-gosu 유형 [DONE]** — 주기 수집/시계열·계산 집계/검색/대량 조회. **수용:** 실제 DB 집계 oracle, Job 재시도·중복 수집·비용.
 - [x] **APP-06 [P1] 따까리 유형 [DONE]** — AI streaming/지속 job/RAG/세션/파일/외부 API. **수용:** 장애·취소·재개·장기 상태·비밀 접근 검증.
 - [x] **APP-07 [P1] 실시간 채팅 [DONE]** — 방 권한/메시지/broadcast/presence/reconnect. **수용:** 다중 인스턴스·순서·중복·느린 소비자·권한 폐기.
-- [ ] **APP-08 [P2] SQL 없는 업무 [IN_PROGRESS]** — 이미지/CSV/문서 처리·외부 호출 및 결과 전달. **수용:** 업무 resource가 없어도 관리형 계약 및 비용·권한 유지.
+- [x] **APP-08 [P2] SQL 없는 업무 [DONE]** — 이미지/CSV/문서 처리·외부 호출 및 결과 전달. **수용:** 업무 resource가 없어도 관리형 계약 및 비용·권한 유지.
 - [x] **APP-09 [P1] 생산성 측정 [DONE]** — 동일 시나리오의 일반 프레임워크 대비 L1/L2/L3/L4/불가 분류 및 코드량 비교. **수용:** 업무 단위 분모 고정, backend glue/정의/확장/중복 DTO 및 별도 서버 요구를 각각 집계.
 - [ ] **APP-10 [P1] 통합 회귀·독립 리뷰 [IN_PROGRESS]** — 기존 6 시나리오와 신규 사례를 고정 fixture로 유지, 다른 에이전트 교차 검토. **수용:** 실행 SHA/명령/결과/환경/한계, 부정 테스트 및 기존 지원 기능 회귀.
 - [x] **APP-11 [P1] 최종 포괄성 판정 [DONE]** — 모든 체크 항목의 구현/검증/설계 제외와 기존 105개 ID 연결. **수용:** 미검증·미지원·별도 서버 필요 항목 공개, 정식 출시 승인과 분리.
@@ -1742,3 +1742,47 @@ Original fixed business-unit denominator, same scenario conventional framework c
 [Actual managed and common broker notification evidence](http10-notification-managed-acceptance-2026-12-26-dot.md): two successful hosted worker runs each notification3/3 within provider_modules5/5, actual Node/Python representative named notification and local Mailpit capture, shared broker22/22 separate secret protection. Existing literal bounded criteria verified; external delivery, real provider credentials, provider-specific certification and current whole runtime remain separate. No external send, contract, support or release change.
 
 **82/126 DONE (65.08%), 40 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+
+### 2026-12-27 backlog acceptance reconciliation against 2026-12-26/27 evidence (31 DONE, 1 RESOLVED_BY_DESIGN, 1 BLOCKED_ENV)
+
+[Ledger reconcile](ledger-reconcile-2026-12-27-claude.md) re-read the verbatim 수용 sentence of all 44 non-DONE rows and closed a row only when each clause has a test present on main and a Linux CI run that executed it with success (`gh run view <id> --json conclusion,headSha`, step-level results where a workflow's overall conclusion is failure for an unrelated step). `Verify` (verify.yml) has no green run at any SHA, so no row is closed on it. Decision files dated 2026-12-26 are treated as founder decisions (the founder authorized Claude to decide contracts that day). No product, support or release decision change; limits that stay (MySQL encryption/privacy unsupported, external brokers and cloud object storage unsupported in SUPPORT.md, no real provider or cloud account) are written in the per-row residuals of the reconcile file.
+
+| Row | New status | Decisive proof (CI run, short SHA) |
+|---|---|---|
+| DATA-14 | DONE | window oracle on PostgreSQL (`focused-recovery` 51999103343, 3ba22bab) and MySQL (`database-contracts` 52014651136, ee72ad44) |
+| DATA-21 | DONE | atomic, authorized, tenant-safe upsert on PostgreSQL (51999103343) and MySQL `mysql_upsert_http` (52014651136) |
+| DATA-22 | RESOLVED_BY_DESIGN | [decision](../decisions/DATA-22-server-query-cache-2026-12-26-claude.md): no server cache; `the_server_keeps_no_result_cache` and `cache_declarations_are_refused_instead_of_ignored` green in 51999103343 |
+| SEC-02 | DONE | `tenancy_http` (jobs, files, events), `mysql_tenancy_http` 5, `rate_limit` 10 in `worker-jobs-linux` 52015454136 (41f793c0, success) and 52014651136 |
+| SEC-05 | DONE | `principal_lease`, tenancy and MySQL lease tests in 52015454136 and 52014651136 |
+| SEC-07 | DONE | `delegation*` suites in 52015454136 |
+| SEC-09 | DONE | served-path suite (real binary, TypeScript SDK, rekey, pg_dump/pg_restore, Vault key source) in 52015454136 |
+| SEC-10 | DONE | real Vault dev server `secrets_vault` 4 in 52015454136 |
+| SEC-12 | DONE | `rate_limit` 10 (separate connections, atomic multi-scope, weighted spend), `mysql_rate_http` 3 in 52015454136 and 52014651136 |
+| SEC-14 | DONE | `privacy_http` 11 including export expiry, erase and live MinIO object erase in 52015454136 |
+| EXEC-01 | DONE | `extension_abi` and `mysql_extension_abi` in 52015454136 and 52003253352 |
+| EXEC-03 | DONE | `exec03_extension_access` in 52015454136 and 52003253352 |
+| EXEC-08 | DONE | `exec08_error_classes`, `mysql_exec_contracts` in 52015454136 |
+| EXEC-11 | DONE | `job_resource_faults` under enforced cgroup v2 (`Extension execution resources` 52003253352, d1cca428) |
+| EXEC-12 | DONE | real numpy / simple-statistics packages in `job_package_isolation` and `job_convert_module` (52003253352, 52015454136) |
+| JOB-04 | DONE | `workflow_signals` 3, `workflow_jobs` 6, `mysql_workflow_e2e` in 52015454136 |
+| JOB-07 | DONE | `job_effect_faults`, `job_effects_cli`, `mysql_effects_cli` in 52015454136 and 52014651136 |
+| JOB-11 | DONE | real Kafka/RabbitMQ containers: restart, redelivery, DLQ, TLS, SASL (`external-brokers` 51920212794, 51933007992); stays excluded in SUPPORT.md |
+| HTTP-06 | DONE | real Keycloak 26 and `user_oauth` (`user-oauth` 52011873569, 52003260537), `mysql_user_oauth_jobs` |
+| HTTP-09 | DONE | `payment_module_checkout_callback_refund_and_unknown_outcome_node` and `_python` (one provider session per order, forged callback refused, refund authorization and pending refund, stalled checkout becomes `WIRE.EFFECT_UNKNOWN`, operator settle and redrive create no second session) in 52015454136; synthetic provider only, no real adapter |
+| HTTP-11 | DONE | `integrations` 2, `integrations_dns_refresh` 6, `egress_limit` 5, redirect and slow-drip tests in 52015454136 |
+| HTTP-12 | DONE | `webhook_rotation`, `webhook_lifecycle`, `mysql_webhooks` 2 in 52015454136 |
+| RT-02 | DONE | `event_resume` with TypeScript and Python SDKs in 52015454136 |
+| RT-05 | DONE | `file_policy`, `file_scan` with real ClamAV, `mysql_file_scan` in 52015454136 |
+| RT-06 | DONE | `job_convert_module` (libjpeg/libwebp/PDF, hostile inputs) in 52015454136 and 52003253352 |
+| OPS-01 | DONE | `rollout_http`, compat-routing and coexistence tests, PostgreSQL 17 and MySQL 8.4 (`ops-gaps` 52014163319, 376c0777, job-level success) |
+| OPS-06 | DONE | sdk-parity 45 pass (52014163319), `public-declarations-parity` (`sdk-semantic` 52012730740) |
+| OPS-11 | DONE | configuration fail-closed and secret separation on PostgreSQL and MySQL (52014651136, 52014163319) |
+| DX-01 | DONE | `public-declarations-parity` in 52012730740 and 51999460370 |
+| DX-02 | DONE | same four-surface parity run (CLI, HTTP, TypeScript, Python) |
+| DX-07 | DONE | 12 recorded author-loop runs with metered tokens, harness green in 52012730740 |
+| APP-08 | DONE | resource-free managed contract: SQL-free job, cost and grant cleanup across retry in 52015454136 |
+| RT-08 | BLOCKED_ENV | criterion requires real provider evidence; only MinIO and fake-gcs ran (51920212794, 52003263974) |
+
+Still IN_PROGRESS (single biggest blocker each, see the reconcile file): G-02 no green Verify at a fixed SHA; SEC-01 PostgreSQL hidden-row and caller-filter tests have no green Linux CI run (decision recorded); SEC-11 trace id is not an audit column; SEC-13 enumeration timing unmeasured, no real delivery; JOB-12 no queue-depth or lease-contention metric, queue routing and worker pools not built; RT-12 fault-injection suites ran only in red Verify; OPS-09 only 30 to 150 s soak; OPS-10 no release archive or container install, macOS arm64 absent from the newest run; OPS-12 needs a full green Verify and release-gate review; DX-08 independent human walkthrough; APP-10 same-SHA full matrix and independent review.
+
+**113/126 DONE (89.68%), 1 RESOLVED_BY_DESIGN, 11 IN_PROGRESS, 1 BLOCKED_ENV, RELEASE_BLOCKED**.
