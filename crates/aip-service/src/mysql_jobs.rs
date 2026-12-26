@@ -48,7 +48,8 @@ pub(crate) struct MysqlJobs {
     launch: spike_v4_worker::WorkerLaunchConfig,
     policies: std::collections::HashMap<String, spike_v6_transport::triggers::JobPolicy>,
     triggers: Arc<spike_v6_transport::triggers::Triggers>,
-    concurrency: usize,
+    /// The pools this instance runs, one claim loop per queue it serves (JOB-12).
+    pools: Vec<spike_v6_transport::job_pools::Pool>,
     /// ctx calls one job run may make, across its nested jobs.
     job_calls: usize,
     /// The server's OTLP exporter, installed after the listener has started it. Absent means no spans, never a different outcome.
@@ -230,6 +231,9 @@ impl MysqlJobs {
                 }
             }
         }
+        // The server validated the plan before it started; an unusable plan here serves nothing instead of everything.
+        let pools =
+            spike_v6_transport::job_pools::plan(&facts, infrastructure.job_pools.as_ref(), infrastructure.resource_limits.jobs).unwrap_or_default();
         Ok(Self {
             driver,
             fence,
@@ -254,7 +258,7 @@ impl MysqlJobs {
             launch: infrastructure.worker_launch.clone(),
             policies: infrastructure.job_policies.clone(),
             triggers: infrastructure.triggers.clone(),
-            concurrency: infrastructure.resource_limits.jobs,
+            pools,
             job_calls: infrastructure.resource_limits.job_calls,
             otlp: std::sync::OnceLock::new(),
         })
@@ -1488,6 +1492,10 @@ impl MysqlJobs {
                 }
                 Ok(Err(code)) => {
                     let event = if code == "WIRE.LEASE_LOST" { SettlementEvent::LeaseLost } else { SettlementEvent::PrecommitError };
+                    if code == "WIRE.LEASE_LOST" {
+                        use spike_v6_transport::job_pools::{LeaseEvent, declared_queues, observe_lease_event, queue_of};
+                        observe_lease_event(backend, queue_of(&declared_queues(&self.facts), &lease.operation), LeaseEvent::Lost);
+                    }
                     observe_settlement(backend, event);
                     observe_abandoned_settlement(backend, expected.is_some());
                     return Err(settlement_failure_code(code, expected.is_some()));
@@ -1713,6 +1721,9 @@ impl MysqlJobs {
     }
 
     async fn run(self: Arc<Self>) {
+        use spike_v6_transport::job_pools::{
+            ClaimOutcome, LeaseEvent, Slot, declared_queues, observe_claim, observe_lease_event, queue_of, set_pool,
+        };
         use spike_v6_transport::relational_jobs::{MaintenanceBackend, MaintenanceLane, observed_maintenance};
         let worker = format!(
             "mysql-jobs-{}-{}",
@@ -1720,43 +1731,63 @@ impl MysqlJobs {
             spike_v1_fixture::digest(&json!(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()))
         );
         let priorities = spike_v6_transport::relational_jobs::claim_priorities(&self.facts);
+        let declared = declared_queues(&self.facts);
+        let running: Vec<Arc<AtomicUsize>> = self.pools.iter().map(|_| Arc::default()).collect();
         let mut tasks = tokio::task::JoinSet::new();
         let mut maintenance_tasks = tokio::task::JoinSet::new();
         let (maintenance_runtime, maintenance_worker) = (self.clone(), worker.clone());
         maintenance_tasks.spawn(async move {
             maintenance_runtime.maintenance(&maintenance_worker).await;
         });
+        let sampler = self.clone();
+        maintenance_tasks.spawn(async move {
+            sampler.sample_queue_depth().await;
+        });
         loop {
-            while tasks.len() < self.concurrency {
-                let claim = observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Claim, async {
-                    let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
-                    self.store()?.claim_with_priorities(&mut conn, &worker, &priorities).await.map_err(store_error)
-                })
-                .await;
-                match claim {
-                    Ok(Some(lease)) => {
-                        let runtime = self.clone();
-                        tasks.spawn(async move {
-                            let context = lease
-                                .trace_id
-                                .as_ref()
-                                .map(|value| aip_execution::trace_context::TraceContext::from_job_value(value))
-                                .unwrap_or_else(aip_execution::trace_context::TraceContext::generate)
-                                // The run has its own active span: the enqueuing request is its parent, its effects are its children.
-                                .with_span_id(spike_v6_transport::otlp::random_span_id());
-                            aip_execution::trace_context::scope(async move {
-                                aip_execution::trace_context::set(context);
-                                runtime.execute(lease).await;
-                            })
-                            .await;
-                        });
-                    }
-                    Ok(None) => break,
-                    Err(code) => {
-                        spike_v6_transport::log_line!("{}", json!({"event":"mysql_job_claim_failed","code":code}));
-                        break;
+            for (pool, running) in self.pools.iter().zip(&running) {
+                while running.load(Ordering::SeqCst) < pool.cap {
+                    let claim = observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Claim, async {
+                        let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
+                        self.store()?.claim_scoped(&mut conn, &worker, &priorities, &pool.scope).await.map_err(store_error)
+                    })
+                    .await;
+                    match claim {
+                        Ok(claimed) => {
+                            let Some(lease) = claimed.lease else {
+                                let outcome = if claimed.contended { ClaimOutcome::Contended } else { ClaimOutcome::Empty };
+                                observe_claim(MaintenanceBackend::Mysql, &pool.name, outcome);
+                                break;
+                            };
+                            observe_claim(MaintenanceBackend::Mysql, &pool.name, ClaimOutcome::Claimed);
+                            if lease.reclaimed {
+                                observe_lease_event(MaintenanceBackend::Mysql, queue_of(&declared, &lease.operation), LeaseEvent::Reclaimed);
+                            }
+                            let runtime = self.clone();
+                            let slot = Slot::take(running);
+                            tasks.spawn(async move {
+                                let _slot = slot;
+                                let context = lease
+                                    .trace_id
+                                    .as_ref()
+                                    .map(|value| aip_execution::trace_context::TraceContext::from_job_value(value))
+                                    .unwrap_or_else(aip_execution::trace_context::TraceContext::generate)
+                                    // The run has its own active span: the enqueuing request is its parent, its effects are its children.
+                                    .with_span_id(spike_v6_transport::otlp::random_span_id());
+                                aip_execution::trace_context::scope(async move {
+                                    aip_execution::trace_context::set(context);
+                                    runtime.execute(lease).await;
+                                })
+                                .await;
+                            });
+                        }
+                        Err(code) => {
+                            observe_claim(MaintenanceBackend::Mysql, &pool.name, ClaimOutcome::Error);
+                            spike_v6_transport::log_line!("{}", json!({"event":"mysql_job_claim_failed","code":code}));
+                            break;
+                        }
                     }
                 }
+                set_pool(MaintenanceBackend::Mysql, &pool.name, running.load(Ordering::SeqCst), pool.cap);
             }
             tokio::select! {
                 _=tokio::time::sleep(Duration::from_millis(100))=>{},
@@ -1768,6 +1799,51 @@ impl MysqlJobs {
             }
         }
         // Both JoinSets abort owned tasks when the server drops this supervisor.
+    }
+
+    /// Per-queue depth gauges (JOB-12), sampled from the jobs table like the PostgreSQL supervisor does.
+    async fn sample_queue_depth(&self) {
+        use spike_v6_transport::job_pools::{Depth, DepthRow, observe_sample_error, record_depth};
+        use spike_v6_transport::relational_jobs::MaintenanceBackend;
+        loop {
+            let table = self.table("aip_jobs");
+            let sampled = tokio::time::timeout(Duration::from_secs(5), async {
+                let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
+                let due = "state = 'QUEUED' AND next_run_at <= UTC_TIMESTAMP(6) AND run_deadline > UTC_TIMESTAMP(6)";
+                let rows: Vec<(String, i64, i64, i64, i64, i64)> = conn
+                    .query(format!(
+                        "SELECT operation, CAST(SUM({due}) AS SIGNED), CAST(SUM(state = 'QUEUED' AND next_run_at > UTC_TIMESTAMP(6)) AS SIGNED), \
+                           CAST(SUM(state IN ('RUNNING','CANCEL_REQUESTED') AND lease_until > UTC_TIMESTAMP(6)) AS SIGNED), \
+                           CAST(SUM(state = 'RUNNING' AND lease_until <= UTC_TIMESTAMP(6)) AS SIGNED), \
+                           CAST(COALESCE(MAX(CASE WHEN {due} THEN TIMESTAMPDIFF(MICROSECOND, next_run_at, UTC_TIMESTAMP(6)) END), 0) AS SIGNED) \
+                         FROM {table} WHERE state IN ('QUEUED','RUNNING','CANCEL_REQUESTED') GROUP BY operation"
+                    ))
+                    .await
+                    .map_err(db)?;
+                Ok::<_, &'static str>(rows)
+            })
+            .await;
+            match sampled {
+                Ok(Ok(rows)) => record_depth(
+                    MaintenanceBackend::Mysql,
+                    &self.facts,
+                    rows.into_iter()
+                        .map(|(operation, ready, delayed, running, expired, oldest)| DepthRow {
+                            operation,
+                            depth: Depth {
+                                ready: ready.max(0) as u64,
+                                delayed: delayed.max(0) as u64,
+                                running: running.max(0) as u64,
+                                expired: expired.max(0) as u64,
+                                oldest_ready_seconds: oldest.max(0) as f64 / 1_000_000.0,
+                            },
+                        })
+                        .collect(),
+                ),
+                _ => observe_sample_error(MaintenanceBackend::Mysql),
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
     }
 }
 

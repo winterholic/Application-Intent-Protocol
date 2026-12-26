@@ -878,6 +878,10 @@ pub struct Config {
     pub rate_policies: Vec<spike_v6_transport::admission::RatePolicy>,
     #[serde(default)]
     pub limits: Option<infrastructure::ResourceLimitsConfig>,
+    /// Worker pools by queue (JOB-12): `{"payments": 4, "default": 2}` makes this instance serve only those queues, each with its own cap
+    /// on concurrent jobs. Absent: one pool over every queue with `limits.jobs` slots. The caps add up to at most 32.
+    #[serde(default)]
+    pub job_pools: Option<std::collections::BTreeMap<String, usize>>,
     #[serde(default = "default_object_transfer_lifetime_ms")]
     pub object_transfer_lifetime_ms: u64,
     pub database_ca_file: Option<PathBuf>,

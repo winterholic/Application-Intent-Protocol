@@ -687,6 +687,9 @@ pub(crate) async fn listen_with_fingerprint(
             .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "rollout check timed out"))??;
         }
     }
+    // JOB-12: a pool for a queue nothing declares, or caps beyond the instance bound, is a configuration mistake and stops the start.
+    crate::job_pools::plan(&facts, runtime.infrastructure.job_pools.as_ref(), runtime.infrastructure.resource_limits.jobs)
+        .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
     let listener = TcpListener::bind(address).await?;
     let address = listener.local_addr()?;
     let facts = Arc::new(facts);

@@ -178,6 +178,9 @@ pub struct Infrastructure {
     pub client_publish: bool,
     pub client_consume: bool,
     pub resource_limits: ResourceLimits,
+    /// Worker pools by queue (JOB-12): the queues this instance serves and how many jobs each runs at once. `None` runs one pool over
+    /// every queue with `resource_limits.jobs` slots.
+    pub job_pools: Option<std::collections::BTreeMap<String, usize>>,
     pub object_transfer_lifetime: std::time::Duration,
     /// How often expired S3 reservations are checked against the store. Tests shorten it; production keeps the default.
     pub object_reconcile_interval: std::time::Duration,
@@ -250,6 +253,7 @@ impl Default for Infrastructure {
             client_publish: false,
             client_consume: false,
             resource_limits: ResourceLimits::default(),
+            job_pools: None,
             object_transfer_lifetime: std::time::Duration::from_secs(15 * 60),
             object_reconcile_interval: std::time::Duration::from_secs(60),
             object_scan: None,

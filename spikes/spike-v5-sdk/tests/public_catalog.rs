@@ -26,6 +26,7 @@ fn projection_carries_every_declared_family_and_feature() {
     assert!(declarations["resources"]["Trade"]["read"]["window"]["windows"]["top"].is_object());
     assert!(declarations["resources"]["Trade"]["read"]["window"].get("definition").is_none());
     assert_eq!(declarations["operations"]["fetch"]["priority"], "high");
+    assert!(declarations["operations"]["fetch"].get("queue").is_none(), "the queue name is operator topology, not part of the caller's view");
     assert_eq!(declarations["operations"]["fetch"]["accessKinds"], json!(["events"]));
     let workflow = &declarations["operations"]["pipeline"]["workflow"];
     assert_eq!(workflow["failure"], "collect");
@@ -47,6 +48,7 @@ fn projection_carries_every_declared_family_and_feature() {
         "operation.stream.model",
         "operation.job",
         "operation.priority",
+        "operation.queue",
         "operation.workflow",
         "operation.workflow.fan-out",
         "operation.workflow.wait",
@@ -70,6 +72,8 @@ fn every_reported_feature_is_in_the_registry_and_the_registry_names_the_2026_12_
         "operation.workflow.wait",
         "jobs.signal",
         "operation.priority",
+        "operation.queue",
+        "jobs.queue-pools",
         "expose.upsert",
         "expose.window",
         "security.consent",

@@ -698,6 +698,38 @@ SDK는 `client.jobs.signal(id, "approve", {approved: true}, {key})`(TypeScript),
 
 worker가 실행하는 job의 claim 순서는 (1) 선언한 `priority`(`low`<`normal`(기본)<`high`)가 높은 것이 엄격하게 먼저, (2) 같은 단계에서는 지금 lease를 쥐고 있는 job 수가 적은 owner가 먼저, (3) 그다음 오래된 것이 먼저다. 한 owner가 깊은 backlog를 쌓아도 다른 owner의 job은 빈 slot에서 번갈아 실행된다. 이 판정은 상태를 저장하지 않고 claim 시점의 읽기로 정하는 선호이며 정합성의 방어선은 여전히 행 잠금과 lease epoch다. 동시 claim이 같은 owner를 고를 수 있다. 낮은 단계는 높은 단계가 비어야 돌므로 기한을 놓치면 `deadline_exceeded`가 된다. worker slot이 하나뿐이면 비교할 점유 수가 없어 먼저 들어온 순서다(공정 분배는 slot 2개 이상에서 의미가 있다). workflow 부모는 이 점유 수에 세지 않는다.
 
+### queue와 worker pool
+
+`operation job`은 `queue 이름`으로 이름 있는 queue에 속한다. 선언하지 않은 job은 `default` queue다. 이름은 소문자로 시작하는 소문자·숫자·밑줄 32자 이하이고 `default`는 선언할 수 없다(같은 뜻을 두 가지로 쓰지 않는다). read·stream과 workflow 부모에는 쓸 수 없고, 단계가 되는 job이 자기 queue를 가진다. 다섯 작성 형식(Form A, `.e.ts`, `.e.py`, `.h.ts`, `.h.py`)이 같은 facts(`operations.<name>.queue`)를 만든다. 선언하지 않으면 facts도 digest도 그대로다. queue 이름은 호출자에게 보이는 공개 선언(`aip-public-declarations/1`)에는 싣지 않는다. 배포를 어떻게 나누는지 알리는 값이라서다.
+
+```aip
+operation job charge {
+  input { order: Int }
+  output { ok: Bool }
+  allow actor != null
+  effect none
+  deadline 30s
+  implementation "pay.charge"
+  priority high
+  queue payments
+}
+```
+
+어떤 인스턴스가 어떤 queue를 몇 개까지 동시에 실행할지는 정의가 아니라 서비스 설정이 정한다.
+
+```json
+{"job_pools": {"payments": 4, "default": 2}}
+```
+
+- `job_pools`가 없으면 인스턴스는 모든 queue를 하나의 pool로 `limits.jobs`(기본 2)개까지 실행한다. 지금까지와 같다.
+- 있으면 그 인스턴스는 나열한 queue의 job만 claim하고 queue마다 자기 상한을 가진다(`limits.jobs`는 쓰지 않는다). 상한은 1 이상 32 이하이고 합이 32를 넘을 수 없다. 정의가 선언하지 않았고 `default`도 아닌 queue 이름, 0, 형식에 맞지 않는 이름은 서버 시작을 거부한다. 오타 하나로 queue가 조용히 서빙되지 않는 일을 막기 위해서다.
+- 어느 인스턴스도 서빙하지 않는 queue의 job은 `QUEUED`로 기다린다. 그 상태는 `aip_job_queue_depth`와 `aip_job_queue_oldest_ready_seconds`로 보인다.
+- queue는 run에 저장하지 않고 operation 이름과 facts에서 claim 때 구한다. 그래서 스키마 변경이 없고 이미 쌓인 run에도 바로 적용된다.
+- 우선순위와 공정 claim은 queue 안에서 성립한다. claim 후보와 owner별 점유 수 둘 다 그 queue의 operation만 본다. 한 owner가 다른 queue에서 slot을 쥐고 있어도 이 queue의 순서에는 영향이 없다.
+- 두 backend(PostgreSQL, MySQL 8.4) 모두 같은 계약이다. 정합성의 방어선은 그대로 행 잠금과 lease epoch다.
+
+metrics(`/metrics`, 이름과 의미는 [OPERATIONS.md](OPERATIONS.md#job-queue-metricsjob-12))는 queue별 깊이와 가장 오래 기다린 run의 나이, pool별 claim 결과(`claimed`/`empty`/`contended`/`error`)와 점유, 그리고 lease 경합(`reclaimed`, `lost`)을 낸다. 근거 테스트는 `crates/aip-execution/tests/job_fairness.rs`, `crates/aip-migrate/tests/mysql_jobs.rs`, `spikes/spike-v6-transport/tests/job_queues.rs`, `crates/aip-cli/tests/mysql_managed_jobs.rs`, `spikes/spike-v1-fixture/tests/job_queue.rs`다. 결정 기록은 `plan-docs/decisions/JOB-12-queue-pools-metrics-2026-12-26-claude.md`다.
+
 ### 저장소와 운영
 
 - 테이블은 `aip_workflows`(인스턴스), `aip_workflow_steps`(step·항목별 상태와 출력), `aip_workflow_signals`(받은 신호)다. PostgreSQL은 정의가 workflow를 선언할 때만 만들고 MySQL은 다른 meta 테이블과 함께(additive) 만든다. 기존 앱의 facts와 digest는 바뀌지 않는다.

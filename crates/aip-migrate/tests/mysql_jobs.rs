@@ -1152,3 +1152,73 @@ async fn mysql_job_store_exposes_a_business_rejection_and_upgrades_older_job_tab
     assert_eq!(h.cell(format!("SELECT reject_code FROM {jobs} WHERE id='{}'", again.id)).await, None);
     assert_eq!(h.store.status(&mut c, &again.id, "owner-1").await.unwrap().unwrap().rejection, None);
 }
+
+/// JOB-12 queues on MySQL: the same scoping as the PostgreSQL store, fairness counted inside the queue, plus the contention and
+/// reclaim signals.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
+async fn mysql_job_store_claims_inside_a_queue_with_fairness_priority_and_contention_signals() {
+    use aip_execution::QueueScope;
+    let h = Harness::new().await;
+    let mut c = h.conn().await;
+    let queue =
+        |owner: &str, operation: &str, key: &str| NewRun { owner: owner.into(), operation: operation.into(), input: json!({"k": key}), ..run(key) };
+    for n in 0..3 {
+        h.store.enqueue(&mut c, queue("flood", "report", &format!("flood-report-{n}"))).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    for n in 0..3 {
+        h.store.enqueue(&mut c, queue("flood", "charge", &format!("flood-charge-{n}"))).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    for n in 0..2 {
+        h.store.enqueue(&mut c, queue("small", "charge", &format!("small-charge-{n}"))).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    h.store.enqueue(&mut c, queue("small", "email", "small-email")).await.unwrap();
+    let payments = QueueScope::Only(vec!["charge".into(), "refund".into()]);
+    let default = QueueScope::Except(vec!["charge".into(), "refund".into(), "email".into()]);
+    for _ in 0..3 {
+        let lease = h.store.claim_scoped(&mut c, "worker", &[], &default).await.unwrap().lease.expect("default work");
+        assert!(lease.input["k"].as_str().unwrap().starts_with("flood-report"), "only operations without a queue");
+        assert!(!lease.reclaimed);
+    }
+    assert!(h.store.claim_scoped(&mut c, "worker", &[], &default).await.unwrap().lease.is_none());
+    // flood holds 3 default-queue leases; inside payments nobody holds anything, so the oldest job goes first and owners alternate.
+    let mut order = vec![];
+    while let Some(lease) = h.store.claim_scoped(&mut c, "worker", &[], &payments).await.unwrap().lease {
+        order.push(lease.input["k"].as_str().unwrap().to_string());
+    }
+    assert_eq!(order, ["flood-charge-0", "small-charge-0", "flood-charge-1", "small-charge-1", "flood-charge-2"]);
+    assert!(h.store.claim_scoped(&mut c, "worker", &[], &QueueScope::Only(vec![])).await.unwrap().lease.is_none(), "empty matches nothing");
+    assert_eq!(
+        h.store.claim_scoped(&mut c, "worker", &[], &QueueScope::Only(vec!["email".into()])).await.unwrap().lease.unwrap().input["k"],
+        "small-email"
+    );
+
+    // Priority inside a queue.
+    h.store.enqueue(&mut c, queue("a", "refund", "a-refund")).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    h.store.enqueue(&mut c, queue("a", "charge", "a-charge")).await.unwrap();
+    let priorities = vec![("charge".to_string(), 2), ("refund".to_string(), 0)];
+    let first = h.store.claim_scoped(&mut c, "worker", &priorities, &payments).await.unwrap().lease.unwrap();
+    assert_eq!(first.input["k"], "a-charge");
+
+    // Contention: the only runnable run is locked by another claimant's open transaction.
+    let mut holder = h.conn().await;
+    let mut tx = holder.start_transaction(mysql_async::TxOpts::default()).await.unwrap();
+    use mysql_async::prelude::Queryable;
+    let locked: Option<String> = tx.exec_first(format!("SELECT id FROM `{META}`.`aip_jobs` WHERE state = 'QUEUED' FOR UPDATE"), ()).await.unwrap();
+    assert!(locked.is_some());
+    let lost = h.store.claim_scoped(&mut c, "worker", &priorities, &payments).await.unwrap();
+    assert!(lost.lease.is_none() && lost.contended, "work existed, another claimant held it");
+    tx.rollback().await.unwrap();
+    let empty = h.store.claim_scoped(&mut c, "worker", &[], &QueueScope::Only(vec!["nobody".into()])).await.unwrap();
+    assert!(empty.lease.is_none() && !empty.contended);
+
+    // Reclaim: the lease runs out and the next claim says it took the run over.
+    h.sql(format!("UPDATE `{META}`.`aip_jobs` SET lease_until = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 SECOND) WHERE id = '{}'", first.run_id)).await;
+    let taken = h.store.claim_scoped(&mut c, "worker-2", &priorities, &payments).await.unwrap().lease;
+    let taken = taken.expect("an expired lease is claimable");
+    assert!(taken.reclaimed, "a run taken over from an expired lease is reported as reclaimed");
+}

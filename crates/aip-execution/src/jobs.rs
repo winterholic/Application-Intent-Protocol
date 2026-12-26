@@ -146,6 +146,19 @@ impl Store {
         worker: &str,
         priorities: &[(String, i32)],
     ) -> Result<Option<Lease>, Error> {
+        Ok(self.claim_scoped(client, worker, priorities, &QueueScope::All).await?.lease)
+    }
+
+    /// `claim_with_priorities` restricted to one queue (JOB-12): the candidate, and the per-owner leased counts that order it, only
+    /// see operations inside `scope`.
+    pub async fn claim_scoped(
+        &self,
+        client: &impl GenericClient,
+        worker: &str,
+        priorities: &[(String, i32)],
+        scope: &QueueScope,
+    ) -> Result<Claimed, Error> {
+        scope.validate()?;
         if worker.is_empty() || worker.len() > 256 || worker.contains('\0') || priorities.len() > 1024 {
             return Err(Error::InvalidRun);
         }
@@ -154,6 +167,7 @@ impl Store {
         }
         let operations: Vec<&str> = priorities.iter().map(|(operation, _)| operation.as_str()).collect();
         let levels: Vec<i32> = priorities.iter().map(|(_, level)| *level).collect();
+        let (scope_operations, scope_mode) = scope.parts();
         let table = self.table();
         client
             .execute(
@@ -175,10 +189,10 @@ impl Store {
                     "WITH leased AS ( \
                        SELECT owner,count(*)::bigint AS n FROM {table} \
                        WHERE state IN ('RUNNING','CANCEL_REQUESTED') AND lease_until>clock_timestamp() AND attempt_deadline>clock_timestamp() \
-                         AND lease_owner IS DISTINCT FROM '{}' GROUP BY owner \
+                         AND lease_owner IS DISTINCT FROM '{}' AND {SCOPE} GROUP BY owner \
                      ), candidate AS ( \
-                       SELECT j.id FROM {table} j LEFT JOIN leased l ON l.owner=j.owner \
-                       WHERE j.run_deadline>clock_timestamp() AND j.attempt<j.max_attempts \
+                       SELECT j.id,(j.state='RUNNING') AS reclaimed FROM {table} j LEFT JOIN leased l ON l.owner=j.owner \
+                       WHERE j.run_deadline>clock_timestamp() AND j.attempt<j.max_attempts AND {SCOPE_J} \
                          AND ((j.state='QUEUED' AND j.next_run_at<=clock_timestamp()) OR (j.state='RUNNING' AND (j.lease_until<=clock_timestamp() OR j.attempt_deadline<=clock_timestamp()))) \
                        ORDER BY COALESCE((SELECT p.level FROM unnest($3::text[],$4::int[]) AS p(operation,level) WHERE p.operation=j.operation LIMIT 1),1) DESC, \
                          COALESCE(l.n,0),j.next_run_at,j.created_at,j.id \
@@ -189,13 +203,30 @@ impl Store {
                        lease_until=LEAST(j.run_deadline,clock_timestamp()+($2::bigint*interval '1 millisecond'),clock_timestamp()+(j.timeout_ms*interval '1 millisecond')) \
                      FROM candidate c WHERE j.id=c.id AND j.run_deadline>clock_timestamp() AND j.attempt<j.max_attempts \
                        AND ((j.state='QUEUED' AND j.next_run_at<=clock_timestamp()) OR (j.state='RUNNING' AND (j.lease_until<=clock_timestamp() OR j.attempt_deadline<=clock_timestamp()))) \
-                     RETURNING j.id,j.lease_epoch,j.lease_owner,j.owner,j.actor_id,j.grant_data,j.operation,j.contract_digest,j.deployment_digest,j.implementation_digest,j.input,j.attempt,j.run_deadline::text,j.trace_id",
-                    crate::workflow::LEASE_OWNER
+                     RETURNING j.id,j.lease_epoch,j.lease_owner,j.owner,j.actor_id,j.grant_data,j.operation,j.contract_digest,j.deployment_digest,j.implementation_digest,j.input,j.attempt,j.run_deadline::text,j.trace_id,c.reclaimed",
+                    crate::workflow::LEASE_OWNER,
+                    SCOPE = "($5::int=0 OR ($5::int=1 AND operation=ANY($6::text[])) OR ($5::int=2 AND operation<>ALL($6::text[])))",
+                    SCOPE_J = "($5::int=0 OR ($5::int=1 AND j.operation=ANY($6::text[])) OR ($5::int=2 AND j.operation<>ALL($6::text[])))"
                 ),
-                &[&worker, &LEASE_MS, &operations, &levels],
+                &[&worker, &LEASE_MS, &operations, &levels, &scope_mode, &scope_operations],
             )
             .await?;
-        row.map(Lease::from_row).transpose()
+        if let Some(row) = row {
+            return Ok(Claimed { lease: Some(Lease::from_row(row)?), contended: false });
+        }
+        // Nothing was claimed. Runnable work that is still visible means concurrent claimants hold it: contention, not an empty queue.
+        let contended: bool = client
+            .query_one(
+                &format!(
+                    "SELECT EXISTS (SELECT 1 FROM {table} j WHERE j.run_deadline>clock_timestamp() AND j.attempt<j.max_attempts \
+                       AND ((j.state='QUEUED' AND j.next_run_at<=clock_timestamp()) OR (j.state='RUNNING' AND (j.lease_until<=clock_timestamp() OR j.attempt_deadline<=clock_timestamp()))) \
+                       AND ($1::int=0 OR ($1::int=1 AND j.operation=ANY($2::text[])) OR ($1::int=2 AND j.operation<>ALL($2::text[]))))"
+                ),
+                &[&scope_mode, &scope_operations],
+            )
+            .await?
+            .try_get(0)?;
+        Ok(Claimed { lease: None, contended })
     }
 
     pub async fn heartbeat(&self, client: &impl GenericClient, lease: &Lease) -> Result<bool, Error> {
@@ -694,6 +725,56 @@ impl JobResult {
     }
 }
 
+/// Which operations a claim may take (JOB-12). A named queue is the set of job operations that declare it; the default queue is
+/// every other operation. The scope is applied to the candidate and to the fairness counts alike, so priority and owner fairness
+/// hold inside one queue instead of across all of them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum QueueScope {
+    /// Every operation: a worker that is not restricted to queues.
+    #[default]
+    All,
+    /// Exactly these operations (a named queue).
+    Only(Vec<String>),
+    /// All but these operations (the default queue: everything that declares no queue).
+    Except(Vec<String>),
+}
+
+impl QueueScope {
+    /// The operation list and mode (0 all, 1 only, 2 except) a claim statement binds.
+    pub fn parts(&self) -> (Vec<&str>, i32) {
+        match self {
+            Self::All => (Vec::new(), 0),
+            Self::Only(operations) => (operations.iter().map(String::as_str).collect(), 1),
+            Self::Except(operations) if operations.is_empty() => (Vec::new(), 0),
+            Self::Except(operations) => (operations.iter().map(String::as_str).collect(), 2),
+        }
+    }
+
+    pub fn contains(&self, operation: &str) -> bool {
+        match self {
+            Self::All => true,
+            Self::Only(operations) => operations.iter().any(|o| o == operation),
+            Self::Except(operations) => !operations.iter().any(|o| o == operation),
+        }
+    }
+
+    fn validate(&self) -> Result<(), Error> {
+        let (operations, _) = self.parts();
+        if operations.len() > 1024 || operations.iter().any(|o| o.is_empty() || o.contains('\0')) {
+            return Err(Error::InvalidRun);
+        }
+        Ok(())
+    }
+}
+
+/// The outcome of one claim round. `contended` is true when runnable work existed but every candidate was taken by a concurrent
+/// claimant before this round could lock it: the signal that instances compete for the same queue head.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Claimed {
+    pub lease: Option<Lease>,
+    pub contended: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Lease {
     pub run_id: Uuid,
@@ -710,6 +791,9 @@ pub struct Lease {
     pub attempt: i32,
     pub run_deadline: String,
     pub trace_id: Option<String>,
+    /// The claim took over a run whose earlier lease had expired (a worker or instance that stopped heartbeating), as opposed to a
+    /// queued run. A retry after a reported failure is queued again and is not a reclaim.
+    pub reclaimed: bool,
 }
 
 impl Lease {
@@ -729,6 +813,7 @@ impl Lease {
             attempt: row.try_get(11)?,
             run_deadline: row.try_get(12)?,
             trace_id: row.try_get(13)?,
+            reclaimed: row.try_get(14)?,
         };
         if lease.epoch <= 0 || lease.actor <= 0 || !(1..=MAX_ATTEMPTS).contains(&lease.attempt) || lease.worker.is_empty() || lease.owner.is_empty() {
             return Err(Error::Database("invalid persisted job lease".into()));

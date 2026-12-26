@@ -481,3 +481,146 @@ async fn concurrent_first_effects_of_different_jobs_do_not_deadlock_on_the_journ
         server.crash().await;
     }
 }
+
+// ----- named queues, per-queue pools and queue metrics (JOB-12) -----
+
+const SCRAPE: &str = "queue-metrics-token-0123456789abcdef";
+
+async fn scrape(server: &Server) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut socket = tokio::net::TcpStream::connect(&server.address).await.unwrap();
+    socket
+        .write_all(format!("GET /metrics HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer {SCRAPE}\r\nconnection: close\r\n\r\n").as_bytes())
+        .await
+        .unwrap();
+    let mut out = String::new();
+    tokio::time::timeout(Duration::from_secs(10), socket.read_to_string(&mut out)).await.unwrap().unwrap();
+    out
+}
+
+fn series(metrics: &str, name: &str) -> Option<f64> {
+    metrics.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix(' ')?.parse().ok())
+}
+
+fn pools(pools: Value) -> Value {
+    json!({"job_pools": pools, "metrics": {"token_env": "AIP_QJ_SCRAPE"}})
+}
+
+async fn running_operations(h: &Harness) -> Vec<(String, String)> {
+    h.strings(&format!("SELECT CONCAT(operation,'|',IFNULL(lease_owner,'')) FROM {} WHERE state='RUNNING'", h.meta_table("aip_jobs")))
+        .await
+        .into_iter()
+        .map(|row| row.split_once('|').map(|(operation, owner)| (operation.to_string(), owner.to_string())).unwrap())
+        .collect()
+}
+
+/// Two instances with disjoint pools on one meta schema: each job runs on the instance that serves its queue, each pool stays under its
+/// cap while its queue has more work than slots, and the metrics report depth, claims and pool occupancy per queue. `holdJob` declares
+/// `queue slow`; `fanChild` declares none and is in `default`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live: needs a run-owned MySQL 8.4 (AIP_TEST_MYSQL_URL) and Node and Python workers under the platform sandbox"]
+async fn pools_confine_each_instance_to_its_queue_and_cap_and_the_metrics_say_so() {
+    live_guard();
+    let h = harness().await;
+    h.reset_events().await;
+    h.set_env(&[("AIP_QJ_SCRAPE", SCRAPE)]);
+    let slow = h.start("node", pools(json!({"slow": 3}))).await;
+    let default = h.start("node", pools(json!({"default": 2}))).await;
+    let mut ids = Vec::new();
+    for n in 0..7 {
+        ids.push(h.enqueue_id(&slow, OWNER, "holdJob", json!({"n":n,"holdMs":2500}), &format!("pool-slow-{n}")).await);
+    }
+    for n in [0, 1, 3, 4, 5, 6] {
+        ids.push(h.enqueue_id(&default, OWNER, "fanChild", json!({"n":n}), &format!("pool-fast-{n}")).await);
+    }
+    let mut peak: std::collections::BTreeMap<String, usize> = Default::default();
+    let mut owners: std::collections::BTreeMap<String, std::collections::BTreeSet<String>> = Default::default();
+    let mut depth_seen = false;
+    for _ in 0..1200 {
+        let mut per_operation: std::collections::BTreeMap<String, usize> = Default::default();
+        for (operation, owner) in running_operations(&h).await {
+            *per_operation.entry(operation.clone()).or_default() += 1;
+            owners.entry(operation).or_default().insert(owner);
+        }
+        for (operation, n) in per_operation {
+            let seen = peak.entry(operation).or_default();
+            *seen = (*seen).max(n);
+        }
+        if !depth_seen {
+            let metrics = scrape(&slow).await;
+            depth_seen = series(&metrics, r#"aip_job_queue_depth{backend="mysql",queue="slow",state="running"}"#) == Some(3.0)
+                && series(&metrics, r#"aip_job_queue_depth{backend="mysql",queue="slow",state="ready"}"#).is_some_and(|n| n >= 1.0)
+                && series(&metrics, r#"aip_job_queue_oldest_ready_seconds{backend="mysql",queue="slow"}"#).is_some_and(|age| age > 0.0);
+        }
+        let done =
+            h.count(&format!("SELECT COUNT(*) FROM {} WHERE state='SUCCEEDED' AND idempotency_key LIKE 'pool-%'", h.meta_table("aip_jobs"))).await;
+        if done == ids.len() as i64 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(peak.get("holdJob"), Some(&3), "the slow pool fills its cap of 3 and never passes it: {peak:?}");
+    assert!(peak.get("fanChild").is_some_and(|n| (1..=2).contains(n)), "the default pool stays within its cap of 2: {peak:?}");
+    assert_eq!(owners["holdJob"].len(), 1, "one instance serves the slow queue: {owners:?}");
+    assert_eq!(owners["fanChild"].len(), 1, "one instance serves the default queue: {owners:?}");
+    assert_ne!(owners["holdJob"], owners["fanChild"]);
+    for id in &ids {
+        let status = h.status(&slow, OWNER, id).await;
+        assert_eq!((status["run"]["state"].as_str(), status["run"]["attempt"].as_i64()), (Some("SUCCEEDED"), Some(1)), "{status}");
+    }
+    assert!(depth_seen, "the depth gauge showed 3 running, a ready backlog and an aging head in the slow queue while it was busy");
+    let mut metrics = String::new();
+    for _ in 0..200 {
+        metrics = scrape(&slow).await;
+        if series(&metrics, r#"aip_job_queue_depth{backend="mysql",queue="slow",state="running"}"#) == Some(0.0)
+            && series(&metrics, r#"aip_job_pool_running{backend="mysql",pool="slow"}"#) == Some(0.0)
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(series(&metrics, r#"aip_job_pool_capacity{backend="mysql",pool="slow"}"#), Some(3.0), "{metrics}");
+    assert!(series(&metrics, r#"aip_job_claims_total{backend="mysql",pool="slow",outcome="claimed"}"#).is_some_and(|n| n >= 7.0), "{metrics}");
+    assert!(series(&metrics, r#"aip_job_claims_total{backend="mysql",pool="slow",outcome="empty"}"#).is_some_and(|n| n >= 1.0), "{metrics}");
+    let other = scrape(&default).await;
+    assert_eq!(series(&other, r#"aip_job_pool_capacity{backend="mysql",pool="default"}"#), Some(2.0), "{other}");
+    assert!(series(&other, r#"aip_job_claims_total{backend="mysql",pool="default",outcome="claimed"}"#).is_some_and(|n| n >= 6.0), "{other}");
+    slow.crash().await;
+    default.crash().await;
+}
+
+/// A lapsed lease is counted as lost for the worker that still runs and as reclaimed by the claim that takes the run over; a pool for a
+/// queue nothing declares stops the service at start.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live: needs a run-owned MySQL 8.4 (AIP_TEST_MYSQL_URL) and Node and Python workers under the platform sandbox"]
+async fn a_lapsed_lease_is_counted_as_lost_and_reclaimed_and_an_unknown_queue_refuses_to_start() {
+    live_guard();
+    let h = harness().await;
+    h.reset_events().await;
+    h.set_env(&[("AIP_QJ_SCRAPE", SCRAPE)]);
+    let refusal = h.start_refused("node", pools(json!({"slwo": 1}))).await;
+    assert!(refusal.contains("job_pools"), "{refusal}");
+    let server = h.start("node", pools(json!({"slow": 1}))).await;
+    let id = h.enqueue_id(&server, OWNER, "holdJob", json!({"n":0,"holdMs":4000}), "pool-lapse").await;
+    for _ in 0..400 {
+        if !running_operations(&h).await.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(h.expire_lease("state='RUNNING'").await, 1);
+    let event = |event: &str| format!(r#"aip_job_lease_events_total{{backend="mysql",queue="slow",event="{event}"}}"#);
+    let mut metrics = String::new();
+    for _ in 0..400 {
+        metrics = scrape(&server).await;
+        if series(&metrics, &event("lost")).is_some_and(|n| n >= 1.0) && series(&metrics, &event("reclaimed")).is_some_and(|n| n >= 1.0) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(series(&metrics, &event("lost")).is_some_and(|n| n >= 1.0), "{metrics}");
+    assert!(series(&metrics, &event("reclaimed")).is_some_and(|n| n >= 1.0), "{metrics}");
+    let status = h.settled(&server, OWNER, &id, 60).await;
+    assert_eq!(status["run"]["state"], "SUCCEEDED", "{status}");
+    server.crash().await;
+}

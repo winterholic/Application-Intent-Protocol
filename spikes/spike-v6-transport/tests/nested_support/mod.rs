@@ -118,6 +118,10 @@ impl Harness {
     }
 
     pub async fn start(&self, lang: WorkerLang, db_url: String, infrastructure: Infrastructure) -> Server {
+        self.try_start(lang, db_url, infrastructure).await.unwrap()
+    }
+
+    pub async fn try_start(&self, lang: WorkerLang, db_url: String, infrastructure: Infrastructure) -> std::io::Result<Server> {
         listen_with_infrastructure(
             self.facts.clone(),
             IdWire::SafeNumber,
@@ -133,7 +137,6 @@ impl Harness {
             infrastructure,
         )
         .await
-        .unwrap()
     }
 
     pub async fn enqueue(&self, server: &Server, operation: &str, input: Value, key: &str) -> String {

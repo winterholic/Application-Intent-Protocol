@@ -279,6 +279,8 @@ pub struct Extension {
     pub max_bytes: Option<u64>,
     /// `priority low|normal|high` on an `operation job`: claim order between declared levels.
     pub priority: Option<(String, Span)>,
+    /// `queue name` on an `operation job`: the named queue the job runs in. Instances and worker pools choose which queues they serve.
+    pub queue: Option<(String, Span)>,
     /// `workflow { ... }` on an `operation job`: a server-owned graph of independent durable jobs and signal waits.
     pub workflow: Option<Workflow>,
     pub span: Span,

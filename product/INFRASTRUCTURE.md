@@ -41,6 +41,8 @@
 
 선택적 `rate_limit`은 같은 PostgreSQL schema를 쓰는 인스턴스 사이에서 계정과 고정 경로 분류별 quota를 공유한다. DB 시계와 원자적 갱신을 쓰는 슬라이딩 창(11개 부분 창, 경계의 2배 통과 없음) 방식이며 PostgreSQL과 MySQL(meta schema의 `aip_rate_limits`, `adopt-external --apply`로 생성)을 지원하고, 세션 재발급으로 계정 quota를 초기화하지 않는다. 초과하면 HTTP 429와 `Retry-After`, DB 오류면 실행 거부다. 브라우저 WebSocket은 첫 인증 프레임 뒤 검사하므로 초과 오류는 WebSocket error frame이다. 정적 공개 mount의 익명 quota는 공유 bucket이다. IP별 DDoS 방어는 아니며, TLS proxy의 요청 크기·연결 제한도 필요하다. `rate_limit`를 생략하면 principal·경로 분류별 분당 600회의 기본값이 켜진다(앱 사용 패턴에 맞게 올리거나, 필요하면 `"rate_limit":null`로 명시적으로 끈다). 시작할 때 인프라 schema에 limiter 테이블을 만든다.
 
+선택적 `job_pools`(예: `"job_pools":{"payments":4,"default":2}`)는 이 인스턴스가 서빙할 job queue와 queue별 동시 실행 상한이다. 없으면 모든 queue를 `limits.jobs`개까지 실행한다. 있으면 나열한 queue만, 각자의 상한으로 실행하고 `limits.jobs`는 쓰지 않는다. 상한은 1~32, 합은 32 이하이며 정의가 선언하지 않은 queue 이름(`default` 제외)이나 형식이 틀린 이름은 시작을 거부한다. 설명은 [queue와 worker pool](MANAGED-EXECUTION.md#queue와-worker-pool)에 있다.
+
 외부 HTTP integration의 outbound 호출 한도(`workers.integrations[].rate_limit`, `principal_rate_limit`)는 같은 `aip_rate_limits` 표(MySQL은 `aip_egress_limits`)를 쓰는 별도 scope이며 inbound `rate_limit`과 독립이다. inbound를 `null`로 꺼도 outbound 한도를 선언하면 시작 때 표를 만든다. 설정과 의미는 [Outbound rate limit](MANAGED-EXECUTION.md#outbound-rate-limit)에 있다.
 
 rate limiting과 RAG는 앱 schema 이름의 digest로 파생한 별도 `aip_infra_<digest>` schema에 저장한다. 앱 migration의 구조 지문을 유지하기 위한 분리다. 시작 시 schema/table 생성 권한이 필요하며 권한이 없으면 시작을 거부한다. 앱 schema만 선택하는 백업에는 이 데이터가 포함되지 않는다. 인프라 schema도 함께 백업하고, 앱 삭제·owner 폐기 시 데이터 보존과 정리를 별도로 수행한다. 앱 schema 삭제만으로 자동 삭제하지 않는다.

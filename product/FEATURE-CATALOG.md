@@ -36,6 +36,7 @@
 | `operation.workflow.fan-out` | Bounded fan-out and fan-in over a list input (JOB-03) | 정의 선언 | postgres, mysql | [product/MANAGED-EXECUTION.md](../product/MANAGED-EXECUTION.md#워크플로-job-그래프-fan-outfan-in-신호-대기) |
 | `operation.workflow.wait` | Durable wait for a signal with a timeout, no worker held (JOB-04) | 정의 선언 | postgres, mysql | [product/MANAGED-EXECUTION.md](../product/MANAGED-EXECUTION.md#신호-대기-wait) |
 | `operation.priority` | Job priority and per-owner fair claim (JOB-12) | 정의 선언 | postgres, mysql | [product/MANAGED-EXECUTION.md](../product/MANAGED-EXECUTION.md#우선순위와-공정-claim) |
+| `operation.queue` | Named job queues: `queue` on an operation job (JOB-12) | 정의 선언 | postgres, mysql | [product/MANAGED-EXECUTION.md](../product/MANAGED-EXECUTION.md#queue와-worker-pool) |
 | `operation.access.files` | Managed file read and write from a worker | operation `access` 선언 | postgres, mysql | [product/MANAGED-EXECUTION.md](../product/MANAGED-EXECUTION.md) |
 | `operation.access.events` | Managed event publish from a worker | operation `access` 선언 | postgres, mysql | [product/MANAGED-EXECUTION.md](../product/MANAGED-EXECUTION.md) |
 | `jobs.signal` | jobs.signal in the TypeScript and Python SDKs | 운영자 설정·명령 | postgres, mysql | [product/SDK.md](../product/SDK.md#durable-job-file-event-api) |
@@ -67,5 +68,6 @@
 
 | id | 설명 | 선언 위치 | adapter | 문서 |
 | --- | --- | --- | --- | --- |
+| `jobs.queue-pools` | Per-queue worker pools with caps and Prometheus queue-depth and lease-contention metrics (JOB-12) | 운영자 설정·명령 | postgres, mysql | [product/MANAGED-EXECUTION.md](../product/MANAGED-EXECUTION.md#queue와-worker-pool) |
 | `jobs.settle` | Audited operator settlement and redrive of unknown external effects (JOB-07) | 운영자 설정·명령 | postgres, mysql | [product/OPERATIONS.md](../product/OPERATIONS.md#실패-job-조회와-재처리) |
 | `store.redis-tls` | Redis over TLS with verified chain and host name (RT-12) | 운영자 설정·명령 | mysql | [product/INFRASTRUCTURE.md](../product/INFRASTRUCTURE.md) |

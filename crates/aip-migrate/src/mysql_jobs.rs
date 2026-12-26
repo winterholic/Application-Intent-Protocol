@@ -10,7 +10,7 @@
 //!   the tuple is stored and unique instead; a duplicate insert (error 1062) means "this key already has a run".
 //! * A lease epoch only grows. A worker whose lease expired and was taken over finds its epoch stale and every later
 //!   heartbeat, finish, retry or fail of its attempt matches no row.
-use aip_execution::{Error, JobResult, Lease, NewRun, Redrive, Rejection, Run, RunSummary};
+use aip_execution::{Claimed, Error, JobResult, Lease, NewRun, QueueScope, Redrive, Rejection, Run, RunSummary};
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn, Row, TxOpts, Value as MyValue};
 use serde_json::Value;
@@ -247,6 +247,15 @@ impl MysqlJobStore {
     /// Same order as the PostgreSQL store: declared priority (0 low, 1 normal, 2 high; unlisted operations are normal), then the
     /// owner with the fewest currently leased jobs, then oldest first. See `aip_execution::Store::claim_with_priorities`.
     pub async fn claim_with_priorities(&self, conn: &mut Conn, worker: &str, priorities: &[(String, i32)]) -> Result<Option<Lease>, Error> {
+        Ok(self.claim_scoped(conn, worker, priorities, &QueueScope::All).await?.lease)
+    }
+
+    /// `claim_with_priorities` restricted to one queue (JOB-12); see `aip_execution::Store::claim_scoped`.
+    pub async fn claim_scoped(&self, conn: &mut Conn, worker: &str, priorities: &[(String, i32)], scope: &QueueScope) -> Result<Claimed, Error> {
+        let (scoped, _) = scope.parts();
+        if scoped.len() > 1024 || scoped.iter().any(|o| o.is_empty() || o.contains('\0')) {
+            return Err(Error::InvalidRun);
+        }
         if worker.is_empty() || worker.len() > 256 || priorities.len() > 1024 || priorities.iter().any(|(_, level)| !(0..=2).contains(level)) {
             return Err(Error::InvalidRun);
         }
@@ -254,7 +263,7 @@ impl MysqlJobStore {
         // Retry only that acknowledged abort, never a connection error or an
         // unknown COMMIT outcome. Each attempt takes a fresh transaction.
         for attempt in 0..5 {
-            match self.claim_once(conn, worker, priorities).await {
+            match self.claim_once(conn, worker, priorities, scope).await {
                 Err(Error::Database(reason)) if reason == "mysql errno 1213" && attempt < 4 => {
                     tokio::time::sleep(std::time::Duration::from_millis(5 * (1 << attempt))).await;
                 }
@@ -264,7 +273,7 @@ impl MysqlJobStore {
         unreachable!("bounded claim loop returns on its last attempt")
     }
 
-    async fn claim_once(&self, conn: &mut Conn, worker: &str, priorities: &[(String, i32)]) -> Result<Option<Lease>, Error> {
+    async fn claim_once(&self, conn: &mut Conn, worker: &str, priorities: &[(String, i32)], scope: &QueueScope) -> Result<Claimed, Error> {
         let table = self.table();
         let mut options = TxOpts::default();
         options.with_isolation_level(mysql_async::IsolationLevel::ReadCommitted);
@@ -304,17 +313,24 @@ impl MysqlJobStore {
             let arms = priorities.iter().map(|_| "WHEN CAST(? AS BINARY) THEN ?").collect::<Vec<_>>().join(" ");
             format!("CASE CAST(j.operation AS BINARY) {arms} ELSE 1 END DESC, ")
         };
-        let params: Vec<MyValue> =
-            priorities.iter().flat_map(|(operation, level)| [MyValue::from(operation.as_str()), MyValue::from(*level)]).collect();
+        // The scope's placeholders come first in the statement text (the fairness subquery, then the candidate filter), the
+        // priority arms last, and the parameters follow the same order.
+        let (leased_scope, leased_scope_params) = scope_sql("", scope);
+        let (candidate_scope, candidate_scope_params) = scope_sql("j.", scope);
+        let params: Vec<MyValue> = leased_scope_params
+            .into_iter()
+            .chain(candidate_scope_params)
+            .chain(priorities.iter().flat_map(|(operation, level)| [MyValue::from(operation.as_str()), MyValue::from(*level)]))
+            .collect();
         let ordered: Vec<String> = tx
             .exec(
                 format!(
                     "SELECT j.id FROM {table} j LEFT JOIN ( \
                        SELECT owner, COUNT(*) AS n FROM {table} \
                        WHERE state IN ('RUNNING', 'CANCEL_REQUESTED') AND lease_until > UTC_TIMESTAMP(6) AND attempt_deadline > UTC_TIMESTAMP(6) \
-                         AND (lease_owner IS NULL OR CAST(lease_owner AS BINARY) <> CAST('{marker}' AS BINARY)) GROUP BY owner \
+                         AND (lease_owner IS NULL OR CAST(lease_owner AS BINARY) <> CAST('{marker}' AS BINARY)) AND {leased_scope} GROUP BY owner \
                      ) l ON l.owner = j.owner \
-                     WHERE j.run_deadline > UTC_TIMESTAMP(6) AND j.attempt < j.max_attempts \
+                     WHERE j.run_deadline > UTC_TIMESTAMP(6) AND j.attempt < j.max_attempts AND {candidate_scope} \
                        AND ((j.state = 'QUEUED' AND CAST(j.state AS BINARY) = 'QUEUED' AND j.next_run_at <= UTC_TIMESTAMP(6)) OR (j.state = 'RUNNING' AND CAST(j.state AS BINARY) = 'RUNNING' AND (j.lease_until <= UTC_TIMESTAMP(6) OR j.attempt_deadline <= UTC_TIMESTAMP(6)))) \
                      ORDER BY {level}COALESCE(l.n, 0), j.next_run_at, j.created_at, j.id LIMIT 8",
                     marker = aip_execution::workflow::LEASE_OWNER
@@ -323,12 +339,13 @@ impl MysqlJobStore {
             )
             .await
             .map_err(db)?;
-        let mut candidate: Option<String> = None;
+        let mut candidate: Option<(String, bool)> = None;
+        let runnable_seen = !ordered.is_empty();
         for id in ordered {
-            let locked: Option<String> = tx
+            let locked: Option<(String, bool)> = tx
                 .exec_first(
                     format!(
-                        "SELECT id FROM {table} WHERE id = ? AND run_deadline > UTC_TIMESTAMP(6) AND attempt < max_attempts \
+                        "SELECT id, state = 'RUNNING' AND CAST(state AS BINARY) = 'RUNNING' FROM {table} WHERE id = ? AND run_deadline > UTC_TIMESTAMP(6) AND attempt < max_attempts \
                            AND ((state = 'QUEUED' AND CAST(state AS BINARY) = 'QUEUED' AND next_run_at <= UTC_TIMESTAMP(6)) OR (state = 'RUNNING' AND CAST(state AS BINARY) = 'RUNNING' AND (lease_until <= UTC_TIMESTAMP(6) OR attempt_deadline <= UTC_TIMESTAMP(6)))) \
                          FOR UPDATE SKIP LOCKED"
                     ),
@@ -341,9 +358,10 @@ impl MysqlJobStore {
                 break;
             }
         }
-        let Some(id) = candidate else {
+        let Some((id, reclaimed)) = candidate else {
             tx.commit().await.map_err(db)?;
-            return Ok(None);
+            // Candidates were visible but each was locked by another claimant: contention, not an empty queue.
+            return Ok(Claimed { lease: None, contended: runnable_seen });
         };
         tx.exec_drop(
             format!(
@@ -366,7 +384,7 @@ impl MysqlJobStore {
             Some(1) => {}
             Some(0) => {
                 tx.commit().await.map_err(db)?;
-                return Ok(None);
+                return Ok(Claimed { lease: None, contended: false });
             }
             _ => return Err(Error::Database("unexpected claim row count".into())),
         }
@@ -382,9 +400,10 @@ impl MysqlJobStore {
             .map_err(db)?;
         // Decode before committing the claim: an invalid persisted lease must not
         // consume an attempt or leave a worker holding an unusable grant.
-        let lease = lease_from(&row.ok_or_else(|| Error::Database("claimed job row missing".into()))?)?;
+        let mut lease = lease_from(&row.ok_or_else(|| Error::Database("claimed job row missing".into()))?)?;
+        lease.reclaimed = reclaimed;
         tx.commit().await.map_err(db)?;
-        Ok(Some(lease))
+        Ok(Claimed { lease: Some(lease), contended: false })
     }
 
     /// Rows that still belong to this lease: same epoch and worker, `RUNNING`, and no deadline has passed.
@@ -773,6 +792,21 @@ impl MysqlJobStore {
     }
 }
 
+/// The SQL condition and positional parameters that restrict a claim to `scope`. The operation column is compared as bytes like
+/// every other identifier comparison in this store.
+fn scope_sql(alias: &str, scope: &QueueScope) -> (String, Vec<MyValue>) {
+    let (operations, mode) = scope.parts();
+    match mode {
+        0 => ("1 = 1".into(), Vec::new()),
+        1 if operations.is_empty() => ("1 = 0".into(), Vec::new()),
+        _ => {
+            let marks = operations.iter().map(|_| "CAST(? AS BINARY)").collect::<Vec<_>>().join(", ");
+            let keyword = if mode == 1 { "IN" } else { "NOT IN" };
+            (format!("CAST({alias}operation AS BINARY) {keyword} ({marks})"), operations.iter().map(|o| MyValue::from(*o)).collect())
+        }
+    }
+}
+
 fn lease_from(row: &Row) -> Result<Lease, Error> {
     let bad = |what: &str| Error::Database(format!("job lease row: {what}"));
     let lease = Lease {
@@ -790,6 +824,7 @@ fn lease_from(row: &Row) -> Result<Lease, Error> {
         attempt: attempt(row.as_ref(11))?,
         run_deadline: text(row.as_ref(12)).ok_or_else(|| bad("deadline"))?,
         trace_id: optional_text(row.as_ref(13), "trace_id")?,
+        reclaimed: false,
     };
     if lease.epoch <= 0
         || lease.actor <= 0

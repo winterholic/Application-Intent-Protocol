@@ -344,6 +344,7 @@ mod lease_budget_tests {
             attempt: 1,
             run_deadline: String::new(),
             trace_id: None,
+            reclaimed: false,
         };
         tx.execute(
             "INSERT INTO pg_temp.aip_jobs VALUES ($1,$2,$3,$4,'RUNNING',clock_timestamp()+interval '60 seconds', \
@@ -1433,42 +1434,66 @@ async fn maintenance(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, worker: 
 }
 
 pub(crate) async fn supervisor(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire) {
+    use crate::job_pools::{observe_claim, observe_lease_event, set_pool, ClaimOutcome, LeaseEvent, Slot};
     use crate::relational_jobs::{observed_maintenance, MaintenanceBackend, MaintenanceLane};
     let mut tasks = tokio::task::JoinSet::new();
     let worker =
         format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos());
     let mut maintenance_tasks = tokio::task::JoinSet::new();
     maintenance_tasks.spawn(maintenance(rt.clone(), facts.clone(), wire, worker.clone()));
+    maintenance_tasks.spawn(sample_queue_depth(rt.clone(), facts.clone()));
     let priorities = crate::relational_jobs::claim_priorities(&facts);
+    // The server validated the plan before it started; an unusable plan here serves nothing instead of everything.
+    let pools = crate::job_pools::plan(&facts, rt.infrastructure.job_pools.as_ref(), rt.infrastructure.resource_limits.jobs).unwrap_or_default();
+    let running: Vec<Arc<std::sync::atomic::AtomicUsize>> = pools.iter().map(|_| Arc::default()).collect();
+    let declared = Arc::new(crate::job_pools::declared_queues(&facts));
     loop {
-        while tasks.len() < rt.infrastructure.resource_limits.jobs {
-            let claim = observed_maintenance(MaintenanceBackend::Postgres, MaintenanceLane::Claim, async {
-                let mut db = connect(&rt).await?;
-                let tx = db.transaction().await.map_err(db_error)?;
-                let s = schema(&rt)?;
-                let store = Store::new(s).map_err(store_error)?;
-                tx.batch_execute("SET LOCAL lock_timeout='2s'; SET LOCAL statement_timeout='5s'").await.map_err(db_error)?;
-                tx.query_one("SELECT pg_advisory_xact_lock_shared(1095323725,hashtext($1))", &[&s]).await.map_err(db_error)?;
-                let lease = store.claim_with_priorities(&tx, &worker, &priorities).await.map_err(store_error)?;
-                // An unacknowledged claim may be committed, but must not launch
-                // a worker. The durable lease recovers it instead.
-                tx.commit().await.map_err(db_error)?;
-                Ok((lease, db))
-            })
-            .await;
-            let Ok((lease, db)) = claim else { break };
-            if let Some(lease) = lease {
-                let (rt, facts) = (rt.clone(), facts.clone());
-                tasks.spawn(async move {
-                    execute(rt, facts, wire, lease).await;
-                });
-            } else {
+        for (pool, running) in pools.iter().zip(&running) {
+            while running.load(std::sync::atomic::Ordering::SeqCst) < pool.cap {
+                let claim = observed_maintenance(MaintenanceBackend::Postgres, MaintenanceLane::Claim, async {
+                    let mut db = connect(&rt).await?;
+                    let tx = db.transaction().await.map_err(db_error)?;
+                    let s = schema(&rt)?;
+                    let store = Store::new(s).map_err(store_error)?;
+                    tx.batch_execute("SET LOCAL lock_timeout='2s'; SET LOCAL statement_timeout='5s'").await.map_err(db_error)?;
+                    tx.query_one("SELECT pg_advisory_xact_lock_shared(1095323725,hashtext($1))", &[&s]).await.map_err(db_error)?;
+                    let claimed = store.claim_scoped(&tx, &worker, &priorities, &pool.scope).await.map_err(store_error)?;
+                    // An unacknowledged claim may be committed, but must not launch
+                    // a worker. The durable lease recovers it instead.
+                    tx.commit().await.map_err(db_error)?;
+                    Ok((claimed, db))
+                })
+                .await;
+                let Ok((claimed, db)) = claim else {
+                    observe_claim(MaintenanceBackend::Postgres, &pool.name, ClaimOutcome::Error);
+                    break;
+                };
+                if let Some(lease) = claimed.lease {
+                    observe_claim(MaintenanceBackend::Postgres, &pool.name, ClaimOutcome::Claimed);
+                    if lease.reclaimed {
+                        observe_lease_event(
+                            MaintenanceBackend::Postgres,
+                            crate::job_pools::queue_of(&declared, &lease.operation),
+                            LeaseEvent::Reclaimed,
+                        );
+                    }
+                    let (rt, facts) = (rt.clone(), facts.clone());
+                    let slot = Slot::take(running);
+                    tasks.spawn(async move {
+                        let _slot = slot;
+                        execute(rt, facts, wire, lease).await;
+                    });
+                } else {
+                    let outcome = if claimed.contended { ClaimOutcome::Contended } else { ClaimOutcome::Empty };
+                    observe_claim(MaintenanceBackend::Postgres, &pool.name, outcome);
+                    let _ = db.release().await;
+                    break;
+                }
+                // An acknowledged claim must not be discarded just because the
+                // separately bounded pool reset is slow or fails.
                 let _ = db.release().await;
-                break;
             }
-            // An acknowledged claim must not be discarded just because the
-            // separately bounded pool reset is slow or fails.
-            let _ = db.release().await;
+            set_pool(MaintenanceBackend::Postgres, &pool.name, running.load(std::sync::atomic::Ordering::SeqCst), pool.cap);
         }
         tokio::select! {
             _=tokio::time::sleep(Duration::from_millis(100))=>{},
@@ -1478,6 +1503,57 @@ pub(crate) async fn supervisor(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire
                 return;
             },
         }
+    }
+}
+
+/// Samples the jobs table every few seconds for the per-queue depth gauges. A failed or slow sample keeps the previous values and
+/// counts an error; it never blocks claiming.
+async fn sample_queue_depth(rt: Arc<Runtime>, facts: Arc<Value>) {
+    use crate::job_pools::{observe_sample_error, record_depth, Depth, DepthRow};
+    use crate::relational_jobs::MaintenanceBackend;
+    const INTERVAL: Duration = Duration::from_secs(2);
+    loop {
+        let sampled = tokio::time::timeout(Duration::from_secs(5), async {
+            let db = connect(&rt).await?;
+            let table = format!("{}.aip_jobs", schema(&rt)?);
+            let rows = db
+                .query(
+                    &format!(
+                        "SELECT operation, \
+                           count(*) FILTER (WHERE state='QUEUED' AND next_run_at<=clock_timestamp() AND run_deadline>clock_timestamp())::bigint, \
+                           count(*) FILTER (WHERE state='QUEUED' AND next_run_at>clock_timestamp())::bigint, \
+                           count(*) FILTER (WHERE state IN ('RUNNING','CANCEL_REQUESTED') AND lease_until>clock_timestamp())::bigint, \
+                           count(*) FILTER (WHERE state='RUNNING' AND lease_until<=clock_timestamp())::bigint, \
+                           COALESCE(extract(epoch FROM clock_timestamp()-min(next_run_at) FILTER (WHERE state='QUEUED' AND next_run_at<=clock_timestamp() AND run_deadline>clock_timestamp())),0)::float8 \
+                         FROM {table} WHERE state IN ('QUEUED','RUNNING','CANCEL_REQUESTED') GROUP BY operation"
+                    ),
+                    &[],
+                )
+                .await
+                .map_err(db_error)?;
+            let _ = db.release().await;
+            let mut out = Vec::with_capacity(rows.len());
+            for row in rows {
+                let count = |i: usize| row.try_get::<_, i64>(i).map(|n| n.max(0) as u64).map_err(db_error);
+                out.push(DepthRow {
+                    operation: row.try_get(0).map_err(db_error)?,
+                    depth: Depth {
+                        ready: count(1)?,
+                        delayed: count(2)?,
+                        running: count(3)?,
+                        expired: count(4)?,
+                        oldest_ready_seconds: row.try_get::<_, f64>(5).map_err(db_error)?.max(0.0),
+                    },
+                });
+            }
+            Ok::<_, &'static str>(out)
+        })
+        .await;
+        match sampled {
+            Ok(Ok(rows)) => record_depth(MaintenanceBackend::Postgres, &facts, rows),
+            _ => observe_sample_error(MaintenanceBackend::Postgres),
+        }
+        tokio::time::sleep(INTERVAL).await;
     }
 }
 async fn execute(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease: Lease) {
@@ -1740,6 +1816,11 @@ async fn settle_stopped_run(
             }
             Settlement::OwnershipLost => {
                 observe_settlement(backend, SettlementEvent::LeaseLost);
+                crate::job_pools::observe_lease_event(
+                    backend,
+                    crate::job_pools::queue_of(&crate::job_pools::declared_queues(facts), &lease.operation),
+                    crate::job_pools::LeaseEvent::Lost,
+                );
                 last_failure = "lease ownership lost";
                 break;
             }
@@ -2913,6 +2994,7 @@ mod safety_tests {
             attempt: 1,
             run_deadline: "x".into(),
             trace_id: trace.map(str::to_owned),
+            reclaimed: false,
         };
         let trace = "4bf92f3577b34da6a3ce929d0e0e4738";
         assert_eq!(lease_trace_id(&lease(Some(trace))), trace);

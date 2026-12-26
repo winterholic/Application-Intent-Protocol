@@ -430,6 +430,12 @@ CI 시간 안에서 도는 시험 둘이 서비스의 부하·복원 성질을 �
 | `aip_mysql_pool_acquisitions_total` | `kind`, `result` | MySQL driver의 connection checkout/transaction start 누적 수: ok/timeout/error/cancelled. |
 | `aip_job_supervisor_waits_total` | `backend`, `lane`, `outcome` | 로컬 durable supervisor 대기 결과 누적 수. backend: postgres/mysql(MySQL·MariaDB 계열), lane: claim/schedule/outbox/message/cleanup/workflow, outcome: completed/error/timeout/cancelled. 고정 48개 series. workflow lane은 정의에 workflow가 있을 때만 돈다. |
 | `aip_job_settlement_events_total` | `backend`, `event` | 로컬 job 정산 시도 및 중단 이벤트 누적 수. confirmed/precommit_error/ack_unknown/lease_lost/abandoned_unknown/abandoned_other, 고정 12개 series. |
+| `aip_job_queue_depth` | `backend`, `queue`, `state` | queue별 job run 수(gauge, 2초 주기 표본). state: ready(대기 중이고 시각이 됨), delayed(대기 중이고 아직 시각 전), running(살아 있는 lease), expired(lease가 끝나 다시 claim 대상). 정의가 선언한 모든 queue와 `default`는 비어도 0으로 나온다. 인스턴스마다 같은 표를 읽으므로 인스턴스를 합칠 때는 sum이 아니라 max를 쓴다. |
+| `aip_job_queue_oldest_ready_seconds` | `backend`, `queue` | 시각이 된 run 가운데 가장 오래 기다린 것의 나이(gauge, 없으면 0). |
+| `aip_job_claims_total` | `backend`, `pool`, `outcome` | 이 인스턴스 pool의 claim 라운드 결과. claimed, empty(해당 queue에 실행할 run 없음), contended(실행할 run은 있었으나 동시 claim 쪽이 후보를 모두 먼저 잡음), error. `job_pools`가 없으면 pool 이름은 `all`. |
+| `aip_job_lease_events_total` | `backend`, `queue`, `event` | lease 경합. reclaimed(만료된 lease의 run을 이어받음), lost(실행 중이던 job이 heartbeat나 정산에서 lease를 잃었음을 확인). |
+| `aip_job_pool_running`, `aip_job_pool_capacity` | `backend`, `pool` | 이 인스턴스 pool이 지금 실행하는 job 수와 상한(gauge). |
+| `aip_job_queue_sample_errors_total` | `backend` | 깊이 표본 읽기가 실패하거나 5초를 넘긴 횟수. 실패하면 직전 값을 유지한다. |
 | `aip_request_log_dropped_total` | 없음 | bounded request log queue가 full/closed여서 버린 로그 누적 수. 로그 writer의 batch 집계 초기화와 독립. |
 | `aip_requests_total` | `route`, `status`, `code` | 끝난 요청 수. `route`는 고정 이름(`read`, `apply`, `jobs` 등, 그 밖은 `other`), `code`는 실패 응답의 AIP 오류 코드 |
 | `aip_request_duration_seconds` | `route` | 요청 수락부터 응답 완료까지(histogram, 5ms~30s) |
@@ -439,6 +445,23 @@ CI 시간 안에서 도는 시험 둘이 서비스의 부하·복원 성질을 �
 | `aip_job_duration_seconds` | `operation` | durable job 실행 소요 시간(histogram, 5ms~30s) |
 
 label에는 경로·query·본문·principal을 넣지 않아 호출자 입력이 metric series 수를 늘리지 않는다. 오류율은 `status`가 아니라 `code!=""`로 계산한다. 많은 거부가 HTTP 200 본문의 오류 코드로 전달되기 때문이다.
+
+#### job queue metrics(JOB-12)
+
+queue는 정의의 `queue`로 정하고 pool은 서비스 설정 `job_pools`로 정한다([MANAGED-EXECUTION.md](MANAGED-EXECUTION.md#queue와-worker-pool)). 쓰는 법은 다음과 같다.
+
+```promql
+# queue가 밀리는가: 오래 기다린 run과 실행 중 수
+max by (queue) (aip_job_queue_oldest_ready_seconds)
+max by (queue) (aip_job_queue_depth{state="ready"})
+# pool이 가득 찼는가
+aip_job_pool_running / aip_job_pool_capacity
+# 인스턴스가 같은 run을 두고 다투는가, lease가 끊기는가
+sum by (pool) (rate(aip_job_claims_total{outcome="contended"}[5m]))
+sum by (queue, event) (rate(aip_job_lease_events_total[5m]))
+```
+
+label 값은 정의가 선언한 queue 이름(검증된 짧은 이름), 서비스 설정의 pool 이름, 고정 어휘뿐이라 호출자 입력이 series 수를 늘리지 않는다. 깊이는 jobs 표를 operation별로 묶는 읽기 한 번(state가 queued/running인 행만)이며 claim과 별개의 연결로 2초마다 돈다. 어떤 queue에 서빙하는 pool이 없으면 `ready`가 쌓이고 `oldest_ready_seconds`가 커진다. 고정 알림 임계값은 부하 실측 전 확정하지 않는다.
 
 supervisor 지표는 작업 수행 결과가 아니라 로컬 대기 결과다. `completed`는 빈 claim, 처리할 항목이 없는 sweep, 개별 실패를 내부에서 기록하고 계속한 sweep도 포함한다. `timeout`은 외부의 12초 대기 예산 만료이며, 내부 DB 오류를 반환한 `error`와 구분한다. `cancelled`는 poll 이후 완료 전에 drop된 대기다. 원격 commit/외부 효과의 취소나 성공을 증명하지 않는다. 비활성 trigger lane은 카운트하지 않는다. Prometheus와 OTLP의 동일 누적 series를 이용해 다음과 같이 원인을 좁힌다.
 

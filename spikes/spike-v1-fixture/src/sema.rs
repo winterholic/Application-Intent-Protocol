@@ -3324,6 +3324,19 @@ impl<'a> Ctx<'a> {
                 self.d("DEF.BAD_VALUE", format!("priority `{level}`는 low, normal, high 중 하나여야 함"), *at);
             }
         }
+        if let Some((queue, at)) = &operation.queue {
+            if !job || workflow.is_some() {
+                self.d(
+                    "DEF.UNSUPPORTED",
+                    "queue는 worker가 실행하는 operation job에만 선언한다(workflow의 단계가 되는 job이 자기 queue를 갖는다)",
+                    *at,
+                );
+            } else if queue == "default" {
+                self.d("DEF.BAD_VALUE", "queue `default`는 queue를 선언하지 않은 job의 queue다. 선언하지 말 것", *at);
+            } else if !valid_queue_name(queue) {
+                self.d("DEF.BAD_VALUE", format!("queue `{queue}`는 소문자로 시작하는 소문자·숫자·밑줄 32자 이하여야 함"), *at);
+            }
+        }
         if let Some(w) = workflow {
             if !job || operation.effect != "none" || !operation.access.is_empty() || !operation.implementation.is_empty() || operation.internal {
                 self.d(
@@ -3391,6 +3404,9 @@ impl<'a> Ctx<'a> {
         }
         if let Some((level, _)) = &operation.priority {
             value["priority"] = json!(level);
+        }
+        if let Some((queue, _)) = &operation.queue {
+            value["queue"] = json!(queue);
         }
         if let Some(w) = workflow {
             value["implementation"] = json!("");
@@ -4121,6 +4137,14 @@ const STREAM_MAX_BYTES: u64 = 16 * 1024 * 1024;
 const STREAM_DEFAULT_MAX_CHUNKS: u64 = 1024;
 const STREAM_DEFAULT_MAX_BYTES: u64 = 1024 * 1024;
 const STREAM_MAX_DEADLINE_MS: u64 = 600_000;
+
+/// A job queue name: a lowercase letter, then lowercase letters, digits and underscores, at most 32 characters. The same bound is
+/// enforced again by service configuration, so a name that reaches a metric label or a SQL parameter is always this shape.
+pub fn valid_queue_name(value: &str) -> bool {
+    value.len() <= 32
+        && value.bytes().next().is_some_and(|b| b.is_ascii_lowercase())
+        && value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
 
 fn valid_message_queue(value: &str) -> bool {
     let mut bytes = value.bytes();

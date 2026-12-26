@@ -536,7 +536,7 @@ fn extension(name: &str, value: &Lit, span: Span, operation: bool) -> R<Extensio
     let eo = obj(value, span, "extension")?;
     let mut allowed = vec!["kind", "input", "output", "access", "effect", "deadline", "implementation", "internal"];
     if operation {
-        allowed.extend(["allow", "native", "chunk", "maxChunks", "maxBytes", "priority", "workflow"]);
+        allowed.extend(["allow", "native", "chunk", "maxChunks", "maxBytes", "priority", "queue", "workflow"]);
     }
     keys(eo, &allowed, "extension")?;
     let mut ext = Extension {
@@ -555,6 +555,7 @@ fn extension(name: &str, value: &Lit, span: Span, operation: bool) -> R<Extensio
         max_chunks: None,
         max_bytes: None,
         priority: None,
+        queue: None,
         workflow: None,
         span,
     };
@@ -599,6 +600,9 @@ fn extension(name: &str, value: &Lit, span: Span, operation: bool) -> R<Extensio
     }
     if let Some((value, at)) = get(eo, "internal") {
         ext.internal = boolean(value, at, "internal")?;
+    }
+    if let Some((value, at)) = get(eo, "queue") {
+        ext.queue = Some((s(value, at, "queue")?.to_string(), at));
     }
     if let Some((value, at)) = get(eo, "priority") {
         ext.priority = Some((s(value, at, "priority")?.to_string(), at));

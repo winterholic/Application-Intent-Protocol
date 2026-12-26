@@ -540,6 +540,9 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
             per_principal_uploads: limits.per_principal_uploads,
         }
     });
+    if let Some(pools) = &config.job_pools {
+        spike_v6_transport::job_pools::validate_config(pools).map_err(|_| configuration_error())?;
+    }
     let db_pool = config.db_pool.build()?;
     let rate_limit = config
         .rate_limit
@@ -566,6 +569,7 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
         client_publish: config.messaging.client_publish,
         client_consume: config.messaging.client_consume,
         resource_limits,
+        job_pools: config.job_pools.clone(),
         object_transfer_lifetime: Duration::from_millis(config.object_transfer_lifetime_ms),
         object_reconcile_interval: Duration::from_secs(60),
         object_scan,

@@ -231,6 +231,10 @@ pub fn features_in_use(facts: &Value) -> BTreeMap<String, Vec<String>> {
         if operation["priority"].is_string() {
             mark("operation.priority", name.clone());
         }
+        // The queue name itself stays off the public projection: it names how the operator splits the deployment.
+        if operation["queue"].is_string() {
+            mark("operation.queue", name.clone());
+        }
         if let Some(workflow) = operation["workflow"].as_object() {
             mark("operation.workflow", name.clone());
             for step in workflow["steps"].as_array().into_iter().flatten() {
@@ -288,6 +292,7 @@ const FEATURES: &[Feature] = &[
     Feature { id:"operation.workflow.fan-out", area:"execution", source:"definition", adapters:PG_MYSQL, title:"Bounded fan-out and fan-in over a list input (JOB-03)", docs:"product/MANAGED-EXECUTION.md#워크플로-job-그래프-fan-outfan-in-신호-대기" },
     Feature { id:"operation.workflow.wait", area:"execution", source:"definition", adapters:PG_MYSQL, title:"Durable wait for a signal with a timeout, no worker held (JOB-04)", docs:"product/MANAGED-EXECUTION.md#신호-대기-wait" },
     Feature { id:"operation.priority", area:"execution", source:"definition", adapters:PG_MYSQL, title:"Job priority and per-owner fair claim (JOB-12)", docs:"product/MANAGED-EXECUTION.md#우선순위와-공정-claim" },
+    Feature { id:"operation.queue", area:"execution", source:"definition", adapters:PG_MYSQL, title:"Named job queues: `queue` on an operation job (JOB-12)", docs:"product/MANAGED-EXECUTION.md#queue와-worker-pool" },
     Feature { id:"operation.access.files", area:"execution", source:"access", adapters:PG_MYSQL, title:"Managed file read and write from a worker", docs:"product/MANAGED-EXECUTION.md" },
     Feature { id:"operation.access.events", area:"execution", source:"access", adapters:PG_MYSQL, title:"Managed event publish from a worker", docs:"product/MANAGED-EXECUTION.md" },
     Feature { id:"operation.access.http", area:"communication", source:"access", adapters:PG_MYSQL, title:"Named outbound HTTP integration with egress policy and effect journal", docs:"product/MANAGED-EXECUTION.md" },
@@ -297,6 +302,7 @@ const FEATURES: &[Feature] = &[
     Feature { id:"operation.access.apply", area:"data", source:"access", adapters:PG_MYSQL, title:"Worker runs a declared transition under the caller's policy (ctx.data.apply)", docs:"product/MANAGED-EXECUTION.md#업무-데이터-읽기와-전이" },
     Feature { id:"operation.access.mongo", area:"data", source:"access", adapters:MYSQL, title:"Declared MongoDB collection grant", docs:"product/INFRASTRUCTURE.md" },
     Feature { id:"operation.access.redis", area:"data", source:"access", adapters:MYSQL, title:"Declared Redis key grant", docs:"product/INFRASTRUCTURE.md" },
+    Feature { id:"jobs.queue-pools", area:"operations", source:"operator", adapters:PG_MYSQL, title:"Per-queue worker pools with caps and Prometheus queue-depth and lease-contention metrics (JOB-12)", docs:"product/MANAGED-EXECUTION.md#queue와-worker-pool" },
     Feature { id:"jobs.signal", area:"execution", source:"operator", adapters:PG_MYSQL, title:"jobs.signal in the TypeScript and Python SDKs", docs:"product/SDK.md#durable-job-file-event-api" },
     Feature { id:"jobs.settle", area:"operations", source:"operator", adapters:PG_MYSQL, title:"Audited operator settlement and redrive of unknown external effects (JOB-07)", docs:"product/OPERATIONS.md#실패-job-조회와-재처리" },
     Feature { id:"http.outbound-rate-limit", area:"communication", source:"operator", adapters:PG_MYSQL, title:"Operator-declared outbound rate limits per named integration (HTTP-11)", docs:"product/MANAGED-EXECUTION.md#outbound-rate-limit" },

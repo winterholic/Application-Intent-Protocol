@@ -145,3 +145,90 @@ async fn invalid_priority_tables_are_refused_and_delayed_or_expired_work_is_not_
     enqueue(&db, "owner-b", "normalize", "now").await;
     assert_eq!(claim(&db, &[]).await.unwrap().1, "now");
 }
+
+fn only(operations: &[&str]) -> aip_execution::QueueScope {
+    aip_execution::QueueScope::Only(operations.iter().map(|o| o.to_string()).collect())
+}
+
+async fn claim_in(db: &Db, scope: &aip_execution::QueueScope, priorities: &[(String, i32)]) -> Option<(String, String)> {
+    let claimed = db.store().claim_scoped(&db.client, "worker", priorities, scope).await.unwrap();
+    let lease = claimed.lease?;
+    Some((lease.owner.clone(), lease.input["k"].as_str().unwrap().to_string()))
+}
+
+/// JOB-12 queues: a claim in a queue only sees that queue's operations, and the fair share between owners counts only the leases
+/// that owner holds inside the same queue.
+#[tokio::test]
+async fn a_queue_claim_sees_only_its_operations_and_fairness_counts_only_its_own_leases() {
+    let db = Db::new().await;
+    let payments = only(&["charge", "refund"]);
+    let default = aip_execution::QueueScope::Except(vec!["charge".into(), "refund".into(), "email".into()]);
+    // The report backlog belongs to the default queue; flood holds three of its slots.
+    for n in 0..3 {
+        enqueue(&db, "flood", "report", &format!("flood-report-{n}")).await;
+    }
+    for n in 0..3 {
+        enqueue(&db, "flood", "charge", &format!("flood-charge-{n}")).await;
+    }
+    for n in 0..2 {
+        enqueue(&db, "small", "charge", &format!("small-charge-{n}")).await;
+    }
+    enqueue(&db, "small", "email", "small-email").await;
+    for _ in 0..3 {
+        let (owner, key) = claim_in(&db, &default, &[]).await.expect("report work");
+        assert!(owner == "flood" && key.starts_with("flood-report"), "the default queue serves only operations that declare no queue: {key}");
+    }
+    assert!(claim_in(&db, &default, &[]).await.is_none(), "charge and email are not default work");
+    // flood holds 3 leases in the default queue. With a global count small would go first; inside payments both hold none.
+    let mut order = vec![];
+    while let Some((_, key)) = claim_in(&db, &payments, &[]).await {
+        order.push(key);
+    }
+    assert_eq!(order, ["flood-charge-0", "small-charge-0", "flood-charge-1", "small-charge-1", "flood-charge-2"]);
+    assert!(claim_in(&db, &only(&["nobody"]), &[]).await.is_none());
+    assert!(claim_in(&db, &only(&[]), &[]).await.is_none(), "an empty queue matches nothing, not everything");
+    assert_eq!(claim_in(&db, &only(&["email"]), &[]).await.unwrap().1, "small-email");
+}
+
+/// Declared priority still orders runs inside a queue, and applies only to the operations the queue contains.
+#[tokio::test]
+async fn priority_holds_inside_a_queue() {
+    let db = Db::new().await;
+    enqueue(&db, "a", "refund", "a-refund").await;
+    enqueue(&db, "a", "charge", "a-charge").await;
+    enqueue(&db, "a", "report", "a-report-urgent").await;
+    let priorities = vec![("charge".to_string(), 2), ("refund".to_string(), 0), ("report".to_string(), 2)];
+    let payments = only(&["charge", "refund"]);
+    assert_eq!(claim_in(&db, &payments, &priorities).await.unwrap().1, "a-charge");
+    assert_eq!(claim_in(&db, &payments, &priorities).await.unwrap().1, "a-refund");
+    assert!(claim_in(&db, &payments, &priorities).await.is_none());
+    assert_eq!(claim_in(&db, &aip_execution::QueueScope::All, &priorities).await.unwrap().1, "a-report-urgent");
+}
+
+/// The contention signals: a round that finds runnable work but loses every candidate to a concurrent claimant is `contended`, an
+/// empty queue is not, and taking over an expired lease says so.
+#[tokio::test]
+async fn contended_claims_and_reclaimed_leases_are_reported() {
+    let db = Db::new().await;
+    let payments = only(&["charge"]);
+    let empty = db.store().claim_scoped(&db.client, "w", &[], &payments).await.unwrap();
+    assert!((empty.lease.is_none(), empty.contended) == (true, false));
+    enqueue(&db, "a", "charge", "only-job").await;
+    // Another instance is in the middle of claiming the only runnable run: its row lock is held.
+    let (other, connection) = tokio_postgres::connect(DB, NoTls).await.unwrap();
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
+    other.batch_execute("BEGIN").await.unwrap();
+    let held = db.store().claim_scoped(&other, "other", &[], &payments).await.unwrap();
+    assert!(held.lease.is_some() && !held.lease.as_ref().unwrap().reclaimed, "a queued run is not a reclaim");
+    let lost = db.store().claim_scoped(&db.client, "w", &[], &payments).await.unwrap();
+    assert!(lost.lease.is_none() && lost.contended, "work existed, a concurrent claimant had it");
+    other.batch_execute("COMMIT").await.unwrap();
+    let after = db.store().claim_scoped(&db.client, "w", &[], &payments).await.unwrap();
+    assert!(after.lease.is_none() && !after.contended, "a leased run is not runnable work");
+    // The lease runs out: the next claim takes the run over and reports it.
+    db.client.batch_execute(&format!("UPDATE {}.aip_jobs SET lease_until = clock_timestamp() - interval '1 second'", db.schema)).await.unwrap();
+    let taken = db.store().claim_scoped(&db.client, "w", &[], &payments).await.unwrap().lease.expect("expired lease is claimable");
+    assert!(taken.reclaimed && taken.attempt == 2);
+}

@@ -492,6 +492,7 @@ resource Comment { fields { id: Id; org: Org; note: Note; body: Text } rows read
             max_chunks: None,
             max_bytes: None,
             priority: None,
+            queue: None,
             workflow: None,
             span: sp,
         });

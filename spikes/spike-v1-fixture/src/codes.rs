@@ -147,6 +147,7 @@ pub const BLOCK_KEYS: &[(&str, &[&str])] = &[
             "internal",
             "native",
             "priority",
+            "queue",
             "workflow",
         ],
     ),

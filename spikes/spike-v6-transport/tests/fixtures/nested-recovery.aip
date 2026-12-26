@@ -70,6 +70,7 @@ operation job holdJob {
   effect managed
   deadline 60s
   implementation "nested.holdJob"
+  queue slow
 }
 operation job fanChild {
   input { n: Int }

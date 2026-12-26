@@ -1,6 +1,6 @@
 mod jobs;
 
-pub use jobs::{Error, JOB_STATE_QUEUED, JobResult, Lease, NewRun, Redrive, Rejection, Run, RunSummary, Store, ddl};
+pub use jobs::{Claimed, Error, JOB_STATE_QUEUED, JobResult, Lease, NewRun, QueueScope, Redrive, Rejection, Run, RunSummary, Store, ddl};
 
 pub mod file_policy;
 pub mod file_scan;

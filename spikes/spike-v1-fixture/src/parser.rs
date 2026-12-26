@@ -1116,6 +1116,7 @@ impl Parser {
             max_chunks: None,
             max_bytes: None,
             priority: None,
+            queue: None,
             workflow: None,
             span,
         };
@@ -1163,10 +1164,11 @@ impl Parser {
                 "deadline" => x.deadline_ms = Some(self.dur()?),
                 "implementation" => x.implementation = self.string()?,
                 "internal" => x.internal = true,
-                "priority" | "workflow" if !operation => {
+                "priority" | "queue" | "workflow" if !operation => {
                     return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("{block} 안 알 수 없는 키 `{key}`"), sp));
                 }
                 "priority" => x.priority = Some((self.ident()?, sp)),
+                "queue" => x.queue = Some((self.ident()?, sp)),
                 "workflow" => x.workflow = Some(self.workflow(sp)?),
                 o => return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("{block} 안 알 수 없는 키 `{o}`"), sp)),
             }

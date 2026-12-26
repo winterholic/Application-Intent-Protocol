@@ -455,6 +455,7 @@ pub(crate) fn render() -> String {
         out.push_str(&format!("aip_file_scan_total{{outcome=\"{name}\"}} {}\n", count.load(Ordering::Relaxed)));
     }
     crate::rollout::render_metrics(&mut out);
+    crate::job_pools::render_metrics(&mut out);
     out.push_str("# HELP aip_db_pool_operations_total PostgreSQL pool lifecycle outcomes.\n# TYPE aip_db_pool_operations_total counter\n");
     for ((phase, result), count) in pool_counts() {
         out.push_str(&format!("aip_db_pool_operations_total{{phase=\"{phase}\",result=\"{result}\"}} {count}\n"));

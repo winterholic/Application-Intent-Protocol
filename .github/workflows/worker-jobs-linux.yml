@@ -139,14 +139,15 @@ jobs:
         run: AIP_TEST_BWRAP=1 cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --lib isolation::tests --locked --target-dir target
       - name: Run durable worker, retry, schedule, webhook and outbox jobs
         if: ${{ !cancelled() }}
-        run: cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test job_retry --test job_breaker --test job_effect_faults --test durable_nested_recovery --test durable_multi_instance --test triggers --test outbox --test otlp --test audit_scope --test egress_limit --test job_convert --test job_provider --test encryption_gate --test encryption_e2e --test bundle_http --test log_line_closed_stderr
+        run: cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test job_retry --test job_breaker --test job_effect_faults --test durable_nested_recovery --test durable_multi_instance --test job_queues --test triggers --test outbox --test otlp --test audit_scope --test egress_limit --test job_convert --test job_provider --test encryption_gate --test encryption_e2e --test bundle_http --test log_line_closed_stderr
       - name: Run managed workflows (fan-out, fan-in, failure policy, wait and signal), claim fairness and priority
         if: ${{ !cancelled() }}
         run: |
-          cargo test --manifest-path spikes/spike-v1-fixture/Cargo.toml --locked --target-dir target --test workflow
+          cargo test --manifest-path spikes/spike-v1-fixture/Cargo.toml --locked --target-dir target --test workflow --test job_queue
           cargo test -p aip-execution --locked --no-fail-fast --lib workflow::
           cargo test -p aip-execution --locked --no-fail-fast --test workflow_store --test job_fairness --test jobs
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test workflow_jobs --test workflow_signals --test job_claim_order
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --lib job_pools
       - name: Run workflow signal SDK tests with Node and Python
         if: ${{ !cancelled() }}
         run: |

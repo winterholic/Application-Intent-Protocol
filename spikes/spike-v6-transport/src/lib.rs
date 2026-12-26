@@ -34,6 +34,7 @@ pub mod file_scan_store;
 mod health;
 pub mod hosting;
 pub mod infrastructure;
+pub mod job_pools;
 pub mod job_spans;
 mod messaging_transport;
 mod metrics;
@@ -142,6 +143,8 @@ fn configured_features(runtime: &server::Runtime, durable_configured: bool, rela
         ("operation.workflow.fan-out", durable_configured),
         ("operation.workflow.wait", durable_configured),
         ("operation.priority", durable_configured),
+        ("operation.queue", durable_configured),
+        ("jobs.queue-pools", durable_configured && runtime.infrastructure.job_pools.is_some()),
         ("jobs.signal", durable_configured),
         ("security.identity-verification", privacy),
         ("security.consent", privacy),

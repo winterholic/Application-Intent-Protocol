@@ -36,7 +36,7 @@
 | `access` | `access name = totalOfVisible(R)  \|  access name(a: Actor, c: X.Id) = condition` | 집계·확장 결과를 누구에게 줄지 정하는 guard |
 | `limit` | `limit name on R = atMost N where condition` | 조건에 맞는 행 수의 상한. resource가 invariant로 per 필드마다 건다 |
 | `resource` | `resource Name { ... }` | 테이블 하나와 그 테이블을 여는 방식 |
-| `operation` | `operation read\|job\|stream name { input; output; chunk; allow; effect; deadline; implementation; priority; workflow { ... }; native keyed ... }` | resource 없는 연산. 확장 구현을 부르거나, 하나의 typed key로 제한된 native metadata projection을 실행한다. `stream`은 호출자에게 typed chunk를 SSE로 흘리고 마지막에 output 하나(또는 오류) 프레임으로 끝나는 동기 연산이다. main 후보 List·Record·Int64·Float 타입은 operation output에서만 허용(정책 입력은 미지원) |
+| `operation` | `operation read\|job\|stream name { input; output; chunk; allow; effect; deadline; implementation; priority; queue; workflow { ... }; native keyed ... }` | resource 없는 연산. 확장 구현을 부르거나, 하나의 typed key로 제한된 native metadata projection을 실행한다. `stream`은 호출자에게 typed chunk를 SSE로 흘리고 마지막에 output 하나(또는 오류) 프레임으로 끝나는 동기 연산이다. main 후보 List·Record·Int64·Float 타입은 operation output에서만 허용(정책 입력은 미지원) |
 
 ### resource
 
@@ -134,6 +134,7 @@
 | `internal` | `internal` | server 전용 여부. native keyed에는 허용하지 않음 |
 | `native` | `native keyed Resource { key; path; predicate }` | checked SQL 계획. key 하나, Id/Ref 경로와 Bool 서버 predicate만 허용 |
 | `priority` | `priority low \| normal \| high` | worker가 실행하는 operation job의 claim 순서. 선언한 단계끼리는 엄격하게 높은 것이 먼저이고(낮은 단계는 높은 단계가 비어야 실행된다. 기한 안에 못 돌면 deadline_exceeded), 같은 단계 안에서는 principal(owner)별로 동시에 쥔 job 수가 적은 쪽이 먼저다. 선언하지 않으면 normal. job만 가능하고 read나 workflow에는 쓸 수 없다 |
+| `queue` | `queue payments` | worker가 실행하는 operation job이 속할 이름 있는 queue. 선언하지 않은 job은 `default` queue에 속한다. 어느 queue를 어느 instance가 몇 개까지 동시에 실행할지는 정의가 아니라 서비스 설정(`jobs.pools`)이 정한다. queue 안에서도 priority와 owner 공정 claim이 그대로 적용된다. 소문자로 시작하는 소문자·숫자·밑줄 32자 이하이고 `default`는 선언할 수 없다. job만 가능하고 read나 workflow에는 쓸 수 없다 |
 | `workflow` | `workflow { expire 3 days; failure failFast\|collect; step name { ... }; result { out: source } }` | operation job을 서버가 소유한 그래프로 만든다. 각 step은 독립 durable job이거나 signal을 기다리는 wait다. 부모에는 worker·implementation·access·deadline이 없고(effect none) 각 job step이 자기 선언대로 실행·인가된다. job 입력에는 List(Text|Int|Bool, 1~64)도 쓸 수 있다(allow는 목록 입력을 읽지 못한다) |
 
 ### workflow

@@ -57,6 +57,7 @@ operation job fetch {
   deadline 60s
   implementation "private.fetch"
   priority high
+  queue payments
 }
 operation job merge {
   input { lengths: List(Int,16) }
