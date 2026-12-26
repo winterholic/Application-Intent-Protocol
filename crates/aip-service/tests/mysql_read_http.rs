@@ -123,6 +123,26 @@ async fn post(addr: std::net::SocketAddr, path: &str, token: Option<&str>, finge
     serde_json::from_str(text.split_once("\r\n\r\n").unwrap().1).unwrap_or_else(|_| panic!("not JSON: {text}"))
 }
 
+/// `/read` with extra raw header lines, to prove what the adapter refuses.
+async fn post_with_headers(addr: std::net::SocketAddr, token: &str, fingerprint: &str, body: &Value, headers: &str) -> Value {
+    let body = body.to_string();
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    stream
+        .write_all(
+            format!(
+                "POST /read HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer {token}\r\nx-aip-contract: {fingerprint}\r\n{headers}content-length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    let mut out = Vec::new();
+    tokio::time::timeout(std::time::Duration::from_secs(10), stream.read_to_end(&mut out)).await.unwrap().unwrap();
+    let text = String::from_utf8(out).unwrap();
+    serde_json::from_str(text.split_once("\r\n\r\n").unwrap().1).unwrap_or_else(|_| panic!("not JSON: {text}"))
+}
+
 async fn get(addr: std::net::SocketAddr, path: &str) -> u16 {
     let mut stream = TcpStream::connect(addr).await.unwrap();
     stream.write_all(format!("GET {path} HTTP/1.1\r\nhost: localhost\r\n\r\n").as_bytes()).await.unwrap();
@@ -233,12 +253,24 @@ async fn mysql_read_path_serves_policy_reads_and_fences_ddl() {
     assert_eq!(rich["rows"][0]["bookmarkCount"], 2, "{rich}");
     assert_eq!(rich["rows"][1]["bookmarkCount"], 1);
 
+    // SEC-07: the MySQL adapter has no delegation tables, so a request that names a subject is refused rather than served as if the
+    // header were absent.
+    let delegated = post_with_headers(
+        addr,
+        member1.as_deref().unwrap(),
+        &contract,
+        &read(json!({ "read": "Note", "select": ["id"] })),
+        "x-aip-on-behalf-of: 42\r\n",
+    )
+    .await;
+    assert_eq!(delegated["code"], "WIRE.FORBIDDEN", "{delegated}");
+
     // SEC-01: a default `release count` applies the source `rows read` policy (COUNT over CASE on MySQL) and needs the source access
     // check; the unmanaged club is refused and the count never includes the club-12 approval hidden from this manager.
     let approved = |token: &Option<String>, club: i64| list(token, json!({ "aggregate": "Apply.approvedCount", "input": {"clubId": club} }));
     let counted = approved(&member1, 10).await;
     assert_eq!(counted["ok"], true, "{counted}");
-    assert!(counted.to_string().contains("\"approvedCount\":2") || counted.to_string().contains(":2"), "club-10 approvals only: {counted}");
+    assert_eq!(counted["rows"], json!([2]), "club-10 approvals only: {counted}");
     assert_ne!(approved(&member1, 12).await["ok"], true, "a club the caller does not manage is refused");
     assert_ne!(approved(&anon, 10).await["ok"], true, "anonymous callers are refused");
 
