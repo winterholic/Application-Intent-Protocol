@@ -107,6 +107,25 @@ test("file operations encode and decode base64 JSON within the request size limi
   await assert.rejects(client.files.put("reports", "large.bin", new Uint8Array(768 * 1024 - 1024 + 1), "application/octet-stream"), (error: any) => error.code === "WIRE.BAD_VALUE");
 });
 
+test("zero-byte managed files preserve exact metadata and empty bytes", async () => {
+  const calls: unknown[][] = [];
+  const metadata = { id: "file-empty", bucket: "reports", name: "empty.txt", mediaType: "text/plain", size: 0 };
+  const client = createJobsClient(async (route, body) => {
+    calls.push([route, body]);
+    if (route === "/files/put") return ok({ file: metadata });
+    if (route === "/files/get") return ok({ file: metadata, base64: "" });
+    assert.fail(`unexpected route ${route}`);
+  }, binding);
+  assert.deepEqual(await client.files.put("reports", "empty.txt", new Uint8Array(0), "text/plain"), metadata);
+  const { bytes, ...retrieved } = await client.files.get("file-empty");
+  assert.deepEqual(retrieved, metadata);
+  assert.deepEqual(bytes, new Uint8Array(0));
+  assert.deepEqual(calls, [
+    ["/files/put", { bucket: "reports", name: "empty.txt", mediaType: "text/plain", base64: "" }],
+    ["/files/get", { id: "file-empty" }],
+  ]);
+});
+
 test("server errors and contract mismatches are surfaced with stable codes", async () => {
   const denied = createJobsClient(async () => ({ ok: false, code: "WIRE.FORBIDDEN" }), binding);
   await assert.rejects(denied.status(jobId), (error: any) => error.code === "WIRE.FORBIDDEN");
