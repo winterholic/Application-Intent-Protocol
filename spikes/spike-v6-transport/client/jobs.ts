@@ -358,6 +358,17 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     return deepFreeze({ events, cursor }) as EventPage;
   }
 
+  /** The cursor of the newest event of the caller's own stream ("0" if none). The way back from `WIRE.CURSOR_EXPIRED`: read the
+   * head, then read the application state, then resume after the head. Events committed between the two reads are replayed, so
+   * consumption has to be idempotent. */
+  async function eventsHead(stream: string, signal?: AbortSignal): Promise<string> {
+    if (!validEventStream(stream)) throw error("WIRE.BAD_VALUE", "event stream 형식이 잘못되었습니다");
+    const response = await send<Record<string, unknown>>("/events/head", { stream }, signal);
+    const cursor = snapshotReceiptField(response, "cursor");
+    if (!validEventCursor(cursor)) throw failure("CLIENT.PROTOCOL_ERROR", "event head 응답이 잘못되었습니다", response);
+    return cursor as string;
+  }
+
   function watchEvents(stream: string, options: EventWatchOptions = {}): AsyncGenerator<JobEvent, void, unknown> {
     // Bind the iterator at creation, not its first next() after a session switch.
     let snapshot: EventWatchOptions;
@@ -470,7 +481,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       }
       return deepFreeze(output) as JobResult<O, K>;
     },
-    events: { read: (stream: string, options?: { readonly after?: string; readonly limit?: number }) => readEvents(stream, options), watch: watchEvents },
+    events: { read: (stream: string, options?: { readonly after?: string; readonly limit?: number }) => readEvents(stream, options), head: (stream: string) => eventsHead(stream), watch: watchEvents },
     files: {
       async put(bucket: string, name: string, bytes: Uint8Array, mediaType: string): Promise<FileMetadata> {
         if (!validFileComponent(bucket) || !validFileComponent(name) || !validContentType(mediaType)) {

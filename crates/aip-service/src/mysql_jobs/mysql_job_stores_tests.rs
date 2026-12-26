@@ -176,6 +176,12 @@ async fn mysql_event_streams_publish_once_replay_in_order_and_expire_explicitly(
     assert_eq!(store.scan(&mut conn, "owner-a", "audit", "7", 10).await.unwrap_err(), EventError::InvalidEvent, "a cursor beyond the head");
     assert_eq!(store.scan(&mut conn, "owner-a", "missing", "0", 10).await.unwrap().events.len(), 0);
 
+    // The head is the resync point after expiry: per owner and stream, "0" when nothing was published.
+    assert_eq!(store.head(&mut conn, "owner-a", "audit").await.unwrap(), "2");
+    assert_eq!(store.head(&mut conn, "owner-b", "audit").await.unwrap(), "1");
+    assert_eq!(store.head(&mut conn, "owner-c", "audit").await.unwrap(), "0");
+    assert_eq!(store.head(&mut conn, "owner-a", "bad stream").await.unwrap_err(), EventError::InvalidEvent);
+
     // A pruned window is an explicit error, never a silent gap; the idempotency ledger outlives the payloads.
     store.prune(&mut conn, "owner-a", "audit", "1").await.unwrap();
     assert_eq!(store.scan(&mut conn, "owner-a", "audit", "0", 10).await.unwrap_err(), EventError::CursorExpired);
@@ -247,6 +253,13 @@ async fn mysql_event_streams_publish_once_replay_in_order_and_expire_explicitly(
     assert_eq!(read(1, "ghost", "0").await["code"], "WIRE.NOT_EXPOSED", "only a stream a job declares is readable");
     assert_eq!(read(1, "audit", "x").await["code"], "WIRE.BAD_VALUE");
     assert_eq!(fixture.runtime.handle("/events/read", &json!({"stream":"audit"}), &grant(1)).await["code"], "WIRE.BAD_REQUEST");
+    let head = |actor: i64, body: serde_json::Value| {
+        let runtime = fixture.runtime.clone();
+        async move { runtime.handle("/events/head", &body, &grant(actor)).await }
+    };
+    assert_eq!(head(1, json!({"stream":"audit"})).await["cursor"], "2", "head of the caller's own stream");
+    assert_eq!(head(1, json!({"stream":"ghost"})).await["code"], "WIRE.NOT_EXPOSED");
+    assert_eq!(head(1, json!({"stream":"audit","after":"0"})).await["code"], "WIRE.BAD_REQUEST");
 
     // The lease is checked when the event is written: a recovered attempt cannot be written by the old one.
     fixture.setup.query_drop(format!("UPDATE `{meta}`.aip_jobs SET lease_epoch = lease_epoch + 1")).await.unwrap();

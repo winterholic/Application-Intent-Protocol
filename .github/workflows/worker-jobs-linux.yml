@@ -128,6 +128,12 @@ jobs:
         run: |
           node --test spikes/spike-v6-transport/client/jobs.test.ts
           python3 -W error::ResourceWarning -m unittest product.tests.python_sdk_test.PythonSdkTest -k signal -v
+      - name: RT-02 event socket reconnect, resume, retention expiry and revocation with the TypeScript and Python SDKs against a live service
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test event_resume -- --nocapture
+          node --test spikes/spike-v6-transport/client/websocket.test.ts spikes/spike-v6-transport/client/jobs.test.ts
+          python3 -W error::ResourceWarning -m unittest product.tests.python_sdk_event_ws_test -v
       - name: Run streaming operations, outbound streams and model calls with Node and Python workers
         if: ${{ !cancelled() }}
         run: |

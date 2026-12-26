@@ -67,7 +67,7 @@ _NOT_EXECUTED = {
     "WIRE.RATE_LIMITED", "WIRE.SERVER_BUSY", "WIRE.CIRCUIT_OPEN", "WIRE.DEPLOYMENT_CHANGED", "WIRE.SCHEMA_MISMATCH", "WIRE.ENCRYPTION_UNAVAILABLE",
 }
 _CONTRACT_PATHS = {"/read", "/apply", "/status", "/extension", "/operation", "/operation/stream"}
-_MANAGED_PREFIXES = ("/jobs/", "/files/", "/events/read", "/messages/", "/rag/", "/objects/", "/verify/", "/privacy/")
+_MANAGED_PREFIXES = ("/jobs/", "/files/", "/events/read", "/events/head", "/messages/", "/rag/", "/objects/", "/verify/", "/privacy/")
 # Routes that honor `x-aip-on-behalf-of` (SEC-07). Every other route is sent without it.
 _DELEGATED_PATHS = {"/read", "/apply", "/extension", "/jobs/enqueue"}
 _SUBJECT = re.compile(r"[A-Za-z0-9-]{1,64}")
@@ -1852,6 +1852,17 @@ class _Events:
         if events and cursor in seen and cursor != events[-1]["cursor"]:
             raise AipError("CLIENT.PROTOCOL_ERROR", "Nonprogressing event page", _request_id(response), _retry(response))
         return {"events": events, "cursor": cursor}
+
+    def head(self, stream: str) -> str:
+        """Cursor of the newest event of the caller's own stream ("0" if none). After `WIRE.CURSOR_EXPIRED` read the head, then the
+        application state, then resume after the head; events committed in between are replayed, so consume idempotently."""
+        if not isinstance(stream, str) or re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,127}", stream) is None:
+            raise AipError("WIRE.BAD_VALUE", "Invalid event stream")
+        response = self._client._managed_read("/events/head", {"stream": stream}, self._client._session_generation)
+        cursor = response.get("cursor")
+        if not _event_cursor(cursor):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid event head", _request_id(response), _retry(response))
+        return cursor
 
     def consume_websocket(self, stream: str, after: str, *, origin: str,
                           socket_factory: ReadWebSocketFactory, on_event: Callable[[dict], None],

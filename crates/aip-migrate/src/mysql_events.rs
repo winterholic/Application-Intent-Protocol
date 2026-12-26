@@ -198,6 +198,24 @@ impl MysqlEventStore {
         Ok(Page { events: found, next_cursor })
     }
 
+    /// The cursor of the newest event of a stream (`"0"` when nothing was ever published); see the PostgreSQL store.
+    pub async fn head<Q: Queryable>(&self, tx: &mut Q, owner: &str, stream: &str) -> Result<String, Error> {
+        if !valid_owner(owner) || !valid_name(stream) {
+            return Err(Error::InvalidEvent);
+        }
+        let streams = self.table("aip_event_streams");
+        let row: Option<(i64, i64)> = tx
+            .exec_first(
+                format!("SELECT head,retained_from FROM {streams} WHERE CAST(owner AS BINARY)=CAST(? AS BINARY) AND CAST(stream AS BINARY)=CAST(? AS BINARY)"),
+                (owner, stream),
+            )
+            .await
+            .map_err(db)?;
+        let Some((head, floor)) = row else { return Ok("0".to_owned()) };
+        aip_execution::events::validate_stream_bounds(head, floor)?;
+        Ok(head.to_string())
+    }
+
     /// Deletes replay payloads through a cursor while keeping the idempotency ledger and the stream head. Older clients then
     /// receive `CursorExpired`.
     pub async fn prune<Q: Queryable>(&self, tx: &mut Q, owner: &str, stream: &str, through: &str) -> Result<(), Error> {

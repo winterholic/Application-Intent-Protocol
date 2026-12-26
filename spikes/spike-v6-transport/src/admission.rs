@@ -30,7 +30,7 @@ impl Route {
             "/session" | "/capabilities" => Self::Session,
             "/extension" => Self::Extension,
             "/operation" | "/operation/stream" => Self::Operation,
-            "/events/read" => Self::Managed,
+            "/events/read" | "/events/head" => Self::Managed,
             "/events/subscribe" | "/events/socket" => Self::Realtime,
             path if path.starts_with("/objects/") => Self::Objects,
             path if path.starts_with("/messages/") => Self::Messages,

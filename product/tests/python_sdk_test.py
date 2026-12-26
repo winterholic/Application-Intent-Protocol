@@ -942,6 +942,23 @@ class PythonSdkTest(unittest.TestCase):
         self.assertEqual(enqueue[2], {"operation": "report", "input": {"text": "x"}, "key": "r1", "delayMs": 0})
         self.assertEqual(enqueue[1]["x-aip-contract"], FP)
 
+    def test_event_head_is_the_resume_point_after_expiry_and_validates_its_input(self):
+        server = FakeServer()
+        server.script("/capabilities", {"ok": True, "contractFingerprint": FP, "operations": {}})
+        server.script("/events/head", {"ok": True, "cursor": "41", "contractFingerprint": FP})
+        client = connect("http://aip", "t1", FP, transport=server)
+        self.assertEqual(client.events.head("notifications"), "41")
+        call = next(c for c in server.calls if c[0] == "/events/head")
+        self.assertEqual((call[2], call[1]["x-aip-contract"]), ({"stream": "notifications"}, FP))
+        for bad in ("", "1bad", "a" * 129, 5):
+            with self.assertRaises(AipError) as caught:
+                client.events.head(bad)
+            self.assertEqual(caught.exception.code, "WIRE.BAD_VALUE")
+        server.script("/events/head", {"ok": True, "cursor": 41, "contractFingerprint": FP})
+        with self.assertRaises(AipError) as caught:
+            client.events.head("notifications")
+        self.assertEqual(caught.exception.code, "CLIENT.PROTOCOL_ERROR")
+
     def test_zero_byte_managed_files_preserve_metadata_and_empty_bytes(self):
         server = FakeServer()
         metadata = {"id": "file-empty", "bucket": "reports", "name": "empty.txt", "mediaType": "text/plain", "size": 0}

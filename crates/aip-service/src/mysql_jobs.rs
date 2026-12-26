@@ -687,6 +687,20 @@ impl MysqlJobs {
                 })?;
                 json!({"ok":true,"events":page.events.iter().map(|e|json!({"cursor":e.cursor,"payload":e.payload})).collect::<Vec<_>>(),"cursor":page.next_cursor})
             }
+            "/events/head" => {
+                if !exact(body, &["stream"]) {
+                    return Err("WIRE.BAD_REQUEST");
+                }
+                let stream = text(body, "stream")?;
+                if !self.exposes(&format!("events.{stream}")) {
+                    return Err("WIRE.NOT_EXPOSED");
+                }
+                let head = self.events()?.head(tx, &owner, stream).await.map_err(|error| match error {
+                    aip_execution::events::Error::InvalidEvent => "WIRE.BAD_VALUE",
+                    _ => "WIRE.DB_UNAVAILABLE",
+                })?;
+                json!({"ok":true,"cursor":head})
+            }
             "/files/put" => {
                 if !self.file_uploads {
                     return Err("WIRE.NOT_EXPOSED");

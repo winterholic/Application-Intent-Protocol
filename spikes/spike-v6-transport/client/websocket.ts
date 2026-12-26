@@ -116,7 +116,9 @@ export function connectEventWebSocket(options: BrowserEventSocketOptions): Brows
   };
   const stale = (code: string) => {
     if (!finish()) return;
-    try { onSessionStale?.(code); } finally { socket.close(1008, code); }
+    // A client may only close with 1000 or 3000-4999 (WHATWG); 1008 throws InvalidAccessError in browsers and Node, which would
+    // escape the message handler after the terminal outcome was already decided.
+    try { onSessionStale?.(code); } finally { try { socket.close(1000, code); } catch { /* terminal outcome already reported */ } }
   };
   const onAbort = () => close();
   signal?.addEventListener("abort", onAbort, { once: true });

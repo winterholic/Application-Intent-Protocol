@@ -40,6 +40,18 @@ test("enqueue snapshots typed input and sends the declared operation with defaul
   assert.ok(Object.isFrozen(job));
 });
 
+test("events.head sends the stream only, returns the cursor and rejects malformed streams and responses", async () => {
+  const calls: unknown[][] = [];
+  let reply: unknown = "41";
+  const client = createJobsClient(async (route, body) => { calls.push([route, body]); return ok({ cursor: reply }); }, binding);
+  assert.equal(await client.events.head("notifications"), "41");
+  assert.deepEqual(calls, [["/events/head", { stream: "notifications" }]]);
+  await assert.rejects(client.events.head("1bad"), (error: any) => error.code === "WIRE.BAD_VALUE");
+  assert.equal(calls.length, 1);
+  reply = 41;
+  await assert.rejects(client.events.head("notifications"), (error: any) => error.code === "CLIENT.PROTOCOL_ERROR");
+});
+
 test("enqueue rejects invalid input before transport and validates the returned job", async () => {
   let calls = 0;
   const client = createJobsClient(async () => { calls++; return ok({ run: { id: "bad", operation: "summarize", state: "QUEUED" } }); }, binding);

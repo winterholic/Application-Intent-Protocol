@@ -651,3 +651,25 @@ test("fulfilled asynchronous consumer resumes only after the old helper advances
   // Missing ACK does not create a third authenticated attempt.
   await refused; assert.equal(FakeWebSocket.instances.length, 2);
 });
+
+// WHATWG: a client may close only with 1000 or 3000-4999. A stale-session close with 1008 throws InvalidAccessError in browsers and
+// Node, which used to escape the message handler after the terminal outcome had been decided (found by the live RT-02 test).
+test("a stale session closes with a code a WebSocket client is allowed to send and never throws out of the handler", () => {
+  FakeWebSocket.instances = [];
+  const closes: [number | undefined, string | undefined][] = [];
+  class StrictSocket extends FakeWebSocket {
+    close(code?: number, reason?: string): void {
+      if (code !== undefined && code !== 1000 && !(code >= 3000 && code <= 4999)) throw new DOMException("invalid code", "InvalidAccessError");
+      closes.push([code, reason]);
+      this.readyState = 3;
+    }
+  }
+  const stale: string[] = [];
+  connectEventWebSocket({ ...options, WebSocket: StrictSocket as unknown as typeof WebSocket, onSessionStale: code => stale.push(code) });
+  const socket = FakeWebSocket.instances[0]!;
+  socket.open();
+  socket.message(JSON.stringify({ type: "authenticated" }));
+  socket.message(JSON.stringify({ type: "error", code: "WIRE.UNAUTHENTICATED" }));
+  assert.deepEqual(stale, ["WIRE.UNAUTHENTICATED"]);
+  assert.deepEqual(closes, [[1000, "WIRE.UNAUTHENTICATED"]]);
+});

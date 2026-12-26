@@ -252,6 +252,22 @@ impl Store {
         Ok(Page { events: found, next_cursor })
     }
 
+    /// The cursor of the newest event of a stream (`"0"` when nothing was ever published). A consumer whose cursor expired
+    /// recovers by reading this head first, then its state snapshot, then resuming after the head: events committed between
+    /// the two reads are replayed, so consumption must be idempotent. Only the owner's own stream is visible.
+    pub async fn head<C: GenericClient>(&self, client: &C, owner: &str, stream: &str) -> Result<String, Error> {
+        if !valid_owner(owner) || !valid_name(stream) {
+            return Err(Error::InvalidEvent);
+        }
+        let row = client
+            .query_opt(&format!("SELECT head,retained_from FROM {} WHERE owner=$1 AND stream=$2", self.table(STREAMS)), &[&owner, &stream])
+            .await?;
+        let Some(row) = row else { return Ok("0".to_owned()) };
+        let (head, floor): (i64, i64) = (row.try_get(0)?, row.try_get(1)?);
+        validate_stream_bounds(head, floor)?;
+        Ok(head.to_string())
+    }
+
     /// Drops events older than `days` from up to `max_streams` streams, raising each stream's replay floor past them so an
     /// older cursor reads `CursorExpired` instead of a silent gap. Database wall time can move backwards:
     /// expire only the contiguous old prefix before the first fresh event. The idempotency ledger and stream heads

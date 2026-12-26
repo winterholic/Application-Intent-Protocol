@@ -130,10 +130,15 @@ def consume(client: Any, stream: str, after: str, origin: str, factory: Any,
         for attempt in range(max_reconnects + 1):
             guard()
             try:
-                actor = client._ensure_principal()
-                guard()
-                started = time.monotonic()
-                raw = client._post("/session", {}, token=credential, contract=False)
+                try:
+                    actor = client._ensure_principal()
+                    guard()
+                    started = time.monotonic()
+                    raw = client._post("/session", {}, token=credential, contract=False)
+                except OSError as error:
+                    # The default HTTP transport lets URLError/RemoteDisconnected through. A refused or dropped session check is
+                    # the same transient network loss as a dropped socket, and is classified the same way.
+                    raise io_error(error, None) from None
                 guard()
                 result = client._checked(raw, expect_contract=False)
                 principal, remaining = result.get("principal"), result.get("remainingMs")

@@ -1915,6 +1915,7 @@ async fn serve_request(
         "/files/get",
         "/files/delete",
         "/events/read",
+        "/events/head",
         "/events/subscribe",
         "/events/socket",
         "/rag/search",
@@ -2274,6 +2275,7 @@ async fn serve_request(
         || file_mount.is_some()
         || rag_path
         || path == "/events/read"
+        || path == "/events/head"
         || messages_path
         || privacy_path
         || sse
@@ -2634,7 +2636,12 @@ async fn serve_request(
             }
             return reply(&mut w, &result.to_string()).await;
         }
-        if path.starts_with("/jobs/") || path == "/events/read" || path.starts_with("/messages/") || path.starts_with("/files/") {
+        if path.starts_with("/jobs/")
+            || path == "/events/read"
+            || path == "/events/head"
+            || path.starts_with("/messages/")
+            || path.starts_with("/files/")
+        {
             let Some(jobs) = &runtime.infrastructure.relational_jobs else {
                 return reply(&mut w, &err("WIRE.ADAPTER_UNSUPPORTED", "durable job adapter가 설정되지 않음")).await;
             };

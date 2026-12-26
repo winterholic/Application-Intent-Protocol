@@ -1136,6 +1136,20 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
                     )?;
                 json!({"ok":true,"events":page.events.iter().map(|e|json!({"cursor":e.cursor,"payload":e.payload})).collect::<Vec<_>>(),"cursor":page.next_cursor})
             }
+            "/events/head" => {
+                if !exact(body, &["stream"]) {
+                    return Err("WIRE.BAD_REQUEST");
+                }
+                let stream = text(body, "stream")?;
+                if !allowed(facts, "events", stream) {
+                    return Err("WIRE.NOT_EXPOSED");
+                }
+                let head = aip_execution::events::Store::new(s).map_err(db_error)?.head(&tx, &owner, stream).await.map_err(|e| match e {
+                    aip_execution::events::Error::InvalidEvent => "WIRE.BAD_VALUE",
+                    _ => "WIRE.DB_UNAVAILABLE",
+                })?;
+                json!({"ok":true,"cursor":head})
+            }
             path if path.starts_with("/messages/") => crate::messaging_transport::handle(&tx, rt, facts, s, &owner, path, body).await?,
             _ => return Err("WIRE.NOT_FOUND"),
         };

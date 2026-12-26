@@ -189,4 +189,22 @@ class EventWsTests(unittest.TestCase):
                 self.terminal("CLIENT.PROTOCOL_ERROR","41",lambda:consume(connect(url,"fixture-token",FP),factory))
             self.assertEqual(len(factory.calls),1)
 
+    def test_dropped_session_check_is_transient_and_bounded_like_a_dropped_socket(self):
+        # The default urllib transport raises URLError/RemoteDisconnected (OSError) for a refused or reset session check. That is
+        # network loss: retried within the budget, then a typed terminal error with the checkpoint, never a raw OSError.
+        import http.client
+        for error in (http.client.RemoteDisconnected("closed"), ConnectionRefusedError("refused")):
+            factory=Factory()
+            with Server([]).open() as url:
+                client=connect(url,"fixture-token",FP)
+                client._ensure_principal()
+                calls=[]
+                def post(*args,**kwargs):
+                    calls.append(args[0])
+                    raise error
+                with patch.object(client,"_post",side_effect=post):
+                    self.terminal("CLIENT.NETWORK_ERROR","41",lambda:consume(client,factory))
+            self.assertEqual(calls,["/session"]*(POLICY.max_reconnects+1))
+            self.assertEqual(factory.calls,[])
+
 if __name__=="__main__":unittest.main()
