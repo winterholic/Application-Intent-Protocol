@@ -2333,6 +2333,19 @@ mod tests {
         );
     }
 
+    #[test]
+    fn operator_settlement_receipts_are_what_the_runtime_replays_and_reopens() {
+        use aip_execution::effect_settlement as settlement;
+        // Applied: the journal row an operator writes decodes to exactly the receipt the broker would have returned.
+        let applied = settlement::applied_receipt(200, serde_json::json!({"id":"ch_1"}));
+        assert_eq!(super::decode_effect_receipt("SUCCEEDED", Some(&applied.to_string())), Ok(applied.clone()));
+        assert_eq!(applied["retryAfterSeconds"], serde_json::Value::Null);
+        // Not applied: the marker the runtime itself writes for a certain not-sent call, so the next redrive resends it.
+        let reopened = settlement::not_applied_receipt();
+        assert_eq!(super::decode_effect_receipt("FAILED", Some(&reopened.to_string())), Ok(reopened.clone()));
+        assert!(super::retryable_http_result(&reopened, false, false));
+    }
+
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 

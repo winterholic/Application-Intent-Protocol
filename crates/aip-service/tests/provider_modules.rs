@@ -407,6 +407,9 @@ fn applied(run: &str, key: &str, body: &str) -> SettleEffect {
         reason: Some("provider dashboard shows the request".into()),
         status: Some(200),
         body: Some(body.into()),
+        endpoint: None,
+        effect_name: None,
+        prefix: None,
     }
 }
 

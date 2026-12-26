@@ -103,7 +103,8 @@ pub fn not_applied_receipt() -> Value {
     json!({"code":"WIRE.DELIVERY_FAILED","retryableHttp":true})
 }
 
-fn validate(request: &Settlement<'_>) -> Result<(), SettleError> {
+/// Bounds of the operator's own input; shared by the PostgreSQL and MySQL ledgers.
+pub fn validate(request: &Settlement<'_>) -> Result<(), SettleError> {
     let operator_ok = !request.operator.trim().is_empty()
         && request.operator.chars().count() <= MAX_OPERATOR_CHARS
         && request.operator.chars().all(|c| !c.is_control());

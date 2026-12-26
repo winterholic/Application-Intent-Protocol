@@ -194,6 +194,9 @@ fn settle_args(run: &str, key: &str, outcome: Option<&str>, reason: Option<&str>
         reason: reason.map(Into::into),
         status: None,
         body: None,
+        endpoint: None,
+        effect_name: None,
+        prefix: None,
     }
 }
 

@@ -127,6 +127,10 @@ jobs:
         run: >-
           cargo test -p aip-cli --features mysql --test mysql_adoption_flow --locked
           -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL operator settlement of unknown effects (list, settle, lookup, redrive, append-only ledger)
+        run: >-
+          cargo test -p aip-service --features mysql --test mysql_effects_cli --locked
+          -- --ignored --nocapture --test-threads=1
       - name: Verify MySQL HTTP job ownership and transactional effect replay
         run: >-
           cargo test -p aip-service --features mysql --lib --locked

@@ -445,6 +445,16 @@ pub struct SettleEffect {
     /// For `applied`: the provider's JSON body the job will replay (default null)
     #[arg(long)]
     pub body: Option<String>,
+    /// MySQL only. The integration name of the effect. The MySQL journal stores a hash of the effect path, so the operator
+    /// proves which HTTP effect the printed key is by naming the endpoint and the extension's own key.
+    #[arg(long)]
+    pub endpoint: Option<String>,
+    /// MySQL only. The `key` the extension passed to `ctx.http.call` (not the printed hash).
+    #[arg(long)]
+    pub effect_name: Option<String>,
+    /// MySQL only. The step prefix of a nested job's effects (default none).
+    #[arg(long)]
+    pub prefix: Option<String>,
 }
 
 #[derive(Subcommand)]
@@ -783,6 +793,8 @@ pub use spike_v1_fixture::codes as definition_registry;
 mod credentials;
 #[cfg(feature = "mysql")]
 mod mysql_auth;
+#[cfg(feature = "mysql")]
+mod mysql_effects;
 #[cfg(feature = "mysql")]
 mod mysql_jobs;
 /// The codes the SDKs raise themselves, for `aip explain-code`.
@@ -1935,6 +1947,8 @@ pub async fn run(command: Command) -> Result<Value, Value> {
             mysql_service::principal(configuration_for_runtime(&config)?, command).await
         }
         Command::Principal { config, command } => principal(configuration(&config)?, command).await,
+        #[cfg(feature = "mysql")]
+        Command::Jobs { config, command } if mysql_selected(&config)? => mysql_effects::jobs(configuration_for_runtime(&config)?, command).await,
         Command::Jobs { config, command: Jobs::Effects { command } } => job_effects(configuration(&config)?, command).await,
         Command::Jobs { config, command } => jobs(configuration(&config)?, command).await,
         Command::Audit { config, command } => audit(configuration(&config)?, command).await,
@@ -2335,6 +2349,12 @@ async fn job_effects(config: Config, command: Effects) -> Result<Value, Value> {
         _ => None,
     };
     if let Some(args) = &settle_args {
+        if args.endpoint.is_some() || args.effect_name.is_some() || args.prefix.is_some() {
+            return Err(error(
+                "BAD_EFFECT_SETTLEMENT",
+                "--endpoint·--effect-name·--prefix는 MySQL 배포에서만 쓰며 PostgreSQL은 effect key 전체를 그대로 받음",
+            ));
+        }
         if args.lookup == args.outcome.is_some() {
             return Err(error("BAD_EFFECT_SETTLEMENT", "--outcome 또는 --lookup 중 정확히 하나를 지정해야 함"));
         }
@@ -2393,6 +2413,9 @@ async fn job_effects(config: Config, command: Effects) -> Result<Value, Value> {
             }
             Effects::Settle(args) => {
                 let run = canonical(&Some(args.run.clone()))?.unwrap_or_default();
+                if let Some(endpoint) = settlement::http_effect_endpoint(&args.key) {
+                    refuse_webhook_endpoint(&config, endpoint)?;
+                }
                 let body = args
                     .body
                     .as_deref()
@@ -2464,6 +2487,16 @@ async fn job_effects(config: Config, command: Effects) -> Result<Value, Value> {
     })?
 }
 
+/// An operator receipt is the shape of an integration call. An outbound webhook has its own receipt and a stable message id
+/// that makes a resend safe, so it is not settled by hand.
+fn refuse_webhook_endpoint(config: &Config, endpoint: &str) -> Result<(), Value> {
+    let is_webhook = config.workers.as_ref().is_some_and(|workers| workers.outbound_webhooks.iter().any(|hook| hook.name == endpoint));
+    if is_webhook {
+        return Err(error("EFFECT_NOT_SETTLEABLE", "outbound webhook effect는 안정적인 message id로 재전송이 안전하므로 수동 정산 대상이 아님"));
+    }
+    Ok(())
+}
+
 /// Asks the provider about one effect through the integration's declared `status_lookup`. Anything but a conclusive answer
 /// is a refusal that changes nothing.
 async fn effect_status_lookup(
@@ -2474,6 +2507,18 @@ async fn effect_status_lookup(
     use aip_execution::effect_settlement as settlement;
     let endpoint = settlement::http_effect_endpoint(key)
         .ok_or_else(|| error("EFFECT_NOT_SETTLEABLE", "운영자 정산은 외부 HTTP effect(http.<name>:...)에만 쓸 수 있음"))?;
+    effect_status_lookup_for(config, endpoint, run, key).await
+}
+
+/// The lookup once the endpoint and the journal key are known. `key` is the key as the runtime stored it: the whole
+/// `http.<name>:<suffix>` path on PostgreSQL, its SHA-256 on MySQL.
+pub(crate) async fn effect_status_lookup_for(
+    config: &Config,
+    endpoint: &str,
+    run: &str,
+    key: &str,
+) -> Result<(aip_execution::effect_settlement::Outcome, u16, Value, Value), Value> {
+    use aip_execution::effect_settlement as settlement;
     let integrations = config.workers.as_ref().map(|workers| workers.integrations.as_slice()).unwrap_or_default();
     let lookup = integrations
         .iter()
