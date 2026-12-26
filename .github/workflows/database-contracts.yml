@@ -133,6 +133,8 @@ jobs:
           -- --ignored --nocapture --test-threads=1
       - name: Verify a MySQL deployment refuses a privacy section at startup (PRIVACY_UNSUPPORTED)
         run: cargo test -p aip-service --features mysql --test privacy_mysql_refusal --locked -- --nocapture
+      - name: Verify a MySQL deployment refuses an encrypted field at startup (ENCRYPTION_ADAPTER_UNSUPPORTED)
+        run: cargo test -p aip-service --features mysql --test encryption_mysql_refusal --locked -- --nocapture
       - name: Verify MySQL HTTP job ownership and transactional effect replay
         run: >-
           cargo test -p aip-service --features mysql --lib --locked

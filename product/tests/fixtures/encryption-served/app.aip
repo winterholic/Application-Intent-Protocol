@@ -1,6 +1,7 @@
 // SEC-09 served path: encrypted fields on the product listener (PostgreSQL). `title` stays plaintext.
 resource Member { fields { id: Id } rows read when true }
 actor Member
+access anyone(m: Member) = true
 resource Project { fields { id: Id } rows read when true }
 
 resource Secret {

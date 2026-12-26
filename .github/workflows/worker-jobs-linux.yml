@@ -233,6 +233,15 @@ jobs:
           cargo test -p aip-execution --locked --no-fail-fast --test integrations rotated
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --lib new_connections_use_the_url_the_source_answers
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test tenancy_http a_worker_sees_only -- --test-threads=1
+      - name: SEC-09 encrypted fields on the served path (real binary, TypeScript SDK, rekey, pg_dump/pg_restore, Vault key source)
+        if: ${{ !cancelled() && steps.build_cli.outcome == 'success' }}
+        run: |
+          set -Eeuo pipefail
+          export PATH="/usr/lib/postgresql/17/bin:$PATH"
+          cargo test -p aip-execution --locked --no-fail-fast --lib blind_index
+          cargo test -p aip-service --locked --no-fail-fast --test encryption_runtime_test
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test encryption_e2e --test encryption_gate -- --test-threads=1
+          node --test --test-concurrency=1 product/tests/encryption-served.test.mjs
       - name: Run extension capability, shared-module and failure-shape tests under Bubblewrap
         if: ${{ !cancelled() }}
         run: cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test job_ctx_capabilities --test job_special_algorithm_isolation --test shared_extension_module_two_apps --test read_extensions --test write_extension_dx_http --test job_nested_module_pin --test extension_abi --test exec03_extension_access --test exec08_error_classes
