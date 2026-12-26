@@ -62,3 +62,30 @@ operation job nestDriftRoot {
   deadline 60s
   implementation "nested.driftRoot"
 }
+operation job holdJob {
+  input { n: Int; holdMs: Int }
+  output { n: Int }
+  allow actor != null
+  access events.notifications
+  effect managed
+  deadline 60s
+  implementation "nested.holdJob"
+}
+operation job fanChild {
+  input { n: Int }
+  output { n: Int }
+  allow actor != null
+  access events.notifications
+  effect managed
+  deadline 60s
+  implementation "nested.fanChild"
+}
+operation job fanRoot {
+  input { count: Int }
+  output { total: Int; failed: Int; order: Text(1..200) }
+  allow actor != null
+  access events.notifications, jobs.fanChild
+  effect managed
+  deadline 60s
+  implementation "nested.fanRoot"
+}
