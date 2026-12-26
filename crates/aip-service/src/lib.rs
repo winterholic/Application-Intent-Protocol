@@ -72,6 +72,25 @@ pub enum Command {
         #[arg(long, value_enum, default_value = "decimal")]
         wire: Wire,
     },
+    /// Build the operator manifest (`aip-operation-compatibility/1`) that lets two adjacent versions of one `.aip` definition answer each
+    /// other's shared synchronous reads (OPS-01). Prints the manifest; refuses a pair whose existing operations, policies or other
+    /// facts differ, that adds anything but synchronous effect-none reads, or whose fingerprint does not change.
+    CompatPlan {
+        /// The older definition (Code DSL, `.aip`)
+        #[arg(long)]
+        old: PathBuf,
+        /// The newer definition (Code DSL, `.aip`)
+        #[arg(long)]
+        new: PathBuf,
+        #[arg(long, value_enum, default_value = "decimal")]
+        wire: Wire,
+        /// A shared synchronous read both versions may answer for the other. Repeat for several; at least one is required.
+        #[arg(long = "allow-read", required = true)]
+        allow_read: Vec<String>,
+        /// Write the manifest here instead of printing it
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// Plan a PostgreSQL read or aggregate from a JSON request file without executing it
     ExplainRead {
         file: PathBuf,
@@ -786,6 +805,56 @@ pub struct Config {
     /// Operator rollout gates (PostgreSQL only, OPS-11). Absent means no gate is evaluated and no table is read.
     #[serde(default)]
     pub rollout: Option<infrastructure::RolloutConfig>,
+    /// Cross-version shared reads (PostgreSQL only, OPS-01). Absent means a client pinned to another contract is refused as before.
+    #[serde(default)]
+    pub compatibility: Option<CompatibilityConfig>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompatibilityConfig {
+    /// Manifest made by `aip service compat-plan` (`aip-operation-compatibility/1`, at most 2 MiB).
+    pub manifest: PathBuf,
+}
+
+fn compat_plan(old: &Path, new: &Path, wire: Wire, allow_read: &[String], out: Option<&Path>) -> Result<Value, Value> {
+    let read = |path: &Path| -> Result<String, Value> {
+        let meta = std::fs::metadata(path).map_err(|_| error("SOURCE_IO", "정의 파일을 읽을 수 없음"))?;
+        if meta.len() > 2 * 1024 * 1024 {
+            return Err(error("COMPAT_PLAN", "정의 파일이 너무 큼"));
+        }
+        std::fs::read_to_string(path).map_err(|_| error("SOURCE_IO", "정의 파일을 읽을 수 없음"))
+    };
+    let (old_text, new_text) = (read(old)?, read(new)?);
+    let pair = spike_v5_sdk::compatibility::additive_operation_pair(
+        (&old_text, spike_v1_fixture::Form::A),
+        (&new_text, spike_v1_fixture::Form::A),
+        wire.id_wire(),
+    )
+    .map_err(|reason| error("COMPAT_INELIGIBLE", &format!("두 정의는 호환 쌍이 될 수 없음: {reason:?}")))?;
+    let mut seen = std::collections::BTreeSet::new();
+    for name in allow_read {
+        if !pair.shared_reads().contains(name) || !seen.insert(name.as_str()) {
+            return Err(error("COMPAT_PLAN", &format!("`{name}`은 두 버전이 공유하는 동기 read operation이 아니거나 중복됨")));
+        }
+    }
+    let manifest = json!({
+        "manifestVersion": spike_v5_sdk::compatibility_manifest::MANIFEST_VERSION,
+        "pairs": [{
+            "oldDefinition": old_text, "newDefinition": new_text,
+            "oldFactsDigest": pair.old_digest(), "newFactsDigest": pair.new_digest(),
+            "oldFingerprint": pair.old_fingerprint(), "newFingerprint": pair.new_fingerprint(),
+            "idWire": wire.id_wire().label(), "allowSharedReads": allow_read,
+        }],
+    });
+    if let Some(out) = out {
+        std::fs::write(out, serde_json::to_vec_pretty(&manifest).expect("a manifest serializes"))
+            .map_err(|_| error("SOURCE_IO", "manifest를 쓸 수 없음"))?;
+        return Ok(
+            json!({"ok":true,"manifest":out.display().to_string(),"oldFingerprint":pair.old_fingerprint(),"newFingerprint":pair.new_fingerprint(),"sharedReads":allow_read}),
+        );
+    }
+    Ok(json!({"ok":true,"manifest":manifest}))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2235,6 +2304,7 @@ pub async fn run(command: Command) -> Result<Value, Value> {
             }
             Ok(definition_catalog(&facts, wire))
         }
+        Command::CompatPlan { old, new, wire, allow_read, out } => compat_plan(&old, &new, wire, &allow_read, out.as_deref()),
         Command::Diff { file, against, wire } => {
             let before = load(&against, false)?.output.execution;
             let after = load(&file, false)?.output.execution;
@@ -3275,7 +3345,24 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     let models = config.workers.as_ref().map(|workers| workers.models.as_slice()).unwrap_or_default();
     let broker = build_broker_with_webhooks(integrations, outbound_webhooks, models).await?;
     let db_url = database_url(&config)?;
-    aip_migrate::preflight(&db_url, &config.schema, &facts).await?;
+    let receipt = aip_migrate::preflight(&db_url, &config.schema, &facts).await?;
+    if let Some(compatibility) = &config.compatibility {
+        // The manifest pins both contracts; it is accepted only against this database's own verified marker (the preflight receipt).
+        let meta = std::fs::metadata(&compatibility.manifest).map_err(|_| error("COMPAT_CONFIG", "compatibility manifest를 읽을 수 없음"))?;
+        if meta.len() > 2 * 1024 * 1024 {
+            return Err(error("COMPAT_CONFIG", "compatibility manifest가 2 MiB를 넘음"));
+        }
+        let text = std::fs::read_to_string(&compatibility.manifest).map_err(|_| error("COMPAT_CONFIG", "compatibility manifest를 읽을 수 없음"))?;
+        let admission = spike_v5_sdk::compatibility_manifest::CompatibilityAdmission::from_operator_json(
+            &text,
+            &config.schema,
+            &facts,
+            &receipt,
+            config.wire.id_wire(),
+        )
+        .map_err(|reason| error("COMPAT_CONFIG", &format!("compatibility manifest 거부: {reason:?}")))?;
+        infrastructure.compatibility = Some(Arc::new(admission));
+    }
     aip_migrate::bind_wire(&db_url, &config.schema, config.wire.deployment_label()).await?;
     if let Some(rag_config) = &config.rag {
         let (engine, client_index) =

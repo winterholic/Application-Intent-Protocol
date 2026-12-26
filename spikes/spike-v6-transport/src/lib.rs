@@ -276,6 +276,94 @@ fn err(e: Reject) -> Value {
     json!({ "ok": false, "code": e.code, "msg": e.msg })
 }
 
+fn compatibility_configured(runtime: &server::Runtime) -> bool {
+    runtime.infrastructure.compatibility.is_some() && runtime.deployment.is_some() && runtime.infrastructure.relational.is_none()
+}
+
+/// The pinned peer fingerprint when the operator's manifest approves this exact (peer, operation) pair for this deployment.
+/// `marker_digest` is the digest the deployment fence compares against the stored marker; the request is refused if the fence fails.
+#[allow(clippy::too_many_arguments)]
+fn compatibility_candidate(
+    runtime: &server::Runtime,
+    method: &str,
+    path: &str,
+    body: &Value,
+    client_fingerprint: Option<&str>,
+    server_fingerprint: Option<&str>,
+    wire: IdWire,
+    delegated: bool,
+) -> Option<String> {
+    let (Some(admission), Some(fence), Some(client), Some(server)) =
+        (runtime.infrastructure.compatibility.as_ref(), runtime.deployment.as_ref(), client_fingerprint, server_fingerprint)
+    else {
+        return None;
+    };
+    if delegated || !compatibility_configured(runtime) || client == server {
+        return None;
+    }
+    let current = spike_v5_sdk::compatibility_manifest::FencedDeployment {
+        schema: &fence.schema,
+        marker_digest: &fence.expected_digest,
+        fingerprint: server,
+        wire,
+    };
+    admission.select_operation(method, path, body, client, &current).map(str::to_owned)
+}
+
+fn compatibility_identity(runtime: &server::Runtime) -> Value {
+    let (fingerprint, digest) = runtime.infrastructure.compatibility.as_ref().map(|admission| admission.served()).unwrap_or_default();
+    json!({"version":spike_v5_sdk::compatibility_manifest::MANIFEST_VERSION,"serverFingerprint":fingerprint,"serverFactsDigest":digest})
+}
+
+/// `POST /capabilities {"compatibility": ...}`: the explicit catalog of shared reads for an approved peer. Same gates as the call.
+#[allow(clippy::too_many_arguments)]
+async fn compatibility_discovery(
+    runtime: &server::Runtime,
+    facts: &Value,
+    wire: IdWire,
+    method: &str,
+    path: &str,
+    body: &Value,
+    client_fingerprint: Option<&str>,
+    server_fingerprint: Option<&str>,
+    delegated: bool,
+    deadline: tokio::time::Instant,
+) -> Value {
+    let (Some(admission), Some(fence), Some(pool), Some(client), Some(server)) = (
+        runtime.infrastructure.compatibility.as_ref(),
+        runtime.deployment.as_ref(),
+        runtime.db_pool.as_ref(),
+        client_fingerprint,
+        server_fingerprint,
+    ) else {
+        return json!({"ok":false,"code":"WIRE.CONTRACT_MISMATCH","msg":"호환 계약 지문이 승인되지 않음"});
+    };
+    let current = spike_v5_sdk::compatibility_manifest::FencedDeployment {
+        schema: &fence.schema,
+        marker_digest: &fence.expected_digest,
+        fingerprint: server,
+        wire,
+    };
+    let allowed = match admission.select_discovery(method, path, body, client, &current) {
+        Some(allowed) if !delegated && client != server => allowed,
+        _ => return json!({"ok":false,"code":"WIRE.CONTRACT_MISMATCH","msg":"호환 계약 지문이 승인되지 않음"}),
+    };
+    let db = match pool.acquire_until(deadline).await {
+        Ok(db) => db,
+        Err(_) => return json!({"ok":false,"code":"WIRE.DB_UNAVAILABLE","msg":"DB 연결 또는 pool checkout 기한 초과"}),
+    };
+    let fenced = check_deployment_fence(&db, facts, fence, deadline).await;
+    let _ = db.release().await;
+    if let Err(refusal) = fenced {
+        return refusal;
+    }
+    let mut operations = spike_v5_sdk::operation_descriptors(facts);
+    if let Some(all) = operations.as_object_mut() {
+        all.retain(|name, _| allowed.iter().any(|allowed| allowed == name));
+    }
+    json!({"ok":true,"operations":operations,"idWire":wire.label(),"contractFingerprint":client,"compatibility":compatibility_identity(runtime)})
+}
+
 async fn check_deployment_fence(
     db: &tokio_postgres::Client,
     facts: &Value,
@@ -2223,12 +2311,28 @@ async fn serve_request(
             return reply(&mut w, &err(e.code, &e.msg)).await;
         }
     }
+    // OPS-01: a client built for the peer contract of an operator-approved pair may call a shared synchronous read. The selection is a
+    // candidate only; it is used after the deployment fence has confirmed the current marker, and everything else (authentication,
+    // policy, validation, execution) runs unchanged against this server's own definition.
+    let mut compatibility_client: Option<String> = None;
     if path == "/operation" {
         if session.is_none() {
             return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "operation은 검증된 세션이 필요함")).await;
         }
         if expected_contract.is_none() || expected_contract.as_deref() != contract_fingerprint.as_deref() {
-            return reply(&mut w, &err("WIRE.CONTRACT_MISMATCH", "생성 operation 계약 지문이 필요함")).await;
+            compatibility_client = compatibility_candidate(
+                &runtime,
+                &method,
+                &path,
+                &body,
+                expected_contract.as_deref(),
+                contract_fingerprint.as_deref(),
+                wire,
+                on_behalf_of.is_some(),
+            );
+            if compatibility_client.is_none() {
+                return reply(&mut w, &err("WIRE.CONTRACT_MISMATCH", "생성 operation 계약 지문이 필요함")).await;
+            }
         }
         let exact = body.as_object().is_some_and(|body| body.len() == 2 && body.contains_key("operation") && body.contains_key("input"));
         let Some(name) = body["operation"].as_str().filter(|_| exact) else {
@@ -2285,6 +2389,22 @@ async fn serve_request(
     if path == "/capabilities" {
         if session.is_none() {
             return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "capability 탐색은 검증된 세션이 필요함")).await;
+        }
+        if body.get("compatibility").is_some() && compatibility_configured(&runtime) {
+            let result = compatibility_discovery(
+                &runtime,
+                &facts,
+                wire,
+                &method,
+                &path,
+                &body,
+                expected_contract.as_deref(),
+                contract_fingerprint.as_deref(),
+                on_behalf_of.is_some(),
+                deadline,
+            )
+            .await;
+            return reply(&mut w, &result.to_string()).await;
         }
         if let Err(message) = spike_v5_sdk::public_catalog::projection_request(&body) {
             return reply(&mut w, &err("WIRE.BAD_REQUEST", message)).await;
@@ -3049,7 +3169,12 @@ async fn serve_request(
     if (["/read", "/extension", "/operation", "/capabilities"].contains(&path.as_str()) || write_extension || write_status || managed)
         && result["ok"] == true
     {
-        if let Some(fingerprint) = contract_fingerprint {
+        if let Some(client) = compatibility_client.as_deref().filter(|_| path == "/operation") {
+            // The caller pinned the peer contract: echo that pin and name the contract that actually answered.
+            result["contractFingerprint"] = json!(client);
+            result["idWire"] = json!(wire.label());
+            result["compatibility"] = compatibility_identity(&runtime);
+        } else if let Some(fingerprint) = contract_fingerprint {
             result["contractFingerprint"] = json!(&*fingerprint);
         }
         // 커밋된 결과를 인증 거부로 바꾸면 클라이언트가 실제 쓰기 효과를 놓친다.

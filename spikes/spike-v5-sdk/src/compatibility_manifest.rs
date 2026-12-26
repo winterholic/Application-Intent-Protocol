@@ -1,6 +1,6 @@
 //! Operator-only, bounded and immutable contract-pair admission configuration.
-//! This module is not wired to HTTP and grants no permission. Integrators must
-//! use the real preflight receipt and current marker under the existing DB fence.
+//! This module grants no permission. The PostgreSQL service (`aip service serve`, config `compatibility`) builds it from the real
+//! preflight receipt and consults it only for `/operation` and the explicit `/capabilities` catalog, after the existing DB fence.
 use crate::compatibility::{additive_operation_pair, AdditiveOperationPair, Ineligible};
 use serde::Deserialize;
 use serde_json::Value;
@@ -8,6 +8,7 @@ use spike_v1_fixture::{digest, Form};
 use spike_v2_read::id_wire::IdWire;
 use std::collections::{BTreeMap, BTreeSet};
 
+pub const MANIFEST_VERSION: &str = "aip-operation-compatibility/1";
 const MAX_MANIFEST_BYTES: usize = 2 * 1024 * 1024;
 const MAX_PAIRS: usize = 8;
 const MAX_READS: usize = 128;
@@ -98,7 +99,7 @@ impl CompatibilityAdmission {
             return Err(ManifestError::InvalidPreflight);
         }
         let manifest: OperatorManifest = serde_json::from_str(operator_json).map_err(|_| ManifestError::InvalidJson)?;
-        if manifest.manifest_version != "aip-operation-compatibility/1" {
+        if manifest.manifest_version != MANIFEST_VERSION {
             return Err(ManifestError::InvalidVersion);
         }
         if manifest.pairs.is_empty() || manifest.pairs.len() > MAX_PAIRS {
@@ -154,6 +155,45 @@ impl CompatibilityAdmission {
             wire,
             peers,
         })
+    }
+
+    /// The fingerprint and facts digest this deployment serves, as the manifest pins them.
+    pub fn served(&self) -> (&str, &str) {
+        (&self.deployed_fingerprint, &self.deployed_digest)
+    }
+
+    /// Candidate discovery for the explicit compatibility catalog: the shared reads the manifest approves for exactly this peer.
+    /// Same gating as `select_operation` (current marker, fingerprint, wire) and the same caveat: not an authorization decision.
+    /// The body must be exactly `{"compatibility": "aip-operation-compatibility/1"}`.
+    pub fn select_discovery(
+        &self,
+        method: &str,
+        path: &str,
+        body: &Value,
+        client_fingerprint: &str,
+        current: &FencedDeployment<'_>,
+    ) -> Option<Vec<String>> {
+        if method != "POST"
+            || path != "/capabilities"
+            || current.schema != self.schema
+            || current.marker_digest != self.deployed_digest
+            || current.fingerprint != self.deployed_fingerprint
+            || current.wire != self.wire
+        {
+            return None;
+        }
+        let request = body.as_object().filter(|body| body.len() == 1)?;
+        if request.get("compatibility")?.as_str()? != MANIFEST_VERSION {
+            return None;
+        }
+        let pair = self.peers.get(client_fingerprint)?;
+        let names: Vec<String> = pair
+            .allowed
+            .iter()
+            .filter(|name| pair.eligibility.shared_read_candidate(client_fingerprint, current.fingerprint, current.marker_digest, current.wire, name))
+            .cloned()
+            .collect();
+        (!names.is_empty()).then_some(names)
     }
 
     /// A candidate response fingerprint for a cross-version operation, NOT an
@@ -276,6 +316,36 @@ operation job background { input {} output {} allow actor != null effect none de
                 a.select_operation("POST", "/operation", &body("existing"), peer_fp, &FencedDeployment { wire: IdWire::SafeNumber, ..current }),
                 None
             );
+        }
+    }
+
+    #[test]
+    fn discovery_lists_exactly_the_approved_shared_reads_under_the_same_gates() {
+        let new = format!("{OLD}\n{ADD}");
+        let e = entry(OLD, &new);
+        let m = manifest(vec![e.clone()]);
+        let ask = json!({"compatibility":"aip-operation-compatibility/1"});
+        for (deployed, server, peer) in [(facts(OLD), "oldFingerprint", "newFingerprint"), (facts(&new), "newFingerprint", "oldFingerprint")] {
+            let a = admission(&m, &deployed).expect("valid startup pins");
+            let (server_fp, peer_fp, marker) = (e[server].as_str().unwrap(), e[peer].as_str().unwrap(), digest(&deployed));
+            assert_eq!(a.served(), (server_fp, marker.as_str()));
+            let current = FencedDeployment { schema: SCHEMA, marker_digest: &marker, fingerprint: server_fp, wire: WIRE };
+            assert_eq!(a.select_discovery("POST", "/capabilities", &ask, peer_fp, &current), Some(vec!["existing".to_owned()]));
+            for (method, path, body, client, cur) in [
+                ("GET", "/capabilities", &ask, peer_fp, &current),
+                ("POST", "/operation", &ask, peer_fp, &current),
+                ("POST", "/capabilities", &json!({"compatibility":"aip-operation-compatibility/2"}), peer_fp, &current),
+                ("POST", "/capabilities", &json!({"compatibility":"aip-operation-compatibility/1","projection":"x"}), peer_fp, &current),
+                ("POST", "/capabilities", &json!({}), peer_fp, &current),
+                ("POST", "/capabilities", &ask, "forged", &current),
+                ("POST", "/capabilities", &ask, server_fp, &current),
+                ("POST", "/capabilities", &ask, peer_fp, &FencedDeployment { marker_digest: "stale", ..current }),
+                ("POST", "/capabilities", &ask, peer_fp, &FencedDeployment { fingerprint: "stale", ..current }),
+                ("POST", "/capabilities", &ask, peer_fp, &FencedDeployment { schema: "aip_wrong", ..current }),
+                ("POST", "/capabilities", &ask, peer_fp, &FencedDeployment { wire: IdWire::SafeNumber, ..current }),
+            ] {
+                assert_eq!(a.select_discovery(method, path, body, client, cur), None, "{method} {path} {body}");
+            }
         }
     }
 

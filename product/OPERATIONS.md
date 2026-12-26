@@ -280,6 +280,23 @@ aip service tenancy --config service.json disable
 - `"unit":"cost"`는 read의 계획 비용 추정값(`budget.cost`와 같은 단위)을 쓴다. 한도는 창당 비용 예산이다. 계획에 실패하는 read는 청구할 비용이 없어 자기 오류를 받는다. 한 요청의 비용이 `limit`보다 크면 창을 건드리지 않고 거절한다.
 - 모든 scope는 한 번의 원자적 admission으로 처리되어 하나라도 넘으면 어느 창도 소모하지 않는다. 한도 초과는 `429 WIRE.RATE_LIMITED`와 `Retry-After`, 카운터를 읽지 못하면 닫힌 채 `503 WIRE.DB_UNAVAILABLE`이다. tenant 확인·인증에서 거절된 요청은 admission에 도달하지 않아 창을 쓰지 않는다.
 - 범위 밖: 네트워크 계층 DDoS는 reverse proxy의 몫이다. 창은 고정 창이라 경계에서 최대 2배가 순간 통과할 수 있다. 설계: `plan-docs/decisions/SEC-12-rate-policies-2026-12-26-claude.md`.
+
+## 계약 버전 공존(OPS-01)
+
+롤링 업그레이드 중에 이전 버전으로 만든 SDK가 새 버전 서비스를, 새 SDK가 이전 서비스를 부르는 구간을 위한 명시적 opt-in이다. 기본은 그대로다. 계약 지문(`x-aip-contract`)이 다르면 모든 요청을 거부한다. 운영자가 승인한 쌍의 공유 동기 read만 양방향으로 답한다. 설계와 위협 모델은 `plan-docs/decisions/OPS-01-contract-version-coexistence-2026-12-26-claude.md`다.
+
+```
+aip service compat-plan --old v1.aip --new v2.aip --wire decimal --allow-read existing --allow-read search --out compat.json
+# 두 배포의 service.json에 같은 파일을 넣는다
+"compatibility": {"manifest": "compat.json"}
+```
+
+쌍은 기존 operation이 사실 전체(정책 `allow`, deadline, 구현 포함)까지 똑같고 새 버전은 동기·effect none인 read operation만 더한 경우에만 만들어진다. 정책이 다르거나, operation이 빠지거나, job·write가 늘었거나, 지문이 안 바뀌었거나, 이름이 두 버전에 공유되지 않으면 `compat-plan`이 `COMPAT_INELIGIBLE`/`COMPAT_PLAN`으로 거부한다. 서비스는 시작할 때 자기 DB marker로 만든 preflight 영수증에 맞춰 manifest를 다시 검증하고, 핀이 고쳐졌거나 배포된 정의가 쌍에 없거나 알 수 없는 항목이 있으면 시작하지 않는다(`COMPAT_CONFIG`).
+
+호출은 SDK의 `connectCompatibilityReads(base, token, binding, {serverFingerprint, serverFactsDigest, allowedOperations})` 또는 Python `connect_compatibility_reads(...)`로 한다(핀은 서버 쪽 서비스의 지문과 `facts_digest`, `allowedOperations`는 manifest의 `allowSharedReads` 전체와 같아야 한다). 서버는 `POST /capabilities {"compatibility":"aip-operation-compatibility/1"}`와 `POST /operation`만 상대 지문으로 받는다. 둘 다 인증, rate admission, rollout gate, 입력 검증, 배포 fence(저장된 marker가 실행 정의와 같아야 함)를 그대로 거치고, 실행은 답하는 서비스의 현재 정책으로 한다. 이전 정책으로 실행하는 경로는 없다. manifest에 올라 있다는 사실은 권한이 아니라서 `allow false`인 operation은 자기 클라이언트에게와 같은 코드로 거부한다. `/read`, `/apply`, `/status`, `/extension`, `/operation/stream`, `/jobs/*`, 파일·이벤트·메시지·RAG·객체는 지문이 다르면 기존대로 거부한다. `x-aip-on-behalf-of`가 붙은 호출은 이 경로로 받지 않는다.
+
+PostgreSQL 어댑터 전용이다. 쌍을 만드는 입력은 코드 DSL(`.aip`)이고, 다른 작성 형식으로 쓴 정의는 `.aip`로 내보낸 뒤 계획한다.
+
 ## 배포 단계 게이트(OPS-11)
 
 운영자가 operation이나 확장을 호출자별로 끄고 켜는 장치다. 게이트는 제한만 한다. 인증, 행 정책, `allow`, 배포 fence, schema digest, 계약 지문 검사는 게이트를 통과한 요청에도 그대로 적용되므로 어떤 flag 값도 정책이 거부하는 요청을 받아들이게 하지 못한다. 문서에 쓰인 것이 없으면 아무것도 막지 않는다. PostgreSQL 어댑터 전용이다(MySQL 어댑터는 `rollout` 설정이 있으면 시작을 거부한다). 설계와 위협 모델은 `plan-docs/decisions/OPS-11-rollout-gates-2026-12-26-claude.md`다.

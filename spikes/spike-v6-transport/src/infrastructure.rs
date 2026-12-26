@@ -212,6 +212,8 @@ pub struct Infrastructure {
     pub tenancy: Option<Arc<crate::tenancy::TenancyRuntime>>,
     /// Operator rollout gates (OPS-11). Off unless configured; the server then requires the tables and a valid newest generation.
     pub rollout: Option<Arc<crate::rollout::Rollout>>,
+    /// Operator-approved contract pairs for cross-version shared synchronous reads (OPS-01). Off unless configured.
+    pub compatibility: Option<Arc<spike_v5_sdk::compatibility_manifest::CompatibilityAdmission>>,
 }
 
 impl Default for Infrastructure {
@@ -251,6 +253,7 @@ impl Default for Infrastructure {
             streams: Default::default(),
             tenancy: None,
             rollout: None,
+            compatibility: None,
         }
     }
 }
