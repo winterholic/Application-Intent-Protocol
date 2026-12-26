@@ -32,7 +32,7 @@ resource Post {
   transition edit { allow author = actor; from status != HIDDEN; patch title, body; expect version; to version = version + 1 }
   transition view { allow actor != null; from status = PUBLISHED; to views = views + 1 }
   aggregate commentCount: Int { source Comment; sourceAccess totalOfPostComments; groupKey post; where hidden = false; callerFilter none; rowOutput none; release count }
-  aggregate reactionCount: Int { source Reaction; sourceAccess totalOfPostComments; groupKey post; where post.status = PUBLISHED; callerFilter none; rowOutput none; release count }
+  aggregate reactionCount: Int { source Reaction; sourceAccess totalOfPostComments; groupKey post; where post.status = PUBLISHED; callerFilter none; rowOutput none; release count public }
   aggregate scoreSum: Int { source Reaction; sourceAccess totalOfPostComments; groupKey post; where post.status = PUBLISHED; callerFilter none; rowOutput none; release sum(score) }
   expose read {
     select id, board, author, title, body, status, views, publishedAt, version, commentCount, reactionCount, scoreSum
