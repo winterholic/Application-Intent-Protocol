@@ -12,6 +12,8 @@ use spike_v6_transport::server::ReadExtensions;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+mod workflows;
+
 type Result<T> = std::result::Result<T, &'static str>;
 
 #[derive(Clone, Copy, Default)]
@@ -651,10 +653,15 @@ impl MysqlJobs {
                         }
                         spike_v6_transport::relational_jobs::project_unsettled_run(&mut run, path == "/jobs/cancel");
                     }
+                    if path == "/jobs/cancel" && self.workflows_declared() {
+                        // A cancelled workflow stops its children at the next look, not after the idle sleep.
+                        self.workflow_store()?.wake(tx, &run.id).await.map_err(store_error)?;
+                    }
                     run.output = None;
                     json!({"ok":true,"run":run})
                 }
             }
+            "/jobs/signal" => self.workflow_signal(tx, grant, body).await?,
             "/events/read" => {
                 if !exact(body, &["stream", "after", "limit"]) {
                     return Err("WIRE.BAD_REQUEST");
@@ -845,6 +852,36 @@ impl MysqlJobs {
             }
         }
         let trace = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate).job_value();
+        if let Some(spec) = aip_execution::workflow::Spec::from_facts(&self.facts["operations"][name]) {
+            // A workflow has no attempt to delay or retry; its steps carry their own policy.
+            if delay != 0 {
+                return Err("WIRE.BAD_VALUE");
+            }
+            return self
+                .workflow_store()?
+                .start(
+                    tx,
+                    aip_execution::NewRun {
+                        owner,
+                        actor: grant.actor_id,
+                        grant: serde_json::to_value(grant).map_err(db)?,
+                        operation: name.into(),
+                        contract,
+                        deployment: self.deployment.clone(),
+                        implementation: aip_execution::workflow::IMPLEMENTATION.into(),
+                        input: input.clone(),
+                        key: key.into(),
+                        timeout_ms: spec.expire_ms,
+                        max_attempts: 1,
+                        ttl_ms: 86_400_000,
+                        delay_ms: 0,
+                        trace_id: Some(trace),
+                    },
+                    &spec,
+                )
+                .await
+                .map_err(store_error);
+        }
         let run = self
             .store()?
             .enqueue(
@@ -1535,6 +1572,9 @@ impl MysqlJobs {
                 let sweep = observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Cleanup, async {
                     let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
                     self.store()?.expire_payloads(&mut conn).await.map_err(store_error)?;
+                    if self.workflows_declared() {
+                        self.workflow_store()?.expire_payloads(&mut conn).await.map_err(store_error)?;
+                    }
                     if self.file_uploads || self.declares("files.") {
                         for _ in 0..10 {
                             if self.files()?.cleanup_expired(&mut conn, 1000).await.map_err(file_error)? < 1000 {
@@ -1557,7 +1597,17 @@ impl MysqlJobs {
                 }
             }
         };
-        tokio::join!(messages, outbox, schedules, cleanup);
+        let workflows = async {
+            loop {
+                if self.workflows_declared() {
+                    if let Err(code) = observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Workflow, self.workflow_sweep()).await {
+                        eprintln!("{}", json!({"event":"workflow_sweep_failed","code":code}));
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+        };
+        tokio::join!(messages, outbox, schedules, cleanup, workflows);
     }
 
     async fn run(self: Arc<Self>) {
@@ -1567,6 +1617,7 @@ impl MysqlJobs {
             std::process::id(),
             spike_v1_fixture::digest(&json!(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()))
         );
+        let priorities = spike_v6_transport::relational_jobs::claim_priorities(&self.facts);
         let mut tasks = tokio::task::JoinSet::new();
         let mut maintenance_tasks = tokio::task::JoinSet::new();
         let (maintenance_runtime, maintenance_worker) = (self.clone(), worker.clone());
@@ -1577,7 +1628,7 @@ impl MysqlJobs {
             while tasks.len() < self.concurrency {
                 let claim = observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Claim, async {
                     let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
-                    self.store()?.claim(&mut conn, &worker).await.map_err(store_error)
+                    self.store()?.claim_with_priorities(&mut conn, &worker, &priorities).await.map_err(store_error)
                 })
                 .await;
                 match claim {
