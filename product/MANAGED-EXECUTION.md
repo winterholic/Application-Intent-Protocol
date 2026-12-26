@@ -554,6 +554,22 @@ export async function handleOrder(input, ctx) {
 operation job이 `workflow { ... }`를 선언하면 서버가 그래프를 소유한다. 각 step은 독립 durable job이거나 신호를 기다리는 wait다. Airflow DAG, Temporal workflow, Step Functions에 해당하지만 별도 엔진 없이 같은 job store 위에서 돈다. 선언 문법은 [definition-syntax](../spec/definition-syntax.md)의 `workflow`·`workflow step`을 따르고 `.aip`, `.e.ts`, `.e.py`, `.h.ts`, `.h.py` 다섯 형식이 같은 facts를 낸다.
 
 ```aip
+operation job fetchPage {
+  input { url: Text(1..100); tag: Text(1..20) }
+  output { length: Int }
+  allow actor != null
+  effect none
+  deadline 60s
+  implementation "wf.fetchPage"
+}
+operation job mergePages {
+  input { lengths: List(Int,16) }
+  output { total: Int }
+  allow actor != null
+  effect none
+  deadline 30s
+  implementation "wf.merge"
+}
 operation job summarize {
   input { urls: List(Text,8); tag: Text(1..20); approver: Member.Id }
   output { total: Int; failed: Int; approved: Bool }
