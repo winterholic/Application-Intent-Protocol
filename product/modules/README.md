@@ -24,7 +24,7 @@ pins it. A complete app is `spikes/spike-v6-transport/tests/fixtures/convert-mod
   `summarize_csv(..., sum_column)`. Declare `access files.<source>, files.<output>` on the job.
 - Thumbnail: non-interlaced 8-bit PNG (gray, RGB, palette, gray+alpha, RGBA; all scanline filters), box-filtered to fit
   `maxSide` without upscaling, written as a fresh RGB or RGBA PNG. Ancillary chunks (text, EXIF-like and colour profile data,
-  including location strings) are dropped. Both languages use integer arithmetic and produce byte-identical files.
+  including location strings) are dropped. Both languages use integer arithmetic and produce identical pixels (the compressed bytes depend on each runtime's zlib build).
 - Text: strict UTF-8, one leading BOM removed, CRLF and CR to LF, control characters refused. CSV: RFC 4180 quoting,
   consistent column count, optional integer column sum.
 - Bounds, checked from the header before any large allocation: input bytes (1 MiB), pixels (1,000,000), `maxSide` (1024),

@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { createConverter } from "../convert/aip-convert.mjs";
+import { createConverter, decodePng } from "../convert/aip-convert.mjs";
 
 const PY_MODULE = fileURLToPath(new URL("../convert/aip_convert.py", import.meta.url));
 
@@ -176,7 +176,7 @@ test("summarizeCsv parses quoted fields and refuses ragged or unbalanced input",
   await refuses(converter.summarizeCsv(ctx({ a: Buffer.from("a\n" + "1\n".repeat(100_002)) }), "a"), "INPUT_TOO_LARGE");
 });
 
-test("the Python module produces byte-identical thumbnails, text and summaries and the same refusals", () => {
+test("the Python module produces identical thumbnail pixels, byte-identical text and summaries and the same refusals", () => {
   const w = 33, h = 21;
   const inputs = {
     rgb: png({ w, h, color: 2, pixel: (x, y) => [(x * 7) & 255, (y * 13) & 255, (x * y) & 255] }),
@@ -217,8 +217,14 @@ asyncio.run(run())`;
   return (async () => {
     for (const [name, [side]] of Object.entries(calls)) {
       const c = ctx(inputs); const result = await converter.thumbnail(c, name, { maxSide: side });
-      assert.deepEqual(python[name].result, { ...result, fileId: "out" }, name);
-      assert.equal(python[name].put[0], c.puts[0].base64, `${name}: the two modules must write identical bytes`);
+      // The compressed bytes depend on each runtime's zlib build; the decoded pixels and the metadata are specified exactly.
+      const { bytes: _node, ...nodeResult } = result;
+      const { bytes: _python, ...pythonResult } = python[name].result;
+      assert.deepEqual(pythonResult, { ...nodeResult, fileId: "out" }, name);
+      const nodeImage = decodePng(Buffer.from(c.puts[0].base64, "base64"), c);
+      const pythonImage = decodePng(Buffer.from(python[name].put[0], "base64"), c);
+      assert.deepEqual([pythonImage.width, pythonImage.height, pythonImage.alpha, Buffer.from(pythonImage.pixels).toString("hex")],
+        [nodeImage.width, nodeImage.height, nodeImage.alpha, Buffer.from(nodeImage.pixels).toString("hex")], `${name}: the two modules must write identical pixels`);
     }
     assert.equal(python.bad.refused, "NOT_A_PNG");
     const t = ctx(inputs); const text = await converter.normalizeText(t, "text");

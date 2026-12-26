@@ -100,7 +100,7 @@ section "Convert module".
 | Criterion | Status | Evidence |
 | --- | --- | --- |
 | Reusable managed converter (not only test fixtures), Node and Python | met | `product/modules/convert/aip-convert.mjs`, `aip_convert.py`; app fixture `spikes/spike-v6-transport/tests/fixtures/convert-module*` |
-| Real fixture conversion (image) | met | `tests/job_convert_module.rs`: independent Python writer makes a 64x32 PNG using all five scanline filters; the job's 16x8 thumbnail is verified by an independent decoder; Node and Python outputs are byte-identical |
+| Real fixture conversion (image) | met | `tests/job_convert_module.rs`: independent Python writer makes a 64x32 PNG using all five scanline filters; the job's 16x8 thumbnail is verified by an independent decoder; Node and Python thumbnails decode to identical pixels (compressed bytes differ by zlib build) |
 | Real fixture conversion (documents) | met for text and CSV | same test (BOM/CRLF/CR text normalised, quoted-field CSV summarised, ragged CSV refused with no output); unit suites `product/modules/tests/convert.test.mjs` (7), `test_convert.py` (4) |
 | All PNG colour types and filters, metadata stripping, option validation | met | unit `every colour type and every scanline filter decodes to the same pixels`, `ancillary metadata chunks are dropped` |
 | Memory/CPU bounds in the converter | met | 60 MiB decompression bomb behind a 1000x1000 header, 40000x40000 header, bad CRC, truncated, interlaced, 16-bit, unknown critical chunk: refused with stable codes before large allocation (unit and live) |

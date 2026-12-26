@@ -179,7 +179,7 @@ def encode_png(width, height, pixels, alpha):
 
 
 def resize(width, height, pixels, max_side):
-    """Box filter to fit `max_side`; integer arithmetic with round-half-up, byte-identical to the Node module."""
+    """Box filter to fit `max_side`; integer arithmetic with round-half-up, pixel-identical to the Node module."""
     longest = max(width, height)
     if longest <= max_side:
         target_w, target_h = width, height

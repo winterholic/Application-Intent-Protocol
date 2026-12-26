@@ -13,8 +13,9 @@ ad hoc CSV splitting. Applications had nothing reusable, and the CPU, memory and
 A reusable module under `product/modules/convert` in the same style as the notify and payment modules: a plain Node file and a
 plain Python file the application copies into its worker directory. No DSL, wire or fingerprint surface: it uses `ctx.files` only,
 so the existing managed-file authorization, quota, bucket content policy (RT-05) and effect journal apply, and the extension digest
-pins it. The two languages are specified to produce byte-identical outputs (integer box filter with round-half-up), which the
-tests assert.
+pins it. The two languages are specified to produce identical decoded pixels (integer box filter with round-half-up), which the
+tests assert. The compressed bytes are not compared: Node and Python on Linux use different zlib builds and write different
+deflate streams for the same pixels (found by the first Linux CI run).
 
 Safety is in the decoder, not only in the sandbox: the header is validated and the exact inflated size is derived from it before
 anything large is allocated; inflation is cut at that size plus one; chunk CRCs, chunk count and the critical-chunk rule are
