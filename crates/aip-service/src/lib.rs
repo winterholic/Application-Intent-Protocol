@@ -826,7 +826,7 @@ pub struct Config {
     /// Automatic tenant isolation (PostgreSQL only). See `spike_v6_transport::tenancy`.
     #[serde(default)]
     pub tenancy: Option<spike_v6_transport::tenancy::TenancyConfig>,
-    /// Operator rollout gates (PostgreSQL only, OPS-11). Absent means no gate is evaluated and no table is read.
+    /// Operator rollout gates (OPS-11, PostgreSQL and MySQL). Absent means no gate is evaluated and no table is read.
     #[serde(default)]
     pub rollout: Option<infrastructure::RolloutConfig>,
     /// Cross-version shared reads (PostgreSQL only, OPS-01). Absent means a client pinned to another contract is refused as before.
@@ -1220,6 +1220,8 @@ mod mysql_effects;
 #[cfg(feature = "mysql")]
 mod mysql_jobs;
 /// The codes the SDKs raise themselves, for `aip explain-code`.
+#[cfg(feature = "mysql")]
+mod mysql_rollout;
 #[cfg(feature = "mysql")]
 mod mysql_service;
 pub use spike_v6_transport::client_codes as client_registry;
@@ -2534,6 +2536,8 @@ async fn run_command(command: Command) -> Result<Value, Value> {
         Command::Delegation { config, command } => delegation::run(configuration(&config)?, command).await,
         Command::Objects { config, command } => objects_cli::run(configuration(&config)?, command).await,
         Command::Privacy { config, command } => privacy_cli::run(configuration(&config)?, command).await,
+        #[cfg(feature = "mysql")]
+        Command::Rollout { config, command } if mysql_selected(&config)? => mysql_rollout::run(configuration_for_runtime(&config)?, command).await,
         Command::Rollout { config, command } => rollout_cli::run(configuration(&config)?, command).await,
         Command::Tenancy { config, command } => tenancy_cli::run(configuration(&config)?, command).await,
         Command::Secrets { config, command: SecretsCommand::Check } => secrets::report(&configuration(&config)?),

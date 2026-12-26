@@ -202,6 +202,79 @@ impl Denial {
     }
 }
 
+/// Boxed future of a store call; the store is an object so that PostgreSQL and MySQL share one refresh and decision path.
+pub type StoreFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
+
+/// The newest stored generation as it is on disk, before validation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredGeneration {
+    pub generation: i64,
+    pub doc: String,
+    pub digest: String,
+}
+
+/// Read side of the generation table for one database adapter. A failure carries no detail: the caller only needs to know that the
+/// state could not be read, and a detail would be a way to leak infrastructure to a request.
+pub trait RolloutStore: Send + Sync {
+    /// Whether both rollout tables exist.
+    fn tables_present(&self) -> StoreFuture<'_, Result<bool, ()>>;
+    /// The row with the highest generation, if any.
+    fn newest(&self) -> StoreFuture<'_, Result<Option<StoredGeneration>, ()>>;
+    /// Best-effort visibility for `rollout status`; never affects serving.
+    fn heartbeat<'a>(&'a self, instance: &'a str, generation: i64) -> StoreFuture<'a, ()>;
+}
+
+struct PgStore<'a> {
+    db: &'a tokio_postgres::Client,
+    infra: &'a str,
+}
+
+impl RolloutStore for PgStore<'_> {
+    fn tables_present(&self) -> StoreFuture<'_, Result<bool, ()>> {
+        Box::pin(async move {
+            let row = self
+                .db
+                .query_one(
+                    "SELECT to_regclass($1) IS NOT NULL AND to_regclass($2) IS NOT NULL",
+                    &[&format!("{}.aip_rollout_generation", self.infra), &format!("{}.aip_rollout_instances", self.infra)],
+                )
+                .await
+                .map_err(|_| ())?;
+            Ok(row.get(0))
+        })
+    }
+
+    fn newest(&self) -> StoreFuture<'_, Result<Option<StoredGeneration>, ()>> {
+        Box::pin(async move {
+            let row = self
+                .db
+                .query_opt(
+                    &format!("SELECT generation, doc::text, digest FROM {}.aip_rollout_generation ORDER BY generation DESC LIMIT 1", self.infra),
+                    &[],
+                )
+                .await
+                .map_err(|_| ())?;
+            Ok(row.map(|row| StoredGeneration { generation: row.get(0), doc: row.get(1), digest: row.get(2) }))
+        })
+    }
+
+    fn heartbeat<'a>(&'a self, instance: &'a str, generation: i64) -> StoreFuture<'a, ()> {
+        Box::pin(async move {
+            let _ = self
+                .db
+                .execute(
+                    &format!(
+                        "INSERT INTO {}.aip_rollout_instances(instance, generation, seen_at) VALUES ($1, $2, clock_timestamp()) \
+                         ON CONFLICT (instance) DO UPDATE SET generation = EXCLUDED.generation, seen_at = EXCLUDED.seen_at",
+                        self.infra
+                    ),
+                    &[&instance, &generation],
+                )
+                .await;
+        })
+    }
+}
+
 struct State {
     generation: i64,
     /// Digest of the applied document. A newest row with the same generation and another digest is a forked history, not a refresh.
@@ -223,6 +296,8 @@ pub struct Rollout {
     infra: String,
     instance: String,
     options: Options,
+    /// Set for an adapter other than PostgreSQL; PostgreSQL reads through the server's pool.
+    store: Option<Arc<dyn RolloutStore>>,
     state: RwLock<State>,
 }
 
@@ -264,6 +339,19 @@ enum Newest {
 
 impl Rollout {
     pub fn new(schema: &str, options: Options) -> Result<Self, String> {
+        Self::build(schema, options, None)
+    }
+
+    /// A rollout read through an adapter store (MySQL). The decision, refresh and fail-closed rules are the same code as PostgreSQL's.
+    pub fn with_store(schema: &str, options: Options, store: Arc<dyn RolloutStore>) -> Result<Self, String> {
+        Self::build(schema, options, Some(store))
+    }
+
+    pub fn store_handle(&self) -> Option<Arc<dyn RolloutStore>> {
+        self.store.clone()
+    }
+
+    fn build(schema: &str, options: Options, store: Option<Arc<dyn RolloutStore>>) -> Result<Self, String> {
         let infra = aip_execution::infrastructure_schema(schema).map_err(|_| "invalid deployment schema".to_string())?;
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
         let instance = hex(&Sha256::digest(format!("{}:{nanos}:{schema}", std::process::id())))[..16].to_owned();
@@ -271,6 +359,7 @@ impl Rollout {
             infra,
             instance,
             options,
+            store,
             state: RwLock::new(State {
                 generation: 0,
                 digest: Document::empty().digest(),
@@ -310,25 +399,22 @@ impl Rollout {
         }
     }
 
-    async fn read_newest(&self, db: &tokio_postgres::Client) -> Result<Newest, tokio_postgres::Error> {
-        let row = db
-            .query_opt(
-                &format!("SELECT generation, doc::text, digest FROM {}.aip_rollout_generation ORDER BY generation DESC LIMIT 1", self.infra),
-                &[],
-            )
-            .await?;
-        let Some(row) = row else { return Ok(Newest::Empty) };
-        let generation: i64 = row.get(0);
-        let (text, digest): (String, String) = (row.get(1), row.get(2));
-        Ok(match Document::parse(&text) {
-            Ok(document) if document.digest() == digest => Newest::Valid(generation, document),
-            _ => Newest::Broken(generation),
+    async fn read_newest(store: &dyn RolloutStore) -> Result<Newest, ()> {
+        let Some(row) = store.newest().await? else { return Ok(Newest::Empty) };
+        Ok(match Document::parse(&row.doc) {
+            Ok(document) if document.digest() == row.digest => Newest::Valid(row.generation, document),
+            _ => Newest::Broken(row.generation),
         })
     }
 
-    /// Reads the table once and applies the result. `Err` means the table could not be read; the previous state is kept and ages.
+    /// Reads the table once through the server's PostgreSQL connection and applies the result.
     pub async fn refresh(&self, db: &tokio_postgres::Client) -> Result<(), Unread> {
-        let newest = match tokio::time::timeout(DB_TIMEOUT, self.read_newest(db)).await {
+        self.refresh_store(&PgStore { db, infra: &self.infra }).await
+    }
+
+    /// Reads the table once and applies the result. `Err` means the table could not be read; the previous state is kept and ages.
+    pub async fn refresh_store(&self, store: &dyn RolloutStore) -> Result<(), Unread> {
+        let newest = match tokio::time::timeout(DB_TIMEOUT, Self::read_newest(store)).await {
             Ok(Ok(newest)) => newest,
             _ => {
                 REFRESH_FAILURES.fetch_add(1, Ordering::Relaxed);
@@ -375,39 +461,25 @@ impl Rollout {
         };
         if healthy {
             // Visibility for the operator only; a missing privilege never affects serving.
-            let _ = tokio::time::timeout(
-                DB_TIMEOUT,
-                db.execute(
-                    &format!(
-                        "INSERT INTO {}.aip_rollout_instances(instance, generation, seen_at) VALUES ($1, $2, clock_timestamp()) \
-                         ON CONFLICT (instance) DO UPDATE SET generation = EXCLUDED.generation, seen_at = EXCLUDED.seen_at",
-                        self.infra
-                    ),
-                    &[&self.instance, &generation],
-                ),
-            )
-            .await;
+            let _ = tokio::time::timeout(DB_TIMEOUT, store.heartbeat(&self.instance, generation)).await;
         }
         Ok(())
     }
 
-    /// Startup load: the table must exist and the newest generation must be valid, or the server does not start.
+    /// Startup load through PostgreSQL: the table must exist and the newest generation must be valid, or the server does not start.
     pub async fn load_at_startup(&self, db: &tokio_postgres::Client) -> std::io::Result<()> {
-        let present: bool = db
-            .query_one(
-                "SELECT to_regclass($1) IS NOT NULL AND to_regclass($2) IS NOT NULL",
-                &[&format!("{}.aip_rollout_generation", self.infra), &format!("{}.aip_rollout_instances", self.infra)],
-            )
-            .await
-            .map_err(std::io::Error::other)?
-            .get(0);
+        self.load_store_at_startup(&PgStore { db, infra: &self.infra }).await
+    }
+
+    pub async fn load_store_at_startup(&self, store: &dyn RolloutStore) -> std::io::Result<()> {
+        let present = store.tables_present().await.map_err(|()| std::io::Error::other("rollout tables could not be checked"))?;
         if !present {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
                 "rollout is configured but its tables are missing; run `aip service rollout enable`",
             ));
         }
-        match self.read_newest(db).await.map_err(std::io::Error::other)? {
+        match Self::read_newest(store).await.map_err(|()| std::io::Error::other("rollout state could not be read"))? {
             Newest::Empty => {}
             Newest::Valid(..) => {}
             Newest::Broken(_) => {
@@ -417,13 +489,20 @@ impl Rollout {
                 ));
             }
         }
-        self.refresh(db).await.map_err(|Unread| std::io::Error::other("rollout state could not be read"))
+        self.refresh_store(store).await.map_err(|Unread| std::io::Error::other("rollout state could not be read"))
     }
 }
 
 /// Keeps the process in step with the table for the server lifetime. A database error only ages the state.
 pub(crate) async fn supervise(runtime: Arc<crate::server::Runtime>) {
-    let (Some(rollout), Some(pool)) = (runtime.infrastructure.rollout.clone(), runtime.db_pool.clone()) else { return };
+    let Some(rollout) = runtime.infrastructure.rollout.clone() else { return };
+    if let Some(store) = rollout.store.clone() {
+        loop {
+            tokio::time::sleep(rollout.options.refresh).await;
+            let _ = rollout.refresh_store(&*store).await;
+        }
+    }
+    let Some(pool) = runtime.db_pool.clone() else { return };
     loop {
         tokio::time::sleep(rollout.options.refresh).await;
         let Ok(Ok(db)) = tokio::time::timeout(DB_TIMEOUT, pool.acquire()).await else {

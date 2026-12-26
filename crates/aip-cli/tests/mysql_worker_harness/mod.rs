@@ -96,6 +96,10 @@ pub struct Server {
 }
 
 impl Server {
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+
     /// Host crash: SIGKILL the service and every worker it started (one process group), no shutdown path runs.
     pub async fn crash(mut self) {
         assert!(self.kill_group(), "kill of the process group {} failed", self.pid);
@@ -250,6 +254,20 @@ impl Harness {
         *self.extra_env.lock().unwrap() = vars.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect();
     }
 
+    /// The runtime database account (DML only), for tests that prove what that role cannot do.
+    pub fn runtime_user(&self) -> &str {
+        &self.user
+    }
+
+    pub fn runtime_password(&self) -> &'static str {
+        RUNTIME_PASSWORD
+    }
+
+    /// `host:port` of the MySQL server the harness talks to.
+    pub fn admin_host(&self) -> &str {
+        &self.host
+    }
+
     pub fn runtime_url(&self) -> String {
         format!("mysql://{}:{RUNTIME_PASSWORD}@{}/{}", self.user, self.host, self.source)
     }
@@ -297,6 +315,28 @@ impl Harness {
         command.envs(self.extra_env.lock().unwrap().iter().map(|(name, value)| (name, value)));
         command.env("AIP_WK_ADOPT_URL", &self.adopt_url).env("AIP_WK_RUNTIME_URL", runtime_url.map_or_else(|| self.runtime_url(), str::to_string));
         Cli(command)
+    }
+
+    /// Run an operator command (`aip service <group> --config <config> <args...>`) with the migration role. Returns the JSON the
+    /// command printed, or the JSON error it printed on stderr.
+    pub async fn operator(&self, group: &str, args: &[&str], extra: Value) -> Result<Value, Value> {
+        let config = self.config("node", extra);
+        let mut command = Command::new(&self.binary);
+        command.args(["service", group, "--config"]).arg(&config).args(args);
+        command.envs(self.extra_env.lock().unwrap().iter().map(|(name, value)| (name, value)));
+        command.env("AIP_WK_ADOPT_URL", &self.adopt_url).env("AIP_WK_RUNTIME_URL", self.runtime_url());
+        Cli(command).output_json().await
+    }
+
+    /// Start `aip service serve` and expect it to refuse: returns the text it printed on stderr (the exit must be non-zero).
+    pub async fn start_refused(&self, language: &str, extra: Value) -> String {
+        let config = self.config(language, extra);
+        let mut command = self.cli(&["serve", self.app_file.to_str().unwrap()], &config, None).0;
+        command.stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true).process_group(0);
+        let child = command.spawn().expect("start aip serve");
+        let output = tokio::time::timeout(Duration::from_secs(60), child.wait_with_output()).await.expect("refusal deadline").unwrap();
+        assert!(!output.status.success(), "the service started although it was expected to refuse");
+        String::from_utf8_lossy(&output.stderr).into_owned()
     }
 
     /// Start `aip service serve`. `runtime_url` overrides the runtime connection string (a fault proxy in front of MySQL).

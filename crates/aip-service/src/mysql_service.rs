@@ -66,7 +66,7 @@ fn reject_unsupported_infrastructure(config: &Config) -> Result<(), Value> {
     }
 }
 
-fn driver_for(config: &Config, url: &str) -> Result<MysqlDriver, Value> {
+pub(crate) fn driver_for(config: &Config, url: &str) -> Result<MysqlDriver, Value> {
     MysqlDriver::from_url_with_ca(url, config.database_ca_file.as_deref()).map_err(catalog_error)
 }
 
@@ -533,6 +533,11 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
         infrastructure.credential_auth = Some(service.clone());
     }
     infrastructure.rate_limit = None;
+    // OPS-11: the same gates as PostgreSQL, read from this deployment's own meta schema.
+    if let Some(rollout) = config.rollout.as_ref() {
+        let store = Arc::new(super::mysql_rollout::MysqlRolloutStore::new(driver.clone(), &config.schema));
+        infrastructure.rollout = Some(rollout.build_with_store(&config.schema, store)?);
+    }
     // MySQL supports managed event polling, but its realtime subscription transport is not wired.
     // Refuse push subscriptions instead of serving a stream that never fires.
     infrastructure.realtime.enabled = false;

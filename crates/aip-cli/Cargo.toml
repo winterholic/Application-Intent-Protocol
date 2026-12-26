@@ -25,6 +25,10 @@ name = "mysql_managed_jobs"
 required-features = ["mysql"]
 
 [[test]]
+name = "mysql_rollout_gates"
+required-features = ["mysql"]
+
+[[test]]
 name = "mysql_job_ctx_capabilities"
 required-features = ["mysql"]
 

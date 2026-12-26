@@ -620,16 +620,35 @@ fn default_rollout_staleness() -> u64 {
 
 impl RolloutConfig {
     pub fn build(&self, schema: &str) -> Result<std::sync::Arc<spike_v6_transport::rollout::Rollout>, serde_json::Value> {
+        self.build_with(schema, None)
+    }
+
+    /// The same gates over an adapter's own store (MySQL).
+    #[cfg(feature = "mysql")]
+    pub fn build_with_store(
+        &self,
+        schema: &str,
+        store: std::sync::Arc<dyn spike_v6_transport::rollout::RolloutStore>,
+    ) -> Result<std::sync::Arc<spike_v6_transport::rollout::Rollout>, serde_json::Value> {
+        self.build_with(schema, Some(store))
+    }
+
+    fn build_with(
+        &self,
+        schema: &str,
+        store: Option<std::sync::Arc<dyn spike_v6_transport::rollout::RolloutStore>>,
+    ) -> Result<std::sync::Arc<spike_v6_transport::rollout::Rollout>, serde_json::Value> {
         if !(1..=300).contains(&self.refresh_secs) || self.max_staleness_secs < self.refresh_secs * 2 || self.max_staleness_secs > 3600 {
             return Err(super::error("BAD_CONFIG", "rollout: refresh_secs는 1..=300, max_staleness_secs는 refresh_secs의 2배 이상 3600 이하"));
         }
-        spike_v6_transport::rollout::Rollout::new(
-            schema,
-            spike_v6_transport::rollout::Options {
-                refresh: Duration::from_secs(self.refresh_secs),
-                max_staleness: Duration::from_secs(self.max_staleness_secs),
-            },
-        )
+        let options = spike_v6_transport::rollout::Options {
+            refresh: Duration::from_secs(self.refresh_secs),
+            max_staleness: Duration::from_secs(self.max_staleness_secs),
+        };
+        match store {
+            Some(store) => spike_v6_transport::rollout::Rollout::with_store(schema, options, store),
+            None => spike_v6_transport::rollout::Rollout::new(schema, options),
+        }
         .map(std::sync::Arc::new)
         .map_err(|message| super::error("BAD_CONFIG", &format!("rollout: {message}")))
     }

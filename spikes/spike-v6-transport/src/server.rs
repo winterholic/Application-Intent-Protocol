@@ -596,19 +596,29 @@ pub(crate) async fn listen_with_fingerprint(
         verified.map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
     }
     if let Some(rollout) = runtime.infrastructure.rollout.clone() {
-        if runtime.infrastructure.relational.is_some() {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "rollout gates are served by the PostgreSQL adapter only"));
+        if let Some(store) = rollout.store_handle() {
+            // A relational adapter reads its generations through its own store; the PostgreSQL pool is not involved.
+            tokio::time::timeout(DB_PREFLIGHT_TIMEOUT, rollout.load_store_at_startup(&*store))
+                .await
+                .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "rollout check timed out"))??;
+        } else {
+            if runtime.infrastructure.relational.is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "rollout gates on a non-PostgreSQL adapter need that adapter's rollout store",
+                ));
+            }
+            let pool =
+                runtime.db_pool.as_ref().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "rollout gates require the PostgreSQL pool"))?;
+            tokio::time::timeout(DB_PREFLIGHT_TIMEOUT, async {
+                let db = pool.acquire().await.map_err(|_| io::Error::other("rollout database unavailable"))?;
+                let loaded = rollout.load_at_startup(&db).await;
+                let _ = db.release().await;
+                loaded
+            })
+            .await
+            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "rollout check timed out"))??;
         }
-        let pool =
-            runtime.db_pool.as_ref().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "rollout gates require the PostgreSQL pool"))?;
-        tokio::time::timeout(DB_PREFLIGHT_TIMEOUT, async {
-            let db = pool.acquire().await.map_err(|_| io::Error::other("rollout database unavailable"))?;
-            let loaded = rollout.load_at_startup(&db).await;
-            let _ = db.release().await;
-            loaded
-        })
-        .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "rollout check timed out"))??;
     }
     let listener = TcpListener::bind(address).await?;
     let address = listener.local_addr()?;
