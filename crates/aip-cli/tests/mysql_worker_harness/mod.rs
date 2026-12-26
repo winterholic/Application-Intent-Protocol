@@ -96,21 +96,32 @@ pub struct Server {
 impl Server {
     /// Host crash: SIGKILL the service and every worker it started (one process group), no shutdown path runs.
     pub async fn crash(mut self) {
-        self.kill_group();
+        assert!(self.kill_group(), "kill of the process group {} failed", self.pid);
         if let Some(mut child) = self.child.take() {
-            let _ = child.wait().await;
+            // Never wait unbounded: a signal that did not land must fail this suite loudly, not hang the runner.
+            if tokio::time::timeout(Duration::from_secs(20), child.wait()).await.is_err() {
+                let _ = child.start_kill();
+                panic!("the service did not exit after SIGKILL of its process group");
+            }
         }
     }
 
-    fn kill_group(&self) {
-        let _ = std::process::Command::new("kill").args(["-KILL", &format!("-{}", self.pid)]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    fn kill_group(&self) -> bool {
+        // The shell builtin is used because `/bin/kill` is not present on every Linux image; `--` keeps the negative process-group
+        // id from being read as an option. Verified on macOS and on Debian's dash.
+        std::process::Command::new("sh")
+            .args(["-c", r#"kill -s KILL -- "-$0""#, &self.pid.to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
     }
 }
 
 impl Drop for Server {
     fn drop(&mut self) {
         if self.child.is_some() {
-            self.kill_group();
+            let _ = self.kill_group();
         }
     }
 }

@@ -10,6 +10,11 @@ on:
         required: false
         type: boolean
         default: false
+      mysql_workers_only:
+        description: Run only the MySQL managed-worker job
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,7 +26,7 @@ concurrency:
 
 jobs:
   worker-jobs:
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.crypto_repair_only != true }}
+    if: ${{ github.event_name != 'workflow_dispatch' || (inputs.crypto_repair_only != true && inputs.mysql_workers_only != true) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -249,10 +254,12 @@ jobs:
             echo "$sandbox_bin" >> "$GITHUB_PATH"
           fi
       - name: Verify MySQL nested job recovery and two service instances with real Node and Python workers
+        timeout-minutes: 15
         run: >-
           cargo test -p aip-cli --features mysql --test mysql_managed_jobs --locked
           -- --ignored --nocapture --test-threads=1
       - name: Verify MySQL job ctx.data paging, aggregate, named rule and check refusals with real workers
+        timeout-minutes: 10
         run: >-
           cargo test -p aip-cli --features mysql --test mysql_job_ctx_capabilities --locked
           -- --ignored --nocapture --test-threads=1
