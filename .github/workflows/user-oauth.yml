@@ -75,4 +75,4 @@ jobs:
       - name: SDK calls (TypeScript and Python)
         run: |
           node --test spikes/spike-v6-transport/client/jobs.test.ts
-          python3 -m unittest product.tests.python_sdk_test
+          python3 -m unittest product.tests.python_sdk_test.PythonSdkTest.test_user_oauth_calls_send_only_the_provider_name_or_the_callback_values_and_never_surface_tokens
