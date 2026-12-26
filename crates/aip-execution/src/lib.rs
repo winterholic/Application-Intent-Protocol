@@ -8,6 +8,8 @@ pub mod events;
 
 pub mod effect_settlement;
 
+pub mod stream_effects;
+
 pub mod integrations;
 
 pub mod object_ledger;

@@ -23,7 +23,7 @@ use spike_v2_read::{
     id_wire::IdWire,
     plan::{Caller, Reject},
 };
-use spike_v4_worker::{StreamOutcome, StreamSink};
+use spike_v4_worker::{StreamHost, StreamOutcome, StreamSink};
 use std::{sync::Arc, time::Duration};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
@@ -55,6 +55,196 @@ impl StreamOptions {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid stream options"));
         }
         Ok(())
+    }
+}
+
+/// Serves the managed ctx calls of one stream: `http_stream` (and, next to it, `model_stream`) against the named streaming endpoints of the
+/// server's broker. Every outbound stream is journaled before the provider is contacted and settled when it ends; a handle that is
+/// still open when the invocation ends (cancelled, deadline, revoked) is settled as unknown, because the provider had been called.
+pub(crate) struct OutboundHost {
+    runtime: Arc<Runtime>,
+    owner: String,
+    operation: String,
+    journal: aip_execution::stream_effects::Journal,
+    handles: std::collections::HashMap<u64, OpenStream>,
+    next_handle: u64,
+}
+
+struct OpenStream {
+    stream: aip_execution::integrations::StreamResponse,
+    effect_key: String,
+}
+
+const MAX_OPEN_STREAMS: usize = 4;
+
+impl OutboundHost {
+    pub(crate) fn new(runtime: Arc<Runtime>, owner: String, operation: String) -> Result<Self, Reject> {
+        let schema = runtime.deployment.as_ref().map(|deployment| deployment.schema.clone());
+        let infra = schema.as_deref().and_then(|schema| aip_execution::infrastructure_schema(schema).ok());
+        let journal = infra.as_deref().and_then(|infra| aip_execution::stream_effects::Journal::new(infra).ok());
+        let Some(journal) = journal else {
+            return Err(Reject { code: "WIRE.NOT_EXPOSED", msg: "outbound stream에는 배포 fence가 필요함".into() });
+        };
+        Ok(Self { runtime, owner, operation, journal, handles: Default::default(), next_handle: 0 })
+    }
+
+    async fn journal_db(&self) -> Result<crate::pool::PooledConnection, Reject> {
+        let unavailable = || Reject { code: "WIRE.DB_UNAVAILABLE", msg: "stream journal 연결 실패".into() };
+        let pool = self.runtime.db_pool.as_ref().ok_or_else(unavailable)?;
+        pool.acquire_until(tokio::time::Instant::now() + crate::server::DB_PREFLIGHT_TIMEOUT).await.map_err(|_| unavailable())
+    }
+
+    async fn settle(
+        &self,
+        key: &str,
+        state: aip_execution::stream_effects::State,
+        frames: u64,
+        bytes: u64,
+        code: Option<&str>,
+        result: Option<&Value>,
+    ) -> bool {
+        let Ok(db) = self.journal_db().await else { return false };
+        let settled = self.journal.settle(&db, key, state, frames, bytes, code, result).await.is_ok();
+        let _ = db.release().await;
+        settled
+    }
+
+    /// Settles every stream that is still open as unknown: the provider was called and its outcome was never read to the end.
+    pub(crate) async fn finish(&mut self, reason: &str) {
+        let handles: Vec<_> = self.handles.drain().collect();
+        for (_, open) in handles {
+            let (frames, bytes) = (open.stream.frames() as u64, open.stream.bytes() as u64);
+            self.settle(&open.effect_key, aip_execution::stream_effects::State::Unknown, frames, bytes, Some(reason), None).await;
+        }
+    }
+
+    async fn open(&mut self, name: &str, input: &Value) -> Result<Value, Reject> {
+        use aip_execution::{
+            integrations::Error as E,
+            stream_effects::{Begin, State},
+        };
+        let broker = self.runtime.broker.clone().ok_or(Reject { code: "WIRE.NOT_EXPOSED", msg: "HTTP integration 설정 없음".into() })?;
+        if !broker.is_stream(name) {
+            return Err(Reject { code: "WIRE.NOT_EXPOSED", msg: "streaming integration이 아님".into() });
+        }
+        let allowed = ["action", "input", "key"];
+        let key = input["key"].as_str().filter(|key| crate::valid_key(key));
+        if input.as_object().is_none_or(|object| object.keys().any(|k| !allowed.contains(&k.as_str())))
+            || key.is_none()
+            || input.get("input").is_none()
+        {
+            return Err(Reject { code: "WIRE.BAD_VALUE", msg: "http_stream open은 input과 안정적인 key가 필요함".into() });
+        }
+        let (key, request) = (key.unwrap_or_default(), &input["input"]);
+        if self.handles.len() >= MAX_OPEN_STREAMS {
+            return Err(Reject { code: "WIRE.COST_EXCEEDED", msg: "동시에 열 수 있는 outbound stream 상한".into() });
+        }
+        let effect_key = aip_execution::stream_effects::effect_key(&self.owner, &self.operation, name, key);
+        let digest = spike_v1_fixture::digest(&json!({"endpoint": name, "input": request}));
+        let begun = {
+            let db = self.journal_db().await?;
+            let begun = self.journal.begin(&db, &effect_key, name, &self.owner, &digest).await;
+            let _ = db.release().await;
+            begun.map_err(|_| Reject { code: "WIRE.DB_UNAVAILABLE", msg: "stream journal 기록 실패".into() })?
+        };
+        match begun {
+            Begin::Started => {}
+            Begin::Mismatch => return Err(Reject { code: "WIRE.IDEMPOTENCY_MISMATCH", msg: "이 key는 다른 요청에 쓰였음".into() }),
+            Begin::Replay(State::Succeeded) => {
+                return Err(Reject {
+                    code: "WIRE.STREAM_EFFECT_SETTLED", msg: "이 key의 outbound stream은 이미 끝났고 다시 보내지 않음".into()
+                })
+            }
+            Begin::Replay(_) => {
+                return Err(Reject {
+                    code: "WIRE.EFFECT_UNKNOWN", msg: "이 key의 outbound stream 결과가 불확실해 다시 보내지 않음".into()
+                })
+            }
+        }
+        let provider_key = format!("{}:{}", self.operation, effect_key);
+        match broker.open_stream(name, request, Some(&provider_key)).await {
+            Ok(stream) => {
+                self.next_handle += 1;
+                let handle = self.next_handle;
+                let status = stream.status();
+                self.handles.insert(handle, OpenStream { stream, effect_key });
+                Ok(json!({"handle": handle, "status": status}))
+            }
+            Err(error) => {
+                let (state, code, wire) = match error {
+                    E::CircuitOpen => (State::Failed, "circuit_open", "WIRE.CIRCUIT_OPEN"),
+                    E::NotSent => (State::Failed, "not_sent", "WIRE.DELIVERY_FAILED"),
+                    E::TokenUnavailable => (State::Failed, "token_unavailable", "WIRE.INTEGRATION_AUTH_FAILED"),
+                    E::InvalidQuery | E::RequestTooLarge | E::InvalidConfiguration => (State::Failed, "bad_request", "WIRE.BAD_VALUE"),
+                    E::UnknownEndpoint | E::DestinationRejected => (State::Failed, "not_exposed", "WIRE.NOT_EXPOSED"),
+                    // The request may have reached the provider.
+                    _ => (State::Unknown, "open_failed", "WIRE.EFFECT_UNKNOWN"),
+                };
+                self.settle(&effect_key, state, 0, 0, Some(code), None).await;
+                Err(Reject { code: wire, msg: "outbound stream을 열지 못함".into() })
+            }
+        }
+    }
+
+    async fn next(&mut self, input: &Value) -> Result<Value, Reject> {
+        use aip_execution::stream_effects::State;
+        let handle = input["handle"].as_u64().filter(|_| input.as_object().is_some_and(|object| object.len() == 2));
+        let Some(open) = handle.and_then(|handle| self.handles.get_mut(&handle)) else {
+            return Err(Reject { code: "WIRE.BAD_VALUE", msg: "알 수 없는 stream handle".into() });
+        };
+        match open.stream.next().await {
+            Ok(Some(frame)) => Ok(json!({"chunk": frame})),
+            Ok(None) => {
+                let open = self.handles.remove(&handle.unwrap_or_default()).expect("handle checked");
+                let summary = open.stream.summary();
+                let (frames, bytes) = (open.stream.frames() as u64, open.stream.bytes() as u64);
+                if !self.settle(&open.effect_key, State::Succeeded, frames, bytes, None, Some(&summary)).await {
+                    return Err(Reject { code: "WIRE.EFFECT_UNKNOWN", msg: "stream journal을 확정하지 못함".into() });
+                }
+                Ok(json!({"done": true, "summary": summary}))
+            }
+            Err(error) => {
+                let open = self.handles.remove(&handle.unwrap_or_default()).expect("handle checked");
+                let (frames, bytes) = (open.stream.frames() as u64, open.stream.bytes() as u64);
+                let code = match error {
+                    aip_execution::integrations::Error::ResponseTooLarge => "too_large",
+                    aip_execution::integrations::Error::InvalidJsonResponse => "invalid_frame",
+                    _ => "broken",
+                };
+                self.settle(&open.effect_key, State::Unknown, frames, bytes, Some(code), None).await;
+                Err(Reject { code: "WIRE.EFFECT_UNKNOWN", msg: "provider 응답이 끊기거나 형식을 벗어남".into() })
+            }
+        }
+    }
+
+    async fn close(&mut self, input: &Value) -> Result<Value, Reject> {
+        let handle = input["handle"].as_u64();
+        if let Some(open) = handle.and_then(|handle| self.handles.remove(&handle)) {
+            let (frames, bytes) = (open.stream.frames() as u64, open.stream.bytes() as u64);
+            self.settle(&open.effect_key, aip_execution::stream_effects::State::Unknown, frames, bytes, Some("closed_early"), None).await;
+        }
+        Ok(json!({"closed": true}))
+    }
+}
+
+impl StreamHost for OutboundHost {
+    fn call<'a>(
+        &'a mut self,
+        operation: &'a str,
+        name: &'a str,
+        input: &'a Value,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, Reject>> + Send + 'a>> {
+        Box::pin(async move {
+            if operation != "http_stream" {
+                return Err(Reject { code: "WIRE.ACCESS_NOT_DECLARED", msg: "이 stream은 해당 capability를 지원하지 않음".into() });
+            }
+            match input["action"].as_str() {
+                Some("open") => self.open(name, input).await,
+                Some("next") => self.next(input).await,
+                Some("close") => self.close(input).await,
+                _ => Err(Reject { code: "WIRE.BAD_VALUE", msg: "알 수 없는 stream action".into() }),
+            }
+        })
     }
 }
 
@@ -177,6 +367,17 @@ where
     let (Some(config), launch) = (call.runtime.extensions.as_ref(), &call.runtime.infrastructure.worker_launch) else {
         return crate::reply(w, &reply_json(failure("WIRE.NOT_FOUND", "stream은 서버 worker 설정이 필요함"))).await;
     };
+    // An operation that declared `effect managed` with outbound access gets the host that serves it; everything else has none.
+    let outbound = operation["effect"] == "managed"
+        && operation["access"].as_object().is_some_and(|access| access.keys().any(|capability| capability.starts_with("http.")));
+    let mut host = if outbound {
+        match OutboundHost::new(call.runtime.clone(), format!("actor:{}", call.session.actor_id), call.name.to_owned()) {
+            Ok(host) => Some(host),
+            Err(error) => return crate::reply(w, &reply_json(failure(error.code, &error.msg))).await,
+        }
+    } else {
+        None
+    };
     let mut worker = match spike_v4_worker::Worker::try_start_configured(config.lang, config.dir.to_str().unwrap_or_default(), launch.clone()).await {
         Ok(worker) => worker,
         Err(_) => return crate::reply(w, &reply_json(failure("WIRE.WORKER_FAILED", "공식 worker 실행 실패"))).await,
@@ -194,7 +395,16 @@ where
         let mut sink = ChannelSink { frames };
         let invoke = tokio::time::timeout(
             Duration::from_millis(deadline_ms),
-            spike_v4_worker::invoke_stream(&mut worker, call.facts, call.name, call.input, &caller, call.wire, &mut sink, None),
+            spike_v4_worker::invoke_stream(
+                &mut worker,
+                call.facts,
+                call.name,
+                call.input,
+                &caller,
+                call.wire,
+                &mut sink,
+                host.as_mut().map(|host| host as &mut dyn StreamHost),
+            ),
         );
         tokio::pin!(invoke);
         let mut keepalive = tokio::time::interval_at(tokio::time::Instant::now() + options.keepalive_interval, options.keepalive_interval);
@@ -262,6 +472,9 @@ where
     };
     // Stop the worker before the terminal frame, so a frame is never followed by more extension activity.
     let stopped = worker.stop_checked().await;
+    if let Some(host) = host.as_mut() {
+        host.finish("cancelled").await;
+    }
     let mut code = None;
     if !connection_lost {
         // A success is reported only if the caller still holds access at the terminal frame (the result boundary).

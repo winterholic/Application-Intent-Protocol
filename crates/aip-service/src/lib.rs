@@ -691,6 +691,25 @@ pub struct IntegrationConfig {
     /// `aip service jobs effects settle --lookup`; the server never calls it on its own and never resends because of it.
     #[serde(default)]
     pub status_lookup: Option<StatusLookupConfig>,
+    /// Makes this a streaming endpoint: an `operation stream` with `access http.<name>` reads the provider's response frame by frame
+    /// (`ctx.http.stream`). `timeout_ms` bounds connecting and the response headers, `stream.timeout_ms` the whole response, and
+    /// `max_response_bytes` all frame bytes together (up to 64 MiB for a stream). A streaming endpoint cannot be called as a fixed one.
+    #[serde(default)]
+    pub stream: Option<IntegrationStreamConfig>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IntegrationStreamConfig {
+    pub format: IntegrationStreamFormat,
+    pub max_frame_bytes: usize,
+    pub max_frames: usize,
+    pub timeout_ms: u64,
+}
+#[derive(Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum IntegrationStreamFormat {
+    Sse,
+    Ndjson,
 }
 /// The provider-side lookup of a prior call, by the idempotency key the provider received. `endpoint` names another
 /// integration that is a GET query endpoint accepting `key_param`; the rules read its answer.
@@ -965,8 +984,25 @@ fn integration_shape_problem(item: &IntegrationConfig) -> Option<String> {
     if item.max_request_bytes == 0 || item.max_request_bytes > max_body {
         return Some(format!("'{name}': max_request_bytes는 1~{max_body}이어야 함(받은 값 {})", item.max_request_bytes));
     }
-    if item.max_response_bytes == 0 || item.max_response_bytes > max_body {
-        return Some(format!("'{name}': max_response_bytes는 1~{max_body}이어야 함(받은 값 {})", item.max_response_bytes));
+    let max_response = if item.stream.is_some() { aip_execution::integrations::MAX_STREAM_BYTES } else { max_body };
+    if item.max_response_bytes == 0 || item.max_response_bytes > max_response {
+        return Some(format!("'{name}': max_response_bytes는 1~{max_response}이어야 함(받은 값 {})", item.max_response_bytes));
+    }
+    if let Some(stream) = &item.stream {
+        if stream.max_frame_bytes == 0 || stream.max_frame_bytes > item.max_response_bytes {
+            return Some(format!("'{name}': stream.max_frame_bytes는 1~max_response_bytes이어야 함(받은 값 {})", stream.max_frame_bytes));
+        }
+        let max_frames = aip_execution::integrations::MAX_STREAM_FRAMES;
+        if stream.max_frames == 0 || stream.max_frames > max_frames {
+            return Some(format!("'{name}': stream.max_frames는 1~{max_frames}이어야 함(받은 값 {})", stream.max_frames));
+        }
+        let max_timeout = aip_execution::integrations::MAX_STREAM_TIMEOUT.as_millis();
+        if stream.timeout_ms < item.timeout_ms || u128::from(stream.timeout_ms) > max_timeout {
+            return Some(format!("'{name}': stream.timeout_ms는 timeout_ms 이상 {max_timeout} 이하이어야 함(받은 값 {})", stream.timeout_ms));
+        }
+        if !item.query_params.is_empty() || item.secret_query_env.is_some() || item.status_lookup.is_some() {
+            return Some(format!("'{name}': stream endpoint는 query_params·secret_query_env·status_lookup을 쓸 수 없음"));
+        }
     }
     if item.dns_refresh_seconds > 86_400 {
         return Some(format!("'{name}': dns_refresh_seconds는 0(끔) 또는 1~86400이어야 함(받은 값 {})", item.dns_refresh_seconds));
@@ -1160,12 +1196,33 @@ async fn build_broker_with_webhooks(
     let senders = webhooks.iter().map(webhook_sender).collect::<Result<Vec<_>, _>>()?;
     let endpoints =
         if configs.is_empty() { Vec::new() } else { with_resolution_deadline(INTEGRATION_DNS_TIMEOUT, resolve_integrations(configs)).await? };
+    // Streaming endpoints are resolved and vetted like every other one, then registered as streams instead of fixed endpoints.
+    let (mut fixed, mut streams) = (Vec::new(), Vec::new());
+    for (endpoint, config) in endpoints.into_iter().zip(configs) {
+        match &config.stream {
+            Some(stream) => streams.push(aip_execution::integrations::StreamEndpointConfig {
+                endpoint,
+                format: match stream.format {
+                    IntegrationStreamFormat::Sse => aip_execution::integrations::StreamFormat::Sse,
+                    IntegrationStreamFormat::Ndjson => aip_execution::integrations::StreamFormat::Ndjson,
+                },
+                max_frame_bytes: stream.max_frame_bytes,
+                max_frames: stream.max_frames,
+                stream_timeout: std::time::Duration::from_millis(stream.timeout_ms),
+            }),
+            None => fixed.push(endpoint),
+        }
+    }
+    let endpoints = fixed;
     let broker = aip_execution::integrations::Broker::new(endpoints).map_err(|_| {
         error(
             "INTEGRATION_CONFIG",
             "외부 연동 설정 검증 실패: url은 자격 증명·fragment가 없는 https여야 하고(http는 allow_loopback과 loopback 주소일 때만), method는 GET·POST·PUT·PATCH·DELETE이며, \
              해석된 주소는 공개 주소여야 하고(사설 주소는 allow_private_networks, loopback은 allow_loopback), secret 헤더 이름은 예약어가 아니고, name은 중복되지 않아야 함",
         )
+    })?;
+    let broker = broker.with_streams(streams).map_err(|_| {
+        error("INTEGRATION_CONFIG", "외부 연동 설정 검증 실패: stream endpoint의 이름·한도(max_frame_bytes, max_frames, timeout_ms, max_response_bytes)가 올바르지 않거나 다른 endpoint와 겹침")
     })?;
     let broker = broker.with_webhooks(senders).map_err(|_| {
         error("WEBHOOK_CONFIG", "발신 webhook 설정 검증 실패: name은 외부 연동과 겹치지 않는 1~128자, 서명 secret은 16바이트 이상, timeout_ms는 1~30000, max_request_bytes는 1~1048576이어야 함")
@@ -3021,6 +3078,7 @@ mod managed_config_tests {
             secret_query_env: None,
             dns_refresh_seconds: 300,
             status_lookup: None,
+            stream: None,
         };
         let mut slow_refresh = item("crm", 1000);
         slow_refresh.dns_refresh_seconds = 86_401;
@@ -3045,6 +3103,59 @@ mod managed_config_tests {
         secret.secret_query_env = Some(SecretHeaderEnv { name: "key".into(), env: "lower".into() });
         let message = validate_integrations_shape(&[secret]).unwrap_err()["message"].as_str().unwrap().to_string();
         assert!(message.contains("secret_query_env"), "{message}");
+    }
+
+    #[test]
+    fn a_streaming_integration_has_its_own_bounded_limits() {
+        let stream = |frame_bytes: usize, frames: usize, timeout_ms: u64| IntegrationConfig {
+            name: "chat".into(),
+            url: "https://api.example/v1/chat".into(),
+            method: "POST".into(),
+            timeout_ms: 2000,
+            max_request_bytes: 1024,
+            max_response_bytes: 8 * 1024 * 1024,
+            secret_header_env: None,
+            allow_loopback: false,
+            allow_private_networks: false,
+            circuit_breaker: None,
+            oauth2: None,
+            query_params: Vec::new(),
+            secret_query_env: None,
+            dns_refresh_seconds: 300,
+            status_lookup: None,
+            stream: Some(IntegrationStreamConfig {
+                format: IntegrationStreamFormat::Sse,
+                max_frame_bytes: frame_bytes,
+                max_frames: frames,
+                timeout_ms,
+            }),
+        };
+        assert!(validate_integrations_shape(&[stream(4096, 10_000, 120_000)]).is_ok(), "a stream may hold more bytes than a fixed reply");
+        for (case, item, expected) in [
+            ("frame bytes zero", stream(0, 10, 5000), "max_frame_bytes"),
+            ("frame over total", stream(9 * 1024 * 1024, 10, 5000), "max_frame_bytes"),
+            ("frames zero", stream(4096, 0, 5000), "max_frames"),
+            ("frames over ceiling", stream(4096, aip_execution::integrations::MAX_STREAM_FRAMES + 1, 5000), "max_frames"),
+            ("deadline below connect timeout", stream(4096, 10, 1000), "stream.timeout_ms"),
+            ("deadline over ceiling", stream(4096, 10, 601_000), "stream.timeout_ms"),
+        ] {
+            let message = validate_integrations_shape(&[item]).unwrap_err()["message"].as_str().unwrap().to_string();
+            assert!(message.contains(expected), "{case}: {message}");
+        }
+        let mut fixed_too_big = stream(4096, 10, 5000);
+        fixed_too_big.stream = None;
+        assert!(validate_integrations_shape(&[fixed_too_big]).is_err(), "only a stream may exceed the fixed-reply cap");
+        let mut with_query = stream(4096, 10, 5000);
+        with_query.method = "GET".into();
+        with_query.query_params = vec!["q".into()];
+        assert!(validate_integrations_shape(&[with_query]).is_err());
+        assert!(
+            serde_json::from_value::<IntegrationConfig>(json!({
+                "name":"chat","url":"https://api.example/x","method":"POST","timeout_ms":1000,"max_request_bytes":10,"max_response_bytes":10,
+                "stream":{"format":"sse","max_frame_bytes":5,"max_frames":2,"timeout_ms":2000,"extra":1}
+            }))
+            .is_err()
+        );
     }
 
     #[test]

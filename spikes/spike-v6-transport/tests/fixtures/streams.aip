@@ -103,3 +103,23 @@ operation read length {
   deadline 2s
   implementation "streams.length"
 }
+operation stream relay {
+  input { prompt: Text(1..100); key: Text(1..50) }
+  chunk { text: Text(0..200) }
+  output { frames: Int(0..1000); status: Int(0..999) }
+  allow actor != null
+  access http.provider
+  effect managed
+  deadline 20s
+  maxChunks 1000
+  implementation "streams.relay"
+}
+operation stream relayUndeclared {
+  input { prompt: Text(1..100); key: Text(1..50) }
+  chunk { text: Text(0..200) }
+  output { frames: Int(0..1000); status: Int(0..999) }
+  allow actor != null
+  effect none
+  deadline 5s
+  implementation "streams.relay"
+}

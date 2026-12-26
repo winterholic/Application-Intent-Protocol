@@ -64,3 +64,14 @@ async def shortDeadline(input, ctx):
 
 async def length(input, ctx):
     return {"length": len(input["text"])}
+
+
+async def relay(input, ctx):
+    frames = 0
+    frame_stream = ctx.http.stream("provider", {"prompt": input["prompt"]}, input["key"])
+    async for frame in frame_stream:
+        if frames == 0:
+            await ctx.stream.emit({"text": str(os.getpid())})
+        frames += 1
+        await ctx.stream.emit({"text": frame["t"]})
+    return {"frames": frames, "status": frame_stream.summary["status"]}

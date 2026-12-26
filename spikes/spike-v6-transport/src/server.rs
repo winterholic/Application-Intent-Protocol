@@ -110,6 +110,7 @@ pub async fn provision_infrastructure(db_url: &str, deployment_schema: &str) -> 
         (audit, "audit"),
         (encryption, "encryption metadata"),
         (aip_execution::effect_settlement::install_sql(&infra), "effect settlement"),
+        (aip_execution::stream_effects::install_sql(&infra), "stream effects"),
     ] {
         tokio::time::timeout(DB_PREFLIGHT_TIMEOUT, db.batch_execute(&ddl))
             .await
@@ -400,6 +401,31 @@ pub(crate) async fn listen_with_fingerprint(
         // 같은 process에서 먼저 뜬 배포 서버의 감사 테이블을 배포 없는 서버가 물려받지 않게 한다.
         spike_v3_write::set_audit_table(None).map_err(io::Error::other)?;
         spike_v3_write::delegation::set_delegation_tables(None).map_err(io::Error::other)?;
+    }
+    let outbound_streams = facts["operations"].as_object().into_iter().flatten().any(|(_, operation)| {
+        operation["kind"] == "stream"
+            && operation["access"].as_object().is_some_and(|access| access.keys().any(|capability| capability.starts_with("http.")))
+    });
+    if outbound_streams {
+        let deployment = runtime
+            .deployment
+            .as_ref()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "outbound streams require deployment fencing for their effect journal"))?;
+        let infra = aip_execution::infrastructure_schema(&deployment.schema).map_err(|_| io::Error::other("invalid deployment schema"))?;
+        let pool = runtime.db_pool.as_ref().expect("pool initialized");
+        tokio::time::timeout(DB_PREFLIGHT_TIMEOUT, async {
+            let db = pool.acquire().await.map_err(|_| io::Error::other("stream journal database unavailable"))?;
+            install_or_accept_provisioned(
+                &db,
+                &aip_execution::stream_effects::install_sql(&infra),
+                &format!("{infra}.aip_stream_effects"),
+                "stream effects",
+            )
+            .await?;
+            db.release().await.map_err(|_| io::Error::other("stream journal connection reset failed"))
+        })
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "stream journal installation timed out"))??;
     }
     let listener = TcpListener::bind(address).await?;
     let address = listener.local_addr()?;
@@ -759,13 +785,20 @@ fn validate_job_broker(facts: &Value, workers_configured: bool, broker: Option<&
     }
     let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "durable job references an unconfigured HTTP integration");
     for operation in facts["operations"].as_object().into_iter().flatten().map(|(_, operation)| operation) {
-        if operation["kind"] != "job" {
+        if operation["kind"] != "job" && operation["kind"] != "stream" {
             continue;
         }
         for capability in operation["access"].as_object().into_iter().flatten().map(|(capability, _)| capability) {
             let Some(name) = capability.strip_prefix("http.") else { continue };
             if !broker.is_some_and(|configured| configured.contains(name)) {
                 return Err(invalid());
+            }
+            // A stream reads a streaming endpoint; a job calls a fixed one. Mixing them would fail at the first call, so refuse at startup.
+            if broker.is_some_and(|configured| configured.is_stream(name)) != (operation["kind"] == "stream") {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "operation references an HTTP integration of the other kind (stream vs fixed)",
+                ));
             }
         }
     }

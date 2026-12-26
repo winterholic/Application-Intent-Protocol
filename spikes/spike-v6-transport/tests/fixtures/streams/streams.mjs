@@ -51,3 +51,14 @@ export async function shortDeadline(input, ctx) {
 export async function length(input) {
   return { length: input.text.length };
 }
+
+export async function relay(input, ctx) {
+  let frames = 0;
+  const frame_stream = ctx.http.stream("provider", { prompt: input.prompt }, input.key);
+  for await (const frame of frame_stream) {
+    if (frames === 0) await ctx.stream.emit({ text: String(process.pid) });
+    frames++;
+    await ctx.stream.emit({ text: frame.t });
+  }
+  return { frames, status: frame_stream.summary.status };
+}

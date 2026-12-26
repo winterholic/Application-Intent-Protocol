@@ -217,6 +217,7 @@ pub static REGISTRY: &[Info] = &[
     w("WIRE.STORAGE_UNAVAILABLE", Av, Later, "The object storage could not be prepared or read.", "Send again after a short delay."),
     w("WIRE.STREAM_CANCELLED", Rq, Never, "A stream operation ended before its terminal frame because the receiver went away, stopped reading, or lost access. The extension sees this code on its next `ctx.stream.emit`.", "Caller: open a new stream if the result is still wanted. Extension: do not catch this error and continue."),
     w("WIRE.STREAM_CHUNK_INVALID", Sv, Never, "A chunk the extension emitted does not match the exact shape of the operation's `chunk` block. The chunk was not delivered.", "Operator: fix the extension or the `chunk` declaration."),
+    w("WIRE.STREAM_EFFECT_SETTLED", Rq, Never, "The key of an outbound stream (`ctx.http.stream(name, input, key)`) already completed an earlier stream. A stream is never replayed: it would repeat a provider call that already happened.", "Use a new key for a new provider call."),
     w("WIRE.STREAM_LIMIT", Li, Never, "A stream operation emitted more frames or more chunk bytes than its `maxChunks` or `maxBytes` declares.", "Raise `maxChunks` or `maxBytes` in the definition within the ceilings, or emit less."),
     w("WIRE.TARGET_NOT_ALLOWED", Rq, Never, "The kind of target (`id` or `where`) is not in the exposure's `target` list.", "Use a target kind the exposure lists."),
     w("WIRE.TOKEN_EXPIRED", Au, Re, "The access token has expired.", "Get a new access token and send again."),

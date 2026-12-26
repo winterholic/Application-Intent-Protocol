@@ -80,6 +80,127 @@ struct Fixture {
 }
 
 async fn start(lang: WorkerLang, configure: impl FnOnce(&mut Infrastructure)) -> Fixture {
+    // Nothing listens here: the streams that do not relay never open the provider.
+    start_with(lang, Some(provider_broker("127.0.0.1:9".parse().unwrap(), 5)), configure).await.unwrap()
+}
+
+fn provider_broker(addr: SocketAddr, stream_secs: u64) -> Arc<aip_execution::integrations::Broker> {
+    use aip_execution::integrations::{Broker, EndpointConfig, StreamEndpointConfig, StreamFormat};
+    let endpoint = EndpointConfig {
+        name: "provider".into(),
+        url: format!("http://{addr}/v1/stream"),
+        method: "POST".into(),
+        timeout: Duration::from_secs(2),
+        max_request_bytes: 4096,
+        max_response_bytes: 8 * 1024 * 1024,
+        secret_header: Some(("x-api-key".into(), "provider-secret-value".into())),
+        resolved: vec![addr],
+        allow_loopback: true,
+        allow_private_networks: false,
+        circuit_breaker: None,
+        oauth: None,
+        query: None,
+    };
+    let config = StreamEndpointConfig {
+        endpoint,
+        format: StreamFormat::Sse,
+        max_frame_bytes: 4096,
+        max_frames: 100_000,
+        stream_timeout: Duration::from_secs(stream_secs),
+    };
+    Arc::new(Broker::new(vec![]).unwrap().with_streams(vec![config]).unwrap())
+}
+
+/// A local synthetic provider: what it sends after the request head, and what it saw.
+#[derive(Clone)]
+enum Script {
+    /// Send these SSE frames, then end the response cleanly.
+    Frames(Vec<&'static str>),
+    /// Send these SSE frames, then drop the connection without ending the response.
+    Cut(Vec<&'static str>),
+    /// Send a frame every `millis` until the caller goes away.
+    Endless { millis: u64 },
+}
+
+struct Provider {
+    addr: SocketAddr,
+    requests: Arc<std::sync::Mutex<Vec<String>>>,
+    closed: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+async fn provider(script: Script) -> Provider {
+    provider_on("127.0.0.1:0".parse().unwrap(), script).await
+}
+
+async fn provider_on(bind: SocketAddr, script: Script) -> Provider {
+    use std::sync::atomic::Ordering;
+    use tokio::io::AsyncReadExt;
+    let listener = tokio::net::TcpListener::bind(bind).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let closed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (log, gone) = (requests.clone(), closed.clone());
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else { return };
+            let (script, log, gone) = (script.clone(), log.clone(), gone.clone());
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    if socket.read(&mut byte).await.unwrap_or(0) == 0 {
+                        return;
+                    }
+                    head.push(byte[0]);
+                }
+                let text = String::from_utf8_lossy(&head).to_string();
+                let length = text
+                    .lines()
+                    .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap()))
+                    .unwrap_or(0);
+                let mut body = vec![0u8; length];
+                socket.read_exact(&mut body).await.unwrap();
+                log.lock().unwrap().push(format!("{text}{}", String::from_utf8_lossy(&body)));
+                let _ = socket
+                    .write_all(b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n")
+                    .await;
+                let send = |data: String| format!("{:x}\r\n{data}\r\n", data.len());
+                let ends = matches!(script, Script::Frames(_));
+                match script {
+                    Script::Frames(frames) | Script::Cut(frames) => {
+                        for frame in &frames {
+                            if socket.write_all(send(format!("data: {frame}\n\n")).as_bytes()).await.is_err() {
+                                gone.fetch_add(1, Ordering::SeqCst);
+                                return;
+                            }
+                        }
+                        if ends {
+                            let _ = socket.write_all(b"0\r\n\r\n").await;
+                        }
+                    }
+                    Script::Endless { millis } => {
+                        let mut n = 0u64;
+                        loop {
+                            n += 1;
+                            if socket.write_all(send(format!("data: {{\"t\":\"tick{n}\"}}\n\n")).as_bytes()).await.is_err() {
+                                gone.fetch_add(1, Ordering::SeqCst);
+                                return;
+                            }
+                            tokio::time::sleep(Duration::from_millis(millis)).await;
+                        }
+                    }
+                }
+            });
+        }
+    });
+    Provider { addr, requests, closed }
+}
+
+async fn start_with(
+    lang: WorkerLang,
+    broker: Option<Arc<aip_execution::integrations::Broker>>,
+    configure: impl FnOnce(&mut Infrastructure),
+) -> std::io::Result<Fixture> {
     let schema = format!("aip_stream_{}", std::process::id());
     sqlgen::try_set_schema(&schema).unwrap();
     let cleanup = SchemaCleanup(schema.clone());
@@ -109,13 +230,22 @@ async fn start(lang: WorkerLang, configure: impl FnOnce(&mut Infrastructure)) ->
         false,
         Arc::new(Auth { schema: schema.clone(), iat }),
         Some(DeploymentFence::new(schema.clone(), digest(&facts)).unwrap()),
-        None,
+        broker,
         false,
         infrastructure,
     )
-    .await
-    .unwrap();
-    Fixture { server, db, schema, fingerprint, _cleanup: cleanup }
+    .await?;
+    Ok(Fixture { server, db, schema, fingerprint, _cleanup: cleanup })
+}
+
+impl Fixture {
+    /// Stops the server and drops the schema, so a test can start another fixture.
+    async fn finish(self) {
+        let Fixture { server, db, _cleanup, .. } = self;
+        server.shutdown().await.unwrap();
+        drop(db);
+        drop(_cleanup);
+    }
 }
 
 struct Events {
@@ -484,4 +614,233 @@ async fn the_capability_catalog_lists_a_stream_as_its_own_lifetime() {
     assert!(echo.get("allow").is_none(), "policy bodies are not published");
     assert_eq!(catalog["operations"]["length"]["lifetime"], "sync");
     f.server.shutdown().await.unwrap();
+}
+
+// ---- outbound streaming (`ctx.http.stream`) ------------------------------------------------------------------------------------------
+
+async fn effect_row(f: &Fixture, endpoint_key: &str) -> Option<(String, i64, Option<String>)> {
+    let infra = aip_execution::infrastructure_schema(&f.schema).unwrap();
+    let owner = "actor:1";
+    let key = aip_execution::stream_effects::effect_key(owner, "relay", "provider", endpoint_key);
+    f.db.query_opt(&format!("SELECT state,frames,code FROM {infra}.aip_stream_effects WHERE effect_key=$1"), &[&key])
+        .await
+        .unwrap()
+        .map(|row| (row.get(0), row.get(1), row.get(2)))
+}
+
+async fn wait_for_effect(f: &Fixture, key: &str, state: &str) -> (String, i64, Option<String>) {
+    for _ in 0..100 {
+        if let Some(row) = effect_row(f, key).await {
+            if row.0 == state {
+                return row;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("journal row {key} never reached {state}: {:?}", effect_row(f, key).await);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_outbound_stream_relays_typed_frames_and_is_journaled_before_and_after_the_provider_call() {
+    let _lock = SCHEMA_LOCK.lock().await;
+    for lang in langs() {
+        let key = format!("relay-ok-{lang:?}");
+        let provider = provider(Script::Frames(vec![r#"{"t":"안"}"#, r#"{"t":"녕"}"#, r#"{"t":"!"}"#])).await;
+        let f = start_with(lang, Some(provider_broker(provider.addr, 5)), |_| {}).await.unwrap();
+        let frames = stream(&f, "owner", "relay", json!({"prompt":"hi","key":key})).await.all().await;
+        let kinds: Vec<_> = frames.iter().map(|(kind, _)| kind.as_str()).collect();
+        assert_eq!(kinds, ["chunk", "chunk", "chunk", "chunk", "done"], "{lang:?}: {frames:?}");
+        assert_eq!(frames[2].1["chunk"], json!({"text":"녕"}));
+        assert_eq!(frames[4].1["output"], json!({"frames":3,"status":200}));
+        let row = effect_row(&f, &key).await.expect("the call is journaled");
+        assert_eq!((row.0.as_str(), row.1, row.2), ("SUCCEEDED", 3, None), "{lang:?}");
+        let requests = provider.requests.lock().unwrap().clone();
+        assert_eq!(requests.len(), 1, "{lang:?}");
+        let request = requests[0].to_ascii_lowercase();
+        assert!(request.contains("x-api-key: provider-secret-value"), "{request}");
+        assert!(request.contains("idempotency-key: "), "{request}");
+        assert!(request.ends_with(r#"{"prompt":"hi"}"#), "only the declared input is sent: {request}");
+        assert!(!request.contains(&key), "the caller's key and the caller's token never reach the provider: {request}");
+        assert!(!request.contains("authorization"), "{request}");
+        // Replaying the settled key never calls the provider again.
+        let again = stream(&f, "owner", "relay", json!({"prompt":"hi","key":key})).await.all().await;
+        assert_eq!(again.last().unwrap().0, "error", "{lang:?}");
+        assert_eq!(again.last().unwrap().1["code"], "WIRE.EXTENSION_ERROR", "{lang:?}: {again:?}");
+        assert_eq!(provider.requests.lock().unwrap().len(), 1, "{lang:?}: no second provider call");
+        // The same key with another request is a mismatch, not a call.
+        let other = stream(&f, "owner", "relay", json!({"prompt":"different","key":key})).await.all().await;
+        assert_eq!(other.last().unwrap().0, "error");
+        assert_eq!(provider.requests.lock().unwrap().len(), 1, "{lang:?}");
+        f.server.shutdown().await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_provider_that_breaks_mid_stream_is_unknown_and_its_key_is_never_sent_again() {
+    let _lock = SCHEMA_LOCK.lock().await;
+    for lang in langs() {
+        let key = format!("relay-cut-{lang:?}");
+        let provider = provider(Script::Cut(vec![r#"{"t":"one"}"#, r#"{"t":"two"}"#])).await;
+        let f = start_with(lang, Some(provider_broker(provider.addr, 5)), |_| {}).await.unwrap();
+        let frames = stream(&f, "owner", "relay", json!({"prompt":"hi","key":key})).await.all().await;
+        let (kind, last) = frames.last().unwrap();
+        assert_eq!((kind.as_str(), last["code"].as_str()), ("error", Some("WIRE.EFFECT_UNKNOWN")), "{lang:?}: {frames:?}");
+        let row = wait_for_effect(&f, &key, "UNKNOWN").await;
+        assert_eq!(row.2.as_deref(), Some("broken"));
+        // Retrying the same key is refused as unknown; the provider is not called again.
+        let retry = stream(&f, "owner", "relay", json!({"prompt":"hi","key":key})).await.all().await;
+        assert_eq!(retry.last().unwrap().1["code"], "WIRE.EFFECT_UNKNOWN", "{lang:?}");
+        assert!(retry.iter().all(|(kind, _)| kind != "chunk"));
+        assert_eq!(provider.requests.lock().unwrap().len(), 1, "{lang:?}");
+        f.server.shutdown().await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_disconnecting_caller_closes_the_provider_request_and_leaves_the_call_unknown() {
+    use std::sync::atomic::Ordering;
+    let _lock = SCHEMA_LOCK.lock().await;
+    for lang in langs() {
+        let key = format!("relay-gone-{lang:?}");
+        let provider = provider(Script::Endless { millis: 20 }).await;
+        let f = start_with(lang, Some(provider_broker(provider.addr, 30)), |_| {}).await.unwrap();
+        let mut events = stream(&f, "owner", "relay", json!({"prompt":"hi","key":key})).await;
+        let (_, first) = events.next(Duration::from_secs(10)).await.unwrap();
+        let pid = first["chunk"]["text"].as_str().unwrap().to_owned();
+        assert_eq!(events.next(Duration::from_secs(5)).await.unwrap().0, "chunk");
+        drop(events);
+        assert!(gone(&pid, Duration::from_secs(5)).await, "{lang:?}: the worker was stopped");
+        let row = wait_for_effect(&f, &key, "UNKNOWN").await;
+        assert_eq!(row.2.as_deref(), Some("cancelled"), "{lang:?}");
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while provider.closed.load(Ordering::SeqCst) == 0 && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(provider.closed.load(Ordering::SeqCst), 1, "{lang:?}: the provider saw its connection close");
+        f.server.shutdown().await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn revocation_while_relaying_stops_the_provider_stream_too() {
+    use std::sync::atomic::Ordering;
+    let _lock = SCHEMA_LOCK.lock().await;
+    let provider = provider(Script::Endless { millis: 20 }).await;
+    let f = start_with(WorkerLang::Node, Some(provider_broker(provider.addr, 30)), |_| {}).await.unwrap();
+    let mut events = stream(&f, "third", "relay", json!({"prompt":"hi","key":"relay-revoke"})).await;
+    let _ = events.next(Duration::from_secs(10)).await.unwrap();
+    f.db.execute(&format!("UPDATE {}.aip_principals SET enabled=false WHERE subject='third'", f.schema), &[]).await.unwrap();
+    let terminal = loop {
+        let (kind, data) = events.next(Duration::from_secs(5)).await.expect("terminal frame");
+        if kind != "chunk" {
+            break (kind, data);
+        }
+    };
+    assert_eq!((terminal.0.as_str(), terminal.1["code"].as_str()), ("error", Some("WIRE.UNAUTHENTICATED")));
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while provider.closed.load(Ordering::SeqCst) == 0 && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(provider.closed.load(Ordering::SeqCst), 1, "the provider request was closed with the revoked caller");
+    let row = wait_for_effect(&f, "relay-revoke", "UNKNOWN").await;
+    assert!(row.2.is_some());
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_slow_caller_paces_the_provider_instead_of_buffering_it() {
+    use std::sync::atomic::Ordering;
+    let _lock = SCHEMA_LOCK.lock().await;
+    // The provider emits frames as fast as the connection lets it; the caller reads one and stops reading.
+    let provider = provider(Script::Endless { millis: 0 }).await;
+    let f = start_with(WorkerLang::Node, Some(provider_broker(provider.addr, 30)), |infrastructure| {
+        infrastructure.streams = StreamOptions { write_timeout: Duration::from_millis(700), ..StreamOptions::default() };
+    })
+    .await
+    .unwrap();
+    let mut events = stream(&f, "owner", "relay", json!({"prompt":"hi","key":"relay-slow"})).await;
+    let _ = events.next(Duration::from_secs(10)).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    // The caller's write timed out, the worker was stopped and the provider request closed; the provider was held back until then.
+    assert_eq!(provider.closed.load(Ordering::SeqCst), 1);
+    wait_for_effect(&f, "relay-slow", "UNKNOWN").await;
+    drop(events);
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_undeclared_outbound_call_a_chunk_that_breaks_the_contract_and_missing_configuration_are_refused() {
+    let _lock = SCHEMA_LOCK.lock().await;
+    // `relayUndeclared` has no `access http.provider`: the ctx call is refused and nothing reaches the provider.
+    let provider_ok = provider(Script::Frames(vec![r#"{"t":"x"}"#])).await;
+    let f = start_with(WorkerLang::Node, Some(provider_broker(provider_ok.addr, 5)), |_| {}).await.unwrap();
+    let frames = stream(&f, "owner", "relayUndeclared", json!({"prompt":"hi","key":"undeclared"})).await.all().await;
+    assert_eq!(frames.last().unwrap().1["code"], "WIRE.ACCESS_NOT_DECLARED", "{frames:?}");
+    assert!(provider_ok.requests.lock().unwrap().is_empty(), "an undeclared capability never reaches the provider");
+    assert!(effect_row(&f, "undeclared").await.is_none());
+    f.finish().await;
+
+    // A provider frame whose field breaks the declared chunk type never reaches the caller.
+    let bad = provider(Script::Frames(vec![r#"{"t":42}"#])).await;
+    let f = start_with(WorkerLang::Node, Some(provider_broker(bad.addr, 5)), |_| {}).await.unwrap();
+    let frames = stream(&f, "owner", "relay", json!({"prompt":"hi","key":"bad-frame"})).await.all().await;
+    assert!(frames
+        .iter()
+        .all(|(kind, data)| kind != "chunk" || data["chunk"]["text"].as_str().is_some_and(|t| t.chars().all(|c| c.is_ascii_digit()))));
+    assert_eq!(frames.last().unwrap().1["code"], "WIRE.STREAM_CHUNK_INVALID", "{frames:?}");
+    f.finish().await;
+
+    // Startup refuses a stream that names an integration the server does not have as a streaming endpoint.
+    for broker in [None, Some(fixed_broker())] {
+        let error = start_with(WorkerLang::Node, broker, |_| {}).await.err().expect("startup must fail closed");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput, "{error}");
+    }
+}
+
+fn fixed_broker() -> Arc<aip_execution::integrations::Broker> {
+    use aip_execution::integrations::{Broker, EndpointConfig};
+    let addr: SocketAddr = "127.0.0.1:9".parse().unwrap();
+    Arc::new(
+        Broker::new(vec![EndpointConfig {
+            name: "provider".into(),
+            url: format!("http://{addr}/v1"),
+            method: "POST".into(),
+            timeout: Duration::from_secs(2),
+            max_request_bytes: 1024,
+            max_response_bytes: 1024,
+            secret_header: None,
+            resolved: vec![addr],
+            allow_loopback: true,
+            allow_private_networks: false,
+            circuit_breaker: None,
+            oauth: None,
+            query: None,
+        }])
+        .unwrap(),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_key_whose_provider_call_certainly_never_left_may_be_used_again() {
+    let _lock = SCHEMA_LOCK.lock().await;
+    // Nothing listens on the provider address: the connection is refused, a certain not-sent outcome.
+    let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = dead.local_addr().unwrap();
+    drop(dead);
+    let f = start_with(WorkerLang::Node, Some(provider_broker(addr, 5)), |_| {}).await.unwrap();
+    let frames = stream(&f, "owner", "relay", json!({"prompt":"hi","key":"never-sent"})).await.all().await;
+    assert_eq!(frames.last().unwrap().0, "error");
+    let row = effect_row(&f, "never-sent").await.unwrap();
+    assert_eq!((row.0.as_str(), row.2.as_deref()), ("FAILED", Some("not_sent")), "{row:?}");
+    // The provider comes up on the same address; the same key now runs.
+    let listener = tokio::net::TcpListener::bind(addr).await;
+    if listener.is_ok() {
+        drop(listener);
+        let provider = provider_on(addr, Script::Frames(vec![r#"{"t":"ok"}"#])).await;
+        let frames = stream(&f, "owner", "relay", json!({"prompt":"hi","key":"never-sent"})).await.all().await;
+        assert_eq!(frames.last().unwrap().0, "done", "{frames:?}");
+        assert_eq!(effect_row(&f, "never-sent").await.unwrap().0, "SUCCEEDED");
+        assert_eq!(provider.requests.lock().unwrap().len(), 1);
+    }
+    f.finish().await;
 }

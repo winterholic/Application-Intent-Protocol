@@ -705,6 +705,13 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 - 원인: A chunk the extension emitted does not match the exact shape of the operation's `chunk` block. The chunk was not delivered.
 - 수정: Operator: fix the extension or the `chunk` declaration.
 
+### `WIRE.STREAM_EFFECT_SETTLED`
+
+`class` request, `retry` never
+
+- 원인: The key of an outbound stream (`ctx.http.stream(name, input, key)`) already completed an earlier stream. A stream is never replayed: it would repeat a provider call that already happened.
+- 수정: Use a new key for a new provider call.
+
 ### `WIRE.STREAM_LIMIT`
 
 `class` limit, `retry` never
