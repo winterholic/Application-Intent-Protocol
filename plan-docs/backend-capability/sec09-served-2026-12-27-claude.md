@@ -43,4 +43,13 @@ RT-05(`8f3b1d97`)가 `provision_infrastructure`에 deployment schema 안의 `aip
 
 ## CI
 
-(실행 후 아래에 기록)
+| run | workflow | SHA | 결과 |
+| --- | --- | --- | --- |
+| 52015454136 | Linux worker jobs | `41f793c0` | success. 단계 "SEC-09 encrypted fields on the served path ...", "SEC-09 encrypted backup and restore ...", "SEC-10 secret provider (Vault)", "SEC-02 ... encryption_gate_matrix", "Verify Infisical port" 모두 success |
+| 52013918149 | Database contracts | `5c4e8da9` | success. 단계 "Verify a MySQL deployment refuses an encrypted field at startup (ENCRYPTION_ADAPTER_UNSUPPORTED)" success |
+
+실패했다가 고친 것(내 변경이 원인인 것만):
+- 52012912543(`c238987f`) worker-jobs 실패: Infisical 포트의 `test_encryption_contract.py` 두 시험이 옛 거절 코드(`BAD_FACTS`, `DEF.ENCRYPTION_RUNTIME_UNAVAILABLE`)를 기대. 설정 없는 암호화 정의의 거절 코드가 `ENCRYPTION_CONFIG_REQUIRED`로 구체화돼 시험 기대를 새 코드로 바꿨다(거절 자체는 약화하지 않음, `41f793c0`).
+- 52012915294(`c238987f`) Database contracts 실패 중 `least_privilege`의 `WIRE.SCHEMA_MISMATCH`: `provision`이 RT-05 quarantine 테이블을 deployment schema에 무조건 만들어 init 기록이 어긋남. `file_scan` 설정 때만 만들도록 고침(`5c4e8da9`, 로컬 `cargo test -p aip-cli --test least_privilege` 통과, CI 재실행 success).
+- 같은 run의 `mysql_adoption_flow` 실패는 다른 작업자의 SEC-12 기본 `rate_limit` 변경과 시험 기대의 충돌로, `366bbde8`에서 고쳐졌다.
+- 52012912543의 `rate_limit.rs` `a_second_burst_inside_one_window...` 실패는 SEC-12 시험이며 52015454136에서는 통과했다(시계 경계 의존 가능성, 내 변경과 무관).
