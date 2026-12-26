@@ -300,14 +300,28 @@ def create_app(config=None, sdk_factory=connect, sessions=None, flows=None):
 
     @app.get("/forum/<forum_id>")
     def forum_view(forum_id):
+        try:
+            page = int(request.args.get("page", "1"))
+        except ValueError:
+            abort(400)
+        if page < 1:
+            abort(400)
+        page_size = 10
+        offset = (page - 1) * page_size
+        if offset > 2000:
+            abort(404)
         client = aip_client()
         try:
-            forum = client.read({"read": "Forum", "select": ["id", "category", "title", "description", "locked"], "filter": [{"field": "id", "op": "eq", "value": forum_id}], "limit": 1})
-            topics = client.read({"read": "Topic", "select": ["id", "forum", "title", "username", "date_created", "last_updated", "locked", "important", "hidden", "views", "post_count"], "filter": [{"field": "forum", "op": "eq", "value": forum_id}], "sort": [{"field": "important", "dir": "desc"}, {"field": "last_updated", "dir": "desc"}, {"field": "id", "dir": "asc"}]})
+            forum = client.read({"read": "Forum", "select": ["id", "category", "title", "description", "locked", "topic_count"], "filter": [{"field": "id", "op": "eq", "value": forum_id}], "limit": 1})
+            topics = client.read({"read": "Topic", "select": ["id", "forum", "title", "username", "date_created", "last_updated", "locked", "important", "hidden", "views", "post_count"], "filter": [{"field": "forum", "op": "eq", "value": forum_id}], "sort": [{"field": "important", "dir": "desc"}, {"field": "last_updated", "dir": "desc"}, {"field": "id", "dir": "asc"}], "limit": page_size + 1, "offset": offset})
         except AipError as error:
             reject_aip_error(error)
         if not forum:
             abort(404)
+        if not topics and page > 1:
+            abort(404)
+        has_next = len(topics) > page_size
+        topics = topics[:page_size]
         identity = session_store.get(request.cookies.get("aip_session"), {})
         topic_marks = {}
         forum_mark = None
@@ -330,6 +344,7 @@ def create_app(config=None, sdk_factory=connect, sessions=None, flows=None):
         return render_template(
             "forum_view.html", forum=forum[0], topics=topics, logout_url=url_for("logout"),
             csrf_token=identity.get("csrf_token"),
+            page=page, has_previous=page > 1, has_next=has_next,
             can_post_topic=can_contribute(client, user, {**forum[0], "forum_id": forum_id}, "posttopic"),
         )
 

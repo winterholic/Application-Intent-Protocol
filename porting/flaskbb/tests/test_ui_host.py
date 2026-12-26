@@ -40,6 +40,197 @@ class UiHostTests(unittest.TestCase):
             {"field": "id", "dir": "asc"},
         ])
 
+    def test_forum_topics_use_original_ten_item_offset_pagination(self):
+        client_api = Mock()
+        client_api.discover.return_value = {"ok": True}
+        client_api.session.return_value = {"actorId": "2"}
+        def read(query):
+            if query["read"] == "Topic":
+                count = 10 if query.get("offset") == 10 else 11
+                return [{"id": f"topic-{n}", "title": f"Topic {n}"} for n in range(count)]
+            return {
+            "Forum": [{"id": "2", "title": "Support", "locked": False}],
+            "TopicRead": [],
+            "ForumRead": [],
+            "User": [{"id": "2", "username": "member", "activated": True}],
+            "Group": [],
+            "UserGroup": [],
+            "ForumModerator": [],
+            }[query["read"]]
+        client_api.read.side_effect = read
+        app = create_app(
+            {"TESTING": True, "SECRET_KEY": "test-only-secret"},
+            sdk_factory=Mock(return_value=client_api),
+            sessions={"sticky-session": {"access_token": "test-only-token"}},
+        )
+        browser = app.test_client()
+        browser.set_cookie("aip_session", "sticky-session")
+
+        response = browser.get("/forum/2?page=2")
+
+        self.assertEqual(response.status_code, 200)
+        query = next(call.args[0] for call in client_api.read.call_args_list if call.args[0]["read"] == "Topic")
+        self.assertEqual(query["limit"], 11)
+        self.assertEqual(query["offset"], 10)
+        self.assertIn(b'href="/forum/2?page=1"', response.data)
+        self.assertNotIn(b'href="/forum/2?page=3"', response.data)
+
+    def test_forum_topics_page_201_uses_offset_2000(self):
+        client_api = Mock()
+        client_api.session.return_value = {"actorId": "2"}
+
+        def read(query):
+            if query["read"] == "Topic":
+                self.assertEqual(query["offset"], 2000)
+                return [{"id": "topic-201", "title": "Topic 201"}]
+            return {
+                "Forum": [{"id": "2", "title": "Support", "locked": False}],
+                "TopicRead": [],
+                "ForumRead": [],
+                "User": [{"id": "2", "username": "member", "activated": True}],
+                "Group": [],
+                "UserGroup": [],
+                "ForumModerator": [],
+            }[query["read"]]
+
+        client_api.read.side_effect = read
+        app = create_app(
+            {"TESTING": True, "SECRET_KEY": "test-only-secret"},
+            sdk_factory=Mock(return_value=client_api),
+            sessions={"sticky-session": {"access_token": "test-only-token"}},
+        )
+        browser = app.test_client()
+        browser.set_cookie("aip_session", "sticky-session")
+
+        response = browser.get("/forum/2?page=201")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(b'href="/forum/2?page=202"', response.data)
+
+    def test_forum_topics_reject_zero_and_non_integer_pages(self):
+        client_api = Mock()
+        app = create_app(
+            {"TESTING": True, "SECRET_KEY": "test-only-secret"},
+            sdk_factory=Mock(return_value=client_api),
+            sessions={"sticky-session": {"access_token": "test-only-token"}},
+        )
+        browser = app.test_client()
+        browser.set_cookie("aip_session", "sticky-session")
+
+        for page in ("0", "not-an-integer"):
+            with self.subTest(page=page):
+                response = browser.get(f"/forum/2?page={page}")
+                self.assertEqual(response.status_code, 400)
+        client_api.read.assert_not_called()
+
+    def test_forum_topics_page_one_links_to_next_page(self):
+        client_api = Mock()
+        client_api.session.return_value = {"actorId": "2"}
+
+        def read(query):
+            if query["read"] == "Topic":
+                return [{"id": f"topic-{n}", "title": f"Topic {n}"} for n in range(11)]
+            return {
+                "Forum": [{"id": "2", "title": "Support", "locked": False}],
+                "TopicRead": [],
+                "ForumRead": [],
+                "User": [{"id": "2", "username": "member", "activated": True}],
+                "Group": [],
+                "UserGroup": [],
+                "ForumModerator": [],
+            }[query["read"]]
+
+        client_api.read.side_effect = read
+        app = create_app(
+            {"TESTING": True, "SECRET_KEY": "test-only-secret"},
+            sdk_factory=Mock(return_value=client_api),
+            sessions={"sticky-session": {"access_token": "test-only-token"}},
+        )
+        browser = app.test_client()
+        browser.set_cookie("aip_session", "sticky-session")
+
+        response = browser.get("/forum/2?page=1")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'href="/forum/2?page=2"', response.data)
+
+    def test_forum_topics_beyond_final_page_return_not_found(self):
+        client_api = Mock()
+        client_api.session.return_value = {"actorId": "2"}
+
+        def read(query):
+            if query["read"] == "Topic":
+                return []
+            return {
+                "Forum": [{"id": "2", "title": "Support", "locked": False, "topic_count": 10}],
+                "TopicRead": [],
+                "ForumRead": [],
+                "User": [{"id": "2", "username": "member", "activated": True}],
+                "Group": [],
+                "UserGroup": [],
+                "ForumModerator": [],
+            }[query["read"]]
+
+        client_api.read.side_effect = read
+        app = create_app(
+            {"TESTING": True, "SECRET_KEY": "test-only-secret"},
+            sdk_factory=Mock(return_value=client_api),
+            sessions={"sticky-session": {"access_token": "test-only-token"}},
+        )
+        browser = app.test_client()
+        browser.set_cookie("aip_session", "sticky-session")
+
+        response = browser.get("/forum/2?page=2")
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_forum_topics_reject_contract_unsupported_deep_page_without_aip_read(self):
+        client_api = Mock()
+        app = create_app(
+            {"TESTING": True, "SECRET_KEY": "test-only-secret"},
+            sdk_factory=Mock(return_value=client_api),
+            sessions={"sticky-session": {"access_token": "test-only-token"}},
+        )
+        browser = app.test_client()
+        browser.set_cookie("aip_session", "sticky-session")
+
+        response = browser.get("/forum/2?page=202")
+
+        self.assertEqual(response.status_code, 404)
+        client_api.read.assert_not_called()
+
+    def test_forum_topics_keep_visible_own_unpublished_topic_after_published_count(self):
+        client_api = Mock()
+        client_api.session.return_value = {"actorId": "2"}
+
+        def read(query):
+            if query["read"] == "Topic":
+                self.assertEqual(query["offset"], 10)
+                return [{"id": "draft", "title": "My unpublished topic"}]
+            return {
+                "Forum": [{"id": "2", "title": "Support", "locked": False, "topic_count": 10}],
+                "TopicRead": [],
+                "ForumRead": [],
+                "User": [{"id": "2", "username": "member", "activated": True}],
+                "Group": [],
+                "UserGroup": [],
+                "ForumModerator": [],
+            }[query["read"]]
+
+        client_api.read.side_effect = read
+        app = create_app(
+            {"TESTING": True, "SECRET_KEY": "test-only-secret"},
+            sdk_factory=Mock(return_value=client_api),
+            sessions={"sticky-session": {"access_token": "test-only-token"}},
+        )
+        browser = app.test_client()
+        browser.set_cookie("aip_session", "sticky-session")
+
+        response = browser.get("/forum/2?page=2")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"My unpublished topic", response.data)
+
     def test_login_redirect_starts_oidc_code_flow_with_pkce(self):
         flows = {}
         app = create_app(

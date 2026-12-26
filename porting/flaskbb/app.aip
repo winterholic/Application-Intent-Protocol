@@ -1,5 +1,6 @@
-// FlaskBB 2019 port. F01-F10 reads/writes are declared; offset paging is
-// open on list reads (original paginate() semantics, 10/page defaults) and
+// FlaskBB 2019 port. F01-F10 reads/writes are declared; forum topic list
+// paging follows the original paginate() 10/page default (UI page N maps to
+// Topic read offset), while other list reads remain open, and
 // Post.publish maintains the Forum last-post projection in the same
 // transaction. Full source workflow coverage remains F01-F17 in INVENTORY.md.
 // `exists R where a or b` scopes the whole or-chain to the row set, so every
