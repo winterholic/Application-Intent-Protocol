@@ -50,7 +50,17 @@ cargo clippy -p aip-cli -p aip-service --features aip-cli/mysql,aip-service/mysq
 Two-instance case repeated after the fix: 6 of 6 valid runs passed (two further runs were invalid because another build had replaced the shared `aip` binary with a build without the `mysql` feature, which is why the harness now copies the binary).
 
 ## CI
-Workflow `worker-jobs-linux.yml`, new job `mysql-managed-workers` (mysql:8.4 service on 127.0.0.1:34393, Node 26, Bubblewrap with the scoped AppArmor profile, steps for both suites). Commit `697127ac`. Run ids and conclusions are in the final report below this line once the dispatches finish.
+Workflow `worker-jobs-linux.yml`, new job `mysql-managed-workers` (mysql:8.4 service on 127.0.0.1:34393, Node 26, Bubblewrap with the scoped AppArmor profile, one step per suite, step timeouts) and a `mysql_workers_only` dispatch input that skips the other jobs. All runs are `workflow_dispatch` on main.
+
+| Run | Head | Result |
+|---|---|---|
+| `51934530745` | `697127ac` | cancelled by me after 22 minutes: the first test finished and the suite then hung. The shared `kill` helper used `/bin/kill -KILL -<pgid>` with an unbounded `wait`. The worker-jobs job of that run: success. |
+| `51934554499` (`database-contracts.yml`) | `697127ac` | success (`mysql-and-mariadb-fences`, `postgres-runtime-role`; it contains the 10 live `mysql_jobs` tests that exercise the fixed journal path) |
+| `51937666113` | `1b91f099` | failure: 9 of 10 passed on Linux; the launch-failure case could not start its server (`Linux worker cannot mount a broad host directory: /tmp`: Bubblewrap mounts the grandparent of a custom runtime) |
+| `51938517953` | `c55504cc` | success: `test result: ok. 10 passed` (`mysql_managed_jobs`), `test result: ok. 1 passed` (`mysql_job_ctx_capabilities`) |
+
+Linux behaviour of the launch-failure case under Bubblewrap, from the run log: attempts 1, 2 and 3 all end `WIRE.WORKER_FAILED` for both Node and Python, and the test's plain-failure branch passed, so on Linux too the child is a recorded plain failure that is replayed and never runs (the same as macOS). The runtime there is a copied `node` and a venv for Python under their own directory.
+(Another agent's later commit added a managed-workflow step to this same job; it ran in the same job and passed in run `51938517953`. It is not part of this work.)
 
 ## Remaining
 - The harness uses plaintext loopback MySQL (the proxy must read the protocol); TLS paths are covered by `mysql_fence_verification`, not here.
