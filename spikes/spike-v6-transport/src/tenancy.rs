@@ -468,7 +468,7 @@ async fn policy_fingerprint(db: &impl tokio_postgres::GenericClient, table: &str
 
 // ------------------------------------------------------------------------------------------------------------ request context
 
-pub use spike_v3_write::tenant_ctx::{TenantContext, bind, current, namespace, with_request_cell};
+pub use spike_v3_write::tenant_ctx::{bind, current, namespace, with_request_cell, TenantContext};
 
 /// Applies the request's context to a freshly leased connection (session scope; the pool's `DISCARD ALL` clears it on release).
 pub async fn apply_to(connection: &Client) -> Result<(), tokio_postgres::Error> {
