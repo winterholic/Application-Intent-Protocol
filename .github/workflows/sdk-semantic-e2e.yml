@@ -88,3 +88,11 @@ jobs:
           product/tests/sdk-contract-semantics.test.mjs
           product/tests/semantic-chain.test.mjs
           product/tests/semantic-wire-measure.test.mjs
+      # DX-01/02 declarations parity (CLI = HTTP = TS = Python), DX-07 author loop, DX-08 templates and a fresh-clone walkthrough.
+      - name: Run declarations parity, author loop, templates and fresh-clone walkthrough on PostgreSQL 17
+        run: >-
+          node --test --test-concurrency=1
+          product/tests/public-declarations-parity.test.mjs
+          product/tests/author-loop.test.mjs
+          product/tests/templates.test.mjs
+          product/tests/fresh-checkout.test.mjs
