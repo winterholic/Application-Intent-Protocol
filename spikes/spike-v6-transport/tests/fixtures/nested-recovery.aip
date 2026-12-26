@@ -1,0 +1,64 @@
+actor principal
+operation job nestLeaf {
+  input { n: Int }
+  output { n: Int }
+  allow actor != null
+  access events.notifications
+  effect managed
+  deadline 60s
+  implementation "nested.leaf"
+}
+operation job nestRoot {
+  input { n: Int; holdMs: Int }
+  output { n: Int }
+  allow actor != null
+  access events.notifications, jobs.nestLeaf
+  effect managed
+  deadline 60s
+  implementation "nested.root"
+}
+operation job nestCrashLeaf {
+  input { n: Int }
+  output { n: Int }
+  allow actor != null
+  access events.notifications
+  effect managed
+  deadline 60s
+  implementation "nested.crashLeaf"
+}
+operation job nestCrashRoot {
+  input { n: Int }
+  output { n: Int }
+  allow actor != null
+  access events.notifications, jobs.nestCrashLeaf
+  effect managed
+  deadline 60s
+  implementation "nested.crashRoot"
+}
+operation job nestSlowLeaf {
+  input { n: Int }
+  output { n: Int }
+  allow actor != null
+  access events.notifications
+  effect managed
+  deadline 60s
+  implementation "nested.slowLeaf"
+}
+operation job nestSlowRoot {
+  input { n: Int }
+  output { n: Int }
+  allow actor != null
+  access events.notifications, jobs.nestSlowLeaf
+  effect managed
+  deadline 60s
+  implementation "nested.slowRoot"
+}
+operation job nestDriftRoot {
+  input { n: Int }
+  output { n: Int }
+  allow actor != null
+  access events.notifications, jobs.nestLeaf
+  effect managed
+  deadline 60s
+  implementation "nested.driftRoot"
+}
