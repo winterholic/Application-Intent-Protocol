@@ -301,7 +301,7 @@ async fn the_managed_path_survives_pool_pressure_overload_a_killed_worker_and_a_
     }
     let retried = attempts.iter().filter(|attempt| **attempt == 2).count();
     assert!(
-        attempts.iter().all(|attempt| (1..=2).contains(attempt)) && retried >= 1 && retried <= 6,
+        attempts.iter().all(|attempt| (1..=2).contains(attempt)) && (1..=6).contains(&retried),
         "only runs in flight on the lost instance are retried: {attempts:?}"
     );
     let rows = h.count(&format!("SELECT COUNT(*) FROM {} WHERE idempotency_key LIKE 'pair-%'", h.meta_table("aip_jobs"))).await;

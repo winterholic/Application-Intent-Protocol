@@ -76,8 +76,7 @@ pub(crate) fn build(config: Option<&FileScanConfig>) -> Result<Option<Quarantine
     let ScannerConfig::Clamd { address, timeout_ms, allow_loopback, allow_private_networks } = &config.scanner;
     let (host, port) = address.rsplit_once(':').ok_or_else(|| invalid("scanner.address는 host:port여야 함"))?;
     let port: u16 = port.parse().map_err(|_| invalid("scanner.address의 port가 올바르지 않음"))?;
-    let scanner = ClamdScanner::new(host, port, Duration::from_millis(*timeout_ms), *allow_loopback, *allow_private_networks)
-        .map_err(invalid)?;
+    let scanner = ClamdScanner::new(host, port, Duration::from_millis(*timeout_ms), *allow_loopback, *allow_private_networks).map_err(invalid)?;
     Ok(Some(Quarantine { buckets, scanner: Arc::new(scanner), settings, store: None }))
 }
 

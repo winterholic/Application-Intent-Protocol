@@ -43,7 +43,7 @@ async fn the_sealing_writer_owns_ids_and_index_columns_and_never_stores_plaintex
     let deployment = format!("aip_blindw_{}", std::process::id());
     sqlgen::set_schema(&deployment);
     let store = DekStore::new(&deployment).unwrap();
-    let mut setup = connect().await;
+    let setup = connect().await;
     for statement in sqlgen::ddl(&facts).unwrap() {
         setup.batch_execute(&statement).await.unwrap();
     }
