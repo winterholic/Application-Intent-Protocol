@@ -33,6 +33,8 @@ jobs:
       AIP_TEST_DATABASE_URL: host=127.0.0.1 port=5433 dbname=aip_test_ci user=runner
       AIP_TEST_ADMIN_URL: host=127.0.0.1 port=5433 dbname=postgres user=runner
       AIP_FLASKBB_TEST_MAILPIT_URL: http://127.0.0.1:55473
+      AIP_TEST_VAULT_ADDR: http://127.0.0.1:18200
+      AIP_TEST_VAULT_TOKEN: aip-ci-dev-root
       # FlaskBB suites refuse to fall back to a possibly stale target/debug/aip.
       AIP_BINARY: ${{ github.workspace }}/target/debug/aip
     services:
@@ -51,6 +53,16 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # SEC-10: a local Vault dev server (OpenBao speaks the same API). The token is a throwaway of this ephemeral container.
+      vault:
+        image: hashicorp/vault:1.18
+        env:
+          VAULT_DEV_ROOT_TOKEN_ID: aip-ci-dev-root
+          VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+        ports:
+          - '127.0.0.1:18200:8200'
+        options: >-
+          --cap-add=IPC_LOCK
       mailpit:
         image: axllent/mailpit:v1.31.6
         ports:
@@ -166,6 +178,14 @@ jobs:
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --lib admission
           node --test product/tests/sdk-tenant.test.ts
           python3 -m unittest product.tests.python_sdk_tenant_test
+      - name: SEC-10 secret provider (Vault), worker environment and secret redaction
+        if: ${{ !cancelled() }}
+        run: |
+          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 --max-time 5 "$AIP_TEST_VAULT_ADDR/v1/sys/health" >/dev/null
+          cargo test -p aip-execution --locked --no-fail-fast --lib secret_provider
+          cargo test -p aip-service --locked --no-fail-fast --lib secrets
+          cargo test -p aip-service --locked --no-fail-fast --test secrets_vault -- --ignored --test-threads=1
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test tenancy_http a_worker_sees_only -- --test-threads=1
       - name: Run extension capability, shared-module and failure-shape tests under Bubblewrap
         if: ${{ !cancelled() }}
         run: cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test job_ctx_capabilities --test job_special_algorithm_isolation --test shared_extension_module_two_apps --test read_extensions --test write_extension_dx_http --test job_nested_module_pin --test extension_abi --test exec03_extension_access --test exec08_error_classes

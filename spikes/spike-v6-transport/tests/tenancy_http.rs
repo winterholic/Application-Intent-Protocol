@@ -161,6 +161,10 @@ async fn listen(
         tenancy: model.map(|model| Arc::new(TenancyRuntime { model, schema: schema.to_owned() })),
         rate_limit,
         rate_policies,
+        worker_launch: spike_v4_worker::WorkerLaunchConfig {
+            environment: [("AIP_SECGAP_DECLARED".to_owned(), "declared-by-the-operator".to_owned())].into(),
+            ..Default::default()
+        },
         ..Infrastructure::default()
     };
     listen_with_infrastructure(
@@ -1075,5 +1079,42 @@ async fn a_read_that_waits_returns_no_rows_to_a_principal_revoked_meanwhile() {
     wait_for_backend(&f.owner, "wait_event_type = 'Lock' AND query ILIKE '%note%'").await;
     holder.batch_execute("COMMIT").await.unwrap();
     assert_eq!(ids(&request.await.unwrap()), vec![11, 12]);
+    f.server.shutdown().await.unwrap();
+}
+
+// ---- SEC-10: what a worker process inherits ----
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_worker_sees_only_the_environment_the_operator_declared() {
+    // Canaries in the service's own environment: a database URL, a provider token, a signing secret, a cloud credential.
+    let canaries = [
+        ("AIP_SECGAP_CANARY_DB_URL", "postgres://canary-user:canary-password@db.invalid/app"),
+        ("AIP_SECGAP_CANARY_VAULT_TOKEN", "hvs.canary-provider-token"),
+        ("AIP_SECGAP_CANARY_SIGNING_SECRET", "canary-signing-secret"),
+        ("AWS_SECRET_ACCESS_KEY", "canary-aws-secret"),
+    ];
+    for (name, value) in canaries {
+        // SAFETY: set before the server (and its workers) start; nothing else in this test binary reads these names.
+        unsafe { std::env::set_var(name, value) };
+    }
+    let f = start(runtime_setup()).await.unwrap();
+    let reply = post_as(f.addr, "u1", "/extension", &f.fp, json!({"extension": "Note.envProbe", "input": {"n": 1}}), Some("1")).await;
+    assert_eq!(reply["ok"], true, "{reply}");
+    let dump = reply["output"]["dump"].as_str().unwrap();
+    let env: std::collections::BTreeMap<String, String> = serde_json::from_str::<Vec<(String, String)>>(dump).unwrap().into_iter().collect();
+    for (name, value) in canaries {
+        assert!(!env.contains_key(name), "{name} reached the worker");
+        assert!(!dump.contains(value), "the value of {name} reached the worker");
+    }
+    assert!(!dump.contains(aip_test_support::test_database_url!()), "the database DSN reached the worker");
+    assert_eq!(env.get("AIP_SECGAP_DECLARED").map(String::as_str), Some("declared-by-the-operator"), "the operator's explicit entry is passed");
+    // Beyond PATH and the declared entry the runtime itself may add a few of its own variables; none can look like a credential.
+    for name in env.keys() {
+        let upper = name.to_ascii_uppercase();
+        assert!(
+            !["SECRET", "TOKEN", "PASSWORD", "KEY", "DATABASE", "_URL", "CREDENTIAL"].iter().any(|word| upper.contains(word)),
+            "unexpected credential-like variable in the worker: {name}"
+        );
+    }
     f.server.shutdown().await.unwrap();
 }

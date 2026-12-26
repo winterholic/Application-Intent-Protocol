@@ -536,9 +536,9 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     // MySQL supports managed event polling, but its realtime subscription transport is not wired.
     // Refuse push subscriptions instead of serving a stream that never fires.
     infrastructure.realtime.enabled = false;
-    configure_optional_read_adapters(&mut infrastructure, config.workers.as_ref(), |name| std::env::var(name).ok()).await?;
+    configure_optional_read_adapters(&mut infrastructure, config.workers.as_ref(), |name| crate::secrets::var(name).ok()).await?;
     infrastructure.job_policies = triggers::build_job_policies(&config.job_policies).map_err(|message| error("JOB_POLICY_CONFIG", message))?;
-    let mut built = triggers::build(&config.schedules, &config.webhooks, &config.outbox_handlers, &issuer, &|name| std::env::var(name).ok())
+    let mut built = triggers::build(&config.schedules, &config.webhooks, &config.outbox_handlers, &issuer, &|name| crate::secrets::var(name).ok())
         .map_err(|message| error("TRIGGER_CONFIG", message))?;
     built.messages = triggers::build_message_handlers(&config.message_handlers, &issuer);
     let has_triggers = !built.is_empty();

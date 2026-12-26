@@ -400,7 +400,7 @@ fn credential(name: &str, lookup: &impl Fn(&str) -> Option<String>) -> Result<St
 }
 
 pub fn build(config: &super::Config) -> Result<Infrastructure, Value> {
-    build_with_environment(config, &|name| std::env::var(name).ok())
+    build_with_environment(config, &|name| crate::secrets::var(name).ok())
 }
 
 /// The configured object store, built from the environment. Shared with `aip service privacy erase-retry`, which has to reach the same

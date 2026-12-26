@@ -8,6 +8,7 @@ mod objects_cli;
 mod privacy_cli;
 mod rag;
 mod rollout_cli;
+mod secrets;
 mod tenancy_cli;
 mod triggers;
 use clap::{Subcommand, ValueEnum};
@@ -307,6 +308,13 @@ pub enum Command {
         #[command(subcommand)]
         command: Rollout,
     },
+    /// Check the secret provider: re-read every mapped secret and print the KV version it resolves to (never a value).
+    Secrets {
+        #[arg(long)]
+        config: PathBuf,
+        #[command(subcommand)]
+        command: SecretsCommand,
+    },
     /// Operator-only installation of the automatic tenant isolation fence (SEC-02)
     Tenancy {
         #[arg(long)]
@@ -314,6 +322,12 @@ pub enum Command {
         #[command(subcommand)]
         command: TenancyCommand,
     },
+}
+
+#[derive(Subcommand)]
+pub enum SecretsCommand {
+    /// Resolve every mapped secret against the provider and report versions. Exits with an error when the provider cannot answer.
+    Check,
 }
 
 #[derive(Subcommand)]
@@ -766,6 +780,9 @@ pub struct Config {
     /// Absent means the safe default (`infrastructure::default_rate_limit`); an explicit `null` turns the limiter off.
     #[serde(default = "infrastructure::default_rate_limit")]
     pub rate_limit: Option<infrastructure::RateLimitConfig>,
+    /// Named secrets answered by a Vault-compatible provider instead of the environment (SEC-10).
+    #[serde(default)]
+    pub secrets: Option<secrets::SecretsConfig>,
     /// Tenant, action, global and cost limits in addition to `rate_limit` (SEC-12). PostgreSQL only.
     #[serde(default)]
     pub rate_policies: Vec<spike_v6_transport::admission::RatePolicy>,
@@ -1501,7 +1518,7 @@ async fn resolve_integrations(configs: &[IntegrationConfig]) -> Result<Vec<aip_e
         let oauth = match &config.oauth2 {
             Some(oauth) => {
                 let secret = |env: &str, field: &str| {
-                    std::env::var(env).ok().filter(|value| !value.is_empty() && value.len() <= 8192).ok_or_else(|| {
+                    secrets::var(env).ok().filter(|value| !value.is_empty() && value.len() <= 8192).ok_or_else(|| {
                         integration_resolution_error(
                             &config.name,
                             &format!("oauth2.{field}가 가리키는 환경 변수가 없거나 1~8192바이트가 아님(값은 출력하지 않음)"),
@@ -1523,7 +1540,7 @@ async fn resolve_integrations(configs: &[IntegrationConfig]) -> Result<Vec<aip_e
             .secret_header_env
             .as_ref()
             .map(|secret| {
-                std::env::var(&secret.env).map(|value| (secret.name.clone(), value)).map_err(|_| {
+                secrets::var(&secret.env).map(|value| (secret.name.clone(), value)).map_err(|_| {
                     integration_resolution_error(
                         &config.name,
                         "secret_header_env가 가리키는 환경 변수가 설정되어 있지 않음(변수 이름은 출력하지 않음)",
@@ -1538,7 +1555,7 @@ async fn resolve_integrations(configs: &[IntegrationConfig]) -> Result<Vec<aip_e
             .secret_query_env
             .as_ref()
             .map(|secret| {
-                std::env::var(&secret.env).map(|value| (secret.name.clone(), value)).map_err(|_| {
+                secrets::var(&secret.env).map(|value| (secret.name.clone(), value)).map_err(|_| {
                     integration_resolution_error(
                         &config.name,
                         "secret_query_env가 가리키는 환경 변수가 설정되어 있지 않음(변수 이름은 출력하지 않음)",
@@ -1665,7 +1682,7 @@ fn webhook_sender(config: &OutboundWebhookConfig) -> Result<aip_execution::integ
         return Err(fail("signing_secret_env는 대문자·숫자·'_'로 된 환경 변수 이름이어야 함"));
     }
     let raw =
-        std::env::var(&config.signing_secret_env).map_err(|_| fail("signing_secret_env가 가리키는 환경 변수가 없음(변수 이름은 출력하지 않음)"))?;
+        secrets::var(&config.signing_secret_env).map_err(|_| fail("signing_secret_env가 가리키는 환경 변수가 없음(변수 이름은 출력하지 않음)"))?;
     // Standard Webhooks secrets are written whsec_<base64>; anything else is used as raw key bytes.
     let decode = |raw: String| match raw.strip_prefix("whsec_") {
         Some(encoded) => base64::engine::general_purpose::STANDARD.decode(encoded).map_err(|_| fail("whsec_ secret의 base64가 올바르지 않음")),
@@ -1708,7 +1725,7 @@ fn install_database_ca(config: &Config) -> Result<(), Value> {
 /// The runtime role's URL: `serve`, `principal`, `jobs`, `audit`.
 fn database_url(config: &Config) -> Result<String, Value> {
     install_database_ca(config)?;
-    std::env::var(&config.database_url_env)
+    secrets::var(&config.database_url_env)
         .ok()
         .filter(|v| !v.trim().is_empty())
         .ok_or_else(|| error("DB_CONFIG", "설정에 지정한 DB 환경 변수가 필요함"))
@@ -1718,7 +1735,7 @@ fn database_url(config: &Config) -> Result<String, Value> {
 fn migrate_database_url(config: &Config) -> Result<String, Value> {
     let Some(name) = &config.migrate_database_url_env else { return database_url(config) };
     install_database_ca(config)?;
-    std::env::var(name).ok().filter(|v| !v.trim().is_empty()).ok_or_else(|| error("DB_CONFIG", "설정에 지정한 migration DB 환경 변수가 필요함"))
+    secrets::var(name).ok().filter(|v| !v.trim().is_empty()).ok_or_else(|| error("DB_CONFIG", "설정에 지정한 migration DB 환경 변수가 필요함"))
 }
 
 fn write_binding(file: &Path, out: &Path, content: &str) -> Result<(), Value> {
@@ -2283,6 +2300,13 @@ fn explain_extension(facts: &Value, name: &str, wire: Wire, input: Option<&Value
 }
 
 pub async fn run(command: Command) -> Result<Value, Value> {
+    // SEC-10: named secrets come from the provider when `service.json` maps them; nothing below reads a mapped name elsewhere.
+    secrets::prepare(&command).await?;
+    // The dispatcher's state is large; keep it off the caller's stack (a debug-build test thread has 2 MiB).
+    Box::pin(run_command(command)).await
+}
+
+async fn run_command(command: Command) -> Result<Value, Value> {
     // `/capabilities` reports the protocol this engine speaks, so a caller can warn when its SDK speaks another major.
     spike_v6_transport::set_protocol_version(aip_contract::PROTOCOL_VERSION);
     match command {
@@ -2467,6 +2491,7 @@ pub async fn run(command: Command) -> Result<Value, Value> {
         Command::Privacy { config, command } => privacy_cli::run(configuration(&config)?, command).await,
         Command::Rollout { config, command } => rollout_cli::run(configuration(&config)?, command).await,
         Command::Tenancy { config, command } => tenancy_cli::run(configuration(&config)?, command).await,
+        Command::Secrets { config, command: SecretsCommand::Check } => secrets::report(&configuration(&config)?),
     }
 }
 
@@ -3153,7 +3178,7 @@ fn database_scheme(raw: &str) -> Result<Option<String>, Value> {
 }
 
 fn extract_url_scheme(env_name: &str) -> Result<Option<String>, Value> {
-    match std::env::var(env_name) {
+    match secrets::var(env_name) {
         Ok(raw) => database_scheme(&raw),
         Err(std::env::VarError::NotPresent) => Ok(None),
         Err(std::env::VarError::NotUnicode(_)) => Err(error("DB_CONFIG", "DB 연결 문자열 인코딩 오류")),
@@ -3176,7 +3201,7 @@ fn validate_adapter_and_scheme(adapter: &str, scheme: &str, env_label: &str) -> 
 /// Validates consistency between config, environment, runtime database_url, and migrate_database_url.
 pub fn resolve_database_adapter(config: &Config) -> Result<String, Value> {
     let env_adapter = if let Some(env_name) = &config.database_adapter_env {
-        if let Ok(val) = std::env::var(env_name) {
+        if let Ok(val) = secrets::var(env_name) {
             let trimmed = val.trim().to_ascii_lowercase();
             if !trimmed.is_empty() {
                 if !matches!(trimmed.as_str(), "postgres" | "mysql" | "mariadb") {
@@ -3349,7 +3374,7 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
         infrastructure.tenancy = Some(Arc::new(spike_v6_transport::tenancy::TenancyRuntime { model, schema: config.schema.clone() }));
     }
     let mut built =
-        triggers::build(&config.schedules, &config.webhooks, &config.outbox_handlers, &config.auth.issuer, &|name| std::env::var(name).ok())
+        triggers::build(&config.schedules, &config.webhooks, &config.outbox_handlers, &config.auth.issuer, &|name| secrets::var(name).ok())
             .map_err(|message| error("TRIGGER_CONFIG", message))?;
     built.messages = triggers::build_message_handlers(&config.message_handlers, &config.auth.issuer);
     infrastructure.triggers = Arc::new(built);

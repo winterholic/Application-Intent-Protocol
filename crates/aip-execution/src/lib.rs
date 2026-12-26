@@ -30,6 +30,7 @@ pub mod brokers;
 pub mod gcs;
 pub mod rag;
 pub mod rate_limit;
+pub mod secret_provider;
 pub mod trace_context;
 
 /// Runtime storage is kept outside the application catalog managed by migrations.

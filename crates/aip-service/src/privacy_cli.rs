@@ -95,7 +95,7 @@ pub(crate) async fn run(config: Config, command: PrivacyCommand) -> Result<Value
                 .map_err(|_| error("PRIVACY_FAILED", "배포 facts 읽기 실패"))?
                 .get(0);
             // The same store the server uses, so an erase retried by the operator reaches the external objects too.
-            let objects = crate::infrastructure::build_objects(&config, &|name| std::env::var(name).ok())?;
+            let objects = crate::infrastructure::build_objects(&config, &|name| crate::secrets::var(name).ok())?;
             let ctx =
                 privacy::EraseContext { schema: &config.schema, infra: &infra, facts: &facts, config: privacy_config, objects: objects.as_ref() };
             let status = privacy::run_erase(&mut db, &ctx, request).await.map_err(|c| error("ERASE_STATUS_FAILED", c))?;

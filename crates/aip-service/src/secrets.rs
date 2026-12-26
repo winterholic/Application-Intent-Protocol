@@ -1,0 +1,317 @@
+//! SEC-10: named secrets from a Vault-compatible provider instead of the process environment.
+//!
+//! `service.json` keeps saying `"database_url_env": "AIP_DB_URL"`, `"secret_header_env": {"env": "PARTNER_KEY"}` and so on; the
+//! optional `secrets` section says which of those names the provider answers. Every secret read of the service goes through
+//! [`var`], which consults the provider's values first and the process environment for every other name. The values live in this
+//! process only: they are never written back into the environment, so a worker process (which starts from an empty environment)
+//! and a child process cannot inherit them.
+//!
+//! Resolution happens once, before any command that reads the configuration. A provider that cannot answer stops the command
+//! with a stable code, never with the value of the same name in the environment (fail closed). Rotation is a new version in the
+//! provider followed by a restart of the service, and `aip service secrets check` shows which version each name resolves to
+//! without printing a value. Design: plan-docs/decisions/SEC-10-secret-provider-2026-12-26-claude.md.
+use super::{Command, error};
+use aip_execution::secret_provider::{SecretError, SecretRef, VaultConfig};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecretsConfig {
+    pub provider: ProviderConfig,
+    /// Environment-variable names the provider answers, and where each value is stored.
+    pub map: BTreeMap<String, SecretRef>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderConfig {
+    /// Only `vault` (the KV v2 API, which OpenBao also serves).
+    pub kind: String,
+    pub addr: String,
+    #[serde(default = "default_mount")]
+    pub mount: String,
+    #[serde(default)]
+    pub namespace: Option<String>,
+    #[serde(default = "default_timeout_ms")]
+    pub timeout_ms: u64,
+    #[serde(default)]
+    pub ca_file: Option<PathBuf>,
+    /// Environment variable holding the provider token (a bootstrap credential, never a mapped secret). Exactly one of
+    /// `token_env` and `token_file`.
+    #[serde(default)]
+    pub token_env: Option<String>,
+    #[serde(default)]
+    pub token_file: Option<PathBuf>,
+}
+
+fn default_mount() -> String {
+    "secret".to_owned()
+}
+
+fn default_timeout_ms() -> u64 {
+    3000
+}
+
+const MAX_MAPPED: usize = 64;
+
+fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && name.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+        && !name.as_bytes()[0].is_ascii_digit()
+}
+
+impl SecretsConfig {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.provider.kind != "vault" {
+            return Err("secrets.provider.kind must be \"vault\"".into());
+        }
+        if self.map.is_empty() || self.map.len() > MAX_MAPPED {
+            return Err(format!("secrets.map needs 1..={MAX_MAPPED} entries"));
+        }
+        for name in self.map.keys() {
+            if !valid_name(name) {
+                return Err("secrets.map names must be upper-case environment variable names".into());
+            }
+        }
+        match (&self.provider.token_env, &self.provider.token_file) {
+            (Some(name), None) => {
+                if !valid_name(name) {
+                    return Err("secrets.provider.token_env must be an upper-case environment variable name".into());
+                }
+                if self.map.contains_key(name) {
+                    return Err("secrets.provider.token_env cannot be a mapped secret: the provider token is the bootstrap credential".into());
+                }
+            }
+            (None, Some(_)) => {}
+            _ => return Err("secrets.provider needs exactly one of token_env and token_file".into()),
+        }
+        self.vault().validate()
+    }
+
+    fn vault(&self) -> VaultConfig {
+        VaultConfig {
+            addr: self.provider.addr.clone(),
+            mount: self.provider.mount.clone(),
+            namespace: self.provider.namespace.clone(),
+            timeout_ms: self.provider.timeout_ms,
+            ca_file: self.provider.ca_file.clone(),
+        }
+    }
+
+    /// The operator's token: an environment variable or a file (a mounted secret), trimmed. Never printed.
+    pub fn token(&self) -> Result<String, Value> {
+        let missing = || error("SECRET_TOKEN_MISSING", "secret provider token을 읽을 수 없음(토큰 값과 변수 이름은 출력하지 않음)");
+        let raw = match (&self.provider.token_env, &self.provider.token_file) {
+            (Some(name), None) => std::env::var(name).map_err(|_| missing())?,
+            (None, Some(path)) => {
+                let metadata = std::fs::metadata(path).map_err(|_| missing())?;
+                if metadata.len() > 8192 {
+                    return Err(missing());
+                }
+                std::fs::read_to_string(path).map_err(|_| missing())?
+            }
+            _ => return Err(missing()),
+        };
+        let token = raw.trim().to_owned();
+        if token.is_empty() { Err(missing()) } else { Ok(token) }
+    }
+}
+
+struct Resolved {
+    values: HashMap<String, String>,
+    versions: BTreeMap<String, u64>,
+}
+
+static RESOLVED: Mutex<Option<Resolved>> = Mutex::new(None);
+
+/// The value of a configured secret name: the provider's when the name is mapped, otherwise the process environment.
+pub(crate) fn var(name: &str) -> Result<String, std::env::VarError> {
+    if let Some(resolved) = RESOLVED.lock().ok().as_deref().and_then(Option::as_ref)
+        && let Some(value) = resolved.values.get(name)
+    {
+        return Ok(value.clone());
+    }
+    std::env::var(name)
+}
+
+fn provider_failure(error_kind: SecretError, name: &str) -> Value {
+    // The mapped name is operator configuration, not a secret; the path, key and value stay out.
+    let message = match error_kind {
+        SecretError::Unavailable => "secret provider에 연결하지 못했거나 응답이 없음. 환경 변수로 대체하지 않고 중단함",
+        SecretError::Denied => "secret provider가 토큰을 거부했거나 이 경로를 읽을 권한이 없음",
+        SecretError::NotFound => "secret provider에 해당 secret 또는 필드가 없음",
+        SecretError::Invalid => "secret provider 응답이 올바른 KV v2 secret이 아니거나 값이 1~8192바이트가 아님",
+    };
+    let mut value = error(error_kind.code(), message);
+    value["name"] = json!(name);
+    value
+}
+
+/// Resolves every mapped name once and replaces the resolved set only when all of them succeeded.
+pub(crate) async fn install(config: &SecretsConfig) -> Result<(), Value> {
+    config.validate().map_err(|why| error("BAD_CONFIG", &format!("secrets 설정 오류: {why}")))?;
+    let token = config.token()?;
+    let vault = config.vault();
+    let mut tasks = tokio::task::JoinSet::new();
+    for (name, reference) in &config.map {
+        let (vault, token, name, reference) = (vault.clone(), token.clone(), name.clone(), reference.clone());
+        tasks.spawn(async move { (name.clone(), vault.fetch(&token, &reference).await) });
+    }
+    let mut values = HashMap::new();
+    let mut versions = BTreeMap::new();
+    let mut failure: Option<(String, SecretError)> = None;
+    while let Some(joined) = tasks.join_next().await {
+        let (name, result) = joined.map_err(|_| error("SECRET_PROVIDER_UNAVAILABLE", "secret 조회 작업이 중단됨"))?;
+        match result {
+            Ok(fetched) => {
+                versions.insert(name.clone(), fetched.version);
+                values.insert(name, fetched.value);
+            }
+            // Report the first failing name in map order so the message is deterministic.
+            Err(kind) if failure.as_ref().is_none_or(|(current, _)| name < *current) => failure = Some((name, kind)),
+            Err(_) => {}
+        }
+    }
+    if let Some((name, kind)) = failure {
+        *RESOLVED.lock().map_err(|_| error("SECRET_PROVIDER_UNAVAILABLE", "내부 상태 오류"))? = None;
+        return Err(provider_failure(kind, &name));
+    }
+    *RESOLVED.lock().map_err(|_| error("SECRET_PROVIDER_UNAVAILABLE", "내부 상태 오류"))? = Some(Resolved { values, versions });
+    Ok(())
+}
+
+fn clear() {
+    if let Ok(mut resolved) = RESOLVED.lock() {
+        *resolved = None;
+    }
+}
+
+/// The configuration file path a command reads, if it reads one.
+fn config_path(command: &Command) -> Option<&Path> {
+    match command {
+        Command::Introspect { config, .. }
+        | Command::AdoptExternal { config, .. }
+        | Command::Init { config, .. }
+        | Command::Migrate { config, .. }
+        | Command::BackfillPlan { config, .. }
+        | Command::BackfillStart { config, .. }
+        | Command::BackfillStep { config, .. }
+        | Command::BackfillStatus { config, .. }
+        | Command::Adopt { config, .. }
+        | Command::Provision { config }
+        | Command::Rekey { config, .. }
+        | Command::Serve { config, .. }
+        | Command::Principal { config, .. }
+        | Command::Jobs { config, .. }
+        | Command::Audit { config, .. }
+        | Command::Delegation { config, .. }
+        | Command::Objects { config, .. }
+        | Command::Privacy { config, .. }
+        | Command::Rollout { config, .. }
+        | Command::Tenancy { config, .. }
+        | Command::Secrets { config, .. } => Some(config),
+        _ => None,
+    }
+}
+
+/// Resolves the provider's secrets for the command about to run. A configuration without a `secrets` section clears any earlier
+/// resolution, so one process never carries a previous configuration's values into the next command.
+pub(crate) async fn prepare(command: &Command) -> Result<(), Value> {
+    let Some(path) = config_path(command) else { return Ok(()) };
+    let Ok(source) = std::fs::read_to_string(path) else {
+        clear();
+        return Ok(()); // the command's own configuration loading reports the read failure
+    };
+    let Ok(document) = serde_json::from_str::<Value>(&source) else {
+        clear();
+        return Ok(());
+    };
+    match document.get("secrets") {
+        None | Some(Value::Null) => {
+            clear();
+            Ok(())
+        }
+        Some(section) => {
+            let config: SecretsConfig =
+                serde_json::from_value(section.clone()).map_err(|e| super::json_error("BAD_CONFIG", "secrets 설정 형식 오류", &e))?;
+            install(&config).await
+        }
+    }
+}
+
+/// `aip service secrets check`: re-reads every mapped secret and reports the KV version it resolved to. Values are never shown.
+pub(crate) fn report(config: &super::Config) -> Result<Value, Value> {
+    if config.secrets.is_none() {
+        return Err(error("SECRETS_UNAVAILABLE", "service.json에 secrets 설정이 없음"));
+    }
+    let resolved = RESOLVED.lock().map_err(|_| error("SECRET_PROVIDER_UNAVAILABLE", "내부 상태 오류"))?;
+    let resolved = resolved.as_ref().ok_or_else(|| error("SECRET_PROVIDER_UNAVAILABLE", "해석된 secret이 없음"))?;
+    Ok(
+        json!({"ok":true,"provider":"vault","secrets":resolved.versions.iter().map(|(name, version)| (name.clone(), json!({"version": version}))).collect::<serde_json::Map<_, _>>()}),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(extra: Value) -> Result<SecretsConfig, serde_json::Error> {
+        let mut base = json!({
+            "provider": {"kind": "vault", "addr": "https://vault.internal:8200", "token_env": "AIP_VAULT_TOKEN"},
+            "map": {"AIP_DB_URL": {"path": "aip/prod/db", "key": "url"}}
+        });
+        for (key, value) in extra.as_object().cloned().unwrap_or_default() {
+            base[key] = value;
+        }
+        serde_json::from_value(base)
+    }
+
+    #[test]
+    fn a_valid_declaration_passes_and_every_mistake_is_refused_before_a_request() {
+        assert!(config(json!({})).unwrap().validate().is_ok());
+        for (extra, why) in [
+            (json!({"map": {}}), "empty map"),
+            (json!({"map": {"lower": {"path": "a", "key": "k"}}}), "not an environment name"),
+            (json!({"map": {"1BAD": {"path": "a", "key": "k"}}}), "starts with a digit"),
+            (json!({"map": {"AIP_VAULT_TOKEN": {"path": "a", "key": "k"}}}), "maps the bootstrap token"),
+            (json!({"provider": {"kind": "kms", "addr": "https://x", "token_env": "T"}}), "unknown provider kind"),
+            (json!({"provider": {"kind": "vault", "addr": "https://x"}}), "no token source"),
+            (json!({"provider": {"kind": "vault", "addr": "https://x", "token_env": "T", "token_file": "/t"}}), "two token sources"),
+            (json!({"provider": {"kind": "vault", "addr": "http://vault.internal", "token_env": "T"}}), "plain http to a remote host"),
+        ] {
+            assert!(config(extra).unwrap().validate().is_err(), "{why}");
+        }
+        assert!(config(json!({"unknown": 1})).is_err(), "an unknown key is a parse error");
+        assert!(config(json!({"provider": {"kind": "vault", "addr": "https://x", "token_env": "T", "token": "inline"}})).is_err(), "no inline token");
+    }
+
+    #[test]
+    fn mapped_names_come_from_the_provider_and_everything_else_from_the_environment() {
+        // SAFETY: the only test of this binary that touches these two variables.
+        unsafe {
+            std::env::set_var("AIP_SECRETS_UNIT_MAPPED", "from-the-environment");
+            std::env::set_var("AIP_SECRETS_UNIT_PLAIN", "plain");
+        }
+        let mut values = HashMap::new();
+        values.insert("AIP_SECRETS_UNIT_MAPPED".to_owned(), "from-the-provider".to_owned());
+        *RESOLVED.lock().unwrap() = Some(Resolved { values, versions: BTreeMap::new() });
+        assert_eq!(var("AIP_SECRETS_UNIT_MAPPED").unwrap(), "from-the-provider");
+        assert_eq!(var("AIP_SECRETS_UNIT_PLAIN").unwrap(), "plain");
+        assert!(var("AIP_SECRETS_UNIT_ABSENT").is_err());
+        clear();
+        assert_eq!(var("AIP_SECRETS_UNIT_MAPPED").unwrap(), "from-the-environment");
+    }
+
+    #[test]
+    fn the_debug_form_of_the_declaration_has_no_token_or_value() {
+        let text = format!("{:?}", config(json!({})).unwrap());
+        assert!(!text.contains("hvs.") && text.contains("AIP_VAULT_TOKEN"), "{text}");
+    }
+}

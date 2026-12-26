@@ -84,8 +84,8 @@ fn key_from_env(provider: &str, name: &str) -> Result<String, String> {
     if !super::valid_env_name(name) {
         return Err(format!("provider '{provider}'의 api_key_env는 대문자·숫자·'_'로 된 환경 변수 이름이어야 함"));
     }
-    let value =
-        std::env::var(name).map_err(|_| format!("provider '{provider}'의 api_key_env가 가리키는 환경 변수가 없음(변수 이름은 출력하지 않음)"))?;
+    let value = crate::secrets::var(name)
+        .map_err(|_| format!("provider '{provider}'의 api_key_env가 가리키는 환경 변수가 없음(변수 이름은 출력하지 않음)"))?;
     if value.is_empty() || value.len() > 8192 {
         return Err(format!("provider '{provider}'의 api_key_env 값이 비어 있거나 8192바이트를 넘음"));
     }

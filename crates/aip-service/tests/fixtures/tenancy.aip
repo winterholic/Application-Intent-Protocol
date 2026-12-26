@@ -30,6 +30,14 @@ resource Note {
   expose apply close { target id; bulk maxRows 5 }
   expose create { allow owner = actor; fields org, owner, title, seq, closed }
   expose compose { bulk maxRows 5; transitions close }
+  extension read envProbe {
+    input { n: Int(0..10) }
+    output { dump: Text(0..20000) }
+    access read.Note
+    effect none
+    deadline 2s
+    implementation "data.envProbe"
+  }
   extension write closeNow {
     input { id: Note.Id }
     output { id: Note.Id; seen: Int }

@@ -326,6 +326,28 @@ aip service rollout --config service.json status --within-secs 120     # 최근 
 
 테이블 `aip_rollout_generation`은 append-only다(UPDATE·DELETE·TRUNCATE는 소유자도 거부). 런타임 역할에는 `aip_rollout_generation` SELECT와 `aip_rollout_instances` INSERT·UPDATE만 주면 되고 generation은 쓸 수 없다. `/metrics`는 `aip_rollout_generation`, `aip_rollout_broken`, `aip_rollout_refresh_failures_total`, `aip_rollout_denied_total{reason}`를 낸다. 비밀은 문서에 넣지 않는다.
 
+### 비밀 관리: Vault 호환 provider(SEC-10)
+
+기본은 환경 변수다. `secrets`를 설정하면 지정한 환경 변수 이름의 값을 HashiCorp Vault KV v2(OpenBao도 같은 API)에서 가져온다. 설정 파일에는 계속 변수 이름만 쓰므로(`database_url_env`, `secret_header_env.env`, `oauth2.client_secret_env`, `signing_secret_env`, 모든 `*_env`) 다른 설정은 바꾸지 않는다. 클라우드 KMS 어댑터는 없다.
+
+```json
+{"secrets":{
+  "provider":{"kind":"vault","addr":"https://vault.internal:8200","mount":"secret","namespace":null,
+              "token_env":"AIP_VAULT_TOKEN","timeout_ms":3000,"ca_file":"/etc/aip/vault-ca.pem"},
+  "map":{"AIP_DB_URL":{"path":"aip/prod/database","key":"url"},
+         "PARTNER_KEY":{"path":"aip/prod/partner","key":"api_key"}}}}
+```
+
+```bash
+aip service secrets --config service.json check    # 각 이름이 어느 KV 버전으로 해석되는지(값은 출력하지 않음)
+```
+
+- 부트스트랩 credential은 provider token 하나이며 `token_env`(환경 변수) 또는 `token_file`(마운트된 비밀 파일) 중 정확히 하나로 준다. token은 `map`에 넣을 수 없다. `addr`는 https여야 하고 loopback 주소만 http를 허용한다. 리다이렉트와 프록시 환경 변수는 따르지 않는다.
+- `map`에 있는 이름은 항상 provider 값이 우선이다(같은 이름이 환경에 있어도 무시). 없는 이름은 환경 변수를 그대로 쓴다. 값은 이 프로세스 메모리에만 있고 환경 변수로 다시 쓰지 않으므로 worker(빈 환경에서 시작)와 자식 프로세스가 물려받지 않는다.
+- 명령(serve 포함)이 시작할 때 한 번 해석한다. provider에 닿지 못하면 `SECRET_PROVIDER_UNAVAILABLE`, token 거부 또는 권한 없음 `SECRET_PROVIDER_DENIED`, secret·필드 없음 `SECRET_NOT_FOUND`, 응답 형식·값 길이(1~8192바이트) 오류 `SECRET_INVALID`, token 없음 `SECRET_TOKEN_MISSING`으로 시작을 거부한다. 환경 변수 값으로 대체하지 않는다. 하나라도 실패하면 어느 이름도 해석된 채로 남지 않는다. 오류는 값·경로·필드·token을 담지 않고 이름만 알린다.
+- rotation: provider에 새 KV 버전을 쓰고 서비스를 다시 시작한다. 다음 시작이 새 값을 쓰고 이전 값은 남지 않는다. 실행 중인 프로세스는 해석한 값을 계속 쓰므로 provider 장애가 실행 중인 요청에 영향을 주지 않고, 장애 중에는 새 프로세스가 시작되지 않는다(이전 프로세스는 계속 동작). 실행 중 자동 갱신은 하지 않는다.
+- 범위 밖: 동적 secret(lease), AppRole·Kubernetes 인증(이 token을 외부에서 발급해 넘긴다), provider 쪽 감사·정책은 Vault의 몫이다. 설계: `plan-docs/decisions/SEC-10-secret-provider-2026-12-26-claude.md`.
+
 ## 요청·operation·job metrics
 
 `{"metrics":{"token_env":"AIP_METRICS_TOKEN"}}`을 설정하면 `GET /metrics`가 Prometheus text 형식(0.0.4)으로 열린다. 설정이 없으면 이 경로는 없는 경로와 같다. scrape는 그 환경 변수 값을 `Authorization: Bearer`로 보내야 하며, 값은 공백 없는 ASCII 32~256자여야 시작된다. 별도 무거운 exporter 라이브러리 없이 표준 HTTP 계측으로 동작한다.

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use spike_v6_transport::infrastructure::ObjectStorage;
 
 pub(crate) async fn run(config: Config, command: ObjectsCommand) -> Result<Value, Value> {
-    run_with_environment(config, command, &|name| std::env::var(name).ok()).await
+    run_with_environment(config, command, &|name| crate::secrets::var(name).ok()).await
 }
 
 async fn run_with_environment(config: Config, command: ObjectsCommand, lookup: &impl Fn(&str) -> Option<String>) -> Result<Value, Value> {

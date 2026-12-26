@@ -153,7 +153,7 @@ impl BrokerConfig {
                     let security = match security {
                         KafkaSecurity::Tls { ca_location } => aip_execution::brokers::KafkaSecurity::Tls { ca_location },
                         KafkaSecurity::SaslTls { mechanism, username, password_env, ca_location } => {
-                            let password = std::env::var(&password_env)
+                            let password = crate::secrets::var(&password_env)
                                 .ok()
                                 .filter(|value| !value.is_empty())
                                 .ok_or_else(|| format!("Kafka provider '{provider_name}'의 SASL password_env가 가리키는 환경 변수가 없거나 비어 있음(변수 이름은 출력하지 않음)"))?;
@@ -172,7 +172,7 @@ impl BrokerConfig {
                     }))
                 }
                 Provider::RabbitMq { name, uri_env, timeout_ms, allow_private_networks, allow_insecure_transport } => {
-                    let uri = std::env::var(&uri_env)
+                    let uri = crate::secrets::var(&uri_env)
                         .ok()
                         .filter(|value| !value.is_empty())
                         .ok_or_else(|| format!("RabbitMQ provider '{name}'의 uri_env가 가리키는 환경 변수가 없거나 비어 있음(변수 이름은 출력하지 않음)"))?;
