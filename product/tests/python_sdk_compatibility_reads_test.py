@@ -44,6 +44,29 @@ def client(transport, selected=OLD, peer=NEW, allowed=None):
 
 
 class CompatibilityReadsTest(unittest.TestCase):
+    def test_compatibility_client_inherits_bounded_timeout(self):
+        from threading import TIMEOUT_MAX
+        calls = []
+        def transport(url, headers, body, timeout):
+            calls.append(timeout)
+            return json.dumps({**match(), "operations": {"existing": DESC}}).encode()
+        def open_client(**options):
+            return connect_compatibility_reads(
+                "http://aip", "token", OLD, WIRE, LOCAL,
+                server_fingerprint=NEW, server_facts_digest=DIGEST,
+                allowed_operations=["existing"], transport=transport, **options)
+        for bad in (None, False, 0, -1, float("nan"), float("inf"), 1e100, TIMEOUT_MAX + 1):
+            with self.subTest(bad=bad):
+                with self.assertRaises(AipError) as failure:
+                    open_client(timeout=bad)
+                self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+                self.assertEqual(calls, [])
+        for options, expected in (({}, 30.0), ({"timeout": 1}, 1), ({"timeout": 0.25}, 0.25)):
+            with self.subTest(options=options):
+                calls.clear()
+                open_client(**options).discover()
+                self.assertEqual(calls, [expected])
+
     def test_explicit_both_directions_no_write_api(self):
         for selected, peer in [(OLD, NEW), (NEW, OLD)]:
             m = match(selected, peer)
