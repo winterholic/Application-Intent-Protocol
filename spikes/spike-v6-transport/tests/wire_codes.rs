@@ -14,6 +14,9 @@ const NOT_CODES: &[&str] = &[
     "PYTHONPATH",
     "ROLLBACK",
     "CARGO_MANIFEST_DIR",
+    // Fixture values of the unit tests in src/job_spans.rs (a redaction canary and a span status name), not codes.
+    "KEY_CANARY",
+    "UNSETTLED",
     // The value `JSON` is the name of a MySQL column type that spike-v2-read/src/mysql_rows.rs puts into a
     // `WIRE.INTERNAL` message (`malformed("JSON")`). It is never a code.
     "JSON",
