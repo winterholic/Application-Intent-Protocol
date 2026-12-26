@@ -73,17 +73,42 @@ test('FlaskBB conversation purge deletes the owner mailbox and its messages only
     const bobReads = await bob.read({read: 'Conversation', select: ['id'], filter: [{field: 'user', op: 'eq', value: '3'}], limit: 10});
     assert.equal(bobReads.rows.length, 1);
 
-    // Both the mailbox delete and the message effect are audited with before
-    // snapshots and null after.
+    // Each create and its later delete (including the message effect) is
+    // audited in newest-first order; the denied Carol request leaves no row.
     const convAudit = JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--resource', 'Conversation', '--target-id', aliceConv]));
     assert.equal(convAudit.ok, true, JSON.stringify(convAudit));
-    assert.equal(convAudit.audit.length, 1);
-    assert.deepEqual([convAudit.audit[0].transition, convAudit.audit[0].after], ['purge', null]);
-    assert.equal(convAudit.audit[0].before.subject, 'Purge me');
+    assert.equal(convAudit.audit.length, 2);
+    const [convDelete, convCreate] = convAudit.audit;
+    assert.deepEqual(convAudit.audit.map(row => [row.via, row.transition, String(row.targetId), String(row.actorId), row.requestKey]), [
+      ['apply', 'purge', aliceConv, '2', 'purge-conv-alice'],
+      ['apply', '$create', aliceConv, '2', 'purge-conv-create'],
+    ]);
+    assert.equal(convDelete.after, null);
+    assert.equal(convDelete.before.subject, 'Purge me');
+    assert.equal(convCreate.before, null);
+    assert.deepEqual(convCreate.after, convDelete.before);
+    assert.deepEqual([
+      String(convCreate.after.id), String(convCreate.after.user), String(convCreate.after.from_user),
+      String(convCreate.after.to_user), convCreate.after.shared_id, convCreate.after.subject,
+    ], [aliceConv, '2', '2', '3', shared, 'Purge me']);
+
     const msgAudit = JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--resource', 'Message', '--target-id', aliceMsg]));
     assert.equal(msgAudit.ok, true, JSON.stringify(msgAudit));
-    assert.equal(msgAudit.audit.length, 1);
-    assert.equal(msgAudit.audit[0].transition, 'purge:delete');
+    assert.equal(msgAudit.audit.length, 2);
+    const [msgDelete, msgCreate] = msgAudit.audit;
+    assert.deepEqual(msgAudit.audit.map(row => [row.via, row.transition, String(row.targetId), String(row.actorId), row.requestKey]), [
+      ['apply', 'purge:delete', aliceMsg, '2', 'purge-conv-alice'],
+      ['apply', '$create', aliceMsg, '2', 'purge-conv-msgs'],
+    ]);
+    assert.equal(msgDelete.after, null);
+    assert.equal(msgCreate.before, null);
+    assert.deepEqual(msgCreate.after, msgDelete.before);
+    assert.deepEqual([
+      String(msgCreate.after.id), String(msgCreate.after.conversation), String(msgCreate.after.user), msgCreate.after.message,
+    ], [aliceMsg, aliceConv, '2', 'alice copy note']);
+    const deniedAudit = JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--request-key', 'purge-conv-carol']));
+    assert.equal(deniedAudit.ok, true, JSON.stringify(deniedAudit));
+    assert.deepEqual(deniedAudit.audit, []);
   } finally {
     await fx.stop();
   }
@@ -143,9 +168,30 @@ test('FlaskBB report purge deletes report rows for moderators, atomically in bul
 
     const audit = JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--resource', 'Report', '--target-id', made[0]]));
     assert.equal(audit.ok, true, JSON.stringify(audit));
-    assert.equal(audit.audit.length, 2);
-    assert.deepEqual([audit.audit[0].transition, audit.audit[0].after], ['purge', null]);
-    assert.equal(audit.audit[0].before.reason, 'Purge report 1');
+    assert.equal(audit.audit.length, 3);
+    const [deletion, submission, creation] = audit.audit;
+    assert.deepEqual(audit.audit.map(row => [row.via, row.transition, String(row.targetId), String(row.actorId), row.requestKey]), [
+      ['apply', 'purge', made[0], '4', 'purge-report-bulk'],
+      ['apply', 'submit', made[0], '2', 'purge-report-submit-1'],
+      ['apply', '$create', made[0], '2', 'purge-report-create-1'],
+    ]);
+    assert.equal(deletion.after, null);
+    assert.equal(deletion.before.reason, 'Purge report 1');
+    assert.equal(creation.before, null);
+    assert.deepEqual({...creation.after, id: String(creation.after.id), reporter: String(creation.after.reporter)}, {
+      id: made[0], reporter: '2', reported: null, post: post101, zapped: null, zapped_by: null, reason: 'Purge report 1',
+    });
+    assert.deepEqual(submission.before, {reported: null});
+    assert.equal(typeof submission.after.reported, 'string');
+    assert.ok(Number.isFinite(Date.parse(submission.after.reported)));
+    assert.deepEqual(deletion.before, {...creation.after, reported: submission.after.reported});
+
+    // A refusal and the rolled-back mixed bulk must not leave audit effects.
+    for (const key of ['purge-report-alice', 'purge-report-mixed']) {
+      const deniedAudit = JSON.parse(run(binary, ['service', 'audit', '--config', config, 'list', '--request-key', key]));
+      assert.equal(deniedAudit.ok, true, JSON.stringify(deniedAudit));
+      assert.deepEqual(deniedAudit.audit, []);
+    }
   } finally {
     await fx.stop();
   }
