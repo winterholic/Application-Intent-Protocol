@@ -241,7 +241,10 @@ async fn a_second_burst_inside_one_window_is_refused_whatever_the_clock_boundary
         let decision = limiter.check(&mut db, scope, "read", policy).await.unwrap();
         if age + slack < window {
             judged += 1;
-            assert!(matches!(decision, Decision::Limited { retry_after_ms } if (1..=3000).contains(&retry_after_ms)), "{scope} at {age:?}: {decision:?}");
+            assert!(
+                matches!(decision, Decision::Limited { retry_after_ms } if (1..=3000).contains(&retry_after_ms)),
+                "{scope} at {age:?}: {decision:?}"
+            );
         }
     }
     assert!(judged >= 10, "the machine was too slow to judge the burst ({judged} of 20)");
