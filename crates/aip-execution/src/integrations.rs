@@ -14,6 +14,9 @@ pub const MAX_BODY_BYTES: usize = 1024 * 1024;
 pub const MAX_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_RETRY_AFTER_SECONDS: u64 = 3600;
 // v2: the fingerprint names hosts, not the addresses they currently resolve to (periodic DNS refresh changes those).
+mod stream;
+pub use stream::{MAX_STREAM_BYTES, MAX_STREAM_FRAMES, MAX_STREAM_TIMEOUT, StreamEndpointConfig, StreamFormat, StreamResponse};
+
 const BROKER_ABI: &str = "aip-http-broker-v2";
 
 #[derive(Debug, PartialEq)]
@@ -291,6 +294,7 @@ pub struct Broker {
     endpoints: HashMap<String, Endpoint>,
     fingerprint: String,
     webhooks: HashMap<String, WebhookSender>,
+    streams: HashMap<String, stream::StreamEndpoint>,
     refresh_tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
@@ -369,7 +373,7 @@ impl Broker {
                 return Err(Error::InvalidConfiguration);
             }
         }
-        Ok(Self { endpoints, fingerprint, webhooks: HashMap::new(), refresh_tasks: Mutex::new(Vec::new()) })
+        Ok(Self { endpoints, fingerprint, webhooks: HashMap::new(), streams: HashMap::new(), refresh_tasks: Mutex::new(Vec::new()) })
     }
 
     /// Stable digest of the effective server-side endpoint configuration.
@@ -380,7 +384,7 @@ impl Broker {
 
     /// Checks whether an exact server-configured endpoint name is registered.
     pub fn contains(&self, name: &str) -> bool {
-        self.endpoints.contains_key(name) || self.webhooks.contains_key(name)
+        self.endpoints.contains_key(name) || self.webhooks.contains_key(name) || self.streams.contains_key(name)
     }
 
     /// Adds outbound webhook senders. Their names share the endpoint namespace (`access http.<name>`),
@@ -392,6 +396,7 @@ impl Broker {
                 || sender.name.len() > 128
                 || !sender.name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
                 || self.endpoints.contains_key(&sender.name)
+                || self.streams.contains_key(&sender.name)
                 || sender.secret.len() < 16
                 || sender.timeout.is_zero()
                 || sender.timeout > MAX_TIMEOUT
@@ -505,50 +510,7 @@ impl Broker {
         if key.is_some_and(|value| value.is_empty() || value.len() > MAX_EFFECT_KEY_BYTES || value.chars().any(char::is_control)) {
             return Err(Error::InvalidConfiguration);
         }
-        let body = serde_json::to_vec(input).map_err(|_| Error::RequestTooLarge)?;
-        if body.len() > endpoint.max_request_bytes {
-            return Err(Error::RequestTooLarge);
-        }
-        let mut request = match &endpoint.query {
-            // The caller names allowed parameters and gives scalar values; the URL, the method and the secret stay the server's.
-            Some(query) => {
-                let mut url = endpoint.url.clone();
-                let object = input.as_object().ok_or(Error::InvalidQuery)?;
-                {
-                    let mut pairs = url.query_pairs_mut();
-                    for (name, value) in object {
-                        if !query.allowed.contains(name) {
-                            return Err(Error::InvalidQuery);
-                        }
-                        let text = match value {
-                            Value::String(text) => text.clone(),
-                            Value::Number(number) => number.to_string(),
-                            Value::Bool(flag) => flag.to_string(),
-                            _ => return Err(Error::InvalidQuery),
-                        };
-                        if text.len() > MAX_QUERY_VALUE_BYTES {
-                            return Err(Error::InvalidQuery);
-                        }
-                        pairs.append_pair(name, &text);
-                    }
-                    if let Some((name, value)) = &query.secret {
-                        pairs.append_pair(name, value);
-                    }
-                }
-                client.request(endpoint.method.clone(), url).timeout(endpoint.timeout)
-            }
-            None => client
-                .request(endpoint.method.clone(), endpoint.url.clone())
-                .timeout(endpoint.timeout)
-                .header(CONTENT_TYPE, "application/json")
-                .body(body),
-        };
-        if let Some((name, value)) = &endpoint.secret_header {
-            request = request.header(name, value.clone());
-        }
-        if let Some(key) = key {
-            request = request.header("Idempotency-Key", effect_key(name, key));
-        }
+        let mut request = endpoint_request(endpoint, &client, name, input, key, endpoint.timeout)?;
         let mut admission = match &endpoint.breaker {
             Some(breaker) => Some(Admission {
                 breaker,
@@ -600,6 +562,63 @@ impl Broker {
     }
 }
 
+/// The request every call to `endpoint` is made of: the server's URL and method, the caller's JSON (or allowed query values), the secret
+/// header and the provider idempotency key. `timeout` is the whole-request budget (a stream passes its own).
+fn endpoint_request(
+    endpoint: &Endpoint,
+    client: &Client,
+    name: &str,
+    input: &Value,
+    key: Option<&str>,
+    timeout: Duration,
+) -> Result<reqwest::RequestBuilder, Error> {
+    let body = serde_json::to_vec(input).map_err(|_| Error::RequestTooLarge)?;
+    if body.len() > endpoint.max_request_bytes {
+        return Err(Error::RequestTooLarge);
+    }
+    let mut request = match &endpoint.query {
+        // The caller names allowed parameters and gives scalar values; the URL, the method and the secret stay the server's.
+        Some(query) => {
+            let mut url = endpoint.url.clone();
+            let object = input.as_object().ok_or(Error::InvalidQuery)?;
+            {
+                let mut pairs = url.query_pairs_mut();
+                for (name, value) in object {
+                    if !query.allowed.contains(name) {
+                        return Err(Error::InvalidQuery);
+                    }
+                    let text = match value {
+                        Value::String(text) => text.clone(),
+                        Value::Number(number) => number.to_string(),
+                        Value::Bool(flag) => flag.to_string(),
+                        _ => return Err(Error::InvalidQuery),
+                    };
+                    if text.len() > MAX_QUERY_VALUE_BYTES {
+                        return Err(Error::InvalidQuery);
+                    }
+                    pairs.append_pair(name, &text);
+                }
+                if let Some((name, value)) = &query.secret {
+                    pairs.append_pair(name, value);
+                }
+            }
+            client.request(endpoint.method.clone(), url).timeout(timeout)
+        }
+        None => client
+            .request(endpoint.method.clone(), endpoint.url.clone())
+            .timeout(endpoint.timeout)
+            .header(CONTENT_TYPE, "application/json")
+            .body(body),
+    };
+    if let Some((name, value)) = &endpoint.secret_header {
+        request = request.header(name, value.clone());
+    }
+    if let Some(key) = key {
+        request = request.header("Idempotency-Key", effect_key(name, key));
+    }
+    Ok(request)
+}
+
 fn sorted_distinct(mut addresses: Vec<SocketAddr>) -> Vec<SocketAddr> {
     addresses.sort_unstable();
     addresses.dedup();
@@ -645,10 +664,15 @@ fn record(pinned: &Mutex<Pinned>, outcome: DnsRefresh) -> DnsRefresh {
 }
 
 impl Broker {
+    /// A fixed or a streaming endpoint by name: both are pinned to vetted DNS answers that a refresh swaps.
+    fn any_endpoint(&self, name: &str) -> Option<&Endpoint> {
+        self.endpoints.get(name).or_else(|| self.streams.get(name).map(|stream| &stream.endpoint))
+    }
+
     /// Re-resolves every fixed endpoint (and its OAuth token endpoint) whose URL names a host, vetting each answer set
     /// exactly like startup. An in-flight call keeps the set it started with; later calls use the new one.
     pub async fn refresh_dns(&self, resolver: &dyn Resolver) -> Vec<DnsRefreshReport> {
-        let mut names: Vec<&String> = self.endpoints.keys().collect();
+        let mut names: Vec<&String> = self.endpoints.keys().chain(self.streams.keys()).collect();
         names.sort();
         let mut reports = Vec::new();
         for name in names {
@@ -659,7 +683,7 @@ impl Broker {
 
     /// As `refresh_dns`, for one endpoint. Empty for an unknown name.
     pub async fn refresh_endpoint_dns(&self, name: &str, resolver: &dyn Resolver) -> Vec<DnsRefreshReport> {
-        let Some(endpoint) = self.endpoints.get(name) else { return Vec::new() };
+        let Some(endpoint) = self.any_endpoint(name) else { return Vec::new() };
         let mut reports = vec![DnsRefreshReport {
             endpoint: name.to_owned(),
             target: "url",
@@ -693,7 +717,7 @@ impl Broker {
 
     /// The addresses currently pinned for an endpoint's API URL, sorted, and how the last refresh ended.
     pub fn pinned_addresses(&self, name: &str) -> Option<(Vec<SocketAddr>, DnsRefresh)> {
-        let state = self.endpoints.get(name)?.pinned.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let state = self.any_endpoint(name)?.pinned.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         Some((state.addresses.clone(), state.last))
     }
 
@@ -701,7 +725,7 @@ impl Broker {
     /// dropped. Returns false, starting nothing, for an unknown endpoint or one whose URLs are all IP literals. Call it from
     /// inside a Tokio runtime.
     pub fn start_dns_refresh(self: &Arc<Self>, name: &str, interval: Duration, resolver: Arc<dyn Resolver>) -> bool {
-        let Some(endpoint) = self.endpoints.get(name) else { return false };
+        let Some(endpoint) = self.any_endpoint(name) else { return false };
         if interval.is_zero() || (endpoint.url.domain().is_none() && endpoint.oauth.as_ref().is_none_or(|oauth| oauth.token_url.domain().is_none())) {
             return false;
         }
