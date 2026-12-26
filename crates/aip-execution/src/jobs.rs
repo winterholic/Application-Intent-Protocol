@@ -136,7 +136,12 @@ impl Store {
     ///
     /// The counts are read in the same statement, not locked. Two instances that claim at the same instant may both pick
     /// the same owner; fairness is a scheduling preference, never a correctness fence (the row lock and lease epoch are).
-    pub async fn claim_with_priorities(&self, client: &impl GenericClient, worker: &str, priorities: &[(String, i32)]) -> Result<Option<Lease>, Error> {
+    pub async fn claim_with_priorities(
+        &self,
+        client: &impl GenericClient,
+        worker: &str,
+        priorities: &[(String, i32)],
+    ) -> Result<Option<Lease>, Error> {
         if worker.is_empty() || worker.len() > 256 || worker.contains('\0') || priorities.len() > 1024 {
             return Err(Error::InvalidRun);
         }

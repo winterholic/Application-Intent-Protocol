@@ -300,7 +300,8 @@ impl MysqlJobStore {
             let arms = priorities.iter().map(|_| "WHEN CAST(? AS BINARY) THEN ?").collect::<Vec<_>>().join(" ");
             format!("CASE CAST(j.operation AS BINARY) {arms} ELSE 1 END DESC, ")
         };
-        let params: Vec<MyValue> = priorities.iter().flat_map(|(operation, level)| [MyValue::from(operation.as_str()), MyValue::from(*level)]).collect();
+        let params: Vec<MyValue> =
+            priorities.iter().flat_map(|(operation, level)| [MyValue::from(operation.as_str()), MyValue::from(*level)]).collect();
         let ordered: Vec<String> = tx
             .exec(
                 format!(

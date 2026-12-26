@@ -220,7 +220,7 @@ fn a_default_count_applies_the_row_policy_so_no_oracle_or_probe_exists() {
     let facts = &checked.execution["resources"]["Member"]["aggregates"]["nameCount"];
     assert!(facts.get("countScope").is_none() && facts["release"] == "count", "{facts}");
     // 같은 정의를 공개로 바꾸면 오라클 오류가 되살아난다(명시 공개 + callerFilter read + 정책 불함의).
-    assert_eq!(codes(&OPEN_AGGREGATE), ["DEF.CALLER_FILTER_POLICY_REQUIRED"]);
+    assert_eq!(codes(OPEN_AGGREGATE), ["DEF.CALLER_FILTER_POLICY_REQUIRED"]);
 }
 
 #[test]

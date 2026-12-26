@@ -1012,12 +1012,8 @@ async fn mysql_redrive_requires_valid_policy_and_retained_grant_object() {
 async fn mysql_job_store_claims_by_priority_then_fair_share_then_age() {
     let h = Harness::new().await;
     let mut c = h.conn().await;
-    let queue = |owner: &str, operation: &str, key: &str| NewRun {
-        owner: owner.into(),
-        operation: operation.into(),
-        input: json!({"k": key}),
-        ..run(key)
-    };
+    let queue =
+        |owner: &str, operation: &str, key: &str| NewRun { owner: owner.into(), operation: operation.into(), input: json!({"k": key}), ..run(key) };
     // A backlog of one owner, queued before another owner's two jobs.
     for n in 0..6 {
         h.store.enqueue(&mut c, queue("flood", "plain", &format!("flood-{n}"))).await.unwrap();
@@ -1037,7 +1033,13 @@ async fn mysql_job_store_claims_by_priority_then_fair_share_then_age() {
     assert_eq!(order, expected, "slots alternate between owners while both have work");
     // Drain, then check priority across levels with an unlisted operation as normal.
     while h.store.claim(&mut c, "worker").await.unwrap().is_some() {}
-    for (owner, operation, key) in [("a", "batch", "a-batch"), ("a", "plain", "a-plain"), ("a", "urgent", "a-urgent-0"), ("a", "urgent", "a-urgent-1"), ("b", "urgent", "b-urgent")] {
+    for (owner, operation, key) in [
+        ("a", "batch", "a-batch"),
+        ("a", "plain", "a-plain"),
+        ("a", "urgent", "a-urgent-0"),
+        ("a", "urgent", "a-urgent-1"),
+        ("b", "urgent", "b-urgent"),
+    ] {
         h.store.enqueue(&mut c, queue(owner, operation, key)).await.unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     }
