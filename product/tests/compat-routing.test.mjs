@@ -51,7 +51,7 @@ test("compat-plan refuses every pair that is not purely additive reads, and ever
     ["a changed policy of a shared operation", OLD, NEW.replace("allow actor != null effect none deadline 2s implementation \"r.existing\" }\noperation read sealed", "allow false effect none deadline 2s implementation \"r.existing\" }\noperation read sealed"), ["existing"], "COMPAT_INELIGIBLE"],
     ["a removed operation", NEW, OLD, ["existing"], "COMPAT_INELIGIBLE"],
     ["no addition at all", OLD, OLD, ["existing"], "COMPAT_INELIGIBLE"],
-    ["an added job", OLD, OLD + `operation job later { input { label: Text } output { n: Int } allow actor != null effect none deadline 5s implementation "r.existing" }\n`, ["existing"], "COMPAT_INELIGIBLE"],
+    ["an added stream", OLD, OLD + `operation stream later { input { label: Text } chunk { text: Text(0..20) } output { n: Int } allow actor != null effect none deadline 5s implementation "r.existing" }\n`, ["existing"], "COMPAT_INELIGIBLE"],
     ["an added operation as shared", OLD, NEW, ["added"], "COMPAT_PLAN"],
     ["an unknown name", OLD, NEW, ["nope"], "COMPAT_PLAN"],
     ["a name listed twice", OLD, NEW, ["existing", "existing"], "COMPAT_PLAN"],

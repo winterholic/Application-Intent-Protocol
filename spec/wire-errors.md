@@ -222,6 +222,13 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 - 원인: The request's `x-aip-contract` fingerprint differs from the server's deployed definition.
 - 수정: Regenerate the client binding (`aip service gen`) from the deployed definition.
 
+### `WIRE.COMPAT_UNSUPPORTED`
+
+`class` contract, `retry` never
+
+- 원인: The caller is the operator-approved peer contract of this deployment (`x-aip-contract` names the peer version), but the operator's compatibility manifest does not approve this call (an unlisted read, write, bundle step, extension or job, or a route outside the manifest). Nothing was executed.
+- 수정: Call only what the compatibility manifest approves, or regenerate the client binding from the deployed definition (`aip service gen`) and send its own fingerprint. Operator: list the declaration in the pair's `allow*` lists of the manifest (`aip service compat-plan`) only if both versions declare it unchanged.
+
 ### `WIRE.CONTRACT_REQUIRED`
 
 `class` contract, `retry` never

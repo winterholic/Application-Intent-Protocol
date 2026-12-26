@@ -76,21 +76,39 @@ pub enum Command {
         #[arg(long, value_enum, default_value = "decimal")]
         wire: Wire,
     },
-    /// Build the operator manifest (`aip-operation-compatibility/1`) that lets two adjacent versions of one `.aip` definition answer each
-    /// other's shared synchronous reads (OPS-01). Prints the manifest; refuses a pair whose existing operations, policies or other
-    /// facts differ, that adds anything but synchronous effect-none reads, or whose fingerprint does not change.
+    /// Build the operator manifest that lets two adjacent versions of one definition answer each other (OPS-01). Either definition may be
+    /// any of the five authoring forms (`.aip`, `.e.ts`, `.e.py`, `.h.ts`, `.h.py`). Refuses a pair whose existing operations, policies or
+    /// other facts differ, that adds anything but synchronous effect-none reads and durable jobs, or whose fingerprint does not change.
+    /// With only `--allow-read` and Code DSL files it writes the original `/1` manifest; any other flag writes `/2`.
     CompatPlan {
-        /// The older definition (Code DSL, `.aip`)
+        /// The older definition (any of the five authoring forms)
         #[arg(long)]
         old: PathBuf,
-        /// The newer definition (Code DSL, `.aip`)
+        /// The newer definition (any of the five authoring forms)
         #[arg(long)]
         new: PathBuf,
         #[arg(long, value_enum, default_value = "decimal")]
         wire: Wire,
-        /// A shared synchronous read both versions may answer for the other. Repeat for several; at least one is required.
-        #[arg(long = "allow-read", required = true)]
+        /// The contract surface the deployments serve: `apply`, `extensions` or `all-extensions` (PostgreSQL always serves
+        /// `all-extensions`; MySQL serves the narrowest its configuration allows).
+        #[arg(long, default_value = "all-extensions")]
+        scope: String,
+        /// A shared synchronous read operation both versions may answer for the other. Repeat for several.
+        #[arg(long = "allow-read")]
         allow_read: Vec<String>,
+        /// A shared resource read (`Resource`) or aggregate (`Resource.aggregate`) both versions may answer through `/read`.
+        #[arg(long = "allow-resource-read")]
+        allow_resource_read: Vec<String>,
+        /// A shared write action both versions may apply: a transition (`Resource.transition`), `Resource.$create`, `Resource.$upsert`
+        /// or `Resource.$compose`. A bundle is allowed only when every step is listed.
+        #[arg(long = "allow-write")]
+        allow_write: Vec<String>,
+        /// A shared public write extension (`Resource.name`)
+        #[arg(long = "allow-write-extension")]
+        allow_write_extension: Vec<String>,
+        /// A shared durable job both versions may enqueue for the other and follow through the job routes
+        #[arg(long = "allow-job")]
+        allow_job: Vec<String>,
         /// Write the manifest here instead of printing it
         #[arg(long)]
         out: Option<PathBuf>,
@@ -892,7 +910,8 @@ pub struct Config {
     /// Operator rollout gates (OPS-11, PostgreSQL and MySQL). Absent means no gate is evaluated and no table is read.
     #[serde(default)]
     pub rollout: Option<infrastructure::RolloutConfig>,
-    /// Cross-version shared reads (PostgreSQL only, OPS-01). Absent means a client pinned to another contract is refused as before.
+    /// Cross-version coexistence (OPS-01, PostgreSQL and MySQL): the reads, writes and jobs an operator-approved adjacent version may call.
+    /// Absent means a client pinned to another contract is refused as before.
     #[serde(default)]
     pub compatibility: Option<CompatibilityConfig>,
 }
@@ -900,46 +919,138 @@ pub struct Config {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CompatibilityConfig {
-    /// Manifest made by `aip service compat-plan` (`aip-operation-compatibility/1`, at most 2 MiB).
+    /// Manifest made by `aip service compat-plan` (`aip-operation-compatibility/1` or `/2`, at most 2 MiB).
     pub manifest: PathBuf,
 }
 
-fn compat_plan(old: &Path, new: &Path, wire: Wire, allow_read: &[String], out: Option<&Path>) -> Result<Value, Value> {
-    let read = |path: &Path| -> Result<String, Value> {
+/// OPS-01: the operator's manifest, accepted only against this database's own verified marker (`receipt`) and the contract surface
+/// this deployment serves (`serving`). `Ok(None)` when no manifest is configured.
+pub(crate) fn build_compatibility(
+    compatibility: Option<&CompatibilityConfig>,
+    schema: &str,
+    wire: spike_v2_read::id_wire::IdWire,
+    definition_facts: &Value,
+    deployed_facts: &Value,
+    receipt: &Value,
+    serving: spike_v5_sdk::compatibility::Scope,
+) -> Result<Option<Arc<spike_v5_sdk::compatibility_manifest::CompatibilityAdmission>>, Value> {
+    let Some(compatibility) = compatibility else { return Ok(None) };
+    let meta = std::fs::metadata(&compatibility.manifest).map_err(|_| error("COMPAT_CONFIG", "compatibility manifest를 읽을 수 없음"))?;
+    if meta.len() > 2 * 1024 * 1024 {
+        return Err(error("COMPAT_CONFIG", "compatibility manifest가 2 MiB를 넘음"));
+    }
+    let text = std::fs::read_to_string(&compatibility.manifest).map_err(|_| error("COMPAT_CONFIG", "compatibility manifest를 읽을 수 없음"))?;
+    let served = serving.fingerprint(deployed_facts, wire);
+    spike_v5_sdk::compatibility_manifest::CompatibilityAdmission::from_operator_json_for_deployment(
+        &text,
+        schema,
+        definition_facts,
+        deployed_facts,
+        receipt,
+        wire,
+        serving,
+        Some(&served),
+    )
+    .map(|admission| Some(Arc::new(admission)))
+    .map_err(|reason| error("COMPAT_CONFIG", &format!("compatibility manifest 거부: {reason:?}")))
+}
+
+struct CompatRequest<'a> {
+    old: &'a Path,
+    new: &'a Path,
+    wire: Wire,
+    scope: &'a str,
+    allow_read: &'a [String],
+    allow_resource_read: &'a [String],
+    allow_write: &'a [String],
+    allow_write_extension: &'a [String],
+    allow_job: &'a [String],
+    out: Option<&'a Path>,
+}
+
+fn compat_plan(request: CompatRequest<'_>) -> Result<Value, Value> {
+    use spike_v5_sdk::compatibility_manifest::{MANIFEST_VERSION, MANIFEST_VERSION_2, form_label};
+    let read = |path: &Path| -> Result<(String, spike_v1_fixture::Form), Value> {
+        if let Some(diagnostics) = path.to_str().and_then(spike_v1_fixture::wrong_language) {
+            return Err(definition_rejected(&diagnostics));
+        }
+        let form = path.to_str().and_then(spike_v1_fixture::form_of).ok_or_else(|| error("UNSUPPORTED_FORM", "지원하는 작성 형식이 아님"))?;
         let meta = std::fs::metadata(path).map_err(|_| error("SOURCE_IO", "정의 파일을 읽을 수 없음"))?;
         if meta.len() > 2 * 1024 * 1024 {
             return Err(error("COMPAT_PLAN", "정의 파일이 너무 큼"));
         }
-        std::fs::read_to_string(path).map_err(|_| error("SOURCE_IO", "정의 파일을 읽을 수 없음"))
+        Ok((std::fs::read_to_string(path).map_err(|_| error("SOURCE_IO", "정의 파일을 읽을 수 없음"))?, form))
     };
-    let (old_text, new_text) = (read(old)?, read(new)?);
-    let pair = spike_v5_sdk::compatibility::additive_operation_pair(
-        (&old_text, spike_v1_fixture::Form::A),
-        (&new_text, spike_v1_fixture::Form::A),
-        wire.id_wire(),
-    )
-    .map_err(|reason| error("COMPAT_INELIGIBLE", &format!("두 정의는 호환 쌍이 될 수 없음: {reason:?}")))?;
-    let mut seen = std::collections::BTreeSet::new();
-    for name in allow_read {
-        if !pair.shared_reads().contains(name) || !seen.insert(name.as_str()) {
-            return Err(error("COMPAT_PLAN", &format!("`{name}`은 두 버전이 공유하는 동기 read operation이 아니거나 중복됨")));
+    let ((old_text, old_form), (new_text, new_form)) = (read(request.old)?, read(request.new)?);
+    let scope = spike_v5_sdk::compatibility::Scope::parse(request.scope)
+        .ok_or_else(|| error("COMPAT_PLAN", "scope는 apply, extensions, all-extensions 중 하나여야 함"))?;
+    let pair =
+        spike_v5_sdk::compatibility::additive_operation_pair_scoped((&old_text, old_form), (&new_text, new_form), request.wire.id_wire(), scope)
+            .map_err(|reason| error("COMPAT_INELIGIBLE", &format!("두 정의는 호환 쌍이 될 수 없음: {reason:?}")))?;
+    let unique = |names: &[String], known: &dyn Fn(&str) -> bool, what: &str| -> Result<(), Value> {
+        let mut seen = std::collections::BTreeSet::new();
+        for name in names {
+            if !known(name) || !seen.insert(name.as_str()) {
+                return Err(error("COMPAT_PLAN", &format!("`{name}`은 두 버전이 변경 없이 공유하는 {what}가 아니거나 중복됨")));
+            }
         }
+        Ok(())
+    };
+    unique(request.allow_read, &|name| pair.shared_reads().iter().any(|shared| shared == name), "동기 read operation")?;
+    unique(request.allow_write, &|name| pair.shared_writes().contains(name), "write 동작")?;
+    unique(request.allow_write_extension, &|name| pair.shared_write_extensions().contains(name), "공개 write 확장")?;
+    unique(request.allow_job, &|name| pair.shared_jobs().iter().any(|shared| shared == name), "job")?;
+    let facts = spike_v1_fixture::load_str(&new_text, new_form).map_err(|_| error("COMPAT_PLAN", "새 정의를 읽을 수 없음"))?.execution;
+    unique(
+        request.allow_resource_read,
+        &|name| match name.split_once('.') {
+            None => facts["resources"][name].is_object(),
+            Some((resource, aggregate)) => facts["resources"][resource]["aggregates"][aggregate].is_object(),
+        },
+        "resource read",
+    )?;
+    if request.allow_read.is_empty()
+        && request.allow_resource_read.is_empty()
+        && request.allow_write.is_empty()
+        && request.allow_write_extension.is_empty()
+        && request.allow_job.is_empty()
+    {
+        return Err(error(
+            "COMPAT_PLAN",
+            "승인할 호출이 하나도 없음(--allow-read, --allow-resource-read, --allow-write, --allow-write-extension, --allow-job)",
+        ));
     }
-    let manifest = json!({
-        "manifestVersion": spike_v5_sdk::compatibility_manifest::MANIFEST_VERSION,
-        "pairs": [{
-            "oldDefinition": old_text, "newDefinition": new_text,
-            "oldFactsDigest": pair.old_digest(), "newFactsDigest": pair.new_digest(),
-            "oldFingerprint": pair.old_fingerprint(), "newFingerprint": pair.new_fingerprint(),
-            "idWire": wire.id_wire().label(), "allowSharedReads": allow_read,
-        }],
+    let legacy = old_form == spike_v1_fixture::Form::A
+        && new_form == spike_v1_fixture::Form::A
+        && scope == spike_v5_sdk::compatibility::Scope::AllExtensions
+        && request.allow_resource_read.is_empty()
+        && request.allow_write.is_empty()
+        && request.allow_write_extension.is_empty()
+        && request.allow_job.is_empty();
+    let mut entry = json!({
+        "oldDefinition": old_text, "newDefinition": new_text,
+        "oldFactsDigest": pair.old_digest(), "newFactsDigest": pair.new_digest(),
+        "oldFingerprint": pair.old_fingerprint(), "newFingerprint": pair.new_fingerprint(),
+        "idWire": request.wire.id_wire().label(), "allowSharedReads": request.allow_read,
     });
-    if let Some(out) = out {
+    if !legacy {
+        entry["oldForm"] = json!(form_label(old_form));
+        entry["newForm"] = json!(form_label(new_form));
+        entry["scope"] = json!(scope.label());
+        entry["allowResourceReads"] = json!(request.allow_resource_read);
+        entry["allowWrites"] = json!(request.allow_write);
+        entry["allowWriteExtensions"] = json!(request.allow_write_extension);
+        entry["allowJobs"] = json!(request.allow_job);
+    }
+    let manifest = json!({"manifestVersion": if legacy { MANIFEST_VERSION } else { MANIFEST_VERSION_2 }, "pairs": [entry]});
+    if let Some(out) = request.out {
         std::fs::write(out, serde_json::to_vec_pretty(&manifest).expect("a manifest serializes"))
             .map_err(|_| error("SOURCE_IO", "manifest를 쓸 수 없음"))?;
-        return Ok(
-            json!({"ok":true,"manifest":out.display().to_string(),"oldFingerprint":pair.old_fingerprint(),"newFingerprint":pair.new_fingerprint(),"sharedReads":allow_read}),
-        );
+        return Ok(json!({
+            "ok": true, "manifest": out.display().to_string(), "manifestVersion": manifest["manifestVersion"],
+            "oldFingerprint": pair.old_fingerprint(), "newFingerprint": pair.new_fingerprint(), "sharedReads": request.allow_read,
+            "resourceReads": request.allow_resource_read, "writes": request.allow_write, "writeExtensions": request.allow_write_extension, "jobs": request.allow_job,
+        }));
     }
     Ok(json!({"ok":true,"manifest":manifest}))
 }
@@ -2570,7 +2681,20 @@ async fn run_command(command: Command) -> Result<Value, Value> {
             }
             Ok(definition_catalog(&facts, wire))
         }
-        Command::CompatPlan { old, new, wire, allow_read, out } => compat_plan(&old, &new, wire, &allow_read, out.as_deref()),
+        Command::CompatPlan { old, new, wire, scope, allow_read, allow_resource_read, allow_write, allow_write_extension, allow_job, out } => {
+            compat_plan(CompatRequest {
+                old: &old,
+                new: &new,
+                wire,
+                scope: &scope,
+                allow_read: &allow_read,
+                allow_resource_read: &allow_resource_read,
+                allow_write: &allow_write,
+                allow_write_extension: &allow_write_extension,
+                allow_job: &allow_job,
+                out: out.as_deref(),
+            })
+        }
         Command::Diff { file, against, wire } => {
             let before = load(&against, false)?.output.execution;
             let after = load(&file, false)?.output.execution;
@@ -3616,6 +3740,7 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
         // The boundary exists, so the deployment fence of the migration library no longer needs to refuse its encrypted facts.
         aip_migrate::allow_encrypted_facts();
     }
+    let definition_facts = facts.clone();
     if let Some(mapping) = external_mapping(&config)? {
         facts = aip_migrate::external::deployment_facts(&database_url(&config)?, &config.schema, &facts, &mapping).await?;
     }
@@ -3640,22 +3765,16 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     let broker = build_broker_with_webhooks(integrations, outbound_webhooks, models).await?;
     let db_url = database_url(&config)?;
     let receipt = aip_migrate::preflight(&db_url, &config.schema, &facts).await?;
-    if let Some(compatibility) = &config.compatibility {
-        // The manifest pins both contracts; it is accepted only against this database's own verified marker (the preflight receipt).
-        let meta = std::fs::metadata(&compatibility.manifest).map_err(|_| error("COMPAT_CONFIG", "compatibility manifest를 읽을 수 없음"))?;
-        if meta.len() > 2 * 1024 * 1024 {
-            return Err(error("COMPAT_CONFIG", "compatibility manifest가 2 MiB를 넘음"));
-        }
-        let text = std::fs::read_to_string(&compatibility.manifest).map_err(|_| error("COMPAT_CONFIG", "compatibility manifest를 읽을 수 없음"))?;
-        let admission = spike_v5_sdk::compatibility_manifest::CompatibilityAdmission::from_operator_json(
-            &text,
-            &config.schema,
-            &facts,
-            &receipt,
-            config.wire.id_wire(),
-        )
-        .map_err(|reason| error("COMPAT_CONFIG", &format!("compatibility manifest 거부: {reason:?}")))?;
-        infrastructure.compatibility = Some(Arc::new(admission));
+    if let Some(admission) = build_compatibility(
+        config.compatibility.as_ref(),
+        &config.schema,
+        config.wire.id_wire(),
+        &definition_facts,
+        &facts,
+        &receipt,
+        spike_v5_sdk::compatibility::Scope::AllExtensions,
+    )? {
+        infrastructure.compatibility = Some(admission);
     }
     aip_migrate::bind_wire(&db_url, &config.schema, config.wire.deployment_label()).await?;
     if let Some(rag_config) = &config.rag {

@@ -59,7 +59,8 @@ function mintToken(dir, subjects) {
 /**
  * 정의로 서비스를 띄운다.
  * @param {object} spec
- * @param {string} spec.definition   .aip 텍스트
+ * @param {string} spec.definition   정의 텍스트(기본은 .aip)
+ * @param {string} [spec.appFile]    정의 파일 이름. 확장자가 작성 형식을 정한다(app.e.ts, app.h.py 등), 기본 app.aip
  * @param {string} [spec.seed]       `${S}`를 schema 이름으로 치환하는 SQL
  * @param {Record<string, number>} [spec.actors]  JWT subject → actor id (기본 {user: 1})
  * @param {Record<string, string>} [spec.extensions]  확장 파일 이름 → 소스. 있으면 worker와 쓰기 확장을 켠다
@@ -77,7 +78,7 @@ export async function startFixture(spec) {
   const wire = spec.wire ?? "decimal";
   const owned = { dir, schema, child: null, stderr: "" };
   try {
-    const appPath = join(dir, "app.aip");
+    const appPath = join(dir, spec.appFile ?? "app.aip");
     const configPath = join(dir, "service.json");
     writeFileSync(appPath, spec.definition);
     const tokens = mintToken(dir, actors);

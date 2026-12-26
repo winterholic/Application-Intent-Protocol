@@ -120,7 +120,7 @@ jobs:
       - name: Real service, SDK clients and operator CLI (OPS-01 contract coexistence, OPS-11 rollout gates)
         run: |
           set -euo pipefail
-          AIP_BIN="$PWD/target/debug/aip" node --test --test-concurrency=1 product/tests/compat-routing.test.mjs product/tests/rollout-gates.test.mjs
+          AIP_BIN="$PWD/target/debug/aip" node --test --test-concurrency=1 product/tests/compat-routing.test.mjs product/tests/compat-coexistence.test.mjs product/tests/rollout-gates.test.mjs
       - name: Resilience, pool sweep, overload, killed worker, lost instance and memory bound (OPS-09)
         run: cargo test --locked --manifest-path spikes/spike-v6-transport/Cargo.toml --features test-db --test ops09_resilience -- --nocapture 2>&1 | grep -E "OPS09_RESILIENCE|test result|panicked"
       - name: Native service soak with a database fault (OPS-09)
@@ -193,6 +193,9 @@ jobs:
       - name: Rollout gates on MySQL, two instances (OPS-11)
         timeout-minutes: 15
         run: cargo test -p aip-cli --features mysql --test mysql_rollout_gates --locked -- --ignored --nocapture --test-threads=1
+      - name: Contract version coexistence on MySQL, writes, bundles, a write extension and jobs from the adjacent version (OPS-01)
+        timeout-minutes: 15
+        run: cargo test -p aip-cli --features mysql --test mysql_compat_coexistence --locked -- --ignored --nocapture --test-threads=1
       - name: Resilience on MySQL, pool sweep, overload, killed worker, lost instance and memory bound (OPS-09)
         timeout-minutes: 15
         run: cargo test -p aip-cli --features mysql --test mysql_ops09_resilience --locked -- --ignored --nocapture --test-threads=1 2>&1 | grep -E "OPS09_RESILIENCE_MYSQL|test result|panicked"

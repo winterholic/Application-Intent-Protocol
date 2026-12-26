@@ -24,7 +24,7 @@ from typing import Any, Callable, Generator, Iterator, Optional, Protocol, Union
 
 __all__ = [
     "connect", "Client", "AipError", "ExtensionRejected", "WriteUnsettled", "ScopeConflict", "extension_rejection", "validate_operation_output", "PROTOCOL",
-    "SDK_IDENTITY", "created", "AipProtocolWarning", "connect_compatibility_reads", "CompatibilityReadClient",
+    "SDK_IDENTITY", "created", "AipProtocolWarning", "connect_compatibility_reads", "CompatibilityReadClient", "connect_compatibility", "CompatibilityClient",
     "ReadWebSocketAdapter", "ReadWebSocketFactory", "EventReconnectPolicy", "EventResumeError",
     "OperationStream", "AsyncOperationStream", "validate_declarations", "DECLARATIONS_VERSION",
 ]
@@ -63,7 +63,7 @@ _UNSETTLED = {"WIRE.COMMIT_UNKNOWN", "WIRE.INTERNAL", "WIRE.ENCRYPTION_CORRUPTED
 # server gives before it reads the idempotency record (rate limit, deployment fence, concurrency caps): a retry that gets one of
 # them must stay unsettled, or a write that did commit is reported as failed and the caller resends it under a new key.
 _NOT_EXECUTED = {
-    "WIRE.TOKEN_EXPIRED", "WIRE.UNAUTHENTICATED", "WIRE.BAD_REQUEST", "WIRE.PAYLOAD_TOO_LARGE", "WIRE.NOT_FOUND", "WIRE.CONTRACT_MISMATCH", "WIRE.CONTRACT_REQUIRED",
+    "WIRE.TOKEN_EXPIRED", "WIRE.UNAUTHENTICATED", "WIRE.BAD_REQUEST", "WIRE.PAYLOAD_TOO_LARGE", "WIRE.NOT_FOUND", "WIRE.CONTRACT_MISMATCH", "WIRE.COMPAT_UNSUPPORTED", "WIRE.CONTRACT_REQUIRED",
     "WIRE.ORIGIN_NOT_ALLOWED", "WIRE.REQUEST_TIMEOUT", "WIRE.DB_UNAVAILABLE", "WIRE.WORKER_BUSY", "WIRE.DEADLINE_EXCEEDED", "WIRE.CONFLICT",
     "WIRE.RATE_LIMITED", "WIRE.SERVER_BUSY", "WIRE.CIRCUIT_OPEN", "WIRE.DEPLOYMENT_CHANGED", "WIRE.SCHEMA_MISMATCH", "WIRE.ENCRYPTION_UNAVAILABLE",
 }
@@ -2093,6 +2093,166 @@ def connect_compatibility_reads(base_url: str, token: str, contract_fingerprint:
                                 operation_descriptors: dict, **options: Any) -> CompatibilityReadClient:
     """Opt in explicitly using the local generated/catalog descriptor and operator peer pins."""
     return CompatibilityReadClient(base_url, token, contract_fingerprint, id_wire, operation_descriptors, **options)
+
+
+_COMPATIBILITY_VERSION_2 = "aip-operation-compatibility/2"
+
+
+def _compat_actions(request: Any) -> Optional[list[str]]:
+    """The action names an `/apply` or `/status` request carries (one per bundle step), as the server reads them."""
+    def action(step: Any) -> Optional[str]:
+        if type(step) is not dict:
+            return None
+        for key, suffix in (("apply", ""), ("extension", ""), ("create", ".$create"), ("compose", ".$compose"), ("upsert", ".$upsert")):
+            if type(step.get(key)) is str:
+                return step[key] + suffix
+        return None
+    if type(request) is not dict:
+        return None
+    if "atomic" in request:
+        steps = request["atomic"]
+        if type(steps) is not list or not 1 <= len(steps) <= 256:
+            return None
+        names = [action(step) for step in steps]
+    else:
+        names = [action(request)]
+    return None if any(name is None for name in names) else names
+
+
+class CompatibilityClient:
+    """Explicit cross-version client (OPS-01, manifest version 2): the reads, writes and durable jobs an operator approved for the
+    peer contract this process was built for. Every call is checked against the operator's lists before it is sent, the server's
+    catalog must equal those lists, and every reply must echo the pin and name the approved peer. The caller supplies the idempotency
+    key of a write or an enqueue and decides about retries; nothing here retries, migrates keys or falls back to the default client.
+    """
+
+    def __init__(self, base_url: str, token: str, contract_fingerprint: str, id_wire: str, operation_descriptors: dict, *,
+                 server_fingerprint: str, server_facts_digest: str, operations: Optional[list[str]] = None,
+                 resource_reads: Optional[list[str]] = None, writes: Optional[list[str]] = None, jobs: Optional[list[str]] = None,
+                 timeout: float = 30.0, transport: Optional[Transport] = None):
+        _check_token(token)
+        if not isinstance(token, str):
+            raise AipError("CLIENT.INVALID_TOKEN", "Compatibility requires an authenticated token")
+        if (not all(type(pin) is str and _FINGERPRINT.fullmatch(pin) for pin in (contract_fingerprint, server_fingerprint, server_facts_digest))
+                or contract_fingerprint == server_fingerprint or id_wire not in ("decimal-string-v13", "safe-number-v13")):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid compatibility selection")
+        self._selected = contract_fingerprint
+        self._wire = id_wire
+        self._identity = {"version": _COMPATIBILITY_VERSION_2, "serverFingerprint": server_fingerprint,
+                          "serverFactsDigest": server_facts_digest}
+        local = json.loads(_encode_request(operation_descriptors))
+        lists = []
+        for names in (operations, resource_reads, writes, jobs):
+            names = json.loads(_encode_request(names or []))
+            if (type(names) is not list or len(names) > 128 or not all(type(name) is str and 0 < len(name) <= 128 for name in names)
+                    or len(set(names)) != len(names)):
+                raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid compatibility allowlist")
+            lists.append(frozenset(names))
+        self._operations, self._resource_reads, self._writes, self._jobs = lists
+        if type(local) is not dict or not any(lists):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid compatibility allowlist")
+        for name in self._operations:
+            descriptor = local.get(name)
+            if (type(descriptor) is not dict or descriptor.get("lifetime") != "sync" or descriptor.get("effect") != "none"
+                    or type(descriptor.get("input")) is not dict or type(descriptor.get("output")) is not dict):
+                raise AipError("WIRE.NOT_EXPOSED", "Not a locally declared synchronous read operation")
+        for name in self._jobs:
+            descriptor = local.get(name)
+            if type(descriptor) is not dict or descriptor.get("lifetime") != "durable" or type(descriptor.get("input")) is not dict:
+                raise AipError("WIRE.NOT_EXPOSED", "Not a locally declared durable job")
+        self._local = local
+        self._client = Client(base_url, token, contract_fingerprint, timeout=timeout, transport=transport)
+
+    def _post(self, path: str, body: dict) -> dict:
+        reply = self._client._checked(self._client._post(path, body), expect_contract=True, fingerprint=self._selected)
+        if (reply.get("idWire") != self._wire or type(reply.get("compatibility")) is not dict
+                or _compatibility_canonical(reply["compatibility"]) != _compatibility_canonical(self._identity)):
+            raise AipError("WIRE.CONTRACT_MISMATCH", "Explicit compatibility identity was not matched", _request_id(reply))
+        return reply
+
+    def discover(self) -> dict:
+        reply = self._post("/capabilities", {"compatibility": _COMPATIBILITY_VERSION_2})
+        operations = reply.get("operations")
+        expected = self._operations | self._jobs
+        if (type(operations) is not dict or operations.keys() != expected
+                or any(_compatibility_canonical(descriptor) != _compatibility_canonical(self._local[name]) for name, descriptor in operations.items())
+                or any(type(reply.get(key)) is not list or frozenset(reply[key]) != approved
+                       for key, approved in (("resourceReads", self._resource_reads), ("writes", self._writes), ("jobs", self._jobs)))):
+            raise AipError("WIRE.CONTRACT_MISMATCH", "Compatibility catalog differs from the explicit local allowlist", _request_id(reply))
+        return copy.deepcopy(reply)
+
+    def _input(self, name: str, input: Any) -> dict:
+        snapshot = json.loads(_encode_request(input))
+        declared = self._local[name]["input"]
+        if (type(snapshot) is not dict or snapshot.keys() != declared.keys()
+                or not all(_operation_scalar(snapshot[field], kind, self._wire) for field, kind in declared.items())):
+            raise AipError("WIRE.BAD_VALUE", "Input does not match the declared contract")
+        return snapshot
+
+    def operation(self, name: str, input: dict) -> Any:
+        if type(name) is not str or name not in self._operations:
+            raise AipError("WIRE.NOT_EXPOSED", "Operation is outside compatibility allowlist")
+        snapshot = self._input(name, input)
+        self.discover()
+        reply = self._post("/operation", {"operation": name, "input": snapshot})
+        try:
+            return validate_operation_output(reply.get("output"), self._local[name]["output"], self._wire)
+        except AipError as error:
+            raise AipError(error.code, str(error), _request_id(reply)) from error
+
+    def read(self, query: dict) -> dict:
+        snapshot = json.loads(_encode_request(query))
+        name = snapshot.get("aggregate") or snapshot.get("read") if type(snapshot) is dict else None
+        if type(name) is not str or name not in self._resource_reads:
+            raise AipError("WIRE.NOT_EXPOSED", "Read is outside compatibility allowlist")
+        self.discover()
+        return self._post("/read", {"query": snapshot})
+
+    def _write(self, path: str, key: str, request: dict) -> dict:
+        snapshot = json.loads(_encode_request(request))
+        names = _compat_actions(snapshot)
+        if names is None or any(name not in self._writes for name in names):
+            raise AipError("WIRE.NOT_EXPOSED", "Write is outside compatibility allowlist")
+        if type(key) is not str or not key:
+            raise AipError("WIRE.BAD_REQUEST", "A write needs the caller's idempotency key")
+        self.discover()
+        return self._post(path, {"key": key, "request": snapshot})
+
+    def apply(self, key: str, request: dict) -> dict:
+        return self._write("/apply", key, request)
+
+    def status(self, key: str, request: dict) -> dict:
+        return self._write("/status", key, request)
+
+    def enqueue(self, name: str, input: dict, key: str, delay_ms: int = 0) -> dict:
+        if type(name) is not str or name not in self._jobs:
+            raise AipError("WIRE.NOT_EXPOSED", "Job is outside compatibility allowlist")
+        if type(key) is not str or not key or type(delay_ms) is not int:
+            raise AipError("WIRE.BAD_REQUEST", "An enqueue needs the caller's idempotency key")
+        snapshot = self._input(name, input)
+        self.discover()
+        return self._post("/jobs/enqueue", {"operation": name, "input": snapshot, "key": key, "delayMs": delay_ms})
+
+    def _job(self, path: str, id: Any) -> dict:
+        if not self._jobs:
+            raise AipError("WIRE.NOT_EXPOSED", "No job is approved by the compatibility allowlist")
+        self.discover()
+        return self._post(path, {"id": id})
+
+    def job_status(self, id: Any) -> dict:
+        return self._job("/jobs/status", id)
+
+    def job_result(self, id: Any) -> dict:
+        return self._job("/jobs/result", id)
+
+    def job_cancel(self, id: Any) -> dict:
+        return self._job("/jobs/cancel", id)
+
+
+def connect_compatibility(base_url: str, token: str, contract_fingerprint: str, id_wire: str,
+                          operation_descriptors: dict, **options: Any) -> CompatibilityClient:
+    """Opt in explicitly using the local generated descriptors and the operator's version 2 manifest lists."""
+    return CompatibilityClient(base_url, token, contract_fingerprint, id_wire, operation_descriptors, **options)
 
 
 # Imported last: the stream module reads the helpers above.

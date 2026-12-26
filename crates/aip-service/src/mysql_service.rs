@@ -590,6 +590,17 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     let has_jobs = deployed["operations"].as_object().is_some_and(|ops| ops.values().any(|op| op["kind"] == "job"));
     // The server fingerprints the contract with jobs only when it serves them, which needs worker settings (it prints what it checks).
     let jobs_enabled = has_jobs && extensions.is_some();
+    // OPS-01: the manifest is pinned to the contract surface this deployment serves, and to the marker `deployment` just verified.
+    let serving = if config.workers.as_ref().is_some_and(|workers| workers.enable_writes) || jobs_enabled {
+        spike_v5_sdk::compatibility::Scope::AllExtensions
+    } else if config.workers.is_some() {
+        spike_v5_sdk::compatibility::Scope::Extensions
+    } else {
+        spike_v5_sdk::compatibility::Scope::Apply
+    };
+    let receipt = json!({"ok": true, "schema": config.schema, "factsDigest": deployment.facts_digest});
+    infrastructure.compatibility =
+        crate::build_compatibility(config.compatibility.as_ref(), &config.schema, config.wire.id_wire(), &facts, &deployed, &receipt, serving)?;
     if has_triggers && !(has_jobs && extensions.is_some()) {
         return Err(error("TRIGGER_CONFIG", "schedules·webhooks·outbox_handlers는 job을 선언한 계약과 workers 설정이 있어야 함"));
     }
