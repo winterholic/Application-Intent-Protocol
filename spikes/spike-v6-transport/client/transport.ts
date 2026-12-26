@@ -1,4 +1,4 @@
-const MANAGED_PATHS = new Set(["/rag/search", "/rag/answer", "/rag/index", "/rag/delete", "/jobs/enqueue", "/jobs/status", "/jobs/cancel", "/jobs/result", "/events/read", "/files/put", "/files/get", "/files/delete", "/objects/sign", "/objects/confirm", "/objects/multipart/start", "/objects/multipart/part", "/objects/multipart/complete", "/objects/multipart/abort", "/messages/enqueue", "/messages/claim", "/messages/ack", "/messages/nack", "/messages/dead", "/messages/redrive", "/verify/start", "/verify/confirm", "/verify/status", "/privacy/consent", "/privacy/consents", "/privacy/export", "/privacy/export/get", "/privacy/erase", "/privacy/erase/status"]);
+const MANAGED_PATHS = new Set(["/rag/search", "/rag/answer", "/rag/index", "/rag/delete", "/jobs/enqueue", "/jobs/status", "/jobs/cancel", "/jobs/signal", "/jobs/result", "/events/read", "/files/put", "/files/get", "/files/delete", "/objects/sign", "/objects/confirm", "/objects/multipart/start", "/objects/multipart/part", "/objects/multipart/complete", "/objects/multipart/abort", "/messages/enqueue", "/messages/claim", "/messages/ack", "/messages/nack", "/messages/dead", "/messages/redrive", "/verify/start", "/verify/confirm", "/verify/status", "/privacy/consent", "/privacy/consents", "/privacy/export", "/privacy/export/get", "/privacy/erase", "/privacy/erase/status"]);
 const TERMINAL_JOB_STATES = new Set(["SUCCEEDED", "FAILED", "CANCELLED"]);
 // Internal job receipt cache policy shared with the generated durable facade.
 export function isCachePreservingJobState(state: unknown, status: unknown): boolean {
@@ -737,7 +737,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     signal?.throwIfAborted();
     if (startedGeneration !== generation) throw new ScopeChanged("관리 요청 중 세션이 바뀜");
     const auth = { token, generation };
-    const jobMutation = path === "/jobs/enqueue" || path === "/jobs/cancel";
+    const jobMutation = path === "/jobs/enqueue" || path === "/jobs/cancel" || path === "/jobs/signal";
     let response;
     try {
       response = await postWithToken(path, snapshot, auth.token, {}, signal);

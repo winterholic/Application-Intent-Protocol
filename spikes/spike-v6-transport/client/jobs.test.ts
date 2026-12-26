@@ -1060,3 +1060,38 @@ test("only malformed cache-preserving job states call the extra receipt invalida
   await assert.rejects(client.enqueue("summarize", { text: "hello" }, { key: "same" }), { code: "CLIENT.PROTOCOL_ERROR" });
   assert.equal(invalidations, 0);
 });
+
+test("signal sends one scalar payload under an idempotency key and checks the receipt", async () => {
+  const calls: unknown[][] = [];
+  const client = createJobsClient(async (route, body) => {
+    calls.push([route, body]);
+    return ok({ accepted: true, replayed: calls.length > 1 });
+  }, binding);
+  const payload = { approved: true, note: "ok", count: 2, none: null };
+  const first = await client.signal(jobId, "approve", payload, { key: "sig-1" });
+  (payload as any).approved = false;
+  const again = await client.signal(jobId, "approve", { approved: true, note: "ok", count: 2, none: null }, { key: "sig-1" });
+  assert.deepEqual(calls[0], ["/jobs/signal", { id: jobId, signal: "approve", key: "sig-1", payload: { approved: true, note: "ok", count: 2, none: null } }]);
+  assert.deepEqual(first, { accepted: true, replayed: false });
+  assert.deepEqual(again, { accepted: true, replayed: true });
+  assert.ok(Object.isFrozen(first));
+});
+
+test("signal rejects a malformed id, name, key or payload before the transport and a malformed receipt after it", async () => {
+  let calls = 0;
+  const client = createJobsClient(async () => { calls++; return ok({ accepted: true }); }, binding);
+  const bad = (cause: unknown) => (error: any) => error.code === cause;
+  await assert.rejects(client.signal("nope", "approve", {}, { key: "k" }), bad("WIRE.BAD_VALUE"));
+  await assert.rejects(client.signal(jobId, "bad name", {}, { key: "k" }), bad("WIRE.BAD_VALUE"));
+  await assert.rejects(client.signal(jobId, "approve", {}, { key: "" }), bad("WIRE.BAD_VALUE"));
+  await assert.rejects(client.signal(jobId, "approve", { nested: { a: 1 } } as any, { key: "k" }), bad("WIRE.BAD_VALUE"));
+  await assert.rejects(client.signal(jobId, "approve", [] as any, { key: "k" }), bad("WIRE.BAD_VALUE"));
+  assert.equal(calls, 0);
+  await assert.rejects(client.signal(jobId, "approve", { approved: true }, { key: "k" }), bad("CLIENT.PROTOCOL_ERROR"));
+  assert.equal(calls, 1);
+});
+
+test("signal surfaces the server refusal code unchanged", async () => {
+  const client = createJobsClient(async () => ({ ok: false, code: "WIRE.NOT_FOUND" }), binding);
+  await assert.rejects(client.signal(jobId, "approve", { approved: true }, { key: "k" }), { code: "WIRE.NOT_FOUND" });
+});

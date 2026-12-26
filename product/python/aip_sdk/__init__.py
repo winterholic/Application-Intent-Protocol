@@ -1514,6 +1514,26 @@ class _Jobs:
     def cancel(self, id: str) -> dict:
         return self._lookup_run("/jobs/cancel", id)
 
+    def signal(self, id: str, signal: str, payload: dict, key: str) -> dict:
+        """Satisfy a workflow's wait step.
+
+        The server decides who may signal from the wait step's declared policy and answers WIRE.NOT_FOUND for every refusal, so a
+        caller cannot probe which runs exist. Retrying the same key and payload is safe: the reply then has ``replayed`` set.
+        """
+        if not _job_text(id) or not isinstance(signal, str) or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", signal) is None:
+            raise AipError("WIRE.BAD_VALUE", "Invalid job id or signal name")
+        if not _valid_request_key(key):
+            raise AipError("WIRE.BAD_VALUE", "Invalid signal key")
+        if type(payload) is not dict:
+            raise AipError("WIRE.BAD_VALUE", "Signal payload must be an object")
+        snapshot = json.loads(_encode_request(payload))
+        if not all(value is None or type(value) in (str, int, float, bool) for value in snapshot.values()):
+            raise AipError("WIRE.BAD_VALUE", "Signal payload must contain scalar values")
+        reply = self._client._managed("/jobs/signal", {"id": id, "signal": signal, "key": key, "payload": snapshot})
+        if reply.get("accepted") is not True or type(reply.get("replayed")) is not bool:
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid signal response", _request_id(reply), _retry(reply))
+        return {"accepted": True, "replayed": reply["replayed"]}
+
     def result(self, id: str) -> Any:
         if not _job_text(id):
             raise AipError("WIRE.BAD_VALUE", "Invalid job id")

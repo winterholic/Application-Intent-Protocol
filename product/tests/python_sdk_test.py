@@ -942,6 +942,37 @@ class PythonSdkTest(unittest.TestCase):
         self.assertEqual(enqueue[2], {"operation": "report", "input": {"text": "x"}, "key": "r1", "delayMs": 0})
         self.assertEqual(enqueue[1]["x-aip-contract"], FP)
 
+    def test_job_signal_sends_a_scalar_payload_under_a_key_and_validates_the_receipt(self):
+        job = "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d"
+        server = FakeServer()
+        server.script("/jobs/signal",
+                      {"ok": True, "accepted": True, "replayed": False, "contractFingerprint": FP},
+                      {"ok": True, "accepted": True, "replayed": True, "contractFingerprint": FP},
+                      {"ok": True, "accepted": True, "contractFingerprint": FP},
+                      {"ok": False, "code": "WIRE.NOT_FOUND", "contractFingerprint": FP})
+        client = connect("http://aip", "t1", FP, transport=server)
+        self.assertEqual(client.jobs.signal(job, "approve", {"approved": True, "note": "ok", "none": None}, key="s1"),
+                         {"accepted": True, "replayed": False})
+        self.assertEqual(client.jobs.signal(job, "approve", {"approved": True, "note": "ok", "none": None}, key="s1"),
+                         {"accepted": True, "replayed": True})
+        sent = [c for c in server.calls if c[0] == "/jobs/signal"]
+        self.assertEqual(sent[0][2], {"id": job, "signal": "approve", "key": "s1", "payload": {"approved": True, "note": "ok", "none": None}})
+        self.assertEqual(sent[0][1]["x-aip-contract"], FP)
+        with self.assertRaises(AipError) as malformed:
+            client.jobs.signal(job, "approve", {"approved": True}, key="s2")
+        self.assertEqual(malformed.exception.code, "CLIENT.PROTOCOL_ERROR")
+        with self.assertRaises(AipError) as refused:
+            client.jobs.signal(job, "approve", {"approved": True}, key="s3")
+        self.assertEqual(refused.exception.code, "WIRE.NOT_FOUND")
+        before = len(server.calls)
+        for args in ((job, "bad name", {}, "k"), ("", "approve", {}, "k"), (job, "approve", {"a": {"b": 1}}, "k"),
+                     (job, "approve", [], "k"), (job, "approve", {}, "")):
+            with self.subTest(args=args):
+                with self.assertRaises(AipError) as bad:
+                    client.jobs.signal(args[0], args[1], args[2], key=args[3])
+                self.assertEqual(bad.exception.code, "WIRE.BAD_VALUE")
+        self.assertEqual(len(server.calls), before, "a malformed signal never reaches the transport")
+
     def test_lost_enqueue_acknowledgement_requires_explicit_same_key_retry(self):
         server = FakeServer()
         server.script("/capabilities", {"ok": True, "contractFingerprint": FP, "operations": {}})

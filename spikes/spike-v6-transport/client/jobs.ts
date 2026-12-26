@@ -13,6 +13,9 @@ export type JobsBinding<O extends ExtensionContractShape<O>> = {
 export type JobStatus = "QUEUED" | "RUNNING" | "CANCEL_REQUESTED" | "SUCCEEDED" | "FAILED" | "CANCELLED";
 export type EnqueueOptions = { readonly key: string; readonly delayMs?: number };
 export type JobReceipt = DeepReadonly<{ id: string; status: JobStatus; error?: string }>;
+/** What a workflow signal returned: `replayed` is true when the same key and payload had already been accepted. */
+export type SignalReceipt = DeepReadonly<{ accepted: true; replayed: boolean }>;
+export type SignalPayload = Readonly<Record<string, string | number | boolean | null>>;
 export type JobResult<O extends ExtensionContractShape<O>, K extends keyof O> = DeepReadonly<O[K]["output"]>;
 export type EventPage = DeepReadonly<{
   events: readonly { cursor: string; payload: unknown }[];
@@ -277,6 +280,27 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     });
   }
 
+  /**
+   * Satisfies a workflow's wait step. The server decides who may signal from the wait step's declared policy and answers
+   * `WIRE.NOT_FOUND` for every refusal, so a caller cannot probe which runs exist. Retrying the same `key` and payload is safe.
+   */
+  async function signal(id: string, name: string, payload: SignalPayload, options: { readonly key: string }): Promise<SignalReceipt> {
+    if (!validJobId(id)) throw error("WIRE.BAD_VALUE", "job id 형식이 잘못되었습니다");
+    if (typeof name !== "string" || !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(name)) throw error("WIRE.BAD_VALUE", "signal 이름 형식이 잘못되었습니다");
+    const snapshot = snapshotJobValue(payload, "WIRE.BAD_VALUE");
+    if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot) ||
+        !Object.values(snapshot as Record<string, unknown>).every(v => v === null || ["string", "number", "boolean"].includes(typeof v))) {
+      throw error("WIRE.BAD_VALUE", "signal payload는 스칼라 값의 객체여야 합니다");
+    }
+    options = snapshotOptions(options);
+    if (!validRequestKey(options.key)) throw error("WIRE.BAD_VALUE", "signal key 형식이 잘못되었습니다");
+    const response = await send<Record<string, unknown>>("/jobs/signal", { id, signal: name, key: options.key, payload: snapshot });
+    if (receiptData(response, "accepted") !== true || typeof receiptData(response, "replayed") !== "boolean") {
+      throw failure("CLIENT.PROTOCOL_ERROR", "signal 응답이 잘못되었습니다", response);
+    }
+    return deepFreeze({ accepted: true as const, replayed: receiptData(response, "replayed") as boolean });
+  }
+
   async function readEvents(stream: string, options: { readonly after?: string; readonly limit?: number } = {}, signal?: AbortSignal): Promise<EventPage> {
     options = snapshotOptions(options);
     const after = options.after ?? "0";
@@ -403,6 +427,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     },
     status,
     cancel,
+    signal,
     async result<const K extends keyof O & string>(id: string, operation: K): Promise<JobResult<O, K>> {
       if (!validJobId(id)) throw error("WIRE.BAD_VALUE", "job id 형식이 잘못되었습니다");
       if (!Object.hasOwn(operations, operation)) throw error("WIRE.NOT_EXPOSED", "생성 계약에 없는 operation입니다");
