@@ -266,6 +266,7 @@ pub fn privacy_ddl(infra: &str) -> String {
            reason text, at timestamptz NOT NULL DEFAULT clock_timestamp()); \
          CREATE TABLE IF NOT EXISTS {infra}.aip_consent_events(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, actor_id bigint NOT NULL, purpose text NOT NULL, version text NOT NULL, \
            action text NOT NULL CHECK (action IN ('GIVE','WITHDRAW')), at timestamptz NOT NULL DEFAULT clock_timestamp()); \
+         CREATE TABLE IF NOT EXISTS {infra}.aip_consent_required(resource text NOT NULL, operation text NOT NULL, purpose text NOT NULL, version text, PRIMARY KEY(resource, operation)); \
          CREATE INDEX IF NOT EXISTS aip_consent_events_actor ON {infra}.aip_consent_events(actor_id, purpose, id); \
          CREATE OR REPLACE FUNCTION {infra}.aip_consent_append_only() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'aip_consent_events rows are append-only' USING ERRCODE='42501'; END $$; \
          CREATE OR REPLACE TRIGGER aip_consent_append_only BEFORE UPDATE ON {infra}.aip_consent_events FOR EACH ROW EXECUTE FUNCTION {infra}.aip_consent_append_only(); \

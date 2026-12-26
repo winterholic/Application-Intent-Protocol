@@ -294,6 +294,23 @@ pub enum PrivacyCommand {
         #[arg(long)]
         abandon: bool,
     },
+    /// Require the acting account's current consent to a purpose before a transition (or `$create`) of a resource may run.
+    /// The write transaction refuses with WIRE.CONSENT_REQUIRED otherwise. `--remove` lifts the requirement.
+    RequireConsent {
+        #[arg(long)]
+        resource: String,
+        /// A transition name, or `$create`
+        #[arg(long)]
+        operation: String,
+        /// A purpose declared in the `privacy.consent.purposes` of service.json
+        #[arg(long)]
+        purpose: String,
+        /// Accept only this consent version (default: any version that was given and not withdrawn)
+        #[arg(long)]
+        version: Option<String>,
+        #[arg(long)]
+        remove: bool,
+    },
     /// Show an erase request with the state of every target
     EraseStatus {
         #[arg(long)]

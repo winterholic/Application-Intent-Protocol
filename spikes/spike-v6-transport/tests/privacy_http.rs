@@ -994,6 +994,71 @@ async fn live_erase_removes_the_accounts_objects_from_minio_and_waits_for_upload
     f.server.shutdown().await.unwrap();
 }
 
+/// An operator can require an account's current consent to a purpose before a transition runs. The write transaction reads the consent
+/// log, so a withdrawal takes effect on the next write, another account's consent is no substitute, a version requirement is exact, and
+/// lifting the requirement restores the unchanged behaviour. A refused request changes nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_operator_declared_consent_requirement_gates_the_write_on_the_accounts_current_consent() {
+    let f = fixture_with(Setup::default()).await;
+    let (addr, fp) = (f.addr, f.fp.clone());
+    let tables = spike_v3_write::consent_gate::ConsentTables {
+        required: format!("{}.aip_consent_required", f.infra),
+        events: format!("{}.aip_consent_events", f.infra),
+    };
+    let require = |version: Option<&'static str>, remove: bool| {
+        let (db, tables) = (&f.db, &tables);
+        async move { spike_v3_write::consent_gate::require(db, tables, "Order", "pay", "marketing", version, remove).await.unwrap() }
+    };
+    let consent = |who: &'static str, version: &'static str, action: &'static str| {
+        let fp = fp.clone();
+        async move { post_as(addr, who, "/privacy/consent", &fp, json!({"purpose":"marketing","version":version,"action":action}), &[]).await }
+    };
+    let pay = |who: &'static str, key: &'static str, id: i64| {
+        let fp = fp.clone();
+        async move { post_as(addr, who, "/apply", &fp, json!({"key":key,"request":{"apply":"Order.pay","target":{"ids":[id]}}}), &[]).await }
+    };
+    let paid = |id: i64| {
+        let sql = format!("SELECT paid FROM {}.\"order\" WHERE id={id}", f.schema);
+        let db = &f.db;
+        async move { db.query_one(&sql, &[]).await.unwrap().get::<_, bool>(0) }
+    };
+
+    // Nothing declared: unchanged behaviour.
+    assert_eq!(pay("owner", "free", 11).await["changed"], json!([11]));
+
+    require(None, false).await;
+    let refused = pay("other", "other-no-consent", 21).await;
+    assert_eq!((refused["code"].as_str(), refused["ok"].clone()), (Some("WIRE.CONSENT_REQUIRED"), json!(false)), "{refused}");
+    assert!(!paid(21).await, "a refused write changed nothing");
+    // The consent of another account is no substitute.
+    consent("owner", "v1", "give").await;
+    assert_eq!(pay("other", "other-still-none", 21).await["code"], "WIRE.CONSENT_REQUIRED");
+    // An account with its own consent passes; an operation the requirement does not name is unaffected.
+    consent("other", "v1", "give").await;
+    assert_eq!(pay("other", "other-consented", 21).await["changed"], json!([21]));
+
+    // Withdrawal is seen by the next write.
+    consent("other", "v1", "withdraw").await;
+    assert_eq!(pay("other", "other-withdrawn", 22).await["code"], "WIRE.CONSENT_REQUIRED");
+    assert!(!paid(22).await);
+    consent("other", "v1", "give").await;
+    assert_eq!(pay("other", "other-regiven", 22).await["changed"], json!([22]));
+
+    // An exact version: v1 given, v2 required.
+    require(Some("v2"), false).await;
+    assert_eq!(pay("other", "v1-only", 31).await["code"], "WIRE.CONSENT_REQUIRED");
+    consent("other", "v2", "give").await;
+    // (the third account is not the principal `other`; its row 31 belongs to actor 3, so the transition's own policy still decides)
+    let policy = pay("other", "v2-given", 31).await;
+    assert_ne!(policy["code"], "WIRE.CONSENT_REQUIRED", "consent is satisfied, so the transition's own policy answers: {policy}");
+    assert!(!paid(31).await);
+
+    // Lifted: the account that never consented writes again.
+    require(None, true).await;
+    assert_eq!(pay("third", "lifted", 31).await["changed"], json!([31]));
+    f.server.shutdown().await.unwrap();
+}
+
 /// A server configured for `privacy` refuses to start when the database was never prepared, or was prepared by a build that has no erase
 /// functions, and says what to run. It never starts half-working with routes that would fail on the first request.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

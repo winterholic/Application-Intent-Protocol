@@ -461,6 +461,8 @@ pub(crate) async fn listen_with_fingerprint(
         .await
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "stream journal installation timed out"))??;
     }
+    // A server without privacy must not inherit the consent requirements of an earlier server in the same process.
+    spike_v3_write::consent_gate::set_consent_tables(None).map_err(io::Error::other)?;
     if let (Some(_), Some(deployment)) = (&runtime.infrastructure.privacy, &runtime.deployment) {
         let infra = aip_execution::infrastructure_schema(&deployment.schema).map_err(|_| io::Error::other("invalid deployment schema"))?;
         let pool = runtime.db_pool.as_ref().expect("pool initialized");
@@ -468,8 +470,8 @@ pub(crate) async fn listen_with_fingerprint(
             let db = pool.acquire().await.map_err(|_| io::Error::other("privacy database unavailable"))?;
             let present: bool = db
                 .query_one(
-                    "SELECT to_regclass($1) IS NOT NULL AND to_regclass($2) IS NOT NULL",
-                    &[&format!("{infra}.aip_verification_challenges"), &format!("{infra}.aip_erase_targets")],
+                    "SELECT to_regclass($1) IS NOT NULL AND to_regclass($2) IS NOT NULL AND to_regclass($3) IS NOT NULL",
+                    &[&format!("{infra}.aip_verification_challenges"), &format!("{infra}.aip_erase_targets"), &format!("{infra}.aip_consent_required")],
                 )
                 .await
                 .map_err(io::Error::other)?
@@ -487,6 +489,11 @@ pub(crate) async fn listen_with_fingerprint(
                 "privacy is configured but its tables are missing; run `aip service privacy enable`",
             ));
         }
+        spike_v3_write::consent_gate::set_consent_tables(Some(spike_v3_write::consent_gate::ConsentTables {
+            required: format!("{infra}.aip_consent_required"),
+            events: format!("{infra}.aip_consent_events"),
+        }))
+        .map_err(io::Error::other)?;
     }
     let listener = TcpListener::bind(address).await?;
     let address = listener.local_addr()?;

@@ -453,6 +453,13 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 - 원인: The filter (field and operator) is not in the allow list of the exposure.
 - 수정: Use a filter from the contract, or add it to `filter` in the definition.
 
+### `WIRE.CONSENT_REQUIRED`
+
+`class` authorization, `retry` never
+
+- 원인: The operator requires the account's current consent to a purpose for this operation, and the account has not given it (or has withdrawn it, or gave another version).
+- 수정: Record the consent through `/privacy/consent`, then repeat the request. A delegated request or a service principal can never satisfy it.
+
 ### `WIRE.FORBIDDEN`
 
 `class` authorization, `retry` never

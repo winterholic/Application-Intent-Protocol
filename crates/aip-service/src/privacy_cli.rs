@@ -50,6 +50,39 @@ pub(crate) async fn run(config: Config, command: PrivacyCommand) -> Result<Value
             let changed = privacy::resolve_delivery(&db, &infra, id, !abandon).await.map_err(failed)?;
             Ok(json!({"ok":true,"id":id,"changed":changed}))
         }
+        PrivacyCommand::RequireConsent { resource, operation, purpose, version, remove } => {
+            let bad = |m: &str| error("BAD_CONSENT_REQUIREMENT", m);
+            if !remove {
+                let consent =
+                    config.privacy.as_ref().and_then(|p| p.consent.as_ref()).ok_or_else(|| bad("service.json에 privacy.consent 설정이 없음"))?;
+                let declared = consent.purposes.get(&purpose).ok_or_else(|| bad("privacy.consent.purposes에 없는 purpose"))?;
+                if version.as_ref().is_some_and(|v| !declared.versions.contains(v)) {
+                    return Err(bad("purpose에 선언되지 않은 version"));
+                }
+                let facts: Value = db
+                    .query_one(&format!("SELECT facts FROM {}.aip_migrate_meta WHERE singleton", config.schema), &[])
+                    .await
+                    .map_err(|_| error("PRIVACY_FAILED", "배포 facts 읽기 실패"))?
+                    .get(0);
+                let resource_facts = &facts["resources"][resource.as_str()];
+                let known = if operation == spike_v3_write::delegation::CREATE_OPERATION {
+                    !resource_facts["exposeCreate"].is_null()
+                } else {
+                    !resource_facts["transitions"][operation.as_str()].is_null()
+                };
+                if !known {
+                    return Err(bad("배포된 정의에 없는 resource 또는 operation"));
+                }
+            }
+            let tables = spike_v3_write::consent_gate::ConsentTables {
+                required: format!("{infra}.aip_consent_required"),
+                events: format!("{infra}.aip_consent_events"),
+            };
+            let changed = spike_v3_write::consent_gate::require(&db, &tables, &resource, &operation, &purpose, version.as_deref(), remove)
+                .await
+                .map_err(|e| bad(&e))?;
+            Ok(json!({"ok":true,"resource":resource,"operation":operation,"purpose":purpose,"version":version,"required":!remove,"changed":changed}))
+        }
         PrivacyCommand::EraseStatus { request } => {
             privacy::erase_status(&*db, &infra, request).await.map(|r| json!({"ok":true,"request":r})).map_err(|c| error("ERASE_STATUS_FAILED", c))
         }

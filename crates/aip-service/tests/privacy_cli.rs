@@ -74,4 +74,56 @@ async fn operator_installs_privacy_and_manages_account_states() {
     assert_eq!(events, 3, "every accepted transition is recorded with its reason");
     let unknown = run(PrivacyCommand::EraseStatus { request: 999 }).await.unwrap_err();
     assert_eq!(unknown["code"], "ERASE_STATUS_FAILED", "{unknown}");
+    // A consent requirement is checked against the configuration and the deployed definition, and stored for the write path.
+    let require = |resource: &str, operation: &str, purpose: &str, version: Option<&str>, remove: bool| {
+        run(PrivacyCommand::RequireConsent {
+            resource: resource.into(),
+            operation: operation.into(),
+            purpose: purpose.into(),
+            version: version.map(String::from),
+            remove,
+        })
+    };
+    let no_config = require("Order", "pay", "marketing", None, false).await.unwrap_err();
+    assert_eq!(no_config["code"], "BAD_CONSENT_REQUIREMENT", "no privacy.consent in service.json: {no_config}");
+    std::fs::write(
+        &config,
+        json!({"schema":schema,"database_url_env":DB_ENV,"auth":{"issuer":"test","audience":"aip","jwks":{"kind":"file","path":"jwks.json"}},
+               "privacy":{"consent":{"purposes":{"marketing":{"versions":["v1","v2"]}}}}})
+        .to_string(),
+    )
+    .unwrap();
+    db.batch_execute(&format!(
+        "CREATE TABLE {schema}.aip_migrate_meta(singleton boolean PRIMARY KEY DEFAULT true, facts jsonb NOT NULL); INSERT INTO {schema}.aip_migrate_meta(facts) VALUES('{}')",
+        json!({"resources":{"Order":{"fields":{"id":{"ty":"Id"}},"transitions":{"pay":{}},"exposeCreate":null}}})
+    ))
+    .await
+    .unwrap();
+    for (resource, operation, purpose, version) in [
+        ("Order", "pay", "newsletter", None),
+        ("Order", "pay", "marketing", Some("v9")),
+        ("Order", "nope", "marketing", None),
+        ("Nothing", "pay", "marketing", None),
+        ("Order", "$create", "marketing", None),
+        ("Order", "pay; DROP", "marketing", None),
+    ] {
+        let refused = require(resource, operation, purpose, version, false).await.unwrap_err();
+        assert_eq!(refused["code"], "BAD_CONSENT_REQUIREMENT", "{resource}.{operation} {purpose} {version:?}: {refused}");
+    }
+    let set = require("Order", "pay", "marketing", Some("v2"), false).await.unwrap();
+    assert_eq!((set["required"].clone(), set["changed"].clone()), (json!(true), json!(true)), "{set}");
+    let stored: Vec<String> = db
+        .query(&format!("SELECT resource||'.'||operation||':'||purpose||':'||coalesce(version,'') FROM {infra}.aip_consent_required"), &[])
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    assert_eq!(stored, vec!["Order.pay:marketing:v2"]);
+    require("Order", "pay", "marketing", None, false).await.unwrap();
+    let n: i64 = db.query_one(&format!("SELECT count(*) FROM {infra}.aip_consent_required WHERE version IS NULL"), &[]).await.unwrap().get(0);
+    assert_eq!(n, 1, "a second declaration replaces the first");
+    assert_eq!(require("Order", "pay", "marketing", None, true).await.unwrap()["changed"], json!(true));
+    let n: i64 = db.query_one(&format!("SELECT count(*) FROM {infra}.aip_consent_required"), &[]).await.unwrap().get(0);
+    assert_eq!(n, 0);
 }

@@ -8,6 +8,7 @@ use std::time::Duration;
 use tokio_postgres::{types::ToSql, Client, Transaction};
 
 pub mod conflict;
+pub mod consent_gate;
 pub mod delegation;
 mod sealed;
 
@@ -1566,6 +1567,7 @@ async fn create_row_with_conflict(
 ) -> Result<CreateAttempt, Reject> {
     delegation::gate(tx, knobs.delegation.as_ref(), target, delegation::CREATE_OPERATION).await?;
     delegation::require_owned_values(tx, knobs.delegation.as_ref(), target, values).await?;
+    consent_gate::gate(tx, caller.actor_id, knobs.delegation.is_some(), target, delegation::CREATE_OPERATION).await?;
     let ec = &facts["resources"][target]["exposeCreate"];
     let mut cx = Ctx::new(facts, caller.actor_id, &caller.now);
     cx.lock_reads = !knobs.skip_policy_lock;
@@ -2236,6 +2238,7 @@ async fn execute_prepared_apply(
     let PreparedApply { res, tr, ex, input, target_access_allow } = prepared;
     let (res, tr) = (*res, *tr);
     delegation::gate(tx, knobs.delegation.as_ref(), res, tr).await?;
+    consent_gate::gate(tx, caller.actor_id, knobs.delegation.is_some(), res, tr).await?;
     if let (Some(_), TargetSpec::Ids(ids)) = (&knobs.delegation, target) {
         // Before the judgement, so a delegated request learns nothing about another person's row (not even its state) from an error.
         let named: Vec<String> = ids.iter().map(ToString::to_string).collect();
