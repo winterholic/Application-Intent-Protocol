@@ -74,6 +74,12 @@ fn scan_source_literals(layer: &str, name: &str, text: &str, found: &mut BTreeSe
                 r#"["WIRE.EFFECT_UNKNOWN", "WIRE.COMMIT_UNKNOWN", "WIRE.ADAPTER_UNAVAILABLE", "WIRE.OUTPUT_INVALID", "WIRE.FUTURE_ERROR"]"#,
                 r#"["WIRE.EFFECT_UNKNOWN", "WIRE.COMMIT_UNKNOWN", "WIRE.ADAPTER_UNAVAILABLE", "WIRE.OUTPUT_INVALID", "future_error"]"#,
             ),
+        // Account, consent and delivery states of the privacy tables are stored data, not error codes.
+        ("spike-v6-transport", "privacy.rs") => {
+            ["ACTIVE", "CLOSED", "DONE", "GIVE", "REFUSED", "RETAINED", "SENT", "SUSPENDED", "UNKNOWN", "WITHDRAW"]
+                .iter()
+                .fold(text.to_owned(), |t, state| t.replace(&format!("\"{state}\""), &format!("\"{}\"", state.to_lowercase())))
+        }
         _ => text.to_owned(),
     };
     scan_literals(&text, found, bare);

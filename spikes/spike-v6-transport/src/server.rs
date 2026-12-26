@@ -432,6 +432,31 @@ pub(crate) async fn listen_with_fingerprint(
         .await
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "stream journal installation timed out"))??;
     }
+    if let (Some(_), Some(deployment)) = (&runtime.infrastructure.privacy, &runtime.deployment) {
+        let infra = aip_execution::infrastructure_schema(&deployment.schema).map_err(|_| io::Error::other("invalid deployment schema"))?;
+        let pool = runtime.db_pool.as_ref().expect("pool initialized");
+        let present = tokio::time::timeout(DB_PREFLIGHT_TIMEOUT, async {
+            let db = pool.acquire().await.map_err(|_| io::Error::other("privacy database unavailable"))?;
+            let present: bool = db
+                .query_one(
+                    "SELECT to_regclass($1) IS NOT NULL AND to_regclass($2) IS NOT NULL",
+                    &[&format!("{infra}.aip_verification_challenges"), &format!("{infra}.aip_erase_targets")],
+                )
+                .await
+                .map_err(io::Error::other)?
+                .get(0);
+            db.release().await.map_err(|_| io::Error::other("privacy connection reset failed"))?;
+            Ok::<bool, io::Error>(present)
+        })
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "privacy check timed out"))??;
+        if !present {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "privacy is configured but its tables are missing; run `aip service privacy enable`",
+            ));
+        }
+    }
     let listener = TcpListener::bind(address).await?;
     let address = listener.local_addr()?;
     let facts = Arc::new(facts);
@@ -447,6 +472,9 @@ pub(crate) async fn listen_with_fingerprint(
         }
         if crate::durable::enabled(&facts) && runtime.authenticator.is_some() && runtime.deployment.is_some() {
             background.spawn(crate::durable::supervisor(runtime.clone(), facts.clone(), wire));
+        }
+        if runtime.infrastructure.privacy.is_some() && runtime.deployment.is_some() {
+            background.spawn(crate::privacy::supervise(runtime.clone()));
         }
         if matches!(
             runtime.infrastructure.objects,

@@ -371,6 +371,23 @@ fn metrics_token(name: &str, lookup: &impl Fn(&str) -> Option<String>) -> Result
     }
 }
 
+fn privacy_runtime(
+    config: &spike_v6_transport::privacy::PrivacyConfig,
+    lookup: &impl Fn(&str) -> Option<String>,
+) -> Result<std::sync::Arc<spike_v6_transport::privacy::PrivacyRuntime>, Value> {
+    config.validate().map_err(|e| super::error("BAD_CONFIG", &format!("privacy 설정 오류: {e}")))?;
+    let delivery_secret = match config.verification.as_ref().and_then(|v| v.delivery.as_ref()) {
+        Some(delivery) => {
+            let value = lookup(&delivery.secret_env)
+                .filter(|v| v.len() >= 16 && v.len() <= 256)
+                .ok_or_else(|| super::error("PRIVACY_CONFIG", "verification.delivery.secret_env가 가리키는 환경 변수가 없거나 16~256자가 아님"))?;
+            Some(value.into_bytes())
+        }
+        None => None,
+    };
+    Ok(std::sync::Arc::new(spike_v6_transport::privacy::PrivacyRuntime { config: config.clone(), delivery_secret }))
+}
+
 fn credential(name: &str, lookup: &impl Fn(&str) -> Option<String>) -> Result<String, Value> {
     if !super::valid_env_name(name) {
         return Err(configuration_error());
@@ -542,6 +559,7 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
         mongo: None,
         redis: None,
         streams: Default::default(),
+        privacy: config.privacy.as_ref().map(|p| privacy_runtime(p, lookup)).transpose()?,
         retention: spike_v6_transport::infrastructure::Retention {
             outbox_dispatched_days: config.retention.outbox_dispatched_days,
             outbox_unhandled_days: config.retention.outbox_unhandled_days,

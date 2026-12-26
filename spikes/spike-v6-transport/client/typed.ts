@@ -3,6 +3,7 @@ import { createJobsClient } from "./jobs.ts";
 import type { ReadWebSocketOptions } from "./query-websocket.ts";
 import { createInfrastructureClient } from "./infrastructure.ts";
 import { createRagClient } from "./rag.ts";
+import { createPrivacyClient } from "./privacy.ts";
 import { encodeRequestJson, freezeDataTree, snapshotJsonValue } from "./json-validation.ts";
 import type { ContractBinding, ContractShape, Root, SelectItem, CheckSel, FilterItem, SortItem, Row, DeepReadonly, ApplyBinding, ApplyContractShape, ApplyRequest, ApplyResult, PendingResult, IdWireKind, WriteBinding, CreateContractShape, ComposeContractShape, BundleRequest, BundleBuilder, BundleResult, ComposeRequest, ComposeResult, UpsertRoot, UpsertRequest, UpsertResult, PendingWrite, ExtensionContractShape, ExtensionDescriptors, OperationDescriptors, StreamOperationNames, ScalarDescriptor, ReadDescriptors, WriteExtensionDescriptors, WriteExtensionResult, OffsetOpt, CursorOpt, ReportRoot, ReportRow, ReportOptions, WindowRoot, WindowName, WindowField, WindowOptions, WindowRow, FilterOpt } from "../../spike-v5-sdk/sdk/generic.ts";
 
@@ -513,6 +514,7 @@ export function connectTypedExtensions<C extends ContractShape<C>, A extends App
     ...client,
     ...createInfrastructureClient((route, body) => raw.callManaged(route, body), fingerprint),
     rag: createRagClient((route, body) => raw.callManaged(route, body), fingerprint),
+    privacy: createPrivacyClient((route, body) => raw.callManaged(route, body), fingerprint),
     ...(managedApi ?? {}),
     async extension<const K extends keyof E & string>(name: K, input: E[K]["input"]): Promise<DeepReadonly<E[K]["output"]>> {
       if (!Object.hasOwn(descriptors, name)) throw Object.assign(new Error("생성 계약에 없는 확장"), { code: "WIRE.NOT_EXPOSED" });

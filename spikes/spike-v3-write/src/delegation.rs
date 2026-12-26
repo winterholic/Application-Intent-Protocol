@@ -296,6 +296,8 @@ pub fn audit_migration_ddl(infra: &str) -> String {
     format!(
         "ALTER TABLE {infra}.aip_audit ADD COLUMN IF NOT EXISTS subject_id text; \
          ALTER TABLE {infra}.aip_audit ADD COLUMN IF NOT EXISTS delegation_id bigint; \
+         ALTER TABLE {infra}.aip_audit ADD COLUMN IF NOT EXISTS redacted_at timestamptz; \
+         ALTER TABLE {infra}.aip_audit ADD COLUMN IF NOT EXISTS redaction_request bigint; \
          CREATE INDEX IF NOT EXISTS aip_audit_subject ON {infra}.aip_audit(subject_id, id) WHERE subject_id IS NOT NULL"
     )
 }

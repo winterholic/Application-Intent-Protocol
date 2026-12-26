@@ -201,6 +201,8 @@ pub struct Infrastructure {
     pub mongo: Option<Arc<dyn spike_v4_worker::MongoCapability>>,
     pub redis: Option<Arc<dyn spike_v4_worker::RedisCapability>>,
     pub retention: Retention,
+    /// Identity verification, consent, export and erase (SEC-13, SEC-14). The routes exist only when this is set.
+    pub privacy: Option<Arc<crate::privacy::PrivacyRuntime>>,
     /// `operation stream` delivery: revocation re-check cadence, keepalive and the slow-reader bound.
     pub streams: crate::stream_transport::StreamOptions,
 }
@@ -237,6 +239,7 @@ impl Default for Infrastructure {
             mongo: None,
             redis: None,
             retention: Retention::default(),
+            privacy: None,
             streams: Default::default(),
         }
     }

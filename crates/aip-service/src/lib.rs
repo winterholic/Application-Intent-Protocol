@@ -4,6 +4,7 @@ mod delegation;
 mod diagnostics;
 pub mod encryption_runtime;
 mod infrastructure;
+mod privacy_cli;
 mod rag;
 mod triggers;
 use clap::{Subcommand, ValueEnum};
@@ -259,6 +260,52 @@ pub enum Command {
         #[command(subcommand)]
         command: Delegation,
     },
+    /// Operator-only administration of identity verification, account lifecycle, consent data and erase requests (SEC-13, SEC-14)
+    Privacy {
+        #[arg(long)]
+        config: PathBuf,
+        #[command(subcommand)]
+        command: PrivacyCommand,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum PrivacyCommand {
+    /// Install the privacy tables and the audit redaction columns (migration role). A server configured with `privacy` refuses to start without them.
+    Enable,
+    /// Set an account state: PENDING, ACTIVE, SUSPENDED or CLOSED (SUSPENDED and CLOSED disable the actor's principals and end live sessions)
+    AccountState {
+        #[arg(long)]
+        actor: i64,
+        #[arg(long)]
+        state: String,
+        #[arg(long)]
+        reason: String,
+    },
+    /// List verification deliveries (never shows codes or destinations)
+    Deliveries {
+        #[arg(long, default_value_t = 50)]
+        limit: i64,
+    },
+    /// Resolve a delivery whose outcome is unknown: requeue it (the gateway deduplicates on the message id) or abandon it
+    ResolveDelivery {
+        #[arg(long)]
+        id: i64,
+        #[arg(long)]
+        abandon: bool,
+    },
+    /// Show an erase request with the state of every target
+    EraseStatus {
+        #[arg(long)]
+        request: i64,
+    },
+    /// Run the erase targets that are not DONE again
+    EraseRetry {
+        #[arg(long)]
+        request: i64,
+    },
+    /// Remove expired challenges and exports now
+    Purge,
 }
 
 #[derive(Subcommand)]
@@ -590,6 +637,9 @@ pub struct Config {
     /// How long history that nothing else removes is kept (outbox rows, events). See `RetentionConfig`.
     #[serde(default)]
     pub retention: infrastructure::RetentionConfig,
+    /// Identity verification, consent, export and erase routes (PostgreSQL only). See `spike_v6_transport::privacy::PrivacyConfig`.
+    #[serde(default)]
+    pub privacy: Option<spike_v6_transport::privacy::PrivacyConfig>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2083,6 +2133,7 @@ pub async fn run(command: Command) -> Result<Value, Value> {
         Command::Jobs { config, command } => jobs(configuration(&config)?, command).await,
         Command::Audit { config, command } => audit(configuration(&config)?, command).await,
         Command::Delegation { config, command } => delegation::run(configuration(&config)?, command).await,
+        Command::Privacy { config, command } => privacy_cli::run(configuration(&config)?, command).await,
     }
 }
 
@@ -2929,6 +2980,12 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
         ));
     }
     let adapter = resolve_database_adapter(&config)?;
+    if config.privacy.is_some() && adapter != "postgres" {
+        return Err(error("PRIVACY_UNSUPPORTED", "privacy(본인 확인·동의·export·erase)는 PostgreSQL 배포에서만 지원함"));
+    }
+    if let Some(privacy) = &config.privacy {
+        privacy.validate().map_err(|e| error("BAD_CONFIG", &format!("privacy 설정 오류: {e}")))?;
+    }
     if adapter == "mysql" || adapter == "mariadb" {
         return Err(error(
             "DB_ADAPTER_UNSUPPORTED",

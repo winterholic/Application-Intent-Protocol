@@ -28,6 +28,7 @@ mod object_transport;
 mod operation;
 pub mod otlp;
 pub mod pool;
+pub mod privacy;
 pub mod rag_transport;
 pub mod realtime;
 mod relational;
@@ -1742,6 +1743,7 @@ async fn serve_request(
     let object_path = path.starts_with("/objects/");
     let messages_path = path.starts_with("/messages/");
     let credential_path = runtime.infrastructure.credential_auth.is_some() && credential_auth::is_route(&path);
+    let privacy_path = runtime.infrastructure.privacy.is_some() && privacy::is_route(&path);
     if ![
         "/session",
         "/read",
@@ -1773,6 +1775,7 @@ async fn serve_request(
         && !object_path
         && !messages_path
         && !credential_path
+        && !privacy_path
     {
         return reply(&mut w, &err("WIRE.NOT_FOUND", "알 수 없는 경로")).await;
     }
@@ -2102,6 +2105,7 @@ async fn serve_request(
         || rag_path
         || path == "/events/read"
         || messages_path
+        || privacy_path
         || sse
         || websocket;
     if managed {
@@ -2110,6 +2114,54 @@ async fn serve_request(
         }
         if !sse && !websocket && (expected_contract.is_none() || expected_contract.as_deref() != contract_fingerprint.as_deref()) {
             return reply(&mut w, &err("WIRE.CONTRACT_MISMATCH", "관리 실행 계약 지문 필요")).await;
+        }
+    }
+    if privacy_path {
+        // These routes act only on the signed-in account; a delegation is never honored here (and never silently dropped).
+        if on_behalf_of.is_some() {
+            return reply(&mut w, &err("WIRE.FORBIDDEN", "위임 권한 없음")).await;
+        }
+        let (Some(session), Some(privacy_runtime)) = (session.as_ref(), runtime.infrastructure.privacy.as_ref()) else {
+            return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "제품 principal 세션이 필요함")).await;
+        };
+        let owner = match tokio::time::timeout_at(deadline, durable::validate_principal(&runtime, &facts, wire, session)).await {
+            Ok(Ok(owner)) => owner,
+            Ok(Err("WIRE.UNAUTHENTICATED" | "WIRE.TOKEN_EXPIRED")) => {
+                return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "제품 principal 검증 실패")).await
+            }
+            Ok(Err(_)) | Err(_) => return reply(&mut w, &err("WIRE.DB_UNAVAILABLE", "제품 principal 검증 실패")).await,
+        };
+        let (Some(pool), Some(deployment)) = (runtime.db_pool.as_ref(), runtime.deployment.as_ref()) else {
+            return reply(&mut w, &err("WIRE.NOT_AVAILABLE", "배포 schema가 필요함")).await;
+        };
+        let Ok(infra) = aip_execution::infrastructure_schema(&deployment.schema) else {
+            return reply(&mut w, &err("WIRE.INTERNAL", "infra schema 오류")).await;
+        };
+        let mut db = match pool.acquire_until(deadline).await {
+            Ok(db) => db,
+            Err(_) => return reply(&mut w, &err("WIRE.DB_UNAVAILABLE", "DB 연결 기한 초과")).await,
+        };
+        let handler = privacy::Handler {
+            runtime: privacy_runtime,
+            schema: &deployment.schema,
+            infra: &infra,
+            facts: &facts,
+            wire,
+            actor_id: session.actor_id,
+            owner: &owner,
+        };
+        match tokio::time::timeout_at(deadline, handler.handle(&mut db, &path, &body)).await {
+            Ok(mut result) => {
+                if let Some(fingerprint) = contract_fingerprint.as_ref().filter(|_| result["ok"] == true) {
+                    result["contractFingerprint"] = json!(&**fingerprint);
+                }
+                let _ = db.release().await;
+                return reply(&mut w, &result.to_string()).await;
+            }
+            Err(_) => {
+                std::mem::drop(db);
+                return reply(&mut w, &json!({"ok":false,"code":"WIRE.REQUEST_TIMEOUT"}).to_string()).await;
+            }
         }
     }
     if rag_path {

@@ -1,0 +1,69 @@
+//! `aip service privacy`: operator administration of SEC-13 / SEC-14 state. Runs with the migration role.
+use crate::diagnostics::error;
+use crate::{Config, PrivacyCommand, migrate_database_url};
+use serde_json::{Value, json};
+use spike_v6_transport::privacy;
+use std::time::Duration;
+
+pub(crate) async fn run(config: Config, command: PrivacyCommand) -> Result<Value, Value> {
+    let infra = aip_execution::infrastructure_schema(&config.schema).map_err(|_| error("PRIVACY_FAILED", "schema 이름 오류"))?;
+    let mut db = tokio::time::timeout(Duration::from_secs(5), spike_v2_read::connect_owned_with_url(&migrate_database_url(&config)?))
+        .await
+        .map_err(|_| error("DB_CONNECT", "DB 연결 기한 초과"))?
+        .map_err(|_| error("DB_CONNECT", "DB 연결 실패"))?;
+    let failed = |e: String| error("PRIVACY_FAILED", &e);
+    if let PrivacyCommand::Enable = command {
+        let audit: bool = db
+            .query_one("SELECT to_regclass($1) IS NOT NULL", &[&format!("{infra}.aip_audit")])
+            .await
+            .map_err(|_| error("PRIVACY_FAILED", "감사 테이블 확인 실패"))?
+            .get(0);
+        if !audit {
+            return Err(error("PRIVACY_UNAVAILABLE", "감사 테이블이 없음: aip service provision 또는 서버 시작이 먼저 필요함"));
+        }
+        db.batch_execute(&privacy::privacy_ddl(&infra))
+            .await
+            .map_err(|_| error("PRIVACY_FAILED", "privacy 테이블 생성 실패(migration 역할의 CREATE 권한 확인)"))?;
+        return Ok(json!({"ok":true,"infrastructureSchema":infra}));
+    }
+    let present: bool = db
+        .query_one("SELECT to_regclass($1) IS NOT NULL", &[&format!("{infra}.aip_erase_targets")])
+        .await
+        .map_err(|_| error("PRIVACY_FAILED", "privacy 테이블 확인 실패"))?
+        .get(0);
+    if !present {
+        return Err(error("PRIVACY_UNAVAILABLE", "privacy가 켜지지 않음: aip service privacy enable을 먼저 실행"));
+    }
+    match command {
+        PrivacyCommand::Enable => unreachable!("handled above"),
+        PrivacyCommand::AccountState { actor, state, reason } => {
+            privacy::set_account_state(&mut db, &config.schema, &infra, actor, &state, &reason).await.map_err(|e| error("BAD_ACCOUNT_STATE", &e))
+        }
+        PrivacyCommand::Deliveries { limit } => {
+            Ok(json!({"ok":true,"deliveries":privacy::list_deliveries(&db, &infra, limit).await.map_err(failed)?}))
+        }
+        PrivacyCommand::ResolveDelivery { id, abandon } => {
+            let changed = privacy::resolve_delivery(&db, &infra, id, !abandon).await.map_err(failed)?;
+            Ok(json!({"ok":true,"id":id,"changed":changed}))
+        }
+        PrivacyCommand::EraseStatus { request } => {
+            privacy::erase_status(&*db, &infra, request).await.map(|r| json!({"ok":true,"request":r})).map_err(|c| error("ERASE_STATUS_FAILED", c))
+        }
+        PrivacyCommand::EraseRetry { request } => {
+            let privacy_config = config.privacy.as_ref().ok_or_else(|| error("PRIVACY_UNAVAILABLE", "service.json에 privacy 설정이 없음"))?;
+            spike_v2_read::sqlgen::try_set_schema(&config.schema).map_err(|_| error("PRIVACY_FAILED", "schema 이름 오류"))?;
+            let facts: Value = db
+                .query_one(&format!("SELECT facts FROM {}.aip_migrate_meta WHERE singleton", config.schema), &[])
+                .await
+                .map_err(|_| error("PRIVACY_FAILED", "배포 facts 읽기 실패"))?
+                .get(0);
+            let ctx = privacy::EraseContext { schema: &config.schema, infra: &infra, facts: &facts, config: privacy_config };
+            let status = privacy::run_erase(&mut db, &ctx, request).await.map_err(|c| error("ERASE_STATUS_FAILED", c))?;
+            Ok(json!({"ok": true, "complete": status["state"] == "DONE", "request": status}))
+        }
+        PrivacyCommand::Purge => {
+            privacy::purge(&db, &infra).await.map_err(|c| error("PRIVACY_FAILED", c))?;
+            Ok(json!({"ok":true}))
+        }
+    }
+}

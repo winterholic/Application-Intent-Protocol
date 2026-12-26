@@ -202,6 +202,34 @@ aip service audit --config service.json list --subject 42
 
 audience는 `apply`(전이·create·묶음·compose), `read`(operation `$read`), `extension`(확장 호출과 확장이 하는 각 전이), `job`(resource `$job`, operation은 job 이름)이다. 요청은 `x-aip-on-behalf-of: <subject>` 헤더로 대상을 밝힌다(TypeScript `onBehalfOf(subject, fetch)`, Python `Client(..., on_behalf_of=subject)`). 헤더가 있는 요청이 실패하는 이유는 모두 같은 `WIRE.FORBIDDEN`이라 대상 존재 여부를 오류 차이로 알아낼 수 없다. 유효 기간은 최대 30일이다. 해제는 grant 행을 쥔 transaction이 끝난 뒤 다음 transaction부터 적용되고, 큐에 있는 job은 lease마다 그리고 효과마다 같은 grant를 다시 확인해 해제·만료 시 효과 없이 실패한다. 브라우저 origin에는 이 헤더를 허용하지 않는다(CORS). 한계: 대상은 행 소유자와 대조하지 않고 감사 귀속과 기한에만 쓰이며, MySQL 어댑터는 위임을 지원하지 않아 헤더를 `WIRE.FORBIDDEN`으로 거절한다. 설계와 위협 모델은 `plan-docs/decisions/SEC-07-delegated-access-2026-12-26-claude.md`다.
 
+#### 본인 확인·동의·export·erase(SEC-13, SEC-14)
+
+PostgreSQL 전용이다. `service.json`의 `privacy`에 쓰는 기능만 켜진다. 설정이 없으면 이 route는 없는 경로다. MySQL 배포에서 설정하면 서버가 `PRIVACY_UNSUPPORTED`로 시작을 거부한다. 이 기능은 응용이 자기 정책을 구현하는 메커니즘이며 법적 준수를 주장하지 않는다.
+
+```json
+{"privacy":{
+  "verification":{"purposes":{"contact_email":{"ttl_secs":600,"max_attempts":5,"resend_floor_secs":60,"code_digits":6}},
+                   "delivery":{"url":"https://mail-gateway.internal/aip","secret_env":"AIP_DELIVERY_SECRET","timeout_ms":3000,"max_attempts":5}},
+  "consent":{"purposes":{"marketing":{"versions":["v1","v2"]}}},
+  "export":{"ttl_secs":86400,"reads":[{"name":"orders","query":{"read":"Order","select":["id","paid"]}}]},
+  "erase":{"resources":[{"resource":"Order","owner_field":"member","disposition":"delete"}]}
+}}
+```
+
+```bash
+aip service privacy --config service.json enable                         # 테이블과 audit 마스킹 열/trigger 설치(migration 역할). 이후 서버 재시작
+aip service privacy --config service.json account-state --actor 7 --state SUSPENDED --reason "abuse report"
+aip service privacy --config service.json deliveries --limit 50           # 코드·목적지는 보이지 않음
+aip service privacy --config service.json resolve-delivery --id 9 [--abandon]   # 결과를 모르는(UNKNOWN) 전달을 재시도/포기
+aip service privacy --config service.json erase-status --request 3
+aip service privacy --config service.json erase-retry --request 3         # DONE이 아닌 target만 다시 실행
+aip service privacy --config service.json purge
+```
+
+- 게이트웨이는 Standard Webhooks 서명(`webhook-id`, `webhook-timestamp`, `webhook-signature`)을 `secret_env` 값으로 검증하고 `webhook-id`로 중복을 걸러야 한다. 본문은 `{id, kind:"verification", purpose, target, code, generation, expiresInSecs}`이다. 호출 중 연결이 끊겨 결과를 모르면 전달은 `UNKNOWN`으로 남고 자동 재전송하지 않는다.
+- 사용자 route: `/verify/start`, `/verify/confirm`, `/verify/status`, `/privacy/consent`, `/privacy/consents`, `/privacy/export`, `/privacy/export/get`, `/privacy/erase`, `/privacy/erase/status`. 모두 로그인한 본인에게만 동작하고 `x-aip-on-behalf-of`는 `WIRE.FORBIDDEN`이다. SDK는 TypeScript `client.privacy`(`verify`, `consent`, `exportData`, `getExport`, `erase`, `eraseStatus`)와 Python `client.privacy`(`verify_start`, `verify_confirm`, `consent_give` ...)다.
+- erase는 target별로 실행되고 응답의 `complete`가 true일 때만 모든 target이 DONE이다. 진행 중 job, 참조 제약, 외부 object store 원장이 있으면 해당 target이 FAILED로 남고 안정적인 `WIRE.ERASE_*` 코드를 준다. 계정은 요청 즉시 CLOSED(복구 불가)다. 감사 로그는 사건 뼈대만 남기고 스냅샷과 삭제 대상의 actor/subject를 지운다. 백업·로그·외부 시스템 복제본은 범위 밖이다.
+
 ## 요청·operation·job metrics
 
 `{"metrics":{"token_env":"AIP_METRICS_TOKEN"}}`을 설정하면 `GET /metrics`가 Prometheus text 형식(0.0.4)으로 열린다. 설정이 없으면 이 경로는 없는 경로와 같다. scrape는 그 환경 변수 값을 `Authorization: Bearer`로 보내야 하며, 값은 공백 없는 ASCII 32~256자여야 시작된다. 별도 무거운 exporter 라이브러리 없이 표준 HTTP 계측으로 동작한다.

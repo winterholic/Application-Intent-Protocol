@@ -67,7 +67,7 @@ _NOT_EXECUTED = {
     "WIRE.RATE_LIMITED", "WIRE.SERVER_BUSY", "WIRE.CIRCUIT_OPEN", "WIRE.DEPLOYMENT_CHANGED", "WIRE.SCHEMA_MISMATCH", "WIRE.ENCRYPTION_UNAVAILABLE",
 }
 _CONTRACT_PATHS = {"/read", "/apply", "/status", "/extension", "/operation", "/operation/stream"}
-_MANAGED_PREFIXES = ("/jobs/", "/files/", "/events/read", "/messages/", "/rag/", "/objects/")
+_MANAGED_PREFIXES = ("/jobs/", "/files/", "/events/read", "/messages/", "/rag/", "/objects/", "/verify/", "/privacy/")
 # Routes that honor `x-aip-on-behalf-of` (SEC-07). Every other route is sent without it.
 _DELEGATED_PATHS = {"/read", "/apply", "/extension", "/jobs/enqueue"}
 _SUBJECT = re.compile(r"[A-Za-z0-9-]{1,64}")
@@ -772,6 +772,7 @@ class Client:
         self._capabilities_discovering: Optional[int] = None
         self._id_wire = "legacy"
         self.jobs = _Jobs(self)
+        self.privacy = _Privacy(self)
         self.files = _Files(self)
         self.events = _Events(self)
 
@@ -1362,6 +1363,82 @@ def _job_run(reply: dict, expected_id: Optional[str] = None, expected_operation:
                 and (type(run.get("attempt")) is not int or not 0 <= run["attempt"] <= (1 << 53) - 1))):
         raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job response", _request_id(reply), _retry(reply))
     return run
+
+
+_PRIVACY_NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")
+
+
+def _privacy_text(value: Any, maximum: int) -> str:
+    if (not isinstance(value, str) or not value or len(value) > maximum or any(ord(c) < 0x20 for c in value)
+            or not _unicode_scalar_text(value)):
+        raise AipError("WIRE.BAD_VALUE", "Invalid privacy request value")
+    return value
+
+
+def _privacy_purpose(value: Any) -> str:
+    if not isinstance(value, str) or not _PRIVACY_NAME.fullmatch(value):
+        raise AipError("WIRE.BAD_VALUE", "Invalid privacy purpose")
+    return value
+
+
+class _Privacy:
+    """Identity verification, consent, data export and erase for the signed-in account (SEC-13, SEC-14).
+
+    Every call acts only on the signed-in account; the server refuses a delegation on these routes. `erase()` returns the state of
+    every target and `complete` is true only when all of them are DONE."""
+
+    def __init__(self, client: Client):
+        self._client = client
+
+    def verify_start(self, purpose: str, target: str) -> dict:
+        """The answer is the same whether a code was sent, the resend floor held it back or the destination belongs to another account."""
+        reply = self._client._managed("/verify/start", {"purpose": _privacy_purpose(purpose), "target": _privacy_text(target, 254)})
+        return {"expires_in_secs": reply.get("expiresInSecs")}
+
+    def verify_confirm(self, purpose: str, target: str, code: str) -> None:
+        """A wrong, expired, locked or unknown code all raise `WIRE.VERIFICATION_FAILED`."""
+        self._client._managed("/verify/confirm", {"purpose": _privacy_purpose(purpose), "target": _privacy_text(target, 254),
+                                                  "code": _privacy_text(code, 16)})
+
+    def verify_status(self) -> dict:
+        reply = self._client._managed("/verify/status", {})
+        if not isinstance(reply.get("state"), str) or not isinstance(reply.get("verified"), list):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid verification status", _request_id(reply), _retry(reply))
+        return {"state": reply["state"], "verified": list(reply["verified"])}
+
+    def consent_give(self, purpose: str, version: str) -> None:
+        self._client._managed("/privacy/consent", {"purpose": _privacy_purpose(purpose), "version": _privacy_text(version, 32), "action": "give"})
+
+    def consent_withdraw(self, purpose: str, version: str) -> None:
+        self._client._managed("/privacy/consent", {"purpose": _privacy_purpose(purpose), "version": _privacy_text(version, 32), "action": "withdraw"})
+
+    def consents(self) -> list:
+        reply = self._client._managed("/privacy/consents", {})
+        if not isinstance(reply.get("consents"), list):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid consent list", _request_id(reply), _retry(reply))
+        return [dict(c) for c in reply["consents"]]
+
+    def export_data(self) -> dict:
+        reply = self._client._managed("/privacy/export", {})
+        if not isinstance(reply.get("id"), str) or not isinstance(reply.get("expiresAt"), str):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid export receipt", _request_id(reply), _retry(reply))
+        return {"id": reply["id"], "expires_at": reply["expiresAt"], "bytes": reply.get("bytes")}
+
+    def get_export(self, id: str) -> dict:
+        reply = self._client._managed("/privacy/export/get", {"id": _privacy_text(id, 36)})
+        return {"export": reply.get("export"), "expires_at": reply.get("expiresAt")}
+
+    def erase(self) -> dict:
+        reply = self._client._managed("/privacy/erase", {"confirm": "erase-my-data"})
+        if not isinstance(reply.get("complete"), bool) or not isinstance(reply.get("request"), dict):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid erase result", _request_id(reply), _retry(reply))
+        return {"complete": reply["complete"], "request": reply["request"]}
+
+    def erase_status(self) -> dict:
+        reply = self._client._managed("/privacy/erase/status", {})
+        if not isinstance(reply.get("request"), dict):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid erase status", _request_id(reply), _retry(reply))
+        return reply["request"]
 
 
 class _Jobs:

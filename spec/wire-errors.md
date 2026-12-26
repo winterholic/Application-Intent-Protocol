@@ -341,6 +341,48 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 - 원인: An event could not be published: its payload or key is invalid.
 - 수정: Send a payload that matches the declared event.
 
+### `WIRE.ERASE_ANONYMIZE_INVALID`
+
+`class` contract, `retry` never
+
+- 원인: An erase target could not set a field to null (the column is required).
+- 수정: Operator: change the `anonymize` fields of the erase resource, then retry the request.
+
+### `WIRE.ERASE_BLOCKED_BY_REFERENCE`
+
+`class` contract, `retry` never
+
+- 원인: An erase target is still referenced by another row.
+- 수정: Operator: choose a disposition for the referencing resource, then retry the request.
+
+### `WIRE.ERASE_EXTERNAL_OBJECTS_UNSUPPORTED`
+
+`class` availability, `retry` never
+
+- 원인: The account owns objects in an external object store that the server cannot erase.
+- 수정: Operator: remove the objects in the store, then retry the request.
+
+### `WIRE.ERASE_JOBS_ACTIVE`
+
+`class` availability, `retry` later
+
+- 원인: The account still has jobs that have not finished.
+- 수정: Wait for or cancel the jobs, then retry the request.
+
+### `WIRE.ERASE_TARGET_UNKNOWN`
+
+`class` contract, `retry` never
+
+- 원인: An erase target names a resource or field the deployed definition does not have.
+- 수정: Operator: correct the erase configuration, then retry the request.
+
+### `WIRE.EXPORT_READ_FAILED`
+
+`class` availability, `retry` later
+
+- 원인: One of the reads that make up the data export failed.
+- 수정: Send again after a short delay; the operator checks the export reads if it persists.
+
 ### `WIRE.EXTENSION_ERROR`
 
 `class` server, `retry` never
@@ -809,6 +851,13 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 
 - 원인: A `contains`, `like` or `prefix` value is longer than the limit.
 - 수정: Send at most 200 characters.
+
+### `WIRE.VERIFICATION_FAILED`
+
+`class` request, `retry` never
+
+- 원인: The code was wrong, expired, locked or never issued; the server does not say which.
+- 수정: Start a new verification and enter the new code.
 
 ### `WIRE.WORKER_BUSY`
 

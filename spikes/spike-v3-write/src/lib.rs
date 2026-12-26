@@ -74,9 +74,13 @@ pub fn audit_ddl(schema: &str) -> String {
         "BEGIN; SELECT pg_advisory_xact_lock(hashtext('{schema}.aip_audit')); \
          CREATE TABLE IF NOT EXISTS {schema}.aip_audit(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, recorded_at timestamptz NOT NULL DEFAULT now(), \
          actor_id bigint, via text NOT NULL, request_key text, resource text NOT NULL, transition text NOT NULL, target_id bigint NOT NULL, \
-         before jsonb NOT NULL, after jsonb NOT NULL, subject_id text, delegation_id bigint); \
+         before jsonb NOT NULL, after jsonb NOT NULL, subject_id text, delegation_id bigint, redacted_at timestamptz, redaction_request bigint); \
          CREATE INDEX IF NOT EXISTS aip_audit_target ON {schema}.aip_audit(resource, target_id, id); \
-         CREATE OR REPLACE FUNCTION {schema}.aip_audit_append_only() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'aip_audit rows are append-only' USING ERRCODE='42501'; END $$; \
+         CREATE OR REPLACE FUNCTION {schema}.aip_audit_append_only() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN \
+         IF current_setting('aip.audit_redaction', true) = 'on' AND NEW.id = OLD.id AND NEW.recorded_at = OLD.recorded_at AND NEW.via = OLD.via \
+         AND NEW.resource = OLD.resource AND NEW.transition = OLD.transition AND NEW.target_id IS NOT DISTINCT FROM OLD.target_id \
+         AND NEW.request_key IS NOT DISTINCT FROM OLD.request_key AND OLD.redacted_at IS NULL AND NEW.redacted_at IS NOT NULL THEN RETURN NEW; END IF; \
+         RAISE EXCEPTION 'aip_audit rows are append-only' USING ERRCODE='42501'; END $$; \
          CREATE OR REPLACE TRIGGER aip_audit_append_only BEFORE UPDATE ON {schema}.aip_audit FOR EACH ROW EXECUTE FUNCTION {schema}.aip_audit_append_only(); COMMIT"
     )
 }

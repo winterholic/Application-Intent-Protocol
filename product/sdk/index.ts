@@ -60,6 +60,8 @@ export const connect: typeof connectTypedExtensions = (base, token, binding, fet
 export { createInfrastructureClient, readSse } from "../../spikes/spike-v6-transport/client/infrastructure.ts";
 export { connectEventWebSocket, consumeEventWebSocket } from "../../spikes/spike-v6-transport/client/websocket.ts";
 export type { ReadWebSocketOptions } from "../../spikes/spike-v6-transport/client/query-websocket.ts";
+export { createPrivacyClient } from "../../spikes/spike-v6-transport/client/privacy.ts";
+export type { ConsentEntry, EraseResult, EraseStatus, EraseTarget, ExportReceipt } from "../../spikes/spike-v6-transport/client/privacy.ts";
 export { createRagClient } from "../../spikes/spike-v6-transport/client/rag.ts";
 export type { RagCitation, RagHit, RagAnswer, RagSearchOptions } from "../../spikes/spike-v6-transport/client/rag.ts";
 export type { BrowserEventSocket, BrowserEventSocketOptions, EventSubscription, RealtimeEvent, EventReconnectPolicy, ResumingEventSocketOptions, EventResumeError } from "../../spikes/spike-v6-transport/client/websocket.ts";
