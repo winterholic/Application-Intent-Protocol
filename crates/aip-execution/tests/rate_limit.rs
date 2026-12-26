@@ -208,3 +208,65 @@ async fn weighted_spend_is_atomic_across_scopes_and_an_oversized_weight_never_to
 async fn used(db: &tokio_postgres::Client, schema: &str) -> i64 {
     db.query_one(&format!("SELECT coalesce(sum(used),0)::bigint FROM {schema}.aip_rate_limits"), &[]).await.unwrap().get(0)
 }
+
+/// SEC-12: what a fixed window got wrong. Twenty scopes each spend their whole limit, wait most of a window and try again. A fixed
+/// window renews at some point inside that wait for most scopes (whatever second the first burst landed in) and would admit the
+/// second burst; a sliding window refuses every one of them because the first burst is still inside the last window.
+#[tokio::test]
+async fn a_second_burst_inside_one_window_is_refused_whatever_the_clock_boundary() {
+    let (mut db, driver) = tokio_postgres::connect(aip_test_support::test_database_url!(), tokio_postgres::NoTls).await.unwrap();
+    let task = tokio::spawn(driver);
+    let schema = format!("aip_rate_slide_{}", std::process::id());
+    db.batch_execute(&format!("CREATE SCHEMA {schema}")).await.unwrap();
+    let limiter = RateLimiter::new(&schema).unwrap();
+    limiter.install(&db).await.unwrap();
+    let policy = Policy { limit: 4, window: Duration::from_millis(1500) };
+    let scopes: Vec<String> = (0..20).map(|n| format!("burst-{n}")).collect();
+    for scope in &scopes {
+        for _ in 0..4 {
+            assert_eq!(limiter.check(&mut db, scope, "read", policy).await.unwrap(), Decision::Allowed);
+        }
+        // Spread the first bursts over different clock offsets.
+        tokio::time::sleep(Duration::from_millis(11)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    for scope in &scopes {
+        let decision = limiter.check(&mut db, scope, "read", policy).await.unwrap();
+        assert!(matches!(decision, Decision::Limited { retry_after_ms } if (1..=1500).contains(&retry_after_ms)), "{scope}: {decision:?}");
+    }
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    for scope in &scopes {
+        assert_eq!(limiter.check(&mut db, scope, "read", policy).await.unwrap(), Decision::Allowed, "{scope} frees up after the window");
+    }
+    db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
+    task.abort();
+}
+
+/// A table provisioned before the sliding window has no counters, so the limiter reports it instead of failing on first use.
+#[tokio::test]
+async fn a_table_from_before_the_sliding_window_is_detected_and_upgraded_in_place() {
+    let (db, driver) = tokio_postgres::connect(aip_test_support::test_database_url!(), tokio_postgres::NoTls).await.unwrap();
+    let task = tokio::spawn(driver);
+    let schema = format!("aip_rate_old_{}", std::process::id());
+    let policy = Policy { limit: 2, window: Duration::from_secs(60) };
+    let legacy_scope = aip_execution::rate_limit::keyed_scopes(&[("legacy", "read", policy, 1)]).unwrap().remove(0).0;
+    db.batch_execute(&format!(
+        "CREATE SCHEMA {schema}; CREATE TABLE {schema}.aip_rate_limits (scope text PRIMARY KEY, used bigint NOT NULL, reset_at timestamptz NOT NULL); \
+         INSERT INTO {schema}.aip_rate_limits VALUES ('{legacy_scope}', 2, now() + interval '1 minute')"
+    ))
+    .await
+    .unwrap();
+    let limiter = RateLimiter::new(&schema).unwrap();
+    assert!(!limiter.storage_is_current(&db).await);
+    limiter.install(&db).await.unwrap();
+    assert!(limiter.storage_is_current(&db).await);
+    let mut db = db;
+    // A legacy row has no counters: it is read as empty (one window of the old count is forgotten) rather than failing, and
+    // from then on it carries real ones and enforces the limit.
+    for _ in 0..2 {
+        assert_eq!(limiter.check(&mut db, "legacy", "read", policy).await.unwrap(), Decision::Allowed);
+    }
+    assert!(matches!(limiter.check(&mut db, "legacy", "read", policy).await.unwrap(), Decision::Limited { .. }));
+    db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
+    task.abort();
+}

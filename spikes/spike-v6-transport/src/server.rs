@@ -310,14 +310,21 @@ pub(crate) async fn listen_with_fingerprint(
         let storage_schema = aip_execution::infrastructure_schema(schema).map_err(|_| io::Error::other("invalid deployment schema"))?;
         let limiter = aip_execution::rate_limit::RateLimiter::new(&storage_schema)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid rate limiter schema"))?;
-        let admission =
-            crate::admission::Admission::new(limiter.clone(), runtime.infrastructure.rate_limit, runtime.infrastructure.rate_policies.clone())
-                .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid rate limiter policy"))?;
         let pool = runtime.db_pool.as_ref().expect("pool initialized");
+        let store = Arc::new(crate::admission::PgRateStore::new(pool.clone(), limiter.clone()));
+        let admission = crate::admission::Admission::new(store, runtime.infrastructure.rate_limit, runtime.infrastructure.rate_policies.clone())
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid rate limiter policy"))?;
         let install = tokio::time::timeout(DB_PREFLIGHT_TIMEOUT, async {
             let db = pool.acquire().await.map_err(|_| io::Error::other("rate limiter database unavailable"))?;
             install_or_accept_provisioned(&db, &rate_limiter_ddl(&storage_schema), &format!("{storage_schema}.aip_rate_limits"), "rate limiter")
                 .await?;
+            // A table provisioned before the sliding window lacks its columns; a role that may not alter it must be provisioned again.
+            if !limiter.storage_is_current(&*db).await {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "rate limiter table predates the sliding window; run `aip service provision` with the migration role",
+                ));
+            }
             db.release().await.map_err(|_| io::Error::other("rate limiter connection reset failed"))?;
             Ok::<_, io::Error>(())
         })

@@ -452,10 +452,9 @@ pub(crate) async fn admit_browser_session(
     match tokio::time::timeout(crate::server::DB_PREFLIGHT_TIMEOUT, provider.verify_session(token)).await {
         Ok(Ok(session)) if session.remaining_ms() > 0 && session.durable.is_some() => {
             if let Some(admission) = runtime.admission.as_ref() {
-                let Some(pool) = runtime.db_pool.as_ref() else { return Err("WIRE.DB_UNAVAILABLE") };
                 let principal = crate::admission::principal(Some(&session));
                 match admission
-                    .check(pool, &principal, crate::admission::Route::Realtime, tokio::time::Instant::now() + crate::server::DB_PREFLIGHT_TIMEOUT)
+                    .check(&principal, crate::admission::Route::Realtime, tokio::time::Instant::now() + crate::server::DB_PREFLIGHT_TIMEOUT)
                     .await
                 {
                     Ok(crate::admission::Outcome::Allowed) => {}

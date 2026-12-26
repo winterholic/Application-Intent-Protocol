@@ -1,8 +1,8 @@
 use crate::{auth::Session, pool::ConnectionPool};
-use aip_execution::rate_limit::{Decision, Policy, RateLimiter};
+use aip_execution::rate_limit::{Decision, Policy, RateLimiter, RateStore, Spend};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::{fmt, time::Duration};
+use std::{fmt, future::Future, pin::Pin, sync::Arc, time::Duration};
 use tokio::time::Instant;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -175,18 +175,45 @@ impl fmt::Display for AdmissionError {
     }
 }
 
+/// The PostgreSQL counters: one pooled connection and one transaction per decision.
+pub(crate) struct PgRateStore {
+    pool: Arc<ConnectionPool>,
+    limiter: RateLimiter,
+}
+
+impl PgRateStore {
+    pub(crate) fn new(pool: Arc<ConnectionPool>, limiter: RateLimiter) -> Self {
+        Self { pool, limiter }
+    }
+}
+
+impl RateStore for PgRateStore {
+    fn check_weighted<'a>(
+        &'a self,
+        scopes: &'a [Spend<'a>],
+        deadline: Instant,
+    ) -> Pin<Box<dyn Future<Output = Result<Decision, String>> + Send + 'a>> {
+        Box::pin(async move {
+            let mut db = self.pool.acquire_until(deadline).await.map_err(|_| "rate storage unavailable".to_owned())?;
+            let decision = self.limiter.check_weighted(&mut db, scopes).await?;
+            db.release().await.map_err(|_| "rate storage unavailable".to_owned())?;
+            Ok(decision)
+        })
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Admission {
-    limiter: RateLimiter,
+    store: Arc<dyn RateStore>,
     base: Option<Policy>,
     policies: Vec<RatePolicy>,
 }
 
 impl Admission {
-    pub(crate) fn new(limiter: RateLimiter, base: Option<Policy>, policies: Vec<RatePolicy>) -> Result<Self, AdmissionError> {
+    pub(crate) fn new(store: Arc<dyn RateStore>, base: Option<Policy>, policies: Vec<RatePolicy>) -> Result<Self, AdmissionError> {
         let base = base.map(|policy| policy.validate().map_err(|_| AdmissionError::Unavailable)).transpose()?;
         validate_policies(&policies).map_err(|_| AdmissionError::Unavailable)?;
-        Ok(Self { limiter, base, policies })
+        Ok(Self { store, base, policies })
     }
 
     /// Whether any declared policy needs the request body (an action filter or a cost unit) on this route.
@@ -199,7 +226,7 @@ impl Admission {
     }
 
     /// The route-level stage: the principal limit and every policy of this route that needs no body, in one atomic admission.
-    pub(crate) async fn check(&self, pool: &ConnectionPool, principal: &str, route: Route, deadline: Instant) -> Result<Outcome, AdmissionError> {
+    pub(crate) async fn check(&self, principal: &str, route: Route, deadline: Instant) -> Result<Outcome, AdmissionError> {
         let mut scopes = Vec::new();
         if let Some(base) = self.base {
             scopes.push((principal.to_owned(), route.key().to_owned(), base, 1_u32));
@@ -209,13 +236,12 @@ impl Admission {
                 scopes.push(scope);
             }
         }
-        self.run(pool, scopes, deadline).await
+        self.run(scopes, deadline).await
     }
 
     /// The action stage, after the request is read and validated: policies naming actions or spending cost.
     pub(crate) async fn check_actions(
         &self,
-        pool: &ConnectionPool,
         principal: &str,
         route: Route,
         actions: &[String],
@@ -243,17 +269,7 @@ impl Admission {
         if scopes.is_empty() {
             return Ok(Outcome::Allowed);
         }
-        self.run(pool, scopes, deadline).await
-    }
-
-    #[cfg(test)]
-    async fn check_on(&self, db: &mut crate::pool::PooledConnection, principal: &str, route: Route) -> Result<Outcome, AdmissionError> {
-        let base = self.base.ok_or(AdmissionError::Unavailable)?;
-        let decision = self.limiter.check(db, principal, route.key(), base).await.map_err(|_| AdmissionError::Unavailable)?;
-        Ok(match decision {
-            Decision::Allowed => Outcome::Allowed,
-            Decision::Limited { retry_after_ms } => Outcome::Limited { retry_after_ms },
-        })
+        self.run(scopes, deadline).await
     }
 
     fn scope_of(&self, policy: &RatePolicy, principal: &str, weight: u32) -> Option<(String, String, Policy, u32)> {
@@ -265,15 +281,13 @@ impl Admission {
         Some((owner, format!("policy:{}", policy.name), policy.policy(), weight))
     }
 
-    async fn run(&self, pool: &ConnectionPool, scopes: Vec<(String, String, Policy, u32)>, deadline: Instant) -> Result<Outcome, AdmissionError> {
+    async fn run(&self, scopes: Vec<(String, String, Policy, u32)>, deadline: Instant) -> Result<Outcome, AdmissionError> {
         if scopes.is_empty() {
             return Ok(Outcome::Allowed);
         }
         tokio::time::timeout_at(deadline, async {
-            let mut db = pool.acquire_until(deadline).await.map_err(|_| AdmissionError::Unavailable)?;
-            let borrowed: Vec<(&str, &str, Policy, u32)> = scopes.iter().map(|(a, b, c, d)| (a.as_str(), b.as_str(), *c, *d)).collect();
-            let decision = self.limiter.check_weighted(&mut db, &borrowed).await.map_err(|_| AdmissionError::Unavailable)?;
-            db.release().await.map_err(|_| AdmissionError::Unavailable)?;
+            let borrowed: Vec<Spend<'_>> = scopes.iter().map(|(a, b, c, d)| (a.as_str(), b.as_str(), *c, *d)).collect();
+            let decision = self.store.check_weighted(&borrowed, deadline).await.map_err(|_| AdmissionError::Unavailable)?;
             Ok(match decision {
                 Decision::Allowed => Outcome::Allowed,
                 Decision::Limited { retry_after_ms } => Outcome::Limited { retry_after_ms },
@@ -311,11 +325,12 @@ mod tests {
 
     static NEXT_SCHEMA: AtomicU64 = AtomicU64::new(0);
 
-    async fn setup() -> (crate::pool::ConnectionPool, Admission, String) {
+    async fn setup() -> (Arc<crate::pool::ConnectionPool>, Admission, String) {
         let schema = format!("aip_admission_{}_{}", std::process::id(), NEXT_SCHEMA.fetch_add(1, Ordering::Relaxed));
-        let pool =
+        let pool = Arc::new(
             crate::pool::ConnectionPool::new(aip_test_support::test_database_url!(), crate::pool::PoolOptions { max_size: 12, ..Default::default() })
-                .unwrap();
+                .unwrap(),
+        );
         let db = pool.acquire().await.unwrap();
         db.batch_execute(&format!("CREATE SCHEMA {schema}")).await.unwrap();
         db.release().await.unwrap();
@@ -323,8 +338,9 @@ mod tests {
         let db = pool.acquire().await.unwrap();
         limiter.install(&*db).await.unwrap();
         db.release().await.unwrap();
+        let store = Arc::new(PgRateStore::new(pool.clone(), limiter));
         let admission =
-            Admission::new(limiter, Some(aip_execution::rate_limit::Policy { limit: 3, window: Duration::from_secs(60) }), Vec::new()).unwrap();
+            Admission::new(store, Some(aip_execution::rate_limit::Policy { limit: 3, window: Duration::from_secs(60) }), Vec::new()).unwrap();
         (pool, admission, schema)
     }
 
@@ -335,7 +351,7 @@ mod tests {
         let tx = blocker.transaction().await.unwrap();
         tx.batch_execute(&format!("LOCK TABLE {schema}.aip_rate_limits IN ACCESS EXCLUSIVE MODE")).await.unwrap();
         let started = Instant::now();
-        let result = admission.check(&pool, "deadline", Route::Read, started + Duration::from_millis(20)).await;
+        let result = admission.check("deadline", Route::Read, started + Duration::from_millis(20)).await;
         let elapsed = started.elapsed();
         tx.rollback().await.unwrap();
         blocker.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
@@ -347,22 +363,37 @@ mod tests {
 
     #[tokio::test]
     async fn simultaneous_connections_share_one_principal_route_quota() {
-        let (pool, admission, schema) = setup().await;
-        let leases = futures_util::future::join_all((0..12).map(|_| pool.acquire())).await.into_iter().map(Result::unwrap).collect::<Vec<_>>();
+        let (pool, _admission, schema) = setup().await;
+        let limiter = aip_execution::rate_limit::RateLimiter::new(&schema).unwrap();
+        let policy = aip_execution::rate_limit::Policy { limit: 3, window: Duration::from_secs(60) };
+        // Twelve separate live connections, each its own backend process, count against one scope.
+        let mut clients = Vec::new();
+        for _ in 0..12 {
+            let (client, driver) = tokio_postgres::connect(aip_test_support::test_database_url!(), tokio_postgres::NoTls).await.unwrap();
+            tokio::spawn(driver);
+            clients.push(client);
+        }
         let pids = futures_util::future::join_all(
-            leases.iter().map(|db| async move { db.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get::<_, i32>(0) }),
+            clients.iter().map(|db| async move { db.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get::<_, i32>(0) }),
         )
         .await;
         assert_eq!(pids.iter().copied().collect::<std::collections::HashSet<_>>().len(), 12, "all requests must hold distinct live DB connections");
         let barrier = Arc::new(tokio::sync::Barrier::new(12));
         let mut tasks = Vec::new();
-        for mut db in leases {
-            let (admission, barrier) = (Arc::new(admission.clone()), barrier.clone());
+        for mut db in clients {
+            let (limiter, barrier) = (limiter.clone(), barrier.clone());
             tasks.push(tokio::spawn(async move {
                 barrier.wait().await;
-                let result = admission.check_on(&mut db, "principal-generation-1", Route::Read).await;
-                let release = db.release().await;
-                (result, release)
+                let result =
+                    limiter.check(&mut db, "principal-generation-1", Route::Read.key(), policy).await.map_err(|_| AdmissionError::Unavailable);
+                let release: Result<(), ()> = Ok(());
+                (
+                    result.map(|decision| match decision {
+                        Decision::Allowed => Outcome::Allowed,
+                        Decision::Limited { retry_after_ms } => Outcome::Limited { retry_after_ms },
+                    }),
+                    release,
+                )
             }));
         }
         let mut allowed = 0;
@@ -404,7 +435,7 @@ mod tests {
         .unwrap();
         db.release().await.unwrap();
         assert_eq!(
-            admission.check(&pool, "principal-generation-1", Route::Read, Instant::now() + Duration::from_secs(2)).await,
+            admission.check("principal-generation-1", Route::Read, Instant::now() + Duration::from_secs(2)).await,
             Err(AdmissionError::Unavailable)
         );
         pool.close();

@@ -1251,7 +1251,7 @@ async fn enforce_action_admission(
     wire: IdWire,
     deadline: tokio::time::Instant,
 ) -> bool {
-    let (Some(admission), Some(pool)) = (runtime.admission.as_ref(), runtime.db_pool.as_ref()) else { return false };
+    let Some(admission) = runtime.admission.as_ref() else { return false };
     let actions = request_actions(path, body);
     let cost = if path == "/read" && admission.wants_cost(route) {
         // The estimate needs only the plan, which the handler computes again; the placeholder `now` never reaches a database.
@@ -1260,7 +1260,7 @@ async fn enforce_action_admission(
     } else {
         None
     };
-    let outcome = admission.check_actions(pool, &admission::principal(session), route, &actions, cost, deadline).await;
+    let outcome = admission.check_actions(&admission::principal(session), route, &actions, cost, deadline).await;
     reply_admission_outcome(w, outcome).await
 }
 
@@ -1272,17 +1272,7 @@ async fn enforce_admission(
     deadline: tokio::time::Instant,
 ) -> bool {
     let Some(admission) = runtime.admission.as_ref() else { return false };
-    let Some(pool) = runtime.db_pool.as_ref() else {
-        reply_with_status(
-            w,
-            "503 Service Unavailable",
-            &json!({"ok":false,"code":"WIRE.DB_UNAVAILABLE","msg":"rate limit 저장소를 사용할 수 없음"}).to_string(),
-            "cache-control: no-store\r\nvary: Origin\r\n",
-        )
-        .await;
-        return true;
-    };
-    let outcome = admission.check(pool, &admission::principal(session), route, deadline).await;
+    let outcome = admission.check(&admission::principal(session), route, deadline).await;
     reply_admission_outcome(w, outcome).await
 }
 
@@ -1774,8 +1764,7 @@ async fn start_watch_session(
     }
     let principal = admission::principal(Some(&session));
     if let Some(admission) = runtime.admission.as_ref() {
-        let Some(pool) = runtime.db_pool.as_ref() else { return busy("WIRE.DB_UNAVAILABLE") };
-        match admission.check(pool, &principal, admission::Route::Realtime, deadline).await {
+        match admission.check(&principal, admission::Route::Realtime, deadline).await {
             Ok(admission::Outcome::Allowed) => {}
             Ok(admission::Outcome::Limited { .. }) => return busy("WIRE.RATE_LIMITED"),
             Err(_) => return busy("WIRE.DB_UNAVAILABLE"),
