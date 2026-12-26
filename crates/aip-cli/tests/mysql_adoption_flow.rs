@@ -424,8 +424,10 @@ async fn external_mysql_adoption_binding_serving_and_drift() {
     let mut default_limit = config_value.clone();
     default_limit.as_object_mut().unwrap().remove("rate_limit");
     std::fs::write(directory.path().join("limit.json"), default_limit.to_string()).unwrap();
-    let refused = run(&env, &["adopt-external", file_arg], &directory.path().join("limit.json")).await.unwrap_err();
-    assert!(refused["message"].as_str().unwrap().contains("rate_limit"), "{refused}");
+    // SEC-12: the inbound limits count in the meta schema on MySQL too, so the default `rate_limit` is accepted (the table is part of
+    // the adoption itself); it used to be refused as PostgreSQL-only.
+    let accepted = run(&env, &["adopt-external", file_arg], &directory.path().join("limit.json")).await.expect("default rate_limit plan");
+    assert_eq!(accepted["ok"], true, "{accepted}");
     let mut maria = config_value.clone();
     maria["database_adapter"] = json!("mariadb");
     std::fs::write(directory.path().join("maria.json"), maria.to_string()).unwrap();
