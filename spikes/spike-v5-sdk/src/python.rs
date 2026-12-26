@@ -141,7 +141,7 @@ fn push_record_aliases(s: &mut String, facts: &Value) {
         .flat_map(|resources| resources.values())
         .flat_map(|rf| rf["extensions"].as_object().into_iter().flat_map(|extensions| extensions.values()));
     for contract in operations.chain(extensions) {
-        for side in ["input", "output"] {
+        for side in ["input", "chunk", "output"] {
             for field in contract[side].as_array().into_iter().flatten() {
                 if let Some(ty) = field[1].as_str() {
                     push_record_alias(s, facts, ty, &mut seen);
@@ -162,7 +162,9 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
             .flatten()
             .any(|(_, rf)| !rf["exposeRead"]["report"].is_null() || !rf["exposeRead"]["windows"].is_null())
     {
-        s.push_str("from typing import cast\nimport json as _json\nfrom aip_sdk import validate_operation_output\n\n");
+        s.push_str(
+            "from typing import cast\nimport json as _json\nfrom aip_sdk import AsyncOperationStream, OperationStream, validate_operation_output\n\n",
+        );
     }
     writeln!(s, "CONTRACT_FINGERPRINT = {:?}\nID_WIRE = {:?}\n", super::contract_fingerprint_with_all_extensions(facts, wire), wire.label()).unwrap();
     s.push_str("JobState = Literal[\"QUEUED\", \"RUNNING\", \"CANCEL_REQUESTED\", \"SUCCEEDED\", \"FAILED\", \"CANCELLED\"]\n");
@@ -365,6 +367,16 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
             s.push_str("})\n");
             op_inputs.push(format!("{prefix}OperationInput"));
 
+            if op_val["kind"] == "stream" {
+                writeln!(s, "\n{prefix}OperationChunk = TypedDict(\"{prefix}OperationChunk\", {{").unwrap();
+                for field in op_val["chunk"].as_array().into_iter().flatten() {
+                    let fname = field[0].as_str().unwrap();
+                    let py_ty = value_type(facts, field[1].as_str().unwrap());
+                    writeln!(s, "    {fname:?}: {py_ty},").unwrap();
+                }
+                s.push_str("})\n");
+            }
+
             writeln!(s, "\n{prefix}OperationOutput = TypedDict(\"{prefix}OperationOutput\", {{").unwrap();
             if let Some(outputs) = op_val["output"].as_array() {
                 for field in outputs {
@@ -377,7 +389,16 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
             s.push_str("})\n");
             op_outputs.push(format!("{prefix}OperationOutput"));
 
-            if op_val["kind"] == "job" {
+            if op_val["kind"] == "stream" {
+                // A stream has no single reply: iterate the typed chunks, then read the typed `result`. Chunks and the output are
+                // validated against the discovered descriptor by the SDK before they reach the caller.
+                writeln!(
+                    s,
+                    "\ndef stream_{}(client: Client, input: {prefix}OperationInput) -> OperationStream[{prefix}OperationChunk, {prefix}OperationOutput]:\n    return client.stream({op_name:?}, dict(input))\n\n\ndef astream_{}(client: Client, input: {prefix}OperationInput) -> AsyncOperationStream[{prefix}OperationChunk, {prefix}OperationOutput]:\n    return client.astream({op_name:?}, dict(input))\n",
+                    snake(op_name),
+                    snake(op_name)
+                ).unwrap();
+            } else if op_val["kind"] == "job" {
                 // Durable work is submitted with an explicit stable key; it cannot be invoked through /operation.
                 writeln!(
                     s,

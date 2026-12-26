@@ -275,6 +275,7 @@ impl Infrastructure {
             policy.validate().map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
         }
         self.realtime.validate()?;
+        self.streams.validate()?;
         if let Some(socketio) = &self.socketio {
             socketio.validate()?;
         }

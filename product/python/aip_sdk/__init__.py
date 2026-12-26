@@ -25,6 +25,7 @@ __all__ = [
     "connect", "Client", "AipError", "ExtensionRejected", "WriteUnsettled", "ScopeConflict", "extension_rejection", "validate_operation_output", "PROTOCOL",
     "SDK_IDENTITY", "created", "AipProtocolWarning", "connect_compatibility_reads", "CompatibilityReadClient",
     "ReadWebSocketAdapter", "ReadWebSocketFactory", "EventReconnectPolicy", "EventResumeError",
+    "OperationStream", "AsyncOperationStream",
 ]
 __version__ = "1.0.0"
 # 이 SDK가 말하는 wire protocol. 호환 경계는 major다. scripts/sync-version.mjs가 crates/aip-contract의 PROTOCOL_VERSION에서 쓴다.
@@ -65,7 +66,7 @@ _NOT_EXECUTED = {
     "WIRE.ORIGIN_NOT_ALLOWED", "WIRE.REQUEST_TIMEOUT", "WIRE.DB_UNAVAILABLE", "WIRE.WORKER_BUSY", "WIRE.DEADLINE_EXCEEDED", "WIRE.CONFLICT",
     "WIRE.RATE_LIMITED", "WIRE.SERVER_BUSY", "WIRE.CIRCUIT_OPEN", "WIRE.DEPLOYMENT_CHANGED", "WIRE.SCHEMA_MISMATCH", "WIRE.ENCRYPTION_UNAVAILABLE",
 }
-_CONTRACT_PATHS = {"/read", "/apply", "/status", "/extension", "/operation"}
+_CONTRACT_PATHS = {"/read", "/apply", "/status", "/extension", "/operation", "/operation/stream"}
 _MANAGED_PREFIXES = ("/jobs/", "/files/", "/events/read", "/messages/", "/rag/", "/objects/")
 
 
@@ -905,7 +906,10 @@ class Client:
                 not isinstance(name, str) or not name or not isinstance(descriptor, dict)
                 or not isinstance(descriptor.get("output"), dict)
                 or ("input" in descriptor and not isinstance(descriptor["input"], dict))
-                or ("lifetime" in descriptor and descriptor["lifetime"] not in ("sync", "durable"))
+                or ("lifetime" in descriptor and descriptor["lifetime"] not in ("sync", "durable", "stream"))
+                or (descriptor.get("lifetime") == "stream" and (
+                    not isinstance(descriptor.get("chunk"), dict) or type(descriptor.get("maxChunks")) is not int
+                    or not 1 <= descriptor["maxChunks"] <= 100_000))
                 for name, descriptor in operations.items())):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid operation catalog", _request_id(response))
         # Optional field: engines before it was added omit it, and that is not a mismatch.
@@ -1209,6 +1213,8 @@ class Client:
         self._check_scope(generation)
         descriptor = self._operations.get(name)
         wire = self._id_wire
+        if descriptor is not None and descriptor.get("lifetime") == "stream":
+            raise AipError("CLIENT.STREAM_ONLY", "Operation is declared stream; call stream()")
         _validate_structured_input(snapshot, descriptor, wire)
         response = self._managed_read("/operation", {"operation": name, "input": snapshot},
                                       generation, operations=True)
@@ -1221,6 +1227,41 @@ class Client:
             except AipError as error:
                 raise AipError(error.code, str(error), _request_id(response)) from error
         return output
+
+    def stream(self, name: str, input: dict) -> "OperationStream":
+        """Open one `operation stream`: iterate the result for typed chunks, then read `.result` for the typed output.
+
+        The call is validated against the discovered operation descriptor before anything is sent. Nothing is requested from the stream
+        route until iteration starts. Requires the default streaming transport.
+        """
+        from ._operation_stream import OperationStream
+        generation = self._session_generation
+        if not _job_text(name) or type(input) is not dict:
+            raise AipError("WIRE.BAD_VALUE", "Invalid operation name or input")
+        if self._transport is not _urllib_transport:
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Operation streams require the default streaming transport")
+        if not _valid_stream_timeout(self._timeout):
+            raise AipError("WIRE.BAD_VALUE", "Invalid operation stream timeout")
+        snapshot = json.loads(_encode_request(input))
+        self._check_scope(generation)
+        self._ensure_principal()
+        self._check_scope(generation)
+        self._ensure_contract()
+        self._check_scope(generation)
+        self._ensure_operations()
+        self._check_scope(generation)
+        descriptor = self._operations.get(name)
+        if descriptor is None:
+            raise AipError("WIRE.NOT_EXPOSED", "Operation is not in the discovered catalog")
+        if descriptor.get("lifetime") != "stream":
+            raise AipError("CLIENT.NOT_STREAM", "Operation is not declared stream")
+        _validate_structured_input(snapshot, descriptor, self._id_wire)
+        return OperationStream(self, name, snapshot, descriptor, generation)
+
+    def astream(self, name: str, input: dict) -> "AsyncOperationStream":
+        """Like `stream`, as an async iterator (`async for chunk in client.astream(...)`). Blocking I/O runs in worker threads."""
+        from ._operation_stream import AsyncOperationStream
+        return AsyncOperationStream(self.stream(name, input))
 
     def _managed(self, path: str, body: dict) -> dict:
         generation = self._session_generation
@@ -1310,7 +1351,7 @@ class _Jobs:
         self._client._ensure_operations()
         self._client._check_scope(generation)
         descriptor = self._client._operations.get(operation)
-        if descriptor is not None and descriptor.get("lifetime") == "sync":
+        if descriptor is not None and descriptor.get("lifetime") in ("sync", "stream"):
             raise AipError("CLIENT.NOT_DURABLE", "Operation is not declared durable")
         _validate_structured_input(snapshot, descriptor, self._client._id_wire)
         reply = self._client._managed("/jobs/enqueue", {"operation": operation, "input": snapshot, "key": key, "delayMs": delay_ms})
@@ -1352,7 +1393,7 @@ class _Jobs:
         # Once descriptors are available, a receipt must bind to that catalog.
         if operations:
             descriptor = operations.get(run.get("operation"))
-            if descriptor is None or descriptor.get("lifetime") == "sync":
+            if descriptor is None or descriptor.get("lifetime") in ("sync", "stream"):
                 raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job operation", _request_id(reply), _retry(reply))
             if descriptor.get("lifetime") == "durable":
                 _job_run(reply, expected_id=id, require_typed_receipt=True)
@@ -1390,7 +1431,7 @@ class _Jobs:
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job result response", _request_id(reply), _retry(reply))
         descriptor = operations.get(operation) if isinstance(operation, str) else None
         if descriptor is not None:
-            if descriptor.get("lifetime") == "sync":
+            if descriptor.get("lifetime") in ("sync", "stream"):
                 raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job operation", _request_id(reply), _retry(reply))
             try:
                 validate_operation_output(reply["output"], descriptor["output"], wire)
@@ -1681,3 +1722,7 @@ def connect_compatibility_reads(base_url: str, token: str, contract_fingerprint:
                                 operation_descriptors: dict, **options: Any) -> CompatibilityReadClient:
     """Opt in explicitly using the local generated/catalog descriptor and operator peer pins."""
     return CompatibilityReadClient(base_url, token, contract_fingerprint, id_wire, operation_descriptors, **options)
+
+
+# Imported last: the stream module reads the helpers above.
+from ._operation_stream import AsyncOperationStream, OperationStream  # noqa: E402

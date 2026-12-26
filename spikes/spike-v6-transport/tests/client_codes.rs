@@ -20,8 +20,14 @@ fn sdk_sources() -> Vec<(String, String)> {
             out.push((name, std::fs::read_to_string(&p).expect("source")));
         }
     }
-    let py = root().join("product/python/aip_sdk/__init__.py");
-    out.push(("aip_sdk/__init__.py".into(), std::fs::read_to_string(py).expect("python sdk")));
+    // Every module of the Python package raises codes, not only `__init__.py` (`_read_sse.py`, `_operation_stream.py`, ...).
+    let package = root().join("product/python/aip_sdk");
+    let mut modules: Vec<_> = std::fs::read_dir(&package).expect("python sdk dir").filter_map(|e| e.ok()).map(|e| e.path()).collect();
+    modules.sort();
+    for py in modules.into_iter().filter(|p| p.extension().is_some_and(|x| x == "py")) {
+        let name = py.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+        out.push((format!("aip_sdk/{name}"), std::fs::read_to_string(&py).expect("python sdk")));
+    }
     out
 }
 
