@@ -140,3 +140,21 @@ section "사용자 OAuth". Boundary conditions came from `http06-user-oauth-boun
 Commands: `cargo test -p aip-execution --lib user_oauth::` (9 passed), `cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml
 --test user_oauth` (1 passed), `scripts/test-keycloak-user-oauth.sh` (1 passed), MySQL test with `--features mysql -- --ignored --exact`
 (1 passed). CI: `.github/workflows/user-oauth.yml`, `database-contracts.yml` step "Verify MySQL user OAuth links ...".
+
+## CI runs (Linux, manual dispatch on main)
+
+| Run | Workflow | SHA | Result | Covers |
+| --- | --- | --- | --- | --- |
+| 51991287355 | Object storage | b6f069a6 | success | RT-08 |
+| 52003263974 | Object storage | d1cca428 | success | RT-08 on the final tree |
+| 52003236399 | Linux worker jobs | d1cca428 | success | RT-02, HTTP-12, RT-05, RT-06 (Node/Python pixel parity, live conversion), SDK tests |
+| 52003253352 | Extension execution resources | d1cca428 | success | RT-06 hostile-input and cgroup memory case under cgroup v2 |
+| 52004144453 | Database contracts | 7fd214f8 | success | MySQL RT-05 file policy, MySQL HTTP-06 links |
+| 52003260537 | User OAuth | d1cca428 | success | HTTP-06 unit, loopback provider, real Keycloak 26.0, SDK |
+
+Failures found by CI and fixed, all caused by this work: lockfiles of the other spike crates lacked `miniz_oxide` after RT-05 (fixed by
+31ba3592, `--locked` builds failed in earlier worker-jobs runs); the RT-06 Node/Python test compared compressed bytes, which differ by
+zlib build on Linux (now compares decoded pixels); the first MySQL HTTP-06 run failed once with `WIRE.DB_UNAVAILABLE` under concurrent
+principals (REPEATABLE READ gap locks; the store now uses READ COMMITTED); `user-oauth.yml` needed Bubblewrap, a quoted scalar and a
+narrower Python test selection. An earlier `Verify` run (51996778560) failed in "probe leader ownership and early-wait mutation
+control", a step this work does not touch.
