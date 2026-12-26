@@ -252,7 +252,18 @@ async def place(input, ctx):
 - **롤백.** 거절을 던지기 전까지 이 호출이 쓴 모든 것(`ctx.data.apply`, MySQL의 `create`, Mongo·Redis의 보상 가능한 효과)이 되돌려진다. 확장이 부른 ctx 호출이 이미 거부된 뒤(poison)에 `ctx.reject`로 끝나면 첫 거부가 원인이므로 `WIRE.EXTENSION_ERROR`다(업무 거절로 가장하지 못한다).
 - **멱등 기록.** 거절은 멱등 기록을 남기지 않는다. 다른 롤백형 실패(`WIRE.FORBIDDEN`, 불변식 위반 등)와 같다. 같은 key로 같은 요청을 다시 보내면 확장이 새로 실행되어 그때의 상태로 다시 판단한다(재고를 채운 뒤 같은 key가 성공할 수 있다). 거절 결과를 재생하지 않는 이유는 업무 판단이 시간에 따라 바뀌는 것이 정상인 경우(재고, 마감)를 거절 결과 하나가 영구히 고정하면 안 되기 때문이다. 성공만 key에 묶여 재생된다. 같은 요청을 거절된 채로 두고 싶은 앱은 호출자가 거절을 기억해야 한다.
 - 코드 버그는 이 경로가 아니다. 예외를 던지면 그대로 `WIRE.EXTENSION_ERROR`이고 응답은 원인을 말하지 않는다(위 절).
-- 범위: 쓰기 확장(PostgreSQL·MySQL의 `/apply` 확장)에서 동작한다. 읽기 확장과 durable job에서는 `ctx.reject`를 던져도 `WIRE.EXTENSION_ERROR`로 끝난다(해당 경로의 호출자 전달은 아직 없다).
+- 범위(2026-12-27 확인): 쓰기 확장(PostgreSQL·MySQL의 `/apply` 확장)과 PostgreSQL의 읽기 operation(`/operation`)은 `WIRE.EXTENSION_REJECTED`와 `appCode`·`msg`를 호출자에게 전달한다. durable job에서는 run이 한 번에 `FAILED`가 되고(재시도 없음) `run.error`가 `WIRE.EXTENSION_REJECTED`다. job의 `appCode`와 `msg`는 저장하지 않으므로 status와 result에 나타나지 않는다. `aip_jobs.error` 열이 플랫폼 코드만 담기 때문이며, 업무 사유를 job 호출자에게 전달하려면 열을 추가하는 스키마 변경이 필요해 이번 범위에서 도입하지 않았다([결정 기록](../plan-docs/decisions/EXEC-08-business-error-contract-2026-12-27-claude.md)). MySQL 어댑터는 동기 읽기 operation(`/operation`)을 아직 지원하지 않고 `WIRE.ADAPTER_UNSUPPORTED`로 거부한다.
+
+세 부류는 모든 경로에서 서로 다른 결과다. 호출자 응답의 `code`와 `retry`로 구분한다.
+
+| 부류 | 예 | code | retry(동기) | durable job |
+| --- | --- | --- | --- | --- |
+| 업무 거절 | `ctx.reject` | `WIRE.EXTENSION_REJECTED` | `never` | 즉시 `FAILED`, 1회 시도 |
+| 확장 결함 | 잡지 않은 예외, 거부된 ctx 호출 | `WIRE.EXTENSION_ERROR` | `never` | 즉시 `FAILED`(`retry_uncaught_errors`를 켠 job만 재시도) |
+| worker 소멸 | 비정상 종료, 메모리·pid 제한 초과 | `WIRE.WORKER_FAILED` | `later` | 시도 한도까지 재시도 후 `FAILED` |
+| 인프라 | DB 연결 끊김 | `WIRE.DB_UNAVAILABLE` | `later` | 시도 하나만 소모하고 재시도, 성공할 수 있다 |
+
+응답과 job 결과에는 확장이 던진 예외 문장, 경로, 스택이 없다. 동기 응답에는 `requestId`가 있어 서버 로그의 `request` 줄을 찾을 수 있다. job은 시도마다 `job_attempt_finished`(PostgreSQL) 또는 `mysql_job_attempt_finished` 줄이 run id, 시도 번호, 상태, 플랫폼 코드만 남긴다. 검증: `spikes/spike-v6-transport/tests/exec08_error_classes.rs`(Node/Python, 서버 로그 대조, 개인 표식 누출 검사), MySQL은 `crates/aip-cli/tests/mysql_exec_contracts.rs`.
 
 
 MySQL durable HTTP jobs now connect enqueue/status/result/cancel to the lease store and an adapter-owned worker supervisor. Managed data reads, aggregates, transitions and nested jobs use declared capabilities. Each data effect commits its business change, audit and receipt together; a retry replays the receipt. Status hides output, and result access rechecks the current principal and operation policy. Existing deployments install the additive effect journal by reapplying `adopt-external --apply` with the migration role; runtime startup checks its InnoDB engine, primary key and columns and performs no DDL. Real Node/Python asynchronous execution passed Linux CI. Configured schedules, signed webhooks and outbox handlers start jobs in the same store as the bound service principal; a user cannot enqueue the operations they feed or use their reserved keys. Subsequent MySQL slices connect journaled named HTTP effects, owner event publishing and `/events/read`, message queues and handlers, and managed file job/client routes (client uploads require `workers.enable_file_uploads`). These are separate from realtime SSE/WebSocket subscriptions, object storage and file mounts, which remain unsupported in the MySQL service. See the corresponding implementation commits `bb6cc094`, `1d2efaa6`, `2caa96098`, `fbe8e794` and `a0daf811`; historical Linux CI evidence does not establish full PostgreSQL parity.
@@ -285,6 +296,27 @@ Read extensions declare Redis grants with `access redis "<key or prefix:*>"` (a 
 **Query-string endpoints (WBS 7.2.7).** An integration with `"method": "GET"` and `"query_params": ["part", "pageToken", ...]` is called with `ctx.http.call(name, {part: "snippet", pageToken: "..."}, key)`: the extension supplies scalar values for the listed names only (percent-encoded into the query, no body); the URL, the method and the secret stay the server's. `"secret_query_env": {"name": "key", "env": "YOUTUBE_API_KEY"}` adds a query parameter whose value comes from the service environment, so an API key never reaches the worker. Names, secret and allowed parameters are part of the endpoint fingerprint. A query endpoint only reads, so a call whose answer was lost is not recorded as unknown: the digest-bound intent retains a retryable failure receipt (`WIRE.DELIVERY_FAILED`) and the same key and input may ask again.
 
 The relational transaction cannot include these writes, so they follow the original's saga (`common/saga`). Every external effect happens before the relational commit. A call that passes `compensate=True` keeps a way back (insert: delete it; upsert: delete the new row or restore the old document; delete: insert it back; Redis `set_ex`/`set_nx_ex`/`delete`/`getdel`: restore the old value and remaining life, or delete). If the extension fails, the relational checks fail or the commit is refused, the server undoes the compensable steps newest first; one failing undo does not stop the others and the call answers `WIRE.COMPENSATION_FAILED` naming the steps. A commit whose result is unknown (`WIRE.COMMIT_UNKNOWN`) is **not** undone, because the transaction may have committed. Calls without `compensate` (frame upserts, counters, lists) are not undone. The saga log is the original's `saga_transaction_log` document (`transaction_id`, `status` `in_progress`/`completed`/`compensating`/`compensated`/`failed`, `steps[]` with `compensation_data`); it is written before the first compensable effect and rewritten as the saga advances, and its extra status `unknown` marks a lost commit answer. If Mongo cannot take the log entry, the compensable effect does not happen. Without Mongo the log does not exist and compensation still runs from memory. The server is the only writer of the log collection: no extension grant reaches it.
+
+### 확장 ABI
+
+확장 모듈은 자신이 기대하는 worker ABI 버전을 선언할 수 있다. Node는 `export const aipAbi = 1;`, Python은 모듈 변수 `AIP_ABI = 1`이다. 선언하지 않은 확장은 ABI 1로 본다(기존 확장은 수정 없이 계속 동작한다). 현재 worker가 지원하는 ABI는 1이며 `ctx.abi`로 확인할 수 있다(`ctx.d.ts`, `aip_ctx.py`).
+
+- 선언이 1부터 지원 버전 사이의 정수가 아니면(더 높은 ABI, 0, 음수, 실수, 문자열, null, bool, 안전하지 않은 큰 정수) 확장 함수는 **실행되지 않고** `WIRE.EXTENSION_ABI_UNSUPPORTED`로 끝난다. retry는 `never`이고 durable job은 시도 1회로 `FAILED`가 된다. 메시지는 고정 문장이며 모듈 이름, 값, 원인을 싣지 않는다.
+- worker가 직접 이 코드를 만들어 보내도 신뢰하지 않는다. 확장이 `AipError`로 같은 코드를 위조하면 일반 `WIRE.EXTENSION_ERROR`로 처리한다.
+- 호환 정책: 같은 ABI 번호 안에서는 `ctx` 필드와 메서드를 추가만 한다. 기존 필드의 의미, 이름, 오류 코드를 바꾸거나 제거하는 변경은 ABI 번호를 올린다. 새 ABI를 지원하는 worker도 낮은 ABI 선언을 계속 받아들이는 것이 목표이며, 어느 버전을 몇 번 동안 받아들일지는 ABI를 처음 올릴 때 정한다.
+- worker 소스는 구현 digest에 들어가므로(`worker_abi_digest`) worker가 바뀐 서버로 업그레이드하면 이미 수락된 durable job이 한 번 `WIRE.IMPLEMENTATION_CHANGED`로 끝난다. 아래 Upgrade 주의와 같다.
+- 검증: `spikes/spike-v4-worker/tests/python_frame_limit.py`의 `ExtensionAbiTest`(같은 선언 행렬을 Node와 Python에 적용), `spikes/spike-v6-transport/tests/extension_abi.rs`(읽기 operation, 쓰기 확장, job; 두 언어의 결과가 같음).
+- 결정 기록: [EXEC-01](../plan-docs/decisions/EXEC-01-extension-abi-2026-12-26-claude.md).
+
+### 확장 접근 범위
+
+`access` 선언에 없는 ctx 호출은 SQL 전에 `WIRE.ACCESS_NOT_DECLARED`로 거부된다. `internal` 전이는 호출자가 `/apply`로 직접 적용할 수 없고(`WIRE.NOT_EXPOSED`) 해당 전이를 `access`에 적은 쓰기 확장과 job만 적용한다. 확장의 모든 ctx 읽기와 적용은 호출자의 정책(`rows read when`, `allow`, 명명된 규칙)을 그대로 따라서 다른 행위자의 행이나 정지된 행위자의 행에는 닿지 못한다. 동기 쓰기 확장이 나중에 실패하면 그 전에 적용한 전이도 모두 롤백된다. durable job은 효과마다 따로 커밋하므로 이후 실패해도 커밋한 효과는 정확히 한 번 남고, 재시도는 journal 영수증을 재생한다. 확장 안의 `ctx.data.read` 페이지는 호출자 자신의 행만 선언된 정렬로 돌려준다. 검증: `spikes/spike-v6-transport/tests/exec03_extension_access.rs`(PostgreSQL, Node/Python), `crates/aip-cli/tests/mysql_exec_contracts.rs`(MySQL). 결정 기록: [EXEC-03](../plan-docs/decisions/EXEC-03-extension-access-contract-2026-12-27-claude.md).
+
+### 패키지와 자원 제한 운영
+
+- 서드파티 패키지(예: numpy, simple-statistics)는 `workers.runtime_executable`(venv의 python), `read_only_paths`, `environment`로 지정한다. 격리 아래에서 패키지 트리는 읽기 전용이고 호스트 환경 변수와 비밀 파일은 보이지 않으며 네트워크 연결은 막힌다. 검증: `spikes/spike-v6-transport/tests/job_package_isolation.rs`(Linux Bubblewrap CI 실행 포함).
+- Linux에서 `cgroup_root`와 `resource_limits`를 설정하면 메모리 폭주(Python/Node), 스레드 폭탄, 비정상 종료 후에도 이미 커밋한 효과가 정확히 한 번 남고, worker 프로세스·cgroup 하위 디렉터리·DB 연결이 남지 않고, 오류가 반복돼도 worker 슬롯이 새지 않는다. 검증: `spikes/spike-v6-transport/tests/job_resource_faults.rs`, 실제 cgroup v2는 `.github/workflows/exec-resources.yml`의 `cgroup-managed`가 systemd 위임 scope에서 실행한다.
+- 패키지 내용은 구현 digest에 들어가지 않으므로(위 digest 설명) 배포자가 lockfile과 immutable 배포로 고정한다. 내용 digest 검증은 도입하지 않았다([EXEC-12 결정](../plan-docs/decisions/EXEC-12-package-isolation-2026-12-27-claude.md)).
 
 ### Circuit breaker
 
