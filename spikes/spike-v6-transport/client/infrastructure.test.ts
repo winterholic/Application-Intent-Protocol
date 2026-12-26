@@ -889,3 +889,65 @@ test("ordinary one-byte object upload metadata and omitted/undefined optional id
     ["/objects/multipart/part", { id, uploadId: "opaque-upload", partNumber: 1, size: 1 }],
   ]);
 });
+
+{
+  
+  const fp = "a".repeat(64);
+  const id = "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d";
+  const uploadId = "opaque-upload";
+  const own = { id, uploadId };
+  const part = { number: 1, etag: '"part-one"' };
+  type Client = ReturnType<typeof createInfrastructureClient>;
+  
+  for (const [name, invoke] of [
+    ["confirm own id", (c: Client, a: (v: unknown) => PropertyDescriptor) => c.objects.confirm(Object.defineProperty({}, "id", a(id)) as any)],
+    ["abort own upload id", (c: Client, a: (v: unknown) => PropertyDescriptor) => c.objects.abort(Object.defineProperty({ id }, "uploadId", a(uploadId)) as any)],
+    ["complete own part list", (c: Client, a: (v: unknown) => PropertyDescriptor) => c.objects.complete(Object.defineProperty({ ...own }, "parts", a([part])) as any)],
+    ["complete own etag", (c: Client, a: (v: unknown) => PropertyDescriptor) => c.objects.complete({ ...own, parts: [Object.defineProperty({ number: 1 }, "etag", a(part.etag)) as any] })],
+    ["complete own array element", (c: Client, a: (v: unknown) => PropertyDescriptor) => c.objects.complete({ ...own, parts: Object.defineProperty([part], "0", a(part)) })],
+    ["complete dense array", (c: Client) => c.objects.complete({ ...own, parts: Array(1) })],
+  ] as const) {
+    test("object lifecycle admission: " + name, async () => {
+      const calls: unknown[] = [];
+      let accessed = 0;
+      const client = createInfrastructureClient(async (route, body) => {
+        calls.push([route, body]);
+        return { ok: true, contractFingerprint: fp, id, size: 1, completed: true };
+      }, fp);
+      const accessor = (value: unknown) => ({ configurable: true, enumerable: true, get() { accessed++; return value; } });
+      await assert.rejects(invoke(client, accessor), { code: "WIRE.BAD_VALUE" });
+      assert.equal(accessed, 0, "admission must not execute accessors");
+      assert.deepEqual(calls, [], "malformed input must not dispatch");
+    });
+  }
+  
+  test("object lifecycle ordinary data and completed fields stay compatible", async () => {
+    const calls: unknown[] = [];
+    const client = createInfrastructureClient(async (route, body) => {
+      calls.push([route, body]);
+      return { ok: true, contractFingerprint: fp, id, size: 1, completed: true };
+    }, fp);
+    assert.deepEqual(await client.objects.confirm({ id: id.toUpperCase() }), { id, size: 1 });
+    assert.deepEqual(await client.objects.complete({ ...own, parts: [part] }), { id, completed: true });
+    assert.deepEqual(await client.objects.abort({ ...own }), { id, aborted: true });
+    assert.deepEqual(calls, [["/objects/confirm", { id }], ["/objects/multipart/complete", { ...own, parts: [part] }], ["/objects/multipart/abort", own]]);
+  });
+  
+  test("multipart completion snapshots its own part data before awaiting transport", async () => {
+    let sent: unknown;
+    let release!: (v: unknown) => void;
+    const client = createInfrastructureClient(async (_route, body) => {
+      sent = body;
+      return new Promise(resolve => { release = resolve; });
+    }, fp);
+    const input = { ...own, parts: [{ ...part }] };
+    const pending = client.objects.complete(input);
+    input.uploadId = "changed";
+    input.parts[0].etag = "changed";
+    input.parts.push({ number: 2, etag: "changed" });
+    release({ ok: true, contractFingerprint: fp, id, completed: true });
+    assert.deepEqual(await pending, { id, completed: true });
+    assert.deepEqual(sent, { ...own, parts: [part] });
+  });
+
+}

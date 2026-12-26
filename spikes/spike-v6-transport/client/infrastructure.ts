@@ -268,6 +268,30 @@ function isBoundedText(value: unknown, max: number, allowEmpty = false): value i
   return typeof value === "string" && value.length <= max && new TextEncoder().encode(value).byteLength <= max && (allowEmpty || value.length > 0) && !/[\u0000-\u001f\u007f-\u009f\uD800-\uDFFF]/u.test(value);
 }
 
+// Multipart completion has a nested data array, unlike scalar upload input.
+// Validate and send the same bounded dense own-data snapshot; do not invoke
+// caller-defined array iteration or accessors while constructing the body.
+function snapshotCompletedParts(value: unknown): MultipartPart[] {
+  try {
+    if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype) badValue();
+    const length = Object.getOwnPropertyDescriptor(value, "length")?.value;
+    if (!Number.isSafeInteger(length) || length < 1 || length > 10_000) badValue();
+    const parts: MultipartPart[] = [];
+    let previous = 0;
+    for (let index = 0; index < length; index++) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+      if (!descriptor || !("value" in descriptor)) badValue();
+      const part = objectUploadInput<MultipartPart>(descriptor.value, ["number", "etag"]);
+      if (!Number.isSafeInteger(part.number) || part.number <= previous || part.number > 10_000 || !isBoundedText(part.etag, 256)) badValue();
+      previous = part.number;
+      parts.push({ number: part.number, etag: part.etag });
+    }
+    return parts;
+  } catch {
+    badValue();
+  }
+}
+
 /** The same bare type/subtype contract as the server; no MIME sniffing. */
 export function validContentType(value: unknown): value is string {
   return typeof value === "string" && value.length <= 127 && /^[A-Za-z0-9.+-]+\/[A-Za-z0-9.+-]+$/.exec(value)?.[0] === value;
@@ -391,7 +415,8 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
 
   const objects = {
     async confirm(input: { readonly id: string }): Promise<Readonly<{ id: string; size: number }>> {
-      if (!input || !isUuid(input.id)) badValue();
+      input = objectUploadInput(input, ["id"]);
+      if (!isUuid(input.id)) badValue();
       const id = input.id.toLowerCase();
       const response = await call("/objects/confirm", { id });
       if (response.id !== id || !Number.isSafeInteger(response.size) || (response.size as number) < 0) protocolError(response);
@@ -445,13 +470,9 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
     },
 
     async complete(input: { readonly id: string; readonly uploadId: string; readonly parts: readonly MultipartPart[] }): Promise<Readonly<{ id: string; completed: true }>> {
-      if (!input || !isUuid(input.id) || !isBoundedText(input.uploadId, MAX_UPLOAD_ID_LENGTH) || !Array.isArray(input.parts) || input.parts.length < 1 || input.parts.length > 10_000) badValue();
-      let previous = 0;
-      const parts = input.parts.map(part => {
-        if (!part || !Number.isSafeInteger(part.number) || part.number <= previous || part.number > 10_000 || !isBoundedText(part.etag, 256)) badValue();
-        previous = part.number;
-        return { number: part.number, etag: part.etag };
-      });
+      input = objectUploadInput(input, ["id", "uploadId", "parts"]);
+      if (!isUuid(input.id) || !isBoundedText(input.uploadId, MAX_UPLOAD_ID_LENGTH)) badValue();
+      const parts = snapshotCompletedParts(input.parts);
       const id = input.id.toLowerCase();
       const response = await call("/objects/multipart/complete", { id, uploadId: input.uploadId, parts });
       if (!isUuid(response.id) || response.id.toLowerCase() !== id || response.completed !== true) protocolError(response);
@@ -459,7 +480,8 @@ export function createInfrastructureClient(send: ManagedSend, fingerprint: strin
     },
 
     async abort(input: { readonly id: string; readonly uploadId: string }): Promise<Readonly<{ id: string; aborted: true }>> {
-      if (!input || !isUuid(input.id) || !isBoundedText(input.uploadId, MAX_UPLOAD_ID_LENGTH)) badValue();
+      input = objectUploadInput(input, ["id", "uploadId"]);
+      if (!isUuid(input.id) || !isBoundedText(input.uploadId, MAX_UPLOAD_ID_LENGTH)) badValue();
       const id = input.id.toLowerCase();
       const response = await call("/objects/multipart/abort", { id, uploadId: input.uploadId });
       if (!isUuid(response.id) || response.id.toLowerCase() !== id) protocolError(response);
