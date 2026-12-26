@@ -1,0 +1,41 @@
+{
+  "version": "aip-templates-lock/1",
+  "templates": {
+    "order-compose": {
+      "executionDigest": "d596836c4d123501463250a26debf3fb52800868c3a55003422838553bae1bb6",
+      "definitionSha256": "a38902b1c9c0522ed0a34e566d1636d93e7f762c0ad13436572d304788c4a5d6",
+      "inputsSha256": "e33c5ec52c15ee322f4ae82dbda604d57a46a19d1334e9627d756b89eb607824",
+      "stepCount": 3
+    },
+    "order-extension": {
+      "executionDigest": "a40a452426e2ced3a4ecbe856e241c3577c3e54faf7a6220ec60ad7419c22f49",
+      "definitionSha256": "3f99ec0c0724e1cf055bc0ecbdfd73c9e87859a0632f691d25fbf67cefad62fe",
+      "inputsSha256": "f59e7553c67ff948ef445300bcfb37d4a20156d2e94e6ac7d075a94d607bb5fd",
+      "stepCount": 3
+    },
+    "private-notes": {
+      "executionDigest": "da2feef74a9813695245b281ff7d3348238853dff3e5ab3bf7145626870cf8e1",
+      "definitionSha256": "af6b324074ef36353127c13a769df585cbf23166ef90989ae4e2f68ce23fe9f1",
+      "inputsSha256": "1b54187e82aa5359184913f93f764410fe74823b02878cb5df64ae4e116091e5",
+      "stepCount": 7
+    },
+    "ranked-trades": {
+      "executionDigest": "f9953eb1f2b7176e29e06406556891f8b6d4b05569748513c57aa5ea075390b4",
+      "definitionSha256": "50e84b3c46d42ca6e55867733b0db1e3bd5b7e07919117cfd4a63af73eedd1dd",
+      "inputsSha256": "c7624f51fafba1ea75ca2c10588c43d91fde43799a999bccfa373a21111c8492",
+      "stepCount": 3
+    },
+    "stock-ledger": {
+      "executionDigest": "0f964ed94443bc059722207f8aaf6982ea6aaf2cfbd4077e1df6b60b567c1c9e",
+      "definitionSha256": "ea5a5be9f4ca0d535249cd4be9d385819cfadaeafb2dea4e0c017c3079d0e735",
+      "inputsSha256": "74ff56cfbcc4cc6d898e10835efe3916dd9ad9c8902bedc56c2683419a89669a",
+      "stepCount": 7
+    },
+    "visit-counter": {
+      "executionDigest": "96f34f582cc096111ace929e4ad86a70c1a05e5625a6f3a23645bee5b3beeddf",
+      "definitionSha256": "c307f513338ebe688f0f4643bfe81dc3d62de11a09889eb58f89ba6f6db73470",
+      "inputsSha256": "3d017897b25640c6c5a8ce9407703afe734e5ee77e35ae5f8cc6a2df4157a838",
+      "stepCount": 5
+    }
+  }
+}

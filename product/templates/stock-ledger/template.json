@@ -1,0 +1,17 @@
+{
+  "title": "Stock ledger",
+  "summary": "Transitions with typed input (reserve, restock), a stock floor, optimistic concurrency on rename and replay-safe idempotency keys.",
+  "features": ["expose.read", "expose.apply"],
+  "docs": ["spec/definition-syntax.md", "product/SDK.md"],
+  "actors": { "alice": 1, "bob": 2 },
+  "seed": "seed.sql",
+  "steps": [
+    { "name": "reserve lowers the stock", "actor": "alice", "post": "/apply", "body": { "request": { "apply": "Item.reserve", "target": { "ids": ["1"] }, "input": { "qty": 4 } }, "key": "tpl-stock-reserve-0001" }, "expect": { "ok": true }, "sql": { "query": "SELECT stock FROM ${S}.item WHERE id = 1", "equals": "6" } },
+    { "name": "the same key replays without a second effect", "actor": "alice", "post": "/apply", "body": { "request": { "apply": "Item.reserve", "target": { "ids": ["1"] }, "input": { "qty": 4 } }, "key": "tpl-stock-reserve-0001" }, "expect": { "ok": true, "replayed": true }, "sql": { "query": "SELECT stock FROM ${S}.item WHERE id = 1", "equals": "6" } },
+    { "name": "reserving more than the stock is refused", "actor": "alice", "post": "/apply", "body": { "request": { "apply": "Item.reserve", "target": { "ids": ["1"] }, "input": { "qty": 7 } }, "key": "tpl-stock-reserve-0002" }, "expect": { "ok": false, "code": "WIRE.INVALID_STATE" }, "sql": { "query": "SELECT stock FROM ${S}.item WHERE id = 1", "equals": "6" } },
+    { "name": "restock raises the stock", "actor": "alice", "post": "/apply", "body": { "request": { "apply": "Item.restock", "target": { "ids": ["1"] }, "input": { "qty": 50 } }, "key": "tpl-stock-restock-0001" }, "expect": { "ok": true }, "sql": { "query": "SELECT stock FROM ${S}.item WHERE id = 1", "equals": "56" } },
+    { "name": "rename with the current version", "actor": "alice", "post": "/apply", "body": { "request": { "apply": "Item.rename", "target": { "ids": ["1"] }, "values": { "title": "renamed" }, "expect": { "version": 0 } }, "key": "tpl-stock-rename-0001" }, "expect": { "ok": true }, "sql": { "query": "SELECT title || '/v' || version FROM ${S}.item WHERE id = 1", "equals": "renamed/v1" } },
+    { "name": "rename with a stale version conflicts", "actor": "alice", "post": "/apply", "body": { "request": { "apply": "Item.rename", "target": { "ids": ["1"] }, "values": { "title": "stale" }, "expect": { "version": 0 } }, "key": "tpl-stock-rename-0002" }, "expect": { "ok": false, "code": "WIRE.CONFLICT" } },
+    { "name": "bob cannot touch alice's item", "actor": "bob", "post": "/apply", "body": { "request": { "apply": "Item.reserve", "target": { "ids": ["1"] }, "input": { "qty": 1 } }, "key": "tpl-stock-bob-0001" }, "expect": { "ok": false }, "sql": { "query": "SELECT stock FROM ${S}.item WHERE id = 1", "equals": "56" } }
+  ]
+}

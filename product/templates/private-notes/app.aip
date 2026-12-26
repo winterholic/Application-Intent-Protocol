@@ -1,0 +1,15 @@
+actor Member
+resource Member { fields { id: Id } }
+resource Note {
+  fields { id: Id; owner: Member; title: Text(1..80); archived: Bool }
+  rows read when owner = actor
+  transition archive { allow owner = actor; from archived = false; to archived = true }
+  expose create { allow owner = actor; fields owner, title, archived }
+  expose read {
+    select id, title, archived
+    filter archived.eq
+    sort id
+    budget { rows 50; depth 1; deadline 1s; cost 100 }
+  }
+  expose apply archive { target id; bulk maxRows 1 }
+}

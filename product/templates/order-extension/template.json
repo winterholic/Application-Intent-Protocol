@@ -1,0 +1,14 @@
+{
+  "title": "Write extension with a database guarantee",
+  "summary": "A Node worker confirms two orders through ctx.data.apply: both or neither, under the caller's policy and the declared check.",
+  "features": ["expose.read", "expose.apply", "expose.extension", "operation.access.apply"],
+  "docs": ["spec/definition-syntax.md", "product/MANAGED-EXECUTION.md"],
+  "actors": { "alice": 1, "bob": 2 },
+  "seed": "seed.sql",
+  "extensions": { "orders.mjs": "extensions/orders.mjs" },
+  "steps": [
+    { "name": "both orders are confirmed together", "actor": "alice", "post": "/apply", "body": { "request": { "extension": "Order.confirmPair", "input": { "a": "1", "b": "2" } }, "key": "tpl-order-pair-0001" }, "expect": { "ok": true }, "sql": { "query": "SELECT string_agg(id || '=' || status, ',' ORDER BY id) FROM ${S}.\"order\"", "equals": "1=confirmed,2=confirmed,3=open,4=open" } },
+    { "name": "one unpaid order rolls the pair back", "actor": "alice", "post": "/apply", "body": { "request": { "extension": "Order.confirmPair", "input": { "a": "3", "b": "1" } }, "key": "tpl-order-pair-0002" }, "expect": { "ok": false }, "sql": { "query": "SELECT string_agg(id || '=' || status, ',' ORDER BY id) FROM ${S}.\"order\"", "equals": "1=confirmed,2=confirmed,3=open,4=open" } },
+    { "name": "bob cannot confirm alice's order through the extension", "actor": "bob", "post": "/apply", "body": { "request": { "extension": "Order.confirmPair", "input": { "a": "3", "b": "4" } }, "key": "tpl-order-pair-0003" }, "expect": { "ok": false }, "sql": { "query": "SELECT string_agg(id || '=' || status, ',' ORDER BY id) FROM ${S}.\"order\"", "equals": "1=confirmed,2=confirmed,3=open,4=open" } }
+  ]
+}

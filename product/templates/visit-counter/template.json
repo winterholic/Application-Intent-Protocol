@@ -1,0 +1,15 @@
+{
+  "title": "Visit counter (upsert)",
+  "summary": "One natural-key call that creates the counter the first time and bumps it afterwards, race-free; another member's counter with the same code stays separate.",
+  "features": ["expose.create", "expose.apply", "expose.upsert", "expose.read"],
+  "docs": ["spec/definition-syntax.md", "product/SDK.md"],
+  "actors": { "alice": 1, "bob": 2 },
+  "seed": "seed.sql",
+  "steps": [
+    { "name": "first upsert creates", "actor": "alice", "post": "/apply", "body": { "request": { "upsert": "Counter", "values": { "owner": "1", "code": "home", "hits": 1 }, "update": {} }, "key": "tpl-visit-0001" }, "expect": { "ok": true }, "sql": { "query": "SELECT hits FROM ${S}.counter WHERE code = 'home' AND owner_id = 1", "equals": "1" } },
+    { "name": "second upsert bumps the same row", "actor": "alice", "post": "/apply", "body": { "request": { "upsert": "Counter", "values": { "owner": "1", "code": "home", "hits": 1 }, "update": {} }, "key": "tpl-visit-0002" }, "expect": { "ok": true }, "sql": { "query": "SELECT count(*) || '/' || max(hits) FROM ${S}.counter WHERE owner_id = 1", "equals": "1/2" } },
+    { "name": "bob's counter with the same code is his own", "actor": "bob", "post": "/apply", "body": { "request": { "upsert": "Counter", "values": { "owner": "2", "code": "home", "hits": 1 }, "update": {} }, "key": "tpl-visit-0003" }, "expect": { "ok": true }, "sql": { "query": "SELECT string_agg(owner_id || ':' || hits, ',' ORDER BY owner_id) FROM ${S}.counter", "equals": "1:2,2:1" } },
+    { "name": "bob cannot upsert alice's counter", "actor": "bob", "post": "/apply", "body": { "request": { "upsert": "Counter", "values": { "owner": "1", "code": "home", "hits": 1 }, "update": {} }, "key": "tpl-visit-0004" }, "expect": { "ok": false }, "sql": { "query": "SELECT string_agg(owner_id || ':' || hits, ',' ORDER BY owner_id) FROM ${S}.counter", "equals": "1:2,2:1" } },
+    { "name": "alice reads only hers", "actor": "alice", "post": "/read", "body": { "query": { "read": "Counter", "select": ["code", "hits"] } }, "expect": { "ok": true, "rows": [{ "code": "home", "hits": 2 }] } }
+  ]
+}

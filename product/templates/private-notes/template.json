@@ -1,0 +1,185 @@
+{
+  "title": "Private notes",
+  "summary": "Each member sees, creates and archives only their own notes; the read can be filtered by archived.",
+  "features": [
+    "expose.read",
+    "expose.create",
+    "expose.apply"
+  ],
+  "docs": [
+    "spec/definition-syntax.md",
+    "product/SDK.md"
+  ],
+  "actors": {
+    "alice": 1,
+    "bob": 2
+  },
+  "seed": "seed.sql",
+  "steps": [
+    {
+      "name": "alice creates a note",
+      "actor": "alice",
+      "post": "/apply",
+      "body": {
+        "request": {
+          "atomic": [
+            {
+              "create": "Note",
+              "values": {
+                "owner": "1",
+                "title": "first",
+                "archived": false
+              }
+            }
+          ]
+        },
+        "key": "tpl-notes-create-0001"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "alice reads her notes",
+      "actor": "alice",
+      "post": "/read",
+      "body": {
+        "query": {
+          "read": "Note",
+          "select": [
+            "title",
+            "archived"
+          ],
+          "sort": [
+            {
+              "field": "id",
+              "dir": "asc"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "ok": true,
+        "rows": [
+          {
+            "title": "first",
+            "archived": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "bob cannot create a note for alice",
+      "actor": "bob",
+      "post": "/apply",
+      "body": {
+        "request": {
+          "atomic": [
+            {
+              "create": "Note",
+              "values": {
+                "owner": "1",
+                "title": "forged",
+                "archived": false
+              }
+            }
+          ]
+        },
+        "key": "tpl-notes-forge-0001"
+      },
+      "expect": {
+        "ok": false
+      },
+      "sql": {
+        "query": "SELECT count(*) FROM ${S}.note",
+        "equals": "1"
+      }
+    },
+    {
+      "name": "bob sees none of alice's notes",
+      "actor": "bob",
+      "post": "/read",
+      "body": {
+        "query": {
+          "read": "Note",
+          "select": [
+            "title"
+          ]
+        }
+      },
+      "expect": {
+        "ok": true,
+        "rows": []
+      }
+    },
+    {
+      "name": "alice archives the note",
+      "actor": "alice",
+      "post": "/apply",
+      "body": {
+        "request": {
+          "apply": "Note.archive",
+          "target": {
+            "ids": [
+              "$firstId"
+            ]
+          }
+        },
+        "key": "tpl-notes-archive-0001"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "archiving twice is refused",
+      "actor": "alice",
+      "post": "/apply",
+      "body": {
+        "request": {
+          "apply": "Note.archive",
+          "target": {
+            "ids": [
+              "$firstId"
+            ]
+          }
+        },
+        "key": "tpl-notes-archive-0002"
+      },
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "name": "the archived filter finds it",
+      "actor": "alice",
+      "post": "/read",
+      "body": {
+        "query": {
+          "read": "Note",
+          "select": [
+            "title"
+          ],
+          "filter": [
+            {
+              "field": "archived",
+              "op": "eq",
+              "value": true
+            }
+          ]
+        }
+      },
+      "expect": {
+        "ok": true,
+        "rows": [
+          {
+            "title": "first"
+          }
+        ]
+      }
+    }
+  ],
+  "vars": {
+    "firstId": "SELECT min(id) FROM ${S}.note"
+  }
+}

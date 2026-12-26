@@ -1,0 +1,14 @@
+actor Member
+resource Member { fields { id: Id } }
+resource Order {
+  fields { id: Id; owner: Member; status: Text(1..12); paid: Int(0..1000) }
+  rows read when owner = actor
+  transition confirm { from status = "open"; allow owner = actor; to status = "confirmed" }
+  check confirmNeedsPay when status != "confirmed" or paid >= 10
+  expose read { select id, status, paid; sort id; budget { rows 50; depth 1; deadline 1s; cost 100 } }
+  expose apply confirm { target id; bulk maxRows 5 }
+  extension write confirmPair {
+    input { a: Order.Id; b: Order.Id }; output { confirmed: Int }
+    access Order.confirm; effect db; deadline 3s; implementation "orders.confirmPair"
+  }
+}
