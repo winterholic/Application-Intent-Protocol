@@ -2227,6 +2227,11 @@ class TransportBoundaryTest(unittest.TestCase):
                     self.send_header("content-length", str(len(data)))
                     if kind == "duplicate-length":
                         self.send_header("content-length", str(len(data)))
+                elif kind == "conflicting-length":
+                    self.send_header("content-length", str(len(data)))
+                    self.send_header("content-length", str(len(data) + 20))
+                elif kind == "combined-conflicting-length":
+                    self.send_header("content-length", f"{len(data)}, {len(data) + 20}")
                 elif kind == "invalid-length":
                     self.send_header("content-length", "not-a-length")
                 elif kind in ("chunked", "chunk-truncated-data", "chunk-truncated-end", "chunk-invalid-size"):
@@ -2259,6 +2264,39 @@ class TransportBoundaryTest(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         return connect(f"http://127.0.0.1:{server.server_port}", "t1", FP, timeout=2), seen
+
+    def test_real_conflicting_lengths_cannot_certify_managed_file_receipt(self):
+        good = {"ok": True, "contractFingerprint": FP, "file": {
+            "id": "file-1", "bucket": "reports", "name": "a.txt", "mediaType": "text/plain", "size": 1}}
+        for kind in ("conflicting-length", "combined-conflicting-length"):
+            with self.subTest(kind=kind):
+                frames = [(kind, 200, good)]
+                client, seen = self._loopback_frames(frames)
+                with self.assertRaises(AipError) as failure:
+                    client.files.put("reports", "a.txt", b"x", "text/plain")
+                self.assertEqual((failure.exception.code, failure.exception.request_id, failure.exception.retry),
+                                 ("CLIENT.PROTOCOL_ERROR", "req_0123456789abcdef01234567", None))
+                self.assertEqual(seen, [("/files/put", {"bucket": "reports", "name": "a.txt",
+                    "mediaType": "text/plain", "base64": "eA=="}, "Bearer t1", FP)])
+                self.assertEqual(frames, [])
+
+    def test_real_conflicting_lengths_cannot_settle_pending_write(self):
+        good = {"ok": True, "contractFingerprint": FP, "changed": ["1"], "unchanged": [], "tags": ["Event"]}
+        request = {"apply": "Event.mark", "target": {"ids": ["1"]}}
+        for kind in ("conflicting-length", "combined-conflicting-length"):
+            with self.subTest(kind=kind):
+                frames = [(kind, 200, good), ("duplicate-length", 200, good)]
+                client, seen = self._loopback_frames(frames)
+                with self.assertRaises(WriteUnsettled) as failure:
+                    client.apply(request, key="same-key", retries=0)
+                self.assertEqual((failure.exception.key, failure.exception.request_id),
+                                 ("same-key", "req_0123456789abcdef01234567"))
+                self.assertEqual(client.pending(), ["same-key"])
+                self.assertEqual(len(seen), 1, "no automatic resend")
+                self.assertEqual(client.apply(request, key="same-key", retries=0), {**good, "recovered": True})
+                self.assertEqual(client.pending(), [])
+                self.assertEqual(seen, [("/apply", {"request": request, "key": "same-key"}, "Bearer t1", FP)] * 2)
+                self.assertEqual(frames, [])
 
     def test_real_error_status_success_cannot_settle_read(self):
         good = {"ok": True, "contractFingerprint": FP, "rows": [{"id": "1"}], "deps": ["Event"]}

@@ -630,6 +630,20 @@ def _read_bounded_response(response: Any) -> bytes:
     if media not in ("", "application/json", "text/plain") and not media.endswith("+json"):
         raise AipError("CLIENT.PROTOCOL_ERROR", "Response is not JSON", request_id)
     declared = response.headers.get("content-length")
+    status = getattr(response, "status", None)
+    bodyless = status in (204, 304) or (isinstance(status, int) and 100 <= status < 200)
+    chunked = (response.headers.get("transfer-encoding") or "").lower() == "chunked"
+    # urllib uses only the first Content-Length. Conflicting decimal
+    # lengths (including a proxy-combined list) cannot certify a
+    # complete-looking JSON receipt. Keep the existing chunked/bodyless
+    # handling, equal duplicates and single malformed-length/EOF path.
+    if not chunked and not bodyless:
+        get_all = getattr(response.headers, "get_all", None)
+        lengths = get_all("content-length", []) if get_all is not None else ([declared] if declared is not None else [])
+        values = [value.strip(" \t") for header in lengths for value in header.split(",")]
+        if (len(values) > 1 and all(value.isascii() and value.isdigit() for value in values)
+                and len({value.lstrip("0") or "0" for value in values}) > 1):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Conflicting response lengths", request_id)
     declared_bytes = None
     if declared is not None and declared.isascii() and declared.isdigit():
         # Avoid converting attacker-controlled arbitrarily long integers.
@@ -650,9 +664,6 @@ def _read_bounded_response(response: Any) -> bytes:
     # syntactically complete JSON prefix is not a complete fixed-length reply.
     # Match urllib/http.client's chunked and bodyless status semantics; keep
     # invalid or absent Content-Length on the existing parser path.
-    status = getattr(response, "status", None)
-    bodyless = status in (204, 304) or (isinstance(status, int) and 100 <= status < 200)
-    chunked = (response.headers.get("transfer-encoding") or "").lower() == "chunked"
     if declared_bytes is not None and not chunked and not bodyless and len(data) < declared_bytes:
         raise AipError("CLIENT.NETWORK_ERROR", "Response ended before its declared length", request_id)
     return data
