@@ -1,0 +1,37 @@
+actor principal
+operation job thumbnail {
+  input { fileId: Text(1..64) }
+  output { fileId: Text; width: Int; height: Int; bytes: Int }
+  allow actor != null
+  access files.uploads, files.thumbnails
+  effect managed
+  deadline 10s
+  implementation "convert.thumbnail"
+}
+operation job summarizeCsv {
+  input { fileId: Text(1..64) }
+  output { rows: Int; columns: Int; total: Int }
+  allow actor != null
+  access files.uploads
+  effect managed
+  deadline 10s
+  implementation "convert.summarizeCsv"
+}
+operation job spin {
+  input { fileId: Text(1..64) }
+  output { done: Bool }
+  allow actor != null
+  access files.uploads, files.thumbnails
+  effect managed
+  deadline 2s
+  implementation "convert.spin"
+}
+operation job oversize {
+  input { fileId: Text(1..64) }
+  output { fileId: Text }
+  allow actor != null
+  access files.uploads, files.thumbnails
+  effect managed
+  deadline 10s
+  implementation "convert.oversize"
+}
