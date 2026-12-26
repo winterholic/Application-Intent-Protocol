@@ -79,3 +79,8 @@
 ## 알려진 환경 한계
 
 `worker_ctx_types::typed_extensions_pass_tsc...`는 로컬에 `tsc`가 없어 실패하고 CI가 검사한다(이번 변경과 무관한 기존 환경 문제).
+
+## 최종: worker-jobs-linux.yml 51992337593 (SHA 37a44af9)
+
+- `mysql-managed-workers`: success. 새 단계 `mysql_exec_contracts`(MySQL 8.4 서비스 컨테이너, 실제 Node/Python worker, Bubblewrap)를 포함한다.
+- `worker-jobs`: 전체 conclusion은 failure다. "Run extension capability, shared-module and failure-shape tests under Bubblewrap" 단계(여기에 `extension_abi`, `exec03_extension_access`, `exec08_error_classes`를 추가했다)는 success다. 실패한 단계는 "Verify isolated FlaskBB mail delivery and connect-stage recovery" 하나이고 로그가 `TypeError: fetch failed`다. 이번 변경과 무관한 FlaskBB 외부 fetch 단계이며 수정하지 않았다.
