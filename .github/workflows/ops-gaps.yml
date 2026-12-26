@@ -201,7 +201,8 @@ jobs:
             echo "aa639f96ffc1358a6191364835d93a8739289cee01d95ff1eab54ffe365625a8  $jar" | shasum -a 256 -c -
             mkdir -p "$RUNNER_TEMP/pgroot"
             unzip -p "$jar" postgres-darwin-x86_64.txz | tar -xJ -C "$RUNNER_TEMP/pgroot"
-            brew install --force-bottle libpq
+            # The runner image already ships libpq (psql, pg_dump, pg_restore); an upgrade would need a source build.
+            brew list libpq >/dev/null 2>&1 || brew install --force-bottle libpq
             pgbin="$RUNNER_TEMP/pgroot/bin"
             echo "$(brew --prefix libpq)/bin" >> "$GITHUB_PATH"
           fi
