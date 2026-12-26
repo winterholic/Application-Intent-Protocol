@@ -1,5 +1,9 @@
 # FlaskBB 전체 포팅 상태
 
+## 2026-12-26 로컬 보존 라인(2026-11-07) 이식: 활성 모드·삭제 권한·물리 삭제·첫 포인터 복구
+
+보존 브랜치 `backup/local-main-20261107`의 FlaskBB 변경을 현재 main 기준으로 이식했다. 계정 활성 판정은 `canUseAccount`(raw true 또는 정확한 boolean `false`인 `activate_account` 설정)로 통일했고 UI는 그 Setting 한 행만 읽어 실패 시 거부한다. `canDeletePost`는 원본 CanDeletePost(전역 admin·super_mod, 실제 포럼 moderator+editpost, 접근 가능한 미잠금 소유자+editpost)에 맞췄고 Post.delete의 staging `published` 가드는 유지했다. 첫 포인터 전용 `TopicFirstPost` 복구 계획(`--first-posts-only`)과 allocator floor 검사, FaceReview 달력 오류 시각 거부, 릴리스 게이트 실패 영수증, 단계별 결과 게이트도 이식했다. 물리 삭제(`delete` 효과, `on delete` 정책, `targetAccess allow`)와 native keyed `deletePostTarget`은 엔진 문법이 필요해 별도 커밋이며 해당 문법이 main에 들어온 뒤에만 컴파일된다. 보존 라인의 Post.hide/unhide 포인터 구현과 그 시험은 PR #10·#13의 결과가 대체해 가져오지 않았다. 물리 삭제 커밋의 PG 시험은 엔진 브랜치 선행 커밋 위에서 45건 통과했고, native keyed 런타임 시험은 엔진 구현 전이라 미실행이다.
+
 ## 2026-11-17 PR #11 predicate latest 교정 — 기존 exists 비교 형태
 
 Run `44046989694` / job `133915030158`(HEAD `22a1726d`)에서 ORM 13건과 source stale 5필드 보존 JSON은 성공했으나 HTTP fixture-init이 `topicMoveForumKeepsProjection`의 predicate 내부 `latest` 때문에 `DEF.UNSUPPORTED_EFFECT`로 중단됐다. 기존 바이너리 `target/debug/aip service check porting/flaskbb/app.aip`가 로컬에서 같은 오류(line 51)를 재현했다.
