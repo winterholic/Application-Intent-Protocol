@@ -942,6 +942,20 @@ class PythonSdkTest(unittest.TestCase):
         self.assertEqual(enqueue[2], {"operation": "report", "input": {"text": "x"}, "key": "r1", "delayMs": 0})
         self.assertEqual(enqueue[1]["x-aip-contract"], FP)
 
+    def test_zero_byte_managed_files_preserve_metadata_and_empty_bytes(self):
+        server = FakeServer()
+        metadata = {"id": "file-empty", "bucket": "reports", "name": "empty.txt", "mediaType": "text/plain", "size": 0}
+        server.script("/capabilities", {"ok": True, "contractFingerprint": FP, "operations": {}})
+        server.script("/files/put", {"ok": True, "file": metadata, "contractFingerprint": FP})
+        server.script("/files/get", {"ok": True, "file": metadata, "base64": "", "contractFingerprint": FP})
+        client = connect("http://aip", "t1", FP, transport=server)
+        self.assertEqual(client.files.put("reports", "empty.txt", b"", "text/plain"), metadata)
+        self.assertEqual(client.files.get("file-empty"), b"")
+        self.assertEqual([(call[0], call[2]) for call in server.calls if call[0] in ("/files/put", "/files/get")], [
+            ("/files/put", {"bucket": "reports", "name": "empty.txt", "mediaType": "text/plain", "base64": ""}),
+            ("/files/get", {"id": "file-empty"}),
+        ])
+
     def test_job_signal_sends_a_scalar_payload_under_a_key_and_validates_the_receipt(self):
         job = "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d"
         server = FakeServer()
