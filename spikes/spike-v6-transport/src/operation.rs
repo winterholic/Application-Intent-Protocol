@@ -5,7 +5,7 @@ use spike_v2_read::{
 };
 use tokio_postgres::{types::ToSql, Client};
 
-async fn authorize(db: &Client, facts: &Value, name: &str, input: &Value, caller: &Caller, wire: IdWire) -> Result<(), Reject> {
+pub(crate) async fn authorize(db: &Client, facts: &Value, name: &str, input: &Value, caller: &Caller, wire: IdWire) -> Result<(), Reject> {
     let plan = spike_v2_read::plan::plan_operation_authorization(facts, name, input, caller, wire)?;
     let params: Vec<&(dyn ToSql + Sync)> = plan.params.iter().map(|value| value as _).collect();
     let result = tokio::time::timeout(super::server::DB_PREFLIGHT_TIMEOUT, db.query_one(&plan.sql, &params)).await;

@@ -970,9 +970,19 @@ fn operation_binding_module(facts: &Value, binding_import: &str, wire: IdWire, a
 pub fn operation_descriptors(facts: &Value) -> Value {
     let mut descriptors = serde_json::Map::new();
     for (name, operation) in facts["operations"].as_object().into_iter().flatten() {
-        let mut descriptor = serde_json::json!({"lifetime":if operation["kind"] == "job" { "durable" } else { "sync" },"effect":operation["effect"],"deadlineMs":operation["deadlineMs"],"dependencies":operation["dependencies"]});
+        let lifetime = match operation["kind"].as_str() {
+            Some("job") => "durable",
+            Some("stream") => "stream",
+            _ => "sync",
+        };
+        let mut descriptor = serde_json::json!({"lifetime":lifetime,"effect":operation["effect"],"deadlineMs":operation["deadlineMs"],"dependencies":operation["dependencies"]});
         for side in ["input", "output"] {
             descriptor[side] = callable_fields(facts, operation[side].as_array().unwrap(), true);
+        }
+        if lifetime == "stream" {
+            descriptor["chunk"] = callable_fields(facts, operation["chunk"].as_array().unwrap(), true);
+            descriptor["maxChunks"] = operation["maxChunks"].clone();
+            descriptor["maxBytes"] = operation["maxBytes"].clone();
         }
         descriptors.insert(name.clone(), descriptor);
     }

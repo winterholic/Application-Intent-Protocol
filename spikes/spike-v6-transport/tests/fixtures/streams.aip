@@ -1,0 +1,105 @@
+actor principal
+operation stream echo {
+  input { text: Text(1..100); n: Int(0..100000) }
+  chunk { text: Text(0..200) }
+  output { count: Int(0..100000) }
+  allow actor != null
+  effect none
+  deadline 20s
+  maxChunks 1000
+  maxBytes 1000000
+  implementation "streams.echo"
+}
+operation stream limited {
+  input { n: Int(0..100) }
+  chunk { text: Text(0..200) }
+  output { count: Int(0..100) }
+  allow actor != null
+  effect none
+  deadline 20s
+  maxChunks 3
+  implementation "streams.limited"
+}
+operation stream hold {
+  input {}
+  chunk { text: Text(0..200) }
+  output { count: Int(0..10) }
+  allow actor != null
+  effect none
+  deadline 30s
+  implementation "streams.hold"
+}
+operation stream ticker {
+  input {}
+  chunk { text: Text(0..200) }
+  output { count: Int(0..100000) }
+  allow actor != null
+  effect none
+  deadline 30s
+  maxChunks 100000
+  implementation "streams.ticker"
+}
+operation stream flood {
+  input { n: Int(0..100000); progress: Text(0..300) }
+  chunk { text: Text(0..200) }
+  output { count: Int(0..100000) }
+  allow actor != null
+  effect none
+  deadline 30s
+  maxChunks 100000
+  maxBytes 16777216
+  implementation "streams.flood"
+}
+operation stream forbidden {
+  input {}
+  chunk { text: Text(0..200) }
+  output { count: Int(0..10) }
+  allow actor = null
+  effect none
+  deadline 5s
+  implementation "streams.echo"
+}
+operation stream badChunk {
+  input {}
+  chunk { text: Text(0..200) }
+  output { count: Int(0..10) }
+  allow actor != null
+  effect none
+  deadline 5s
+  implementation "streams.badChunk"
+}
+operation stream refuses {
+  input {}
+  chunk { text: Text(0..200) }
+  output { count: Int(0..10) }
+  allow actor != null
+  effect none
+  deadline 5s
+  implementation "streams.refuses"
+}
+operation stream crashes {
+  input {}
+  chunk { text: Text(0..200) }
+  output { count: Int(0..10) }
+  allow actor != null
+  effect none
+  deadline 5s
+  implementation "streams.crashes"
+}
+operation stream shortDeadline {
+  input {}
+  chunk { text: Text(0..200) }
+  output { count: Int(0..10) }
+  allow actor != null
+  effect none
+  deadline 1s
+  implementation "streams.shortDeadline"
+}
+operation read length {
+  input { text: Text }
+  output { length: Int }
+  allow actor != null
+  effect none
+  deadline 2s
+  implementation "streams.length"
+}

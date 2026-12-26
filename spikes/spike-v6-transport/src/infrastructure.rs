@@ -201,6 +201,8 @@ pub struct Infrastructure {
     pub mongo: Option<Arc<dyn spike_v4_worker::MongoCapability>>,
     pub redis: Option<Arc<dyn spike_v4_worker::RedisCapability>>,
     pub retention: Retention,
+    /// `operation stream` delivery: revocation re-check cadence, keepalive and the slow-reader bound.
+    pub streams: crate::stream_transport::StreamOptions,
 }
 
 impl Default for Infrastructure {
@@ -235,6 +237,7 @@ impl Default for Infrastructure {
             mongo: None,
             redis: None,
             retention: Retention::default(),
+            streams: Default::default(),
         }
     }
 }

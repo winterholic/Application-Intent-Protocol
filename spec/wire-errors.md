@@ -684,6 +684,27 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 - 원인: The object storage could not be prepared or read.
 - 수정: Send again after a short delay.
 
+### `WIRE.STREAM_CANCELLED`
+
+`class` request, `retry` never
+
+- 원인: A stream operation ended before its terminal frame because the receiver went away, stopped reading, or lost access. The extension sees this code on its next `ctx.stream.emit`.
+- 수정: Caller: open a new stream if the result is still wanted. Extension: do not catch this error and continue.
+
+### `WIRE.STREAM_CHUNK_INVALID`
+
+`class` server, `retry` never
+
+- 원인: A chunk the extension emitted does not match the exact shape of the operation's `chunk` block. The chunk was not delivered.
+- 수정: Operator: fix the extension or the `chunk` declaration.
+
+### `WIRE.STREAM_LIMIT`
+
+`class` limit, `retry` never
+
+- 원인: A stream operation emitted more frames or more chunk bytes than its `maxChunks` or `maxBytes` declares.
+- 수정: Raise `maxChunks` or `maxBytes` in the definition within the ceilings, or emit less.
+
 ### `WIRE.TARGET_NOT_ALLOWED`
 
 `class` request, `retry` never

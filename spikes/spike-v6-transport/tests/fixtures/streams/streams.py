@@ -1,0 +1,66 @@
+import asyncio
+import os
+
+
+async def echo(input, ctx):
+    for i in range(1, input["n"] + 1):
+        await ctx.stream.emit({"text": f"{input['text']}-{i}"})
+    return {"count": input["n"]}
+
+
+async def limited(input, ctx):
+    for i in range(1, input["n"] + 1):
+        await ctx.stream.emit({"text": f"t{i}"})
+    return {"count": input["n"]}
+
+
+async def hold(input, ctx):
+    await ctx.stream.emit({"text": str(os.getpid())})
+    await asyncio.sleep(60)
+    return {"count": 1}
+
+
+async def ticker(input, ctx):
+    await ctx.stream.emit({"text": str(os.getpid())})
+    for i in range(1, 100001):
+        await asyncio.sleep(0.05)
+        await ctx.stream.emit({"text": f"tick{i}"})
+    return {"count": 100000}
+
+
+async def flood(input, ctx):
+    await ctx.stream.emit({"text": str(os.getpid())})
+    for i in range(1, input["n"] + 1):
+        await ctx.stream.emit({"text": f"chunk-{i}-" + "x" * 100})
+        if i % 500 == 0 and input["progress"]:
+            with open(input["progress"], "w") as handle:
+                handle.write(str(i))
+    if input["progress"]:
+        with open(input["progress"], "w") as handle:
+            handle.write(str(input["n"]))
+    return {"count": input["n"]}
+
+
+async def badChunk(input, ctx):
+    await ctx.stream.emit({"text": 1})
+    return {"count": 0}
+
+
+async def refuses(input, ctx):
+    await ctx.stream.emit({"text": "before"})
+    raise ctx.reject("NOT_TODAY", "오늘은 안 됨")
+
+
+async def crashes(input, ctx):
+    await ctx.stream.emit({"text": "before"})
+    raise RuntimeError("internal secret detail")
+
+
+async def shortDeadline(input, ctx):
+    await ctx.stream.emit({"text": "before"})
+    await asyncio.sleep(60)
+    return {"count": 0}
+
+
+async def length(input, ctx):
+    return {"length": len(input["text"])}

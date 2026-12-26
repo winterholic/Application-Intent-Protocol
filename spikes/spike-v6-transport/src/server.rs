@@ -773,7 +773,7 @@ impl ReadExtensions {
             .map(|(name, operation)| (name.as_str(), operation));
         for (name, ext) in resource_extensions.chain(operations) {
             let read = (ext["kind"] == "read" && ext["effect"] == "none")
-                || (ext["kind"] == "job" && (ext["effect"] == "none" || ext["effect"] == "managed"));
+                || ((ext["kind"] == "job" || ext["kind"] == "stream") && (ext["effect"] == "none" || ext["effect"] == "managed"));
             let write = include_write && ext["kind"] == "write" && ext["effect"] == "db";
             if !read && !write {
                 continue;

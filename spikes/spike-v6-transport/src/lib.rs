@@ -36,6 +36,7 @@ pub mod schedule;
 pub mod server;
 pub(crate) mod slots;
 pub mod socketio;
+pub mod stream_transport;
 pub mod trace;
 pub mod triggers;
 pub mod wire_codes;
@@ -66,6 +67,7 @@ fn capability_available(
     match operation["lifetime"].as_str() {
         Some("durable") => worker_configured && authenticator_configured && durable_configured,
         Some("sync") => (worker_configured || native_keyed(operation)) && sync_supported,
+        Some("stream") => worker_configured && sync_supported,
         _ => false,
     }
 }
@@ -163,7 +165,7 @@ fn shape_extension_failure(result: &mut Value, developer: bool) -> Option<String
 }
 
 /// Read-side failures expose only a validated, intentional business refusal.
-fn read_extension_failure(error: Reject, generic: &str) -> Value {
+pub(crate) fn read_extension_failure(error: Reject, generic: &str) -> Value {
     let mut result = json!({"ok":false,"code":error.code,"msg":generic});
     if error.code == "WIRE.EXTENSION_REJECTED" {
         let business = spike_v4_worker::write::untag(&error.msg)
@@ -1670,6 +1672,7 @@ async fn serve_request(
         "/status",
         "/extension",
         "/operation",
+        "/operation/stream",
         "/capabilities",
         "/jobs/enqueue",
         "/jobs/status",
@@ -1977,6 +1980,36 @@ async fn serve_request(
             return reply(&mut w, &err("WIRE.NOT_FOUND", "operation은 서버 worker 설정이 필요함")).await;
         }
     }
+    if path == "/operation/stream" {
+        if session.is_none() {
+            return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "operation stream은 검증된 세션이 필요함")).await;
+        }
+        if expected_contract.is_none() || expected_contract.as_deref() != contract_fingerprint.as_deref() {
+            return reply(&mut w, &err("WIRE.CONTRACT_MISMATCH", "생성 operation 계약 지문이 필요함")).await;
+        }
+        if accept.as_deref() != Some("text/event-stream") {
+            return reply(&mut w, &err("WIRE.BAD_REQUEST", "Accept: text/event-stream 필요")).await;
+        }
+        if content_type
+            .as_deref()
+            .is_none_or(|value| !value.split(';').next().is_some_and(|media| media.trim().eq_ignore_ascii_case("application/json")))
+        {
+            return reply(&mut w, &err("WIRE.BAD_REQUEST", "Content-Type: application/json 필요")).await;
+        }
+        let exact = body.as_object().is_some_and(|body| body.len() == 2 && body.contains_key("operation") && body.contains_key("input"));
+        let Some(name) = body["operation"].as_str().filter(|_| exact) else {
+            return reply(&mut w, &err("WIRE.BAD_REQUEST", "operation 본문은 operation/input만 허용함")).await;
+        };
+        if let Err(error) = spike_v4_worker::validate_stream(&facts, name, &body["input"], wire) {
+            return reply(&mut w, &err(error.code, &error.msg)).await;
+        }
+        if runtime.extensions.is_none() {
+            return reply(&mut w, &err("WIRE.NOT_FOUND", "operation stream은 서버 worker 설정이 필요함")).await;
+        }
+        if runtime.infrastructure.relational.is_some() {
+            return reply(&mut w, &err("WIRE.ADAPTER_UNSUPPORTED", "operation stream은 이 DB adapter에서 지원하지 않음")).await;
+        }
+    }
     if path == "/capabilities" {
         if session.is_none() {
             return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "capability 탐색은 검증된 세션이 필요함")).await;
@@ -2163,7 +2196,7 @@ async fn serve_request(
     }
     // Take the worker slot before any database work. Otherwise a slow or silent database lets any number of extension requests
     // queue for a connection, because the slot limit would only count requests that already hold one.
-    let needs_extension_slot = path == "/extension" || path == "/operation" || write_extension;
+    let needs_extension_slot = path == "/extension" || path == "/operation" || path == "/operation/stream" || write_extension;
     let mut extension_slot = if needs_extension_slot { runtime.extension_slots.try_acquire().ok() } else { None };
     let saturated = needs_extension_slot && extension_slot.is_none();
     // A saturated server still answers a completed key from the journal, but only when the database answers promptly.
@@ -2246,6 +2279,23 @@ async fn serve_request(
     } else {
         None
     };
+    if path == "/operation/stream" {
+        let Some(session) = session.as_ref() else { return };
+        let name = body["operation"].as_str().unwrap_or_default();
+        let call = stream_transport::StreamCall {
+            runtime: &runtime,
+            facts: &facts,
+            wire,
+            keys: &keys,
+            session,
+            token: token.as_deref().unwrap_or_default(),
+            name,
+            input: &body["input"],
+            fingerprint: contract_fingerprint.as_deref(),
+        };
+        stream_transport::serve(&mut w, &mut rd, call).await;
+        return;
+    }
     if let Some(backend) = runtime.infrastructure.relational.clone() {
         if path == "/capabilities" {
             // A configured adapter must pass its own deployment/readiness
