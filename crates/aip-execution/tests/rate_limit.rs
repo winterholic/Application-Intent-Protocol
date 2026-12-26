@@ -220,21 +220,33 @@ async fn a_second_burst_inside_one_window_is_refused_whatever_the_clock_boundary
     db.batch_execute(&format!("CREATE SCHEMA {schema}")).await.unwrap();
     let limiter = RateLimiter::new(&schema).unwrap();
     limiter.install(&db).await.unwrap();
-    let policy = Policy { limit: 4, window: Duration::from_millis(1500) };
+    // The window is long against the work of a slow machine: every scope is judged by its own age, never by an assumed schedule.
+    let window = Duration::from_millis(3000);
+    let policy = Policy { limit: 4, window };
     let scopes: Vec<String> = (0..20).map(|n| format!("burst-{n}")).collect();
+    let mut started = Vec::new();
     for scope in &scopes {
         for _ in 0..4 {
             assert_eq!(limiter.check(&mut db, scope, "read", policy).await.unwrap(), Decision::Allowed);
         }
+        started.push(std::time::Instant::now());
         // Spread the first bursts over different clock offsets.
         tokio::time::sleep(Duration::from_millis(11)).await;
     }
     tokio::time::sleep(Duration::from_millis(1100)).await;
-    for scope in &scopes {
+    let slack = Duration::from_millis(400); // the counter is conservative by up to one sub-bucket (a tenth of the window)
+    let mut judged = 0;
+    for (scope, first) in scopes.iter().zip(&started) {
+        let age = first.elapsed();
         let decision = limiter.check(&mut db, scope, "read", policy).await.unwrap();
-        assert!(matches!(decision, Decision::Limited { retry_after_ms } if (1..=1500).contains(&retry_after_ms)), "{scope}: {decision:?}");
+        if age + slack < window {
+            judged += 1;
+            assert!(matches!(decision, Decision::Limited { retry_after_ms } if (1..=3000).contains(&retry_after_ms)), "{scope} at {age:?}: {decision:?}");
+        }
     }
-    tokio::time::sleep(Duration::from_millis(900)).await;
+    assert!(judged >= 10, "the machine was too slow to judge the burst ({judged} of 20)");
+    // Everything is freed once the last burst left the window (and one sub-bucket).
+    tokio::time::sleep((window + slack).saturating_sub(started[started.len() - 1].elapsed())).await;
     for scope in &scopes {
         assert_eq!(limiter.check(&mut db, scope, "read", policy).await.unwrap(), Decision::Allowed, "{scope} frees up after the window");
     }
