@@ -135,7 +135,15 @@ fi
 # Each engine owns its test setup. Collect independent runtime failures too;
 # retain Cargo's failed-test exit and run other test binaries with --no-fail-fast.
 # The DB guard and successful lint gate above remain mandatory prerequisites.
-verify_independent "workspace runtime tests" cargo test --workspace --locked --no-fail-fast
+if [[ "${AIP_VERIFY_CI_NATIVE_MIGRATION:-0}" == 1 ]]; then
+  # The mapped CI service has a different server-side port/address; the
+  # backend-interruption tests must keep their direct-endpoint guard intact.
+  # Run the entire excluded package independently, even when another suite fails.
+  verify_independent "workspace runtime tests (except dedicated migration package)" cargo test --workspace --exclude aip-migrate --locked --no-fail-fast
+  verify_independent "migration package on dedicated direct PostgreSQL fixture" bash scripts/verify-ci-migration-native.sh
+else
+  verify_independent "workspace runtime tests" cargo test --workspace --locked --no-fail-fast
+fi
 verify_independent "crypto all-feature tests" cargo test -p aip-crypto --all-features --locked --no-fail-fast
 verify_independent "PoC runtime tests" cargo test -p aip-cli --features poc-runtime --locked --no-fail-fast
 # These product engines are path dependencies excluded from the root workspace.
