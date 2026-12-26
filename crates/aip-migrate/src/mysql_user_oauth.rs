@@ -76,6 +76,12 @@ impl MysqlUserOAuthStore {
     }
 }
 
+/// READ COMMITTED: the statements here need the row lock of one flow or link, not the gap locks of REPEATABLE READ, which let two
+/// principals that begin at the same moment deadlock on neighbouring index gaps.
+fn read_committed() -> TxOpts {
+    TxOpts::default().with_isolation_level(Some(mysql_async::IsolationLevel::ReadCommitted)).clone()
+}
+
 type LinkTuple = (String, String, Option<String>, Option<String>, i64, String, bool);
 
 fn link_from(tuple: LinkTuple) -> LinkRow {
@@ -100,7 +106,7 @@ impl Store for MysqlUserOAuthStore {
     fn put_flow(&self, flow: NewFlow, now: i64) -> StoreFuture<'_, ()> {
         Box::pin(within(BUDGET, async move {
             let mut conn = self.conn().await?;
-            let mut tx = conn.start_transaction(TxOpts::default()).await.map_err(|_| Error::Storage)?;
+            let mut tx = conn.start_transaction(read_committed()).await.map_err(|_| Error::Storage)?;
             // Serialises one owner's begins so the pending cap is exact (the lock is released by the commit).
             let lock = format!("aip-oauth-flows:{}", flow.owner);
             let got: Option<i64> = tx.exec_first("SELECT GET_LOCK(SHA2(?,256),5)", (&lock,)).await.map_err(|_| Error::Storage)?;
@@ -138,7 +144,7 @@ impl Store for MysqlUserOAuthStore {
     fn take_flow<'a>(&'a self, state_hash: &'a str, owner: &'a str, now: i64) -> StoreFuture<'a, Option<Flow>> {
         Box::pin(within(BUDGET, async move {
             let mut conn = self.conn().await?;
-            let mut tx = conn.start_transaction(TxOpts::default()).await.map_err(|_| Error::Storage)?;
+            let mut tx = conn.start_transaction(read_committed()).await.map_err(|_| Error::Storage)?;
             // The row lock makes the read and the delete one decision: two callers with the same state cannot both see it.
             let row: Option<(String, String)> = tx
                 .exec_first(
@@ -197,7 +203,7 @@ impl Store for MysqlUserOAuthStore {
     fn delete_link<'a>(&'a self, owner: &'a str, provider: &'a str) -> StoreFuture<'a, Option<LinkRow>> {
         Box::pin(within(BUDGET, async move {
             let mut conn = self.conn().await?;
-            let mut tx = conn.start_transaction(TxOpts::default()).await.map_err(|_| Error::Storage)?;
+            let mut tx = conn.start_transaction(read_committed()).await.map_err(|_| Error::Storage)?;
             let row: Option<LinkTuple> = tx
                 .exec_first(format!("SELECT {LINK_COLUMNS} FROM {} WHERE owner=? AND provider=? FOR UPDATE", self.links), (owner, provider))
                 .await
@@ -224,7 +230,7 @@ impl Store for MysqlUserOAuthStore {
             let mut conn = self.conn().await?;
             // Callers that arrive while another instance refreshes wait here, then see the fresh row and do not call the provider.
             conn.query_drop("SET SESSION innodb_lock_wait_timeout=60, SESSION max_execution_time=0").await.map_err(|_| Error::Storage)?;
-            let mut tx = conn.start_transaction(TxOpts::default()).await.map_err(|_| Error::Storage)?;
+            let mut tx = conn.start_transaction(read_committed()).await.map_err(|_| Error::Storage)?;
             let row: Option<LinkTuple> = match tx
                 .exec_first(format!("SELECT {LINK_COLUMNS} FROM {} WHERE owner=? AND provider=? FOR UPDATE", self.links), (owner, provider))
                 .await
