@@ -138,7 +138,7 @@ jobs:
           npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
           python3 --version
           python3 -m venv "$RUNNER_TEMP/aip-python-checks"
-          "$RUNNER_TEMP/aip-python-checks/bin/pip" install --no-cache-dir mypy==2.4.0 setuptools wheel
+          "$RUNNER_TEMP/aip-python-checks/bin/pip" install --no-cache-dir mypy==2.4.0 jsonschema==4.26.0 setuptools wheel
           echo "$RUNNER_TEMP/aip-python-checks/bin" >> "$GITHUB_PATH"
       - name: Configure CI Bubblewrap user namespace policy
         shell: bash
