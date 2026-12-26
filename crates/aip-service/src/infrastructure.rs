@@ -584,6 +584,7 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
         streams: Default::default(),
         privacy: config.privacy.as_ref().map(|p| privacy_runtime(p, lookup)).transpose()?,
         tenancy: None,
+        rollout: config.rollout.as_ref().map(|rollout| rollout.build(&config.schema)).transpose()?,
         retention: spike_v6_transport::infrastructure::Retention {
             outbox_dispatched_days: config.retention.outbox_dispatched_days,
             outbox_unhandled_days: config.retention.outbox_unhandled_days,
@@ -594,13 +595,59 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
     Ok(result)
 }
 
+/// Operator rollout gates (OPS-11). See `spike_v6_transport::rollout`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RolloutConfig {
+    /// How often a server reads the newest generation (1..=300).
+    #[serde(default = "default_rollout_refresh")]
+    pub refresh_secs: u64,
+    /// A server that has not read the table for this long refuses gated targets (at least twice `refresh_secs`, at most 3600).
+    #[serde(default = "default_rollout_staleness")]
+    pub max_staleness_secs: u64,
+}
+
+fn default_rollout_refresh() -> u64 {
+    5
+}
+
+fn default_rollout_staleness() -> u64 {
+    60
+}
+
+impl RolloutConfig {
+    pub fn build(&self, schema: &str) -> Result<std::sync::Arc<spike_v6_transport::rollout::Rollout>, serde_json::Value> {
+        if !(1..=300).contains(&self.refresh_secs) || self.max_staleness_secs < self.refresh_secs * 2 || self.max_staleness_secs > 3600 {
+            return Err(super::error("BAD_CONFIG", "rollout: refresh_secs는 1..=300, max_staleness_secs는 refresh_secs의 2배 이상 3600 이하"));
+        }
+        spike_v6_transport::rollout::Rollout::new(
+            schema,
+            spike_v6_transport::rollout::Options {
+                refresh: Duration::from_secs(self.refresh_secs),
+                max_staleness: Duration::from_secs(self.max_staleness_secs),
+            },
+        )
+        .map(std::sync::Arc::new)
+        .map_err(|message| super::error("BAD_CONFIG", &format!("rollout: {message}")))
+    }
+}
+
 pub fn empty_environment() -> HashMap<String, String> {
     HashMap::new()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::metrics_token;
+    use super::{RolloutConfig, metrics_token};
+
+    #[test]
+    fn rollout_timing_is_bounded_and_staleness_outlasts_two_refreshes() {
+        let build = |refresh_secs, max_staleness_secs| RolloutConfig { refresh_secs, max_staleness_secs }.build("aip_x").is_ok();
+        assert!(build(5, 60) && build(1, 2) && build(300, 3600));
+        assert!(!build(0, 60) && !build(301, 3600) && !build(5, 9) && !build(5, 3601));
+        assert!(serde_json::from_str::<RolloutConfig>(r#"{"refresh_secs":5,"bypass_auth":true}"#).is_err());
+        assert!(serde_json::from_str::<RolloutConfig>("{}").is_ok_and(|config| config.refresh_secs == 5 && config.max_staleness_secs == 60));
+    }
 
     #[test]
     fn a_metrics_token_must_come_from_a_named_variable_and_be_long() {

@@ -7,6 +7,7 @@ mod infrastructure;
 mod objects_cli;
 mod privacy_cli;
 mod rag;
+mod rollout_cli;
 mod tenancy_cli;
 mod triggers;
 use clap::{Subcommand, ValueEnum};
@@ -280,6 +281,13 @@ pub enum Command {
         #[command(subcommand)]
         command: PrivacyCommand,
     },
+    /// Operator-only rollout gates (OPS-11): versioned, append-only restrict-only switches for operations and extensions
+    Rollout {
+        #[arg(long)]
+        config: PathBuf,
+        #[command(subcommand)]
+        command: Rollout,
+    },
     /// Operator-only installation of the automatic tenant isolation fence (SEC-02)
     Tenancy {
         #[arg(long)]
@@ -376,6 +384,50 @@ pub enum ObjectsCommand {
         /// Skip the check that waits about 3 seconds for a 1 second presigned URL to expire
         #[arg(long)]
         no_expiry_check: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum Rollout {
+    /// Create the rollout tables (migration role). A server configured with `rollout` refuses to start without them.
+    Enable,
+    /// Append a new generation from a JSON document (`aip-rollout/1`). The document is validated and its gates are checked against
+    /// the deployed definition. `--expect-generation` refuses the write when someone else appended first.
+    Apply {
+        #[arg(long)]
+        file: PathBuf,
+        #[arg(long)]
+        expect_generation: Option<i64>,
+        #[arg(long, default_value = "operator")]
+        actor: String,
+        #[arg(long, default_value = "")]
+        note: String,
+    },
+    /// Append a new generation that repeats an older one. History is never edited or removed.
+    Rollback {
+        #[arg(long)]
+        to: i64,
+        #[arg(long)]
+        expect_generation: Option<i64>,
+        #[arg(long, default_value = "operator")]
+        actor: String,
+        #[arg(long, default_value = "")]
+        note: String,
+    },
+    /// Print one generation's document (default: the newest)
+    Show {
+        #[arg(long)]
+        generation: Option<i64>,
+    },
+    /// List generations newest first (who, when, digest, note)
+    History {
+        #[arg(long, default_value_t = 50)]
+        limit: i64,
+    },
+    /// The newest generation, the instances that reported recently and whether they all run it
+    Status {
+        #[arg(long, default_value_t = 120)]
+        within_secs: i64,
     },
 }
 
@@ -731,6 +783,9 @@ pub struct Config {
     /// Automatic tenant isolation (PostgreSQL only). See `spike_v6_transport::tenancy`.
     #[serde(default)]
     pub tenancy: Option<spike_v6_transport::tenancy::TenancyConfig>,
+    /// Operator rollout gates (PostgreSQL only, OPS-11). Absent means no gate is evaluated and no table is read.
+    #[serde(default)]
+    pub rollout: Option<infrastructure::RolloutConfig>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2326,6 +2381,7 @@ pub async fn run(command: Command) -> Result<Value, Value> {
         Command::Delegation { config, command } => delegation::run(configuration(&config)?, command).await,
         Command::Objects { config, command } => objects_cli::run(configuration(&config)?, command).await,
         Command::Privacy { config, command } => privacy_cli::run(configuration(&config)?, command).await,
+        Command::Rollout { config, command } => rollout_cli::run(configuration(&config)?, command).await,
         Command::Tenancy { config, command } => tenancy_cli::run(configuration(&config)?, command).await,
     }
 }

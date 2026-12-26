@@ -399,6 +399,7 @@ pub(crate) fn render() -> String {
     let mut out = String::new();
     out.push_str("# HELP aip_request_log_dropped_total Request log lines dropped from the bounded writer queue.\n# TYPE aip_request_log_dropped_total counter\n");
     out.push_str(&format!("aip_request_log_dropped_total {}\n", REQUEST_LOG_DROPPED.load(Ordering::Relaxed)));
+    crate::rollout::render_metrics(&mut out);
     out.push_str("# HELP aip_db_pool_operations_total PostgreSQL pool lifecycle outcomes.\n# TYPE aip_db_pool_operations_total counter\n");
     for ((phase, result), count) in pool_counts() {
         out.push_str(&format!("aip_db_pool_operations_total{{phase=\"{phase}\",result=\"{result}\"}} {count}\n"));

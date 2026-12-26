@@ -467,6 +467,13 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 - 원인: The operator requires the account's current consent to a purpose for this operation, and the account has not given it (or has withdrawn it, or gave another version).
 - 수정: Record the consent through `/privacy/consent`, then repeat the request. A delegated request or a service principal can never satisfy it.
 
+### `WIRE.FEATURE_DISABLED`
+
+`class` authorization, `retry` never
+
+- 원인: The operator turned this operation or extension off for the caller through a rollout gate (flag off, caller outside the percentage cohort, or on the deny list). The request was not started and nothing changed.
+- 수정: Do not retry. Ask the operator when the feature is enabled for this caller.
+
 ### `WIRE.FORBIDDEN`
 
 `class` authorization, `retry` never
@@ -739,6 +746,13 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 
 - 원인: The deployment marker is missing: the database was not initialized for this definition.
 - 수정: Operator: run `aip service init` or `aip service migrate`.
+
+### `WIRE.ROLLOUT_UNAVAILABLE`
+
+`class` availability, `retry` later
+
+- 원인: The operator gated this operation or extension (rollout gate) and this server instance cannot show a current, valid rollout generation: it could not read the rollout table within `max_staleness_secs`, or the newest generation failed validation. Gated targets are refused until the state is known; ungated ones are not affected.
+- 수정: Send again after a short delay. Operator: check the database connection and `aip service rollout status`.
 
 ### `WIRE.SERVER_BUSY`
 

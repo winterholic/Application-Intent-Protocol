@@ -66,6 +66,8 @@ function mintToken(dir, subjects) {
  * @param {"node" | "python"} [spec.workerLanguage]  worker 언어, 기본 node
  * @param {string} [spec.wire]       "decimal"(기본) | "safe"
  * @param {boolean} [spec.serve]     false면 check·gen·init까지만 한다
+ * @param {object} [spec.config]     service.json에 덧붙일 설정(rollout 등)
+ * @param {(context: object) => void | Promise<void>} [spec.beforeServe]  principal 바인딩 뒤, 서버를 띄우기 전에 한 번 호출한다
  */
 export async function startFixture(spec) {
   const dir = join(temp, randomUUID());
@@ -89,6 +91,7 @@ export async function startFixture(spec) {
       for (const [name, source] of Object.entries(spec.extensions)) writeFileSync(join(extDir, name), source);
       config.workers = { directory: extDir, language: spec.workerLanguage ?? "node", enable_writes: true };
     }
+    Object.assign(config, spec.config ?? {});
     writeFileSync(configPath, JSON.stringify(config));
     const check = run(binary, ["service", "check", appPath, ...(spec.checkArgs ?? [])], { allowFail: spec.allowCheckFailure });
     if (spec.allowCheckFailure && check.status !== 0) {
@@ -103,6 +106,9 @@ export async function startFixture(spec) {
     if (spec.seed) psql(spec.seed.replaceAll("${S}", schema));
     for (const [subject, actor] of Object.entries(actors)) {
       run(binary, ["service", "principal", "--config", configPath, "bind", "--subject", subject, "--actor", String(actor)]);
+    }
+    if (spec.beforeServe) {
+      await spec.beforeServe({ dir, schema, appPath, configPath, tokens, fingerprint, binary, sql: (statement) => psql(statement.replaceAll("${S}", schema)) });
     }
     const listening = spec.serve === false ? undefined : await serve(owned, appPath, configPath);
     const base = listening ? `http://${listening.address}` : undefined;

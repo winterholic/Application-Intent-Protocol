@@ -280,6 +280,34 @@ aip service tenancy --config service.json disable
 - `"unit":"cost"`는 read의 계획 비용 추정값(`budget.cost`와 같은 단위)을 쓴다. 한도는 창당 비용 예산이다. 계획에 실패하는 read는 청구할 비용이 없어 자기 오류를 받는다. 한 요청의 비용이 `limit`보다 크면 창을 건드리지 않고 거절한다.
 - 모든 scope는 한 번의 원자적 admission으로 처리되어 하나라도 넘으면 어느 창도 소모하지 않는다. 한도 초과는 `429 WIRE.RATE_LIMITED`와 `Retry-After`, 카운터를 읽지 못하면 닫힌 채 `503 WIRE.DB_UNAVAILABLE`이다. tenant 확인·인증에서 거절된 요청은 admission에 도달하지 않아 창을 쓰지 않는다.
 - 범위 밖: 네트워크 계층 DDoS는 reverse proxy의 몫이다. 창은 고정 창이라 경계에서 최대 2배가 순간 통과할 수 있다. 설계: `plan-docs/decisions/SEC-12-rate-policies-2026-12-26-claude.md`.
+## 배포 단계 게이트(OPS-11)
+
+운영자가 operation이나 확장을 호출자별로 끄고 켜는 장치다. 게이트는 제한만 한다. 인증, 행 정책, `allow`, 배포 fence, schema digest, 계약 지문 검사는 게이트를 통과한 요청에도 그대로 적용되므로 어떤 flag 값도 정책이 거부하는 요청을 받아들이게 하지 못한다. 문서에 쓰인 것이 없으면 아무것도 막지 않는다. PostgreSQL 어댑터 전용이다(MySQL 어댑터는 `rollout` 설정이 있으면 시작을 거부한다). 설계와 위협 모델은 `plan-docs/decisions/OPS-11-rollout-gates-2026-12-26-claude.md`다.
+
+```
+aip service rollout --config service.json enable                       # 테이블 생성(migration 역할). 서버 설정에 rollout을 넣고 재시작
+aip service rollout --config service.json apply --file rollout.json --expect-generation 3 --actor alice --note "beta 10%"
+aip service rollout --config service.json rollback --to 2              # 새 generation으로 옛 문서를 반복한다. 기록은 지우지 않는다
+aip service rollout --config service.json show [--generation N]
+aip service rollout --config service.json history --limit 20
+aip service rollout --config service.json status --within-secs 120     # 최근 보고한 인스턴스와 모두 최신 generation인지
+```
+
+서비스 설정에는 `"rollout": {"refresh_secs": 5, "max_staleness_secs": 60}`을 넣는다(refresh 1~300초, staleness는 refresh의 2배 이상 3600초 이하). 서버는 시작할 때 테이블과 유효한 최신 generation을 요구하고, 이후 `refresh_secs`마다 최신 행을 읽어 문서를 한 번에 바꾼다.
+
+문서(`aip-rollout/1`):
+
+```json
+{"version":"aip-rollout/1",
+ "flags":{"beta":{"enabled":true,"percent":10,"allow":[7],"deny":[9]}},
+ "gates":{"operation:export":"beta","extension:Order.score":"beta"}}
+```
+
+판정 순서는 고정이다. `enabled:false`(kill switch)면 거부, `deny`에 있으면 거부, `allow`에 있으면 허용, 아니면 `sha256(flag, actor id) mod 100 < percent`면 허용이다. 정의되지 않은 flag나 actor가 없는 호출자는 꺼짐이다. `percent`는 기본 100이고 같은 호출자는 어느 인스턴스에서나 같은 쪽에 속한다. 게이트 대상은 `operation:<이름>`(동기, stream, job 투입 포함)과 `extension:<Resource.이름>`(읽기·쓰기 확장)이다. 직접 `/read`와 `/apply` 전이는 대상이 아니다. 문서는 64 KiB, flag 128개, gate 256개, 목록당 actor 256명까지이고, `apply`는 배포된 정의에 없는 대상과 정의되지 않은 flag 참조를 거부한다.
+
+호출자가 받는 코드는 둘이다. `WIRE.FEATURE_DISABLED`(재시도 never)는 운영자가 이 호출자에게 대상을 껐다는 뜻이고 요청은 시작되지 않았다. `WIRE.ROLLOUT_UNAVAILABLE`(재시도 later)는 이 인스턴스가 현재 유효한 generation을 증명하지 못한다는 뜻이다. 후자는 테이블을 `max_staleness_secs` 동안 읽지 못했을 때, 최신 행이 검증이나 digest 검사에 실패했을 때, 최신 generation이 이 프로세스가 적용한 것보다 낮을 때(복원본, 뒤처진 replica, 지워진 행), 같은 generation 번호의 digest가 달라졌을 때(분기된 기록) 게이트가 걸린 대상에만 나온다. 게이트가 없는 대상은 어떤 경우에도 영향이 없다. 시작한 요청은 시작할 때 한 번 판정되고, 이미 큐에 들어간 job은 이후 generation이 회수하지 않는다.
+
+테이블 `aip_rollout_generation`은 append-only다(UPDATE·DELETE·TRUNCATE는 소유자도 거부). 런타임 역할에는 `aip_rollout_generation` SELECT와 `aip_rollout_instances` INSERT·UPDATE만 주면 되고 generation은 쓸 수 없다. `/metrics`는 `aip_rollout_generation`, `aip_rollout_broken`, `aip_rollout_refresh_failures_total`, `aip_rollout_denied_total{reason}`를 낸다. 비밀은 문서에 넣지 않는다.
 
 ## 요청·operation·job metrics
 

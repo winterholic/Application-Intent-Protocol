@@ -525,6 +525,21 @@ pub(crate) async fn listen_with_fingerprint(
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "tenancy check timed out"))??;
         verified.map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
     }
+    if let Some(rollout) = runtime.infrastructure.rollout.clone() {
+        if runtime.infrastructure.relational.is_some() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "rollout gates are served by the PostgreSQL adapter only"));
+        }
+        let pool =
+            runtime.db_pool.as_ref().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "rollout gates require the PostgreSQL pool"))?;
+        tokio::time::timeout(DB_PREFLIGHT_TIMEOUT, async {
+            let db = pool.acquire().await.map_err(|_| io::Error::other("rollout database unavailable"))?;
+            let loaded = rollout.load_at_startup(&db).await;
+            let _ = db.release().await;
+            loaded
+        })
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "rollout check timed out"))??;
+    }
     let listener = TcpListener::bind(address).await?;
     let address = listener.local_addr()?;
     let facts = Arc::new(facts);
@@ -543,6 +558,9 @@ pub(crate) async fn listen_with_fingerprint(
         }
         if runtime.infrastructure.privacy.is_some() && runtime.deployment.is_some() {
             background.spawn(crate::privacy::supervise(runtime.clone()));
+        }
+        if runtime.infrastructure.rollout.is_some() {
+            background.spawn(crate::rollout::supervise(runtime.clone()));
         }
         if matches!(
             runtime.infrastructure.objects,

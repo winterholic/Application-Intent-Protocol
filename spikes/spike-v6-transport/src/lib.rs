@@ -35,6 +35,7 @@ pub mod rag_transport;
 pub mod realtime;
 mod relational;
 pub mod relational_jobs;
+pub mod rollout;
 pub mod schedule;
 pub mod server;
 pub(crate) mod slots;
@@ -2492,6 +2493,21 @@ async fn serve_request(
             "remainingMs": remaining,
         });
         return reply(&mut w, &result.to_string()).await;
+    }
+    // OPS-11: an operator rollout gate may withdraw an operation or extension from a caller. It runs after authentication and before any
+    // execution, journal replay or job enqueue, and it can only refuse: every later check still applies to what it lets through.
+    if let Some(rollout) = runtime.infrastructure.rollout.as_ref() {
+        let target = match path.as_str() {
+            "/operation" | "/operation/stream" | "/jobs/enqueue" => body["operation"].as_str().map(|name| format!("operation:{name}")),
+            "/extension" => body["extension"].as_str().map(|name| format!("extension:{name}")),
+            "/apply" if write_extension => body["request"]["extension"].as_str().map(|name| format!("extension:{name}")),
+            _ => None,
+        };
+        if let Some(target) = target {
+            if let Err(denial) = rollout.admit(&target, session.as_ref().map(|session| session.actor_id)) {
+                return reply(&mut w, &err(denial.code(), denial.message())).await;
+            }
+        }
     }
     // Take the worker slot before any database work. Otherwise a slow or silent database lets any number of extension requests
     // queue for a connection, because the slot limit would only count requests that already hold one.

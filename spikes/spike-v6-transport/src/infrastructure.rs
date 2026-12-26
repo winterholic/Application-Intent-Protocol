@@ -210,6 +210,8 @@ pub struct Infrastructure {
     /// Automatic tenant isolation (SEC-02). When set, the server refuses to start unless the row-level-security fence is installed and
     /// the database role cannot bypass it.
     pub tenancy: Option<Arc<crate::tenancy::TenancyRuntime>>,
+    /// Operator rollout gates (OPS-11). Off unless configured; the server then requires the tables and a valid newest generation.
+    pub rollout: Option<Arc<crate::rollout::Rollout>>,
 }
 
 impl Default for Infrastructure {
@@ -248,6 +250,7 @@ impl Default for Infrastructure {
             privacy: None,
             streams: Default::default(),
             tenancy: None,
+            rollout: None,
         }
     }
 }
