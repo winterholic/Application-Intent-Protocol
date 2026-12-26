@@ -41,6 +41,9 @@ impl<T: KekProvider + ?Sized> KekProvider for Arc<T> {
     }
 }
 
+/// A retained KEK id with the independent subkey derived from it for one purpose.
+pub type DerivedRoot = (String, Zeroizing<[u8; 32]>);
+
 pub struct LocalProvider {
     active: String,
     keys: BTreeMap<String, Zeroizing<[u8; 32]>>,
@@ -100,7 +103,7 @@ impl LocalProvider {
 
     /// Roots for keys that are not envelopes (idempotency fingerprints, blind indexes), derived per retained KEK and per
     /// `purpose` so they stay independent of the wrapping key and of each other. The ring order is by id.
-    pub fn derive_ring(&self, purpose: &[u8]) -> Result<Vec<(String, Zeroizing<[u8; 32]>)>, Error> {
+    pub fn derive_ring(&self, purpose: &[u8]) -> Result<Vec<DerivedRoot>, Error> {
         if purpose.is_empty() {
             return Err(Error::InvalidInput);
         }
