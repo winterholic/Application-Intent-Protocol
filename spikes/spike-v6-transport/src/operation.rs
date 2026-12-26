@@ -16,6 +16,74 @@ async fn authorize(db: &Client, facts: &Value, name: &str, input: &Value, caller
     }
 }
 
+/// Execute the compiler-checked native keyed projection without starting a worker.
+/// Authorization and projection share one parameterized SQL statement and a miss is deliberately opaque.
+pub async fn invoke_native_keyed(db: &mut Client, facts: &Value, body: &Value, caller: &Caller, wire: IdWire) -> Value {
+    let Some(name) = body["operation"].as_str() else { return json!({"ok":false,"code":"WIRE.BAD_REQUEST"}) };
+    let input = &body["input"];
+    if let Err(error) = spike_v4_worker::validate_operation(facts, name, input, wire) {
+        return json!({"ok":false,"code":error.code});
+    }
+    let plan = match spike_v2_read::plan::plan_native_keyed_operation(facts, name, input, caller, wire) {
+        Ok(plan) => plan,
+        Err(error) => return json!({"ok":false,"code":error.code}),
+    };
+    let params: Vec<&(dyn ToSql + Sync)> = plan.params.iter().map(|value| value as _).collect();
+    let row = match tokio::time::timeout(std::time::Duration::from_millis(plan.deadline_ms), db.query_opt(&plan.sql, &params)).await {
+        Ok(Ok(Some(row))) => row,
+        Ok(Ok(None)) => return json!({"ok":false,"code":"WIRE.ACCESS_DENIED"}),
+        _ => return json!({"ok":false,"code":"WIRE.DB_UNAVAILABLE"}),
+    };
+    let mut output: Value = match row.try_get(0) {
+        Ok(value) => value,
+        Err(_) => return json!({"ok":false,"code":"WIRE.OUTPUT_INVALID"}),
+    };
+    if let Err(error) = check_native_output(facts, &facts["operations"][name]["output"], &output) {
+        return json!({"ok":false,"code":error.code});
+    }
+    match spike_v2_read::id_wire::encode_rows(vec![output], &plan.output_type, wire) {
+        Ok(mut rows) if rows.len() == 1 => {
+            output = rows.remove(0);
+            json!({"ok":true,"output":output})
+        }
+        Ok(_) => json!({"ok":false,"code":"WIRE.OUTPUT_INVALID"}),
+        Err(error) => json!({"ok":false,"code":error.code}),
+    }
+}
+
+fn check_native_output(facts: &Value, declared: &Value, output: &Value) -> Result<(), Reject> {
+    let invalid = || Reject { code: "WIRE.OUTPUT_INVALID", msg: "native operation 출력 계약 불일치".into() };
+    let object = output.as_object().ok_or_else(invalid)?;
+    let fields = declared.as_array().ok_or_else(invalid)?;
+    if object.len() != fields.len() || fields.iter().any(|field| !object.contains_key(field[0].as_str().unwrap_or(""))) {
+        return Err(invalid());
+    }
+    for field in fields {
+        let name = field[0].as_str().ok_or_else(invalid)?;
+        let ty = field[1].as_str().ok_or_else(invalid)?;
+        let value = object.get(name).ok_or_else(invalid)?;
+        if value.is_null() {
+            if ty.ends_with('?') {
+                continue;
+            }
+            return Err(invalid());
+        }
+        let base = ty.trim_end_matches('?');
+        let valid = match spike_v2_read::sqlgen::ref_target(base) {
+            Some(resource) if spike_v2_read::id_wire::id_kind(facts, resource) == "uuid" => {
+                value.as_str().is_some_and(|text| spike_v2_read::id_wire::parse_uuid(text).is_ok())
+            }
+            Some(_) => value.as_i64().is_some_and(|id| id >= 0),
+            None if base == "Bool" => value.is_boolean(),
+            _ => false,
+        };
+        if !valid {
+            return Err(invalid());
+        }
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn invoke_with_launch(
     db: &mut Client,
@@ -92,5 +160,26 @@ async fn invoke_inner(
         }
         Ok(Err(error)) => json!({"ok":false,"code":error.code}),
         Err(_) => json!({"ok":false,"code":"WIRE.DEADLINE_EXCEEDED"}),
+    }
+}
+
+#[cfg(test)]
+mod native_output_tests {
+    use super::*;
+
+    #[test]
+    fn native_output_requires_exact_typed_record_including_nullable_key() {
+        let facts = json!({"resources":{"Topic":{"idKind":"integer"},"Forum":{"idKind":"integer"}}});
+        let declared = json!([["topicId", "Id<Topic>", null], ["firstPost", "Bool", null], ["forumId", "Id<Forum>?", null]]);
+        assert!(check_native_output(&facts, &declared, &json!({"topicId":3,"firstPost":false,"forumId":null})).is_ok());
+        assert_eq!(
+            check_native_output(&facts, &declared, &json!({"topicId":3,"firstPost":false,"forumId":null,"postId":4})).unwrap_err().code,
+            "WIRE.OUTPUT_INVALID"
+        );
+        assert_eq!(
+            check_native_output(&facts, &declared, &json!({"topicId":3,"firstPost":"false","forumId":null})).unwrap_err().code,
+            "WIRE.OUTPUT_INVALID"
+        );
+        assert_eq!(check_native_output(&facts, &declared, &json!({"topicId":3,"firstPost":false})).unwrap_err().code, "WIRE.OUTPUT_INVALID");
     }
 }

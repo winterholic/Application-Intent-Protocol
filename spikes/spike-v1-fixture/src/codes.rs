@@ -131,6 +131,8 @@ pub const BLOCK_KEYS: &[(&str, &[&str])] = &[
     ("traverse", &["select", "sort", "limit"]),
     ("aggregate", &["input", "source", "sourceAccess", "groupKey", "where", "callerFilter", "rowOutput", "release"]),
     ("extension", &["input", "output", "access", "effect", "deadline", "implementation", "internal"]),
+    ("operation", &["input", "output", "allow", "access", "effect", "deadline", "implementation", "internal", "native"]),
+    ("native keyed", &["key", "path", "predicate"]),
     ("transition", &["from", "to", "delete", "input", "patch", "expect", "allow", "repeat"]),
     ("transition effect", &["create", "update", "delete", "notify"]),
     ("expose apply", &["target", "bulk", "targetAccess", "sameScope", "internal"]),

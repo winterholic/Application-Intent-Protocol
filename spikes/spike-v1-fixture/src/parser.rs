@@ -478,7 +478,8 @@ impl Parser {
                     if self.is_kw("apply") {
                         self.next();
                         let transition = self.ident()?;
-                        let mut ea = ExposeApply { transition, targets: vec![], bulk: None, target_access: None, same_scope: None, internal: false, span: sp };
+                        let mut ea =
+                            ExposeApply { transition, targets: vec![], bulk: None, target_access: None, same_scope: None, internal: false, span: sp };
                         let mut aseen = BTreeSet::new();
                         self.expect_sym("{")?;
                         loop {
@@ -995,6 +996,7 @@ impl Parser {
             deadline_ms: None,
             implementation: String::new(),
             allow: None,
+            native_keyed: None,
             internal: false,
             span,
         };
@@ -1007,9 +1009,16 @@ impl Parser {
             }
             let sp = self.span();
             let key = self.ident()?;
-            once(&mut xseen, &key, sp, "extension")?;
+            let block = if operation { "operation" } else { "extension" };
+            once(&mut xseen, &key, sp, block)?;
             match key.as_str() {
                 "allow" if operation => x.allow = Some(self.expr()?),
+                "native" => {
+                    if !operation {
+                        return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("{block} 안 알 수 없는 키 `native`"), sp));
+                    }
+                    x.native_keyed = Some(self.native_keyed(sp)?);
+                }
                 "input" => x.input = self.params_block()?,
                 "output" => x.output = self.params_block()?,
                 "access" => loop {
@@ -1029,9 +1038,58 @@ impl Parser {
                 "deadline" => x.deadline_ms = Some(self.dur()?),
                 "implementation" => x.implementation = self.string()?,
                 "internal" => x.internal = true,
-                o => return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("extension 안 알 수 없는 키 `{o}`"), sp)),
+                o => return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("{block} 안 알 수 없는 키 `{o}`"), sp)),
             }
         }
+    }
+
+    fn native_keyed(&mut self, span: Span) -> R<NativeKeyed> {
+        self.expect_kw("keyed")?;
+        let resource = self.ident()?;
+        let mut plan = NativeKeyed { resource, key_input: String::new(), key_field: String::new(), projections: vec![], span };
+        self.expect_sym("{")?;
+        let mut seen = BTreeSet::new();
+        loop {
+            self.semis();
+            if self.eat_sym("}") {
+                break;
+            }
+            let at = self.span();
+            let kind = self.ident()?;
+            match kind.as_str() {
+                "key" => {
+                    once(&mut seen, "key", at, "native keyed")?;
+                    plan.key_input = self.ident()?;
+                    self.expect_sym("=")?;
+                    plan.key_field = self.ident()?;
+                }
+                "path" => {
+                    let output = self.ident()?;
+                    self.expect_sym("=")?;
+                    let mut path = vec![self.ident()?];
+                    while self.eat_sym(".") {
+                        path.push(self.ident()?);
+                    }
+                    let when = if self.is_kw("when") {
+                        self.next();
+                        Some(self.ident()?)
+                    } else {
+                        None
+                    };
+                    once(&mut seen, &output, at, "native keyed output")?;
+                    plan.projections.push(NativeProjection::Path { output, path, when, span: at });
+                }
+                "predicate" => {
+                    let output = self.ident()?;
+                    self.expect_sym("=")?;
+                    let predicate = self.ident()?;
+                    once(&mut seen, &output, at, "native keyed output")?;
+                    plan.projections.push(NativeProjection::Predicate { output, predicate, span: at });
+                }
+                other => return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("native keyed 안 알 수 없는 항목 `{other}`"), at)),
+            }
+        }
+        Ok(plan)
     }
 
     fn call_args(&mut self) -> R<Vec<Expr>> {

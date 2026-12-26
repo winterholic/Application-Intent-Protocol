@@ -1938,14 +1938,11 @@ impl<'a> Ctx<'a> {
                 self.d("DEF.MISSING_ITEM", "expose apply에 target 필요", ea.span);
             }
             if let Some(mode) = &ea.target_access {
-                let delete_transition = r.transitions.iter().find(|transition| transition.name == ea.transition).is_some_and(|transition| transition.delete);
+                let delete_transition =
+                    r.transitions.iter().find(|transition| transition.name == ea.transition).is_some_and(|transition| transition.delete);
                 let only_keyed_id = targets.len() == 1 && targets.contains("id");
                 if mode != "allow" || !delete_transition || !only_keyed_id || ea.bulk != Some(1) {
-                    self.d(
-                        "DEF.BAD_TARGET_ACCESS",
-                        "targetAccess allow는 id 하나와 bulk maxRows 1인 delete 전이에만 쓸 수 있음",
-                        ea.span,
-                    );
+                    self.d("DEF.BAD_TARGET_ACCESS", "targetAccess allow는 id 하나와 bulk maxRows 1인 delete 전이에만 쓸 수 있음", ea.span);
                 }
             }
             // where 대상은 읽기 filter 허용 목록 안에서만 쓴다. 쓰기 조건으로 숨은 값을 추론하지 못하게.
@@ -3111,6 +3108,9 @@ impl<'a> Ctx<'a> {
     }
 
     fn operation(&mut self, operation: &Extension) -> Option<Value> {
+        if let Some(native) = &operation.native_keyed {
+            return self.native_operation(operation, native);
+        }
         let job = operation.kind == "job";
         let managed = job && operation.effect == "managed";
         if (!job && operation.kind != "read") || (!managed && (operation.effect != "none" || !operation.access.is_empty())) {
@@ -3239,6 +3239,125 @@ impl<'a> Ctx<'a> {
             value["dependencies"] = json!({"worker":[],"authorization":["database","principal","deployment"]});
         }
         Some(value)
+    }
+
+    fn native_operation(&mut self, operation: &Extension, native: &NativeKeyed) -> Option<Value> {
+        if operation.kind != "read"
+            || operation.effect != "none"
+            || !operation.access.is_empty()
+            || !operation.implementation.is_empty()
+            || operation.internal
+        {
+            self.d("DEF.UNSUPPORTED", "native keyed는 read/none operation 전용이며 worker/access/mutation과 함께 쓸 수 없음", operation.span);
+        }
+        if !operation.deadline_ms.is_some_and(|deadline| deadline == 2000) {
+            self.d("DEF.BAD_BUDGET", "native keyed deadline은 2s로 고정", operation.span);
+        }
+        let Some(_source) = self.res.get(native.resource.as_str()).copied() else {
+            self.d("DEF.UNKNOWN_SYMBOL", format!("native keyed resource `{}` 없음", native.resource), native.span);
+            return None;
+        };
+        let (input, ij) = self.params(&operation.input);
+        let (_, oj) = self.params(&operation.output);
+        let input_ty = input.iter().find(|(name, _)| name == &native.key_input).map(|(_, ty)| ty.clone());
+        if input.len() != 1
+            || !matches!(input_ty, Some(TT { ty: Ty::Id(ref resource), nullable: false }) if resource == &native.resource)
+            || native.key_field != "id"
+        {
+            self.d("DEF.UNSUPPORTED", "native keyed는 source.id를 가리키는 단일 non-null typed Id 입력만 허용", native.span);
+        }
+        let mut scope = self.base_scope();
+        scope.input = input;
+        scope.this = Some(native.resource.clone());
+        if operation.allow.as_ref().is_some_and(|allow| !native_guard(allow)) {
+            self.d("DEF.UNSUPPORTED", "native keyed allow는 actor/source row를 받는 서버 predicate의 and 조합만 허용", operation.span);
+        }
+        let allow = match &operation.allow {
+            Some(allow) => self.run(self.bool_of(allow, &scope)),
+            None => {
+                self.d("DEF.MISSING_ITEM", "native keyed에 서버 allow 정책 필요", operation.span);
+                None
+            }
+        }?;
+        let mut declared = BTreeMap::new();
+        for (name, ty) in &operation.output {
+            if let Some(ty) = self.type_of(None, ty) {
+                declared.insert(name.clone(), ty);
+            }
+        }
+        let mut projections = Map::new();
+        let mut predicates = BTreeSet::new();
+        for projection in &native.projections {
+            match projection {
+                NativeProjection::Path { output, path, when, span } => {
+                    let mut parts = vec!["this".to_string()];
+                    parts.extend(path.iter().cloned());
+                    let expr = Expr::Path(parts, *span);
+                    let (value, got) = match self.ex(&expr, &scope) {
+                        Ok(v) => v,
+                        Err(d) => {
+                            self.diags.push(d);
+                            continue;
+                        }
+                    };
+                    let Some(want) = declared.get(output) else {
+                        self.d("DEF.UNKNOWN_FIELD", format!("native output `{output}` 선언 없음"), *span);
+                        continue;
+                    };
+                    let id_path = matches!(got.ty, Ty::Id(_) | Ty::Ref(_));
+                    let id_output = matches!(want.ty, Ty::Id(_) | Ty::Ref(_));
+                    if !id_path
+                        || !id_output
+                        || !same_target(&got.ty, &want.ty)
+                        || (when.is_some() && !want.nullable)
+                        || (when.is_none() && got.nullable != want.nullable)
+                    {
+                        self.d("DEF.TYPE_MISMATCH", format!("native path `{output}`은 같은 identity의 Id/Ref projection이어야 함"), *span);
+                    }
+                    if let Some(when) = when {
+                        if !predicates.contains(when) {
+                            self.d("DEF.UNSUPPORTED", "native path when은 앞서 선언한 Bool predicate output이어야 함", *span);
+                        }
+                    }
+                    projections.insert(output.clone(), json!({"kind":"path","value":value,"ty":want.show(),"when":when}));
+                }
+                NativeProjection::Predicate { output, predicate, span } => {
+                    let Some(want) = declared.get(output) else {
+                        self.d("DEF.UNKNOWN_FIELD", format!("native output `{output}` 선언 없음"), *span);
+                        continue;
+                    };
+                    let expr = Expr::Call(predicate.clone(), vec![Expr::Path(vec!["this".into()], *span)], *span);
+                    match self.ex(&expr, &scope) {
+                        Ok((value, got)) if got.ty == Ty::Bool && !got.nullable && want.ty == Ty::Bool && !want.nullable => {
+                            predicates.insert(output.clone());
+                            projections.insert(output.clone(), json!({"kind":"predicate","value":value,"ty":"Bool"}));
+                        }
+                        Ok(_) => self.d("DEF.TYPE_MISMATCH", "native predicate output은 non-null Bool 서버 predicate여야 함", *span),
+                        Err(d) => self.diags.push(d),
+                    }
+                }
+            }
+        }
+        if projections.len() != declared.len() || declared.keys().any(|name| !projections.contains_key(name)) {
+            self.d("DEF.MISSING_ITEM", "native keyed projections와 output 선언은 정확히 일치해야 함", native.span);
+        }
+        if declared.values().any(|ty| !matches!(ty.ty, Ty::Id(_) | Ty::Ref(_) | Ty::Bool)) {
+            self.d("DEF.UNSUPPORTED", "native keyed output은 typed Id/Ref 또는 Bool만 허용", native.span);
+        }
+        let native_plan =
+            json!({"kind":"keyed","resource":native.resource,"key":{"input":native.key_input,"field":native.key_field},"projections":projections});
+        Some(json!({
+            "kind": operation.kind,
+            "input": ij,
+            "output": oj,
+            "access": {},
+            "effect": "none",
+            "deadlineMs": 2000,
+            "implementation": "",
+            "allow": allow,
+            "dependencies": {"worker":[],"authorization":["database","principal","deployment"],"nativePlan":native_plan.clone()},
+            "nativePlan": native_plan
+        }))
     }
 
     /// `mongo.<collection>` or `redis "<key or prefix*>"` as the grant string the runtime checks (`mongo.<c>`, `redis.<key>`).
@@ -3431,6 +3550,18 @@ fn facts_mention_input(v: &Value) -> bool {
             o.get("path").is_some_and(|p| p["root"].as_str().is_some_and(|r| r.starts_with("input."))) || o.values().any(facts_mention_input)
         }
         Value::Array(a) => a.iter().any(facts_mention_input),
+        _ => false,
+    }
+}
+
+fn native_guard_arg(expr: &Expr) -> bool {
+    matches!(expr, Expr::Path(parts, _) if matches!(parts.first().map(String::as_str), Some("actor" | "this")))
+}
+
+fn native_guard(expr: &Expr) -> bool {
+    match expr {
+        Expr::And(parts) => !parts.is_empty() && parts.iter().all(native_guard),
+        Expr::Call(_, args, _) => !args.is_empty() && args.iter().all(native_guard_arg),
         _ => false,
     }
 }

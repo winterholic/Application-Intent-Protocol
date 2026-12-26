@@ -486,6 +486,7 @@ resource Comment { fields { id: Id; org: Org; note: Note; body: Text } rows read
             deadline_ms: None,
             implementation: "".into(),
             allow: None,
+            native_keyed: None,
             internal: false,
             span: sp,
         });

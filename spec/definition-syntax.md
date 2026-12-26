@@ -36,7 +36,7 @@
 | `access` | `access name = totalOfVisible(R)  \|  access name(a: Actor, c: X.Id) = condition` | 집계·확장 결과를 누구에게 줄지 정하는 guard |
 | `limit` | `limit name on R = atMost N where condition` | 조건에 맞는 행 수의 상한. resource가 invariant로 per 필드마다 건다 |
 | `resource` | `resource Name { ... }` | 테이블 하나와 그 테이블을 여는 방식 |
-| `operation` | `operation read\|job name { input; output; allow; effect; deadline; implementation }` | resource 없는 연산. 확장 구현을 부른다. main 후보 List·Record·Int64·Float 타입은 operation output에서만 허용(정책 입력은 미지원) |
+| `operation` | `operation read\|job name { input; output; allow; effect; deadline; implementation; native keyed ... }` | resource 없는 연산. 확장 구현을 부르거나, 하나의 typed key로 제한된 native metadata projection을 실행한다. main 후보 List·Record·Int64·Float 타입은 operation output에서만 허용(정책 입력은 미지원) |
 
 ### resource
 
@@ -114,6 +114,28 @@
 | `deadline` | `deadline 2s` | 실행 시간 한도 |
 | `implementation` | `implementation "module.function"` | 확장 모듈과 함수 이름 |
 | `internal` | `internal` | write 확장을 서버 전용으로 표시 |
+
+### operation
+
+| 키 | 형태 | 뜻 |
+|---|---|---|
+| `input` | `input { key: Resource.Id }` | 호출자가 제공하는 typed operation 입력 |
+| `output` | `output { id: Resource.Id; allowed: Bool }` | 서버가 exact shape와 타입을 검사하는 출력 계약 |
+| `allow` | `allow actor != null and policy(this)` | native keyed에서는 잠금·키 조회 SQL에 함께 들어가는 서버 정책 |
+| `access` | `access http.mail` | managed job이 쓰는 capability grant; native keyed와 함께 쓸 수 없음 |
+| `effect` | `effect none` | native keyed는 read/none만 허용 |
+| `deadline` | `deadline 2s` | native keyed는 2초로 고정 |
+| `implementation` | `implementation "module.function"` | worker 실행 구현. native keyed에는 쓸 수 없음 |
+| `internal` | `internal` | server 전용 여부. native keyed에는 허용하지 않음 |
+| `native` | `native keyed Resource { key; path; predicate }` | checked SQL 계획. key 하나, Id/Ref 경로와 Bool 서버 predicate만 허용 |
+
+### native keyed
+
+| 키 | 형태 | 뜻 |
+|---|---|---|
+| `key` | `key inputName = id` | operation 입력 하나를 source resource 기본키에 바인딩한다. key는 한 번만 선언하며 source 밖의 키는 허용하지 않는다 |
+| `path` | `path outputName = relation.id [when boolOutput]` | 서버가 고른 Id/Ref 경로만 투영한다. when은 Bool predicate output이며 결과를 nullable로 제한한다 |
+| `predicate` | `predicate outputName = serverPredicate` | source row에 적용되는 Bool 서버 predicate만 투영한다. 임의 SQL·caller 식·본문·JSON·mutation은 지원하지 않는다 |
 
 ### transition
 

@@ -764,7 +764,12 @@ impl ReadExtensions {
             facts["resources"].as_object().into_iter().flatten().flat_map(|(_, resource)| {
                 resource["extensions"].as_object().into_iter().flatten().map(|(name, extension)| (name.as_str(), extension))
             });
-        let operations = facts["operations"].as_object().into_iter().flatten().map(|(name, operation)| (name.as_str(), operation));
+        let operations = facts["operations"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(_, operation)| operation["nativePlan"]["kind"] != "keyed")
+            .map(|(name, operation)| (name.as_str(), operation));
         for (name, ext) in resource_extensions.chain(operations) {
             let read = (ext["kind"] == "read" && ext["effect"] == "none")
                 || (ext["kind"] == "job" && (ext["effect"] == "none" || ext["effect"] == "managed"));

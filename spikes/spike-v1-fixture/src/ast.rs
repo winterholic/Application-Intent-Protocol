@@ -244,8 +244,24 @@ pub struct Extension {
     pub deadline_ms: Option<u64>,
     pub implementation: String,
     pub allow: Option<Expr>,
+    pub native_keyed: Option<NativeKeyed>,
     pub internal: bool,
     pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct NativeKeyed {
+    pub resource: String,
+    pub key_input: String,
+    pub key_field: String,
+    pub projections: Vec<NativeProjection>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub enum NativeProjection {
+    Path { output: String, path: Vec<String>, when: Option<String>, span: Span },
+    Predicate { output: String, predicate: String, span: Span },
 }
 
 #[derive(Debug, Clone)]
