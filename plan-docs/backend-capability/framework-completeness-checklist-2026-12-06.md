@@ -138,7 +138,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [x] **HTTP-01 [P1] Ingress adapter [DONE]** — 기존 고정 AIP protocol 유지, 외부 REST route/method/path/query/header 매핑 대안. **수용:** 기존 클라이언트 계약을 보존하며 정책·validation·budget·journal 통과.
 - [x] **HTTP-02 [P1] 응답 adapter [DONE]** — status/header/content-type/typed JSON 및 오류 mapping. **수용:** FastAPI/NestJS식 호환 응답 사례, 민감 header·오류 누출 금지.
 - [x] **HTTP-03 [P1] Multipart·binary 처리 [DONE]** — 관리형 파일 API 재사용, form metadata/streaming binary 안전한 매핑. **수용:** 크기·MIME·중단·quota·임시 파일 회수.
-- [ ] **HTTP-04 [P1] Outbound streaming [IN_PROGRESS]** — 관리형 HTTP의 JSON 1MiB 제한과 별도 stream capability 검토. **수용:** chunk backpressure, timeout/cancel, SSRF/allowlist 및 quota.
+- [x] **HTTP-04 [P1] Outbound streaming [DONE]** — 관리형 HTTP의 JSON 1MiB 제한과 별도 stream capability 검토. **수용:** chunk backpressure, timeout/cancel, SSRF/allowlist 및 quota.
 - [x] **HTTP-05 [P1] Streaming operation [DONE]** — LLM token/점진 응답의 입력·출력·종료·오류 계약. **수용:** 중간 취소·권한 폐기·연결 종료·buffer 제한 및 TS/Python SDK.
 - [ ] **HTTP-06 [P1] 사용자 OAuth authorization code [IN_PROGRESS]** — client credentials와 구별; callback/state/PKCE/token refresh/revoke 및 비밀 저장. **수용:** 사용자별 동시 연동·CSRF·만료·provider 장애.
 - [x] **HTTP-07 [P2] OpenAPI 호환 [DONE]** — AIP 정본에서 외부 adapter의 스키마·오류 명세 생성. **수용:** 생성 문서와 실제 호출 일치; 별도 계약 중복 금지.
@@ -1711,4 +1711,8 @@ Original fixed business-unit denominator, same scenario conventional framework c
 
 [Independent acceptance evidence](wbs-job02-job03-http05-native-acceptance-2026-12-26-dot.md): exact hosted Linux worker/MySQL jobs at 68ba12bc both successful, independent current native stores and SDK regression proof; current main source audit 431f6af0 and 357f217d test-only registry delta, no runtime drift. Existing literal acceptance covered for the three rows, adapter boundaries preserved; JOB-04, JOB-12 and HTTP-04 remain IN_PROGRESS. No new public-contract decision, provider, release or whole-current-CI claim.
 
-**75/126 DONE (59.52%), 47 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+### 2026-12-26 HTTP-04 scoped outbound stream acceptance (DONE)
+
+[Supplemental independent native receipt](wbs-job02-job03-http05-native-acceptance-2026-12-26-dot.md#http-04-follow-up): exact current unchanged `egress_broker` original 7/7 including configured stream rate-limiter, missing limiter refusal and no-provider-hit negative. Earlier actual native stream 9/9 and hosted PostgreSQL operation_stream 21/21, destination policy and caps retained; no real provider or MySQL stream support claim. Existing literal acceptance met, no scope or release change.
+
+**76/126 DONE (60.32%), 46 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
