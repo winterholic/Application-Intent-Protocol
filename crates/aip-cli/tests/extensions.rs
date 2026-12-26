@@ -88,7 +88,7 @@ const COUNT_DEFINITION: &str = r#"
         sourceAccess allMembers(actor)
         callerFilter read
         rowOutput none
-        release count
+        release count public
       }
       expose aggregate nameCount
     }

@@ -876,8 +876,8 @@ a predicate that nothing uses (advisory)
 
 a caller-filtered aggregate does not require its source row policy
 
-- 원인: A `count` does not apply the source resource's `rows read` policy. With `callerFilter read` the caller's filter is added to the aggregate's own `where`, so a caller could count the rows that match a value in a field of rows it cannot read, one value at a time. When the source has a `rows read` policy, the aggregate's `where` must therefore imply that policy: the whole policy, or one branch of a policy written as `A or B`, appears as an AND term of `where`, written the same way. Before 1.0 this was only the advisory `DEF.ADVISORY_CALLER_FILTER_POLICY` under `--dev-checks`, and only when `where` was missing.
-- 수정: Repeat the source's `rows read` condition in the aggregate's `where`, alone or as an AND term (`where owner = actor and amount > 0`). When the policy is `A or B`, `where B` is enough. Or use `callerFilter none`.
+- 원인: A public count (`release count public`) and the other measures that are not covered by a row filter of their own do not hide the rows of the source resource's `rows read` policy from the caller's filter. A default `release count` applies `rows read` and is not affected. With `callerFilter read` the caller's filter is added to the aggregate's own `where`, so a caller could count the rows that match a value in a field of rows it cannot read, one value at a time. When the source has a `rows read` policy, the aggregate's `where` must therefore imply that policy: the whole policy, or one branch of a policy written as `A or B`, appears as an AND term of `where`, written the same way. Before 1.0 this was only the advisory `DEF.ADVISORY_CALLER_FILTER_POLICY` under `--dev-checks`, and only when `where` was missing.
+- 수정: Repeat the source's `rows read` condition in the aggregate's `where`, alone or as an AND term (`where owner = actor and amount > 0`). When the policy is `A or B`, `where B` is enough. Or use `callerFilter none`, or drop `public` so the count applies `rows read` itself.
 
 ```aip
 actor Member
@@ -891,7 +891,7 @@ resource Member {
     where owner = actor
     callerFilter read
     rowOutput none
-    release count
+    release count public
   }
   expose aggregate nameCount
 }
@@ -924,8 +924,8 @@ resource Note {
 
 a count that can be called on its own counts the rows of every tenant (advisory)
 
-- 원인: Not an error: the definition is accepted and the response value is unchanged. `release count` does not apply the source's `rows read` policy (the public count contract). When the source resource has a tenant field (the same name and target as a reference field of the actor resource, tied to the actor by some policy of the definition, as described at DEF.ADVISORY_TENANT_UNSCOPED_READ), the source's own `rows read` keeps the tenant, and the aggregate is exposed with `expose aggregate`, a caller can read it as a standalone aggregate and the count includes the rows of other tenants whenever `where` does not tie the tenant field to the actor. A `where` that reads the caller's `input` is reported by DEF.ADVISORY_PUBLIC_COUNT_INPUT, a count without `where` by DEF.ADVISORY_PUBLIC_COUNT, and a source whose own policy forgets the tenant by DEF.ADVISORY_TENANT_UNSCOPED_READ. `sum`, `min` and `max` apply `rows read` and are not judged.
-- 수정: Add `org = actor.org` (with the field name of the source) to `where` as an AND term. If the figure is a platform-wide statistic on purpose, keep the definition and treat the number as public.
+- 원인: Not an error: the definition is accepted and the response value is unchanged. A public count (`release count public`) does not apply the source's `rows read` policy (the public count contract); a default `release count` applies it and is not judged here. When the source resource has a tenant field (the same name and target as a reference field of the actor resource, tied to the actor by some policy of the definition, as described at DEF.ADVISORY_TENANT_UNSCOPED_READ), the source's own `rows read` keeps the tenant, and the aggregate is exposed with `expose aggregate`, a caller can read it as a standalone aggregate and the count includes the rows of other tenants whenever `where` does not tie the tenant field to the actor. A `where` that reads the caller's `input` is reported by DEF.ADVISORY_PUBLIC_COUNT_INPUT, a count without `where` by DEF.ADVISORY_PUBLIC_COUNT, and a source whose own policy forgets the tenant by DEF.ADVISORY_TENANT_UNSCOPED_READ. `sum`, `min` and `max` apply `rows read` and are not judged.
+- 수정: Drop `public` so the count applies `rows read`, or add `org = actor.org` (with the field name of the source) to `where` as an AND term. If the figure is a platform-wide statistic on purpose, keep the definition and treat the number as public.
 
 ```aip
 actor Member
@@ -942,7 +942,7 @@ resource Member {
     where open = true
     callerFilter none
     rowOutput none
-    release count
+    release count public
   }
   expose aggregate openNotes
 }
@@ -1002,14 +1002,21 @@ resource Note {
 
 ### `DEF.ADVISORY_PUBLIC_COUNT`
 
-a count without `where` is a public count (advisory)
+an explicit public count without `where` (advisory)
 
-- 원인: Not an error: the definition is accepted and the response value is unchanged. `release count` counts the rows that `sourceAccess` and `where` select and does not apply the source's `rows read` policy. Without `where` it also counts rows the caller cannot read, and the value changes when hidden rows are added. `sum`, `min` and `max` do apply `rows read`. This advisory is reported by every `aip service check`, with or without `--dev-checks`.
-- 수정: If the broad count is intended, keep it and treat the number as public. Otherwise add the intended population to `where` (for example the source's `rows read` condition). See "공개 count 계약" in spec/definition-syntax.md and product/SDK.md.
+- 원인: Not an error: the definition is accepted. A default `release count` applies the source's `rows read` policy like `sum`, `min` and `max`, so it never reveals a hidden row. `release count public` is the explicit opt-in: it counts every row that `sourceAccess` and `where` select and does not apply `rows read`. Without `where` it also counts rows the caller cannot read, and the value changes when hidden rows are added. This advisory is reported for each such public count by every `aip service check`, with or without `--dev-checks`.
+- 수정: If the broad count is intended, keep `public` and treat the number as public. Otherwise drop `public` (the count then applies `rows read`) or add the intended population to `where`. See "공개 count 계약" in spec/definition-syntax.md and product/SDK.md.
+
+### `DEF.ADVISORY_COUNT_SOURCE_UNREADABLE`
+
+a count over a source without `rows read` is always 0 (advisory)
+
+- 원인: Not an error: the definition is accepted. A default `release count` applies the source's `rows read` policy, and a resource without `rows read` denies every row, so the caller can read none of the counted rows and the count is always 0. Before the fail-closed count contract such a count returned the number of rows that `sourceAccess` selects; that population is now only available as an explicit public count.
+- 수정: Give the source a `rows read` policy, or write `release count public` when the whole population selected by `sourceAccess` and `where` is meant to be public.
 
 ### `DEF.ADVISORY_PUBLIC_COUNT_INPUT`
 
-a count whose `where` reads the caller's `input` is a public count (advisory)
+an explicit public count whose `where` reads the caller's `input` (advisory)
 
-- 원인: Not an error: the definition is accepted and the response value is unchanged. `release count` does not apply the source's `rows read` policy, so a count whose `where` compares a field with the caller's `input` (`where amount >= input.n`) counts rows the caller cannot read. The caller chooses the input, so repeated calls with different values (a binary search) reveal the distribution of a field of rows it cannot read. `sum`, `min` and `max` apply `rows read` and are not affected. Not reported when `where` already implies the source's `rows read` policy, when the source's policy is `true`, or when the `sourceAccess` guard receives every `input` that `where` reads (the guard then decides which values the caller may use; its body is not judged here). A count whose `where` has no `input` is a fixed population and gets no advisory unless `where` is missing (DEF.ADVISORY_PUBLIC_COUNT). Reported by every `aip service check`, with or without `--dev-checks`.
-- 수정: If the count is meant to be public, keep it and treat the number as public. Otherwise add the source's `rows read` condition to `where` as an AND term, pass the same `input` to the `sourceAccess` guard so it restricts the values, or release a `sum` over a 0/1 field instead.
+- 원인: Not an error: the definition is accepted and the response value is unchanged. A public count (`release count public`) does not apply the source's `rows read` policy, so a public count whose `where` compares a field with the caller's `input` (`where amount >= input.n`) counts rows the caller cannot read. The caller chooses the input, so repeated calls with different values (a binary search) reveal the distribution of a field of rows it cannot read. `sum`, `min` and `max` apply `rows read` and are not affected. Not reported when `where` already implies the source's `rows read` policy, when the source's policy is `true`, or when the `sourceAccess` guard receives every `input` that `where` reads (the guard then decides which values the caller may use; its body is not judged here). A count whose `where` has no `input` is a fixed population and gets no advisory unless `where` is missing (DEF.ADVISORY_PUBLIC_COUNT). Reported by every `aip service check`, with or without `--dev-checks`.
+- 수정: If the count is meant to be public, keep it and treat the number as public. Otherwise drop `public` (a default count applies `rows read`), add the source's `rows read` condition to `where` as an AND term, pass the same `input` to the `sourceAccess` guard so it restricts the values, or release a `sum` over a 0/1 field instead.

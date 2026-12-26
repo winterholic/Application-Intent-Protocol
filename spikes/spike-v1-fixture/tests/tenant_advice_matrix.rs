@@ -116,15 +116,15 @@ fn situation_3_the_tenant_is_lost_through_a_relation_an_aggregate_or_an_extensio
     );
     expect("3a", &traversed, &[(PUBLIC_FIELD, "Comment")]);
     // Aggregate: a count that can be called on its own counts other tenants' rows unless `where` ties the tenant.
-    expect("3b", &agg_app(&count_line("where open = true; ", "count"), true), &[(COUNT, "openNotes")]);
-    expect("3c", &agg_app(&count_line("where open = true and org = actor.org; ", "count"), true), &[]);
+    expect("3b", &agg_app(&count_line("where open = true; ", "count public"), true), &[(COUNT, "openNotes")]);
+    expect("3c", &agg_app(&count_line("where open = true and org = actor.org; ", "count public"), true), &[]);
     expect("3d", &agg_app(&count_line("where open = true; ", "sum(qty)"), true), &[]);
     // `owner = actor` ties the row to the caller itself, like in `rows read`.
-    expect("3h", &agg_app(&count_line("where owner = actor; ", "count"), true), &[]);
+    expect("3h", &agg_app(&count_line("where owner = actor; ", "count public"), true), &[]);
     // Not exposed with `expose aggregate`: only a per-row value, no standalone total.
-    expect("3i", &agg_app(&count_line("where open = true; ", "count"), false), &[]);
+    expect("3i", &agg_app(&count_line("where open = true; ", "count public"), false), &[]);
     // A count without `where` keeps its own advisory (DEF.ADVISORY_PUBLIC_COUNT) and is not reported twice.
-    expect("3g", &agg_app(&count_line("", "count"), true), &[(PUBLIC_COUNT, "openNotes")]);
+    expect("3g", &agg_app(&count_line("", "count public"), true), &[(PUBLIC_COUNT, "openNotes")]);
     // Extension: a write extension that creates a Note shares the create allow, which is judged on the resource.
     let ext = "  extension write mk { input { b: Text(1..9) } output { id: Text(0..20) } access create.Note effect db deadline 3s implementation \"x.mk\" }";
     let allow = create("body != \"\"");

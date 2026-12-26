@@ -22,7 +22,7 @@ resource Order {
   aggregate mean: Decimal(6,2)? { source Item; sourceAccess byOrder; groupKey order; callerFilter none; rowOutput none; release avg(price) }
   aggregate cheapest: Decimal(5,2)? { source Item; sourceAccess byOrder; groupKey order; callerFilter none; rowOutput none; release min(price) }
   aggregate highest: Decimal(5,2)? { source Item; sourceAccess byOrder; groupKey order; callerFilter none; rowOutput none; release max(price) }
-  aggregate publicCount: Int { source Item; sourceAccess byOrder; groupKey order; callerFilter none; rowOutput none; release count }
+  aggregate publicCount: Int { source Item; sourceAccess byOrder; groupKey order; callerFilter none; rowOutput none; release count public }
   aggregate allDistinct: Int { source Item; sourceAccess allowed(actor); callerFilter none; rowOutput none; release countDistinct(price) }
   expose aggregate allDistinct
 }

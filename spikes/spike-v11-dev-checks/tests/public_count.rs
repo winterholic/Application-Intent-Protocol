@@ -16,7 +16,7 @@ resource Member {
     sourceAccess allMembers(actor)
     callerFilter none
     rowOutput none
-    release count
+    release count public
   }
   expose aggregate nameCount
 }

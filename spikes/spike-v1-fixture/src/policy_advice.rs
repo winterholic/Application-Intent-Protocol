@@ -67,7 +67,7 @@ pub fn advise(spec: &Spec, facts: &Value) -> Vec<Advice> {
             let exposed = rf["exposeAggregates"].as_array().is_some_and(|v| v.iter().any(|x| *x == a.name.as_str()));
             let Some(source) = af["source"].as_str().and_then(|n| resources.get(n).map(|sf| (n, sf))) else { continue };
             let Some(where_) = policy(&af["where"], &preds) else { continue };
-            if !exposed || af["release"] != "count" || mentions_input(&where_) {
+            if !exposed || af["release"] != "count" || af["countScope"] != "public" || mentions_input(&where_) {
                 continue;
             }
             let Some(source_read) = policy(&source.1["rowRead"], &preds) else { continue };
@@ -88,7 +88,7 @@ pub fn advise(spec: &Spec, facts: &Value) -> Vec<Advice> {
             out.push((
                 TENANT_UNSCOPED_COUNT,
                 format!(
-                    "aggregate `{}`의 count는 where가 `{}.{}`를 `actor.{}`와 묶지 않아 단독 집계로 호출하면 다른 `{}`의 `{}` 행도 센다: count는 `rows read`를 적용하지 않는 공개 count다. 자동 테넌트 격리는 없으므로 전역 통계가 의도가 아니면 where에 `{} = actor.{}`를 AND 항으로 쓴다",
+                    "aggregate `{}`의 count는 where가 `{}.{}`를 `actor.{}`와 묶지 않아 단독 집계로 호출하면 다른 `{}`의 `{}` 행도 센다: 공개 count(`release count public`)는 `rows read`를 적용하지 않는다. 자동 테넌트 격리는 없으므로 전역 통계가 의도가 아니면 where에 `{} = actor.{}`를 AND 항으로 쓴다",
                     a.name, source.0, t.field, t.actor_field, t.target, source.0, t.field, t.actor_field
                 ),
                 a.span,

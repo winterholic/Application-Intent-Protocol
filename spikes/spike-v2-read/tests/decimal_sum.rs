@@ -19,7 +19,7 @@ resource Order {
   aggregate qty: Int { source Item; sourceAccess totalOfVisibleOrder; groupKey order; callerFilter none; rowOutput none; release sum(units) }
   aggregate allTotal: Decimal(14,2) { source Item; sourceAccess allowAll(actor); callerFilter none; rowOutput none; release sum(amount) }
   expose aggregate allTotal
-  aggregate count: Int { source Item; sourceAccess totalOfVisibleOrder; groupKey order; callerFilter none; rowOutput none; release count }
+  aggregate count: Int { source Item; sourceAccess totalOfVisibleOrder; groupKey order; callerFilter none; rowOutput none; release count public }
 }
 resource Item {
   fields { id: Id; order: Order; amount: Decimal(12,2); hidden: Bool; units: Int }
@@ -66,7 +66,7 @@ async fn decimal_sum_is_exact_scaled_policy_filtered_and_bounded_by_the_declared
     let rows = read(&mut db, &f, json!(["id", "total", "count", "qty"])).await.unwrap();
     assert_eq!(rows[0]["qty"], json!(10), "an Int sum next to a Decimal sum stays a JSON number and applies rows read: {rows:?}");
     assert_eq!(rows[0]["total"], json!("50.70"), "0.10+0.20+100.50-50.10, exact: {rows:?}");
-    assert_eq!(rows[0]["count"], json!(5), "count does not apply rows read (unchanged): {rows:?}");
+    assert_eq!(rows[0]["count"], json!(5), "an explicit public count does not apply rows read: {rows:?}");
     assert_eq!(rows[1]["total"], json!("0.00"), "an empty set sums to zero with the scale kept: {rows:?}");
     assert_eq!(rows[2]["total"], json!("0.00"), "a hidden item is not summed: {rows:?}");
     assert!(rows.iter().all(|r| r["total"].is_string()), "Decimal is a string on the wire: {rows:?}");

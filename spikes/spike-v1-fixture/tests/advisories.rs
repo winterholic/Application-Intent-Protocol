@@ -11,7 +11,7 @@ resource Member {
     sourceAccess allMembers(actor)
     callerFilter read
     rowOutput none
-    release count
+    release count public
   }
   expose aggregate nameCount
 }
@@ -69,7 +69,7 @@ resource Member {
     where isAdmin(actor)
     callerFilter read
     rowOutput none
-    release count
+    release count public
   }
   expose aggregate total
 }
@@ -97,8 +97,9 @@ fn a_count_without_where_reports_the_public_count_advisory_and_keeps_the_facts()
     assert_eq!(advisories, ["DEF.ADVISORY_PUBLIC_COUNT"]);
     let message = &checked.advisories[0].msg;
     assert!(message.contains("nameCount") && message.contains("rows read"), "{message}");
-    // 응답 의미는 그대로다: facts의 where는 null이고 count는 원본 정책 없이 센다.
-    assert!(checked.execution["resources"]["Member"]["aggregates"]["nameCount"]["where"].is_null());
+    // 명시한 공개 count: facts의 where는 null이고 `countScope: public`이 원본 정책 없이 세라고 알린다.
+    let facts = &checked.execution["resources"]["Member"]["aggregates"]["nameCount"];
+    assert!(facts["where"].is_null() && facts["countScope"] == "public", "{facts}");
 
     let scoped = none.replace("    callerFilter none", "    where owner = actor\n    callerFilter none");
     assert!(codes(&scoped).is_empty(), "where가 있으면 공개 count 경고가 없다");
@@ -151,7 +152,7 @@ resource Member {
     where score >= input.n
     callerFilter none
     rowOutput none
-    release count
+    release count public
   }
   expose aggregate probe
 }
@@ -171,13 +172,16 @@ fn a_count_whose_where_reads_input_reports_the_input_probe_advisory_and_keeps_th
     assert!(message.contains("probe") && message.contains("input") && message.contains("rows read"), "{message}");
     // 응답 의미와 계약 digest 입력(facts)은 그대로다. 경고는 facts에 키를 더하지 않는다.
     let facts = &checked.execution["resources"]["Member"]["aggregates"]["probe"];
-    assert!(facts["where"].is_object() && facts["release"] == "count" && facts["callerFilter"] == "none", "{facts}");
+    assert!(
+        facts["where"].is_object() && facts["release"] == "count" && facts["callerFilter"] == "none" && facts["countScope"] == "public",
+        "{facts}"
+    );
 }
 
 #[test]
 fn the_input_probe_advisory_follows_the_row_policy_and_the_guard() {
     // sum은 원본 행 정책을 다시 걸어 값을 내보내므로 대상이 아니다.
-    let sum = INPUT_COUNT.replace("release count", "release sum(score)");
+    let sum = INPUT_COUNT.replace("release count public", "release sum(score)");
     assert!(advisory_aggregates(&sum, "DEF.ADVISORY_PUBLIC_COUNT_INPUT").is_empty());
     // where가 원본 행 정책을 함의하면 센 행은 모두 읽을 수 있는 행이다.
     let implied = INPUT_COUNT.replace("where score >= input.n", "where owner = actor and score >= input.n");
@@ -202,4 +206,87 @@ fn the_input_probe_advisory_follows_the_row_policy_and_the_guard() {
     // 같은 정의가 where 없는 count와 겹치지 않는다: where가 없으면 기존 경고만 낸다.
     let nowhere = INPUT_COUNT.replace("input { n: Int }\n    ", "").replace("    where score >= input.n\n", "");
     assert_eq!(codes(&nowhere), ["DEF.ADVISORY_PUBLIC_COUNT"]);
+}
+
+#[test]
+fn a_default_count_applies_the_row_policy_so_no_oracle_or_probe_exists() {
+    // 기본 count는 원본 `rows read`를 걸어 센다(fail-closed). 호출자 filter 오라클과 input 탐침이 닫혀 오류도 경고도 없다.
+    let default = OPEN_AGGREGATE.replace("release count public", "release count");
+    assert!(codes(&default).is_empty(), "callerFilter read + 기본 count: {:?}", codes(&default));
+    let probe = INPUT_COUNT.replace("release count public", "release count");
+    assert!(codes(&probe).is_empty(), "input where + 기본 count: {:?}", codes(&probe));
+    // 기본 count의 facts에는 새 키가 없다: 기존 배포의 실행 digest는 그대로다.
+    let checked = load_str(&default, Form::A).expect("accepted");
+    let facts = &checked.execution["resources"]["Member"]["aggregates"]["nameCount"];
+    assert!(facts.get("countScope").is_none() && facts["release"] == "count", "{facts}");
+    // 같은 정의를 공개로 바꾸면 오라클 오류가 되살아난다(명시 공개 + callerFilter read + 정책 불함의).
+    assert_eq!(codes(&OPEN_AGGREGATE), ["DEF.CALLER_FILTER_POLICY_REQUIRED"]);
+}
+
+#[test]
+fn a_default_count_over_a_source_without_row_policy_says_it_is_always_zero() {
+    let no_policy = OPEN_AGGREGATE.replace("release count public", "release count").replace(
+        "  rows read when owner = actor
+",
+        "",
+    );
+    assert_eq!(codes(&no_policy), ["DEF.ADVISORY_COUNT_SOURCE_UNREADABLE"]);
+    // 공개로 명시하면 같은 모집단을 센다. where 없는 공개 count 경고가 대신 붙는다.
+    let public = OPEN_AGGREGATE.replace("callerFilter read", "callerFilter none").replace(
+        "  rows read when owner = actor
+",
+        "",
+    );
+    assert_eq!(codes(&public), ["DEF.ADVISORY_PUBLIC_COUNT"]);
+}
+
+#[test]
+fn count_public_is_the_same_fact_in_every_authoring_form() {
+    use serde_json::json;
+    use spike_v1_fixture::digest;
+    let text = OPEN_AGGREGATE.replace("callerFilter read", "where owner = actor or name = \"x\"\n    callerFilter none");
+    let expected = load_str(&text, Form::A).expect("A form").execution;
+    assert_eq!(expected["resources"]["Member"]["aggregates"]["nameCount"]["countScope"], "public");
+    let definition = |release: &str| {
+        json!({
+            "actor": "Member",
+            "access": {"allMembers": {"params": {"a": "Member"}, "guard": "true"}},
+            "resources": {"Member": {
+                "fields": {"id": "Uuid", "owner": "Member", "name": "Text(1..100)"},
+                "rows": "owner = actor",
+                "aggregates": {"nameCount": {
+                    "type": "Int", "source": "Member", "sourceAccess": "allMembers(actor)", "where": "owner = actor or name = \"x\"",
+                    "callerFilter": "none", "rowOutput": "none", "release": release
+                }},
+                "exposeAggregate": ["nameCount"]
+            }}
+        })
+    };
+    let host = |value: &serde_json::Value, form: Form| {
+        let data = serde_json::to_string(value).expect("json");
+        let src = match form {
+            Form::HTs => format!("import {{ define }} from '@aip/define';\nexport const spec = define({data});"),
+            _ => format!("from aip.define import define\nSPEC = define({})", data.replace(":true", ":True").replace(":false", ":False")),
+        };
+        load_str(&src, form)
+    };
+    for form in [Form::HTs, Form::HPy] {
+        match host(&definition("count public"), form) {
+            Ok(checked) => {
+                assert_eq!(checked.execution, expected, "{form:?}");
+                assert_eq!(digest(&checked.execution), digest(&expected));
+            }
+            Err(e) => panic!("{form:?}: {:?}", e.iter().map(|d| (d.code, d.msg.clone())).collect::<Vec<_>>()),
+        }
+    }
+    for form in [Form::ETs, Form::EPy] {
+        let src = match form {
+            Form::ETs => format!("import {{ aip }} from '@aip/define';\nexport default aip`{text}`;"),
+            _ => format!("from aip.define import aip\nSPEC = aip('''{text}''')"),
+        };
+        assert_eq!(load_str(&src, form).expect("E form").execution, expected, "{form:?}");
+    }
+    // 기본 count는 호스트 형식에서도 새 키가 없다.
+    let plain = host(&definition("count"), Form::HTs).expect("plain count");
+    assert!(plain.execution["resources"]["Member"]["aggregates"]["nameCount"].get("countScope").is_none());
 }

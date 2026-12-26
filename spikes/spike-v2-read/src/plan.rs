@@ -121,14 +121,24 @@ fn out_ty(ty: &str, redactable: bool) -> Value {
 }
 
 /// count는 행 수, sum/countDistinct는 빈 집합이 0, avg/min/max는 빈 집합이 NULL이다.
-/// count만 sourceAccess 선언대로 원본 행 정책 없이 센다. 다른 집계에는 원본 행 정책을 다시 건다.
+/// 모든 집계는 원본 행 정책을 건다. 정의가 `release count public`으로 명시한 공개 count(`countScope: "public"`)만
+/// sourceAccess와 where가 고른 모든 행을 정책 없이 센다(숨은 행 포함, fail-closed 기본).
 fn measure(facts: &Value, cx: &mut Ctx<'_>, aggregate: &Value, alias: &str) -> Result<String, Reject> {
     let source = aggregate["source"].as_str().unwrap();
     let field = aggregate["releaseField"].as_str();
     let col = |f: &str| column(facts, source, f).ok_or_else(|| internal(format!("집계 필드 `{f}` 없음")));
     let release = aggregate["release"].as_str();
     if matches!(release, Some("count") | None) && field.is_none() {
-        return Ok("count(*)".into());
+        if aggregate["countScope"] == "public" {
+            return Ok("count(*)".into());
+        }
+        let env = Env { this: Some((alias.to_string(), source.to_string())), ..Default::default() };
+        let visible = cx.cond(&facts["resources"][source]["rowRead"], &env).map_err(internal)?;
+        return Ok(if cx.dialect.is_mysql() {
+            format!("COUNT(CASE WHEN {visible} THEN 1 END)")
+        } else {
+            format!("count(*) FILTER (WHERE {visible})")
+        });
     }
     if let Some(f) = field {
         if facts["resources"][source]["fields"][f].get("encrypted").is_some() {

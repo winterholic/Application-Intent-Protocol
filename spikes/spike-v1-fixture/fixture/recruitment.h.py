@@ -60,7 +60,7 @@ SPEC = define({
                 "bookmarkCount": {
                     "type": "Int", "source": "RecruitmentBookmark",
                     "sourceAccess": "fixedTotalOfVisibleRecruitment", "groupKey": "recruitment",
-                    "callerFilter": "none", "rowOutput": "none", "release": "count",
+                    "callerFilter": "none", "rowOutput": "none", "release": "count public",
                 },
             },
             "transitions": {

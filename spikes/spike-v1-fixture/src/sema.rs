@@ -2395,12 +2395,17 @@ impl<'a> Ctx<'a> {
             return None;
         }
         let mut product_fields = None;
+        let mut public_count = false;
         let (release, release_field) = match a.release.as_deref() {
             None => {
                 self.d("DEF.MISSING_ITEM", format!("aggregate `{}`에 `release` 필요", a.name), a.span);
                 return None;
             }
             Some("count") => ("count", None),
+            Some("count public") => {
+                public_count = true;
+                ("count", None)
+            }
             Some(x) => match x.strip_suffix(')').and_then(|x| x.split_once('(')) {
                 Some(("sumProduct", fields)) => {
                     let Some((left, right)) = fields.split_once(',') else {
@@ -2414,7 +2419,7 @@ impl<'a> Ctx<'a> {
                 _ => {
                     self.d(
                         "DEF.UNSUPPORTED",
-                        format!("`release {x}`는 지원하지 않음(허용: count, sum(f), min(f), max(f), avg(f), countDistinct(f), sumProduct(a,b))"),
+                        format!("`release {x}`는 지원하지 않음(허용: count, count public, sum(f), min(f), max(f), avg(f), countDistinct(f), sumProduct(a,b))"),
                         a.span,
                     );
                     return None;
@@ -2608,7 +2613,8 @@ impl<'a> Ctx<'a> {
         // 호출자가 정하는 `input`을 where에서 가려진 필드와 견주면 count·sum의 값 변화로 가려진 값을 이분 탐색한다.
         self.reject_hidden_input_compare(&where_, &source, &format!("aggregate `{}`의 where", a.name), a.span, false);
         // 호출자 filter는 원본 행 정책을 거치지 않고 WHERE에 붙는다. 정책 없이 값별 count를 받으면 숨은 행의 값을 한 값씩 확인할 수 있다.
-        if a.caller_filter.as_deref() == Some("read") {
+        // 기본 count는 원본 `rows read`를 걸어 세므로 숨은 행이 호출자 filter의 값에 섞이지 않는다. 공개 count와 다른 집계만 정책 함의를 요구한다.
+        if a.caller_filter.as_deref() == Some("read") && (release != "count" || public_count) {
             if let Some(policy) = self.res.get(source.as_str()).and_then(|s| s.row_read.as_ref()) {
                 let mut sc = self.base_scope();
                 sc.this = Some(source.clone());
@@ -2626,7 +2632,18 @@ impl<'a> Ctx<'a> {
             }
         }
         // 공개 count: 행 정책을 적용하지 않으므로 응답 값이 호출자가 읽을 수 있는 행 수와 다를 수 있다. 계약이며 값은 바뀌지 않는다.
-        if release == "count" && a.where_.is_none() {
+        // 기본 count(공개 아님)는 원본 `rows read`를 적용한다. 원본에 정책이 없으면 전부 거부가 기본이라 값은 항상 0이다.
+        if release == "count" && !public_count && self.res.get(source.as_str()).is_some_and(|s| s.row_read.is_none()) {
+            self.advisory(
+                "DEF.ADVISORY_COUNT_SOURCE_UNREADABLE",
+                format!(
+                    "aggregate `{}`의 count는 원본 `{source}`에 `rows read`가 없어(전부 거부가 기본) 호출자가 읽을 수 있는 행이 없으므로 항상 0이다. `{source}`에 `rows read`를 쓰거나, 모든 행을 세는 것이 의도면 `release count public`으로 명시한다",
+                    a.name
+                ),
+                a.span,
+            );
+        }
+        if release == "count" && public_count && a.where_.is_none() {
             let filter = if a.caller_filter.as_deref() == Some("read") {
                 " 호출자 filter(`callerFilter read`)로 숨은 행의 필드 값을 센다."
             } else {
@@ -2635,14 +2652,14 @@ impl<'a> Ctx<'a> {
             self.advisory(
                 "DEF.ADVISORY_PUBLIC_COUNT",
                 format!(
-                    "aggregate `{}`는 where 없는 공개 count: `{source}`의 `rows read` 정책을 적용하지 않고 sourceAccess가 허용한 모든 행을 세므로 호출자가 읽을 수 없는 행도 포함하고 숨은 행이 늘면 값이 바뀐다.{filter} 의도한 공개 값이 아니면 where에 행 정책을 적는다",
+                    "aggregate `{}`는 where 없는 공개 count(`release count public`): `{source}`의 `rows read` 정책을 적용하지 않고 sourceAccess가 허용한 모든 행을 세므로 호출자가 읽을 수 없는 행도 포함하고 숨은 행이 늘면 값이 바뀐다.{filter} 의도한 공개 값이 아니면 where에 행 정책을 적는다",
                     a.name
                 ),
                 a.span,
             );
         }
         // 공개 count의 `input` 탐침: where가 호출자의 input을 쓰면 값을 바꿔 가며 읽을 수 없는 행의 필드 값 분포를 센다. 값은 바뀌지 않는다.
-        if release == "count" && a.where_.is_some() && facts_mention_input(&where_) {
+        if release == "count" && public_count && a.where_.is_some() && facts_mention_input(&where_) {
             // rows read가 없는 원본은 모든 행이 호출자에게 안 보이는 기본 거부라 센 행은 모두 숨은 행이다. 정책이 있으면 where가 그것을 함의하거나 정책이 true일 때만 숨은 행이 없다.
             let hides_rows = match self.res.get(source.as_str()).and_then(|s| s.row_read.as_ref()) {
                 None => true,
@@ -2672,7 +2689,10 @@ impl<'a> Ctx<'a> {
             "ty": tt.show(), "tyRange": a.ty.range.map(|(x, y)| json!([x, y])), "input": ij, "source": source, "sourceAccess": access, "groupKey": a.group_key,
             "where": where_, "callerFilter": a.caller_filter, "rowOutput": a.row_output, "release": release,
         });
-        // count 집계의 facts는 그대로 둔다. 키를 늘리면 기존 배포의 실행 digest가 바뀐다.
+        // 기본 count의 facts는 그대로 둔다. 키를 늘리면 기존 배포의 실행 digest가 바뀐다. 공개 count만 `countScope`를 더한다.
+        if public_count {
+            out["countScope"] = json!("public");
+        }
         if let Some(f) = release_field {
             out["releaseField"] = json!(f);
         }

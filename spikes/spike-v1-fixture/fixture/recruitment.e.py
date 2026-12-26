@@ -66,7 +66,7 @@ SPEC = aip("""
         groupKey recruitment
         callerFilter none
         rowOutput none
-        release count
+        release count public
       }
       transition close {
         from status = PUBLISHED

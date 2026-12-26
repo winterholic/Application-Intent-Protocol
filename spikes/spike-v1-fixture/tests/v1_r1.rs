@@ -212,7 +212,7 @@ fn r1_independent_expected_facts() {
             json!({ "bookmarkCount": {
             "ty": "Int", "tyRange": null, "input": [], "source": "RecruitmentBookmark",
             "sourceAccess": { "ref": "fixedTotalOfVisibleRecruitment" }, "groupKey": "recruitment", "where": null,
-            "callerFilter": "none", "rowOutput": "none", "release": "count"
+            "callerFilter": "none", "rowOutput": "none", "release": "count", "countScope": "public"
         } }),
         ),
         (

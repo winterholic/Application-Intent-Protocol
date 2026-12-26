@@ -389,7 +389,7 @@ fn facereview_video_total_count_aggregate_mysql() {
     let req = json!({"aggregate": "Video.totalCount", "input": {}});
     let plan = spike_v2_read::plan::plan_read_in(spike_v2_read::sqlgen::Dialect::MySql, &facts, &req, &guest, spike_v2_read::id_wire::IdWire::Legacy)
         .expect("guest Video totalCount aggregate");
-    assert!(plan.sql.to_ascii_lowercase().contains("count(*)"), "count(*) must be present: {}", plan.sql);
+    assert!(plan.sql.to_ascii_lowercase().contains("count("), "a count must be present: {}", plan.sql);
     assert_eq!(plan.output_type["value"]["ty"], "Int");
 
     // 2. Authenticated active member caller without filter
@@ -397,7 +397,7 @@ fn facereview_video_total_count_aggregate_mysql() {
     let plan =
         spike_v2_read::plan::plan_read_in(spike_v2_read::sqlgen::Dialect::MySql, &facts, &req, &member, spike_v2_read::id_wire::IdWire::Legacy)
             .expect("member Video totalCount aggregate");
-    assert!(plan.sql.to_ascii_lowercase().contains("count(*)"), "count(*) must be present: {}", plan.sql);
+    assert!(plan.sql.to_ascii_lowercase().contains("count("), "a count must be present: {}", plan.sql);
 
     // 3. Aggregate with OR caller filter (title OR channel_name)
     let filtered_req = json!({

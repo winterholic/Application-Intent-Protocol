@@ -60,7 +60,7 @@ resource Record {
   }
   aggregate ownVoteCount: Int { source Vote; sourceAccess callerVotes(actor); groupKey record; where owner = actor; callerFilter none; rowOutput none; release count }
   aggregate filteredOwnVoteCount: Int { source Vote; sourceAccess callerVotes(actor); groupKey record; where owner = actor; callerFilter read; rowOutput none; release count }
-  aggregate publicVoteCount: Int { source Vote; sourceAccess publicVotes(actor); groupKey record; callerFilter none; rowOutput none; release count }
+  aggregate publicVoteCount: Int { source Vote; sourceAccess publicVotes(actor); groupKey record; callerFilter none; rowOutput none; release count public }
   aggregate minOwnVote: Int? { source Vote; sourceAccess callerVotes(actor); groupKey record; callerFilter none; rowOutput none; release min(amount) }
   aggregate maxOwnVote: Int? { source Vote; sourceAccess callerVotes(actor); groupKey record; callerFilter none; rowOutput none; release max(amount) }
   expose aggregate ownVoteCount
@@ -89,15 +89,23 @@ resource Doc {
   rows read when owner = actor
   field secret read when owner = actor
   expose read { select id, org, owner, amount, kind, secret; filter kind.eq; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
-  aggregate allCount: Int { source Doc; sourceAccess open(actor); callerFilter none; rowOutput none; release count }
+  aggregate allCount: Int { source Doc; sourceAccess open(actor); callerFilter none; rowOutput none; release count public }
   aggregate allSum: Int { source Doc; sourceAccess open(actor); callerFilter none; rowOutput none; release sum(amount) }
-  aggregate probeCount: Int { input { n: Int }; source Doc; sourceAccess open(actor); where amount >= input.n; callerFilter none; rowOutput none; release count }
+  aggregate probeCount: Int { input { n: Int }; source Doc; sourceAccess open(actor); where amount >= input.n; callerFilter none; rowOutput none; release count public }
   aggregate probeSum: Int { input { n: Int }; source Doc; sourceAccess open(actor); where amount >= input.n; callerFilter none; rowOutput none; release sum(amount) }
-  aggregate kindCount: Int { input { k: Text }; source Doc; sourceAccess open(actor); where kind = input.k; callerFilter none; rowOutput none; release count }
-  aggregate orgCount: Int { input { o: Text }; source Doc; sourceAccess ofOrg(actor, input.o); where org = input.o; callerFilter none; rowOutput none; release count }
-  aggregate neverCount: Int { source Doc; sourceAccess never(actor); callerFilter none; rowOutput none; release count }
-  aggregate ownCount: Int { source Doc; sourceAccess open(actor); where owner = actor; callerFilter read; rowOutput none; release count }
+  aggregate kindCount: Int { input { k: Text }; source Doc; sourceAccess open(actor); where kind = input.k; callerFilter none; rowOutput none; release count public }
+  aggregate orgCount: Int { input { o: Text }; source Doc; sourceAccess ofOrg(actor, input.o); where org = input.o; callerFilter none; rowOutput none; release count public }
+  aggregate neverCount: Int { source Doc; sourceAccess never(actor); callerFilter none; rowOutput none; release count public }
+  aggregate ownCount: Int { source Doc; sourceAccess open(actor); where owner = actor; callerFilter read; rowOutput none; release count public }
   aggregate ownSum: Int { source Doc; sourceAccess open(actor); where owner = actor; callerFilter read; rowOutput none; release sum(amount) }
+  aggregate visibleCount: Int { source Doc; sourceAccess open(actor); callerFilter none; rowOutput none; release count }
+  aggregate visibleProbeCount: Int { input { n: Int }; source Doc; sourceAccess open(actor); where amount >= input.n; callerFilter none; rowOutput none; release count }
+  aggregate visibleKindCount: Int { input { k: Text }; source Doc; sourceAccess open(actor); where kind = input.k; callerFilter none; rowOutput none; release count }
+  aggregate visibleFilteredCount: Int { source Doc; sourceAccess open(actor); callerFilter read; rowOutput none; release count }
+  expose aggregate visibleCount
+  expose aggregate visibleProbeCount
+  expose aggregate visibleKindCount
+  expose aggregate visibleFilteredCount
   expose aggregate allCount
   expose aggregate allSum
   expose aggregate probeCount
@@ -135,7 +143,7 @@ resource Event {
     sort score
     budget { rows 20; depth 2; deadline 2s; cost 1000 }
   }
-  aggregate voteCount: Int { source Vote; sourceAccess visibleVotes(actor); groupKey event; callerFilter none; rowOutput none; release count }
+  aggregate voteCount: Int { source Vote; sourceAccess visibleVotes(actor); groupKey event; callerFilter none; rowOutput none; release count public }
   aggregate emptySum: Int { source Metric; sourceAccess visibleMetrics(actor); groupKey event; callerFilter none; rowOutput none; release sum(amount) }
   aggregate emptyMin: Int? { source Metric; sourceAccess visibleMetrics(actor); groupKey event; callerFilter none; rowOutput none; release min(amount) }
   aggregate emptyMax: Int? { source Metric; sourceAccess visibleMetrics(actor); groupKey event; callerFilter none; rowOutput none; release max(amount) }
@@ -963,6 +971,39 @@ async fn service_policy_public_count_counterexample_matrix_http_postgres() {
             assert_eq!(value(&aggregate_value(&fixture, token, "kindCount", json!({"k": kind})).await), json!(expected), "kindCount {kind}");
         }
 
+        // 2b. 기본 count(공개 아님)는 원본 `rows read`를 걸어 세므로 같은 모집단에서 숨은 행이 드러나지 않는다.
+        assert_eq!(value(&aggregate_value(&fixture, token, "visibleCount", json!({})).await), json!(2), "읽을 수 있는 행 1·2만");
+        policy_db_execute(&fixture.schema, "INSERT INTO doc(id,org,owner_id,amount,kind,secret) VALUES (5,'red',99,7,'late',5)").await;
+        assert_eq!(value(&aggregate_value(&fixture, token, "visibleCount", json!({})).await), json!(2), "숨은 행 추가가 기본 count에 드러나지 않음");
+        policy_db_execute(&fixture.schema, "DELETE FROM doc WHERE id=5").await;
+        let (mut low, mut high) = (0i64, 100_000i64);
+        while low < high {
+            let mid = (low + high + 1) / 2;
+            let count = value(&aggregate_value(&fixture, token, "visibleProbeCount", json!({"n": mid})).await);
+            if count.as_i64().unwrap() >= 1 {
+                low = mid;
+            } else {
+                high = mid - 1;
+            }
+        }
+        assert_eq!(low, 20, "기본 count의 이분 탐색은 읽을 수 있는 행(최대 20)에서 멈추고 숨은 500·900을 찾지 못한다");
+        for (kind, expected) in [("a", 1), ("secretkind", 0), ("otherkind", 0), ("nothing", 0)] {
+            assert_eq!(
+                value(&aggregate_value(&fixture, token, "visibleKindCount", json!({"k": kind})).await),
+                json!(expected),
+                "기본 count는 숨은 행의 kind를 확인해 주지 않는다: {kind}"
+            );
+            let filtered = post(
+                &fixture.address,
+                "/read",
+                token,
+                fp,
+                json!({"query":{"aggregate":"Doc.visibleFilteredCount","input":{},"filter":[{"field":"kind","op":"eq","value":kind}]}}),
+            )
+            .await;
+            assert_eq!(value(&filtered), json!(expected), "기본 count + callerFilter read도 읽을 수 있는 행 안에서만 센다({kind}): {filtered}");
+        }
+
         // 3. sourceAccess 유무. 선언이 없으면 정의가 거부되고(아래 정의 매트릭스), guard가 있으면 guard가 거짓일 때 ACCESS_DENIED다.
         let denied = aggregate_value(&fixture, token, "neverCount", json!({})).await;
         assert_eq!(denied["code"], "WIRE.ACCESS_DENIED", "{denied}");
@@ -1046,8 +1087,8 @@ async fn service_check_public_count_definition_matrix() {
     assert!(!ok && codes(&rejected, "diagnostics") == ["DEF.MISSING_ITEM"], "{rejected}");
     // callerFilter read인데 where가 행 정책을 함의하지 않음: 거부(오라클). input 없는 변형도 같다.
     let oracle = SERVICE_COUNT_MATRIX_APP.replace(
-        "where owner = actor; callerFilter read; rowOutput none; release count",
-        "where kind = \"a\"; callerFilter read; rowOutput none; release count",
+        "where owner = actor; callerFilter read; rowOutput none; release count public",
+        "where kind = \"a\"; callerFilter read; rowOutput none; release count public",
     );
     let (ok, rejected) = service_check_source("oracle.aip", &oracle).await;
     assert!(!ok && codes(&rejected, "diagnostics") == ["DEF.CALLER_FILTER_POLICY_REQUIRED"], "{rejected}");
@@ -1057,15 +1098,15 @@ async fn service_check_public_count_definition_matrix() {
     let (ok, rejected) = service_check_source("hidden-sum.aip", &hidden_sum).await;
     assert!(!ok && codes(&rejected, "diagnostics") == ["DEF.POLICY_FIELD_NOT_AGGREGATABLE"], "{rejected}");
     let hidden_where = SERVICE_COUNT_MATRIX_APP.replace(
-        "where amount >= input.n; callerFilter none; rowOutput none; release count",
-        "where secret >= input.n; callerFilter none; rowOutput none; release count",
+        "where amount >= input.n; callerFilter none; rowOutput none; release count public",
+        "where secret >= input.n; callerFilter none; rowOutput none; release count public",
     );
     let (ok, rejected) = service_check_source("hidden-where.aip", &hidden_where).await;
     assert!(!ok && codes(&rejected, "diagnostics") == ["DEF.POLICY_FIELD_NOT_USABLE_IN_TRANSITION"], "{rejected}");
     // where가 행 정책을 AND 항으로 포함하면 probeCount의 경고가 사라진다(응답은 읽을 수 있는 행만 센다).
     let closed = SERVICE_COUNT_MATRIX_APP.replace(
-        "where amount >= input.n; callerFilter none; rowOutput none; release count",
-        "where owner = actor and amount >= input.n; callerFilter none; rowOutput none; release count",
+        "where amount >= input.n; callerFilter none; rowOutput none; release count public",
+        "where owner = actor and amount >= input.n; callerFilter none; rowOutput none; release count public",
     );
     let (ok, accepted) = service_check_source("closed.aip", &closed).await;
     assert!(ok, "{accepted}");
@@ -1077,7 +1118,7 @@ async fn service_check_public_count_definition_matrix() {
 /// 다른 사용자의 숨은 행 값을 `filter amount eq`로 한 값씩 셀 수 있었다. 지금은 정의 검사가 거부한다. DB는 쓰지 않는다.
 #[tokio::test]
 async fn service_check_rejects_the_caller_filter_count_oracle_of_the_audit_repro() {
-    const ORACLE: &str = "  aggregate oracleCount: Int { source Vote; sourceAccess publicVotes(actor); groupKey record; callerFilter read; rowOutput none; release count }\n  expose aggregate oracleCount\n";
+    const ORACLE: &str = "  aggregate oracleCount: Int { source Vote; sourceAccess publicVotes(actor); groupKey record; callerFilter read; rowOutput none; release count public }\n  expose aggregate oracleCount\n";
     let dir = std::env::temp_dir().join(format!("aip-oracle-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let check = |name: &str, source: String| {

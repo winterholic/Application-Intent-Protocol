@@ -93,7 +93,7 @@ resource User {
     groupKey user
     callerFilter none
     rowOutput none
-    release count
+    release count public
   }
   aggregate commentCount: Int {
     source Comment
@@ -101,7 +101,7 @@ resource User {
     groupKey user
     callerFilter none
     rowOutput none
-    release count
+    release count public
   }
   aggregate totalCount: Int {
     source User
@@ -280,7 +280,7 @@ resource Video {
     groupKey video
     callerFilter none
     rowOutput none
-    release count
+    release count public
   }
   aggregate commentCount: Int {
     source Comment

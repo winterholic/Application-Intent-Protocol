@@ -58,14 +58,17 @@ Core의 자동 tenant 격리, consent 및 Core 전용 publishable/search/subscri
 
 ## 공개 count
 
-`release count`는 `sourceAccess`와 `where`가 고른 모집단을 센다. 원본의 `rows read`를 적용하지 않는다. 1.0은 이 응답 값을 바꾸지 않았고, 정의 검사가 다음 두 가지를 알려 준다.
+`release count`는 `sourceAccess`와 `where`가 고른 모집단 중 호출자가 읽을 수 있는 행(원본 `rows read`)만 센다. `sum`·`min`·`max`와 같은 규칙이며 숨은 행이 늘어도 값이 변하지 않는다(fail-closed 기본). `sourceAccess`가 허용한 모든 행을 세려면 `release count public`을 명시해야 한다.
 
 | 상황 | 결과 |
 | --- | --- |
-| `where` 없는 `count` | `aip service check`가 `DEF.ADVISORY_PUBLIC_COUNT` **경고**를 낸다(`--dev-checks` 없이도 나온다). 정의는 통과하고 값은 호출자가 읽을 수 없는 행도 센다 |
-| 원본에 `rows read`가 있고 `callerFilter read`인데 `where`가 그 정책을 함의하지 않는 집계 | `DEF.CALLER_FILTER_POLICY_REQUIRED` **오류**. 호출자의 필터로 숨은 행의 값을 한 값씩 셀 수 있기 때문이다 |
+| 기본 `count` | 원본 `rows read`를 적용한다. 숨은 행 추가·호출자 `callerFilter`·`input` 탐침으로 숨은 값을 알 수 없다 |
+| 원본에 `rows read`가 없는 기본 `count` | 읽을 수 있는 행이 없어 항상 0이다. `DEF.ADVISORY_COUNT_SOURCE_UNREADABLE` **경고** |
+| `release count public`, `where` 없음 | `DEF.ADVISORY_PUBLIC_COUNT` **경고**(`--dev-checks` 없이도). 값은 호출자가 읽을 수 없는 행도 센다 |
+| `release count public`, `where`가 호출자 `input`을 씀 | `DEF.ADVISORY_PUBLIC_COUNT_INPUT` **경고** |
+| 원본에 `rows read`가 있고 `callerFilter read`인 공개 count(또는 다른 집계)에서 `where`가 그 정책을 함의하지 않음 | `DEF.CALLER_FILTER_POLICY_REQUIRED` **오류**. 호출자의 필터로 숨은 행의 값을 한 값씩 셀 수 있기 때문이다 |
 
-계약 전문과 대안은 [SDK의 공개 count 계약](SDK.md#public-count-contract-공개-count-계약)에 있다. 응답 값을 호출자별로 줄이는 변경(명시 공개 표기, 모든 count에 `rows read` 적용)은 1.0에 넣지 않았다.
+기존 정의가 `release count`로 숨은 행까지 세던 값은 이제 읽을 수 있는 행만 센다. 의도한 공개 값은 `release count public`으로 바꾼다. 계약 전문과 이행은 [SDK의 공개 count 계약](SDK.md#public-count-contract-공개-count-계약)에 있다. facts에는 공개 count만 `countScope: "public"`이 더해져 기본 count의 계약 지문은 그대로다.
 
 ## 계약 헤더 오류 코드
 

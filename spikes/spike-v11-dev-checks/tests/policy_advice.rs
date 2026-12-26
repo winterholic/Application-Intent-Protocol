@@ -38,7 +38,7 @@ fn each_policy_advisory_is_reported_without_dev_checks() {
     );
     let count = APP.replace(
         "resource Member { fields { id: Id; org: Org; name: Text(1..40) } rows read when org = actor.org }",
-        "access anyone(a: Member) = true\nresource Member {\n  fields { id: Id; org: Org; name: Text(1..40) }\n  rows read when org = actor.org\n  aggregate openNotes: Int { source Note; sourceAccess anyone(actor); where published = true; callerFilter none; rowOutput none; release count }\n  expose aggregate openNotes\n}",
+        "access anyone(a: Member) = true\nresource Member {\n  fields { id: Id; org: Org; name: Text(1..40) }\n  rows read when org = actor.org\n  aggregate openNotes: Int { source Note; sourceAccess anyone(actor); where published = true; callerFilter none; rowOutput none; release count public }\n  expose aggregate openNotes\n}",
     );
     for (src, code) in [
         (&count, "DEF.ADVISORY_TENANT_UNSCOPED_COUNT"),
@@ -62,7 +62,7 @@ fn each_policy_advisory_is_reported_without_dev_checks() {
 fn standalone_count_advice_depends_on_source_not_the_declaring_resource_read_policy() {
     for owner_policy in ["", "rows read when true", "rows read when false"] {
         let src = format!("{APP}\naccess anyone(a: Member) = true\nresource Stats {{ fields {{ id: Id }} {owner_policy}
-            aggregate openNotes: Int {{ source Note; sourceAccess anyone(actor); where published = true; callerFilter none; rowOutput none; release count }}
+            aggregate openNotes: Int {{ source Note; sourceAccess anyone(actor); where published = true; callerFilter none; rowOutput none; release count public }}
             expose aggregate openNotes
         }}");
         assert!(codes(&src, &json!({})).contains(&"DEF.ADVISORY_TENANT_UNSCOPED_COUNT"), "{owner_policy}");

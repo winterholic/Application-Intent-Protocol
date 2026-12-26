@@ -15,7 +15,7 @@ const NOW: &str = "2026-10-04T00:00:00Z";
 fn facts_with_club_member_count(hide_club_rows: bool) -> Value {
     let access = "access clubManagerOnly(a: Member, c: Club.Id) = managerOf(a, c)";
     let expose = "  expose read { select id, name, logo }";
-    let aggregate = "  aggregate memberCount: Int {\n    source ClubMember\n    sourceAccess memberCanReadCounts(actor)\n    groupKey club\n    callerFilter none\n    rowOutput none\n    release count\n  }\n  expose read { select id, name, logo, memberCount }";
+    let aggregate = "  aggregate memberCount: Int {\n    source ClubMember\n    sourceAccess memberCanReadCounts(actor)\n    groupKey club\n    callerFilter none\n    rowOutput none\n    release count public\n  }\n  expose read { select id, name, logo, memberCount }";
     assert_eq!(FIXTURE.matches(access).count(), 1, "canonical access declaration must be unique");
     assert_eq!(FIXTURE.matches(expose).count(), 1, "canonical Club expose block must be unique");
     let mut source = FIXTURE.to_string();

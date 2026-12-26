@@ -960,6 +960,12 @@ impl Parser {
                 "release" => {
                     // 호스트 형식과 동일한 문자열로 남긴다. sumProduct만 두 필드를 받는다.
                     let f = self.ident()?;
+                    // `release count public`: 숨은 행도 세는 공개 count의 명시 선택(기본 count는 원본 `rows read`를 적용한다).
+                    if f == "count" && self.is_kw("public") {
+                        self.next();
+                        a.release = Some("count public".to_string());
+                        continue;
+                    }
                     a.release = Some(if self.eat_sym("(") {
                         let field = self.ident()?;
                         let fields = if f == "sumProduct" {

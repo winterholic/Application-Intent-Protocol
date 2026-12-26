@@ -163,7 +163,7 @@ fn sensitivity_changes_change_execution_digest() {
         (Form::ETs, "field internalNote read when managerOf(actor, club)", "field title read when managerOf(actor, club)"),
         (Form::EPy, "atMost 1 where status = PUBLISHED", "atMost 1 where status = CLOSED"),
         (Form::HTs, "role in (ADMIN, MANAGER)", "role in (ADMIN)"),
-        (Form::HPy, "\"rowOutput\": \"none\", \"release\": \"count\",\n                },\n            },\n            \"transitions\"", "\"rowOutput\": \"none\", \"release\": \"count\",\n                },\n            },\n            \"invariants_\": [],\n            \"transitions\""),
+        (Form::HPy, "\"rowOutput\": \"none\", \"release\": \"count public\",\n                },\n            },\n            \"transitions\"", "\"rowOutput\": \"none\", \"release\": \"count public\",\n                },\n            },\n            \"invariants_\": [],\n            \"transitions\""),
     ];
     let (e0, _) = base(Form::A);
     for (f, old, new) in cases {
@@ -184,8 +184,8 @@ fn invariance_whitespace_comments_and_allowlist_order() {
     assert_eq!(run(Form::A, &reordered).unwrap().0, e0);
     let keys = mutate(
         Form::HTs,
-        "callerFilter: \"none\", rowOutput: \"none\", release: \"count\",\n        },\n      },\n      transitions",
-        "release: \"count\", rowOutput: \"none\", callerFilter: \"none\",\n        },\n      },\n      transitions",
+        "callerFilter: \"none\", rowOutput: \"none\", release: \"count public\",\n        },\n      },\n      transitions",
+        "release: \"count public\", rowOutput: \"none\", callerFilter: \"none\",\n        },\n      },\n      transitions",
     );
     assert_eq!(run(Form::HTs, &keys).unwrap().0, e0);
 }
