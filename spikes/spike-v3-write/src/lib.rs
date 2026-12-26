@@ -503,6 +503,7 @@ fn judge_query(
     actor_id: Option<i64>,
     now: &str,
     locked: bool,
+    target_access_allow: bool,
     knobs: &Knobs,
     input: Option<&ApplyInput>,
 ) -> Result<(String, Vec<Option<String>>), Reject> {
@@ -511,8 +512,9 @@ fn judge_query(
     let mut cx = Ctx::new(facts, actor_id, now);
     cx.lock_reads = !knobs.skip_policy_lock;
     let env = Env { this: Some(("t".into(), res.to_string())), input: input_handles(&mut cx, input), ..Default::default() };
-    let vis = cx.cond(&rf["rowRead"], &env).map_err(internal)?;
     let allow = cx.cond(&t["allow"], &env).map_err(internal)?;
+    // Explicit `targetAccess allow` (keyed one-row delete only) lets the transition's own allow decide target visibility.
+    let vis = if target_access_allow { allow.clone() } else { cx.cond(&rf["rowRead"], &env).map_err(internal)? };
     let from = cx.cond(&t["from"], &env).map_err(internal)?;
     let mut done = vec![];
     for (f, v) in t["to"].as_object().unwrap() {
@@ -646,11 +648,12 @@ async fn judge(
     bulk: i64,
     scope: &Value,
     caller: &Caller,
+    target_access_allow: bool,
     knobs: &Knobs,
     input: Option<&ApplyInput>,
 ) -> Result<Judged, Reject> {
     let t = &facts["resources"][res]["transitions"][tr];
-    let (sel, params) = judge_query(facts, res, tr, target, bulk, scope, caller.actor_id, &caller.now, true, knobs, input)?;
+    let (sel, params) = judge_query(facts, res, tr, target, bulk, scope, caller.actor_id, &caller.now, true, target_access_allow, knobs, input)?;
     let mut rows = typed_query(tx, sel.as_str(), &params).await.map_err(|e| db_err("대상 조회", e))?;
     if knobs.pause_after_lock_ms > 0 {
         tokio::time::sleep(Duration::from_millis(knobs.pause_after_lock_ms)).await;
@@ -666,7 +669,8 @@ async fn judge(
         if clock.get::<_, bool>(1) {
             now_used = clock.get::<_, String>(0);
             let locked: Vec<EntityId> = rows.iter().map(|row| row.get(0)).collect();
-            let (again, again_params) = judge_query(facts, res, tr, target, bulk, scope, caller.actor_id, &now_used, false, knobs, input)?;
+            let (again, again_params) =
+                judge_query(facts, res, tr, target, bulk, scope, caller.actor_id, &now_used, false, target_access_allow, knobs, input)?;
             let refreshed = typed_query(tx, again.as_str(), &again_params).await.map_err(|e| db_err("대상 재판정", e))?;
             let refreshed_ids: Vec<EntityId> = refreshed.iter().map(|row| row.get(0)).collect();
             ensure_rejudged_targets_locked(&locked, &refreshed_ids)?;
@@ -1860,6 +1864,28 @@ pub fn exposed<'a>(facts: &'a Value, name: &str) -> Result<(&'a str, &'a str, &'
     Ok((res, tr, ex))
 }
 
+/// Opt-in target authorization is valid only for one explicitly keyed delete. Facts are
+/// hand-built in some server deployments, so enforce the same narrow contract at execution.
+fn validate_target_access_allow(ex: &Value, transition: &Value, request_target: &Value) -> Result<bool, Reject> {
+    let Some(mode) = ex.as_object().and_then(|object| object.get("targetAccess")) else {
+        return Ok(false);
+    };
+    let valid_facts = mode.as_str() == Some("allow")
+        && transition["delete"] == true
+        && ex["target"].as_array().is_some_and(|targets| targets.len() == 1 && targets[0] == "id")
+        && ex["bulkMaxRows"].as_i64() == Some(1);
+    if !valid_facts {
+        return Err(internal("targetAccess facts must describe a keyed one-row delete using allow"));
+    }
+    let Some(target) = request_target.as_object() else {
+        return rej("WIRE.TARGET_NOT_ALLOWED", "targetAccess allow accepts one id target");
+    };
+    if target.len() != 1 || !target.contains_key("ids") {
+        return rej("WIRE.TARGET_NOT_ALLOWED", "targetAccess allow accepts one id target");
+    }
+    Ok(true)
+}
+
 #[derive(Default)]
 pub struct ApplyInput {
     pub values: Vec<(String, Src)>,
@@ -2080,6 +2106,7 @@ async fn apply_op(
     keys(o, &["apply", "target", "values", "expect", "input"], "apply 요청")?;
     let (res, tr, ex) = exposed(facts, o.get("apply").and_then(Value::as_str).unwrap_or(""))?;
     refuse_internal(ex, knobs, o)?;
+    let target_access_allow = validate_target_access_allow(ex, &facts["resources"][res]["transitions"][tr], o.get("target").unwrap_or(&Value::Null))?;
     let input = apply_input(facts, res, tr, o, wire)?;
     if knobs.seal.is_some() {
         // Validate the sealed-write contract before judge_query renders transition.to.
@@ -2092,7 +2119,7 @@ async fn apply_op(
         Some(id) => TargetSpec::Ids(vec![id]),
         None => parse_target(facts, res, ex, o.get("target").unwrap_or(&Value::Null), wire)?,
     };
-    let prepared = PreparedApply { res, tr, ex, input };
+    let prepared = PreparedApply { res, tr, ex, input, target_access_allow };
     execute_prepared_apply(tx, facts, &prepared, &target, caller, knobs).await
 }
 
@@ -2101,6 +2128,7 @@ struct PreparedApply<'a> {
     tr: &'a str,
     ex: &'a Value,
     input: ApplyInput,
+    target_access_allow: bool,
 }
 
 /// Reuse structurally validated inputs. Authorization, visibility, effects and
@@ -2113,9 +2141,22 @@ async fn execute_prepared_apply(
     caller: &Caller,
     knobs: &Knobs,
 ) -> Result<Applied, Reject> {
-    let PreparedApply { res, tr, ex, input } = prepared;
+    let PreparedApply { res, tr, ex, input, target_access_allow } = prepared;
     let (res, tr) = (*res, *tr);
-    let j = judge(tx, facts, res, tr, target, ex["bulkMaxRows"].as_i64().unwrap_or(1), &ex["sameScope"], caller, knobs, Some(input)).await?;
+    let j = judge(
+        tx,
+        facts,
+        res,
+        tr,
+        target,
+        ex["bulkMaxRows"].as_i64().unwrap_or(1),
+        &ex["sameScope"],
+        caller,
+        *target_access_allow,
+        knobs,
+        Some(input),
+    )
+    .await?;
     let decided = Caller { actor_id: caller.actor_id, now: j.now.clone() };
     ensure_refs_readable(tx, facts, res, &input.values, &decided, knobs, |_, _| "").await?;
     let effect_targets = effect_targets_at_transition_start(tx, facts, res, tr, &j.change, &decided, knobs).await?;
@@ -2432,6 +2473,8 @@ pub fn bundle_plan_with_bound<'a>(facts: &'a Value, ops: &'a [Value], knobs: &Kn
             let name = m.get("apply").and_then(Value::as_str).unwrap_or("");
             let (res, tr, ex) = exposed(facts, name)?;
             refuse_internal(ex, knobs, m)?;
+            let target_access_allow =
+                validate_target_access_allow(ex, &facts["resources"][res]["transitions"][tr], m.get("target").unwrap_or(&Value::Null))?;
             let created = m.get("target").and_then(|t| t.as_object()).filter(|t| t.contains_key("created"));
             if let Some(tg) = created {
                 this.target_created = Some(created_target_index(facts, ops, at, res, ex, tg)?);
@@ -2441,7 +2484,7 @@ pub fn bundle_plan_with_bound<'a>(facts: &'a Value, ops: &'a [Value], knobs: &Kn
             // This is only structural/type validation. All row authorization,
             // locking and execution-time checks still run inside the transaction.
             let input = apply_input(facts, res, tr, m, wire)?;
-            this.apply = Some(PreparedApply { res, tr, ex, input });
+            this.apply = Some(PreparedApply { res, tr, ex, input, target_access_allow });
         } else if this.compose.is_none() {
             keys(m, &["create", "values", "refs"], "create 연산")?;
             let res = m.get("create").and_then(Value::as_str).unwrap_or("");
@@ -2995,7 +3038,7 @@ async fn compose_exec(
                 if ["patch", "expect", "input"].iter().any(|key| facts["resources"][res]["transitions"][t].get(*key).is_some()) {
                     return rej("WIRE.BAD_VALUE", "patch/expect/input 전이는 values/expect/input을 제공하는 bundle.apply로 호출해야 함");
                 }
-                let j = judge(tx, facts, res, t, &TargetSpec::Ids(step_ids), bulk, &Value::Null, caller, knobs, None).await?;
+                let j = judge(tx, facts, res, t, &TargetSpec::Ids(step_ids), bulk, &Value::Null, caller, false, knobs, None).await?;
                 let decided = Caller { actor_id: caller.actor_id, now: j.now.clone() };
                 let effect_targets = effect_targets_at_transition_start(tx, facts, res, t, &j.change, &decided, knobs).await?;
                 if facts["resources"][res]["transitions"][t]["delete"] == true {
@@ -3206,6 +3249,7 @@ operation job inspect {
                         actor_id,
                         &caller.now,
                         locked,
+                        false,
                         &Knobs::default(),
                         None,
                     )
@@ -3244,5 +3288,93 @@ operation job inspect {
     #[test]
     fn write_judgment_preserves_alias_policy() {
         check_path("write");
+    }
+}
+
+#[cfg(test)]
+mod keyed_target_access_tests {
+    use super::*;
+    use spike_v1_fixture::{load_str, Form};
+
+    fn facts() -> Value {
+        load_str(
+            "resource Member { fields { id: Id } } actor Member resource Note { fields { id: Id; deleted: Bool } rows read when false transition remove { allow true; from deleted = false; delete } expose apply remove { target id; bulk maxRows 1; targetAccess allow } }",
+            Form::A,
+        )
+        .unwrap_or_else(|errors| panic!("{errors:?}"))
+        .execution
+    }
+
+    #[test]
+    fn explicit_delete_allow_replaces_only_the_target_row_read_gate() {
+        let facts = facts();
+        let query = judge_query(
+            &facts,
+            "Note",
+            "remove",
+            &TargetSpec::Ids(vec![1.into()]),
+            1,
+            &Value::Null,
+            None,
+            "2026-11-07T00:00:00Z",
+            true,
+            true,
+            &Knobs::default(),
+            None,
+        )
+        .unwrap()
+        .0;
+        assert!(query.contains("WHERE t.id = ANY($2::text::bigint[]) AND TRUE ORDER BY t.id"), "{query}");
+        assert!(!query.contains("AND FALSE"), "rowRead=false must not gate explicit allow deletes: {query}");
+        assert!(query.contains("FOR UPDATE OF t"), "target locking remains: {query}");
+
+        let legacy_query = judge_query(
+            &facts,
+            "Note",
+            "remove",
+            &TargetSpec::Ids(vec![EntityId::Number(1)]),
+            1,
+            &Value::Null,
+            None,
+            "2026-11-07T00:00:00Z",
+            true,
+            false,
+            &Knobs::default(),
+            None,
+        )
+        .unwrap()
+        .0;
+        assert!(
+            legacy_query.contains("WHERE t.id = ANY($2::text::bigint[]) AND FALSE ORDER BY t.id"),
+            "omitting the opt-in keeps rowRead semantics: {legacy_query}"
+        );
+    }
+
+    #[test]
+    fn runtime_requires_valid_facts_and_an_ids_only_request_for_explicit_allow() {
+        let facts = facts();
+        let exposure = &facts["resources"]["Note"]["exposeApply"]["remove"];
+        let transition = &facts["resources"]["Note"]["transitions"]["remove"];
+        assert!(validate_target_access_allow(exposure, transition, &json!({"ids": [1]})).unwrap());
+
+        let error = validate_target_access_allow(exposure, transition, &json!({"where": []})).unwrap_err();
+        assert_eq!(error.code, "WIRE.TARGET_NOT_ALLOWED");
+
+        let mut legacy = (*exposure).clone();
+        legacy.as_object_mut().unwrap().remove("targetAccess");
+        assert!(!validate_target_access_allow(&legacy, transition, &json!({"ids": [1]})).unwrap());
+
+        let error = parse_target(&facts, "Note", exposure, &json!({"ids": [1, 2]}), IdWire::Legacy).err().unwrap();
+        assert_eq!(error.code, "WIRE.BULK_LIMIT");
+
+        let mut bad_mode = (*exposure).clone();
+        bad_mode["targetAccess"] = json!("rowRead");
+        assert_eq!(validate_target_access_allow(&bad_mode, transition, &json!({"ids": [1]})).unwrap_err().code, "WIRE.INTERNAL");
+        let mut bad_shape = (*exposure).clone();
+        bad_shape["bulkMaxRows"] = json!(2);
+        assert_eq!(validate_target_access_allow(&bad_shape, transition, &json!({"ids": [1]})).unwrap_err().code, "WIRE.INTERNAL");
+        let mut not_delete = (*transition).clone();
+        not_delete["delete"] = json!(false);
+        assert_eq!(validate_target_access_allow(exposure, &not_delete, &json!({"ids": [1]})).unwrap_err().code, "WIRE.INTERNAL");
     }
 }

@@ -3,6 +3,7 @@ use crate::ast::*;
 use crate::diag::{Diag, Span};
 use crate::hlit::Lit;
 use crate::parser::{parse_assignments_str, parse_duration_str, parse_expr_str, parse_type_str};
+use std::collections::BTreeSet;
 
 type R<T> = Result<T, Diag>;
 type Obj<'a> = &'a [(String, Lit, Span)];
@@ -162,7 +163,7 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
     let mut r = Resource { name: name.to_string(), span, ..Default::default() };
     if let Some((f, fs)) = get(o, "fields") {
         for (n, v, vs) in obj(f, fs, "fields")? {
-            r.fields.push(Field { name: n.clone(), ty: parse_type_str(s(v, *vs, "필드 타입")?, inner(*vs))?, span: *vs });
+            r.fields.push(Field { name: n.clone(), ty: parse_type_str(s(v, *vs, "필드 타입")?, inner(*vs))?, on_delete: None, span: *vs });
         }
     }
     if let Some((e, es)) = get(o, "rows") {
@@ -263,7 +264,7 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
     if let Some((x, xs)) = get(o, "exposeApply") {
         for (n, v, vs) in obj(x, xs, "exposeApply")? {
             let eo = obj(v, *vs, "exposeApply")?;
-            keys(eo, &["target", "bulkMaxRows", "sameScope", "internal"], "exposeApply")?;
+            keys(eo, &["target", "bulkMaxRows", "targetAccess", "sameScope", "internal"], "exposeApply")?;
             r.expose_apply.push(ExposeApply {
                 transition: n.clone(),
                 targets: match get(eo, "target") {
@@ -271,6 +272,7 @@ fn resource(name: &str, l: &Lit, span: Span) -> R<Resource> {
                     None => vec![],
                 },
                 bulk: get(eo, "bulkMaxRows").map(|(b, bs)| int(b, bs, "bulkMaxRows")).transpose()?,
+                target_access: get(eo, "targetAccess").map(|(v, vs)| s(v, vs, "targetAccess").map(str::to_owned)).transpose()?,
                 same_scope: get(eo, "sameScope").map(|(v, vs)| expr(v, vs, "sameScope")).transpose()?,
                 internal: get(eo, "internal").map(|(v, vs)| boolean(v, vs, "internal")).transpose()?.unwrap_or(false),
                 span: *vs,
@@ -510,7 +512,7 @@ fn extension(name: &str, value: &Lit, span: Span, operation: bool) -> R<Extensio
     let eo = obj(value, span, "extension")?;
     let mut allowed = vec!["kind", "input", "output", "access", "effect", "deadline", "implementation", "internal"];
     if operation {
-        allowed.push("allow");
+        allowed.extend(["allow", "native"]);
     }
     keys(eo, &allowed, "extension")?;
     let mut ext = Extension {
@@ -523,6 +525,7 @@ fn extension(name: &str, value: &Lit, span: Span, operation: bool) -> R<Extensio
         deadline_ms: None,
         implementation: String::new(),
         allow: None,
+        native_keyed: None,
         internal: false,
         span,
     };
@@ -550,8 +553,55 @@ fn extension(name: &str, value: &Lit, span: Span, operation: bool) -> R<Extensio
     if let Some((value, at)) = get(eo, "allow") {
         ext.allow = Some(expr(value, at, "allow")?);
     }
+    if let Some((value, at)) = get(eo, "native") {
+        if !operation {
+            return Err(Diag::new("DEF.UNSUPPORTED", "native plan은 operation에만 허용", at));
+        }
+        ext.native_keyed = Some(native_keyed(value, at)?);
+    }
     if let Some((value, at)) = get(eo, "internal") {
         ext.internal = boolean(value, at, "internal")?;
     }
     Ok(ext)
+}
+
+fn native_keyed(value: &Lit, span: Span) -> R<NativeKeyed> {
+    let no = obj(value, span, "native plan")?;
+    keys(no, &["kind", "resource", "keyInput", "keyField", "projections"], "native plan")?;
+    let kind = s(req(no, "kind", span, "native plan")?.0, span, "kind")?;
+    if kind != "keyed" {
+        return Err(Diag::new("DEF.UNSUPPORTED", "native plan kind는 keyed만 허용", span));
+    }
+    let resource = s(req(no, "resource", span, "native plan")?.0, span, "resource")?.to_string();
+    let key_input = s(req(no, "keyInput", span, "native plan")?.0, span, "keyInput")?.to_string();
+    let key_field = s(req(no, "keyField", span, "native plan")?.0, span, "keyField")?.to_string();
+    let (pl, ps) = req(no, "projections", span, "native plan")?;
+    let mut projections = vec![];
+    let mut names = BTreeSet::new();
+    for (output, value, at) in obj(pl, ps, "projections")? {
+        if !names.insert(output.clone()) {
+            return Err(Diag::new("DEF.DUPLICATE", format!("native output `{output}` 중복"), *at));
+        }
+        let po = obj(value, *at, "native projection")?;
+        keys(po, &["path", "predicate", "when"], "native projection")?;
+        match (get(po, "path"), get(po, "predicate")) {
+            (Some((path, path_span)), None) => {
+                let mut segments = strs(path, path_span, "path")?.into_iter().map(|x| x.0).collect::<Vec<_>>();
+                if segments.is_empty() {
+                    return Err(Diag::new("DEF.H_SHAPE", "native path는 비어 있지 않아야 함", path_span));
+                }
+                let when = get(po, "when").map(|(v, sp)| s(v, sp, "when").map(str::to_owned)).transpose()?;
+                projections.push(NativeProjection::Path { output: output.clone(), path: std::mem::take(&mut segments), when, span: *at });
+            }
+            (None, Some((predicate, predicate_span))) if get(po, "when").is_none() => {
+                projections.push(NativeProjection::Predicate {
+                    output: output.clone(),
+                    predicate: s(predicate, predicate_span, "predicate")?.to_string(),
+                    span: *at,
+                });
+            }
+            _ => return Err(Diag::new("DEF.H_SHAPE", "native projection은 path 또는 predicate 중 하나", *at)),
+        }
+    }
+    Ok(NativeKeyed { resource, key_input, key_field, projections, span })
 }

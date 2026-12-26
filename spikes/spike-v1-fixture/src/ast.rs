@@ -74,7 +74,15 @@ pub struct Limit {
 pub struct Field {
     pub name: String,
     pub ty: TypeRef,
+    pub on_delete: Option<RefAction>,
     pub span: Span,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefAction {
+    Cascade,
+    Restrict,
+    SetNull,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -218,6 +226,7 @@ pub struct ExposeApply {
     pub transition: String,
     pub targets: Vec<(String, Span)>,
     pub bulk: Option<i64>,
+    pub target_access: Option<String>,
     pub same_scope: Option<Expr>,
     /// Only an extension or job that lists the transition in `access` may apply it; /apply and its bundles refuse it.
     pub internal: bool,
@@ -235,8 +244,24 @@ pub struct Extension {
     pub deadline_ms: Option<u64>,
     pub implementation: String,
     pub allow: Option<Expr>,
+    pub native_keyed: Option<NativeKeyed>,
     pub internal: bool,
     pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct NativeKeyed {
+    pub resource: String,
+    pub key_input: String,
+    pub key_field: String,
+    pub projections: Vec<NativeProjection>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub enum NativeProjection {
+    Path { output: String, path: Vec<String>, when: Option<String>, span: Span },
+    Predicate { output: String, predicate: String, span: Span },
 }
 
 #[derive(Debug, Clone)]

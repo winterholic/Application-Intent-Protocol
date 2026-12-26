@@ -51,6 +51,11 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio_postgres::Client;
 
+/// A compiler-checked keyed native operation runs in-process, so it needs no worker.
+fn native_keyed(operation: &Value) -> bool {
+    operation["dependencies"]["nativePlan"]["kind"] == "keyed"
+}
+
 fn capability_available(
     operation: &Value,
     worker_configured: bool,
@@ -60,7 +65,7 @@ fn capability_available(
 ) -> bool {
     match operation["lifetime"].as_str() {
         Some("durable") => worker_configured && authenticator_configured && durable_configured,
-        Some("sync") => worker_configured && sync_supported,
+        Some("sync") => (worker_configured || native_keyed(operation)) && sync_supported,
         _ => false,
     }
 }
@@ -1944,9 +1949,6 @@ async fn serve_request(
         }
     }
     if path == "/operation" {
-        if runtime.extensions.is_none() {
-            return reply(&mut w, &err("WIRE.NOT_FOUND", "operation은 서버 worker 설정이 필요함")).await;
-        }
         if session.is_none() {
             return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "operation은 검증된 세션이 필요함")).await;
         }
@@ -1959,6 +1961,20 @@ async fn serve_request(
         };
         if let Err(error) = spike_v4_worker::validate_operation(&facts, name, &body["input"], wire) {
             return reply(&mut w, &err(error.code, &error.msg)).await;
+        }
+        let operation = &facts["operations"][name];
+        let native = operation["nativePlan"]["kind"] == "keyed";
+        if native {
+            if operation["kind"] != "read"
+                || operation["effect"] != "none"
+                || operation["access"].as_object().is_none_or(|access| !access.is_empty())
+                || !operation["implementation"].as_str().is_some_and(str::is_empty)
+                || operation["dependencies"]["worker"].as_array().is_none_or(|deps| !deps.is_empty())
+            {
+                return reply(&mut w, &err("WIRE.UNSUPPORTED", "native operation facts가 worker-free checked plan 계약과 다름")).await;
+            }
+        } else if runtime.extensions.is_none() {
+            return reply(&mut w, &err("WIRE.NOT_FOUND", "operation은 서버 worker 설정이 필요함")).await;
         }
     }
     if path == "/capabilities" {
@@ -2471,16 +2487,21 @@ async fn serve_request(
         let operation_deadline =
             std::time::Duration::from_millis(facts["operations"][body["operation"].as_str().unwrap()]["deadlineMs"].as_u64().unwrap());
         let execution = async {
-            let output = operation::invoke_with_launch(
-                &mut db,
-                &facts,
-                &body,
-                &caller,
-                wire,
-                runtime.extensions.as_ref().unwrap(),
-                &runtime.infrastructure.worker_launch,
-            )
-            .await;
+            let native = facts["operations"][body["operation"].as_str().unwrap()]["nativePlan"]["kind"] == "keyed";
+            let output = if native {
+                operation::invoke_native_keyed(&mut db, &facts, &body, &caller, wire).await
+            } else {
+                operation::invoke_with_launch(
+                    &mut db,
+                    &facts,
+                    &body,
+                    &caller,
+                    wire,
+                    runtime.extensions.as_ref().unwrap(),
+                    &runtime.infrastructure.worker_launch,
+                )
+                .await
+            };
             if output["ok"] != true && output["code"] != "WIRE.EXTENSION_REJECTED" {
                 return output;
             }
@@ -2706,8 +2727,11 @@ mod capability_tests {
     #[test]
     fn durable_operation_capabilities_require_worker_authenticator_and_deployment() {
         let sync = json!({"lifetime":"sync"});
+        let native = json!({"lifetime":"sync","dependencies":{"nativePlan":{"kind":"keyed"}}});
         let durable = json!({"lifetime":"durable"});
         assert!(capability_available(&sync, true, false, false, true));
+        assert!(capability_available(&native, false, false, false, true));
+        assert!(!capability_available(&native, true, true, true, false), "native keyed has no non-PG sync route");
         assert!(!capability_available(&sync, false, true, true, true));
         assert!(!capability_available(&durable, false, true, true, true));
         assert!(!capability_available(&durable, true, false, true, true));

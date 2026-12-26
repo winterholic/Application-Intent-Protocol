@@ -413,6 +413,80 @@ pub fn plan_operation_authorization_in(
     Ok(Plan { deps: deps_of_in(dialect, facts, &sql), sql, params, deadline_ms: 2000, output_type: json!({}), cost: 1, null_is_denied: false })
 }
 
+/// Build one server-owned SQL projection for a compiler-checked keyed native operation.
+/// No caller-supplied selection, filter, predicate, SQL, or mutation is accepted here.
+pub fn plan_native_keyed_operation(facts: &Value, name: &str, input: &Value, caller: &Caller, wire: crate::id_wire::IdWire) -> Result<Plan, Reject> {
+    let operation = &facts["operations"][name];
+    let native = &operation["nativePlan"];
+    if native["kind"] != "keyed" {
+        return rej("WIRE.NOT_EXPOSED", "checked native keyed plan 없음");
+    }
+    let source = native["resource"].as_str().ok_or(Reject { code: "WIRE.INTERNAL", msg: "native source 누락".into() })?;
+    let key = &native["key"];
+    let key_name = key["input"].as_str().ok_or(Reject { code: "WIRE.INTERNAL", msg: "native key 입력 누락".into() })?;
+    let key_field =
+        key["field"].as_str().filter(|field| *field == "id").ok_or(Reject { code: "WIRE.INTERNAL", msg: "native key는 id여야 함".into() })?;
+    let declared = operation["input"].as_array().ok_or(Reject { code: "WIRE.NOT_EXPOSED", msg: "operation 입력 계약 없음".into() })?;
+    let input_object = input.as_object().ok_or(Reject { code: "WIRE.BAD_VALUE", msg: "operation 입력은 객체".into() })?;
+    if declared.len() != 1 || declared[0][0] != key_name || input_object.len() != 1 || !input_object.contains_key(key_name) {
+        return rej("WIRE.BAD_VALUE", "native keyed 입력은 선언한 단일 key만 허용");
+    }
+    let ty = declared[0][1].as_str().ok_or(Reject { code: "WIRE.INTERNAL", msg: "native key 타입 누락".into() })?;
+    if sqlgen::ref_target(ty) != Some(source) || ty.ends_with('?') {
+        return rej("WIRE.INTERNAL", "native key 타입과 source 불일치");
+    }
+    let (bound, cast) = check_value(facts, ty, &input_object[key_name], wire)?;
+    let mut cx = Ctx::new(facts, caller.actor_id, &caller.now);
+    let key_param = cx.params.bind(Some(bound), cast);
+    let alias = cx.alias("m");
+    let env = Env { this: Some((alias.clone(), source.to_string())), ..Default::default() };
+    let allow = cx.cond(&operation["allow"], &env).map_err(internal)?;
+    let projections = native["projections"].as_object().ok_or(Reject { code: "WIRE.INTERNAL", msg: "native projections 누락".into() })?;
+    let outputs = operation["output"].as_array().ok_or(Reject { code: "WIRE.INTERNAL", msg: "operation 출력 계약 없음".into() })?;
+    if projections.len() != outputs.len() || outputs.is_empty() {
+        return rej("WIRE.INTERNAL", "native projection 출력 계약 불일치");
+    }
+    let mut pairs = Vec::with_capacity(outputs.len() * 2);
+    let mut output_fields = Map::new();
+    for field in outputs {
+        let output = field[0].as_str().ok_or(Reject { code: "WIRE.INTERNAL", msg: "native 출력 이름 누락".into() })?;
+        let ty = field[1].as_str().ok_or(Reject { code: "WIRE.INTERNAL", msg: "native 출력 타입 누락".into() })?;
+        let projection = projections.get(output).ok_or(Reject { code: "WIRE.INTERNAL", msg: "native 출력 projection 누락".into() })?;
+        let mut value = match projection["kind"].as_str() {
+            Some("path") => cx.value(&projection["value"], &env).map_err(internal)?,
+            Some("predicate") => cx.cond(&projection["value"], &env).map_err(internal)?,
+            _ => return rej("WIRE.INTERNAL", "native projection 종류 불일치"),
+        };
+        if let Some(when) = projection["when"].as_str() {
+            let guard = projections
+                .get(when)
+                .filter(|p| p["kind"] == "predicate")
+                .ok_or(Reject { code: "WIRE.INTERNAL", msg: "native when Bool predicate 누락".into() })?;
+            let condition = cx.cond(&guard["value"], &env).map_err(internal)?;
+            value = format!("CASE WHEN COALESCE(({condition}), false) THEN ({value}) ELSE NULL END");
+        }
+        pairs.push(format!("'{}', {}", output.replace('\'', "''"), cx.json_scalar(ty, &value)));
+        let base = ty.trim_end_matches('?');
+        output_fields.insert(output.to_string(), json!({"ty":base,"nullable":ty.ends_with('?'),"redactable":false}));
+    }
+    let sql = format!(
+        "SELECT {} FROM {} {alias} WHERE {} = {key_param} AND COALESCE(({allow}), false)",
+        json_object(cx.dialect, &pairs),
+        cx.table(source),
+        cx.qualified(&alias, key_field)
+    );
+    let (sql, params) = cx.params.finish(sql);
+    Ok(Plan {
+        deps: deps_of_in(Dialect::Postgres, facts, &sql),
+        sql,
+        params,
+        deadline_ms: operation["deadlineMs"].as_u64().unwrap_or(2000).min(2000),
+        output_type: json!({"rows":output_fields}),
+        cost: 1,
+        null_is_denied: true,
+    })
+}
+
 pub fn plan_read(facts: &Value, req: &Value, caller: &Caller) -> Result<Plan, Reject> {
     plan_read_with_wire(facts, req, caller, crate::id_wire::IdWire::Legacy)
 }
