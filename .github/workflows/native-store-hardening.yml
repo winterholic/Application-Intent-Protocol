@@ -1,0 +1,46 @@
+name: Native store hardening
+
+on:
+  # Development validation is dispatched explicitly; nothing here runs automatically.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-store-hardening-${{ github.run_id }}-${{ github.run_attempt }}
+  cancel-in-progress: false
+
+jobs:
+  redis-acl-and-mongo-replica-set:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # These tests never touch PostgreSQL; the flag only lets the shared test-support crate build without a database.
+      AIP_TEST_NO_DB: '1'
+      AIP_TEST_REDIS_ADMIN_URL: redis://:fixture-admin-only@127.0.0.1:35442/
+      AIP_TEST_REDIS_ACL_URL: redis://aipcap:fixture-cap-only@127.0.0.1:35442/
+      AIP_TEST_MONGO_RS_URL: mongodb://127.0.0.1:35441/
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Start a Redis with a restricted ACL user
+        run: |
+          docker run -d --name aip-nsh-redis -p 127.0.0.1:35442:6379 redis:7.4 redis-server --requirepass fixture-admin-only --appendonly no
+          for _ in $(seq 1 30); do docker exec aip-nsh-redis redis-cli -a fixture-admin-only --no-auth-warning ping >/dev/null 2>&1 && break; sleep 1; done
+          # Keys under one pattern and only the commands the driver (and its Lua read scripts) runs.
+          docker exec aip-nsh-redis redis-cli -a fixture-admin-only --no-auth-warning ACL SETUSER aipcap reset on '>fixture-cap-only' '~rtacl:*' \
+            -@all +ping +get +set +del +getdel +exists +expire +incr +rpush +lpush +ltrim +hset +hgetall +lrange +mget +eval +eval_ro +evalsha +evalsha_ro \
+            +multi +exec +strlen +pttl +ttl +unlink +hdel +type +hlen +hkeys +hget '+script|load'
+      - name: Start a single-node MongoDB replica set
+        run: |
+          docker run -d --name aip-nsh-mongors -p 127.0.0.1:35441:35441 mongo:7.0 mongod --replSet rs0 --port 35441 --bind_ip_all
+          for _ in $(seq 1 30); do docker exec aip-nsh-mongors mongosh --quiet --port 35441 --eval 'db.adminCommand({ping:1}).ok' >/dev/null 2>&1 && break; sleep 1; done
+          docker exec aip-nsh-mongors mongosh --quiet --port 35441 --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"127.0.0.1:35441"}]}).ok'
+          for _ in $(seq 1 30); do [ "$(docker exec aip-nsh-mongors mongosh --quiet --port 35441 --eval 'db.hello().isWritablePrimary')" = true ] && break; sleep 1; done
+      - name: Run the restricted-ACL Redis and replica-set Mongo tests
+        run: |
+          rustup update stable
+          rustup default stable
+          cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --test redis_acl_user --test mongo_replica_set_retry -- --ignored --test-threads=1
