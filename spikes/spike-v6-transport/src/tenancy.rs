@@ -508,12 +508,11 @@ pub struct TenancyRuntime {
 /// Paths a tenant-mode server does not serve yet. They refuse before any effect (`WIRE.TENANT_UNSUPPORTED`) instead of running
 /// outside the fence.
 pub fn unsupported_path(path: &str) -> bool {
-    path.starts_with("/jobs/")
-        || path.starts_with("/files/")
-        || path.starts_with("/objects/")
-        || path.starts_with("/messages/")
+    // Jobs, managed files, event reads and messages are keyed by an owner that carries the active tenant (`tenant_ctx::bind_owner`).
+    path.starts_with("/objects/")
         || path.starts_with("/rag")
-        || path.starts_with("/events/")
+        || path == "/events/subscribe"
+        || path == "/events/socket"
         || path == "/operation/stream"
         || path.starts_with("/verify/")
         || path.starts_with("/privacy/")

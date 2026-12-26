@@ -174,7 +174,8 @@ fn schema(rt: &Runtime) -> Result<&str> {
 pub(crate) fn owner(g: &DurablePrincipal) -> String {
     // The revocation floor is deliberately left out: after revoke and re-bind the same person owns the same files and jobs.
     // The fixed 0 keeps the digest of a never-revoked principal, which is what existing stored data used.
-    spike_v1_fixture::digest(&json!([g.issuer, g.subject, g.actor_id, 0]))
+    // SEC-02: under an active tenant every durable object of the principal belongs to that tenant only.
+    spike_v3_write::tenant_ctx::bind_owner(spike_v1_fixture::digest(&json!([g.issuer, g.subject, g.actor_id, 0])))
 }
 async fn connect(rt: &Runtime) -> Result<crate::pool::PooledConnection> {
     rt.db_pool.as_ref().ok_or("WIRE.DB_UNAVAILABLE")?.acquire().await.map_err(db_error)
@@ -1480,6 +1481,12 @@ pub(crate) async fn supervisor(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire
     }
 }
 async fn execute(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease: Lease) {
+    // SEC-02: a run queued under a tenant executes inside that tenant's fence (and finds its own owner string again).
+    let owner = lease.owner.clone();
+    spike_v3_write::tenant_ctx::run_as_owner(&owner, Box::pin(execute_in_tenant(rt, facts, wire, lease))).await;
+}
+
+async fn execute_in_tenant(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease: Lease) {
     // The run has its own active span. Nested ctx.jobs.run steps use it as their parent and keep the same durable lease.
     let trace_ctx = match &lease.trace_id {
         Some(stored) => aip_execution::trace_context::TraceContext::from_job_value(stored),

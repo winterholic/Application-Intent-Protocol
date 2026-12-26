@@ -52,3 +52,24 @@ refuses `externalStorage` for PostgreSQL; `validate_external` is its MySQL count
 - A scoped self reference cannot be a subquery of its own updatable view (1093); the planner's existence check reads through the
   fenced view instead.
 - Jobs, files, messages and events on MySQL under tenancy: see the SEC-02 tenant-bound transports decision.
+
+## Tenant-bound durable stores (PostgreSQL and MySQL)
+
+Jobs, managed files, event streams and messages are all keyed by an *owner* string derived from the verified principal
+(`durable::owner`, `mysql_jobs::owner`). While a tenant is active the owner carries it:
+`<owner>|tenant=<id>|actor=<id>` (`spike_v3_write::tenant_ctx::bind_owner`). Everything those stores key or filter by owner
+(enqueue idempotency, status, result, cancel, signal, file get/delete, event scan/head, message queues) is therefore per tenant with
+no schema change and no per-store filter, and an id from another tenant answers like an unknown id (`WIRE.NOT_FOUND`).
+
+A run queued under a tenant executes inside that tenant's fence: `execute` recovers the tenant and actor from `lease.owner`
+(`run_as_owner`) and installs the same request-scoped context a request has, so `ctx.data.*` on PostgreSQL (pool `apply_to`) and
+MySQL (`with_tenant_fence`) is fenced, and `check_job_grant_identity` finds the same owner string it stored. A member who left
+the tenant meanwhile finds no rows (the membership is checked by the fence for every statement).
+
+Alternatives rejected: a `tenant` column on each store (migration of four tables on two databases and a filter in every query, with
+the risk of a missed one); a separate store per tenant.
+
+Still refused with `WIRE.TENANT_UNSUPPORTED`: `/objects/*` (the object ledger requires a 64 hex owner prefix), `/rag*`, realtime
+(`/events/subscribe`, `/events/socket`, socket.io), `/operation/stream`, `/privacy/*` and file mounts, and at start `privacy`,
+triggers, Mongo and Redis capabilities. Rows made before tenancy was turned on keep the plain owner and are visible only to
+requests without a tenant.

@@ -53,3 +53,13 @@ resource Tag {
   expose read { select id, org, note, label; sort id; budget { rows 20; depth 1; deadline 1s; cost 100 } }
   expose create { allow true; fields org, note, label }
 }
+
+operation job tenantProbe {
+  input {}
+  output { seen: Int; fileId: Text; cursor: Text }
+  allow actor != null
+  access read.Note, files.documents, events.documentReady
+  effect managed
+  deadline 10s
+  implementation "data.tenantProbe"
+}

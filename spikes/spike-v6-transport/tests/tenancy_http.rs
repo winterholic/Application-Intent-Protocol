@@ -565,13 +565,70 @@ async fn a_worker_extension_reads_and_writes_only_inside_the_active_tenant() {
 async fn routes_that_would_run_outside_the_fence_are_refused_before_any_effect() {
     let f = start(Setup { role: Role::Runtime, install: true, tamper: false, plain: false }).await.unwrap();
     let (addr, fp) = (f.addr, f.fp.clone());
-    for path in
-        ["/jobs/enqueue", "/jobs/status", "/files/get", "/events/read", "/events/subscribe", "/rag/search", "/messages/publish", "/operation/stream"]
-    {
+    for path in ["/events/subscribe", "/rag/search", "/operation/stream", "/objects/sign"] {
         let reply = post_as(addr, "u1", path, &fp, json!({}), Some("1")).await;
         assert_eq!(reply["code"], "WIRE.TENANT_UNSUPPORTED", "{path}: {reply}");
     }
-    // A durable job is queued by one request and run by the background supervisor, which has no active tenant: `/jobs/*` is refused.
+    f.server.shutdown().await.unwrap();
+}
+
+async fn settled(addr: std::net::SocketAddr, fp: &str, id: &str, tenant: &str) -> Value {
+    for _ in 0..200 {
+        let status = post_as(addr, "u3", "/jobs/status", fp, json!({"id": id}), Some(tenant)).await;
+        if !["QUEUED", "RUNNING", "CANCEL_REQUESTED"].contains(&status["run"]["state"].as_str().unwrap_or("")) {
+            return status;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("job did not settle");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn jobs_files_and_events_belong_to_the_tenant_they_were_made_under() {
+    let f = start(Setup { role: Role::Runtime, install: true, tamper: false, plain: false }).await.unwrap();
+    let (addr, fp) = (f.addr, f.fp.clone());
+    let enqueue = |key: &'static str, tenant: Option<&'static str>| {
+        let fp = fp.clone();
+        async move { post_as(addr, "u3", "/jobs/enqueue", &fp, json!({"operation": "tenantProbe", "input": {}, "key": key, "delayMs": 0}), tenant).await }
+    };
+    // One principal, a member of both tenants. The same key under each tenant is a separate run.
+    let (a, b) = (enqueue("p1", Some("1")).await, enqueue("p1", Some("2")).await);
+    let (a_id, b_id) = (a["run"]["id"].as_str().unwrap_or_else(|| panic!("{a}")).to_owned(), b["run"]["id"].as_str().unwrap_or_else(|| panic!("{b}")).to_owned());
+    assert_ne!(a_id, b_id, "a run of tenant 1 must not be the replay of tenant 2's");
+    assert_eq!(settled(addr, &fp, &a_id, "1").await["run"]["state"], "SUCCEEDED");
+    assert_eq!(settled(addr, &fp, &b_id, "2").await["run"]["state"], "SUCCEEDED");
+    // The run read through the fence of its own tenant: two notes each, never the union and never none.
+    let result_a = post_as(addr, "u3", "/jobs/result", &fp, json!({"id": a_id}), Some("1")).await;
+    let result_b = post_as(addr, "u3", "/jobs/result", &fp, json!({"id": b_id}), Some("2")).await;
+    assert_eq!((result_a["output"]["seen"].clone(), result_b["output"]["seen"].clone()), (json!(2), json!(2)), "{result_a} {result_b}");
+    // Another tenant, and no tenant at all, cannot see, read or cancel the run, and the answer is the same as for an unknown id.
+    let unknown = post_as(addr, "u3", "/jobs/status", &fp, json!({"id": "00000000-0000-4000-8000-000000000000"}), Some("1")).await;
+    for (path, tenant) in [("/jobs/status", Some("2")), ("/jobs/result", Some("2")), ("/jobs/cancel", Some("2")), ("/jobs/status", None)] {
+        let reply = post_as(addr, "u3", path, &fp, json!({"id": a_id}), tenant).await;
+        assert_eq!(reply["code"], unknown["code"], "{path} {tenant:?}: {reply}");
+        assert_eq!(reply["ok"], false, "{reply}");
+    }
+    // Managed files and event streams are per tenant as well.
+    let file_a = result_a["output"]["fileId"].as_str().unwrap().to_owned();
+    assert_eq!(post_as(addr, "u3", "/files/get", &fp, json!({"id": file_a}), Some("1")).await["ok"], true);
+    for tenant in [Some("2"), None] {
+        let foreign = post_as(addr, "u3", "/files/get", &fp, json!({"id": file_a}), tenant).await;
+        assert_eq!((foreign["ok"].clone(), foreign["code"].clone()), (json!(false), json!("WIRE.NOT_FOUND")), "{tenant:?}: {foreign}");
+    }
+    let events = |tenant: Option<&'static str>| {
+        let fp = fp.clone();
+        async move { post_as(addr, "u3", "/events/read", &fp, json!({"stream": "documentReady", "after": "0", "limit": 100}), tenant).await }
+    };
+    for tenant in ["1", "2"] {
+        let page = events(Some(tenant)).await;
+        assert_eq!(page["events"].as_array().map(Vec::len), Some(1), "{tenant}: {page}");
+        assert_eq!(page["events"][0]["payload"], json!({"seen": 2}));
+    }
+    assert_eq!(events(None).await["events"], json!([]), "no active tenant, no events");
+    // Revoking the membership stops what the run can see: a run of tenant 1 for a member that left finds nothing.
+    f.owner.batch_execute(&format!("UPDATE {}.membership SET active=false WHERE user_id=3 AND org_id=1", f.schema)).await.unwrap();
+    let gone = post_as(addr, "u3", "/jobs/status", &fp, json!({"id": a_id}), Some("1")).await;
+    assert_eq!(gone["code"], "WIRE.TENANT_FORBIDDEN", "{gone}");
     f.server.shutdown().await.unwrap();
 }
 

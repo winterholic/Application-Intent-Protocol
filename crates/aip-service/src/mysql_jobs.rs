@@ -129,7 +129,8 @@ fn fence_error(error: aip_migrate::mysql_catalog::CatalogError) -> &'static str 
     if error.code == "MIGRATE.DRIFT_DETECTED" { "WIRE.DEPLOYMENT_CHANGED" } else { "WIRE.DB_UNAVAILABLE" }
 }
 fn owner(grant: &DurablePrincipal) -> String {
-    spike_v1_fixture::digest(&json!([grant.issuer, grant.subject, grant.actor_id, 0]))
+    // SEC-02: under an active tenant every durable object of the principal belongs to that tenant only.
+    spike_v3_write::tenant_ctx::bind_owner(spike_v1_fixture::digest(&json!([grant.issuer, grant.subject, grant.actor_id, 0])))
 }
 fn file_error(error: aip_execution::files::Error) -> &'static str {
     use aip_execution::files::Error;
@@ -1322,6 +1323,12 @@ impl MysqlJobs {
     }
 
     async fn execute(self: Arc<Self>, lease: aip_execution::Lease) {
+        // SEC-02: a run queued under a tenant executes inside that tenant's fence (and finds its own owner string again).
+        let owner = lease.owner.clone();
+        spike_v3_write::tenant_ctx::run_as_owner(&owner, Box::pin(self.execute_in_tenant(lease))).await;
+    }
+
+    async fn execute_in_tenant(self: Arc<Self>, lease: aip_execution::Lease) {
         let started = std::time::Instant::now();
         let grant = serde_json::from_value::<DurablePrincipal>(lease.grant.clone());
         let mut after = None;
@@ -2505,6 +2512,30 @@ impl JobHost {
 
 #[cfg(test)]
 mod tests {
+    use spike_v3_write::tenant_ctx::{TenantContext, bind, run_as_owner, with_request_cell};
+
+    /// SEC-02: a principal's durable objects belong to the tenant they were made under, and the background run of a queued job finds
+    /// the very same owner string again (the lease check compares it with the stored grant's owner).
+    #[tokio::test]
+    async fn the_owner_of_a_principal_is_per_tenant_and_a_background_run_recovers_it() {
+        let grant = DurablePrincipal { issuer: "https://issuer.test".into(), subject: "user-3".into(), actor_id: 3, issued_at: 1, min_iat: 0 };
+        let plain = super::owner(&grant);
+        let g = &grant;
+        let under = |tenant: &'static str| async move {
+            with_request_cell(async {
+                assert!(bind(TenantContext { actor: "3".into(), tenant: tenant.into() }));
+                super::owner(g)
+            })
+            .await
+        };
+        let (a, b) = (under("1").await, under("2").await);
+        assert!(a != b && a != plain && b != plain, "{plain} {a} {b}");
+        assert!(a.starts_with(&plain), "the tenant is a suffix of the principal's own owner: {a}");
+        assert!(a.len() <= 255, "the owner column is VARCHAR(255)");
+        run_as_owner(&a, async { assert_eq!(super::owner(&grant), a) }).await;
+        run_as_owner(&plain, async { assert_eq!(super::owner(&grant), plain) }).await;
+    }
+
     #[test]
     fn native_uncertain_replay_requires_the_exact_recovery_marker_and_repeatable_command() {
         let repeatable = json!({"command":"set_ex","value":"v","ttl_seconds":60});

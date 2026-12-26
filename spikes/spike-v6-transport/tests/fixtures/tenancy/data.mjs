@@ -9,3 +9,11 @@ export async function closeNow(input, ctx) {
 export async function envProbe(input, ctx) {
   return { dump: JSON.stringify(Object.entries(process.env)) };
 }
+
+// SEC-02: a durable run reads inside the tenant it was queued under and leaves a file and an event that belong to that tenant only.
+export async function tenantProbe(input, ctx) {
+  const page = await ctx.data.read({ read: "Note", select: ["id"] });
+  const file = await ctx.files.put("documents", { name: "probe.txt", mediaType: "text/plain", base64: Buffer.from("probe").toString("base64") }, "probe-v1");
+  const receipt = await ctx.events.publish("documentReady", "probe-v1", { seen: page.rows.length });
+  return { seen: page.rows.length, fileId: file.id, cursor: receipt.cursor };
+}
