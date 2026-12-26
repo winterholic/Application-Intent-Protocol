@@ -199,10 +199,12 @@ impl MysqlJobStore {
             new.delay_ms.into(),
             new.trace_id.clone().map_or(MyValue::NULL, Into::into),
         ];
+        let mut replayed = false;
         let run_id = match conn.exec_drop(insert, params).await {
             Ok(()) => id,
             // The key already has a run: converge on it if the request is the same one.
             Err(mysql_async::Error::Server(server)) if server.code == 1062 => {
+                replayed = true;
                 let row: Option<Row> = conn
                     .exec_first(
                         format!("SELECT id, input_digest, implementation_digest, actor_id, timeout_ms, max_attempts, result_ttl_ms, initial_delay_ms, owner, operation, contract_digest, deployment_digest, idempotency_key FROM {table} WHERE key_digest = ?"),
@@ -231,7 +233,9 @@ impl MysqlJobStore {
             }
             Err(error) => return Err(db(error)),
         };
-        self.status(conn, &run_id, &new.owner).await?.ok_or_else(|| Error::Database("inserted job disappeared".into()))
+        let mut run = self.status(conn, &run_id, &new.owner).await?.ok_or_else(|| Error::Database("inserted job disappeared".into()))?;
+        run.replayed = replayed;
+        Ok(run)
     }
 
     /// Take the next runnable job under a lease, or `None`. Runs in its own READ COMMITTED transaction: the candidate is picked
@@ -585,6 +589,7 @@ impl MysqlJobStore {
                     }
                     _ => None,
                 },
+                replayed: false,
             })
         })
         .transpose()

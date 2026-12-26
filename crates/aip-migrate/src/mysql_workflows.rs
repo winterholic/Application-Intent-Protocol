@@ -209,6 +209,7 @@ impl MysqlWorkflowStore {
             spec.expire_ms.into(),
             new.trace_id.clone().map_or(MyValue::NULL, Into::into),
         ];
+        let mut replayed = false;
         let run_id = match conn.exec_drop(insert, params).await {
             Ok(()) => {
                 conn.exec_drop(
@@ -235,6 +236,7 @@ impl MysqlWorkflowStore {
                 id
             }
             Err(mysql_async::Error::Server(server)) if server.code == 1062 => {
+                replayed = true;
                 let row: Option<Row> = conn
                     .exec_first(
                         format!(
@@ -263,7 +265,10 @@ impl MysqlWorkflowStore {
             }
             Err(error) => return Err(db(error)),
         };
-        self.job_store()?.status(conn, &run_id, &new.owner).await?.ok_or_else(|| Error::Database("inserted workflow disappeared".into()))
+        let mut run =
+            self.job_store()?.status(conn, &run_id, &new.owner).await?.ok_or_else(|| Error::Database("inserted workflow disappeared".into()))?;
+        run.replayed = replayed;
+        Ok(run)
     }
 
     /// Whether any instance is due. A plain read on an autocommit connection, so an idle sweep never opens a fenced transaction.

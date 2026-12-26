@@ -366,6 +366,12 @@ jobs:
         run: >-
           cargo test -p aip-cli --features mysql --test mysql_extension_abi --locked
           -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL webhooks (HTTP-12 rotation across three schemes, redelivered versus accepted counters, outbound dual signatures)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: >-
+          cargo test -p aip-cli --features mysql --test mysql_webhooks --locked
+          -- --ignored --nocapture --test-threads=1
       - name: Verify MySQL job trace export of Redis and MongoDB effects with real stores and a mock collector
         env:
           AIP_TEST_REDIS_URL: redis://127.0.0.1:34394/

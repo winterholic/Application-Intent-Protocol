@@ -215,7 +215,7 @@ async fn inbound_secret_rotation_interop_replay_and_counters() {
     let server = start(true).await.unwrap();
     let addr = server.address;
     let baseline = scrape(addr).await;
-    let mut accepted = 0;
+    let (mut accepted, mut redelivered) = (0, 0);
     let mut jobs = Vec::new();
     for (index, lang) in ["node", "python"].into_iter().enumerate() {
         let order = 11 + index as u64;
@@ -231,7 +231,7 @@ async fn inbound_secret_rotation_interop_replay_and_counters() {
         // The provider switches to the new secret and retries the same delivery: same job, not a second one.
         let (code, retried) = raw(addr, "/hooks/orders", &generic(NEW), &body).await;
         assert_eq!((code, &retried["id"]), (202, &first["id"]), "{lang}: {retried}");
-        accepted += 1;
+        redelivered += 1;
         jobs.push(first["id"].as_str().unwrap().to_string());
         // A secret that is neither, and a valid signature over another body, are refused before the job store.
         let (code, _) = raw(addr, "/hooks/orders", &generic("orders-other-secret-0123456789"), &body).await;
@@ -253,7 +253,7 @@ async fn inbound_secret_rotation_interop_replay_and_counters() {
         let both = format!("{} {}", signed_with(SVIX_OLD, &id, t), signed_with(SVIX_NEW, &id, t));
         let (code, svix_again) = raw(addr, "/hooks/svix", &headers(&id, t, both), &svix_body).await;
         assert_eq!((code, &svix_again["id"]), (202, &svix_first["id"]), "{lang}: dedupes on the delivery id across secrets");
-        accepted += 1;
+        redelivered += 1;
         let other = format!("msg_{lang}_2");
         let (code, stale) = raw(addr, "/hooks/svix", &headers(&other, t - 1000, signed_with(SVIX_NEW, &other, t - 1000)), &svix_body).await;
         assert_eq!((code, stale["code"].as_str()), (401, Some("WIRE.SIGNATURE_EXPIRED")), "{lang}");
@@ -268,7 +268,10 @@ async fn inbound_secret_rotation_interop_replay_and_counters() {
     }
     let after = scrape(addr).await;
     let delta = |webhook: &str, outcome: &str| inbound(&after, webhook, outcome) - inbound(&baseline, webhook, outcome);
+    // A first delivery and a repeat of one the store already holds are counted apart, whatever secret signed them.
     assert_eq!(delta("orders", "accepted") + delta("svix", "accepted"), accepted);
+    assert_eq!(delta("orders", "redelivered") + delta("svix", "redelivered"), redelivered);
+    assert_eq!((accepted, redelivered), (4, 4));
     assert_eq!((delta("orders", "secret_previous"), delta("orders", "secret_current")), (2, 2), "orders rotation progress");
     assert_eq!((delta("svix", "secret_previous"), delta("svix", "secret_current")), (2, 2), "svix rotation progress");
     assert_eq!(delta("orders", "bad_signature"), 4);

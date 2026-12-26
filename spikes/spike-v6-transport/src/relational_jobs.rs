@@ -569,6 +569,7 @@ mod effect_receipt_tests {
                 output: Some(json!(42)),
                 error: None,
                 rejection: None,
+                replayed: false,
             };
             project_unsettled_run(&mut run, false);
             assert_eq!(run.state, "FAILED");

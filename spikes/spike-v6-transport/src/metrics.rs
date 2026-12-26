@@ -25,8 +25,8 @@ static WEBHOOK_INBOUND: Mutex<BTreeMap<(String, &'static str), u64>> = Mutex::ne
 const WEBHOOK_OUTBOUND_OUTCOMES: [&str; 3] = ["delivered", "failed", "unknown"];
 static WEBHOOK_OUTBOUND: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 
-/// `outcome` is one of: accepted, bad_signature, stale, conflict, too_large, bad_request, quota, unavailable.
-/// A redelivery of an accepted delivery id counts as accepted again and maps to the same job, which the job metrics show once.
+/// `outcome` is one of: accepted, redelivered, bad_signature, stale, conflict, too_large, bad_request, quota, unavailable.
+/// `redelivered` is a delivery whose key already had a run in the job store; it maps to that same job, which the job metrics show once.
 pub(crate) fn observe_webhook_inbound(webhook: &str, outcome: &'static str) {
     if let Ok(mut counts) = WEBHOOK_INBOUND.lock() {
         count_bounded(&mut counts, (sanitize_label(webhook), outcome), ("overflow".to_owned(), outcome));

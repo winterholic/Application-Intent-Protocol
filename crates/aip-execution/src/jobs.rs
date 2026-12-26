@@ -94,6 +94,7 @@ impl Store {
                 &[&id, &new.owner, &new.actor, &new.grant, &new.operation, &new.contract, &new.deployment, &new.implementation, &new.input, &input_digest, &new.key, &new.timeout_ms, &new.max_attempts, &new.ttl_ms, &new.delay_ms, &total_ms, &new.trace_id],
             )
             .await?;
+        let replayed = inserted.is_none();
         let run_id = if let Some(row) = inserted {
             row.try_get::<_, Uuid>(0)?
         } else {
@@ -119,7 +120,10 @@ impl Store {
             }
             row.try_get(0)?
         };
-        self.status(client, &run_id.to_string(), &new.owner).await?.ok_or_else(|| Error::Database("inserted job disappeared".into()))
+        let mut run =
+            self.status(client, &run_id.to_string(), &new.owner).await?.ok_or_else(|| Error::Database("inserted job disappeared".into()))?;
+        run.replayed = replayed;
+        Ok(run)
     }
 
     pub async fn claim(&self, client: &impl GenericClient, worker: &str) -> Result<Option<Lease>, Error> {
@@ -625,6 +629,10 @@ pub struct Run {
     /// `WIRE.EXTENSION_REJECTED`, and only while the result window is open. Never a stack, a path or worker text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rejection: Option<Rejection>,
+    /// True only on the value an `enqueue` returns when its idempotency key already had a run (a redelivery or retry), false on the
+    /// call that created it. Never stored and never on the wire; it lets a trigger tell a first delivery from a repeat in its counters.
+    #[serde(skip)]
+    pub replayed: bool,
 }
 
 /// The caller-visible half of a business rejection of a job. Both parts passed the worker layer's limits before they were stored
@@ -668,7 +676,7 @@ impl Run {
         if !STATES.contains(&state.as_str()) || !(0..=MAX_ATTEMPTS).contains(&attempt) {
             return Err(Error::Database("invalid persisted job lifecycle".into()));
         }
-        Ok(Self { id: id.to_string(), operation: row.try_get(1)?, state, attempt, output, error, rejection })
+        Ok(Self { id: id.to_string(), operation: row.try_get(1)?, state, attempt, output, error, rejection, replayed: false })
     }
 }
 

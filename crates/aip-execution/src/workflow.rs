@@ -654,6 +654,7 @@ impl Store {
                 &[&id, &new.owner, &new.actor, &new.grant, &new.operation, &new.contract, &new.deployment, &new.input, &input_digest, &new.key, &spec.expire_ms, &new.ttl_ms, &new.trace_id],
             )
             .await?;
+        let replayed = inserted.is_none();
         let run_id = match inserted {
             Some(row) => {
                 let run_id: Uuid = row.try_get(0)?;
@@ -697,10 +698,12 @@ impl Store {
                 row.try_get(0)?
             }
         };
-        JobStore::new(self.schema.clone())?
+        let mut run = JobStore::new(self.schema.clone())?
             .status(client, &run_id.to_string(), &new.owner)
             .await?
-            .ok_or_else(|| Error::Database("inserted workflow disappeared".into()))
+            .ok_or_else(|| Error::Database("inserted workflow disappeared".into()))?;
+        run.replayed = replayed;
+        Ok(run)
     }
 
     /// The next instance that is due, locked for this transaction. Other instances skip it.

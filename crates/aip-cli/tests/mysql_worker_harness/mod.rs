@@ -61,6 +61,8 @@ pub struct Harness {
     extensions: PathBuf,
     private: RsaPrivateKey,
     configs: AtomicUsize,
+    /// Extra environment for the service process (webhook secrets, scrape token), replaced as a whole by `set_env`.
+    extra_env: std::sync::Mutex<Vec<(String, String)>>,
     /// A private copy of the `aip` binary. A shared target directory can be rebuilt without the `mysql` feature by another
     /// build while a test runs, which would swap the binary under a live suite.
     binary: PathBuf,
@@ -226,6 +228,7 @@ impl Harness {
             extensions,
             private,
             configs: AtomicUsize::new(0),
+            extra_env: std::sync::Mutex::new(Vec::new()),
         };
         let config = harness.config("node", json!({}));
         let file = harness.app_file.to_str().unwrap().to_string();
@@ -240,6 +243,11 @@ impl Harness {
                 .expect("bind");
         }
         harness
+    }
+
+    /// Environment variables the next `start` passes to the service (replaces the previous set).
+    pub fn set_env(&self, vars: &[(&str, &str)]) {
+        *self.extra_env.lock().unwrap() = vars.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect();
     }
 
     pub fn runtime_url(&self) -> String {
@@ -286,6 +294,7 @@ impl Harness {
         } else {
             command.args(args).arg("--config").arg(config);
         }
+        command.envs(self.extra_env.lock().unwrap().iter().map(|(name, value)| (name, value)));
         command.env("AIP_WK_ADOPT_URL", &self.adopt_url).env("AIP_WK_RUNTIME_URL", runtime_url.map_or_else(|| self.runtime_url(), str::to_string));
         Cli(command)
     }

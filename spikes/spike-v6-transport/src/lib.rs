@@ -1435,7 +1435,8 @@ async fn serve_webhook<R: tokio::io::AsyncRead + Unpin>(
     };
     match submitted {
         Ok(run) => {
-            observe("accepted");
+            // The store knows whether the delivery key already had a run, on every instance and both relational adapters.
+            observe(if run.replayed { "redelivered" } else { "accepted" });
             reply_with_status(w, "202 Accepted", &json!({"ok":true,"id":run.id,"state":run.state}).to_string(), "").await
         }
         Err("WIRE.IDEMPOTENCY_MISMATCH") => {
