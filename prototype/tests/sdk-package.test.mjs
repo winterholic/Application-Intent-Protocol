@@ -108,7 +108,7 @@ test("build emits a private self-contained JS and declaration package that packs
     "prototype/sdk/index",
     "spikes/spike-v5-sdk/sdk/cache",
     "spikes/spike-v5-sdk/sdk/generic",
-    ...["infrastructure", "jobs", "json-validation", "rag", "request-id", "transport", "typed"]
+    ...["infrastructure", "jobs", "json-validation", "privacy", "query-websocket", "rag", "request-id", "transport", "typed"]
       .map((name) => `spikes/spike-v6-transport/client/${name}`),
   ];
   const runtime = modules.map((name) => `${name}.js`).sort();
