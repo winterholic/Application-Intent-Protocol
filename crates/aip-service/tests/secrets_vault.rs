@@ -6,7 +6,7 @@
 use aip_execution::secret_provider::VaultConfig;
 use aip_service::{Command, SecretsCommand};
 use serde_json::{Value, json};
-use std::{net::SocketAddr, sync::Arc};
+use std::net::SocketAddr;
 use tokio::{
     io::AsyncWriteExt,
     net::{TcpListener, TcpStream},
