@@ -304,6 +304,52 @@ impl WorkerIsolation {
     }
 }
 
+/// `otlp` in the service config. Collector credentials follow the same rule as every other secret of the service: the config
+/// file names an environment variable (`header_envs`), it never holds the value. A literal header whose name marks it as a
+/// credential is refused, so a token cannot be committed with the config by accident.
+#[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct OtlpServiceConfig {
+    pub endpoint: String,
+    /// Non-secret headers, e.g. a tenant selector.
+    #[serde(default)]
+    pub headers: std::collections::HashMap<String, String>,
+    /// Header name to the environment variable that holds its value, e.g. `{"authorization": "AIP_OTLP_AUTHORIZATION"}`.
+    #[serde(default)]
+    pub header_envs: std::collections::HashMap<String, String>,
+    #[serde(default = "default_otlp_timeout_ms")]
+    pub timeout_ms: u64,
+}
+
+fn default_otlp_timeout_ms() -> u64 {
+    5000
+}
+
+fn credential_header_name(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    ["auth", "token", "secret", "key", "password", "credential", "cookie", "signature"].iter().any(|marker| name.contains(marker))
+}
+
+impl OtlpServiceConfig {
+    fn resolve(&self, lookup: &impl Fn(&str) -> Option<String>) -> Result<spike_v6_transport::otlp::OtlpConfig, Value> {
+        if self.headers.keys().any(|name| credential_header_name(name)) {
+            return Err(configuration_error());
+        }
+        let mut headers = self.headers.clone();
+        for (header, variable) in &self.header_envs {
+            let value = credential(variable, lookup)?;
+            // A credential variable must not be able to smuggle a second header line or a padded value.
+            if value.trim() != value || headers.keys().any(|existing| existing.eq_ignore_ascii_case(header)) {
+                return Err(configuration_error());
+            }
+            headers.insert(header.clone(), value);
+        }
+        let resolved = spike_v6_transport::otlp::OtlpConfig { endpoint: self.endpoint.clone(), headers, timeout_ms: self.timeout_ms };
+        resolved.validate().map_err(|_| configuration_error())?;
+        Ok(resolved)
+    }
+}
+
 fn configuration_error() -> Value {
     super::error("INFRASTRUCTURE_CONFIG", "저장소·마운트·실시간 또는 worker 설정 오류")
 }
@@ -465,10 +511,7 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
                 .map_err(|_| configuration_error())
         })
         .transpose()?;
-    let otlp = config.otlp.clone();
-    if let Some(ref o) = otlp {
-        o.validate().map_err(|_| configuration_error())?;
-    }
+    let otlp = config.otlp.as_ref().map(|otlp| otlp.resolve(lookup)).transpose()?;
     let result = Infrastructure {
         db_pool,
         rate_limit,
@@ -530,5 +573,68 @@ mod tests {
             assert_eq!(error["code"], "METRICS_CONFIG", "{name}");
             assert!(!error["message"].as_str().unwrap().contains("ttttt"), "the token value never appears in the message");
         }
+    }
+    fn otlp_config(otlp: serde_json::Value) -> super::super::Config {
+        serde_json::from_value(serde_json::json!({
+            "schema":"aip_test",
+            "auth":{"issuer":"https://issuer.example","audience":"aip","jwks":{"kind":"file","path":"jwks.json"}},
+            "otlp": otlp
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn otlp_credentials_come_from_named_variables_and_never_from_the_config_file() {
+        let secret = "Bearer collector-secret-7731";
+        let env = |name: &str| match name {
+            "AIP_OTLP_AUTHORIZATION" => Some(secret.to_owned()),
+            "PADDED_VALUE" => Some(format!(" {secret}")),
+            "EMPTY_VALUE" => Some(String::new()),
+            "INJECTED_VALUE" => Some("a\r\nx-evil: 1".to_owned()),
+            _ => None,
+        };
+        let build = |otlp| super::build_with_environment(&otlp_config(otlp), &env);
+        let endpoint = "http://collector.example:4318";
+
+        let built = build(
+            serde_json::json!({"endpoint":endpoint,"headers":{"x-scope-orgid":"tenant-1"},"header_envs":{"authorization":"AIP_OTLP_AUTHORIZATION"}}),
+        )
+        .unwrap()
+        .otlp
+        .unwrap();
+        assert_eq!(built.headers.get("authorization").map(String::as_str), Some(secret));
+        assert_eq!(built.headers.get("x-scope-orgid").map(String::as_str), Some("tenant-1"));
+
+        // Every rejection is the generic configuration error: no variable name, header name or value is echoed.
+        for (label, otlp) in [
+            ("literal authorization", serde_json::json!({"endpoint":endpoint,"headers":{"Authorization":secret}})),
+            ("literal api key", serde_json::json!({"endpoint":endpoint,"headers":{"x-api-key":"k"}})),
+            ("literal token header", serde_json::json!({"endpoint":endpoint,"headers":{"x-collector-token":"t"}})),
+            ("missing variable", serde_json::json!({"endpoint":endpoint,"header_envs":{"authorization":"NOT_SET_ANYWHERE"}})),
+            ("empty variable", serde_json::json!({"endpoint":endpoint,"header_envs":{"authorization":"EMPTY_VALUE"}})),
+            ("padded variable", serde_json::json!({"endpoint":endpoint,"header_envs":{"authorization":"PADDED_VALUE"}})),
+            ("header injection", serde_json::json!({"endpoint":endpoint,"header_envs":{"authorization":"INJECTED_VALUE"}})),
+            ("variable name is not a name", serde_json::json!({"endpoint":endpoint,"header_envs":{"authorization":"lower case"}})),
+            (
+                "literal and env for one header",
+                serde_json::json!({"endpoint":endpoint,"headers":{"x-tenant":"a"},"header_envs":{"X-Tenant":"AIP_OTLP_AUTHORIZATION"}}),
+            ),
+            ("reserved header from env", serde_json::json!({"endpoint":endpoint,"header_envs":{"host":"AIP_OTLP_AUTHORIZATION"}})),
+        ] {
+            let error = build(otlp).err().unwrap_or_else(|| panic!("{label} must be refused"));
+            assert_eq!(error["code"], "INFRASTRUCTURE_CONFIG", "{label}");
+            let text = error.to_string();
+            for leak in ["collector-secret-7731", "AIP_OTLP_AUTHORIZATION", "NOT_SET_ANYWHERE", "evil"] {
+                assert!(!text.contains(leak), "{label}: {leak} must not be echoed: {text}");
+            }
+        }
+        // The old field set keeps working, and unknown fields are still refused.
+        assert!(build(serde_json::json!({"endpoint":endpoint,"headers":{},"timeout_ms":5000})).is_ok());
+        assert!(
+            serde_json::from_value::<super::super::Config>(serde_json::json!({
+                "schema":"aip_test","auth":{"issuer":"i","audience":"a","jwks":{"kind":"file","path":"j"}},"otlp":{"endpoint":endpoint,"secret":"x"}
+            }))
+            .is_err()
+        );
     }
 }

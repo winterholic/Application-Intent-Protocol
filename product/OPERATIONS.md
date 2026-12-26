@@ -234,6 +234,9 @@ Prometheus `/metrics`에 항상 노출하고, 1건 이상이면 OTLP `/v1/metric
 이 값은 큐 포화로 인한 드롭만 세며 process 재시작 때 0이 된다. 주기적 `otlp_spans_dropped` 로그의 배치 카운터가 초기화되어도 누적 값은 유지된다.
 
 `{"otlp":{"endpoint":"http://collector:4318","headers":{},"timeout_ms":5000}}`을 설정하면 OpenTelemetry Collector로 traces와 metrics를 HTTP/JSON 규격으로 내보낸다. 기본값은 off(미설정)이며, 꺼져 있을 때는 단순 `Option` 검사만 수행되어 추가 런타임 비용이 없다.
+
+Collector 인증 값은 설정 파일에 쓰지 않는다. `header_envs`에 헤더 이름과 환경 변수 이름을 짝지으면(`"header_envs":{"authorization":"AIP_OTLP_AUTHORIZATION"}`) 시작할 때 환경에서 읽는다. 변수가 없거나 비었거나 앞뒤 공백·줄바꿈이 있으면 시작을 거절하고, 오류에는 변수 이름도 값도 나오지 않는다. `headers`에 `authorization`·`token`·`key`·`secret`·`password`·`cookie` 같은 인증 성격의 이름을 값과 함께 쓰는 것도 거절한다. 테넌트 선택 같은 비밀이 아닌 헤더만 `headers`에 둔다.
+
 - `/v1/traces`: HTTP 요청 span(`HTTP <route>`, kind SERVER)과 durable job run span(`JOB <operation>`, kind INTERNAL)과 그 단계 안의 관리형 효과 span(`EFFECT <kind>`, 단계 span의 자식)을 비동기 bounded queue(4096)를 통해 논블로킹으로 전송한다.
 - `/v1/metrics`: 요청·operation·job 카운터 및 지연 histogram 데이터를 2초 간격으로 OTLP JSON 규격으로 전송한다.
 - Collector의 2xx 응답도 최대 64KiB의 확인 본문을 검사한다. OTLP `partialSuccess`에서 거부된 span/data point가 있거나 확인 본문이 잘못됐으면 `aip_otlp_export_failures_total`에 실패 batch를 기록한다. 거부 수가 없는 경고와 기존 빈 2xx 응답은 허용한다. Collector 본문은 로그에 넣지 않으며 자동 재전송이나 유실 복구를 보장하지 않는다.

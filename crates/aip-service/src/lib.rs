@@ -457,7 +457,7 @@ pub struct Config {
     #[serde(default)]
     pub credentials: Option<credentials::CredentialsConfig>,
     #[serde(default)]
-    pub otlp: Option<spike_v6_transport::otlp::OtlpConfig>,
+    pub otlp: Option<infrastructure::OtlpServiceConfig>,
     /// How long history that nothing else removes is kept (outbox rows, events). See `RetentionConfig`.
     #[serde(default)]
     pub retention: infrastructure::RetentionConfig,
