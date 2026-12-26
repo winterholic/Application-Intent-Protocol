@@ -1,5 +1,5 @@
-// SEC-09: one encrypted field with equality lookup. The product path must refuse to serve, deploy or migrate it until the whole
-// storage boundary is connected; these refusals are what the support matrix promises.
+// SEC-09: service-scoped encrypted fields, one with equality lookup. The product path serves, deploys and migrates it only with an
+// encryption key source (and, for lookup, an index key) configured; without them it refuses with a typed code.
 resource Member {
   fields { id: Id; name: Text }
   expose create { allow true; fields name }

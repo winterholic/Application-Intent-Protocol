@@ -851,6 +851,9 @@ pub struct Config {
     pub rag: Option<rag::Config>,
     #[serde(default)]
     pub encryption: Option<encryption_runtime::KekConfig>,
+    /// Blind-index keys for equality search on `lookup: eq` encrypted fields. Required exactly when such a field is declared.
+    #[serde(default)]
+    pub encryption_index: Option<encryption_runtime::IndexConfig>,
     #[serde(default)]
     pub schedules: Vec<triggers::ScheduleConfig>,
     #[serde(default)]
@@ -1292,8 +1295,88 @@ pub fn load(file: &Path, dev_checks: bool) -> Result<spike_v11_dev_checks::Check
     spike_v11_dev_checks::load_checked(&source, form, &json!({"devChecks":dev_checks})).map_err(|ds| definition_rejected(&ds))
 }
 
+/// MySQL/MariaDB cannot serve encrypted fields: sealing, blind-index search, key metadata and rekey are PostgreSQL features.
+/// The refusal is explicit and happens before any connection, instead of storing plaintext or failing on the first request.
+#[cfg(feature = "mysql")]
 fn require_supported_runtime(facts: &Value) -> Result<(), Value> {
-    spike_v1_fixture::sema::require_supported_runtime(facts).map_err(|diagnostic| definition_rejected(&[diagnostic]))
+    if encryption_runtime::requirements(facts).encrypted {
+        return Err(error(
+            "ENCRYPTION_ADAPTER_UNSUPPORTED",
+            "암호화 필드는 PostgreSQL adapter에서만 지원함. MySQL/MariaDB 배포는 encrypted 필드를 서빙하지 않음",
+        ));
+    }
+    Ok(())
+}
+
+/// The encryption boundary a PostgreSQL deployment serves with, or `None` when no field is encrypted. Every configuration
+/// problem is a typed refusal before the listener binds.
+fn encryption_boundary(
+    config: &Config,
+    facts: &Value,
+    runtime_url: &str,
+) -> Result<Option<Arc<aip_execution::encryption_boundary::EncryptionBoundary>>, Value> {
+    let need = encryption_runtime::requirements(facts);
+    if !need.encrypted {
+        return Ok(None);
+    }
+    if let Some((code, message)) = encryption_runtime::configuration_refusal(facts, config.encryption.as_ref(), config.encryption_index.as_ref()) {
+        return Err(error(code, &message));
+    }
+    let kek = config.encryption.as_ref().expect("configuration_refusal requires encryption");
+    encryption_runtime::build_boundary(&config.schema, kek, config.encryption_index.as_ref(), need.lookup_eq, runtime_url)
+        .map(Some)
+        .map_err(|(code, message)| error(code, &message))
+}
+
+/// `init`/`migrate` of a deployment with encrypted fields: refuse an incomplete configuration, prove the key source loads, then let
+/// the migration library accept the facts. Returns the provider so the caller can create the first data key.
+fn allow_encrypted_migration(config: &Config, facts: &Value) -> Result<Option<aip_crypto::provider::LocalProvider>, Value> {
+    if !encryption_runtime::requirements(facts).encrypted {
+        return Ok(None);
+    }
+    if let Some((code, message)) = encryption_runtime::configuration_refusal(facts, config.encryption.as_ref(), config.encryption_index.as_ref()) {
+        return Err(error(code, &message));
+    }
+    let kek = config.encryption.as_ref().expect("configuration_refusal requires encryption");
+    kek.validate().map_err(|e| error("INVALID_ENCRYPTION_CONFIG", &e.to_string()))?;
+    let provider = kek.load_provider().map_err(|e| error("ENCRYPTION_KEY_UNAVAILABLE", &e.to_string()))?;
+    if let Some(index) = &config.encryption_index {
+        index.validate().map_err(|e| error("INVALID_ENCRYPTION_CONFIG", &e.to_string()))?;
+        for id in std::iter::once(&index.key).chain(index.next.as_ref()) {
+            if !provider.has_key(id) {
+                return Err(error("ENCRYPTION_INDEX_KEY_UNKNOWN", &format!("encryption_index가 가리키는 키 `{id}`가 키 출처에 없음")));
+            }
+        }
+    }
+    aip_migrate::allow_encrypted_facts();
+    Ok(Some(provider))
+}
+
+/// After `init`/`migrate apply`: install the encryption metadata tables and create the service-scope data key under the migration
+/// role, so the key source is proven against the database before the first request and the runtime role needs no DDL.
+async fn provision_encryption(config: &Config, facts: &Value, provider: &aip_crypto::provider::LocalProvider) -> Result<(), Value> {
+    let db_url = migrate_database_url(config)?;
+    spike_v6_transport::server::provision_infrastructure(&db_url, &config.schema)
+        .await
+        .map_err(|_| error("PROVISION_FAILED", "암호화 메타데이터 테이블 생성 실패(migration 역할의 CREATE 권한과 DB 연결을 확인)"))?;
+    let service_scoped = facts["resources"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .flat_map(|(_, resource)| resource["fields"].as_object().into_iter().flatten())
+        .any(|(_, field)| field.get("encrypted").is_some_and(|encrypted| encrypted["scope"]["kind"] == "service"));
+    if !service_scoped {
+        return Ok(());
+    }
+    let store = aip_execution::encryption::DekStore::new(&config.schema).map_err(|_| error("SCHEMA_CONTEXT", "schema 이름 오류"))?;
+    let mut db = spike_v2_read::connect_owned_with_url(&db_url).await.map_err(|_| error("DB_CONNECT", "DB 연결 실패"))?;
+    let tx = db.transaction().await.map_err(|_| error("PROVISION_FAILED", "트랜잭션 시작 실패"))?;
+    store
+        .ensure_active_in(&tx, &aip_execution::encryption::Scope::service(), provider)
+        .await
+        .map_err(|_| error("ENCRYPTION_KEY_UNAVAILABLE", "service scope 데이터 키를 만들 수 없음"))?;
+    tx.commit().await.map_err(|_| error("PROVISION_FAILED", "service scope 데이터 키 커밋 실패"))?;
+    Ok(())
 }
 fn configuration(path: &Path) -> Result<Config, Value> {
     configuration_with_mode(path, Gate::Standard)
@@ -2522,7 +2605,12 @@ async fn run_command(command: Command) -> Result<Value, Value> {
             let c = configuration(&config)?;
             reject_external_ddl(&c)?;
             let facts = load(&file, false)?.output.execution;
-            aip_migrate::init_with_wire(&migrate_database_url(&c)?, &c.schema, &facts, c.wire.deployment_label()).await
+            let provider = allow_encrypted_migration(&c, &facts)?;
+            let report = aip_migrate::init_with_wire(&migrate_database_url(&c)?, &c.schema, &facts, c.wire.deployment_label()).await?;
+            if let Some(provider) = &provider {
+                provision_encryption(&c, &facts, provider).await?;
+            }
+            Ok(report)
         }
         Command::Migrate { file, config, migration, apply } => {
             let c = configuration(&config)?;
@@ -2534,8 +2622,15 @@ async fn run_command(command: Command) -> Result<Value, Value> {
                         .and_then(|text| serde_json::from_str(&text).map_err(|e| json_error("BAD_MIGRATION", "이행 선언 JSON 형식 오류", &e)))
                 })
                 .transpose()?;
+            let provider = allow_encrypted_migration(&c, &facts)?;
             match apply {
-                Some(hash) => aip_migrate::apply(&migrate_database_url(&c)?, &c.schema, &facts, &migration, &hash).await,
+                Some(hash) => {
+                    let report = aip_migrate::apply(&migrate_database_url(&c)?, &c.schema, &facts, &migration, &hash).await?;
+                    if let Some(provider) = &provider {
+                        provision_encryption(&c, &facts, provider).await?;
+                    }
+                    Ok(report)
+                }
                 None => aip_migrate::plan(&migrate_database_url(&c)?, &c.schema, &facts, &migration).await,
             }
         }
@@ -2642,16 +2737,9 @@ async fn rekey_cli(config: Config, options_path: PathBuf) -> Result<Value, Value
     let options: encryption_runtime::RekeyOptions =
         serde_json::from_str(&options_data).map_err(|e| json_error("INVALID_OPTIONS", "rekey options JSON 형식 오류", &e))?;
 
-    // 1. Validate options structure BEFORE any database connection
-    options.validate().map_err(|e| error("INVALID_OPTIONS", &e.to_string()))?;
-
-    // Operational gate remains closed. The public execution API independently verifies declaration metadata and
-    // PostgreSQL catalog equivalence before it can reach this gate.
-    if !encryption_runtime::rekey_operational_inventory_verified(&config.schema, &options) {
-        return Err(error(
-            "REKEY_OPERATIONAL_GATE_CLOSED",
-            "운영 rekey CLI 차단: inventory 검증 경계는 구현됐지만 operational rekey 및 activation gate는 닫혀 있음 (DB 변경 전 차단)",
-        ));
+    // 1. Validate options structure BEFORE any database connection. Index rotation takes no scope.
+    if options.action.needs_scope_public() {
+        options.validate().map_err(|e| error("INVALID_OPTIONS", &e.to_string()))?;
     }
 
     let db_url = migrate_database_url(&config)?;
@@ -2665,7 +2753,14 @@ async fn rekey_cli(config: Config, options_path: PathBuf) -> Result<Value, Value
         .map_err(|_| error("DB_CONNECT", "예산 DB 연결 기한 초과"))?
         .map_err(|e| error("DB_CONNECT", &format!("예산 DB 연결 실패: {e}")))?;
 
-    let reports = encryption_runtime::execute_rekey(&mut db, &mut budget, &config.schema, kek_config, &options)
+    if !options.action.needs_scope_public() {
+        let outcome =
+            encryption_runtime::execute_index_rotation(&mut db, &config.schema, kek_config, config.encryption_index.as_ref(), options.action)
+                .await
+                .map_err(|e| error("REKEY_FAILED", &e.to_string()))?;
+        return Ok(json!({"ok": true, "schema": config.schema, "outcome": outcome}));
+    }
+    let outcome = encryption_runtime::execute_rekey(&mut db, &mut budget, &config.schema, kek_config, &options)
         .await
         .map_err(|e| error("REKEY_FAILED", &e.to_string()))?;
 
@@ -2673,7 +2768,7 @@ async fn rekey_cli(config: Config, options_path: PathBuf) -> Result<Value, Value
         "ok": true,
         "schema": config.schema,
         "scope_kind": options.scope_kind,
-        "reports": reports,
+        "outcome": outcome,
     }))
 }
 
@@ -3469,11 +3564,16 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
         ));
     }
     let mut facts = load(file, false)?.output.execution;
-    require_supported_runtime(&facts)?;
+    let boundary = encryption_boundary(&config, &facts, &database_url(&config)?)?;
+    if boundary.is_some() {
+        // The boundary exists, so the deployment fence of the migration library no longer needs to refuse its encrypted facts.
+        aip_migrate::allow_encrypted_facts();
+    }
     if let Some(mapping) = external_mapping(&config)? {
         facts = aip_migrate::external::deployment_facts(&database_url(&config)?, &config.schema, &facts, &mapping).await?;
     }
     let mut infrastructure = infrastructure::build(&config)?;
+    infrastructure.encryption = boundary;
     if config.tenancy.is_some() {
         let model = tenancy_cli::model(&config, &facts)?;
         infrastructure.tenancy = Some(Arc::new(spike_v6_transport::tenancy::TenancyRuntime { model, schema: config.schema.clone() }));

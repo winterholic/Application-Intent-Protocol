@@ -116,8 +116,17 @@ fn validate_structure(facts: &Value) -> Result<(), Value> {
     validate_inner(facts, false)
 }
 
+static ENCRYPTED_FACTS_ALLOWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Lets this process initialize and migrate a deployment whose facts declare encrypted fields. Only the service CLI calls it, after
+/// it has loaded the operator's key source and checked the encryption configuration; the library default stays closed so a
+/// caller without that boundary can never create ciphertext columns it cannot serve.
+pub fn allow_encrypted_facts() {
+    ENCRYPTED_FACTS_ALLOWED.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
 fn validate_inner(facts: &Value, fenced: bool) -> Result<(), Value> {
-    if fenced {
+    if fenced && !ENCRYPTED_FACTS_ALLOWED.load(std::sync::atomic::Ordering::SeqCst) {
         // Header inspection and DDL generation do not authenticate existing cells or make a runtime
         // safe to deploy. Keep initialization, adoption and migrations closed for encrypted facts.
         spike_v1_fixture::sema::require_supported_runtime(facts)

@@ -1,0 +1,41 @@
+// SEC-09 served path: encrypted fields on the product listener (PostgreSQL). `title` stays plaintext.
+resource Member { fields { id: Id } rows read when true }
+actor Member
+resource Project { fields { id: Id } rows read when true }
+
+resource Secret {
+  fields {
+    id: Id
+    owner: Member
+    project: Project
+    title: Text(1..100)
+    version: Int
+    body: Text(1..200) encrypted(scope: project)
+    token: Text(1..100) encrypted(scope: service, lookup: eq)
+    note: Text(1..100)? encrypted(scope: service)
+  }
+  unique token
+  rows read when owner = actor
+  transition revise {
+    allow owner = actor
+    from true
+    patch body, note, token
+    to version = this.version + 1
+  }
+  transition retitle {
+    allow owner = actor
+    from true
+    to title = "retitled", version = this.version + 1
+  }
+  transition erase { from true; delete; allow owner = actor }
+  expose create { allow owner = actor; fields owner, project, title, version, body, token, note }
+  expose read {
+    select id, title, version, body, token, note
+    filter token.eq
+    sort id
+    budget { rows 100; depth 1; deadline 2s; cost 100 }
+  }
+  expose apply revise { target id; bulk maxRows 2 }
+  expose apply erase { target id; bulk maxRows 2 }
+  expose compose { bulk maxRows 10; transitions retitle }
+}

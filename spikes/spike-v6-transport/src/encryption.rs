@@ -285,8 +285,10 @@ impl ReadCrypto {
         let Some(boundary) = &self.boundary else {
             return self.finish(facts, rows, &plan.output_type, wire, schema);
         };
-        let rows = spike_v2_read::opened::open_rows(db, plan, rows, boundary.opener.as_ref()).await.map_err(|e| rej(e.code, e.msg))?;
-        spike_v2_read::id_wire::encode_rows(rows, &plan.output_type, wire).map_err(|error| rej(error.code, error.msg))
+        // Ids are encoded first: the encoder checks rows against the plan's output type, which still lists the hidden keys that
+        // opening reads (`__aip_id`, `__aip_scope`, both plain strings) and then strips.
+        let rows = spike_v2_read::id_wire::encode_rows(rows, &plan.output_type, wire).map_err(|error| rej(error.code, error.msg))?;
+        spike_v2_read::opened::open_rows(db, plan, rows, boundary.opener.as_ref()).await.map_err(|e| rej(e.code, e.msg))
     }
 
     pub(crate) fn finish(

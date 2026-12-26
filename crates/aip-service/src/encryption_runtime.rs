@@ -22,7 +22,6 @@ pub enum Error {
     InvalidConfig(String),
     Crypto(String),
     Database(String),
-    OperationalGateClosed,
 }
 
 impl std::fmt::Display for Error {
@@ -31,7 +30,6 @@ impl std::fmt::Display for Error {
             Self::InvalidConfig(msg) => write!(f, "설정 오류: {msg}"),
             Self::Crypto(msg) => write!(f, "암호화 오류: {msg}"),
             Self::Database(msg) => write!(f, "데이터베이스 오류: {msg}"),
-            Self::OperationalGateClosed => write!(f, "운영 rekey 차단: 전수 인벤토리 증명은 연결됐지만 operational rekey gate가 닫혀 있음"),
         }
     }
 }
@@ -128,12 +126,99 @@ impl KekConfig {
     pub fn load_provider(&self) -> Result<LocalProvider, Error> {
         self.validate()?;
         match self {
-            Self::Env { name, active } => LocalProvider::from_env(name, active).map_err(|_| Error::Crypto("환경 변수에서 KEK를 읽을 수 없음".into())),
+            Self::Env { name, active } => {
+                if name.len() > 128 || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+                    return Err(Error::InvalidConfig("KEK env 이름은 영숫자와 밑줄이어야 함".into()));
+                }
+                // SEC-10: a name mapped to a Vault-compatible provider resolves there; any other name is read from the environment.
+                let spec = crate::secrets::var(name).map_err(|_| Error::Crypto("KEK를 읽을 수 없음(secret provider 또는 환경 변수 확인)".into()))?;
+                LocalProvider::from_spec(&spec, active).map_err(|_| Error::Crypto("KEK 형식이 잘못됨 또는 active 키가 없음".into()))
+            }
             Self::File { path, active } => LocalProvider::from_file(path, active)
                 .map_err(|_| Error::Crypto(format!("키 파일({})을 읽을 수 없음 (권한 0400/0600 확인 필요)", path.display()))),
             Self::Spec { spec, active } => LocalProvider::from_spec(spec, active).map_err(|_| Error::Crypto("KEK spec 형식이 잘못됨".into())),
         }
     }
+}
+
+/// Which retained KEKs the blind index (equality search on `lookup: eq` fields) is keyed from. `key` is the index key in use;
+/// `next` is set only while the index is being rotated: new values are then also written under it into the staging column so a
+/// reindex can finish before the roles are swapped. The names are KEK ids from the `encryption` key source and the index key is
+/// independent of the active KEK, so rotating the KEK does not invalidate the index. Keep a KEK in the key source for as long as
+/// an index refers to it.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct IndexConfig {
+    pub key: String,
+    #[serde(default)]
+    pub next: Option<String>,
+}
+
+impl IndexConfig {
+    pub fn validate(&self) -> Result<(), Error> {
+        let valid = |id: &str| !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+        if !valid(&self.key) || self.next.as_deref().is_some_and(|next| !valid(next)) {
+            return Err(Error::InvalidConfig("encryption_index의 키 식별자가 올바르지 않음".into()));
+        }
+        if self.next.as_deref() == Some(self.key.as_str()) {
+            return Err(Error::InvalidConfig("encryption_index.next는 key와 달라야 함".into()));
+        }
+        Ok(())
+    }
+}
+
+/// What a deployment's facts require from the encryption boundary.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Requirements {
+    /// Any encrypted field is declared.
+    pub encrypted: bool,
+    /// Any encrypted field is declared `lookup: eq`, which needs the blind index key.
+    pub lookup_eq: bool,
+    /// `Resource.field` of encrypted fields scoped to the row owner, which the served path does not support yet.
+    pub owner_scoped: Vec<String>,
+}
+
+pub fn requirements(facts: &Value) -> Requirements {
+    let mut found = Requirements::default();
+    for (resource, declared) in facts["resources"].as_object().into_iter().flatten() {
+        for (field, spec) in declared["fields"].as_object().into_iter().flatten() {
+            let Some(encrypted) = spec.get("encrypted") else { continue };
+            found.encrypted = true;
+            found.lookup_eq |= encrypted["lookup"] == "eq";
+            if encrypted["scope"]["kind"] == "owner" {
+                found.owner_scoped.push(format!("{resource}.{field}"));
+            }
+        }
+    }
+    found
+}
+
+/// The typed refusal for what the configuration lacks or the served path does not support. `None` when the deployment is
+/// servable on PostgreSQL with this configuration.
+pub fn configuration_refusal(facts: &Value, kek: Option<&KekConfig>, index: Option<&IndexConfig>) -> Option<(&'static str, String)> {
+    let need = requirements(facts);
+    if !need.encrypted {
+        return None;
+    }
+    if !need.owner_scoped.is_empty() {
+        return Some((
+            "ENCRYPTION_OWNER_SCOPE_UNSUPPORTED",
+            format!(
+                "암호화 scope: owner는 서빙 경로에서 아직 지원하지 않음: {}. scope: service 또는 ref를 사용해야 함",
+                need.owner_scoped.join(", ")
+            ),
+        ));
+    }
+    if kek.is_none() {
+        return Some(("ENCRYPTION_CONFIG_REQUIRED", "암호화 필드가 선언된 배포는 service.json에 encryption(키 출처) 설정이 필요함".into()));
+    }
+    if need.lookup_eq && index.is_none() {
+        return Some((
+            "ENCRYPTION_INDEX_KEY_REQUIRED",
+            "lookup: eq 암호화 필드가 있는 배포는 service.json에 encryption_index(blind index 키 id) 설정이 필요함".into(),
+        ));
+    }
+    None
 }
 
 /// A declaration-derived, PostgreSQL-checked inventory. Construction is private to this module so
@@ -144,6 +229,33 @@ pub struct VerifiedRekeyInventory {
     pub targets: Vec<RekeyTarget>,
 }
 
+/// Assembles the served encryption boundary from the operator's key source. `runtime_url` opens the sealer's own budget
+/// connection; the connection is replaced when it is lost.
+pub fn build_boundary(
+    schema: &str,
+    kek: &KekConfig,
+    index: Option<&IndexConfig>,
+    lookup_eq: bool,
+    runtime_url: &str,
+) -> Result<Arc<aip_execution::encryption_boundary::EncryptionBoundary>, (&'static str, String)> {
+    use aip_execution::encryption_boundary::{BoundaryError, EncryptionBoundary, IndexKeys};
+    kek.validate().map_err(|e| ("INVALID_ENCRYPTION_CONFIG", e.to_string()))?;
+    if let Some(index) = index {
+        index.validate().map_err(|e| ("INVALID_ENCRYPTION_CONFIG", e.to_string()))?;
+    }
+    let provider = kek.load_provider().map_err(|e| ("ENCRYPTION_KEY_UNAVAILABLE", e.to_string()))?;
+    let url = runtime_url.to_owned();
+    let connector: aip_execution::write_sealer::BudgetConnector = Arc::new(move || {
+        let url = url.clone();
+        Box::pin(async move { tokio::time::timeout(std::time::Duration::from_secs(5), spike_v2_read::connect_with_url(&url)).await.ok()?.ok() })
+    });
+    let keys = if lookup_eq { index.map(|index| IndexKeys { key: index.key.clone(), next: index.next.clone() }) } else { None };
+    EncryptionBoundary::new(schema, provider, connector, keys).map_err(|e| match e {
+        BoundaryError::UnknownKey(id) => ("ENCRYPTION_INDEX_KEY_UNKNOWN", format!("encryption_index가 가리키는 키 `{id}`가 키 출처에 없음")),
+        _ => ("INVALID_ENCRYPTION_CONFIG", "암호화 경계를 구성할 수 없음".to_owned()),
+    })
+}
+
 /// Binds `StoreSealer` and `StoreOpener` for a deployment schema using the loaded provider.
 pub fn bind_sealer_and_opener(store: DekStore, provider: LocalProvider, budget_client: Client) -> (StoreSealer, StoreOpener) {
     let provider = Arc::new(provider);
@@ -152,25 +264,64 @@ pub fn bind_sealer_and_opener(store: DekStore, provider: LocalProvider, budget_c
     (sealer, opener)
 }
 
-/// Operational rekey and activation remain closed after inventory-proof implementation.
-pub(crate) fn rekey_operational_inventory_verified(_schema: &str, _options: &RekeyOptions) -> bool {
-    false
-}
-
 /// Rekey operational parameters parsed from CLI or management worker.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct RekeyOptions {
+    /// What to run. Absent means `sweep`, the original behaviour: re-encrypt cells still under a READABLE data key generation.
+    #[serde(default)]
+    pub action: RekeyAction,
+    #[serde(default)]
     pub scope_kind: String,
+    /// A `ref` scope accepts `"*"` for every scope of the declared resource.
+    #[serde(default)]
     pub scope_id: String,
     /// For `ref` scope, the declared resource referenced by the encrypted fields.
     #[serde(default)]
     pub scope_resource: Option<String>,
+    #[serde(default)]
     pub holder_id: String,
+    #[serde(default)]
     pub targets: Vec<RekeyTargetSpec>,
     /// Legacy caller assertion retained for wire compatibility; it is never used as proof.
     #[serde(default)]
     pub inventory_complete: bool,
+}
+
+/// The online operations of the encryption lifecycle. All of them run while the service keeps serving: writers hold the scope's
+/// shared fence, so a data-key promotion waits for in-flight writes and every cell sealed afterwards carries the new generation.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RekeyAction {
+    /// Re-encrypt cells of READABLE data key generations under the ACTIVE one, then retire a generation with no cells left.
+    #[default]
+    Sweep,
+    /// Start a new data key generation for the scope, then sweep.
+    Promote,
+    /// Wrap every data key of the scope under the active KEK of the key source. Cells and data keys are untouched.
+    Rewrap,
+    /// Compute the staged blind index (`encryption_index.next`) for every row. Needs no scope, targets or holder.
+    Reindex,
+    /// Swap the staged blind index in as the live one. Run after `reindex` reports nothing left; then move `next` to `key`.
+    Flip,
+}
+
+impl RekeyAction {
+    fn needs_scope(self) -> bool {
+        !matches!(self, Self::Reindex | Self::Flip)
+    }
+    pub fn needs_scope_public(self) -> bool {
+        self.needs_scope()
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Sweep => "sweep",
+            Self::Promote => "promote",
+            Self::Rewrap => "rewrap",
+            Self::Reindex => "reindex",
+            Self::Flip => "flip",
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -187,6 +338,9 @@ impl RekeyOptions {
     /// Validates the caller's selector syntax. Completeness is established only by
     /// [`verify_rekey_inventory`] against deployment facts and PostgreSQL metadata.
     pub fn validate(&self) -> Result<Scope, Error> {
+        if !self.action.needs_scope() {
+            return Err(Error::InvalidConfig("이 action은 scope를 받지 않음".into()));
+        }
         if self.holder_id.trim().is_empty() {
             return Err(Error::InvalidConfig("holder_id 누락".into()));
         }
@@ -222,7 +376,8 @@ impl RekeyOptions {
                     .as_deref()
                     .filter(|target| !target.trim().is_empty())
                     .ok_or_else(|| Error::InvalidConfig("ref scope의 선언 대상 scope_resource 누락".into()))?;
-                Scope::reference(target, &self.scope_id).map_err(|e| Error::InvalidConfig(format!("ref scope 오류: {e:?}")))?
+                let id = if self.scope_id == "*" { "0" } else { &self.scope_id };
+                Scope::reference(target, id).map_err(|e| Error::InvalidConfig(format!("ref scope 오류: {e:?}")))?
             }
             "owner" => {
                 return Err(Error::InvalidConfig("owner scope rekey 인벤토리는 현재 지원하지 않음".into()));
@@ -233,12 +388,8 @@ impl RekeyOptions {
     }
 }
 
-/// Derives every encrypted target for the selected declaration scope from the deployment's
-/// persisted normalized facts, then proves the exact target mapping against PostgreSQL catalogs.
-/// Caller targets are compared as an assertion and can neither add nor omit inventory entries.
-pub async fn verify_rekey_inventory(db: &Client, schema: &str, options: &RekeyOptions) -> Result<VerifiedRekeyInventory, Error> {
-    let requested_scope = options.validate()?;
-    aip_migrate::configure_schema(schema).map_err(|_| Error::InvalidConfig("deployment schema 이름이 유효하지 않음".into()))?;
+/// The deployment's persisted facts, checked against their recorded digest.
+async fn load_verified_facts(db: &Client, schema: &str) -> Result<Value, Error> {
     let meta_table = format!("\"{schema}\".\"aip_migrate_meta\"");
     let row = db
         .query_opt(&format!("SELECT facts, facts_digest FROM {meta_table} WHERE singleton IS TRUE"), &[])
@@ -250,6 +401,16 @@ pub async fn verify_rekey_inventory(db: &Client, schema: &str, options: &RekeyOp
     if spike_v1_fixture::digest(&facts) != recorded_digest {
         return Err(Error::Database("deployment facts digest 불일치".into()));
     }
+    Ok(facts)
+}
+
+/// Derives every encrypted target for the selected declaration scope from the deployment's
+/// persisted normalized facts, then proves the exact target mapping against PostgreSQL catalogs.
+/// Caller targets are compared as an assertion and can neither add nor omit inventory entries.
+pub async fn verify_rekey_inventory(db: &Client, schema: &str, options: &RekeyOptions) -> Result<VerifiedRekeyInventory, Error> {
+    let requested_scope = options.validate()?;
+    aip_migrate::configure_schema(schema).map_err(|_| Error::InvalidConfig("deployment schema 이름이 유효하지 않음".into()))?;
+    let facts = load_verified_facts(db, schema).await?;
 
     let declared = aip_migrate::verify::encrypted_columns(schema, &facts).map_err(|error| {
         Error::InvalidConfig(format!("정의 metadata encrypted inventory 오류: {}", error["message"].as_str().unwrap_or("잘못된 정의")))
@@ -307,7 +468,8 @@ pub async fn verify_rekey_inventory(db: &Client, schema: &str, options: &RekeyOp
                 let target_pg_type = if target_id_type == "uuid" { "uuid" } else { "bigint" };
                 require_pg_column(db, schema, table, scope_column, target_pg_type, true, &format!("{}.{} scope", column.resource, target)).await?;
                 require_pg_reference(db, schema, table, scope_column, &spike_v2_read::sqlgen::snake(target)).await?;
-                Scope::reference(target, &options.scope_id).map_err(|error| Error::InvalidConfig(format!("선언 ref scope 오류: {error:?}")))?
+                let id = if options.scope_id == "*" { "0" } else { &options.scope_id };
+                Scope::reference(target, id).map_err(|error| Error::InvalidConfig(format!("선언 ref scope 오류: {error:?}")))?
             }
         };
         let target = RekeyTarget::new(table, &column.column, "id", &column.resource, &column.field, scope);
@@ -432,29 +594,258 @@ async fn require_pg_reference(db: &Client, schema: &str, table: &str, column: &s
     Ok(())
 }
 
-/// Executes durable rekey cycle for the given scope and targets.
+/// What an online rekey action did.
+#[derive(Debug, Default, Serialize, PartialEq, Eq)]
+pub struct RekeyOutcome {
+    pub action: &'static str,
+    /// Scopes the action ran for (`"*"` expands to every ref scope of the resource).
+    pub scopes: Vec<String>,
+    /// New data key generation started per scope (`promote`).
+    pub promoted: u64,
+    /// Data keys re-wrapped under the active KEK (`rewrap`).
+    pub rewrapped: u64,
+    pub reports: Vec<RekeyReport>,
+}
+
+/// Executes an online lifecycle action for the given scope and targets (never `reindex`/`flip`, which are index-wide).
 pub async fn execute_rekey(
     db: &mut Client,
     budget: &mut Client,
     schema: &str,
     kek_config: &KekConfig,
     options: &RekeyOptions,
-) -> Result<Vec<RekeyReport>, Error> {
-    // Verify declaration-derived inventory against PostgreSQL before the still-closed gate.
-    let inventory = verify_rekey_inventory(db, schema, options).await?;
-
-    // This public API is a second enforcement boundary; the CLI fence alone is insufficient.
-    if !rekey_operational_inventory_verified(schema, options) {
-        return Err(Error::OperationalGateClosed);
+) -> Result<RekeyOutcome, Error> {
+    if !options.action.needs_scope() {
+        return Err(Error::InvalidConfig("reindex와 flip은 execute_index_rotation으로 실행해야 함".into()));
     }
-
+    // Declaration-derived inventory first: the caller's target list is an assertion, never the inventory.
+    let inventory = verify_rekey_inventory(db, schema, options).await?;
     let store = DekStore::new(schema).map_err(|e| Error::InvalidConfig(format!("schema `{schema}`가 유효하지 않음: {e:?}")))?;
     kek_config.validate()?;
     let provider = kek_config.load_provider()?;
 
-    rekey_scope(db, budget, &store, &inventory.scope, &inventory.targets, &options.holder_id, &provider)
+    let scopes = if options.scope_kind == "ref" && options.scope_id == "*" {
+        let target = options.scope_resource.as_deref().expect("validated ref scope_resource");
+        let kind = Scope::reference(target, "0").map_err(|e| Error::InvalidConfig(format!("{e:?}")))?.kind().to_owned();
+        let rows = db
+            .query(
+                &format!("SELECT scope_id FROM {}.aip_encryption_scopes WHERE scope_kind=$1 ORDER BY scope_id", store.infrastructure_schema()),
+                &[&kind],
+            )
+            .await
+            .map_err(|_| Error::Database("scope 목록 조회 실패".into()))?;
+        let mut scopes = Vec::with_capacity(rows.len());
+        for row in rows {
+            let id: String = row.get(0);
+            scopes.push(Scope::reference(target, &id).map_err(|e| Error::InvalidConfig(format!("{e:?}")))?);
+        }
+        scopes
+    } else {
+        vec![inventory.scope.clone()]
+    };
+
+    let mut outcome = RekeyOutcome { action: options.action.label(), ..RekeyOutcome::default() };
+    for scope in scopes {
+        outcome.scopes.push(format!("{}:{}", scope.kind(), scope.id()));
+        // The targets name the scope they were derived for; re-point them at this scope.
+        let targets: Vec<RekeyTarget> = inventory.targets.iter().map(|target| target.for_scope(scope.clone())).collect();
+        match options.action {
+            RekeyAction::Rewrap => outcome.rewrapped += rewrap_scope(db, &store, &scope, &provider).await?,
+            RekeyAction::Promote | RekeyAction::Sweep => {
+                if options.action == RekeyAction::Promote {
+                    promote_scope(db, &store, &scope, &provider).await?;
+                    outcome.promoted += 1;
+                }
+                let reports = rekey_scope(db, budget, &store, &scope, &targets, &options.holder_id, &provider)
+                    .await
+                    .map_err(|e| Error::Database(format!("rekey 실행 실패: {e:?}")))?;
+                outcome.reports.extend(reports);
+            }
+            RekeyAction::Reindex | RekeyAction::Flip => unreachable!("rejected above"),
+        }
+    }
+    Ok(outcome)
+}
+
+/// Starts a new data key generation: the epoch is read and checked inside the same transaction that promotes, so two operators
+/// promoting at once cannot both succeed.
+async fn promote_scope(db: &mut Client, store: &DekStore, scope: &Scope, provider: &LocalProvider) -> Result<(), Error> {
+    let tx = db.transaction().await.map_err(|_| Error::Database("트랜잭션 시작 실패".into()))?;
+    let row = tx
+        .query_opt(
+            &format!("SELECT write_epoch FROM {}.aip_encryption_scopes WHERE scope_kind=$1 AND scope_id=$2", store.infrastructure_schema()),
+            &[&scope.kind(), &scope.id()],
+        )
         .await
-        .map_err(|e| Error::Database(format!("rekey 실행 실패: {e:?}")))
+        .map_err(|_| Error::Database("scope epoch 조회 실패".into()))?
+        .ok_or_else(|| Error::InvalidConfig(format!("scope {}:{}에 데이터 키가 아직 없음(쓰기가 한 번도 없었음)", scope.kind(), scope.id())))?;
+    let epoch: i64 = row.get(0);
+    store.promote_in(&tx, scope, epoch as u64, provider).await.map_err(|e| Error::Database(format!("데이터 키 승격 실패: {e:?}")))?;
+    tx.commit().await.map_err(|_| Error::Database("승격 커밋 결과 불명".into()))
+}
+
+/// Wraps every ACTIVE and READABLE data key of the scope under the provider's active KEK. Only keys wrapped under another KEK are
+/// touched; the cell frames never change, so a KEK rotation needs no data rewrite.
+async fn rewrap_scope(db: &mut Client, store: &DekStore, scope: &Scope, provider: &LocalProvider) -> Result<u64, Error> {
+    let tx = db.transaction().await.map_err(|_| Error::Database("트랜잭션 시작 실패".into()))?;
+    let rows = tx
+        .query(
+            &format!(
+                "SELECT dek_id::text, version FROM {}.aip_encryption_deks WHERE scope_kind=$1 AND scope_id=$2 AND state IN ('ACTIVE','READABLE') AND kek_id <> $3 ORDER BY version",
+                store.infrastructure_schema()
+            ),
+            &[&scope.kind(), &scope.id(), &provider.active_id()],
+        )
+        .await
+        .map_err(|_| Error::Database("데이터 키 조회 실패".into()))?;
+    let mut done = 0;
+    for row in rows {
+        let (id, version): (String, i32) = (row.get(0), row.get(1));
+        store
+            .rewrap_in(&tx, scope, &id, version as u32, provider, provider)
+            .await
+            .map_err(|e| Error::Crypto(format!("데이터 키 rewrap 실패(이전 KEK가 키 출처에 남아 있어야 함): {e:?}")))?;
+        done += 1;
+    }
+    tx.commit().await.map_err(|_| Error::Database("rewrap 커밋 결과 불명".into()))?;
+    Ok(done)
+}
+
+/// What a blind-index rotation step did, per indexed column.
+#[derive(Debug, Default, Serialize, PartialEq, Eq)]
+pub struct IndexRotationOutcome {
+    pub action: &'static str,
+    pub columns: Vec<IndexColumnReport>,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct IndexColumnReport {
+    pub table: String,
+    pub column: String,
+    /// Rows written (`reindex`) or swapped (`flip`).
+    pub rows: u64,
+}
+
+const REINDEX_BATCH: i64 = 200;
+
+/// `reindex` computes the staged tags for every row; `flip` swaps them in. Both run while the service serves: reindex locks a
+/// batch of rows at a time, flip takes a short table lock and refuses unless no row still lacks its staged tag.
+pub async fn execute_index_rotation(
+    db: &mut Client,
+    schema: &str,
+    kek_config: &KekConfig,
+    index_config: Option<&IndexConfig>,
+    action: RekeyAction,
+) -> Result<IndexRotationOutcome, Error> {
+    use aip_execution::read_opener::{OpenCell, ReadCellOpener};
+    if !matches!(action, RekeyAction::Reindex | RekeyAction::Flip) {
+        return Err(Error::InvalidConfig("index rotation action은 reindex 또는 flip이어야 함".into()));
+    }
+    let index = index_config.ok_or_else(|| Error::InvalidConfig("encryption_index 설정이 필요함".into()))?;
+    index.validate()?;
+    if index.next.is_none() {
+        return Err(Error::InvalidConfig("encryption_index.next(새 색인 키)가 설정돼 있어야 함".into()));
+    }
+    aip_migrate::configure_schema(schema).map_err(|_| Error::InvalidConfig("deployment schema 이름이 유효하지 않음".into()))?;
+    let facts = load_verified_facts(db, schema).await?;
+    let provider = kek_config.load_provider()?;
+    let boundary = aip_execution::encryption_boundary::EncryptionBoundary::new(
+        schema,
+        provider,
+        Arc::new(|| Box::pin(async { None })),
+        Some(aip_execution::encryption_boundary::IndexKeys { key: index.key.clone(), next: index.next.clone() }),
+    )
+    .map_err(|e| Error::Crypto(format!("색인 키 구성 실패: {e:?}")))?;
+    let tagger = boundary.tagger().ok_or_else(|| Error::InvalidConfig("색인 키를 만들 수 없음".into()))?;
+
+    let declared = aip_migrate::verify::encrypted_columns(schema, &facts)
+        .map_err(|e| Error::InvalidConfig(format!("정의 inventory 오류: {}", e["message"].as_str().unwrap_or(""))))?;
+    let mut outcome = IndexRotationOutcome { action: action.label(), columns: vec![] };
+    for column in declared.iter().filter(|c| facts["resources"][&c.resource]["fields"][&c.field]["encrypted"]["lookup"] == "eq") {
+        let (table_schema, table) = column.table.split_once('.').ok_or_else(|| Error::InvalidConfig("선언 table 식별자 오류".into()))?;
+        let qualified = format!("\"{table_schema}\".\"{table}\"");
+        let (bidx, next) = (format!("\"{}__bidx\"", column.column), format!("\"{}__bidx_next\"", column.column));
+        let cell = format!("\"{}\"", column.column);
+        let ty = facts["resources"][&column.resource]["fields"][&column.field]["ty"].as_str().unwrap_or("Text").trim_end_matches('?').to_owned();
+        let id_cast = column.id_kind;
+        let mut rows_done = 0u64;
+        if action == RekeyAction::Flip {
+            let tx = db.transaction().await.map_err(|_| Error::Database("트랜잭션 시작 실패".into()))?;
+            tx.batch_execute(&format!("LOCK TABLE {qualified} IN SHARE ROW EXCLUSIVE MODE"))
+                .await
+                .map_err(|_| Error::Database("테이블 잠금 실패".into()))?;
+            let missing: i64 = tx
+                .query_one(&format!("SELECT count(*) FROM {qualified} WHERE {cell} IS NOT NULL AND {next} IS NULL"), &[])
+                .await
+                .map_err(|_| Error::Database("색인 완결성 조회 실패".into()))?
+                .get(0);
+            if missing > 0 {
+                return Err(Error::InvalidConfig(format!(
+                    "{}.{}: 새 색인이 없는 행이 {missing}개 남아 있음. reindex를 먼저 끝내야 함",
+                    column.resource, column.field
+                )));
+            }
+            rows_done = tx
+                .execute(&format!("UPDATE {qualified} SET {bidx} = {next}, {next} = NULL WHERE {next} IS NOT NULL"), &[])
+                .await
+                .map_err(|_| Error::Database("색인 교체 실패".into()))?;
+            tx.commit().await.map_err(|_| Error::Database("flip 커밋 결과 불명".into()))?;
+        } else {
+            loop {
+                let tx = db.transaction().await.map_err(|_| Error::Database("트랜잭션 시작 실패".into()))?;
+                let scope_select = match &column.scope {
+                    aip_migrate::verify::ScopeSpec::Service => "NULL::text".to_owned(),
+                    aip_migrate::verify::ScopeSpec::Ref { column: scope_column, .. } => format!("\"{scope_column}\"::text"),
+                };
+                let rows = tx
+                    .query(
+                        &format!("SELECT id::text, {cell}, {scope_select} FROM {qualified} WHERE {cell} IS NOT NULL AND {next} IS NULL ORDER BY id LIMIT {REINDEX_BATCH} FOR UPDATE"),
+                        &[],
+                    )
+                    .await
+                    .map_err(|_| Error::Database("reindex 대상 조회 실패".into()))?;
+                if rows.is_empty() {
+                    break;
+                }
+                let mut cells = Vec::with_capacity(rows.len());
+                for row in &rows {
+                    let (scope_kind, scope_id) = match &column.scope {
+                        aip_migrate::verify::ScopeSpec::Service => ("service".to_owned(), "global".to_owned()),
+                        aip_migrate::verify::ScopeSpec::Ref { target, .. } => {
+                            let id: String = row.get(2);
+                            let scope = Scope::reference(target, &id).map_err(|e| Error::InvalidConfig(format!("{e:?}")))?;
+                            (scope.kind().to_owned(), scope.id().to_owned())
+                        }
+                    };
+                    cells.push(OpenCell {
+                        scope_kind,
+                        scope_id,
+                        resource: column.resource.clone(),
+                        field: column.field.clone(),
+                        row_id: row.get(0),
+                        frame: row.get(1),
+                    });
+                }
+                let plain =
+                    boundary.opener.open_cells_in_tx(&tx, cells).await.map_err(|e| Error::Crypto(format!("셀 열기 실패({}): {}", e.code, e.msg)))?;
+                for (row, value) in rows.iter().zip(plain) {
+                    let tags =
+                        tagger.tags(&column.resource, &column.field, &ty, &value).map_err(|e| Error::Crypto(format!("색인 계산 실패: {e:?}")))?;
+                    let id: String = row.get(0);
+                    tx.execute(
+                        &format!("UPDATE {qualified} SET {bidx} = $2, {next} = $3 WHERE id = $1::text::{id_cast}"),
+                        &[&id, &tags.active, &tags.next],
+                    )
+                    .await
+                    .map_err(|_| Error::Database("색인 쓰기 실패".into()))?;
+                    rows_done += 1;
+                }
+                tx.commit().await.map_err(|_| Error::Database("reindex 커밋 결과 불명".into()))?;
+            }
+        }
+        outcome.columns.push(IndexColumnReport { table: column.table.clone(), column: column.column.clone(), rows: rows_done });
+    }
+    Ok(outcome)
 }
 
 #[cfg(test)]

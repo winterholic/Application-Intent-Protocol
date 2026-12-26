@@ -5,7 +5,7 @@ use aip_service::encryption_runtime::{Error, KekConfig, RekeyOptions, RekeyTarge
 use std::path::PathBuf;
 
 #[tokio::test]
-async fn public_execute_rekey_verifies_metadata_then_keeps_operational_gate_closed() {
+async fn public_execute_rekey_verifies_the_declared_inventory_then_runs_an_empty_sweep() {
     let (mut db, schema, mut options) = inventory_fixture(false, false).await;
     let database_url = std::env::var("AIP_TEST_DATABASE_URL").expect("CI-provided isolated test database URL");
     let (mut budget, budget_connection) = tokio_postgres::connect(&database_url, tokio_postgres::NoTls).await.expect("connect budget test database");
@@ -13,12 +13,14 @@ async fn public_execute_rekey_verifies_metadata_then_keeps_operational_gate_clos
         let _ = budget_connection.await;
     });
     let config = KekConfig::Spec { spec: "k1:BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=".into(), active: "k1".into() };
+    db.batch_execute(&DekStore::new(&schema).unwrap().ddl()).await.expect("encryption metadata tables");
+    // The caller's completeness flag is a legacy assertion: it neither opens nor closes anything.
     options.inventory_complete = false;
-    let error = aip_service::encryption_runtime::execute_rekey(&mut db, &mut budget, &schema, &config, &options)
+    let outcome = aip_service::encryption_runtime::execute_rekey(&mut db, &mut budget, &schema, &config, &options)
         .await
-        .expect_err("valid metadata inventory must still enforce the closed operational gate");
-
-    assert_eq!(error, Error::OperationalGateClosed);
+        .expect("a verified inventory runs; there is no readable data key generation to sweep yet");
+    assert_eq!(outcome.action, "sweep");
+    assert!(outcome.reports.is_empty());
     db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.expect("drop owned inventory fixture schema");
 }
 
@@ -118,6 +120,7 @@ fn kek_config_empty_or_blank_fields_fail_validation() {
 #[test]
 fn rekey_options_roundtrip_and_structure_validation() {
     let options = RekeyOptions {
+        action: Default::default(),
         scope_kind: "service".to_string(),
         scope_id: "global".to_string(),
         scope_resource: None,
@@ -154,6 +157,7 @@ fn rekey_options_roundtrip_and_structure_validation() {
 #[test]
 fn rekey_options_empty_targets_rejected_by_validator() {
     let options = RekeyOptions {
+        action: Default::default(),
         scope_kind: "service".to_string(),
         scope_id: "global".to_string(),
         scope_resource: None,
@@ -169,6 +173,7 @@ fn rekey_options_empty_targets_rejected_by_validator() {
 #[test]
 fn rekey_options_invalid_scope_kind_rejected_by_validator() {
     let options = RekeyOptions {
+        action: Default::default(),
         scope_kind: "unsupported_scope".to_string(),
         scope_id: "123".to_string(),
         scope_resource: None,
@@ -189,6 +194,7 @@ fn rekey_options_invalid_scope_kind_rejected_by_validator() {
 #[test]
 fn rekey_options_blank_holder_id_rejected_by_validator() {
     let options = RekeyOptions {
+        action: Default::default(),
         scope_kind: "service".to_string(),
         scope_id: "global".to_string(),
         scope_resource: None,
@@ -209,6 +215,7 @@ fn rekey_options_blank_holder_id_rejected_by_validator() {
 #[test]
 fn rekey_options_missing_target_fields_rejected_by_validator() {
     let options = RekeyOptions {
+        action: Default::default(),
         scope_kind: "service".to_string(),
         scope_id: "global".to_string(),
         scope_resource: None,
@@ -316,6 +323,7 @@ async fn inventory_fixture(omit_backup: bool, wrong_scope_fk: bool) -> (tokio_po
     .expect("create physical tables from the encrypted declarations");
 
     let options = RekeyOptions {
+        action: Default::default(),
         scope_kind: "ref".into(),
         scope_id: "42".into(),
         scope_resource: Some("Team".into()),

@@ -61,6 +61,11 @@ impl RekeyTarget {
         self
     }
 
+    /// The same column inventoried for another scope of the same kind (one reference scope per referenced row).
+    pub fn for_scope(&self, scope: Scope) -> Self {
+        Self { scope, ..self.clone() }
+    }
+
     pub fn ref_column(&self) -> Option<&str> {
         self.ref_column.as_deref()
     }
@@ -564,12 +569,13 @@ pub async fn rekey_scope(
 ) -> Result<Vec<RekeyReport>, StoreError> {
     let tx = db.transaction().await?;
     let readable_deks = store.list_readable_in(&tx, scope).await?;
-    let active_dek = store.active_for_write_in(&tx, scope).await?;
-    tx.rollback().await?;
-
+    // A scope with no older generation has nothing to sweep, whether or not it has been written to yet.
     if readable_deks.is_empty() {
+        tx.rollback().await?;
         return Ok(vec![]);
     }
+    let active_dek = store.active_for_write_in(&tx, scope).await?;
+    tx.rollback().await?;
 
     let mut reports = Vec::new();
     for old_dek in readable_deks {
