@@ -1711,7 +1711,7 @@ fn webhook_sender(config: &OutboundWebhookConfig) -> Result<aip_execution::integ
         if !valid_env_name(name) {
             return Err(fail("previous_signing_secret_envs는 대문자·숫자·'_'로 된 환경 변수 이름이어야 함"));
         }
-        let old = std::env::var(name).map_err(|_| fail("previous_signing_secret_envs가 가리키는 환경 변수가 없음(변수 이름은 출력하지 않음)"))?;
+        let old = secrets::var(name).map_err(|_| fail("previous_signing_secret_envs가 가리키는 환경 변수가 없음(변수 이름은 출력하지 않음)"))?;
         previous_secrets.push(decode(old)?);
     }
     Ok(aip_execution::integrations::WebhookSenderConfig {
