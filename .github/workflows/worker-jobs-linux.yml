@@ -271,6 +271,7 @@ jobs:
           cargo test -p aip-cli --features mysql --test mysql_managed_jobs --locked
           -- --ignored --nocapture --test-threads=1
       - name: Verify MySQL managed workflows (store contract, then fan-out, signals, cancel and restart with real Node and Python workers)
+        if: ${{ !cancelled() }}
         run: |
           cargo test -p aip-migrate --features mysql --test mysql_workflows --test mysql_jobs --locked -- --ignored --test-threads=1
           cargo test -p aip-cli --features mysql --test mysql_workflow_e2e --locked -- --ignored --nocapture --test-threads=1
