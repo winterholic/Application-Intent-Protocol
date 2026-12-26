@@ -52,6 +52,7 @@ def _protocol_major(value: Any) -> Optional[int]:
 
 
 _FINGERPRINT = re.compile(r"^[a-f0-9]{64}$")
+_WIRE_ERROR_CODE = re.compile(r"WIRE\.[A-Z][A-Z0-9_]*")
 _ACTOR_ID = re.compile(r"^(0|[1-9][0-9]*|-[1-9][0-9]*|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$")
 # A write whose commit could not be confirmed is resent with the same key and body.
 # A corrupted encrypted receipt can represent an already committed request.
@@ -1053,6 +1054,10 @@ class Client:
             if not isinstance(response, dict) or (response.get("ok") is not True and (response.get("ok") is not False or not isinstance(code, str))):
                 continue
             if "code" in response and not isinstance(code, str):
+                continue
+            # A malformed failure is not a definitive outcome. Accept future
+            # WIRE codes by syntax rather than requiring a closed registry.
+            if response.get("ok") is False and _WIRE_ERROR_CODE.fullmatch(code) is None:
                 continue
             # A pending key may have committed in an earlier apply() invocation, not just this retry loop.
             if code in _UNSETTLED or ((previous is not None or attempt > 0) and code in _NOT_EXECUTED):
