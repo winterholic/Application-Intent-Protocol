@@ -213,7 +213,7 @@ const elapsedS = () => (Date.now() - startedAt) / 1000;
 const kinds = ["read", "bob_read", "write", "bundle", "enqueue", "events_read"];
 const stats = {
   total: 0, tolerated: 0, windowAttempts: 0, windowFailures: 0, logicalTotal: 0, logicalFailuresOutside: 0, isolationViolations: 0,
-  byKind: Object.fromEntries(kinds.map((k) => [k, { logical: 0, failed: 0, steady: [], steadyAt: [], all: [] }])),
+  byKind: Object.fromEntries(kinds.map((k) => [k, { logical: 0, failed: 0, steady: [], steadyAt: [] }])),
   codes: new Map(), unexpected: new Map(),
 };
 let interval = { kinds: {}, codes: {} };
@@ -229,7 +229,6 @@ function record(kind, code, a0, a1, body, depName) {
   const key = `${cls}|${code}`;
   stats.codes.set(key, (stats.codes.get(key) ?? 0) + 1);
   const k = stats.byKind[kind];
-  k.all.push(ms);
   if (code === "ok" && !inWindow) { k.steady.push(ms); k.steadyAt.push((a0 - startedAt) / 1000); }
   if (cls === "unexpected") {
     const id = `${kind}@${depName}|${code}`;
@@ -502,7 +501,7 @@ async function main() {
   // Two deployments on the one database server: `N` (Node workers, two instances, B is restarted by the faults) and `P` (Python workers,
   // one instance). A deployment has one worker language: the implementation digest binds the language, so a job accepted by an instance
   // of another language ends WIRE.IMPLEMENTATION_CHANGED by design.
-  deployments.push({ name: "N", language: "node", backend: makeBackend("n"), instances: [], eventsCursor: "0" }, { name: "P", language: "python", backend: makeBackend("p"), instances: [], eventsCursor: "0" });
+  deployments.push({ name: "N", language: "node", backend: makeBackend("n"), instances: [], eventsCursor: "0", eventTags: new Map(), eventsSeen: 0, eventsExpired: 0 }, { name: "P", language: "python", backend: makeBackend("p"), instances: [], eventsCursor: "0", eventTags: new Map(), eventsSeen: 0, eventsExpired: 0 });
   let toxiCreated = false;
   const stopSignals = [];
   let verdict;
@@ -533,6 +532,7 @@ async function main() {
     const apiLanes = Array.from({ length: profile.apiLanes }, (_, i) => apiLane(i));
     const generators = [jobLane(), faultLoop(db, proxy)];
     const settling = settler();
+    const tailers = deployments.map((d) => eventTailer(d));
     const burster = (async () => { while (running) { await sleep(profile.burstEveryS * 1000); if (running) await burst(); } })();
     const sampler = (async () => {
       let next = loadStart + profile.sampleS * 1000;
@@ -547,6 +547,8 @@ async function main() {
     const drainDeadline = Date.now() + profile.drainS * 1000;
     while ([...jobs.values()].some((j) => j.acked && !TERMINAL.has(j.state)) && Date.now() < drainDeadline) await sleep(1000);
     await Promise.race([settling, sleep(15_000)]);
+    tailing = false;
+    await Promise.all(tailers);
     await sleep(selfTest ? 20_000 : 75_000);
     await sample(db);
 
@@ -615,7 +617,7 @@ async function journalCheck() {
   const j = {
     keysWithoutRow: { acked: 0, unknown: 0 }, keysWithDuplicateRows: 0, unsettled: 0, states: {}, failedTolerated: 0, failedUnexpected: 0, failedExamples: [],
     stampJobsSucceeded: 0, stampDuplicates: 0, stampMissing: 0, eventDuplicates: 0, eventMissing: 0, bundleDuplicates: 0, bundleMissingAcked: 0, bundlesAcked: 0,
-    bundlesUnknown: 0, orphanStampTags: 0, effectStates: {}, effectsUnresolved: 0, eventsRead: 0, jobRowsForeign: 0, attemptsHistogram: {},
+    bundlesUnknown: 0, orphanStampTags: 0, effectStates: {}, effectsUnresolved: 0, eventsRead: 0, eventsExpired: 0, jobRowsForeign: 0, attemptsHistogram: {},
   };
   for (const dep of deployments) {
     const backend = dep.backend;
@@ -623,9 +625,10 @@ async function journalCheck() {
     const byKey = new Map();
     for (const row of rows) byKey.set(row.key, [...(byKey.get(row.key) ?? []), row]);
     const tags = await backend.stampTags();
-    const events = await readAllEvents(dep);
+    const events = { tags: dep.eventTags, total: dep.eventsSeen };
     for (const [state, n] of Object.entries(await backend.effectStates())) j.effectStates[state] = (j.effectStates[state] ?? 0) + n;
     j.eventsRead += events.total;
+    j.eventsExpired += dep.eventsExpired;
     const mine = [...jobs.values()].filter((job) => job.dep === dep);
     for (const job of mine) {
       const found = byKey.get(job.key) ?? [];
@@ -668,21 +671,27 @@ async function journalCheck() {
   return j;
 }
 
-/** Every event of a deployment's stream through the product route (`/events/read`), counted by the tag in its payload. */
-async function readAllEvents(dep) {
-  const tags = new Map();
-  let after = "0", total = 0;
-  for (let page = 0; page < 5000; page += 1) {
-    const instance = dep.instances.find((i) => i.up) ?? dep.instances[0];
-    const reply = await http(instance, "/events/read", { stream: "notifications", after, limit: 100 });
-    if (reply.code !== "ok") throw new Error(`events read failed during the journal check: ${JSON.stringify(reply.body).slice(0, 200)}`);
-    const events = reply.body.events ?? [];
-    for (const event of events) { const tag = event.payload?.tag ?? event.data?.tag; if (tag) tags.set(tag, (tags.get(tag) ?? 0) + 1); total += 1; }
-    const next = String(reply.body.next ?? reply.body.cursor ?? after);
-    if (!events.length || next === after) break;
-    after = next;
-  }
-  return { tags, total };
+/**
+ * Follows a deployment's event stream through the product route (`/events/read`) for the whole run and counts events by the tag in their
+ * payload. The service keeps only the latest 1,000 events per stream, so the exactly-once check cannot wait for the end of a multi-hour run.
+ */
+let tailing = true;
+async function eventTailer(dep) {
+  let after = "0";
+  const drain = async () => {
+    for (let page = 0; page < 1000; page += 1) {
+      const instance = dep.instances.find((i) => i.up) ?? dep.instances[0];
+      const reply = await http(instance, "/events/read", { stream: "notifications", after, limit: 100 });
+      if (reply.code !== "ok") { if (reply.code === "WIRE.CURSOR_EXPIRED") { dep.eventsExpired += 1; after = "0"; } return false; }
+      const events = reply.body.events ?? [];
+      for (const event of events) { const tag = event.payload?.tag; if (tag) dep.eventTags.set(tag, (dep.eventTags.get(tag) ?? 0) + 1); dep.eventsSeen += 1; }
+      if (!events.length) return true;
+      after = String(reply.body.cursor ?? after);
+    }
+    return true;
+  };
+  while (tailing) { await drain().catch(() => false); await sleep(1500); }
+  for (let i = 0; i < 20; i += 1) { if (await drain().catch(() => false)) return; await sleep(1000); }
 }
 
 main().catch((error) => { log("SOAK HARNESS ERROR", error.stack ?? error); process.exitCode = 2; });

@@ -36,7 +36,7 @@ function passingRun() {
     journal: {
       keysWithoutRow: { acked: 0, unknown: 0 }, keysWithDuplicateRows: 0, unsettled: 0, states: { SUCCEEDED: 19_990, FAILED: 10 }, failedTolerated: 10, failedUnexpected: 0,
       failedExamples: [], stampJobsSucceeded: 8000, stampDuplicates: 0, stampMissing: 0, eventDuplicates: 0, eventMissing: 0, bundleDuplicates: 0, bundleMissingAcked: 0,
-      bundlesAcked: 30_000, bundlesUnknown: 0, orphanStampTags: 0, effectStates: { SUCCEEDED: 16_000 }, effectsUnresolved: 0,
+      bundlesAcked: 30_000, bundlesUnknown: 0, orphanStampTags: 0, effectStates: { SUCCEEDED: 16_000 }, effectsUnresolved: 0, eventsExpired: 0, eventsRead: 8000,
     },
     leaks: {
       workersAtQuiesce: { A: 0, B: 0, C: 0 }, fdsIdleBaseline: { A: 14, B: 14, C: 14 }, fdsAtQuiesce: { A: 18, B: 17, C: 18 }, dbConnectionsAtQuiesce: 6,
@@ -85,9 +85,10 @@ test("a duplicated effect, a missing event and an unsettled job fail the journal
   run.journal.stampDuplicates = 1;
   run.journal.eventMissing = 1;
   run.journal.unsettled = 2;
+  run.journal.eventsExpired = 1;
   run.journal.keysWithDuplicateRows = 1;
   run.journal.bundleMissingAcked = 3;
-  assert.deepEqual(failing(run).sort(), ["every_job_has_exactly_one_row", "every_job_settled", "job_effects_exactly_once", "job_events_exactly_once", "keyed_writes_exactly_once"]);
+  assert.deepEqual(failing(run).sort(), ["event_stream_followed_without_gaps", "every_job_has_exactly_one_row", "every_job_settled", "job_effects_exactly_once", "job_events_exactly_once", "keyed_writes_exactly_once"]);
 });
 
 test("a latency regression and a slow drift fail, a drift below the bound passes", () => {

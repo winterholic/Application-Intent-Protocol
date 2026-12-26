@@ -110,8 +110,8 @@ export class MysqlBackend {
     this.runtimeEnv = { AIP_SOAK_RUNTIME_URL: `mysql://${this.user}:${this.password}@${proxyHostPort}/${this.source}?pool_max=${poolMax}` };
   }
 
-  async exec(statement, { force = false } = {}) {
-    const args = ["--protocol=TCP", `-h${this.admin.host}`, `-P${this.admin.port}`, `-u${this.admin.user}`, "-N", "-B", ...(force ? ["--force"] : []), "-e", statement];
+  async exec(statement) {
+    const args = ["--protocol=TCP", `-h${this.admin.host}`, `-P${this.admin.port}`, `-u${this.admin.user}`, "-N", "-B", "-e", statement];
     const out = await cli("mysql", args, { env: { MYSQL_PWD: this.admin.password } });
     return out === "" ? [] : out.split("\n").map((line) => line.split(TAB));
   }
@@ -155,8 +155,9 @@ export class MysqlBackend {
 
   async terminateConnections() {
     const ids = (await this.exec(`SELECT id FROM information_schema.PROCESSLIST WHERE USER = '${this.user}'`)).map((r) => r[0]);
-    if (ids.length) await this.exec(ids.map((id) => `KILL CONNECTION ${id}`).join("; "), { force: true });
-    return ids.length;
+    // One statement per connection: the service closes idle connections on its own, so a thread can be gone by the time it is killed.
+    const killed = await Promise.all(ids.map((id) => this.exec(`KILL CONNECTION ${id}`).then(() => 1, () => 0)));
+    return killed.reduce((a, n) => a + n, 0);
   }
   async connectionCount() { return Number((await this.exec(`SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER = '${this.user}'`))[0][0]); }
   async queueCounts() {
