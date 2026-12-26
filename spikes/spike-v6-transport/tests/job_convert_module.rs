@@ -246,7 +246,11 @@ async fn reusable_convert_module_converts_real_files_in_both_languages_and_conta
         let (run, status) = convert("a1", "pdftext", json!({"fileId":pdf,"maxPages":50}), format!("pdftext-{label}")).await;
         assert_eq!(status["run"]["state"], "SUCCEEDED", "{label}: {status}");
         let output = env.output(addr, "a1", &run).await;
-        assert_eq!((output["pages"].as_i64(), output["extractedPages"].as_i64(), output["truncated"].as_bool()), (Some(2), Some(2), Some(false)), "{label}: {output}");
+        assert_eq!(
+            (output["pages"].as_i64(), output["extractedPages"].as_i64(), output["truncated"].as_bool()),
+            (Some(2), Some(2), Some(false)),
+            "{label}: {output}"
+        );
         let stored = post(addr, "a1", "/files/get", &env.fp, json!({"id":output["fileId"]})).await;
         assert_eq!(stored["file"]["mediaType"], "text/plain", "{label}");
         assert_eq!(
