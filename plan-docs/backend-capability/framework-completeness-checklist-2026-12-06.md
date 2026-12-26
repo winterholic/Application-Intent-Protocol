@@ -110,7 +110,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [ ] **EXEC-03 [P1] 확장 접근 능력 [IN_PROGRESS]** — ctx.data.read/aggregate/create/apply 및 각 adapter 차이, pagination/stream 필요성. **수용:** 공개와 internal grant 및 actor 정책 보존, 트랜잭션 중 실패 rollback.
 - [x] **EXEC-04 [P1] 중간 결과 조합 [DONE]** — bundle/compose의 typed refs와 조건부 단계 결과 전달 확대. **수용:** 선행 결과 타입/소유권·미실행/rollback·멱등성 검사.
 - [x] **EXEC-05 [P1] 조건 분기·반복 [DONE]** — 자주 반복되는 조건/ bounded iteration을 L2/L3로 처리할지 비교. **수용:** 정원/승인/재고 사례에서 코드 감소, 비용 상한 및 무한 실행 방지.
-- [ ] **EXEC-06 [P1] 업무 규칙 재사용 [IN_PROGRESS]** — predicate/check/invariant/state machine의 재사용성과 cross-resource rule 검토. **수용:** 같은 규칙을 읽기/쓰기/job 경로에 복붙하지 않고 검증.
+- [x] **EXEC-06 [P1] 업무 규칙 재사용 [DONE]** — predicate/check/invariant/state machine의 재사용성과 cross-resource rule 검토. **수용:** 같은 규칙을 읽기/쓰기/job 경로에 복붙하지 않고 검증.
 - [x] **EXEC-07 [P2] 트랜잭션 세부 제어 [DONE]** — savepoint/전파/격리 수준 필요성과 단일 원자성 원칙 비교. **수용:** 동시성 및 부분 실패 oracle; 위험한 임의 tx 접근 금지.
 - [ ] **EXEC-08 [P1] 업무 오류 계약 [IN_PROGRESS]** — ctx.reject가 read/write/job에서 일관되게 동작하는 범위 확인 및 개선. **수용:** 업무 거절/worker 오류/인프라 오류 구분, 내부 정보 비노출.
 - [ ] **EXEC-09 [P2] 재사용 확장 모듈 [IN_PROGRESS]** — 버전 고정·의존성·허용 capability·패키지 무결성. **수용:** 두 앱에서 같은 모듈 재사용, 권한 확대·dependency 오류 검출.
@@ -120,7 +120,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 
 ### JOB. 비동기·Workflow·이벤트 (12개)
 
-- [ ] **JOB-01 [P0] 중첩 Job 복구 [IN_PROGRESS]** — RUN-10/11 최신 journal/retryable marker 및 lease 작업 재사용. **수용:** fresh launch 실패, pending 재개, key mismatch, COMMIT ACK 유실 실DB 회귀.
+- [x] **JOB-01 [P0] 중첩 Job 복구 [DONE]** — RUN-10/11 최신 journal/retryable marker 및 lease 작업 재사용. **수용:** fresh launch 실패, pending 재개, key mismatch, COMMIT ACK 유실 실DB 회귀.
 - [x] **JOB-02 [P1] Job DAG 의존성 [DONE]** — 순차/분기/조인 및 cycle 검출, typed 결과 전달. **수용:** 의존 실패/취소/재시작/중복 enqueue 테스트.
 - [x] **JOB-03 [P1] Fan-out/Fan-in [DONE]** — bounded parallel execution 및 부분 실패 정책. **수용:** 동시성 한도·결과 순서/취소·중복 실행 방지.
 - [ ] **JOB-04 [P1] 장기 지속 Workflow [IN_PROGRESS]** — worker를 유지하지 않는 단계별 durable 상태, sleep/wait/signal. **수용:** 수일 승인/결제 모사, 재배포/재시작 후 재개; 기존 1h job 경계 보존.
@@ -1719,4 +1719,8 @@ Original fixed business-unit denominator, same scenario conventional framework c
 
 [Independent executed trace/metrics evidence](ops07-managed-trace-acceptance-2026-12-26-dot.md): actual exact PostgreSQL managed worker OTLP 11/11 and MySQL native trace 1/1 on hosted fixture, owned mock collector and real store/worker effects, independent exact current original metrics module 11/11 including saturation/overflow, fixed labels and counters. Earlier actual local collector and HTTP/log/metric canary coverage distinct. Existing literal representative observability acceptance met; no production collector/SLA, full-current hosted run or release claim.
 
-**77/126 DONE (61.11%), 45 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+### 2026-12-26 JOB-01 / EXEC-06 representative managed recovery and rule reuse acceptance (DONE)
+
+[Independent executed worker evidence](job01-exec06-managed-acceptance-2026-12-26-dot.md): hosted real PostgreSQL nested recovery 7/7, MySQL managed jobs 10/10, named rule shared paths 1/1 each on actual Node/Python worker fixtures; raw exact two prior CI executions successful. Existing literal representative criteria observed. Current fixture pins unchanged, optional privacy/delegation/runtime additions and current full CI remain separate; MySQL conservative ambiguous-launch failure not strict retry parity and synchronous operation explicitly unsupported. No production/owner policy/release change.
+
+**79/126 DONE (62.70%), 43 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
