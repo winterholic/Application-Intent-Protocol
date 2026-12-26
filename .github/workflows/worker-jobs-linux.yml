@@ -170,9 +170,11 @@ jobs:
           cargo test -p aip-execution --locked --lib file_scan::
           cargo test -p aip-service --locked --lib file_scan_config
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test file_scan -- --ignored --nocapture
-      - name: RT-06 convert module (unit refusals, Node/Python byte parity, live conversion with hostile inputs)
+      - name: RT-06 convert module (JPEG, GIF, WebP and PDF against libjpeg, libwebp and constructed references, Node/Python pixel parity, live conversion with hostile inputs)
         if: ${{ !cancelled() }}
         run: |
+          sudo apt-get install -y libjpeg-turbo-progs webp
+          python3 product/modules/tests/fixtures/convert/check_references.py
           node --test product/modules/tests/convert.test.mjs
           python3 -m unittest product/modules/tests/test_convert.py
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test job_convert_module

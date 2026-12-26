@@ -2,7 +2,7 @@
 actor principal
 operation job thumbnail {
   input { fileId: Text(1..64); maxSide: Int(1..1024) }
-  output { fileId: Text; width: Int; height: Int; sourceWidth: Int; sourceHeight: Int; bytes: Int }
+  output { fileId: Text; width: Int; height: Int; sourceWidth: Int; sourceHeight: Int; sourceFormat: Text; bytes: Int }
   allow actor != null
   access files.uploads, files.thumbnails
   effect managed
@@ -26,6 +26,24 @@ operation job summarize {
   effect managed
   deadline 10s
   implementation "app.summarize"
+}
+operation job pdfinfo {
+  input { fileId: Text(1..64) }
+  output { pages: Int }
+  allow actor != null
+  access files.uploads
+  effect managed
+  deadline 10s
+  implementation "app.pdfinfo"
+}
+operation job pdftext {
+  input { fileId: Text(1..64); maxPages: Int(1..5000) }
+  output { fileId: Text; pages: Int; extractedPages: Int; chars: Int; bytes: Int; truncated: Bool; unreadableStreams: Int }
+  allow actor != null
+  access files.uploads, files.documents
+  effect managed
+  deadline 20s
+  implementation "app.pdftext"
 }
 operation job spin {
   input { fileId: Text(1..64) }

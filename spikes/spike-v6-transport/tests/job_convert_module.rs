@@ -47,6 +47,35 @@ elif kind == "huge":
 sys.stdout.write(base64.b64encode(out).decode())
 "#;
 
+/// Decodes any 8-bit RGB/RGBA PNG written by the module (filters None, Sub, Up) and prints dimensions and the RGBA sha256.
+const RGBA: &str = r#"
+import hashlib, struct, sys, zlib
+raw = open(sys.argv[1], "rb").read()
+assert raw[:8] == b"\x89PNG\r\n\x1a\n"
+off, header, idat = 8, None, b""
+while off < len(raw):
+    n = struct.unpack(">I", raw[off:off+4])[0]; kind = raw[off+4:off+8]; data = raw[off+8:off+8+n]
+    assert struct.unpack(">I", raw[off+8+n:off+12+n])[0] == zlib.crc32(kind + data) & 0xffffffff, "bad crc"
+    if kind == b"IHDR": header = struct.unpack(">IIBBBBB", data)
+    if kind == b"IDAT": idat += data
+    off += 12 + n
+w, h, depth, color = header[:4]
+assert depth == 8 and color in (2, 6), header
+ch = 4 if color == 6 else 3
+scan = zlib.decompress(idat); stride = w * ch + 1
+assert len(scan) == stride * h
+rows = []
+for y in range(h):
+    f, line = scan[y*stride], bytearray(scan[y*stride+1:(y+1)*stride])
+    assert f <= 2, f
+    for i in range(ch * w):
+        left = line[i-ch] if i >= ch else 0; up = rows[y-1][i] if y else 0
+        line[i] = (line[i] + [0, left, up][f]) & 255
+    rows.append(bytes(line))
+rgba = b"".join(bytes(r[x*ch:x*ch+3]) + (bytes([r[x*ch+3]]) if ch == 4 else b"\xff") for r in rows for x in range(w))
+print(w, h, hashlib.sha256(rgba).hexdigest())
+"#;
+
 /// Independent decoder: the thumbnail must be 16x8 and its four quadrants must be the source quadrant colours.
 const ORACLE: &str = r#"
 import hashlib, struct, sys, zlib
@@ -62,17 +91,29 @@ while off < len(raw):
 w, h = header[0], header[1]
 assert (w, h, header[2], header[3]) == (16, 8, 8, 2), header
 scan = zlib.decompress(idat); stride = w * 3 + 1
+assert len(scan) == stride * h
+rows = []
+for y in range(h):
+    f, line = scan[y*stride], bytearray(scan[y*stride+1:(y+1)*stride])
+    assert f <= 2, f
+    for i in range(3 * w):
+        left = line[i-3] if i >= 3 else 0; up = rows[y-1][i] if y else 0
+        line[i] = (line[i] + [0, left, up][f]) & 255
+    rows.append(bytes(line))
 def px(x, y):
-    row = scan[y*stride:(y+1)*stride]; assert row[0] == 0
-    return tuple(row[1+3*x:4+3*x])
+    return tuple(rows[y][3*x:3*x+3])
 assert px(1, 1) == (255, 0, 0) and px(14, 1) == (0, 255, 0) and px(1, 6) == (0, 0, 255) and px(14, 6) == (0, 0, 0)
-print("ok", hashlib.sha256(scan).hexdigest())
+print("ok", hashlib.sha256(b"".join(rows)).hexdigest())
 "#;
 
 fn fixture(kind: &str) -> Vec<u8> {
     let out = Command::new("python3").args(["-I", "-c", MAKER, kind]).output().expect("python3");
     assert!(out.status.success(), "{kind}: {}", String::from_utf8_lossy(&out.stderr));
     B64.decode(out.stdout).unwrap()
+}
+
+fn format_fixture(name: &str) -> Vec<u8> {
+    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../product/modules/tests/fixtures/convert").join(name)).unwrap()
 }
 
 fn child_dirs(root: &Path) -> BTreeSet<String> {
@@ -86,6 +127,10 @@ fn policy() -> aip_execution::file_policy::FilePolicy {
         "bucket": "uploads",
         "types": [
             {"media_type": "image/png", "extensions": ["png"]},
+            {"media_type": "image/jpeg", "extensions": ["jpg", "jpeg"]},
+            {"media_type": "image/gif", "extensions": ["gif"]},
+            {"media_type": "image/webp", "extensions": ["webp"]},
+            {"media_type": "application/pdf", "extensions": ["pdf"]},
             {"media_type": "text/csv", "extensions": ["csv"]},
             {"media_type": "text/plain", "extensions": ["txt"]},
         ],
@@ -104,6 +149,7 @@ async fn reusable_convert_module_converts_real_files_in_both_languages_and_conta
     let (photo, bomb, huge) = (fixture("photo"), fixture("bomb"), fixture("huge"));
     assert!(bomb.len() < 700 * 1024, "the bomb must fit the managed file limit to reach the converter: {}", bomb.len());
     let mut pixel_digests: Vec<String> = vec![];
+    let mut format_digests: Vec<(&str, String)> = vec![];
 
     for lang in [WorkerLang::Node, WorkerLang::Python] {
         let label = format!("{lang:?}").to_lowercase();
@@ -157,6 +203,7 @@ async fn reusable_convert_module_converts_real_files_in_both_languages_and_conta
             (Some(16), Some(8), Some(64)),
             "{label}: {output}"
         );
+        assert_eq!(output["sourceFormat"], "png", "{label}: {output}");
         let stored = post(addr, "a1", "/files/get", &env.fp, json!({"id":output["fileId"]})).await;
         let thumb = B64.decode(stored["base64"].as_str().unwrap()).unwrap();
         assert_eq!((stored["file"]["mediaType"].as_str(), thumb.len() as i64), (Some("image/png"), output["bytes"].as_i64().unwrap()), "{label}");
@@ -165,6 +212,62 @@ async fn reusable_convert_module_converts_real_files_in_both_languages_and_conta
         let verdict = Command::new("python3").args(["-I", "-c", ORACLE]).arg(&path).output().expect("python3");
         assert!(verdict.status.success(), "{label}: the independent decoder rejected the thumbnail: {}", String::from_utf8_lossy(&verdict.stderr));
         pixel_digests.push(String::from_utf8_lossy(&verdict.stdout).trim().to_owned());
+        // JPEG, GIF and lossless WebP inputs (libjpeg / libwebp / LZW-encoder fixtures): the thumbnail is a PNG that decodes to the same
+        // pixels from both languages, and the source format is reported.
+        for (name, media, format) in [
+            ("jpeg-64-prog420.jpg", "image/jpeg", "jpeg"),
+            ("gif-transparent-offset.gif", "image/gif", "gif"),
+            ("webp-37-alpha.webp", "image/webp", "webp"),
+        ] {
+            let id = upload("a1", name, media, &format_fixture(name)).await;
+            let (run, status) = convert("a1", "thumbnail", json!({"fileId":id,"maxSide":12}), format!("{name}-ok-{label}")).await;
+            assert_eq!(status["run"]["state"], "SUCCEEDED", "{label} {name}: {status}");
+            let output = env.output(addr, "a1", &run).await;
+            assert_eq!(output["sourceFormat"], format, "{label} {name}: {output}");
+            let stored = post(addr, "a1", "/files/get", &env.fp, json!({"id":output["fileId"]})).await;
+            let path = root.0.join(format!("fmt-{name}-{label}.png"));
+            std::fs::write(&path, B64.decode(stored["base64"].as_str().unwrap()).unwrap()).unwrap();
+            let verdict = Command::new("python3").args(["-I", "-c", RGBA]).arg(&path).output().expect("python3");
+            assert!(verdict.status.success(), "{label} {name}: {}", String::from_utf8_lossy(&verdict.stderr));
+            format_digests.push((name, String::from_utf8_lossy(&verdict.stdout).trim().to_owned()));
+        }
+        // Lossy WebP is the honest residual: a stable refusal, nothing written.
+        let lossy = upload("a1", "lossy.webp", "image/webp", &format_fixture("webp-lossy.webp")).await;
+        let outputs_before = count("thumbnails").await;
+        let (_, refused) = convert("a1", "thumbnail", json!({"fileId":lossy,"maxSide":12}), format!("lossy-{label}")).await;
+        assert_eq!(refused["run"]["error"], "WIRE.EXTENSION_REJECTED", "{label}: {refused}");
+        assert_eq!(count("thumbnails").await, outputs_before, "{label}: a refused conversion published nothing");
+
+        // PDF: page count and text, bounded.
+        let pdf = upload("a1", "text.pdf", "application/pdf", &format_fixture("pdf-text.pdf")).await;
+        let (run, status) = convert("a1", "pdfinfo", json!({"fileId":pdf}), format!("pdfinfo-{label}")).await;
+        assert_eq!(status["run"]["state"], "SUCCEEDED", "{label}: {status}");
+        assert_eq!(env.output(addr, "a1", &run).await, json!({"pages":2}), "{label}");
+        let (run, status) = convert("a1", "pdftext", json!({"fileId":pdf,"maxPages":50}), format!("pdftext-{label}")).await;
+        assert_eq!(status["run"]["state"], "SUCCEEDED", "{label}: {status}");
+        let output = env.output(addr, "a1", &run).await;
+        assert_eq!((output["pages"].as_i64(), output["extractedPages"].as_i64(), output["truncated"].as_bool()), (Some(2), Some(2), Some(false)), "{label}: {output}");
+        let stored = post(addr, "a1", "/files/get", &env.fp, json!({"id":output["fileId"]})).await;
+        assert_eq!(stored["file"]["mediaType"], "text/plain", "{label}");
+        assert_eq!(
+            String::from_utf8(B64.decode(stored["base64"].as_str().unwrap()).unwrap()).unwrap(),
+            "Hello PDF world\nSecond line with (parens) and caf\u{e9}\n\nWorld spaced\nnext",
+            "{label}"
+        );
+        let (_, limited) = convert("a1", "pdftext", json!({"fileId":pdf,"maxPages":1}), format!("pdftext1-{label}")).await;
+        assert_eq!(limited["run"]["state"], "SUCCEEDED", "{label}: {limited}");
+        for (name, bytes) in [("bomb.pdf", format_fixture("pdf-bomb.pdf")), ("encrypted.pdf", format_fixture("pdf-encrypted.pdf"))] {
+            let id = upload("a1", name, "application/pdf", &bytes).await;
+            let before = count("documents").await;
+            let (_, status) = convert("a1", "pdftext", json!({"fileId":id,"maxPages":50}), format!("{name}-{label}")).await;
+            assert_eq!(
+                (status["run"]["state"].as_str(), status["run"]["error"].as_str()),
+                (Some("FAILED"), Some("WIRE.EXTENSION_REJECTED")),
+                "{label} {name}: {status}"
+            );
+            assert_eq!(count("documents").await, before, "{label} {name}: a refused conversion published nothing");
+        }
+
         // Another principal reaches neither the input nor the output.
         assert_eq!(post(addr, "a2", "/files/get", &env.fp, json!({"id":output["fileId"]})).await["code"], "WIRE.NOT_FOUND", "{label}");
         let (_, stolen) = convert("a2", "thumbnail", json!({"fileId":image,"maxSide":16}), format!("steal-{label}")).await;
@@ -249,4 +352,8 @@ async fn reusable_convert_module_converts_real_files_in_both_languages_and_conta
     // pixels, which are specified exactly (integer box filter with round-half-up).
     assert_eq!(pixel_digests[0], pixel_digests[1], "the Node and Python modules must produce identical thumbnail pixels");
     assert!(pixel_digests[0].starts_with("ok "), "{pixel_digests:?}");
+    // Same for the new input formats: per fixture the Node and Python thumbnails decode to the same pixels.
+    assert_eq!(format_digests.len(), 6);
+    let (node, python) = format_digests.split_at(3);
+    assert_eq!(node, python, "the Node and Python modules must produce identical thumbnail pixels for JPEG, GIF and WebP");
 }

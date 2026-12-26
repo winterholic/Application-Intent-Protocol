@@ -5,7 +5,9 @@ The Node suite (convert.test.mjs) proves byte parity between the two modules; th
 
 import asyncio
 import base64
+import hashlib
 import importlib.util
+import json
 import os
 import struct
 import unittest
@@ -70,6 +72,32 @@ def png(w, h, pixel, color=2, channels=3, filters=(0, 1, 2, 3, 4), ihdr_override
     return SIG + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(bytes(scan))) + chunk(b"IEND", b"")
 
 
+def unfilter(raw):
+    """Independent decoder of the module's output (RGB or RGBA, filters None/Sub/Up)."""
+    off, idat, header = 8, b"", None
+    while off < len(raw):
+        n = struct.unpack(">I", raw[off:off + 4])[0]
+        kind, body = raw[off + 4:off + 8], raw[off + 8:off + 8 + n]
+        if kind == b"IHDR":
+            header = struct.unpack(">IIBB", body[:10])
+        if kind == b"IDAT":
+            idat += body
+        off += 12 + n
+    w, h, _, color = header
+    ch = 4 if color == 6 else 3
+    scan, stride, rows = zlib.decompress(idat), w * ch, []
+    assert len(scan) == (stride + 1) * h
+    for y in range(h):
+        f, line = scan[y * (stride + 1)], bytearray(scan[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        assert f <= 2, f
+        for i in range(stride):
+            left = line[i - ch] if i >= ch else 0
+            up = rows[y - 1][i] if y else 0
+            line[i] = (line[i] + [0, left, up][f]) & 255
+        rows.append(bytes(line))
+    return rows
+
+
 def run(coro):
     return asyncio.run(coro)
 
@@ -95,9 +123,10 @@ class ConvertModuleTest(unittest.TestCase):
         raw = base64.b64decode(file["base64"])
         idat = raw[raw.index(b"IDAT") + 4:raw.index(b"IEND") - 8]
         scan = zlib.decompress(idat)
-        self.assertEqual(scan[0], 0)
-        self.assertEqual(tuple(scan[1:4]), (255, 0, 0))
-        self.assertEqual(tuple(scan[10:13]), (0, 255, 0))
+        self.assertLessEqual(scan[0], 2)
+        rows = unfilter(raw)
+        self.assertEqual(tuple(rows[0][0:3]), (255, 0, 0))
+        self.assertEqual(tuple(rows[0][9:12]), (0, 255, 0))
 
     def test_hostile_images_are_refused_before_a_large_allocation(self):
         good = png(4, 4, lambda x, y: (1, 2, 3))
@@ -107,7 +136,7 @@ class ConvertModuleTest(unittest.TestCase):
         interlaced = png(4, 4, lambda x, y: (1, 2, 3), ihdr_override=struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 1))
         sixteen = SIG + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 16, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(26))) + chunk(b"IEND", b"")
         cases = [
-            (b"GIF89a" + b"." * 40, "NOT_A_PNG"), (huge, "IMAGE_TOO_LARGE"), (bomb, "CORRUPT_PNG"), (bad_crc, "CORRUPT_PNG"),
+            (b"not an image at all " * 3, "NOT_AN_IMAGE"), (b"GIF89a" + bytes([10, 0, 10, 0, 0, 0, 0, 0x3B]), "CORRUPT_GIF"), (huge, "IMAGE_TOO_LARGE"), (bomb, "CORRUPT_PNG"), (bad_crc, "CORRUPT_PNG"),
             (good[:-20], "CORRUPT_PNG"), (interlaced, "UNSUPPORTED_PNG"), (sixteen, "UNSUPPORTED_PNG"), (bytes(1024 * 1024 + 1), "INPUT_TOO_LARGE"),
         ]
         for data, code in cases:
@@ -135,6 +164,76 @@ class ConvertModuleTest(unittest.TestCase):
             aip_convert.create_converter(max_pixels=0)
         with self.assertRaises(ValueError):
             aip_convert.create_converter(max_pixel=10)
+
+
+FIXTURES = os.path.join(_here, "fixtures", "convert")
+EXPECTED = json.load(open(os.path.join(FIXTURES, "expected.json"), encoding="utf-8"))
+
+
+def fixture(name):
+    with open(os.path.join(FIXTURES, name), "rb") as handle:
+        return handle.read()
+
+
+class FormatsTest(unittest.TestCase):
+    """JPEG, GIF, lossless WebP and PDF against references the module did not produce (libjpeg, libwebp, the fixture writer)."""
+
+    def setUp(self):
+        self.convert = aip_convert.create_converter("uploads", "thumbs")
+
+    def refused(self, call, code):
+        with self.assertRaises(Rejected) as caught:
+            run(call)
+        self.assertEqual(caught.exception.app_code, code)
+
+    def test_every_image_fixture_decodes_to_the_reference_pixels(self):
+        count = 0
+        for name, want in EXPECTED.items():
+            if name.endswith(".pdf") or name == "webp-lossy.webp":
+                continue
+            width, height, rgba, alpha, kind = aip_convert.decode_image(fixture(name), Ctx({}))
+            self.assertEqual((width, height, alpha, kind), (want["width"], want["height"], want["alpha"], want["format"]), name)
+            self.assertEqual(hashlib.sha256(rgba).hexdigest(), want["rgbaSha256"], name)
+            count += 1
+        self.assertGreaterEqual(count, 24)
+
+    def test_thumbnail_reports_the_source_format_and_drops_metadata(self):
+        ctx = Ctx({"a": fixture("jpeg-37-exif.jpg")})
+        out = run(self.convert.thumbnail(ctx, "a", max_side=16))
+        self.assertEqual(out["sourceFormat"], "jpeg")
+        self.assertNotIn(b"secret-location", base64.b64decode(ctx.files.puts[0][2]["base64"]))
+
+    def test_lossy_webp_and_hostile_images_are_refused(self):
+        self.refused(self.convert.thumbnail(Ctx({"a": fixture("webp-lossy.webp")}), "a"), "UNSUPPORTED_WEBP")
+        jpeg = fixture("jpeg-37-420.jpg")
+        self.refused(self.convert.thumbnail(Ctx({"a": jpeg[:-40]}), "a"), "CORRUPT_JPEG")
+        gif = fixture("gif-basic.gif")
+        self.refused(self.convert.thumbnail(Ctx({"a": gif[:-30]}), "a"), "CORRUPT_GIF")
+        webp = fixture("webp-64-lossless.webp")
+        self.refused(self.convert.thumbnail(Ctx({"a": webp[:-100]}), "a"), "CORRUPT_WEBP")
+        self.refused(self.convert.thumbnail(Ctx({"a": fixture("jpeg-noise-640.jpg")}), "a", max_side=1024), "OUTPUT_TOO_LARGE")
+
+    def test_pdf_page_count_and_text(self):
+        for name, want in EXPECTED.items():
+            if not name.endswith(".pdf"):
+                continue
+            ctx = Ctx({"a": fixture(name)})
+            self.assertEqual(run(self.convert.pdf_info(ctx, "a")), {"pages": want["pages"]}, name)
+            out = run(self.convert.extract_pdf_text(ctx, "a"))
+            self.assertEqual(base64.b64decode(ctx.files.puts[0][2]["base64"]).decode("utf-8"), want["text"], name)
+            self.assertEqual((out["pages"], out["truncated"]), (want["pages"], False), name)
+            self.assertEqual(ctx.files.puts[0][:2], ("thumbs", "pdf-text-v1"), name)
+
+    def test_hostile_pdfs(self):
+        self.refused(self.convert.extract_pdf_text(Ctx({"a": fixture("pdf-bomb.pdf")}), "a"), "PDF_TOO_LARGE")
+        self.refused(self.convert.pdf_info(Ctx({"a": fixture("pdf-encrypted.pdf")}), "a"), "UNSUPPORTED_PDF")
+        self.refused(self.convert.pdf_info(Ctx({"a": fixture("pdf-truncated.pdf")}), "a"), "CORRUPT_PDF")
+        self.refused(self.convert.pdf_info(Ctx({"a": b"plain text, not a pdf at all......"}), "a"), "NOT_A_PDF")
+        self.refused(self.convert.extract_pdf_text(Ctx({"a": fixture("pdf-text.pdf")}), "a", max_pages=0), "BAD_OPTION")
+        self.assertEqual(run(self.convert.pdf_info(Ctx({"a": fixture("pdf-loop.pdf")}), "a")), {"pages": 1})
+        ctx = Ctx({"a": fixture("pdf-text.pdf")})
+        out = run(self.convert.extract_pdf_text(ctx, "a", max_pages=1))
+        self.assertEqual((out["extractedPages"], out["pages"], out["truncated"]), (1, 2, True))
 
 
 if __name__ == "__main__":

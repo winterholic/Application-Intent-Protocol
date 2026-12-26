@@ -22,6 +22,14 @@ async def summarize(input, ctx):
     return await _thumbnails.summarize_csv(ctx, input["fileId"], sum_column=1)
 
 
+async def pdfinfo(input, ctx):
+    return await _documents.pdf_info(ctx, input["fileId"])
+
+
+async def pdftext(input, ctx):
+    return await _documents.extract_pdf_text(ctx, input["fileId"], max_pages=input["maxPages"])
+
+
 async def spin(input, ctx):
     await ctx.files.get("uploads", input["fileId"])
     while True:
