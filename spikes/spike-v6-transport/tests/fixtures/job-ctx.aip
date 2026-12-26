@@ -1,0 +1,69 @@
+// One named rule, `working`, guards every execution path: row reads, a public transition, a standalone aggregate,
+// a synchronous operation and a durable job. Nothing below repeats the rule body.
+resource Member { fields { id: Id; suspended: Bool } }
+actor Member
+predicate working(m: Member) = not m.suspended
+access workingOnly(a: Member) = working(a)
+
+resource Ticket {
+  fields { id: Id; owner: Member; seq: Int(0..1000); title: Text(1..20); note: Text(1..20); closed: Bool }
+  rows read when working(actor) and owner = actor
+  expose read {
+    select id, seq, title, closed
+    filter seq.gte, seq.lte, closed.eq
+    sort seq, id
+    budget { rows 3; depth 1; deadline 2s; cost 1000; offset 100; cursor }
+  }
+  aggregate openSeq: Int {
+    source Ticket
+    sourceAccess workingOnly(actor)
+    where closed = false
+    callerFilter none
+    rowOutput none
+    release sum(seq)
+  }
+  expose aggregate openSeq
+  transition close { allow working(actor) and owner = actor; from closed = false; to closed = true }
+  expose apply close { target id; bulk maxRows 5 }
+}
+resource Secret {
+  fields { id: Id; owner: Member; body: Text(1..20) }
+  rows read when owner = actor
+  expose read { select id, body; sort id; budget { rows 10; depth 1; deadline 2s; cost 1000 } }
+}
+
+operation read measure {
+  input { text: Text(1..100) }
+  output { length: Int }
+  allow working(actor)
+  effect none
+  deadline 2s
+  implementation "ticket.measure"
+}
+operation job sweep {
+  input { upTo: Int(0..1000) }
+  output { offsetIds: Text; cursorIds: Text; total: Int?; closed: Int; hidden: Text; overBudget: Text }
+  allow working(actor)
+  access read.Ticket, Ticket.close
+  effect managed
+  deadline 10s
+  implementation "ticket.sweep"
+}
+operation job peek {
+  input { which: Text(1..20) }
+  output { caught: Text }
+  allow working(actor)
+  access read.Ticket
+  effect managed
+  deadline 10s
+  implementation "ticket.peek"
+}
+operation job unkeyed {
+  input { id: Ticket.Id }
+  output { caught: Text }
+  allow working(actor)
+  access Ticket.close
+  effect managed
+  deadline 10s
+  implementation "ticket.unkeyed"
+}
