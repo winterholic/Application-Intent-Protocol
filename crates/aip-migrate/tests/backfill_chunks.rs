@@ -72,6 +72,10 @@ async fn rows(db: &tokio_postgres::Client, schema: &str) -> Value {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn explicit_approval_and_identity_prevent_collision_and_unprivileged_progress_access() {
+    aip_test_support::validate_database_url(DB).expect("ACL fixture requires dedicated explicit test DB");
+    aip_test_support::validate_admin_url(DB).expect("ACL fixture requires loopback DB endpoint");
+    aip_test_support::validate_admin_url(ADMIN).expect("ACL fixture requires dedicated explicit admin DB");
+    assert_eq!(aip_test_support::endpoint(DB).unwrap(), aip_test_support::endpoint(ADMIN).unwrap());
     let mut fixture = Fixture::new();
     let schema = fixture.schema.clone();
     let facts = facts("Int?");
@@ -121,19 +125,35 @@ async fn explicit_approval_and_identity_prevent_collision_and_unprivileged_progr
     assert_eq!(chunk::plan(DB, &schema, &facts, &another).await.unwrap_err()["code"], "BACKFILL_PLAN_CONFLICT");
     let role = format!("{}_reader", schema);
     let admin = client(ADMIN).await;
-    admin.batch_execute(&format!("CREATE ROLE {role} LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB")).await.unwrap();
+    // PostgreSQL supplies a fresh synthetic credential for the restricted test role.
+    // UUID text is safe in a quoted SQL literal; never print or retain the credential.
+    let password: String = admin.query_one("SELECT pg_catalog.gen_random_uuid()::text", &[]).await.unwrap().get(0);
+    assert!(password.len() == 36 && password.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'));
+    admin.batch_execute(&format!("CREATE ROLE {role} LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB PASSWORD '{password}'")).await.unwrap();
     fixture.role = Some(role.clone());
     db.batch_execute(&format!(
         "GRANT USAGE ON SCHEMA {schema} TO {role}; GRANT SELECT ON ALL TABLES IN SCHEMA {schema} TO {role}; GRANT UPDATE ON {schema}.member TO {role}"
     ))
     .await
     .unwrap();
-    let nonowner = aip_test_support::database_url_for_user(DB, &role);
+    let nonowner = aip_test_support::database_url_for_user_with_password(DB, &role, &password);
+    let outsider = client(&nonowner).await;
+    let identity = outsider
+        .query_one(
+            "SELECT current_user::text, session_user::text, rolsuper, rolcreaterole, rolcreatedb FROM pg_roles WHERE rolname = current_user",
+            &[],
+        )
+        .await
+        .unwrap();
+    assert_eq!(identity.get::<_, String>(0), role);
+    assert_eq!(identity.get::<_, String>(1), role);
+    assert!(!identity.get::<_, bool>(2));
+    assert!(!identity.get::<_, bool>(3));
+    assert!(!identity.get::<_, bool>(4));
     assert_eq!(chunk::plan(&nonowner, &schema, &facts, &request()).await.unwrap_err()["code"], "BACKFILL_OWNER_REQUIRED");
     assert_eq!(chunk::status(&nonowner, &schema, &facts, ack, Some("first")).await.unwrap_err()["code"], "BACKFILL_OWNER_REQUIRED");
     assert_eq!(chunk::step(&nonowner, &schema, &facts, ack, "first", None).await.unwrap_err()["code"], "BACKFILL_OWNER_REQUIRED");
     assert_eq!(chunk::start(&nonowner, &schema, &facts, &request(), ack).await.unwrap_err()["code"], "BACKFILL_OWNER_REQUIRED");
-    let outsider = client(&nonowner).await;
     assert!(outsider.query_one(&format!("SELECT * FROM {sidecar}.jobs LIMIT 1"), &[]).await.is_err());
     assert!(outsider.batch_execute(&format!("INSERT INTO {sidecar}.jobs VALUES('forged','{{}}',0)")).await.is_err());
     assert!(outsider.batch_execute(&format!("UPDATE {sidecar}.jobs SET updated_rows=99")).await.is_err());
