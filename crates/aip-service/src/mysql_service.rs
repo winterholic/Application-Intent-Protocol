@@ -37,6 +37,11 @@ fn reject_unsupported_infrastructure(config: &Config) -> Result<(), Value> {
     if external_mapping(config)?.is_none() {
         return Err(error("EXTERNAL_MAPPING_REQUIRED", "MySQL adapter는 기존 업무 DB 채택만 지원하므로 external_mapping 설정이 필요함"));
     }
+    // Refused with its own documented code, before anything else is looked at: a `privacy` section on MySQL used to be dropped
+    // silently, which would leave an operator believing erase and consent were running.
+    if config.privacy.is_some() {
+        return Err(error("PRIVACY_UNSUPPORTED", "privacy(본인 확인·동의·export·erase)는 PostgreSQL 배포에서만 지원함"));
+    }
     let checks: [(&str, bool, &str); 6] = [
         ("objects", config.objects.is_some(), "객체 저장소 metadata가 PostgreSQL에 있음"),
         ("broker", config.broker.is_some(), "broker offset·outbox가 PostgreSQL에 있음"),

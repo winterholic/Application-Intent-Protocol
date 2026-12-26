@@ -131,6 +131,8 @@ jobs:
         run: >-
           cargo test -p aip-service --features mysql --test mysql_effects_cli --locked
           -- --ignored --nocapture --test-threads=1
+      - name: Verify a MySQL deployment refuses a privacy section at startup (PRIVACY_UNSUPPORTED)
+        run: cargo test -p aip-service --features mysql --test privacy_mysql_refusal --locked -- --nocapture
       - name: Verify MySQL HTTP job ownership and transactional effect replay
         run: >-
           cargo test -p aip-service --features mysql --lib --locked
