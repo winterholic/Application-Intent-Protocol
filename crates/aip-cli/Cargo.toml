@@ -29,6 +29,10 @@ name = "mysql_rollout_gates"
 required-features = ["mysql"]
 
 [[test]]
+name = "mysql_ops09_resilience"
+required-features = ["mysql"]
+
+[[test]]
 name = "mysql_job_ctx_capabilities"
 required-features = ["mysql"]
 
