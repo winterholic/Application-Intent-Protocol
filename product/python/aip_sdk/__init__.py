@@ -721,10 +721,10 @@ ReadWebSocketFactory = Callable[[str, str, float, int], ReadWebSocketAdapter]
 
 
 def _valid_stream_timeout(value: Any) -> bool:
-    # A synchronous streaming timeout must be finite and representable by
-    # the platform's timed I/O API. In particular, None disables timeouts.
+    # Every synchronous I/O timeout, including streaming, must be finite
+    # and representable by the platform. In particular, None disables timeouts.
     from threading import TIMEOUT_MAX
-    return type(value) in (int, float) and 0 < value <= TIMEOUT_MAX
+    return (type(value) is int or type(value) is float) and 0 < value <= TIMEOUT_MAX
 
 
 class Client:
@@ -738,6 +738,8 @@ class Client:
         self._session_generation = 0
         self._pinned = contract_fingerprint is not None
         self.contract_fingerprint = contract_fingerprint
+        if not _valid_stream_timeout(timeout):
+            raise AipError("WIRE.BAD_VALUE", "Invalid client timeout")
         self._timeout = timeout
         self._transport = transport or _urllib_transport
         self._principal: Any = ...
