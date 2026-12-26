@@ -552,28 +552,6 @@ impl Store {
 pub const JOB_STATE_QUEUED: &str = "QUEUED";
 const STATES: [&str; 6] = [JOB_STATE_QUEUED, "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED", "FAILED", "CANCELLED"];
 
-#[cfg(test)]
-mod state_tests {
-    use super::{Error, JOB_STATE_QUEUED, STATES};
-
-    #[test]
-    fn deterministic_output_failures_do_not_classify_database_errors_as_terminal() {
-        assert_eq!(Error::InvalidRun.output_failure_code(), Some("WIRE.OUTPUT_INVALID"));
-        assert_eq!(Error::PayloadTooLarge.output_failure_code(), Some("WIRE.OUTPUT_TOO_LARGE"));
-        assert_eq!(Error::Database("unavailable".into()).output_failure_code(), None);
-        assert_eq!(Error::InvalidSchema.output_failure_code(), None);
-        assert_eq!(Error::IdempotencyConflict.output_failure_code(), None);
-    }
-
-    /// The compiled state values are the public wire contract of `JobRun.state`; the generated Python and TypeScript types
-    /// (`spikes/spike-v5-sdk/tests/operations.rs`) are checked against this same list.
-    #[test]
-    fn stored_job_states_are_the_fixed_wire_values() {
-        assert_eq!(STATES, ["QUEUED", "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED", "FAILED", "CANCELLED"]);
-        assert_eq!(JOB_STATE_QUEUED, "QUEUED");
-    }
-}
-
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct RunSummary {
     pub id: String,
@@ -739,4 +717,26 @@ fn hex_digest(bytes: &[u8]) -> String {
 fn run_budget_ms(timeout_ms: i64, max_attempts: i32, initial_delay_ms: i64) -> i64 {
     let retry_budget = (1..max_attempts).map(|attempt| (1000_i64.saturating_mul(1_i64 << (attempt - 1).min(15))).min(30_000)).sum::<i64>();
     initial_delay_ms.saturating_add(timeout_ms.saturating_mul(i64::from(max_attempts))).saturating_add(retry_budget)
+}
+
+#[cfg(test)]
+mod state_tests {
+    use super::{Error, JOB_STATE_QUEUED, STATES};
+
+    #[test]
+    fn deterministic_output_failures_do_not_classify_database_errors_as_terminal() {
+        assert_eq!(Error::InvalidRun.output_failure_code(), Some("WIRE.OUTPUT_INVALID"));
+        assert_eq!(Error::PayloadTooLarge.output_failure_code(), Some("WIRE.OUTPUT_TOO_LARGE"));
+        assert_eq!(Error::Database("unavailable".into()).output_failure_code(), None);
+        assert_eq!(Error::InvalidSchema.output_failure_code(), None);
+        assert_eq!(Error::IdempotencyConflict.output_failure_code(), None);
+    }
+
+    /// The compiled state values are the public wire contract of `JobRun.state`; the generated Python and TypeScript types
+    /// (`spikes/spike-v5-sdk/tests/operations.rs`) are checked against this same list.
+    #[test]
+    fn stored_job_states_are_the_fixed_wire_values() {
+        assert_eq!(STATES, ["QUEUED", "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED", "FAILED", "CANCELLED"]);
+        assert_eq!(JOB_STATE_QUEUED, "QUEUED");
+    }
 }

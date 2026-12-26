@@ -75,39 +75,6 @@ pub fn validate_replay_page(after: i64, head: i64, events: &[Event]) -> Result<(
     Ok(())
 }
 
-#[cfg(test)]
-mod replay_page_tests {
-    use super::*;
-
-    fn event(cursor: i64) -> Event {
-        Event { cursor: cursor.to_string(), idempotency_key: format!("key-{cursor}"), payload: Value::Null }
-    }
-
-    #[test]
-    fn stream_bounds_allow_empty_and_fully_pruned_streams_but_reject_impossible_floors() {
-        for (head, floor) in [(0, 1), (5, 1), (5, 6), (i64::MAX, i64::MAX)] {
-            assert_eq!(validate_stream_bounds(head, floor), Ok(()));
-        }
-        for (head, floor) in [(-1, 1), (0, 0), (0, 2), (5, 7), (5, -1)] {
-            assert_eq!(validate_stream_bounds(head, floor), Err(Error::InvalidEvent));
-        }
-    }
-
-    #[test]
-    fn replay_rejects_gaps_duplicates_and_empty_pages_before_head() {
-        assert_eq!(validate_replay_page(2, 5, &[event(3), event(4)]), Ok(()));
-        assert_eq!(validate_replay_page(5, 5, &[]), Ok(()));
-        assert_eq!(validate_replay_page(2, 5, &[]), Err(Error::InvalidEvent));
-        assert_eq!(validate_replay_page(2, 5, &[event(4)]), Err(Error::InvalidEvent));
-        assert_eq!(validate_replay_page(2, 5, &[event(3), event(5)]), Err(Error::InvalidEvent));
-        assert_eq!(validate_replay_page(2, 5, &[event(3), event(3)]), Err(Error::InvalidEvent));
-        assert_eq!(validate_replay_page(5, 5, &[event(6)]), Err(Error::InvalidEvent));
-        assert_eq!(validate_replay_page(i64::MAX, i64::MAX, &[]), Ok(()));
-        assert_eq!(validate_replay_page(6, 5, &[]), Err(Error::InvalidEvent));
-        assert_eq!(validate_replay_page(-1, 0, &[]), Err(Error::InvalidEvent));
-    }
-}
-
 #[derive(Clone, Debug)]
 pub struct Store {
     schema: String,
@@ -373,4 +340,37 @@ fn parse_cursor(value: &str) -> Result<i64, Error> {
 
 fn payload_size(value: &Value) -> usize {
     serde_json::to_vec(value).map_or(usize::MAX, |bytes| bytes.len())
+}
+
+#[cfg(test)]
+mod replay_page_tests {
+    use super::*;
+
+    fn event(cursor: i64) -> Event {
+        Event { cursor: cursor.to_string(), idempotency_key: format!("key-{cursor}"), payload: Value::Null }
+    }
+
+    #[test]
+    fn stream_bounds_allow_empty_and_fully_pruned_streams_but_reject_impossible_floors() {
+        for (head, floor) in [(0, 1), (5, 1), (5, 6), (i64::MAX, i64::MAX)] {
+            assert_eq!(validate_stream_bounds(head, floor), Ok(()));
+        }
+        for (head, floor) in [(-1, 1), (0, 0), (0, 2), (5, 7), (5, -1)] {
+            assert_eq!(validate_stream_bounds(head, floor), Err(Error::InvalidEvent));
+        }
+    }
+
+    #[test]
+    fn replay_rejects_gaps_duplicates_and_empty_pages_before_head() {
+        assert_eq!(validate_replay_page(2, 5, &[event(3), event(4)]), Ok(()));
+        assert_eq!(validate_replay_page(5, 5, &[]), Ok(()));
+        assert_eq!(validate_replay_page(2, 5, &[]), Err(Error::InvalidEvent));
+        assert_eq!(validate_replay_page(2, 5, &[event(4)]), Err(Error::InvalidEvent));
+        assert_eq!(validate_replay_page(2, 5, &[event(3), event(5)]), Err(Error::InvalidEvent));
+        assert_eq!(validate_replay_page(2, 5, &[event(3), event(3)]), Err(Error::InvalidEvent));
+        assert_eq!(validate_replay_page(5, 5, &[event(6)]), Err(Error::InvalidEvent));
+        assert_eq!(validate_replay_page(i64::MAX, i64::MAX, &[]), Ok(()));
+        assert_eq!(validate_replay_page(6, 5, &[]), Err(Error::InvalidEvent));
+        assert_eq!(validate_replay_page(-1, 0, &[]), Err(Error::InvalidEvent));
+    }
 }
