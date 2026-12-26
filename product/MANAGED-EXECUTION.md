@@ -549,6 +549,69 @@ export async function handleOrder(input, ctx) {
 - 시작 시 `messaging.enabled`, 정의의 `messages.<queue>` 선언, job 입력이 정확히 `{ message: Text }`인지를 확인한다. 같은 queue·owner·주체 조합은 한 번만 쓸 수 있다.
 - 메시지 사이의 실행 순서는 보장하지 않는다(E09).
 
+## 워크플로: job 그래프, fan-out/fan-in, 신호 대기
+
+operation job이 `workflow { ... }`를 선언하면 서버가 그래프를 소유한다. 각 step은 독립 durable job이거나 신호를 기다리는 wait다. Airflow DAG, Temporal workflow, Step Functions에 해당하지만 별도 엔진 없이 같은 job store 위에서 돈다. 선언 문법은 [definition-syntax](../spec/definition-syntax.md)의 `workflow`·`workflow step`을 따르고 `.aip`, `.e.ts`, `.e.py`, `.h.ts`, `.h.py` 다섯 형식이 같은 facts를 낸다.
+
+```aip
+operation job summarize {
+  input { urls: List(Text,8); tag: Text(1..20); approver: Member.Id }
+  output { total: Int; failed: Int; approved: Bool }
+  allow actor != null
+  effect none
+  workflow {
+    expire 1 days
+    failure collect
+    step fetch { each input.urls as url max 4; operation fetchPage; with { url: url; tag: input.tag } }
+    step merge { after fetch; operation mergePages; with { lengths: fetch.length } }
+    step approval {
+      after merge
+      wait approve timeout 1 days
+      payload { approved: Bool }
+      allow actor != null and actor.id = input.approver
+    }
+    result { total: merge.total; failed: fetch.failed; approved: approval.approved }
+  }
+}
+```
+
+- **그래프와 값 전달.** `after`로 의존을 적고 의존이 모두 끝난 step만 시작한다. step 입력은 `input.x`, 앞 step의 출력 `step.field`, `each` 변수, 상수에서 온다. `each`가 있는 step은 목록 크기만큼 job을 만들고(동시 실행 `max` 1~16) 뒤 step은 그 출력 필드를 성공한 항목의 목록(index 순서)으로 받는다. `step.failed`·`step.succeeded`는 Int다. 입력 목록의 상한은 선언한 List 크기이며 한 workflow는 step 32개, 인스턴스 256개를 넘을 수 없다.
+- **자식 job의 정체.** 자식은 보통 job이다. key는 서버가 정한 `wf:<run id>:<step>:<index>`라 사용자가 쓸 수 없고(예약 접두사) 같은 인스턴스를 두 번 만들 수 없다. 부모와 같은 owner·actor·grant·contract·deployment로 수락되고 retry·deadline은 자식 operation 자신의 선언과 `job_policies`를 따른다. 효과는 자식 안에서 기존 effect journal로 한 번만 일어나므로 재시도·재시작·orchestrator 재실행이 외부 효과를 반복하지 않는다.
+- **인가.** 자식은 부모 principal이 직접 그 operation을 enqueue한 것과 같은 검사를 거친다: 자식의 입력 계약, 자식의 `allow`, trigger 전용 operation 금지, 부모 grant의 활성 여부. workflow 부모의 `allow`가 자식의 `allow`를 대신하지 않는다. 거절되면 그 인스턴스가 해당 코드(`WIRE.ACCESS_DENIED` 등)로 실패하고 job은 만들어지지 않는다. principal이 회수되면 새로 시작하는 step이 없고 workflow가 `WIRE.UNAUTHENTICATED`로 끝난다.
+- **실패 정책.** `failure failFast`는 첫 실패(취소·결과 불명 포함)가 나면 아직 시작하지 않은 step을 건너뛰고(SKIPPED) 실행 중인 자식을 취소한 뒤 workflow를 실패시킨다. `failure collect`는 실패한 항목을 빼고 계속하며 `step.failed`로 개수를 알려 준다. 단일 job step의 실패는 어느 정책에서도 그 step에 의존하는 step을 건너뛰게 한다. 자식이 `WIRE.EFFECT_UNKNOWN` 상태(미확정 효과가 남은 FAILED/CANCELLED)면 그 step은 UNKNOWN이고 의존 step은 시작하지 않으며 workflow는 `WIRE.EFFECT_UNKNOWN`으로 끝난다. 자식 출력은 64KiB까지 step 행으로 복사하고 더 크면 `WIRE.OUTPUT_TOO_LARGE`, 결과 보존이 끝났으면 `WIRE.RESULT_EXPIRED`다.
+- **취소.** `/jobs/cancel`은 부모를 `CANCEL_REQUESTED`로 만들고 orchestrator를 깨운다. 실행 중 자식에 취소를 보내고 시작하지 않은 step은 시작하지 않으며, 자식이 모두 끝난 뒤에야 부모가 `CANCELLED`가 된다. 자식에 미확정 효과가 있으면 취소 확인 대신 실패로 기록한다.
+- **만료.** `expire`(기본 1일, 최대 7일)는 workflow 전체 기한이다. 지나면 자식을 취소하고 `deadline_exceeded`로 끝난다. workflow 부모는 worker가 claim하지 않으며(lease owner `aip-workflow`) 운영자 redrive 대상도 아니다. 다시 하려면 새 key로 새로 제출한다.
+- **재배포.** 인스턴스는 수락될 때의 contract·deployment에 고정된다. 정의가 바뀐 배포에서는 인스턴스가 멈춘다. 이미 도는 자식은 끝나서 기록되고 새 step은 시작하지 않으며, 취소와 만료는 그대로 적용된다. 원래 배포로 돌아오면 이어서 진행한다.
+- **재시작.** 상태는 모두 DB에 있다. 서비스가 죽어도 다른 instance 또는 재시작한 instance가 `FOR UPDATE SKIP LOCKED`(MySQL은 같은 의미)로 기한이 된 인스턴스를 잡아 이어 간다. 한 번에 한 instance만 한 workflow를 진행한다. 완료된 자식을 다시 만들지 않고, 도는 자식은 lease 만료 뒤 자기 retry 정책으로 복구된다.
+
+### 신호 대기 (`wait`)
+
+wait step은 worker를 잡지 않고 DB에 열린 상태로 남는다. 신호는 `POST /jobs/signal`이다.
+
+```json
+{"id":"<workflow run id>","signal":"approve","key":"approve-2026-12-26","payload":{"approved":true}}
+```
+
+SDK는 `client.jobs.signal(id, "approve", {approved: true}, {key})`(TypeScript), `client.jobs.signal(id, "approve", {"approved": True}, key=...)`(Python)이다. 응답은 `{"ok":true,"accepted":true,"replayed":false}`다.
+
+- **서명자 인가는 fail closed.** 신호를 보내는 호출자는 workflow 소유자일 필요가 없다. 호출자가 `actor`이고 workflow 입력에 payload 필드를 합친 값이 `input.*`인 환경에서 wait step의 `allow`가 참이어야 한다. 선언한 `allow`가 없으면 정의 오류라 누구도 보낼 수 없다. 거절, 없는 id, 모르는 signal 이름, 이미 끝난 workflow는 모두 `WIRE.NOT_FOUND`이며 구분되지 않는다(존재 탐지 방지). payload가 선언한 필드와 다르면(없는 필드, 타입 오류, 입력 필드 덮어쓰기) `WIRE.BAD_VALUE`다.
+- **멱등.** 같은 key와 같은 payload의 재전송은 `replayed:true`다. 같은 key에 다른 payload는 `WIRE.IDEMPOTENCY_MISMATCH`, 이미 다른 key로 신호를 받았거나 대기가 끝난 step은 `WIRE.CONFLICT`, 아직 대기 상태가 아닌 step(앞 step 진행 중)은 `WIRE.JOB_NOT_READY`다. 재시도하는 호출자는 key를 직접 정해야 한다.
+- **timeout.** `wait ... timeout`은 step이 열린 시점부터이고 workflow `expire`를 넘을 수 없다. 기한 판정은 DB 시계로 행 잠금 안에서 하므로 기한과 겹친 신호는 둘 중 하나만 이긴다. timeout이면 step이 `WIRE.DEADLINE_EXCEEDED`로 실패하고 이후는 실패 정책을 따른다.
+- **재배포.** 인스턴스가 고정된 배포와 현재 배포가 다르면 신호는 `WIRE.DEPLOYMENT_CHANGED`다. 현재 정의가 인스턴스를 만든 정의가 아니면 서명자 정책을 평가할 근거가 없어 인가보다 먼저 판정한다. run id는 추측할 수 없는 UUID이고 이 응답은 id 존재만 드러낸다(소유자·상태·payload는 아님).
+- 신호 payload는 workflow 결과 보존 기간(24시간)이 끝나면 지워진다.
+
+### 우선순위와 공정 claim
+
+worker가 실행하는 job의 claim 순서는 (1) 선언한 `priority`(`low`<`normal`(기본)<`high`)가 높은 것이 엄격하게 먼저, (2) 같은 단계에서는 지금 lease를 쥐고 있는 job 수가 적은 owner가 먼저, (3) 그다음 오래된 것이 먼저다. 한 owner가 깊은 backlog를 쌓아도 다른 owner의 job은 빈 slot에서 번갈아 실행된다. 이 판정은 상태를 저장하지 않고 claim 시점의 읽기로 정하는 선호이며 정합성의 방어선은 여전히 행 잠금과 lease epoch다. 동시 claim이 같은 owner를 고를 수 있다. 낮은 단계는 높은 단계가 비어야 돌므로 기한을 놓치면 `deadline_exceeded`가 된다. worker slot이 하나뿐이면 비교할 점유 수가 없어 먼저 들어온 순서다(공정 분배는 slot 2개 이상에서 의미가 있다). workflow 부모는 이 점유 수에 세지 않는다.
+
+### 저장소와 운영
+
+- 테이블은 `aip_workflows`(인스턴스), `aip_workflow_steps`(step·항목별 상태와 출력), `aip_workflow_signals`(받은 신호)다. PostgreSQL은 정의가 workflow를 선언할 때만 만들고 MySQL은 다른 meta 테이블과 함께(additive) 만든다. 기존 앱의 facts와 digest는 바뀌지 않는다.
+- orchestrator는 maintenance lane `workflow`(0.5초 주기, 틱당 최대 16개 인스턴스, 인스턴스당 transaction 하나)이고 `aip_maintenance_*` metrics에 같은 이름으로 나온다. 한 pass가 실패하면 롤백하고 해당 인스턴스를 5초 뒤로 미룬다.
+- 자식 job은 owner의 active job 100개 quota를 우회하지만 workflow당 동시 16개로 묶인다. 정의 하나가 만드는 총량은 위 한도로 정해진다.
+- MySQL 8.4(조건부 지원 범위)도 같은 계약이다. 신호 요청은 서명자의 fenced transaction, orchestrator는 인스턴스당 read-committed fenced transaction으로 돈다. 저장소 계약은 MySQL 8.4와 MariaDB 11.4에서, 서비스 종단은 MySQL 8.4에서 검증했다.
+- 근거 테스트: `spikes/spike-v6-transport/tests/workflow_jobs.rs`·`workflow_signals.rs`·`job_claim_order.rs`, `crates/aip-execution/tests/workflow_store.rs`·`job_fairness.rs`, `crates/aip-migrate/tests/mysql_workflows.rs`, `crates/aip-cli/tests/mysql_workflow_e2e.rs`. 결정 기록은 `plan-docs/decisions/JOB-02-03-workflow-graph-2026-12-26-claude.md`, `JOB-04-wait-signal-2026-12-26-claude.md`, `JOB-12-fair-claim-priority-2026-12-26-claude.md`.
+
 ## 재시도 정책
 
 job은 다음 경우에만 같은 run을 다시 시도한다. 시도 사이는 1초부터 두 배씩 늘려 최대 30초를 기다린다(exponential backoff).
