@@ -67,18 +67,16 @@ impl MysqlJobs {
                 eprintln!("{}", json!({"event":"workflow_pass_failed","code":code}));
                 // The pass rolled back, so the instance is exactly as before. Back off instead of retrying at once.
                 let _ = fenced.rollback().await;
-                if let Some(run_id) = run_id {
-                    if let Ok(mut conn) = self.driver.get_conn_with_timeout().await {
-                        let _ = conn
-                            .exec_drop(
-                                format!(
-                                    "UPDATE {} SET next_check_at = DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ? MICROSECOND) WHERE run_id = ? AND state = 'ACTIVE'",
-                                    self.table("aip_workflows")
-                                ),
-                                (RETRY_AFTER_MS * 1000, run_id),
-                            )
-                            .await;
-                    }
+                if let (Some(run_id), Ok(mut conn)) = (run_id, self.driver.get_conn_with_timeout().await) {
+                    let _ = conn
+                        .exec_drop(
+                            format!(
+                                "UPDATE {} SET next_check_at = DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ? MICROSECOND) WHERE run_id = ? AND state = 'ACTIVE'",
+                                self.table("aip_workflows")
+                            ),
+                            (RETRY_AFTER_MS * 1000, run_id),
+                        )
+                        .await;
                 }
                 Err(code)
             }

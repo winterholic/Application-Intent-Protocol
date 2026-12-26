@@ -51,7 +51,7 @@ async fn fan_out_respects_its_cap_and_fan_in_gets_ordered_typed_results() {
             tokio::time::sleep(Duration::from_millis(30)).await;
         };
         assert_eq!(status["run"]["state"], "SUCCEEDED", "{lang:?}: {status}");
-        assert!(peak >= 1 && peak <= 2, "{lang:?}: step cap is 2, saw {peak}");
+        assert!((1..=2).contains(&peak), "{lang:?}: step cap is 2, saw {peak}");
         let result = harness.result(&server, &id).await;
         assert_eq!(result["output"], json!({"total":21,"failed":0}), "{lang:?}: {result}");
         let children = harness.children(&id).await;

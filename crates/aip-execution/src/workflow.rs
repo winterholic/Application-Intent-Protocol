@@ -496,6 +496,7 @@ pub fn plan(spec: &Spec, input: &Value, insts: &[Inst], mode: Mode) -> Plan {
                     continue;
                 };
                 let mut active = found.iter().filter(|inst| inst.state == State::Dispatched).count();
+                #[allow(clippy::explicit_counter_loop)]
                 for inst in found.iter().filter(|inst| inst.state == State::Pending) {
                     if active >= each.max || running >= MAX_PARALLEL || inst.idx >= n {
                         break;

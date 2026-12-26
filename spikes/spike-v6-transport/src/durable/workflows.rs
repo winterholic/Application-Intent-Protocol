@@ -81,7 +81,7 @@ async fn advance(
     let contract = spike_v5_sdk::contract_fingerprint_with_all_extensions(facts, wire);
     // An instance runs only against the definition and deployment it was accepted under. Otherwise it holds: children already
     // running finish and are recorded, a cancel or the expiry still ends it, and nothing new starts or opens.
-    let pinned = &due.contract == &contract && &due.deployment == deployment;
+    let pinned = due.contract == contract && &due.deployment == deployment;
     let spec = if pinned { spec_of(facts, &due.operation) } else { None };
     let mut mode = match due.parent_state.as_str() {
         "CANCEL_REQUESTED" => Mode::Cancel,

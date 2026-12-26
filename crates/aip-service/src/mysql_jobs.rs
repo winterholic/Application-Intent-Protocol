@@ -1599,10 +1599,10 @@ impl MysqlJobs {
         };
         let workflows = async {
             loop {
-                if self.workflows_declared() {
-                    if let Err(code) = observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Workflow, self.workflow_sweep()).await {
-                        eprintln!("{}", json!({"event":"workflow_sweep_failed","code":code}));
-                    }
+                if self.workflows_declared()
+                    && let Err(code) = observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Workflow, self.workflow_sweep()).await
+                {
+                    eprintln!("{}", json!({"event":"workflow_sweep_failed","code":code}));
                 }
                 tokio::time::sleep(Duration::from_millis(500)).await;
             }
