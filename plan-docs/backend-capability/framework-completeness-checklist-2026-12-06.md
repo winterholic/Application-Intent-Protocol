@@ -144,7 +144,7 @@ G-01~05 및 기존 안정화 P0를 먼저 다루면서 독립적인 표현력 �
 - [x] **HTTP-07 [P2] OpenAPI 호환 [DONE]** — AIP 정본에서 외부 adapter의 스키마·오류 명세 생성. **수용:** 생성 문서와 실제 호출 일치; 별도 계약 중복 금지.
 - [x] **HTTP-08 [P2] gRPC/외부 protocol [DONE]** — 실제 필요 사례를 먼저 확인; protocol adapter/기존 gateway 대안. **수용:** 필요시 typed request/stream/auth/budget parity; 불필요하면 근거로 종료.
 - [ ] **HTTP-09 [P1] 결제 연동 모듈 [IN_PROGRESS]** — provider별 결제 요청·서명 webhook·대사·환불 경계 표준화. **수용:** 중복 결제 방지 및 timeout/unknown/환불 장애 시나리오.
-- [ ] **HTTP-10 [P2] 메일·SMS·Push 모듈 [IN_PROGRESS]** — named integration 기반 template/provider adapter와 retry. **수용:** 수신자 권한·중복 발송·provider 장애·비밀 보호.
+- [x] **HTTP-10 [P2] 메일·SMS·Push 모듈 [DONE]** — named integration 기반 template/provider adapter와 retry. **수용:** 수신자 권한·중복 발송·provider 장애·비밀 보호.
 - [ ] **HTTP-11 [P1] 외부 HTTP 안전성 [IN_PROGRESS]** — 기존 circuit breaker/timeout/SSRF/redirect/response limit 검증 및 필요한 개선. **수용:** DNS 변경·redirect·악성 응답·rate limit·장애 시 journal 일관성.
 - [ ] **HTTP-12 [P2] Webhook 호환·운영 [IN_PROGRESS]** — 기존 서명 검증/발송/구독 관리 기능의 provider 차이와 관측. **수용:** replay·rotation·signature mismatch·중복 전달 및 subscription 폐기.
 
@@ -1736,3 +1736,9 @@ Original fixed business-unit denominator, same scenario conventional framework c
 [Actual managed named-model evidence](rt11-named-model-managed-acceptance-2026-12-26-dot.md): two successful hosted worker runs each operation_stream21/21, compiler4/4, integrations_stream9/9 and model units4/4; actual Node/Python managed calls to local mock provider, typed streaming and PostgreSQL usage reconciliation, bounded reservation/cancellation and scoped error/credential handling. Synthetic reported usage is not actual vendor billing; current whole runtime and external provider certification remain separate. No product, support or release decision change.
 
 **81/126 DONE (64.29%), 41 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
+
+### 2026-12-26 HTTP-10 representative notification module acceptance (DONE)
+
+[Actual managed and common broker notification evidence](http10-notification-managed-acceptance-2026-12-26-dot.md): two successful hosted worker runs each notification3/3 within provider_modules5/5, actual Node/Python representative named notification and local Mailpit capture, shared broker22/22 separate secret protection. Existing literal bounded criteria verified; external delivery, real provider credentials, provider-specific certification and current whole runtime remain separate. No external send, contract, support or release change.
+
+**82/126 DONE (65.08%), 40 IN_PROGRESS, 4 BLOCKED_DECISION, RELEASE_BLOCKED**.
