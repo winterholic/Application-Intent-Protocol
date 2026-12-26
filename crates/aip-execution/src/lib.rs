@@ -18,6 +18,7 @@ pub mod integrations;
 pub mod object_ledger;
 
 pub mod objects;
+pub mod provider_probe;
 
 pub mod messages;
 

@@ -4,6 +4,7 @@ mod delegation;
 mod diagnostics;
 pub mod encryption_runtime;
 mod infrastructure;
+mod objects_cli;
 mod privacy_cli;
 mod rag;
 mod tenancy_cli;
@@ -265,6 +266,13 @@ pub enum Command {
         #[command(subcommand)]
         command: Delegation,
     },
+    /// Operator checks of the configured S3/GCS object provider (RT-08)
+    Objects {
+        #[arg(long)]
+        config: PathBuf,
+        #[command(subcommand)]
+        command: ObjectsCommand,
+    },
     /// Operator-only administration of identity verification, account lifecycle, consent data and erase requests (SEC-13, SEC-14)
     Privacy {
         #[arg(long)]
@@ -346,6 +354,29 @@ pub enum PrivacyCommand {
     },
     /// Remove expired challenges and exports now
     Purge,
+}
+
+#[derive(Subcommand)]
+pub enum ObjectsCommand {
+    /// Run every provider-facing step once under a throwaway owner prefix (presigned PUT/GET/HEAD, tamper and size binding,
+    /// URL expiry, multipart round trip and interruption, listing, IAM negative, browser CORS) and remove what it created.
+    /// Exit status is non-zero when any check fails. The report never contains a URL, credential or response body.
+    Probe {
+        /// A browser origin that must be allowed to PUT parts and read `ETag` (repeatable). Without any origin the CORS check is skipped.
+        #[arg(long)]
+        origin: Vec<String>,
+        /// An origin that must NOT receive a CORS grant
+        #[arg(long)]
+        denied_origin: Option<String>,
+        /// Environment variables holding credentials that must be refused writes on this bucket (an identity with no grants)
+        #[arg(long)]
+        unprivileged_access_key_env: Option<String>,
+        #[arg(long)]
+        unprivileged_secret_key_env: Option<String>,
+        /// Skip the check that waits about 3 seconds for a 1 second presigned URL to expire
+        #[arg(long)]
+        no_expiry_check: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -2290,6 +2321,7 @@ pub async fn run(command: Command) -> Result<Value, Value> {
         Command::Jobs { config, command } => jobs(configuration(&config)?, command).await,
         Command::Audit { config, command } => audit(configuration(&config)?, command).await,
         Command::Delegation { config, command } => delegation::run(configuration(&config)?, command).await,
+        Command::Objects { config, command } => objects_cli::run(configuration(&config)?, command).await,
         Command::Privacy { config, command } => privacy_cli::run(configuration(&config)?, command).await,
         Command::Tenancy { config, command } => tenancy_cli::run(configuration(&config)?, command).await,
     }

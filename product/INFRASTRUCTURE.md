@@ -112,6 +112,21 @@ SigV4는 Content-Length를 서명해 선언한 크기보다 큰 PUT/part를 막�
 
 Google Cloud Storage XML API의 HMAC 호환 backend도 같은 객체 API를 사용한다. 실제 설정은 `{"kind":"gcs_hmac","bucket":"app-files","access_key_env":"AIP_GCS_HMAC_ACCESS_ID","secret_key_env":"AIP_GCS_HMAC_SECRET"}`다. endpoint는 Google Storage로 고정하고 서명 scope는 `auto/s3/aws4_request`를 사용한다. ADC·Workload Identity를 사용하는 공식 Node/Python SDK 어댑터는 [providers](providers/README.md)를 참고한다. 이 어댑터는 신뢰한 서버 bridge용이며 `gcs_hmac` 인증과 구분한다. 실제 AWS/GCP 계정 검증은 자격증명 없이 실행할 수 없다.
 
+**제공자 점검(`aip service objects probe`).** presigned 전송은 서버를 지나지 않으므로 버킷의 CORS, IAM, 만료, multipart 설정 오류는 실제 고객 업로드에서야 드러난다. `aip service objects probe --config service.json [--origin https://app.example] [--denied-origin https://evil.example] [--unprivileged-access-key-env A --unprivileged-secret-key-env S] [--no-expiry-check]`는 설정된 `s3` 또는 `gcs_hmac` 버킷에 임시 owner 접두어를 만들어 다음을 한 번씩 수행하고 단계별 `pass`/`fail`/`skip` JSON을 출력한다. 하나라도 실패하면 종료 코드가 0이 아니다. 보고서에는 URL, 자격 증명, 응답 본문이 들어가지 않는다.
+
+- `put-get-head`: presigned PUT/GET/HEAD가 같은 바이트를 주고받고 GET이 `attachment`를 강제하며 서명된 HEAD가 같은 크기를 말한다.
+- `signature-and-size-binding`: 변조한 query와 서명한 길이보다 긴 본문을 제공자가 거부한다.
+- `presigned-expiry`: 1초짜리 URL이 만료 뒤 거부된다(검사는 요청 시점에 제공자가 한다).
+- `owner-prefix-isolation`, `list-scan`: 다른 owner 접두어가 객체를 보지 못하고 `ListObjectsV2` 범위가 owner 접두어다.
+- `multipart-roundtrip`: 두 part, 완료, 크기 확인. `multipart-interruption`: part 하나를 올린 뒤 포기한 upload가 `ListMultipartUploads`에 보이고, abort 뒤 사라지며, abort된 upload는 완료할 수 없고, 객체가 남지 않는다.
+- `iam-unprivileged-credentials`(선택): 버킷 권한이 없는 자격 증명의 presigned PUT과 서명된 DELETE, 목록 조회가 `AccessDenied`로 거부된다.
+- `cors`(선택): 허용 origin은 part PUT preflight를 통과하고 응답에서 `ETag`를 읽을 수 있으며(브라우저 multipart 완료에 필요), 거부 origin은 CORS 허가를 받지 않는다.
+- `cleanup`: 만든 객체와 미완료 upload를 지우고 아무것도 남지 않았음을 목록으로 확인한다. 앞 단계가 실패해도 항상 실행한다.
+
+서버 쪽 호출이 401/403을 받으면 `objects::Error::AccessDenied`로 구분한다(만료·폐기된 자격 증명, 권한 없는 작업). 일시 장애(`Http`)와 달리 맹목적으로 재시도할 대상이 아니다. 클라이언트에는 기존 `WIRE.STORAGE_UNAVAILABLE`로만 보인다. `objects.ca_file`(S3 전용, 선택)은 사설 CA로 서명한 S3 호환 endpoint의 PEM trust anchor를 추가한다. 인증서와 host 검증은 그대로 켜져 있다.
+
+근거 시험: MinIO(TLS)에 대한 `crates/aip-execution/tests/provider_probe_minio.rs`와 `crates/aip-service/tests/objects_probe_cli.rs`(`scripts/test-minio-object-storage.sh`, `AIP_MINIO_ONLY=probe`), fake-gcs-server에 대한 공식 Google SDK 어댑터 시험 `product/tests/google-storage-emulator.test.mjs`·`google_storage_emulator_test.py`. 모두 `object-storage.yml`에서 돈다. 에뮬레이터는 Google이 아니므로 실제 AWS/GCS의 IAM·CORS·STS·HMAC 동작은 이 점검을 계정이 있는 환경에서 실행해야 확인된다. MinIO는 `ListMultipartUploads`의 prefix 필터를 무시하고, 만료가 16분 미만인 access key를 만들 수 없으며(AWS STS도 최소 15분), 접두어 조건을 `s3:ListBucketMultipartUploads`에 지원하지 않는다. AWS도 이 작업에는 `s3:prefix` 조건을 지원하지 않으므로 접두어 한정 IAM을 쓰더라도 미완료 upload 목록은 버킷 전체가 보인다.
+
 ## SSE와 WebSocket
 
 기존 `events.read/watch` polling을 유지하면서 같은 owner stream과 cursor를 push로 전달한다.

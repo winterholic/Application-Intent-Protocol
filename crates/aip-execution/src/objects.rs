@@ -36,6 +36,9 @@ pub enum Error {
     UnsafeObjectPath,
     NotFound,
     InvalidMultipart,
+    /// The store answered 401 or 403: the credential is missing, expired, revoked or not allowed this action. Distinct from
+    /// `Http` so an operator (and the object ledger) can tell a permission problem from an outage; never a reason to retry blindly.
+    AccessDenied,
     Io(io::Error),
     Http(String),
     Protocol(String),
@@ -608,6 +611,11 @@ impl S3Store {
         Ok(Self { config, endpoint, client, owner_prefix: None })
     }
 
+    /// The HTTP client presigned transfers are tested with: same trust anchors, no proxy, no redirects.
+    pub(crate) fn http(&self) -> &reqwest::Client {
+        &self.client
+    }
+
     /// Returns an owner-scoped view. The caller's principal identifier is
     /// hashed before it becomes part of the object path.
     pub fn for_owner(&self, owner: &str) -> Result<Self, Error> {
@@ -732,7 +740,7 @@ impl S3Store {
         match response.status() {
             reqwest::StatusCode::OK | reqwest::StatusCode::NO_CONTENT => Ok(true),
             reqwest::StatusCode::NOT_FOUND => Ok(false),
-            status => Err(Error::Http(format!("object store returned {status}"))),
+            status => Err(status_error(status)),
         }
     }
 
@@ -770,6 +778,31 @@ impl S3Store {
             return Err(Error::Protocol("object listing did not advance".into()));
         }
         Ok(page)
+    }
+
+    /// One page of `ListMultipartUploads`: the unfinished uploads a provider still bills for, used by the operator probe to
+    /// prove an abort or a lifecycle rule left nothing behind. Only an owner-scoped view may list. With `server_side_prefix`
+    /// the provider filters by this owner's prefix (AWS and GCS do). MinIO answers an empty list for a prefix filter, so the
+    /// probe falls back to an unfiltered page and keeps only this owner's keys; `MultipartPage::foreign` counts the rest.
+    pub async fn list_multipart_uploads(&self, max_uploads: u16, server_side_prefix: bool) -> Result<MultipartPage, Error> {
+        let prefix = self.owner_prefix.as_deref().ok_or(Error::InvalidConfig)?;
+        if !(1..=MAX_LIST_KEYS).contains(&max_uploads) {
+            return Err(Error::InvalidConfig);
+        }
+        let mut url = self.endpoint.clone();
+        let base = url.path().trim_end_matches('/');
+        url.set_path(&format!("{base}/{}", aws_encode(&self.config.bucket)));
+        {
+            let mut query = url.query_pairs_mut();
+            query.append_pair("uploads", "").append_pair("max-uploads", &max_uploads.to_string());
+            if server_side_prefix {
+                query.append_pair("prefix", &format!("{prefix}/"));
+            }
+        }
+        let response = self.signed_request(Method::GET, url, Vec::new(), Vec::new()).await?;
+        let body = bounded_body(response).await?;
+        let xml = String::from_utf8(body).map_err(|e| Error::Protocol(e.to_string()))?;
+        parse_multipart_page(&xml, prefix, max_uploads, server_side_prefix)
     }
 
     /// Owner ceilings the server applies to presigned uploads: total bytes and object count.
@@ -829,7 +862,7 @@ impl S3Store {
     async fn signed_request(&self, method: Method, url: Url, extra_headers: Vec<(&str, String)>, body: Vec<u8>) -> Result<reqwest::Response, Error> {
         let response = self.signed_request_any_status(method, url, extra_headers, body).await?;
         if !response.status().is_success() {
-            return Err(Error::Http(format!("object store returned {}", response.status())));
+            return Err(status_error(response.status()));
         }
         Ok(response)
     }
@@ -886,6 +919,17 @@ impl S3Store {
 /// Upper bound of `max-keys` for one `ListObjectsV2` request (the store's own page maximum).
 pub const MAX_LIST_KEYS: u16 = 1000;
 const MAX_CONTINUATION_TOKEN_BYTES: usize = 2048;
+
+/// Unfinished multipart uploads under an owner's prefix.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MultipartPage {
+    pub uploads: Vec<MultipartUpload>,
+    /// Uploads under this owner's prefix whose key is not a canonical object id; counted, never adopted.
+    pub skipped: usize,
+    /// Uploads of other prefixes seen in an unfiltered page; counted only.
+    pub foreign: usize,
+    pub truncated: bool,
+}
 
 /// What one `ListObjectsV2` page held under an owner's prefix.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -970,6 +1014,46 @@ fn parse_list_page(xml: &str, owner_prefix: &str, max_keys: u16) -> Result<ListP
         _ => return Err(invalid()),
     };
     Ok(ListPage { items, skipped_keys, next_token })
+}
+
+fn parse_multipart_page(xml: &str, owner_prefix: &str, max_uploads: u16, filtered: bool) -> Result<MultipartPage, Error> {
+    let invalid = || Error::Protocol("invalid multipart listing receipt".into());
+    let root = receipt_root(xml, "ListMultipartUploadsResult").ok_or_else(invalid)?;
+    let fields = receipt_children(root).ok_or_else(invalid)?;
+    let scope = format!("{owner_prefix}/");
+    let mut uploads = Vec::new();
+    let mut skipped = 0;
+    let mut foreign = 0;
+    let mut seen = 0usize;
+    for &(tag, entry) in &fields {
+        if tag != "Upload" {
+            continue;
+        }
+        seen += 1;
+        if seen > usize::from(max_uploads) {
+            return Err(invalid());
+        }
+        let entry = receipt_children(entry).ok_or_else(invalid)?;
+        let key = receipt_text(&entry, "Key").ok_or_else(invalid)?;
+        let upload_id = receipt_text(&entry, "UploadId").filter(|id| valid_upload_id(id)).ok_or_else(invalid)?;
+        let Some(suffix) = key.strip_prefix(&scope) else {
+            if filtered {
+                return Err(invalid());
+            }
+            foreign += 1;
+            continue;
+        };
+        match ObjectKey::parse(suffix) {
+            Ok(object) if object.as_str() == suffix => uploads.push(MultipartUpload { key: object, upload_id }),
+            _ => skipped += 1,
+        }
+    }
+    let truncated = match receipt_text(&fields, "IsTruncated").as_deref() {
+        Some("true") => true,
+        Some("false") => false,
+        _ => return Err(invalid()),
+    };
+    Ok(MultipartPage { uploads, skipped, foreign, truncated })
 }
 
 fn validate_certificate_pem_bundle(bundle: &[u8]) -> Result<(), Error> {
@@ -1412,11 +1496,17 @@ fn validate_parts(upload_id: &str, parts: &[CompletedPart]) -> Result<(), Error>
 /// Accept the existing unprefixed XML response contract, not arbitrary XML.
 // A 202 only acknowledges acceptance, not completion. Preserve compatible
 // synchronous 200/204 responses and the existing ambiguous 404 path.
+fn status_error(status: reqwest::StatusCode) -> Error {
+    match status {
+        reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN => Error::AccessDenied,
+        _ => Error::Http(format!("object store returned {status}")),
+    }
+}
 fn validate_abort_status(status: reqwest::StatusCode) -> Result<(), Error> {
     match status {
         reqwest::StatusCode::OK | reqwest::StatusCode::NO_CONTENT => Ok(()),
         reqwest::StatusCode::NOT_FOUND => Err(Error::NotFound),
-        _ => Err(Error::Http(format!("object store returned {status}"))),
+        _ => Err(status_error(status)),
     }
 }
 
@@ -1441,7 +1531,7 @@ fn observed_head_size(status: reqwest::StatusCode, headers: &reqwest::header::He
             }
             size.map(Some).ok_or_else(|| Error::Protocol("object store omitted or invalid content-length".into()))
         }
-        _ => Err(Error::Http(format!("object store returned {status}"))),
+        _ => Err(status_error(status)),
     }
 }
 
@@ -1813,9 +1903,11 @@ mod multipart_completion_receipt_tests {
             assert!(validate_abort_status(status).is_ok());
         }
         assert!(matches!(validate_abort_status(StatusCode::NOT_FOUND), Err(Error::NotFound)));
-        for status in [StatusCode::ACCEPTED, StatusCode::PARTIAL_CONTENT, StatusCode::FORBIDDEN, StatusCode::INTERNAL_SERVER_ERROR] {
+        for status in [StatusCode::ACCEPTED, StatusCode::PARTIAL_CONTENT, StatusCode::INTERNAL_SERVER_ERROR] {
             assert!(matches!(validate_abort_status(status), Err(Error::Http(_))));
         }
+        // 403 is still a refusal that releases nothing; it is now reported as a permission failure instead of a generic HTTP error.
+        assert!(matches!(validate_abort_status(StatusCode::FORBIDDEN), Err(Error::AccessDenied)));
     }
 
     #[test]
@@ -1881,5 +1973,47 @@ mod multipart_completion_receipt_tests {
         ] {
             assert!(validate_completion_receipt(&bad, "b", "owner/id").is_err(), "{bad}");
         }
+    }
+    #[test]
+    fn permission_statuses_are_access_denied_and_other_failures_are_not() {
+        use reqwest::StatusCode;
+        for denied in [StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN] {
+            assert!(matches!(status_error(denied), Error::AccessDenied), "{denied}");
+        }
+        for other in [StatusCode::BAD_REQUEST, StatusCode::NOT_FOUND, StatusCode::INTERNAL_SERVER_ERROR, StatusCode::SERVICE_UNAVAILABLE] {
+            assert!(matches!(status_error(other), Error::Http(_)), "{other}");
+        }
+        assert!(matches!(validate_abort_status(StatusCode::FORBIDDEN), Err(Error::AccessDenied)));
+        assert!(matches!(validate_abort_status(StatusCode::NOT_FOUND), Err(Error::NotFound)));
+        assert!(matches!(observed_head_size(StatusCode::FORBIDDEN, &reqwest::header::HeaderMap::new()), Err(Error::AccessDenied)));
+    }
+
+    #[test]
+    fn multipart_listing_keeps_only_the_owner_scope_and_rejects_foreign_keys_when_the_provider_filtered() {
+        let owner = "a".repeat(64);
+        let key = "7de0de57-f817-43f6-9de0-715e92310acd";
+        let upload = |k: &str, id: &str| {
+            format!(
+                "<Upload><Key>{k}</Key><UploadId>{id}</UploadId><Initiator><ID></ID></Initiator><Initiated>2026-01-01T00:00:00Z</Initiated></Upload>"
+            )
+        };
+        let page = |body: &str, truncated: &str| {
+            format!(
+                "<?xml version=\"1.0\"?><ListMultipartUploadsResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Bucket>b</Bucket><IsTruncated>{truncated}</IsTruncated>{body}</ListMultipartUploadsResult>"
+            )
+        };
+        let own = upload(&format!("{owner}/{key}"), "up1");
+        let stray = upload(&format!("{owner}/not-an-object-id"), "up2");
+        let foreign = upload(&format!("{}/{key}", "b".repeat(64)), "up3");
+        let parsed = parse_multipart_page(&page(&format!("{own}{stray}"), "false"), &owner, 10, true).unwrap();
+        assert_eq!((parsed.uploads.len(), parsed.skipped, parsed.foreign, parsed.truncated), (1, 1, 0, false));
+        assert_eq!(parsed.uploads[0].key.as_str(), key);
+        assert_eq!(parsed.uploads[0].upload_id, "up1");
+        assert!(parse_multipart_page(&page(&foreign, "false"), &owner, 10, true).is_err(), "a provider that filtered must not return another prefix");
+        let unfiltered = parse_multipart_page(&page(&format!("{foreign}{own}"), "true"), &owner, 10, false).unwrap();
+        assert_eq!((unfiltered.uploads.len(), unfiltered.foreign, unfiltered.truncated), (1, 1, true));
+        assert!(parse_multipart_page(&page(&own, "maybe"), &owner, 10, true).is_err());
+        assert!(parse_multipart_page(&page(&format!("{own}{own}"), "false"), &owner, 1, true).is_err(), "more entries than requested");
+        assert!(parse_multipart_page("<Error><Code>AccessDenied</Code></Error>", &owner, 10, true).is_err());
     }
 }

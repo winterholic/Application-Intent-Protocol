@@ -87,6 +87,29 @@ jobs:
           AIP_MINIO_ONLY: erase
           AIP_STORAGE_EVIDENCE_DIR: ${{ runner.temp }}/storage-erase-evidence
         run: scripts/test-minio-object-storage.sh
+      - name: Verify RT-08 provider probe, least-privilege identities and the operator CLI against the TLS MinIO fixture
+        if: ${{ !cancelled() }}
+        env:
+          AIP_MINIO_ONLY: probe
+          AIP_STORAGE_EVIDENCE_DIR: ${{ runner.temp }}/storage-probe-evidence
+        run: scripts/test-minio-object-storage.sh
+      - name: Verify the official Google SDK adapters against fake-gcs-server (RT-08, emulator, not Google)
+        if: ${{ !cancelled() }}
+        env:
+          AIP_GCS_EMULATOR_HOST: 127.0.0.1:4443
+          AIP_GCS_EMULATOR_BUCKET: aip-gcs-test
+        run: |
+          set -euo pipefail
+          docker run -d --name fake-gcs -p 127.0.0.1:4443:4443 fsouza/fake-gcs-server:latest -scheme http -port 4443 -external-url http://127.0.0.1:4443 -public-host 127.0.0.1:4443
+          for _ in $(seq 1 30); do curl -sf http://127.0.0.1:4443/storage/v1/b?project=aip-test >/dev/null && break; sleep 1; done
+          curl -sf -X POST "http://127.0.0.1:4443/storage/v1/b?project=aip-test" -H 'content-type: application/json' -d '{"name":"aip-gcs-test"}' >/dev/null
+          sdk_dir="$RUNNER_TEMP/gcs-sdk"; mkdir -p "$sdk_dir"
+          (cd "$sdk_dir" && npm init -y >/dev/null && npm install --silent @google-cloud/storage)
+          AIP_GCS_SDK_DIR="$sdk_dir" node --test product/tests/google-storage-emulator.test.mjs
+          python3 -m venv "$RUNNER_TEMP/gcs-venv"
+          "$RUNNER_TEMP/gcs-venv/bin/pip" install --quiet google-cloud-storage
+          "$RUNNER_TEMP/gcs-venv/bin/python" -m unittest product.tests.google_storage_emulator_test -v
+          docker rm -f fake-gcs
       - name: Upload exact command, stdout, stderr and result evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

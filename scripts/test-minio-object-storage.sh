@@ -55,8 +55,10 @@ openssl x509 -req -in "$task_dir/server.csr" -CA "$task_dir/ca.pem" -CAkey "$tas
 cp "$task_dir/ca.pem" "$task_dir/mc-config/certs/CAs/test-ca.pem"
 chmod 644 "$task_dir/minio-certs/private.key" "$task_dir/minio-certs/public.crt" "$task_dir/ca.pem"
 
+# RT-08: the probe checks browser CORS, so the fixture allows exactly one origin (server-wide; MinIO has no per-bucket CORS API).
 MINIO_ROOT_USER=aip-test-access \
 MINIO_ROOT_PASSWORD=aip-test-secret-please-rotate \
+MINIO_API_CORS_ALLOW_ORIGIN=https://app.example.test \
   minio server "$task_dir/data" --address "127.0.0.1:${port}" --certs-dir "$task_dir/minio-certs" \
   >"$task_dir/minio.log" 2>&1 &
 server_pid=$!
@@ -84,6 +86,10 @@ export AIP_MINIO_BUCKET=object-test-bucket
 export AIP_MINIO_ACCESS_KEY=aip-test-access
 export AIP_MINIO_SECRET_KEY=aip-test-secret-please-rotate
 export AIP_MINIO_CA_PEM="$task_dir/ca.pem"
+# The RT-08 tests create and revoke identities mid-test through the admin client.
+export MC_CONFIG_DIR="$task_dir/mc-config"
+export AIP_MINIO_MC=mc
+export AIP_MINIO_ALIAS=aip-test
 
 cd "$repo_root"
 evidence_dir="${AIP_STORAGE_EVIDENCE_DIR:-$task_dir/evidence}"
@@ -106,6 +112,13 @@ if [[ -z "${AIP_MINIO_ONLY:-}" ]]; then
   run_test pg-minio-ledger cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --test object_ledger_s3 --locked -- --ignored --nocapture
   # Independent WBS 8.20 probe: real PG ledger and TLS MinIO listing boundary.
   run_test pg-minio-list-scan cargo test -p aip-execution --test object_ledger_scan_minio --locked -- --ignored --nocapture
+fi
+
+# RT-08: provider probe, least-privilege credentials, credential state versus URL lifetime, and the operator CLI.
+# Selected with AIP_MINIO_ONLY=probe so the ListScan evidence run keeps its exact set of labels.
+if [[ "${AIP_MINIO_ONLY:-}" == probe ]]; then
+  run_test probe-minio cargo test -p aip-execution --test provider_probe_minio --locked -- --ignored --nocapture --test-threads=1
+  run_test probe-cli cargo test -p aip-service --test objects_probe_cli --locked -- --ignored --nocapture
 fi
 
 # SEC-14: erase removes an account's objects and unfinished multipart uploads from the real store and waits out signed uploads in flight.

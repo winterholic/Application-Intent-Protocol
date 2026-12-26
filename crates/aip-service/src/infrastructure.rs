@@ -99,6 +99,10 @@ pub enum ObjectsConfig {
         access_key_env: String,
         secret_key_env: String,
         session_token_env: Option<String>,
+        /// PEM trust anchor for a private S3-compatible endpoint (an internal CA, a test MinIO). Normal certificate and host
+        /// verification stay on; this only adds a root. Omitted: the platform roots.
+        #[serde(default)]
+        ca_file: Option<PathBuf>,
         /// Per-owner ceiling on bytes signed for or stored, enforced by the server's object ledger.
         #[serde(default = "owner_object_bytes")]
         max_total_bytes: u64,
@@ -416,7 +420,16 @@ pub(super) fn build_objects(config: &super::Config, lookup: &impl Fn(&str) -> Op
             )))
         }
         Some(ObjectsConfig::S3 {
-            endpoint, bucket, region, access_key_env, secret_key_env, session_token_env, max_total_bytes, max_objects, ..
+            endpoint,
+            bucket,
+            region,
+            access_key_env,
+            secret_key_env,
+            session_token_env,
+            ca_file,
+            max_total_bytes,
+            max_objects,
+            ..
         }) => {
             if *max_total_bytes == 0 || *max_total_bytes > i64::MAX as u64 || *max_objects == 0 || *max_objects > 100_000 {
                 return Err(configuration_error());
@@ -431,6 +444,9 @@ pub(super) fn build_objects(config: &super::Config, lookup: &impl Fn(&str) -> Op
             .with_owner_quota(*max_total_bytes, *max_objects);
             if let Some(name) = session_token_env {
                 s = s.with_session_token(credential(name, lookup)?);
+            }
+            if let Some(path) = ca_file {
+                s = s.with_root_certificate_pem(&std::fs::read(path).map_err(|_| configuration_error())?);
             }
             Some(ObjectStorage::S3(Arc::new(aip_execution::objects::S3Store::new(s).map_err(|_| configuration_error())?)))
         }
