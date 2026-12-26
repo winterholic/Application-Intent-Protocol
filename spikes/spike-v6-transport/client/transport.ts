@@ -780,6 +780,37 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
     },
     pending: () => [...pending.keys()],
     /**
+     * Observes the committed result of a write key and identical request without sending the write again: the stored success or
+     * committed rejection, or `WIRE.NOT_FOUND` when nothing is committed yet. It never settles a pending write and never starts a new one.
+     */
+    async status(request: unknown, key: string) {
+      let snapshot: unknown;
+      try {
+        snapshot = JSON.parse(encodeRequestJson(request));
+        if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot) || !validJson(snapshot)) throw new Error("invalid JSON");
+        writeIdentity(snapshot);
+      } catch {
+        throw failure("WIRE.BAD_VALUE", "Invalid write request JSON");
+      }
+      if (!validRequestKey(key)) throw failure("WIRE.BAD_REQUEST", "Invalid write key");
+      const startedGeneration = generation;
+      await ensurePrincipal();
+      if (startedGeneration !== generation) throw new ScopeChanged("쓰기 상태를 읽는 동안 세션이 바뀜");
+      const auth = { token, generation };
+      const res = await postWithToken("/status", { request: snapshot, key }, auth.token);
+      if (auth.generation !== generation) throw new ScopeChanged("쓰기 상태를 읽는 동안 세션이 바뀜");
+      if (res?.ok === true) {
+        const extensionWrite = Object.hasOwn(snapshot as object, "extension");
+        if (!validWriteResponse(res, resultWire, extensionWrite, snapshot, identityKinds) ||
+            (expectedFingerprint !== undefined && res.contractFingerprint !== undefined && res.contractFingerprint !== expectedFingerprint)) {
+          throw failure("CLIENT.PROTOCOL_ERROR", "Invalid committed write receipt", res);
+        }
+      } else if (res?.ok !== false || typeof res.code !== "string") {
+        throw failure("CLIENT.PROTOCOL_ERROR", "Invalid write status response", res);
+      }
+      return freezeOutcome(res);
+    },
+    /**
      * 미확정 쓰기를 버린다. 서버가 그 요청을 실행하지 않았다고 확신할 때만 쓴다(예: 같은 키에 `BAD_REQUEST`를 받았다).
      * 커밋됐을 수 있는 쓰기를 버리면 결과를 영영 알 수 없다. 알 수 없는 키 또는 아직 전송 중인 요청이면 false다.
      */

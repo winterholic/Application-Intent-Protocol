@@ -1,0 +1,152 @@
+{
+  "_comment": "OPS-06 shared wire fixture. Each scenario lists the canned server replies per route (consumed in order, the last one repeats). A reply is a JSON body, {\"$drop\": true} (connection dropped, the write may have committed), {\"$status\": N, \"body\": ...} or {\"$sse\": [frames]}. Both SDKs run against the same replies and must send the same requests and surface the same results.",
+  "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "common": {
+    "/session": [{ "ok": true, "principal": { "actorId": "7" }, "remainingMs": 600000 }],
+    "/capabilities": [{
+      "ok": true,
+      "contractFingerprint": "$FP",
+      "idWire": "safe-number-v13",
+      "protocol": "aip-protocol/1.0",
+      "operations": {
+        "length": { "lifetime": "sync", "effect": "none", "input": { "text": { "type": "Text", "nullable": false } }, "output": { "length": { "type": "Int", "nullable": false } } },
+        "notify": { "lifetime": "durable", "effect": "none", "input": { "text": { "type": "Text", "nullable": false } }, "output": { "length": { "type": "Int", "nullable": false } } },
+        "feed": { "lifetime": "stream", "effect": "none", "maxChunks": 3, "input": { "prompt": { "type": "Text", "nullable": false } }, "chunk": { "text": { "type": "Text", "nullable": false } }, "output": { "tokens": { "type": "Int", "nullable": false } } }
+      }
+    }]
+  },
+  "scenarios": {
+    "session": {},
+    "read": {
+      "/read": [{ "ok": true, "rows": [{ "id": 1, "title": "a" }, { "id": 2, "title": "b" }], "deps": ["Item"], "maxAgeMs": 1000, "contractFingerprint": "$FP" }]
+    },
+    "read-refused": {
+      "/read": [{ "ok": false, "code": "WIRE.ACCESS_DENIED", "msg": "no", "retry": "never", "requestId": "req-denied-1" }]
+    },
+    "read-contract-mismatch": {
+      "/read": [{ "ok": true, "rows": [], "deps": ["Item"], "maxAgeMs": 1000, "contractFingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }]
+    },
+    "aggregate": {
+      "/read": [{ "ok": true, "rows": [3], "deps": ["Item"], "maxAgeMs": 1000, "contractFingerprint": "$FP" }]
+    },
+    "aggregate-decimal": {
+      "/read": [{ "ok": true, "rows": ["9007199254740993.30"], "deps": ["Item"], "maxAgeMs": 1000, "contractFingerprint": "$FP" }]
+    },
+    "extension": {
+      "/extension": [{ "ok": true, "output": { "v": 3 }, "contractFingerprint": "$FP" }]
+    },
+    "apply": {
+      "/apply": [{ "ok": true, "changed": [1], "unchanged": [], "tags": ["Item"], "contractFingerprint": "$FP" }]
+    },
+    "apply-rejected": {
+      "/apply": [{ "ok": false, "code": "WIRE.NOT_FOUND", "msg": "gone", "retry": "never" }]
+    },
+    "create": {
+      "/apply": [{ "ok": true, "created": [{ "resource": "Item", "id": 9 }], "changed": [], "unchanged": [], "tags": ["Item"], "contractFingerprint": "$FP" }]
+    },
+    "upsert": {
+      "/apply": [{ "ok": true, "outcome": "created", "id": 5, "created": 5, "tags": ["Item"], "contractFingerprint": "$FP" }]
+    },
+    "operation": {
+      "/operation": [{ "ok": true, "output": { "length": 5 }, "contractFingerprint": "$FP" }]
+    },
+    "stream": {
+      "/operation/stream": [{ "$sse": [
+        "event: chunk\ndata: {\"seq\":1,\"chunk\":{\"text\":\"he\"}}\n\n",
+        "event: chunk\ndata: {\"seq\":2,\"chunk\":{\"text\":\"llo\"}}\n\n",
+        "event: done\ndata: {\"ok\":true,\"output\":{\"tokens\":2},\"chunks\":2,\"contractFingerprint\":\"$FP\"}\n\n"
+      ] }]
+    },
+    "stream-truncated": {
+      "/operation/stream": [{ "$sse": [
+        "event: chunk\ndata: {\"seq\":1,\"chunk\":{\"text\":\"he\"}}\n\n"
+      ] }]
+    },
+    "jobs": {
+      "/jobs/enqueue": [{ "ok": true, "run": { "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "operation": "notify", "state": "QUEUED", "attempt": 0 }, "contractFingerprint": "$FP" }],
+      "/jobs/status": [{ "ok": true, "run": { "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "operation": "notify", "state": "RUNNING", "attempt": 1 }, "contractFingerprint": "$FP" }],
+      "/jobs/signal": [{ "ok": true, "run": { "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "operation": "notify", "state": "RUNNING", "attempt": 1 }, "contractFingerprint": "$FP" }],
+      "/jobs/cancel": [{ "ok": true, "run": { "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "operation": "notify", "state": "CANCELLED", "attempt": 1 }, "contractFingerprint": "$FP" }],
+      "/jobs/result": [{ "ok": true, "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "operation": "notify", "output": { "length": 5 }, "contractFingerprint": "$FP" }]
+    },
+    "files": {
+      "/files/put": [{ "ok": true, "file": { "id": "file-1", "bucket": "reports", "name": "a.txt", "mediaType": "text/plain", "size": 5 }, "contractFingerprint": "$FP" }],
+      "/files/get": [{ "ok": true, "file": { "id": "file-1", "bucket": "reports", "name": "a.txt", "mediaType": "text/plain", "size": 5 }, "base64": "aGVsbG8=", "contractFingerprint": "$FP" }],
+      "/files/delete": [{ "ok": true, "deleted": true, "contractFingerprint": "$FP" }]
+    },
+    "events": {
+      "/events/read": [{ "ok": true, "events": [{ "cursor": "opaque:cursor", "payload": { "n": 1 } }], "cursor": "opaque:next", "contractFingerprint": "$FP" }]
+    },
+    "privacy": {
+      "/verify/start": [{ "ok": true, "accepted": true, "expiresInSecs": 600, "contractFingerprint": "$FP" }],
+      "/verify/confirm": [{ "ok": true, "contractFingerprint": "$FP" }],
+      "/verify/status": [{ "ok": true, "state": "VERIFIED", "verified": ["contact_email"], "contractFingerprint": "$FP" }],
+      "/privacy/consent": [{ "ok": true, "contractFingerprint": "$FP" }],
+      "/privacy/consents": [{ "ok": true, "consents": [{ "purpose": "marketing", "version": "v1", "state": "GIVEN" }], "contractFingerprint": "$FP" }],
+      "/privacy/export": [{ "ok": true, "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "expiresAt": "2026-12-28T00:00:00Z", "bytes": 12, "contractFingerprint": "$FP" }],
+      "/privacy/export/get": [{ "ok": true, "export": { "rows": 1 }, "expiresAt": "2026-12-28T00:00:00Z", "contractFingerprint": "$FP" }],
+      "/privacy/erase": [{ "ok": true, "complete": true, "request": { "id": 1, "state": "DONE", "targets": [{ "name": "Item", "state": "DONE" }] }, "contractFingerprint": "$FP" }],
+      "/privacy/erase/status": [{ "ok": true, "request": { "id": 1, "state": "DONE", "targets": [] }, "contractFingerprint": "$FP" }]
+    },
+    "rag": {
+      "/rag/search": [{ "ok": true, "hits": [{ "text": "alpha", "score": 0.9, "citation": { "sourceId": "S1", "documentId": "d1", "chunkIndex": 0, "source": "doc://d1" } }], "contractFingerprint": "$FP" }],
+      "/rag/answer": [{ "ok": true, "answer": "alpha is first", "citations": [{ "sourceId": "S1", "documentId": "d1", "chunkIndex": 0, "source": "doc://d1" }], "contractFingerprint": "$FP" }],
+      "/rag/index": [{ "ok": true, "chunks": 2, "contractFingerprint": "$FP" }],
+      "/rag/delete": [{ "ok": true, "deleted": 2, "contractFingerprint": "$FP" }]
+    },
+    "messages": {
+      "/messages/enqueue": [{ "ok": true, "message": { "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "owner": "7", "queue": "mail", "payload": { "to": "a" }, "state": "READY", "deliveries": 0, "max_deliveries": 5, "last_error": null }, "contractFingerprint": "$FP" }],
+      "/messages/claim": [{ "ok": true, "lease": { "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "owner": "7", "queue": "mail", "payload": { "to": "a" }, "deliveries": 1, "max_deliveries": 5, "epoch": 1, "token": "0e3b8f40-1111-4222-8333-444455556666", "worker": "w1", "lease_until": "2026-12-27T00:00:30Z" }, "contractFingerprint": "$FP" }],
+      "/messages/ack": [{ "ok": true, "acknowledged": true, "contractFingerprint": "$FP" }],
+      "/messages/nack": [{ "ok": true, "released": true, "contractFingerprint": "$FP" }],
+      "/messages/dead": [{ "ok": true, "items": [{ "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "owner": "7", "queue": "mail", "payload": { "to": "a" }, "deliveries": 5, "max_deliveries": 5, "last_error": "boom", "created_at": "2026-12-27T00:00:00Z" }], "next_cursor": null, "contractFingerprint": "$FP" }],
+      "/messages/redrive": [{ "ok": true, "redriven": true, "contractFingerprint": "$FP" }]
+    },
+    "objects": {
+      "/objects/sign": [{ "ok": true, "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "method": "PUT", "url": "https://store.example.test/o/1?sig=x", "headers": { "content-length": "5", "content-type": "text/plain" }, "expiresIn": 300, "contractFingerprint": "$FP" }],
+      "/objects/confirm": [{ "ok": true, "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "size": 5, "contractFingerprint": "$FP" }],
+      "/objects/multipart/start": [{ "ok": true, "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "uploadId": "up-1", "contractFingerprint": "$FP" }],
+      "/objects/multipart/part": [{ "ok": true, "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "partNumber": 1, "method": "PUT", "url": "https://store.example.test/o/1?part=1", "headers": { "content-length": "5" }, "expiresIn": 300, "contractFingerprint": "$FP" }],
+      "/objects/multipart/complete": [{ "ok": true, "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "completed": true, "contractFingerprint": "$FP" }],
+      "/objects/multipart/abort": [{ "ok": true, "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "aborted": true, "contractFingerprint": "$FP" }]
+    },
+    "pending-recovery": {
+      "/apply": [
+        { "$drop": true },
+        { "ok": true, "changed": [1], "unchanged": [], "tags": ["Item"], "replayed": true, "contractFingerprint": "$FP" }
+      ]
+    },
+    "pending-unsettled": {
+      "/apply": [
+        { "$drop": true },
+        { "$drop": true },
+        { "ok": true, "changed": [1], "unchanged": [], "tags": ["Item"], "replayed": true, "contractFingerprint": "$FP" }
+      ]
+    },
+    "bundle": {
+      "/apply": [{ "ok": true, "applied": [{ "changed": [9], "unchanged": [] }], "created": [{ "resource": "Item", "id": 9 }], "tags": ["Item"], "contractFingerprint": "$FP" }]
+    },
+    "compose": {
+      "/apply": [{ "ok": true, "applied": [{ "changed": [1], "unchanged": [] }], "created": [{ "resource": "Log", "id": 4 }], "ops": [{ "kind": "compose", "applied": [0, 1], "created": [0, 1] }], "tags": ["Item", "Log"], "contractFingerprint": "$FP" }]
+    },
+    "write-status": {
+      "/status": [
+        { "ok": false, "code": "WIRE.NOT_FOUND", "msg": "nothing committed", "retry": "never" },
+        { "ok": true, "changed": [1], "unchanged": [], "tags": ["Item"], "replayed": true, "contractFingerprint": "$FP" }
+      ]
+    },
+    "jobs-wait": {
+      "/jobs/status": [
+        { "ok": true, "run": { "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "operation": "notify", "state": "RUNNING", "attempt": 1 }, "contractFingerprint": "$FP" },
+        { "ok": true, "run": { "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "operation": "notify", "state": "SUCCEEDED", "attempt": 1 }, "contractFingerprint": "$FP" }
+      ]
+    },
+    "delegation": {
+      "/read": [{ "ok": true, "rows": [], "deps": ["Item"], "maxAgeMs": 1000, "contractFingerprint": "$FP" }],
+      "/apply": [{ "ok": true, "changed": [1], "unchanged": [], "tags": ["Item"], "contractFingerprint": "$FP" }],
+      "/extension": [{ "ok": true, "output": { "v": 3 }, "contractFingerprint": "$FP" }],
+      "/jobs/enqueue": [{ "ok": true, "run": { "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "operation": "notify", "state": "QUEUED", "attempt": 0 }, "contractFingerprint": "$FP" }],
+      "/jobs/status": [{ "ok": true, "run": { "id": "9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d", "operation": "notify", "state": "RUNNING", "attempt": 1 }, "contractFingerprint": "$FP" }]
+    }
+  }
+}

@@ -846,6 +846,9 @@ class Client:
         self.privacy = _Privacy(self)
         self.files = _Files(self)
         self.events = _Events(self)
+        self.objects = _Objects(self)
+        self.messages = _Messages(self)
+        self.rag = _Rag(self)
 
     # -- wire ---------------------------------------------------------------------------------
     def _post(self, path: str, body: Any, token: Any = ..., contract: bool = True) -> Any:
@@ -1043,6 +1046,35 @@ class Client:
         if not isinstance(response.get("rows"), list):
             raise AipError("CLIENT.PROTOCOL_ERROR", "읽기 응답 계약 오류", _request_id(response))
         return response["rows"]
+
+    def aggregate(self, aggregate: str, input: Optional[dict] = None, filter: Optional[list] = None) -> Optional[int]:
+        """One integer aggregate the contract exposes (`expose aggregate`), as `int` or `None` (no visible rows). A declared Decimal
+        aggregate is `aggregate_decimal`; its exact string is never read as a number."""
+        rows = self._aggregate_rows(aggregate, input, filter)
+        value = rows[0]
+        if value is not None and (type(value) is not int or abs(value) > (1 << 53) - 1):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid integer aggregate response")
+        return value
+
+    def aggregate_decimal(self, aggregate: str, input: Optional[dict] = None, filter: Optional[list] = None) -> str:
+        """A declared standalone Decimal aggregate as an exact fixed-point string (for example `"9007199254740993.30"`)."""
+        rows = self._aggregate_rows(aggregate, input, filter)
+        value = rows[0]
+        if not isinstance(value, str) or not re.fullmatch(r"-?(0|[1-9][0-9]{0,37})(\.[0-9]{1,38})?", value):
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid Decimal aggregate response")
+        return value
+
+    def _aggregate_rows(self, aggregate: Any, input: Optional[dict], filter: Optional[list]) -> list:
+        if not isinstance(aggregate, str) or not re.fullmatch(r"[A-Z][A-Za-z0-9]*\.[a-z][A-Za-z0-9]*", aggregate):
+            raise AipError("WIRE.BAD_VALUE", "aggregate 이름은 Resource.name 형식이어야 함")
+        query: dict = {"aggregate": aggregate, "input": {} if input is None else input}
+        # An aggregate that takes no caller filter refuses the key itself, so it is sent only when the caller gives one.
+        if filter is not None:
+            query["filter"] = filter
+        rows = self.read(query)
+        if len(rows) != 1:
+            raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid aggregate response")
+        return rows
 
     def subscribe_read(self, query: dict, *, validate_rows: Callable[[dict, list], bool],
                        cancelled: Optional[Callable[[], bool]] = None) -> Generator[dict, None, None]:
@@ -1279,6 +1311,15 @@ class Client:
     def pending(self) -> list:
         return list(self._pending)
 
+    def discard_pending(self, key: str) -> bool:
+        """Forgets an unsettled write. Use it only when you are sure the server never ran the request (for example the same key
+        got `BAD_REQUEST`): a write that may have committed and is discarded can never be confirmed. An unknown key or a request
+        still in flight returns False."""
+        if key not in self._pending or key in self._active_writes:
+            return False
+        del self._pending[key]
+        return True
+
     def retry_pending(self) -> list:
         settled = []
         for key, request in list(self._pending.items()):
@@ -1347,6 +1388,18 @@ class Client:
             except AipError as error:
                 raise AipError(error.code, str(error), _request_id(response)) from error
         return output
+
+    def extension(self, name: str, input: dict) -> Any:
+        """Calls a read extension of the contract (`"Resource.name"`) as the signed-in user and returns its output. The same
+        contract-fingerprint pin and session-scope checks as `read` apply; nothing is written or retried."""
+        generation = self._session_generation
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Z][A-Za-z0-9]*\.[a-z][A-Za-z0-9]*", name) or type(input) is not dict:
+            raise AipError("WIRE.BAD_VALUE", "확장 이름은 Resource.name 형식이어야 하고 입력은 객체여야 함")
+        snapshot = json.loads(_encode_request(input))
+        response = self._managed_read("/extension", {"extension": name, "input": snapshot}, generation)
+        if "output" not in response:
+            raise AipError("CLIENT.PROTOCOL_ERROR", "확장 출력 누락", _request_id(response))
+        return response["output"]
 
     def stream(self, name: str, input: dict) -> "OperationStream":
         """Open one `operation stream`: iterate the result for typed chunks, then read `.result` for the typed output.
@@ -1946,3 +1999,6 @@ def connect_compatibility_reads(base_url: str, token: str, contract_fingerprint:
 
 # Imported last: the stream module reads the helpers above.
 from ._operation_stream import AsyncOperationStream, OperationStream  # noqa: E402
+
+
+from ._infrastructure import _Messages, _Objects, _Rag  # noqa: E402  (needs the names defined above)

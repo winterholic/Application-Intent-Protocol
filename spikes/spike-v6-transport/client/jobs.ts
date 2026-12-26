@@ -273,6 +273,34 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
     return deepFreeze({ id, status: jobStatus(run), ...(run.error ? { error: run.error } : {}) });
   }
 
+  const ACTIVE = new Set<JobStatus>(["QUEUED", "RUNNING", "CANCEL_REQUESTED"]);
+  /**
+   * Polls `status` until the job is no longer queued, running or cancel-requested, or until `timeoutMs` (default 30000) has passed,
+   * and returns the last observation. A job still active at the deadline is returned as such, not an error. Never starts another
+   * request once the budget is spent. The Python SDK's `jobs.wait(id, timeout, interval)` takes seconds instead of milliseconds.
+   */
+  async function waitForJob(id: string, options: { readonly timeoutMs?: number; readonly intervalMs?: number; readonly signal?: AbortSignal } = {}): Promise<JobReceipt> {
+    if (!options || typeof options !== "object" || Array.isArray(options)) throw error("WIRE.BAD_VALUE", "job wait 옵션이 잘못되었습니다");
+    const timeoutMs = options.timeoutMs ?? 30_000, intervalMs = options.intervalMs ?? 200;
+    if (typeof timeoutMs !== "number" || typeof intervalMs !== "number" || !Number.isFinite(timeoutMs) || !Number.isFinite(intervalMs) || timeoutMs < 0 || intervalMs <= 0) {
+      throw error("WIRE.BAD_VALUE", "job wait 시간이 잘못되었습니다");
+    }
+    const signal = options.signal;
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      signal?.throwIfAborted();
+      const receipt = await status(id);
+      const remaining = deadline - Date.now();
+      if (!ACTIVE.has(receipt.status) || remaining <= 0) return receipt;
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => { signal?.removeEventListener("abort", onAbort); resolve(); }, Math.min(intervalMs, remaining));
+        const onAbort = () => { clearTimeout(timer); reject(signal?.reason ?? new DOMException("job wait가 취소되었습니다", "AbortError")); };
+        signal?.addEventListener("abort", onAbort, { once: true });
+      });
+      if (Date.now() >= deadline) return receipt;
+    }
+  }
+
   async function cancel(id: string): Promise<JobReceipt> {
     if (!validJobId(id)) throw error("WIRE.BAD_VALUE", "job id 형식이 잘못되었습니다");
     return mutationReceipt("/jobs/cancel", { id }, (run, response) => {
@@ -426,6 +454,7 @@ export function createJobsClient<O extends ExtensionContractShape<O>>(post: Jobs
       });
     },
     status,
+    wait: waitForJob,
     cancel,
     signal,
     async result<const K extends keyof O & string>(id: string, operation: K): Promise<JobResult<O, K>> {
