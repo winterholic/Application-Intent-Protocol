@@ -82,7 +82,7 @@ jobs:
           rustup update stable
           rustup default stable
       - name: Run package isolation and resource-fault tests under Bubblewrap
-        run: cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test job_package_isolation --test job_resource_faults -- --test-threads=1 --nocapture
+        run: cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test job_package_isolation --test job_resource_faults --test extension_abi --test exec03_extension_access --test exec08_error_classes -- --test-threads=1 --nocapture
 
   # EXEC-11: the same managed jobs under real cgroup v2 limits in a delegated systemd scope.
   cgroup-managed:

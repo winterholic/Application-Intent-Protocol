@@ -1,0 +1,48 @@
+// One definition for the extension access (EXEC-03) and business error (EXEC-08) contracts: `add` is an internal transition that
+// only an extension or a job may apply, `reset` is public, and the one named rule `working` guards rows and both transitions.
+resource Member { fields { id: Id; suspended: Bool } }
+actor Member
+predicate working(m: Member) = not m.suspended
+resource Tally {
+  fields { id: Id; owner: Member; total: Int(0..1000000); version: Int(0..1000000) }
+  rows read when working(actor) and owner = actor
+  expose read { select id, total, version; filter id.eq; sort id; budget { rows 2; depth 1; deadline 2s; cost 1000; offset 100; cursor } }
+  transition add { allow working(actor) and owner = actor; from true; patch total; expect version; to version = this.version + 1 }
+  expose apply add { target id; bulk maxRows 1; internal }
+  transition reset { allow working(actor) and owner = actor; from true; to total = 0 }
+  expose apply reset { target id; bulk maxRows 1 }
+  check capped when total <= 500
+  extension write bump {
+    input { id: Tally.Id; amount: Int(0..1000); version: Int(0..1000000); mode: Text(1..12) }
+    output { total: Int; seen: Text(0..60) }
+    access read.Tally, Tally.add
+    effect db
+    deadline 3s
+    implementation "ex.bump"
+  }
+  extension write noInternal {
+    input { id: Tally.Id; amount: Int(0..1000); version: Int(0..1000000); mode: Text(1..12) }
+    output { total: Int; seen: Text(0..60) }
+    access Tally.reset
+    effect db
+    deadline 3s
+    implementation "ex.noInternal"
+  }
+}
+operation job bumpJob {
+  input { id: Tally.Id; amount: Int(0..1000); version: Int(0..1000000); mode: Text(1..12) }
+  output { total: Int; seen: Text(0..60) }
+  allow working(actor)
+  access read.Tally, Tally.add
+  effect managed
+  deadline 10s
+  implementation "ex.bumpJob"
+}
+operation read probe {
+  input { mode: Text(1..12) }
+  output { ok: Bool }
+  allow actor != null
+  effect none
+  deadline 2s
+  implementation "ex.probe"
+}

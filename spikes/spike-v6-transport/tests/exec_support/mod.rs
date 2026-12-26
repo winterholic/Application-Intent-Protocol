@@ -171,11 +171,16 @@ impl Env {
     }
 
     pub async fn start(&self, lang: WorkerLang, dir: PathBuf, write: bool, infrastructure: Infrastructure) -> Server {
+        self.start_via(lang, dir, write, infrastructure, aip_test_support::test_database_url!().into()).await
+    }
+
+    /// Same as `start` with an explicit database URL, for a fault proxy between the server and PostgreSQL.
+    pub async fn start_via(&self, lang: WorkerLang, dir: PathBuf, write: bool, infrastructure: Infrastructure, db_url: String) -> Server {
         listen_with_infrastructure(
             self.facts.clone(),
             IdWire::SafeNumber,
             "127.0.0.1:0".parse().unwrap(),
-            aip_test_support::test_database_url!().into(),
+            db_url,
             Some(ReadExtensions { lang, dir }),
             ServerOptions::default(),
             write,

@@ -1699,6 +1699,13 @@ async fn settle_stopped_run(
         Some((state, code)) => {
             crate::metrics::observe_job(&lease.operation, state, code, started.elapsed());
             export_job_span(rt, lease, state, code, started);
+            // One line per decided attempt: the run id a caller already holds, the attempt's state and platform code. Never input, output,
+            // worker text or a business message, so an operator can correlate a failed run without the log becoming a data store.
+            eprintln!(
+                "{}",
+                json!({"event":"job_attempt_finished","id":lease.run_id.to_string(),"attempt":lease.attempt,"state":state,"code":code,
+                "elapsedMs":started.elapsed().as_millis(),"traceId":lease_trace_id(lease)})
+            );
         }
         // The lease still guards the run: it expires and the run is claimed again or failed by the usual recovery.
         None => {

@@ -101,15 +101,21 @@ async fn a_worker_killed_after_a_committed_effect_loses_nothing_and_leaks_nothin
             assert_eq!(journal(id).await, vec!["SUCCEEDED".to_string()], "{label} {mode}: the effect was journaled more or less than once");
         }
 
-        // The pids limit contains a thread bomb: the worker survives, far fewer threads than asked for were started.
+        // The pids limit contains a thread bomb. Either the runtime copes with the refusal and reports far fewer threads than it asked for
+        // (Python), or it dies on the failed thread creation and the run ends as a worker failure (Node); without the limit the run
+        // would succeed with every thread started. Either way the committed effect stays.
         if cgroup.is_some() {
             let counter = take_counter();
             let (id, status) = env.run(addr, "a1", "fault", json!({"mode":"threads","id":counter}), &format!("threads-{label}")).await;
-            assert_eq!(status["run"]["state"], "SUCCEEDED", "{label}: {status}");
-            let done = env.output(addr, "a1", &id).await["done"].as_str().unwrap().to_string();
-            let started: u32 = done.strip_prefix("started ").unwrap().parse().unwrap();
-            assert!(started < PIDS, "{label}: pids.max did not bound the thread bomb ({done})");
-            assert_eq!(hits(counter).await, 7);
+            match status["run"]["state"].as_str().unwrap() {
+                "SUCCEEDED" => {
+                    let done = env.output(addr, "a1", &id).await["done"].as_str().unwrap().to_string();
+                    let started: u32 = done.strip_prefix("started ").unwrap().parse().unwrap();
+                    assert!(started < PIDS, "{label}: pids.max did not bound the thread bomb ({done})");
+                }
+                _ => assert_eq!(status["run"]["error"], "WIRE.WORKER_FAILED", "{label}: {status}"),
+            }
+            assert_eq!(hits(counter).await, 7, "{label}: the committed effect was lost");
         }
 
         // Slots: more concurrent faulting runs than worker slots (4) all end, and an ordinary run still gets a worker afterwards.
