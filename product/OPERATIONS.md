@@ -292,15 +292,32 @@ aip service compat-plan --old v1.aip --new v2.aip --wire decimal --allow-read ex
 "compatibility": {"manifest": "compat.json"}
 ```
 
-쌍은 기존 operation이 사실 전체(정책 `allow`, deadline, 구현 포함)까지 똑같고 새 버전은 동기·effect none인 read operation만 더한 경우에만 만들어진다. 정책이 다르거나, operation이 빠지거나, job·write가 늘었거나, 지문이 안 바뀌었거나, 이름이 두 버전에 공유되지 않으면 `compat-plan`이 `COMPAT_INELIGIBLE`/`COMPAT_PLAN`으로 거부한다. 서비스는 시작할 때 자기 DB marker로 만든 preflight 영수증에 맞춰 manifest를 다시 검증하고, 핀이 고쳐졌거나 배포된 정의가 쌍에 없거나 알 수 없는 항목이 있으면 시작하지 않는다(`COMPAT_CONFIG`).
+쌍은 기존 operation이 사실 전체(정책 `allow`, deadline, 구현 포함)까지 똑같고 새 버전은 동기·effect none인 read operation과 durable job만 더한 경우에만 만들어진다. 정책이 다르거나, operation이 빠지거나, stream이나 다른 종류의 operation이 늘었거나, 지문이 안 바뀌었거나, 이름이 두 버전에 공유되지 않으면 `compat-plan`이 `COMPAT_INELIGIBLE`/`COMPAT_PLAN`으로 거부한다. 서비스는 시작할 때 자기 DB marker로 만든 preflight 영수증에 맞춰 manifest를 다시 검증하고, 핀이 고쳐졌거나 배포된 정의가 쌍에 없거나 알 수 없는 항목이 있으면 시작하지 않는다(`COMPAT_CONFIG`).
 
-호출은 SDK의 `connectCompatibilityReads(base, token, binding, {serverFingerprint, serverFactsDigest, allowedOperations})` 또는 Python `connect_compatibility_reads(...)`로 한다(핀은 서버 쪽 서비스의 지문과 `facts_digest`, `allowedOperations`는 manifest의 `allowSharedReads` 전체와 같아야 한다). 서버는 `POST /capabilities {"compatibility":"aip-operation-compatibility/1"}`와 `POST /operation`만 상대 지문으로 받는다. 둘 다 인증, rate admission, rollout gate, 입력 검증, 배포 fence(저장된 marker가 실행 정의와 같아야 함)를 그대로 거치고, 실행은 답하는 서비스의 현재 정책으로 한다. 이전 정책으로 실행하는 경로는 없다. manifest에 올라 있다는 사실은 권한이 아니라서 `allow false`인 operation은 자기 클라이언트에게와 같은 코드로 거부한다. `/read`, `/apply`, `/status`, `/extension`, `/operation/stream`, `/jobs/*`, 파일·이벤트·메시지·RAG·객체는 지문이 다르면 기존대로 거부한다. `x-aip-on-behalf-of`가 붙은 호출은 이 경로로 받지 않는다.
+호출은 SDK의 `connectCompatibilityReads(base, token, binding, {serverFingerprint, serverFactsDigest, allowedOperations})` 또는 Python `connect_compatibility_reads(...)`로 한다(핀은 서버 쪽 서비스의 지문과 `facts_digest`, `allowedOperations`는 manifest의 `allowSharedReads` 전체와 같아야 한다). 서버는 `POST /capabilities {"compatibility":"aip-operation-compatibility/1"}`와 `POST /operation`만 상대 지문으로 받는다. 둘 다 인증, rate admission, rollout gate, 입력 검증, 배포 fence(저장된 marker가 실행 정의와 같아야 함)를 그대로 거치고, 실행은 답하는 서비스의 현재 정책으로 한다. 이전 정책으로 실행하는 경로는 없다. manifest에 올라 있다는 사실은 권한이 아니라서 `allow false`인 operation은 자기 클라이언트에게와 같은 코드로 거부한다. manifest 1에서 `/read`, `/apply`, `/status`, `/extension`, `/operation/stream`, `/jobs/*`, 파일·이벤트·메시지·RAG·객체는 지문이 다르면 기존대로 거부한다(manifest 2는 아래). `x-aip-on-behalf-of`가 붙은 호출은 이 경로로 받지 않는다.
 
-PostgreSQL 어댑터 전용이다. 쌍을 만드는 입력은 코드 DSL(`.aip`)이고, 다른 작성 형식으로 쓴 정의는 `.aip`로 내보낸 뒤 계획한다.
+#### 쓰기와 job까지 넓힌 manifest(`aip-operation-compatibility/2`)
+
+같은 쌍이어도 이전 SDK가 새 서비스에 쓰기를 보내거나 job을 넣어야 하는 구간이 있다. manifest 2는 쌍마다 호출을 종류별로 승인한다. 승인한 항목만 받고, 나머지는 `WIRE.COMPAT_UNSUPPORTED`(재시도 never, 아무것도 실행되지 않음)로 거부한다.
+
+```
+aip service compat-plan --old v1.aip --new v2.e.ts --wire decimal \
+  --allow-resource-read Item --allow-write Item.bump --allow-write 'Item.$create' \
+  --allow-write-extension Item.stamp --allow-job slow --allow-read existing --out compat.json
+```
+
+- 입력은 다섯 작성 형식(`.aip`, `.e.ts`, `.e.py`, `.h.ts`, `.h.py`) 어느 것이든 되고, 두 파일의 형식이 달라도 된다. 같은 정의는 형식과 무관하게 같은 지문 쌍을 만든다(manifest에 `oldForm`/`newForm`이 적힌다). `--allow-read`만 주고 두 파일이 `.aip`면 예전과 같은 manifest 1을 쓴다.
+- 새 버전이 더할 수 있는 것은 동기 effect none read와 durable job뿐이다. 나머지 사실(자원, 정책, transition, 확장, 기존 operation)은 두 버전이 한 글자도 달라서는 안 된다. 그래서 승인할 수 있는 쓰기 동작(`Resource.transition`, `Resource.$create`, `Resource.$upsert`, `Resource.$compose`, 공개 write 확장)과 job은 두 버전에서 같은 선언이다. 새로 더한 job은 상대가 모르므로 승인할 수 없다.
+- 승인 단위: `--allow-read`(공유 operation), `--allow-resource-read`(`/read`의 `Resource` 또는 `Resource.aggregate`), `--allow-write`(transition·create·upsert·compose), `--allow-write-extension`, `--allow-job`(`/jobs/enqueue`와 `status`·`result`·`cancel`·`signal`). 묶음(`atomic`)은 모든 단계가 승인 목록에 있을 때만 받는다. 한 단계라도 없으면 통째로 거부한다.
+- 이 manifest를 쓰는 서비스는 승인된 상대가 목록 밖 호출을 하면 `WIRE.CONTRACT_MISMATCH` 대신 `WIRE.COMPAT_UNSUPPORTED`를 낸다. 인증이 먼저라서 인증 안 된 호출자는 manifest에 대해 아무것도 알 수 없다. 승인되지 않은 지문, `x-aip-on-behalf-of`가 붙은 호출은 이전과 같다.
+- 쓰기는 답하는 서비스의 현재 정의와 정책, 입력 검증, rollout gate, 멱등 journal로 한 번만 실행된다. 같은 `key`는 어느 버전이 보냈든 같은 쓰기라서 새 버전 클라이언트가 다시 보내도 재생(`replayed`)이다. 같은 키로 다른 요청을 보내면 `WIRE.IDEMPOTENCY_MISMATCH`다. job은 답하는 서비스의 계약으로 journal에 기록되고 실행된다.
+- SDK: `connectCompatibility(base, token, binding, {serverFingerprint, serverFactsDigest, operations, resourceReads, writes, jobs})`, Python `connect_compatibility(...)`. 목록은 manifest와 같아야 하고(서버 카탈로그와 비교한다), 목록 밖 호출은 요청을 보내기 전에 `WIRE.NOT_EXPOSED`로 거부한다. 쓰기와 enqueue의 `key`는 호출자가 준다. 재시도, 키 이전, 기본 클라이언트로의 대체는 하지 않는다.
+- 어댑터: PostgreSQL과 MySQL 모두 같은 manifest와 같은 거부 코드다. MySQL은 서비스가 시작할 때 읽은 정의와 검증한 marker에 manifest를 묶는다(외부 mapping이 더하는 사실은 쌍의 사실에 들어가지 않는다). manifest의 `scope`는 배포가 내는 계약 범위와 같아야 한다. PostgreSQL은 항상 `all-extensions`, MySQL은 worker 쓰기나 job을 켜면 `all-extensions`, worker만 있으면 `extensions`, 없으면 `apply`다. 쌍이 서비스의 실제 지문을 만들지 못하면 서비스는 시작하지 않는다(`COMPAT_CONFIG`).
+- 이 설계의 기록: `plan-docs/decisions/OPS-01-writes-jobs-coexistence-2026-12-27-claude.md`.
 
 ## 배포 단계 게이트(OPS-11)
 
-운영자가 operation이나 확장을 호출자별로 끄고 켜는 장치다. 게이트는 제한만 한다. 인증, 행 정책, `allow`, 배포 fence, schema digest, 계약 지문 검사는 게이트를 통과한 요청에도 그대로 적용되므로 어떤 flag 값도 정책이 거부하는 요청을 받아들이게 하지 못한다. 문서에 쓰인 것이 없으면 아무것도 막지 않는다. PostgreSQL 어댑터 전용이다(MySQL 어댑터는 `rollout` 설정이 있으면 시작을 거부한다). 설계와 위협 모델은 `plan-docs/decisions/OPS-11-rollout-gates-2026-12-26-claude.md`다.
+운영자가 operation이나 확장을 호출자별로 끄고 켜는 장치다. 게이트는 제한만 한다. 인증, 행 정책, `allow`, 배포 fence, schema digest, 계약 지문 검사는 게이트를 통과한 요청에도 그대로 적용되므로 어떤 flag 값도 정책이 거부하는 요청을 받아들이게 하지 못한다. 문서에 쓰인 것이 없으면 아무것도 막지 않는다. PostgreSQL과 MySQL 어댑터에서 같은 문서와 같은 의미로 동작한다(MySQL은 서비스의 meta schema에 같은 두 테이블을 둔다). 설계와 위협 모델은 `plan-docs/decisions/OPS-11-rollout-gates-2026-12-26-claude.md`다.
 
 ```
 aip service rollout --config service.json enable                       # 테이블 생성(migration 역할). 서버 설정에 rollout을 넣고 재시작
@@ -325,7 +342,7 @@ aip service rollout --config service.json status --within-secs 120     # 최근 
 
 호출자가 받는 코드는 둘이다. `WIRE.FEATURE_DISABLED`(재시도 never)는 운영자가 이 호출자에게 대상을 껐다는 뜻이고 요청은 시작되지 않았다. `WIRE.ROLLOUT_UNAVAILABLE`(재시도 later)는 이 인스턴스가 현재 유효한 generation을 증명하지 못한다는 뜻이다. 후자는 테이블을 `max_staleness_secs` 동안 읽지 못했을 때, 최신 행이 검증이나 digest 검사에 실패했을 때, 최신 generation이 이 프로세스가 적용한 것보다 낮을 때(복원본, 뒤처진 replica, 지워진 행), 같은 generation 번호의 digest가 달라졌을 때(분기된 기록) 게이트가 걸린 대상에만 나온다. 게이트가 없는 대상은 어떤 경우에도 영향이 없다. 시작한 요청은 시작할 때 한 번 판정되고, 이미 큐에 들어간 job은 이후 generation이 회수하지 않는다.
 
-테이블 `aip_rollout_generation`은 append-only다(UPDATE·DELETE·TRUNCATE는 소유자도 거부). 런타임 역할에는 `aip_rollout_generation` SELECT와 `aip_rollout_instances` INSERT·UPDATE만 주면 되고 generation은 쓸 수 없다. `/metrics`는 `aip_rollout_generation`, `aip_rollout_broken`, `aip_rollout_refresh_failures_total`, `aip_rollout_denied_total{reason}`를 낸다. 비밀은 문서에 넣지 않는다.
+테이블 `aip_rollout_generation`은 append-only다(PostgreSQL은 UPDATE·DELETE·TRUNCATE를 소유자도 거부한다. MySQL은 트리거가 UPDATE·DELETE를 소유자도 거부하고, TRUNCATE·DROP은 런타임 역할에 그 권한을 주지 않는 것으로 막으므로 migration 역할은 이 두 가지를 할 수 있다). 런타임 역할에는 `aip_rollout_generation` SELECT와 `aip_rollout_instances` INSERT·UPDATE만 주면 되고 generation은 쓸 수 없다. `/metrics`는 `aip_rollout_generation`, `aip_rollout_broken`, `aip_rollout_refresh_failures_total`, `aip_rollout_denied_total{reason}`를 낸다. 비밀은 문서에 넣지 않는다.
 
 ### 비밀 관리: Vault 호환 provider(SEC-10)
 
