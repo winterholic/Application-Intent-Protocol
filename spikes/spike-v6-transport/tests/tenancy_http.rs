@@ -813,3 +813,267 @@ async fn a_revoked_principal_gets_no_use_of_the_remaining_quota_and_the_policy_s
     bad.routes = vec!["write".into()];
     assert!(start_rate(runtime_setup(), None, vec![bad], false).await.is_err());
 }
+
+// ---- SEC-05: the request's principal, its tenant membership and the deployment stay valid until a write commits ----
+
+async fn wait_for_backend(owner: &spike_v2_read::OwnedConnection, condition: &str) {
+    let sql = format!("SELECT count(*) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND datname = current_database() AND {condition}");
+    for _ in 0..200 {
+        if owner.query_one(&sql, &[]).await.unwrap().get::<_, i64>(0) > 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("no backend reached: {condition}");
+}
+
+async fn note_closed(f: &Fixture, id: i64) -> bool {
+    f.owner.query_one(&format!("SELECT closed FROM {}.note WHERE id = {id}", f.schema), &[]).await.unwrap().get(0)
+}
+
+async fn receipts(f: &Fixture, key: &str) -> i64 {
+    f.owner.query_one(&format!("SELECT count(*) FROM {}.aip_idem WHERE key = $1", f.schema), &[&key]).await.unwrap().get(0)
+}
+
+fn close_request(key: &str, id: i64) -> Value {
+    json!({"key": key, "request": {"apply": "Note.close", "target": {"ids": [id]}}})
+}
+
+async fn new_owner() -> spike_v2_read::OwnedConnection {
+    spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap()
+}
+
+/// Holds a row lock on note `id` from another transaction, so a write to it waits at its business statement.
+async fn hold_note(f: &Fixture, id: i64) -> spike_v2_read::OwnedConnection {
+    let holder = new_owner().await;
+    holder.batch_execute(&format!("BEGIN; SELECT 1 FROM {}.note WHERE id = {id} FOR UPDATE", f.schema)).await.unwrap();
+    holder
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_principal_revoked_while_a_write_waits_is_refused_with_nothing_stored() {
+    let f = start(runtime_setup()).await.unwrap();
+    let (addr, fp) = (f.addr, f.fp.clone());
+    // Two ways a durable principal stops being valid: the operator disables it, or bumps `min_iat` past the token's issue time.
+    for (case, key, id, revoke, restore) in [
+        ("disabled", "r1", 11_i64, "enabled = false", "enabled = true"),
+        ("min_iat bumped", "r2", 12_i64, "min_iat = floor(extract(epoch FROM clock_timestamp()))::bigint + 1000", "min_iat = 0"),
+    ] {
+        let holder = hold_note(&f, id).await;
+        let fp = fp.clone();
+        let request = tokio::spawn(async move { post_as(addr, "u1", "/apply", &fp, close_request(key, id), Some("1")).await });
+        wait_for_backend(&f.owner, "wait_event_type = 'Lock' AND query ILIKE '%note%'").await;
+        // The request is inside its transaction, blocked at the business row. The revocation commits now.
+        let revoker = new_owner().await;
+        revoker.batch_execute(&format!("UPDATE {}.aip_principals SET {revoke} WHERE subject = 'u1'", f.schema)).await.unwrap();
+        holder.batch_execute("COMMIT").await.unwrap();
+        let reply = request.await.unwrap();
+        assert_eq!(reply["code"], "WIRE.UNAUTHENTICATED", "{case}: {reply}");
+        assert!(!note_closed(&f, id).await, "{case}: the business row must not change");
+        assert_eq!(receipts(&f, key).await, 0, "{case}: no receipt may be left behind");
+        f.owner.batch_execute(&format!("UPDATE {}.aip_principals SET {restore} WHERE subject = 'u1'", f.schema)).await.unwrap();
+    }
+    // Control: with the principal valid the same request commits, so the refusals above were the lease and nothing else.
+    let ok = post_as(addr, "u1", "/apply", &f.fp, close_request("r3", 11), Some("1")).await;
+    assert_eq!(ok["ok"], true, "{ok}");
+    assert!(note_closed(&f, 11).await);
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_revocation_that_arrives_during_the_commit_phase_waits_and_orders_after_the_write() {
+    let f = start(runtime_setup()).await.unwrap();
+    let (addr, fp) = (f.addr, f.fp.clone());
+    // A trigger on the receipt update holds the request inside its transaction after the lease was taken.
+    f.owner
+        .batch_execute(&format!(
+            "CREATE FUNCTION {s}.aip_test_hold() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.8); RETURN NEW; END $$; \
+             CREATE TRIGGER aip_test_hold AFTER UPDATE ON {s}.aip_idem FOR EACH ROW EXECUTE FUNCTION {s}.aip_test_hold()",
+            s = f.schema
+        ))
+        .await
+        .unwrap();
+    let request = tokio::spawn({
+        let fp = fp.clone();
+        async move { post_as(addr, "u1", "/apply", &fp, close_request("h1", 11), Some("1")).await }
+    });
+    wait_for_backend(&f.owner, "wait_event = 'PgSleep'").await;
+    let finished = Arc::new(std::sync::Mutex::new(None::<std::time::Instant>));
+    let revoke = tokio::spawn({
+        let (schema, finished) = (f.schema.clone(), finished.clone());
+        async move {
+            let revoker = new_owner().await;
+            revoker.batch_execute(&format!("UPDATE {schema}.aip_principals SET enabled = false WHERE subject = 'u1'")).await.unwrap();
+            *finished.lock().unwrap() = Some(std::time::Instant::now());
+        }
+    });
+    // The operator's revocation is waiting on the principal row the request holds, not finished.
+    wait_for_backend(&f.owner, "wait_event_type = 'Lock' AND query ILIKE '%aip_principals%'").await;
+    assert!(finished.lock().unwrap().is_none(), "the revocation must wait for the in-flight write");
+    assert!(!note_closed(&f, 11).await, "the write is not visible before it commits");
+    let reply = request.await.unwrap();
+    let write_done = std::time::Instant::now();
+    revoke.await.unwrap();
+    assert_eq!(reply["ok"], true, "the write was ordered before the revocation: {reply}");
+    assert!(note_closed(&f, 11).await);
+    assert!(finished.lock().unwrap().unwrap() >= write_done - Duration::from_millis(50), "revocation completes after the write's commit");
+    // And the revocation is in force for everything after it.
+    let after = post_as(addr, "u1", "/apply", &fp, close_request("h2", 12), Some("1")).await;
+    assert_eq!(after["code"], "WIRE.UNAUTHENTICATED", "{after}");
+    assert!(!note_closed(&f, 12).await);
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_worker_extension_write_is_leased_too() {
+    let f = start(runtime_setup()).await.unwrap();
+    let (addr, fp) = (f.addr, f.fp.clone());
+    let holder = hold_note(&f, 11).await;
+    let request = tokio::spawn({
+        let fp = fp.clone();
+        async move {
+            post_as(addr, "u1", "/apply", &fp, json!({"key": "x1", "request": {"extension": "Note.closeNow", "input": {"id": 11}}}), Some("1")).await
+        }
+    });
+    wait_for_backend(&f.owner, "wait_event_type = 'Lock' AND query ILIKE '%note%'").await;
+    let revoker = new_owner().await;
+    revoker.batch_execute(&format!("UPDATE {}.aip_principals SET enabled = false WHERE subject = 'u1'", f.schema)).await.unwrap();
+    holder.batch_execute("COMMIT").await.unwrap();
+    let reply = request.await.unwrap();
+    assert_eq!(reply["ok"], false, "{reply}");
+    assert!(!note_closed(&f, 11).await, "the extension's writes are rolled back with the refusal");
+    assert_eq!(receipts(&f, "x1").await, 0);
+
+    // Order two: the revocation arrives while the extension's transaction is committing (a deferred trigger holds it there). The
+    // revocation waits for the lease and orders after the write instead of slipping in between the last check and the commit.
+    f.owner.batch_execute(&format!("UPDATE {}.aip_principals SET enabled = true WHERE subject = 'u1'", f.schema)).await.unwrap();
+    f.owner
+        .batch_execute(&format!(
+            "CREATE FUNCTION {s}.aip_test_hold() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.8); RETURN NEW; END $$; \
+             CREATE CONSTRAINT TRIGGER aip_test_hold AFTER INSERT ON {s}.aip_idem DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION {s}.aip_test_hold()",
+            s = f.schema
+        ))
+        .await
+        .unwrap();
+    let request = tokio::spawn({
+        let fp = fp.clone();
+        async move {
+            post_as(addr, "u1", "/apply", &fp, json!({"key": "x2", "request": {"extension": "Note.closeNow", "input": {"id": 12}}}), Some("1")).await
+        }
+    });
+    wait_for_backend(&f.owner, "wait_event = 'PgSleep'").await;
+    let finished = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let revoke = tokio::spawn({
+        let (schema, finished) = (f.schema.clone(), finished.clone());
+        async move {
+            new_owner().await.batch_execute(&format!("UPDATE {schema}.aip_principals SET enabled = false WHERE subject = 'u1'")).await.unwrap();
+            finished.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    });
+    wait_for_backend(&f.owner, "wait_event_type = 'Lock' AND query ILIKE '%aip_principals%'").await;
+    assert!(!finished.load(std::sync::atomic::Ordering::SeqCst), "the revocation waits for the extension's transaction");
+    let reply = request.await.unwrap();
+    revoke.await.unwrap();
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert!(note_closed(&f, 12).await);
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_membership_revoked_while_a_write_waits_does_not_let_it_commit() {
+    let f = start(runtime_setup()).await.unwrap();
+    let (addr, fp) = (f.addr, f.fp.clone());
+    let holder = hold_note(&f, 11).await;
+    let request = tokio::spawn({
+        let fp = fp.clone();
+        async move { post_as(addr, "u3", "/apply", &fp, close_request("m1", 11), Some("1")).await }
+    });
+    wait_for_backend(&f.owner, "wait_event_type = 'Lock' AND query ILIKE '%note%'").await;
+    // u3's membership of tenant 1 is revoked after the write began and before it could take the row.
+    f.owner.batch_execute(&format!("UPDATE {}.membership SET active = false WHERE user_id = 3 AND org_id = 1", f.schema)).await.unwrap();
+    holder.batch_execute("COMMIT").await.unwrap();
+    let reply = request.await.unwrap();
+    assert_ne!(reply["ok"], true, "a write must not commit for a membership revoked before its commit: {reply}");
+    assert!(!note_closed(&f, 11).await, "{reply}");
+    assert_eq!(receipts(&f, "m1").await, 0);
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_deployment_change_orders_strictly_before_or_after_an_in_flight_request() {
+    let f = start(runtime_setup()).await.unwrap();
+    let (addr, fp) = (f.addr, f.fp.clone());
+    let fence_sql = format!("SELECT pg_advisory_xact_lock(1095323725, hashtext('{}'))", f.schema);
+    // After: an operator's deployment change (exclusive deployment lock) waits for the request that is already past the fence.
+    f.owner
+        .batch_execute(&format!(
+            "CREATE FUNCTION {s}.aip_test_hold() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.8); RETURN NEW; END $$; \
+             CREATE TRIGGER aip_test_hold AFTER UPDATE ON {s}.aip_idem FOR EACH ROW EXECUTE FUNCTION {s}.aip_test_hold()",
+            s = f.schema
+        ))
+        .await
+        .unwrap();
+    let request = tokio::spawn({
+        let fp = fp.clone();
+        async move { post_as(addr, "u1", "/apply", &fp, close_request("d1", 11), Some("1")).await }
+    });
+    wait_for_backend(&f.owner, "wait_event = 'PgSleep'").await;
+    let migrator = new_owner().await;
+    let waited = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let migrate = tokio::spawn({
+        let (fence_sql, waited) = (fence_sql.clone(), waited.clone());
+        async move {
+            migrator.batch_execute(&format!("BEGIN; {fence_sql}")).await.unwrap();
+            waited.store(true, std::sync::atomic::Ordering::SeqCst);
+            migrator.batch_execute("COMMIT").await.unwrap();
+        }
+    });
+    wait_for_backend(&f.owner, "wait_event_type = 'Lock' AND query ILIKE '%pg_advisory_xact_lock%'").await;
+    assert!(!waited.load(std::sync::atomic::Ordering::SeqCst), "the deployment change may not overtake the request in flight");
+    let reply = request.await.unwrap();
+    assert_eq!(reply["ok"], true, "{reply}");
+    migrate.await.unwrap();
+    f.owner.batch_execute(&format!("DROP TRIGGER aip_test_hold ON {}.aip_idem", f.schema)).await.unwrap();
+    // Before: a change that committed first is seen by the next request, which then does nothing.
+    f.owner
+        .batch_execute(&format!("UPDATE {}.aip_migrate_meta SET facts_digest = 'changed-by-operator' WHERE singleton = true", f.schema))
+        .await
+        .unwrap();
+    let refused = post_as(addr, "u1", "/apply", &fp, close_request("d2", 12), Some("1")).await;
+    assert_eq!(refused["code"], "WIRE.DEPLOYMENT_CHANGED", "{refused}");
+    assert!(!note_closed(&f, 12).await);
+    assert_eq!(receipts(&f, "d2").await, 0);
+    let read = post_as(addr, "u1", "/read", &fp, read_notes(), Some("1")).await;
+    assert_eq!(read["code"], "WIRE.DEPLOYMENT_CHANGED", "reads are fenced as well: {read}");
+    f.server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_read_that_waits_returns_no_rows_to_a_principal_revoked_meanwhile() {
+    let f = start(runtime_setup()).await.unwrap();
+    let (addr, fp) = (f.addr, f.fp.clone());
+    // The table is locked, so the read waits inside its statement; the principal is revoked and committed in the meantime.
+    let holder = new_owner().await;
+    holder.batch_execute(&format!("BEGIN; LOCK TABLE {}.note IN ACCESS EXCLUSIVE MODE", f.schema)).await.unwrap();
+    let request = tokio::spawn({
+        let fp = fp.clone();
+        async move { post_as(addr, "u1", "/read", &fp, read_notes(), Some("1")).await }
+    });
+    wait_for_backend(&f.owner, "wait_event_type = 'Lock' AND query ILIKE '%note%'").await;
+    new_owner().await.batch_execute(&format!("UPDATE {}.aip_principals SET enabled = false WHERE subject = 'u1'", f.schema)).await.unwrap();
+    holder.batch_execute("COMMIT").await.unwrap();
+    let reply = request.await.unwrap();
+    assert!(reply.get("rows").is_none(), "no rows may reach a revoked principal: {reply}");
+    assert_eq!(reply["code"], "WIRE.UNAUTHENTICATED", "{reply}");
+    // Control: an unrevoked principal reading through the same wait gets its rows.
+    let holder = new_owner().await;
+    holder.batch_execute(&format!("BEGIN; LOCK TABLE {}.note IN ACCESS EXCLUSIVE MODE", f.schema)).await.unwrap();
+    let request = tokio::spawn({
+        let fp = fp.clone();
+        async move { post_as(addr, "u3", "/read", &fp, read_notes(), Some("1")).await }
+    });
+    wait_for_backend(&f.owner, "wait_event_type = 'Lock' AND query ILIKE '%note%'").await;
+    holder.batch_execute("COMMIT").await.unwrap();
+    assert_eq!(ids(&request.await.unwrap()), vec![11, 12]);
+    f.server.shutdown().await.unwrap();
+}

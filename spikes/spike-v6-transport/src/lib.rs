@@ -825,6 +825,13 @@ async fn prepare_apply_attempt(
     if let Err(error) = spike_v3_write::refresh_write_timeout(tx, started).await {
         return Break(err(error));
     }
+    // SEC-05: lease the request's principal row until this transaction ends; a revocation committed earlier refuses the write here.
+    if let Err(e) = spike_v3_write::lease::recheck_before_commit(tx).await {
+        return Break(err(spike_v3_write::before_commit_rejection(tx, e)));
+    }
+    if let Err(error) = spike_v3_write::refresh_write_timeout(tx, started).await {
+        return Break(err(error));
+    }
     match tx
         .execute(&format!("UPDATE {s}.aip_idem SET result=$3::text::jsonb WHERE principal=$1 AND key=$2"), &[&principal, &key, &result.to_string()])
         .await
@@ -1699,7 +1706,16 @@ async fn serve_conn(
     runtime: Arc<server::Runtime>,
     deadline: tokio::time::Instant,
 ) {
-    tenancy::with_request_cell(serve_request(&mut sock, facts, keys, contract_fingerprint, wire, runtime, deadline)).await;
+    spike_v3_write::lease::scope(tenancy::with_request_cell(Box::pin(serve_request(
+        &mut sock,
+        facts,
+        keys,
+        contract_fingerprint,
+        wire,
+        runtime,
+        deadline,
+    ))))
+    .await;
     // Closing with unread request bytes resets TCP on macOS/Linux and can erase the
     // error reply at a reverse proxy. Send FIN first, then discard a bounded tail.
     // The peer sees the reply immediately, even when it never sends its body.
@@ -2105,6 +2121,19 @@ async fn serve_request(
         Some(Err(auth::AuthError::Unavailable)) => return reply(&mut w, &err("WIRE.DB_UNAVAILABLE", "인증 제공자 또는 사용자 연결 조회 실패")).await,
         Some(Err(_)) => return reply(&mut w, &err("WIRE.UNAUTHENTICATED", "토큰 검증 실패")).await,
     };
+    // SEC-05: remember who authenticated, so a write commits only while that principal's row still allows it.
+    if let Some(grant) = session.as_ref().and_then(|s| s.durable.as_ref()) {
+        let lease = spike_v3_write::lease::PrincipalLease {
+            issuer: grant.issuer.clone(),
+            subject: grant.subject.clone(),
+            actor_id: grant.actor_id,
+            issued_at: grant.issued_at,
+            min_iat: grant.min_iat,
+        };
+        if !spike_v3_write::lease::bind(lease) {
+            return reply(&mut w, &err("WIRE.INTERNAL", "principal 바인딩 실패")).await;
+        }
+    }
     // SEC-02: resolve the active tenant before any database work. An intent without an active membership is one bounded refusal.
     match resolve_tenant(&runtime, session.as_ref(), tenant_header.as_deref(), deadline).await {
         Ok(()) => {}

@@ -806,6 +806,9 @@ async fn run_write_in(
     }
     // SEC-07: a grant the extension's writes relied on must still be valid at commit.
     spike_v3_write::delegation::recheck_before_commit(tx, knobs.delegation.as_ref()).await?;
+    // SEC-05: the principal's row is locked FOR SHARE until the transaction ends, so a revocation orders strictly before or after it.
+    set_remaining_statement_timeout(tx, expires, None).await?;
+    spike_v3_write::lease::recheck_before_commit(tx).await?;
     Ok(PreparedWrite { output, expires })
 }
 

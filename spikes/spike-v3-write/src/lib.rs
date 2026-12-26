@@ -10,6 +10,7 @@ use tokio_postgres::{types::ToSql, Client, Transaction};
 pub mod conflict;
 pub mod consent_gate;
 pub mod delegation;
+pub mod lease;
 mod sealed;
 
 /// Return a PostgreSQL-safe identifier for a mapped field. V2 read plans quote
@@ -372,6 +373,11 @@ where
 
 async fn commit(tx: Transaction<'_>, ctl: &Ctl, knobs: &Knobs) -> Result<(), Reject> {
     if let Err(e) = delegation::recheck_before_commit(&tx, knobs.delegation.as_ref()).await {
+        tx.rollback().await.ok();
+        return Err(e);
+    }
+    // SEC-05: the request's principal row is locked FOR SHARE until this transaction ends.
+    if let Err(e) = lease::recheck_before_commit(&tx).await {
         tx.rollback().await.ok();
         return Err(e);
     }
