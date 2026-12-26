@@ -1382,7 +1382,7 @@ fn allow_encrypted_migration(config: &Config, facts: &Value) -> Result<Option<ai
 /// role, so the key source is proven against the database before the first request and the runtime role needs no DDL.
 async fn provision_encryption(config: &Config, facts: &Value, provider: &aip_crypto::provider::LocalProvider) -> Result<(), Value> {
     let db_url = migrate_database_url(config)?;
-    spike_v6_transport::server::provision_infrastructure(&db_url, &config.schema)
+    spike_v6_transport::server::provision_infrastructure_with(&db_url, &config.schema, false)
         .await
         .map_err(|_| error("PROVISION_FAILED", "암호화 메타데이터 테이블 생성 실패(migration 역할의 CREATE 권한과 DB 연결을 확인)"))?;
     let service_scoped = facts["resources"]

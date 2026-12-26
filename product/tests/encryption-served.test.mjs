@@ -450,3 +450,31 @@ test("the key source can be a Vault-compatible provider and the service never fa
   const unreachable = await restart(f, { env: { [KEK]: spec }, config: { secrets: secrets("http://127.0.0.1:9") } });
   assert.match(unreachable.code, /SECRET_PROVIDER_UNAVAILABLE/u, JSON.stringify(unreachable));
 });
+
+test("the Python SDK round-trips encrypted fields through the generated binding", { timeout: 240_000 }, async () => {
+  process.env[KEK] = `k1:${key()}`;
+  const f = await startFixture({ definition, actors: { user: 1 }, python: true, seed, sdkImport: sdkEntry, config: { ...encryption, developer_diagnostics: true } });
+  fixtures.push(f);
+  const script = join(f.dir, "encrypted_roundtrip.py");
+  writeFileSync(script, `
+from aip_sdk import connect
+from binding import CONTRACT_FINGERPRINT
+c = connect(${JSON.stringify(f.base)}, ${JSON.stringify(f.tokens.user)}, CONTRACT_FINGERPRINT)
+made = c.bundle([{"create": "Secret", "values": {"owner": "1", "project": "1", "title": "t", "version": 0, "body": "py-body", "token": "py-token", "note": None}}], key="py-enc-create-0001")
+assert made["ok"] is True, made
+rows = c.read({"read": "Secret", "select": ["id", "body", "token", "note"], "sort": [{"field": "id", "dir": "asc"}]})
+assert [(r["body"], r["token"], r["note"]) for r in rows] == [("py-body", "py-token", None)], rows
+found = c.read({"read": "Secret", "select": ["id", "body"], "filter": [{"field": "token", "op": "eq", "value": "py-token"}]})
+assert [r["body"] for r in found] == ["py-body"], found
+assert c.read({"read": "Secret", "select": ["id"], "filter": [{"field": "token", "op": "eq", "value": "nope"}]}) == []
+edit = c.apply({"apply": "Secret.revise", "target": {"ids": [rows[0]["id"]]}, "values": {"body": "py-body-2", "token": "py-token-2", "note": "py-note"}}, key="py-enc-edit-0001")
+assert edit["ok"] is True, edit
+after = c.read({"read": "Secret", "select": ["id", "body", "token", "note"], "filter": [{"field": "token", "op": "eq", "value": "py-token-2"}]})
+assert [(r["body"], r["note"]) for r in after] == [("py-body-2", "py-note")], after
+print("python encrypted round trip ok")
+`);
+  // The generated module is named after the definition; import it as \`binding\`.
+  const out = run("python3", [script], { cwd: f.dir, env: { PYTHONPATH: `${f.dir}:${join(root, "product/python")}` }, timeout: 90_000 });
+  assert.match(out, /python encrypted round trip ok/u);
+  assert.ok(!f.sql("SELECT row_to_json(s)::text FROM ${S}.secret s").includes("py-body"), "the Python client's values are not stored in the clear");
+});

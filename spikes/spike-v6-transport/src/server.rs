@@ -95,6 +95,12 @@ async fn install_or_accept_provisioned(db: &tokio_postgres::Client, ddl: &str, p
 /// Creates the infrastructure schema and tables (rate limits, outbox dispatch, business audit) with the connection's
 /// role, so the server can later run under a role that has no CREATE privileges. Idempotent.
 pub async fn provision_infrastructure(db_url: &str, deployment_schema: &str) -> io::Result<()> {
+    provision_infrastructure_with(db_url, deployment_schema, true).await
+}
+
+/// `file_scan_table: false` leaves the quarantine table (the one object here that lives in the deployment schema itself) out, for
+/// callers that run right after `init`: the schema's recorded structure must still match until the operator opts into file scanning.
+pub async fn provision_infrastructure_with(db_url: &str, deployment_schema: &str, file_scan_table: bool) -> io::Result<()> {
     let infra = aip_execution::infrastructure_schema(deployment_schema).map_err(|_| io::Error::other("invalid deployment schema"))?;
     let db = spike_v2_read::connect_owned_with_url(db_url).await.map_err(|_| io::Error::other("database unavailable"))?;
     let facts: Value =
@@ -103,6 +109,11 @@ pub async fn provision_infrastructure(db_url: &str, deployment_schema: &str) -> 
     let audit =
         if uuid_audit { format!("CREATE SCHEMA IF NOT EXISTS {infra}; {}", spike_v3_write::audit_ddl_with_uuid(&infra)) } else { audit_ddl(&infra) };
     let encryption = aip_execution::encryption::DekStore::new(deployment_schema).map_err(|_| io::Error::other("invalid deployment schema"))?.ddl();
+    let scan = if file_scan_table {
+        aip_execution::files::Store::new(deployment_schema).map_err(|_| io::Error::other("invalid deployment schema"))?.scan_ddl()
+    } else {
+        String::new()
+    };
     for (ddl, what) in [
         (rate_limiter_ddl(&infra), "rate limiter"),
         (outbox_ddl(&infra), "outbox relay"),
@@ -113,8 +124,11 @@ pub async fn provision_infrastructure(db_url: &str, deployment_schema: &str) -> 
         (aip_execution::stream_effects::install_sql(&infra), "stream effects"),
         (aip_execution::model_usage::install_sql(&infra), "model usage"),
         (crate::user_oauth_store::ddl(&infra), "user oauth"),
-        (aip_execution::files::Store::new(deployment_schema).map_err(|_| io::Error::other("invalid deployment schema"))?.scan_ddl(), "file scan"),
+        (scan, "file scan"),
     ] {
+        if ddl.is_empty() {
+            continue;
+        }
         tokio::time::timeout(DB_PREFLIGHT_TIMEOUT, db.batch_execute(&ddl))
             .await
             .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, format!("{what} provisioning timed out")))?
