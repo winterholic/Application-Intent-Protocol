@@ -96,7 +96,27 @@ rate limiting과 RAG는 앱 schema 이름의 digest로 파생한 별도 `aip_inf
 - zip은 헤더를 믿지 않는다. 중앙 디렉터리를 읽고 항목마다 deflate를 실제로 풀어(한도 + 1바이트에서 중단) 선언한 크기·CRC와 비교한다. 거부 대상은 `..`·절대 경로·`\`·드라이브·제어 문자 이름과 중복 이름, 암호화 항목, Unix symlink 항목, 항목 수 초과, 압축률 초과, 전체 실제 팽창량 초과, 중첩 archive 확장자(`allow_nested`로 허용), zip64·다중 디스크·끝에 데이터가 붙은 archive다. 압축 해제 결과는 저장하지 않으므로 서버는 폭탄을 풀어 둔 상태로 두지 않는다.
 - 다운로드 권한은 바뀌지 않는다. 파일은 계속 owner 범위에서만 읽히고, `file_mounts`는 `private, no-store`, `nosniff`, `attachment`로 내보낸다.
 
-범위 밖이다. 정책은 악성코드 검사기가 아니다. 정상 구조의 PDF나 이미지에 담긴 exploit, `text/plain`에 담긴 HTML 문자열은 막지 않는다(그래서 다운로드는 attachment와 nosniff로만 나간다). 비동기 검사기와 PENDING/ACCEPTED/REJECTED 격리 상태는 만들지 않았다. 외부 scanner가 필요하면 `file_mounts` 대신 job에서 검사한 뒤 별도 버킷에 `ctx.files.put`하는 방식으로 직접 구성한다.
+정책 자체는 악성코드 검사기가 아니다. 정상 구조의 PDF나 이미지에 담긴 exploit, `text/plain`에 담긴 HTML 문자열은 막지 않는다. 그 층은 아래 격리 검사가 맡는다.
+
+#### 격리와 비동기 검사 (`file_scan`)
+
+`file_scan`을 설정하면 지정한 버킷의 새 파일은 `PENDING`으로 저장되고, 검사기가 `ACCEPTED`로 판정하기 전에는 읽을 수 없다. `file_scan`이 없으면 어떤 동작도 바뀌지 않는다.
+
+```json
+"file_scan": {
+  "buckets": ["uploads"],
+  "scanner": {"kind": "clamd", "address": "clamav.internal:3310", "timeout_ms": 20000, "allow_private_networks": true},
+  "poll_ms": 1000, "batch": 8, "lease_seconds": 120, "max_pending_seconds": 86400
+}
+```
+
+- 상태는 `PENDING`, `ACCEPTED`, `REJECTED`다. 격리 버킷에 `/files/put`이나 job의 `ctx.files.put`으로 저장하면 응답과 job 결과의 `file.scan`이 `PENDING`이다. 격리 대상이 아닌 버킷은 `scan` 필드가 없다.
+- `PENDING`인 파일을 `/files/get`, `file_mounts`, job의 `ctx.files.get`으로 읽으면 `WIRE.FILE_SCAN_PENDING`(availability, 나중에 재시도)이다. `REJECTED`는 `WIRE.FILE_REJECTED`다. 소유자는 어느 상태의 파일이든 `/files/delete`로 지울 수 있다.
+- 상태는 별도 additive 표에 둔다. PostgreSQL은 `<deployment schema>.aip_file_scans`, MySQL은 meta schema의 `aip_managed_file_scans`다(파일 삭제 시 함께 지워진다). 검사 기록이 없는 파일은 읽을 수 있으므로, `file_scan`을 켜기 전에 저장한 파일과 격리하지 않는 버킷은 그대로다. PostgreSQL은 시작할 때 표를 만들 권한이 있으면 만들고, 없으면 `aip service provision`으로 만든다. MySQL은 migration 계정으로 `adopt-external --apply`를 다시 실행해야 하며, 표가 없으면 시작을 거부한다.
+- 검사 worker는 서버 인스턴스마다 돈다. 기한이 된 `PENDING` 행을 lease(`FOR UPDATE SKIP LOCKED`)로 잡아 clamd `INSTREAM`으로 보낸다. 깨끗하면 `ACCEPTED`, 감염이면 `REJECTED`로 바꾸면서 같은 트랜잭션에서 바이트를 비운다. 검사기에 닿지 못하거나 응답이 이상하면 `PENDING`으로 남기고 `min(2^시도 횟수, 256)`초 뒤 다시 시도한다(fail closed). `max_pending_seconds`가 지나도록 판정을 못 받으면 사유 `timeout`으로 거절한다.
+- 검사기 주소는 검사할 때마다 해석해 확인한다. link-local과 metadata 대역은 항상 거부하고, loopback은 `allow_loopback`, 사설망은 `allow_private_networks`를 명시해야 한다. 검사기는 `clamd` 하나다. 다른 검사기를 쓰려면 `aip_execution::file_scan::Scanner`를 구현하는 adapter가 필요하다.
+- 격리 버킷은 job이 선언한 `files` 버킷이어야 하고(오타는 시작 거부), 한도는 검증한다. 지표는 `aip_file_scan_total{outcome=accepted|rejected|timeout|deferred|store_error}`다.
+- 실측: ClamAV `clamd` 컨테이너와 EICAR 시험 파일로 PostgreSQL(`spikes/spike-v6-transport/tests/file_scan.rs`)과 MySQL(`crates/aip-cli/tests/mysql_file_scan.rs`)을 검증한다. 시험은 `AIP_TEST_CLAMD=host:port`가 필요하다.
 
 Local object ID는 UUID이며 클라이언트가 저장 경로를 지정하지 않는다. 검증된 principal과 generation으로 owner namespace를 정한다. 로컬 API는 다음과 같다. raw 요청에는 Bearer token과 `x-aip-contract`를 보낸다.
 

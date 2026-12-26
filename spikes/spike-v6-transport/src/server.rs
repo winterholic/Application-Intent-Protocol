@@ -113,6 +113,7 @@ pub async fn provision_infrastructure(db_url: &str, deployment_schema: &str) -> 
         (aip_execution::stream_effects::install_sql(&infra), "stream effects"),
         (aip_execution::model_usage::install_sql(&infra), "model usage"),
         (crate::user_oauth_store::ddl(&infra), "user oauth"),
+        (aip_execution::files::Store::new(deployment_schema).map_err(|_| io::Error::other("invalid deployment schema"))?.scan_ddl(), "file scan"),
     ] {
         tokio::time::timeout(DB_PREFLIGHT_TIMEOUT, db.batch_execute(&ddl))
             .await
@@ -296,6 +297,13 @@ pub(crate) async fn listen_with_fingerprint(
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "file policy bucket must be a declared `files` bucket"));
         }
     }
+    if let Some(scan) = &runtime.infrastructure.file_scan {
+        // A quarantined bucket that no job declares would silently quarantine nothing; refuse the typo instead.
+        if scan.buckets.is_empty() || scan.buckets.iter().any(|bucket| !crate::durable::bucket_declared(&facts, bucket)) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "file_scan buckets must be declared `files` buckets"));
+        }
+        scan.settings.problem().map_or(Ok(()), |message| Err(io::Error::new(io::ErrorKind::InvalidInput, message)))?;
+    }
     if runtime.db_pool.is_none() && runtime.infrastructure.relational.is_none() {
         let pool = match runtime.infrastructure.db_url_source.clone() {
             Some(source) => crate::pool::ConnectionPool::with_url_source(runtime.db_url.clone(), runtime.infrastructure.db_pool, source),
@@ -335,6 +343,24 @@ pub(crate) async fn listen_with_fingerprint(
         .await
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "encryption readiness check timed out"))??;
         crate::encryption::set_boundary(Some(boundary));
+    }
+    // The quarantine table of RT-05. Provisioned like the other additive tables: created when the role may, otherwise it must exist.
+    // A relational adapter brings its own store and has already checked its table.
+    if let Some(scan) = runtime.infrastructure.file_scan.as_ref().filter(|scan| scan.store.is_none()) {
+        let (Some(pool), Some(deployment)) = (&runtime.db_pool, &runtime.deployment) else {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "file_scan requires deployment fencing and the PostgreSQL pool"));
+        };
+        let _ = scan;
+        let files = aip_execution::files::Store::new(&deployment.schema).map_err(|_| io::Error::other("invalid deployment schema"))?;
+        tokio::time::timeout(DB_PREFLIGHT_TIMEOUT, async {
+            let db = pool.acquire().await.map_err(|_| io::Error::other("file scan database unavailable"))?;
+            install_or_accept_provisioned(&db, &files.scan_ddl(), &format!("{}.{}", deployment.schema, aip_execution::file_scan::TABLE), "file scan")
+                .await?;
+            db.release().await.map_err(|_| io::Error::other("file scan connection reset failed"))?;
+            Ok::<_, io::Error>(())
+        })
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "file scan installation timed out"))??;
     }
     // A relational adapter's admission is built with its own store before this point.
     if runtime.infrastructure.relational.is_none()
@@ -657,6 +683,21 @@ pub(crate) async fn listen_with_fingerprint(
             Some(crate::infrastructure::ObjectStorage::S3(_) | crate::infrastructure::ObjectStorage::GcsHmac(_))
         ) {
             background.spawn(crate::object_transport::reconcile_loop(runtime.clone()));
+        }
+        if let Some(scan) = &runtime.infrastructure.file_scan {
+            let store = scan.store.clone().or_else(|| {
+                let (pool, deployment) = (runtime.db_pool.as_ref()?, runtime.deployment.as_ref()?);
+                let store = crate::file_scan_store::PgFileScanStore::new(pool.clone(), &deployment.schema).ok()?;
+                Some(Arc::new(store) as Arc<dyn aip_execution::file_scan::ScanStore>)
+            });
+            if let Some(store) = store {
+                background.spawn(aip_execution::file_scan::run(
+                    store,
+                    scan.scanner.clone(),
+                    scan.settings.clone(),
+                    crate::metrics::file_scan_observer(),
+                ));
+            }
         }
         let connections = Arc::new(tokio::sync::Semaphore::new(runtime.infrastructure.resource_limits.connections));
         let mut stop_open = true;

@@ -6,6 +6,9 @@ use std::path::PathBuf;
 
 /// Uppercase string literals of the read, write, worker and transport layers that are not wire codes.
 const NOT_CODES: &[&str] = &[
+    // Quarantine states of managed files (RT-05), not wire codes.
+    "ACCEPTED",
+    "REJECTED",
     "DESC",
     "HOME",
     "PATH",

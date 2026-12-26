@@ -556,6 +556,21 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     configure_optional_read_adapters(&mut infrastructure, config.workers.as_ref(), |name| crate::secrets::var(name).ok()).await?;
     infrastructure.job_policies = triggers::build_job_policies(&config.job_policies).map_err(|message| error("JOB_POLICY_CONFIG", message))?;
     infrastructure.file_policies = crate::build_file_policies(&config.file_policies)?;
+    infrastructure.file_scan = crate::file_scan_config::build(config.file_scan.as_ref())?;
+    if let Some(scan) = infrastructure.file_scan.as_mut() {
+        let store = aip_migrate::mysql_file_scan::MysqlFileScanStore::new(driver.clone(), &config.schema)
+            .map_err(|_| error("FILE_SCAN_CONFIG", "file_scan 저장소 설정이 올바르지 않음"))?;
+        tokio::time::timeout(DB_TIMEOUT, store.check_storage())
+            .await
+            .map_err(|_| error("FILE_SCAN_CONFIG", "file_scan 저장소 확인 시간 초과"))?
+            .map_err(|_| {
+                error(
+                    "FILE_SCAN_CONFIG",
+                    "file_scan 저장소(aip_managed_file_scans)가 없음: migration 계정으로 adopt-external --apply를 다시 실행해야 함",
+                )
+            })?;
+        scan.store = Some(Arc::new(store));
+    }
     infrastructure.user_oauth = crate::user_oauth_config::build(config.user_oauth.as_ref(), &config.schema).await?;
     let mut built = triggers::build(&config.schedules, &config.webhooks, &config.outbox_handlers, &issuer, &|name| crate::secrets::var(name).ok())
         .map_err(|message| error("TRIGGER_CONFIG", message))?;

@@ -387,6 +387,28 @@ pub(crate) fn bucket_declared(facts: &Value, bucket: &str) -> bool {
 fn file_json(f: &aip_execution::files::ManagedFile) -> Value {
     json!({"id":f.handle.to_string(),"bucket":f.bucket,"name":f.name,"mediaType":f.media_type,"size":f.bytes.len()})
 }
+/// A stored file with its quarantine state when its bucket is scanned (RT-05): `scan` is `PENDING`, `ACCEPTED` or `REJECTED`.
+fn stored_json(f: &aip_execution::files::ManagedFile, scan: Option<&'static str>) -> Value {
+    let mut out = file_json(f);
+    if let Some(state) = scan {
+        out["scan"] = state.into();
+    }
+    out
+}
+/// A file read refused by quarantine says so; anything else is a database failure.
+fn file_read_error(error: aip_execution::files::Error) -> &'static str {
+    match error {
+        aip_execution::files::Error::ScanPending => "WIRE.FILE_SCAN_PENDING",
+        aip_execution::files::Error::ScanRejected => "WIRE.FILE_REJECTED",
+        _ => "WIRE.DB_UNAVAILABLE",
+    }
+}
+fn quarantined(rt: &Runtime, bucket: &str) -> bool {
+    rt.infrastructure.file_scan.as_ref().is_some_and(|scan| scan.buckets.contains(bucket))
+}
+fn file_store(rt: &Runtime, s: &str) -> Result<aip_execution::files::Store> {
+    Ok(aip_execution::files::Store::new(s).map_err(db_error)?.with_scans(rt.infrastructure.file_scan.is_some()))
+}
 fn exact(body: &Value, keys: &[&str]) -> bool {
     body.as_object().is_some_and(|o| o.len() == keys.len() && keys.iter().all(|k| o.contains_key(*k)))
 }
@@ -425,7 +447,8 @@ async fn put_file(
     run: Option<&Lease>,
     key_scope: &str,
     policy: Option<&aip_execution::file_policy::FilePolicy>,
-) -> Result<aip_execution::files::ManagedFile> {
+    quarantine: bool,
+) -> Result<(aip_execution::files::ManagedFile, Option<&'static str>)> {
     let name = text(input, "name")?;
     let bytes = decode(input)?;
     if let Some(policy) = policy {
@@ -442,15 +465,16 @@ async fn put_file(
     } else {
         db.query_one(&format!("SELECT COALESCE((SELECT floor(extract(epoch FROM expires_at))::bigint FROM {s}.aip_files WHERE owner=$1 AND bucket=$2 AND name=$3 AND object_key=$4),floor(extract(epoch FROM clock_timestamp()))::bigint+86400)"),&[&owner,&bucket,&name,&object_key]).await.map_err(db_error)?.try_get(0).map_err(db_error)?
     };
-    aip_execution::files::Store::new(s)
-        .map_err(db_error)?
-        .put_scoped(db, owner, bucket, name, text(input, "mediaType")?, &bytes, Some(expires), &object_key)
-        .await
-        .map_err(|e| match e {
+    let files = aip_execution::files::Store::new(s).map_err(db_error)?;
+    let file =
+        files.put_scoped(db, owner, bucket, name, text(input, "mediaType")?, &bytes, Some(expires), &object_key).await.map_err(|e| match e {
             aip_execution::files::Error::FileConflict => "WIRE.IDEMPOTENCY_MISMATCH",
             aip_execution::files::Error::InvalidFile => "WIRE.BAD_VALUE",
             _ => "WIRE.DB_UNAVAILABLE",
-        })
+        })?;
+    // In the same transaction as the bytes: a quarantined file never exists for a moment without its scan row.
+    let scan = if quarantine { Some(files.quarantine(db, &file.handle).await.map_err(db_error)?) } else { None };
+    Ok((file, scan))
 }
 #[allow(clippy::too_many_arguments)]
 async fn submit(
@@ -1088,16 +1112,20 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
                 if !allowed(facts, "files", bucket) {
                     return Err("WIRE.NOT_EXPOSED");
                 }
-                let file = put_file(&tx, s, &owner, bucket, body, None, "", rt.infrastructure.file_policies.get(bucket)).await?;
-                json!({"ok":true,"file":file_json(&file)})
+                let (file, scan) =
+                    put_file(&tx, s, &owner, bucket, body, None, "", rt.infrastructure.file_policies.get(bucket), quarantined(rt, bucket)).await?;
+                json!({"ok":true,"file":stored_json(&file, scan)})
             }
             "/files/get" | "/files/delete" => {
                 if !exact(body, &["id"]) {
                     return Err("WIRE.BAD_REQUEST");
                 }
                 let id = text(body, "id")?.parse().map_err(|_| "WIRE.BAD_VALUE")?;
-                let files = aip_execution::files::Store::new(s).map_err(db_error)?;
-                let file = files.get(&tx, &owner, &id).await.map_err(db_error)?.ok_or("WIRE.NOT_FOUND")?;
+                let files = file_store(rt, s)?;
+                // An owner can delete a file that is still in quarantine or was rejected, but never read it.
+                let file = if path == "/files/delete" { files.get_any(&tx, &owner, &id).await } else { files.get(&tx, &owner, &id).await }
+                    .map_err(file_read_error)?
+                    .ok_or("WIRE.NOT_FOUND")?;
                 if !allowed(facts, "files", &file.bucket) {
                     return Err("WIRE.NOT_EXPOSED");
                 }
@@ -1117,12 +1145,7 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
                     return Err("WIRE.NOT_EXPOSED");
                 }
                 let id = text(body, "id")?.parse().map_err(|_| "WIRE.BAD_VALUE")?;
-                let file = aip_execution::files::Store::new(s)
-                    .map_err(db_error)?
-                    .get_in_bucket(&tx, &owner, &id, bucket)
-                    .await
-                    .map_err(db_error)?
-                    .ok_or("WIRE.NOT_FOUND")?;
+                let file = file_store(rt, s)?.get_in_bucket(&tx, &owner, &id, bucket).await.map_err(file_read_error)?.ok_or("WIRE.NOT_FOUND")?;
                 json!({"ok":true,"file":file_json(&file),"base64":B64.encode(&file.bytes)})
             }
             "/events/read" => {
@@ -2332,12 +2355,8 @@ impl Host {
         };
         if op == "files" && text(input, "action")? == "get" {
             let id = text(input, "id")?.parse().map_err(|_| "WIRE.BAD_VALUE")?;
-            let f = aip_execution::files::Store::new(&s)
-                .map_err(db_error)?
-                .get_in_bucket(&tx, &self.lease.owner, &id, name)
-                .await
-                .map_err(db_error)?
-                .ok_or("WIRE.NOT_FOUND")?;
+            let f =
+                file_store(&self.rt, &s)?.get_in_bucket(&tx, &self.lease.owner, &id, name).await.map_err(file_read_error)?.ok_or("WIRE.NOT_FOUND")?;
             let output = json!({"file":file_json(&f),"base64":B64.encode(&f.bytes)});
             commit_active_read(tx, &s, &self.lease).await?;
             // A completed read must not become a failure due to pool maintenance.
@@ -2511,10 +2530,10 @@ impl Host {
                 crate::messaging_transport::publish(&tx, &s, &self.lease.owner, name, &key, input["payload"].clone(), 0, 86_400_000, 3).await?
             }
             "files" => {
-                let files = aip_execution::files::Store::new(&s).map_err(db_error)?;
+                let files = file_store(&self.rt, &s)?;
                 match text(input, "action")? {
                     "put" => {
-                        let file = put_file(
+                        let (file, scan) = put_file(
                             &tx,
                             &s,
                             &self.lease.owner,
@@ -2523,13 +2542,14 @@ impl Host {
                             Some(&self.lease),
                             &effect_key,
                             self.rt.infrastructure.file_policies.get(name),
+                            quarantined(&self.rt, name),
                         )
                         .await?;
-                        file_json(&file)
+                        stored_json(&file, scan)
                     }
                     "get" => {
                         let id = text(input, "id")?.parse().map_err(|_| "WIRE.BAD_VALUE")?;
-                        let f = files.get_in_bucket(&tx, &self.lease.owner, &id, name).await.map_err(db_error)?.ok_or("WIRE.NOT_FOUND")?;
+                        let f = files.get_in_bucket(&tx, &self.lease.owner, &id, name).await.map_err(file_read_error)?.ok_or("WIRE.NOT_FOUND")?;
                         json!({"file":file_json(&f),"base64":B64.encode(&f.bytes)})
                     }
                     _ => return Err("WIRE.BAD_REQUEST"),

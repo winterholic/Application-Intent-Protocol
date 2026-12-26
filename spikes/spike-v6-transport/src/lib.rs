@@ -30,6 +30,7 @@ pub mod credential_auth;
 mod durable;
 pub mod egress;
 pub mod encryption;
+pub mod file_scan_store;
 mod health;
 pub mod hosting;
 pub mod infrastructure;

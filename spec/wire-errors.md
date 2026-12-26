@@ -450,8 +450,15 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 
 `class` request, `retry` never
 
-- 원인: The bucket has a file content policy and the upload does not satisfy it: the type is not allowed, the bytes are not of the declared type, the name or extension is unsafe, or an archive is unsafe.
+- 원인: The bucket has a file content policy and the upload does not satisfy it: the type is not allowed, the bytes are not of the declared type, the name or extension is unsafe, or an archive is unsafe. Also the answer to reading a file in a quarantined bucket that the scanner rejected (the bytes are gone; delete the entry).
 - 수정: Send a file of an allowed type whose content, name and extension agree. Operator: the policy is `file_policies` in the service configuration.
+
+### `WIRE.FILE_SCAN_PENDING`
+
+`class` availability, `retry` later
+
+- 원인: The file is in a quarantined bucket and the scanner has not decided yet, so it cannot be read. It becomes readable when the scan accepts it; a file the scan rejects answers `WIRE.FILE_REJECTED`. The owner can still delete it.
+- 수정: Wait and read again; the upload response and the job result carry `scan: "PENDING"`. Operator: the scanner (`file_scan` in the service configuration) must be running and reachable, see `aip_file_scan_total`.
 
 ### `WIRE.FIELD_NOT_EXPOSED`
 

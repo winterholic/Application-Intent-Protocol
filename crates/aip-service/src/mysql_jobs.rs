@@ -39,6 +39,8 @@ pub(crate) struct MysqlJobs {
     /// Clients may put files through `/files/put`; jobs may always put and get the buckets they declare.
     file_uploads: bool,
     file_policies: std::collections::HashMap<String, aip_execution::file_policy::FilePolicy>,
+    /// Quarantine and asynchronous scanning of the listed buckets (RT-05).
+    file_scan: Option<aip_execution::file_scan::Quarantine>,
     user_oauth: Option<Arc<aip_execution::user_oauth::UserOAuth>>,
     /// MongoDB and Redis capabilities a job may use through mongo.<collection> and redis "<key>"; writes are journaled per effect.
     mongo: Option<Arc<dyn spike_v4_worker::MongoCapability>>,
@@ -134,8 +136,18 @@ fn file_error(error: aip_execution::files::Error) -> &'static str {
     match error {
         Error::FileConflict => "WIRE.IDEMPOTENCY_MISMATCH",
         Error::InvalidFile => "WIRE.BAD_VALUE",
+        Error::ScanPending => "WIRE.FILE_SCAN_PENDING",
+        Error::ScanRejected => "WIRE.FILE_REJECTED",
         _ => "WIRE.DB_UNAVAILABLE",
     }
+}
+/// A stored file with its quarantine state when its bucket is scanned (RT-05).
+fn stored_json(file: &aip_execution::files::ManagedFile, scan: Option<&'static str>) -> Value {
+    let mut out = file_json(file);
+    if let Some(state) = scan {
+        out["scan"] = state.into();
+    }
+    out
 }
 fn file_json(file: &aip_execution::files::ManagedFile) -> Value {
     json!({"id":file.handle.to_string(),"bucket":file.bucket,"name":file.name,"mediaType":file.media_type,"size":file.bytes.len()})
@@ -234,6 +246,7 @@ impl MysqlJobs {
             },
             file_uploads: false,
             file_policies: infrastructure.file_policies.clone(),
+            file_scan: infrastructure.file_scan.clone(),
             user_oauth: infrastructure.user_oauth.clone(),
             mongo: infrastructure.mongo.clone(),
             redis: infrastructure.redis.clone(),
@@ -399,7 +412,7 @@ impl MysqlJobs {
     }
 
     fn files(&self) -> Result<aip_migrate::mysql_files::MysqlFileStore> {
-        aip_migrate::mysql_files::MysqlFileStore::new(&self.schema).map_err(|_| "WIRE.DB_UNAVAILABLE")
+        Ok(aip_migrate::mysql_files::MysqlFileStore::new(&self.schema).map_err(|_| "WIRE.DB_UNAVAILABLE")?.with_scans(self.file_scan.is_some()))
     }
 
     /// Per-owner file quota under a bucket lock: 100 files and 10 MiB, expired files not counted, and a re-put of a name that
@@ -431,7 +444,7 @@ impl MysqlJobs {
         input: &Value,
         run: Option<&aip_execution::Lease>,
         key_scope: &str,
-    ) -> Result<aip_execution::files::ManagedFile> {
+    ) -> Result<(aip_execution::files::ManagedFile, Option<&'static str>)> {
         let name = text(input, "name")?;
         let bytes = decode_base64(input)?;
         if let Some(policy) = self.file_policies.get(bucket) {
@@ -462,7 +475,16 @@ impl MysqlJobs {
                 }
             },
         };
-        self.files()?.put_scoped(tx, owner, bucket, name, text(input, "mediaType")?, &bytes, Some(expires), &object_key).await.map_err(file_error)
+        let files = self.files()?;
+        let file =
+            files.put_scoped(tx, owner, bucket, name, text(input, "mediaType")?, &bytes, Some(expires), &object_key).await.map_err(file_error)?;
+        // In the same transaction as the bytes: a quarantined file never exists for a moment without its scan row.
+        let scan = if self.file_scan.as_ref().is_some_and(|scan| scan.buckets.contains(bucket)) {
+            Some(files.quarantine(tx, &file.handle).await.map_err(file_error)?)
+        } else {
+            None
+        };
+        Ok((file, scan))
     }
 
     fn events(&self) -> Result<aip_migrate::mysql_events::MysqlEventStore> {
@@ -722,8 +744,8 @@ impl MysqlJobs {
                 if !self.exposes(&format!("files.{bucket}")) {
                     return Err("WIRE.NOT_EXPOSED");
                 }
-                let file = self.put_file(tx, &owner, bucket, body, None, "").await?;
-                json!({"ok":true,"file":file_json(&file)})
+                let (file, scan) = self.put_file(tx, &owner, bucket, body, None, "").await?;
+                json!({"ok":true,"file":stored_json(&file, scan)})
             }
             "/files/get" | "/files/delete" => {
                 use base64::Engine as _;
@@ -732,7 +754,10 @@ impl MysqlJobs {
                 }
                 let id = text(body, "id")?.parse().map_err(|_| "WIRE.BAD_VALUE")?;
                 let files = self.files()?;
-                let file = files.get(tx, &owner, &id, None).await.map_err(file_error)?.ok_or("WIRE.NOT_FOUND")?;
+                // An owner can delete a file that is still in quarantine or was rejected, but never read it.
+                let file = if path == "/files/delete" { files.get_any(tx, &owner, &id).await } else { files.get(tx, &owner, &id, None).await }
+                    .map_err(file_error)?
+                    .ok_or("WIRE.NOT_FOUND")?;
                 if !self.exposes(&format!("files.{}", file.bucket)) {
                     return Err("WIRE.NOT_EXPOSED");
                 }
@@ -2176,8 +2201,8 @@ impl JobHost {
                 return Err("WIRE.BAD_REQUEST");
             }
             // The bytes and the journal row commit together with the lease check, so a retry sees one file.
-            let file = rt.put_file(tx, &self.lease.owner, name, input, Some(&self.lease), &effect).await?;
-            let output = file_json(&file);
+            let (file, scan) = rt.put_file(tx, &self.lease.owner, name, input, Some(&self.lease), &effect).await?;
+            let output = stored_json(&file, scan);
             tx.exec_drop(
                 format!(
                     "UPDATE {} SET state='SUCCEEDED',result=CAST(? AS JSON) WHERE run_id=? AND effect_key=? AND request_digest=? AND state='PENDING'",

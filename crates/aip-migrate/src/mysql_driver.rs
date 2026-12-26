@@ -606,6 +606,7 @@ pub(crate) async fn create_meta_tables<Q: Queryable>(conn: &mut Q, meta_schema: 
     statements.extend(crate::mysql_events::event_store_ddl(meta_schema));
     statements.push(crate::mysql_messages::message_store_ddl(meta_schema));
     statements.push(crate::mysql_files::file_store_ddl(meta_schema));
+    statements.push(crate::mysql_files::file_scan_ddl(meta_schema));
     statements.push(crate::mysql_egress::egress_limit_ddl(meta_schema));
     statements.push(crate::mysql_rate::rate_limit_ddl(meta_schema));
     statements.extend(crate::mysql_user_oauth::user_oauth_ddl(meta_schema));
@@ -703,6 +704,7 @@ pub(crate) fn additive_ddl(meta_schema: &str) -> Vec<String> {
     statements.extend(crate::mysql_events::event_store_ddl(meta_schema));
     statements.push(crate::mysql_messages::message_store_ddl(meta_schema));
     statements.push(crate::mysql_files::file_store_ddl(meta_schema));
+    statements.push(crate::mysql_files::file_scan_ddl(meta_schema));
     statements.push(crate::mysql_egress::egress_limit_ddl(meta_schema));
     statements.push(crate::mysql_rate::rate_limit_ddl(meta_schema));
     statements.extend(crate::mysql_user_oauth::user_oauth_ddl(meta_schema));

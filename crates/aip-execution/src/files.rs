@@ -13,6 +13,10 @@ pub enum Error {
     InvalidSchema,
     InvalidFile,
     FileConflict,
+    /// The bucket is quarantined and the scanner has not decided yet (RT-05).
+    ScanPending,
+    /// The scanner rejected the file (RT-05).
+    ScanRejected,
     Database(String),
 }
 
@@ -43,6 +47,8 @@ pub struct ManagedFile {
 #[derive(Clone, Debug)]
 pub struct Store {
     schema: String,
+    /// Reads consult `aip_file_scans` (RT-05). Off by default so a deployment that never quarantines needs no scan table.
+    scans: bool,
 }
 
 impl Store {
@@ -51,7 +57,13 @@ impl Store {
         if !valid_schema(&schema) {
             return Err(Error::InvalidSchema);
         }
-        Ok(Self { schema })
+        Ok(Self { schema, scans: false })
+    }
+
+    /// Makes reads honor quarantine: a file whose scan row is not `ACCEPTED` is not returned.
+    pub fn with_scans(mut self, enabled: bool) -> Self {
+        self.scans = enabled;
+        self
     }
 
     fn table(&self) -> String {
@@ -67,6 +79,37 @@ impl Store {
              UNIQUE (owner,bucket,name,object_key))",
             self.table()
         )
+    }
+
+    /// The quarantine table (RT-05). A file without a row here is readable; a row not `ACCEPTED` makes the file unreadable.
+    pub fn scan_ddl(&self) -> String {
+        format!(
+            "CREATE TABLE IF NOT EXISTS {schema}.{scans} (\
+             handle uuid PRIMARY KEY, state text NOT NULL CHECK (state IN ('PENDING','ACCEPTED','REJECTED')), \
+             reason text NOT NULL DEFAULT '', attempts integer NOT NULL DEFAULT 0, \
+             next_attempt_at timestamptz NOT NULL DEFAULT clock_timestamp(), lease_until timestamptz, \
+             created_at timestamptz NOT NULL DEFAULT clock_timestamp(), scanned_at timestamptz); \
+             CREATE INDEX IF NOT EXISTS aip_file_scans_due ON {schema}.{scans} (next_attempt_at) WHERE state = 'PENDING'",
+            schema = self.schema,
+            scans = crate::file_scan::TABLE
+        )
+    }
+
+    /// Puts a freshly stored file in quarantine, or reports the state it already has (an idempotent re-put keeps its state).
+    pub async fn quarantine<C: GenericClient>(&self, client: &C, handle: &Uuid) -> Result<&'static str, Error> {
+        let row = client
+            .query_one(
+                &format!(
+                    "INSERT INTO {schema}.{scans} (handle, state) VALUES ($1, 'PENDING') \
+                     ON CONFLICT (handle) DO UPDATE SET handle = EXCLUDED.handle RETURNING state",
+                    schema = self.schema,
+                    scans = crate::file_scan::TABLE
+                ),
+                &[handle],
+            )
+            .await?;
+        let state: String = row.try_get(0)?;
+        Ok(crate::file_scan::ScanState::parse(&state).ok_or_else(|| Error::Database("invalid scan state".into()))?.as_str())
     }
 
     /// Stores a file under a caller-owned bucket and name. The owner comes from
@@ -135,37 +178,58 @@ impl Store {
     /// Fetches bytes only after checking the current owner and expiry in the
     /// database on every call.
     pub async fn get<C: GenericClient>(&self, client: &C, owner: &str, handle: &Uuid) -> Result<Option<ManagedFile>, Error> {
-        if !valid_owner(owner) {
-            return Ok(None);
-        }
-        let row = client
-            .query_opt(
-                &format!(
-                    "SELECT handle,bucket,name,media_type,CASE WHEN octet_length(content)<={MAX_FILE_BYTES} THEN content ELSE NULL END,extract(epoch from expires_at)::bigint \
-                     FROM {} WHERE handle=$1 AND owner=$2 AND (expires_at IS NULL OR expires_at > clock_timestamp())",
-                    self.table()
-                ),
-                &[handle, &owner],
-            )
-            .await?;
-        row.map(decode_file).transpose()
+        self.fetch(client, owner, handle, None, true).await
     }
 
     /// Fetches a live file only when it belongs to the expected bucket.
     pub async fn get_in_bucket<C: GenericClient>(&self, client: &C, owner: &str, handle: &Uuid, bucket: &str) -> Result<Option<ManagedFile>, Error> {
-        if !valid_owner(owner) || !valid_component(bucket) {
+        if !valid_component(bucket) {
             return Ok(None);
         }
-        let row = client
-            .query_opt(
-                &format!(
-                    "SELECT handle,bucket,name,media_type,CASE WHEN octet_length(content)<={MAX_FILE_BYTES} THEN content ELSE NULL END,extract(epoch from expires_at)::bigint FROM {} WHERE handle=$1 AND owner=$2 AND bucket=$3 AND (expires_at IS NULL OR expires_at > clock_timestamp())",
-                    self.table()
-                ),
-                &[handle, &owner, &bucket],
-            )
-            .await?;
-        row.map(decode_file).transpose()
+        self.fetch(client, owner, handle, Some(bucket), true).await
+    }
+
+    /// Like [`get`](Self::get) but also for a file that is still in quarantine or was rejected, so an owner can delete it. Callers
+    /// must not return its bytes.
+    pub async fn get_any<C: GenericClient>(&self, client: &C, owner: &str, handle: &Uuid) -> Result<Option<ManagedFile>, Error> {
+        self.fetch(client, owner, handle, None, false).await
+    }
+
+    async fn fetch<C: GenericClient>(
+        &self,
+        client: &C,
+        owner: &str,
+        handle: &Uuid,
+        bucket: Option<&str>,
+        readable_only: bool,
+    ) -> Result<Option<ManagedFile>, Error> {
+        if !valid_owner(owner) {
+            return Ok(None);
+        }
+        let state = if self.scans {
+            format!(", (SELECT q.state FROM {}.{} q WHERE q.handle = f.handle)", self.schema, crate::file_scan::TABLE)
+        } else {
+            ", NULL::text".to_owned()
+        };
+        let filter = if bucket.is_some() { " AND f.bucket=$3" } else { "" };
+        let sql = format!(
+            "SELECT f.handle,f.bucket,f.name,f.media_type,CASE WHEN octet_length(f.content)<={MAX_FILE_BYTES} THEN f.content ELSE NULL END,extract(epoch from f.expires_at)::bigint{state} \
+             FROM {} f WHERE f.handle=$1 AND f.owner=$2{filter} AND (f.expires_at IS NULL OR f.expires_at > clock_timestamp())",
+            self.table()
+        );
+        let row = match bucket {
+            Some(bucket) => client.query_opt(&sql, &[handle, &owner, &bucket]).await?,
+            None => client.query_opt(&sql, &[handle, &owner]).await?,
+        };
+        let Some(row) = row else { return Ok(None) };
+        if readable_only {
+            match row.try_get::<_, Option<String>>(6)?.as_deref() {
+                None | Some("ACCEPTED") => {}
+                Some("PENDING") => return Err(Error::ScanPending),
+                Some(_) => return Err(Error::ScanRejected),
+            }
+        }
+        decode_file(row).map(Some)
     }
 
     /// Removes only a file owned by the current principal.

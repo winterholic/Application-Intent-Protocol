@@ -35,6 +35,7 @@ jobs:
       AIP_FLASKBB_TEST_MAILPIT_URL: http://127.0.0.1:55473
       AIP_TEST_VAULT_ADDR: http://127.0.0.1:18200
       AIP_TEST_VAULT_TOKEN: aip-ci-dev-root
+      AIP_TEST_CLAMD: 127.0.0.1:33100
       # FlaskBB suites refuse to fall back to a possibly stale target/debug/aip.
       AIP_BINARY: ${{ github.workspace }}/target/debug/aip
     services:
@@ -67,6 +68,17 @@ jobs:
         image: axllent/mailpit:v1.31.6
         ports:
           - '127.0.0.1:55473:8025'
+      # RT-05: a real ClamAV clamd (signatures are downloaded at start; the health check waits until clamd answers PING).
+      clamav:
+        image: clamav/clamav:stable
+        ports:
+          - '127.0.0.1:33100:3310'
+        options: >-
+          --health-cmd "clamdcheck.sh"
+          --health-interval 10s
+          --health-timeout 10s
+          --health-start-period 120s
+          --health-retries 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -152,6 +164,12 @@ jobs:
           cargo test -p aip-execution --locked --lib file_policy::
           cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test file_policy
           cargo test -p aip-service --locked --lib file_policy_config
+      - name: RT-05 quarantine and asynchronous scan with a real ClamAV (PENDING until ACCEPTED, EICAR rejected, scanner down fails closed)
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test -p aip-execution --locked --lib file_scan::
+          cargo test -p aip-service --locked --lib file_scan_config
+          cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --test file_scan -- --ignored --nocapture
       - name: RT-06 convert module (unit refusals, Node/Python byte parity, live conversion with hostile inputs)
         if: ${{ !cancelled() }}
         run: |
@@ -298,6 +316,7 @@ jobs:
       AIP_TEST_DATABASE_URL: host=127.0.0.1 port=55473 dbname=aip_test_ci user=runner
       AIP_TEST_ADMIN_URL: host=127.0.0.1 port=55473 dbname=postgres user=runner
       AIP_TEST_MYSQL_URL: mysql://root:ci_fixture_admin@127.0.0.1:34393/aip_test_admin
+      AIP_TEST_CLAMD: 127.0.0.1:33100
     services:
       mysql:
         image: mysql:8.4
@@ -311,6 +330,17 @@ jobs:
           --health-cmd "mysqladmin ping -h127.0.0.1 -uroot -pci_fixture_admin"
           --health-interval 5s
           --health-timeout 5s
+          --health-retries 30
+      # RT-05: a real ClamAV clamd (signatures are downloaded at start; the health check waits until clamd answers PING).
+      clamav:
+        image: clamav/clamav:stable
+        ports:
+          - '127.0.0.1:33100:3310'
+        options: >-
+          --health-cmd "clamdcheck.sh"
+          --health-interval 10s
+          --health-timeout 10s
+          --health-start-period 120s
           --health-retries 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -373,6 +403,12 @@ jobs:
         timeout-minutes: 10
         run: >-
           cargo test -p aip-cli --features mysql --test mysql_webhooks --locked
+          -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL file quarantine with a real ClamAV (RT-05, PENDING until ACCEPTED, EICAR rejected, Node and Python jobs)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: >-
+          cargo test -p aip-cli --features mysql --test mysql_file_scan --locked
           -- --ignored --nocapture --test-threads=1
       - name: Verify MySQL user OAuth (HTTP-06 OIDC ID token and nonce, per-user job tokens, oauth list/rekey/unlink)
         if: ${{ !cancelled() }}

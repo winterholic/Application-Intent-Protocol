@@ -28,7 +28,12 @@ type ReplayFileRow = (String, String, String, String, String, String, Option<Vec
 #[derive(Clone, Debug)]
 pub struct MysqlFileStore {
     schema: String,
+    /// Reads consult `aip_managed_file_scans` (RT-05). Off by default.
+    scans: bool,
 }
+
+/// handle, owner, name, media type, bytes, size, scan state.
+type ScannedFileRow = (String, String, String, String, Option<Vec<u8>>, Option<i64>, Option<String>);
 
 impl MysqlFileStore {
     pub fn new(schema: impl Into<String>) -> Result<Self, Error> {
@@ -41,11 +46,38 @@ impl MysqlFileStore {
         {
             return Err(Error::InvalidSchema);
         }
-        Ok(Self { schema })
+        Ok(Self { schema, scans: false })
+    }
+
+    /// Makes reads honor quarantine: a file whose scan row is not `ACCEPTED` is not returned.
+    pub fn with_scans(mut self, enabled: bool) -> Self {
+        self.scans = enabled;
+        self
     }
 
     fn table(&self) -> String {
         format!("`{}`.`aip_managed_files`", self.schema)
+    }
+
+    fn scan_table(&self) -> String {
+        format!("`{}`.`{}`", self.schema, SCAN_TABLE)
+    }
+
+    /// Puts a freshly stored file in quarantine, or reports the state it already has (an idempotent re-put keeps its state).
+    pub async fn quarantine<Q: Queryable>(&self, conn: &mut Q, handle: &Uuid) -> Result<&'static str, Error> {
+        conn.exec_drop(
+            format!(
+                "INSERT IGNORE INTO {} (handle, state, created_at, next_attempt_at) VALUES (?, 'PENDING', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))",
+                self.scan_table()
+            ),
+            (handle.to_string(),),
+        )
+        .await
+        .map_err(db)?;
+        let state: Option<String> =
+            conn.exec_first(format!("SELECT state FROM {} WHERE handle = ?", self.scan_table()), (handle.to_string(),)).await.map_err(db)?;
+        let state = state.ok_or_else(|| Error::Database("missing scan row".into()))?;
+        Ok(aip_execution::file_scan::ScanState::parse(&state).ok_or_else(|| Error::Database("invalid scan state".into()))?.as_str())
     }
 
     /// Stores a file under a caller-owned bucket and name. The owner comes from the trusted server identity, never from an
@@ -129,40 +161,66 @@ impl MysqlFileStore {
     /// Fetches bytes only after checking the current owner and expiry in the database on every call. A bucket narrows the
     /// match when the caller expects one.
     pub async fn get<Q: Queryable>(&self, conn: &mut Q, owner: &str, handle: &Uuid, bucket: Option<&str>) -> Result<Option<ManagedFile>, Error> {
+        self.fetch(conn, owner, handle, bucket, true).await
+    }
+
+    /// Like [`get`](Self::get) but also for a file that is still in quarantine or was rejected, so an owner can delete it.
+    /// Callers must not return its bytes.
+    pub async fn get_any<Q: Queryable>(&self, conn: &mut Q, owner: &str, handle: &Uuid) -> Result<Option<ManagedFile>, Error> {
+        self.fetch(conn, owner, handle, None, false).await
+    }
+
+    async fn fetch<Q: Queryable>(
+        &self,
+        conn: &mut Q,
+        owner: &str,
+        handle: &Uuid,
+        bucket: Option<&str>,
+        readable_only: bool,
+    ) -> Result<Option<ManagedFile>, Error> {
         if !valid_owner(owner) || bucket.is_some_and(|bucket| !valid_component(bucket)) {
             return Ok(None);
         }
-        let row: Option<FileRow> = conn
+        let state =
+            if self.scans { format!(", (SELECT q.state FROM {} q WHERE q.handle = f.handle)", self.scan_table()) } else { ", NULL".to_owned() };
+        let row: Option<ScannedFileRow> = conn
             .exec_first(
                 format!(
-                    "SELECT handle, bucket, name, media_type, CASE WHEN OCTET_LENGTH(content)<={MAX_FILE_BYTES} THEN content ELSE NULL END, {TO_UNIX} FROM {} WHERE handle = ? AND CAST(owner AS BINARY) = CAST(? AS BINARY) \
-                     AND (? IS NULL OR CAST(bucket AS BINARY) = CAST(? AS BINARY)) AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP(6))",
+                    "SELECT f.handle, f.bucket, f.name, f.media_type, CASE WHEN OCTET_LENGTH(f.content)<={MAX_FILE_BYTES} THEN f.content ELSE NULL END, \
+                     CAST(TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', f.expires_at) AS SIGNED){state} FROM {} f WHERE f.handle = ? AND CAST(f.owner AS BINARY) = CAST(? AS BINARY) \
+                     AND (? IS NULL OR CAST(f.bucket AS BINARY) = CAST(? AS BINARY)) AND (f.expires_at IS NULL OR f.expires_at > UTC_TIMESTAMP(6))",
                     self.table()
                 ),
                 (handle.to_string(), owner, bucket, bucket),
             )
             .await
             .map_err(db)?;
-        row.map(|row| {
-            let bytes = row.4.ok_or(Error::InvalidFile)?;
-            if !valid_component(&row.1)
-                || !valid_component(&row.2)
-                || !valid_media_type(&row.3)
-                || bytes.len() > MAX_FILE_BYTES
-                || bucket.is_some_and(|expected| expected != row.1)
-            {
-                return Err(Error::InvalidFile);
+        let Some(row) = row else { return Ok(None) };
+        if readable_only {
+            match row.6.as_deref() {
+                None | Some("ACCEPTED") => {}
+                Some("PENDING") => return Err(Error::ScanPending),
+                Some(_) => return Err(Error::ScanRejected),
             }
-            Ok(ManagedFile {
-                handle: Uuid::parse_str(&row.0).ok().filter(|id| id == handle && id.to_string() == row.0).ok_or(Error::InvalidFile)?,
-                bucket: row.1,
-                name: row.2,
-                media_type: row.3,
-                bytes,
-                expires_at: row.5,
-            })
-        })
-        .transpose()
+        }
+        let row: FileRow = (row.0, row.1, row.2, row.3, row.4, row.5);
+        let bytes = row.4.ok_or(Error::InvalidFile)?;
+        if !valid_component(&row.1)
+            || !valid_component(&row.2)
+            || !valid_media_type(&row.3)
+            || bytes.len() > MAX_FILE_BYTES
+            || bucket.is_some_and(|expected| expected != row.1)
+        {
+            return Err(Error::InvalidFile);
+        }
+        Ok(Some(ManagedFile {
+            handle: Uuid::parse_str(&row.0).ok().filter(|id| id == handle && id.to_string() == row.0).ok_or(Error::InvalidFile)?,
+            bucket: row.1,
+            name: row.2,
+            media_type: row.3,
+            bytes,
+            expires_at: row.5,
+        }))
     }
 
     /// Removes only a file owned by the current principal.
@@ -254,6 +312,21 @@ pub(crate) fn file_store_ddl(meta_schema: &str) -> String {
            media_type VARCHAR(127) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, content LONGBLOB NOT NULL, expires_at DATETIME(6) NULL, \
            created_at DATETIME(6) NOT NULL, UNIQUE KEY aip_managed_files_name (owner, bucket, name, object_key), \
            KEY aip_managed_files_expiry (expires_at), CONSTRAINT aip_managed_files_size CHECK (LENGTH(content) <= {MAX_FILE_BYTES})) ENGINE=InnoDB"
+    )
+}
+
+pub(crate) const SCAN_TABLE: &str = "aip_managed_file_scans";
+
+/// The quarantine table of RT-05: additive, created with the file table by bootstrap and adoption. A file without a row is readable.
+pub(crate) fn file_scan_ddl(meta_schema: &str) -> String {
+    format!(
+        "CREATE TABLE IF NOT EXISTS `{meta_schema}`.`{SCAN_TABLE}` (\
+           handle CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY, state VARCHAR(10) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, \
+           reason VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '', attempts INT NOT NULL DEFAULT 0, \
+           next_attempt_at DATETIME(6) NOT NULL, lease_until DATETIME(6) NULL, created_at DATETIME(6) NOT NULL, scanned_at DATETIME(6) NULL, \
+           KEY aip_file_scans_due (state, next_attempt_at), \
+           CONSTRAINT aip_file_scans_state CHECK (state IN ('PENDING','ACCEPTED','REJECTED')), \
+           CONSTRAINT aip_file_scans_file FOREIGN KEY (handle) REFERENCES `{meta_schema}`.`aip_managed_files` (handle) ON DELETE CASCADE) ENGINE=InnoDB"
     )
 }
 

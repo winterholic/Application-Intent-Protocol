@@ -3,6 +3,7 @@ mod brokers;
 mod delegation;
 mod diagnostics;
 pub mod encryption_runtime;
+mod file_scan_config;
 mod infrastructure;
 mod oauth_cli;
 mod objects_cli;
@@ -865,6 +866,9 @@ pub struct Config {
     /// Content policy per managed-file bucket (RT-05); a bucket without an entry keeps accepting any well-formed bytes.
     #[serde(default)]
     pub file_policies: Vec<aip_execution::file_policy::FilePolicy>,
+    /// Quarantine and asynchronous malware scanning of managed-file buckets (RT-05). Off unless configured.
+    #[serde(default)]
+    pub file_scan: Option<file_scan_config::FileScanConfig>,
     /// Authorization-code (PKCE) links to users' accounts at external providers (HTTP-06). Integrations opt in with `user_oauth`.
     #[serde(default)]
     pub user_oauth: Option<user_oauth_config::UserOAuthConfig>,
@@ -3625,6 +3629,7 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     infrastructure.triggers = Arc::new(built);
     infrastructure.job_policies = triggers::build_job_policies(&config.job_policies).map_err(|message| error("JOB_POLICY_CONFIG", message))?;
     infrastructure.file_policies = build_file_policies(&config.file_policies)?;
+    infrastructure.file_scan = file_scan_config::build(config.file_scan.as_ref())?;
     infrastructure.user_oauth = user_oauth_config::build(config.user_oauth.as_ref(), &config.schema).await?;
     let integrations = config.workers.as_ref().map(|workers| workers.integrations.as_slice()).unwrap_or_default();
     let outbound_webhooks = config.workers.as_ref().map(|workers| workers.outbound_webhooks.as_slice()).unwrap_or_default();

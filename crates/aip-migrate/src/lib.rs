@@ -17,6 +17,8 @@ pub mod mysql_egress;
 pub mod mysql_events;
 pub mod mysql_external;
 #[cfg(feature = "mysql")]
+pub mod mysql_file_scan;
+#[cfg(feature = "mysql")]
 pub mod mysql_files;
 #[cfg(feature = "mysql")]
 pub mod mysql_jobs;

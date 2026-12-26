@@ -9,6 +9,7 @@
 use crate::relational_jobs::{MaintenanceBackend, MaintenanceLane, MaintenanceOutcome, SettlementEvent};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -22,6 +23,19 @@ static REQUEST_LOG_DROPPED: AtomicU64 = AtomicU64::new(0);
 /// Inbound webhook outcomes by configured webhook name (operator-defined, so bounded) and a fixed outcome class, plus which
 /// secret authenticated. Never a path, header, delivery id or body.
 static WEBHOOK_INBOUND: Mutex<BTreeMap<(String, &'static str), u64>> = Mutex::new(BTreeMap::new());
+/// What the managed-file scanner decided (RT-05): fixed classes, never a handle, owner, bucket or signature name.
+const FILE_SCAN_OUTCOMES: [&str; 5] = ["accepted", "rejected", "timeout", "deferred", "store_error"];
+static FILE_SCAN: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+
+/// The callback the scan worker counts with.
+pub(crate) fn file_scan_observer() -> aip_execution::file_scan::Observer {
+    Arc::new(|outcome| {
+        if let Some(index) = FILE_SCAN_OUTCOMES.iter().position(|name| *name == outcome) {
+            FILE_SCAN[index].fetch_add(1, Ordering::Relaxed);
+        }
+    })
+}
+
 const WEBHOOK_OUTBOUND_OUTCOMES: [&str; 3] = ["delivered", "failed", "unknown"];
 static WEBHOOK_OUTBOUND: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 
@@ -435,6 +449,10 @@ pub(crate) fn render() -> String {
     out.push_str("# HELP aip_webhook_outbound_total Outbound webhook delivery attempts: delivered, failed (known refusal) or unknown (lost answer).\n# TYPE aip_webhook_outbound_total counter\n");
     for (name, count) in WEBHOOK_OUTBOUND_OUTCOMES.iter().zip(&WEBHOOK_OUTBOUND) {
         out.push_str(&format!("aip_webhook_outbound_total{{outcome=\"{name}\"}} {}\n", count.load(Ordering::Relaxed)));
+    }
+    out.push_str("# HELP aip_file_scan_total Scan results of quarantined managed files: accepted, rejected (infected), timeout (rejected for waiting too long), deferred (scanner unavailable, retried) and store_error.\n# TYPE aip_file_scan_total counter\n");
+    for (name, count) in FILE_SCAN_OUTCOMES.iter().zip(&FILE_SCAN) {
+        out.push_str(&format!("aip_file_scan_total{{outcome=\"{name}\"}} {}\n", count.load(Ordering::Relaxed)));
     }
     crate::rollout::render_metrics(&mut out);
     out.push_str("# HELP aip_db_pool_operations_total PostgreSQL pool lifecycle outcomes.\n# TYPE aip_db_pool_operations_total counter\n");
