@@ -36,7 +36,7 @@
 | `access` | `access name = totalOfVisible(R)  \|  access name(a: Actor, c: X.Id) = condition` | 집계·확장 결과를 누구에게 줄지 정하는 guard |
 | `limit` | `limit name on R = atMost N where condition` | 조건에 맞는 행 수의 상한. resource가 invariant로 per 필드마다 건다 |
 | `resource` | `resource Name { ... }` | 테이블 하나와 그 테이블을 여는 방식 |
-| `operation` | `operation read\|job name { input; output; allow; effect; deadline; implementation; native keyed ... }` | resource 없는 연산. 확장 구현을 부르거나, 하나의 typed key로 제한된 native metadata projection을 실행한다. main 후보 List·Record·Int64·Float 타입은 operation output에서만 허용(정책 입력은 미지원) |
+| `operation` | `operation read\|job\|stream name { input; output; chunk; allow; effect; deadline; implementation; native keyed ... }` | resource 없는 연산. 확장 구현을 부르거나, 하나의 typed key로 제한된 native metadata projection을 실행한다. `stream`은 호출자에게 typed chunk를 SSE로 흘리고 마지막에 output 하나(또는 오류) 프레임으로 끝나는 동기 연산이다. main 후보 List·Record·Int64·Float 타입은 operation output에서만 허용(정책 입력은 미지원) |
 
 ### resource
 
@@ -121,10 +121,13 @@
 |---|---|---|
 | `input` | `input { key: Resource.Id }` | 호출자가 제공하는 typed operation 입력 |
 | `output` | `output { id: Resource.Id; allowed: Bool }` | 서버가 exact shape와 타입을 검사하는 출력 계약 |
+| `chunk` | `chunk { text: Text(0..2000) }` | operation stream만. 스트림 프레임 하나의 타입. 서버가 프레임마다 exact shape를 검사하고 어긋나면 스트림을 오류 프레임으로 끝낸다 |
+| `maxChunks` | `maxChunks 512` | operation stream만. 프레임 수 상한(1~100000, 기본 1024). 넘으면 `WIRE.STREAM_LIMIT`으로 끝난다 |
+| `maxBytes` | `maxBytes 65536` | operation stream만. chunk JSON 바이트 합계 상한(1~16777216, 기본 1048576). 넘으면 `WIRE.STREAM_LIMIT`으로 끝난다 |
 | `allow` | `allow actor != null and policy(this)` | native keyed에서는 잠금·키 조회 SQL에 함께 들어가는 서버 정책 |
-| `access` | `access http.mail` | managed job이 쓰는 capability grant; native keyed와 함께 쓸 수 없음 |
+| `access` | `access http.mail` | managed job이 쓰는 capability grant; native keyed와 함께 쓸 수 없음. stream은 `http.<name>`·`model.<name>`만 허용 |
 | `effect` | `effect none` | native keyed는 read/none만 허용 |
-| `deadline` | `deadline 2s` | native keyed는 2초로 고정 |
+| `deadline` | `deadline 2s` | native keyed는 2초로 고정. stream은 스트림 전체 기한(최대 10분) |
 | `implementation` | `implementation "module.function"` | worker 실행 구현. native keyed에는 쓸 수 없음 |
 | `internal` | `internal` | server 전용 여부. native keyed에는 허용하지 않음 |
 | `native` | `native keyed Resource { key; path; predicate }` | checked SQL 계획. key 하나, Id/Ref 경로와 Bool 서버 predicate만 허용 |

@@ -512,7 +512,7 @@ fn extension(name: &str, value: &Lit, span: Span, operation: bool) -> R<Extensio
     let eo = obj(value, span, "extension")?;
     let mut allowed = vec!["kind", "input", "output", "access", "effect", "deadline", "implementation", "internal"];
     if operation {
-        allowed.extend(["allow", "native"]);
+        allowed.extend(["allow", "native", "chunk", "maxChunks", "maxBytes"]);
     }
     keys(eo, &allowed, "extension")?;
     let mut ext = Extension {
@@ -527,6 +527,9 @@ fn extension(name: &str, value: &Lit, span: Span, operation: bool) -> R<Extensio
         allow: None,
         native_keyed: None,
         internal: false,
+        chunk: vec![],
+        max_chunks: None,
+        max_bytes: None,
         span,
     };
     if let Some((p, ps)) = get(eo, "input") {
@@ -534,6 +537,15 @@ fn extension(name: &str, value: &Lit, span: Span, operation: bool) -> R<Extensio
     }
     if let Some((p, ps)) = get(eo, "output") {
         ext.output = params(p, ps)?;
+    }
+    if let Some((p, ps)) = get(eo, "chunk") {
+        ext.chunk = params(p, ps)?;
+    }
+    if let Some((p, ps)) = get(eo, "maxChunks") {
+        ext.max_chunks = Some(int(p, ps, "maxChunks")?.max(0) as u64);
+    }
+    if let Some((p, ps)) = get(eo, "maxBytes") {
+        ext.max_bytes = Some(int(p, ps, "maxBytes")?.max(0) as u64);
     }
     if let Some((p, ps)) = get(eo, "access") {
         for (a, asp) in strs(p, ps, "access")? {

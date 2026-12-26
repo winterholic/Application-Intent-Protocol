@@ -3112,16 +3112,50 @@ impl<'a> Ctx<'a> {
             return self.native_operation(operation, native);
         }
         let job = operation.kind == "job";
-        let managed = job && operation.effect == "managed";
-        if (!job && operation.kind != "read") || (!managed && (operation.effect != "none" || !operation.access.is_empty())) {
-            self.d("DEF.UNSUPPORTED", "operation은 read/none 또는 job/none·managed 계약이 필요", operation.span);
+        let stream = operation.kind == "stream";
+        let managed = (job || stream) && operation.effect == "managed";
+        if (!job && !stream && operation.kind != "read") || (!managed && (operation.effect != "none" || !operation.access.is_empty())) {
+            self.d("DEF.UNSUPPORTED", "operation은 read/none, job/none·managed 또는 stream/none·managed 계약이 필요", operation.span);
             return None;
         }
-        let max_deadline = if job { 3_600_000 } else { 30_000 };
-        if !operation.deadline_ms.is_some_and(|deadline| deadline > 0 && deadline <= max_deadline) {
-            self.d("DEF.BAD_BUDGET", "operation deadline은 read 30s, job 1h 이내의 양수여야 함", operation.span);
+        if !stream && (!operation.chunk.is_empty() || operation.max_chunks.is_some() || operation.max_bytes.is_some()) {
+            self.d("DEF.UNSUPPORTED", "chunk·maxChunks·maxBytes는 operation stream에서만 쓸 수 있음", operation.span);
+            return None;
         }
-        for (_, ty) in operation.input.iter().chain(&operation.output) {
+        if stream {
+            if operation.chunk.is_empty() {
+                self.d("DEF.MISSING_ITEM", "operation stream에 chunk 블록 필요(스트림 한 프레임의 타입)", operation.span);
+            }
+            if operation.internal {
+                self.d("DEF.UNSUPPORTED", "operation stream에는 internal을 쓸 수 없음", operation.span);
+            }
+            if operation.max_chunks.is_some_and(|n| n == 0 || n > STREAM_MAX_CHUNKS) {
+                self.d("DEF.BAD_BUDGET", format!("maxChunks는 1~{STREAM_MAX_CHUNKS}이어야 함"), operation.span);
+            }
+            if operation.max_bytes.is_some_and(|n| n == 0 || n > STREAM_MAX_BYTES) {
+                self.d("DEF.BAD_BUDGET", format!("maxBytes는 1~{STREAM_MAX_BYTES}이어야 함"), operation.span);
+            }
+            for (domain, name) in &operation.access {
+                if domain != "http" && domain != "model" {
+                    self.d(
+                        "DEF.UNSUPPORTED",
+                        format!("operation stream의 access는 http.<name> 또는 model.<name>만 허용함(받은 `{domain}.{name}`)"),
+                        operation.span,
+                    );
+                }
+            }
+        }
+        let max_deadline = if job {
+            3_600_000
+        } else if stream {
+            STREAM_MAX_DEADLINE_MS
+        } else {
+            30_000
+        };
+        if !operation.deadline_ms.is_some_and(|deadline| deadline > 0 && deadline <= max_deadline) {
+            self.d("DEF.BAD_BUDGET", "operation deadline은 read 30s, stream 10m, job 1h 이내의 양수여야 함", operation.span);
+        }
+        for (_, ty) in operation.input.iter().chain(&operation.output).chain(&operation.chunk) {
             if ty.range.is_some_and(|(lo, hi)| lo < -9_007_199_254_740_991 || hi > 9_007_199_254_740_991) {
                 self.d("DEF.BAD_RANGE", "operation 범위 경계는 JavaScript 안전 정수로 표현 가능해야 함", ty.span);
             }
@@ -3151,6 +3185,12 @@ impl<'a> Ctx<'a> {
         let mut value = self.extension(&base)?;
         value["kind"] = json!(operation.kind);
         value["effect"] = json!(operation.effect);
+        if stream {
+            let (_, chunk) = self.params_with_lists(&operation.chunk, true);
+            value["chunk"] = chunk;
+            value["maxChunks"] = json!(operation.max_chunks.unwrap_or(STREAM_DEFAULT_MAX_CHUNKS));
+            value["maxBytes"] = json!(operation.max_bytes.unwrap_or(STREAM_DEFAULT_MAX_BYTES));
+        }
         if managed {
             let mut capabilities = Map::new();
             let mut data_access = false;
@@ -3214,7 +3254,7 @@ impl<'a> Ctx<'a> {
                     }
                     continue;
                 }
-                if !["http", "files", "events", "jobs", "messages"].contains(&domain.as_str()) {
+                if !["http", "files", "events", "jobs", "messages"].contains(&domain.as_str()) && !(stream && domain == "model") {
                     self.d("DEF.UNKNOWN_SYMBOL", format!("알 수 없는 managed capability `{domain}.{name}`"), operation.span);
                 }
                 if domain == "messages" && !valid_message_queue(name) {
@@ -3520,6 +3560,13 @@ impl<'a> Ctx<'a> {
 fn required_fields(r: &Resource) -> Vec<String> {
     r.fields.iter().filter(|f| !f.ty.nullable && f.name != "id" && !f.ty.database_default).map(|f| f.name.clone()).collect()
 }
+
+/// `operation stream` ceilings. A declaration may lower them; none may exceed them.
+const STREAM_MAX_CHUNKS: u64 = 100_000;
+const STREAM_MAX_BYTES: u64 = 16 * 1024 * 1024;
+const STREAM_DEFAULT_MAX_CHUNKS: u64 = 1024;
+const STREAM_DEFAULT_MAX_BYTES: u64 = 1024 * 1024;
+const STREAM_MAX_DEADLINE_MS: u64 = 600_000;
 
 fn valid_message_queue(value: &str) -> bool {
     let mut bytes = value.bytes();

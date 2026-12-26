@@ -246,6 +246,10 @@ pub struct Extension {
     pub allow: Option<Expr>,
     pub native_keyed: Option<NativeKeyed>,
     pub internal: bool,
+    /// `operation stream` only: the typed shape of one streamed frame, and the stream's size limits.
+    pub chunk: Params,
+    pub max_chunks: Option<u64>,
+    pub max_bytes: Option<u64>,
     pub span: Span,
 }
 

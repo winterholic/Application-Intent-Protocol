@@ -998,6 +998,9 @@ impl Parser {
             allow: None,
             native_keyed: None,
             internal: false,
+            chunk: vec![],
+            max_chunks: None,
+            max_bytes: None,
             span,
         };
         let mut xseen = BTreeSet::new();
@@ -1021,6 +1024,12 @@ impl Parser {
                 }
                 "input" => x.input = self.params_block()?,
                 "output" => x.output = self.params_block()?,
+                "chunk" | "maxChunks" | "maxBytes" if !operation => {
+                    return Err(Diag::new("DEF.PARSE_UNKNOWN_KEY", format!("{block} 안 알 수 없는 키 `{key}`"), sp));
+                }
+                "chunk" => x.chunk = self.params_block()?,
+                "maxChunks" => x.max_chunks = Some(self.int()?.max(0) as u64),
+                "maxBytes" => x.max_bytes = Some(self.int()?.max(0) as u64),
                 "access" => loop {
                     let r = self.ident()?;
                     if r == "redis" && matches!(self.peek(), Tok::Str(_)) {
