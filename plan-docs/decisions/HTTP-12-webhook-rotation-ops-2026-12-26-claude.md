@@ -20,6 +20,10 @@ subscriber and a fan-out already in progress was undocumented and untested.
   present, so existing deployments keep their fingerprint.
 - Counters on `/metrics`: `aip_webhook_inbound_total{webhook,outcome}` (including `secret_current`/`secret_previous`) and
   `aip_webhook_outbound_total{outcome}` (`delivered`/`failed`/`unknown`), counted in one shared place for both relational adapters.
+  Inbound outcomes distinguish a first delivery (`accepted`) from a repeat of the same delivery key (`redelivered`): the job store
+  reports whether the idempotency key already had a job (`Run.replayed`), on PostgreSQL and MySQL alike, so the split is exact with
+  several instances and also when the provider retries because our acceptance response was lost. The converged job appears once in
+  the job metrics.
   Labels are operator-defined names and fixed outcomes only.
 - Interoperability: published vectors (GitHub docs, Standard Webhooks reference data) plus signatures produced by Node `crypto` and
   Python `hmac` against the live HTTP route.
@@ -43,3 +47,10 @@ All new config keys are optional and default empty. Existing facts, fingerprints
 Fail closed on config typos; constant-time MAC comparison retained for every key; metrics never contain URLs, ids, bodies or secrets;
 a retired secret can only authenticate, never change the delivery identity. Residual: replay of generic HMAC (no timestamp) is
 unchanged and documented.
+
+## Evidence addendum 2026-12-27 (gap closure)
+
+MySQL parity and the redelivered split are executed: `crates/aip-cli/tests/mysql_webhooks.rs`
+(`mysql_inbound_rotation_replay_counters_and_retirement`, `mysql_outbound_dual_signature_and_delivery_counters`, MySQL 8.4) run in the
+`mysql-managed-workers` job of `worker-jobs-linux.yml`. Residual: the MAC remains replay-prone for the generic scheme without a
+timestamp (documented, unchanged).
