@@ -96,6 +96,7 @@ const SEED: &[&str] = &[
      (103, '지난 모집', DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 DAY), 'PUBLISHED', 1, 10, NULL), \
      (104, '초안', DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 33 DAY), 'DRAFT', 0, 10, NULL)",
     "INSERT INTO recruitment_bookmark (recruitment_id, member_id) VALUES (100, 1), (100, 2), (101, 1)",
+    "INSERT INTO apply (id, recruitment_id, status) VALUES (1, 100, 'APPROVE'), (2, 100, 'APPROVE'), (3, 100, 'PENDING'), (4, 102, 'APPROVE')",
     "INSERT INTO note (id, title, done, score, due, created, kind, owner_id) VALUES \
      (1, 'first', 1, 10.50, '2026-10-18', '2026-10-01 09:30:00.123400', 'MEMO', 1), \
      (2, 'second', 0, 2.25, NULL, '2026-10-02 00:00:00.000000', 'TODO', NULL), \
@@ -231,6 +232,15 @@ async fn mysql_read_path_serves_policy_reads_and_fences_ddl() {
     assert_eq!(rich["rows"][0]["club"], json!({"id": 10, "name": "A"}));
     assert_eq!(rich["rows"][0]["bookmarkCount"], 2, "{rich}");
     assert_eq!(rich["rows"][1]["bookmarkCount"], 1);
+
+    // SEC-01: a default `release count` applies the source `rows read` policy (COUNT over CASE on MySQL) and needs the source access
+    // check; the unmanaged club is refused and the count never includes the club-12 approval hidden from this manager.
+    let approved = |token: &Option<String>, club: i64| list(token, json!({ "aggregate": "Apply.approvedCount", "input": {"clubId": club} }));
+    let counted = approved(&member1, 10).await;
+    assert_eq!(counted["ok"], true, "{counted}");
+    assert!(counted.to_string().contains("\"approvedCount\":2") || counted.to_string().contains(":2"), "club-10 approvals only: {counted}");
+    assert_ne!(approved(&member1, 12).await["ok"], true, "a club the caller does not manage is refused");
+    assert_ne!(approved(&anon, 10).await["ok"], true, "anonymous callers are refused");
 
     // Scalar mapping and operators: Bool, Decimal, Date, Time, Enum, Ref, contains, sort with a tie-break.
     let notes = list(&anon, json!({ "read": "Note", "select": ["id", "title", "done", "score", "due", "created", "kind", "owner"], "sort": [{"field":"created","dir":"asc"}] })).await;
