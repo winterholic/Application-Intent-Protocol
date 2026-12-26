@@ -642,6 +642,27 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 - 원인: A read filter exceeds the OR group or condition limit.
 - 수정: Send at most one OR group with at most 10 items, and no more than 32 filter conditions in total.
 
+### `WIRE.OAUTH_EXCHANGE_FAILED`
+
+`class` request, `retry` never
+
+- 원인: The provider refused the authorization code (expired, already used or not for this client).
+- 수정: Start the authorization again with `oauth.begin`; a code can be used once and only for a short time.
+
+### `WIRE.OAUTH_PROVIDER_UNAVAILABLE`
+
+`class` availability, `retry` later
+
+- 원인: The OAuth provider could not be reached or answered with an error, so nothing was linked or refreshed and nothing stored changed.
+- 수정: Try again later. A callback whose state was already consumed needs a new `oauth.begin`.
+
+### `WIRE.OAUTH_STATE_INVALID`
+
+`class` request, `retry` never
+
+- 원인: The state is unknown, already used, expired or belongs to another principal. These are not told apart.
+- 수정: Call `oauth.begin` and finish the authorization in the same session within the time it allows.
+
 ### `WIRE.OBJECT_CAPACITY`
 
 `class` availability, `retry` later
@@ -928,6 +949,13 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 
 - 원인: A write with a capacity constraint needs a READ COMMITTED or SERIALIZABLE transaction.
 - 수정: Operator: do not change the transaction isolation of the service connection.
+
+### `WIRE.USER_AUTHORIZATION_REQUIRED`
+
+`class` authorization, `retry` never
+
+- 원인: An integration that acts with the caller's own OAuth link has none for this caller, or the provider no longer honors it. Nothing was sent and no other credential is used.
+- 수정: The user links the provider again with `oauth.begin` and `oauth.complete`; then retry the job.
 
 ### `WIRE.VALUE_SOURCE_NOT_ALLOWED`
 

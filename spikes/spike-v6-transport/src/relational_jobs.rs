@@ -285,6 +285,7 @@ pub fn http_effect_outcome(
         Err(E::RateLimitUnavailable) => Err(Some("WIRE.INTEGRATION_LIMIT_UNAVAILABLE")),
         Err(E::NotSent) => Err(Some("WIRE.DELIVERY_FAILED")),
         Err(E::TokenUnavailable) => Err(Some("WIRE.INTEGRATION_AUTH_FAILED")),
+        Err(E::UserAuthorizationRequired) => Err(Some("WIRE.USER_AUTHORIZATION_REQUIRED")),
         Err(E::InvalidQuery | E::RequestTooLarge) => Err(Some("WIRE.BAD_VALUE")),
         Err(_) if query => Err(Some("WIRE.DELIVERY_FAILED")),
         Err(_) => Err(None),

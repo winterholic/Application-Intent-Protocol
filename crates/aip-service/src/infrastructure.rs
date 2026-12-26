@@ -573,6 +573,7 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
         triggers: Default::default(),
         job_policies: Default::default(),
         file_policies: Default::default(),
+        user_oauth: None,
         relational_jobs: None,
         credential_auth: None,
         metrics_token: config.metrics.as_ref().map(|metrics| metrics_token(&metrics.token_env, lookup)).transpose()?,

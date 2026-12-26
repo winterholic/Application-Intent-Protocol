@@ -1159,6 +1159,9 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
                 json!({"ok":true,"cursor":head})
             }
             path if path.starts_with("/messages/") => crate::messaging_transport::handle(&tx, rt, facts, s, &owner, path, body).await?,
+            path if path.starts_with("/oauth/") => {
+                crate::oauth_transport::handle(rt.infrastructure.user_oauth.as_deref(), &owner, path, body).await?
+            }
             _ => return Err("WIRE.NOT_FOUND"),
         };
         commit_request(tx).await?;
@@ -2177,6 +2180,7 @@ pub(crate) fn retryable_http_journal_result(result: &Value, webhook: bool, query
         "WIRE.CIRCUIT_OPEN"
             | "WIRE.DELIVERY_FAILED"
             | "WIRE.INTEGRATION_AUTH_FAILED"
+            | "WIRE.USER_AUTHORIZATION_REQUIRED"
             | "WIRE.INTEGRATION_RATE_LIMITED"
             | "WIRE.INTEGRATION_LIMIT_UNAVAILABLE"
     ) || webhook && matches!(code, "WIRE.DESTINATION_REJECTED" | "WIRE.BAD_VALUE")

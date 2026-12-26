@@ -25,6 +25,8 @@ pub mod mysql_messages;
 #[cfg(feature = "mysql")]
 pub mod mysql_outbox;
 #[cfg(feature = "mysql")]
+pub mod mysql_user_oauth;
+#[cfg(feature = "mysql")]
 pub mod mysql_workflows;
 #[cfg(feature = "mysql")]
 pub mod mysql_write;

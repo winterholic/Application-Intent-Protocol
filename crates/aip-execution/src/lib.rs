@@ -4,6 +4,7 @@ pub use jobs::{Error, JOB_STATE_QUEUED, JobResult, Lease, NewRun, Redrive, Rejec
 
 pub mod file_policy;
 pub mod files;
+pub mod user_oauth;
 
 pub mod events;
 

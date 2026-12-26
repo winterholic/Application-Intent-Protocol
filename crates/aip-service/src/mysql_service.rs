@@ -539,6 +539,7 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     configure_optional_read_adapters(&mut infrastructure, config.workers.as_ref(), |name| crate::secrets::var(name).ok()).await?;
     infrastructure.job_policies = triggers::build_job_policies(&config.job_policies).map_err(|message| error("JOB_POLICY_CONFIG", message))?;
     infrastructure.file_policies = crate::build_file_policies(&config.file_policies)?;
+    infrastructure.user_oauth = crate::user_oauth_config::build(config.user_oauth.as_ref(), &config.schema).await?;
     let mut built = triggers::build(&config.schedules, &config.webhooks, &config.outbox_handlers, &issuer, &|name| crate::secrets::var(name).ok())
         .map_err(|message| error("TRIGGER_CONFIG", message))?;
     built.messages = triggers::build_message_handlers(&config.message_handlers, &issuer);
@@ -555,6 +556,7 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
         let outbound_webhooks = config.workers.as_ref().map(|workers| workers.outbound_webhooks.as_slice()).unwrap_or_default();
         let broker = build_broker_with_webhooks(integrations, outbound_webhooks, &[]).await?;
         install_egress_limiter(broker.as_deref(), &driver, &config.schema).await?;
+        install_user_oauth(broker.as_deref(), infrastructure.user_oauth.as_ref(), &driver, &config.schema).await?;
         let jobs = super::mysql_jobs::MysqlJobs::new(
             driver,
             fence,
@@ -620,6 +622,43 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
         result = server.wait() => { result.map_err(|_| error("SERVER_FAILED", "서버 실행 실패"))?; },
     }
     Ok(json!({"ok": true, "event": "stopped"}))
+}
+
+/// User OAuth links (HTTP-06) need their two tables and, when an integration uses them, a configured provider; without either the
+/// server refuses to start instead of calling a provider with no credential or someone else's.
+pub(crate) async fn install_user_oauth(
+    broker: Option<&aip_execution::integrations::Broker>,
+    service: Option<&Arc<aip_execution::user_oauth::UserOAuth>>,
+    driver: &aip_migrate::mysql_driver::MysqlDriver,
+    schema: &str,
+) -> Result<(), Value> {
+    let uses = broker.is_some_and(|broker| broker.has_user_oauth_endpoints());
+    let Some(service) = service else {
+        return if uses {
+            Err(error("USER_OAUTH_CONFIG", "user_oauth를 쓰는 외부 연동이 있으나 user_oauth 설정이 없음"))
+        } else {
+            Ok(())
+        };
+    };
+    let store = aip_migrate::mysql_user_oauth::MysqlUserOAuthStore::new(driver.clone(), schema)
+        .map_err(|_| error("USER_OAUTH_CONFIG", "user_oauth 저장소 설정이 올바르지 않음"))?;
+    tokio::time::timeout(DB_TIMEOUT, store.check_storage())
+        .await
+        .map_err(|_| error("USER_OAUTH_CONFIG", "user_oauth 저장소 확인 시간 초과"))?
+        .map_err(|_| {
+            error(
+                "USER_OAUTH_CONFIG",
+                "user_oauth 저장소(aip_oauth_flows, aip_oauth_links)가 없음: migration 계정으로 adopt-external --apply를 다시 실행해야 함",
+            )
+        })?;
+    service.install_store(Arc::new(store));
+    if let Some(broker) = broker {
+        if broker.user_oauth_providers().iter().any(|name| !service.knows(name)) {
+            return Err(error("USER_OAUTH_CONFIG", "외부 연동이 가리키는 user_oauth provider가 설정에 없음"));
+        }
+        broker.install_user_oauth(service.clone());
+    }
+    Ok(())
 }
 
 /// A declared outbound rate limit needs the shared `aip_egress_limits` table; without it the server refuses to start

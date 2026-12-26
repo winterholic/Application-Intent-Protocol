@@ -11,6 +11,7 @@ mod rollout_cli;
 mod secrets;
 mod tenancy_cli;
 mod triggers;
+mod user_oauth_config;
 use clap::{Subcommand, ValueEnum};
 #[cfg(test)]
 use diagnostics::redact_json_reason;
@@ -805,6 +806,9 @@ pub struct Config {
     /// Content policy per managed-file bucket (RT-05); a bucket without an entry keeps accepting any well-formed bytes.
     #[serde(default)]
     pub file_policies: Vec<aip_execution::file_policy::FilePolicy>,
+    /// Authorization-code (PKCE) links to users' accounts at external providers (HTTP-06). Integrations opt in with `user_oauth`.
+    #[serde(default)]
+    pub user_oauth: Option<user_oauth_config::UserOAuthConfig>,
     #[serde(default)]
     pub message_handlers: Vec<triggers::MessageHandlerConfig>,
     pub metrics: Option<infrastructure::MetricsConfig>,
@@ -990,6 +994,11 @@ pub struct IntegrationConfig {
     pub principal_rate_limit: Option<OutboundRateLimitConfig>,
     #[serde(default)]
     pub oauth2: Option<OAuthClientCredentialsConfig>,
+    /// Calls this endpoint with the calling user's own OAuth token for the named `user_oauth` provider (HTTP-06). A call without
+    /// a linked account fails with `WIRE.USER_AUTHORIZATION_REQUIRED`; no server credential is substituted. Exclusive with
+    /// `oauth2` and an `authorization` secret header. Part of the integration fingerprint.
+    #[serde(default)]
+    pub user_oauth: Option<String>,
     /// Makes this a query-string endpoint (method GET): the extension sends only these parameter names, as scalar values.
     #[serde(default)]
     pub query_params: Vec<String>,
@@ -1441,6 +1450,17 @@ fn integration_shape_problem(item: &IntegrationConfig) -> Option<String> {
             return Some(format!("'{name}': oauth2를 쓰면 secret_header_env로 authorization 헤더를 설정할 수 없음"));
         }
     }
+    if let Some(provider) = &item.user_oauth {
+        if !aip_execution::user_oauth::valid_provider_name(provider) {
+            return Some(format!("'{name}': user_oauth는 [A-Za-z0-9_-] 64자 이하의 provider 이름이어야 함"));
+        }
+        if item.oauth2.is_some()
+            || item.stream.is_some()
+            || item.secret_header_env.as_ref().is_some_and(|secret| secret.name.eq_ignore_ascii_case("authorization"))
+        {
+            return Some(format!("'{name}': user_oauth는 oauth2·stream·authorization secret 헤더와 함께 쓸 수 없음"));
+        }
+    }
     None
 }
 
@@ -1680,6 +1700,14 @@ async fn build_broker_with_webhooks(
     let broker = broker
         .with_egress_limits(limits)
         .map_err(|_| error("INTEGRATION_CONFIG", "외부 연동 설정 검증 실패: rate_limit·principal_rate_limit 값이 올바르지 않음"))?;
+    let user_endpoints =
+        configs.iter().filter_map(|config| config.user_oauth.clone().map(|provider| (config.name.clone(), provider))).collect::<Vec<_>>();
+    let broker = broker.with_user_oauth(user_endpoints).map_err(|_| {
+        error(
+            "INTEGRATION_CONFIG",
+            "외부 연동 설정 검증 실패: user_oauth는 고정 endpoint에만 쓸 수 있고 oauth2·authorization secret 헤더와 함께 쓸 수 없음",
+        )
+    })?;
     let broker = broker.with_webhooks(senders).map_err(|_| {
         error("WEBHOOK_CONFIG", "발신 webhook 설정 검증 실패: name은 외부 연동과 겹치지 않는 1~128자, 서명 secret은 16바이트 이상, timeout_ms는 1~30000, max_request_bytes는 1~1048576이어야 함")
     })?;
@@ -3397,6 +3425,7 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     infrastructure.triggers = Arc::new(built);
     infrastructure.job_policies = triggers::build_job_policies(&config.job_policies).map_err(|message| error("JOB_POLICY_CONFIG", message))?;
     infrastructure.file_policies = build_file_policies(&config.file_policies)?;
+    infrastructure.user_oauth = user_oauth_config::build(config.user_oauth.as_ref(), &config.schema).await?;
     let integrations = config.workers.as_ref().map(|workers| workers.integrations.as_slice()).unwrap_or_default();
     let outbound_webhooks = config.workers.as_ref().map(|workers| workers.outbound_webhooks.as_slice()).unwrap_or_default();
     let models = config.workers.as_ref().map(|workers| workers.models.as_slice()).unwrap_or_default();
@@ -3660,6 +3689,7 @@ mod managed_config_tests {
             rate_limit: None,
             principal_rate_limit: None,
             oauth2: None,
+            user_oauth: None,
             query_params: Vec::new(),
             secret_query_env: None,
             dns_refresh_seconds: 300,
@@ -3707,6 +3737,7 @@ mod managed_config_tests {
             rate_limit: None,
             principal_rate_limit: None,
             oauth2: None,
+            user_oauth: None,
             query_params: Vec::new(),
             secret_query_env: None,
             dns_refresh_seconds: 300,
@@ -3772,6 +3803,7 @@ mod managed_config_tests {
             rate_limit: None,
             principal_rate_limit: None,
             oauth2: None,
+            user_oauth: None,
             query_params: Vec::new(),
             secret_query_env: None,
             dns_refresh_seconds: 300,

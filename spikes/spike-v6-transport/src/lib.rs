@@ -36,6 +36,7 @@ pub mod infrastructure;
 pub mod job_spans;
 mod messaging_transport;
 mod metrics;
+pub mod oauth_transport;
 mod object_transport;
 mod operation;
 pub mod otlp;
@@ -54,6 +55,7 @@ pub mod stream_transport;
 pub mod tenancy;
 pub mod trace;
 pub mod triggers;
+pub mod user_oauth_store;
 pub mod wire_codes;
 pub mod write_extension;
 use serde_json::{json, Value};
@@ -2062,6 +2064,10 @@ async fn serve_request(
         "/files/delete",
         "/events/read",
         "/events/head",
+        "/oauth/begin",
+        "/oauth/complete",
+        "/oauth/status",
+        "/oauth/unlink",
         "/events/subscribe",
         "/events/socket",
         "/rag/search",
@@ -2467,6 +2473,7 @@ async fn serve_request(
         || rag_path
         || path == "/events/read"
         || path == "/events/head"
+        || path.starts_with("/oauth/")
         || messages_path
         || privacy_path
         || sse
@@ -2830,6 +2837,7 @@ async fn serve_request(
         if path.starts_with("/jobs/")
             || path == "/events/read"
             || path == "/events/head"
+            || path.starts_with("/oauth/")
             || path.starts_with("/messages/")
             || path.starts_with("/files/")
         {

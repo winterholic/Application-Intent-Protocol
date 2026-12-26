@@ -39,6 +39,7 @@ pub(crate) struct MysqlJobs {
     /// Clients may put files through `/files/put`; jobs may always put and get the buckets they declare.
     file_uploads: bool,
     file_policies: std::collections::HashMap<String, aip_execution::file_policy::FilePolicy>,
+    user_oauth: Option<Arc<aip_execution::user_oauth::UserOAuth>>,
     /// MongoDB and Redis capabilities a job may use through mongo.<collection> and redis "<key>"; writes are journaled per effect.
     mongo: Option<Arc<dyn spike_v4_worker::MongoCapability>>,
     redis: Option<Arc<dyn spike_v4_worker::RedisCapability>>,
@@ -233,6 +234,7 @@ impl MysqlJobs {
             },
             file_uploads: false,
             file_policies: infrastructure.file_policies.clone(),
+            user_oauth: infrastructure.user_oauth.clone(),
             mongo: infrastructure.mongo.clone(),
             redis: infrastructure.redis.clone(),
             launch: infrastructure.worker_launch.clone(),
@@ -691,6 +693,9 @@ impl MysqlJobs {
                     _ => "WIRE.DB_UNAVAILABLE",
                 })?;
                 json!({"ok":true,"events":page.events.iter().map(|e|json!({"cursor":e.cursor,"payload":e.payload})).collect::<Vec<_>>(),"cursor":page.next_cursor})
+            }
+            path if path.starts_with("/oauth/") => {
+                spike_v6_transport::oauth_transport::handle(self.user_oauth.as_deref(), &owner, path, body).await?
             }
             "/events/head" => {
                 if !exact(body, &["stream"]) {

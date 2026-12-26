@@ -112,6 +112,7 @@ pub async fn provision_infrastructure(db_url: &str, deployment_schema: &str) -> 
         (aip_execution::effect_settlement::install_sql(&infra), "effect settlement"),
         (aip_execution::stream_effects::install_sql(&infra), "stream effects"),
         (aip_execution::model_usage::install_sql(&infra), "model usage"),
+        (crate::user_oauth_store::ddl(&infra), "user oauth"),
     ] {
         tokio::time::timeout(DB_PREFLIGHT_TIMEOUT, db.batch_execute(&ddl))
             .await
@@ -343,6 +344,34 @@ pub(crate) async fn listen_with_fingerprint(
         .await
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "rate limiter installation timed out"))??;
         broker.install_egress_limiter(Arc::new(limiter));
+    }
+    // User OAuth links (HTTP-06): an integration that calls with the caller's own token needs the service and its storage. Refuse to
+    // serve without them rather than call the provider with no credential or with another one.
+    if let Some(service) = runtime.infrastructure.user_oauth.clone() {
+        if !service.has_store() {
+            let (Some(deployment), Some(pool)) = (&runtime.deployment, &runtime.db_pool) else {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "user OAuth requires deployment fencing and the PostgreSQL pool"));
+            };
+            let infra = aip_execution::infrastructure_schema(&deployment.schema).map_err(|_| io::Error::other("invalid deployment schema"))?;
+            let store = crate::user_oauth_store::PgUserOAuthStore::new(pool.clone(), &infra)
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid user OAuth schema"))?;
+            tokio::time::timeout(DB_PREFLIGHT_TIMEOUT, async {
+                let db = pool.acquire().await.map_err(|_| io::Error::other("user OAuth database unavailable"))?;
+                install_or_accept_provisioned(&db, &crate::user_oauth_store::ddl(&infra), &format!("{infra}.aip_oauth_links"), "user OAuth").await?;
+                db.release().await.map_err(|_| io::Error::other("user OAuth connection reset failed"))
+            })
+            .await
+            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "user OAuth installation timed out"))??;
+            service.install_store(Arc::new(store));
+        }
+        if let Some(broker) = runtime.broker.as_ref() {
+            if broker.user_oauth_providers().iter().any(|name| !service.knows(name)) {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "an integration names a user OAuth provider that is not configured"));
+            }
+            broker.install_user_oauth(service);
+        }
+    } else if runtime.broker.as_ref().is_some_and(|broker| broker.has_user_oauth_endpoints()) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "an integration uses user OAuth but no user_oauth providers are configured"));
     }
     if !runtime.infrastructure.triggers.outbox.is_empty() && runtime.infrastructure.relational_jobs.is_none() {
         let schema = &runtime.deployment.as_ref().expect("triggers require deployment").schema;

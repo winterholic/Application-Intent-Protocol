@@ -36,7 +36,7 @@ impl Route {
             path if path.starts_with("/messages/") => Self::Messages,
             "/rag" => Self::Rag,
             path if path.starts_with("/rag/") => Self::Rag,
-            path if path.starts_with("/jobs/") || path.starts_with("/files/") => Self::Managed,
+            path if path.starts_with("/jobs/") || path.starts_with("/files/") || path.starts_with("/oauth/") => Self::Managed,
             _ => Self::Other,
         }
     }

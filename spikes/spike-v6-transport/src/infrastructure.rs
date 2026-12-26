@@ -190,6 +190,8 @@ pub struct Infrastructure {
     pub job_policies: std::collections::HashMap<String, crate::triggers::JobPolicy>,
     /// Content policy per managed-file bucket (RT-05). A bucket without an entry accepts any well-formed bytes as before.
     pub file_policies: std::collections::HashMap<String, aip_execution::file_policy::FilePolicy>,
+    /// User OAuth authorization-code links (HTTP-06). Its store is installed at startup (PostgreSQL here, MySQL by the service).
+    pub user_oauth: Option<Arc<aip_execution::user_oauth::UserOAuth>>,
     /// Bearer token for `GET /metrics`. Without one the path is not served.
     pub metrics_token: Option<String>,
     /// Wakes data subscriptions after a commit; see [`DataChanges`].
@@ -242,6 +244,7 @@ impl Default for Infrastructure {
             triggers: Arc::default(),
             job_policies: Default::default(),
             file_policies: Default::default(),
+            user_oauth: None,
             metrics_token: None,
             data_changes: DataChanges::default(),
             otlp: None,

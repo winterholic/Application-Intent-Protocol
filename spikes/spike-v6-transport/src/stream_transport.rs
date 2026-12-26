@@ -268,6 +268,7 @@ impl OutboundHost {
                     E::RateLimitUnavailable => (State::Failed, "rate_limit_unavailable", "WIRE.INTEGRATION_LIMIT_UNAVAILABLE"),
                     E::NotSent => (State::Failed, "not_sent", "WIRE.DELIVERY_FAILED"),
                     E::TokenUnavailable => (State::Failed, "token_unavailable", "WIRE.INTEGRATION_AUTH_FAILED"),
+                    E::UserAuthorizationRequired => (State::Failed, "user_authorization_required", "WIRE.USER_AUTHORIZATION_REQUIRED"),
                     E::InvalidQuery | E::RequestTooLarge | E::InvalidConfiguration => (State::Failed, "bad_request", "WIRE.BAD_VALUE"),
                     E::UnknownEndpoint | E::DestinationRejected => (State::Failed, "not_exposed", "WIRE.NOT_EXPOSED"),
                     // The request may have reached the provider.

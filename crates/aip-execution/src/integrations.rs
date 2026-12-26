@@ -53,6 +53,9 @@ pub enum Error {
     /// The endpoint declares an outbound rate limit and the shared counter could not be consulted (storage down, no limiter
     /// installed). The server fails closed: the request was not sent, and this is certain.
     RateLimitUnavailable,
+    /// The endpoint acts with the calling user's own OAuth link (HTTP-06) and the caller has none, or the provider no longer
+    /// honors it. Nothing was sent, and no other credential is substituted; the user has to link the provider again.
+    UserAuthorizationRequired,
 }
 
 const DNS_TIMEOUT: Duration = Duration::from_secs(2);
@@ -320,6 +323,9 @@ pub struct Broker {
     /// breaker they change when a request is sent, not what it means.
     egress: HashMap<String, EgressLimits>,
     egress_limiter: std::sync::OnceLock<Arc<dyn EgressLimiter>>,
+    /// Endpoints that call with the caller's own user OAuth token (HTTP-06): endpoint name to provider name.
+    user_endpoints: HashMap<String, String>,
+    user_oauth: std::sync::OnceLock<Arc<crate::user_oauth::UserOAuth>>,
     /// An operator command that sends one call by hand does not consume or consult the shared counters.
     egress_bypass: std::sync::atomic::AtomicBool,
     refresh_tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
@@ -408,6 +414,8 @@ impl Broker {
             models: HashMap::new(),
             egress: HashMap::new(),
             egress_limiter: std::sync::OnceLock::new(),
+            user_endpoints: HashMap::new(),
+            user_oauth: std::sync::OnceLock::new(),
             egress_bypass: std::sync::atomic::AtomicBool::new(false),
             refresh_tasks: Mutex::new(Vec::new()),
         })
@@ -425,6 +433,48 @@ impl Broker {
             }
         }
         Ok(self)
+    }
+
+    /// Makes fixed endpoints call with the calling user's OAuth token instead of a server credential (HTTP-06). An endpoint
+    /// that is unknown, streaming, already authenticated by client credentials or by an `authorization` secret header cannot
+    /// take part: two credentials for one call would leave it unclear whose account acts. The mapping joins the fingerprint,
+    /// because it decides whose account a call acts on.
+    pub fn with_user_oauth(mut self, endpoints: Vec<(String, String)>) -> Result<Self, Error> {
+        for (name, provider) in endpoints {
+            let Some(endpoint) = self.endpoints.get(&name) else { return Err(Error::InvalidConfiguration) };
+            if endpoint.oauth.is_some()
+                || endpoint.secret_header.as_ref().is_some_and(|(header, _)| header == AUTHORIZATION)
+                || !crate::user_oauth::valid_provider_name(&provider)
+                || self.user_endpoints.insert(name, provider).is_some()
+            {
+                return Err(Error::InvalidConfiguration);
+            }
+        }
+        if !self.user_endpoints.is_empty() {
+            let mut mapping: Vec<_> = self.user_endpoints.iter().collect();
+            mapping.sort();
+            let canonical = serde_json::to_vec(&(&self.fingerprint, mapping)).map_err(|_| Error::InvalidConfiguration)?;
+            self.fingerprint = Sha256::digest(canonical).iter().map(|byte| format!("{byte:02x}")).collect();
+        }
+        Ok(self)
+    }
+
+    /// Whether an endpoint needs the user OAuth service, so the server must install one before it serves.
+    pub fn has_user_oauth_endpoints(&self) -> bool {
+        !self.user_endpoints.is_empty()
+    }
+
+    /// The provider names the endpoints refer to, for the startup check against the configured providers.
+    pub fn user_oauth_providers(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.user_endpoints.values().cloned().collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    /// Installs the user OAuth service once. Returns false when one is already installed.
+    pub fn install_user_oauth(&self, service: Arc<crate::user_oauth::UserOAuth>) -> bool {
+        self.user_oauth.set(service).is_ok()
     }
 
     /// Whether any endpoint declares an outbound rate limit, so the server must install a shared limiter before it serves.
@@ -624,6 +674,20 @@ impl Broker {
         } else {
             None
         };
+        if let Some(provider) = self.user_endpoints.get(name) {
+            use crate::user_oauth::Error as UserError;
+            // The caller's own link, or nothing: a call without a principal, or one the provider no longer honors for this
+            // principal, is refused rather than sent with some other credential.
+            let owner = principal.filter(|owner| *owner != crate::egress::SYSTEM_PRINCIPAL).ok_or(Error::UserAuthorizationRequired)?;
+            let service = self.user_oauth.get().ok_or(Error::TokenUnavailable)?;
+            let header = service.bearer(owner, provider).await.map_err(|error| match error {
+                UserError::NotLinked | UserError::ReauthRequired => Error::UserAuthorizationRequired,
+                _ => Error::TokenUnavailable,
+            })?;
+            let mut value = HeaderValue::from_str(&header).map_err(|_| Error::TokenUnavailable)?;
+            value.set_sensitive(true);
+            request = request.header(AUTHORIZATION, value);
+        }
         // A RequestBuilder error is local, before the request can reach the
         // provider. Leave an admitted half-open trial undispatched in that case.
         let request = build_outbound_request(request)?;
@@ -1046,7 +1110,7 @@ fn validate_destination_url(url: &Url, allow_loopback: bool) -> Result<(Option<I
     Ok((literal, loopback_url))
 }
 
-fn vet_destination(raw: &str, resolved: &[SocketAddr], allow_loopback: bool, allow_private_networks: bool) -> Result<Url, Error> {
+pub(crate) fn vet_destination(raw: &str, resolved: &[SocketAddr], allow_loopback: bool, allow_private_networks: bool) -> Result<Url, Error> {
     if resolved.is_empty() {
         return Err(Error::InvalidConfiguration);
     }
@@ -1084,7 +1148,7 @@ fn vet_destination(raw: &str, resolved: &[SocketAddr], allow_loopback: bool, all
     Ok(url)
 }
 
-fn pinned_client(url: &Url, resolved: &[SocketAddr], timeout: Duration) -> Result<Client, Error> {
+pub(crate) fn pinned_client(url: &Url, resolved: &[SocketAddr], timeout: Duration) -> Result<Client, Error> {
     let mut builder = Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
@@ -1225,7 +1289,7 @@ fn effect_key(endpoint: &str, key: &str) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-async fn read_bounded(mut response: reqwest::Response, limit: usize) -> Result<Vec<u8>, Error> {
+pub(crate) async fn read_bounded(mut response: reqwest::Response, limit: usize) -> Result<Vec<u8>, Error> {
     if response.content_length().is_some_and(|size| size > limit as u64) {
         return Err(Error::ResponseTooLarge);
     }
