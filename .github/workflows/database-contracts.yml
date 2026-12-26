@@ -147,6 +147,15 @@ jobs:
           cargo test -p aip-service --features mysql --lib --locked
           mysql_jobs::tests::mysql_http_effects_are_journaled_and_an_unknown_outcome_is_never_repeated
           -- --ignored --exact --nocapture
+      - name: Verify MySQL outbound HTTP rate-limit counters (shared window, atomic scopes, fail closed)
+        run: >-
+          cargo test -p aip-migrate --features mysql --test mysql_egress --locked
+          -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL throttled job HTTP effects are not sent and stay repeatable across two instances
+        run: >-
+          cargo test -p aip-service --features mysql --lib --locked
+          mysql_jobs::tests::mysql_throttled_http_effects_are_not_sent_and_stay_repeatable_across_two_instances
+          -- --ignored --exact --nocapture
       - name: Verify MySQL job Redis and Mongo writes are journaled and only repeatable unknowns are sent again
         run: >-
           cargo test -p aip-service --features mysql --lib --locked
