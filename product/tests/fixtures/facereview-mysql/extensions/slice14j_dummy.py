@@ -169,7 +169,8 @@ async def generateDummyData(input, ctx):
         try:
             frames = generate_session_frames(rng, video["category"], video["duration"])
             stats = compute_session_stats(frames)
-            created_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+            # Whole seconds: view_log.created_at is a timestamp(0) column and the server refuses a time it cannot store exactly.
+            created_at = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0) - timedelta(
                 days=rng.randint(0, 90), hours=rng.randint(0, 23), minutes=rng.randint(0, 59))
             tag = f"dummy-{run}-{index}"
             view_log = await ctx.data.create("VideoViewLog", {"video": video["id"], "user": input["user"], "created_at": _time_text(created_at),
