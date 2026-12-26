@@ -207,11 +207,16 @@ test("a connected decimal binding cannot change its wire by mutating the caller'
 
 test("the validated input snapshot is the same value sent to the worker", async () => {
   let reads = 0;
-  const input = { get valueId() { return ++reads === 1 ? 42 : "changed"; } };
-  const { client } = safeClient(async ({body}) => {
+  const accessor = { get valueId() { reads++; return 42; } };
+  const { client, requests } = safeClient(async ({body}) => {
     assert.deepEqual(body.input,{valueId:42});
     return jsonResponse({ok:true,output:{valueId:42},contractFingerprint:fingerprint});
   });
-  assert.deepEqual(await client.extension("Echo.echo", input),{valueId:42});
-  assert.equal(reads,1);
+  await assert.rejects(client.extension("Echo.echo", accessor), codeIs("WIRE.BAD_VALUE"));
+  assert.equal(reads,0);
+  assert.equal(requests.length,0);
+  const input = { valueId:42 };
+  const pending = client.extension("Echo.echo", input);
+  input.valueId = "changed";
+  assert.deepEqual(await pending,{valueId:42});
 });

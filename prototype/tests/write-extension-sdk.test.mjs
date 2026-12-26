@@ -23,9 +23,13 @@ for (const wire of ['safe-number-v13','decimal-string-v13']) {
     });
     metadata.idWire=wire==='safe-number-v13'?'decimal-string-v13':'safe-number-v13';metadata.writeExtensions['Event.run'].output.count.type='Text';
     const query={read:'Event',select:['id','checked']};await client.read(query);assert.equal((await client.read(query)).cached,true);
-    let accesses=0;const input={get id(){accesses++;return accesses===1?id:(typeof id==='string'?'99':99);}};
-    const result=await client.writeExtension('Event.run',input,{key:'write-key',retries:0});
-    assert.equal(result.ok,true);assert.deepEqual(result.output,{id,count:1});assert.equal(accesses,1);
+    let accesses=0;const accessor={get id(){accesses++;return id;}};
+    await assert.rejects(client.writeExtension('Event.run',accessor,{key:'refused',retries:0}),error=>error.code==='WIRE.BAD_VALUE');
+    assert.equal(accesses,0);assert.deepEqual(sent,[]);assert.deepEqual(client.pending(),[]);
+    const input={id};const pending=client.writeExtension('Event.run',input,{key:'write-key',retries:0});
+    input.id=typeof id==='string'?'99':99;
+    const result=await pending;
+    assert.equal(result.ok,true);assert.deepEqual(result.output,{id,count:1});
     assert.deepEqual(sent,[{request:{extension:'Event.run',input:{id}},key:'write-key'}]);
     assert.ok(Object.isFrozen(result)&&Object.isFrozen(result.output)&&Object.isFrozen(result.tags));assert.deepEqual(client.pending(),[]);
     const after=await client.read(query);assert.equal(after.cached,false);assert.equal(after.rows[0].checked,true);assert.equal(reads,2);
