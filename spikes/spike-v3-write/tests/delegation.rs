@@ -61,7 +61,7 @@ async fn a_delegated_write_needs_an_exact_live_grant_and_the_audit_row_names_bot
     .await
     .unwrap();
     set_audit_table(Some(format!("{schema}.aip_audit"))).unwrap();
-    let tables = DelegationTables { grants: format!("{schema}.aip_delegations"), required: format!("{schema}.aip_delegation_required") };
+    let tables = DelegationTables { grants: format!("{schema}.aip_delegations"), required: format!("{schema}.aip_delegation_required"), owner: Some(format!("{schema}.aip_delegation_owner")) };
     let caller = Caller { actor_id: Some(1), now: "2026-12-26T00:00:00Z".into() };
     let ctx = |grantee: i64, subject: &str| DelegationCtx::new(grantee, subject.to_string(), "apply");
     let new = |subject: &'static str, operation: &'static str, valid_for_secs: i64| NewGrant {

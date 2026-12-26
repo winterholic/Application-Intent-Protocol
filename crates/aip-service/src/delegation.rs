@@ -12,7 +12,11 @@ pub(crate) async fn run(config: Config, command: Delegation) -> Result<Value, Va
         .await
         .map_err(|_| error("DB_CONNECT", "DB 연결 기한 초과"))?
         .map_err(|_| error("DB_CONNECT", "DB 연결 실패"))?;
-    let tables = grants::DelegationTables { grants: format!("{infra}.aip_delegations"), required: format!("{infra}.aip_delegation_required") };
+    let tables = grants::DelegationTables {
+        grants: format!("{infra}.aip_delegations"),
+        required: format!("{infra}.aip_delegation_required"),
+        owner: Some(format!("{infra}.aip_delegation_owner")),
+    };
     if let Delegation::Enable = command {
         let audit_present: bool = db
             .query_one("SELECT to_regclass($1) IS NOT NULL", &[&format!("{infra}.aip_audit")])
@@ -67,6 +71,16 @@ pub(crate) async fn run(config: Config, command: Delegation) -> Result<Value, Va
         Delegation::Require { resource, operation, remove } => {
             grants::require_operation(&db, &tables, &resource, &operation, !remove).await.map_err(|e| error("BAD_DELEGATION", &e))?;
             Ok(json!({"ok":true,"resource":resource,"operation":operation,"required":!remove}))
+        }
+        Delegation::Owner { resource, operation, field, remove } => {
+            spike_v2_read::sqlgen::try_set_schema(&config.schema).map_err(|_| error("DELEGATION_FAILED", "schema 이름 오류"))?;
+            let facts: Value = db
+                .query_one(&format!("SELECT facts FROM {}.aip_migrate_meta WHERE singleton", config.schema), &[])
+                .await
+                .map_err(|_| error("DELEGATION_FAILED", "배포 facts 읽기 실패"))?
+                .get(0);
+            grants::bind_owner(&db, &tables, &facts, &resource, &operation, &field, remove).await.map_err(|e| error("BAD_DELEGATION", &e))?;
+            Ok(json!({"ok":true,"resource":resource,"operation":operation,"ownerField":if remove { Value::Null } else { json!(field) }}))
         }
         Delegation::List { limit } => Ok(json!({"ok":true,"grants":grants::list_grants(&db, &tables, limit).await.map_err(failed)?})),
     }

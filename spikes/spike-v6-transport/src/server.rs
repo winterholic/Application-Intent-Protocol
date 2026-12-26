@@ -397,6 +397,11 @@ pub(crate) async fn listen_with_fingerprint(
                 .await
                 .map_err(io::Error::other)?
                 .get(0);
+            let owner_table: bool = db
+                .query_one("SELECT to_regclass($1) IS NOT NULL", &[&format!("{infra}.aip_delegation_owner")])
+                .await
+                .map_err(io::Error::other)?
+                .get(0);
             if present {
                 let columns: i64 = db
                     .query_one(
@@ -411,13 +416,15 @@ pub(crate) async fn listen_with_fingerprint(
                 }
             }
             db.release().await.map_err(|_| io::Error::other("delegation connection reset failed"))?;
-            Ok::<bool, io::Error>(present)
+            Ok::<(bool, bool), io::Error>((present, owner_table))
         })
         .await
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "delegation check timed out"))??;
+        let (tables, owner_table) = tables;
         spike_v3_write::delegation::set_delegation_tables(tables.then(|| spike_v3_write::delegation::DelegationTables {
             grants: format!("{infra}.aip_delegations"),
             required: format!("{infra}.aip_delegation_required"),
+            owner: owner_table.then(|| format!("{infra}.aip_delegation_owner")),
         }))
         .map_err(io::Error::other)?;
     } else {

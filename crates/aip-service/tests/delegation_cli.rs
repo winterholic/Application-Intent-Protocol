@@ -114,6 +114,40 @@ async fn operator_creates_revokes_and_requires_grants_and_the_audit_shows_the_su
     let n: i64 = db.query_one(&format!("SELECT count(*) FROM {infra}.aip_delegation_required"), &[]).await.unwrap().get(0);
     assert_eq!(n, 0);
 
+    // Ownership binding: needs the deployed definition (facts), and validates the field against it.
+    let owner = |operation: &str, field: &str, remove: bool| {
+        run(Delegation::Owner { resource: "Order".into(), operation: operation.into(), field: field.into(), remove })
+    };
+    let no_facts = owner("pay", "member", false).await.unwrap_err();
+    assert_eq!(no_facts["code"], "DELEGATION_FAILED", "binding without a deployed definition fails closed: {no_facts}");
+    db.batch_execute(&format!(
+        "CREATE SCHEMA {schema}; CREATE TABLE {schema}.aip_migrate_meta(singleton boolean PRIMARY KEY DEFAULT true, facts jsonb NOT NULL); \
+         INSERT INTO {schema}.aip_migrate_meta(facts) VALUES('{}')",
+        json!({"actor":"Member","resources":{
+            "Member":{"fields":{"id":{"ty":"Id"}}},
+            "Order":{"fields":{"id":{"ty":"Id"},"member":{"ty":"Ref<Member>"},"other":{"ty":"Ref<Order>"},"note":{"ty":"Text"}},
+                     "transitions":{"pay":{}},"exposeCreate":null}}})
+    ))
+    .await
+    .unwrap();
+    for (operation, field) in [("pay", "note"), ("pay", "other"), ("pay", "id"), ("pay", "missing"), ("nope", "member"), ("pay", "member; DROP")] {
+        let refused = owner(operation, field, false).await.unwrap_err();
+        assert_eq!(refused["code"], "BAD_DELEGATION", "{operation}.{field}: {refused}");
+    }
+    let bound = owner("pay", "member", false).await.unwrap();
+    assert_eq!((bound["ownerField"].clone(), bound["resource"].clone()), (json!("member"), json!("Order")), "{bound}");
+    let stored: Vec<String> = db
+        .query(&format!("SELECT operation||':'||owner_field FROM {infra}.aip_delegation_owner"), &[])
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    assert_eq!(stored, vec!["pay:member"]);
+    owner("pay", "member", true).await.unwrap();
+    let n: i64 = db.query_one(&format!("SELECT count(*) FROM {infra}.aip_delegation_owner"), &[]).await.unwrap().get(0);
+    assert_eq!(n, 0);
+
     let revoked = run(Delegation::Revoke { id }).await.unwrap();
     assert_eq!(revoked["revoked"], true, "{revoked}");
     assert_eq!(run(Delegation::Revoke { id }).await.unwrap()["revoked"], false, "revoking twice is harmless");

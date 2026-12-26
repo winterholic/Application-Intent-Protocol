@@ -114,7 +114,7 @@ async fn x_aip_on_behalf_of_needs_a_live_grant_on_every_path() {
     db.batch_execute(&format!(
         "INSERT INTO {schema}.member(id) VALUES(1),(2); \
          INSERT INTO {schema}.aip_principals(issuer,subject,actor_id) VALUES('test','owner',1); \
-         INSERT INTO {schema}.\"order\"(id,member_id,paid) VALUES(11,1,false),(12,1,false),(13,1,false),(14,1,false),(15,1,false),(16,1,false),(21,1,false),(22,1,false)"
+         INSERT INTO {schema}.\"order\"(id,member_id,paid) VALUES(11,1,false),(12,1,false),(13,1,false),(14,1,false),(15,1,false),(16,1,false),(17,1,false),(21,1,false),(22,1,false)"
     ))
     .await
     .unwrap();
@@ -154,6 +154,7 @@ async fn x_aip_on_behalf_of_needs_a_live_grant_on_every_path() {
     let tables = spike_v3_write::delegation::DelegationTables {
         grants: format!("{infra}.aip_delegations"),
         required: format!("{infra}.aip_delegation_required"),
+        owner: Some(format!("{infra}.aip_delegation_owner")),
     };
     let grant = |audience: &'static str, resource: &'static str, operation: &'static str| {
         let (db, tables) = (&db, &tables);
@@ -218,6 +219,15 @@ async fn x_aip_on_behalf_of_needs_a_live_grant_on_every_path() {
     );
     let plain_row = db.query_one(&format!("SELECT subject_id, delegation_id FROM {infra}.aip_audit WHERE target_id=11"), &[]).await.unwrap();
     assert_eq!((plain_row.get::<_, Option<String>>(0), plain_row.get::<_, Option<i64>>(1)), (None, None));
+
+    // Ownership binding (operator-declared, read per transaction): the grant is live, but order 17 belongs to member 1, not to subject 2, so
+    // a delegated apply is refused with the same uniform answer and changes nothing; an ordinary request by its owner is not narrowed.
+    spike_v3_write::delegation::bind_owner(&db, &tables, &facts, "Order", "pay", "member", false).await.unwrap();
+    let confined = apply("not-the-subjects-row", 17, vec![ON]).await;
+    assert_eq!((confined["code"].as_str(), confined["msg"].as_str()), (Some("WIRE.FORBIDDEN"), Some("위임 권한 없음")), "{confined}");
+    assert!(!paid(17).await);
+    assert_eq!(apply("owner-itself", 17, vec![]).await["changed"], json!([17]));
+    spike_v3_write::delegation::bind_owner(&db, &tables, &facts, "Order", "pay", "member", true).await.unwrap();
 
     // Revocation reaches the next request on the same running server.
     assert!(spike_v3_write::delegation::revoke_grant(&db, &tables, apply_grant).await.unwrap());

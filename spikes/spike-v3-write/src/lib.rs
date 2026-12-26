@@ -1565,6 +1565,7 @@ async fn create_row_with_conflict(
     conflict_key: Option<&[&str]>,
 ) -> Result<CreateAttempt, Reject> {
     delegation::gate(tx, knobs.delegation.as_ref(), target, delegation::CREATE_OPERATION).await?;
+    delegation::require_owned_values(tx, knobs.delegation.as_ref(), target, values).await?;
     let ec = &facts["resources"][target]["exposeCreate"];
     let mut cx = Ctx::new(facts, caller.actor_id, &caller.now);
     cx.lock_reads = !knobs.skip_policy_lock;
@@ -2235,6 +2236,11 @@ async fn execute_prepared_apply(
     let PreparedApply { res, tr, ex, input, target_access_allow } = prepared;
     let (res, tr) = (*res, *tr);
     delegation::gate(tx, knobs.delegation.as_ref(), res, tr).await?;
+    if let (Some(_), TargetSpec::Ids(ids)) = (&knobs.delegation, target) {
+        // Before the judgement, so a delegated request learns nothing about another person's row (not even its state) from an error.
+        let named: Vec<String> = ids.iter().map(ToString::to_string).collect();
+        delegation::require_owned_rows(tx, facts, knobs.delegation.as_ref(), res, tr, &named).await?;
+    }
     let j = judge(
         tx,
         facts,
@@ -2249,6 +2255,10 @@ async fn execute_prepared_apply(
         Some(input),
     )
     .await?;
+    if knobs.delegation.is_some() {
+        let selected: Vec<String> = j.change.iter().chain(j.unchanged.iter()).map(ToString::to_string).collect();
+        delegation::require_owned_rows(tx, facts, knobs.delegation.as_ref(), res, tr, &selected).await?;
+    }
     let decided = Caller { actor_id: caller.actor_id, now: j.now.clone() };
     ensure_refs_readable(tx, facts, res, &input.values, &decided, knobs, |_, _| "").await?;
     let effect_targets = effect_targets_at_transition_start(tx, facts, res, tr, &j.change, &decided, knobs).await?;

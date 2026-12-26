@@ -329,6 +329,20 @@ pub enum Delegation {
         #[arg(long)]
         remove: bool,
     },
+    /// Bind (or with --remove unbind) a transition or `$create` to row ownership: a delegated request may then only change, or create,
+    /// rows whose --field references the subject. The field must reference the actor resource.
+    Owner {
+        #[arg(long)]
+        resource: String,
+        /// Transition name, or `$create`
+        #[arg(long)]
+        operation: String,
+        /// The field that holds the owner, a reference to the actor resource (`id` on the actor resource itself)
+        #[arg(long)]
+        field: String,
+        #[arg(long)]
+        remove: bool,
+    },
     /// List grants newest first
     List {
         #[arg(long, default_value_t = 50)]

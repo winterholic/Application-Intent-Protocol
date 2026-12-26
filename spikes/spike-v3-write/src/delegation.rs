@@ -8,6 +8,8 @@
 //!   operation). Every failure (no grant, other subject, other operation, expired, revoked, not yet valid, delegation not installed)
 //!   gives the same refusal, so the subject set cannot be enumerated by differing errors.
 //! - `required` operations (`aip_delegation_required`) refuse a request that names no subject.
+//! - An operator may bind an operation to row ownership (`aip_delegation_owner`): a delegated write then changes, or creates, only rows
+//!   whose owner field references the subject, checked inside the write transaction before any change.
 //! - The grant row is read `FOR SHARE` inside the write transaction: a revocation waits for that transaction and takes effect
 //!   for the next one, and the expiry is checked again right before COMMIT.
 //! - Grants are never created over the wire (the grantee cannot mint or extend one), and a delegated request carries the grant
@@ -24,6 +26,9 @@ use spike_v2_read::plan::Reject;
 pub struct DelegationTables {
     pub grants: String,
     pub required: String,
+    /// `aip_delegation_owner`: per (resource, operation) the field that must reference the subject. `None` when the table is absent
+    /// (a deployment enabled before it existed): then no operation is bound to an owner.
+    pub owner: Option<String>,
 }
 
 static TABLES: RwLock<Option<DelegationTables>> = RwLock::new(None);
@@ -36,7 +41,7 @@ fn valid_table(name: &str) -> bool {
 /// Enables the delegation checks of this process. `None` turns them off: a request that names a subject is then refused.
 pub fn set_delegation_tables(tables: Option<DelegationTables>) -> Result<(), &'static str> {
     if let Some(t) = &tables {
-        if !valid_table(&t.grants) || !valid_table(&t.required) {
+        if !valid_table(&t.grants) || !valid_table(&t.required) || t.owner.as_deref().is_some_and(|o| !valid_table(o)) {
             return Err("invalid delegation table");
         }
     }
@@ -214,6 +219,64 @@ pub async fn gate(tx: &Transaction<'_>, delegation: Option<&DelegationCtx>, reso
     }
 }
 
+/// The owner field an operator bound to `(resource, operation)`, if the request is delegated and one is declared.
+async fn bound_owner_field(
+    tx: &Transaction<'_>,
+    delegation: Option<&DelegationCtx>,
+    resource: &str,
+    operation: &str,
+) -> Result<Option<String>, Reject> {
+    let (Some(_), Some(t)) = (delegation, delegation_tables()) else { return Ok(None) };
+    let Some(owner) = t.owner else { return Ok(None) };
+    let sql = format!("SELECT owner_field FROM {owner} WHERE resource = $1 AND operation = $2");
+    Ok(tx.query_opt(&sql, &[&resource, &operation]).await.map_err(db_failure)?.map(|r| r.get(0)))
+}
+
+/// A delegated transition may only change rows the subject owns, when the operator bound the transition to an owner field. Runs in the
+/// write transaction before any change, on the rows the judgement selected (changed and unchanged alike: a delegated request must not
+/// even reveal a row of someone else as "already in that state"). Refused with the same uniform refusal as a missing grant.
+pub async fn require_owned_rows(
+    tx: &Transaction<'_>,
+    facts: &Value,
+    delegation: Option<&DelegationCtx>,
+    resource: &str,
+    operation: &str,
+    ids: &[String],
+) -> Result<(), Reject> {
+    let Some(field) = bound_owner_field(tx, delegation, resource, operation).await? else { return Ok(()) };
+    let Some(d) = delegation else { return Ok(()) };
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let (Some(owner_col), Some(_)) = (crate::column(facts, resource, &field), crate::column(facts, resource, "id")) else { return Err(denied()) };
+    let sql = format!(
+        "SELECT count(*), count(*) FILTER (WHERE {owner_col}::text = $2) FROM {} WHERE id::text = ANY($1)",
+        spike_v2_read::sqlgen::table(resource)
+    );
+    let row = tx.query_one(&sql, &[&ids, &d.subject]).await.map_err(db_failure)?;
+    let (found, owned): (i64, i64) = (row.get(0), row.get(1));
+    if found != ids.len() as i64 || owned != found {
+        return Err(denied());
+    }
+    Ok(())
+}
+
+/// A delegated create may only create a row owned by the subject, when the operator bound `$create` to an owner field: the value the
+/// request gives for that field must be the subject itself. A missing or computed value is refused.
+pub async fn require_owned_values(
+    tx: &Transaction<'_>,
+    delegation: Option<&DelegationCtx>,
+    resource: &str,
+    values: &[(String, crate::Src)],
+) -> Result<(), Reject> {
+    let Some(field) = bound_owner_field(tx, delegation, resource, CREATE_OPERATION).await? else { return Ok(()) };
+    let Some(d) = delegation else { return Ok(()) };
+    match values.iter().find(|(name, _)| *name == field) {
+        Some((_, crate::Src::Lit(value, _))) if *value == d.subject => Ok(()),
+        _ => Err(denied()),
+    }
+}
+
 /// Right before COMMIT: every grant the transaction relied on must still be inside its validity window (expiry race).
 /// A revocation cannot have committed meanwhile, because the grant row is locked `FOR SHARE` by this transaction.
 pub async fn recheck_before_commit(tx: &Transaction<'_>, delegation: Option<&DelegationCtx>) -> Result<(), Reject> {
@@ -287,6 +350,8 @@ pub fn delegation_ddl(infra: &str) -> String {
          CREATE INDEX IF NOT EXISTS aip_delegations_lookup ON {infra}.aip_delegations(grantee_actor, subject, audience, resource, operation); \
          CREATE TABLE IF NOT EXISTS {infra}.aip_delegation_required(resource text NOT NULL, operation text NOT NULL, created_at timestamptz NOT NULL DEFAULT clock_timestamp(), \
          PRIMARY KEY(resource, operation)); \
+         CREATE TABLE IF NOT EXISTS {infra}.aip_delegation_owner(resource text NOT NULL, operation text NOT NULL, owner_field text NOT NULL, \
+         created_at timestamptz NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY(resource, operation)); \
          COMMIT"
     )
 }
@@ -370,6 +435,52 @@ pub async fn require_operation(db: &Client, tables: &DelegationTables, resource:
     Ok(())
 }
 
+/// Operator-side: binds a transition (or `$create`) to row ownership. For a delegated request the rows it changes must reference the
+/// subject through `owner_field`, which has to be a reference to the actor resource (or `id` on the actor resource itself).
+pub async fn bind_owner(
+    db: &Client,
+    tables: &DelegationTables,
+    facts: &Value,
+    resource: &str,
+    operation: &str,
+    owner_field: &str,
+    remove: bool,
+) -> Result<(), String> {
+    let owner = tables.owner.as_deref().ok_or("the owner table is not installed; run `delegation enable` again")?;
+    if !identifier(resource) || !(identifier(operation) || operation == CREATE_OPERATION) || !identifier(owner_field) {
+        return Err("invalid resource, operation or field".into());
+    }
+    if remove {
+        db.execute(&format!("DELETE FROM {owner} WHERE resource = $1 AND operation = $2"), &[&resource, &operation])
+            .await
+            .map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    let actor = facts["actor"].as_str().ok_or("the definition has no actor resource")?;
+    let resource_facts = &facts["resources"][resource];
+    if resource_facts.is_null() {
+        return Err(format!("unknown resource {resource}"));
+    }
+    let known =
+        if operation == CREATE_OPERATION { !resource_facts["exposeCreate"].is_null() } else { !resource_facts["transitions"][operation].is_null() };
+    if !known {
+        return Err(format!("{resource} has no operation {operation}"));
+    }
+    if resource_facts["fields"]["id"].is_null() {
+        return Err(format!("{resource} has no id column"));
+    }
+    let ty = resource_facts["fields"][owner_field]["ty"].as_str().ok_or_else(|| format!("{resource} has no field {owner_field}"))?;
+    let points_at_actor = spike_v2_read::sqlgen::ref_target(ty) == Some(actor) && owner_field != "id";
+    if !(points_at_actor || (resource == actor && owner_field == "id")) {
+        return Err(format!("{resource}.{owner_field} must reference the actor resource {actor}"));
+    }
+    let sql = format!(
+        "INSERT INTO {owner} (resource, operation, owner_field) VALUES ($1,$2,$3) ON CONFLICT (resource, operation) DO UPDATE SET owner_field = EXCLUDED.owner_field"
+    );
+    db.execute(&sql, &[&resource, &operation, &owner_field]).await.map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// Lists grants (newest first) without touching them.
 pub async fn list_grants(db: &Client, tables: &DelegationTables, limit: i64) -> Result<Vec<Value>, String> {
     let sql = format!(
@@ -407,9 +518,13 @@ mod tests {
 
     #[test]
     fn table_names_are_validated() {
-        assert!(set_delegation_tables(Some(DelegationTables { grants: "s.aip_delegations".into(), required: "s.aip_delegation_required".into() }))
-            .is_ok());
-        assert!(set_delegation_tables(Some(DelegationTables { grants: "s.a;b".into(), required: "s.r".into() })).is_err());
+        assert!(set_delegation_tables(Some(DelegationTables {
+            grants: "s.aip_delegations".into(),
+            required: "s.aip_delegation_required".into(),
+            owner: None
+        }))
+        .is_ok());
+        assert!(set_delegation_tables(Some(DelegationTables { grants: "s.a;b".into(), required: "s.r".into(), owner: None })).is_err());
         let _ = set_delegation_tables(None);
     }
 
