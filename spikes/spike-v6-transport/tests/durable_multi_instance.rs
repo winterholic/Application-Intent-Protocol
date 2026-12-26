@@ -102,6 +102,18 @@ async fn surviving_instance_reclaims_jobs_leased_by_a_dead_instance() {
         let now = running(&harness).await;
         assert_eq!(now.len(), 4, "{lang:?}: {now:?}");
         let owner_b = now.iter().map(|row| row.1.clone()).find(|owner| *owner != owner_a).expect("B claimed the other two");
+        // RUNNING only means claimed; wait until every attempt-1 body has started, or A could die before its worker ran
+        // (seen on a loaded Linux runner as A's job with executions [2] only).
+        let mut started = false;
+        for _ in 0..400 {
+            let events = harness.events().await;
+            if (0..4).all(|n| executions(&events, n) == vec![1]) {
+                started = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert!(started, "{lang:?}: attempt-1 bodies did not all start before the simulated death");
         // Instance A dies: its server task and workers are aborted. Its leases lapse (shortened here instead of waiting for the TTL).
         drop(a);
         let lapsed = harness
