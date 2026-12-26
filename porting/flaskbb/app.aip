@@ -5,19 +5,21 @@
 // `exists R where a or b` scopes the whole or-chain to the row set, so every
 // exists that is followed by another disjunct is parenthesized below.
 actor User
-predicate hasGroup(viewer: User?, targetGroup: Group) = viewer != null and viewer.activated and (viewer.primary_group = targetGroup or exists UserGroup where user = viewer and group = targetGroup)
+predicate canUseAccount(viewer: User?) = viewer != null and (viewer.activated or exists Setting where key = "activate_account" and value_type = "boolean" and value_json = "false")
+predicate hasGroup(viewer: User?, targetGroup: Group) = canUseAccount(viewer) and (viewer.primary_group = targetGroup or exists UserGroup where user = viewer and group = targetGroup)
 predicate hasElevatedGroup(target: User?) = target != null and (target.primary_group.admin or target.primary_group.super_mod or exists UserGroup where user = target and (group.admin or group.super_mod))
 predicate canReadForum(viewer: User?, targetForum: Forum?) = exists ForumGroupAccess where forum = targetForum and ((viewer = null and group.guest) or hasGroup(viewer, group))
-predicate canViewHidden(viewer: User?) = viewer != null and viewer.activated and (viewer.primary_group.viewhidden or exists UserGroup where user = viewer and group.viewhidden)
-predicate canModerateForum(viewer: User?, targetForum: Forum?) = viewer != null and viewer.activated and (viewer.primary_group.admin or viewer.primary_group.super_mod or viewer.primary_group.mod or (exists UserGroup where user = viewer and (group.admin or group.super_mod or group.mod)) or (exists ForumModerator where forum = targetForum and user = viewer))
-predicate canStartTopic(viewer: User?, targetForum: Forum?) = viewer != null and viewer.activated and targetForum != null and canReadForum(viewer, targetForum) and not targetForum.locked and (canModerateForum(viewer, targetForum) or viewer.primary_group.posttopic or exists UserGroup where user = viewer and group.posttopic)
-predicate canReply(viewer: User?, targetTopic: Topic?) = viewer != null and viewer.activated and targetTopic != null and canReadForum(viewer, targetTopic.forum) and not targetTopic.hidden and (canModerateForum(viewer, targetTopic.forum) or (not targetTopic.locked and (viewer.primary_group.postreply or exists UserGroup where user = viewer and group.postreply)))
-predicate canDeleteTopic(viewer: User?, targetTopic: Topic?) = viewer != null and viewer.activated and targetTopic != null and canReadForum(viewer, targetTopic.forum) and (viewer.primary_group.admin or viewer.primary_group.super_mod or (exists UserGroup where user = viewer and (group.admin or group.super_mod)) or (canModerateForum(viewer, targetTopic.forum) and (viewer.primary_group.deletetopic or exists UserGroup where user = viewer and group.deletetopic)) or (targetTopic.user = viewer and not targetTopic.locked and (viewer.primary_group.deletetopic or exists UserGroup where user = viewer and group.deletetopic)) or (canModerateForum(viewer, targetTopic.forum) and (viewer.primary_group.editpost or exists UserGroup where user = viewer and group.editpost)) or (targetTopic.user = viewer and not targetTopic.locked and (viewer.primary_group.editpost or exists UserGroup where user = viewer and group.editpost)))
-predicate canDeletePost(viewer: User?, targetPost: Post?) = viewer != null and viewer.activated and targetPost != null and targetPost.published and canReadForum(viewer, targetPost.topic.forum) and (canDeleteTopic(viewer, targetPost.topic) and targetPost.topic.deleted or canModerateForum(viewer, targetPost.topic.forum) and (viewer.primary_group.editpost or exists UserGroup where user = viewer and group.editpost) or targetPost.user = viewer and not targetPost.topic.locked and (viewer.primary_group.editpost or exists UserGroup where user = viewer and group.editpost))
+predicate canViewHidden(viewer: User?) = canUseAccount(viewer) and (viewer.primary_group.viewhidden or exists UserGroup where user = viewer and group.viewhidden)
+predicate canModerateForum(viewer: User?, targetForum: Forum?) = canUseAccount(viewer) and (viewer.primary_group.admin or viewer.primary_group.super_mod or viewer.primary_group.mod or (exists UserGroup where user = viewer and (group.admin or group.super_mod or group.mod)) or (exists ForumModerator where forum = targetForum and user = viewer))
+predicate canStartTopic(viewer: User?, targetForum: Forum?) = canUseAccount(viewer) and targetForum != null and canReadForum(viewer, targetForum) and not targetForum.locked and (canModerateForum(viewer, targetForum) or viewer.primary_group.posttopic or exists UserGroup where user = viewer and group.posttopic)
+predicate canReply(viewer: User?, targetTopic: Topic?) = canUseAccount(viewer) and targetTopic != null and canReadForum(viewer, targetTopic.forum) and not targetTopic.hidden and (canModerateForum(viewer, targetTopic.forum) or (not targetTopic.locked and (viewer.primary_group.postreply or exists UserGroup where user = viewer and group.postreply)))
+predicate canDeleteTopic(viewer: User?, targetTopic: Topic?) = canUseAccount(viewer) and targetTopic != null and canReadForum(viewer, targetTopic.forum) and (viewer.primary_group.admin or viewer.primary_group.super_mod or (exists UserGroup where user = viewer and (group.admin or group.super_mod)) or (canModerateForum(viewer, targetTopic.forum) and (viewer.primary_group.deletetopic or exists UserGroup where user = viewer and group.deletetopic)) or (targetTopic.user = viewer and not targetTopic.locked and (viewer.primary_group.deletetopic or exists UserGroup where user = viewer and group.deletetopic)) or (canModerateForum(viewer, targetTopic.forum) and (viewer.primary_group.editpost or exists UserGroup where user = viewer and group.editpost)) or (targetTopic.user = viewer and not targetTopic.locked and (viewer.primary_group.editpost or exists UserGroup where user = viewer and group.editpost)))
+predicate canDeletePost(viewer: User?, targetPost: Post?) = canUseAccount(viewer) and targetPost != null and ((viewer.primary_group.admin or viewer.primary_group.super_mod or exists UserGroup where user = viewer and (group.admin or group.super_mod)) or (exists ForumModerator where forum = targetPost.topic.forum and user = viewer and (viewer.primary_group.editpost or exists UserGroup where user = viewer and group.editpost)) or (targetPost.user = viewer and canReadForum(viewer, targetPost.topic.forum) and not targetPost.topic.locked and not targetPost.topic.forum.locked and (viewer.primary_group.editpost or exists UserGroup where user = viewer and group.editpost)))
+// Upstream CanDeletePost has no published/staging concept; this port keeps the staging guard in the Post.delete transition instead.
 predicate canHide(viewer: User?, targetForum: Forum?) = viewer != null and canModerateForum(viewer, targetForum) and (viewer.primary_group.makehidden or exists UserGroup where user = viewer and group.makehidden)
 predicate canReadTopic(viewer: User?, targetTopic: Topic?) = targetTopic != null and not targetTopic.deleted and canReadForum(viewer, targetTopic.forum) and (targetTopic.hidden != true or canViewHidden(viewer)) and (targetTopic.published or targetTopic.user = viewer)
 predicate canReadPost(viewer: User?, targetPost: Post?) = targetPost != null and not targetPost.deleted and (not targetPost.topic.deleted or canDeleteTopic(viewer, targetPost.topic) or (targetPost.topic.user = viewer and not targetPost.topic.locked and (viewer.primary_group.editpost or exists UserGroup where user = viewer and group.editpost))) and (targetPost.user = viewer or (targetPost.published and canReadForum(viewer, targetPost.forum))) and (targetPost.hidden != true or canViewHidden(viewer)) and (targetPost.topic.hidden != true or canViewHidden(viewer))
-predicate canReviewReports(viewer: User?) = viewer != null and viewer.activated and (viewer.primary_group.admin or viewer.primary_group.super_mod or viewer.primary_group.mod or exists UserGroup where user = viewer and (group.admin or group.super_mod or group.mod))
+predicate canReviewReports(viewer: User?) = canUseAccount(viewer) and (viewer.primary_group.admin or viewer.primary_group.super_mod or viewer.primary_group.mod or exists UserGroup where user = viewer and (group.admin or group.super_mod or group.mod))
 predicate hasFirstPost(targetTopic: Topic, viewer: User?) = exists TopicFirstPost where topic = targetTopic and post.user = viewer and post.published
 predicate hasOtherEarlierMessage(targetMessage: Message) = exists Message where conversation = targetMessage.conversation and id != targetMessage.id and date_created <= targetMessage.date_created
 predicate isFirstPost(targetPost: Post) = exists TopicFirstPost where post = targetPost
@@ -111,19 +113,19 @@ resource User {
   unique email
   rows read when true
   transition updateProfile {
-    allow actor = this and this.activated = true
+    allow actor = this and canUseAccount(actor)
     from true
     patch signature, avatar, website, location, birthday, gender, notes, theme, language
   }
   expose apply updateProfile { target id; bulk maxRows 1 }
   transition adminUpdateUser {
-    allow actor.primary_group.admin and actor.activated
+    allow actor.primary_group.admin and canUseAccount(actor)
     from true
     patch primary_group, activated
   }
   expose apply adminUpdateUser { target id; bulk maxRows 1 }
   transition moderatorEditUser {
-    allow actor.activated
+    allow canUseAccount(actor)
       and (actor.primary_group.admin or actor.primary_group.super_mod or actor.primary_group.mod or exists UserGroup where user = actor and (group.admin or group.super_mod or group.mod))
       and (actor.primary_group.mod_edituser or exists UserGroup where user = actor and group.mod_edituser)
       and not hasElevatedGroup(this)
@@ -140,7 +142,7 @@ resource User {
   // refuse: two-hop child scope and nullable-FK many-update are not
   // expressible (PRODUCT-GAPS.md G-11).
   transition purge {
-    allow actor.activated and actor.primary_group.admin and this != actor
+    allow canUseAccount(actor) and actor.primary_group.admin and this != actor
     from userPurgeable(this)
     delete
     delete many UserGroup maxRows 1000 where user = this.id
@@ -176,11 +178,11 @@ resource Category {
   fields { id: Id; title: Text(1..255); description: Text?; position: Int }
   rows read when true
   expose create {
-    allow actor.activated and (actor.primary_group.admin or actor.primary_group.super_mod)
+    allow canUseAccount(actor) and (actor.primary_group.admin or actor.primary_group.super_mod)
     fields title, description, position
   }
   transition edit {
-    allow actor.activated and (actor.primary_group.admin or actor.primary_group.super_mod)
+    allow canUseAccount(actor) and (actor.primary_group.admin or actor.primary_group.super_mod)
     from true
     patch title, description, position
   }
@@ -211,11 +213,11 @@ resource Forum {
   }
   rows read when canReadForum(actor, this)
   expose create {
-    allow actor.activated and (actor.primary_group.admin or actor.primary_group.super_mod)
+    allow canUseAccount(actor) and (actor.primary_group.admin or actor.primary_group.super_mod)
     fields category, title, description, position, locked, external, show_moderators
   }
   transition edit {
-    allow actor.activated and (actor.primary_group.admin or actor.primary_group.super_mod)
+    allow canUseAccount(actor) and (actor.primary_group.admin or actor.primary_group.super_mod)
     from true
     patch category, title, description, position, locked, external, show_moderators
   }
@@ -302,14 +304,14 @@ resource Topic {
   }
   expose apply publish { target id; bulk maxRows 1 }
   transition relocate {
-    allow actor.activated and canModerateForum(actor, this.forum)
+    allow canUseAccount(actor) and canModerateForum(actor, this.forum)
     from true
     patch forum
     update many Post maxRows 1000 where topic = this.id { forum = this.forum }
     delete many TopicRead maxRows 1000 where topic = this.id
   }
   expose apply relocate { target id; bulk maxRows 1; internal }
-  transition bump { allow actor.activated and published and hasNewerAuthoredPost(this, actor); from published = true; to last_updated = now }
+  transition bump { allow canUseAccount(actor) and published and hasNewerAuthoredPost(this, actor); from published = true; to last_updated = now }
   expose apply bump { target id; bulk maxRows 1 }
   transition lock { allow canModerateForum(actor, forum); from locked = false; to locked = true }
   expose apply lock { target id; bulk maxRows 1 }
@@ -363,7 +365,7 @@ resource Topic {
   }
   expose apply unhide { target id; bulk maxRows 1 }
   transition delete {
-    allow actor.activated and (canDeleteTopic(actor, this) or (user = actor and not locked and (actor.primary_group.editpost or exists UserGroup where user = actor and group.editpost)))
+    allow canUseAccount(actor) and (canDeleteTopic(actor, this) or (user = actor and not locked and (actor.primary_group.editpost or exists UserGroup where user = actor and group.editpost)))
     from deleted = false
     to deleted = true
     update Forum when topicDeleteRecalculatesForum(this) and not topicDeleteKeepsForum(actor, this) where id = this.forum {
@@ -433,7 +435,7 @@ resource Post {
   }
   expose apply publish { target id; bulk maxRows 1 }
   transition edit {
-    allow actor.activated and published and (canModerateForum(actor, topic.forum) or (user = actor and not topic.locked and (actor.primary_group.editpost or exists UserGroup where user = actor and group.editpost)))
+    allow canUseAccount(actor) and published and (canModerateForum(actor, topic.forum) or (user = actor and not topic.locked and (actor.primary_group.editpost or exists UserGroup where user = actor and group.editpost)))
     from published = true
     patch content
     expect version
@@ -472,7 +474,7 @@ resource Post {
   }
   expose apply unhide { target id; bulk maxRows 1 }
   transition delete {
-    allow actor.activated and canDeletePost(actor, this) and (not isFirstPost(this) or topic.deleted) and postOrderKnownForForum(this)
+    allow canUseAccount(actor) and published and canDeletePost(actor, this) and (not isFirstPost(this) or topic.deleted) and postOrderKnownForForum(this)
     from deleted = false
     to deleted = true
     update Forum when postIsForumLast(this) where id = this.forum {
@@ -519,7 +521,7 @@ resource TopicFirstPost {
   unique post
   rows read when canReadTopic(actor, topic)
   expose create {
-    allow actor.activated and topic.user = actor and not topic.published and post.topic = topic and post.user = actor and post.published
+    allow canUseAccount(actor) and topic.user = actor and not topic.published and post.topic = topic and post.user = actor and post.published
     fields topic, post
   }
   expose read {
@@ -535,11 +537,11 @@ resource ForumRead {
   unique user, forum
   rows read when user = actor
   expose create {
-    allow actor.activated and user = actor
+    allow canUseAccount(actor) and user = actor
     fields user, forum, last_read, cleared
   }
   transition updateRead {
-    allow actor.activated and user = actor
+    allow canUseAccount(actor) and user = actor
     from true
     to last_read = now
   }
@@ -557,11 +559,11 @@ resource TopicRead {
   unique user, topic, forum
   rows read when user = actor
   expose create {
-    allow actor.activated and user = actor
+    allow canUseAccount(actor) and user = actor
     fields user, topic, forum, last_read
   }
   transition updateRead {
-    allow actor.activated and user = actor
+    allow canUseAccount(actor) and user = actor
     from true
     to last_read = now
   }
@@ -579,12 +581,12 @@ resource TopicTracker {
   unique user, topic
   rows read when user = actor
   expose create {
-    allow actor.activated and user = actor and canReadTopic(actor, topic) and active
+    allow canUseAccount(actor) and user = actor and canReadTopic(actor, topic) and active
     fields id, user, topic, active
   }
-  transition untrack { allow actor.activated and user = actor and active; from active = true; to active = false }
+  transition untrack { allow canUseAccount(actor) and user = actor and active; from active = true; to active = false }
   expose apply untrack { target id; bulk maxRows 1 }
-  transition track { allow actor.activated and user = actor and canReadTopic(actor, topic) and not active; from active = false; to active = true }
+  transition track { allow canUseAccount(actor) and user = actor and canReadTopic(actor, topic) and not active; from active = false; to active = true }
   expose apply track { target id; bulk maxRows 1 }
   expose read {
     select id, user, topic, active
@@ -598,10 +600,10 @@ resource Report {
   fields { id: Id; reporter: User?; reported: Time?; post: Post?; zapped: Time?; zapped_by: User?; reason: Text? }
   rows read when canReviewReports(actor) or (reporter = actor and reported = null)
   expose create {
-    allow actor.activated and reporter = actor and post != null and canReadPost(actor, post) and reported = null and zapped = null and zapped_by = null
+    allow canUseAccount(actor) and reporter = actor and post != null and canReadPost(actor, post) and reported = null and zapped = null and zapped_by = null
     fields reporter, post, reason
   }
-  transition submit { allow actor.activated and reporter = actor and post != null and canReadPost(actor, post) and reported = null; from reported = null; to reported = now }
+  transition submit { allow canUseAccount(actor) and reporter = actor and post != null and canReadPost(actor, post) and reported = null; from reported = null; to reported = now }
   expose apply submit { target id; bulk maxRows 1 }
   transition resolve { allow canReviewReports(actor) and zapped = null; from zapped = null; to zapped = now, zapped_by = actor }
   expose apply resolve { target id; bulk maxRows 50 }
@@ -643,17 +645,17 @@ resource Conversation {
     // Original send path: the sender copy (user = from_user = actor) and the
     // recipient copy (user = to_user, from_user = actor, delivered unread).
     // The sender is always the caller and nobody mails themselves.
-    allow actor.activated and from_user = actor and to_user != null and to_user != actor and (user = actor or (user = to_user and unread and not trash and not draft))
+    allow canUseAccount(actor) and from_user = actor and to_user != null and to_user != actor and (user = actor or (user = to_user and unread and not trash and not draft))
     fields user, from_user, to_user, shared_id, subject, date_created, date_modified, trash, draft, unread
   }
   transition markRead {
-    allow actor.activated and user = actor
+    allow canUseAccount(actor) and user = actor
     from unread = true
     to unread = false
   }
   expose apply markRead { target id; bulk maxRows 50 }
   transition bump {
-    allow actor.activated and (user = actor or from_user = actor or to_user = actor)
+    allow canUseAccount(actor) and (user = actor or from_user = actor or to_user = actor)
     from true
     to unread = true, date_modified = now
   }
@@ -663,7 +665,7 @@ resource Conversation {
   // form handler only rewrites to_user and the first message). The original
   // does not validate the recipient on save, so neither does this.
   transition editDraft {
-    allow actor.activated and user = actor and from_user = actor
+    allow canUseAccount(actor) and user = actor and from_user = actor
     from draft = true
     patch to_user
     to date_modified = now
@@ -673,19 +675,19 @@ resource Conversation {
   // fresh date_created. The recipient copy is created by the caller in the same
   // bundle, like a first send. The recipient must already be set and not self.
   transition sendDraft {
-    allow actor.activated and user = actor and from_user = actor and to_user != null and to_user != actor
+    allow canUseAccount(actor) and user = actor and from_user = actor and to_user != null and to_user != actor
     from draft = true
     to draft = false, date_created = now, date_modified = now
   }
   expose apply sendDraft { target id; bulk maxRows 1 }
   transition moveToTrash {
-    allow actor.activated and user = actor
+    allow canUseAccount(actor) and user = actor
     from trash = false
     to trash = true
   }
   expose apply moveToTrash { target id; bulk maxRows 50 }
   transition restoreFromTrash {
-    allow actor.activated and user = actor
+    allow canUseAccount(actor) and user = actor
     from trash = true
     to trash = false
   }
@@ -694,7 +696,7 @@ resource Conversation {
   // its messages (ORM cascade), with no trash precondition. The other
   // party's copy is untouched.
   transition purge {
-    allow actor.activated and user = actor
+    allow canUseAccount(actor) and user = actor
     from true
     delete
     delete many Message maxRows 1000 where conversation = this.id
@@ -716,13 +718,13 @@ resource Message {
   expose create {
     // The author is the caller; the target mailbox row belongs to one of the
     // two parties and the caller is the other (or the same) party.
-    allow actor.activated and user = actor and (conversation.from_user = actor or conversation.to_user = actor) and (conversation.user = conversation.from_user or conversation.user = conversation.to_user)
+    allow canUseAccount(actor) and user = actor and (conversation.from_user = actor or conversation.to_user = actor) and (conversation.user = conversation.from_user or conversation.user = conversation.to_user)
     fields conversation, user, message, date_created
   }
   // Upstream EditConversation rewrites the draft's first message only; a sent
   // conversation is never editable ("You cannot edit a sent message").
   transition editDraftMessage {
-    allow actor.activated and user = actor and conversation.user = actor and conversation.draft and not hasOtherEarlierMessage(this)
+    allow canUseAccount(actor) and user = actor and conversation.user = actor and conversation.draft and not hasOtherEarlierMessage(this)
     from true
     patch message
   }
@@ -741,11 +743,11 @@ resource SettingsGroup {
   unique key
   rows read when actor.primary_group.admin or actor.primary_group.super_mod
   expose create {
-    allow actor.activated and (actor.primary_group.admin or actor.primary_group.super_mod)
+    allow canUseAccount(actor) and (actor.primary_group.admin or actor.primary_group.super_mod)
     fields key, name, description
   }
   transition edit {
-    allow actor.activated and (actor.primary_group.admin or actor.primary_group.super_mod)
+    allow canUseAccount(actor) and (actor.primary_group.admin or actor.primary_group.super_mod)
     from true
     patch name, description
   }
@@ -770,13 +772,13 @@ resource Setting {
     extra_json: Text?
   }
   unique key
-  rows read when actor.primary_group.admin or actor.primary_group.super_mod
+  rows read when actor.primary_group.admin or actor.primary_group.super_mod or (this.key = "activate_account" and actor != null)
   expose create {
-    allow actor.activated and (actor.primary_group.admin or actor.primary_group.super_mod)
+    allow canUseAccount(actor) and (actor.primary_group.admin or actor.primary_group.super_mod)
     fields key, value_json, group, name, description, value_type, extra_json
   }
   transition edit {
-    allow actor.activated and (actor.primary_group.admin or actor.primary_group.super_mod)
+    allow canUseAccount(actor) and (actor.primary_group.admin or actor.primary_group.super_mod)
     from true
     patch value_json, group, name, description, value_type, extra_json
   }
