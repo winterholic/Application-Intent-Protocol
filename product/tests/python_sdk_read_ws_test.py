@@ -140,6 +140,27 @@ class QueryWsTests(unittest.TestCase):
             self.assertTrue(wrong.sockets[0].closed)
             self.assertEqual(wrong.sockets[0].sent,[])
 
+    def test_timeout_is_bounded_before_network(self):
+        from threading import TIMEOUT_MAX
+        server = Server([])
+        factory = Factory([ACK, frame("snapshot", ROWS), None], [ACK, frame("snapshot", ROWS), None])
+        with server.open() as url:
+            for timeout in (None, float("inf"), float("-inf"), float("nan"), -1, 0, "bad", True, False, 10**100, 1e300, TIMEOUT_MAX + 1):
+                with self.subTest(timeout=timeout):
+                    with self.assertRaises(AipError) as error:
+                        sub(connect(url, "old", FP, timeout=timeout), factory)
+                    self.assertEqual(error.exception.code, "WIRE.BAD_VALUE")
+                    self.assertEqual(server.calls, [])
+                    self.assertEqual(factory.calls, [])
+            for timeout in (1, 0.25):
+                with self.subTest(timeout=timeout):
+                    stream = sub(connect(url, "old", FP, timeout=timeout), factory)
+                    self.assertEqual(list(stream), [{"type": "snapshot", "rows": ROWS}])
+        self.assertEqual([p for p, _, _ in server.calls], ["/session"] * 4)
+        self.assertEqual(len(factory.calls), 2)
+        self.assertTrue(all(socket.closed for socket in factory.sockets))
+        self.assertTrue(all(0 < wait <= limit for socket, limit in zip(factory.sockets, (1, 0.25)) for wait in socket.waits))
+
     def test_scope_and_cooperative_cancel(self):
         factory=Factory([ACK,frame("snapshot",ROWS),frame("changed",CHANGED,"c"*64)],
                         [ACK,frame("snapshot",CHANGED)])

@@ -132,6 +132,30 @@ class EventWsTests(unittest.TestCase):
             self.terminal("CLIENT.PROTOCOL_ERROR","41",lambda:consume(client,changed))
             self.assertEqual(changed.sockets[0].sent,[])
 
+    def test_timeout_is_bounded_before_network(self):
+        from threading import TIMEOUT_MAX
+        server = Server([])
+        rejected = refused("WIRE.CURSOR_EXPIRED")
+        factory = Factory([ACK, event("42"), rejected], [ACK, event("42"), rejected])
+        with server.open() as url:
+            for timeout in (None, float("inf"), float("-inf"), float("nan"), -1, 0, "bad", True, False, 10**100, 1e300, TIMEOUT_MAX + 1):
+                with self.subTest(timeout=timeout):
+                    with self.assertRaises(AipError) as error:
+                        consume(connect(url, "old", FP, timeout=timeout), factory)
+                    self.assertEqual(error.exception.code, "WIRE.BAD_VALUE")
+                    self.assertEqual(server.calls, [])
+                    self.assertEqual(factory.calls, [])
+            for timeout in (1, 0.25):
+                with self.subTest(timeout=timeout):
+                    received = []
+                    self.terminal("WIRE.CURSOR_EXPIRED", "42", lambda: consume(
+                        connect(url, "old", FP, timeout=timeout), factory, received.append))
+                    self.assertEqual(received, [{"cursor": "42", "payload": {"cursor": "42"}}])
+        self.assertEqual([p for p, _, _ in server.calls], ["/session"] * 4)
+        self.assertEqual(len(factory.calls), 2)
+        self.assertTrue(all(socket.closed for socket in factory.sockets))
+        self.assertTrue(all(0 < wait <= limit for socket, limit in zip(factory.sockets, (1, 0.25)) for wait in socket.waits))
+
     def test_fresh_actor_bound_and_initial_lifetime_never_extended(self):
         with Server([]).open() as url:
             client=connect(url,"fixture-token",FP)

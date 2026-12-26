@@ -280,6 +280,22 @@ class ReadSseTests(unittest.TestCase):
             finally:
                 release.set()
 
+    def test_timeout_is_bounded_before_network(self):
+        from threading import TIMEOUT_MAX
+        server = Server([sse(frame("snapshot", ROWS)), sse(frame("snapshot", ROWS))])
+        with server.open() as url:
+            for timeout in (None, float("inf"), float("-inf"), float("nan"), -1, 0, "bad", True, False, 10**100, 1e300, TIMEOUT_MAX + 1):
+                with self.subTest(timeout=timeout):
+                    with self.assertRaises(AipError) as error:
+                        connect(url, "old", FP, timeout=timeout).subscribe_read(QUERY, validate_rows=valid)
+                    self.assertEqual(error.exception.code, "WIRE.BAD_VALUE")
+                    self.assertEqual(server.calls, [])
+            for timeout in (1, 0.25):
+                with self.subTest(timeout=timeout):
+                    stream = connect(url, "old", FP, timeout=timeout).subscribe_read(QUERY, validate_rows=valid)
+                    self.assertEqual(list(stream), [{"type": "snapshot", "rows": ROWS}])
+        self.assertEqual([p for p, _, _ in server.calls], ["/session", "/events/subscribe"] * 2)
+
     def test_unpinned_custom_transport_and_bad_values_fail_before_network(self):
         server = Server([])
         with server.open() as url:

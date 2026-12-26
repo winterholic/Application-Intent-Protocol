@@ -2,14 +2,13 @@
 from __future__ import annotations
 
 import inspect
-import math
 import re
 import ssl
 import time
 from typing import Any, Callable, Optional, cast
 
 from . import (AipError, EventReconnectPolicy, EventResumeError, ReadWebSocketAdapter, _FINGERPRINT,
-               _encode_request, _unicode_scalar_text, _urllib_transport)
+               _encode_request, _unicode_scalar_text, _urllib_transport, _valid_stream_timeout)
 from ._read_sse import _parse_json
 from ._read_ws import MAX_AUTH_SECONDS, MAX_FRAME_BYTES, socket_url
 
@@ -49,11 +48,7 @@ def consume(client: Any, stream: str, after: str, origin: str, factory: Any,
             or type(initial_delay) is not int or type(max_delay) is not int or not 50 <= initial_delay <= max_delay <= 5000
             or type(client._timeout) not in (int, float)):
         raise AipError("WIRE.BAD_VALUE", "Invalid event WebSocket reconnect policy")
-    try:
-        valid_timeout = math.isfinite(client._timeout) and client._timeout > 0
-    except OverflowError:
-        valid_timeout = False
-    if not valid_timeout:
+    if not _valid_stream_timeout(client._timeout):
         raise AipError("WIRE.BAD_VALUE", "Invalid event WebSocket timeout")
     url = socket_url(client._base, origin)
     cursor = after

@@ -708,6 +708,13 @@ class ReadWebSocketAdapter(Protocol):
 ReadWebSocketFactory = Callable[[str, str, float, int], ReadWebSocketAdapter]
 
 
+def _valid_stream_timeout(value: Any) -> bool:
+    # A synchronous streaming timeout must be finite and representable by
+    # the platform's timed I/O API. In particular, None disables timeouts.
+    from threading import TIMEOUT_MAX
+    return type(value) in (int, float) and 0 < value <= TIMEOUT_MAX
+
+
 class Client:
     def __init__(self, base_url: str, token: Optional[str], contract_fingerprint: Optional[str] = None,
                  timeout: float = 30.0, transport: Optional[Transport] = None):
@@ -929,6 +936,8 @@ class Client:
             raise AipError("CLIENT.PROTOCOL_ERROR", "Read SSE requires the default streaming transport")
         if not callable(validate_rows) or (cancelled is not None and not callable(cancelled)):
             raise AipError("WIRE.BAD_VALUE", "Read SSE requires a callable row validator")
+        if not _valid_stream_timeout(self._timeout):
+            raise AipError("WIRE.BAD_VALUE", "Invalid read SSE timeout")
         if type(query) is not dict:
             raise AipError("WIRE.BAD_VALUE", "Read SSE query must be an object")
         snapshot = json.loads(_encode_request(query))
@@ -950,7 +959,6 @@ class Client:
         Each fresh iterator starts a full snapshot; no cursor/auto retry.
         Cancellation is cooperative between bounded synchronous I/O calls.
         """
-        import math
         from ._read_ws import MAX_SUBSCRIPTION_BYTES, socket_url, subscribe
         if not self._pinned or not isinstance(self.contract_fingerprint, str) or not _FINGERPRINT.fullmatch(self.contract_fingerprint):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Read WebSocket requires a pinned contract")
@@ -966,11 +974,7 @@ class Client:
                 or (cancelled is not None and not callable(cancelled)) or type(origin) is not str
                 or type(self._timeout) not in (int, float)):
             raise AipError("WIRE.BAD_VALUE", "Invalid explicit read WebSocket options")
-        try:
-            valid_timeout = math.isfinite(self._timeout) and self._timeout > 0
-        except OverflowError:
-            valid_timeout = False
-        if not valid_timeout:
+        if not _valid_stream_timeout(self._timeout):
             raise AipError("WIRE.BAD_VALUE", "Invalid read WebSocket timeout")
         if type(query) is not dict:
             raise AipError("WIRE.BAD_VALUE", "Read WebSocket query must be an object")
