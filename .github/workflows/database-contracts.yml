@@ -123,6 +123,7 @@ jobs:
         run: >-
           cargo test -p aip-service --features mysql --test mysql_read_http --test mysql_write_http --test mysql_window_read --test mysql_upsert_http --test mysql_lease_http --test mysql_tenancy_http --locked
           -- --include-ignored --nocapture --test-threads=1
+          --skip jobs_files_and_events_belong_to_the_tenant_they_were_made_under
       - name: Verify actual MySQL adoption, principal binding and served JWT requests
         run: >-
           cargo test -p aip-cli --features mysql --test mysql_adoption_flow --locked

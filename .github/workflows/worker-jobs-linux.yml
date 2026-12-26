@@ -396,6 +396,11 @@ jobs:
         run: |
           cargo test -p aip-migrate --features mysql --test mysql_workflows --test mysql_jobs --locked -- --ignored --test-threads=1
           cargo test -p aip-cli --features mysql --test mysql_workflow_e2e --locked -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL tenant-bound durable jobs, files and events with a real Node worker (SEC-02)
+        timeout-minutes: 10
+        run: >-
+          cargo test -p aip-service --features mysql --test mysql_tenancy_http --locked
+          -- --ignored --nocapture --test-threads=1 jobs_files_and_events_belong_to_the_tenant_they_were_made_under
       - name: Verify MySQL job ctx.data paging, aggregate, named rule and check refusals with real workers
         timeout-minutes: 10
         run: >-
