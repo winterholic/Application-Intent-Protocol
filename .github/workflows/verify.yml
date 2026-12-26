@@ -248,6 +248,8 @@ jobs:
         env:
           AIP_VERIFY_FAILURE_FILE: ${{ runner.temp }}/aip-facereview-browser/verify-failure.txt
           AIP_VERIFY_CLIPPY_OUTPUT_DIR: ${{ runner.temp }}/aip-verify-clippy
+          # The migration interruption tests require SQL's server endpoint to match the DSN.
+          AIP_VERIFY_CI_NATIVE_MIGRATION: '1'
         shell: bash
         run: |
           set -Eeuo pipefail
