@@ -3202,15 +3202,15 @@ predicate suspended(m: Member) = m.suspended
 predicate nested(m: Member) = suspended(m)
 resource Note {
  fields { id: Id; body: Text; archived: Bool }
- rows read when RULE
- transition archive { allow RULE from not archived to archived = true }
+ rows read when __POLICY__
+ transition archive { allow __POLICY__ from not archived to archived = true }
  expose read { select id, body; sort id; budget { rows 10; depth 1; deadline 2s; cost 1000 } }
  expose apply archive { target id; bulk maxRows 1 }
 }
 operation job inspect {
  input { text: Text }
  output { length: Int }
- allow RULE
+ allow __POLICY__
  effect none
  deadline 10s
  implementation "jobs.inspect"
@@ -3223,7 +3223,7 @@ operation job inspect {
             let mut jobs = vec![];
             let mut writes = vec![];
             for policy in ["not actor.suspended", "not suspended(actor)", "not nested(actor)"] {
-                let facts = load_str(&SOURCE.replace("RULE", policy), Form::A).unwrap_or_else(|e| panic!("{policy}: {e:?}")).execution;
+                let facts = load_str(&SOURCE.replace("__POLICY__", policy), Form::A).unwrap_or_else(|e| panic!("{policy}: {e:?}")).execution;
                 for dialect in [Dialect::Postgres, Dialect::MySql] {
                     let read = plan_read_in(
                         dialect,
