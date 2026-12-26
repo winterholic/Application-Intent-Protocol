@@ -3457,9 +3457,6 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     if config.tenancy.is_some() && adapter != "postgres" {
         return Err(error("TENANCY_UNSUPPORTED", "tenancy(자동 tenant 격리)는 PostgreSQL 배포에서만 지원함"));
     }
-    if !config.rate_policies.is_empty() && adapter != "postgres" {
-        return Err(error("RATE_POLICY_UNSUPPORTED", "rate_policies(tenant·action·cost 한도)는 PostgreSQL 배포에서만 지원함"));
-    }
     spike_v6_transport::admission::validate_policies(&config.rate_policies)
         .map_err(|e| error("BAD_CONFIG", &format!("rate_policies 설정 오류: {e}")))?;
     if config.tenancy.is_none() && config.rate_policies.iter().any(|policy| policy.scope == spike_v6_transport::admission::PolicyScope::Tenant) {

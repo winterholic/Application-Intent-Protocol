@@ -153,6 +153,14 @@ jobs:
         run: >-
           cargo test -p aip-migrate --features mysql --test mysql_egress --locked
           -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL inbound sliding-window counters (SEC-12 shared window, atomic scopes, no boundary burst, fail closed)
+        run: >-
+          cargo test -p aip-migrate --features mysql --test mysql_rate --locked
+          -- --ignored --nocapture --test-threads=1
+      - name: Verify MySQL inbound rate limits and rate policies over HTTP (SEC-12)
+        run: >-
+          cargo test -p aip-service --features mysql --test mysql_rate_http --locked
+          -- --ignored --nocapture --test-threads=1
       - name: Verify MySQL throttled job HTTP effects are not sent and stay repeatable across two instances
         run: >-
           cargo test -p aip-service --features mysql --lib --locked

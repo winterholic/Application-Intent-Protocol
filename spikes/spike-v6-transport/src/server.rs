@@ -329,7 +329,10 @@ pub(crate) async fn listen_with_fingerprint(
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "encryption readiness check timed out"))??;
         crate::encryption::set_boundary(Some(boundary));
     }
-    if runtime.infrastructure.rate_limit.is_some() || !runtime.infrastructure.rate_policies.is_empty() {
+    // A relational adapter's admission is built with its own store before this point.
+    if runtime.infrastructure.relational.is_none()
+        && (runtime.infrastructure.rate_limit.is_some() || !runtime.infrastructure.rate_policies.is_empty())
+    {
         if runtime.authenticator.is_none() || runtime.deployment.is_none() {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "rate limiting requires durable authentication and deployment fencing"));
         }
@@ -1132,10 +1135,18 @@ pub async fn listen_relational_with_worker_writes(
     authenticator: Option<Arc<dyn crate::auth::Authenticator>>,
 ) -> io::Result<Server> {
     options.validate()?;
-    if infrastructure.rate_limit.is_some() || !infrastructure.rate_policies.is_empty() {
-        // The limiter's counters live in PostgreSQL; serving without them would drop the limit silently.
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "rate limiting is not available for relational adapters"));
-    }
+    let admission = if infrastructure.rate_limit.is_some() || !infrastructure.rate_policies.is_empty() {
+        // A declared limit with nothing to count it would be dropped silently: refuse to serve instead.
+        let (Some(store), true) = (infrastructure.rate_store.clone(), authenticator.is_some()) else {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "rate limiting requires a rate store and durable authentication"));
+        };
+        Some(Arc::new(
+            crate::admission::Admission::new(store, infrastructure.rate_limit, infrastructure.rate_policies.clone())
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid rate limiter policy"))?,
+        ))
+    } else {
+        None
+    };
     let extensions = extensions
         .map(|config| if enable_write_extensions { config.validate_with_writes(&facts, wire) } else { config.validate(&facts, wire) })
         .transpose()?;
@@ -1158,7 +1169,7 @@ pub async fn listen_relational_with_worker_writes(
         Runtime {
             infrastructure: crate::infrastructure::Infrastructure { relational: Some(backend), ..infrastructure },
             db_pool: None,
-            admission: None,
+            admission,
             realtime_slots: tokio::sync::Semaphore::new(32),
             realtime_preauth: tokio::sync::Semaphore::new(32),
             object_slots: tokio::sync::Semaphore::new(4),

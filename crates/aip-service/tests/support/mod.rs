@@ -1,0 +1,252 @@
+#![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
+//! A MySQL 8.4 deployment served in process through the library calls the CLI uses, for the adapter's HTTP tests. One schema per
+//! test process (the planner's namespace is process-wide), so a test file takes the `SERIAL` lock around each scenario.
+use aip_migrate::mysql_adopt;
+use aip_migrate::mysql_backend::MysqlBackend;
+use aip_migrate::mysql_driver::mysql_async::{Row, prelude::Queryable};
+use aip_migrate::mysql_driver::{MysqlDeploymentFence, MysqlDriver};
+use serde_json::{Value, json};
+use spike_v1_fixture::{Form, load_str};
+use spike_v2_read::external::{Mapping, Table};
+use spike_v2_read::id_wire::IdWire;
+use spike_v2_read::sqlgen;
+use spike_v6_transport::auth::{AuthError, Authenticator, DurablePrincipal, Session};
+use spike_v6_transport::infrastructure::Infrastructure;
+use spike_v6_transport::server::{ServerOptions, listen_relational};
+use std::sync::Arc;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+pub static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// `t<actor>` is the token of durable principal `actor`. Revoking a principal is `disable(actor)`: the next verification refuses it.
+#[derive(Default)]
+pub struct StubAuth {
+    pub disabled: std::sync::Mutex<std::collections::HashSet<i64>>,
+}
+
+impl StubAuth {
+    pub fn token(actor: i64) -> String {
+        format!("t{actor}")
+    }
+}
+
+impl Authenticator for StubAuth {
+    fn verify_session<'a>(&'a self, token: &'a str) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Session, AuthError>> + Send + 'a>> {
+        Box::pin(async move {
+            let actor: i64 = token.strip_prefix('t').and_then(|n| n.parse().ok()).ok_or(AuthError::Malformed)?;
+            if self.disabled.lock().unwrap().contains(&actor) {
+                return Err(AuthError::BadSignature);
+            }
+            let grant = DurablePrincipal {
+                issuer: "https://issuer.test".into(),
+                subject: format!("user-{actor}"),
+                actor_id: actor,
+                issued_at: 1,
+                min_iat: 0,
+            };
+            Session::new_durable(grant, i64::MAX / 4)
+        })
+    }
+}
+
+/// Test-only DDL for the engine's field types. Real deployments bring their own tables.
+pub fn ddl_for(source: &str, facts: &Value) -> Vec<String> {
+    let mut statements = vec![];
+    for (resource, definition) in facts["resources"].as_object().unwrap() {
+        let mut columns = vec![];
+        let mut constraints = vec![];
+        for (field, fd) in definition["fields"].as_object().unwrap() {
+            let ty = fd["ty"].as_str().unwrap();
+            let base = ty.trim_end_matches('?');
+            let column = sqlgen::column(facts, resource, field).unwrap();
+            let uuid_key = |res: &str| facts["resources"][res]["idKind"] == "uuid";
+            let sql_ty = if field == "id" && uuid_key(resource) {
+                "CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY".to_string()
+            } else if field == "id" {
+                "BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY".to_string()
+            } else {
+                let physical = if let Some(target) = base.strip_prefix("Ref<").and_then(|rest| rest.strip_suffix('>')) {
+                    constraints.push(format!(
+                        "CONSTRAINT `fk_{}_{column}` FOREIGN KEY (`{column}`) REFERENCES `{}` (`id`)",
+                        sqlgen::snake(resource),
+                        sqlgen::snake(target)
+                    ));
+                    if uuid_key(target) { "CHAR(36) CHARACTER SET ascii COLLATE ascii_bin".to_string() } else { "BIGINT".to_string() }
+                } else if base.starts_with("Enum<") {
+                    "VARCHAR(16)".to_string()
+                } else if let Some(inner) = base.strip_prefix("Decimal<").and_then(|rest| rest.strip_suffix('>')) {
+                    format!("DECIMAL({inner})")
+                } else {
+                    match base {
+                        "Text" | "Email" | "Url" => "VARCHAR(255)".to_string(),
+                        "Int" => "BIGINT".to_string(),
+                        "Bool" => "TINYINT(1)".to_string(),
+                        "Time" => "DATETIME(6)".to_string(),
+                        other => panic!("test DDL has no type for {other}"),
+                    }
+                };
+                let default = if base == "Bool" || base == "Int" { " DEFAULT 0".to_string() } else { String::new() };
+                format!("{physical}{}{default}", if ty.ends_with('?') { " NULL" } else { " NOT NULL" })
+            };
+            columns.push(format!("`{column}` {sql_ty}"));
+        }
+        columns.extend(constraints);
+        statements.push(format!("CREATE TABLE `{source}`.`{}` ({}) ENGINE=InnoDB", sqlgen::snake(resource), columns.join(", ")));
+    }
+    // Referenced tables first.
+    let mut done: Vec<String> = vec![];
+    let mut ordered = vec![];
+    while !statements.is_empty() {
+        let before = statements.len();
+        statements.retain(|statement| {
+            let mine = statement.split('`').nth(3).unwrap().to_string();
+            let parents: Vec<&str> = statement.split("REFERENCES `").skip(1).map(|rest| rest.split('`').next().unwrap()).collect();
+            if parents.iter().all(|parent| *parent == mine || done.iter().any(|d| d == parent)) {
+                done.push(mine);
+                ordered.push(statement.clone());
+                false
+            } else {
+                true
+            }
+        });
+        assert!(statements.len() < before, "reference cycle in test DDL");
+    }
+    ordered
+}
+
+pub async fn http(addr: std::net::SocketAddr, path: &str, token: Option<&str>, fingerprint: &str, extra_headers: &str, body: &Value) -> (u16, Value) {
+    let body = body.to_string();
+    let auth = token.map(|token| format!("authorization: Bearer {token}\r\n")).unwrap_or_default();
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    stream
+        .write_all(
+            format!(
+                "POST {path} HTTP/1.1\r\nhost: localhost\r\n{auth}x-aip-contract: {fingerprint}\r\n{extra_headers}content-length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    let mut out = Vec::new();
+    tokio::time::timeout(std::time::Duration::from_secs(20), stream.read_to_end(&mut out)).await.unwrap().unwrap();
+    let text = String::from_utf8(out).unwrap();
+    let status = text.split_whitespace().nth(1).unwrap().parse().unwrap();
+    (status, serde_json::from_str(text.split_once("\r\n\r\n").unwrap().1).unwrap_or_else(|_| panic!("not JSON: {text}")))
+}
+
+pub struct Options {
+    pub meta: &'static str,
+    pub source: &'static str,
+    pub definition: &'static str,
+    /// SQL run on the business schema before adoption; `{SOURCE}` stands for its name.
+    pub seed: Vec<String>,
+    pub infrastructure: Infrastructure,
+}
+
+pub struct Fixture {
+    pub addr: std::net::SocketAddr,
+    pub contract: String,
+    pub admin: MysqlDriver,
+    pub facts: Value,
+    pub backend: Arc<MysqlBackend>,
+    pub runtime: MysqlDriver,
+    pub fence: MysqlDeploymentFence,
+    pub auth: Arc<StubAuth>,
+    pub meta: &'static str,
+    pub source: &'static str,
+    pub admin_url: String,
+    pub server: spike_v6_transport::server::Server,
+}
+
+impl Fixture {
+    pub async fn start(options: Options) -> Self {
+        let (meta, source) = (options.meta, options.source);
+        let admin_url = std::env::var("AIP_TEST_MYSQL_URL").expect("set AIP_TEST_MYSQL_URL to a run-owned MySQL 8.4 container");
+        aip_test_support::validate_mysql_admin_url(&admin_url).unwrap_or_else(|reason| panic!("AIP_TEST_MYSQL_URL is unsafe: {reason}"));
+        let facts = load_str(options.definition, Form::A).unwrap_or_else(|e| panic!("{e:?}")).execution;
+        sqlgen::try_set_schema(meta).unwrap();
+        let admin = MysqlDriver::connect(&admin_url).await.expect("admin connection");
+        let mut setup = admin.pool().get_conn().await.unwrap();
+        for schema in [meta, source] {
+            setup.query_drop(format!("DROP DATABASE IF EXISTS `{schema}`")).await.unwrap();
+        }
+        setup.query_drop(format!("CREATE DATABASE `{source}`")).await.unwrap();
+        for statement in ddl_for(source, &facts) {
+            setup.query_drop(&statement).await.unwrap_or_else(|e| panic!("{statement}: {e}"));
+        }
+        for statement in &options.seed {
+            let statement = statement.replace("{SOURCE}", source);
+            setup.query_drop(&statement).await.unwrap_or_else(|e| panic!("{statement}: {e}"));
+        }
+        let mut mapping = Mapping { schema: source.into(), tables: Default::default() };
+        for (resource, definition) in facts["resources"].as_object().unwrap() {
+            let columns = definition["fields"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(|field| (field.clone(), sqlgen::column(&facts, resource, field).unwrap()))
+                .collect();
+            mapping.tables.insert(resource.clone(), Table { table: sqlgen::snake(resource), columns, shared_pk_without_fk: false });
+        }
+        setup.query_drop("DROP USER IF EXISTS 'aip_t_writer'@'%'").await.unwrap();
+        setup.query_drop("CREATE USER 'aip_t_writer'@'%' IDENTIFIED BY 'writer_test_only'").await.unwrap();
+        setup.query_drop(format!("GRANT SELECT, INSERT, UPDATE, DELETE ON `{meta}`.* TO 'aip_t_writer'@'%'")).await.unwrap();
+        setup
+            .query_drop(format!("GRANT SELECT, INSERT, UPDATE, DELETE, CREATE TEMPORARY TABLES ON `{source}`.* TO 'aip_t_writer'@'%'"))
+            .await
+            .unwrap();
+        drop(setup);
+        let plan = mysql_adopt::plan_external(&admin_url, meta, &facts, &mapping, "decimal").await.unwrap_or_else(|e| panic!("plan: {e}"));
+        let digest = plan["digest"].as_str().unwrap();
+        mysql_adopt::adopt_external(&admin_url, meta, &facts, &mapping, "decimal", digest).await.unwrap_or_else(|e| panic!("adopt: {e}"));
+        let host = admin_url.split_once('@').unwrap().1.split('/').next().unwrap();
+        let runtime_url = format!("mysql://aip_t_writer:writer_test_only@{host}/{source}");
+        let deployment = mysql_adopt::deployment(&runtime_url, meta, &facts, &mapping, "decimal").await.unwrap_or_else(|e| panic!("deployment: {e}"));
+        let runtime = MysqlDriver::from_url(&runtime_url).unwrap();
+        let fence =
+            MysqlDeploymentFence::new(meta, source, &deployment.source_tables, &deployment.facts_digest, &deployment.structure_digest).unwrap();
+        let backend = Arc::new(MysqlBackend::new(runtime.clone(), fence.clone()));
+        backend.check_server_profile().await.expect("MySQL 8.4 strict profile");
+        let wire = IdWire::DecimalString;
+        let deployed = deployment.facts;
+        let contract = spike_v5_sdk::contract_fingerprint_with_apply(&deployed, wire);
+        let auth = Arc::new(StubAuth::default());
+        let mut infrastructure = options.infrastructure;
+        if infrastructure.rate_limit.is_some() || !infrastructure.rate_policies.is_empty() {
+            infrastructure.rate_store = Some(Arc::new(aip_migrate::mysql_rate::MysqlRateStore::new(runtime.clone(), meta).unwrap()));
+        }
+        let server = listen_relational(
+            deployed.clone(),
+            wire,
+            "127.0.0.1:0".parse().unwrap(),
+            backend.clone(),
+            ServerOptions::default(),
+            infrastructure,
+            Some(auth.clone()),
+        )
+        .await
+        .expect("listen");
+        Fixture { addr: server.address, contract, admin, facts: deployed, backend, runtime, fence, auth, meta, source, admin_url, server }
+    }
+
+    pub async fn post(&self, path: &str, actor: Option<i64>, body: &Value) -> Value {
+        self.post_with(path, actor, "", body).await.1
+    }
+
+    pub async fn post_with(&self, path: &str, actor: Option<i64>, headers: &str, body: &Value) -> (u16, Value) {
+        let token = actor.map(StubAuth::token);
+        http(self.addr, path, token.as_deref(), &self.contract, headers, body).await
+    }
+
+    pub async fn sql(&self, sql: &str) -> Vec<Vec<Option<String>>> {
+        let mut conn = self.admin.pool().get_conn().await.unwrap();
+        let rows: Vec<Row> = conn.query(sql).await.unwrap();
+        rows.into_iter().map(|row| (0..row.len()).map(|i| row.get::<Option<String>, _>(i).unwrap_or(None)).collect()).collect()
+    }
+
+    pub async fn count(&self, sql: &str) -> i64 {
+        self.sql(sql).await[0][0].clone().unwrap().parse().unwrap()
+    }
+}

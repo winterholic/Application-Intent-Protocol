@@ -42,23 +42,20 @@ fn reject_unsupported_infrastructure(config: &Config) -> Result<(), Value> {
     if config.privacy.is_some() {
         return Err(error("PRIVACY_UNSUPPORTED", "privacy(본인 확인·동의·export·erase)는 PostgreSQL 배포에서만 지원함"));
     }
-    if !config.rate_policies.is_empty() {
-        return Err(error("RATE_POLICY_UNSUPPORTED", "rate_policies(tenant·action·cost 한도)는 PostgreSQL 배포에서만 지원함"));
+    spike_v6_transport::admission::validate_policies(&config.rate_policies)
+        .map_err(|e| error("BAD_CONFIG", &format!("rate_policies 설정 오류: {e}")))?;
+    if config.tenancy.is_none() && config.rate_policies.iter().any(|policy| policy.scope == spike_v6_transport::admission::PolicyScope::Tenant) {
+        return Err(error("BAD_CONFIG", "rate_policies의 tenant scope는 tenancy 설정이 있어야 함"));
     }
     if config.tenancy.is_some() {
         return Err(error("TENANCY_UNSUPPORTED", "tenancy(자동 tenant 격리)는 PostgreSQL 배포에서만 지원함"));
     }
-    let checks: [(&str, bool, &str); 6] = [
+    let checks: [(&str, bool, &str); 5] = [
         ("objects", config.objects.is_some(), "객체 저장소 metadata가 PostgreSQL에 있음"),
         ("broker", config.broker.is_some(), "broker offset·outbox가 PostgreSQL에 있음"),
         ("rag", config.rag.is_some(), "RAG 색인이 PostgreSQL JSONB vector 저장소에 있음"),
         ("static_mounts", !config.static_mounts.is_empty(), "정적 mount는 아직 연결하지 않음"),
         ("file_mounts", !config.file_mounts.is_empty(), "MySQL 관리 파일 mount 경로는 아직 연결하지 않음"),
-        (
-            "rate_limit",
-            config.rate_limit.is_some(),
-            "rate limiter 저장소가 PostgreSQL에 있음. 앞단 proxy에서 제한하고 설정에 `\"rate_limit\": null`을 명시해야 함",
-        ),
     ];
     match checks.iter().find(|(_, present, _)| *present) {
         Some((setting, _, why)) => Err(unsupported(setting, why)),
@@ -532,7 +529,22 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
         service.attach_bearer_verifier(authenticator.clone());
         infrastructure.credential_auth = Some(service.clone());
     }
-    infrastructure.rate_limit = None;
+    // SEC-12: the inbound limits count in the meta schema's `aip_rate_limits` (sliding window), shared by every instance. A declared
+    // limit whose table is missing stops the start instead of serving unlimited.
+    if infrastructure.rate_limit.is_some() || !infrastructure.rate_policies.is_empty() {
+        let store = aip_migrate::mysql_rate::MysqlRateStore::new(driver.clone(), &config.schema)
+            .map_err(|_| error("RATE_STORAGE_NOT_READY", "rate limit 저장소 설정이 올바르지 않음"))?;
+        tokio::time::timeout(DB_TIMEOUT, store.check_storage())
+            .await
+            .map_err(|_| error("RATE_STORAGE_NOT_READY", "rate limit 저장소 확인 시간 초과"))?
+            .map_err(|_| {
+                error(
+                    "RATE_STORAGE_NOT_READY",
+                    "rate limit 저장소(aip_rate_limits)가 없음: migration 계정으로 adopt-external --apply를 다시 실행해야 함. 앞단 proxy에서만 제한하려면 설정에 `\"rate_limit\": null`을 명시",
+                )
+            })?;
+        infrastructure.rate_store = Some(Arc::new(store));
+    }
     // OPS-11: the same gates as PostgreSQL, read from this deployment's own meta schema.
     if let Some(rollout) = config.rollout.as_ref() {
         let store = Arc::new(super::mysql_rollout::MysqlRolloutStore::new(driver.clone(), &config.schema));
