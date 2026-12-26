@@ -4,7 +4,7 @@ import type { ReadWebSocketOptions } from "./query-websocket.ts";
 import { createInfrastructureClient } from "./infrastructure.ts";
 import { createRagClient } from "./rag.ts";
 import { encodeRequestJson, freezeDataTree, snapshotJsonValue } from "./json-validation.ts";
-import type { ContractBinding, ContractShape, Root, SelectItem, CheckSel, FilterItem, SortItem, Row, DeepReadonly, ApplyBinding, ApplyContractShape, ApplyRequest, ApplyResult, PendingResult, IdWireKind, WriteBinding, CreateContractShape, ComposeContractShape, BundleRequest, BundleBuilder, BundleResult, ComposeRequest, ComposeResult, PendingWrite, ExtensionContractShape, ExtensionDescriptors, OperationDescriptors, ScalarDescriptor, ReadDescriptors, WriteExtensionDescriptors, WriteExtensionResult, OffsetOpt, CursorOpt, ReportRoot, ReportRow, ReportOptions, WindowRoot, WindowName, WindowField, WindowOptions, WindowRow, FilterOpt } from "../../spike-v5-sdk/sdk/generic.ts";
+import type { ContractBinding, ContractShape, Root, SelectItem, CheckSel, FilterItem, SortItem, Row, DeepReadonly, ApplyBinding, ApplyContractShape, ApplyRequest, ApplyResult, PendingResult, IdWireKind, WriteBinding, CreateContractShape, ComposeContractShape, BundleRequest, BundleBuilder, BundleResult, ComposeRequest, ComposeResult, PendingWrite, ExtensionContractShape, ExtensionDescriptors, OperationDescriptors, StreamOperationNames, ScalarDescriptor, ReadDescriptors, WriteExtensionDescriptors, WriteExtensionResult, OffsetOpt, CursorOpt, ReportRoot, ReportRow, ReportOptions, WindowRoot, WindowName, WindowField, WindowOptions, WindowRow, FilterOpt } from "../../spike-v5-sdk/sdk/generic.ts";
 
 function requestSnapshot<T>(input: T, strict = false): T {
   try {
@@ -454,6 +454,22 @@ function validateReadRows(query: unknown, rows: unknown[], descriptors: Readonly
 
 type PendingWriteExtension<W extends ExtensionContractShape<W>> = keyof W extends never ? never : WriteExtensionResult<W[keyof W]["output"]>;
 
+/**
+ * One `operation stream` call: iterate it for the typed chunks, read `result` for the typed terminal output.
+ *
+ * - The server is contacted when the iteration starts; the stream is single-use.
+ * - `result` resolves with the output of the terminal frame only after every chunk was delivered and the server reported success. It rejects with
+ *   the server's terminal error code, `CLIENT.STREAM_TRUNCATED` when the connection ended without a terminal frame, or an `AbortError` when the
+ *   caller stopped early. Chunks already yielded are not a complete result unless `result` resolves.
+ * - Leaving the loop (`break`, `return`, a thrown error), calling `cancel()` or aborting `options.signal` closes the connection, which cancels the
+ *   operation on the server.
+ */
+export interface OperationStream<Chunk, Output> extends AsyncIterable<DeepReadonly<Chunk>> {
+  readonly result: Promise<DeepReadonly<Output>>;
+  cancel(reason?: unknown): void;
+}
+export type StreamOptions = { readonly signal?: AbortSignal };
+
 export function connectTypedExtensions<C extends ContractShape<C>, A extends ApplyContractShape<A>, E extends ExtensionContractShape<E> = {}, W extends ExtensionContractShape<W> = {}, O extends ExtensionContractShape<O> = {}, Cr extends CreateContractShape<Cr> = {}, Cp extends ComposeContractShape<Cp> = {}>(
   base: string, token: string | null,
   binding: ApplyBinding<C, A> & WriteBinding<Cr, Cp> & { readonly readDescriptors: ReadDescriptors<C>; readonly __extensions?: E; readonly extensions?: ExtensionDescriptors<E>; readonly __writes?: W; readonly writeExtensions?: WriteExtensionDescriptors<W>; readonly __operations?: O; readonly operations?: ExtensionDescriptors<O> },
@@ -499,9 +515,69 @@ export function connectTypedExtensions<C extends ContractShape<C>, A extends App
       const output = await callExtension(name, snapshot, value => validateRecord(value, descriptor.output, wire, "CLIENT.PROTOCOL_ERROR"));
       return freezeDataTree(output) as DeepReadonly<E[K]["output"]>;
     },
+    stream<const K extends StreamOperationNames<O>>(name: K, input: O[K]["input"], options: StreamOptions = {}): OperationStream<O[K] extends { readonly chunk: infer Ch } ? Ch : never, O[K]["output"]> {
+      if (!Object.hasOwn(operations, name)) throw Object.assign(new Error("생성 계약에 없는 operation"), {code:"WIRE.NOT_EXPOSED"});
+      const descriptor = operations[name] as unknown as { readonly lifetime?: string; readonly input: Record<string, ScalarDescriptor>; readonly chunk?: Record<string, ScalarDescriptor>; readonly output: Record<string, ScalarDescriptor>; readonly maxChunks?: number };
+      if (descriptor.lifetime !== "stream" || !descriptor.chunk || typeof descriptor.maxChunks !== "number") {
+        throw Object.assign(new Error("stream으로 선언되지 않은 operation"), {code:"CLIENT.NOT_STREAM"});
+      }
+      const snapshot = requestSnapshot(input, true);
+      validateRecord(snapshot, descriptor.input, wire, "WIRE.BAD_VALUE");
+      const chunkShape = descriptor.chunk;
+      const controller = new AbortController();
+      const callerSignal = options.signal;
+      const forward = () => controller.abort(callerSignal?.reason);
+      callerSignal?.addEventListener("abort", forward, { once: true });
+      if (callerSignal?.aborted) forward();
+      let settle!: { resolve(value: unknown): void; reject(reason: unknown): void };
+      const result = new Promise<unknown>((resolve, reject) => { settle = { resolve, reject }; });
+      // The caller may only iterate; an unread rejection must not surface as an unhandled one.
+      result.catch(() => {});
+      let started = false;
+      const source = raw.streamOperation(name, snapshot, value => validateRecord(value, chunkShape, wire, "CLIENT.PROTOCOL_ERROR"),
+        value => validateRecord(value, descriptor.output, wire, "CLIENT.PROTOCOL_ERROR"), { maxChunks: descriptor.maxChunks }, controller.signal);
+      const abortError = () => controller.signal.reason ?? new DOMException("operation stream이 취소되었습니다", "AbortError");
+      const iterator: AsyncIterator<unknown> = {
+        async next() {
+          try {
+            const step = await source.next();
+            if (step.done) {
+              callerSignal?.removeEventListener("abort", forward);
+              settle.resolve(step.value.output);
+              return { done: true, value: undefined };
+            }
+            return { done: false, value: step.value };
+          } catch (cause) {
+            callerSignal?.removeEventListener("abort", forward);
+            settle.reject(cause);
+            throw cause;
+          }
+        },
+        async return() {
+          controller.abort(new DOMException("operation stream이 취소되었습니다", "AbortError"));
+          callerSignal?.removeEventListener("abort", forward);
+          await source.return(undefined as never).catch(() => {});
+          settle.reject(abortError());
+          return { done: true, value: undefined };
+        },
+      };
+      return {
+        [Symbol.asyncIterator]() {
+          if (started) throw Object.assign(new Error("operation stream은 한 번만 순회할 수 있음"), {code:"CLIENT.PROTOCOL_ERROR"});
+          started = true;
+          return iterator;
+        },
+        result: result as Promise<never>,
+        cancel(reason?: unknown) {
+          controller.abort(reason ?? new DOMException("operation stream이 취소되었습니다", "AbortError"));
+          settle.reject(abortError());
+        },
+      } as unknown as OperationStream<O[K] extends { readonly chunk: infer Ch } ? Ch : never, O[K]["output"]>;
+    },
     async operation<const K extends keyof O & string>(name: K, input: O[K]["input"]): Promise<DeepReadonly<O[K]["output"]>> {
       if (!Object.hasOwn(operations, name)) throw Object.assign(new Error("생성 계약에 없는 operation"), {code:"WIRE.NOT_EXPOSED"});
       const descriptor = operations[name];
+      if ((descriptor as { readonly lifetime?: string }).lifetime === "stream") throw Object.assign(new Error("stream operation은 stream()으로 호출해야 함"), {code:"CLIENT.STREAM_ONLY"});
       const snapshot = requestSnapshot(input, true);
       validateRecord(snapshot, descriptor.input, wire, "WIRE.BAD_VALUE");
       const output = await callOperation(name, snapshot, value => validateRecord(value, descriptor.output, wire, "CLIENT.PROTOCOL_ERROR"));

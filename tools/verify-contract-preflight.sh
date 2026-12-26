@@ -58,6 +58,7 @@ if [[ "$mode" != compile ]]; then
     spikes/spike-v6-transport/client/session.test.ts \
     spikes/spike-v6-transport/client/recovery.test.ts \
     spikes/spike-v6-transport/client/operations.test.ts \
+    spikes/spike-v6-transport/client/operation-stream.test.ts \
     spikes/spike-v6-transport/client/jobs.test.ts \
     spikes/spike-v6-transport/client/infrastructure.test.ts \
     spikes/spike-v6-transport/client/rag.test.ts \

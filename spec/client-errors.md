@@ -43,6 +43,13 @@ TypeScript 클라이언트와 Python SDK가 서버 응답과 무관하게 스스
 - 원인: `enqueue` was called for an operation whose lifetime is not `durable`, so the server keeps no job for it.
 - 수정: Call the operation directly, or declare it `durable` in the definition and regenerate the client.
 
+### `CLIENT.NOT_STREAM`
+
+`retry` never
+
+- 원인: `stream` was called for an operation whose lifetime is not `stream`.
+- 수정: Call it with `operation` (or `enqueue` for a durable one), or declare it `operation stream` in the definition and regenerate the client.
+
 ### `CLIENT.OFFLINE`
 
 `retry` later
@@ -77,6 +84,20 @@ TypeScript 클라이언트와 Python SDK가 서버 응답과 무관하게 스스
 
 - 원인: A transport adapter reported that the service cannot be reached; the SDK treats it as retryable for event streams.
 - 수정: Retry after a short delay.
+
+### `CLIENT.STREAM_ONLY`
+
+`retry` never
+
+- 원인: `operation` was called for an operation whose lifetime is `stream`, which has no single reply.
+- 수정: Call it with `stream` and iterate the chunks.
+
+### `CLIENT.STREAM_TRUNCATED`
+
+`retry` check-first
+
+- 원인: An operation stream ended (connection lost, proxy cut) without its terminal `done` or `error` frame. The chunks received so far are not a complete result.
+- 수정: Treat the result as unknown. Open a new stream if the operation is safe to repeat; an operation with `effect managed` may have acted on the outside.
 
 ### `CLIENT.WRITE_UNSETTLED`
 

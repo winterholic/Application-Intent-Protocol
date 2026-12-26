@@ -188,6 +188,7 @@ node --test \
   spikes/spike-v6-transport/client/v14-envelope.test.ts \
   spikes/spike-v6-transport/client/scalar-validation.test.ts \
   spikes/spike-v6-transport/client/operations.test.ts \
+  spikes/spike-v6-transport/client/operation-stream.test.ts \
   spikes/spike-v6-transport/client/bundle-result-ids.test.ts \
   spikes/spike-v6-transport/client/unsettled-codes.test.ts \
   spikes/spike-v6-transport/client/jobs.test.ts \

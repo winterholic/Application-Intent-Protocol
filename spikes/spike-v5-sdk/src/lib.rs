@@ -947,7 +947,8 @@ fn push_extension_types(s: &mut String, facts: &Value, wire: IdWire, interface: 
     writeln!(s, "\nexport interface {interface} {{").unwrap();
     for (name, ext) in extensions {
         writeln!(s, "  \"{name}\": {{").unwrap();
-        for side in ["input", "output"] {
+        let sides: &[&str] = if ext["kind"] == "stream" { &["input", "chunk", "output"] } else { &["input", "output"] };
+        for side in sides.iter().copied() {
             writeln!(s, "    {side}: {{").unwrap();
             for field in ext[side].as_array().unwrap() {
                 let ty = field[1].as_str().unwrap();

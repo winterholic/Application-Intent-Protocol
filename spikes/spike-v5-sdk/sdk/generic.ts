@@ -358,8 +358,11 @@ export type PrototypeBinding<C extends ContractShape<C>, A extends ApplyContract
   readonly writeExtensions: WriteExtensionDescriptors<W>;
 };
 export type OperationDescriptors<O> = ExtensionDescriptors<O> & {
-  readonly [K in keyof O]: { readonly lifetime: "sync" | "durable"; readonly effect: "none" | "managed"; readonly deadlineMs: number; readonly dependencies: { readonly worker: readonly string[]; readonly authorization: readonly string[] } };
+  readonly [K in keyof O]: { readonly lifetime: "sync" | "durable" | "stream"; readonly effect: "none" | "managed"; readonly deadlineMs: number; readonly dependencies: { readonly worker: readonly string[]; readonly authorization: readonly string[] } }
+    & ({ readonly lifetime: "stream"; readonly chunk: Readonly<Record<string, ScalarDescriptor>>; readonly maxChunks: number; readonly maxBytes: number } | { readonly lifetime: "sync" | "durable" });
 };
+/** Operations whose declared lifetime is `stream`: their `chunk` shape is the typed frame the caller iterates. */
+export type StreamOperationNames<O> = { [K in keyof O]: O[K] extends { readonly chunk: Record<string, unknown> } ? K : never }[keyof O] & string;
 export type OperationBinding<C extends ContractShape<C>, A extends ApplyContractShape<A>, E extends ExtensionContractShape<E>, W extends ExtensionContractShape<W>, O extends ExtensionContractShape<O>> = ExtensionBinding<C, A, E> & {
   readonly __writes?: W;
   readonly writeExtensions?: WriteExtensionDescriptors<W>;

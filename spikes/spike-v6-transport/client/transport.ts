@@ -506,7 +506,7 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
   async function postWithToken(path: string, body: unknown, credential: string | null, extra: Record<string, string> = {}, signal?: AbortSignal) {
     const headers: Record<string, string> = { "content-type": "application/json", ...extra };
     if (credential) headers["authorization"] = `Bearer ${credential}`;
-    if (expectedFingerprint !== undefined && (["/read", "/apply", "/status", "/extension", "/operation"].includes(path) || MANAGED_PATHS.has(path))) {
+    if (expectedFingerprint !== undefined && (["/read", "/apply", "/status", "/extension", "/operation", "/operation/stream"].includes(path) || MANAGED_PATHS.has(path))) {
       headers["x-aip-contract"] = expectedFingerprint;
     }
     // A service never redirects an API call; following one would resend the body (and for 307/308 the whole request) to another origin.
@@ -902,6 +902,113 @@ export function connect(base: string, initialToken: string | null, fetchImpl: ty
           // session's cache. Other terminal stream errors are not fresh data.
           if (subscriptionGeneration === generation && !controller.signal.aborted) cache.invalidate();
           throw cause;
+        } finally {
+          scope.removeEventListener("abort", cancelScope);
+          signal?.removeEventListener("abort", cancelCaller);
+          controller.abort();
+        }
+      })();
+    },
+    /**
+     * One `operation stream` call. Yields each chunk after it was validated (`validateChunk`), in order, and returns the validated
+     * terminal output. A stream that ends without a terminal frame is `CLIENT.STREAM_TRUNCATED`; the caller must not treat the chunks it
+     * received as a complete result. Leaving the loop early (or aborting `signal`) closes the connection, which cancels the server side.
+     */
+    streamOperation(
+      name: string, input: unknown, validateChunk: (chunk: unknown) => void, validateOutput: (output: unknown) => void,
+      limits: { readonly maxChunks: number }, signal?: AbortSignal,
+    ): AsyncGenerator<unknown, { readonly output: unknown; readonly chunks: number }, unknown> {
+      const snapshot = JSON.parse(encodeRequest(input));
+      const scope = streamScope.signal;
+      const streamGeneration = generation;
+      return (async function* () {
+        if (!expectedFingerprint) throw failure("CLIENT.PROTOCOL_ERROR", "operation stream에는 생성 계약이 필요함");
+        const controller = new AbortController();
+        const cancelScope = () => controller.abort(scope.reason);
+        const cancelCaller = () => controller.abort(signal?.reason);
+        scope.addEventListener("abort", cancelScope, { once: true });
+        signal?.addEventListener("abort", cancelCaller, { once: true });
+        if (scope.aborted) cancelScope();
+        if (signal?.aborted) cancelCaller();
+        try {
+          controller.signal.throwIfAborted();
+          await waitForSignal(ensurePrincipal(), controller.signal);
+          controller.signal.throwIfAborted();
+          if (streamGeneration !== generation) throw new ScopeChanged("operation stream 시작 중 세션이 바뀜");
+          const headers: Record<string, string> = { "content-type": "application/json", accept: "text/event-stream", "x-aip-contract": expectedFingerprint };
+          if (token) headers.authorization = `Bearer ${token}`;
+          const response = await fetchWithSignal(fetchImpl, base + "/operation/stream", {
+            method: "POST", headers, body: encodeRequest({ operation: name, input: snapshot }), redirect: "error", credentials: "omit",
+          }, controller.signal);
+          if (controller.signal.aborted) {
+            void response.body?.cancel().catch(() => {});
+            controller.signal.throwIfAborted();
+          }
+          if (response.ok && response.status !== 200) {
+            const context = {};
+            rememberRequestId(context, response);
+            void response.body?.cancel().catch(() => {});
+            throw failure("CLIENT.PROTOCOL_ERROR", "operation stream 응답 오류", context);
+          }
+          // Everything the server can refuse before the stream starts is an ordinary JSON failure.
+          const media = (response.headers.get("content-type") ?? "").split(";", 1)[0].trim().toLowerCase();
+          if (!response.ok || media === "application/json" || media.endsWith("+json")) {
+            const rejected = await readJsonBounded(response, maxResponseBytes, controller.signal);
+            rememberRequestId(rejected, response);
+            controller.signal.throwIfAborted();
+            if (rejected?.ok === false && typeof rejected.code === "string") {
+              if (rejected.code === "WIRE.CONTRACT_MISMATCH") cache.invalidate();
+              throw failure(rejected.code, rejected.code, rejected);
+            }
+            throw failure("CLIENT.PROTOCOL_ERROR", "operation stream 응답 오류", rejected);
+          }
+          const context = {};
+          rememberRequestId(context, response);
+          let chunks = 0;
+          let terminal: { readonly output: unknown; readonly chunks: number } | undefined;
+          for await (const event of readSse(response, controller.signal)) {
+            controller.signal.throwIfAborted();
+            if (terminal !== undefined) throw failure("CLIENT.PROTOCOL_ERROR", "operation stream 종료 뒤 프레임", context);
+            let value: any;
+            try { value = parseFiniteJson(event.data); }
+            catch { throw failure("CLIENT.PROTOCOL_ERROR", "operation stream JSON 오류", context); }
+            if (event.event === "chunk") {
+              if (value === null || typeof value !== "object" || value.seq !== chunks + 1 || chunks >= limits.maxChunks ||
+                  value.chunk === null || typeof value.chunk !== "object" || Array.isArray(value.chunk)) {
+                throw failure("CLIENT.PROTOCOL_ERROR", "operation stream chunk 계약 오류", context);
+              }
+              try { validateChunk(value.chunk); }
+              catch (cause) {
+                if (cause instanceof Error && Object.getOwnPropertyDescriptor(cause, "code")?.value === "CLIENT.PROTOCOL_ERROR") {
+                  throw failure("CLIENT.PROTOCOL_ERROR", cause.message, context);
+                }
+                throw cause;
+              }
+              chunks = value.seq;
+              yield freezeDataTree(value.chunk);
+            } else if (event.event === "done") {
+              if (value?.ok !== true || value.chunks !== chunks || value.contractFingerprint !== expectedFingerprint) {
+                if (value?.contractFingerprint !== expectedFingerprint) cache.invalidate();
+                throw failure("CLIENT.PROTOCOL_ERROR", "operation stream 종료 프레임 계약 오류", context);
+              }
+              try { validateOutput(value.output); }
+              catch (cause) {
+                if (cause instanceof Error && Object.getOwnPropertyDescriptor(cause, "code")?.value === "CLIENT.PROTOCOL_ERROR") {
+                  throw failure("CLIENT.PROTOCOL_ERROR", cause.message, context);
+                }
+                throw cause;
+              }
+              terminal = { output: freezeDataTree(value.output), chunks };
+            } else if (event.event === "error" && value?.ok === false && typeof value.code === "string") {
+              // The terminal failure keeps the server's own code; the chunks already yielded stay valid but the stream is not complete.
+              throw failure(value.code, value.code, { ...context, ...value });
+            } else {
+              throw failure("CLIENT.PROTOCOL_ERROR", "operation stream 프레임 종류 오류", context);
+            }
+          }
+          controller.signal.throwIfAborted();
+          if (terminal === undefined) throw failure("CLIENT.STREAM_TRUNCATED", "operation stream이 종료 프레임 없이 끝남", context);
+          return terminal;
         } finally {
           scope.removeEventListener("abort", cancelScope);
           signal?.removeEventListener("abort", cancelCaller);
