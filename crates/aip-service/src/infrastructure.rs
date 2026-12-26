@@ -552,6 +552,7 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
         .transpose()?;
     let otlp = config.otlp.as_ref().map(|otlp| otlp.resolve(lookup)).transpose()?;
     let result = Infrastructure {
+        tenant_membership: None,
         db_pool,
         rate_limit,
         rate_policies: config.rate_policies.clone(),

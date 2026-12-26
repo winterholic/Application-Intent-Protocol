@@ -625,7 +625,8 @@ pub(crate) async fn listen_with_fingerprint(
         let infra = &runtime.infrastructure;
         // Every route that would run outside the fence is refused at start, not at the first request.
         let outside = [
-            (infra.relational.is_some(), "a non-PostgreSQL adapter"),
+            // A relational adapter brings its own fence and its own membership answer, checked by the adapter before it listens.
+            (infra.relational.is_some() && infra.tenant_membership.is_none(), "a non-PostgreSQL adapter without its own tenant fence"),
             (infra.privacy.is_some(), "privacy"),
             (!infra.triggers.schedules.is_empty() || !infra.triggers.webhooks.is_empty() || !infra.triggers.outbox.is_empty(), "triggers"),
             (infra.mongo.is_some() || infra.redis.is_some(), "Mongo/Redis capabilities"),
@@ -633,17 +634,19 @@ pub(crate) async fn listen_with_fingerprint(
         if let Some((_, what)) = outside.iter().find(|(on, _)| *on) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("tenancy is configured but {what} would run outside the tenant fence")));
         }
-        let pool = runtime.db_pool.as_ref().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "tenancy requires the PostgreSQL pool"))?;
-        let schema = tenancy.schema.clone();
-        let verified = tokio::time::timeout(DB_PREFLIGHT_TIMEOUT, async {
-            let db = pool.acquire().await.map_err(|_| io::Error::other("tenancy database unavailable"))?;
-            let verified = tenancy.model.verify(&db, &schema).await;
-            db.release().await.map_err(|_| io::Error::other("tenancy connection reset failed"))?;
-            Ok::<_, io::Error>(verified)
-        })
-        .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "tenancy check timed out"))??;
-        verified.map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
+        if infra.relational.is_none() {
+            let pool = runtime.db_pool.as_ref().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "tenancy requires the PostgreSQL pool"))?;
+            let schema = tenancy.schema.clone();
+            let verified = tokio::time::timeout(DB_PREFLIGHT_TIMEOUT, async {
+                let db = pool.acquire().await.map_err(|_| io::Error::other("tenancy database unavailable"))?;
+                let verified = tenancy.model.verify(&db, &schema).await;
+                db.release().await.map_err(|_| io::Error::other("tenancy connection reset failed"))?;
+                Ok::<_, io::Error>(verified)
+            })
+            .await
+            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "tenancy check timed out"))??;
+            verified.map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
+        }
     }
     if let Some(rollout) = runtime.infrastructure.rollout.clone() {
         if let Some(store) = rollout.store_handle() {

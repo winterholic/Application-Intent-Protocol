@@ -33,7 +33,7 @@ async fn start(rate_limit: Option<(u32, u64)>, policies: Vec<RatePolicy>) -> Fix
         rate_policies: policies,
         ..Default::default()
     };
-    Fixture::start(Options {
+    let f = Fixture::start(Options {
         meta: "aip_t_mysql_rate_http",
         source: "aip_t_mysql_rate_http_src",
         definition: DEFINITION,
@@ -43,7 +43,14 @@ async fn start(rate_limit: Option<(u32, u64)>, policies: Vec<RatePolicy>) -> Fix
         ],
         infrastructure,
     })
-    .await
+    .await;
+    // A write holds a lease on its principal (SEC-05): the stub tokens name durable principals that must exist.
+    f.sql(
+        "INSERT INTO `aip_t_mysql_rate_http`.aip_principals (issuer, subject, actor_id, enabled, min_iat) VALUES \
+         ('https://issuer.test','user-1',1,1,0), ('https://issuer.test','user-2',2,1,0)",
+    )
+    .await;
+    f
 }
 
 fn read() -> Value {

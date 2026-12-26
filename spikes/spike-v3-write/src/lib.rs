@@ -11,6 +11,7 @@ pub mod conflict;
 pub mod consent_gate;
 pub mod delegation;
 pub mod lease;
+pub mod tenant_ctx;
 mod sealed;
 
 /// Return a PostgreSQL-safe identifier for a mapped field. V2 read plans quote

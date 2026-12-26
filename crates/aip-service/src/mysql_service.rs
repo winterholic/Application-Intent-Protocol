@@ -47,9 +47,6 @@ fn reject_unsupported_infrastructure(config: &Config) -> Result<(), Value> {
     if config.tenancy.is_none() && config.rate_policies.iter().any(|policy| policy.scope == spike_v6_transport::admission::PolicyScope::Tenant) {
         return Err(error("BAD_CONFIG", "rate_policies의 tenant scope는 tenancy 설정이 있어야 함"));
     }
-    if config.tenancy.is_some() {
-        return Err(error("TENANCY_UNSUPPORTED", "tenancy(자동 tenant 격리)는 PostgreSQL 배포에서만 지원함"));
-    }
     let checks: [(&str, bool, &str); 5] = [
         ("objects", config.objects.is_some(), "객체 저장소 metadata가 PostgreSQL에 있음"),
         ("broker", config.broker.is_some(), "broker offset·outbox가 PostgreSQL에 있음"),
@@ -458,7 +455,7 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     let mapping: Mapping = external_mapping(&config)?.ok_or_else(|| error("EXTERNAL_MAPPING_REQUIRED", "external_mapping 설정이 필요함"))?;
     let url = database_url(&config)?;
     let deployment = aip_migrate::mysql_adopt::deployment(&url, &config.schema, &facts, &mapping, config.wire.deployment_label()).await?;
-    let driver = driver_for(&config, &url)?;
+    let driver = driver_for(&config, &url)?.with_tenant_fence(config.tenancy.is_some());
     let fence =
         MysqlDeploymentFence::new(&config.schema, &mapping.schema, &deployment.source_tables, &deployment.facts_digest, &deployment.structure_digest)
             .map_err(catalog_error)?;
@@ -469,6 +466,7 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     let actor_name = deployed["actor"].as_str().unwrap_or("principal");
     let actor = (deployed["actorMode"] != "principal" && deployed["resources"].get(actor_name).is_some_and(Value::is_object))
         .then(|| ActorResource { view: sqlgen::snake(actor_name), uuid: spike_v2_read::id_wire::id_kind(&deployed, actor_name) == "uuid" });
+    let tenant_model = if config.tenancy.is_some() { Some(super::mysql_tenancy::model(&config, &deployed)?) } else { None };
     let mut infrastructure = infrastructure::build(&config)?;
     let issuer = config.auth.issuer.clone();
     let audience = config.auth.audience.clone();
@@ -577,6 +575,18 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     built.messages = triggers::build_message_handlers(&config.message_handlers, &issuer);
     let has_triggers = !built.is_empty();
     infrastructure.triggers = Arc::new(built);
+    if let Some(model) = tenant_model {
+        let tenant_fence = super::mysql_tenancy::fence(&model);
+        // The fence installed in the database must be exactly this declaration's, and the runtime role must be able to read it back:
+        // a deployment whose views were never fenced (or were changed) does not start.
+        tokio::time::timeout(DB_TIMEOUT, super::mysql_tenancy::verify(&driver, &config.schema, &deployed, &mapping, &tenant_fence))
+            .await
+            .map_err(|_| error("TENANCY_NOT_READY", "tenancy 확인 시간 초과"))?
+            .map_err(|message| error("TENANCY_NOT_READY", &message))?;
+        infrastructure.tenant_membership =
+            Some(Arc::new(super::mysql_tenancy::MysqlMembership::new(driver.clone(), &config.schema, &deployed, &model)));
+        infrastructure.tenancy = Some(Arc::new(spike_v6_transport::tenancy::TenancyRuntime { model, schema: config.schema.clone() }));
+    }
     let has_jobs = deployed["operations"].as_object().is_some_and(|ops| ops.values().any(|op| op["kind"] == "job"));
     // The server fingerprints the contract with jobs only when it serves them, which needs worker settings (it prints what it checks).
     let jobs_enabled = has_jobs && extensions.is_some();

@@ -238,7 +238,7 @@ aip service privacy --config service.json purge
 
 ### 자동 tenant 격리(SEC-02)
 
-PostgreSQL 전용이다. 정의의 정책을 바꾸지 않고, 운영자가 선언한 tenant 경계를 데이터베이스의 행 수준 보안(RLS)으로 강제한다. 선언이 없으면 동작은 이전과 같다. MySQL 배포에서 `tenancy`를 설정하면 `TENANCY_UNSUPPORTED`로 시작을 거부한다.
+PostgreSQL과 MySQL을 지원한다. 정의의 정책을 바꾸지 않고, 운영자가 선언한 tenant 경계를 데이터베이스에서 강제한다. PostgreSQL은 행 수준 보안(RLS), MySQL은 RLS가 없어 어댑터가 만드는 SQL이 항상 거치는 engine view에 같은 조건을 넣는다(아래 MySQL 항목). 선언이 없으면 동작은 이전과 같다.
 
 ```json
 {"tenancy":{
@@ -259,12 +259,13 @@ aip service tenancy --config service.json disable
 - 호출자는 `x-aip-tenant`(TypeScript `withTenant(tenant, fetch)`, Python `connect(..., tenant=)`)로 활성 tenant를 밝힌다. 헤더는 의도일 뿐이다. 서버가 그 행위자의 활성 membership을 확인하고, 없음·알 수 없음·폐기·타인은 모두 한 가지 `WIRE.TENANT_FORBIDDEN`이다. 헤더가 없으면 활성 tenant가 없어 scoped 행은 읽기·쓰기 모두 보이지 않는다. tenant가 필요 없는 서버에 헤더를 보내면 무시하지 않고 `WIRE.TENANT_UNSUPPORTED`다.
 - 같은 transaction 안에서도 membership 폐기는 다음 문장부터 적용된다(정책이 문장마다 membership을 조회한다). 멱등 key와 receipt는 tenant별이라 한 tenant의 응답이 다른 tenant로 재생되지 않는다.
 - 서버는 `rolsuper` 또는 `rolbypassrls` 역할, 정책이 없거나 설치 뒤 바뀐 정책이면 시작을 거부한다. 그래서 `DATABASE-ROLES.md`의 runtime 역할로만 서빙할 수 있다.
-- 지원하지 않는 조합(시작 또는 요청에서 거절): 관계형 adapter(MySQL), `privacy`, 시간·webhook trigger, Mongo/Redis, 그리고 요청에서 `/jobs/*`, `/files/*`, `/objects/*`, `/messages/*`, `/rag*`, `/events/*`, `/operation/stream`, `/verify/*`, `/privacy/*`, socket.io, 파일 mount는 `WIRE.TENANT_UNSUPPORTED`다. 이 경로는 tenant 경계 밖에서 실행되므로 조용히 허용하지 않는다.
+- MySQL: `aip service tenancy enable`(migration 계정)이 scoped resource의 view를 `WHERE owner = 활성 tenant AND 활성 membership ... WITH CASCADED CHECK OPTION`으로 바꾸고 `aip_tenant()`·`aip_actor()` 함수와 설치 seal을 만든다. 서버는 연결을 내줄 때마다 요청의 tenant와 actor를 세션 변수로 싣고, 변수가 없으면 scoped 행은 하나도 보이지 않는다. 다른 tenant로 옮기거나 심는 INSERT/UPDATE는 view가 거절하고 `WIRE.TENANT_FORBIDDEN`이다. runtime 계정에는 AIP schema의 `EXECUTE`와 `SHOW VIEW`가 필요하고(없으면 시작 거부, 부족한 권한을 알려 줌), 시작할 때 설치된 view·함수가 선언과 같은지 seal로 확인한다. `status`/`disable`도 같은 명령이다. 외부 채택(`external_mapping`)한 MySQL 배포에만 쓸 수 있다. MySQL의 일반 SELECT는 transaction 시작 시점의 snapshot이라 membership 폐기는 읽기에서는 다음 요청부터, 잠금 읽기와 쓰기에서는 다음 문장부터 보인다. 자기 자신을 가리키는 scoped 참조는 view 안의 하위 조회로 검사할 수 없어(MySQL 1093) 계획 단계의 존재 검사가 같은 view를 읽어 tenant 안에서 해석한다.
+- 지원하지 않는 조합(시작 또는 요청에서 거절): `privacy`, 시간·webhook trigger, Mongo/Redis, 그리고 요청에서 `/jobs/*`, `/files/*`, `/objects/*`, `/messages/*`, `/rag*`, `/events/*`, `/operation/stream`, `/verify/*`, `/privacy/*`, socket.io, 파일 mount는 `WIRE.TENANT_UNSUPPORTED`다. 이 경로는 tenant 경계 밖에서 실행되므로 조용히 허용하지 않는다.
 - 한계: GUC(`aip.tenant`)는 SQL을 직접 실행할 수 있는 역할이면 바꿀 수 있다. 이 격리가 막는 것은 응용 경로의 버그와 cross-tenant 요청이며, runtime 역할을 쥔 공격자의 임의 SQL은 아니다. 업무 unique 제약은 tenant 컬럼을 포함해야 tenant 간 충돌이 없다. membership 자체를 바꾸는 정책은 응용 책임이고, 검증기는 `allow true`인 membership create와 `active`를 뒤집는 전이만 거절한다. 설계: `plan-docs/decisions/SEC-02-tenant-isolation-2026-12-26-claude.md`.
 
 ### 요청 한도 정책(SEC-12)
 
-기본 `rate_limit`은 principal·route class별 고정 창이다. `rate_policies`는 그 위에 tenant·전체·action·비용 한도를 더한다. PostgreSQL 전용이며 모든 서버 instance가 같은 창을 쓴다. MySQL 배포에서 설정하면 `RATE_POLICY_UNSUPPORTED`로 시작을 거부한다. `aip service provision` 뒤 `<schema>_infra.aip_rate_limits`가 있어야 한다(기존 `rate_limit`과 같은 표).
+기본 `rate_limit`은 principal·route class별 슬라이딩 창이다. `rate_policies`는 그 위에 tenant·전체·action·비용 한도를 더한다. PostgreSQL과 MySQL을 지원하며 모든 서버 instance가 같은 창을 쓴다. PostgreSQL은 `aip service provision` 뒤 `<schema>_infra.aip_rate_limits`가, MySQL은 migration 계정의 `adopt-external --apply` 뒤 meta schema의 `aip_rate_limits`가 있어야 하고(이전 배포는 둘 다 다시 실행해야 새 열이 생긴다), 없으면 시작을 거부한다.
 
 ```json
 {"rate_limit":{"limit":600,"window_ms":60000},
@@ -279,7 +280,7 @@ aip service tenancy --config service.json disable
 - `actions`를 쓰면 요청을 검증한 뒤 그 action만 센다. read는 resource(`Note`)나 집계(`Note.total`), apply는 전이(`Note.close`)·`Resource.$create`·`$compose`·`$upsert`, extension과 operation은 이름이다. 묶음(`atomic`)은 단계마다 1을 쓰므로 남은 한도보다 큰 묶음은 통째로 거절되고 아무것도 실행·소모되지 않는다. `actions`를 생략하면 route 전체를 요청당 1로 센다.
 - `"unit":"cost"`는 read의 계획 비용 추정값(`budget.cost`와 같은 단위)을 쓴다. 한도는 창당 비용 예산이다. 계획에 실패하는 read는 청구할 비용이 없어 자기 오류를 받는다. 한 요청의 비용이 `limit`보다 크면 창을 건드리지 않고 거절한다.
 - 모든 scope는 한 번의 원자적 admission으로 처리되어 하나라도 넘으면 어느 창도 소모하지 않는다. 한도 초과는 `429 WIRE.RATE_LIMITED`와 `Retry-After`, 카운터를 읽지 못하면 닫힌 채 `503 WIRE.DB_UNAVAILABLE`이다. tenant 확인·인증에서 거절된 요청은 admission에 도달하지 않아 창을 쓰지 않는다.
-- 범위 밖: 네트워크 계층 DDoS는 reverse proxy의 몫이다. 창은 고정 창이라 경계에서 최대 2배가 순간 통과할 수 있다. 설계: `plan-docs/decisions/SEC-12-rate-policies-2026-12-26-claude.md`.
+- 범위 밖: 네트워크 계층 DDoS는 reverse proxy의 몫이다. 창은 11개 부분 창(창 길이의 1/10 단위)으로 센 보수적 슬라이딩 창이라 경계에서도 한도의 2배가 아니라 한도를 넘지 않게 거절하며, 오래된 부분 창이 빠질 때까지 최대 한 부분 창만큼 더 오래 막을 수 있다. 설계: `plan-docs/decisions/SEC-12-rate-policies-2026-12-26-claude.md`.
 
 ## 계약 버전 공존(OPS-01)
 

@@ -17,10 +17,7 @@
 use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::{Arc, OnceLock},
-};
+use std::collections::{BTreeMap, BTreeSet};
 use tokio_postgres::Client;
 
 /// Request header that carries the active-tenant intent.
@@ -72,6 +69,8 @@ struct ScopedTable {
     table: String,
     owner_col: String,
     refs: Vec<(String, String)>,
+    /// The same references as (field, target resource) for adapters that name physical columns themselves.
+    ref_fields: Vec<(String, String)>,
 }
 
 fn quote(ident: &str) -> String {
@@ -100,11 +99,26 @@ fn is_lit_true(v: &Value) -> bool {
 }
 
 impl TenancyConfig {
-    /// Checks the declaration against the compiled facts. Everything unsupported is refused rather than ignored.
+    /// Checks the declaration against the compiled facts. Everything unsupported is refused rather than ignored. The PostgreSQL
+    /// fence installs policies on tables the server owns, so an adopted external deployment is refused here; the MySQL adapter
+    /// (which only serves adopted tables, through views) uses [`Self::validate_external`].
     pub fn validate(&self, facts: &Value) -> Result<Model, String> {
         if !facts["externalStorage"].is_null() {
             return Err("tenancy는 외부 테이블 채택 배포를 지원하지 않음(물리 테이블 이름과 열을 서버가 소유해야 함)".into());
         }
+        self.validate_declaration(facts)
+    }
+
+    /// The same closed-world checks for an adopted external deployment (MySQL). The model carries engine names; the adapter maps
+    /// them to physical columns itself.
+    pub fn validate_external(&self, facts: &Value) -> Result<Model, String> {
+        if facts["externalStorage"].is_null() {
+            return Err("MySQL tenancy는 외부 테이블을 채택한 배포에만 쓸 수 있음".into());
+        }
+        self.validate_declaration(facts)
+    }
+
+    fn validate_declaration(&self, facts: &Value) -> Result<Model, String> {
         let resources = facts["resources"].as_object().ok_or("facts에 resources가 없음")?;
         let actor = facts["actor"].as_str().ok_or("actor resource가 없는 정의에는 tenancy를 쓸 수 없음")?.to_owned();
         let known = |name: &str| resources.contains_key(name);
@@ -189,7 +203,12 @@ impl TenancyConfig {
             }
             scoped.insert(
                 name.clone(),
-                ScopedTable { table: spike_v2_read::sqlgen::snake(name), owner_col: col_of(facts, name, owner), refs: Vec::new() },
+                ScopedTable {
+                    table: spike_v2_read::sqlgen::snake(name),
+                    owner_col: col_of(facts, name, owner),
+                    refs: Vec::new(),
+                    ref_fields: Vec::new(),
+                },
             );
         }
         // References between resources: scoped -> scoped must stay inside the tenant (checked by the fence), scoped -> global is
@@ -206,6 +225,7 @@ impl TenancyConfig {
                 }
                 if let Some(entry) = scoped.get_mut(resource) {
                     entry.refs.push((col_of(facts, resource, field), spike_v2_read::sqlgen::snake(target)));
+                    entry.ref_fields.push((field.clone(), target.to_owned()));
                 }
             }
         }
@@ -250,6 +270,11 @@ impl Model {
     }
     pub fn scoped_resources(&self) -> impl Iterator<Item = &String> {
         self.scoped.keys()
+    }
+
+    /// The scoped references of a scoped resource as (field, target resource).
+    pub fn scoped_references(&self, resource: &str) -> &[(String, String)] {
+        self.scoped.get(resource).map_or(&[], |table| table.ref_fields.as_slice())
     }
 
     fn membership_exists(&self, schema: &str) -> String {
@@ -443,35 +468,7 @@ async fn policy_fingerprint(db: &impl tokio_postgres::GenericClient, table: &str
 
 // ------------------------------------------------------------------------------------------------------------ request context
 
-/// The verified actor and the active tenant a request runs under. Set once per request, never changed.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TenantContext {
-    pub actor: String,
-    pub tenant: String,
-}
-
-tokio::task_local! {
-    static REQUEST_TENANT: Arc<OnceLock<TenantContext>>;
-}
-
-/// Runs a connection's request with an (initially empty) tenant cell. The first `bind` wins; later ones are refused.
-pub async fn with_request_cell<F: std::future::Future>(future: F) -> F::Output {
-    REQUEST_TENANT.scope(Arc::new(OnceLock::new()), future).await
-}
-
-/// Fixes the request's context. `false` when one was already fixed.
-pub fn bind(context: TenantContext) -> bool {
-    REQUEST_TENANT.try_with(|cell| cell.set(context).is_ok()).unwrap_or(false)
-}
-
-pub fn current() -> Option<TenantContext> {
-    REQUEST_TENANT.try_with(|cell| cell.get().cloned()).ok().flatten()
-}
-
-/// What a replay journal key must also name, so a receipt cannot cross tenants.
-pub fn namespace() -> String {
-    current().map(|c| format!(":tenant:{}", c.tenant)).unwrap_or_default()
-}
+pub use spike_v3_write::tenant_ctx::{TenantContext, bind, current, namespace, with_request_cell};
 
 /// Applies the request's context to a freshly leased connection (session scope; the pool's `DISCARD ALL` clears it on release).
 pub async fn apply_to(connection: &Client) -> Result<(), tokio_postgres::Error> {
@@ -489,6 +486,17 @@ pub async fn is_member(model: &Model, db: &Client, schema: &str, actor: &str, te
     let table = tbl(schema, &model.membership_table);
     let sql = format!("SELECT 1 FROM {table} WHERE {}::text = $1 AND {}::text = $2 AND {}", model.actor_col, model.tenant_col, model.active_col);
     Ok(db.query_opt(&sql, &[&actor, &tenant]).await?.is_some())
+}
+
+/// Whether an actor holds an active membership of a tenant right now, for adapters that cannot answer it from the PostgreSQL pool.
+/// The same answer for an unknown tenant, a revoked member and a stranger. `Err` means the answer could not be had (fail closed).
+pub trait Membership: Send + Sync {
+    fn is_member<'a>(
+        &'a self,
+        actor: &'a str,
+        tenant: &'a str,
+        deadline: tokio::time::Instant,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool, ()>> + Send + 'a>>;
 }
 
 /// What the transport holds while tenancy is on.

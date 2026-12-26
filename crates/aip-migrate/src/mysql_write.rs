@@ -552,6 +552,8 @@ fn classify(stage: &str, error: &mysql_async::Error) -> Reject {
 fn classify_code(stage: &str, code: u16) -> Reject {
     match code {
         1062 => Reject { code: "WIRE.ALREADY_EXISTS", msg: format!("{stage}: 유일 제약 위반") },
+        // SEC-02: only a tenant view carries `WITH CHECK OPTION`; the row would have left the active tenant (foreign owner, owner change).
+        1369 => Reject { code: "WIRE.TENANT_FORBIDDEN", msg: format!("{stage}: tenant 경계 위반") },
         1451 | 1452 => Reject { code: "WIRE.INVARIANT_VIOLATED", msg: format!("{stage}: 참조 무결성 위반") },
         3819 => Reject { code: "WIRE.BAD_VALUE", msg: format!("{stage}: 값 제약 위반") },
         1048 | 1364 => Reject { code: "WIRE.BAD_VALUE", msg: format!("{stage}: 필수 값 누락") },
@@ -2848,7 +2850,9 @@ fn err(e: Reject) -> Value {
 }
 
 fn principal_key(actor: Option<i64>, wire: IdWire) -> String {
-    let principal = actor.map_or_else(|| "anonymous".to_string(), |id| format!("actor:{id}"));
+    let mut principal = actor.map_or_else(|| "anonymous".to_string(), |id| format!("actor:{id}"));
+    // SEC-02: a receipt of one active tenant must never replay under another.
+    principal.push_str(&spike_v3_write::tenant_ctx::namespace());
     if wire == IdWire::Legacy { principal } else { format!("{principal}:ids:{}", wire.label()) }
 }
 

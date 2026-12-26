@@ -1287,6 +1287,8 @@ mod mysql_jobs;
 mod mysql_rollout;
 #[cfg(feature = "mysql")]
 mod mysql_service;
+#[cfg(feature = "mysql")]
+pub mod mysql_tenancy;
 pub use spike_v6_transport::client_codes as client_registry;
 /// The codes of the product HTTP API (retry and fix), for `aip explain-code`.
 pub use spike_v6_transport::wire_codes as wire_registry;
@@ -2733,6 +2735,8 @@ async fn run_command(command: Command) -> Result<Value, Value> {
         #[cfg(feature = "mysql")]
         Command::Rollout { config, command } if mysql_selected(&config)? => mysql_rollout::run(configuration_for_runtime(&config)?, command).await,
         Command::Rollout { config, command } => rollout_cli::run(configuration(&config)?, command).await,
+        #[cfg(feature = "mysql")]
+        Command::Tenancy { config, command } if mysql_selected(&config)? => mysql_tenancy::run(configuration_for_runtime(&config)?, command).await,
         Command::Tenancy { config, command } => tenancy_cli::run(configuration(&config)?, command).await,
         Command::Secrets { config, command: SecretsCommand::Check } => secrets::report(&configuration(&config)?),
     }
@@ -3589,8 +3593,8 @@ async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     if let Some(privacy) = &config.privacy {
         privacy.validate().map_err(|e| error("BAD_CONFIG", &format!("privacy 설정 오류: {e}")))?;
     }
-    if config.tenancy.is_some() && adapter != "postgres" {
-        return Err(error("TENANCY_UNSUPPORTED", "tenancy(자동 tenant 격리)는 PostgreSQL 배포에서만 지원함"));
+    if config.tenancy.is_some() && adapter != "postgres" && adapter != "mysql" {
+        return Err(error("TENANCY_UNSUPPORTED", "tenancy(자동 tenant 격리)는 PostgreSQL과 MySQL 배포에서만 지원함"));
     }
     spike_v6_transport::admission::validate_policies(&config.rate_policies)
         .map_err(|e| error("BAD_CONFIG", &format!("rate_policies 설정 오류: {e}")))?;

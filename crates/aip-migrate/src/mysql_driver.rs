@@ -127,12 +127,24 @@ async fn configure_business_session<Q: Queryable>(conn: &mut Q) -> Result<(), Ca
     Ok(())
 }
 
+/// SEC-02: the tenant views read these two session variables. A request with no active tenant clears them explicitly, so a value
+/// left by an earlier lease can never be seen: no variable, no scoped row.
+async fn apply_tenant_context(conn: &mut impl mysql_async::prelude::Queryable) -> Result<(), CatalogError> {
+    let applied = match spike_v3_write::tenant_ctx::current() {
+        Some(context) => conn.exec_drop("SET @aip_tenant = ?, @aip_actor = ?", (context.tenant.as_str(), context.actor.as_str())).await,
+        None => conn.query_drop("SET @aip_tenant = NULL, @aip_actor = NULL").await,
+    };
+    applied.map_err(|_| CatalogError::new("MySQL tenant context failed"))
+}
+
 #[derive(Clone)]
 pub struct MysqlDriver {
     pool: Pool,
     opts: Opts,
     connect_timeout: Duration,
     mariadb: bool,
+    /// SEC-02: every connection handed out carries the request's tenant context (or none, which fences every scoped view shut).
+    tenant_fence: bool,
 }
 
 impl MysqlDriver {
@@ -148,7 +160,7 @@ impl MysqlDriver {
         let config = MysqlDriverConfig::parse_url(url)?;
         let opts = build_mysql_opts(&config, ca_cert.map(Path::to_path_buf))?;
         let connect_timeout = Duration::from_millis(config.connect_timeout_ms);
-        Ok(Self { pool: Pool::new(opts.clone()), opts, connect_timeout, mariadb: config.mariadb })
+        Ok(Self { pool: Pool::new(opts.clone()), opts, connect_timeout, mariadb: config.mariadb, tenant_fence: false })
     }
 
     /// Connect and verify the connection eagerly.
@@ -160,6 +172,14 @@ impl MysqlDriver {
 
     pub fn is_mariadb(&self) -> bool {
         self.mariadb
+    }
+
+    /// Turns on the SEC-02 tenant context for every connection this driver hands out (clones share the pool, not this setting, so
+    /// call it before the driver is cloned into the backend).
+    #[must_use]
+    pub fn with_tenant_fence(mut self, on: bool) -> Self {
+        self.tenant_fence = on;
+        self
     }
 
     pub fn opts(&self) -> &Opts {
@@ -307,6 +327,12 @@ impl MysqlDriver {
             let _ = tx.rollback().await;
             return Err(err);
         }
+        if self.tenant_fence {
+            if let Err(err) = apply_tenant_context(&mut tx).await {
+                let _ = tx.rollback().await;
+                return Err(err);
+            }
+        }
 
         // Disable stats caching for immediate I_S accuracy (MySQL 8.4; ignore on MariaDB)
         let _ = tx.query_drop("SET SESSION information_schema_stats_expiry = 0").await;
@@ -401,10 +427,14 @@ impl MysqlDriver {
 
     /// Checkout uses the configured connection deadline and records only a fixed outcome class.
     pub async fn get_conn_with_timeout(&self) -> Result<mysql_async::Conn, CatalogError> {
-        bounded(Kind::Connection, self.connect_timeout, self.pool.get_conn())
+        let mut conn = bounded(Kind::Connection, self.connect_timeout, self.pool.get_conn())
             .await
             .map_err(|_| CatalogError::new("MySQL connection timed out"))?
-            .map_err(|_| CatalogError::new("MySQL connection failed"))
+            .map_err(|_| CatalogError::new("MySQL connection failed"))?;
+        if self.tenant_fence {
+            apply_tenant_context(&mut conn).await?;
+        }
+        Ok(conn)
     }
 
     async fn query_rows(&self, query: &str, params: impl Into<mysql_async::Params> + Send) -> Result<Vec<Row>, CatalogError> {

@@ -92,6 +92,15 @@ pub fn ddl_for(source: &str, facts: &Value) -> Vec<String> {
             columns.push(format!("`{column}` {sql_ty}"));
         }
         columns.extend(constraints);
+        for (index, unique) in definition["unique"].as_array().into_iter().flatten().enumerate() {
+            let fields: Vec<String> = unique
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|field| format!("`{}`", sqlgen::column(facts, resource, field.as_str().unwrap()).unwrap()))
+                .collect();
+            columns.push(format!("UNIQUE KEY `uq_{index}` ({})", fields.join(", ")));
+        }
         statements.push(format!("CREATE TABLE `{source}`.`{}` ({}) ENGINE=InnoDB", sqlgen::snake(resource), columns.join(", ")));
     }
     // Referenced tables first.
@@ -145,7 +154,19 @@ pub struct Options {
     pub infrastructure: Infrastructure,
 }
 
+/// Removes the operator config files of a tenant fixture when the test ends.
+pub struct TempDir(pub std::path::PathBuf);
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 pub struct Fixture {
+    /// `service.json` of a tenant fixture, for running `aip service tenancy` again.
+    pub config: Option<std::path::PathBuf>,
+    pub mapping: Mapping,
+    _dir: Option<TempDir>,
     pub addr: std::net::SocketAddr,
     pub contract: String,
     pub admin: MysqlDriver,
@@ -162,6 +183,16 @@ pub struct Fixture {
 
 impl Fixture {
     pub async fn start(options: Options) -> Self {
+        Self::start_inner(options, None).await
+    }
+
+    /// The same deployment with the SEC-02 tenant fence installed by `aip service tenancy enable` (the migration role) and served
+    /// with the tenant context on every connection. The runtime role gets what the operator guide asks for: EXECUTE and SHOW VIEW.
+    pub async fn start_tenant(options: Options, declaration: Value) -> Self {
+        Self::start_inner(options, Some(declaration)).await
+    }
+
+    async fn start_inner(options: Options, tenancy: Option<Value>) -> Self {
         let (meta, source) = (options.meta, options.source);
         let admin_url = std::env::var("AIP_TEST_MYSQL_URL").expect("set AIP_TEST_MYSQL_URL to a run-owned MySQL 8.4 container");
         aip_test_support::validate_mysql_admin_url(&admin_url).unwrap_or_else(|reason| panic!("AIP_TEST_MYSQL_URL is unsafe: {reason}"));
@@ -201,10 +232,37 @@ impl Fixture {
         let plan = mysql_adopt::plan_external(&admin_url, meta, &facts, &mapping, "decimal").await.unwrap_or_else(|e| panic!("plan: {e}"));
         let digest = plan["digest"].as_str().unwrap();
         mysql_adopt::adopt_external(&admin_url, meta, &facts, &mapping, "decimal", digest).await.unwrap_or_else(|e| panic!("adopt: {e}"));
+        let mut tenant_config = None;
+        let mut tenant_dir = None;
+        if let Some(declaration) = &tenancy {
+            let dir = std::env::temp_dir().join(format!("aip-mysql-tenancy-{meta}-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let mapping_path = dir.join("mapping.json");
+            std::fs::write(&mapping_path, serde_json::to_string(&mapping).unwrap()).unwrap();
+            let config = dir.join("service.json");
+            std::fs::write(
+                &config,
+                serde_json::json!({
+                    "schema": meta, "database_adapter": "mysql", "database_url_env": "AIP_TEST_MYSQL_URL", "external_mapping": mapping_path,
+                    "rate_limit": null, "tenancy": declaration,
+                    "auth": {"issuer": "https://issuer.test", "audience": "aip", "jwks": {"kind": "file", "path": "jwks.json"}}
+                })
+                .to_string(),
+            )
+            .unwrap();
+            let enabled = aip_service::run(aip_service::Command::Tenancy { config: config.clone(), command: aip_service::TenancyCommand::Enable })
+                .await
+                .unwrap_or_else(|e| panic!("tenancy enable: {e}"));
+            assert_eq!(enabled["ok"], true, "{enabled}");
+            let mut grants = admin.pool().get_conn().await.unwrap();
+            grants.query_drop(format!("GRANT EXECUTE, SHOW VIEW ON `{meta}`.* TO 'aip_t_writer'@'%'")).await.unwrap();
+            tenant_config = Some(config);
+            tenant_dir = Some(TempDir(dir));
+        }
         let host = admin_url.split_once('@').unwrap().1.split('/').next().unwrap();
         let runtime_url = format!("mysql://aip_t_writer:writer_test_only@{host}/{source}");
         let deployment = mysql_adopt::deployment(&runtime_url, meta, &facts, &mapping, "decimal").await.unwrap_or_else(|e| panic!("deployment: {e}"));
-        let runtime = MysqlDriver::from_url(&runtime_url).unwrap();
+        let runtime = MysqlDriver::from_url(&runtime_url).unwrap().with_tenant_fence(tenancy.is_some());
         let fence =
             MysqlDeploymentFence::new(meta, source, &deployment.source_tables, &deployment.facts_digest, &deployment.structure_digest).unwrap();
         let backend = Arc::new(MysqlBackend::new(runtime.clone(), fence.clone()));
@@ -214,6 +272,15 @@ impl Fixture {
         let contract = spike_v5_sdk::contract_fingerprint_with_apply(&deployed, wire);
         let auth = Arc::new(StubAuth::default());
         let mut infrastructure = options.infrastructure;
+        if let Some(declaration) = &tenancy {
+            let declared: spike_v6_transport::tenancy::TenancyConfig = serde_json::from_value(declaration.clone()).unwrap();
+            let model = declared.validate_external(&deployed).unwrap_or_else(|e| panic!("tenancy declaration: {e}"));
+            let tenant_fence = aip_service::mysql_tenancy::fence(&model);
+            aip_service::mysql_tenancy::verify(&runtime, meta, &deployed, &mapping, &tenant_fence).await.unwrap_or_else(|e| panic!("verify: {e}"));
+            infrastructure.tenant_membership =
+                Some(Arc::new(aip_service::mysql_tenancy::MysqlMembership::new(runtime.clone(), meta, &deployed, &model)));
+            infrastructure.tenancy = Some(Arc::new(spike_v6_transport::tenancy::TenancyRuntime { model, schema: meta.to_owned() }));
+        }
         if infrastructure.rate_limit.is_some() || !infrastructure.rate_policies.is_empty() {
             infrastructure.rate_store = Some(Arc::new(aip_migrate::mysql_rate::MysqlRateStore::new(runtime.clone(), meta).unwrap()));
         }
@@ -228,7 +295,23 @@ impl Fixture {
         )
         .await
         .expect("listen");
-        Fixture { addr: server.address, contract, admin, facts: deployed, backend, runtime, fence, auth, meta, source, admin_url, server }
+        Fixture {
+            config: tenant_config,
+            mapping,
+            _dir: tenant_dir,
+            addr: server.address,
+            contract,
+            admin,
+            facts: deployed,
+            backend,
+            runtime,
+            fence,
+            auth,
+            meta,
+            source,
+            admin_url,
+            server,
+        }
     }
 
     pub async fn post(&self, path: &str, actor: Option<i64>, body: &Value) -> Value {

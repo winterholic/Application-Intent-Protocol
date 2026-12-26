@@ -1184,15 +1184,23 @@ async fn resolve_tenant(
     let Some(session) = session else { return Err("WIRE.TENANT_FORBIDDEN") };
     let Some(tenant) = tenancy::canonical_tenant(tenancy.model.root_kind(), raw) else { return Err("WIRE.BAD_REQUEST") };
     let actor = session.actor_resource_id.clone().unwrap_or_else(|| session.actor_id.to_string());
-    let Some(pool) = runtime.db_pool.as_ref() else { return Err("WIRE.DB_UNAVAILABLE") };
-    let member = tokio::time::timeout_at(deadline, async {
-        let db = pool.acquire_until(deadline).await.map_err(|_| "WIRE.DB_UNAVAILABLE")?;
-        let member = tenancy::is_member(&tenancy.model, &db, &tenancy.schema, &actor, &tenant).await.map_err(|_| "WIRE.DB_UNAVAILABLE");
-        db.release().await.map_err(|_| "WIRE.DB_UNAVAILABLE")?;
-        member
-    })
-    .await
-    .map_err(|_| "WIRE.DB_UNAVAILABLE")??;
+    let member = if let Some(membership) = runtime.infrastructure.tenant_membership.as_ref() {
+        // An adapter with its own database (MySQL) answers from it.
+        tokio::time::timeout_at(deadline, membership.is_member(&actor, &tenant, deadline))
+            .await
+            .map_err(|_| "WIRE.DB_UNAVAILABLE")?
+            .map_err(|_| "WIRE.DB_UNAVAILABLE")?
+    } else {
+        let Some(pool) = runtime.db_pool.as_ref() else { return Err("WIRE.DB_UNAVAILABLE") };
+        tokio::time::timeout_at(deadline, async {
+            let db = pool.acquire_until(deadline).await.map_err(|_| "WIRE.DB_UNAVAILABLE")?;
+            let member = tenancy::is_member(&tenancy.model, &db, &tenancy.schema, &actor, &tenant).await.map_err(|_| "WIRE.DB_UNAVAILABLE");
+            db.release().await.map_err(|_| "WIRE.DB_UNAVAILABLE")?;
+            member
+        })
+        .await
+        .map_err(|_| "WIRE.DB_UNAVAILABLE")??
+    };
     if !member {
         return Err("WIRE.TENANT_FORBIDDEN");
     }
