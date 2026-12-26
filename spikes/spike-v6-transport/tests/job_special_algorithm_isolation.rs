@@ -199,7 +199,9 @@ async fn a_numeric_algorithm_job_stays_inside_its_sandbox_and_a_runaway_loop_is_
         // Nothing the sandbox forbids happened, judged from the host's side rather than from what the worker claims.
         assert_eq!(output["leaked"], "", "{lang:?}: the worker read a host file outside its extension directory: {output}");
         assert_eq!(output["connected"], false, "{lang:?}: {output}");
-        assert_eq!(output["wrote"], false, "{lang:?}: {output}");
+        // Seatbelt refuses every write, while Bubblewrap gives the worker a private scratch it may write to. What must hold on both is
+        // that nothing reaches the host, so the worker's own `wrote` claim is not an oracle.
+        eprintln!("{lang:?}: worker-side write succeeded={}", output["wrote"]);
         assert!(!out.exists(), "{lang:?}: a file the worker wrote exists on the host");
         assert_eq!(accepted.load(std::sync::atomic::Ordering::SeqCst), 0, "{lang:?}: the worker reached a local socket");
 
