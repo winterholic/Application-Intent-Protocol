@@ -41,6 +41,28 @@ class FakeServer:
 
 
 class PythonSdkTest(unittest.TestCase):
+    def test_client_timeout_is_bounded_before_transport(self):
+        calls = []
+        def transport(url, headers, body, timeout):
+            calls.append(timeout)
+            return b'{"ok":true,"principal":{"actorId":"42"},"remainingMs":1000}'
+
+        for bad in (None, True, False, 0, -1, "bad", float("nan"), float("inf"),
+                    float("-inf"), 10**100, 1e100, threading.TIMEOUT_MAX + 1):
+            for injected in (None, transport):
+                with self.subTest(bad=bad, injected=injected is not None):
+                    with self.assertRaises(AipError) as failure:
+                        connect("http://aip", "t1", FP, timeout=bad, transport=injected)
+                    self.assertEqual(failure.exception.code, "WIRE.BAD_VALUE")
+                    self.assertEqual(calls, [])
+        for options, expected in (({}, 30.0), ({"timeout": 1}, 1), ({"timeout": 0.25}, 0.25),
+                                  ({"timeout": threading.TIMEOUT_MAX}, threading.TIMEOUT_MAX)):
+            with self.subTest(options=options):
+                calls.clear()
+                client = connect("http://aip", "t1", FP, transport=transport, **options)
+                self.assertEqual(client.session(), {"actorId": "42"})
+                self.assertEqual(calls, [expected])
+
     def test_custom_json_containers_do_not_run_encoding_callbacks(self):
         calls = []
 
