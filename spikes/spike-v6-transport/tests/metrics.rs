@@ -88,6 +88,7 @@ async fn metrics_need_the_configured_token_and_count_requests_by_route_status_an
     assert!(body.contains("aip_request_duration_seconds_count{route=\"health\"}"), "{body}");
     assert!(body.contains("aip_requests_total{route=\"metrics\",status=\"401\",code=\"WIRE.UNAUTHENTICATED\"} 2"), "{body}");
     assert!(body.lines().any(|line| line.starts_with("aip_requests_total{route=\"read\"")), "{body}");
-    assert!(!body.contains("secret"), "{body}");
+    // The request carried `?secret=1`; only that value must stay out. Help text may use the word "secret" (webhook rotation counters).
+    assert!(!body.contains("secret=1"), "{body}");
     open.shutdown().await.unwrap();
 }
