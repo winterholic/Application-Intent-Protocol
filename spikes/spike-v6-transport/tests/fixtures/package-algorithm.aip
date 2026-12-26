@@ -1,0 +1,12 @@
+// A third-party numeric package (numpy for Python, simple-statistics for Node) runs as a durable job with no data, files,
+// network or effects granted: the package is code the server's operator installed, never something a caller can choose.
+resource Member { fields { id: Id } }
+actor Member
+operation job crunch {
+  input { mode: Text(1..12); secret: Text(1..400); port: Int(1..65535); pkg: Text(1..400) }
+  output { value: Int; version: Text; leaked: Text; connected: Bool; wrote_pkg: Bool; host_env: Text }
+  allow actor != null
+  effect none
+  deadline 10s
+  implementation "pkg.crunch"
+}

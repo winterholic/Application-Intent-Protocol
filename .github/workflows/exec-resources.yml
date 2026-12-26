@@ -1,0 +1,168 @@
+name: Extension execution resources
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exec-resources-${{ github.workflow }}-${{ github.run_id }}-${{ github.run_attempt }}
+  cancel-in-progress: false
+
+jobs:
+  # EXEC-12: a real third-party package (numpy from a venv, simple-statistics from node_modules) inside Bubblewrap.
+  packages-bubblewrap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: runner
+          POSTGRES_DB: aip_test_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - '127.0.0.1:5433:5432'
+        options: >-
+          --health-cmd "pg_isready -U runner -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      AIP_TEST_DATABASE_URL: host=127.0.0.1 port=5433 dbname=aip_test_ci user=runner
+      AIP_TEST_ADMIN_URL: host=127.0.0.1 port=5433 dbname=postgres user=runner
+      AIP_TEST_BWRAP: '1'
+      AIP_TEST_REQUIRE_PACKAGES: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26'
+      - name: Install Bubblewrap and Python venv support
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap apparmor python3-venv
+      - name: Configure scoped Bubblewrap user namespace profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] && [[ $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 ]]; then
+            sandbox_bin="$RUNNER_TEMP/aip-ci-bwrap"
+            sudo mkdir -p "$sandbox_bin"
+            sudo cp "$(command -v bwrap)" "$sandbox_bin/bwrap"
+            sudo tee /etc/apparmor.d/aip-ci-bwrap >/dev/null <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile aip-ci-bwrap "$sandbox_bin/bwrap" flags=(unconfined) {
+            userns,
+          }
+          EOF
+            sudo apparmor_parser -r /etc/apparmor.d/aip-ci-bwrap
+            echo "$sandbox_bin" >> "$GITHUB_PATH"
+          fi
+      - name: Install the pinned packages the operator would install
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/aip-venv"
+          "$RUNNER_TEMP/aip-venv/bin/pip" install --quiet numpy
+          "$RUNNER_TEMP/aip-venv/bin/python" -c 'import numpy; print("numpy", numpy.__version__)'
+          mkdir -p "$RUNNER_TEMP/aip-node"
+          cp spikes/spike-v6-transport/tests/fixtures/package-node/package*.json "$RUNNER_TEMP/aip-node/"
+          (cd "$RUNNER_TEMP/aip-node" && npm ci --ignore-scripts)
+          echo "AIP_TEST_PYTHON_VENV=$RUNNER_TEMP/aip-venv" >> "$GITHUB_ENV"
+          echo "AIP_TEST_NODE_PACKAGE_DIR=$RUNNER_TEMP/aip-node" >> "$GITHUB_ENV"
+      - name: Install stable Rust
+        run: |
+          rustup update stable
+          rustup default stable
+      - name: Run package isolation and resource-fault tests under Bubblewrap
+        run: cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test job_package_isolation --test job_resource_faults -- --test-threads=1 --nocapture
+
+  # EXEC-11: the same managed jobs under real cgroup v2 limits in a delegated systemd scope.
+  cgroup-managed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: runner
+          POSTGRES_DB: aip_test_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - '127.0.0.1:5433:5432'
+        options: >-
+          --health-cmd "pg_isready -U runner -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      AIP_TEST_DATABASE_URL: host=127.0.0.1 port=5433 dbname=aip_test_ci user=runner
+      AIP_TEST_ADMIN_URL: host=127.0.0.1 port=5433 dbname=postgres user=runner
+      AIP_TEST_REQUIRE_PACKAGES: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26'
+      - name: Install Bubblewrap and Python venv support
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap apparmor python3-venv
+          rustup update stable
+          rustup default stable
+          systemd-run --version
+      - name: Configure scoped Bubblewrap user namespace profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] && [[ $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 ]]; then
+            sandbox_bin="$RUNNER_TEMP/aip-ci-bwrap"
+            sudo mkdir -p "$sandbox_bin"
+            sudo cp "$(command -v bwrap)" "$sandbox_bin/bwrap"
+            sudo tee /etc/apparmor.d/aip-ci-bwrap >/dev/null <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile aip-ci-bwrap "$sandbox_bin/bwrap" flags=(unconfined) {
+            userns,
+          }
+          EOF
+            sudo apparmor_parser -r /etc/apparmor.d/aip-ci-bwrap
+            echo "$sandbox_bin" >> "$GITHUB_PATH"
+          fi
+      - name: Install the packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/aip-venv"
+          "$RUNNER_TEMP/aip-venv/bin/pip" install --quiet numpy
+          mkdir -p "$RUNNER_TEMP/aip-node"
+          cp spikes/spike-v6-transport/tests/fixtures/package-node/package*.json "$RUNNER_TEMP/aip-node/"
+          (cd "$RUNNER_TEMP/aip-node" && npm ci --ignore-scripts)
+          echo "AIP_TEST_PYTHON_VENV=$RUNNER_TEMP/aip-venv" >> "$GITHUB_ENV"
+          echo "AIP_TEST_NODE_PACKAGE_DIR=$RUNNER_TEMP/aip-node" >> "$GITHUB_ENV"
+      - name: Run managed jobs under enforced cgroup v2 limits
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo_bin="$(command -v cargo)"
+          sudo env \
+            PATH="$PATH" \
+            CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" \
+            RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" \
+            AIP_TEST_DATABASE_URL="$AIP_TEST_DATABASE_URL" \
+            AIP_TEST_ADMIN_URL="$AIP_TEST_ADMIN_URL" \
+            AIP_TEST_REQUIRE_PACKAGES="$AIP_TEST_REQUIRE_PACKAGES" \
+            AIP_TEST_PYTHON_VENV="$AIP_TEST_PYTHON_VENV" \
+            AIP_TEST_NODE_PACKAGE_DIR="$AIP_TEST_NODE_PACKAGE_DIR" \
+            AIP_CARGO_BIN="$cargo_bin" \
+            bash spikes/spike-v6-transport/tests/job-cgroup-v2-ci.sh

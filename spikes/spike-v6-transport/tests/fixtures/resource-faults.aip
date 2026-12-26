@@ -1,0 +1,19 @@
+// A job commits one granted data effect and then misbehaves: the worker is killed by a cgroup limit, exits abruptly or is
+// contained by the pids limit. The committed effect must survive, and nothing (process, cgroup, connection, slot) may leak.
+resource Member { fields { id: Id } }
+actor Member
+resource Counter {
+  fields { id: Id; owner: Member; hits: Int(0..1000000) }
+  rows read when owner = actor
+  transition record { allow owner = actor; from true; patch hits }
+  expose apply record { target id; bulk maxRows 1 }
+}
+operation job fault {
+  input { mode: Text(1..12); id: Counter.Id }
+  output { done: Text(1..40) }
+  allow actor != null
+  access Counter.record
+  effect managed
+  deadline 10s
+  implementation "faults.fault"
+}
