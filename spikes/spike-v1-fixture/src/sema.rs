@@ -3515,7 +3515,7 @@ impl<'a> Ctx<'a> {
         self.diags.truncate(mark);
         let _ = allow;
         let expire_ms = w.expire_ms.unwrap_or(DEFAULT_WORKFLOW_EXPIRE_MS);
-        if expire_ms < 1000 || expire_ms > MAX_WORKFLOW_EXPIRE_MS {
+        if !(1000..=MAX_WORKFLOW_EXPIRE_MS).contains(&expire_ms) {
             self.d("DEF.BAD_BUDGET", "workflow expire는 1초 이상 7 days 이하여야 함", w.span);
         }
         let failure = match &w.failure {
