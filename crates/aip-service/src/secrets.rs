@@ -225,7 +225,8 @@ fn config_path(command: &Command) -> Option<&Path> {
 /// resolution, so one process never carries a previous configuration's values into the next command.
 pub(crate) async fn prepare(command: &Command) -> Result<(), Value> {
     let Some(path) = config_path(command) else { return Ok(()) };
-    let Ok(source) = std::fs::read_to_string(path) else {
+    // The same bounded, non-blocking read as the configuration loader: a FIFO without a writer must be refused, not waited for.
+    let Ok(source) = super::read_bounded(path, super::CONFIG_BYTES, "CONFIG_IO") else {
         clear();
         return Ok(()); // the command's own configuration loading reports the read failure
     };
