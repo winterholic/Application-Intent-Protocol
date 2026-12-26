@@ -146,6 +146,9 @@ struct Harness {
     admin: MysqlDriver,
     facts: Value,
     backend: Arc<MysqlBackend>,
+    /// The runtime account's driver and the deployment fence, for tests that run the managed-job write path in their own transaction.
+    runtime: MysqlDriver,
+    fence: MysqlDeploymentFence,
     _server: spike_v6_transport::server::Server,
 }
 
@@ -221,7 +224,7 @@ async fn harness_with(definition: &str, seed: &[String], source_grants: &str, pr
     let deployment = mysql_adopt::deployment(&runtime_url, META, &facts, &mapping, "decimal").await.unwrap_or_else(|e| panic!("deployment: {e}"));
     let runtime = MysqlDriver::from_url(&runtime_url).unwrap();
     let fence = MysqlDeploymentFence::new(META, SOURCE, &deployment.source_tables, &deployment.facts_digest, &deployment.structure_digest).unwrap();
-    let backend = Arc::new(MysqlBackend::new(runtime, fence));
+    let backend = Arc::new(MysqlBackend::new(runtime.clone(), fence.clone()));
     backend.check_server_profile().await.expect("MySQL 8.4 strict profile");
     let wire = IdWire::DecimalString;
     let deployed = deployment.facts;
@@ -238,7 +241,7 @@ async fn harness_with(definition: &str, seed: &[String], source_grants: &str, pr
     .await
     .expect("listen");
     let (owner, other) = (server.keys.issue(1, 600), server.keys.issue(2, 600));
-    Harness { addr: server.address, contract, owner, other, admin, facts: deployed, backend, _server: server }
+    Harness { addr: server.address, contract, owner, other, admin, facts: deployed, backend, runtime, fence, _server: server }
 }
 
 const WORKER_ACTION: &str = include_str!("../../../product/tests/fixtures/mysql-worker-action/video-action.aip");
@@ -1902,6 +1905,96 @@ resource Draft {
         h.count(&format!("SELECT COUNT(*) FROM `{META}`.`aip_audit` WHERE request_key IN ('k-denied','k-foreign','k-rollback','k-ext-poison')"))
             .await,
         0
+    );
+}
+
+/// A managed job's `ctx.data.apply` / `ctx.data.create` run `apply_job_effect_in` in the job's own fenced transaction. A declared `check`
+/// refuses them with the same code as a direct `/apply` and writes nothing, and a created row is audited as `via = job` under the
+/// `<run id>:<effect key>` key, like the PostgreSQL job path (`job_ctx_capabilities`, `audit_create`).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
+async fn mysql_job_ctx_writes_obey_declared_checks_and_audit_created_rows() {
+    let _turn = SERIAL.lock().await;
+    let h = harness().await;
+    let wire = IdWire::DecimalString;
+    let caller = Caller { actor_id: Some(1), now: h.backend.now().await.unwrap() };
+    // The definition caps open notes per owner at two; close one so the job's create below fits.
+    h.sql(&format!("UPDATE `{SOURCE}`.`note` SET done = 1 WHERE id = 11")).await;
+    // One job effect, as `MysqlJobs` runs it: a serializable fenced transaction, a savepoint around the effect, the effect's own audit key.
+    // A refused effect rolls back to the savepoint (and so loses its audit row); the transaction itself still commits.
+    let effect = |request: Value, key: &'static str| {
+        let (h, caller) = (&h, &caller);
+        async move {
+            let mut fenced = h.runtime.begin_fenced_write_transaction(&h.fence, true).await.unwrap();
+            let tx = fenced.as_mut().unwrap();
+            tx.query_drop("SET SESSION time_zone = '+00:00', SESSION innodb_lock_wait_timeout = 2, SESSION max_execution_time = 5000").await.unwrap();
+            tx.query_drop("SAVEPOINT aip_job_effect").await.unwrap();
+            let out = aip_migrate::mysql_write::apply_job_effect_in(tx, &h.facts, &request, caller, wire, key).await;
+            if out.is_err() {
+                tx.query_drop("ROLLBACK TO SAVEPOINT aip_job_effect").await.unwrap();
+            }
+            fenced.commit().await.unwrap();
+            out
+        }
+    };
+    let hr = &h;
+    let title = |id: i64| async move { hr.sql(&format!("SELECT title FROM `{SOURCE}`.`note` WHERE id = {id}")).await };
+    let audit_rows =
+        |key: &'static str| async move { hr.count(&format!("SELECT COUNT(*) FROM `{META}`.`aip_audit` WHERE request_key = '{key}'")).await };
+
+    // A declared check refuses the direct apply; the job's ctx apply is refused with the same code and writes nothing.
+    let direct = h
+        .apply(&h.owner, "direct-blocked", json!({"apply":"Note.edit","target":{"ids":["10"]},"values":{"title":"blocked"},"expect":{"version":0}}))
+        .await;
+    let refusal = direct["code"].as_str().unwrap_or_else(|| panic!("the check did not refuse a direct apply: {direct}")).to_string();
+    assert_eq!(title(10).await[0][0].as_deref(), Some("before"));
+    let job_apply = |id: &str, new_title: &str| {
+        spike_v4_worker::write::job_apply_request("Note.edit", &json!({"ids":[id],"values":{"title":new_title},"expect":{"version":0}}), wire)
+            .unwrap()
+    };
+    let refused = effect(job_apply("10", "blocked"), "run-1:blocked").await.unwrap_err();
+    assert_eq!(refused.code, refusal, "the same refusal code for the job path and the direct path");
+    assert_eq!(title(10).await[0][0].as_deref(), Some("before"), "the refused job apply wrote nothing");
+    assert_eq!(audit_rows("run-1:blocked").await, 0);
+    // A legal value commits through both paths (and the job's audit row carries the job key and via).
+    let direct_legal = h
+        .apply(&h.owner, "direct-legal", json!({"apply":"Note.edit","target":{"ids":["10"]},"values":{"title":"direct"},"expect":{"version":0}}))
+        .await;
+    assert_eq!(direct_legal["changed"], json!(["10"]), "{direct_legal}");
+    let done = effect(job_apply("11", "job"), "run-1:legal").await.unwrap();
+    assert_eq!(done["changed"], json!(["11"]), "{done}");
+    assert_eq!(title(11).await[0][0].as_deref(), Some("job"));
+    let via = h.sql(&format!("SELECT via, transition FROM `{META}`.`aip_audit` WHERE request_key = 'run-1:legal'")).await;
+    assert_eq!(via, vec![vec![Some("job".into()), Some("edit".into())]]);
+
+    // A created row of a job is audited as `$create` under the job's effect key; a refused one leaves neither row nor audit row.
+    let create = |owner: &str, new_title: &str| {
+        spike_v4_worker::write::job_create_request("Note", &json!({"values":{"owner":owner,"title":new_title,"content":"c"}})).unwrap()
+    };
+    let made = effect(create("1", "from-job"), "run-2:create").await.unwrap();
+    let id = made["created"][0]["id"].as_str().unwrap().to_string();
+    let forged = effect(create("2", "forged"), "run-2:forged").await.unwrap_err();
+    assert!(["WIRE.FORBIDDEN", "WIRE.MISSING_TARGET"].contains(&forged.code), "{}", forged.code);
+    assert_eq!(h.count(&format!("SELECT COUNT(*) FROM `{SOURCE}`.`note` WHERE title = 'forged'")).await, 0);
+    assert_eq!(audit_rows("run-2:forged").await, 0);
+    let rows = h
+        .sql(&format!(
+            "SELECT actor_id, via, resource, transition, target_id, CAST(before_values AS CHAR), CAST(after_values AS CHAR) FROM `{META}`.`aip_audit` WHERE request_key = 'run-2:create'"
+        ))
+        .await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(
+        &rows[0][..5],
+        &[Some("1".into()), Some("job".into()), Some("Note".into()), Some("$create".into()), Some(id.clone())],
+        "{:?}",
+        rows[0]
+    );
+    assert_eq!(serde_json::from_str::<Value>(rows[0][5].as_ref().unwrap()).unwrap(), Value::Null);
+    let after: Value = serde_json::from_str(rows[0][6].as_ref().unwrap()).unwrap();
+    assert_eq!(
+        (after["id"].clone(), after["title"].clone(), after["content"].clone()),
+        (json!(id.parse::<i64>().unwrap()), json!("from-job"), json!("c")),
+        "{after}"
     );
 }
 
