@@ -417,7 +417,7 @@ impl Message {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
 pub struct MessageLease {
     pub id: String,
     pub owner: String,
@@ -429,6 +429,24 @@ pub struct MessageLease {
     pub token: String,
     pub worker: String,
     pub lease_until: String,
+}
+
+/// The fencing token authorizes ack/nack and the payload is business data; neither belongs in a log line or a panic message.
+impl std::fmt::Debug for MessageLease {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MessageLease")
+            .field("id", &self.id)
+            .field("owner", &self.owner)
+            .field("queue", &self.queue)
+            .field("payload", &"<redacted>")
+            .field("deliveries", &self.deliveries)
+            .field("max_deliveries", &self.max_deliveries)
+            .field("epoch", &self.epoch)
+            .field("token", &"<redacted>")
+            .field("worker", &self.worker)
+            .field("lease_until", &self.lease_until)
+            .finish()
+    }
 }
 
 impl MessageLease {
@@ -633,5 +651,24 @@ mod payload_tests {
         for value in [json!(null), json!({"key":"\\u0000"}), json!({"nested":["한글","line\nbreak",true,1]})] {
             assert!(valid_message_payload(&value));
         }
+    }
+
+    #[test]
+    fn lease_debug_hides_the_fencing_token_and_payload() {
+        let lease = MessageLease {
+            id: "m1".into(),
+            owner: "o".into(),
+            queue: "q".into(),
+            payload: json!({"email":"synthetic-pii@example.invalid"}),
+            deliveries: 1,
+            max_deliveries: 3,
+            epoch: 7,
+            token: "synthetic-fence-token".into(),
+            worker: "w".into(),
+            lease_until: "2026-01-01T00:00:00Z".into(),
+        };
+        let shown = format!("{lease:?} {lease:#?}");
+        assert!(!shown.contains("synthetic-fence-token") && !shown.contains("synthetic-pii"), "{shown}");
+        assert!(shown.contains("epoch") && shown.contains("<redacted>"), "{shown}");
     }
 }

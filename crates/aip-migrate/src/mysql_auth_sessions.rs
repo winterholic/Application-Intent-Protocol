@@ -44,12 +44,19 @@ fn db(error: mysql_async::Error) -> Error {
 }
 
 /// A refresh token the caller sets as a cookie. It is shown once; only its digest is stored.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub struct Issued {
     pub family: String,
     pub refresh_token: String,
     /// Unix seconds, from the database clock.
     pub expires_at: i64,
+}
+
+/// The refresh token is a long-lived bearer credential; its digest is what the store keeps, so Debug must not print it either.
+impl std::fmt::Debug for Issued {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Issued").field("family", &self.family).field("refresh_token", &"<redacted>").field("expires_at", &self.expires_at).finish()
+    }
 }
 
 /// A refresh token that was valid and is now used up. The caller checks the subject and then calls `issue_next` or
@@ -490,4 +497,17 @@ pub(crate) fn auth_session_ddl(meta_schema: &str) -> Vec<String> {
                CONSTRAINT aip_auth_challenges_purpose CHECK (purpose IN ('email_code', 'reset_token'))) ENGINE=InnoDB"
         ),
     ]
+}
+
+#[cfg(test)]
+mod debug_redaction_tests {
+    use super::*;
+
+    #[test]
+    fn issued_debug_never_prints_the_refresh_token() {
+        let issued = Issued { family: "fam-1".into(), refresh_token: "synthetic-refresh-secret".into(), expires_at: 99 };
+        let shown = format!("{issued:?} {issued:#?}");
+        assert!(!shown.contains("synthetic-refresh-secret"), "{shown}");
+        assert!(shown.contains("fam-1") && shown.contains("<redacted>"), "{shown}");
+    }
 }

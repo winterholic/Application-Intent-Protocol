@@ -27,11 +27,18 @@ pub struct LocalIssuer {
     ttl_secs: u32,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub struct AccessToken {
     pub token: String,
     pub issued_at: i64,
     pub expires_at: i64,
+}
+
+/// The token is a bearer credential: a stray `{:?}` in a log line or a failed assertion must not print it.
+impl std::fmt::Debug for AccessToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AccessToken").field("token", &"<redacted>").field("issued_at", &self.issued_at).field("expires_at", &self.expires_at).finish()
+    }
 }
 
 #[derive(Serialize)]
@@ -251,6 +258,14 @@ mod tests {
         assert_eq!(pkcs8_inner(&info), Some(&[0x30, 0x00][..]));
         info[18] = 0x04;
         assert!(pkcs8_inner(&info).is_none());
+    }
+
+    #[test]
+    fn access_token_debug_never_prints_the_bearer_credential() {
+        let token = AccessToken { token: "eyJ.synthetic-bearer.sig".into(), issued_at: 10, expires_at: 20 };
+        let shown = format!("{token:?} {token:#?}");
+        assert!(!shown.contains("synthetic-bearer"), "{shown}");
+        assert!(shown.contains("issued_at") && shown.contains("<redacted>"), "{shown}");
     }
 
     #[test]
