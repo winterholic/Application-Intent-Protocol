@@ -40,3 +40,14 @@ OPS-12: `7c27a884`의 정확한 GitHub Actions head 조회에서 push, pull_requ
 위 migration 원본의 중복 제외 36/36(34 실제 DB + 2 순수), 별도 암호화·실행 스토어·object/RAG 원본 187/187(155 실제 DB + 32 순수/로컬/오프라인)이다. 마지막 세 배치는 정확한 1e164c65의 새 aip_crypto/aip_execution/aip_test_support 직접 컴파일과 원본 strict DB build.rs 실행을 포함하며 모든 대상에서 실패·ignored·filtered가 없었다. 원본 출력/ source pins / compiler dependency fingerprint / fixture 판정 자료를 별도 보관했다. 자격 증명과 DB 파일은 포함하지 않는다.
 
 공식 체크리스트는 여전히 DONE 72 / IN_PROGRESS 50 / BLOCKED_DECISION 4 (126), RELEASE_BLOCKED다. 위 원본 회귀 통과는 도달한 실제 범위를 추가로 증명하지만, 기존 제품 support 또는 미충족 owner/managed/provider/CI gate를 해제하거나 WBS를 자동 승격하지 않는다.
+
+
+### 현재 실제 읽기·쓰기·암호화 백업 후속 범위
+
+| 고정 소스 | 원본 실행 증거 | 한계 |
+|---|---|---|
+| 1e164c65 / 문서만 변경한 100352ba | V2 read 정책 원본 13개 target 30/30(13 실제 PG, 17 순수): negated_policy, hidden_field_null, ref_filter_visibility, ref_select_visibility, filter_tree, aggregate_row_policy, bool_sort, nullable_cursor, keyset_cursor, adv_read_noninterference, aggregate_extended, traverse_aggregate, traverse_many. 원본 synthetic noninterference fixture 92 요청(정상 응답 74, 의도된 거부 18). 실제 strict DB guard 및 80 exact blob pins. | 실제 MySQL 및 관리형 job·transport 전 경로 미검증. MySQL 관련 검사는 순수 planner; 이전 scoped named predicate 검사와 중복 합산하지 않음. |
+| [100352ba3bbe396f86644c719734e6ca3821e92d](https://github.com/winterholic/Application-Intent-Protocol/commit/100352ba3bbe396f86644c719734e6ca3821e92d) | V3 원본 11/11 실제 PG: boolean_values, conditional_update_effect/mixed_state/values, bounded_update_effects, invariant_error_privacy, create_nullable_values, create_ref_visibility, scalar_email_date, decimal_scalar, capacity_literal_predicates. 기존 strict DB guard, 현재 source/input 82 exact blob pins 및 fresh V1/V2/V3 compile. | 실제 named policy의 원래 cross-path SQL planner 증거와 이 원본 테스트는 별도다. 재인가 경쟁(SEC-05) 또는 관리형 실행 입증이 아님. |
+| 같은 문서-only 기준 (SEC-09) | V3 encrypted_backup_restore, encrypted_delete, encrypted_opened, encrypted_sealed 4/4 실제 PG. 원래 ignored backup 테스트를 별도의 명시적 새 source/restore DB에서 실제 pg_dump/pg_restore 17.12로 opt-in 실행: 22,893 byte logical backup, 복원 2 암호화 행/4 DEK/2 scope, 권한 있는 ID-filter 읽기, 잘못된 키 거부, 암호화 값 검색 거부. 논리 delete는 소유 2행 제거·무관 암호문 유지·거부된 mixed/atomic 변경 없음·redacted 감사 2·키 metadata 유지. strict DB guard 및 75 exact blob pins. | 실제 외부 KMS/provider 또는 운영 암호화 활성화·equality-search 지원·WAL/보관 백업의 물리 삭제 보증 없음. |
+
+앞 절과 이 절의 선택 원본 테스트 그룹은 합계 268/268 (217 실제 격리 PostgreSQL, 51 순수/로컬/오프라인)이다. 이는 여러 고정 소스에서 실제 실행한 비중복 선택 범위이며, 현재 모든 원본 Cargo target 혹은 과거 다른 증거와 합산한 제품 회귀 전체 점수는 아니다. 코드 및 기존 공식 WBS 판정 변경 없음.
