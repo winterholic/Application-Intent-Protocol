@@ -116,6 +116,17 @@ impl Broker {
     /// time with [`StreamResponse::next`]. Errors before the response are certain not-sent outcomes (`NotSent`, `CircuitOpen`,
     /// `TokenUnavailable`, `InvalidQuery`, `RequestTooLarge`) or `Transport`, which leaves it unknown whether the provider acted.
     pub async fn open_stream(self: &Arc<Self>, name: &str, input: &Value, key: Option<&str>) -> Result<StreamResponse, Error> {
+        self.open_stream_as(name, input, key, None).await
+    }
+
+    /// Like `open_stream`, naming the principal the stream is opened for (selects its outbound rate bucket, HTTP-11).
+    pub async fn open_stream_as(
+        self: &Arc<Self>,
+        name: &str,
+        input: &Value,
+        key: Option<&str>,
+        principal: Option<&str>,
+    ) -> Result<StreamResponse, Error> {
         let stream = self.streams.get(name).ok_or(Error::UnknownEndpoint)?;
         let endpoint = &stream.endpoint;
         if key.is_some_and(|value| value.is_empty() || value.len() > MAX_EFFECT_KEY_BYTES || value.chars().any(char::is_control)) {
@@ -136,6 +147,8 @@ impl Broker {
         };
         // Until the response arrives, an early exit frees a half-open trial that never reached the provider.
         let mut guard = BreakerGuard { broker: self.clone(), name: name.to_owned(), generation, dispatched: false, finished: false };
+        // The same outbound limit as a fixed endpoint: after the breaker, before the token request and the send.
+        self.admit_egress(name, principal).await?;
         let bearer = if let Some(oauth) = &endpoint.oauth {
             let token = oauth.bearer().await?;
             request = request.header(AUTHORIZATION, token.header.clone());

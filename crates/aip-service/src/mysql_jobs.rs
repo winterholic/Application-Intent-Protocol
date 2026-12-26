@@ -2161,7 +2161,10 @@ impl JobHost {
                 spike_v6_transport::relational_jobs::webhook_effect_outcome(broker.deliver_webhook(name, url, &input["input"], &id).await, &id)
             } else {
                 let key = spike_v6_transport::relational_jobs::job_http_provider_key(&self.lease.run_id.to_string(), &effect);
-                spike_v6_transport::relational_jobs::http_effect_outcome(broker.call_with_key(name, &input["input"], Some(&key)).await, query)
+                spike_v6_transport::relational_jobs::http_effect_outcome(
+                    broker.call_as(name, &input["input"], Some(&key), Some(&self.lease.owner)).await,
+                    query,
+                )
             };
             let mut fenced = rt.begin(&self.grant).await?;
             let tx = fenced.as_mut().map_err(db)?;
@@ -3547,7 +3550,7 @@ operation job notifyJob {
             "method":"GET","timeout_ms":2000,"max_request_bytes":1024,"max_response_bytes":1024,"allow_loopback":true,"query_params":["part"]}))
         .unwrap();
         let configs = [integration("mail", port), integration("dead", 1), videos];
-        let broker = crate::build_broker_with_webhooks(&configs, &[]).await.unwrap();
+        let broker = crate::build_broker_with_webhooks(&configs, &[], &[]).await.unwrap();
         let infra = spike_v6_transport::infrastructure::Infrastructure::default();
         // A declared integration that is not configured is refused before the server starts.
         assert!(
@@ -3843,6 +3846,160 @@ operation job notifyJob {
 
         drop(conn);
         setup.query_drop("DROP USER 'aip_t_ext_rt'@'%'").await.unwrap();
+        for schema in [meta, source] {
+            setup.query_drop(format!("DROP DATABASE `{schema}`")).await.unwrap();
+        }
+    }
+
+    /// HTTP-11: an outbound rate limit on a MySQL job effect. The throttled call is never sent, is journaled as a certain
+    /// refusal that the same key can repeat, and the limit is shared by a second instance (its own broker, driver and pool).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "requires a run-owned MySQL 8.4 fixture; external HTTP effects through the job host, no worker subprocess"]
+    async fn mysql_throttled_http_effects_are_not_sent_and_stay_repeatable_across_two_instances() {
+        let (meta, source) = ("aip_t_job_egress", "aip_t_job_egress_src");
+        let url = std::env::var("AIP_TEST_MYSQL_URL").unwrap();
+        aip_test_support::validate_mysql_admin_url(&url).unwrap();
+        let admin = MysqlDriver::connect(&url).await.unwrap();
+        let mut setup = admin.pool().get_conn().await.unwrap();
+        for schema in [meta, source] {
+            setup.query_drop(format!("DROP DATABASE IF EXISTS `{schema}`")).await.unwrap();
+        }
+        setup.query_drop(format!("CREATE DATABASE `{source}`")).await.unwrap();
+        setup.query_drop(format!("CREATE TABLE `{source}`.member(id BIGINT PRIMARY KEY) ENGINE=InnoDB")).await.unwrap();
+        setup.query_drop(format!("CREATE TABLE `{source}`.video(id BIGINT PRIMARY KEY,owner_id BIGINT NOT NULL,views BIGINT NOT NULL DEFAULT 0,FOREIGN KEY(owner_id) REFERENCES `{source}`.member(id)) ENGINE=InnoDB")).await.unwrap();
+        setup.query_drop(format!("INSERT INTO `{source}`.member VALUES(1)")).await.unwrap();
+        setup.query_drop(format!("INSERT INTO `{source}`.video VALUES(10,1,0)")).await.unwrap();
+        let facts = spike_v1_fixture::load_str(HTTP_DEFINITION, spike_v1_fixture::Form::A).unwrap().execution;
+        sqlgen::try_set_schema(meta).unwrap();
+        let digest = spike_v1_fixture::digest(&facts);
+        let fingerprint = admin.ensure_meta_schema_bootstrap(meta, source, &digest).await.unwrap();
+        setup.query_drop(format!("CREATE VIEW `{meta}`.member AS SELECT * FROM `{source}`.member")).await.unwrap();
+        setup.query_drop(format!("CREATE VIEW `{meta}`.video AS SELECT * FROM `{source}`.video")).await.unwrap();
+        setup
+            .query_drop(format!("INSERT INTO `{meta}`.aip_principals(issuer,subject,actor_id) VALUES('https://test.example','user-1',1)"))
+            .await
+            .unwrap();
+        setup.query_drop("DROP USER IF EXISTS 'aip_t_egress_rt'@'%'").await.unwrap();
+        setup.query_drop("CREATE USER 'aip_t_egress_rt'@'%' IDENTIFIED BY 'egress_test_only'").await.unwrap();
+        for schema in [source, meta] {
+            setup
+                .query_drop(format!("GRANT SELECT,INSERT,UPDATE,DELETE,CREATE TEMPORARY TABLES ON `{schema}`.* TO 'aip_t_egress_rt'@'%'"))
+                .await
+                .unwrap();
+        }
+        let endpoint = url.split_once('@').unwrap().1.split('/').next().unwrap();
+        let driver_url = format!("mysql://aip_t_egress_rt:egress_test_only@{endpoint}/{source}");
+        let dir = Dir(std::env::temp_dir().join(format!("aip-jobs-egress-unit-{}", std::process::id())));
+        std::fs::create_dir_all(&dir.0).unwrap();
+        std::fs::write(dir.0.join("worker.py"), "async def jobView(input, ctx):\n return {'count': 1}\n").unwrap();
+        let workers = ReadExtensions { lang: spike_v6_transport::server::WorkerLang::Python, dir: dir.0.clone() };
+        let (answer, requests) = (Arc::new(std::sync::atomic::AtomicBool::new(true)), Arc::new(AtomicUsize::new(0)));
+        let port = peer(answer, requests.clone(), Arc::new(tokio::sync::Notify::new()), Arc::new(tokio::sync::Notify::new())).await;
+        let configs = [
+            serde_json::from_value::<crate::IntegrationConfig>(json!({"name":"mail","url":format!("http://127.0.0.1:{port}/send"),"method":"POST",
+                "timeout_ms":5000,"max_request_bytes":1024,"max_response_bytes":1024,"allow_loopback":true,
+                "rate_limit":{"limit":2,"window_ms":60000}}))
+            .unwrap(),
+            serde_json::from_value::<crate::IntegrationConfig>(json!({"name":"dead","url":"http://127.0.0.1:1/send","method":"POST",
+                "timeout_ms":5000,"max_request_bytes":1024,"max_response_bytes":1024,"allow_loopback":true}))
+            .unwrap(),
+            serde_json::from_value::<crate::IntegrationConfig>(json!({"name":"videos","url":format!("http://127.0.0.1:{port}/v3/videos"),
+                "method":"GET","timeout_ms":2000,"max_request_bytes":1024,"max_response_bytes":1024,"allow_loopback":true,"query_params":["part"]}))
+            .unwrap(),
+        ];
+        let infra = spike_v6_transport::infrastructure::Infrastructure::default();
+        // Two instances: each has its own driver, connection pool, broker and limiter, and one shared database.
+        let mut instances = Vec::new();
+        for _ in 0..2 {
+            let driver = MysqlDriver::from_url(&driver_url).unwrap();
+            let fence = MysqlDeploymentFence::from_fingerprint(meta, source, &digest, &fingerprint).unwrap();
+            let backend = Arc::new(MysqlBackend::new(driver.clone(), fence.clone()));
+            let broker = crate::build_broker_with_webhooks(&configs, &[], &[]).await.unwrap();
+            // No limiter yet: a declared limit that nothing can enforce refuses the call instead of sending unlimited.
+            assert!(broker.as_ref().unwrap().has_egress_limits());
+            crate::mysql_service::install_egress_limiter(broker.as_deref(), &driver, meta).await.unwrap();
+            let runtime = Arc::new(
+                MysqlJobs::new(
+                    driver.clone(),
+                    fence,
+                    meta.into(),
+                    digest.clone(),
+                    Arc::new(facts.clone()),
+                    IdWire::DecimalString,
+                    backend,
+                    workers.clone(),
+                    broker,
+                    &infra,
+                )
+                .unwrap(),
+            );
+            runtime.check_storage().await.unwrap();
+            instances.push((driver, runtime));
+        }
+        let mut hosts = Vec::new();
+        for (index, (driver, runtime)) in instances.iter().enumerate() {
+            let accepted = runtime
+                .handle(
+                    "/jobs/enqueue",
+                    &json!({"operation":"notifyJob","input":{"id":"10"},"key":format!("egress job {index}"),"delayMs":0}),
+                    &grant(1),
+                )
+                .await;
+            assert_eq!(accepted["ok"], true, "{accepted}");
+            let mut conn = driver.pool().get_conn().await.unwrap();
+            let lease = runtime.store().unwrap().claim(&mut conn, &format!("test-dispatcher-{index}")).await.unwrap().unwrap();
+            hosts.push(JobHost {
+                runtime: runtime.clone(),
+                lease,
+                grant: grant(1),
+                public_id: None,
+                prefix: String::new(),
+                depth: 0,
+                budget: Arc::new(AtomicUsize::new(0)),
+                nested_authorizations: Vec::new(),
+                capabilities: vec!["http.mail".into(), "http.dead".into(), "http.videos".into()],
+            });
+        }
+        let count = |sql: String| {
+            let driver = admin.clone();
+            async move { driver.pool().get_conn().await.unwrap().query_first::<i64, _>(sql).await.unwrap().unwrap() }
+        };
+        let call = |key: &str| json!({"key":key,"input":{"to":"member@example.test"}});
+        // The limit of two is shared: instance 0 sends one, instance 1 sends the second, then both are refused.
+        assert_eq!(hosts[0].dispatch("http", "mail", &call("a")).await.unwrap()["status"], 200);
+        assert_eq!(hosts[1].dispatch("http", "mail", &call("b")).await.unwrap()["status"], 200);
+        assert_eq!(hosts[0].dispatch("http", "mail", &call("c")).await.unwrap_err(), "WIRE.INTEGRATION_RATE_LIMITED");
+        assert_eq!(hosts[1].dispatch("http", "mail", &call("d")).await.unwrap_err(), "WIRE.INTEGRATION_RATE_LIMITED");
+        assert_eq!(requests.load(Ordering::SeqCst), 2, "a throttled call never reaches the provider");
+        let journal = |state: &'static str| format!("SELECT COUNT(*) FROM `{meta}`.`aip_effects` WHERE state='{state}'");
+        assert_eq!(count(journal("SUCCEEDED")).await, 2);
+        assert_eq!(count(journal("FAILED")).await, 2, "a certain refusal, not applied and not unknown");
+        assert_eq!(count(journal("UNKNOWN")).await + count(journal("PENDING")).await, 0);
+        assert_eq!(
+            count(format!("SELECT COUNT(*) FROM `{meta}`.`aip_effects` WHERE state='FAILED' AND JSON_EXTRACT(result,'$.code')='WIRE.INTEGRATION_RATE_LIMITED' AND JSON_EXTRACT(result,'$.retryableHttp')=TRUE")).await,
+            2
+        );
+        // Only an identical request may repeat a refused key; once the window has passed it is sent and settles.
+        assert_eq!(
+            hosts[0].dispatch("http", "mail", &json!({"key":"c","input":{"to":"changed@example.test"}})).await.unwrap_err(),
+            "WIRE.IDEMPOTENCY_MISMATCH"
+        );
+        assert_eq!(requests.load(Ordering::SeqCst), 2);
+        setup.query_drop(format!("UPDATE `{meta}`.aip_egress_limits SET reset_at=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 1 SECOND)")).await.unwrap();
+        assert_eq!(hosts[0].dispatch("http", "mail", &call("c")).await.unwrap()["status"], 200);
+        assert_eq!(requests.load(Ordering::SeqCst), 3);
+        assert_eq!(count(journal("SUCCEEDED")).await, 3);
+        // An endpoint without a declared limit is untouched by the limiter.
+        assert_eq!(hosts[1].dispatch("http", "dead", &call("e")).await.unwrap_err(), "WIRE.DELIVERY_FAILED");
+        // Counters that cannot be read fail closed: nothing is sent and the key stays repeatable.
+        setup.query_drop(format!("RENAME TABLE `{meta}`.aip_egress_limits TO `{meta}`.aip_egress_limits_away")).await.unwrap();
+        assert_eq!(hosts[0].dispatch("http", "mail", &call("f")).await.unwrap_err(), "WIRE.INTEGRATION_LIMIT_UNAVAILABLE");
+        assert_eq!(requests.load(Ordering::SeqCst), 3);
+        setup.query_drop(format!("RENAME TABLE `{meta}`.aip_egress_limits_away TO `{meta}`.aip_egress_limits")).await.unwrap();
+        assert_eq!(hosts[0].dispatch("http", "mail", &call("f")).await.unwrap()["status"], 200);
+        assert_eq!(requests.load(Ordering::SeqCst), 4);
+
+        setup.query_drop("DROP USER 'aip_t_egress_rt'@'%'").await.unwrap();
         for schema in [meta, source] {
             setup.query_drop(format!("DROP DATABASE `{schema}`")).await.unwrap();
         }

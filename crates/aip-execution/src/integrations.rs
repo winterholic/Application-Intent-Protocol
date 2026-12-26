@@ -1,6 +1,7 @@
 //! Server-configured outbound HTTP broker. Extension input selects a registered
 //! name and supplies JSON only; it cannot choose a URL, method, header, or key.
 
+use crate::egress::{EgressDecision, EgressLimiter, EgressLimits, EgressUnavailable};
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderName, HeaderValue, RETRY_AFTER};
 use reqwest::{Client, Method, Url};
 use serde_json::Value;
@@ -44,6 +45,14 @@ pub enum Error {
     DestinationRejected,
     /// A query-string endpoint got a name it does not allow or a value that is not a short scalar; nothing was sent.
     InvalidQuery,
+    /// The endpoint's operator-declared outbound rate limit is full, so the request was not sent. Certain, like
+    /// `CircuitOpen`: a durable caller can retry it without reconciliation. `retry_after_ms` is when the fullest bucket resets.
+    RateLimited {
+        retry_after_ms: u64,
+    },
+    /// The endpoint declares an outbound rate limit and the shared counter could not be consulted (storage down, no limiter
+    /// installed). The server fails closed: the request was not sent, and this is certain.
+    RateLimitUnavailable,
 }
 
 const DNS_TIMEOUT: Duration = Duration::from_secs(2);
@@ -301,6 +310,12 @@ pub struct Broker {
     webhooks: HashMap<String, WebhookSender>,
     streams: HashMap<String, stream::StreamEndpoint>,
     models: HashMap<String, ModelConfig>,
+    /// Operator-declared outbound rate limits (HTTP-11), by endpoint name. Not part of the fingerprint: like the circuit
+    /// breaker they change when a request is sent, not what it means.
+    egress: HashMap<String, EgressLimits>,
+    egress_limiter: std::sync::OnceLock<Arc<dyn EgressLimiter>>,
+    /// An operator command that sends one call by hand does not consume or consult the shared counters.
+    egress_bypass: std::sync::atomic::AtomicBool,
     refresh_tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
@@ -385,8 +400,44 @@ impl Broker {
             webhooks: HashMap::new(),
             streams: HashMap::new(),
             models: HashMap::new(),
+            egress: HashMap::new(),
+            egress_limiter: std::sync::OnceLock::new(),
+            egress_bypass: std::sync::atomic::AtomicBool::new(false),
             refresh_tasks: Mutex::new(Vec::new()),
         })
+    }
+
+    /// Declares the outbound rate limits of fixed and streaming endpoints. A name that is neither (including a webhook sender,
+    /// which has no limiter) or a policy that is not valid is a configuration error.
+    pub fn with_egress_limits(mut self, limits: Vec<(String, EgressLimits)>) -> Result<Self, Error> {
+        for (name, limit) in limits {
+            if !(self.endpoints.contains_key(&name) || self.streams.contains_key(&name))
+                || !limit.is_valid()
+                || self.egress.insert(name, limit).is_some()
+            {
+                return Err(Error::InvalidConfiguration);
+            }
+        }
+        Ok(self)
+    }
+
+    /// Whether any endpoint declares an outbound rate limit, so the server must install a shared limiter before it serves.
+    pub fn has_egress_limits(&self) -> bool {
+        !self.egress.is_empty() && !self.egress_bypassed()
+    }
+
+    /// Installs the shared counter once. Returns false when one is already installed (the first one stays).
+    pub fn install_egress_limiter(&self, limiter: Arc<dyn EgressLimiter>) -> bool {
+        self.egress_limiter.set(limiter).is_ok()
+    }
+
+    /// For an operator command that sends a single call on its own (`jobs effects settle --lookup`): it neither consults
+    /// nor spends the shared counters. A running server never uses this.
+    pub fn bypass_egress_limits(&self) {
+        self.egress_bypass.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    fn egress_bypassed(&self) -> bool {
+        self.egress_bypass.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Stable digest of the effective server-side endpoint configuration.
@@ -517,6 +568,12 @@ impl Broker {
     /// Sends a stable provider idempotency key for a durable effect attempt.
     /// The raw key is never sent or returned; it is scoped to the endpoint name.
     pub async fn call_with_key(&self, name: &str, input: &Value, key: Option<&str>) -> Result<IntegrationResponse, Error> {
+        self.call_as(name, input, key, None).await
+    }
+
+    /// Like `call_with_key`, naming the principal (a job's owner) the call is made for. The principal selects the
+    /// per-principal outbound rate bucket; without one the call counts in the shared system bucket.
+    pub async fn call_as(&self, name: &str, input: &Value, key: Option<&str>, principal: Option<&str>) -> Result<IntegrationResponse, Error> {
         let endpoint = self.endpoints.get(name).ok_or(Error::UnknownEndpoint)?;
         // The address set is chosen once per call; a refresh during the call affects only later calls.
         let client = endpoint.pinned.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).client.clone();
@@ -533,6 +590,9 @@ impl Broker {
             }),
             None => None,
         };
+        // After the breaker (an open circuit spends no quota) and before the token request and the send: a call refused here
+        // is certainly not sent. Dropping the future while waiting frees a half-open trial like any other pre-send exit.
+        self.admit_egress(name, principal).await?;
         let bearer = if let Some(oauth) = &endpoint.oauth {
             let token = oauth.bearer().await?;
             request = request.header(AUTHORIZATION, token.header.clone());
@@ -630,6 +690,19 @@ fn endpoint_request(
         request = request.header("Idempotency-Key", effect_key(name, key));
     }
     Ok(request)
+}
+
+impl Broker {
+    async fn admit_egress(&self, name: &str, principal: Option<&str>) -> Result<(), Error> {
+        let Some(limits) = self.egress.get(name).filter(|_| !self.egress_bypassed()) else { return Ok(()) };
+        let limiter = self.egress_limiter.get().ok_or(Error::RateLimitUnavailable)?;
+        let scopes = crate::egress::scopes(name, principal.unwrap_or(crate::egress::SYSTEM_PRINCIPAL), limits);
+        match limiter.admit(&scopes).await {
+            Ok(EgressDecision::Allowed) => Ok(()),
+            Ok(EgressDecision::Limited { retry_after_ms }) => Err(Error::RateLimited { retry_after_ms }),
+            Err(EgressUnavailable) => Err(Error::RateLimitUnavailable),
+        }
+    }
 }
 
 fn sorted_distinct(mut addresses: Vec<SocketAddr>) -> Vec<SocketAddr> {

@@ -253,7 +253,7 @@ impl OutboundHost {
             }
         }
         let provider_key = format!("{}:{}", self.operation, effect_key);
-        match broker.open_stream(endpoint, &body, Some(&provider_key)).await {
+        match broker.open_stream_as(endpoint, &body, Some(&provider_key), Some(&self.owner)).await {
             Ok(stream) => {
                 self.next_handle += 1;
                 let handle = self.next_handle;
@@ -264,6 +264,8 @@ impl OutboundHost {
             Err(error) => {
                 let (state, code, wire) = match error {
                     E::CircuitOpen => (State::Failed, "circuit_open", "WIRE.CIRCUIT_OPEN"),
+                    E::RateLimited { .. } => (State::Failed, "rate_limited", "WIRE.INTEGRATION_RATE_LIMITED"),
+                    E::RateLimitUnavailable => (State::Failed, "rate_limit_unavailable", "WIRE.INTEGRATION_LIMIT_UNAVAILABLE"),
                     E::NotSent => (State::Failed, "not_sent", "WIRE.DELIVERY_FAILED"),
                     E::TokenUnavailable => (State::Failed, "token_unavailable", "WIRE.INTEGRATION_AUTH_FAILED"),
                     E::InvalidQuery | E::RequestTooLarge | E::InvalidConfiguration => (State::Failed, "bad_request", "WIRE.BAD_VALUE"),

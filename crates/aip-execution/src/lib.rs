@@ -7,6 +7,7 @@ pub mod files;
 pub mod events;
 
 pub mod effect_settlement;
+pub mod egress;
 
 pub mod model_usage;
 

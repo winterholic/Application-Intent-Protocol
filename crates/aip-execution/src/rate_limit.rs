@@ -56,19 +56,56 @@ impl RateLimiter {
         db.batch_execute(&Self::ddl(&self.schema).expect("schema was validated by new")).await
     }
     pub async fn check(&self, db: &mut Client, principal: &str, route: &str, policy: Policy) -> Result<Decision, String> {
-        policy.validate().map_err(str::to_owned)?;
-        if principal.is_empty() || principal.len() > 1024 || route.is_empty() || route.len() > 128 {
+        self.check_all(db, &[(principal, route, policy)]).await
+    }
+    /// Admits several scopes in one transaction: every scope counts the hit or none does. A refused scope rolls the
+    /// transaction back, so the scopes that would have admitted do not spend quota on a call that is not made. Scopes
+    /// are locked in sorted order, which keeps two instances that check the same set from deadlocking.
+    pub async fn check_all(&self, db: &mut Client, scopes: &[(&str, &str, Policy)]) -> Result<Decision, String> {
+        if scopes.is_empty() || scopes.len() > 8 {
             return Err("invalid server admission scope".into());
         }
-        let scope = format!("{:x}", Sha256::digest(serde_json::to_vec(&(principal, route)).map_err(|_| "invalid scope")?));
+        let mut keyed = Vec::with_capacity(scopes.len());
+        for (principal, route, policy) in scopes {
+            policy.validate().map_err(str::to_owned)?;
+            if principal.is_empty() || principal.len() > 1024 || route.is_empty() || route.len() > 128 {
+                return Err("invalid server admission scope".into());
+            }
+            let scope = format!("{:x}", Sha256::digest(serde_json::to_vec(&(principal, route)).map_err(|_| "invalid scope")?));
+            keyed.push((scope, *policy));
+        }
+        keyed.sort_by(|left, right| left.0.cmp(&right.0));
+        if keyed.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+            return Err("invalid server admission scope".into());
+        }
         let table = format!("{}.aip_rate_limits", self.schema);
-        let window = policy.window.as_millis() as i64;
-        let limit = i64::from(policy.limit);
         let tx = db.transaction().await.map_err(|_| "rate storage unavailable")?;
         tx.batch_execute("SET LOCAL statement_timeout='5s'; SET LOCAL lock_timeout='1s'").await.map_err(|_| "rate storage unavailable")?;
         // A window that already ended carries no state (the next hit starts a new one), so reclaim a bounded batch of
         // them on every check; never accumulate one row per time window.
         tx.execute(&format!("DELETE FROM {table} WHERE scope IN (SELECT scope FROM {table} WHERE reset_at<clock_timestamp() ORDER BY reset_at LIMIT 128 FOR UPDATE SKIP LOCKED)"), &[]).await.map_err(|_| "rate storage unavailable")?;
+        let mut limited: Option<u64> = None;
+        for (scope, policy) in &keyed {
+            match self.admit_scope(&tx, &table, scope, *policy).await? {
+                Decision::Allowed => {}
+                Decision::Limited { retry_after_ms } => limited = Some(limited.map_or(retry_after_ms, |current| current.max(retry_after_ms))),
+            }
+        }
+        match limited {
+            Some(retry_after_ms) => {
+                // Nothing may stay counted for a refused call; the refusal itself changed no row.
+                tx.rollback().await.map_err(|_| "rate storage unavailable")?;
+                Ok(Decision::Limited { retry_after_ms })
+            }
+            None => {
+                tx.commit().await.map_err(|_| "rate storage unavailable")?;
+                Ok(Decision::Allowed)
+            }
+        }
+    }
+    async fn admit_scope(&self, tx: &tokio_postgres::Transaction<'_>, table: &str, scope: &str, policy: Policy) -> Result<Decision, String> {
+        let window = policy.window.as_millis() as i64;
+        let limit = i64::from(policy.limit);
         // Protect an existing scope from concurrent eviction until the quota
         // update finishes; otherwise an existing hit can become an uncounted insert.
         let lock_scope = format!("SELECT 1 FROM {table} WHERE scope=$1 FOR UPDATE");
@@ -97,22 +134,19 @@ impl RateLimiter {
                 }
             }
         }
-        let admitted = tx.query_opt(&admission_sql(&table), &[&scope, &window, &limit]).await.map_err(|_| "rate storage unavailable")?.is_some();
-        let decision = if admitted {
-            Decision::Allowed
-        } else {
-            let retry: i64 = tx
-                .query_one(
-                    &format!("SELECT GREATEST(1,ceil(extract(epoch FROM(reset_at-clock_timestamp()))*1000))::bigint FROM {table} WHERE scope=$1"),
-                    &[&scope],
-                )
-                .await
-                .map_err(|_| "rate storage unavailable")?
-                .get(0);
-            Decision::Limited { retry_after_ms: retry.max(1) as u64 }
-        };
-        tx.commit().await.map_err(|_| "rate storage unavailable")?;
-        Ok(decision)
+        let admitted = tx.query_opt(&admission_sql(table), &[&scope, &window, &limit]).await.map_err(|_| "rate storage unavailable")?.is_some();
+        if admitted {
+            return Ok(Decision::Allowed);
+        }
+        let retry: i64 = tx
+            .query_one(
+                &format!("SELECT GREATEST(1,ceil(extract(epoch FROM(reset_at-clock_timestamp()))*1000))::bigint FROM {table} WHERE scope=$1"),
+                &[&scope],
+            )
+            .await
+            .map_err(|_| "rate storage unavailable")?
+            .get(0);
+        Ok(Decision::Limited { retry_after_ms: retry.max(1) as u64 })
     }
 }
 

@@ -314,6 +314,25 @@ pub(crate) async fn listen_with_fingerprint(
         install?;
         runtime.admission = Some(Arc::new(admission));
     }
+    // Outbound rate limits of HTTP integrations (HTTP-11) count in the same database, so every instance shares them. Refuse to
+    // serve with a declared limit that nothing can enforce instead of sending unlimited.
+    if let Some(broker) = runtime.broker.as_ref().filter(|broker| broker.has_egress_limits()) {
+        let (Some(deployment), Some(pool)) = (&runtime.deployment, &runtime.db_pool) else {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "integration rate limits require deployment fencing and the PostgreSQL pool"));
+        };
+        let storage_schema = aip_execution::infrastructure_schema(&deployment.schema).map_err(|_| io::Error::other("invalid deployment schema"))?;
+        let limiter = crate::egress::PgEgressLimiter::new(pool.clone(), &storage_schema)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid rate limiter schema"))?;
+        tokio::time::timeout(DB_PREFLIGHT_TIMEOUT, async {
+            let db = pool.acquire().await.map_err(|_| io::Error::other("rate limiter database unavailable"))?;
+            install_or_accept_provisioned(&db, &rate_limiter_ddl(&storage_schema), &format!("{storage_schema}.aip_rate_limits"), "rate limiter")
+                .await?;
+            db.release().await.map_err(|_| io::Error::other("rate limiter connection reset failed"))
+        })
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "rate limiter installation timed out"))??;
+        broker.install_egress_limiter(Arc::new(limiter));
+    }
     if !runtime.infrastructure.triggers.outbox.is_empty() && runtime.infrastructure.relational_jobs.is_none() {
         let schema = &runtime.deployment.as_ref().expect("triggers require deployment").schema;
         let infra = aip_execution::infrastructure_schema(schema).map_err(|_| io::Error::other("invalid deployment schema"))?;

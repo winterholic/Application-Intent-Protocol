@@ -2185,8 +2185,14 @@ pub(crate) fn nested_retry_marker(operation: &Value, code: &str, failed_before_i
 // deduplication) may be reopened, but the original digest must remain bound.
 pub(crate) fn retryable_http_journal_result(result: &Value, webhook: bool, query: bool) -> bool {
     let Some(code) = result["code"].as_str() else { return false };
-    let allowed = matches!(code, "WIRE.CIRCUIT_OPEN" | "WIRE.DELIVERY_FAILED" | "WIRE.INTEGRATION_AUTH_FAILED")
-        || webhook && matches!(code, "WIRE.DESTINATION_REJECTED" | "WIRE.BAD_VALUE")
+    let allowed = matches!(
+        code,
+        "WIRE.CIRCUIT_OPEN"
+            | "WIRE.DELIVERY_FAILED"
+            | "WIRE.INTEGRATION_AUTH_FAILED"
+            | "WIRE.INTEGRATION_RATE_LIMITED"
+            | "WIRE.INTEGRATION_LIMIT_UNAVAILABLE"
+    ) || webhook && matches!(code, "WIRE.DESTINATION_REJECTED" | "WIRE.BAD_VALUE")
         || query && code == "WIRE.BAD_VALUE";
     allowed && *result == json!({"code":code,"retryableHttp":true})
 }
@@ -2559,7 +2565,10 @@ impl Host {
                     crate::relational_jobs::webhook_effect_outcome(broker.deliver_webhook(name, url, &input["input"], &id).await, &id)
                 } else {
                     let key = crate::relational_jobs::job_http_provider_key(&self.lease.run_id.to_string(), &effect_key);
-                    crate::relational_jobs::http_effect_outcome(broker.call_with_key(name, &input["input"], Some(&key)).await, query)
+                    crate::relational_jobs::http_effect_outcome(
+                        broker.call_as(name, &input["input"], Some(&key), Some(&self.lease.owner)).await,
+                        query,
+                    )
                 };
                 if let Some(otlp) = &self.rt.infrastructure.otlp_exporter {
                     // An unknown outcome is reported with the same code the effect span will carry.
@@ -3301,7 +3310,13 @@ mod safety_tests {
 
     #[test]
     fn http_retry_marker_only_allows_acknowledged_safe_failures() {
-        for code in ["WIRE.CIRCUIT_OPEN", "WIRE.DELIVERY_FAILED", "WIRE.INTEGRATION_AUTH_FAILED"] {
+        for code in [
+            "WIRE.CIRCUIT_OPEN",
+            "WIRE.DELIVERY_FAILED",
+            "WIRE.INTEGRATION_AUTH_FAILED",
+            "WIRE.INTEGRATION_RATE_LIMITED",
+            "WIRE.INTEGRATION_LIMIT_UNAVAILABLE",
+        ] {
             assert!(retryable_http_journal_result(&json!({"code":code,"retryableHttp":true}), false, false));
         }
         for code in ["WIRE.BAD_VALUE", "WIRE.DESTINATION_REJECTED"] {

@@ -173,6 +173,20 @@ JSON 실패 본문은 `requestId`와 이 레지스트리의 `retry`를 싣는다
 - 원인: The destination of an outbound delivery was refused by the address policy.
 - 수정: Operator: fix the destination or the allowed address settings.
 
+### `WIRE.INTEGRATION_RATE_LIMITED`
+
+`class` limit, `retry` later
+
+- 원인: The operator-declared outbound rate limit of an integration (per endpoint or per principal, shared by all server instances) is full; the call was not sent and no provider saw it.
+- 수정: A job step is retried by the server with the same key; an extension may catch it and `throw ctx.retryLater(reason, {afterMs})`. Operator: raise `rate_limit` of the integration if the provider allows more.
+
+### `WIRE.INTEGRATION_LIMIT_UNAVAILABLE`
+
+`class` availability, `retry` later
+
+- 원인: An integration declares an outbound rate limit and the shared counter could not be consulted, so the server did not send (fail closed). The call was not sent.
+- 수정: A job step is retried by the server with the same key. Operator: check the database that holds `aip_rate_limits` (PostgreSQL) or `aip_egress_limits` (MySQL).
+
 ### `WIRE.INTEGRATION_AUTH_FAILED`
 
 `class` server, `retry` never

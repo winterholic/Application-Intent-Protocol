@@ -45,6 +45,8 @@ Durable job이나 서버 확장이 필요한 경우에만 선택적으로 `worke
 
 `secret_header_env.env`는 서비스 process environment에서 명시적으로 읽는다. 서비스는 `.env`를 자동 로드하지 않는다. endpoint는 startup에서 DNS 검증·고정하고 `dns_refresh_seconds`(기본 300초)마다 재조회해 같은 규칙으로 다시 검증하며(규칙을 어긴 답은 버리고 이전 주소를 유지), 설정 불일치는 generic `INTEGRATION_CONFIG` 오류로 보고한다. secret이나 URL은 startup 오류에 기록하지 않는다.
 
+provider의 호출 한도를 넘지 않으려면 integration에 `rate_limit`(endpoint 전체)과 `principal_rate_limit`(호출을 일으킨 principal별)을 추가한다. 예: `"rate_limit":{"limit":600,"window_ms":60000,"burst":20,"burst_window_ms":1000}`. 카운터는 데이터베이스에 있어 모든 server instance가 한 한도를 나눈다(PostgreSQL은 `<schema>_infra.aip_rate_limits`, MySQL은 meta schema의 `aip_egress_limits`로 `adopt-external --apply`를 다시 실행해야 생긴다). 한도를 넘은 호출은 보내지 않고 `WIRE.INTEGRATION_RATE_LIMITED`, 카운터를 읽지 못하면 닫힌 채 `WIRE.INTEGRATION_LIMIT_UNAVAILABLE`이며 둘 다 job에서 같은 key로 다시 보낼 수 있다. 자세한 동작은 [Outbound rate limit](MANAGED-EXECUTION.md#outbound-rate-limit).
+
 운영 환경에서는 마이그레이션 역할과 서버 실행 역할을 나눈다. `migrate_database_url_env`를 추가하고 `aip service provision`으로 인프라 테이블을 미리 만든다. 서버 역할에 줄 권한은 [DB 역할 분리와 최소 권한](DATABASE-ROLES.md)에 있다. 생략하면 역할 하나가 둘 다 맡으며 그 역할은 앱 schema의 소유자다.
 
 DB 연결 문자열은 설정의 환경 변수로 전달한다. 서비스는 `.env`를 자동으로 읽지 않는다. PostgreSQL URI와 keyword DSN(`host=... user=... dbname=...`)은 같은 adapter 계열로 판정한다. MySQL/MariaDB URL을 PostgreSQL runtime 또는 migration DSN과 섞으면 연결 전에 `DB_ADAPTER_MISMATCH`로 거절한다. 지원하지 않는 URI 방식이나 해석할 수 없는 keyword DSN은 `DB_CONFIG`이며 오류에 연결 문자열·비밀번호를 포함하지 않는다. 이는 연결 방식의 사전 검증이며 실제 DB 접속·권한·TLS·schema 확인을 대신하지 않는다. 원격 DB는 `sslmode=require`와 인증서·호스트명 검증이 필요하다. 사설 DB CA는 `database_ca_file`로 설정하며 설정 파일 기준 상대 경로와 최대 64KiB 인증서 PEM만 허용한다. 공개 JWKS 파일을 사용할 때는 `{"kind":"file","path":"./jwks.json"}`이며 역시 설정 파일 기준 경로다.

@@ -727,6 +727,13 @@ pub struct IntegrationConfig {
     pub allow_private_networks: bool,
     #[serde(default)]
     pub circuit_breaker: Option<CircuitBreakerConfig>,
+    /// Outbound rate limit shared by every caller of this endpoint on every server instance (HTTP-11). A call over the limit is
+    /// not sent (`WIRE.INTEGRATION_RATE_LIMITED`). Not part of the integration fingerprint.
+    #[serde(default)]
+    pub rate_limit: Option<OutboundRateLimitConfig>,
+    /// The same limit counted separately for each principal (a job's owner) that triggers calls to this endpoint.
+    #[serde(default)]
+    pub principal_rate_limit: Option<OutboundRateLimitConfig>,
     #[serde(default)]
     pub oauth2: Option<OAuthClientCredentialsConfig>,
     /// Makes this a query-string endpoint (method GET): the extension sends only these parameter names, as scalar values.
@@ -786,6 +793,59 @@ pub struct IntegrationStreamConfig {
 pub enum IntegrationStreamFormat {
     Sse,
     Ndjson,
+}
+/// A sustained window (`limit` calls per `window_ms`) and an optional shorter burst window (`burst` calls per
+/// `burst_window_ms`, default 1000). The burst can only be tighter than the sustained rate.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutboundRateLimitConfig {
+    pub limit: u32,
+    pub window_ms: u64,
+    #[serde(default)]
+    pub burst: Option<u32>,
+    #[serde(default)]
+    pub burst_window_ms: Option<u64>,
+}
+const DEFAULT_BURST_WINDOW_MS: u64 = 1_000;
+impl OutboundRateLimitConfig {
+    fn rate(self) -> aip_execution::egress::EgressRate {
+        use aip_execution::egress::{EgressRate, EgressWindow};
+        let window = |limit: u32, millis: u64| EgressWindow { limit, window: std::time::Duration::from_millis(millis) };
+        EgressRate {
+            sustained: window(self.limit, self.window_ms),
+            burst: self.burst.map(|burst| window(burst, self.burst_window_ms.unwrap_or(DEFAULT_BURST_WINDOW_MS))),
+        }
+    }
+    fn problem(self, field: &str, name: &str) -> Option<String> {
+        use aip_execution::egress as e;
+        let max_window = e::MAX_EGRESS_WINDOW.as_millis();
+        if self.limit == 0 || self.limit > e::MAX_EGRESS_LIMIT {
+            return Some(format!("'{name}': {field}.limit는 1~{}이어야 함(받은 값 {})", e::MAX_EGRESS_LIMIT, self.limit));
+        }
+        if self.window_ms < e::MIN_EGRESS_WINDOW.as_millis() as u64 || u128::from(self.window_ms) > max_window {
+            return Some(format!(
+                "'{name}': {field}.window_ms는 {}~{max_window}이어야 함(받은 값 {})",
+                e::MIN_EGRESS_WINDOW.as_millis(),
+                self.window_ms
+            ));
+        }
+        if self.burst.is_none() && self.burst_window_ms.is_some() {
+            return Some(format!("'{name}': {field}.burst_window_ms는 burst와 함께만 쓸 수 있음"));
+        }
+        if self.burst.is_some() && !self.rate().is_valid() {
+            return Some(format!(
+                "'{name}': {field}.burst는 1~limit, burst_window_ms는 {}~window_ms(기본 {DEFAULT_BURST_WINDOW_MS})여야 함",
+                e::MIN_EGRESS_WINDOW.as_millis()
+            ));
+        }
+        None
+    }
+}
+fn integration_egress_limits(item: &IntegrationConfig) -> Option<aip_execution::egress::EgressLimits> {
+    (item.rate_limit.is_some() || item.principal_rate_limit.is_some()).then(|| aip_execution::egress::EgressLimits {
+        endpoint: item.rate_limit.map(|limit| limit.rate()),
+        principal: item.principal_rate_limit.map(|limit| limit.rate()),
+    })
 }
 /// The provider-side lookup of a prior call, by the idempotency key the provider received. `endpoint` names another
 /// integration that is a GET query endpoint accepting `key_param`; the rules read its answer.
@@ -1102,6 +1162,11 @@ fn integration_shape_problem(item: &IntegrationConfig) -> Option<String> {
             return Some(format!("'{name}': circuit_breaker.open_ms는 1~{max_open}이어야 함(받은 값 {})", breaker.open_ms));
         }
     }
+    for (field, limit) in [("rate_limit", item.rate_limit), ("principal_rate_limit", item.principal_rate_limit)] {
+        if let Some(problem) = limit.and_then(|limit| limit.problem(field, name)) {
+            return Some(problem);
+        }
+    }
     if let Some(oauth) = &item.oauth2 {
         if !valid_env_name(&oauth.client_id_env) || !valid_env_name(&oauth.client_secret_env) {
             return Some(format!("'{name}': oauth2.client_id_env·client_secret_env는 대문자·숫자·'_'로 된 환경 변수 이름이어야 함"));
@@ -1347,6 +1412,11 @@ async fn build_broker_with_webhooks(
     let broker = broker.with_models(models.iter().map(model_config).collect()).map_err(|_| {
         error("MODEL_CONFIG", "model 설정 검증 실패: integration은 sse stream endpoint이고 model마다 달라야 하며 name·한도·budget이 올바라야 함")
     })?;
+    let limits =
+        configs.iter().filter_map(|config| integration_egress_limits(config).map(|limits| (config.name.clone(), limits))).collect::<Vec<_>>();
+    let broker = broker
+        .with_egress_limits(limits)
+        .map_err(|_| error("INTEGRATION_CONFIG", "외부 연동 설정 검증 실패: rate_limit·principal_rate_limit 값이 올바르지 않음"))?;
     let broker = broker.with_webhooks(senders).map_err(|_| {
         error("WEBHOOK_CONFIG", "발신 webhook 설정 검증 실패: name은 외부 연동과 겹치지 않는 1~128자, 서명 secret은 16바이트 이상, timeout_ms는 1~30000, max_request_bytes는 1~1048576이어야 함")
     })?;
@@ -2712,8 +2782,10 @@ pub(crate) async fn effect_status_lookup_for(
         applied_values: lookup.applied_values.clone(),
         not_applied_statuses: lookup.not_applied_statuses.clone(),
     };
+    // One call an operator sends by hand: it does not spend the shared outbound quota of a running service.
     let broker =
         build_broker_with_webhooks(integrations, &[], &[]).await?.ok_or_else(|| error("LOOKUP_UNAVAILABLE", "integration이 설정되지 않음"))?;
+    broker.bypass_egress_limits();
     // The provider received the digest of this exact key as its Idempotency-Key header; the lookup names the same request.
     let provider_key =
         aip_execution::integrations::provider_idempotency_key(endpoint, &spike_v6_transport::relational_jobs::job_http_provider_key(run, key));
@@ -3192,6 +3264,48 @@ mod managed_config_tests {
         assert_eq!(redact_json_reason("invalid socket address syntax at line 2 column 5"), "a value is not accepted");
     }
 
+    #[tokio::test]
+    async fn outbound_rate_limits_are_validated_and_reach_the_broker_without_changing_its_fingerprint() {
+        let base = |extra: Value| -> IntegrationConfig {
+            let mut config = json!({"name":"crm","url":"http://127.0.0.1:9/hook","method":"POST","timeout_ms":1000,"max_request_bytes":1024,
+                "max_response_bytes":1024,"allow_loopback":true});
+            config.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            serde_json::from_value(config).unwrap()
+        };
+        let problem =
+            |extra: Value| validate_integrations_shape(&[base(extra)]).err().map(|value| value["message"].as_str().unwrap_or_default().to_owned());
+        assert!(problem(json!({"rate_limit":{"limit":100,"window_ms":60000,"burst":10}})).is_none());
+        assert!(problem(json!({"rate_limit":{"limit":100,"window_ms":60000,"burst":10,"burst_window_ms":500},"principal_rate_limit":{"limit":5,"window_ms":1000}})).is_none());
+        for (bad, field) in [
+            (json!({"rate_limit":{"limit":0,"window_ms":1000}}), "rate_limit.limit"),
+            (json!({"rate_limit":{"limit":1000001,"window_ms":1000}}), "rate_limit.limit"),
+            (json!({"rate_limit":{"limit":1,"window_ms":99}}), "rate_limit.window_ms"),
+            (json!({"principal_rate_limit":{"limit":1,"window_ms":86400001}}), "principal_rate_limit.window_ms"),
+            (json!({"rate_limit":{"limit":10,"window_ms":1000,"burst_window_ms":500}}), "burst_window_ms"),
+            (json!({"rate_limit":{"limit":10,"window_ms":1000,"burst":11}}), "rate_limit.burst"),
+            (json!({"rate_limit":{"limit":10,"window_ms":1000,"burst":2,"burst_window_ms":2000}}), "rate_limit.burst"),
+            (json!({"principal_rate_limit":{"limit":10,"window_ms":1000,"burst":0}}), "principal_rate_limit.burst"),
+        ] {
+            let message = problem(bad.clone()).unwrap_or_else(|| panic!("accepted {bad}"));
+            assert!(message.contains(field) && !message.contains("127.0.0.1"), "{bad}: {message}");
+        }
+        // Unknown spellings are refused when the file is read, like every other integration setting.
+        assert!(
+            serde_json::from_value::<IntegrationConfig>(json!({"name":"crm","url":"u","method":"POST","timeout_ms":1,"max_request_bytes":1,
+            "max_response_bytes":1,"rate_limit":{"limit":1,"window_ms":1000,"per":"minute"}}))
+            .is_err()
+        );
+        let plain = build_broker(&[base(json!({}))]).await.unwrap().unwrap();
+        let limited =
+            build_broker(&[base(json!({"rate_limit":{"limit":3,"window_ms":60000,"burst":1},"principal_rate_limit":{"limit":1,"window_ms":1000}}))])
+                .await
+                .unwrap()
+                .unwrap();
+        assert!(!plain.has_egress_limits());
+        assert!(limited.has_egress_limits(), "the server must then install a shared counter before it serves");
+        assert_eq!(plain.fingerprint(), limited.fingerprint());
+    }
+
     #[test]
     fn an_integration_error_names_the_setting_and_never_the_url() {
         let item = |name: &str, timeout_ms: u64| IntegrationConfig {
@@ -3205,6 +3319,8 @@ mod managed_config_tests {
             allow_loopback: false,
             allow_private_networks: false,
             circuit_breaker: None,
+            rate_limit: None,
+            principal_rate_limit: None,
             oauth2: None,
             query_params: Vec::new(),
             secret_query_env: None,
@@ -3250,6 +3366,8 @@ mod managed_config_tests {
             allow_loopback: false,
             allow_private_networks: false,
             circuit_breaker: None,
+            rate_limit: None,
+            principal_rate_limit: None,
             oauth2: None,
             query_params: Vec::new(),
             secret_query_env: None,
@@ -3313,6 +3431,8 @@ mod managed_config_tests {
             allow_loopback: false,
             allow_private_networks: false,
             circuit_breaker: None,
+            rate_limit: None,
+            principal_rate_limit: None,
             oauth2: None,
             query_params: Vec::new(),
             secret_query_env: None,

@@ -1,0 +1,11 @@
+resource Member { fields { id: Id } }
+actor Member
+operation job ping {
+  input {}
+  output { status: Int; code: Text }
+  allow actor != null
+  access http.crm
+  effect managed
+  deadline 10s
+  implementation "egress.ping"
+}

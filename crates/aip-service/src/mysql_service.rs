@@ -472,7 +472,9 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
             let workers = extensions.clone().ok_or_else(|| error("CREDENTIALS_CONFIG", "credentials에는 workers 설정이 필요함"))?;
             let mail_broker = if credentials.mail.is_some() {
                 let integrations = config.workers.as_ref().map(|workers| workers.integrations.as_slice()).unwrap_or_default();
-                build_broker_with_webhooks(integrations, &[]).await?
+                let broker = build_broker_with_webhooks(integrations, &[], &[]).await?;
+                install_egress_limiter(broker.as_deref(), &driver, &config.schema).await?;
+                broker
             } else {
                 None
             };
@@ -531,7 +533,8 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     if has_jobs && let Some(extensions) = &extensions {
         let integrations = config.workers.as_ref().map(|workers| workers.integrations.as_slice()).unwrap_or_default();
         let outbound_webhooks = config.workers.as_ref().map(|workers| workers.outbound_webhooks.as_slice()).unwrap_or_default();
-        let broker = build_broker_with_webhooks(integrations, outbound_webhooks).await?;
+        let broker = build_broker_with_webhooks(integrations, outbound_webhooks, &[]).await?;
+        install_egress_limiter(broker.as_deref(), &driver, &config.schema).await?;
         let jobs = super::mysql_jobs::MysqlJobs::new(
             driver,
             fence,
@@ -597,6 +600,29 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
         result = server.wait() => { result.map_err(|_| error("SERVER_FAILED", "서버 실행 실패"))?; },
     }
     Ok(json!({"ok": true, "event": "stopped"}))
+}
+
+/// A declared outbound rate limit needs the shared `aip_egress_limits` table; without it the server refuses to start
+/// instead of sending unlimited (HTTP-11).
+pub(crate) async fn install_egress_limiter(
+    broker: Option<&aip_execution::integrations::Broker>,
+    driver: &aip_migrate::mysql_driver::MysqlDriver,
+    schema: &str,
+) -> Result<(), Value> {
+    let Some(broker) = broker.filter(|broker| broker.has_egress_limits()) else { return Ok(()) };
+    let limiter = aip_migrate::mysql_egress::MysqlEgressLimiter::new(driver.clone(), schema)
+        .map_err(|_| error("INTEGRATION_CONFIG", "외부 연동 rate_limit 저장소 설정이 올바르지 않음"))?;
+    tokio::time::timeout(DB_TIMEOUT, limiter.check_storage())
+        .await
+        .map_err(|_| error("INTEGRATION_CONFIG", "외부 연동 rate_limit 저장소 확인 시간 초과"))?
+        .map_err(|_| {
+            error(
+                "INTEGRATION_CONFIG",
+                "외부 연동 rate_limit 저장소(aip_egress_limits)가 없음: migration 계정으로 adopt-external --apply를 다시 실행해야 함",
+            )
+        })?;
+    broker.install_egress_limiter(Arc::new(limiter));
+    Ok(())
 }
 
 #[cfg(test)]

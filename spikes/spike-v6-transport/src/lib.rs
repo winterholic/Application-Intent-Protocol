@@ -18,6 +18,7 @@ pub mod client_codes;
 mod cors;
 pub mod credential_auth;
 mod durable;
+pub mod egress;
 pub mod encryption;
 mod health;
 pub mod hosting;

@@ -299,6 +299,26 @@ endpoint마다 `circuit_breaker`를 설정하면 Resilience4j·opossum과 같은
 - `open_ms`가 지나면 요청 하나만 시험으로 보낸다(half-open). 성공하면 닫고, 실패하면 다시 연다. 시험의 만료는 `open_ms`와 OAuth+API 요청 기한(`timeout_ms`의 두 배) 중 큰 값이다. 전송 전 취소·토큰 발급 실패는 해당 시험을 해제하고, 전송 후 취소는 반개방 회로를 다시 연다. 이미 이전 세대로 넘어간 시험의 결과는 새 상태를 덮지 않는다. 취소는 원격 부작용의 취소를 보장하지 않는다.
 - 상태는 서버 process마다 따로 둔다. 여러 instance가 상태를 공유하지 않는다. 설정값은 요청의 의미를 바꾸지 않으므로 implementation fingerprint에 넣지 않는다.
 
+### Outbound rate limit
+
+provider가 허용하는 호출 수를 넘기지 않도록 endpoint마다 `rate_limit`(endpoint 전체)과 `principal_rate_limit`(호출을 일으킨 principal별)을 설정할 수 있다. 둘 다 선택이고 함께 써도 된다.
+
+```json
+{"name":"crm","url":"https://crm.example/v1/tickets","method":"POST","timeout_ms":5000,
+ "max_request_bytes":65536,"max_response_bytes":65536,
+ "rate_limit":{"limit":600,"window_ms":60000,"burst":20,"burst_window_ms":1000},
+ "principal_rate_limit":{"limit":30,"window_ms":60000}}
+```
+
+- `limit`(1에서 1000000)회를 `window_ms`(100에서 86400000) 동안 보낼 수 있다. 고정 창이며 첫 호출에서 시작한다. `burst`는 더 짧은 창(`burst_window_ms`, 기본 1000)의 추가 상한이다. `limit` 이하, `window_ms` 이하여야 하며 짧은 순간에 한도를 한꺼번에 쓰는 것을 막는다.
+- `rate_limit`은 이 endpoint를 부르는 모든 호출이 한 통을 나눠 쓴다. `principal_rate_limit`은 job을 만든 principal마다 따로 센다. 메일처럼 principal이 없는 서버 호출은 `(system)` 한 통을 함께 쓴다. 한 호출의 모든 창은 한 트랜잭션에서 함께 통과하거나 함께 거절되므로, 거절된 호출은 어느 통에서도 한도를 쓰지 않는다.
+- 카운터는 데이터베이스가 가진다. PostgreSQL은 inbound 한도와 같은 `aip_rate_limits`(데이터베이스 시각과 행 잠금)를, MySQL은 `aip_egress_limits`(`adopt-external --apply`가 만든다)를 쓰므로 여러 server instance가 같은 한도를 나눈다. 서버 인스턴스가 늘어도 호출 수의 합이 한도를 넘지 않는다. 카운터 이름은 integration 이름과 principal의 단방향 digest이며 둘 다 담지 않는다.
+- 한도를 넘은 `ctx.http.call`은 요청을 보내지 않고 `WIRE.INTEGRATION_RATE_LIMITED`를 던진다. `WIRE.CIRCUIT_OPEN`처럼 확정 미전송이므로 effect journal에 같은 요청 digest를 보존한 재시도 가능 실패(`FAILED`, `retryableHttp`)로 남고 `UNKNOWN`이나 적용됨으로 표시되지 않는다. 같은 key와 입력으로 다시 보낼 수 있고, 확장은 잡아서 분기하거나 `throw ctx.retryLater(reason, {afterMs})`로 job을 미룰 수 있다. 이미 journal에 있는 같은 key의 호출은 한도와 무관하게 재생된다. 제한이 풀리는 시각은 서버 내부 판단에만 쓰이며 확장에는 전달하지 않는다.
+- 카운터를 읽지 못하면(저장소 장애, 표 없음, 5초 안에 결정하지 못함) 서버는 닫힌 채로 실패한다. 요청을 보내지 않고 `WIRE.INTEGRATION_LIMIT_UNAVAILABLE`을 던지며, 이것도 확정 미전송이다. 한도를 선언했는데 카운터를 둘 수 없는 서비스(배포 fence 없음, MySQL에서 `aip_egress_limits`가 없음)는 시작을 거절한다.
+- 열린 circuit은 한도를 쓰지 않는다(circuit을 먼저 본다). 한도 거절은 provider 실패가 아니므로 circuit의 연속 실패에 세지 않는다. 한도는 OAuth 토큰 요청보다 먼저 확인한다.
+- 대상은 이름이 붙은 HTTP integration이다. 구독자 URL로 보내는 outbound webhook은 대상이 아니다. 운영자가 `aip service jobs effects settle --lookup`으로 직접 보내는 한 번의 조회는 카운터를 보지도 쓰지도 않는다.
+- 이 설정은 요청의 의미를 바꾸지 않으므로 integration fingerprint에 넣지 않는다. 설정이 없는 기존 서비스는 동작도 fingerprint도 그대로다. 창은 고정 창이라 창 경계에서 최대 두 배까지 지나갈 수 있다. principal별 카운터는 PostgreSQL에서 10만 개 scope를 넘으면 가장 먼저 끝나는 창부터 밀려난다(inbound 한도와 같은 규칙).
+
 ### 알림과 결제 모듈
 
 메일·SMS·푸시 알림과 결제(checkout, 콜백 확인, 환불, 대사)는 `product/modules/`의 Node·Python 모듈로 제공한다. 위 named HTTP integration, effect journal, 서명 웹훅 수신, `ctx.data.read/apply`만 쓰므로 DSL·wire·fingerprint는 바뀌지 않는다. 앱이 파일을 worker 디렉터리(`lib/`)에 복사하면 재귀 digest가 고정한다. 수신자와 주문은 호출자가 주소나 금액으로 넘기지 않고 행 id로 넘기며, job 주체의 `rows read` 정책이 소유권 검사다. 응답을 잃은 호출은 `WIRE.EFFECT_UNKNOWN`으로 끝나고 운영자가 `jobs effects settle`로 해소한다. 사용법과 증명 범위는 [modules/README.md](modules/README.md)에 있다. 실제 SMS·푸시·결제 제공자로 증명한 것은 없다.

@@ -119,3 +119,56 @@ async fn scope_waiting_for_row_lock_renews_one_coherent_window() {
     task.abort();
     other_task.abort();
 }
+
+/// Several scopes of one call count together: a refusal in any of them rolls the others back, and two connections that
+/// race for the last slot of one scope never admit more than the limit.
+#[tokio::test]
+async fn check_all_counts_every_scope_or_none_and_serializes_racing_connections() {
+    let (db, driver) = tokio_postgres::connect(aip_test_support::test_database_url!(), tokio_postgres::NoTls).await.unwrap();
+    let task = tokio::spawn(driver);
+    let schema = format!("aip_rate_all_{}", std::process::id());
+    db.batch_execute(&format!("CREATE SCHEMA {schema}")).await.unwrap();
+    let limiter = RateLimiter::new(&schema).unwrap();
+    limiter.install(&db).await.unwrap();
+    let wide = Policy { limit: 100, window: Duration::from_secs(60) };
+    let narrow = Policy { limit: 1, window: Duration::from_secs(60) };
+    let mut one = tokio_postgres::connect(aip_test_support::test_database_url!(), tokio_postgres::NoTls).await.unwrap();
+    let one_task = tokio::spawn(one.1);
+    let scopes = [("p", "wide", wide), ("p", "narrow", narrow)];
+    assert_eq!(limiter.check_all(&mut one.0, &scopes).await.unwrap(), Decision::Allowed);
+    for _ in 0..3 {
+        assert!(matches!(limiter.check_all(&mut one.0, &scopes).await.unwrap(), Decision::Limited { retry_after_ms: 1..=60000 }));
+    }
+    let used: Vec<i64> =
+        db.query(&format!("SELECT used FROM {schema}.aip_rate_limits ORDER BY used"), &[]).await.unwrap().iter().map(|row| row.get(0)).collect();
+    assert_eq!(used, vec![1, 1], "the wide scope did not keep the three refused calls");
+    assert!(limiter.check_all(&mut one.0, &[]).await.is_err());
+    assert!(limiter.check_all(&mut one.0, &[("p", "x", wide), ("p", "x", wide)]).await.is_err(), "the same scope twice is not a policy");
+
+    let mut racers = Vec::new();
+    for _ in 0..12 {
+        let limiter = limiter.clone();
+        racers.push(tokio::spawn(async move {
+            let (mut client, driver) = tokio_postgres::connect(aip_test_support::test_database_url!(), tokio_postgres::NoTls).await.unwrap();
+            let task = tokio::spawn(driver);
+            let decision = limiter
+                .check_all(&mut client, &[("racer", "wide", Policy { limit: 5, window: Duration::from_secs(60) }), ("racer", "other", wide)])
+                .await
+                .unwrap();
+            task.abort();
+            decision
+        }));
+    }
+    let mut admitted = 0;
+    for racer in racers {
+        if racer.await.unwrap() == Decision::Allowed {
+            admitted += 1;
+        }
+    }
+    assert_eq!(admitted, 5);
+    let other: i64 = db.query_one(&format!("SELECT sum(used)::bigint FROM {schema}.aip_rate_limits WHERE used=5"), &[]).await.unwrap().get(0);
+    assert_eq!(other, 10, "both racing scopes counted exactly the five admitted calls");
+    db.batch_execute(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
+    task.abort();
+    one_task.abort();
+}

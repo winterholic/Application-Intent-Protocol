@@ -248,6 +248,9 @@ pub fn http_effect_outcome(
     match response {
         Ok(r) => Ok(serde_json::json!({"status":r.status,"body":r.body,"retryAfterSeconds":r.retry_after_seconds})),
         Err(E::CircuitOpen) => Err(Some("WIRE.CIRCUIT_OPEN")),
+        // Refused before any byte left: a certain not-sent, repeatable under the same key, never UNKNOWN.
+        Err(E::RateLimited { .. }) => Err(Some("WIRE.INTEGRATION_RATE_LIMITED")),
+        Err(E::RateLimitUnavailable) => Err(Some("WIRE.INTEGRATION_LIMIT_UNAVAILABLE")),
         Err(E::NotSent) => Err(Some("WIRE.DELIVERY_FAILED")),
         Err(E::TokenUnavailable) => Err(Some("WIRE.INTEGRATION_AUTH_FAILED")),
         Err(E::InvalidQuery | E::RequestTooLarge) => Err(Some("WIRE.BAD_VALUE")),
@@ -444,6 +447,10 @@ mod effect_receipt_tests {
         use aip_execution::integrations::Error as E;
         assert_eq!(http_effect_outcome(Err(E::NotSent), false), Err(Some("WIRE.DELIVERY_FAILED")));
         assert_eq!(http_effect_outcome(Err(E::CircuitOpen), false), Err(Some("WIRE.CIRCUIT_OPEN")));
+        for query in [false, true] {
+            assert_eq!(http_effect_outcome(Err(E::RateLimited { retry_after_ms: 5 }), query), Err(Some("WIRE.INTEGRATION_RATE_LIMITED")));
+            assert_eq!(http_effect_outcome(Err(E::RateLimitUnavailable), query), Err(Some("WIRE.INTEGRATION_LIMIT_UNAVAILABLE")));
+        }
         assert_eq!(http_effect_outcome(Err(E::TokenUnavailable), false), Err(Some("WIRE.INTEGRATION_AUTH_FAILED")));
         assert_eq!(http_effect_outcome(Err(E::RequestTooLarge), false), Err(Some("WIRE.BAD_VALUE")));
         assert_eq!(http_effect_outcome(Err(E::InvalidJsonResponse), false), Err(None));
