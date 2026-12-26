@@ -171,23 +171,22 @@ pub fn explicit_port(raw: &str) -> Result<u16, &'static str> {
 }
 
 /// Check the server's own view of a test connection (`inet_server_addr()`, `inet_server_port()`) against the
-/// validated loopback DSN, before a test terminates backends. Directly on the host the server must report a
-/// loopback address and exactly the DSN port. When the fixture is a container whose port is published to
-/// loopback (the CI service container), the server can only report its private container address and its
-/// internal listener port, so a private address is accepted and the port cannot be compared. Anything else
-/// (a unix socket, a public address) is refused. The DSN itself must still pass `validate_admin_url`.
+/// dedicated test DSN before any backend termination. A loopback DSN is necessary, not sufficient:
+/// a local proxy or published port could forward to a shared/private server. Require the actual server
+/// to report a loopback address and the same explicit high port. CI must provision a dedicated
+/// direct-loopback fixture rather than relax this check for an arbitrary private address.
 pub fn server_endpoint_is_dedicated_fixture(server_addr: Option<&str>, server_port: i32, raw: &str) -> Result<(), &'static str> {
     use std::net::IpAddr;
+    validate_admin_url(raw)?;
+    validate_database_url(raw)?;
     let addr: IpAddr = server_addr.ok_or("server did not report a TCP address")?.parse().map_err(|_| "server address is not an IP address")?;
-    let dsn_port = explicit_port(raw)?;
-    if addr.is_loopback() {
-        return if i32::from(dsn_port) == server_port { Ok(()) } else { Err("server port differs from the DSN port") };
+    if !addr.is_loopback() {
+        return Err("server address must be loopback on the dedicated fixture");
     }
-    let private = match addr {
-        IpAddr::V4(v4) => v4.is_private(),
-        IpAddr::V6(v6) => v6.is_unique_local(),
-    };
-    if private { Ok(()) } else { Err("server address is neither loopback nor a private container address") }
+    if i32::from(explicit_port(raw)?) != server_port {
+        return Err("server port differs from the DSN port");
+    }
+    Ok(())
 }
 
 /// Extract the explicitly supplied database user without consulting PGUSER.
@@ -523,10 +522,25 @@ mod endpoint_tests {
     }
 
     #[test]
-    fn published_container_reports_its_private_address() {
-        assert!(check(Some("172.17.0.2"), 5432, DSN).is_ok());
-        assert!(check(Some("10.0.0.7"), 5432, DSN).is_ok());
-        assert!(check(Some("fd00::2"), 5432, DSN).is_ok());
+    fn translated_or_private_server_endpoint_does_not_prove_fixture_ownership() {
+        assert!(check(Some("172.17.0.2"), 5432, DSN).is_err());
+        assert!(check(Some("10.0.0.7"), 5433, DSN).is_err());
+        assert!(check(Some("192.168.0.7"), 0, DSN).is_err());
+        assert!(check(Some("fd00::2"), 5433, DSN).is_err());
+        assert!(check(Some("fd00::2"), -1, DSN).is_err());
+    }
+
+    #[test]
+    fn endpoint_helper_validates_the_dsn_without_relying_on_the_caller() {
+        for unsafe_dsn in [
+            "host=10.0.0.1 port=5433 dbname=aip_test_ci user=runner",
+            "host=127.0.0.1 port=5432 dbname=aip_test_ci user=runner",
+            "host=127.0.0.1 port=5433 dbname=postgres user=runner",
+            "host=127.0.0.1 port=5433 dbname=aip_test_ci",
+        ] {
+            let port = super::explicit_port(unsafe_dsn).unwrap();
+            assert!(check(Some("127.0.0.1"), i32::from(port), unsafe_dsn).is_err());
+        }
     }
 
     #[test]
