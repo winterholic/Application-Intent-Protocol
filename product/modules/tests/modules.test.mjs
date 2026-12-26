@@ -146,3 +146,36 @@ test("payment refund runs the app's authorization transition before the provider
   assert.equal(calls[0].key, "pay-refund-7");
   assert.deepEqual(calls[0].input, { session: "cs_1", amount: 5000, currency: "USD", reference: "7" });
 });
+
+test("refund provider refusals never mark the order refunded", async () => {
+  for (const reply of [{ status: 422, body: {} }, { status: 503, body: {} }, { status: 200, body: { state: "failed" } }]) {
+    // Recording helpers keep their arrays outside the returned context.
+    const applied = [], calls = [];
+    const recorded = ctx({ rows: [order({ state: "PAID" })], reply, applied, calls });
+    assert.equal(await refusal(payments.refund({ order: 7 }, recorded)), "PAYMENT_PROVIDER_REJECTED");
+    assert.deepEqual(applied.map(a => a[1]), ["requestRefund"]);
+    assert.equal(calls.length, 1);
+  }
+});
+
+test("refund lost provider reply is propagated without marking completion or sending again", async () => {
+  const lost = new Error("synthetic refund transport result unavailable");
+  const applied = [], calls = [];
+  const recorded = ctx({ rows: [order({ state: "REFUND_PENDING" })], applied, calls, reply: () => { throw lost; } });
+  await assert.rejects(payments.refund({ order: 7 }, recorded), error => error === lost);
+  assert.deepEqual(applied, []);
+  assert.equal(calls.length, 1);
+});
+
+test("refund pending is not completion; an already completed refund calls nothing", async () => {
+  const applied = [], calls = [];
+  const pending = ctx({ rows: [order({ state: "REFUND_PENDING" })], reply: { status: 200, body: { state: "pending" } }, applied, calls });
+  assert.deepEqual(await payments.refund({ order: 7 }, pending), { state: "REFUND_PENDING", already: false, refund: "pending" });
+  assert.deepEqual(applied, []);
+  assert.equal(calls.length, 1);
+  const completedCalls = [];
+  const completed = ctx({ rows: [order({ state: "REFUNDED" })], applied, calls: completedCalls });
+  assert.deepEqual(await payments.refund({ order: 7 }, completed), { state: "REFUNDED", already: true, refund: "refunded" });
+  assert.deepEqual(applied, []);
+  assert.deepEqual(completedCalls, []);
+});
