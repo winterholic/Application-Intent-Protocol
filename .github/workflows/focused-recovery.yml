@@ -171,6 +171,7 @@ jobs:
       - name: Generated TS and Python contract regressions
         if: success() || failure()
         run: >-
+          npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund &&
           cargo test --manifest-path spikes/spike-v5-sdk/Cargo.toml --locked --target-dir target
           --test relation_query_codegen --test grouped_report_codegen --test window_codegen --test upsert_codegen --test general_update --no-fail-fast
       - name: SDK and harness regression evidence
