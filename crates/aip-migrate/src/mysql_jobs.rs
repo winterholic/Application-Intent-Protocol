@@ -237,14 +237,20 @@ impl MysqlJobStore {
     /// Take the next runnable job under a lease, or `None`. Runs in its own READ COMMITTED transaction: the candidate is picked
     /// with `FOR UPDATE SKIP LOCKED`, so concurrent workers never pick the same run, and the update and the re-read commit together.
     pub async fn claim(&self, conn: &mut Conn, worker: &str) -> Result<Option<Lease>, Error> {
-        if worker.is_empty() || worker.len() > 256 {
+        self.claim_with_priorities(conn, worker, &[]).await
+    }
+
+    /// Same order as the PostgreSQL store: declared priority (0 low, 1 normal, 2 high; unlisted operations are normal), then the
+    /// owner with the fewest currently leased jobs, then oldest first. See `aip_execution::Store::claim_with_priorities`.
+    pub async fn claim_with_priorities(&self, conn: &mut Conn, worker: &str, priorities: &[(String, i32)]) -> Result<Option<Lease>, Error> {
+        if worker.is_empty() || worker.len() > 256 || priorities.len() > 1024 || priorities.iter().any(|(_, level)| !(0..=2).contains(level)) {
             return Err(Error::InvalidRun);
         }
         // InnoDB explicitly rolls back the entire victim transaction on 1213.
         // Retry only that acknowledged abort, never a connection error or an
         // unknown COMMIT outcome. Each attempt takes a fresh transaction.
         for attempt in 0..5 {
-            match self.claim_once(conn, worker).await {
+            match self.claim_once(conn, worker, priorities).await {
                 Err(Error::Database(reason)) if reason == "mysql errno 1213" && attempt < 4 => {
                     tokio::time::sleep(std::time::Duration::from_millis(5 * (1 << attempt))).await;
                 }
@@ -254,7 +260,7 @@ impl MysqlJobStore {
         unreachable!("bounded claim loop returns on its last attempt")
     }
 
-    async fn claim_once(&self, conn: &mut Conn, worker: &str) -> Result<Option<Lease>, Error> {
+    async fn claim_once(&self, conn: &mut Conn, worker: &str, priorities: &[(String, i32)]) -> Result<Option<Lease>, Error> {
         let table = self.table();
         let mut options = TxOpts::default();
         options.with_isolation_level(mysql_async::IsolationLevel::ReadCommitted);
@@ -284,14 +290,50 @@ impl MysqlJobStore {
             .await
             .map_err(db)?;
         }
-        let candidate: Option<String> = tx
-            .query_first(format!(
-                "SELECT id FROM {table} WHERE run_deadline > UTC_TIMESTAMP(6) AND attempt < max_attempts \
-                   AND ((state = 'QUEUED' AND CAST(state AS BINARY) = 'QUEUED' AND next_run_at <= UTC_TIMESTAMP(6)) OR (state = 'RUNNING' AND CAST(state AS BINARY) = 'RUNNING' AND (lease_until <= UTC_TIMESTAMP(6) OR attempt_deadline <= UTC_TIMESTAMP(6)))) \
-                 ORDER BY next_run_at, created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED"
-            ))
+        // Order candidates without locking, then lock the first one nobody else holds. Selecting with `FOR UPDATE` over the
+        // ordered join would be one statement, but the two-step form also runs on MariaDB (no `FOR UPDATE OF`) and keeps the
+        // lock scope to the one row that is claimed. Eight tries cover the instances that race for the same head.
+        // With no declared priority the level is constant, and a bare integer in ORDER BY would be a column position.
+        let level = if priorities.is_empty() {
+            String::new()
+        } else {
+            let arms = priorities.iter().map(|_| "WHEN CAST(? AS BINARY) THEN ?").collect::<Vec<_>>().join(" ");
+            format!("CASE CAST(j.operation AS BINARY) {arms} ELSE 1 END DESC, ")
+        };
+        let params: Vec<MyValue> = priorities.iter().flat_map(|(operation, level)| [MyValue::from(operation.as_str()), MyValue::from(*level)]).collect();
+        let ordered: Vec<String> = tx
+            .exec(
+                format!(
+                    "SELECT j.id FROM {table} j LEFT JOIN ( \
+                       SELECT owner, COUNT(*) AS n FROM {table} \
+                       WHERE state IN ('RUNNING', 'CANCEL_REQUESTED') AND lease_until > UTC_TIMESTAMP(6) AND attempt_deadline > UTC_TIMESTAMP(6) GROUP BY owner \
+                     ) l ON l.owner = j.owner \
+                     WHERE j.run_deadline > UTC_TIMESTAMP(6) AND j.attempt < j.max_attempts \
+                       AND ((j.state = 'QUEUED' AND CAST(j.state AS BINARY) = 'QUEUED' AND j.next_run_at <= UTC_TIMESTAMP(6)) OR (j.state = 'RUNNING' AND CAST(j.state AS BINARY) = 'RUNNING' AND (j.lease_until <= UTC_TIMESTAMP(6) OR j.attempt_deadline <= UTC_TIMESTAMP(6)))) \
+                     ORDER BY {level}COALESCE(l.n, 0), j.next_run_at, j.created_at, j.id LIMIT 8"
+                ),
+                params,
+            )
             .await
             .map_err(db)?;
+        let mut candidate: Option<String> = None;
+        for id in ordered {
+            let locked: Option<String> = tx
+                .exec_first(
+                    format!(
+                        "SELECT id FROM {table} WHERE id = ? AND run_deadline > UTC_TIMESTAMP(6) AND attempt < max_attempts \
+                           AND ((state = 'QUEUED' AND CAST(state AS BINARY) = 'QUEUED' AND next_run_at <= UTC_TIMESTAMP(6)) OR (state = 'RUNNING' AND CAST(state AS BINARY) = 'RUNNING' AND (lease_until <= UTC_TIMESTAMP(6) OR attempt_deadline <= UTC_TIMESTAMP(6)))) \
+                         FOR UPDATE SKIP LOCKED"
+                    ),
+                    (id.as_str(),),
+                )
+                .await
+                .map_err(db)?;
+            if locked.is_some() {
+                candidate = locked;
+                break;
+            }
+        }
         let Some(id) = candidate else {
             tx.commit().await.map_err(db)?;
             return Ok(None);

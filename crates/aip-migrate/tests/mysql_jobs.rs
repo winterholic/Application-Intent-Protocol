@@ -1005,3 +1005,47 @@ async fn mysql_redrive_requires_valid_policy_and_retained_grant_object() {
     assert!(h.store.expire_payloads(&mut c).await.unwrap().contains(&job.id));
     assert!(h.store.expire_payloads(&mut c).await.unwrap().is_empty());
 }
+
+/// JOB-12: priority first, then the owner with the fewest leased jobs, then oldest. Same contract as the PostgreSQL store.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live: needs a dedicated MySQL 8.4 container (scripts/mysql-live-fixture.sh); run with -- --ignored"]
+async fn mysql_job_store_claims_by_priority_then_fair_share_then_age() {
+    let h = Harness::new().await;
+    let mut c = h.conn().await;
+    let queue = |owner: &str, operation: &str, key: &str| NewRun {
+        owner: owner.into(),
+        operation: operation.into(),
+        input: json!({"k": key}),
+        ..run(key)
+    };
+    // A backlog of one owner, queued before another owner's two jobs.
+    for n in 0..6 {
+        h.store.enqueue(&mut c, queue("flood", "plain", &format!("flood-{n}"))).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    for n in 0..2 {
+        h.store.enqueue(&mut c, queue("small", "plain", &format!("small-{n}"))).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    let mut order = vec![];
+    for _ in 0..4 {
+        let lease = h.store.claim(&mut c, "worker").await.unwrap().expect("runnable");
+        order.push((lease.owner.clone(), lease.input["k"].as_str().unwrap().to_string()));
+    }
+    let expected: Vec<(String, String)> =
+        [("flood", "flood-0"), ("small", "small-0"), ("flood", "flood-1"), ("small", "small-1")].map(|(a, b)| (a.to_string(), b.to_string())).into();
+    assert_eq!(order, expected, "slots alternate between owners while both have work");
+    // Drain, then check priority across levels with an unlisted operation as normal.
+    while h.store.claim(&mut c, "worker").await.unwrap().is_some() {}
+    for (owner, operation, key) in [("a", "batch", "a-batch"), ("a", "plain", "a-plain"), ("a", "urgent", "a-urgent-0"), ("a", "urgent", "a-urgent-1"), ("b", "urgent", "b-urgent")] {
+        h.store.enqueue(&mut c, queue(owner, operation, key)).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    let priorities = vec![("urgent".to_string(), 2), ("batch".to_string(), 0)];
+    let mut keys = vec![];
+    while let Some(lease) = h.store.claim_with_priorities(&mut c, "worker", &priorities).await.unwrap() {
+        keys.push(lease.input["k"].as_str().unwrap().to_string());
+    }
+    assert_eq!(keys, ["a-urgent-0", "b-urgent", "a-urgent-1", "a-plain", "a-batch"]);
+    assert_eq!(h.store.claim_with_priorities(&mut c, "worker", &[("x".into(), 3)]).await.unwrap_err(), Error::InvalidRun);
+}

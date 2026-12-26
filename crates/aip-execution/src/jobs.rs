@@ -123,9 +123,28 @@ impl Store {
     }
 
     pub async fn claim(&self, client: &impl GenericClient, worker: &str) -> Result<Option<Lease>, Error> {
-        if worker.is_empty() || worker.len() > 256 || worker.contains('\0') {
+        self.claim_with_priorities(client, worker, &[]).await
+    }
+
+    /// Claims the next runnable job in a fixed, documented order.
+    ///
+    /// 1. Declared priority, highest first (`priorities` maps an operation to 0 low, 1 normal, 2 high; an operation that is
+    ///    not listed is normal). Priority is strict between levels.
+    /// 2. Within a level, fair share between owners: the owner with the fewest currently leased jobs goes first, so one
+    ///    principal's backlog cannot hold every worker slot while another principal waits.
+    /// 3. Within an owner, oldest first (`next_run_at, created_at, id`).
+    ///
+    /// The counts are read in the same statement, not locked. Two instances that claim at the same instant may both pick
+    /// the same owner; fairness is a scheduling preference, never a correctness fence (the row lock and lease epoch are).
+    pub async fn claim_with_priorities(&self, client: &impl GenericClient, worker: &str, priorities: &[(String, i32)]) -> Result<Option<Lease>, Error> {
+        if worker.is_empty() || worker.len() > 256 || worker.contains('\0') || priorities.len() > 1024 {
             return Err(Error::InvalidRun);
         }
+        if priorities.iter().any(|(operation, level)| operation.contains('\0') || !(0..=2).contains(level)) {
+            return Err(Error::InvalidRun);
+        }
+        let operations: Vec<&str> = priorities.iter().map(|(operation, _)| operation.as_str()).collect();
+        let levels: Vec<i32> = priorities.iter().map(|(_, level)| *level).collect();
         let table = self.table();
         client
             .execute(
@@ -144,10 +163,16 @@ impl Store {
         let row = client
             .query_opt(
                 &format!(
-                    "WITH candidate AS ( \
-                       SELECT id FROM {table} WHERE run_deadline>clock_timestamp() AND attempt<max_attempts \
-                         AND ((state='QUEUED' AND next_run_at<=clock_timestamp()) OR (state='RUNNING' AND (lease_until<=clock_timestamp() OR attempt_deadline<=clock_timestamp()))) \
-                       ORDER BY next_run_at,created_at,id FOR UPDATE SKIP LOCKED LIMIT 1 \
+                    "WITH leased AS ( \
+                       SELECT owner,count(*)::bigint AS n FROM {table} \
+                       WHERE state IN ('RUNNING','CANCEL_REQUESTED') AND lease_until>clock_timestamp() AND attempt_deadline>clock_timestamp() GROUP BY owner \
+                     ), candidate AS ( \
+                       SELECT j.id FROM {table} j LEFT JOIN leased l ON l.owner=j.owner \
+                       WHERE j.run_deadline>clock_timestamp() AND j.attempt<j.max_attempts \
+                         AND ((j.state='QUEUED' AND j.next_run_at<=clock_timestamp()) OR (j.state='RUNNING' AND (j.lease_until<=clock_timestamp() OR j.attempt_deadline<=clock_timestamp()))) \
+                       ORDER BY COALESCE((SELECT p.level FROM unnest($3::text[],$4::int[]) AS p(operation,level) WHERE p.operation=j.operation LIMIT 1),1) DESC, \
+                         COALESCE(l.n,0),j.next_run_at,j.created_at,j.id \
+                       FOR UPDATE OF j SKIP LOCKED LIMIT 1 \
                      ) \
                      UPDATE {table} j SET state='RUNNING',attempt=j.attempt+1,lease_epoch=j.lease_epoch+1,lease_owner=$1, \
                        attempt_deadline=LEAST(j.run_deadline,clock_timestamp()+(j.timeout_ms*interval '1 millisecond')), \
@@ -156,7 +181,7 @@ impl Store {
                        AND ((j.state='QUEUED' AND j.next_run_at<=clock_timestamp()) OR (j.state='RUNNING' AND (j.lease_until<=clock_timestamp() OR j.attempt_deadline<=clock_timestamp()))) \
                      RETURNING j.id,j.lease_epoch,j.lease_owner,j.owner,j.actor_id,j.grant_data,j.operation,j.contract_digest,j.deployment_digest,j.implementation_digest,j.input,j.attempt,j.run_deadline::text,j.trace_id"
                 ),
-                &[&worker, &LEASE_MS],
+                &[&worker, &LEASE_MS, &operations, &levels],
             )
             .await?;
         row.map(Lease::from_row).transpose()
