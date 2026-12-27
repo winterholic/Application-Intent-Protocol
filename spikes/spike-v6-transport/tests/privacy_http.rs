@@ -105,9 +105,6 @@ struct Gateway {
     received: Arc<std::sync::Mutex<Vec<Value>>>,
     bad_signatures: Arc<std::sync::atomic::AtomicUsize>,
 }
-async fn gateway() -> (Gateway, u16) {
-    gateway_with(None).await
-}
 
 /// A minimal SMTP client: one message to one recipient, the way a delivery adapter hands mail to a relay. Every reply code is
 /// checked, so a relay that refuses at any step is an error and the gateway answers 502 instead of pretending it delivered.
