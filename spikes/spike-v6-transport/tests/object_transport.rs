@@ -391,3 +391,92 @@ async fn actual_http_object_routes_stream_large_bytes_and_enforce_owner_contract
     std::fs::remove_dir_all(root).unwrap();
     std::fs::remove_dir_all(assets).unwrap();
 }
+
+// FINAL-05: a download that is already streaming re-asks the principal check about once a second, so a principal revoked mid-transfer
+// stops receiving bytes. The client reads slowly so the server is still writing when the revocation lands.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_download_in_flight_stops_when_its_principal_is_revoked() {
+    let _schema_lock = SCHEMA_LOCK.lock().await;
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let schema = format!("aip_object_revoke_{}_{}", std::process::id(), nonce);
+    sqlgen::try_set_schema(&schema).unwrap();
+    let _cleanup = SchemaCleanup(schema.clone());
+    let facts = load_str(include_str!("fixtures/jobs.aip"), Form::A).unwrap().execution;
+    aip_migrate::init_with_wire(aip_test_support::test_database_url!(), &schema, &facts, "safe").await.unwrap();
+    let db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+    db.batch_execute(&format!(
+        "INSERT INTO {schema}.aip_actors VALUES (1); INSERT INTO {schema}.aip_principals(issuer,subject,actor_id) VALUES ('test','owner',1)"
+    ))
+    .await
+    .unwrap();
+    let issued_at: i64 = db.query_one("SELECT floor(extract(epoch from clock_timestamp()))::bigint", &[]).await.unwrap().get(0);
+    let fingerprint = spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, IdWire::SafeNumber);
+    let root = std::env::temp_dir().join(format!("aip-object-revoke-{}-{nonce}", std::process::id()));
+    let size = 64 * 1024 * 1024;
+    let store = LocalStore::new(LocalConfig::new(&root).with_max_bytes(size as u64 + 1024).with_owner_quota(4 * size as u64, 4)).unwrap();
+    let infrastructure = Infrastructure { objects: Some(ObjectStorage::Local(Arc::new(store))), ..Infrastructure::default() };
+    let server = listen_with_infrastructure(
+        facts.clone(),
+        IdWire::SafeNumber,
+        "127.0.0.1:0".parse().unwrap(),
+        aip_test_support::test_database_url!().into(),
+        None,
+        ServerOptions::default(),
+        false,
+        Arc::new(Auth { schema: schema.clone(), iat: issued_at }),
+        Some(DeploymentFence::new(schema.clone(), digest(&facts)).unwrap()),
+        None,
+        false,
+        infrastructure,
+    )
+    .await
+    .unwrap();
+    let uploaded = raw_request(server.address, "POST", "/objects/put", "owner", Some(&fingerprint), size, &vec![0x5a; size]).await;
+    assert_eq!(response_parts(&uploaded).0, 201, "{}", String::from_utf8_lossy(&uploaded[..uploaded.len().min(400)]));
+    let object_id = json_body(&uploaded)["id"].as_str().unwrap().to_owned();
+
+    // Reads the whole body of one download, pausing after the first bytes; `revoke` runs during the pause.
+    let download = |token: &'static str, revoke: bool| {
+        let (address, fingerprint, object_id, schema) = (server.address, fingerprint.clone(), object_id.clone(), schema.clone());
+        async move {
+            let mut socket = TcpStream::connect(address).await.unwrap();
+            let request = format!(
+                "GET /objects/{object_id} HTTP/1.1\r\nhost: {address}\r\nauthorization: Bearer {token}\r\nx-aip-contract: {fingerprint}\r\nconnection: close\r\n\r\n"
+            );
+            socket.write_all(request.as_bytes()).await.unwrap();
+            let mut received = vec![0u8; 64 * 1024];
+            let mut total = socket.read(&mut received).await.unwrap();
+            if revoke {
+                tokio::time::sleep(Duration::from_millis(1600)).await;
+                let db = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+                db.batch_execute(&format!("UPDATE {schema}.aip_principals SET enabled = false WHERE subject = '{token}'")).await.unwrap();
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            let mut ended_cleanly = false;
+            let mut tail = Vec::new();
+            loop {
+                match tokio::time::timeout(Duration::from_secs(20), socket.read(&mut received)).await {
+                    Ok(Ok(0)) | Ok(Err(_)) => break,
+                    Ok(Ok(n)) => {
+                        total += n;
+                        tail.extend_from_slice(&received[..n]);
+                        if tail.len() > 16 {
+                            tail.drain(..tail.len() - 16);
+                        }
+                        ended_cleanly = tail.ends_with(b"0\r\n\r\n");
+                    }
+                    Err(_) => panic!("the download neither finished nor stopped"),
+                }
+            }
+            (total, ended_cleanly)
+        }
+    };
+    // Control: a principal that stays valid receives the whole object with the terminating chunk, under the same slow reading.
+    let (steady_total, steady_clean) = download("owner", false).await;
+    assert!(steady_clean && steady_total >= size, "control download was cut short: {steady_total} of {size}");
+
+    let (revoked_total, revoked_clean) = download("owner", true).await;
+    assert!(!revoked_clean && revoked_total < size, "a revoked principal still received the whole object: {revoked_total} of {size}");
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_dir_all(root);
+}
