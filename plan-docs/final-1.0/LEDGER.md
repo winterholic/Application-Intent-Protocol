@@ -32,7 +32,7 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 | E 배포·마이그레이션 | FINAL-04, FINAL-08, FINAL-11 | 서브에이전트 E(완료) | `crates/aip-cli/src/main.rs`, `crates/aip-migrate/`, preflight 모듈 | IN_PROGRESS |
 | F 매트릭스·독립 검증 | FINAL-16, FINAL-17 | 서브에이전트 F(+독립 구현자) | `plan-docs/final-1.0/matrix/`, `verification/final-1.0/` | IN_PROGRESS |
 | G 확장 ABI | FINAL-13 | 서브에이전트 G(완료) | `spikes/spike-v4-worker/`, worker 런타임, `product/{EXECUTION,MANAGED-EXECUTION}.md`, ABI 문서 | IN_PROGRESS |
-| 후속 | FINAL-03 | 메인 배정 예정(트랙 A..E 통합 후) | 대형 모듈 분리, 중복 판단 제거 | TODO |
+| H 아키텍처 | FINAL-03 | 서브에이전트 H | `crates/aip-service/` 조립·설정·facts 경계 (B·C 소유 spike-v6 파일 제외) | IN_PROGRESS |
 | 통합 | FINAL-18 | 메인 | 고정 SHA RC 검증 | TODO |
 
 ## 항목 상태
@@ -41,7 +41,7 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 | --- | --- | --- | --- | --- |
 | FINAL-01 | 언어 독립 계약 정본·Fingerprint | DONE(1.0 범위) | `canonical.rs`, `catalog/diff --canonical`, `/capabilities.canonicalContractFingerprint`(선택 필드) 4f929d82·cd0a021f·68a26234. 메인 재실행: a69234b8 spike-v5-sdk `passed 124 failed 0`, 3a05b5f8 v6 `capabilities_canonical`·`wire_value_parity`·`create_time_url_http` 각 1 passed (PG17) | 결정: 1.x 동안 기존 지문 유지, 정본 교체는 protocol 2.0 후보(job `contract_digest` 멱등 키 때문) |
 | FINAL-02 | 선언·타입·Wire 호환 | DONE(1.0 범위) | 값 169개 서버·TS·Python 대조 불일치 0, 언어 호환 골든, 오류 코드 142개 고정 b5e71318·3957d6c6·cc4e7359 | 제한: TS create Time·Url `never`(SDK.md 기록, 고치면 정의 6개 지문 변경). MySQL 값 대조 미실행 |
-| FINAL-03 | 아키텍처·책임 정리 | TODO | | |
+| FINAL-03 | 아키텍처·책임 정리 | IN_PROGRESS | | |
 | FINAL-04 | 통합 배포 사전 검사 | DONE(1.0 범위) | `aip service preflight`(JSON, 기능별 선언·빌드·어댑터·설정·지원 행·해결 방향), 지원 표 하나를 serve와 공유 ed902e76, `--live` Int 범위 밖 기존 행 경고·workers 없음 기동 경고 ed0237a1. 메인 수정: 기동 경고를 listening 줄 앞으로(경합 실패 재현 후) 6109589f. 메인 재실행 6109589f: `preflight` 10 passed ×3, `service` 14 passed | `--live`는 PostgreSQL 한정, 인프라 schema 존재 확인은 안 함 |
 | FINAL-05 | 권한 불변 조건 전 경로 | IN_PROGRESS | | |
 | FINAL-06 | Graceful shutdown | IN_PROGRESS | A3 | |
