@@ -44,7 +44,7 @@ Node와 Python 확장이 서버와 맺는 계약을 실제 코드와 시험 기�
 |---|---|---|---|
 | 동기 operation | `operation read` | **없음.** ctx 호출은 `WIRE.ACCESS_NOT_DECLARED` | deadline 최대 30초 |
 | 읽기 확장 | `extension read` | `data.aggregate`, `data.read`, Mongo와 Redis 읽기. `data.apply`는 `WIRE.ACCESS_DENIED` | deadline, ctx 호출 64회 |
-| 쓰기 확장 | `extension write` | `data.apply`, `data.read`, `data.create`, Mongo와 Redis 쓰기(보상 가능) | deadline, ctx 호출 20회, 호출 전체가 한 transaction |
+| 쓰기 확장 | `extension write` | `data.apply`, `data.read`, `data.create`, Mongo와 Redis 쓰기(보상 가능) | deadline, ctx 호출 20회(기본, 서비스 설정 `limits.write_calls`로 최대 200), 호출 전체가 한 transaction |
 | durable job | `operation job` | `access`에 선언한 capability만. `data.*`, `http.call`, `files.*`, `events.publish`, `messages.publish`, `jobs.run`, `webhooks.deliver`, Mongo와 Redis | deadline 최대 1시간, attempt당 managed 호출 64회, 효과마다 journal |
 | stream | `operation stream` | `stream.emit`, `http.stream`, `model.stream`. 데이터 ctx와 임의 ctx 호출은 거부 | deadline 최대 10분 |
 
@@ -57,12 +57,13 @@ Node와 Python 확장이 서버와 맺는 계약을 실제 코드와 시험 기�
 | 등급 | Node | Python |
 |---|---|---|
 | 안정 | `abi`, `job`, `reject`, `retryLater`, `data.aggregate`, `data.apply`, `data.create`, `data.read`, `http.call`, `files.put`, `files.get`, `events.publish`, `messages.publish`, `jobs.run` | `abi`, `job`, `reject`, `retry_later`, 같은 이름의 `data.*`, `http.call`, `files.*`, `events.publish`, `messages.publish`, `jobs.run` |
-| 실험적 | `http.stream`, `model.stream`, `stream.emit`, `webhooks.deliver`, `mongo.*`, `redis.*` | 같은 기능의 snake_case |
+| 실험적 | `actor`, `http.stream`, `model.stream`, `stream.emit`, `webhooks.deliver`, `mongo.*`, `redis.*` | 같은 기능의 snake_case |
 | 내부 | `_raw` | `call`, `token` |
 
 등급을 이렇게 나눈 근거:
 
 - 안정: 두 worker가 같은 frame을 보내는지 `spikes/spike-v4-worker/tests/worker_ctx_types.rs`(`the_declared_calls_are_what_the_workers_send_and_return`)와 `python_frame_limit.py`의 `WorkerAbiParityTest`가 비교한다. 입력, 정산, 오류 계약이 7과 8절의 시험에 걸려 있고 타입 선언(`workers/ctx.d.ts`, `workers/aip_ctx.py`)이 있다.
+- 실험적 `actor`(FINAL-16): `ctx.actor`는 서버가 검증한 세션의 호출자 id를 `{id}`로 준다(Node `ctx.actor.id`, Python `ctx.actor["id"]`). 값은 읽기 결과의 `Id`와 같은 id wire 표기(decimal wire는 문자열)이고 Uuid actor는 공개 uuid다. 읽기 확장과 쓰기 확장에서만 값이 있고 호출자가 없거나(익명) job·operation·stream에서는 `null`/`None`이다. 서버가 이미 아는 값을 읽기 전용으로 알려 줄 뿐 권한을 늘리지 않는다: 모든 `ctx.data` 호출은 이 호출자의 행·필드 정책으로 실행되고 확장은 다른 actor로 행동할 수 없다. 행 정책을 우회하는 상승 권한(서비스 계정으로 읽기 등)은 인가 모델 변경이라 넣지 않았다. frame 쪽은 `invoke`의 선택 필드 `actor`(additive). 시험: `spikes/spike-v6-transport/tests/extension_actor_http.rs`(두 언어, 읽기·쓰기·operation, 정책 유지).
 - 실험적 `stream.*`, `http.stream`, `model.stream`: PostgreSQL 전용이고 [지원 범위](SUPPORT.md)에 항목이 없다. model 호출은 실제 provider로 증명하지 않았다([한계](MANAGED-EXECUTION.md#한계)).
 - 실험적 `webhooks.deliver`: durable job 전용이고 서버 설정 `outbound_webhooks`와 묶여 있다.
 - 실험적 `mongo.*`, `redis.*`: 허용 collection과 key prefix, 파생 collection 이름이 서버 설정과 구현 안의 목록에 묶여 있어 범용 약속으로 보기 이르다([관리형 Mongo·Redis](MANAGED-EXECUTION.md#서비스-설정)).
@@ -96,7 +97,7 @@ reply에는 코드만 실린다. 확장이 받는 오류의 `message`는 코드�
 - **입력**은 worker를 시작하기 전에 선언과 대조한다. 키는 정확히 선언한 것만, nullable도 생략 불가, 타입과 범위(Text 길이는 코드 포인트, Int는 JS 안전 정수)를 검사하고 어긋나면 `WIRE.BAD_VALUE`다. 시험: `tests/operations.rs`(operation), `tests/durable.rs`(job enqueue).
 - **출력**은 worker가 끝낸 뒤 선언과 대조한다. 추가 키, 빠진 키, 타입, 범위, `null`, 객체가 아닌 값은 `WIRE.OUTPUT_INVALID`다. 이때 호출자에게 확장의 값은 가지 않는다. JSON으로 쓸 수 없는 값(NaN, 무한대, 짝 없는 surrogate)은 값이 바뀌지 않고 `WIRE.EXTENSION_ERROR`다. 시험: `tests/abi_contract.rs`의 `a_job_result_must_match_its_declared_output_and_ends_at_its_deadline`(두 언어, job), `tests/operations.rs`와 `tests/write_extension_atomic.rs`.
 - **기한**은 선언한 `deadline`이 worker 시작부터 종료 확인까지의 예산이다(read 30초, stream 10분, job 1시간 이내). 넘으면 서버가 기다림을 멈추고 `WIRE.DEADLINE_EXCEEDED`로 끝내며 worker와 후손, cgroup을 정리한다. 기한 뒤에 도착한 `done`과 callback은 받지 않는다. 시험: `abi_contract.rs`(job 1초 기한), `tests/ctx_deadline.rs`, `tests/extension_lifetime.rs`(실제 후손 프로세스 정리).
-- **호출 수**: 읽기 확장 64회(`WIRE.CALL_LIMIT`), 쓰기 확장 20회(`WIRE.CALL_LIMIT`), job은 부모와 자식을 합쳐 attempt당 64회(`WIRE.COST_EXCEEDED`)다. 중첩 job 깊이는 8이다. 시험: `tests/v4_1.rs`, `abi_contract.rs`(쓰기 20회, job 64회: 호스트가 받은 호출 수가 정확히 상한), `durable.rs`(중첩 예산).
+- **호출 수**: 읽기 확장 64회(`WIRE.CALL_LIMIT`), 쓰기 확장 기본 20회(`limits.write_calls`로 최대 200, `WIRE.CALL_LIMIT`), job은 부모와 자식을 합쳐 attempt당 64회(`WIRE.COST_EXCEEDED`)다. 중첩 job 깊이는 8이다. 시험: `tests/v4_1.rs`, `abi_contract.rs`(쓰기 20회, job 64회: 호스트가 받은 호출 수가 정확히 상한), `durable.rs`(중첩 예산).
 - **frame 크기**: worker가 쓰는 한 줄은 기본 1 MiB, stderr 한 줄은 16 KiB를 넘지 못한다. 넘으면 그 worker는 폐기되고 `WIRE.WORKER_FAILED`다. 시험: `tests/frame_boundary.rs`, `python_frame_limit.py`.
 - **worker 슬롯과 자원**: 동시 worker 수, 메모리, pid, CPU는 서버 설정과 Linux cgroup이 제한하고(`resource_limits`), 넘어도 이미 커밋한 효과는 정확히 한 번 남고 프로세스와 슬롯이 새지 않는다. 시험: `tests/job_resource_faults.rs`(Linux cgroup, `exec-resources.yml`).
 

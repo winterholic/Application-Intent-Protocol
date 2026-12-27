@@ -243,12 +243,14 @@ class Redis:
         await self.ctx.call("redis", key, _flag({"command": "push_trim_expire", "value": value, "max_len": max_len, "ttl_seconds": ttl_seconds}, False, effect_key))
 
 class Ctx:
-    def __init__(self, token, job=None):
+    def __init__(self, token, job=None, actor=None):
         self.token = token
         # 이 worker가 구현한 확장 ABI major. 확장은 `ctx.abi`로 기능을 가려 쓸 수 있다.
         self.abi = ABI
         # durable job 전용: 실행 id와 몇 번째 시도인지(1부터). job이 아니면 None이다.
         self.job = job
+        # 호출자: 서버가 검증한 세션의 actor id(`{"id": ...}`), actor가 없으면 None. 읽기 전용 정보이며 권한을 늘리지 않는다(실험적).
+        self.actor = actor
         self.data = Data(self)
         self.http = Http(self)
         self.model = Model(self)
@@ -312,7 +314,7 @@ async def run_invoke(m):
             declared = module.AIP_ABI
             if type(declared) is not int or declared < 1 or declared > ABI:
                 raise AbiUnsupported()
-        out = getattr(module, fn)(m["input"], Ctx(m["token"], m.get("job")))
+        out = getattr(module, fn)(m["input"], Ctx(m["token"], m.get("job"), m.get("actor")))
         if inspect.isawaitable(out):
             out = await out
         send({"type": "done", "invoke": m["invoke"], "output": out})

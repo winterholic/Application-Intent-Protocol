@@ -105,7 +105,7 @@ function hostStream(call, op, name, opening) {
   return iterator;
 }
 
-function makeCtx(token, job) {
+function makeCtx(token, job, actor) {
   const call = (op, name, input) => request({ token, op, name, input });
   return {
     data: {
@@ -197,6 +197,8 @@ function makeCtx(token, job) {
     abi: ABI,
     // durable job 전용: 실행 id와 몇 번째 시도인지(1부터). job이 아니면 null이다.
     job: job ?? null,
+    // 호출자: 서버가 검증한 세션의 actor id(`{id}`), actor가 없으면 null. 읽기 전용 정보이며 권한을 늘리지 않는다(실험적).
+    actor: actor ?? null,
     // durable job 전용: `throw ctx.retryLater("이유")`로 같은 job을 backoff 뒤 다시 시도하게 한다.
     // `{afterMs}`를 주면 기본 backoff 대신 그 시간(서버가 1초~1시간으로 맞춘다) 뒤에 다시 시도한다.
     retryLater: (reason, options) => Object.assign(new Error(String(reason ?? "WIRE.RETRY_LATER")), { code: "WIRE.RETRY_LATER", afterMs: options?.afterMs }),
@@ -247,7 +249,7 @@ rl.on("line", async (line) => {
         abiRefusals.add(refusal);
         throw refusal;
       }
-      const out = await ext[fn](m.input, makeCtx(m.token, m.job));
+      const out = await ext[fn](m.input, makeCtx(m.token, m.job, m.actor));
       send({ type: "done", invoke: m.invoke, output: out });
     } catch (e) {
       sendError(m.invoke, e);

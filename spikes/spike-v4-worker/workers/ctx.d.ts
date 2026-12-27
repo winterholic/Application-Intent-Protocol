@@ -185,6 +185,13 @@ export interface Ctx {
   /** Durable job only: the run id and the attempt number (from 1). `null` outside a job. */
   readonly job: { readonly id: EntityId; readonly attempt: number } | null;
   /**
+   * Experimental. The caller: the id of the verified session's actor in the server's id wire (the form an `Id` has in a read result), or
+   * `null` when the call has no actor. Read-only information the server already holds. It grants nothing: every `ctx.data` call runs
+   * with this caller's own row and field policies, and an extension cannot act as someone else. Set for `extension read` and
+   * `extension write`; `null` in jobs, operations and streams.
+   */
+  readonly actor: { readonly id: EntityId } | null;
+  /**
    * `throw ctx.reject("INSUFFICIENT_STOCK", "재고가 부족합니다")`: a business refusal. The server undoes everything written and the
    * caller gets `WIRE.EXTENSION_REJECTED` with this code and text. The code is upper-case letters, digits and `_` (starts with a
    * letter, at most 48 bytes); the text is at most 200 characters without control characters. The server checks both.

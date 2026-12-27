@@ -165,6 +165,9 @@ class Ctx(Protocol):
     jobs: Jobs
     # Durable job only: {"id": ..., "attempt": n} (attempt from 1). None outside a job.
     job: Mapping[str, Any] | None
+    # Experimental: the caller, `{"id": ...}` with the id in the server's id wire (the same form as an `Id` value in a read), or None
+    # when the call has no actor. Read-only information; it grants nothing and every ctx call still runs with the caller's own policies.
+    actor: Mapping[str, Any] | None
 
     def reject(self, app_code: str, message: str | None = None) -> AipError:
         """`raise ctx.reject("INSUFFICIENT_STOCK", "재고가 부족합니다")`: a business refusal. The server undoes everything written and the

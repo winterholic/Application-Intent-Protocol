@@ -162,6 +162,8 @@ pub struct Worker {
     retired_tokens: VecDeque<String>,
     /// From `WorkerLaunchConfig::max_write_ctx_calls`: how many ctx calls a write extension call may make.
     max_write_ctx_calls: usize,
+    /// The read-only `ctx.actor` of this worker's one call (`{"id": ..}`), set by the transport from the verified session. `None`: no actor.
+    actor: Option<Value>,
 }
 
 /// ctx 토큰 하나가 허락하는 것. worker가 보낸 값이 아니라 서버가 정한다.
@@ -411,7 +413,27 @@ impl Worker {
             tokens: HashMap::new(),
             retired_tokens: VecDeque::new(),
             max_write_ctx_calls: config.max_write_ctx_calls,
+            actor: None,
         })
+    }
+
+    /// Tells the extension who called it (`ctx.actor`, experimental ABI): the id of the verified session's actor in the server's id wire.
+    /// Read-only information the server already holds. It grants nothing: every ctx call still runs with the caller's own row and
+    /// field policies, and the extension cannot choose another actor. `public_id` is the session's public actor-resource id (a Uuid
+    /// actor); without it the integer actor id is the id. No actor (a guest) leaves `ctx.actor` null.
+    pub fn set_actor(&mut self, actor_id: Option<i64>, public_id: Option<&str>, wire: IdWire) -> Result<(), Reject> {
+        let id = match (capability::resolve_actor_uuid(actor_id, public_id)?, actor_id) {
+            (Some(uuid), Some(_)) => Some(json!(uuid.to_string())),
+            (_, Some(id)) => Some(spike_v2_read::id_wire::emit_id(id, wire)?),
+            _ => None,
+        };
+        self.actor = id.map(|id| json!({ "id": id }));
+        Ok(())
+    }
+
+    /// The `actor` field of an `invoke` frame, when there is one.
+    pub(crate) fn actor_frame(&self) -> Option<Value> {
+        self.actor.clone()
     }
 
     fn remember_expired(&mut self, token: String) {
@@ -839,6 +861,9 @@ async fn invoke_contract(
         },
     );
     let mut invoke = json!({ "type": "invoke", "invoke": invoke_id, "impl": x["implementation"], "input": input, "token": token });
+    if let Some(actor) = w.actor_frame() {
+        invoke["actor"] = actor;
+    }
     if let Some(jh) = job_host.as_deref() {
         invoke["job"] = jh.job();
     }

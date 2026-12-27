@@ -245,6 +245,10 @@ pub trait WriteWorker: Send {
     fn max_ctx_calls(&self) -> usize {
         MAX_CTX_CALLS
     }
+    /// The `ctx.actor` of this call, when the transport set one.
+    fn actor_frame(&self) -> Option<Value> {
+        None
+    }
     /// A corrupt frame invalidates a real process-backed peer.
     fn discard_protocol(&mut self) {}
     fn read_line<'a>(&'a mut self) -> crate::host::HostFuture<'a, std::io::Result<Option<String>>>;
@@ -259,6 +263,10 @@ impl WriteWorker for Worker {
 
     fn max_ctx_calls(&self) -> usize {
         self.max_write_ctx_calls
+    }
+
+    fn actor_frame(&self) -> Option<Value> {
+        Worker::actor_frame(self)
     }
 
     fn discard_protocol(&mut self) {
@@ -314,7 +322,11 @@ pub async fn invoke_write_action(
         .collect();
     let invoke_id = w.next_invoke_id();
     let token = crate::grant_token('w', invoke_id);
-    w.send_before(&json!({"type":"invoke","invoke":invoke_id,"impl":x["implementation"],"input":input,"token":token}), expires).await?;
+    let mut invoke = json!({"type":"invoke","invoke":invoke_id,"impl":x["implementation"],"input":input,"token":token});
+    if let Some(actor) = w.actor_frame() {
+        invoke["actor"] = actor;
+    }
+    w.send_before(&invoke, expires).await?;
     let mut poisoned: Option<&'static str> = None;
     let mut poison: Option<Poison> = None;
     let mut calls = 0usize;
@@ -671,7 +683,11 @@ async fn run_write_in(
             classify_write_error("세션 설정", error)
         }
     })?;
-    w.send_before(&json!({ "type": "invoke", "invoke": invoke_id, "impl": x["implementation"], "input": input, "token": token }), expires).await?;
+    let mut invoke = json!({ "type": "invoke", "invoke": invoke_id, "impl": x["implementation"], "input": input, "token": token });
+    if let Some(actor) = w.actor_frame() {
+        invoke["actor"] = actor;
+    }
+    w.send_before(&invoke, expires).await?;
     // ctx 쓰기가 한 번이라도 실패하면 확장이 오류를 잡고 성공을 돌려줘도 커밋하지 않는다(트랜잭션 오염 방지).
     let mut poisoned: Option<&'static str> = None;
     let mut poison: Option<Poison> = None;

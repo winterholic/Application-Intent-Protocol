@@ -99,7 +99,7 @@ pub async fn apply_with_launch(
 ) -> Value {
     // Trusted caller-owned entry point: HTTP transport uses the authorized
     // variant below with its live principal verifier.
-    apply_with_launch_authorized(db, facts, body, caller, wire, config, launch, || async { Ok(()) }).await
+    apply_with_launch_authorized(db, facts, body, caller, wire, config, launch, None, || async { Ok(()) }).await
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -111,6 +111,7 @@ pub(crate) async fn apply_with_launch_authorized<F, Fut>(
     wire: IdWire,
     config: &ReadExtensions,
     launch: &spike_v4_worker::WorkerLaunchConfig,
+    actor_public_id: Option<&str>,
     authorize: F,
 ) -> Value
 where
@@ -237,6 +238,10 @@ where
             Ok(worker) => worker,
             Err(_) => return failure("WIRE.WORKER_FAILED"),
         };
+        if let Err(error) = worker.set_actor(caller.actor_id, actor_public_id, wire) {
+            worker.stop().await;
+            return failure(error.code);
+        }
         // lock 대기·spawn 시간을 남은 실행 budget에서 빼고 commit을 보내기 전에만 취소한다.
         let prepared = tokio::time::timeout(
             expires.saturating_duration_since(Instant::now()),

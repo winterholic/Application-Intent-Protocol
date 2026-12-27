@@ -1810,6 +1810,10 @@ async fn run_relational_write_extension(
             Ok(worker) => worker,
             Err(_) => return err("WIRE.WORKER_FAILED", "공식 worker 실행 실패"),
         };
+    if let Err(error) = worker.set_actor(caller.actor_id, session.and_then(|s| s.actor_resource_id.as_deref()), wire) {
+        worker.stop().await;
+        return err(error.code, "호출자 id를 확인할 수 없음");
+    }
     let output = tokio::time::timeout_at(
         deadline,
         spike_v4_worker::write::invoke_write_action(&mut host, &mut worker, facts, name, &request["input"], &caller, wire),
@@ -3100,6 +3104,10 @@ async fn serve_request(
                 }
             };
             let caller = Caller { actor_id: session.as_ref().map(|s| s.actor_id), now };
+            if let Err(error) = worker.set_actor(caller.actor_id, session.as_ref().and_then(|s| s.actor_resource_id.as_deref()), wire) {
+                worker.stop().await;
+                return reply(&mut w, &err(error.code, "호출자 id를 확인할 수 없음")).await;
+            }
             let mut host = spike_v4_worker::RelationalWorkerHost::with_capabilities(
                 &*backend,
                 runtime.infrastructure.mongo.clone(),
@@ -3332,6 +3340,7 @@ async fn serve_request(
                 wire,
                 runtime.extensions.as_ref().unwrap(),
                 &runtime.infrastructure.worker_launch,
+                session.as_ref().and_then(|s| s.actor_resource_id.as_deref()),
                 || async {
                     recheck_execution_principal(&runtime, Some(&keys), session.as_ref(), token.as_deref().unwrap_or(""), deadline)
                         .await
@@ -3359,6 +3368,11 @@ async fn serve_request(
                 return reply(&mut w, &err("WIRE.WORKER_FAILED", "공식 worker 실행 실패")).await;
             }
         };
+        if let Err(error) = worker.set_actor(caller.actor_id, session.as_ref().and_then(|s| s.actor_resource_id.as_deref()), wire) {
+            std::mem::drop(db);
+            worker.stop().await;
+            return reply(&mut w, &err(error.code, "호출자 id를 확인할 수 없음")).await;
+        }
         let name = body["extension"].as_str().unwrap();
         let (resource, extension) = name.split_once('.').unwrap();
         let deadline = facts["resources"][resource]["extensions"][extension]["deadlineMs"].as_u64().unwrap_or(1000);
