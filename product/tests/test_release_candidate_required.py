@@ -379,6 +379,65 @@ class ContractWiringTest(unittest.TestCase):
         self.assertIn('cargo test --manifest-path "spikes/$engine/Cargo.toml" --locked --target-dir target --no-fail-fast', verify)
 
 
+class FinalTestWiringTest(unittest.TestCase):
+    """FINAL-18: the tests the 1.0 final work added run in tools/verify.sh or in a workflow the release candidate calls."""
+    # Rust test files whose tests are `#[ignore]` run only where a workflow names them; the rest ride on the default cargo test of
+    # tools/verify.sh (workspace crates and the engine crates in its loop).
+    RUST_TESTS = {
+        "crates/aip-cli/tests": ["adapter_differential", "deployed_facts", "migration_scenarios", "preflight", "mysql_graceful_shutdown"],
+        "crates/aip-migrate/tests": ["large_backfill", "mid_ddl_interruption"],
+        "spikes/spike-v4-worker/tests": ["abi_contract", "abi_protocol"],
+        "spikes/spike-v5-sdk/tests": ["canonical_contract", "canonical_golden", "language_compat_golden", "legacy_fingerprint_golden"],
+        "spikes/spike-v6-transport/tests": ["capabilities_canonical", "create_time_url_http", "db_budget", "extension_actor_http",
+                                            "final_object_revoke", "graceful_shutdown", "read_extension_diagnostics_http",
+                                            "wire_value_parity", "write_extension_call_limit_http"],
+    }
+    SCRIPT_TESTS = ["adopt-existing-db.test.mjs", "capabilities-canonical.test.mjs", "doc-drift.test.mjs", "final-authz-declarative.test.mjs",
+                    "final-authz-lifecycle.test.mjs", "final-flow-approval-restart.test.mjs", "final-flow-external-effect.test.mjs",
+                    "final-flow-file-permission.test.mjs", "final-flow-job-events.test.mjs", "final-flow-outbox-delivery.test.mjs",
+                    "final17-t1-probes.test.mjs", "ops06-graceful-shutdown.test.mjs", "python-type-rejection.test.mjs",
+                    "wire-error-retry-parity.test.mjs", "python_sdk_read_rows_test.py"]
+
+    def required_text(self):
+        files = set(called_workflows()) | {"release-candidate.yml"}
+        return "\n".join(read(file) for file in sorted(files)), (ROOT / "tools/verify.sh").read_text()
+
+    def test_every_final_rust_test_runs_in_the_default_verify_or_is_named_by_a_required_workflow(self):
+        workflows, verify = self.required_text()
+        self.assertIn("cargo test --workspace --locked", verify)
+        for directory, stems in self.RUST_TESTS.items():
+            for stem in stems:
+                with self.subTest(test=f"{directory}/{stem}"):
+                    path = ROOT / directory / f"{stem}.rs"
+                    self.assertTrue(path.exists(), f"{path} is listed here but does not exist; update this list")
+                    if "#[ignore" in path.read_text():
+                        self.assertRegex(workflows, rf"--test {stem}\b", f"{stem} is #[ignore]d and no required workflow runs it")
+                    elif directory.startswith("spikes/"):
+                        engine = directory.split("/")[1]
+                        self.assertRegex(verify, rf"for engine in [^\n]*\b{engine}\b", f"{engine} tests are not in verify.sh's engine loop")
+
+    def test_every_final_script_test_is_named_by_verify_or_a_required_workflow(self):
+        workflows, verify = self.required_text()
+        for name in self.SCRIPT_TESTS:
+            with self.subTest(test=name):
+                self.assertTrue((ROOT / "product/tests" / name).exists(), f"{name} is listed here but does not exist; update this list")
+                stem = name.rsplit(".test.mjs", 1)[0] if name.endswith(".test.mjs") else name.rsplit(".py", 1)[0]
+                self.assertTrue(name in verify or name in workflows or stem in verify or stem in workflows,
+                                f"{name} runs in neither tools/verify.sh nor a workflow the release candidate calls")
+
+    def test_a_piped_test_command_cannot_hide_its_failure(self):
+        # `cargo test ... | grep ...` reports grep's status, which is 0 when it matches `test result: FAILED`. GitHub's default `bash -e`
+        # has no pipefail, so a step that pipes a test command needs `pipefail` (or PIPESTATUS) in the same step.
+        piped = re.compile(r"^\s*(?:[A-Z_]+=\S+\s+)*(?:cargo test|node --test|python3? (?:-\S+ )*-m unittest)\b[^\n|]*\|\s*(?:grep|tee|tail|head|cat|sed|awk)\b", re.M)
+        for file in sorted(set(called_workflows())):
+            for step in re.split(r"(?m)^      - ", read(file)):
+                step = "\n".join(line for line in step.splitlines() if not line.lstrip().startswith("#"))
+                match = piped.search(step)
+                if match:
+                    with self.subTest(file=file, step=step.splitlines()[0]):
+                        self.assertTrue("pipefail" in step or "PIPESTATUS" in step, f"{file}: `{match.group(0).strip()[:90]}` can report success for a failed test")
+
+
 class EntryPointTest(unittest.TestCase):
     """scripts/verify-head.sh records the SHA it ran on and never reports a pass for work it did not do (F-02)."""
     SCRIPT = ROOT / "scripts/verify-head.sh"

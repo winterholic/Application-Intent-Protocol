@@ -216,3 +216,42 @@ jobs:
           cargo test -p aip-service --features mysql --lib --locked
           mysql_jobs::mysql_job_stores_tests::mysql_user_oauth_links_are_per_principal_single_use_and_refreshed_once
           -- --ignored --exact --nocapture
+
+  # OPS-03 / FINAL-08: the two migration tests that are `#[ignore]` because they need a superuser fixture and a few million rows. They had
+  # no workflow before FINAL-17 found them (large_backfill: constant backfill locks and a Text to Int conversion on 2m rows;
+  # mid_ddl_interruption: the migration backend is terminated while a rewriting ALTER holds its lock, then the retry loses nothing).
+  # mid_ddl_interruption installs an event trigger, so it only accepts the database named below and the two tests run one after another.
+  migration-large:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      AIP_TEST_DATABASE_URL: host=127.0.0.1 port=55474 dbname=aip_test_ops03_midddl user=runner
+      AIP_TEST_ADMIN_URL: host=127.0.0.1 port=55474 dbname=postgres user=runner
+      AIP_BACKFILL_ROWS: '2000000'
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: runner
+          POSTGRES_DB: aip_test_ops03_midddl
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - '127.0.0.1:55474:5432'
+        options: >-
+          --health-cmd "pg_isready -U runner -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Select stable Rust
+        run: |
+          rustup update stable
+          rustup default stable
+      - name: Verify the ALTER rewrite interruption (2m rows) and the large constant backfill
+        run: |
+          set -euo pipefail
+          cargo test -p aip-migrate --test mid_ddl_interruption --locked -- --ignored --nocapture --test-threads=1
+          cargo test -p aip-migrate --test large_backfill --locked -- --ignored --nocapture --test-threads=1

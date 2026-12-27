@@ -138,6 +138,10 @@ jobs:
           rustup default stable
           rustup component add rustfmt clippy
           npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
+          # product/tests/python-type-rejection.test.mjs runs the generated Python binding through pyright strict too; without
+          # pyright on PATH its two pyright cases skip, so the version is pinned here and AIP_REQUIRE_PYRIGHT below turns a missing tool into a failure.
+          npm install --prefix "$RUNNER_TEMP/aip-pyright" --no-audit --no-fund --ignore-scripts pyright@1.1.414
+          echo "$RUNNER_TEMP/aip-pyright/node_modules/.bin" >> "$GITHUB_PATH"
           python3 --version
           python3 -m venv "$RUNNER_TEMP/aip-python-checks"
           "$RUNNER_TEMP/aip-python-checks/bin/pip" install --no-cache-dir mypy==2.4.0 jsonschema==4.26.0 setuptools wheel
@@ -250,6 +254,7 @@ jobs:
         env:
           AIP_VERIFY_FAILURE_FILE: ${{ runner.temp }}/aip-facereview-browser/verify-failure.txt
           AIP_VERIFY_CLIPPY_OUTPUT_DIR: ${{ runner.temp }}/aip-verify-clippy
+          AIP_REQUIRE_PYRIGHT: '1'
         shell: bash
         run: |
           set -Eeuo pipefail

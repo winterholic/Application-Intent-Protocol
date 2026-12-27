@@ -5,6 +5,7 @@
 //!  - a running job finishes inside the grace and the process exits 0;
 //!  - a job still running when a short grace ends is left RUNNING with its lease, its worker is gone, and a second instance takes it
 //!    over after the lease expires without repeating the journaled effect.
+//!
 //! Run with `-- --ignored --test-threads=1` against a run-owned MySQL 8.4 (`AIP_TEST_MYSQL_URL`).
 mod mysql_worker_harness;
 

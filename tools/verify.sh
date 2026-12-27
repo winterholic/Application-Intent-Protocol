@@ -228,7 +228,11 @@ node --test \
   product/tests/upgrade-drill.test.mjs \
   product/tests/google-storage-provider.test.mjs \
   spikes/spike-v6-transport/client/uuid.test.ts \
-  spikes/spike-v6-transport/client/extension-rejection.test.ts
+  spikes/spike-v6-transport/client/extension-rejection.test.ts \
+  product/tests/version-input.test.mjs \
+  product/tests/wire-error-retry-parity.test.mjs \
+  product/tests/capabilities-canonical.test.mjs \
+  product/tests/final17-t1-probes.test.mjs
 aip_verify_stage "Python SDK, release and product regression"
 python3 -W error::ResourceWarning -m unittest product.tests.google_storage_provider_test product.tests.password_auth_test product.tests.python_sdk_test product.tests.python_sdk_operation_stream_test product.tests.python_sdk_declarations_test product.tests.python_sdk_read_rows_test product.tests.public_declarations_schema_test product.tests.python_sdk_contract_test product.tests.dedicated_db_test product.tests.test_facereview_ui_browser_evidence product.tests.test_facereview_write_deployments product.tests.test_facereview_e2e_suites product.tests.test_rust_lint_gate product.tests.test_release_candidate_required
 aip_verify_stage "feature catalog document is current (DX-01)"

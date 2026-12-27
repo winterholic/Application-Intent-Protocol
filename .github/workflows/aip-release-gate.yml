@@ -69,6 +69,9 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/aip-python-checks"
           "$RUNNER_TEMP/aip-python-checks/bin/pip" install --no-cache-dir mypy==2.4.0 jsonschema==4.26.0 setuptools wheel
           echo "$RUNNER_TEMP/aip-python-checks/bin" >> "$GITHUB_PATH"
+          # The gate's full regression runs python-type-rejection.test.mjs; keep pyright installed so its strict cases cannot skip.
+          npm install --prefix "$RUNNER_TEMP/aip-pyright" --no-audit --no-fund --ignore-scripts pyright@1.1.414
+          echo "$RUNNER_TEMP/aip-pyright/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Check release PostgreSQL toolchain guard
         shell: bash
         run: node --test product/tests/release-gate-postgres-toolchain.test.mjs
@@ -100,6 +103,7 @@ jobs:
           set -Eeuo pipefail
           export PATH="$AIP_PG_BIN_DIR:$PATH"
           export AIP_VERIFY_FAILURE_FILE="$RUNNER_TEMP/aip-release-gate/verify-failure.txt"
+          export AIP_REQUIRE_PYRIGHT=1
           mkdir -p "$(dirname "$AIP_VERIFY_FAILURE_FILE")"
           source scripts/verify-safe-locator.sh
           aip_verify_stage "AIP 1.0 release package, install, upgrade and rollback gate"

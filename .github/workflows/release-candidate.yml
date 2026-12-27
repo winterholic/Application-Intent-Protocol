@@ -56,6 +56,10 @@ jobs:
     uses: ./.github/workflows/independent-consumer-rc.yml
   concurrency-contracts:
     uses: ./.github/workflows/concurrency-contracts.yml
+  # FINAL-06/07/11/15: graceful shutdown on PostgreSQL and MySQL, the request time budget, the toxiproxy partition, the platform matrix and the
+  # PostgreSQL/MySQL differential run only in this workflow.
+  ops-gaps:
+    uses: ./.github/workflows/ops-gaps.yml
 
   required:
     name: required (all workflows green on this SHA)
@@ -78,6 +82,7 @@ jobs:
       - macos-platform-tests
       - independent-consumers
       - concurrency-contracts
+      - ops-gaps
     runs-on: ubuntu-24.04
     permissions:
       contents: read
