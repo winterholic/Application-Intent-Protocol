@@ -40,8 +40,9 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 | D SDK·DX | FINAL-10, FINAL-12, FINAL-14 | 서브에이전트 D(완료) | `spikes/spike-v5-sdk/src/python.rs`, `product/python/`, TS 런타임, 템플릿·예제 | IN_PROGRESS |
 | E 배포·마이그레이션 | FINAL-04, FINAL-08, FINAL-11 | 서브에이전트 E(완료) | `crates/aip-cli/src/main.rs`, `crates/aip-migrate/`, preflight 모듈 | IN_PROGRESS |
 | F 매트릭스·독립 검증 | FINAL-16, FINAL-17 | 서브에이전트 F(완료) + 독립 구현자(진행) | `plan-docs/final-1.0/matrix/`, `verification/final-1.0/` | IN_PROGRESS |
+| I 독립 시험 결함 | FINAL-16 후속 | 서브에이전트 I | 구현자 보고 결함 11건 검증·수정(`FINAL-16-gap-fixes.md`) | IN_PROGRESS |
 | G 확장 ABI | FINAL-13 | 서브에이전트 G(완료) | `spikes/spike-v4-worker/`, worker 런타임, `product/{EXECUTION,MANAGED-EXECUTION}.md`, ABI 문서 | IN_PROGRESS |
-| H 아키텍처 | FINAL-03 | 서브에이전트 H | `crates/aip-service/` 조립·설정·facts 경계 (B·C 소유 spike-v6 파일 제외) | IN_PROGRESS |
+| H 아키텍처 | FINAL-03 | 서브에이전트 H(완료) | `crates/aip-service/` 조립·설정·facts 경계 (B·C 소유 spike-v6 파일 제외) | IN_PROGRESS |
 | 통합 | FINAL-18 | 메인 | 고정 SHA RC 검증 | TODO |
 
 ## 항목 상태
@@ -50,7 +51,7 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 | --- | --- | --- | --- | --- |
 | FINAL-01 | 언어 독립 계약 정본·Fingerprint | DONE(1.0 범위) | `canonical.rs`, `catalog/diff --canonical`, `/capabilities.canonicalContractFingerprint`(선택 필드) 4f929d82·cd0a021f·68a26234. 메인 재실행: a69234b8 spike-v5-sdk `passed 124 failed 0`, 3a05b5f8 v6 `capabilities_canonical`·`wire_value_parity`·`create_time_url_http` 각 1 passed (PG17) | 결정: 1.x 동안 기존 지문 유지, 정본 교체는 protocol 2.0 후보(job `contract_digest` 멱등 키 때문) |
 | FINAL-02 | 선언·타입·Wire 호환 | DONE(1.0 범위) | 값 169개 서버·TS·Python 대조 불일치 0, 언어 호환 골든, 오류 코드 142개 고정 b5e71318·3957d6c6·cc4e7359 | 제한: TS create Time·Url `never`(SDK.md 기록, 고치면 정의 6개 지문 변경). MySQL 값 대조 미실행 |
-| FINAL-03 | 아키텍처·책임 정리 | IN_PROGRESS | 의존 그래프·제품/PoC 구분표·책임 지도(`FINAL-03-architecture.md`). adapter 판정 11곳·MariaDB 거부 4곳을 `adapter.rs`로 812db530, 배포 facts 읽기 8곳을 digest 검증 `deployed.rs`로 9a754209(깨진 marker 오진 재현·수정), MySQL manifest scope 결함 수정 8ba9cac0, 설정 parse/validate/gate 분해 31a6d9b3, worker 설정 해석 통일 7d97e547 | 남음: preflight·server.rs 기반 시설 검증 통합, job 선언 판정 통합(트랙 H 후속). 결정: PROTOCOL_VERSION 이동은 1.0 이후 |
+| FINAL-03 | 아키텍처·책임 정리 | DONE(1.0 범위) | 의존 그래프·제품/PoC 구분표·책임 지도(`FINAL-03-architecture.md`). 통합: adapter 판정 11곳·MariaDB 거부 4곳 `adapter.rs` 812db530, 배포 facts 8곳 digest 검증 `deployed.rs` 9a754209, MySQL manifest scope 결함 8ba9cac0, 설정 parse/validate/gate 분해 31a6d9b3, worker 설정 해석 7d97e547, 서버·preflight 기반 시설 검증 하나로(복사본이 실제로 어긋나 있던 것 수정) 668faea4, job 선언 판정 7곳 하나로 4da2499d. 메인 재실행 9614f098: aip-service lib 105, preflight 10, service_flow 13, deployed_facts 1, triggers 3, configured_server 4, legacy_fingerprint_golden 1 passed | 1.0 이후: PROTOCOL_VERSION 이동, env 이름 규칙 세 벌 통합, `mysql_tenancy.rs` marker 직접 읽기. 관찰: `mysql_managed_jobs`가 다른 cargo와 겹쳐 돌 때 2회 실패(단독 12 pass), CI에서 재확인 |
 | FINAL-04 | 통합 배포 사전 검사 | DONE(1.0 범위) | `aip service preflight`(JSON, 기능별 선언·빌드·어댑터·설정·지원 행·해결 방향), 지원 표 하나를 serve와 공유 ed902e76, `--live` Int 범위 밖 기존 행 경고·workers 없음 기동 경고 ed0237a1. 메인 수정: 기동 경고를 listening 줄 앞으로(경합 실패 재현 후) 6109589f. 메인 재실행 6109589f: `preflight` 10 passed ×3, `service` 14 passed | `--live`는 PostgreSQL 한정, 인프라 schema 존재 확인은 안 함 |
 | FINAL-05 | 권한 불변 조건 전 경로 | DONE(1.0 범위) | 실행 경로 10×시나리오 4 표, 재현된 우회 없음, 빈 칸 회귀 추가 a623df6a·47039243·31a81c12·02a2721a·be42f894·e470ec63, 증거 `FINAL-05-authz-matrix.md`. Linux run 52065010763 success. 메인 재실행 0b847b96: final-authz 2파일 포함 17 pass(PG17), `encryption-served` 8 pass 1 skip(Vault). SUPPORT.md 13·12·16·암호화 행 재정합 0301a2d9 | 결정 채택: 이벤트·파일 접근은 owner·revocation generation 기준 유지(구독 ACL은 1.0 밖, 한계 명시), Socket.IO는 다음 프레임에서 거절·종료(능동 종료 없음, 문서화). MySQL 열 미실행 |
 | FINAL-06 | Graceful shutdown | DONE(1.0 범위) | 결함 재현(진행 중 요청 연결 끊김, job RUNNING 중단) 후 bounded drain f2a81b38: `/ready` 503 draining, 수락·claim 중단, grace(`limits.shutdown_grace_ms` 기본 15000) 내 완료, 초과 시 abort·lease 만료 후 인수, 장기 realtime 먼저 닫음, pool 종료. OPERATIONS.md 보장 표. CI ops-gaps 52069125883(e3bf1a35) PG·MySQL(Bubblewrap) success. 메인 재실행 319788f7: `graceful_shutdown` 5, `configured_server` 4, `extension_lifetime` 1 passed | 결정: grace 15초 유지, draining body additive 승인, lease 조기 반납·두 번째 SIGTERM은 1.0 이후. 외부 효과 exactly-once 주장 없음 |
@@ -84,3 +85,4 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 - 2026-12-27: 트랙 C 완료(메인 재검증), SUPPORT.md 재정합 0301a2d9(지원 11, 조건부 8, 제외 0).
 - 2026-12-27: 트랙 B·H 1차 완료 반영(메인 재검증). 사고: 공유 scratchpad env.sh 덮어쓰기와 git stash 공유(worktree 간)로 트랙 간 변경·DB가 잠시 섞임, 각 트랙이 전용 env로 재검증 후 push.
 - 2026-12-27: FINAL-16 set1 1단계 채점, 트랙 I(구현자 보고 결함 검증·수정) 착수.
+- 2026-12-27: 트랙 H 완료(메인 재검증 9614f098). `job_effects_cli` 실패는 superuser DSN 환경 요구로 확정(비superuser 역할로 1 passed).
