@@ -17,13 +17,10 @@ fn catalog_error(error_value: CatalogError) -> Value {
 
 /// True when the resolved adapter is MySQL. MariaDB is a different gate and is refused here.
 pub(crate) fn selected(config: &Config) -> Result<bool, Value> {
-    match resolve_database_adapter(config)?.as_str() {
-        "mysql" => Ok(true),
-        "mariadb" => Err(error(
-            "DB_ADAPTER_UNSUPPORTED",
-            "MariaDB는 서빙·채택을 아직 지원하지 않음: read compiler가 쓰는 LATERAL을 MariaDB가 제공하지 않으며 별도 호환 게이트가 필요함",
-        )),
-        _ => Ok(false),
+    match adapter::resolve(config)? {
+        Adapter::Mysql => Ok(true),
+        Adapter::Mariadb => Err(error("DB_ADAPTER_UNSUPPORTED", adapter::MARIADB_UNSUPPORTED)),
+        Adapter::Postgres => Ok(false),
     }
 }
 
@@ -35,7 +32,7 @@ fn reject_unsupported_infrastructure(config: &Config) -> Result<(), Value> {
     }
     // `privacy` is first in that table on purpose: a section on MySQL used to be dropped silently, which would leave an operator
     // believing erase and consent were running.
-    match preflight::config_gate(config, preflight::Adapter::Mysql).into_iter().next() {
+    match preflight::config_gate(config, Adapter::Mysql).into_iter().next() {
         Some(problem) => Err(problem.into_error()),
         None => Ok(()),
     }
@@ -109,7 +106,7 @@ pub(crate) async fn adopt_external(file: &Path, config: &Path, apply: Option<Str
     let c = configuration_for_runtime(config)?;
     reject_unsupported_infrastructure(&c)?;
     let facts = load(file, false)?.output.execution;
-    let mapping = external_mapping(&c)?.ok_or_else(|| error("EXTERNAL_MAPPING_REQUIRED", "external_mapping 설정이 필요함"))?;
+    let mapping = adapter::required_mapping(&c)?;
     let url = migrate_database_url(&c)?;
     match apply {
         Some(hash) => aip_migrate::mysql_adopt::adopt_external(&url, &c.schema, &facts, &mapping, c.wire.deployment_label(), &hash).await,
@@ -432,11 +429,11 @@ pub(crate) async fn principal(config: Config, command: Principal) -> Result<Valu
 pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     reject_unsupported_infrastructure(&config)?;
     let facts = load(file, false)?.output.execution;
-    if let Some(problem) = preflight::facts_gate(&facts, preflight::Adapter::Mysql).into_iter().next() {
+    if let Some(problem) = preflight::facts_gate(&facts, Adapter::Mysql).into_iter().next() {
         return Err(problem.into_error());
     }
     let warnings = preflight::startup_warnings(&config, &facts);
-    let mapping: Mapping = external_mapping(&config)?.ok_or_else(|| error("EXTERNAL_MAPPING_REQUIRED", "external_mapping 설정이 필요함"))?;
+    let mapping: Mapping = adapter::required_mapping(&config)?;
     let url = database_url(&config)?;
     let deployment = aip_migrate::mysql_adopt::deployment(&url, &config.schema, &facts, &mapping, config.wire.deployment_label()).await?;
     let driver = driver_for(&config, &url)?.with_tenant_fence(config.tenancy.is_some());

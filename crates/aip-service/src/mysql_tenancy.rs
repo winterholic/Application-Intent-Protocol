@@ -201,7 +201,7 @@ impl Membership for MysqlMembership {
 /// `aip service tenancy enable|status|disable` for a MySQL deployment. Runs with the migration role.
 pub(crate) async fn run(config: Config, command: TenancyCommand) -> Result<Value, Value> {
     let meta = config.schema.clone();
-    let mapping = external_mapping(&config)?.ok_or_else(|| error("EXTERNAL_MAPPING_REQUIRED", "external_mapping 설정이 필요함"))?;
+    let mapping = adapter::required_mapping(&config)?;
     let url = migrate_database_url(&config)?;
     let driver = super::mysql_service::driver_for(&config, &url)?;
     let work = async {

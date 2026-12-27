@@ -17,57 +17,6 @@ pub(crate) const SCHEMA: &str = "aip-preflight/1";
 /// transport and the pre-flight read the same list.
 pub(crate) use spike_v6_transport::server::RESERVED_ROUTES;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Adapter {
-    Postgres,
-    Mysql,
-    Mariadb,
-}
-
-impl Adapter {
-    pub(crate) const ALL: [Adapter; 3] = [Adapter::Postgres, Adapter::Mysql, Adapter::Mariadb];
-
-    pub(crate) fn of(name: &str) -> Self {
-        match name {
-            "mysql" => Self::Mysql,
-            "mariadb" => Self::Mariadb,
-            _ => Self::Postgres,
-        }
-    }
-
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Self::Postgres => "postgres",
-            Self::Mysql => "mysql",
-            Self::Mariadb => "mariadb",
-        }
-    }
-
-    /// The cargo feature this binary needs to serve the adapter, and whether it was built with it.
-    fn build(self) -> Option<(&'static str, bool)> {
-        match self {
-            Self::Postgres => None,
-            Self::Mysql | Self::Mariadb => Some(("mysql", cfg!(feature = "mysql"))),
-        }
-    }
-
-    /// What the adapter does in `aip service`. This is the one statement of which commands exist per adapter; the gate in
-    /// `require_built_features_mode` implements it and a test holds the two together.
-    fn commands(self) -> Value {
-        match self {
-            Self::Postgres => {
-                json!({"init":true,"migrate":true,"adopt":true,"adoptExternal":true,"introspect":true,"serve":true,"principal":true,"jobs":true})
-            }
-            Self::Mysql => {
-                json!({"init":false,"migrate":false,"adopt":false,"adoptExternal":true,"introspect":true,"serve":true,"principal":true,"jobs":true})
-            }
-            Self::Mariadb => {
-                json!({"init":false,"migrate":false,"adopt":false,"adoptExternal":false,"introspect":true,"serve":false,"principal":false,"jobs":false})
-            }
-        }
-    }
-}
-
 /// A row of SUPPORT.md (`product/SUPPORT.md`, "지원 범위 표") or a statement outside the table.
 #[derive(Clone, Copy)]
 pub(crate) struct Support {
@@ -848,7 +797,7 @@ fn adapter_matrix(facts: &Value) -> Value {
                     "commands": adapter.commands(),
                     "definitionSupported": false,
                     "servable": false,
-                    "unsupported": [{"id":"adapter.mariadb","code":"DB_ADAPTER_UNSUPPORTED","message":"MariaDB는 서빙·채택을 아직 지원하지 않음. catalog introspection만 허용된다"}],
+                    "unsupported": [{"id":"adapter.mariadb","code":"DB_ADAPTER_UNSUPPORTED","message":adapter::MARIADB_UNSUPPORTED}],
                 }),
             );
             continue;
@@ -906,10 +855,7 @@ pub(crate) async fn run(request: Request) -> Result<Value, Value> {
     let mut selected = Adapter::Postgres;
     let mut adapter_source = "default";
     if let Some(flag) = &request.adapter {
-        if !matches!(flag.as_str(), "postgres" | "mysql" | "mariadb") {
-            return Err(error("BAD_ARGUMENT", "--adapter는 postgres, mysql 또는 mariadb여야 함"));
-        }
-        selected = Adapter::of(flag);
+        selected = Adapter::parse(flag).ok_or_else(|| error("BAD_ARGUMENT", "--adapter는 postgres, mysql 또는 mariadb여야 함"))?;
         adapter_source = "flag";
     }
 
@@ -945,9 +891,8 @@ pub(crate) async fn run(request: Request) -> Result<Value, Value> {
         }
     }
     if let Some(config) = &config {
-        match resolve_database_adapter(config) {
-            Ok(name) => {
-                let resolved = Adapter::of(&name);
+        match adapter::resolve(config) {
+            Ok(resolved) => {
                 if request.adapter.is_some() && resolved != selected {
                     blocking.push(Problem::new(
                         "config",
@@ -985,7 +930,7 @@ pub(crate) async fn run(request: Request) -> Result<Value, Value> {
             "adapter",
             "adapter.mariadb",
             "DB_ADAPTER_UNSUPPORTED",
-            "MariaDB는 서빙·채택을 아직 지원하지 않음: read compiler가 쓰는 LATERAL을 MariaDB가 제공하지 않으며 별도 호환 게이트가 필요함",
+            adapter::MARIADB_UNSUPPORTED,
             "MySQL 8.4 또는 PostgreSQL을 쓴다. MariaDB는 catalog introspection만 허용된다",
         ));
     }

@@ -1,4 +1,5 @@
 //! Product assembly reuses the validated definition, authorization, SQL and SDK engines.
+mod adapter;
 mod brokers;
 mod delegation;
 mod diagnostics;
@@ -15,6 +16,7 @@ mod secrets;
 mod tenancy_cli;
 mod triggers;
 mod user_oauth_config;
+use adapter::Adapter;
 use clap::{Subcommand, ValueEnum};
 #[cfg(test)]
 use diagnostics::redact_json_reason;
@@ -1595,11 +1597,8 @@ fn configuration_with_mode(path: &Path, gate: Gate) -> Result<Config, Value> {
     if config.database_adapter_env.as_deref().is_some_and(|name| name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')) {
         return Err(error("BAD_CONFIG", "database_adapter_env는 영문자·숫자·'_'로 된 환경 변수 이름이어야 함"));
     }
-    if let Some(adapter) = &config.database_adapter {
-        let a = adapter.trim().to_ascii_lowercase();
-        if !matches!(a.as_str(), "postgres" | "mysql" | "mariadb") {
-            return Err(error("BAD_CONFIG", "database_adapter는 postgres, mysql 또는 mariadb여야 함"));
-        }
+    if config.database_adapter.as_deref().is_some_and(|adapter| Adapter::parse_setting(adapter).is_none()) {
+        return Err(error("BAD_CONFIG", "database_adapter는 postgres, mysql 또는 mariadb여야 함"));
     }
     spike_v6_transport::server::ServerOptions { allowed_origins: config.allowed_origins.clone(), ..Default::default() }.validate_product().map_err(
         |_| {
@@ -1676,7 +1675,7 @@ fn configuration_with_mode(path: &Path, gate: Gate) -> Result<Config, Value> {
         Gate::CatalogOnly => require_built_features_for_introspection(&config)?,
         Gate::Preflight => {}
         #[cfg(feature = "mysql")]
-        Gate::MysqlRuntime => require_built_features_mode(&config, Gate::MysqlRuntime)?,
+        Gate::MysqlRuntime => require_built_features_mode(&config, adapter::Surface::Runtime)?,
         Gate::Standard => require_built_features(&config)?,
     }
     Ok(config)
@@ -2829,7 +2828,7 @@ async fn run_command(command: Command) -> Result<Value, Value> {
         Command::AdoptExternal { file, config, apply } => {
             let c = configuration(&config)?;
             let facts = load(&file, false)?.output.execution;
-            let mapping = external_mapping(&c)?.ok_or_else(|| error("EXTERNAL_MAPPING_REQUIRED", "external_mapping 설정이 필요함"))?;
+            let mapping = adapter::required_mapping(&c)?;
             match apply {
                 Some(hash) => {
                     aip_migrate::external::adopt_external(&migrate_database_url(&c)?, &c.schema, &facts, &mapping, c.wire.deployment_label(), &hash)
@@ -3654,195 +3653,49 @@ async fn principal(config: Config, command: Principal) -> Result<Value, Value> {
         .map_err(|_| error("PRINCIPAL_UNSETTLED", "사용자 연결 변경 결과 불명; 상태 확인 필요"))?
 }
 
-/// Resolve the selected database adapter from config or environment variable.
-/// Validates consistency between config and environment, and ensures adapter matches database_url scheme.
-// Keyword-style PostgreSQL DSNs may contain `://` in a quoted password
-// or another value. Only a leading URI scheme can select a URL adapter.
-fn database_scheme(raw: &str) -> Result<Option<String>, Value> {
-    if raw.trim().is_empty() {
-        return Ok(None);
-    }
-    if let Some((prefix, _)) = raw.split_once("://")
-        && !prefix.contains('=')
-        && !prefix.chars().any(char::is_whitespace)
-    {
-        let scheme = prefix.to_ascii_lowercase();
-        return match scheme.as_str() {
-            "postgres" | "postgresql" | "mysql" | "mariadb" => Ok(Some(scheme)),
-            _ => Err(error("DB_CONFIG", "지원하지 않는 DB 연결 방식")),
-        };
-    }
-    // Use the same parser as the PostgreSQL connection path without
-    // connecting. Never include the DSN or the parser error in diagnostics.
-    raw.parse::<tokio_postgres::Config>().map(|_| Some("postgres".to_string())).map_err(|_| error("DB_CONFIG", "DB 연결 문자열 형식 오류"))
-}
-
-fn extract_url_scheme(env_name: &str) -> Result<Option<String>, Value> {
-    match secrets::var(env_name) {
-        Ok(raw) => database_scheme(&raw),
-        Err(std::env::VarError::NotPresent) => Ok(None),
-        Err(std::env::VarError::NotUnicode(_)) => Err(error("DB_CONFIG", "DB 연결 문자열 인코딩 오류")),
-    }
-}
-
-fn validate_adapter_and_scheme(adapter: &str, scheme: &str, env_label: &str) -> Result<(), Value> {
-    let is_pg_adapter = adapter == "postgres";
-    let is_pg_scheme = scheme == "postgres" || scheme == "postgresql";
-    let is_my_adapter = adapter == "mysql" || adapter == "mariadb";
-    let is_my_scheme = scheme == "mysql" || scheme == "mariadb";
-
-    if (is_pg_adapter && is_my_scheme) || (is_my_adapter && is_pg_scheme) {
-        return Err(error("DB_ADAPTER_MISMATCH", &format!("database_adapter '{adapter}'와 {env_label} scheme '{scheme}'가 일치하지 않음")));
-    }
-    Ok(())
-}
-
-/// Resolve the selected database adapter from config or environment variable.
-/// Validates consistency between config, environment, runtime database_url, and migrate_database_url.
-pub fn resolve_database_adapter(config: &Config) -> Result<String, Value> {
-    let env_adapter = if let Some(env_name) = &config.database_adapter_env {
-        if let Ok(val) = secrets::var(env_name) {
-            let trimmed = val.trim().to_ascii_lowercase();
-            if !trimmed.is_empty() {
-                if !matches!(trimmed.as_str(), "postgres" | "mysql" | "mariadb") {
-                    return Err(error("BAD_CONFIG", "환경변수 database_adapter는 postgres, mysql 또는 mariadb여야 함"));
-                }
-                Some(trimmed)
-            } else {
-                None
-            }
-        } else {
-            None
-        }
-    } else {
-        None
-    };
-
-    let config_adapter = if let Some(adapter) = &config.database_adapter {
-        let trimmed = adapter.trim().to_ascii_lowercase();
-        if !matches!(trimmed.as_str(), "postgres" | "mysql" | "mariadb") {
-            return Err(error("BAD_CONFIG", "database_adapter는 postgres, mysql 또는 mariadb여야 함"));
-        }
-        Some(trimmed)
-    } else {
-        None
-    };
-
-    if let (Some(env_a), Some(cfg_a)) = (&env_adapter, &config_adapter)
-        && env_a != cfg_a
-    {
-        return Err(error("BAD_CONFIG", "database_adapter 설정값과 database_adapter_env 환경변수 값이 일치하지 않음"));
-    }
-
-    let runtime_scheme = extract_url_scheme(&config.database_url_env)?;
-    let migrate_scheme = match &config.migrate_database_url_env {
-        Some(name) => extract_url_scheme(name)?,
-        None => None,
-    };
-
-    if let (Some(r_scheme), Some(m_scheme)) = (&runtime_scheme, &migrate_scheme) {
-        let r_is_my = r_scheme == "mysql" || r_scheme == "mariadb";
-        let m_is_my = m_scheme == "mysql" || m_scheme == "mariadb";
-        let r_is_pg = r_scheme == "postgres" || r_scheme == "postgresql";
-        let m_is_pg = m_scheme == "postgres" || m_scheme == "postgresql";
-        if (r_is_my && m_is_pg) || (r_is_pg && m_is_my) {
-            return Err(error(
-                "DB_ADAPTER_MISMATCH",
-                &format!("runtime DB URL scheme '{r_scheme}'와 migration DB URL scheme '{m_scheme}'가 일치하지 않음"),
-            ));
-        }
-    }
-
-    let explicit_adapter = env_adapter.or(config_adapter);
-
-    if let Some(adapter) = explicit_adapter {
-        if let Some(ref scheme) = runtime_scheme {
-            validate_adapter_and_scheme(&adapter, scheme, "database_url")?;
-        }
-        if let Some(ref scheme) = migrate_scheme {
-            validate_adapter_and_scheme(&adapter, scheme, "migrate_database_url")?;
-        }
-        Ok(adapter)
-    } else {
-        let detected = migrate_scheme.or(runtime_scheme);
-        if let Some(scheme) = detected {
-            if scheme == "mysql" || scheme == "mariadb" { Ok(scheme) } else { Ok("postgres".to_string()) }
-        } else {
-            Ok("postgres".to_string())
-        }
-    }
-}
-
-/// Rejects configuration that needs an optional package this binary was built without,
-/// or configuration attempting to use unsupported MySQL runtime connectors before connection.
+/// Rejects configuration that needs an optional package this binary was built without, or that asks the selected adapter for a
+/// command surface it does not serve (`adapter::Adapter::refusal_on`), before any connection is made.
 pub fn require_built_features(config: &Config) -> Result<(), Value> {
-    require_built_features_mode(config, Gate::Standard)
+    require_built_features_mode(config, adapter::Surface::PostgresOnly)
 }
 
 fn require_built_features_for_introspection(config: &Config) -> Result<(), Value> {
-    require_built_features_mode(config, Gate::CatalogOnly)
+    require_built_features_mode(config, adapter::Surface::Introspection)
 }
 
-fn require_built_features_mode(config: &Config, gate: Gate) -> Result<(), Value> {
+fn require_built_features_mode(config: &Config, surface: adapter::Surface) -> Result<(), Value> {
     // A section that needs a cargo feature this binary lacks (broker routes) is refused before the adapter is even resolved.
-    if let Some(problem) = preflight::build_gate(config, preflight::Adapter::Postgres).filter(|p| p.id != "adapter.mysql") {
+    if let Some(problem) = preflight::build_gate(config, Adapter::Postgres).filter(|p| p.id != "adapter.mysql") {
         return Err(problem.into_error());
     }
-    let adapter = resolve_database_adapter(config)?;
-
-    // Resolution already checked both configured connection strings.
-    let wants_mysql = adapter == "mysql" || adapter == "mariadb";
-
-    if wants_mysql && let Some(problem) = preflight::build_gate(config, preflight::Adapter::of(&adapter)) {
-        return Err(problem.into_error());
-    }
-
-    #[cfg(feature = "mysql")]
+    let adapter = adapter::resolve(config)?;
+    if adapter.is_mysql_family()
+        && let Some(problem) = preflight::build_gate(config, adapter)
     {
-        // The MySQL runtime gate lets MySQL through; MariaDB stays refused until its own compatibility gate passes.
-        if gate == Gate::MysqlRuntime && wants_mysql {
-            let mariadb = adapter == "mariadb"
-                || extract_url_scheme(&config.database_url_env)?.as_deref() == Some("mariadb")
-                || match &config.migrate_database_url_env {
-                    Some(name) => extract_url_scheme(name)?.as_deref() == Some("mariadb"),
-                    None => false,
-                };
-            if mariadb {
-                return Err(error(
-                    "DB_ADAPTER_UNSUPPORTED",
-                    "MariaDB는 서빙·채택을 아직 지원하지 않음: read compiler가 쓰는 LATERAL을 MariaDB가 제공하지 않으며 별도 호환 게이트가 필요함",
-                ));
-            }
-        } else if gate != Gate::CatalogOnly && wants_mysql {
-            return Err(error(
-                "DB_ADAPTER_UNSUPPORTED",
-                "이 명령은 PostgreSQL 전용임. MySQL feature 빌드는 introspect/adopt-external/principal/serve의 별도 경로만 제공하며 MariaDB는 catalog introspection만 허용함",
-            ));
-        }
+        return Err(problem.into_error());
     }
-
-    let _ = adapter;
-    let _ = wants_mysql;
-    let _ = gate;
-    let _ = config;
-    Ok(())
+    // The MySQL runtime gate lets MySQL through; MariaDB, also when only a connection string says so, stays refused until its own
+    // compatibility gate passes.
+    match adapter::effective(config, adapter)?.refusal_on(surface) {
+        Some(refusal) => Err(refusal),
+        None => Ok(()),
+    }
 }
 
 async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
     require_built_features(&config)?;
-    let adapter = resolve_database_adapter(&config)?;
+    let adapter = adapter::resolve(&config)?;
     // The adapter table (`preflight::SECTIONS`) is the one place that says which configuration an adapter serves; `preflight` reports the same list.
-    if let Some(problem) = preflight::config_gate(&config, preflight::Adapter::of(&adapter)).into_iter().next() {
+    if let Some(problem) = preflight::config_gate(&config, adapter).into_iter().next() {
         return Err(problem.into_error());
     }
     if let Some(privacy) = &config.privacy {
         privacy.validate().map_err(|e| error("BAD_CONFIG", &format!("privacy 설정 오류: {e}")))?;
     }
-    if adapter == "mysql" || adapter == "mariadb" {
-        return Err(error(
-            "DB_ADAPTER_UNSUPPORTED",
-            "MySQL/MariaDB adapter는 현재 catalog introspection 단계만 지원되며 HTTP 서빙 런타임은 아직 지원되지 않음",
-        ));
+    // `require_built_features` refuses a MySQL-family adapter without the feature and `mysql_service::serve` takes it with the feature,
+    // so this is only the guard of a caller that skipped both.
+    if let Some(refusal) = adapter.refusal_on(adapter::Surface::PostgresOnly) {
+        return Err(refusal);
     }
     let mut facts = load(file, false)?.output.execution;
     let boundary = encryption_boundary(&config, &facts, &database_url(&config)?)?;
@@ -4701,7 +4554,7 @@ mod managed_config_tests {
         }))
         .unwrap();
         assert!(require_built_features_for_introspection(&config).is_ok());
-        assert!(require_built_features_mode(&config, Gate::MysqlRuntime).is_ok());
+        assert!(require_built_features_mode(&config, adapter::Surface::Runtime).is_ok());
         let rejected = require_built_features(&config).unwrap_err();
         assert_eq!(rejected["code"], "DB_ADAPTER_UNSUPPORTED");
         assert!(rejected["message"].as_str().unwrap().contains("adopt-external/principal/serve"));
@@ -4753,11 +4606,11 @@ mod managed_config_tests {
             ("mysql://app:secret@127.0.0.1/db", "mysql"),
             ("mariadb://app:secret@127.0.0.1/db", "mariadb"),
         ] {
-            assert_eq!(database_scheme(raw).unwrap().as_deref(), Some(expected));
+            assert_eq!(adapter::database_scheme(raw).unwrap().as_deref(), Some(expected));
         }
-        assert_eq!(database_scheme(" ").unwrap(), None);
+        assert_eq!(adapter::database_scheme(" ").unwrap(), None);
         for raw in ["unknown-secret://host/db", "host='unterminated-secret", "not-a-dsn-secret"] {
-            let err = database_scheme(raw).unwrap_err();
+            let err = adapter::database_scheme(raw).unwrap_err();
             assert_eq!(err["code"], "DB_CONFIG");
             assert!(!err.to_string().contains("secret"));
         }
@@ -4777,7 +4630,7 @@ mod managed_config_tests {
             "database_url_env":runtime,"migrate_database_url_env":migration
         }))
         .unwrap();
-        let err = resolve_database_adapter(&config).unwrap_err();
+        let err = adapter::resolve(&config).unwrap_err();
         assert_eq!(err["code"], "DB_ADAPTER_MISMATCH");
         assert!(!err.to_string().contains("secret"));
         unsafe {
@@ -4798,7 +4651,7 @@ mod managed_config_tests {
             "database_url_env": env_var
         }))
         .unwrap();
-        let err = resolve_database_adapter(&config).unwrap_err();
+        let err = adapter::resolve(&config).unwrap_err();
         assert_eq!(err["code"], "DB_ADAPTER_MISMATCH");
         assert!(!err.to_string().contains("super_secret_pw"));
 
@@ -4811,7 +4664,7 @@ mod managed_config_tests {
             "database_url_env": env_var
         }))
         .unwrap();
-        let err = resolve_database_adapter(&config).unwrap_err();
+        let err = adapter::resolve(&config).unwrap_err();
         assert_eq!(err["code"], "DB_ADAPTER_MISMATCH");
         assert!(!err.to_string().contains("another_secret_pw"));
         unsafe { std::env::remove_var(env_var) };
@@ -4828,7 +4681,7 @@ mod managed_config_tests {
             "database_adapter_env": env_var
         }))
         .unwrap();
-        let err = resolve_database_adapter(&config).unwrap_err();
+        let err = adapter::resolve(&config).unwrap_err();
         assert_eq!(err["code"], "BAD_CONFIG");
         unsafe { std::env::remove_var(env_var) };
     }
@@ -4850,7 +4703,7 @@ mod managed_config_tests {
             "migrate_database_url_env": mig_var
         }))
         .unwrap();
-        let err = resolve_database_adapter(&config).unwrap_err();
+        let err = adapter::resolve(&config).unwrap_err();
         assert_eq!(err["code"], "DB_ADAPTER_MISMATCH");
         assert!(!err.to_string().contains("mig_secret"));
         assert!(!err.to_string().contains("rt_secret"));
@@ -4864,7 +4717,7 @@ mod managed_config_tests {
             "migrate_database_url_env": mig_var
         }))
         .unwrap();
-        let err_explicit = resolve_database_adapter(&config_explicit_pg).unwrap_err();
+        let err_explicit = adapter::resolve(&config_explicit_pg).unwrap_err();
         assert_eq!(err_explicit["code"], "DB_ADAPTER_MISMATCH");
 
         unsafe {
