@@ -18,7 +18,7 @@ const artifactNames = [
   "README.md", `sdk/${sdkTarball}`, "tools/dev-jwt.mjs", "SOURCE_SHA256SUMS",
 ];
 const manifestFiles = [
-  "Cargo.toml", "Cargo.lock",
+  "Cargo.toml", "Cargo.lock", "rust-toolchain.toml",
   "crates/aip-execution", "crates/aip-cli", "crates/aip-service", "crates/aip-auth", "crates/aip-migrate", "crates/aip-contract",
   "crates/aip-syntax", "crates/aip-sema", "crates/aip-ir", "crates/aip-pg", "crates/aip-plan", "crates/aip-runtime",
   "spikes/spike-v1-fixture", "spikes/spike-v2-read", "spikes/spike-v3-write", "spikes/spike-v4-worker",
@@ -243,7 +243,7 @@ async function verifyInputs(inputs, out, binaryName) {
 }
 
 async function collectManifestSources() {
-  const files = new Set(["Cargo.toml", "Cargo.lock", "prototype/src/schema_catalog.sql"]);
+  const files = new Set(["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "prototype/src/schema_catalog.sql"]);
   const plainFile = (name) => /\.(?:toml|lock|sql|json|md)$/u.test(name) || name === "LICENSE";
   const directories = manifestFiles.filter((name) => !plainFile(name));
   for (const entry of directories) {

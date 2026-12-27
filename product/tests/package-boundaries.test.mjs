@@ -28,7 +28,7 @@ function fixture(t, mutation = "none", realBuilder = false) {
       if (existsSync(join(repo, directory, part))) copy(join(directory, part));
     }
   }
-  for (const name of ["Cargo.toml", "Cargo.lock", "prototype/src/schema_catalog.sql", "prototype/example", "product/sdk", "product/tools", "product/release.config.json", "LICENSE"]) copy(name);
+  for (const name of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "prototype/src/schema_catalog.sql", "prototype/example", "product/sdk", "product/tools", "product/release.config.json", "LICENSE"]) copy(name);
   mkdirSync(join(root, "target/debug"), { recursive: true });
   writeFileSync(join(root, "target/debug/aip"), "fixture executable\n");
   chmodSync(join(root, "target/debug/aip"), 0o755);
@@ -143,7 +143,7 @@ for (const [mutation, culprit] of [
   });
 }
 
-for (const missing of ["Cargo.lock", "prototype/src/schema_catalog.sql", "crates/aip-cli/Cargo.toml"]) {
+for (const missing of ["Cargo.lock", "rust-toolchain.toml", "prototype/src/schema_catalog.sql", "crates/aip-cli/Cargo.toml"]) {
   test(`missing source input ${missing} fails before starting the SDK build`, (t) => {
     const root = fixture(t, "edit");
     const original = readFileSync(join(root, "product/sdk/index.ts"), "utf8");
