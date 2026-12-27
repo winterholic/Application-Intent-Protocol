@@ -12,11 +12,11 @@ AIP 1.0이 무엇을 지원하고 무엇을 조건부로, 무엇을 지원하지
 | 1.0 출시 묶음 | 포함. `bin/aip`가 이 경로다 | **포함되지 않는다.** `run`, `migrate`, `rekey`, `token`은 `--features poc-runtime` 빌드에서만 동작하고, 출시 묶음은 이 feature 없이 빌드된다 |
 | 지원 | 아래 표 | 지원하지 않는다. `aip --help` 루트에는 PoC 명령(`parse`, `check`, `ddl`, `run`, `migrate`, `token`, `gen-ts` 등)도 나열되지만 1.0 명령은 `aip service`, `explain-code`, `diagnostics`다 |
 
-Core의 자동 tenant 격리, consent 및 Core 전용 publishable/search/subscribe 선언은 제품 `.aip`의 지원 근거가 아니다. 제품에는 별도 full-text 검색 후보와 조회·이벤트 구독 경로가 존재하며, Core의 동일 이름 기능과 같은 계약으로 보지 않는다. 1.0 사용자 문서의 기능은 모두 제품 경로 기준이다.
+Core PoC의 선언형 tenant 격리·consent 선언과 Core 전용 publishable/search/subscribe 선언은 제품 `.aip`의 지원 근거가 아니다. 제품의 tenant 격리(13번)와 운영자 선언형 consent 게이트(`aip service privacy require-consent`)는 별도 기능이다. 제품에는 별도 full-text 검색 후보와 조회·이벤트 구독 경로가 존재하며, Core의 동일 이름 기능과 같은 계약으로 보지 않는다. 1.0 사용자 문서의 기능은 모두 제품 경로 기준이다.
 
 ## 지원 범위 표
 
-11월 21일 감사의 19개 후보 기능을 **지원 11, 조건부 7, 제외 1**로 판정했다. 이 판정은 126개 고도화 작업의 완료율이나 최신 main의 전체 기능 통과율이 아니다. 소스 후보와 검증 경계는 [제품 경로 검토](../plan-docs/backend-capability/product-path-review-2026-12-08.md)를 참조한다. 모든 데이터베이스 근거는 PostgreSQL 17이다.
+11월 21일 감사의 19개 후보 기능을 **지원 11, 조건부 7, 제외 1**로 판정했고, 2026-12-27 재평가([FINAL-17 매트릭스](../plan-docs/final-1.0/matrix/support-proposal.md))에서 13번(tenant)을 실행 근거와 함께 조건부로 바꿨다. 현재 **지원 11, 조건부 8, 제외 0**이다. 이 판정은 126개 고도화 작업의 완료율이나 최신 main의 전체 기능 통과율이 아니다. 소스 후보와 검증 경계는 [제품 경로 검토](../plan-docs/backend-capability/product-path-review-2026-12-08.md)를 참조한다. 모든 데이터베이스 근거는 PostgreSQL 17이다.
 
 - **지원**: 제품 경로(`aip service`와 실제 PostgreSQL, HTTP 또는 설치 SDK)에서 확인했고, 알려진 한계가 [표현력 한계](LIMITS.md)처럼 문서화돼 있다.
 - **조건부**: 지원하되 표의 조건 안에서만 그렇다. 조건 밖의 사용은 1.0이 보장하지 않는다.
@@ -24,27 +24,27 @@ Core의 자동 tenant 격리, consent 및 Core 전용 publishable/search/subscri
 
 | # | 기능 | 판정 | 조건과 한계 |
 | --- | --- | --- | --- |
-| 1 | 정의 검사(`aip service check`) | 지원 | 다섯 작성 형식(`.aip`, `.e.ts`, `.e.py`, `.h.ts`, `.h.py`). 기본 검사는 정의를 검증하고 대상 초기화는 선택하지 않는다. PostgreSQL 관리형 init 호환성은 `--for-postgres-init`으로 DB 연결 없이 검사한다. 외부 PostgreSQL 채택과 MySQL은 각 대상 경로에서 별도 확인한다. 선택적 개발 조언 `--dev-checks`는 조건부 |
+| 1 | 정의 검사(`aip service check`) | 지원 | 다섯 작성 형식(`.aip`, `.e.ts`, `.e.py`, `.h.ts`, `.h.py`). 기본 검사는 정의를 검증하고 대상 초기화는 선택하지 않는다. PostgreSQL 관리형 init 호환성은 `--for-postgres-init`으로 DB 연결 없이 검사한다. 외부 PostgreSQL 채택과 MySQL은 각 대상 경로에서 별도 확인한다. 선택적 개발 조언 `--dev-checks`는 조건부 배포 전 사전 검사 `aip service preflight`는 정의와 설정을 함께 보고 기능별 선언·빌드 포함·어댑터·필요 설정·지원 행·해결 방향을 JSON으로 낸다. `--live`는 PostgreSQL에서만 DB를 읽는다 |
 | 2 | 스키마·타입 | 지원 | Int, Text, Bool, Id/Uuid, Decimal(p,s), Time, Date, Email, Url, enum, Json. **저장 필드에 Float·Int64 없음.** 제한된 확장 I/O 및 operation output의 Float·Int64는 별도 main 후보 계약이며, 실제 Node/Python worker와 HTTP/generated SDK 회귀에서 확인했다([DATA-17/18/19 실제 SDK 회귀](https://github.com/winterholic/Application-Intent-Protocol/actions/jobs/149592303744)). 정식 지원 판정은 그대로다. |
 | 3 | resource·relation·constraint | 조건부 | 11월 21일 감사 시 관계 읽기만 제품 HTTP 시험이 있었고 FK 거부, unique, limit, invariant의 실DB 근거는 엔진 단위 시험이었다. 이후 제한된 참조 경로/FK·권한 부정 대조의 실제 PostgreSQL 및 HTTP 회귀는 [SEC-04 검증](../plan-docs/backend-capability/sec04-native-transport-acceptance-2026-12-25.md)을 참조한다. 전체 제약·어댑터의 지원 판정은 확대하지 않는다 |
 | 4 | 선언형 읽기·표준 쓰기 | 지원 | 필터 허용 목록, 정렬, cursor·offset 페이지, to-one·to-many 관계, `count`/`sum`/`min`/`max`. PostgreSQL의 `sum`은 단일 Decimal 필드를 지원한다. 결과의 scale은 원본과 같고 precision은 원본 이상이어야 한다. 2026-12-06 main에 행별 `avg`, `countDistinct`, Decimal `min`/`max`, 두 필드 계산 집계 `sumProduct` 구현을 추가했다. 12월 8일 집중 PG 회귀에서 countDistinct/sumProduct 및 별도 opt-in `report`/`reportSum`의 다중 차원 보고서가 통과했다([고정 SHA 증거](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/48010999078)). 제한된 구현 범위의 체크리스트 검토를 종결했으나 정식 지원 판정은 변경하지 않는다. 명시된 PostgreSQL 루트 read의 제한된 to-one scalar 필터·정렬과 opt-in nullable 관계 cursor, to-many 가시 자식 eq/명시적 sameChild AND는 실제 인증 HTTP 및 generated SDK 회귀 통과([DATA-08/09 실제 SDK 회귀](https://github.com/winterholic/Application-Intent-Protocol/actions/runs/48724889768/job/149779914437)). 단독 nullable 평균, 일반 to-many 정렬·중첩 또는 all/negation 관계 조건, MySQL 관계 필터·정렬, 다중 `groupKey`는 미지원; 다중 차원 report는 별도 opt-in 경로다([표현력 한계](LIMITS.md)). 2026-12-26: 선언형 window 프로젝션(`window` + `windowRows`, rank/denseRank/rowNumber/running sum/moving avg, PostgreSQL·MySQL 8)이 별도 opt-in 읽기 경로로 추가됐다. 또한 `expose upsert` 자연키 쓰기(PostgreSQL 관리형, MySQL 채택 DB)가 별도 opt-in 쓰기 경로로 추가됐다. 서버 조회 결과 캐시는 제공하지 않으며(DATA-22 결정, 모든 JSON 응답 `private, no-store`), 캐시는 SDK 클라이언트의 호출별 opt-in이다. 정식 지원 판정은 변경하지 않는다 |
 | 5 | partial update(null과 누락 구분) | 지원 | `patch`와 `expect`. 선언한 필드만 고칠 수 있다 |
 | 6 | 계약 HTTP | 지원 | `/read`, `/apply`, `/status`, `/capabilities`, 오류 코드 [`spec/wire-errors.md`](../spec/wire-errors.md). 헤더 오류 코드는 아래 "계약 헤더 오류 코드" |
-| 7 | 생성 binding(TypeScript, Python) | 지원 | `aip service gen`. Python 생성 타입은 공개 apply 입력과 helper가 중심이다 |
+| 7 | 생성 binding(TypeScript, Python) | 지원 | `aip service gen`. Python 생성 모듈은 읽기 질의(select·filter·sort)·결과·관계, 쓰기·upsert 입력과 결과, job 타입을 갖고 `mypy --strict`를 통과한다. 생성 `read_*`는 TypeScript와 같은 규칙으로 돌려받은 행을 검사한다. TypeScript create 타입은 `Time`·`Url` 필드를 `never`로 만든다(서버와 Python은 받는다, [SDK](SDK.md)) |
 | 8 | JWT·principal | 지원 | **RS256 `at+jwt` 프로필 한정.** 실제 외부 IdP 계정과의 연결은 조건부(운영자가 확인한다) |
 | 9 | row/field policy | 조건부 | `rows read`, `field … read`, 전이 `allow`. **`count`는 `rows read`를 상속하지 않는다**(`sum`·`min`·`max`는 상속; 신규 `avg`·`countDistinct`·`sumProduct`도 같은 원본 행 정책 적용 계약, 집중 PG 회귀 통과). 아래 "공개 count" |
 | 10 | server validation | 지원 | 입력 타입·범위·필터 허용 목록을 서버가 매 요청 검사한다 |
 | 11 | 트랜잭션 | 지원 | PostgreSQL. 부재(absence)에 의존하는 쓰기는 SERIALIZABLE. 서버가 소유하는 선언형 SQL 트랜잭션은 안전하게 다시 실행할 수 있는 직렬화 실패·교착을 최대 3회 재시도한다. 동기 쓰기 확장은 호출자가 같은 key로 다시 보낸다 |
-| 12 | idempotency·`COMMIT_UNKNOWN` | 지원 | **단일 DB 트랜잭션 한정.** 외부 효과(메일, 결제 호출)는 멱등이 보장되지 않는다 |
-| 13 | tenant 자동 격리 | **제외** | 제품 경로에 구현이 없다(Core PoC에만 있다). 조직 경계는 `rows read when org = actor.org`처럼 정의에 직접 쓰고 모든 정책에 반복해야 한다. 이 명시 패턴 자체는 조건부로 동작한다 |
-| 14 | fingerprint(계약 지문) | 지원 | 지문이 다르면 `WIRE.CONTRACT_MISMATCH`. 구버전 클라이언트 동시 지원은 없다 |
+| 12 | idempotency·`COMMIT_UNKNOWN` | 지원 | **DB 트랜잭션은 단일 트랜잭션 한정.** 동기 경로와 확장 코드가 직접 하는 외부 호출은 멱등을 보장하지 않는다. 관리형 job의 `ctx.http.call(name, input, key)`는 effect journal이 key마다 한 번만 보내고, 응답을 잃으면 `UNKNOWN`으로 멈춰 자동 재전송하지 않는다(운영자 `aip service jobs effects settle` 뒤에만 재시도). 5xx 응답도 그 key에 확정되므로 재시도하려면 앱이 새 key를 만든다. 정확히 한 번 전달은 보장하지 않는다 |
+| 13 | tenant 격리 | 조건부 | **운영자 opt-in, PostgreSQL 한정.** `service.json`의 `tenancy` 선언과 `aip service tenancy enable`이 PostgreSQL RLS 정책과 owner 불변 trigger를 설치하고, 호출자는 `x-aip-tenant`로 활성 tenant를 밝힌다(서버가 활성 membership을 확인, 실패는 모두 `WIRE.TENANT_FORBIDDEN`). 선언형 읽기·쓰기, durable job, 관리 파일, event stream, 메시지, 객체, RAG, privacy, 파일 mount, trigger가 같은 tenant에 묶인다. 근거: `spikes/spike-v6-transport/tests/tenancy_http.rs`(22), `tenancy_surfaces_http.rs`(17), `product/tests/final-authz-*.test.mjs`(2026-12-27 main `0b847b96`, PostgreSQL 17). 한계: 업무 `unique` 제약은 tenant 열을 포함해야 하고, tenancy를 켜기 전에 만든 job·파일은 tenant 없는 요청에서만 보인다. tenancy를 켜지 않은 배포의 조직 경계는 `rows read when org = actor.org`처럼 정의에 직접 쓴다. MySQL 경로는 [OPERATIONS](OPERATIONS.md#자동-tenant-격리sec-02)에 있으나 정식 지원 범위 밖이다. Core PoC의 선언형 tenant와는 다른 기능이다 |
+| 14 | fingerprint(계약 지문) | 지원 | 지문이 다르면 `WIRE.CONTRACT_MISMATCH`. 구버전 클라이언트 동시 지원은 없다 `/capabilities`의 `canonicalContractFingerprint`는 언어 독립 정본 지문을 알려 주는 선택 필드이며 비교 도구(`aip service catalog --canonical`, `aip service diff --canonical`)용이다. 1.x 동안 `x-aip-contract`와 생성 binding의 지문 값과 계산식은 바뀌지 않는다([FINAL-01](../plan-docs/final-1.0/evidence/FINAL-01-canonical-contract.md)) |
 | 15 | 초기화·migration | 조건부 | **PostgreSQL 한정.** 롤백은 백업 복원뿐이며 역방향 migration은 없다. 대형 테이블 무중단 변경은 범위 밖 |
-| 16 | Node/Python 확장 | 조건부 | 확장 ABI는 확정 전이다(결정 OI-X2). Linux Bubblewrap과 macOS Seatbelt 격리는 각각 전용 GitHub Actions workflow가 있다. macOS workflow는 Seatbelt profile, Node/Python 네트워크 차단, operation-only service, v6 worker lifetime/sandbox 시험을 실행한다. Run `44985825145`의 `macos-sandbox` job은 main SHA `c86d69021284d19ebf769d8f53ad41e2d2f89bb3`에서 성공했다. 2026-11-21 감사는 당시 기록대로 CI 미실행을 남겼으며, 이 run은 후보 `c781dbf7`이나 최종 Core SHA를 검증하지 않았다. PostgreSQL 쓰기 확장은 허용 목록 안에서 `ctx.data.read`, `ctx.data.apply`, `ctx.data.create`를 지원한다. 암호화 리소스의 확장 create는 제외다 |
+| 16 | Node/Python 확장 | 조건부 | 1.0이 보장하는 확장 표면은 [EXTENSION-ABI](EXTENSION-ABI.md)의 **안정** 등급(`aipAbi`/`AIP_ABI` 1, `job`, `reject`, `retryLater`, `ctx.data.*` 4개, `http.call`, `files.put/get`, `events.publish`, `messages.publish`, `jobs.run`)뿐이다. `stream`, `model`, `webhooks`, `mongo`, `redis`는 실험적, `_raw`·`call`·`token`은 내부다. 다음 ABI가 나와도 ABI 1은 두 번의 minor 릴리스와 6개월 중 긴 기간 동안 받는다. 서버는 모르는 worker frame을 받으면 worker를 폐기하고 `WIRE.WORKER_FAILED`로 끝낸다(조용히 건너뛰지 않는다). Linux Bubblewrap과 macOS Seatbelt 격리는 각각 전용 GitHub Actions workflow가 있다. macOS workflow는 Seatbelt profile, Node/Python 네트워크 차단, operation-only service, v6 worker lifetime/sandbox 시험을 실행한다. Run `44985825145`의 `macos-sandbox` job은 main SHA `c86d69021284d19ebf769d8f53ad41e2d2f89bb3`에서 성공했다. 2026-11-21 감사는 당시 기록대로 CI 미실행을 남겼으며, 이 run은 후보 `c781dbf7`이나 최종 Core SHA를 검증하지 않았다. PostgreSQL 쓰기 확장은 허용 목록 안에서 `ctx.data.read`, `ctx.data.apply`, `ctx.data.create`를 지원한다. 암호화 리소스의 확장 create는 제외다 |
 | 17 | durable job | 조건부 | **정식 지원 판정은 PostgreSQL job store만.** MySQL 8.4 feature 빌드에는 별도 job store 및 관리형 실행 경로(workflow 그래프·`/jobs/signal`·공정 claim 포함)가 있으나 기본 출시 묶음과 정식 지원 범위에는 없다 |
 | 18 | 진단·관측 | 조건부 | OTLP, 감사 기록, trace는 엔진 시험까지 확인했다. 대시보드와 SLO는 제공하지 않는다 |
 | 19 | 설치 SDK·패키지 | 조건부 | 버전은 Cargo workspace 한 곳에서 파생해 CLI·TypeScript SDK·Python SDK가 같다(`1.0.0`). 이름은 `product/release.config.json`을 따른다. Windows는 지원하지 않는다([플랫폼](INSTALL.md#지원-플랫폼과-최소-요구)) |
 
-요약: 지원은 1, 2, 4, 5, 6, 7, 8, 10, 11, 12, 14. 조건부는 3, 9, 15, 16, 17, 18, 19. 제외는 13이다.
+요약: 지원은 1, 2, 4, 5, 6, 7, 8, 10, 11, 12, 14. 조건부는 3, 9, 13, 15, 16, 17, 18, 19. 제외는 없다.
 
 ## PostgreSQL 17 한정
 
@@ -53,7 +53,7 @@ Core의 자동 tenant 격리, consent 및 Core 전용 publishable/search/subscri
 - MySQL과 MariaDB는 1.0 지원 범위 밖이다. 출시 묶음(`bin/aip`)은 `--features mysql` 없이 빌드된다. MySQL 연결 문자열이나 어댑터 설정으로 기동하면 `aip service init`과 `serve`가 `DB_ADAPTER_FEATURE_DISABLED`로 거부한다(`MySQL/MariaDB adapter를 사용하려면 mysql feature로 빌드해야 함`). 이 문구는 소스 빌드 안내이며 출시 묶음에서 해결할 수 없다. MariaDB는 제한된 catalog/fence 및 job/auth store 별도 시험이 있고 전체 serve/adopt와 제품 업무 읽기·쓰기는 거부된다. MySQL 8.4 feature의 제한된 실DB 경로와 MariaDB store 시험은 [adapter 범위표](../plan-docs/porting/MYSQL-ADAPTER-CONTRACT.md)에서 따로 확인한다.
 - 외부 broker(Kafka, RabbitMQ)는 `external-brokers` feature가 필요해 출시 묶음에 없다.
 - 객체 저장소(S3·GCS)와 quota는 MinIO에서만 확인했다. 1.0이 보장하는 기능으로 쓰지 않는다.
-- 암호화 필드의 선언·sealer/opener·인벤토리 및 rekey 엔진 후보가 존재하지만 제품 활성화와 운영 rekey gate는 닫혀 있다. 엔진 테스트 성공을 실제 제품 활성화로 합산하지 않는다.
+- 저장 필드 암호화는 **PostgreSQL 관리형 경로에서 조건부로** 동작한다: `aip service init/migrate/serve/rekey`, blind index 동등 검색과 unique, 데이터 키 승격, KEK rewrap, 키 출처와 함께 재시작, 키 없이 `pg_dump`/`pg_restore`. 근거: `product/tests/encryption-served.test.mjs`(2026-12-27 main `0b847b96`, PostgreSQL 17, 8 pass, Vault 키 출처 1건은 Vault가 있는 CI에서만 실행). 제외: MySQL 서빙(시작 거절), owner scope, 클라우드 KMS, 암호화 resource에 대한 durable job과 worker 쓰기 확장의 평문 쓰기(거절). 운영 절차는 [OPERATIONS](OPERATIONS.md)의 SEC-09 절이다.
 - FaceReview, FlaskBB, Infisical 전체 포팅의 동등성은 1.0 조건이 아니다. 일부 시나리오만 CI 근거가 있다.
 
 ## 공개 count
