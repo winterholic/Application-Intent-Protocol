@@ -11,7 +11,7 @@ Track L, 2026-12-27. 이 문서는 메인이 고정 SHA에서 RC를 판정하기
 
 ## 2. RC 필수 workflow와 job
 
-`release-candidate.yml`은 `workflow_dispatch` 또는 `release/**` push, `v*` tag push에서 아래 workflow를 같은 SHA로 호출하고, `required` job이 `scripts/release-candidate-required.py`로 (a) 호출한 workflow의 `needs` 결과가 모두 `success`, (b) 이 run의 모든 job이 같은 SHA에서 `completed/success`(예외: `worker-jobs-linux / crypto-compile-repair`만 skip 허용)임을 확인한다. 발행 단계는 없고 `product/tests/test_release_candidate_required.py`가 이를 고정한다.
+`release-candidate.yml`은 (작성 시점에는 `workflow_dispatch`, `release/**` push, `v*` tag push였고 결정 반영 이후 `workflow_dispatch`뿐이다) 아래 workflow를 같은 SHA로 호출하고, `required` job이 `scripts/release-candidate-required.py`로 (a) 호출한 workflow의 `needs` 결과가 모두 `success`, (b) 이 run의 모든 job이 같은 SHA에서 `completed/success`(예외: `worker-jobs-linux / crypto-compile-repair`만 skip 허용)임을 확인한다. 발행 단계는 없고 `product/tests/test_release_candidate_required.py`가 이를 고정한다.
 
 "마지막 run"은 `gh run list --workflow <file>`의 가장 최근 run이다. **RC는 후보 SHA 하나에서 전부 다시 돌아야 하므로 이 표의 성공은 RC 성공의 근거가 아니다.** 근거 경계는 SHA다.
 
@@ -112,6 +112,8 @@ Track F의 T1 탐침 4개(`plan-docs/final-1.0/matrix/tools/probes/`)는 출력�
 
 ## 6. 남은 위험과 결정 필요 사항
 
+> 아래 "결정이 필요한 것" 1~4와 위험 4는 메인이 결정했고 반영했다. 결과는 문서 끝의 "결정 반영" 절이다.
+
 ### 남은 위험
 
 1. **RC 본 실행은 하지 않았다.** 위 표의 성공은 SHA가 제각각이다. 메인이 고정 SHA를 정해 RC를 dispatch해야 판정이 된다. 사전 실행으로 새로 통과한 것: `ops-gaps`(`57b86794`, 신규 `adapter_differential` step 포함), `database-contracts/migration-large`(`19ebdb4f`), `flaskbb-parity`·`flaskbb-post-order`·`independent-consumers`(`29d54d17`), `sdk-semantic-e2e`·`object-storage`(`beef74ba`).
@@ -135,4 +137,78 @@ Track F의 T1 탐침 4개(`plan-docs/final-1.0/matrix/tools/probes/`)는 출력�
 4. RC가 `release/**` push로도 자동 실행되는 점. 12월의 `release/**` push run은 모두 실패였다. 이 브랜치를 쓰기 전에 RC를 수동으로만 돌릴지 정해야 한다.
 
 위 어느 것도 출시 승인이 아니다. `RELEASE_BLOCKED`는 유지된다.
+
+## 7. 결정 반영 (Track N, 2026-12-27)
+
+메인의 결정 4개를 반영했다. 코드는 main에 push했다(아래 커밋). `release-candidate.yml`, `release.yml`, `aip-release-gate.yml`은 dispatch하지 않았고 태그·게시도 없다. **출시 승인이 아니다.** `RELEASE_BLOCKED`는 그대로다.
+
+### 7.1 Python 버전 정합 (결정 1)
+
+- 사실: Python SDK는 `product/python/pyproject.toml` `requires-python = ">=3.9"`(3.9와 3.14에서 wheel 설치·호출 확인, VERIFICATION.md). Python worker는 `spikes/spike-v4-worker/src/lib.rs`가 `python3 -P`로 띄우고 `-P`는 3.11부터라 3.11+다. 문서는 INSTALL.md 3.9+, `platform-matrix.json` `>=3.10`(SDK와 worker 둘 다)으로 서로 달랐다.
+- 문서를 "SDK 3.9+, Python worker 3.11+"로 맞췄다: `INSTALL.md`(새 "Python 요구" 절, Python SDK 절, 빌드 표의 컴파일러 버전), `GETTING-STARTED.md`(준비 표), `SDK.md`, `SUPPORT.md` 16번 행(메인 소유 문서이나 결정이 명시한 파일이라 해당 문장만 고쳤다), `platform-matrix.json`(네 target 모두 `Python worker >=3.11 (the worker runs python3 -P); Python SDK >=3.9 (client side only)`).
+- 진단: 원래는 `aip service preflight --live`와 `serve` 시작이 3.11 미만 `python3`를 못 잡았다. 런타임 probe가 `python3 --version`만 돌려 3.9도 통과했고 첫 확장 호출이 `Unknown option: -P`로 `WIRE.WORKER_FAILED`가 됐다. `spikes/spike-v4-worker/src/isolation.rs`의 `WorkerLaunchConfig::probe`가 Python일 때 버전 줄을 읽어 3.11 미만이면 `InvalidInput`으로 거부한다(감지한 버전, `python3 -P` 이유, `workers.runtime_executable` 해결책, SDK는 3.9+라는 구분을 메시지에 담는다). `serve`(`server.rs`의 두 probe 호출)와 `preflight --live`(`WORKER_LAUNCHER_UNAVAILABLE`, fix 문구에 3.11 명시)가 같은 probe를 쓰므로 기존 preflight 표 구조를 그대로 따른다. 알아볼 수 없는 출력(래퍼, 시험용 runtime)은 판단하지 않는다.
+- 시험: `isolation::tests::python_runtime_older_than_the_worker_minimum_is_refused_with_its_cause`, `python_version_banner_is_judged_by_major_and_minor_only`(단위), `aip-cli/tests/preflight.rs`의 `a_python_worker_on_a_python_older_than_3_11_is_refused_with_its_cause_by_preflight_and_serve`(실제 `aip` 바이너리로 preflight와 serve가 같은 원인을 말하고 3.11 runtime은 통과하는 대조). 검사를 꺼 보니(`if false &&`) 이 통합 시험이 실패했고 되돌리자 통과했다. 문서 구성 시험은 `platform-matrix.test.mjs`의 새 시험이 SDK 최소(pyproject)와 worker 최소(`PYTHON_WORKER_MINIMUM`, `python3 -P`)를 코드에서 읽어 INSTALL·SUPPORT·GETTING-STARTED·SDK·matrix가 둘을 같게 말하는지, "둘 다 3.9/3.10 하나"라는 문장이 없는지 고정한다.
+- 사전에 있던 결함: Linux `flaskbb-post-order`는 업스트림 FlaskBB oracle용으로 `setup-python 3.8`을 PATH 맨 앞에 두는데, `beef74ba`가 `write_read_in_transaction`을 PATH의 `python3`로 바꾼 뒤 이 workflow의 두 단계가 `WIRE.WORKER_FAILED`로 실패했다(52097583902). 시험이 `AIP_TEST_WORKER_PYTHON`을 읽도록 하고 두 단계가 `/usr/bin/python3`를 지정한다. 3.11 미만 Python을 설정하는 workflow가 이를 빠뜨리면 `FinalTestWiringTest`가 실패한다.
+
+### 7.2 exec-resources와 user-oauth를 RC에 편입 (결정 2)
+
+`release-candidate.yml`이 `exec-resources`와 `user-oauth` job을 부르고 `required`의 `needs`에 넣었다(필수 20개). `exec-resources.yml`의 concurrency를 다른 호출 workflow와 같은 형태로 맞췄다(RC가 호출하는 workflow는 같은 lane 형식을 가져야 한다는 기존 시험 때문). `test_release_candidate_required.py`: `ReleaseCandidateCompositionTest`가 필수 집합을 이름으로 고정하고, 두 workflow가 각자 파일로 불리는지 확인한다. 기존 시험(needs 일치, workflow_call 열림, publish 패턴 없음, SHA 고정 checkout, concurrency lane)은 자동으로 두 workflow를 포함한다. `RELEASE-GATE.md`의 필수 job 목록(18개에서 20개)과 `BRANCH-PROTECTION.md`·`VALIDATION.md`의 개수, `CHANGELOG.md`를 같이 고쳤다. 두 workflow는 편입 전 dispatch에서 통과했다(7.5절).
+
+### 7.3 Rust 툴체인 고정 (결정 3)
+
+- 버전: **1.101.0**. 1.101.x 중 설치 가능한 것은 1.101.0뿐이다(`static.rust-lang.org/dist/channel-rust-1.101.0.toml` 200, 1.101.1·1.101.2는 404. 현재 stable도 1.101.0 `4fe83d837 2026-12-22`). 로컬 Mac에 1.101.0을 설치하고 CI와 같은 rustc로 lint를 돌렸다.
+- 원천은 `rust-toolchain.toml` 하나(`channel = "1.101.0"`, minimal 프로파일, rustfmt·clippy). `scripts/rust-toolchain.sh`가 `version`·`install`·`check`를 제공하고 모든 workflow의 `rustup update stable`/`rustup default stable`/`rustup toolchain install stable`/`rustup component add ...` 35곳을 `scripts/rust-toolchain.sh install` 한 줄로 바꿨다(`dtolnay/rust-toolchain`이나 `actions-rs`는 원래 없었다). `release.yml`도 자체 `RUST_VERSION: 1.98.1`(macOS)과 `rust:1.98.1-bookworm` 컴파일러 대신 같은 스크립트를 쓴다. Linux 컨테이너 이미지 태그는 glibc 기반을 정할 뿐이고(`rust:1.101.0-bookworm` 이미지는 아직 Docker Hub에 없다) 컴파일러는 스크립트가 컨테이너 안에서 1.101.0을 설치한다. 주석과 `INSTALL.md`에 그렇게 적었다.
+- 기록과 강제: `tools/verify.sh`는 시작에 `scripts/rust-toolchain.sh check`를 실행해 `rust toolchain: rustc 1.101.0 (...) (pinned 1.101.0)`를 로그에 남기고 다른 rustc이면 cargo 호출 전에 실패한다. `scripts/release-gate.sh`는 후보 SHA의 clone에서 같은 점검을 `rust-toolchain` 단계로 돌리고 `summary.txt`에 남긴다(host 줄의 rustc 기록도 그대로). 시험: `RustToolchainPinTest`(정확한 x.y.z, 어떤 workflow도 움직이는 toolchain을 고르지 않음, cargo를 쓰는 모든 job이 checkout 뒤 cargo 앞에서 설치, 가짜 rustc로 check의 성공·실패, `stable`·`1.101` 같은 떠 있는 channel 거부), `test_rust_lint_gate.py`(verify.sh가 다른 rustc에서 cargo 호출 없이 멈춤, 로그에 버전 기록), `release-gate-postgres-toolchain.test.mjs` 갱신. 변이 확인: 한 workflow에서 설치 줄을 빼면, release-candidate에 `release/**` push를 되살리면 해당 시험이 실패했다.
+- 로컬 lint(1.101.0, `verify.sh`의 lint 단계와 같은 명령): `LINT status=0`(`cargo fmt --all --check`, workspace lib·bin clippy, auth·migrate·service all-target, PoC runtime, MySQL feature, 엔진 7개 clippy, aip-crypto 전 feature, 전부 `-D warnings`). 출력 `/private/tmp/aip-final-n-lint.out`.
+- 깨끗한 rustup 홈에서 `scripts/rust-toolchain.sh install`이 1.101.0을 설치하고 `check`가 통과함을 확인했다(CI의 첫 설치 경로 모사). 이 작업이 일어나는 호스트는 rustup 1.29.1이다.
+- 영향: 저장소에 `rust-toolchain.toml`이 생겨 이 Mac의 다른 worktree도 main을 받으면 첫 cargo에서 1.101.0을 쓴다(미설치면 rustup이 자동 설치. 이 Mac에는 설치해 두었다). target 디렉터리는 한 번 다시 빌드된다. 패키지 소스 매니페스트(`product/tools/package.mjs`의 `manifestFiles`)에는 `rust-toolchain.toml`을 넣지 않았다(`app-package.mjs`는 이미 있으면 수집한다). 소스 묶음에서 빌드하는 사람이 같은 버전을 쓰게 하려면 후속으로 넣는 것을 권한다.
+
+### 7.4 RC 자동 실행 제거 (결정 4)
+
+`release-candidate.yml`의 `on:`이 `workflow_dispatch`뿐이다. `release/**` push와 함께 **`v*` tag push 트리거도 제거했다**(결정의 "수동 workflow_dispatch만"을 따랐다. tag push 실행은 태그를 만든 뒤에 도는 검증이라 게이트가 되지 못한다. 되살리려면 한 줄이다). `WorkflowStructureTest`와 `ReleaseCandidateCompositionTest`가 push·pull_request·schedule·workflow_run 등 어떤 자동 trigger도 없음을 고정한다. `CONTRIBUTING.md`(릴리스 절차 1·3), `BRANCH-PROTECTION.md`, `RELEASE-GATE.md`, `CHANGELOG.md`를 고쳤다.
+
+### 7.5 영향받은 workflow의 dispatch 결과
+
+push한 SHA에서 RC 계열(release-candidate, release, aip-release-gate)을 제외한 workflow를 `gh workflow run <wf>.yml --ref main`으로 1회씩 돌렸다. 모든 workflow가 `scripts/rust-toolchain.sh install`을 거치므로 CI에서 설치 경로를 처음 거치는 run이다. 진단 성격(`long-soak`, `focused-recovery`, `concurrency-exploration`, `native-store-hardening`)은 같은 스크립트 호출만 바뀌었고 구조 시험이 고정하므로 돌리지 않았다(`long-soak`는 수 시간, 나머지는 필수 집합 밖).
+
+각 workflow의 마지막 run이다. 모두 이 변경 이후 SHA에서 돈 것이고(앞의 실패 run과 수리는 아래 표), SHA가 제각각이므로 RC의 근거가 아니다.
+
+| workflow | run id | SHA | 결론 |
+| --- | --- | --- | --- |
+| Extension execution resources | 52097512249 | `9179ab36` | success |
+| User OAuth | 52097518698 | `9179ab36` | success |
+| Verify (head-fast, core) | 52101825171 | `f97fdfb6` | success (이전 52097525269 `9179ab36`은 failure) |
+| Service semantic conformance | 52097531616 | `9179ab36` | success |
+| SDK semantic end-to-end | 52097538020 | `9179ab36` | success |
+| Object storage | 52097544140 | `9179ab36` | success |
+| App packages | 52097550457 | `9179ab36` | success |
+| Deployment checks | 52097557018 | `9179ab36` | success |
+| Dependencies | 52097563545 | `9179ab36` | success |
+| External brokers | 52097570910 | `9179ab36` | success |
+| FlaskBB remaining contracts | 52097577212 | `9179ab36` | success |
+| FlaskBB PostOrder | 52098373190 | `f19f5031` | success (이전 52097583902 `9179ab36`은 failure) |
+| Concurrency contracts | 52097590686 | `9179ab36` | success |
+| Independent 1.0 consumers | 52097596839 | `9179ab36` | success |
+| Database contracts | 52097603275 | `9179ab36` | success |
+| Linux worker jobs | 52101033679 | `63f91a32` | success (이전 52097610107 `9179ab36`은 failure) |
+| Linux cgroup v2 | 52097616562 | `9179ab36` | success |
+| Operations gaps | 52097622896 | `9179ab36` | success (`platform macos-15` job은 러너를 못 받아 cancelled된 뒤 `--failed` 재실행으로 통과) |
+| macOS platform tests | 52099635792 | `f19f5031` | success (이전 52097629316 `9179ab36`은 cancelled) |
+
+
+실패 원인과 수리(모두 이번 변경이 만든 것이 아니라 main에 이미 있던 결함이거나 이번에 추가한 시험의 환경 가정이었다):
+
+| run | 실패 | 원인 | 수리 |
+| --- | --- | --- | --- |
+| 52097583902 FlaskBB PostOrder(`9179ab36`) | `write_read_in_transaction` 두 단계 `WIRE.WORKER_FAILED` | workflow의 `setup-python 3.8`이 PATH 앞에 있고 worker는 `python3 -P`(3.11+). `beef74ba`가 시험의 python 고정 경로를 뺀 뒤 생김 | `f19f5031`: `AIP_TEST_WORKER_PYTHON`, 두 단계에 `/usr/bin/python3`. 재실행 52098373190 success |
+| 52097610107 Linux worker jobs(`9179ab36`) | SEC-09 단계의 `encryption-served.test.mjs` 4개 시험 | `c851e00d`(Kim Daeseon, 18:57)가 `service-fixture`의 `stderr`를 getter로 만들었는데 `restart()`가 `f.stderr += chunk`로 대입해 `Cannot set property stderr ... only a getter` | `63f91a32`: 대입 제거(읽는 곳이 없다). 로컬 8 pass 1 skip(Vault 시험은 로컬에서 skip). 재실행 52101033679 success |
+| 52097525269 Verify core(`9179ab36`) | 새 `preflight` 시험 | Linux 격리가 runtime의 두 단계 위 디렉터리를 마운트하는데 가짜 python을 temp 디렉터리에 바로 둬서 `/tmp`가 broad directory로 거부됨(이번에 추가한 시험의 결함) | `f97fdfb6`: `<dir>/bin/python3`. 재실행 52101825171 success |
+| 52097629316 macOS platform tests, ops-gaps `platform macos-15`(`9179ab36`) | cancelled, step 없음 | 호스팅 macOS 러너를 15분 넘게 못 받아 GitHub가 취소(코드와 무관, 로그 없음) | `macos-platform-tests`는 52099635792로 재dispatch(`f19f5031`), ops-gaps는 같은 run에서 실패한 job만 재실행(`gh run rerun --failed`) |
+
+### 7.6 실행하지 못한 것과 남은 일
+
+- `release-candidate.yml`, `release.yml`, `aip-release-gate.yml`: 금지라서 실행하지 않았다. 구성 시험(`product.tests.test_release_candidate_required` 49개)과 구조만 확인했다. 20개 필수 집합이 한 SHA에서 같이 통과하는지는 RC 본 실행에서만 확인된다.
+- 위 dispatch 결과는 각 SHA에서의 개별 결과이고 RC의 근거가 아니다(근거 경계는 SHA 하나).
+- `release.yml`의 새 설치 단계(컨테이너 안 `scripts/rust-toolchain.sh install`, glibc 상한 2.34 유지)는 dispatch하지 못했다. 컨테이너에서 rustup이 1.101.0을 받는 경로는 첫 릴리스 빌드에서 처음 거친다(확인 필요).
+- 로컬 호스트에서 Linux 격리(bwrap)로 새 preflight 시험은 돌리지 못했다. Verify core(Linux)의 결과가 그 근거다.
 
