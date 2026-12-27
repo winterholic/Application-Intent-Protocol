@@ -498,3 +498,54 @@ async fn live_warns_about_existing_rows_outside_a_new_integer_range() {
     assert!(same["live"].get("rangeCheck").is_none(), "{same}");
     db.batch_execute(&format!("DROP SCHEMA {} CASCADE", fx.schema)).await.unwrap();
 }
+
+const EXTENSION_DEF: &str = r#"actor principal
+resource Item {
+  fields { id: Id; name: Text }
+  rows read when true
+  expose read { select id, name; sort id; budget { rows 10; depth 1; deadline 1s; cost 100 } }
+  extension read peek {
+    input { id: Item.Id }
+    output { ok: Bool }
+    access read.Item
+    effect none
+    deadline 3s
+    implementation "peek.run"
+  }
+}
+"#;
+
+/// FINAL-16: an extension whose source calls `ctx.data.read` for a resource its `access` does not list is found before the first request.
+#[test]
+fn a_literal_ctx_call_that_access_does_not_allow_is_a_preflight_warning_and_nothing_else_is() {
+    let fx = Fixture::new();
+    let definition = fx.definition("ext.aip", EXTENSION_DEF);
+    let config = fx.config("workers.json", json!({"workers": {"directory": "extensions", "language": "node"}}));
+    let module = fx.path("extensions/peek.mjs");
+    let warning_codes = |report: &Value| -> Vec<String> {
+        report["warnings"].as_array().unwrap().iter().filter_map(|w| w["code"].as_str().map(str::to_owned)).collect()
+    };
+
+    // Declared read, a dynamic name and a call in a comment: nothing to say.
+    std::fs::write(
+        &module,
+        "// ctx.data.read({ read: 'Elsewhere' })\nexport async function run(input, ctx) {\n  const name = input.name;\n  await ctx.data.read({ read: name });\n  await ctx.data.read({ read: 'Item', select: ['id'] });\n  return { ok: true };\n}\n",
+    )
+    .unwrap();
+    let (code, report) = fx.preflight(&definition, &["--config", config.to_str().unwrap()]);
+    assert_eq!(code, 0, "{report}");
+    assert!(!warning_codes(&report).contains(&"EXTENSION_ACCESS_UNDECLARED".to_owned()), "{report}");
+
+    // An undeclared literal read is a warning (advice), not a blocking problem.
+    std::fs::write(
+        &module,
+        "export async function run(input, ctx) {\n  await ctx.data.read({ read: 'Clock', select: ['id'] });\n  return { ok: true };\n}\n",
+    )
+    .unwrap();
+    let (code, report) = fx.preflight(&definition, &["--config", config.to_str().unwrap()]);
+    assert_eq!(code, 0, "advice does not block: {report}");
+    let warning =
+        report["warnings"].as_array().unwrap().iter().find(|w| w["code"] == "EXTENSION_ACCESS_UNDECLARED").unwrap_or_else(|| panic!("{report}"));
+    assert!(warning["message"].as_str().unwrap().contains("read.Clock"), "{warning}");
+    assert_eq!(warning["anchor"], "extension:Item.peek");
+}

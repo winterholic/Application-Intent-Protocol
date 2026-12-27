@@ -5,6 +5,7 @@ mod delegation;
 mod deployed;
 mod diagnostics;
 pub mod encryption_runtime;
+mod extension_scan;
 mod file_scan_config;
 mod infrastructure;
 mod oauth_cli;

@@ -963,6 +963,11 @@ pub(crate) async fn run(request: Request) -> Result<Value, Value> {
         blocking.extend(encryption_problems);
         pending.extend(cross);
         pending.extend(infra);
+        // Advice, never a blocking problem: calls in the extension sources that the definition's `access` will refuse at run time.
+        if let Some(workers) = config.as_ref().and_then(|c| c.workers.as_ref()) {
+            warnings
+                .extend(extension_scan::undeclared_access(facts, &workers.directory, &workers.language).iter().map(extension_scan::Finding::warning));
+        }
 
         report["sdk"] = sdk_json(facts, config.as_ref().map_or(Wire::Decimal, |c| c.wire));
         for (name, entry) in report["sdk"].as_object().into_iter().flatten() {
