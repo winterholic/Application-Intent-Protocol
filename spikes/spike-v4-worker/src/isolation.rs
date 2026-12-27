@@ -248,6 +248,11 @@ impl WorkerLaunchConfig {
             if stdout.is_empty() && stderr.is_empty() {
                 return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "worker runtime probe produced no version output"));
             }
+            if lang == crate::Lang::Python {
+                if let Some(message) = python_runtime_refusal(&stdout, &stderr) {
+                    return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, message));
+                }
+            }
             Ok(())
         };
         let result = match tokio::time::timeout(RUNTIME_PROBE_DEADLINE, probe).await {
@@ -420,6 +425,29 @@ fn linux_probe_process_sample(root_pid: u32) -> String {
     let mut samples = Vec::new();
     visit(root_pid, 0, &mut seen, &mut samples);
     format!("root_pid={root_pid} max_depth=3 max_processes=16 per_field_bytes_capped=true descendants={samples:?}")
+}
+
+/// The worker starts Python as `python3 -P` (no implicit script-directory import path), and `-P` exists from Python 3.11. An older
+/// interpreter would only say `Unknown option: -P` on the first call, so the probe names the cause and the fix at start instead.
+/// A runtime that prints no recognisable `Python X.Y` line (a wrapper, a test double) is not judged here.
+const PYTHON_WORKER_MINIMUM: (u32, u32) = (3, 11);
+
+fn python_runtime_refusal(stdout: &[u8], stderr: &[u8]) -> Option<String> {
+    // `python3 --version` writes to stdout since 3.4; older output went to stderr.
+    let (stdout, stderr) = (String::from_utf8_lossy(stdout), String::from_utf8_lossy(stderr));
+    let banner = stdout.lines().chain(stderr.lines()).find_map(|line| line.trim().strip_prefix("Python "))?;
+    let mut parts = banner.split(|c: char| !c.is_ascii_digit());
+    let major = parts.next()?.parse::<u32>().ok()?;
+    let minor = parts.next()?.parse::<u32>().ok()?;
+    if (major, minor) >= PYTHON_WORKER_MINIMUM {
+        return None;
+    }
+    Some(format!(
+        "Python worker requires Python {}.{} or newer (it runs `python3 -P`), but the runtime reports Python {}; install a newer python3 or set workers.runtime_executable to one (the Python SDK alone supports 3.9+)",
+        PYTHON_WORKER_MINIMUM.0,
+        PYTHON_WORKER_MINIMUM.1,
+        banner.trim()
+    ))
 }
 
 pub(crate) fn runtime_path(lang: crate::Lang, config: &WorkerLaunchConfig) -> std::io::Result<std::path::PathBuf> {
@@ -770,7 +798,7 @@ fn unsupported(message: &'static str) -> std::io::Error {
 
 #[cfg(test)]
 mod tests {
-    use super::{command_spec, linux_bwrap_spec, Isolation, WorkerLaunchConfig};
+    use super::{command_spec, linux_bwrap_spec, python_runtime_refusal, Isolation, WorkerLaunchConfig};
     use crate::{Lang, Worker};
     use serde_json::{json, Value};
     use std::ffi::OsString;
@@ -1107,6 +1135,37 @@ mod tests {
         assert_eq!(error.kind(), std::io::ErrorKind::Other);
         assert!(error.to_string().contains("42"));
         assert!(error.to_string().contains("probe-failed"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn python_runtime_older_than_the_worker_minimum_is_refused_with_its_cause() {
+        let dir = TempDir::new("probe-python-old");
+        let error = probe_runtime("old-python-runtime.sh").probe(Lang::Python, dir.path()).await.unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        let message = error.to_string();
+        assert!(message.contains("Python 3.11") && message.contains("python3 -P") && message.contains("Python 3.9.6"), "{message}");
+        assert!(message.contains("workers.runtime_executable"), "{message}");
+        // The same banner is not a Node problem: the minimum belongs to the Python worker only.
+        probe_runtime("old-python-runtime.sh").probe(Lang::Node, dir.path()).await.unwrap();
+        probe_runtime("python311-runtime.sh").probe(Lang::Python, dir.path()).await.unwrap();
+    }
+
+    #[test]
+    fn python_version_banner_is_judged_by_major_and_minor_only() {
+        let refusal = |banner: &str| python_runtime_refusal(banner.as_bytes(), b"");
+        assert!(refusal("Python 3.9.6\n").is_some());
+        assert!(refusal("Python 3.10.21\n").is_some());
+        assert!(refusal("Python 2.7.18\n").is_some());
+        assert!(refusal("Python 3.11.0\n").is_none());
+        assert!(refusal("Python 3.14.0rc1\n").is_none());
+        assert!(refusal("Python 3.12+\n").is_none());
+        assert!(refusal("Python 4.0.0\n").is_none());
+        // An older interpreter that wrote its banner to stderr is still read.
+        assert!(python_runtime_refusal(b"", b"Python 2.7.18\n").is_some());
+        // Not a recognisable banner: not this check's business.
+        assert!(refusal("v0.0.0-delayed\n").is_none());
+        assert!(refusal("Python\n").is_none());
     }
 
     #[cfg(unix)]

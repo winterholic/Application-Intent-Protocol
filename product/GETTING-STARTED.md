@@ -50,8 +50,8 @@ aip service gen app.aip --wire decimal --out binding.ts --sdk-import @aip/sdk   
 | --- | --- |
 | PostgreSQL 17 | 전용 데이터베이스를 쓴다. 다른 버전과 MySQL·MariaDB는 1.0 지원 범위 밖이다 |
 | `psql` (PostgreSQL 클라이언트) | 3단계의 데이터 입력과 정리에 쓴다. macOS Homebrew의 `postgresql@17`은 keg-only라 PATH에 없을 수 있다(`brew link` 또는 `/opt/homebrew/opt/postgresql@17/bin`을 PATH에 추가). 서버가 Docker 컨테이너면 `docker exec -i <컨테이너> psql -U <사용자> <DB>`로 대신할 수 있다 |
-| Node.js 26 | 개발 토큰 도구와 TypeScript SDK에 필요하다. Python SDK와 Python worker 확장에는 Python 3.9 이상이 필요하다 |
-| Rust 1.98.1 | 소스에서 만들 때만 필요하다. 릴리스 아카이브를 쓰면 필요 없다 |
+| Node.js 26 | 개발 토큰 도구와 TypeScript SDK에 필요하다. Python SDK에는 Python 3.9 이상, Python worker 확장에는 서버 호스트의 Python 3.11 이상이 필요하다([설치 안내](INSTALL.md#python-요구)) |
+| Rust 1.101.0 | 소스에서 만들 때만 필요하다. 저장소의 `rust-toolchain.toml`이 이 버전을 고정하므로 rustup이면 저절로 받는다. 릴리스 아카이브를 쓰면 필요 없다 |
 
 이 가이드는 **묶음 디렉터리** 하나를 `AIP_HOME`으로 가리키고 거기서 `aip` 실행 파일, 개발 토큰 도구, 예제 정의, SDK를 가져온다. 묶음은 두 방법 중 하나로 얻는다. 저장소 checkout은 두 번째 방법에서만 필요하고 이후 단계는 checkout 없이 빈 디렉터리에서 진행한다.
 

@@ -1098,7 +1098,7 @@ async fn live(config: &Config, facts: Option<&Value>, adapter: Adapter, report: 
                         "config.workers",
                         "WORKER_LAUNCHER_UNAVAILABLE",
                         problem["message"].as_str().unwrap_or("worker 실행 환경을 쓸 수 없음").to_owned(),
-                        "격리 실행기(Linux bwrap, macOS sandbox-exec)와 node 또는 python3를 이 호스트에 설치하거나 workers.runtime_executable을 지정한다",
+                        "격리 실행기(Linux bwrap, macOS sandbox-exec)와 node 또는 python3를 이 호스트에 설치하거나 workers.runtime_executable을 지정한다(Python worker는 python3 3.11 이상이 필요하다)",
                     ));
                     live.insert("workerLauncher".into(), json!({"ok":false,"message":problem["message"]}))
                 }

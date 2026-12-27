@@ -24,12 +24,16 @@ CLI 아카이브는 아래 네 target을 `release.yml`이 각 플랫폼의 runne
 
 | target | 빌드 환경 | 최소 요구 | 이 문서 작성 시점의 증거 |
 | --- | --- | --- | --- |
-| `x86_64-unknown-linux-gnu` | `rust:1.98.1-bookworm` 컨테이너(glibc 2.36) | glibc 2.34 이상(Debian 12, Ubuntu 22.04, RHEL 9 계열) | 로컬 컨테이너 측정은 aarch64뿐이다. x86_64 값은 첫 CI 실행에서 확인한다(TBD) |
+| `x86_64-unknown-linux-gnu` | `rust:1.98.1-bookworm` 컨테이너(glibc 2.36, 컴파일러는 `rust-toolchain.toml`의 1.101.0) | glibc 2.34 이상(Debian 12, Ubuntu 22.04, RHEL 9 계열) | 로컬 컨테이너 측정은 aarch64뿐이다. x86_64 값은 첫 CI 실행에서 확인한다(TBD) |
 | `aarch64-unknown-linux-gnu` | 같은 컨테이너, `ubuntu-24.04-arm` runner | glibc 2.34 이상 | aarch64 `rust:1-bookworm` 컨테이너에서 빌드해 `objdump -T`로 `GLIBC_2.34`가 최댓값임을 확인 |
 | `aarch64-apple-darwin` | `macos-15` | macOS 11 이상(`minos 11.0`, 측정은 이전 조사의 로컬 빌드) | 시스템 프레임워크와 libSystem만 링크 |
 | `x86_64-apple-darwin` | `macos-15-intel` | TBD | 로컬 실행 불가. Intel runner의 제공 종료 시점은 확인 필요이며, 끊기면 이 target을 빼고 이 표를 고친다 |
 
 Windows는 지원하지 않는다.
+
+### Python 요구
+
+Python 요구는 둘로 나뉜다. **Python SDK는 Python 3.9 이상**이다(클라이언트 쪽 패키지이며 표준 라이브러리만 쓴다, 아래 [Python SDK](#python-sdk)). **Python worker 확장은 서버 호스트의 `python3`가 3.11 이상**이어야 한다. worker가 `python3 -P`로 뜨는데 `-P` 옵션이 3.11부터 있기 때문이다. 요약하면 SDK 3.9+, Python worker 3.11+이다. 3.11 미만 `python3`로 Python worker를 켜면 `aip service preflight --live`는 `WORKER_LAUNCHER_UNAVAILABLE`로, `aip service serve`는 시작 전에 `SERVER_CONFIG`로 거부하며 메시지에 감지한 버전과 3.11 이상이 필요하다는 원인을 적는다. 해결은 3.11 이상 `python3`를 PATH에 두거나 `workers.runtime_executable`로 지정하는 것이다(macOS 기본 `/usr/bin/python3`는 3.9다). Node worker만 쓰면 서버 호스트에 Python은 필요 없다.
 
 ### glibc 하한
 
@@ -102,7 +106,7 @@ python -c "import aip_sdk; print(aip_sdk.__version__, aip_sdk.PROTOCOL)"
 pip install ./application_intent_protocol_sdk-1.0.0-py3-none-any.whl
 ```
 
-소스에서는 `pip install ./product/python`이다. Python 3.9 이상, 외부 의존성은 없다. **가상환경 안에서 설치한다.** Homebrew·Debian 계열 Python은 시스템 환경에 직접 설치하는 것을 막고(PEP 668 `externally-managed-environment`), macOS에는 `pip` 명령이 없고 `pip3`만 있을 수 있다. `uv`를 쓰면 `uv venv .venv && uv pip install --python .venv/bin/python <wheel>`이다. 3.9와 3.14에서 wheel 설치와 호출을 확인했다(2026-11-21).
+소스에서는 `pip install ./product/python`이다. SDK는 Python 3.9 이상, 외부 의존성은 없다(서버의 Python worker 확장은 3.11 이상이라 다르다, [Python 요구](#python-요구)). **가상환경 안에서 설치한다.** Homebrew·Debian 계열 Python은 시스템 환경에 직접 설치하는 것을 막고(PEP 668 `externally-managed-environment`), macOS에는 `pip` 명령이 없고 `pip3`만 있을 수 있다. `uv`를 쓰면 `uv venv .venv && uv pip install --python .venv/bin/python <wheel>`이다. 3.9와 3.14에서 wheel 설치와 호출을 확인했다(2026-11-21).
 
 ### Python wheel을 직접 빌드할 때(네트워크 요구사항)
 

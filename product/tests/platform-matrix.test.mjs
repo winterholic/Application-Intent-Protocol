@@ -49,6 +49,37 @@ test("declared targets equal the release build matrix, the platform CI matrix an
   for (const t of matrix.targets.filter((x) => x.glibcFloor)) assert.ok(install.includes(`glibc ${t.glibcFloor}`), "INSTALL.md states the glibc floor");
 });
 
+// FINAL-18 decision 1: the Python SDK and the Python worker have different minimums and every document says both. The worker minimum is
+// not a documentation choice: the worker starts `python3 -P` (3.11+), and the probe in spike-v4-worker refuses an older python3 at start.
+test("the Python SDK minimum (3.9) and the Python worker minimum (3.11) are stated alike by the code, the matrix and the documents", () => {
+  const sdkMinimum = read("product/python/pyproject.toml").match(/^requires-python = ">=(\d+\.\d+)"/mu)[1];
+  assert.equal(sdkMinimum, "3.9");
+  const lib = read("spikes/spike-v4-worker/src/lib.rs");
+  assert.match(lib, /runtime_args\.extend\(\["-P"\.into\(\), "-c"\.into\(\), PYTHON_WORKER/u, "the Python worker still starts as python3 -P (3.11+)");
+  const probe = read("spikes/spike-v4-worker/src/isolation.rs");
+  const workerMinimum = probe.match(/const PYTHON_WORKER_MINIMUM: \(u32, u32\) = \((\d+), (\d+)\);/u).slice(1).join(".");
+  assert.equal(workerMinimum, "3.11", "the start-time probe enforces the worker minimum");
+  for (const t of matrix.targets) {
+    const python = t.dependencies.python3;
+    assert.match(python, new RegExp(`Python worker >=${workerMinimum.replace(".", "\\.")}`, "u"), `${t.target}: worker minimum`);
+    assert.match(python, new RegExp(`Python SDK >=${sdkMinimum.replace(".", "\\.")}`, "u"), `${t.target}: SDK minimum`);
+    assert.doesNotMatch(python, /3\.10/u, `${t.target}: no third minimum`);
+  }
+  const install = read("product/INSTALL.md");
+  assert.match(install, /\*\*Python SDK는 Python 3\.9 이상\*\*/u);
+  assert.match(install, /\*\*Python worker 확장은 서버 호스트의 `python3`가 3\.11 이상\*\*/u);
+  assert.match(install, /SDK 3\.9\+, Python worker 3\.11\+/u);
+  assert.match(install, /Python 3\.9 이상, 외부 의존성은 없다/u);
+  assert.match(read("product/SUPPORT.md"), /Python 확장은 서버 호스트의 `python3`가 3\.11 이상일 때만 지원한다/u);
+  assert.match(read("product/GETTING-STARTED.md"), /Python SDK에는 Python 3\.9 이상, Python worker 확장에는 서버 호스트의 Python 3\.11 이상/u);
+  assert.match(read("product/SDK.md"), /Python 3\.9 이상에서 동작한다[^\n]*Python worker는 3\.11 이상/u);
+  assert.match(read("product/python/README.md"), /Python 3\.9 이상에서 동작합니다/u);
+  // A document that gives a single minimum for "Python SDK and worker" is the drift this test exists to stop.
+  for (const file of ["product/INSTALL.md", "product/GETTING-STARTED.md", "product/SUPPORT.md", "product/SDK.md", "product/platform-matrix.json"]) {
+    assert.doesNotMatch(read(file), /Python SDK와 Python worker[^\n.]*3\.(?:9|10) 이상|>=3\.10/u, `${file}: one minimum for both`);
+  }
+});
+
 test("the Windows policy is stated, separated from the supported tiers and not contradicted by any workflow", () => {
   const [windows] = matrix.unsupported;
   assert.match(windows.reason, /no Windows runner/iu);

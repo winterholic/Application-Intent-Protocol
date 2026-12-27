@@ -299,7 +299,7 @@ info = client.declarations()   # {"contractFingerprint", "idWire", "declarations
 
 ## Python 호출 SDK
 
-`product/python/aip_sdk`는 Python 백엔드·배치·AI agent가 AIP 서비스를 호출하는 공식 SDK다. 표준 라이브러리만 쓰며 Python 3.9 이상에서 동작한다. 서버 쪽 Python 확장(worker의 `ctx`)과는 다른 패키지다.
+`product/python/aip_sdk`는 Python 백엔드·배치·AI agent가 AIP 서비스를 호출하는 공식 SDK다. 표준 라이브러리만 쓰며 Python 3.9 이상에서 동작한다. 서버 쪽 Python 확장(worker의 `ctx`)과는 다른 패키지이고 요구 버전도 다르다(Python worker는 3.11 이상, [Python 요구](INSTALL.md#python-요구)).
 
 ```python
 from aip_sdk import AipError, WriteUnsettled, connect

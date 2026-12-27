@@ -366,6 +366,56 @@ async fn what_the_server_only_notices_at_start_or_at_the_first_request_is_blocke
     assert!(refusal["message"].as_str().unwrap().contains(said), "serve: {refusal} preflight: {reported}");
 }
 
+/// A runtime that only answers `--version`, as `python3 --version` does. The worker would run `python3 -P`, which Python before 3.11 rejects.
+#[cfg(unix)]
+fn fake_python(fx: &Fixture, name: &str, banner: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = fx.path(name);
+    std::fs::write(&path, format!("#!/bin/sh\nprintf '{banner}\\n'\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+/// FINAL-18 decision 1: the Python worker needs python3 3.11 or newer (`python3 -P`). Both the pre-flight and the start must say that
+/// and which version they found, instead of the first extension call failing with `Unknown option: -P`.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_python_worker_on_a_python_older_than_3_11_is_refused_with_its_cause_by_preflight_and_serve() {
+    let fx = Fixture::new();
+    let job = fx.definition("job.aip", JOB);
+    std::fs::write(fx.path("extensions/notify.py"), "def run(ctx, input):\n    return {'length': 1}\n").unwrap();
+    let old = fake_python(&fx, "python-3.9", "Python 3.9.6");
+    let current = fake_python(&fx, "python-3.11", "Python 3.11.9");
+    let config = |name: &str, runtime: &Path| {
+        fx.config(name, json!({"workers": {"directory": "extensions", "language": "python", "runtime_executable": runtime.to_str().unwrap()}}))
+    };
+    let old_config = config("old.json", &old);
+    let current_config = config("current.json", &current);
+    let init = fx.aip(&["service", "init", job.to_str().unwrap(), "--config", old_config.to_str().unwrap()]);
+    assert!(init.status.success(), "{}", String::from_utf8_lossy(&init.stderr));
+
+    // The pre-flight: a blocking environment problem with the usual launcher code, the cause in the message and the way out in `fix`.
+    let (code, report) = fx.preflight(&job, &["--config", old_config.to_str().unwrap(), "--live"]);
+    assert_eq!(code, 1, "{report}");
+    let problem =
+        report["blocking"].as_array().unwrap().iter().find(|p| p["code"] == "WORKER_LAUNCHER_UNAVAILABLE").expect("the launcher problem is reported");
+    let message = problem["message"].as_str().unwrap();
+    assert!(message.contains("Python 3.11") && message.contains("Python 3.9.6") && message.contains("python3 -P"), "{problem}");
+    assert!(problem["fix"].as_str().unwrap().contains("3.11"), "the fix must name the version, not only 'install python3': {problem}");
+    assert_eq!(report["live"]["workerLauncher"]["ok"], false, "{report}");
+
+    // The server refuses to start for the same reason before it listens.
+    let refusal = fx.serve_refusal(&job, &old_config).await.expect("serve refuses a Python worker runtime older than 3.11");
+    assert_eq!(refusal["code"], "SERVER_CONFIG", "{refusal}");
+    let said = refusal["message"].as_str().unwrap();
+    assert!(said.contains("Python 3.11") && said.contains("Python 3.9.6"), "{refusal}");
+
+    // Control: the same configuration with a 3.11 runtime passes the launcher probe in both.
+    let (_, report) = fx.preflight(&job, &["--config", current_config.to_str().unwrap(), "--live"]);
+    assert_eq!(report["live"]["workerLauncher"]["ok"], true, "{report}");
+    assert!(!codes(&report).contains(&"WORKER_LAUNCHER_UNAVAILABLE".to_owned()), "{report}");
+}
+
 #[test]
 fn a_configuration_that_does_not_load_is_a_problem_not_a_crash_and_never_echoes_a_value() {
     let fx = Fixture::new();
