@@ -203,6 +203,9 @@ jobs:
       - name: Reject the legacy PostgreSQL write-extension read refusal negative control
         id: negative-write-read
         if: ${{ !cancelled() && steps.product-build.outcome == 'success' }}
+        env:
+          # setup-python put 3.8 first on PATH for the upstream oracle; the Python worker runs `python3 -P` and needs 3.11+.
+          AIP_TEST_WORKER_PYTHON: /usr/bin/python3
         run: |
           set -euo pipefail
           source=spikes/spike-v4-worker/src/write.rs
@@ -213,6 +216,8 @@ jobs:
           python3 porting/flaskbb/tests/record_command.py --name negative-write-extension-read --expect-failure-marker 'peek refused: WIRE.EXTENSION_ERROR' -- cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --target-dir target --test write_read_in_transaction
       - name: Verify PostgreSQL write-extension ctx.data.read policy inside the owned transaction
         if: ${{ !cancelled() && steps.product-build.outcome == 'success' }}
+        env:
+          AIP_TEST_WORKER_PYTHON: /usr/bin/python3
         run: |
           set -euo pipefail
           git diff --exit-code -- spikes/spike-v4-worker/src/write.rs

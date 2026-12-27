@@ -539,6 +539,19 @@ class FinalTestWiringTest(unittest.TestCase):
                 self.assertTrue(name in verify or name in workflows or stem in verify or stem in workflows,
                                 f"{name} runs in neither tools/verify.sh nor a workflow the release candidate calls")
 
+    def test_python_worker_tests_do_not_run_on_a_python_older_than_the_worker_minimum(self):
+        # The Python worker runs `python3 -P` (3.11+). flaskbb-post-order sets up Python 3.8 for the upstream oracle, which puts it first on
+        # PATH, so its worker tests must name the system interpreter (found by the first dispatch of the pinned-toolchain change).
+        for file in sorted(set(called_workflows())):
+            text = read(file)
+            match = re.search(r"python-version:\s*'?(\d+)\.(\d+)", text)
+            if not match or (int(match.group(1)), int(match.group(2))) >= (3, 11):
+                continue
+            for step in re.split(r"(?m)^      - ", text):
+                if "spikes/spike-v4-worker" in step and re.search(r"cargo test[^\n]*--test write_read_in_transaction", step):
+                    with self.subTest(file=file, step=step.splitlines()[0]):
+                        self.assertIn("AIP_TEST_WORKER_PYTHON:", step)
+
     def test_a_piped_test_command_cannot_hide_its_failure(self):
         # `cargo test ... | grep ...` reports grep's status, which is 0 when it matches `test result: FAILED`. GitHub's default `bash -e`
         # has no pipefail, so a step that pipes a test command needs `pipefail` (or PIPESTATUS) in the same step.
