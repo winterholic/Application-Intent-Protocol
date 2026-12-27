@@ -255,6 +255,16 @@ pub async fn execute_in(tx: &tokio_postgres::Transaction<'_>, plan: &Plan) -> Re
     rows_of(tx, plan).await
 }
 
+/// The server or the connection went away (admin shutdown 57P01..57P03, connection exception class 08, or a closed socket with no
+/// SQLSTATE). Nothing of the statement's transaction is committed, so the caller may retry: this is an unavailable database, not an
+/// internal error. A killed backend answers the next statement of a pooled connection this way.
+pub fn connection_lost(e: &tokio_postgres::Error) -> bool {
+    match e.code().map(|c| c.code()) {
+        Some(code) => matches!(code, "57P01" | "57P02" | "57P03") || code.starts_with("08"),
+        None => e.is_closed(),
+    }
+}
+
 async fn rows_of(tx: &tokio_postgres::Transaction<'_>, plan: &Plan) -> Result<Vec<serde_json::Value>, Reject> {
     let params: Vec<&(dyn ToSql + Sync)> = plan.params.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
     // 모든 매개변수는 text로 보내고 SQL 안에서 캐스트한다. 타입을 명시해야 식에서 쓰이지 않은 매개변수도 42P18 없이 실행된다.
@@ -266,6 +276,9 @@ async fn rows_of(tx: &tokio_postgres::Transaction<'_>, plan: &Plan) -> Result<Ve
     let rows = match result {
         Ok(r) => r,
         Err(e) => {
+            if connection_lost(&e) {
+                return Err(Reject { code: "WIRE.DB_UNAVAILABLE", msg: "DB 연결을 잃음. 다시 시도 가능".into() });
+            }
             let code = e.code().map(|c| c.code().to_string()).unwrap_or_default();
             return Err(match code.as_str() {
                 "57014" => Reject { code: "WIRE.DEADLINE_EXCEEDED", msg: format!("{}ms 안에 끝나지 않음", plan.deadline_ms) },

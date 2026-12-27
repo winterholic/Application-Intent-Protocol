@@ -84,3 +84,40 @@ run 52049899940(df441144, 수정 전)의 MySQL job이 `no_unexpected_error_codes
 | 중복 효과 | 0 | 0 |
 
 (PG 쪽 backlog: 큐 깊이 최대 33, 중앙값 1. 정상 종료 18-19 ms.) 기계 정지로 원본 결과 파일(`/private/tmp`)이 지워져, 위 값은 판독 당시 기록을 옮긴 것이다.
+
+### 4. long-soak.yml 재실행 (수정 뒤): run 52083262543 (b674298f, 190분, both)
+
+두 backend 모두 190분 부하, 37개 fault(worker kill 13, db kill 8, partition 8, graceful restart 4, crash restart 4)를 주입했다. 처리량은 부하 하네스가 정한 값(API lane 4개, job 2/s)이며 한계 시험이 아니다.
+
+| | PostgreSQL 17 | MySQL 8.4 |
+|---|---|---|
+| 판정 | **FAIL** (1건, 아래) | **PASS** |
+| 시도 / 처리량 | 286,625 / 25.1 시도/s | 270,846 / 23.8 시도/s |
+| 정상 | 286,484 | 270,709 |
+| 장애 창 안 실패 | 141 / 22,211 (0.63%, 상한 5%) | 137 / 20,953 (0.65%) |
+| 장애 창 밖 논리 실패 | 0 / 286,485 | 0 / 270,709 |
+| 오류 코드 | `DB_UNAVAILABLE` 138, `COMMIT_UNKNOWN` 1, transport 1 (모두 창 안), **`WIRE.INTERNAL` 1** | `DB_UNAVAILABLE` 136, transport 1 (모두 창 안) |
+| read p50/p95/p99 | 18 / 33 / 52 ms | 25 / 41 / 54 ms |
+| write p50/p95/p99 | 22 / 41 / 60 ms | 41 / 65 / 81 ms |
+| bundle p50/p95/p99 | 24 / 43 / 63 ms | 44 / 70 / 87 ms |
+| enqueue p50/p95/p99 | 35 / 56 / 210 ms | 45 / 74 / 240 ms |
+| events_read p50/p95/p99 | 17 / 32 / 52 ms | 25 / 41 / 53 ms |
+| 지연 drift (처음 1/3 대 마지막 1/3 중앙값) | read 18 -> 19, write 22 -> 23, enqueue 29 -> 45 ms | read 25 -> 25, write 35 -> 48, enqueue 36 -> 59 ms |
+| job | 22,931 enqueue, 22,931 성공, 실패 0, settle p50 674 / p99 3,922 ms | 22,927 enqueue, 22,927 성공, 실패 0, settle p50 661 / p99 3,915 ms |
+| backlog (대기+실행 job) | 최대 17, 중앙값 1 | 최대 14, 중앙값 1 |
+| DB 연결 (runtime 역할) | 최대 22 (상한 48), 종료 시 20 | 최대 18, 종료 시 3 |
+| RSS 증가 (warmup 뒤, A / C) | +80 KiB / -188 KiB (상한 64 MiB), B는 epoch 9개 모두 +-300 KiB 안 | +476 KiB / +292 KiB |
+| fd 증가 | A -3, C 0 | A -2, C 0 |
+| 정확히 한 번 | stamp 중복 0, bundle 중복 0, event 중복 0, 행 없는 ack 0 | 동일하게 0 |
+| 장애 뒤 회복 | 재시작 8회 뒤 orphan 0, DB kill 148 연결 종료 뒤 pool이 재연결, 종료 시 worker/연결/process 잔존 0 | orphan 0, 24 연결 종료 뒤 재연결, 잔존 0 |
+| graceful 종료 | A/B/C SIGTERM 66 ms, code 0 | 44 ms, code 0 |
+
+이전 run(52049899940, 수정 전) 대비: MySQL의 장애 창 밖 enqueue `DB_UNAVAILABLE` 342건이 0건이 되었고, 판정이 FAIL에서 PASS로 바뀌었다. 단일 job principal(alice) 22.9k job이 `limits.jobs_retained: 50000` 아래에서 거부 없이 처리됐다(이전에는 약 80분 뒤 상한에 걸렸다).
+
+#### PostgreSQL의 FAIL 1건: 죽은 연결의 SQLSTATE 57P01이 `WIRE.INTERNAL`
+
+`write@N`의 멱등 조회 한 건이 `{"code":"WIRE.INTERNAL","msg":"멱등 조회 실패(sqlstate 57P01)","retry":"later"}`를 받았다. 57P01은 `pg_terminate_backend`(db kill fault)로 backend가 끊긴 연결에서 나오는 `admin_shutdown`이다. 쓰기 경로의 `db_err`와 읽기 경로 `rows_of`가 연결 끊김 SQLSTATE(57P01-03, 클래스 08)와 SQLSTATE 없는 소켓 닫힘을 `WIRE.INTERNAL`로 분류했고, 클라이언트는 재시도 가능한 `DB_UNAVAILABLE`을 받아야 한다. 커밋 전이라 아무것도 커밋되지 않았다. 하네스는 이를 장애 창 안에서도 허용하지 않는다(`INTERNAL`은 창 코드가 아님). 이전 run의 PG는 같은 fault로 이 경우를 만나지 않았다. 확률이 낮은 경합이다.
+
+- 재현: `spikes/spike-v3-write/tests/connection_loss.rs`. 다른 연결에서 `pg_terminate_backend`로 끊은 연결에 `classify_write_error`를 적용하면 수정 전 `WIRE.INTERNAL`, 수정 뒤 `WIRE.DB_UNAVAILABLE`.
+- 수정: `spike_v2_read::connection_lost`(57P01/02/03, 08xxx, SQLSTATE 없는 closed)를 만들고 `db_err`(커밋 단계 `"커밋"`은 제외, 그쪽은 `send_commit`이 COMMIT_UNKNOWN을 유지)와 `rows_of`가 `WIRE.DB_UNAVAILABLE`을 돌려준다.
+- 이 수정은 soak 이후에 들어갔으므로 위 PostgreSQL FAIL은 수정 전 코드의 결과이고, 수정 뒤 soak는 다시 돌리지 않았다(지시된 1회를 썼다). 확인 필요: 수정 뒤 PG soak 1회.

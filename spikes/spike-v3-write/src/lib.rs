@@ -225,6 +225,11 @@ fn row_lock(facts: &Value, res: &str, transitions: &[&str]) -> &'static str {
 }
 
 fn db_err(stage: &str, e: tokio_postgres::Error) -> Reject {
+    // A lost connection before COMMIT rolled everything back (the COMMIT itself is classified by `send_commit`, which keeps the
+    // outcome unknown). The long soak met a killed backend here: 57P01 answered `WIRE.INTERNAL` for an idempotent write.
+    if stage != "커밋" && spike_v2_read::connection_lost(&e) {
+        return Reject { code: "WIRE.DB_UNAVAILABLE", msg: format!("{stage}: DB 연결을 잃음. 커밋되지 않았음") };
+    }
     match e.code().map(|c| c.code()) {
         Some("57014") => Reject { code: "WIRE.DEADLINE_EXCEEDED", msg: format!("{stage}: {WRITE_DEADLINE_MS}ms 안에 끝나지 않음") },
         // 교착·직렬화 실패는 전체 rollback된 상태라 다시 시도할 수 있다.
