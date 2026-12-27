@@ -24,6 +24,7 @@ pub fn set_protocol_version(protocol: &'static str) {
 }
 
 pub mod auth;
+pub(crate) mod budget;
 pub mod client_codes;
 mod cors;
 pub mod credential_auth;
@@ -819,7 +820,8 @@ async fn handle_sql_write(db: &mut Client, facts: &Value, body: &Value, caller: 
             spike_v3_write::retry_backoff(attempt).await;
         }
     };
-    let expires = tokio::time::Instant::from_std(started + std::time::Duration::from_millis(spike_v3_write::WRITE_DEADLINE_MS));
+    // The direct write's own limit is a transport constant, so the request's remaining budget bounds it too.
+    let expires = budget::cap(std::time::Duration::from_millis(spike_v3_write::WRITE_DEADLINE_MS));
     match tokio::time::timeout_at(expires, operation).await {
         Ok(result) => result,
         Err(_) if commit_sent.load(std::sync::atomic::Ordering::SeqCst) => json!({"ok":false,"code":"WIRE.COMMIT_UNKNOWN"}),
@@ -1077,7 +1079,7 @@ pub async fn handle(db: &mut Client, facts: &Value, path: &str, body: &Value, ca
             };
             crypto.prepare(facts, &mut query, s);
             match plan_read_with_wire(facts, &query, caller, wire) {
-                Ok(p) => match tokio::time::timeout(std::time::Duration::from_millis(p.deadline_ms), execute(db, &p)).await {
+                Ok(p) => match budget::timeout_declared(std::time::Duration::from_millis(p.deadline_ms), execute(db, &p)).await {
                     Ok(Ok(rows)) => {
                         let rows = match crypto.finish_opened(db, facts, rows, &p, wire, s).await {
                             Ok(rows) => rows,
@@ -1100,7 +1102,7 @@ pub async fn handle(db: &mut Client, facts: &Value, path: &str, body: &Value, ca
                 return json!({ "ok": false, "code": "WIRE.BAD_REQUEST", "msg": "key 필요" });
             };
             let q = format!("SELECT request, result::text FROM {}.aip_idem WHERE principal = $1 AND key = $2", sqlgen::schema());
-            match tokio::time::timeout(server::DB_PREFLIGHT_TIMEOUT, db.query_opt(q.as_str(), &[&principal, &key])).await {
+            match budget::timeout(server::DB_PREFLIGHT_TIMEOUT, db.query_opt(q.as_str(), &[&principal, &key])).await {
                 // 키만으로 결과를 주지 않는다. 같은 요청인지 확인한다(r7 R7-01).
                 Ok(Ok(Some(r))) => {
                     let stored_req: String = r.get(0);
@@ -1735,7 +1737,7 @@ async fn run_relational_write_extension(
         return err("WIRE.ADAPTER_UNSUPPORTED", "worker write 설정이 없음");
     };
     let name = request["extension"].as_str().unwrap_or_default();
-    let now = match tokio::time::timeout(server::DB_PREFLIGHT_TIMEOUT, backend.now()).await {
+    let now = match budget::timeout(server::DB_PREFLIGHT_TIMEOUT, backend.now()).await {
         Ok(Ok(now)) => now,
         Ok(Err(code)) => return err(code, "worker write 사전 검사 실패"),
         Err(_) => return err("WIRE.DB_UNAVAILABLE", "worker write 사전 검사 기한 초과"),
@@ -1955,7 +1957,7 @@ async fn serve_conn(
     runtime: Arc<server::Runtime>,
     deadline: tokio::time::Instant,
 ) {
-    spike_v3_write::lease::scope(tenancy::with_request_cell(Box::pin(serve_request(
+    spike_v3_write::lease::scope(tenancy::with_request_cell(budget::with_cell(Box::pin(serve_request(
         &mut sock,
         facts,
         keys,
@@ -1963,7 +1965,7 @@ async fn serve_conn(
         wire,
         runtime,
         deadline,
-    ))))
+    )))))
     .await;
     // Closing with unread request bytes resets TCP on macOS/Linux and can erase the
     // error reply at a reverse proxy. Send FIN first, then discard a bounded tail.
@@ -2832,6 +2834,9 @@ async fn serve_request(
         let _ = realtime::stream_ws(io, token, browser_slots, session, fingerprint.to_owned(), facts, runtime.clone(), wire).await;
         return;
     }
+    // From here the request is a bounded one: its steps (checkout, tenant context, SQL, transaction, connection reset) share
+    // REQUEST_TIMEOUT instead of each taking its own. Streams and transfers returned above; the operation stream clears it.
+    budget::set(deadline);
     if path == "/session" {
         if !body.as_object().is_some_and(|body| body.is_empty()) {
             return reply(&mut w, &err("WIRE.BAD_REQUEST", "session 본문은 빈 객체")).await;
@@ -2949,6 +2954,7 @@ async fn serve_request(
         None
     };
     if path == "/operation/stream" {
+        budget::clear();
         let Some(session) = session.as_ref() else { return };
         let name = body["operation"].as_str().unwrap_or_default();
         let call = stream_transport::StreamCall {
@@ -3061,7 +3067,7 @@ async fn serve_request(
                 return reply(&mut w, &err("WIRE.BAD_REQUEST", "확장은 `Resource.name`")).await;
             };
             let extension_deadline_ms = facts["resources"][resource]["extensions"][extension]["deadlineMs"].as_u64().unwrap_or(1000);
-            let now = match tokio::time::timeout(server::DB_PREFLIGHT_TIMEOUT, backend.now()).await {
+            let now = match budget::timeout(server::DB_PREFLIGHT_TIMEOUT, backend.now()).await {
                 Ok(Ok(now)) => now,
                 Ok(Err(code)) => {
                     worker.stop().await;
@@ -3164,7 +3170,7 @@ async fn serve_request(
             }
         }
     }
-    let now = match tokio::time::timeout(server::DB_PREFLIGHT_TIMEOUT, db.query_one("SELECT clock_timestamp()::text", &[])).await {
+    let now = match budget::timeout(server::DB_PREFLIGHT_TIMEOUT, db.query_one("SELECT clock_timestamp()::text", &[])).await {
         Ok(Ok(row)) => row.get::<_, String>(0),
         Ok(Err(_)) | Err(_) => {
             std::mem::drop(db);
@@ -3284,7 +3290,7 @@ async fn serve_request(
                 Err((code, message)) => json!({"ok":false,"code":code,"msg":message}),
             }
         };
-        match tokio::time::timeout(operation_deadline, execution).await {
+        match budget::timeout_declared(operation_deadline, execution).await {
             Ok(output) => output,
             Err(_) => json!({"ok":false,"code":"WIRE.DEADLINE_EXCEEDED"}),
         }
@@ -3330,7 +3336,7 @@ async fn serve_request(
         let (resource, extension) = name.split_once('.').unwrap();
         let deadline = facts["resources"][resource]["extensions"][extension]["deadlineMs"].as_u64().unwrap_or(1000);
         // The outer deadline also covers a worker that stops reading its stdin.
-        let output = tokio::time::timeout(
+        let output = budget::timeout_declared(
             std::time::Duration::from_millis(deadline),
             spike_v4_worker::invoke_with_wire(&mut db, &mut worker, &facts, name, &body["input"], &caller, wire),
         )

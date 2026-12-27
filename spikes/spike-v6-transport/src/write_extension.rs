@@ -131,7 +131,8 @@ where
         Ok(deadline) => deadline,
         Err(error) => return super::err(error),
     };
-    let expires = Instant::now() + deadline;
+    // The declared limit, cut to the request's remaining budget when it is within the request limit (see `budget::declared`).
+    let expires = crate::budget::declared(deadline).into_std();
     let principal = super::principal_key(caller.actor_id, wire);
     let schema = spike_v2_read::sqlgen::schema();
     let req_to_store = match crate::encryption::journal_request(facts, request, schema, &principal, key) {

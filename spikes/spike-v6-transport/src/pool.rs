@@ -180,7 +180,9 @@ impl ConnectionPool {
             let Some(idle) = idle else { break };
             if !idle.connection.is_closed() && Instant::now().duration_since(idle.since) < self.0.options.idle_timeout {
                 self.check_checkout_deadline(deadline)?;
-                crate::tenancy::apply_to(&idle.connection).await.map_err(|_| PoolError::Connect)?;
+                // The tenant-context round trip is part of the checkout budget. On a stalled or lost connection it would otherwise wait
+                // without a bound; a connection whose setup was cut off is dropped here (never returned to the idle list).
+                apply_tenancy_within(&idle.connection, deadline).await?;
                 return Ok(PooledConnection { connection: Some(idle.connection), pool: self.0.clone(), permit: Some(permit) });
             }
             drop(idle);
@@ -196,7 +198,7 @@ impl ConnectionPool {
         // hand out a newly opened connection after the caller's budget.
         self.check_checkout_deadline(deadline)?;
         // SEC-02: the request's tenant context travels with every connection the request leases.
-        crate::tenancy::apply_to(&connection).await.map_err(|_| PoolError::Connect)?;
+        apply_tenancy_within(&connection, deadline).await?;
         Ok(PooledConnection { connection: Some(connection), pool: self.0.clone(), permit: Some(permit) })
     }
 
@@ -206,6 +208,16 @@ impl ConnectionPool {
         }
         self.0.checkouts.close();
         self.0.idle.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    }
+}
+
+/// Run the per-request tenant-context statements under the checkout deadline. A timeout is `PoolError::Timeout`; the caller drops the
+/// connection (its protocol state is unknown after a cancelled round trip), so a cancelled connection is never reused.
+async fn apply_tenancy_within(connection: &OwnedConnection, deadline: Instant) -> Result<(), PoolError> {
+    match tokio::time::timeout_at(deadline, crate::tenancy::apply_to(connection)).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(_)) => Err(PoolError::Connect),
+        Err(_) => Err(PoolError::Timeout),
     }
 }
 
@@ -234,7 +246,9 @@ impl PooledConnection {
             return Err(PoolError::Closed);
         }
 
-        let reset = tokio::time::timeout(self.pool.options.acquire_timeout, async {
+        // The reset is bounded by what is left of the request as well: a request that has spent its budget does not wait for ROLLBACK and
+        // DISCARD ALL round trips; the connection is dropped (the database rolls back on its own) and a later checkout opens a new one.
+        let reset = crate::budget::timeout(self.pool.options.acquire_timeout, async {
             connection.batch_execute("ROLLBACK").await?;
             connection.batch_execute("DISCARD ALL").await
         })
@@ -521,6 +535,108 @@ mod tests {
         .unwrap();
         assert!(matches!(pool.acquire().await, Err(PoolError::Connect | PoolError::Timeout)));
         assert!(matches!(pool.acquire().await, Err(PoolError::Connect | PoolError::Timeout)));
+    }
+
+    /// A proxy in front of the test database. Once `hold` is set it swallows what a client sends on any connection (the connection
+    /// stays open and silent), which is how a database that stops answering looks to the pool: no error, no close, no reply.
+    async fn holding_proxy(hold: Arc<AtomicBool>, after_startup: Arc<AtomicBool>) -> std::net::SocketAddr {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((client, _)) = listener.accept().await else { return };
+                let (hold, after_startup) = (hold.clone(), after_startup.clone());
+                tokio::spawn(async move {
+                    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                    let (host, port) = aip_test_support::endpoint(aip_test_support::test_database_url!()).unwrap();
+                    let Ok(database) = tokio::net::TcpStream::connect((host.as_str(), port)).await else { return };
+                    let (mut client_in, mut client_out) = client.into_split();
+                    let (mut db_in, mut db_out) = database.into_split();
+                    let up = async move {
+                        let mut buffer = [0u8; 8192];
+                        // `after_startup` lets the startup packet (the first chunk) through and holds everything after it.
+                        let mut startup_seen = false;
+                        loop {
+                            let n = client_in.read(&mut buffer).await.unwrap_or(0);
+                            if n == 0 {
+                                return;
+                            }
+                            let held = hold.load(Ordering::SeqCst) || (after_startup.load(Ordering::SeqCst) && startup_seen);
+                            startup_seen = true;
+                            if !held && db_out.write_all(&buffer[..n]).await.is_err() {
+                                return;
+                            }
+                        }
+                    };
+                    let down = async move {
+                        let _ = tokio::io::copy(&mut db_in, &mut client_out).await;
+                    };
+                    tokio::select! { _ = up => {}, _ = down => {} }
+                });
+            }
+        });
+        address
+    }
+
+    fn tenant_scope<F: std::future::Future>(future: F) -> impl std::future::Future<Output = F::Output> {
+        spike_v3_write::tenant_ctx::with_request_cell(async move {
+            assert!(spike_v3_write::tenant_ctx::bind(spike_v3_write::tenant_ctx::TenantContext { actor: "1".into(), tenant: "t1".into() }));
+            future.await
+        })
+    }
+
+    /// FINAL-07: the tenant context query a checkout runs is part of the checkout, so it is bounded by the checkout's deadline.
+    /// Before the fix a database that went silent between the pool's liveness check and this query held the checkout forever.
+    #[tokio::test]
+    async fn tenant_context_on_a_reused_connection_respects_the_checkout_deadline() {
+        let hold = Arc::new(AtomicBool::new(false));
+        let proxy = holding_proxy(hold.clone(), Arc::default()).await;
+        let pool = ConnectionPool::new(aip_test_support::database_url_via_proxy(proxy.port()), PoolOptions { max_size: 1, ..PoolOptions::default() })
+            .unwrap();
+        let first = pool.acquire().await.unwrap();
+        let first_pid: i32 = first.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
+        first.release().await.unwrap();
+        hold.store(true, Ordering::SeqCst);
+
+        let started = Instant::now();
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(4),
+            tenant_scope(async { pool.acquire_until(Instant::now() + Duration::from_millis(500)).await.map(|_| ()) }),
+        )
+        .await;
+        let elapsed = started.elapsed();
+        assert!(outcome.is_ok(), "the checkout was still waiting for the tenant context after 4 s");
+        assert!(matches!(outcome.unwrap(), Err(PoolError::Timeout)), "a checkout past its deadline is a timeout");
+        assert!(elapsed < Duration::from_millis(1200), "returned at the deadline, not later: {elapsed:?}");
+
+        // The connection that was cancelled mid-query is discarded, never handed out again, and the slot is free.
+        hold.store(false, Ordering::SeqCst);
+        let second = tokio::time::timeout(Duration::from_secs(3), pool.acquire()).await.expect("the pool slot was returned").unwrap();
+        let second_pid: i32 = second.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
+        assert_ne!(first_pid, second_pid, "a connection cancelled during the checkout must not be reused");
+        second.release().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn tenant_context_on_a_new_connection_respects_the_checkout_deadline() {
+        let hold = Arc::new(AtomicBool::new(false));
+        let after_startup = Arc::new(AtomicBool::new(true));
+        let proxy = holding_proxy(hold.clone(), after_startup.clone()).await;
+        let pool = ConnectionPool::new(aip_test_support::database_url_via_proxy(proxy.port()), PoolOptions { max_size: 1, ..PoolOptions::default() })
+            .unwrap();
+        // The handshake goes through, then the database goes silent: the first thing a new connection does after it is up is the tenant query.
+        let started = Instant::now();
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(4),
+            tenant_scope(async { pool.acquire_until(Instant::now() + Duration::from_millis(900)).await.map(|_| ()) }),
+        )
+        .await;
+        let elapsed = started.elapsed();
+        assert!(outcome.is_ok(), "the checkout was still waiting for the tenant context after 4 s");
+        assert!(outcome.unwrap().is_err());
+        assert!(elapsed < Duration::from_millis(1500), "returned at the deadline, not later: {elapsed:?}");
+        after_startup.store(false, Ordering::SeqCst);
+        pool.acquire().await.expect("the slot is free again").release().await.unwrap();
     }
 
     #[tokio::test]

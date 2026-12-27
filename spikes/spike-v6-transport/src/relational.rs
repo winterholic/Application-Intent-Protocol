@@ -21,7 +21,7 @@ pub(crate) async fn handle(backend: &dyn RelationalBackend, facts: &Value, path:
             "msg": format!("{} adapter는 {path}를 아직 지원하지 않음", backend.adapter()),
         });
     }
-    let now = match tokio::time::timeout(server::DB_PREFLIGHT_TIMEOUT, backend.now()).await {
+    let now = match crate::budget::timeout(server::DB_PREFLIGHT_TIMEOUT, backend.now()).await {
         Ok(Ok(now)) => now,
         Ok(Err(code)) => return json!({ "ok": false, "code": code, "msg": "실행 전 DB 조회 실패" }),
         Err(_) => return json!({ "ok": false, "code": "WIRE.DB_UNAVAILABLE", "msg": "실행 전 DB 조회 기한 초과" }),

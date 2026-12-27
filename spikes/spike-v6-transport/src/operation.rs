@@ -8,7 +8,7 @@ use tokio_postgres::{types::ToSql, Client};
 pub(crate) async fn authorize(db: &Client, facts: &Value, name: &str, input: &Value, caller: &Caller, wire: IdWire) -> Result<(), Reject> {
     let plan = spike_v2_read::plan::plan_operation_authorization(facts, name, input, caller, wire)?;
     let params: Vec<&(dyn ToSql + Sync)> = plan.params.iter().map(|value| value as _).collect();
-    let result = tokio::time::timeout(super::server::DB_PREFLIGHT_TIMEOUT, db.query_one(&plan.sql, &params)).await;
+    let result = crate::budget::timeout(super::server::DB_PREFLIGHT_TIMEOUT, db.query_one(&plan.sql, &params)).await;
     match result {
         Ok(Ok(row)) if row.get::<_, bool>(0) => Ok(()),
         Ok(Ok(_)) => Err(Reject { code: "WIRE.ACCESS_DENIED", msg: "operation 실행 정책 거부".into() }),
@@ -29,7 +29,7 @@ pub async fn invoke_native_keyed(db: &mut Client, facts: &Value, body: &Value, c
         Err(error) => return json!({"ok":false,"code":error.code}),
     };
     let params: Vec<&(dyn ToSql + Sync)> = plan.params.iter().map(|value| value as _).collect();
-    let row = match tokio::time::timeout(std::time::Duration::from_millis(plan.deadline_ms), db.query_opt(&plan.sql, &params)).await {
+    let row = match crate::budget::timeout_declared(std::time::Duration::from_millis(plan.deadline_ms), db.query_opt(&plan.sql, &params)).await {
         Ok(Ok(Some(row))) => row,
         Ok(Ok(None)) => return json!({"ok":false,"code":"WIRE.ACCESS_DENIED"}),
         _ => return json!({"ok":false,"code":"WIRE.DB_UNAVAILABLE"}),
@@ -97,11 +97,15 @@ pub async fn invoke_with_launch(
     let started = std::time::Instant::now();
     let op_name = body["operation"].as_str().unwrap_or("unknown");
     let deadline = facts["operations"][op_name]["deadlineMs"].as_u64().unwrap_or(30_000);
-    let result =
-        match tokio::time::timeout(std::time::Duration::from_millis(deadline), invoke_inner(db, facts, body, caller, wire, config, launch)).await {
-            Ok(result) => result,
-            Err(_) => json!({"ok":false,"code":"WIRE.DEADLINE_EXCEEDED"}),
-        };
+    let result = match crate::budget::timeout_declared(
+        std::time::Duration::from_millis(deadline),
+        invoke_inner(db, facts, body, caller, wire, config, launch),
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(_) => json!({"ok":false,"code":"WIRE.DEADLINE_EXCEEDED"}),
+    };
     let (status, code) = if result["ok"] == true { (200, None) } else { (400, result["code"].as_str()) };
     crate::metrics::observe_operation(op_name, status, code, started.elapsed());
     result
@@ -127,7 +131,7 @@ async fn invoke_inner(
         Err(_) => return json!({"ok":false,"code":"WIRE.WORKER_FAILED"}),
     };
     let deadline = facts["operations"][name]["deadlineMs"].as_u64().unwrap();
-    let result = tokio::time::timeout(
+    let result = crate::budget::timeout_declared(
         std::time::Duration::from_millis(deadline),
         spike_v4_worker::invoke_operation(&mut worker, facts, name, input, caller, wire),
     )
