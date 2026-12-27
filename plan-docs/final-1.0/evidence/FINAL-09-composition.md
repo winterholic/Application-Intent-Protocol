@@ -48,7 +48,10 @@ node --test product/tests/rollout-gates.test.mjs product/tests/semantic-chain.te
 
 `.github/workflows/worker-jobs-linux.yml`의 "Run installed product SDK smoke" 다음에 단계 "FINAL-09 composed business flows on the official CLI"를 추가했다. 다섯 흐름과 FINAL-05의 `final-authz-lifecycle`, `final-authz-declarative`를 `--test-concurrency=1`로 돌린다. Bubblewrap 경로에서 같은 시험이 도는지가 목적이다.
 
-LINUX_RESULT_PLACEHOLDER
+디스패치 결과(`gh workflow run worker-jobs-linux.yml --ref main`, Bubblewrap 샌드박스):
+
+- run `52065010763`(SHA `47039243`): 해당 단계 `success`(36초), run 전체 `success`. 이 SHA의 `final-authz-lifecycle`은 8개 시험이었다.
+- run `52067226710`(SHA `42561932`, 이후 추가한 account-state와 쓰기 확장 정지 시험 포함, 모두 `02a2721a` 이후): 해당 단계 `success`(38초). run 전체의 결론은 이 문서를 쓸 때 아직 `in_progress`였다. 다른 단계의 결과는 이 증거의 범위가 아니다.
 
 ## 하지 않은 것
 
