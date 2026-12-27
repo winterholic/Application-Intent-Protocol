@@ -249,6 +249,9 @@ pub struct ResourceLimitsConfig {
     pub per_principal_realtime: usize,
     pub per_principal_workers: usize,
     pub per_principal_uploads: usize,
+    /// How long a stopping service (SIGTERM, Ctrl-C) waits for in-flight requests and running jobs before it aborts them, in
+    /// milliseconds (FINAL-06). `0` aborts at once. At most 300000. Keep it below the orchestrator's kill timeout.
+    pub shutdown_grace_ms: u64,
 }
 
 #[derive(Deserialize)]
@@ -283,6 +286,7 @@ impl Default for ResourceLimitsConfig {
             per_principal_realtime: limits.per_principal_realtime,
             per_principal_workers: limits.per_principal_workers,
             per_principal_uploads: limits.per_principal_uploads,
+            shutdown_grace_ms: spike_v6_transport::shutdown::DEFAULT_GRACE.as_millis() as u64,
         }
     }
 }
@@ -540,6 +544,11 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
             per_principal_uploads: limits.per_principal_uploads,
         }
     });
+    let shutdown_grace =
+        config.limits.as_ref().map_or(spike_v6_transport::shutdown::DEFAULT_GRACE, |limits| Duration::from_millis(limits.shutdown_grace_ms));
+    if shutdown_grace > spike_v6_transport::shutdown::MAX_GRACE {
+        return Err(configuration_error());
+    }
     if let Some(pools) = &config.job_pools {
         spike_v6_transport::job_pools::validate_config(pools).map_err(|_| configuration_error())?;
     }
@@ -604,6 +613,8 @@ pub(super) fn build_with_environment(config: &super::Config, lookup: &impl Fn(&s
             outbox_unhandled_days: config.retention.outbox_unhandled_days,
             events_days: config.retention.events_days,
         },
+        shutdown_grace,
+        drain: Default::default(),
     };
     result.validate().map_err(|_| configuration_error())?;
     Ok(result)

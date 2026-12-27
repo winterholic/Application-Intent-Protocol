@@ -893,6 +893,14 @@ pub trait RelationalJobs: Send + Sync {
     fn handle<'a>(&'a self, path: &'a str, body: &'a Value, grant: &'a DurablePrincipal) -> BackendFuture<'a, Value>;
     /// Dropping this future must also stop its workers. The server owns and cancels it on shutdown.
     fn supervise(self: Arc<Self>) -> BackendFuture<'static, ()>;
+    /// Whether this supervisor honors a graceful stop (FINAL-06): after [`begin_drain`](Self::begin_drain) it claims nothing new,
+    /// lets the runs it already started finish and returns. The server waits for such a supervisor during a drain. One that does not
+    /// is aborted at once with the other background tasks, which is the pre-drain behavior.
+    fn drains(&self) -> bool {
+        false
+    }
+    /// Stops claiming new runs; runs already claimed continue. Called once, when the server starts draining.
+    fn begin_drain(&self) {}
     /// Hands the adapter the server's OTLP exporter once it has started (the adapter is built before the listener). Spans are only
     /// observability: an adapter that does not export keeps the default, and a missing exporter never changes a job's behaviour.
     fn install_otlp(&self, exporter: Arc<crate::otlp::OtlpExporter>) {

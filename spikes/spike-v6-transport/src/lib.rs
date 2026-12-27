@@ -51,6 +51,7 @@ pub mod relational_jobs;
 pub mod rollout;
 pub mod schedule;
 pub mod server;
+pub mod shutdown;
 pub(crate) mod slots;
 pub mod socketio;
 pub mod stream_transport;
@@ -1989,6 +1990,13 @@ async fn serve_request(
     let mut w = Response { writer: w, origin: None, private_object: false, head_only: false, deadline, trace: trace::Trace::default() };
     w.trace.set_otlp_exporter(runtime.otlp.clone());
     let mut rd = BufReader::new(r);
+    // A connection that has not sent a byte when the server starts draining is closed at once: it holds no work, and waiting for
+    // it would keep a stop waiting for a client that may never send. A request that has begun is served to the end.
+    tokio::select! {
+        biased;
+        _ = tokio::time::timeout_at(deadline, rd.fill_buf()) => {}
+        _ = shutdown::closing() => return,
+    }
     let mut line = String::new();
     if let Err(code) = header_line(&mut rd, &mut line, deadline).await {
         return reply(&mut w, &json!({ "ok": false, "code": code, "msg": "요청 줄 상한 또는 형식 오류" }).to_string()).await;

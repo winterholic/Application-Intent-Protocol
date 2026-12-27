@@ -279,10 +279,12 @@ mod worker_lifetime {
         let pid_result = wait_pid(&pid_file, Duration::from_secs(5)).await;
         match pid_result {
             Ok(pid) => {
-                match timeout(Duration::from_secs(1), server.shutdown()).await {
+                // FINAL-06: shutdown drains. The request in flight (a worker that never answers) runs to its own 5s extension deadline,
+                // which reaps the worker; the stop is bounded by that deadline, not by the 15s default grace.
+                match timeout(Duration::from_secs(9), server.shutdown()).await {
                     Ok(Ok(())) => {}
                     Ok(Err(error)) => failures.push(format!("{lang:?} server shutdown failed: {:?}", error.kind())),
-                    Err(_) => failures.push(format!("{lang:?} server shutdown exceeded 1s")),
+                    Err(_) => failures.push(format!("{lang:?} server shutdown exceeded 9s")),
                 }
                 if !wait_dead(pid).await {
                     failures.push(format!("{lang:?} shutdown child {pid} survived for 1s"));
@@ -300,6 +302,7 @@ mod worker_lifetime {
         }
 
         match timeout(Duration::from_secs(1), pending).await {
+            // The drained request answers with its typed timeout; it must never be a success.
             Ok(Ok(Ok(response))) if !String::from_utf8_lossy(&response).contains("\"ok\":true") => {}
             Ok(Ok(Ok(response))) => failures.push(format!("{lang:?} shutdown returned successful HTTP: {}", String::from_utf8_lossy(&response))),
             Ok(Ok(Err(error))) => {

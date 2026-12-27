@@ -703,6 +703,10 @@ pub(crate) async fn listen_with_fingerprint(
         .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
     let listener = TcpListener::bind(address).await?;
     let address = listener.local_addr()?;
+    // Each server owns its drain signal, so two servers built from clones of one `Infrastructure` never stop together.
+    runtime.infrastructure.drain = crate::shutdown::Drain::default();
+    let drain = runtime.infrastructure.drain.clone();
+    let grace = runtime.infrastructure.shutdown_grace.min(crate::shutdown::MAX_GRACE);
     let facts = Arc::new(facts);
     let runtime = Arc::new(runtime);
     let keys = Keyring::generate();
@@ -711,11 +715,17 @@ pub(crate) async fn listen_with_fingerprint(
     let task = tokio::spawn(async move {
         let mut requests = JoinSet::new();
         let mut background = JoinSet::new();
+        // The loops that claim and run jobs. They are the only background tasks a drain waits for.
+        let mut job_loops = JoinSet::new();
         if let Some(jobs) = &runtime.infrastructure.relational_jobs {
-            background.spawn(jobs.clone().supervise());
+            if jobs.drains() {
+                job_loops.spawn(jobs.clone().supervise());
+            } else {
+                background.spawn(jobs.clone().supervise());
+            }
         }
         if crate::durable::enabled(&facts) && runtime.authenticator.is_some() && runtime.deployment.is_some() {
-            background.spawn(crate::durable::supervisor(runtime.clone(), facts.clone(), wire));
+            job_loops.spawn(crate::durable::supervisor(runtime.clone(), facts.clone(), wire));
         }
         if runtime.infrastructure.privacy.is_some() && runtime.deployment.is_some() {
             background.spawn(crate::privacy::supervise(runtime.clone()));
@@ -755,15 +765,7 @@ pub(crate) async fn listen_with_fingerprint(
                 }
                 connection=listener.accept()=> match connection {
                     Ok((sock,_))=>{
-                        if let Ok(permit) = connections.clone().try_acquire_owned() {
-                            let deadline = tokio::time::Instant::now() + REQUEST_TIMEOUT;
-                            let (facts, keys, fingerprint, runtime) = (facts.clone(), request_keys.clone(), fingerprint.clone(), runtime.clone());
-                            requests.spawn(async move {
-                                let _permit = permit;
-                                // The scope holds the W3C trace context of this request for the outbound calls it makes.
-                                aip_execution::trace_context::scope(crate::serve_conn(sock, facts, keys, fingerprint, wire, runtime, deadline)).await;
-                            });
-                        }
+                        spawn_connection(&mut requests, &connections, sock, &facts, &request_keys, &fingerprint, wire, &runtime, &drain);
                     }
                     Err(e)=>{
                         // EMFILE·ECONNABORTED 같은 일시 오류가 진행 중인 요청과 listener 전체를 내리면 한 연결 폭주로 서비스가 멈춘다.
@@ -778,6 +780,11 @@ pub(crate) async fn listen_with_fingerprint(
                     crate::log_line!("{}", serde_json::json!({"event":"background_task_failed","reason":reason}));
                     break Err(io::Error::other(reason));
                 }
+                Some(result)=job_loops.join_next(), if !job_loops.is_empty()=> {
+                    let reason = if result.is_err() { "job supervisor failed" } else { "job supervisor exited unexpectedly" };
+                    crate::log_line!("{}", serde_json::json!({"event":"background_task_failed","reason":reason}));
+                    break Err(io::Error::other(reason));
+                }
                 Some(result)=requests.join_next(), if !requests.is_empty()=> {
                     // 요청 하나의 panic이 다른 연결과 listener 전체를 내리지 않게 한다. 취소는 종료 중에만 생긴다.
                     if let Err(e)=result {
@@ -787,15 +794,70 @@ pub(crate) async fn listen_with_fingerprint(
                 }
             }
         };
+        // FINAL-06 drain. Order matters: not-ready and the stream close first, so a balancer and a client move away; then the listener,
+        // after taking what the kernel already queued; then the claim stop. In-flight work gets the bounded grace.
+        let started = tokio::time::Instant::now();
+        drain.begin();
+        if let Some(jobs) = &runtime.infrastructure.relational_jobs {
+            jobs.begin_drain();
+        }
+        while let Ok(Ok((sock, _))) = tokio::time::timeout(std::time::Duration::ZERO, listener.accept()).await {
+            spawn_connection(&mut requests, &connections, sock, &facts, &request_keys, &fingerprint, wire, &runtime, &drain);
+        }
         drop(listener);
+        crate::log_line!(
+            "{}",
+            serde_json::json!({"event":"shutdown_draining","requests":requests.len(),"jobLoops":job_loops.len(),"graceMs":grace.as_millis() as u64})
+        );
+        let settled = tokio::time::timeout(grace, async {
+            while requests.join_next().await.is_some() {}
+            while job_loops.join_next().await.is_some() {}
+        })
+        .await
+        .is_ok();
+        let (aborted_requests, aborted_job_loops) = (requests.len(), job_loops.len());
+        // Whatever is left is aborted. A job aborted here keeps its lease and journal: it resumes by takeover once the lease expires.
         requests.shutdown().await;
+        job_loops.shutdown().await;
         background.shutdown().await;
         if let Some(pool) = &runtime.db_pool {
             pool.close();
         }
+        crate::log_line!(
+            "{}",
+            serde_json::json!({"event":"shutdown_complete","drained":settled,"abortedRequests":aborted_requests,"abortedJobLoops":aborted_job_loops,
+                "elapsedMs":started.elapsed().as_millis() as u64})
+        );
         result
     });
     Ok(Server { address, keys, task: Some(task), shutdown: Some(shutdown) })
+}
+
+/// Starts one connection's task if the connection limit allows it; a refused connection is simply dropped.
+#[allow(clippy::too_many_arguments)] // The per-connection state the server task already holds.
+fn spawn_connection(
+    requests: &mut JoinSet<()>,
+    connections: &Arc<tokio::sync::Semaphore>,
+    sock: tokio::net::TcpStream,
+    facts: &Arc<Value>,
+    keys: &Keyring,
+    fingerprint: &Option<Arc<str>>,
+    wire: IdWire,
+    runtime: &Arc<Runtime>,
+    drain: &crate::shutdown::Drain,
+) {
+    let Ok(permit) = connections.clone().try_acquire_owned() else { return };
+    let deadline = tokio::time::Instant::now() + REQUEST_TIMEOUT;
+    let (facts, keys, fingerprint, runtime, drain) = (facts.clone(), keys.clone(), fingerprint.clone(), runtime.clone(), drain.clone());
+    requests.spawn(async move {
+        let _permit = permit;
+        // The scope holds the W3C trace context of this request for the outbound calls it makes, and the drain signal for its streams.
+        crate::shutdown::scope(
+            drain,
+            aip_execution::trace_context::scope(crate::serve_conn(sock, facts, keys, fingerprint, wire, runtime, deadline)),
+        )
+        .await;
+    });
 }
 
 pub async fn listen_with_extensions(

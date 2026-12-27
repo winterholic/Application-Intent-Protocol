@@ -286,6 +286,11 @@ where
                 close(&mut socket, CloseCode::Policy, "connection lifetime").await;
                 return Ok(());
             }
+            // FINAL-06: a draining server asks the client to come back (1001), so it reconnects to another instance.
+            _ = crate::shutdown::closing() => {
+                close(&mut socket, CloseCode::Away, "server shutdown").await;
+                return Ok(());
+            }
             _ = pending_until(token_by) => {
                 close(&mut socket, CloseCode::Policy, "WIRE.TOKEN_EXPIRED").await;
                 return Ok(());

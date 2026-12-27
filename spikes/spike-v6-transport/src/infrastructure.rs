@@ -235,6 +235,11 @@ pub struct Infrastructure {
     /// The encryption boundary (SEC-09): key source, data-key store, sealer, opener and blind index of this deployment. A deployment
     /// that declares encrypted fields serves only when this is set (PostgreSQL only).
     pub encryption: Option<Arc<aip_execution::encryption_boundary::EncryptionBoundary>>,
+    /// How long a stopping server waits for in-flight requests and running jobs before it aborts them (FINAL-06).
+    pub shutdown_grace: std::time::Duration,
+    /// The drain signal of the server built from this value. Each server replaces it with its own at start, so cloning an
+    /// `Infrastructure` never ties two servers together.
+    pub drain: crate::shutdown::Drain,
 }
 
 impl Default for Infrastructure {
@@ -284,6 +289,8 @@ impl Default for Infrastructure {
             rollout: None,
             compatibility: None,
             encryption: None,
+            shutdown_grace: crate::shutdown::DEFAULT_GRACE,
+            drain: crate::shutdown::Drain::default(),
         }
     }
 }

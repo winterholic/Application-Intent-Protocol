@@ -36,6 +36,10 @@ pub(crate) async fn probe(path: &str, runtime: &Runtime) -> (&'static str, Strin
     if path == "/health" {
         return ("200 OK", r#"{"ok":true,"status":"live"}"#.into());
     }
+    // A draining server is not ready, whatever the database says: the balancer must stop sending it work. It stays live.
+    if runtime.infrastructure.drain.is_draining() {
+        return ("503 Service Unavailable", r#"{"ok":false,"status":"draining"}"#.into());
+    }
     let key = runtime as *const Runtime as usize;
     // Idle: check fresh. Busy: another check is running, so answer with its predecessor instead of waiting in line.
     let permit = match READY_GATE.try_acquire() {

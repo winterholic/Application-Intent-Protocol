@@ -85,6 +85,30 @@ PostgreSQL 읽기의 선언 기한이 2초 이하이면 해당 읽기 트랜잭�
 
 응답은 `cache-control: no-store`이며 digest·버전·DB 주소·오류 원문을 포함하지 않는다. readiness 검사는 2초로 제한한다. 인증 없는 probe가 요청 pool을 고갈시키지 않도록 process당 동시에 하나의 readiness 검사만 DB 연결을 사용한다. 검사가 진행 중일 때 들어온 probe는 줄을 서지 않고 직전 응답(최대 10초 전까지)을 바로 돌려받으므로 probe flood가 load balancer의 probe를 막지 못한다. 한가할 때는 매번 새로 검사한다. 공개 proxy에 두지 않고 내부 listener에서만 probe를 열려면 proxy에서 `/health`·`/ready` 경로를 외부로 노출하지 않는다. probe 경로는 webhook 경로로 설정할 수 없다. readiness가 worker 확장 import나 외부 provider 연결까지 보증하지는 않는다.
 
+### 종료(graceful shutdown, FINAL-06)
+
+`aip service serve`는 SIGTERM이나 Ctrl-C를 받으면 바로 끊지 않고 제한 시간 안에서 비운다(drain). 순서와 보장은 다음과 같다.
+
+1. `/ready`가 503 `{"ok":false,"status":"draining"}`로 바뀐다. `/health`는 계속 200이다(프로세스는 살아 있다).
+2. 새 연결 수락을 멈춘다. 이미 커널 대기열에 있던 연결은 받아서 처리하고, 아직 한 바이트도 보내지 않은 연결은 바로 닫는다.
+3. 새 job을 claim하지 않고 schedule·outbox·message 발사도 멈춘다(PostgreSQL과 MySQL 모두). 이미 시작한 job은 계속 돈다.
+4. 이미 시작한 요청은 끝까지 처리한다. 요청 하나의 상한은 원래 5초이므로 한 번 시작한 요청은 대부분 그 안에 끝난다. 실행 중인 job은 자기 deadline까지 걸릴 수 있어 아래 제한 시간이 상한이다.
+5. 장기 SSE·WebSocket·Socket.IO 연결은 즉시 닫는다. SSE는 `: close: server shutdown` 주석 줄 뒤에 끝나고, WebSocket·Socket.IO는 close code 1001(going away)이다. 클라이언트는 마지막 cursor로 다른 인스턴스에 다시 연결하면 된다.
+6. 제한 시간이 지나도 끝나지 않은 요청과 job은 중단하고 worker process를 정리한 뒤 DB pool을 닫고 프로세스가 끝난다.
+
+제한 시간은 `limits.shutdown_grace_ms`(기본 15000, 0이면 바로 중단, 최대 300000)이다. 오케스트레이터의 강제 종료 시간(Kubernetes `terminationGracePeriodSeconds` 기본 30초)보다 짧게 둔다. drain 상태와 결과는 stderr JSON 줄 `shutdown_draining`(남은 요청 수, job loop 수, 제한 시간)과 `shutdown_complete`(`drained`, 중단한 요청·job loop 수, 걸린 시간)로 남는다. 연결이 하나도 없으면 바로 끝난다.
+
+정상 종료와 비정상 종료의 보장 범위는 다르다.
+
+| | 정상 종료(SIGTERM, 제한 시간 안) | 제한 시간 초과 | 비정상 종료(SIGKILL, crash, 전원 차단) |
+|---|---|---|---|
+| 진행 중 요청 | 끝까지 처리하고 응답을 보낸다 | 연결이 끊긴다. 클라이언트는 응답을 받지 못한다 | 연결이 끊긴다 |
+| 쓰기 요청 | 응답과 커밋이 일치한다 | 커밋됐는지 알 수 없다. 같은 key로 다시 보내면 한 번만 적용된다(`WIRE.COMMIT_UNKNOWN` 계약 그대로) | 같다 |
+| 실행 중 job | 끝나고 정산된다 | run은 RUNNING·lease를 쥔 채 남고 worker process는 정리된다. lease(30초)가 끝나면 다른 인스턴스가 다음 attempt로 인수한다 | lease가 끝나면 다른 인스턴스가 인수한다. Linux bubblewrap worker는 `--die-with-parent`로 같이 끝나지만, 다른 격리 모드의 worker process가 남는지는 이 문서의 보장이 아니다 |
+| 외부 효과 | 완료한 효과는 journal에 확정된다 | journal에 의도만 있고 결과가 없는 효과는 인수한 attempt가 기존 journal 규칙대로 다룬다(재시도 가능한 것만 다시 보내고, 불확실한 것은 `WIRE.EFFECT_UNKNOWN`으로 남는다) | 같다 |
+
+이 설계는 외부 효과를 정확히 한 번 실행한다고 주장하지 않는다. 같은 effect key의 journal이 중복을 막고, 응답을 받지 못한 호출은 provider가 같은 key를 지원할 때만 안전하게 다시 보낼 수 있다. 중단된 job의 attempt는 crash와 똑같이 소모된다(`max_attempts`를 넘기면 `attempts_exhausted`). 배포 때문에 잦게 중단되는 긴 job은 attempt 수를 넉넉히 두거나 제한 시간을 job 길이에 맞춘다. 인수는 lease가 끝난 뒤이므로 중단된 job의 지연은 최대 lease 시간(30초)이다.
+
 Redis를 TLS로 연결하려면 `workers.redis.uri_env`의 값을 `rediss://` 주소로 두고, 사설 CA는 `workers.redis.tls_ca_file`(설정 파일 기준 상대 경로, 최대 64KiB PEM)로 준다. 인증서와 호스트명을 항상 검증하며 끌 수 없다(`#insecure`는 `REDIS_CAPABILITY_CONFIG`). CA를 읽을 수 없으면 `REDIS_CA_IO`, 신뢰할 수 없는 인증서·호스트명 불일치·연결 실패는 listening 전에 `REDIS_CAPABILITY_UNAVAILABLE`이다. 평문으로 내려가지 않는다. 선택형 Mongo/Redis read adapter 상태는 MySQL `service serve`의 `listening` JSON과 `POST /capabilities`의 infrastructure catalog에서 확인한다. `configured:false, status:"unavailable"`은 해당 adapter가 설정되지 않았음을 뜻하며 서비스 전체를 unready로 만들지 않는다. 설정된 adapter의 연결/readiness 실패는 listening 전에 startup 오류로 반환된다. 전체 probe 의미는 위 `/ready` 계약 그대로다.
 
 ### 서비스 주체와 trigger

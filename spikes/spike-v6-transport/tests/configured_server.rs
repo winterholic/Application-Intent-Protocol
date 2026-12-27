@@ -88,11 +88,24 @@ async fn chosen_port_conflict_and_shutdown_close_listener_and_incomplete_request
     let mut sock = TcpStream::connect(address).await.unwrap();
     sock.write_all(b"POST /read HTTP/1.1\r\ncontent-length: 40\r\n\r\n{").await.unwrap();
     tokio::time::sleep(Duration::from_millis(30)).await;
+    // FINAL-06: a request that has begun is drained, not aborted. This one never completes, so it ends with the request time limit
+    // (5 s), well inside the shutdown grace, and gets a typed refusal rather than a success.
+    let stopping = std::time::Instant::now();
     server.shutdown().await.unwrap();
+    assert!(
+        stopping.elapsed() < Duration::from_secs(8),
+        "shutdown waits for the request's own time limit, not the whole grace: {:?}",
+        stopping.elapsed()
+    );
     assert!(TcpStream::connect(address).await.is_err());
     let mut buffer = vec![];
     let end = timeout(Duration::from_secs(1), sock.read_to_end(&mut buffer)).await.expect("request task must terminate on shutdown");
-    assert!(end.is_err() || end.unwrap() == 0, "incomplete request must not produce a successful response");
+    let reply = String::from_utf8_lossy(&buffer);
+    assert!(
+        end.is_err() || end.unwrap() == 0 || reply.contains("WIRE.REQUEST_TIMEOUT"),
+        "incomplete request must not produce a successful response: {reply}"
+    );
+    assert!(!reply.contains("\"ok\":true"), "{reply}");
 }
 
 #[tokio::test]

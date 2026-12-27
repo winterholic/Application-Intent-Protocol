@@ -112,6 +112,23 @@ impl Server {
         }
     }
 
+    /// SIGTERM to the service process only (its workers are its children, not signalled), then wait for it to exit. Returns the exit
+    /// status and how long the stop took. A service that does not stop within `within` is killed and fails the test loudly.
+    pub async fn terminate(mut self, within: Duration) -> (std::process::ExitStatus, Duration) {
+        let started = std::time::Instant::now();
+        let signalled = std::process::Command::new("kill").args(["-s", "TERM", &self.pid.to_string()]).status().is_ok_and(|status| status.success());
+        assert!(signalled, "SIGTERM to {} failed", self.pid);
+        let mut child = self.child.take().expect("the service is running");
+        match tokio::time::timeout(within, child.wait()).await {
+            Ok(status) => (status.expect("wait"), started.elapsed()),
+            Err(_) => {
+                self.child = Some(child);
+                self.kill_group();
+                panic!("the service did not stop within {within:?} of SIGTERM");
+            }
+        }
+    }
+
     fn kill_group(&self) -> bool {
         // The shell builtin is used because `/bin/kill` is not present on every Linux image; `--` keeps the negative process-group
         // id from being read as an option. Verified on macOS and on Debian's dash.

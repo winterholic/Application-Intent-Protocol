@@ -1526,9 +1526,17 @@ pub(crate) async fn supervisor(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire
     let pools = crate::job_pools::plan(&facts, rt.infrastructure.job_pools.as_ref(), rt.infrastructure.resource_limits.jobs).unwrap_or_default();
     let running: Vec<Arc<std::sync::atomic::AtomicUsize>> = pools.iter().map(|_| Arc::default()).collect();
     let declared = Arc::new(crate::job_pools::declared_queues(&facts));
+    let drain = rt.infrastructure.drain.clone();
     loop {
+        // FINAL-06: once the server drains, nothing new is claimed or fired; the runs already started finish (or the server aborts
+        // this loop at the end of the grace period and their leases expire for a takeover).
+        if drain.is_draining() {
+            maintenance_tasks.abort_all();
+            while tasks.join_next().await.is_some() {}
+            return;
+        }
         for (pool, running) in pools.iter().zip(&running) {
-            while running.load(std::sync::atomic::Ordering::SeqCst) < pool.cap {
+            while running.load(std::sync::atomic::Ordering::SeqCst) < pool.cap && !drain.is_draining() {
                 let claim = observed_maintenance(MaintenanceBackend::Postgres, MaintenanceLane::Claim, async {
                     let mut db = connect(&rt).await?;
                     let tx = db.transaction().await.map_err(db_error)?;
@@ -1576,6 +1584,7 @@ pub(crate) async fn supervisor(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire
         }
         tokio::select! {
             _=tokio::time::sleep(Duration::from_millis(100))=>{},
+            _=drain.begun()=>{},
             Some(result)=tasks.join_next(),if !tasks.is_empty()=> {if result.is_err(){crate::log_line!("{{\"event\":\"job_task_failed\"}}");}},
             _=maintenance_tasks.join_next()=> {
                 crate::log_line!("{{\"event\":\"job_maintenance_task_failed\"}}");

@@ -37,6 +37,10 @@ name = "mysql_ops09_resilience"
 required-features = ["mysql"]
 
 [[test]]
+name = "mysql_graceful_shutdown"
+required-features = ["mysql"]
+
+[[test]]
 name = "mysql_compat_coexistence"
 required-features = ["mysql"]
 

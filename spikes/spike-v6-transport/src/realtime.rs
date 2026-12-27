@@ -177,7 +177,29 @@ fn lifetime_with_token(lifetime: Duration, remaining: Option<Duration>) -> Durat
     remaining.map_or(lifetime, |remaining| lifetime.min(remaining))
 }
 
+/// Serves one SSE subscription until its lifetime ends, it fails, or the server starts draining. A drain ends it with a comment
+/// frame a client can tell from a failure; the client reconnects (with its last cursor) to another instance.
 pub(crate) async fn serve_sse<W, F>(
+    writer: &mut W,
+    subscription: Subscription,
+    options: &RealTimeOptions,
+    changes: tokio::sync::watch::Receiver<u64>,
+    poll: F,
+) -> io::Result<()>
+where
+    W: AsyncWriteExt + Unpin,
+    F: FnMut(&Subscription, &str) -> PollFuture,
+{
+    tokio::select! {
+        result = serve_sse_until_done(writer, subscription, options, changes, poll) => result,
+        _ = crate::shutdown::closing() => {
+            let _ = tokio::time::timeout(CLOSE_TIMEOUT, write_sse(writer, ": close: server shutdown\n\n")).await;
+            Ok(())
+        }
+    }
+}
+
+async fn serve_sse_until_done<W, F>(
     writer: &mut W,
     subscription: Subscription,
     options: &RealTimeOptions,
@@ -686,7 +708,30 @@ async fn poll_query(
     Ok(EventBatch { events: vec![RealtimeEvent { cursor: digest.clone(), payload: json!({"type":kind,"rows":rows}) }], cursor: digest })
 }
 
+/// Runs one WebSocket subscription. A server drain closes it with "going away" (1001), the code a client treats as "reconnect".
 async fn run_ws<S, F>(
+    socket: &mut WebSocketStream<S>,
+    subscription: Subscription,
+    token: &str,
+    options: &RealTimeOptions,
+    changes: tokio::sync::watch::Receiver<u64>,
+    deadline: tokio::time::Instant,
+    poll: &mut F,
+) -> Result<(), tokio_tungstenite::tungstenite::Error>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    F: FnMut(&Subscription, &str, &str) -> PollFuture,
+{
+    tokio::select! {
+        result = run_ws_until_done(socket, subscription, token, options, changes, deadline, poll) => result,
+        _ = crate::shutdown::closing() => {
+            best_effort_close(socket, CloseCode::Away, "server shutdown").await;
+            Ok(())
+        }
+    }
+}
+
+async fn run_ws_until_done<S, F>(
     socket: &mut WebSocketStream<S>,
     subscription: Subscription,
     token: &str,
@@ -911,6 +956,47 @@ mod lifecycle_tests {
         assert!(read_ws_text(&mut server, deadline).await.unwrap().is_none());
         let mut poll = |_: &Subscription, _: &str, _: &str| -> PollFuture { panic!("expired WebSocket started a poll") };
         run_ws(&mut server, subscription(), "token", &options, changes, deadline, &mut poll).await.unwrap();
+    }
+
+    /// FINAL-06: a drain ends an open stream with a close the client reads as "reconnect", while a poll is still pending.
+    #[tokio::test]
+    async fn a_server_drain_closes_sse_and_websocket_streams_for_reconnect() {
+        let drain = crate::shutdown::Drain::default();
+        let (_changes, changes) = tokio::sync::watch::channel(0);
+        let options = RealTimeOptions { max_lifetime: Duration::from_secs(30), ..Default::default() };
+
+        let (mut client, server) = tokio::io::duplex(4096);
+        let sse = tokio::spawn(crate::shutdown::scope(drain.clone(), {
+            let (changes, options) = (changes.clone(), options.clone());
+            async move {
+                let mut writer = server;
+                let mut poll = |_: &Subscription, _: &str| -> PollFuture { Box::pin(std::future::pending()) };
+                serve_sse(&mut writer, subscription(), &options, changes, &mut poll).await
+            }
+        }));
+        let (client_io, server_io) = tokio::io::duplex(4096);
+        let ws = tokio::spawn(crate::shutdown::scope(drain.clone(), async move {
+            let mut socket = WebSocketStream::from_raw_socket(server_io, Role::Server, None).await;
+            let mut poll = |_: &Subscription, _: &str, _: &str| -> PollFuture { Box::pin(std::future::pending()) };
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+            run_ws(&mut socket, subscription(), "token", &options, changes, deadline, &mut poll).await
+        }));
+        let mut websocket = WebSocketStream::from_raw_socket(client_io, Role::Client, None).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!sse.is_finished() && !ws.is_finished(), "streams stay open until the drain");
+        drain.begin();
+        sse.await.unwrap().unwrap();
+        ws.await.unwrap().unwrap();
+        let mut text = String::new();
+        tokio::io::AsyncReadExt::read_to_string(&mut client, &mut text).await.unwrap();
+        assert!(text.contains(": close: server shutdown"), "{text:?}");
+        match websocket.next().await {
+            Some(Ok(Message::Close(Some(frame)))) => {
+                assert_eq!(frame.code, CloseCode::Away);
+                assert_eq!(frame.reason.as_str(), "server shutdown");
+            }
+            other => panic!("expected a going-away close, got {other:?}"),
+        }
     }
 
     #[tokio::test]

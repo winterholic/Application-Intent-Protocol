@@ -57,6 +57,8 @@ pub(crate) struct MysqlJobs {
     job_calls: usize,
     /// The server's OTLP exporter, installed after the listener has started it. Absent means no spans, never a different outcome.
     otlp: std::sync::OnceLock<Arc<spike_v6_transport::otlp::OtlpExporter>>,
+    /// Set by a graceful stop (FINAL-06): nothing new is claimed or fired, the runs already started finish.
+    draining: std::sync::atomic::AtomicBool,
 }
 
 tokio::task_local! {
@@ -277,6 +279,7 @@ impl MysqlJobs {
             membership: infrastructure.tenant_membership.clone(),
             job_calls: infrastructure.resource_limits.job_calls,
             otlp: std::sync::OnceLock::new(),
+            draining: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -1358,6 +1361,12 @@ impl RelationalJobs for MysqlJobs {
     fn supervise(self: Arc<Self>) -> BackendFuture<'static, ()> {
         Box::pin(async move { self.run().await })
     }
+    fn drains(&self) -> bool {
+        true
+    }
+    fn begin_drain(&self) {
+        self.draining.store(true, Ordering::SeqCst);
+    }
     fn submit_service<'a>(
         &'a self,
         principal: &'a spike_v6_transport::triggers::ServicePrincipal,
@@ -1843,8 +1852,15 @@ impl MysqlJobs {
             sampler.sample_queue_depth().await;
         });
         loop {
+            // FINAL-06: after the stop signal nothing new is claimed or fired; the runs already started finish, or the server aborts
+            // this loop at the end of the grace period and their leases expire for a takeover.
+            if self.draining.load(Ordering::SeqCst) {
+                maintenance_tasks.abort_all();
+                while tasks.join_next().await.is_some() {}
+                return;
+            }
             for (pool, running) in self.pools.iter().zip(&running) {
-                while running.load(Ordering::SeqCst) < pool.cap {
+                while running.load(Ordering::SeqCst) < pool.cap && !self.draining.load(Ordering::SeqCst) {
                     let claim = observed_maintenance(MaintenanceBackend::Mysql, MaintenanceLane::Claim, async {
                         let mut conn = self.driver.get_conn_with_timeout().await.map_err(db)?;
                         self.store()?.claim_scoped(&mut conn, &worker, &priorities, &pool.scope).await.map_err(store_error)
