@@ -40,6 +40,9 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 | D SDK·DX | FINAL-10, FINAL-12, FINAL-14 | 서브에이전트 D(완료) | `spikes/spike-v5-sdk/src/python.rs`, `product/python/`, TS 런타임, 템플릿·예제 | IN_PROGRESS |
 | E 배포·마이그레이션 | FINAL-04, FINAL-08, FINAL-11 | 서브에이전트 E(완료) | `crates/aip-cli/src/main.rs`, `crates/aip-migrate/`, preflight 모듈 | IN_PROGRESS |
 | F 매트릭스·독립 검증 | FINAL-16, FINAL-17 | 서브에이전트 F(완료) + 독립 구현자(진행) | `plan-docs/final-1.0/matrix/`, `verification/final-1.0/` | IN_PROGRESS |
+| J 패키징·플랫폼 | FINAL-14 2차 | 서브에이전트 J | Docker, 플랫폼 workflow, 오프라인 wheel, 설치 절차 | IN_PROGRESS |
+| K 부하 중 간헐 실패 | FINAL-15 | 서브에이전트 K | `mysql_managed_jobs` 등 부하 중 실패 원인 | IN_PROGRESS |
+| L RC 준비 | FINAL-18 | 서브에이전트 L | 필수 job 표, 로컬 release-gate, 새 시험 CI 편입, RELEASE 문서 대조 | IN_PROGRESS |
 | I 독립 시험 결함 | FINAL-16 후속 | 서브에이전트 I | 구현자 보고 결함 11건 검증·수정(`FINAL-16-gap-fixes.md`) | IN_PROGRESS |
 | G 확장 ABI | FINAL-13 | 서브에이전트 G(완료) | `spikes/spike-v4-worker/`, worker 런타임, `product/{EXECUTION,MANAGED-EXECUTION}.md`, ABI 문서 | IN_PROGRESS |
 | H 아키텍처 | FINAL-03 | 서브에이전트 H(완료) | `crates/aip-service/` 조립·설정·facts 경계 (B·C 소유 spike-v6 파일 제외) | IN_PROGRESS |
@@ -86,3 +89,4 @@ DONE이 아닌 것: 실행하지 않은 테스트, mock 성공을 실제 provide
 - 2026-12-27: 트랙 B·H 1차 완료 반영(메인 재검증). 사고: 공유 scratchpad env.sh 덮어쓰기와 git stash 공유(worktree 간)로 트랙 간 변경·DB가 잠시 섞임, 각 트랙이 전용 env로 재검증 후 push.
 - 2026-12-27: FINAL-16 set1 1단계 채점, 트랙 I(구현자 보고 결함 검증·수정) 착수.
 - 2026-12-27: 트랙 H 완료(메인 재검증 9614f098). `job_effects_cli` 실패는 superuser DSN 환경 요구로 확정(비superuser 역할로 1 passed).
+- 2026-12-27: 컴퓨터 정지로 트랙 B·I 중단, 미커밋 작업 보존 상태로 재개. 트랙 J·K·L 추가.
