@@ -5,6 +5,8 @@
 > 목표: 일반 백엔드 프레임워크로 가능한 업무를 AIP 제품 경로에서 안전하고 자연스럽게 수행하도록 확장한다. 단순 기능 수 증가보다 앱별 반복 코드와 별도 서버 필요성을 줄이는 것이 목적이다.
 
 > 2026-12-27: 1.0 출시 전 구조·통합 작업(FINAL-01..18)은 별도 장부 [plan-docs/final-1.0/LEDGER.md](../final-1.0/LEDGER.md)에서 추적한다. 이 체크리스트의 126개 분모와 상태는 그대로 유지한다.
+>
+> 2026-12-27 FINAL-17 재분류: 이 표의 `DONE`은 작업 종결을 뜻하며 제품 기능 지원을 뜻하지 않는다. 최신 코드·실행 근거로 다시 본 결과(평가 SHA `8eef020f`, [feature-matrix §8](../final-1.0/matrix/feature-matrix.md#8-done이지만-수용-조건-미달범위-과장으로-재분류한-항목)) DONE 119개 중 37개는 수용 문구보다 좁거나 다른 의미로 종결됐다. 그중 제품 기능으로 지원되지 않는 것은 다음과 같다: 확장으로 구현 가능 EXEC-05, JOB-05, JOB-06, RT-03, RT-04, APP-07 / 외부 애플리케이션 조합 필요 SEC-06, HTTP-01, HTTP-02, HTTP-03, HTTP-07, RT-07 / 의도적 제외 DATA-15, EXEC-07, EXEC-10, HTTP-08, RT-14 / 구현됐으나 현재 SHA 실행 근거 없음 G-04, G-06, G-07, DATA-24, HTTP-09, RT-11, OPS-08, DX-06, DX-07, APP-05, APP-06, APP-09, APP-11. 범위 한정으로 실검증된 것은 DATA-05(UTC 버킷만), DATA-17·18·19(확장 I/O 한정), HTTP-10(메일만 실제 수신), APP-01·APP-03(대표 fixture)이다. 1.0 공식 지원 판단은 [SUPPORT.md](../../product/SUPPORT.md)와 [support-proposal](../final-1.0/matrix/support-proposal.md)을 따르고, 이 표의 DONE 수를 지원 근거로 쓰지 않는다. 상태 값 자체는 이력 보존을 위해 바꾸지 않았다.
 
 ## 1. 기준과 범위
 
