@@ -158,7 +158,8 @@ async function restart(f, { env = {}, config } = {}) {
   f.child = child;
   let out = "";
   let err = "";
-  child.stderr.on("data", (chunk) => { err += chunk; f.stderr += chunk; });
+  // `f.stderr` is a read-only view of the fixture's own first process (service-fixture.mjs), so a restarted process keeps its log in `err`.
+  child.stderr.on("data", (chunk) => { err += chunk; });
   return new Promise((resolve) => {
     child.stdout.on("data", (chunk) => {
       out += chunk;
