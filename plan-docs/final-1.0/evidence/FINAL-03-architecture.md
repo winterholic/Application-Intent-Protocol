@@ -147,7 +147,7 @@
 | 31a6d9b3 | `configuration_with_mode` 분해, `plain_env_name`, 단위 시험 2개(거부 11건, 경로 고정) |
 | 7d97e547 | `read_extensions` |
 | 668faea4 | 서버 시작 검증을 `server::static_infrastructure_problems`로 내고 preflight가 그것을 사용, 파리티 시험 |
-| (다음 커밋) | `spike-v1-fixture::jobs`로 "job 선언 여부" 판정 통합, 엄격한 env 이름 규칙 단일화 |
+| 4da2499d | `spike-v1-fixture::jobs`로 "job 선언 여부" 판정 통합, 엄격한 env 이름 규칙 단일화 |
 
 모두 `main`에 푸시했다. 기능 이득 요약: 설정 규칙을 파일 없이 시험할 수 있고(수정 전 규칙 시험은 임시 디렉터리에 JSON을 써야 했다), adapter와 명령 표가 한 규칙에서 나오며, 운영 명령 8곳이 같은 문으로 marker를 검증한다.
 
