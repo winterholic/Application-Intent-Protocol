@@ -562,7 +562,7 @@ pub(crate) async fn serve(file: &Path, config: Config) -> Result<Value, Value> {
             Some(Arc::new(super::mysql_tenancy::MysqlMembership::new(driver.clone(), &config.schema, &deployed, &model)));
         infrastructure.tenancy = Some(Arc::new(spike_v6_transport::tenancy::TenancyRuntime { model, schema: config.schema.clone() }));
     }
-    let has_jobs = deployed["operations"].as_object().is_some_and(|ops| ops.values().any(|op| op["kind"] == "job"));
+    let has_jobs = spike_v1_fixture::jobs::declares_jobs(&deployed);
     // OPS-01: the manifest is pinned to the contract surface this deployment serves, and to the marker `deployment` just verified.
     let receipt = json!({"ok": true, "schema": config.schema, "factsDigest": deployment.facts_digest});
     infrastructure.compatibility = crate::build_compatibility(

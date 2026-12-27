@@ -359,14 +359,12 @@ impl MysqlJobs {
 
     /// True when a job of the contract declares a capability with this prefix, so its infrastructure must exist.
     fn declares(&self, prefix: &str) -> bool {
-        self.facts["operations"].as_object().into_iter().flatten().any(|(_, op)| {
-            op["kind"] == "job" && op["access"].as_object().is_some_and(|access| access.keys().any(|capability| capability.starts_with(prefix)))
-        })
+        spike_v1_fixture::jobs::job_holds_domain(&self.facts, prefix)
     }
 
     /// True when a job declares exactly this capability.
     fn exposes(&self, capability: &str) -> bool {
-        self.facts["operations"].as_object().into_iter().flatten().any(|(_, op)| op["kind"] == "job" && op["access"][capability] == true)
+        spike_v1_fixture::jobs::job_holds(&self.facts, capability)
     }
 
     fn messages(&self) -> Result<aip_migrate::mysql_messages::MysqlMessageStore> {

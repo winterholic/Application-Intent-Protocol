@@ -121,17 +121,10 @@ fn store_error(e: aip_execution::Error) -> &'static str {
     }
 }
 pub(crate) fn enabled(facts: &Value) -> bool {
-    facts["operations"].as_object().is_some_and(|ops| ops.values().any(|op| op["kind"] == "job"))
+    spike_v1_fixture::jobs::declares_jobs(facts)
 }
 fn declares_message_access(facts: &Value) -> bool {
-    facts["operations"].as_object().is_some_and(|ops| {
-        ops.values().any(|operation| {
-            operation["kind"] == "job"
-                && operation["access"].as_object().is_some_and(|access| {
-                    access.iter().any(|(capability, enabled)| capability.starts_with("messages.") && enabled.as_bool() == Some(true))
-                })
-        })
-    })
+    spike_v1_fixture::jobs::job_holds_domain(facts, "messages.")
 }
 fn should_cleanup_messages(messaging_enabled: bool, facts: &Value) -> bool {
     messaging_enabled && declares_message_access(facts)
@@ -381,7 +374,7 @@ mod lease_budget_tests {
 }
 
 fn allowed(facts: &Value, domain: &str, name: &str) -> bool {
-    facts["operations"].as_object().into_iter().flatten().any(|(_, op)| op["kind"] == "job" && op["access"][format!("{domain}.{name}")] == true)
+    spike_v1_fixture::jobs::job_holds(facts, &format!("{domain}.{name}"))
 }
 pub(crate) fn bucket_declared(facts: &Value, bucket: &str) -> bool {
     allowed(facts, "files", bucket)

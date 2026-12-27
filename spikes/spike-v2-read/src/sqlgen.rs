@@ -1076,7 +1076,7 @@ fn create_ddl_in_mode(namespace: &str, facts: &Value, legacy_shared_id: bool) ->
             }
         }
     }
-    if facts["operations"].as_object().is_some_and(|ops| ops.values().any(|op| op["kind"] == "job")) {
+    if spike_v1_fixture::jobs::declares_jobs(facts) {
         let jobs = aip_execution::ddl(namespace).map_err(|_| "execution schema")?;
         let files = aip_execution::files::Store::new(namespace).map_err(|_| "file schema")?.ddl();
         let events = aip_execution::events::Store::new(namespace).map_err(|_| "event schema")?.ddl();

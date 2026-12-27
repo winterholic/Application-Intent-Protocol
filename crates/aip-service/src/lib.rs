@@ -3977,6 +3977,16 @@ mod managed_config_tests {
         assert!(valid_env_name("MONGO_URI") && !valid_env_name("my_Url1"));
     }
 
+    /// The two spellings of the strict environment-variable-name rule accepted the same set; this pins the set the merge kept.
+    #[test]
+    fn the_strict_env_name_rule_has_one_definition() {
+        for (name, ok) in [("A", true), ("_A", true), ("A1_B", true), ("", false), ("1A", false), ("a", false), ("A-B", false), ("A B", false)] {
+            assert_eq!(valid_env_name(name), ok, "{name}");
+            assert_eq!(crate::secrets::valid_name(name), ok, "{name}");
+        }
+        assert!(valid_env_name(&"A".repeat(128)) && !valid_env_name(&"A".repeat(129)));
+    }
+
     /// Relative file settings follow the configuration file; an absolute one stays where it is.
     #[test]
     fn relative_file_settings_follow_the_configuration_file() {

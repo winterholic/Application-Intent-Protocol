@@ -80,16 +80,28 @@
 5. **worker 설정 해석**: PG와 MySQL의 `Language -> WorkerLang` 변환 두 곳을 `read_extensions` 하나로 합쳤다.
 6. **preflight 지원 표 ↔ SUPPORT.md**: 13번(tenant)이 SUPPORT.md에서 조건부로 바뀐 뒤 `preflight.rs`가 제외로 남아 `support_levels_match_the_support_table`이 실패하고 있었다. 표를 조건부로 맞췄다.
 
+7. **서버 시작 검증 ↔ preflight(668faea4)**: `server.rs listen`과 `preflight::static_infrastructure`가 trigger, job policy, file policy, file scan을 각자 검증했다. 이제 `server::static_infrastructure_problems` 한 함수다. `listen`은 첫 문제에서 멈추고(순서 동일) preflight는 전부 보고한다. 복사본이 어긋나 있었다: 서버는 버킷을 "kind가 job이고 access가 true인 operation이 선언"했을 때만 받는데 preflight는 어떤 operation이든 이름만 있으면 받았고, preflight는 `scan.settings.problem()` 검사를 빠뜨렸다. 둘 다 서버 기준으로 맞췄다. 서버·preflight가 같은 말을 하는지 `crates/aip-cli/tests/preflight.rs` 6단계(선언되지 않은 버킷의 file policy)가 확인한다.
+8. **"job 선언 여부" 판정**: `spike-v1-fixture::jobs`(`declares_jobs`, `job_holds`, `job_holds_domain`)로 모았다. 대체한 곳: `durable.rs`(`enabled`, `allowed`, `declares_message_access`), `triggers.rs`, `messaging_transport.rs`, `sqlgen.rs`, `mysql_service.rs`, `mysql_jobs.rs`(`declares`, `exposes`), preflight의 job 필요 검사. 검사기는 job의 `access`를 항상 `{"<domain>.<name>": true}`로 쓰므로 "키가 있다"와 "값이 true다"를 구분하던 두 표현이 같은 집합이다(단위 시험으로 고정). spike 쪽 변경은 각 본문을 한 줄 위임으로 바꾼 것뿐이다. 남은 `kind == "job"` 비교(`compatibility.rs` 닫힘 함수, `python.rs`, `durable.rs` 결과 처리, `server.rs:1245`)는 "정의가 job을 선언했는가"가 아니라 operation 하나를 분류하는 것이어서 두었다.
+9. **엄격한 env 이름 규칙 두 벌**: `secrets.rs::valid_name`과 `lib.rs::valid_env_name`은 같은 집합(대문자·숫자·`_`, 숫자로 시작 안 함, ≤128)이었다. 하나를 다른 하나의 호출로 바꿨다. 허용 집합은 시험으로 고정했다.
+
 남긴 부채(이유 포함):
 
 | 중복 | 위치 | 왜 안 건드렸나 |
 | --- | --- | --- |
-| `preflight::static_infrastructure`가 `server.rs listen`의 시작 검증과 `RESERVED_ROUTES`를 복제 | preflight.rs, spike-v6 `server.rs` | `server.rs`는 Track B 소유. 서버 쪽이 한 함수로 내놓아야 합쳐진다. 지금은 어긋남을 잡는 시험이 preflight 쪽에만 있다 |
-| 엄격한 환경 변수 이름 규칙(`valid_env_name`, `secrets.rs valid_name`)과 느슨한 규칙(crypto provider, encryption_runtime의 ≤128 규칙, preflight `simple`)이 서로 다름 | lib.rs, secrets.rs, crypto 쪽 | 하나로 합치면 허용 집합이 바뀐다(동작 변경). 규칙을 정하는 것은 제품 결정이다 |
-| "job을 선언했는가" 판정 6곳 이상 | mysql_service, sqlgen, durable, compatibility, triggers, preflight | 대부분 spike-v6/v2 소유 파일이다 |
+| 환경 변수 이름: 엄격한 규칙(`valid_env_name`)과 느슨한 규칙 둘(`plain_env_name`, KEK env 검사)이 공존 | lib.rs, encryption_runtime.rs | 메인 결정: 현 상태 유지. 허용 차이는 아래 표 |
 | `id_kind`가 알 수 없는 resource에 `bigint`를 조용히 돌려줌 | spike-v2-read `id_wire.rs` | 입력은 이미 검증된 facts이고 spike 쪽이다. 경계 검증(5절)이 먼저 막는다 |
 | MySQL 서비스의 `mysql_tenancy.rs:210`이 marker facts를 직접 읽음 | mysql_tenancy.rs | MySQL은 `mysql_adopt`가 digest를 이미 검증한다. `deployed::read`는 PG 전용 SQL이다 |
 | `serve`의 종료 select 꼬리(PG, MySQL) | 두 `serve` | PG 쪽은 broker worker 분기가 있어 합치면 `cfg` 조합이 늘어난다. 이득이 작다고 판단했다 |
+
+환경 변수 이름 규칙 비교(메인 결정에 따라 통일하지 않고 차이만 기록한다):
+
+| 규칙 | 위치 | 쓰이는 곳 | 소문자 | 첫 글자 숫자 | 길이 |
+| --- | --- | --- | --- | --- | --- |
+| `valid_env_name`(= `secrets::valid_name`) | lib.rs | worker `mongo/redis.uri_env`, worker `environment` 키, secret provider 매핑 이름 | 불가 | 불가(`_` 가능) | ≤128 |
+| `plain_env_name` | lib.rs | `database_url_env`, `migrate_database_url_env`, `database_adapter_env` | 가능 | 가능 | 제한 없음 |
+| KEK env 검사 | encryption_runtime.rs:130 | `encryption` KEK env 이름 | 가능 | 가능 | ≤128 |
+
+같은 이름을 두 곳에 쓰면 한쪽만 통과할 수 있다(예: `my_db_url`은 DB URL 설정으로는 되고 worker 환경 키로는 안 된다). 1.0 이후 하나로 모을 때는 기존 설정이 깨지지 않는지 먼저 확인해야 한다 `확인 필요`.
 
 ## 5. 경계 검증: 배포 facts
 
@@ -111,7 +123,9 @@
 
 | 명령 | 결과 |
 | --- | --- |
-| `cargo test -p aip-service --lib` | 104 passed(작업 시작 시 99) |
+| `cargo test -p aip-service --lib` | 105 passed(작업 시작 시 99) |
+| spike-v6 `cargo test --lib` 230, `--test configured_server` 4, `graceful_shutdown` 5, `triggers` 3, `trigger_guard` 1, `file_policy` 1, `message_handlers` 1 | passed |
+| spike-v5 `legacy_fingerprint_golden` | 1 passed(출력 불변) |
 | `cargo test -p aip-service --lib --features mysql`(812db530 시점) | 111 passed, 1 failed. 실패: `mysql_service::tests::optional_adapter_combinations_...`는 Mongo fixture 환경 변수가 없어 실패하며 수정 전 트리에서도 같다(환경 문제) |
 | `cargo test -p aip-cli` `preflight` | 10 passed |
 | 같은 방법 `service_flow` 13, `service_boundaries` 5, `help_commands` 2, `codes` 11, `error_codes` 6, `deployed_facts` 1, `adoption_flow` 1, `http_blackbox` 1, `least_privilege` 1, `migration_scenarios` 5, `operator_audit_cli` 2 | 모두 passed |
@@ -121,7 +135,7 @@
 | 같은 방법 `adapter_differential` 1, `mysql_adoption_flow` 3, `mysql_rollout_gates` 1 | passed |
 | `cargo build -p aip-service [--features mysql]` | 경고 0 |
 
-수정 전부터 실패한 시험(내 변경과 무관, 기준 트리에서 같은 결과 확인): `cargo test -p aip-service --test job_effects_cli` 의 `an_operator_settles_an_unknown_effect_...`가 `tests/job_effects_cli.rs:388`에서 실패한다. "원장을 쓸 수 없는 역할은 settle할 수 없다" 단계가 DSN의 `user=runner`를 바꿔 쓰는 방식인데, 이 환경의 DSN 사용자가 `postgres`(superuser)라서 제한된 역할이 되지 않는다 `확인 필요`(환경 구성 원인으로 보임, 원인 확정은 못 함).
+`job_effects_cli`의 `an_operator_settles_an_unknown_effect_...`는 DSN 사용자가 superuser `postgres`일 때 `tests/job_effects_cli.rs:388`에서 실패한다(수정 전 트리에서도 같음). 원인 확정: 이 시험의 "원장을 쓸 수 없는 역할은 settle할 수 없다" 단계가 DSN의 `user=runner`를 역할 이름으로 바꿔 제한된 역할을 만드는데, superuser DSN에서는 치환이 일어나지 않아 제한된 역할이 되지 않는다. 비superuser DSN(`user=runner`, `CREATEROLE`, 전용 DB의 소유자)으로 `AIP_TEST_DATABASE_URL`을 바꿔 다시 빌드해 돌리면 `1 passed`다. 제품 결함이 아니라 시험 환경 요구다.
 
 ## 7. 커밋
 
@@ -132,12 +146,13 @@
 | 8ba9cac0 | MySQL 호환 manifest를 listener가 알리는 fingerprint로 고정(`SERVED_SCOPE`), preflight 지원 표 13번 정정 |
 | 31a6d9b3 | `configuration_with_mode` 분해, `plain_env_name`, 단위 시험 2개(거부 11건, 경로 고정) |
 | 7d97e547 | `read_extensions` |
+| 668faea4 | 서버 시작 검증을 `server::static_infrastructure_problems`로 내고 preflight가 그것을 사용, 파리티 시험 |
+| (다음 커밋) | `spike-v1-fixture::jobs`로 "job 선언 여부" 판정 통합, 엄격한 env 이름 규칙 단일화 |
 
 모두 `main`에 푸시했다. 기능 이득 요약: 설정 규칙을 파일 없이 시험할 수 있고(수정 전 규칙 시험은 임시 디렉터리에 JSON을 써야 했다), adapter와 명령 표가 한 규칙에서 나오며, 운영 명령 8곳이 같은 문으로 marker를 검증한다.
 
 ## 8. 남은 일과 결정 필요
 
+- (메인 결정) `PROTOCOL_VERSION` 이동은 1.0 이후, 환경 변수 규칙은 현 상태 유지(위 표). 아래 첫 항목은 근거로 남긴다.
 - `PROTOCOL_VERSION`은 PoC crate `crates/aip-contract`가 정의하고 `product/tools/version.mjs`가 그 파일을 정규식으로 읽어 출시 도구의 기준으로 쓴다. TS·Python SDK에는 복사본이 있다. 제품이 PoC crate에 이 상수 하나로 묶여 있다. 옮기면 출시 도구가 깨진다. 권장: 1.0 뒤 `product` 쪽 한 파일로 옮기고 도구와 SDK가 그것을 읽게 한다(이번엔 변경하지 않음).
-- 환경 변수 이름 규칙 통일(4절 부채)은 허용 집합이 바뀌므로 승인이 필요하다. 권장: 엄격한 규칙(대문자 ≤128)으로 모으되 느슨한 규칙에 의존하는 기존 설정이 있는지 `service.json` 예제와 문서를 먼저 확인한다.
-- `static_infrastructure`와 `server.rs` 중복은 Track B가 `server.rs`를 정리한 뒤 서버 쪽 함수를 preflight가 호출하도록 바꾸는 것을 권장한다.
 - 미실행: Linux 전용 workflow(필요하지 않아 실행하지 않음), `legacy_fingerprint_golden`(spike-v5-sdk를 건드리지 않아 실행하지 않음).

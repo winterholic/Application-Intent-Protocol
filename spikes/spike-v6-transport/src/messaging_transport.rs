@@ -86,8 +86,7 @@ pub(crate) async fn handle(
         _ => return Err("WIRE.NOT_FOUND"),
     }
     let queue = text(body, "queue")?;
-    if !facts["operations"].as_object().into_iter().flatten().any(|(_, op)| op["kind"] == "job" && op["access"][format!("messages.{queue}")] == true)
-    {
+    if !spike_v1_fixture::jobs::job_holds(facts, &format!("messages.{queue}")) {
         return Err("WIRE.NOT_EXPOSED");
     }
     let store = MessageStore::new(schema).map_err(error)?;

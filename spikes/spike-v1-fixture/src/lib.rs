@@ -8,6 +8,7 @@ pub mod hlit;
 pub mod hmap;
 pub mod host;
 pub mod isolation;
+pub mod jobs;
 pub mod lexer;
 mod limits;
 pub mod parser;

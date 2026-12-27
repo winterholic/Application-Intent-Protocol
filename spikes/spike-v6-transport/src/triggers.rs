@@ -312,9 +312,7 @@ pub fn message_key(id: &str) -> String {
 }
 
 fn declares_message_queue(facts: &Value, queue: &str) -> bool {
-    facts["operations"].as_object().is_some_and(|operations| {
-        operations.values().any(|operation| operation["kind"] == "job" && operation["access"][format!("messages.{queue}")] == true)
-    })
+    spike_v1_fixture::jobs::job_holds(facts, &format!("messages.{queue}"))
 }
 
 /// The job key for one committed outbox row; every instance derives the same key.

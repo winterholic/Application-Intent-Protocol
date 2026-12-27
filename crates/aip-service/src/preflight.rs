@@ -619,7 +619,7 @@ fn static_infrastructure(config: &Config, facts: &Value) -> Vec<Problem> {
         problems.push(start(section, message));
     }
     // The server's readiness check needs a running runtime; what the definition alone can say is whether it declares a job at all.
-    if !infrastructure.triggers.is_empty() && !features_in_use(facts).contains_key("operation.job") {
+    if !infrastructure.triggers.is_empty() && !spike_v1_fixture::jobs::declares_jobs(facts) {
         problems.push(start("config.triggers", "schedules and webhooks require durable jobs, workers and authentication".to_owned()));
     }
     if let Err(message) = spike_v6_transport::job_pools::plan(facts, infrastructure.job_pools.as_ref(), infrastructure.resource_limits.jobs) {

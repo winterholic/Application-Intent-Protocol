@@ -92,11 +92,10 @@ fn default_timeout_ms() -> u64 {
 
 const MAX_MAPPED: usize = 64;
 
-fn valid_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 128
-        && name.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
-        && !name.as_bytes()[0].is_ascii_digit()
+/// The same set as the names the workers read (`crate::valid_env_name`): upper case, digits and `_`, not starting with a digit, at most
+/// 128 bytes. Two spellings of one rule had drifted before; this is a call, not a copy.
+pub(crate) fn valid_name(name: &str) -> bool {
+    crate::valid_env_name(name)
 }
 
 impl SecretsConfig {
