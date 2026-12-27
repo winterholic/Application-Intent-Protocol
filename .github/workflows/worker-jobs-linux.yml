@@ -92,8 +92,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y postgresql-client bubblewrap apparmor python3-venv
-          rustup update stable
-          rustup default stable
+          scripts/rust-toolchain.sh install
       - name: Configure scoped Bubblewrap user namespace profile
         shell: bash
         run: |
@@ -398,12 +397,11 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '26'
-      - name: Install Bubblewrap and stable Rust
+      - name: Install Bubblewrap and the pinned Rust toolchain
         run: |
           sudo apt-get update
           sudo apt-get install -y bubblewrap apparmor python3-venv
-          rustup update stable
-          rustup default stable
+          scripts/rust-toolchain.sh install
       - name: Configure scoped Bubblewrap user namespace profile
         shell: bash
         run: |
@@ -511,12 +509,11 @@ jobs:
           persist-credentials: false
       - name: Record source revision and run metadata
         run: scripts/crypto-ci-capture.sh metadata
-      - name: Install PostgreSQL client and stable Rust
+      - name: Install PostgreSQL client and the pinned Rust toolchain
         run: |
           sudo apt-get update
           sudo apt-get install -y postgresql-client
-          rustup update stable
-          rustup default stable
+          scripts/rust-toolchain.sh install
       - name: Check Rust formatting
         if: ${{ always() }}
         run: scripts/crypto-ci-capture.sh fmt

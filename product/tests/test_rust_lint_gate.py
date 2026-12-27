@@ -14,13 +14,17 @@ ENGINES = [f"spike-v{number}-{name}" for number, name in
 
 
 class RustLintGateTest(unittest.TestCase):
-    def run_gate(self, fail=(), locator_enabled=True, runtime_stop=True, through_sdk=False, fail_python=""):
+    def run_gate(self, fail=(), locator_enabled=True, runtime_stop=True, through_sdk=False, fail_python="", rustc_version=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for name in ("tools", "scripts", "bin", "spikes/spike-0-ts/node_modules/.bin"):
                 (root / name).mkdir(parents=True)
-            for name in ("tools/verify.sh", "scripts/verify-safe-locator.sh"):
+            for name in ("tools/verify.sh", "scripts/verify-safe-locator.sh", "scripts/rust-toolchain.sh", "rust-toolchain.toml"):
                 shutil.copyfile(ROOT / name, root / name)
+            # The gate refuses a rustc other than the one rust-toolchain.toml pins, so the fixture reports the pinned one unless told otherwise.
+            pinned = subprocess.run(["bash", str(root / "scripts/rust-toolchain.sh"), "version"], capture_output=True, text=True, check=True).stdout.strip()
+            (root / "bin/rustc").write_text(f"#!/bin/sh\necho 'rustc {rustc_version or pinned} (fixture 2026-01-01)'\n")
+            (root / "bin/rustc").chmod(0o755)
             executable = root / "bin/cargo"
             executable.write_text(f'''#!{sys.executable}
 import json, os, sys
@@ -82,7 +86,7 @@ with open(os.environ["SDK_RECEIPT"], "a") as receipt:
                 env.pop("AIP_VERIFY_FAILURE_FILE", None)
             result = subprocess.run(["bash", str(root / "tools/verify.sh")], env=env,
                                     capture_output=True, text=True)
-            calls = [json.loads(line) for line in (root / "receipt").read_text().splitlines()]
+            calls = [json.loads(line) for line in (root / "receipt").read_text().splitlines()] if (root / "receipt").exists() else []
             if (root / "noncargo").exists():
                 calls.append(["npm-boundary"])
             if (root / "sdk-receipt").exists():
@@ -123,6 +127,17 @@ with open(os.environ["SDK_RECEIPT"], "a") as receipt:
         self.assert_all_lints_ran(calls)
         self.assertIn("stage=rust engine clippy: spike-v6-transport", locator)
         self.assertIn("exit_status=19", locator)
+
+    def test_a_rustc_other_than_the_pinned_one_stops_the_gate_before_any_cargo_call(self):
+        result, calls, _ = self.run_gate(rustc_version="1.98.1")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("not the version pinned", result.stderr)
+        self.assertEqual(calls, [], "no cargo command may run on a rustc the SHA does not pin")
+
+    def test_the_pinned_rustc_is_recorded_in_the_gate_output(self):
+        result, _, _ = self.run_gate(runtime_stop=False, through_sdk=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(result.stdout, r"rust toolchain: rustc \d+\.\d+\.\d+ .*\(pinned \d+\.\d+\.\d+\)")
 
     def test_failure_without_ci_locator_is_still_fatal(self):
         result, calls, _ = self.run_gate(("mysql",), locator_enabled=False)

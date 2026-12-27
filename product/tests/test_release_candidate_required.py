@@ -302,10 +302,11 @@ class WorkflowStructureTest(unittest.TestCase):
 
     def test_release_candidate_stays_sha_pinned_and_outside_the_rolling_main_lane(self):
         candidate = read("release-candidate.yml")
-        push = trigger_block(candidate, "push")
-        self.assertNotRegex(push, r"branches:.*\bmain\b")
-        self.assertIn("branches: ['release/**']", push)
-        self.assertIn("tags: ['v*']", push)
+        # Manual only: neither a release/** branch push nor a tag push starts a candidate, so every candidate is a decision about one SHA.
+        self.assertEqual(trigger_block(candidate, "push"), "")
+        self.assertEqual(trigger_block(candidate, "schedule"), "")
+        self.assertTrue(trigger_block(candidate, "workflow_dispatch"))
+        self.assertNotIn("release/**", top_block(candidate, "on"))
         block = top_block(candidate, "concurrency")
         self.assertIn("group: release-candidate-${{ github.sha }}", block)
         self.assertIn("cancel-in-progress: false", block)
@@ -323,6 +324,119 @@ class WorkflowStructureTest(unittest.TestCase):
                     final = [s for s in steps if "if: ${{ always() }}" in s and f"steps.{step_id.group(1)}.outcome" in s]
                     self.assertTrue(final, f"{path.name}: outcome of {step_id.group(1)} is never re-checked, so its failure is masked")
                     self.assertIn("sys.exit(1 if failed else 0)", final[0])
+
+
+class ReleaseCandidateCompositionTest(unittest.TestCase):
+    """The set a candidate must prove is a decision (FINAL-18 decisions 2 and 4), so it is pinned by name."""
+    REQUIRED = ["verify", "release-gate", "database-contracts", "worker-jobs-linux", "cgroup", "flaskbb-parity", "flaskbb-post-order",
+                "deploy-checks", "dependencies", "app-packages", "brokers", "object-storage", "sdk-semantic-e2e", "semantic-conformance",
+                "macos-platform-tests", "independent-consumers", "concurrency-contracts", "ops-gaps", "exec-resources", "user-oauth"]
+
+    def test_the_required_set_is_exactly_the_decided_one(self):
+        self.assertEqual(sorted(release_candidate_jobs()), sorted(self.REQUIRED))
+
+    def test_exec_resources_and_user_oauth_are_called_by_their_own_workflow_files(self):
+        text = read("release-candidate.yml")
+        for name in ("exec-resources", "user-oauth"):
+            with self.subTest(job=name):
+                self.assertIn(f"uses: ./.github/workflows/{name}.yml", job_block(text, name))
+                self.assertIn(f"- {name}\n", text.split("  required:")[1])
+
+    def test_release_candidate_has_no_automatic_trigger(self):
+        triggers = top_block(read("release-candidate.yml"), "on")
+        for event in ("push", "pull_request", "pull_request_target", "schedule", "workflow_run", "release", "create"):
+            with self.subTest(event=event):
+                self.assertEqual(trigger_block(read("release-candidate.yml"), event), "")
+        self.assertIn("workflow_dispatch:", triggers)
+        self.assertNotIn("tags:", triggers)
+        self.assertNotIn("branches:", triggers)
+
+
+class RustToolchainPinTest(unittest.TestCase):
+    """FINAL-18 decision 3: one exact Rust version, in rust-toolchain.toml, followed by every workflow and gate script."""
+    SCRIPT = ROOT / "scripts/rust-toolchain.sh"
+
+    def pinned(self):
+        match = re.search(r'(?m)^channel\s*=\s*"([^"]+)"', (ROOT / "rust-toolchain.toml").read_text())
+        self.assertIsNotNone(match, "rust-toolchain.toml has no channel")
+        return match.group(1)
+
+    def run_script(self, *args, path_first=None, root=None):
+        env = {**os.environ}
+        if path_first:
+            env["PATH"] = f"{path_first}{os.pathsep}{env['PATH']}"
+        script = (root / "scripts/rust-toolchain.sh") if root else self.SCRIPT
+        return subprocess.run(["bash", str(script), *args], capture_output=True, text=True, env=env)
+
+    def stub_rustc(self, banner):
+        directory = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(directory, ignore_errors=True))
+        stub = directory / "rustc"
+        stub.write_text(f"#!/bin/sh\necho '{banner}'\n")
+        stub.chmod(0o755)
+        return directory
+
+    def test_the_pin_is_an_exact_release_with_the_lint_components(self):
+        self.assertRegex(self.pinned(), r"^\d+\.\d+\.\d+$")
+        text = (ROOT / "rust-toolchain.toml").read_text()
+        self.assertRegex(text, r'components\s*=\s*\[[^\]]*"clippy"')
+        self.assertRegex(text, r'components\s*=\s*\[[^\]]*"rustfmt"')
+        self.assertEqual(self.run_script("version").stdout.strip(), self.pinned())
+
+    def test_no_workflow_follows_a_moving_toolchain(self):
+        moving = [r"rustup\s+update", r"rustup\s+default\s+stable", r"toolchain\s+install\s+stable", r"dtolnay/rust-toolchain",
+                  r"actions-rs/", r"rustup\s+component\s+add", r"RUST_VERSION", r"rust:latest", r"rust:1-"]
+        for path in sorted(WORKFLOWS.glob("*.yml")):
+            text = "\n".join(line for line in path.read_text().splitlines() if not line.lstrip().startswith("#"))
+            for pattern in moving:
+                with self.subTest(file=path.name, pattern=pattern):
+                    self.assertIsNone(re.search(pattern, text), f"{path.name} selects a Rust toolchain outside rust-toolchain.toml")
+
+    def test_every_job_that_builds_rust_installs_the_pinned_toolchain_after_checkout(self):
+        build = re.compile(r"\bcargo\s+(?:test|build|clippy|fmt|run|install|audit|deny)\b|\bscripts/(?:run-concurrency-probes|release-gate|verify-head)\.sh")
+        for path in sorted(WORKFLOWS.glob("*.yml")):
+            text = path.read_text()
+            if "release-candidate" in path.name:
+                continue
+            for job in job_ids(text):
+                steps = re.split(r"(?m)^      - ", job_block(text, job))
+                installs = [step for step in steps if "scripts/rust-toolchain.sh install" in step]
+                uses_cargo = [step for step in steps if build.search(step)]
+                with self.subTest(file=path.name, job=job):
+                    if not uses_cargo:
+                        continue
+                    self.assertTrue(installs, f"{path.name}/{job} runs cargo but never installs the pinned toolchain")
+                    first_install = next(i for i, step in enumerate(steps) if "scripts/rust-toolchain.sh install" in step)
+                    first_checkout = next((i for i, step in enumerate(steps) if "actions/checkout" in step), None)
+                    self.assertIsNotNone(first_checkout)
+                    self.assertLess(first_checkout, first_install, "the script lives in the checkout")
+                    first_cargo = next(i for i, step in enumerate(steps) if build.search(step) and "rust-toolchain.sh install" not in step.split("\n", 1)[0])
+                    self.assertLessEqual(first_install, first_cargo, f"{path.name}/{job} builds before it installs the toolchain")
+
+    def test_the_gate_scripts_record_and_enforce_the_pinned_version(self):
+        self.assertIn("scripts/rust-toolchain.sh check", (ROOT / "tools/verify.sh").read_text())
+        self.assertIn("scripts/rust-toolchain.sh check", (ROOT / "scripts/release-gate.sh").read_text())
+
+    def test_check_passes_only_for_the_pinned_rustc(self):
+        ok = self.run_script("check", path_first=self.stub_rustc(f"rustc {self.pinned()} (abcdef 2026-01-01)"))
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertIn(f"pinned {self.pinned()}", ok.stdout)
+        for banner in ("rustc 1.98.1 (48a229cea 2026-09-01)", f"rustc {self.pinned()}0 (x 2026-01-01)", "rustc 0.0.0 (x 2026-01-01)"):
+            with self.subTest(banner=banner):
+                bad = self.run_script("check", path_first=self.stub_rustc(banner))
+                self.assertNotEqual(bad.returncode, 0, bad.stdout)
+                self.assertIn("not the version pinned", bad.stderr)
+
+    def test_a_floating_channel_is_rejected(self):
+        for channel in ("stable", "1.101", "nightly-2026-12-01", ""):
+            with self.subTest(channel=channel), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "scripts").mkdir()
+                (root / "scripts/rust-toolchain.sh").write_text(self.SCRIPT.read_text())
+                (root / "rust-toolchain.toml").write_text(f'[toolchain]\nchannel = "{channel}"\n')
+                result = self.run_script("version", root=root)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("exact release", result.stderr)
 
 
 class ContractWiringTest(unittest.TestCase):

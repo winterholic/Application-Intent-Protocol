@@ -90,6 +90,8 @@ note "host: $(uname -srm); rustc: $(rustc --version); node: $(node --version); p
 step clone-release git clone --quiet --no-hardlinks "$repo_root" "$src"
 step checkout-release git -C "$src" checkout --quiet --detach "$sha"
 [[ -z "$(git -C "$src" status --porcelain)" ]] || { note "FAIL  the clean clone is not clean"; exit 1; }
+# The compiler is part of what a release SHA is verified with: record it and refuse a host whose rustc is not the one the SHA pins.
+step rust-toolchain bash -c "cd '$src' && bash scripts/rust-toolchain.sh check"
 step clone-baseline git clone --quiet --no-hardlinks "$repo_root" "$baseline_src"
 step checkout-baseline git -C "$baseline_src" checkout --quiet --detach "$baseline_sha"
 

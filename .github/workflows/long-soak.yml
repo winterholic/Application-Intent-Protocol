@@ -64,8 +64,7 @@ jobs:
       - name: Install Rust, PostgreSQL 17 client tools and Bubblewrap
         run: |
           set -euo pipefail
-          rustup update stable
-          rustup default stable
+          scripts/rust-toolchain.sh install
           sudo apt-get update
           sudo apt-get install -y postgresql-common
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
@@ -139,8 +138,7 @@ jobs:
       - name: Install Rust, the MySQL client and Bubblewrap
         run: |
           set -euo pipefail
-          rustup update stable
-          rustup default stable
+          scripts/rust-toolchain.sh install
           sudo apt-get update
           sudo apt-get install -y bubblewrap apparmor python3-venv mysql-client
           if [[ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] && [[ $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 ]]; then

@@ -54,8 +54,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y apparmor bubblewrap libjpeg-dev postgresql-client
-          rustup update stable
-          rustup default stable
+          scripts/rust-toolchain.sh install
           npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
           python3 -m venv "$RUNNER_TEMP/flaskbb-ui"
           "$RUNNER_TEMP/flaskbb-ui/bin/pip" install --no-cache-dir -r porting/flaskbb/ui/requirements.txt

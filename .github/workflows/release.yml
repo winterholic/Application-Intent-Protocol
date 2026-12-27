@@ -30,8 +30,6 @@ env:
   # 이름 덮어쓰기는 workflow_dispatch 입력에서만 온다. 태그 push에서는 두 값이 모두 빈 문자열이라 설정 파일 값을 쓴다.
   AIP_NPM_PACKAGE: ${{ github.event_name == 'workflow_dispatch' && inputs.npm_package || '' }}
   AIP_PYPI_PACKAGE: ${{ github.event_name == 'workflow_dispatch' && inputs.pypi_package || '' }}
-  # macOS runner에서 쓰는 toolchain. Linux는 같은 버전의 rust:<version>-bookworm 컨테이너 이미지를 쓴다.
-  RUST_VERSION: '1.98.1'
   # Linux 아카이브가 요구해도 되는 glibc 상한. bookworm(2.36) 컨테이너에서 빌드한 바이너리는 2.34를 넘지 않는다.
   GLIBC_FLOOR: '2.34'
 
@@ -104,6 +102,7 @@ jobs:
     needs: verify
     runs-on: ${{ matrix.runner }}
     # Linux는 오래된 glibc(bookworm 2.36) 이미지에서 빌드해 바이너리의 glibc 하한을 낮춘다. macOS는 runner에서 바로 빌드한다.
+    # 이미지 태그는 glibc 기반만 정한다. 컴파일러 버전은 두 OS 모두 rust-toolchain.toml이 정하고 아래 단계가 그 버전을 설치한다.
     container: ${{ matrix.container }}
     timeout-minutes: 60
     permissions:
@@ -135,11 +134,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "${{ runner.os }}" == "macOS" ]]; then
-            rustup toolchain install "$RUST_VERSION" --profile minimal
-            rustup default "$RUST_VERSION"
-          fi
-          rustc --version
+          scripts/rust-toolchain.sh install
           # 빌드 환경에 PG* 변수가 없어야 테스트 안전장치와 섞이지 않는다. build.rs는 제품 빌드를 막지 않지만 기록은 남긴다.
           env | grep '^PG' | sed 's/=.*/=<set>/' || true
       - name: Build the release binary

@@ -1,7 +1,7 @@
 name: User OAuth
 
 on:
-  # Development validation is dispatched explicitly; release-candidate may call this workflow on the exact candidate SHA.
+  # Development validation is dispatched explicitly; release-candidate calls this workflow on the exact candidate SHA.
   workflow_call:
   workflow_dispatch:
 
@@ -42,12 +42,11 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '26'
-      - name: Install Bubblewrap and select stable Rust
+      - name: Install Bubblewrap and the pinned Rust toolchain
         run: |
           sudo apt-get update
           sudo apt-get install -y bubblewrap apparmor
-          rustup update stable
-          rustup default stable
+          scripts/rust-toolchain.sh install
       - name: Configure scoped Bubblewrap user namespace profile
         shell: bash
         run: |

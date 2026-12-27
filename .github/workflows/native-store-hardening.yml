@@ -50,8 +50,7 @@ jobs:
           for _ in $(seq 1 30); do [ "$(docker exec aip-nsh-mongors mongosh --quiet --port 35441 --eval 'db.hello().isWritablePrimary')" = true ] && break; sleep 1; done
       - name: Run the restricted-ACL Redis and replica-set Mongo tests
         run: |
-          rustup update stable
-          rustup default stable
+          scripts/rust-toolchain.sh install
           cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --test redis_acl_user --test mongo_replica_set_retry -- --ignored --test-threads=1
           # RT-12: rediss:// with a private CA connects; an unrelated CA, no CA, a host name outside the certificate and plaintext are refused.
           cargo test --manifest-path spikes/spike-v4-worker/Cargo.toml --locked --test redis_tls -- --ignored --test-threads=1

@@ -1,6 +1,7 @@
 name: Extension execution resources
 
 on:
+  # Development validation is dispatched explicitly; release-candidate calls this workflow on the exact candidate SHA.
   workflow_call:
   workflow_dispatch:
 
@@ -8,8 +9,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: exec-resources-${{ github.workflow }}-${{ github.run_id }}-${{ github.run_attempt }}
-  cancel-in-progress: false
+  group: exec-resources-${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'push-main' || github.event_name == 'pull_request' && format('pr-{0}', github.ref) || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
 
 jobs:
   # EXEC-12: a real third-party package (numpy from a venv, simple-statistics from node_modules) inside Bubblewrap.
@@ -77,10 +78,9 @@ jobs:
           (cd "$RUNNER_TEMP/aip-node" && npm ci --ignore-scripts)
           echo "AIP_TEST_PYTHON_VENV=$RUNNER_TEMP/aip-venv" >> "$GITHUB_ENV"
           echo "AIP_TEST_NODE_PACKAGE_DIR=$RUNNER_TEMP/aip-node" >> "$GITHUB_ENV"
-      - name: Install stable Rust
+      - name: Install the pinned Rust toolchain
         run: |
-          rustup update stable
-          rustup default stable
+          scripts/rust-toolchain.sh install
       - name: Run package isolation and resource-fault tests under Bubblewrap
         run: cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --target-dir target --no-fail-fast --test job_package_isolation --test job_resource_faults --test extension_abi --test exec03_extension_access --test exec08_error_classes -- --test-threads=1 --nocapture
 
@@ -118,8 +118,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y bubblewrap apparmor python3-venv
-          rustup update stable
-          rustup default stable
+          scripts/rust-toolchain.sh install
           systemd-run --version
       - name: Configure scoped Bubblewrap user namespace profile
         shell: bash

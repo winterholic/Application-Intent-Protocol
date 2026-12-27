@@ -40,11 +40,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Install Rust stable components
+      - name: Install the pinned Rust toolchain
         run: |
-          rustup update stable
-          rustup default stable
-          rustup component add rustfmt clippy
+          scripts/rust-toolchain.sh install
       - name: Validate isolated PostgreSQL target
         run: node --input-type=module -e 'import { requireTestDatabase } from "./product/test-support/postgres-guard.mjs"; const target = requireTestDatabase(); console.log(`${target.host}:${target.port}/${target.dbname}`)'
       - name: Check Rust formatting

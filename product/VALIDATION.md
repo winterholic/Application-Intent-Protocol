@@ -4,7 +4,7 @@
 
 ## 새 checkout 준비
 
-Rust/Cargo와 rustfmt·clippy, Node.js 26, npm, Python 3, PostgreSQL client/server가 필요하다. 현재 검증은 Rust 1.98.1과 PostgreSQL 17에서 실행했다. Python 3은 호스트 문자열의 실제 의미와 정적 추출 결과를 대조하는 core 검사에도 사용한다. 아래 명령은 저장소 루트에서 실행한다.
+Rust/Cargo와 rustfmt·clippy, Node.js 26, npm, Python 3, PostgreSQL client/server가 필요하다. Rust는 `rust-toolchain.toml`이 고정한 1.101.0(`scripts/rust-toolchain.sh`가 CI와 게이트에서 같은 값을 따른다)과 PostgreSQL 17을 쓴다. Python 3은 호스트 문자열의 실제 의미와 정적 추출 결과를 대조하는 core 검사에도 사용한다. 아래 명령은 저장소 루트에서 실행한다.
 
 Python binding 검증에는 mypy 2.4.0 또는 uv도 필요하다. CI는 별도 임시 venv에 mypy를 설치한다.
 생성 파일의 `--warn-return-any`와 실제 소비자의 정상/잘못된 입력·반환 타입을 검사하며,
@@ -42,7 +42,7 @@ bash tools/verify-contract-preflight.sh           # 두 묶음 모두
 ## 개발 중 CI 실행 정책 (2026-12-12)
 
 - 일반 main push/PR은 원격 CI를 자동 실행하지 않는다. 변경 단위의 좁은 회귀·관련 통합 검사와 독립적으로 완결된 커밋/푸시는 유지한다.
-- 개별 원격 검증은 Actions에서 필요한 workflow를 수동 실행한다. 큰 작업 묶음 완료 시 `gh workflow run release-candidate.yml --ref main`으로 17개 필수 workflow를 같은 SHA에서 실행한다. 이 workflow는 게시하지 않는다.
+- 개별 원격 검증은 Actions에서 필요한 workflow를 수동 실행한다. 큰 작업 묶음 완료 시 `gh workflow run release-candidate.yml --ref main`으로 20개 필수 workflow를 같은 SHA에서 실행한다. 이 workflow는 게시하지 않는다.
 - 실행 중 충돌하지 않는 다음 작업을 진행할 수 있다. 마지막 전체 통과 SHA와 현재 main SHA를 구분하고, 결과/실행 URL/미검증 범위를 진행 기록에 남긴다. 취소·누락·실패·다른 SHA의 성공은 통과로 간주하지 않는다.
 - 주간 의존성 취약점 확인과 탐색적 동시성 일정은 커밋과 독립된 기존 예외로 유지한다. 릴리스 브랜치/태그의 candidate 게이트와 태그 기반 배포 조건, release environment 승인 및 RELEASE_BLOCKED 판정은 완화하지 않는다.
 - `Release` 수동 실행은 패키징 dry-run이다. 출시 또는 게시 승인을 뜻하지 않는다.

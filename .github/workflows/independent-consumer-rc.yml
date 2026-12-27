@@ -44,8 +44,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y postgresql-client bubblewrap apparmor python3-venv
-          rustup update stable
-          rustup default stable
+          scripts/rust-toolchain.sh install
       - name: Use the same runner isolation configuration as App packages
         run: |
           set -euo pipefail

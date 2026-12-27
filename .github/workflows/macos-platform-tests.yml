@@ -33,12 +33,11 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '26'
-      - name: Install Rust stable and a disposable PostgreSQL 17
+      - name: Install the pinned Rust toolchain and a disposable PostgreSQL 17
         shell: bash
         run: |
           set -Eeuo pipefail
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          scripts/rust-toolchain.sh install
           brew install postgresql@17
           pgbin="$(brew --prefix postgresql@17)/bin"
           echo "$pgbin" >> "$GITHUB_PATH"

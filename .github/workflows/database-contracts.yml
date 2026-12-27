@@ -41,10 +41,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Select stable Rust
+      - name: Install the pinned Rust toolchain
         run: |
-          rustup update stable
-          rustup default stable
+          scripts/rust-toolchain.sh install
       - name: Verify credential replacement and documented runtime grants under SCRAM
         run: |
           cargo test -p aip-test-support --locked
@@ -89,10 +88,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Select stable Rust
+      - name: Install the pinned Rust toolchain
         run: |
-          rustup update stable
-          rustup default stable
+          scripts/rust-toolchain.sh install
       - name: Verify both engines, DDL races, DML-only grants and interrupted deployment recovery
         run: |
           cargo test -p aip-migrate --features mysql --test mysql_fence_verification --locked -- --test-threads=1
@@ -246,10 +244,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Select stable Rust
+      - name: Install the pinned Rust toolchain
         run: |
-          rustup update stable
-          rustup default stable
+          scripts/rust-toolchain.sh install
       - name: Verify the ALTER rewrite interruption (2m rows) and the large constant backfill
         run: |
           set -euo pipefail

@@ -1,0 +1,8 @@
+# The one source of the Rust version for local work, tools/verify.sh, scripts/release-gate.sh and every workflow
+# (scripts/rust-toolchain.sh reads `channel` below). It is an exact release, not `stable`: a newer stable
+# adds clippy lints, and a SHA that passed in one run then fails in the next. Move it deliberately, in one commit,
+# after `tools/verify.sh` passes on the new version. 1.101.0 is the version main's clippy and fmt were verified with.
+[toolchain]
+channel = "1.101.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

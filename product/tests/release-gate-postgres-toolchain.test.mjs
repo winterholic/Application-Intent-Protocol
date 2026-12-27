@@ -120,13 +120,18 @@ test("release gate preserves the nested failure stage and status even when the l
     '  target="${@: -1}"',
     '  mkdir -p "$target/tools"',
     '  cp "$AIP_GATE_STUB_VERIFY" "$target/tools/verify.sh"',
+    '  mkdir -p "$target/scripts"',
+    '  cp "$AIP_GATE_STUB_REPO/scripts/rust-toolchain.sh" "$target/scripts/rust-toolchain.sh"',
+    '  cp "$AIP_GATE_STUB_REPO/rust-toolchain.toml" "$target/rust-toolchain.toml"',
     'elif [[ "$3" == rev-parse ]]; then',
     '  echo 1111111111111111111111111111111111111111',
     'fi',
   ].join("\n"));
   stub("npm", "exit 0");
   stub("cargo", 'echo "unexpected release build" >&2; exit 99');
-  stub("rustc", "echo rustc-stub");
+  // The gate refuses a host whose rustc is not the one the SHA pins, so the stub reports the pinned version.
+  const pinned = readFileSync(join(repo, "rust-toolchain.toml"), "utf8").match(/^channel\s*=\s*"([^"]+)"/mu)[1];
+  stub("rustc", `echo "rustc ${pinned} (stub 2026-01-01)"`);
   const verify = join(testRoot, "verify.sh");
   writeFileSync(verify, [
     "set -euo pipefail",
@@ -142,6 +147,7 @@ test("release gate preserves the nested failure stage and status even when the l
     AIP_TEST_DATABASE_URL: "host=127.0.0.1 port=55432 dbname=aip_test_stub user=stub",
     AIP_TEST_ADMIN_URL: "host=127.0.0.1 port=55432 dbname=postgres user=stub",
     AIP_GATE_STUB_VERIFY: verify,
+    AIP_GATE_STUB_REPO: repo,
   };
   try {
     const result = spawnSync("bash", [releaseGate, "--baseline", "HEAD", "--out", "evidence"], {

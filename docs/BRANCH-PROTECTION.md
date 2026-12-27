@@ -5,10 +5,10 @@
 ## 현재 개발 정책 (창시자 승인, 2026-12-12)
 
 - 일반 main push/PR에서는 전체 CI를 자동 시작하지 않는다. 독립적인 작업의 집중 검증과 커밋·푸시는 유지한다.
-- 큰 작업 묶음의 전체 검증은 `gh workflow run release-candidate.yml --ref main`으로 실행한다. 17개 필수 workflow의 동일 SHA 성공 및 required job 성공을 증거로 기록한다.
+- 큰 작업 묶음의 전체 검증은 `gh workflow run release-candidate.yml --ref main`으로 실행한다. 20개 필수 workflow의 동일 SHA 성공 및 required job 성공을 증거로 기록한다.
 - 이전 검증 성공 SHA, 현재 main SHA, 취소/실패/미실행 상태를 구분한다. 검증 전 main을 출시 가능한 상태로 취급하지 않는다.
 - 현재 main에 PR마다 필수 status check를 요구하도록 설정하면 수동 전환 정책과 충돌하여 병합이 막힐 수 있다. 출시 검증을 생략하기 위한 우회도 허용하지 않는다.
-- 의존성 취약점 및 탐색적 동시성 주간 일정, release/**와 v* 태그의 candidate 실행, 실제 태그 배포 및 environment 승인 조건은 별개로 유지한다.
+- 의존성 취약점 및 탐색적 동시성 주간 일정, candidate 실행(수동 `workflow_dispatch`만. `release/**`와 `v*` 태그 push는 시작하지 않는다), 실제 태그 배포 및 environment 승인 조건은 별개로 유지한다.
 
 ## 보호 설정 권장 사항
 

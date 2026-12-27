@@ -29,8 +29,7 @@ jobs:
           node-version: '26'
       - name: Install cargo-audit and cargo-deny
         run: |
-          rustup update stable
-          rustup default stable
+          scripts/rust-toolchain.sh install
           cargo install cargo-audit cargo-deny --locked
           python3 -m pip install --user pip-audit
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"

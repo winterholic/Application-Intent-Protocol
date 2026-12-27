@@ -45,9 +45,7 @@ jobs:
           node-version: '26'
       - name: Install Rust components and SDK build inputs
         run: |
-          rustup update stable
-          rustup default stable
-          rustup component add rustfmt clippy
+          scripts/rust-toolchain.sh install
           npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
           sudo apt-get update
           sudo apt-get install -y postgresql-client bubblewrap apparmor

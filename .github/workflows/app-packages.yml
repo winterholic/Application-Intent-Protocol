@@ -26,8 +26,7 @@ jobs:
           node-version: '26'
       - name: Install toolchains
         run: |
-          rustup update stable
-          rustup default stable
+          scripts/rust-toolchain.sh install
           npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
           sudo apt-get update
           sudo apt-get install -y postgresql-client bubblewrap apparmor

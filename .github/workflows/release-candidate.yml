@@ -3,12 +3,12 @@ name: Release candidate
 # Runs every required workflow on one SHA, ignoring path filters. Path-filtered push workflows skip commits that
 # touch only unlisted paths (a0fa2729, 723fb474) and a merge can start no runs at all (d327b264), so a 1.0 tag must
 # not rely on them. Tag only after the `required` job below is green for the exact tagged SHA.
+# Manual only: `gh workflow run release-candidate.yml --ref <branch or main>`. A push of a `release/**` branch or a tag does not start it
+# (every release/** push in December failed, and a run that starts on a tag comes after the tag, not before it), so a candidate is
+# always an explicit decision about one SHA. product/tests/test_release_candidate_required.py pins that.
 # This workflow never publishes: it has no tag, release, npm or PyPI step, and product/tests/test_release_candidate_required.py pins that.
 on:
   workflow_dispatch:
-  push:
-    branches: ['release/**']
-    tags: ['v*']
 
 permissions:
   contents: read
@@ -60,6 +60,11 @@ jobs:
   # PostgreSQL/MySQL differential run only in this workflow.
   ops-gaps:
     uses: ./.github/workflows/ops-gaps.yml
+  # EXEC-12 package isolation and resource faults under Bubblewrap and a delegated cgroup; HTTP-06 user OAuth with a real Keycloak.
+  exec-resources:
+    uses: ./.github/workflows/exec-resources.yml
+  user-oauth:
+    uses: ./.github/workflows/user-oauth.yml
 
   required:
     name: required (all workflows green on this SHA)
@@ -83,6 +88,8 @@ jobs:
       - independent-consumers
       - concurrency-contracts
       - ops-gaps
+      - exec-resources
+      - user-oauth
     runs-on: ubuntu-24.04
     permissions:
       contents: read

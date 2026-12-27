@@ -68,7 +68,6 @@ jobs:
           node-version: '26'
       - name: Install Rust toolchain
         run: |
-          rustup update stable
-          rustup default stable
+          scripts/rust-toolchain.sh install
       - name: Run the exploratory probes
         run: bash scripts/run-concurrency-probes.sh "$PROBE_SELECTION"

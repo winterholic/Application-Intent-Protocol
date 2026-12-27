@@ -35,6 +35,6 @@ bash tools/verify.sh
 
 ## 릴리스
 
-1. 출시 후보 브랜치 `release/<버전>`을 만들면 `release-candidate`가 자동으로 실행된다(수동 실행도 가능: `gh workflow run release-candidate.yml --ref <브랜치>`).
+1. 출시 후보 SHA에서 `release-candidate`를 수동으로 실행한다: `gh workflow run release-candidate.yml --ref <브랜치 또는 main>`. `release/**` 브랜치나 태그 push로는 자동 실행되지 않는다.
 2. `required (all workflows green on this SHA)` job이 성공이고 로그의 SHA가 태그할 SHA와 같을 때만 `v*` 태그를 만든다.
-3. 태그 push에서도 같은 workflow가 다시 실행된다. 태그 SHA에서 실패하면 릴리스를 게시하지 않는다.
+3. 태그를 만들기 전에 태그할 SHA에서 위 실행이 끝나 있어야 한다. 태그 push는 `release-candidate`를 시작하지 않는다.

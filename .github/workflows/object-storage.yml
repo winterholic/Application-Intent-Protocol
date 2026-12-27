@@ -48,10 +48,9 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '26'
-      - name: Select stable Rust
+      - name: Install the pinned Rust toolchain
         run: |
-          rustup update stable
-          rustup default stable
+          scripts/rust-toolchain.sh install
       - uses: actions/setup-go@v6
         with:
           go-version: '1.25'

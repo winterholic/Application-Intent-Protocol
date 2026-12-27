@@ -55,9 +55,7 @@ jobs:
           node-version: '26'
       - name: Install Rust components
         run: |
-          rustup update stable
-          rustup default stable
-          rustup component add rustfmt
+          scripts/rust-toolchain.sh install
       - name: Reproduce the fast verification of this SHA
         env:
           PROVENANCE_UNIT_RUNS_IN_INDEPENDENT_CONSUMERS: ${{ inputs.provenance_unit_runs_in_independent_consumers }}
@@ -134,9 +132,7 @@ jobs:
           aip_verify_stage "install verification tools"
           sudo apt-get update
           sudo apt-get install -y postgresql-client bubblewrap apparmor python3-venv
-          rustup update stable
-          rustup default stable
-          rustup component add rustfmt clippy
+          scripts/rust-toolchain.sh install
           npm ci --prefix spikes/spike-0-ts --ignore-scripts --no-audit --no-fund
           # product/tests/python-type-rejection.test.mjs runs the generated Python binding through pyright strict too; without
           # pyright on PATH its two pyright cases skip, so the version is pinned here and AIP_REQUIRE_PYRIGHT below turns a missing tool into a failure.

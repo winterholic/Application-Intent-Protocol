@@ -73,6 +73,10 @@ for program in cargo node npm psql python3; do
     exit 1
   fi
 done
+# One compiler for every run of this gate: the version pinned in rust-toolchain.toml. The check prints it into the log,
+# and refuses a different rustc (a newer stable has added clippy lints that failed a SHA which had passed).
+aip_verify_stage "pinned Rust toolchain"
+bash scripts/rust-toolchain.sh check
 if ! command -v mypy >/dev/null 2>&1 && ! command -v uv >/dev/null 2>&1; then
   printf 'Install mypy 2.4.0 or uv for Python binding verification.\n' >&2
   exit 1

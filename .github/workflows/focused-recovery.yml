@@ -21,8 +21,7 @@ jobs:
           node-version: '26'
       - name: Install audit tools
         run: |
-          rustup update stable
-          rustup default stable
+          scripts/rust-toolchain.sh install
           cargo install cargo-audit cargo-deny --locked
           python3 -m pip install --user pip-audit
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
@@ -88,8 +87,7 @@ jobs:
           node-version: '26'
       - name: Install Rust and record exact test baseline
         run: |
-          rustup update stable
-          rustup default stable
+          scripts/rust-toolchain.sh install
           git rev-parse HEAD
           rustc --version
           node --version
@@ -155,7 +153,6 @@ jobs:
         if: success() || failure()
         run: |
           set -euo pipefail
-          rustup component add rustfmt
           cargo fmt --manifest-path spikes/spike-v3-write/Cargo.toml -- --check
           cargo fmt --manifest-path spikes/spike-v2-read/Cargo.toml -- --check
           cargo fmt --manifest-path spikes/spike-v4-worker/Cargo.toml -- --check

@@ -80,9 +80,7 @@ jobs:
           node-version: '26'
       - name: Install toolchain and client tools
         run: |
-          rustup update stable
-          rustup default stable
-          rustup component add rustfmt clippy
+          scripts/rust-toolchain.sh install
           sudo apt-get update
           sudo apt-get install -y postgresql-common
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
@@ -191,12 +189,11 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: '26'
-      - name: Install Bubblewrap and stable Rust
+      - name: Install Bubblewrap and the pinned Rust toolchain
         run: |
           sudo apt-get update
           sudo apt-get install -y bubblewrap apparmor python3-venv
-          rustup update stable
-          rustup default stable
+          scripts/rust-toolchain.sh install
       - name: Configure scoped Bubblewrap user namespace profile
         shell: bash
         run: |
@@ -263,8 +260,7 @@ jobs:
       - name: Rust toolchain
         shell: bash
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          scripts/rust-toolchain.sh install
       - name: PostgreSQL 17 and Bubblewrap (Linux)
         if: runner.os == 'Linux'
         shell: bash

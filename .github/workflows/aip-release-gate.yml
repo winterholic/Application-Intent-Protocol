@@ -63,9 +63,7 @@ jobs:
           test -x "$AIP_PG_BIN_DIR/pg_dump"
           test -x "$AIP_PG_BIN_DIR/pg_restore"
           echo "$AIP_PG_BIN_DIR" >> "$GITHUB_PATH"
-          rustup update stable
-          rustup default stable
-          rustup component add rustfmt clippy
+          scripts/rust-toolchain.sh install
           python3 -m venv "$RUNNER_TEMP/aip-python-checks"
           "$RUNNER_TEMP/aip-python-checks/bin/pip" install --no-cache-dir mypy==2.4.0 jsonschema==4.26.0 setuptools wheel
           echo "$RUNNER_TEMP/aip-python-checks/bin" >> "$GITHUB_PATH"
