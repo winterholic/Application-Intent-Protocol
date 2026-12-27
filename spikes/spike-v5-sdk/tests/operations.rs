@@ -31,8 +31,12 @@ const WIRE_JOB_STATES: [&str; 6] = ["QUEUED", "RUNNING", "CANCEL_REQUESTED", "SU
 fn python_job_states_match_the_fixed_wire_values() {
     let facts = load_str(include_str!("../../spike-v6-transport/tests/fixtures/operations.aip"), Form::A).unwrap().execution;
     let python_code = spike_v5_sdk::contract_module_python(&facts, IdWire::DecimalString);
+    // The state type is defined once, in the SDK runtime; the generated module re-exports it, so a binding never carries its own copy.
+    assert!(python_code.contains("JobState as JobState"), "generated Python must re-export JobState:\n{python_code}");
+    assert!(!python_code.contains("JobState = Literal["), "the generated module must not redefine JobState");
+    let runtime = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../product/python/aip_sdk/__init__.py")).unwrap();
 
-    let declaration = python_code.lines().find(|line| line.starts_with("JobState = Literal[")).expect("generated Python must declare JobState");
+    let declaration = runtime.lines().find(|line| line.starts_with("JobState = Literal[")).expect("the Python SDK must declare JobState");
     let members = declaration.strip_prefix("JobState = Literal[").and_then(|rest| rest.strip_suffix(']')).expect("JobState is a Literal[...]");
     let generated: Vec<&str> = members.split(", ").map(|member| member.trim_matches('"')).collect();
 

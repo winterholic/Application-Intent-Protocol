@@ -52,7 +52,7 @@ fn python_codegen_generates_read_apply_and_operation_types() {
     let generated = spike_v5_sdk::contract_module_python(&facts, IdWire::DecimalString);
     assert!(generated.contains("MemberRow = TypedDict"), "{generated}");
     assert!(generated.contains("MemberReadResult = TypedDict"), "{generated}");
-    assert!(generated.contains("read_member(client: Client, query: dict) -> list[MemberRow]:"), "{generated}");
+    assert!(generated.contains("read_member(client: Client, query: dict[str, Any]) -> list[MemberRow]:"), "{generated}");
     assert!(generated.contains("ComputeLengthOperationInput = TypedDict"), "{generated}");
     assert!(generated.contains("ComputeLengthOperationOutput = TypedDict"), "{generated}");
     assert!(

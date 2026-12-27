@@ -118,26 +118,253 @@ fn push_record_aliases(s: &mut String, facts: &Value) {
     }
 }
 
+/// Whether `name` occurs in `body` as a whole identifier. The header imports exactly the names the body uses, so the module is clean under
+/// `mypy --strict` and `pyright` strict (no unused import) for every definition.
+fn uses(body: &str, name: &str) -> bool {
+    let bytes = body.as_bytes();
+    let ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    body.match_indices(name).any(|(at, _)| {
+        let before = at.checked_sub(1).map(|i| bytes[i]);
+        let after = bytes.get(at + name.len()).copied();
+        !before.is_some_and(ident) && !after.is_some_and(ident)
+    })
+}
+
+/// A Python identifier fragment from a field path such as `owner.org`.
+fn py_name(raw: &str) -> String {
+    raw.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect()
+}
+
+fn optional(py: String, nullable: bool) -> String {
+    if nullable && !py.starts_with("Optional[") {
+        format!("Optional[{py}]")
+    } else {
+        py
+    }
+}
+
+/// The type a read returns for `name` of `res`: a plain field, a reference id or an aggregate, null-able when a policy can hide it.
+fn read_field_type(facts: &Value, desc: &Value, res: &str, name: &str) -> String {
+    let rf = &facts["resources"][res];
+    let Some(ty) = rf["fields"][name]["ty"].as_str().or_else(|| rf["aggregates"][name]["ty"].as_str()) else {
+        return "Any".to_string();
+    };
+    let py = try_value_type(facts, ty).unwrap_or_else(|| "Any".to_string());
+    optional(py, desc[res]["fields"][name]["nullable"] == true && !ty.ends_with('?'))
+}
+
+fn literal_of(names: impl IntoIterator<Item = String>) -> String {
+    format!("Literal[{}]", names.into_iter().map(|n| format!("{n:?}")).collect::<Vec<_>>().join(", "))
+}
+
+/// A relation row: the fields a `traverse` lets the caller select on the target, typed like a root row. Every key is optional because the
+/// caller chooses which of them to select.
+fn push_relation_row(s: &mut String, facts: &Value, desc: &Value, name: &str, target: &str, select: &Value) {
+    let fields = select
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|field| format!("{field:?}: {}", read_field_type(facts, desc, target, field)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    writeln!(s, "{name} = TypedDict({name:?}, {{{fields}}}, total=False)").unwrap();
+}
+
+fn add_row_key(row: &mut Vec<(String, Vec<String>)>, key: &str, ty: String) {
+    match row.iter_mut().find(|(k, _)| k == key) {
+        Some((_, types)) => types.push(ty),
+        None => row.push((key.to_string(), vec![ty])),
+    }
+}
+
+/// The typed read surface of one resource: the row (with relation rows), the query (select, filter, sort, limit, offset, cursor) and
+/// `read_<resource>`. TypeScript infers the row from the literal `select`; Python cannot, so every key of the row is optional and a
+/// caller narrows it (`row.get(...)`, `in`) or reads the keys it selected.
+fn push_read_surface(s: &mut String, facts: &Value, desc: &Value, res: &str, rf: &Value) -> Option<String> {
+    let ex = &rf["exposeRead"];
+    let select = ex["select"].as_object()?;
+    let rootable = ex["rootQueryable"].as_bool().unwrap_or(false);
+    // Relation rows come first: the row type refers to them.
+    let mut row: Vec<(String, Vec<String>)> = Vec::new();
+    for name in select.keys() {
+        let ty = rf["fields"][name]["ty"].as_str().or_else(|| rf["aggregates"][name]["ty"].as_str()).unwrap();
+        let mut py = value_type(facts, ty);
+        if desc[res]["fields"][name]["nullable"] == true && !ty.ends_with('?') {
+            py = format!("Optional[{py}]");
+        }
+        add_row_key(&mut row, name, py);
+    }
+    let mut select_items = vec![format!("{res}Field")];
+    let mut relations: Vec<(String, String, Value, bool)> = Vec::new();
+    for (rel, tr) in ex["traverse"].as_object().into_iter().flatten() {
+        relations.push((rel.clone(), tr["target"].as_str().unwrap_or("").to_string(), tr["select"].clone(), false));
+    }
+    for (rel, tm) in ex["traverseMany"].as_object().into_iter().flatten() {
+        relations.push((rel.clone(), tm["target"].as_str().unwrap_or("").to_string(), tm["select"].clone(), true));
+    }
+    let nested = super::nested_traverse_depth(facts, ex).is_some();
+    let mut relation_defs = String::new();
+    for (rel, target, rel_select, many) in &relations {
+        let row_name = format!("{res}{}Row", capitalize_first(rel));
+        push_relation_row(&mut relation_defs, facts, desc, &row_name, target, rel_select);
+        // A to-one relation is null when the target row is hidden; a to-many relation is the visible children (possibly none).
+        add_row_key(&mut row, rel, if *many { format!("list[{row_name}]") } else { format!("Optional[{row_name}]") });
+    }
+    s.push_str(&relation_defs);
+    let row_fields = row
+        .iter()
+        .map(|(key, types)| {
+            let mut unique: Vec<String> = Vec::new();
+            for ty in types {
+                if !unique.contains(ty) {
+                    unique.push(ty.clone());
+                }
+            }
+            // `Optional[X]` and `X` of the same key collapse to the optional form.
+            format!("{key:?}: {}", union(&unique))
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    writeln!(s, "{res}Row = TypedDict({:?}, {{{row_fields}}}, total=False)", format!("{res}Row")).unwrap();
+    writeln!(s, "{res}ReadResult = TypedDict({:?}, {{\"rows\": list[{res}Row]}})", format!("{res}ReadResult")).unwrap();
+    if !rootable {
+        // Reachable only through another resource's `traverse`: there is no root query to type.
+        writeln!(s, "\ndef read_{}(client: Client, query: dict[str, Any]) -> list[{res}Row]:\n    return client.read(query)\n", snake(res)).unwrap();
+        return Some(format!("{res}ReadResult"));
+    }
+
+    writeln!(s, "\n{res}Field = {}", literal_of(select.keys().cloned())).unwrap();
+    for (rel, _, rel_select, many) in &relations {
+        let names = rel_select.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string);
+        // Nested relations (depth 3 or 4) are accepted by the server and only checked there; the typed items stay one level deep.
+        let element = if nested { format!("Union[{}, Mapping[str, Any]]", literal_of(names)) } else { literal_of(names) };
+        let inner = format!("{res}Select_{}", py_name(rel));
+        writeln!(
+            s,
+            "{inner}Spec = TypedDict({:?}, {{\"select\": list[{element}]{}}})",
+            format!("{inner}Spec"),
+            if *many { ", \"limit\": NotRequired[int]" } else { "" }
+        )
+        .unwrap();
+        writeln!(s, "{inner} = TypedDict({inner:?}, {{{rel:?}: {inner}Spec}})").unwrap();
+        select_items.push(inner);
+    }
+
+    // Filters: one TypedDict per declared `field.op`, so `value` is typed by the field and the operation.
+    let mut filters: Vec<String> = Vec::new();
+    let mut same_child: Vec<String> = Vec::new();
+    let mut used_names = std::collections::BTreeSet::new();
+    let declared = ex["filter"].as_array().into_iter().flatten().chain(ex["relationFilter"].as_array().into_iter().flatten());
+    for entry in declared.filter_map(Value::as_str) {
+        let Some((path, op)) = entry.rsplit_once('.') else { continue };
+        let ty = rf["fields"][path]["ty"]
+            .as_str()
+            .or_else(|| rf["aggregates"][path]["ty"].as_str())
+            .or_else(|| ex["relationFields"][path].as_str())
+            .and_then(|declared| try_value_type(facts, declared.trim_end_matches('?')))
+            .unwrap_or_else(|| "Any".to_string());
+        let value = match op {
+            "in" => format!("list[{ty}]"),
+            "isNull" => "bool".to_string(),
+            _ => ty,
+        };
+        let mut class = format!("{res}Filter_{}_{op}", py_name(path));
+        while !used_names.insert(class.clone()) {
+            class.push('_');
+        }
+        writeln!(s, "{class} = TypedDict({class:?}, {{\"field\": Literal[{path:?}], \"op\": Literal[{op:?}], \"value\": {value}}})").unwrap();
+        if op == "eq" && relations.iter().any(|(rel, _, _, many)| *many && path.starts_with(&format!("{rel}."))) {
+            same_child.push(class.clone());
+        }
+        filters.push(class);
+    }
+    let mut filter_items = filters.clone();
+    if !same_child.is_empty() {
+        // `sameChild` ANDs two or more declared `eq` conditions of one to-many relation on the same child row.
+        writeln!(s, "{res}SameChild = TypedDict({:?}, {{\"sameChild\": list[{}]}})", format!("{res}SameChild"), union(&same_child)).unwrap();
+        filter_items.push(format!("{res}SameChild"));
+    }
+    if !filter_items.is_empty() {
+        writeln!(s, "{res}FilterItem = {}", union(&filter_items)).unwrap();
+    }
+
+    // Sort: the declared fields, direction optional (`asc` by default).
+    let sorts: Vec<String> = ex["sort"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .chain(ex["relationSort"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect();
+    if !sorts.is_empty() {
+        writeln!(
+            s,
+            "{res}Sort = TypedDict({:?}, {{\"field\": {}, \"dir\": NotRequired[Literal[\"asc\", \"desc\"]]}})",
+            format!("{res}Sort"),
+            literal_of(sorts.clone())
+        )
+        .unwrap();
+    }
+
+    let mut query = vec![format!("\"read\": Literal[{res:?}]"), format!("\"select\": list[{}]", union(&select_items))];
+    if !filter_items.is_empty() {
+        query.push(format!("\"filter\": NotRequired[list[{res}FilterItem]]"));
+        if ex["budget"]["booleanFilter"] == true {
+            // The boolean `filterTree` ({and|or|not}) nests declared conditions; the server validates its shape.
+            query.push("\"filterTree\": NotRequired[Mapping[str, Any]]".to_string());
+        }
+    }
+    if !sorts.is_empty() {
+        query.push(format!("\"sort\": NotRequired[list[{res}Sort]]"));
+    }
+    query.push("\"limit\": NotRequired[int]".to_string());
+    if ex["budget"]["maxOffset"].as_i64().is_some() {
+        query.push("\"offset\": NotRequired[int]".to_string());
+    }
+    if ex["budget"]["cursor"] == true {
+        // `after` is the last row's id and sort-field values; the server matches its keys with the request's `sort`.
+        let nullable_cursor = ex["budget"]["nullableCursor"] == true;
+        let mut keys = vec![format!("\"id\": {}", read_field_type(facts, desc, res, "id"))];
+        for name in ex["sort"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|n| *n != "id" && select.contains_key(*n)) {
+            let ty = read_field_type(facts, desc, res, name);
+            keys.push(format!("{name:?}: NotRequired[{}]", if nullable_cursor { optional(ty, true) } else { ty }));
+        }
+        for (path, ty) in ex["relationFields"].as_object().into_iter().flatten() {
+            if ex["relationSort"].as_array().is_some_and(|v| v.iter().any(|p| p.as_str() == Some(path))) {
+                let py = try_value_type(facts, ty.as_str().unwrap_or("").trim_end_matches('?')).unwrap_or_else(|| "Any".to_string());
+                keys.push(format!("{path:?}: NotRequired[{}]", optional(py, true)));
+            }
+        }
+        writeln!(s, "{res}Cursor = TypedDict({:?}, {{{}}})", format!("{res}Cursor"), keys.join(", ")).unwrap();
+        query.push(format!("\"after\": NotRequired[{res}Cursor]"));
+    }
+    writeln!(s, "{res}Query = TypedDict({:?}, {{{}}})", format!("{res}Query"), query.join(", ")).unwrap();
+    writeln!(
+        s,
+        "\ndef read_{}(client: Client, query: {res}Query) -> list[{res}Row]:\n    \"\"\"One exposed read. Each key of a row is optional because the query chooses the selected fields; a relation key is `None` when the target row is hidden.\"\"\"\n    return client.read(query)\n",
+        snake(res)
+    )
+    .unwrap();
+    Some(format!("{res}ReadResult"))
+}
+
+/// Result types of the write helpers. A write answers with a result object, never an exception, unless the outcome is unsettled
+/// (`WriteUnsettled`), so each helper returns `Union[<Ok>, WriteFailure]` and a caller narrows with `result["ok"]`.
+fn push_envelope(s: &mut String, name: &str, fields: &str) {
+    writeln!(
+        s,
+        "{name} = TypedDict({name:?}, {{\"ok\": Literal[True], {fields}, \"tags\": list[str], \"replayed\": NotRequired[bool], \"recovered\": NotRequired[bool]}})"
+    )
+    .unwrap();
+}
+
 /// Apply input TypedDicts and checked-name helpers. Input optionality is independent of nullability.
 /// Helpers delegate to the installed Python SDK, preserving key/recovery and server validation.
 pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
-    let mut s = String::from("# Generated by aip service gen --lang python. Do not edit.\nfrom __future__ import annotations\nimport sys\nfrom typing import TYPE_CHECKING, Any, Literal, NewType, NoReturn, Optional, TypedDict, Union\nfrom aip_sdk import Client\n\n# `NotRequired` is in `typing` from Python 3.11. Before that, type checkers read it from `typing_extensions` and the module needs no\n# extra package at runtime: the stand-in below keeps `NotRequired[T]` evaluable, so the keys are only checked statically there.\nif sys.version_info >= (3, 11):\n    from typing import NotRequired\nelif TYPE_CHECKING:\n    from typing_extensions import NotRequired\nelse:\n    class NotRequired:\n        def __class_getitem__(cls, item):\n            return item\n\n");
-    if facts.get("operations").and_then(Value::as_object).is_some_and(|ops| !ops.is_empty())
-        || facts["resources"]
-            .as_object()
-            .into_iter()
-            .flatten()
-            .any(|(_, rf)| !rf["exposeRead"]["report"].is_null() || !rf["exposeRead"]["windows"].is_null())
-    {
-        s.push_str(
-            "from typing import cast\nimport json as _json\nfrom aip_sdk import AsyncOperationStream, OperationStream, validate_operation_output\n\n",
-        );
-    }
+    let mut s = String::new();
     writeln!(s, "CONTRACT_FINGERPRINT = {:?}\nID_WIRE = {:?}\n", super::contract_fingerprint_with_all_extensions(facts, wire), wire.label()).unwrap();
-    s.push_str("JobState = Literal[\"QUEUED\", \"RUNNING\", \"CANCEL_REQUESTED\", \"SUCCEEDED\", \"FAILED\", \"CANCELLED\"]\n");
-    s.push_str("# The business reason of `ctx.reject(code, message)`: only on a FAILED run whose `error` is WIRE.EXTENSION_REJECTED.\n");
-    s.push_str("JobRejection = TypedDict(\"JobRejection\", {\"appCode\": str, \"message\": str})\n");
-    s.push_str("JobRun = TypedDict(\"JobRun\", {\"id\": str, \"operation\": str, \"state\": JobState, \"attempt\": int, \"error\": str, \"rejection\": JobRejection}, total=False)\n\n");
     let scalar = match wire {
         IdWire::SafeNumber => "int",
         _ => "str",
@@ -154,23 +381,10 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
     let mut all_apply_inputs = Vec::new();
     let desc = super::read_descriptors(facts);
     for (res, rf) in facts["resources"].as_object().unwrap() {
-        if let Some(select) = rf["exposeRead"]["select"].as_object() {
-            let row = select
-                .keys()
-                .map(|name| {
-                    let ty = rf["fields"][name]["ty"].as_str().or_else(|| rf["aggregates"][name]["ty"].as_str()).unwrap();
-                    let mut py = value_type(facts, ty);
-                    if desc[res]["fields"][name]["nullable"] == true && !ty.ends_with('?') {
-                        py = format!("Optional[{py}]");
-                    }
-                    format!("{name:?}: {py}")
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            writeln!(s, "{res}Row = TypedDict({:?}, {{{row}}}, total=False)", format!("{res}Row")).unwrap();
-            writeln!(s, "{res}ReadResult = TypedDict({:?}, {{\"rows\": list[{res}Row]}})", format!("{res}ReadResult")).unwrap();
-            writeln!(s, "\ndef read_{}(client: Client, query: dict) -> list[{res}Row]:\n    return client.read(query)\n", snake(res)).unwrap();
-            all_read_results.push(format!("{res}ReadResult"));
+        if rf["exposeRead"]["select"].is_object() {
+            if let Some(result) = push_read_surface(&mut s, facts, &desc, res, rf) {
+                all_read_results.push(result);
+            }
         }
         if let Some(fields) = super::report_fields(rf) {
             let row_name = format!("{res}ReportRow");
@@ -215,12 +429,17 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
                 .unwrap();
             writeln!(
                 s,
-                "\ndef window_{snake}(client: Client, *, window: list[{res}WindowName], select: Optional[list[{res}WindowField]] = None, partition: Optional[dict[str, Any]] = None, rank_at_most: Optional[dict[str, int]] = None, limit: Optional[int] = None) -> list[{row_name}]:\n    from aip_sdk import AipError\n    spec = {constant}\n    if type(window) is not list or not 1 <= len(window) <= 4 or len(set(window)) != len(window) or any(type(name) is not str or name not in spec[\"windows\"] for name in window):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    select = [] if select is None else select\n    if type(select) is not list or len(set(select)) != len(select) or any(type(name) is not str or name not in spec[\"fields\"] for name in select):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    if limit is not None and (type(limit) is not int or not 1 <= limit <= spec[\"maxRows\"]):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    query: dict[str, Any] = {{\"read\": {res:?}, \"window\": list(window), \"select\": list(select)}}\n    if partition is not None:\n        if type(partition) is not dict or any(key not in spec[\"fields\"] or any(key not in spec[\"windows\"][name][\"partition\"] for name in window) for key in partition):\n            raise AipError(\"WIRE.BAD_VALUE\")\n        query[\"partition\"] = dict(partition)\n    if rank_at_most is not None:\n        if type(rank_at_most) is not dict or any(key not in window or not spec[\"windows\"][key][\"ranking\"] or type(value) is not int or not 1 <= value <= 1000 for key, value in rank_at_most.items()):\n            raise AipError(\"WIRE.BAD_VALUE\")\n        query[\"rankAtMost\"] = dict(rank_at_most)\n    if limit is not None:\n        query[\"limit\"] = limit\n    rows = client.read(query)\n    if len(rows) > (limit if limit is not None else spec[\"maxRows\"]):\n        raise AipError(\"CLIENT.PROTOCOL_ERROR\")\n    fields = {{**{{name: spec[\"fields\"][name] for name in select}}, **{{name: spec[\"windows\"][name][\"type\"] for name in window}}}}\n    return [cast({row_name}, validate_operation_output(row, fields, ID_WIRE)) for row in rows]\n",
+                "\ndef window_{snake}(client: Client, *, window: list[{res}WindowName], select: Optional[list[{res}WindowField]] = None, partition: Optional[dict[str, Any]] = None, rank_at_most: Optional[dict[str, int]] = None, limit: Optional[int] = None) -> list[{row_name}]:\n    from aip_sdk import AipError\n    spec = {constant}\n    if type(window) is not list or not 1 <= len(window) <= 4 or len(set(window)) != len(window) or any(type(name) is not str or name not in spec[\"windows\"] for name in window):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    select = [] if select is None else select\n    if type(select) is not list or len(set(select)) != len(select) or any(type(name) is not str or name not in spec[\"fields\"] for name in select):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    if limit is not None and (type(limit) is not int or not 1 <= limit <= spec[\"maxRows\"]):\n        raise AipError(\"WIRE.BAD_VALUE\")\n    query: dict[str, Any] = {{\"read\": {res:?}, \"window\": list(window), \"select\": list(select)}}\n    if partition is not None:\n        if type(partition) is not dict or any(key not in spec[\"fields\"] or any(key not in spec[\"windows\"][name][\"partition\"] for name in window) for key in partition):\n            raise AipError(\"WIRE.BAD_VALUE\")\n        query[\"partition\"] = dict(partition)\n    if rank_at_most is not None:\n        if type(rank_at_most) is not dict or any(key not in window or not spec[\"windows\"][key][\"ranking\"] or type(value) is not int or not 1 <= value <= 1000 for key, value in rank_at_most.items()):\n            raise AipError(\"WIRE.BAD_VALUE\")\n        query[\"rankAtMost\"] = dict(rank_at_most)\n    if limit is not None:\n        query[\"limit\"] = limit\n    rows = client.read(query)\n    if len(rows) > (limit if limit is not None else spec[\"maxRows\"]):\n        raise AipError(\"CLIENT.PROTOCOL_ERROR\")\n    fields: dict[str, Any] = {{**{{name: spec[\"fields\"][name] for name in select}}, **{{name: spec[\"windows\"][name][\"type\"] for name in window}}}}\n    return [cast({row_name}, validate_operation_output(row, fields, ID_WIRE)) for row in rows]\n",
                 snake = snake(res)
             )
             .unwrap();
         }
-        for (action, ex) in rf["exposeApply"].as_object().into_iter().flatten().filter(|(_, ex)| ex["internal"] != true) {
+        let mut applies = rf["exposeApply"].as_object().into_iter().flatten().filter(|(_, ex)| ex["internal"] != true).peekable();
+        if applies.peek().is_some() {
+            push_envelope(&mut s, &format!("{res}ApplyOk"), &format!("\"changed\": list[{res}Id], \"unchanged\": list[{res}Id]"));
+            writeln!(s, "{res}ApplyResult = Union[{res}ApplyOk, WriteFailure]").unwrap();
+        }
+        for (action, ex) in applies {
             let prefix = format!("{res}{}", capitalize_first(action));
             let targets = ex["target"].as_array().unwrap();
             let mut target_types = vec![];
@@ -240,10 +459,11 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
                     .unwrap();
                     filters.push(class);
                 }
+                // `Union[...]`, not `A | B`: the annotation of a class field is evaluated by `typing.get_type_hints` on Python 3.9.
                 writeln!(
                     s,
                     "\nclass {prefix}Where(TypedDict):\n    where: list[{}]",
-                    if filters.is_empty() { "NoReturn".into() } else { filters.join(" | ") }
+                    if filters.is_empty() { "NoReturn".into() } else { union(&filters) }
                 )
                 .unwrap();
                 target_types.push(format!("{prefix}Where"));
@@ -278,7 +498,14 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
             }
             writeln!(s, "\n{prefix}ApplyInput = TypedDict(\"{prefix}ApplyInput\", {{\n    {}\n}})\n", apply_fields.join(",\n    ")).unwrap();
             all_apply_inputs.push(format!("{prefix}ApplyInput"));
-            writeln!(s,"\ndef apply_{}_{}(client: Client, target: {}{params}, *, {input_param}key: str | None = None) -> dict:\n    return client.apply({{\"apply\": \"{res}.{action}\", \"target\": dict(target){body}}}, key=key)\n",snake(res),snake(action),target_types.join(" | ")).unwrap();
+            writeln!(
+                s,
+                "\ndef apply_{}_{}(client: Client, target: {}{params}, *, {input_param}key: Optional[str] = None) -> {res}ApplyResult:\n    return cast({res}ApplyResult, client.apply({{\"apply\": \"{res}.{action}\", \"target\": dict(target){body}}}, key=key))\n",
+                snake(res),
+                snake(action),
+                union(&target_types)
+            )
+            .unwrap();
         }
     }
     push_create_and_write_helpers(&mut s, facts);
@@ -303,10 +530,10 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
     writeln!(
         s,
         "\nReadResult = {}",
-        if all_read_results.is_empty() { "TypedDict(\"ReadResult\", {\"rows\": list[dict]})".into() } else { union(&all_read_results) }
+        if all_read_results.is_empty() { "TypedDict(\"ReadResult\", {\"rows\": list[dict[str, Any]]})".into() } else { union(&all_read_results) }
     )
     .unwrap();
-    writeln!(s, "ApplyInput = {}\n", if all_apply_inputs.is_empty() { "dict".into() } else { union(&all_apply_inputs) }).unwrap();
+    writeln!(s, "ApplyInput = {}\n", if all_apply_inputs.is_empty() { "dict[str, Any]".into() } else { union(&all_apply_inputs) }).unwrap();
 
     if let Some(operations) = facts.get("operations").and_then(Value::as_object).filter(|ops| !ops.is_empty()) {
         let outputs: Value = Value::Object(
@@ -371,7 +598,7 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
                 // Durable work is submitted with an explicit stable key; it cannot be invoked through /operation.
                 writeln!(
                     s,
-                    "\ndef enqueue_{}(client: Client, input: {prefix}OperationInput, *, key: str, delay_ms: int = 0) -> JobRun:\n    return cast(JobRun, client.jobs.enqueue({op_name:?}, dict(input), key=key, delay_ms=delay_ms))\n",
+                    "\ndef enqueue_{0}(client: Client, input: {prefix}OperationInput, *, key: str, delay_ms: int = 0) -> JobRun:\n    return client.jobs.enqueue({op_name:?}, dict(input), key=key, delay_ms=delay_ms)\n\n\ndef job_result_{0}(client: Client, job_id: str) -> {prefix}OperationOutput:\n    \"\"\"The output of a SUCCEEDED run of `{op_name}`, checked against this operation's output contract (a job id of another operation is refused).\"\"\"\n    return cast({prefix}OperationOutput, validate_operation_output(client.jobs.result(job_id), OPERATION_OUTPUTS[{op_name:?}], ID_WIRE))\n",
                     snake(op_name)
                 ).unwrap();
             } else {
@@ -382,9 +609,45 @@ pub fn contract_module_python(facts: &Value, wire: IdWire) -> String {
                 ).unwrap();
             }
         }
-        writeln!(s, "\nOperationInput = {}", if op_inputs.is_empty() { "dict".into() } else { union(&op_inputs) }).unwrap();
-        writeln!(s, "OperationOutput = {}\n", if op_outputs.is_empty() { "dict".into() } else { union(&op_outputs) }).unwrap();
+        writeln!(s, "\nOperationInput = {}", if op_inputs.is_empty() { "dict[str, Any]".into() } else { union(&op_inputs) }).unwrap();
+        writeln!(s, "OperationOutput = {}\n", if op_outputs.is_empty() { "dict[str, Any]".into() } else { union(&op_outputs) }).unwrap();
     }
+    assemble(s)
+}
+
+/// The module header: only the imports the body uses, so the generated file is clean under strict mypy and pyright.
+fn assemble(body: String) -> String {
+    let mut s = String::from("# Generated by aip service gen --lang python. Do not edit.\nfrom __future__ import annotations\n");
+    let shim = uses(&body, "NotRequired");
+    if shim {
+        s.push_str("import sys\n");
+    }
+    let typing: Vec<&str> = ["Any", "Literal", "Mapping", "NewType", "NoReturn", "Optional", "TypedDict", "Union", "cast"]
+        .into_iter()
+        .filter(|name| uses(&body, name))
+        .collect();
+    let typing = if shim { std::iter::once("TYPE_CHECKING").chain(typing).collect::<Vec<_>>() } else { typing };
+    if !typing.is_empty() {
+        writeln!(s, "from typing import {}", typing.join(", ")).unwrap();
+    }
+    // The job types live in the SDK; they are re-exported so that `binding.JobRun` keeps working.
+    let mut names =
+        vec!["Client".to_string(), "JobRejection as JobRejection".to_string(), "JobRun as JobRun".to_string(), "JobState as JobState".to_string()];
+    for name in ["AsyncOperationStream", "OperationStream", "WriteFailure", "validate_operation_output"] {
+        if uses(&body, name) {
+            names.push(name.to_string());
+        }
+    }
+    names.sort_by_key(|name| name.to_lowercase());
+    writeln!(s, "from aip_sdk import {}", names.join(", ")).unwrap();
+    if uses(&body, "_json") {
+        s.push_str("import json as _json\n");
+    }
+    s.push('\n');
+    if shim {
+        s.push_str("# `NotRequired` is in `typing` from Python 3.11. Before that, type checkers read it from `typing_extensions` and the module needs no\n# extra package at runtime: the stand-in below keeps `NotRequired[T]` evaluable, so the keys are only checked statically there.\nif sys.version_info >= (3, 11):\n    from typing import NotRequired\nelif TYPE_CHECKING:\n    from typing_extensions import NotRequired\nelse:\n    class NotRequired:\n        def __class_getitem__(cls, item):\n            return item\n\n");
+    }
+    s.push_str(&body);
     s
 }
 
@@ -407,17 +670,63 @@ fn push_create_and_write_helpers(s: &mut String, facts: &Value) {
                 .collect::<Vec<_>>()
                 .join("\n");
             writeln!(s, "\n{res}CreateValues = TypedDict(\"{res}CreateValues\", {{\n{fields}\n}})").unwrap();
-            if rf["exposeUpsert"]["onConflict"].is_string() {
+            // One create is a one-operation atomic bundle: it answers with the bundle result (`created` lists the new row).
+            writeln!(s, "{res}CreatedRow = TypedDict(\"{res}CreatedRow\", {{\"resource\": Literal[{res:?}], \"id\": {res}Id}})").unwrap();
+            push_envelope(s, &format!("{res}CreateOk"), &format!("\"applied\": list[dict[str, Any]], \"created\": list[{res}CreatedRow]"));
+            writeln!(s, "{res}CreateResult = Union[{res}CreateOk, WriteFailure]").unwrap();
+            if let Some(conflict) = rf["exposeUpsert"]["onConflict"].as_str() {
+                let transition = &rf["transitions"][conflict];
+                let mut update_keys = Vec::new();
+                for (declared, key, suffix, optional) in [("patch", "values", "Values", true), ("expect", "expect", "Expect", false)] {
+                    if let Some(fields) = transition[declared].as_array() {
+                        let body = fields
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .filter_map(|name| {
+                                let py = ty(rf["fields"][name]["ty"].as_str()?);
+                                Some(format!("{name:?}: {}", if optional { format!("NotRequired[{py}]") } else { py }))
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        writeln!(s, "{res}Upsert{suffix} = TypedDict(\"{res}Upsert{suffix}\", {{{body}}})").unwrap();
+                        update_keys.push(format!(
+                            "{key:?}: {}{res}Upsert{suffix}{}",
+                            if optional { "NotRequired[" } else { "" },
+                            if optional { "]" } else { "" }
+                        ));
+                    }
+                }
+                if let Some(fields) = transition["input"].as_array() {
+                    let body = fields
+                        .iter()
+                        .filter_map(|field| Some(format!("{:?}: {}", field[0].as_str()?, ty(field[1].as_str()?))))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    writeln!(s, "{res}UpsertInput = TypedDict(\"{res}UpsertInput\", {{{body}}})").unwrap();
+                    update_keys.push(format!("\"input\": {res}UpsertInput"));
+                }
+                writeln!(s, "{res}UpsertUpdate = TypedDict(\"{res}UpsertUpdate\", {{{}}})", update_keys.join(", ")).unwrap();
+                push_envelope(
+                    s,
+                    &format!("{res}UpsertCreated"),
+                    &format!("\"outcome\": Literal[\"created\"], \"id\": {res}Id, \"created\": {res}Id"),
+                );
+                push_envelope(
+                    s,
+                    &format!("{res}UpsertUpdated"),
+                    &format!("\"outcome\": Literal[\"updated\"], \"id\": {res}Id, \"changed\": list[{res}Id], \"unchanged\": list[{res}Id]"),
+                );
+                writeln!(s, "{res}UpsertResult = Union[{res}UpsertCreated, {res}UpsertUpdated, WriteFailure]").unwrap();
                 writeln!(
                     s,
-                    "\ndef upsert_{}(client: Client, values: {res}CreateValues, update: dict | None = None, *, key: str | None = None) -> dict:\n    \"\"\"Natural-key write of `{res}`: creates the row, or applies the declared conflict transition with `update` to the visible row with the same key. `result[\"outcome\"]` is `created` or `updated`.\"\"\"\n    return client.upsert({res:?}, dict(values), None if update is None else dict(update), key=key)\n",
+                    "\ndef upsert_{}(client: Client, values: {res}CreateValues, update: Optional[{res}UpsertUpdate] = None, *, key: Optional[str] = None) -> {res}UpsertResult:\n    \"\"\"Natural-key write of `{res}`: creates the row, or applies the declared conflict transition with `update` to the visible row with the same key. `result[\"outcome\"]` is `created` or `updated`.\"\"\"\n    return cast({res}UpsertResult, client.upsert({res:?}, dict(values), None if update is None else dict(update), key=key))\n",
                     snake(res)
                 )
                 .unwrap();
             }
             writeln!(
                 s,
-                "\ndef create_{}(client: Client, values: {res}CreateValues, *, key: str | None = None) -> dict:\n    \"\"\"One row of the exposed create `{res}`; the new id is `result[\"created\"][0][\"id\"]`.\"\"\"\n    return client.create({res:?}, dict(values), key=key)\n",
+                "\ndef create_{}(client: Client, values: {res}CreateValues, *, key: Optional[str] = None) -> {res}CreateResult:\n    \"\"\"One row of the exposed create `{res}`; the new id is `result[\"created\"][0][\"id\"]` when `result[\"ok\"]`.\"\"\"\n    return cast({res}CreateResult, client.create({res:?}, dict(values), key=key))\n",
                 snake(res)
             )
             .unwrap();
@@ -438,9 +747,11 @@ fn push_create_and_write_helpers(s: &mut String, facts: &Value) {
                     .join("\n");
                 writeln!(s, "\n{prefix}{suffix} = TypedDict(\"{prefix}{suffix}\", {{\n{fields}\n}})").unwrap();
             }
+            push_envelope(s, &format!("{prefix}WriteOk"), &format!("\"output\": {prefix}WriteOutput"));
+            writeln!(s, "{prefix}WriteResult = Union[{prefix}WriteOk, WriteFailure]").unwrap();
             writeln!(
                 s,
-                "\ndef write_{}_{}(client: Client, input: {prefix}WriteInput, *, key: str | None = None) -> dict:\n    \"\"\"The write extension `{res}.{name}`. A business refusal is the failure result `WIRE.EXTENSION_REJECTED` (read it with `aip_sdk.extension_rejection`); the output of a success is `{prefix}WriteOutput`.\"\"\"\n    return client.write_extension(\"{res}.{name}\", dict(input), key=key)\n",
+                "\ndef write_{}_{}(client: Client, input: {prefix}WriteInput, *, key: Optional[str] = None) -> {prefix}WriteResult:\n    \"\"\"The write extension `{res}.{name}`. A business refusal is the failure result `WIRE.EXTENSION_REJECTED` (read it with `aip_sdk.extension_rejection`); the output of a success is `{prefix}WriteOutput`.\"\"\"\n    return cast({prefix}WriteResult, client.write_extension(\"{res}.{name}\", dict(input), key=key))\n",
                 snake(res),
                 snake(name)
             )

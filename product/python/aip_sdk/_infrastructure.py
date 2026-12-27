@@ -77,7 +77,7 @@ def _object_url(value: Any, reply: Any) -> str:
     return value
 
 
-def _signed_headers(value: Any, reply: Any) -> dict:
+def _signed_headers(value: Any, reply: Any) -> dict[str, Any]:
     if value is None:
         return {}
     if not isinstance(value, dict) or len(value) > 32:
@@ -100,7 +100,7 @@ class _Objects:
     def __init__(self, client: Any):
         self._client = client
 
-    def sign(self, method: str, size: Optional[int] = None, content_type: Optional[str] = None, id: Optional[str] = None) -> dict:
+    def sign(self, method: str, size: Optional[int] = None, content_type: Optional[str] = None, id: Optional[str] = None) -> dict[str, Any]:
         if method not in ("PUT", "GET", "HEAD", "DELETE"):
             raise _bad()
         if method == "PUT":
@@ -126,7 +126,7 @@ class _Objects:
             raise _protocol(reply)
         return {"id": rid.lower(), "method": method, "url": url, "headers": headers, "expiresIn": reply["expiresIn"]}
 
-    def confirm(self, id: str) -> dict:
+    def confirm(self, id: str) -> dict[str, Any]:
         if not _uuid(id):
             raise _bad()
         reply = self._client._managed("/objects/confirm", {"id": id.lower()})
@@ -134,7 +134,7 @@ class _Objects:
             raise _protocol(reply)
         return {"id": id.lower(), "size": reply["size"]}
 
-    def multipart_start(self, content_type: str) -> dict:
+    def multipart_start(self, content_type: str) -> dict[str, Any]:
         if not _content_type(content_type):
             raise _bad()
         reply = self._client._managed("/objects/multipart/start", {"contentType": content_type})
@@ -142,7 +142,7 @@ class _Objects:
             raise _protocol(reply)
         return {"id": reply["id"].lower(), "uploadId": reply["uploadId"]}
 
-    def part(self, id: str, upload_id: str, part_number: int, size: int) -> dict:
+    def part(self, id: str, upload_id: str, part_number: int, size: int) -> dict[str, Any]:
         if (not _uuid(id) or not _text(upload_id, _MAX_UPLOAD_ID) or not _int(part_number, 1, 10_000)
                 or not _int(size, 1, _MAX_OBJECT_BYTES)):
             raise _bad()
@@ -157,7 +157,7 @@ class _Objects:
             raise _protocol(reply)
         return {**body, "method": "PUT", "url": url, "headers": headers, "expiresIn": reply["expiresIn"]}
 
-    def complete(self, id: str, upload_id: str, parts: list) -> dict:
+    def complete(self, id: str, upload_id: str, parts: list) -> dict[str, Any]:
         if not _uuid(id) or not _text(upload_id, _MAX_UPLOAD_ID):
             raise _bad()
         if type(parts) is not list or not 1 <= len(parts) <= 10_000:
@@ -175,7 +175,7 @@ class _Objects:
             raise _protocol(reply)
         return {"id": body["id"], "completed": True}
 
-    def abort(self, id: str, upload_id: str) -> dict:
+    def abort(self, id: str, upload_id: str) -> dict[str, Any]:
         if not _uuid(id) or not _text(upload_id, _MAX_UPLOAD_ID):
             raise _bad()
         body = {"id": id.lower(), "uploadId": upload_id}
@@ -191,7 +191,7 @@ def _queue(value: Any) -> str:
     return value
 
 
-def _lease_wire(value: Any, queue: str, reply: Any = None, from_input: bool = False) -> dict:
+def _lease_wire(value: Any, queue: str, reply: Any = None, from_input: bool = False) -> dict[str, Any]:
     fail = _bad if from_input else (lambda: _protocol(reply))
     if (type(value) is not dict or not _uuid(value.get("id")) or not _text(value.get("owner"), 512) or value.get("queue") != queue
             or not _int(value.get("deliveries"), 1, 100) or not _int(value.get("max_deliveries"), 1, 100)
@@ -202,13 +202,13 @@ def _lease_wire(value: Any, queue: str, reply: Any = None, from_input: bool = Fa
             "token": value["token"].lower()}
 
 
-def _lease_public(wire: dict) -> dict:
+def _lease_public(wire: dict) -> dict[str, Any]:
     return {"id": wire["id"], "owner": wire["owner"], "queue": wire["queue"], "payload": wire["payload"],
             "deliveries": wire["deliveries"], "maxDeliveries": wire["max_deliveries"], "epoch": wire["epoch"],
             "token": wire["token"], "worker": wire["worker"], "leaseUntil": wire["lease_until"]}
 
 
-def _lease_to_wire(lease: Any, queue: str) -> dict:
+def _lease_to_wire(lease: Any, queue: str) -> dict[str, Any]:
     if type(lease) is not dict:
         raise _bad()
     candidate = {"id": lease.get("id"), "owner": lease.get("owner"), "queue": lease.get("queue"), "payload": lease.get("payload"),
@@ -217,7 +217,7 @@ def _lease_to_wire(lease: Any, queue: str) -> dict:
     return _lease_wire(candidate, queue, from_input=True)
 
 
-def _message(value: Any, queue: str, reply: Any) -> dict:
+def _message(value: Any, queue: str, reply: Any) -> dict[str, Any]:
     if (type(value) is not dict or not _uuid(value.get("id")) or not _text(value.get("owner"), 512) or value.get("queue") != queue
             or value.get("state") not in _MESSAGE_STATES or not _int(value.get("deliveries"), 0, 100)
             or not _int(value.get("max_deliveries"), 1, 100) or value["deliveries"] > value["max_deliveries"]
@@ -228,7 +228,7 @@ def _message(value: Any, queue: str, reply: Any) -> dict:
             "deliveries": value["deliveries"], "maxDeliveries": value["max_deliveries"], "lastError": value.get("last_error")}
 
 
-def _dead_letter(value: Any, queue: str, reply: Any) -> dict:
+def _dead_letter(value: Any, queue: str, reply: Any) -> dict[str, Any]:
     if (type(value) is not dict or not _uuid(value.get("id")) or not _text(value.get("owner"), 512) or value.get("queue") != queue
             or not _int(value.get("deliveries"), 1, (1 << 53) - 1) or not _int(value.get("max_deliveries"), 1, 100)
             or not (value.get("last_error") is None or _text(value["last_error"], 512)) or not _text(value.get("created_at"), 64)):
@@ -245,7 +245,7 @@ class _Messages:
         self._client = client
 
     def enqueue(self, queue: str, key: str, payload: Any, delay_ms: Optional[int] = None, ttl_ms: Optional[int] = None,
-                max_deliveries: Optional[int] = None) -> dict:
+                max_deliveries: Optional[int] = None) -> dict[str, Any]:
         _queue(queue)
         if (not _text(key, 256) or (delay_ms is not None and not _int(delay_ms, 0, 86_400_000))
                 or (ttl_ms is not None and not _int(ttl_ms, 1, 86_400_000))
@@ -258,7 +258,7 @@ class _Messages:
         reply = self._client._managed("/messages/enqueue", body)
         return _message(reply.get("message"), queue, reply)
 
-    def claim(self, queue: str, worker: str, lease_ms: Optional[int] = None) -> Optional[dict]:
+    def claim(self, queue: str, worker: str, lease_ms: Optional[int] = None) -> Optional[dict[str, Any]]:
         _queue(queue)
         if not _text(worker, 256) or (lease_ms is not None and not _int(lease_ms, 100, 300_000)):
             raise _bad()
@@ -293,7 +293,7 @@ class _Messages:
             raise _protocol(reply)
         return reply["released"]
 
-    def dead(self, queue: str, limit: int = _MAX_DLQ_ITEMS, cursor: Optional[str] = None) -> dict:
+    def dead(self, queue: str, limit: int = _MAX_DLQ_ITEMS, cursor: Optional[str] = None) -> dict[str, Any]:
         _queue(queue)
         if not _int(limit, 1, _MAX_DLQ_ITEMS) or (cursor is not None and not _uuid(cursor)):
             raise _bad()
@@ -335,7 +335,7 @@ def _rag_text(value: Any, maximum: int) -> bool:
             and len(value.encode("utf-8")) <= maximum)
 
 
-def _rag_options(top_k: Optional[int], min_score: Optional[float]) -> dict:
+def _rag_options(top_k: Optional[int], min_score: Optional[float]) -> dict[str, Any]:
     if top_k is not None and not _int(top_k, 1, 100):
         raise _bad()
     if min_score is not None and (type(min_score) not in (int, float) or isinstance(min_score, bool)
@@ -349,7 +349,7 @@ def _rag_options(top_k: Optional[int], min_score: Optional[float]) -> dict:
     return options
 
 
-def _citation(value: Any, reply: Any) -> dict:
+def _citation(value: Any, reply: Any) -> dict[str, Any]:
     if (type(value) is not dict or not _rag_text(value.get("sourceId"), 256) or not _rag_text(value.get("documentId"), 256)
             or not _rag_text(value.get("source"), 2048) or not _int(value.get("chunkIndex"), 0, _MAX_CORPUS_CHUNKS - 1)):
         raise _protocol(reply)
@@ -357,7 +357,7 @@ def _citation(value: Any, reply: Any) -> dict:
             "source": value["source"]}
 
 
-def _citations(values: list, reply: Any) -> list:
+def _citations(values: list, reply: Any) -> list[Any]:
     seen: dict = {}
     out = []
     for index, value in enumerate(values):
@@ -383,13 +383,13 @@ class _Rag:
     def __init__(self, client: Any):
         self._client = client
 
-    def _call(self, path: str, body: dict) -> dict:
+    def _call(self, path: str, body: dict) -> dict[str, Any]:
         corpus = body["corpus"]
         if not isinstance(corpus, str) or len(corpus) > 128 or not _CORPUS.fullmatch(corpus):
             raise _bad()
         return self._client._managed(path, body)
 
-    def search(self, corpus: str, query: str, top_k: Optional[int] = None, min_score: Optional[float] = None) -> list:
+    def search(self, corpus: str, query: str, top_k: Optional[int] = None, min_score: Optional[float] = None) -> list[Any]:
         if not _rag_text(query, 8192) or not query.strip():
             raise _bad()
         options = _rag_options(top_k, min_score)
@@ -408,7 +408,7 @@ class _Rag:
         checked = _citations([hit.get("citation") for hit in hits], reply)
         return [{"text": hit["text"], "score": hit["score"], "citation": checked[i]} for i, hit in enumerate(hits)]
 
-    def answer(self, corpus: str, question: str, top_k: Optional[int] = None, min_score: Optional[float] = None) -> dict:
+    def answer(self, corpus: str, question: str, top_k: Optional[int] = None, min_score: Optional[float] = None) -> dict[str, Any]:
         if not _rag_text(question, 8192) or not question.strip():
             raise _bad()
         options = _rag_options(top_k, min_score)

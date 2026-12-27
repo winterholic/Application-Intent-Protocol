@@ -70,7 +70,7 @@ def subscribe(client: Any, query: dict, fingerprint: str, credential: str, gener
             raise AipError("CLIENT.AUTH_TIMEOUT", "Read WebSocket deadline ended")
         return remaining
 
-    def receive(deadline: Optional[float] = None) -> Optional[dict]:
+    def receive(deadline: Optional[float] = None) -> Optional[dict[str, Any]]:
         limit = bounded_timeout(deadline)
         try:
             raw = adapter.receive(timeout=limit)

@@ -87,7 +87,7 @@ def consume(client: Any, stream: str, after: str, origin: str, factory: Any,
             return AipError("CLIENT.NETWORK_ERROR")
         return AipError("CLIENT.PROTOCOL_ERROR")
 
-    def receive(deadline: Optional[float] = None) -> Optional[dict]:
+    def receive(deadline: Optional[float] = None) -> Optional[dict[str, Any]]:
         bound = timeout(deadline)
         if adapter is None:
             raise AipError("CLIENT.PROTOCOL_ERROR")

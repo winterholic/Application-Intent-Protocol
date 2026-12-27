@@ -41,11 +41,11 @@ fn create_and_write_extension_helpers_are_generated_and_delegate_to_the_client()
         for expected in [
             "LogCreateValues = TypedDict(\"LogCreateValues\"",
             "\"note\": NotRequired[Optional[str]]",
-            "def create_log(client: Client, values: LogCreateValues, *, key: str | None = None) -> dict:",
+            "def create_log(client: Client, values: LogCreateValues, *, key: Optional[str] = None) -> LogCreateResult:",
             "LogTouchAllWriteInput = TypedDict(\"LogTouchAllWriteInput\"",
             "\"reason\": Optional[str]",
             "LogTouchAllWriteOutput = TypedDict(\"LogTouchAllWriteOutput\"",
-            "def write_log_touch_all(client: Client, input: LogTouchAllWriteInput, *, key: str | None = None) -> dict:",
+            "def write_log_touch_all(client: Client, input: LogTouchAllWriteInput, *, key: Optional[str] = None) -> LogTouchAllWriteResult:",
         ] {
             assert!(generated.contains(expected), "{wire:?}: missing {expected}\n{generated}");
         }

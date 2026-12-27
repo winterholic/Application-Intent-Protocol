@@ -3116,7 +3116,7 @@ class GeneratedSdkTest(unittest.TestCase):
         result = subprocess.run(cmd, cwd=str(repo_root), capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, f"Generator failed:\nstdout: {result.stdout}\nstderr: {result.stderr}")
 
-    PYTHON_39_TYPING = {"TYPE_CHECKING", "Any", "Literal", "NewType", "NoReturn", "Optional", "TypedDict", "Union", "cast"}
+    PYTHON_39_TYPING = {"TYPE_CHECKING", "Any", "Literal", "Mapping", "NewType", "NoReturn", "Optional", "TypedDict", "Union", "cast"}
 
     def test_generated_module_imports_on_python_3_9(self):
         """The package says `requires-python >= 3.9`. Whatever runs when the module loads must exist on 3.9: only `typing` names

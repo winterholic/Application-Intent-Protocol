@@ -156,8 +156,8 @@ fn python_helper_takes_the_declared_input_as_a_keyword_and_sends_it() {
         "ProductTakeInput = TypedDict(\"ProductTakeInput\", {\n    \"qty\": int,\n})",
         "ProductPayInput = TypedDict(\"ProductPayInput\", {\n    \"amount\": str,\n    \"note\": int,\n})",
         "\"input\": ProductTakeInput",
-        "def apply_product_take(client: Client, target: ProductTakeIds, *, input: ProductTakeInput, key: str | None = None) -> dict:",
-        "def apply_product_like(client: Client, target: ProductLikeIds, *, key: str | None = None) -> dict:",
+        "def apply_product_take(client: Client, target: ProductTakeIds, *, input: ProductTakeInput, key: Optional[str] = None) -> ProductApplyResult:",
+        "def apply_product_like(client: Client, target: ProductLikeIds, *, key: Optional[str] = None) -> ProductApplyResult:",
     ] {
         assert!(generated.contains(expected), "missing `{expected}`\n{generated}");
     }

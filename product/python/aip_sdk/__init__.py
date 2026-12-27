@@ -20,13 +20,14 @@ import urllib.parse
 import urllib.request
 import uuid
 import warnings
-from typing import Any, Callable, Generator, Iterator, Optional, Protocol, Union
+from typing import Any, Callable, Generator, Iterator, Literal, Mapping, Optional, Protocol, TypedDict, Union, cast
 
 __all__ = [
     "connect", "Client", "AipError", "ExtensionRejected", "WriteUnsettled", "ScopeConflict", "extension_rejection", "validate_operation_output", "PROTOCOL",
     "SDK_IDENTITY", "created", "AipProtocolWarning", "connect_compatibility_reads", "CompatibilityReadClient", "connect_compatibility", "CompatibilityClient",
     "ReadWebSocketAdapter", "ReadWebSocketFactory", "EventReconnectPolicy", "EventResumeError",
     "OperationStream", "AsyncOperationStream", "validate_declarations", "DECLARATIONS_VERSION",
+    "JobState", "JobRejection", "JobRun", "RetryGuidance", "WriteFailure",
 ]
 __version__ = "1.0.0"
 # 이 SDK가 말하는 wire protocol. 호환 경계는 major다. scripts/sync-version.mjs가 crates/aip-contract의 PROTOCOL_VERSION에서 쓴다.
@@ -160,7 +161,35 @@ def extension_rejection(result: Any) -> Optional[ExtensionRejected]:
     return ExtensionRejected(app_code, text, _request_id(result) or safe_id, _retry(result))
 
 
-def created(index: int) -> dict:
+JobState = Literal["QUEUED", "RUNNING", "CANCEL_REQUESTED", "SUCCEEDED", "FAILED", "CANCELLED"]
+# The server's retry guidance for a failure code: `never`, `later`, `check-first` or `reauthenticate`.
+RetryGuidance = Literal["never", "later", "check-first", "reauthenticate"]
+# The business reason of `ctx.reject(code, message)`: only on a FAILED run whose `error` is WIRE.EXTENSION_REJECTED.
+JobRejection = TypedDict("JobRejection", {"appCode": str, "message": str})
+JobRun = TypedDict("JobRun", {"id": str, "operation": str, "state": JobState, "attempt": int, "error": str, "rejection": JobRejection}, total=False)
+
+
+class _WriteFailureBase(TypedDict):
+    ok: Literal[False]
+    code: str
+
+
+class WriteFailure(_WriteFailureBase, total=False):
+    """The failure result of `apply`, `create`, `upsert`, `bundle`, `compose` and `write_extension`: a definitive refusal that the
+    server answered (and, for `WIRE.EXTENSION_REJECTED`, `appCode` and `msg`). It is returned, not raised; an outcome that could not be
+    confirmed raises `WriteUnsettled` instead. `retry` is the server's guidance for `code`; the SDK keeps it only when it is one of the
+    four documented values. `cause` and `detail` come from a development-mode server only."""
+
+    msg: str
+    recovered: bool
+    requestId: str
+    retry: RetryGuidance
+    appCode: str
+    cause: str
+    detail: str
+
+
+def created(index: int) -> dict[str, Any]:
     """The row an earlier create of the same bundle made (`{"created": index}`): put it in a create's `refs`
     (`{"create": "OrderLine", "values": {...}, "refs": {"order": created(0)}}`) or as an apply target
     (`{"apply": "Order.confirm", "target": created(0)}`). `index` is the position in the operations list, not in
@@ -750,7 +779,7 @@ _DECLARATION_ID_WIRES = frozenset({"legacy", "safe-number-v13", "decimal-string-
 _DECLARATION_LIFETIMES = frozenset({"sync", "durable", "stream"})
 
 
-def validate_declarations(response: Any, pinned: Optional[str] = None) -> dict:
+def validate_declarations(response: Any, pinned: Optional[str] = None) -> dict[str, Any]:
     """Validates a `/capabilities` projection reply (the same checks as the TypeScript `validateDeclarations`)."""
     rid = _request_id(response) if isinstance(response, dict) else None
 
@@ -896,7 +925,7 @@ class Client:
             parsed.retry = parsed["retry"]
         return parsed
 
-    def _checked(self, response: Any, expect_contract: bool, *, fingerprint: Any = ...) -> dict:
+    def _checked(self, response: Any, expect_contract: bool, *, fingerprint: Any = ...) -> dict[str, Any]:
         if isinstance(response, dict) and response.get("ok") is False and isinstance(response.get("code"), str):
             if response["code"] == "WIRE.EXTENSION_REJECTED":
                 rejection = extension_rejection(response)
@@ -947,7 +976,7 @@ class Client:
             self._principal = principal
         return self._principal
 
-    def session(self) -> dict:
+    def session(self) -> dict[str, Any]:
         """Return the actor established by the AIP server, never one inferred from token claims.
 
         An anonymous client returns ``{"actorId": None}``. A bearer token is validated by the server's
@@ -964,7 +993,7 @@ class Client:
             self.discover()
 
     # -- discovery ----------------------------------------------------------------------------
-    def discover(self) -> dict:
+    def discover(self) -> dict[str, Any]:
         """Authenticated capability catalog. Without a pinned fingerprint, adopts the server's."""
         generation = self._session_generation
         if self._capabilities_discovering == generation:
@@ -979,7 +1008,7 @@ class Client:
             if self._capabilities_discovering == generation:
                 self._capabilities_discovering = None
 
-    def _discover_capabilities(self, generation: int) -> dict:
+    def _discover_capabilities(self, generation: int) -> dict[str, Any]:
         credential = self._token
         self._operations = {}
         self._capabilities_loaded = False
@@ -1026,7 +1055,7 @@ class Client:
         self._capabilities_loaded = True
         return copy.deepcopy(response)
 
-    def declarations(self) -> dict:
+    def declarations(self) -> dict[str, Any]:
         """Public declaration catalog (DX-01/DX-02): `POST /capabilities` with the `aip-public-declarations/1` projection.
 
         Returns `{"contractFingerprint", "idWire", "declarations", ["runtime"], ["protocol"]}`, the same value `aip service
@@ -1041,7 +1070,7 @@ class Client:
         return validate_declarations(response, self.contract_fingerprint if self._pinned else None)
 
     # -- data ---------------------------------------------------------------------------------
-    def read(self, query: dict) -> list:
+    def read(self, query: Mapping[str, Any]) -> list[Any]:
         generation = self._session_generation
         snapshot = json.loads(_encode_request(query))
         response = self._managed_read("/read", {"query": snapshot}, generation)
@@ -1049,7 +1078,7 @@ class Client:
             raise AipError("CLIENT.PROTOCOL_ERROR", "읽기 응답 계약 오류", _request_id(response))
         return response["rows"]
 
-    def aggregate(self, aggregate: str, input: Optional[dict] = None, filter: Optional[list] = None) -> Optional[int]:
+    def aggregate(self, aggregate: str, input: Optional[Mapping[str, Any]] = None, filter: Optional[list[Any]] = None) -> Optional[int]:
         """One integer aggregate the contract exposes (`expose aggregate`), as `int` or `None` (no visible rows). A declared Decimal
         aggregate is `aggregate_decimal`; its exact string is never read as a number."""
         rows = self._aggregate_rows(aggregate, input, filter)
@@ -1058,7 +1087,7 @@ class Client:
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid integer aggregate response")
         return value
 
-    def aggregate_decimal(self, aggregate: str, input: Optional[dict] = None, filter: Optional[list] = None) -> str:
+    def aggregate_decimal(self, aggregate: str, input: Optional[Mapping[str, Any]] = None, filter: Optional[list[Any]] = None) -> str:
         """A declared standalone Decimal aggregate as an exact fixed-point string (for example `"9007199254740993.30"`)."""
         rows = self._aggregate_rows(aggregate, input, filter)
         value = rows[0]
@@ -1066,7 +1095,7 @@ class Client:
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid Decimal aggregate response")
         return value
 
-    def _aggregate_rows(self, aggregate: Any, input: Optional[dict], filter: Optional[list]) -> list:
+    def _aggregate_rows(self, aggregate: Any, input: Optional[Mapping[str, Any]], filter: Optional[list[Any]]) -> list[Any]:
         if not isinstance(aggregate, str) or not re.fullmatch(r"[A-Z][A-Za-z0-9]*\.[a-z][A-Za-z0-9]*", aggregate):
             raise AipError("WIRE.BAD_VALUE", "aggregate 이름은 Resource.name 형식이어야 함")
         query: dict = {"aggregate": aggregate, "input": {} if input is None else input}
@@ -1147,7 +1176,7 @@ class Client:
         return subscribe(self, snapshot, fingerprint, credential, self._session_generation, url, origin,
                          socket_factory, validate_rows, cancelled)
 
-    def apply(self, request: dict, key: Optional[str] = None, retries: int = 2) -> dict:
+    def apply(self, request: Mapping[str, Any], key: Optional[str] = None, retries: int = 2) -> dict[str, Any]:
         """Runs an exposed transition or write extension. A lost or unconfirmed response is resent with
         the same key; if it still cannot be confirmed, `WriteUnsettled` keeps the key for later retry."""
         if type(retries) is not int or retries < 0:
@@ -1186,7 +1215,7 @@ class Client:
         finally:
             self._active_writes.remove(key)
 
-    def _send_pending_write(self, snapshot: dict, key: str, previous: Any, retries: int) -> dict:
+    def _send_pending_write(self, snapshot: dict, key: str, previous: Any, retries: int) -> dict[str, Any]:
         last_request_id: Optional[str] = None
         last_retry: Optional[str] = None
         for attempt in range(retries + 1):
@@ -1229,7 +1258,7 @@ class Client:
             return response
         raise WriteUnsettled(key, copy.deepcopy(snapshot), last_request_id, last_retry)
 
-    def write_extension(self, name: str, input: dict, key: Optional[str] = None, retries: int = 2) -> dict:
+    def write_extension(self, name: str, input: Mapping[str, Any], key: Optional[str] = None, retries: int = 2) -> dict[str, Any]:
         """Runs a write extension of the contract (`"Resource.name"`) as the signed-in user. The result is
         `{"ok": True, "output": {...}, "tags": [...]}`, or a rejection: `WIRE.EXTENSION_REJECTED` with `appCode` and `msg` when the
         extension refused on business grounds (read it with `extension_rejection(result)`), `WIRE.EXTENSION_ERROR` when its code failed.
@@ -1238,7 +1267,7 @@ class Client:
             raise AipError("WIRE.BAD_REQUEST", "확장 이름은 Resource.name 형식이어야 함")
         return self.apply({"extension": name, "input": input}, key=key, retries=retries)
 
-    def create(self, resource: str, values: dict, key: Optional[str] = None, retries: int = 2) -> dict:
+    def create(self, resource: str, values: Mapping[str, Any], key: Optional[str] = None, retries: int = 2) -> dict[str, Any]:
         """Creates one row of an exposed create (`expose create`) as a one-operation atomic bundle. The result is
         `{"ok": True, "created": [{"resource", "id"}], ...}` or a rejection; the id of the new row is `result["created"][0]["id"]`.
         Use `bundle()` to create or change several rows in one atomic request."""
@@ -1246,7 +1275,7 @@ class Client:
             raise AipError("WIRE.BAD_REQUEST", "create에는 resource 이름이 필요함")
         return self.bundle([{"create": resource, "values": values}], key=key, retries=retries)
 
-    def upsert(self, resource: str, values: dict, update: Optional[dict] = None, key: Optional[str] = None, retries: int = 2) -> dict:
+    def upsert(self, resource: str, values: Mapping[str, Any], update: Optional[Mapping[str, Any]] = None, key: Optional[str] = None, retries: int = 2) -> dict[str, Any]:
         """Natural-key write of an exposed upsert (`expose upsert`): creates the row from `values`, or, when a row with the
         same key is visible to the caller, applies the conflict transition the definition names with `update` as its input
         (`{"values": .., "expect": .., "input": ..}`). The key and the transition are the server's, never the caller's.
@@ -1259,7 +1288,7 @@ class Client:
             request["update"] = update
         return self.apply(request, key=key, retries=retries)
 
-    def bundle(self, operations: list, key: Optional[str] = None, retries: int = 2) -> dict:
+    def bundle(self, operations: Union[list[Any], tuple[Any, ...]], key: Optional[str] = None, retries: int = 2) -> dict[str, Any]:
         """Runs exposed transitions (`{"apply": "R.t", "target": {...}}`) and exposed creates
         (`{"create": "R", "values": {...}, "refs": {"field": created(i)}}`) as one atomic request: all succeed or nothing
         changes. A create's `refs` and an apply's `target` may name an earlier create with `created(i)`. An exposed compose
@@ -1275,7 +1304,7 @@ class Client:
             raise AipError("WIRE.BAD_REQUEST", "묶음에는 연산이 하나 이상 있어야 함")
         return self.apply({"atomic": list(operations)}, key=key, retries=retries)
 
-    def compose(self, resource: str, ids: list, steps: list, key: Optional[str] = None, retries: int = 2) -> dict:
+    def compose(self, resource: str, ids: Union[list[Any], tuple[Any, ...]], steps: Union[list[Any], tuple[Any, ...]], key: Optional[str] = None, retries: int = 2) -> dict[str, Any]:
         """Runs an exposed compose: the steps (`{"transition": "t"}` or `{"create": "R", "values": {field: {"item":
         "path"} | {"const": value}}}`) apply to every target id. Values come from the target row the server reads.
         The outer ids and steps sequences may be native lists or tuples; nested values must be native JSON."""
@@ -1287,7 +1316,7 @@ class Client:
             raise AipError("WIRE.BAD_REQUEST", "조합에는 단계가 하나 이상 있어야 함")
         return self.apply({"compose": resource, "targets": {"ids": list(ids)}, "steps": list(steps)}, key=key, retries=retries)
 
-    def status(self, request: dict, key: str) -> dict:
+    def status(self, request: Mapping[str, Any], key: str) -> dict[str, Any]:
         """Committed result for a key and identical request, or `WIRE.NOT_FOUND` if none is committed yet."""
         if not _valid_request_key(key):
             raise AipError("WIRE.BAD_REQUEST", "Invalid write key")
@@ -1310,7 +1339,7 @@ class Client:
         # settle a pending write or authorize a fresh key.
         return response
 
-    def pending(self) -> list:
+    def pending(self) -> list[Any]:
         return list(self._pending)
 
     def discard_pending(self, key: str) -> bool:
@@ -1322,7 +1351,7 @@ class Client:
         del self._pending[key]
         return True
 
-    def retry_pending(self) -> list:
+    def retry_pending(self) -> list[Any]:
         settled = []
         for key, request in list(self._pending.items()):
             # A nested renewal may already have settled a later snapshot
@@ -1335,7 +1364,7 @@ class Client:
                 pass
         return settled
 
-    def replace_session(self, token: str) -> list:
+    def replace_session(self, token: str) -> list[Any]:
         """Swaps to a renewed token for the same principal and retries unsettled writes."""
         _check_token(token)
         if token is None:
@@ -1360,7 +1389,7 @@ class Client:
         return self.retry_pending()
 
     # -- operations ---------------------------------------------------------------------------
-    def operation(self, name: str, input: dict) -> Any:
+    def operation(self, name: str, input: Mapping[str, Any]) -> Any:
         generation = self._session_generation
         if not _job_text(name) or type(input) is not dict:
             raise AipError("WIRE.BAD_VALUE", "Invalid operation name or input")
@@ -1391,7 +1420,7 @@ class Client:
                 raise AipError(error.code, str(error), _request_id(response)) from error
         return output
 
-    def extension(self, name: str, input: dict) -> Any:
+    def extension(self, name: str, input: Mapping[str, Any]) -> Any:
         """Calls a read extension of the contract (`"Resource.name"`) as the signed-in user and returns its output. The same
         contract-fingerprint pin and session-scope checks as `read` apply; nothing is written or retried."""
         generation = self._session_generation
@@ -1403,7 +1432,7 @@ class Client:
             raise AipError("CLIENT.PROTOCOL_ERROR", "확장 출력 누락", _request_id(response))
         return response["output"]
 
-    def stream(self, name: str, input: dict) -> "OperationStream":
+    def stream(self, name: str, input: Mapping[str, Any]) -> "OperationStream":
         """Open one `operation stream`: iterate the result for typed chunks, then read `.result` for the typed output.
 
         The call is validated against the discovered operation descriptor before anything is sent. Nothing is requested from the stream
@@ -1433,12 +1462,12 @@ class Client:
         _validate_structured_input(snapshot, descriptor, self._id_wire)
         return OperationStream(self, name, snapshot, descriptor, generation)
 
-    def astream(self, name: str, input: dict) -> "AsyncOperationStream":
+    def astream(self, name: str, input: Mapping[str, Any]) -> "AsyncOperationStream":
         """Like `stream`, as an async iterator (`async for chunk in client.astream(...)`). Blocking I/O runs in worker threads."""
         from ._operation_stream import AsyncOperationStream
         return AsyncOperationStream(self.stream(name, input))
 
-    def _managed(self, path: str, body: dict) -> dict:
+    def _managed(self, path: str, body: dict) -> dict[str, Any]:
         generation = self._session_generation
         credential = self._token
         self._ensure_principal()
@@ -1451,11 +1480,11 @@ class Client:
         fingerprint = self.contract_fingerprint
         return self._checked(self._post(path, body, token=credential), expect_contract=True, fingerprint=fingerprint)
 
-    def _managed_read(self, path: str, body: dict, generation: int, *, operations: bool = False) -> dict:
+    def _managed_read(self, path: str, body: dict, generation: int, *, operations: bool = False) -> dict[str, Any]:
         raw = self._scoped_read_reply(path, body, generation, operations=operations)
         return self._checked(raw, expect_contract=True)
 
-    def _scoped_read_reply(self, path: str, body: dict, generation: int, *, operations: bool = False) -> dict:
+    def _scoped_read_reply(self, path: str, body: dict, generation: int, *, operations: bool = False) -> dict[str, Any]:
         # Read-only requests never switch credentials mid-flight. Mutating
         # calls keep their existing outcome/reconciliation semantics.
         # Write-status queries intentionally return the original envelope,
@@ -1504,7 +1533,7 @@ def _valid_rejection(value: Any) -> bool:
 
 
 def _job_run(reply: dict, expected_id: Optional[str] = None, expected_operation: Optional[str] = None,
-             require_state: bool = True, require_typed_receipt: bool = False) -> dict:
+             require_state: bool = True, require_typed_receipt: bool = False) -> JobRun:
     run = reply.get("run")
     if not isinstance(run, dict) or not _job_text(run.get("id")):
         raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job response", _request_id(reply), _retry(reply))
@@ -1523,7 +1552,7 @@ def _job_run(reply: dict, expected_id: Optional[str] = None, expected_operation:
             or ((require_typed_receipt or "attempt" in run)
                 and (type(run.get("attempt")) is not int or not 0 <= run["attempt"] <= (1 << 53) - 1))):
         raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid job response", _request_id(reply), _retry(reply))
-    return run
+    return cast(JobRun, run)
 
 
 _PRIVACY_NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")
@@ -1551,7 +1580,7 @@ class _Privacy:
     def __init__(self, client: Client):
         self._client = client
 
-    def verify_start(self, purpose: str, target: str) -> dict:
+    def verify_start(self, purpose: str, target: str) -> dict[str, Any]:
         """The answer is the same whether a code was sent, the resend floor held it back or the destination belongs to another account."""
         reply = self._client._managed("/verify/start", {"purpose": _privacy_purpose(purpose), "target": _privacy_text(target, 254)})
         return {"expires_in_secs": reply.get("expiresInSecs")}
@@ -1561,7 +1590,7 @@ class _Privacy:
         self._client._managed("/verify/confirm", {"purpose": _privacy_purpose(purpose), "target": _privacy_text(target, 254),
                                                   "code": _privacy_text(code, 16)})
 
-    def verify_status(self) -> dict:
+    def verify_status(self) -> dict[str, Any]:
         reply = self._client._managed("/verify/status", {})
         if not isinstance(reply.get("state"), str) or not isinstance(reply.get("verified"), list):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid verification status", _request_id(reply), _retry(reply))
@@ -1573,23 +1602,23 @@ class _Privacy:
     def consent_withdraw(self, purpose: str, version: str) -> None:
         self._client._managed("/privacy/consent", {"purpose": _privacy_purpose(purpose), "version": _privacy_text(version, 32), "action": "withdraw"})
 
-    def consents(self) -> list:
+    def consents(self) -> list[Any]:
         reply = self._client._managed("/privacy/consents", {})
         if not isinstance(reply.get("consents"), list):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid consent list", _request_id(reply), _retry(reply))
         return [dict(c) for c in reply["consents"]]
 
-    def export_data(self) -> dict:
+    def export_data(self) -> dict[str, Any]:
         reply = self._client._managed("/privacy/export", {})
         if not isinstance(reply.get("id"), str) or not isinstance(reply.get("expiresAt"), str):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid export receipt", _request_id(reply), _retry(reply))
         return {"id": reply["id"], "expires_at": reply["expiresAt"], "bytes": reply.get("bytes")}
 
-    def get_export(self, id: str) -> dict:
+    def get_export(self, id: str) -> dict[str, Any]:
         reply = self._client._managed("/privacy/export/get", {"id": _privacy_text(id, 36)})
         return {"export": reply.get("export"), "expires_at": reply.get("expiresAt")}
 
-    def erase(self) -> dict:
+    def erase(self) -> dict[str, Any]:
         reply = self._client._managed("/privacy/erase", {"confirm": "erase-my-data"})
         if not isinstance(reply.get("complete"), bool) or not isinstance(reply.get("request"), dict):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid erase result", _request_id(reply), _retry(reply))
@@ -1599,7 +1628,7 @@ class _Privacy:
             raise AipError("CLIENT.PROTOCOL_ERROR", "Inconsistent erase result", _request_id(reply), _retry(reply))
         return {"complete": reply["complete"], "request": reply["request"]}
 
-    def erase_status(self) -> dict:
+    def erase_status(self) -> dict[str, Any]:
         reply = self._client._managed("/privacy/erase/status", {})
         if not isinstance(reply.get("request"), dict):
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid erase status", _request_id(reply), _retry(reply))
@@ -1610,7 +1639,7 @@ class _Jobs:
     def __init__(self, client: Client):
         self._client = client
 
-    def enqueue(self, operation: str, input: dict, key: str, delay_ms: int = 0) -> dict:
+    def enqueue(self, operation: str, input: Mapping[str, Any], key: str, delay_ms: int = 0) -> JobRun:
         if not _valid_request_key(key) or type(delay_ms) is not int or not 0 <= delay_ms <= 86_400_000:
             raise AipError("WIRE.BAD_VALUE", "Invalid job key or delay")
         if not _job_text(operation) or type(input) is not dict:
@@ -1635,7 +1664,7 @@ class _Jobs:
         return _job_run(reply, expected_operation=operation, require_state=False,
                         require_typed_receipt=descriptor is not None and descriptor.get("lifetime") == "durable")
 
-    def _lookup_run(self, path: str, id: str, generation: Optional[int] = None) -> dict:
+    def _lookup_run(self, path: str, id: str, generation: Optional[int] = None) -> JobRun:
         if not _job_text(id):
             raise AipError("WIRE.BAD_VALUE", "Invalid job id")
         if generation is None:
@@ -1673,13 +1702,13 @@ class _Jobs:
                 _job_run(reply, expected_id=id, require_typed_receipt=True)
         return run
 
-    def status(self, id: str) -> dict:
+    def status(self, id: str) -> JobRun:
         return self._lookup_run("/jobs/status", id, self._client._session_generation)
 
-    def cancel(self, id: str) -> dict:
+    def cancel(self, id: str) -> JobRun:
         return self._lookup_run("/jobs/cancel", id)
 
-    def signal(self, id: str, signal: str, payload: dict, key: str) -> dict:
+    def signal(self, id: str, signal: str, payload: Mapping[str, Any], key: str) -> dict[str, Any]:
         """Satisfy a workflow's wait step.
 
         The server decides who may signal from the wait step's declared policy and answers WIRE.NOT_FOUND for every refusal, so a
@@ -1735,7 +1764,7 @@ class _Jobs:
             raise AipError("CLIENT.PROTOCOL_ERROR", "Job result operation is not in the discovered contract", _request_id(reply), _retry(reply))
         return reply["output"]
 
-    def wait(self, id: str, timeout: float = 30.0, interval: float = 0.2) -> dict:
+    def wait(self, id: str, timeout: float = 30.0, interval: float = 0.2) -> JobRun:
         import math
         import time
         try:
@@ -1786,7 +1815,7 @@ def _file_id(value: Any) -> bool:
             and _unicode_scalar_text(value) and len(value.encode("utf-16-le")) <= 1024)
 
 
-def _file_metadata(value: Any, reply: Any = None) -> dict:
+def _file_metadata(value: Any, reply: Any = None) -> dict[str, Any]:
     if (not isinstance(value, dict) or not _file_id(value.get("id"))
             or not _file_component(value.get("bucket")) or not _file_component(value.get("name"))
             or not _file_media_type(value.get("mediaType")) or type(value.get("size")) is not int
@@ -1799,7 +1828,7 @@ class _Files:
     def __init__(self, client: Client):
         self._client = client
 
-    def put(self, bucket: str, name: str, data: bytes, media_type: str) -> dict:
+    def put(self, bucket: str, name: str, data: bytes, media_type: str) -> dict[str, Any]:
         if (not _file_component(bucket) or not _file_component(name) or not _file_media_type(media_type)
                 or not issubclass(type(data), bytes) or bytes.__len__(data) > _MAX_MANAGED_FILE_BYTES):
             raise AipError("WIRE.BAD_VALUE", "Invalid managed file input")
@@ -1866,11 +1895,11 @@ class _OAuth:
         if not isinstance(provider, str) or _OAUTH_PROVIDER.fullmatch(provider) is None:
             raise AipError("WIRE.BAD_VALUE", "Invalid OAuth provider")
 
-    def _post(self, path: str, body: dict) -> dict:
+    def _post(self, path: str, body: dict) -> dict[str, Any]:
         return self._client._managed_read(path, body, self._client._session_generation)
 
     @staticmethod
-    def _link(value, response: dict, provider: Optional[str] = None) -> dict:
+    def _link(value, response: dict, provider: Optional[str] = None) -> dict[str, Any]:
         ok = (isinstance(value, dict) and set(value) == {"provider", "scopes", "expiresAt", "needsReauthorization"}
               and isinstance(value["provider"], str) and _OAUTH_PROVIDER.fullmatch(value["provider"]) is not None
               and (provider is None or value["provider"] == provider)
@@ -1881,7 +1910,7 @@ class _OAuth:
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid OAuth link", _request_id(response), _retry(response))
         return value
 
-    def begin(self, provider: str) -> dict:
+    def begin(self, provider: str) -> dict[str, Any]:
         self._provider(provider)
         response = self._post("/oauth/begin", {"provider": provider})
         url, ttl = response.get("authorizeUrl"), response.get("expiresInSeconds")
@@ -1890,20 +1919,20 @@ class _OAuth:
             raise AipError("CLIENT.PROTOCOL_ERROR", "Invalid OAuth begin response", _request_id(response), _retry(response))
         return {"authorizeUrl": url, "expiresInSeconds": ttl}
 
-    def complete(self, state: str, code: str) -> dict:
+    def complete(self, state: str, code: str) -> dict[str, Any]:
         if (not isinstance(state, str) or _OAUTH_STATE.fullmatch(state) is None
                 or not isinstance(code, str) or _OAUTH_CODE.fullmatch(code) is None):
             raise AipError("WIRE.BAD_VALUE", "Invalid OAuth state or code")
         response = self._post("/oauth/complete", {"state": state, "code": code})
         return self._link(response.get("link"), response)
 
-    def status(self, provider: str) -> Optional[dict]:
+    def status(self, provider: str) -> Optional[dict[str, Any]]:
         self._provider(provider)
         response = self._post("/oauth/status", {"provider": provider})
         link = response.get("link")
         return None if link is None else self._link(link, response, provider)
 
-    def unlink(self, provider: str) -> dict:
+    def unlink(self, provider: str) -> dict[str, Any]:
         self._provider(provider)
         response = self._post("/oauth/unlink", {"provider": provider})
         unlinked, revoked = response.get("unlinked"), response.get("revoked")
@@ -1916,10 +1945,10 @@ class _Events:
     def __init__(self, client: Client):
         self._client = client
 
-    def read(self, stream: str, after: str = "0", limit: int = 100) -> dict:
+    def read(self, stream: str, after: str = "0", limit: int = 100) -> dict[str, Any]:
         return self._read(stream, after, limit, self._client._session_generation)
 
-    def _read(self, stream: str, after: str, limit: int, generation: int) -> dict:
+    def _read(self, stream: str, after: str, limit: int, generation: int) -> dict[str, Any]:
         if (not isinstance(stream, str) or re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,127}", stream) is None
                 or not _event_cursor(after) or type(limit) is not int or not 1 <= limit <= 100):
             raise AipError("WIRE.BAD_VALUE", "Invalid event stream, cursor or limit")
@@ -2055,7 +2084,7 @@ class CompatibilityReadClient:
         self._client = Client(base_url, token, contract_fingerprint, timeout=timeout,
                               transport=transport)
 
-    def _post(self, path: str, body: dict) -> dict:
+    def _post(self, path: str, body: dict) -> dict[str, Any]:
         if path not in ("/capabilities", "/operation"):
             raise AipError("WIRE.NOT_EXPOSED", "Compatibility client only supports discovery and synchronous reads")
         reply = self._client._checked(self._client._post(path, body), expect_contract=True, fingerprint=self._selected)
@@ -2064,7 +2093,7 @@ class CompatibilityReadClient:
             raise AipError("WIRE.CONTRACT_MISMATCH", "Explicit compatibility identity was not matched", _request_id(reply))
         return reply
 
-    def discover(self) -> dict:
+    def discover(self) -> dict[str, Any]:
         reply = self._post("/capabilities", {"compatibility": _COMPATIBILITY_VERSION})
         operations = reply.get("operations")
         if (type(operations) is not dict or operations.keys() != self._allowed
@@ -2072,7 +2101,7 @@ class CompatibilityReadClient:
             raise AipError("WIRE.CONTRACT_MISMATCH", "Compatibility operation catalog differs from explicit local allowlist", _request_id(reply))
         return copy.deepcopy(reply)
 
-    def operation(self, name: str, input: dict) -> Any:
+    def operation(self, name: str, input: Mapping[str, Any]) -> Any:
         if type(name) is not str or name not in self._allowed:
             raise AipError("WIRE.NOT_EXPOSED", "Operation is outside compatibility allowlist")
         snapshot = json.loads(_encode_request(input))
@@ -2163,14 +2192,14 @@ class CompatibilityClient:
         self._local = local
         self._client = Client(base_url, token, contract_fingerprint, timeout=timeout, transport=transport)
 
-    def _post(self, path: str, body: dict) -> dict:
+    def _post(self, path: str, body: dict) -> dict[str, Any]:
         reply = self._client._checked(self._client._post(path, body), expect_contract=True, fingerprint=self._selected)
         if (reply.get("idWire") != self._wire or type(reply.get("compatibility")) is not dict
                 or _compatibility_canonical(reply["compatibility"]) != _compatibility_canonical(self._identity)):
             raise AipError("WIRE.CONTRACT_MISMATCH", "Explicit compatibility identity was not matched", _request_id(reply))
         return reply
 
-    def discover(self) -> dict:
+    def discover(self) -> dict[str, Any]:
         reply = self._post("/capabilities", {"compatibility": _COMPATIBILITY_VERSION_2})
         operations = reply.get("operations")
         expected = self._operations | self._jobs
@@ -2181,7 +2210,7 @@ class CompatibilityClient:
             raise AipError("WIRE.CONTRACT_MISMATCH", "Compatibility catalog differs from the explicit local allowlist", _request_id(reply))
         return copy.deepcopy(reply)
 
-    def _input(self, name: str, input: Any) -> dict:
+    def _input(self, name: str, input: Any) -> dict[str, Any]:
         snapshot = json.loads(_encode_request(input))
         declared = self._local[name]["input"]
         if (type(snapshot) is not dict or snapshot.keys() != declared.keys()
@@ -2189,7 +2218,7 @@ class CompatibilityClient:
             raise AipError("WIRE.BAD_VALUE", "Input does not match the declared contract")
         return snapshot
 
-    def operation(self, name: str, input: dict) -> Any:
+    def operation(self, name: str, input: Mapping[str, Any]) -> Any:
         if type(name) is not str or name not in self._operations:
             raise AipError("WIRE.NOT_EXPOSED", "Operation is outside compatibility allowlist")
         snapshot = self._input(name, input)
@@ -2200,7 +2229,7 @@ class CompatibilityClient:
         except AipError as error:
             raise AipError(error.code, str(error), _request_id(reply)) from error
 
-    def read(self, query: dict) -> dict:
+    def read(self, query: Mapping[str, Any]) -> dict[str, Any]:
         snapshot = json.loads(_encode_request(query))
         name = snapshot.get("aggregate") or snapshot.get("read") if type(snapshot) is dict else None
         if type(name) is not str or name not in self._resource_reads:
@@ -2208,7 +2237,7 @@ class CompatibilityClient:
         self.discover()
         return self._post("/read", {"query": snapshot})
 
-    def _write(self, path: str, key: str, request: dict) -> dict:
+    def _write(self, path: str, key: str, request: Mapping[str, Any]) -> dict[str, Any]:
         snapshot = json.loads(_encode_request(request))
         names = _compat_actions(snapshot)
         if names is None or any(name not in self._writes for name in names):
@@ -2218,13 +2247,13 @@ class CompatibilityClient:
         self.discover()
         return self._post(path, {"key": key, "request": snapshot})
 
-    def apply(self, key: str, request: dict) -> dict:
+    def apply(self, key: str, request: Mapping[str, Any]) -> dict[str, Any]:
         return self._write("/apply", key, request)
 
-    def status(self, key: str, request: dict) -> dict:
+    def status(self, key: str, request: Mapping[str, Any]) -> dict[str, Any]:
         return self._write("/status", key, request)
 
-    def enqueue(self, name: str, input: dict, key: str, delay_ms: int = 0) -> dict:
+    def enqueue(self, name: str, input: Mapping[str, Any], key: str, delay_ms: int = 0) -> dict[str, Any]:
         if type(name) is not str or name not in self._jobs:
             raise AipError("WIRE.NOT_EXPOSED", "Job is outside compatibility allowlist")
         if type(key) is not str or not key or type(delay_ms) is not int:
@@ -2233,19 +2262,19 @@ class CompatibilityClient:
         self.discover()
         return self._post("/jobs/enqueue", {"operation": name, "input": snapshot, "key": key, "delayMs": delay_ms})
 
-    def _job(self, path: str, id: Any) -> dict:
+    def _job(self, path: str, id: Any) -> dict[str, Any]:
         if not self._jobs:
             raise AipError("WIRE.NOT_EXPOSED", "No job is approved by the compatibility allowlist")
         self.discover()
         return self._post(path, {"id": id})
 
-    def job_status(self, id: Any) -> dict:
+    def job_status(self, id: Any) -> dict[str, Any]:
         return self._job("/jobs/status", id)
 
-    def job_result(self, id: Any) -> dict:
+    def job_result(self, id: Any) -> dict[str, Any]:
         return self._job("/jobs/result", id)
 
-    def job_cancel(self, id: Any) -> dict:
+    def job_cancel(self, id: Any) -> dict[str, Any]:
         return self._job("/jobs/cancel", id)
 
 
